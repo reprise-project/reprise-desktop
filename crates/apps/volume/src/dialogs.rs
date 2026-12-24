@@ -1,8 +1,5 @@
-//! The two dialogs Options opens, as forms: Properties (which device and
-//! view, and which lines show) and Advanced Controls (tone and the other
-//! controls a sound card's mixer may carry). Nothing here draws or
-//! writes: the host builds them, feeds them events, and reads back the
-//! [`Options`] Properties settles on.
+//! The two dialogs Options opens: Properties (device, view, shown lines) and Advanced Controls.
+//! The host builds them, feeds them events and reads back the [`Options`] Properties settles on.
 
 use repriseaudio::Snapshot;
 use reprisekit::controls::combo::{COMBO_H, Combo};
@@ -37,8 +34,6 @@ pub struct Props {
 }
 
 impl Props {
-    /// Properties as `o` has things now, for the devices and programs in
-    /// `snap`.
     pub fn new(snap: &Snapshot, o: &Options) -> Props {
         let devices: Vec<String> = snap.sinks.iter().map(|d| d.name.clone()).collect();
         let labels: Vec<&str> = snap.sinks.iter().map(|d| d.label.as_str()).collect();
@@ -92,7 +87,6 @@ impl Props {
             ),
         ];
         let mut p = Props {
-            // Set in the second dialog font, as the mixer is.
             form: Form::new(items).set_in(DialogFont::ShellDlg),
             keys: Vec::new(),
             devices,
@@ -145,9 +139,8 @@ impl Props {
         }
     }
 
-    /// A control changed: a radio refills the list with its view's lines
-    /// (the ticks so far kept) and greys the device combo and its label
-    /// off Playback.
+    /// A radio refills the list with its view's lines, the ticks so far kept, and greys the device
+    /// combo off Playback.
     pub fn changed(&mut self, id: &str, snap: &Snapshot) {
         match id {
             PLAYBACK | RECORDING => {
@@ -163,8 +156,8 @@ impl Props {
         }
     }
 
-    /// What OK settles on, from `o`: the view, the output device and the
-    /// hidden lines. Advanced Controls is not the dialog's.
+    /// `o` with the dialog's view, output device and hidden lines; Advanced Controls stays as it
+    /// is.
     pub fn options(&mut self, o: &Options) -> Options {
         self.read_list();
         let device = match self.form.combo_selected(DEVICE) {
@@ -188,12 +181,8 @@ fn enabled(it: &Item) -> bool {
 pub const ADVANCED: (i32, i32) = (383, 345);
 pub const CLOSE: &str = "close";
 
-/// Advanced Controls for the first column's line: the program's icon and
-/// a line on what the dialog is for, Tone Controls with Bass and Treble
-/// (each slider between a greyed Low and High), and Other Controls. The
-/// sliders are greyed at Low: PipeWire carries no tone controls and no
-/// switches of a card's own on its nodes, so nothing maps to them. Set in
-/// the second dialog font, its labels laid out at their ink.
+/// Advanced Controls for the first column's line. Its sliders are greyed at Low: PipeWire's nodes
+/// carry no tone controls and no switches of a card's own.
 pub fn advanced(icon: Option<Canvas>) -> Form {
     let track = |id: &'static str, y: i32| {
         let mut t = TrackBar::new(0, 7);
@@ -299,7 +288,6 @@ mod tests {
         }
     }
 
-    /// Properties and Advanced Controls fit their text under every interface and text size.
     #[test]
     fn the_dialogs_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -370,8 +358,6 @@ mod tests {
         assert!(!out.hidden.contains("master"));
     }
 
-    /// Writes target/volume-properties.png: Properties on Playback with
-    /// its two lines, then Advanced Controls beside it.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_dialogs() {

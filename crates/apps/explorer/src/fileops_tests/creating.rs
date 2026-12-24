@@ -1,6 +1,5 @@
 use super::*;
 
-/// New Folder creates the default name, selects it and opens the rename box on it.
 #[test]
 fn new_folder_creates_the_folder_and_starts_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -40,7 +39,6 @@ fn new_from_a_template_copies_it_under_its_name_and_starts_a_rename() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 }
 
-/// A New Text Document whose name appeared after the last listing leaves that file as it was and reports the clash.
 #[test]
 fn new_text_document_never_truncates_an_unlisted_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -112,7 +110,6 @@ fn a_scripts_shortcut_wears_the_icon_of_a_program() {
     assert_ne!(icon_with(0o644), runs, "a text file");
 }
 
-/// A rename joins the undo stack: Edit's first row offers it and Undo restores the old name.
 #[test]
 fn undo_reverses_a_rename() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -139,7 +136,6 @@ fn undo_reverses_a_rename() {
     );
 }
 
-/// The folder watch fires as New > Folder writes its folder; that re-listing must not take the rename box away.
 #[test]
 fn a_refresh_keeps_an_open_rename_box() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -155,8 +151,6 @@ fn a_refresh_keeps_an_open_rename_box() {
     assert_eq!(ex.items[*i].name, "New Folder");
 }
 
-/// A picture alone on the clipboard pastes as a new file in `[screenshot] format` (PNG by
-/// default), selected with its rename begun and undone as a New.
 #[test]
 fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     use reprisefs::stillfile::{Pixels, PngLevel, Still};
@@ -199,8 +193,6 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
     repriseapp::fake_clipboard_image(false);
 }
 
-/// New > Shortcut to a folder: Next reads the location and offers its name, Finish writes a
-/// trusted launcher opening it in Explorer, selected out of rename and undone as a New.
 #[test]
 fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
     use reprisekit::controls::{form, wizard};

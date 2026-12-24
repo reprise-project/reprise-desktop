@@ -10,8 +10,7 @@ thread_local! {
     static JOBS: std::cell::RefCell<Vec<Job>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Posts the sessions of [`sessions`] as the reader thread does, with polkit letting this user
-/// act on others' sessions when `may`, and wakes the window.
+/// `may`: polkit lets this user act on others' sessions.
 pub(crate) fn list_users(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, may: bool) {
     list(t, ctx, sessions(), may);
 }
@@ -148,7 +147,6 @@ fn a_failed_log_off_says_why_and_a_dismissed_prompt_says_nothing() {
     );
 }
 
-/// The Log Off question up, and the job it asks about.
 fn log_off_asked(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, id: &str) -> (String, Job) {
     select(t, ctx, id);
     t.form_event(form::Event::Pressed(pages::LOG_OFF), ctx);

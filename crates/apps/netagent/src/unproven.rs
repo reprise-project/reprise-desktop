@@ -1,20 +1,16 @@
 //! Smart card PINs NetworkManager saved in a profile before the card took them
 //! ([`crate::remember::unproven`]), noted until the agent has made them never saved or seen the
-//! card take them. The notes live in the state folder ([`statefile`]) as
-//! `netagent-pins-<machine id>`, one line per profile
-//! setting: its uuid, the setting, the note's own tag, the activation the PIN answered with the
-//! NetworkManager run it belongs to, and the PIN keys, never a PIN. An agent that stopped, or
-//! whose change NetworkManager refused, makes them never saved at its next start, unless that
-//! activation is up as the profile's in the same run.
-//! Each session of the user on this computer shares the file: a try at a note holds the file's
-//! lock and acts only while its line, tag included, is still there, and a newer note for the
-//! setting replaces it.
+//! card take them; an agent that stopped goes on at its next start. A note names the activation the
+//! PIN answered and its NetworkManager run, never a PIN.
+//!
+//! The user's sessions share the file: a try holds its lock and acts only while the note's line,
+//! tag included, is still there, and a newer note for the setting replaces it.
 
 use std::sync::Arc;
 
 use crate::statefile::{Folder, Held, StateFile};
 
-/// The PIN keys of `setting` of the profile `uuid` waiting to be made never saved.
+/// Waiting to be made never saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
     pub uuid: String,
@@ -26,8 +22,7 @@ pub struct Pending {
     pub keys: Vec<String>,
 }
 
-/// An active connection, as a path of NetworkManager's `run`: its paths repeat after a restart of
-/// NetworkManager or of the computer, so they name an activation only in the run that gave them.
+/// NetworkManager's paths repeat after a restart, so `active` names an activation only in `run`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Proof {
     /// The boot id, NetworkManager's unique bus name, pid and start time, joined by commas.
@@ -49,7 +44,6 @@ impl Proof {
 }
 
 impl Pending {
-    /// A note with a fresh tag.
     pub fn new(uuid: &str, setting: &str, keys: Vec<String>) -> Pending {
         use std::hash::{BuildHasher, Hasher};
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -70,8 +64,7 @@ impl Pending {
         }
     }
 
-    /// This note, naming the activation `proof` the PIN answered; one that can't be written as
-    /// words is left out.
+    /// A proof that can't be written as words is left out.
     pub fn proven_by(mut self, proof: Proof) -> Pending {
         self.proof = proof.valid().then_some(proof);
         self
@@ -86,7 +79,6 @@ impl Pending {
     }
 }
 
-/// This computer's notes in `folder`, for its id `machine`.
 pub fn file(folder: &Arc<Folder>, machine: &str) -> StateFile {
     folder.file(&format!("netagent-pins-{machine}"))
 }
@@ -162,7 +154,6 @@ fn render(all: &[Pending]) -> String {
     all.iter().map(line).collect()
 }
 
-/// Rewrites the notes in `file` with `change` ([`StateFile::rewrite`]).
 fn rewrite(file: &StateFile, change: impl FnOnce(&mut Vec<Pending>)) -> std::io::Result<()> {
     file.rewrite(|text| {
         let mut all = parse(text);
@@ -171,8 +162,8 @@ fn rewrite(file: &StateFile, change: impl FnOnce(&mut Vec<Pending>)) -> std::io:
     })
 }
 
-/// Notes `p` in `file`, in place of an earlier note for its uuid and setting; whether it was
-/// written. A note that can't be written as a line is not noted.
+/// Replaces an earlier note for the setting. False when not written, as when the note can't be a
+/// line.
 pub fn note(file: &StateFile, p: &Pending) -> bool {
     if parse(&render(std::slice::from_ref(p))) != std::slice::from_ref(p) {
         log::warn!(
@@ -192,7 +183,7 @@ pub fn note(file: &StateFile, p: &Pending) -> bool {
     out.is_ok()
 }
 
-/// Drops the note `p` in `file`; a later note for its setting stays.
+/// A later note for its setting stays.
 pub fn clear(file: &StateFile, p: &Pending) {
     if let Err(e) = rewrite(file, |all| all.retain(|q| !q.same(p))) {
         log::warn!("{file}: cannot drop a note of the PINs waiting: {e}");
@@ -202,14 +193,12 @@ pub fn clear(file: &StateFile, p: &Pending) {
 /// Why a try at a note doesn't go on now ([`hold`]).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unheld {
-    /// The note was dropped, or a later one replaced it: no try at it is due.
+    /// The note was dropped, or a later one replaced it.
     Superseded,
-    /// The notes couldn't be read or locked within [`crate::statefile::LOCK_WAIT`]: this try is
-    /// skipped.
+    /// The notes couldn't be read, or locked within [`crate::statefile::LOCK_WAIT`].
     Busy,
 }
 
-/// The notes' lock in `file`, while note `p` is still there.
 pub fn hold(file: &StateFile, p: &Pending) -> Result<Held, Unheld> {
     let held = file
         .lock()
@@ -226,7 +215,7 @@ pub fn hold(file: &StateFile, p: &Pending) -> Result<Held, Unheld> {
     }
 }
 
-/// Every note in `file`, never read through a link. Lines that don't read as a note are skipped.
+/// Lines that don't read as a note are skipped.
 pub fn load(file: &StateFile) -> std::io::Result<Vec<Pending>> {
     file.read().known().map(|text| parse(&text))
 }

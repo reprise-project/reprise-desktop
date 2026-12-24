@@ -1,5 +1,4 @@
-//! The pictures the Background page offers, scanned on a thread at startup, and the file a
-//! configured `[wallpaper] image` names.
+//! The pictures the Background page offers, and the file a configured `[wallpaper] image` names.
 
 use reprisefs::places::UserDirs;
 use std::path::{Path, PathBuf};
@@ -15,10 +14,9 @@ pub fn filter() -> String {
     tr!("wallpapers-background-files-bmp-jpg-jpeg-dib")
 }
 const DEPTH: usize = 3;
-/// The most pictures [`scan`] lists from a folder other than [`SYSTEM`]; Browse... reaches the
-/// rest.
+/// The most pictures listed from a folder other than [`SYSTEM`]; Browse... reaches the rest.
 const MOST: usize = 1000;
-/// The system's wallpaper folders, which [`scan`] lists whole.
+/// Listed whole by [`scan`].
 const SYSTEM: [&str; 2] = ["/usr/share/backgrounds", "/usr/share/wallpapers"];
 
 /// Whether `path` lies in one of the system's wallpaper folders, not the person's own.
@@ -36,11 +34,10 @@ pub fn refusal(path: &Path) -> Option<String> {
     })
 }
 
-/// `user-dirs.dirs` as the start's picture scan read it, off the loop, as it lies under home.
+/// As the start's picture scan read it, off the loop.
 static USER_DIRS: std::sync::OnceLock<UserDirs> = std::sync::OnceLock::new();
 
-/// The folders the start's scan looks through; reads `user-dirs.dirs` for [`pictures`]. Off the
-/// loop.
+/// Reads `user-dirs.dirs` for [`pictures`], so off the loop.
 pub fn dirs() -> Vec<PathBuf> {
     let read = USER_DIRS.get_or_init(UserDirs::read);
     dirs_for(
@@ -49,40 +46,34 @@ pub fn dirs() -> Vec<PathBuf> {
     )
 }
 
-/// The Pictures folder, `fallback` under home when `user-dirs.dirs` names none or its read has
-/// not landed; never reads on the loop.
+/// Never reads on the loop: `fallback` under home also stands in while the read has not landed.
 pub fn pictures(fallback: &str) -> Option<PathBuf> {
     static UNREAD: std::sync::LazyLock<UserDirs> = std::sync::LazyLock::new(UserDirs::default);
     USER_DIRS.get().unwrap_or(&UNREAD).dir("PICTURES", fallback)
 }
 
-/// [`dirs`] for a Pictures folder `pictures` and a home `home`. Pictures
-/// set to home itself (`XDG_PICTURES_DIR="$HOME/"`, how the user turns
-/// the folder off) is left out.
+/// Leaves out a Pictures folder set to home itself (`XDG_PICTURES_DIR="$HOME/"`, how the user turns
+/// the folder off).
 fn dirs_for(pictures: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
     dirs.extend(pictures.filter(|p| home.as_ref() != Some(p)));
     dirs
 }
 
-/// The folders [`scan`] leaves out: where screenshots are saved.
+/// Where screenshots are saved.
 pub fn skipped() -> Vec<PathBuf> {
     reprisefs::places::screenshots_dir().into_iter().collect()
 }
 
-/// The pictures under `dirs` and up to `DEPTH` folders below each, the
-/// folders in `skip` left out, sorted by their row's name in
-/// `reprisekit::names::natural_key` order, then by path. A
-/// folder that cannot be read is skipped, and so is every hidden file
-/// and folder (a thumbnail cache). A file reached twice, through a
-/// symlink, is listed once, by the path that sorts first. A folder other than `SYSTEM` gives
-/// its first `MOST` pictures.
+/// The pictures under `dirs` and up to `DEPTH` folders below each, less the `skip` folders, sorted
+/// by name (`reprisekit::names::natural_key`), then path. Hidden files and folders and unreadable
+/// folders are skipped. A file reached twice through a symlink is listed once. A folder other than
+/// `SYSTEM` gives its first `MOST`.
 pub fn scan(dirs: &[PathBuf], skip: &[PathBuf]) -> Vec<PathBuf> {
     let whole: Vec<PathBuf> = SYSTEM.iter().map(PathBuf::from).collect();
     scan_up_to(dirs, skip, MOST, &whole)
 }
 
-/// [`scan`] listing `whole` folders whole and the first `most` pictures of each other one.
 fn scan_up_to(dirs: &[PathBuf], skip: &[PathBuf], most: usize, whole: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(dir: &Path, skip: &[PathBuf], out: &mut Vec<PathBuf>, depth: usize) {
         let Ok(rd) = std::fs::read_dir(dir) else {
@@ -161,9 +152,8 @@ pub fn start_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// The file `[wallpaper] image = s` names, as the desktop reads it: a
-/// leading `~/` opens at `$HOME` (none when it is unset), empty is none,
-/// anything else is taken as written. The config keeps `s` as written.
+/// As the desktop reads it: a leading `~/` opens at `$HOME` (none when it is unset), empty is none,
+/// anything else is taken as written.
 pub fn expand(s: &str) -> Option<PathBuf> {
     if s.is_empty() {
         return None;
@@ -174,8 +164,8 @@ pub fn expand(s: &str) -> Option<PathBuf> {
     }
 }
 
-/// Whether `path` is a folder, asked on a listing thread; None when it does not answer within
-/// [`repriseapp::listjob::WAIT`] (a dead mount). The thread stays blocked on such a mount.
+/// None when it does not answer within [`repriseapp::listjob::WAIT`] (a dead mount); the listing
+/// thread stays blocked there.
 pub fn is_folder(path: PathBuf) -> Option<bool> {
     use repriseapp::listjob::{Job, WAIT};
     Job::spawn(None, move || path.is_dir()).wait(WAIT)

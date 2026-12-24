@@ -39,8 +39,6 @@ fn app_with_icon(name: &str, id: &str, icon: &str) -> AppEntry {
     }
 }
 
-/// The error box, About and Advanced Attributes wear stand-ins, then their icons; the error
-/// box's first name decodes at no size and gives way to its second.
 #[test]
 fn a_boxs_cold_icon_lands_and_a_broken_name_gives_way() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
@@ -80,8 +78,6 @@ fn a_boxs_cold_icon_lands_and_a_broken_name_gives_way() {
     assert_eq!(advanced(&ex), Some(THIRD));
 }
 
-/// Shift+Delete's prompt asks for the entry's own icon at 32 px while it decodes; here that name
-/// decodes at no size, and the prompt wears the Recycle Bin's once it lands.
 #[test]
 fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
     let _guard = lock(&TRASH_ENV);
@@ -157,8 +153,6 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
     assert_eq!(worn(&ex), want);
 }
 
-/// The Open With chooser's icon and its programs' wear stand-ins, then their icons; a program
-/// whose icon decodes at no size wears none.
 #[test]
 fn the_chooser_wears_its_cold_icons_once_they_land() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
@@ -201,8 +195,6 @@ fn the_chooser_wears_its_cold_icons_once_they_land() {
     assert_eq!(worn(&ex), want);
 }
 
-/// The item menu's Open With and Send To rows wear stand-ins, then their icons; a row whose icon
-/// decodes at no size wears none.
 #[test]
 fn the_item_menus_rows_wear_their_cold_icons_once_they_land() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
@@ -243,7 +235,6 @@ fn the_item_menus_rows_wear_their_cold_icons_once_they_land() {
     assert_eq!(worn(&ex), want);
 }
 
-/// At 200% text the Open With and Send To rows' icons, stand-ins and landed, are 32 px.
 #[test]
 fn at_200_percent_text_the_item_menus_row_icons_are_32_px() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
@@ -278,9 +269,6 @@ fn at_200_percent_text_the_item_menus_row_icons_are_32_px() {
     assert_eq!(editor(&ex), Some((32, 32, Some(DRAWN))));
 }
 
-/// On a theme with neither `mail-send` nor `mail-message-new`, E-mail this file and Send To's Mail
-/// Recipient wear the next mail name it carries, ahead of `internet-mail` and of breeze's
-/// `mail-send`.
 #[test]
 fn the_mail_rows_wear_the_first_mail_icon_the_theme_carries() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
@@ -331,9 +319,6 @@ const ROWS: [&str; 4] = [
     "Mail Recipient",
 ];
 
-/// Change Icon's pick wears a stand-in on Customize's picture and its 96 px preview, then the
-/// icon; a pick that decodes at no size gives way to the standard folder. Change...'s program
-/// wears a stand-in beside its name, then its icon, or none where it decodes at no size.
 #[test]
 fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_way() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());

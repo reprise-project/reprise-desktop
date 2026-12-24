@@ -1,9 +1,5 @@
-//! The Magnifier and Filters page: the screen's colour filter (`[accessibility] color_filter` and
-//! `color_filter_intensity`) with a preview of what it does to six colours, and the magnifier's
-//! following (`[accessibility] magnifier_follow`) with the keys that zoom. The intensity greys unless a
-//! colour-blind correction is picked; the preview follows the pending choice, the zoom keys' note the
-//! pending `[[keybinds]]`. Below, the same Reduce motion check box as the Effects page's, and the
-//! screen reader's check boxes (`readerhost`), which act at once and write no config key.
+//! The Magnifier and Filters page. The screen reader's check boxes (`readerhost`) act at once and
+//! write no config key.
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::colorfilter::{self, Filter};
@@ -16,7 +12,7 @@ use reprisekit::trackbar::{self, TrackBar};
 use crate::model::{Choices, Settings, Shortcut, and_list, keys_for};
 use crate::pages::{Area, GX, choice, group};
 
-/// The filters the combo lists, in the order of `colorfilter::Filter::ALL`.
+/// In the order of `colorfilter::Filter::ALL`.
 pub const FILTERS: &Choices = &[
     ("none", || tr!("magnifierpage-filter-none")),
     ("grayscale", || tr!("magnifierpage-filter-grayscale")),
@@ -28,7 +24,7 @@ pub const FILTERS: &Choices = &[
 
 pub const PREVIEW: &str = "cf_preview";
 
-/// The colours the preview shows: red, orange, yellow, green, blue and purple, each `CELL` wide, over themselves filtered.
+/// Each `CELL` wide, over themselves filtered.
 const SAMPLES: [Color; 6] = [
     Color::rgb(0xd0, 0x30, 0x30),
     Color::rgb(0xe8, 0x88, 0x20),
@@ -44,16 +40,16 @@ const MAG_TOP: i32 = TOP + 120;
 const MOTION_TOP: i32 = MAG_TOP + 103;
 const READER_TOP: i32 = MOTION_TOP + 72;
 
-/// The screen reader's check boxes: running now, and started at log on.
+/// Running now, and started at log on.
 pub const READER: &str = "screen_reader";
 pub const READER_LOGON: &str = "screen_reader_logon";
 const READER_KEYS: &str = "reader_keys";
 const READER_MISSING: &str = "reader_missing";
 
-/// The Effects page's `reduce_motion` check box, shown here too.
+/// The Effects page's check box, shown here too.
 pub const REDUCE_MOTION: &str = "vision_reduce_motion";
 
-/// The preview's rect: the swatch in a 2 px sunken frame, at the group's right.
+/// In a 2 px sunken frame, at the group's right.
 pub fn preview_rect(a: Area) -> Rect {
     let w = CELL.0 * SAMPLES.len() as i32 + 4;
     Rect::new(a.gright() - w, TOP + 16, w, 2 * CELL.1 + 4)
@@ -182,8 +178,7 @@ pub fn page(a: Area) -> Form {
     ])
 }
 
-/// The screen reader's check boxes: `running` and `at_logon`, greyed with a note unless
-/// `installed`. True when the page changed.
+/// Greyed with a note unless `installed`. True when the page changed.
 pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bool) -> bool {
     let ids = [READER, READER_LOGON, READER_MISSING];
     let before: Vec<_> = ids.iter().map(|id| page.item(id).cloned()).collect();
@@ -202,10 +197,8 @@ pub fn show_reader(page: &mut Form, installed: bool, running: bool, at_logon: bo
 }
 
 const MAG_NOTE: &str = "mag_note";
-/// The most rows the zoom note takes.
 const NOTE_LINES: usize = 3;
 
-/// Fill the notes that name keys: the zoom keys' and the screen reader's.
 pub fn show_keys(page: &mut Form, binds: &[Shortcut]) {
     let (note, short) = zoom_note(binds);
     page.set_note(MAG_NOTE, note, short);
@@ -219,8 +212,7 @@ fn reader_note(binds: &[Shortcut]) -> String {
     )
 }
 
-/// The zoom note and its shorter wording: the keys bound to zoom-in, zoom-out and zoom-reset,
-/// then where to change them, which the shorter wording drops.
+/// The shorter wording drops where to change the keys.
 fn zoom_note(binds: &[Shortcut]) -> (String, Option<String>) {
     type Note = fn(String) -> String;
     let keyed: [(&str, Note); 3] = [
@@ -242,7 +234,7 @@ fn zoom_note(binds: &[Shortcut]) -> (String, Option<String>) {
     (note, Some(short))
 }
 
-/// The preview's bitmap: the sample colours over the same colours through `filter` at `intensity` (0 to 1).
+/// The sample colours over themselves through `filter` at `intensity` (0 to 1).
 pub fn swatch(filter: Filter, intensity: f64) -> Canvas {
     let (w, h) = CELL;
     let mut c = Canvas::new((w * SAMPLES.len() as i32) as u32, (2 * h) as u32);
@@ -260,7 +252,7 @@ pub fn swatch(filter: Filter, intensity: f64) -> Canvas {
     c
 }
 
-/// Grey the intensity unless a correction is picked, show its percent, and draw the preview through the pending filter.
+/// The intensity greys unless a colour-blind correction is picked.
 pub fn follow(page: &mut Form, s: &Settings) {
     let filter = Filter::parse(&s.color_filter).unwrap_or_default();
     for id in INTENSITY {

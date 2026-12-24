@@ -233,8 +233,8 @@ impl Snapshot {
         self.jobs.iter().filter(move |j| j.printer == printer)
     }
 
-    /// A printer's documents: its unfinished jobs and the aborted ones
-    /// CUPS keeps, as the folder counts them and the queue window lists them.
+    /// The unfinished jobs and the aborted ones CUPS keeps, for the folder and the queue window
+    /// alike.
     pub fn documents_of<'a>(&'a self, printer: &'a str) -> impl Iterator<Item = &'a Job> {
         self.jobs
             .iter()
@@ -279,8 +279,7 @@ const JOB_ATTRS: [&str; 11] = [
     "job-preserved",
 ];
 
-/// The printers, the default, the unfinished jobs and the restartable
-/// aborted ones. A cupsd that does not answer is a snapshot that says so.
+/// An unreachable cupsd is an error; a read cupsd refuses counts as empty.
 pub fn snapshot(c: &Client) -> Result<Snapshot> {
     let printers = printers(c)?;
     let jobs = jobs(c, None)?;
@@ -371,8 +370,7 @@ pub fn finished_after(c: &Client, after: i32) -> Result<Vec<Job>> {
     }
 }
 
-/// One job, finished or not: how the worker learns how a job that left
-/// the queue ended.
+/// How the worker learns how a job that left the queue ended.
 pub fn job(c: &Client, id: i32) -> Result<Job> {
     let req = Request::new(GET_JOB_ATTRIBUTES)
         .op_attr("job-uri", Value::uri(&job_uri(id)))

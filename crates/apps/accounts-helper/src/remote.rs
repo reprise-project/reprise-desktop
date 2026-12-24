@@ -1,20 +1,17 @@
-//! Whether an account may log on to this computer from another one: its membership of
-//! [`REMOTE_GROUP`], which `gpasswd` changes in `/etc/group` and `/etc/gshadow`.
+//! Who may log on from another computer: the members of [`REMOTE_GROUP`].
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
 
 use crate::{IDS, c_name, plain_login, why};
 
-/// The first argument of a [`LogOn`] run.
 pub const SWITCH: &str = "--remote-log-on";
 
-/// The group whose members may log on remotely, the only one the helper changes.
+/// The only group the helper changes.
 pub const REMOTE_GROUP: &str = "reprise-remote";
 
 const GPASSWD: &str = "/usr/bin/gpasswd";
 
-/// An account of passwd.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     pub name: String,
@@ -35,15 +32,12 @@ impl Group {
     }
 }
 
-/// Lets account `login` log on remotely, or not. The group is the helper's own: no caller names
-/// one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogOn {
     pub login: String,
     pub on: bool,
 }
 
-/// Where a run looks accounts and the group up, and what carries its change out.
 pub struct System<'a> {
     pub account: &'a dyn Fn(&str) -> io::Result<Option<Account>>,
     pub group: &'a dyn Fn(&str) -> io::Result<Option<Group>>,
@@ -71,7 +65,6 @@ impl LogOn {
         [SWITCH.into(), self.login.as_str().into(), on.into()]
     }
 
-    /// The change `args` (the command line after the switch) gives, else why it is refused.
     pub(crate) fn parse(args: &[OsString]) -> Result<LogOn, String> {
         let [login, on] = args else {
             return Err(crate::usage());
@@ -90,8 +83,8 @@ impl LogOn {
         }
     }
 
-    /// Makes the change unless it holds already, then reads the group again: a member another
-    /// source than `/etc/group` lists is one `gpasswd` cannot take out.
+    /// Reads the group again after the change: `gpasswd` cannot take out a member that another
+    /// source than `/etc/group` lists.
     pub fn run(&self, sys: &System) -> Result<(), String> {
         let login = self.login.as_str();
         let found = (sys.account)(login).map_err(|e| format!("login {login}: {}", why(&e)))?;
@@ -128,8 +121,7 @@ fn gpasswd(args: &[&str]) -> Result<(), String> {
     crate::run(GPASSWD, args, None)
 }
 
-/// Runs a `get*_r` look-up on `entry`, growing its buffer while it reports `ERANGE`; `copy` takes
-/// a found entry out while the buffer it points into is live.
+/// `call` is a `get*_r` look-up. `copy` runs while the buffer the entry points into is live.
 pub(crate) fn look_up<E, T>(
     mut entry: E,
     call: impl Fn(&mut E, &mut [u8], &mut *mut E) -> libc::c_int,
@@ -150,7 +142,6 @@ pub(crate) fn look_up<E, T>(
     }
 }
 
-/// The passwd entry of `name`; None when there is none.
 pub fn account(name: &str) -> io::Result<Option<Account>> {
     let name = c_name(OsStr::new(name))?;
     look_up(
@@ -176,7 +167,6 @@ pub fn account(name: &str) -> io::Result<Option<Account>> {
     )
 }
 
-/// The group `name`; None when there is none.
 pub fn group(name: &str) -> io::Result<Option<Group>> {
     let name = c_name(OsStr::new(name))?;
     look_up(
@@ -239,8 +229,7 @@ mod tests {
         }
     }
 
-    /// Runs `c` where passwd has `uid` and `gid` for "mia" and the group, gid 970, lists
-    /// `members`; `works` has gpasswd change that list. Gives the outcome and gpasswd's calls.
+    /// `members`: who the group lists. `works`: gpasswd changes that list.
     fn run(
         c: &LogOn,
         (uid, gid): (u32, u32),

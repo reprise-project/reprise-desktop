@@ -5,16 +5,15 @@ use reprisekit::keycap::shown_chord;
 use reprisekit::tr;
 use toml_edit::{ArrayOfTables, Item, Table};
 
-/// One `[[keybinds]]` entry as the sheet edits it: the key string the
-/// compositor parses ("Super+Shift+b"), the action name and, for `spawn`,
-/// the command.
+/// One `[[keybinds]]` entry; `keys` as the compositor parses it ("Super+Shift+b"), `command` for
+/// `spawn` alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shortcut {
     pub keys: String,
     pub action: String,
     pub command: String,
-    /// The default's chord this bind took the row of when its keys moved off it; the file holds
-    /// that chord as a [`NONE`](repriseconf::keybind::NONE) entry.
+    /// The default chord this bind was moved off; the file holds that chord as a
+    /// [`NONE`](repriseconf::keybind::NONE) entry.
     pub stands_for: Option<&'static str>,
 }
 
@@ -29,8 +28,8 @@ impl Shortcut {
     }
 }
 
-/// One `[[global_shortcuts]]` entry: a key a program bound through the
-/// portal; `keys` is empty when unassigned.
+/// One `[[global_shortcuts]]` entry, bound by a program through the portal; `keys` is empty when
+/// unassigned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProgramShortcut {
     pub app: String,
@@ -46,8 +45,8 @@ pub enum Row {
     Denied(usize),
 }
 
-/// The compositor's action names: `spawn`, the one with a command, then every
-/// [`ACTION_NAMES`](repriseconf::keybind::ACTION_NAMES) id in its order.
+/// `spawn`, the one with a command, then [`ACTION_NAMES`](repriseconf::keybind::ACTION_NAMES) in
+/// its order.
 pub const ACTIONS: [&str; repriseconf::keybind::ACTION_NAMES.len() + 1] = {
     let names = repriseconf::keybind::ACTION_NAMES;
     let mut out = ["spawn"; repriseconf::keybind::ACTION_NAMES.len() + 1];
@@ -59,35 +58,31 @@ pub const ACTIONS: [&str; repriseconf::keybind::ACTION_NAMES.len() + 1] = {
     out
 };
 
-/// The compositor's default binds (`repriseconf::keybind::DEFAULTS`), which
-/// a file's `[[keybinds]]` layer over.
 pub fn default_shortcuts() -> Vec<Shortcut> {
     (repriseconf::keybind::DEFAULTS.iter())
         .map(|(k, a)| Shortcut::new(k, a, ""))
         .collect()
 }
 
-/// Whether `keys` is one of the default binds' chords, the only chords a
-/// [`repriseconf::keybind::NONE`] row unbinds.
+/// The only chords a [`repriseconf::keybind::NONE`] row unbinds.
 pub fn default_chord(keys: &str) -> bool {
     default_on(keys).is_some()
 }
 
-/// The default bind on chord `keys`, as (keys, action).
+/// As (keys, action).
 fn default_on(keys: &str) -> Option<(&'static str, &'static str)> {
     use repriseconf::keybind::{DEFAULTS, same};
     DEFAULTS.iter().find(|(k, _)| same(keys, k)).copied()
 }
 
-/// The default bind `b` overrides: the one on its chord, or the one it stands for.
 fn overridden(b: &Shortcut) -> Option<(&'static str, &'static str)> {
     use repriseconf::keybind::DEFAULTS;
     let stood = |&&(k, _): &&(&str, &str)| b.stands_for == Some(k);
     default_on(&b.keys).or_else(|| DEFAULTS.iter().find(stood).copied())
 }
 
-/// Whether a reload puts `action`'s binds on no default chord in the rows of its unbound default
-/// chords: only when they are as many, as the file does not say which bind was which default.
+/// The file does not say which moved bind was which default, so binds pair with unbound default
+/// chords only when they are as many.
 fn pairs_moved(binds: &[Shortcut], action: &str) -> bool {
     use repriseconf::keybind::{DEFAULTS, NONE, same};
     let held = |k: &str| (binds.iter()).any(|b| b.action != NONE && same(&b.keys, k));
@@ -100,9 +95,8 @@ fn pairs_moved(binds: &[Shortcut], action: &str) -> bool {
     unbound == off
 }
 
-/// Puts each "none" row on a default's chord in the place of a bind on no default chord that
-/// holds the default's action, pairing them in file order, as the file keeps a default given new
-/// keys. An action pairs only under [`pairs_moved`].
+/// The file keeps a default given new keys as a "none" entry on its chord and a bind elsewhere:
+/// this pairs them again, in file order, so the bind shows in the default's row.
 pub(super) fn place_moved(binds: &mut Vec<Shortcut>) {
     let mut taken = Vec::new();
     for action in ACTIONS {
@@ -132,8 +126,8 @@ pub(super) fn place_moved(binds: &mut Vec<Shortcut>) {
     }
 }
 
-/// Row `i` edited to `sc`: a default's row given new keys on no default's chord stands for the
-/// default's chord while no other row holds it and [`place_moved`] would pair it on a reload.
+/// A default given new keys stands for its old chord only while [`place_moved`] would pair the two
+/// on a reload.
 pub fn replace(s: &mut Settings, i: usize, mut sc: Shortcut) {
     use repriseconf::keybind::same;
     let old = &s.shortcuts[i];
@@ -159,10 +153,7 @@ pub fn check_keys(keys: &str) -> Result<(), String> {
     repriseconf::keybind::check(keys)
 }
 
-/// Why a program could not have `keys`, as `Err`: keys that would not
-/// bind, or keys the compositor never gives a program (modifiers alone,
-/// kept by the desktop, or typing text). Empty keys are fine: unassigned. `shown`
-/// names the keys in the reason.
+/// Empty keys are fine: unassigned. `shown` names the keys in the reason.
 pub fn check_program_keys(keys: &str, shown: &str) -> Result<(), String> {
     if keys.is_empty() {
         return Ok(());
@@ -192,8 +183,8 @@ pub fn check_program_keys(keys: &str, shown: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// What a bind's row says it does: the plain name, "Run" and `command` for a spawn. An unknown
-/// action comes back as-is, which the conflict note relies on for `taken_keys`' program texts.
+/// An unknown action comes back as it is: the conflict note passes `taken_keys`' program texts
+/// here.
 pub fn action_text(action: &str, command: Option<&str>) -> String {
     match action {
         "spawn" => match command.filter(|c| !c.is_empty()) {
@@ -205,8 +196,7 @@ pub fn action_text(action: &str, command: Option<&str>) -> String {
     }
 }
 
-/// Every chord bound to `action`, joined by " or ", each as its modifiers then the key's cap
-/// ("Super+=", "Shift+Left Alt"); None when nothing binds it.
+/// Joined by " or "; None when nothing binds it.
 pub fn keys_for(binds: &[Shortcut], action: &str) -> Option<String> {
     let shown: Vec<String> = (binds.iter())
         .filter(|b| b.action == action)
@@ -215,7 +205,7 @@ pub fn keys_for(binds: &[Shortcut], action: &str) -> Option<String> {
     (!shown.is_empty()).then(|| shown.join(" or "))
 }
 
-/// `parts` as one list, "A", "A and B" or "A, B and C"; None for no parts.
+/// "A", "A and B" or "A, B and C"; None for no parts.
 pub fn and_list(parts: &[String]) -> Option<String> {
     match parts {
         [] => None,
@@ -278,9 +268,8 @@ pub(super) fn read_shortcuts(item: &Item) -> Option<Vec<Shortcut>> {
     )
 }
 
-/// The `[[keybinds]]` entries that layer over the defaults into `binds`:
-/// each default chord `binds` holds otherwise (or "none" when it holds
-/// nothing there), then the binds on no default chord.
+/// Each default chord `binds` changes ("none" when nothing holds it), then the binds on no default
+/// chord.
 pub(super) fn keybind_entries(binds: &[Shortcut]) -> Vec<Shortcut> {
     use repriseconf::keybind::{DEFAULTS, NONE, same};
     let mut out = Vec::new();
@@ -345,9 +334,8 @@ pub(super) fn program_tables(list: &[ProgramShortcut]) -> ArrayOfTables {
     out
 }
 
-/// `want`'s edits since `base`, applied to what the file holds now
-/// (`have`): the portal may have added programs while the sheet was open.
-/// The sheet only changes keys and removes entries.
+/// Applies `want`'s edits since `base` to `have`, what the file holds now: the portal may have
+/// added programs while the sheet was open.
 pub(super) fn merge_programs(
     want: &[ProgramShortcut],
     base: &[ProgramShortcut],
@@ -375,8 +363,6 @@ pub(super) fn merge_denied(want: &[String], base: &[String], have: &[String]) ->
         .collect()
 }
 
-/// What the Shortcuts list's row `i` is: the desktop binds, then each
-/// program shortcut, then each denied program.
 pub fn row(s: &Settings, i: usize) -> Option<Row> {
     let (b, p) = (s.shortcuts.len(), s.programs.len());
     if i < b {
@@ -390,11 +376,10 @@ pub fn row(s: &Settings, i: usize) -> Option<Row> {
     }
 }
 
-/// Delete on a row: a default becomes "none", a bind standing for a default leaves the default's
-/// chord on "none" (the file cannot tell a moved default from a bind added after a removed one),
-/// another row overriding a default gives it back; each goes instead when another row holds the
-/// default's chord, as does any other bind. A program forgets every shortcut of that program, or
-/// its refusal, so it asks again.
+/// A default becomes "none", a moved default leaves its old chord on "none" (the file cannot tell
+/// it from a bind added after a removed default), and another row on a default's chord gives the
+/// default back. Any other bind goes, as do these while another row holds the chord. A program
+/// loses all its shortcuts, or its refusal, so it asks again.
 pub fn forget(s: &mut Settings, r: Row) {
     use repriseconf::keybind::{NONE, same};
     match r {

@@ -1,5 +1,5 @@
-//! The Region and Language page: this account's language and formats, saved to its locale.conf on
-//! Apply and taken at the next log on, and the system's, set through localed at once.
+//! The Region and Language page: the account's choice takes effect at the next log on, the system's
+//! is set through localed at once.
 
 use crate::model::Label;
 use crate::pages::{Area, GX, X, group};
@@ -16,7 +16,7 @@ const SYSTEM_TEXT: &str = "region_system_text";
 const SYSTEM_NOTE: &str = "region_system_note";
 const NOTE: &str = "region_note";
 
-/// Each sample row's label id, value id and label.
+/// Label id, value id, label.
 const SAMPLE_ROWS: [(&str, &str, Label); 6] = [
     ("region_date_label", "region_date", || {
         tr!("regionpage-date")
@@ -38,15 +38,13 @@ const SAMPLE_ROWS: [(&str, &str, Label); 6] = [
     }),
 ];
 
-/// The Formats combo's first row: the language's own formats.
 pub fn same() -> String {
     tr!("regionpage-same-as-the-language")
 }
 pub fn next_logon() -> String {
     tr!("regionpage-changes-take-effect-the-next-time")
 }
-/// The note once Apply wrote locale.conf: the session read its language and formats, the shell's
-/// clock and calendar included, when it began.
+/// The session read its language and formats when it began.
 pub fn applied_next_logon() -> String {
     tr!("regionpage-applied-takes-effect-the-next-time")
 }
@@ -69,8 +67,7 @@ const COMBO_W: i32 = 250;
 const SAMPLE_Y: i32 = 138;
 const SAMPLE_DY: i32 = 18;
 const NOTE_Y: i32 = SAMPLE_Y + SAMPLE_ROWS.len() as i32 * SAMPLE_DY + 40;
-/// The rows the add-a-locale note wraps to at the page's width at 100%; the form grows the note
-/// when larger text wraps it to more.
+/// At the page's width at 100%; the form grows the note when larger text wraps it to more.
 const ADD_LOCALE_ROWS: i32 = 2;
 const SYSTEM_Y: i32 = NOTE_Y + (1 + ADD_LOCALE_ROWS) * LINE_H + 10;
 const DROP_ROWS: usize = 12;
@@ -162,8 +159,7 @@ pub fn page(a: Area) -> Form {
     page
 }
 
-/// The locales the combos offer, as (locale, name) sorted by name. A name two locales share
-/// gets the locale after it.
+/// Sorted by name. A name two locales share gets the locale after it.
 pub fn named(locales: Vec<(String, String)>) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = locales
         .iter()
@@ -190,12 +186,10 @@ fn row_of(locales: &[(String, String)], code: &str) -> Option<usize> {
     locales.iter().position(|(c, _)| c == code)
 }
 
-/// The name `code` has among `locales`, else the locale itself.
 pub fn name_of<'a>(locales: &'a [(String, String)], code: &'a str) -> &'a str {
     row_of(locales, code).map_or(code, |i| &locales[i].1)
 }
 
-/// Fill the combos from `locales` with `want` picked, and the sample for its formats at `now`.
 pub fn show_choice(page: &mut Form, locales: &[(String, String)], want: &Choice, now: i64) {
     let names: Vec<String> = locales.iter().map(|(_, n)| n.clone()).collect();
     let language = row_of(locales, &want.language).unwrap_or(0);
@@ -215,7 +209,6 @@ pub fn show_choice(page: &mut Form, locales: &[(String, String)], want: &Choice,
     );
 }
 
-/// The choice the combos hold.
 pub fn read_choice(page: &Form, locales: &[(String, String)]) -> Option<Choice> {
     let language = locales.get(page.combo_selected(LANGUAGE)?)?.0.clone();
     let formats = match page.combo_selected(FORMATS)? {
@@ -266,7 +259,6 @@ fn paper((w, h): (u32, u32)) -> String {
     }
 }
 
-/// What the page knows of the system's language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum System {
     /// localed's locale, and whether polkit would let this account change it.
@@ -278,8 +270,8 @@ pub enum System {
     Unread,
 }
 
-/// Show the system's language and formats, Apply to the System lit when it may set `want` and
-/// it differs; `busy` while a change is under way.
+/// Apply to the System lights when it may set `want` and it differs; `busy` while a change is under
+/// way.
 pub fn show_system(
     page: &mut Form,
     system: &System,
@@ -321,7 +313,6 @@ pub fn show_system(
     page.set_text(SYSTEM_NOTE, &note);
 }
 
-/// The note under the sample: [`applied_next_logon`] once Apply has `written` locale.conf.
 pub fn show_note(page: &mut Form, written: bool) {
     let note = match written {
         true => applied_next_logon(),
@@ -330,8 +321,7 @@ pub fn show_note(page: &mut Form, written: bool) {
     page.set_lines(NOTE, &[note]);
 }
 
-/// The page at `a` with long names, the widest sample texts and the longest note, for the fit
-/// checks.
+/// With the longest texts, for the fit checks.
 #[cfg(test)]
 pub fn filled(a: Area) -> Form {
     let mut p = page(a);

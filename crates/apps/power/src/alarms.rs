@@ -1,9 +1,10 @@
-//! The battery alarms as an edge detector: `Low` once when the charge falls to the low threshold while discharging, `Critical` once at the critical one; each re-arms when the battery charges or climbs `REARM_MARGIN` points above its line.
-//! [`Saver`] spans the same low stretch: on from the low line until the alarm would re-arm.
+//! The battery alarms as an edge detector: each fires once as the charge falls to its line, and
+//! re-arms when the battery charges or climbs `REARM_MARGIN` points above it. [`Saver`] is on from
+//! the low line until the low alarm would re-arm.
 
 use crate::upower::{Power, State};
 
-/// Points above a threshold the charge must reach to re-arm; UPower's percentage bounces a point as the load changes.
+/// In points; UPower's percentage bounces one as the load changes.
 const REARM_MARGIN: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +29,8 @@ impl Default for Alarms {
 }
 
 impl Alarms {
-    /// Feed a snapshot; `low` and `critical` are thresholds in percent, 0 for an alarm that is off. Critical wins when both would fire.
+    /// `low` and `critical` are percents, 0 for an alarm that is off. Critical wins when both would
+    /// fire.
     pub fn feed(&mut self, p: &Power, low: u32, critical: u32) -> Option<Alarm> {
         let Some(b) = p.discharging() else {
             self.low_armed = true;
@@ -58,7 +60,6 @@ impl Alarms {
     }
 }
 
-/// Whether the low battery power saver should hold: the edges of the low alarm's stretch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saver {
     held: bool,

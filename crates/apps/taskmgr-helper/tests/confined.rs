@@ -1,5 +1,5 @@
-//! The helper binary run as root of a new user namespace, where it confines itself as it does
-//! under pkexec. Skipped where unprivileged user namespaces are off.
+//! The helper binary run as root of a new user namespace, where it confines itself as under pkexec.
+//! Skipped where unprivileged user namespaces are off.
 
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
@@ -19,7 +19,6 @@ impl Helper {
         proto::read_reply(&mut self.output).unwrap()
     }
 
-    /// `/proc/<pid>/status`'s value for `key`.
     fn status(&self, key: &str) -> String {
         let s = std::fs::read_to_string(format!("/proc/{}/status", self.child.id())).unwrap();
         (s.lines())
@@ -30,12 +29,12 @@ impl Helper {
     }
 }
 
-/// The helper with `args`, greeted; None where no user namespace can be made.
+/// None where no user namespace can be made.
 fn helper(args: &[&str]) -> Option<Helper> {
     helper_after("", args)
 }
 
-/// The helper with `args`, run once the shell commands `first` ran in its user namespace.
+/// `first` are shell commands run in its user namespace before it.
 fn helper_after(first: &str, args: &[&str]) -> Option<Helper> {
     let mut child = in_namespace(first, args, Stdio::piped()).ok()?;
     let input = child.stdin.take()?;
@@ -47,8 +46,8 @@ fn helper_after(first: &str, args: &[&str]) -> Option<Helper> {
     })
 }
 
-/// The built `reprise-taskmgr-helper` program: cargo's run-time value, else beside the test binary's `deps`. The compile-time
-/// path of a test unit reused from another checkout names that checkout.
+/// cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
+/// unit reused from another checkout names that checkout.
 fn bin_path() -> std::path::PathBuf {
     std::env::var_os("CARGO_BIN_EXE_reprise-taskmgr-helper")
         .map(Into::into)
@@ -59,8 +58,7 @@ fn bin_path() -> std::path::PathBuf {
         .expect("the reprise-taskmgr-helper program path")
 }
 
-/// The helper binary with `args` as root of a new user namespace, after the shell commands
-/// `first`, its stdin `input`.
+/// Runs the helper as root of a new user namespace, after the shell commands `first`.
 fn in_namespace(first: &str, args: &[&str], input: Stdio) -> std::io::Result<Child> {
     Command::new("unshare")
         .args(["--user", "--map-root-user", "sh", "-c"])
@@ -73,7 +71,7 @@ fn in_namespace(first: &str, args: &[&str], input: Stdio) -> std::io::Result<Chi
         .spawn()
 }
 
-/// `child`'s stdout once it greeted; None where it could not make the user namespace.
+/// None where it could not make the user namespace.
 fn greeted(child: &mut Child) -> Option<ChildStdout> {
     let mut output = child.stdout.take()?;
     let mut hello = [0u8; GREETING.len()];
@@ -207,8 +205,7 @@ fn the_watchdogs_alarm_ends_the_helper_though_its_starter_ignored_it() {
     assert_eq!(status.signal(), Some(libc::SIGALRM), "{status}");
 }
 
-/// `--end-process` with `signal` for `targets`, each a pid and start time, with `input` as its
-/// stdin: its replies and exit code; None where no user namespace can be made.
+/// Returns the replies and the exit code; None where no user namespace can be made.
 fn end_process(
     signal: &str,
     targets: &[(u32, u64)],
@@ -233,7 +230,6 @@ fn end_process(
     Some((ended, child.wait().unwrap().code()))
 }
 
-/// A `sleep 60` and its pid and start time.
 fn sleeper() -> (std::process::Child, (u32, u64)) {
     let child = Command::new("sleep").arg("60").spawn().unwrap();
     let pid = child.id();
@@ -362,9 +358,8 @@ fn the_fence_reads_beneath_proc_and_opens_nothing_outside_it() {
     .unwrap();
 }
 
-/// How a forked child that installs the inspecting filter and calls `clock_gettime` for `clock`
-/// as a system call ends: the vDSO answers it without one, except on a clocksource it cannot
-/// read, where `Instant::now()` makes the call.
+/// How a forked child ends that installs the inspecting filter and asks for `clock` by a system
+/// call, as `Instant::now()` does where the vDSO cannot read the clocksource.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn clock_call_under_the_filter(clock: libc::clockid_t) -> std::process::ExitStatus {
     use reprise_taskmgr_helper::{filter, privs::Mode};

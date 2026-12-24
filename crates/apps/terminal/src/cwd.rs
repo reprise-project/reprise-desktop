@@ -1,5 +1,4 @@
-//! Where a tab's shell is and what runs in its foreground: `/proc`, and the OSC 7 the shell
-//! reports its directory with, read off the PTY on the way to the parser.
+//! Where a tab's shell is and what runs in its foreground, from `/proc` and the shell's OSC 7.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -10,12 +9,10 @@ use std::time::Duration;
 
 use crate::escapes;
 
-/// The working directory of process `pid`.
 pub fn cwd_of(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
-/// The foreground process group of the terminal `pid` controls.
 pub fn fg_pgrp(pid: u32) -> Option<u32> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The name in parentheses may hold spaces; tpgid is the sixth field after it.
@@ -24,7 +21,6 @@ pub fn fg_pgrp(pid: u32) -> Option<u32> {
     u32::try_from(tpgid).ok().filter(|&g| g > 0)
 }
 
-/// The name process `pid` runs under, as `ps` shows it.
 pub fn comm(pid: u32) -> Option<String> {
     let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     Some(name.trim_end_matches('\n').to_owned()).filter(|n| !n.is_empty())
@@ -33,7 +29,7 @@ pub fn comm(pid: u32) -> Option<String> {
 /// The most of a command line [`args`] reads, in bytes: a title shows its start alone.
 const ARGS_MAX: u64 = 4096;
 
-/// The first arguments of process `pid`, the program first; none once it has exited.
+/// The program first; empty once the process has exited.
 pub fn args(pid: u32) -> Vec<String> {
     let mut line = Vec::new();
     if let Ok(file) = File::open(format!("/proc/{pid}/cmdline")) {
@@ -44,8 +40,8 @@ pub fn args(pid: u32) -> Vec<String> {
     args.map(str::to_owned).filter(|a| !a.is_empty()).collect()
 }
 
-/// A process named `comm` with `args` as its title shows it: the name and the first word after
-/// it (`python3 serve.py`), as [`reprisefs::cmdline::hint`] picks one.
+/// The name and the first word after it (`python3 serve.py`), as [`reprisefs::cmdline::hint`] picks
+/// one.
 pub fn command(comm: &str, args: &[String]) -> String {
     let file = |a: &str| a.rsplit('/').next().is_some_and(|f| f.starts_with(comm));
     // A script's process is named after the script, which follows its interpreter and the one
@@ -62,7 +58,6 @@ pub fn command(comm: &str, args: &[String]) -> String {
     }
 }
 
-/// Whether closing a tab asks first: something other than its shell holds the foreground.
 pub fn needs_confirm(fg_pgrp: Option<u32>, shell_pid: u32) -> bool {
     fg_pgrp.is_some_and(|g| g != shell_pid)
 }
@@ -97,8 +92,8 @@ pub fn osc7_path(uri: &str, local: &str) -> Option<PathBuf> {
     Some(std::ffi::OsString::from_vec(out).into())
 }
 
-/// `path` from an OSC 7 when it is `shell_cwd` itself, by the name the shell gave it; a host
-/// reached through ssh reports its own directories, which this machine may also have.
+/// None unless `path` is `shell_cwd` itself: a host reached through ssh reports its own
+/// directories, which this machine may also have.
 pub fn osc7_dir(path: PathBuf, shell_cwd: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let (at, cwd) = (
@@ -108,16 +103,16 @@ pub fn osc7_dir(path: PathBuf, shell_cwd: &Path) -> Option<PathBuf> {
     (at.is_dir() && at.dev() == cwd.dev() && at.ino() == cwd.ino()).then_some(path)
 }
 
-/// How long a new tab waits on the stat of its directory; a dead network mount never answers.
-/// Tests stat only local folders, which a loaded machine may still answer past 200 ms.
+/// A dead network mount never answers. Tests stat only local folders, which a loaded machine may
+/// still answer past 200 ms.
 const CHECK_WAIT: Duration = if cfg!(test) {
     Duration::from_secs(30)
 } else {
     Duration::from_millis(200)
 };
 
-/// Where a tab opened from shell `pid`'s starts: `reported`, its last OSC 7, when that is the
-/// shell's own directory, else the shell's; home when the stat takes past [`CHECK_WAIT`].
+/// `reported`, the shell's last OSC 7, when that is its own directory, else the shell's; home when
+/// the stat takes past [`CHECK_WAIT`].
 pub fn start_dir(reported: Option<PathBuf>, pid: u32) -> Option<PathBuf> {
     let found = within(CHECK_WAIT, move || {
         let shell = PathBuf::from(format!("/proc/{pid}/cwd"));
@@ -127,12 +122,12 @@ pub fn start_dir(reported: Option<PathBuf>, pid: u32) -> Option<PathBuf> {
     found.unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from))
 }
 
-/// `dir` when it is a folder; None when it is not or its stat takes past [`CHECK_WAIT`].
+/// None past [`CHECK_WAIT`] too.
 pub fn folder(dir: PathBuf) -> Option<PathBuf> {
     within(CHECK_WAIT, move || dir.is_dir().then_some(dir)).flatten()
 }
 
-/// `f`'s result from a thread of its own, or None once `wait` passes; the thread is left behind.
+/// None once `wait` passes; the thread is left behind.
 fn within<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
@@ -142,8 +137,8 @@ fn within<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'sta
     rx.recv_timeout(wait).ok()
 }
 
-/// The PTY's reader: passes its bytes through an [`escapes::Filter`] and keeps the last OSC 7
-/// path in `cwd` as reported, touching no file system, since this thread also writes the keys.
+/// The PTY's reader. It keeps the last OSC 7 path in `cwd` unchecked: this thread also writes the
+/// keys, so it touches no file system.
 pub struct Reader {
     file: File,
     /// The tab's shell: an OSC 7 counts only while it holds the foreground.
@@ -169,7 +164,6 @@ impl Reader {
         }
     }
 
-    /// The count of OSC 8 links this reader passed on ([`escapes::Filter::opened`]).
     pub fn opened(&self) -> Arc<std::sync::atomic::AtomicUsize> {
         self.filter.opened()
     }
@@ -182,8 +176,8 @@ impl Reader {
 }
 
 impl Read for Reader {
-    /// Hands on what the filter let go before reading more, so a read reports `WouldBlock` only
-    /// when nothing waits, and alacritty's loop blocks on the terminal once its buffer is full.
+    /// A read reports `WouldBlock` only when nothing waits, as alacritty's loop then blocks on the
+    /// terminal.
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.sent == self.out.len() {
             let n = self.file.read(buf)?;
@@ -204,7 +198,6 @@ impl Read for Reader {
     }
 }
 
-/// This machine's host name.
 pub fn hostname() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|h| h.trim().to_owned())
@@ -335,8 +328,7 @@ mod tests {
         assert_eq!(got, sent, "a 4-byte buffer takes every waiting byte");
     }
 
-    /// The PTY thread also writes the keys typed, so a stat on a dead mount there would freeze the
-    /// tab: a directory that doesn't exist still lands as reported.
+    /// The PTY thread also writes the keys typed: a stat on a dead mount would freeze the tab.
     #[test]
     fn the_reader_keeps_an_osc7_unchecked() {
         use alacritty_terminal::event::WindowSize;

@@ -11,8 +11,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use repriseapp::{App, Reply, Waker};
 
-/// How long a close waits for writes on home still out. Tests wait as long as it takes; one that
-/// checks a close past the wait moves `close_by` to now.
+/// Tests wait as long as it takes; one that checks a close past the wait moves `close_by` to now.
 const CLOSE_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
@@ -46,7 +45,7 @@ impl SettingsApp {
         rx
     }
 
-    /// A thread is done: fill the list from the scan, keep a slideshow folder's listing, or put the decode on the monitor; a later start opens its page unless a dialog is up.
+    /// Takes in what finished jobs left; a second start opens its page unless a dialog is up.
     pub(crate) fn wake(&mut self) -> Reply {
         let mut changed = false;
         let mut activate = None;
@@ -248,9 +247,8 @@ impl SettingsApp {
         reply
     }
 
-    /// Hand a quit to the first job the sheet waits on before it closes: a login save, the
-    /// proxy's or the language's call, or localed, boltd or a write on home, which hide the sheet
-    /// meanwhile. False when none runs.
+    /// Hands the quit to the first job the sheet waits on; some hide the sheet meanwhile. False
+    /// when none runs.
     pub(crate) fn hold_quit(&mut self) -> bool {
         if let Some(s) = &mut self.login_job {
             s.quit = true;
@@ -269,9 +267,8 @@ impl SettingsApp {
             self.closing = true;
         } else {
             if (self.writes_late() || self.writes.asked_out()) && !self.late_told {
-                // Past the close wait an Apply still landing, or a Startup Add... or reader at
-                // logon write still out, brings the sheet back once, with a box; a second close
-                // quits.
+                // Past the close wait, writes still out bring the sheet back once, with a box; a
+                // second close quits.
                 log::warn!("settings: writes on home are still out past the close wait");
                 self.late_told = true;
                 self.closing = false;
@@ -296,8 +293,8 @@ impl SettingsApp {
         true
     }
 
-    /// A quit asked for (`quit`) keeps the window's size and page, then goes unless something
-    /// holds it ([`SettingsApp::hold_quit`]). Whether it goes now.
+    /// Keeps the window's size and page, then goes unless something holds it
+    /// ([`SettingsApp::hold_quit`]). Whether it goes now.
     pub(crate) fn quit_now(&mut self, quit: bool) -> bool {
         if !quit {
             return false;
@@ -306,7 +303,7 @@ impl SettingsApp {
         !self.hold_quit()
     }
 
-    /// Whether writes on home still out hold a close: until [`CLOSE_WAIT`] has passed.
+    /// Until [`CLOSE_WAIT`] has passed.
     fn writes_hold(&self) -> bool {
         (!self.defaults_writes.is_empty()
             || self.writes.pending()
@@ -316,8 +313,7 @@ impl SettingsApp {
                 .is_none_or(|by| std::time::Instant::now() < by)
     }
 
-    /// A close held for localed, boltd or a write on home is due: all answered, and no error is
-    /// left to read.
+    /// All jobs a held close waited on answered, and no error is left to read.
     pub(crate) fn closed(&self) -> bool {
         self.closing
             && self.region_set.is_none()
@@ -340,8 +336,8 @@ impl SettingsApp {
         }
     }
 
-    /// Open `page` with the keyboard on control `focus` when named and live, else as a page opens,
-    /// `focus` kept pending; a query hiding the page is cleared. True when anything moved.
+    /// Gives control `focus` the keyboard, and keeps it pending until it is live. A query hiding
+    /// the page is cleared. True when anything moved.
     pub(crate) fn open_page(&mut self, page: Page, focus: Option<&str>) -> bool {
         if self.absent.contains(&page) {
             log::warn!("{} is not installed", page.label());
@@ -375,8 +371,7 @@ impl SettingsApp {
         true
     }
 
-    /// Where a request for `focus` on `page` goes: the login manager sets on its own page what
-    /// Remote Desktop's switch and port set without it.
+    /// The login manager sets on its own page what Remote Desktop's switch and port set without it.
     fn moved_to_login<'a>(&self, page: Page, focus: Option<&'a str>) -> (Page, Option<&'a str>) {
         let managed = pages::managed(&self.sheet.pages[Page::RemoteDesktop.index()]);
         match focus.and_then(|id| login_twin(page, id)) {
@@ -385,8 +380,7 @@ impl SettingsApp {
         }
     }
 
-    /// The control a request named on `page`, while `page` is open and the keyboard has not moved
-    /// off it.
+    /// Only while `page` is open and the keyboard has not moved off the control.
     pub(crate) fn asked_control(&self, page: Page) -> Option<String> {
         let p = self.pending_focus.as_ref().filter(|p| p.page == page)?;
         let form = &self.sheet.pages[page.index()];
@@ -394,10 +388,9 @@ impl SettingsApp {
         (registry::open(&self.sheet) == page && (on || !p.given)).then(|| p.id.clone())
     }
 
-    /// Give the pending control the keyboard, scrolled into view, once it is lit on its open page;
-    /// called after each fit to the window, as a read can light it before the window has a size.
-    /// While it keeps the keyboard, a fit that moved the page (`refit`, a window maximized after
-    /// it came up) scrolls it back into view.
+    /// Gives the pending control the keyboard once it is lit on its open page. Runs after each fit
+    /// to the window, as a read can light it before the window has a size; `refit` scrolls it back
+    /// into view when a fit moved the page.
     pub(crate) fn take_pending_focus(&mut self, refit: bool) -> bool {
         let Some(mut p) = self.pending_focus.take() else {
             return false;
@@ -425,7 +418,6 @@ impl SettingsApp {
     }
 }
 
-/// The Login Manager page's control for what `id` on `page` sets without the login manager.
 pub(crate) fn login_twin(page: Page, id: &str) -> Option<&'static str> {
     match (page, id) {
         (Page::RemoteDesktop, pages::REMOTE_ALLOW) => Some(pages::LOGIN_REMOTE),
@@ -434,7 +426,7 @@ pub(crate) fn login_twin(page: Page, id: &str) -> Option<&'static str> {
     }
 }
 
-/// A control a page request named, on its page; `given` once it has the keyboard.
+/// `given` once the control has the keyboard.
 pub(crate) struct PendingFocus {
     page: Page,
     id: String,

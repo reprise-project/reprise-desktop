@@ -1,7 +1,5 @@
-//! View > Select Columns... and the header menu: the open page's columns, Applications,
-//! Processes, Services or Networking, the shown ones first in their order and the rest after
-//! them in table order. The first column (Name, Image Name, Process) stays ticked and first, and
-//! the list opens on it.
+//! The columns View > Select Columns... and the header menu list for the open page: the shown ones
+//! first in their order, the rest in table order. The first column stays ticked and first.
 
 use repriseapp::headermenu::HeaderRow;
 use reprisekit::controls::columnpick::{ColumnPick, Row};
@@ -15,7 +13,6 @@ use crate::svcpage::SvcCol;
 
 pub use reprisekit::controls::columnpick::{CANCEL, DOWN, LIST, OK, UP};
 
-/// A column of any page's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickCol {
     Proc(Column),
@@ -78,7 +75,6 @@ impl PickCol {
 
 pub type Pick = ColumnPick<PickCol>;
 
-/// The selector naming `page`'s list in Select Columns' title and intro.
 fn list_key(page: Page) -> &'static str {
     match page {
         Page::Applications => "applications",
@@ -88,12 +84,11 @@ fn list_key(page: Page) -> &'static str {
     }
 }
 
-/// Select Columns' title for `page`'s list.
 pub fn title(page: Page) -> String {
     tr!("select-columns-title", list = list_key(page))
 }
 
-/// Every column of `page`'s list in table order; none on a page whose columns are fixed.
+/// Empty on a page whose columns are fixed.
 fn table(page: Page) -> Vec<PickCol> {
     match page {
         Page::Applications => TreeCol::ALL.into_iter().map(PickCol::App).collect(),
@@ -104,7 +99,6 @@ fn table(page: Page) -> Vec<PickCol> {
     }
 }
 
-/// `page`'s columns: `shown` ticked in its order, then the hidden ones in table order.
 fn rows(page: Page, shown: &[PickCol]) -> Vec<Row<PickCol>> {
     (shown.iter().copied())
         .chain(table(page).into_iter().filter(|c| !shown.contains(c)))
@@ -117,14 +111,12 @@ fn rows(page: Page, shown: &[PickCol]) -> Vec<Row<PickCol>> {
         .collect()
 }
 
-/// Select Columns for `page`'s list, which shows `shown`.
 pub fn pick(page: Page, shown: &[PickCol]) -> Pick {
     let intro = tr!("intro", list = list_key(page));
     ColumnPick::new(&intro, rows(page, shown))
 }
 
-/// The header menu's column rows for `page`'s list, as Select Columns lists them; the first
-/// column greys.
+/// The first column greys.
 pub fn header_rows(page: Page, shown: &[PickCol]) -> Vec<HeaderRow<PickCol>> {
     (rows(page, shown).into_iter().enumerate())
         .map(|(i, r)| HeaderRow {

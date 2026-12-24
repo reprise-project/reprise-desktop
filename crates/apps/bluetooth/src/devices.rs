@@ -1,8 +1,5 @@
-//! Bluetooth Devices, the program's main window: a sheet with two tabs.
-//! Devices lists paired devices by group; Options turns the radio on and off,
-//! makes this computer discoverable, sets the low battery warning and lets paired devices send
-//! files. Nothing here reads the bus: the host feeds it snapshots and acts on the [`Outcome`]s it
-//! hands back.
+//! Bluetooth Devices' main window. It reads no bus: the host feeds it snapshots and acts on its
+//! [`Outcome`]s.
 
 use repriseapp::Ctx;
 use repriseapp::oneshot;
@@ -36,7 +33,7 @@ const BATTERY: &str = "battery_warning";
 const RECEIVE: &str = "receive_files";
 const RECEIVE_NOTE: &str = "receive_note";
 
-/// The page runs (6, 28) to (392, 388); buttons sit 8 px above its bottom.
+/// 8 px above the page's bottom.
 const BTN_Y: i32 = 388 - 8 - BUTTON_H;
 pub const LIST: Rect = Rect::new(14, 36, 370, BTN_Y - 8 - 36);
 const CONNECT_W: i32 = 88;
@@ -68,14 +65,11 @@ pub struct Devices {
     pub sheet: PropSheet,
     pub list: TileList,
     pub rows: Vec<Device>,
-    /// A click in the list gave it the keyboard.
     pub list_focus: bool,
     applied: Options,
     pending: Options,
     adapter: bool,
-    /// BlueZ is not installed, which the blank page says in place of no adapter.
     no_bluez: bool,
-    /// obexd is installed, so files can be received.
     obex: bool,
     /// How much height the list gave up for a client cut short, at 100% ([`Devices::fit_list`]).
     given: i32,
@@ -186,7 +180,6 @@ fn options_page() -> Form {
 }
 
 impl Devices {
-    /// `battery_warning` and `receive` are the keys' values now.
     pub fn new(battery_warning: u8, receive: bool) -> Devices {
         let options = Options {
             battery_warning,
@@ -213,7 +206,6 @@ impl Devices {
         d
     }
 
-    /// Whether obexd is installed; without it the Receive files box is greyed with a note.
     pub fn set_obex(&mut self, present: bool) {
         self.obex = present;
         let note = if present {
@@ -226,16 +218,14 @@ impl Devices {
         self.write();
     }
 
-    /// The device list on the Devices page as last drawn: it grows and scrolls with the page, and
-    /// gives up height to a client cut short ([`Devices::fit_list`]).
+    /// As last drawn: it grows and scrolls with the page, and shrinks in [`Devices::fit_list`].
     pub fn list_rect(&self) -> Rect {
         let height = LIST.height - self.given;
         self.sheet.on_page(Rect { height, ..LIST })
     }
 
-    /// Fits the Devices page to the client [`PropSheet::fit`] last cut the sheet to: the list
-    /// gives up height, down to a tile and a half, and the buttons under it move up with its
-    /// bottom; past that the page scrolls.
+    /// In a client cut short the list gives up height, down to a tile and a half, and the buttons
+    /// under it move up; past that the page scrolls.
     pub fn fit_list(&mut self) {
         let short = self.sheet.size.1 - self.sheet.shown().1;
         let given = room::give(short, LIST.height, TILE_H * 3 / 2);
@@ -275,8 +265,7 @@ impl Devices {
         }
     }
 
-    /// The selection follows its device; Options takes the adapter's state unless
-    /// it holds an unapplied change.
+    /// The selection follows its device; Options keeps an unapplied change.
     pub fn refresh(&mut self, s: &Snapshot) {
         let keep = self.selected_path();
         self.rows = bz::by_group(s.devices.iter().filter(|d| d.paired));
@@ -423,8 +412,7 @@ impl Devices {
         }
     }
 
-    /// A key while the list holds the keyboard; `None` leaves it to the sheet
-    /// (always, while the page is blanked).
+    /// `None` leaves the key to the sheet, always while the page is blanked.
     pub fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Outcome> {
         if self.blank_text().is_some() {
             return None;
@@ -447,7 +435,6 @@ impl Devices {
         None
     }
 
-    /// Delete on the Devices tab; None while the page is blanked.
     pub fn delete_key(&self) -> Outcome {
         match self.selected_path() {
             Some(p) if self.blank_text().is_none() => Outcome::Remove(p),
@@ -599,7 +586,6 @@ mod tests {
         )
     }
 
-    /// Both pages fit their text under every interface and text size.
     #[test]
     fn the_pages_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

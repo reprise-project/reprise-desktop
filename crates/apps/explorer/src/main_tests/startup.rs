@@ -89,9 +89,6 @@ fn select_opens_the_folder_on_the_entry() {
     );
 }
 
-/// A command-line folder whose check has not answered opens the window there at once; a late
-/// "missing" sends it Home with nothing to go back to, even when the folder's watch finds it
-/// missing first.
 #[test]
 fn a_start_folder_answering_late_opens_the_window_at_once() {
     let dir = tempfile::tempdir().expect("a temp dir");

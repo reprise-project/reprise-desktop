@@ -581,7 +581,6 @@ fn the_crumbs_refresh_reads_networkmanager_again() {
     assert_eq!(out, Some(Outcome::Refresh));
 }
 
-/// The window in each pinned state, light and dark, scale 1 and 2.
 fn states() -> Vec<(String, Canvas)> {
     let s = snapshot();
     let min_w = |ctx: &Ctx| Folder::min_width(ctx).expect("Glass");
@@ -648,8 +647,6 @@ fn at_a_narrow_width_the_commands_fold_into_more() {
     assert!(!f.shell.cmdbar.folded(&cl).is_empty());
 }
 
-/// At every text size the window's opening width shows the last crumb whole and every command
-/// the bar shows keeps its whole label.
 #[test]
 fn the_crumbs_and_the_commands_fit_at_every_text_size() {
     let over = reprisekit::interfaces::overflows(|i, theme, _| {
@@ -681,7 +678,6 @@ fn the_crumbs_and_the_commands_fit_at_every_text_size() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// Writes `target/network-glass-*.png` for eyeballing; run with `--ignored`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_glass_folder_preview() {

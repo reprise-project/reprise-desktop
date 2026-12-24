@@ -18,8 +18,8 @@ fn letter(c: &str) -> Event {
     })
 }
 
-/// A Notepad showing "new" over `path`, which holds "old", unsaved, whose next save waits on the
-/// returned sender; its save worker signals the receiver after each job.
+/// "new", unsaved, over `path`, which holds "old". The next save waits on the returned sender; the
+/// save worker signals the receiver after each job.
 fn held_save(path: &Path) -> (Notepad, Sender<()>, Receiver<()>) {
     std::fs::write(path, "old").expect("write");
     let mut np = Notepad::new(None);
@@ -39,7 +39,6 @@ fn held_save(path: &Path) -> (Notepad, Sender<()>, Receiver<()>) {
     (np, go, woke)
 }
 
-/// Takes the save out once a job ends.
 fn landed(np: &mut Notepad, woke: &Receiver<()>) -> repriseapp::Reply {
     woke.recv_timeout(LONG).expect("the save never ended");
     np.take_saving().expect("the save landed")
@@ -184,7 +183,7 @@ fn save_as_over_another_file_then_yes_then_cancel_leaves_it_untouched() {
     assert!(np.saveas.is_some(), "Save As stays up");
 }
 
-/// The held job stands for one already writing when Cancel came.
+/// The held job stands for one already writing.
 #[test]
 fn a_quit_after_cancel_waits_hidden_for_a_write_cancel_could_not_stop() {
     let tmp = tempfile::tempdir().expect("tempdir");

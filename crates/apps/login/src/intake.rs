@@ -43,20 +43,17 @@ const DRAIN_READS: usize = 16;
 pub const VIEWERS_EVERY: Duration = Duration::from_millis(250);
 /// Reports a link may send within one `VIEWERS_EVERY`; a server past it is dropped.
 const MAX_REPORTS: u32 = 1024;
-/// How a lost link is opened again: every second for half a minute.
 pub const REOPEN: Retry = Retry {
     every: Duration::from_secs(1),
     within: Duration::from_secs(30),
 };
 
-/// Tries every `every` until one opens or `within` has passed.
 #[derive(Clone, Copy, Debug)]
 pub struct Retry {
     pub every: Duration,
     pub within: Duration,
 }
 
-/// Connects to `uid`'s hand-over socket.
 pub async fn open(uid: u32) -> io::Result<UnixStream> {
     open_at(&Path::new(RUNTIME).join(uid.to_string()), uid).await
 }
@@ -263,7 +260,6 @@ struct State {
 }
 
 impl State {
-    /// `uid`'s link if it is still link `serial`.
     fn current(&mut self, uid: u32, serial: u64) -> Option<&mut Link> {
         (self.links.get_mut(&uid)).filter(|l| l.serial == serial)
     }
@@ -381,7 +377,6 @@ impl Counts {
         true
     }
 
-    /// The held count once its turn has come.
     fn due(&mut self, now: tokio::time::Instant) -> Option<u32> {
         if now < self.next {
             return None;
@@ -409,7 +404,6 @@ impl Links {
         }
     }
 
-    /// Links that reopen a lost link on `reopen` instead of [`REOPEN`].
     pub fn reopening(self, reopen: Retry) -> Links {
         Links { reopen, ..self }
     }
@@ -508,8 +502,8 @@ impl Links {
         true
     }
 
-    /// Drops `conn`'s hand-over and closes its socket if a link still holds it, written or not.
-    /// One being written takes its link down, since part of its frame may be out.
+    /// Closes its socket. One being written takes its link down, since part of its frame may be
+    /// out.
     pub fn drop_conn(&self, conn: u64) {
         let st = self.state.borrow();
         for queue in st.links.values().map(|l| &l.queue) {
@@ -522,7 +516,7 @@ impl Links {
         }
     }
 
-    /// Closes every link but those of `keep`; none reports itself lost.
+    /// None reports itself lost.
     pub fn close_all_but(&self, keep: &BTreeSet<u32>) {
         let mut st = self.state.borrow_mut();
         st.links.retain(|uid, link| {
@@ -535,7 +529,6 @@ impl Links {
     }
 }
 
-/// The task of `uid`'s link `serial`, opening it at its pace.
 struct LinkTask {
     uid: u32,
     serial: u64,
@@ -625,8 +618,8 @@ impl LinkTask {
     }
 }
 
-/// Tries `open` at `pace` until a link's server reports or the pace's `until` has passed. A
-/// connect alone proves nothing: systemd holds the socket while the server is down or restarting.
+/// Waits for the server's first report, as a connect alone proves nothing: systemd holds the socket
+/// while the server is down or restarting.
 async fn open_until(
     uid: u32,
     open: &Opener,
@@ -654,7 +647,7 @@ async fn open_until(
     }
 }
 
-/// Reads `stream` until its first report, the viewer count the server sends as it accepts.
+/// The viewer count the server sends as it accepts.
 async fn first_report(stream: &UnixStream) -> io::Result<(FdFrameReader, u32)> {
     let mut reader = FdFrameReader::new();
     loop {
@@ -677,7 +670,6 @@ async fn first_report(stream: &UnixStream) -> io::Result<(FdFrameReader, u32)> {
     }
 }
 
-/// The next whole report `reader` holds.
 fn next_report(reader: &mut FdFrameReader) -> io::Result<Option<IntakeReport>> {
     let broken = |e| io::Error::other(ipc::error_kind(&e));
     let Some((body, fd)) = reader.next().map_err(broken)? else {
@@ -715,8 +707,7 @@ async fn relay(
     relayed
 }
 
-/// Feeds the reports `reader` holds to `input`, a viewer count once its turn has come; false
-/// once `input` is closed.
+/// False once `input` is closed.
 async fn feed(
     uid: u32,
     reader: &mut FdFrameReader,
@@ -748,8 +739,7 @@ async fn feed(
     }
 }
 
-/// [`relay`] until the link breaks. A hand-over whose write fails goes back in front of those
-/// waiting.
+/// A hand-over whose write fails goes back in front of those waiting.
 async fn relay_until_broken(
     uid: u32,
     stream: &UnixStream,
@@ -807,8 +797,7 @@ async fn relay_until_broken(
     }
 }
 
-/// Writes `f` as `queue`'s one being written: true once done, false when [`Links::drop_conn`]
-/// stops it.
+/// True once done, false when [`Links::drop_conn`] stops it.
 async fn write(stream: &UnixStream, queue: &Queue, f: &Forward) -> io::Result<bool> {
     let (stop, stopped) = oneshot::channel();
     *queue.writing.borrow_mut() = Some((f.conn, stop));
@@ -1050,7 +1039,6 @@ pub(crate) mod tests {
         assert_eq!(stream.try_write(&frame).unwrap(), frame.len());
     }
 
-    /// The next hand-over the server end `rdp` reads, with the fd that came along.
     async fn read_hand_over(rdp: &UnixStream) -> (HandOver, Option<OwnedFd>) {
         let mut reader = FdFrameReader::new();
         let (body, fd) = loop {
@@ -1221,7 +1209,6 @@ pub(crate) mod tests {
         (Links::new(tx, open, WAIT), rx, peers)
     }
 
-    /// Expects `uid`'s link to open with its stand-in's report of no viewers.
     async fn opened(rx: &mut Receiver<Input>, uid: u32) {
         assert_eq!(next(rx).await, Input::IntakeOpen { uid });
         assert_eq!(next(rx).await, Input::Viewers { uid, count: 0 });

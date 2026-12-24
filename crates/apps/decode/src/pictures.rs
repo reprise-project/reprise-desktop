@@ -12,15 +12,13 @@ use jpegxl_sys::metadata::codestream_header::{
 };
 use std::mem::MaybeUninit;
 
-/// A lossless JPEG XL of `frames` (`w`x`h` RGBA each), an animation of 1-tick frames when
-/// there are more than one; `premultiplied` stores the samples as already multiplied by alpha.
+/// Lossless. More than one of `frames` make an animation of 1-tick frames.
 pub fn encode(w: u32, h: u32, frames: &[&[u8]], premultiplied: bool) -> Vec<u8> {
     let timed: Vec<_> = frames.iter().map(|f| (*f, 1)).collect();
     encode_with(w, h, &timed, premultiplied, &[])
 }
 
-/// [`encode`] with each frame's duration in ticks (0 for a layer composed into the next) and
-/// encoder `options`.
+/// Each frame comes with its duration in ticks, 0 for a layer composed into the next.
 pub fn encode_with(
     w: u32,
     h: u32,
@@ -36,7 +34,6 @@ pub fn encode_with(
     .encode()
 }
 
-/// How a test picture's colour is stored.
 #[derive(Clone, Copy)]
 pub enum Colour<'a> {
     Lossless,
@@ -46,12 +43,10 @@ pub enum Colour<'a> {
     Icc(&'a [u8]),
     /// Near-lossless XYB, Display P3 stated as an enum.
     P3,
-    /// Near-lossless XYB, BT.2100 primaries with this transfer function, for a display of this
-    /// many nits.
+    /// Near-lossless XYB, BT.2100 primaries, this transfer function and display peak in nits.
     Hdr(Tf, f32),
 }
 
-/// A test picture: `frames` of `w`x`h` pixels with their durations, encoded by libjxl.
 pub struct Picture<'a> {
     pub w: u32,
     pub h: u32,
@@ -220,8 +215,7 @@ impl<'a> Picture<'a> {
     }
 }
 
-/// A `w`x`h` codestream of `layers` zero-duration grey layers over the whole canvas, then one
-/// shown frame: a few bytes a layer, each composed over every pixel.
+/// Zero-duration grey layers of a few bytes, each composed over every pixel, then a shown frame.
 pub fn layered(w: u32, h: u32, layers: usize) -> Vec<u8> {
     use enc::JxlEncoderFrameSettingId::{Effort, ModularGroupSize};
     let grey = [90, 90, 90, 255].repeat((w * h) as usize);
@@ -241,8 +235,7 @@ pub fn layered(w: u32, h: u32, layers: usize) -> Vec<u8> {
     out
 }
 
-/// An ICC v2 RGB profile with sRGB's primaries and its curve as an 8-entry table, which a
-/// JPEG XL can only carry as ICC bytes.
+/// sRGB's curve as an 8-entry table, which a JPEG XL can only carry as ICC bytes.
 pub fn tabled_srgb_icc() -> Vec<u8> {
     let s15 = |v: f64| ((v * 65536.0).round() as i32).to_be_bytes();
     let xyz = |x, y, z| [&b"XYZ \0\0\0\0"[..], &s15(x), &s15(y), &s15(z)].concat();

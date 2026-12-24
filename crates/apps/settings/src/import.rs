@@ -1,5 +1,5 @@
 //! Import from GNOME and Plasma: their settings read, never written, as the changes Settings' model
-//! makes; the picked ones go into `config.toml` and the Quick Launch folder.
+//! makes.
 
 mod gnome;
 mod plasma;
@@ -78,8 +78,7 @@ pub enum Setting {
     Favourite(Launcher),
     /// Not found but implied by favourites: the Quick Launch programs lead the task row.
     Pinned(bool),
-    /// A keyboard shortcut the user changed or added, its action and its chords, for the
-    /// Shortcuts page.
+    /// One the user changed or added: its action and its chords.
     Shortcut(String),
     /// Found, but Reprise has no setting for it: what it is, its value and why.
     Other {
@@ -92,7 +91,6 @@ pub enum Setting {
 fn no_setting() -> String {
     tr!("import-no-setting")
 }
-/// `[metrics] double_click_ms`'s largest value.
 fn clock_why() -> String {
     tr!("import-clock-why")
 }
@@ -211,7 +209,7 @@ impl Setting {
         }
     }
 
-    /// Lay the setting over `s`. Favourites and greyed rows touch nothing.
+    /// Favourites and greyed rows touch nothing.
     fn apply(&self, s: &mut Settings) {
         use Setting::*;
         match self {
@@ -269,7 +267,7 @@ impl Setting {
         }
     }
 
-    /// What `s` says for this setting, as the sheet shows it.
+    /// As the sheet shows it.
     fn shown(&self, s: &Settings) -> String {
         use Setting::*;
         match self {
@@ -329,16 +327,14 @@ impl Setting {
 
 /// What the import looks up on this machine.
 pub trait System {
-    /// Desktop entry `id`, installed and shown, and its file.
+    /// Installed and shown, with its file.
     fn app(&self, id: &DesktopId) -> Option<(AppEntry, PathBuf)>;
-    /// The default program for `mime`, and its file.
+    /// With its file.
     fn default_app(&self, mime: &str) -> Option<(AppEntry, PathBuf)>;
     fn is_file(&self, path: &Path) -> bool;
-    /// The Quick Launch folder's file names.
     fn quick_launch(&self) -> Vec<String>;
 }
 
-/// This session's programs, files and Quick Launch folder.
 pub struct Live {
     apps: Vec<AppEntry>,
     files: std::collections::HashMap<DesktopId, reprisefs::apps::EntryFile>,
@@ -379,11 +375,9 @@ impl System for Live {
     }
 }
 
-/// What a checked row writes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Write {
     Config(Setting),
-    /// A program and its desktop entry's file.
     QuickLaunch(Box<AppEntry>, PathBuf),
 }
 
@@ -391,7 +385,7 @@ pub enum Write {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub name: &'static str,
-    /// The rows: changes, then shortcuts, then the other greyed ones.
+    /// Changes, then shortcuts, then the other greyed ones.
     pub lines: Vec<Line>,
     /// Parallel to the changes among `lines`.
     pub writes: Vec<Write>,
@@ -406,7 +400,7 @@ impl Plan {
     }
 }
 
-/// Why a found wallpaper can't be taken, if it can't.
+/// None when it can be taken.
 fn picture_refused(path: &str, sys: &dyn System) -> Option<String> {
     if !reprisefs::pictures::is_picture(Path::new(path)) {
         return Some(tr!("import-reprise-shows-jpeg-png-bmp-jpeg"));
@@ -420,8 +414,8 @@ fn refused(want: &Settings, base: &Settings) -> Option<String> {
     model::validate(base, base).is_ok().then_some(err)
 }
 
-/// The rows `found` makes against `config` (config.toml's text): each setting that would change
-/// something, in order, then the ones Reprise can't take, greyed with why.
+/// `config` is config.toml's text. The settings that would change something come first, then those
+/// Reprise can't take, greyed with why.
 pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn System) -> Plan {
     let s = model::load(config);
     let mut changes: Vec<(Line, Write)> = Vec::new();
@@ -524,8 +518,7 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
     }
 }
 
-/// Write `picked` (rows of a [`Plan`]): config settings into the file at `config` through Settings'
-/// model, as Apply would, programs into the Quick Launch folder `quick` after its own. Every
+/// Settings go through Settings' model, as Apply would, programs into `quick` after its own. Every
 /// program's entry is read first, so one that can't be read writes nothing at all.
 pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(), String> {
     let settings: Vec<&Setting> = (picked.iter())
@@ -577,23 +570,20 @@ pub fn write(config: &Path, quick: Option<&Path>, picked: &[&Write]) -> Result<(
     ql::write_order(dir, &order).map_err(|e| e.to_string())
 }
 
-/// Why `dconf dump /` gave no settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Unread {
     NoProgram,
     Failed,
 }
 
-/// How long `dconf dump /` may take: its database lies under home, which may not answer.
+/// dconf's database lies under home, which may not answer.
 const DUMP_WAIT: Duration = Duration::from_secs(10);
 
-/// `dconf dump /`'s output.
 fn dconf_dump() -> Result<String, Unread> {
     let mut dump = Command::new("dconf");
     dumped(dump.args(["dump", "/"]), DUMP_WAIT)
 }
 
-/// What `dump` prints within `wait`.
 fn dumped(dump: &mut Command, wait: Duration) -> Result<String, Unread> {
     use reprisefs::subprocess::{self, Error};
     dump.stdin(Stdio::null())
@@ -616,7 +606,6 @@ fn dumped(dump: &mut Command, wait: Duration) -> Result<String, Unread> {
     }
 }
 
-/// The package that installs the `dconf` program here.
 fn dconf_package() -> &'static str {
     reprisefs::sysinfo::family().pick("dconf", "dconf-cli")
 }
@@ -627,18 +616,15 @@ fn modified(path: &Path) -> SystemTime {
         .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
-/// What [`find`] read in this account.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
-    /// The settings GNOME and Plasma left, the desktop used last first; one that left none is not
-    /// listed.
+    /// The desktop used last first; one that left none is not listed.
     pub desktops: Vec<(&'static str, Vec<Setting>)>,
-    /// GNOME or a GTK program left settings that only the `dconf` program reads, and it is not
-    /// installed: the package that has it. The import window names it only when nothing was found.
+    /// The package of the missing `dconf` program when only it can read settings left here. The
+    /// import window names it only when nothing was found.
     pub dconf_missing: Option<&'static str>,
 }
 
-/// The settings GNOME and Plasma left in this account.
 pub fn find() -> Found {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return Found::default();
@@ -652,7 +638,6 @@ pub fn find() -> Found {
     )
 }
 
-/// [`find`] over the config folder `config`, the home folder `home` and GNOME's `dump`.
 fn read(config: &Path, home: &str, dump: Result<String, Unread>, package: &'static str) -> Found {
     let gnome_file = config.join("dconf/user");
     let dconf_missing = (dump == Err(Unread::NoProgram) && gnome_file.exists()).then_some(package);

@@ -1,4 +1,4 @@
-//! AccountsService over the system bus. Calls block until polkit is answered through the session agent; run them off the event loop.
+//! Calls block until polkit is answered through the session agent: run them off the event loop.
 
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -32,8 +32,7 @@ const APPLY_TIMEOUT: Duration = reprisebus::polkit::PROMPT_TIMEOUT;
 /// DeleteUser with its files returns once `userdel -r` has removed the home.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(3600);
 
-/// The first and past-the-last uid of a person's account, as login.defs
-/// hands them out.
+/// As login.defs hands them out; the maximum is past the end.
 const UID_MIN: u32 = 1000;
 const UID_MAX: u32 = 60000;
 
@@ -50,7 +49,7 @@ pub struct User {
     pub real_name: String,
     pub admin: bool,
     pub icon: String,
-    /// The stock picture Blue shows without a picture, an index into `userpic::ALL`.
+    /// An index into `userpic::ALL`.
     pub stock: usize,
     pub home: String,
     pub you: bool,
@@ -60,27 +59,22 @@ pub struct User {
     /// user manager of a lingering account, a cron or at job. Delete waits until none is left.
     pub online: bool,
     pub password_mode: PasswordMode,
-    /// The password is locked, as on an account that is switched off. A key may still open one that
-    /// is only locked.
+    /// The password is locked. A key may still open an account that is only locked.
     pub off: bool,
     /// The account is known to have expired too, so nothing opens it: User Accounts switched it off
     /// since it started. AccountsService tells no expiry without a password.
     pub expired: bool,
-    /// The account is in the group that may log on from another computer; `None` when that could
-    /// not be read.
+    /// May log on from another computer; `None` when the group could not be read.
     pub remote: Option<bool>,
 }
 
-/// AccountsService's `PasswordMode`, read from the shadow entry; on your own account
-/// [`yours`] tells an `AtLogin` with no password as `Empty`.
+/// On your own account [`yours`] tells an `AtLogin` with no password as `Empty`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PasswordMode {
     #[default]
     Regular,
-    /// The password was last changed on day 0: it must be changed at the next login. On
-    /// another's account it may be empty until then.
+    /// It must be changed at the next login; another's account may have none until then.
     AtLogin,
-    /// An empty password.
     Empty,
 }
 
@@ -117,8 +111,7 @@ pub enum Op {
         path: String,
         admin: bool,
     },
-    /// A PNG at `file`, which the daemon copies in. For your own account
-    /// an existing `~/.face` and `~/.face.icon` take the same picture.
+    /// A PNG the daemon copies in. An existing `~/.face` and `~/.face.icon` of yours take it too.
     Picture {
         path: String,
         file: PathBuf,
@@ -136,18 +129,16 @@ pub enum Op {
         current: Zeroizing<String>,
         new: Zeroizing<String>,
     },
-    /// Whether the account may log on from another computer. A session it has open stays.
+    /// A session it has open stays.
     RemoteLogOn {
         login: String,
         on: bool,
     },
-    /// Switches the account off, so that nobody can log on with it.
     SwitchOff {
         path: String,
         login: String,
     },
-    /// Switches the account on again, with a new password if one is given: AccountsService would
-    /// set it and leave the account expired.
+    /// Sets the new password too: AccountsService would set it and leave the account expired.
     SwitchOn {
         path: String,
         login: String,
@@ -161,20 +152,17 @@ pub enum Op {
         /// Ask for a new password at the first login.
         expire: bool,
     },
-    /// Turns the account's lingering off, then deletes it; a delete that fails turns it back on.
-    /// Kept files are handed to root or given to another account, as the next account made with
-    /// other tools may be given the same uid.
+    /// Turns lingering off first; a delete that fails turns it back on. Kept files change owner, as
+    /// the next account made may be given the same uid.
     Delete {
         uid: u32,
         files: Files,
     },
-    /// Ends every session of account `uid`.
     LogOff {
         uid: u32,
     },
 }
 
-/// What becomes of a deleted account's home.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Files {
     Remove,
@@ -306,9 +294,8 @@ pub fn own() -> zbus::Result<User> {
     })
 }
 
-/// Every person's account. AccountsService lists the ones it has seen;
-/// the rest of passwd's people are looked up by name, which makes it
-/// know them too.
+/// AccountsService lists only the accounts it has seen: looking the rest of passwd's people up by
+/// name makes it know them too.
 pub fn read() -> zbus::Result<Vec<User>> {
     // SAFETY: getuid cannot fail and touches no memory.
     let me = unsafe { libc::getuid() };
@@ -387,8 +374,7 @@ pub fn read() -> zbus::Result<Vec<User>> {
     })
 }
 
-/// Whether the read `group` holds the account `login`, false where this computer has no such
-/// group; `None` when the group or the account could not be read.
+/// False where this computer has no such group; `None` when it or the account could not be read.
 fn in_group<E>(
     group: Result<&Option<Group>, E>,
     login: &str,
@@ -403,8 +389,6 @@ fn in_group<E>(
     Some(group.holds(&account))
 }
 
-/// The password mode of the account at `path` as AccountsService has it now, told apart
-/// through [`yours`] when it is `you`.
 pub fn password_mode(path: &str, you: bool) -> zbus::Result<PasswordMode> {
     zbus::block_on(async {
         let conn = connect(READ_TIMEOUT).await?;
@@ -427,7 +411,6 @@ pub fn password_mode(path: &str, you: bool) -> zbus::Result<PasswordMode> {
     })
 }
 
-/// What AccountsService announced while the program is open.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Told {
     /// The `PasswordMode` of the account at this object path changed.
@@ -436,8 +419,7 @@ pub enum Told {
     Accounts,
 }
 
-/// Send what AccountsService announces about the accounts, until `told` is dropped, waking the
-/// host after each.
+/// Sends until `told` is dropped, waking the host after each.
 pub fn follow(told: Sender<Told>, waker: repriseapp::Waker) {
     let spawned = std::thread::Builder::new()
         .name("reprise-accounts-follow".into())
@@ -502,7 +484,6 @@ fn told_by(m: &zbus::Message) -> Option<Told> {
     }
 }
 
-/// Whether a `PropertiesChanged` changes or invalidates `property`.
 fn names(m: &zbus::Message, property: &str) -> bool {
     type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
     m.body()
@@ -512,8 +493,7 @@ fn names(m: &zbus::Message, property: &str) -> bool {
         })
 }
 
-/// Where the accounts are read and changed. Under test none, so nothing reaches the system
-/// bus or `passwd`.
+/// None under test, so nothing reaches the system bus or `passwd`.
 #[derive(Clone, Copy)]
 pub struct Sources {
     pub read: fn() -> zbus::Result<Vec<User>>,
@@ -523,10 +503,8 @@ pub struct Sources {
     pub others: fn(&[PathBuf], u32) -> Others,
 }
 
-/// Told each [`Step`] an [`apply`] reaches.
 pub type Said<'a> = &'a dyn Fn(Step);
 
-/// How far a long [`apply`] got, for the window to show while it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     /// A deleted account's files are being handed over.
@@ -553,7 +531,6 @@ impl Default for Sources {
     }
 }
 
-/// Why [`apply`] stopped.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
     /// The password prompt was dismissed: nothing to tell.
@@ -567,33 +544,28 @@ impl From<String> for Failure {
     }
 }
 
-/// Why an only administrator cannot be made standard or deleted.
 pub fn only_admin() -> String {
     tr!("account-only-admin")
 }
 
-/// Whether logind's user `record` lists a session a person logged on with, and whether it lists
-/// any session, reading each session's record with `session_record`.
+/// Whether logind's user `record` lists a session a person logged on with, and any session at all.
 pub fn sessions_open(record: &str, session_record: impl Fn(&str) -> String) -> (bool, bool) {
     let online = logind::online_sessions(record);
     let person = (online.iter()).any(|id| logind::is_person_session(&session_record(id)));
     (person, !online.is_empty())
 }
 
-/// Why `u` cannot be deleted while it has sessions.
 pub fn logged_on_text(u: &User) -> String {
     let on = if u.logged_on { "yes" } else { "no" };
     tr!("account-logged-on", name = u.named(), on = on)
 }
 
-/// Whether `ops` switch the account `u` off.
 pub fn switches_off(ops: &[Op], u: &User) -> bool {
     ops.iter()
         .any(|op| matches!(op, Op::SwitchOff { path, .. } if *path == u.path))
 }
 
-/// Why `ops` must not run against the accounts as `rows` has them: a Delete or a switch-off of a
-/// logged-on account, or a change that leaves no administrator who can log on.
+/// Why `ops` must not run on the accounts as `rows` has them.
 pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
     let deleted = |u: &User| {
         ops.iter()
@@ -619,7 +591,6 @@ pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
     None
 }
 
-/// Runs `ops` in order, telling `said` each [`Step`] a long one reaches.
 pub fn apply(ops: &[Op], said: Said<'_>) -> Result<(), Failure> {
     removing_pictures(ops, |ops| {
         check_fresh(ops)?;
@@ -635,13 +606,11 @@ pub fn apply(ops: &[Op], said: Said<'_>) -> Result<(), Failure> {
     })
 }
 
-/// Why an expiry failed after the new password before it was set.
 pub fn password_kept() -> String {
     tr!("account-password-kept")
 }
 
-/// What to tell of `why`, the failure of `ops[i]`. An expiry after a new password says that
-/// password was set, even for a dismissed prompt.
+/// An expiry that fails after a new password says the password was set, even when dismissed.
 fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
     let set = ops[..i].iter().any(|op| {
         matches!(
@@ -659,8 +628,7 @@ fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
     }
 }
 
-/// AccountsService refuses none of what [`refusal`] does, so `ops` that delete or demote are
-/// checked against a fresh read.
+/// AccountsService itself refuses none of what [`refusal`] does.
 fn check_fresh(ops: &[Op]) -> Result<(), Failure> {
     let risky = ops.iter().any(|op| {
         matches!(
@@ -681,9 +649,9 @@ fn check_fresh(ops: &[Op]) -> Result<(), Failure> {
     }
 }
 
-/// Refuses `ops` that delete or demote an administrator when each one left has `expired`, which
-/// [`read`] cannot tell. Nobody else is asked about: that may take a password. The helper looks for
-/// itself before it switches an account off.
+/// An expired administrator does not count, which [`read`] cannot tell. Only the administrators
+/// left are asked about, as that may take a password. A switch-off is not looked at here: the
+/// helper checks for itself.
 fn one_stays(
     ops: &[Op],
     rows: &[User],
@@ -708,8 +676,7 @@ fn one_stays(
     Err(Failure::Text(only_admin()))
 }
 
-/// Whether the account `u` has expired. AccountsService asks for the password it asks for before
-/// the change itself, and then keeps it.
+/// AccountsService asks for the password the change itself would need, and then keeps it.
 fn expired(u: &User) -> Result<bool, Failure> {
     const METHOD: &str = "GetPasswordExpirationPolicy";
     zbus::block_on(async {
@@ -736,8 +703,7 @@ fn expired(u: &User) -> Result<bool, Failure> {
     })
 }
 
-/// Runs `call`, then deletes the saved pictures its `Op::Picture`s name: the daemon has copied
-/// them by the time `SetIconFile` returns, and a retried Apply saves a new one.
+/// The daemon has copied the pictures by the time `SetIconFile` returns; a retry saves new ones.
 fn removing_pictures(
     ops: &[Op],
     call: impl FnOnce(&[Op]) -> Result<(), Failure>,
@@ -747,7 +713,6 @@ fn removing_pictures(
     done
 }
 
-/// Deletes the saved pictures `ops` name, for ops that ran or were dropped.
 pub fn remove_pictures(ops: &[Op]) {
     for op in ops {
         if let Op::Picture { file, .. } = op {
@@ -779,8 +744,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
         Op::Expire { path } => expire(&user_name(conn, path).await?),
         Op::OwnPassword { current, new } => {
             let (current, new) = (current.clone(), new.clone());
-            // passwd talks over a terminal and waits on its own pace:
-            // it runs on a thread of its own, off the bus's executor.
+            // passwd waits on a terminal: a thread of its own keeps it off the bus's executor.
             let changed = std::thread::spawn(move || passwd::change_own(&current, &new))
                 .join()
                 .map_err(|_| tr!("account-passwd-stopped"))?;
@@ -900,8 +864,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
     }
 }
 
-/// Where an account named `login` stands after a delete that failed, from the name its uid now
-/// has in passwd: a uid gone or given to another name is no account left behind.
+/// Read from the name the uid now has in passwd: a uid gone or renamed is no account left behind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Left {
     Kept,
@@ -917,8 +880,8 @@ fn left_behind(login: &str, now: std::io::Result<Option<String>>) -> Left {
     }
 }
 
-/// Whether the error `name` a call ended with is AccountsService's own refusal or failure, which
-/// leaves the account as it was; a timeout or a lost connection says nothing of how far it got.
+/// AccountsService's own error leaves the account as it was; a timeout says nothing of how far
+/// the call got.
 fn answered(name: Option<&str>) -> bool {
     matches!(
         name,
@@ -929,8 +892,7 @@ fn answered(name: Option<&str>) -> bool {
     )
 }
 
-/// What to tell of a delete that failed with `why` after lingering was turned off: an account
-/// `left` as a `definite` answer left it gets lingering back through `resume`; any other account
+/// An account a `definite` answer left as it was gets lingering back through `resume`; any other
 /// still there is told lingering is off.
 fn relinger(
     why: Failure,
@@ -955,7 +917,6 @@ fn relinger(
     }
 }
 
-/// What to tell of a new account `login` the helper ended with exit `code` and `why` on.
 fn not_made(login: &str, code: Option<i32>, why: String) -> Failure {
     use helper::add::Reached;
     let after = and_why(Failure::Text(why.clone()));
@@ -969,8 +930,6 @@ fn not_made(login: &str, code: Option<i32>, why: String) -> Failure {
     })
 }
 
-/// One pkexec prompt runs the accounts helper, which has `login` ask for a new password at the next
-/// log on.
 fn expire(login: &str) -> Result<(), Failure> {
     let change = helper::expire::Expire {
         login: login.into(),
@@ -984,8 +943,6 @@ fn expire(login: &str) -> Result<(), Failure> {
     })
 }
 
-/// One pkexec prompt runs the accounts helper, which lets `login` log on from another computer or
-/// not.
 fn remote_command(login: &str, on: bool) -> Command {
     let change = helper::remote::LogOn {
         login: login.into(),
@@ -1004,8 +961,6 @@ fn remote_log_on(login: &str, on: bool) -> Result<(), Failure> {
     })
 }
 
-/// One pkexec prompt runs the accounts helper, which switches the account `login` on or off, with
-/// the new password `hash` hashes for [`Turn::NewPassword`].
 fn switch(login: &str, to: Turn, hash: Option<&str>) -> Result<(), Failure> {
     let change = helper::switch::Switch {
         login: login.into(),
@@ -1015,7 +970,6 @@ fn switch(login: &str, to: Turn, hash: Option<&str>) -> Result<(), Failure> {
         .map_err(|(code, why)| not_switched(login, to, code, why))
 }
 
-/// What to tell of a switch `to` that the helper ended with exit `code` and `why` on.
 fn not_switched(login: &str, to: Turn, code: Option<i32>, why: String) -> Failure {
     if code == Some(i32::from(helper::switch::Failed::NoPassword.code())) {
         return Failure::Text(tr!("account-switch-no-password", login = login));
@@ -1030,8 +984,7 @@ fn not_switched(login: &str, to: Turn, code: Option<i32>, why: String) -> Failur
     ))
 }
 
-/// Waits until AccountsService has read the changed account again, so the list read next is not
-/// the one from before.
+/// Waits until AccountsService has read the change, so the next list is not the old one.
 async fn follow_switch(conn: &zbus::Connection, path: &str, on: bool) {
     let until = Instant::now() + Duration::from_secs(3);
     while Instant::now() < until {
@@ -1053,7 +1006,6 @@ async fn follow_switch(conn: &zbus::Connection, path: &str, on: bool) {
     }
 }
 
-/// pkexec running the accounts helper with `args`.
 fn helper_command(args: &[OsString]) -> Command {
     let mut c = Command::new(PKEXEC);
     c.arg(helper::PATH)
@@ -1078,7 +1030,6 @@ fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, login: &str) ->
     helper_command(&order.args())
 }
 
-/// [`hand_command`], but its kept `home` goes to the account `to`.
 fn give_command(uid: u32, gid: Option<u32>, home: &Path, login: &str, to: &str) -> Command {
     let give = helper::Give {
         order: helper::Order {
@@ -1092,7 +1043,6 @@ fn give_command(uid: u32, gid: Option<u32>, home: &Path, login: &str, to: &str) 
     helper_command(&give.args())
 }
 
-/// Whose the kept home of a deleted account is once the helper ran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HomeNow {
     Root,
@@ -1110,7 +1060,6 @@ fn home_now(home: &Path, to: Option<&str>) -> HomeNow {
     }
 }
 
-/// Whether `home` is the account `to`'s alone.
 fn home_given(home: &Path, to: &str) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(Some(to)) = helper::remote::account(to) else {
@@ -1119,15 +1068,13 @@ fn home_given(home: &Path, to: &str) -> bool {
     std::fs::symlink_metadata(home).is_ok_and(|m| m.uid() == to.uid && m.mode() & 0o077 == 0)
 }
 
-/// Whether `home` is a folder, not a link, that the deleted account `uid` owned: the one
-/// Keep Files locks. Any other is only searched with the rest.
+/// Keep Files locks only a folder, not a link, that the deleted account owned.
 fn kept_home(home: &Path, uid: u32) -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir() && m.uid() == uid)
 }
 
-/// Whether Delete Files may take `home`: a folder, not a link, that the account `uid` owns, or
-/// nothing at all. AccountsService has `userdel` delete whatever is there.
+/// A folder of the account's own or nothing at all: `userdel` deletes whatever is there.
 fn removable_home(home: &Path, uid: u32) -> bool {
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(home) {
@@ -1136,9 +1083,8 @@ fn removable_home(home: &Path, uid: u32) -> bool {
     }
 }
 
-/// The home of the account `login` that stays to be handed over: none when its files go too, and
-/// none for root where it is no folder of the account's. An account that was picked to get such a
-/// home would get nothing, and Delete Files would take somebody else's, so either is refused.
+/// None for root where the home is no folder of the account's. Giving such a home would hand over
+/// nothing, and Delete Files would take somebody else's, so both are refused.
 fn kept_for<'a>(
     files: &Files,
     home: &'a Path,
@@ -1164,8 +1110,7 @@ fn kept_for<'a>(
     }
 }
 
-/// `home`'s real path, when each folder above it is root's alone: the helper follows no link
-/// and refuses a home under a folder others can write. `owner` gives a folder's uid and mode.
+/// The helper follows no link and refuses a home under a folder others can write.
 fn real_home(home: &Path, owner: impl Fn(&Path) -> Option<(u32, u32)>) -> Option<PathBuf> {
     let real = std::fs::canonicalize(home).ok()?;
     let held = |dir| owner(dir).is_some_and(|(uid, mode)| root_held(uid, mode));
@@ -1193,7 +1138,6 @@ fn home_locked(home: &Path) -> bool {
     std::fs::symlink_metadata(home).is_ok_and(|m| locked(m.uid(), m.gid(), m.mode()))
 }
 
-/// Whether a deleted account's files may be handed to root now.
 #[derive(Debug, PartialEq, Eq)]
 enum Handable {
     /// Yes, with the real path of its kept home, if any.
@@ -1206,8 +1150,6 @@ enum Handable {
     Taken(String),
 }
 
-/// Whether the files of the deleted account `uid`, and its kept `home`, may be handed over now:
-/// `uid` is a person's account's that passwd gives no account.
 fn may_hand(home: Option<&Path>, uid: u32) -> Handable {
     if !(UID_MIN..UID_MAX).contains(&uid) {
         return Handable::Unsafe;
@@ -1222,13 +1164,11 @@ fn may_hand(home: Option<&Path>, uid: u32) -> Handable {
     }
 }
 
-/// The deleted account's primary group `gid` when it is a person's own group, in the accounts'
-/// range, and `free` says no group has it any more.
+/// `free`: no group has the gid any more.
 fn own_group(gid: u32, free: impl Fn(u32) -> bool) -> Option<u32> {
     ((UID_MIN..UID_MAX).contains(&gid) && free(gid)).then_some(gid)
 }
 
-/// A deleted account.
 struct Gone<'a> {
     uid: u32,
     /// Its primary group as [`own_group`] gives it.
@@ -1236,11 +1176,8 @@ struct Gone<'a> {
     login: &'a str,
 }
 
-/// Hands what the account `gone` left to root through `run`, so the next account given its uid
-/// cannot open it: its files in [`SHARED`] (group root too for its gid; some removed instead), and
-/// its kept `home` with mode 0700, or that to the account `to`. `may` says whether that may run,
-/// and after a failure whether the uid was taken since; `now` says whose the home is after the run.
-/// What is left open is told; so is a dismissed prompt.
+/// `to` gets the kept `home` instead of root. `may`: whether the files may be handed over, and
+/// after a failure whether the uid was taken since. `now`: whose the home is after the run.
 fn hand_to_root(
     home: Option<&Path>,
     gone: &Gone,
@@ -1353,8 +1290,7 @@ fn hand_to_root(
     }
 }
 
-/// How a pkexec run ended: the outer error as [`pkexec`] gives it, the inner one the exit code and
-/// the stderr of the program it ran.
+/// The outer error is [`pkexec`]'s; the inner one the program's exit code and stderr.
 type Ran = Result<Result<(), (Option<i32>, String)>, Failure>;
 
 /// Runs the pkexec command `c`. The outer error is pkexec's own (dismissed, not allowed, given
@@ -1413,9 +1349,8 @@ fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
     }
 }
 
-/// `child`'s output once it exits; None once `limit` passed and it was killed. polkitd drops the
-/// prompt of a pkexec whose bus connection closed. A pkexec past its prompt runs as root and can
-/// no longer be killed: it is waited for however long it takes.
+/// None once `limit` passed and the child was killed: polkitd then drops its prompt. A pkexec past
+/// the prompt runs as root and cannot be killed: it is waited for however long it takes.
 fn finished(mut child: Child, limit: Duration) -> std::io::Result<Option<Output>> {
     use std::os::unix::process::ExitStatusExt;
     let (stdout, stderr) = (drained(child.stdout.take()), drained(child.stderr.take()));
@@ -1444,7 +1379,7 @@ fn finished(mut child: Child, limit: Duration) -> std::io::Result<Option<Output>
     }))
 }
 
-/// What `pipe` gives until it closes, read on a thread so a full pipe never stalls the child.
+/// Read on a thread, so a full pipe never stalls the child.
 fn drained(
     pipe: Option<impl std::io::Read + Send + 'static>,
 ) -> Option<std::thread::JoinHandle<Vec<u8>>> {
@@ -1495,9 +1430,8 @@ where
     interactive::<_, ()>(conn, path, USER_IFACE, method, body, APPLY_TIMEOUT).await
 }
 
-/// Call `method` with the flag that lets the daemon's polkit check ask
-/// for a password; without it, a change that needs one is refused
-/// outright. The call waits `limit` at most.
+/// Sets the flag that lets the daemon's polkit check ask for a password; without it, a change that
+/// needs one is refused outright.
 async fn interactive<B, R>(
     conn: &zbus::Connection,
     path: &str,
@@ -1513,7 +1447,6 @@ where
     replied(method, ask(conn, path, iface, method, body, limit).await)
 }
 
-/// [`interactive`]'s call, its error as the bus gave it.
 async fn ask<B, R>(
     conn: &zbus::Connection,
     path: &str,
@@ -1541,7 +1474,6 @@ where
     reprisebus::polkit::asking(limit, true, call).await
 }
 
-/// [`ask`]'s `answer` to `method` in the words told to the user.
 fn replied<R>(method: &str, answer: zbus::Result<Option<R>>) -> Result<R, Failure> {
     answer
         .map_err(|e| describe(method, e))?
@@ -1575,9 +1507,8 @@ fn failure(name: &str, msg: Option<&str>, dismissed: impl FnOnce() -> bool) -> F
     Failure::Text(reprisekit::kit_tr!("polkit-not-allowed"))
 }
 
-/// Your `~/.face` and `~/.face.icon`, when you keep them, take the new
-/// picture too: the Start panel reads `~/.face` first, SDDM's greeter
-/// `~/.face.icon`.
+/// The Start panel reads `~/.face` first, SDDM's greeter `~/.face.icon`: the ones you keep take the
+/// new picture too.
 fn update_face(file: &Path) {
     if let Some(home) = std::env::var_os("HOME") {
         update_faces_in(Path::new(&home), file);
@@ -1591,8 +1522,7 @@ fn update_faces_in(home: &Path, file: &Path) {
         let Ok(meta) = std::fs::symlink_metadata(&dest) else {
             continue;
         };
-        // A `.face.icon` linked to `.face` already follows it; replacing the
-        // link would only break the pairing.
+        // A `.face.icon` linked to `.face` already follows it.
         let linked = || match (std::fs::canonicalize(&dest), std::fs::canonicalize(&face)) {
             (Ok(a), Ok(b)) => a == b,
             _ => false,

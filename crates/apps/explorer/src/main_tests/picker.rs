@@ -124,9 +124,6 @@ fn browsing_leaves_the_folders_pane_alone() {
     assert_eq!(ex.tree_places, places);
 }
 
-/// The picker's walk to the items' folder and the judging of its pick read on listing threads:
-/// on a folder that does not answer (a dead mount) the picker opens at once on the Desktop with
-/// both buttons grey, and walks to the folder on the wake after the reads land.
 #[test]
 fn the_picker_opens_at_once_and_walks_to_a_folder_that_answers_late() {
     let mut ctx = test_ctx();
@@ -256,8 +253,6 @@ fn the_picker_focuses_the_tree_when_the_items_folder_is_hidden() {
     );
 }
 
-/// An icon set on a folder while the picker is open reaches the picker's tree when its folder is
-/// read again for the change.
 #[test]
 fn the_picker_tree_wears_a_folder_icon_set_while_it_is_open() {
     const OWN: u32 = 0xff20_80a0;

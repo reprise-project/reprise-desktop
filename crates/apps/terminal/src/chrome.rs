@@ -1,6 +1,5 @@
-//! The toolbar and tab strip over the grid: over the frame's glass in a look that has it, plain
-//! bars otherwise. A window with its tabs in the caption has no strip; its toolbar leads with
-//! the new-tab split button. The pointer on them, the new-tab menu and the grid's menu.
+//! The toolbar and tab strip over the grid, and the menus they open. A window with its tabs in the
+//! caption has no strip; its toolbar leads with the new-tab split button.
 
 use repriseapp::ctxmenu::{self, Popup, Step};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput, Reply};
@@ -35,12 +34,9 @@ pub const GRID_GAP: i32 = 4;
 pub struct Chrome {
     pub bar: ToolBar,
     pub press: Option<Press>,
-    /// The new-tab menu or the grid's menu, open.
     pub menu: Option<Popup<Pick>>,
-    /// The chrome is drawn again next frame.
     pub dirty: bool,
-    /// The theme, active and maximized state the chrome was last drawn in (`Theme`'s
-    /// equality leaves both states out).
+    /// The active and maximized states are apart: `Theme`'s equality leaves them out.
     pub drawn: Option<(Theme, bool, bool)>,
     /// The size the toolbar's icons were fetched at ([`toolbar::big_icon`]); 0 before the first.
     pub icon_px: i32,
@@ -67,19 +63,15 @@ impl Chrome {
     }
 }
 
-/// What a row of [`Chrome::menu`] does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Tab(Choice),
-    /// Open this link.
     Open(links::Target),
-    /// Put this URI on the clipboard.
     Copy(String),
-    /// Do what the toolbar button or grid menu row with this id does.
+    /// The id of a toolbar button or grid menu row.
     Act(&'static str),
 }
 
-/// What a left press is holding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     /// A tab, `grab` px right of its left edge, pressed at `x`.
@@ -99,17 +91,13 @@ pub struct Layout {
     /// The buttons that fit, Settings pinned to the right end unless some fold into a ».
     pub fit: toolbar::Fit,
     pub strip: DocLayout,
-    /// The cells, [`GRID_GAP`] under the band.
     pub grid: Rect,
-    /// The scrollback bar, from the band down the right edge.
+    /// The scrollback bar, down the right edge.
     pub bar: Rect,
-    /// The terminal background between the band and the grid.
     pub gap: Rect,
-    /// The chrome's height: the toolbar and the strip.
     pub band: i32,
 }
 
-/// The key that does what toolbar button `id` does.
 fn button_key(id: &str) -> Option<&'static str> {
     Some(match id {
         NEW => "Ctrl+Shift+T",
@@ -121,8 +109,6 @@ fn button_key(id: &str) -> Option<&'static str> {
     })
 }
 
-/// Copy, Paste and Find, then Settings (laid out at the right edge); with the tabs in the
-/// caption, New Tab and its menu first.
 pub fn toolbar_items(ctx: &mut Ctx, caption: bool) -> Vec<Item> {
     let px = toolbar::big_icon(ctx.theme.text);
     let mut icon =
@@ -161,7 +147,6 @@ pub fn on_glass(ctx: &Ctx) -> bool {
     look::client_glass(&ctx.theme, true).is_some()
 }
 
-/// The toolbar's and the strip's heights; no strip with the tabs in the caption.
 fn heights(theme: &Theme, caption: bool) -> (i32, i32) {
     (
         toolbar::height(true, &theme.controls()),
@@ -173,18 +158,16 @@ fn heights(theme: &Theme, caption: bool) -> (i32, i32) {
     )
 }
 
-/// The client height the chrome takes in `theme`.
 pub fn band_height(theme: &Theme, caption: bool) -> i32 {
     let (tb, st) = heights(theme, caption);
     tb + st
 }
 
-/// Where the first row starts: the chrome's height and the gap under it.
 pub fn grid_top(theme: &Theme, caption: bool) -> i32 {
     band_height(theme, caption) + GRID_GAP
 }
 
-/// The client under the chrome: the cells under the gap, and the scrollback bar beside them.
+/// The cells and the scrollback bar.
 fn below(ctx: &Ctx, caption: bool) -> (Rect, Rect) {
     let band = band_height(&ctx.theme, caption);
     let (w, h) = ctx.size;
@@ -195,7 +178,6 @@ fn below(ctx: &Ctx, caption: bool) -> (Rect, Rect) {
     (grid, bar)
 }
 
-/// Where the cells go: the client under the chrome and the gap, left of the scrollback bar.
 pub fn grid_rect(ctx: &Ctx, caption: bool) -> Rect {
     below(ctx, caption).0
 }
@@ -235,7 +217,6 @@ impl Terminal {
         layout(&self.w.chrome.bar, &self.w.tabs.strip, self.w.caption, ctx)
     }
 
-    /// The toolbar, then the strip under it, each in its look's own way.
     pub(crate) fn draw_chrome(&self, c: &mut Canvas, ctx: &Ctx, lay: &Layout) {
         let px = ctx.theme.fonts.size_px;
         let paint = Paint {
@@ -409,8 +390,6 @@ impl Terminal {
         }
     }
 
-    /// What a tip would name at `(x, y)` off the grid: a toolbar button, the strip's + or the
-    /// new-tab menu's arrow. None while a press is held.
     pub(crate) fn tip_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<TipOn> {
         if self.w.chrome.press.is_some() {
             return None;
@@ -432,7 +411,6 @@ impl Terminal {
         }
     }
 
-    /// The tip of `on`: its name, and its key when it has one.
     pub(crate) fn button_tip(&self, on: TipOn) -> Option<String> {
         let (name, key) = match on {
             TipOn::Link(_) => return None,
@@ -449,7 +427,6 @@ impl Terminal {
         Some(repriseapp::menutools::tip_text(&name, key.as_deref()))
     }
 
-    /// The new-tab split button's rect and half under `(x, y)`, when that is where it is.
     fn new_button_at(&self, lay: &Layout, x: i32, y: i32, ctx: &Ctx) -> Option<(Rect, Part)> {
         let bar = &self.w.chrome.bar;
         let (i, part) = toolbar::hit_part(bar, &lay.fit.rects, x, y, &ctx.theme.controls())?;
@@ -478,8 +455,7 @@ impl Terminal {
         }
     }
 
-    /// Ends a press on the toolbar or the tab strip, a dragged tab left where the drag put it; the
-    /// press it ended.
+    /// A dragged tab stays where the drag put it.
     pub(crate) fn chrome_let_go(&mut self) -> Option<Press> {
         let press = self.w.chrome.press.take()?;
         self.w.tabs.strip.held = None;
@@ -488,8 +464,7 @@ impl Terminal {
         Some(press)
     }
 
-    /// A reader's reveal of tab `row` of the strip at (`x`, `y`): it scrolls the tab into view.
-    /// True when the strip moved.
+    /// A reader's reveal of tab `row` of the strip at (`x`, `y`); true when the strip moved.
     pub(crate) fn reveal_tab(&mut self, x: i32, y: i32, row: usize, ctx: &Ctx) -> bool {
         let caption = self.w.caption;
         if caption || !self.chrome_layout(ctx).strip.area.contains(x, y) {
@@ -506,7 +481,6 @@ impl Terminal {
         Reply::redraw()
     }
 
-    /// Open the new-tab menu under its arrow with its first row lit.
     pub(crate) fn open_menu_by_key(&mut self, ctx: &Ctx) -> Reply {
         let lay = self.chrome_layout(ctx);
         let items = &self.w.chrome.bar.items;
@@ -519,8 +493,7 @@ impl Terminal {
         Reply::redraw()
     }
 
-    /// Open the new-tab menu at `at`, the hosts read from `~/.ssh/config` afresh; `by_key` lights
-    /// its first row.
+    /// Reads the hosts from `~/.ssh/config` afresh; `by_key` lights the first row.
     fn open_menu(&mut self, at: (i32, i32), ctx: &Ctx, by_key: bool) {
         let hosts = std::env::var_os("HOME")
             .map(|h| sshhosts::read(&std::path::Path::new(&h).join(".ssh")))
@@ -534,7 +507,6 @@ impl Terminal {
         self.w.full = true;
     }
 
-    /// Open the » menu under `more`: a row for each button `fit` folded.
     fn open_more(&mut self, fit: &toolbar::Fit, more: Rect, ctx: &Ctx) {
         let bar = &self.w.chrome.bar;
         let rows = (fit.folded(bar))
@@ -560,8 +532,7 @@ impl Terminal {
         self.w.full = true;
     }
 
-    /// Open the grid's menu by key under the text cursor's cell, or the last row's first cell
-    /// while the cursor is hidden or out of view, with its first row lit.
+    /// Under the text cursor, or the last row's first cell while that is hidden or out of view.
     pub(crate) fn open_grid_menu_by_key(&mut self, ctx: &Ctx) -> Reply {
         let Some(tab) = self.w.tabs.current() else {
             return Reply::none();
@@ -581,9 +552,6 @@ impl Terminal {
         self.open_grid_menu(None, selected, at, ctx, true)
     }
 
-    /// Open the grid's menu at `at`: the rows of the `link` first when the press is on one
-    /// (Open Link greys for a link a click does not open), then the edit rows, Copy greyed
-    /// without a selection; `by_key` lights its first row.
     pub(crate) fn open_grid_menu(
         &mut self,
         link: Option<links::Found>,

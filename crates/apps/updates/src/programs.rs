@@ -1,6 +1,5 @@
-//! The programs the list of `--uninstall` offers: packages with a program in Start, Flatpaks, snaps,
-//! AppImages in Start and programs under Wine. A package without an entry in Start is offered only as
-//! a command that somebody asked for, that nothing installed names and whose files serve nothing
+//! The programs the `--uninstall` list offers. A package without an entry in Start is offered only
+//! as a command that somebody asked for, that nothing installed names and whose files serve nothing
 //! else.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -37,7 +36,6 @@ pub struct Program {
     pub target: Vec<String>,
 }
 
-/// An installed package, as the system's package manager tells of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Package {
     name: String,
@@ -53,8 +51,7 @@ struct Package {
     lists: Vec<PathBuf>,
 }
 
-/// Folders of the system that a package can have the name of, as a boot loader does. None is its
-/// own.
+/// Folders of the system that a package can share its name with, as a boot loader does.
 const SYSTEM: [&str; 16] = [
     "NetworkManager",
     "X11",
@@ -98,7 +95,7 @@ const SHARED: [&str; 17] = [
 /// How the commands begin that mount or check a drive as the computer starts.
 const HELPERS: [&str; 4] = ["fsck.", "mkfs.", "mount.", "umount."];
 
-/// `path` below the root, with the folders a merged `/usr` holds under their names there.
+/// Below the root, with a merged `/usr`'s folders under their names there.
 fn placed(path: &str) -> String {
     let path = path.trim_start_matches('/');
     match ["bin/", "sbin/", "lib/"]
@@ -110,8 +107,8 @@ fn placed(path: &str) -> String {
     }
 }
 
-/// Whether only the program that has the names `own` uses the installed `file`. A list of the
-/// places that serve others would always miss one, so this names those that do not.
+/// Names the places that are a program's own: a list of those that serve others would always miss
+/// one.
 fn is_its_own(file: &str, own: &BTreeSet<&str>) -> bool {
     let folder = |rest: &str| rest.split_once('/').is_some_and(|(f, _)| own.contains(f));
     let python = |rest: &str| {
@@ -145,13 +142,11 @@ fn is_plain(name: &str, commands: &[String], files: &[String]) -> bool {
     files.iter().all(|f| is_its_own(f, &own))
 }
 
-/// The command that the installed `file` is.
 pub fn command(file: &str) -> Option<&str> {
     let name = (file.strip_prefix("usr/bin/")).or(file.strip_prefix("usr/games/"))?;
     (!name.is_empty() && !name.contains('/')).then_some(name)
 }
 
-/// The commands among `files`.
 pub fn commands(files: &[String]) -> Vec<String> {
     (files.iter())
         .filter_map(|f| command(f))
@@ -159,7 +154,6 @@ pub fn commands(files: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The names of the programs the accounts of this computer sign in with.
 pub fn login_shells() -> BTreeSet<String> {
     shells_in(&std::fs::read_to_string("/etc/passwd").unwrap_or_default())
 }
@@ -178,7 +172,6 @@ fn bare(relation: &str) -> &str {
     name.unwrap_or_default()
 }
 
-/// The names in Debian's relation fields.
 fn relations(field: &str) -> Vec<String> {
     (field.split([',', '|']).map(bare))
         .filter(|n| !n.is_empty())
@@ -189,7 +182,7 @@ fn relations(field: &str) -> Vec<String> {
 const DPKG_FORMAT: &str = "${db:Status-Status}\t${Package}\t${Architecture}\t${Installed-Size}\t\
     ${Priority}\t${Pre-Depends}, ${Depends}, ${Recommends}, ${Suggests}\t${Provides}\n";
 
-/// The packages `dpkg-query` prints as [`DPKG_FORMAT`]; `asked` are those `apt-mark` calls manual.
+/// `asked` are those `apt-mark` calls manual.
 fn dpkg_packages(out: &str, asked: &BTreeSet<&str>, native: &str) -> Vec<Package> {
     let read = |line: &str| {
         let f: Vec<&str> = line.split('\t').collect();
@@ -230,8 +223,8 @@ fn pacman_packages(descs: impl Iterator<Item = String>) -> Vec<Package> {
         .collect()
 }
 
-/// The files of a package's `list`: pacman's `%FILES%` section or dpkg's lines. Folders are left
-/// out, as packages list those they share. One that dpkg lists with nothing in it reads as a file.
+/// From pacman's `%FILES%` section or dpkg's lines. Folders are left out, as packages share them;
+/// one that dpkg lists with nothing in it reads as a file.
 pub fn listed_files(list: &str) -> Vec<String> {
     let lines = match list.split_once("%FILES%\n") {
         Some((_, files)) => files.split("\n\n").next().unwrap_or_default(),
@@ -246,8 +239,7 @@ pub fn listed_files(list: &str) -> Vec<String> {
         .collect()
 }
 
-/// The files of `p`; None too for one that nobody asked for and that holds no desktop entry, as the
-/// list has no use for it.
+/// None too for a package nobody asked for that holds no desktop entry: it is never offered.
 fn files_of(p: &Package) -> Option<Vec<String>> {
     let list = (p.lists.iter()).find_map(|l| std::fs::read(l).ok())?;
     let list = String::from_utf8_lossy(&list);
@@ -272,19 +264,16 @@ fn installed() -> Vec<Package> {
     }
 }
 
-/// What the list shows of a package it offers.
 #[derive(Debug, PartialEq, Eq)]
 enum Offer {
     /// Its programs in Start, by the paths of their entries.
     Entries(Vec<PathBuf>),
-    /// Only commands.
     Commands(Vec<String>),
 }
 
-/// Which of `all` the list offers. `essential` tells the names of those the system can't lose,
-/// `shells` are the commands accounts sign in with, `called` what starting the computer or signing
-/// in calls, `files` lists a package's files and `shown` says whether Start shows the entry
-/// in a file.
+/// `essential` names those the system can't lose, `shells` are the commands accounts sign in with,
+/// `called` what starting the computer or signing in calls; `shown` says whether Start shows the
+/// entry in a file.
 fn offered<'a>(
     all: &'a [Package],
     essential: impl FnOnce(&[&str]) -> BTreeSet<String>,
@@ -334,8 +323,7 @@ fn offered<'a>(
     out
 }
 
-/// [`offered`] of this computer's packages, of which `in_start` has those Start shows and `called`
-/// the commands its settings call.
+/// `in_start` has the entries Start shows, `called` the commands this computer's settings call.
 fn offered_here<'a>(
     all: &'a [Package],
     in_start: &InStart,
@@ -358,15 +346,14 @@ impl<'a> InStart<'a> {
         InStart { apps, dirs }
     }
 
-    /// What Start shows for the entry `file` of a package: that entry, or a copy somebody made of
-    /// it, which Start reads in its place.
+    /// What Start shows for a package's entry `file`: that, or a copy somebody made of it.
     fn of(&self, file: &Path) -> Option<&'a AppEntry> {
         let id = apps::program_id(&self.dirs, file)?;
         self.apps.get(&id).copied()
     }
 }
 
-/// The programs Start shows, by the files of their entries.
+/// By the files of their entries.
 fn start_entries() -> HashMap<PathBuf, AppEntry> {
     let (listed, files) = apps::scan_files(&apps::default_dirs());
     (listed.into_iter())
@@ -375,7 +362,6 @@ fn start_entries() -> HashMap<PathBuf, AppEntry> {
         .collect()
 }
 
-/// What the list has for a package's name.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Named {
     /// Its commands, and the settings that could not be read for whether they call one of them.
@@ -385,8 +371,7 @@ pub enum Named {
     Gone,
 }
 
-/// Whether `name` is none of `all`, the installed packages. No packages at all are a list that
-/// could not be read.
+/// An empty `all` is a list that could not be read.
 fn is_gone(all: &[Package], name: &str) -> bool {
     !all.is_empty() && all.iter().all(|p| p.name != name)
 }
@@ -406,8 +391,7 @@ pub fn package_named(name: &str) -> Named {
     commands.map_or(Named::Other, |c| Named::Command(c, called.unread))
 }
 
-/// Where a package puts what runs without anybody starting it: as the computer starts or somebody
-/// signs in, by the clock, for a device, or when packages change.
+/// Where a package puts what runs without anybody starting it.
 const BY_ITSELF: [&str; 20] = [
     "boot/",
     "etc/apt/apt.conf.d/",
@@ -431,7 +415,6 @@ const BY_ITSELF: [&str; 20] = [
     "usr/share/libalpm/hooks/",
 ];
 
-/// Whether a package with these `files` has parts that run by themselves.
 pub fn runs_by_itself(files: &[String]) -> bool {
     (files.iter()).any(|f| BY_ITSELF.iter().any(|place| f.starts_with(place)))
 }
@@ -495,7 +478,7 @@ fn flatpaks(at: Installation, shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program
         .collect()
 }
 
-/// The icon `shown` has for the first of `entries` by id, so each read of the list picks the same.
+/// The first by id, so each read of the list picks the same.
 fn first_icon(entries: &startplace::Entries, shown: &HashMap<PathBuf, AppEntry>) -> Option<String> {
     let files: BTreeMap<_, _> = entries.iter().collect();
     files.values().find_map(|&f| shown.get(f)?.icon.clone())
@@ -555,7 +538,6 @@ fn wine(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
         .collect()
 }
 
-/// Everything the list offers, by name.
 pub fn read() -> Vec<Program> {
     let shown = start_entries();
     let mut all = packages(&shown);

@@ -32,8 +32,8 @@ const LIMITS: Limits = Limits {
     deadline: Duration::from_secs(60),
 };
 
-/// The built `reprise-decode` program: cargo's run-time value, else beside the test binary's `deps`. The compile-time
-/// path of a test unit reused from another checkout names that checkout.
+/// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
+/// unit reused from another checkout names that checkout.
 fn bin_path() -> std::path::PathBuf {
     std::env::var_os("CARGO_BIN_EXE_reprise-decode")
         .map(Into::into)
@@ -291,13 +291,11 @@ fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_firs
     assert!(!child.wait().unwrap().success(), "no request is an error");
 }
 
-/// Forks a child that confines itself as reprise-decode does, being the one thread of its
-/// process, then runs `attempt`; the child exits 0 when `attempt` returns true.
+/// In a forked child, the one thread of its process, which exits 0 when `attempt` returns true.
 fn confined(attempt: impl FnOnce() -> bool) -> ExitStatus {
     confined_by(|| confine::confine(LIMITS), attempt)
 }
 
-/// [`confined`] with the confinement `confine`.
 fn confined_by(
     confine: impl FnOnce() -> io::Result<repriseconfine::child::Confined>,
     attempt: impl FnOnce() -> bool,
@@ -379,8 +377,7 @@ const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height
 /// About 120 000 dashes on 61 units of path, past the decoder's work estimate at any size.
 const DASHES: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M0 0L16 16L0 16L16 0" stroke="#000" stroke-dasharray="0.00025 0.00025"/></svg>"##;
 
-/// A `reprise-decode --serve` whose replies are read on a thread of their own, so a reply that
-/// does not come can be waited out to a deadline.
+/// Replies are read on a thread of their own, so a missing one is waited out to a deadline.
 struct Served {
     child: Child,
     stdin: ChildStdin,
@@ -420,7 +417,6 @@ impl Served {
         }
     }
 
-    /// Writes the request for `file` at `sizes`, its embedded pictures drawn when `images`.
     fn ask(&mut self, file: &[u8], sizes: &[u32], images: bool) -> io::Result<()> {
         self.sizes.send(sizes.to_vec()).unwrap();
         let request = SvgRequest {
@@ -432,7 +428,6 @@ impl Served {
         self.stdin.write_all(file)
     }
 
-    /// The next reply, None when none comes within `deadline`.
     fn reply(&self, deadline: Duration) -> Option<io::Result<Drawn>> {
         self.replies.recv_timeout(deadline).ok()
     }
@@ -460,7 +455,6 @@ fn icon(px: u32) -> Drawn {
     drawn(ICON.as_bytes(), px, false)
 }
 
-/// `svg` drawn in this process at `px`, its embedded pictures when `images`.
 fn drawn(svg: &[u8], px: u32, images: bool) -> Drawn {
     let want = reprisesvg::draw(svg, px, images).unwrap();
     Drawn::Picture {
@@ -628,7 +622,6 @@ fn svg_client(deadline: Duration, idle: Duration) -> SvgClient {
     SvgClient::with_times(bin.into(), deadline, idle)
 }
 
-/// Waits up to ten seconds for child `pid` to be reaped.
 fn reaped(pid: u32) -> bool {
     let start = Instant::now();
     // SAFETY: signal 0 only checks that the pid exists.

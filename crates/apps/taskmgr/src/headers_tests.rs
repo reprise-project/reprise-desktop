@@ -23,7 +23,6 @@ fn titles(t: &TaskMgr) -> Vec<String> {
     cols.iter().map(|c| c.title.clone()).collect()
 }
 
-/// The open page's list as a draw lays it out.
 fn list_layout(t: &mut TaskMgr, ctx: &Ctx) -> listview::Layout {
     pages::follow_form(t, ctx);
     let r = pages::layout(t, ctx).list.unwrap();
@@ -35,7 +34,7 @@ fn list_layout(t: &mut TaskMgr, ctx: &Ctx) -> listview::Layout {
     }
 }
 
-/// The right edge of each column of the open page's list, and the header's middle row.
+/// The right edge of each column, and the header's middle row.
 fn edges(t: &mut TaskMgr, ctx: &Ctx) -> (Vec<i32>, i32) {
     let l = list_layout(t, ctx);
     let cols = match t.page() {
@@ -74,8 +73,7 @@ fn press(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32), button: u32) {
     );
 }
 
-/// Drags title `from` of the open page's list to the right edge of column `edge`, dropping it
-/// there when `drop`.
+/// Drags title `from` to column `edge`'s right edge, dropping it there when `drop`.
 fn drag_title(t: &mut TaskMgr, ctx: &mut Ctx, from: usize, edge: usize, drop: bool) {
     let (edges, y) = edges(t, ctx);
     press(t, ctx, (edges[from] - 10, y), BTN_LEFT);

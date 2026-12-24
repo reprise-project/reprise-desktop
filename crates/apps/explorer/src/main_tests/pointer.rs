@@ -70,9 +70,6 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
     assert_eq!(ex.status.panels[0].text, "3 objects selected");
 }
 
-/// With its rectangle drawn and nothing selected, the first Down moves on from a focus the user
-/// left on b with a click and a background click, and selects a focus the list placed on a; a
-/// refresh changes neither.
 #[test]
 fn the_first_down_leaves_a_focus_the_user_left_and_selects_one_the_list_placed() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -180,8 +177,6 @@ fn a_background_press_keeps_the_keyboard_and_a_shift_click_ranges_from_it() {
     assert_eq!(set, [1, 2], "Shift+click after a bare press ranges from b");
 }
 
-/// In a folder just opened the keyboard sits on its first file with no Shift anchor: a Ctrl+click
-/// anchors the range a Shift+click then takes, and a Shift+click alone ranges from the focus.
 #[test]
 fn a_folder_just_opened_ranges_a_shift_click_from_a_ctrl_click_or_its_focus() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -287,8 +282,6 @@ fn a_right_press_moves_the_keyboard_to_the_pane_it_lands_in() {
     assert_eq!(ex.focus, Focus::Tree);
 }
 
-/// The empty part's menu is the folder's: a right press there drops the selection, so its
-/// Properties is the folder's sheet. The Menu key over a selection opens the items' menu.
 #[test]
 fn the_menu_of_the_empty_part_acts_on_the_folder_not_on_the_selection() {
     use crate::commands::Command;
@@ -624,7 +617,6 @@ fn a_details_column_lights_under_the_pointer() {
     assert_eq!(ex.sv.header.lit(), None);
 }
 
-/// A left press at `at`, a motion to `to` and the release there.
 fn click_from(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), to: (i32, i32)) {
     use repriseapp::PointerInput;
     let mods = repriseapp::Mods::default();
@@ -652,7 +644,6 @@ fn click_from(ex: &mut Explorer, ctx: &mut Ctx, at: (i32, i32), to: (i32, i32)) 
     );
 }
 
-/// The first point of Details' view where `want` hits.
 fn details_point(ex: &Explorer, ctx: &Ctx, want: shellview::Hit) -> (i32, i32) {
     let view = ex.layout(ctx).view;
     let sl = ex.view_layout(view, ctx);
@@ -914,8 +905,6 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
     );
 }
 
-/// A press off an open context menu closes it and lands where it was aimed: the entry under it
-/// is selected, so Alt+Enter then shows that entry's sheet rather than the folder's own.
 #[test]
 fn a_press_off_a_menu_closes_it_and_selects_the_entry_under_it() {
     let dir = tempfile::tempdir().expect("a temp dir");

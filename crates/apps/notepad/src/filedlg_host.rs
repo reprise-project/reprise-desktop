@@ -1,5 +1,5 @@
-//! The Open and Save As dialogs as this host runs them: the places bar and its folders, the listing,
-//! and what Accept and Cancel do to the document. The dialog itself is `reprisekit::controls::filedlg`; nothing here draws.
+//! The Open and Save As dialogs as Notepad runs them, and what Accept and Cancel do to the
+//! document. The dialog itself is `reprisekit::controls::filedlg`.
 
 use super::*;
 use crate::opening::Missing;
@@ -7,13 +7,11 @@ use reprisekit::controls::combo::{self, Combo};
 use reprisekit::controls::filedlg;
 
 const ENCODING: &str = "encoding";
-/// The Encoding row with 8 px under it, as above it.
 const ENCODING_ROW_H: i32 = combo::COMBO_H + 8;
-/// The Encoding label sits as far below its combo's top as the Files of type label does.
+/// As far below its combo's top as the Files of type label.
 const ENCODING_LABEL_DY: i32 = 3;
 
-/// The Encoding row of Open and Save As: its label under Files of type's, its combo of `names`
-/// under that field, on `selected`.
+/// The label sits under Files of type's, the combo of `names` under that field.
 fn encoding_row(names: &[&str], selected: usize) -> Form {
     let field = Rect::new(
         filedlg::FIELD_X,
@@ -38,16 +36,15 @@ fn encoding_row(names: &[&str], selected: usize) -> Form {
     ])
 }
 
-/// Where a fresh dialog starts when there is no current path: the Documents folder.
+/// For Notepad's first dialog.
 pub(crate) fn default_dir() -> PathBuf {
     reprisefs::places::dialog_start("DOCUMENTS", "Documents")
 }
 
 impl Notepad {
-    /// Where a fresh dialog starts: the current document's folder, or for a copy out of a
-    /// compressed folder the folder holding the archive. None for an Untitled one (or a copy
-    /// that does not say), which opens where Notepad's last dialog was confirmed, else in
-    /// `default_dir()`, as one whose folder is gone does.
+    /// The document's folder, or the one holding the archive for a copy out of a compressed folder.
+    /// None (Untitled, or a copy that does not say) opens where Notepad's last dialog was
+    /// confirmed, else in `default_dir()`.
     pub(crate) fn start_dir(&self) -> Option<PathBuf> {
         (self.path.as_deref()).and_then(reprisefs::archivecopy::dialog_folder)
     }
@@ -57,8 +54,7 @@ impl Notepad {
         (self.host).open_at(start.as_deref(), default_dir, fields, self.forms.text)
     }
 
-    /// Declares the Open dialog open, on `start_dir()`, its Encoding on Auto-Detect. The listing
-    /// waits for the first event, which has the icon cache.
+    /// The listing waits for the first event, which has the icon cache.
     pub(crate) fn open_dialog(&mut self) {
         let mut dlg = self.open_at_start(Fields {
             title: tr!("title-open"),
@@ -75,7 +71,7 @@ impl Notepad {
         self.open = Some(dlg);
     }
 
-    /// The encoding picked in Open, `None` for Auto-Detect.
+    /// None for Auto-Detect.
     fn read_as(&self) -> Option<Encoding> {
         let row = (self.open.as_ref())
             .and_then(FileDlg::extra)
@@ -123,10 +119,8 @@ impl Notepad {
         self.open_driven(driven)
     }
 
-    /// A picked file is read into the buffer, after the save prompt when the text is unsaved and
-    /// no No stands for it (a paste that lands after the No ends it). Cancel leaves `pending`
-    /// alone (any action has run by the time Open is up) and keeps the text No would have
-    /// discarded.
+    /// A picked file opens after the save prompt, unless a No for this text stands. Cancel leaves
+    /// `pending` alone and keeps the text No would have discarded.
     pub(crate) fn open_driven(&mut self, driven: Driven) -> Reply {
         let path = match driven {
             Driven::Reply(r) => return *r,
@@ -150,8 +144,7 @@ impl Notepad {
         Reply::redraw_all()
     }
 
-    /// Replace the buffer with `text`, saved as `path` (`None` is Untitled) with `stamp`, and
-    /// close the Open dialog if it is up.
+    /// `path` is None for Untitled. Closes the Open dialog if it is up.
     pub(crate) fn show_document(
         &mut self,
         text: &str,
@@ -181,8 +174,8 @@ impl Notepad {
         self.saveas_driven(driven)
     }
 
-    /// A picked name is written, after the replace prompt when another file has it. Cancel drops
-    /// any pending action: Save As is where an Untitled document's Yes on the save prompt waits.
+    /// Cancel drops any pending action: Save As is where an Untitled document's Yes on the save
+    /// prompt waits.
     pub(crate) fn saveas_driven(&mut self, driven: Driven) -> Reply {
         let path = match driven {
             Driven::Reply(r) => return *r,
@@ -193,8 +186,8 @@ impl Notepad {
                 return Reply::redraw_all();
             }
         };
-        // The document's own path is what Save As opened on, so it is not "another" file, but for
-        // what another program wrote there. A file shown a page at a time tells that by itself.
+        // The document's own path is not "another" file, but for what another program wrote there.
+        // A file shown a page at a time tells that by itself.
         let own = self.path.as_deref() == Some(&path);
         let unchanged = (own && self.paged.is_none()).then_some(self.stamp);
         let format = self.saveas_format();
@@ -207,7 +200,6 @@ impl Notepad {
         self.asks.withdraw(|ask| matches!(ask, Ask::Overwrite(_)));
     }
 
-    /// The format picked in Save As's Encoding combo.
     fn saveas_format(&self) -> Format {
         let picked = (self.saveas.as_ref())
             .and_then(FileDlg::extra)
@@ -215,21 +207,19 @@ impl Notepad {
         picked.map_or(self.format, |row| self.format.with_encoding_row(row))
     }
 
-    /// Write the document to `path` in the encoding picked in Save As and adopt both: Save As's
-    /// accept once nothing stands in its way.
+    /// Save As's accept once nothing stands in its way.
     pub(crate) fn saveas_write(&mut self, path: PathBuf) -> Reply {
         let format = self.saveas_format();
         self.saveas_write_in(path, format)
     }
 
-    /// Save As's write in `format`; one that cannot hold the text asks over Save As first.
+    /// A format that cannot hold the text asks over Save As first.
     pub(crate) fn saveas_write_in(&mut self, path: PathBuf, format: Format) -> Reply {
         self.saveas_look(path, format, None, false)
     }
 
-    /// Save As's look at `path` on the save job, then its write in `format` of a document shown
-    /// whole whose text `format` holds; a file no longer as `unchanged` stamps it asks first, and
-    /// with `taken` another file having the name does.
+    /// Asks first when the file is no longer as `unchanged` stamps it, and with `taken` when
+    /// another file has the name.
     fn saveas_look(
         &mut self,
         path: PathBuf,
@@ -255,8 +245,7 @@ impl Notepad {
         }
     }
 
-    /// What Save As's job found at `path`: a box over Save As, the copy of a file shown a page at
-    /// a time, or the write adopted and the action waiting on it run.
+    /// `found` is a box over Save As, the copy of a paged file, or the write to adopt.
     pub(crate) fn saveas_found(
         &mut self,
         path: PathBuf,
@@ -308,9 +297,7 @@ impl Notepad {
         Reply::redraw_all()
     }
 
-    /// The "already exists" prompt: warning triangle, full path, Yes / No with No the default.
-    /// Yes (Y) writes over the file; No (N), Escape and the close box go back to Save As with the
-    /// file untouched.
+    /// No is the default; it, Escape and the close box go back to Save As with the file untouched.
     pub(crate) fn overwrite_box(&self, path: &Path) -> MsgBox {
         MsgBox::new(
             tr!("title-save-as"),

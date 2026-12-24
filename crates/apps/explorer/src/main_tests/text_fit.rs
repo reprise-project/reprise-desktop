@@ -1,9 +1,9 @@
 use super::*;
 use reprisekit::interface::Interface;
 
-/// A folder of a few files and a subfolder in the test session's HOME, each modified 2026-01-02
-/// and none with an extension the machine's MIME database names, so the view's text is the same on
-/// every machine, and the Folders tree reaches it through Home without listing the temp folder.
+/// Dated 2026-01-02 and with no extension the machine's MIME database names, so the view's text is
+/// the same on every machine; in HOME, so the Folders tree reaches it without listing the temp
+/// folder.
 fn sample_folder() -> tempfile::TempDir {
     let home = std::env::var_os("HOME").expect("the test session's HOME");
     let dir = tempfile::Builder::new()

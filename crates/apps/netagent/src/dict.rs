@@ -14,17 +14,13 @@ use zeroize::Zeroizing;
 
 use crate::need;
 
-/// Bytes in a string.
+/// Bytes.
 pub const STR_MAX: usize = 64 * 1024;
 /// Bytes in an `ay`: an 802.1X blob such as a PKCS#12 key fits.
 pub const BYTES_MAX: usize = 1024 * 1024;
-/// Entries in an `a{ss}`.
 pub const MAP_MAX: usize = 1024;
-/// Items in an `as`.
 pub const LIST_MAX: usize = 256;
-/// WireGuard peers.
 pub const PEERS_MAX: usize = 1024;
-/// `GetSecrets` hints.
 pub const HINTS_MAX: usize = 256;
 
 /// The group a WireGuard peer's keys are read under.
@@ -60,9 +56,6 @@ impl Kind {
     }
 }
 
-/// The keys the agent reads, by group: the connection's names and interface, the card and match
-/// rules a profile may use, each method's keys, secrets and flags, PPP's authentication choices,
-/// the VPN plugin's data and secrets, and the WireGuard peers.
 fn kind(group: &str, key: &str) -> Option<Kind> {
     const WIFI: &str = "802-11-wireless-security";
     Some(match (group, key) {
@@ -125,7 +118,6 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
     })
 }
 
-/// The groups that hold a method's secrets.
 fn is_method(group: &str) -> bool {
     matches!(
         group,
@@ -140,7 +132,6 @@ fn is_method(group: &str) -> bool {
     )
 }
 
-/// What one read key held.
 pub enum Value {
     Str(String),
     Secret(Zeroizing<String>),
@@ -165,10 +156,9 @@ impl fmt::Debug for Value {
     }
 }
 
-/// One setting group's read keys.
 pub type Group = HashMap<String, Value>;
 
-/// A connection dict as read: each group that had a read key.
+/// Only the groups that had a read key.
 #[derive(Debug, Default)]
 pub struct Settings(pub HashMap<String, Group>);
 
@@ -177,7 +167,7 @@ impl Settings {
         self.0.get(group)?.get(key)
     }
 
-    /// `group.key` when it is a string or a secret, else "".
+    /// "" when it is no string or secret.
     pub fn text(&self, group: &str, key: &str) -> &str {
         match self.get(group, key) {
             Some(Value::Str(s)) => s,
@@ -186,7 +176,7 @@ impl Settings {
         }
     }
 
-    /// `group.key` when it is a list of strings, else empty.
+    /// Empty when it is no list of strings.
     pub fn list(&self, group: &str, key: &str) -> &[String] {
         match self.get(group, key) {
             Some(Value::List(l)) => l,
@@ -202,7 +192,7 @@ impl Settings {
         }
     }
 
-    /// `group.key` when it is an `ay`, else empty.
+    /// Empty when it is no `ay`.
     pub fn bytes(&self, group: &str, key: &str) -> &[u8] {
         match self.get(group, key) {
             Some(Value::Bytes(b)) => b,
@@ -210,7 +200,6 @@ impl Settings {
         }
     }
 
-    /// `group.key` when it is an `a{ss}`.
     pub fn map(&self, group: &str, key: &str) -> Option<&HashMap<String, Zeroizing<String>>> {
         match self.get(group, key) {
             Some(Value::Map(m)) => Some(m),
@@ -219,7 +208,6 @@ impl Settings {
     }
 }
 
-/// Why a dict was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invalid {
     TooLarge(String),
@@ -245,7 +233,6 @@ impl Problems {
     }
 }
 
-/// A `GetSecrets` connection argument: the dict, or why it was refused.
 pub struct Decoded(pub Result<Settings, Invalid>);
 
 impl Type for Decoded {
@@ -264,7 +251,6 @@ impl<'de> de::Deserialize<'de> for Decoded {
     }
 }
 
-/// A `GetSecrets` hints argument: the hints, or why they were refused.
 pub struct Hints(pub Result<Vec<String>, Invalid>);
 
 impl Type for Hints {
@@ -358,7 +344,6 @@ impl<'de> Visitor<'de> for GroupSeed<'_> {
     }
 }
 
-/// A `v` that should hold a `kind`.
 struct Variant<'a> {
     kind: Kind,
     at: &'a str,

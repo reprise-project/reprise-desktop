@@ -1,6 +1,5 @@
-//! The Status sheet's Details box: what NetworkManager reports for the device as it opens, one
-//! property per row (the physical address, the IPv4 address, mask and gateway, the DHCP lease,
-//! each name server and IPv6 address). It does not follow later changes.
+//! The Status sheet's Details box: what NetworkManager reports for the device as it opens. It does
+//! not follow later changes.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Form, Item};
@@ -18,7 +17,7 @@ const TOP: i32 = 34;
 const ROW_H: i32 = 17;
 const BUTTON_GAP_Y: i32 = 16;
 
-/// Item ids for the rows; a device with more rows shows the first ones.
+/// A device with more rows shows the first ones.
 const LABELS: [&str; 16] = [
     "l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "l11", "l12", "l13", "l14",
     "l15",
@@ -89,7 +88,6 @@ impl Details {
     }
 }
 
-/// A lease time in the LC_TIME locale's short date and clock.
 fn when(secs: i64) -> String {
     let tm = reprisefs::locale::localtime(secs);
     tr!(
@@ -99,8 +97,7 @@ fn when(secs: i64) -> String {
     )
 }
 
-/// The box's rows, label and value; a second name server's row has no label. `when` writes a
-/// lease time.
+/// A second name server's row has no label. `when` writes a lease time.
 fn rows(d: &nm::Device, when: &dyn Fn(i64) -> String) -> Vec<(String, String)> {
     let mut out = vec![(tr!("details-mac"), d.mac.clone())];
     let mask = (d.ip4.as_ref())
@@ -243,7 +240,6 @@ mod tests {
         );
     }
 
-    /// The box fits its text, the longest addresses included, under every interface and text size.
     #[test]
     fn the_details_box_fits_its_text() {
         let mut d = wired();

@@ -1,8 +1,5 @@
-//! The speaker in the notification area: what reprise-sound shows on its
-//! `reprisetray` item (icon name, tooltip, the mute toggle in the menu) and
-//! what a click on it means: one click opens the volume popup, two inside the
-//! double-click interval open Volume Control, the menu's bold row. The D-Bus
-//! side is `reprisetray`'s.
+//! The speaker in the notification area: what its `reprisetray` item shows and what a click on it
+//! means.
 
 use std::time::{Duration, Instant};
 
@@ -15,41 +12,35 @@ use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
 pub const BUS_NAME: &str = "reprise.sound";
 
-/// What the tray asks the app to do.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
-    /// Left click at its click point (`Msg::Activate`): the volume popup,
-    /// or with a second one Volume Control.
+    /// A left click at its click point: the volume popup, or with a second one Volume Control.
     Activate(i32, i32),
-    /// Adjust Audio Properties: the sheet.
+    /// The sheet.
     Properties,
-    /// Open Volume Control: the mixer window.
+    /// The mixer window.
     VolumeControl,
     ToggleMute,
-    /// Wheel over the icon; positive is up.
+    /// Positive is up.
     Scroll(i32),
     Exit,
 }
 
-/// The most wheel steps one message counts for.
 const WHEEL_MAX: i32 = 20;
 
-/// What a tray event means here. A middle click toggles mute without
-/// opening the popup.
+/// A middle click toggles mute without opening the popup.
 pub fn translate(msg: Msg) -> Option<TrayMsg> {
     Some(match msg {
         Msg::Activate(x, y) => TrayMsg::Activate(x, y),
         Msg::SecondaryActivate => TrayMsg::ToggleMute,
-        // Any bus peer can send a delta; a full sweep of the slider is
-        // twenty 5 % steps, so nothing past that means anything.
+        // Any bus peer can send a delta; a full sweep of the slider is twenty 5 % steps.
         Msg::Scroll(delta) => TrayMsg::Scroll(delta.clamp(-WHEEL_MAX, WHEEL_MAX)),
         Msg::Clicked(_) => return menu(false, true).translate(msg),
         Msg::BalloonClicked(_) | Msg::BalloonButton(..) => return None,
     })
 }
 
-/// The tray menu: the mixer window, the bold default, then the
-/// properties sheet, the mute toggle (greyed without a `device`) and Exit.
+/// Mute greys without a `device`.
 pub fn menu(muted: bool, device: bool) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     rows.add(TrayMsg::VolumeControl, |id| {
@@ -73,13 +64,12 @@ pub fn menu_nodes(muted: bool, device: bool) -> Vec<Node> {
     menu(muted, device).into_nodes()
 }
 
-/// The default output's volume and mute, `None` when there is no output device.
+/// `None` when there is no output device.
 pub type Level = Option<(f64, bool)>;
 
-/// The theme icon [`no_device_icon`] badges.
 pub const NO_DEVICE_BASE: &str = "audio-volume-muted";
 
-/// The one line the host shows when the pointer rests on the icon, also the item's name.
+/// Also the item's name.
 pub fn tooltip_text(level: Level) -> String {
     match level {
         None => tr!("tip-no-device"),
@@ -91,17 +81,15 @@ pub fn tooltip_text(level: Level) -> String {
     }
 }
 
-/// The theme icon for `level`; `None` with no device, which wears [`no_device_icon`].
+/// `None` with no device, which wears [`no_device_icon`].
 pub fn icon_name(level: Level) -> Option<&'static str> {
     level.map(|(volume, mute)| repriseaudio::icon_for(volume, mute))
 }
 
-/// Tray cell sizes the no-device icon is drawn at.
 const CELL_PX: [i32; 5] = [16, 24, 32, 48, 64];
 
-/// The theme's [`NO_DEVICE_BASE`] wearing the error badge, at the sizes a tray cell's badge takes
-/// (half the cell) for each of [`CELL_PX`]. With `drawn`, for a theme that has no such icon,
-/// Reprise's speaker at those sizes stands in for it.
+/// The theme's [`NO_DEVICE_BASE`] wearing the error badge, at the sizes a tray cell's badge takes.
+/// With `drawn`, Reprise's speaker stands in for a theme that has no such icon.
 pub fn no_device_icon(drawn: bool) -> Icon {
     let badge = CELL_PX
         .map(|px| (px / 2, printbadge::sized(Badge::Error, px / 2).to_argb_be()))
@@ -117,8 +105,8 @@ pub fn no_device_icon(drawn: bool) -> Icon {
     Icon::Badged(Box::new(speaker), badge)
 }
 
-/// The item's icon: theme icon `name` ([`icon_name`]), else [`no_device_icon`], with the same
-/// picture as [`TrayArt`] for a host that draws its own.
+/// Theme icon `name`, else [`no_device_icon`], and the same picture as [`TrayArt`] for a host that
+/// draws its own.
 pub fn icon(name: Option<&'static str>, drawn: bool) -> Icon {
     let (own, volume) = match name {
         None => (no_device_icon(drawn), Volume::NoDevice),
@@ -135,7 +123,6 @@ pub fn icon(name: Option<&'static str>, drawn: bool) -> Icon {
     Icon::Art(TrayArt::Volume(volume).id(), Box::new(own))
 }
 
-/// Everything the item shows for an icon, tooltip, mute state and whether there is a device.
 pub fn shown(icon: Icon, tip: String, muted: bool, device: bool) -> Shown {
     Shown {
         icon,
@@ -145,11 +132,10 @@ pub fn shown(icon: Icon, tip: String, muted: bool, device: bool) -> Shown {
     }
 }
 
-/// How long the device list stays empty before the tray says there is no device. A login before
-/// WirePlumber made the nodes, a PipeWire restart or a profile switch empties it for a moment.
+/// A login before WirePlumber made the nodes, a PipeWire restart or a profile switch empties the
+/// device list for a moment.
 pub const NO_DEVICE_HOLD: Duration = Duration::from_millis(1500);
 
-/// Holds back the no-device state until the device list has stayed empty for [`NO_DEVICE_HOLD`].
 #[derive(Default)]
 pub struct NoDeviceHold {
     empty_since: Option<Instant>,
@@ -158,8 +144,7 @@ pub struct NoDeviceHold {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Settled {
     Show(Level),
-    /// Keep what the item shows. `wake_in` is set on the call that starts a hold: the wake then
-    /// ends it.
+    /// `wake_in` is set on the call that starts a hold: the wake then ends it.
     Keep {
         wake_in: Option<Duration>,
     },
@@ -184,10 +169,8 @@ impl NoDeviceHold {
     }
 }
 
-/// Tells a single click on the icon from a double one. The first press is
-/// held for the double-click interval; a second inside it and within
-/// [`DOUBLE_CLICK_SLOP`] of it makes a double, and when none comes `due`
-/// hands the first back. A second press too far away starts over.
+/// Tells a single click from a double one: a second press within the double-click interval and
+/// [`DOUBLE_CLICK_SLOP`] of the first makes a double, else `due` hands the first back.
 #[derive(Default)]
 pub struct ClickGate {
     first: Option<(Instant, (i32, i32))>,
@@ -195,7 +178,7 @@ pub struct ClickGate {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
-    /// Wait the interval out, then `due` gives the point back.
+    /// `due` gives the point back once the interval is out.
     First,
     Double,
 }
@@ -217,8 +200,7 @@ impl ClickGate {
         }
     }
 
-    /// The first press's point, once the interval has passed without a
-    /// second.
+    /// Once the interval has passed without a second press.
     pub fn due(&mut self, now: Instant, interval: Duration) -> Option<(i32, i32)> {
         match self.first {
             Some((t, at)) if now.duration_since(t) >= interval => {
@@ -230,14 +212,12 @@ impl ClickGate {
     }
 }
 
-/// Bring the tray item up; see `reprisetray::start`.
 pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     let config = Config {
         bus_name: BUS_NAME,
         id: "reprise-sound",
         title: tr!("tray-title"),
         notify_icon: "audio-volume-high",
-        // A second instance raises the sheet through the Properties row:
         // Activate would wait out a double click and open the popup.
         raise: Raise::MenuRow(Rows::id(&TrayMsg::Properties)),
     };
@@ -320,7 +300,6 @@ mod tests {
         );
         assert_eq!(translate(Msg::Clicked(menu_nodes(false, true)[3].id)), None);
         assert_eq!(translate(Msg::Scroll(-1)), Some(TrayMsg::Scroll(-1)));
-        // A peer's absurd delta is a full sweep, not an overflow later.
         assert_eq!(translate(Msg::Scroll(i32::MAX)), Some(TrayMsg::Scroll(20)));
         assert_eq!(translate(Msg::Scroll(i32::MIN)), Some(TrayMsg::Scroll(-20)));
     }

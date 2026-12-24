@@ -1,5 +1,4 @@
-//! Open Log: a service's last journal lines, read only, newest at the bottom, each as its time
-//! and its message ([`reprisefs::journal::lines`]).
+//! Open Log: a service's last journal lines, newest at the bottom.
 
 use reprisebus::services::Manager;
 
@@ -23,7 +22,6 @@ pub struct Log {
     pub name: String,
     is_12h: bool,
     pub form: Form,
-    /// A read of the log is under way.
     pub reading: bool,
 }
 
@@ -35,7 +33,7 @@ pub enum Outcome {
 }
 
 impl Log {
-    /// The window for service `name`, saying it reads until [`Log::show`].
+    /// Says it is reading until [`Log::show`].
     pub fn new(manager: Manager, name: &str, is_12h: bool) -> Log {
         let by = CLIENT.1 - MARGIN - BUTTON_H;
         let memo = Rect::new(MARGIN, MARGIN, CLIENT.0 - 2 * MARGIN, by - 2 * MARGIN);
@@ -71,7 +69,6 @@ impl Log {
         self.put(&tr!("log-reading"));
     }
 
-    /// Shows the entries the journal gave, the last line in view, or why it gave nothing.
     pub fn show(&mut self, read: Result<String, LogError>) {
         self.reading = false;
         let text = match read.map(|json| reprisefs::journal::lines(&json, self.is_12h)) {

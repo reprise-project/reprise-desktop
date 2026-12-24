@@ -1,5 +1,5 @@
-//! Files picked through the desktop portal's FileChooser, which shows the session's own Open
-//! dialog; the call blocks its thread until the dialog closes.
+//! Files picked through the desktop portal's FileChooser; the call blocks its thread until the
+//! dialog closes.
 
 use reprisebus::portal;
 use std::collections::HashMap;
@@ -7,15 +7,13 @@ use zbus::{Connection, OwnedVariant, Variant};
 
 const CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 
-/// The file URIs of an accepted Response's results.
 fn uris(results: &HashMap<String, OwnedVariant>) -> Vec<String> {
     (results.get("uris").cloned())
         .and_then(|v| Vec::<String>::try_from(v).ok())
         .unwrap_or_default()
 }
 
-/// The files picked in an Open dialog titled `title` that takes several, as file URIs; none when
-/// it was cancelled.
+/// File URIs; none when the dialog was cancelled.
 pub async fn files(
     conn: &Connection,
     title: &str,

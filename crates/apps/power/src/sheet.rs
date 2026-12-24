@@ -1,11 +1,5 @@
-//! Power Options Properties: the pure model.
-//!
-//! One `PropSheet` with the laptop tabs: Power Schemes (power profile, idle timeouts, plugged in against
-//! on battery, Keep Awake), Alarms, Power Meter and Advanced (tray icon, lid and buttons). Under a look
-//! with page inks ([`Sheet::restyle`]) the tabs are a side pane's page list and Power Schemes lists
-//! the profiles as plans, a radio button over a note each. Nothing here reads a file
-//! or a bus: the host feeds it [`Settings`], [`Power`] and [`Profiles`] snapshots and applies the
-//! [`Settings`] and profile it hands back.
+//! Power Options Properties: the pure model. The host feeds it [`Settings`], [`Power`] and
+//! [`Profiles`] snapshots and applies the [`Settings`] and profile it hands back.
 
 use reprisekit::art::icons;
 use reprisekit::classic::widgets::LINE_H;
@@ -27,7 +21,7 @@ use crate::tray::{clock, held};
 use crate::upower::{Power, State};
 use reprisebus::charge::ChargeLimit;
 
-/// The sheet's fixed client size: a 404x448 window less the frame.
+/// A 404x448 window less the frame.
 pub const CLIENT: (i32, i32) = (398, 424);
 
 pub fn tabs() -> [String; 4] {
@@ -63,7 +57,6 @@ const PLANS: [(&str, &str, &str); 3] = [
     ("balanced", "plan_balanced", "plan_balanced_note"),
     ("performance", "plan_performance", "plan_performance_note"),
 ];
-/// A plan's note, in from its radio button's left edge past the button.
 const PLAN_NOTE_X: i32 = 18;
 
 /// The Power Schemes columns: where "Plugged in" and "On batteries" start.
@@ -98,7 +91,7 @@ pub fn minutes_index(seconds: i64) -> usize {
         .unwrap_or(0)
 }
 
-/// A combo row's actions, by config name. `ACTIONS` is the compositor's whole set, accepted by the lid and both buttons.
+/// The compositor's whole set, for the lid and both buttons.
 pub const ACTIONS: [&str; 7] = [
     "nothing",
     "ask",
@@ -111,7 +104,7 @@ pub const ACTIONS: [&str; 7] = [
 
 pub const CRITICAL_ACTIONS: [&str; 4] = ["nothing", "standby", "hibernate", "turnoff"];
 
-/// The label of action `name`; a name this build does not know shows as itself.
+/// A name this build does not know shows as itself.
 fn action_label(name: &str) -> String {
     match name {
         "nothing" => tr!("action-nothing"),
@@ -125,7 +118,7 @@ fn action_label(name: &str) -> String {
     }
 }
 
-/// What the host does after an event. An apply carries the settings to write and the power profile to switch to, if picked.
+/// An apply carries the settings to write and the power profile to switch to, if picked.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     None,
@@ -133,16 +126,15 @@ pub enum Outcome {
     Apply(Settings, Option<String>),
     Close,
     ApplyAndClose(Settings, Option<String>),
-    /// The charge limit's check changed: the host turns the limit on or off at once.
+    /// The host turns the limit on or off at once.
     Charge {
         device: String,
         on: bool,
     },
-    /// The Keep Awake check changed: the host takes or gives back its idle inhibitor at once.
+    /// The host takes or gives back its idle inhibitor at once.
     KeepAwake(bool),
     /// A crumb's target or the address typed into the nav row.
     Go(String),
-    /// The nav row asks for a menu under this box.
     Menu(propsheet::RowMenu, Rect),
 }
 
@@ -151,7 +143,7 @@ pub struct Sheet {
     /// What the file holds: what `pending` is compared against.
     pub applied: Settings,
     pub pending: Settings,
-    /// The alarm levels the sliders remember while their check is off (an off alarm is `battery_low == 0` in the file).
+    /// What the sliders remember while their check is off (`battery_low == 0` in the file).
     low_level: i64,
     critical_level: i64,
     power: Power,
@@ -162,12 +154,10 @@ pub struct Sheet {
     icon: Option<Canvas>,
     /// Laid out as a settings page with a side pane ([`Sheet::restyle`]).
     pane: bool,
-    /// The machine the pages were built for.
     parts: Parts,
     /// Alarms was asked for on a machine without a battery; it opens once a battery comes,
     /// unless the user turned to another tab first ([`Sheet::follow_tab`]).
     alarms_asked: bool,
-    /// The interface the Power Meter's battery is drawn for ([`Sheet::follow_interface`]).
     interface: Interface,
 }
 
@@ -180,8 +170,8 @@ struct Parts {
 }
 
 impl Parts {
-    /// The parts `power` reports. While UPower does not answer it is `last`, so an outage or a
-    /// daemon restart leaves the pages as they were; with no `last`, the lid's action shows.
+    /// While UPower does not answer this is `last`, so an outage leaves the pages as they were;
+    /// with no `last`, the lid's action shows.
     fn of(power: &Power, last: Option<Parts>) -> Parts {
         match (power.available, last) {
             (false, Some(last)) => last,
@@ -222,7 +212,7 @@ impl Sheet {
         s
     }
 
-    /// The client the sheet asks for at 100%: wider for the side pane and the page's scrollbar.
+    /// At 100%; wider for the side pane and the page's scrollbar.
     pub fn size(&self) -> (i32, i32) {
         match self.pane {
             true => self.sheet.size,
@@ -238,8 +228,8 @@ impl Sheet {
         }
     }
 
-    /// Lay the sheet out with a side pane listing its pages (`pane`), or with tabs, keeping the
-    /// open page, what is pending, the nav row and the pages visited.
+    /// `pane` lists the pages in a side pane instead of tabs. Keeps the open page, what is pending,
+    /// the nav row and the history.
     pub fn restyle(&mut self, pane: bool) {
         if self.pane == pane {
             return;
@@ -248,9 +238,8 @@ impl Sheet {
         self.rebuild();
     }
 
-    /// Build the pages afresh for the look and the machine, keeping the tab to reopen
-    /// ([`Sheet::wanted`]), what is pending, the nav row and the pages visited; a battery or lid
-    /// that came or went forgets the visits, whose page numbers moved.
+    /// Keeps the tab to reopen ([`Sheet::wanted`]), what is pending, the nav row and the history. A
+    /// battery or lid that came or went drops the history, whose page numbers moved.
     fn rebuild(&mut self) {
         let open = self.wanted();
         let awake = self.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE);
@@ -287,7 +276,7 @@ impl Sheet {
         self.write();
     }
 
-    /// The daemon's profiles changed: the combo follows unless the user picked another and has not applied it.
+    /// The combo follows unless the user picked another and has not applied it.
     pub fn refresh_profiles(&mut self, profiles: &Profiles) {
         self.profiles = profiles.clone();
         if self.profile.as_deref() == Some(profiles.active.as_str())
@@ -312,20 +301,18 @@ impl Sheet {
         }
     }
 
-    /// Keep Awake's check shows `on`, the host's state; the tray menu's check shows the same.
     pub fn set_awake(&mut self, on: bool) {
         self.sheet.pages[TAB_SCHEMES].set_check(KEEP_AWAKE, on);
     }
 
-    /// Whether a toggle the host runs is under way; the check is grey while it is.
     pub fn set_charging(&mut self, on: bool) {
         self.charging = on;
         let meter = self.at(TAB_METER);
         self.sheet.pages[meter].set_enabled(CHARGE_LIMIT, !on);
     }
 
-    /// Where tab `tab` (a `TAB_*` other than Alarms) is among the pages: past Alarms one sooner
-    /// on a machine without a battery.
+    /// The page index of `tab` (a `TAB_*` other than Alarms): one less past Alarms without a
+    /// battery.
     fn at(&self, tab: usize) -> usize {
         debug_assert!(tab != TAB_ALARMS || self.parts.battery);
         match self.parts.battery || tab < TAB_ALARMS {
@@ -334,7 +321,6 @@ impl Sheet {
         }
     }
 
-    /// The Alarms page, there only with a battery.
     fn alarms(&mut self) -> Option<&mut Form> {
         match self.parts.battery {
             true => self.sheet.pages.get_mut(TAB_ALARMS),
@@ -358,7 +344,6 @@ impl Sheet {
         self.rebuild_meter();
     }
 
-    /// Build the Power Meter tab again for the limit now known, keeping its focus.
     fn rebuild_meter(&mut self) {
         let meter = self.at(TAB_METER);
         let old = &self.sheet.pages[meter];
@@ -393,7 +378,7 @@ impl Sheet {
         }
     }
 
-    /// Open tab `tab`, a `TAB_*`; Alarms on a machine without a battery opens Power Schemes.
+    /// `tab` is a `TAB_*`; Alarms on a machine without a battery opens Power Schemes.
     pub fn open_tab(&mut self, tab: usize) {
         let tab = tab.min(TAB_ADVANCED);
         self.alarms_asked = tab == TAB_ALARMS && !self.parts.battery;
@@ -404,8 +389,7 @@ impl Sheet {
         self.sheet.set_open(i);
     }
 
-    /// The window shown again on `tab`: its pages are built afresh, so the focus starts where a
-    /// fresh window's does, and its history, search and address start over.
+    /// Starts over like a fresh window: focus, history, search and address.
     pub fn show_again(&mut self, tab: usize) {
         self.sheet.blur();
         self.rebuild();
@@ -415,7 +399,6 @@ impl Sheet {
         self.filter_pages();
     }
 
-    /// The pane lists the pages whose names hold the search's text (any case).
     fn filter_pages(&mut self) {
         let query = self.sheet.row.search.text().trim().to_lowercase();
         let shown: Vec<bool> = (self.sheet.tabs.labels.iter())
@@ -495,7 +478,7 @@ impl Sheet {
         }
     }
 
-    /// Take `pending` as applied; the picked profile, if any, is taken as on and handed back for the host to switch to.
+    /// The picked profile, if any, is taken as on and handed back for the host to switch to.
     fn accept(&mut self) -> Option<String> {
         self.applied = self.pending.clone();
         let profile = self.profile.take();
@@ -506,8 +489,8 @@ impl Sheet {
         profile
     }
 
-    /// The host could not write what `accept` took: the file still holds `applied`, so that is the
-    /// baseline again and the user's values stay pending with Apply live.
+    /// The host could not write what `accept` took: `applied` is the baseline again and the user's
+    /// values stay pending.
     pub fn unapplied(&mut self, applied: &Settings) {
         self.applied = applied.clone();
         self.sheet.set_apply_enabled(self.dirty());
@@ -678,8 +661,6 @@ impl Sheet {
         self.sheet.set_apply_enabled(dirty);
     }
 
-    /// The profile combo: the daemon's profiles with the picked or active one selected; greyed and
-    /// empty while the daemon is missing, with a note naming what to install.
     fn write_profiles(&mut self) {
         let page = &mut self.sheet.pages[TAB_SCHEMES];
         let labels: Vec<String> = self
@@ -711,7 +692,6 @@ impl Sheet {
         }
     }
 
-    /// The power saver check follows the file; without the daemon it greys and the note says what to install.
     fn write_saver(&mut self) {
         let offered = self.profiles.available.iter().any(|p| p == profiles::SAVER);
         let note = if self.profiles.available.is_empty() {
@@ -780,9 +760,8 @@ fn remembered(level: i64, last: i64) -> i64 {
     if level > 0 { level } else { last }
 }
 
-/// Fill action combo `id` with `list`'s labels, then one row per name in `pending` or `applied` the
-/// list lacks, labelled with the name itself, and select `pending`. A name a newer compositor accepts
-/// thus survives an Apply of another control.
+/// A name in `pending` or `applied` that `list` lacks gets a row of its own, so an action only a
+/// newer compositor knows survives an Apply of another control.
 fn set_action(page: &mut Form, id: &str, list: &[&str], pending: &str, applied: &str) {
     let mut rows: Vec<String> = list.iter().map(|n| action_label(n)).collect();
     let mut names: Vec<&str> = list.to_vec();
@@ -826,12 +805,10 @@ fn set_track(page: &mut Form, id: &str, level: i64, enabled: bool) {
     page.set_enabled(id, enabled);
 }
 
-/// An alarm level as the label beside its slider shows it.
 fn level_percent(level: i64) -> String {
     tr!("alarm-percent", percent = level)
 }
 
-/// A label's text and whether it is greyed together: the alarm rows grey with their check box.
 fn set_text(page: &mut Form, id: &str, value: &str, on: bool) {
     page.set_text(id, value);
     page.set_enabled(id, on);
@@ -853,8 +830,7 @@ fn combo(id: &'static str, x: i32, y: i32, w: i32, items: &[&str]) -> Item {
     Item::combo(id, x, y, w, items, 8)
 }
 
-/// A minutes combo in the AC or batteries column, named by its row and column since two share
-/// the row's label.
+/// Named by its row and column, since two combos share the row's label.
 fn minutes_combo(id: &'static str, x: i32, y: i32) -> Item {
     let labels: Vec<String> = MINUTES.iter().map(|&m| minutes_label(m)).collect();
     let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -877,7 +853,6 @@ fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) ->
     }
 }
 
-/// The sheet with tabs, or with a side pane listing them (`pane`), for a machine with `parts`.
 fn sheet_for(
     pane: bool,
     icon: Option<Canvas>,
@@ -927,8 +902,6 @@ fn intro(battery: bool) -> Vec<String> {
     lines
 }
 
-/// The timeouts under their column headings at `top`, row by row; the batteries column only
-/// with a battery.
 fn timeouts(battery: bool, top: i32) -> Vec<Item> {
     let items = [
         Item::label_at("col_ac", COL_AC, top, COL_W, &tr!("column-ac")),
@@ -945,7 +918,6 @@ fn timeouts(battery: bool, top: i32) -> Vec<Item> {
         .collect()
 }
 
-/// Power Schemes on a settings page: the plans, then the timeouts and Keep Awake.
 fn plans_page(battery: bool) -> Form {
     let intro = intro(battery);
     let mut items = vec![
@@ -979,7 +951,6 @@ fn plans_page(battery: bool) -> Form {
     Form::new(items)
 }
 
-/// The Power Schemes line that names what to install while no daemon offers profiles.
 const PROFILES_NOTE: &str = "profiles_note";
 
 fn schemes_page(icon: Option<Canvas>, battery: bool) -> Form {
@@ -1009,10 +980,10 @@ fn schemes_page(icon: Option<Canvas>, battery: bool) -> Form {
     Form::new(items)
 }
 
-/// The Power Schemes tab's Keep Awake check box, which acts at once like the tray menu's.
+/// Acts at once, like the tray menu's.
 pub const KEEP_AWAKE: &str = "keep_awake";
 
-/// The Alarms tab's power saver check box: greyed while the low alarm is off or the daemon offers no power saver profile.
+/// Greyed while the low alarm is off or the daemon offers no power saver profile.
 pub const LOW_SAVER: &str = "low_saver";
 
 fn alarms_page() -> Form {
@@ -1046,7 +1017,7 @@ fn alarms_page() -> Form {
     ])
 }
 
-/// The battery charge limit's check box on the Power Meter tab, there only while UPower offers a limit.
+/// On the Power Meter tab, only while UPower offers a limit.
 pub const CHARGE_LIMIT: &str = "charge_limit";
 
 pub fn charge_label(limit: &ChargeLimit) -> String {
@@ -1075,7 +1046,6 @@ fn meter_page(limit: Option<&ChargeLimit>) -> Form {
     Form::new(items)
 }
 
-/// Advanced: the tray icon, then the lid's action (with a lid) and the buttons'.
 fn advanced_page(lid: bool) -> Form {
     let actions: Vec<String> = ACTIONS.iter().map(|n| action_label(n)).collect();
     let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
@@ -1106,7 +1076,6 @@ mod tests {
     use super::*;
     use crate::upower::Battery;
 
-    /// A machine with a battery and a lid, which shows every tab and row.
     fn laptop() -> Power {
         Power {
             battery: Some(Battery::default()),
@@ -1116,7 +1085,6 @@ mod tests {
         }
     }
 
-    /// UPower's answer for a machine without a battery or a lid.
     fn desktop() -> Power {
         Power {
             available: true,
@@ -1221,8 +1189,6 @@ mod tests {
         }
     }
 
-    /// Every page's text fits under every interface and text size, in Tahoma and in DejaVu
-    /// Sans, which is wider.
     #[test]
     fn every_page_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -1265,7 +1231,6 @@ mod tests {
         }
     }
 
-    /// The whole sheet, every page and its tabs, is set in the second dialog font.
     #[test]
     fn the_sheet_is_set_in_the_second_dialog_font() {
         let s = sheet();
@@ -1273,8 +1238,6 @@ mod tests {
         assert!(s.sheet.pages.iter().all(|p| p.font == DialogFont::ShellDlg));
     }
 
-    /// Every action the compositor accepts, and one it may accept later, opens the sheet clean, and an
-    /// Apply of an alarm level leaves the action keys as the file has them.
     #[test]
     fn every_action_name_survives_an_unrelated_apply() {
         let buttons = ACTIONS.iter().copied().chain(["hybrid_sleep"]);
@@ -1304,7 +1267,6 @@ mod tests {
         }
     }
 
-    /// A name the list lacks is an extra row the user can leave and pick again before applying.
     #[test]
     fn an_unknown_action_name_is_an_extra_row() {
         let settings = Settings {
@@ -1469,7 +1431,6 @@ mod tests {
         );
     }
 
-    /// Glass to Blue and back keeps the open page, the pages visited and the typed search.
     #[test]
     fn a_look_switch_keeps_the_open_page_the_pages_visited_and_the_search() {
         let mut s = row_sheet();
@@ -1486,7 +1447,6 @@ mod tests {
         assert_eq!(s.sheet.tabs.open, TAB_SCHEMES);
     }
 
-    /// Back under Glass, the pane lists only the pages the kept search finds.
     #[test]
     fn a_look_switch_filters_the_pages_by_the_kept_search() {
         let mut s = row_sheet();
@@ -1516,7 +1476,6 @@ mod tests {
         s
     }
 
-    /// A page the host opens, as the tray's Power Meter does, goes into the history.
     #[test]
     fn a_page_opened_by_the_host_is_one_back_returns_to() {
         let mut s = row_sheet();
@@ -1526,7 +1485,6 @@ mod tests {
         assert_eq!(s.sheet.tabs.open, TAB_METER);
     }
 
-    /// The search lists the pages whose names hold it; emptied, every page shows again.
     #[test]
     fn the_search_filters_the_pages() {
         let mut s = row_sheet();
@@ -1548,7 +1506,6 @@ mod tests {
         assert_eq!(shown(&mut s), None);
     }
 
-    /// Enter on a found page's row goes into the page and never presses OK.
     #[test]
     fn enter_on_a_found_page_goes_into_it() {
         let mut s = row_sheet();
@@ -1569,7 +1526,6 @@ mod tests {
         );
     }
 
-    /// The tray showing the window again empties the search and lists every page.
     #[test]
     fn a_window_shown_again_starts_with_no_search() {
         let mut s = row_sheet();
@@ -1652,9 +1608,6 @@ mod tests {
         assert_eq!(page.focus(), page.index_of("plan_balanced"));
     }
 
-    /// On a settings page the profiles are plans: the active one's radio is on, a plan the daemon
-    /// does not offer greys with its note, a picked plan waits for Apply, and switching back to
-    /// tabs keeps the pick, the open page and Keep Awake.
     #[test]
     fn a_settings_page_picks_the_profile_from_its_plans() {
         let mut p = profiles("balanced");

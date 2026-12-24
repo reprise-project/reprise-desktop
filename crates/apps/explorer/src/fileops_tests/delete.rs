@@ -1,6 +1,5 @@
 use super::*;
 
-/// The tree menu's Delete, Cut and Copy take the node's folder, not the file selected in the view.
 #[test]
 fn the_tree_menus_file_rows_take_the_node() {
     let _guard = lock(&TRASH_ENV);
@@ -35,8 +34,6 @@ fn the_tree_menus_file_rows_take_the_node() {
     assert!(dir.join("a.txt").exists());
 }
 
-/// Shift+Delete on a Folders node asks to delete the folder for good, as it does in the list;
-/// Delete asks to send it to the Recycle Bin.
 #[test]
 fn shift_delete_on_a_folders_node_asks_to_erase_it() {
     use reprisekit::textedit::keysym;
@@ -85,8 +82,6 @@ fn shift_delete_on_a_folders_node_asks_to_erase_it() {
     assert!(sub.exists());
 }
 
-/// With the Folders tree focused on the folder shown, the file keys and the menus' file rows act on
-/// that folder, never on the files selected in the list.
 #[test]
 fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection() {
     use crate::menus;
@@ -208,8 +203,6 @@ fn press_in_the_tree(ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shi
     ex.key(k, ctx);
 }
 
-/// Select All and Invert Selection from the Folders tree take the keyboard to the files, so Delete
-/// asks about them and not about the tree's folder.
 #[test]
 fn delete_after_select_all_in_the_tree_asks_about_the_files() {
     use reprisekit::textedit::keysym;
@@ -247,8 +240,6 @@ fn delete_after_select_all_in_the_tree_asks_about_the_files() {
     }
 }
 
-/// With the delete confirmation off, Delete and Shift+Delete in the Folders tree still ask, and
-/// once the folder went the same key again deletes nothing.
 #[test]
 fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothing() {
     use reprisekit::controls::form;
@@ -296,8 +287,6 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
     }
 }
 
-/// The delete of a folder from its Folders node in a window showing an archive inside it takes the
-/// keyboard out of the tree too.
 #[test]
 fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
     use reprisekit::controls::form;
@@ -324,8 +313,6 @@ fn deleting_the_folder_of_the_archive_shown_leaves_the_tree() {
     assert_eq!(ex.focus, crate::Focus::View);
 }
 
-/// Yes to the delete of a Folders node that is neither the folder shown nor above it leaves the
-/// keyboard in the tree and the view's selection as it was.
 #[test]
 fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
     use reprisekit::controls::form;
@@ -364,7 +351,6 @@ fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
     assert_eq!(picked.as_deref(), Some("b.txt"));
 }
 
-/// Home is no plain folder in the tree, so nothing cuts or deletes it, but Properties is its sheet.
 #[test]
 fn properties_on_homes_node_opens_homes_sheet() {
     use reprisekit::textedit::keysym;
@@ -390,7 +376,6 @@ fn properties_on_homes_node_opens_homes_sheet() {
     assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), home);
 }
 
-/// A delete prompt wears a prompt's caption (no icon, close box alone); Properties the ? box; the window its own.
 #[test]
 fn a_delete_prompt_has_the_prompt_caption() {
     use repriseapp::Caption;
@@ -410,8 +395,6 @@ fn a_delete_prompt_has_the_prompt_caption() {
     assert_eq!(ex.caption(repriseapp::MAIN), Caption::Window);
 }
 
-/// A press on Yes holds the delete prompt up with Yes drawn pressed, through a redraw; the release
-/// over Yes answers it. A press dragged off Yes and released answers nothing.
 #[test]
 fn the_delete_prompt_answers_on_the_release_over_its_button() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
@@ -466,7 +449,6 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
     );
 }
 
-/// Right moves the delete prompt's focus from Yes to No, and Enter presses No: the prompt closes, the file stays.
 #[test]
 fn an_arrow_moves_the_delete_prompt_s_focus_and_enter_presses_it() {
     let _guard = lock(&TRASH_ENV);
@@ -491,7 +473,6 @@ fn an_arrow_moves_the_delete_prompt_s_focus_and_enter_presses_it() {
     assert!(dir.path().join("a.txt").exists(), "Enter on No keeps a.txt");
 }
 
-/// Shift+Delete's prompt opens on No, so Enter keeps the file; Delete's opens on Yes.
 #[test]
 fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
@@ -550,7 +531,6 @@ fn the_shift_delete_prompt_says_the_items_go_for_good() {
     );
 }
 
-/// A drive's node offers no file rows: Cut, Copy and Delete do nothing.
 #[test]
 fn the_tree_menus_file_rows_skip_a_drive() {
     let home = tempfile::Builder::new()
@@ -577,7 +557,6 @@ fn the_tree_menus_file_rows_skip_a_drive() {
     assert!(stick.join("a.txt").exists());
 }
 
-/// A removable drive's node has the rows its icon in Computer has.
 #[test]
 fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_it() {
     use reprisefs::itemmenu::Verb;
@@ -681,8 +660,6 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
     assert_eq!(ex.undo, None);
 }
 
-/// A delete that makes room in a full Recycle Bin (1% of the drive here) erases its oldest item, and
-/// that item's Undo leaves the stack with it instead of failing on the erased one.
 #[test]
 fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
     let _guard = lock(&TRASH_ENV);
@@ -761,8 +738,6 @@ fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
     assert_eq!(ex.undo, None);
 }
 
-/// An item bigger than its whole Recycle Bin (1% of the drive here) raises "too big for the Recycle
-/// Bin" before anything is deleted: No leaves it and trashes the rest of the batch, Yes erases it.
 #[test]
 fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     use reprisekit::controls::form;
@@ -855,7 +830,6 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
     assert!(big.exists() && dim(&ex) == [false, false], "No leaves it");
 }
 
-/// A drive set to remove files immediately asks the plain delete question and erases; with confirmation off nothing asks.
 #[test]
 fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
     let _guard = lock(&TRASH_ENV);
@@ -924,8 +898,6 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     assert_eq!(ex.undo, None, "the copy of the erased file went with it");
 }
 
-/// Undo of Create Shortcut asks about the shortcuts by that word, as what they open may be what is
-/// selected, and keeps its name on the Undo and Redo rows.
 #[test]
 fn undo_of_create_shortcut_asks_about_the_shortcuts() {
     use reprisefs::undo::Label;
@@ -979,8 +951,6 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
     }
 }
 
-/// Undo of a copy asks what Delete of the copies asks: closing the box keeps them and the Undo
-/// row, Yes sends them to the Recycle Bin. With the confirmation off it asks nothing.
 #[test]
 fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     use reprisefs::undo::{Undoable, landed};
@@ -1050,8 +1020,6 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     assert!(copies.iter().all(|c| !c.exists()), "the copies went");
 }
 
-/// Undo of a copy onto a drive that removes files immediately asks what Delete of the copy asks:
-/// No keeps it and the Undo row, Yes erases it with nothing put in the bin.
 #[test]
 fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     use reprisekit::controls::form;
@@ -1101,8 +1069,6 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     assert_eq!(ex.undo, None);
 }
 
-/// The erase question's Yes acts on the entry it asked about, a New Text Document: a copy that
-/// landed while that undo ran stays, and so does one that landed while the question was up.
 #[test]
 fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     use reprisefs::undo::{Undoable, file_id};
@@ -1156,8 +1122,6 @@ fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
     }
 }
 
-/// The erase question counts the items of the entry it asks about, though a batch landed on top
-/// before it came up.
 #[test]
 fn undos_erase_question_counts_the_entry_it_asks_about() {
     use reprisefs::undo::{Undoable, file_id};
@@ -1200,7 +1164,6 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
     assert!(c.text.starts_with("'asked.txt'"), "{}", c.text);
 }
 
-/// Delete on a drive that cannot hold a trash asks to delete for good, and says why.
 #[test]
 fn delete_on_a_drive_with_no_recycle_bin_says_so() {
     use std::os::unix::fs::PermissionsExt;
@@ -1236,8 +1199,6 @@ fn delete_on_a_drive_with_no_recycle_bin_says_so() {
     );
 }
 
-/// Delete on a network share asks once to delete for good, and Yes removes every item with no
-/// question about its size.
 #[test]
 fn delete_on_a_network_share_asks_once_to_delete_for_good() {
     use reprisekit::controls::form;
@@ -1288,8 +1249,6 @@ fn delete_on_a_network_share_asks_once_to_delete_for_good() {
     );
 }
 
-/// A Delete of local items and a share's (as the desktop asks for it) sends the local ones to the
-/// Recycle Bin, where Undo takes them back, and deletes only the share's for good.
 #[test]
 fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
     use reprisekit::controls::form;
@@ -1386,8 +1345,6 @@ fn erasing_a_symlink_to_a_folder_removes_only_the_link() {
     assert!(ex.dialog().is_none());
 }
 
-/// A folder deleted for good that cannot go whole names the entry inside that failed by its path
-/// under the folder; one that fails itself reads as before.
 #[test]
 fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     use reprisefs::progress::Decision;
@@ -1471,8 +1428,6 @@ fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
     );
 }
 
-/// Select All on the Desktop takes in its rows for the shell places; Copy and Delete act on the
-/// files alone.
 #[test]
 fn a_selection_holding_desktop_rows_copies_and_deletes_its_files_alone() {
     let _guard = lock(&TRASH_ENV);

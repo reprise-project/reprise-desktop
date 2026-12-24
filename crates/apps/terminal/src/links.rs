@@ -1,11 +1,8 @@
-//! OSC 8 hyperlinks (`ESC ] 8 ; params ; URI ST`, an empty URI ending the link). alacritty keeps
-//! each cell's link; this module reads the escape for the PTY filter, caps the links a tab keeps,
-//! and says what a click on one opens.
+//! OSC 8 hyperlinks (`ESC ] 8 ; params ; URI ST`, an empty URI ending the link).
 //!
-//! A link counts as opened when the filter passes its escape. Past [`LINKS_MAX`] opens the filter
-//! turns them into ends, so their text shows unlinked; from [`SWEEP_AT`] a pump runs [`sweep`],
-//! which keeps the newest [`KEEP`] links and counts again. A sweep reaches only the shown screen:
-//! the other one takes no output while hidden, so its links stay as many as when it was left.
+//! Past [`LINKS_MAX`] opens the PTY filter turns links into ends, so their text shows unlinked;
+//! from [`SWEEP_AT`] a pump runs [`sweep`]. A sweep reaches only the shown screen: the other one
+//! takes no output while hidden, so its links stay as many as when it was left.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -23,13 +20,10 @@ use crate::cwd;
 pub const URI_MAX: usize = 2083;
 /// The most links a tab holds between sweeps.
 pub const LINKS_MAX: usize = 16 << 10;
-/// The links opened since the last sweep that make the next pump sweep.
 pub const SWEEP_AT: usize = LINKS_MAX / 2;
-/// The newest links a sweep leaves on the screen and in the scrollback.
 pub const KEEP: usize = LINKS_MAX / 4;
 
-/// What an OSC does to the link the next cells take, read from its payload (after `ESC ]`,
-/// without the terminator) as vte 0.15 reads it.
+/// Read from the payload (after `ESC ]`, without the terminator) as vte 0.15 reads it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Osc8 {
     /// Not an OSC 8, or one vte ignores (no second `;`).
@@ -54,7 +48,6 @@ pub fn osc8(payload: &[u8]) -> Osc8 {
     }
 }
 
-/// What a click on a link opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// Handed to xdg-open as it is.
@@ -63,15 +56,12 @@ pub enum Target {
     File(PathBuf),
 }
 
-/// A link or URL in the grid.
 pub struct Found {
     pub uri: String,
-    /// What a click on it opens.
     pub target: Option<Target>,
 }
 
-/// What a click on `uri` opens: an http, https or mailto URI as it is, a `file://` one on this
-/// machine (`host`) as its path. None for any other scheme or host.
+/// None but for an http, https or mailto URI, or a `file://` one on this machine (`host`).
 pub fn target(uri: &str, host: &str) -> Option<Target> {
     let (scheme, rest) = uri.split_once(':')?;
     match scheme.to_ascii_lowercase().as_str() {
@@ -84,11 +74,8 @@ pub fn target(uri: &str, host: &str) -> Option<Target> {
     }
 }
 
-/// What a click on the file link `path` starts, as Explorer opens it: a folder in Explorer, a
-/// regular file with no execute bit, not a symlink, in its type's program from `globs` and
-/// `apps`. A file that would run when opened (a program, script, launcher, runnable type or type
-/// whose program is a Wine handler) shows in its folder instead. Reads the file; call it off the
-/// loop.
+/// Opens as Explorer does, but a file that would run when opened (a program, script, launcher, or
+/// type a Wine handler opens) is shown in its folder. Reads the file; call it off the loop.
 pub fn opening(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str) -> Opening {
     let mime = reprisefs::apps::mime_of_in(globs, path);
     let runs = !path.is_dir()
@@ -100,8 +87,7 @@ pub fn opening(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str) -
     reprisefs::props::open_command(path, reprisefs::props::open_in(path, globs, apps, terminal))
 }
 
-/// Unlink every cell of `term`'s screen and scrollback past its newest [`KEEP`] links, newest
-/// cell first, and take the links left off from `opened`.
+/// Unlinks every cell past the newest [`KEEP`] links and takes those off `opened`.
 pub fn sweep<T>(term: &mut Term<T>, opened: &AtomicUsize) {
     let counted = opened.load(Ordering::Relaxed);
     let grid = term.grid_mut();
@@ -145,7 +131,6 @@ mod tests {
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
     use std::sync::Arc;
 
-    /// A `Term` of `cols` x `rows` that parsed `bytes` through a [`Filter`] counting into `opened`.
     fn term_with(
         bytes: &[u8],
         cols: usize,
@@ -249,7 +234,6 @@ mod tests {
         assert_eq!(t.selection_to_string().as_deref(), Some("see here now"));
     }
 
-    /// The line of `t`'s screen or history that starts with `c`.
     fn line_of<T>(t: &Term<T>, c: char) -> i32 {
         (t.topmost_line().0..=t.bottommost_line().0)
             .find(|&l| t.grid()[Point::new(Line(l), Column(0))].c == c)

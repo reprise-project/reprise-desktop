@@ -1,7 +1,6 @@
-//! A task's last run once the user manager forgot it, as it does at log off: from the manager's
-//! messages in the journal and, for a task New Task made, from a file its service leaves after
-//! each run ([`keep`]). The file is there when the journal has dropped the run; the journal has the
-//! run a power cut ended before the file.
+//! A task's last run once the user manager forgot it, as at log off: from its messages in the
+//! journal and, for a task New Task made, a file its service leaves after each run ([`keep`]). The
+//! journal may have dropped the run, and a power cut ends one before its file.
 
 use crate::model::{Run, Task};
 use crate::units::{self, Folders};
@@ -12,9 +11,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// The `MESSAGE_ID`s the manager gives a unit's start and end (systemd's `sd-messages.h`). It
-/// writes [`STARTED`] when a oneshot service finished well, when any other service started and
-/// when a condition skipped a start.
+/// The `MESSAGE_ID`s of `sd-messages.h`. The manager writes [`STARTED`] when a oneshot service
+/// finished well, any other service started, or a condition skipped a start.
 const STARTING: &str = "7d4958e842da4a758f6c1cdc7b36dcc5";
 const STARTED: &str = "39f53479d3a045ac8e11786248231fbf";
 const EXITED: &str = "98e322203f7a4ed290d09fe03c09fe15";
@@ -23,13 +21,12 @@ const FAILED: &str = "d9b373ed55a64feb8242e02dbe79a49c";
 /// More entries than one run writes with those ids, and room for the starts skipped after it.
 const LINES: u32 = 100;
 
-/// How many reads of the journal run at once, right after a log on as a rule.
+/// How many reads of the journal run at once.
 const READERS: usize = 4;
 
 const FIELDS: &str = "--output-fields=MESSAGE,MESSAGE_ID,USER_INVOCATION_ID,UNIT_RESULT,\
                       EXIT_CODE,EXIT_STATUS";
 
-/// The last run of `service` the journal knows, None as well when it cannot be read.
 pub fn journal(service: &str) -> Option<Run> {
     // SAFETY: getuid has no failure and touches no memory.
     let uid = unsafe { libc::getuid() };
@@ -46,10 +43,8 @@ pub fn journal(service: &str) -> Option<Run> {
     last(&json)
 }
 
-/// The run the newest entry of `json` (newest first, one JSON object a line) belongs to. Its
-/// result stays empty when the journal has its start and no end. A skipped start is no run: its
-/// entry has the invocation id of the run before it, or an empty one when this manager never ran
-/// the service.
+/// The run the newest entry of `json` (newest first) belongs to, its result empty without an end. A
+/// skipped start is no run: its entry has the invocation id of the run before it, or an empty one.
 fn last(json: &str) -> Option<Run> {
     let text = |e: &Value, k: &str| e.get(k).and_then(Value::as_str).map(String::from);
     let entries: Vec<Value> = json
@@ -89,8 +84,7 @@ fn exit_code(how: &str) -> i32 {
     }
 }
 
-/// The run that started at `at` and ended as `$SERVICE_RESULT`, `$EXIT_CODE` and `$EXIT_STATUS`
-/// say, the last a signal's name when one ended it.
+/// `status` is a signal's name when one ended the run.
 pub fn ended(at: u64, result: &str, code: &str, status: &str) -> Run {
     Run {
         at,
@@ -100,18 +94,16 @@ pub fn ended(at: u64, result: &str, code: &str, status: &str) -> Run {
     }
 }
 
-/// Where the last runs' files are, beside the stamps of at-startup tasks.
 pub fn folder() -> Option<PathBuf> {
     Some(reprisexdg::state_home()?.join("reprise/schedtasks"))
 }
 
-/// The file of `service`'s last run in `dir`; None for a service New Task did not make.
+/// None for a service New Task did not make.
 fn file(dir: &Path, service: &str) -> Option<PathBuf> {
     let stem = service.strip_suffix(".service")?;
     units::is_our_stem(stem).then(|| dir.join(format!("{stem}.last")))
 }
 
-/// Has `dir` hold `run` as `service`'s last.
 pub fn keep(dir: &Path, service: &str, run: &Run) -> io::Result<()> {
     let Some(file) = file(dir, service) else {
         return Ok(());
@@ -124,7 +116,6 @@ fn kept(dir: &Path, service: &str) -> Option<Run> {
     serde_json::from_str(&std::fs::read_to_string(file(dir, service)?).ok()?).ok()
 }
 
-/// Drops the run [`keep`] left for `service`, whose task is new or gone.
 pub fn forget(dir: &Path, service: &str) {
     if let Some(file) = file(dir, service)
         && let Err(e) = std::fs::remove_file(&file)
@@ -134,12 +125,10 @@ pub fn forget(dir: &Path, service: &str) {
     }
 }
 
-/// Gives `found` each of `tasks` whose run the manager forgot, by its timer, once for as long as the
-/// timer is listed: `asked` holds the timers read. The run in its file ([`keep`]) comes at once, and
-/// `read`'s ([`journal`]) after it if that is later or there is no file. Each has a read of its own,
-/// as a task that runs often would push a rare one's run past any line limit, and [`READERS`]
-/// threads share them. A run in the journal from before the task was made can be a deleted task's
-/// of the same name and stays out.
+/// Gives `found` each run the manager forgot, once while its timer is listed (`asked`): the one in
+/// its file at once, the journal's after it if that is later. Each has a read of its own, as a task
+/// that runs often would push a rare one's run past any line limit. A run in the journal from
+/// before the task was made can be a deleted task's of the same name and stays out.
 pub fn recall(
     tasks: &[Task],
     asked: &mut HashSet<String>,
@@ -207,7 +196,6 @@ mod tests {
         entry(at, run, FAILED, &format!(r#","UNIT_RESULT":"{result}""#))
     }
 
-    /// The run in `entries`, given oldest first.
     fn read(entries: &[String]) -> Option<Run> {
         let newest_first: Vec<&str> = entries.iter().rev().map(String::as_str).collect();
         last(&newest_first.join("\n"))
@@ -282,7 +270,6 @@ mod tests {
         assert_eq!(read(&[entry(200, "", STARTED, "")]), None, "never ran");
     }
 
-    /// What [`recall`] answers for `tasks`, by timer.
     fn recalled(
         tasks: &[Task],
         asked: &mut HashSet<String>,

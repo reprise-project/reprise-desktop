@@ -1,37 +1,10 @@
-//! Window layout and paint order.
+//! Window layout and paint order. Under a look with glass down the client's top ([`is_shell`]) the
+//! window takes [`shell_layout`] instead of the rebar layout; Blue's and Classic's toolbar, address
+//! band and status bar keys play no part there.
 //!
-//! Classic, 792x573 client, Folders bar 200 px wide, no status bar:
-//!
-//! ```text
-//! y 0         face, above the rebar
-//! y 1..80     the rebar: menu band y 3..24, toolbar y 27..56,
-//!             address y 59..80 (see `reprisekit::controls::rebar`)
-//! y 81/82     shadow then white across the client, closing the rebar
-//!             (`rebar::draw_closing_line`, Classic only)
-//! y 83..      the Folders bar (header 85..104, etched line 105/106, tree
-//!             from 107) and, from x 204, the view's white
-//! x 200..203  the splitter
-//! ```
-//!
-//! Blue's rebar ([`RebarMetrics`]) starts at y 0: menu band y 0..21,
-//! toolbar band y 24..61 (38 px), address band y 64..85, no closing line;
-//! the bars and the view start at y 86.
-//!
-//! Glass's starts at y 0 too, clear over the frame's glass: menu y 0..21,
-//! toolbar y 24..53, address y 56..77, closing line y 78. The view's Details
-//! header starts at y 79, the bars and the view's body at y 80.
-//!
-//! [`RebarMetrics`]: reprisekit::metrics::RebarMetrics
-//!
-//! Under a look with glass down the client's top ([`is_shell`]) the window takes the shell
-//! layout instead ([`shell_layout`]): one nav row over the glass (Back and Forward, the
-//! breadcrumb address, the search field), its 2 px closing line, then the menu bar while Alt
-//! or the Layout setting shows it, the command bar, the tabs, the navigation pane, the view and
-//! the details pane. Blue's and Classic's toolbar, address band and status bar keys play no part.
-//!
-//! The view is a reprisekit control that draws a sunken ring round itself,
-//! so it is laid out inflated by `FIELD_PAD`: its contents land in place
-//! and the ring falls under the chrome painted after it.
+//! The view is a reprisekit control that draws a sunken ring round itself, so it is laid out
+//! inflated by `FIELD_PAD`: its contents land in place and the ring falls under the chrome painted
+//! after it.
 use crate::Explorer;
 use crate::commands::Command;
 use crate::settings::Settings;
@@ -66,11 +39,9 @@ const TASK_VIEW_GAP: i32 = 10;
 /// The task pane folds away, and the Folders bar narrows down to its least width, when the list
 /// beside it would be narrower than this.
 const MIN_VIEW_W: i32 = 160;
-/// Fixed widths of the status bar's size and zone panels.
 const SIZE_PANEL_W: i32 = 76;
 const ZONE_PANEL_W: i32 = 153;
 
-/// Every rect the window is painted from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub client: Rect,
@@ -94,7 +65,6 @@ pub struct Layout {
 /// The menu bar's line under its strip.
 const MENU_LINE: i32 = 1;
 
-/// Every rect the shell layout paints, top to bottom.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShellLayout {
     /// The nav row ([`navrow`]), over the frame's glass; its closing line runs along under it.
@@ -106,19 +76,17 @@ pub struct ShellLayout {
     pub search: Rect,
     /// The gap between the address and the search field, which drags the search field's width.
     pub splitter: Rect,
-    /// The menu bar's row while it shows.
     pub menu: Option<Rect>,
     pub command: Rect,
     pub tabs: Option<Rect>,
     pub nav_pane: Option<Rect>,
     /// The view's frame, inflated by [`FIELD_PAD`] as [`Layout::view`] is.
     pub view: Rect,
-    /// The preview pane right of the view, its divider at its left edge.
+    /// Its divider is at its left edge.
     pub preview: Option<Rect>,
     pub details: Option<Rect>,
 }
 
-/// Whether `theme` takes the shell layout: its frame's glass runs down under the client's top.
 pub fn is_shell(theme: &reprisekit::theme::Theme) -> bool {
     reprisekit::look::client_glass(theme, true).is_some()
 }
@@ -127,10 +95,8 @@ pub fn menu_row_height(cm: &ControlMetrics) -> i32 {
     menubar::bar_h(cm) + MENU_LINE
 }
 
-/// The shell layout of a `size` client: the menu bar shows while `bar_active` (Alt, F10, an
-/// access key) or while `settings` keep it, the tab strip is `strip_h` tall, and the navigation
-/// pane `settings.nav_width` wide at 100% text, its divider after it, and the search field
-/// `settings.search_width`.
+/// The menu bar shows while `bar_active` (Alt, F10, an access key) or `settings` keep it; the tab
+/// strip is `strip_h` tall.
 pub fn shell_layout(
     size: (i32, i32),
     settings: &Settings,
@@ -207,7 +173,6 @@ impl ShellLayout {
     }
 }
 
-/// The navigation pane's body and divider over `frame`, as [`ShellLayout::nav_pane`] gives it.
 pub fn nav_pane_layout(frame: Rect) -> explorerbar::Layout {
     let eb = explorerbar::ExplorerBar {
         title: String::new(),
@@ -219,9 +184,9 @@ pub fn nav_pane_layout(frame: Rect) -> explorerbar::Layout {
 }
 
 impl Layout {
-    /// The rebar layout's rects for a shell layout, which the window's hits and its view read:
-    /// the nav row as the rebar, the menu bar's row where it shows (whether it does or not), the
-    /// navigation pane as the Folders bar and tree, no toolbar, address band or status bar.
+    /// A shell layout in the rebar layout's terms, for the window's hits and its view: the nav row
+    /// as the rebar, the menu bar's row whether it shows or not, the navigation pane as the Folders
+    /// bar.
     pub fn of_shell(sl: &ShellLayout, size: (i32, i32), cm: &ControlMetrics) -> Layout {
         let client = Rect::new(0, 0, size.0.max(1), size.1.max(1));
         let etch_y = sl.nav.bottom();
@@ -249,7 +214,6 @@ impl Layout {
     }
 }
 
-/// The rebar's bands for `settings`: menu bar, then toolbar and address bar when shown.
 pub fn rebar(settings: &Settings, cm: &ControlMetrics) -> rebar::Rebar {
     let mut bands = vec![rebar::Band {
         height: menubar::bar_h(cm) + 2,
@@ -369,14 +333,12 @@ pub fn layout(
     }
 }
 
-/// The widest the Folders bar shows in a client `client_w` px wide, device px: the list keeps
-/// [`MIN_VIEW_W`] beside it.
+/// Device px; the list keeps [`MIN_VIEW_W`] beside the bar.
 pub fn bar_max_w(client_w: i32, u: TextUnits) -> i32 {
     client_w - explorerbar::SPLITTER_W - u.len(MIN_VIEW_W)
 }
 
-/// The narrowest client the rebar layout's menu bar shows every title in, kept with what it was
-/// measured for: [`Explorer::follow_look`] asks on every pointer motion and frame.
+/// Kept, as [`Explorer::follow_look`] asks on every pointer motion and frame.
 #[derive(Default)]
 pub struct MenuMinW {
     key: Option<MenuKey>,
@@ -429,9 +391,7 @@ impl MenuMinW {
     }
 }
 
-/// The narrowest client of the rebar layout: the menu bar's titles whole (`menu_w`), the list
-/// [`MIN_VIEW_W`] wide beside the Folders bar at its least width, and the status bar's fixed
-/// panels whole.
+/// `menu_w` is the width that shows the menu bar's titles whole.
 pub fn rebar_min_w(
     settings: &Settings,
     menu_w: i32,
@@ -449,22 +409,20 @@ pub fn rebar_min_w(
     menu_w.max(bar + u.len(MIN_VIEW_W)).max(status)
 }
 
-/// The toolbar's Search field, at the band's right end past its buttons; `None` with the toolbar
-/// hidden or too narrow, and under the shell layout, whose field is [`ShellLayout::search`].
+/// `None` with the toolbar hidden or too narrow, and under the shell layout, which has its own.
 pub fn search_field(ex: &Explorer, ctx: &Ctx) -> Option<Rect> {
     let band = ex.layout(ctx).toolbar?;
     let right = toolbar_fit(ex, band, ctx).right(band.x);
     searchfield::layout(band, right, &ctx.theme.controls())
 }
 
-/// The toolbar's buttons in its `band`, those past its room folded under a ».
+/// Buttons past the band's room fold under a ».
 pub fn toolbar_fit(ex: &Explorer, band: Rect, ctx: &Ctx) -> toolbar::Fit {
     let px = ctx.theme.fonts.size_px;
     toolbar::fit(&ex.toolbar, &ctx.text, px, band, &ctx.theme.controls())
 }
 
-/// Paints the window, bottom layer first; the view goes down before the bar
-/// and rebar so their chrome covers its ring.
+/// The view goes down before the bar and rebar so their chrome covers its ring.
 pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     let cs = &ctx.theme.colors;
     let px = ctx.theme.fonts.size_px;
@@ -662,14 +620,11 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     draw_overlays(ex, c, ctx, &sl);
 }
 
-/// Whether a draw reaches the folder tree's bar. A folder being renamed there always draws: its
-/// box says where the caret is.
+/// Always while a folder is being renamed in the tree: the rename box says where the caret is.
 fn draws_bar(ex: &Explorer, c: &Canvas, bl: &explorerbar::Layout) -> bool {
     ex.tree.edit.is_some() || c.reaches(bl.frame.join(&bl.splitter))
 }
 
-/// The shell layout's chrome over the view: the nav row clear over the frame's glass and its
-/// closing line, the menu bar while it shows, the tabs, and last the address's open list.
 fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &ShellLayout) {
     let px = ctx.theme.fonts.size_px;
     let paint = Paint {
@@ -724,7 +679,6 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &Shell
     addressbar::draw_list(c, &ctx.text, &paint, &ex.address, &edit, px);
 }
 
-/// What lies over every layout's chrome: an open menu, the rename box's balloon and the tip.
 fn draw_overlays(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, sl: &shellview::Layout) {
     if let Some(p) = &ex.popup {
         p.draw(c, ctx);
@@ -744,7 +698,7 @@ fn draw_overlays(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, sl: &shellview::Layou
     }
 }
 
-/// The Rename box's balloon while it is up: its title and body, its rect and its stem.
+/// Its title and body, its rect and its stem.
 fn rename_balloon<'a>(
     ex: &'a Explorer,
     sl: &shellview::Layout,
@@ -758,8 +712,7 @@ fn rename_balloon<'a>(
     Some((title, body, at, stem))
 }
 
-/// The window's access tree, the parts `draw` paints. Focus goes to an open
-/// popup, else the menus while they hold the keyboard, else `ex.focus`.
+/// Focus goes to an open popup, else the menus while they hold the keyboard, else `ex.focus`.
 pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     if let Some(sl) = ex.shell_layout(ctx) {
         return access_shell(ex, tree, ctx, &sl);
@@ -838,9 +791,6 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     tree.set_focus(focus.unwrap_or(view));
 }
 
-/// [`access`] for the shell layout: the nav row's buttons, the address (its crumbs, or the field
-/// while it is edited), the splitter and the search field, the menu bar while it shows, the tabs
-/// and the view.
 fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let px = ctx.theme.fonts.size_px;
     let cm = ctx.theme.controls();
@@ -902,8 +852,7 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     tree.set_focus(focus);
 }
 
-/// A reader's ScrollIntoView, or Focus on a row out of view: the view's entry, the Folders
-/// tree's row or the tab at `act`'s list scrolls in. True when one moved.
+/// A reader's ScrollIntoView, or Focus on a row out of view. True when a list scrolled.
 pub fn reader(ex: &mut Explorer, act: repriseapp::Reader, ctx: &Ctx) -> bool {
     let repriseapp::Reader::Reveal {
         at: (x, y), row, ..
@@ -947,14 +896,12 @@ pub struct Popup {
     pub(crate) from_tool: Option<toolbar::Hit>,
     /// The Folders tree's menu, which its reads build again ([`Explorer::take_node_menu_reads`]).
     pub(crate) node: bool,
-    /// Requested origin.
     #[cfg(test)]
     at: (i32, i32),
 }
 
 impl Popup {
-    /// Opens `menu` at `at`.
-    /// `by_keyboard` (Shift+F10, the Menu key) picks its first row and underlines its keys.
+    /// `by_keyboard` (Shift+F10, the Menu key) picks the first row and underlines the access keys.
     pub fn new(at: (i32, i32), menu: crate::commands::Menu, ctx: &Ctx, by_keyboard: bool) -> Popup {
         let tree = menu.tree();
         let chain = menu::PopupMenu::open(&tree, at, &popup_ctx(ctx), by_keyboard);
@@ -976,8 +923,7 @@ impl Popup {
         &self.menu
     }
 
-    /// The open menu shows `menu`'s rows, waiting on `waits`, where it stands: its open submenus
-    /// and lit rows stay ([`menu::PopupMenu::retree`]).
+    /// Open submenus and lit rows stay ([`menu::PopupMenu::retree`]).
     pub fn retree(&mut self, menu: crate::commands::Menu, waits: IconWaits, ctx: &Ctx) {
         self.tree = menu.tree();
         self.menu = menu;
@@ -985,7 +931,6 @@ impl Popup {
         self.chain.retree(&self.tree, &popup_ctx(ctx));
     }
 
-    /// The menu's rows wear stand-ins for the icons `waits` waits on.
     pub fn waiting(self, waits: IconWaits) -> Popup {
         Popup { waits, ..self }
     }
@@ -1013,9 +958,8 @@ impl Popup {
         }
     }
 
-    /// Theme icons landed: the rows that waited wear theirs at `px`, `names` giving each row's icon
-    /// names by its command, alternatives tried in [`IconCache::rank`]'s order (none leaves the row
-    /// alone). True when they did.
+    /// `names` gives each row's icon names by its command, alternatives tried in
+    /// [`IconCache::rank`]'s order (none leaves the row alone). True when a row changed.
     pub fn land_icons(
         &mut self,
         icons: &mut IconCache,
@@ -1043,7 +987,6 @@ impl Popup {
         true
     }
 
-    /// The icon names the row running `cmd` waits on, when it carries its own.
     #[cfg(test)]
     pub fn named_icons(&self, cmd: &Command) -> Option<&[String]> {
         (self.named.iter())
@@ -1102,8 +1045,7 @@ fn popup_ctx(ctx: &Ctx) -> menu::MenuCtx<'_> {
     }
 }
 
-/// The status bar's count, size (`None` leaves it blank) and zone panels.
-/// The count reads "N objects", or "N objects selected" with a selection.
+/// The count, size (blank for `None`) and zone panels.
 pub fn status_panels(
     objects: usize,
     selected: usize,
@@ -1137,9 +1079,7 @@ pub fn status_panels(
     ]
 }
 
-/// First status panel for one selected Recycle Bin item: "Original Location:
-/// /home/u/Desktop; Type: Text Document; Date Modified: 09/14/2026 3:43 PM".
-/// Missing facts are left out.
+/// "Original Location: /home/u/Desktop; Type: Text Document; ...", missing facts left out.
 pub fn bin_status_text(it: &Item, is_12h: bool) -> String {
     let mut facts = Vec::new();
     if let Some(dir) = it.trashed.as_ref().and_then(|t| t.original.parent()) {
@@ -1158,8 +1098,7 @@ pub fn bin_status_text(it: &Item, is_12h: bool) -> String {
     facts.join("; ")
 }
 
-/// First status panel for the shortcut at `path`: a web link's address, else
-/// "Location: <target folder>". `None` when there is no such folder.
+/// A web link's address, else "Location: <target folder>"; `None` when there is no such folder.
 pub fn shortcut_status_text(l: &Launcher, path: &std::path::Path) -> Option<String> {
     match l.kind {
         reprisefs::launcher::Kind::Web => Some(l.target.clone()).filter(|t| !t.is_empty()),
@@ -1169,12 +1108,7 @@ pub fn shortcut_status_text(l: &Launcher, path: &std::path::Path) -> Option<Stri
     }
 }
 
-/// The Details section's lines before wrapping: `true` marks bold, an empty
-/// string the gap between groups.
-///
-/// One item: name, kind, date, size. An image (`dims`) leads with its
-/// dimensions, then size, then date. Nothing selected names the folder and its `kind`.
-/// Several selected give their count and total size.
+/// Before wrapping: `true` marks bold, an empty string the gap between groups.
 pub fn details_text(
     folder: &str,
     kind: crate::place::FolderKind,
@@ -1258,10 +1192,7 @@ pub fn details_text(
     out
 }
 
-/// The infotip's lines for `it`; `dims` is the image size once known.
-///
-/// Image: dimensions, type, size. A plain file drops the dimensions and
-/// gains the date. A drive gets kind and date. Folders use [`folder_tip_lines`].
+/// `dims` is the image size once known. Folders use [`folder_tip_lines`].
 pub fn infotip_lines(
     it: &Item,
     dims: Option<(u32, u32)>,
@@ -1302,9 +1233,8 @@ const TIP_TITLE: usize = 80;
 /// Names listed per kind in a folder infotip.
 const TIP_NAMES: usize = 3;
 
-/// A folder's infotip: "Size:" ("at least" after a walk cut short), then "Folders:" and "Files:"
-/// naming the first [`TIP_NAMES`] in name order, ", ..." if more. Empty kinds get no line;
-/// an empty folder says "Folder is Empty".
+/// "Size:" ("at least" after a walk cut short), then "Folders:" and "Files:" naming the first
+/// [`TIP_NAMES`] in name order; an empty kind gets no line.
 pub fn folder_tip_text(
     totals: reprisefs::props::FolderTotals,
     mut folders: Vec<String>,
@@ -1343,9 +1273,7 @@ pub fn folder_tip_text(
     lines
 }
 
-/// [`folder_tip_text`] for `dir`; hidden entries (dot names, `.hidden` lists)
-/// only with `show_hidden`. Walks the whole tree ([`reprisefs::props::folder_totals_unless`]),
-/// so run it on a thread; returns `None` once `stop` is set.
+/// Walks the whole tree, so run it on a thread; `None` once `stop` is set.
 pub fn folder_tip_lines(
     dir: &std::path::Path,
     show_hidden: bool,
@@ -1428,8 +1356,6 @@ mod tests {
         assert_eq!(lay.bar.expect("bar").frame.bottom(), 551);
     }
 
-    /// At 200% text the menu, toolbar and address bands, the Folders bar's title strip and the
-    /// status bar grow with the text.
     #[test]
     fn the_bands_and_bars_grow_with_the_text_size() {
         let s = Settings {
@@ -1548,7 +1474,6 @@ mod tests {
         assert_eq!(lay(739).tasks, None);
     }
 
-    /// Blue's rebar is 86 px with no closing line; the task pane starts under it.
     #[test]
     fn under_blue_the_bands_and_the_pane_start_higher() {
         let blue = reprisekit::interfaces::blue_theme(reprisekit::blue::Variant::Blue);
@@ -1567,7 +1492,6 @@ mod tests {
         assert_eq!(lay.status, Some(Rect::new(0, 543, 792, 23)));
     }
 
-    /// Glass's closing line sits under the rebar, so the task pane starts two rows lower.
     #[test]
     fn under_glass_the_pane_starts_under_the_closing_line() {
         let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);

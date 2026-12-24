@@ -1,6 +1,5 @@
-//! The Password Prompts dialog the Privacy page's Password Prompts... opens: the programs of
-//! `[focus] prompts`, each named and drawn as its desktop entry where one runs it, with Add...,
-//! Remove and Restore Defaults. OK hands the list back; Apply then writes it.
+//! The Password Prompts dialog: the programs of `[focus] prompts`. OK hands the list back; Apply
+//! then writes it.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -47,14 +46,11 @@ pub const RESTORE: &str = "restore";
 pub enum Outcome {
     None,
     Redraw,
-    /// Add...: pick a program file.
     Add,
-    /// OK: the list as it stands.
     Accept(Vec<String>),
     Cancel,
 }
 
-/// A listed program as its row shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub name: String,
@@ -63,10 +59,9 @@ pub struct Row {
     pub detail: String,
 }
 
-/// The desktop entry whose Exec program is the file `listed` names: an absolute Exec program
-/// as [`prompt_matches`] reads it, a bare one by name for a bare `listed` and through `which`
-/// (a `PATH` lookup) for an absolute one. It only names the row: for a bare `listed` a bare Exec
-/// program `PATH` finds outside `/usr` names it too, though the compositor would not match it.
+/// The desktop entry whose Exec program is the file `listed` names. A bare program matches a bare
+/// `listed` by name and an absolute one through `which`. This only names the row, so it also takes
+/// a bare program `PATH` finds outside `/usr`, which the compositor would not match.
 fn entry_for<'a>(
     apps: &'a [AppEntry],
     listed: &str,
@@ -85,7 +80,6 @@ fn entry_for<'a>(
     })
 }
 
-/// One row per entry of `listed`, in its order.
 pub fn rows(
     apps: &[AppEntry],
     listed: &[String],
@@ -122,8 +116,7 @@ pub struct PromptsDialog {
 }
 
 impl PromptsDialog {
-    /// The dialog on `listed`, naming its programs from `apps` (the desktop entries, NoDisplay
-    /// ones too: a password service rarely shows in menus).
+    /// `apps` holds the NoDisplay entries too: a password service rarely shows in menus.
     pub fn new(listed: &[String], apps: Vec<AppEntry>) -> PromptsDialog {
         PromptsDialog::with_which(listed, apps, reprisefs::autostart::find_program)
     }
@@ -193,8 +186,7 @@ impl PromptsDialog {
         self.list()?.selected.filter(|&i| i < self.listed.len())
     }
 
-    /// Show the rows of the list, row `pick` picked (else the picked one if it is still there);
-    /// Remove follows the pick and Restore Defaults lights while the list is off its default.
+    /// Picks row `pick`, else the picked one if it is still there.
     fn sync(&mut self, pick: Option<usize>) {
         let pick = pick.or(self.picked()).filter(|&i| i < self.listed.len());
         let rows = rows(&self.apps, &self.listed, &self.which);
@@ -219,7 +211,6 @@ impl PromptsDialog {
         }
     }
 
-    /// Each row's icon: its entry's, else the generic program icon.
     pub fn set_icons(&mut self, get: &mut dyn FnMut(&str) -> Option<Canvas>) {
         let icons = (self.rows.iter())
             .map(|r| {
@@ -237,8 +228,7 @@ impl PromptsDialog {
         self.icons_due = false;
     }
 
-    /// Add... picked the program file `p` ([`program_file`]): it joins the list, or is picked if
-    /// listed already.
+    /// A program already listed is picked.
     pub fn add(&mut self, p: &str) {
         let at = match self.listed.iter().position(|l| l == p) {
             Some(i) => i,
@@ -285,7 +275,6 @@ impl PromptsDialog {
 }
 
 impl SettingsApp {
-    /// Password Prompts...: the dialog on the pending list.
     pub(crate) fn open_prompts(&mut self) {
         let apps = apps::scan(&self.app_dirs);
         self.prompts_dlg = Some(PromptsDialog::new(&self.want.focus_prompts, apps));
@@ -324,7 +313,6 @@ impl SettingsApp {
         }
     }
 
-    /// Add... picked the program file `path`.
     pub(crate) fn prompt_picked(&mut self, path: &Path) {
         match program_file(path) {
             Ok(p) => {
@@ -337,9 +325,8 @@ impl SettingsApp {
     }
 }
 
-/// What Add... lists for the program file picked at `path`: the file it resolves to, as
-/// `/proc/PID/exe` names a running copy, or why it can't be listed. Only an ELF file runs as
-/// itself: a script runs as its interpreter, so anything else is refused.
+/// The file `path` resolves to, as `/proc/PID/exe` names a running copy. Only an ELF file runs as
+/// itself (a script runs as its interpreter), so anything else is refused.
 pub fn program_file(path: &Path) -> Result<String, String> {
     use std::io::Read;
     let name = || path.display().to_string();

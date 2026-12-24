@@ -55,13 +55,11 @@ pub struct Power {
     pub limit: Option<ChargeLimit>,
     /// The machine has a lid switch (UPower's `LidIsPresent`; true when that read fails).
     pub lid: bool,
-    /// UPower answered. False before the first snapshot and in what [`Feed::unavailable`]
-    /// sends while the daemon is away.
+    /// False before the first snapshot and while the daemon is away.
     pub available: bool,
 }
 
 impl Power {
-    /// The battery while it loses charge.
     pub fn discharging(&self) -> Option<&Battery> {
         (self.battery.as_ref()).filter(|b| b.state == State::Discharging)
     }
@@ -167,7 +165,7 @@ impl Store {
         self.device.extend(changed);
     }
 
-    /// Take the daemon's changed properties; true when one must be read afresh.
+    /// True when a property must be read afresh.
     fn daemon_changed(&mut self, body: Option<&Changed>) -> bool {
         let Some((_, changed, invalidated)) = body else {
             return true;
@@ -192,7 +190,7 @@ impl Store {
         self.read_lid(flag("LidIsPresent").await);
     }
 
-    /// Take a read of `LidIsPresent`; a failed one (`None`) counts as a lid.
+    /// A failed read (`None`) counts as a lid.
     fn read_lid(&mut self, read: Option<bool>) {
         self.lid = read.unwrap_or_else(|| {
             log::info!("UPower did not say whether there is a lid; its action stays");

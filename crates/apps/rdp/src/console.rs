@@ -139,7 +139,7 @@ impl Console {
         });
     }
 
-    /// Keeps `layout` as `id`'s; true if `id` owns the run, so it was published.
+    /// True if `id` owns the run, so `layout` was published.
     fn publish_as(&self, id: u64, layout: Vec<Monitor>) -> bool {
         let mut run = self.0.run.lock().unwrap();
         let owner = run.owner == Some(id);
@@ -158,7 +158,6 @@ impl Console {
 pub struct Place(Joined);
 
 impl Place {
-    /// Keeps `monitors` as its layout, published if it owns the run.
     pub fn take_layout(self, monitors: Vec<Monitor>) -> Joined {
         self.0.console.publish_as(self.0.id, monitors);
         self.0
@@ -177,7 +176,6 @@ impl Joined {
         self.lock
     }
 
-    /// Whether this viewer's layout is the one published now.
     pub fn owns(&self) -> bool {
         self.console.0.run.lock().unwrap().owner == Some(self.id)
     }
@@ -349,7 +347,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// A Display Control layout of `monitors`, the first primary.
     pub(crate) fn layout(monitors: &[(i32, i32, u32, u32)]) -> DisplayControlMonitorLayout {
         let entries: Vec<MonitorLayoutEntry> = (monitors.iter().enumerate())
             .map(|(i, &(x, y, w, h))| {

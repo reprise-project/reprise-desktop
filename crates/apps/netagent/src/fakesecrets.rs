@@ -17,7 +17,6 @@ const PROMPTS: &str = "/org/freedesktop/secrets/prompt";
 /// Items and prompts served.
 const SLOTS: u32 = 16;
 
-/// An item as stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stored {
     pub label: String,
@@ -25,13 +24,11 @@ pub struct Stored {
     pub secret: String,
 }
 
-/// What the collection's next prompt does when shown.
+/// What the collection's next prompt does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Shown {
-    /// Unlocks the collection.
     #[default]
     Completes,
-    /// Stays up until dismissed.
     Hangs,
 }
 
@@ -46,10 +43,8 @@ pub struct State {
     pub gate: Option<async_channel::Receiver<()>>,
     /// Each call, in order: the method's name, and the item's number for an item's.
     pub calls: Vec<String>,
-    /// Each `SearchItems`' attributes.
     pub searches: Vec<HashMap<String, String>>,
     next_item: u32,
-    /// Prompts handed out.
     prompts: usize,
 }
 
@@ -64,7 +59,7 @@ impl State {
         }
     }
 
-    /// No collection holds the default alias; making one needs a prompt.
+    /// Making a collection then needs a prompt.
     pub fn without_default(self) -> State {
         State {
             no_default: true,
@@ -72,7 +67,6 @@ impl State {
         }
     }
 
-    /// A completing prompt that waits for `gate` first.
     pub fn gated(self, gate: async_channel::Receiver<()>) -> State {
         State {
             gate: Some(gate),
@@ -80,7 +74,6 @@ impl State {
         }
     }
 
-    /// Its prompts stay up until dismissed.
     pub fn hanging(self) -> State {
         State {
             shown: Shown::Hangs,
@@ -114,7 +107,6 @@ impl State {
         n
     }
 
-    /// The `setting-key` and secret of each item, sorted.
     pub fn keys(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = self
             .items
@@ -339,7 +331,6 @@ impl Prompt {
     ) -> zbus::Result<()>;
 }
 
-/// The service on the bus at `address`, holding [`NAME`].
 pub struct Fake {
     pub state: Shared,
     _conn: zbus::Connection,

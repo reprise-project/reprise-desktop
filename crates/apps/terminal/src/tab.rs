@@ -51,15 +51,14 @@ enum Answer {
     Size(Arc<dyn Fn(WindowSize) -> String + Send + Sync>),
 }
 
-/// What a pump hands the window: whether the program rang the bell (BEL) since the last one, and
-/// what it stored on the clipboards.
+/// What came since the last pump.
 #[derive(Default)]
 pub struct Pumped {
     pub bell: bool,
     pub copied: Copied,
 }
 
-/// Text the program stored with OSC 52 since the last pump; its loads are not answered.
+/// Stored with OSC 52. The program's loads are not answered.
 #[derive(Default)]
 pub struct Copied {
     pub clipboard: Option<String>,
@@ -102,11 +101,10 @@ impl EventListener for Proxy {
     }
 }
 
-/// Bells closer together than this after a rung one stay quiet, so a program printing BEL in a
-/// loop rings five times a second at most.
+/// So a program printing BEL in a loop rings five times a second at most.
 pub const BELL_GAP: Duration = Duration::from_millis(200);
 
-/// Whether a bell at `now` rings, `last` holding the last one that did; records it if so.
+/// Records `now` in `last` when it rings.
 pub fn rings(last: &mut Option<Instant>, now: Instant) -> bool {
     if last.is_some_and(|t| now.saturating_duration_since(t) < BELL_GAP) {
         return false;
@@ -118,11 +116,9 @@ pub fn rings(last: &mut Option<Instant>, now: Instant) -> bool {
 /// The most text one OSC 52 store puts on a clipboard, in bytes; a larger store is dropped.
 pub const STORE_MAX: usize = 1 << 20;
 
-/// The longest title a program can set, in chars.
 pub const TITLE_MAX: usize = 256;
 
-/// `t` as the tab, the caption and the taskbar show it: its first [`TITLE_MAX`] chars without
-/// control characters, bidi controls or zero-width characters.
+/// Cut at [`TITLE_MAX`] chars, without control, bidi or zero-width characters.
 fn shown_title(t: &str) -> String {
     let format = |c: char| matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
     t.chars()
@@ -131,7 +127,7 @@ fn shown_title(t: &str) -> String {
         .collect()
 }
 
-/// Whether `program` is a login shell `shells` (`/etc/shells`) lists, by its file name.
+/// By its file name.
 fn is_shell(program: &str, shells: &str) -> bool {
     let name = |p: &str| Path::new(p).file_name().map(|n| n.to_owned());
     let Some(program) = name(program) else {
@@ -150,7 +146,7 @@ fn runs_command(args: &[String]) -> bool {
         .any(|a| !a.starts_with("--") && a.ends_with('c'))
 }
 
-/// Folder `dir`'s name as a tab label; `/` for the root.
+/// `/` for the root.
 fn folder_label(dir: &Path) -> String {
     dir.file_name()
         .map_or_else(|| "/".to_owned(), |n| shown_title(&n.to_string_lossy()))
@@ -171,8 +167,7 @@ struct Fg {
 /// The shells of this process's tabs still running, read off the main thread by [`any_busy`].
 static SHELLS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// Whether a program other than its shell holds the foreground in any tab of this process, as
-/// [`Tab::busy`] reads it.
+/// [`Tab::busy`] of any tab of this process, for use off the main thread.
 pub fn any_busy() -> bool {
     let shells = SHELLS.lock().unwrap_or_else(|e| e.into_inner());
     shells
@@ -194,14 +189,12 @@ pub struct Tab {
     /// The title the shell set, else its name.
     title: String,
     program: String,
-    /// The tab runs a shell ([`is_shell`]) without a command of its own ([`runs_command`]), which
-    /// [`Tab::label`] names by its folder when idle.
+    /// A shell without a command of its own, which [`Tab::label`] names by its folder when idle.
     shell: bool,
     fg: Option<Fg>,
     /// Host ticks left in which to reread the foreground ([`FG_CHECKS`]).
     fg_checks: u8,
     window: Cell<WindowSize>,
-    /// The row resizes hold on top, from [`crate::reflow::resize`].
     reflow: Cell<Option<crate::reflow::Held>>,
     exit: Option<i32>,
     pid: u32,
@@ -216,8 +209,7 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// Start `launch` in `cwd` on a PTY of `size` (cols, rows) whose cells are `cell` device px;
-    /// `waker` fires whenever the PTY thread has news.
+    /// `size` is (cols, rows), `cell` device px. `waker` fires whenever the PTY thread has news.
     pub fn spawn(
         launch: &Launch,
         cwd: Option<PathBuf>,
@@ -303,18 +295,16 @@ impl Tab {
         cwd::start_dir(self.osc7.lock().unwrap().clone(), self.pid)
     }
 
-    /// Its shell's directory, read without touching the file system it is on; None once the
-    /// shell has ended.
+    /// The shell's own, read without touching its file system; None once the shell ended.
     pub fn dir(&self) -> Option<PathBuf> {
         self.exit.is_none().then(|| cwd::cwd_of(self.pid)).flatten()
     }
 
-    /// Whether a program other than the shell holds the foreground, so closing asks first.
     pub fn busy(&self) -> bool {
         self.exit.is_none() && cwd::needs_confirm(cwd::fg_pgrp(self.pid), self.pid)
     }
 
-    /// The grid in cells, (cols, rows).
+    /// (cols, rows).
     #[cfg(test)]
     pub fn size(&self) -> (usize, usize) {
         use alacritty_terminal::grid::Dimensions;
@@ -322,7 +312,6 @@ impl Tab {
         (t.columns(), t.screen_lines())
     }
 
-    /// Run `f` on the terminal, locked.
     pub fn with_term<R>(&self, f: impl FnOnce(&mut Term<Proxy>) -> R) -> R {
         f(&mut self.term.lock())
     }
@@ -350,7 +339,6 @@ impl Tab {
         let _ = self.notifier.0.send(Msg::Resize(window));
     }
 
-    /// Scrollback and cursor style from `s`.
     pub fn configure(&self, s: &Settings) {
         let shape = match s.cursor {
             Cursor::Block => TermCursor::Block,
@@ -367,7 +355,6 @@ impl Tab {
         });
     }
 
-    /// The view into `out`, the cells of link `hover` underlined.
     pub fn snapshot(&self, scheme: &Scheme, hover: Option<&Hyperlink>, out: &mut Snapshot) {
         let term = self.term.lock();
         let marks = match self.search.borrow_mut().as_mut() {
@@ -377,7 +364,6 @@ impl Tab {
         crate::snapshot::fill_marked(&term, scheme, &marks, hover, out);
     }
 
-    /// The link of the viewport's cell (`col`, `row`).
     pub fn link_at(&self, (col, row): (usize, usize)) -> Option<Hyperlink> {
         use alacritty_terminal::grid::Dimensions;
         let term = self.term.lock();
@@ -388,9 +374,8 @@ impl Tab {
         term.grid()[Point::new(line, Column(col))].hyperlink()
     }
 
-    /// The text around the viewport's cell (`col`, `row`), the rows it wraps over joined, and where
-    /// the cell's character is in it, counted in characters. Reaches [`links::URI_MAX`] cells and
-    /// more past the cell's row either way.
+    /// The rows a cell's line wraps over, joined, and which character of them the cell holds.
+    /// Reaches at least [`links::URI_MAX`] cells either way.
     pub fn text_at(&self, (col, row): (usize, usize)) -> Option<(String, usize)> {
         use alacritty_terminal::grid::Dimensions;
         use alacritty_terminal::term::cell::Flags;
@@ -430,8 +415,7 @@ impl Tab {
         Some((text, found))
     }
 
-    /// Step to the next match of `text` and scroll to it; a new query starts from the view's edge.
-    /// False when nothing matches.
+    /// A new query starts from the view's edge. False when nothing matches.
     pub fn find(&self, text: &str, match_case: bool, down: bool) -> bool {
         let mut search = self.search.borrow_mut();
         if !search.as_ref().is_some_and(|s| s.is_for(text, match_case)) {
@@ -448,7 +432,7 @@ impl Tab {
         self.search.borrow().is_some()
     }
 
-    /// Select the current match while it still holds; its text.
+    /// Its text, while the match still holds.
     pub fn select_match(&self) -> Option<String> {
         let mut term = self.term.lock();
         let mut search = self.search.borrow_mut();
@@ -456,7 +440,6 @@ impl Tab {
         term.selection_to_string()
     }
 
-    /// Stop highlighting matches.
     pub fn end_find(&self) {
         *self.search.borrow_mut() = None;
     }
@@ -473,16 +456,15 @@ impl Tab {
         crate::snapshot::scrollback(&self.term.lock())
     }
 
-    /// Scroll the view to `offset` rows back from the newest.
+    /// `offset` rows back from the newest.
     pub fn scroll_to(&self, offset: usize) {
         let mut term = self.term.lock();
         let by = offset as i32 - term.grid().display_offset() as i32;
         term.scroll_display(Scroll::Delta(by));
     }
 
-    /// Carry out what the PTY thread queued: title changes, the program's queries (answered in
-    /// `scheme`'s colours), and its exit. Returns its bell and clipboard stores, or None when the
-    /// PTY thread had nothing since the last pump, so the screen is as last drawn.
+    /// Queries are answered in `scheme`'s colours. None when the PTY thread had nothing since the
+    /// last pump, so the screen is as last drawn.
     pub fn pump(&mut self, scheme: &Scheme) -> Option<Pumped> {
         let (title, replies, pumped, status, exited) = {
             let mut inbox = self.inbox.lock().unwrap();
@@ -550,13 +532,10 @@ impl Tab {
         self.term.lock().history_size()
     }
 
-    /// The process's exit code once it has exited.
     pub fn exited(&self) -> Option<i32> {
         self.exit
     }
 
-    /// The foreground program's title, else its command ([`cwd::command`]), while it is not the
-    /// shell; else the shell's title.
     pub fn title(&self) -> &str {
         match &self.fg {
             Some(fg) => fg.title.as_deref().unwrap_or(&fg.name),
@@ -564,8 +543,7 @@ impl Tab {
         }
     }
 
-    /// What the tab strip calls the tab: the folder's name while its shell holds the
-    /// foreground, else [`Tab::title`].
+    /// The folder's name while its shell holds the foreground, else [`Tab::title`].
     pub fn label(&self) -> String {
         let idle = self.shell && self.fg.is_none();
         match idle.then(|| self.dir()).flatten() {
@@ -574,21 +552,18 @@ impl Tab {
         }
     }
 
-    /// Whether a host tick should still reread the foreground ([`Tab::fg_tick`]).
     pub fn checks_fg(&self) -> bool {
         self.fg_checks > 0
     }
 
-    /// One of the [`FG_CHECKS`] host ticks after the PTY's news: reread the foreground.
     pub fn fg_tick(&mut self) {
         self.fg_checks = self.fg_checks.saturating_sub(1);
         self.read_fg();
     }
 
-    /// Note which process group holds the foreground and its leader's command, read each time
-    /// since the leader may exec after the fork (`nice vim`). A new group keeps no title from the
-    /// last; the same group keeps its command once its leader has exited, which leaves a name but
-    /// no arguments until the shell reaps it.
+    /// Read each time, since the leader may exec after the fork (`nice vim`). A new group keeps no
+    /// title from the last; the same group keeps its command once its leader has exited, which
+    /// leaves a name but no arguments until it is reaped.
     fn read_fg(&mut self) {
         let pgrp = (self.exit.is_none())
             .then(|| cwd::fg_pgrp(self.pid))

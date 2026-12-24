@@ -1,5 +1,5 @@
-//! The Flatpak side: application and runtime updates in the system and user installation, through the `flatpak`
-//! command (it does the pull, signature checks and polkit prompt itself). Output is read in the C locale.
+//! Flatpak's application and runtime updates, through the `flatpak` command, which does the pull,
+//! signature checks and polkit prompt itself. Its output is read in the C locale.
 
 use reprisefs::software::Installation;
 use reprisekit::tr;
@@ -35,8 +35,7 @@ pub fn flag(i: Install) -> String {
     }
 }
 
-/// The installations updates are read from: the system one, the user's, and those
-/// `installations.d` adds.
+/// The system one, the user's and those `installations.d` adds.
 fn installs() -> Vec<Install> {
     let added = reprisefs::flatpak::added_installations();
     [Install::System, Install::User]
@@ -45,8 +44,7 @@ fn installs() -> Vec<Install> {
         .collect()
 }
 
-/// Run `flatpak ARGS` to its end: its output, or the last thing it said
-/// on stderr.
+/// Its output, or the last thing it said on stderr.
 fn run(args: &[&str]) -> Result<String, String> {
     said(&ran(args)?)
 }
@@ -68,7 +66,7 @@ fn said(out: &Output) -> Result<String, String> {
     }
 }
 
-/// The sources of the installation `at`: their names and addresses. A bundle's own source has none.
+/// Names and addresses; a bundle's own source has none.
 pub fn sources(at: Installation) -> Result<Vec<(String, String)>, String> {
     let args = [
         "remotes",
@@ -105,8 +103,7 @@ pub(crate) fn complaint(stderr: &str) -> String {
     s
 }
 
-/// What is installed, from `flatpak list --all --columns=ref,name,version`, or on a remote, from
-/// `remote-ls --columns=ref,name`: a ref without its `app/` or `runtime/` to its name and version.
+/// From rows of ref, name and version: a ref without its `app/` or `runtime/` to the others.
 fn parse_list(out: &str) -> HashMap<String, (String, String)> {
     out.lines()
         .filter_map(|l| {
@@ -123,9 +120,7 @@ fn parse_list(out: &str) -> HashMap<String, (String, String)> {
         .collect()
 }
 
-/// The updates in `flatpak remote-ls --updates
-/// --columns=ref,name,version,branch,origin,download-size`, named and
-/// versioned as `installed` has them where it does.
+/// Named and versioned as `installed` has them where it does.
 fn parse_updates(
     out: &str,
     install: Install,
@@ -181,7 +176,6 @@ fn parse_updates(
         .collect()
 }
 
-/// An installed Flatpak app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppOf {
     pub id: String,
@@ -191,7 +185,6 @@ pub struct AppOf {
     pub size: Option<u64>,
 }
 
-/// The apps in `install`.
 pub fn apps(install: Install) -> Result<Vec<AppOf>, String> {
     let columns = "--columns=ref,name,size";
     Ok(parse_apps(&run(&[
@@ -226,8 +219,8 @@ fn installed(install: Install) -> Result<HashMap<String, (String, String)>, Stri
     ])?))
 }
 
-/// With [`Fetch::Due`] and up, the remotes' appstream data is fetched first: `remote-ls` reads the
-/// new versions and names from it.
+/// From [`Fetch::Due`] up the appstream data is fetched first: `remote-ls` reads names and versions
+/// from it.
 fn updates_in(install: Install, fetch: Fetch) -> Result<Vec<Update>, String> {
     let installed = installed(install)?;
     if installed.is_empty() {
@@ -255,9 +248,8 @@ fn updates_in(install: Install, fetch: Fetch) -> Result<Vec<Update>, String> {
 /// flatpak-system-helper's polkit action for `update --appstream` outside the user installation.
 pub const APPSTREAM_UPDATE: &str = "org.freedesktop.Flatpak.appstream-update";
 
-/// `system_appstream` is whether [`APPSTREAM_UPDATE`] may run: the helper asks polkit with a
-/// prompt whatever the flags, so when it is false a [`Fetch::Due`] check reads the system
-/// installations as [`Fetch::Read`].
+/// `system_appstream`: [`APPSTREAM_UPDATE`] may run. The helper prompts whatever the flags, so
+/// without it a [`Fetch::Due`] check reads the system installations as [`Fetch::Read`].
 pub fn updates(fetch: Fetch, system_appstream: bool) -> Result<Vec<Update>, String> {
     gather(&installs(), |at| {
         updates_in(at, fetch_in(at, fetch, system_appstream))
@@ -273,8 +265,7 @@ fn fetch_in(install: Install, fetch: Fetch, system_appstream: bool) -> Fetch {
     }
 }
 
-/// What `read` finds in each of `installs`. The system or user installation failing fails the
-/// whole; an added one failing is logged and left out.
+/// A failing system or user installation fails the whole; an added one is logged and left out.
 fn gather(
     installs: &[Install],
     mut read: impl FnMut(Install) -> Result<Vec<Update>, String>,
@@ -292,18 +283,16 @@ fn gather(
     Ok(out)
 }
 
-/// Follows `flatpak update -y` output: the numbered operation table, then one
-/// `Updating 2/3… ███▌ 41%  3.9 MB/s` line per operation step. (`--noninteractive`
-/// picks Flatpak's quiet transaction, which prints no percentages.)
+/// Follows `flatpak update -y` output: the operation table, then `Updating 2/3… ███▌ 41%  3.9 MB/s`
+/// lines. (`--noninteractive` prints no percentages.)
 #[derive(Default)]
 pub(crate) struct Follow {
-    /// The table's operations in order: id and download size in bytes (0 when not shown).
+    /// Id and download size in bytes (0 when not shown), in the table's order.
     ops: Vec<(String, u64)>,
     pub(crate) last: Option<(usize, u32)>,
 }
 
 impl Follow {
-    /// The operation `line` reports on and the transaction's fraction done, when it moved.
     /// Operations weigh by download size where the table gave every one a size.
     pub(crate) fn line(&mut self, line: &str) -> Option<(&str, f64)> {
         let line = line.trim();
@@ -336,8 +325,7 @@ impl Follow {
     }
 }
 
-/// A row of the operation table, ` 1.\t   \torg.example.App\tstable\tu\tflathub\t< 1.2 MB`,
-/// as its id and download size.
+/// ` 1.\t   \torg.example.App\tstable\tu\tflathub\t< 1.2 MB` as id and download size.
 fn table_row(line: &str) -> Option<(String, u64)> {
     let (num, rest) = line.split_once('.')?;
     num.parse::<usize>().ok()?;
@@ -366,8 +354,7 @@ fn unit(s: &str) -> Option<u64> {
     })
 }
 
-/// A row of the operation table as the ref's id and branch: the word before the operation
-/// (`i`, `u` or `r`) is the branch, with an arch column between them and the id at times.
+/// The ref's id and branch: the branch is the word before the operation (`i`, `u` or `r`).
 fn table_ref(line: &str) -> Option<(String, String)> {
     let (num, rest) = line.trim().split_once('.')?;
     num.parse::<usize>().ok()?;
@@ -376,7 +363,6 @@ fn table_ref(line: &str) -> Option<(String, String)> {
     Some((words[0].to_string(), words[at - 1].to_string()))
 }
 
-/// The name `known` gives the ref with `id` and `branch`, if any.
 fn known_name<'a>(
     known: &'a HashMap<String, (String, String)>,
     id: &str,
@@ -392,8 +378,7 @@ fn known_name<'a>(
         .filter(|n| !n.is_empty())
 }
 
-/// The operations a `flatpak update` table lists, named as `installed` has them; a ref it does
-/// not name gets an empty name, which [`name_rest`] fills.
+/// A ref `installed` does not name gets an empty name, which [`name_rest`] fills.
 fn parse_plan(
     out: &str,
     install: Install,
@@ -415,8 +400,7 @@ fn parse_plan(
 /// Last parts of an extension's id that say what kind it is, not whose: such an id is shown whole.
 const KIND_PARTS: [&str; 4] = ["default", "Locale", "Debug", "Sources"];
 
-/// Names each of `ops` still unnamed as `remote` has it, else by the last part of its id, or the
-/// whole id when that part is one of [`KIND_PARTS`].
+/// As `remote` has it, else the last part of its id, or the whole id for a [`KIND_PARTS`] one.
 fn name_rest(ops: &mut [Op], remote: &HashMap<String, (String, String)>) {
     for op in ops.iter_mut().filter(|o| o.name.is_empty()) {
         let last = (op.id.rsplit('.').next()).filter(|p| !KIND_PARTS.contains(p));
@@ -427,8 +411,7 @@ fn name_rest(ops: &mut [Op], remote: &HashMap<String, (String, String)>) {
     }
 }
 
-/// What updating `refs` in `install` would do, runtimes and extensions brought along included:
-/// `flatpak update` prints its table and is told no.
+/// Runtimes and extensions included: `flatpak update` prints its table and is told no.
 pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
     let installed = installed(install)?;
     let out = plan_command(install, refs)
@@ -483,9 +466,8 @@ fn read_plan(
     }
 }
 
-/// An operation's progress line as its number, the operation count and its percentage:
-/// `Updating 2/3… 41%`, or `Installing… 7%` when there is one operation. The first line
-/// of an operation has no percentage and counts as 0%.
+/// `Updating 2/3… 41%` as number, count and percentage; `Installing… 7%` when there is one. An
+/// operation's first line has no percentage and counts as 0%.
 fn op_progress(line: &str) -> Option<(usize, usize, u32)> {
     let rest = ["Updating", "Installing", "Uninstalling"]
         .iter()
@@ -508,9 +490,8 @@ fn op_progress(line: &str) -> Option<(usize, usize, u32)> {
     Some((k, n, percent))
 }
 
-/// Update `refs` in `install`, calling `step` with the id of the operation running and the
-/// fraction of the whole update done. Any related ref they need (a newer runtime, an
-/// extension) comes along.
+/// `step` gets the id of the operation running and the fraction of the whole done. What `refs` need
+/// (a newer runtime, an extension) comes along.
 pub fn install(
     install: Install,
     refs: &[String],
@@ -525,9 +506,8 @@ pub fn install(
     follow(&args, step, &mut |_| {}, &mut |_| {})
 }
 
-/// Run `flatpak ARGS`, a transaction answered yes to every question, calling `step` as in
-/// [`install`], `started` with a [`Pidfd`] for the process and `sized` with the most it
-/// downloads, in bytes, once its first operation starts.
+/// Answers yes to every question. `step` is as in [`install`]; `sized` gets the most it downloads,
+/// in bytes, once its first operation starts.
 pub fn follow(
     args: &[&str],
     step: &mut dyn FnMut(&str, f64),
@@ -539,8 +519,8 @@ pub fn follow(
     follow_command(cmd, step, started, sized)
 }
 
-/// A handle on a child process, opened before it is reaped, so a signal sent through it after
-/// the child is gone fails instead of reaching a reused pid.
+/// Opened before the child is reaped, so a signal sent after it is gone fails instead of reaching a
+/// reused pid.
 #[derive(Debug)]
 pub struct Pidfd(OwnedFd);
 
@@ -552,7 +532,7 @@ impl Pidfd {
         (fd >= 0).then(|| Self(unsafe { OwnedFd::from_raw_fd(fd as RawFd) }))
     }
 
-    /// Send SIGINT; ESRCH once the process is reaped.
+    /// SIGINT; ESRCH once the process is reaped.
     pub fn interrupt(&self) -> io::Result<()> {
         // SAFETY: pidfd_send_signal takes a pidfd owned here, a signal, a null info pointer (it
         // then acts like kill) and no flags.
@@ -588,8 +568,7 @@ fn follow_command(
     if let Some(fd) = Pidfd::open(child.id()) {
         started(fd);
     }
-    // stderr is read on a thread of its own, so a chatty one never
-    // fills its pipe while stdout is followed here.
+    // A thread drains stderr, so a chatty one never fills its pipe.
     let err = child.stderr.take().map(|mut e| {
         std::thread::spawn(move || {
             let mut s = String::new();
@@ -621,7 +600,7 @@ fn follow_command(
     }
 }
 
-/// The apps and runtimes `install` holds, as full refs (`app/ID/ARCH/BRANCH`).
+/// Full refs (`app/ID/ARCH/BRANCH`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Refs {
     pub apps: Vec<String>,
@@ -656,7 +635,7 @@ fn parse_refs(apps: &str, runtimes: &str) -> Refs {
     refs
 }
 
-/// What `install` holds now; None when Flatpak cannot list it.
+/// None when Flatpak cannot list it.
 pub fn refs(install: Install) -> Option<Refs> {
     let flag = flag(install);
     let apps = run(&["list", &flag, "--app", "--columns=ref,runtime"]).ok()?;
@@ -664,13 +643,12 @@ pub fn refs(install: Install) -> Option<Refs> {
     Some(parse_refs(&apps, &runtimes))
 }
 
-/// How long a cancelled job's installation holds still before it is read as final, and the most
-/// that is waited.
+/// How long an installation holds still before it counts as final, and the most that is waited.
 const QUIET: Duration = Duration::from_secs(2);
 const SETTLE_CAP: Duration = Duration::from_secs(30);
 
-/// What `install` holds once it stops changing: flatpak-system-helper finishes a Deploy under
-/// way after a cancelled client is gone. A user install deploys in the client itself.
+/// Waits until it stops changing: flatpak-system-helper finishes a Deploy under way after a
+/// cancelled client is gone. A user install deploys in the client itself.
 pub fn settled_refs(install: Install) -> Option<Refs> {
     let root = match install {
         Install::System => reprisefs::flatpak::installations().into_iter().next(),
@@ -690,8 +668,7 @@ pub fn settled_refs(install: Install) -> Option<Refs> {
     refs
 }
 
-/// Call `look` every half second until it returns the same for [`QUIET`] and `idle` holds, or
-/// [`SETTLE_CAP`] passes: the last look.
+/// The last `look`, once unchanged for [`QUIET`] with `idle` true, or after [`SETTLE_CAP`].
 fn until_still<T: PartialEq>(
     mut look: impl FnMut() -> T,
     idle: impl Fn(&T) -> bool,
@@ -716,8 +693,7 @@ fn until_still<T: PartialEq>(
     }
 }
 
-/// The checkouts under way in installation `root`: recent `.CHECKSUM-XXXXXX` folders beside a
-/// ref's deployments, renamed to `CHECKSUM` once whole.
+/// Recent `.CHECKSUM-XXXXXX` folders beside a ref's deployments, renamed once whole.
 fn deploys_under_way(root: &std::path::Path) -> Vec<PathBuf> {
     let recent = |p: &std::path::Path| {
         std::fs::metadata(p)
@@ -749,7 +725,6 @@ fn subdirs(dir: &std::path::Path) -> impl Iterator<Item = PathBuf> + use<> {
         .map(|e| e.path())
 }
 
-/// How a cancelled install or uninstall ended, from what was installed before and after it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Settled {
     /// An app came or went before the cancel reached Flatpak: the job is done.
@@ -791,15 +766,14 @@ pub fn settle(before: &Refs, after: &Refs, installing: bool) -> Settled {
     Settled::Undo(loose.iter().filter(|r| !extends(r)).cloned().collect())
 }
 
-/// Make this process the reaper of what a stopped `flatpak` leaves running: the `revokefs-fuse`
-/// that serves a system install's download outlives a killed client, and its mount with it.
+/// Takes over the `revokefs-fuse` that serves a system install's download: it outlives a killed
+/// `flatpak`, and its mount with it.
 pub fn adopt_orphans() {
     // SAFETY: prctl's PR_SET_CHILD_SUBREAPER takes plain integers.
     unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
 }
 
-/// The `revokefs-fuse` processes this process adopted ([`adopt_orphans`]) end, unmounting their
-/// download folders, which are then removed. Later orphans go to the usual reaper again.
+/// Ends the `revokefs-fuse` processes [`adopt_orphans`] took and removes their folders.
 pub fn sweep_orphans() {
     // SAFETY: prctl's PR_SET_CHILD_SUBREAPER takes plain integers.
     unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0) };
@@ -829,7 +803,7 @@ pub fn sweep_orphans() {
     }
 }
 
-/// SIGTERM child `pid` (FUSE then unmounts and exits) and reap it, SIGKILL after two seconds.
+/// SIGTERM (FUSE then unmounts and exits), SIGKILL after two seconds.
 fn end_child(pid: i32) {
     // SAFETY: kill and waitpid take plain integers and a null status pointer; `pid` is this
     // process's own child, unreaped until here, so it names no other process.
@@ -847,7 +821,6 @@ fn end_child(pid: i32) {
     }
 }
 
-/// `/proc/PID/stat`'s command name and parent pid.
 fn stat_parent(stat: &str) -> Option<(&str, u32)> {
     let (open, close) = (stat.find('(')?, stat.rfind(')')?);
     let comm = stat.get(open + 1..close)?;
@@ -860,7 +833,7 @@ fn stat_parent(stat: &str) -> Option<(&str, u32)> {
     Some((comm, ppid))
 }
 
-/// The mount folder, the last argument, of a `revokefs-fuse` command line.
+/// The mount folder is its last argument.
 fn mount_of(cmdline: &[u8]) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     let last = cmdline.split(|&b| b == 0).rfind(|a| !a.is_empty())?;
@@ -868,19 +841,16 @@ fn mount_of(cmdline: &[u8]) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// An installed app as `flatpak info` describes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Info {
     /// `app/ID/ARCH/BRANCH`.
     pub reference: String,
     pub version: String,
-    /// The remote it came from.
     pub origin: String,
     /// "34.2 MB", as Flatpak writes it.
     pub size: String,
 }
 
-/// `flatpak info`'s `Key: value` lines.
 fn parse_info(out: &str) -> Info {
     let mut info = Info::default();
     for line in out.lines() {
@@ -899,8 +869,7 @@ fn parse_info(out: &str) -> Info {
     info
 }
 
-/// What `install` holds of app `id`; None when Flatpak dies reading it, as it does on metadata that
-/// names no SDK.
+/// None when Flatpak dies reading it, as it does on metadata that names no SDK.
 pub fn info(install: Install, id: &str) -> Result<Option<Info>, String> {
     told(&ran(&["info", &flag(install), id])?)
 }
@@ -923,7 +892,6 @@ enum Watched {
     Parent(OsString),
 }
 
-/// The installations' `.changed` files under inotify.
 pub struct Watch {
     inotify: Inotify,
     watched: Vec<(WatchDescriptor, Watched, PathBuf)>,
@@ -966,8 +934,7 @@ impl Watch {
         }
     }
 
-    /// Whether the events waiting tell of a change. An installation that appears is one, and is
-    /// watched from then on.
+    /// An installation that appears counts as a change, and is watched from then on.
     fn read(&mut self) -> io::Result<bool> {
         let mut buf = [0u8; 4096];
         let mut changed = false;
@@ -1007,7 +974,7 @@ impl Watch {
         Ok(changed)
     }
 
-    /// Whether an event is waiting, after at most `timeout` (forever with `None`).
+    /// At most `timeout`, forever with `None`.
     fn wait(&self, timeout: Option<Duration>) -> io::Result<bool> {
         let mut fd = libc::pollfd {
             fd: self.inotify.as_raw_fd(),
@@ -1027,8 +994,8 @@ impl Watch {
         }
     }
 
-    /// Blocks until a change, then until `settle` passes with no other: one call per burst.
-    /// Returns when the last change of the burst was heard.
+    /// Blocks for a change, then until `settle` passes without another. Returns when the last one
+    /// was heard.
     pub fn next(&mut self, settle: Duration) -> io::Result<Instant> {
         while !(self.wait(None)? && self.read()?) {}
         burst_end(Instant::now(), settle, Instant::now, |left| {
@@ -1037,8 +1004,7 @@ impl Watch {
     }
 }
 
-/// When the burst whose first change was heard at `first` ends: `changed(left)` waits up to
-/// `left` for another change and says whether one came.
+/// `changed(left)` waits up to `left` for another change and says whether one came.
 fn burst_end(
     first: Instant,
     settle: Duration,
@@ -1454,8 +1420,8 @@ mod tests {
         );
     }
 
-    /// `until_still` on a clock that moves only when it sleeps, over `looks` (the last repeats)
-    /// with `busy` looks counting as not idle: what it returned and when.
+    /// On a clock that moves only when it sleeps. The last of `looks` repeats; `busy` ones are not
+    /// idle. Returns the last look and the time it took.
     fn still(looks: &[u32], busy: &[u32]) -> (u32, Duration) {
         let t0 = Instant::now();
         let clock = std::cell::Cell::new(t0);
@@ -1528,8 +1494,7 @@ mod tests {
         assert_eq!(op_progress("Nothing to do."), None);
     }
 
-    /// As Flatpak marks a change: makes `.changed`, or sets its times by path (`touch -c` does
-    /// not open the file).
+    /// As Flatpak marks a change: by path, without opening an existing file (`touch -c`).
     fn mark(dir: &std::path::Path) {
         let path = dir.join(CHANGED);
         if !path.exists() {

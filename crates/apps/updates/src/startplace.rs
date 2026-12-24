@@ -19,7 +19,6 @@ pub type Entries = HashMap<DesktopId, PathBuf>;
 /// The longest program name the sheet says, in characters.
 pub const NAME_MAX: usize = 60;
 
-/// The programs Start lists of an install.
 #[derive(Debug, Default, PartialEq)]
 pub struct InStart {
     pub apps: Vec<AppEntry>,
@@ -28,8 +27,7 @@ pub struct InStart {
 }
 
 impl InStart {
-    /// Those among `listed`, which `files` holds the files of, whose file is one of `brought`:
-    /// not an entry of the same id that Start reads from another folder.
+    /// Those of `listed` whose file is in `brought`, not one of the same id from another folder.
     pub fn of(
         brought: &Entries,
         listed: &[AppEntry],
@@ -65,7 +63,6 @@ impl InStart {
         ))
     }
 
-    /// The one program there is, which the sheet offers to run.
     pub fn only(&self) -> Option<&AppEntry> {
         match &self.apps[..] {
             [app] => Some(app),
@@ -74,12 +71,10 @@ impl InStart {
     }
 }
 
-/// The name the sheet's notes call `app`.
 pub fn said_name(app: &AppEntry) -> String {
     shown_line(&app.name, NAME_MAX)
 }
 
-/// The desktop entries of the installed package `name`, as dpkg or pacman names it.
 pub fn of_package(name: &str, family: Family) -> Entries {
     among(&files_of(name, family))
 }
@@ -102,7 +97,6 @@ pub fn among(files: &str) -> Entries {
     entries_in(files, &apps::default_dirs())
 }
 
-/// The entries among `files`, one a line, in the applications folders `dirs`.
 fn entries_in(files: &str, dirs: &[PathBuf]) -> Entries {
     (files.lines().map(Path::new))
         .filter(|f| f.extension().is_some_and(|e| e == "desktop"))
@@ -116,7 +110,6 @@ fn is_file(a: &Path, b: &Path) -> bool {
     a == b || a.file_name() == b.file_name() && folder(a).is_some_and(|f| folder(b) == Some(f))
 }
 
-/// The desktop entries the apps in the Flatpak installation `at` export.
 pub fn exported(at: Installation) -> Entries {
     let installs = reprisefs::flatpak::installations();
     let install = match at {
@@ -128,20 +121,17 @@ pub fn exported(at: Installation) -> Entries {
     files.into_iter().map(|(id, f)| (id, f.path)).collect()
 }
 
-/// The desktop entries `app` exports in the Flatpak installation `at`.
 pub fn of_app(at: Installation, app: &str) -> Entries {
     (exported(at).into_iter())
         .filter(|(_, file)| is_of_app(file, app))
         .collect()
 }
 
-/// Whether Flatpak exports the entry `file` for the app `app`.
 fn is_of_app(file: &Path, app: &str) -> bool {
     let text = apps::read_desktop_file(file);
     text.is_ok_and(|t| reprisefs::software::flatpak_app(&t, file).as_deref() == Some(app))
 }
 
-/// The desktop entries snapd wrote for the snap `name`.
 pub fn of_snap_named(name: &str) -> Entries {
     of_snap(&Path::new(reprisefs::software::SNAP_APPS).join("-"), name)
 }

@@ -1,7 +1,6 @@
-//! A restart or log off the running session needs that no install here asked for: a kernel
-//! package update removed the running kernel's modules folder, a package left
-//! `/run/reboot-required`, or the installed Reprise is not the version this session runs, which
-//! logging off and back on is enough for.
+//! A restart or log off the session needs that no install here asked for: the running kernel's
+//! modules are gone, a package left `/run/reboot-required`, or the installed Reprise is not the
+//! version this session runs, for which logging off is enough.
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -10,8 +9,6 @@ use std::time::{Duration, Instant};
 
 use inotify::{EventMask, Inotify, WatchMask};
 
-/// Where to look, the running kernel's release (`uname -r`) and the session's Reprise version
-/// included.
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub modules: PathBuf,
@@ -22,12 +19,10 @@ pub struct Paths {
     /// The installed `reprise`, whose `--version` is compared with `session`: the file the
     /// session's compositor started from ([`reprisefs::sysinfo::EXE_ENV`]), else the one on PATH.
     pub installed: PathBuf,
-    /// The version the session's compositor runs ([`reprisefs::sysinfo::VERSION_ENV`]); none
-    /// outside a Reprise session.
+    /// The compositor's ([`reprisefs::sysinfo::VERSION_ENV`]); none outside a Reprise session.
     pub session: Option<String>,
 }
 
-/// Why a restart is due.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Due {
     System,
@@ -69,8 +64,7 @@ impl Paths {
     }
 }
 
-/// The name older Reprise packages wrote into `reboot-required.pkgs` on an upgrade, which the
-/// version check covers.
+/// What older Reprise packages wrote into `reboot-required.pkgs`; the version check covers it.
 const PACKAGE: &str = "reprise";
 
 fn only_reprise_asked(pkgs: &Path) -> bool {
@@ -79,11 +73,9 @@ fn only_reprise_asked(pkgs: &Path) -> bool {
     named.next() == Some(PACKAGE) && named.all(|p| p == PACKAGE)
 }
 
-/// How long `reprise --version` may take before the installed version counts as unknown.
 const VERSION_WAIT: Duration = Duration::from_secs(5);
 
-/// The version `reprise --version` prints after the program's name, as the compositor exports
-/// it; none while the binary is mid-install, missing or silent.
+/// As the compositor exports it; none while the binary is mid-install, missing or silent.
 fn installed_version(bin: &Path) -> Option<String> {
     // A test's stand-in is a script read by sh: running a file this process just wrote can fail
     // with ETXTBSY while another test thread forks.
@@ -125,16 +117,14 @@ fn installed_version(bin: &Path) -> Option<String> {
     status.success().then(|| version.to_string())
 }
 
-/// The release's folder is missing while another kernel's is there: a modules folder with no
-/// kernel in it is a system that keeps none.
+/// Only while another kernel's folder is there, else the system keeps no modules at all.
 fn modules_gone(modules: &Path, release: &str) -> bool {
     !modules.join(release).is_dir()
         && std::fs::read_dir(modules)
             .is_ok_and(|mut d| d.any(|e| e.is_ok_and(|e| e.path().is_dir())))
 }
 
-/// Calls `changed` with the restart due, at once and then each time that changes; returns only
-/// when inotify fails.
+/// Calls `changed` at once and then on each change; returns only when inotify fails.
 pub fn watch(paths: &Paths, mut changed: impl FnMut(Option<Due>)) -> io::Result<()> {
     let mut inotify = Inotify::init()?;
     // CLOSE_WRITE for a package list appended to in place.
@@ -190,8 +180,7 @@ pub fn boot_id() -> String {
         .unwrap_or_default()
 }
 
-/// The restart balloon's once-a-boot mark, kept across logins: `$XDG_STATE_HOME/reprise/restart-notice`
-/// holds the boot id it was last shown in.
+/// Holds the boot id the restart balloon was last shown in.
 pub fn mark_path() -> PathBuf {
     reprisexdg::state_home()
         .unwrap_or_default()
@@ -199,7 +188,7 @@ pub fn mark_path() -> PathBuf {
         .join("restart-notice")
 }
 
-/// Whether boot `boot` has not had the balloon yet; it has once this returns.
+/// Also marks the boot as having had the balloon.
 pub fn first_this_boot(mark: &Path, boot: &str) -> bool {
     if std::fs::read_to_string(mark).is_ok_and(|s| s.trim() == boot) {
         return false;

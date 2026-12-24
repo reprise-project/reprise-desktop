@@ -1,5 +1,4 @@
-//! Find in a tab's scrollback: literal matches from `alacritty_terminal`'s regex search, the
-//! modeless dialog, and the cells to highlight.
+//! Find in a tab's scrollback: the search, the modeless dialog and the cells to highlight.
 
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
@@ -20,7 +19,6 @@ use reprisekit::tr;
 
 use crate::{Asking, FIND, Terminal};
 
-/// What the Find dialog holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
     pub text: String,
@@ -28,7 +26,6 @@ pub struct Query {
     pub up: bool,
 }
 
-/// The matches in view and the current one, for [`crate::snapshot::fill_marked`].
 #[derive(Default)]
 pub struct Marks {
     /// In grid order.
@@ -47,7 +44,6 @@ impl Marks {
     }
 }
 
-/// A query's compiled search and the match last stepped to.
 pub struct Search {
     query: (String, bool),
     regex: RegexSearch,
@@ -89,8 +85,8 @@ impl Search {
         self.query.0 == text && self.query.1 == match_case
     }
 
-    /// Move to the next match after the current one (or from the view's edge when there is none),
-    /// wrapping at the ends, and scroll it into view. False when nothing matches.
+    /// From the view's edge when there is no current match, wrapping at the ends. False when
+    /// nothing matches.
     pub fn step<T: EventListener>(&mut self, term: &mut Term<T>, down: bool) -> bool {
         self.drop_stale(term);
         let (origin, direction, side) = match (&self.current, down) {
@@ -115,7 +111,7 @@ impl Search {
         self.current.is_some()
     }
 
-    /// Select the current match while its text is still the query; false when there is none.
+    /// False when the current match's text is no longer the query.
     pub fn select_current<T>(&mut self, term: &mut Term<T>) -> bool {
         self.drop_stale(term);
         let Some(m) = &self.current else {
@@ -127,8 +123,7 @@ impl Search {
         true
     }
 
-    /// Forget the current match once the text under it is no longer the query: output scrolled
-    /// the grid, history evicted lines, or a clear or resize moved them.
+    /// Output, evicted history, a clear or a resize may have moved the text under the match.
     fn drop_stale<T>(&mut self, term: &Term<T>) {
         let Some(m) = &self.current else {
             return;
@@ -151,7 +146,6 @@ impl Search {
         }
     }
 
-    /// The matches in `term`'s viewport.
     pub fn marks<T>(&mut self, term: &Term<T>) -> Marks {
         self.drop_stale(term);
         Marks {
@@ -197,7 +191,6 @@ fn set_live(form: &mut Form, live: bool) {
 }
 
 impl Terminal {
-    /// Open the Find dialog with the last query.
     pub(crate) fn open_find(&mut self) -> Reply {
         // An open Find moves to the window that asks, leaving its search behind.
         let asker = self.cur;
@@ -225,7 +218,7 @@ impl Terminal {
         Reply::redraw_all()
     }
 
-    /// Close Find, its current match left selected.
+    /// Leaves the current match selected.
     fn close_find(&mut self) -> Reply {
         self.find = None;
         let tab = self.w.tabs.current();

@@ -1,10 +1,6 @@
-//! The box that asks for a Wi-Fi network's key or password, an 802.1X password, private key
-//! password or smart card PIN, a PPPoE, DSL or mobile broadband password, a SIM card's PIN, or a
-//! MACsec key: the icon and the intro (with the WPS line while push-button pairing runs), a field
-//! per secret (a TLS method's key file password beside its card's PIN), Show characters, Remember
-//! (with a note when greyed, [`crate::remember`]), a status line for Caps Lock and the key's rule
-//! or the note that keys came too early, Connect, greyed until NetworkManager would take every
-//! field, and Cancel.
+//! The box that asks for a Wi-Fi, 802.1X, PPPoE, DSL, mobile broadband or MACsec secret: a field
+//! per secret (a TLS method's key file password beside its card's PIN), Remember
+//! ([`crate::remember`]), and Connect, greyed until NetworkManager would take every field.
 
 use std::cell::Cell;
 
@@ -18,7 +14,6 @@ use zeroize::Zeroizing;
 use crate::need::{Secret, TlsSecret};
 use crate::remember::{self, Row};
 
-/// The box's and balloon's icon for a wired or a wireless connection.
 pub fn icon_name(wired: bool) -> &'static str {
     if wired {
         "network-wired"
@@ -27,7 +22,7 @@ pub fn icon_name(wired: bool) -> &'static str {
     }
 }
 
-/// A mobile broadband box's icon names, best first: themes name a modem's icon in several ways.
+/// Best first: themes name a modem's icon in several ways.
 const MOBILE_ICONS: [&str; 4] = [
     "network-cellular-connected",
     "network-mobile-available",
@@ -35,7 +30,7 @@ const MOBILE_ICONS: [&str; 4] = [
     "network-wireless",
 ];
 
-/// The box's icon names for `secret` of a wired or a wireless connection, best first.
+/// Best first.
 pub fn icon_names(wired: bool, secret: Secret) -> &'static [&'static str] {
     match secret {
         Secret::MobilePassword | Secret::SimPin => &MOBILE_ICONS,
@@ -52,35 +47,32 @@ pub const TEXT_X: i32 = 56;
 pub const INTRO_W: i32 = CLIENT_W - TEXT_X - MARGIN;
 /// The intro's cap top shares the icon's top (a 13 px label draws its caps 2 px into its rect).
 pub const INTRO_Y: i32 = 10;
-/// The key row's lowest top: clear of the icon.
+/// Clear of the icon.
 pub const ROW_Y: i32 = ICON.y + ICON.height + 16;
 pub const ROW_GAP: i32 = 12;
 const LABEL_W: i32 = 84;
-/// The label column for a private key's password, the longest label.
+/// Fits a private key's password, the longest label.
 const KEY_LABEL_W: i32 = 132;
 const FIELD_GAP: i32 = 4;
 pub const FIELD_H: i32 = 20;
-/// A 13 px label centred in its field.
 const LABEL_DY: i32 = 4;
 pub const CHECK_GAP: i32 = 7;
 pub const CHECKS_GAP: i32 = 6;
 pub const NOTE_GAP: i32 = 4;
 pub const STATUS_GAP: i32 = 8;
-/// The status line holds Caps Lock's notice and the key rule, or the note that the key was
-/// cleared, which goes once the key is typed again.
+/// Caps Lock's notice and the key rule, or the note that the key was cleared.
 pub const STATUS_LINES: i32 = 2;
 pub const BUTTONS_GAP: i32 = 8;
 pub const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
 pub const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// A box's button band for its buttons' row at `btn_y`, down to the client's foot.
+/// From the buttons' row at `btn_y` down to the client's foot.
 pub fn band(btn_y: i32) -> Rect {
     let top = btn_y - form::BAND_ABOVE;
     Rect::new(0, top, CLIENT_W, btn_y + BUTTON_H + MARGIN - top)
 }
 
-/// The longest secret the field takes, in bytes: a WPA or WEP key is at most 64, a PIN 8 and a
-/// password 1024.
+/// In bytes.
 fn key_max(secret: Secret) -> usize {
     match secret {
         Secret::Psk | Secret::Wep { .. } => 64,
@@ -110,7 +102,7 @@ pub fn title(network: &str) -> String {
     tr!("netagent-wifi-title", network = network)
 }
 
-/// The `$what` of the intro's and the Remember row's messages for `secret`.
+/// The `$what` of the box's messages.
 pub fn what(secret: Secret) -> &'static str {
     match secret {
         Secret::Psk | Secret::Sae | Secret::Wep { .. } | Secret::MacsecCak => "key",
@@ -119,8 +111,7 @@ pub fn what(secret: Secret) -> &'static str {
     }
 }
 
-/// The intro for `network`'s `secret`, naming the account it logs on as (or a MACsec key's name)
-/// when `identity` isn't empty; `again` when the last one was refused.
+/// `identity` is the account or a MACsec key's name, empty for none; `again` after a refusal.
 pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> String {
     let intro = paragraph(network, identity, secret, again);
     match secret {
@@ -162,12 +153,12 @@ fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
     }
 }
 
-/// The note under a MACsec box's Remember row: a wrong key still connects.
+/// A wrong MACsec key still connects.
 pub fn macsec_note() -> String {
     tr!("netagent-macsec-note")
 }
 
-/// The intro's last paragraph while WPS push-button pairing runs.
+/// While WPS push-button pairing runs.
 pub fn wps() -> String {
     tr!("netagent-wps")
 }
@@ -193,7 +184,7 @@ fn label(secret: Secret) -> String {
 pub enum Outcome {
     None,
     Redraw,
-    /// The typed value for each asked key, in order, and whether Remember is checked.
+    /// The keys in field order, and whether Remember is checked.
     Connect(Vec<Zeroizing<String>>, bool),
     Cancel,
 }
@@ -210,15 +201,13 @@ impl std::fmt::Debug for Outcome {
     }
 }
 
-/// A field of the box: the secret whose rule it takes, its label, and how many of the asked keys,
-/// in order, its value answers.
+/// `keys` is how many of the asked keys, in order, the value answers.
 pub struct Field {
     pub secret: Secret,
     pub label: String,
     pub keys: usize,
 }
 
-/// The field for one `secret`.
 pub fn field(secret: Secret) -> Field {
     Field {
         secret,
@@ -230,8 +219,8 @@ pub fn field(secret: Secret) -> Field {
 /// The most characters of a card's name a PIN row's label shows.
 const CARD_MAX: usize = 16;
 
-/// The fields of a TLS method's box ([`crate::need::Asked::Tls`]): a key file's password, then one
-/// PIN per card, which answers each of its objects. With several cards each PIN names its card.
+/// A key file's password, then one PIN per card, which answers each of its objects. With several
+/// cards each PIN names its card.
 pub fn tls_fields(secrets: &[TlsSecret]) -> Vec<Field> {
     let mut fields: Vec<(Secret, Option<&str>, usize)> = Vec::new();
     for (secret, card) in secrets {
@@ -261,7 +250,6 @@ pub fn tls_fields(secrets: &[TlsSecret]) -> Vec<Field> {
         .collect()
 }
 
-/// The intro of a TLS method's box asking `secrets`; `again` when the last were refused.
 pub fn tls_intro(network: &str, secrets: &[TlsSecret], again: bool) -> String {
     let key_file = secrets.iter().any(|(_, card)| card.is_none());
     match (again, key_file) {
@@ -272,14 +260,12 @@ pub fn tls_intro(network: &str, secrets: &[TlsSecret], again: bool) -> String {
     }
 }
 
-/// The ids of each field and its label, in order.
 const FIELD_IDS: [(&str, &str); 4] = [
     ("key", "key_l"),
     ("key1", "key1_l"),
     ("key2", "key2_l"),
     ("key3", "key3_l"),
 ];
-/// The gap between one field and the next.
 const FIELDS_GAP: i32 = 6;
 
 pub struct WifiBox {
@@ -293,7 +279,6 @@ pub struct WifiBox {
 }
 
 impl WifiBox {
-    /// The box asking one `secret`, as [`WifiBox::with_fields`].
     pub fn new(
         title: String,
         intro: &[String],
@@ -305,8 +290,7 @@ impl WifiBox {
         WifiBox::with_fields(title, intro, icon, vec![field(secret)], remember, note)
     }
 
-    /// `intro` is [`intro`], and [`wps`] after it, and `note` the greyed row's
-    /// [`crate::remember::note`], each already wrapped to [`INTRO_W`]; `fields` holds 1 to 4.
+    /// `intro` and `note` come wrapped to [`INTRO_W`]; `fields` holds 1 to 4.
     pub fn with_fields(
         title: String,
         intro: &[String],
@@ -411,7 +395,7 @@ impl WifiBox {
             .map(|(id, _)| id)
     }
 
-    /// A key or a click the host has already given the form, as an `Outcome`.
+    /// `ev` has already been through the form.
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed("show") => {
@@ -444,7 +428,7 @@ impl WifiBox {
         }
     }
 
-    /// Caps Lock's state, read as the box draws.
+    /// Read as the box draws.
     pub fn set_caps_lock(&mut self, on: bool) {
         if self.caps_lock != on {
             self.caps_lock = on;
@@ -452,7 +436,7 @@ impl WifiBox {
         }
     }
 
-    /// Enter came after keys the box dropped ([`Form::take_retype`]): the key is cleared.
+    /// After keys the box dropped ([`Form::take_retype`]).
     pub fn retyped(&mut self) {
         self.retyped = true;
         self.wipe();
@@ -467,7 +451,7 @@ impl WifiBox {
         (self.fields.iter().zip(self.ids())).all(|(f, id)| f.secret.valid(self.form.edit_text(id)))
     }
 
-    /// Connect and the status line, after a field or Caps Lock changed.
+    /// After a field or Caps Lock changed.
     fn sync(&mut self) {
         let valid = self.valid();
         let focused = self.form.focus() == self.form.index_of("connect");
@@ -501,7 +485,6 @@ impl WifiBox {
         self.form.set_lines("status", &lines);
     }
 
-    /// Wipes every field in place.
     pub fn wipe(&mut self) {
         for id in self.ids() {
             if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
@@ -926,8 +909,6 @@ mod tests {
         assert!(!format!("{:?}", b.event(form::Event::Default)).contains("hunter22"));
     }
 
-    /// The box fits its text under every interface and text size, its intro wrapped as the host
-    /// wraps it.
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, theme, text| {
@@ -970,13 +951,11 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// One state of the box: its secret, whether the last was refused, WPS, what is typed, Show,
-    /// Caps Lock and the Remember row.
     struct State {
         name: &'static str,
         secret: Secret,
         identity: &'static str,
-        /// A TLS box's secrets and cards; empty for a box of `secret` alone.
+        /// Empty for a box of `secret` alone.
         tls: &'static [(Secret, Option<&'static str>)],
         again: bool,
         wps: bool,
@@ -999,9 +978,6 @@ mod tests {
         remember: REMEMBERED,
     };
 
-    /// The Wi-Fi box empty, typed into, shown, after a refused key, with WPS, Caps Lock and a
-    /// short key, asking a WEP key and a LEAP password, and with Remember unchecked, greyed on a
-    /// shared profile and greyed without a keyring.
     fn wifi_states() -> Vec<State> {
         vec![
             EMPTY,
@@ -1078,10 +1054,6 @@ mod tests {
         phase2: false,
     };
 
-    /// The 802.1X box asking a password, typed into, after a refused one, and asking a private
-    /// key's password, a phase 2 key's, a key password with Remember greyed on a shared
-    /// profile, a smart card's PIN empty, typed under Caps Lock and after a refused one, a key
-    /// file's password beside a card's PIN, and the PINs of two cards after a refusal.
     fn eap_states() -> Vec<State> {
         let password = State {
             name: "password",
@@ -1157,9 +1129,6 @@ mod tests {
         ]
     }
 
-    /// The PPPoE box empty and after a refused password, the mobile broadband box typed into, and
-    /// the SIM PIN box empty, short of digits under Caps Lock, after a refused PIN, and with
-    /// Remember greyed on a shared profile and without a keyring.
     fn ppp_states() -> Vec<State> {
         let dsl = State {
             name: "dsl",
@@ -1215,8 +1184,6 @@ mod tests {
         ]
     }
 
-    /// The MACsec box naming its key, short of digits under Caps Lock, after a refused key, and
-    /// for a profile with no key name.
     fn macsec_states() -> Vec<State> {
         let macsec = State {
             name: "macsec",
@@ -1245,7 +1212,6 @@ mod tests {
         ]
     }
 
-    /// Each of `states` in Classic, Blue and Glass at scale 1 and 2.
     fn drawn(states: Vec<State>) -> Vec<(String, Canvas)> {
         let mut out = Vec::new();
         for st in states {

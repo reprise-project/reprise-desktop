@@ -159,7 +159,6 @@ mod tests {
         std::future::pending::<()>().await;
     }
 
-    /// The suite the front negotiated with a client over `tls`, and `prepare`'s result.
     async fn prepared(
         tls: TlsConnector,
         extra: &'static [u8],

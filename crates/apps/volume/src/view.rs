@@ -1,4 +1,4 @@
-//! What the mixer shows for a snapshot: the Playback or Recording lines, which ones the Properties dialog hid, and the device the status bar names. Nothing here draws or writes.
+//! The lines the mixer shows for a snapshot, and the device the status bar names.
 
 use std::collections::BTreeSet;
 
@@ -141,7 +141,7 @@ pub fn all_lines(snap: &Snapshot, o: &Options) -> Vec<Line> {
     }
 }
 
-/// The lines the mixer shows: [`all_lines`] less the hidden ones, with each recent write standing in for the snapshot until it settles.
+/// [`all_lines`] less the hidden ones; a recent write stands in for the snapshot until it settles.
 pub fn lines(snap: &Snapshot, o: &Options, recent: &Recent) -> Vec<Line> {
     let mut v: Vec<Line> = all_lines(snap, o)
         .into_iter()

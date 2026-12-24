@@ -18,9 +18,8 @@ fn not_put_back() -> String {
     tr!("displayflow-the-old-display-settings-could-not")
 }
 
-/// What the host does for the flow, in order. A `Quit` comes last and
-/// only when nothing before it failed; the host skips it when a `Save`
-/// before it could not be written, so that error stays on screen too.
+/// A `Quit` comes last, only when nothing before it failed; the host skips it when a `Save` before
+/// it could not be written, so that error stays on screen too.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Save(String, OutputKeys),
@@ -31,23 +30,20 @@ pub enum Effect {
 
 pub struct Question {
     pub dialog: MonitorDialog,
-    /// When Settings asked for the trial: never later than the compositor's begin, so this
-    /// countdown runs out first.
+    /// When Settings asked, never later than the compositor's begin, so this countdown ends first.
     pub opened: Instant,
     asked: HeadSet,
     back: HeadSet,
 }
 
-/// The mode and arrangement change's trial, which the compositor holds and puts back.
+/// The compositor holds the trial and puts it back.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Trial {
     #[default]
     None,
-    /// Asked for at this instant, neither kept nor reverted yet.
     Held(Instant),
-    /// Revert sent; waiting for the trial to end.
     Reverting,
-    /// Keep sent; these are written once the compositor says it kept the trial.
+    /// These are written once the compositor says it kept the trial.
     Keeping(Vec<Effect>),
 }
 
@@ -87,7 +83,6 @@ fn keys(back: HeadConfig, asked: HeadConfig) -> OutputKeys {
     k
 }
 
-/// The seconds a trial begun at `began` has left at `now`.
 fn left(began: Instant, now: Instant) -> u32 {
     let gone = now.saturating_duration_since(began).as_secs();
     u64::from(KEEP_SECONDS).saturating_sub(gone) as u32
@@ -174,9 +169,8 @@ impl Flow {
         self.trial = Trial::Reverting;
     }
 
-    /// While discarding, a change that took is asked back and one that failed
-    /// says nothing. A mode that failed has its trial reverted without waiting, so what part
-    /// of it took goes back.
+    /// While discarding, a change that took is asked back and one that failed says nothing. A
+    /// failed mode has its trial reverted at once, so what part of it took goes back.
     pub fn applied(
         &mut self,
         serial: u32,
@@ -274,9 +268,8 @@ impl Flow {
         self.settle()
     }
 
-    /// The trial is over. Kept after Yes: the keys are written. Otherwise the compositor put the
-    /// outputs back (its seconds ran out, maybe before Yes reached it), which answers the
-    /// question No; a put back that failed says so.
+    /// Kept after Yes, the keys are written. Otherwise the compositor put the outputs back, maybe
+    /// before Yes reached it, which answers the question No; a put back that failed says so.
     pub fn trial_ended(&mut self, end: TrialEnd) -> Vec<Effect> {
         let mut out = Vec::new();
         match std::mem::take(&mut self.trial) {
@@ -306,14 +299,12 @@ impl Flow {
         Vec::new()
     }
 
-    /// The sheet's close box, which is Cancel. The question's own close box is
-    /// No ([`Flow::answer`]) and leaves the sheet open.
+    /// The sheet's close box is Cancel; the question's is No ([`Flow::answer`]) and leaves it open.
     pub fn close(&mut self, req: &mut HeadRequests) -> Vec<Effect> {
         self.cancel(req)
     }
 
-    /// An output the question asked about going away drops the question, and the trial puts the
-    /// outputs still there back to what they ran before.
+    /// An output asked about going away drops the question, and the trial puts the others back.
     pub fn heads_changed(&mut self, d: &Display, req: &mut HeadRequests) -> Vec<Effect> {
         if (self.question)
             .take_if(|q| q.asked.iter().any(|(n, _)| d.head_named(n).is_none()))
@@ -533,8 +524,8 @@ mod tests {
         }
     }
 
-    /// Settings stalled before its configure went out: the trial ends first, then the
-    /// configure, too late for it, fails.
+    /// Settings stalled before its configure went out, so it comes too late for the trial and
+    /// fails.
     #[test]
     fn a_trial_that_ended_before_its_mode_was_applied_shows_the_failure() {
         let (mut d, mut req) = smaller();

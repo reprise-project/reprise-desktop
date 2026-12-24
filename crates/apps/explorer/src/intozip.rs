@@ -1,8 +1,6 @@
-//! Files dropped or pasted onto a zip, or into a compressed folder of one, go into it, as do New's
-//! folder, text document and compressed folder made there. Each name the zip's folder already
-//! holds asks the replace prompt, a folder over a folder as a merge; then a job rewrites the zip
-//! with them ([`reprisefs::zipwrite`]), its progress and Cancel in the compress dialog. Delete
-//! and Rename on the compressed folder's entries rewrite it the same way.
+//! Files dropped or pasted onto a zip, or into a compressed folder of one, and New, Delete and
+//! Rename there. A name the zip's folder already holds asks the replace prompt, a folder over a
+//! folder as a merge; then a job rewrites the zip ([`reprisefs::zipwrite`]).
 
 use crate::Explorer;
 use crate::acting::Action;
@@ -23,7 +21,6 @@ use std::sync::Arc;
 
 pub(crate) const ZIP: &str = "application/zip";
 
-/// What the check of a drop onto a zip read off the loop.
 pub(crate) struct ZipChecked {
     entries: Arc<Vec<Entry>>,
     clashes: Vec<Option<Found>>,
@@ -34,11 +31,9 @@ pub(crate) struct ZipChecked {
 }
 
 impl Explorer {
-    /// Whether the listed `it` is a zip that files dropped or pasted onto go into: a zip of the
-    /// user's that takes writes and opens as a compressed folder, in a folder that takes writes.
-    /// A drop onto any other zip is refused. The user's default programs are the last read
-    /// ([`Explorer::defaults`]), which a drag entering the window and the item menu read again;
-    /// until one lands, every zip is refused.
+    /// Whether files dropped or pasted onto the listed `it` go into it: a zip of the user's that
+    /// takes writes and opens as a compressed folder, in a folder that takes writes. The default
+    /// programs are the last read ([`Explorer::defaults`]); until one lands, every zip is refused.
     pub(crate) fn takes_into_zip(&self, it: &Item) -> bool {
         !it.is_dir
             && !it.is_link
@@ -168,9 +163,8 @@ impl Explorer {
         )
     }
 
-    /// New in the compressed folder shown ([`Explorer::zip_view`]): an empty folder, text
-    /// document or zip goes into that folder of the zip on a job, named past what it holds when
-    /// the job runs ([`reprisefs::zipwrite::ArchiveJob::make_in_zip`]).
+    /// `kind` goes into the folder of the zip shown on a job, named past what it holds when the
+    /// job runs ([`reprisefs::zipwrite::ArchiveJob::make_in_zip`]).
     pub(crate) fn new_in_zip(&mut self, kind: New, ctx: &mut Ctx) -> Reply {
         let Some((zip, inner)) = self.zip_view() else {
             return Reply::none();
@@ -189,8 +183,7 @@ impl Explorer {
         Reply::none()
     }
 
-    /// Yes on the Confirm box of a Delete in a compressed folder: the entries `roots` of `zip`
-    /// go on a job, which removes them for good when `for_good`.
+    /// `roots` go on a job, for good when `for_good`.
     pub(crate) fn delete_in_zip(
         &mut self,
         zip: PathBuf,
@@ -207,9 +200,7 @@ impl Explorer {
         Reply::redraw_all()
     }
 
-    /// A rename of the entry `from` of the zip shown ([`Explorer::zip_view`]) to `name` in its
-    /// folder, on a job; the item keeps its old name until the zip is listed again, which selects
-    /// it.
+    /// The item keeps its old name until the zip is listed again, which selects it.
     pub(crate) fn rename_in_zip(&mut self, from: PathBuf, name: String, ctx: &Ctx) -> Reply {
         let Some((zip, _)) = self.zip_view() else {
             return Reply::none();
@@ -267,8 +258,7 @@ impl Explorer {
     }
 }
 
-/// The zip a put goes into ([`PendingPut::zip`]): its listing and the folder of it the items go
-/// into.
+/// A put's zip ([`PendingPut::zip`]): its listing and the folder of it the items go into.
 #[derive(Clone)]
 pub(crate) struct IntoZip {
     pub entries: Arc<Vec<Entry>>,

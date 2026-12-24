@@ -25,22 +25,12 @@ use crate::model::{
 use reprisekit::tr;
 
 const CUSTOMIZE_W: i32 = 84;
-/// The Taskbar page's first part check box, under the notes on what follows the interface and
-/// on the bar's height at the text size.
 const CHECKS_Y: i32 = 129;
 
-/// The Alt+Tab chord as the switcher's labels name it.
 fn alt_tab() -> String {
     reprisekit::keycap::shown_chord("Alt+Tab")
 }
 
-/// How windows snap, tab and come back: the Snapping group holds
-/// `[window_snapping]`'s drag snapping and how near an edge it starts (greyed
-/// with drag snapping off), the snap layouts on the maximize button, the snap
-/// bar a drag shows (greyed too) and the layouts they offer, drawn small under the field
-/// ([`SNAP_PREVIEW`]); Tabs and Placement
-/// holds `[windows]`, shaking, the title bar double click, dimming and the hidden frame rate
-/// included.
 pub fn window_behavior(a: Area) -> Form {
     let gw = a.gw();
     let mut items = vec![
@@ -176,15 +166,14 @@ pub fn window_behavior(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The Window Behavior page's row of the layouts the snap picker offers, under the layouts field;
-/// the host draws it with [`snap_preview`].
+/// The host draws it with [`snap_preview`].
 pub const SNAP_PREVIEW: &str = "snap_layouts_preview";
 const PREVIEW_W: i32 =
     ZONE_MAX as i32 * (PREVIEW_CELL.0 + PREVIEW_GAP) - PREVIEW_GAP + 2 * PREVIEW_PAD;
 const PREVIEW_H: i32 = PREVIEW_CELL.1 + 2 * PREVIEW_PAD;
 
-/// The layouts `text` names (the picker's own when it names none) as `theme`'s snap picker draws
-/// them, at `scale`; None while one does not parse or there are too many.
+/// The picker's own layouts when `text` names none; None while one does not parse or there are too
+/// many.
 pub fn snap_preview(theme: &Theme, text: &str, scale: i32) -> Option<Canvas> {
     let named: Vec<&str> = words(text).collect();
     let specs = if named.is_empty() {
@@ -204,7 +193,6 @@ pub fn snap_preview(theme: &Theme, text: &str, scale: i32) -> Option<Canvas> {
     Some(reprisekit::interfaces::draw_snap_picker(theme, &layout, &[], None).at_scale(s))
 }
 
-/// The note beside the layouts preview: how to spell a layout, or what is wrong with one.
 const SNAP_NOTE: &str = "snap_layouts_note";
 
 fn snap_hint() -> Vec<String> {
@@ -214,9 +202,8 @@ fn snap_hint() -> Vec<String> {
     ]
 }
 
-/// Draws the layouts `text` names into the Window Behavior `page`'s preview. While they do not
-/// parse the preview is empty and the note beside it widens over it to say which entry is wrong
-/// and why ([`snap_layouts_problem`]).
+/// While the layouts do not parse, the preview is empty and the note widens over it to say which
+/// entry is wrong and why.
 pub fn show_snap_preview(page: &mut Form, theme: &Theme, text: &str, scale: i32) {
     let problem = snap_layouts_problem(text);
     let canvas = problem
@@ -245,11 +232,9 @@ pub fn show_snap_preview(page: &mut Form, theme: &Theme, text: &str, scale: i32)
     note.control = Control::Lines(lines);
 }
 
-/// The Window Behavior page's Forget Positions under the remember check: the compositor drops every
-/// window place it kept, for every set of screens.
+/// The compositor drops every window place it kept, for every set of screens.
 pub const FORGET_FRAMES: &str = "forget_window_frames";
 
-/// The Window Behavior page controls that grey with drag snapping off.
 pub(super) const DRAG_SNAP_CONTROLS: [&str; 4] = [
     "snap_bar",
     "snap_distance_label",
@@ -257,8 +242,7 @@ pub(super) const DRAG_SNAP_CONTROLS: [&str; 4] = [
     "snap_distance_units",
 ];
 
-/// The virtual desktop controls that grey with one desktop; the duration's also grey without an
-/// animation.
+/// The duration's controls also grey without an animation.
 pub(super) const DESKTOP_CONTROLS: [&str; 10] = [
     "desktop_names_label",
     DESKTOP_NAMES,
@@ -275,12 +259,10 @@ pub(super) const DESKTOP_CONTROLS: [&str; 10] = [
 pub(super) const DURATION_CONTROLS: [&str; 3] =
     ["duration_label", "desktop_animation_ms", "duration_units"];
 
-/// Under the Virtual Desktops group and beside the Taskbar page's slide: blank, or the matching
-/// note while reduce motion greys those rows.
+/// Blank, or the note on why reduce motion greys the rows.
 pub(super) const DESKTOP_MOTION_NOTE: &str = "desktop_animation_note";
 pub(super) const SLIDE_MOTION_NOTE: &str = "taskbar_slide_note";
-/// Under the Taskbar page's note: the height the text size grows the bar to
-/// ([`taskbar_height_note`]), or for a side bar what a width of 0 means.
+/// The height the text size grows the bar to, or for a side bar what a width of 0 means.
 pub(super) const TASKBAR_HEIGHT_NOTE: &str = "taskbar_height_note";
 pub(super) fn taskbar_height_note(s: &Settings) -> String {
     tr!(
@@ -295,15 +277,14 @@ pub(super) fn slide_motion_text() -> String {
     tr!("pages-desktop-reduce-motion")
 }
 
-/// The Taskbar page's Height, greyed at the small bar's height while Glass's small icons decide it.
+/// Greyed at the small bar's height while Glass's small icons decide it.
 pub(super) const TASKBAR_HEIGHT_CONTROLS: [&str; 3] = [
     "taskbar_height_label",
     "taskbar_height",
     "taskbar_height_units",
 ];
 
-/// Put the size box on what `s`'s edge has: a left or right bar's width, else the bar's height;
-/// with the note under it.
+/// A left or right bar's width, else the bar's height.
 pub(crate) fn follow_bar_size(page: &mut Form, s: &Settings) {
     let side = Edge::from_name(&s.taskbar_position).is_some_and(Edge::is_side);
     let (from, to, range, value, label) = match side {
@@ -336,16 +317,13 @@ pub(crate) fn follow_bar_size(page: &mut Form, s: &Settings) {
     page.set_text(TASKBAR_HEIGHT_NOTE, &note);
 }
 
-/// The size box's range for a bar at the top or bottom.
 const BAR_HEIGHTS: (i32, i32) = (8, 256);
-/// The widest side bar the box offers, a third of a 3840 px output: the desktop keeps a bar to a
-/// third of its own.
+/// A third of a 3840 px output: the desktop keeps a bar to a third of its own.
 const SIDE_WIDTH_MAX: i32 = 1280;
 
-/// The Taskbar page's window picture rate, greyed while nothing shows a live picture.
+/// Greyed while nothing shows a live picture.
 pub(super) const FPS_CONTROLS: [&str; 3] = ["fps_label", "previews_fps", "fps_units"];
 
-/// The desktops' names, apart by commas.
 pub const DESKTOP_NAMES: &str = "desktop_names";
 
 pub fn virtual_desktops(a: Area) -> Form {
@@ -362,7 +340,6 @@ pub fn virtual_desktops(a: Area) -> Form {
         64,
         &tr!("pages-desktop-use-virtual-desktops"),
     ));
-    // Indented under the check box they depend on: `ix` is the box's x, and each item starts at its label's column.
     let ix = GX;
     let mut indented = Vec::new();
     indented.extend(spin(
@@ -439,13 +416,6 @@ pub fn virtual_desktops(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The edge the bar sits on, its height ([`follow_bar_size`]: a side bar's width) and how
-/// windows become task buttons, the notes that the page follows the interface and on the bar's
-/// height at the text size, then one check box per optional part of the taskbar (Customize...
-/// beside the idle icons' row, which stays put on a wide page, and the per-monitor buttons
-/// indented under all displays) with the calendar events' note ([`show_events`]), auto-hide
-/// with its three triggers indented under it, the live window pictures and their rate, and the
-/// Start button's logo and glow.
 pub fn taskbar(a: Area) -> Form {
     let under = a.under_min();
     let mut items = vec![
@@ -609,7 +579,6 @@ pub fn taskbar(a: Area) -> Form {
         &tr!("pages-desktop-refresh-rate"),
         (1, PREVIEW_FPS_MAX as i32),
     );
-    // Under the check, 18 px in: the units' width gives that back to stay on the page.
     let fps_units = Item::label_at(
         "fps_units",
         X + 170,
@@ -649,13 +618,12 @@ pub fn taskbar(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The glow note's left edge, less the slider's width.
 const GLOW_NOTE_X: i32 = 122;
 
-/// The Start button glow's rows, greyed outside Glass.
+/// Greyed outside Glass.
 pub(super) const GLOW_CONTROLS: [&str; 2] = ["orb_glow_label", "glass_orb_glow"];
 
-/// The auto-hide triggers' check boxes, indented under "Auto-hide the taskbar" and greyed while it is off.
+/// Greyed while auto-hide is off.
 pub(super) const REVEAL_CONTROLS: [&str; 3] = [
     "taskbar_reveal_on_edge",
     "taskbar_reveal_on_keys",
@@ -667,17 +635,12 @@ pub const CONTENTS: &str = "launcher_contents";
 pub const CONTENTS_NOTE: &str = "launcher_contents_note";
 pub const EVENTS_NOTE: &str = "taskbar_events_note";
 const EVENTS_CHECK: &str = "taskbar_calendar_events";
-/// The events note's left edge, right of its check box's label.
 const EVENTS_NOTE_X: i32 = 160;
 pub const FLIP_NOTE: &str = "flip_note";
 pub const OVERVIEW_NOTE: &str = "overview_note";
-/// The most rows the search note takes.
 const SEARCH_LINES: usize = 3;
 
-/// The Search page: the Search group's note naming the launcher's keys, its checks for files
-/// and folders, open windows and contents with the content note under the last, then the Program
-/// Results list ([`crate::providerpage`]), which takes the extra height. [`super::show_keys`]
-/// fills the first note, [`show_contents`] the second.
+/// [`super::show_keys`] fills the first note, [`show_contents`] the second.
 pub fn search(a: Area) -> Form {
     let programs_y = 228;
     let list_y = programs_y + 22 + 2 * LINE_H + 4;
@@ -753,8 +716,7 @@ pub fn search(a: Area) -> Form {
     ])
 }
 
-/// The content search note: what turning the check on starts, or greyed with the check while
-/// localsearch is not installed; blank until `installed` is read.
+/// Blank until `installed` is read.
 pub fn show_contents(page: &mut Form, installed: Option<bool>) {
     let note = match installed {
         None => "",
@@ -775,8 +737,6 @@ pub fn show_contents(page: &mut Form, installed: Option<bool>) {
     follow_contents(page, files);
 }
 
-/// Greys the content search check while file search is off or the note says localsearch is
-/// missing.
 pub(super) fn follow_contents(page: &mut Form, files: bool) {
     let missing = matches!(
         page.item(CONTENTS_NOTE).map(|i| &i.control),
@@ -785,8 +745,7 @@ pub(super) fn follow_contents(page: &mut Form, files: bool) {
     page.set_enabled(CONTENTS, files && !missing);
 }
 
-/// The calendar events' note right of its check box: what to install, greyed with the check box,
-/// while evolution-data-server is not installed; blank otherwise.
+/// Blank while evolution-data-server is installed.
 pub fn show_events(page: &mut Form, installed: Option<bool>) {
     let note = match installed {
         Some(false) => &tr!("pages-desktop-install-evolution-data-server"),
@@ -797,8 +756,7 @@ pub fn show_events(page: &mut Form, installed: Option<bool>) {
     page.set_enabled(EVENTS_CHECK, installed != Some(false));
 }
 
-/// The Search note and its shorter wording: the keys bound to the launcher, what it finds, and
-/// that the Start menu's search follows the checks, which the shorter wording drops.
+/// Also the shorter wording, which leaves out that the Start menu's search follows the checks.
 pub fn search_note(binds: &[Shortcut]) -> (String, Option<String>) {
     let finds = tr!("pages-desktop-finds-installed-programs-as-you-type");
     let start = tr!("pages-desktop-the-start-menus-search-box-follows");
@@ -815,13 +773,11 @@ pub fn search_note(binds: &[Shortcut]) -> (String, Option<String>) {
     (note, Some(opens))
 }
 
-/// The 3D switcher check's note: the keys bound to it, and that it runs under Glass alone.
 pub fn flip_note(binds: &[Shortcut]) -> String {
     let keys = keys_for(binds, "flip").unwrap_or_else(|| tr!("pages-desktop-no-key"));
     tr!("pages-desktop-flip-note", keys = keys)
 }
 
-/// The Window Overview note, naming the keys bound to the overview.
 pub fn overview_note(binds: &[Shortcut]) -> String {
     keys_for(binds, "overview").map_or_else(
         || tr!("pages-desktop-every-window-of-this-desktop-side"),
@@ -829,9 +785,7 @@ pub fn overview_note(binds: &[Shortcut]) -> String {
     )
 }
 
-/// The Window Switcher page: what Alt+Tab shows and how large its pictures
-/// are, the desktop entry and peek with it, the 3D switcher, and the window
-/// overview's hot corner under it. [`super::show_keys`] fills the notes.
+/// [`super::show_keys`] fills the notes.
 pub fn switcher(a: Area) -> Form {
     Form::new(vec![
         group(

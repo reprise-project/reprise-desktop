@@ -1,12 +1,9 @@
-//! A drag dropped on a terminal window types into its open tab, as a paste: files as their
-//! paths and web links as their address, both shell-quoted and each followed by a space; text
-//! as it came.
+//! A drop types into the open tab as a paste: files and links shell-quoted, each followed by a
+//! space, text as it came.
 
 use repriseapp::{Accept, DragAction, DropKind, Dropped, Event, Offered, Reply, Uri};
 use reprisekit::textedit::paths_line;
 
-/// What a drag offering `o` is read as: a file manager's or browser's URI list keeps its files
-/// and links apart; anything else with text is its text.
 fn kind_for(o: Offered) -> Option<DropKind> {
     if o.files || o.link {
         Some(DropKind::Uris)
@@ -17,7 +14,6 @@ fn kind_for(o: Offered) -> Option<DropKind> {
     }
 }
 
-/// The answer to a drag entering the window.
 pub(crate) fn enter(ev: &Event) -> Option<Accept> {
     let Event::DragEnter {
         offered, source, ..
@@ -28,7 +24,6 @@ pub(crate) fn enter(ev: &Event) -> Option<Accept> {
     kind_for(*offered).map(|k| repriseapp::fielddrop::accept_as(k, *source))
 }
 
-/// The text a drop of `data` types.
 pub(crate) fn typed(data: &Dropped) -> String {
     let words = |items: Vec<String>| items.into_iter().map(|w| w + " ").collect();
     match data {

@@ -1,5 +1,4 @@
-//! `$XDG_CONFIG_HOME/reprise/notepad.toml`: the font Format > Font picks, Word Wrap, the
-//! status bar and File > Page Setup's paper, margins, header and footer.
+//! `$XDG_CONFIG_HOME/reprise/notepad.toml`.
 
 use reprisekit::controls::fontdlg::Style;
 use reprisekit::controls::pagesetup::{PAPERS, PageSetup};
@@ -49,8 +48,8 @@ impl Settings {
     }
 }
 
-/// `[page]` read value by value: one that is missing, of the wrong type or out of range reads as
-/// the locale's, so a bad page costs only itself.
+/// A `[page]` value that is missing, of the wrong type or out of range reads as the locale's, so a
+/// bad page costs only itself.
 fn lenient_page<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PageSetup>, D::Error> {
     Ok(Some(page_from(&toml::Value::deserialize(d)?)))
 }
@@ -99,7 +98,7 @@ pub(crate) fn path() -> Option<PathBuf> {
     )
 }
 
-/// The settings at `path`; the defaults where it is missing or does not read.
+/// The defaults where the file is missing or does not read.
 pub(crate) fn load(path: &Path) -> Settings {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Settings::default();

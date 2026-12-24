@@ -2,7 +2,7 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 
-/// logind's answer to a manager `Can*` method: "yes", "no", "challenge" or "na"; None when the system bus or logind does not answer. Blocks for up to `TIMEOUT`.
+/// "yes", "no", "challenge" or "na"; None when logind does not answer. Blocks for up to `TIMEOUT`.
 pub fn can(method: &str) -> Option<String> {
     zbus::block_on(ask(method))
         .map_err(|e| log::warn!("logind {method} unanswered: {e}"))

@@ -25,9 +25,8 @@ const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const FIELD_H: i32 = 20;
 const ROW_Y: [i32; 2] = [112, 140];
 const LABEL_DY: i32 = 4;
-/// The Remember row's gap under the confirmation field.
 const REMEMBER_DY: i32 = 7;
-/// The status line between Remember and the buttons, which says why the keys were cleared.
+/// Says why the keys were cleared.
 const STATUS_Y: i32 = 186;
 const HIDDEN_STATUS_Y: i32 = 174;
 
@@ -35,7 +34,7 @@ const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// The hidden-network dialog: the name and security rows above the two key rows.
+/// Two rows, name and security, come above the key rows.
 pub const HIDDEN_CLIENT: (i32, i32) = (CLIENT.0, 224);
 const HIDDEN_ROW_Y: [i32; 4] = [48, 76, 104, 132];
 const HIDDEN_SECURITY_COUNT: usize = 4;
@@ -54,10 +53,10 @@ const HIDDEN_KINDS: [Security; 4] = [
     Security::Sae,
     Security::Enterprise,
 ];
-/// The longest SSID in bytes, 802.11's limit.
+/// 802.11's limit, in bytes.
 const SSID_MAX: usize = 32;
 
-/// Whether `key` joins a network of `security`, a WEP one of `wep-key-type` `wep_kind`.
+/// `wep_kind` is a `wep-key-type`.
 fn key_ok(key: &str, security: Security, wep_kind: u32) -> bool {
     match security {
         Security::Sae => rules::sae_valid(key),
@@ -77,10 +76,8 @@ pub enum Outcome {
     Cancel,
 }
 
-/// The key dialog for a network in the list, or for a hidden one (`hidden`), which adds the
-/// network's name and a choice of security above the key rows.
+/// With `hidden`, the network's name and a choice of security come above the key rows.
 pub struct KeyDialog {
-    /// The radio it was raised for, which its key dials on.
     pub device: String,
     ssid: Ssid,
     pub ap: String,
@@ -138,9 +135,8 @@ impl KeyDialog {
         }
     }
 
-    /// The prompt for a network whose saved profile isn't this user's alone (`shared`): its flags
-    /// are every user's, so Remember stays greyed, checked as the profile keeps the key
-    /// (`remembered`).
+    /// A profile that isn't this user's alone (`shared`) has every user's flags, so Remember stays
+    /// greyed, checked as the profile keeps the key (`remembered`).
     pub fn shared(mut self, shared: bool, remembered: bool) -> KeyDialog {
         self.shared = shared;
         if shared {
@@ -156,7 +152,7 @@ impl KeyDialog {
         self
     }
 
-    /// The dialog for a network that is in no scan, joined through no access point ("/").
+    /// For a network in no scan, joined through no access point ("/").
     pub fn hidden(device: &str) -> KeyDialog {
         let label = |id, i: usize, text: &str| {
             Item::label_at(id, LABEL_X, HIDDEN_ROW_Y[i] + LABEL_DY, LABEL_W, text)
@@ -225,7 +221,7 @@ impl KeyDialog {
         if self.hidden { HIDDEN_CLIENT } else { CLIENT }
     }
 
-    /// The network to join: the one picked, or the name typed for a hidden one.
+    /// The one picked, or the name typed for a hidden one.
     pub fn ssid(&self) -> Ssid {
         if self.hidden {
             Ssid(self.field("ssid").as_bytes().to_vec())
@@ -298,8 +294,8 @@ impl KeyDialog {
         }
     }
 
-    /// Whether Remember this key is checked; off, the join saves the key NOT_SAVED and the
-    /// secret agent asks for it at each connect, the first included.
+    /// Off, the join saves the key NOT_SAVED and the secret agent asks for it at each connect, the
+    /// first included.
     pub fn remembered(&self) -> bool {
         self.form.checked("remember") == Some(true)
     }
@@ -352,7 +348,6 @@ impl KeyDialog {
     }
 }
 
-// Wipes both key fields however the dialog closes.
 impl Drop for KeyDialog {
     fn drop(&mut self) {
         self.wipe();
@@ -374,8 +369,8 @@ fn armed(items: Vec<Item>) -> Form {
     form
 }
 
-/// Whether `ev` is the first submit after keys an armed form dropped ([`Form::take_retype`]); the
-/// form's status line then says `why`, and the next change clears it.
+/// The first submit after keys an armed form dropped ([`Form::take_retype`]): the status line says
+/// `why` until the next change.
 fn too_early(form: &mut Form, ev: &form::Event, why: impl FnOnce() -> String) -> bool {
     if form.take_retype() {
         form.set_lines("status", &[why()]);
@@ -387,7 +382,6 @@ fn too_early(form: &mut Form, ev: &form::Event, why: impl FnOnce() -> String) ->
     false
 }
 
-/// The status line at `y`, `w` wide, which says why the secrets were cleared.
 fn status(y: i32, w: i32) -> Item {
     Item::lines("status", Rect::new(MARGIN, y, w, LINE_H), &[]).live()
 }
@@ -404,7 +398,6 @@ fn field(id: &'static str, y: i32) -> Item {
     )
 }
 
-/// Remember this key, checked, under the confirmation field at `confirm_y`.
 fn remember(confirm_y: i32) -> Item {
     Item::check(
         "remember",
@@ -436,7 +429,6 @@ mod tests {
         KeyDialog::new("/dev/1", &"Neighbour".into(), "/ap/5", Security::Psk)
     }
 
-    /// The dialog fits its text under every interface and text size.
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -445,8 +437,6 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// Type `s` into the field called `id`, as the form's own key
-    /// handling would.
     fn type_into(d: &mut KeyDialog, id: &str, s: &str) {
         d.form.focus_id(id);
         for ch in s.chars() {

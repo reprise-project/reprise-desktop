@@ -1,10 +1,5 @@
-//! An account's Properties: a sheet with four tabs (General, Picture, Password, Fingerprints).
-//! On your own account Password asks for the current password first, unless it has none. Apply
-//! and OK hand the host a list of [`Op`]s for what changed; the sheet is a pure model and the
-//! host loads pictures, opens the file dialog and runs the calls. Password ends with the Remote Desktop password
-//! section the host hands [`Props::show_remote`], and Fingerprints shows what the host hands
-//! [`Props::show_fingers`]. General ends with the check box for logging on from another computer,
-//! which [`Props::show_log_on`] lights.
+//! An account's Properties, a pure model: Apply and OK hand the host the [`Op`]s for what changed,
+//! and the host loads pictures, opens the file dialog and runs the calls.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -59,11 +54,9 @@ const AT_LOGIN: &str = "at_login";
 const FACE_PX: u32 = 48;
 pub use userpicture::PREVIEW_PX;
 
-/// Why the box alone is refused on an account with no password.
 pub fn no_password() -> String {
     tr!("props-no-password")
 }
-/// Why the box alone is refused on an account that may have none until its next login.
 pub fn maybe_no_password() -> String {
     tr!("props-may-have-no-password")
 }
@@ -72,7 +65,6 @@ const X: i32 = 16;
 const FIELD_X: i32 = 150;
 const FIELD_W: i32 = 232;
 const FIELD_H: i32 = 21;
-/// The Remote Desktop password section's top on the Password page.
 const REMOTE_Y: i32 = 184;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,9 +76,7 @@ pub enum Outcome {
     /// Something typed cannot be applied; the host shows why.
     Refuse(String),
     Browse,
-    /// The Remote Desktop password section asked for `Action`'s dialog.
     RemotePassword(Action),
-    /// The Fingerprints page asked for an add or a delete.
     Fingers(fingerprints::Action),
     Close,
 }
@@ -94,17 +84,14 @@ pub enum Outcome {
 pub struct Props {
     pub sheet: PropSheet,
     pub user: User,
-    /// Whether this is the only administrator, who cannot be made
-    /// standard.
+    /// The only administrator cannot be made standard.
     last_admin: bool,
     /// A picture picked and not yet applied.
     picture: Option<Source>,
     /// The text size the pictures were made for.
     units: TextUnits,
-    /// The Remote Desktop password section on Password; `None` hides it.
     remote: Option<Section>,
     fingers: fingerprints::Section,
-    /// A change is under way: Apply and OK grey until it lands.
     busy: bool,
     /// The user is no administrator, so AccountsService asks for an administrator's password.
     standard: bool,
@@ -187,8 +174,7 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
     Form::new(items)
 }
 
-/// What the box that switches `user` off says: ticked for a password that is only locked, it must
-/// not tell that nobody can log on.
+/// Ticked for a password that is only locked, the box must not say that nobody can log on.
 fn off_label(user: &User) -> String {
     match user.off && !user.expired {
         true => tr!("props-locked"),
@@ -196,7 +182,6 @@ fn off_label(user: &User) -> String {
     }
 }
 
-/// Whether the helper switches `user` off or on.
 fn may_switch(user: &User, last_admin: bool) -> bool {
     !user.you && !last_admin && helper::takes(user.uid, &user.login)
 }
@@ -204,7 +189,6 @@ fn may_switch(user: &User, last_admin: bool) -> bool {
 /// The longest group name `groupadd` takes; a longer one in the settings is cut to it.
 const GROUP_CHARS: usize = 32;
 
-/// Whether the helper changes who `user` may log on as from another computer.
 fn may_log_on(user: &User, log_on: &LogOn) -> bool {
     user.remote.is_some() && log_on.settable() && helper::takes(user.uid, &user.login)
 }
@@ -247,8 +231,7 @@ fn password_page(user: &User, remote: Option<&Section>) -> Form {
     page
 }
 
-/// Your account without a password has no current one to type: the field greys where it
-/// stands, empty and out of the focus.
+/// Your account without a password has no current one to type, so the field greys.
 fn follow_mode(page: &mut Form, user: &User) {
     let current = !(user.you && user.password_mode == PasswordMode::Empty);
     let focused = page.focus() == page.index_of(CURRENT);
@@ -316,8 +299,7 @@ fn wipe(form: &mut Form, id: &str) {
 }
 
 impl Props {
-    /// The sheet for `user` with text grown by `u`. `face` is its picture at [`PREVIEW_PX`]
-    /// grown by `u`; `last_admin` greys Standard on the only administrator.
+    /// `face` is the account's picture at [`PREVIEW_PX`] grown by `u`.
     pub fn new(user: User, face: Canvas, last_admin: bool, u: TextUnits) -> Props {
         let small = face_of(&face, u);
         let fingers = fingerprints::section(&fingerprints::Facts {
@@ -346,7 +328,6 @@ impl Props {
         p
     }
 
-    /// Apply carries the administrator shield unless the user is an `admin`.
     pub fn shield_apply(&mut self, admin: bool) {
         self.standard = !admin;
         self.sync();
@@ -357,8 +338,7 @@ impl Props {
         self.units.px(PREVIEW_PX)
     }
 
-    /// The text size changed to `u`: the pictures are made again at their grown sizes, the
-    /// picked one from its source, else the account's own from `face` at the px it is given.
+    /// Makes the pictures again: the picked one from its source, else the account's from `face`.
     pub fn regrow(&mut self, u: TextUnits, face: impl FnOnce(&User, u32) -> Canvas) {
         self.units = u;
         let px = self.preview_px();
@@ -417,9 +397,8 @@ impl Props {
             || self.password_typed()
     }
 
-    /// Apply and OK follow the change and the busy state. Apply is shielded for a Standard
-    /// account on another account's sheet, and on their own while the account type or the remote
-    /// log on changes: the rest of their own sheet needs no administrator.
+    /// Apply is shielded for a Standard account on another's sheet, and on their own only while
+    /// the account type or the remote log on changes: the rest needs no administrator.
     fn sync(&mut self) {
         let dirty = self.dirty();
         self.sheet.set_apply_enabled(dirty && !self.busy);
@@ -445,8 +424,7 @@ impl Props {
             && self.password_typed()
     }
 
-    /// The account's password mode as it is now; the Password page turns to it, keeping what
-    /// is typed.
+    /// The Password page turns to `mode`, keeping what is typed.
     pub fn set_password_mode(&mut self, mode: PasswordMode) {
         if self.user.password_mode != mode {
             self.user.password_mode = mode;
@@ -455,7 +433,6 @@ impl Props {
         }
     }
 
-    /// The account was switched off or on, or it is known to have `expired` now.
     pub fn set_off(&mut self, off: bool, expired: bool) {
         if (self.user.off, self.user.expired) != (off, expired) {
             let page = &mut self.sheet.pages[TAB_GENERAL];
@@ -469,8 +446,7 @@ impl Props {
         }
     }
 
-    /// Build the Password page again for the account and the Remote Desktop password section,
-    /// keeping what is typed on it.
+    /// Keeps what is typed on the page.
     fn rebuild_password(&mut self) {
         let mut page = password_page(&self.user, self.remote.as_ref());
         page.carry(&self.sheet.pages[TAB_PASSWORD]);
@@ -481,8 +457,7 @@ impl Props {
         self.sheet.set_page(TAB_PASSWORD, page);
     }
 
-    /// The calls for what changed, or why it cannot be applied.
-    /// `picture_file` saves a picked picture for AccountsService.
+    /// Err is why the change cannot be applied. `picture_file` saves a picked picture.
     pub fn ops(
         &self,
         picture_file: impl FnOnce(&Source) -> Result<PathBuf, String>,
@@ -672,20 +647,17 @@ impl Props {
         self.sync();
     }
 
-    /// The account's own picture is stock picture `p`: it is picked in the Picture tab's grid.
     pub fn pick_stock(&mut self, p: Option<userpic::Picture>) {
         userpicture::select(&mut self.sheet.pages[TAB_PICTURE], p);
     }
 
-    /// Browse... came back with a picture file, `preview` its square at
-    /// [`Props::preview_px`]. The stock pick, if any, is let go.
+    /// `preview` is the picture's square at [`Props::preview_px`].
     pub fn browsed(&mut self, path: PathBuf, preview: Canvas) {
         userpicture::select(&mut self.sheet.pages[TAB_PICTURE], None);
         self.show_picture(Source::File(path), preview);
     }
 
-    /// The host carried the change out and read `user` back: the new
-    /// baseline. The password fields empty.
+    /// `user` as read back after a change is the new baseline. The password fields empty.
     pub fn applied(&mut self, user: User) {
         let last_admin = self.last_admin;
         let shown = |u: &User| (u.password_mode, u.off, u.expired);
@@ -710,8 +682,7 @@ impl Props {
         self.sync();
     }
 
-    /// A failed Apply leaves the edits pending, but never a typed
-    /// password.
+    /// A failed Apply leaves the edits pending, but never a typed password.
     pub fn unapplied(&mut self) {
         self.wipe_passwords();
         self.sync();
@@ -725,8 +696,7 @@ impl Props {
         page.set_check(AT_LOGIN, false);
     }
 
-    /// `last` makes this the only administrator: Standard greys, and a pick of it goes back
-    /// to Administrator.
+    /// Standard greys, and a pick of it goes back to Administrator.
     pub fn set_last_admin(&mut self, last: bool) {
         self.last_admin = last;
         let page = &mut self.sheet.pages[TAB_GENERAL];
@@ -740,8 +710,7 @@ impl Props {
         self.sync();
     }
 
-    /// Show `remote` as the Password page's Remote Desktop password section, keeping what is
-    /// typed on the page. True when it changed.
+    /// Keeps what is typed on the page. True when it changed.
     pub fn show_remote(&mut self, remote: Option<Section>) -> bool {
         if self.remote == remote {
             return false;
@@ -752,8 +721,6 @@ impl Props {
         true
     }
 
-    /// `log_on` lights the check box for logging on from another computer, or greys it as the
-    /// account stands, and says so under it.
     pub fn show_log_on(&mut self, log_on: &LogOn) {
         let lit = may_log_on(&self.user, log_on);
         let page = &mut self.sheet.pages[TAB_GENERAL];
@@ -765,8 +732,7 @@ impl Props {
         self.sync();
     }
 
-    /// Show `s` on the Fingerprints page, keeping the row picked and the focus. True when it
-    /// changed.
+    /// Keeps the row picked and the focus. True when it changed.
     pub fn show_fingers(&mut self, s: fingerprints::Section) -> bool {
         if self.fingers == s {
             return false;
@@ -796,7 +762,6 @@ impl Props {
         true
     }
 
-    /// The fingers the Fingerprints page lists.
     pub fn fingers(&self) -> &[Finger] {
         &self.fingers.fingers
     }
@@ -807,7 +772,6 @@ impl Props {
     }
 }
 
-/// General's picture: `preview` at [`FACE_PX`] grown by `u`.
 fn face_of(preview: &Canvas, u: TextUnits) -> Canvas {
     let px = u.px(FACE_PX);
     preview.resample_box(px, px)
@@ -825,7 +789,6 @@ mod tests {
     use crate::acct::User;
     use reprisekit::controls::iconlist;
 
-    /// A picture for the sheet at [`PREVIEW_PX`].
     fn silhouette() -> Canvas {
         userpic::silhouette(PREVIEW_PX)
     }
@@ -1125,8 +1088,7 @@ mod tests {
         Ok(PathBuf::from("/run/user/1000/reprise-accounts/p.png"))
     }
 
-    /// The tallest Remote Desktop password section for `u`: yours with a password, outside
-    /// a long-named group, and another account's note.
+    /// Yours with a password, outside a long-named group, and another account's note.
     fn tallest_remote(u: &User) -> Option<Section> {
         use reprisekit::controls::remotepassword::{Access, Answer, Facts, Manager};
         remotepassword::section(&Facts {
@@ -1137,7 +1099,6 @@ mod tests {
         })
     }
 
-    /// The Fingerprints page at its tallest: every finger listed, with a note.
     fn tallest_fingers(u: &User) -> fingerprints::Section {
         fingerprints::section(&fingerprints::Facts {
             reader: fingerprints::Reader::Found {
@@ -1149,9 +1110,6 @@ mod tests {
         })
     }
 
-    /// Every page fits its text under every interface and text size, for your account and
-    /// for another one, with the Remote Desktop password section and Fingerprints at their
-    /// tallest.
     #[test]
     fn every_page_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -1233,7 +1191,6 @@ mod tests {
         }
     }
 
-    /// At 200% text General's picture is 96 px in a 100 px well; back at 100% it is 48 px.
     #[test]
     fn at_200_percent_generals_picture_doubles() {
         use reprisekit::theme::Theme;
@@ -1249,9 +1206,6 @@ mod tests {
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (48, 48));
     }
 
-    /// At 200% text the Picture page's preview is 192 px in a 196 px well with Browse... 28 px
-    /// under it, and the stock grid's cells double so its eight 96 px pictures fill its four
-    /// columns and two rows. Back at 100% the pictures are 96 and 48 px again.
     #[test]
     fn at_200_percent_the_picture_page_grows_its_pictures() {
         use reprisekit::controls::metrics::ControlMetrics;

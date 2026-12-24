@@ -126,7 +126,6 @@ fn start_on(w: u32, vt: u16) -> Vec<Effect> {
     start_in(w, vt, None)
 }
 
-/// Worker `w`'s start on `vt` from a greeter last greeted in `interface`.
 fn start_in(w: u32, vt: u16, interface: Option<Interface>) -> Vec<Effect> {
     vec![
         Effect::ToWorker {
@@ -232,7 +231,6 @@ impl Run {
         Run::up(LoginConfig::default(), Remembered::default())
     }
 
-    /// Like `booted`, with `config` and `remembered`.
     fn up(config: LoginConfig, remembered: Remembered) -> Run {
         let mut run = Run::new(config, remembered);
         assert_eq!(run.recover(vec![]), vec![]);
@@ -253,7 +251,6 @@ impl Run {
         run
     }
 
-    /// Recovers `found` with c1 on screen.
     pub(super) fn recover(&mut self, found: Vec<LogindSession>) -> Vec<Effect> {
         self.d.recover(found, Some("c1"))
     }
@@ -346,7 +343,6 @@ impl Run {
         self.on(Input::WorkerExited(WorkerId(w)))
     }
 
-    /// A request from session `id` while it is on screen.
     pub(super) fn session(&mut self, id: &str, request: SessionRequest) -> Vec<Effect> {
         self.on(Input::Session {
             id: id.into(),
@@ -362,7 +358,6 @@ impl Run {
         })
     }
 
-    /// seat0 shows session `id` on VT `vt`, and the console is on that VT.
     pub(super) fn shows(&mut self, id: &str, vt: u16) {
         self.world.active_vt = vt;
         let input = Input::SeatShows { id: id.into(), vt };
@@ -387,7 +382,6 @@ impl Run {
         }
     }
 
-    /// Logs `user` in through worker `w` from the greeter and its session `id` starts on `vt`.
     pub(super) fn log_in(&mut self, w: u32, user: &str, uid: u32, id: &str, vt: u16) {
         assert_eq!(self.greeter(create(user)), spawn(w, Mode::Login, user));
         assert_eq!(
@@ -1086,7 +1080,6 @@ fn a_wrong_password_reports_an_auth_error_and_the_greeter_can_retry() {
     assert_eq!(run.greeter(create("anna")), spawn(3, Mode::Login, "anna"));
 }
 
-/// Worker `w`'s login of `user` with a wrong password, to its exit.
 fn fail_login(run: &mut Run, w: u32, user: &str) {
     assert_eq!(run.greeter(create(user)), spawn(w, Mode::Login, user));
     run.worker(w, secret("Password:"));

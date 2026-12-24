@@ -5,7 +5,6 @@ use repriselogin::Interface;
 use repriselogin::greeter::Note;
 use repriselogin::machine::ShownOutput;
 
-/// A user session started by reprise-login, or found in logind after a restart.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionEntry {
     /// The logind session id.
@@ -29,7 +28,6 @@ pub struct Sessions {
     entries: Vec<SessionEntry>,
 }
 
-/// Where a login for a user goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Route {
     Start,
@@ -37,7 +35,6 @@ pub enum Route {
 }
 
 impl Sessions {
-    /// Adds `entry`, replacing any entry with the same id, user or uid.
     pub fn insert(&mut self, entry: SessionEntry) {
         (self.entries).retain(|e| e.id != entry.id && e.user != entry.user && e.uid != entry.uid);
         self.entries.push(entry);
@@ -94,8 +91,7 @@ impl Sessions {
         }
     }
 
-    /// The login screen's note for each user, keyed by user name; `remote` says whether a
-    /// uid's session has remote clients, which outranks `locked` on a session id.
+    /// Keyed by user name. A uid's remote clients (`remote`) outrank `locked` on its session id.
     pub fn notes(
         &self,
         remote: impl Fn(u32) -> bool,

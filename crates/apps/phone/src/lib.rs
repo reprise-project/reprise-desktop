@@ -1,6 +1,5 @@
-//! reprise-phone: the phone icon for the devices KDE Connect reaches. No window; the process is
-//! autostarted for the session where kdeconnectd is installed, and its icon shows only while
-//! kdeconnectd runs.
+//! reprise-phone: the tray icon for the devices KDE Connect reaches. No window; autostarted where
+//! kdeconnectd is installed, its icon shows only while that runs.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -32,7 +31,7 @@ struct PhoneApp {
     tray: Option<reprisetray::TrayHandle>,
     msgs: Option<Receiver<reprisetray::Msg>>,
     lists: Option<Receiver<Option<Vec<Device>>>>,
-    /// The balloons of the sends that ended, as their threads post them.
+    /// Posted by the sends' threads as they end.
     sends: Option<(Poster<Balloon>, Receiver<Balloon>)>,
     /// None while kdeconnectd is not on the bus.
     devices: Option<Vec<Device>>,
@@ -77,8 +76,8 @@ impl PhoneApp {
         }
     }
 
-    /// KDE Connect's window, presented with the token the click left. Joining its app scope waits
-    /// on the session bus, so the start runs on a thread.
+    /// Uses the token the click left. Joining the app scope waits on the session bus, so the start
+    /// runs on a thread.
     fn open_settings(&self) {
         let token = self.tray.as_ref().and_then(|t| t.take_activation_token());
         let spawned = std::thread::Builder::new()
@@ -126,8 +125,8 @@ impl PhoneApp {
     }
 }
 
-/// Sends the files picked in an Open dialog to KDE Connect's device `id`, called `name`, and
-/// returns the balloon that says how it went; None when the dialog was cancelled.
+/// Shows an Open dialog and sends its files to device `id`. Returns the balloon that says how it
+/// went; None when the dialog was cancelled.
 fn send(bus: zbus::Result<zbus::Connection>, id: &str, name: &str) -> Option<Balloon> {
     let title = reprisekit::tr!("send-title", name = name);
     let accept = reprisekit::tr!("send-accept");
@@ -150,7 +149,7 @@ fn send(bus: zbus::Result<zbus::Connection>, id: &str, name: &str) -> Option<Bal
     Some(reprisefs::sendto::phone_balloon(name, &urls, sent.is_ok()))
 }
 
-/// Runs `call` on the session bus on a thread of its own, logging its failure.
+/// On a thread of its own; a failure is logged.
 fn on_bus(
     what: &'static str,
     call: impl FnOnce(&zbus::Connection) -> zbus::Result<()> + Send + 'static,
@@ -217,7 +216,6 @@ impl repriseapp::Extended for PhoneApp {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::applet_main(&args, |_| PhoneApp::default());
 }

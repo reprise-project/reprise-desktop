@@ -175,11 +175,9 @@ impl Bus {
     }
 }
 
-/// `call` once more when the service quit under it. cups-pk-helper exits 30 s after
-/// its last request, counted through a password prompt, so a call queued behind
-/// one can reach it as it goes: the bus answers NoReply, or the instance, its
-/// object already gone, UnknownMethod. The service is bus-activated, so a send
-/// after the old instance left starts a new one.
+/// `call` once more when the service quit under it. cups-pk-helper exits 30 s after its last
+/// request, counted through a password prompt, so a call queued behind one can reach it as it goes.
+/// A send after that starts a new instance.
 fn send_with(
     method: &str,
     call: impl FnMut() -> zbus::Result<String>,

@@ -1,6 +1,4 @@
-//! `Place`: everywhere Explorer's address bar and tree can point. `Folder` is any
-//! real directory; the others are the shell's special places, of which `Computer`
-//! and `Network` have no backing directory.
+//! Everywhere Explorer's address bar and tree can point.
 
 use crate::mediaprobe::{MediaProbes, SongKey, picture_key, song_key};
 use crate::space::Spaces;
@@ -33,16 +31,14 @@ pub enum Place {
     /// by [`reprisefs::archive`]. Its items' paths are the archive's path joined with theirs, so
     /// a file operation a guard misses fails on the archive, a file, as a folder.
     Archive(PathBuf, PathBuf),
-    /// A phone or camera not mounted, by its gio address and the name Computer lists it under: its
-    /// Folders node, which mounts on opening. It has no folder until then. It is equal and hashes
-    /// by its address alone, so a renamed device keeps its node.
+    /// A phone or camera not mounted, by its gio address and the name Computer lists it under. It
+    /// is equal and hashes by its address alone, so a renamed device keeps its node.
     Device {
         uri: String,
         name: DeviceName,
     },
 }
 
-/// A [`Place::Device`]'s name, which equality and hashing pass over.
 #[derive(Clone, Debug)]
 pub struct DeviceName(pub String);
 
@@ -115,7 +111,7 @@ fn read_user_dirs() -> (reprisefs::places::UserDirs, crate::pane::Roots) {
 static FALLBACK_DIRS: std::sync::LazyLock<reprisefs::places::UserDirs> =
     std::sync::LazyLock::new(reprisefs::places::UserDirs::default);
 
-/// `user-dirs.dirs` ([`HomeRead`]); every folder is at its fallback until the read lands.
+/// Every folder is at its fallback until the read lands.
 pub(crate) fn user_dirs() -> &'static reprisefs::places::UserDirs {
     USER_DIRS
         .get(read_user_dirs)
@@ -127,8 +123,7 @@ pub(crate) fn shown(dir: &Path) -> String {
     user_dirs().shown(dir)
 }
 
-/// The Pictures and Music folders as listed and as resolved ([`crate::pane::Roots`]), read
-/// with [`user_dirs`]; until that read lands, the fallback's, unresolved.
+/// Until [`user_dirs`]' read lands, the fallback's, unresolved.
 pub(crate) fn roots() -> crate::pane::Roots {
     match USER_DIRS.get(read_user_dirs) {
         Some((_, roots)) => roots.clone(),
@@ -141,14 +136,13 @@ pub(crate) fn wake_on_home_reads(wake: &repriseapp::Waker) {
     let _ = HOME_WAKE.set(wake.clone());
 }
 
-/// Whether [`user_dirs`] holds the read rather than the fallback.
 pub(crate) fn user_dirs_landed() -> bool {
     USER_DIRS.landed()
 }
 
 static GLOBS: HomeRead<std::sync::Arc<reprisefs::apps::MimeDb>> = HomeRead::new();
 
-/// The shared-mime-info globs ([`HomeRead`]); until the read lands, those outside home.
+/// Until the read lands, those outside home.
 pub(crate) fn globs() -> std::sync::Arc<reprisefs::apps::MimeDb> {
     use reprisefs::apps::MimeDb;
     static OUTSIDE: std::sync::LazyLock<std::sync::Arc<MimeDb>> =
@@ -157,15 +151,13 @@ pub(crate) fn globs() -> std::sync::Arc<reprisefs::apps::MimeDb> {
     read.cloned().unwrap_or_else(|| OUTSIDE.clone())
 }
 
-/// Whether [`globs`] holds the read rather than the fallback.
 pub(crate) fn globs_landed() -> bool {
     GLOBS.landed()
 }
 
-/// The Templates folder's files, read on a worker of their own so a folder's listing never waits
-/// on them past [`repriseapp::listjob::WAIT`]: past it the listing lands with the last read. While
-/// a read has not answered no other starts, so a Templates folder that stopped answering holds one
-/// thread per process.
+/// Read on a worker of their own: past [`repriseapp::listjob::WAIT`] a folder's listing lands with
+/// the last read. While a read has not answered no other starts, so a Templates folder that stopped
+/// answering holds one thread per process.
 pub(crate) fn templates() -> Vec<reprisefs::templates::Template> {
     static WORKER: std::sync::LazyLock<reprisexdg::worker::Worker> =
         std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("templates"));
@@ -192,17 +184,15 @@ fn read_templates() -> Vec<reprisefs::templates::Template> {
         .unwrap_or_default()
 }
 
-/// The Desktop folder, `XDG_DESKTOP_DIR` else `~/Desktop` ([`user_dirs`]).
 fn desktop() -> Option<PathBuf> {
     user_dirs().dir("DESKTOP", "Desktop")
 }
 
-/// The Documents folder, `XDG_DOCUMENTS_DIR` else `~/Documents` ([`user_dirs`]).
 fn documents() -> Option<PathBuf> {
     user_dirs().dir("DOCUMENTS", "Documents")
 }
 
-/// `f` over the session's special folders; `None` without `$HOME`.
+/// `None` without `$HOME`.
 fn with_specials<T>(f: impl FnOnce(&Specials) -> T) -> Option<T> {
     let home = home()?;
     Some(f(&Specials {
@@ -232,7 +222,7 @@ fn named_address(p: &Path, shares: &[Share]) -> String {
     }
 }
 
-/// The folder typed text written as [`named_address`] writes it stands for.
+/// The inverse of [`named_address`].
 fn named_path(text: &str, shares: &[Share]) -> Option<PathBuf> {
     (shares.iter()).find_map(|s| match text.strip_prefix(s.name.as_str())? {
         "" => Some(s.path.clone()),
@@ -250,15 +240,14 @@ pub fn renamed_path(p: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
 }
 
 impl Place {
-    /// `p` compared exactly (nothing canonicalised) against `$HOME`, the Documents
-    /// and Desktop folders and the trash's `files/`.
+    /// Compared exactly: nothing is canonicalised.
     pub fn from_path(p: &Path) -> Place {
         with_specials(|at| Self::from_path_in(p, at))
             .unwrap_or_else(|| Place::of_row(p).unwrap_or_else(|| Place::Folder(p.to_path_buf())))
     }
 
-    /// `from_path` against explicit folders, so a test need not touch `$HOME`. A
-    /// Documents folder set to `$HOME` itself is Home; a Desktop row's path is its place.
+    /// Against explicit folders, so a test need not touch `$HOME`. A Documents folder set to
+    /// `$HOME` itself is Home.
     pub fn from_path_in(p: &Path, at: &Specials) -> Place {
         if let Some(place) = Place::of_row(p) {
             place
@@ -275,9 +264,8 @@ impl Place {
         }
     }
 
-    /// The place this one is after folder `from` was renamed or moved to `to`; None when it is
-    /// not `from` nor under it. The Documents folder renamed is a plain folder by its new name;
-    /// the Desktop and Home stay, as the tree is built on them.
+    /// None when it is not `from` nor under it. The Documents folder renamed is a plain folder by
+    /// its new name; the Desktop and Home stay, as the tree is built on them.
     pub fn renamed(&self, from: &Path, to: &Path) -> Option<Place> {
         match self {
             Place::Folder(p) => Some(Place::from_path(&renamed_path(p, from, to)?)),
@@ -289,8 +277,8 @@ impl Place {
         }
     }
 
-    /// The key a folder's own sort is kept under ([`crate::settings::Settings::sorts`]): its
-    /// path. None for the Recycle Bin and places without a folder.
+    /// The key in [`crate::settings::Settings::sorts`]: None for the Recycle Bin and places without
+    /// a folder.
     pub fn sort_key(&self) -> Option<String> {
         let path = self.path().filter(|_| *self != Place::RecycleBin)?;
         Some(path.to_string_lossy().into_owned())
@@ -307,7 +295,7 @@ impl Place {
         }
     }
 
-    /// The place's name; a mounted share's folder keeps gvfs's folder name ([`Place::title_in`]).
+    /// A mounted share's folder keeps gvfs's folder name ([`Place::title_in`]).
     pub fn title(&self) -> String {
         match self {
             Place::Folder(p) => match p.file_name() {
@@ -347,7 +335,6 @@ impl Place {
         }
     }
 
-    /// The Network place itself.
     pub fn network() -> Place {
         Place::Network(ROOT.to_string())
     }
@@ -366,7 +353,6 @@ impl Place {
         Some(PathBuf::from(format!("\0{name}")))
     }
 
-    /// The shell place a Desktop view row's `path` ([`Place::row_path`]) stands for.
     pub fn of_row(path: &Path) -> Option<Place> {
         if !path.as_os_str().as_encoded_bytes().starts_with(b"\0") {
             return None;
@@ -433,11 +419,10 @@ impl Place {
         }
     }
 
-    /// Where Up goes, given the mount points Computer lists. A drive's root (and
-    /// `/`) goes up to Computer, not the directory it is mounted in. Shell places go
-    /// up to the Desktop. A compressed folder opened from inside another goes up to where it lies in
-    /// that one; one whose holder is not known has no parent, as its copy's own folder is a cache
-    /// that empties itself.
+    /// Where Up goes, given the mount points Computer lists. A drive's root (and `/`) goes up to
+    /// Computer, not the directory it is mounted in. A compressed folder opened from inside another
+    /// goes up to where it lies in that one; one whose holder is not known has no parent, as its
+    /// copy's own folder is a cache that empties itself.
     pub fn parent_in(&self, mounts: &[PathBuf]) -> Option<Place> {
         match self {
             Place::Folder(p) if p == Path::new("/") || mounts.iter().any(|m| m == p) => {
@@ -505,8 +490,7 @@ impl Place {
         Some((file, inner.to_path_buf()))
     }
 
-    /// What the Details pane calls this place: a shell place is a system folder, including the
-    /// three that are real writable directories, and any folder of an archive a compressed one.
+    /// A shell place is a system folder, including the three that are real writable directories.
     pub fn folder_kind(&self) -> FolderKind {
         match self {
             Place::Folder(_) => FolderKind::File,
@@ -569,11 +553,9 @@ impl Place {
             .then(|| (Place::from_path(&expanded), Some(expanded)))
     }
 
-    /// The places from the Desktop down to `self`: the path the Folders tree walks to
-    /// reach it, given the mount points Computer lists. Each link is
-    /// [`Place::parent_in`], so the walk stops at the first mount root above the
-    /// place and hangs it off Computer. With `/` and `/home` mounted, `/home/u/x`
-    /// comes out as Desktop, Computer, `/home`, `/home/u`, `/home/u/x`.
+    /// The places from the Desktop down to `self`, which the Folders tree walks to reach it: with
+    /// `/` and `/home` mounted, `/home/u/x` comes out as Desktop, Computer, `/home`, `/home/u`,
+    /// `/home/u/x`.
     ///
     /// Capped at 64 links against a pathological parent chain.
     pub fn chain_in(&self, mounts: &[PathBuf]) -> Vec<Place> {
@@ -587,7 +569,6 @@ impl Place {
             .unwrap_or_else(|| self.chain_in(mounts))
     }
 
-    /// [`Place::crumb_chain_in`] against explicit folders.
     pub fn crumb_chain_with(&self, mounts: &[PathBuf], at: &Specials) -> Vec<Place> {
         self.chain_by(|c| c.crumb_parent_with(mounts, at))
     }
@@ -652,8 +633,7 @@ impl Place {
     }
 }
 
-/// The shell places under the Desktop, in the tree's order (the address drop's and the Desktop
-/// view's too), ahead of the Desktop folder's own items.
+/// In the order of the tree, the address drop and the Desktop view.
 pub fn desktop_places() -> [Place; 5] {
     [
         Place::Documents,
@@ -668,14 +648,13 @@ pub fn not_found_text(typed: &str) -> String {
     repriseapp::navrow::panel::not_found(typed)
 }
 
-/// A folder listing, or (for `Computer`) the three device groups: name and the
-/// index into `items` where it starts. Empty groups are left out.
+/// `groups` heads Computer's rows: a name and the index into `items` where it starts; empty ones
+/// are left out.
 pub struct Listed {
     pub items: Vec<Item>,
     pub groups: Vec<(String, usize)>,
     /// The drives behind Computer's rows, for Details, the status bar and the tree.
     pub drives: Vec<Drive>,
-    /// Why the place could not be read.
     pub error: Option<Unread>,
     /// The place is a compressed folder of a zip that files dropped, pasted or made in it go
     /// into: a zip of the user's that takes writes ([`reprisefs::zipwrite::takes_writes`]) and
@@ -712,12 +691,10 @@ impl Listed {
     }
 }
 
-/// Why a place could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unread {
     /// A folder or server that did not list (gone, unreachable): the view says so.
     Failed,
-    /// A folder this user may not open.
     Denied,
     /// A folder on a share whose server went away, which the view says in these words.
     Silent(String),
@@ -730,7 +707,6 @@ pub enum Unread {
 }
 
 impl Unread {
-    /// What Network says is not installed.
     pub fn missing_text(&self) -> Option<String> {
         match self {
             Unread::Missing(browse::Missing::Gvfs) => Some(tr!("network-needs-gvfs")),
@@ -748,9 +724,8 @@ pub fn drive_mounts(drives: &[Drive], shares: &[Share]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// A tree node's child folders: `listed`'s directories (a Desktop row as its place) minus any
-/// that is a drive's mount point (a drive shows once, under Computer), and the files `compressed`
-/// takes for compressed folders.
+/// `listed`'s directories (a Desktop row as its place) but drives' mount points, as a drive shows
+/// once, under Computer, and the files `compressed` takes for compressed folders.
 pub fn tree_subfolders(
     listed: &Listed,
     mounts: &[PathBuf],
@@ -771,8 +746,7 @@ pub fn tree_subfolders(
         .collect()
 }
 
-/// Computer's children in the Folders tree: the rows Computer's view lists, with its names and the
-/// drive kind whose icon each wears. Home is its drive-less row. An unmounted volume's node is its
+/// The rows Computer's view lists. Home is its drive-less row. An unmounted volume's node is its
 /// device and a phone or camera not mounted its [`Place::Device`], each of which mounts on opening.
 pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, Option<DriveKind>)> {
     (listed.items.iter())
@@ -791,7 +765,6 @@ pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, Option<Dri
         .collect()
 }
 
-/// The mounted share behind Computer's row `it`.
 pub fn row_share<'a>(shares: &'a [Share], it: &Item) -> Option<&'a Share> {
     (it.drive == Some(DriveKind::Network))
         .then(|| shares.iter().find(|s| s.path == it.path))
@@ -839,7 +812,6 @@ pub fn eject_target<'a>(
     eject_target_at(volumes, &it.path)
 }
 
-/// [`eject_target`] for the volume at `path` ([`volume_at`]).
 pub fn eject_target_at<'a>(
     volumes: &'a Snapshot,
     path: &Path,
@@ -847,7 +819,6 @@ pub fn eject_target_at<'a>(
     eject_target_of(volumes, volume_at(volumes, path)?)
 }
 
-/// What Eject on the volume `v` removes ([`eject_target`]).
 pub fn eject_target_of<'a>(
     volumes: &'a Snapshot,
     v: &'a Volume,
@@ -883,8 +854,8 @@ enum ColumnKey {
     Song(SongKey),
 }
 
-/// Whether row `it` stands for a file or folder on disk: not for a server or share in Network,
-/// whose path is its address, nor for a drive or phone before it is mounted.
+/// Not so a server or share in Network, whose path is its address, nor a drive or phone before it
+/// is mounted.
 pub fn on_disk(it: &Item) -> bool {
     it.path.is_absolute() && !(it.drive.is_some() && it.path.starts_with("/dev"))
 }
@@ -904,14 +875,11 @@ pub fn sized(it: &Item) -> bool {
     !it.is_folder() || it.folder_sized
 }
 
-/// `items`' indices in the order a column showing `field` puts them. Ascending
-/// lists folders ([`Item::is_folder`]) first, each part by the column's key (kind
-/// case-insensitively, size and dates numerically, a folder's size as [`sized`] has it, folder
-/// by path), then by name ([`natural_key`]); descending reverses that. A song or picture
-/// column puts the files `media` has not read yet ([`MediaProbes::unread`]) after the other files
-/// in either direction, so the rows read so far hold the top while the reads run. The Desktop's rows
-/// ([`Place::of_row`]) lead either way, in the tree's order. Keys are built once per item; Total Size and Free Space read Computer's
-/// drives' `spaces`, and a song column what `media` has read ([`song_key`]).
+/// Ascending lists folders ([`Item::is_folder`]) first, each part by the column's key, then by name
+/// ([`natural_key`]); descending reverses that. The files `media` has not read yet
+/// ([`MediaProbes::unread`]) follow the other files either way, so the rows read so far hold the
+/// top while the reads run. The Desktop's rows ([`Place::of_row`]) lead either way, in the tree's
+/// order.
 pub(crate) fn sort_order(
     items: &[Item],
     field: Field,
@@ -936,8 +904,7 @@ pub(crate) fn sort_order(
             Field::Taken | Field::Dimensions => ColumnKey::Song(picture_key(field, media.of(it))),
             Field::Name => ColumnKey::Name,
         };
-        // An unread song or picture follows every read file either way: descending reverses the
-        // keys, so there it takes the low one.
+        // Descending reverses the keys, so there an unread file takes the low one.
         let unread = match field {
             Field::Track | Field::Title | Field::Artist | Field::Album | Field::Length => {
                 media.unread(it)
@@ -995,7 +962,6 @@ pub fn bin_dirs() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// What the Recycle Bin view watches ([`bin_watches_of`] on the system's trashes).
 pub fn bin_watches() -> Vec<(PathBuf, Option<OsString>)> {
     reprisefs::trash::Bins::system()
         .map(|b| bin_watches_of(&b.roots()))
@@ -1038,9 +1004,8 @@ pub struct Devices<'a> {
     pub opened: &'a [Opened],
 }
 
-/// `place`'s contents: a real directory read (for `RecycleBin` each of
-/// [`bin_dirs`]) filtered by `hidden` unless `show_hidden`; `Computer` builds its
-/// groups from `devices`; `Network` asks gvfs and Avahi ([`browse::list`]).
+/// A real directory is filtered by `hidden` unless `show_hidden`; `Computer` builds its groups from
+/// `devices`; `Network` asks gvfs and Avahi ([`browse::list`]).
 pub fn list(
     place: &Place,
     globs: &reprisefs::apps::MimeDb,
@@ -1190,7 +1155,6 @@ fn row_item(place: &Place) -> Option<Item> {
     })
 }
 
-/// The folder `inner` of the archive `file`, its entries read through `archives`.
 pub fn archive_listing(
     archives: &reprisefs::archive::Listings,
     (file, inner): (&Path, &Path),
@@ -1223,7 +1187,6 @@ pub fn archive_listing(
     }
 }
 
-/// What the check of a typed folder found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Found {
     Place(Place),
@@ -1435,7 +1398,6 @@ pub(crate) fn network_item(e: &browse::Entry) -> Item {
     remote_item(&e.name, PathBuf::from(&e.uri), kind)
 }
 
-/// Computer's row of the folder `path`, shown as `name`.
 fn folder_row(name: String, path: PathBuf) -> Item {
     Item {
         name,
@@ -1489,13 +1451,8 @@ pub(crate) fn read_icons(
     icons
 }
 
-/// Computer: "Files Stored on This Computer" (the home folder `home`),
-/// "Shared with Me" (the folders other people `opened`),
-/// "Hard Disk Drives" (non-removable, non-optical), "Devices with Removable
-/// Storage" (removable or optical drives, then unmounted removable `volumes`),
-/// "Portable Devices" (the phones and cameras plugged in or mounted), then
-/// "Network Locations" (the other mounted `shares`), each omitted when empty.
-/// Split from `list_computer` so a test can drive it with fake drives.
+/// Computer's groups, each omitted when empty. Apart from `list_computer` so a test can drive it
+/// with fake drives.
 fn build_computer(
     drives: Vec<Drive>,
     volumes: &Snapshot,
@@ -1706,7 +1663,6 @@ mod tests {
         assert_eq!(Place::from_path_in(&h, &same), Place::Home);
     }
 
-    /// A text that names a folder writes it as the address bar does.
     #[test]
     fn a_folder_is_written_as_in_the_address_bar() {
         let dirs = user_dirs();
@@ -1718,8 +1674,6 @@ mod tests {
         }
     }
 
-    /// The shell places' names, as the title bar and the address bar
-    /// show them.
     #[test]
     fn the_shell_places_are_titled_computer_documents_and_the_users_home() {
         assert_eq!(Place::Computer.title(), "Computer");
@@ -1777,8 +1731,6 @@ mod tests {
         assert_eq!(Place::RecycleBin.parent(), Some(Place::Desktop));
     }
 
-    /// Only Computer and Recycle Bin are names; the old long names and
-    /// Documents are not, outside the window already showing it.
     #[test]
     fn parse_address_matches_special_names_case_insensitively() {
         assert_eq!(
@@ -1863,7 +1815,6 @@ mod tests {
         }
     }
 
-    /// What the address bar puts in the box when the text is nowhere.
     #[test]
     fn an_unparsable_address_gets_not_found_wording() {
         assert_eq!(Place::parse_address("nowhere", None), None);
@@ -1873,9 +1824,6 @@ mod tests {
         );
     }
 
-    /// `/usr/share` hangs off the root drive under Computer, which is
-    /// the chain `tree_follow` expands, and the root drive is a child
-    /// Computer really offers.
     #[test]
     fn a_plain_folder_hangs_off_the_root_drive_under_computer() {
         assert_eq!(
@@ -1930,8 +1878,6 @@ mod tests {
         );
     }
 
-    /// The Folders tree's Computer holds the rows the view lists, in its order and with its names:
-    /// Home, the disks, and an unmounted drive by its device.
     #[test]
     fn computers_tree_branch_lists_the_views_rows_with_the_views_names() {
         let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sda1 /boot vfat rw 0 0\n";
@@ -1962,9 +1908,6 @@ mod tests {
         assert_eq!(kids[3].2, Some(DriveKind::Removable));
     }
 
-    /// A machine with `/home` on its own device: everything under it
-    /// hangs off that drive, `/`'s tree listing does not repeat it, and
-    /// its root's Up is Computer.
     #[test]
     fn a_second_mount_owns_its_subtree_and_shows_once() {
         let mounts = vec![PathBuf::from("/"), PathBuf::from("/home")];

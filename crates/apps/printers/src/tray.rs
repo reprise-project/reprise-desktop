@@ -28,7 +28,6 @@ pub enum TrayMsg {
     BalloonButton(u32, usize),
 }
 
-/// What `msg` means while the menu shows `user`'s printers in `s`.
 pub fn translate(msg: Msg, s: &Snapshot, user: &str) -> Option<TrayMsg> {
     Some(match msg {
         Msg::Activate(..) => TrayMsg::Open,
@@ -39,7 +38,6 @@ pub fn translate(msg: Msg, s: &Snapshot, user: &str) -> Option<TrayMsg> {
     })
 }
 
-/// The printers holding `user`'s documents, in folder order.
 pub fn busy_printers(s: &Snapshot, user: &str) -> Vec<String> {
     s.printers
         .iter()
@@ -52,9 +50,7 @@ fn failed<'a>(s: &'a Snapshot, user: &'a str) -> impl Iterator<Item = &'a Job> {
     s.aborted.iter().filter(move |j| j.owner == user)
 }
 
-/// Tip text: which of `user`'s documents could not print, else how many
-/// wait and what prints, with its printer's
-/// [`printing_message`](crate::cups::Printer::printing_message).
+/// Which of `user`'s documents could not print, else how many wait and what prints.
 pub fn tip(s: &Snapshot, user: &str) -> String {
     let failed: Vec<_> = failed(s, user).collect();
     match failed.as_slice() {
@@ -81,7 +77,6 @@ pub fn tip(s: &Snapshot, user: &str) -> String {
     }
 }
 
-/// The printers holding `user`'s documents, the first the bold default, then Printers.
 pub fn menu(s: &Snapshot, user: &str) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     let busy = busy_printers(s, user);

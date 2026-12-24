@@ -99,7 +99,7 @@ impl SettingsApp {
                     self.sync_apply();
                     return Reply::redraw();
                 }
-                // Only the control just worked is read back: reading all would write clamped values for keys the control cannot show.
+                // Reading all back would write clamped values for keys the controls cannot show.
                 let from = self.want.interface.clone();
                 let from_style = self.want.glass_style.clone();
                 let held = self.desktop_keys_on();
@@ -361,7 +361,7 @@ impl SettingsApp {
                 Reply::redraw()
             }
             propsheet::Event::Ok => {
-                // A failed write leaves the sheet open and dirty; otherwise the outputs' answer decides when it closes (`displayflow`).
+                // The outputs' answer decides when the sheet closes (`displayflow`).
                 if self.apply() {
                     self.display.pending = Some(displayhost::Press::Ok);
                 }
@@ -741,7 +741,6 @@ impl SettingsApp {
     }
 }
 
-/// Clear Recent Items: forgets the recently used files and the places programs keep for them.
 fn clear_recent() -> std::io::Result<()> {
     reprisefs::recent::clear()?;
     repriseconf::statefile::clear_recent()

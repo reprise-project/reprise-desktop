@@ -1,5 +1,5 @@
-//! The Thunderbolt page's devices: boltd's signals followed off the loop from the page's opening,
-//! and Authorize and Forget carried out at once.
+//! The Thunderbolt page's devices, followed by boltd's signals from the page's first opening.
+//! Authorize and Forget act at once.
 
 use crate::registry::{self, Page};
 use crate::{SettingsApp, pages, take};
@@ -8,8 +8,7 @@ use reprisebus::bolt::{self, Change, Found};
 use reprisekit::tr;
 use std::sync::mpsc::Receiver;
 
-/// A read or a change off the loop: what boltd knows afterwards (None: it can't be reached), and
-/// what to tell when the change failed.
+/// `found` is None when boltd can't be reached; the text tells why a change failed.
 pub(crate) struct Reading {
     pub(crate) found: Option<Found>,
     pub(crate) failed: Option<String>,
@@ -18,11 +17,11 @@ pub(crate) struct Reading {
 #[derive(Default)]
 pub(crate) struct Thunderbolt {
     pub(crate) found: Option<Found>,
-    /// The page shows a read; until then it shows its builder's Loading... row.
+    /// False while the Loading... row still shows.
     pub(crate) shown: bool,
     /// A change and the read after it.
     pub(crate) job: Option<Receiver<Reading>>,
-    /// What boltd knows after each change it signals, for the rest of the run.
+    /// After each change boltd signals, for the rest of the run.
     pub(crate) follow: Option<Receiver<Option<Found>>>,
     pub(crate) acting: bool,
     /// The page is open; a follow that ended starts again only when it opens again.
@@ -55,7 +54,7 @@ fn carry_out(d: bolt::Device, change: Change) -> Reading {
     }
 }
 
-/// Start boltd with one read, then follow its signals, sending what it knows after each.
+/// The first read starts boltd.
 #[cfg(not(test))]
 fn follow(tx: std::sync::mpsc::Sender<Option<Found>>, wake: impl Fn()) {
     let conn = match reprisebus::system() {
@@ -76,7 +75,7 @@ fn follow(tx: std::sync::mpsc::Sender<Option<Found>>, wake: impl Fn()) {
 }
 
 impl SettingsApp {
-    /// Follow boltd off the loop as the page opens, unless a follow still runs.
+    /// Follows boltd as the page opens, unless a follow still runs.
     pub(crate) fn ensure_thunderbolt(&mut self) {
         let open = registry::open(&self.sheet) == Page::Thunderbolt;
         let was = std::mem::replace(&mut self.thunderbolt.open, open);
@@ -92,13 +91,11 @@ impl SettingsApp {
         pages::show_thunderbolt(page, self.thunderbolt.found.as_ref(), shown, busy);
     }
 
-    /// The list picked another device: the buttons follow it.
     pub(crate) fn thunderbolt_picked(&mut self) -> Reply {
         self.show_thunderbolt(None);
         Reply::redraw()
     }
 
-    /// Authorize or Forget on the picked device.
     pub(crate) fn thunderbolt_pressed(&mut self, id: &str) -> Reply {
         let change = if id == pages::TB_FORGET {
             Change::Forget
@@ -122,7 +119,7 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// boltd signalled a change, or a change finished: show it. True when the page changed.
+    /// True when the page changed.
     pub(crate) fn thunderbolt_done(&mut self) -> bool {
         let mut latest = None;
         while let Some(rx) = &self.thunderbolt.follow {
@@ -153,8 +150,7 @@ impl SettingsApp {
         changed
     }
 
-    /// Show `found` when it differs from the list, when it is the first read, or when a change
-    /// just ended (`acted`).
+    /// Shows only what differs from the list, the first read, or what a change left (`acted`).
     fn thunderbolt_found(&mut self, found: Option<Found>, acted: bool) -> bool {
         let first = !std::mem::replace(&mut self.thunderbolt.shown, true);
         let changed = acted || first || found != self.thunderbolt.found;
@@ -189,8 +185,7 @@ impl SettingsApp {
         }
     }
 
-    /// Tests feed `thunderbolt.job` and `thunderbolt.follow` themselves, so nothing reaches the
-    /// system bus.
+    /// Tests feed `thunderbolt.job` and `thunderbolt.follow` themselves, off the system bus.
     #[cfg(test)]
     fn start_thunderbolt(&mut self, _: impl FnOnce() -> Reading + Send + 'static) {}
 

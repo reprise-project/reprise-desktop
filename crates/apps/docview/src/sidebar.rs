@@ -1,5 +1,4 @@
-//! The sidebar: an Explorer bar frame left of the pages holding the page thumbnails or the
-//! document's outline. A click on a thumbnail or an outline entry goes to its page.
+//! The sidebar left of the pages: the page thumbnails or the document's outline.
 
 use super::*;
 use pages::moved;
@@ -65,19 +64,16 @@ impl Thumbs {
     }
 }
 
-/// The widest the sidebar goes in a window `width` wide: half of it.
 fn side_most(width: i32) -> i32 {
     (width / 2).max(explorerbar::MIN_W)
 }
 
-/// The scale page `size` is drawn at to fit a `side` px box.
 fn thumb_scale(size: (f32, f32), side: i32) -> f32 {
     side as f32 / size.0.max(size.1).max(1.0)
 }
 
 impl Viewer {
-    /// The sidebar's frame left of the pages, while it is open on a document: at its width, but
-    /// never over half the window, so a narrow window keeps room for the pages.
+    /// `None` while closed. At most half the window, so a narrow window keeps room for the pages.
     pub(crate) fn side_layout(&self, ctx: &Ctx) -> Option<BarLayout> {
         self.side.filter(|_| self.doc.is_some() && !self.full)?;
         let r = self.middle(ctx);
@@ -91,8 +87,6 @@ impl Viewer {
         ))
     }
 
-    /// Opens the sidebar on `side`, the thumbnails scrolled to the current page's, or closes it
-    /// when it already shows `side`.
     pub(crate) fn toggle_side(&mut self, side: Side, ctx: &Ctx) {
         if self.side == Some(side) {
             self.side = None;
@@ -141,7 +135,6 @@ impl Viewer {
         })
     }
 
-    /// Scrolls the thumbnails to show the current page's.
     pub(crate) fn reveal_thumb(&mut self, ctx: &Ctx) {
         let Some(t) = self.thumbs_frame(ctx) else {
             return;
@@ -175,7 +168,7 @@ impl Viewer {
         ))
     }
 
-    /// The sidebar, and the asks for the thumbnails in view it lacks.
+    /// Adds an ask to `wants` for each thumbnail in view that is not drawn yet.
     pub(crate) fn draw_side(&mut self, c: &mut Canvas, ctx: &Ctx, wants: &mut Vec<Ask>) {
         let Some(bl) = self.side_layout(ctx) else {
             return;
@@ -239,8 +232,7 @@ impl Viewer {
         imageview::draw_bars(c, &flat, &self.thumbs, &t.lay);
     }
 
-    /// A left press in the sidebar: its close box, its splitter, a thumbnail, an outline entry or
-    /// a scrollbar. `None` when the press is not on it.
+    /// `None` when the press is not on the sidebar.
     pub(crate) fn side_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let bl = self.side_layout(ctx)?;
         match explorerbar::hit(&bl, x, y) {
@@ -299,7 +291,6 @@ impl Viewer {
         }
     }
 
-    /// Goes to the page of the outline entry selected.
     fn go_to_entry(&mut self, ctx: &Ctx) {
         let page = (self.outline.selected.as_deref())
             .and_then(|p| self.outline.node(p))
@@ -309,7 +300,6 @@ impl Viewer {
         }
     }
 
-    /// The pointer moved with the left button down on the splitter, a thumb or the thumbnails.
     /// True when something moved.
     pub(crate) fn side_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         if let Some((x0, w0)) = self.side_drag {
@@ -329,13 +319,13 @@ impl Viewer {
         }
     }
 
-    /// The left button let go: whatever the sidebar held goes. True when it held something.
+    /// True when it held something.
     pub(crate) fn side_release(&mut self) -> bool {
         let held = self.side_drag.take().is_some() | self.outline_thumb.release();
         self.thumbs.release() | held
     }
 
-    /// The wheel over the sidebar scrolls it. `None` when the pointer is not over its body.
+    /// `None` when the pointer is not over its body.
     pub(crate) fn side_wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Option<bool> {
         let bl = self.side_layout(ctx)?;
         if !bl.body.contains(x, y) {
@@ -348,8 +338,7 @@ impl Viewer {
         Some(self.thumbs.pan(0, rows * WHEEL_STEP * self.scale, &t.lay))
     }
 
-    /// A key while the sidebar has the keyboard: the arrows walk the thumbnails or the outline,
-    /// Enter goes to the outline entry picked. `None` for a key it leaves to the window.
+    /// `None` for a key it leaves to the window.
     pub(crate) fn side_key(&mut self, sym: u32, ctx: &Ctx) -> Option<Reply> {
         use reprisekit::textedit::keysym;
         if let Some(tl) = self.outline_layout(ctx) {
@@ -375,8 +364,7 @@ impl Viewer {
         Some(Reply::redraw())
     }
 
-    /// The sidebar's pane, holding its thumbnails in view or its outline. Returns the node with
-    /// the focus when the sidebar has it.
+    /// Returns the node with the focus when the sidebar has it.
     pub(crate) fn access_side(&mut self, tree: &mut Tree, ctx: &Ctx) -> Option<NodeId> {
         let bl = self.side_layout(ctx)?;
         let pane = explorerbar::access(&self.side_bar, &bl, tree, ROOT);

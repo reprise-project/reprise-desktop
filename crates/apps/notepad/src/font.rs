@@ -1,13 +1,12 @@
-//! Format > Font as this host runs it: the families listed and what OK does to the text box.
-//! The dialog is `reprisekit::controls::fontdlg`; its sample and outcomes are `repriseapp::fontdlg`.
+//! Format > Font as Notepad runs it; the dialog is `reprisekit::controls::fontdlg`, its sample and
+//! outcomes `repriseapp::fontdlg`.
 
 use super::*;
 use repriseapp::fontdlg::{Outcome, Sample, outcome};
 use reprisekit::controls::fontdlg::{self, Pick};
 
 impl Notepad {
-    /// The font the settings name, as the dialog picks it: a font with no family named shows
-    /// the face it is set in.
+    /// With no family named, the dialog picks the face the text is set in.
     fn settings_pick(&self, families: &[String]) -> Pick {
         let family = match self.settings.font.is_empty() {
             true => window::default_family(families)
@@ -29,8 +28,7 @@ impl Notepad {
         self.font_sample = Some(Sample::new(&pick.family));
     }
 
-    /// OK: the text box takes the pick and Notepad keeps it. The face plain text is set in by
-    /// default is kept as no family named, so it stays drawn as that default draws it.
+    /// The default face is kept as no family named, so it stays drawn as that default draws it.
     pub(crate) fn apply_font(&mut self, pick: &Pick, ctx: &Ctx) {
         let families = reprisekit::text::families();
         let default = window::default_family(&families);
@@ -47,7 +45,7 @@ impl Notepad {
         self.scroll_to_caret(ctx);
     }
 
-    /// The text box's font and the dialog's sample loaded again, for a face that landed late.
+    /// For a face that landed late.
     pub(crate) fn reload_fonts(&mut self, ctx: &Ctx) {
         self.mono = edit_font(&self.settings);
         if let Some(sample) = &mut self.font_sample {

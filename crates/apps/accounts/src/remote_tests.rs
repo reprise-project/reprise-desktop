@@ -26,8 +26,7 @@ fn tmp(tag: &str) -> PathBuf {
     d
 }
 
-/// A login manager on `dir`'s account socket: one request read per connection, each answered
-/// with the next of `replies`. The requests come back on the receiver.
+/// Reads one request per connection and answers each with the next of `replies`.
 fn account_daemon(dir: &Path, replies: Vec<AccountReply>) -> (PathBuf, Receiver<AccountRequest>) {
     let path = dir.join("account.sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
@@ -47,7 +46,6 @@ fn account_daemon(dir: &Path, replies: Vec<AccountReply>) -> (PathBuf, Receiver<
     (path, rx)
 }
 
-/// Sources with a running login manager on `socket`.
 fn running(socket: PathBuf) -> Sources {
     Sources {
         socket,
@@ -58,8 +56,7 @@ fn running(socket: PathBuf) -> Sources {
     }
 }
 
-/// The app reading `sources`, with your account's Properties open on Password and the first
-/// read landed.
+/// Properties are open on Password, with the first read landed.
 fn app_with(sources: Sources, you: bool) -> AccountsApp {
     let mut a = AccountsApp::new();
     a.sources = sources;
@@ -489,8 +486,7 @@ fn page_text<'a>(a: &'a AccountsApp, id: &str) -> &'a str {
     page(a).edit_text(id)
 }
 
-/// What General's check box follows where the login manager is `manager`, the group is there or
-/// not and `login.toml` holds `config`.
+/// `config` is what `login.toml` holds.
 fn log_on(manager: fn() -> login::Manager, has_group: fn() -> bool, config: &str) -> LogOn {
     let dir = tmp("rd-log-on");
     let path = dir.join("login.toml");

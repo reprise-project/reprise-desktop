@@ -1,6 +1,5 @@
-//! The BlueZ side: system bus connection, signals, snapshot and commands.
-//! `Pair` and `Connect` run on their own tasks since they can wait on the user,
-//! so a `CancelPair` behind them is not stuck in the queue.
+//! `Pair` and `Connect` run on tasks of their own, as they can wait on the user: a `CancelPair`
+//! behind them is not stuck in the queue.
 
 use super::*;
 use futures_util::future;
@@ -20,8 +19,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 const QUIT_WAIT: Duration = Duration::from_secs(2);
 const CALL_TIMEOUT: Duration = Duration::from_secs(300);
-/// A property set, which BlueZ answers without waiting on the user or a remote device, gets
-/// D-Bus's usual reply timeout; [`CALL_TIMEOUT`] is for calls that do (pairing, connecting).
+/// For a property set, which waits on neither the user nor a remote device.
 const SET_TIMEOUT: Duration = Duration::from_secs(25);
 /// The least time between two reads of every object, so a burst of changes costs one.
 const READ_GAP: Duration = Duration::from_millis(200);
@@ -85,7 +83,6 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<BzMsg>, BzHandle) {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Wake {
-    /// An object came or went.
     Objects,
     Changed(Change),
     /// A radio switch changed, so airplane mode is read again.
@@ -148,10 +145,9 @@ async fn run(poster: Poster, cmds: async_channel::Receiver<Cmd>, done: Sender<()
     let _ = done.send(());
 }
 
-/// Posts the snapshot, then reads and posts it again after each wake that may change it, at most
-/// once per [`READ_GAP`]; one equal to the last posted is not posted. Airplane mode is read only
-/// at the start and after a radio switch. Each is stamped with `answered` as its read began.
-/// Returns on [`Wake::Quit`].
+/// Posts the snapshot, then again after a wake that changed it, at most once per [`READ_GAP`].
+/// Airplane mode is read only at the start and after a radio switch. Each post is stamped with
+/// `answered` as its read began.
 async fn follow(
     conn: &Connection,
     wakes: &async_channel::Receiver<Wake>,
@@ -226,8 +222,7 @@ fn follow_switches(wakes: async_channel::Sender<Wake>) {
     }
 }
 
-/// Whether bluetoothd owns `org.bluez`. `register_agent` checks it: AgentManager1's plain
-/// calls would auto-start bluetoothd after an admin stopped it.
+/// AgentManager1's plain calls would auto-start bluetoothd after an admin stopped it.
 async fn owns_bluez(conn: &Connection) -> bool {
     reprisebus::name_owner(conn, NAME).await.is_some()
 }
@@ -281,9 +276,8 @@ pub(crate) fn error_of(e: &zbus::Error) -> String {
     }
 }
 
-/// The pairings in flight by device, each under a serial of its own. Dropping a pairing's sender
-/// tells its task the user cancelled it. A pairing that reported Paired stays in `reported` until
-/// that device pairs again, so a Cancel sent before the wizard saw it still removes the device.
+/// Dropping a pairing's sender cancels it. One that reported Paired stays in `reported` until its
+/// device pairs again, so a Cancel sent before the wizard saw it still removes the device.
 #[derive(Clone, Default)]
 struct Pairings(Arc<Mutex<InFlight>>);
 
@@ -309,16 +303,14 @@ impl Pairings {
         (serial, rx)
     }
 
-    /// Cancels `device`'s pairing: true when it already reported Paired, so the device is paired
-    /// and must be removed.
+    /// True when it already reported Paired, so the device must be removed.
     fn cancel(&self, device: &str) -> bool {
         let mut m = self.lock();
         m.by_device.remove(device);
         m.reported.remove(device)
     }
 
-    /// Pairing `serial` of `device` paired: true when it may report so, false when a Cancel came
-    /// first. Settled under the lock, so a Cancel lands either before it or on `reported`.
+    /// False when a Cancel came first. Under the lock, a Cancel lands before it or on `reported`.
     fn settle(&self, device: &str, serial: u64) -> bool {
         let mut m = self.lock();
         if !m.by_device.get(device).is_some_and(|(s, _)| *s == serial) {
@@ -419,8 +411,7 @@ fn commands(
     })
 }
 
-/// Pairs, trusts, then connects `device`. Once `cancelled` closes, a device that paired anyway
-/// is removed, so a cancelled wizard leaves it neither paired nor trusted.
+/// Once `cancelled` closes, a device that paired anyway is removed again.
 async fn pair(
     conn: &Connection,
     device: &str,
@@ -461,7 +452,6 @@ async fn pair(
     });
 }
 
-/// Removes paired `device` from its adapter.
 async fn remove_paired(conn: &Connection, device: &str) {
     let adapter = device.rsplit_once('/').map_or("", |(a, _)| a);
     if let Err(e) = remove(conn, adapter, device).await {
@@ -538,7 +528,6 @@ async fn command(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
     }
 }
 
-/// The paths of every adapter BlueZ lists.
 async fn adapters(conn: &Connection) -> Vec<String> {
     let objects = reprisebus::bluez::objects(conn).await;
     match objects {
@@ -593,8 +582,7 @@ async fn pump(
     })
 }
 
-/// Objects coming and going, and `PropertiesChanged` on the [`FOLDED`] interfaces only: a GATT
-/// characteristic's notifications or a media player's track wake nothing.
+/// Only the [`FOLDED`] interfaces: a GATT notification or a media player's track wakes nothing.
 async fn subscribe(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wake> {
     let signal = || {
         zbus::MatchRule::builder()
@@ -626,7 +614,7 @@ async fn subscribe(conn: &Connection) -> futures_util::stream::BoxStream<'static
         .boxed()
 }
 
-/// The wake a BlueZ signal makes; None for a `PropertiesChanged` that doesn't parse.
+/// None for a `PropertiesChanged` that doesn't parse.
 fn wake_of(m: &zbus::Message) -> Option<Wake> {
     let hdr = m.header();
     if hdr.member().map(|n| n.as_str()) != Some("PropertiesChanged") {

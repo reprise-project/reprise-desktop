@@ -1,6 +1,4 @@
-//! Document Viewer: a PDF's pages in one scrolled column, zoomed to the page, to the width or in
-//! steps, with page thumbnails and the outline beside them, printed through the shared print
-//! path. The file is read and drawn by a confined renderer ([`render`]), never by the viewer.
+//! Document Viewer. A confined renderer ([`render`]) reads and draws the PDF, never the viewer.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -92,7 +90,6 @@ const OPEN: WinId = WinId::named("open");
 const FIND: WinId = WinId::named("find");
 const PASSWORD: WinId = WinId::named("password");
 
-/// What the page area shows while no document is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Blank {
     Nothing,
@@ -102,9 +99,8 @@ enum Blank {
     Failed(String),
 }
 
-/// The document open: its pages in points, its outline, its bytes for printing, and the turn
-/// its pages show at, which the file never keeps. Its password opens it again for a renderer
-/// started later and for printing, and is wiped with it.
+/// The file never keeps `turn`. The password opens it again for a renderer started later and for
+/// printing, and is wiped with it.
 struct Doc {
     /// Upright, as the renderer reads them and their text lies.
     pages: Vec<(f32, f32)>,
@@ -134,18 +130,15 @@ impl Doc {
     }
 }
 
-/// What the sidebar shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {
     Thumbnails,
     Bookmarks,
 }
 
-/// The part of the main window with the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
     Pages,
-    /// The command bar, in a look that draws one.
     Commands,
     Field,
     Side,
@@ -163,7 +156,6 @@ struct Viewer {
     /// The document opening came from File > Open or a drop: a failure shows in the error box too.
     from_dialog: bool,
     zoom: Zoom,
-    /// One page to a row or two.
     spread: Spread,
     /// The page area's scroller, sized to the page column at the zoom in device px.
     pages: ImageView,
@@ -171,8 +163,7 @@ struct Viewer {
     laid: Option<pages::Laid>,
     /// The device point a zoom keeps in place; the view's top middle when `None`.
     anchor: Option<(i32, i32)>,
-    /// The page the toolbar and status bar name: the one gone to, or the one filling most of
-    /// the view after a scroll.
+    /// The page gone to, or the one filling most of the view after a scroll.
     current: usize,
     cache: Cache,
     /// Pages the renderer could not draw, until the next open.
@@ -192,22 +183,17 @@ struct Viewer {
     /// An assistive technology read the main window's tree at the last draw ([`Ctx::reader`]).
     reader: bool,
     selection: Option<Selection>,
-    /// The pointer is held from a press on a page, last at this point: it moves the
-    /// selection's head.
+    /// The last point of a press held on a page: it moves the selection's head.
     selecting: Option<(i32, i32)>,
-    /// Presses on the pages, counted into double and triple clicks.
     clicks: ClickCount,
-    /// Shift and an arrow moved the selection's end since Shift went down: letting it go offers
-    /// the pick as the primary selection.
+    /// Shift and an arrow moved the selection's end: letting Shift go offers it as the primary one.
     keys_picked: bool,
-    /// The keys moved the selection's end onto a page whose text is not read yet: the wake that
-    /// brings it scrolls to the end.
+    /// The selection's end is on a page whose text is not read yet: the wake with it scrolls there.
     follow_head: bool,
     /// A copy waits for the text of a page the selection covers.
     copying: Option<Copying>,
     /// The most text a copy takes, bytes: [`select::COPY_BYTES`], less in tests.
     copy_bytes: usize,
-    /// The Find dialog, open beside the main window.
     find: Option<Form>,
     last_find: Query,
     hits: Hits,
@@ -224,7 +210,6 @@ struct Viewer {
     /// The menu a command opened, each row the menu bar row it stands for.
     command_menu: Option<Popup<(usize, usize)>>,
     tools: toolbar::Tools,
-    /// The page number field, in the toolbar or the command bar.
     field: UpDown,
     /// The last layout had room for the page field; a narrow command bar leaves it out.
     field_shown: bool,
@@ -251,7 +236,6 @@ struct Viewer {
     /// What the layer shows at the last draw, hashed ([`Extended::layer_key`]).
     layer_key: Option<u64>,
     icons_at: (i32, i32),
-    /// Ctrl is held: the wheel zooms.
     ctrl: bool,
     /// Wheel rows not yet a whole notch, for the zoom.
     wheel_rows: RowCarry,
@@ -270,12 +254,10 @@ struct Viewer {
     recent: Recent,
     /// Where each document's place is kept; None keeps none.
     places: Option<place::Store>,
-    /// The document shown as [`place`] knows it.
     place_key: Option<place::Key>,
     /// The kept page the next draw goes to.
     resume: Option<usize>,
-    /// The file and page session restore started the program with ([`PAGE`]): the page the file
-    /// opens at.
+    /// From session restore ([`PAGE`]): the page this file opens at.
     start_at: Option<(PathBuf, usize)>,
 }
 
@@ -388,7 +370,6 @@ impl Viewer {
         }
     }
 
-    /// The document shown, its pictures and its place, given up for another.
     fn forget(&mut self) {
         self.keep_place();
         self.place_key = None;
@@ -414,8 +395,7 @@ impl Viewer {
         self.outline = TreeView::new(Vec::new(), Style::Outline);
     }
 
-    /// Opens `self.path` again from the start: the worker reads it and answers with
-    /// [`Msg::Opened`].
+    /// The worker answers with [`Msg::Opened`].
     fn load(&mut self) {
         self.generation += 1;
         self.lock.reset();
@@ -478,8 +458,7 @@ impl Viewer {
         true
     }
 
-    /// The renderer's answer to the open: the first page shows, or why nothing does. A file that
-    /// fails while another document shows says why in a box and leaves that document as it was.
+    /// A file that fails while another document shows says why in a box and leaves that one be.
     fn opened(&mut self, doc: Result<Doc, OpenError>) {
         let dialog = std::mem::take(&mut self.from_dialog);
         let replacing = self.opening.take();
@@ -527,8 +506,7 @@ impl Viewer {
         self.sync_menus();
     }
 
-    /// A picture the renderer drew, or why it could not: a page that fails shows a message in
-    /// its place until the next open.
+    /// A page that fails shows a message in its place until the next open.
     fn drawn(&mut self, ask: Ask, pixels: Result<Vec<u32>, PageError>) {
         if self.doc.as_ref().is_some_and(|d| d.turn != ask.turn) {
             return;
@@ -567,8 +545,7 @@ impl Viewer {
         self.host.icons.prime(&mut ctx.icons);
     }
 
-    /// Takes the page and zoom kept for `doc`, just opened from `self.path`; the page the program
-    /// was started at goes before the kept one.
+    /// The page the program was started at goes before the kept one.
     fn find_place(&mut self, doc: &Doc) {
         self.kept_place(doc);
         if let Some((_, page)) =
@@ -589,7 +566,6 @@ impl Viewer {
         }
     }
 
-    /// Keeps the page and zoom of the document shown for when it opens again.
     fn keep_place(&self) {
         if let (Some(store), Some(key), Some(_)) = (&self.places, &self.place_key, &self.doc) {
             store.keep(key, self.resume.unwrap_or(self.current), self.zoom);
@@ -851,8 +827,7 @@ fn started_with(arg: OsString) -> (PathBuf, Option<usize>) {
     }
 }
 
-/// Runs the program; `args` are the command line after its name: the file to show, alone or
-/// after [`PAGE`], `--render` and the renderer's arguments, or [`thumbnail::FLAG`] and its own.
+/// `args`: a file, alone or after [`PAGE`], or `--render` or [`thumbnail::FLAG`] and its own.
 pub fn main(args: Vec<OsString>) {
     if args.first().is_some_and(|a| a == "--render") {
         std::process::exit(render::main(&args[1..]));

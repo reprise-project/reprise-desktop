@@ -1,5 +1,4 @@
-//! New Task: the box behind New Task... and Edit.... Create (OK for Edit) stays greyed until the
-//! fields make a task; a line says what is missing, and another the schedule in words.
+//! New Task: the box behind New Task... and Edit....
 
 use crate::datepick::Date;
 use crate::foldercopy::Job;
@@ -38,7 +37,6 @@ pub const HINT: &str = "hint";
 pub const CREATE: &str = "create";
 pub const CANCEL: &str = "cancel";
 
-/// The Run combo's rows, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Minutes(u32),
@@ -94,7 +92,7 @@ impl Kind {
     }
 }
 
-/// A local date and time: (year, month, day, hour, minute).
+/// (year, month, day, hour, minute).
 pub type Local = (i32, u32, u32, u32, u32);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,7 +102,6 @@ pub enum Outcome {
     Browse,
     /// The boxes open that pick a folder and where its copies go ([`NewTaskBox::copies`]).
     CopyFolder,
-    /// The calendar box opens on this date.
     Calendar(Date),
     Create(NewTask),
     Cancel,
@@ -112,10 +109,10 @@ pub enum Outcome {
 
 pub struct NewTaskBox {
     pub form: Form,
-    /// The time now ([`now`]), which a once task must come after.
+    /// A once task must come after this.
     clock: fn() -> Local,
     twelve: bool,
-    /// The timer Edit opened the box for and the task its files held then; None for New Task.
+    /// The timer Edit opened on and the task its files held then; None for New Task.
     pub editing: Option<(String, NewTask)>,
     /// The Run row the Day combo holds rows for, and the day picked for weekly and monthly.
     shown: Kind,
@@ -152,7 +149,6 @@ fn month_days() -> Vec<String> {
         .collect()
 }
 
-/// The day after `now`, as a once task's first guess.
 fn next_day((y, mo, d, ..): Local) -> (i32, u32, u32) {
     match (d < days_in(y, mo), mo) {
         (true, _) => (y, mo, d + 1),
@@ -170,12 +166,10 @@ fn days_in(y: i32, mo: u32) -> u32 {
     }
 }
 
-/// `date` as the Date field takes it.
 fn date_text((y, mo, d): Date) -> String {
     format!("{y:04}-{mo:02}-{d:02}")
 }
 
-/// `YYYY-MM-DD` as (year, month, day), when it is a real date.
 fn parse_date(s: &str) -> Option<(i32, u32, u32)> {
     let mut it = s.trim().split('-');
     let (y, mo, d) = (it.next()?, it.next()?, it.next()?);
@@ -187,7 +181,7 @@ fn parse_date(s: &str) -> Option<(i32, u32, u32)> {
 }
 
 impl NewTaskBox {
-    /// The box reading the time from `clock`, its time field in 12-hour form when `twelve`.
+    /// `twelve` shows the time in 12-hour form.
     pub fn new(clock: fn() -> Local, twelve: bool) -> NewTaskBox {
         let kinds = KINDS.map(Kind::label);
         let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
@@ -276,7 +270,6 @@ impl NewTaskBox {
         b
     }
 
-    /// The box for Edit on timer `timer`, holding `task` as [`units::read`] read it.
     pub fn edit(clock: fn() -> Local, twelve: bool, timer: &str, task: &NewTask) -> NewTaskBox {
         let mut b = NewTaskBox::new(clock, twelve);
         b.editing = Some((timer.to_string(), task.clone()));
@@ -323,7 +316,7 @@ impl NewTaskBox {
         b
     }
 
-    /// The box on `helper` in place of the one on `PATH`, which a test's host may lack.
+    /// In place of the one on `PATH`, which a test's host may lack.
     #[cfg(test)]
     pub fn with_helper(mut self, helper: &Path) -> NewTaskBox {
         self.helper = Some(helper.into());
@@ -331,7 +324,6 @@ impl NewTaskBox {
         self
     }
 
-    /// The box refusing the names in `taken`, but for the one Edit opened on.
     pub fn with_taken(mut self, taken: Vec<String>) -> NewTaskBox {
         self.taken = taken;
         self.sync();
@@ -350,7 +342,6 @@ impl NewTaskBox {
         }
     }
 
-    /// The schedule the fields give, or why they give none.
     fn schedule(&self) -> Result<Schedule, String> {
         let at = self.at();
         let day = self.form.combo_selected(DAY).unwrap_or(0);
@@ -379,7 +370,6 @@ impl NewTaskBox {
         })
     }
 
-    /// The task the fields make, or what they lack.
     pub fn task(&self) -> Result<NewTask, String> {
         let name = self.form.edit_text(NAME).trim();
         if name.is_empty() {
@@ -414,15 +404,12 @@ impl NewTaskBox {
         Ok(task)
     }
 
-    /// What `program` with `args` copies, when it is the ready copy.
     fn copy_of(&self, program: &Path, args: &[String]) -> Option<Job> {
         (self.helper.as_deref() == Some(program))
             .then(|| Job::wanted(args))
             .flatten()
     }
 
-    /// Greys what the Run row leaves unused, fills the Day combo for it, and shows the setting
-    /// and what is missing.
     fn sync(&mut self) {
         let kind = self.kind();
         if kind != self.shown {
@@ -474,14 +461,12 @@ impl NewTaskBox {
         f.set_enabled(CREATE, task.is_ok());
     }
 
-    /// The program field holds `path`, picked with Browse.
     pub fn browsed(&mut self, path: &Path) {
         self.form.show_edit_text(PROGRAM, &path.to_string_lossy());
         self.sync();
     }
 
-    /// The fields hold the task that does `job`, named after its folders unless a name is typed. A
-    /// new task makes up a run it missed.
+    /// Named after the folders unless a name is typed. A new task makes up a run it missed.
     pub fn copies(&mut self, job: &Job) {
         let Some(helper) = self.helper.clone() else {
             return;
@@ -501,14 +486,12 @@ impl NewTaskBox {
         self.sync();
     }
 
-    /// The date field holds `date`, picked in the calendar box.
     pub fn dated(&mut self, date: Date) {
         self.form.show_edit_text(DATE, &date_text(date));
         self.sync();
     }
 
-    /// Where Browse opens: the folder of the program typed, else home. The lookup stats, so the
-    /// file dialog runs it off the loop.
+    /// The folder of the program typed, else home. The lookup stats, so run it off the loop.
     pub fn browse_dir(&self) -> impl FnOnce() -> PathBuf + Send + 'static {
         let typed = PathBuf::from(self.form.edit_text(PROGRAM).trim());
         move || {
@@ -541,7 +524,6 @@ impl NewTaskBox {
     }
 }
 
-/// The name of the task that does `job`.
 fn copy_name(job: &Job) -> String {
     let [folder, place] = [&job.from, &job.into].map(|p| {
         let name = p.file_name().unwrap_or(p.as_os_str());
@@ -550,12 +532,10 @@ fn copy_name(job: &Job) -> String {
     tr!("new-copy-name", folder = folder, place = place)
 }
 
-/// The home folder, where a file box opens that no other folder is known for.
 pub fn home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
-/// `s` as the list's Schedule column words it.
 fn words(s: &Schedule, twelve: bool) -> String {
     let delay = units::LOGON_DELAY_S * 1_000_000;
     match s.calendar() {
@@ -575,7 +555,6 @@ fn problem(p: Problem) -> String {
     }
 }
 
-/// The local date and time now.
 pub fn now() -> Local {
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -583,7 +562,6 @@ pub fn now() -> Local {
     local(t)
 }
 
-/// The local date and time `t` seconds after the epoch.
 fn local(t: i64) -> Local {
     let t = t as libc::time_t;
     // SAFETY: `tm` is plain data that `localtime_r` fills; `t` outlives the call.
@@ -617,8 +595,6 @@ mod tests {
         b.sync();
     }
 
-    /// Every Run row and every Day row draws whole in its combo, at each text size and scale
-    /// and in every look.
     #[test]
     fn every_run_and_day_row_draws_whole_at_scale_1_and_2() {
         use reprisekit::interface::Interface;

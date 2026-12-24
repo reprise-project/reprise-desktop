@@ -51,7 +51,6 @@ pub fn device(s: &Service) -> Option<Device> {
     })
 }
 
-/// A service as avahi-daemon resolves it, for tests.
 #[cfg(test)]
 pub fn announced(name: &str, kind: &str, txt: &[&str], flags: u32) -> Service {
     let txt: Vec<Vec<u8>> = txt.iter().map(|e| e.as_bytes().to_vec()).collect();

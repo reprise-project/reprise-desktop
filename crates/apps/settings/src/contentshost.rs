@@ -20,7 +20,7 @@ impl SettingsApp {
         }
     }
 
-    /// The read finished: show its note. True when the page changed.
+    /// True when the page changed.
     pub(crate) fn contents_done(&mut self) -> bool {
         let Some(rx) = &self.contents.job else {
             return false;

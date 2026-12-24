@@ -1,6 +1,5 @@
-//! systemd-timedated over the system bus. The setters pass `interactive` and block until polkit is answered, so the
-//! host runs [`apply`] off its event loop. Reading also says whether the zone may follow the location: geoclue
-//! installed, `[privacy] location` on and polkit setting the zone with no password.
+//! systemd-timedated over the system bus. The setters block until polkit is answered: run
+//! [`apply`] off the event loop.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -76,8 +75,8 @@ async fn activatable(conn: &zbus::Connection, name: &str) -> bool {
     .is_ok_and(|names| names.iter().any(|n| n == name))
 }
 
-/// timedated's settings and its list of zones as [`listed`] keeps them. The list is empty when
-/// the call is missing (an old systemd); the sheet then offers only the current zone.
+/// The zone list is empty when the call is missing (an old systemd): the sheet then offers only the
+/// current zone.
 pub fn read() -> zbus::Result<(System, Vec<String>)> {
     zbus::block_on(async {
         let conn = connect(Some(READ_TIMEOUT)).await?;
@@ -96,7 +95,7 @@ pub fn read() -> zbus::Result<(System, Vec<String>)> {
     })
 }
 
-/// tzdata's table of zones a person picks from, one or more per country; empty when unreadable.
+/// tzdata's table of the zones a person picks from; empty when unreadable.
 fn zone_table() -> String {
     ["zone.tab", "zone1970.tab"]
         .iter()
@@ -104,8 +103,7 @@ fn zone_table() -> String {
         .unwrap_or_default()
 }
 
-/// The zones of `all` (timedated's list, aliases and `Etc/` included) that `table` names, and
-/// UTC, sorted; all of `all` when the table names none of them.
+/// The zones of `all` that `table` names, and UTC, sorted; all of `all` when it names none.
 pub fn listed(all: Vec<String>, table: &str) -> Vec<String> {
     let named: HashSet<&str> = (table.lines())
         .filter(|l| !l.starts_with('#'))
@@ -123,8 +121,7 @@ pub fn listed(all: Vec<String>, table: &str) -> Vec<String> {
     zones
 }
 
-/// Send timedated's zone each time its `Timezone` changes, until `zones` is dropped, waking the
-/// host after each. The zone sent is read back from timedated, not taken from the signal.
+/// Until `zones` is dropped. The zone is read back from timedated, not taken from the signal.
 pub fn follow_zone(zones: Sender<String>, waker: repriseapp::Waker) {
     let spawned = std::thread::Builder::new()
         .name("reprise-datetime-zone".into())
@@ -179,7 +176,6 @@ async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
     }
 }
 
-/// Whether a `PropertiesChanged` changes or invalidates `Timezone`.
 fn names_zone(m: &zbus::Message) -> bool {
     type Changed = (String, HashMap<String, zbus::OwnedVariant>, Vec<String>);
     m.body()
@@ -189,11 +185,9 @@ fn names_zone(m: &zbus::Message) -> bool {
         })
 }
 
-/// Carry `change` out, then read the settings back. The automatic zone is
-/// written to the config first. Network time goes off before a time is
-/// set (timedated refuses one while it is on) and on after everything
-/// else; a time is local to the zone just set, so the process rereads the
-/// zone before converting it. Blocks until polkit is answered.
+/// Network time goes off before a time is set (timedated refuses one while it is on) and on after
+/// everything else. A time is local to the zone just set, so the process rereads the zone before
+/// converting it. Blocks until polkit is answered.
 pub fn apply(change: &Change) -> Result<System, Failure> {
     if let Some(on) = change.auto_zone {
         repriseconf::save_auto_time_zone(on).map_err(Failure::Text)?;
@@ -242,8 +236,8 @@ async fn apply_on(
     read_system(conn).await.map_err(text)
 }
 
-/// Whether `change` sets a time after another guarded call. polkit's `set-time` implies
-/// `set-ntp` and `set-timezone`, so one kept password for it covers the calls before `SetTime`.
+/// polkit's `set-time` implies `set-ntp` and `set-timezone`, so one kept password for it covers
+/// the calls before `SetTime`.
 fn asks_for_time_first(change: &Change) -> bool {
     change.time.is_some() && (change.ntp == Some(false) || change.zone.is_some())
 }
@@ -269,7 +263,6 @@ async fn authorize_time(conn: &zbus::Connection) -> Result<(), Failure> {
     }
 }
 
-/// Why [`apply`] stopped.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
     /// The password prompt was dismissed: nothing to tell.
@@ -450,9 +443,7 @@ mod tests {
             Kept,
             /// polkit asks on every call (`auth_admin`).
             NotKept,
-            /// The prompt for `set-time` is dismissed.
             Dismissed,
-            /// The password typed at the prompt for `set-time` is refused.
             Refused,
         }
 
@@ -540,18 +531,16 @@ mod tests {
 
         type Applied = Option<(Result<(), Failure>, Vec<String>)>;
 
-        /// What `prompt` and `change` come to: [`apply_on`]'s answer and the calls it made.
         fn applied(prompt: Prompt, change: &Change) -> Applied {
             applied_with(Some(prompt), change)
         }
 
-        /// [`applied`], with no polkit on the bus for `prompt` None.
+        /// `prompt` None: no polkit on the bus.
         fn applied_with(prompt: Option<Prompt>, change: &Change) -> Applied {
             applied_to(prompt, usize::MAX, change).map(|(answer, calls, _)| (answer, calls))
         }
 
-        /// [`applied_with`] where SetNTP fails after that many calls; and whether a part of
-        /// `change` was made.
+        /// SetNTP fails after that many calls. Also tells whether a part of `change` was made.
         fn applied_to(
             prompt: Option<Prompt>,
             ntp_fails_after: usize,

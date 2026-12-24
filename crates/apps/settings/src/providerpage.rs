@@ -1,7 +1,5 @@
-//! The Search page's Program Results list: the installed programs' search providers in the order
-//! their sections show, each ticked while the launcher asks it, with Move Up and Move Down; one
-//! that starts the file indexer greys while content search is off. The providers are read off the
-//! loop the first time the page opens.
+//! The Search page's Program Results list: the installed search providers in the order their
+//! sections show, each ticked while the launcher asks it.
 
 use crate::SettingsApp;
 use crate::model::Settings;
@@ -20,14 +18,12 @@ use std::sync::mpsc::Receiver;
 pub const LIST: &str = "search_providers";
 pub const UP: &str = "search_providers_up";
 pub const DOWN: &str = "search_providers_down";
-/// The list's rows at [`Area::MIN`](crate::pages::Area::MIN).
 pub const ROWS: usize = 6;
-/// The dimmed text after a row held back by content search being off.
 pub fn held_note() -> String {
     tr!("providerpage-needs-find-files-by-their-contents")
 }
 
-/// A provider whose program has a shown desktop entry, with that entry's name and icon.
+/// A provider whose program has a shown desktop entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
     pub provider: Provider,
@@ -45,8 +41,7 @@ pub struct Row {
     pub held: bool,
 }
 
-/// The providers in `dirs` whose program has a shown entry in `app_dirs`. Blocks on the file
-/// system.
+/// Only providers whose program has a shown entry in `app_dirs`. Blocks on the file system.
 pub fn read_installed(dirs: &[PathBuf], app_dirs: &[PathBuf]) -> Vec<Installed> {
     let providers = searchproviders::scan(dirs);
     if providers.is_empty() {
@@ -65,8 +60,7 @@ pub fn read_installed(dirs: &[PathBuf], app_dirs: &[PathBuf]) -> Vec<Installed> 
         .collect()
 }
 
-/// The rows as `s` orders and ticks them ([`searchproviders::arrange`]), held while its content
-/// search is off.
+/// As `s` orders and ticks them ([`searchproviders::arrange`]).
 pub fn rows(installed: &[Installed], s: &Settings) -> Vec<Row> {
     let providers: Vec<Provider> = installed.iter().map(|i| i.provider.clone()).collect();
     let of = |p: &Provider| installed.iter().find(|i| i.provider == *p);
@@ -86,8 +80,7 @@ pub fn rows(installed: &[Installed], s: &Settings) -> Vec<Row> {
         .collect()
 }
 
-/// `rows` into `s`: every row's id in order, the unticked ones turned off. Ids `s` names for
-/// programs not installed now keep their place at the end. True when `s` changed.
+/// Ids `s` names for programs not installed now keep their place at the end. True when `s` changed.
 pub fn write(rows: &[Row], s: &mut Settings) -> bool {
     let shown = |id: &String| rows.iter().any(|r| r.id == *id);
     let order: Vec<String> = (rows.iter().map(|r| r.id.clone()))
@@ -121,10 +114,7 @@ fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>
     }
 }
 
-/// Show `rows` with row `pick` picked, a greyed Loading... while they are read (None), or a greyed
-/// note when no program offers results; a held row greys with [`held_note()`] after its name. True
-/// when the rows' names changed, which drops their icons. Move Up and Move Down follow the picked
-/// row.
+/// `rows` is None while they are read. True when the rows' names changed, which drops their icons.
 pub fn fill(form: &mut Form, rows: Option<&[Row]>, pick: Option<usize>) -> bool {
     let Some((list, icons)) = list_mut(form) else {
         return false;
@@ -161,7 +151,6 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, pick: Option<usize>) -> bool 
     renamed
 }
 
-/// Whether button `id` is lit.
 fn lit(form: &Form, id: &str) -> bool {
     matches!(
         form.item(id).map(|i| &i.control),
@@ -169,7 +158,7 @@ fn lit(form: &Form, id: &str) -> bool {
     )
 }
 
-/// Each row's tick as the list holds it, and the picked row; true when a tick changed.
+/// The picked row, and whether a tick changed.
 fn read(form: &Form, rows: &mut [Row]) -> (Option<usize>, bool) {
     let Some(list) = list(form) else {
         return (None, false);
@@ -182,7 +171,6 @@ fn read(form: &Form, rows: &mut [Row]) -> (Option<usize>, bool) {
     (list.selected.filter(|&i| i < rows.len()), ticked)
 }
 
-/// The Program Results list's state.
 #[derive(Default)]
 pub(crate) struct Providers {
     /// None until read.
@@ -193,8 +181,8 @@ pub(crate) struct Providers {
 }
 
 impl SettingsApp {
-    /// Read the providers off the loop the first time the Search page shows, and keep the list in
-    /// step with the pending settings. True when the list changed.
+    /// Reads the providers off the loop the first time the Search page shows. True when the list
+    /// changed.
     pub(crate) fn ensure_providers(&mut self) -> bool {
         if registry::open(&self.sheet) != Page::Search {
             return false;
@@ -208,7 +196,7 @@ impl SettingsApp {
         self.show_providers(None)
     }
 
-    /// The read finished: list what it found. True when it did.
+    /// True when the read finished.
     pub(crate) fn providers_done(&mut self) -> bool {
         let Some(rx) = &self.providers.job else {
             return false;
@@ -224,8 +212,7 @@ impl SettingsApp {
         true
     }
 
-    /// The list from the pending settings, row `pick` (else the picked one) picked. True when it
-    /// changed.
+    /// Picks row `pick`, else the picked one. True when the list changed.
     fn show_providers(&mut self, pick: Option<usize>) -> bool {
         let page = &mut self.sheet.pages[Page::Search.index()];
         let p = &mut self.providers;
@@ -239,7 +226,6 @@ impl SettingsApp {
         changed
     }
 
-    /// A row was ticked, unticked or picked.
     pub(crate) fn providers_changed(&mut self) -> Reply {
         let page = &self.sheet.pages[Page::Search.index()];
         let (pick, ticked) = read(page, &mut self.providers.rows);
@@ -250,7 +236,6 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// Move Up (`up`) or Move Down on the picked row.
     pub(crate) fn move_provider(&mut self, up: bool) -> Reply {
         let page = &self.sheet.pages[Page::Search.index()];
         let Some(i) = read(page, &mut self.providers.rows).0 else {
@@ -275,7 +260,6 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// Each row's icon: its program's, else the generic program icon.
     pub(crate) fn set_provider_icons(&mut self, get: &mut dyn FnMut(&str) -> Option<Canvas>) {
         if !self.providers.icons_due {
             return;
@@ -364,7 +348,6 @@ mod tests {
         assert!(!write(&r, &mut s), "nothing moved");
     }
 
-    /// The held note fits after the name on the list's row, past its check box and icon.
     #[test]
     fn a_held_row_fits_its_note() {
         use reprisekit::text::TextRenderer;

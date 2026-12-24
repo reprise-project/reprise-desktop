@@ -1,5 +1,4 @@
-//! Hardware sensors: every `/sys/class/hwmon` chip with its temperatures, fans, voltages, power
-//! and currents. [`scan`] finds the chips and their inputs; [`read`] takes their values.
+//! Hardware sensors: every `/sys/class/hwmon` chip.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +12,7 @@ pub enum Unit {
 }
 
 impl Unit {
-    /// The hwmon file prefix, and what one of its raw units is in this unit.
+    /// The file prefix, and what one raw unit is in this unit.
     fn file(self) -> (&'static str, f64) {
         match self {
             Unit::Celsius => ("temp", 1e-3),
@@ -32,7 +31,7 @@ impl Unit {
         Unit::Amps,
     ];
 
-    /// `v` written with its unit: "45.0 °C", "1,200 RPM", "1.23 V", "6.5 W", "0.50 A".
+    /// "45.0 °C", "1,200 RPM", "1.23 V", "6.5 W", "0.50 A".
     pub fn text(self, v: f64) -> String {
         match self {
             Unit::Celsius => reprisekit::tr!("sensor-celsius", n = v),
@@ -44,7 +43,6 @@ impl Unit {
     }
 }
 
-/// One input of a chip: where its value is read and what it is called.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Input {
     pub unit: Unit,
@@ -52,11 +50,10 @@ pub struct Input {
     file: PathBuf,
 }
 
-/// A chip and its inputs, found by [`scan`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChipLayout {
     pub name: String,
-    /// The device the chip measures, resolved, to tie it to a GPU.
+    /// What the chip measures, resolved, to tie it to a GPU.
     pub device: Option<PathBuf>,
     pub inputs: Vec<Input>,
 }
@@ -68,8 +65,7 @@ pub struct Reading {
     pub value: f64,
 }
 
-/// A chip's values as read now. `asleep`: its device is runtime suspended, and reading it would
-/// wake it.
+/// `asleep`: the device is runtime suspended, and reading it would wake it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chip {
     pub name: String,
@@ -87,8 +83,8 @@ impl Chip {
     }
 }
 
-/// The inputs among a chip directory's file names: each `<kind><n>_input` (power also as
-/// `_average`), labelled by `<kind><n>_label` through `label`, by kind and then number.
+/// Each `<kind><n>_input` (power also as `_average`), labelled by `<kind><n>_label` through
+/// `label`, by kind and then number.
 pub fn inputs(dir: &Path, files: &[String], label: impl Fn(&str) -> Option<String>) -> Vec<Input> {
     let mut out: Vec<(Unit, u32, Input)> = Vec::new();
     for unit in Unit::ALL {
@@ -128,7 +124,7 @@ pub fn inputs(dir: &Path, files: &[String], label: impl Fn(&str) -> Option<Strin
     out.into_iter().map(|(_, _, i)| i).collect()
 }
 
-/// Every chip under `root` (`/` on a live system) with an input, by hwmon number.
+/// By hwmon number. `root` is `/` on a live system.
 pub fn scan(root: &Path) -> Vec<ChipLayout> {
     let class = root.join("sys/class/hwmon");
     let Ok(dir) = std::fs::read_dir(&class) else {
@@ -169,13 +165,12 @@ pub fn scan(root: &Path) -> Vec<ChipLayout> {
     chips.into_iter().map(|(_, c)| c).collect()
 }
 
-/// Whether the device at `dev` is runtime suspended.
 pub fn suspended(dev: &Path) -> bool {
     super::read_trim(&dev.join("power/runtime_status")).as_deref() == Some("suspended")
 }
 
-/// Each chip's values now; an input that fails to read (a sensor that is off) is left out, and a
-/// chip whose device sleeps is not read at all.
+/// An input that fails to read (a sensor that is off) is left out, and a chip whose device sleeps
+/// is not read at all.
 pub fn read(chips: &[ChipLayout]) -> Vec<Chip> {
     chips
         .iter()

@@ -21,7 +21,6 @@ pub const PREAUTH_PER_IP: usize = 2;
 pub const PREAUTH_PER_SITE: usize = 4;
 /// From the `Authenticate` send to reprise-login's verdict: its 3 s refusal hold plus PAM.
 pub const VERDICT_WAIT: Duration = Duration::from_secs(12);
-/// Bytes read from a client before it authenticates.
 pub const MAX_PREAUTH_BYTES: usize = 256 * 1024;
 /// Bytes of a user name, as the daemon takes them.
 pub const MAX_USER: usize = 32;

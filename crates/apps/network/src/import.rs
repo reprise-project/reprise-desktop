@@ -1,7 +1,5 @@
-//! Import...: what a VPN file is and who reads it. A WireGuard `.conf` is
-//! read here and opens in the WireGuard sheet for a look before it is
-//! saved; anything else goes to NetworkManager's importer through the VPN
-//! plugin it belongs to, when that plugin is installed.
+//! Import...: what a VPN file is and who reads it. A WireGuard `.conf` opens in its sheet before it
+//! is saved; anything else goes to NetworkManager's importer through its VPN plugin.
 
 use std::path::Path;
 
@@ -13,15 +11,13 @@ use crate::wg;
 
 const PLUGIN_DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkManager/VPN"];
 
-/// What to do with a picked file.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Plan {
     WireGuard(Box<wg::Config>),
     Plugins(Vec<String>),
 }
 
-/// The installed plugins' short names (`openvpn`, `vpnc`, ...), from the
-/// `name=` line of each `.name` file's `[VPN Connection]` group.
+/// From the `name=` line of each `.name` file's `[VPN Connection]` group.
 pub fn installed_plugins() -> Vec<String> {
     let mut out = Vec::new();
     for dir in PLUGIN_DIRS {
@@ -56,9 +52,7 @@ pub fn plugin_name(text: &str) -> Option<String> {
     None
 }
 
-/// The plugin a file's extension names, if it names one: `.ovpn` is
-/// OpenVPN, `.pcf` a Cisco profile for vpnc, and a `.conf` that is no
-/// WireGuard file is taken for OpenVPN's.
+/// `.pcf` is a Cisco profile, and a `.conf` that is no WireGuard file is taken for OpenVPN's.
 fn wanted(ext: &str) -> Option<&'static str> {
     match ext {
         "ovpn" | "conf" => Some("openvpn"),
@@ -67,7 +61,6 @@ fn wanted(ext: &str) -> Option<&'static str> {
     }
 }
 
-/// The system package of NetworkManager's `kind` plugin in `family`.
 fn plugin_package(family: Family, kind: &str) -> String {
     format!(
         "{}-{kind}",
@@ -75,8 +68,7 @@ fn plugin_package(family: Family, kind: &str) -> String {
     )
 }
 
-/// The plan for `path`, whose text is `text` (None when it is not UTF-8),
-/// with `installed` plugins. Err is the sentence to show.
+/// `text` is None when it is not UTF-8. Err is the sentence to show.
 pub fn plan(path: &Path, text: Option<&str>, installed: &[String]) -> Result<Plan, String> {
     let ext = path
         .extension()

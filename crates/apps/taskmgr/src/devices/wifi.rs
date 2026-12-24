@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use reprisebus::mutex::lock;
 
-/// An interface's bitrate in kbit/s, None when it has none to tell.
+/// In kbit/s.
 type Read = Box<dyn Fn(&str) -> Option<u32> + Send>;
 
 pub struct Bitrates {
@@ -22,8 +22,7 @@ pub struct Bitrates {
 struct Rates {
     /// In Mb/s, by interface name, as of the last answered ask.
     by_name: HashMap<String, u64>,
-    /// How often the rates were forgotten: an answer to an ask made before the last time is
-    /// dropped.
+    /// An answer to an ask made before the last clear is dropped.
     clears: u64,
 }
 
@@ -35,7 +34,7 @@ impl Rates {
 }
 
 impl Bitrates {
-    /// Bitrates read with `read`, on a thread started at the first [`ask`](Bitrates::ask).
+    /// The thread starts at the first [`ask`](Bitrates::ask).
     pub fn new(read: impl Fn(&str) -> Option<u32> + Send + 'static) -> Bitrates {
         Bitrates {
             read: Some(Box::new(read)),
@@ -44,7 +43,6 @@ impl Bitrates {
         }
     }
 
-    /// Bitrates from NetworkManager on the system bus.
     pub fn from_network_manager() -> Bitrates {
         Bitrates::new(|iface| {
             let conn = reprisebus::system().ok()?;
@@ -54,8 +52,8 @@ impl Bitrates {
         })
     }
 
-    /// Asks for `names`' bitrates; dropped while an earlier ask still waits for the thread. No
-    /// names forgets the rates read and any answer still on its way.
+    /// Dropped while an earlier ask still waits for the thread. No names forgets the rates read and
+    /// any answer still on its way.
     pub fn ask(&mut self, names: Vec<String>) {
         if names.is_empty() {
             lock(&self.rates).clear();
@@ -93,13 +91,13 @@ impl Bitrates {
         }
     }
 
-    /// Interface `name`'s link speed in Mb/s, as last read.
+    /// In Mb/s, as last read.
     pub fn get(&self, name: &str) -> Option<u64> {
         lock(&self.rates).by_name.get(name).copied()
     }
 }
 
-/// A bitrate in kbit/s as a link speed in whole Mb/s; None for 0, an adapter not associated.
+/// None for 0, an adapter not associated.
 pub fn mbps(kbit: u32) -> Option<u64> {
     Some(u64::from(kbit) / 1000).filter(|m| *m > 0)
 }

@@ -46,8 +46,7 @@ impl SettingsApp {
         pages::show_keys(&mut self.sheet, &self.want.shortcuts);
     }
 
-    /// The High Contrast and MouseKeys shortcuts while they are on, which the desktop takes
-    /// before any bind, each under the text that names it.
+    /// The desktop takes these before any bind, each under the text that names it.
     pub(crate) fn desktop_keys(&self) -> Vec<model::Shortcut> {
         let (high_contrast, mouse_keys) = self.desktop_keys_on();
         let high_contrast = high_contrast.then(|| {
@@ -65,13 +64,13 @@ impl SettingsApp {
             .collect()
     }
 
-    /// Which of [`Self::desktop_keys`] are on: (High Contrast, MouseKeys).
+    /// (High Contrast, MouseKeys).
     pub(crate) fn desktop_keys_on(&self) -> (bool, bool) {
         (self.want.high_contrast_shortcut, self.want.key_shortcuts)
     }
 
-    /// Every key taken but `row`'s; a program's is under its list text so the conflict note names
-    /// it, as are the [`Self::desktop_keys`].
+    /// A program's and the [`Self::desktop_keys`] go by their text, so the conflict note names
+    /// them.
     pub(crate) fn taken_keys(&self, row: Option<model::Row>) -> Vec<model::Shortcut> {
         let binds = (self.want.shortcuts.iter().enumerate())
             .filter(|(i, _)| row != Some(model::Row::Bind(*i)))
@@ -115,7 +114,8 @@ impl SettingsApp {
         Reply::redraw_all()
     }
 
-    /// OK in the Shortcut dialog: `sc` replaces the row it was opened on or is added after the binds, and a "none" row on its chord goes. Returns its list row.
+    /// Replaces the row the dialog was opened on or goes after the binds; a "none" row on its chord
+    /// goes. Returns its list row.
     pub(crate) fn accept_shortcut(&mut self, sc: model::Shortcut) -> usize {
         let target = self.shortcut_target.take();
         let freed = (self.want.shortcuts.iter().enumerate()).position(|(i, o)| {
@@ -150,8 +150,7 @@ impl SettingsApp {
         row
     }
 
-    /// The On-screen keyboard note names the next step: install squeekboard, then start it at log
-    /// on.
+    /// The next step: install squeekboard, then start it at log on.
     pub(crate) fn show_osk_note(&mut self) {
         let note = if !self.osk_installed {
             tr!("pages-input-osk-note")
@@ -163,7 +162,6 @@ impl SettingsApp {
         self.sheet.pages[Page::Keyboard.index()].set_text("osk_note", &note);
     }
 
-    /// Edit and Delete act on the picked shortcut, so they grey without one.
     pub(crate) fn sync_shortcut_buttons(&mut self) {
         let on = (self.shortcuts.selection.picked())
             .and_then(|i| model::row(&self.want, i))

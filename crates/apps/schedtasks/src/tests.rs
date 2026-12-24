@@ -17,7 +17,6 @@ fn ctx() -> Ctx {
     test_ctx(reprisekit::theme::Theme::default(), CLIENT)
 }
 
-/// The window with a bus whose commands the test reads and whose updates it sends.
 struct Window {
     app: SchedTasks,
     cmds: Receiver<Cmd>,
@@ -44,7 +43,6 @@ impl Window {
         self.app.wake();
     }
 
-    /// Lists `tasks`, and the journal knows no run of any.
     fn list(&mut self, tasks: Vec<Task>) {
         let timers: Vec<String> = tasks.iter().map(|t| t.timer.clone()).collect();
         self.tell(Update::Tasks(Ok(tasks)));
@@ -117,7 +115,6 @@ fn cleanup() -> Task {
     }
 }
 
-/// A task New Task made.
 fn made() -> Task {
     Task {
         timer: "reprise-task-back-up.timer".into(),
@@ -138,7 +135,6 @@ fn key(sym: u32, text: Option<&str>) -> Event {
     })
 }
 
-/// A service's latest lines.
 fn latest(service: &str) -> output::Source {
     output::Source::new(service, "")
 }
@@ -303,7 +299,6 @@ fn glass(mode: reprisekit::glass::Mode) -> reprisekit::theme::Theme {
     reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
 }
 
-/// The window over `tasks` under Glass light.
 fn in_glass(tasks: Vec<Task>) -> (Window, Ctx) {
     let mut w = window();
     w.list(tasks);
@@ -318,7 +313,6 @@ fn bar_labels(app: &SchedTasks) -> Vec<&str> {
         .collect()
 }
 
-/// The bar's commands that are live.
 fn bar_live(app: &SchedTasks) -> Vec<&str> {
     (app.cmdbar.bar.left.iter())
         .filter(|i| i.enabled)
@@ -468,8 +462,6 @@ fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
 /// A state's name, the window's width and what sets the bar in it.
 type State = (&'static str, i32, fn(&mut SchedTasks));
 
-/// The Glass window with both tasks, the first picked, in each mode and scale: at rest, a
-/// command hot, the keyboard on a command, and a narrow window folding commands into a held ».
 fn glass_states() -> Vec<(String, Canvas)> {
     use reprisekit::controls::commandbar::Hit;
     use reprisekit::glass::Mode;
@@ -1256,7 +1248,6 @@ fn a_failed_edit_says_whether_the_files_changed() {
     }
 }
 
-/// The window with both tasks, the first picked, and its Properties, in each look.
 fn drawn() -> Vec<(String, Canvas)> {
     let mut w = window();
     w.list(vec![backup(), cleanup()]);
@@ -1313,7 +1304,6 @@ fn the_window_and_its_properties_sit_on_their_pixels_in_every_look() {
     reprisekit::pins::check_file(&file, &got);
 }
 
-/// Writes `target/schedtasks-*.png` for eyeballing; run with `--ignored`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_schedtasks_preview() {
@@ -1323,8 +1313,6 @@ fn render_schedtasks_preview() {
     }
 }
 
-/// In a window narrower than the row of buttons, at 100% and 200% text, the buttons wrap onto
-/// more rows inside it and the list starts under the last one.
 #[test]
 fn the_buttons_wrap_inside_a_narrow_window() {
     reprisekit::pins::fonts();

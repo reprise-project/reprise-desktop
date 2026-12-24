@@ -1,7 +1,6 @@
 use super::*;
 
-/// `GET /v2/snaps` and `GET /v2/find?select=refresh` as snapd 2.78 answered them, the installed
-/// list cut to the two snaps the tests use. `change-done.json` is the refresh of that update.
+/// As snapd 2.78 answered them, the installed list cut to the two snaps the tests use.
 const INSTALLED: &str = include_str!("snaps.json");
 const REFRESHES: &str = include_str!("find-refresh.json");
 
@@ -141,7 +140,6 @@ fn a_ready_change_ends_done_or_with_the_last_line_of_its_error() {
     assert_eq!(bare.outcome(), Err(Error::Failed(tr!("snap-failed"))));
 }
 
-/// A peer that records what it was sent and answers with a fixed reply.
 struct Peer {
     sent: Vec<u8>,
     reply: std::io::Cursor<Vec<u8>>,

@@ -13,8 +13,7 @@ use std::time::Duration;
 use codec::JxlCodec;
 use repriseconfine::helper::{PROFILE_MAX, TEXT_MAX, printable};
 
-/// A request's first byte: the protocol's version, which the compositor and its reprise-encode
-/// agree on when both come from one build.
+/// A request's first byte; the compositor and reprise-encode of one build agree on it.
 pub const PROTOCOL: u8 = 3;
 
 /// A request's format byte: JPEG XL with [`Jxl`] settings.
@@ -40,7 +39,6 @@ pub struct Request {
 /// A pixel's 8-bit channels, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channels {
-    /// Opaque red, green and blue.
     Rgb,
     /// Red, green, blue and straight (not premultiplied) alpha.
     Rgba,
@@ -121,7 +119,6 @@ impl Request {
         })
     }
 
-    /// The length of the pixels that follow.
     pub fn pixels_len(&self) -> Option<usize> {
         (self.w as usize)
             .checked_mul(self.h as usize)?
@@ -201,7 +198,6 @@ impl Reply {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum BadReply {
-    /// Nothing came back.
     Empty,
     /// A first byte no reply has.
     Tag(u8),

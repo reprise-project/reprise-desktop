@@ -165,11 +165,9 @@ pub enum Input {
         id: String,
         locked: bool,
     },
-    /// logind's `SwitchTo(vt)` failed.
     SwitchFailed {
         vt: u16,
     },
-    /// The console moved to the login screen's VT.
     ConsoleOnGreeterVt,
     /// The console moved to VT `.0`, not the login screen's.
     ConsoleOnVt(u16),
@@ -220,9 +218,10 @@ pub enum Input {
         conn: u64,
         ok: bool,
     },
-    /// `MACHINE_CONFIG` was read again, on SIGHUP.
+    /// On SIGHUP.
     ConfigReloaded(MachineConfig),
-    /// `/etc/group` or `/etc/passwd` was written, so a group's members may have changed.
+    /// One of `accountwatch::FILES` was written, so a group's members or an account's state may
+    /// have changed.
     AccountsChanged,
     /// A request on account link `link` from `uid`, whose account is `user`.
     Account {
@@ -395,7 +394,6 @@ const POWER_FAILED: &str = "the computer could not be turned off or restarted";
 
 struct Greeter {
     worker: WorkerId,
-    /// Its worker reported `Started`.
     started: bool,
     /// Its logind session, from `Started`.
     session: Option<String>,
@@ -429,7 +427,6 @@ enum Phase {
     Refusing { worker: WorkerId },
 }
 
-/// What a greeter conversation authenticates for.
 #[derive(Clone, Copy)]
 enum Purpose {
     Login,
@@ -449,7 +446,6 @@ struct Conversation {
     /// When the greeter last asked for or answered the conversation.
     heard: Instant,
     purpose: Purpose,
-    /// What the console throttle counts the entered name as.
     key: ConsoleKey,
     /// The console throttle's failures counted at each answer for `key`, taken back once PAM
     /// passes it.
@@ -482,9 +478,8 @@ struct Resolving {
 /// user name logs on.
 type FullNames = HashMap<String, Option<String>>;
 
-/// `users`' full names. One that two of them show, or that is another one's user name in any
-/// case, stands for neither, and one past the first `listed` of them for none. So does a full
-/// name equal to the user name, as `UserEntry` shows for an account that has none.
+/// A full name stands for nobody when two of `users` show it, when it is another one's user name in
+/// any case, when it equals its own user name, or past the first `listed`.
 fn full_names(users: &[UserEntry], listed: usize) -> FullNames {
     let mut names = FullNames::new();
     for (i, u) in users.iter().enumerate() {
@@ -504,7 +499,6 @@ fn full_names(users: &[UserEntry], listed: usize) -> FullNames {
     names
 }
 
-/// A name as two are compared: case ignored, no spaces at the ends.
 fn folded(name: &str) -> String {
     name.trim().to_lowercase()
 }
@@ -571,11 +565,9 @@ pub struct Daemon {
     autologin: Option<Autologin>,
     session_workers: Vec<SessionWorker>,
     stalled: Vec<Stalled>,
-    /// Greeter sessions of an earlier daemon, terminated and not yet removed. No greeter
-    /// starts while one is left.
+    /// No greeter starts while one is left.
     orphans: Vec<Orphan>,
     after_orphans: AfterOrphans,
-    /// Sessions in the table this daemon asked logind to end, by id.
     endings: HashMap<String, Ending>,
     /// The background sessions' ids as the last run of the daemon left them, if it did.
     background_before: Option<BTreeSet<String>>,
@@ -598,8 +590,7 @@ pub struct Daemon {
     next_worker: u32,
     unlocks: u32,
     remote: remote::Remote,
-    /// Failed answers on the console by account (`console_gate`), the login screen's logins and
-    /// administrator checks alike.
+    /// By account, for the login screen's logins and administrator checks alike (`console_gate`).
     console_throttle: Throttle<ConsoleKey>,
     resolving: Option<Resolving>,
     resolves: u32,
@@ -607,7 +598,8 @@ pub struct Daemon {
     cancelled: Option<Instant>,
     /// The uid each running worker's `Authenticated` gave, which its `Started` must match.
     authed: HashMap<WorkerId, u32>,
-    /// The layout last offered to `FIRST_LAYOUT` (the file is gone if that write failed); the daemon removes it as it starts.
+    /// The layout last offered to `FIRST_LAYOUT`. The file is gone when that write failed, and the
+    /// daemon removes it as it starts.
     first_written: Vec<FirstOutput>,
     /// When the login screen's High Contrast switch last changed.
     high_contrast_at: Option<Instant>,
@@ -616,7 +608,7 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// The machine settings it runs with, the base a reload is read over.
+    /// The base a reload is read over.
     pub fn config(&self) -> &MachineConfig {
         &self.config
     }
@@ -657,14 +649,13 @@ impl Daemon {
         }
     }
 
-    /// The session table's logind ids, each with its uid.
     pub fn session_uids(&self) -> HashMap<String, u32> {
         (self.sessions.iter())
             .map(|e| (e.id.clone(), e.uid))
             .collect()
     }
 
-    /// The background sessions' ids, which the next run of the daemon recovers as background.
+    /// The next run of the daemon recovers these as background.
     pub fn background_ids(&self) -> BTreeSet<String> {
         (self.sessions.iter())
             .filter(|e| e.background)
@@ -692,8 +683,7 @@ impl Daemon {
         self.viewed_before = ids.unwrap_or_default();
     }
 
-    /// Whether logind's removal of session `id` changes anything here: one this daemon tracks or
-    /// seat0 showed, or any while a start is in flight or a timed-out start's VT may be on screen.
+    /// Whether logind's removal of session `id` changes anything here.
     pub fn acts_on_removal(&self, id: &str) -> bool {
         self.orphans.iter().any(|o| o.id == id)
             || self.sessions.by_id(id).is_some()
@@ -713,8 +703,7 @@ impl Daemon {
         shown && self.sessions.by_id(id).is_none() && self.seat_idle()
     }
 
-    /// Whether seat0 holds nothing of this daemon: no login screen, login, autologin or orphaned
-    /// greeter, every table session a background one, and the text login has not taken over.
+    /// Nothing of this daemon is on seat0, and the text login has not taken over.
     fn seat_idle(&self) -> bool {
         self.greeter.is_none()
             && !self.runs.gave_up()
@@ -724,7 +713,6 @@ impl Daemon {
             && self.sessions.iter().all(|e| e.background)
     }
 
-    /// The VT of `worker` when its start timed out and it has not exited yet.
     pub fn stalled_vt(&self, worker: WorkerId) -> Option<u16> {
         (self.stalled.iter())
             .find(|s| s.worker == worker)
@@ -756,9 +744,8 @@ impl Daemon {
         out
     }
 
-    /// Starts the front if remote logins are on, else frees its port, and starts autologin or the
-    /// greeter: after recovery, sessions logind could not describe included, only a greeter, when
-    /// seat0 shows none. An orphaned greeter was on screen, so this waits for it to go.
+    /// After recovery, sessions logind could not describe included, only a greeter starts, and only
+    /// when seat0 shows no session. An orphaned greeter was on screen, so this waits for it to go.
     pub fn start(&mut self, _now: Instant, world: &World) -> Vec<Effect> {
         let mut out = vec![self.front_unit()];
         if !self.orphans.is_empty() {
@@ -775,8 +762,6 @@ impl Daemon {
         out
     }
 
-    /// With no session running: the autologin session if one is configured and can start,
-    /// else the greeter.
     fn autologin_or_greeter(&mut self, world: &World, out: &mut Vec<Effect>) {
         if let Some(user) = self.config.login.autologin_user.clone() {
             let listed = world.users.iter().any(|u| u.name == user);
@@ -996,12 +981,10 @@ impl Daemon {
         out
     }
 
-    /// A worker's `Started` as the daemon acts on it: its session id comes from the PAM
-    /// environment, which a PAM module may let the user set, so logind must list that session
-    /// as the uid the worker's `Authenticated` gave (the report's own for a worker that sent
-    /// none) and, for a worker told to open one, on its VT. A listed one goes on its worker
-    /// through `SessionOf`, so its exit ends it; for a worker the daemon no longer acts on, only
-    /// when that uid is the authenticated one. Else the worker is killed and reports a failure.
+    /// The session id comes from the PAM environment, which a PAM module may let the user set, so
+    /// logind must list that session as the uid `Authenticated` gave (the report's own for a worker
+    /// that sent none), on the VT the worker was told. Else the worker is killed and reports a
+    /// failure. A worker no longer acted on keeps its session only by an authenticated uid.
     fn confirm_started(&self, world: &World, input: Input, out: &mut Vec<Effect>) -> Input {
         let Input::Worker(worker, FromWorker::Started { session_id, uid }) = input else {
             return input;
@@ -1041,7 +1024,6 @@ impl Daemon {
         )
     }
 
-    /// Whether a `Started` from `worker` is acted on; any other worker's is ignored.
     fn acts_on_started(&self, worker: WorkerId) -> bool {
         self.is_greeter(worker)
             || self.autologin.as_ref().is_some_and(|a| a.worker == worker)
@@ -1051,7 +1033,6 @@ impl Daemon {
             || self.is_account_worker(worker)
     }
 
-    /// The VT `worker` was told to open its session on, if it was.
     fn session_vt(&self, worker: WorkerId) -> Option<u16> {
         if let Some(Conversation {
             worker: Some(w),
@@ -1074,8 +1055,7 @@ impl Daemon {
         self.remote_session_vt(worker)
     }
 
-    /// A job for `mode` and `user`; an autologin job names the configured user apart from
-    /// `user`, for the worker to check.
+    /// An autologin job names the configured user apart from `user`, for the worker to check.
     fn job(&self, mode: Mode, user: &str) -> Job {
         Job {
             mode,
@@ -1094,7 +1074,6 @@ impl Daemon {
         id
     }
 
-    /// Whether `worker` is the running greeter's; nobody answers another greeter's input.
     fn is_greeter(&self, worker: WorkerId) -> bool {
         self.greeter.as_ref().is_some_and(|g| g.worker == worker)
     }
@@ -1155,10 +1134,9 @@ impl Daemon {
         }
     }
 
-    /// The login screen's High Contrast switch to `on`, remembered, and the screen greeted again
-    /// to wear it. Asking for the opposite of what is remembered clears it, so the login screen
-    /// follows `[login] color_scheme` again. A change within `HIGH_CONTRAST_EVERY` of the last
-    /// one is dropped; only the first drop after a change is logged.
+    /// Asking for the opposite of what is remembered clears it, so the login screen follows
+    /// `[login] color_scheme` again. A change within `HIGH_CONTRAST_EVERY` of the last one is
+    /// dropped; only the first drop after a change is logged.
     fn switch_high_contrast(&mut self, now: Instant, on: bool, out: &mut Vec<Effect>) {
         let next = match self.remembered.high_contrast {
             Some(was) if was != on => None,
@@ -1190,8 +1168,7 @@ impl Daemon {
         self.regreet = true;
     }
 
-    /// Spawns `mode`'s worker for `user` and opens the greeter's conversation with it; `key` is
-    /// the name's from `console_gate`.
+    /// `key` is the name's from `console_gate`.
     fn converse(
         &mut self,
         now: Instant,
@@ -1224,9 +1201,8 @@ impl Daemon {
         });
     }
 
-    /// Starts the login screen's login or administrator check for `user` by resolving its name
-    /// off the loop; `resolved` opens the conversation. A name over `MAX_NAME` bytes fails as a
-    /// wrong password would, counted, before any look-up.
+    /// Resolves the name off the loop; `resolved` opens the conversation. A name over `MAX_NAME`
+    /// bytes fails as a wrong password would, counted, before any look-up.
     fn open(&mut self, now: Instant, user: String, purpose: Purpose, out: &mut Vec<Effect>) {
         if self.conversation.is_some() || self.resolving.is_some() {
             return out.push(refused(BUSY));
@@ -1259,8 +1235,8 @@ impl Daemon {
         });
     }
 
-    /// The account Classic's login screen takes `typed`, no user name on this computer, as the
-    /// full name of. None while `show_users` is off: the screen then tells of no account.
+    /// For Classic's login screen, when `typed` is no user name. None while `show_users` is off:
+    /// the screen then tells of no account.
     fn by_full_name(&self, typed: &str) -> Option<String> {
         let g = self.greeter.as_ref()?;
         if !self.config.login.show_users || g.interface != Some(Interface::Classic) {
@@ -1269,10 +1245,9 @@ impl Daemon {
         g.full_names.get(&folded(typed))?.clone()
     }
 
-    /// Opens the conversation `ResolveName` `id` waited for, keyed by its account's uid, or by
-    /// the name case folded when NSS gave none, unless `console_gate` refuses it. A name NSS says
-    /// is no user name is looked up again as the account whose full name it is, if any. Neither
-    /// the reply nor a log tells which it was.
+    /// Opens the conversation, keyed by the account's uid or, when NSS gave none, by the name case
+    /// folded, unless `console_gate` refuses it. A name NSS does not know is looked up again as a
+    /// full name; neither the reply nor a log tells which it was.
     fn resolved(
         &mut self,
         now: Instant,
@@ -1335,8 +1310,7 @@ impl Daemon {
         }
     }
 
-    /// Sends the greeter a greeting, after `FIRST_LAYOUT` is rewritten when its outputs or the
-    /// monitors on them changed.
+    /// Rewrites `FIRST_LAYOUT` first when the greeting's outputs or their monitors changed.
     fn greet(&mut self, world: &World, out: &mut Vec<Effect>) {
         let greeting = self.greeting(world);
         if let Some(g) = self.greeter.as_mut() {
@@ -1364,10 +1338,9 @@ impl Daemon {
             .collect()
     }
 
-    /// The configured interface and outputs, else the console's last ones; users capped to fit
-    /// one frame, none while `show_users` is off. The last user is named only while they have no
-    /// session: after their Switch User, the next person's password would go to their account.
-    /// The recent user only picks a listed tile, so it is named either way.
+    /// The last user is named only while they have no session: after their Switch User, the next
+    /// person's password would go to their account. The recent user only picks a listed tile, so it
+    /// is named either way.
     fn greeting(&mut self, world: &World) -> Greeting {
         let notes = self.notes();
         let listed = self.listed(world);
@@ -1418,7 +1391,6 @@ impl Daemon {
         greeting
     }
 
-    /// The accounts a greeting lists: at most [`MAX_USERS`], none while `show_users` is off.
     fn listed<'w>(&self, world: &'w World) -> &'w [UserEntry] {
         let cap = if self.config.login.show_users {
             MAX_USERS
@@ -1798,7 +1770,7 @@ impl Daemon {
         }
     }
 
-    /// Whether `greeter` is the one running now; a later greeter never asked for this login.
+    /// A later greeter never asked for this login.
     fn greeter_runs(&self, greeter: Option<WorkerId>) -> bool {
         greeter.is_some() && self.greeter.as_ref().map(|g| g.worker) == greeter
     }
@@ -1814,8 +1786,7 @@ impl Daemon {
             )
     }
 
-    /// Ends the conversation with an error and kills its worker if it runs. A failed start has
-    /// taken the console to its VT already, so the login screen comes back.
+    /// A failed start has taken the console to its VT already, so the login screen comes back.
     fn fail_conversation(&mut self, kind: ErrorKind, text: String, out: &mut Vec<Effect>) {
         let Some(c) = self.conversation.take() else {
             return;
@@ -1831,9 +1802,8 @@ impl Daemon {
         }
     }
 
-    /// Ends a conversation that has not reached `Start`, killing its worker, or forgets one still
-    /// resolving its name. One cancelled while its last answer is checked or its refusal held
-    /// holds the next conversation (`console_gate`).
+    /// A conversation cancelled while its last answer is checked or its refusal held holds the next
+    /// one (`console_gate`).
     fn drop_conversation(&mut self, out: &mut Vec<Effect>) {
         self.resolving = None;
         let Some(c) = &self.conversation else {
@@ -1855,8 +1825,8 @@ impl Daemon {
         self.conversation = None;
     }
 
-    /// Gives up on a worker with no `Started` within `START_WAIT`: it is killed and the login
-    /// screen comes back without waiting for its exit, which a worker stuck in PAM never makes.
+    /// The login screen comes back without waiting for the worker's exit, which one stuck in PAM
+    /// never makes.
     fn start_timed_out(&mut self, worker: WorkerId, out: &mut Vec<Effect>) {
         let text = format!("the session did not start within {START_WAIT:?}");
         let starting = match &self.conversation {
@@ -1893,8 +1863,7 @@ impl Daemon {
         }
     }
 
-    /// Cancels worker `worker`'s login once `AUTH_WAIT` has passed with no request from the
-    /// greeter, which a PAM module that blocks without asking would leave on "Verifying".
+    /// A PAM module that blocks without asking would leave the login screen on "Verifying".
     fn auth_wait(&mut self, now: Instant, worker: WorkerId, out: &mut Vec<Effect>) {
         let Some(Conversation {
             worker: Some(w),
@@ -2106,7 +2075,7 @@ impl Daemon {
         }
     }
 
-    /// Drops orphan `id`; once none is left, follows `after_orphans`.
+    /// Once none is left, follows `after_orphans`.
     fn orphan_gone(
         &mut self,
         world: &World,
@@ -2129,9 +2098,8 @@ impl Daemon {
         }
     }
 
-    /// Retries an orphan's end with a growing wait, and after `TERMINATE_TRIES` failures
-    /// counts it gone, so no greeter waits on it for good. A session of the table is ended again
-    /// the same way it was.
+    /// After `TERMINATE_TRIES` failures an orphan counts as gone, so no greeter waits on it for
+    /// good. A session of the table is ended again the same way it was.
     fn terminate_failed(
         &mut self,
         now: Instant,
@@ -2158,8 +2126,8 @@ impl Daemon {
         self.orphan_gone(world, &id, seat_active, out);
     }
 
-    /// Tries the end of table session `id` again after a growing wait, through the check that
-    /// ended it, and leaves it running after `TERMINATE_TRIES` failures.
+    /// The session's end is tried again after a growing wait, through the check that ended it, up
+    /// to `TERMINATE_TRIES`.
     fn ending_failed(&mut self, now: Instant, id: String, out: &mut Vec<Effect>) {
         if self.sessions.by_id(&id).is_none() {
             self.endings.remove(&id);
@@ -2186,8 +2154,7 @@ impl Daemon {
         }
     }
 
-    /// Records that this daemon asked logind to end table session `id` for `reason`; the
-    /// failures of an earlier end for the same reason still count.
+    /// The failures of an earlier end for the same reason still count.
     fn ending(&mut self, id: &str, reason: EndReason) {
         let fresh = Ending { reason, failed: 0 };
         let e = self.endings.entry(id.into()).or_insert(fresh);
@@ -2196,7 +2163,6 @@ impl Daemon {
         }
     }
 
-    /// Asks logind to unlock session `id` and arms the wait; returns the `Unlocking` phase.
     fn unlock(&mut self, id: String, out: &mut Vec<Effect>) -> Phase {
         self.unlocks += 1;
         out.push(Effect::UnlockSession(id));
@@ -2237,7 +2203,6 @@ impl Daemon {
         self.remember_user(user, out);
     }
 
-    /// The login screen picks `user` next.
     fn remember_user(&mut self, user: String, out: &mut Vec<Effect>) {
         if self.remembered.last_user.as_ref() != Some(&user) {
             self.remembered.last_user = Some(user);
@@ -2273,8 +2238,7 @@ impl Daemon {
         }
     }
 
-    /// Shows the login screen: switches to a running greeter or starts one, once no orphaned
-    /// greeter is left on VT 1.
+    /// Switches to a running greeter or starts one, once no orphaned greeter is left on VT 1.
     fn bring_greeter(&mut self, out: &mut Vec<Effect>) {
         if !self.orphans.is_empty() {
             self.after_orphans = AfterOrphans::Greeter;
@@ -2298,8 +2262,7 @@ impl Daemon {
         }
     }
 
-    /// A greeter still running `KILL_WAIT` after its kill hangs past SIGTERM: its session
-    /// goes, which ends its worker too.
+    /// It hangs past SIGTERM `KILL_WAIT` after its kill; ending its session ends its worker too.
     fn greeter_outlived_kill(&mut self, worker: WorkerId, out: &mut Vec<Effect>) {
         let Some(g) = self.greeter.as_ref().filter(|g| g.worker == worker) else {
             return;
@@ -2366,12 +2329,10 @@ fn table_entry(
     })
 }
 
-/// Whether `service` is the PAM service of a user session reprise-login starts.
 fn user_service(service: &str) -> bool {
     repriselogin::USER_SERVICES.contains(&service)
 }
 
-/// Whether `service` is the PAM service of a remote login's session.
 fn remote_service(service: &str) -> bool {
     [Mode::Remote, Mode::RemoteNla]
         .iter()

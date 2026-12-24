@@ -1,9 +1,6 @@
 //! Task Manager's side of reprise-taskmgr-helper, the root helper behind File > Show details for
-//! all processes and End Process on another user's process. [`Reader`] is the one place a page
-//! asks for what `/proc` hides from the user: it reads `/proc` itself first, and asks the helper
-//! where that is denied while the helper runs: disk counters, a details sheet's denied fields,
-//! the program file Open File Location and Properties take, and the holders of sockets no
-//! process of the user's holds.
+//! all processes and End Process on another user's process. [`Reader`] reads `/proc` first and asks
+//! the helper only where that is denied.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -31,41 +28,33 @@ use crate::sockets::socket_inode;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
 
-/// How long a stopped helper has to exit before pkexec is killed and the helper left to exit
-/// on its own.
+/// How long a stopped helper has to exit before pkexec is killed.
 const STOP_WAIT: Duration = Duration::from_secs(2);
 
-/// How long the helper may go silent mid-reply before it is let go: longer than its own
-/// watchdog, so a helper stalled in the kernel has ended itself by then.
+/// Longer than the helper's own watchdog, so one stalled in the kernel has ended itself by then.
 const REPLY_WAIT: Duration =
     Duration::from_secs(reprise_taskmgr_helper::serve::REQUEST_LIMIT.as_secs() + 2);
 
-/// Why the helper did not start.
 #[derive(Debug)]
 pub enum Failure {
-    /// pkexec did not run, so neither did the helper.
     NoPkexec(String),
     Dismissed,
     NotAllowed,
-    /// The helper exited 1 or 2 without greeting: it could not confine itself, or its arguments
-    /// were out of place, so it signalled nothing.
+    /// The helper exited 1 or 2 without greeting, so it signalled nothing.
     NoGreeting(String),
     Other(String),
 }
 
-/// A running helper, spoken to over one end of a socket pair whose other end is its stdin and
-/// stdout. A socket, unlike a pipe, cannot be reopened through `/proc/<pid>/fd`, so no other
-/// process of the user can write requests to the helper or keep it running. Dropping it shuts
-/// the socket, on which the helper exits.
+/// A running helper, spoken to over a socket pair: unlike a pipe, a socket cannot be reopened
+/// through `/proc/<pid>/fd`, so no other process of the user can write it requests. Dropping it
+/// shuts the socket, on which the helper exits.
 pub struct Helper {
     conn: UnixStream,
     child: Option<Child>,
 }
 
-/// Runs `program` with one end of a new socket pair as its stdin and stdout, and returns the
-/// other end. Both ends are close-on-exec; the child's copies on 0 and 1 are not. Its stderr is
-/// /dev/null: Task Manager's may be a pipe another process can fill, which would block a root
-/// helper's error message.
+/// Returns the other end of the socket pair on `program`'s stdin and stdout. Its stderr is
+/// /dev/null: a full pipe there would block a root helper's error message.
 fn launch<S: AsRef<std::ffi::OsStr>>(program: &str, args: &[S]) -> io::Result<(UnixStream, Child)> {
     let (ours, theirs) = UnixStream::pair()?;
     let theirs = OwnedFd::from(theirs);
@@ -79,7 +68,7 @@ fn launch<S: AsRef<std::ffi::OsStr>>(program: &str, args: &[S]) -> io::Result<(U
 }
 
 impl Helper {
-    /// Starts the helper for `run` through pkexec; blocks until the password prompt is answered.
+    /// Blocks until the password prompt is answered.
     pub fn start(run: Run) -> Result<Helper, Failure> {
         let mut args = vec![reprise_taskmgr_helper::PATH.to_string()];
         args.extend(run.args());
@@ -97,8 +86,7 @@ impl Helper {
         }
     }
 
-    /// The helper speaking over `conn`, once it greeted. The greeting waits on the password
-    /// prompt, so only the replies after it are timed ([`REPLY_WAIT`]).
+    /// The greeting waits on the password prompt, so only the replies after it are timed.
     pub fn over(conn: UnixStream) -> io::Result<Helper> {
         let mut hello = [0u8; GREETING.len()];
         (&conn).read_exact(&mut hello)?;
@@ -118,9 +106,8 @@ impl Helper {
         proto::read_reply(&mut &self.conn)
     }
 
-    /// Ends the helper's input and waits up to `wait` for it to exit. Past that, pkexec is
-    /// killed if it still runs as the user, and the helper is reaped on a thread of its own,
-    /// so a stop never blocks for longer.
+    /// Waits up to `wait` for the helper to exit. Past that pkexec is killed, if it still runs as
+    /// the user, and a thread reaps the helper.
     fn stop(&mut self, wait: Duration) {
         let _ = self.conn.shutdown(std::net::Shutdown::Write);
         let Some(mut child) = self.child.take() else {
@@ -156,7 +143,6 @@ impl Drop for Helper {
     }
 }
 
-/// Whether `child` exits within `wait`, watched through a pidfd; false when none can be opened.
 fn exits_within(child: &Child, wait: Duration) -> bool {
     // SAFETY: pidfd_open takes a pid and flags, no pointers. The child is not reaped yet, so its
     // pid names it.
@@ -184,68 +170,54 @@ fn exits_within(child: &Child, wait: Duration) -> bool {
     }
 }
 
-/// How often the helper is asked for every process's sockets at most, while a socket no process
-/// of the user's holds is new since the last ask.
+/// The least wait between asks while a socket is new.
 const SOCKETS_EVERY: Duration = Duration::from_secs(2);
-/// How often it is asked again while a socket it named no holder for is still listed: the holder
-/// may have started after the list, or past the list's bound. Also the longest wait after a slow
-/// list ([`SOCKETS_SPACING`]).
+/// The wait between asks while a listed socket stays without a holder, which may have started after
+/// the list or lie past its bound. Also the longest wait after a slow list.
 const SOCKETS_AGAIN: Duration = Duration::from_secs(30);
-/// The next ask for a new socket waits this many times as long as the last list took, so the
-/// helper is out on socket lists at most 1/20 of the time: the samples and sheets meanwhile read
-/// nothing through it.
+/// The next ask for a new socket waits this many times as long as the last list took, so the helper
+/// is out on lists at most 1/20 of the time.
 const SOCKETS_SPACING: u32 = 20;
 
 /// How old a program file the helper gave may grow before it is asked again: `arg_start` reads 0
 /// for another user's process, so an exec that keeps the comm shows only in the file's device
 /// and inode.
 const EXE_AGAIN: Duration = Duration::from_secs(30);
-/// A recheck of a program file holds off the next for this many times as long as it took, and
-/// a sample runs at most one, the longest unchecked, so rechecks never cost a round trip per
-/// hidden process per sample and every hidden process takes its turn.
+/// A recheck of a program file holds off the next for this many times as long as it took.
 const EXE_SPACING: u32 = 20;
 
-/// The program file of a process `/proc` hides it for, as the helper read it under the comm and
-/// argument address it had then: a change of either reads it again at once, and a recheck past
-/// [`EXE_AGAIN`] keeps the path while the file's device and inode stay.
+/// A hidden process's program file, as the helper read it under this comm and argument address.
 struct Exe {
     comm: String,
     arg_start: u64,
-    /// The device and inode the helper gave with the path; None where it gave no file or the
-    /// user reads the link.
+    /// None where the helper gave no file or the user reads the link.
     id: Option<(u64, u64)>,
     path: Option<PathBuf>,
     at: Instant,
 }
 
-/// The last ask for every process's sockets: when, the sockets it was asked for, and their owners
-/// from the last answer in.
 #[derive(Default)]
 struct SocketAsk {
     at: Option<Instant>,
     looked_for: HashSet<u64>,
     owners: HashMap<u64, Key>,
-    /// The answer to the ask still out, from the thread asking it.
     out: Option<Receiver<Listed>>,
-    /// How long the helper took over the last list.
     took: Duration,
-    /// The system refused the last thread asked for; it is warned of once until one starts.
+    /// No thread could be started for the last ask, which is warned of once.
     warned: bool,
 }
 
-/// A socket list's holders by inode, and how long the helper took over it.
+/// The holders by inode.
 struct Listed {
     owners: HashMap<u64, Key>,
     took: Duration,
 }
 
 impl SocketAsk {
-    /// The least time between asks for a new socket, [`SOCKETS_SPACING`] times the last list's.
     fn every(&self) -> Duration {
         (self.took * SOCKETS_SPACING).clamp(SOCKETS_EVERY, SOCKETS_AGAIN)
     }
 
-    /// Takes in the answer to the ask out, once there; waits for it if `wait`.
     fn take_answer(&mut self, wait: bool) {
         let Some(rx) = &self.out else { return };
         let got = if wait {
@@ -265,8 +237,7 @@ impl SocketAsk {
     }
 }
 
-/// Asks the helper behind `link` for every process's sockets on a thread of its own, once the
-/// helper is in, and names the holder among `procs` of each. Nothing comes when the ask fails.
+/// Nothing comes when the ask fails.
 fn list_sockets(link: Arc<Link>, root: PathBuf, procs: Vec<Key>) -> io::Result<Receiver<Listed>> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let ask = move || {
@@ -289,9 +260,8 @@ fn list_sockets(link: Arc<Link>, root: PathBuf, procs: Vec<Key>) -> io::Result<R
     Ok(rx)
 }
 
-/// The process among `procs` holding each socket in `owners`, by inode. `procs` was read before
-/// the list, so a pid still running with the same start was the one the helper named; one that
-/// started again since leaves a shared socket to the others.
+/// `procs` was read before the list, so a pid still running with the same start was the one the
+/// helper named.
 fn holders(root: &Path, owners: Vec<SocketOwner>, procs: &[Key]) -> HashMap<u64, Key> {
     let keys: HashMap<i32, Key> = procs.iter().map(|k| (k.0, *k)).collect();
     let mut still: HashMap<Key, bool> = HashMap::new();
@@ -310,14 +280,13 @@ fn holders(root: &Path, owners: Vec<SocketOwner>, procs: &[Key]) -> HashMap<u64,
     by_inode
 }
 
-/// The running helper, shared by the sampler, the details sheets' reading threads and the socket
-/// list's ([`list_sockets`]). No side holds the lock across an ask: it takes the helper out,
-/// asks, and puts it back. The sampler takes it only while it is in, so another's ask stuck in
-/// the kernel never holds up the process list; the other threads wait while the helper is out.
+/// The running helper, shared by the sampler and other threads. No side holds the lock across an
+/// ask: it takes the helper out and puts it back. The sampler never waits for it, so an ask stuck
+/// in the kernel does not hold up the process list.
 pub struct Link {
     slot: Mutex<Slot>,
     back: Condvar,
-    /// The helper's socket, which a stop shuts to end an ask stuck while the helper is out.
+    /// A stop shuts it to end an ask stuck while the helper is out.
     conn: UnixStream,
 }
 
@@ -349,7 +318,6 @@ impl Link {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The helper, taken out; None once stopped, or while it is out unless `wait`.
     fn take(&self, wait: bool) -> Option<Helper> {
         let mut slot = self.slot();
         loop {
@@ -368,7 +336,6 @@ impl Link {
         }
     }
 
-    /// Puts `h` back after an ask; it ends here if the helper was stopped meanwhile.
     fn give_back(&self, h: Helper) {
         let mut slot = self.slot();
         if matches!(*slot, Slot::Out) {
@@ -380,7 +347,6 @@ impl Link {
         drop(h);
     }
 
-    /// Ends `h`, which failed with `e` while out.
     fn fail(&self, mut h: Helper, e: io::Error) {
         log::warn!("the details helper failed: {e}");
         let mut slot = self.slot();
@@ -392,12 +358,10 @@ impl Link {
         h.stop(Duration::ZERO);
     }
 
-    /// Whether the helper failed while out.
     fn lost(&self) -> bool {
         matches!(*self.slot(), Slot::Off { lost: true })
     }
 
-    /// Stops the helper: at once while in, else by ending the ask it is out on.
     fn stop(&self) {
         let was = std::mem::replace(&mut *self.slot(), Slot::Off { lost: false });
         self.back.notify_all();
@@ -411,15 +375,14 @@ impl Link {
     }
 }
 
-/// The helper taken out of a [`Link`] by a thread other than the sampler. Dropped while still
-/// held, as when the ask panics, it fails the link, so the slot never stays out.
+/// The helper out of a [`Link`]. Dropped still held, as when an ask panics, it fails the link, so
+/// the slot never stays out.
 struct Taken<'a> {
     link: &'a Link,
     h: Option<Helper>,
 }
 
 impl<'a> Taken<'a> {
-    /// Waits while the helper is out; None once stopped.
     fn new(link: &'a Link) -> Option<Taken<'a>> {
         let h = link.take(true)?;
         Some(Taken { link, h: Some(h) })
@@ -451,13 +414,11 @@ impl Drop for Taken<'_> {
     }
 }
 
-/// Reads process facts from `/proc`, and through the helper while one runs.
 pub struct Reader {
     root: PathBuf,
     link: Option<Arc<Link>>,
     /// The helper while the sampler holds it, between [`Reader::begin`] and [`Reader::end`].
     helper: Option<Helper>,
-    /// The helper failed since [`Reader::take_lost`] was last asked.
     lost: bool,
     exes: HashMap<Key, Exe>,
     /// The earliest sample a program file may be rechecked in ([`EXE_SPACING`]).
@@ -494,13 +455,11 @@ impl Reader {
         self.forget();
     }
 
-    /// The helper for the details sheets' reading threads ([`fill`]).
     pub fn link(&self) -> Option<Arc<Link>> {
         self.link.clone()
     }
 
-    /// Takes the helper for a sample's asks, unless another thread's ask (a sheet's or the socket
-    /// list's) has it out; notes a helper that failed on such an ask as lost.
+    /// Leaves the helper where it is while another thread has it out.
     pub fn begin(&mut self) {
         let Some(l) = &self.link else { return };
         if l.lost() {
@@ -512,7 +471,6 @@ impl Reader {
         self.helper = l.take(false);
     }
 
-    /// Puts the helper back for the other threads once the sample's own asks are done.
     pub fn end(&mut self) {
         if let (Some(l), Some(h)) = (&self.link, self.helper.take()) {
             l.give_back(h);
@@ -524,7 +482,6 @@ impl Reader {
         self.sockets = SocketAsk::default();
     }
 
-    /// Whether the helper failed, and was let go, since the last ask.
     pub fn take_lost(&mut self) -> bool {
         std::mem::take(&mut self.lost)
     }
@@ -553,7 +510,6 @@ impl Reader {
         self.lost = true;
     }
 
-    /// [`facts_of`] through the helper the sampler holds.
     fn facts_of(&mut self, key: Key, fields: Fields) -> Option<proto::Facts> {
         let h = self.helper.as_mut()?;
         match facts_of(h, &self.root, key, fields) {
@@ -565,7 +521,6 @@ impl Reader {
         }
     }
 
-    /// [`procfs::read_io`], or the helper's where that is denied.
     pub fn io(&mut self, pid: i32) -> Option<IoBytes> {
         procfs::read_io(&self.root, pid).or_else(|| {
             let io = self.facts(pid, Fields::IO)?.io?;
@@ -576,10 +531,8 @@ impl Reader {
         })
     }
 
-    /// The program file of process `key`, running with `comm` and its arguments at `arg_start`
-    /// in the sample taken at `now`, read through the helper where `/proc` does not give it:
-    /// None without a helper, for a process whose file the user may read, one with none (a
-    /// kernel thread), or one deleted ([`procfs::program_file`]).
+    /// The program file as the helper reads it. None without a helper, where the user may read the
+    /// link, and for a process with no file or a deleted one.
     pub fn exe(&mut self, key: Key, comm: &str, arg_start: u64, now: Instant) -> Option<PathBuf> {
         self.link.as_ref()?;
         let due = self.exe_due(now) == Some(key) && self.helper.is_some();
@@ -616,9 +569,8 @@ impl Reader {
         path
     }
 
-    /// The process whose program file the sample at `now` rechecks: of those the helper gave one
-    /// for, the one asked longest ago, once past [`EXE_AGAIN`] and [`EXE_SPACING`]. Picked once a
-    /// sample.
+    /// The one process whose program file the sample at `now` rechecks: the longest unchecked, so
+    /// each takes its turn without a round trip per process.
     fn exe_due(&mut self, now: Instant) -> Option<Key> {
         if self.exe_pick.is_none_or(|(at, _)| at != now) {
             let spaced = self.exe_next.is_none_or(|t| now > t);
@@ -631,17 +583,12 @@ impl Reader {
         self.exe_pick?.1
     }
 
-    /// Forgets the program files of processes no longer running.
     pub fn keep_exes(&mut self, live: impl Fn(&Key) -> bool) {
         self.exes.retain(|k, _| live(k));
     }
 
-    /// The process among `procs` holding each of `unnamed`, sockets no process of the user's
-    /// holds, by inode, from the helper's last list of every process's sockets. The list is asked
-    /// on a thread, so a sample never waits on it. It is asked again when a socket is new since
-    /// the last ask, at most every [`SOCKETS_EVERY`] or [`SOCKETS_SPACING`] times as long as the
-    /// last list took, up to [`SOCKETS_AGAIN`]; else every [`SOCKETS_AGAIN`] while one is left
-    /// without a holder.
+    /// The holders of `unnamed`, sockets no process of the user's holds, from the helper's last
+    /// list. A thread asks for the list, so a sample never waits on it.
     pub fn socket_owners(
         &mut self,
         now: Instant,
@@ -684,10 +631,7 @@ impl Reader {
     }
 }
 
-/// Fills each field `/proc` denied in `r`, process `key`'s reading under `root` (`/proc`), that
-/// the helper behind `link` can read. It runs on the sheet's reading thread, which waits while
-/// the helper is out on another ask. A socket among its files is looked up in `sockets` when
-/// given.
+/// Runs on the sheet's reading thread: it waits while the helper is out on another ask.
 pub fn fill(link: &Link, root: &Path, key: Key, r: &mut Reading, sockets: Option<&Sockets>) {
     let denied = [
         (matches!(r.exe, Got::Denied), Fields::EXE),
@@ -716,9 +660,8 @@ pub fn fill(link: &Link, root: &Path, key: Key, r: &mut Reading, sockets: Option
     }
 }
 
-/// The helper's facts of process `key` while its pid names it: its folder under `root` is held
-/// open around the ask, and its stat, read through the folder before and after, gives its start.
-/// A process reaped meanwhile reads nothing through the folder, so a reused pid gives None.
+/// The folder under `root` is held open around the ask: a process reaped meanwhile reads nothing
+/// through it, so a reused pid gives None.
 fn facts_of(
     h: &mut Helper,
     root: &Path,
@@ -739,9 +682,8 @@ fn facts_of(
     Ok(started().then_some(*f))
 }
 
-/// `r` with each field `/proc` denied that `f` holds. A path stays the kernel's bytes, at most
-/// [`proto::MAX_PATH`] of them, until the sheet draws it through [`printable`]; a file's link
-/// is made printable here, as the sheet's own reads are.
+/// A path stays the kernel's bytes until the sheet draws it through [`printable`]; a file's link is
+/// made printable here, as the sheet's own reads are.
 pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     let path = |b: Vec<u8>| PathBuf::from(OsString::from_vec(b));
     if let (Got::Denied, Some(exe)) = (&r.exe, f.exe) {
@@ -782,13 +724,11 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     }
 }
 
-/// A process End Process gave the helper, under the number of the [`end_all`] call it came in,
-/// and whether the helper signalled it.
+/// An [`end_all`] call's number, a process, and whether the helper signalled it.
 pub type Signalled = (u64, Key, bool);
 
-/// Sends `sig` to each of `procs` (a pid and its start time) off the event loop, through one
-/// helper and one password prompt per [`MAX_TARGETS`] of them, and tells `told` of each, under
-/// `call`, whether it was signalled, waking `wake`. A dismissed prompt ends the rest unsignalled.
+/// Signals `procs` off the event loop, with one helper and password prompt per [`MAX_TARGETS`], and
+/// reports each to `told`. A dismissed prompt ends the rest unsignalled.
 pub fn end_all(
     call: u64,
     procs: Vec<Key>,
@@ -807,10 +747,8 @@ pub fn end_all(
     );
 }
 
-/// [`end_all`] under `root` (`/proc`), ending each set of at most [`MAX_TARGETS`] processes with
-/// `end_set`, which answers whether each was signalled, or None when its prompt was dismissed. A
-/// pid the helper would refuse (1 or less, or one already in the call), and one [`gone`] when its
-/// set is filled right before the prompt, is told unsignalled without asking.
+/// `end_set` answers whether each was signalled, or None when its prompt was dismissed. A pid the
+/// helper would refuse, or one [`gone`] right before the prompt, is told unsignalled.
 fn end_all_with(
     root: PathBuf,
     call: u64,
@@ -868,8 +806,7 @@ fn end_all_with(
     }))
 }
 
-/// Whether process `key` under `root` is no longer running: its pid reads another start time, or
-/// has no entry while pid 1's shows that `root` hides no process. The helper would signal neither.
+/// A missing entry counts only while pid 1's shows, else `root` may hide processes.
 fn gone(root: &Path, (pid, start): Key) -> bool {
     match procfs::read_stat(&root.join(pid.to_string()).join("stat")) {
         Ok(stat) => stat.is_some_and(|s| s.start != start),
@@ -877,8 +814,7 @@ fn gone(root: &Path, (pid, start): Key) -> bool {
     }
 }
 
-/// Ends `ends` through a helper of its own: whether each target may have been signalled, in
-/// order, or None when its prompt was dismissed. Once a reply fails, the rest are not read.
+/// None when the prompt was dismissed. Once a reply fails, the rest are not read.
 fn end_set(ends: &Ends) -> Option<Vec<bool>> {
     let came = Helper::start(Run::End(ends.clone())).map(|mut h| {
         let mut failed = false;
@@ -896,7 +832,6 @@ fn end_set(ends: &Ends) -> Option<Vec<bool>> {
     outcome(ends, came)
 }
 
-/// Why a helper that exited with `code` did not greet ([`Helper::over`]'s `e`).
 fn failure(code: Option<i32>, e: io::Error) -> Failure {
     match code {
         // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
@@ -914,10 +849,8 @@ fn failure(code: Option<i32>, e: io::Error) -> Failure {
     }
 }
 
-/// [`end_set`]'s answer for what came of `ends`' helper: its reply for each target in order, or
-/// why it did not start. An outcome not known, such as a helper of another version or a reply
-/// that did not come, counts as signalled, so End Now still follows if the process outlives the
-/// wait.
+/// An unknown outcome (a helper of another version, a missing reply) counts as signalled, so End
+/// Now still follows if the process outlives the wait.
 fn outcome(ends: &Ends, came: Result<Vec<io::Result<Ended>>, Failure>) -> Option<Vec<bool>> {
     let pids: Vec<u32> = ends.targets.iter().map(|t| t.pid).collect();
     let all = |signalled| Some(vec![signalled; pids.len()]);
@@ -964,8 +897,7 @@ pub(crate) mod tests {
     use crate::details::read::FdKind;
     use std::os::unix::fs::symlink;
 
-    /// A `/proc` in a new folder holding `procs`, each a pid and start time, with a stat and an
-    /// empty `fd` folder.
+    /// A `/proc` holding `procs`, each with a stat and an empty `fd` folder.
     fn proc_dirs(procs: &[Key]) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         for &(pid, start) in procs {
@@ -1220,7 +1152,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// [`Reader::socket_owners`] once the list it asked for, if any, is in.
     fn settled(r: &mut Reader, now: Instant, unnamed: &[u64], procs: &[Key]) -> HashMap<u64, Key> {
         r.socket_owners(now, unnamed, procs);
         r.sockets.take_answer(true);

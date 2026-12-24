@@ -1,7 +1,5 @@
-//! Unsaved text in its recovery file. While the person works the file follows the text on
-//! [`Notepad::home`], so a kill nothing can answer and a power cut lose seconds of it; a Notepad
-//! that is told to end writes the text it has then. The file goes once the text is saved,
-//! discarded, emptied or undone to the saved one.
+//! Unsaved text in its recovery file. The file follows the text on [`Notepad::home`], so a kill or
+//! a power cut loses seconds of it; it goes once the text is saved, discarded, emptied or undone.
 //!
 //! At most one write is out at a time, and [`Notepad::forget_rescued`] queues the removal behind
 //! it, so a file never comes back after its text was saved.
@@ -21,7 +19,6 @@ pub(crate) const LATEST: Duration = Duration::from_secs(30 * SECOND);
 const LARGE: usize = 4 << 20;
 pub(crate) const LARGE_APART: Duration = Duration::from_secs(120 * SECOND);
 
-/// Where the text shown and its recovery file stand.
 #[derive(Default)]
 pub(crate) struct Keeping {
     /// The [`MultiEdit::edits`] of the text in the file `rescued` claims.
@@ -57,9 +54,8 @@ impl Changed {
 }
 
 impl Notepad {
-    /// Brings the recovery file up to date with the text once that is due, off the loop, else has
-    /// the loop wake when it is; runs after every event. A write that fails, as on a full disk,
-    /// is said once in the log.
+    /// Runs after every event: writes the recovery file off the loop once that is due, else has the
+    /// loop wake then.
     pub(crate) fn keep_text(&mut self, now: Instant) {
         // A file shown a page at a time is all on disk already.
         if self.rescue_dir.is_none() || self.paged.is_some() {
@@ -102,8 +98,7 @@ impl Notepad {
         matches!(self.edit.lines(), [line] if line.is_empty())
     }
 
-    /// Whether the recovery file, or the write out to it, holds another text than the one shown;
-    /// without either, whether there is text.
+    /// Without a recovery file or a write to one, whether there is text.
     fn unkept(&self) -> bool {
         let kept = match &self.keeping.writing {
             Some(w) => Some(w.edits),
@@ -161,7 +156,6 @@ impl Notepad {
         move || document::keep_recovery(&dir, &stem, &text, format, origin.as_ref(), over.as_ref())
     }
 
-    /// Takes in the end of the write out.
     fn take_kept(&mut self, now: Instant) {
         let Some(w) = &self.keeping.writing else {
             return;
@@ -197,8 +191,7 @@ impl Notepad {
         self.keeping.holds = self.edit.edits();
     }
 
-    /// The document was saved or discarded: its recovery file goes, with what a write still out
-    /// makes of it.
+    /// The recovery file goes, with what a write still out makes of it.
     pub(crate) fn forget_rescued(&mut self) {
         let (claim, writing) = (self.rescued.take(), self.keeping.writing.take());
         self.keeping.changed = None;
@@ -226,14 +219,12 @@ impl Notepad {
         self.writes = Some(removed);
     }
 
-    /// Leaves unsaved text in the recovery dir as Notepad ends, over the recovery file it has.
-    /// Empty text leaves no file, and removes the one it has.
+    /// Leaves unsaved text in the recovery dir as Notepad ends. Empty text removes its file.
     pub(crate) fn rescue(&mut self) {
         self.rescue_within(repriseapp::rescue_wait());
     }
 
-    /// [`Notepad::rescue`] written on a thread of its own, so no job held on `home` stands before
-    /// it, waiting up to `wait`.
+    /// On a thread of its own, so no job held on `home` stands before it.
     pub(crate) fn rescue_within(&mut self, wait: Duration) {
         // A file shown a page at a time is all on disk already.
         let held = self.dirty() && self.paged.is_none();
@@ -250,8 +241,7 @@ impl Notepad {
             match w.answer.wait(wait / 3) {
                 Some(Ok(claim)) => over = Some(claim),
                 Some(Err(_)) => {}
-                // It may still land, over whatever has its name by then: this text gets a file of
-                // its own.
+                // The write may still land on its name: this text gets a file of its own.
                 None => over = None,
             }
         }
@@ -278,8 +268,8 @@ impl Notepad {
         match kept {
             Some(Ok(claim)) => {
                 log::error!("unsaved text kept in {}", claim.path().display());
-                // Let go: a thread stuck on a dead mount keeps the ended process, and a lock of
-                // it, for as long as the mount is dead.
+                // A thread stuck on a dead mount keeps the ended process and its lock as long as
+                // the mount is dead.
                 self.rescued = Some(Claim::unlocked(claim.path()));
                 self.keeping.holds = edits;
             }

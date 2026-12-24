@@ -1,30 +1,25 @@
 //! What Task Manager and the helper say over the helper's stdin and stdout.
 //!
 //! Once confined, the helper writes [`GREETING`]. In `--inspect` mode each request is
-//! [`REQUEST_LEN`] bytes: `[tag, fields, 0, 0, pid (u32 LE), 0 (u64)]`, every byte a request does
-//! not use zero. No request ends a process: `--end-process` takes its processes on the command
-//! line and answers with one [`Ended`] reply per process, in the command line's order, reading
-//! nothing. Each reply is its body's length (u32 LE, at most [`MAX_REPLY`]) and the body.
-//! Integers are little-endian; a byte string is its length (u32) and its bytes.
+//! [`REQUEST_LEN`] bytes: `[tag, fields, 0, 0, pid (u32 LE), 0 (u64)]`, unused bytes zero.
+//! `--end-process` reads nothing and answers with one [`Ended`] reply per process, in the command
+//! line's order. A reply is its body's length (u32 LE, at most [`MAX_REPLY`]) and the body; a byte
+//! string in it is its length (u32 LE) and its bytes.
 
 use std::io::{self, Read, Write};
 
-/// The helper's first words, with the protocol's version, which both sides agree on when they
-/// come from one build.
+/// Holds the protocol's version, on which both sides agree when they come from one build.
 pub const GREETING: [u8; 8] = *b"RTMH\x04\0\0\0";
 pub const REQUEST_LEN: usize = 16;
 pub const MAX_REPLY: usize = 32 << 20;
-/// The longest link target a reply carries, the kernel's `PATH_MAX`.
+/// The kernel's `PATH_MAX`.
 pub const MAX_PATH: usize = 4096;
-/// The most open files one facts reply lists.
 pub const MAX_FILES: usize = 4096;
-/// The most sockets a socket list holds.
 pub const MAX_SOCKETS: usize = 1 << 20;
 
 const FACTS: u8 = 1;
 const SOCKETS: u8 = 2;
 
-/// Which facts a facts request asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fields(u8);
 
@@ -45,7 +40,6 @@ impl Fields {
     }
 }
 
-/// The signals End Process sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
     Term,
@@ -68,7 +62,6 @@ impl Signal {
         }
     }
 
-    /// The signal's word on `--end-process`'s command line.
     pub fn arg(self) -> &'static str {
         match self {
             Signal::Term => "TERM",
@@ -108,7 +101,7 @@ impl Request {
         b
     }
 
-    /// The request `b` holds; None for any byte out of place, which ends the helper.
+    /// None for any byte out of place, which ends the helper.
     pub fn decode(b: &[u8; REQUEST_LEN]) -> Option<Request> {
         let pid = u32::from_le_bytes(b[4..8].try_into().ok()?);
         if b[2..4] != [0, 0] || b[8..16] != [0; 8] {
@@ -154,21 +147,20 @@ pub struct Memory {
     pub swap_pss: u64,
 }
 
-/// One open file: its descriptor and its `/proc/<pid>/fd` link's target, a path or a kind and
-/// inode such as `socket:[1234]`. A path is raw bytes its file's owner chose (newlines, bidi
-/// marks, a false ` (deleted)`), so it is drawn through a printable filter.
+/// `target` is what the `/proc/<pid>/fd` link reads: a path, or a kind and inode such as
+/// `socket:[1234]`. A path is raw bytes its file's owner chose (newlines, bidi marks, a false
+/// ` (deleted)`), so it is drawn through a printable filter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Open {
     pub fd: u32,
     pub target: Vec<u8>,
-    /// The `S_IFMT` bits of what a path target leads to; 0 for any other target, or where the
-    /// kernel's cache does not say.
+    /// The `S_IFMT` bits of what a path leads to; 0 for any other target, or where the kernel's
+    /// cache does not say.
     pub file_type: u32,
 }
 
-/// The program file a process runs: its `exe` link's raw target, drawn as [`Open::target`] is,
-/// and the device and inode of the file the link leads to, which an exec into another file
-/// changes whatever its path.
+/// The `exe` link's raw target, drawn as [`Open::target`] is, and the device and inode of the file,
+/// which change on an exec into another file whatever its path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Exe {
     pub path: Vec<u8>,
@@ -176,7 +168,7 @@ pub struct Exe {
     pub ino: u64,
 }
 
-/// What a facts request was given; None where the process has none or it was not asked.
+/// None where the process has none or it was not asked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     pub io: Option<Io>,
@@ -187,39 +179,35 @@ pub struct Facts {
     pub files: Option<Vec<Open>>,
 }
 
-/// The answer to a facts request; Gone once the process has ended.
+/// Gone once the process has ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FactsReply {
     Gone,
     Found(Box<Facts>),
 }
 
-/// A socket and the process holding it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SocketOwner {
     pub inode: u64,
     pub pid: u32,
 }
 
-/// Why End Process left a process alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Init,
     KernelThread,
 }
 
-/// What `--end-process` did to one process, that process's reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     Sent,
     /// It ended, or its pid names another process now.
     Gone,
     Refused(Refusal),
-    /// The kernel refused with this errno.
+    /// An errno.
     Failed(i32),
 }
 
-/// A reply body under construction.
 #[derive(Default)]
 struct Body(Vec<u8>);
 
@@ -249,7 +237,7 @@ impl Body {
     }
 }
 
-/// A reply body being read; every read past its end or any value out of range is an error.
+/// Every read past the end or any value out of range is an error.
 struct Parse<'a>(&'a [u8]);
 
 fn bad() -> io::Error {
@@ -529,7 +517,6 @@ impl Ended {
     }
 }
 
-/// Writes `body` as one reply.
 pub fn write_reply(out: &mut impl Write, body: &[u8]) -> io::Result<()> {
     if body.len() > MAX_REPLY {
         return Err(io::Error::other("reply past the protocol's cap"));
@@ -539,7 +526,6 @@ pub fn write_reply(out: &mut impl Write, body: &[u8]) -> io::Result<()> {
     out.flush()
 }
 
-/// Reads one reply's body.
 pub fn read_reply(input: &mut impl Read) -> io::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     input.read_exact(&mut len)?;

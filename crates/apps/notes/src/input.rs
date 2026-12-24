@@ -7,12 +7,11 @@ use reprisekit::controls::multiedit::MultiKey;
 use reprisekit::controls::stickynote::Part;
 use reprisekit::textedit::{EditKey, keysym};
 
-/// The rows the menu adds under the edit ones: the colours, a separator, then New Note and
-/// Delete Note.
+/// Below the edit rows: the colours, a separator, New Note, Delete Note.
 const MENU_NEW: usize = Colour::ALL.len() + 1;
 const MENU_DELETE: usize = MENU_NEW + 1;
 
-/// The menu's own rows for a note in `colour`: that one's radio set.
+/// `colour`'s radio is set.
 pub(crate) fn menu_rows(colour: Colour) -> Vec<MenuItem> {
     let mut rows: Vec<MenuItem> = (Colour::ALL.into_iter())
         .map(|c| MenuItem::item(&c.label()).radio(true).checked(c == colour))
@@ -66,7 +65,7 @@ impl Notes {
         }
     }
 
-    /// The text of `win` changed: the caret stays in view and the write waits for a pause.
+    /// The write waits for a pause.
     fn edited(&mut self, win: WinId, ctx: &Ctx) {
         self.scroll_to_caret(win, ctx);
         self.changed(win);
@@ -125,7 +124,7 @@ impl Notes {
         }
     }
 
-    /// `key` in note `win`'s text, with the clipboard half of a copy, cut or paste.
+    /// Also does the clipboard half of a copy, cut or paste.
     fn edit_key(&mut self, win: WinId, key: MultiKey, ctx: &Ctx) -> Reply {
         let m = self.metrics;
         let Some(n) = self.note_mut(win) else {
@@ -147,7 +146,7 @@ impl Notes {
         reply
     }
 
-    /// Below the caret's line, where Shift+F10 and the Menu key open the menu.
+    /// Where Shift+F10 and the Menu key open the menu.
     fn caret_point(&self, win: WinId, ctx: &Ctx) -> (i32, i32) {
         let Some(n) = self.note(win) else {
             return (0, 0);
@@ -361,7 +360,7 @@ impl Notes {
         }
     }
 
-    /// The held selection drag in `win` follows the pointer, scrolling while it rests outside.
+    /// Scrolls while the pointer rests outside.
     fn select_drag(&mut self, win: WinId, tick: bool, ctx: &Ctx) -> Reply {
         let Some(n) = self.note(win) else {
             return Reply::none();

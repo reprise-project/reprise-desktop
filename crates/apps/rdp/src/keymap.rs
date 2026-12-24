@@ -130,7 +130,6 @@ fn keysym(point: u32) -> Option<u32> {
     }
 }
 
-/// Lock keys that are on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Locks {
     pub caps: bool,

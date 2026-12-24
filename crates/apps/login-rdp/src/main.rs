@@ -54,7 +54,6 @@ const CREDSSP_LOGS: [&str; 2] = ["ironrdp", "sspi"];
 /// does.
 const SNI_LOGS: &str = "rustls::msgs::handshake";
 
-/// The logger, with `default_filter` unless RUST_LOG is set.
 fn logger(default_filter: &str, prefixed: bool) -> journal::Builder {
     let mut logger = journal::builder(default_filter, prefixed);
     for target in CREDSSP_LOGS {
@@ -309,8 +308,7 @@ async fn connection(arrival: Arrival, ctx: Rc<Ctx>, conns: Conns, limits: Rc<Ref
     }
 }
 
-/// Hands the logged-on connection to reprise-login and logs it once written; when that fails it
-/// hears the connection is gone, and the connection is closed.
+/// On failure reprise-login hears the connection is gone, and it is closed.
 fn hand_off(ctx: &Ctx, peer: SocketAddr, pending: Pending) {
     let link = ctx.link.borrow();
     let Some(link) = &*link else {

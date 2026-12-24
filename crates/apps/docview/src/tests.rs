@@ -26,7 +26,6 @@ fn args() -> Args {
     }
 }
 
-/// A renderer that writes `reply` whatever it is asked, then hangs.
 fn replying(reply: &[u8], dir: &tempfile::TempDir) -> Program {
     scripted(&[reply], "exec sleep 30", dir)
 }
@@ -67,7 +66,6 @@ fn opened_reply() -> Vec<u8> {
     opened_of(1)
 }
 
-/// An opened reply of `n` pages, Letter size.
 fn opened_of(n: usize) -> Vec<u8> {
     let doc = Opened {
         pages: vec![(612.0, 792.0); n],
@@ -158,7 +156,6 @@ fn a_renderer_that_cannot_start_says_so() {
     assert!(why.starts_with("cannot start"), "{why}");
 }
 
-/// A picture of [`ASK`]'s size.
 fn picture() -> Vec<u8> {
     let mut b = Vec::new();
     proto::write_picture(&mut b, 2, 1, [7, 7]).unwrap();
@@ -224,7 +221,6 @@ fn a_stop_ends_an_open_under_way() {
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
-/// A two-page print job of [`ASK`]-sized pages on `program`; whether page 1 printed.
 fn prints_first_page(program: Program) -> bool {
     use repriseapp::print::Doc;
     let Doc::Pages { draw, .. } = crate::print::doc(
@@ -258,7 +254,6 @@ fn print_starts_a_spent_renderer_again_and_not_one_its_page_brought_down() {
     assert_eq!(starts(&dir), 2);
 }
 
-/// A worker on a stand-in renderer, `doc.pdf` opened as document 1.
 fn worker_on(program: Program, dir: &tempfile::TempDir) -> (Worker<u32>, Receiver<Msg<u32>>) {
     worker_within(QUICK, program, dir)
 }
@@ -281,7 +276,6 @@ fn worker_within(
     (w, rx)
 }
 
-/// The next picture the worker posts: its key and whether it drew.
 fn next_drawn(rx: &Receiver<Msg<u32>>) -> (u64, u32, Result<Vec<u32>, PageError>) {
     match rx.recv_timeout(Duration::from_secs(5)) {
         Ok(Msg::Drawn { seq, key, got, .. }) => (

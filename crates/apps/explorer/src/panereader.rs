@@ -1,18 +1,15 @@
-//! The preview pane's reader: a thread of its own taking one file at a time, so a read that
-//! hangs never holds the listing threads the window navigates with.
+//! The preview pane's reader: a thread of its own taking one file at a time, so a read that hangs
+//! never holds the listing threads the window navigates with.
 //!
-//! Every route starts at one choke point: a single call that opens the file (`open_regular`,
-//! which stats it and refuses anything but a regular file) and reads up to the route's byte cap,
-//! all inside [`repriseapp::thumbs::named_read`]'s deadline. A compressed folder's entry takes
-//! the same call on its archive: the open, then bsdtar's first bytes of the entry up to the cap
-//! ([`reprisefs::archive::read_head`]), stopped at the deadline. Everything after works from
-//! those bytes, or from a copy of them in a scratch file the reader owns and removes: a font's
-//! sampler and a picture helper get the copy, never the path on the mount.
+//! Every route opens the file (`open_regular`, which refuses anything but a regular file) and reads
+//! up to its byte cap in one call, inside [`repriseapp::thumbs::named_read`]'s deadline; a
+//! compressed folder's entry does so on its archive ([`reprisefs::archive::read_head`]). Everything
+//! after works from those bytes or from a scratch copy: a font's sampler and a picture helper never
+//! get the path on the mount.
 //!
-//! When the open itself misses the deadline, the selection's folder is marked slow for
-//! [`MARK_FOR`], and later files in it answer at once with no preview and no read. A read that
-//! was only slow after the open, or a call refused untried because earlier ones have not
-//! returned, marks nothing.
+//! An open that misses the deadline marks the selection's folder slow for [`MARK_FOR`], and later
+//! files in it answer at once with no preview. A read that was only slow after the open, or a call
+//! refused untried because earlier ones have not returned, marks nothing.
 
 use crate::preview::{self, Loaded};
 use repriseapp::Waker;
@@ -32,9 +29,7 @@ pub(crate) type Key = (PathBuf, u64, Option<i64>, Option<(i64, i64)>);
 
 /// A font file larger than this has no preview.
 const FONT_BYTES: u64 = 32 << 20;
-/// How long a folder whose open missed the deadline answers without a read.
 pub(crate) const MARK_FOR: Duration = Duration::from_secs(30);
-/// The longest extension a scratch copy keeps.
 const EXT_MAX: usize = 8;
 const SCRATCH_PREFIX: &str = "reprise-preview-";
 
@@ -44,11 +39,9 @@ pub(crate) struct Request {
     pub route: Route,
     pub max: (u32, u32),
     pub scale: i32,
-    /// Where the file is held when it is a compressed folder's entry.
     pub entry: Option<Held>,
 }
 
-/// A compressed folder's entry: its archive, its path there, and the key of an encrypted zip.
 #[derive(Clone)]
 pub(crate) struct Held {
     pub archive: PathBuf,
@@ -56,7 +49,6 @@ pub(crate) struct Held {
     pub key: Option<reprisefs::archive::Key>,
 }
 
-/// A file's metadata and its bytes up to a cap.
 pub(crate) type Fetched = (std::fs::Metadata, Vec<u8>);
 /// The file at a path opened and read up to a cap, setting the flag once the open is done.
 pub(crate) type Fetch = Arc<dyn Fn(&Path, u64, &AtomicBool) -> io::Result<Fetched> + Send + Sync>;
@@ -66,15 +58,12 @@ pub(crate) type FetchHeld =
     Arc<dyn Fn(&Held, u64, Instant, &AtomicBool) -> io::Result<Vec<u8>> + Send + Sync>;
 /// What a call under the guard reads: a file's metadata (none for an entry) and its bytes.
 pub(crate) type Got = (Option<std::fs::Metadata>, Vec<u8>);
-/// A call on a path run under a deadline.
 pub(crate) type Call = Box<dyn FnOnce() -> io::Result<Got> + Send>;
 pub(crate) type Guard = Arc<dyn Fn(&Path, Call) -> io::Result<Got> + Send + Sync>;
 /// A font file's sample, or a picture a helper decodes, from a local copy, fitted inside device px
 /// at a scale.
 pub(crate) type FromCopy = Arc<dyn Fn(&Path, (u32, u32), i32) -> Option<Canvas> + Send + Sync>;
 
-/// How the reader reaches files: real ones through [`Parts::installed`], a test's stand-ins
-/// otherwise.
 #[derive(Clone)]
 pub(crate) struct Parts {
     pub fetch: Fetch,
@@ -117,8 +106,7 @@ impl Parts {
         }
     }
 
-    /// [`Parts::installed`] with each read run to its end: a test reading a small file has no
-    /// deadline a loaded run could make it miss.
+    /// A test reading a small file has no deadline a loaded run could make it miss.
     #[cfg(test)]
     pub(crate) fn unhurried() -> Parts {
         Parts {
@@ -137,7 +125,7 @@ impl Marks {
         self.0.insert(dir, at);
     }
 
-    /// Whether `dir` is marked at `now`; a mark past [`MARK_FOR`] is dropped.
+    /// A mark past [`MARK_FOR`] is dropped.
     pub(crate) fn holds(&mut self, dir: &Path, now: Instant) -> bool {
         self.0
             .retain(|_, at| now.saturating_duration_since(*at) < MARK_FOR);
@@ -145,7 +133,6 @@ impl Marks {
     }
 }
 
-/// What [`Reader::take`] finds.
 pub(crate) enum Taken {
     Answer(Key, Loaded),
     Waiting,
@@ -159,8 +146,8 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
-    /// Starts the reader's thread, which wakes the window with each answer and ends with the
-    /// reader. A route that panics answers with no preview.
+    /// The thread wakes the window with each answer and ends with the reader. A route that panics
+    /// answers with no preview.
     pub(crate) fn spawn(parts: Parts, wake: Waker) -> Reader {
         let (ask, asked) = channel::<Request>();
         let (tell, answers) = channel();
@@ -186,7 +173,7 @@ impl Reader {
         Reader { ask, answers }
     }
 
-    /// Asks for `req`; false when the thread is gone.
+    /// False when the thread is gone.
     pub(crate) fn ask(&self, req: Request) -> bool {
         self.ask.send(req).is_ok()
     }
@@ -200,8 +187,7 @@ impl Reader {
     }
 }
 
-/// `req`'s file through the choke point; its folder (an entry's archive's) marked in `marks` when
-/// the open missed the deadline.
+/// Marks the file's folder (an entry's archive's) in `marks` when the open missed the deadline.
 pub(crate) fn read(parts: &Parts, marks: &mut Marks, req: &Request) -> Loaded {
     let path = &req.key.0;
     let opens = req.entry.as_ref().map_or(path, |h| &h.archive);

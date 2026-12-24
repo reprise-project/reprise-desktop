@@ -32,10 +32,9 @@ pub fn resume(c: &Client, name: &str) -> Result<()> {
     })
 }
 
-/// Cancel every job on `name` and purge its kept aborted ones, which
-/// Cancel-Jobs leaves. cups-pk-helper has no per-printer cancel, so it is
-/// asked job by job. An account that may not cancel other people's jobs
-/// and has no cups-pk-helper cancels and purges its own.
+/// Cancel-Jobs leaves the kept aborted jobs, so they are purged as well. cups-pk-helper has no
+/// per-printer cancel and is asked job by job. An account that may not cancel others' jobs, with
+/// nothing to ask for a password, cancels and purges its own.
 pub fn cancel_all(c: &Client, name: &str) -> Result<()> {
     let kept = aborted(c, Some(name)).unwrap_or_default();
     let peer = printer_op(c, CANCEL_JOBS, name);
@@ -67,10 +66,8 @@ pub(super) fn cancel_calls(jobs: &[Job]) -> Vec<Call> {
         .collect()
 }
 
-/// Make `name` the default: the server's, and the user's own when an
-/// lpoptions names one (it would hide the server's otherwise). An
-/// account that may not set the server's and has no cups-pk-helper sets
-/// its own.
+/// Sets the server's default, and the user's own when an lpoptions names one, which would hide it.
+/// An account that may not set the server's and has no cups-pk-helper sets its own.
 pub fn set_default(c: &Client, name: &str) -> Result<()> {
     let text = lpoptions_text();
     let server = c.admin(printer_op(c, CUPS_SET_DEFAULT, name), || {
@@ -119,8 +116,7 @@ impl Prompts {
     }
 }
 
-/// Whether cupsd refuses this account's own admin requests (it lets its SystemGroup through).
-/// None when it gave no answer. It checks the account before it runs the request, so any other
+/// None when cupsd gave no answer. It checks the account before it runs the request, so any other
 /// IPP error is one it let through.
 pub fn refuses_admin(c: &Client) -> Option<bool> {
     match c.send("/admin/", rights_request(), print::LIST_TIMEOUT) {
@@ -133,8 +129,7 @@ pub fn refuses_admin(c: &Client) -> Option<bool> {
     }
 }
 
-/// [`Prompts`] for this account, whose admin requests cupsd refuses when `refused`
-/// ([`refuses_admin`]): cups-pk-helper or pkexec, whichever is there, asks. Asks cupsd nothing.
+/// `refused` is [`refuses_admin`]'s answer. Asks cupsd nothing.
 pub fn prompts(c: &Client, refused: bool) -> Prompts {
     let helper = refused && c.helper.installed();
     Prompts {
@@ -144,11 +139,10 @@ pub fn prompts(c: &Client, refused: bool) -> Prompts {
     }
 }
 
-/// cupsd's answer to an admin request over the peer credentials. It takes cupsd's admin limit on
-/// CUPS-Get-Devices for the one on adding, changing and deleting printers, as the stock
-/// cupsd.conf sets them in one `<Limit>`; a cupsd.conf that lets a group change printers but
-/// keeps CUPS-Get-Devices to the admins is refused here. One that includes no backend searches
-/// nothing.
+/// cupsd's answer to an admin request over the peer credentials. It takes the limit on
+/// CUPS-Get-Devices for the one on changing printers, as the stock cupsd.conf sets both in one
+/// `<Limit>`; a cupsd.conf that keeps only CUPS-Get-Devices to the admins is refused here too.
+/// The request includes no backend, so it searches nothing.
 fn peer_admin(c: &Client) -> Result<()> {
     c.call_within("/admin/", rights_request(), print::LIST_TIMEOUT)
         .map(drop)
@@ -209,10 +203,8 @@ pub(super) fn job_call(id: i32, op: JobOp) -> Call {
     }
 }
 
-/// Print a test page on `name`: the PDF cups-filters ships when it is
-/// there, which every queue takes, else cupsd's banner page, which needs
-/// a banner filter. Printing is not an admin operation: this goes out as
-/// the account and never through cups-pk-helper, which cannot print.
+/// The PDF cups-filters ships when it is there, which every queue takes, else cupsd's banner page,
+/// which needs a banner filter. It goes out as the account: cups-pk-helper cannot print.
 pub fn test_page(c: &Client, name: &str) -> Result<i32> {
     let (path, format) = TEST_PAGES
         .iter()

@@ -1,5 +1,4 @@
-//! Your fingerprints through fprintd: what the Fingerprints page reads, and the adds and deletes
-//! it starts, each off the loop.
+//! Your fingerprints through fprintd: reads, adds and deletes, each off the loop.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -7,7 +6,6 @@ use reprisebus::fprint::{self, Adding, Found};
 use reprisekit::controls::addfinger::{Refusal, Scan, Scanned};
 use reprisekit::controls::fingerprints::{Facts, Finger, Reader};
 
-/// Where reads, deletes and adds go; tests give their own.
 #[derive(Clone, Copy)]
 pub struct Sources {
     pub read: fn() -> Found,
@@ -16,7 +14,7 @@ pub struct Sources {
 }
 
 impl Default for Sources {
-    /// This computer's fprintd; under test none, so nothing reaches the system bus.
+    /// None under test, so nothing reaches the system bus.
     fn default() -> Sources {
         if cfg!(test) {
             Sources {
@@ -34,10 +32,8 @@ impl Default for Sources {
     }
 }
 
-/// How a delete or an add ended.
 pub type Ended = Result<(), fprint::Refusal>;
 
-/// What the add thread sends: its steps, then how it ended.
 pub enum Msg {
     Step(Adding),
     Ended(Ended),
@@ -50,15 +46,13 @@ pub struct Add {
     pub stop: fprint::Stop,
 }
 
-/// What is known of your fingerprints, and the read, delete and add under way.
 #[derive(Default)]
 pub struct Fingers {
     pub found: Option<Found>,
     pub reading: Option<Receiver<Found>>,
     pub deleting: Option<Receiver<Ended>>,
     pub add: Option<Add>,
-    /// A start the dialog of generation `.0` asked for while an earlier add was still letting
-    /// the reader go; it starts once that add has ended.
+    /// A start for the dialog of generation `.0`, held until an earlier add lets the reader go.
     pub queued: Option<(u64, Finger)>,
     /// The generation the next Add a Fingerprint dialog opens with.
     pub opened: u64,
@@ -73,7 +67,6 @@ pub fn refusal(r: fprint::Refusal) -> Refusal {
     }
 }
 
-/// What the dialog makes of one step of an add.
 pub enum Step {
     Started,
     Scanned(Scanned),
@@ -89,7 +82,6 @@ impl From<&Adding> for Step {
 }
 
 impl Fingers {
-    /// The page's facts for an account that is `yours`.
     pub fn facts(&self, yours: bool) -> Facts {
         let reader = match &self.found {
             None => Reader::Looking,
@@ -112,8 +104,7 @@ impl Fingers {
         }
     }
 
-    /// How the reader takes a finger and how many scans it wants; a press of unknown count
-    /// before the first read.
+    /// A press of unknown count before the first read.
     pub fn scan(&self) -> (Scan, u32) {
         match &self.found {
             Some(Found::Reader(r)) if r.swipe => (Scan::Swipe, r.stages),
@@ -122,7 +113,6 @@ impl Fingers {
         }
     }
 
-    /// The read, once it is in.
     pub fn read_landed(&mut self) -> bool {
         let got = match self.reading.as_ref().map(Receiver::try_recv) {
             Some(Ok(found)) => found,
@@ -137,7 +127,6 @@ impl Fingers {
         true
     }
 
-    /// The delete, once it is in.
     pub fn delete_landed(&mut self) -> Option<Ended> {
         let got = match self.deleting.as_ref()?.try_recv() {
             Ok(got) => got,
@@ -148,8 +137,7 @@ impl Fingers {
         Some(got)
     }
 
-    /// The add's steps in since the last call, with its generation, and how it ended once it
-    /// has.
+    /// The add's generation, its steps since the last call, and how it ended once it has.
     pub fn add_landed(&mut self) -> Option<(u64, Vec<Step>, Option<Ended>)> {
         let a = self.add.as_ref()?;
         let from = a.from;

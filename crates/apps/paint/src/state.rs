@@ -1,6 +1,5 @@
-//! What Paint keeps between runs, in `$XDG_STATE_HOME/reprise/paint.toml`: the Color dialog's
-//! custom colours as `custom_colors = ["#rrggbb", ...]`. The file lies under home, so Paint reads
-//! and writes it on [`Paint::home`].
+//! The Color dialog's custom colours, kept in `$XDG_STATE_HOME/reprise/paint.toml` as
+//! `custom_colors = ["#rrggbb", ...]`.
 
 use crate::Paint;
 use repriseapp::Reply;
@@ -11,15 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 use toml_edit::{Array, DocumentMut, value};
 
-/// How long the start waits for the custom colours and the recovery dir's listing before it goes
-/// on without them. Tests wait as long as it takes.
+/// Before the start goes on without the custom colours and the recovery offers. Tests wait as long
+/// as it takes.
 pub(crate) const START_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
     WAIT
 };
 
-/// The Color dialog's custom colours.
 pub(crate) type Custom = [Color; CUSTOM];
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
@@ -31,7 +29,7 @@ pub fn path() -> PathBuf {
         .join("paint.toml")
 }
 
-/// The custom colours kept at `path`: white where it keeps none or one does not read.
+/// White where the file keeps none or one does not read.
 pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
     let mut out = [WHITE; CUSTOM];
     let doc = std::fs::read_to_string(path)
@@ -48,7 +46,7 @@ pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
     out
 }
 
-/// Keep `colors` at `path`, leaving its other keys as they are.
+/// Leaves the file's other keys as they are.
 pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
     let mut doc = std::fs::read_to_string(path)
         .ok()
@@ -65,8 +63,7 @@ pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
 }
 
 impl Paint {
-    /// The worker that reads and writes the files Paint keeps under home, waking the loop after
-    /// each job once the loop runs.
+    /// Reads and writes the files Paint keeps under home, waking the loop after each job.
     pub(crate) fn home(&mut self) -> &Worker {
         let wake = self.home_wake.clone();
         self.home.get_or_insert_with(|| {
@@ -78,8 +75,7 @@ impl Paint {
         })
     }
 
-    /// Reads the custom colours kept at `path` on [`Paint::home`], waiting [`START_WAIT`]; past
-    /// it they stay white until the read lands ([`Paint::take_custom`]).
+    /// Past [`START_WAIT`] the colours stay white until the read lands ([`Paint::take_custom`]).
     pub(crate) fn load_custom(&mut self, path: PathBuf) {
         let read = path.clone();
         let late = self.custom_late.clone();
@@ -99,9 +95,8 @@ impl Paint {
         self.state_path = Some(path);
     }
 
-    /// On a wake: the custom colours read past the start's wait, unless the Color dialog set
-    /// others since. While the dialog is open they wait for it to close, since it opened on the
-    /// whites and keeps its own copy.
+    /// Takes the late read, unless the Color dialog set others since. An open dialog keeps its own
+    /// copy of the whites, so the colours wait for it to close.
     pub(crate) fn take_custom(&mut self) {
         if self.edit_colors.is_some() {
             return;
@@ -118,7 +113,7 @@ impl Paint {
         }
     }
 
-    /// Keeps the custom colours on [`Paint::home`], waiting [`WAIT`] for the write.
+    /// Waits [`WAIT`] for the write.
     pub(crate) fn save_custom(&mut self) {
         self.custom_set = true;
         let (Some(path), colors) = (self.state_path.clone(), self.custom) else {

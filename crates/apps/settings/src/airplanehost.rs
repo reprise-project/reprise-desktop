@@ -9,8 +9,7 @@ use std::time::Duration;
 
 const POLL: Duration = Duration::from_secs(2);
 
-/// A read or a change off the loop: airplane mode afterwards (None: no radio switch), and what
-/// to tell when the change failed.
+/// `state` is None without a radio switch; `failed` is why a change failed.
 pub(crate) struct Reading {
     pub(crate) state: Option<Mode>,
     pub(crate) failed: Option<String>,
@@ -48,8 +47,6 @@ fn set(on: bool) -> Reading {
 }
 
 impl SettingsApp {
-    /// Read the radios off the loop when the page opens; [`SettingsApp::airplane_done`] goes on
-    /// polling while it stays open.
     pub(crate) fn ensure_airplane(&mut self) {
         if registry::open(&self.sheet) == Page::Network && self.airplane.job.is_none() {
             self.start_airplane(|| Reading {
@@ -59,8 +56,7 @@ impl SettingsApp {
         }
     }
 
-    /// A click turns airplane mode the other way; none goes out while a change runs or under a
-    /// hardware kill.
+    /// Does nothing while a change runs or under a hardware kill.
     pub(crate) fn airplane_toggled(&mut self) {
         let page = &mut self.sheet.pages[Page::Network.index()];
         let acting = self.airplane.acting;
@@ -79,7 +75,6 @@ impl SettingsApp {
         self.start_airplane(move || set(on));
     }
 
-    /// A read or a change finished: show it, and read again in [`POLL`] while the page is open.
     /// True when the page changed.
     pub(crate) fn airplane_done(&mut self) -> bool {
         let Some(rx) = &self.airplane.job else {

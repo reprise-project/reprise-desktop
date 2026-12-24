@@ -62,13 +62,12 @@ const DELETE: WinId = WinId::named("delete");
 
 const OPEN: WinId = WinId::named("open");
 
-/// How long each picture of a slideshow shows at Medium pace, counted from when it opened.
+/// At Medium pace, counted from when the picture opened.
 const SLIDE: Duration = Duration::from_secs(3);
 
 /// How long a slideshow holds on a picture it cannot show, at most its pace.
 const SLIDE_FAILED: Duration = Duration::from_secs(1);
 
-/// What the box shows while no picture is decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Blank {
     Nothing,
@@ -87,7 +86,7 @@ struct Viewer {
     walk: Option<walk::Walk>,
     picture: Option<Picture>,
     blank: Blank,
-    /// Reports a change in the shown picture's folder; none for a compressed folder's.
+    /// None for a compressed folder's picture.
     watch: Option<reprisefs::folderwatch::Watch>,
     /// The shown picture's file may have changed since it was read.
     stale: bool,
@@ -98,7 +97,6 @@ struct Viewer {
     view: ImageView,
     frame: usize,
     frame_due: Option<Instant>,
-    /// When a playing slideshow steps.
     slide_due: Option<Instant>,
     slides: slides::Slides,
     /// A test's stopped clock; `None` reads the system's.
@@ -115,7 +113,6 @@ struct Viewer {
     timer: Option<Timer>,
     bar: Bar,
     tools: toolbar::Tools,
-    /// The command bar a look with a picture strip draws in place of the toolbar.
     commands: repriseapp::cmdbar::Bar,
     /// The part of the window with the keyboard, and the strip button it is on there.
     pane: strip::Pane,
@@ -125,14 +122,13 @@ struct Viewer {
     icons_at: (i32, i32),
     /// The picture's context menu, each row the menu bar row it stands for.
     context: Option<Popup<(usize, usize)>>,
-    /// File > Page Setup and Print, and the job last sent.
     printing: Printing,
     /// Page Setup laid the sheet the other way than the picture shown.
     sheet_picked: bool,
     status_bar: bool,
     /// File > Menu Bar keeps the menu bar shown in a look with a command bar.
     menu_kept: bool,
-    /// Full screen as asked of the compositor: no menu bar or status bar, a black ground.
+    /// Full screen as asked of the compositor.
     full: bool,
     /// Device px per logical px of the main window's last draw.
     scale: i32,
@@ -152,22 +148,18 @@ struct Viewer {
     error: NoticeBox,
     open: Option<FileDlg>,
     saveas: Option<save::SaveAs>,
-    /// Image > Resize's dialog.
     resize: Option<resize::Dialog>,
-    /// Image > Crop's frame on the picture.
     crop: Option<crop::Crop>,
-    /// The shape last picked for the frame.
     crop_shape: Aspect,
     /// Save As's last JPEG quality.
     quality: u8,
-    /// Save As's question whether to replace a file, and the type to write it as.
     questions: Asks<save::Question>,
-    /// The write running on its worker; the windows take no input meanwhile.
+    /// The windows take no input while a write runs.
     saving: Option<save::Saving>,
     encoder: reprisefs::pngturn::Encoder,
     /// What the status bar says in place of the picture's name until the next picture opens.
     note: Option<String>,
-    /// Wakes the loop from a worker; None under test.
+    /// None under test.
     waker: Option<repriseapp::Waker>,
     host: Host,
     dialog_text: Rc<TextRenderer>,
@@ -187,7 +179,6 @@ struct Viewer {
     opening: Option<PathBuf>,
     /// The picture is turned on screen only, which holds off a log off; read on the bus's thread.
     turned: Arc<AtomicBool>,
-    /// Where growing the window to the picture it launched on stands.
     grow: Grow,
     /// The client size the viewer picks: [`window::OPENING`], or the one it grew the window to.
     pick: (i32, i32),
@@ -291,7 +282,6 @@ impl Viewer {
         }
     }
 
-    /// Hand `job` to the worker, or run it here without one.
     fn send(&mut self, job: Job) {
         match &self.jobs {
             Some(tx) => {
@@ -304,7 +294,6 @@ impl Viewer {
         }
     }
 
-    /// Decode the current picture, and list its folder when that is another one.
     fn load_current(&mut self) {
         self.generation += 1;
         self.picture = None;
@@ -342,7 +331,6 @@ impl Viewer {
         }
     }
 
-    /// Steps through `pictures`, which a search found, when the one opened is among them.
     fn step_through(&mut self, pictures: Vec<PathBuf>) {
         let at = (pictures.iter()).position(|p| Some(p.as_path()) == self.folder.current());
         if let Some(at) = at {
@@ -351,12 +339,10 @@ impl Viewer {
         }
     }
 
-    /// Whether Next and Previous go along the shown picture's folder.
     fn in_folder(&self) -> bool {
         self.walk.is_none() && !self.found
     }
 
-    /// Reports changes in the shown picture's folder from here on.
     fn watch_folder(&mut self) {
         if let Some(dir) = self.folder.current().and_then(Path::parent)
             && let Some(w) = &mut self.watch
@@ -381,8 +367,7 @@ impl Viewer {
         }
     }
 
-    /// Reads the shown picture again once its file may have changed ([`Viewer::stale`]); a write
-    /// under way or a turn no file holds waits it out.
+    /// Waits out a write under way and a turn that is on screen only.
     fn reread(&mut self) {
         if !self.stale
             || self.walk.is_some()
@@ -406,7 +391,7 @@ impl Viewer {
         self.picture.is_none() && self.blank == Blank::Loading
     }
 
-    /// Shows `p`, what the shown picture's file holds now, at the zoom it had.
+    /// Keeps the zoom.
     pub(crate) fn reshow(&mut self, p: Picture) {
         self.generation += 1;
         self.rendered = None;
@@ -422,7 +407,6 @@ impl Viewer {
         self.arm();
     }
 
-    /// Show `path` and the pictures beside it.
     fn show(&mut self, path: PathBuf) {
         self.opening = Some(path.clone());
         self.walk = walk::Walk::of(&path);
@@ -433,8 +417,7 @@ impl Viewer {
         self.list_folder();
     }
 
-    /// Shows `path`, which Save As wrote. Among the pictures being stepped through, the folder's or
-    /// the ones a search found, Next and Previous keep their order.
+    /// Among the pictures being stepped through, Next and Previous keep their order.
     fn show_saved(&mut self, path: PathBuf) {
         if self.in_folder() {
             self.folder.add(&path);
@@ -570,9 +553,8 @@ impl Viewer {
         true
     }
 
-    /// The timer's deadline passed: the slideshow steps (holding on a picture turned on screen
-    /// only, or one still opening, and pausing at the end of a round without Loop) and a moving
-    /// picture shows its next frame.
+    /// A slideshow holds on a picture turned on screen only or still opening, and pauses at the end
+    /// of a round without Loop.
     fn due(&mut self) {
         let now = self.now();
         if self.slide_due.is_some_and(|at| at <= now) {
@@ -601,7 +583,6 @@ impl Viewer {
         self.clock.unwrap_or_else(Instant::now)
     }
 
-    /// Point the timer at the next of the slide's and the frame's deadlines.
     fn arm(&self) {
         if let Some(t) = &self.timer {
             let next = match (self.slide_due, self.frame_due) {
@@ -612,7 +593,7 @@ impl Viewer {
         }
     }
 
-    /// Step along the folder and open what lands there, asking first about an unsaved turn.
+    /// Asks first about an unsaved turn.
     fn go(&mut self, step: Step) -> Reply {
         self.leave(save::Leave::Step(step))
     }
@@ -669,7 +650,6 @@ impl Viewer {
         }
     }
 
-    /// Start a slideshow, full screen, or end it.
     fn slideshow(&mut self, on: bool) -> Reply {
         self.slides.on = on;
         self.slides.restart();
@@ -695,8 +675,7 @@ impl Viewer {
         }
     }
 
-    /// Set as Desktop Background on the current picture: on two or more screens a box first asks
-    /// whether every screen takes it or only the one the window is on.
+    /// On two or more screens a box first asks which of them take it.
     fn set_background(&mut self, ctx: &Ctx) -> Reply {
         let Some(path) = self.folder.current().map(Path::to_path_buf) else {
             return Reply::none();
@@ -707,7 +686,6 @@ impl Viewer {
         }
     }
 
-    /// [`repriseconf::wallpaper::set_background`] of `path` on the screens `on`.
     pub(crate) fn background_on(&mut self, path: &Path, on: &Screens) -> Reply {
         if let Err(e) =
             repriseconf::wallpaper::set_background(&self.config, path, on, &Default::default())
@@ -925,7 +903,7 @@ impl App for Viewer {
 }
 
 impl Extended for Viewer {
-    /// The picture showing; none for a copy out of a compressed folder, which is cleared away.
+    /// None for a copy out of a compressed folder, which is cleared away.
     fn reopen(&self, win: WinId) -> Option<String> {
         let path = self
             .folder
@@ -1051,22 +1029,17 @@ impl Extended for Viewer {
 
 const DESKTOP: &str = "reprise-imageviewer.desktop";
 
-/// The flag that starts a slideshow of the named picture's folder.
 const SLIDESHOW: &str = "--slideshow";
 
-/// The flag before the pictures a search found, in its order, which the viewer steps through in
-/// place of the named picture's folder.
+/// Precedes the pictures a search found, stepped through in its order in place of the folder's.
 const FOUND: &str = "--found";
 
-/// What a command line asks for.
 #[derive(Debug, PartialEq)]
 struct Launch {
     path: Option<PathBuf>,
-    /// The order the picture's folder goes in: the sort Explorer names
-    /// ([`Field::from_sort_arg`]), else by name.
+    /// The sort Explorer names ([`Field::from_sort_arg`]), else by name.
     order: folder::Order,
     slideshow: bool,
-    /// The pictures after [`FOUND`].
     found: Vec<PathBuf>,
 }
 
@@ -1092,7 +1065,6 @@ fn launch(mut args: Vec<std::ffi::OsString>) -> Launch {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name ([`launch`]).
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let launch = launch(args);

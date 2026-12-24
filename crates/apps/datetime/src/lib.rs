@@ -1,7 +1,4 @@
-//! Date and Time Properties: the sheet behind a double click on the
-//! taskbar clock. It reads and sets the clock, the time zone and network
-//! time through systemd-timedated; polkit asks for a password when
-//! needed. The sheet's date and time tick with the clock until edited.
+//! Date and Time Properties: sets the clock, zone and network time through systemd-timedated.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -29,17 +26,14 @@ use reprisekit::tr;
 
 use sheet::{Local, Outcome, Sheet, System};
 
-/// What an Apply left: the settings, or why it stopped with the settings read back after it,
-/// which may be half changed (None when they could not be read).
+/// The settings read back after an Apply; a failed one may leave them half changed, or unread.
 type Applied = Result<System, (timedate::Failure, Option<System>)>;
 
-/// An Apply under way on the worker thread.
 struct Applying {
     result: Receiver<Applied>,
     then: Then,
 }
 
-/// What the sheet does once the Apply under way lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Then {
     /// Stays up: Apply started it.
@@ -58,19 +52,16 @@ struct DateTimeApp {
     applying: Option<Applying>,
     /// timedated's zone each time it changes.
     zones_moved: Option<Receiver<String>>,
-    /// The zone combo's offsets from UTC, worked out on a worker thread from when the sheet is built.
+    /// Each zone's offset from UTC, from a worker thread.
     offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
     error: NoticeBox,
-    /// The error box's icon, fetched in an event at each new icon scale: it is raised without a
-    /// `Ctx`.
+    /// Fetched in an event at each new icon scale: the box is raised without a `Ctx`.
     error_icon: Option<Canvas>,
     icons_scale: i32,
-    /// The renderer and forms theme the box is sized with: `children` has no
-    /// `Ctx`, so they are kept from `start` and the last event.
+    /// Kept from `start` and the last event for `children`, which has no `Ctx`.
     dialog_text: Option<Rc<TextRenderer>>,
     forms: Theme,
-    /// The client size last asked for the main window.
     asked: (i32, i32),
     quit: bool,
 }
@@ -94,7 +85,7 @@ fn now() -> Local {
     }
 }
 
-/// The line naming `locale` the way Region and Language does, with `example`, a date written in it.
+/// Names `locale` as Region and Language does; `example` is a date written in it.
 fn regional_format(locale: &str, example: &str) -> String {
     let c = locale == "POSIX" || locale.split('.').next() == Some("C");
     let name = match c {
@@ -104,15 +95,13 @@ fn regional_format(locale: &str, example: &str) -> String {
     tr!("regional-format", locale = name, example = example)
 }
 
-/// [`regional_format`] for `locale` with `day` as its example.
 fn regional_line(locale: &str, (year, month, day): sheet::Day) -> String {
     let noon = reprisefs::locale::mktime(year, month as i32, day as i32, 12, 0, 0);
     let tm = reprisefs::locale::localtime(noon);
     regional_format(locale, &reprisefs::locale::short_date(&tm))
 }
 
-/// The lines the host writes into the sheet: the time in the zone shown, and the regional
-/// format line once the date shown moved to another day.
+/// The time in the zone shown, and the regional line once the date moved to another day.
 fn write_lines(s: &mut Sheet) {
     s.set_zone_time(&zone_time(&s.pending_zone(), jiff::Timestamp::now()));
     if let Some(day) = s.regional_due() {
@@ -120,8 +109,7 @@ fn write_lines(s: &mut Sheet) {
     }
 }
 
-/// The zone panel's line for `zone` at `now`: the time there and its offset from UTC; empty when
-/// the zone does not load.
+/// The time in `zone` and its offset from UTC; empty when it does not load.
 fn zone_time(zone: &str, now: jiff::Timestamp) -> String {
     let Ok(tz) = jiff::tz::TimeZone::get(zone) else {
         return String::new();
@@ -144,8 +132,6 @@ fn utc_offset(secs: i32) -> String {
     format!("{sign}{:02}:{:02}", min / 60, min % 60)
 }
 
-/// The offsets of `zones` at `at` ([`sheet::zone_offsets`]), worked out on a worker thread,
-/// which wakes the program when they are there.
 fn work_out_offsets(
     zones: &[String],
     at: jiff::Timestamp,
@@ -219,7 +205,7 @@ impl DateTimeApp {
         self.applying = Some(Applying { result: rx, then });
     }
 
-    /// Cancel or the close box: the program quits, after the Apply under way lands.
+    /// Quits, after the Apply under way lands.
     fn close(&mut self) -> Reply {
         match &mut self.applying {
             Some(a) => {
@@ -447,7 +433,6 @@ impl DateTimeApp {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     repriseapp::run(Box::new(DateTimeApp::default())).unwrap_or_else(|e| e.exit());
@@ -482,7 +467,6 @@ mod tests {
         applying_on(DateTimeApp::default(), |_| {})
     }
 
-    /// [`applying`] on `app`, its sheet picked over by `pick`.
     fn applying_on(
         mut app: DateTimeApp,
         pick: impl FnOnce(&mut Sheet),

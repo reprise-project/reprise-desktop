@@ -1,5 +1,4 @@
-//! Files a paired device sends over Bluetooth: the name one is saved under in Downloads, the
-//! Accept / Decline prompt's text, the balloons after it and what their Open runs.
+//! Files a paired device sends: their saved name, the prompt, the balloons and what Open runs.
 
 use std::ffi::OsStr;
 use std::io;
@@ -60,25 +59,21 @@ pub fn safe_name(offered: &str) -> String {
     format!("{}{ext}", &clean[..cut])
 }
 
-/// The user's Downloads folder (`XDG_DOWNLOAD_DIR`).
 pub fn downloads() -> Option<PathBuf> {
     reprisefs::places::user_dir("DOWNLOAD", "Downloads")
 }
 
-/// What every [`incoming_name`] starts with.
 pub const INCOMING: &str = ".reprise-";
 
-/// The name obexd writes `transfer` (its object path) under in its own folder until it is
-/// complete: hidden, and unique while obexd runs.
+/// obexd writes `transfer` under this name until it is complete: hidden, unique while obexd runs.
 pub fn incoming_name(transfer: &str) -> String {
     let mut parts = transfer.rsplit('/');
     let (t, s) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     format!("{INCOMING}{}", safe_name(&format!("{s}-{t}")))
 }
 
-/// Moves the received file `from` into `dir` (made if missing) as `offered` cleaned, numbered
-/// `name (2)`... when taken. The move never replaces anything at a name, a symlink included.
-/// The file gets the mode a new file in `dir` would (0666 less the umask) before it moves.
+/// Numbered `name (2)`... when taken; it never replaces anything at a name, a symlink included.
+/// The file gets the mode a new file in `dir` would before it moves.
 pub fn land(from: &Path, dir: &Path, offered: &str) -> io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     if let Err(e) = as_new_file(from) {
@@ -99,8 +94,7 @@ pub fn land(from: &Path, dir: &Path, offered: &str) -> io::Result<PathBuf> {
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
-/// Gives regular file `path` (never a link's target) the mode 0666 under the umask, in place of
-/// obexd's 0600.
+/// obexd makes its files 0600. Never follows a link.
 fn as_new_file(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let f = std::fs::OpenOptions::new()
@@ -126,7 +120,6 @@ fn shown(name: &str) -> String {
     format!("{cut}...")
 }
 
-/// The prompt's text: who sends what, its size when the device said, and where it goes.
 pub fn prompt(o: &Offer) -> String {
     let mut lines = vec![
         tr!("offer-sender", sender = o.sender.as_str()),
@@ -144,7 +137,6 @@ pub fn prompt(o: &Offer) -> String {
     lines.join("\n")
 }
 
-/// The balloon for a file saved at `path`, with [`balloon_buttons`].
 pub fn received(path: &Path, sender: &str) -> (String, String) {
     let name = path
         .file_name()
@@ -156,7 +148,6 @@ pub fn received(path: &Path, sender: &str) -> (String, String) {
     )
 }
 
-/// What the received balloon's Open does with a file.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Open {
     Now(Opening),
@@ -164,9 +155,8 @@ pub enum Open {
     Ask(Opening),
 }
 
-/// Open on the balloon for the file at `path`: its type's default program from `globs` and
-/// `apps`, else its folder. A file that program runs asks first as `how` says, as Explorer does,
-/// and a program entry (`Type=Application`) only shows in its folder. Reads the file.
+/// Its type's default program, else its folder. A file that program runs asks first as `how` says;
+/// a program entry (`Type=Application`) only shows in its folder. Reads the file.
 pub fn open(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str, how: Confirm) -> Open {
     if reprisefs::apps::launchable(path) != reprisefs::apps::Launchable::No {
         return Open::Now(reprisefs::props::shown_in_folder(path));
@@ -305,7 +295,6 @@ mod tests {
         reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap()
     }
 
-    /// A fresh folder for test `name`, removed first if an earlier run left it.
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("reprise-bt-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

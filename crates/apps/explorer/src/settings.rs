@@ -20,15 +20,13 @@ pub const MAX_PANE_W: i32 = 2000;
 /// The folders whose own sort [`Settings::sorts`] keeps; past it the least recently set goes.
 pub const MAX_SORTS: usize = 500;
 
-/// A folder's own sort, Show in Groups and view.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FolderSort {
     /// The sort's [`Field::key`].
     pub by: String,
     pub ascending: bool,
     pub groups: bool,
-    /// The view picked in the folder ([`crate::commands::mode_name`]); None for its kind's
-    /// ([`Settings::folder_view`]).
+    /// By [`crate::commands::mode_name`]; None for its kind's view ([`Settings::folder_view`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
     /// When it was last set, counted across the folders: the lowest goes first past [`MAX_SORTS`].
@@ -38,35 +36,29 @@ pub struct FolderSort {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// The view of a place that keeps none of its own (Computer, the Recycle Bin, a device) and
-    /// of a plain folder without one ([`Settings::folder_view`]).
+    /// The view of a place that keeps none of its own and of a plain folder without one.
     pub mode: String,
-    /// The sort of the folder on view by [`Field::key`], ascending when true: its entry in
-    /// [`Settings::sorts`], else Name ascending.
+    /// The folder on view's [`Field::key`], and whether ascending.
     #[serde(skip)]
     pub sort: (String, bool),
-    /// View > Arrange Icons By > Show in Groups for the folder on view: a folder heads its items
-    /// by the sort column.
+    /// Show in Groups, for the folder on view.
     #[serde(skip)]
     pub groups: bool,
-    /// The view picked in the folder on view: its entry's in [`Settings::sorts`].
+    /// Picked in the folder on view.
     #[serde(skip)]
     pub view: Option<String>,
-    /// Each folder's own sort, Show in Groups and view, by path, at most [`MAX_SORTS`]. A folder
-    /// with none starts on Name ascending without groups, in its kind's view.
+    /// By path, at most [`MAX_SORTS`].
     pub sorts: BTreeMap<String, FolderSort>,
-    /// The Folders tree holds the left column; off gives it to the task
-    /// pane.
+    /// Off gives the left column to the task pane.
     pub folders: bool,
     pub status_bar: bool,
     pub toolbars: bool,
     pub address_bar: bool,
-    /// Glass's layout: the menu bar kept shown, the navigation pane and the details pane. Blue's
-    /// and Classic's keys above never carry into these.
+    /// Glass's layout; Blue's and Classic's keys above never carry into these.
     pub menu_bar: bool,
     pub nav_pane: bool,
     pub details_pane: bool,
-    /// Glass's preview pane right of the view, and its width in 100% px, its divider left out.
+    /// Glass's; the width is in 100% px, its divider left out.
     pub preview_pane: bool,
     pub preview_width: i32,
     /// The Folders bar's width in 100% px, grown by the text size when drawn.
@@ -77,17 +69,13 @@ pub struct Settings {
     pub search_width: i32,
     /// The main window's client size in 100% px, grown by the text size at open.
     pub window: (i32, i32),
-    /// A folder's Details column widths by [`Field::key`] in 100% px, grown by the text size
-    /// when drawn. A field without one keeps its built-in width. Keyed by field, so windows
-    /// that save different columns merge, whatever order each has.
+    /// In 100% px. Keyed by [`Field::key`], so windows that save different columns merge.
     #[serde(deserialize_with = "widths_by_key")]
     pub columns: BTreeMap<String, i32>,
-    /// A folder's Details columns by [`Field::key`], Name first; empty means the built-in
-    /// order.
+    /// By [`Field::key`], Name first; empty means the built-in order.
     #[serde(deserialize_with = "keys_or_none")]
     pub order: Vec<String>,
-    /// The folder Details columns hidden, by [`Field::key`], sorted; Name never hides. Saved as
-    /// a table of keys, so two windows that hide different columns merge.
+    /// By [`Field::key`], sorted. Saved as a table, so windows that hide different columns merge.
     #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
     pub hidden: Vec<String>,
     /// The [`UNSHOWN_FIELDS`] shown, kept as [`Settings::hidden`] is.
@@ -102,15 +90,14 @@ pub struct Settings {
     /// Sort into Folders by Date makes a folder per month, else per year.
     #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub sort_photos_by_month: bool,
-    /// Sort into Folders by Date leaves the files that belong to a photo where they are.
+    /// Leaves the files that belong to a photo where they are.
     #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub sort_photos_alone: bool,
     /// Sort into Folders by Date goes by the date of change where there are photos too, else by the
     /// date they were taken.
     #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub sort_photos_by_change: bool,
-    /// Which task pane sections the user has collapsed, by title. A
-    /// title that is not here is open, so a new section needs no entry.
+    /// Task pane sections by title; one not listed is open.
     pub pane_open: BTreeMap<String, bool>,
 }
 
@@ -134,9 +121,7 @@ impl Default for Settings {
             bar_width: 200,
             nav_width: NAV_W,
             search_width: searchfield::NAV_WIDTH,
-            // The folder window opens at an outer 800x600; the client
-            // area that leaves under its frame, caption and menu bar is
-            // 792x573, and `initial_size` wants the client size.
+            // The client area of an 800x600 folder window under its frame, caption and menu bar.
             window: (792, 573),
             columns: BTreeMap::new(),
             order: Vec::new(),
@@ -153,18 +138,15 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The main window's client size where text grows by `units`.
     pub fn window_at(&self, units: TextUnits) -> (i32, i32) {
         units.size(self.window)
     }
 
-    /// Keep client size `px`, drawn where text grows by `units`, as [`Settings::window`].
     pub fn keep_window(&mut self, px: (i32, i32), units: TextUnits) {
         self.window = (units.within(px.0), units.within(px.1));
     }
 
-    /// The state file, read on [`IO`] for [`reprisexdg::worker::WAIT`] at most; past it (a home
-    /// that stopped answering) the defaults.
+    /// The defaults when home takes longer than [`reprisexdg::worker::WAIT`] to answer.
     pub fn load() -> Settings {
         let read = IO.ask(reprisexdg::worker::WAIT, || {
             repriseconf::statefile::load::<Settings>(&repriseconf::statefile::path("explorer"))
@@ -203,9 +185,8 @@ impl Settings {
         self
     }
 
-    /// [`Settings::order`] as fields when it holds each of [`all_fields`] once, Name first. An
-    /// order saved without the [`UNSHOWN_FIELDS`], the other [`SONG_FIELDS`] or the
-    /// [`PICTURE_FIELDS`] takes them after Name.
+    /// `None` unless the order holds each of [`all_fields`] once, Name first. The song and picture
+    /// fields an older order lacks go after Name.
     fn order_fields(&self) -> Option<Vec<Field>> {
         if self.order.is_empty() {
             return None;
@@ -225,13 +206,11 @@ impl Settings {
         (whole && fields.first() == Some(&Field::Name)).then_some(fields)
     }
 
-    /// Every field of [`all_fields`] in the saved order.
     fn full_order(&self) -> Vec<Field> {
         self.order_fields().unwrap_or_else(all_fields)
     }
 
-    /// Every Details field the folder on view offers in the saved order, hidden ones too:
-    /// [`PICTURE_FIELDS`] only in a picture folder.
+    /// Hidden fields too; [`PICTURE_FIELDS`] only in a picture folder.
     pub fn folder_order(&self) -> Vec<Field> {
         let mut fields = self.full_order();
         fields.retain(|f| self.song_fields().contains(f) || !SONG_FIELDS.contains(f));
@@ -239,8 +218,6 @@ impl Settings {
         fields
     }
 
-    /// The [`SONG_FIELDS`] the folder on view offers: all in a Music folder, Length in a Videos
-    /// folder.
     pub fn song_fields(&self) -> &'static [Field] {
         match self.plays {
             Some(Plays::Songs) => &SONG_FIELDS,
@@ -249,8 +226,7 @@ impl Settings {
         }
     }
 
-    /// The [`Settings::song_fields`] Arrange Icons By lists: one of the [`UNSHOWN_FIELDS`] only
-    /// while its column shows.
+    /// For Arrange Icons By: one of the [`UNSHOWN_FIELDS`] only while its column shows.
     pub fn sort_songs(&self) -> Vec<Field> {
         let listed = |f: &Field| !UNSHOWN_FIELDS.contains(f) || !self.is_hidden(*f);
         (self.song_fields().iter().copied())
@@ -258,7 +234,6 @@ impl Settings {
             .collect()
     }
 
-    /// A folder's shown Details fields in the saved order.
     pub fn folder_fields(&self) -> Vec<Field> {
         let mut fields = self.folder_order();
         fields.retain(|f| !self.is_hidden(*f));
@@ -273,8 +248,7 @@ impl Settings {
         }
     }
 
-    /// Shows or hides folder column `field`; Name stays. A hidden sort column sorts by Name
-    /// again.
+    /// Name stays. Hiding the sort column sorts by Name again.
     pub fn set_hidden(&mut self, field: Field, hide: bool) {
         if field == Field::Name || self.is_hidden(field) == hide {
             return;
@@ -295,8 +269,7 @@ impl Settings {
         }
     }
 
-    /// Keeps `listed`, folder fields in a new order, as the order; every field not listed (a
-    /// hidden one, or one the folder does not offer) keeps its place among them.
+    /// Every field not in `listed` keeps its place among them.
     pub fn keep_order(&mut self, listed: &[Field]) {
         let mut next = listed.iter();
         self.order = (self.full_order().into_iter())
@@ -308,7 +281,6 @@ impl Settings {
             .collect();
     }
 
-    /// A folder's Details columns in the saved order at the saved widths.
     pub fn folder_columns(&self) -> Vec<listview::Column> {
         let fields = self.folder_fields();
         let mut cols = columns_for(&fields);
@@ -318,19 +290,17 @@ impl Settings {
         cols
     }
 
-    /// `field`'s saved width, None for its built-in one.
+    /// `None` for the built-in width.
     pub fn width(&self, field: Field) -> Option<i32> {
         self.columns.get(field.key()).copied()
     }
 
-    /// Keeps the widths of `cols`, laid out as `fields`, that differ from their built-in ones.
     pub fn keep_widths(&mut self, fields: &[Field], cols: &[listview::Column]) {
         for (f, c) in fields.iter().zip(cols) {
             self.keep_width(*f, c.width);
         }
     }
 
-    /// Keeps folder column `field`'s width `w` when it differs from the built-in one.
     pub fn keep_width(&mut self, field: Field, w: i32) {
         let Some(built_in) = columns_for(&[field]).first().map(|c| c.width) else {
             return;
@@ -341,12 +311,12 @@ impl Settings {
         };
     }
 
-    /// The field the folder sort is by, None for a key this build doesn't know.
+    /// `None` for a key this build doesn't know.
     pub fn sort_field(&self) -> Option<Field> {
         Field::from_key(&self.sort.0)
     }
 
-    /// The folder sort as a column of [`Settings::folder_fields`], Name for an unknown field.
+    /// As a column of [`Settings::folder_fields`]; Name for an unknown field.
     pub fn folder_sort(&self) -> (usize, bool) {
         let at = self
             .sort_field()
@@ -354,15 +324,13 @@ impl Settings {
         (at.unwrap_or(0), self.sort.1)
     }
 
-    /// Keeps `sort`, a column of `fields`, as the folder sort.
     pub fn keep_sort(&mut self, fields: &[Field], (col, asc): (usize, bool)) {
         if let Some(f) = fields.get(col) {
             self.sort = (f.key().to_string(), asc);
         }
     }
 
-    /// Takes up folder `key`'s own sort, Show in Groups and view, or the defaults for a folder
-    /// without and a place with no key.
+    /// The defaults for a folder without an entry and a place with no key.
     pub fn follow_folder(&mut self, key: Option<&str>) {
         let default = Settings::default();
         (self.sort, self.groups, self.view) = match key.and_then(|k| self.sorts.get(k)) {
@@ -371,8 +339,7 @@ impl Settings {
         };
     }
 
-    /// The view of the folder on view: the one picked in it, else `kind`'s (Details for music,
-    /// Thumbnails for pictures and videos), else [`Settings::mode`].
+    /// The view picked in the folder on view, else `kind`'s, else [`Settings::mode`].
     pub fn folder_view(&self, kind: Option<Mode>) -> Mode {
         match &self.view {
             Some(v) => mode_from_name(v),
@@ -380,14 +347,12 @@ impl Settings {
         }
     }
 
-    /// The view picked in folder `key`, if it keeps one.
     pub fn own_view(&self, key: &str) -> Option<Mode> {
         let view = self.sorts.get(key)?.view.as_deref()?;
         Some(mode_from_name(view))
     }
 
-    /// Keeps the sort, Show in Groups and view as folder `key`'s own, dropping the least recently
-    /// set folders past [`MAX_SORTS`].
+    /// Drops the least recently set folders past [`MAX_SORTS`].
     pub fn keep_folder(&mut self, key: &str) {
         let set = self.sorts.values().map(|f| f.set).max().unwrap_or(0) + 1;
         let own = FolderSort {
@@ -452,7 +417,6 @@ pub(crate) fn queued_done() -> reprisexdg::worker::Answer<()> {
     IO.send(|| ())
 }
 
-/// Whether a settings write is still out past its wait.
 pub(crate) fn writes_stuck() -> bool {
     IO.stuck()
 }
@@ -461,7 +425,7 @@ fn lock(unsaved: &Unsaved) -> std::sync::MutexGuard<'_, Option<Settings>> {
     unsaved.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The state file's reads and writes, in order, off the loop, as it lies under home.
+/// Reads and writes in order, off the loop: home may stop answering.
 static IO: std::sync::LazyLock<reprisexdg::worker::Worker> =
     std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("explorer-settings"));
 
@@ -482,8 +446,7 @@ fn widths_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, i32
     })
 }
 
-/// A list of field keys, or none for any other value, so a broken one leaves the file's other
-/// keys alone.
+/// Empty for any other value, so a broken one leaves the file's other keys alone.
 fn keys_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -497,13 +460,11 @@ fn keys_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error
     })
 }
 
-/// `keys` as a table of each key to true.
 fn keys_as_table<S: Serializer>(keys: &[String], s: S) -> Result<S::Ok, S::Error> {
     s.collect_map(keys.iter().map(|k| (k, true)))
 }
 
-/// [`keys_as_table`]'s table, its keys set to true, or a list of keys as an older file holds it;
-/// none for any other value.
+/// [`keys_as_table`]'s table, or an older file's list of keys; empty for any other value.
 fn hidden_keys<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -522,7 +483,6 @@ fn hidden_keys<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error>
     })
 }
 
-/// Whether `a` holds the fields `b` does, in any order.
 pub fn same_fields(a: &[Field], b: &[Field]) -> bool {
     a.len() == b.len() && b.iter().all(|f| a.contains(f))
 }
@@ -542,15 +502,13 @@ pub const UNSHOWN_FIELDS: [Field; 2] = [Field::Track, Field::Title];
 /// The fields a picture folder's Details offers past every folder's.
 pub const PICTURE_FIELDS: [Field; 2] = [Field::Taken, Field::Dimensions];
 
-/// Every folder Details field in the built-in order: Name, a Music folder's [`SONG_FIELDS`],
-/// a picture folder's [`PICTURE_FIELDS`], then Size, Type and Date Modified.
+/// In the built-in order.
 pub fn all_fields() -> Vec<Field> {
     let mut fields = shellview::details_fields();
     fields.splice(1..1, SONG_FIELDS.into_iter().chain(PICTURE_FIELDS));
     fields
 }
 
-/// [`SONG_FIELDS`]' columns, Track and Length aligned right.
 fn song_columns() -> [listview::Column; 5] {
     [
         listview::Column {
@@ -578,7 +536,6 @@ fn picture_columns() -> [listview::Column; 2] {
     ]
 }
 
-/// The folder Details column of each of `fields`, at its built-in width.
 pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
     let all = shellview::details_fields()
         .into_iter()
@@ -592,8 +549,7 @@ pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
         .collect()
 }
 
-/// What `[folders]` and `[thumbnail_cache] enabled` in `config.toml` ask of
-/// every Explorer window.
+/// `[folders]` and `[thumbnail_cache] enabled` from `config.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Folders {
     pub new_window: bool,

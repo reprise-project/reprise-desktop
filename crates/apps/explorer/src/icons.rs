@@ -58,7 +58,6 @@ pub fn picked_icon(
     }
 }
 
-/// Where an [`IconSlot`] finds its icon.
 #[derive(Debug)]
 pub enum Pick {
     /// The first of these names the theme carries, in list order, else Reprise's own picture:
@@ -204,7 +203,7 @@ mod tests {
         assert_eq!(sheet_folder_icon("folder-elsewhere", &has), "folder");
     }
 
-    /// Names Explorer asks a real theme for, through a real `IconCache`. Skipped where no theme is installed (CI).
+    /// Skipped where no theme is installed (CI).
     #[test]
     fn the_installed_theme_answers_for_a_text_file() {
         let theme = reprisekit::icontheme::IconTheme::load(

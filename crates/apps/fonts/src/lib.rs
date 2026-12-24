@@ -88,7 +88,6 @@ impl Viewer {
         self.form = None;
     }
 
-    /// The files the picked face is installed as.
     fn files(&self) -> Vec<PathBuf> {
         let mut files = (self.faces.get(self.picked))
             .map_or_else(Vec::new, |f| install::files(f, self.added.as_ref()));
@@ -96,12 +95,10 @@ impl Viewer {
         files
     }
 
-    /// The person's own files the picked face is installed as, which Remove takes.
     fn own_files(&self) -> Vec<PathBuf> {
         install::mine(&self.files(), &install::user_folders())
     }
 
-    /// Where the picked face stands, by the files on disk now.
     fn standing(&self) -> Install {
         match install::placed(&self.files(), &install::user_folders()) {
             Install::No if !self.removed.is_empty() && !self.path.exists() => Install::Removed,
@@ -157,8 +154,7 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// Removes the person's own files of the face, asking first when that takes more than one file
-    /// or other fonts with it.
+    /// Asks first when that takes more than one file or other fonts with it.
     fn start_remove(&mut self, ctx: &mut Ctx) -> Reply {
         if !self.install.removes() || self.job.is_some() {
             return Reply::none();
@@ -293,7 +289,6 @@ impl Viewer {
 /// The most files, and the most other fonts, the box Remove asks in names.
 const MOST_NAMED: usize = 8;
 
-/// What the box Remove asks in says: the files `files` go, and the fonts `others` in them.
 fn ask_text(files: &[PathBuf], others: &[String]) -> Message {
     let named = |all: &[String]| {
         let (shown, rest) = all.split_at(all.len().min(MOST_NAMED));
@@ -308,7 +303,6 @@ fn ask_text(files: &[PathBuf], others: &[String]) -> Message {
     text.then(named(others).within(|others| format!("{head}\n{others}")))
 }
 
-/// `path` with the home folder as `~`.
 fn shown_path(path: &Path) -> String {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     match home.and_then(|h| path.strip_prefix(h).ok().map(Path::to_path_buf)) {
@@ -415,7 +409,6 @@ impl repriseapp::Extended for Viewer {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name: the font file.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let Some(path) = args.into_iter().next().map(PathBuf::from) else {
@@ -492,7 +485,6 @@ mod tests {
         }
     }
 
-    /// `fonts` as one collection file.
     fn collection(fonts: &[&str]) -> Vec<u8> {
         let mut out = b"ttcf\0\x01\0\0".to_vec();
         out.extend((fonts.len() as u32).to_be_bytes());

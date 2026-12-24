@@ -30,8 +30,6 @@ fn blue() -> Ctx {
     ctx
 }
 
-/// Inkjet, the default; Laser, paused with a held document; Label Maker, with no model or
-/// location.
 fn snapshot() -> Snapshot {
     let mut paused = printer("Laser");
     paused.state = PrinterState::Stopped;
@@ -607,7 +605,6 @@ fn a_held_command_lets_go_when_a_refresh_changes_the_commands() {
     );
 }
 
-/// The window in each pinned state, light and dark, scale 1 and 2.
 fn states() -> Vec<(String, Canvas)> {
     let min_w = |ctx: &Ctx| Folder::min_width(ctx).expect("Glass");
     type Set = fn(&mut Folder, &Snapshot);
@@ -677,8 +674,6 @@ fn at_a_narrow_width_the_commands_fold_into_more() {
     assert!(!f.shell.cmdbar.folded(&cl).is_empty());
 }
 
-/// At every text size the window's opening width shows the last crumb whole and every command
-/// the bar shows keeps its whole label.
 #[test]
 fn the_crumbs_and_the_commands_fit_at_every_text_size() {
     let over = reprisekit::interfaces::overflows(|i, theme, _| {

@@ -1,6 +1,4 @@
-//! One reading of the machine: every process with its share of the CPU since the last reading,
-//! the CPU's and each core's load, memory, and the app scopes. [`Sampler`] keeps what the next
-//! reading is measured against.
+//! One reading of the machine. [`Sampler`] keeps what the next reading is measured against.
 
 use std::collections::{HashMap, HashSet};
 use std::os::fd::AsFd;
@@ -21,8 +19,7 @@ use crate::scopes::{self, Scope};
 use crate::sockets;
 use watch::{Sockets, Tick, Watcher};
 
-/// A process's storage reads and writes: bytes per second since the last reading, and bytes
-/// since it started.
+/// In bytes: per second since the last reading, and since the process started.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Io {
     pub read_rate: u64,
@@ -31,12 +28,12 @@ pub struct Io {
     pub write: u64,
 }
 
-/// A process row. `cpu` is its share of the whole machine since the last reading, in percent.
+/// `cpu` is its share of the whole machine since the last reading, in percent.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcRow {
     pub pid: i32,
     pub ppid: i32,
-    /// When it started, in clock ticks after boot: with the pid, it names the process.
+    /// In clock ticks after boot.
     pub start: u64,
     pub name: String,
     pub uid: u32,
@@ -46,25 +43,22 @@ pub struct ProcRow {
     pub mem_kb: u64,
     pub threads: u32,
     pub cmdline: String,
-    /// What its arguments say it is for ([`crate::roles`]).
     pub role: Option<Role>,
     pub hint: Option<String>,
-    /// Bytes per second read from and written to storage since the last reading; None while no
-    /// disk column is shown, or where `/proc/<pid>/io` is unreadable and no details helper runs.
+    /// Bytes per second read and written; None while no disk column is shown, or where
+    /// `/proc/<pid>/io` is unreadable and no details helper runs.
     pub disk: Option<u64>,
-    /// The reads and writes apart, read along with [`Self::disk`].
     pub io: Option<Io>,
-    /// The share of its busiest GPU engine, 0 to 1; None while the GPU column is hidden or
-    /// where none of its DRM clients we can read gives engine time.
+    /// The share of its busiest GPU engine, 0 to 1; None while the GPU column is hidden or where
+    /// no DRM client of it we can read gives engine time.
     pub gpu: Option<f64>,
     /// Swapped out, in KiB; None while the Applications page is not read or for a kernel thread.
     pub swap_kb: Option<u64>,
-    /// Bytes its DRM clients hold, or NVML's count on an NVIDIA card; None while
-    /// neither the Applications page nor a GPU column is read, or where it holds none we can
-    /// read.
+    /// Bytes its DRM clients hold, or NVML's count on an NVIDIA card; None while no page or column
+    /// shows it, or where it holds none we can read.
     pub gpu_mem: Option<u64>,
-    /// Its sockets and TCP rates; None while no socket column or the Networking page shows, or
-    /// where its `fd` folder is unreadable.
+    /// None while no socket column or the Networking page shows, or where its `fd` folder is
+    /// unreadable.
     pub net: Option<sockets::ProcNet>,
     /// Its program file as the details helper read it, where `/proc` hides it from the user.
     pub exe: Option<PathBuf>,
@@ -80,22 +74,17 @@ pub struct Snapshot {
     pub cores: Vec<f64>,
     pub mem: MemInfo,
     pub scopes: Vec<Scope>,
-    /// The mapped windows ([`reprisebus::tray::windows_by_app`]); None when the
-    /// compositor cannot say, which lists every scope.
+    /// None when the compositor cannot say, which lists every scope.
     pub windows: Option<Vec<AppWindow>>,
-    /// When the compositor was asked for the answer `windows` holds, which a late answer leaves
-    /// samples old; None before any answer.
+    /// When the compositor was asked for `windows`: a late answer leaves it samples old.
     pub listed: Option<Instant>,
-    /// The clients of `windows` in no scope that run in a Flatpak or snap sandbox ([`sandboxed`]):
-    /// Applications matches their windows to a program by app id.
+    /// Sandboxed clients of `windows` in no scope, whose windows match a program by app id.
     pub sandboxed: HashSet<u32>,
     pub devices: devices::Readings,
-    /// The processes [`Sampler::watch`] names whose reading came in for this sample, each for
-    /// its details sheet; None once it has ended. One whose read is stuck is left out.
+    /// The watched processes read for this sample, None once one ended; a stuck read is left out.
     pub details: HashMap<Key, Option<Reading>>,
     /// Every socket; None while neither the Networking page nor a socket column shows.
     pub net: Option<sockets::Net>,
-    /// The details helper failed during this reading and was let go.
     pub helper_lost: bool,
 }
 
@@ -115,8 +104,7 @@ pub fn busy(prev: CpuTimes, now: CpuTimes) -> f64 {
     1.0 - idle as f64 / total as f64
 }
 
-/// A process's share of the machine in percent: its ticks over every core's ticks in the same
-/// stretch.
+/// In percent of every core's ticks in the same stretch.
 pub fn share(prev_ticks: u64, now_ticks: u64, machine_ticks: u64) -> f64 {
     if machine_ticks == 0 {
         return 0.0;
@@ -125,8 +113,6 @@ pub fn share(prev_ticks: u64, now_ticks: u64, machine_ticks: u64) -> f64 {
     (used / machine_ticks as f64 * 100.0).min(100.0)
 }
 
-/// A [`Watcher`] reading processes under `root` (`/proc`) with `reader`, and through the helper
-/// where `/proc` denies a field.
 fn watcher(root: &Path, reader: Reader) -> Watcher {
     let root = root.to_path_buf();
     Watcher::new(std::sync::Arc::new(
@@ -141,7 +127,7 @@ fn watcher(root: &Path, reader: Reader) -> Watcher {
     ))
 }
 
-/// `root`'s (`/proc`'s) `uptime`, in whole seconds.
+/// In whole seconds.
 fn uptime(root: &Path) -> u64 {
     std::fs::read_to_string(root.join("uptime"))
         .ok()
@@ -149,25 +135,22 @@ fn uptime(root: &Path) -> u64 {
         .map_or(0, |s| s as u64)
 }
 
-/// A process the pid alone does not name once the pid is reused: pid and start time.
+/// The start time tells a reused pid apart.
 pub type Key = (i32, u64);
 
-/// A process whose details sheet is open, and whether the sheet shows its Files and network
-/// tab, which names its sockets from the socket list.
+/// `sockets`: its sheet shows the Files and network tab, which names sockets from the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Watch {
     pub key: Key,
     pub sockets: bool,
 }
 
-/// The samples after a process's first that read its command line again, until it changes once:
-/// a child caught before its exec, or a zygote's child before it retitles itself, reads as its
-/// parent at first, and exec and retitling keep the pid and start time. An exec seen later (a
-/// changed comm or argv address) starts the rereads over.
+/// How many more samples read a new process's command line, until it changes once: a child caught
+/// before its exec, or a zygote's child before it retitles itself, reads as its parent at first. An
+/// exec seen later starts the rereads over.
 const REREADS: u8 = 2;
 
-/// A process's command line and whether it runs Reprise's binary as last read, the comm and argv
-/// address they were read under, and how many more samples read them again ([`REREADS`]).
+/// A process as last read under `comm` and `arg_start`, reread `rereads` more times.
 struct Seen {
     cmdline: procfs::Cmdline,
     /// `None` while its program file is hidden.
@@ -183,19 +166,14 @@ pub struct Sampler {
     cpu: Option<(CpuTimes, Vec<CpuTimes>)>,
     ticks: HashMap<Key, u64>,
     cmdlines: HashMap<Key, Seen>,
-    /// The user names seen so far, by uid; a uid missing here is looked up through `lookup`.
+    /// By uid; one missing here is looked up through `lookup`.
     users: HashMap<u32, String>,
     lookup: fn(u32) -> Option<String>,
-    /// Asks the compositor for its windows ([`reprisebus::tray::windows_by_app`]); None asks
-    /// nothing.
     ask_windows: Option<fn() -> WindowList>,
-    /// How long a sample waits for the answer ([`WINDOWS_WAIT`]).
     windows_wait: Duration,
-    /// The answer to the ask still out, and when it went out.
     asked: Option<(Instant, Receiver<WindowList>)>,
     /// The compositor's last list; None when it can't give one.
     windows: Option<Vec<AppWindow>>,
-    /// When the ask that gave `windows` went out.
     listed: Option<Instant>,
     sandboxed: fn(u32) -> bool,
     page_kb: u64,
@@ -204,20 +182,16 @@ pub struct Sampler {
     /// Read the swap of `uid`'s processes too, for the Applications page, which lists them.
     pub programs: bool,
     uid: u32,
-    /// Where Reprise's binaries are installed ([`procfs::install_dirs`]); empty marks no process
-    /// as Reprise's.
+    /// Empty marks no process as Reprise's.
     install_dirs: Vec<PathBuf>,
-    /// Each process's storage bytes at the last reading, and when that was.
+    /// Each process's storage bytes at the last reading.
     io: HashMap<Key, procfs::IoBytes>,
-    /// Reads what `/proc` hides from the user through the details helper while one runs.
     pub elevated: elevated::Reader,
     at: Option<Instant>,
     /// Disks, adapters, GPUs and sensors; None reads only processes, CPU and memory.
     pub devices: Option<devices::Sampler>,
-    /// The processes whose details sheets are open, read by [`Self::watcher`].
     pub watch: Vec<Watch>,
     pub watcher: Watcher,
-    /// Lists the sockets for the sheets and the socket reading ([`sockets::list`]).
     list_sockets: fn() -> std::io::Result<Vec<sockets::Socket>>,
     /// Read the sockets too, for the Networking page and the socket columns.
     pub net: bool,
@@ -225,7 +199,6 @@ pub struct Sampler {
 }
 
 impl Sampler {
-    /// Reads processes under `root` (`/proc`) and app scopes under `slice`.
     pub fn new(root: &Path, slice: Option<PathBuf>, users: HashMap<u32, String>) -> Sampler {
         // SAFETY: sysconf only reads a configuration value.
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
@@ -268,7 +241,6 @@ impl Sampler {
         }
     }
 
-    /// The machine's processes, users and scopes as they are.
     pub fn system() -> Sampler {
         let slice = scopes::own_slice();
         if !slice.is_dir() {
@@ -304,7 +276,7 @@ impl Sampler {
         self.sample_at(Instant::now())
     }
 
-    /// [`Self::sample`] taken at `now`, which times the disk rates.
+    /// `now` times the disk rates.
     pub fn sample_at(&mut self, now: Instant) -> Snapshot {
         let until = Instant::now() + watch::WAIT;
         let uptime = if self.watch.is_empty() {
@@ -529,9 +501,8 @@ impl Sampler {
 }
 
 impl Sampler {
-    /// The compositor's windows, asked on a thread of its own: the last list stands while the
-    /// answer is late or timed out, and any other failure gives None, which lists every scope.
-    /// Returns the list with when it was asked ([`Snapshot::listed`]).
+    /// Asked on a thread of its own: the last list stands while the answer is late, and any other
+    /// failure gives None, which lists every scope.
     fn windows(&mut self) -> (Option<Vec<AppWindow>>, Option<Instant>) {
         let Some(ask) = self.ask_windows else {
             return (None, None);
@@ -557,10 +528,8 @@ impl Sampler {
     }
 }
 
-/// The compositor's answer to a window list ask.
 type WindowList = Result<Vec<AppWindow>, NoList>;
 
-/// Why the compositor gave no window list.
 #[derive(Clone, Copy, Debug)]
 enum NoList {
     /// The call timed out: the compositor may answer later.
@@ -569,7 +538,6 @@ enum NoList {
     Failed,
 }
 
-/// How long a sample waits for the compositor's windows before it takes the last list.
 const WINDOWS_WAIT: Duration = Duration::from_millis(200);
 
 /// Whether process `pid` runs in a Flatpak or snap sandbox, by the rules the compositor's sandbox
@@ -738,7 +706,6 @@ mod tests {
         assert_eq!(p.name, file);
     }
 
-    /// A whole stat line with stat's `flags` and `arg_start`.
     fn stat_exec(pid: i32, comm: &str, flags: u64, arg_start: u64) -> String {
         let zeros = vec!["0"; 23].join(" ");
         format!(
@@ -1240,7 +1207,6 @@ mod tests {
     /// What each window list ask answers in turn, after how many milliseconds.
     static ANSWERS: std::sync::Mutex<VecDeque<(u64, WindowList)>> =
         std::sync::Mutex::new(VecDeque::new());
-    /// When each window list ask began, in turn.
     static BEGAN: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
 
     #[test]

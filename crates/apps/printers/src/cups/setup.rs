@@ -53,9 +53,8 @@ impl Change {
             && self.defaults.is_empty()
     }
 
-    /// It with its print-color-mode and print-quality defaults the ones the queue's `ppd` prints
-    /// its colour and quality at: a pair with no preset of its own marks the preset it falls back
-    /// to, so the queue's defaults name that preset's colour and quality.
+    /// With the print-color-mode and print-quality defaults `ppd` prints at: a pair with no preset
+    /// of its own falls back to one, whose colour and quality the queue's defaults then name.
     pub(super) fn settled(mut self, ppd: &[u8]) -> Change {
         let text = |key: &str| {
             let (_, v) = self.defaults.iter().find(|(k, _)| k == key)?;
@@ -79,9 +78,8 @@ impl Change {
         self
     }
 
-    /// The CUPS-Add-Modify-Printer request. With the queue's `ppd`, the
-    /// defaults go into its Default lines and the PPD goes up with the
-    /// request, as `lpadmin -o` sends it. The `stale` defaults are deleted.
+    /// With the queue's `ppd` the defaults go into its Default lines and it goes up with the
+    /// request, as `lpadmin -o` does. The `stale` defaults are deleted.
     pub(super) fn into_request(self, name: &str, ppd: Option<&[u8]>, stale: &[String]) -> Request {
         let mut req = Request::new(CUPS_ADD_MODIFY_PRINTER)
             .op_attr("printer-uri", Value::uri(&printer_uri(name)));
@@ -181,7 +179,6 @@ impl Change {
     }
 }
 
-/// "media-default" names the option "media".
 fn option_of(attr: &str) -> &str {
     attr.strip_suffix("-default").unwrap_or(attr)
 }
@@ -195,7 +192,7 @@ fn value_text(v: &Value) -> Option<String> {
     }
 }
 
-/// The queue's PPD as cupsd serves it; `None` for a queue without one.
+/// `None` for a queue without one.
 fn ppd_of(c: &Client, name: &str) -> Result<Option<Vec<u8>>> {
     match http::get(
         &c.server,
@@ -284,8 +281,7 @@ impl std::fmt::Debug for NewPrinter {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Added {
     Done,
-    /// The queue was made, then cups-pk-helper's unsharing, enabling or opening failed, or
-    /// cupsd refused the rest of lpadmin's request: it may still be shared, paused or refusing
+    /// The queue was made, but a later step failed: it may still be shared, paused or refusing
     /// documents.
     Unfinished(Error),
 }
@@ -387,17 +383,11 @@ pub(super) fn add_calls(p: &NewPrinter) -> Vec<Call> {
     ]
 }
 
-/// Rename a printer: CUPS has no rename, so a new queue takes the old
-/// one's address, PPD, description, sharing, defaults, state, state message
-/// and reasons, policies, allowed or denied users, banners and quotas, its jobs
-/// move over (all or none, the old one taking no new job meanwhile), it becomes
-/// the default if the old one was, and the old one goes. A queue holding a kept
-/// failed document is refused.
-/// cups-pk-helper's PrinterRename takes the same steps as root but leaves
-/// the defaults the PPD does not hold, so they follow as calls; the state
-/// message, reasons and quotas stay behind on that path. The
-/// user's own default follows the name either way. cupsd reports the address without its user
-/// name and password, so `device_uri`, when given, is the address the new queue takes instead.
+/// CUPS has no rename: a new queue takes over the old one's settings, jobs (all or none) and
+/// default, then the old one goes. A queue holding a kept failed document is refused.
+/// cups-pk-helper's PrinterRename leaves the defaults the PPD does not hold, which follow as calls,
+/// and loses the state message, reasons and quotas. cupsd reports the address without its user name
+/// and password, so `device_uri`, when given, is the address the new queue takes.
 pub fn rename(
     c: &Client,
     old: &str,
@@ -495,11 +485,8 @@ pub(super) fn helper_rename_calls(
     calls
 }
 
-/// The helper's verbs renaming `old` to `new` as root: `new` is made with `old`'s address (or
-/// `device_uri`), PPD (on stdin when `has_ppd`), description, sharing, the `defaults` and the
-/// [`CARRIED`] settings but its state message, in `old`'s state; `old` rejects jobs, its held jobs
-/// move over, `new` becomes the default if `old` was, and `old` goes. A state message and the
-/// state reasons stay behind. A setting the helper would refuse refuses the rename.
+/// The helper's verbs renaming `old` to `new` as root, the PPD on stdin when `has_ppd`. The state
+/// message and reasons stay behind. A setting the helper would refuse refuses the rename.
 pub(super) fn pkexec_rename_verbs(
     old: &str,
     new: &str,
@@ -563,9 +550,8 @@ pub(super) fn pkexec_rename_verbs(
     pkexec::checked(verbs)
 }
 
-/// The helper's verbs undoing the `verbs` [`pkexec_rename_verbs`] gave once `new` was made and a
-/// later verb failed: `old` accepts jobs again if it did, takes back its jobs and the default,
-/// and `new` goes.
+/// Undoes `verbs` ([`pkexec_rename_verbs`]) once `new` was made and a later one failed: `old` takes
+/// jobs again if it did, gets its jobs and the default back, and `new` goes.
 pub(super) fn pkexec_rename_undo(old: &str, new: &str, verbs: &[Verb]) -> Vec<Verb> {
     let ran = |v: Verb| verbs.contains(&v);
     let mut undo = Vec::new();
@@ -647,8 +633,7 @@ pub(super) fn carried_defaults(o: &Options, has_ppd: bool) -> Vec<(String, Value
     out
 }
 
-/// The attributes a renamed queue copies from the old one's Get-Printer-Attributes as cupsd
-/// reports them; cupsd's Add-Modify-Printer sets each.
+/// What a renamed queue copies from the old one; cupsd's Add-Modify-Printer sets each.
 const CARRIED: &[&str] = &[
     "printer-state-message",
     "printer-error-policy",

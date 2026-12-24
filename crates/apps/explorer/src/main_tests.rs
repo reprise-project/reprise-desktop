@@ -1,5 +1,3 @@
-//! Navigation command tests over a temporary folder; kept out of `main.rs` to keep it under 800 lines.
-
 use super::*;
 use crate::commands::Command;
 use reprisekit::controls::treeview::{self, Node};
@@ -47,22 +45,18 @@ pub(crate) fn scratch() -> PathBuf {
     std::env::temp_dir().join("reprise-explorer-tests")
 }
 
-/// Point the Recycle Bin at the scratch home's trash, with no drives and default settings, so a
-/// test that deletes or lists the bin never reaches the developer's own. Run once per process by
-/// [`test_env`], and again by a test that pointed it elsewhere, as it ends.
+/// Points the Recycle Bin at the scratch home's trash, with no drives and default settings: once
+/// per process by [`test_env`], and again by a test that pointed it elsewhere, as it ends.
 pub(crate) fn scratch_bin() {
     reprisefs::trash::set_mount_table(Some("/dev/null".into()));
     reprisefs::configfile::set_path(Some(scratch().join("config.toml")));
 }
 
-/// `$XDG_DATA_HOME` is process-wide, so tests that point the trash at a temporary home take turns,
-/// and so do the tests that trash into the scratch one ([`scratch_bin`]), whose bin would
-/// otherwise be the other test's. An Undo that takes back a copy or an extract trashes too.
+/// `$XDG_DATA_HOME` is process-wide, so tests that point the trash elsewhere and tests that trash
+/// into the scratch home take turns. An Undo that takes back a copy or an extract trashes too.
 pub(crate) static TRASH_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Saves land in a scratch state dir, thumbnails in a scratch cache dir and the Recycle Bin in
-/// [`scratch_bin`], never the developer's own, and `xdg-open` is a stand-in
-/// ([`stand_in_xdg_open`]); set once per process, before a test changes them.
+/// Points whatever a test writes at scratch folders, never the developer's own, once per process.
 pub(crate) fn test_env() {
     static SCRATCH: std::sync::Once = std::sync::Once::new();
     SCRATCH.call_once(|| {
@@ -114,16 +108,14 @@ fn stand_in_xdg_open(bin: &Path) {
     unsafe { std::env::set_var("PATH", path) };
 }
 
-/// Writes a config for the process to read at `path`: [`test_env`]'s terminal, then `rest`. Every
-/// config a test points the process at carries that terminal, since another test's thread may
-/// start it meanwhile.
+/// [`test_env`]'s terminal, then `rest`: every config a test points the process at carries that
+/// terminal, since another test's thread may start it meanwhile.
 pub(crate) fn write_config(path: &Path, rest: &str) {
     let term = scratch().join("term");
     replace_file(path, &format!("terminal = \"{}\"\n{rest}", term.display()));
 }
 
-/// Writes `path` whole through a rename, so a test reading it on another thread never sees it
-/// half written.
+/// Through a rename, so a test reading it on another thread never sees it half written.
 fn replace_file(path: &Path, text: &str) {
     let mut new = path.as_os_str().to_owned();
     new.push(".new");
@@ -132,8 +124,7 @@ fn replace_file(path: &Path, text: &str) {
     std::fs::rename(&new, path).expect("rename");
 }
 
-/// A `Ctx` for the navigation commands, in [`test_env`]; its icon theme is a name nothing carries,
-/// so every lookup answers `None`.
+/// Its icon theme is a name nothing carries, so every lookup answers `None`.
 pub(crate) fn test_ctx() -> Ctx {
     test_env();
     Ctx::new(
@@ -154,7 +145,6 @@ pub(crate) fn hand(ex: &mut Explorer, token: Option<&str>, ctx: &mut Ctx) -> Rep
     ex.event(MAIN, Event::Handoff(handoff), ctx)
 }
 
-/// An Explorer on default settings and no `.desktop` index.
 /// An executable script `name` in `dir`, for a launcher to run by its path.
 pub(crate) fn program_in(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -168,7 +158,6 @@ pub(crate) fn test_explorer(start: Place, ctx: &mut Ctx) -> Explorer {
     Explorer::with_settings(start, Settings::default(), Vec::new().into(), None, ctx)
 }
 
-/// `ex` as the program its host runs.
 pub(crate) fn window(ex: Explorer) -> Lazy {
     Lazy {
         start: Start {
@@ -185,8 +174,8 @@ pub(crate) fn window(ex: Explorer) -> Lazy {
     }
 }
 
-/// The Desktop's listing over `dir`, shown as the place `dir`: the Desktop folder is read once
-/// per process from the environment, so a test that acts on files lists the rows over its own.
+/// The Desktop folder is read once per process from the environment, so a test that acts on files
+/// lists the rows over its own `dir`.
 pub(crate) fn rows_over(dir: &Path, ctx: &mut Ctx) -> Explorer {
     let place = Place::Folder(dir.to_path_buf());
     let mut ex = test_explorer(place.clone(), ctx);
@@ -228,7 +217,6 @@ fn press(ex: &mut Explorer, sym: u32, ctx: &mut Ctx) -> Reply {
     )
 }
 
-/// A bare `Item` for the pure sorting and Details tests.
 fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) -> Item {
     Item {
         name: name.to_string(),
@@ -256,8 +244,6 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
     }
 }
 
-/// A key as the seat delivers it, with the edit key the toolkit derives
-/// from it.
 fn key_in(sym: u32) -> repriseapp::KeyInput {
     repriseapp::KeyInput {
         sym,
@@ -267,9 +253,8 @@ fn key_in(sym: u32) -> repriseapp::KeyInput {
     }
 }
 
-/// An Explorer on a temp folder holding `a.txt` and the folder `sub`,
-/// with `a.txt` selected. `tempdir` names start with a dot, so hidden
-/// entries show and the picker's tree can walk down to it.
+/// A temp folder holding `a.txt`, selected, and the folder `sub`. `tempdir` names start with a dot,
+/// so hidden entries show.
 fn browse_fixture(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a.txt"), "x").expect("write");
@@ -285,7 +270,6 @@ fn browse_fixture(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     (dir, ex)
 }
 
-/// The picker's layout and a copy of its tree, for a test to aim at.
 fn browse_state(
     ex: &Explorer,
     ctx: &Ctx,
@@ -317,15 +301,13 @@ fn release_at(x: i32, y: i32) -> Event {
     })
 }
 
-/// A left click on the picker at (`x`, `y`): the press, then the release
-/// a button acts on.
 fn click_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
     ex.dialog_event(press_at(x, y, 5000), ctx);
     ex.dialog_event(release_at(x, y), ctx)
 }
 
-/// Wakes `ex` until `done` holds, for a read let go of on a listing thread. The read can queue
-/// behind other tests' reads in the process-wide listing pool, so it gets a whole [`LIST_WAIT`].
+/// The read can queue behind other tests' reads in the process-wide listing pool, so it gets a
+/// whole [`LIST_WAIT`].
 #[track_caller]
 pub(crate) fn wake_until(ex: &mut Explorer, ctx: &mut Ctx, done: impl Fn(&Explorer) -> bool) {
     wake_until_seen(ex, ctx, done, |_| "nothing named".into());
@@ -351,7 +333,6 @@ pub(crate) fn wake_until_seen(
     }
 }
 
-/// Navigate to the typed `text`, waking `ex` until the check of it answered: the replies of both.
 /// The check waits only the listing wait, which a starved test thread can miss.
 #[track_caller]
 pub(crate) fn navigate(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
@@ -368,7 +349,6 @@ pub(crate) fn navigate(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
     reply
 }
 
-/// Alt with `c`.
 fn alt(c: char) -> Event {
     Event::Key(repriseapp::KeyInput {
         sym: c as u32,
@@ -381,7 +361,6 @@ fn alt(c: char) -> Event {
     })
 }
 
-/// Whether `reply` spawns something that opens `path`.
 fn opens(reply: &Reply, path: &std::path::Path) -> bool {
     reply
         .spawn

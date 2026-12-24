@@ -1,11 +1,6 @@
-//! The Start Menu page: the menu's style, then what that style lets you change. The Classic
-//! style shows its banner and the menu as a tree with Add, Rename, Remove and Move buttons;
-//! buttons edit the pending menu and the tree in step, and Apply writes it as
-//! [`crate::startmenu::write`] does. A filled folder's fixed rows (Control Panel's Settings
-//! pages) are listed under it, the hidden ones marked; on one of them Remove reads Hide or Show
-//! and the other buttons grey. The Blue and Glass styles show their places, the power
-//! button, the number of frequent programs and Clear Recent Items. The page is rebuilt when the
-//! style crosses between them ([`follow`]); the Quick Launch group under it stays.
+//! The Start Menu page: the menu's style, then what that style lets you change. In the Classic
+//! style's tree a filled folder's fixed rows (Control Panel's Settings pages) are listed under it,
+//! the hidden ones marked; on one of them Remove reads Hide or Show and the other buttons grey.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{Control, Form, Item};
@@ -32,7 +27,7 @@ pub const DOWN: &str = "sm_down";
 pub const POWER: &str = "startmenu_power";
 pub const PROGRAMS: &str = "startmenu_programs";
 pub const CLEAR_RECENT: &str = "sm_clear_recent";
-/// The Blue and Glass places' check boxes, each with the `startmenu_places` name it stands for.
+/// Each with the `startmenu_places` name it stands for.
 pub const PLACES: [(&str, &str); 7] = [
     ("sm_place_documents", "documents"),
     ("sm_place_pictures", "pictures"),
@@ -74,7 +69,7 @@ fn place_label(name: &str) -> String {
     }
 }
 
-/// The page for the Classic style's menu (`classic`) or the Blue and Glass menus'.
+/// `classic` for the Classic style's menu, else the Blue and Glass ones'.
 pub fn page(a: Area, classic: bool) -> Form {
     let style = choice(
         "startmenu_style",
@@ -130,8 +125,7 @@ fn classic_items(a: Area) -> Vec<Item> {
     items
 }
 
-/// The places group in two columns from `top`, then the power button, the program count and
-/// Clear Recent Items, all above the Quick Launch group.
+/// In two columns from `top`, all above the Quick Launch group.
 fn panel_items(a: Area, top: i32) -> Vec<Item> {
     let rows = PLACES.len().div_ceil(2) as i32;
     let mut items = vec![Item::group(
@@ -180,8 +174,8 @@ fn panel_items(a: Area, top: i32) -> Vec<Item> {
     items
 }
 
-/// Rebuild the page when it was built for the other kind of Start menu than `s`'s style, keeping
-/// the Quick Launch list and the focus; then grey the power button under Blue, which has none.
+/// Rebuilds the page when the kind of Start menu changed, keeping the Quick Launch list and the
+/// focus. Blue has no power button.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::StartMenu.index();
     let classic = s.startmenu_style == "classic";
@@ -215,7 +209,6 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     }
 }
 
-/// Whether the page shows the Classic menu's tree.
 pub fn has_tree(form: &Form) -> bool {
     form.item(TREE).is_some()
 }
@@ -224,7 +217,7 @@ pub fn shown(e: &Entry) -> String {
     shown_as(e, &user_name())
 }
 
-/// The tree's text for `e` with `{user}` filled in; the entry's label keeps the placeholder.
+/// With `{user}` filled in; the entry's label keeps the placeholder.
 pub fn shown_as(e: &Entry, user: &str) -> String {
     match e.label() {
         Some(l) => split_mnemonic(&expand_label(l, &escape_mnemonic(user))).0,
@@ -302,8 +295,7 @@ pub fn selected(form: &Form) -> Option<Vec<usize>> {
     Some(sel.get(1..)?.to_vec())
 }
 
-/// The picked row when it is a fixed row of a filled folder: the folder's path and the row's
-/// place in [`startmenu::fixed_rows`].
+/// The folder's path and the row's place in [`startmenu::fixed_rows`].
 fn fixed_pick(form: &Form, entries: &[Entry]) -> Option<(Vec<usize>, usize)> {
     let p = selected(form)?;
     let (&k, parent) = p.split_last()?;
@@ -402,7 +394,7 @@ pub fn shift(form: &mut Form, entries: &mut Vec<Entry>, by: isize, cm: &ControlM
     true
 }
 
-/// Remove on a fixed row: hide it, or show it again.
+/// On a hidden one, shows it again.
 fn toggle_fixed(form: &mut Form, entries: &mut [Entry], parent: &[usize], k: usize) -> bool {
     let Some(e) = startmenu::get(entries, parent) else {
         return false;
@@ -418,7 +410,7 @@ fn toggle_fixed(form: &mut Form, entries: &mut [Entry], parent: &[usize], k: usi
     true
 }
 
-/// Refreshes every Control Panel row's page labels: a page change applies to them all.
+/// Every Control Panel row's, as a page change applies to them all.
 fn refresh_pages(form: &mut Form, entries: &[Entry], at: &mut Vec<usize>) {
     let level = match at.as_slice() {
         [] => entries,

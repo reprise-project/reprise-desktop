@@ -2,8 +2,6 @@ use super::*;
 use repriseapp::heads::{TrialAsk, TrialEnd};
 use reprisekit::tr;
 
-/// DP-1 listed with a smaller resolution picked, Apply or OK pressed
-/// and taken, so the question is up.
 fn question_up(tag: &str, press: displayhost::Press) -> (SettingsApp, Ctx) {
     let mut app = app(tag);
     let mut ctx = test_ctx();
@@ -187,9 +185,6 @@ fn yes_after_ok_writes_the_output_and_quits() {
     );
 }
 
-/// Two outputs side by side; the second dragged under the first and
-/// made the primary one. Apply sends the primary to the desktop at once
-/// and asks for both places in one request; Yes writes both.
 #[test]
 fn a_kept_arrangement_writes_every_place_and_the_primary() {
     let mut app = app("arrangement");
@@ -240,7 +235,6 @@ fn a_kept_arrangement_writes_every_place_and_the_primary() {
     );
 }
 
-/// Whether Apply is lit on the Display page.
 fn apply_lit(app: &SettingsApp) -> bool {
     let page = &app.sheet.pages[Page::Display.index()];
     match page.item(propsheet::APPLY).map(|i| &i.control) {
@@ -299,7 +293,7 @@ fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
     assert!(apply_lit(&app), "Apply lights once the call ended");
 }
 
-/// The shown display's primary check as (checked, enabled).
+/// (checked, enabled).
 fn primary_check(app: &SettingsApp) -> (bool, bool) {
     let page = &app.sheet.pages[Page::Display.index()];
     match page.item(displaypage::PRIMARY).map(|i| &i.control) {
@@ -310,7 +304,6 @@ fn primary_check(app: &SettingsApp) -> (bool, bool) {
     }
 }
 
-/// Drops the Orientation list on the open Display page.
 fn drop_orientation(app: &mut SettingsApp) {
     let page = &mut app.sheet.pages[Page::Display.index()];
     match page
@@ -433,8 +426,7 @@ fn a_refused_vrr_on_ok_says_so_and_keeps_the_sheet() {
     );
 }
 
-/// displays.toml holding one layout for `heads`, saved under `config`'s `[[outputs]]`: each
-/// head on as `on` has it, `primary` the one marked primary.
+/// One layout for `heads`, saved under `config`'s `[[outputs]]`, each head on as `on` has it.
 fn saved_layout(
     heads: &[repriseapp::heads::Head],
     config: &str,
@@ -471,8 +463,7 @@ fn saved_layout(
     layouts.render()
 }
 
-/// After Only 2 the display switcher saved HDMI-A-1 as the pair's primary while config.toml
-/// marks DP-1: the page ticks HDMI-A-1, and its Extend puts HDMI-A-1 on the left.
+/// As after Only 2 on the display switcher; Extend then puts HDMI-A-1 on the left.
 #[test]
 fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
     let mut app = app("primary-from-layout");
@@ -503,9 +494,8 @@ fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
     );
 }
 
-/// HDMI-A-1 runs as the primary, which the pair's saved layout marks, and HDMI-A-1 moved under
-/// DP-1 is kept with Yes. That writes both places to config.toml, which leaves the layout behind
-/// until the compositor saves it again. Returns the heads as they were before the move.
+/// Yes writes both places to config.toml, which leaves the saved layout, where HDMI-A-1 is primary,
+/// behind until the compositor saves it again. Returns the heads from before the move.
 fn keep_an_arrangement(app: &mut SettingsApp, ctx: &mut Ctx) -> Vec<repriseapp::heads::Head> {
     app.display.layouts = app.path.with_file_name("displays.toml");
     let mut b = displaypage::test_head("HDMI-A-1");
@@ -546,8 +536,6 @@ fn keep_an_arrangement(app: &mut SettingsApp, ctx: &mut Ctx) -> Vec<repriseapp::
     heads
 }
 
-/// While the layout is behind the page keeps HDMI-A-1 ticked and DP-1's box free, then it takes
-/// the primary the layout saved under the new places marks.
 #[test]
 fn a_kept_arrangement_keeps_the_running_primary_until_the_layout_is_saved_again() {
     let mut app = app("kept-primary");
@@ -576,8 +564,6 @@ fn a_kept_arrangement_keeps_the_running_primary_until_the_layout_is_saved_again(
     );
 }
 
-/// A primary refused while the layout is behind puts the check back on HDMI-A-1, the one that
-/// runs.
 #[test]
 fn a_refused_primary_after_a_kept_arrangement_goes_back_to_the_running_one() {
     let mut app = app("kept-primary-refused");
@@ -605,8 +591,7 @@ fn a_refused_primary_after_a_kept_arrangement_goes_back_to_the_running_one() {
     );
 }
 
-/// A primary picked while the call for an earlier pick runs stays picked, and Apply still offers
-/// it, when that call is refused.
+/// Apply still offers it.
 #[test]
 fn a_primary_picked_while_a_refused_one_runs_stays_picked() {
     let mut app = app("primary-picked-while-refused");
@@ -635,8 +620,7 @@ fn a_primary_picked_while_a_refused_one_runs_stays_picked() {
     );
 }
 
-/// config.toml marks HDMI-A-1 primary and the saved layouts, read first, are from before its last
-/// edit: the page opens with HDMI-A-1 ticked, the primary the compositor takes from config.toml.
+/// The saved layouts are from before config.toml's last edit.
 #[test]
 fn the_page_opens_with_config_primary_while_the_layout_is_behind() {
     let mut app = app("behind-on-open");
@@ -687,8 +671,6 @@ fn extend_from_a_copy_runs_each_display_in_its_outputs_mode() {
     );
 }
 
-/// At the default size in every look, with two displays listed, the scale warning and the
-/// sensor note keep inside the page with room for a second line under the text size note.
 #[test]
 fn the_display_notes_show_whole_at_the_default_size_in_every_look() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {

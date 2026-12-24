@@ -23,8 +23,7 @@ fn tmp(tag: &str) -> PathBuf {
     p
 }
 
-/// The app on a config of its own, its machine settings read from `dir`'s `login.toml`, its
-/// fingerprint from `dir`'s `fingerprint` and its enabled units from `dir`'s `units`.
+/// Its machine settings, fingerprint and enabled units come from `dir`.
 fn app(dir: &Path) -> SettingsApp {
     let mut a = SettingsApp::open(dir.join("config.toml"), "us".into());
     a.login_files = loginhost::Files {
@@ -100,7 +99,6 @@ fn lit(f: &form::Form, id: &str) -> bool {
     }
 }
 
-/// Control `id` of page `p` moved: the sheet hears of it as a click or key would tell it.
 fn changed(a: &mut SettingsApp, p: Page, id: &'static str) {
     a.sheet_event(propsheet::Event::Page(p.index(), form::Event::Changed(id)));
 }
@@ -120,16 +118,14 @@ fn exited(code: i32, stderr: &str) -> Output {
 }
 
 thread_local! {
-    /// The settings of each save request a helper stand-in got, the tag each expected and the
-    /// picture each carried.
+    /// By save request: the settings, the tag expected and the picture carried.
     static SENT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static TAGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static PICTURES: RefCell<Vec<Option<Vec<u8>>>> = const { RefCell::new(Vec::new()) };
-    /// The file a stand-in for another administrator writes to while the prompt is up, and what.
+    /// What another administrator writes while the prompt is up, and to which file.
     static MEANWHILE: RefCell<Option<(PathBuf, &'static str)>> = const { RefCell::new(None) };
 }
 
-/// Keeps what a helper stand-in was sent.
 fn record(input: &[u8]) {
     let req = parse_save_request(input).expect("a save request");
     SENT.with(|s| s.borrow_mut().push(req.toml.into()));
@@ -142,7 +138,6 @@ fn helper_saves(input: &[u8], _: &Withdraw) -> io::Result<Output> {
     Ok(exited(0, ""))
 }
 
-/// The helper when the file was rewritten while its prompt was up: it finds the tag changed.
 fn helper_finds_it_changed(input: &[u8], _: &Withdraw) -> io::Result<Output> {
     record(input);
     if let Some((path, text)) = MEANWHILE.with(|m| m.borrow_mut().take()) {
@@ -469,8 +464,7 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
     }
 }
 
-/// The print block greys with the remote logins box: on the face colour
-/// while it is clear, on the window colour once it is ticked.
+/// On the face colour while the box is clear, on the window colour once it is ticked.
 #[test]
 fn the_print_block_draws_greyed_while_remote_logins_are_off() {
     use reprisekit::text::TextRenderer;
@@ -568,7 +562,6 @@ fn sent_interfaces() -> Vec<Option<Interface>> {
         .collect()
 }
 
-/// The app on `tag`'s files with the page open, `run` as the helper and nothing sent yet.
 fn saving_app(tag: &str, run: loginhost::Run) -> SettingsApp {
     saving_app_in(&tmp(tag), run)
 }
@@ -586,7 +579,7 @@ fn settle(a: &mut SettingsApp, ctx: &mut Ctx) -> Reply {
     a.event(repriseapp::MAIN, Event::Blink, ctx)
 }
 
-/// Apply with Glass picked; tests run the save at once, and its end is read on the next wake.
+/// Tests run the save at once, and its end is read on the next wake.
 fn apply_glass(a: &mut SettingsApp) {
     pick(a, "login_interface", 2);
     a.sheet_event(propsheet::Event::Apply);
@@ -1339,8 +1332,7 @@ fn head(name: &str, mode: (i32, i32, i32), scale: f64, position: (i32, i32)) -> 
     }
 }
 
-/// The app with the page open on `dir`'s files, its Display page listing DP-1 rotated at 125%
-/// left of eDP-1 at 200%, with `config` as config.toml and no saved layouts.
+/// Its Display page lists DP-1, rotated at 125%, left of eDP-1 at 200%; no layouts are saved.
 fn with_screens_in(dir: &Path, config: &str) -> SettingsApp {
     std::fs::write(dir.join("config.toml"), config).unwrap();
     let mut a = saving_app_in(dir, helper_saves);
@@ -1356,7 +1348,6 @@ fn with_screens_in(dir: &Path, config: &str) -> SettingsApp {
 
 const EDP_PRIMARY: &str = "[[outputs]]\nname = \"eDP-1\"\nprimary = true\n";
 
-/// [`with_screens_in`] with eDP-1 primary in config.toml.
 fn with_screens(tag: &str) -> SettingsApp {
     with_screens_in(&tmp(tag), EDP_PRIMARY)
 }
@@ -1552,7 +1543,6 @@ fn a_picture_past_the_helpers_limit_is_refused_when_browsed() {
     assert!(!a.dirty());
 }
 
-/// A 4x3 picture as a PNG.
 fn png() -> Vec<u8> {
     let mut out = io::Cursor::new(Vec::new());
     (image::RgbImage::from_pixel(4, 3, image::Rgb([10, 120, 200])))
@@ -1741,7 +1731,6 @@ fn the_animate_box_reads_and_saves_the_login_screens_animation() {
     );
 }
 
-/// `dir`'s units folder with `display-manager.service` linked to `target`.
 fn display_manager(dir: &Path, target: &str) {
     let units = dir.join("units");
     std::fs::create_dir_all(&units).expect("units dir");

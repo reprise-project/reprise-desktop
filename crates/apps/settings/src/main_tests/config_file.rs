@@ -110,9 +110,6 @@ fn an_unreadable_config_is_reported() {
     );
 }
 
-/// Restore Defaults on Sound asks with the page's keys the file sets, then takes only those out
-/// of `config.toml`; a page whose keys are all at their defaults has it greyed, and a page that
-/// writes no key has none.
 #[test]
 fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
     let dir = tmp("restore-defaults");
@@ -180,8 +177,6 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
     assert!(a.dirty());
 }
 
-/// The Start Menu page writes only what sets the menu apart from the default one, and Restore
-/// Defaults takes that out, or a whole `[[startmenu]]` list.
 #[test]
 fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
     use crate::startmenu;

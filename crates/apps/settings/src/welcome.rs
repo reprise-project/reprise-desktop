@@ -1,6 +1,4 @@
-//! What Welcome shares with the sheet: its picks read from and written into `config.toml` through
-//! the sheet's model, the Appearance page's sample of them and the Background page's list and
-//! monitor.
+//! What Welcome shares with the sheet, all through the sheet's model.
 
 use crate::appearancepage;
 use crate::backgroundpage::{self, Row, Target};
@@ -19,15 +17,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// Whether `s`'s look is dark: its mode ([`appearancepage::mode_dark`]), or a dark Classic scheme.
 pub(crate) fn dark(s: &Settings) -> bool {
     appearancepage::mode_dark(s)
         || appearancepage::interface(s) == Interface::Classic
             && schemes::scheme(&s.color_scheme).is_some_and(|c| c.is_dark())
 }
 
-/// The picks `text` holds. A text size off Welcome's steps reads as it is, so a write that
-/// leaves the size alone keeps it.
+/// A text size off Welcome's steps reads as it is, so a write that leaves the size alone keeps it.
 pub fn read(text: &str) -> Picks {
     let s = model::load(text);
     Picks {
@@ -38,9 +34,9 @@ pub fn read(text: &str) -> Picks {
     }
 }
 
-/// `text`'s settings, and them with each pick that differs laid over, a new interface as the
-/// Interface combo moves it; a "night" or "hours" mode stays as [`set_dark`] says. A picked
-/// wallpaper is every monitor's, as All Screens sets it, `screens` each connected screen.
+/// `text`'s settings, and the same with each pick that differs laid over. A "night" or "hours" mode
+/// stays as [`set_dark`] says. A picked wallpaper goes to every monitor, `screens` being the
+/// connected ones.
 fn with(text: &str, picks: &Picks, screens: &[String]) -> (Settings, Settings) {
     let base = model::load(text);
     let mut s = base.clone();
@@ -57,12 +53,11 @@ fn with(text: &str, picks: &Picks, screens: &[String]) -> (Settings, Settings) {
     (base, s)
 }
 
-/// `text` with `picks` written, as the pages show it.
 fn shown(text: &str, picks: &Picks) -> Settings {
     with(text, picks, &[]).1
 }
 
-/// [`shown`] as screen `on` (a connector name) wears it: its own picture, else the one for all.
+/// `on` is a connector name; its own picture wins over the one for all.
 fn shown_on(text: &str, picks: &Picks, on: Option<&str>) -> Settings {
     let Some(name) = on else {
         return shown(text, picks);
@@ -71,8 +66,8 @@ fn shown_on(text: &str, picks: &Picks, on: Option<&str>) -> Settings {
     backgroundpage::view(&s, &Target::Monitor(name.to_string())).into_owned()
 }
 
-/// Make `s`'s look dark or light: the mode, and light also drops a dark Classic scheme. A
-/// "night" or "hours" schedule stays while the session already looks as asked.
+/// Light also drops a dark Classic scheme. A "night" or "hours" schedule stays while the session
+/// already looks as asked.
 pub(crate) fn set_dark(s: &mut Settings, dark: bool) {
     if self::dark(s) == dark {
         return;
@@ -83,8 +78,8 @@ pub(crate) fn set_dark(s: &mut Settings, dark: bool) {
     }
 }
 
-/// The desktop with settings in this account that Import would change something in the config file
-/// `config` with, the one used last first. Runs `dconf` and reads files, so off the event loop.
+/// Only a desktop whose Import would change something in `config`, the one used last first. Runs
+/// `dconf` and reads files, so off the event loop.
 pub fn importable(config: &Path) -> Option<&'static str> {
     use crate::import::{Live, find, plan};
     let found = find().desktops;
@@ -98,27 +93,24 @@ pub fn importable(config: &Path) -> Option<&'static str> {
         .map(|(name, _)| name)
 }
 
-/// Desktop entry `id` as the sheet's link rows find it: `None` when it is not installed or not shown.
+/// `None` when it is not installed or not shown.
 pub fn entry(id: &str) -> Option<AppEntry> {
     crate::linkhost::find(id, &crate::linkhost::dirs())
 }
 
-/// The Appearance page's sample of `text` with `picks` written.
 pub fn sample(text: &str, picks: &Picks) -> Theme {
     appearancepage::theme(&shown(text, picks))
 }
 
-/// The wallpaper `text` with `picks` written shows on screen `on`, as the config spells it: the
-/// picked one, else the screen's own, else the file's, else the picked interface's own.
+/// As the config spells it: the picked one, else the screen's own, else the file's, else the picked
+/// interface's own.
 pub fn wallpaper(text: &str, picks: &Picks, on: Option<&str>) -> String {
     shown_on(text, picks, on).wallpaper
 }
 
-/// The Background page's rows for `text` with `picks` written: the list with the shown
-/// [`wallpaper`] picked, each row's icon and the wallpaper each row picks. `paths` are the
-/// pictures listed after the built-ins, and the shown one when it is a picture; `icons` the
-/// "(None)" row's and a picture row's ([`row_icons`]); `thumbs` the built-ins drawn so far and
-/// `pictures` the pictures' ([`picture_icon`]), which a picture row wears in place of its icon.
+/// `paths` are the pictures listed after the built-ins, and the shown one when it is a picture.
+/// `icons` are the "(None)" row's and a picture row's ([`row_icons`]); `thumbs` the built-ins drawn
+/// so far; `pictures` the thumbnails that stand in for a picture row's icon ([`picture_icon`]).
 pub fn wallpapers(
     text: &str,
     picks: &Picks,
@@ -148,26 +140,22 @@ pub fn wallpapers(
     (list, icons, values)
 }
 
-/// The pictures among `values`, the wallpapers of list rows.
 pub fn pictures(values: &[String]) -> Vec<PathBuf> {
     values.iter().filter_map(|v| picture(v)).collect()
 }
 
-/// A picture's row icon from its thumbnail.
 pub use backgroundpage::picture_icon;
 
-/// The thumbnail cache settings in `text`, which the pictures' thumbnails are made through.
 pub fn thumbnail_cache(text: &str) -> repriseconf::ThumbnailCache {
     model::load(text).thumbnail_setting()
 }
 
-/// The file the shown [`wallpaper`] is; None for a built-in or none.
+/// None for a built-in or none.
 pub fn shown_picture(text: &str, picks: &Picks, on: Option<&str>) -> Option<PathBuf> {
     picture(&wallpaper(text, picks, on))
 }
 
-/// Whether wallpapers `a` and `b`, as the config spells them, are the same: a `~/` picture is
-/// the one under home.
+/// A `~/` picture is the one under home.
 pub fn same_wallpaper(a: &str, b: &str) -> bool {
     a == b || picture(a).is_some_and(|p| picture(b) == Some(p))
 }
@@ -180,7 +168,6 @@ fn picture(wallpaper: &str) -> Option<PathBuf> {
 
 pub use crate::backgroundpage::RowIcons;
 
-/// The Background page's [`RowIcons`] from the icon theme at `px`.
 pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
     let none = (icons.get("process-stop", px)).or_else(|| icons.get("dialog-cancel", px));
     (
@@ -189,28 +176,23 @@ pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
     )
 }
 
-/// The pictures the Background page lists from the Pictures folder. Reads the folders: off the
-/// loop.
+/// Reads the folders: off the loop.
 pub fn scan() -> Vec<PathBuf> {
     crate::wallpapers::scan(&crate::wallpapers::dirs(), &crate::wallpapers::skipped())
 }
 
-/// The [`scan`] `found` with the pictures the list `had` placed among them.
 pub use crate::wallpapers::merge as merge_scan;
 
-/// The glass colour and mode the built-ins draw in for `text` with `picks` written.
 pub fn glass(text: &str, picks: &Picks) -> reprisekit::glass::Settings {
     appearancepage::glass(&shown(text, picks))
 }
 
-/// The file the Background page's monitor shows for `text` with `picks` written on screen `on`:
-/// a built-in in its glass colour, a picture's path, or empty for none.
+/// A built-in in its glass colour, a picture's path, or empty for none.
 pub fn monitor_file(text: &str, picks: &Picks, on: Option<&str>) -> String {
     backgroundpage::monitor_file(&shown_on(text, picks, on), &[], None)
 }
 
-/// The monitor's screen for `text` with `picks` written, `picture` the decode of its
-/// [`monitor_file`] once it lands.
+/// `picture` is the decode of [`monitor_file`] once it lands.
 pub fn screen(
     text: &str,
     picks: &Picks,
@@ -222,8 +204,7 @@ pub fn screen(
     backgroundpage::screen(&s, &want, picture, None)
 }
 
-/// The built-ins the Background page lists for `text` with `picks` written, drawn as its row
-/// icons `px` square at `scale`. Draws through the picture cache under home: off the loop.
+/// Draws through the picture cache under home: off the loop.
 pub fn thumbs(
     text: &str,
     picks: &Picks,
@@ -238,8 +219,7 @@ pub fn thumbs(
         .collect()
 }
 
-/// The monitor's picture of `want`, a [`monitor_file`]: a built-in drawn, else the file
-/// decoded, as the Background page shows it. Off the loop.
+/// `want` is a [`monitor_file`]. Off the loop.
 pub fn decode(want: &str) -> MonitorPicture {
     let (w, h) = backgroundpage::DECODE_MAX;
     let (canvas, source_w) = match backgroundpage::builtin(want) {
@@ -264,12 +244,9 @@ pub fn decode(want: &str) -> MonitorPicture {
 }
 
 pub use crate::backgroundpage::Picture as MonitorPicture;
-/// The Background page's Browse... filter.
 pub use crate::wallpapers::filter;
-/// Why the Background page's Browse... does not take the file at `path`.
 pub use crate::wallpapers::refusal;
 
-/// The keys Welcome's last page names, as `text`'s binds have them.
 pub fn ready_keys(text: &str) -> ReadyKeys {
     let s = model::load(text);
     let clipboard = model::keys_for(&s.shortcuts, "clipboard-history");
@@ -280,7 +257,6 @@ pub fn ready_keys(text: &str) -> ReadyKeys {
     }
 }
 
-/// A set of Welcome's picks, such as those the user changed since it opened.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Touched {
     pub interface: bool,
@@ -290,7 +266,6 @@ pub struct Touched {
 }
 
 impl Touched {
-    /// `self` and the picks that differ between `a` and `b`.
     pub fn and_moved(self, a: &Picks, b: &Picks) -> Touched {
         Touched {
             interface: self.interface || a.interface != b.interface,
@@ -300,8 +275,7 @@ impl Touched {
         }
     }
 
-    /// `file` with the touched picks taken from `wanted`. A touched interface takes `wanted`'s
-    /// dark wish too, since the file reads light under Blue.
+    /// A touched interface takes `wanted`'s dark wish too, since the file reads light under Blue.
     pub fn over(self, file: Picks, wanted: &Picks) -> Picks {
         let mut p = file;
         if self.interface {
@@ -321,10 +295,9 @@ impl Touched {
     }
 }
 
-/// Write the `touched` picks of `wanted` into the config file at `path` as Apply would, merged
-/// into the file as it is when written (another Welcome or Settings may have written it). The
-/// file's text once written. A wallpaper is written for every monitor, `screens` each connected
-/// screen, by connector name.
+/// As Apply writes: merged into the file as it is now, since another Welcome or Settings may have
+/// written it. A wallpaper goes to every monitor, `screens` being the connected connectors. Returns
+/// the file's text once written.
 pub fn write(
     path: &Path,
     wanted: &Picks,
@@ -341,9 +314,8 @@ pub fn write(
     }
 }
 
-/// The interface a first login opens Welcome on: the one the login screen wore, which
-/// reprise-login names in [`repriselogin::INTERFACE_ENV`], else `[login] interface` in
-/// [`repriselogin::machine::MACHINE_CONFIG`] (another login manager names none).
+/// The one the login screen wore, which reprise-login names in [`repriselogin::INTERFACE_ENV`],
+/// else the machine settings' `[login] interface`: another login manager names none.
 pub fn first_login_interface() -> Option<Interface> {
     let worn = std::env::var(repriselogin::INTERFACE_ENV).ok();
     worn_else_login(
@@ -374,9 +346,8 @@ fn login_interface_in(login: &Path) -> Option<Interface> {
     Interface::parse(named.as_str())
 }
 
-/// `look` written into the config file at `path` as the interface pick, as at a first login, when
-/// the file names no interface yet: the file's text after. None when it names one, already shows
-/// `look`, or cannot be written.
+/// The file's text after; None when it names an interface already, already shows `look`, or cannot
+/// be written.
 pub fn adopt_interface(path: &Path, look: Interface) -> Option<String> {
     const INTERFACE: repriseconf::Key = repriseconf::key("appearance", "interface");
     let written = repriseconf::edit(path, |text| {
@@ -423,8 +394,7 @@ mod tests {
         model::save(text, &want, &base).unwrap()
     }
 
-    /// Under a schedule the Dark box and the sample say what the session is now, and a pick that
-    /// differs from it replaces the schedule.
+    /// A pick that differs from what the session is now replaces the schedule.
     #[test]
     fn a_schedule_reads_as_the_session_is_now() {
         let text = "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n";

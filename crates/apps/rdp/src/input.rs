@@ -160,7 +160,6 @@ pub fn now() -> Instant {
     tokio::time::Instant::now().into_std()
 }
 
-/// One client input for the EIS connection.
 #[derive(Debug, PartialEq)]
 pub enum Event {
     Key(u32, bool),
@@ -400,7 +399,6 @@ pub async fn serve(
     }
 }
 
-/// How a [`Sender`] stopped.
 enum Ran {
     FeedEnded,
     SessionEnded,
@@ -476,8 +474,7 @@ impl Queue {
     }
 }
 
-/// Events waiting for their device, kept in order per device; None for a device the session
-/// does not have.
+/// Kept in order per device; None for a device the session does not have.
 struct Waiting {
     keyboard: Option<Queue>,
     pointer: Option<Queue>,
@@ -501,7 +498,6 @@ impl Waiting {
         }
     }
 
-    /// The events whose device is there now.
     fn take_ready(&mut self, keyboard: bool, pointer: bool) -> Vec<Event> {
         let mut ready = Vec::new();
         for (there, queue) in [(keyboard, &mut self.keyboard), (pointer, &mut self.pointer)] {
@@ -622,7 +618,7 @@ impl<'a> Sender<'a> {
         }
     }
 
-    /// Follow the seat and its devices; false once the session disconnected.
+    /// False once the session disconnected.
     fn session_events(&mut self) -> bool {
         while let Some(event) = self.events.as_mut().and_then(|c| c.next_event()) {
             match event {
@@ -735,7 +731,7 @@ impl<'a> Sender<'a> {
         self.frame(device);
     }
 
-    /// Tap the lock keys that differ; waits for the session's lock state if it is not known.
+    /// Waits for the session's lock state if it is not known.
     fn sync(&mut self, wanted: Locks) {
         let Some(current) = self.locks else {
             self.wanted = Some(wanted);

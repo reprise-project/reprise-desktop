@@ -383,9 +383,8 @@ impl<L: Leave> Leave for Leaving<L> {
     }
 }
 
-/// `quiet`, then once no relock is owed, if no connection holds a place, one still logging in
-/// included; else `quiet` again. An idle stop so never drops a lock logind refused, nor a login
-/// handed over meanwhile.
+/// `quiet`, then once no relock is owed, if no connection holds a place; else `quiet` again. An
+/// idle stop so never drops a lock logind refused, nor a login handed over meanwhile.
 async fn settled<Q: Future<Output = ()>>(
     quiet: impl Fn() -> Q,
     owed: &lock::Owed,
@@ -498,7 +497,6 @@ fn follow_config(
     Some(watch)
 }
 
-/// Answers the bus's RegenerateCertificate: new connections get the new certificate.
 async fn regenerate_on_request(
     mut requests: mpsc::UnboundedReceiver<control::Regenerate>,
     dir: PathBuf,
@@ -525,8 +523,7 @@ async fn regenerate_on_request(
     }
 }
 
-/// Probes the H.264 backends on a thread of their own, so the bus and the listener start at
-/// once; the returned watch holds the find once it is in. The thread first `connect`s to the
+/// On a thread of its own, so the bus and the listener start at once. It first `connect`s to the
 /// session's display, sends the connection to `display` and probes only once it is up.
 fn spawn_probe(
     display: oneshot::Sender<Result<wayland_client::Connection, String>>,
@@ -663,7 +660,6 @@ async fn show_encoders(
     }
 }
 
-/// `$XDG_DATA_HOME/reprise/rdp`.
 fn cert_dir() -> PathBuf {
     reprisexdg::data_home()
         .unwrap_or_default()

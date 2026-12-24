@@ -2,7 +2,6 @@
 
 use repriseapp::WinId;
 
-/// A window that shows one printer.
 pub trait ForPrinter {
     fn printer(&self) -> &str;
     fn printer_mut(&mut self) -> &mut String;
@@ -47,7 +46,6 @@ impl<T> Default for Wins<T> {
     }
 }
 
-/// Where [`Wins::open`] left a printer's window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opened {
     New(WinId),
@@ -78,7 +76,7 @@ impl<T: ForPrinter> Wins<T> {
             .map(|(id, _)| *id)
     }
 
-    /// `printer`'s window, made by `make` with a fresh id when it has none.
+    /// Made by `make` with a fresh id when it has none.
     pub fn open(&mut self, printer: &str, ids: &mut Ids, make: impl FnOnce() -> T) -> Opened {
         if let Some(id) = self.of(printer) {
             return Opened::Already(id);
@@ -95,7 +93,6 @@ impl<T: ForPrinter> Wins<T> {
             .map(|(_, w)| w)
     }
 
-    /// Points the window of `old` at `new`.
     pub fn rename(&mut self, old: &str, new: &str) {
         if let Some(w) = self.by_printer_mut(old) {
             *w.printer_mut() = new.to_string();

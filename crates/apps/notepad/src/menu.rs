@@ -9,7 +9,7 @@ fn mi(label: &str, shortcut: Option<&str>, enabled: bool) -> MenuItem {
         .shortcut(shortcut.map(str::to_string))
 }
 
-/// The Ctrl keys that run a row without the menu, and the shortcut text of those rows.
+/// The Ctrl keys that run a row without the menu, and those rows' shortcut text.
 const KEYS: &[(Accel, (usize, usize))] = &[
     (Accel::ctrl(0x6e), (title::FILE, row::NEW)),
     (Accel::ctrl(0x6f), (title::FILE, row::OPEN)),
@@ -59,14 +59,13 @@ pub(crate) mod row {
     pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
 }
 
-/// The rows of View > Zoom.
 pub(crate) mod zoom {
     pub const IN: usize = 0;
     pub const OUT: usize = 1;
     pub const RESET: usize = 2;
 }
 
-/// The zoom's percent steps and bounds.
+/// Percent.
 pub(crate) const ZOOM_STEP: u32 = 10;
 pub(crate) const ZOOM_MIN: u32 = 10;
 pub(crate) const ZOOM_MAX: u32 = 500;
@@ -134,7 +133,7 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
     ]
 }
 
-/// The encodings of [`READ_AS`], one of which is marked.
+/// `radio`: one of them is marked.
 fn encoding_rows() -> impl Iterator<Item = MenuItem> {
     (READ_AS.iter()).map(|&(key, _)| MenuItem::entry(shown_encoding(key)).radio(true))
 }
@@ -164,9 +163,7 @@ impl Notepad {
         match (title, row) {
             (title::FILE, row::NEW) => return self.confirm_then(PendingAction::New),
             (title::FILE, row::OPEN) => return self.confirm_then(PendingAction::Open),
-            // A never-saved document opens Save As. Checking the path rather
-            // than `save`'s bool keeps a failed write, which also returns
-            // false, from raising Save As over the error box.
+            // `save` also returns false for a failed write, whose error box Save As must not cover.
             (title::FILE, row::SAVE) => {
                 if self.path.is_none() {
                     self.saveas_dialog();
@@ -232,7 +229,6 @@ impl Notepad {
         reply
     }
 
-    /// Notepad's kept settings take effect: the font, Word Wrap, the status bar and the page.
     pub(crate) fn take_settings(&mut self, s: Settings) {
         if let Some(page) = &s.page {
             self.printing.setup = page.clone();
@@ -242,7 +238,6 @@ impl Notepad {
         self.sync_toggles();
     }
 
-    /// Word Wrap and Status Bar as the settings have them, their rows checked to match.
     pub(crate) fn sync_toggles(&mut self) {
         self.metrics.wrap = self.settings.word_wrap;
         self.status_bar = self.settings.status_bar;
@@ -255,8 +250,7 @@ impl Notepad {
         }
     }
 
-    /// A row picked by its `path` from title `title`'s menu: View > Zoom's rows, Format > Read
-    /// Again As's, else [`Notepad::command`].
+    /// `path` is a row, or a row of a submenu.
     pub(crate) fn chosen(&mut self, title: usize, path: &[usize], ctx: &Ctx) -> Reply {
         match path {
             [row::ZOOM, z] if title == title::VIEW => self.zoom_by(*z, ctx),
@@ -265,8 +259,6 @@ impl Notepad {
         }
     }
 
-    /// Zoom In and Out step the text's size by [`ZOOM_STEP`] percent within its bounds;
-    /// Restore Default Zoom goes back to 100%.
     pub(crate) fn zoom_by(&mut self, z: usize, ctx: &Ctx) -> Reply {
         self.zoom = match z {
             zoom::IN => (self.zoom + ZOOM_STEP).min(ZOOM_MAX),
@@ -287,7 +279,7 @@ impl Notepad {
         }
     }
 
-    /// Opens the text box's context menu with its top-left at `at`, greyed like the Edit menu.
+    /// `at` is its top-left.
     pub(crate) fn open_context(&mut self, at: (i32, i32), by_keyboard: bool, ctx: &Ctx) {
         let live = editmenu::Live {
             undo: self.edit.can_undo(),
@@ -305,8 +297,7 @@ impl Notepad {
         ));
     }
 
-    /// Opens the encodings to read the file again in off the status bar's panel `part`, the one
-    /// it was read in marked.
+    /// Opens Read Again As off the status bar's panel `part`.
     pub(crate) fn open_encodings(&mut self, part: Rect, ctx: &Ctx) {
         let mut rows = vec![MenuItem::heading(tr!("read-again-heading"))];
         rows.extend(encoding_rows());
@@ -314,7 +305,7 @@ impl Notepad {
         self.context = Some(editmenu::Menu::of_rows(rows, part, &self.menu_ctx(ctx)));
     }
 
-    /// Reads the file again in encoding `i` of [`READ_AS`]; unsaved changes are asked about first.
+    /// `i` is a row of [`READ_AS`]; unsaved changes are asked about first.
     fn read_again(&mut self, i: usize) -> Reply {
         let (Some(path), Some(&(_, encoding))) = (self.path.clone(), READ_AS.get(i)) else {
             return Reply::redraw();
@@ -322,7 +313,7 @@ impl Notepad {
         self.confirm_then(PendingAction::Pick(path, Some(encoding)))
     }
 
-    /// Below the caret's line, where Shift+F10 and the Menu key open the context menu.
+    /// Where Shift+F10 and the Menu key open the context menu.
     pub(crate) fn caret_point(&self, ctx: &Ctx) -> (i32, i32) {
         let el = self.edit_layout(ctx);
         multiedit::caret_point(self.mono.get(), &self.metrics, &self.edit, &el, self.view)
@@ -359,7 +350,7 @@ impl Notepad {
         }
     }
 
-    /// The pointer while the context menu is open: a press anywhere picks a row or closes it.
+    /// A press anywhere picks a row or closes the menu.
     pub(crate) fn context_pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
         let cx = self.menu_ctx(ctx);
         let Some(menu) = self.context.as_mut() else {
@@ -375,7 +366,7 @@ impl Notepad {
         }
     }
 
-    /// Every key goes to the open context menu; the ones it has no use for do nothing.
+    /// Keys the menu has no use for do nothing.
     pub(crate) fn context_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Reply {
         let cx = self.menu_ctx(ctx);
         let Some(menu) = self.context.as_mut() else {
@@ -385,8 +376,7 @@ impl Notepad {
         self.context_step(step, ctx)
     }
 
-    /// Grey the rows that cannot act. A file shown a page at a time takes no edits, no Save and
-    /// no printing.
+    /// A file shown a page at a time takes no edits, no Save and no printing.
     pub(crate) fn sync_menus(&mut self) {
         self.menu_files
             .show(&mut self.bar.menus[title::FILE], self.recent.files());

@@ -1,12 +1,9 @@
-//! Waiting on a process file descriptor for its process to exit.
-
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
 
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-/// Whether the process behind `fd` is still running.
 pub fn alive(fd: &OwnedFd) -> bool {
     let mut p = libc::pollfd {
         fd: fd.as_raw_fd(),
@@ -17,7 +14,6 @@ pub fn alive(fd: &OwnedFd) -> bool {
     unsafe { libc::poll(&mut p, 1, 0) == 0 }
 }
 
-/// Resolves once the process behind `fd` exits.
 pub async fn exited(fd: OwnedFd) -> io::Result<()> {
     // SAFETY: the `AsyncFd` owns `fd`, which stays open and the same until it is dropped.
     let fd = unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE) }

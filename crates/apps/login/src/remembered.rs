@@ -10,8 +10,7 @@ use crate::atomic;
 
 pub const STATE_PATH: &str = "/var/lib/reprise-login/state.toml";
 
-/// What the login screen offers first: the last user who logged in, the interface and outputs
-/// last used at the console, and the login screen's High Contrast switch.
+/// What the login screen offers first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Remembered {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -58,7 +57,6 @@ impl Remembered {
         state
     }
 
-    /// Replaces `path` with the state, the file 0600 in a 0711 directory.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let text = toml::to_string(self).map_err(io::Error::other)?;
         atomic::replace(path, text.as_bytes(), 0o711, 0o600)

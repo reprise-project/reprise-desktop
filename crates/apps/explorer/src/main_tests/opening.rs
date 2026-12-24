@@ -1,8 +1,5 @@
 use super::*;
 
-/// Opening an executable script runs it in its own folder once the token it asks for is in,
-/// handed that token; a +x picture and a script without the execute bit open in their programs,
-/// and a script whose interpreter is missing gets a box.
 #[test]
 fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     use std::os::unix::fs::PermissionsExt;
@@ -101,8 +98,6 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     }
 }
 
-/// The script question's buttons hold their labels inside the focus ring under every interface
-/// and text size.
 #[test]
 fn the_script_question_fits_its_button_labels() {
     use reprisekit::controls::dlgtemplate::{self, BUTTON_IDS};
@@ -155,8 +150,6 @@ fn mount_wears_the_shield_for_a_standard_account() {
     assert_eq!(mounts(true), [false, false]);
 }
 
-/// A script without the execute bit opens in Notepad unasked, though another program declares its
-/// type.
 #[test]
 fn opening_a_script_that_may_not_run_opens_notepad() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -176,8 +169,6 @@ fn opening_a_script_that_may_not_run_opens_notepad() {
     assert_eq!(reply.spawn, [argv]);
 }
 
-/// Opening an executable script asks Run / Run in Terminal / Open in Notepad / Cancel before
-/// anything runs, and no answer is remembered.
 #[test]
 fn opening_an_executable_script_asks_before_it_runs() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -260,10 +251,6 @@ fn opening_an_executable_script_asks_before_it_runs() {
     assert!(asked(&ex), "Run in Terminal is not remembered");
 }
 
-/// Opening a launcher not allowed to launch yet asks on a consent box naming its program, which
-/// holds back a key typed as it opens; Open as Text opens Notepad, Cancel is the default, and
-/// Allow Launching launches only the bytes the box showed: a file rewritten meanwhile is asked
-/// about again.
 #[test]
 fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -360,8 +347,6 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     );
 }
 
-/// An untrusted launcher's own menu row Allow Launching raises the box opening it raises, and
-/// launches nothing; in a multi-selection it greys, and a launcher allowed already has none.
 #[test]
 fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event, menu::MenuItem};
@@ -417,8 +402,6 @@ fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
     );
 }
 
-/// A launcher whose command line is too long to show whole gets the box saying Reprise can't
-/// allow it, with Open as Text and Cancel only.
 #[test]
 fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -454,7 +437,6 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     assert!(reprisefs::apps::read_trusted(&path).is_none(), "not marked");
 }
 
-/// The question up in `ex`, as its buttons.
 fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
     match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) if c.script.is_some() || c.launcher.is_some() => {
@@ -465,7 +447,6 @@ fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
     }
 }
 
-/// An index of one program, opening `types`.
 fn handler_of(types: &str) -> AppIndex {
     let text = format!(
         "[Desktop Entry]\nType=Application\nName=W\nExec=wine start /unix %f\nMimeType={types};\n"
@@ -474,7 +455,6 @@ fn handler_of(types: &str) -> AppIndex {
         .into()
 }
 
-/// Opening an executable ELF file asks Run / Cancel, whatever its name; Run runs it.
 #[test]
 fn opening_an_elf_file_asks_run_or_cancel() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -524,7 +504,6 @@ fn explorer_with_opener(dir: &Path, bin: &Path, ctx: &mut repriseapp::Ctx) -> cr
     ex
 }
 
-/// The names of the files `reply` starts a program on.
 fn opened_names(reply: &repriseapp::Reply) -> Vec<String> {
     let name = |argv: &Vec<std::ffi::OsString>| {
         let name = Path::new(&argv[1]).file_name().expect("a file");
@@ -592,8 +571,6 @@ fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_f
     assert!(opened.contains(&"b.txt".to_string()), "{opened:?}");
 }
 
-/// Opening a type its program runs (a `.exe` under Wine) asks Run / Cancel before the program opens
-/// it, with or without the execute bit, and once its token is in only while it is the file shown.
 #[test]
 fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -667,8 +644,6 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     );
 }
 
-/// Without a program for it, a file of a runnable type or an untyped one starting with `MZ` puts up Open With at
-/// once: a Run there could run nothing.
 #[test]
 fn opening_a_runnable_type_no_program_takes_asks_open_with() {
     for name in ["setup.pif", "invoice"] {
@@ -690,8 +665,6 @@ fn opening_a_runnable_type_no_program_takes_asks_open_with() {
     }
 }
 
-/// A file that changes while its question is up, or before its launch token is in, gets no execute
-/// bit and does not start.
 #[test]
 fn an_answer_starts_only_the_file_the_box_showed() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -835,8 +808,6 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     }
 }
 
-/// Opening a patch, a registry file, an internet shortcut or an HTA asks Run / Cancel first,
-/// and Enter cancels.
 #[test]
 fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels() {
     use reprisekit::controls::form::Event;
@@ -951,7 +922,6 @@ fn opening_a_file_whose_program_is_a_wine_association_asks_and_enter_cancels() {
     assert_eq!(reply.spawn[0].last(), Some(&js.into_os_string()), "opened");
 }
 
-/// A file whose type no program opens puts up Open With for it, with Always use unticked.
 #[test]
 fn opening_a_file_no_program_takes_asks_open_with() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1020,7 +990,6 @@ fn appimage_in(dir: &std::path::Path) -> (PathBuf, reprisefs::apps::AppEntry) {
     (image, app.expect("an entry"))
 }
 
-/// The AppImage's question is up over `docs`; Run hands them to it.
 fn asks_then_opens(ex: &mut Explorer, image: &std::path::Path, docs: &[&PathBuf], ctx: &mut Ctx) {
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the AppImage's question is up");
@@ -1040,8 +1009,6 @@ fn asks_then_opens(ex: &mut Explorer, image: &std::path::Path, docs: &[&PathBuf]
     assert_eq!(argv[1..], docs);
 }
 
-/// An AppImage asks its own question wherever a file opens in it: as the default program, for Edit,
-/// picked in Open With, and found with Browse.
 #[test]
 fn a_file_opens_in_an_appimage_once_its_question_is_answered() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1079,9 +1046,6 @@ fn a_file_opens_in_an_appimage_once_its_question_is_answered() {
     }
 }
 
-/// Opening a program file reads it and runs it on a listing thread: on a dead mount the window
-/// goes on at once, a late read asks for the token on its wake, and a run that fails raises its
-/// box on the wake after the answer.
 #[test]
 fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
     use std::os::unix::fs::PermissionsExt;
@@ -1215,7 +1179,6 @@ fn a_file_opened_late_opens_when_another_answer_lands_in_the_same_wake() {
     assert!(spawned, "the file opens in its program");
 }
 
-/// Opening a disk image asks before it is mounted; the menu's Mount row is the answer itself.
 #[test]
 fn opening_a_disk_image_asks_before_mounting_it() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -1278,8 +1241,6 @@ fn a_disk_image_being_mounted_says_so_until_it_is_done() {
     assert_ne!(ex.details.facts.subtitle, "Mounting stick.img...");
 }
 
-/// A picture opens in the Image Viewer with the window's sort, so the viewer's Next and Previous
-/// walk the folder in the window's order; another program gets the file alone.
 #[test]
 fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     let dir = tempfile::tempdir().expect("a temp dir");

@@ -1,8 +1,6 @@
 use super::*;
 use crate::pane::Plays;
 
-/// Open With on one entry of a multi-selection runs the program in its app scope and raises the
-/// chooser on the entry the menu was built for.
 #[test]
 fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -56,9 +54,6 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
     }
 }
 
-/// The mime-apps lists sit on a mount that stopped answering: Open With is built at once on the
-/// lists last read, no second read starts while the first is out, and its late answer is taken by
-/// the next menu, which starts no read of its own.
 #[test]
 fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     use std::sync::{Arc, RwLock};
@@ -101,8 +96,6 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     drop(next_held);
 }
 
-/// The installed programs' scan has not landed (an applications folder under a home that stopped
-/// answering): Open With and the chooser build at once on none, and the scan lands on a wake.
 #[test]
 fn open_with_builds_while_the_programs_scan_has_not_landed() {
     use std::time::{Duration, Instant};
@@ -142,8 +135,6 @@ fn open_with_builds_while_the_programs_scan_has_not_landed() {
     assert_eq!(rows, 1, "the scanned program is offered");
 }
 
-/// `--open-with` raises the chooser just after the window starts its scan of the programs: the
-/// chooser waits for the scan and lists them.
 #[test]
 fn open_with_at_the_start_lists_the_installed_programs() {
     use reprisekit::controls::grouplist::Row;
@@ -168,7 +159,6 @@ fn open_with_at_the_start_lists_the_installed_programs() {
     assert!(listed, "the chooser lists Editor");
 }
 
-/// A read of the mime-apps lists that panicked is let go: the next ask reads them again.
 #[test]
 fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
     use std::time::{Duration, Instant};
@@ -190,7 +180,6 @@ fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
     }
 }
 
-/// A chooser opened from the keyboard shows its cues from the start; one opened with the pointer waits for a key.
 #[test]
 fn a_chooser_opened_by_key_shows_its_cues() {
     use reprisekit::cues::Cues;
@@ -211,7 +200,6 @@ fn a_chooser_opened_by_key_shows_its_cues() {
     assert_eq!(cues(&ex), Cues::ALL, "opened from the keyboard");
 }
 
-/// OK in the chooser acts on release: a press only arms it, the release over it runs the program.
 #[test]
 fn chooser_ok_runs_the_program_on_release() {
     use repriseapp::{Event, Mods, PointerInput};
@@ -355,7 +343,6 @@ fn the_program_picker_has_the_plain_caption_of_a_file_dialog() {
     );
 }
 
-/// Open With a program whose `Path=` folder is gone raises the box saying so once the start fails.
 #[test]
 fn open_with_a_program_whose_folder_is_gone_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -386,8 +373,6 @@ fn open_with_a_program_whose_folder_is_gone_says_so() {
     }
 }
 
-/// A program asks as its own icon does, whatever its name, also when it got its execute bit after
-/// the shortcut was made.
 #[test]
 fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
     use reprisefs::program::Asked;
@@ -441,7 +426,6 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
     }
 }
 
-/// A shortcut to a launcher the person allowed launches it, as its own icon does.
 #[test]
 fn a_shortcut_to_an_allowed_launcher_launches_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -503,8 +487,6 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     assert_eq!(open("Away.desktop"), (Vec::new(), true), "a box says why");
 }
 
-/// A picture Paint saves offers Edit, which opens it in Paint, and Set as Desktop Background;
-/// a GIF offers neither, and two pictures picked offer no background.
 #[test]
 fn a_picture_paint_saves_edits_in_paint_and_offers_the_background() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -538,8 +520,6 @@ fn a_picture_paint_saves_edits_in_paint_and_offers_the_background() {
     assert!(!ex.offers_background(shot), "one picture at a time");
 }
 
-/// Rotate is offered on local pictures with a JPEG among them; one Undo turns every JPEG back, and
-/// a box names the picture left as it was.
 #[test]
 fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
     // Up to the first scan, all that a turn reads.
@@ -598,8 +578,6 @@ fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
     assert_eq!((facing("a.jpe"), facing("b.jpg")), (upright, upright));
 }
 
-/// Ctrl+Z before a Rotate ends takes that Rotate back, not the action before it; after one that
-/// turned nothing it takes back nothing.
 #[test]
 fn undo_during_a_rotate_waits_for_it_and_takes_it_back() {
     let jpeg = [0xff, 0xd8, 0xff, 0xda, 0, 2];
@@ -697,8 +675,6 @@ fn undo_waits_past_a_rotate_that_turned_nothing_for_the_one_queued() {
     });
 }
 
-/// While one window rotates, a second one's Undo says so and leaves the action before it; the
-/// Rotate's end, a Cancel and a close midway each let the second window's Undo in again.
 #[test]
 fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_window_closes() {
     use reprisefs::undo::{Label, SharedUndo};
@@ -767,8 +743,6 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
     }
 }
 
-/// Set as Desktop Background writes the picture into the config off the loop; a config it cannot
-/// write raises a box.
 #[test]
 fn set_as_background_writes_the_config_and_a_failure_says_so() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -791,8 +765,6 @@ fn set_as_background_writes_the_config_and_a_failure_says_so() {
     }
 }
 
-/// A Set as Desktop Background held on the config's lock past its deadline says the change may
-/// still be made, and makes it once the lock is let go.
 #[test]
 fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -848,8 +820,6 @@ fn wait_for_flock_waiter(lock: &Path) {
     }
 }
 
-/// Edit opens each picked file in its own editor and leaves out a file with none: a GIF picked
-/// with a PNG and a text file reaches neither Paint nor the text editor.
 #[test]
 fn edit_leaves_out_a_picked_file_without_an_editor() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1055,7 +1025,6 @@ fn a_player_whose_command_takes_no_file_starts_bare() {
     assert_eq!(argv[1..], ["--library"]);
 }
 
-/// The arguments after the program of `argv`.
 fn args(argv: &[std::ffi::OsString]) -> Vec<String> {
     (argv.iter().skip(1))
         .map(|a| a.to_string_lossy().into_owned())
@@ -1327,7 +1296,6 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
     );
 }
 
-/// Play Songs and Add to Playlist on a folder that plays nothing or not all of it say why.
 #[test]
 fn a_folder_that_does_not_play_whole_says_why() {
     use std::os::unix::fs::PermissionsExt;
@@ -1435,8 +1403,6 @@ fn a_folder_that_does_not_play_whole_says_why() {
     }
 }
 
-/// Add to Playlist on a folder shows for the player of MP3s: where its first song's own cannot be
-/// handed files, the box names that one.
 #[test]
 fn a_player_without_a_playlist_to_add_to_is_named() {
     let mut ctx = test_ctx();
@@ -1475,7 +1441,6 @@ fn watching_apps(apps_dirs: Vec<PathBuf>, ctx: &mut Ctx) -> (tempfile::TempDir, 
     watching_apps_scanned(apps_dirs, reprisefs::apps::scan_dir, ctx)
 }
 
-/// [`watching_apps`] with each folder scanned by `scan`.
 fn watching_apps_scanned(
     apps_dirs: Vec<PathBuf>,
     scan: fn(&Path) -> reprisefs::apps::DirApps,
@@ -1778,7 +1743,6 @@ fn play_selection_plays_only_the_picked_songs_in_the_shown_order() {
     assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
 }
 
-/// The commands of the item menu's rows with `picked` picked.
 fn menu_rows(ex: &mut Explorer, picked: &[&str], ctx: &mut Ctx) -> Vec<Command> {
     pick_names(ex, picked, ctx);
     let i = ex.sv.selection.set.iter().next().copied().expect("one");
@@ -1846,8 +1810,6 @@ fn the_menu_plays_picked_songs_in_any_folder_and_adds_them_only_where_the_player
     assert!(!rows.contains(&Command::PlaySelection), "not songs alone");
 }
 
-/// Ctrl+A in an album's folder picks its cover and its notes too: the menu plays the songs, as the
-/// command bar does, and offers nothing for the cover.
 #[test]
 fn an_albums_menu_plays_its_songs_with_its_cover_picked() {
     let mut ctx = test_ctx();

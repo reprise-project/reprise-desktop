@@ -1,5 +1,4 @@
-//! The Add Bluetooth Device Wizard. Nothing here reads the bus: the host feeds it snapshots,
-//! the agent's requests and the pairing's result, and turns the [`Outcome`]s into commands.
+//! The Add Bluetooth Device Wizard. It reads no bus: the host feeds it and runs its [`Outcome`]s.
 
 use repriseapp::Ctx;
 use reprisekit::access::{ROOT, Tree};
@@ -69,7 +68,6 @@ pub struct AddWizard {
     /// added, Err(reason) when it was not.
     result: Option<Result<Option<String>, String>>,
     ready: bool,
-    /// The interface the header's picture is drawn for ([`header_icon`]).
     interface: Interface,
 }
 
@@ -87,7 +85,6 @@ fn para(
     (item, y + LINE_H * lines.len() as i32 + 12)
 }
 
-/// The interior pages' Bluetooth picture as interface `i` draws it in the notification area.
 fn header_icon(i: Interface) -> Canvas {
     interfaces::tray_art(i, TrayArt::Bluetooth { on: true }, 32)
 }
@@ -110,8 +107,7 @@ impl AddWizard {
         w
     }
 
-    /// The found-devices list on the page as last drawn: it grows with the page and moves with
-    /// the body's scroll.
+    /// As last drawn: it grows with the page and moves with the body's scroll.
     pub fn list_rect(&self) -> Rect {
         let (dx, dy) = self.page.fit.offset();
         let r = Rect::new(LIST.x - dx, LIST.y - dy, LIST.width, LIST.height);
@@ -124,7 +120,6 @@ impl AddWizard {
         fit.scrolls(form).then(|| fit.clip(form))
     }
 
-    /// Whether (`x`, `y`) is on the part of the list that shows.
     pub fn on_list(&self, x: i32, y: i32) -> bool {
         self.list_rect().contains(x, y) && self.list_clip().is_none_or(|r| r.contains(x, y))
     }
@@ -374,9 +369,8 @@ impl AddWizard {
         Ok(())
     }
 
-    /// BlueZ called off the request it is waiting on. True when the
-    /// wizard held it; a shown code, which BlueZ does not wait on, is
-    /// not what the call is about and stays up.
+    /// BlueZ called off the request it waits on; true when the wizard held it. A shown code, which
+    /// BlueZ does not wait on, stays up.
     pub fn agent_cancel(&mut self, text: &TextRenderer, forms: &Theme) -> bool {
         if !self.ask.as_ref().is_some_and(|r| r.done.is_some()) {
             return false;
@@ -529,8 +523,7 @@ impl AddWizard {
         }
     }
 
-    /// A key on the Search page's list. A typed letter stays on the list whether or not a device
-    /// starts with it, so it never reaches a button's access key.
+    /// A letter no device starts with stays on the list too, so it never reaches an access key.
     pub fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> bool {
         if self.step != Step::Search {
             return false;
@@ -553,7 +546,6 @@ impl AddWizard {
         true
     }
 
-    /// Scrolls the body as little as it takes for the list's selected row to show.
     fn reveal_selected(&mut self, cm: &ControlMetrics) -> bool {
         let Some(row) = self.list.selected_row() else {
             return false;
@@ -594,8 +586,7 @@ impl AddWizard {
         }
     }
 
-    /// Draws the header's picture as interface `i` does; a look change reaches the program only
-    /// as a draw.
+    /// A look change reaches the program only as a draw.
     pub fn follow_interface(&mut self, i: Interface) {
         if self.interface == i {
             return;
@@ -901,8 +892,6 @@ mod tests {
         assert_eq!(found, Vec::<String>::new());
     }
 
-    /// Every page fits its text under every interface and text size: Welcome, the search
-    /// running and done, connecting, each pairing request, and each way it finishes.
     #[test]
     fn every_page_fits_its_text() {
         let asks = [

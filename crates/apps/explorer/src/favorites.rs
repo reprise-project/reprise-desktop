@@ -19,13 +19,11 @@ use crate::place::Place;
 /// [`reprisefs::pins::MAX_FAVORITES`].
 pub const MENU_ROWS: usize = 40;
 
-/// Add Favorite, naming the folder `dir`.
 pub struct AddFavorite {
     pub name: NameBox,
     dir: PathBuf,
 }
 
-/// Organize Favorites over the bookmarks as last read.
 pub struct Organize {
     pub form: Form,
     shown: Vec<Favorite>,
@@ -40,8 +38,7 @@ pub struct MenuRow {
     pub icon: RowIcon,
 }
 
-/// A Favorites menu row's icon: a folder's, a server's, or a special folder's own by its icon
-/// name ([`reprisefs::places::special_folders`]), as the Folders tree shows it.
+/// A folder's, a server's, or a special folder's own by its icon name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowIcon {
     Folder,
@@ -49,8 +46,7 @@ pub enum RowIcon {
     Special(&'static str),
 }
 
-/// What opening `f` does: a folder there goes to it, a server address connects through
-/// Connect to Server; a missing folder or another kind of address does nothing.
+/// `None` for a missing folder and for any address but a server's.
 fn opening(f: &Favorite) -> Option<Command> {
     match &f.target {
         Target::Folder(path) => f.present.then(|| Command::GoTo(Place::from_path(path))),
@@ -66,7 +62,6 @@ fn state(f: &Favorite) -> State {
     }
 }
 
-/// The menu's rows for `favorites`, a folder among `specials` wearing its own icon.
 pub fn menu_rows(favorites: &[Favorite], specials: &[(PathBuf, &'static str)]) -> Vec<MenuRow> {
     (favorites.iter().take(MENU_ROWS))
         .map(|f| MenuRow {
@@ -115,7 +110,6 @@ impl Explorer {
             .unwrap_or_default()
     }
 
-    /// The folder Add to Favorites adds: the place shown, when it is a folder.
     pub(crate) fn favorite_dir(&self) -> Option<PathBuf> {
         match self.place {
             Place::Computer | Place::Network(_) | Place::RecycleBin => None,
@@ -123,8 +117,7 @@ impl Explorer {
         }
     }
 
-    /// Favorites > Add to Favorites...: Add Favorite with the folder's name, or the name it has
-    /// as a favorite already.
+    /// Offers the folder's name, or the name it has as a favorite already.
     pub(crate) fn open_add_favorite(&mut self) -> Reply {
         let Some(dir) = self.favorite_dir() else {
             return Reply::none();
@@ -153,7 +146,6 @@ impl Explorer {
         self.raise(Dialog::Organize(Box::new(Organize { form, shown })))
     }
 
-    /// The bookmarks file changed: Organize Favorites lists it again.
     pub(crate) fn favorites_changed(&mut self) -> bool {
         let shown = self.favorites().to_vec();
         match self.dialogs.up_mut() {
@@ -196,7 +188,6 @@ impl Explorer {
         }
     }
 
-    /// An edit the pins thread could not write: Organize Favorites closes and a message says why.
     pub(crate) fn take_favorites_failed(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let e = self.pins.as_mut()?.take_failed()?;
         if matches!(self.dialogs.up_mut(), Some(Dialog::Organize(_))) {
@@ -213,7 +204,6 @@ impl Explorer {
         Some(reply.and(Reply::redraw_all()))
     }
 
-    /// Whether a Favorites edit is still to be written.
     pub(crate) fn favorites_busy(&self) -> bool {
         self.pins.as_ref().is_some_and(|p| p.busy())
     }

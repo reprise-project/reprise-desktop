@@ -11,7 +11,6 @@ use gio::glib;
 use gio::prelude::*;
 use reprisefs::netshare::mount::{Ask, Code, Event, Failure, Operation, Reply};
 
-/// A mount under way on the GLib thread.
 struct Mounting {
     replies: async_channel::Sender<Reply>,
     cancellable: gio::Cancellable,
@@ -28,9 +27,6 @@ impl Operation for Mounting {
     }
 }
 
-/// The [`mount::Start`] Connect to Server mounts with.
-///
-/// [`mount::Start`]: reprisefs::netshare::mount::Start
 pub(crate) fn start(
     uri: &str,
     post: Box<dyn Fn(Event) + Send>,

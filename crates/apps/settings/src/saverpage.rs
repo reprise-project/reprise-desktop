@@ -1,6 +1,3 @@
-//! The Screen Saver and Lock page: the saver and its wait (`[idle] blank_after`) beside the
-//! monitor, then the Lock group, the paired-device lock (`[lock]`) included.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -27,17 +24,16 @@ pub const AWAY: &str = "away_device";
 pub const AWAY_AFTER: &str = "away_after_s";
 pub const LOCK_MEDIA_ID: &str = "lock_media";
 const AWAY_ROWS: usize = 8;
-/// The monitor, at the page's left; the saver's controls stand in the column right of it.
 const MONITOR_RECT: Rect = Rect::new(X, 44, 191, 168);
-/// The right column, beside the monitor; 159 px wide at [`Area::MIN`], narrower by what
+/// The column right of the monitor: 159 px wide at [`Area::MIN`], narrower by what
 /// [`Area::under_min`] gives up.
 const RX: i32 = X + 199;
-/// The least room between Settings and Preview, which narrow with the column.
+/// The least room between Settings and Preview.
 const BUTTON_GAP: i32 = 9;
 pub fn none_row() -> String {
     tr!("saverpage-none")
 }
-/// Seconds of wait a saver picked over "(None)" starts with.
+/// In seconds.
 pub const WAIT_DEFAULT: i64 = 600;
 
 pub fn page(a: Area) -> Form {
@@ -185,7 +181,7 @@ pub fn options(s: &Settings) -> Options {
     .clamped()
 }
 
-/// What Preview asks the compositor to show: the page's saver and options, Apply or not.
+/// The page's saver and options, applied or not.
 pub fn preview(s: &Settings) -> reprisebus::tray::SaverPreview {
     let o = options(s);
     reprisebus::tray::SaverPreview {
@@ -201,8 +197,6 @@ pub fn preview(s: &Settings) -> reprisebus::tray::SaverPreview {
     }
 }
 
-/// Put `s` on the combo and wait, greying what means nothing: the buttons and
-/// wait under "(None)", Settings... for Blank.
 pub fn follow(form: &mut Form, s: &Settings) {
     let at = row(s);
     form.set_combo(SAVER, at);
@@ -217,8 +211,7 @@ pub fn follow(form: &mut Form, s: &Settings) {
     }
 }
 
-/// The device combo's rows: "(None)", the paired `devices`, then the configured device when
-/// BlueZ does not list it, by its address or path.
+/// The configured device joins, by its address or path, when BlueZ does not list it.
 pub fn away_rows(devices: &[Device], s: &Settings) -> Vec<String> {
     let mut rows = vec![none_row().to_string()];
     rows.extend(devices.iter().map(|d| match d.name.as_str() {
@@ -242,7 +235,7 @@ pub fn away_row(devices: &[Device], s: &Settings) -> usize {
         + 1
 }
 
-/// Row `row` of [`away_rows`] picked: a device stores its address, the unlisted row keeps the value.
+/// A device stores its address; the unlisted row keeps the value.
 pub fn pick_away(devices: &[Device], s: &mut Settings, row: usize) {
     match row.checked_sub(1) {
         None => s.away_device.clear(),
@@ -254,7 +247,6 @@ pub fn pick_away(devices: &[Device], s: &mut Settings, row: usize) {
     }
 }
 
-/// Fill the device combo from `devices` and put `s` on it; the grace greys under "(None)".
 pub fn follow_away(form: &mut Form, devices: &[Device], s: &Settings) {
     let rows = away_rows(devices, s);
     let at = away_row(devices, s);
@@ -278,11 +270,9 @@ pub struct Preview {
     pub options: Options,
     /// `[screensaver] folder` as the sheet holds it, empty for Pictures.
     pub folder: String,
-    /// The Photos folder's pictures, as the full-screen saver lists them.
     pub files: Vec<PathBuf>,
-    /// The picture shown last, which the next pick skips.
+    /// Skipped by the next pick.
     pub current: Option<PathBuf>,
-    /// The order the pictures come up in, for the pick thread.
     pub order: Arc<Mutex<Shuffle>>,
 }
 
@@ -306,7 +296,6 @@ impl Preview {
         }
     }
 
-    /// Whether this runs the saver `s` picks; a Photos folder edit makes it start over.
     pub fn runs(&self, kind: Kind, s: &Settings) -> bool {
         self.kind == kind
             && self.options == options(s)
@@ -323,12 +312,11 @@ impl Preview {
 }
 
 impl Preview {
-    /// Whether Photos wants its next picture; once true, it waits for [`Preview::show_photo`].
+    /// Once true, it waits for [`Preview::show_photo`].
     pub fn wants_photo(&mut self) -> bool {
         !self.files.is_empty() && self.saver.take_photo_request()
     }
 
-    /// The folder holds no pictures: the monitor says so, naming it as full screen does.
     pub fn no_photos(&mut self, text: &TextRenderer) {
         let dir = crate::wallpapers::expand(&self.folder)
             .or_else(|| crate::wallpapers::pictures("Pictures"));
@@ -343,9 +331,8 @@ impl Preview {
     }
 }
 
-/// The next picture for Photos: `order`'s from `files` after `current`, as full screen picks,
-/// with `decode` skipping a file that does not decode (eight tries at most). `roll` gives each try
-/// its dice.
+/// `order`'s next after `current`, skipping a file that `decode` refuses (eight tries at most).
+/// `roll` gives each try its dice.
 pub fn pick_photo(
     files: &[PathBuf],
     order: &Mutex<Shuffle>,

@@ -1,6 +1,3 @@
-//! A paired device's Properties sheet. Apply renames the device and sets
-//! whether it is trusted.
-
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::raster::{Canvas, Rect};
@@ -60,10 +57,8 @@ pub struct PropsSheet {
     /// The `answer` of the last change BlueZ answered for this device: a snapshot read before
     /// it keeps `sent`.
     answered: u64,
-    /// A change sent from the sheet waits on BlueZ: Apply and OK stay greyed.
     busy: bool,
-    /// OK, Cancel or the close box came while a change waited: the sheet closes once BlueZ
-    /// answers every change, and stays if one fails.
+    /// The sheet closes once BlueZ answers every change, and stays if one fails.
     pub leaving: bool,
 }
 
@@ -139,9 +134,8 @@ impl PropsSheet {
         self.name_dirty() || self.trusted_dirty()
     }
 
-    /// Takes a new device snapshot, read once BlueZ had answered `answered` commands. Each field
-    /// resyncs on its own: one with an unapplied edit, or a sent value BlueZ has not answered or
-    /// answered after this read began, stays. The name field is rewritten only when its name
+    /// Read once BlueZ had answered `answered` commands. A field with an unapplied edit, or a sent
+    /// value not answered before this read began, stays. The name is rewritten only when it
     /// changed, so its caret and text survive other updates.
     pub fn refresh(&mut self, d: &Device, answered: u64) {
         let name_dirty = self.name_dirty();
@@ -199,7 +193,6 @@ impl PropsSheet {
         self.sync();
     }
 
-    /// BlueZ answered a change for this device as its `answer`th command.
     pub fn answered(&mut self, answer: u64) {
         self.answered = answer;
     }
@@ -209,8 +202,7 @@ impl PropsSheet {
         self.sync();
     }
 
-    /// BlueZ refused `cmd`, a change sent from the sheet: its field's value is an edit of the
-    /// device's again, so Apply sends it anew.
+    /// The refused value is an edit again, so Apply sends it anew.
     pub fn refused(&mut self, cmd: &bz::Cmd) {
         match cmd {
             bz::Cmd::SetAlias { .. } => self.sent.alias = None,
@@ -236,7 +228,7 @@ impl PropsSheet {
         }
     }
 
-    /// The change to send, recorded as sent (name trimmed, so a trailing space is not pending forever).
+    /// Trims the name, so a trailing space is not pending forever.
     fn commit(&mut self) -> Change {
         let c = self.change();
         self.sent.alias = c.alias.clone().or(self.sent.alias.take());
@@ -320,7 +312,6 @@ mod tests {
         PropsSheet::new(&cans(), Canvas::new(32, 32))
     }
 
-    /// The sheet fits its text under every interface and text size.
     #[test]
     fn the_sheet_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

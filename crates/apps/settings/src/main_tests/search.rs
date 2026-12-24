@@ -93,7 +93,7 @@ fn enter_on_a_found_page_row_goes_into_the_page_and_presses_no_ok() {
     assert_eq!(holders(&a), SIDE_LIST, "the page's first stop is its list");
 }
 
-/// Pages earlier in the list hold the word too (Shortcuts holds "mouse", Appearance "taskbar").
+/// Shortcuts holds "mouse" and Appearance "taskbar".
 #[test]
 fn enter_opens_the_page_the_query_names_over_earlier_rows() {
     for (query, page) in [("mouse", Page::Mouse), ("taskbar", Page::Taskbar)] {
@@ -294,8 +294,8 @@ fn enter_on_a_greyed_found_control_leaves_the_keyboard_on_the_list() {
     assert_eq!(holders(&a), [false, false, true, false]);
 }
 
-/// A query that matches nothing leaves the page list no row: Tab runs between the field and the
-/// open page, its side list first where the list is the page's first stop.
+/// Tab runs between the field and the open page, whose side list comes first where it is the page's
+/// first stop.
 #[test]
 fn tab_passes_over_a_page_list_that_matches_nothing() {
     let pages = [

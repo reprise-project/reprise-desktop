@@ -1,5 +1,5 @@
-//! Colors > Edit Colors... and a double-click on a well: the Color dialog on the first or second
-//! colour, whose OK sets that colour and the well it came from.
+//! The Color dialog on the first or second colour, whose OK sets that colour and the well it came
+//! from.
 
 use super::*;
 use reprisekit::controls::colordlg::Outcome;
@@ -13,8 +13,7 @@ pub struct Target {
 }
 
 impl Paint {
-    /// The dialog on the first colour (the second with `secondary`); `well` is the colour box's
-    /// well it changes too, else the well holding that colour, if one does.
+    /// `well` is the colour box's well OK changes too, else the well holding that colour, if any.
     pub(crate) fn open_colors(&mut self, secondary: bool, well: Option<usize>) {
         let px = if secondary {
             self.doc.secondary

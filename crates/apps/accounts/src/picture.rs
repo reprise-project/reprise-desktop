@@ -1,6 +1,4 @@
-//! Account pictures: loading one for the list and the sheet, cutting a
-//! picture file to a centred square, and saving the chosen one as the PNG
-//! AccountsService copies in.
+//! Account pictures: loaded for the list and the sheet, saved as the PNG AccountsService copies in.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +11,6 @@ use reprisekit::tr;
 
 use crate::acct::User;
 
-/// Files bigger than this are not taken as pictures.
 const MAX_BYTES: u64 = 16 << 20;
 /// The longest side a file is decoded at before it is cut.
 const DECODE_MAX: u32 = 1024;
@@ -24,8 +21,7 @@ pub enum Source {
     File(PathBuf),
 }
 
-/// The centred square of `c`, its shorter side long, laid over white so
-/// a transparent picture saves opaque.
+/// Laid over white, so a transparent picture saves opaque.
 pub fn square(c: &Canvas) -> Canvas {
     let side = c.width.min(c.height);
     let r = Rect::new(
@@ -61,8 +57,8 @@ pub fn load(src: &Source, px: u32) -> Option<Canvas> {
     }
 }
 
-/// `src` saved at [`userpic::SAVED_PX`] as a PNG in the runtime folder,
-/// for AccountsService to copy. Each save gets a file of its own, which [`crate::acct::apply`] deletes.
+/// A PNG in the runtime folder for AccountsService to copy. Each save gets a file of its own, which
+/// [`crate::acct::apply`] deletes.
 pub fn save(src: &Source) -> Result<PathBuf, String> {
     let c = load(src, userpic::SAVED_PX).ok_or_else(|| tr!("accounts-not-readable-picture"))?;
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -78,10 +74,8 @@ pub fn save(src: &Source) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// The picture a user's list row and sheet show: your `~/.face` first, as
-/// the Start panel reads it, then AccountsService's file, else in Blue the
-/// account's stock picture (as the Start panel, lock and login screen show it
-/// there) and in Classic and Glass the silhouette.
+/// Your `~/.face` first, as the Start panel reads it, then AccountsService's file, else the stock
+/// picture in Blue and the silhouette in Classic and Glass.
 pub fn of_user(u: &User, interface: Interface, px: u32) -> Canvas {
     match file_of(u) {
         Some(c) => square(&c).resample_box(px, px),

@@ -1,16 +1,13 @@
 //! Welcome: [`reprisekit::controls::welcome`]'s pages, each pick written through Settings' model
 //! and the account picture set as User Accounts sets it.
 //! `--first-login` (its autostart entry) shows them only while `repriseconf::welcome` says so.
-//! config.toml, the state file and the links' desktop entries lie under home, which may be a
-//! network mount that stopped answering: they are read and written on a worker. Past its wait a
-//! first-login start stays hidden until the flag's read lands, the pages open on the default
-//! picks until config.toml's read lands, a pick shows on the pages and is written once home
-//! answers, and the links start nothing until the entries land. The account's picture is read
-//! and set on the worker too; a browsed picture is read on the loop, as User Accounts reads it,
-//! since the dialog has just listed it. What Import would find is read on a worker of its own, as a
-//! picture on a dead mount would hold the home worker's writes and Welcome's end; Import is offered
-//! once that read lands. The background's thumbnails and monitor are drawn on
-//! threads of their own.
+//!
+//! Home may be a network mount that stopped answering, so its files are read and written on a
+//! worker. Past [`HOME_WAIT`] the loop goes on: a first-login start stays hidden, the pages open on
+//! the default picks, a pick is written once home answers, and the links start nothing. What Import
+//! finds is read on a worker of its own: a picture on a dead mount would hold the home worker's
+//! writes and Welcome's end. A browsed picture is read on the loop, as the dialog has just listed
+//! it.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -115,7 +112,6 @@ enum BrowseFor {
 /// Whether the first login's flag was set, once its read lands.
 type Flag = Arc<Mutex<Option<bool>>>;
 
-/// What a `--first-login` start found of the flag.
 enum Login {
     Show,
     Skip,
@@ -123,7 +119,6 @@ enum Login {
     Waiting(Flag),
 }
 
-/// The link to Import from Another Desktop.
 const IMPORT: &str = "import";
 
 /// The last page's buttons and the desktop entries they start; a button shows only while its
@@ -176,7 +171,6 @@ struct WelcomeApp {
     importing: bool,
     /// Built at the first event, with the window's text renderer.
     welcome: Option<Welcome>,
-    /// The box telling why a pick was not written.
     error: NoticeBox,
     /// The renderer and forms theme the box is sized with: `children` has no `Ctx`.
     dialog: Option<(Rc<TextRenderer>, Theme)>,
@@ -204,7 +198,6 @@ struct WelcomeApp {
     browse: Option<(BrowseFor, FileDlg)>,
     browse_host: Host,
     primed: bool,
-    /// The account's own picture was asked for, once the picture page first shows.
     face_asked: bool,
     /// A picture was picked or browsed, so the account's own landing late stays behind it.
     face_picked: bool,
@@ -224,7 +217,6 @@ struct WelcomeApp {
     /// The background list holds `wallpaper_paths`, `row_icons` and `thumbs` as they are: a
     /// pick of a listed row leaves its rows alone.
     listed: bool,
-    /// What the thumbnails drawn or being drawn are for.
     thumbs_for: Option<ThumbsFor>,
     /// The monitor's last picture, and the file being drawn or decoded for it.
     monitor: Option<settings::MonitorPicture>,
@@ -359,7 +351,6 @@ impl WelcomeApp {
         self.follow_background(ctx);
     }
 
-    /// Shows what the import program wrote into the config file.
     fn read_imported(&mut self, ctx: &Ctx) {
         if let Some(Some(text)) = self.read_config(|| None)
             && text != self.text
@@ -368,8 +359,6 @@ impl WelcomeApp {
         }
     }
 
-    /// Looks up the links' desktop entries with `find` on `home`; past [`HOME_WAIT`] they land
-    /// on a wake.
     fn find_entries(&mut self, find: fn(&str) -> Option<AppEntry>) {
         let ids: Vec<_> = (links().into_iter())
             .map(|(link, desktop)| (link.id, desktop))
@@ -387,8 +376,7 @@ impl WelcomeApp {
         }
     }
 
-    /// Asks `find` for a desktop with settings to import ([`settings::importable`]) on `finder`;
-    /// past [`HOME_WAIT`] it lands on a wake.
+    /// Asks `find` for a desktop with settings to import ([`settings::importable`]).
     fn find_import(&mut self, find: fn(&Path) -> Option<&'static str>) {
         let config = self.config.clone();
         let late = self.late.clone();
@@ -424,8 +412,6 @@ impl WelcomeApp {
             .collect()
     }
 
-    /// On a wake: the flag, the config file, a pick's write and the entries that landed past the
-    /// wait; a closing Welcome ends once `home` is done.
     fn woke(&mut self, ctx: &Ctx) -> Reply {
         // Asked first: a job lands its answer before it counts as done, so an idle `home` has
         // nothing left to land after the take.
@@ -516,7 +502,6 @@ impl WelcomeApp {
         Reply::redraw()
     }
 
-    /// Quits once `home` is done; until then the window is hidden.
     fn close(&mut self) -> Reply {
         self.browse = None;
         if self.home.idle() {
@@ -531,9 +516,8 @@ impl WelcomeApp {
         Reply::none()
     }
 
-    /// The pages, laid out again first when the text size moved or a schedule turned the session,
-    /// and fitted to the client: in one the work area holds short the body scrolls between the
-    /// header and the buttons ([`formscroll`]).
+    /// The pages, laid out again when the text size moved or a schedule turned the session, and
+    /// fitted to the client ([`formscroll`]).
     fn welcome(&mut self, ctx: &Ctx) -> &mut Welcome {
         let forms = ctx.forms();
         let dark = repriseapp::session_dark();
@@ -629,9 +613,7 @@ impl WelcomeApp {
         reply
     }
 
-    /// A page entered from `was`: the picture page asks for the account's picture the first
-    /// time, and the background page fills its list and monitor, asking for the Pictures
-    /// folder's pictures the first time.
+    /// After a turn from page `was`: a page's slow reads start the first time it shows.
     fn follow_page(&mut self, was: Page, ctx: &Ctx) {
         let Some(page) = self.welcome.as_ref().map(|w| w.page).filter(|p| *p != was) else {
             return;
@@ -654,8 +636,6 @@ impl WelcomeApp {
         self.follow_background(ctx);
     }
 
-    /// The background list's row icons at its icon size and the screen's scale, loaded again
-    /// when either moved.
     fn load_row_icons(&mut self, ctx: &mut Ctx) {
         let px = listbox::icon_px(&ctx.forms().controls());
         let at = (px, ctx.icons.scale());
@@ -667,7 +647,6 @@ impl WelcomeApp {
         }
     }
 
-    /// Reads the account's picture on `home`; past [`HOME_WAIT`] it lands on a wake.
     fn ask_face(&mut self, ctx: &Ctx) {
         let interface = self.wanted.interface;
         let late = self.late.clone();
@@ -678,7 +657,6 @@ impl WelcomeApp {
         }
     }
 
-    /// The account's picture as the system has it, unless one was picked since.
     fn took_face(&mut self, face: Option<OwnFace>, ctx: &Ctx) {
         if self.face_picked {
             return;
@@ -692,8 +670,6 @@ impl WelcomeApp {
         self.welcome(ctx).set_face(face, &forms);
     }
 
-    /// Makes `src` the account's picture on `home`; past [`HOME_WAIT`] the answer lands on a
-    /// wake.
     fn set_picture(&mut self, src: accounts::Source) {
         let late = self.late.clone();
         let set = move || accounts::set(&src);
@@ -731,7 +707,6 @@ impl WelcomeApp {
         }
     }
 
-    /// [`Self::fill_background`] on the pages.
     fn follow_background(&mut self, ctx: &Ctx) {
         if let Some(mut w) = self.welcome.take() {
             self.fill_background(&mut w, ctx);
@@ -739,11 +714,9 @@ impl WelcomeApp {
         }
     }
 
-    /// While the background page shows: its list and monitor for the picks as the window's
-    /// screen wears them, with the built-ins' thumbnails and the monitor's picture drawn off the
-    /// loop when missing. Called when the page is entered or laid out again, the picks, the
-    /// file's text or the listed pictures move, or a drawing lands. The list is filled again
-    /// only when its rows moved or its picked row is not the shown wallpaper.
+    /// Fills the background page's list and monitor. Called when the page is entered or laid out
+    /// again, the picks, the file's text or the listed pictures move, or a drawing lands; the list
+    /// is filled again only when its rows moved or its picked row is not the shown wallpaper.
     fn fill_background(&mut self, w: &mut Welcome, ctx: &Ctx) {
         if w.page != Page::Background {
             return;
@@ -790,9 +763,8 @@ impl WelcomeApp {
         }
     }
 
-    /// Asks for the thumbnails of the background list's pictures in view that have none, through
-    /// the shared thumbnail cache; asks for rows that left the view are forgotten. Runs before
-    /// each draw.
+    /// Asks the shared cache for the missing thumbnails of the pictures in view, before each draw;
+    /// asks for rows that left the view are forgotten.
     fn ask_picture_thumbs(&mut self, ctx: &Ctx) {
         let (Some(((_, scale), _)), Some(w)) = (&self.row_icons, &self.welcome) else {
             return;
@@ -826,8 +798,7 @@ impl WelcomeApp {
         t.follow_thumbnailers();
     }
 
-    /// The pictures' thumbnails that arrived, made row icons for the list's next fill. Returns
-    /// whether any arrived.
+    /// Takes the thumbnails that arrived for the list's next fill. Whether any did.
     fn take_picture_thumbs(&mut self) -> bool {
         let (Some(t), Some(((px, scale), _))) = (self.picture_thumbs.as_mut(), &self.row_icons)
         else {
@@ -894,8 +865,6 @@ impl WelcomeApp {
         Reply::redraw_all()
     }
 
-    /// Browse... on the picture page picked `path`: it shows and becomes the account's, or the
-    /// box says it is no picture.
     fn browsed_picture(&mut self, path: PathBuf, ctx: &Ctx) {
         let Some(face) = accounts::load_file(&path, FACE_PX) else {
             self.failed(accounts::not_a_picture(&path));
@@ -907,8 +876,6 @@ impl WelcomeApp {
         self.set_picture(accounts::Source::File(path));
     }
 
-    /// Browse... on the background page picked `path`: it joins the list and is picked, or the
-    /// box says why not.
     fn browsed_wallpaper(&mut self, path: PathBuf, ctx: &Ctx) {
         if let Some(why) = settings::refusal(&path) {
             self.failed(why);
@@ -922,10 +889,8 @@ impl WelcomeApp {
         self.picked(ctx);
     }
 
-    /// Write the pages' unwritten picks into the config file on `home` and show the sample of
-    /// what it now says. Past [`HOME_WAIT`] the sample shows the picks and the write's answer
-    /// lands on a wake; behind a write still out only the last pick waits, and it carries every
-    /// unwritten pick.
+    /// Writes the unwritten picks on `home`. Past [`HOME_WAIT`] the sample shows the picks; behind
+    /// a write still out only the last pick waits, and it carries every unwritten pick.
     fn picked(&mut self, ctx: &Ctx) {
         let picks = self.welcome(ctx).picks.clone();
         self.touched = self.touched.and_moved(&self.wanted, &picks);
@@ -1234,7 +1199,7 @@ fn first_login(home: &Worker, state: PathBuf) -> Login {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
+/// `args` are the command line after the program's name.
 pub fn main(args: Vec<OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let home = home();
@@ -1736,7 +1701,6 @@ mod tests {
             .flatten()
     }
 
-    /// Wakes `app` after each job `woke` signals until `done` says so.
     fn wake_until(
         app: &mut WelcomeApp,
         woke: &Receiver<()>,

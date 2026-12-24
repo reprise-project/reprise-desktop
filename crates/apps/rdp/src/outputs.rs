@@ -58,7 +58,6 @@ fn is_output(interface: &str) -> bool {
     interface == wl_output::WlOutput::interface().name
 }
 
-/// The outputs there now.
 struct Outputs {
     names: Names,
     changes: watch::Sender<Option<Names>>,

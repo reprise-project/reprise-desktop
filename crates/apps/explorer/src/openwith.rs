@@ -10,7 +10,7 @@ use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use std::path::Path;
 
-/// The chooser's rows' icons at `px`, stand-ins noted in `waits` while one decodes off the loop.
+/// Stand-ins are noted in `waits` while an icon decodes off the loop.
 pub fn chooser_row_icons(
     ow: &OpenWith,
     icons: &mut IconCache,

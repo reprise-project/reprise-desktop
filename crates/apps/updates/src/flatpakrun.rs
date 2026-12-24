@@ -1,6 +1,5 @@
-//! The install sheet's Flatpak jobs. `flatpak -y` lets polkit refuse without asking for a
-//! password, so `flatpak` runs on a terminal of its own and its questions are answered here:
-//! yes to the job itself, and to a new source only when it is the one the sheet named.
+//! The install sheet's Flatpak jobs. `flatpak -y` lets polkit refuse without asking for a password,
+//! so `flatpak` runs on a terminal of its own and its questions are answered here.
 
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -22,7 +21,6 @@ pub enum Stop {
     Failed(String),
 }
 
-/// What a running job reports.
 pub struct Watch<'a> {
     /// The id of the operation running and the fraction of the whole job done.
     pub step: &'a mut dyn FnMut(&str, f64),
@@ -31,8 +29,7 @@ pub struct Watch<'a> {
     pub sized: &'a mut dyn FnMut(u64),
 }
 
-/// Run `flatpak ARGS`, an install or uninstall without `-y`. `source` is the address of the one
-/// source it may add for a runtime.
+/// Without `-y`. `source` is the address of the one source it may add for a runtime.
 pub fn run(args: &[&str], source: Option<&str>, watch: Watch<'_>) -> Result<(), Stop> {
     run_command(command(args), source, ASK_IDLE, watch)
 }
@@ -41,8 +38,8 @@ pub fn run(args: &[&str], source: Option<&str>, watch: Watch<'_>) -> Result<(), 
 /// never meets it: flatpak has written nothing after its last answered question then.
 const ASK_IDLE: Duration = Duration::from_secs(30);
 
-/// `flatpak ARGS`, writing plain lines in English. On a terminal it writes `?` for the no-break
-/// space in a size and the `…` of a progress line unless the locale's charset has them.
+/// On a terminal flatpak writes `?` for the no-break space in a size and the `…` of a progress line
+/// unless the locale's charset has them.
 fn command(args: &[&str]) -> Command {
     let mut cmd = Command::new("flatpak");
     cmd.args(args)
@@ -113,8 +110,7 @@ fn raw(slave: &OwnedFd) -> std::io::Result<()> {
     }
 }
 
-/// Follow flatpak on `tty` to its end and answer it; the reason when it asked for something the
-/// sheet did not name.
+/// Answers flatpak to its end; the reason when it asked for something the sheet did not name.
 fn converse(
     mut tty: File,
     source: Option<&str>,
@@ -179,7 +175,7 @@ fn converse(
     }
 }
 
-/// Whether `tty` has something to read, or has ended, within `wait`.
+/// Whether `tty` can be read, or has ended, within `wait`.
 fn readable(tty: &File, wait: Duration) -> bool {
     let mut p = libc::pollfd {
         fd: tty.as_raw_fd(),
@@ -192,7 +188,6 @@ fn readable(tty: &File, wait: Duration) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Ask {
-    /// Go on with the job.
     Go,
     /// Which of several sources: the first, the one with the highest priority.
     First,
@@ -221,7 +216,7 @@ impl Asks {
         }
     }
 
-    /// The question `tail`, the unfinished last line, asks.
+    /// `tail` is the unfinished last line.
     fn question(&mut self, tail: &str) -> Option<Ask> {
         if !tail.ends_with("]: ") && !matches!(tail, "User: " | "Password: ") {
             return None;
@@ -260,11 +255,9 @@ pub enum Unready {
     Failed(String),
 }
 
-/// What [`run`] takes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Ready {
     pub args: Vec<String>,
-    /// The runtime's source.
     pub source: Option<String>,
 }
 
@@ -282,18 +275,15 @@ impl RefInstall {
         }
     }
 
-    /// The app's id.
     pub fn app_id(&self) -> &str {
         &self.app.id
     }
 
-    /// The sheet has named `host`.
     pub fn tell(&mut self, host: &str) {
         self.told.insert(host.into());
     }
 
-    /// Write the files Flatpak reads to install into `at`, with `fetch` reading a web address.
-    /// `sources` are the names and addresses of the ones `at` already has.
+    /// `fetch` reads a web address. `sources` are the names and addresses `at` already has.
     pub fn prepare(
         &self,
         at: Installation,
@@ -342,9 +332,8 @@ impl RefInstall {
 const FLATHUB_HOST: &str = "dl.flathub.org";
 const FLATHUB: &str = "https://dl.flathub.org/repo";
 
-/// The name Flatpak gives the source it adds, which it takes from the file's name: the `host`'s,
-/// numbered when a source at another address than `url` has it. Only Flathub's own stable
-/// repository is `flathub`, not another one on its host.
+/// Flatpak names a source after its file: the `host`'s, numbered when a source at another address
+/// has that name. Only Flathub's own stable repository is `flathub`.
 fn remote_name(host: &str, url: &str, sources: &[(String, String)]) -> String {
     let flathub = url.trim_end_matches('/') == FLATHUB;
     let base = match flathub {
@@ -367,11 +356,9 @@ fn remote_name(host: &str, url: &str, sources: &[(String, String)]) -> String {
     }
 }
 
-/// The most [`fetch`] reads.
 const FETCH_MAX: u64 = 1 << 20;
 
-/// curl's arguments for [`fetch`]: no `.curlrc` (`-q` first), `url` taken as written rather than
-/// as a glob, so it is one request that `--max-time` bounds.
+/// No `.curlrc` (`-q` first) and no glob, so it is one request that `--max-time` bounds.
 fn curl_args(url: &str) -> Vec<&str> {
     let mut args = vec!["-q", "--globoff", "--fail", "--silent", "--show-error"];
     args.extend(["--location", "--max-redirs", "5"]);
@@ -381,8 +368,7 @@ fn curl_args(url: &str) -> Vec<&str> {
     args
 }
 
-/// The text at `url`, at most [`FETCH_MAX`], over https all the way. `started` gets the process
-/// to interrupt.
+/// At most [`FETCH_MAX`], over https all the way. `started` gets the process to interrupt.
 pub fn fetch(url: &str, started: &mut dyn FnMut(Pidfd)) -> Result<String, String> {
     let mut cmd = Command::new("curl");
     cmd.args(curl_args(url));

@@ -249,7 +249,6 @@ impl Switch {
         self.order.get(self.at).copied()
     }
 
-    /// Every backend of the order failed.
     #[cfg(test)]
     pub fn fell_back(&self) -> bool {
         !self.order.is_empty() && self.using().is_none()
@@ -362,7 +361,6 @@ mod tests {
         .unwrap()
     }
 
-    /// A grey `size` frame with `damage`.
     fn frame(size: (u32, u32), damage: Vec<Rect>) -> Frame {
         let data = vec![0x80; (size.0 * size.1 * 4) as usize];
         Frame::detached(data, size, damage)

@@ -1,5 +1,3 @@
-//! The file operations' tests: the pure planning bits, and the window's operations over a real temporary folder.
-
 use super::*;
 use crate::commands::Command;
 use crate::dialogs::Dialog;

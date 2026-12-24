@@ -1,8 +1,5 @@
-//! The Add Window Rule and Edit Window Rule dialog: which windows the rule matches (a program's app
-//! id, picked from the open windows or typed, and an optional title), then what it sets. A ticked
-//! row sets its key and an unticked one leaves it out; OK greys while the app id is empty. Screen
-//! offers each running output by connector and by the monitor on it, and the rule's own when it
-//! is not one of them.
+//! The Add Window Rule and Edit Window Rule dialog. A ticked row sets its key and an unticked one
+//! leaves it out; OK greys while the app id is empty.
 
 use repriseapp::heads::Head;
 use repriseconf::displays::{Monitor, monitor_ids};
@@ -22,7 +19,6 @@ const MARGIN: i32 = 12;
 const GX: i32 = MARGIN + 10;
 const FIELD_X: i32 = GX + 104;
 const FIELD_W: i32 = W - MARGIN - 10 - FIELD_X;
-/// The second up-down of the Size and Position rows.
 const SECOND_X: i32 = FIELD_X + 112;
 const MATCH_Y: i32 = 8;
 const SETS_Y: i32 = MATCH_Y + 134 + LINE_H;
@@ -50,12 +46,10 @@ pub const ON_TOP: &str = "wr_on_top";
 pub const STICKY: &str = "wr_sticky";
 pub const TAB_GROUP: &str = "wr_tab_group";
 
-/// The From a window combo's first row, standing for no pick.
 fn no_window() -> String {
     tr!("ruledlg-pick-one-to-fill-in-its")
 }
 
-/// Each value row's check box and the fields it lights.
 const TICKED: [(&str, &[&str]); 4] = [
     (SIZE, &[WIDTH, "wr_wide", HEIGHT, "wr_high"]),
     (POSITION, &[LEFT, "wr_from_left", TOP, "wr_from_top"]),
@@ -74,17 +68,16 @@ pub enum Outcome {
 pub struct RuleDialog {
     pub form: Form,
     pub title: String,
-    /// The rule it was opened on: the keys the dialog does not show come back from it.
+    /// Keeps the keys the dialog does not show.
     was: Rule,
-    /// The app id of each open window, in the combo's order after [`no_window`].
+    /// App ids, in the combo's order after [`no_window`].
     windows: Vec<String>,
-    /// The Screen combo's rows, as `output` values.
+    /// As `output` values.
     outputs: Vec<String>,
 }
 
-/// The Screen values for `heads`: each connector, then the monitor id Always Open Here writes for
-/// the monitor on it when that is not the connector. Ids are told apart among the enabled heads,
-/// the ones the compositor lays out.
+/// Each connector, then the monitor id Always Open Here writes where that is not the connector. The
+/// compositor lays out the enabled heads alone, so ids are told apart among those.
 pub fn screens(heads: &[Head]) -> Vec<String> {
     let enabled: Vec<&Head> = heads.iter().filter(|h| h.enabled).collect();
     let monitors: Vec<Monitor> = (enabled.iter())
@@ -108,8 +101,7 @@ pub fn screens(heads: &[Head]) -> Vec<String> {
 }
 
 impl RuleDialog {
-    /// The dialog over `rule`, or for a new rule when `None`; `outputs` are the Screen values
-    /// ([`screens`]).
+    /// `None` for a new rule; `outputs` are the Screen values ([`screens`]).
     pub fn new(rule: Option<&Rule>, mut outputs: Vec<String>) -> RuleDialog {
         let (title, r) = match rule {
             Some(r) => (tr!("ruledlg-edit-window-rule"), r.clone()),
@@ -265,8 +257,7 @@ impl RuleDialog {
         d
     }
 
-    /// Offer `windows`, the open windows as (app id, title), in the From a window combo, each
-    /// once as its title and app id; greyed while there are none.
+    /// `windows` as (app id, title); each shows once, and the combo greys while there are none.
     pub fn offer_windows(&mut self, windows: Vec<(String, String)>) {
         let mut seen: Vec<(String, String)> = Vec::new();
         for w in windows {
@@ -317,14 +308,13 @@ impl RuleDialog {
         }
     }
 
-    /// A rule needs a program to match.
     pub fn valid(&self) -> bool {
         !self.form.edit_text(APP_ID).trim().is_empty()
     }
 
-    /// The rule the dialog shows. An unticked Always on top or On every desktop leaves its key out,
-    /// unless the rule held it false. An Always Open Here rule changed here is no longer the
-    /// window menu's, so the menu neither replaces nor removes it.
+    /// An unticked Always on top or On every desktop leaves its key out, unless the rule held it
+    /// false. An Always Open Here rule changed here is no longer the window menu's, so the menu
+    /// neither replaces nor removes it.
     pub fn value(&self) -> Rule {
         let f = &self.form;
         let on = |id| f.checked(id) == Some(true);
@@ -359,7 +349,6 @@ impl RuleDialog {
         rule
     }
 
-    /// Light each ticked row's fields, and OK while the rule is [`valid`](Self::valid).
     fn sync(&mut self) {
         for (check, fields) in TICKED {
             let on = self.form.checked(check) == Some(true);

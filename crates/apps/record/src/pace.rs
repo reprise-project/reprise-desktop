@@ -21,9 +21,8 @@ pub enum Want {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pace {
-    /// Code the frame at this pts.
     Code(i64),
-    /// Keep the frame for a later [`Pacer::tick`]; a newer one replaces it.
+    /// For a later [`Pacer::tick`]; a newer frame replaces it.
     Hold,
 }
 
@@ -45,12 +44,10 @@ impl Pacer {
         }
     }
 
-    /// Forget what was coded, for a movie starting over at time 0.
     pub fn restart(&mut self) {
         self.last = None;
     }
 
-    /// A frame that came at `at_ms`.
     pub fn frame(&mut self, at_ms: i64) -> Pace {
         let Some((_, slot)) = self.last else {
             self.last = Some((at_ms, 0));
@@ -87,8 +84,8 @@ impl Pacer {
         Some(pts)
     }
 
-    /// Where a movie stopped at `now_ms` ends: the last slot on a fixed grid, else now, at least
-    /// the next slot.
+    /// When a movie stopped at `now_ms` ends: a fixed grid's last slot, else at least the next
+    /// slot.
     pub fn end(&self, now_ms: i64) -> i64 {
         match self.last {
             None => now_ms,
@@ -136,7 +133,6 @@ impl Pacer {
     }
 }
 
-/// Slot `k`'s distance from the grid's origin.
 fn offset(k: u64, hz: u32) -> i64 {
     ((k * 1000 + u64::from(hz) / 2) / u64::from(hz)) as i64
 }

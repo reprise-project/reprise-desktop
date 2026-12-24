@@ -1,5 +1,4 @@
-//! The Thunderbolt page: boltd's devices with Authorize and Forget, which act at once rather than
-//! through Apply.
+//! The Thunderbolt page; Authorize and Forget act at once rather than through Apply.
 
 use super::{Area, X, button};
 use reprisebus::bolt::{Device, Found, Status};
@@ -15,7 +14,6 @@ pub const TB_FORGET: &str = "thunderbolt_forget";
 const TB_NOTE: &str = "thunderbolt_note";
 const TB_STATUS: &str = "thunderbolt_status";
 
-/// The list's rows at [`Area::MIN`]; it takes all the page's extra height.
 const ROWS: i32 = 12;
 
 pub fn no_bolt() -> String {
@@ -33,8 +31,7 @@ fn list_rect(a: Area) -> Rect {
     Rect::new(X, y, a.w, ROWS * listbox::ROW_H + 4 + a.dh)
 }
 
-/// The page before boltd is read: a greyed Loading... row and both buttons greyed until
-/// [`show_thunderbolt`].
+/// The page before boltd is read; [`show_thunderbolt`] fills it in.
 pub fn thunderbolt(a: Area) -> Form {
     let list = list_rect(a);
     let y = list.bottom() + 8;
@@ -79,7 +76,6 @@ pub fn thunderbolt(a: Area) -> Form {
     page
 }
 
-/// A row's dimmed second text: how the device stands now, and whether boltd authorizes it itself.
 pub fn detail(d: &Device) -> String {
     let now = match d.status {
         Status::Connected => &tr!("pages-thunderbolt-waiting-for-authorization"),
@@ -100,14 +96,13 @@ pub fn detail(d: &Device) -> String {
     }
 }
 
-/// Whether Authorize applies to `d`: anything but a device boltd already authorizes itself.
+/// Not for a device boltd already authorizes itself.
 pub fn can_authorize(d: &Device) -> bool {
     !d.auto || d.waiting()
 }
 
-/// Show what boltd knows (None: it can't be reached), keeping the picked device picked by its
-/// uid, the buttons greyed while `busy` carries out a change. `shown` is what the list showed
-/// before, when that was not `found`.
+/// `found` is None when boltd can't be reached; `shown` is what the list showed before, when that
+/// was not `found`. The pick stays on its device.
 pub fn show_thunderbolt(page: &mut Form, found: Option<&Found>, shown: Option<&Found>, busy: bool) {
     let devices = found.map_or(&[][..], |f| &f.devices[..]);
     let shown = shown.map_or(devices, |f| &f.devices[..]);
@@ -138,7 +133,6 @@ pub fn show_thunderbolt(page: &mut Form, found: Option<&Found>, shown: Option<&F
     page.set_text(TB_STATUS, &status);
 }
 
-/// The device picked in the list, if the list shows `devices`.
 pub fn selected<'a>(page: &Form, devices: &'a [Device]) -> Option<&'a Device> {
     let Some(Control::ListBox { list, .. }) = page.item(TB_LIST).map(|i| &i.control) else {
         return None;

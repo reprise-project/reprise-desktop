@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use crate::why;
 
-/// Runs `program`, `stdin` written to its standard input; the error is what it says on stderr.
+/// The error is what the program says on stderr.
 pub fn run(program: &str, args: &[&str], stdin: Option<&str>) -> Result<(), String> {
     let told = |e: std::io::Error| format!("{program}: {}", why(&e));
     let mut child = Command::new(program)

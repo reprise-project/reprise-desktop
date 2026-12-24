@@ -1,11 +1,8 @@
 //! Which WireGuard keys a request asks for, ported from NetworkManager's need-secrets for the
-//! `wireguard` setting.
-//!
-//! A key is wanted when its value isn't a WireGuard key or its flags are NOT_SAVED, unless its
-//! flags are NOT_REQUIRED (a peer without `preshared-key-flags` is NOT_REQUIRED). A peer whose
-//! public key isn't a key is skipped. NetworkManager never sends REQUEST_NEW for `wireguard`, so
-//! the flag counts for nothing here. A request that may ask the user and wants nothing asks the
-//! private key and every preshared key left to an agent. NOT_REQUIRED is never asked.
+//! `wireguard` setting. NetworkManager never sends REQUEST_NEW for it, so the flag counts for
+//! nothing here. A peer without `preshared-key-flags` is NOT_REQUIRED, which is never asked. A
+//! request that may ask the user and wants nothing asks the private key and every preshared key
+//! left to an agent.
 
 use reprise_network::rules;
 
@@ -18,20 +15,18 @@ pub const PEERS: &str = "peers";
 pub const PRIVATE: &str = "private-key";
 pub const PRIVATE_FLAGS: &str = "private-key-flags";
 
-/// The most keys one box asks for; a request wanting more is handed on.
+/// A request wanting more is handed on.
 pub const FIELDS_MAX: usize = rules::BOX_KEYS_MAX;
 
-/// A WireGuard key the box asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Field {
     Private,
-    /// The preshared key of the peer with this public key.
+    /// Of the peer with this public key.
     Preshared(String),
 }
 
 impl Field {
-    /// The key the keyring names the secret by: `private-key`, or
-    /// `peers.<public key>.preshared-key`, NetworkManager's name for it.
+    /// The keyring's name: `private-key`, or NetworkManager's `peers.<public key>.preshared-key`.
     pub fn key(&self) -> String {
         match self {
             Field::Private => PRIVATE.to_owned(),
@@ -40,12 +35,11 @@ impl Field {
     }
 }
 
-/// The public key of the peer whose preshared key the keyring names `key`.
 pub fn peer_of(key: &str) -> Option<&str> {
     key.strip_prefix("peers.")?.strip_suffix(".preshared-key")
 }
 
-/// Whether NetworkManager takes `key` as a WireGuard key: 32 bytes in base64.
+/// 32 bytes in base64.
 pub fn valid(key: &str) -> bool {
     rules::wireguard_key(key).is_some()
 }
@@ -65,8 +59,7 @@ fn peer_text<'a>(peer: &'a Group, key: &str) -> &'a str {
     }
 }
 
-/// Each field `s` defines with its flags: the private key, then each peer with a valid public
-/// key, in order.
+/// With its flags: the private key, then each peer with a valid public key, in order.
 pub fn fields(s: &Settings) -> Vec<(Field, u32)> {
     let private = (Field::Private, s.uint(SETTING, PRIVATE_FLAGS));
     let peers = peers(s).iter().filter_map(|peer| {
@@ -80,7 +73,6 @@ pub fn fields(s: &Settings) -> Vec<(Field, u32)> {
     std::iter::once(private).chain(peers).collect()
 }
 
-/// The value `s` carries for `field`, or "".
 fn value<'a>(s: &'a Settings, field: &Field) -> &'a str {
     match field {
         Field::Private => s.text(SETTING, PRIVATE),
@@ -91,8 +83,7 @@ fn value<'a>(s: &'a Settings, field: &Field) -> &'a str {
     }
 }
 
-/// Each valid preshared key `setting` of `s` holds for a peer with a valid public key, by keyring
-/// name ([`Field::key`]).
+/// Valid ones of peers with a valid public key, by keyring name ([`Field::key`]).
 pub fn preshared(s: &Settings, setting: &str) -> Vec<(String, Zeroizing<String>)> {
     let Some(Value::Peers(peers)) = s.get(setting, PEERS) else {
         return Vec::new();
@@ -109,7 +100,6 @@ pub fn preshared(s: &Settings, setting: &str) -> Vec<(String, Zeroizing<String>)
         .collect()
 }
 
-/// The keys a `GetSecrets` for `wireguard` with `flags` wants; None when it wants none.
 pub fn wanted(s: &Settings, flags: u32) -> Option<Vec<Field>> {
     let all = fields(s);
     let asked = |field: &Field, f: u32| {
@@ -147,8 +137,7 @@ mod tests {
         Value::Secret(Zeroizing::new(v.to_owned()))
     }
 
-    /// A profile with a private key under `flags`, and peers of a public key, a preshared key and
-    /// its flags (None: no flags key).
+    /// A peer is its public key, preshared key and flags; None writes no flags key.
     fn profile(
         private: Option<&str>,
         flags: u32,

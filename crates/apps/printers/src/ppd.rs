@@ -44,11 +44,9 @@ const EPSILON: f64 = 5.0;
 /// (draft, normal, high), as libcups builds them from `*APPrinterPreset`.
 type Presets = [[Vec<(String, String)>; 3]; 2];
 
-/// `ppd` with the Default lines of the IPP options in `defaults` (media,
-/// sides, print-color-mode, print-quality and their values) set to the
-/// choices they map to, and the options that found a choice. Colour and
-/// quality also mark every option of the preset they pick, over the grey
-/// switch and quality option. Every other byte stays as it was.
+/// `ppd` with the Default lines the IPP `defaults` map to, and the options that found a choice.
+/// Colour and quality also mark every option of the preset they pick. Every other byte stays as it
+/// was.
 pub fn with_defaults(ppd: &[u8], defaults: &[(String, String)]) -> (Vec<u8>, Vec<String>) {
     let p = Parsed::new(ppd);
     let mut marks: Vec<(&str, &str)> = Vec::new();
@@ -119,9 +117,8 @@ pub fn with_defaults(ppd: &[u8], defaults: &[(String, String)]) -> (Vec<u8>, Vec
 }
 
 /// The print-quality (3 draft, 4 normal, 5 high) [`with_defaults`] marks for a colour mode and
-/// quality: the choice of the quality option that the preset it picks sets, the quality's own
-/// or the one it falls back to. `None` when that preset sets none (the quality's own choice
-/// stays marked) or one no print-quality names.
+/// quality: its own, or the one its preset falls back to. `None` when that preset sets none, or one
+/// no print-quality names.
 pub fn preset_quality(ppd: &[u8], color: Option<&str>, quality: &str) -> Option<i32> {
     let p = Parsed::new(ppd);
     let option = p.quality_option()?;
@@ -134,9 +131,8 @@ pub fn preset_quality(ppd: &[u8], color: Option<&str>, quality: &str) -> Option<
         .map(|(q, _)| q)
 }
 
-/// The print-color-mode [`with_defaults`] marks for a colour mode and quality: what the grey
-/// switch choice of the preset it picks sets, which is colour when a grey pair falls back to a
-/// colour preset. `None` when that preset leaves the grey switch alone.
+/// The print-color-mode [`with_defaults`] marks: colour when a grey pair falls back to a colour
+/// preset, `None` when the preset leaves the grey switch alone.
 pub fn preset_color(
     ppd: &[u8],
     color: Option<&str>,
@@ -166,7 +162,6 @@ fn mark<'a>(marks: &mut Vec<(&'a str, &'a str)>, m: (&'a str, &'a str)) {
     marks.push(m);
 }
 
-/// The lines of `ppd`, each with its line ending.
 fn lines(ppd: &[u8]) -> impl Iterator<Item = &[u8]> {
     ppd.split_inclusive(|&b| b == b'\n')
 }
@@ -363,7 +358,6 @@ impl Parsed {
         Some((option, choice))
     }
 
-    /// The first of [`QUALITY_OPTIONS`] the PPD has.
     fn quality_option(&self) -> Option<&'static str> {
         QUALITY_OPTIONS
             .into_iter()

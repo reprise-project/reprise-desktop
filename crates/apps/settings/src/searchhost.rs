@@ -1,6 +1,4 @@
-//! The search field over the page list: a query shows the pages and link rows it matches and, under
-//! the nav row, opens the best page found as it is typed. Enter opens the best row, a press any found
-//! row, and a page so opened focuses the control the query named.
+//! The search field over the page list. A page opened from it focuses the control the query named.
 
 use crate::SettingsApp;
 use crate::registry::{self, Page};
@@ -14,9 +12,8 @@ use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::pagelist::{Filter, Pick};
 use std::sync::OnceLock;
 
-/// The list's filter for `query` and each page's hit, in `Page::all()` order, with no hit on the
-/// `absent` pages; `None` for a blank query. A query no other page finds may still name a shortcut
-/// action, which finds Shortcuts.
+/// Each page's hit in `Page::all()` order, none on the `absent` pages; `None` for a blank query. A
+/// query no other page finds may still name a shortcut action, which finds Shortcuts.
 pub(crate) fn find(query: &str, absent: &[Page]) -> Option<(Filter, Vec<Option<Hit>>)> {
     if query.trim().is_empty() {
         return None;
@@ -36,8 +33,7 @@ pub(crate) fn find(query: &str, absent: &[Page]) -> Option<(Filter, Vec<Option<H
     Some((filter, hits))
 }
 
-/// Whether one shortcut action's plain name holds every word of `query` ("brightness up",
-/// "mute"), as its row's text does, so Enter can land on that row.
+/// Matched as the row's text is ("brightness up", "mute"), so Enter can land on that row.
 fn names_an_action(query: &str) -> bool {
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
@@ -48,14 +44,14 @@ fn names_an_action(query: &str) -> bool {
     names.iter().any(|name| all_words(query, &[name]))
 }
 
-/// The page whose hit ranks best ([`Hit::rank`]), the first in `Page::all()` order among equals.
+/// The first in `Page::all()` order among equals.
 fn best(hits: &[Option<Hit>]) -> Option<usize> {
     let ranked = hits.iter().enumerate();
     let ranked = ranked.filter_map(|(i, hit)| Some((hit.as_ref()?.rank(), i)));
     ranked.min().map(|(_, i)| i)
 }
 
-/// The row Enter in the field lands on: the [`best`] page, or a `live` link whose hit ranks better.
+/// The [`best`] page, or a `live` link whose hit ranks better.
 fn best_row(query: &str, hits: &[Option<Hit>], live: impl Fn(usize) -> bool) -> Option<Pick> {
     let page = best(hits).and_then(|i| Some((hits[i]?.rank(), Pick::Page(i))));
     let link = links().enumerate().filter(|(k, _)| live(*k));
@@ -68,7 +64,7 @@ fn best_row(query: &str, hits: &[Option<Hit>], live: impl Fn(usize) -> bool) -> 
     }
 }
 
-/// `filter` with `absent` hidden as well; `None` while it hides nothing.
+/// `None` while it hides nothing.
 fn without(filter: Option<Filter>, absent: &[Page]) -> Option<Filter> {
     if absent.is_empty() {
         return filter;
@@ -84,11 +80,9 @@ fn without(filter: Option<Filter>, absent: &[Page]) -> Option<Filter> {
 }
 
 impl SettingsApp {
-    /// Filter the page list by `query`, leaving out the pages this machine lacks. New rows bring
-    /// the open page's row into view, and under the nav row first open the [`best`] page found, the
-    /// keyboard staying in the field, or with no page found the page the search began on; the
-    /// same rows again leave the list where it is scrolled. Enter in the field lands on the
-    /// [`best_row`].
+    /// Under the nav row this also opens the [`best`] page, or with no page found the one the
+    /// search began on; the keyboard stays in the field. The same rows again leave the list where
+    /// it is scrolled.
     pub(crate) fn search(&mut self, query: &str) -> Reply {
         let found = find(query, &self.absent);
         let filter = without(found.as_ref().map(|(f, _)| f.clone()), &self.absent);
@@ -119,11 +113,9 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// Call after Enter in the field or a press on a found row opened a page: the control the
-    /// query named takes the keyboard, on the Login Manager page where the login manager moved it,
-    /// unless it is missing or greyed and the list keeps it. A
-    /// query naming no control picks the first row of the page's side list whose text holds
-    /// every word of it ("volume" the Volume up shortcut), and the side list takes the keyboard.
+    /// The control the query named takes the keyboard, on the Login Manager page where the login
+    /// manager moved it; while it is missing or greyed the list keeps it. A query naming no control
+    /// picks the first side list row holding every word of it ("volume": Volume up).
     pub(crate) fn search_opened(&mut self, cm: &ControlMetrics) {
         let Some(hit) = self
             .search_hits
@@ -170,9 +162,8 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// At a draw after [`SettingsApp::pick_found_row`], with the opened page laid out at the
-    /// window's size: the side list scrolls its picked row into view, and the page as little as it
-    /// takes to show that row.
+    /// Runs at a draw, once the opened page is laid out at the window's size. The page scrolls as
+    /// little as it takes to show the picked row.
     pub(crate) fn show_found_row(&mut self, ctx: &Ctx) {
         if !std::mem::take(&mut self.found_row_due) {
             return;

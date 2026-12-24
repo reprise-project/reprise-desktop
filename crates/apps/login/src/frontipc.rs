@@ -47,7 +47,7 @@ struct Link {
 }
 
 impl Front {
-    /// Queues `event` for the linked front; a front whose queue is full is dropped.
+    /// A front whose queue is full is dropped.
     pub fn send(&mut self, event: &FrontEvent) {
         let Some(link) = &self.link else {
             return log::debug!("no front is linked for {event:?}");
@@ -62,7 +62,6 @@ impl Front {
         }
     }
 
-    /// The socket and hand-over of `conn`'s `Ready`, if one is held.
     pub fn take(&mut self, conn: u64) -> Option<Held> {
         self.ready.remove(&conn)
     }
@@ -159,7 +158,6 @@ async fn link(
     }
 }
 
-/// Feeds the front's frames to `input` until it closes the link or breaks a rule.
 async fn read(
     stream: &UnixStream,
     input: &mpsc::Sender<Input>,
@@ -189,7 +187,6 @@ async fn read(
     }
 }
 
-/// The address `fd`'s TCP socket is connected to, if it is one.
 fn connected_to(fd: OwnedFd) -> (OwnedFd, Option<SocketAddr>) {
     let stream = std::net::TcpStream::from(fd);
     let peer = stream.peer_addr().ok();
@@ -200,7 +197,7 @@ fn broken(e: FrameError) -> io::Error {
     io::Error::other(ipc::error_kind(&e))
 }
 
-/// The input for one frame. Only `Ready` carries a socket, which it must.
+/// Only `Ready` carries a socket, which it must.
 fn admit(body: &[u8], fd: Option<OwnedFd>, front: &RefCell<Front>) -> io::Result<Input> {
     let request: FrontRequest = frame::decode(body).map_err(broken)?;
     match (request, fd) {
@@ -289,7 +286,6 @@ mod tests {
         }
     }
 
-    /// Whether the peer closes `stream` within `WAIT`.
     async fn closed(stream: &mut UnixStream) -> bool {
         let mut buf = [0u8; 256];
         loop {

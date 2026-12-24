@@ -82,8 +82,6 @@ fn a_symlink_to_a_folder_lists_as_a_file_and_opens_the_folder() {
     assert_eq!(ex.place, Place::Folder(target));
 }
 
-/// Opening a symlinked folder resolves its target on a listing thread: while that read is held
-/// the window stays put, and the target opens on the wake that takes the answer.
 #[test]
 fn a_symlinked_folders_target_is_resolved_off_the_loop() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -176,8 +174,6 @@ fn one_selected_shortcut_shows_its_location_in_the_status_bar() {
     assert_eq!(status(&mut ex, &["b link", "c etc"]), "2 objects selected");
 }
 
-/// A shortcut's status text, once read, is kept for that shortcut: refreshing the chrome while it
-/// stays selected reads nothing again.
 #[test]
 fn a_shortcuts_status_is_read_once_while_it_stays_selected() {
     let dir = tempfile::tempdir().expect("a temp dir");

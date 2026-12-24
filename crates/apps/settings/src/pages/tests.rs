@@ -48,8 +48,7 @@ fn with(s: &Settings) -> PropSheet {
     )
 }
 
-/// A bound control sits on one page at most under each interface, and on one
-/// under some interface: none lost in a move or rebuild, none built twice.
+/// At most one page under each interface, and one under some interface.
 #[test]
 fn every_bind_names_a_control_on_exactly_one_page() {
     let mut sheets = ["classic", "blue", "glass"].map(under).to_vec();
@@ -72,10 +71,7 @@ fn every_bind_names_a_control_on_exactly_one_page() {
     }
 }
 
-/// Every page's text fits its rects under each interface, in Tahoma and in DejaVu Sans, the
-/// default family's second face, at each text size, Remote Desktop also as the login manager
-/// lays it out, Login Manager naming another display manager and the reduce motion notes
-/// showing. Buttons do not widen, so each button's label must fit with room for the focus rect.
+/// Buttons do not widen, so each button's label must also leave room for the focus rect.
 #[test]
 fn every_page_fits_its_text_under_every_interface() {
     let pages = |i: reprisekit::interface::Interface| {
@@ -140,8 +136,7 @@ fn every_page_fits_its_text_under_every_interface() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// The Display page beside a second display, with its sensor note, then with its scale warning
-/// (200% leaves the 1920 x 1080 panel 960 x 540).
+/// At 200% the 1920 x 1080 panel is 960 x 540, which shows the scale warning.
 fn display_notes() -> Vec<(String, Form)> {
     use crate::displaypage::{self, Display, test_head};
     let mut d = Display::with_heads(vec![test_head("eDP-1"), test_head("DP-1")]);
@@ -157,7 +152,6 @@ fn display_notes() -> Vec<(String, Form)> {
     ]
 }
 
-/// The dialogs the pages open fit their text too, with long layout, variant and program names.
 #[test]
 fn every_dialog_fits_its_text_under_every_interface() {
     let reg = reprisefs::xkb::parse(
@@ -252,7 +246,6 @@ fn every_dialog_fits_its_text_under_every_interface() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// Checks one [`row_pins`] per state in `states` against `tests/pins/<name>.txt`.
 #[track_caller]
 fn check_rows(name: &str, states: &[&str], rows: &[[u64; 3]]) {
     assert_eq!(states.len(), rows.len(), "{name}: one state per row");
@@ -269,41 +262,36 @@ fn check_rows(name: &str, states: &[&str], rows: &[[u64; 3]]) {
     pin(name, &got);
 }
 
-/// [`reprisekit::pins::check_file`] on `tests/pins/<name>.txt`.
 #[track_caller]
 fn pin(name: &str, got: &[(String, u64)]) {
     let dir = reprisekit::crate_dir!().join("tests/pins");
     reprisekit::pins::check_file(&dir.join(format!("{name}.txt")), got);
 }
 
-/// A hash of `row` of `form` drawn in each of Classic, Blue and Glass, with the test fonts.
+/// In Classic, Blue and Glass.
 fn row_pins(form: &form::Form, row: Rect) -> [u64; 3] {
     row_pins_at(form, row, 1)
 }
 
-/// [`row_pins`] at output scale `scale`.
 fn row_pins_at(form: &form::Form, row: Rect, scale: i32) -> [u64; 3] {
     row_crops(form, row, scale).map(|c| reprisekit::pins::fnv(&c))
 }
 
-/// [`row_pins`] of `page` on `sheet`, `row` in the coordinates the page was built in.
+/// `row` is in the coordinates the page was built in.
 fn sheet_row_pins(sheet: &PropSheet, page: Page, row: Rect) -> [u64; 3] {
     row_pins(&sheet.pages[page.index()], on_sheet(sheet, row))
 }
 
-/// [`sheet_row_pins`] of the group `id` on `page`, cropped to the rect the page lays it out at.
 fn group_pins(sheet: &PropSheet, page: Page, id: &str) -> [u64; 3] {
     sheet_row_pins(sheet, page, rect(sheet, page, id))
 }
 
-/// `row`, in the coordinates a page was built in, where `sheet` draws it.
 fn on_sheet(sheet: &PropSheet, row: Rect) -> Rect {
     let (dx, dy) = sheet.page_offset();
     Rect::new(row.x + dx, row.y + dy, row.width, row.height)
 }
 
-/// `row` of `form` drawn in each of Classic, Blue and Glass at output scale `scale`, with the
-/// test fonts.
+/// In Classic, Blue and Glass, with the test fonts.
 fn row_crops(form: &form::Form, row: Rect, scale: i32) -> [Canvas; 3] {
     use reprisekit::interface::Interface;
     reprisekit::pins::fonts();
@@ -328,8 +316,6 @@ fn row_crops(form: &form::Form, row: Rect, scale: i32) -> [Canvas; 3] {
     })
 }
 
-/// A group pinned off a sheet draws its frame within 3 px of both edges of the crop in every
-/// look.
 #[test]
 fn sheet_group_pins_hold_the_whole_group() {
     let sheet = built();
@@ -369,7 +355,6 @@ fn capture_other() -> Settings {
     }
 }
 
-/// The sheet for `s` with its Screen Capture page shown after `probe`.
 fn capture_probed(s: &Settings, probe: &crate::capturepage::ProbeState) -> PropSheet {
     let mut sheet = with(s);
     crate::capturepage::show_probe(&mut sheet.pages[Page::ScreenCapture.index()], s, probe);
@@ -445,8 +430,6 @@ fn rows(s: &PropSheet, page: Page, id: &str) -> (Vec<String>, usize) {
     }
 }
 
-/// The lists the host draws over the Startup, Keyboard and Privacy pages move with
-/// their pages: right of the sheet's list, inside the page, flush with the buttons under them.
 #[test]
 fn the_side_lists_move_with_their_pages() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -475,7 +458,6 @@ fn the_side_lists_move_with_their_pages() {
     );
 }
 
-/// A window shorter than the sheet cuts off the pages' free foot before anything else.
 #[test]
 fn a_window_shorter_than_the_sheet_takes_the_foot_first() {
     let s = built();
@@ -532,11 +514,8 @@ fn first_ink(c: &Canvas, r: Rect) -> Option<i32> {
     (r.x..r.right()).find(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) & 0xFF < 0xA0))
 }
 
-/// The text under a check box or radio starts at that choice's label column in
-/// every look: the shortcuts note, the indented rows on Virtual Desktops and the
-/// Night Light times row under "At fixed times". That row takes the check
-/// box's column, so under Classic and Blue, whose radio label sits a pixel left
-/// of a check box's, it starts a pixel right of the radio's.
+/// A radio's label sits a pixel left of a check box's under Classic and Blue, so the Night Light
+/// times, on the check box's column, start a pixel right of the radio's.
 #[test]
 fn lines_under_a_choice_start_at_its_label_in_every_look() {
     reprisekit::pins::fonts();
@@ -587,8 +566,6 @@ fn lines_under_a_choice_start_at_its_label_in_every_look() {
     }
 }
 
-/// A long note holds its text as one line and wraps it to its own width: on the widest page it
-/// draws in the rows its whole text needs there, and on the smallest it fits its rect.
 #[test]
 fn a_long_note_wraps_to_the_width_of_its_page() {
     use reprisekit::classic::widgets::LINE_H;
@@ -653,8 +630,7 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
     }
 }
 
-/// Note `lines` wrapped through the form's dialog font `text` to `r`'s width at `px` as the form
-/// draws them, which must fit `r`'s rows.
+/// Panics when the wrapped text takes more rows than `r` holds.
 fn wrapped(text: &TextRenderer, lines: &[String], r: Rect, px: u32) -> Vec<String> {
     let wrapped: Vec<String> = reprisekit::text::wrap(text, &lines.join(" "), r.width, px)
         .into_iter()
@@ -670,7 +646,7 @@ fn wrapped(text: &TextRenderer, lines: &[String], r: Rect, px: u32) -> Vec<Strin
     wrapped
 }
 
-/// Page `p` at `a` with its key note filled from `binds`: Search, Screen Capture or Magnifier.
+/// For the pages with a key note alone: Search, Screen Capture and Magnifier.
 fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
     let src = registry::Sources {
         icon_themes: &[],
@@ -704,8 +680,6 @@ fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
     form
 }
 
-/// On a wide page the Search, Screen Capture and Magnifier key notes take only the rows they
-/// draw: their group ends that much sooner and what follows moves up.
 #[test]
 fn a_key_note_on_a_wide_page_gives_back_the_rows_it_does_not_draw() {
     use reprisekit::classic::widgets::LINE_H;
@@ -764,9 +738,6 @@ fn a_key_note_on_a_wide_page_gives_back_the_rows_it_does_not_draw() {
     }
 }
 
-/// In every look, the Search, Screen Capture and Magnifier key notes draw their whole sentence
-/// wherever it fits their rows at the page's width, on fewer rows on a wide page, and their
-/// shorter wording where long keys make it too long.
 #[test]
 fn a_key_note_keeps_its_long_sentence_where_it_fits_its_page() {
     use reprisekit::interface::Interface;
@@ -863,7 +834,7 @@ fn rect(sheet: &PropSheet, page: Page, id: &str) -> Rect {
     Rect::new(r.x - dx, r.y - dy, r.width, r.height)
 }
 
-/// `page`'s Tab stops from its first down, short of the sheet's buttons.
+/// Without the sheet's buttons.
 fn tab_order(s: &mut PropSheet, page: Page) -> Vec<&'static str> {
     let form = &mut s.pages[page.index()];
     let mut order = Vec::new();
@@ -884,8 +855,7 @@ fn tab_order(s: &mut PropSheet, page: Page) -> Vec<&'static str> {
     order
 }
 
-/// The page's inside ends 38 px over the sheet's foot, and a control built past that is cut: the
-/// page doesn't scroll to it.
+/// A control past the page's end is cut: the page doesn't scroll to it.
 #[test]
 fn every_pages_controls_end_inside_the_page_in_every_interface() {
     let end = CLIENT.1 - 38;
@@ -904,9 +874,7 @@ fn every_pages_controls_end_inside_the_page_in_every_interface() {
     assert!(past.is_empty(), "{past:#?}");
 }
 
-/// Each pair of `page`'s Tab stops in a row reads in order: left to right when they share a
-/// row, else down the page, at 100% and in the grown layout at 125%. Background's two columns are
-/// pinned by their own test.
+/// Left to right in a row, else down the page. Background's two columns have their own test.
 #[test]
 fn every_page_tabs_in_reading_order_in_every_interface() {
     use reprisekit::interface::Interface;
@@ -968,7 +936,6 @@ fn inside_page(sheet: &PropSheet, page: Page) {
     }
 }
 
-/// A label's text, one entry per line.
 fn lines(s: &PropSheet, page: Page, id: &str) -> Vec<String> {
     match &s.pages[page.index()]
         .item(id)
@@ -982,8 +949,7 @@ fn lines(s: &PropSheet, page: Page, id: &str) -> Vec<String> {
     }
 }
 
-/// An up-down whose value has a unit has a `_units` label starting within 8 px right of it on
-/// its text row, as placed (indents under a check box included).
+/// The `_units` label starts within 8 px right of the up-down, on its text row.
 #[test]
 fn every_spin_shows_its_unit() {
     use reprisekit::interface::Interface;
@@ -1040,7 +1006,6 @@ fn enabled_on(s: &PropSheet, page: Page, id: &str) -> bool {
     enabled(&s.pages[page.index()], id)
 }
 
-/// Whether `id` on `f` is lit; panics for a control with no greyed state.
 fn enabled(f: &Form, id: &str) -> bool {
     match &f.item(id).unwrap_or_else(|| panic!("{id}")).control {
         Control::Check { enabled, .. }
@@ -1122,8 +1087,8 @@ fn values_go_in_and_come_back_out() {
 
 #[test]
 fn only_the_control_that_changed_is_read_back() {
-    // Past the idle up-down's maximum: the control has to clamp it to show it at
-    // all, but that clamp must not reach `Settings` and be written over a key the user never touched.
+    // The up-down shows this clamped, but the clamp must not reach `Settings`: the user never
+    // touched the key.
     let want = Settings {
         lock_after: 99_999_999,
         ..Settings::default()
@@ -1137,7 +1102,7 @@ fn only_the_control_that_changed_is_read_back() {
         "an untouched field keeps what the file said"
     );
 
-    // Naming it is the user having worked it, and then the clamp is what they see and what gets written.
+    // Naming the control stands for the user working it, so the clamped value is written.
     read_one(&sheet, "lock_after", &mut got);
     assert_eq!(got.lock_after, 1440 * 60);
 }
@@ -1385,8 +1350,8 @@ fn keys_on(s: &PropSheet, p: Page) -> Vec<String> {
     names(&keys_of(&s.pages[p.index()]))
 }
 
-/// Under Glass, the focusable control `id` is built on `to`, listed in its search terms, and
-/// focusing it there lands on it; an unbound one (a button) is also checked off `from`.
+/// Under Glass, `id` is built on `to`, listed in its search terms, and search focuses it there. An
+/// unbound one (a button) is also checked off `from`.
 fn assert_moved(id: &str, from: Page, to: Page) {
     let mut s = under("glass");
     assert!(
@@ -1511,8 +1476,7 @@ fn the_remote_desktop_page_says_how_clients_sign_in() {
     );
 }
 
-/// Every key the field table reads is on a page under one interface or another, so Restore
-/// Defaults reaches it.
+/// Restore Defaults reaches only the keys on a page.
 #[test]
 fn every_key_the_sheet_writes_is_on_a_page() {
     let mut seen = Vec::new();

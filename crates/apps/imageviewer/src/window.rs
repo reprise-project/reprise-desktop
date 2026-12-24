@@ -12,9 +12,8 @@ use std::hash::{Hash, Hasher};
 
 /// The status bar's panels after the name: position in the folder, dimensions, file size, zoom.
 const PANELS: [i32; 4] = [80, 110, 80, 60];
-/// The client size a window opens at.
 pub(crate) const OPENING: (i32, i32) = (720, 540);
-/// The smallest client while the crop's bar is up: it shows whole with some of the picture under it.
+/// The smallest client while the crop's bar is up, so some of the picture shows under it.
 pub(crate) const CROP_MIN: (i32, i32) = (240, 280);
 
 impl Viewer {
@@ -33,7 +32,6 @@ impl Viewer {
             .reaching(ctx.menu_within())
     }
 
-    /// The menu bar shows: out of full screen, while [`repriseapp::cmdbar::menu_shown`] shows it.
     pub(crate) fn menu_shown(&self, ctx: &Ctx) -> bool {
         !self.full && repriseapp::cmdbar::menu_shown(&ctx.theme, &self.bar, self.menu_kept)
     }
@@ -45,8 +43,6 @@ impl Viewer {
         }
     }
 
-    /// The picture's box: the client under the toolbar or the command bar and over the status bar
-    /// and the strip, all of it full screen.
     pub(crate) fn box_rect(&self, ctx: &Ctx) -> Rect {
         let c = self.client(ctx);
         if self.full {
@@ -74,8 +70,8 @@ impl Viewer {
         }
     }
 
-    /// The client size that shows the picture the window launched on at 100%, once, while the
-    /// window is at its own size; the host holds it inside the screen's work area. Never smaller.
+    /// The client size that shows the launch picture at 100%: once, while the window is at its own
+    /// size, and never smaller. The host holds it inside the screen's work area.
     pub(crate) fn grown(&mut self, ctx: &Ctx) -> Option<(i32, i32)> {
         if self.grow != Grow::Due {
             return None;
@@ -120,7 +116,7 @@ impl Viewer {
         self.view.zoom_step(up, at, &lay);
     }
 
-    /// Ask the worker for the scaled copy a zoom under 100% shows, once per picture, turn and size.
+    /// For a zoom under 100%, once per picture, turn and size.
     fn want_render(&mut self, lay: &Layout) {
         let Some(p) = &self.picture else {
             return;
@@ -148,8 +144,7 @@ impl Viewer {
         (picturebar::ground(&ctx.theme.paint())).unwrap_or(ctx.theme.colors.window)
     }
 
-    /// The picture's source for the layout `lay`: its frame, and the worker's scaled copy when it
-    /// is for this picture, turn and size.
+    /// With the worker's scaled copy when it is for this picture, turn and size.
     fn source(&self, lay: &Layout) -> Option<Source<'_>> {
         let p = self.picture.as_ref()?;
         let key = RenderKey {
@@ -182,9 +177,7 @@ impl Viewer {
         self.draw_caption(c, &lay, (origin.x, origin.y), ctx);
     }
 
-    /// What [`Viewer::draw_box_pixels`] draws from, hashed: the picture and frame, whether the
-    /// worker's copy of it is in, where it sits and on what ground, and the crop's frame or the
-    /// caption on it.
+    /// Everything [`Viewer::draw_box_pixels`] draws from, hashed.
     pub(crate) fn box_pixels_key(&self, ctx: &Ctx) -> u64 {
         let lay = self.view_layout(ctx);
         let src = self.source(&lay);
@@ -276,8 +269,7 @@ impl Viewer {
         }
     }
 
-    /// What the status bar's first panel says ahead of a Title: the file's name, or what there is
-    /// to say instead.
+    /// The file's name, or what there is to say instead.
     fn status_name(&self) -> String {
         match (&self.saving, &self.note) {
             (Some(_), _) => tr!("saving"),
@@ -289,8 +281,7 @@ impl Viewer {
         }
     }
 
-    /// The status bar's texts: name and Title (or a write running, or a note), "n of m",
-    /// and for a picture that shows its dimensions, file size and zoom.
+    /// Name and Title, position in the folder, dimensions, file size, zoom.
     pub(crate) fn status_texts(&self, ctx: &Ctx) -> [String; 5] {
         let name = self.status_name();
         let title = (self.picture.as_ref())
@@ -318,9 +309,8 @@ impl Viewer {
         ]
     }
 
-    /// The status bar and its rect. While the name would be cut, the panels after it narrow to
-    /// their text, empty ones go, and then the last ones go until the name fits or stands alone. A
-    /// Title takes no room from them.
+    /// While the name would be cut, the panels after it narrow to their text, empty ones go, then
+    /// the last ones go until it fits. A Title takes no room from them.
     pub(crate) fn status(&self, ctx: &Ctx) -> Option<(StatusBar, Rect)> {
         if !self.status_bar || self.full {
             return None;

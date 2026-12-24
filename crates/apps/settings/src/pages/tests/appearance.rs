@@ -405,7 +405,6 @@ fn the_glass_rows_show_under_glass_only() {
             .iter()
             .all(|id| s.pages[p.index()].item(id).is_some())
     );
-    // The interface moves: the page is rebuilt for Blue, the focus staying on the combo.
     s.pages[p.index()].focus_id("interface");
     pick(&mut s, &mut got, p, "interface", 1);
     assert_eq!(got.interface, "blue");
@@ -677,8 +676,6 @@ fn the_start_button_glow_trackbar_writes_orb_glow() {
     }
 }
 
-/// The sample follows the glass colour, intensity and transparency: its look
-/// is the pending `[glass]`'s style, and a redraw shows the new colour.
 #[test]
 fn the_sample_follows_the_glass_settings() {
     use reprisekit::glass;
@@ -974,7 +971,6 @@ fn the_extensions_combo_writes_hide_extensions_and_stays_live_without_the_files(
     );
 }
 
-/// The Color button shows the desktop colour the interface and scheme give until one is picked, and follows a scheme picked meanwhile.
 #[test]
 fn the_colour_button_shows_the_desktop_the_look_gives() {
     let colour = |s: &PropSheet| match &s.pages[Page::Background.index()]
@@ -1157,8 +1153,6 @@ fn the_fonts_and_icons_page_geometry() {
     inside_page(&s, p);
 }
 
-/// Each interface's default family shows whole in the Family box at every text size, in each
-/// face the interface's layouts are drawn for, also in a window cut short.
 #[test]
 fn the_default_family_shows_whole_in_the_family_box() {
     let s = built();
@@ -1534,8 +1528,6 @@ fn automatic_toolkits_are_the_first_rows() {
     );
 }
 
-/// "Reprise (follows the look)" is each toolkit combo's second row and reads
-/// back as "reprise"; the Qt one is greyed without qt6ct or qt5ct.
 #[test]
 fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     let want = Settings {
@@ -1564,9 +1556,6 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     assert_eq!(qt_row(false), (reprise_toolkit_row(), true));
 }
 
-/// A column wide enough sets the Subpixels and Contrast choices beside the check box, and the
-/// groups below stand where they stood without them. A narrower column, or a check box label wider
-/// than its room, puts them on a row of their own.
 #[test]
 fn a_wide_fonts_and_icons_page_puts_subpixels_and_contrast_beside_smoothing_while_they_fit() {
     let placed = |f: &Form, id| {
@@ -1867,9 +1856,8 @@ fn two_monitors(model: &str) -> Vec<backgroundpage::Monitor> {
         .collect()
 }
 
-/// The Use for row with two monitors: all of them picked, the second picked, everywhere with
-/// four desktops too, and the second of two with a long make and model, cut before its
-/// connector.
+/// All monitors picked, the second, everywhere with four desktops, and a long make and model cut
+/// before its connector.
 #[test]
 fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
     use crate::backgroundpage::{USE_FOR, follow, follow_use_for, page};
@@ -2053,7 +2041,7 @@ fn glass_picks_a_high_contrast_scheme_and_greys_the_glass_rows() {
     assert_eq!(appearancepage::glass(&brick).contrast, None);
 }
 
-/// The Appearance page's Tab stops from Interface down, short of the sheet's buttons.
+/// From Interface down, without the sheet's buttons.
 fn appearance_tab_order(s: &mut PropSheet) -> Vec<&'static str> {
     let form = &mut s.pages[Page::Appearance.index()];
     form.focus_id("interface");

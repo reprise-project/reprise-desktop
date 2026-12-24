@@ -1,8 +1,6 @@
 use super::*;
 use crate::place::DeviceName;
 
-/// Computer's view and its tree node read the drives scanned at the
-/// last `/proc/mounts` change: neither stats the mounts again.
 #[test]
 fn computer_lists_the_cached_drives() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -231,8 +229,6 @@ fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_rem
     assert!(ex.drives[0].removable, "/dev/sdz1 is marked removable");
 }
 
-/// A UDisks2 that never answers GetManagedObjects: Computer still lists at once, since the
-/// window reads UDisks2 only through `follow_volumes`' thread.
 #[test]
 fn computer_lists_while_udisks_does_not_answer() {
     // A listing that waited on UDisks2 would take this long, so a loaded host stays well inside it.
@@ -326,9 +322,8 @@ fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
     assert!(!ex.drive_mounts.contains(&mount));
 }
 
-/// The places under the Folders tree's Computer node, each but Home (walked to through the
-/// Desktop) and an unmounted volume's device (which mounts instead) checked to be the node the
-/// tree walks to for its place.
+/// Checks that each place but Home (walked to through the Desktop) and an unmounted volume's device
+/// (which mounts instead) is the node the tree walks to for it.
 fn computer_nodes(ex: &Explorer) -> Vec<Place> {
     let at = ex.tree_path_of(&Place::Computer).expect("a Computer node");
     let node = ex.tree.node(&at).expect("the Computer node");
@@ -350,8 +345,6 @@ fn computer_nodes(ex: &Explorer) -> Vec<Place> {
         .collect()
 }
 
-/// A phone plugged in but not mounted has a node under Computer, named as the view names it.
-/// The node has no folder to copy, delete or pin, and opening it mounts the phone.
 #[test]
 fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
     let mut ctx = test_ctx();
@@ -392,8 +385,6 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
     );
 }
 
-/// A phone's node opened once the phone is mounted opens its mount; opened once it is unplugged,
-/// the node goes from Computer's and the tree picks the folder shown again.
 #[test]
 fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
     let gvfs = tempfile::Builder::new()
@@ -448,8 +439,6 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
     );
 }
 
-/// A phone gvfs just mounted opens before gvfs lists its mount: the tree waits under Computer
-/// and never walks Local Disk's folders down to the mount.
 #[test]
 fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
     let gvfs = tempfile::Builder::new()
@@ -478,7 +467,6 @@ fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
     );
 }
 
-/// UDisks reporting a CD in its drive, not mounted, as `/dev/sr0`.
 fn unmounted_cd() -> reprisefs::udisks::Snapshot {
     use reprisefs::udisks::{Disk, Snapshot, Volume};
     Snapshot {
@@ -501,8 +489,6 @@ fn unmounted_cd() -> reprisefs::udisks::Snapshot {
     }
 }
 
-/// The Folders tree's Computer node holds the rows Computer's view lists, with the view's names:
-/// Home, the drives and an unmounted CD, whose node mounts the CD instead of listing its device.
 #[test]
 fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_does() {
     let mut ctx = test_ctx();
@@ -541,8 +527,7 @@ fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_doe
     );
 }
 
-/// A folder's node picked in the tree opens as the view goes there, though the walk to the
-/// folder would reach its other node first.
+/// The walk to the folder would reach its other node first.
 #[test]
 fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
     // A temp dir's default name is hidden, and the tree leaves it out.
@@ -569,9 +554,6 @@ fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
     );
 }
 
-/// The tree focused on an unmounted drive's node, arrowed onto without opening it: the file keys
-/// act on that node, which is no folder, and leave the view's selected file alone; Alt+Enter opens
-/// the drive's sheet.
 #[test]
 fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     use reprisekit::textedit::keysym;
@@ -620,8 +602,6 @@ fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     assert_eq!(ex.place, here);
 }
 
-/// The tree focused on an unmounted drive's node: Ctrl+A and Organize's Select All both select the
-/// files in the view, which takes the keyboard.
 #[test]
 fn select_all_on_an_unmounted_drives_node_selects_in_the_view_by_key_and_by_menu() {
     use crate::commands::Command;
@@ -677,7 +657,6 @@ fn a_drive_not_mounted_among_several_picked_is_named_as_left_out() {
     assert!(text.to_string().starts_with(&want), "{text}");
 }
 
-/// Enter in the tree opens the selected node.
 #[test]
 fn enter_in_the_tree_opens_the_selected_node() {
     use reprisekit::textedit::keysym;
@@ -717,8 +696,7 @@ fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
     assert_eq!(ex.place, mix, "Ctrl+A is no letter");
 }
 
-/// Home picked under Computer stays picked there, though the tree walks to Home through the
-/// Desktop.
+/// The tree walks to Home through the Desktop.
 #[test]
 fn home_picked_under_computer_in_the_tree_stays_picked_there() {
     let home = std::env::var_os("HOME").expect("the test session's HOME");
@@ -927,8 +905,6 @@ fn a_drive_mounting_keeps_a_row_stepped_to_in_the_address_list() {
     assert_eq!(ex.address.text(), stepped);
 }
 
-/// The drive scan stats every mount on a listing thread: on a mount that does not answer the
-/// window keeps the drives it has, and takes the scan on the wake after it lands.
 #[test]
 fn a_drive_scan_that_answers_late_lands_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -985,8 +961,6 @@ fn a_link_to_a_drive_loses_its_mark_once_the_drive_is_mounted() {
     assert!(ex.items[0].is_dir);
 }
 
-/// The opening drive scan runs on a listing thread too: a window opened while a mount does not
-/// answer lists its folder and takes the drives on the wake after the scan lands.
 #[test]
 fn the_opening_drive_scan_that_answers_late_lands_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1161,8 +1135,8 @@ fn a_drive_plugged_and_pulled_while_a_folder_shows_redraws_computers_tree_node()
     );
 }
 
-/// gvfs's folder is its own FUSE mount, which no folder watch sees change, so it is listed again
-/// when a share in it comes or goes. Nothing wakes here, so only that relisting can show it.
+/// gvfs's folder is its own FUSE mount, which no folder watch sees change; nothing wakes here, so
+/// only the relisting can show it.
 #[test]
 fn the_folder_shown_lists_a_share_in_it_as_it_mounts_and_unmounts() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1185,8 +1159,6 @@ fn the_folder_shown_lists_a_share_in_it_as_it_mounts_and_unmounts() {
     assert!(!listed(&ex), "the share's folder is gone once it unmounts");
 }
 
-/// A phone's folder walked to before gvfs listed it as a share leaves no folder node behind under
-/// its parent once it mounts, or once it goes.
 #[test]
 fn a_phones_folder_leaves_no_node_under_its_parent_after_a_mount_or_an_unmount() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1483,7 +1455,6 @@ fn dead_statvfs(at: &Path) -> Option<(u64, u64)> {
     Some((8 << 30, 2 << 30))
 }
 
-/// A mount that does not answer holds neither the listing nor the other drives' space.
 #[test]
 fn a_dead_mount_stays_blank_while_the_other_drives_fill() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1565,11 +1536,6 @@ fn box_text(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> String {
     text
 }
 
-/// F2 on a mounted FAT stick edits its label alone and sets it through UDisks2; a refusal
-/// raises a box in words. Rename is greyed on the system's own drive and on a read-only one,
-/// which F2 says, and on a drive UDisks2 has no tools for. The box opens on the whole label, stops at the file system's
-/// longest, and a longer name or one with a character FAT refuses is refused before UDisks2 is
-/// asked. A stick swapped while the box is up keeps its label.
 #[test]
 fn rename_sets_a_drives_label_through_udisks() {
     use reprisefs::udisks::{Snapshot, Udisks, Volume};
@@ -2101,7 +2067,7 @@ fn stick_snapshot(drive: &str, uuid: &str) -> reprisefs::udisks::Snapshot {
     }
 }
 
-/// A fake UDisks2's state and a client of it; dropping it ends its bus.
+/// Dropping it ends its bus.
 struct StickService {
     state: std::sync::Arc<std::sync::Mutex<StickState>>,
     client: zbus::Connection,
@@ -2109,7 +2075,7 @@ struct StickService {
     _bus: reprisebus::testbus::Bus,
 }
 
-/// The fake holding "Stick"; None without a test bus.
+/// None without a test bus.
 fn stick_service() -> Option<StickService> {
     let bus = reprisebus::testbus::bus()?;
     let state = std::sync::Arc::new(std::sync::Mutex::new(StickState {
@@ -2142,8 +2108,6 @@ fn stick_service() -> Option<StickService> {
     })
 }
 
-/// Eject in the Folders pane takes off the drive the node was noted with, and nothing once
-/// another one sits at its path.
 #[test]
 fn eject_on_a_drives_node_acts_on_the_drive_its_menu_opened_on() {
     use reprisefs::itemmenu::Verb;
@@ -2181,8 +2145,6 @@ fn eject_on_a_drives_node_acts_on_the_drive_its_menu_opened_on() {
     }
 }
 
-/// Eject on the sheet of an unmounted volume powers off the drive of the volume the sheet opened
-/// on, and nothing once another stick sits at the same device path.
 #[test]
 fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
     use crate::props_dialog::tests::drive_sheet;
@@ -2472,8 +2434,6 @@ impl VaultFilesystem {
     }
 }
 
-/// Cancel in Unlock Drive while its unlock waits on the administrator's password leaves the drive
-/// locked and the window where it is, whenever the password is typed after all.
 #[test]
 fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
     use reprisefs::udisks::{Udisks, Volume};

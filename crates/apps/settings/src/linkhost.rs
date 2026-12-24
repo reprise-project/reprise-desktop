@@ -12,15 +12,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The entry `id` names: the first of `dirs` holding the file decides; `None` when that one is
-/// not shown (`NoDisplay`, `Hidden`, `OnlyShowIn`, `NotShowIn`) or does not parse.
+/// The first of `dirs` holding the file decides; None when that one is not shown (`NoDisplay`,
+/// `Hidden`, `OnlyShowIn`, `NotShowIn`) or does not parse.
 pub(crate) fn find(id: &str, dirs: &[PathBuf]) -> Option<AppEntry> {
     let id = DesktopId::from_file_name(id)?;
     let path = find_file_in(dirs, &id)?;
     parse_desktop(&read_desktop_file(&path).ok()?, &id)
 }
 
-/// Start `entry` in its app scope.
 pub(crate) fn launch(entry: &AppEntry, terminal: &str) -> Reply {
     match program_argv(entry, terminal) {
         Ok(argv) => Reply {
@@ -36,7 +35,6 @@ pub(crate) fn launch(entry: &AppEntry, terminal: &str) -> Reply {
     }
 }
 
-/// How [`start`] went.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Start {
     Started,
@@ -46,8 +44,7 @@ pub(crate) enum Start {
     Unread,
 }
 
-/// Start program `id`'s shown entry in its app scope, from a process with no Settings window,
-/// handed this process's own token.
+/// From a process with no Settings window, so it hands on this process's own token.
 pub(crate) fn start(id: &str) -> Start {
     let handoff = reprisebus::instance::Handoff::from_env();
     let (job_id, dirs) = (id.to_string(), dirs());
@@ -56,9 +53,8 @@ pub(crate) fn start(id: &str) -> Start {
     start_in(id, read, terminal, handoff, reprisexdg::worker::WAIT)
 }
 
-/// Reads the entry with `read` and starts it, both on a worker: the read and a look at the
-/// entry's `Path=` folder may block on files under home. Past `wait` the worker is left on them
-/// and the program is not started.
+/// On a worker, as the entry and its `Path=` folder may lie under a home that blocks. Past `wait`
+/// the worker is left on them and the program is not started.
 fn start_in(
     id: &str,
     read: impl FnOnce() -> Option<AppEntry> + Send + 'static,
@@ -99,7 +95,7 @@ fn start_in(
     })
 }
 
-/// Where Settings looks for desktop entries; none under test.
+/// None under test.
 pub(crate) fn dirs() -> Vec<PathBuf> {
     if cfg!(test) {
         Vec::new()
@@ -108,8 +104,8 @@ pub(crate) fn dirs() -> Vec<PathBuf> {
     }
 }
 
-/// Each link row's shown entry, in [`links`] order, whether each of [`PROGRAM_BUTTONS`]'
-/// programs has one, and the shown entry of every program a row, button or search opens.
+/// The shown entries: each link row's in [`links`] order, whether each of [`PROGRAM_BUTTONS`]'
+/// programs has one, and that of every program a row, button or search opens.
 #[derive(Default)]
 pub(crate) struct Links {
     pub(crate) rows: Vec<Option<AppEntry>>,
@@ -118,7 +114,7 @@ pub(crate) struct Links {
 }
 
 impl Links {
-    /// Blocks on the files in `dirs`, which may lie under home.
+    /// Blocks: `dirs` may lie under home.
     fn read(dirs: &[PathBuf]) -> Links {
         let mut ids: Vec<&'static str> = (PROGRAMS.iter().map(|p| p.id))
             .chain(PROGRAM_BUTTONS.iter().map(|(_, program, _)| *program))
@@ -138,7 +134,7 @@ impl Links {
         }
     }
 
-    /// Program `desktop_id`'s shown entry, once the read landed.
+    /// None until the read landed.
     fn program(&self, desktop_id: &str) -> Option<&AppEntry> {
         (self.programs.iter())
             .find(|(id, _)| *id == desktop_id)
@@ -147,8 +143,8 @@ impl Links {
 }
 
 impl SettingsApp {
-    /// Looks up the link rows' and page buttons' entries on the home worker. Past
-    /// [`crate::homeread::HOME_WAIT`] they stay greyed until the read lands.
+    /// On the home worker. Past [`crate::homeread::HOME_WAIT`] they stay greyed until the read
+    /// lands.
     pub(crate) fn find_links(&mut self) {
         let dirs = self.app_dirs.clone();
         if let Some(found) = self.ask_home("links", |l| &l.links, move || Links::read(&dirs)) {
@@ -157,7 +153,6 @@ impl SettingsApp {
         self.show_links();
     }
 
-    /// Grey each link row and page button whose program has no shown entry.
     pub(crate) fn show_links(&mut self) {
         for (i, (button, ..)) in PROGRAM_BUTTONS.iter().enumerate() {
             let shown = self.links.buttons.get(i).copied().unwrap_or(false);
@@ -173,7 +168,7 @@ impl SettingsApp {
         }
     }
 
-    /// Start link row `i`'s program; nothing for a greyed row.
+    /// Does nothing for a greyed row.
     pub(crate) fn open_link(&mut self, i: usize) -> Reply {
         match self.links.rows.get(i) {
             Some(Some(e)) => launch(e, &self.loaded.terminal),
@@ -181,8 +176,7 @@ impl SettingsApp {
         }
     }
 
-    /// Start `desktop_id`'s shown entry with `args` after its command line; nothing when it has
-    /// none, or before [`SettingsApp::find_links`]' read landed.
+    /// Does nothing without a shown entry, or before [`SettingsApp::find_links`]' read landed.
     pub(crate) fn open_program(&mut self, desktop_id: &str, args: &[&str]) -> Reply {
         let Some(e) = self.links.program(desktop_id) else {
             return Reply::none();
@@ -283,7 +277,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(token).unwrap(), "t1");
     }
 
-    /// A copy in the person's folder that hands a file to `xdg-open`, which would run it unasked.
+    /// It hands a file to `xdg-open`, which would run it unasked.
     #[test]
     fn an_entry_that_opens_a_file_starts_nothing_from_a_link_or_a_start() {
         let text = format!("{SHOWN}xdg-open /home/u/a.exe\n");

@@ -25,8 +25,8 @@ pub(crate) struct NodeMenuReads {
 }
 
 impl Explorer {
-    /// The Folders tree, or under a look whose frame runs down under the client the navigation
-    /// pane ([`foldertree::build_nav`]).
+    /// Under the shell layout the navigation pane stands in for the tree
+    /// ([`foldertree::build_nav`]).
     pub fn build_tree(&mut self, ctx: &mut Ctx) {
         // A read for the tree this one replaces would fill whichever node now stands for its place.
         self.filling.clear();
@@ -53,9 +53,8 @@ impl Explorer {
         self.fill_node(vec![0], ctx);
     }
 
-    /// The bookmarks changed: the navigation pane's Favorites lists them again
-    /// ([`foldertree::refill_favorites`]). A selection on a row that went follows the place shown,
-    /// and a pane scrolled past the Favorites keeps its rows in view.
+    /// A selection on a row that went follows the place shown, and a pane scrolled past the
+    /// Favorites keeps its rows in view.
     pub(crate) fn refill_favorites(&mut self, ctx: &mut Ctx) {
         if self.tree.style != treeview::Style::Nav {
             return;
@@ -90,9 +89,8 @@ impl Explorer {
         }
     }
 
-    /// The navigation pane's Favorites (the Desktop, the Downloads folder, then each bookmarked
-    /// folder not already there) and its groups (Home, Computer, Network, the Recycle Bin), named.
-    /// A bookmark's folder is listed whether or not it is there: nothing here stats a mount.
+    /// The navigation pane's Favorites and its groups, named. A bookmark's folder is listed whether
+    /// or not it is there: nothing here stats a mount.
     pub(crate) fn nav_places(&self) -> (foldertree::Named, foldertree::Named) {
         let named = |p: Place| (self.title_of(&p), p);
         let downloads = crate::place::user_dirs()
@@ -120,9 +118,9 @@ impl Explorer {
         (favorites, groups.into_iter().map(named).collect())
     }
 
-    /// Folder `from` is at `to` now: a node read in flight for a place under it would land on no
-    /// node, so the node standing for the new place is read again. The Documents node stays
-    /// ([`foldertree::follow_rename`]), and so does its read.
+    /// A read in flight for a place under `from` would land on no node, so the node standing for
+    /// the new place is read again. The Documents node stays ([`foldertree::follow_rename`]), and
+    /// so does its read.
     pub(crate) fn fills_follow_rename(&mut self, from: &Path, to: &Path, ctx: &mut Ctx) {
         let mut moved = Vec::new();
         self.filling.retain(|f| match f.place.renamed(from, to) {
@@ -169,8 +167,7 @@ impl Explorer {
         }
     }
 
-    /// Hidden Items flipped: every Folders node holding children is read again, parents first, so
-    /// what is open stays open, hidden folders come or go, and each child's + is worked out again.
+    /// Reads every node holding children again, parents first, so what is open stays open.
     pub fn rescan_tree(&mut self, ctx: &mut Ctx) {
         for (at, place) in foldertree::filled(&self.tree, &self.tree_places) {
             // A parent read first may have moved or dropped the node.
@@ -196,7 +193,7 @@ impl Explorer {
         }
     }
 
-    /// How long the loop waits on a listing: [`LIST_WAIT`], or not at all while a test holds reads.
+    /// [`LIST_WAIT`], or not at all while a test holds reads.
     pub(crate) fn list_wait(&self) -> std::time::Duration {
         #[cfg(test)]
         {
@@ -208,8 +205,8 @@ impl Explorer {
         LIST_WAIT
     }
 
-    /// How long a listing waits on each Folders node on its way: [`TREE_WAIT`], or not at all while
-    /// a test holds those reads.
+    /// [`TREE_WAIT`] for each node on a listing's way, or not at all while a test holds those
+    /// reads.
     pub(crate) fn tree_wait(&self) -> std::time::Duration {
         #[cfg(test)]
         if self.held_trees.is_some() {
@@ -218,8 +215,8 @@ impl Explorer {
         TREE_WAIT
     }
 
-    /// Runs `read` on a listing thread and waits [`LIST_WAIT`] for it; a later answer (a dead
-    /// mount) comes back as the job, for a wake to take.
+    /// Waits [`LIST_WAIT`]; a later answer (a dead mount) comes back as the job, for a wake to
+    /// take.
     pub(crate) fn read_job<T: Send + 'static>(
         &self,
         ctx: &Ctx,
@@ -232,8 +229,8 @@ impl Explorer {
         }
     }
 
-    /// Runs `read` on a listing thread that wakes the window once it answers. While a test holds
-    /// reads, it waits for the test's write lock to drop first.
+    /// Wakes the window once `read` answers. While a test holds reads, it waits for the test's
+    /// lock.
     pub(crate) fn spawn_read<T: Send + 'static>(
         &self,
         ctx: &Ctx,
@@ -249,7 +246,6 @@ impl Explorer {
         Job::spawn(Some(&ctx.wake), read)
     }
 
-    /// The read of the children of the node at `path`, standing for `place`, for a thread.
     pub(crate) fn kids_reader(
         &self,
         path: &[usize],
@@ -258,8 +254,7 @@ impl Explorer {
         self.kids_reader_in(&self.tree, &self.tree_places, path, place)
     }
 
-    /// [`Explorer::kids_reader`] for a node of another tree over this window's places (the
-    /// Move/Copy picker's).
+    /// For a node of another tree over this window's places (the Move/Copy picker's).
     pub(crate) fn kids_reader_in(
         &self,
         tree: &TreeView,
@@ -337,9 +332,8 @@ impl Explorer {
         }
     }
 
-    /// Fills the node a read of `place` begun at `at` lands on ([`foldertree::landing`]) from
-    /// `kids`, and gives its path. A filled Computer that now holds the mount the place is on takes
-    /// the tree there ([`Explorer::refollow`]).
+    /// Gives the path of the node filled. A filled Computer that now holds the mount the place is
+    /// on takes the tree there ([`Explorer::refollow`]).
     fn fill_read(
         &mut self,
         place: &Place,
@@ -380,8 +374,7 @@ impl Explorer {
         Some(path)
     }
 
-    /// The node a chase read again ([`Explorer::chasing`]) is filled: the tree follows the place
-    /// it chases, once.
+    /// Once the node a chase read again is filled, the tree follows the place it chases, once.
     fn chase_landed(&mut self, place: &Place, ctx: &mut Ctx) {
         let Some((target, short)) = self.chasing.as_mut() else {
             return;
@@ -396,7 +389,7 @@ impl Explorer {
         }
     }
 
-    /// Fills the nodes whose late reads ([`Explorer::fill_node`]) answered: true when one did.
+    /// True when a late read ([`Explorer::fill_node`]) answered.
     pub(crate) fn take_fills(&mut self, ctx: &mut Ctx) -> bool {
         let mut done = Vec::new();
         self.filling.retain(|f| match f.job.take() {
@@ -418,9 +411,8 @@ impl Explorer {
         filled
     }
 
-    /// Points the tree's watch at the folders of its expanded nodes, so a subfolder or compressed
-    /// folder made or removed outside the window refills their nodes on a wake. A closed window
-    /// watches none.
+    /// Watches the folders of the expanded nodes, so a subfolder or compressed folder made or
+    /// removed outside the window refills them on a wake.
     pub(crate) fn sync_tree_watch(&mut self, ctx: &Ctx) {
         if self.closing {
             return;
@@ -451,7 +443,6 @@ impl Explorer {
         foldertree::place_of(&self.tree, &self.tree_places, path)
     }
 
-    /// The folder the tree menu's Pin to Places acts on for the selected node.
     pub fn node_pin_dir(&self) -> Option<Target> {
         self.pin_dir_of(&self.place_of(self.tree.selected.as_ref()?)?)
     }
@@ -461,8 +452,6 @@ impl Explorer {
         self.pin_dir_of(&self.node_subject.as_ref()?.0)
     }
 
-    /// Any node's folder but Computer's, the Recycle Bin's and an unmounted drive's, which are not
-    /// folders.
     fn pin_dir_of(&self, place: &Place) -> Option<Target> {
         match place {
             Place::Computer | Place::RecycleBin => None,
@@ -473,10 +462,8 @@ impl Explorer {
         }
     }
 
-    /// Opens the right-click menu of the selected node of the Folders tree at `at`, without
-    /// waiting: the zip its Compress to row names and the Send To drives are read on threads,
-    /// and the menu is built again where it stands as they land
-    /// ([`Explorer::take_node_menu_reads`]).
+    /// Without waiting: what the menu names is read on threads, and it is built again where it
+    /// stands as the reads land ([`Explorer::take_node_menu_reads`]).
     pub(crate) fn open_node_menu(
         &mut self,
         at: (i32, i32),
@@ -499,9 +486,8 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// A wake while the tree menu is up: a read it waits on that landed puts its rows in the
-    /// open menu, which keeps its submenu and lit row ([`crate::window::Popup::retree`]). The
-    /// menu stays as it is once its node is gone.
+    /// A read that landed puts its rows in the open menu, which keeps its submenu and lit row
+    /// ([`crate::window::Popup::retree`]). The menu stays as it is once its node is gone.
     pub(crate) fn take_node_menu_reads(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         if !self.popup.as_ref().is_some_and(|p| p.node) {
             self.node_reads = None;
@@ -522,8 +508,6 @@ impl Explorer {
         Some(Reply::redraw())
     }
 
-    /// The right-click menu of the selected node of the Folders tree, and the Send To icons it
-    /// waits on: a plain folder's carries the file list's rows for it ([`menus::tree_folder_menu`]).
     /// Its reads start here; the menu holds what landed so far.
     pub fn node_menu(&mut self, ctx: &mut Ctx) -> (crate::commands::Menu, IconWaits) {
         self.note_node_subject();
@@ -532,7 +516,6 @@ impl Explorer {
         self.build_node_menu(&path, ctx)
     }
 
-    /// The menu of the node at `path`.
     fn build_node_menu(
         &mut self,
         path: &[usize],
@@ -569,8 +552,7 @@ impl Explorer {
         (menu, waits)
     }
 
-    /// The rows of `place`'s node when it is one of Computer's drives or shares, as its row there
-    /// has them: Disk Usage while it is mounted, Eject or Disconnect where it comes off.
+    /// `None` unless the node is one of Computer's drives or shares.
     pub(crate) fn drive_node(&self, place: &Place) -> Option<menus::DriveRows> {
         let Place::Folder(at) = place else {
             return None;
@@ -582,7 +564,7 @@ impl Explorer {
         })
     }
 
-    /// Properties on a drive's node: the sheet its row in Computer opens. None for another node.
+    /// `None` for a node that is no drive.
     pub(crate) fn node_drive_properties(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let (place, _) = self.node_subject.clone()?;
         self.drive_node(&place)?;
@@ -593,7 +575,6 @@ impl Explorer {
         Some(self.open_properties(&place.path()?, &name, &name, ctx))
     }
 
-    /// The tree menu's [`crate::commands::Command::Node`] row `verb` on the node's folder or drive.
     pub(crate) fn node_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
         let drive = (self.node_subject.as_ref().map(|(p, _)| p.clone()))
             .filter(|p| self.drive_node(p).is_some())
@@ -634,7 +615,6 @@ impl Explorer {
         }
     }
 
-    /// The tree folder menu's Send To row `i` on the node's folder.
     pub(crate) fn node_send_to(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
         let Some((dir, _)) = self.subject_folder() else {
             return Reply::none();
@@ -656,9 +636,7 @@ impl Explorer {
             .and_then(|at| self.volume_at(&at).cloned());
     }
 
-    /// The node noted ([`Explorer::note_node_subject`]): the one at the noted path while it still
-    /// stands for the noted place, else the selected one while it does, else the one for it
-    /// nearest the noted path ([`foldertree::landing`]).
+    /// The node noted ([`Explorer::note_node_subject`]), which a fill may have moved since.
     pub(crate) fn subject_node(&self) -> Option<Vec<usize>> {
         let (subject, at) = self.node_subject.as_ref()?;
         let stands = |p: &&Vec<usize>| self.place_of(p).as_ref() == Some(subject);
@@ -677,13 +655,11 @@ impl Explorer {
         self.folder_at(&self.subject_node()?)
     }
 
-    /// [`Explorer::folder_at`] the selected node.
     pub fn node_folder(&self) -> Option<(PathBuf, String)> {
         self.folder_at(self.tree.selected.as_ref()?)
     }
 
-    /// Whether the node at `path` renames in place: a plain folder's, but not a Favorites row of
-    /// the navigation pane, which links to its folder.
+    /// A plain folder's node does, but not a Favorites row, which links to its folder.
     pub(crate) fn node_renames(&self, path: &[usize]) -> bool {
         let favorite = self.tree.style == treeview::Style::Nav && path.len() > 1 && path[0] == 0;
         !favorite && self.folder_at(path).is_some()
@@ -710,10 +686,9 @@ impl Explorer {
         foldertree::path_of(&self.tree, &self.tree_places, place, &self.drive_mounts)
     }
 
-    /// Reads the children of the nodes [`foldertree::refill_paths`] gives for `place` again, off
-    /// the loop as [`Explorer::fill_node`] reads: [`Explorer::tree_follow`] only fills a node whose
-    /// children are still empty. A read of a node still in flight may predate the change, so that
-    /// node is read again once it lands. A closed window reads none.
+    /// Off the loop, as [`Explorer::fill_node`] reads: [`Explorer::tree_follow`] only fills a node
+    /// whose children are still empty. A read still in flight may predate the change, so its node
+    /// is read again once it lands.
     pub fn refill_tree_node(&mut self, place: &Place, ctx: &mut Ctx) {
         if self.closing {
             return;
@@ -731,15 +706,13 @@ impl Explorer {
         }
     }
 
-    /// Reads the children of the nodes whose children wear their own icons again
-    /// ([`Explorer::refill_tree_node`]), so those come at the scale drawn now.
+    /// The children that wear their own icons come again, at the scale drawn now.
     pub(crate) fn refill_tree_art(&mut self, ctx: &mut Ctx) {
         for place in std::mem::take(&mut self.tree_art) {
             self.refill_tree_node(&place, ctx);
         }
     }
 
-    /// Notes whether a fill of `place`'s node left a child wearing its own icon.
     fn note_art(&mut self, place: &Place, art: bool) {
         self.tree_art.retain(|p| p != place);
         if art {
@@ -747,16 +720,14 @@ impl Explorer {
         }
     }
 
-    /// Walks the tree to `place`. A node on the way still unread is read on a listing thread
-    /// within [`LIST_WAIT`]; past it the node fills on a later wake ([`Explorer::take_fills`]) and
-    /// the tree follows once it lands ([`Explorer::chasing`]).
+    /// An unread node on the way that takes longer than [`LIST_WAIT`] fills on a later wake, and
+    /// the tree follows then ([`Explorer::chasing`]).
     pub fn tree_follow(&mut self, place: &Place, ctx: &mut Ctx) {
         self.tree_follow_with(place, Vec::new(), None, ctx);
     }
 
-    /// [`Explorer::tree_follow`] with the children of the places on the way a listing read
-    /// ([`foldertree::read_kids`]), and the read of the first one it did not wait for (`late`),
-    /// which stands as that node's fill.
+    /// `read` holds the children a listing read of the places on the way; `late`, the read it did
+    /// not wait for, stands as that node's fill.
     pub(crate) fn tree_follow_with(
         &mut self,
         place: &Place,
@@ -798,8 +769,7 @@ impl Explorer {
         self.chase(place, ctx);
     }
 
-    /// One walk of [`foldertree::follow_read`] to `place`: the path of the node it stopped at
-    /// unread.
+    /// The path of the node the walk stopped at unread.
     fn walk_to(
         &mut self,
         place: &Place,
@@ -832,10 +802,9 @@ impl Explorer {
         unread
     }
 
-    /// The walk to `place` stopped short at a folder read before the next one on the way was
-    /// made: that folder is read again, and the tree follows once it lands ([`Explorer::chasing`]).
-    /// A place the tree never holds is not chased: one whose next folder is hidden with Hidden
-    /// Items off, one that is no folder (a server), or one off every node the tree holds.
+    /// The walk stopped short at a folder read before the next one on the way was made: that folder
+    /// is read again, and the tree follows once it lands ([`Explorer::chasing`]). A place the tree
+    /// never holds is not chased.
     fn chase(&mut self, place: &Place, ctx: &mut Ctx) {
         if self.chasing.as_ref().is_some_and(|(t, _)| t == place) {
             return;
@@ -862,14 +831,12 @@ impl Explorer {
         self.refill_tree_node(&short, ctx);
     }
 
-    /// Whether the Folders tree holds the mount the place is on.
     fn mount_listed(&self) -> bool {
         // The chain runs Desktop, Computer, then the mount.
         let chain = self.place.chain_in(&self.drive_mounts);
         chain.get(2).is_some_and(|m| self.tree_path_of(m).is_some())
     }
 
-    /// The Folders pane's layout, while it is shown.
     pub(crate) fn tree_layout(&self, ctx: &Ctx) -> Option<treeview::Layout> {
         let frame = self.layout(ctx).tree?;
         let px = ctx.theme.fonts.size_px;
@@ -882,7 +849,6 @@ impl Explorer {
         ))
     }
 
-    /// Scrolls the Folders pane to the shown place's node, as a pane just turned on opens.
     pub(crate) fn tree_into_view(&mut self, ctx: &Ctx) {
         if let Some(tl) = self.tree_layout(ctx) {
             self.tree.follow(&tl);

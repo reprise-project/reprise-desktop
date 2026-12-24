@@ -114,8 +114,8 @@ impl SettingsApp {
         }
     }
 
-    /// Look up icons a change left missing, and the lists' and the Start menu tree's again when
-    /// the text size changes their icon size; runs after every event.
+    /// Icons a change left missing, and the lists' and the tree's when the text size changes
+    /// theirs; runs after every event.
     pub(crate) fn prime_icons(&mut self, ctx: &mut Ctx) {
         let u = ctx.forms().controls().text;
         let px = list_icon_px(ctx);
@@ -201,9 +201,8 @@ impl SettingsApp {
         }
     }
 
-    /// Lists the Quick Launch folder on the home worker, picking `file`'s button. Past
-    /// [`crate::homeread::HOME_WAIT`] Add... stays greyed until the list lands in
-    /// [`SettingsApp::quick_listed`], so a new button is never ordered among none.
+    /// On the home worker. Past [`crate::homeread::HOME_WAIT`] Add... stays greyed until the list
+    /// lands in [`SettingsApp::quick_listed`], so a new button is never ordered among none.
     pub(crate) fn quick_reload(&mut self, file: Option<&str>) {
         let Some(dir) = self.quick_dir.clone() else {
             self.quick_listed(None, Vec::new());
@@ -221,7 +220,6 @@ impl SettingsApp {
         }
     }
 
-    /// Shows `quick`, the Quick Launch folder as listed, picking `file`'s button.
     pub(crate) fn quick_listed(&mut self, file: Option<&str>, quick: Vec<quickpage::Launcher>) {
         self.quick = quick;
         let pick = file.and_then(|f| self.quick.iter().position(|l| l.file == f));
@@ -295,8 +293,7 @@ impl SettingsApp {
     }
 }
 
-/// The icon size of the list boxes' rows at the forms' text size; every list's and the tree's
-/// icons follow the same size.
+/// Every list and the tree share it, by the forms' text size.
 pub(crate) fn list_icon_px(ctx: &Ctx) -> i32 {
     listbox::icon_px(&ctx.forms().controls())
 }

@@ -1,5 +1,4 @@
-//! Attributes, Resize and Skew, Flip and Rotate, the effects, the text toolbar and the
-//! prompts.
+//! Paint's dialogs, the text toolbar and the prompts.
 
 use super::*;
 use crate::bitmap::skewed_size;
@@ -14,7 +13,6 @@ use reprisekit::controls::msgbox;
 use reprisekit::textedit::{TextEdit, keysym};
 use std::time::Instant;
 
-/// The largest side a picture may be given, in pixels.
 pub const MAX_SIDE: i32 = resizeform::MAX_SIDE;
 
 const OK: &str = "ok";
@@ -38,7 +36,6 @@ const OPAQUE: &str = "opaque";
 
 pub const FONTS_CLIENT: (i32, i32) = (556, 36);
 
-/// An effect dialog's Preview check box.
 pub(crate) const PREVIEW: &str = "preview";
 /// The note beside it that the picture is too large to preview.
 pub(crate) const PREVIEW_OFF: &str = "preview-off";
@@ -52,7 +49,6 @@ pub enum Kind {
     Scan,
 }
 
-/// The effects that ask for settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fx {
     Brightness,
@@ -69,7 +65,7 @@ impl Fx {
         }
     }
 
-    /// The Preview check box's top: a row under the last field.
+    /// A row under the last field.
     fn preview_y(self) -> i32 {
         14 + 30 * self.fields()
     }
@@ -104,10 +100,10 @@ fn edit(id: &'static str, x: i32, y: i32, w: i32, value: &str) -> Item {
     Item::edit(id, Rect::new(x, y, w, 20), value, true)
 }
 
-/// The height OK and Cancel take down the right edge, margins included.
+/// OK and Cancel down the right edge, margins included.
 const SIDE_BUTTONS_H: i32 = 8 + BUTTON_H + 6 + BUTTON_H + 8;
 
-/// OK and Cancel down the right edge (`side`) or along the bottom (`bottom`).
+/// Down the right edge (`side`) or along the bottom.
 fn buttons(client: (i32, i32), side: bool) -> [Item; 2] {
     let (w, h) = client;
     let (ok, cancel) = if side {
@@ -185,18 +181,17 @@ pub fn flip_form() -> Form {
     Form::new(items)
 }
 
-/// The values an effect's fields take, and the unit [`effect_form`] names them in.
+/// An effect field's range; [`effect_form`] names the unit.
 const PERCENT: (i32, i32) = (-100, 100);
 const RADIUS_RANGE: (i32, i32) = (1, 100);
 const AMOUNT_RANGE: (i32, i32) = (0, 500);
 const DEGREES: (i32, i32) = (-360, 360);
 const SKEW_RANGE: (i32, i32) = (-89, 89);
 
-/// An effect field: its id, label, first value, unit and range.
+/// Id, label, first value, unit and range.
 type Field = (&'static str, String, i32, &'static str, (i32, i32));
 
-/// An effect's fields, one row each with its range and unit, then the Preview check box, with OK
-/// and Cancel down the right edge.
+/// One row a field, then the Preview check box; OK and Cancel down the right edge.
 pub fn effect_form(fx: Fx) -> Form {
     let fields: Vec<Field> = match fx {
         Fx::Brightness => vec![
@@ -229,11 +224,11 @@ pub fn effect_form(fx: Fx) -> Form {
 enum Change {
     Picture(Bitmap),
     Effect(Effect),
-    /// Worked out on the effects worker, as an effect is.
+    /// Runs on the effects worker.
     Stretch(effects::Work),
 }
 
-/// Why a dialog's OK did nothing: what the box says, and the field to type in again.
+/// What the box says, and the field to type in again.
 struct Refused {
     text: String,
     field: Option<&'static str>,
@@ -245,7 +240,7 @@ impl From<String> for Refused {
     }
 }
 
-/// The whole number in field `id`, or a refusal saying `text`.
+/// `text` is what the refusal says.
 fn whole(
     f: &Form,
     id: &'static str,
@@ -258,12 +253,10 @@ fn whole(
     })
 }
 
-/// A whole number in `lo..=hi`, else the message asking for one.
 fn ranged(f: &Form, id: &'static str, (lo, hi): (i32, i32)) -> Result<i32, Refused> {
     whole(f, id, (lo, hi), || tr!("bad-number", lo = lo, hi = hi))
 }
 
-/// The effect an effect dialog's fields ask for.
 fn effect(fx: Fx, f: &Form) -> Result<Effect, Refused> {
     Ok(match fx {
         Fx::Brightness => Effect::BrightnessContrast {
@@ -325,14 +318,13 @@ fn size_edit(f: &mut Form) -> Option<&mut TextEdit> {
     }
 }
 
-/// The Size field's number, at most [`textbox::MAX_SIZE`]; `None` for one the text cannot take.
+/// Capped at [`textbox::MAX_SIZE`]; None for a size the text cannot take.
 fn typed_size(f: &mut Form) -> Option<u32> {
     let px: u32 = size_edit(f)?.text().trim().parse().ok()?;
     (px > 0).then_some(px.min(textbox::MAX_SIZE))
 }
 
-/// The Fonts bar hands the keyboard on: no field is picked, and Size shows `px`, selected so that
-/// typing there replaces it.
+/// No field is picked, and Size shows `px`, selected so that typing there replaces it.
 fn leave_fonts(f: &mut Form, px: u32) {
     f.set_focus(None);
     if let Some(edit) = size_edit(f) {
@@ -411,7 +403,7 @@ impl Paint {
         }
     }
 
-    /// The effect an open effect dialog's fields hold, `None` while one holds no valid value.
+    /// None while a field holds no valid value.
     pub(crate) fn dialog_effect(&self) -> Option<Effect> {
         match &self.dialog {
             Some((Kind::Effect(fx), f)) => effect(*fx, f).ok(),
@@ -419,7 +411,7 @@ impl Paint {
         }
     }
 
-    /// Closes the dialog; an effect's preview is taken back.
+    /// Takes an effect's preview back.
     pub(crate) fn close_dialog(&mut self) {
         match self.dialog.take() {
             Some((Kind::Effect(_), _)) => self.take_back_effect(),
@@ -478,10 +470,9 @@ impl Paint {
         }
     }
 
-    /// The dialog's OK: the picture changed as one step, with a paste that landed while the
-    /// dialog was up laid down first. False when a field is out of range, the result would pass
-    /// [`MAX_SIDE`] or memory, or an effect or a resize keeps the dialog up until its worker
-    /// lands.
+    /// One undo step, after a paste that landed while the dialog was up is laid down. False keeps
+    /// the dialog up: a field is out of range, the result would pass [`MAX_SIDE`] or memory, or a
+    /// worker still runs.
     fn apply(&mut self, kind: Kind) -> bool {
         if !matches!(kind, Kind::Effect(_)) {
             self.doc.finish();
@@ -508,8 +499,8 @@ impl Paint {
                         let (grown_w, grown_h) = skewed_size(w, h, sh, sv);
                         let sides = |w: i32, h: i32| (w as u32, h as u32);
                         let px = |w: i64, h: i64| w as u64 * h as u64;
-                        // Beside the resize's own: the worker's copy and RGBA of the picture,
-                        // the resized picture and the skewed one.
+                        // Beside the resize's own: the picture as copy and RGBA, the resized one
+                        // and the skewed one.
                         let bytes = resize_bytes(sides(img.w, img.h), sides(w, h), filter)
                             + 8 * px(img.w.into(), img.h.into())
                             + 4 * px(w.into(), h.into())
@@ -581,9 +572,8 @@ impl Paint {
         self.fonts = Some(f);
     }
 
-    /// Whether `ev`, sent to the Fonts bar, is for the picture: typing while none of the bar's
-    /// fields is picked, and a Ctrl shortcut that no edit field takes. Escape only leaves the bar:
-    /// the picture would drop the text.
+    /// Typing while no field of the bar is picked, and a Ctrl shortcut no edit field takes, are for
+    /// the picture. Escape only leaves the bar: the picture would drop the text.
     fn passes_fonts(&self, ev: &Event) -> bool {
         let Some(f) = self.fonts.as_ref().filter(|f| !f.popup_open()) else {
             return false;
@@ -602,9 +592,8 @@ impl Paint {
         }
     }
 
-    /// The Fonts bar's events. A pick or a click that is done, a click that closes a list, Enter
-    /// and Escape give the keyboard back to the picture, where the text is typed. A click on
-    /// Size's number leaves it there.
+    /// A pick, a finished click, Enter and Escape give the keyboard back to the picture, where the
+    /// text is typed. A click on Size's number leaves it there.
     pub(crate) fn fonts_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if ev == Event::CloseRequest {
             self.fonts = None;
@@ -625,9 +614,8 @@ impl Paint {
         let Some(f) = &mut self.fonts else {
             return Reply::none();
         };
-        // A press that closes a list is done with the bar, unless it is on Size's number: what is
-        // typed next is for that. The form only closes another field's list on the press, so
-        // there it takes the press once more.
+        // A press that closes a list is done with the bar, unless it is on Size's number. The form
+        // only closes another field's list on the press, so there it takes the press once more.
         let mut closes = false;
         if let Event::Pointer(PointerInput::Press {
             x,

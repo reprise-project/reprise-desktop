@@ -2,7 +2,6 @@ use super::*;
 use crate::{Lazy, MAIN, parse_args};
 use repriseapp::App;
 
-/// The program started on `args` with no folder window.
 fn started(args: &[&std::ffi::OsStr]) -> Lazy {
     let app = Lazy {
         start: parse_args(args.iter().map(|a| a.to_os_string())),

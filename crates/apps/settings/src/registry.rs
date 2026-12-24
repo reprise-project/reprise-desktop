@@ -1,6 +1,5 @@
-//! How each page of the Reprise Settings sheet is built. Which pages exist
-//! and their headings live in [`repriseconf::pages`], shared with the
-//! compositor's search; a page's index in `PropSheet::pages` is its place in [`Page::all`].
+//! How each page of the Reprise Settings sheet is built; which pages exist lives in
+//! [`repriseconf::pages`]. A page's index in `PropSheet::pages` is its place in [`Page::all`].
 
 use reprisefs::xkb::Layout;
 use reprisekit::controls::form::Form;
@@ -12,8 +11,7 @@ use crate::pages::{self, Area};
 
 pub use repriseconf::pages::{Entry, GROUPS, Heading, Page};
 
-/// What the pages offer besides the settings: installed themes (sound themes included), Qt tools,
-/// keyboard layouts and the compositor's outputs.
+/// What the pages offer besides the settings.
 pub struct Sources<'a> {
     pub icon_themes: &'a [ThemeRow],
     pub gtk_themes: &'a [String],
@@ -21,7 +19,6 @@ pub struct Sources<'a> {
     pub cursor_themes: &'a [String],
     pub sound_themes: &'a [String],
     pub layouts: &'a [Layout],
-    /// The keyboard models the Keyboard page offers.
     pub models: &'a [reprisefs::xkb::Model],
     /// The layouts an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
     pub system_layout: &'a [(String, String)],
@@ -30,17 +27,14 @@ pub struct Sources<'a> {
     pub smooth_w: i32,
 }
 
-/// An installed theme: the folder the config names it by, and the name it shows.
+/// `id` is the folder the config names it by.
 pub struct ThemeRow {
     pub id: String,
     pub name: String,
 }
 
-/// Page `p` for area `a` before any value is pushed in. The Appearance,
-/// Display and Tablet pages depend on what they show; the host rebuilds
-/// those ([`crate::appearancepage::follow`], [`crate::displaypage::refresh`],
-/// `tabletpage::page`). Remote Desktop starts off and `remotehost` fills it in, as `loginhost`
-/// does Login Manager, `airplanehost` Network and `thunderbolthost` Thunderbolt.
+/// Page `p` for area `a` before any value is pushed in; the host fills in or rebuilds the pages
+/// that depend on what they show.
 pub fn build(p: Page, src: &Sources, a: Area) -> Form {
     match p {
         Page::Appearance => crate::appearancepage::page(&Settings::default(), a),
@@ -94,8 +88,6 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
 /// A list row's text and, for a program link, the name a screen reader reads.
 type PageRow = (String, Option<String>);
 
-/// Each heading of [`GROUPS`] with its rows, in list order: a page's label, or a program's row
-/// label and screen reader name.
 fn page_rows() -> Vec<(String, Vec<PageRow>)> {
     GROUPS
         .iter()
@@ -145,7 +137,7 @@ pub fn open(sheet: &PropSheet) -> Page {
     Page::at(sheet.tabs.open).expect("one page per row of the list")
 }
 
-/// What the sheet shows: the program whose link the list's keys rest on, else the open page.
+/// The program whose link the list's keys rest on, else the open page.
 pub fn shown(sheet: &PropSheet) -> Entry {
     let resting = (sheet.resting_link()).and_then(|k| repriseconf::pages::links().nth(k));
     resting.map_or(Entry::Page(open(sheet)), |p| Entry::Program(p.id))
@@ -159,7 +151,6 @@ mod tests {
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
 
-    /// The one icon theme the test sheets offer.
     pub fn hicolor() -> Vec<ThemeRow> {
         vec![ThemeRow {
             id: "hicolor".into(),
@@ -297,9 +288,7 @@ mod tests {
         assert_eq!(open(&s), Page::Appearance, "the first page opens");
     }
 
-    /// The list's inside is 456 px at the smallest sheet and its rows take 874 px, so it scrolls
-    /// until the sheet is 418 px taller. On a sheet 56 px shorter, a page opened from its end
-    /// (keys or `--page`) comes into view.
+    /// The list shows 456 px of its 874 px of rows at the smallest sheet.
     #[test]
     fn the_list_scrolls_to_the_open_page() {
         use reprisekit::controls::form::Key;
@@ -346,9 +335,6 @@ mod tests {
         assert_eq!(row(&sheet).0.bottom(), row(&sheet).1.bottom());
     }
 
-    /// With Tahoma the list keeps its narrowest width in each look, and every row's text, a
-    /// link's with its dots, fits beside the scrollbar at scale 1 and 2 where the list is at its
-    /// shortest.
     #[test]
     fn every_list_row_fits_beside_the_scrollbar_in_every_look() {
         use reprisekit::interface::Interface;
@@ -387,9 +373,8 @@ mod tests {
 
     const SIDE_LIST: &str = "side_list";
 
-    /// Every page in `a` at its fullest: the Glass Appearance page, two outputs,
-    /// a pad with two columns of rows; then each other form a page swaps in ([`variants`]). A
-    /// page with a host-drawn list carries its rect as an item, so nothing may cover it.
+    /// Each page at its fullest, then the forms it swaps in ([`variants`]). A host-drawn list
+    /// carries its rect as an item, so nothing may cover it.
     fn every_page(a: Area) -> Vec<(Page, Form)> {
         let themes = vec!["hicolor".to_string()];
         let icon_themes = hicolor();
@@ -455,10 +440,7 @@ mod tests {
             .collect()
     }
 
-    /// The forms a page swaps in for its state, besides [`every_page`]'s: the Appearance page
-    /// under Classic and Blue, the Taskbar page of a side bar, the panel Start menus' page,
-    /// Remote Desktop under the login manager and with its server running, and the Screen
-    /// Capture rows ([`capture_variants`]).
+    /// The forms a page swaps in for its state, besides [`every_page`]'s.
     fn variants(a: Area) -> impl Iterator<Item = (Page, Form)> {
         let appearance = ["classic", "blue"].map(|i| {
             let s = Settings {
@@ -499,10 +481,9 @@ mod tests {
             .chain(capture_variants(a))
     }
 
-    /// Alt plus a letter reaches the first control holding it, so on no page, in any form it
-    /// takes under any interface, does a control share an access key with another or with the
-    /// sheet's button row (Restore Defaults, OK, Cancel, Apply). A control whose label has no
-    /// letter but the row's ("Add...") keeps D, and Restore Defaults goes without a key there.
+    /// Alt plus a letter reaches the first control holding it. A control whose label has no letter
+    /// but those of the sheet's button row ("Add...") keeps D, and Restore Defaults goes without a
+    /// key there.
     #[test]
     fn no_page_gives_an_access_key_twice() {
         use reprisekit::controls::form::Control;
@@ -576,7 +557,6 @@ mod tests {
         assert!(bare.is_empty(), "buttons with no access key: {bare:#?}");
     }
 
-    /// The Screen Capture page with each row the format, rate mode and audio codec swap in.
     fn capture_variants(a: Area) -> impl Iterator<Item = (Page, Form)> {
         let jpg = Settings {
             screenshot_format: "jpg".into(),
@@ -593,7 +573,7 @@ mod tests {
             .map(move |s| (Page::ScreenCapture, crate::capturepage::page(&s, a)))
     }
 
-    /// Item `it`'s placed rect, widened for a check box's or radio's label.
+    /// The placed rect, widened for a check box's or radio's label.
     fn extent(
         it: &reprisekit::controls::form::Item,
         cm: &reprisekit::controls::metrics::ControlMetrics,
@@ -623,16 +603,12 @@ mod tests {
             && inner.bottom() <= outer.bottom()
     }
 
-    /// A group box's rect less its frame's bottom line.
     fn interior(g: Rect) -> Rect {
         const FOOT: i32 = 2;
         Rect::new(g.x, g.y, g.width, g.height - FOOT)
     }
 
-    /// At the smallest, default and a large size, in every look, each page keeps
-    /// to its column (the Display page's well alone takes the room past it): no
-    /// control covers another (check box labels included), each sits wholly inside
-    /// a group box's interior or outside it, and group boxes don't overlap.
+    /// The Display page's well alone takes the room past the column.
     #[test]
     fn no_control_covers_another_or_leaves_the_page_at_any_size() {
         use reprisekit::controls::form::Control;
@@ -685,10 +661,8 @@ mod tests {
         assert!(clashes.is_empty(), "{}", clashes.join("\n"));
     }
 
-    /// At every text size, in each look and face, what each page draws keeps to its own box: no
-    /// control or label's text covers another, and no check box's or radio's label is cut. The pages
-    /// are laid out at the smallest and the default size and, from 125%, where a 720-line screen
-    /// cuts the window short, narrowed for the page's scrollbar ([`Area::shown`]).
+    /// The pages are laid out at the smallest and the default size and, from 125%, where a 720-line
+    /// screen cuts the window short, narrowed for the page's scrollbar ([`Area::shown`]).
     #[test]
     fn no_control_covers_another_at_any_text_size() {
         use reprisekit::controls::form::Control;
@@ -736,9 +710,8 @@ mod tests {
                             (r, matches!(it.control, Control::Group { .. }))
                         })
                         .collect();
-                    // A check box's or radio's label is cut at the next control on its row and
-                    // inside its group box, as the form draws it. A blank, a rule or an empty
-                    // rect stops no label.
+                    // A label is cut at the next control on its row, as the form draws it; a blank,
+                    // a rule or an empty rect stops none.
                     let stops: Vec<bool> = (f.items.iter().zip(&placed))
                         .map(|(it, &(r, group))| {
                             let apart = matches!(
@@ -800,12 +773,8 @@ mod tests {
         assert!(clashes.is_empty(), "{}", clashes.join("\n"));
     }
 
-    /// From the smallest to a large size, content holders grow (group boxes that
-    /// end at the column's right edge, the Display page's resolution group by half the extra
-    /// width, fields, lists, the tree, other previews); combos and trackbars
-    /// grow no more than their most; check boxes, radios, buttons, up-downs, colour buttons, time
-    /// fields and the Appearance sample keep their size. Each listed page's list or preview takes
-    /// the extra height; the Appearance page leaves it empty under its rows.
+    /// Content holders take the extra width, combos and trackbars up to their most, the rest keep
+    /// their size. Each listed page's list or preview takes the extra height.
     #[test]
     fn content_grows_with_the_window_and_fixed_controls_keep_their_size() {
         use reprisekit::controls::form::Control;
@@ -893,8 +862,7 @@ mod tests {
         }
     }
 
-    /// Each control `f`'s access tree names, with the label it is named by
-    /// (the rule `Form::access` follows), access keys dropped.
+    /// By the rule `Form::access` follows, access keys dropped.
     fn control_labels(f: &Form) -> Vec<(&'static str, String)> {
         use reprisekit::controls::form::Control as C;
         let shown = |s: &str| reprisekit::text::split_mnemonic(s).0;
@@ -1034,9 +1002,8 @@ mod tests {
     /// Labels made from run-time data, compared by id only.
     const RUNTIME_LABELS: &[(Page, &str)] = &[(Page::Background, "home")]; // the user's name
 
-    /// Whether a control's label is left out of search: a tablet row's id is its position on
-    /// the pad, so its label changes with the pad.
-    /// Controls search leaves out: the tablet rows, and the preview radios, which hold no setting.
+    /// Search leaves out the tablet rows, whose labels change with the pad, and the preview radios,
+    /// which hold no setting.
     fn unlisted(p: Page, id: &str) -> bool {
         use crate::appearancepage::{FACE_DARK, FACE_LIGHT};
         p == Page::Tablet && crate::tabletpage::ROW_IDS.contains(&id)
@@ -1120,7 +1087,6 @@ mod tests {
         );
     }
 
-    /// Group titles that name nothing a user searches for.
     const UNSEARCHED_TITLES: &[&str] = &["Preview", "Connected Computers", "Sample"];
 
     #[test]

@@ -1,18 +1,10 @@
 //! `pkexec reprise-printers-helper VERB ARGS... [VERB ARGS...]...`, started by Printers.
 //!
-//! Takes only the verbs [`Verb`] lists, each with its fixed arguments, all checked before any
-//! runs: a printer name keeps to CUPS's naming rules, holds no `@` and does not start with `-`;
-//! an address has a scheme other than `file` and holds no user name or password; a driver name
-//! holds no leading `/`, no `..` and no `%`; a text holds no control
-//! character; an option value holds no space, quote, backslash or brace; `ppd-option` refuses
-//! the names of cupsd's queue settings and `queue-setting` takes only [`SETTINGS`]; a job is a
-//! positive number; at most one verb reads a PPD file, from stdin, which is copied into a sealed
-//! memfd before lpadmin reads it. Each verb runs one tool from `/usr/sbin` or `/usr/bin`
-//! (`lpadmin`, `cupsenable`, `cupsdisable`, `cupsaccept`, `cupsreject`, `lpmove`, `cancel`, `lp`,
-//! `lpinfo`) with each value its own argument after its flag, against cupsd's socket, with an
-//! empty environment but `LC_ALL=C`; never a shell. The verbs run in order and the first that
-//! fails stops the rest. Exit codes: 0 done, 1 a tool failed (its message on stderr), 2 refused
-//! before anything ran.
+//! Every verb passes [`Verb::check`] before any runs. Each runs one CUPS tool from `/usr/sbin` or
+//! `/usr/bin` against cupsd's socket, every value its own argument after its flag, with an empty
+//! environment but `LC_ALL=C` and never a shell. A PPD file comes on stdin and is sealed in a memfd
+//! before lpadmin reads it. The first verb that fails stops the rest. Exit codes: 0 done, 1 a tool
+//! failed (its message on stderr), 2 refused before anything ran.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -22,7 +14,6 @@ use reprise_printers_helper::{SOCKET, Verb, parse, sealed};
 
 /// Where Arch and Debian keep CUPS's tools.
 const TOOL_DIRS: [&str; 2] = ["/usr/sbin", "/usr/bin"];
-/// The largest PPD file taken.
 const MAX_PPD: u64 = 16 << 20;
 
 fn tool(name: &str) -> Option<PathBuf> {

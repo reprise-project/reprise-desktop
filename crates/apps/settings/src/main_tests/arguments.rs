@@ -1,6 +1,5 @@
 use super::*;
 
-/// The server's state, read: Remote Desktop on, which lights the page's controls.
 fn remote_on(a: &mut SettingsApp) {
     let (tx, rx) = std::sync::mpsc::channel();
     let remote = remotehost::Remote {
@@ -16,7 +15,7 @@ fn remote_on(a: &mut SettingsApp) {
     assert!(a.wake().redraw);
 }
 
-/// Whether control `id` shows whole inside the open page, which scrolls in `ctx`'s window.
+/// Whole inside the open page, which scrolls in `ctx`'s window.
 fn shows_at_200(a: &mut SettingsApp, ctx: &Ctx, id: &str) -> bool {
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     a.draw(MAIN, &mut c, ctx);
@@ -25,8 +24,7 @@ fn shows_at_200(a: &mut SettingsApp, ctx: &Ctx, id: &str) -> bool {
     l.bar.is_some() && r.y >= l.page.y && r.bottom() <= l.page.bottom()
 }
 
-/// The Remote Desktop page's controls are greyed until the server is read, which may land before
-/// or after the window has its size.
+/// The read may land before or after the window has its size.
 #[test]
 fn a_named_control_greyed_until_its_page_is_read_takes_the_keyboard_once_lit() {
     let border = "remote_border";

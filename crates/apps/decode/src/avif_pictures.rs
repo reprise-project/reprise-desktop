@@ -1,5 +1,4 @@
-//! Test AVIFs: AV1 pictures encoded by rav1e in a container written here, or whole files by
-//! ravif. Shared by the unit tests and the tests that run the binary.
+//! Test AVIFs, shared by the unit tests and the tests that run the binary.
 #![allow(dead_code)]
 
 use rav1e::config::GrainTableSegment;
@@ -8,7 +7,6 @@ use rav1e::prelude::{
     EncoderStatus, MatrixCoefficients, PixelRange, SpeedSettings, TransferCharacteristics,
 };
 
-/// How one AV1 picture is coded.
 #[derive(Clone, Copy)]
 pub struct Coding {
     pub bits: u8,
@@ -43,8 +41,7 @@ fn weights(mc: u8) -> Option<(f64, f64)> {
     }
 }
 
-/// `w`x`h` pixels of RGB samples (up to `c.bits`) as YUV planes under `c`, chroma averaged over
-/// its block when subsampled.
+/// Chroma is averaged over its block when subsampled.
 pub fn planes(w: usize, h: usize, rgb: &[[u16; 3]], c: Coding) -> [Vec<u16>; 3] {
     let max = f64::from((1u32 << c.bits) - 1);
     let k = f64::from(1u32 << (c.bits - 8));
@@ -96,8 +93,7 @@ pub fn planes(w: usize, h: usize, rgb: &[[u16; 3]], c: Coding) -> [Vec<u16>; 3] 
     [luma, chroma(1), chroma(2)]
 }
 
-/// An AV1 still of `planes` (luma, then chroma unless `c.sampling` is 4:0:0), a sequence header
-/// and one key frame.
+/// `planes` is luma, then chroma unless `c.sampling` is 4:0:0.
 pub fn av1(w: usize, h: usize, planes: &[Vec<u16>], c: Coding) -> Vec<u8> {
     let (p, t, m) = c.cicp;
     let color_description = ColorDescription {
@@ -148,7 +144,6 @@ pub fn av1(w: usize, h: usize, planes: &[Vec<u16>], c: Coding) -> Vec<u8> {
     }
 }
 
-/// Even grain of strength 40 over every luma level, chroma scaled as luma.
 fn grain() -> GrainTableSegment {
     GrainTableSegment {
         start_time: 0,
@@ -206,12 +201,10 @@ fn encode<P: rav1e::Pixel>(cfg: Config, w: usize, planes: &[Vec<u16>], c: Coding
     out
 }
 
-/// An AV1 still of RGB `rgb` under `c`.
 pub fn av1_rgb(w: usize, h: usize, rgb: &[[u16; 3]], c: Coding) -> Vec<u8> {
     av1(w, h, &planes(w, h, rgb, c), c)
 }
 
-/// An 8-bit alpha plane as a monochrome AV1 still, coded exactly.
 pub fn av1_alpha(w: usize, h: usize, alpha: &[u8]) -> Vec<u8> {
     let c = Coding {
         sampling: ChromaSampling::Cs400,
@@ -221,7 +214,6 @@ pub fn av1_alpha(w: usize, h: usize, alpha: &[u8]) -> Vec<u8> {
     av1(w, h, &[alpha.iter().map(|&a| u16::from(a)).collect()], c)
 }
 
-/// A box of `kind` holding `body`.
 pub fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut b = ((body.len() + 8) as u32).to_be_bytes().to_vec();
     b.extend(kind);
@@ -270,7 +262,6 @@ pub fn alpha_aux() -> Vec<u8> {
     full(b"auxC", b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0")
 }
 
-/// One item of a test file: its id, type, data and property boxes.
 pub struct Item {
     pub id: u32,
     pub kind: [u8; 4],
@@ -289,7 +280,6 @@ impl Item {
     }
 }
 
-/// The data of a grid item of `rows` x `cols` tiles making a `w`x`h` picture.
 pub fn grid(rows: u8, cols: u8, w: u16, h: u16) -> Vec<u8> {
     [
         &[0, 0, rows - 1, cols - 1][..],
@@ -299,7 +289,7 @@ pub fn grid(rows: u8, cols: u8, w: u16, h: u16) -> Vec<u8> {
     .concat()
 }
 
-/// A still AVIF of `items`, `primary` the shown one, with item references (type, from, to).
+/// `refs` are item references (type, from, to).
 pub fn still(items: &[Item], primary: u32, refs: &[(&[u8; 4], u32, &[u32])]) -> Vec<u8> {
     let ftyp = bx(b"ftyp", b"avif\0\0\0\0avifmif1miaf");
     let meta = |mdat_at: u32| {
@@ -357,7 +347,6 @@ pub fn still(items: &[Item], primary: u32, refs: &[(&[u8; 4], u32, &[u32])]) -> 
     [ftyp, meta(len), bx(b"mdat", &mdat)].concat()
 }
 
-/// `file` with the box of `kind` in its `meta` replaced by `with`, a whole box.
 pub fn replaced_in_meta(file: &[u8], kind: &[u8; 4], with: &[u8]) -> Vec<u8> {
     let boxes = |b: &[u8]| {
         let mut out = Vec::new();
@@ -384,12 +373,11 @@ pub fn replaced_in_meta(file: &[u8], kind: &[u8; 4], with: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A still AVIF of one picture with `props`.
 pub fn single(data: Vec<u8>, props: Vec<Vec<u8>>) -> Vec<u8> {
     still(&[Item::av01(1, data, props)], 1, &[])
 }
 
-/// An image sequence of `frames`, each an AV1 still of `w`x`h`, with no `meta` picture.
+/// Each frame is an AV1 still; there is no `meta` picture.
 pub fn sequence(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
     let ftyp = bx(b"ftyp", b"avis\0\0\0\0avismsf1miafavif");
     let moov = |mdat_at: u32| {
@@ -432,7 +420,6 @@ pub fn sequence(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
     [ftyp, moov(len), bx(b"mdat", &frames.concat())].concat()
 }
 
-/// `w`x`h` noise RGBA, opaque.
 pub fn noise_rgb(w: usize, h: usize, bits: u8) -> Vec<[u16; 3]> {
     let max = (1u32 << bits) - 1;
     (0..w * h)
@@ -443,7 +430,6 @@ pub fn noise_rgb(w: usize, h: usize, bits: u8) -> Vec<[u16; 3]> {
         .collect()
 }
 
-/// An 8-bit RGBA AVIF by ravif.
 pub fn ravif(w: usize, h: usize, rgba: &[u8], ten_bit: bool) -> Vec<u8> {
     let px: Vec<ravif::RGBA8> = (rgba.as_chunks::<4>().0.iter())
         .map(|&[r, g, b, a]| ravif::RGBA8::new(r, g, b, a))

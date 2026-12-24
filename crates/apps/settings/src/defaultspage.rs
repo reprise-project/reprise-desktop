@@ -1,9 +1,5 @@
-//! The Default Programs page: a combo per kind of program, the terminal's arguments, what a plugged-in drive does (`[drives] on_insert`),
-//! whether opening a script runs it bare or in the terminal (`script_open`), whether a script's
-//! terminal stays open when it ends (`script_terminal`), whether a script asks before its first
-//! run (`confirm_scripts`),
-//! every file type with its program, a filter, and Change... and Restore Default. Defaults live in the mime-apps lists ([`reprisefs::props`]); edits wait in
-//! [`Defaults::edits`] until Apply and go to the user's `mimeapps.list`.
+//! The Default Programs page. Defaults live in the mime-apps lists ([`reprisefs::props`]); edits
+//! wait in [`Defaults::edits`] until Apply and go to the user's `mimeapps.list`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -20,10 +16,8 @@ use crate::model::Label;
 use crate::pages::{Area, FOOT, X, button};
 use reprisekit::tr;
 
-/// One kind of program: its combo and label, and the types it is the
-/// default for. The combo shows the default of `types[0]` and offers the
-/// programs that declare it; a pick becomes the default of the first
-/// `always` types, and of the rest that the program declares.
+/// The combo shows the default of `types[0]` and offers the programs that declare it; a pick
+/// becomes the default of the first `always` types, and of the rest that the program declares.
 pub struct Kind {
     pub id: &'static str,
     pub label_id: &'static str,
@@ -149,14 +143,12 @@ const ROW_STEP: i32 = 23;
 const LABEL_W: i32 = 140;
 const DROP_ROWS: usize = 12;
 
-/// The page's item the File types list draws over ([`list`]). Once a window shorter than the
-/// sheet takes the page's [`FOOT`], it keeps [`CUT_ROWS`] rows under its header and a sideways
-/// scrollbar, and the page scrolls for them.
+/// The item the File types list draws over ([`list`]). In a window too short for the [`FOOT`] it
+/// keeps [`CUT_ROWS`] rows and a sideways scrollbar, and the page scrolls for them.
 pub const TYPES: &str = "dp_types";
 const CUT_ROWS: i32 = 3;
 
-/// The File types list as built, under the kinds' rows and the six after them, taking the page's
-/// [`FOOT`]: two rows at [`Area::MIN`], more with extra page height.
+/// Takes the page's [`FOOT`]: two rows at [`Area::MIN`], more with extra page height.
 pub fn list(a: Area) -> Rect {
     let y = ROW0 + (KINDS.len() as i32 + 6) * ROW_STEP + 18;
     Rect::new(X, y, a.w, LIST_BOTTOM - y + a.foot + a.dh)
@@ -171,8 +163,7 @@ pub const COLUMNS: [(Label, i32); 3] = [
 ];
 const RESTORE_W: i32 = 100;
 
-/// The page in `a` as built, before [`fill`] puts the programs in. The
-/// combos grow with the column up to their most.
+/// As built, before [`fill`] puts the programs in.
 pub fn page(a: Area) -> Form {
     let list = list(a);
     let mut items = Vec::new();
@@ -346,16 +337,13 @@ pub struct FileType {
 pub struct Defaults {
     pub apps: Vec<AppEntry>,
     tree: MimeTree,
-    /// Every mime-apps list in lookup order, the user's as it will be
-    /// once `edits` are written, then each applications folder's
+    /// Every list in lookup order, the user's with `edits` in it, then each applications folder's
     /// `mimeinfo.cache` ([`props::mimeapps_paths`]).
     lists: Vec<String>,
-    /// `lists`, parsed.
     parsed: Vec<props::MimeList>,
     user: usize,
     loaded: String,
-    /// The changes waiting for Apply, in order, one per type: a program
-    /// id, or None to drop the user's choice.
+    /// Waiting for Apply, in order, one per type; None drops the user's choice.
     pub edits: Vec<(String, Option<String>)>,
     pub types: Vec<FileType>,
     pub terminals: Vec<Terminal>,
@@ -364,8 +352,6 @@ pub struct Defaults {
 }
 
 impl Defaults {
-    /// The page over the installed programs and the lists as they are
-    /// on disk.
     pub fn load() -> Defaults {
         let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
         let paths = props::mimeapps_paths();
@@ -384,8 +370,7 @@ impl Defaults {
         })
     }
 
-    /// The page over `apps` and `lists` (in lookup order, the user's at
-    /// `user`): `globs` gives each type's extension, `describe` its name.
+    /// `user` is the user's among `lists`; `globs` gives a type's extension, `describe` its name.
     pub fn new(
         apps: Vec<AppEntry>,
         tree: MimeTree,
@@ -418,19 +403,18 @@ impl Defaults {
     }
 
     /// Whether the lists take `id` off the type `mime`'s default is found on
-    /// ([`props::default_type_in_lists`], [`props::removed_in_lists`]).
+    /// ([`props::default_type_in_lists`]).
     pub fn removed(&self, mime: &str, id: &reprisefs::apps::DesktopId) -> bool {
         let at = props::default_type_in_lists(&self.parsed, &self.tree, mime, &self.apps);
         props::removed_in_lists(&self.parsed, &self.tree, &at, id)
     }
 
-    /// [`reprisefs::apps::listed_as`] among `offer` for type `mime`.
     fn listed_as(&self, mime: &str, offer: &[usize], i: usize) -> usize {
         reprisefs::apps::listed_as(&self.apps, offer, i, &|id| self.removed(mime, id))
     }
 
-    /// [`Defaults::current`] as the lists were loaded, before the edits: the program a shown twin
-    /// picked in a combo or the chooser stands for ([`reprisefs::apps::listed_as`]).
+    /// Before the edits: the program a picked shown twin stands for
+    /// ([`reprisefs::apps::listed_as`]).
     pub fn loaded_current(&self, mime: &str) -> Option<usize> {
         let mut lists = self.parsed.clone();
         if let Some(user) = lists.get_mut(self.user) {
@@ -439,9 +423,8 @@ impl Defaults {
         props::default_in_lists(&lists, &self.tree, mime, &self.apps)
     }
 
-    /// The program id for chooser row `id`. A program file Browse... picked
-    /// (its path) gets a desktop entry for `mime` in applications folder
-    /// `dir` (`None`: no home) and joins the programs.
+    /// A program file Browse... picked (its path) gets a desktop entry for `mime` in `dir` and
+    /// joins the programs.
     pub fn chosen(&mut self, id: &str, mime: &str, dir: Option<&Path>) -> std::io::Result<String> {
         if !Path::new(id).is_absolute() {
             return Ok(id.to_string());
@@ -457,16 +440,15 @@ impl Defaults {
         Ok(id.to_string())
     }
 
-    /// Whether the user's list names a program for `mime` or a type folded into its row, edits
-    /// included: what Restore Default takes away.
+    /// For `mime` or a type folded into its row, edits included: what Restore Default takes away.
     pub fn user_set(&self, mime: &str) -> bool {
         let list = self.parsed.get(self.user);
         (self.row_mimes(mime).iter())
             .any(|m| list.is_some_and(|l| !l.ids("Default Applications", m).is_empty()))
     }
 
-    /// The role combos a type of which the user's list, edits included, sets to a program other
-    /// than the one the other lists give: those the page's Restore Defaults puts back.
+    /// Those with a type the user's list, edits included, sets to another program than the other
+    /// lists.
     pub fn kinds_off_default(&self) -> Vec<&'static Kind> {
         let Some(user) = self.parsed.get(self.user) else {
             return Vec::new();
@@ -483,8 +465,8 @@ impl Defaults {
             .collect()
     }
 
-    /// Drops the user's choice for each type of `kinds` that the user's list, as loaded or with
-    /// the edits, sets; the edits made, which wait for a write of their own.
+    /// Drops the user's choice for each type of `kinds` their list sets, as loaded or with the
+    /// edits. Returns the edits made, which wait for their own write.
     pub fn restore_kinds(&mut self, kinds: &[&Kind]) -> Vec<(String, Option<String>)> {
         let loaded = props::MimeList::parse(&self.loaded);
         let set = |d: &Defaults, m: &str| {
@@ -503,7 +485,6 @@ impl Defaults {
         out
     }
 
-    /// `mime` and the types folded into its row.
     fn row_mimes(&self, mime: &str) -> Vec<String> {
         let folded = self.types.iter().find(|t| t.mime == mime);
         std::iter::once(mime.to_string())
@@ -511,8 +492,8 @@ impl Defaults {
             .collect()
     }
 
-    /// Change... and Restore Default on the row of `mime`: [`Defaults::set`] for it and every
-    /// type folded into it, so the extension opens with `id` however a file of it is typed.
+    /// For every type folded into `mime`'s row too, so the extension opens with `id` however a file
+    /// of it is typed.
     pub fn set_row(&mut self, mime: &str, id: Option<&str>) {
         for m in self.row_mimes(mime) {
             let now = self.current(&m).map(|i| self.apps[i].id.as_str());
@@ -522,8 +503,7 @@ impl Defaults {
         }
     }
 
-    /// Make `id` the default for `mime`, or drop the user's choice with
-    /// None; it waits for Apply.
+    /// None drops the user's choice. It waits for Apply.
     pub fn set(&mut self, mime: &str, id: Option<&str>) {
         self.edits.retain(|(m, _)| m != mime);
         self.edits.push((mime.to_string(), id.map(String::from)));
@@ -549,7 +529,7 @@ impl Defaults {
         self.lists.get(self.user).map_or("", String::as_str) != self.loaded
     }
 
-    /// The user's list as `written` left it; the edits made since it went out still wait.
+    /// After a write left the list as `now`; the edits made since it went out still wait.
     pub fn applied(&mut self, now: String, written: &[(String, Option<String>)]) {
         self.loaded = now;
         self.edits.retain(|e| !written.contains(e));
@@ -561,17 +541,14 @@ impl Defaults {
         self.rebuild_user();
     }
 
-    /// The programs kind `k`'s combo offers, by name: those that declare
-    /// its first type, and its default if that is not one of them. With
-    /// the default's place among them.
+    /// By name: those that declare its first type and its default, with the default's place.
     pub fn offer(&self, k: &Kind) -> (Vec<usize>, Option<usize>) {
         let (offer, current) = self.openers(k.types[0]);
         let at = current.and_then(|c| offer.iter().position(|&i| i == c));
         (offer, at)
     }
 
-    /// The programs that open `mime` in [`reprisefs::apps::sort_listed`]'s order: the shown ones
-    /// that declare it, and its default unless a shown twin stands for it
+    /// The shown ones that declare it, and its default unless a shown twin stands for it
     /// ([`reprisefs::apps::listed_as`]); with the pick that stands for the default.
     fn openers(&self, mime: &str) -> (Vec<usize>, Option<usize>) {
         let mut offer: Vec<usize> = (0..self.apps.len())
@@ -589,8 +566,7 @@ impl Defaults {
         (offer, current)
     }
 
-    /// The combo's rows for kind `k` and the picked one: "(None)" first
-    /// while its type has no program.
+    /// The rows and the picked one; "(None)" is first while its type has no program.
     pub fn kind_rows(&self, k: &Kind) -> (Vec<String>, usize) {
         let (offer, at) = self.offer(k);
         let names = reprisefs::apps::shown_names(&self.apps, &offer).into_iter();
@@ -605,8 +581,7 @@ impl Defaults {
         }
     }
 
-    /// Row `row` of kind `k`'s combo picked: its program becomes the
-    /// default of the kind's types, the loaded default where the row is its
+    /// The program becomes the default of the kind's types, the loaded default where the row is its
     /// shown twin. False for "(None)" or no change.
     pub fn pick(&mut self, k: &Kind, row: usize) -> bool {
         let (offer, at) = self.offer(k);
@@ -636,9 +611,8 @@ impl Defaults {
         true
     }
 
-    /// The Terminal combo's rows and the picked one for the `terminal`
-    /// key's `current` value. A command no installed terminal runs is a
-    /// row of its own after them, so it is not silently dropped.
+    /// The rows and the picked one. A command no installed terminal runs is a row of its own after
+    /// them, so it is not silently dropped.
     pub fn terminal_rows(&self, current: &str) -> (Vec<String>, usize) {
         let mut rows: Vec<String> = self.terminals.iter().map(|t| t.name.clone()).collect();
         match self.terminal_at(current) {
@@ -682,8 +656,7 @@ impl Defaults {
         Some(format!("{command} {args}"))
     }
 
-    /// Show the types whose extension, type, description or program
-    /// holds `filter`, case folded.
+    /// Case folded, in the extension, type, description or program.
     pub fn set_filter(&mut self, filter: &str) {
         self.filter = filter.to_lowercase();
         self.refilter();
@@ -703,7 +676,6 @@ impl Defaults {
             .collect();
     }
 
-    /// The [`reprisefs::apps::shown_name`] of `mime`'s default program.
     pub fn program_name(&self, mime: &str) -> String {
         let Some(c) = self.current(mime) else {
             return String::new();
@@ -755,12 +727,10 @@ fn terminals(apps: &[AppEntry]) -> Vec<Terminal> {
     out
 }
 
-/// The types the list shows: every type a shown program declares or a
-/// list names a default for, but the URL schemes (the combos have those)
-/// and the media kinds `x-content/*`, by extension, then the types with
-/// none by name. Types sharing an extension show as the one a file with it
-/// has (`MimeDb::mime_of_name`, as Explorer opens it), the others folded
-/// into its row.
+/// Every type a shown program declares or a list names a default for, but URL schemes (the combos
+/// have those) and `x-content/*`, by extension, then those with none by name. Types sharing an
+/// extension show as the one a file with it has (`MimeDb::mime_of_name`, as Explorer opens it), the
+/// others folded into its row.
 fn file_types(
     apps: &[AppEntry],
     lists: &[String],
@@ -832,9 +802,7 @@ fn defaults_in(text: &str) -> Vec<String> {
     out
 }
 
-/// Put `d`'s programs in the page's combos, the pending terminal
-/// `terminal`'s program picked and its arguments in their field, and grey
-/// Change... and Restore Default as the picked row `row` allows.
+/// `terminal` is the pending `terminal` key, `row` the picked row of the File types list.
 pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
     for k in &KINDS {
         let (rows, at) = d.kind_rows(k);
@@ -853,7 +821,7 @@ pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
     sync_buttons(form, d, row);
 }
 
-/// The `terminal` key split into its program, unquoted, and the arguments after it.
+/// The program, unquoted, and the arguments after it.
 pub fn split_command(command: &str) -> (String, &str) {
     reprisefs::apps::exec_program_and_rest(command)
 }
@@ -868,9 +836,8 @@ pub fn with_args(command: &str, args: &str) -> String {
         .to_string()
 }
 
-/// Change... wants a picked type; Restore Default one the user set. A
-/// greyed button is no tab stop, so its focus goes to Change... while
-/// that is live, else to nothing.
+/// A greyed button is no tab stop, so its focus goes to Change... while that is live, else to
+/// nothing.
 pub fn sync_buttons(form: &mut Form, d: &Defaults, row: Option<usize>) {
     let t = row.and_then(|r| d.type_at(r));
     let change = t.is_some();
@@ -892,8 +859,7 @@ pub fn sync_buttons(form: &mut Form, d: &Defaults, row: Option<usize>) {
     }
 }
 
-/// Refill `lv` from the types `d` shows, the type `keep` picked again
-/// where it is still shown.
+/// The type `keep` is picked again where it is still shown.
 pub fn fill_list(lv: &mut ListView<IconRows>, d: &Defaults, keep: Option<&str>) {
     lv.rows = d
         .shown
@@ -1776,7 +1742,6 @@ pub(crate) mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// The File types list at the smallest sheet: its header and two rows, Classic at 100%.
     #[test]
     fn the_file_types_list_pins_its_pixels() {
         reprisekit::pins::fonts();

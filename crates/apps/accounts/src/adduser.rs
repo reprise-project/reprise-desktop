@@ -1,4 +1,4 @@
-//! Add Account: the box behind Add.... Create stays greyed until the fields hold together; a line says what is missing.
+//! The box behind Add...: Create stays greyed until the fields hold together.
 
 use std::cell::Cell;
 
@@ -32,15 +32,13 @@ const FIELD_W: i32 = CLIENT.0 - X - FIELD_X;
 const CANCEL_X: i32 = CLIENT.0 - X - BUTTON_W;
 const CREATE_X: i32 = CANCEL_X - 6 - BUTTON_W;
 const FIELD_H: i32 = 21;
-/// The hint's line, kept whether or not it shows: tall enough for its ink in every look, and
-/// ending where the view above Create and Cancel ends.
+/// Tall enough for the hint's ink in every look; ends where the scrolled view ends.
 const HINT_Y: i32 = 304;
 const HINT_H: i32 = 16;
 /// The most [`lay`] narrows the form by; past it the view scrolls across too.
 const NARROW_MAX: i32 = 60;
 
 const LOGIN_MAX: usize = 32;
-/// The indent and width of what an account type can do, under its radio.
 const DESC_X: i32 = X + 30;
 const DESC_W: i32 = CLIENT.0 - X - 8 - DESC_X;
 
@@ -58,7 +56,6 @@ pub struct AddUser {
     pub fit: FormScroll,
     taken: Vec<String>,
     login_edited: bool,
-    /// A change is under way: Create greys until it lands.
     busy: bool,
 }
 
@@ -82,8 +79,7 @@ fn desc(id: &'static str, y: i32, text: &str) -> Item {
     Item::lines_at(id, DESC_X, y, DESC_W, &[text])
 }
 
-/// Lays the form out `room.0` wide, as far as [`NARROW_MAX`] under [`CLIENT`]: the intro, groups,
-/// fields and hint narrow and Create and Cancel move left by as much.
+/// At most [`NARROW_MAX`] under [`CLIENT`]: the fields narrow, Create and Cancel move left.
 fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     let narrow = (CLIENT.0 - room.0).clamp(0, NARROW_MAX);
     for it in &mut form.items {
@@ -101,8 +97,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     (CLIENT.0 - narrow, CLIENT.1)
 }
 
-/// A user name made from a full name: its first word, lower case, kept
-/// to the letters and digits a login takes.
+/// A user name made from a full name.
 pub fn suggest(full: &str) -> String {
     let word = full.split_whitespace().next().unwrap_or("");
     let s: String = word
@@ -268,8 +263,7 @@ impl AddUser {
             .set_enabled(CREATE, problem.is_none() && !self.busy);
     }
 
-    /// Create carries the administrator shield unless the user is an `admin`: the helper
-    /// that makes the account asks for an administrator's password.
+    /// Unless the user is an `admin`: Create's helper asks for an administrator's password.
     pub fn shield_create(&mut self, admin: bool) {
         self.form.set_shield(CREATE, !admin);
     }
@@ -279,7 +273,6 @@ impl AddUser {
         self.sync();
     }
 
-    /// The user names in use as last read, such as one a failed Create made.
     pub fn set_taken(&mut self, taken: Vec<String>) {
         self.taken = taken;
         self.sync();
@@ -362,7 +355,6 @@ mod tests {
         )
     }
 
-    /// The dialog fits its text under every interface and text size.
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -441,7 +433,6 @@ mod tests {
         }
     }
 
-    /// The form fitted to the whole client at `size`% text under `look`, the hint shown.
     fn fitted_with_hint(
         look: reprisekit::interface::Interface,
         size: u32,

@@ -1,6 +1,5 @@
-//! View > Choose Details...: a folder's Details columns in a [`ColumnPick`], every one in the
-//! folder order with the shown ones ticked, each with its width. OK shows, orders and sizes them
-//! as the header menu's ticks, a title drag and a divider drag would.
+//! View > Choose Details...: a folder's Details columns in a [`ColumnPick`]. OK shows, orders and
+//! sizes them as the header menu's ticks, a title drag and a divider drag would.
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -14,7 +13,6 @@ use reprisekit::tr;
 pub type Pick = ColumnPick<Field>;
 
 impl Explorer {
-    /// Opens Choose Details over a folder's listing.
     pub(crate) fn choose_details(&mut self, ctx: &mut Ctx) -> Reply {
         if !self.folder_columns() {
             return Reply::none();
@@ -65,8 +63,6 @@ impl Explorer {
         }
     }
 
-    /// Shows the ticked columns of `rows` in its order at its widths, if the listing is still a
-    /// folder's.
     fn apply_details(&mut self, rows: &[(Field, bool, Option<i32>)]) {
         if !self.folder_columns() {
             return;

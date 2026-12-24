@@ -43,7 +43,6 @@ pub enum Mode {
     Check,
 }
 
-/// Every mode, in `--worker` order.
 const MODES: [Mode; 7] = [
     Mode::Login,
     Mode::Reauth,
@@ -66,7 +65,6 @@ impl Mode {
         }
     }
 
-    /// The `--worker` argument naming the mode.
     pub fn as_arg(self) -> &'static str {
         match self {
             Mode::Login => "login",
@@ -83,8 +81,7 @@ impl Mode {
         MODES.into_iter().find(|m| m.as_arg() == arg)
     }
 
-    /// Whether this mode may run for `user`. The greeter's and autologin's stacks ask no
-    /// password, so only for their own accounts; the daemon picks who gets the others.
+    /// The greeter's and autologin's stacks ask no password, so each runs only for its own account.
     pub fn runs_for(self, user: &str, autologin_user: Option<&str>) -> bool {
         match self {
             Mode::Greeter => user == GREETER_USER,
@@ -93,8 +90,7 @@ impl Mode {
         }
     }
 
-    /// The greeter, autologin and NLA stacks have no prompting module, so every other mode
-    /// relays prompts.
+    /// The greeter, autologin and NLA stacks have no prompting module.
     fn relays_prompts(self) -> bool {
         matches!(
             self,
@@ -102,19 +98,17 @@ impl Mode {
         )
     }
 
-    /// Whether the worker waits for `Start` after `Authenticated` and opens a session.
     fn opens_session(self) -> bool {
         !matches!(self, Mode::Reauth | Mode::Check)
     }
 
-    /// Whether the check changes an expired password. A resume or a remote login may reach a
-    /// running session, so it reports one in `Authenticated` and the daemon decides.
+    /// A resume or a remote login may reach a running session, so there the daemon decides.
     fn changes_expired(self) -> bool {
         !matches!(self, Mode::Reauth | Mode::Remote | Mode::RemoteNla)
     }
 }
 
-/// The daemon to the worker. `Answer` carries `None` for Info and Error.
+/// `Answer` carries `None` for Info and Error.
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "body", rename_all = "snake_case")]
 pub enum ToWorker {
@@ -122,7 +116,6 @@ pub enum ToWorker {
     Begin {
         user: String,
         autologin_user: Option<String>,
-        /// The greeter's `--greeter-socket`.
         greeter_socket: bool,
         /// The remote client's address, for `PAM_RHOST`.
         rhost: Option<String>,
@@ -158,8 +151,7 @@ impl fmt::Debug for ToWorker {
     }
 }
 
-/// The worker to the daemon. The worker's exit status is 0 only when its session ended
-/// with 0, or when a `Reauth` or `Check` succeeded.
+/// Exit status 0 means the session ended with 0, or a `Reauth` or `Check` succeeded.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromWorker {
@@ -187,8 +179,7 @@ pub enum FromWorker {
     },
 }
 
-/// The conversation over the worker socket: each message goes out as `Prompt` and waits for an
-/// `Answer`. `Cancel`, a stop, a closed socket or a bad frame ends it; later prompts get `None`.
+/// `Cancel`, a stop, a closed socket or a bad frame ends it; later prompts get `None`.
 pub struct SocketConverse {
     sock: UnixStream,
     ended: Rc<Cell<bool>>,
@@ -204,7 +195,7 @@ impl SocketConverse {
         }
     }
 
-    /// Set once the conversation has ended; shared so the worker can read it after PAM returns.
+    /// Shared so the worker can read it after PAM returns.
     pub fn ended(&self) -> Rc<Cell<bool>> {
         self.ended.clone()
     }
@@ -236,8 +227,7 @@ impl Converse for SocketConverse {
     }
 }
 
-/// The conversation of the stacks with no prompting module: prompts are refused, which sets
-/// `refused`, and text is logged.
+/// For stacks with no prompting module: a prompt is refused and sets `refused`; text is logged.
 struct Unattended {
     refused: Rc<Cell<bool>>,
 }
@@ -268,11 +258,9 @@ const STOP_POLL: Duration = Duration::from_millis(200);
 /// The one text the daemon gets for any `pam_authenticate` failure, so an unknown user and
 /// a wrong password look the same.
 pub const AUTH_FAILED: &str = "The user name or password is incorrect.";
-/// The text of a login whose stack asked an unattended conversation for input.
 const REFUSED_PROMPT: &str = "the PAM stack asked for input this login cannot give";
 
-/// The session's whole environment: the account's variables, then the PAM environment, whose
-/// value wins on a clash. Nothing comes from the worker's own environment.
+/// The PAM environment wins on a clash. Nothing comes from the worker's own environment.
 pub fn session_env(
     user: &PasswdEntry,
     mode: Mode,
@@ -302,7 +290,6 @@ pub fn session_env(
     env
 }
 
-/// The account's login shell, `/bin/sh` when passwd names none.
 fn shell(user: &PasswdEntry) -> &str {
     if user.shell.is_empty() {
         "/bin/sh"
@@ -311,7 +298,7 @@ fn shell(user: &PasswdEntry) -> &str {
     }
 }
 
-/// The session's program. A bare name is looked up on the session's `PATH`.
+/// A bare name is looked up on the session's `PATH`.
 pub fn session_argv(user: &PasswdEntry, mode: Mode, greeter_socket: bool) -> Vec<String> {
     let argv: &[&str] = match mode {
         Mode::Greeter if greeter_socket => &["reprise", "--greeter", "--greeter-socket"],
@@ -335,7 +322,6 @@ pub fn locale_env(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The first executable `name` on `path`, or `name` itself when it holds a `/`.
 pub fn find_program(name: &str, path: &str) -> Option<PathBuf> {
     if name.contains('/') {
         return Some(PathBuf::from(name));
@@ -349,7 +335,7 @@ pub fn find_program(name: &str, path: &str) -> Option<PathBuf> {
         })
 }
 
-/// Runs one login for the user the daemon's `Begin` names and returns the worker's exit status.
+/// Returns the worker's exit status.
 pub fn worker_main(mode: Mode, mut sock: UnixStream) -> i32 {
     if let Err(e) = lead_session() {
         log::error!("worker: its own session: {e}");
@@ -381,7 +367,6 @@ pub fn worker_main(mode: Mode, mut sock: UnixStream) -> i32 {
     }
 }
 
-/// How `login` ends: with the worker's exit status, or with a session open for `run_session`.
 enum Login<P, H> {
     Done(i32),
     Opened(Opened<P, H>),
@@ -397,7 +382,6 @@ struct Opened<P, H> {
     groups: Vec<libc::gid_t>,
 }
 
-/// Everything from `Begin` to `pam_open_session`, with libpam, passwd and the VTs passed in.
 fn login<P: LoginPam, V: Vts>(
     mode: Mode,
     sock: &mut UnixStream,
@@ -518,8 +502,8 @@ fn prepare_socket(sock: &UnixStream) -> io::Result<()> {
     sock.set_write_timeout(Some(WRITE_WAIT))
 }
 
-/// `pam_authenticate` and the account step; Ok says whether the password expired unchanged.
-/// `PAM_RHOST` is set for both, for the auth log, and cleared after so logind opens seat0.
+/// Ok(true) is a password that expired unchanged. `PAM_RHOST` is for the auth log, and cleared
+/// after so logind opens seat0.
 fn check(
     pam: &mut impl LoginPam,
     rhost: Option<&str>,
@@ -551,8 +535,7 @@ fn check(
     Ok(expired)
 }
 
-/// Why the login stops before its session: a failed password gets the fixed text, and an account
-/// refused after a correct one gets PAM's.
+/// A failed password gets the fixed text, an account refused after a correct one PAM's.
 fn refusal(
     authenticated: Result<(), PamError>,
     account: impl FnOnce() -> Result<(), PamError>,
@@ -581,7 +564,6 @@ fn account_of(
     }
 }
 
-/// Tells the daemon why the login failed and gives the exit status for it.
 fn fail(sock: &mut UnixStream, kind: ErrorKind, text: &str) -> i32 {
     log::warn!("worker: {text}");
     let _ = write_msg(
@@ -594,7 +576,6 @@ fn fail(sock: &mut UnixStream, kind: ErrorKind, text: &str) -> i32 {
     1
 }
 
-/// How `ToWorker::Start` asks the session to open.
 #[derive(Clone, Copy)]
 struct Start {
     vt: u16,
@@ -602,9 +583,7 @@ struct Start {
     interface: Option<Interface>,
 }
 
-/// What `open` puts into the PAM environment: the session's seat, VT and kind, the background
-/// marker, the login screen's interface, and the system locale from `locale_conf`, which PAM's
-/// modules, the login profile and the user's own locale.conf may override.
+/// PAM's modules, the login profile and the user's own locale.conf may override the locale.
 fn pam_vars(mode: Mode, start: Start, locale_conf: &str) -> Vec<(String, String)> {
     let Start {
         vt,
@@ -636,9 +615,8 @@ fn pam_vars(mode: Mode, start: Start, locale_conf: &str) -> Vec<(String, String)
     vars
 }
 
-/// Opens the session on `vt`: its tty and environment, the VT held and, unless `background`,
-/// shown, then the credentials, `pam_open_session` and the VT owned. A background session's
-/// environment carries `BACKGROUND_ENV`, since its VT may be on screen before its compositor runs.
+/// A background session's environment carries `BACKGROUND_ENV`, as its VT may be on screen before
+/// its compositor runs.
 fn open<V: Vts>(
     pam: &mut impl LoginPam,
     vts: &mut V,
@@ -679,8 +657,7 @@ fn open<V: Vts>(
     Ok((tty, groups))
 }
 
-/// Runs the opened session's program to the end and closes the session again. The status is 0
-/// only when the program exited with 0.
+/// The status is 0 only when the program exited with 0.
 fn run_session(session: Opened<Pam, File>, mode: Mode, sock: &mut UnixStream) -> i32 {
     let Opened {
         mut pam,
@@ -703,7 +680,6 @@ fn run_session(session: Opened<Pam, File>, mode: Mode, sock: &mut UnixStream) ->
     }
 }
 
-/// Forks the session's program in the open session and waits for it.
 fn run_program(
     pam: &mut Pam,
     mode: Mode,
@@ -761,8 +737,7 @@ trait Creds {
     fn delete_cred(&mut self) -> Result<(), PamError>;
 }
 
-/// Puts the account's groups on the worker, runs `pam_setcred`, and returns the worker's
-/// groups after it: the session's, with any a module such as pam_group added.
+/// The groups are read back after `pam_setcred`, as a module such as pam_group may add some.
 fn establish_creds(
     c: &mut impl Creds,
     account: &[libc::gid_t],
@@ -817,8 +792,7 @@ impl Creds for Pam {
 trait LoginPam: Creds {
     fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError>;
     fn authenticate(&mut self) -> Result<(), PamError>;
-    /// `pam_acct_mgmt`, with `change`, called first, changing an expired password through the
-    /// conversation.
+    /// `change` runs before an expired password is changed through the conversation.
     fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError>;
     fn user(&self) -> Option<String>;
     fn set_tty(&mut self, tty: &str) -> Result<(), PamError>;
@@ -870,7 +844,6 @@ trait Vts {
     fn activate_and_wait(&mut self, vt: u16, stop: &dyn Fn() -> bool) -> io::Result<()>;
 }
 
-/// The kernel's VTs, through `vt`.
 struct Console;
 
 impl Vts for Console {
@@ -895,10 +868,8 @@ const STOP_SIGNALS: [c_int; 1] = [libc::SIGTERM];
 /// What a controlling terminal sends its foreground group, which the worker is once it owns its
 /// VT. A compositor crash can leave the VT in text mode, where Ctrl+C sends SIGINT.
 const TERMINAL_SIGNALS: [c_int; 4] = [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
-/// The longest a write to the daemon may block.
 const WRITE_WAIT: Duration = Duration::from_secs(5);
 
-/// Set by a stop signal.
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn stopped() -> bool {
@@ -928,8 +899,7 @@ fn ignore_terminal_signals() -> io::Result<()> {
     Ok(())
 }
 
-/// Points the stop signals at `on_stop`. Without `SA_RESTART`, the blocking call a stop
-/// lands in returns `EINTR`. A handler, unlike a blocked mask, does not reach PAM's helpers.
+/// No `SA_RESTART`, so a blocking call returns `EINTR`. A blocked mask would reach PAM's helpers.
 fn install_stop_handler() -> io::Result<()> {
     // SAFETY: `on_stop` only stores to an atomic, which is async-signal-safe.
     unsafe {
@@ -945,8 +915,7 @@ fn install_stop_handler() -> io::Result<()> {
     Ok(())
 }
 
-/// One frame from `sock`, or an error once `stop` is set. A stop that lands just before a
-/// read waits out the socket's read timeout.
+/// A stop that lands just before a read waits out the socket's read timeout.
 fn read_until_stopped<T: DeserializeOwned>(
     sock: &UnixStream,
     stop: &AtomicBool,
@@ -979,7 +948,7 @@ impl Read for Stoppable<'_> {
     }
 }
 
-/// Blocks the signals the parent waits on before `fork`, so none is lost before `wait_for`.
+/// Called before `fork`, so none is lost before `wait_for`.
 fn block_session_signals() -> libc::sigset_t {
     // SAFETY: sigset operations on a local set, and a mask change of this thread.
     unsafe {
@@ -1020,8 +989,7 @@ fn wait_for(child: libc::pid_t, set: &libc::sigset_t) -> Option<c_int> {
     }
 }
 
-/// Everything the session's child needs, made before `fork`, so the child only makes
-/// async-signal-safe calls.
+/// Made before `fork`, so the child only makes async-signal-safe calls.
 struct Launch {
     path: CString,
     _argv: Vec<CString>,
@@ -1194,8 +1162,8 @@ impl Launch {
     }
 }
 
-/// Makes the forked session child a session of its own with `/dev/null` as stdin and no
-/// controlling terminal, which would let it VT_ACTIVATE. Called only right after `fork`.
+/// With no controlling terminal, which would let the child VT_ACTIVATE. Called only right after
+/// `fork`.
 unsafe fn own_session() -> Result<(), &'static [u8]> {
     // SAFETY: setsid, open and dup2 are async-signal-safe and take no pointer but a literal.
     unsafe {
@@ -1210,7 +1178,7 @@ unsafe fn own_session() -> Result<(), &'static [u8]> {
     Ok(())
 }
 
-/// NULL-terminated pointers into `strings`, for `execve`.
+/// NULL-terminated, for `execve`.
 fn pointers(strings: &[CString]) -> Vec<*const c_char> {
     strings
         .iter()
@@ -1219,7 +1187,6 @@ fn pointers(strings: &[CString]) -> Vec<*const c_char> {
         .collect()
 }
 
-/// journald's stdout stream socket, built before fork for `Launch::connect_journal`.
 fn journal_address() -> libc::sockaddr_un {
     // SAFETY: `sockaddr_un` is a plain C struct; all zeroes is a valid value.
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };

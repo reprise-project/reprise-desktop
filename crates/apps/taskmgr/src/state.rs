@@ -1,6 +1,4 @@
-//! Task Manager's state in `$XDG_STATE_HOME/reprise/taskmgr.toml`: the Options and View menus'
-//! picks, the open tab, the Applications, Processes, Services and Networking columns, each
-//! list's sort, and the Services and Networking check boxes.
+//! Task Manager's state in `$XDG_STATE_HOME/reprise/taskmgr.toml`.
 
 use std::collections::BTreeMap;
 
@@ -16,23 +14,18 @@ pub struct State {
     pub per_core: bool,
     #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub page: Page,
-    /// The Processes columns shown, in their order, by [`crate::columns::Spec::key`]; None shows
-    /// the defaults.
+    /// By [`crate::columns::Spec::key`], in order; None shows the defaults.
     pub columns: Option<Vec<String>>,
     /// Processes column widths the user set, in 100% px, by key.
     pub widths: BTreeMap<String, i32>,
-    /// The Applications columns shown, in their order, by [`crate::apptree::Col::key`]; None
-    /// shows the defaults.
+    /// By [`crate::apptree::Col::key`], in order; None shows the defaults.
     pub app_columns: Option<Vec<String>>,
-    /// The Services columns shown, in their order, by [`crate::svcpage::SvcCol::key`]; None
-    /// shows them all.
+    /// By [`crate::svcpage::SvcCol::key`], in order; None shows them all.
     pub svc_columns: Option<Vec<String>>,
     /// Services column widths the user set, in 100% px, by key.
     pub svc_widths: BTreeMap<String, i32>,
-    /// Services' Show system services.
     pub system_services: bool,
-    /// The Networking columns shown, in their order, by [`crate::netpage::Col::key`]; None
-    /// shows the defaults.
+    /// By [`crate::netpage::Col::key`], in order; None shows the defaults.
     pub net_columns: Option<Vec<String>>,
     pub net_options: crate::netpage::Options,
     pub app_sort: Option<Sort>,
@@ -42,7 +35,6 @@ pub struct State {
     pub user_sort: Option<Sort>,
 }
 
-/// A list's sort: its column by key, and whether ascending.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sort {
     pub column: String,
@@ -55,7 +47,6 @@ impl Sort {
         Sort { column, ascending }
     }
 
-    /// The column `kept` names, through `by_key`, with its direction.
     pub fn find<C>(kept: &Option<Sort>, by_key: impl Fn(&str) -> Option<C>) -> Option<(C, bool)> {
         let k = kept.as_ref()?;
         Some((by_key(&k.column)?, k.ascending))

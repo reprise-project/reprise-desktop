@@ -1,9 +1,6 @@
 //! What the renderer does to itself once its fonts are mapped and before it reads the file
-//! ([`repriseconfine::child`]): one thread, address space and CPU time capped, no file or
-//! network, and a seccomp filter that fails every open and kills the process on any other
-//! system call but reading stdin, writing stdout and stderr, memory, futex waits and wakes, the
-//! clock, random bytes, fault handlers, signals to itself and exit. hayro and its rasterizer
-//! start no threads, so the filter lets none be made.
+//! ([`repriseconfine::child`]). hayro and its rasterizer start no threads, so the filter lets none
+//! be made.
 
 use std::io;
 
@@ -19,7 +16,6 @@ const STACK: u64 = 8 << 20;
 /// images and the render cache.
 pub const HEAP: u64 = 1 << 30;
 
-/// The address space holds the executable, the file, the mapped fonts, the heap and the stack.
 pub fn limits(limits: Limits, exe: u64, fonts: u64, stack: u64) -> child::Limits {
     child::Limits {
         address_space: PROGRAM
@@ -33,8 +29,7 @@ pub fn limits(limits: Limits, exe: u64, fonts: u64, stack: u64) -> child::Limits
     }
 }
 
-/// Confines the calling process under `limits` with `fonts` bytes mapped, refused once it has
-/// started a thread.
+/// `fonts` is the bytes mapped. Refused once the process has started a thread.
 pub fn confine(limits: Limits, fonts: u64) -> io::Result<Confined> {
     let exe = std::fs::metadata("/proc/self/exe").map_or(0, |m| m.len());
     let set = self::limits(limits, exe, fonts, child::stack_size(STACK));
@@ -51,7 +46,6 @@ fn filter_of(pid: u32) -> Option<Vec<libc::sock_filter>> {
     Some(filter(pid))
 }
 
-/// The filter of process `pid`; anything not let through here kills the process.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn filter(pid: u32) -> Vec<libc::sock_filter> {
     use repriseconfine::seccomp::{self as s, nr};

@@ -1,20 +1,9 @@
-//! Date and Time Properties: the pure model.
+//! Date and Time Properties' sheet, a pure model: the host feeds it the time every second, the
+//! zones' offsets and timedated's settings, and carries out the [`Change`] it hands back.
 //!
-//! One `PropSheet` with two tabs. Date & Time holds the month combo, the
-//! year spinner, the month grid, the analog clock, the time field and the
-//! network time check box; Time Zone holds the automatic zone check box,
-//! the zone combo and a panel naming the zone with the time there. Nothing
-//! here reads the clock or a bus: the host feeds it the time every second,
-//! the zones' offsets from UTC once its worker has them, the time in the
-//! zone the combo shows and what timedated reports, and carries out the
-//! [`Change`] it hands back.
-//!
-//! The date and the time follow the clock until the user edits either;
-//! from then on they hold what was set until an Apply or OK carries it
-//! out. While network time is on (checked, applied or not) the date and
-//! time controls are greyed, since the time server owns the clock; while
-//! the automatic zone is checked the zone combo is, since the location
-//! owns the zone.
+//! The date and time follow the clock until edited, then hold until an Apply or OK. They grey while
+//! network time is checked, applied or not, as the time server owns the clock; the zone combo
+//! greys while the automatic zone is checked, as the location owns the zone.
 
 use std::collections::HashMap;
 
@@ -29,7 +18,6 @@ use reprisekit::raster::Rect;
 use reprisekit::text::Align;
 use reprisekit::tr;
 
-/// The sheet's client size: 404x341 outside, less the frame.
 pub const CLIENT: (i32, i32) = (398, 317);
 
 pub fn tabs() -> [String; 2] {
@@ -40,28 +28,22 @@ pub const TAB_ZONE: usize = 1;
 
 const YEARS: (i32, i32) = (1970, 2099);
 
-/// The zone panel, its frame included.
 const PANEL: Rect = Rect::new(19, 100, 360, 150);
 
-/// The system clock's settings as timedated reports them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct System {
-    /// The zone's name ("Europe/Budapest").
+    /// "Europe/Budapest".
     pub zone: String,
-    /// Network time synchronization is on.
     pub ntp: bool,
     /// A time server client is installed, so `ntp` can be turned on.
     pub can_ntp: bool,
     /// `[time_zone] automatic`: the compositor sets the zone from the location.
     pub auto_zone: bool,
-    /// Why the zone cannot follow the location; None when it can.
     pub auto_blocked: Option<Blocked>,
 }
 
-/// What keeps the zone from following the location.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blocked {
-    /// geoclue is not installed.
     NoGeoclue,
     /// `[privacy] location` is off.
     LocationOff,
@@ -70,7 +52,6 @@ pub enum Blocked {
 }
 
 impl Blocked {
-    /// The first of the reasons that holds.
     pub fn first(geoclue: bool, location: bool, allowed: bool) -> Option<Blocked> {
         if !geoclue {
             Some(Blocked::NoGeoclue)
@@ -106,8 +87,7 @@ pub struct Local {
     pub s: u32,
 }
 
-/// What an Apply or OK asks the host to carry out; `None` leaves a
-/// setting as it is.
+/// `None` leaves a setting as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Change {
     pub zone: Option<String>,
@@ -117,7 +97,6 @@ pub struct Change {
     pub auto_zone: Option<bool>,
 }
 
-/// What the host does after an event.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     None,
@@ -130,13 +109,10 @@ pub enum Outcome {
 pub struct Sheet {
     pub sheet: PropSheet,
     applied: System,
-    /// The zones the combo lists, in its order.
     zones: Vec<String>,
-    /// When the combo's rows give each zone's offset from UTC: noon UTC on the day the sheet
-    /// opened.
+    /// When `offsets` are taken: noon UTC on the day the sheet opened.
     offsets_at: jiff::Timestamp,
-    /// Each zone's offset from UTC in seconds at `offsets_at`, once [`Sheet::offsets_landed`]
-    /// brought them or [`Sheet::zone_moved`] added the zone; a zone without one shows its name alone.
+    /// Seconds east of UTC at `offsets_at`; a zone without one shows its name alone.
     offsets: HashMap<String, i32>,
     /// The user changed the date or the time since the last Apply.
     edited: bool,
@@ -146,11 +122,10 @@ pub struct Sheet {
     standard: bool,
 }
 
-/// A date: year, month (1..=12) and day.
+/// Year, month (1..=12), day.
 pub type Day = (i32, u32, u32);
 
-/// "America/Argentina/Buenos_Aires" as the panel shows it: the city
-/// ("Buenos Aires") and the region above it ("America, Argentina").
+/// "America/Argentina/Buenos_Aires" as ("Buenos Aires", "America, Argentina").
 pub fn place(zone: &str) -> (String, String) {
     let (region, city) = zone.rsplit_once('/').unwrap_or(("", zone));
     (
@@ -160,9 +135,8 @@ pub fn place(zone: &str) -> (String, String) {
 }
 
 impl Sheet {
-    /// `zones` is timedated's list; `now` the local time; `first_weekday` the locale's (0
-    /// Sunday), `names` its month and weekday names; `twelve` whether it writes 12-hour time;
-    /// `regional` the line naming the locale dates are written in, with `now`'s date.
+    /// `zones` is timedated's list; `first_weekday` 0 is Sunday; `twelve`: the locale writes
+    /// 12-hour time; `regional`: the line naming the locale of the dates, with `now`'s date.
     pub fn new(
         system: &System,
         zones: &[String],
@@ -199,8 +173,7 @@ impl Sheet {
         s
     }
 
-    /// The clock moved on: the date and time follow it unless the user
-    /// edited them; today's outline follows it always.
+    /// An edited date and time stay; today's outline always follows.
     pub fn tick(&mut self, now: Local) {
         let edited = self.edited;
         let page = &mut self.sheet.pages[TAB_DATE];
@@ -237,15 +210,13 @@ impl Sheet {
         t
     }
 
-    /// The date the sheet shows, when the regional format line's example is another: the host
-    /// writes the line for it with [`Sheet::set_regional`].
+    /// The day to hand [`Sheet::set_regional`] a line for, once the date shown is another.
     pub fn regional_due(&self) -> Option<Day> {
         let t = self.shown();
         let day = (t.year, t.month, t.day);
         (day != self.regional_day).then_some(day)
     }
 
-    /// The regional format line, its example written for `day`.
     pub fn set_regional(&mut self, day: Day, line: &str) {
         self.regional_day = day;
         self.sheet.pages[TAB_DATE].set_text("regional", line);
@@ -267,7 +238,6 @@ impl Sheet {
         self.sheet.pages[TAB_ZONE].checked("auto").unwrap_or(false)
     }
 
-    /// What Apply would carry out now.
     pub fn change(&self) -> Change {
         let zone = self.pending_zone();
         let ntp = self.pending_ntp();
@@ -284,16 +254,14 @@ impl Sheet {
         self.change() != Change::default()
     }
 
-    /// Apply and OK carry the administrator shield unless the user is an `admin`: timedated
-    /// asks polkit.
+    /// Unless the user is an `admin`: timedated asks polkit.
     pub fn shield_apply(&mut self, admin: bool) {
         self.standard = !admin;
         self.sync_apply();
     }
 
-    /// Apply lit while there is a change, and shielded for a Standard account unless all it
-    /// changes is the automatic zone, the user's own setting. OK, which only closes the sheet
-    /// with no change, wears the shield while Apply is lit with it.
+    /// No shield when all that changes is the automatic zone, the user's own setting. OK, which
+    /// only closes the sheet with no change, wears it while Apply is lit with it.
     fn sync_apply(&mut self) {
         let change = self.change();
         let only_own = change.auto_zone.is_some()
@@ -333,8 +301,7 @@ impl Sheet {
         }
     }
 
-    /// The host carried the change out and read `system` back: that is
-    /// the new baseline, and the date and time follow the clock again.
+    /// `system`, read back, is the new baseline, and the date and time follow the clock again.
     pub fn applied(&mut self, system: &System, now: Local) {
         self.applied = system.clone();
         self.edited = false;
@@ -344,9 +311,8 @@ impl Sheet {
         self.sync_apply();
     }
 
-    /// The change failed or its password prompt was dismissed: `system`, what the host read
-    /// back, is the baseline. The user's picks stay pending with Apply live, and every control
-    /// they left alone shows `system`, so the next Apply does not undo a change made elsewhere.
+    /// `system`, read back, is the baseline. The user's picks stay pending; every control they left
+    /// alone shows `system`, so the next Apply does not undo a change made elsewhere.
     pub fn unapplied(&mut self, system: &System) {
         if self.pending_ntp() == self.applied.ntp {
             self.sheet.pages[TAB_DATE].set_check("ntp", system.ntp);
@@ -364,8 +330,7 @@ impl Sheet {
         self.sync_apply();
     }
 
-    /// timedated's zone became `zone` while the sheet is open, as when the compositor follows
-    /// the location: it is the new baseline, and the combo shows it unless the user picked
+    /// As when the compositor follows the location: the new baseline, shown unless the user picked
     /// another zone.
     pub fn zone_moved(&mut self, zone: &str) {
         let picked = (!self.pending_auto() && self.pending_zone() != self.applied.zone)
@@ -392,14 +357,12 @@ impl Sheet {
         self.sync_apply();
     }
 
-    /// The zones the combo lists and when their offsets are taken: what the host's worker
-    /// looks up for [`Sheet::offsets_landed`].
+    /// What the host's worker looks up for [`Sheet::offsets_landed`].
     pub fn offsets_wanted(&self) -> (&[String], jiff::Timestamp) {
         (&self.zones, self.offsets_at)
     }
 
-    /// The zones' offsets from UTC ([`zone_offsets`]), worked out off the UI thread, landed:
-    /// the rows give them, the pick and an open list staying as they are.
+    /// The pick and an open list stay as they are.
     pub fn offsets_landed(&mut self, offsets: HashMap<String, i32>) {
         self.offsets.extend(offsets);
         let rows = zone_rows(&self.zones, &self.offsets);
@@ -413,7 +376,6 @@ impl Sheet {
         }
     }
 
-    /// Take control `id`'s new value.
     fn read(&mut self, id: &'static str) {
         let page = &mut self.sheet.pages[TAB_DATE];
         match id {
@@ -480,9 +442,8 @@ impl Sheet {
         }
     }
 
-    /// The automatic zone check box takes what is free to change: a blocked one greys unless it
-    /// is on, so it can still be turned off. Checked, it greys the zone combo, which goes back to
-    /// the applied zone.
+    /// A blocked check box greys unless it is on, so it can still be turned off. Checked, it greys
+    /// the zone combo, which goes back to the applied zone.
     fn write_auto(&mut self) {
         let blocked = self.applied.auto_blocked;
         let page = &mut self.sheet.pages[TAB_ZONE];
@@ -505,7 +466,6 @@ impl Sheet {
         }
     }
 
-    /// The panel's last line: the time in the zone the combo shows, which the host works out.
     pub fn set_zone_time(&mut self, line: &str) {
         self.sheet.pages[TAB_ZONE].set_text("zone_time", line);
     }
@@ -578,8 +538,6 @@ fn date_page(
     Form::new(items)
 }
 
-/// The zone panel: a well with a 2 px frame, filled with the window colour, that grows with the
-/// text.
 fn panel_well() -> Item {
     let well = Control::Picture {
         canvas: None,
@@ -592,8 +550,7 @@ fn panel_well() -> Item {
 /// Rows the zone combo's drop list shows at once.
 const ZONE_DROP: usize = 16;
 
-/// The zone combo's rows: each zone, its underscores as spaces, with its offset from UTC in
-/// `offsets`, or its name alone while it has none.
+/// Each with its offset from UTC, or its name alone while it has none.
 fn zone_rows(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<String> {
     let row = |zone: &String| {
         let name = zone.replace('_', " ");
@@ -605,7 +562,7 @@ fn zone_rows(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<String> {
     zones.iter().map(row).collect()
 }
 
-/// [`zone_rows`] as the combo's rows, each also found by typing its city ([`place`]).
+/// Each is also found by typing its city ([`place`]).
 fn zone_items(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<ListItem> {
     (zones.iter().zip(zone_rows(zones, offsets)))
         .map(|(zone, row)| ListItem {
@@ -615,8 +572,7 @@ fn zone_items(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<ListItem>
         .collect()
 }
 
-/// Each of `zones` that loads, with its offset from UTC in seconds at `at`. It reads every
-/// zone's tzdata file, so the program runs it off the UI thread.
+/// Reads every zone's tzdata file: run it off the UI thread. A zone that does not load is left out.
 pub fn zone_offsets(zones: &[String], at: jiff::Timestamp) -> HashMap<String, i32> {
     (zones.iter())
         .filter_map(|z| {
@@ -626,7 +582,7 @@ pub fn zone_offsets(zones: &[String], at: jiff::Timestamp) -> HashMap<String, i3
         .collect()
 }
 
-/// Noon UTC on `now`'s day; the current time when that is no date.
+/// The current time when `now` is no date.
 pub fn noon(now: Local) -> jiff::Timestamp {
     let day = jiff::civil::Date::new(now.year as i16, now.month as i8, now.day as i8);
     day.and_then(|d| jiff::tz::Offset::UTC.to_timestamp(d.at(12, 0, 0, 0)))
@@ -791,7 +747,6 @@ mod tests {
         );
     }
 
-    /// Both pages fit their text under every interface and text size.
     #[test]
     fn the_pages_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -823,8 +778,7 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// Writes target/datetime-preview.png (both tabs side by side) for a
-    /// visual check.
+    /// Writes target/datetime-preview.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {
@@ -868,7 +822,6 @@ mod tests {
         reprisekit::raster::write_preview(&out, "datetime-preview.png");
     }
 
-    /// Classic (its default scheme and High Contrast Black), Blue, and Glass light and dark.
     fn looks() -> [(&'static str, reprisekit::theme::Theme); 5] {
         use reprisekit::glass::{Mode, Settings};
         use reprisekit::interface::Interface;
@@ -935,9 +888,6 @@ mod tests {
         );
     }
 
-    /// A window up to 24 px shorter than the sheet at 200% (the work area holding it) shows the
-    /// regional format line's descenders inside the page: up to 10 px short as it opens, further
-    /// short with the page scrolled to its end.
     #[test]
     fn at_200_percent_a_client_cut_a_little_short_keeps_the_regional_lines_ink_on_the_page() {
         use reprisekit::glass::{Mode, Settings, Style};
@@ -988,8 +938,6 @@ mod tests {
         }
     }
 
-    /// The zone tab in every look: the panel is filled with the window colour and the city drawn in the
-    /// window text colour on it.
     #[test]
     fn the_zone_panel_takes_the_window_colours_in_every_look() {
         use reprisekit::text::TextRenderer;

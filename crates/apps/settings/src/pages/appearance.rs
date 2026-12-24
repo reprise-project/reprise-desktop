@@ -19,17 +19,15 @@ use crate::registry::ThemeRow;
 use reprisekit::tr;
 
 const BROWSE_W: i32 = 66;
-/// The Fonts group's Size column: its up-down and the px after it.
 const SIZE_W: i32 = updown::WIDTH + 6 + 20;
-/// The Subpixels and Contrast labels and choices, one after the other. They sit at
-/// [`SUBPIXEL_BESIDE`] in the group, right of the "Smooth the edges" check box, when the column is
-/// [`SUBPIXEL_SHARED_GW`] wide and the box with its label is at most [`SMOOTH_W`] wide; else on a
-/// row of their own under it.
+/// The Subpixels and Contrast labels and choices sit beside the "Smooth the edges" check box
+/// ([`SUBPIXEL_BESIDE`]) when the column is [`SUBPIXEL_SHARED_GW`] wide and the box with its label
+/// at most [`SMOOTH_W`]; else on a row of their own.
 const SUBPIXEL_LABEL_W: i32 = 60;
 const SUBPIXEL_COMBO_W: i32 = 100;
 const CONTRAST_LABEL_W: i32 = 58;
 const CONTRAST_COMBO_W: i32 = 72;
-/// The room the "Smooth the edges" check box and its label have left of the Subpixels label.
+/// The room for the "Smooth the edges" check box and its label.
 pub const SMOOTH_W: i32 = 128;
 const SUBPIXEL_BESIDE: i32 = 88 + SMOOTH_W + 8;
 const SUBPIXEL_SHARED_GW: i32 = SUBPIXEL_BESIDE
@@ -41,8 +39,7 @@ const SUBPIXEL_SHARED_GW: i32 = SUBPIXEL_BESIDE
     + 4
     + CONTRAST_COMBO_W;
 
-/// A font box in the Fonts group, its label on row `y`, its Browse... button (`browse`: id, text,
-/// accessible name) at the right of the edit.
+/// `browse` is the button's id, text and accessible name.
 fn font_field(
     ids: (&'static str, &'static str),
     (x, y): (i32, i32),
@@ -57,8 +54,8 @@ fn font_field(
     [label, edit, button]
 }
 
-/// The "Smooth the edges" check box's width with its label at 100% text, drawn with `text` in
-/// `forms`: [`fonts_and_icons`] takes it to place the Subpixels row.
+/// The check box's width with its label at 100% text; [`fonts_and_icons`] places the Subpixels row
+/// by it.
 pub fn smooth_w(text: &TextRenderer, forms: &Theme) -> i32 {
     let label = tr!("pages-appearance-smooth-the-edges");
     let (shown, _) = reprisekit::text::split_mnemonic(&label);
@@ -66,8 +63,8 @@ pub fn smooth_w(text: &TextRenderer, forms: &Theme) -> i32 {
     forms.text.design(w)
 }
 
-/// `qt_tools` is whether qt6ct or qt5ct is installed, which the Qt combo's Reprise row needs; without either it is greyed.
-/// `smooth_w` is what [`smooth_w`] measured.
+/// `qt_tools`: qt6ct or qt5ct is installed, which the Qt combo's Reprise row needs. `smooth_w` is
+/// what [`smooth_w`] measured.
 pub fn fonts_and_icons(
     a: Area,
     icon_themes: &[ThemeRow],
@@ -329,7 +326,6 @@ pub fn fonts_and_icons(
     Form::new(items)
 }
 
-/// The night light's controls that grey with its check box, and those that also need the fixed schedule.
 pub(super) const NL_CONTROLS: [&str; 7] = [
     "nl_temp_label",
     "nl_temp_value",
@@ -397,7 +393,6 @@ pub fn night_light(a: Area) -> Form {
         200,
         &tr!("pages-appearance-at-fixed-times"),
     ));
-    // The times row starts at the choices' label column: the check box's, which is the radio's too in looks that draw them alike.
     let times = time(
         "nl_from_label",
         "nl_from",
@@ -426,9 +421,6 @@ pub fn night_light(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The Effects page: reduce motion over every other motion, then window animations and the fade of
-/// hovered buttons, each a check with its two durations indented under it, then a check per other
-/// motion ([`effects_checks`]); then the menus' shadow, timings and opening.
 pub fn effects(a: Area) -> Form {
     let mut items = vec![
         Item::check(
@@ -566,8 +558,6 @@ pub fn effects(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The Effects page's one-line motion checks under the hover fade's durations, 22 px apart, by id
-/// and label.
 fn effects_checks() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -600,7 +590,6 @@ fn effects_checks() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// A 40 px label, an up-down of milliseconds and its "ms" unit, starting at `x`.
 fn ms_spin(ids: [&'static str; 3], x: i32, y: i32, text: &str) -> [Item; 3] {
     let [label, updown] = spin(ids[0], ids[1], x, y, 40, text, (0, EFFECTS_MS_MAX as i32));
     [
@@ -619,7 +608,6 @@ pub(super) const ANIM_CONTROLS: [&str; 6] = [
     "close_units",
 ];
 
-/// The Effects page's motion controls, greyed while reduce motion is on.
 pub(super) const MOTION_CONTROLS: [&str; 15] = [
     "window_animation",
     "hover_fade",
@@ -647,7 +635,6 @@ pub(super) const HOVER_CONTROLS: [&str; 6] = [
     "out_units",
 ];
 
-/// The note sending a reader to the setting that enlarges all text.
 pub fn text_size_note() -> String {
     tr!(
         "pages-appearance-text-size-note",

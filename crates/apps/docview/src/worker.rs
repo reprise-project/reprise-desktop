@@ -1,14 +1,12 @@
-//! The thread that owns the renderer: it opens the file the viewer names, then draws the
-//! pictures and reads the pages' text the viewer wants, most wanted first. A file that fails to
-//! open leaves the document before it to draw. The viewer replaces the whole list as the view
-//! moves, so a picture scrolled past before its turn is never drawn. A renderer that is lost
-//! (crashed, killed at its deadline, broke the protocol) fails the picture it was drawing and
-//! is started again from the file's bytes and password for the next one. One lost for a cause
-//! that is not the page's ([`PageError::Spent`]) is started again for the same picture, once.
+//! The thread that owns the renderer: it opens the file the viewer names, then draws the pictures
+//! and reads the text the viewer wants, most wanted first. A file that fails to open leaves the
+//! document before it to draw. The viewer replaces the whole list as the view moves, so a picture
+//! scrolled past is never drawn; one in flight that it stops wanting is abandoned at once by
+//! killing its renderer, rather than waiting up to the page deadline.
 //!
-//! A picture in flight that the viewer stops wanting (the view moved past it, or another file
-//! opens) is abandoned at once: its renderer is killed and the next picture starts a fresh one,
-//! rather than the viewer waiting up to the page deadline behind a slow page.
+//! A lost renderer fails the picture it was drawing and is started again from the file's bytes
+//! and password. One lost for a cause that is not the page's ([`PageError::Spent`]) draws the
+//! same picture again, once.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,12 +18,10 @@ use crate::client::{Deadlines, OpenError, PageError, Program, Session};
 use crate::proto::{Ask, Glyph, Opened, Password};
 use crate::render::{Args, Limits};
 
-/// The longest file opened.
 pub const MAX_FILE: u64 = 1 << 30;
 /// The renderer's CPU time over its life; past it, it is started again.
 const CPU_SECONDS: u64 = 3600;
 
-/// What the viewer wants of the renderer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Job {
     Draw(Ask),
@@ -33,7 +29,6 @@ pub enum Job {
     Text(u32),
 }
 
-/// A job's answer.
 #[derive(Debug)]
 pub enum Got {
     Pixels(Vec<u32>),
@@ -69,7 +64,6 @@ struct State<K> {
     committed: u64,
     /// The last such open the viewer shows ([`Worker::took`]).
     taken: u64,
-    /// An open is under way.
     opening: bool,
     wants: Vec<Want<K>>,
     /// The picture being drawn, and those posted since the viewer last took its pictures in:
@@ -82,7 +76,7 @@ struct State<K> {
     quit: bool,
 }
 
-/// The viewer's handle on the thread; dropping it ends the thread and its renderer.
+/// Dropping it ends the thread and its renderer.
 pub struct Worker<K> {
     shared: Arc<(Mutex<State<K>>, Condvar)>,
 }
@@ -113,13 +107,11 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
         Worker { shared }
     }
 
-    /// Opens `path`, which has no password, as document `generation`, dropping every want of the
-    /// one before.
+    /// Opens `path` as document `generation`, dropping every want of the one before.
     pub fn open(&self, generation: u64, path: PathBuf) {
         self.open_with(generation, path, Password::default());
     }
 
-    /// [`Worker::open`] with the document's `password`.
     pub fn open_with(&self, generation: u64, path: PathBuf, password: Password) {
         self.update(|s| {
             s.open = Some((generation, path, password));
@@ -136,9 +128,8 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
         self.update(|s| s.taken = generation);
     }
 
-    /// Gives up an open under way: the document open before it goes on as `generation`. False,
-    /// with nothing given up, when the open has its document already and its [`Msg::Opened`] is
-    /// on the way.
+    /// Gives up an open under way; the document before it goes on as `generation`. False when the
+    /// open has its document already and its [`Msg::Opened`] is on the way.
     pub fn stay(&self, generation: u64) -> bool {
         let mut stays = true;
         self.update(|s| {
@@ -200,13 +191,11 @@ enum Next<K> {
     Draw(u64, Want<K>, Arc<AtomicBool>),
 }
 
-/// What the thread starts a renderer with.
 struct Renderer {
     program: Program,
     deadlines: Deadlines,
 }
 
-/// A document the thread draws from.
 #[derive(Default)]
 struct Held {
     session: Option<Session>,
@@ -311,8 +300,7 @@ fn work<K: Clone + PartialEq>(
     }
 }
 
-/// The renderer's arguments for a file of `file` bytes: its limits and the system's fallback
-/// faces.
+/// `file` is the file's length in bytes.
 pub fn args(file: u64) -> Args {
     Args {
         limits: Limits {

@@ -1,22 +1,16 @@
-//! Which requests get a box, the queue of those that do, and the connections this session's
-//! network program said it is starting.
+//! Which requests get a box, the queue of those that do, and the connections this session's network
+//! program said it is starting.
 //!
-//! A request gets a box only when the user started the activation (USER_REQUESTED) and NetworkManager
-//! lets the agent ask (ALLOW_INTERACTION), and someone sees this session unlocked: the compositor
-//! says so ([`View`]), or, from a compositor that publishes no view, logind says the session is
-//! unlocked and active. A request for a connection this session [`Expected`] boxes here, a seatless
-//! session's included; one nobody expected boxes only when this session is its seat's active
-//! session, a console in front of it.
-//! Every other request is answered at once, outside the queue. One box is open at a time; the rest
-//! wait in order. The session's state is checked again when a waiting request reaches the front,
-//! and an open box closes once that no longer holds: as [`Answer::Locked`] when the session locks,
-//! so no other agent asks under the lock, else as NoSecrets, so the agent of the session now in front,
-//! or the next one, can ask.
+//! A box opens only when the user started the activation (USER_REQUESTED), NetworkManager lets the
+//! agent ask (ALLOW_INTERACTION) and someone sees this session unlocked: the compositor says so
+//! ([`View`]), or logind, when the compositor publishes no view. A request this session
+//! [`Expected`] boxes here, a seatless session's included; any other only in its seat's active
+//! session. The rest are answered at once. The state is checked again when a waiting request
+//! reaches the front, and an open box closes once it no longer holds: as [`Answer::Locked`] under a
+//! lock, so no other agent asks, else as NoSecrets, so the next agent can.
 //!
-//! An expectation starts with the network program's `Expect`, lives while NetworkManager's active
-//! connection for it is activating, and ends when that leaves activating, or [`EXPECT_FOR`] after
-//! the `Expect` if NetworkManager never shows it activating. `Expect` takes none while no box
-//! could open here, and says so.
+//! An expectation lives from the network program's `Expect` until NetworkManager's active
+//! connection for it leaves activating, or [`EXPECT_FOR`] when it is never shown activating.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -41,7 +35,6 @@ pub struct Key {
     pub setting: String,
 }
 
-/// A request that gets a box.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub id: Id,
@@ -50,25 +43,21 @@ pub struct Ask {
     pub uuid: String,
     /// How the box names the profile (`agent::network_name`).
     pub network: String,
-    /// The account the box logs on as, when it asks an 802.1X or LEAP password, or the key name
-    /// (CKN) of a MACsec key; else empty.
+    /// The 802.1X or LEAP account, or a MACsec key's name (CKN); else empty.
     pub identity: String,
     pub asked: Asked,
     /// The last key was refused: REQUEST_NEW, or asked for again soon after its answer.
     pub again: bool,
     /// WPS push-button pairing runs beside the request (WPS_PBC_ACTIVE).
     pub wps: bool,
-    /// The connection is wired (Ethernet, MACsec, PPPoE or DSL).
+    /// Ethernet, MACsec, PPPoE or DSL.
     pub wired: bool,
     /// This session expected the connection when the request came.
     pub expected: bool,
-    /// When the request came.
     pub at: Instant,
-    /// The Remember row as the box opens.
     pub remember: Row,
 }
 
-/// The reply a request gets.
 pub enum Answer {
     /// One typed value per asked key, in its order, and the Remember row as the box closed.
     Secrets {
@@ -118,7 +107,6 @@ impl PartialEq for Answer {
     }
 }
 
-/// Why a request gets no box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     NothingAsked,
@@ -127,13 +115,11 @@ pub enum Refusal {
     NoSession,
     Locked,
     Inactive,
-    /// The compositor says nobody sees the session, as a remote desktop session with no client.
+    /// A remote desktop session with no client, for one.
     Unseen,
     NotInFront,
-    /// Another session's agent expects the connection.
     ExpectedElsewhere,
     QueueFull,
-    /// More keys than one box asks for.
     TooManyKeys,
 }
 
@@ -155,7 +141,6 @@ impl fmt::Display for Refusal {
     }
 }
 
-/// Whether `flags` let a box open.
 pub fn interactive(flags: u32) -> Result<(), Refusal> {
     if flags & rules::USER_REQUESTED == 0 {
         Err(Refusal::NotUserRequested)
@@ -166,7 +151,6 @@ pub fn interactive(flags: u32) -> Result<(), Refusal> {
     }
 }
 
-/// logind's state of this session, and the compositor's view of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub locked: bool,
@@ -178,7 +162,6 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// Whether a box may open in this session for a request it `expected` or not.
     pub fn allow(&self, expected: bool) -> Result<(), Refusal> {
         let (locked, seen, unseen) = match self.view {
             Some(v) => (v.locked, v.viewed, Refusal::Unseen),
@@ -196,20 +179,17 @@ impl Facts {
     }
 }
 
-/// The open box's request and those waiting behind it.
 #[derive(Default)]
 pub struct Requests {
     open: Option<Ask>,
     queue: VecDeque<Ask>,
-    /// The session's latest state; None until it has been read.
+    /// None until it has been read.
     facts: Option<Facts>,
 }
 
-/// The replies a change sends, in order.
 pub type Replies = Vec<(Id, Answer)>;
 
 impl Requests {
-    /// The request the box shows.
     pub fn open(&self) -> Option<&Ask> {
         self.open.as_ref()
     }
@@ -228,14 +208,13 @@ impl Requests {
         out
     }
 
-    /// NetworkManager's `CancelGetSecrets`.
     pub fn cancel(&mut self, key: &Key) -> Replies {
         let mut out = self.withdraw(key);
         out.extend(self.advance());
         out
     }
 
-    /// The session's new state; None when it can't be read.
+    /// None when the state can't be read.
     pub fn session(&mut self, facts: Option<Facts>) -> Replies {
         self.facts = facts;
         let mut out = Vec::new();
@@ -252,13 +231,11 @@ impl Requests {
         out
     }
 
-    /// NetworkManager left the bus or restarted, or the agent is ending: every request ends.
     pub fn cancel_all(&mut self) -> Replies {
         let all = self.open.take().into_iter().chain(self.queue.drain(..));
         all.map(|a| (a.id, Answer::AgentCanceled)).collect()
     }
 
-    /// The box's Connect or Cancel.
     pub fn answered(&mut self, answer: Answer) -> Replies {
         let mut out = match self.open.take() {
             Some(a) => vec![(a.id, answer)],
@@ -300,7 +277,6 @@ impl Requests {
             .collect()
     }
 
-    /// Opens the first waiting request the session's state allows, handing on those before it.
     fn advance(&mut self) -> Replies {
         let mut out = Vec::new();
         while self.open.is_none()
@@ -315,19 +291,16 @@ impl Requests {
     }
 }
 
-/// How long an expectation waits for NetworkManager to show its connection activating, counted
-/// from the `Expect`; once seen activating, from each read and request for it.
+/// Counted from the `Expect`; once seen activating, from each read and request for it.
 pub const EXPECT_FOR: Duration = Duration::from_secs(120);
-/// How soon after its request an expected box must open to take the focus. A box that opens at
-/// once does so within milliseconds; one that waited behind another box waited for a person to
-/// read and answer it, which takes longer, and its focus would land mid-typing.
+/// How soon after its request an expected box must open to take the focus. One that waited behind
+/// another box waited for a person, and its focus would land mid-typing.
 pub const TAG_WITHIN: Duration = Duration::from_secs(5);
 /// The most connections expected at once; past it the stalest is forgotten.
 pub const EXPECTED_MAX: usize = 32;
 /// The longest uuid an `Expect` takes: NetworkManager's are 36 bytes.
 pub const UUID_MAX: usize = 64;
-/// How long values typed in the network program wait for the save of their profile: its update
-/// may first wait on the admin password box.
+/// The update of the values typed may first wait on the admin password box.
 pub const TYPED_FOR: Duration = Duration::from_secs(150);
 /// The most values a profile's `Typed` calls name at once; past it the oldest are forgotten.
 pub const TYPED_KEYS_MAX: usize = 64;
@@ -339,44 +312,35 @@ struct Expectation {
     activating: bool,
 }
 
-/// The connections this session's network program is starting, by uuid, and the session's latest
-/// state.
 #[derive(Debug, Default)]
 pub struct Expected {
     set: HashMap<String, Expectation>,
-    /// The digests of values typed in the network program for a profile's saves
-    /// ([`reprisebus::netagent::typed_digest`]), by uuid, until [`TYPED_FOR`] after the last.
+    /// Digests by uuid ([`reprisebus::netagent::typed_digest`]), until [`TYPED_FOR`] after the
+    /// last.
     typed: HashMap<String, (Instant, Vec<String>)>,
     /// The profiles seen shared with another user ([`Expected::shared`]).
     shared: HashSet<String>,
-    /// The profiles NetworkManager hid from this user, by its unique bus name and the profile's
-    /// path ([`Expected::hidden`]).
+    /// By NetworkManager's unique bus name and the profile's path ([`Expected::hidden`]).
     hidden: HashSet<(String, String)>,
-    /// The marks kept on disk aren't read yet, or couldn't be: every profile counts as shared
-    /// ([`Expected::counts_shared`]).
+    /// Not read yet, or unreadable: every profile counts as shared ([`Expected::counts_shared`]).
     pub marks_unknown: bool,
     pub facts: Option<Facts>,
-    /// The last read of NetworkManager's active connections failed, so an activation may have
-    /// ended unseen.
+    /// The last read of the active connections failed, so an activation may have ended unseen.
     unconfirmed: bool,
 }
 
 impl Expected {
-    /// Whether a box for an expected request may open in this session now.
     pub fn may_box(&self) -> bool {
         self.facts.is_some_and(|f| f.allow(true).is_ok())
     }
 
-    /// Whether the keyring's prompt may show for a request for `uuid` at `now`: the session expects
-    /// it, or is in front, and someone sees it unlocked, by the box's rule ([`Facts::allow`]).
+    /// The box's rule ([`Facts::allow`]), with whether the session expects `uuid`.
     pub fn may_prompt(&self, uuid: &str, now: Instant) -> bool {
         self.facts
             .is_some_and(|f| f.allow(self.expects(uuid, now)).is_ok())
     }
 
-    /// Whether `ask`'s box takes the focus as it opens at `now`: its connection is still
-    /// expected, the last read of NetworkManager's active connections succeeded, and the request
-    /// came within [`TAG_WITHIN`].
+    /// Whether `ask`'s box takes the focus as it opens.
     pub fn tags(&self, ask: &Ask, now: Instant) -> bool {
         ask.expected
             && !self.unconfirmed
@@ -384,7 +348,6 @@ impl Expected {
             && now.saturating_duration_since(ask.at) <= TAG_WITHIN
     }
 
-    /// The network program is about to activate `uuid`.
     pub fn expect(&mut self, uuid: &str, now: Instant) {
         self.prune(now);
         if !self.set.contains_key(uuid) && self.set.len() >= EXPECTED_MAX {
@@ -402,18 +365,16 @@ impl Expected {
         self.set.insert(uuid.to_owned(), e);
     }
 
-    /// The activation `uuid` was expected for didn't start.
     pub fn forget(&mut self, uuid: &str) {
         self.set.remove(uuid);
     }
 
-    /// Whether `uuid` is expected.
     pub fn expects(&self, uuid: &str, now: Instant) -> bool {
         self.set.get(uuid).is_some_and(|e| now <= e.until)
     }
 
-    /// A request for `uuid` came: whether it is expected. One seen activating starts its time
-    /// again; one never seen keeps the time from its `Expect`.
+    /// Whether a request for `uuid` is expected. One seen activating starts its time again; one
+    /// never seen keeps the time from its `Expect`.
     pub fn request(&mut self, uuid: &str, now: Instant) -> bool {
         self.prune(now);
         match self.set.get_mut(uuid) {
@@ -427,13 +388,11 @@ impl Expected {
         }
     }
 
-    /// The uuids to read NetworkManager's active connections for.
     pub fn uuids(&self) -> Vec<String> {
         self.set.keys().cloned().collect()
     }
 
-    /// NetworkManager's active connections, read at `now`: the uuids of those activating. An
-    /// expectation seen activating before ends once its connection no longer is.
+    /// An expectation seen activating before ends once its connection no longer is.
     pub fn read(&mut self, activating: &HashSet<String>, now: Instant) {
         self.unconfirmed = false;
         self.set.retain(|uuid, e| {
@@ -447,8 +406,7 @@ impl Expected {
         });
     }
 
-    /// A read of NetworkManager's active connections failed: no box takes the focus until one
-    /// succeeds. The expectations stay for routing.
+    /// No box takes the focus until a read succeeds. The expectations stay for routing.
     pub fn read_failed(&mut self) {
         self.unconfirmed = true;
     }
@@ -458,8 +416,7 @@ impl Expected {
         self.typed.retain(|_, (until, _)| now <= *until);
     }
 
-    /// The network program typed the values of `digests` for profile `uuid` into the update it
-    /// is about to send, at `now`. Past [`EXPECTED_MAX`] profiles the stalest is forgotten.
+    /// Past [`EXPECTED_MAX`] profiles the stalest is forgotten.
     pub fn typed(&mut self, uuid: &str, digests: Vec<String>, now: Instant) {
         self.prune(now);
         if !self.typed.contains_key(uuid) && self.typed.len() >= EXPECTED_MAX {
@@ -478,7 +435,6 @@ impl Expected {
         all.drain(..over);
     }
 
-    /// Forgets `digests` for profile `uuid`: the update they were typed for failed.
     pub fn untyped(&mut self, uuid: &str, digests: &[String]) {
         if let Some((_, all)) = self.typed.get_mut(uuid) {
             all.retain(|d| !digests.contains(d));
@@ -488,8 +444,7 @@ impl Expected {
         }
     }
 
-    /// Those of `carried`, the digests of the values a save of profile `uuid` carries, that were
-    /// typed for it, at `now`; each is taken, so it covers one save.
+    /// Those of `carried` that were typed for the profile; each is taken, so it covers one save.
     pub fn take_typed(&mut self, uuid: &str, carried: &[String], now: Instant) -> Vec<String> {
         self.prune(now);
         let Some((_, all)) = self.typed.get_mut(uuid) else {
@@ -516,35 +471,29 @@ impl Expected {
         self.shared.contains(uuid)
     }
 
-    /// Whether profile `uuid` counts as shared: marked ([`Expected::shared`]), or any profile
-    /// while the marks are unknown ([`Expected::marks_unknown`]).
     pub fn counts_shared(&self, uuid: &str) -> bool {
         self.marks_unknown || self.shared.contains(uuid)
     }
 
-    /// Notes that NetworkManager, as its unique bus name `nm`, hid the profile at `path` from this
-    /// user: another user may have connected with it, so it counts as shared once it is given to
-    /// this user ([`Expected::was_hidden`]). A restarted NetworkManager numbers its paths anew.
+    /// Another user may have connected with the profile, so it counts as shared once it is given to
+    /// this user. `nm` is the unique bus name, as a restarted NetworkManager numbers its paths
+    /// anew.
     pub fn hidden(&mut self, nm: &str, path: &str) {
         self.hidden.insert((nm.to_owned(), path.to_owned()));
     }
 
-    /// Whether NetworkManager `nm` hid the profile at `path` from this user ([`Expected::hidden`]).
     pub fn was_hidden(&self, nm: &str, path: &str) -> bool {
         self.hidden.contains(&(nm.to_owned(), path.to_owned()))
     }
 
-    /// Forgets the profile at `path` of NetworkManager `nm`, which removed it.
     pub fn removed(&mut self, nm: &str, path: &str) {
         self.hidden.remove(&(nm.to_owned(), path.to_owned()));
     }
 
-    /// The profiles marked shared.
     pub fn shared_marks(&self) -> Vec<String> {
         self.shared.iter().cloned().collect()
     }
 
-    /// Drops the marks of the profiles NetworkManager no longer has.
     pub fn unshare(&mut self, gone: &[String]) {
         self.shared.retain(|u| !gone.contains(u));
     }
@@ -597,8 +546,7 @@ mod tests {
         viewed: true,
         locked: false,
     };
-    /// A remote desktop session on a VT of its own with a client: logind has it locked, inactive
-    /// and behind the seat's console.
+    /// A remote desktop session on its own VT with a client: logind has it locked and inactive.
     const BACKGROUND: Facts = Facts {
         locked: true,
         active: false,
@@ -606,7 +554,6 @@ mod tests {
         view: Some(SEEN),
     };
 
-    /// No requests, in a session in front of its seat.
     fn requests() -> Requests {
         let mut r = Requests::default();
         assert!(r.session(Some(FRONT)).is_empty());

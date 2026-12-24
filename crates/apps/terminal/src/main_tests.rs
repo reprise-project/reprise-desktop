@@ -1,4 +1,4 @@
-//! The window's tests: tabs, keys and the pointer over real PTYs, kept out of `main.rs`.
+//! The window's tests: tabs, keys and the pointer over real PTYs.
 
 use super::*;
 use alacritty_terminal::term::TermMode;
@@ -42,7 +42,6 @@ fn working_directory_names_the_first_tab_s_folder_before_any_dash_e() {
     assert_eq!(dir(&["--working-directory="]), None);
 }
 
-/// A started terminal running `cat` whose first tab starts in `dir`.
 fn terminal_in(dir: &str) -> Terminal {
     let nowhere = Path::new(NOWHERE);
     let mut t = Terminal {
@@ -122,13 +121,11 @@ fn terminal_with(settings: Settings, cmd: &[&str]) -> Terminal {
     t
 }
 
-/// The box up over window `root`: what it asks, and its window.
 fn question(t: &Terminal, root: WinId) -> Option<(Asking, WinId)> {
     let a = t.asks(root)?;
     Some((a.up()?.1.clone(), a.win()?))
 }
 
-/// The window of the box up over the main window.
 fn box_win(t: &Terminal) -> WinId {
     question(t, MAIN).expect("a box is up").1
 }
@@ -140,7 +137,6 @@ fn launch(cmd: &[&str]) -> Launch {
     }
 }
 
-/// Wait up to 5 s for `f`.
 fn key(sym: u32, ctrl: bool, shift: bool) -> Event {
     Event::Key(KeyInput {
         sym,
@@ -231,8 +227,7 @@ fn scale_change_resizes_pty() {
     assert!(one.0 > 0 && want.0 > 0);
 }
 
-/// Ctrl+Shift+N and a Ctrl+click on a web address answer with their start, so the host starts
-/// it with a token asked for on that key or click; a plain click on the address starts nothing.
+/// The host starts both with a token asked for on that key or click.
 #[test]
 fn a_new_window_and_a_clicked_address_start_from_the_reply() {
     let mut ctx = test_ctx();
@@ -310,7 +305,6 @@ fn new_tab_inherits_cwd() {
     });
 }
 
-/// Tab `tab`'s directory once its program has set the title `done`.
 fn cwd_when_done(t: &mut Terminal, ctx: &mut Ctx, tab: usize) -> Option<std::path::PathBuf> {
     until("the title after the OSC 7 arrives", || {
         t.event(MAIN, Event::Wake, ctx);
@@ -930,7 +924,6 @@ fn focus_reloads_changed_settings() {
     assert_eq!(t.settings.scrollback, 500);
 }
 
-/// Waits for the home worker's late settings read to land and be taken on a wake.
 fn wake_until(t: &mut Terminal, what: &str, done: impl Fn(&Terminal) -> bool) {
     let mut ctx = themed_ctx(Theme::default());
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1142,7 +1135,6 @@ fn pointer(t: &mut Terminal, ctx: &mut Ctx, p: PointerInput) -> Reply {
     t.event(MAIN, Event::Pointer(p), ctx)
 }
 
-/// Press at cell `from`, drag to cell `to` and release there, with `mods` held.
 fn drag(t: &mut Terminal, ctx: &mut Ctx, from: (i32, i32), to: (i32, i32), mods: Mods) -> Reply {
     let (x, y) = cell_point(t, ctx, from.0, from.1, false);
     let press = PointerInput::Press {
@@ -2013,8 +2005,7 @@ fn partial_damage_is_exact() {
     }
 }
 
-/// A started terminal like [`terminal`] whose compositor keeps tab groups and whose tabs go in
-/// the caption.
+/// [`terminal`] with its tabs in the caption.
 fn captioned(cmd: &[&str]) -> Terminal {
     caption_tabs(terminal(cmd))
 }
@@ -2596,8 +2587,6 @@ fn the_right_click_menu_over_a_printed_address_opens_and_copies_it() {
     assert_eq!(pick(1, 1).0, "Copy", "off the address");
 }
 
-/// The address at each end of a long line and in the row it wraps to is the whole of it, wide
-/// characters (two cells each) included.
 #[test]
 fn an_address_over_two_rows_or_with_wide_characters_is_whole() {
     let mut ctx = test_ctx();
@@ -2824,7 +2813,6 @@ fn a_dark_console_draws_its_scrollbar_in_the_looks_dark_mode() {
     );
 }
 
-/// A terminal at scale 1 that printed `text` and waits, drawn once.
 fn printed(text: &str, ctx: &mut Ctx) -> Terminal {
     let script = format!("printf '{text}'; exec cat");
     let mut t = terminal(&["sh", "-c", &script]);

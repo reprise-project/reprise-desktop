@@ -6,7 +6,6 @@ const STOPS: &str = "<>\"'`{}|\\^";
 /// Left off a URL's end: punctuation of the sentence around it.
 const TRAILING: &str = ").,;:!?]";
 
-/// The URL covering char `col` of `line`, if any.
 pub fn at(line: &str, col: usize) -> Option<String> {
     let chars: Vec<char> = line.chars().collect();
     let ends = |c: char| c.is_whitespace() || c.is_control() || STOPS.contains(c);

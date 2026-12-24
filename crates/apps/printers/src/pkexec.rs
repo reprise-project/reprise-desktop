@@ -1,12 +1,10 @@
 //! Printer changes through `pkexec` and reprise-printers-helper, for an account cupsd refuses on a
-//! system without cups-pk-helper. Each change is one run of the helper, so one password prompt:
-//! adding, deleting, pausing and resuming a printer, a Properties sheet's changes, renaming,
-//! other people's documents and cupsd's device search. The change is a list of the helper's
-//! fixed verbs, checked here before the prompt and again by the helper as root. Setting the
-//! server's default stays [`Error::NeedsHelper`]: the account's own default is set instead.
+//! system without cups-pk-helper. Each change is one run of the helper, so one password prompt.
+//! Setting the server's default stays [`Error::NeedsHelper`]: the account's own default is set
+//! instead.
 //!
-//! A driver file reaches the helper as a sealed copy of what the account read, on stdin, never by
-//! its name, and an address holding a password is refused: it would show on a command line.
+//! A driver file goes as a sealed copy on stdin, never by its name, and an address holding a
+//! password is refused: it would show on a command line.
 
 use std::fs::File;
 use std::io::Read;
@@ -105,8 +103,8 @@ fn verb(c: &Call) -> Option<Verb> {
     })
 }
 
-/// The verbs making `calls`: [`Error::NeedsHelper`] when one is no change the helper makes, a
-/// refusal in words when an argument fails its check.
+/// [`Error::NeedsHelper`] when a call is no change the helper makes, a refusal in words when an
+/// argument fails its check.
 pub(crate) fn verbs(calls: &[Call]) -> Result<Vec<Verb>> {
     let verbs = (calls.iter())
         .map(verb)
@@ -115,7 +113,6 @@ pub(crate) fn verbs(calls: &[Call]) -> Result<Vec<Verb>> {
     checked(verbs)
 }
 
-/// `verbs` when each passes its check, else a refusal in words.
 pub(crate) fn checked(verbs: Vec<Verb>) -> Result<Vec<Verb>> {
     for v in &verbs {
         v.check().map_err(|r| Error::Refused(worded(r)))?;
@@ -134,8 +131,7 @@ fn worded(r: Refused) -> String {
     }
 }
 
-/// The verb adding `p` unshared, enabled and accepting. A driver file is read from stdin, which
-/// [`add`] fills with the bytes the account read.
+/// Unshared, enabled and accepting; [`add`] puts a driver file's bytes on stdin.
 pub(crate) fn add_verb(p: &NewPrinter) -> Result<Verb> {
     let driver = match &p.driver {
         Driver::Everywhere => helper::Driver::Everywhere,
@@ -169,8 +165,7 @@ pub(crate) fn add_verb(p: &NewPrinter) -> Result<Verb> {
     Ok(v)
 }
 
-/// Makes `calls` as root after the password prompt. Calls this way cannot make are
-/// [`Error::NeedsHelper`]; no calls is nothing to do.
+/// Calls this way cannot make are [`Error::NeedsHelper`]; no calls is nothing to do.
 pub fn run(calls: &[Call]) -> Result<()> {
     if calls.is_empty() {
         return Ok(());
@@ -178,8 +173,7 @@ pub fn run(calls: &[Call]) -> Result<()> {
     exec(&verbs(calls)?, None).map(drop).map_err(Error::from)
 }
 
-/// Runs the checked `verbs` as root after the password prompt, with `ppd` on the helper's stdin
-/// for a verb that reads it.
+/// The `verbs` must be checked already. `ppd` goes on stdin for a verb that reads it.
 pub fn run_verbs(verbs: &[Verb], ppd: Option<&[u8]>) -> std::result::Result<(), Failed> {
     let stdin = match ppd {
         Some(bytes) if verbs.iter().any(Verb::reads_stdin) => Some(sealed(bytes).map_err(|e| {
@@ -191,7 +185,6 @@ pub fn run_verbs(verbs: &[Verb], ppd: Option<&[u8]>) -> std::result::Result<(), 
     exec(verbs, stdin).map(drop)
 }
 
-/// How a run through pkexec failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failed {
     /// Before the helper ran a tool: a refused argument, the prompt, a missing tool, the time
@@ -209,8 +202,7 @@ impl From<Failed> for Error {
     }
 }
 
-/// Adds `p` as root after the password prompt. `ppd` is the driver file's bytes as the account
-/// read them, for a [`Driver::File`].
+/// `ppd` is the driver file's bytes as the account read them, for a [`Driver::File`].
 pub fn add(p: &NewPrinter, ppd: Option<&[u8]>) -> std::result::Result<(), Failed> {
     let v = add_verb(p).map_err(Failed::Before)?;
     if v.reads_stdin() && ppd.is_none() {
@@ -261,8 +253,6 @@ pub(crate) fn parse_devices(out: &str) -> Vec<Device> {
         .collect()
 }
 
-/// Runs the helper with `verbs` through pkexec with `stdin` (else nothing) and returns what it
-/// printed.
 fn exec(verbs: &[Verb], stdin: Option<File>) -> std::result::Result<String, Failed> {
     let before = |e| Failed::Before(Error::Refused(e));
     let mut args = Vec::new();

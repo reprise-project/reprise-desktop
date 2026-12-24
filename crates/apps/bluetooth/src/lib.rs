@@ -1,21 +1,12 @@
-//! Bluetooth Devices: the Reprise Bluetooth icon and its windows.
-//!
-//! One process: a tray icon following BlueZ, the Devices sheet, the Add
-//! wizard, device Properties, the Pairing Request box, and the prompt for a
-//! file a paired device sends. `--tray` (passed by
-//! the autostart entry) starts with the sheet hidden. While the tray icon is
-//! up, closing the sheet hides it and only Exit in the tray menu quits.
-//!
-//! Glue only: the bus thread hands over snapshots and agent requests, the
-//! window modules own the models, and this file turns outcomes into
-//! `bz::Cmd`s and windows.
+//! One process: the tray icon, the Devices sheet and the boxes raised from them. `--tray`, which
+//! the autostart entry passes, starts with the sheet hidden. While the icon is up, closing the
+//! sheet hides it and only Exit in the tray menu quits.
 
 #[cfg(test)]
 reprisebus::test_session!();
 
 reprisekit::strings!("bluetooth");
 
-/// A message of hard-broken lines, as the notes on the sheets lay them out.
 fn lines(text: &str) -> Vec<&str> {
     text.lines().collect()
 }
@@ -54,7 +45,6 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 
-/// Child windows; one of each at a time.
 const WIZARD: WinId = WinId::named("wizard");
 const PROPS: WinId = WinId::named("props");
 const PAIR: WinId = WinId::named("pair");
@@ -63,7 +53,6 @@ const RUN: WinId = WinId::named("run");
 
 const OFFER: WinId = WinId::named("offer");
 
-/// A received file whose program runs it, and the question its box asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Received {
     path: PathBuf,
@@ -82,16 +71,13 @@ struct BtApp {
     wizard: Option<addwiz::AddWizard>,
     props: Option<props::PropsSheet>,
     pair: Option<pairdlg::PairDialog>,
-    /// Requests that came while the Pairing Request box was open, shown one after another.
     pair_queue: VecDeque<bz::AgentRequest>,
     /// Confirm Device Removal, with the device's path.
     remove: Asks<String>,
     error: NoticeBox,
-    /// The error boxes' icon, fetched in an event at each new icon scale: they are raised
-    /// without a `Ctx`.
+    /// Fetched in an event at each new icon scale: error boxes are raised without a `Ctx`.
     error_icon: Option<Canvas>,
     icons_scale: i32,
-    /// The file offer on screen, and the ones that came while it was.
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
     /// Received files by their balloon's tag, for its Open and Show in Folder.
@@ -113,7 +99,6 @@ struct BtApp {
     text: Option<Rc<TextRenderer>>,
     /// The last event's [`Ctx::forms`], which dialogs are built and sized with.
     forms: Theme,
-    /// The client size last asked for the main window, which grows with the text size.
     asked: (i32, i32),
     hidden: bool,
     tray_only: bool,
@@ -208,7 +193,7 @@ impl BtApp {
         }
     }
 
-    /// Takes snapshot `s`, read once BlueZ had answered `answered` commands.
+    /// `answered`: how many commands BlueZ had answered when the read began.
     fn snapshot_in(&mut self, s: bz::Snapshot, answered: u64) {
         log::debug!(
             "snapshot: adapter {}, {} devices",
@@ -255,8 +240,6 @@ impl BtApp {
         self.push_state();
     }
 
-    /// The wizard takes the request for the device it is adding; any other opens the Pairing
-    /// Request box, or waits for the open one to close.
     fn agent(&mut self, req: bz::AgentRequest) {
         let (text, forms) = self.text_forms();
         let req = match &mut self.wizard {
@@ -273,8 +256,7 @@ impl BtApp {
         }
     }
 
-    /// The Pairing Request box for `req`, naming the device by alias and address. A Connect the
-    /// user started from Devices counts as a pairing started here.
+    /// A Connect the user started from Devices counts as a pairing started here.
     fn open_pair(&mut self, req: bz::AgentRequest) {
         let address = {
             let last = req.device.rsplit('/').next().unwrap_or_default();
@@ -290,8 +272,7 @@ impl BtApp {
         self.pair = Some(pairdlg::PairDialog::new(req, &name, started, &text, &forms));
     }
 
-    /// The next queued request once the box has closed; one BlueZ gave up on is skipped. It
-    /// shows in the closed one's window, which gets no new focus, so its consent wait starts now.
+    /// Shows in the closed box's window, which gets no new focus: its consent wait starts now.
     fn next_pair(&mut self) {
         while self.pair.is_none() {
             let Some(req) = self.pair_queue.pop_front() else {
@@ -307,9 +288,7 @@ impl BtApp {
         }
     }
 
-    /// BlueZ cancelled the pending request held by the wizard, the Pairing Request box or the
-    /// queue behind it. BlueZ waits on one request at a time, so every waiting one goes; a shown
-    /// code is never waited on.
+    /// BlueZ waits on one request at a time, so every waiting one goes; a shown code stays.
     fn agent_cancel(&mut self) {
         let (text, forms) = self.text_forms();
         if let Some(w) = &mut self.wizard
@@ -324,7 +303,6 @@ impl BtApp {
         }
     }
 
-    /// A Connect finished; a failure gets a box unless the user has since disconnected the device.
     fn connected(&mut self, device: String, error: Option<String>) {
         self.connecting.remove(&device);
         let Some(body) = error else {
@@ -339,8 +317,7 @@ impl BtApp {
         self.failed(&cmd, body);
     }
 
-    /// A failure covers the window it is about while that one is open: its device's sheet, the
-    /// wizard's search, else the folder.
+    /// Covers the window it is about: its device's sheet, the wizard's search, else the folder.
     fn failed(&mut self, cmd: &bz::Cmd, body: String) {
         let title = bz::failure_title(cmd);
         log::warn!("{title}: {body}");
@@ -366,23 +343,20 @@ impl BtApp {
         (self.error).show_over(over, &title, body, self.error_icon.clone());
     }
 
-    /// Takes the failures over a sheet or wizard that closed.
     fn withdraw_orphans(&mut self) {
         let (props, wizard) = (self.props.is_some(), self.wizard.is_some());
         self.error
             .withdraw(|w| (w == PROPS && !props) || (w == WIZARD && !wizard));
     }
 
-    /// Fetches the failure boxes' picture, again once the icon scale moved. The bus messages that
-    /// may show a box ask for it, and the snapshots at login leave the icon theme unread.
+    /// Asked for by the bus messages that may show a box: login leaves the icon theme unread.
     fn follow_error_icon(&mut self, ctx: &mut Ctx) {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.error_icon = Some(ctx.box_icon(repriseapp::ERROR_ICON));
         }
     }
 
-    /// Drains the bus thread's and tray's channels, and redraws when either had something. Quits
-    /// only on the tray's Exit.
+    /// Quits only on the tray's Exit.
     fn wake(&mut self, ctx: &mut Ctx) -> Reply {
         let mut latest = None;
         let mut any = false;
@@ -537,7 +511,7 @@ impl BtApp {
         }
     }
 
-    /// Opens Properties for `path`, replacing another device's; the same device's sheet stays, edits intact.
+    /// The same device's open sheet stays, its edits intact.
     fn open_props(&mut self, path: &str) {
         if self.props.as_ref().is_some_and(|p| p.path == path) {
             return;
@@ -550,7 +524,6 @@ impl BtApp {
         self.sync_props_busy();
     }
 
-    /// Disconnects a connected device, else connects it unless a Connect is pending.
     fn toggle(&mut self, path: &str) {
         let Some(connected) = self.device(path).map(|d| d.connected) else {
             return;
@@ -654,7 +627,6 @@ impl BtApp {
         self.remove.ask(b, path);
     }
 
-    /// The Devices list's share of a sheet event; `None` leaves it to the sheet.
     fn devices_list_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<devices::Outcome> {
         let (metrics, cm) = (&ctx.theme.metrics, &ctx.theme.controls());
         let on_devices = self.devices.sheet.tabs.open == devices::TAB_DEVICES;
@@ -713,7 +685,6 @@ impl BtApp {
         }
     }
 
-    /// Updates the Devices list's scrollbar highlight for a pointer event. True when a styled look must redraw.
     fn devices_list_light(&mut self, ev: &Event, ctx: &Ctx) -> bool {
         let cm = ctx.theme.controls();
         let rect = self.devices.list_rect();
@@ -813,8 +784,6 @@ impl BtApp {
         reply
     }
 
-    /// The wizard's page takes `ev`; in a client cut short its body scrolls
-    /// ([`formscroll`]).
     fn wizard_event_inner(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let Some(page) = self.wizard.as_mut().map(|w| &mut w.page) else {
             return Reply::none();
@@ -934,7 +903,6 @@ impl BtApp {
         }
     }
 
-    /// The focused edit field in dialog `win`, for [`repriseapp::keys::form_clipboard`].
     fn focused_edit(&self, win: WinId) -> Option<form::FocusedEdit<'_>> {
         match win {
             WIZARD => self.wizard.as_ref()?.page.form.focused_edit(),
@@ -980,8 +948,7 @@ impl BtApp {
         }
     }
 
-    /// Closes the sheet, or while a change it sent waits on BlueZ, leaves it up until BlueZ
-    /// answers every change: it closes then, or stays with the failure over it.
+    /// With a change still out, closes once BlueZ answered them all, or stays if one fails.
     fn close_props(&mut self) -> Reply {
         match &mut self.props {
             Some(p) if self.setting.contains(&p.path) => {
@@ -1017,8 +984,7 @@ impl BtApp {
         self.pair_outcome(out)
     }
 
-    /// An accepted pairing trusts the device when [`pairdlg::PairDialog::trusts`] says so;
-    /// untrusted, the agent refuses every service it connects until the user connects it.
+    /// The agent refuses every service an untrusted device connects until the user connects it.
     fn pair_outcome(&mut self, out: pairdlg::Outcome) -> Reply {
         match out {
             pairdlg::Outcome::None => Reply::none(),
@@ -1039,7 +1005,6 @@ impl BtApp {
                 self.next_pair();
                 Reply::redraw_all()
             }
-            // Dropping the box answers an unanswered request Canceled.
             pairdlg::Outcome::Done => {
                 self.pair = None;
                 self.next_pair();
@@ -1080,7 +1045,6 @@ impl BtApp {
         }
     }
 
-    /// A file offer opens the prompt, or waits for the open one to close.
     fn offer_in(&mut self, o: bz::Offer, ctx: &mut Ctx) {
         if self.offer.is_some() {
             self.offer_queue.push_back(o);
@@ -1106,8 +1070,7 @@ impl BtApp {
         self.offer = Some((o, b));
     }
 
-    /// The next queued offer once the prompt has closed; one obexd gave up on is skipped. It
-    /// shows in the closed one's window, which gets no new focus, so its consent wait starts now.
+    /// The consent wait starts now, as in [`BtApp::next_pair`].
     fn next_offer(&mut self, ctx: &mut Ctx) {
         while self.offer.is_none() {
             let Some(o) = self.offer_queue.pop_front() else {
@@ -1153,7 +1116,6 @@ impl BtApp {
         }
     }
 
-    /// The balloon for a file saved at `path`, whose buttons open it or its folder.
     fn file_received(&mut self, path: PathBuf, sender: String) {
         let (summary, body) = receive::received(&path, &sender);
         let tag = self.next_tag;
@@ -1169,8 +1131,7 @@ impl BtApp {
         }
     }
 
-    /// Asks Run or Cancel, Cancel the default, before the received file at `path` opens as
-    /// `open` says.
+    /// Cancel is the default.
     fn ask_run(&mut self, path: &std::path::Path, open: Opening, ctx: &mut Ctx) {
         let question = Question::new(path, Asked::Typed);
         let buttons = RunButton::labels(&question.asked.buttons(Default::default()));
@@ -1212,7 +1173,7 @@ impl BtApp {
         }
     }
 
-    /// Starts the oldest Run pick with `handoff`, while the file is still the one its box showed.
+    /// Runs the file only while it is still the one its box showed.
     fn run_received(&mut self, handoff: &Handoff) -> Reply {
         let Some(received) = self.running.pop_front() else {
             return Reply::none();
@@ -1294,7 +1255,7 @@ impl App for BtApp {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.fonts();
-        // The tray takes the `reprise.bluetooth` bus name; a second instance exits here after raising the first.
+        // The tray takes the `reprise.bluetooth` bus name; a second instance raises it and exits.
         match tray::start(waker.clone()).or_exit(self.tray_only) {
             Ok(Some((tray, msgs))) => {
                 self.tray = Some(tray);
@@ -1415,7 +1376,6 @@ impl repriseapp::Extended for BtApp {
         self.hidden
     }
 
-    /// A failure covers the window it is about ([`BtApp::failed`]), every other child the folder.
     fn parent(&self, win: WinId) -> Option<WinId> {
         Some(self.error.parent(win).unwrap_or(repriseapp::MAIN))
     }
@@ -1472,8 +1432,7 @@ impl repriseapp::Extended for BtApp {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
-/// `key` as a list reads it: a one-letter insert is the typed `Key::Char`.
+/// A one-letter insert is the typed `Key::Char`.
 fn typed(key: &form::Key) -> Option<form::Key> {
     match key {
         form::Key::Edit(e) => form::flat_key(e),
@@ -1873,7 +1832,6 @@ mod tests {
         bz::BzMsg::Ran { cmd, answer }
     }
 
-    /// Hands the program the bus thread's `msgs` in one wake.
     fn bus_says(a: &mut BtApp, msgs: impl IntoIterator<Item = bz::BzMsg>) {
         let (tx, rx) = std::sync::mpsc::channel();
         for m in msgs {
@@ -1921,7 +1879,6 @@ mod tests {
         assert!(!a.error.is_shown(), "the box left with the wizard");
     }
 
-    /// Types "Mine" over the open sheet's name; the SetAlias that Apply or OK sends for it.
     fn rename_to_mine(a: &mut BtApp, ctx: &mut Ctx) -> bz::Cmd {
         let sheet = &mut a.props.as_mut().unwrap().sheet;
         sheet.open_mut().focus_id(props::NAME);
@@ -2040,8 +1997,6 @@ mod tests {
             .map(|c| c.title)
     }
 
-    /// BlueZ's snapshot with Cans named `alias`, trusted as `trusted` and its battery at `battery`,
-    /// read after `answered` answers.
     fn cans_as(alias: &str, trusted: bool, battery: u8, answered: u64) -> bz::BzMsg {
         let mut s = snap(true);
         s.devices[0].alias = alias.into();
@@ -2197,8 +2152,7 @@ mod tests {
         assert!(a.remove.is_empty());
     }
 
-    /// Accepts the open box's Confirm by picking its Yes radio and pressing OK; `trust` ticks
-    /// its trust box first when it has one.
+    /// `trust` ticks the trust box first when there is one.
     fn accept(a: &mut BtApp, trust: bool) {
         let d = a.pair.as_mut().unwrap();
         for (id, on) in [(passkey::YES, true), (passkey::NO, false)] {
@@ -2259,7 +2213,6 @@ mod tests {
         assert_eq!(trusted(&rx), 1, "a Connect from Devices started it");
     }
 
-    /// Under Blue the scrollbar arrow lights under the pointer and goes cold after press, release and leave; each change asks for a redraw.
     #[test]
     fn the_devices_lists_arrow_goes_cold_after_press_release_and_leave() {
         use reprisekit::controls::tilelist;
@@ -2320,7 +2273,6 @@ mod tests {
         assert_eq!(a.devices.list.bar_lit(), None, "left the window");
     }
 
-    /// Same for the Add wizard's search list.
     #[test]
     fn the_wizards_list_arrow_goes_cold_after_press_release_and_leave() {
         use reprisekit::controls::tilelist;
@@ -2409,8 +2361,6 @@ mod tests {
         assert_eq!(size(&a, PROPS), (558, 648));
     }
 
-    /// Bluetooth Devices, a fixed window, asks for its grown size when the text size changes
-    /// while it is open, and asks nothing while the size stands.
     #[test]
     fn the_open_window_grows_with_the_text_size() {
         let mut a = app();
@@ -2424,8 +2374,6 @@ mod tests {
         assert_eq!(a.event(MAIN, Event::Blink, &mut ctx).size, None);
     }
 
-    /// In a window shorter than the sheet the device list scrolls with the page and draws only
-    /// inside it; the wheel over the page's scrollbar scrolls the page.
     #[test]
     fn the_devices_list_scrolls_and_clips_with_a_short_page() {
         let mut a = app();
@@ -2490,8 +2438,6 @@ mod tests {
         );
     }
 
-    /// A window the work area holds short at 200%: the list gives up height, so the Devices page
-    /// does not scroll, its buttons stay on it and the list shows from its first row.
     #[test]
     fn at_200_percent_in_a_short_client_the_list_gives_up_height_and_the_buttons_stay_on_the_page()
     {
@@ -2548,8 +2494,6 @@ mod tests {
         );
     }
 
-    /// At 200% the Devices list grows with its page and its tiles grow with it: a press on the
-    /// last grown tile picks that device.
     #[test]
     fn at_200_percent_the_device_tiles_grow_with_the_page() {
         use reprisekit::controls::tilelist;
@@ -2768,7 +2712,6 @@ mod tests {
         }
     }
 
-    /// The offer box as its window had the keyboard for the consent wait.
     fn armed_offer(a: &mut BtApp) {
         let (_, b) = a.offer.as_mut().expect("an offer box");
         b.consent_focused(std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM);

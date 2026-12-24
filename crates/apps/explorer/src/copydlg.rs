@@ -1,8 +1,6 @@
-//! The progress dialogs' host half, for a put (copy, move), a removal (delete, Empty, Restore) and an
-//! extraction or compression:
-//! when each comes up, its window and events, Pause and Cancel on its job, the task button's
-//! progress for all of them together, the balloon for a job that ends while its dialog is not looked at, and
-//! the logout inhibitor the process holds while one runs.
+//! The progress dialogs' host half for a put, a removal and an extraction or compression: when
+//! each comes up, its window and events, the task button's progress for all of them together, the
+//! balloon for a job that ends unwatched, and the logout inhibitor.
 
 use crate::Explorer;
 use repriseapp::{Child, Ctx, Event, PointerInput, Reply, WinId};
@@ -20,14 +18,11 @@ pub const EXTRACT: WinId = WinId::named("extract progress");
 /// The desktop file a task button's progress is sent for.
 pub(crate) const DESKTOP_ID: &str = "reprise-explorer";
 
-/// The dialog of a running job, once it is up.
 pub(crate) struct Shown {
     pub cp: CopyProgress,
     pub focused: bool,
 }
 
-/// A job a progress dialog shows: its counts, what it does from where to where, and what its
-/// dialog and task button show.
 pub(crate) struct Progress {
     pub meter: Arc<Meter>,
     pub kind: Kind,
@@ -60,8 +55,7 @@ impl Progress {
         }
     }
 
-    /// Bring the dialog up for a job still running [`SHOW_AFTER`] after it started. A job held on
-    /// a failure box waits for the answer, so the dialog never maps over the box.
+    /// A job held on a failure box waits for the answer, so the dialog never maps over the box.
     fn show(&mut self) -> bool {
         if self.shown.is_some() || self.started.elapsed() < SHOW_AFTER || self.meter.asking() {
             return false;
@@ -71,7 +65,6 @@ impl Progress {
         true
     }
 
-    /// Take the job's counts in.
     fn tick(&mut self, waiting: usize) -> bool {
         let ms = self.started.elapsed().as_millis() as u64;
         self.parked = self.meter.parked();
@@ -112,7 +105,6 @@ impl Progress {
         });
     }
 
-    /// The balloon [`Progress::ended`] leaves, if any.
     fn end_note(
         &self,
         first: &str,
@@ -165,8 +157,6 @@ impl Explorer {
         running.map(|p| holds_off(p.kind))
     }
 
-    /// Hold off log off while [`Explorer::logout_reason`] says why, in a folder window and a
-    /// process of one job alike, and let go once the last job ends.
     pub(crate) fn hold_logout(&mut self) {
         let reason = self.logout_reason();
         if reason != self.logout_held {
@@ -175,7 +165,6 @@ impl Explorer {
         }
     }
 
-    /// Bring up the dialog of each job running past [`SHOW_AFTER`].
     pub(crate) fn show_progress_dialogs(&mut self) -> bool {
         let mut shown = false;
         for win in [COPY, REMOVE, EXTRACT] {
@@ -225,8 +214,7 @@ impl Explorer {
         redraw
     }
 
-    /// Put the jobs' [`combined`] progress on the task button when its whole percent or paused
-    /// state changes. Both jobs share one app id, so one value covers them.
+    /// All jobs share one app id, so their [`combined`] state is one value.
     pub(crate) fn publish_task_progress(&mut self) {
         let jobs: Vec<_> = [COPY, REMOVE, EXTRACT]
             .into_iter()
@@ -365,7 +353,6 @@ impl Explorer {
     }
 }
 
-/// The reason a job of `kind` gives for holding off log off.
 fn holds_off(kind: Kind) -> String {
     match kind {
         Kind::Copy => tr!("copy-holds-off-copying-files"),
@@ -382,9 +369,8 @@ fn holds_off(kind: Kind) -> String {
     }
 }
 
-/// One task button state for running jobs given as `(fraction, paused)`: their fractions averaged
-/// with equal weight (a put counts bytes, a removal items), paused only when every job is, and
-/// `None` once none runs.
+/// `(fraction, paused)` per running job: fractions averaged with equal weight (a put counts
+/// bytes, a removal items), paused only when every job is.
 pub(crate) fn combined(jobs: &[(f64, bool)]) -> Option<(f64, bool)> {
     if jobs.is_empty() {
         return None;
@@ -457,7 +443,6 @@ mod tests {
         );
     }
 
-    /// What the paste's window shows.
     fn shown(ex: &crate::Explorer) -> &Status {
         let p = &ex.put.as_ref().expect("the paste").progress;
         &p.shown.as_ref().expect("the window").cp.status

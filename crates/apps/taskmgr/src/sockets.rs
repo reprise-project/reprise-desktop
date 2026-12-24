@@ -1,9 +1,8 @@
-//! The machine's TCP and UDP sockets over IPv4 and IPv6, read through netlink `sock_diag` (what
-//! `ss` reads), and the process holding each, found by its inode among `/proc/<pid>/fd`'s links.
+//! The machine's TCP and UDP sockets, read through netlink `sock_diag`, and the process holding
+//! each, found by its inode among `/proc/<pid>/fd`'s links.
 //!
-//! Every user's sockets are listed, with TCP's byte counts, but only processes whose `fd` folder
-//! we may read are named. The kernel keeps no byte counts per UDP socket, so UDP (and QUIC over
-//! it) shows addresses alone.
+//! Only processes whose `fd` folder we may read are named. The kernel keeps no byte counts per UDP
+//! socket, so UDP shows addresses alone.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -18,8 +17,7 @@ pub enum Proto {
     Udp,
 }
 
-/// The kernel's `TCP_*` socket state; a UDP socket is Established once connected and Close
-/// otherwise.
+/// The kernel's `TCP_*` state; a UDP socket is Established once connected, else Close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum State {
     Established,
@@ -72,7 +70,7 @@ impl State {
     }
 }
 
-/// A TCP socket's `tcp_info` figures. The byte counts run from when the connection opened.
+/// The byte counts run from when the connection opened.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TcpInfo {
     pub bytes_sent: u64,
@@ -100,7 +98,6 @@ pub struct Socket {
 }
 
 impl Socket {
-    /// A TCP listener, or a UDP socket connected to no peer.
     pub fn listening(&self) -> bool {
         match self.proto {
             Proto::Tcp => self.state == State::Listen,
@@ -115,8 +112,7 @@ impl Socket {
     }
 }
 
-/// Netlink's own message types and flags (`linux/netlink.h`), and `sock_diag`'s
-/// (`linux/sock_diag.h`, `linux/inet_diag.h`).
+/// From `linux/netlink.h`, `linux/sock_diag.h` and `linux/inet_diag.h`.
 const NLMSG_ERROR: u16 = 2;
 const NLMSG_DONE: u16 = 3;
 const NLM_F_REQUEST: u16 = 0x1;
@@ -128,8 +124,7 @@ const NLMSG_HDR: usize = 16;
 /// expires, rqueue, wqueue, uid and inode.
 const DIAG_MSG: usize = 72;
 
-/// A `SOCK_DIAG_BY_FAMILY` dump request for every socket of `family` (`AF_INET` or `AF_INET6`)
-/// and `proto`, asking for `tcp_info`.
+/// A `SOCK_DIAG_BY_FAMILY` dump request for every socket of `family` and `proto`, with `tcp_info`.
 pub fn request(family: u8, proto: Proto, seq: u32) -> Vec<u8> {
     let ip_proto: u8 = match proto {
         Proto::Tcp => libc::IPPROTO_TCP as u8,
@@ -149,15 +144,13 @@ pub fn request(family: u8, proto: Proto, seq: u32) -> Vec<u8> {
     b
 }
 
-/// What a reply's datagram said beyond its sockets.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Parsed {
     More,
     Done,
 }
 
-/// Adds the sockets in one or more reply datagrams to `out`, skipping messages that answer
-/// another request than `seq`. An `NLMSG_ERROR` gives its errno.
+/// Skips messages that answer another request than `seq`. An `NLMSG_ERROR` gives its errno.
 pub fn parse(buf: &[u8], proto: Proto, seq: u32, out: &mut Vec<Socket>) -> io::Result<Parsed> {
     let bad = || io::Error::new(io::ErrorKind::InvalidData, "short sock_diag reply");
     let mut at = 0;
@@ -197,7 +190,6 @@ fn u64_at(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_ne_bytes(b.get(at..at + 8)?.try_into().ok()?))
 }
 
-/// One `inet_diag_msg` and its attributes.
 fn diag_msg(m: &[u8], proto: Proto) -> Option<Socket> {
     if m.len() < DIAG_MSG {
         return None;
@@ -247,8 +239,8 @@ fn diag_msg(m: &[u8], proto: Proto) -> Option<Socket> {
     Some(s)
 }
 
-/// `struct tcp_info`'s fields at their offsets in `linux/tcp.h`. A kernel before 4.19 gives no
-/// `bytes_sent`; the bytes the peer acknowledged stand in for it.
+/// Offsets as in `linux/tcp.h`. A kernel before 4.19 gives no `bytes_sent`; the bytes the peer
+/// acknowledged stand in for it.
 fn tcp_info(b: &[u8]) -> Option<TcpInfo> {
     let u32_or = |at: usize| b.get(at..at + 4).map_or(0, |_| u32_at(b, at));
     Some(TcpInfo {
@@ -275,7 +267,6 @@ fn diag_socket() -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-/// One reply datagram into `buf`.
 fn recv(fd: &OwnedFd, buf: &mut [u8]) -> io::Result<usize> {
     loop {
         // SAFETY: buf is writable for its whole length.
@@ -304,7 +295,6 @@ fn recv(fd: &OwnedFd, buf: &mut [u8]) -> io::Result<usize> {
     }
 }
 
-/// Adds every socket of `family` and `proto` to `out`.
 fn dump(
     fd: &OwnedFd,
     buf: &mut [u8],
@@ -327,8 +317,7 @@ fn dump(
     }
 }
 
-/// Every TCP and UDP socket over IPv4 and IPv6. A protocol the kernel cannot dump (its
-/// `*_diag` module missing) is left out.
+/// A protocol the kernel cannot dump (its `*_diag` module missing) is left out.
 pub fn list() -> io::Result<Vec<Socket>> {
     let mut fd = diag_socket()?;
     let mut out = Vec::new();
@@ -359,8 +348,7 @@ pub fn socket_inode(link: &[u8]) -> Option<u64> {
         .ok()
 }
 
-/// The socket inodes process `pid` holds under `root`; None where its `fd` folder is unreadable
-/// (another user's process) or the process is gone.
+/// None where the `fd` folder is unreadable (another user's process) or the process is gone.
 pub fn socket_inodes(root: &Path, pid: i32) -> Option<Vec<u64>> {
     use std::os::unix::ffi::OsStrExt;
     let dir = std::fs::read_dir(root.join(pid.to_string()).join("fd")).ok()?;
@@ -371,19 +359,16 @@ pub fn socket_inodes(root: &Path, pid: i32) -> Option<Vec<u64>> {
     )
 }
 
-/// A process the pid alone does not name once the pid is reused: pid and start time.
+/// The start time tells a reused pid apart.
 pub type Key = (i32, u64);
 
 /// Which process holds each socket inode.
 ///
-/// Each process's `fd` folder is read when the process is first seen. While a socket of a uid
-/// whose processes we may read has no process found holding it, each reading reads at most
-/// `budget` folders: a quarter go to the likeliest holders (most sockets first, then the newest,
-/// taking turns with the newest of those holding none), so a known process's new connection is
-/// named at once, and the rest to a round over every
-/// known process that resumes where the last reading stopped, so none waits forever. A socket
-/// the round has passed every process without finding is given up and looked for again after
-/// `retry` readings, twice as long each time it is given up again, up to 16 times `retry`.
+/// A process's `fd` folder is read when it is first seen. While a socket we may name has no holder
+/// found, each reading reads up to `budget` folders: a quarter go to the likeliest holders
+/// ([`Owners::likely`]), the rest to a round over every known process that resumes where the last
+/// reading stopped. A socket no process of a whole round holds is given up and looked for again
+/// after `retry` readings, then after twice as long each time, up to 16 times `retry`.
 pub struct Owners {
     root: PathBuf,
     /// The socket uid whose processes we may read; None for any uid.
@@ -419,9 +404,8 @@ impl Owners {
         }
     }
 
-    /// The process among `procs` holding each of `sockets` (inode and uid), by inode. A socket
-    /// in `accepted`, by the inode of the listener it came from, is first looked for in the
-    /// listener's process.
+    /// `sockets` are inodes with their uids. `accepted` gives the inode of the listener a socket
+    /// came from, whose process is read first.
     pub fn read(
         &mut self,
         procs: &[Key],
@@ -518,7 +502,6 @@ impl Owners {
         owners
     }
 
-    /// Reads process `k`'s sockets, each found one no longer wanted.
     fn read_fds(&mut self, k: Key, owners: &mut HashMap<u64, Key>) {
         let got = socket_inodes(&self.root, k.0);
         for &i in got.iter().flatten() {
@@ -528,9 +511,8 @@ impl Owners {
         self.held.insert(k, got);
     }
 
-    /// The readable known processes: those holding most sockets first, then the newest, taking
-    /// turns with those holding none, newest first, so a process opening its first socket is
-    /// found as soon as one opening another.
+    /// The processes holding most sockets first, then the newest, taking turns with those holding
+    /// none, so a process opening its first socket is found as soon as one opening another.
     fn likely(&self, fresh: &HashSet<Key>) -> Vec<Key> {
         let mut holders: Vec<(usize, Key)> = Vec::new();
         let mut idle: Vec<Key> = Vec::new();
@@ -565,14 +547,12 @@ impl Owners {
         m
     }
 
-    /// Whether process `k`'s sockets could be read, at the last [`Self::read`].
     pub fn readable(&self, k: Key) -> bool {
         self.held.get(&k).is_some_and(Option::is_some)
     }
 }
 
-/// Each TCP connection's listener, by inode: the listener on its local port and address, or on
-/// its port and the unspecified address, IPv4's or a dual-stack IPv6 one.
+/// The listener on each TCP connection's port, at its local address or the unspecified one.
 fn accepted(sockets: &[Socket]) -> HashMap<u64, u64> {
     let listeners: HashMap<SocketAddr, u64> = (sockets.iter())
         .filter(|s| s.proto == Proto::Tcp && s.state == State::Listen && s.inode != 0)
@@ -604,7 +584,6 @@ pub(crate) fn claim(owners: &mut HashMap<u64, Key>, inode: u64, k: Key) {
         .or_insert(k);
 }
 
-/// A listed socket with its process and its TCP rates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conn {
     pub socket: Socket,
@@ -623,7 +602,6 @@ pub struct ProcNet {
     pub tcp_out: u64,
 }
 
-/// One reading of every socket, and the totals of each process whose sockets could be read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Net {
     pub conns: Vec<Conn>,
@@ -641,7 +619,6 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// `uid` as in [`Owners::new`].
     pub fn new(root: &Path, uid: Option<u32>) -> Reader {
         Reader {
             owners: Owners::new(root, uid),
@@ -650,15 +627,13 @@ impl Reader {
         }
     }
 
-    /// Forgets the last reading's byte counts, so the next reading has no rates rather than
-    /// rates averaged over the time the reading was off.
+    /// So the next reading has no rates rather than ones averaged over the time it was off.
     pub fn forget_rates(&mut self) {
         self.bytes.clear();
         self.at = None;
     }
 
-    /// `sockets`, listed at `now`, with the process among `procs` holding each. `more` names,
-    /// by inode, the holders it can of the sockets no readable process holds.
+    /// `more` names, by inode, the holders it can of the sockets no readable process holds.
     pub fn read(
         &mut self,
         now: Instant,

@@ -1,5 +1,4 @@
-//! The Screen Capture page's probe: `reprise-record --probe` in a subprocess off the loop, the
-//! first time the page opens in a run; its answer is kept until Settings closes.
+//! The Screen Capture page's probe, `reprise-record --probe`, run off the loop once a run.
 
 use crate::capturepage::{self, ProbeState};
 use crate::registry::{self, Page};
@@ -11,8 +10,7 @@ use std::time::Duration;
 
 const PROGRAM: &str = "reprise-record";
 
-/// `program --probe`'s answer; a probe that runs past `timeout` is killed. One that is missing,
-/// killed or exits non-zero is [`ProbeState::Failed`].
+/// One that is missing, killed after `timeout` or exits non-zero is [`ProbeState::Failed`].
 pub(crate) fn run_probe(program: &OsStr, timeout: Duration) -> ProbeState {
     let mut cmd = Command::new(program);
     cmd.arg("--probe")
@@ -37,7 +35,6 @@ pub(crate) fn run_probe(program: &OsStr, timeout: Duration) -> ProbeState {
 }
 
 impl SettingsApp {
-    /// Start the probe the first time the page opens, and grey the page by what is known.
     pub(crate) fn ensure_capture(&mut self) {
         if registry::open(&self.sheet) == Page::ScreenCapture
             && self.capture_probe == ProbeState::Unknown
@@ -48,7 +45,7 @@ impl SettingsApp {
         self.show_capture();
     }
 
-    /// The probe ended: keep its answer and grey the page by it. True when it ended.
+    /// True when it ended.
     pub(crate) fn capture_done(&mut self) -> bool {
         let Some(rx) = &self.capture_job else {
             return false;
@@ -64,7 +61,7 @@ impl SettingsApp {
         true
     }
 
-    /// Grey the page by the probe and say where it is; after any rebuild of the page.
+    /// Runs after any rebuild of the page.
     pub(crate) fn show_capture(&mut self) {
         let page = &mut self.sheet.pages[Page::ScreenCapture.index()];
         capturepage::show_probe(page, &self.want, &self.capture_probe);

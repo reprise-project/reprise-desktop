@@ -1,7 +1,5 @@
-//! View > Full Screen, F11 or F5: the current page alone on black, as large as the screen holds
-//! it. The arrows, Space, Page Up and Down, Enter, Backspace, Home and End, a click and the wheel
-//! go from page to page, and Esc, F11 or F5 ends it on the page shown. The zoom, the two-page view
-//! and the bars come back with the window.
+//! View > Full Screen: the current page alone on black. The zoom, the two-page view and the bars
+//! come back with the window.
 
 use super::*;
 use crate::menu::{row, title};
@@ -22,7 +20,6 @@ pub(crate) struct Back {
     screen: (i32, i32),
 }
 
-/// Where the pages stood.
 #[derive(Clone, Copy)]
 pub(crate) struct Place {
     page: usize,
@@ -84,7 +81,6 @@ impl Viewer {
         }
     }
 
-    /// The current page alone, fitted to the window and centred in it.
     pub(crate) fn full_frame(&self, ctx: &Ctx) -> Option<Frame> {
         let doc = self.doc.as_ref()?;
         let page = doc.shown.get(self.current..=self.current)?;

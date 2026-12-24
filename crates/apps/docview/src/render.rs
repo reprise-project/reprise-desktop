@@ -1,8 +1,6 @@
-//! The renderer: Document Viewer started again as `reprise-docview --render --file BYTES
-//! --cpu SECONDS [--font SLOT INDEX PATH]...`. It maps its fonts, confines itself
-//! ([`confine`]), reads the file from stdin and keeps it open, answering each [`Request`] until
-//! its stdin ends. A panic while a page draws or its text is read is that page's
-//! [`proto::write_failed`]; the document stays open for the next ask.
+//! The renderer: Document Viewer started again with `--render`. It maps its fonts, confines itself
+//! ([`confine`]) and answers each [`Request`] until its stdin ends. A panic while a page draws or
+//! its text is read is that page's [`proto::write_failed`]; the document stays open.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -25,17 +23,13 @@ pub mod confine;
 mod copy;
 mod glyphs;
 
-/// What the viewer allows the renderer, fixed on its command line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// The longest file.
     pub file: u64,
-    /// The CPU time the renderer may spend over its life; the viewer kills it sooner when one
-    /// ask runs long.
+    /// Over the renderer's life; the viewer kills it sooner when one ask runs long.
     pub cpu_seconds: u64,
 }
 
-/// The renderer's command line after `--render`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     pub limits: Limits,
@@ -55,7 +49,7 @@ impl Args {
         a
     }
 
-    /// The arguments after `--render`, None when they are not the renderer's.
+    /// None when they are not the renderer's.
     pub fn parse(args: &[OsString]) -> Option<Args> {
         let mut it = args.iter();
         let mut number = |flag: &str| -> Option<u64> {
@@ -80,7 +74,6 @@ impl Args {
     }
 }
 
-/// Runs the renderer on the arguments after `--render`; its exit status.
 pub fn main(args: &[OsString]) -> i32 {
     let Some(args) = Args::parse(args) else {
         eprintln!(
@@ -122,12 +115,9 @@ pub fn main(args: &[OsString]) -> i32 {
     }
 }
 
-/// How many pages one render cache serves before it is dropped, so its glyphs and images do
-/// not pile up over a long document.
+/// Pages one render cache serves, so its glyphs and images do not pile up over a long document.
 const CACHE_PAGES: u32 = 32;
 
-/// Reads the password and the file on `input`, answers on `output` whether it opened, then
-/// answers each ask until `input` ends.
 pub fn serve(
     input: &mut impl Read,
     output: &mut impl Write,
@@ -252,7 +242,6 @@ pub fn serve(
 pub mod trip {
     use crate::proto::Ask;
 
-    /// An ask at this scale panics.
     pub const PANIC: f32 = f32::MIN_POSITIVE;
     /// An ask at this scale allocates twice the address space the renderer's limits allow.
     pub const HOG: f32 = f32::MIN_POSITIVE * 2.0;
@@ -269,7 +258,6 @@ pub mod trip {
     }
 }
 
-/// The pages' sizes, as they show, and the outline.
 fn opened(pdf: &Pdf) -> Opened {
     let clamp = |v: f32| match v.is_finite() {
         true => v.clamp(1.0, proto::MAX_POINTS),
@@ -287,7 +275,6 @@ fn opened(pdf: &Pdf) -> Opened {
     }
 }
 
-/// The part of `page`, upright `size` points, `ask` names on white.
 fn draw<'a>(
     page: &'a hayro::hayro_interpret::hayro_syntax::page::Page<'a>,
     size: (f32, f32),
@@ -337,7 +324,6 @@ mod tests {
         cpu_seconds: 60,
     };
 
-    /// The replies to opening `file` and to `asks`, in one run of [`serve`].
     fn run(file: &[u8], asks: &[Ask]) -> Vec<u8> {
         let mut input = proto::hello(file.len() as u64, &Password::default()).to_vec();
         input.extend_from_slice(file);
@@ -367,8 +353,7 @@ mod tests {
         assert!(r.is_empty());
     }
 
-    /// The text of a print job holding the first page of `copied`, copied with its objects from
-    /// 3, at its own size `w` x `h`.
+    /// The text of a job of `copied`'s first page at its own size, its objects numbered from 3.
     fn job_text(copied: Copied, (w, h): (f64, f64)) -> String {
         let mut job = Writer::new();
         let forms = job.copy(|first| (first == 3).then_some(copied));

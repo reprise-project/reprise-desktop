@@ -1,5 +1,3 @@
-//! The binding between each control and its [`Settings`] field: writing, reading back and greying.
-
 use super::appearance::{ANIM_CONTROLS, HOVER_CONTROLS, MOTION_CONTROLS, NL_CONTROLS, NL_TIMES};
 use super::desktop::{
     DESKTOP_CONTROLS, DESKTOP_MOTION_NOTE, DRAG_SNAP_CONTROLS, DURATION_CONTROLS, FLIP_NOTE,
@@ -55,8 +53,8 @@ use reprisekit::tr;
 pub(super) enum Bind {
     Text(&'static str, Lens<Settings, String>),
     Num(&'static str, Lens<Settings, i64>),
-    /// An up-down of minutes over a field in seconds, which shows a part of a minute as a whole
-    /// one, so only 0 reads as off.
+    /// Minutes over a field in seconds; part of a minute shows as a whole one, so only 0 reads as
+    /// off.
     Minutes(&'static str, Lens<Settings, i64>),
     /// A check box, or a two-row combo whose second row stands for true.
     Flag(&'static str, Lens<Settings, bool>),
@@ -65,21 +63,21 @@ pub(super) enum Bind {
     Named(&'static str, Lens<Settings, String>, &'static Choices),
     /// A drop-down owning part of an xkb options field: its row's id replaces the others it owns.
     XkbOption(&'static str, Lens<Settings, String>, &'static XkbPick),
-    /// A [`Bind::Choice`] whose first rows are the labels of `Choices` standing for their values (`cursor_default_row` for "").
+    /// A [`Bind::Choice`] whose first rows are the labels of `Choices`.
     ChoiceOrDefault(&'static str, Lens<Settings, String>, &'static Choices),
     NamedNum(&'static str, Lens<Settings, i64>, &'static [(i64, Label)]),
-    /// The "Use virtual desktops" check box: ticked is more than one desktop.
-    /// Unticking writes 1; ticking writes the count the up-down beside it shows.
+    /// Ticked is more than one desktop. Unticking writes 1; ticking writes the count the up-down
+    /// shows.
     UseDesktops(&'static str, Lens<Settings, i64>),
-    /// The desktop water check box: ticked is any style, unticked "off"; ticking takes the style the combo shows.
+    /// Unticked is "off"; ticking takes the style the combo shows.
     Water(&'static str, Lens<Settings, String>),
     WaterStyle(&'static str, Lens<Settings, String>),
-    /// The desktop count's up-down, 2 up. One desktop shows the default count, so ticking the check box starts from it.
+    /// One desktop shows the default count, so ticking the check box starts from it.
     Desktops(&'static str, Lens<Settings, i64>),
     Track(&'static str, Lens<Settings, i64>),
     Kelvin(&'static str, Lens<Settings, i64>),
     Radio(&'static str, Lens<Settings, String>, &'static str),
-    /// A check box standing for the field holding its first value when ticked, its second when not.
+    /// The field holds the first value when ticked, the second when not.
     Switch(
         &'static str,
         Lens<Settings, String>,
@@ -89,33 +87,29 @@ pub(super) enum Bind {
     Time(&'static str, Lens<Settings, String>),
     Delay(&'static str, Lens<Settings, i64>),
     Steps(&'static str, Lens<Settings, i64>, Steps),
-    /// The Remote Desktop quality trackbar: its positions stand for [`REMOTE_QUALITIES`], in order.
     Quality(&'static str, Lens<Settings, String>),
-    /// A scheme combo: the interface's own row (`own`) stands for the empty string, any other row for its name.
+    /// The interface's own row (`own`) stands for the empty string.
     Scheme(&'static str, Lens<Settings, String>, &'static str),
-    /// The glass colour combo: a swatch row for its name, the Custom row, last, for
-    /// `Settings::glass_custom`, whose swatch it shows.
+    /// The last row, Custom, stands for `Settings::glass_custom`.
     GlassColor(&'static str, Lens<Settings, String>),
-    /// The High Contrast combo under Glass: its first row (None) for any name but the four
-    /// High Contrast schemes', which keeps that name, each other row for its scheme's name.
+    /// The first row stands for any name but a High Contrast scheme's, and keeps that name.
     Contrast(&'static str, Lens<Settings, String>),
-    /// A trackbar whose position is the value less the first (glass intensity from 0, blur from 1).
+    /// The position is the value less the first (glass intensity from 0, blur from 1).
     Level(&'static str, Lens<Settings, i64>, i64),
-    /// A colour button against "#RRGGBB". Empty shows the desktop colour the look
-    /// gives and stays empty while the button still shows it, so reading an untouched button back writes nothing.
+    /// "#RRGGBB". Empty shows the desktop colour the look gives and stays empty while the button
+    /// still shows it, so an untouched button writes nothing.
     Hex(&'static str, Lens<Settings, String>),
     Icon(&'static str, Lens<Settings, Vec<String>>),
-    /// An edit holding the list's entries apart by commas, an empty entry kept as one.
+    /// Apart by commas; an empty entry is kept.
     Names(&'static str, Lens<Settings, Vec<String>>),
-    /// As [`Bind::Names`] for app ids, an empty entry dropped.
+    /// App ids apart by commas; an empty entry is dropped.
     Ids(&'static str, Lens<Settings, Vec<String>>),
-    /// A check box ticked while the list holds its name: a desktop widget.
+    /// Ticked while the list holds the name.
     Member(&'static str, Lens<Settings, Vec<String>>, &'static str),
-    /// The quiet hours check box: ticked while the list holds From and To. Unticking empties it;
-    /// ticking takes the times the page's fields show.
+    /// Unticking empties the list; ticking takes the times the page's fields show.
     Quiet(&'static str, Lens<Settings, Vec<String>>),
-    /// A quiet hours time field: entry `i`, or [`QUIET_DEFAULT`]'s while the list is off. A change
-    /// writes entry `i` while the list is on.
+    /// Entry `i`, or [`QUIET_DEFAULT`]'s while the list is off; a change writes only while it is
+    /// on.
     QuietTime(&'static str, Lens<Settings, Vec<String>>, usize),
 }
 
@@ -513,12 +507,11 @@ fn hhmm(s: &str) -> (u32, u32) {
         .unwrap_or((0, 0))
 }
 
-/// A speed in tenths as the percent beside its trackbar.
 fn percent(tenths: i64) -> String {
     tr!("pages-bind-percent", n = (tenths * 10).to_string())
 }
 
-/// Select the row of `pick` that `options` holds; an id of its family it lacks shows as itself after its rows.
+/// An id of its family that `pick` lacks shows as itself after its rows.
 fn show_xkb_option(c: &mut combo::Combo, pick: &XkbPick, options: &str) {
     let want = pick.get(options);
     c.select_or_add(pick.rows.iter().position(|(v, _)| *v == want), want);
@@ -566,7 +559,6 @@ impl Bind {
         }
     }
 
-    /// `text` as a [`Bind::Names`] or [`Bind::Ids`] list.
     fn list(&self, text: &str) -> Vec<String> {
         let mut list = names(text);
         if matches!(self, Bind::Ids(..)) {
@@ -575,7 +567,6 @@ impl Bind {
         list
     }
 
-    /// Move the field this control writes off its value in `s`.
     fn nudge(&self, s: &mut Settings) {
         match self {
             Bind::Text(_, at)
@@ -622,8 +613,7 @@ impl Bind {
 
 type Nudge = fn(&mut Settings);
 
-/// The controls that write their keys outside [`binds`]: lists, pickers and the dialogs a page
-/// opens, each with what it moves.
+/// Controls that write their keys outside [`binds`], each with what it moves.
 fn unbound() -> [(&'static str, Nudge); 13] {
     [
         // The rows the format, rate mode and audio codec swap: Restore Defaults takes every one.
@@ -689,9 +679,8 @@ fn unbound() -> [(&'static str, Nudge); 13] {
     ]
 }
 
-/// The config keys `form`'s controls write, in the field table's order: each control's field
-/// nudged off the defaults and the keys that moved read back from the field table. Worked out
-/// once per set of control ids.
+/// Each control's field is nudged off the defaults and the keys that moved are read back from the
+/// field table, once per set of control ids.
 pub fn keys_of(form: &Form) -> Vec<Key> {
     type Memo = std::collections::HashMap<Vec<&'static str>, Vec<Key>>;
     thread_local! {
@@ -701,8 +690,8 @@ pub fn keys_of(form: &Form) -> Vec<Key> {
     MEMO.with_borrow_mut(|memo| memo.entry(ids).or_insert_with(|| nudged_keys(form)).clone())
 }
 
-/// The labels page `p` shows on the controls that write `keys`, each once, in `keys`' order. A
-/// key no labelled control on `p` writes reads `table.name`.
+/// The labels of the controls on page `p` that write `keys`, each once. A key without a labelled
+/// control reads `table.name`.
 pub fn key_labels(p: Page, keys: &[Key]) -> Vec<String> {
     let base = crate::model::defaults("", "");
     let moved = |nudge: &dyn Fn(&mut Settings)| {
@@ -762,8 +751,8 @@ fn nudged_keys(form: &Form) -> Vec<Key> {
     crate::model::keys_apart(base, &moved)
 }
 
-/// Push `s` into every bound control and the Layouts list. An edit whose text already holds its
-/// value keeps its caret; the rest are rebuilt, so never call it on a keystroke.
+/// An edit whose text already holds its value keeps its caret; the rest are rebuilt, so never call
+/// it on a keystroke.
 pub fn write(sheet: &mut PropSheet, s: &Settings, reg: &[Layout], system: &[(String, String)]) {
     fill_layouts(sheet, s, reg, system, None);
     crate::menupage::fill(&mut sheet.pages[Page::StartMenu.index()], &s.startmenu);
@@ -782,7 +771,6 @@ pub fn write_forms(sheet: &mut PropSheet, s: &Settings) {
     }
 }
 
-/// Push `s` into the bound controls `form` has; [`write`] says which edits are rebuilt.
 pub fn write_form(form: &mut Form, s: &Settings) {
     for b in binds() {
         let Some(item) = form.item_mut(b.id()) else {
@@ -809,8 +797,8 @@ pub fn write_form(form: &mut Form, s: &Settings) {
             (Bind::Flag(_, at), Control::Check { checked, .. }) => *checked = *at.get(s),
             (Bind::Flag(_, at), Control::Combo(c)) => c.selected = usize::from(*at.get(s)),
             (Bind::Choice(_, at), Control::Combo(c)) if c.enabled => {
-                // A value the list does not offer (a theme that went away) joins it rather than being dropped.
-                // A greyed list keeps the row its page picked (no theme installed).
+                // A value the list lacks (a theme that went away) joins it rather than being
+                // dropped. A greyed list keeps the row its page picked.
                 c.select_value(at.get(s));
             }
             (Bind::ChoiceOrDefault(_, at, fixed), Control::Combo(c)) => {
@@ -828,7 +816,6 @@ pub fn write_form(form: &mut Form, s: &Settings) {
             }
             (Bind::Named(_, at, choices), Control::Combo(c)) => {
                 let want = at.get(s);
-                // A value the config does not know shows as itself after the known ones.
                 c.select_or_add(choices.iter().position(|(v, _)| v == want), want);
             }
             (Bind::XkbOption(_, at, pick), Control::Combo(c)) => {
@@ -913,7 +900,7 @@ pub fn write_form(form: &mut Form, s: &Settings) {
     }
 }
 
-/// Grey and refill the controls that follow another's value; runs from `write` and every read-back.
+/// Greys and refills the controls that follow another's value.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     crate::appearancepage::follow(sheet, s);
     crate::backgroundpage::follow(&mut sheet.pages[Page::Background.index()], s);
@@ -1131,10 +1118,9 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     }
 }
 
-/// [`KB_OPTIONS_NOTE`]'s line for `s`, naming layouts as `kb`'s Layouts list does.
 fn options_note(kb: &Form, s: &Settings) -> String {
     thread_local! {
-        /// The setup last looked at and its answer: this runs at every change on any page.
+        /// The last setup and its answer: this runs at every change on any page.
         static LAST: std::cell::RefCell<([String; 3], Vec<usize>)> = std::cell::RefCell::default();
     }
     let hint = || tr!("pages-input-options-hint");
@@ -1162,9 +1148,6 @@ fn options_note(kb: &Form, s: &Settings) -> String {
     }
 }
 
-/// Fill every note and label that names a key from `binds`: the layout switch keys, the zoom keys,
-/// the screen reader's, the launcher's, the 3D switcher's, the overview's, the clipboard history's
-/// and the screen recording's.
 pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     let switch = keys_for(binds, "next-layout").map_or_else(
         || tr!("pages-bind-no-key-switches-them"),
@@ -1249,12 +1232,9 @@ pub fn layout_selection(sheet: &PropSheet) -> Option<usize> {
     }
 }
 
-/// Pull the control `id`'s value back into `s`, if it is a bound one.
-///
-/// Per-control on purpose: an up-down clamps whatever the file held into its
-/// range when built, so reading every control back would fold those clamps
-/// into the pending state and the next Apply would rewrite a key the user
-/// never touched. The app reads back only what it saw a `form::Event::Changed` for.
+/// Pulls one control's value back into `s`; the app calls it only for a control that sent a
+/// `form::Event::Changed`. An up-down clamps what the file held, so reading every control back
+/// would rewrite keys the user never touched.
 pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
     for b in binds() {
         if b.id() != id {
@@ -1455,8 +1435,7 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
     }
 }
 
-/// `text`'s entries apart by commas, trimmed, an empty one kept in its place and the empty ones
-/// at the end dropped.
+/// An empty entry keeps its place; the ones at the end are dropped.
 pub(crate) fn names(text: &str) -> Vec<String> {
     let mut list: Vec<String> = text.split(',').map(|s| s.trim().to_string()).collect();
     while list.last().is_some_and(String::is_empty) {
@@ -1465,8 +1444,7 @@ pub(crate) fn names(text: &str) -> Vec<String> {
     list
 }
 
-/// The GPU copy check as `here` answers for this machine: greyed while off where the copies
-/// can't run, so a ticked one can always be cleared, with the reason under it.
+/// Greyed while off where the copies can't run, so a ticked one can always be cleared.
 pub(super) fn show_gpu_copy(
     page: &mut Form,
     on: bool,

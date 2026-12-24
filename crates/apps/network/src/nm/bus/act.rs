@@ -1,5 +1,3 @@
-//! Running the commands the windows send back.
-
 use std::collections::HashSet;
 
 use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, clean, opath, proxy};
@@ -15,8 +13,7 @@ use super::*;
 use reprisekit::tr;
 use zbus::Variant;
 
-/// `Device.Disconnect`; Disable and Repair only log its error, since a device already down refuses
-/// it.
+/// Disable and Repair only log its error, since a device already down refuses it.
 async fn disconnect(conn: &Connection, device: &str) -> Result<(), Failure> {
     proxy(conn, device, DEVICE_IFACE)
         .await?
@@ -26,7 +23,7 @@ async fn disconnect(conn: &Connection, device: &str) -> Result<(), Failure> {
         .map_err(clean)
 }
 
-/// Every active connection with its `Connection.Active` properties.
+/// With their `Connection.Active` properties.
 async fn actives(conn: &Connection) -> Result<Vec<(String, Props)>, Failure> {
     let paths = proxy(conn, MANAGER_PATH, NAME)
         .await?
@@ -53,7 +50,6 @@ async fn deactivate(conn: &Connection, active: &str) -> Result<(), Failure> {
         .map_err(clean)
 }
 
-/// The active connection in `actives` running one of the `hotspots` profiles on `device`.
 pub(super) fn hotspot_on<'a>(
     actives: &'a [(String, Props)],
     device: &str,
@@ -145,9 +141,8 @@ pub(super) async fn command(
     }
 }
 
-/// A [`Cmd::Connect`]: the active connection's path once NetworkManager took it, whether the key
-/// is the secret agent's to ask, and why a new network's key is kept nowhere but
-/// NetworkManager's memory, which the connect doesn't wait on.
+/// The active connection's path, whether the key is the secret agent's to ask, and why a new
+/// network's key is kept nowhere but NetworkManager's memory. The connect doesn't wait on that.
 pub(super) async fn join_wifi(
     conn: &Connection,
     cmd: &Cmd,
@@ -250,15 +245,14 @@ pub(super) async fn join_wifi(
     }
 }
 
-/// How long an `AddAndActivateConnection` may wait on the admin password box before the agent is
-/// told of its uuid again: half the time the agent keeps an expectation it hasn't seen activate.
+/// Before the agent is told of the uuid again: half the time it keeps an expectation it hasn't seen
+/// activate.
 const EXPECT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The secret a connect leaves to the secret agent to ask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Asked {
     Nothing,
-    /// A Wi-Fi key.
     Key,
     /// An 802.1X password or private key password.
     Password,
@@ -266,13 +260,11 @@ pub(super) enum Asked {
     WireGuard {
         unsaved: usize,
     },
-    /// A VPN plugin's secret.
     Vpn,
 }
 
 impl Asked {
-    /// What a new profile for `key` whose secret takes `flags` ([`new_flags`]) leaves the agent to
-    /// ask: only a NOT_SAVED secret.
+    /// Only a NOT_SAVED secret is left to the agent ([`new_flags`]).
     pub(super) fn of_new(key: Option<&Key>, flags: u32) -> Asked {
         match key {
             Some(k) if flags != crate::rules::NOT_SAVED || !k.has_secret() => Asked::Nothing,
@@ -283,8 +275,7 @@ impl Asked {
     }
 }
 
-/// Whether this session's Secret Service can keep a new profile's secret without a prompt
-/// ([`reprisebus::secrets::default_unlocked`]).
+/// Without a prompt ([`reprisebus::secrets::default_unlocked`]).
 async fn keyring_unlocked() -> bool {
     match reprisebus::session() {
         Ok(conn) => reprisebus::secrets::default_unlocked(&conn).await,
@@ -295,8 +286,8 @@ async fn keyring_unlocked() -> bool {
     }
 }
 
-/// Whether a secret written AGENT_OWNED lands in the keyring: this session's agent runs and the
-/// keyring is unlocked. NetworkManager doesn't tell `Update` whether the agent stored it.
+/// This session's agent runs and the keyring is unlocked. NetworkManager doesn't tell `Update`
+/// whether the agent stored a secret.
 async fn agent_keeps() -> bool {
     #[cfg(test)]
     if let Some((keeps, _)) = KEYRING.get() {
@@ -308,20 +299,20 @@ async fn agent_keeps() -> bool {
 
 #[cfg(test)]
 thread_local! {
-    /// A test's answers for [`agent_keeps`] and [`kept_by_agent`], as it has no agent or keyring.
+    /// A test's answers for [`agent_keeps`] and [`kept_by_agent`].
     pub(super) static KEYRING: std::cell::Cell<Option<(bool, bool)>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// Whether a VPN connect's missing secret is the agent's to ask: one it keeps (`asked`), or any
-/// when it may box (`boxes`) and the plugin has an auth dialog to ask through (`dialog`).
+/// Whether the agent asks the missing secret: one it keeps (`asked`), or any it may box (`boxes`)
+/// through the plugin's auth dialog (`dialog`).
 pub(super) fn vpn_asked(asked: Asked, boxes: bool, dialog: bool) -> bool {
     asked != Asked::Nothing || (boxes && dialog)
 }
 
-/// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
-/// the box for its key opens in this session and takes the focus. Without an agent nothing waits.
-/// True when the agent may open a box in this session.
+/// Tells the agent that `uuid` is about to connect, so the box for its key opens in this session
+/// and takes the focus. Without an agent nothing waits. True when the agent may open a box in this
+/// session.
 async fn expect(uuid: &str, asked: Asked) -> Result<bool, Failure> {
     if uuid.is_empty() {
         return Ok(false);
@@ -335,9 +326,8 @@ async fn expect(uuid: &str, asked: Asked) -> Result<bool, Failure> {
     told(answer, asked).map(|()| boxes)
 }
 
-/// Runs `update` of profile `uuid` with the secret agents told the values typed into it (`typed`:
-/// setting, key and value), so a profile others may change keeps them, and takes them back when
-/// the update fails, the admin password box cancelled included.
+/// Tells the secret agents the values typed (`typed`: setting, key and value), so a profile others
+/// may change keeps them, and takes them back when the update fails.
 pub(super) async fn typed_update<T, E>(
     uuid: &str,
     typed: &[(&str, &str, &str)],
@@ -361,10 +351,9 @@ pub(super) async fn typed_update<T, E>(
     out
 }
 
-/// A connect after the agent's `answer` to its `Expect`: refused when a secret is the agent's to
-/// ask (`asked`) and the agent can open no box in this session, as NetworkManager would fail it
-/// with no word, or when it asks more never-saved keys than the box holds, which the agent hands
-/// on. With no agent to answer, another agent may ask.
+/// Refused when a secret is the agent's to ask and it can open no box in this session, as
+/// NetworkManager would fail it with no word, or when it asks more never-saved keys than a box
+/// holds. With no agent to `answer`, another agent may ask.
 pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Failure> {
     let why = match asked {
         Asked::Nothing => return Ok(()),
@@ -398,20 +387,17 @@ async fn settings_of(
 
 /// `Update2`'s flag: write the profile to disk, as `Update` does.
 const UPDATE_TO_DISK: u32 = 0x1;
-/// The error of an `Update2` whose `version-id` is no longer the profile's.
 const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
-/// A saved network's Properties ([`Cmd::SaveWifi`]) written at the profile's `VersionId`, so a
-/// change since its read is refused; a note when the key went to the keyfile instead of the
-/// keyring. A key the agent keeps needs it running and the keyring unlocked, as NetworkManager
-/// does not tell `Update` whether the agent stored it: without them, a profile that is the user's
-/// alone keeps the key in the keyfile, and another is refused. Remember off on such a key needs
-/// the agent to delete the keyring's item. A change since the read is read again once.
+/// A note when the key went to the keyfile instead of the keyring. A key the agent keeps needs it
+/// running and the keyring unlocked, as NetworkManager does not tell `Update` whether the agent
+/// stored it: without them a profile that is the user's alone keeps the key in the keyfile, and
+/// another is refused. Remember off on such a key needs the agent to delete the keyring's item.
 pub(super) async fn save_wifi(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Failure> {
     once_more(|| save_wifi_once(conn, cmd)).await
 }
 
-/// Why a versioned write failed: the profile changed since it was read, or anything else.
+/// Why a versioned write failed.
 #[derive(Debug, PartialEq)]
 pub(super) enum Write {
     Changed,
@@ -424,7 +410,7 @@ impl From<Failure> for Write {
     }
 }
 
-/// `write` again when the profile changed since its read; changed twice, says so.
+/// Tries `write` twice; a profile changed both times says so.
 pub(super) async fn once_more<T, F: std::future::Future<Output = Result<T, Write>>>(
     mut write: impl FnMut() -> F,
 ) -> Result<T, Failure> {
@@ -543,8 +529,7 @@ pub(super) async fn read_versioned(
     Ok((version, settings_of(conn, conn_path).await?))
 }
 
-/// `settings` written to profile `conn_path` through `Update2` at `version`, so a change since
-/// [`read_versioned`] is refused as [`Write::Changed`].
+/// A change since [`read_versioned`] is refused as [`Write::Changed`].
 pub(super) async fn update_at(
     conn: &Connection,
     conn_path: &str,
@@ -568,9 +553,8 @@ pub(super) async fn update_at(
     }
 }
 
-/// `ip4` written to profile `conn_path` at its `VersionId` (a change since the read is read again
-/// once), then reapplied to `device` so the address changes without a reconnect. A device that
-/// will not reapply (not connected, or running another profile) takes it at its next connect.
+/// Also reapplied to `device`, so the address changes without a reconnect. A device that will not
+/// reapply (not connected, or running another profile) takes it at its next connect.
 pub(super) async fn save_ip4(
     conn: &Connection,
     device: &str,
@@ -593,8 +577,8 @@ pub(super) async fn save_ip4(
     Ok(())
 }
 
-/// A saved VPN for its Properties sheet; WireGuard keys come from `GetSecrets`, which may prompt;
-/// refused, the key fields are empty. OpenVPN's secrets are read without a prompt.
+/// WireGuard keys come from `GetSecrets`, which may prompt; refused, the key fields are empty.
+/// OpenVPN's secrets are read without a prompt.
 async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure> {
     let settings = settings_of(conn, conn_path).await?;
     let kind = settings
@@ -626,8 +610,7 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
     })
 }
 
-/// The names of a plugin VPN's saved `vpn.secrets`, asked without an admin prompt: `None` when
-/// NetworkManager gives them out to no one but an admin.
+/// Asked without an admin prompt: `None` when NetworkManager gives them only to an admin.
 async fn held_secrets(conn: &Connection, conn_path: &str) -> Option<Vec<String>> {
     let all = async {
         let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
@@ -653,8 +636,7 @@ fn vpn_secrets_of(all: &HashMap<String, Props>) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-/// A plugin VPN's saved `vpn.secrets`, which may prompt. A changed secret goes back to `Update`
-/// with these, so the ones the sheet left alone are sent as they were.
+/// May prompt. A changed secret goes back to `Update` with these, so the others stay as they were.
 async fn vpn_secrets(
     conn: &Connection,
     conn_path: &str,
@@ -666,13 +648,11 @@ async fn vpn_secrets(
     Ok(vpn_secrets_of(&all))
 }
 
-/// Where a hotspot's passphrase `psk` is kept.
 fn hotspot_slot(psk: &str) -> (&'static str, &'static str, &str) {
     ("802-11-wireless-security", "psk", psk)
 }
 
-/// A hotspot profile sharing this computer's connection on `ssid`, its passphrase `psk` at
-/// `flags` (0 in the profile, AGENT_OWNED for the keyring), `owner`'s own when given.
+/// `flags` is 0 for a passphrase in the profile, AGENT_OWNED for the keyring.
 pub(super) fn hotspot_settings(
     ssid: &str,
     psk: &str,
@@ -743,9 +723,8 @@ pub(super) fn import_error(stderr: &str) -> String {
     line.strip_prefix("Error: ").unwrap_or(&line).to_string()
 }
 
-/// `nmcli connection import type KIND file PATH`: importers live in libnm and each VPN plugin's
-/// editor library, not on the bus. Run on its own thread so the bus executor never waits. The
-/// uuid of the profile it added ([`added_uuid`]).
+/// Importers live in libnm and each VPN plugin's editor library, not on the bus. Runs on its own
+/// thread, so the bus executor never waits. The uuid is the added profile's ([`added_uuid`]).
 async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<Option<String>, Failure> {
     let (tx, rx) = async_channel::bounded(1);
     let (path, kind) = (path.to_path_buf(), kind.to_string());
@@ -766,8 +745,7 @@ async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<Option<Strin
     Ok(rx.recv().await.map_err(|e| e.to_string())??)
 }
 
-/// The uuid nmcli's `Connection 'NAME' (UUID) successfully added.` names: the last uuid in its
-/// output, as NAME comes first and the line is translated.
+/// The last uuid in nmcli's output, as the profile's name comes first and the line is translated.
 pub(super) fn added_uuid(stdout: &str) -> Option<String> {
     let uuid = |w: &&str| {
         w.len() == 36
@@ -781,8 +759,8 @@ pub(super) fn added_uuid(stdout: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Every saved profile's object path. NetworkManager never reuses one, so a profile listed before
-/// an import can't be the one it added.
+/// NetworkManager never reuses a path, so a profile listed before an import can't be the one it
+/// added.
 async fn listed(conn: &Connection) -> Result<HashSet<String>, Failure> {
     let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
     let reply = p.call_method("ListConnections", &()).await.map_err(clean)?;
@@ -790,8 +768,7 @@ async fn listed(conn: &Connection) -> Result<HashSet<String>, Failure> {
     Ok(paths.iter().map(|p| p.as_str().to_string()).collect())
 }
 
-/// Limits to `owner` the profile `uuid` a `kind` import added, which wasn't among the paths
-/// `before` it; deleted when it can't be limited.
+/// The profile isn't among the paths `before` the import; deleted when it can't be limited.
 pub(super) async fn claim_import(
     conn: &Connection,
     before: &HashSet<String>,
@@ -830,7 +807,6 @@ pub(super) async fn claim_import(
     Err(tr!("nm-import-not-own").into())
 }
 
-/// The path of the profile `uuid`.
 async fn by_uuid(conn: &Connection, uuid: &str) -> Result<String, Failure> {
     let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
     let reply = (p.call_method("GetConnectionByUuid", &(uuid,)).await).map_err(clean)?;
@@ -838,8 +814,8 @@ async fn by_uuid(conn: &Connection, uuid: &str) -> Result<String, Failure> {
     Ok(path.as_str().to_string())
 }
 
-/// Whether `settings` are what an nmcli import of a `kind` VPN makes: a VPN profile of that
-/// plugin, shared with every user. Anything else isn't the import's to limit or delete.
+/// A VPN profile of the plugin, shared with every user. Anything else isn't the import's to limit
+/// or delete.
 pub(super) fn import_of(settings: &HashMap<String, Props>, kind: &str) -> bool {
     let read = |group: &str, key: &str| settings.get(group).and_then(|g| g.get(key)).cloned();
     let text = |group, key| read(group, key).and_then(|v| String::try_from(v).ok());
@@ -852,8 +828,8 @@ pub(super) fn import_of(settings: &HashMap<String, Props>, kind: &str) -> bool {
         && shared
 }
 
-/// The hotspot profile Create Hotspot rewrites: the first of the ones `me`'s alone. A hotspot
-/// profile shared with other users keeps its settings and flags, and a new one is made instead.
+/// The one Create Hotspot rewrites. One shared with other users keeps its settings and flags, and a
+/// new one is made instead.
 pub(super) fn own_hotspot(
     saved: &[(String, HashMap<String, Props>)],
     me: Option<&str>,
@@ -866,7 +842,6 @@ pub(super) fn own_hotspot(
         .min()
 }
 
-/// Limits the profile at `path`, whose settings are `current`, to `owner`.
 async fn own(
     conn: &Connection,
     path: &str,
@@ -881,7 +856,7 @@ async fn own(
     update(conn, path, fresh).await
 }
 
-/// The wall clock in Unix seconds, the unit of a keyring item's `Modified`.
+/// Unix seconds, the unit of a keyring item's `Modified`.
 fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -891,9 +866,8 @@ fn now() -> u64 {
 /// How long the agent's SaveSecrets may take to land in the keyring after an update.
 const KEPT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Whether the keyring holds the item for `uuid`'s secret `setting`/`key`, written at or after
-/// `since`, once NetworkManager handed it to the agent: it doesn't tell whether the agent stored
-/// it, and an older item may hold a key the profile no longer has.
+/// The keyring is searched as NetworkManager doesn't tell whether the agent stored the secret. An
+/// item older than `since` may hold a key the profile no longer has.
 async fn kept_by_agent(uuid: &str, setting: &str, key: &str, since: u64) -> bool {
     #[cfg(test)]
     if let Some((_, kept)) = KEYRING.get() {
@@ -915,11 +889,9 @@ async fn kept_by_agent(uuid: &str, setting: &str, key: &str, since: u64) -> bool
     kept
 }
 
-/// Writes the profile at `path` as `fresh` makes it from the settings read then, putting the
-/// secrets `what` names back into it at flags 0: secrets written AGENT_OWNED that the agent did not
-/// keep, so they aren't left with no copy but NetworkManager's memory. Written at the profile's
-/// `VersionId` ([`update_at`]) and tried twice, as the write before it just went through. False
-/// when `fresh` gives nothing for the settings read, and nothing is written.
+/// Puts the secrets `what` names back into the profile at flags 0: the agent did not keep them, so
+/// they would have no copy but NetworkManager's memory. Tried twice, as the write before it just
+/// went through. False when `fresh` gives nothing for the settings read.
 async fn into_keyfile(
     conn: &Connection,
     path: &str,
@@ -952,7 +924,7 @@ async fn into_keyfile(
     }
 }
 
-/// `current` with the secret `value` at `setting`/`key` and its flags at 0 ([`into_keyfile`]).
+/// With the secret's flags at 0 ([`into_keyfile`]).
 pub(super) fn back_in_profile(
     current: HashMap<String, Props>,
     (setting, key, value): (&str, &str, &str),
@@ -964,9 +936,8 @@ pub(super) fn back_in_profile(
     fresh
 }
 
-/// Checks that a secret written AGENT_OWNED for the profile `uuid` at `path`, by a write begun at
-/// `since` ([`now`]), reached the keyring, and puts it back into the profile when it didn't.
-/// True when it is kept in the keyring.
+/// For a secret written AGENT_OWNED by a write begun at `since` ([`now`]). True when the keyring
+/// has it; otherwise it goes back into the profile.
 async fn keyring_or_keyfile(
     conn: &Connection,
     path: &str,
@@ -982,8 +953,7 @@ async fn keyring_or_keyfile(
     into_keyfile(conn, path, &what, fresh).await.map(|_| false)
 }
 
-/// Those of `keys`, secrets of `uuid`'s `setting` written AGENT_OWNED by a write begun at `since`,
-/// whose keyring item did not appear ([`kept_by_agent`]).
+/// Those of `keys` whose keyring item did not appear ([`kept_by_agent`]).
 async fn unkept<K: AsRef<str>>(uuid: &str, setting: &str, keys: Vec<K>, since: u64) -> Vec<K> {
     let kept = (keys.iter()).map(|k| kept_by_agent(uuid, setting, k.as_ref(), since));
     let kept = futures_util::future::join_all(kept).await;
@@ -998,10 +968,8 @@ async fn own_profile(conn: &Connection, current: &HashMap<String, Props>) -> Opt
     login_name(conn).await.filter(|me| owned(current, me))
 }
 
-/// A VPN save's note once the secrets `what` names, which the agent did not keep, go back into the
-/// profile at `path` as `fresh` makes it ([`into_keyfile`]). Written only while the profile read
-/// then is still `me`'s alone; otherwise, or when the write fails, they are only in
-/// NetworkManager's memory.
+/// Written only while the profile read then is still `me`'s alone; otherwise, or when the write
+/// fails, the secrets are only in NetworkManager's memory, which the note says.
 async fn vpn_into_keyfile(
     conn: &Connection,
     path: &str,
@@ -1019,9 +987,8 @@ async fn vpn_into_keyfile(
     }
 }
 
-/// Where a VPN save puts the secrets typed for an agent to keep (`typed`): true when they go into
-/// the profile at flags 0 instead, as no agent can keep them and the profile is the user's alone
-/// (`mine`); refused for another profile.
+/// True when the `typed` secrets go into the profile at flags 0, as no agent can keep them and the
+/// profile is the user's alone (`mine`); refused for another profile.
 async fn in_profile_instead(typed: bool, mine: bool) -> Result<bool, Failure> {
     match typed && !agent_keeps().await {
         false => Ok(false),
@@ -1030,11 +997,9 @@ async fn in_profile_instead(typed: bool, mine: bool) -> Result<bool, Failure> {
     }
 }
 
-/// A WireGuard save ([`Cmd::SaveWireGuard`]) of the profile at `conn_path`, or a new one; a note
-/// when a key typed for the keyring went to the profile instead, as in [`save_wifi`]. A key the
-/// agent did not keep goes back to a profile that is the user's alone, and is only in
-/// NetworkManager's memory for another, said in the note. The write back sends every secret the
-/// save did: an update carrying any secret drops each held one it leaves out.
+/// A note when a key typed for the keyring went to the profile instead, as in [`save_wifi`], or
+/// stays only in NetworkManager's memory, as on a shared profile. The write back sends every secret
+/// the save did: an update carrying any secret drops each held one it leaves out.
 pub(super) async fn save_wireguard(
     conn: &Connection,
     conn_path: Option<&str>,
@@ -1086,8 +1051,7 @@ pub(super) async fn save_wireguard(
     Ok(Some(vpn_into_keyfile(conn, path, &what, &me, back).await))
 }
 
-/// A plugin VPN save ([`Cmd::SavePluginVpn`]); its secrets go where [`save_wireguard`] puts a
-/// WireGuard key, and its note says the same.
+/// Its secrets and its note follow [`save_wireguard`].
 pub(super) async fn save_plugin_vpn(
     conn: &Connection,
     cmd: &Cmd,

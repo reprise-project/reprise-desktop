@@ -19,8 +19,6 @@ pub(crate) fn session(id: &str, uid: u32, user: &str, vt: u32) -> Session {
     }
 }
 
-/// What logind lists on a computer where `user` is at the screen, `emma` runs behind them, `user`
-/// also has a shell over ssh, and the login screen and a logged-off session linger.
 pub(crate) fn sessions() -> Vec<Session> {
     vec![
         Session {

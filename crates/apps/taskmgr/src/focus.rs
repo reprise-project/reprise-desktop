@@ -1,11 +1,6 @@
-//! Where the keyboard is on the open page. Tab steps through the tab strip, the filter row over
-//! the page's list, the list (the Performance page's sidebar), the Performance pane's sensors list
-//! or scrolling figures, and the page's buttons and check boxes, then round to the strip;
-//! Shift+Tab steps back.
-//! A stop the page lacks is passed over, and one that goes away (figures that stop scrolling, a
-//! control that greys) hands the keyboard on. A click on a list, the sensors or a form control, or
-//! a control's access key, gives it the keyboard; turning the page hands it to the list unless the
-//! strip holds it.
+//! Where the keyboard is on the open page. Tab steps through [`RING`], passing over a stop the page
+//! lacks; a stop that goes away hands the keyboard on. Turning the page hands it to the list unless
+//! the strip holds it.
 
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisekit::raster::Rect;
@@ -23,7 +18,7 @@ pub(crate) enum Stop {
     Form,
 }
 
-/// The Tab order. The form comes twice: its controls over the list ([`OVER_LIST`]), then the rest.
+/// The form comes twice: its controls over the list ([`OVER_LIST`]), then the rest.
 const RING: [(Stop, bool); 5] = [
     (Stop::Strip, false),
     (Stop::Form, true),
@@ -32,10 +27,8 @@ const RING: [(Stop, bool); 5] = [
     (Stop::Form, false),
 ];
 
-/// The form controls that sit over the page's list, ahead of the others in the form.
 const OVER_LIST: [&str; 2] = [pages::FILTER, pages::FAILED];
 
-/// The Performance pane's part that takes the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PanePart {
     Sensors(Rect),
@@ -44,8 +37,6 @@ pub(crate) enum PanePart {
 }
 
 impl TaskMgr {
-    /// The stop holding the keyboard: a clicked filter field holds it too, and a pane part gone
-    /// since hands it to the list.
     pub(crate) fn holder(&self, lay: &pages::Layout) -> Stop {
         if self.filter_focused() {
             return Stop::Form;
@@ -69,7 +60,6 @@ impl TaskMgr {
             .map(PanePart::Figures)
     }
 
-    /// Gives `stop` the keyboard, taking it and the focus rectangles from the others.
     pub(crate) fn focus(&mut self, stop: Stop) {
         self.keys = stop;
         self.tabs.focused = stop == Stop::Strip;
@@ -85,7 +75,6 @@ impl TaskMgr {
         }
     }
 
-    /// Tab, or Shift+Tab with `back`.
     pub(crate) fn tab(&mut self, back: bool, ctx: &Ctx) -> Reply {
         pages::follow_form(self, ctx);
         let lay = pages::layout(self, ctx);
@@ -118,8 +107,7 @@ impl TaskMgr {
         (self.form.focus()).is_some_and(|i| OVER_LIST.contains(&self.form.items[i].id))
     }
 
-    /// Focuses the first of the form's stops over the list (`over`) or of the others, the last
-    /// with `back`. False when there is none.
+    /// Focuses the form's first stop over the list (`over`) or after it, the last with `back`.
     fn enter_form(&mut self, over: bool, back: bool) -> bool {
         let from_end = back && !over;
         if !self.form.focus_edge(from_end) {
@@ -139,7 +127,6 @@ impl TaskMgr {
         self.over_list() == over
     }
 
-    /// Turns on the focus ring of the list or sensors holding the keyboard, as the keyboard does.
     pub(crate) fn ring(&mut self) {
         match self.keys {
             Stop::List if self.page() == Page::Performance => self.perf.list.focus_ring = true,
@@ -151,8 +138,7 @@ impl TaskMgr {
         }
     }
 
-    /// While a page's list holds the keyboard it is on a row ([`repriseapp::detailslist::List::hold_keys`]).
-    /// Whether that changed it.
+    /// While a page's list holds the keyboard it is on a row; true when this put it there.
     pub(crate) fn land_list_keys(&mut self) -> bool {
         if self.keys != Stop::List || self.filter_focused() {
             return false;
@@ -160,8 +146,8 @@ impl TaskMgr {
         on_list!(self, |l| l.hold_keys(true)).unwrap_or(false)
     }
 
-    /// Hands the keyboard on from a stop that went away: a focused control that greyed moves to
-    /// the form's next stop, or its previous, and any other gone stop hands it to the list.
+    /// A greyed control hands the keyboard to the form's next or previous stop, any other gone stop
+    /// to the list.
     pub(crate) fn follow_stop(&mut self, lay: &pages::Layout) {
         if self.keys == Stop::Form {
             self.form.hand_on_parked();
@@ -173,15 +159,12 @@ impl TaskMgr {
         }
     }
 
-    /// A form control a click or its access key focused takes the keyboard.
     pub(crate) fn form_took_focus(&mut self) {
         if self.form.focus().is_some() && self.keys != Stop::Form {
             self.focus(Stop::Form);
         }
     }
 
-    /// A key on the focused strip: Left and Up turn back a page, Right and Down on, Home and End
-    /// to the first and the last.
     pub(crate) fn strip_key(&mut self, k: &KeyInput) -> Option<Reply> {
         let (open, last) = (self.tabs.open, self.tabs.labels.len().saturating_sub(1));
         let to = match k.sym {

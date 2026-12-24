@@ -1,5 +1,5 @@
-//! Space's preview window over the selected item: [`filepreview`]'s control, with the file read on a
-//! listing thread, so a file on a dead mount holds that thread and never the window.
+//! Space's preview window over the selected item. The file is read on a listing thread, so one on a
+//! dead mount holds that thread and never the window.
 
 use crate::Explorer;
 use crate::icons::IconSlot;
@@ -29,11 +29,9 @@ const SHARE: i32 = 70;
 
 pub(crate) struct Preview {
     pub qv: FilePreview,
-    /// The entry shown and the place it was listed in.
     shown: (Place, PathBuf),
     /// The icon the card wears where the entry drew none at its size, worn once it lands.
     icon: Option<IconSlot>,
-    /// The file's read, until it lands.
     job: Option<Job<Loaded>>,
     mono: TextRenderer,
     metrics: Metrics,
@@ -49,10 +47,9 @@ pub(crate) enum Loaded {
     Nothing,
 }
 
-/// The file at `path` for its preview, pictures fitted inside `max` device px at `scale`: decoded
-/// (a JPEG XL, an AVIF and a font's sample by `jailed`), read as text, or else the largest thumbnail
-/// `cache` holds (another program's thumbnailer may have made one for a PDF or a video). Anything
-/// but a regular file is never opened, since the open may never return.
+/// Pictures are fitted inside `max` device px at `scale`. A file with no preview of its own shows
+/// the largest thumbnail `cache` holds (another program's thumbnailer may have made one for a PDF
+/// or a video). Anything but a regular file is never opened, since the open may never return.
 pub(crate) fn read(
     path: &Path,
     route: Route,
@@ -100,9 +97,8 @@ fn read_head(path: &Path, route: Route) -> std::io::Result<Option<Vec<u8>>> {
     Ok(Some(head))
 }
 
-/// The picture at `path` (a folder's), fitted inside `max` device px at `scale`: [`read`]'s picture
-/// without its stat or the cache, so a read on a mount that never answers gives up within
-/// [`repriseapp::thumbs::picture`]'s deadline.
+/// [`read`]'s picture without its stat or the cache, so a read on a mount that never answers gives
+/// up within [`repriseapp::thumbs::picture`]'s deadline.
 pub(crate) fn read_picture(
     path: &Path,
     jailed: &Jailed,
@@ -113,9 +109,8 @@ pub(crate) fn read_picture(
         .map(|c| c.at_scale(scale))
 }
 
-/// How a font's sample and a JPEG XL's or AVIF's picture are drawn: by `exe` [`FONT_SAMPLE`] and
-/// [`DECODE_FLAG`](repriseapp::thumbs::DECODE_FLAG) in the thumbnailers' jail, so none of them is
-/// parsed in Explorer. No runner draws none.
+/// Draws a font's sample and a JPEG XL's or AVIF's picture in the thumbnailers' jail, so none of
+/// them is parsed in Explorer. No runner draws none.
 pub(crate) struct Jailed {
     pub runner: Option<reprisefs::thumbnailers::Runner>,
     pub exe: std::path::PathBuf,
@@ -131,7 +126,6 @@ impl Jailed {
         }
     }
 
-    /// The sample of the font file at `path` inside `max` device px at `scale`.
     pub(crate) fn sample(&self, path: &Path, max: (u32, u32), scale: i32) -> Option<Canvas> {
         use reprisefs::thumbnailers::{MAX_SIDE, Thumbnailer};
         let runner = self.runner.as_ref()?;
@@ -152,7 +146,6 @@ impl Jailed {
 /// Explorer's helper mode `--font-sample W H SCALE FONT OUT`: [`font_sample`] as a PNG at OUT.
 pub const FONT_SAMPLE: &str = "--font-sample";
 
-/// [`FONT_SAMPLE`] with the arguments after the flag.
 pub fn serve_font_sample(args: &[std::ffi::OsString]) -> Result<(), String> {
     let [w, h, scale, font, out] = args else {
         return Err("usage: --font-sample W H SCALE FONT OUT".into());
@@ -166,8 +159,7 @@ pub fn serve_font_sample(args: &[std::ffi::OsString]) -> Result<(), String> {
     std::fs::write(out, reprisekit::raster::to_png(&c)).map_err(|e| e.to_string())
 }
 
-/// The font file at `path`'s first face set as a sample, inside `max` device px, in Classic's
-/// window colours: a sample is paper whatever the look.
+/// In Classic's window colours: a sample is paper whatever the look.
 fn font_sample(path: &Path, max: (u32, u32), scale: i32) -> Option<Canvas> {
     let sample = TextRenderer::from_file(path, 0)?;
     let theme = reprisekit::theme::Theme::default();
@@ -184,7 +176,6 @@ fn font_sample(path: &Path, max: (u32, u32), scale: i32) -> Option<Canvas> {
     ))
 }
 
-/// The largest thumbnail of `path` in the cache, fitted inside `max` device px.
 pub(crate) fn cached(
     path: &Path,
     meta: &std::fs::Metadata,
@@ -200,7 +191,6 @@ pub(crate) fn cached(
     })
 }
 
-/// [`read`] with the thumbnail cache as configured, for a listing thread.
 pub(crate) fn read_file(path: &Path, route: Route, (max, scale): ((u32, u32), i32)) -> Loaded {
     let cache = repriseapp::thumbs::cache_for(repriseconf::current().thumbnail_cache);
     read(
@@ -236,7 +226,6 @@ impl Explorer {
         }
     }
 
-    /// What the preview says of entry `i` beside its picture or text.
     pub(crate) fn facts_of(&self, i: usize) -> Option<Facts> {
         let (it, e) = (self.items.get(i)?, self.sv.entries.get(i)?);
         Some(Facts {
@@ -247,7 +236,6 @@ impl Explorer {
         })
     }
 
-    /// Space in the view: the preview of the one selected item, or closes the one up.
     pub(crate) fn toggle_preview(&mut self, ctx: &mut Ctx) -> Reply {
         if self.preview.take().is_some() {
             return Reply::redraw();
@@ -258,8 +246,7 @@ impl Explorer {
         }
     }
 
-    /// Show entry `i` in the preview, opening the window if it is not up; waits up to `wait` for
-    /// the read, so a quick read opens at its own size.
+    /// Waits up to `wait` for the read, so a quick read opens at its own size.
     fn preview_entry(&mut self, i: usize, wait: Duration, ctx: &mut Ctx) -> Reply {
         let (Some(facts), Some(it), Some(e)) =
             (self.facts_of(i), self.items.get(i), self.sv.entries.get(i))
@@ -335,7 +322,6 @@ impl Explorer {
         })
     }
 
-    /// The card wears its icon once it landed: true when it did.
     pub(crate) fn land_preview_icon(&mut self, ctx: &mut Ctx) -> bool {
         let Some(p) = self.preview.as_mut() else {
             return false;
@@ -434,17 +420,16 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// The index of the entry the preview shows, while it is the view's one selected item in the
-    /// place the preview opened in.
+    /// `None` unless the entry shown is the view's one selected item, in the place the preview
+    /// opened in.
     fn preview_index(&self) -> Option<usize> {
         let (place, path) = &self.preview.as_ref()?.shown;
         let i = self.sv.selection.single()?;
         (*place == self.place && self.items.get(i)?.path == *path).then_some(i)
     }
 
-    /// The preview window follows the view after every event: a new single selection in the same
-    /// place is shown without waiting for its read, and anything else (none, several, another
-    /// place) closes it.
+    /// A new single selection in the same place is shown without waiting for its read; anything
+    /// else (none, several, another place) closes the window.
     pub(crate) fn sync_preview(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(p) = &self.preview else {
             return Reply::none();
@@ -466,8 +451,6 @@ impl Explorer {
         self.close_preview()
     }
 
-    /// An arrow in the preview: the view's selection moves `by` items from the one shown along
-    /// its order, scrolled into view, and the preview shows what it lands on.
     fn step_preview(&mut self, by: i64, ctx: &mut Ctx) -> Reply {
         let Some(from) = self.preview_index() else {
             return Reply::none();

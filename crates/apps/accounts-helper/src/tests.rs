@@ -137,8 +137,7 @@ fn walk(uid: u32, gid: Option<u32>) -> Walk {
     Walk::new(uid, gid, me, Box::new(|| Ok(())))
 }
 
-/// A scratch folder holding `a/one`, `a/sub/two` and a link `a/out` to `b`, which holds `three`;
-/// and the uid and gid those files have.
+/// Holds `a/one`, `a/sub/two` and a link `a/out` to `b`, which holds `three`.
 fn scratch() -> (tempfile::TempDir, u32, u32) {
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(d.path().join("a/sub")).unwrap();
@@ -263,7 +262,6 @@ fn a_home_under_a_folder_others_can_write_is_not_locked() {
     );
 }
 
-/// The mode of `p`, not following a link.
 fn mode(p: &Path) -> u32 {
     std::fs::symlink_metadata(p).unwrap().mode() & 0o7777
 }
@@ -379,8 +377,7 @@ fn only_another_person_s_account_receives_files() {
     }
 }
 
-/// A home the test may walk: `/tmp` above a scratch folder is not root's alone, so the walk is
-/// driven from the folder itself.
+/// Driven from the folder itself: `/tmp` above a scratch folder is not root's alone.
 fn give_walk(home: &Path, walk: &mut Walk) -> Result<Flow, Taken> {
     let fd = open_at(
         libc::AT_FDCWD,
@@ -448,7 +445,6 @@ fn a_home_that_is_root_s_or_under_a_folder_of_others_is_not_given() {
     assert_eq!((told.len(), w.handed), (1, 0));
 }
 
-/// Gives the scratch folder `home`, which a test cannot have under folders of root's alone.
 fn give_scratch(home: &Path, walk: &mut Walk, root: (u32, u32), limit: Duration) -> Vec<String> {
     let name = c_name(home.as_os_str()).unwrap();
     let fd = open_at(libc::AT_FDCWD, &name, libc::O_RDONLY | libc::O_DIRECTORY).unwrap();

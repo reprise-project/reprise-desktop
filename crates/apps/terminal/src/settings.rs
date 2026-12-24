@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The most scrollback lines a tab keeps.
 pub const SCROLLBACK_MAX: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,7 +17,6 @@ pub enum Cursor {
     Underline,
 }
 
-/// Where a window keeps its tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TabPosition {
@@ -47,7 +45,7 @@ pub struct Settings {
     pub size: u32,
     pub scheme: String,
     pub see_through: bool,
-    /// The see-through background's opacity, in percent.
+    /// In percent; only where the frame is glass.
     pub opacity: u8,
     pub profiles: Vec<Profile>,
 }
@@ -72,7 +70,6 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The font's size at 100% text, px.
     pub fn size_px(&self) -> u32 {
         reprisekit::controls::fontdlg::px(self.size)
     }
@@ -92,8 +89,7 @@ pub fn path() -> PathBuf {
         .join("terminal.toml")
 }
 
-/// The settings in `path`, the defaults when it is missing; an error when it cannot be read or
-/// does not parse.
+/// The defaults when it is missing; an error when it cannot be read or does not parse.
 pub fn try_load(path: &Path) -> Result<Settings, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => toml::from_str::<toml::Table>(&text)
@@ -109,8 +105,7 @@ pub fn try_load(path: &Path) -> Result<Settings, String> {
     }
 }
 
-/// `t` with its size in pixels (`size_px`) taken as the nearest size in points, unless it
-/// names `size` too; an error when `size_px` is not a whole number.
+/// Takes an older file's `size_px` as the nearest size in points, unless it names `size` too.
 fn upgraded(mut t: toml::Table) -> Result<toml::Table, String> {
     let Some(v) = t.remove("size_px") else {
         return Ok(t);
@@ -141,7 +136,7 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     repriseconf::write_atomic(path, &text)
 }
 
-/// The fields `a` and `b` differ in, by their key in the settings file.
+/// By their key in the settings file.
 pub fn differing(a: &Settings, b: &Settings) -> BTreeSet<String> {
     let (a, b) = (table(a), table(b));
     let keys = a.keys().chain(b.keys());
@@ -171,7 +166,7 @@ fn table(s: &Settings) -> toml::Table {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
-    /// The client size, logical px; none until the window was sized by hand.
+    /// Logical px; none until the window was sized by hand.
     pub window: Option<(i32, i32)>,
 }
 

@@ -1,5 +1,5 @@
-//! The Sounds and Audio Devices sheet model. Nothing here talks to PipeWire: the host feeds it [`Snapshot`]s
-//! and the meters' levels, and applies the [`Change`]s it hands back. Every change waits for Apply.
+//! The Sounds and Audio Devices sheet model. The host feeds it [`Snapshot`]s and the meters'
+//! levels, and applies the [`Change`]s it hands back. Every change waits for Apply.
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -27,13 +27,11 @@ fn tabs() -> [String; 2] {
 pub const AUDIO: usize = 0;
 pub const APPS: usize = 1;
 
-/// A volume trackbar's positions up to 100 %, one per 5 %.
+/// One position per 5 %.
 const PER_FULL: usize = 20;
 const ICON_CELL: i32 = 41;
 const ICON_PX: i32 = 32;
-/// The tall rows a device list shows whole.
 const LIST_ROWS: usize = 4;
-/// A device group's list height, and its button and volume rows' tops below the group's top.
 const LIST_H: i32 = LIST_ROWS as i32 * listbox::TALL_ROW_H + 4;
 const BUTTONS_DY: i32 = 18 + LIST_H + 6;
 const TRACK_DY: i32 = BUTTONS_DY + 32;
@@ -87,7 +85,7 @@ const SINK_Y: i32 = 47;
 const SOURCE_Y: i32 = SINK_Y + GROUP_H + 12;
 const GROUP_H: i32 = TRACK_DY + 38;
 
-/// `[sounds] on_connect`'s combo under the two groups, its rows in [`OnConnect::ALL`]'s order.
+/// The rows are in [`OnConnect::ALL`]'s order.
 const CONNECT_LABEL: &str = "connect_label";
 const CONNECT: &str = "connect";
 const CONNECT_Y: i32 = SOURCE_Y + GROUP_H + 24;
@@ -99,8 +97,6 @@ fn connect_rows() -> [String; 3] {
     ]
 }
 
-/// The Applications page's controls: one group box as tall as the Audio
-/// page's two, the program list filling it down to the volume row.
 const APP_GROUP: &str = "app_group";
 const APP_ICON: &str = "app_icon";
 const APP_LIST: &str = "app_list";
@@ -110,33 +106,26 @@ const APP_PERCENT: &str = "app_percent";
 const APP_MUTE: &str = "app_mute";
 const APP_OUTPUT_LABEL: &str = "app_output_label";
 const APP_OUTPUT: &str = "app_output";
-/// Rows the output combo's open list shows before it scrolls.
 const APP_OUTPUT_ROWS: usize = 8;
 fn app_empty() -> String {
     tr!("apps-empty")
 }
-/// The program list's rows: as many as fit above the output row, 17 px clear of it.
+/// As many as fit above the output row, 17 px clear of it.
 const APP_ROWS: usize = ((APP_OUTPUT_Y - 17 - (SINK_Y + 18) - 4) / listbox::ROW_H) as usize;
-/// The output combo's first row: the program follows the default output.
 fn app_default() -> String {
     tr!("apps-default")
 }
-/// The output row of a program whose streams play apart ([`App::settled`]).
+/// For a program whose streams play apart ([`App::settled`]).
 fn app_apart() -> String {
     tr!("apps-apart")
 }
-/// The volume row's top: the same 12 px above the group's bottom edge
-/// as on the Audio page.
 const APP_TRACK_Y: i32 = SOURCE_Y + TRACK_DY;
-/// The output row sits over the volume row.
 const APP_OUTPUT_Y: i32 = APP_TRACK_Y - 37;
 
-/// The theme names of the playback and recording groups' icons.
 pub const SPEAKER_ICON: &str = "audio-speakers";
 pub const MIC_ICON: &str = "audio-input-microphone";
 
-/// The theme's speaker and microphone at `px`, the device rows' icon edge. A missing one becomes
-/// Reprise's own picture.
+/// At `px`, the device rows' icon edge. Reprise's own picture stands in for a missing one.
 #[derive(Default)]
 pub struct Icons {
     pub speaker: Option<Canvas>,
@@ -145,7 +134,6 @@ pub struct Icons {
 }
 
 impl Icons {
-    /// The playback and recording rows' icons, Reprise's own standing in for a missing one.
     fn rows(self) -> [Canvas; 2] {
         let px = if self.px > 0 { self.px } else { ICON_PX };
         [(self.speaker, SPEAKER_ICON), (self.mic, MIC_ICON)]
@@ -153,8 +141,7 @@ impl Icons {
     }
 }
 
-/// What the user has picked, before Apply. Device indices are into the
-/// matching list of [`Sheet::applied`].
+/// Device indices are into the matching list of [`Sheet::applied`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pending {
     pub sink: Option<usize>,
@@ -163,27 +150,25 @@ pub struct Pending {
     pub sink_mute: bool,
     pub source_volume: f64,
     pub source_mute: bool,
-    /// Cards to switch on (`true`) or off, by id; only the ones that
-    /// differ from `applied`.
+    /// Cards to switch on or off, by id; only those that differ from `applied`.
     pub cards: BTreeMap<u32, bool>,
-    /// Programs' volumes and mutes, by [`App::key`]: the ones touched
-    /// since the last Apply. One that has stopped playing is dropped.
+    /// By [`App::key`], only those touched since the last Apply. A program that stopped playing is
+    /// dropped.
     pub app_volume: BTreeMap<String, f64>,
     pub app_mute: BTreeMap<String, bool>,
-    /// Programs' outputs by `node.name`, `None` for the default; only ones picked since the last Apply.
+    /// By `node.name`, `None` for the default; only those picked since the last Apply.
     pub app_output: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Profile(u32, u32),
-    /// Make the node with this `node.name` the default of the direction.
+    /// By `node.name`.
     Default(Direction, String),
     Volume(u32, f64),
     Mute(u32, bool),
-    /// Move a stream to the output with this serial, or back to the default.
+    /// By the output's serial, `None` for the default.
     Target(u32, Option<u64>),
-    /// Save `[sounds] on_connect`.
     OnConnect(OnConnect),
 }
 
@@ -194,24 +179,21 @@ pub enum Outcome {
     Apply(Vec<Change>),
     Close,
     ApplyAndClose(Vec<Change>),
-    /// A Volume... button: open Volume Control, on its Recording view
-    /// for the recording row's.
+    /// On its Recording view for the recording row's button.
     VolumeControl {
         record: bool,
     },
 }
 
-/// One row of a device list: a device of the snapshot, by index, or a
-/// card that is off (and so has no devices), by id.
+/// A device by its index in the snapshot, or a card that is off (and so has no devices) by id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
     Device(usize),
     Card(u32),
 }
 
-/// A row as a snapshot can move it: a device by `node.name` (with its
-/// card, where its row goes when the card is switched off), or an off
-/// card by id. Indices shift when devices come and go; these do not.
+/// Names a row across snapshots, where indices shift: a device by `node.name` (with its card, where
+/// its row goes when the card is switched off), or an off card by id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Held {
     Device(String, Option<u32>),
@@ -220,26 +202,24 @@ enum Held {
 
 pub struct Sheet {
     pub sheet: PropSheet,
-    /// The last snapshot the sheet was built or refreshed from: what
-    /// `pending` is compared against to decide whether Apply lights.
+    /// The last snapshot; Apply lights while `pending` differs from it.
     pub applied: Snapshot,
     pub pending: Pending,
     shown: [Vec<Held>; 2],
-    /// Per direction, the default a Disable moved the pick off, by
-    /// `node.name`: an Enable of the same card puts it back.
+    /// Per direction, the default (`node.name`) a Disable moved the pick off; an Enable of the same
+    /// card puts it back.
     displaced: [Option<String>; 2],
-    /// The playback and recording rows' icon, and the edge it was looked up at.
     icons: [Canvas; 2],
     icon_px: i32,
-    /// Each metered device's level; `None` draws no meters (no recorder to read them).
+    /// `None` draws no meters (no recorder to read them).
     levels: Option<HashMap<Target, f64>>,
     app_icons: BTreeMap<String, AppIcon>,
-    /// The list's rows: each one's `App::key` and `App::program`.
+    /// Each row's `App::key` and `App::program`.
     shown_apps: Vec<(String, String)>,
-    /// `[sounds] on_connect` as the config file has it, and as picked.
+    /// As the config file has it, and as picked.
     connect: OnConnect,
     connect_pick: OnConnect,
-    /// `[sounds] allow_boost`: the playback and program sliders run on to 150 %.
+    /// The playback and program sliders run on to 150 %.
     boost: bool,
 }
 
@@ -285,9 +265,8 @@ impl Sheet {
         sheet
     }
 
-    /// `[sounds] allow_boost` as saved now: the playback and program trackbars are rebuilt on
-    /// its scale. Turned off, pending volumes past 100 % come down to it, and a row that then
-    /// matches its applied position drops its change.
+    /// Turned off, pending volumes past 100 % come down to it, and a row that then matches its
+    /// applied position drops its change.
     pub fn set_boost(&mut self, boost: bool) {
         self.boost = boost;
         let play = self.scale(true);
@@ -319,13 +298,12 @@ impl Sheet {
         self.write();
     }
 
-    /// The trackbar positions of the playback side (the playback row and the programs) or the
-    /// recording row's; only playback runs past 100 %.
+    /// Only playback and the programs run past 100 %.
     fn scale(&self, sink: bool) -> Scale {
         Scale::new(PER_FULL, self.boost && sink)
     }
 
-    /// `[sounds] on_connect` as saved now; a pick not yet applied stays.
+    /// A pick not yet applied stays.
     pub fn saved_connect(&mut self, connect: OnConnect) {
         if self.connect_pick == self.connect {
             self.connect_pick = connect;
@@ -334,8 +312,8 @@ impl Sheet {
         self.write();
     }
 
-    /// Take a snapshot from outside: the lists always follow, and so does
-    /// every value the user has not changed since the last Apply.
+    /// The lists always follow, and so does every value the user has not changed since the last
+    /// Apply.
     pub fn refresh(&mut self, snap: &Snapshot) {
         if self.dirty() {
             let rows = [true, false].map(|sink| self.refreshed_row(sink, snap));
@@ -443,8 +421,7 @@ impl Sheet {
         }
     }
 
-    /// Whether card `id` is on in the applied snapshot. A card the
-    /// snapshot does not list counts as on.
+    /// A card the snapshot does not list counts as on.
     fn card_was_on(&self, id: u32) -> bool {
         self.applied
             .cards
@@ -461,8 +438,7 @@ impl Sheet {
             .unwrap_or_else(|| self.card_was_on(id))
     }
 
-    /// Whether `d`'s card is pending on; a sink's monitor goes with its sink's card, though it has
-    /// none of its own to Disable.
+    /// A sink's monitor goes with its sink's card, though it has none of its own to Disable.
     fn device_on(&self, d: &Device) -> bool {
         let card = match crate::pipewire::monitored_sink(d.id) {
             Some(sink) => self
@@ -476,8 +452,6 @@ impl Sheet {
         card.is_none_or(|c| self.card_on(c))
     }
 
-    /// Every row of a list: its devices, then each card that is off and
-    /// carries that direction.
     fn entries(&self, sink: bool) -> Vec<Entry> {
         let devices = (0..self.list(sink).len()).map(Entry::Device);
         let cards = self
@@ -519,7 +493,7 @@ impl Sheet {
         }
     }
 
-    /// A device row's meter target: the sink's monitor or the source itself.
+    /// The sink's monitor or the source itself.
     fn target(&self, d: &Device, sink: bool) -> Option<Target> {
         match sink {
             true => Target::monitor(&self.applied, d),
@@ -527,8 +501,7 @@ impl Sheet {
         }
     }
 
-    /// The nodes the Audio page's rows meter while it is open: every listed device but a muted
-    /// or disabled one, whose meter lies flat.
+    /// Every listed device but a muted or disabled one, whose meter lies flat.
     pub fn meter_targets(&self) -> Vec<Target> {
         if self.sheet.tabs.open != AUDIO {
             return Vec::new();
@@ -541,8 +514,7 @@ impl Sheet {
             .collect()
     }
 
-    /// Takes the meters' levels by target, `None` for no meters at all. True when a row's meter
-    /// moved.
+    /// `None` for no meters at all. True when a row's meter moved.
     pub fn set_levels(&mut self, levels: Option<HashMap<Target, f64>>) -> bool {
         if levels == self.levels {
             return false;
@@ -560,8 +532,8 @@ impl Sheet {
         true
     }
 
-    /// Each row's meter, none for an off card's row; flat and greyed for a muted or disabled
-    /// device. Empty without levels or rows.
+    /// None for an off card's row; flat and greyed for a muted or disabled device. Empty without
+    /// levels or rows.
     fn row_meters(&self, sink: bool) -> Vec<Option<PeakMeter>> {
         let Some(levels) = &self.levels else {
             return Vec::new();
@@ -588,9 +560,8 @@ impl Sheet {
             .collect()
     }
 
-    /// The entry the list of `ids` has selected, found again in the
-    /// current snapshot: a device by name, or once its card is off, that
-    /// card's row; a card's row, or once it is on, its first device.
+    /// Found again in the current snapshot: a device by name, or once its card is off, that card's
+    /// row; a card's row, or once it is on, its first device.
     fn selected(&self, ids: &Row) -> Option<Entry> {
         let k = usize::from(!ids.sink);
         let i = match &self.sheet.pages[AUDIO].item(ids.list)?.control {
@@ -664,9 +635,8 @@ impl Sheet {
         self.write();
     }
 
-    /// When the pending default of a direction is on a card that is now
-    /// off, the first device still on takes over, and the one it replaced
-    /// is remembered.
+    /// When the pending default is on a card that is now off, the first device still on takes over
+    /// and the default is remembered.
     fn leave_off_devices(&mut self, sink: bool) {
         let list = self.list(sink);
         let Some(gone) = self.pick(sink).and_then(|i| list.get(i)) else {
@@ -684,8 +654,6 @@ impl Sheet {
         self.follow_selection(sink);
     }
 
-    /// A default a Disable moved the pick off is the pick again once its
-    /// card is back on.
     fn restore_displaced(&mut self, sink: bool) {
         let k = usize::from(!sink);
         let Some(name) = &self.displaced[k] else {
@@ -703,9 +671,7 @@ impl Sheet {
         self.follow_selection(sink);
     }
 
-    /// Every write the pending state asks for: the profiles first, since
-    /// a default can only land on a device that exists, then the playback
-    /// row and the recording row.
+    /// The profiles go first, since a default can only land on a device that exists.
     fn changes(&self) -> Vec<Change> {
         let mut out = Vec::new();
         for (&id, &on) in &self.pending.cards {
@@ -784,7 +750,7 @@ impl Sheet {
         )
     }
 
-    /// The output `app` plays to with the pending pick, by `node.name`; `None` follows the default.
+    /// By `node.name`; `None` follows the default.
     fn app_output<'a>(&'a self, app: &'a App) -> Option<&'a str> {
         match self.pending.app_output.get(&app.key) {
             Some(o) => o.as_deref(),
@@ -792,12 +758,10 @@ impl Sheet {
         }
     }
 
-    /// The size the device lists' icons were looked up at.
     pub fn icon_px(&self) -> i32 {
         self.icon_px
     }
 
-    /// The device rows' speaker and microphone looked up again at `icons.px`.
     pub fn set_icons(&mut self, icons: Icons) {
         self.icon_px = icons.px;
         self.icons = icons.rows();
@@ -818,7 +782,7 @@ impl Sheet {
         self.applied.apps.iter().find(|a| a.key == *key)
     }
 
-    /// The selected row's key and program as last written, which may be gone from `applied`.
+    /// As last written, so it may be gone from `applied`.
     fn selected_shown(&self) -> Option<&(String, String)> {
         match &self.sheet.pages[APPS].item(APP_LIST)?.control {
             Control::ListBox { list, .. } => self.shown_apps.get(list.selected?),
@@ -826,7 +790,8 @@ impl Sheet {
         }
     }
 
-    /// This direction's pick, volume and mute once `snap` replaces `applied`, keeping only what the user changed.
+    /// The pick, volume and mute once `snap` replaces `applied`, keeping only what the user
+    /// changed.
     fn refreshed_row(&self, sink: bool, snap: &Snapshot) -> (Option<usize>, f64, bool) {
         let (old_list, old_default) = row_of(&self.applied, sink);
         let (list, default) = row_of(snap, sink);
@@ -865,9 +830,8 @@ impl Sheet {
             .map(|d| d.name.clone())
     }
 
-    /// Fold the pending state into `applied` so Apply greys at once. The
-    /// `pw-dump` that follows the writes is what really settles it; this
-    /// only spares the sheet a lit Apply in between.
+    /// Folds the pending state into `applied` so Apply greys at once; the `pw-dump` that follows
+    /// the writes settles it.
     fn accept(&mut self) {
         let p = self.pending.clone();
         let (play, record) = (self.scale(true), self.scale(false));
@@ -917,14 +881,13 @@ impl Sheet {
         self.write();
     }
 
-    /// The host could not write what `accept` took: `snap` (what
-    /// PipeWire last reported) is the baseline again and the picks stay
-    /// pending with Apply live.
+    /// The host could not write what `accept` took: `snap`, the last report, is the baseline again
+    /// and the picks stay pending.
     pub fn unapplied(&mut self, snap: &Snapshot) {
         let sink = self.selected_name(true);
         let source = self.selected_name(false);
-        // `accept` folded the card switches into `applied`; whatever
-        // differs from the snapshot is pending again.
+        // `accept` folded the card switches into `applied`; what differs from the snapshot is
+        // pending again.
         for c in &self.applied.cards {
             if snap.cards.iter().any(|s| s.id == c.id && s.off != c.off) {
                 self.pending.cards.insert(c.id, !c.off);
@@ -1010,8 +973,6 @@ impl Sheet {
         self.write();
     }
 
-    /// After the pending default moves, the trackbar and the check show
-    /// the newly picked device's own volume and mute.
     fn follow_selection(&mut self, sink: bool) {
         let d = self.pick(sink).and_then(|i| self.list(sink).get(i));
         let (v, m) = d.map(|d| (d.volume, d.mute)).unwrap_or((0.0, false));
@@ -1035,9 +996,6 @@ impl Sheet {
         self.sheet.set_apply_enabled(dirty);
     }
 
-    /// Rewrite one group box: the list (keeping its selection on the same
-    /// entry), the buttons for that entry, the trackbar, the percentage
-    /// and Mute.
     fn write_row(&mut self, ids: &Row) {
         let k = usize::from(!ids.sink);
         let old = self.selected(ids);
@@ -1140,9 +1098,6 @@ impl Sheet {
 }
 
 impl Sheet {
-    /// Rewrite the Applications page: the program list (keeping its
-    /// selection on the same program), the chosen one's icon, its output,
-    /// and its trackbar, percentage and Mute.
     fn write_apps(&mut self) {
         let scale = self.scale(true);
         let old = self.selected_shown().cloned();
@@ -1349,7 +1304,6 @@ fn button(label: &str, enabled: bool) -> Control {
     }
 }
 
-/// A volume as the label beside its slider shows it, in steps of 5%.
 fn volume_percent(scale: Scale, volume: f64) -> String {
     tr!(
         "volume-percent",
@@ -1357,26 +1311,24 @@ fn volume_percent(scale: Scale, volume: f64) -> String {
     )
 }
 
-/// A volume trackbar at position 0 on `scale`, shaded past 100 % when it runs on.
+/// Shaded past 100 % when it runs on.
 fn volume_bar(scale: Scale) -> TrackBar {
     TrackBar::new(0, scale.count()).boosted(scale.full_at())
 }
 
-/// A volume rounded to the trackbar's step, which is all the sheet can
-/// express and so all it ever compares.
+/// The trackbar's step is all the sheet can express, and so all it ever compares.
 fn quantized(scale: Scale, volume: f64) -> f64 {
     scale.volume(scale.pos(volume))
 }
 
-/// The index of the default device in `list`: the one the metadata names,
-/// else the first. An empty list has none.
+/// The one the metadata names, else the first.
 fn default_index(list: &[Device], default: Option<&str>) -> Option<usize> {
     default
         .and_then(|n| list.iter().position(|d| d.name == n))
         .or_else(|| (!list.is_empty()).then_some(0))
 }
 
-/// The playback or recording devices of `snap` and the name of their default.
+/// The devices and the name of their default.
 fn row_of(snap: &Snapshot, sink: bool) -> (&[Device], Option<&str>) {
     if sink {
         (&snap.sinks, snap.default_sink.as_deref())
@@ -1390,9 +1342,8 @@ fn repoint(list: &[Device], name: Option<&str>) -> Option<usize> {
         .or_else(|| (!list.is_empty()).then_some(0))
 }
 
-/// One row's writes. Picking the device that is already default is not a
-/// change, so a sheet whose metadata names nothing still opens clean. A duplex
-/// node is in both rows: the playback row's level change wins over the recording row's.
+/// Picking the device that is already default is no change, so a sheet whose metadata names nothing
+/// opens clean. A duplex node is in both rows: the playback row's level change wins.
 fn row_changes(
     direction: Direction,
     scale: Scale,
@@ -1443,8 +1394,6 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
             true => tr!("playback-devices"),
             false => tr!("recording-devices"),
         }),
-        // Two 74 px buttons and the 105 px Volume..., 4 px apart, end
-        // under the list's right edge.
         Item::new(
             ids.set_default,
             Rect::new(70, y + BUTTONS_DY, 74, 23),
@@ -1460,8 +1409,6 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
             Rect::new(226, y + BUTTONS_DY, 105, 23),
             button(&(ids.mixer_label)(), true),
         ),
-        // A label's text is drawn from the rect's left edge, centred in its
-        // height.
         Item::label_at(
             ids.volume_label,
             71,
@@ -1515,8 +1462,7 @@ impl Pending {
     }
 }
 
-/// Reprise's own picture for theme icon `name` at the group boxes' size. The form draws a
-/// scale 1 picture's pixels as whole cells, as a scale 2 drawing of these would.
+/// The form draws a scale 1 picture's pixels as whole cells, as a scale 2 drawing of these would.
 fn own_icon(name: &str, px: i32) -> Canvas {
     reprisekit::art::standin::draw(&[name], px, 1)
 }
@@ -1555,8 +1501,7 @@ mod tests {
         }
     }
 
-    /// A null sink with no card, the built-in card's speaker (default)
-    /// and mic, and a USB card that is switched off.
+    /// The built-in card's speaker is the default; the USB card is switched off.
     fn fixture() -> Snapshot {
         Snapshot {
             sinks: vec![
@@ -1607,7 +1552,6 @@ mod tests {
         }
     }
 
-    /// Both pages fit their text under every interface and text size.
     #[test]
     fn the_pages_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -1617,7 +1561,7 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// A device list's rows as "name (state)", or the name alone where the state line is empty.
+    /// As "name (state)", or the name alone where the state line is empty.
     fn rows(l: &ListBox) -> Vec<String> {
         (l.items.iter().enumerate())
             .map(
@@ -2464,9 +2408,6 @@ mod tests {
         );
     }
 
-    /// The Audio page under each interface at scale 1 and 2: the device rows with their
-    /// meters (the speaker playing, the muted microphone flat), the connect combo under the two
-    /// groups.
     #[test]
     fn the_audio_page_pins() {
         use reprisekit::interface::Interface;
@@ -2497,8 +2438,6 @@ mod tests {
         );
     }
 
-    /// The Audio page at 200% in a window 400 tall, under each interface: widened by the
-    /// page's scrollbar it scrolls down only, the groups beside the bar.
     #[test]
     fn at_200_percent_the_audio_page_cut_short_scrolls_down_only() {
         use reprisekit::interface::Interface;
@@ -2671,7 +2610,6 @@ mod tests {
         assert!(!s.dirty());
     }
 
-    /// `program` playing `media` as its own row.
     fn playing_as(program: &str, label: &str, media: &str, streams: &[u32]) -> App {
         App {
             key: format!("{program}\u{1f}{}", media.to_lowercase()),

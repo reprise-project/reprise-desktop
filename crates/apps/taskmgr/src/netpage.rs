@@ -1,6 +1,5 @@
-//! The Networking page on [`TaskMgr`]: a row per TCP or UDP socket from the last [`Net`]
-//! reading with the process holding it, filtered by the page's check boxes, sorted by a column
-//! title, and grouped by process on request.
+//! The Networking page on [`TaskMgr`]: a row per TCP or UDP socket of the last [`Net`] reading,
+//! with the process holding it.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -145,7 +144,6 @@ impl Col {
     }
 }
 
-/// A listed socket, the name of the process holding it and its remote address's host name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub conn: Conn,
@@ -206,8 +204,7 @@ impl Row {
         }
     }
 
-    /// Round Trip (in microseconds), Retransmits, Send Queue or Receive Queue; None where the
-    /// socket has none.
+    /// Round Trip is in microseconds; None where the socket has no figure.
     fn stat(&self, col: Col) -> Option<u32> {
         let s = &self.conn.socket;
         // A listener's queues hold its accept backlog, not bytes, and it has no peer.
@@ -255,7 +252,6 @@ impl Row {
         }
     }
 
-    /// The group the row sits in when grouped by process.
     fn group(&self) -> (u8, Option<Key>) {
         (self.name_key().0, self.conn.owner)
     }
@@ -265,7 +261,7 @@ fn count(n: u32) -> String {
     tr!("count", n = n)
 }
 
-/// A TCP state as the State column words it; UDP has none.
+/// UDP has none.
 fn state_text(proto: Proto, state: State) -> String {
     match proto {
         Proto::Udp => String::new(),
@@ -273,7 +269,6 @@ fn state_text(proto: Proto, state: State) -> String {
     }
 }
 
-/// The page's check boxes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -282,9 +277,7 @@ pub struct Options {
     pub group: bool,
 }
 
-/// The rows of `net` that `opt` lets through, sorted by `sort` (and by process first when
-/// grouped), each named from `name_of` and its remote host from `host_of`; with the groups'
-/// headings when grouped.
+/// Grouped, the rows sort by process first and come with the groups' headings.
 pub fn rows(
     net: &Net,
     name_of: impl Fn(Key) -> Option<String>,
@@ -337,9 +330,8 @@ pub fn rows(
 
 pub struct NetPage {
     pub list: List,
-    /// The rows as shown.
     pub rows: Vec<Row>,
-    /// The columns shown, in order, Process first.
+    /// In order, Process first.
     pub cols: Vec<Col>,
     pub sort: (Col, bool),
     pub options: Options,
@@ -365,8 +357,8 @@ impl NetPage {
         page
     }
 
-    /// The list's columns from [`NetPage::cols`]; the sort falls back to Process when its column
-    /// goes. The rows take their cells at the next [`TaskMgr::refresh_net`].
+    /// The sort falls back to Process when its column goes. The rows take their cells at the next
+    /// [`TaskMgr::refresh_net`].
     pub fn show_columns(&mut self) {
         if !self.cols.contains(&self.sort.0) {
             self.sort = (Col::Process, true);
@@ -384,8 +376,6 @@ impl NetPage {
 }
 
 impl TaskMgr {
-    /// Shows the last reading's sockets as the options and sort pick, keeping the selection on
-    /// its socket.
     /// Shows nothing until the first reading after the socket reading turned on.
     pub(crate) fn refresh_net(&mut self) {
         let none = Net::default();
@@ -444,7 +434,6 @@ impl TaskMgr {
         self.net.list.selected().and_then(|i| self.net.rows.get(i))
     }
 
-    /// The listed process holding the selected socket.
     pub(crate) fn conn_process(&self) -> Option<&ProcRow> {
         let (pid, start) = self.selected_conn()?.conn.owner?;
         (self.proc_rows.iter()).find(|p| p.pid == pid && p.start == start)
@@ -477,7 +466,6 @@ impl TaskMgr {
         }
     }
 
-    /// Takes the host names the resolver posted, showing them while the page shows.
     pub(crate) fn host_msgs(&mut self) {
         if self.net.hosts.take(Instant::now()) && self.page() == Page::Networking {
             self.refresh_net();

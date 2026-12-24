@@ -1,6 +1,5 @@
-//! The page area: the column of pages scrolled in an [`ImageView`], its zoom, the pictures it
-//! asks the renderer for, and its drawing. The scroller's content is the column at the zoom in
-//! device px, so the scroller itself always stands at one px per px.
+//! The page area. The scroller's content is the column at the zoom in device px, so the scroller
+//! itself always stands at one px per px.
 //!
 //! At a fractional output scale the column lays out at the output's own device px and draws in
 //! the window's layer ([`Viewer::draw_layer_pages`]); the canvas draws only the scrollbars.
@@ -37,7 +36,6 @@ pub(crate) struct Laid {
     size: (i32, i32),
 }
 
-/// The page area laid out for one draw or event.
 pub(crate) struct Frame {
     pub(crate) lay: Layout,
     pub(crate) col: Column,
@@ -58,7 +56,6 @@ impl Frame {
         moved(self.col.rects[i], self.origin)
     }
 
-    /// The pages any part of which is in view.
     pub(crate) fn shown(&self) -> Range<usize> {
         if let Some(i) = self.only {
             return i..i + 1;
@@ -67,8 +64,7 @@ impl Frame {
         pagecolumn::visible(&self.col, b.y - self.origin.1, b.height)
     }
 
-    /// The part of the plane of page `i`, upright `size` points, in view, in its upright
-    /// points: left, top, right, bottom.
+    /// Page `i`'s part in view, in its upright points as `size` is: left, top, right, bottom.
     pub(crate) fn in_view(&self, i: usize, size: (f32, f32)) -> [f32; 4] {
         let (v, p) = (self.lay.device_view(), self.page(i));
         let at = |a: i32, o: i32| (f64::from(a - o) / self.scale) as f32;
@@ -81,8 +77,7 @@ impl Frame {
         self.turn.boxed_back(size, shown)
     }
 
-    /// Box `b` (upright points) of page `i`, upright `size` points, in the window, device px,
-    /// its edges rounded out.
+    /// `b` and `size` are upright points; the rect is device px in the window, rounded outwards.
     pub(crate) fn on_page(&self, i: usize, size: (f32, f32), b: [f32; 4]) -> Rect {
         on_page(self.page(i), self.scale, self.turn.boxed(size, b))
     }
@@ -119,8 +114,7 @@ pub(crate) fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
     })
 }
 
-/// Box `b` (points) of a page at `r` drawn `scale` device px per point, device px, its edges
-/// rounded out.
+/// `b` is points, `scale` device px per point; the rect is device px, rounded outwards.
 fn on_page(r: Rect, scale: f64, b: [f32; 4]) -> Rect {
     let px = |v: f32, f: fn(f64) -> f64| f(f64::from(v) * scale) as i32;
     let (x0, y0) = (px(b[0], f64::floor), px(b[1], f64::floor));
@@ -178,8 +172,7 @@ fn scale_for(
     held(ratio, max) * px
 }
 
-/// The top-left of content `size` in `view` scrolled by `(left, top)`: centred on an axis it
-/// fits, as [`ImageView::origin`] places it.
+/// Centred on an axis `size` fits, as [`ImageView::origin`] places it.
 fn origin_in(view: Rect, size: (i32, i32), (left, top): (i32, i32)) -> (i32, i32) {
     let at = |start: i32, room: i32, len: i32, pan: i32| match len <= room {
         true => start + (room - len) / 2,
@@ -216,8 +209,7 @@ impl Viewer {
             .map_or(self.scale, |d| (d.round() as i32).max(1))
     }
 
-    /// The page area laid out at the zoom, the scroller sized to the column. When the scale
-    /// changed since the last layout, the page under the anchor stays where it was.
+    /// When the scale changed since the last layout, the page under the anchor stays where it was.
     pub(crate) fn frame(&mut self, ctx: &Ctx) -> Option<Frame> {
         if self.full {
             return self.full_frame(ctx);
@@ -281,15 +273,13 @@ impl Viewer {
         Some(f.scale / (POINT * self.d()))
     }
 
-    /// Zoom to `zoom`, keeping the page under logical point `at` (the view's top middle when
-    /// `None`) in place.
+    /// The page under logical point `at` stays in place; `None` is the view's top middle.
     pub(crate) fn set_zoom(&mut self, zoom: Zoom, at: Option<(i32, i32)>) {
         self.zoom = zoom;
         let d = self.d();
         self.anchor = at.map(|(x, y)| (imageview::device(x, d), imageview::device(y, d)));
     }
 
-    /// One zoom step in (`up`) or out round logical point `at`.
     pub(crate) fn zoom_step(&mut self, up: bool, at: Option<(i32, i32)>, ctx: &Ctx) {
         let (Some(ratio), Some(max)) = (self.ratio(ctx), self.max_zoom()) else {
             return;
@@ -321,8 +311,7 @@ impl Viewer {
         )
     }
 
-    /// View > Rotate Left or Right: every page a quarter turn further, the current page at the
-    /// view's top. Pictures drawn at the old turn are dropped.
+    /// The current page goes to the view's top. Pictures drawn at the old turn are dropped.
     pub(crate) fn rotate(&mut self, right: bool, ctx: &Ctx) {
         let Some(doc) = self.doc.as_mut() else {
             return;
@@ -335,8 +324,7 @@ impl Viewer {
         self.relaid(ctx);
     }
 
-    /// View > Two-Page View: two pages to a row, or one again, the current page at the view's
-    /// top.
+    /// The current page goes to the view's top.
     pub(crate) fn toggle_spread(&mut self, ctx: &Ctx) {
         self.spread = match self.spread {
             Spread::One => Spread::Two,
@@ -378,8 +366,7 @@ impl Viewer {
         self.reveal_thumb(ctx);
     }
 
-    /// The view scrolled: the page filling most of it is the current page, and a selection's
-    /// end waiting on its page's text no longer pulls the view back to it.
+    /// A selection's end waiting on its page's text no longer pulls the view back to it.
     pub(crate) fn scrolled(&mut self, ctx: &Ctx) {
         self.follow_head = false;
         if let Some(i) = self.frame(ctx).and_then(|f| f.most_shown())
@@ -389,7 +376,7 @@ impl Viewer {
         }
     }
 
-    /// The wheel's `rows` scroll the pages. True when they moved.
+    /// True when the pages moved.
     pub(crate) fn wheel_pages(&mut self, rows: i32, ctx: &Ctx) -> bool {
         let Some(f) = self.frame(ctx) else {
             return false;
@@ -401,9 +388,6 @@ impl Viewer {
         moved
     }
 
-    /// The page area, and the asks for what it lacks ([`Viewer::ask_pages`]). Ground and pages
-    /// are drawn in device px; with a layer the canvas leaves the view clear for
-    /// [`Viewer::draw_layer_pages`] and draws only the scrollbars.
     pub(crate) fn draw_pages(&mut self, c: &mut Canvas, ctx: &Ctx, wants: &mut Vec<Ask>) {
         self.layer_at = None;
         self.layer_key = None;
@@ -434,7 +418,6 @@ impl Viewer {
         imageview::draw_bars(c, &paint, &self.pages, &f.lay);
     }
 
-    /// The window's layer: the ground and the pages at the output's own device px.
     pub(crate) fn draw_layer_pages(&mut self, c: &mut Canvas, ctx: &Ctx) {
         if self.layer_at.is_none() {
             return;
@@ -445,9 +428,7 @@ impl Viewer {
         }
     }
 
-    /// What [`Viewer::draw_column`] draws for `f`, hashed: the document, where the column sits,
-    /// its turn, and per page in view its rect, whether it failed, which picture of it shows
-    /// where, its hits and its pick.
+    /// What [`Viewer::draw_column`] draws for `f`, hashed.
     fn column_key(&mut self, f: &Frame) -> u64 {
         let mut h = std::hash::DefaultHasher::new();
         let b = f.lay.device_view();
@@ -468,9 +449,8 @@ impl Viewer {
         h.finish()
     }
 
-    /// The picture page `i` of `f` shows and its rect in the window, device px: the piece drawn
-    /// at the zoom, else one at another zoom stretched over its place ([`view::Cache::stand_in`]).
-    /// None when nothing of the page is in view or drawn yet.
+    /// The piece drawn at the zoom, else a stretched one ([`view::Cache::stand_in`]), and its rect
+    /// in device px. None when nothing of the page is in view or drawn yet.
     fn picture(&mut self, f: &Frame, i: usize) -> Option<(&view::Piece, Rect)> {
         let need = need(f, i, self.doc.as_ref()?.shown[i])?;
         let (r, sc, page) = (f.page(i), f.scale as f32, i as u32);
@@ -535,9 +515,7 @@ impl Viewer {
         }
     }
 
-    /// The ground and the pages of `f`, its device px moved back by `shift`: (0, 0) on the
-    /// canvas, the view's top-left in the layer. A page not yet drawn at the zoom shows its
-    /// picture at another zoom stretched ([`view::Cache::stand_in`]).
+    /// Moves `f`'s device px back by the shift: 0 on the canvas, the view's top-left in the layer.
     fn draw_column(&mut self, c: &mut Canvas, ctx: &Ctx, f: &Frame, (sx, sy): (i32, i32)) {
         let paint = Paint {
             s: self.chrome_s(),
@@ -599,8 +577,7 @@ impl Viewer {
         }
     }
 
-    /// The document as a node holding a node per page in view, each named by its number and
-    /// holding its text once read ([`Viewer::access_text`]).
+    /// A node per page in view, each holding its text once read ([`Viewer::access_text`]).
     pub(crate) fn access_pages(&mut self, tree: &mut Tree, ctx: &Ctx) -> accesskit::NodeId {
         let name = (self.path.as_deref())
             .and_then(Path::file_name)

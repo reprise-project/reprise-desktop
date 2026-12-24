@@ -1,11 +1,8 @@
-//! A VPN plugin's auth dialog run in the external UI mode. The profile's data and secrets go on
-//! its stdin only; its argv carries the uuid, name, service, flags and hints. It runs with an
-//! environment cleared to the locale, `PATH`, `XDG_RUNTIME_DIR` and a session bus that reaches
-//! nothing ([`NO_BUS`]), stderr on `/dev/null`, in a process group of its own that is killed with
-//! everything in it once the run ends, however it ends, and when the agent's `main` returns or
-//! unwinds ([`KillLive`]). Its stdout is read up to [`OUTPUT_MAX`] within [`RUN_MAX`]. An agent
-//! killed outright takes only the dialog itself with it (`PR_SET_PDEATHSIG`); what the dialog
-//! started lives on until the session's scope ends.
+//! A VPN plugin's auth dialog run in the external UI mode. The profile's data and secrets go on its
+//! stdin only, never its argv. It runs with a cleared environment and no session bus ([`NO_BUS`]),
+//! in a process group of its own that is killed once the run ends and when the agent's `main`
+//! returns or unwinds ([`KillLive`]). An agent killed outright takes only the dialog itself with it
+//! (`PR_SET_PDEATHSIG`).
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -22,9 +19,7 @@ use zeroize::Zeroizing;
 
 use reprise_network::vpnplugin::Program;
 
-/// The most bytes read from the dialog.
 pub const OUTPUT_MAX: usize = 64 * 1024;
-/// How long the dialog has to answer.
 pub const RUN_MAX: Duration = Duration::from_secs(10);
 /// The environment the dialog keeps, besides every `LC_*`.
 const KEPT_ENV: [&str; 3] = ["LANG", "PATH", "XDG_RUNTIME_DIR"];
@@ -34,7 +29,6 @@ pub const NO_BUS: (&str, &str) = ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexi
 /// How often a spawn is tried while the program is held open for writing (ETXTBSY).
 const SPAWN_TRIES: u32 = 5;
 
-/// What the dialog is asked about.
 pub struct Request<'a> {
     pub uuid: &'a str,
     /// `connection.id`.
@@ -48,12 +42,10 @@ pub struct Request<'a> {
     pub hints: &'a [String],
 }
 
-/// The dialog's arguments after its name.
 pub fn argv(r: &Request<'_>, takes_hints: bool) -> Vec<OsString> {
     args(r, takes_hints, true)
 }
 
-/// [`argv`], with `--external-ui-mode` only when `external`.
 pub(super) fn args(r: &Request<'_>, takes_hints: bool, external: bool) -> Vec<OsString> {
     let mode = external.then_some("--external-ui-mode");
     let mut out: Vec<OsString> = ["-u", r.uuid, "-n", r.id, "-s", r.service]
@@ -79,7 +71,6 @@ pub(super) fn kept(name: &OsStr) -> bool {
     KEPT_ENV.iter().any(|k| name == *k) || name.as_bytes().starts_with(b"LC_")
 }
 
-/// The part of `vars` the dialog keeps, and [`NO_BUS`].
 pub fn env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
     with_no_bus(vars.filter(|(k, _)| kept(k)))
 }
@@ -91,8 +82,7 @@ pub(super) fn with_no_bus(
     vars.chain([(k.into(), v.into())]).collect()
 }
 
-/// The dialog's stdin: each data item, each secret, then `DONE`. A key or value holding a newline
-/// can't be written in this form and is left out.
+/// A key or value holding a newline can't be written in this form and is left out.
 pub fn input<'a>(
     data: impl Iterator<Item = (&'a str, &'a str)>,
     secrets: impl Iterator<Item = (&'a str, &'a str)>,
@@ -154,11 +144,10 @@ impl fmt::Display for Failed {
     }
 }
 
-/// The process groups of the dialogs running. A leader leaves the list before it is reaped, so
-/// each pid listed still names its group.
+/// A leader leaves the list before it is reaped, so each pid listed still names its group.
 static LIVE: Mutex<Vec<libc::pid_t>> = Mutex::new(Vec::new());
 
-/// Kills every dialog's group still running when dropped; `main` holds one while the agent runs.
+/// Kills every dialog's group still running when dropped.
 pub struct KillLive;
 
 impl Drop for KillLive {
@@ -171,8 +160,7 @@ impl Drop for KillLive {
     }
 }
 
-/// The dialog's process group, killed when dropped. The leader is reaped only after the kill,
-/// so its pid still names the group.
+/// Killed when dropped. The leader is reaped only after the kill, so its pid still names the group.
 pub(super) struct Group(Option<Child>);
 
 impl Group {
@@ -182,7 +170,7 @@ impl Group {
         Group(Some(child))
     }
 
-    /// How the leader ended, without reaping it; None while it runs.
+    /// Without reaping it; None while it runs.
     pub(super) fn ended(&self) -> Option<Failed> {
         let pid = self.0.as_ref()?.id();
         // SAFETY: an all-zero siginfo_t is valid, and waitid writes only into it.
@@ -251,14 +239,13 @@ fn spawn(program: &Program, argv: &[OsString], env: &[(OsString, OsString)]) -> 
     cmd.spawn()
 }
 
-/// A dialog started: its group, and its stdin and stdout.
+/// Its group, stdin and stdout.
 pub(super) type Started = (
     Group,
     async_io::Async<ChildStdin>,
     async_io::Async<ChildStdout>,
 );
 
-/// Starts `program` with `argv` and `env`.
 pub(super) async fn start(
     program: &Program,
     argv: &[OsString],
@@ -284,9 +271,8 @@ pub(super) async fn start(
     Ok((group, stdin, stdout))
 }
 
-/// Runs `program` with `argv` and `env`, writes `input` to it, and reads what it writes until it
-/// closes its stdout. Nothing written counts only once it exits with 0. Ends early once `stop`
-/// does, or at [`RUN_MAX`].
+/// Nothing written counts only once the dialog exits with 0. Ends early once `stop` does, or at
+/// [`RUN_MAX`].
 pub async fn run(
     program: &Program,
     argv: &[OsString],
@@ -489,7 +475,6 @@ mod tests {
         }
     }
 
-    /// Whether `pid` is gone or a zombie.
     fn dead(pid: &str) -> bool {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
         stat.map_or(true, |s| {

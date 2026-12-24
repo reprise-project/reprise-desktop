@@ -43,8 +43,8 @@ pub enum Step {
     Choose,
     Driver,
     Name,
-    /// cupsd refused the account and no cups-pk-helper can ask for an administrator's
-    /// password: nothing can be added, and the wizard says so before any page is filled in.
+    /// cupsd refused the account and nothing here can ask for an administrator's password: the
+    /// wizard says so before any page is filled in.
     Denied,
 }
 
@@ -52,7 +52,7 @@ pub enum Step {
 pub enum Outcome {
     None,
     Redraw,
-    /// Ask cupsd's backends again; `prompt` lets cups-pk-helper ask for the admin password.
+    /// `prompt` lets a search cupsd refuses ask for an administrator's password.
     Search {
         prompt: bool,
     },
@@ -66,7 +66,6 @@ pub enum Outcome {
     Close,
 }
 
-/// What avahi-daemon has said so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Network {
     Browsing,
@@ -92,8 +91,7 @@ pub struct AddWizard {
     ppds: Option<Result<Vec<Ppd>, String>>,
     asked_ppds: bool,
     search: String,
-    /// The URI `search` and the driver were chosen for; another pick refills the search from
-    /// that printer's maker and clears the driver.
+    /// The URI `search` and the driver belong to; picking another printer resets both.
     searched_for: Option<String>,
     shown: Vec<usize>,
     ppd: Option<String>,
@@ -108,18 +106,16 @@ pub struct AddWizard {
     error: String,
     /// The Name page's error took new text on the page as it is: the next fit rewraps and shows it.
     pub error_moved: bool,
-    /// Adding goes through the administrator password prompt: Finish and Search Again wear the
-    /// shield.
+    /// Finish and Search Again wear the shield: adding asks for an administrator.
     shield: bool,
 }
 
 /// Words of a device's make and model that name no model.
 const FILLER: [&str; 5] = ["generic", "printer", "series", "using", "driver"];
 
-/// The `shown` driver that best names `d`, as an index into `ppds`. A model word (one with a
-/// digit, or of the device ID's MDL other than the maker) counts ten, any other word of `d`'s make
-/// and model one, [`FILLER`] none. Ties go to a driver whose name holds the whole MDL, then to the
-/// first row, also with no word in common.
+/// The `shown` driver that best names `d`, as an index into `ppds`: a model word counts ten, any
+/// other word of its make and model one. Ties go to a driver whose name holds the whole MDL, then
+/// to the first row.
 fn best_driver(d: &Device, ppds: &[Ppd], shown: &[usize]) -> Option<usize> {
     let words = |s: &str| -> Vec<String> {
         s.split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')'))
@@ -175,8 +171,7 @@ fn list_selected(form: &Form, id: &str) -> Option<usize> {
     }
 }
 
-/// The URI a typed address stands for: a bare host or IP is a
-/// driverless IPP printer at its usual path.
+/// A bare host or IP stands for a driverless IPP printer at its usual path.
 pub fn address_uri(typed: &str) -> Option<String> {
     let t = typed.trim();
     if t.is_empty() || t.contains(char::is_whitespace) {
@@ -188,7 +183,6 @@ pub fn address_uri(typed: &str) -> Option<String> {
     Some(format!("ipp://{t}/ipp/print"))
 }
 
-/// A queue name from what the printer calls itself, without the characters cupsd refuses.
 pub fn suggest_name(from: &str) -> String {
     let words: Vec<String> = from
         .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '.'))
@@ -433,7 +427,6 @@ impl AddWizard {
         (rows, at)
     }
 
-    /// The driver rows, the picked one scrolled into view.
     fn driver_list(&self) -> ListBox {
         let (rows, at) = self.driver_rows();
         let mut list = ListBox::new(rows, at);
@@ -458,7 +451,6 @@ impl AddWizard {
         }
     }
 
-    /// Opened with no driver for a found printer, the page picks [`best_driver`].
     fn driver_page(&mut self) -> Wizard {
         let uri = self.uri();
         if self.searched_for != uri {
@@ -595,8 +587,6 @@ impl AddWizard {
         }
     }
 
-    /// Finish and Search Again wear the administrator shield while `on`: adding and cupsd's
-    /// search ask for an administrator.
     pub fn shield_admin(&mut self, on: bool) {
         self.shield = on;
         self.sync_next();
@@ -630,7 +620,7 @@ impl AddWizard {
         self.found_changed()
     }
 
-    /// avahi-daemon's network printers, `None` when it is not there.
+    /// `None` when avahi-daemon is not there.
     pub fn network_in(&mut self, found: Option<Vec<Device>>) -> Outcome {
         self.network = found.map_or(Network::Off, Network::Found);
         self.found_changed()
@@ -671,8 +661,7 @@ impl AddWizard {
         }
     }
 
-    /// Update the found list, its status and Search Again in place, so a printer coming or
-    /// going leaves the focus and a typed address alone.
+    /// In place, so a printer coming or going leaves the focus and a typed address alone.
     fn show_found(&mut self) {
         if self.step != Step::Choose {
             return;
@@ -706,15 +695,13 @@ impl AddWizard {
         self.go(Step::Driver, s);
     }
 
-    /// cupsd refused the printer: the Name page says why, and Finish is
-    /// live again.
     pub fn add_failed(&mut self, why: &str, s: &Snapshot) {
         self.adding = false;
         self.error = why.into();
         self.go(Step::Name, s);
     }
 
-    /// The Name page's error reads `why`, shown once the page is fitted again.
+    /// Shown once the page is fitted again.
     pub fn say(&mut self, why: String) {
         self.error = why;
         self.page.form.set_text(ERROR, &self.error);
@@ -979,10 +966,6 @@ mod tests {
         w.event(form::Event::Changed(DEVICES), s);
     }
 
-    /// Every page fits its text under every interface and text size: the printer page while
-    /// searching, with printers found, with network printers only and with an error, the
-    /// driver page before and after its list is read, and the name page with and without an
-    /// error.
     #[test]
     fn every_page_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

@@ -4,8 +4,6 @@ use super::*;
 use reprisebus::avahi::{IPP_TYPES, Origin, service_of, unpercent};
 use std::collections::HashMap;
 
-/// A device cupsd's backends found: a USB printer, a network printer
-/// announced over DNS-SD.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Device {
     pub uri: String,
@@ -20,7 +18,6 @@ pub struct Device {
 }
 
 impl Device {
-    /// A device from the `device-*` attributes `get` reads, by cupsd's names for them.
     pub(crate) fn from_attrs(get: impl Fn(&str) -> String) -> Device {
         Device {
             uri: get("device-uri"),
@@ -55,8 +52,7 @@ impl Device {
             .unwrap_or_default()
     }
 
-    /// Whether the printer speaks IPP itself, so cupsd can set it up with
-    /// no driver.
+    /// The printer speaks IPP itself, so cupsd needs no driver.
     pub fn driverless(&self) -> bool {
         driverless_uri(&self.uri)
     }
@@ -103,13 +99,10 @@ pub fn driverless_uri(uri: &str) -> bool {
 
 const EXCLUDED_SCHEMES: [&str; 3] = ["cups-brf", "beh", "fax"];
 
-/// The devices cupsd's backends find within `secs` seconds. The ones a
-/// backend lists as a protocol without a printer behind it ("socket",
-/// "ipp", "lpd") are left out; the wizard asks for an address instead.
-/// CUPS-Get-Devices is an admin operation: when cupsd says no, cups-pk-helper (else
-/// `lpinfo` through pkexec) and its password prompt are asked only with `prompt`, else it is
-/// [`Error::Denied`]. Without either the refusal is [`Error::NeedsHelper`]: the account
-/// cannot change printers at all.
+/// What cupsd's backends find within `secs` seconds, without the bare protocols ("socket", "ipp",
+/// "lpd") they list with no printer behind them. CUPS-Get-Devices is an admin operation: when cupsd
+/// says no, a password is asked only with `prompt`, else it is [`Error::Denied`]. With no way to
+/// ask it is [`Error::NeedsHelper`].
 pub fn devices(c: &Client, secs: i32, prompt: bool) -> Result<Vec<Device>> {
     let req = Request::new(CUPS_GET_DEVICES)
         .op_attr("timeout", Value::Int(secs))

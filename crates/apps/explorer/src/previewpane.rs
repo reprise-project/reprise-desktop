@@ -1,9 +1,7 @@
-//! Glass's preview pane right of the view: the one selected file through the pane's reader
-//! ([`panereader`]) and [`filepreview`]'s control, or a note when it shows none.
-//!
-//! One read is out at a time: while it is, a selection change only notes the file now wanted,
-//! and the read for it starts once the one out answers. A file waiting behind a read out longer
-//! than [`STALLED`] says it has no preview until its own read answers.
+//! Glass's preview pane right of the view. One read is out at a time: while it is, a selection
+//! change only notes the file now wanted, whose read starts once the one out answers. A file
+//! waiting behind a read out longer than [`STALLED`] says it has no preview until its own read
+//! answers.
 
 use crate::Explorer;
 use crate::panereader::{Held, Key, Parts, Reader, Request, Taken};
@@ -46,7 +44,6 @@ pub(crate) struct Pane {
     pub started: usize,
 }
 
-/// What the pane shows for the selection.
 #[derive(Debug, PartialEq)]
 enum Want {
     Note(String),
@@ -78,15 +75,14 @@ impl Pane {
         }
     }
 
-    /// The text box set afresh at the look and text size now worn, the pane blank until the
-    /// selection is shown again. The reader and the read out stay.
+    /// The pane is blank until the selection is shown again. The reader and the read out stay.
     pub(crate) fn follow_text(&mut self, ctx: &Ctx) {
         (self.mono, self.metrics) = text_box(ctx);
         self.qv = FilePreview::new(empty_facts(), None);
         self.shown = None;
     }
 
-    /// Shows `text`; a read out keeps running and its answer is dropped.
+    /// A read out keeps running and its answer is dropped.
     fn note(&mut self, text: String) {
         self.shown = None;
         if !matches!(self.qv.body(), Body::Note(t) if *t == text) {
@@ -103,13 +99,11 @@ impl Pane {
         }
     }
 
-    /// Whether a read is out.
     #[cfg(test)]
     pub fn reading(&self) -> bool {
         self.read.is_some()
     }
 
-    /// The text box's face size.
     #[cfg(test)]
     pub fn mono_px(&self) -> u32 {
         self.metrics.font_px
@@ -137,7 +131,7 @@ fn empty_facts() -> filepreview::Facts {
     }
 }
 
-/// The pane's body and the divider at its left edge in `frame`, as the shell layout gives it.
+/// The pane's body and the divider at its left edge.
 pub(crate) fn split(frame: Rect) -> (Rect, Rect) {
     let divider = Rect::new(frame.x, frame.y, NAV_DIVIDER_W, frame.height);
     let body = Rect::new(
@@ -157,10 +151,9 @@ fn grip(frame: Rect) -> Rect {
 }
 
 impl Explorer {
-    /// The pane follows the selection: a note for none, a folder or several, else the file, read
-    /// again only when it is another file or the file changed, and only once no read is out.
-    /// Off, or out of the shell layout, it goes once no read is out: a pane shown again waits
-    /// behind that read instead of starting a second.
+    /// A file is read again only when it is another or changed, and only once no read is out.
+    /// Hidden, the pane goes once no read is out: shown again, it waits behind that read instead of
+    /// starting a second.
     pub(crate) fn sync_pane(&mut self, ctx: &mut Ctx) {
         if !self.pane_on() {
             match self.pane.as_mut() {
@@ -328,8 +321,7 @@ impl Explorer {
         filepreview::access_pane(tree, id, &p.qv, &p.mono, &p.metrics, body);
     }
 
-    /// A press on the pane: its divider takes the drag, its scrollbars scroll, its text starts a
-    /// selection (`extend`ing it with Shift); None off it.
+    /// None off the pane.
     pub(crate) fn pane_press(
         &mut self,
         x: i32,
@@ -372,8 +364,7 @@ impl Explorer {
         nav + u.len(VIEW_MIN_W) + preview
     }
 
-    /// The held divider follows the pointer: the pane keeps at least [`PANE_MIN_W`] and the view
-    /// [`VIEW_MIN_W`].
+    /// The pane keeps at least [`PANE_MIN_W`] and the view [`VIEW_MIN_W`].
     pub(crate) fn pane_drag_to(&mut self, x: i32, ctx: &Ctx) -> Option<Reply> {
         let grab = self.pane_drag?;
         let u = ctx.theme.controls().text;
@@ -392,8 +383,8 @@ impl Explorer {
         Some(Reply::redraw())
     }
 
-    /// The divider let go: its width is kept. True when it was held. A selection the pointer
-    /// dragged in the text is offered as the primary selection.
+    /// Keeps the divider's width; true when it was held. A selection dragged in the text is offered
+    /// as the primary selection.
     pub(crate) fn pane_release(&mut self) -> bool {
         if let Some(p) = self.pane.as_mut() {
             repriseapp::keys::note_pick(p.qv.release());
@@ -403,7 +394,6 @@ impl Explorer {
         held
     }
 
-    /// A held scrollbar thumb or selection in the pane follows the pointer.
     pub(crate) fn pane_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         let Some(frame) = self.shell_layout(ctx).and_then(|sl| sl.preview) else {
             return false;
@@ -412,7 +402,7 @@ impl Explorer {
         (self.pane.as_mut()).is_some_and(|p| p.qv.motion((x, y), &p.mono, &p.metrics, body))
     }
 
-    /// The wheel over the pane scrolls its text; None off it.
+    /// None off the pane.
     pub(crate) fn pane_scroll(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Option<Reply> {
         let frame = self.shell_layout(ctx)?.preview?;
         if !frame.contains(x, y) {
@@ -428,7 +418,6 @@ impl Explorer {
         })
     }
 
-    /// Whether (`x`, `y`) takes the pane's divider.
     pub(crate) fn on_pane_divider(&self, x: i32, y: i32, ctx: &Ctx) -> bool {
         let shown = self.shell_layout(ctx).and_then(|sl| sl.preview);
         self.pane_drag.is_some()

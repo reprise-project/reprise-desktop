@@ -8,7 +8,6 @@ use tokio::sync::oneshot;
 /// about 5 ms apart.
 pub const LOGGING_IN_PER_IP: usize = 2;
 
-/// Why a connection was ended from this side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kick {
     Asked,
@@ -21,7 +20,6 @@ pub enum Kick {
     LoggedOff,
 }
 
-/// Why [`Viewers::join`] turned a connection away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// `max_viewers` connections are already served.
@@ -170,7 +168,6 @@ mod tests {
     use super::*;
     use tokio::sync::oneshot::error::TryRecvError;
 
-    /// `address` as the intake gives it, an IPv4-mapped address as IPv4.
     fn peer(address: &str) -> SocketAddr {
         let a: SocketAddr = address.parse().unwrap();
         SocketAddr::new(a.ip().to_canonical(), a.port())

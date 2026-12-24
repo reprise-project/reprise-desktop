@@ -1,5 +1,4 @@
-//! `org.reprise.RemoteDesktop` on the session bus, on a thread of its own: the server's status
-//! for Settings, and Disconnect, SessionEnding, DisconnectClient and RegenerateCertificate.
+//! `org.reprise.RemoteDesktop` on the session bus, on a thread of its own.
 
 use reprisebus::peer::HostOnly;
 use reprisebus::remote;
@@ -22,7 +21,7 @@ pub struct Status {
     pub encoders: Vec<String>,
     pub fingerprint: String,
     pub thumbprint: String,
-    /// The monitors of lock mode's first viewer, primary first; empty in show mode.
+    /// The monitors of the viewer that owns lock mode's screens, primary first; empty in show mode.
     pub console_layout: Vec<crate::console::Monitor>,
     /// Whether the desktop the viewers are shown is locked, as [`crate::desklock`] follows it.
     pub locked: bool,
@@ -52,7 +51,6 @@ pub enum Request {
 /// A request for a new certificate, answered once it is in use.
 pub type Regenerate = oneshot::Sender<Result<(), String>>;
 
-/// Which server serves the bus.
 pub enum Server {
     /// The user's own server, which makes its certificates.
     Own(mpsc::UnboundedSender<Regenerate>),
@@ -64,8 +62,7 @@ pub enum Server {
 /// The pid of the compositor the server serves; it may block while the display comes up.
 pub type Compositor = fn() -> Result<u32, String>;
 
-/// Serve `status` on the session bus until it is dropped, passing the bus's requests on. The
-/// receiver hears once whether [`NAME`] was claimed; neither server gives it up, and the
+/// The receiver hears once whether [`NAME`] was claimed. Neither server gives it up, and the
 /// hand-over server claims it only from nobody.
 pub fn spawn(
     status: watch::Receiver<Status>,
@@ -223,8 +220,8 @@ impl RemoteDesktop {
         self.status.borrow().thumbprint.clone()
     }
 
-    /// x, y, width, height and scale percent of each monitor of lock mode's first viewer,
-    /// primary first, for the portal to make its screens from; empty in show mode.
+    /// x, y, width, height and scale percent of each monitor of the viewer that owns lock mode's
+    /// screens, primary first; empty in show mode.
     #[zbus(property)]
     fn console_layout(&self) -> Vec<(i32, i32, i32, i32, u32)> {
         self.status.borrow().console_layout.clone()

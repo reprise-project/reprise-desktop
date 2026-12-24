@@ -1,7 +1,6 @@
-//! Bluetooth Pairing Request: the modal box for a pairing the Add wizard is not running. Closing it
-//! unanswered refuses the request. A request the user did not start from Settings is a consent
-//! form: it starts on its refusing answer, Enter refuses a typed PIN or passkey, and it trusts the
-//! device only through its "trust" box. A code to type on such a device shows only after Allow.
+//! The box for a pairing the Add wizard is not running; closing it unanswered refuses. One the user
+//! did not start from Settings is a consent form: it starts on its refusing answer, trusts the
+//! device only through its "trust" box, and shows a code to type only after Allow.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Form, Item};
@@ -38,8 +37,7 @@ pub enum Outcome {
     Refused,
 }
 
-/// The box's form for `ask`. `refusable` makes Cancel live; `trust` adds the "trust" box. A PIN
-/// or passkey the user did not start is typed with Cancel as the default button.
+/// A PIN or passkey the user did not start is typed with Cancel as the default button.
 fn build(
     ask: &Ask,
     name: &str,
@@ -119,7 +117,6 @@ impl PairDialog {
         self.started || self.form.checked(TRUST) == Some(true)
     }
 
-    /// What closing the box means: a refusal while it still asks to allow the pairing.
     pub fn close(&self) -> Outcome {
         if self.code.is_some() {
             Outcome::Refused
@@ -183,7 +180,6 @@ mod tests {
         asked(ask, true)
     }
 
-    /// A box for `ask`; `started` when the user started the pairing from Settings.
     fn asked(ask: Ask, started: bool) -> (PairDialog, async_channel::Receiver<Answer>) {
         let (done, wait) = async_channel::bounded(1);
         let req = AgentRequest {
@@ -198,7 +194,6 @@ mod tests {
         )
     }
 
-    /// The box fits its text for each request under every interface and text size.
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {

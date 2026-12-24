@@ -47,12 +47,10 @@ fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
     out
 }
 
-/// The viewer on `file`, opened as the worker would answer.
 fn opened(file: Vec<u8>) -> Viewer {
     open_in(Viewer::new(Some("/docs/manual.pdf".into())), file)
 }
 
-/// `v` opening `file` as the worker would answer.
 fn open_in(mut v: Viewer, file: Vec<u8>) -> Viewer {
     v.load();
     let out = serve(&file, &[]);
@@ -79,8 +77,7 @@ fn unopened() -> Viewer {
     v
 }
 
-/// Draws the main window at scale `s` until it wants nothing more, drawing each picture and
-/// reading each page's text in process; returns the last canvas.
+/// Draws at scale `s`, answering what each draw wanted in process, until it wants nothing more.
 fn settle(v: &mut Viewer, ctx: &mut Ctx, s: i32) -> Canvas {
     v.follow_scale(MAIN, s, ctx);
     for _ in 0..8 {
@@ -97,7 +94,6 @@ fn settle(v: &mut Viewer, ctx: &mut Ctx, s: i32) -> Canvas {
     panic!("the window still wants {:?}", v.wants);
 }
 
-/// The renderer's answers to what the last draw wanted, from [`render::serve`].
 fn answers(v: &Viewer) -> Vec<Msg<Job>> {
     let file = v.doc.as_ref().unwrap().bytes.clone();
     let jobs: Vec<Job> = v.wants.iter().map(|w| w.job).collect();
@@ -123,8 +119,7 @@ fn answers(v: &Viewer) -> Vec<Msg<Job>> {
         .collect()
 }
 
-/// Draws the main window, then hands it the renderer's answers to what it wanted as the
-/// worker does, in one wake.
+/// Draws, then hands over the answers to what the draw wanted in one wake, as the worker does.
 fn wake(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
     let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
     v.draw(MAIN, &mut c, ctx);
@@ -574,7 +569,6 @@ fn closing_find_stops_its_search() {
     assert!(v.seek.is_none(), "Escape stops it too");
 }
 
-/// Logical point `(x, y)` (points) on page `i` at scale 1.
 /// Upright point `(x, y)` of page `i`, where the page shows in the window.
 fn on_page(v: &mut Viewer, ctx: &Ctx, i: usize, (x, y): (f64, f64)) -> (i32, i32) {
     let size = v.upright(i as u32);
@@ -816,9 +810,8 @@ fn the_pages_node_holds_their_read_text_and_the_selection() {
     assert!(at[0] >= 0.0 && at[5] + wide[5] <= right + 1.0);
 }
 
-/// Each of the first line's six characters on page 0 turned by `rotate` and fitted whole: its
-/// place down the run as the reader gets it (top in the window, length), and the rect the page
-/// draws it in.
+/// For each of the first line's six characters, its place down the run as the reader gets it
+/// (top in the window, length), and the rect the page draws it in.
 fn turned_places(rotate: usize) -> Vec<((f32, f32), Rect)> {
     let mut v = opened(fixture::pages(&[(200, 100)]));
     let mut ctx = test_ctx();
@@ -1230,8 +1223,7 @@ fn shift_and_the_arrows_move_the_selections_end_from_page_to_page() {
     }
 }
 
-/// The viewer on `file` with the first page's first word picked and the selection's end moved
-/// with Shift+Right, Right and Ctrl+Right onto the second page's first word.
+/// Page 1's first word is picked; Shift+Right, Right and Ctrl+Right move its end to page 2's.
 fn picked_onto_page_2(file: Vec<u8>, ctx: &mut Ctx) -> Viewer {
     let mut v = opened(file);
     settle(&mut v, ctx, 1);
@@ -2937,8 +2929,7 @@ fn rotate_turns_every_page_and_its_pictures_and_four_turns_come_back() {
     );
 }
 
-/// A drag along the first line of page 0 turned by `rotate` and fitted whole, copied: the
-/// press, the release and the rect the pick lights, in the window.
+/// Copies a drag along page 0's first line: the press, the release and the rect the pick lights.
 fn drag_turned(rotate: usize) -> ((i32, i32), (i32, i32), Rect) {
     let mut v = opened(fixture::pages(&[(200, 100); 3]));
     let mut ctx = test_ctx();

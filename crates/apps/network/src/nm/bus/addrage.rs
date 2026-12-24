@@ -1,6 +1,5 @@
-//! When an interface took its oldest global address, from the kernel's per-address creation
-//! stamp (rtnetlink `IFA_CACHEINFO`). The status sheet's Duration counts from it, so a link that
-//! came up before the tray started shows its real age.
+//! An interface's age from the kernel's per-address creation stamp (rtnetlink `IFA_CACHEINFO`), so
+//! a link that came up before the tray started shows its real Duration.
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -9,8 +8,7 @@ use std::time::{Duration, Instant};
 const NLMSG_HDR: usize = 16;
 const IFADDRMSG: usize = 8;
 
-/// When `iface` took its oldest address of global scope; None when it has none or the kernel
-/// does not answer.
+/// None when `iface` has no global address or the kernel does not answer.
 pub fn since(iface: &str) -> Option<Instant> {
     let name = std::ffi::CString::new(iface).ok()?;
     // SAFETY: a NUL-terminated name; the call only reads it.
@@ -32,8 +30,7 @@ pub fn since(iface: &str) -> Option<Instant> {
     Instant::now().checked_sub(Duration::from_millis(age * 10))
 }
 
-/// The oldest `cstamp` (hundredths of a second since boot, on the monotonic clock) of
-/// interface `index`'s global addresses, from one `RTM_GETADDR` dump.
+/// In hundredths of a second since boot, on the monotonic clock.
 fn oldest_stamp(index: u32) -> io::Result<Option<u32>> {
     // SAFETY: a plain socket call; the descriptor is owned below.
     let fd = unsafe {
@@ -81,7 +78,7 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// Folds one received chunk of the dump into `oldest`; true once the dump is over.
+/// True once the dump is over.
 fn scan(chunk: &[u8], index: u32, oldest: &mut Option<u32>) -> bool {
     let mut at = 0;
     while let (Some(len), Some(kind)) = (u32_at(chunk, at), u16_at(chunk, at + 4)) {
@@ -103,8 +100,7 @@ fn scan(chunk: &[u8], index: u32, oldest: &mut Option<u32>) -> bool {
     false
 }
 
-/// The creation stamp in one `ifaddrmsg` and its attributes, when it is a global address of
-/// interface `index`.
+/// None unless `msg` is a global address of interface `index`.
 fn stamp(msg: &[u8], index: u32) -> Option<u32> {
     let scope = *msg.get(3)?;
     if scope != libc::RT_SCOPE_UNIVERSE || u32_at(msg, 4)? != index {
@@ -129,7 +125,6 @@ fn stamp(msg: &[u8], index: u32) -> Option<u32> {
 mod tests {
     use super::*;
 
-    /// One `RTM_NEWADDR` for interface `index` at `scope`, with an address and its cache info.
     fn newaddr(index: u32, scope: u8, cstamp: u32) -> Vec<u8> {
         let mut m = vec![libc::AF_INET as u8, 24, 0, scope];
         m.extend(index.to_ne_bytes());

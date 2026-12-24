@@ -1,6 +1,4 @@
-//! The Bluetooth icon in the notification area: what reprise-bluetooth shows on
-//! its `reprisetray` item and what a click means. Hidden while there is no
-//! adapter. The D-Bus side is `reprisetray`'s.
+//! The Bluetooth tray icon: what it shows and what a click means. Hidden without an adapter.
 
 use reprisekit::tr;
 use reprisekit::trayart::TrayArt;
@@ -25,7 +23,6 @@ pub enum TrayMsg {
     Exit,
 }
 
-/// The paired devices connected now, in the snapshot's order.
 pub fn connected(s: &Snapshot) -> Vec<&Device> {
     s.devices
         .iter()
@@ -33,7 +30,6 @@ pub fn connected(s: &Snapshot) -> Vec<&Device> {
         .collect()
 }
 
-/// What `msg` means while the menu shows `s`'s rows.
 pub fn translate(msg: Msg, s: &Snapshot) -> Option<TrayMsg> {
     match msg {
         Msg::Activate(..) => Some(TrayMsg::Show),
@@ -42,9 +38,6 @@ pub fn translate(msg: Msg, s: &Snapshot) -> Option<TrayMsg> {
     }
 }
 
-/// The connected devices with their battery while the radio is on; Show and Exit always; Add
-/// while the radio is on; the power row while there is a radio to turn; Airplane Mode while
-/// the machine has a radio switch.
 pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     if s.adapter.as_ref().is_some_and(|a| a.powered) {

@@ -1,5 +1,4 @@
-//! The Network page: airplane mode, which acts at once on the radios rather than through Apply,
-//! and the session proxy, which Apply writes ([`crate::proxyhost`]).
+//! Airplane mode acts at once on the radios; Apply writes the proxy ([`crate::proxyhost`]).
 
 use super::{Area, GX, X, edit, group, radio, updown};
 use reprisebus::airplane;
@@ -22,7 +21,7 @@ pub const PROXY_NONE: &str = "proxy_none";
 pub const PROXY_MANUAL: &str = "proxy_manual";
 pub const PROXY_AUTO: &str = "proxy_auto";
 const PROXY_GROUP: &str = "proxy";
-/// Each protocol's host field and port up-down (0: none), in [`Protocol::ALL`] order.
+/// In [`Protocol::ALL`] order; port 0 is none.
 pub const PROXY_HOSTS: [&str; 4] = ["proxy_http", "proxy_https", "proxy_ftp", "proxy_socks"];
 pub const PROXY_PORTS: [&str; 4] = [
     "proxy_http_port",
@@ -48,7 +47,6 @@ pub const PROXY_PAC: &str = "proxy_pac";
 const PROXY_PAC_LABEL: &str = "proxy_pac_label";
 const PROXY_NOTE: &str = "proxy_note";
 
-/// Every control the proxy rows read, for the host to tell them from airplane mode.
 pub fn is_proxy(id: &str) -> bool {
     [
         PROXY_NONE,
@@ -63,13 +61,11 @@ pub fn is_proxy(id: &str) -> bool {
 }
 
 const PROXY_Y: i32 = 108;
-/// The rows under a radio start here, past its dot.
 const INDENT: i32 = GX + 18;
 const ROW_LABEL_W: i32 = 64;
 const PORT_LABEL_W: i32 = 30;
 
-/// The page before the radios are read: the check box greyed until [`show_airplane`], and no proxy
-/// until [`show_proxy`].
+/// Greyed and empty until [`show_airplane`] and [`show_proxy`].
 pub fn network(a: Area) -> Form {
     let mut items = vec![
         Item::check(AIRPLANE, X, 44, &tr!("pages-network-airplane-mode")),
@@ -176,7 +172,6 @@ fn proxy(a: Area) -> Vec<Item> {
     items
 }
 
-/// Show `p` in the proxy rows, the rows of the modes not picked greyed.
 pub fn show_proxy(page: &mut Form, p: &Proxy) {
     for (id, mode) in [
         (PROXY_NONE, Mode::None),
@@ -197,7 +192,7 @@ pub fn show_proxy(page: &mut Form, p: &Proxy) {
     follow_proxy(page, p.mode);
 }
 
-/// Grey every proxy row and radio, none checked, while the proxy file has not been read.
+/// Greys and unchecks every proxy row while the proxy file has not been read.
 pub fn grey_proxy(page: &mut Form) {
     for id in [PROXY_NONE, PROXY_MANUAL, PROXY_AUTO] {
         page.set_check(id, false);
@@ -206,7 +201,6 @@ pub fn grey_proxy(page: &mut Form) {
     follow_proxy(page, Mode::None);
 }
 
-/// Grey the rows of the modes other than `mode`.
 fn follow_proxy(page: &mut Form, mode: Mode) {
     let manual = mode == Mode::Manual;
     for id in HOST_LABELS
@@ -223,7 +217,6 @@ fn follow_proxy(page: &mut Form, mode: Mode) {
     }
 }
 
-/// The proxy as the rows show it, the greying following the radio picked.
 pub fn read_proxy(page: &mut Form) -> Proxy {
     let mode = if page.checked(PROXY_MANUAL) == Some(true) {
         Mode::Manual
@@ -248,8 +241,8 @@ pub fn read_proxy(page: &mut Form) -> Proxy {
     }
 }
 
-/// Show airplane mode as `state` has it (None: no radio switch), the check box greyed while
-/// `busy` carries out a change or a hardware switch holds every radio off.
+/// `state` is None without a radio switch. Greyed while `busy` or while a hardware switch holds
+/// every radio off.
 pub fn show_airplane(page: &mut Form, state: Option<airplane::Mode>, busy: bool) {
     page.set_check(AIRPLANE, state.is_some_and(airplane::Mode::on));
     page.set_enabled(

@@ -297,14 +297,12 @@ fn escape_closes_and_enter_opens_the_file_and_closes() {
     assert_eq!(reply.spawn.len(), 1, "and opens the file in its program");
 }
 
-/// F5, then wakes `ex` through its event loop until the listing holds `n` items.
 fn relist(ex: &mut Explorer, n: usize, ctx: &mut Ctx) {
     ex.event(MAIN, key(keysym::F5), ctx);
     crate::tests::wake_until(ex, ctx, |ex| ex.items.len() == n);
     ex.event(MAIN, Event::Wake, ctx);
 }
 
-/// The file a reply's one spawn opens.
 fn opened(reply: &Reply) -> Option<&Path> {
     reply.spawn.first()?.last().map(Path::new)
 }

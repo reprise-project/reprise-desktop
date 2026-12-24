@@ -138,7 +138,6 @@ fn an_expect_from_a_sandboxed_caller_is_refused() {
     });
 }
 
-/// Each registration NetworkManager saw: the identifier, the capabilities and when.
 type Registration = (String, u32, Instant);
 
 struct Manager {
@@ -173,8 +172,6 @@ impl Manager {
     }
 }
 
-/// A NetworkManager on `address` that refuses its first `refuse` registrations, saying the
-/// identifier is already registered when `taken`.
 async fn networkmanager(
     address: &str,
     seen: Sender<Registration>,
@@ -197,7 +194,6 @@ fn next(seen: &Receiver<Registration>, what: &str) -> Registration {
         .unwrap_or_else(|_| panic!("{what}"))
 }
 
-/// Runs [`keep_registered`] as `reprise.netagent.session7` against the bus at `address`.
 fn agent_registering(address: &str) -> Receiver<Msg> {
     agent_keeping(address, Owner::default())
 }
@@ -378,7 +374,6 @@ fn already_registered_counts_as_registered() {
     );
 }
 
-/// logind's view of session 7, as the fake serves it.
 #[derive(Clone, Copy)]
 struct Logind {
     locked: bool,
@@ -444,7 +439,6 @@ impl LoginSeat {
     }
 }
 
-/// logind on `address` showing `state` for session 7.
 async fn logind(address: &str, state: Logind) -> zbus::Connection {
     let logind = connect(address).await;
     serve(&logind, LOGIN_PATH, LoginManager).await;
@@ -454,8 +448,7 @@ async fn logind(address: &str, state: Logind) -> zbus::Connection {
     logind
 }
 
-/// The fake's `state` changed to `to`, with the signals logind sends. Like logind, it answers no
-/// read between the change and its signals.
+/// Like logind, it answers no read between the change and its signals.
 fn change(logind: &zbus::Connection, to: Logind) {
     zbus::block_on(async {
         let server = logind.object_server();
@@ -477,8 +470,7 @@ fn change(logind: &zbus::Connection, to: Logind) {
     });
 }
 
-/// Runs [`follow_session`] for session 7 against the bus at `address`, as both buses, with this
-/// process as the compositor.
+/// The one bus serves as both, and this process as the compositor.
 fn following(address: &str) -> Receiver<Msg> {
     following_compositor(address, Some(std::process::id()))
 }
@@ -499,7 +491,6 @@ fn following_compositor(address: &str, compositor: Option<u32>) -> Receiver<Msg>
 
 const VIEW_NAME: &str = "reprise.view.session7";
 
-/// The compositor's `reprise.View`, as the fake serves it.
 struct FakeView(View);
 
 #[zbus::interface(name = "reprise.View")]
@@ -515,7 +506,6 @@ impl FakeView {
     }
 }
 
-/// A compositor on `address` publishing `view` for session 7.
 async fn compositor(address: &str, view: View) -> zbus::Connection {
     let conn = connect(address).await;
     serve(&conn, reprisebus::view::PATH, FakeView(view)).await;
@@ -523,7 +513,6 @@ async fn compositor(address: &str, view: View) -> zbus::Connection {
     conn
 }
 
-/// The fake compositor's view changed to `to`, with the signals it sends.
 fn change_view(compositor: &zbus::Connection, to: View) {
     zbus::block_on(async {
         let iface = (compositor.object_server())
@@ -537,7 +526,7 @@ fn change_view(compositor: &zbus::Connection, to: View) {
     });
 }
 
-/// The first non-None state posted within 5 s; None posts while it is unknown are skipped.
+/// None posts while the state is unknown are skipped.
 fn next_known(msgs: &Receiver<Msg>, what: &str) -> Facts {
     loop {
         if let Some(f) = facts_posted(msgs, what) {
@@ -883,24 +872,18 @@ fn a_failed_read_posts_an_unknown_state_until_a_read_succeeds() {
     assert!(read.locked);
 }
 
-/// A test bus with the agent for session 7 and a NetworkManager that calls it: the bus, the
-/// agent's messages, NetworkManager's connection and the agent's name.
 struct World {
     _bus: reprisebus::testbus::Bus,
     _agent: zbus::Connection,
     msgs: Receiver<Msg>,
     nm: zbus::Connection,
     to: String,
-    /// What session 7's agent expects.
     expected: Shared,
     owner: Owner,
-    /// The Secret Service, when the test has one.
     keyring: Option<fakesecrets::Fake>,
-    /// The balloons the agent offers.
     offers: async_channel::Receiver<balloon::Offer>,
 }
 
-/// logind's state of an unlocked session in front of its seat.
 const SEEN: Facts = Facts {
     locked: false,
     active: true,
@@ -908,12 +891,10 @@ const SEEN: Facts = Facts {
     view: None,
 };
 
-/// Serves [`Expectations`] as session `session`'s agent on a connection of its own.
 async fn expectations(address: &str, session: &str) -> (zbus::Connection, Shared) {
     expectations_judged(address, session, HostOnly::default()).await
 }
 
-/// [`expectations`] judging its callers by `host_only`.
 async fn expectations_judged(
     address: &str,
     session: &str,
@@ -948,12 +929,10 @@ fn world_with(keyring: Option<State>) -> Option<World> {
     )
 }
 
-/// [`world_with`], the VPN plugins found in `plugins`.
 fn world_in(keyring: Option<State>, plugins: reprise_network::vpnplugin::Plugins) -> Option<World> {
     world_judged(keyring, plugins, HostOnly::default(), None)
 }
 
-/// [`world_with`], noting the PINs waiting to be made never saved at `notes`.
 fn world_noting(keyring: Option<State>, notes: StateFile) -> Option<World> {
     let plugins = reprise_network::vpnplugin::Plugins {
         dirs: Vec::new(),
@@ -962,8 +941,6 @@ fn world_noting(keyring: Option<State>, notes: StateFile) -> Option<World> {
     world_judged(keyring, plugins, HostOnly::default(), Some(notes))
 }
 
-/// [`world_in`], the owners of the other sessions' agent names judged by `host_only`, and the
-/// unproven PINs noted at `notes`.
 fn world_judged(
     keyring: Option<State>,
     plugins: reprise_network::vpnplugin::Plugins,
@@ -1043,8 +1020,7 @@ fn home(key_mgmt: &str) -> Dict {
 
 const CONNECTION: &str = "/org/freedesktop/NetworkManager/Settings/3";
 
-/// `method` with `body` from `from` to the agent, on a thread of its own; its reply as the secrets
-/// or the error's name.
+/// On a thread of its own; the reply is the secrets or the error's name.
 fn call<B>(
     from: &zbus::Connection,
     to: &str,
@@ -1083,7 +1059,6 @@ fn get_secrets(
     get_setting(w, from, dict, WIFI, &[], flags)
 }
 
-/// `GetSecrets` for `setting` with `hints`.
 fn get_setting(
     w: &World,
     from: &zbus::Connection,
@@ -1211,7 +1186,6 @@ fn a_macsec_request_gets_the_key_typed_in_the_box_naming_its_key_name() {
     assert_eq!(secrets["macsec"].len(), 1, "only the key goes back");
 }
 
-/// A MACsec profile (uuid u-1) whose key the agent keeps.
 fn macsec_kept() -> Dict {
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let mut dict = home("wpa-psk");
@@ -1399,7 +1373,6 @@ fn a_cancel_is_passed_on_and_an_unknown_one_is_no_error() {
     );
 }
 
-/// `method` with `uuid` on session `session`'s [`Expectations`], from `from`.
 fn expectation<R>(from: &zbus::Connection, session: &str, method: &str, uuid: &str) -> R
 where
     R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
@@ -1499,8 +1472,7 @@ fn a_connection_another_session_expects_is_handed_on_to_its_agent() {
     assert!(!ask.expected, "nobody expects a reauth after it connected");
 }
 
-/// The bus address the squatter child of
-/// [`names_of_another_form_dont_crowd_out_another_sessions_agent`] takes its names on.
+/// Set in the squatter child of [`names_of_another_form_dont_crowd_out_another_sessions_agent`].
 const SQUAT_BUS: &str = "REPRISE_TEST_SQUAT_BUS";
 
 #[test]
@@ -1637,7 +1609,7 @@ fn a_connection_nobody_expects_boxes_untagged() {
     assert!(lock(&w.expected).uuids().is_empty());
 }
 
-/// Another session's agent that never answers `Expects`.
+/// Never answers `Expects`.
 struct Silent;
 
 #[zbus::interface(name = "reprise.netagent.Expectations")]
@@ -1680,7 +1652,7 @@ fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
     drop(silent);
 }
 
-/// NetworkManager's root object, listing one active connection; its first read fails.
+/// Lists one active connection; its first read fails.
 struct NmRoot {
     failed: std::sync::atomic::AtomicBool,
 }
@@ -1696,7 +1668,6 @@ impl NmRoot {
     }
 }
 
-/// An active connection for "u-1", activating.
 struct Activating;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
@@ -1782,7 +1753,6 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
     );
 }
 
-/// A Wi-Fi profile whose key the agent owns, carrying `psk` when given.
 fn owned(psk: Option<&str>) -> Dict {
     let mut d = home("wpa-psk");
     let wifi = d.get_mut(WIFI).unwrap();
@@ -1889,7 +1859,6 @@ fn request_new_skips_the_keyring_for_the_box() {
     assert_eq!(reply(&rx), error("UserCanceled"));
 }
 
-/// A wired EAP-TLS profile whose private key password the agent owns.
 fn tls_kept() -> Dict {
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let mut d = home("wpa-eap");
@@ -1911,7 +1880,6 @@ fn tls_kept() -> Dict {
     d
 }
 
-/// What a kept item of shared profile `d` is bound to ([`keyring::binding`]).
 fn bound(d: &Dict) -> Vec<(String, String)> {
     let ctxt = zbus::wire::serialized::Context::new(zbus::wire::LE, 0);
     let bytes = zbus::wire::to_bytes(ctxt, d).unwrap();
@@ -1942,7 +1910,7 @@ fn key_password_of(reply: Result<Dict, String>) -> String {
     String::try_from(secrets[EAP]["private-key-password"].clone()).unwrap()
 }
 
-/// [`tls_kept`] with its key and certificate on a smart card, both PINs kept by the agent.
+/// The agent keeps both PINs.
 fn card_kept() -> Dict {
     let mut d = tls_kept();
     let eap = d.get_mut(EAP).unwrap();
@@ -1977,7 +1945,6 @@ fn kept_card_pins(value: &str) -> Option<World> {
     world_with(Some(State::with(&kept, false)))
 }
 
-/// The text of each 802.1X key in `reply`.
 fn eap_texts(reply: Result<Dict, String>) -> HashMap<String, String> {
     let secrets = reply.expect("the secrets");
     (secrets[EAP].iter())
@@ -2042,7 +2009,6 @@ fn a_kept_card_pin_whose_activation_fails_is_deleted() {
     reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
 }
 
-/// Lists `n` more active connections of no profile, after those listed.
 fn crowd(nm: &Saved, n: usize) {
     let mut list = nm.actives.lock().unwrap();
     for i in 0..n {
@@ -2054,8 +2020,7 @@ fn crowd(nm: &Saved, n: usize) {
     }
 }
 
-/// Past 64 active connections the one a kept PIN answered can't be followed, so the PIN is
-/// deleted as after a failed one, even with the profile up.
+/// Past 64 the activation a kept PIN answered can't be followed.
 #[test]
 fn a_kept_card_pin_answered_past_64_active_connections_is_deleted() {
     let Some(w) = kept_card_pins("1111") else {
@@ -2069,7 +2034,7 @@ fn a_kept_card_pin_answered_past_64_active_connections_is_deleted() {
     reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
 }
 
-/// [`card_kept`] as a profile only ann may use that keeps its PINs itself (flags 0).
+/// The profile keeps its PINs itself (flags 0).
 fn card_in_profile() -> Dict {
     let mut d = anns(card_kept());
     let eap = d.get_mut(EAP).unwrap();
@@ -2079,7 +2044,6 @@ fn card_in_profile() -> Dict {
     d
 }
 
-/// Answers the card box of `rx` with `pin` and Remember at `remember`.
 fn type_card_pin(w: &World, rx: &Receiver<Result<Dict, String>>, pin: &str, remember: bool) -> Ask {
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -2118,7 +2082,6 @@ fn a_card_pin_the_profile_keeps_leaves_it_when_its_activation_fails() {
     assert_eq!(items(&w), 0);
 }
 
-/// A notes file in a fresh scratch folder.
 fn notes(name: &str) -> StateFile {
     statefile::scratch(name, "netagent-pins")
 }
@@ -2158,8 +2121,7 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
     );
 }
 
-/// Two activations of the profile wait as the PIN is typed, and the one that comes up may have
-/// taken an earlier PIN: the PIN is noted with no proof and made never saved.
+/// The activation that comes up may have taken an earlier PIN.
 #[test]
 fn a_card_pin_typed_while_two_activations_wait_is_never_proven() {
     let at = notes("two-pending");
@@ -2191,7 +2153,6 @@ pub(super) fn proc_hidden(system: &zbus::Connection) -> bool {
     PROC_HIDDEN.lock().unwrap().contains(&guid)
 }
 
-/// Hides NetworkManager's process from `w`'s agent, as `/proc` mounted with `hidepid` does.
 fn hide_proc(w: &World) {
     PROC_HIDDEN
         .lock()
@@ -2199,9 +2160,8 @@ fn hide_proc(w: &World) {
         .push(w._agent.server_guid().to_string());
 }
 
-/// A profile whose updates are refused. With no activation to follow, an unproven PIN's flags are
-/// written as soon as the reply goes back and an accepted write drops its note: a refused one
-/// leaves the note for the test to read.
+/// With no activation to follow, the flags are written as soon as the reply goes back, and an
+/// accepted write drops the note; a refused one leaves it for the test to read.
 fn refused_now() -> Fake {
     Fake {
         refused: true,
@@ -2209,7 +2169,6 @@ fn refused_now() -> Fake {
     }
 }
 
-/// Without a run a proof can name, a PIN is never proven, even by its one activation coming up.
 #[test]
 fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
     let at = notes("hidepid");
@@ -2228,8 +2187,7 @@ fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
     assert_eq!(items(&w), 0);
 }
 
-/// Two activations wait as the PIN is typed, the second past the 64th active connection: the
-/// list is unread, so the PIN is never proven.
+/// The second activation is past the 64th, so the list is unread.
 #[test]
 fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
     let at = notes("crowded");
@@ -2319,7 +2277,6 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
     assert!(try_now(), "the profile no longer keeps the PIN");
 }
 
-/// NetworkManager's settings, which find [`CONNECTION`] by its uuid `u-1`.
 struct ByUuid;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
@@ -2343,14 +2300,11 @@ fn note_pin(at: &StateFile, uuid: &str, setting: &str, key: &str) -> unproven::P
     p
 }
 
-/// [`resume_unproven`] as `user` over the notes at `at`, trying after each of `waits`; the notes
-/// left waiting.
 fn resume(w: &World, at: &StateFile, user: &str, waits: &[Duration]) -> Vec<unproven::Pending> {
     let notes = unproven::load(at).unwrap();
     zbus::block_on(resume_unproven(&w._agent, at, Some(user), notes, waits))
 }
 
-/// [`card_in_profile`] served at [`CONNECTION`], found by uuid `u-1`, answering as `fake` says.
 fn resumable(w: &World, fake: Fake) -> Saved {
     let nm = saved(w, card_in_profile(), fake);
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
@@ -2412,8 +2366,7 @@ fn a_note_for_a_profile_gone_or_up_is_dropped_untouched() {
     nm.no_update();
 }
 
-/// A note of `u-1`'s card PIN at `at` naming activation `active` of NetworkManager's run `run`,
-/// else of the run `w` has now.
+/// `run` None names the run `w` has now.
 fn note_proven(w: &World, at: &StateFile, active: &str, run: Option<&str>) {
     let run = match run {
         Some(run) => run.to_owned(),
@@ -2428,9 +2381,6 @@ fn note_proven(w: &World, at: &StateFile, active: &str, run: Option<&str>) {
     assert!(p.proof.is_some() && unproven::note(at, &p));
 }
 
-/// The profile is up on another activation than the one the noted PIN answered, or the note
-/// names an activation of an earlier run of NetworkManager, or none: the PIN is made never
-/// saved.
 #[test]
 fn a_note_at_start_is_proven_only_by_the_activation_its_pin_answered_in_this_run() {
     let Some(w) = world() else {
@@ -2530,7 +2480,6 @@ fn a_pin_the_card_took_between_tries_stays_saved() {
     nm.no_update();
 }
 
-/// [`Pinned`] activation `active` in the run of NetworkManager `w` has now.
 fn pinned_now(w: &World, active: &str) -> Pinned {
     Pinned {
         actives: vec![OwnedObjectPath::try_from(active).unwrap()],
@@ -2538,7 +2487,6 @@ fn pinned_now(w: &World, active: &str) -> Pinned {
     }
 }
 
-/// Tries once to make `u-1`'s card PIN never saved, the PIN having answered `answered`.
 fn never_save_once(w: &World, answered: &Pinned) -> bool {
     let keys = ["client-cert-password".to_owned()];
     zbus::block_on(never_save(
@@ -2551,8 +2499,6 @@ fn never_save_once(w: &World, answered: &Pinned) -> bool {
     ))
 }
 
-/// Another activation is up, or the answered path is up as another profile's: the PIN is made
-/// never saved.
 #[test]
 fn a_pin_is_proven_only_by_the_activation_it_answered_as_its_profiles() {
     let Some(w) = world() else {
@@ -2573,8 +2519,6 @@ fn a_pin_is_proven_only_by_the_activation_it_answered_as_its_profiles() {
     );
 }
 
-/// NetworkManager restarts between two tries, and its new run has the answered path up for the
-/// profile: that proves nothing, and the next try makes the PIN never saved.
 #[test]
 fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
     let Some(w) = world() else {
@@ -2635,8 +2579,6 @@ fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
     );
 }
 
-/// A try reads the profile, then the PIN is made agent-owned elsewhere before the versioned
-/// write reads it again: nothing is written, and it stays agent-owned.
 #[test]
 fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
     let Some(w) = world() else {
@@ -2670,8 +2612,7 @@ fn a_start_time_is_read_past_a_command_name_with_spaces_and_parentheses() {
     assert_eq!(start_time("812 (nm) S 1 2"), None);
 }
 
-/// A try another session's try kept from the notes' lock past its wait is skipped, not the
-/// tries after it; a try the profile changed under waits for the next.
+/// Busy: another session's try holds the notes' lock. Raced: the profile changed under the try.
 #[test]
 fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
     let Some(w) = world() else {
@@ -3017,7 +2958,6 @@ fn a_never_saved_secret_asked_again_is_not_called_refused() {
     }
 }
 
-/// A request whose keyring lookup waits on an unlock prompt that stays up.
 fn prompt_up() -> Option<(World, Receiver<Result<Dict, String>>)> {
     let state = State::with(&[stored_psk("hunter22")], true).hanging();
     let w = world_with(Some(state))?;
@@ -3056,7 +2996,6 @@ fn networkmanager_leaving_dismisses_the_unlock_prompt() {
     assert!(called(&w, "Dismiss"));
 }
 
-/// Answers the box of the request `rx` waits on with `key`, and returns the reply.
 fn typed(w: &World, rx: &Receiver<Result<Dict, String>>, key: &str) -> String {
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -3151,19 +3090,16 @@ fn saves_follow_the_flags_and_a_delete_forgets_the_profile() {
     assert_eq!(keys(&w), []);
 }
 
-/// The digest Network Connections tells of the PSK `psk` typed for profile `u-1`.
 fn typed_psk(psk: &str) -> String {
     reprisebus::netagent::typed_digest("u-1", WIFI, "psk", psk)
 }
 
-/// Calls `method` (`Typed` or `Untyped`) on the agent's expectations for `u-1` with `digests`.
 fn tell(w: &World, method: &str, digests: &[String]) -> zbus::Result<zbus::Message> {
     let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
     let to = Some(w.to.as_str());
     zbus::block_on(w.nm.call_method(to, path, Some(iface), method, &("u-1", digests)))
 }
 
-/// SaveSecrets of `d` on `w`'s agent.
 fn save_on(w: &World, d: Dict) {
     let save = reply(&call(&w.nm, &w.to, "SaveSecrets", (d, conn_path())));
     assert_eq!(save, Ok(Dict::new()));
@@ -3188,10 +3124,8 @@ fn a_shared_profiles_save_keeps_a_key_only_when_network_connections_typed_its_va
     assert_eq!(keys(&w), [], "one save took the typed value");
 }
 
-/// B typed a key in Properties for a shared profile and cancelled the admin password box, or a
-/// secret-less edit of the profile came between the announcement and its update, or the save
-/// lands in another session's agent: the save that carries the key NetworkManager holds from
-/// another user's connect keeps nothing, and the typed value still covers its own save.
+/// The other value is the one NetworkManager holds from another user's connect: the typed one's
+/// change was cancelled, came after another edit, or was saved in another session.
 #[test]
 fn a_typed_value_covers_no_save_of_another_value() {
     let Some(w) = world_with(Some(State::default())) else {
@@ -3232,9 +3166,8 @@ fn typed_refuses_what_isnt_a_profiles_digests() {
     assert!(invalid(tell(&w, "Untyped", &["".into()])));
 }
 
-/// A user with modify rights makes a shared profile theirs (`connection.permissions`) after
-/// another user connected last: the save carries that user's key, though the profile now reads
-/// as this user's.
+/// The save carries the key of the user who connected last, though the profile now reads as this
+/// user's.
 #[test]
 fn a_save_that_makes_a_shared_profile_this_users_keeps_no_merged_key() {
     let Some(w) = world_with(Some(State::default())) else {
@@ -3257,19 +3190,16 @@ fn scratch_marks(name: &str) -> seen_shared::Writer {
     ))
 }
 
-/// The folder of [`scratch_marks`] `name`.
 fn marks_dir(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("netagent-{}-marks-{name}", std::process::id()))
 }
 
-/// Marks in memory every uuid in `marks`.
 fn load_shared(expected: &Shared, marks: &seen_shared::Writer) {
     for uuid in seen_shared::load(&marks.file()).unwrap() {
         lock(expected).shared(&uuid, true);
     }
 }
 
-/// The profile turned this user's after the agent saw it shared, and the agent restarted.
 #[test]
 fn a_profile_seen_shared_before_a_restart_keeps_no_merged_key_after_it() {
     let at = scratch_marks("restart");
@@ -3295,8 +3225,6 @@ fn a_profile_seen_shared_before_a_restart_keeps_no_merged_key_after_it() {
     assert_eq!(keys(&w), [], "the other user's key isn't kept");
 }
 
-/// The marks' file is locked past every try: the reply waits for the write only so long, and the
-/// write lands once the lock is let go.
 #[test]
 fn a_mark_write_that_stalls_does_not_hold_the_reply() {
     let at = scratch_marks("stalled-reply");
@@ -3313,8 +3241,6 @@ fn a_mark_write_that_stalls_does_not_hold_the_reply() {
     });
 }
 
-/// The state folder answers only after the start stopped waiting: until then every profile counts
-/// as shared, and the marks seen meanwhile are written beside the ones read.
 #[test]
 fn a_state_folder_read_late_counts_every_profile_shared_until_it_lands() {
     let home = marks_dir("late-home");
@@ -3351,7 +3277,6 @@ fn a_state_folder_read_late_counts_every_profile_shared_until_it_lands() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// While the marks are unknown, a save keeps only values typed for it.
 #[test]
 fn a_save_while_the_marks_are_unknown_keeps_no_merged_key() {
     let Some(w) = world_with(Some(State::default())) else {
@@ -3365,8 +3290,7 @@ fn a_save_while_the_marks_are_unknown_keeps_no_merged_key() {
     assert_eq!(keys(&w).len(), 1, "kept once the marks are known");
 }
 
-/// Another user planted the state folder as a link to theirs: the agent keeps no marks and no
-/// notes rather than reading or writing through it.
+/// Another user may plant the state folder as a link to theirs.
 #[test]
 fn a_linked_state_folder_keeps_no_marks_or_notes() {
     let home = marks_dir("linked-home");
@@ -3396,8 +3320,6 @@ fn a_linked_state_folder_keeps_no_marks_or_notes() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// The marks written before they were kept per computer count, and another computer's files are
-/// read by no one here.
 #[test]
 fn the_state_read_at_start_is_this_computers_and_the_marks_from_before() {
     let home = marks_dir("start-home");
@@ -3426,9 +3348,6 @@ fn the_state_read_at_start_is_this_computers_and_the_marks_from_before() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// Each kind of state that isn't known or empty keeps every profile shared and writes no mark:
-/// an error opening the folder, a lock that isn't this user's file, a marks file that can't be
-/// read. A fresh folder is empty, and clears it.
 #[test]
 fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -3478,8 +3397,7 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// A profile NetworkManager hid from this user is given to them: another user may have connected
-/// with it, so its save keeps no key NetworkManager carried.
+/// Another user may have connected with it, so its save keeps no key NetworkManager carried.
 #[test]
 fn a_profile_hidden_from_this_user_and_then_given_to_them_is_marked() {
     let Some(w) = world_with(Some(State::default())) else {
@@ -3506,7 +3424,6 @@ fn a_profile_hidden_from_this_user_and_then_given_to_them_is_marked() {
     assert_eq!(lock(&w.expected).shared_marks(), ["u-1"]);
 }
 
-/// A profile NetworkManager hides from this user.
 struct HiddenProfile;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
@@ -3553,8 +3470,6 @@ fn a_profile_asked_for_while_shared_keeps_no_merged_key_once_it_is_this_users() 
     );
 }
 
-/// A profile another program shares while the agent runs is marked from NetworkManager's
-/// `Updated` signal.
 #[test]
 fn a_profile_shared_while_the_agent_runs_is_marked_from_its_update() {
     let Some(w) = world_with(Some(State::default())) else {
@@ -3577,7 +3492,7 @@ fn a_profile_shared_while_the_agent_runs_is_marked_from_its_update() {
     });
 }
 
-/// A second profile, at [`SECOND`], whose `GetSettings` gives what the test puts there.
+/// A second profile, at [`SECOND`].
 struct Plain(Arc<Mutex<Dict>>);
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
@@ -3589,15 +3504,12 @@ impl Plain {
 
 const SECOND: &str = "/org/freedesktop/NetworkManager/Settings/4";
 
-/// `d` as the profile with uuid `uuid`.
 fn with_uuid(mut d: Dict, uuid: &str) -> Dict {
     let v = OwnedVariant::try_from(Variant::from(uuid)).unwrap();
     d.get_mut("connection").unwrap().insert("uuid".into(), v);
     d
 }
 
-/// The marks' file stays locked, so their writes stall: the profile signals are still read as
-/// they come, and a profile shared after the first one is marked too.
 #[test]
 fn a_stalled_mark_write_does_not_hold_back_the_next_profile_signal() {
     let Some(w) = world_with(Some(State::default())) else {
@@ -3880,8 +3792,7 @@ enum SettingsError {
     InvalidConnection(String),
 }
 
-/// One `Update2` the profile got: its settings, flags and `version-id`, and the activation's state
-/// as it came.
+/// `state` is the activation's as the update came.
 struct Update {
     settings: Dict,
     flags: u32,
@@ -3889,12 +3800,9 @@ struct Update {
     state: u32,
 }
 
-/// NetworkManager's profile at [`CONNECTION`]: `GetSettings` gives `settings`, which a written
-/// `Update2` replaces, and each `Update2` is sent on. The first `raced` updates find the profile
-/// edited since its `VersionId` was read; with `refused`, polkit refuses every update (the first
-/// `refusals` without it), and with `kept_meanwhile` another writer makes the key agent-owned as
-/// it does. The `pin_kept_after_read`th read is followed by another writer making the card PIN
-/// agent-owned.
+/// The first `raced` updates find the profile edited since its `VersionId` was read; with `refused`
+/// polkit refuses each, else the first `refusals`. With `kept_meanwhile` another writer makes the
+/// key agent-owned as it is refused, and after read `pin_kept_after_read` the card PIN.
 struct SavedProfile {
     settings: Arc<Mutex<Dict>>,
     updates: Sender<Update>,
@@ -3968,8 +3876,6 @@ impl SavedProfile {
     }
 }
 
-/// NetworkManager's root object, listing the active connections the test puts there; counts the
-/// reads of the list.
 struct Actives {
     list: Arc<Mutex<Vec<OwnedObjectPath>>>,
     reads: Arc<AtomicU32>,
@@ -3984,7 +3890,6 @@ impl Actives {
     }
 }
 
-/// An activation of the profile at its path, in the state the test sets.
 struct Activation(Arc<AtomicU32>, &'static str);
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
@@ -4000,13 +3905,12 @@ impl Activation {
     }
 }
 
-/// An object at an activation's path that lacks its interface, so a read of it fails.
+/// Lacks an activation's interface, so a read of it fails.
 struct Unreadable;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Test.Unreadable")]
 impl Unreadable {}
 
-/// `d` as a profile only ann may use, as NetworkManager reads it back.
 fn anns(mut d: Dict) -> Dict {
     let perms = OwnedVariant::try_from(Variant::from(vec!["user:ann:"])).unwrap();
     let conn = d.get_mut("connection").unwrap();
@@ -4024,8 +3928,8 @@ struct Fake {
     pin_kept_after_read: u32,
 }
 
-/// The profile [`saved`] serves: each update, the state of its activation at [`ACTIVE`]
-/// (activating at first), and the reads of the active connections and of the profile.
+/// `state` is that of the activation at [`ACTIVE`]; `listed` and `reads` count the reads of the
+/// active connections and of the profile.
 struct Saved {
     nm: zbus::Connection,
     settings: Arc<Mutex<Dict>>,
@@ -4055,19 +3959,16 @@ impl Saved {
         self.state.store(state, Ordering::Relaxed);
     }
 
-    /// Sets the profile's Wi-Fi key flags, as an edit elsewhere does.
     fn psk_flags(&self, flags: u32) {
         let mut settings = self.settings.lock().unwrap();
         let wifi = settings.get_mut(WIFI).unwrap();
         wifi.insert("psk-flags".into(), OwnedVariant::from(flags));
     }
 
-    /// Lists another activation of the profile at `path`, in `state`.
     fn activate(&self, path: &str, state: u32) -> Arc<AtomicU32> {
         self.activate_of(path, CONNECTION, state)
     }
 
-    /// Lists an activation at `path` of the profile at `profile`, in `state`.
     fn activate_of(&self, path: &str, profile: &'static str, state: u32) -> Arc<AtomicU32> {
         let state = Arc::new(AtomicU32::new(state));
         zbus::block_on(serve(&self.nm, path, Activation(state.clone(), profile)));
@@ -4076,22 +3977,19 @@ impl Saved {
         state
     }
 
-    /// Leaves the activation at `path` listed with reads that fail, as a busy NetworkManager's
-    /// can, until [`Saved::readable`].
+    /// Its reads fail, as a busy NetworkManager's can, until [`Saved::readable`].
     fn unreadable(&self, path: &str) {
         let server = self.nm.object_server();
         zbus::block_on(server.remove::<Activation, _>(path)).unwrap();
         zbus::block_on(serve(&self.nm, path, Unreadable));
     }
 
-    /// Serves the activation at `path` of the profile again, in `state`.
     fn readable(&self, path: &str, state: Arc<AtomicU32>) {
         let server = self.nm.object_server();
         zbus::block_on(server.remove::<Unreadable, _>(path)).unwrap();
         zbus::block_on(serve(&self.nm, path, Activation(state, CONNECTION)));
     }
 
-    /// Takes the activation at `path` off the bus and the list.
     fn gone(&self, path: &str) {
         let server = self.nm.object_server();
         zbus::block_on(server.remove::<Activation, _>(path)).unwrap();
@@ -4099,13 +3997,11 @@ impl Saved {
     }
 }
 
-/// Serves `settings` as the profile at [`CONNECTION`], at version 7, answering as `fake` says,
-/// with its activation at [`ACTIVE`].
+/// At version 7, with its activation at [`ACTIVE`].
 fn saved(w: &World, settings: Dict, fake: Fake) -> Saved {
     saved_on(&w.nm, settings, fake)
 }
 
-/// [`saved`], served by `nm`.
 fn saved_on(nm: &zbus::Connection, settings: Dict, fake: Fake) -> Saved {
     let (updates, rx) = channel();
     let reads = Arc::new(AtomicU32::new(0));
@@ -4147,13 +4043,11 @@ fn saved_on(nm: &zbus::Connection, settings: Dict, fake: Fake) -> Saved {
     saved
 }
 
-/// Answers the box of the request `rx` waits on with "hunter22" and Remember at `remember`,
-/// after checking the row it opened with.
+/// Checks the row the box opened with, then types "hunter22".
 fn connect_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remember: bool) {
     answer_with(w, rx, row, "hunter22", remember);
 }
 
-/// [`connect_with`], typing `key`.
 fn answer_with(
     w: &World,
     rx: &Receiver<Result<Dict, String>>,
@@ -4174,7 +4068,6 @@ fn answer_with(
     assert_eq!(psk_of(reply(rx)), key);
 }
 
-/// The secret of the keyring's one item.
 fn kept_psk(w: &World) -> String {
     let state = w.keyring.as_ref().unwrap().state.lock();
     assert_eq!(state.items.len(), 1, "one item");
@@ -4186,7 +4079,6 @@ const CHECKED: Row = Row {
     greyed: None,
 };
 
-/// The row of a kept key on a profile someone else may change.
 const SHARED_KEPT: Row = Row {
     checked: true,
     greyed: Some(remember::Greyed::Shared),
@@ -4201,7 +4093,6 @@ fn items(w: &World) -> usize {
     w.keyring.as_ref().unwrap().state.lock().items.len()
 }
 
-/// Checks Remember on ann's flags-2 profile with "hunter22".
 fn checked(w: &World, profile: &Dict) {
     let rx = get_secrets(w, &w.nm, profile.clone(), USER_ASKS);
     connect_with(w, &rx, UNCHECKED, true);
@@ -4417,8 +4308,7 @@ fn a_key_typed_while_another_device_has_the_profile_up_waits_for_its_own_activat
     assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
 }
 
-/// With `/proc` hiding NetworkManager's process, a key still waits for the activation it
-/// answered: another device's has the profile up, and the key is stored only once its own is.
+/// Another device's activation has the profile up already.
 #[test]
 fn a_key_typed_while_proc_hides_networkmanager_waits_for_its_own_activation() {
     for (state, want) in [(DEACTIVATED, "hunter22"), (ACTIVATED, "badkey12")] {
@@ -4443,8 +4333,6 @@ fn a_key_typed_while_proc_hides_networkmanager_waits_for_its_own_activation() {
     }
 }
 
-/// Another device has the profile up, and a read of its activation fails as the key is typed:
-/// the activation the key answered is unknown, so the key isn't stored whatever comes up.
 #[test]
 fn a_key_whose_activation_could_not_be_read_is_not_stored() {
     let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
@@ -4567,7 +4455,6 @@ fn remember_is_greyed_on_a_shared_profile_and_without_a_keyring() {
     connect_with(&w, &rx, no_keyring, false);
 }
 
-/// A Wi-Fi PEAP profile of ann's whose password has `password_flags`.
 fn anns_peap(password_flags: u32) -> Dict {
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let mut d = anns(home("wpa-eap"));
@@ -4584,8 +4471,7 @@ fn anns_peap(password_flags: u32) -> Dict {
     d
 }
 
-/// Answers the 802.1X box of the request `rx` waits on with "hunter22" and Remember at
-/// `remember`, after checking the row it opened with.
+/// Checks the row the 802.1X box opened with, then types "hunter22".
 fn password_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remember: bool) {
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -4703,8 +4589,7 @@ const WG_KEY: &str = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
 const PEER: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
 const PEER_KEY: &str = "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=";
 
-/// A WireGuard profile whose private key has `key_flags` and whose one peer's preshared key has
-/// `psk_flags`, neither carried.
+/// One peer; neither key is carried.
 fn office(key_flags: u32, psk_flags: u32) -> Dict {
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let peer = HashMap::from([
@@ -4957,7 +4842,6 @@ fn an_autoconnect_with_a_key_the_keyring_lacks_gets_no_secrets_so_another_agent_
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
-/// `n` peers' public keys, each a valid WireGuard key.
 fn peer_keys(n: usize) -> Vec<String> {
     (0..n as u8)
         .map(|i| {
@@ -4969,7 +4853,6 @@ fn peer_keys(n: usize) -> Vec<String> {
         .collect()
 }
 
-/// `dict` with its peers replaced by peers of `publics` whose preshared keys have `flags`.
 fn with_peers(mut dict: Dict, publics: &[String], flags: u32) -> Dict {
     let peers: Vec<_> = (publics.iter())
         .map(|key| {
@@ -5043,7 +4926,6 @@ fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyri
     assert_eq!(typed, (Some(PEER_KEY.to_owned()), vec![]), "the typed key");
 }
 
-/// The `wireguard` group of `update` with its first peer.
 fn wg_update(
     update: &Update,
 ) -> (
@@ -5113,8 +4995,7 @@ fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_way
 
 const OPENVPN: &str = "org.freedesktop.NetworkManager.openvpn";
 
-/// A VPN plugin in a directory of its own whose auth dialog keeps its argv and stdin in the
-/// directory and answers with `answer`.
+/// Its auth dialog keeps its argv and stdin in `dir` and answers with `answer`.
 struct FakePlugin {
     dir: crate::vpn::testdir::TestDir,
 }
@@ -5124,7 +5005,7 @@ impl FakePlugin {
         FakePlugin::ending(&format!("printf '%s' '{answer}'"), external_ui)
     }
 
-    /// A plugin whose dialog ends with `tail` after it kept its argv and stdin.
+    /// The dialog keeps its argv and stdin, then runs `tail`.
     fn ending(tail: &str, external_ui: bool) -> FakePlugin {
         let dir = crate::vpn::testdir::TestDir::new();
         let seen = dir.path().join("seen");
@@ -5176,12 +5057,10 @@ const ASKS_PASSWORD: &str = "[VPN Plugin UI]\nVersion=2\nTitle=Authenticate VPN 
     Description=Office needs a password.\n[password]\nValue=\nLabel=Password\nIsSecret=true\n\
     ShouldAsk=true\n[cert-pass]\nValue=kept\nShouldAsk=false\n";
 
-/// An OpenVPN profile whose password has `flags`.
 fn ovpn(flags: &str) -> Dict {
     ovpn_at("vpn.example.com", flags)
 }
 
-/// [`ovpn`] with another `remote`.
 fn ovpn_at(remote: &str, flags: &str) -> Dict {
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let data = HashMap::from([
@@ -5231,7 +5110,6 @@ fn get_vpn_hinted(
     )
 }
 
-/// The OpenVPN profile's password `secret` as the keyring keeps it.
 fn kept_password(secret: &str) -> Stored {
     let mut attributes = HashMap::from([
         ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
@@ -5486,7 +5364,7 @@ fn a_refused_password_a_dialog_asks_nothing_for_gets_no_secrets() {
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
-/// `dict` with NetworkManager's copy of the VPN secret `key`, as it sends a saved system one.
+/// As NetworkManager sends its copy of a saved system secret.
 fn with_sent(mut dict: Dict, key: &str, value: &str) -> Dict {
     let secrets = HashMap::from([(key.to_owned(), value.to_owned())]);
     let secrets = OwnedVariant::try_from(Variant::from(secrets)).unwrap();
@@ -5630,7 +5508,6 @@ fn a_vpn_request_that_may_not_box_never_runs_the_plugin() {
 const ANSWERS_THEN_QUITS: &str = "printf 'password\\nhunter22\\n\\n\\n'\n\
     while read -r l; do [ \"$l\" = QUIT ] && exit 0; done\nexit 3";
 
-/// An old-style dialog's tail that answers `password` with `value`.
 fn answers(value: &str) -> String {
     ANSWERS_THEN_QUITS.replace("hunter22", value)
 }

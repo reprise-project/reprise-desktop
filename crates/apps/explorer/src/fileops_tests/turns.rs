@@ -70,8 +70,6 @@ fn connect_up(ex: &Explorer) -> bool {
     matches!(ex.dialog(), Some(Dialog::Connect(_)))
 }
 
-/// Connect to Server only shows a connection under way, so a job's question comes up in its
-/// place at once, and Connect to Server comes back after it.
 #[test]
 fn a_jobs_question_comes_up_over_a_busy_connect_to_server_which_returns_after_it() {
     let mut ctx = test_ctx();
@@ -167,7 +165,6 @@ fn a_message_raised_while_an_address_is_typed_waits_behind_the_busy_connect_to_s
     assert_eq!(ex.boxes_waiting(), 1);
 }
 
-/// The password box and the server's question each give way to Connect to Server, connecting.
 #[test]
 fn a_jobs_question_raised_over_a_connections_box_comes_up_when_it_is_answered() {
     use reprisefs::netshare::mount::{self, Step};

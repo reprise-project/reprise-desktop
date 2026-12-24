@@ -74,14 +74,12 @@ pub fn bind(paths: &Paths, greeter_gid: u32) -> io::Result<(StdListener, StdList
     Ok((greeter, session))
 }
 
-/// Binds `path` as [`bind_one`] does, 0666 for every local user.
 pub fn bind_open(path: &Path) -> io::Result<StdListener> {
     let l = bind_one(path)?;
     std::fs::set_permissions(path, Permissions::from_mode(0o666))?;
     Ok(l)
 }
 
-/// Binds `path` as [`bind_one`] does, 0660 in group `gid`.
 pub fn bind_group(path: &Path, gid: u32) -> io::Result<StdListener> {
     let l = bind_one(path)?;
     std::os::unix::fs::chown(path, None, Some(gid))?;
@@ -139,7 +137,6 @@ pub struct Gate {
     /// The session table: logind session id to uid.
     sessions: HashMap<String, u32>,
     link: Option<Link>,
-    /// One link per table session.
     session_links: HashMap<String, SessionLink>,
     serials: u64,
     /// The login screen's High Contrast switch, told to each linked session.
@@ -148,7 +145,6 @@ pub struct Gate {
     changed: Rc<Notify>,
 }
 
-/// The connected greeter's outbound queue, writer and reader.
 struct Link {
     serial: u64,
     worker: WorkerId,
@@ -157,7 +153,6 @@ struct Link {
     _reader: Reader,
 }
 
-/// A linked session's reader and writer, with the link's serial.
 struct SessionLink {
     serial: u64,
     _writer: Reader,
@@ -193,14 +188,13 @@ impl Gate {
         }
     }
 
-    /// A new greeter worker runs; the previous greeter's connection is closed.
+    /// The previous greeter's connection is closed.
     pub fn greeter_spawned(&mut self, worker: WorkerId) {
         self.greeter = Some((worker, None));
         self.link = None;
         self.changed.notify_waiters();
     }
 
-    /// The greeter `worker` opened logind session `session`.
     pub fn greeter_started(&mut self, worker: WorkerId, session: &str) {
         if let Some(g) = self.greeter.as_mut().filter(|g| g.0 == worker) {
             g.1 = Some(session.into());
@@ -208,7 +202,7 @@ impl Gate {
         }
     }
 
-    /// The greeter `worker` exited; its connection is closed.
+    /// Its connection is closed.
     pub fn greeter_exited(&mut self, worker: WorkerId) {
         if self.greeter.as_ref().is_some_and(|g| g.0 == worker) {
             self.greeter = None;
@@ -216,21 +210,20 @@ impl Gate {
         }
     }
 
-    /// Replaces the session table; a session that left it loses its link.
+    /// A session that left the table loses its link.
     pub fn set_sessions(&mut self, sessions: HashMap<String, u32>) {
         (self.session_links).retain(|id, _| sessions.contains_key(id));
         self.sessions = sessions;
     }
 
-    /// The login screen's High Contrast switch is `on` (`None`: never switched); each linked
-    /// session is told of a change.
+    /// `None`: never switched. Each linked session is told of a change.
     pub fn set_high_contrast(&self, on: Option<bool>) {
         self.high_contrast
             .send_if_modified(|was| std::mem::replace(was, on) != on);
     }
 
-    /// Queues `reply` for the connected greeter; with none connected it is dropped. A greeter
-    /// whose queue is full is disconnected, and its worker returned.
+    /// Dropped with no greeter connected. One whose queue is full is disconnected, and its worker
+    /// returned.
     pub fn reply(&mut self, reply: &GreeterReply) -> Option<WorkerId> {
         let Some(link) = &self.link else {
             log::debug!("no greeter is connected; a reply is dropped");
@@ -269,7 +262,6 @@ impl Gate {
 /// Looks up the logind session of a process id; logind in the daemon, a fake in tests.
 pub type SessionOf = Rc<dyn Fn(u32) -> Pin<Box<dyn Future<Output = Option<String>>>>>;
 
-/// Reads seat0's active session.
 pub type SeatActive = Rc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<String>>>>>;
 
 pub struct Server {
@@ -306,7 +298,6 @@ impl Default for Checks {
 }
 
 impl Checks {
-    /// Checks capped at `most` in all and `MAX_PENDING_PER_UID` per uid.
     pub(crate) fn new(most: usize) -> Checks {
         Checks {
             all: 0,
@@ -597,14 +588,11 @@ async fn read_greeter(
     }
 }
 
-/// Forwards a session's requests, each with seat0's active session as it is queued. One Hello
-/// and one Outputs wait at a time, a later one replacing its kind; a SwitchUser pauses reading
-/// until it is queued. An Outputs goes at most once per [`OUTPUTS_SPACING`]; the one waiting also
-/// goes ahead of a SwitchUser while the session is seat0's active one, so the console's layout
-/// lands before the login screen shows, and at the link's end. A flood costs one mode check and
-/// one handling per spacing, besides those two. An Outputs the login screen can't take is
-/// skipped as it is read; the one waiting is checked against what the monitors list as it is
-/// queued (`listed`). A skip is logged once per link.
+/// One Hello and one Outputs wait at a time, a later one replacing its kind; a SwitchUser pauses
+/// reading until it is queued. An Outputs goes at most once per [`OUTPUTS_SPACING`], but at once
+/// ahead of a SwitchUser while the session is seat0's active one, so the console's layout lands
+/// before the login screen shows, and at the link's end. One the login screen can't take, or with a
+/// size its monitor does not list (`listed`), is skipped, which is logged once per link.
 async fn read_session(rd: tokio::net::unix::OwnedReadHalf, id: String, serial: u64, s: Rc<Server>) {
     let mut frames = Frames::new(rd);
     let bad = Spell::default();
@@ -762,8 +750,7 @@ impl<R: AsyncRead + Unpin> Frames<R> {
         }
     }
 
-    /// The next frame's body, or why there is none: the peer closed, a read failed or the
-    /// stream broke framing. Cancel-safe: a dropped call loses no bytes.
+    /// Cancel-safe: a dropped call loses no bytes.
     pub async fn next(&mut self) -> Result<Zeroizing<Vec<u8>>, FrameError> {
         loop {
             if let Some(body) = self.reader.next_frame() {
@@ -784,7 +771,6 @@ impl<R: AsyncRead + Unpin> Frames<R> {
     }
 }
 
-/// Writes each frame `next` hands out to `wr` until it returns `None` or a write fails.
 pub async fn write_frames<W: AsyncWrite + Unpin>(
     mut wr: W,
     mut next: impl AsyncFnMut() -> Option<Zeroizing<Vec<u8>>>,
@@ -880,7 +866,6 @@ mod tests {
         serve_on_seat(dir, greeter_uid, peer_session, "3")
     }
 
-    /// Like `serve_in`, with `seat_active` as seat0's active session.
     fn serve_on_seat(
         dir: &Path,
         greeter_uid: u32,
@@ -1054,7 +1039,6 @@ mod tests {
             .await;
     }
 
-    /// Everything `stream` sends before it closes, within `wait`.
     async fn all_within(stream: &mut UnixStream, wait: Duration) -> Vec<u8> {
         let mut all = Vec::new();
         let read = tokio::time::timeout(wait, stream.read_to_end(&mut all)).await;
@@ -1087,7 +1071,6 @@ mod tests {
             .to_vec()
     }
 
-    /// The next `want.len()` bytes `stream` sends, within 5 s.
     async fn read_exact(stream: &mut UnixStream, want: &[u8]) {
         let mut got = vec![0; want.len()];
         let read = tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut got)).await;

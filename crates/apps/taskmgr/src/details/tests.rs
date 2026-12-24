@@ -76,7 +76,6 @@ fn thread(tid: i32, name: &str, state: char, ticks: u64) -> Thread {
     }
 }
 
-/// An established socket with inode 48211.
 fn socket(proto: Proto, local: &str, remote: &str) -> Socket {
     Socket {
         proto,
@@ -100,14 +99,12 @@ fn file(fd: i32, kind: FdKind, target: &str) -> OpenFile {
     }
 }
 
-/// Opens tab `tab`, as a click on it does.
 fn open_tab(s: &mut Sheet, tab: Tab) {
     s.sheet
         .set_open(Tab::ALL.iter().position(|t| *t == tab).unwrap());
     s.sync_lists();
 }
 
-/// Column `col` of every row of tab `tab`'s list, in the order it shows them.
 fn column(s: &Sheet, tab: Tab, col: usize) -> Vec<String> {
     let rows = match tab {
         Tab::Threads => &s.lists.threads.list.view.rows,
@@ -116,7 +113,6 @@ fn column(s: &Sheet, tab: Tab, col: usize) -> Vec<String> {
     rows.iter().map(|r| r.cells[col].clone()).collect()
 }
 
-/// What row `id` of tab `tab` shows: a label's or link's text, a field's or memo's.
 fn text(s: &Sheet, tab: Tab, id: &str) -> String {
     let i = Tab::ALL.iter().position(|t| *t == tab).unwrap();
     match s.sheet.pages[i].item(id).map(|it| &it.control) {

@@ -5,7 +5,7 @@ use reprisekit::controls::colordlg::{self, BASIC, Grid};
 use reprisekit::controls::palette;
 use reprisekit::textedit::keysym;
 
-/// Draws the dialog, so its form has laid its parts out, and returns their layout.
+/// Drawing lays the form's parts out.
 fn shown(p: &mut Paint, ctx: &Ctx) -> colordlg::Layout {
     let (w, h) = p.children().iter().find(|c| c.id == COLORS).unwrap().size;
     let mut c = Canvas::new(w as u32, h as u32);

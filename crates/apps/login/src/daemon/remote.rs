@@ -42,8 +42,7 @@ const MAX_USER_NAME: usize = 32;
 /// A refusal that costs the front nothing, before any check, is logged once this often per
 /// reason; the rest are counted into the next line.
 const GATE_LOG_EVERY: Duration = Duration::from_secs(60);
-/// The first wait before the front's list is looked up again after a look-up failed; it
-/// doubles with each failed round up to `RELIST_RETRY_MOST`.
+/// The first wait before the front's list is looked up again, doubled with each failed round.
 const RELIST_RETRY: Duration = Duration::from_secs(30);
 const RELIST_RETRY_MOST: Duration = Duration::from_secs(300);
 /// How long a stored password's account stays missing, up to a round with no failed look-up,
@@ -247,7 +246,6 @@ enum Step {
 }
 
 impl Step {
-    /// The uid whose session the login is headed for, once known.
     fn uid(self) -> Option<u32> {
         match self {
             Step::Checking { uid, .. }
@@ -275,16 +273,16 @@ struct Starting {
 }
 
 impl Daemon {
-    /// Keeps the seat0 sessions logind listed at recovery but could not describe, returning them
-    /// to be read again. Until each reads or is removed, a remote login for its uid is refused.
+    /// Returned to be read again. Until each reads or is removed, a remote login for its uid is
+    /// refused.
     pub fn recover_unread(&mut self, unread: Vec<Unread>) -> Vec<Unread> {
         let kept: Vec<Unread> = unread.into_iter().filter(|u| u.seat == "seat0").collect();
         self.remote.unread = kept.iter().map(|u| (u.id.clone(), u.uid)).collect();
         kept
     }
 
-    /// A session left unread at recovery joins the table as recovery would have taken it,
-    /// unless its user has a session there already.
+    /// Joins the table as recovery would have taken it, unless its user has a session there
+    /// already.
     pub(super) fn session_read(
         &mut self,
         s: LogindSession,
@@ -329,7 +327,6 @@ impl Daemon {
         self.update_inhibit(out);
     }
 
-    /// Replaces the Remote Desktop passwords, telling a linked front.
     pub fn set_remote_passwords(&mut self, passwords: Vec<StoredPassword>) -> Vec<Effect> {
         self.remote
             .listed
@@ -342,7 +339,7 @@ impl Daemon {
         }
     }
 
-    /// The NLA users: the stored passwords of the users in the group, never root's.
+    /// The stored passwords of the users in the group, never root's.
     pub(super) fn passwords_event(&self) -> Effect {
         let users = (self.remote.passwords.iter())
             .filter(|p| p.uid != 0 && self.remote.listed.contains(&p.uid))
@@ -354,8 +351,7 @@ impl Daemon {
         Effect::ToFront(FrontEvent::Passwords { users })
     }
 
-    /// Looks every stored password's user up in the group again, for a linked front, or once
-    /// more after the round in flight.
+    /// For a linked front. A call during a round runs one more after it.
     pub(super) fn look_up_listed(&mut self, out: &mut Vec<Effect>) {
         if !self.remote.front || !self.config.remote.enabled {
             return;
@@ -470,7 +466,6 @@ impl Daemon {
         }
     }
 
-    /// Runs the round asked for during the last, or arms a retry after a failed look-up.
     fn listing_answered(&mut self, out: &mut Vec<Effect>) {
         let l = &mut self.remote.listing;
         if std::mem::take(&mut l.again) {
@@ -508,8 +503,7 @@ impl Daemon {
         }
     }
 
-    /// Looks the NLA users up again when a look-up of `user` disagrees with the front's list; a
-    /// failed one says nothing either way.
+    /// A failed look-up of `user` says nothing either way.
     fn check_listed(
         &mut self,
         user: &str,
@@ -532,9 +526,7 @@ impl Daemon {
         self.remote.listing.greeted = false;
     }
 
-    /// On starts the front and links background and members' sessions; off stops it and denies
-    /// logins not handed over, keeping the links of uids with a session. Every reload while on
-    /// starts it again, and every reload while off stops it again.
+    /// Off denies logins not handed over, keeping the links of uids with a session.
     pub(super) fn config_reloaded(
         &mut self,
         now: Instant,
@@ -589,7 +581,6 @@ impl Daemon {
         self.look_up_listed(out);
     }
 
-    /// The front's start or stop as the settings stand.
     pub(super) fn front_unit(&self) -> Effect {
         Effect::Front(match self.config.remote.enabled {
             true => FrontUnit::Start {
@@ -599,7 +590,6 @@ impl Daemon {
         })
     }
 
-    /// A session of `uid` that logind could not describe at recovery.
     pub(super) fn unread_of(&self, uid: u32) -> Option<&str> {
         (self.remote.unread.iter()).find_map(|(id, &u)| (u == uid).then_some(id.as_str()))
     }
@@ -793,8 +783,7 @@ impl Daemon {
         });
     }
 
-    /// Why a login from `peer` is refused before any check, if it is. Each kind of login (`nla`
-    /// or TLS) backs off and pauses on its own failures.
+    /// Each kind of login (`nla` or TLS) backs off and pauses on its own failures.
     fn gate(
         &mut self,
         now: Instant,
@@ -987,9 +976,9 @@ impl Daemon {
         }
     }
 
-    /// Routes a verified login: to its user's session, to its start in flight, or to a new
-    /// background session that its worker opens. Every other worker is cancelled. A background
-    /// session with no client counted restarts its disconnect time.
+    /// Routes the login to its user's session, to its start in flight, or to a new background
+    /// session its worker opens; every other worker is cancelled. A background session with no
+    /// client restarts its disconnect time.
     fn verified(
         &mut self,
         now: Instant,
@@ -1168,7 +1157,6 @@ impl Daemon {
         self.start_failed(now, uid, &why, out);
     }
 
-    /// Opens `uid`'s hand-over link while remote logins are on, unless it is up.
     fn ask_link(&mut self, uid: u32, out: &mut Vec<Effect>) {
         if self.config.remote.enabled {
             self.open_link(uid, out);
@@ -1181,7 +1169,6 @@ impl Daemon {
         }
     }
 
-    /// Accepts `conn` once `uid`'s hand-over link is up.
     fn link(&mut self, conn: u64, uid: u32, out: &mut Vec<Effect>) {
         if self.remote.linked.contains(&uid) {
             out.push(Effect::ToFront(FrontEvent::Accepted { conn }));
@@ -1204,13 +1191,12 @@ impl Daemon {
             .collect()
     }
 
-    /// Refuses `conn`'s login. `Denied` waits until `REFUSE_DELAY` after its `Authenticate`,
-    /// so a refusal takes as long as a wrong password. The caller ends its worker.
+    /// `Denied` waits until `REFUSE_DELAY` after the `Authenticate`, so a refusal takes as long as
+    /// a wrong password. The caller ends the login's worker.
     fn refuse(&mut self, now: Instant, conn: u64, why: &str, out: &mut Vec<Effect>) {
         self.refuse_at(Level::Info, now, conn, why, out);
     }
 
-    /// [`Self::refuse`], logged at `level`.
     fn refuse_at(
         &mut self,
         level: Level,
@@ -1228,7 +1214,6 @@ impl Daemon {
         self.refuse_unlogged(now, conn, out);
     }
 
-    /// [`Self::refuse`] with no log line.
     fn refuse_unlogged(&mut self, now: Instant, conn: u64, out: &mut Vec<Effect>) {
         let Some(l) = self.remote.logins.get_mut(&conn) else {
             return;
@@ -1280,7 +1265,7 @@ impl Daemon {
         }
     }
 
-    /// Sends a refused login's `Denied`; a timer of an earlier conn with the same id waits on.
+    /// A timer of an earlier conn with the same id waits on.
     pub(super) fn refuse_delay_over(&mut self, now: Instant, conn: u64, out: &mut Vec<Effect>) {
         let Some(l) = self.remote.logins.get(&conn) else {
             return;
@@ -1303,8 +1288,8 @@ impl Daemon {
         }
     }
 
-    /// Denies a login not in its session by the deadline; a session started for it keeps running for
-    /// a reconnect. An unconfirmed forward is dropped, as the front gave its socket away already.
+    /// A session started for the login keeps running for a reconnect. An unconfirmed forward is
+    /// dropped, as the front gave its socket away already.
     pub(super) fn handover_deadline(&mut self, now: Instant, conn: u64, out: &mut Vec<Effect>) {
         let Some(l) = self.remote.logins.get(&conn) else {
             return;
@@ -1346,8 +1331,7 @@ impl Daemon {
         out.push(Effect::DropConn { conn });
     }
 
-    /// Gives `conn`'s login up, killing a worker still checking it. It holds its place until its
-    /// `Handover` timer, which the deadline makes its last.
+    /// It holds its place until its `Handover` timer, which the deadline makes its last.
     fn forget(&mut self, conn: u64, out: &mut Vec<Effect>) {
         let Some(l) = self.remote.logins.get_mut(&conn) else {
             return;
@@ -1359,8 +1343,7 @@ impl Daemon {
         l.secret = None;
     }
 
-    /// A front that went away takes its conns along, hand-overs in flight included; session
-    /// starts in flight go on.
+    /// Its conns go along, hand-overs in flight included; session starts in flight go on.
     pub(super) fn front_lost(&mut self, out: &mut Vec<Effect>) {
         self.remote.front = false;
         self.remote.listing.greeted = false;
@@ -1373,9 +1356,9 @@ impl Daemon {
         }
     }
 
-    /// Forwards an accepted login to its session; one whose session ended since is denied, so the
-    /// intake never opens a link for a uid the daemon no longer tracks. `peer` is the address the
-    /// passed socket is connected to, which must be the one the login was checked and throttled as.
+    /// A login whose session ended since is denied, so the intake never opens a link for a uid the
+    /// daemon no longer tracks. `peer`, the address the passed socket is connected to, must be the
+    /// one the login was checked and throttled as.
     pub(super) fn front_ready(
         &mut self,
         conn: u64,
@@ -1504,8 +1487,7 @@ impl Daemon {
         }
     }
 
-    /// Links every session that may have a client, looking up the group first for a listed
-    /// console session while remote logins are on (the module doc has the rule).
+    /// The module doc has the rule.
     pub(super) fn open_intakes(&mut self, out: &mut Vec<Effect>) {
         let users: BTreeMap<u32, (String, bool)> = (self.sessions.iter())
             .filter(|e| !self.remote.linked.contains(&e.uid))
@@ -1521,7 +1503,6 @@ impl Daemon {
         e.background || (!self.config.remote.enabled && self.viewed_before.contains(&e.id))
     }
 
-    /// Links `uid`'s session if it may have clients, else looks up its user for `link_member`.
     fn open_intake(&mut self, uid: u32, user: String, clients: bool, out: &mut Vec<Effect>) {
         if clients {
             self.open_link(uid, out);
@@ -1534,8 +1515,7 @@ impl Daemon {
         }
     }
 
-    /// Opens `uid`'s link while its session is there, unless the look-up says its user is not in
-    /// the group. A failed look-up opens it: a lost viewer count can end a session with a client.
+    /// A failed look-up opens it too: a lost viewer count can end a session with a client.
     pub(super) fn link_member(
         &mut self,
         uid: u32,
@@ -1601,8 +1581,7 @@ impl Daemon {
         }
     }
 
-    /// Records background session `id` as unviewed from `now` and arms its `Disconnected`
-    /// timer: when the session starts, is reached remotely, loses its last viewer, or is first
+    /// Called when the session starts, is reached remotely, loses its last viewer, or is first
     /// counted with none.
     pub(super) fn arm_disconnected(&mut self, now: Instant, id: String, out: &mut Vec<Effect>) {
         let unviewed = Unviewed {
@@ -1613,8 +1592,7 @@ impl Daemon {
         self.arm_unviewed(now, &id, out);
     }
 
-    /// Arms `id`'s `Disconnected` timer for `end_disconnected_after` past its `since` with a
-    /// new generation, which stales any earlier one; at once if that has passed, so the end
+    /// The new generation stales any earlier timer. One already due is armed at once, so the end
     /// still reads the console's VT fresh.
     fn arm_unviewed(&mut self, now: Instant, id: &str, out: &mut Vec<Effect>) {
         let min = self.config.remote.end_disconnected_after_min;
@@ -1629,7 +1607,6 @@ impl Daemon {
         self.arm_after(id, end.saturating_duration_since(now), out);
     }
 
-    /// Arms `id`'s `Disconnected` timer `after` from now with a new generation.
     fn arm_after(&mut self, id: &str, after: Duration, out: &mut Vec<Effect>) {
         let Some(u) = self.remote.disconnects.get_mut(id) else {
             return;
@@ -1665,8 +1642,8 @@ impl Daemon {
         self.end_unviewed(id, out);
     }
 
-    /// Ends unviewed background session `id`, unless a login is on its way to it: that holds
-    /// it another `HANDOVER_DEADLINE`, by which the login has reached it or been refused.
+    /// A login on its way to it holds it another `HANDOVER_DEADLINE`, by which the login has
+    /// reached it or been refused.
     fn end_unviewed(&mut self, id: &str, out: &mut Vec<Effect>) {
         let Some(e) = self.sessions.by_id(id) else {
             self.remote.disconnects.remove(id);
@@ -1720,7 +1697,6 @@ impl Daemon {
         self.remote.disconnects.remove(&entry.id);
     }
 
-    /// Emits the inhibitor when the viewers or the background sessions change it.
     pub(super) fn update_inhibit(&mut self, out: &mut Vec<Effect>) {
         let want = if !self.remote.viewers.is_empty() {
             Inhibit::SleepAndIdle
@@ -1736,7 +1712,6 @@ impl Daemon {
     }
 }
 
-/// How many refusals a log line stands for beyond its own.
 fn held_back(held: u32) -> String {
     match held {
         0 => String::new(),

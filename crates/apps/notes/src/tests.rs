@@ -20,7 +20,6 @@ fn test_ctx() -> Ctx {
     ctx_with(Theme::default())
 }
 
-/// The program over notes kept in `dir`, started.
 fn started(dir: &Path) -> Notes {
     let mut n = Notes::new(Some(dir.to_path_buf()), false);
     assert_eq!(
@@ -254,7 +253,6 @@ fn a_login_start_with_no_notes_ends_at_once() {
     assert!(kept(dir.path()).is_empty(), "no note made");
 }
 
-/// A save that fails stays pending and says so once; the next pause tries it again.
 #[test]
 fn a_failed_save_is_kept_pending_and_told_once() {
     use std::os::unix::fs::PermissionsExt;
@@ -595,7 +593,7 @@ fn long_note(i: Interface, scale: i32) -> Canvas {
     long_note_in(reprisekit::interfaces::theme_for(i), scale, || None)
 }
 
-/// [`long_note`] drawn in `theme`, with `light` as its light twin.
+/// `light` is `theme`'s light twin.
 fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canvas {
     let mut ctx = ctx_with(theme);
     let mut n = Notes::new(None, false);
@@ -769,8 +767,7 @@ fn a_wrapped_note_pins_in_every_interface_at_scale_1_and_2() {
     reprisekit::pins::check_file(&file, &got);
 }
 
-/// Holds `n`'s home worker on a job it gave up on, as a notes folder on a mount that stopped
-/// answering; the returned sender lets it go.
+/// Holds the home worker as a mount that stopped answering does, until the returned sender sends.
 fn stop_home(n: &Notes) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     let held = n.home.send(move || {
@@ -780,7 +777,7 @@ fn stop_home(n: &Notes) -> std::sync::mpsc::Sender<()> {
     go
 }
 
-/// Wakes `n` until `done`; the last wake's reply.
+/// Returns the last wake's reply.
 fn wake_until(n: &mut Notes, what: &str, done: impl Fn(&Notes, &Reply) -> bool) -> Reply {
     let mut ctx = test_ctx();
     let until = Instant::now() + Duration::from_secs(30);

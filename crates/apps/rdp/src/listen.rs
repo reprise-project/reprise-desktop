@@ -47,10 +47,9 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-/// What follows a connection being shown the session, and what follows once its display and
-/// input are dropped; each called once per connection shown it, so several may be at a time.
-/// A connection that logs in but never gets its portal session never had the session, unless it
-/// logged in to replace one that had.
+/// Called once per connection shown the session: as it is shown, and once its display and input are
+/// dropped. Several may be at a time. One that logs in but never gets its portal session never had
+/// the session, unless it logged in to replace one that had.
 pub trait Leave {
     fn arrived(&self) {}
     fn left(&self, why: End) -> impl Future<Output = ()>;
@@ -214,7 +213,6 @@ pub struct Server<L> {
     pub status: watch::Sender<Status>,
     /// Its `max_viewers` is read as each connection arrives.
     pub config: watch::Receiver<RemoteDesktop>,
-    /// Ends connected clients' sessions.
     pub disconnect: mpsc::UnboundedReceiver<Request>,
     pub leave: L,
     /// The run of viewers a replacing login takes over.
@@ -243,8 +241,7 @@ pub async fn shown(mut shown: watch::Receiver<bool>) -> bool {
     shown.wait_for(|s| *s).await.is_ok()
 }
 
-/// What serves one connection: a display, an input handler, maybe a graphics pipeline, maybe a
-/// clipboard, maybe sound, and the handler of its client's setup, whose layout the display reads.
+/// What serves one connection; the display reads the layout the client handler keeps.
 pub type Handlers<D, I> = (
     D,
     I,
@@ -524,7 +521,6 @@ fn replay_step(step: Step) -> ReplayStep {
     }
 }
 
-/// What every connection of one [`serve`] shares.
 struct Shared<L> {
     user: String,
     status: watch::Sender<Status>,
@@ -534,7 +530,6 @@ struct Shared<L> {
 }
 
 impl<L> Shared<L> {
-    /// Puts `peer` turned away for `why` in the status as the last refusal.
     fn refused(&self, peer: SocketAddr, why: Refusal) {
         let at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -866,7 +861,6 @@ async fn login_expired(check: &impl Login, seen: &Mutex<Seen>) -> Expired {
     expired
 }
 
-/// Why a connection's login time ran out.
 enum Expired {
     NoHello,
     NoLogin,

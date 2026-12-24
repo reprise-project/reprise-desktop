@@ -26,11 +26,9 @@ pub const STORED_PIXELS: u64 = 7680 * 4320;
 /// deflate blocks, the most the encoder writes, is under 127 MiB.
 pub const MAX_STORED: u64 = 160 << 20;
 
-/// How long a save waits for another one to finish before it gives up.
 pub const LOCK_WAIT: Duration = Duration::from_secs(5);
 const LOCK_POLL: Duration = Duration::from_millis(50);
 
-/// Why [`apply`] failed.
 #[derive(Debug)]
 pub enum Error {
     /// Every warning the input raised.
@@ -46,8 +44,8 @@ fn invalid(why: impl Into<String>) -> Error {
     Error::Invalid(vec![why.into()])
 }
 
-/// Atomically replaces `path` with `input`'s settings while it has the tag they expect, then
-/// `picture` with their picture as a PNG; settings showing none remove it. One save at a time.
+/// Atomic, and only while `path` has the tag `input` expects. Settings that show no picture remove
+/// `picture`. One save at a time.
 pub fn apply(input: &[u8], path: &Path, picture: &Path) -> Result<(), Error> {
     apply_waiting(input, path, picture, LOCK_WAIT)
 }
@@ -226,7 +224,6 @@ pub(crate) mod tests {
         save_request(&file_tag(std::fs::read(path).ok().as_deref()), toml, None)
     }
 
-    /// `toml` and `picture` as a save request expecting `path` as it is now.
     fn req_with(path: &Path, toml: &str, picture: &[u8]) -> Vec<u8> {
         let tag = file_tag(std::fs::read(path).ok().as_deref());
         save_request(&tag, toml, Some(picture))
@@ -237,7 +234,6 @@ pub(crate) mod tests {
         path.with_file_name("state").join("background")
     }
 
-    /// A 4x3 picture encoded as `format`.
     fn encoded(format: image::ImageFormat) -> Vec<u8> {
         let mut out = io::Cursor::new(Vec::new());
         image::RgbImage::from_pixel(4, 3, image::Rgb([10, 120, 200]))

@@ -1,6 +1,5 @@
-//! Saved Network Keys, from the folder's tasks: each network whose keys reprise-netagent keeps in
-//! this user's keyring, with its type, and Remove, which asks first ([`ask`]). The list comes
-//! from the items' attributes; no secret is read.
+//! Saved Network Keys: the networks whose keys reprise-netagent keeps in this user's keyring, from
+//! the items' attributes; no secret is read.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -59,7 +58,6 @@ fn type_name(kind: NetType, shared: bool) -> String {
     tr!("savedkeys-type", kind = kind, shared = shared)
 }
 
-/// The row's name.
 fn shown(k: &KeptKey) -> String {
     match &k.name {
         Some(name) => name.clone(),
@@ -67,7 +65,6 @@ fn shown(k: &KeptKey) -> String {
     }
 }
 
-/// Remove's question for `k`: what goes, and what the connection does without it.
 pub fn ask(k: &KeptKey) -> String {
     let what = match k.what {
         KeptWhat::Key => "key",
@@ -88,7 +85,7 @@ pub fn ask(k: &KeptKey) -> String {
 }
 
 impl SavedKeys {
-    /// The dialog reading the keyring, until [`SavedKeys::show`] hands it the list.
+    /// Busy until [`SavedKeys::show`] hands it the list.
     pub fn new() -> SavedKeys {
         let list = Rect::new(MARGIN, LIST_Y, W - 2 * MARGIN, LIST_H);
         let items = vec![
@@ -153,8 +150,8 @@ impl SavedKeys {
         }
     }
 
-    /// The keyring's list, or why there is none, and why a Remove failed (empty when its password
-    /// prompt was dismissed). The pick stays on its network, or else on its row.
+    /// `why`: a Remove failed, empty for a dismissed password prompt. The pick stays on its
+    /// network, or else on its row.
     pub fn show(&mut self, list: Result<KeptList, KeysWhy>, why: Option<String>) {
         let was = self.picked();
         let was_uuid = was.map(|i| self.keys[i].uuid.clone());
@@ -191,15 +188,13 @@ impl SavedKeys {
         self.sync_remove();
     }
 
-    /// Remove was answered Yes: Remove greys until the keyring answers.
     pub fn removing(&mut self) {
         self.busy = true;
         self.set_note(&tr!("savedkeys-removing"));
         self.sync_remove();
     }
 
-    /// Remove greys with no row picked and while the keyring is read; the keyboard it had goes to
-    /// the list.
+    /// The keyboard Remove had goes to the list when it greys.
     fn sync_remove(&mut self) {
         let on = !self.busy && self.picked().is_some();
         let focused = self.form.focus() == self.form.index_of(REMOVE);

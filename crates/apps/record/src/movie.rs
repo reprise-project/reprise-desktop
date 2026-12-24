@@ -1,5 +1,4 @@
-//! The video for the file: one backend's encoder of the codec set, its parameter sets in the
-//! codec context for the container's header, fed stream frames at their wall-clock times.
+//! One backend's video encoder for the file, fed stream frames at their wall-clock times.
 
 use ffmpeg::{Packet, frame};
 use reprisevideo::encode::hwmap::{self, Converter, Devices};
@@ -13,21 +12,19 @@ use std::path::Path;
 /// The encoders' time base: milliseconds, so pictures come at any time.
 pub const TIME_BASE: (i32, i32) = (1, 1000);
 
-/// How the pictures are coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Coding {
     pub codec: Codec,
     pub rate: RateControl,
     /// The frame rate the rate control plans for.
     pub rate_hint: u32,
-    /// Seconds after a keyframe from which the next picture is one.
+    /// Seconds between keyframes.
     pub keyframe_s: u32,
 }
 
-/// Why [`Movie::code`] coded nothing.
 #[derive(Debug)]
 pub enum CodeError {
-    /// This frame could not be read or converted; the encoder takes the next.
+    /// The encoder takes the next frame.
     Unreadable(EncodeError),
     Encoder(EncodeError),
 }
@@ -48,9 +45,8 @@ pub struct Movie {
     converter: Converter,
     encoder: Plain,
     keyframe_ms: i64,
-    /// The pts of the last keyframe coded or forced.
     last_key: Option<i64>,
-    /// The last picture sent, which [`Movie::repeat`] and [`Movie::finish`] send again.
+    /// The last picture sent and its pts.
     last: Option<(frame::Video, i64)>,
     /// The pts of the last frame coded, repeats left out.
     changed: i64,
@@ -59,9 +55,7 @@ pub struct Movie {
 }
 
 impl Movie {
-    /// An encoder of `backend` on render node `device` for `frame`-sized frames of `fourcc`,
-    /// read at `size` from `origin` and coded at `size` with odd sides made even. A hardware
-    /// encoder gets the part cut out on its GPU.
+    /// `frame`-sized frames are read at `size` from `origin` and coded with odd sides made even.
     pub fn open(
         backend: Backend,
         coding: &Coding,
@@ -109,7 +103,6 @@ impl Movie {
         self.codec
     }
 
-    /// Whether the part recorded is cut out on the GPU rather than the CPU.
     pub fn cut_on_gpu(&self) -> bool {
         self.converter.on_gpu()
     }
@@ -118,8 +111,7 @@ impl Movie {
         self.encoder.encoder()
     }
 
-    /// Whether frames like `frame`, read at `size`, go on into this encoder: the same sizes and
-    /// format.
+    /// Whether the encoder's sizes and format fit `frame`, read at `size`.
     pub fn takes(&self, frame: &Frame, size: (u32, u32)) -> bool {
         let fourcc = match &frame.buffer {
             FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
@@ -148,7 +140,7 @@ impl Movie {
         self.given.is_some_and(|given| given > self.changed + ms)
     }
 
-    /// The last picture again, shown from `pts` ms on; nothing before the first.
+    /// Does nothing before the first picture.
     pub fn repeat(&mut self, pts: i64, out: &mut Vec<Packet>) -> Result<(), EncodeError> {
         if let Some((mut picture, _)) = self.last.take() {
             let sent = self.send(&mut picture, pts, out);
@@ -158,8 +150,8 @@ impl Movie {
         Ok(())
     }
 
-    /// `picture` from `pts` on, a keyframe once the interval has passed since the last: the GOP
-    /// counts pictures, and a capped or changing-only movie has fewer than its rate hint.
+    /// The keyframe interval is timed here: the GOP counts pictures, and a capped or changing-only
+    /// movie has fewer than its rate hint.
     fn send(
         &mut self,
         picture: &mut frame::Video,
@@ -203,7 +195,6 @@ mod tests {
     use super::*;
     use reprisevideo::stream::XRGB8888;
 
-    /// A `size` frame whose every pixel is (`r`, `g`, `b`).
     fn frame(size: (u32, u32), (r, g, b): (u8, u8, u8)) -> Frame {
         let data = (0..size.0 * size.1).flat_map(|_| [b, g, r, 0]).collect();
         Frame::detached(data, size, Vec::new())

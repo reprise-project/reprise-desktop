@@ -10,7 +10,7 @@ use repriselogin::machine::ShownOutput;
 use super::{Daemon, Effect, EndReason, World};
 
 impl Daemon {
-    /// Keeps session `id`'s interface on its entry; only seat0's active session's is remembered.
+    /// Only seat0's active session's interface is remembered.
     pub(super) fn hello(
         &mut self,
         id: &str,
@@ -24,10 +24,10 @@ impl Daemon {
         }
     }
 
-    /// Keeps session `id`'s outputs on its entry, at scale 1 where the scale is too large for the
-    /// login screen. Only the console session's are remembered: seat0's active one, on the VT the
-    /// console shows as the report is handled. A layout the login screen could not take is
-    /// skipped; the session's link logged it.
+    /// The entry gets the outputs at scale 1 where the scale is too large for the login screen.
+    /// Only the console session's are remembered: seat0's active one, on the VT the console shows
+    /// as the report is handled. A layout the login screen could not take is skipped; the session's
+    /// link logged it.
     pub(super) fn shown_outputs(
         &mut self,
         world: &World,

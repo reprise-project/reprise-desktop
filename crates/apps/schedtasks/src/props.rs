@@ -1,5 +1,4 @@
-//! A task's Properties: its schedule, runs, command and files, read only, and whether it makes up
-//! missed runs. The sheet follows the timer while it is open.
+//! A task's Properties; the sheet follows the timer while it is open.
 
 use crate::model::Task;
 use reprisekit::controls::form::{Control, Form, Item};
@@ -27,7 +26,6 @@ const COMMAND: &str = "command";
 const FILE: &str = "file";
 pub const MISSED: &str = "missed";
 
-/// The rows under the name, each a label and its value: (value id, label).
 fn rows() -> [(&'static str, String); 6] {
     [
         (SCHEDULE, tr!("props-schedule")),
@@ -70,8 +68,7 @@ fn page(icon: Option<Canvas>) -> Form {
     Form::new(items)
 }
 
-/// Puts `text` in read-only field `id`, its start in view, unless it holds it already, which keeps
-/// its caret and selection.
+/// Text the field holds already keeps its caret and selection.
 fn set_field(page: &mut Form, id: &str, text: &str) {
     if let Some(Control::Edit { edit, first, .. }) = page.item_mut(id).map(|i| &mut i.control)
         && edit.text() != text
@@ -84,7 +81,7 @@ fn set_field(page: &mut Form, id: &str, text: &str) {
 }
 
 pub struct Props {
-    /// The timer shown, `backup.timer`.
+    /// `backup.timer`.
     pub timer: String,
     pub sheet: PropSheet,
     name: String,
@@ -138,7 +135,6 @@ impl Props {
         self.light_apply();
     }
 
-    /// The check box as changed and not applied yet.
     fn change(&self) -> Option<bool> {
         let ticked = self.sheet.pages[0].checked(MISSED);
         ticked.filter(|on| *on != self.run_missed)
@@ -148,8 +144,7 @@ impl Props {
         self.sheet.set_apply_enabled(self.change().is_some());
     }
 
-    /// Takes `ev`: whether it closes the sheet (OK, Cancel, Escape), and what the check box is to
-    /// be when OK or Apply changes it.
+    /// Whether `ev` closes the sheet, and what the check box is to be when OK or Apply changes it.
     pub fn take(&mut self, ev: &propsheet::Event) -> (bool, Option<bool>) {
         let applies = matches!(ev, propsheet::Event::Ok | propsheet::Event::Apply);
         let change = self.change().filter(|_| applies);

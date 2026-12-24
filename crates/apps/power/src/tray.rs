@@ -1,5 +1,4 @@
-//! The battery in the notification area: what reprise-power shows on its `reprisetray` item (icon,
-//! tooltip, menu rows) and what a click on it means. The D-Bus side is `reprisetray`'s.
+//! What reprise-power shows on its `reprisetray` item and what a click on it means.
 
 use reprisekit::tr;
 use reprisekit::trayart::{Source, TrayArt};
@@ -23,7 +22,6 @@ pub enum TrayMsg {
     Profile(String),
 }
 
-/// What `msg` means while the menu shows `p`'s profiles.
 pub fn translate(msg: Msg, p: &Profiles) -> Option<TrayMsg> {
     match msg {
         Msg::Activate(..) | Msg::SecondaryActivate | Msg::BalloonClicked(ALARM_BALLOON) => {
@@ -33,9 +31,7 @@ pub fn translate(msg: Msg, p: &Profiles) -> Option<TrayMsg> {
     }
 }
 
-/// The tray menu's rows: one radio row per power profile the daemon offers, the active one on, and a
-/// separator under them (none while the daemon is missing); then Open Power Meter, Adjust Power
-/// Properties, the Keep Awake check (on while `awake`) and Exit.
+/// The profile rows and their separator are left out while the daemon is missing.
 pub fn menu(p: &Profiles, awake: bool) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     for name in &p.available {
@@ -118,7 +114,6 @@ pub fn icon(src: Source) -> Icon {
     )
 }
 
-/// Everything the item shows for an icon ([`icon`]), tooltip, status and power profiles.
 /// While Keep Awake holds (`awake`) the item shows and its tooltip says so.
 pub fn shown(icon: Icon, tip: String, active: bool, profiles: &Profiles, awake: bool) -> Shown {
     Shown {

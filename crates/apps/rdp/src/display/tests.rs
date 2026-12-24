@@ -45,7 +45,6 @@ fn live_on(last: &ToldSize) -> (Live, ToldSize, Frames, Sizes) {
     (live, told.size, frames, sizes)
 }
 
-/// Links to the default config, with its sender and the status they report to.
 pub(super) fn links() -> (Links, watch::Sender<RemoteDesktop>, watch::Receiver<Status>) {
     let (config_tx, config) = watch::channel(RemoteDesktop::default());
     let (status, status_rx) = watch::channel(Status::default());
@@ -114,12 +113,10 @@ fn display(client: ClientLayout) -> Display {
     )
 }
 
-/// [`display`] on `console`.
 fn on_console(client: ClientLayout, console: Console) -> Display {
     ending_on_console(client, console, Ending::default())
 }
 
-/// [`on_console`] with `ending`.
 fn ending_on_console(client: ClientLayout, console: Console, ending: Ending) -> Display {
     let (_, feed) = input::Input::new(Default::default());
     Display::new(
@@ -237,7 +234,6 @@ async fn display_control_is_not_offered_to_a_later_viewer_of_a_show_mode_run() {
     );
 }
 
-/// The layouts `display` passed on to its run.
 fn passed(display: &mut Display) -> Vec<Vec<console::Monitor>> {
     let rx = display.layouts_rx.as_mut().unwrap();
     std::iter::from_fn(|| rx.try_recv().ok()).collect()
@@ -489,7 +485,6 @@ async fn a_later_lock_mode_client_sees_the_screens_fitted_into_its_size_and_gets
     );
 }
 
-/// A lock-mode run of a 1920x1080 first client and a 1280x800 later one, both joined.
 async fn first_and_later_viewer() -> (Display, Display, watch::Receiver<crate::control::Status>) {
     first_and_later_viewer_at(DesktopSize {
         width: 1280,
@@ -947,7 +942,6 @@ pub(super) fn ready_gfx() -> (Gfx, Client) {
     })
 }
 
-/// A pipeline offered to a client that has not opened it yet.
 fn offered_gfx() -> (Gfx, Client) {
     use ironrdp_dvc::DvcProcessor;
     let gfx = Gfx::default();
@@ -958,7 +952,6 @@ fn offered_gfx() -> (Gfx, Client) {
     (gfx, (server, events_rx))
 }
 
-/// A pipeline the client opened with `caps`.
 fn opened_gfx(caps: ironrdp_egfx::pdu::CapabilitySet) -> (Gfx, Client) {
     use ironrdp_dvc::DvcProcessor;
     use ironrdp_egfx::pdu::CapabilitiesAdvertisePdu;
@@ -993,7 +986,6 @@ fn coding(working: &[Backend]) -> Coding {
     coding_on(working, ready_gfx(), None)
 }
 
-/// [`coding`] on `gfx`, `lost` failing every frame.
 fn coding_on(working: &[Backend], (gfx, client): (Gfx, Client), lost: Option<Backend>) -> Coding {
     let (frames, frames_rx) = unbounded_channel();
     let (sizes, sizes_rx) = unbounded_channel();
@@ -1280,7 +1272,6 @@ async fn a_pipeline_opened_before_the_first_frame_gets_one_keyframe() {
     assert_eq!(*c.coded.lock().unwrap(), [(Backend::Software, true, 25)]);
 }
 
-/// Acknowledge every frame `c` sent its client so far.
 fn acknowledge_all(c: &mut Coding) -> usize {
     let (server, events) = &mut c.client;
     let ids = crate::gfx::tests::frame_ids(&crate::gfx::tests::sent(events));
@@ -1290,13 +1281,11 @@ fn acknowledge_all(c: &mut Coding) -> usize {
     ids.len()
 }
 
-/// Code a frame on `c` and acknowledge it.
 async fn code_acked(c: &mut Coding) {
     code(&mut c.live, frame((4, 2), SMALL)).await;
     acknowledge_all(c);
 }
 
-/// Send `c`'s last frame again as the still refresh, and acknowledge it.
 async fn refresh_acked(c: &mut Coding) {
     c.live.refresh_still();
     c.live.next_at = Instant::now();
@@ -1383,7 +1372,6 @@ fn finish_acked(c: &mut Coding, refresh: bool, encoded: Encoded) {
     assert_eq!(acknowledge_all(c), 1, "the frame was sent");
 }
 
-/// An access unit of `bytes`.
 fn unit(bytes: usize) -> Vec<u8> {
     let mut au = vec![0, 0, 0, 1, 0x41];
     au.resize(bytes, 0);
@@ -2077,7 +2065,6 @@ fn the_pointer_is_cropped_straightened_and_bottom_up() {
     );
 }
 
-/// A 72x72 white crosshair, one pixel thick, centred on its hotspot at (36, 36).
 fn crosshair() -> CursorImage {
     crosshair_of(72)
 }

@@ -20,49 +20,38 @@ pub enum Command {
     Run(reprisefs::program::ScriptOpen),
     OpenWith(usize),
     ChooseProgram,
-    /// The selected files printed ([`Explorer::print_selected`]).
     Print,
     /// The selected files in their editor: Paint for a picture it saves, else the text editor.
     Edit,
     /// The selected shortcuts' own text in Notepad.
     EditText,
-    /// Rotate Clockwise (true) or Counterclockwise on the selected pictures.
+    /// True is clockwise.
     Rotate(bool),
     /// Sort into Folders by Date on the files or the folder picked.
     SortPhotos,
     /// Sort into Folders by Date on the files picked in the folder shown, else on all of its own.
     SortPhotosHere,
-    /// Set as Desktop Background on the selected picture.
     SetBackground,
-    /// Add to Start Menu (true) or Remove from Start Menu.
+    /// True adds, false removes.
     StartMenu(bool),
-    /// The Image Viewer's slideshow of the place's pictures, from the first shown.
     SlideShow,
-    /// A music or videos folder's files in the default player, by name ([`Explorer::play_all`]).
     PlayAll,
-    /// The picked songs or videos in the default player ([`Explorer::play_selection`]).
     PlaySelection,
-    /// The picked songs or videos added to the default player's playlist
-    /// ([`Explorer::add_to_playlist`]).
     AddToPlaylist,
     Explore,
     /// The terminal in the selected folder, or in the place shown (`OpenTerminalHere`).
     OpenTerminal,
     OpenTerminalHere,
-    /// Pin to Places (true) or Unpin from Places on the selected folder.
+    /// True pins, false unpins.
     Pin(bool),
-    /// Disk Usage on the selected folder or drive.
     DiskUsage,
     Eject,
     MountImage,
-    /// File > Connect to Server...
     ConnectToServer,
-    /// Favorites > Add to Favorites...: the place shown, under a name asked for.
     AddFavorite,
     OrganizeFavorites,
     Cut,
     Copy,
-    /// Ctrl+Shift+C: the selected items' full paths as text ([`reprisefs::ops::shell_paths`]).
     CopyAsPath,
     Paste,
     PasteShortcut,
@@ -82,7 +71,6 @@ pub enum Command {
     NewFrom(std::path::PathBuf),
     CreateShortcut,
     SendTo(usize),
-    /// Send To > Mail Recipient on the selection, the task pane's E-mail row.
     Mail,
     /// Extract Here (`here`) or Extract to on the selected archives.
     Extract {
@@ -92,8 +80,7 @@ pub enum Command {
     ExtractAll,
     /// Extract in a compressed folder: the selected entries into the folder holding the archive.
     ExtractEntries,
-    /// Add a Password..., Remove Password... or Change Password...: the one selected zip written
-    /// again with its new password or none.
+    /// The one selected zip, written again with its new password or none.
     Password(reprisefs::zipwrite::Rekey),
     /// Into a new zip beside the selected items.
     Compress,
@@ -115,34 +102,25 @@ pub enum Command {
     Go(usize),
     GoForward(usize),
     Mode(Mode),
-    /// Sort by a Details column, flipping the direction when it is
-    /// already the sort column.
+    /// Flips the direction when it is already the sort column.
     Sort(usize),
     /// A Details column, or every one, as wide as its title and cells need.
     FitColumn(usize),
     FitAllColumns,
-    /// Shows or hides a folder's Details column.
     ToggleColumn(Field),
-    /// View > Choose Details... and the header menu's More...
     ChooseDetails,
-    /// Arrange Icons By > Show in Groups.
     ShowInGroups,
     ToggleFolders,
     ToggleStatusBar,
-    /// Organize > Layout under Glass: the menu bar kept shown, the details pane, the navigation
-    /// pane.
     ToggleLayout(LayoutPart),
-    /// View > Hidden Items and Ctrl+H.
     ToggleHidden,
     FolderOptions,
     /// 0 Standard Buttons, 1 Address Bar, 2 Links.
     ToggleToolbar(usize),
     ToggleNode,
-    /// Go to the selected node of the Folders tree: the tree menu's
-    /// Open, which acts on the node, not the view's selection.
+    /// Acts on the tree's selected node, not the view's selection.
     OpenNode,
-    /// The tree menu's Cut, Copy, Delete and Properties: the node's own
-    /// folder, never the view's selection.
+    /// These act on the node's own folder, never the view's selection.
     NodeCut,
     NodeCopy,
     /// `erase`: Shift+Delete, which deletes the folder for good.
@@ -150,12 +128,10 @@ pub enum Command {
         erase: bool,
     },
     NodeProperties,
-    /// The tree menu's Pin to Places (true) or Unpin from Places on the node's folder.
+    /// True pins, false unpins.
     NodePin(bool),
-    /// The tree menu's Rename, and F2 with the tree focused: the node's rename box.
     NodeRename,
-    /// A row of the tree menu of a plain folder on the node's folder: Open in New Tab, Disk
-    /// Usage, Compress to, Paste, Copy as Path or Create Shortcut.
+    /// A row of a plain folder's tree menu, on the node's folder.
     Node(Verb),
     /// The tree menu's Send To row `i` on the node's folder.
     NodeSendTo(usize),
@@ -165,20 +141,16 @@ pub enum Command {
     AddressFocus,
     /// F4: the keyboard goes to the Address field with its list open.
     AddressDrop,
-    /// Ctrl+F and F3: the keyboard goes to the toolbar's Search field.
     SearchFocus,
     ContextMenu,
     CloseBar,
     About,
     SystemInformation,
     Settings,
-    /// Ctrl+T: the folder shown in a new tab.
     NewTab,
-    /// File > New Window and Ctrl+N: the place shown in a window of its own.
     NewWindow,
     /// Ctrl+W: the open tab closes, the window with the last one.
     CloseTab,
-    /// Ctrl+Tab, or Ctrl+Shift+Tab with `back`.
     NextTab {
         back: bool,
     },
@@ -244,8 +216,7 @@ impl Menu {
         }
     }
 
-    /// What the row at `path` does; `Nothing` for a separator, a submenu
-    /// row or a path this menu does not have.
+    /// `Nothing` for a separator, a submenu row or a path this menu does not have.
     pub fn command(&self, path: &[usize]) -> Command {
         match path.split_first() {
             Some((&row, [])) => self.cmds.get(row).cloned().unwrap_or(Command::Nothing),
@@ -347,10 +318,8 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
     }
 }
 
-/// [`command_for_key`] with the focus taken into account: an editable
-/// field owns the keys that edit text, so they must not also act on the
-/// folder. The rename box owns *every* key: it swallows F2, Delete and
-/// the rest until Enter or Escape closes it.
+/// [`command_for_key`], but an editable field owns the keys that edit text, and the rename box
+/// every key until Enter or Escape closes it.
 pub fn command_for_key_in(
     sym: u32,
     ctrl: bool,
@@ -389,9 +358,7 @@ pub fn on_node(cmd: Command, on_view: bool) -> Command {
     }
 }
 
-/// What the Address and Search fields let past them. Everything else it either types
-/// (a letter), edits with (Backspace, Delete, Ctrl+A/X/C/V/Z/Y) or has no
-/// business with while the caret is in it (F2's rename).
+/// What the Address and Search fields let past them; they keep or swallow every other key.
 fn address_allows(cmd: &Command) -> bool {
     matches!(
         cmd,
@@ -410,7 +377,6 @@ fn address_allows(cmd: &Command) -> bool {
     )
 }
 
-/// Disk Usage on folder `dir`.
 pub(crate) fn disk_usage(dir: std::path::PathBuf) -> Reply {
     Reply {
         spawn: vec![vec!["reprise-diskusage".into(), dir.into()]],
@@ -419,8 +385,7 @@ pub(crate) fn disk_usage(dir: std::path::PathBuf) -> Reply {
 }
 
 impl Explorer {
-    /// Opens the picked folders `to` the tab or window asked for, a lone one with no folder yet in
-    /// this tab ([`Explorer::open_unmounted`]).
+    /// A lone server or drive with no folder yet opens in this tab ([`Explorer::open_unmounted`]).
     fn open_picked_folder(&mut self, to: crate::Follow, ctx: &mut Ctx) -> Reply {
         if self.sv.selection.len() > 1 {
             // One tab cannot show several.
@@ -439,8 +404,6 @@ impl Explorer {
         }
     }
 
-    /// Act on `cmd`. Everything that changes the model goes through here
-    /// so the menus, the toolbar and the keys cannot drift apart.
     pub fn run(&mut self, cmd: Command, ctx: &mut Ctx) -> Reply {
         match cmd {
             Command::Nothing => Reply::none(),
@@ -802,8 +765,7 @@ pub fn next_mode(m: Mode) -> Mode {
     SIZES[(size_index(m) + 1) % SIZES.len()]
 }
 
-/// `m` moved `by` places along the View menu's modes (positive toward Details), stopping at
-/// either end.
+/// Positive `by` goes toward Details; stops at either end.
 pub fn step_mode(m: Mode, by: i32) -> Mode {
     SIZES[(size_index(m) as i32 + by).clamp(0, SIZES.len() as i32 - 1) as usize]
 }
@@ -943,8 +905,6 @@ mod tests {
         assert_eq!(k('d' as u32, false, false, false), Command::Nothing);
         assert_eq!(k('l' as u32, true, false, false), Command::AddressFocus);
         assert_eq!(k('l' as u32, false, false, false), Command::Nothing);
-        // The context menu: the Menu key, and Shift+F10. A bare F10
-        // belongs to the menu bar and never reaches the table.
         assert_eq!(k(MENU, false, false, false), Command::ContextMenu);
         assert_eq!(k(keysym::F10, false, true, false), Command::ContextMenu);
         assert_eq!(k(keysym::F10, false, false, false), Command::Nothing);

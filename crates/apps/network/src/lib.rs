@@ -1,13 +1,7 @@
-//! Network Connections: the Reprise network icon and its windows.
-//!
-//! One process: a tray icon following NetworkManager, the Network Connections
-//! folder behind it and the windows they open. `--tray`, which the autostart
-//! entry passes, starts with the folder hidden. While the tray icon is up,
-//! closing the folder hides it and only Exit in the tray menu quits.
-//!
-//! Everything here is glue: the store hands over snapshots, the window modules
-//! own the models and hand back [`folder::Outcome`] and its siblings, and this
-//! file turns those into `nm::Cmd`s and windows.
+//! Network Connections: one process with a tray icon following NetworkManager, the Network
+//! Connections folder behind it and the windows they open. `--tray`, which the autostart entry
+//! passes, starts with the folder hidden. While the tray icon is up, closing the folder hides it
+//! and only Exit in the tray menu quits.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -63,9 +57,8 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::{kit_tr, tr};
 
-/// The windows the folder and the tray open. One Status sheet and one VPN
-/// sheet at a time: opening another replaces it, except a VPN sheet with
-/// unsaved edits, which comes forward instead.
+/// One Status sheet and one VPN sheet at a time: opening another replaces it, except a VPN sheet
+/// with unsaved edits, which comes forward instead.
 const CHOOSER: WinId = WinId::named("chooser");
 const KEY: WinId = WinId::named("key");
 const EAP: WinId = WinId::named("eap");
@@ -77,8 +70,7 @@ const IMPORT: WinId = WinId::named("import");
 const HOTSPOT: WinId = WinId::named("hotspot");
 const KEYS: WinId = WinId::named("savedkeys");
 
-/// Where the sign-in balloon sends the browser when NetworkManager has no
-/// check address of its own.
+/// For a NetworkManager with no check address of its own.
 const FALLBACK_CHECK_URI: &str = "http://nmcheck.gnome.org/check_network_status.txt";
 
 enum VpnWin {
@@ -120,13 +112,12 @@ impl VpnWin {
         }
     }
 
-    /// A connection NetworkManager does not have yet: a new or imported WireGuard one.
+    /// A WireGuard connection NetworkManager does not have yet.
     fn is_new(&self) -> bool {
         matches!(self, VpnWin::WireGuard(s) if s.conn_path.is_none())
     }
 }
 
-/// What a VPN sheet's OK would save.
 #[derive(PartialEq)]
 enum VpnValues {
     WireGuard(Box<wg::Config>),
@@ -134,10 +125,9 @@ enum VpnValues {
     Plugin((String, Vec<(String, String)>)),
 }
 
-/// The field a Browse... file dialog fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Browse {
-    /// A field of VPN sheet number `sheet` ([`NetApp::vpn_opened`]).
+    /// `sheet` is a [`NetApp::vpn_opened`].
     Ovpn {
         field: &'static str,
         sheet: u64,
@@ -145,7 +135,6 @@ enum Browse {
     Eap(&'static str),
 }
 
-/// The modal box over the Status sheet: its Details, or its profile's TCP/IP Properties.
 enum StatusBox {
     Details(details::Details),
     Ip4(ipprops::IpProps),
@@ -181,28 +170,28 @@ impl StatusBox {
     }
 }
 
-/// The window an OK box was raised from: it covers that window and leaves with it.
+/// The window an OK box covers, and leaves with.
 enum Over {
     Main,
-    /// VPN sheet number `n` ([`NetApp::vpn_opened`]) while it is open.
+    /// A [`NetApp::vpn_opened`].
     Vpn(u64),
-    /// A saved network's Properties sheet while it is open.
+    /// The saved network's Properties sheet.
     Props,
-    /// The TCP/IP Properties sheet over the Status sheet while it is open.
+    /// The TCP/IP Properties sheet.
     Ip4,
-    /// The wireless chooser while it is open.
     Chooser,
 }
 
-/// What a notice box answers for.
 enum Notice {
-    /// An OK box.
     Tell(Over),
-    /// Confirm Connection Delete: Yes deletes this saved connection.
+    /// Yes deletes this saved connection.
     Delete(String),
-    /// Forget, over the chooser: Yes deletes every profile radio `device` joins `ssid` with.
-    Forget { device: String, ssid: nm::Ssid },
-    /// Remove, over Saved Network Keys: Yes removes the keys kept for profile uuid.
+    /// Yes deletes every profile radio `device` joins `ssid` with.
+    Forget {
+        device: String,
+        ssid: nm::Ssid,
+    },
+    /// Yes removes the keys kept for this profile uuid.
     RemoveKeys(String),
 }
 
@@ -214,8 +203,6 @@ struct NetApp {
     nm: Option<nm::NmHandle>,
     snapshot: nm::Snapshot,
     edges: tray::Edges,
-    /// The last icon, tooltip, status and menu shape the tray item was
-    /// given.
     tray_state: Option<(reprisetray::Icon, String, bool, tray::MenuShape)>,
     folder: folder::Folder,
     chooser: Option<chooser::Chooser>,
@@ -223,22 +210,18 @@ struct NetApp {
     refused: HashSet<nm::Ssid>,
     key: Option<keydlg::KeyDialog>,
     eap: Option<keydlg::eap::EapDialog>,
-    /// This session's reprise-netagent answered as the login opened, so it asks for a secret
-    /// the profile leaves to an agent.
+    /// This session's reprise-netagent answered as the login opened.
     eap_agent: bool,
     /// Stands in for the bus's answer to whether the agent runs ([`NetApp::netagent_runs`]).
     netagent: Option<bool>,
-    /// A saved network's Properties, over the chooser.
     props: Option<wifiprops::WifiProps>,
     status: Option<status::Status>,
     status_box: Option<StatusBox>,
-    /// Reads the Status sheet's interface counters while the sheet is open.
     speed: Option<speed::Ticker>,
     waker: Option<repriseapp::Waker>,
     vpn: Option<VpnWin>,
     /// The VPN sheets opened so far: the number of the one in `vpn`.
     vpn_opened: u64,
-    /// What the sheet in `vpn` held when it opened.
     vpn_opened_with: Option<VpnValues>,
     import: Option<FileDlg>,
     import_host: Host,
@@ -247,23 +230,21 @@ struct NetApp {
     hotspot: Option<hotspot::HotspotDialog>,
     keys: Option<savedkeys::SavedKeys>,
     notices: Asks<Notice>,
-    /// The message box's font, loaded in `start`: `children` sizes its window without a `Ctx`.
+    /// Loaded in `start`: `children` sizes the message box without a `Ctx`.
     dialog_text: Option<Rc<TextRenderer>>,
     /// `Ctx::forms` as of the last event, which `children` and `initial_size` size windows by.
     forms: Theme,
     /// The icon theme's "network-vpn" at the rows' art size; see `read_icons`.
     vpn_icon: Option<Canvas>,
-    /// The icon of the Forget and Remove questions and of every OK box, fetched with the rows'
-    /// icons.
+    /// For the Forget and Remove questions and every OK box.
     warn_icon: Option<Canvas>,
-    /// The Delete question's icon, fetched with them.
+    /// For the Delete question.
     question_icon: Option<Canvas>,
-    /// The rows' icon edge and the scale the icons were fetched at; 0 before the first fetch.
+    /// The rows' icon edge and the scale; 0 before the first fetch.
     icons_at: (i32, i32),
-    /// The rows changed: the next draw of the folder fits its last
-    /// column to the body again and scrolls the selection back into view.
+    /// The rows changed: the folder's next draw fits its last column and shows the selection.
     refit: bool,
-    /// The folder's least width under the shell layout, at the last draw.
+    /// As of the last draw; None outside the shell layout.
     shell_min_w: Option<i32>,
     hidden: bool,
     tray_only: bool,
@@ -276,8 +257,6 @@ impl NetApp {
         }
     }
 
-    /// Disable a managed device, enable an unmanaged one. Both tray and
-    /// window read the first row's wording off the same flag.
     fn toggle(&mut self, path: &str) {
         match self.snapshot.devices.iter().find(|d| d.path == path) {
             Some(d) if d.managed => self.send(nm::Cmd::Disable(path.into())),
@@ -286,9 +265,8 @@ impl NetApp {
         }
     }
 
-    /// The Status sheet for `path`, replacing whatever was open, with its interface counters read
-    /// while it stays open. A sheet already showing `path` stays. A sheet that was open comes back
-    /// as the window to raise, since it is already mapped.
+    /// A sheet already showing `path` stays. One that was open comes back as the window to raise,
+    /// since it is already mapped.
     fn open_status(&mut self, path: &str) -> Option<WinId> {
         if self.status.as_ref().is_some_and(|s| s.device_path == path) {
             return Some(STATUS);
@@ -311,10 +289,9 @@ impl NetApp {
         self.status_box = None;
     }
 
-    /// The chooser for radio `path`, in place of the one open, whose key prompt or login dialog
-    /// closes unanswered. A chooser already showing `path` stays with its pick and prompts. A
-    /// chooser that was open comes back as the window to raise, since it is already mapped. A new
-    /// one asks for a scan, as a connected radio may not have scanned for minutes.
+    /// A chooser already showing `path` stays with its pick and prompts. One that was open comes
+    /// back as the window to raise, since it is already mapped. A new one asks for a scan, as a
+    /// connected radio may not have scanned for minutes.
     fn open_chooser(&mut self, path: &str) -> Option<WinId> {
         if self.chooser.as_ref().is_some_and(|c| c.device_path == path) {
             return Some(CHOOSER);
@@ -330,9 +307,6 @@ impl NetApp {
         was_open.then_some(CHOOSER)
     }
 
-    /// Hand the chooser the networks whose key it asks for again.
-    /// Whether this session's reprise-netagent answers on the bus, so a secret a profile leaves
-    /// to an agent is asked for in its box.
     fn netagent_runs(&self) -> bool {
         self.netagent.unwrap_or_else(|| {
             let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
@@ -348,8 +322,7 @@ impl NetApp {
         wifi.saved.get(ssid)?.profiles.first()
     }
 
-    /// The login secrets the saved profile of `ssid` on radio `device` leaves to the agent, when
-    /// the agent ran as the login opened ([`NetApp::eap_agent`]); none otherwise.
+    /// None when the agent did not run as the login opened ([`NetApp::eap_agent`]).
     fn asked_by_agent(&self, device: &str, ssid: &nm::Ssid) -> nm::AgentLogin {
         match self.known_profile(device, ssid) {
             Some(p) if self.eap_agent => p.agent_login,
@@ -357,8 +330,7 @@ impl NetApp {
         }
     }
 
-    /// Whether `ssid` on radio `device` has a saved profile that isn't this user's alone, whose
-    /// flags Remember may not change, and whether that profile keeps its secret.
+    /// Whether the saved profile isn't this user's alone, and whether it keeps its secret.
     fn shared_profile(&self, device: &str, ssid: &nm::Ssid) -> (bool, bool) {
         match self.known_profile(device, ssid) {
             Some(p) if !p.mine => (true, p.remembered),
@@ -372,7 +344,6 @@ impl NetApp {
         }
     }
 
-    /// Drop the chooser, and the key dialogs that belong to it.
     fn close_chooser(&mut self) {
         self.chooser = None;
         self.key = None;
@@ -388,8 +359,6 @@ impl NetApp {
         tray::wifi_device(&self.snapshot).map(|d| d.path.clone())
     }
 
-    /// Push the icon, tooltip, status and menu shape the snapshot asks
-    /// for, unless the tray already has them.
     fn push_state(&mut self) {
         let (icon, vpn) = tray::icon_for(&self.snapshot);
         let next = (
@@ -407,8 +376,7 @@ impl NetApp {
         self.tray_state = Some(next);
     }
 
-    /// The balloons a snapshot's change is worth. Every snapshot goes
-    /// through here, so a burst drained in one wake still shows each edge.
+    /// Every snapshot goes through here, so a burst drained in one wake still shows each edge.
     fn announce(&mut self, s: &nm::Snapshot) {
         for b in self.edges.feed(s) {
             log::info!("{}", b.summary);
@@ -418,10 +386,8 @@ impl NetApp {
         }
     }
 
-    /// Open the network's sign-in page: the browser goes to the address
-    /// NetworkManager checks with, and the network's portal redirects it.
-    /// `token` is the balloon click's activation token, so the browser
-    /// window may take the focus.
+    /// The browser goes to the address NetworkManager checks with, and the network's portal
+    /// redirects it. `token` is the balloon click's, so the browser window may take the focus.
     fn sign_in(&self, token: Option<String>) {
         let uri = if self.snapshot.check_uri.is_empty() {
             FALLBACK_CHECK_URI
@@ -449,7 +415,6 @@ impl NetApp {
         self.tell_over(Over::Main, title, text);
     }
 
-    /// [`NetApp::tell`] for the VPN sheet open.
     fn tell_from_sheet(&mut self, title: &str, text: &str) {
         self.tell_over(Over::Vpn(self.vpn_opened), title, text);
     }
@@ -465,7 +430,7 @@ impl NetApp {
         }
     }
 
-    /// The window `over` names, `None` once it closed or shows something else.
+    /// `None` once it closed or shows something else.
     fn window_of(&self, over: &Over) -> Option<WinId> {
         match over {
             Over::Main => Some(repriseapp::MAIN),
@@ -476,8 +441,6 @@ impl NetApp {
         }
     }
 
-    /// The window the file dialog was raised from: a Browse... covers the sheet or dialog that
-    /// asked, Import the folder.
     fn browse_over(&self) -> Option<WinId> {
         match self.browse_for {
             Some(Browse::Ovpn { sheet, .. }) => self.window_of(&Over::Vpn(sheet)),
@@ -486,8 +449,6 @@ impl NetApp {
         }
     }
 
-    /// Takes the boxes whose window closed: the notices raised from it, and a Browse... whose
-    /// sheet or dialog went.
     fn withdraw_orphans(&mut self) {
         let mut notices = std::mem::take(&mut self.notices);
         notices.withdraw(|n| match n {
@@ -502,8 +463,7 @@ impl NetApp {
         }
     }
 
-    /// Opens `w` in the VPN sheet's window in place of the sheet there, unless that sheet holds
-    /// what NetworkManager does not: then it stays, and comes back as the window to raise.
+    /// A sheet holding what NetworkManager does not stays, and comes back as the window to raise.
     fn show_vpn(&mut self, w: VpnWin) -> Option<WinId> {
         let unsaved = (self.vpn.as_ref())
             .is_some_and(|v| v.is_new() || Some(v.values()) != self.vpn_opened_with);
@@ -538,8 +498,7 @@ impl NetApp {
         self.notices.ask(b, Notice::Delete(conn_path.to_string()));
     }
 
-    /// Asks, over the chooser, before Forget deletes the saved profiles of the chooser's row
-    /// `ssid`; No is the default.
+    /// No is the default.
     fn ask_forget(&mut self, device: String, ssid: nm::Ssid) {
         let Some(row) =
             (self.chooser.as_ref()).and_then(|c| c.rows.iter().find(|r| r.ssid == ssid))
@@ -595,9 +554,8 @@ impl NetApp {
         self.send(cmd);
     }
 
-    /// The Create Hotspot dialog for radio `device`, in place of the one open, unless that one
-    /// holds typed input: then it stays. A dialog that was open comes back as the window to raise,
-    /// since it is already mapped.
+    /// An open dialog that holds typed input stays. One that was open comes back as the window to
+    /// raise, since it is already mapped.
     fn open_hotspot(&mut self, device: &str) -> Option<WinId> {
         if self
             .hotspot
@@ -618,8 +576,7 @@ impl NetApp {
         was_open.then_some(HOTSPOT)
     }
 
-    /// Saved Network Keys, reading the keyring afresh; one already open comes back as the window
-    /// to raise.
+    /// One already open comes back as the window to raise.
     fn open_keys(&mut self) -> Option<WinId> {
         if self.keys.is_some() {
             return Some(KEYS);
@@ -644,7 +601,7 @@ impl NetApp {
         ));
     }
 
-    /// A Browse... for `to`: the file dialog opens where its file is.
+    /// Opens where the field's file is.
     fn open_browse(&mut self, to: Browse, u: TextUnits) {
         let current = match to {
             Browse::Ovpn { field, .. } => match &self.vpn {
@@ -676,9 +633,7 @@ impl NetApp {
         }
     }
 
-    /// A file picked in Import: a WireGuard file opens in its sheet, any
-    /// other goes to NetworkManager, and one nothing can read says why.
-    /// The window to raise comes back, as from [`NetApp::show_vpn`].
+    /// Comes back with the window to raise, as [`NetApp::show_vpn`] does.
     fn import_file(&mut self, path: PathBuf) -> Option<WinId> {
         let text = match std::fs::read(&path) {
             Ok(bytes) => String::from_utf8(bytes).ok(),
@@ -704,8 +659,6 @@ impl NetApp {
         None
     }
 
-    /// The latest snapshot: the folder's rows, the two windows watching a
-    /// device, the key prompt or login dialog and the tray item.
     fn snapshot_in(&mut self, s: nm::Snapshot) {
         log::debug!(
             "snapshot: {} devices, {} vpns, NetworkManager {}",
@@ -780,8 +733,7 @@ impl NetApp {
         }
     }
 
-    /// Drain the store's and the tray's channels. Quits only on the
-    /// tray's Exit.
+    /// Quits only on the tray's Exit.
     fn wake(&mut self) -> Reply {
         while let Some((at, c)) = self.speed.as_ref().and_then(|t| t.rx.try_recv().ok()) {
             if let Some(s) = &mut self.status {
@@ -990,8 +942,7 @@ impl NetApp {
     fn folder_event_list(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let out = match ev {
             Event::CloseRequest => {
-                // Hiding is only a way back if the tray icon is there to
-                // bring the window up again; without it, close means quit.
+                // Without the tray icon nothing brings the window up again, so close means quit.
                 if self.tray.is_none() {
                     return self.quit();
                 }
@@ -1276,9 +1227,8 @@ impl NetApp {
         }
     }
 
-    /// NetworkManager's answer to the TCP/IP sheet's OK: saved closes the sheet; refused keeps it
-    /// with what was typed, under a box saying why (none for a dismissed password prompt). An
-    /// answer for a sheet closed before it came leaves a reopened one alone.
+    /// Refused (`why`), the sheet stays with what was typed; a dismissed password prompt shows no
+    /// box. An answer for a sheet closed before it came leaves a reopened one alone.
     fn ip4_saved(&mut self, conn_path: &str, why: Option<String>) {
         let Some(StatusBox::Ip4(p)) = self.status_box.as_mut() else {
             return;
@@ -1297,10 +1247,7 @@ impl NetApp {
         }
     }
 
-    /// NetworkManager's answer to the Properties sheet's OK: saved closes the sheet, with a box
-    /// over the chooser for a `note`; refused keeps it with what was typed, under a box saying why
-    /// (none for a dismissed password prompt). An answer for a sheet closed before it came leaves
-    /// a reopened one alone.
+    /// As [`NetApp::ip4_saved`], with a box over the chooser for a `note`.
     fn wifi_saved(&mut self, conn_path: &str, why: Option<String>, note: Option<String>) {
         let Some(p) = self.props.as_mut() else {
             return;
@@ -1423,8 +1370,7 @@ impl NetApp {
         }
     }
 
-    /// The file dialog closed on `picked`: a Browse... fills its field in the sheet or dialog
-    /// that asked, Import imports. The window to raise comes back, as from [`NetApp::import_file`].
+    /// Comes back with the window to raise, as [`NetApp::import_file`] does.
     fn picked(&mut self, picked: Option<PathBuf>) -> Option<WinId> {
         self.import = None;
         match (picked, self.browse_for.take()) {
@@ -1589,8 +1535,6 @@ impl NetApp {
             };
             match ev {
                 Event::CloseRequest => keydlg::Outcome::Cancel,
-                // `KeyDialog::event` syncs the Connect button on the
-                // `Changed` that comes back.
                 Event::Pasted(text) => {
                     let ev = k.form.paste(text);
                     k.event(ev)
@@ -1754,8 +1698,7 @@ impl NetApp {
         }
     }
 
-    /// Dial `ssid` and leave the chooser saying so until the device
-    /// settles.
+    /// The chooser says so until the device settles.
     fn dial(
         &mut self,
         device: String,
@@ -1781,9 +1724,8 @@ impl NetApp {
         });
     }
 
-    /// Hand the folder its icons on the first event with a [`Ctx`], which `Event::Wake` does not
-    /// carry, and before each draw: the crumbs', the rows' and Other Places' follow the text
-    /// size, all of them the scale.
+    /// Runs on the first event with a [`Ctx`], which `Event::Wake` does not carry, and before each
+    /// draw: the icons follow the text size and the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
         self.follow_interface(&ctx.theme);
         self.folder.shell.nav.follow(&[folder::PLACE_ICON], ctx);
@@ -1804,8 +1746,7 @@ impl NetApp {
         self.refit = true;
     }
 
-    /// Draws the folder's rows and the Status sheet's pictures as `theme`'s interface does; a
-    /// look change reaches the program only as a draw.
+    /// A look change reaches the program only as a draw.
     fn follow_interface(&mut self, theme: &reprisekit::theme::Theme) {
         let i = reprisekit::interfaces::interface_of(theme);
         if self.folder.interface == i {
@@ -1941,8 +1882,7 @@ impl App for NetApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        // The tray goes first: it takes the `reprise.network` bus name and a
-        // second instance exits here once it has raised the first.
+        // The tray goes first: it takes the bus name, and a second instance exits here.
         match tray::start(waker.clone()).or_exit(self.tray_only) {
             Ok(Some((tray, msgs))) => {
                 self.tray = Some(tray);
@@ -2171,9 +2111,8 @@ impl App for NetApp {
                 }
             }
             w if self.notices.owns(w) => self.notices.draw(c, &forms, &ctx.text),
-            // The folder's own size decides its last column's width and
-            // whether the selection is still in view, and only its draw
-            // has a `Ctx` that means the folder's window.
+            // Only the folder's own draw has a `Ctx` that means its window, for its last column's
+            // width and whether the selection is in view.
             _ => {
                 if self.folder.follow_look(&self.snapshot, ctx) {
                     self.refit = true;
@@ -2209,8 +2148,6 @@ impl repriseapp::Extended for NetApp {
         form.is_some_and(|f| form_holds_back(f, ev))
     }
 
-    /// A box covers the window it was raised from while that one is open: the key and login
-    /// dialogs the chooser, a notice its [`Over`], a file dialog [`NetApp::browse_over`].
     fn parent(&self, win: WinId) -> Option<WinId> {
         let over = match win {
             KEY | EAP | PROPS => self.chooser.as_ref().map(|_| CHOOSER),
@@ -2221,8 +2158,7 @@ impl repriseapp::Extended for NetApp {
         Some(over.unwrap_or(repriseapp::MAIN))
     }
 
-    /// The Import file dialog resizes, down to its opening size; under the shell layout the
-    /// folder keeps its nav row whole.
+    /// Under the shell layout the folder keeps its nav row whole.
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
         match &self.import {
             Some(d) if win == IMPORT => Some(d.min_client()),
@@ -2338,11 +2274,8 @@ impl repriseapp::Extended for NetApp {
     }
 }
 
-/// Lays the login out for its window ([`formscroll::follow`]), again once its notes changed, and
-/// scrolls a status it just set into view. True when it refit or scrolled.
-///
-/// A notes refit keeps the view where it was and the focused control in it: a fit alone would
-/// scroll back up to the intro.
+/// True when it refit or scrolled. A notes refit keeps the view where it was and the focused
+/// control in it: a fit alone would scroll back up to the intro.
 fn follow_eap(d: &mut keydlg::eap::EapDialog, ctx: &Ctx) -> bool {
     let mut moved = formscroll::follow(&mut d.fit, &mut d.form, ctx);
     if std::mem::take(&mut d.refit) && !moved {
@@ -2368,7 +2301,6 @@ fn ap_for(s: &nm::Snapshot, device: &str, ssid: &nm::Ssid, held: &str) -> String
         .map_or_else(|| "/".into(), |a| a.path.clone())
 }
 
-/// A notice with one OK button.
 fn ok_box(title: &str, text: &str, icon: Option<Canvas>) -> MsgBox {
     MsgBox::new(
         title,
@@ -2393,7 +2325,6 @@ fn hotspot_clients(d: &nm::Device) -> Option<usize> {
     d.hotspot.as_ref().and_then(|_| stations::count(&d.iface))
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::applet_main(&args, |tray_only| NetApp {
         hidden: tray_only,
@@ -2408,7 +2339,7 @@ mod tests {
     use super::*;
     use repriseapp::{Extended, KeyInput};
 
-    /// The next command sent, past the scans a chooser asks for as it opens.
+    /// Skips the scans a chooser asks for as it opens.
     fn next_cmd(
         sent: &async_channel::Receiver<nm::Cmd>,
     ) -> Result<nm::Cmd, async_channel::TryRecvError> {
@@ -2433,8 +2364,7 @@ mod tests {
         })
     }
 
-    /// A `Ctx` for a window of `size`: the default theme and font, an
-    /// icon theme nothing carries.
+    /// The default theme and font, and an icon theme nothing carries.
     pub(crate) fn test_ctx(size: (i32, i32)) -> Ctx {
         Ctx::new(
             reprisekit::theme::Theme::default(),
@@ -2506,7 +2436,6 @@ mod tests {
         assert_eq!(worn(&app), Some(32), "the 32 px art at 200%");
     }
 
-    /// The text of the notice up and its window.
     fn shown(app: &NetApp) -> Option<(String, WinId)> {
         let (b, _) = app.notices.up()?;
         Some((b.fields.text.clone(), app.notices.win()?))
@@ -2533,7 +2462,6 @@ mod tests {
         })
     }
 
-    /// An app with saved VPNs at `paths`, whose commands land on the receiver.
     fn with_vpns(paths: &[&str]) -> (NetApp, async_channel::Receiver<nm::Cmd>) {
         let (nm, sent) = nm::NmHandle::channel();
         let mut app = NetApp {
@@ -3055,7 +2983,6 @@ mod tests {
         }
     }
 
-    /// A wired device on a saved DHCP profile, as the Status sheet's boxes read it.
     fn wired_on_dhcp() -> nm::Device {
         nm::Device {
             path: "/dev/1".into(),
@@ -3632,7 +3559,6 @@ mod tests {
         assert!(app.import.is_none(), "Browse left with the login dialog");
     }
 
-    /// An app with Wi-Fi radios `paths`, whose commands land on the receiver.
     fn with_radios(paths: &[&str]) -> (NetApp, async_channel::Receiver<nm::Cmd>) {
         let (nm, sent) = nm::NmHandle::channel();
         let app = NetApp {
@@ -3665,7 +3591,7 @@ mod tests {
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
     }
 
-    /// `ev` to window `win` as the host hands it on: past its arm first.
+    /// Past the window's arm first.
     fn to(app: &mut NetApp, ctx: &mut Ctx, win: WinId, ev: Event) {
         if !app.holds_back(win, &ev) {
             app.event(win, ev, ctx);
@@ -3692,7 +3618,7 @@ mod tests {
         }
     }
 
-    /// Radio /dev/1's chooser asking for /ap/1's Enterprise login, with no agent running.
+    /// Radio /dev/1's chooser, /ap/1, no agent running.
     fn login_prompt(app: &mut NetApp) {
         app.netagent = Some(false);
         let view = folder::Outcome::ViewWireless("/dev/1".into());
@@ -3759,8 +3685,7 @@ mod tests {
         );
     }
 
-    /// The login still waiting, and after an Enter that followed dropped keys, in Classic, Blue
-    /// and Glass at scale 1 and 2.
+    /// Still waiting, and after an Enter that followed dropped keys.
     #[test]
     fn the_armed_login_pins_its_pixels_in_every_look() {
         use reprisekit::interface::Interface;
@@ -3834,8 +3759,7 @@ mod tests {
         assert_eq!(sent.try_recv(), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
     }
 
-    /// The key prompt still waiting, and after an Enter that followed dropped keys, in Classic,
-    /// Blue and Glass at scale 1 and 2.
+    /// Still waiting, and after an Enter that followed dropped keys.
     #[test]
     fn the_armed_key_prompt_pins_its_pixels_in_every_look() {
         use reprisekit::interface::Interface;
@@ -3994,7 +3918,7 @@ mod tests {
         assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
     }
 
-    /// A snapshot of radio `/dev/1` scanning access points `aps`, each `(path, ssid)`.
+    /// `aps` are `(path, ssid)`.
     fn scanning(aps: &[(&str, &str)]) -> nm::Snapshot {
         let mut s = radios(&["/dev/1"]);
         s.devices[0].wifi = Some(nm::Wifi {
@@ -4011,7 +3935,6 @@ mod tests {
         s
     }
 
-    /// `s` read by a wake, as NetworkManager sends it.
     fn scanned(app: &mut NetApp, s: nm::Snapshot) {
         let (tx, rx) = std::sync::mpsc::channel();
         app.nm_rx = Some(rx);
@@ -4172,7 +4095,7 @@ mod tests {
         assert!(size(&app).1 > size(&bare).1);
     }
 
-    /// The login dialog in `look` at `text`% text, with the client it asks for.
+    /// With the client the dialog asks for.
     fn login_at(look: reprisekit::interface::Interface, text: u32) -> (NetApp, Ctx, (i32, i32)) {
         let mut ctx = test_ctx(folder::CLIENT);
         ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(text);
@@ -4196,8 +4119,7 @@ mod tests {
         (app, ctx, asked)
     }
 
-    /// The login dialog in `look` at 150% text, held to the client a 1280x720 work area leaves
-    /// it (a 1920x1080 screen at scale 1.5), with that client.
+    /// At 150% text, held to a 1280x720 work area (a 1920x1080 screen at scale 1.5).
     fn short_login(look: reprisekit::interface::Interface) -> (NetApp, Ctx, (i32, i32)) {
         use reprisekit::frame::{Chrome, FrameGeometry};
         let (mut app, mut ctx, asked) = login_at(look, 150);
@@ -4342,7 +4264,6 @@ mod tests {
         }
     }
 
-    /// A snapshot with Wi-Fi radios `paths`.
     fn radios(paths: &[&str]) -> nm::Snapshot {
         let radio = |p: &&str| nm::Device {
             path: p.to_string(),
@@ -4469,7 +4390,6 @@ mod tests {
         );
     }
 
-    /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
         let handoff = reprisebus::instance::Handoff {

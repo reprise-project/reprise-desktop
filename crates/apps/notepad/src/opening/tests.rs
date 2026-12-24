@@ -16,7 +16,7 @@ fn letter(c: &str) -> Event {
     })
 }
 
-/// A Notepad showing "old", unsaved as nothing, whose next open waits on the returned sender.
+/// The next open waits on the returned sender.
 fn held_open() -> (Notepad, std::sync::mpsc::Sender<()>) {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("old");
@@ -25,7 +25,6 @@ fn held_open() -> (Notepad, std::sync::mpsc::Sender<()>) {
     (np, go)
 }
 
-/// Takes wakes until the open out lands.
 fn landed(np: &mut Notepad) {
     let until = Instant::now() + Duration::from_secs(30);
     while np.take_opening().is_none() {
@@ -34,7 +33,7 @@ fn landed(np: &mut Notepad) {
     }
 }
 
-/// Waits until the held open's job ended: it drops its gate last.
+/// The held open's job drops its gate last.
 fn ended(go: &std::sync::mpsc::Sender<()>) {
     let until = Instant::now() + Duration::from_secs(30);
     while go.send(()).is_ok() {
@@ -121,7 +120,6 @@ fn an_open_that_fails_after_the_wait_says_why_over_the_window_it_started_from() 
     assert_eq!(np.edit.text(), "old");
 }
 
-/// Both reads end before the wake that takes them, the recovered text's first.
 #[test]
 fn a_recovered_text_landing_while_an_open_is_out_opens_in_a_notepad_of_its_own() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -150,8 +148,6 @@ fn a_recovered_text_landing_while_an_open_is_out_opens_in_a_notepad_of_its_own()
     );
 }
 
-/// No on Save changes, then Cancel on the open: the text stays unsaved with its recovery file;
-/// an open that lands lets both go.
 #[test]
 fn cancel_on_an_open_after_no_keeps_the_text_and_its_recovery_file() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -186,7 +182,6 @@ fn cancel_on_an_open_after_no_keeps_the_text_and_its_recovery_file() {
     assert!(!kept.exists(), "the discarded text's recovery file goes");
 }
 
-/// A sparse file one byte over the open limit reads as zeros.
 #[test]
 fn a_file_over_the_limit_is_paged_on_the_job() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -216,11 +211,9 @@ fn a_missing_name_opens_as_a_new_file_only_where_asked() {
 
 const NAMESPACE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
 
-/// Set (to anything but 0) where the host allows a user namespace and FUSE: a stopped-mount test
-/// fails there instead of skipping.
+/// Set (to anything but 0), a stopped-mount test that cannot run here fails instead of skipping.
 const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
 
-/// Reports that a test could not run here: fails it under [`REQUIRE_MOUNTS`].
 fn skipped(why: &str) {
     use std::io::Write;
     let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
@@ -229,8 +222,7 @@ fn skipped(why: &str) {
     let _ = writeln!(std::io::stdout(), "skipped: {why}");
 }
 
-/// In the child, true; in the parent, reruns test `test` as root of a user and mount namespace
-/// of its own ([`rerun`]) and returns false.
+/// True in the child; the parent reruns `test` as root of its own user and mount namespace.
 fn in_namespace(test: &str) -> bool {
     if std::env::var_os(crate::tests::CHILD).is_some() {
         return true;
@@ -246,16 +238,15 @@ fn in_namespace(test: &str) -> bool {
     rerun(test, &NAMESPACE)
 }
 
-/// A FUSE file system over a folder that never answers, as a network mount that stopped
-/// answering: a call under it blocks until the mount is dropped, which fails it with `ENOTCONN`.
+/// Never answers, as a network mount that stopped: a call under it blocks until the mount is
+/// dropped, which fails it with `ENOTCONN`.
 struct StoppedMount {
     dir: std::ffi::CString,
     device: Option<std::fs::File>,
 }
 
 impl StoppedMount {
-    /// Mounts over `dir`, in the child of [`in_namespace`]; None, [`skipped`], where the host
-    /// allows no FUSE mount.
+    /// None where the host allows no FUSE mount.
     fn over(dir: &Path) -> Option<StoppedMount> {
         use std::os::fd::AsRawFd;
         use std::os::unix::ffi::OsStrExt;
@@ -296,7 +287,6 @@ impl Drop for StoppedMount {
     }
 }
 
-/// Neither the open, nor its box, nor its Cancel touches the file on the loop.
 #[test]
 fn an_open_on_a_stopped_mount_never_holds_the_window() {
     if !in_namespace("opening::tests::an_open_on_a_stopped_mount_never_holds_the_window") {

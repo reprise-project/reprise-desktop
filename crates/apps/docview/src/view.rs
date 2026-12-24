@@ -1,10 +1,9 @@
-//! What the page column asks the renderer for and keeps: the zoom and its limits, the part of a
-//! page drawn for a view, and the cache of drawn pictures, bounded in bytes.
+//! The page column's zoom, the part of a page drawn for a view, and the cache of drawn pictures.
 //!
-//! A page whose picture at the zoom stays under [`WHOLE`] pixels is drawn whole, so scrolling
-//! over it asks nothing more. A larger one is drawn in bands: the part in view and half a view
-//! round it, its edges snapped to [`SNAP`] px so a small scroll stays inside the last band. The
-//! pages in view share three quarters of the cache, so a band past its share loses its margins.
+//! A page whose picture stays under [`WHOLE`] pixels is drawn whole, so scrolling over it asks
+//! nothing more. A larger one is drawn in bands: the part in view and half a view round it, its
+//! edges snapped to [`SNAP`] px so a small scroll stays inside the last band. The pages in view
+//! share three quarters of the cache, so a band past its share loses its margins.
 
 use reprisekit::controls::imageview;
 use reprisekit::raster::Canvas;
@@ -17,12 +16,10 @@ pub const POINT: f64 = 96.0 / 72.0;
 pub const WHOLE: u64 = 16 << 20;
 /// What a band's edges snap to, px.
 pub const SNAP: u32 = 512;
-/// The most bytes of pictures kept.
 pub const CACHE_BYTES: usize = 256 << 20;
 /// The tallest the column may be at a zoom, device px.
 const COLUMN_MAX: f64 = (1u64 << 30) as f64;
 
-/// How the zoom follows the window.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Zoom {
@@ -48,12 +45,10 @@ pub fn max_ratio(sizes: &[(f32, f32)], column_h: f64, d: f64) -> f64 {
         .min(top)
 }
 
-/// `ratio` held between the image viewer's first step and [`max_ratio`].
 pub fn held(ratio: f64, max: f64) -> f64 {
     ratio.clamp(imageview::ZOOMS[0], max.max(imageview::ZOOMS[0]))
 }
 
-/// The next zoom step in (`up`) or out from `ratio`, held under `max`.
 pub fn step(ratio: f64, up: bool, max: f64) -> f64 {
     held(imageview::step(ratio, up), max)
 }
@@ -104,7 +99,6 @@ pub fn piece(
     [r[0], r[1], r[2], r[3].min(rows)]
 }
 
-/// Whether `outer` holds all of `inner`.
 pub fn holds(outer: [u32; 4], inner: [u32; 4]) -> bool {
     let end = |r: [u32; 4]| {
         (
@@ -116,7 +110,6 @@ pub fn holds(outer: [u32; 4], inner: [u32; 4]) -> bool {
     outer[0] <= inner[0] && outer[1] <= inner[1] && oe.0 >= ie.0 && oe.1 >= ie.1
 }
 
-/// A scale-1 canvas of `size` px holding the renderer's `pixels`.
 pub fn canvas(size: (u32, u32), pixels: Vec<u32>) -> Canvas {
     let mut c = Canvas::new(0, 0);
     (c.width, c.height, c.pixels) = (size.0, size.1, pixels);
@@ -183,7 +176,6 @@ impl Cache {
         self.bytes = 0;
     }
 
-    /// The piece of `page` at `scale` that holds `need`, marked as used.
     pub fn find(&mut self, page: u32, scale: f32, need: [u32; 4]) -> Option<&Piece> {
         self.clock += 1;
         let clock = self.clock;
@@ -214,8 +206,7 @@ impl Cache {
             .map(|(_, p)| p)
     }
 
-    /// Keeps `p` as the most recently used, then drops the least recently used past the cap;
-    /// `p` itself stays even when it alone passes it.
+    /// `p` itself stays even when it alone passes the cap.
     pub fn insert(&mut self, mut p: Piece) {
         self.clock += 1;
         p.used = self.clock;

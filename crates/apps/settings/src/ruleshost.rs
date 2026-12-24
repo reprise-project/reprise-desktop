@@ -1,5 +1,4 @@
-//! The Window Rules page's buttons and its rule dialog. The dialog offers the open windows' app
-//! ids, asked of the compositor off the loop each time it opens.
+//! The Window Rules page's buttons and its rule dialog.
 
 use crate::registry::Page;
 use crate::windowrules::Rule;
@@ -33,14 +32,13 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// The list's pick moved: the buttons follow it.
     pub(crate) fn rules_picked(&mut self) -> Reply {
         let page = &mut self.sheet.pages[Page::WindowRules.index()];
         rulespage::fill(page, &self.want.window_rules, None);
         Reply::redraw()
     }
 
-    /// Open the dialog on rule `row`, or for a new rule when `None`.
+    /// `None` for a new rule.
     fn open_rule(&mut self, row: Option<usize>) -> Reply {
         let rule = row.and_then(|i| self.want.window_rules.get(i));
         if row.is_some() && rule.is_none() {
@@ -65,7 +63,6 @@ impl SettingsApp {
         Reply::redraw_all()
     }
 
-    /// The compositor listed the open windows; the dialog offers each with a task button.
     pub(crate) fn open_windows_done(&mut self) -> bool {
         let Some(rx) = &self.open_windows else {
             return false;
@@ -137,9 +134,8 @@ impl SettingsApp {
     }
 }
 
-/// Where `was`, the rule the dialog opened on at row `i`, is in `rules` now that the file may have
-/// moved it: row `i` when it still holds it, else the first row equal to it. `None` when it went:
-/// an edited dialog's rule joins the list as a new one, an unedited one is dropped.
+/// Where `was`, the rule at row `i` when the dialog opened, is now that the file may have moved it.
+/// `None` when it went: an edited rule joins the list as a new one, an unedited one is dropped.
 fn edited_row(rules: &[Rule], i: usize, was: &Rule) -> Option<usize> {
     match rules.get(i) {
         Some(r) if r == was => Some(i),

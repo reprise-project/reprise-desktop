@@ -1,7 +1,6 @@
-//! The systemd user manager on the session bus. [`watch`] starts two threads: one runs the
-//! window's commands and reads the timers after each, the other follows the manager's signals and
-//! asks for a read when a shown timer or its unit changes, a unit file is enabled or disabled, or
-//! the manager reloads. The window never waits on the bus.
+//! The systemd user manager on the session bus. [`watch`] starts two threads: one runs the window's
+//! commands and reads the timers after each, the other asks for a read when the manager signals a
+//! change. The window never waits on the bus.
 
 use crate::model::{self, Run, Task};
 use crate::output::Source;
@@ -28,7 +27,6 @@ pub const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const TIMER: &str = "org.freedesktop.systemd1.Timer";
 const SERVICE: &str = "org.freedesktop.systemd1.Service";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-/// Every unit's object lies under this path.
 const UNITS: &str = "/org/freedesktop/systemd1/unit";
 
 /// How long a read waits after a change, so one read takes in the burst a start or stop sends.
@@ -40,57 +38,48 @@ const TURN: Duration = Duration::from_secs(2);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cmd {
     Refresh,
-    /// Start the unit a timer runs, `backup.service`.
+    /// The service, `backup.service`.
     Run(String),
-    /// Stop that unit.
+    /// The service too.
     Stop(String),
-    /// Read these lines from the journal ([`crate::output::journal`]).
     Output(Source),
-    /// Write `task`'s unit files ([`units::write`]), reload, and enable and start its timer.
     /// `taken` are the timers shown, whose names the new one keeps clear of.
     Create {
         task: NewTask,
         taken: Vec<String>,
     },
-    /// Rewrite the pair of a timer New Task wrote with `task` ([`edit`]); the unit names stay. `was` is the task the files held when Edit opened them.
+    /// The unit names stay. `was` is the task the files held when Edit opened them.
     Edit {
         timer: String,
         was: NewTask,
         task: NewTask,
     },
-    /// Disable and stop a timer New Task wrote and its service, remove both files and reload.
+    /// The timer, `backup.timer`; its service goes with it.
     Delete(String),
-    /// Enable and start a timer (`on`), or disable and stop it. `file_state` is its
-    /// `UnitFileState`: only an enabled or disabled file is changed, a static or transient timer
-    /// is only started or stopped.
+    /// `file_state` is its `UnitFileState`: a static or transient timer is only started or stopped.
     Turn {
         timer: String,
         file_state: String,
         on: bool,
     },
-    /// The window is gone: end once the commands before this one are done.
     End,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Update {
-    /// The timers by name, or why the manager could not list them.
     Tasks(Result<Vec<Task>, String>),
-    /// The last run of this timer's service, which the manager forgot, None when there is no trace
-    /// of one ([`crate::runs::recall`]).
+    /// By timer; None when there is no trace of a run ([`crate::runs::recall`]).
     LastRun(String, Option<Run>),
-    /// The manager refused a command; its message.
     Refused(Cmd, String),
-    /// Edit wrote this timer's files, but the manager did not load them; its message.
+    /// Edit wrote this timer's files, but the manager did not load them.
     Unloaded(String, String),
-    /// Those journal lines, or why they could not be read.
     Output(Source, Result<String, String>),
     /// New Task made this timer.
     Created(String),
 }
 
-/// The window's end of the threads. Dropped, it waits for the commands sent, so a window closed
-/// right after OK leaves no edit half done.
+/// Dropped, it waits for the commands sent, so a window closed right after OK leaves no edit half
+/// done.
 pub struct Bus {
     pub cmds: Sender<Cmd>,
     pub updates: Receiver<Update>,
@@ -106,7 +95,6 @@ impl Drop for Bus {
     }
 }
 
-/// Starts the threads and the first read.
 pub fn watch(waker: repriseapp::Waker) -> Bus {
     let (cmds, rx) = channel();
     let (post, updates) = Poster::channel(waker);
@@ -133,9 +121,8 @@ pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle
         .ok()
 }
 
-/// Runs commands as they come, the queued ones together, then reads the timers. Before the first
-/// read and before any command it finishes the edits left on hold ([`free_held`]); not before
-/// every read, as the reload in it asks for the next one.
+/// Edits left on hold are finished ([`free_held`]) before the first read and any command; not
+/// before every read, as the reload in it asks for the next one.
 fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<String>>>) {
     let mut first_read = true;
     let mut asked_runs = HashSet::new();
@@ -225,7 +212,6 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
     }
 }
 
-/// An error as the user reads it: the manager's message, or the error itself.
 fn told(e: &zbus::Error) -> String {
     reprisebus::error::message(e).map_or_else(|| e.to_string(), String::from)
 }
@@ -269,8 +255,7 @@ async fn load(conn: &Connection, name: &str) -> zbus::Result<OwnedObjectPath> {
     call(conn, "LoadUnit", &(name,)).await?.body().deserialize()
 }
 
-/// The folders of the manager's own search path, which can differ from this program's
-/// `$XDG_CONFIG_HOME`.
+/// From the manager's own search path, which can differ from this program's `$XDG_CONFIG_HOME`.
 async fn unit_dir(conn: &Connection) -> Option<units::Folders> {
     let reply = conn
         .call_method(
@@ -302,7 +287,7 @@ type Listed = (
     OwnedObjectPath,
 );
 
-/// The timers the manager has loaded and those with a unit file, templates left out.
+/// Loaded timers and those with a unit file, templates left out.
 async fn timer_names(conn: &Connection) -> zbus::Result<BTreeSet<String>> {
     let (states, patterns): (&[&str], &[&str]) = (&[], &["*.timer"]);
     let loaded: Vec<Listed> = call(conn, "ListUnitsByPatterns", &(states, patterns))
@@ -323,9 +308,8 @@ async fn timer_names(conn: &Connection) -> zbus::Result<BTreeSet<String>> {
     Ok(names)
 }
 
-/// Every loaded timer, sorted by name, and the object paths of the timers and their units.
-/// `now` is [`clocks`], `dir` the own folder of [`unit_dir`]. A timer that does not read is
-/// left out.
+/// By name, with the object paths of the timers and their units. `now` is [`clocks`], `dir` the own
+/// folder of [`unit_dir`]. A timer that does not read is left out.
 pub async fn read(
     conn: &Connection,
     now: (u64, u64),
@@ -348,7 +332,7 @@ pub async fn read(
     Ok((tasks, paths))
 }
 
-/// Timer `name` and the paths of it and its unit; None when its file is missing or masked.
+/// None when its file is missing or masked.
 async fn task(
     conn: &Connection,
     name: &str,
@@ -429,8 +413,7 @@ async fn task(
     Ok(Some((t, path, service_path)))
 }
 
-/// A timer's `ActiveState`, "activating" while its start is queued: a task that makes up missed
-/// runs waits so for the desktop, and only the queued job tells it from a disabled one.
+/// "activating" while its start is queued: a task that makes up missed runs waits for the desktop.
 fn timer_state(unit: &Props) -> String {
     let state = prop::<String>(unit, "ActiveState").unwrap_or_default();
     let queued = prop::<(u32, OwnedObjectPath)>(unit, "Job").is_some_and(|(id, _)| id != 0);
@@ -443,7 +426,7 @@ fn timer_state(unit: &Props) -> String {
 /// One `ExecStart` entry: path, argv, ignore failure, start and exit times, pid, code, status.
 type Exec = (String, Vec<String>, bool, u64, u64, u64, u64, u32, i32, i32);
 
-/// The service's `ExecStart` command lines, an argument holding a space in quotes.
+/// An argument holding a space is quoted.
 fn command(exec: &Props) -> String {
     let lines = prop::<Vec<Exec>>(exec, "ExecStart").unwrap_or_default();
     let quote = |a: &String| match a.contains(char::is_whitespace) || a.is_empty() {
@@ -457,8 +440,8 @@ fn command(exec: &Props) -> String {
         .join("\n")
 }
 
-/// Runs `cmd` as `systemctl --user start`, `stop`, `enable --now` or `disable --now` would. Run
-/// Now on a service that is not running forgets its runs this boot ([`forget_runs`]), so it runs.
+/// Run Now on a service that is not running forgets its runs this boot ([`forget_runs`]), so it
+/// runs.
 pub async fn act(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
     match cmd {
         Cmd::Refresh
@@ -498,9 +481,8 @@ pub async fn act(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
     Ok(())
 }
 
-/// Writes `task` in the own folder of `folders` ([`unit_dir`]), enables it, reloads and starts
-/// its timer, as `systemctl --user enable` and `daemon-reload` and `start` would; returns the
-/// timer. A step that fails after the files are written takes them away again.
+/// Writes, enables and starts `task`, and returns its timer. A step that fails after the files are
+/// written takes them away again.
 async fn create(
     conn: &Connection,
     folders: Option<&units::Folders>,
@@ -542,8 +524,7 @@ async fn create(
     }
 }
 
-/// Refuses `name` when a task other than timer `own`'s has it now: another window or a hand-made
-/// unit may have taken it since the list the box checks was read.
+/// Another window or a hand-made unit may have taken it since the list the box checks was read.
 async fn check_name(conn: &Connection, name: &str, own: &str) -> zbus::Result<()> {
     let (tasks, _) = read(conn, clocks(), None).await?;
     let mut others = tasks.iter().filter(|t| t.timer != own);
@@ -553,8 +534,7 @@ async fn check_name(conn: &Connection, name: &str, own: &str) -> zbus::Result<()
     }
 }
 
-/// The pair of timer `timer` in `dir` is ours ([`units::ours`]) by the manager's current
-/// `FragmentPath`.
+/// Fails unless the pair is ours ([`units::ours`]) by the manager's current `FragmentPath`.
 async fn check_ours(conn: &Connection, dir: &Path, timer: &str) -> zbus::Result<()> {
     let not_ours = || failed("Scheduled Tasks did not make this task");
     if !timer.strip_suffix(".timer").is_some_and(units::is_our_stem) {
@@ -568,7 +548,6 @@ async fn check_ours(conn: &Connection, dir: &Path, timer: &str) -> zbus::Result<
     }
 }
 
-/// What [`edit`] did once it wrote the files.
 #[derive(Debug, PartialEq, Eq)]
 enum Edited {
     Done,
@@ -576,14 +555,12 @@ enum Edited {
     Unloaded(String),
 }
 
-/// Rewrites the pair of timer `timer` in the own folder of `folders` with `task`, when the pair is
-/// ours and still holds `was`, so a change made by hand while the box was open is never lost. An
-/// error leaves the task as it was.
+/// Rewrites the pair of `timer` with `task`, when it is ours and still holds `was`, so a change
+/// made by hand while the box was open is never lost. An error leaves the task as it was.
 ///
-/// The manager counts a schedule from the timer's last run, or else from when it last started, and
-/// runs at once what fell between that and now. So a started timer that gets another schedule
-/// starts anew under a [`units::Hold`] ([`renew`]). So does one that is to make up missed runs, as
-/// only its start makes the stamp file they are counted from. Any other needs a reload only.
+/// The manager counts a schedule from the timer's last run or start and runs at once what fell
+/// between that and now. So a started timer that gets another schedule, or is to make up missed
+/// runs, starts anew under a [`units::Hold`] ([`renew`]). Any other needs a reload only.
 async fn edit(
     conn: &Connection,
     folders: Option<&units::Folders>,
@@ -644,12 +621,11 @@ fn hold(
     Ok(hold)
 }
 
-/// Has the manager take the files of timer `timer`, whose `hold` is on, and start the timer with
-/// no memory of its earlier runs and starts. It forgets those only by unloading the unit, which
-/// must be stopped and wanted by nothing, and by dropping its stamp file, which it does for the
-/// files it has loaded: the old ones may have a stamp the new ones do not, and the other way
-/// round. Whatever step this stops at, the hold's file stays for
-/// [`free_held`] to do it again, or goes with the mask and the user's runtime folder.
+/// Has the manager take the files of `timer`, whose `hold` is on, and start it with no memory of
+/// its earlier runs. The manager forgets those only by unloading the unit, stopped and wanted by
+/// nothing, and by dropping its stamp file, which it does for the files it has loaded: the old ones
+/// may have a stamp the new ones do not, and the other way round. After a cut, [`free_held`] does
+/// it again, or the hold goes with the user's runtime folder.
 async fn renew(conn: &Connection, hold: units::Hold, timer: &str) -> zbus::Result<()> {
     let io = |r: std::io::Result<()>| r.map_err(|e| failed(&e.to_string()));
     call(conn, "StopUnit", &(timer, "replace")).await?;
@@ -688,8 +664,7 @@ async fn settled(
     Ok(())
 }
 
-/// Finishes each edit that was cut short with its timer on hold, by the files as they are. An
-/// edit under way in another window is left alone.
+/// An edit under way in another window is left alone.
 async fn free_held(conn: &Connection, folders: &units::Folders) {
     for timer in folders.runtime().map(units::held).unwrap_or_default() {
         let schedule = units::schedule(&folders.own, &timer);
@@ -711,10 +686,8 @@ async fn started(conn: &Connection, timer: &str) -> zbus::Result<bool> {
     Ok(model::is_on(&timer_state(&unit(conn, timer).await?)))
 }
 
-/// Disables and stops timer `timer` and stops its service, removes their files and reloads,
-/// when the pair is ours ([`units::ours`]) by the manager's current `FragmentPath`; anything else
-/// is refused untouched. The service goes first, so a Delete that stops between the two can be done
-/// again.
+/// Refuses a pair that is not ours ([`units::ours`]) by the manager's current `FragmentPath`. The
+/// service goes first, so a Delete that stops between the two can be done again.
 async fn delete(
     conn: &Connection,
     folders: Option<&units::Folders>,
@@ -739,9 +712,8 @@ async fn delete(
     Ok(())
 }
 
-/// Removes the stamps of at-startup task `service` ([`units::forget_runs`]) from the folder its
-/// loaded unit's `ConditionPathExists` names, so this window and the stamping run agree on it.
-/// With `idle`, a running service keeps them, as its run already stamped this boot.
+/// The folder comes from the loaded unit's `ConditionPathExists`, so this window and the stamping
+/// run agree on it. With `idle`, a running service keeps its stamps: its run counts this boot.
 async fn forget_runs(conn: &Connection, service: &str, idle: bool) {
     let Some(stem) = service
         .strip_suffix(".service")
@@ -778,9 +750,9 @@ async fn forget_runs(conn: &Connection, service: &str, idle: bool) {
     }
 }
 
-/// Has the manager drop the stamp file of stopped timer `timer`, so its next start runs nothing at
-/// once: a time that passed before the task was made or changed, or while it was disabled, is not
-/// missed. The manager refuses a timer with no `Persistent=`, which has no stamp.
+/// Drops stopped timer `timer`'s stamp file, so its next start runs nothing at once: a time passed
+/// before the task was made or changed, or while it was disabled, is not missed. The manager
+/// refuses a timer with no `Persistent=`, which has no stamp.
 async fn forget_missed(conn: &Connection, timer: &str) {
     if let Err(e) = call(conn, "CleanUnit", &(timer, &["state"][..])).await {
         log::info!("{timer}: no stamp dropped: {}", told(&e));
@@ -791,13 +763,11 @@ fn no_folder() -> zbus::Error {
     failed("the user manager lists no folder for your own unit files")
 }
 
-/// An error of this program's own, read as `why` by [`told`].
 fn failed(why: &str) -> zbus::Error {
     zbus::Error::FDO(Box::new(zbus::fdo::Error::Failed(why.into())))
 }
 
-/// Asks `tx` for a read on every change the manager signals, connecting again after the bus or
-/// the manager goes; ends once the window is gone.
+/// Connects again after the bus or the manager goes; ends once the window is gone.
 fn follow_changes(tx: Sender<Cmd>, shown: Arc<Mutex<HashSet<String>>>) {
     let mut pause = Duration::ZERO;
     loop {
@@ -839,8 +809,7 @@ fn rules() -> Vec<zbus::OwnedMatchRule> {
         .collect()
 }
 
-/// Sends a [`Cmd::Refresh`] for each change [`relevant`] lets through until the manager leaves
-/// or the stream ends; true once the receiver is gone.
+/// True once the receiver is gone.
 async fn changes(conn: &Connection, tx: &Sender<Cmd>, shown: &Mutex<HashSet<String>>) -> bool {
     let mut signals = reprisebus::signals(conn, DEST, rules()).await;
     // The manager sends unit signals only while some client is subscribed.
@@ -862,8 +831,6 @@ async fn changes(conn: &Connection, tx: &Sender<Cmd>, shown: &Mutex<HashSet<Stri
     false
 }
 
-/// Whether a signal changes what the window shows: any timer's properties, those of a unit a
-/// shown timer runs, a unit file enabled or disabled, or the end of a reload.
 fn relevant(m: &Message, shown: &HashSet<String>) -> bool {
     let hdr = m.header();
     let path = hdr.path().map(|p| p.as_str()).unwrap_or_default();

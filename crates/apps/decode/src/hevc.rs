@@ -1,9 +1,6 @@
 //! A HEIC's first picture through libde265, an optional library loaded as the program starts
-//! ([`load`]): nothing links it, and without it a HEIC is [`Refused::NoDecoder`].
-//!
-//! The container, the colour and the limits are [`crate::avif`]'s. libde265 decodes on the calling
-//! thread, since no worker is started. Its heap is C++'s and passes [`crate::heapcap`] by, so only
-//! the address space limit holds it. The deadline is checked between its calls.
+//! ([`load`]): without it a HEIC is [`Refused::NoDecoder`]. Its heap is C++'s and passes
+//! [`crate::heapcap`] by, so only the address space limit holds it.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::NonNull;
@@ -42,7 +39,7 @@ struct Api {
 
 static API: OnceLock<Api> = OnceLock::new();
 
-/// Load libde265 for the process, before it is confined.
+/// Call before the process is confined, which can open no file.
 pub fn load() -> Result<(), String> {
     if API.get().is_some() {
         return Ok(());
@@ -100,7 +97,6 @@ fn last_error() -> String {
     }
 }
 
-/// The first picture of HEIC `bytes`, limited as [`crate::avif::first_frame`].
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, Refused> {
     first_frame_by(Codec::Hevc, Hevc::open, bytes, pixel_bytes, time_limit)
 }
@@ -192,8 +188,7 @@ impl Decoder for Hevc {
     }
 }
 
-/// An `hvcC`'s parameter sets, and how many bytes the length before each NAL unit of the picture
-/// takes.
+/// Also how many bytes the length before each NAL unit of the picture takes.
 fn parameter_sets(hvcc: &[u8]) -> Option<(Vec<&[u8]>, usize)> {
     let length_size = usize::from(hvcc.get(21)? & 3) + 1;
     let arrays = *hvcc.get(22)?;
@@ -228,8 +223,7 @@ struct Image<'d> {
 }
 
 impl<'d> Image<'d> {
-    /// `raw` when its planes are as large as its format says: a sample depth of its own for
-    /// chroma is not read.
+    /// Broken when a plane is smaller than its format says, or chroma has a depth of its own.
     fn of(api: &Api, raw: NonNull<RawImage>, most_pixels: u32) -> Result<Image<'d>, Refused> {
         let raw = raw.as_ptr().cast_const();
         // SAFETY: `raw` is a live picture, as in the calls below, where `c` is one of its planes.

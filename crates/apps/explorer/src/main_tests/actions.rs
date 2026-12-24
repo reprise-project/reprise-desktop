@@ -629,8 +629,6 @@ fn renaming_several_items_numbers_from_the_first_name_without_its_extension() {
     );
 }
 
-/// Search results list several folders: renaming a hit to a name another folder's hit wears is
-/// no clash, inline or in the Rename dialog.
 #[test]
 fn a_row_picked_in_the_rename_preview_stays_picked() {
     use reprisekit::controls::batchrename::{FIND, PREVIEW, WITH};
@@ -946,8 +944,6 @@ fn terminal_token_in(folder: &Path) -> String {
     std::fs::read_to_string(&marker).expect("read")
 }
 
-/// Open in Terminal asks for a token and starts the config's terminal on its own in the folder
-/// picked or shown once it is in, handed that token; one that came tokenless hands none.
 #[test]
 fn open_in_terminal_starts_the_terminal_in_the_folder_with_its_token() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1012,8 +1008,6 @@ fn a_terminal_that_cannot_start_shows_why() {
     }
 }
 
-/// A window closed while Open in Terminal waits for its token, or while the terminal is still
-/// starting, quits only once the terminal has started.
 #[test]
 fn closing_waits_for_a_pending_terminal_to_start() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1056,7 +1050,6 @@ fn a_file_dialog_shows_the_pins_explorer_reads() {
     assert_eq!(dlg.places().last().map(|p| p.label.as_str()), Some("Work"));
 }
 
-/// The tree folder menu's rows take the node's folder, not the file selected in the view.
 #[test]
 fn the_tree_folder_menus_rows_take_the_node() {
     use reprisefs::itemmenu::Verb;
@@ -1129,8 +1122,6 @@ fn the_tree_folder_menus_rows_take_the_node() {
     assert_eq!(made.len(), 1, "one shortcut to Reports beside it: {made:?}");
 }
 
-/// The tree folder menu opens a terminal in the node's folder, and sorts the photos of one in
-/// Pictures, which only such a one offers.
 #[test]
 fn the_tree_folder_menu_opens_a_terminal_and_sorts_photos() {
     use crate::dialogs::Dialog;
@@ -1165,7 +1156,6 @@ fn the_tree_folder_menu_opens_a_terminal_and_sorts_photos() {
     assert!(matches!(ex.dialog(), Some(Dialog::SortPhotos(s)) if s.dir == sub));
 }
 
-/// F5 looks for the pinned folders again: a pinned folder made since shows as there.
 #[test]
 fn f5_finds_a_pinned_folder_made_since() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1192,8 +1182,6 @@ fn f5_finds_a_pinned_folder_made_since() {
     assert!(present(&ex));
 }
 
-/// The tree folder menu opens while its reads are held, and its Compress to row comes once the
-/// zip's name is read.
 #[test]
 fn the_tree_folder_menu_opens_at_once_and_names_its_zip_once_read() {
     use reprisefs::itemmenu::Verb;
@@ -1224,8 +1212,6 @@ fn the_tree_folder_menu_opens_at_once_and_names_its_zip_once_read() {
     crate::tests::wake_until(&mut ex, &mut ctx, compress);
 }
 
-/// The Folders tree's Delete reads where the folder would go on a listing thread, as the list's
-/// Delete does: on a mount that stopped answering it gives up with a box, and the window answers.
 #[test]
 fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     use crate::dialogs::Dialog;
@@ -1269,8 +1255,7 @@ fn a_folders_node_delete_on_a_mount_that_stopped_answering_gives_up() {
     );
 }
 
-/// The tree menu takes a node's mount point from its parent's read, never from the folder, which
-/// may sit on a mount that never answers: a mount point has no folder rows and F2 opens no box.
+/// The folder itself may sit on a mount that never answers.
 #[test]
 fn the_tree_menu_takes_a_mount_point_from_the_nodes_read() {
     use crate::foldertree::{self, Own};
@@ -1371,8 +1356,6 @@ fn the_tree_menu_keeps_its_node_and_open_submenu_as_its_reads_land() {
     );
 }
 
-/// A tree menu row acts on the node the menu opened on, after a refill moved the selection to its
-/// parent too.
 #[test]
 fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
     use reprisefs::itemmenu::Verb;
@@ -1410,8 +1393,6 @@ fn a_tree_menu_row_acts_on_its_node_once_the_selection_moved_to_its_parent() {
     assert_eq!(marks, [sub], "Reports is pinned, not its parent");
 }
 
-/// The Recycle Bin node's Properties opens the bin's sheet after a refill moved the selection to
-/// a folder, never that folder's.
 #[test]
 fn the_bin_nodes_properties_open_the_bins_sheet_once_the_selection_moved() {
     let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
@@ -1430,8 +1411,6 @@ fn the_bin_nodes_properties_open_the_bins_sheet_once_the_selection_moved() {
     assert!(ex.props.is_none(), "the folder's sheet stays shut");
 }
 
-/// Documents, Home and a plain folder's nodes pin from the tree menu; Computer and the Recycle
-/// Bin are not folders and have no pin row.
 #[test]
 fn the_tree_menu_pins_and_unpins_a_nodes_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -1513,8 +1492,6 @@ fn wait_threads_gone(meter: &Arc<reprisefs::progress::Meter>, held: usize) {
     }
 }
 
-/// Cancel pressed after an archive failed and before the failure was read: the failure and the
-/// job's end arrive together, and the job ends instead of asking Skip, Retry or Cancel.
 #[test]
 fn an_archive_failure_read_with_the_end_of_its_cancelled_job_ends_it() {
     let dir = tempfile::tempdir().expect("a temp dir");

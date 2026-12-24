@@ -1,15 +1,16 @@
-//! Sounds and Audio Devices: the Reprise volume control.
+//! Sounds and Audio Devices: the tray speaker, the volume popup and the properties sheet in one
+//! process; Volume Control is reprise-volume. `--tray` starts with the sheet hidden, closing the
+//! sheet hides it again, and only Exit in the tray menu quits.
 //!
-//! One process: a tray speaker that follows the default sink, the volume popup a click on it opens, and the properties sheet Adjust Audio Properties opens. A double click, Open Volume Control and the sheet's Volume... buttons start reprise-volume, the mixer window. `--tray` starts with the sheet hidden (what the autostart entry uses); closing the sheet hides it again, only Exit in the tray menu quits.
-//!
-//! Each unmuted, enabled device row meters its device through a recorder only while the sheet is shown, not suspended, on its Audio page; hiding, suspending, another page or the device leaving stops it.
+//! The sheet's rows meter their devices only while the sheet shows on its Audio page, as each meter
+//! is a running recorder.
 
-/// The icon size of the sheet's program list rows at the forms' text size.
+/// At the forms' text size.
 fn list_icon_px(ctx: &Ctx) -> i32 {
     reprisekit::controls::listbox::icon_px(&ctx.forms().controls())
 }
 
-/// The icon size of the sheet's device rows at the forms' text size.
+/// At the forms' text size.
 fn device_icon_px(ctx: &Ctx) -> i32 {
     reprisekit::controls::listbox::tall_icon_px(&ctx.forms().controls())
 }
@@ -53,12 +54,9 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 
 const VOLUME_CONTROL: &str = "reprise-volume";
-/// What the popup's settings link starts.
 const SOUND_SETTINGS: [&str; 3] = ["reprise-settings", "--page", "sound"];
 const FLYOUT_WIN: WinId = WinId::named("flyout");
-/// Master's icon in the popup, as the Volume Control window shows it.
 const SPEAKER: &str = "audio-volume-high";
-/// The device rows' meters redraw at most this often.
 const METER_FRAME: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
@@ -67,27 +65,26 @@ struct Sound {
     msgs: Option<std::sync::mpsc::Receiver<reprisetray::Msg>>,
     snapshots: Option<pipewire::Watch>,
     snapshot: pipewire::Snapshot,
-    /// What the tray item last showed: icon name, tip, mute and [`Sound::speaker_missing`].
+    /// Icon name, tip, mute and [`Sound::speaker_missing`].
     tray_state: Option<(Option<&'static str>, String, bool, bool)>,
     /// The icon theme has no [`tray::NO_DEVICE_BASE`], so the no-device icon is Reprise's speaker.
     speaker_missing: bool,
-    /// A snapshot has arrived; until then the tray keeps its start state.
+    /// Until a snapshot arrives the tray keeps its start state.
     snapped: bool,
     no_device: tray::NoDeviceHold,
-    /// Built on first use: `Sheet::new` needs the icon cache, which does
-    /// not exist until `repriseapp::run` has a `Ctx`.
+    /// Built on first use: `Sheet::new` needs the icon cache, which exists only once there is a
+    /// `Ctx`.
     sheet: Option<sheet::Sheet>,
-    /// The sheet was built before an event gave us a `&mut Ctx` to read
-    /// the icons from, so it is drawing Reprise's own and wants rebuilding.
+    /// Built before an event gave a `&mut Ctx` to read icons from, so it draws Reprise's own and
+    /// wants rebuilding.
     iconless: bool,
     hidden: bool,
-    /// `--tray` was given: the sheet starts hidden and the tray item is
-    /// the only way to it, so a tray that will not start is fatal.
+    /// `--tray` was given: the tray item is the only way to the sheet, so a tray that will not
+    /// start is fatal.
     tray_only: bool,
     error: NoticeBox,
-    /// The renderer and forms theme the box and window are sized with:
-    /// `children` and `initial_size` have no `Ctx`, so they are kept from
-    /// `start` and the last event.
+    /// `children` and `initial_size` have no `Ctx`, so these are kept from `start` and the last
+    /// event.
     dialog_text: Option<Rc<TextRenderer>>,
     forms: Theme,
     /// The client size last asked for the main window.
@@ -98,33 +95,27 @@ struct Sound {
     waker: Option<repriseapp::Waker>,
     flyout: Option<Open>,
     app_icons: appicons::Resolver,
-    /// The icons of the programs playing now, by `App::key`: the sheet's
-    /// list and the popup's columns both show them.
+    /// By `App::key`.
     icons: BTreeMap<String, appicons::AppIcon>,
-    /// Master's icon in the popup.
     speaker: Option<Canvas>,
-    /// The last volume the tray wheel or the popup wrote per node. The
-    /// snapshot lags a write, so while it settles this stands in for the
-    /// snapshot's own volume, and a wheel burst or key repeat on either
-    /// path counts on from it.
+    /// The last volume the tray wheel or the popup wrote per node. The snapshot lags a write, so
+    /// this stands in for its volume meanwhile, and a wheel burst or key repeat counts on from it.
     recent: pipewire::Recent<u32, f64>,
     players: Option<reprisebus::mpris::Watch>,
     playing: mpris::Pick,
-    /// `[sounds] allow_boost`, reread when the config file changes.
+    /// Reread when the config file changes.
     boost: bool,
-    /// `[sounds] on_connect`, reread with `boost`.
     on_connect: OnConnect,
     arrivals: connect::Arrivals,
     config: Option<repriseconf::ConfigWatch>,
-    /// The recorders behind the device rows' meters; `None` before the event loop starts.
+    /// `None` before the event loop starts.
     meters: Option<Meters>,
     /// A recorder woke the loop: [`Sound::wake`] leaves its redraws to [`Sound::meter_reply`].
     metered: Arc<AtomicBool>,
     /// The compositor suspended the sheet's window: nothing of it shows.
     suspended: bool,
-    /// When the meters last redrew the sheet.
     meters_drawn: Option<Instant>,
-    /// A device row's meter light at the last draw, device px; 0 before one.
+    /// Device px; 0 before the first draw.
     meter_px: i32,
 }
 
@@ -136,7 +127,6 @@ struct Open {
     tip: Option<(Rest<usize>, bool)>,
     /// The last draw asked for the next frame to move a meter.
     framed: bool,
-    /// The panel the last draw laid out ([`repriseapp::Flyout::panel`]).
     panel: Option<Rect>,
     by_key: bool,
 }
@@ -144,8 +134,8 @@ struct Open {
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
 impl Open {
-    /// The pointer moved to `at` (`None`: it left or pressed): a cut name under it starts a rest
-    /// for its tip. Whether a shown tip went away, and whether one waits on ticks.
+    /// `at` is `None` when the pointer left or pressed. Returns whether a shown tip went away, and
+    /// whether one waits on ticks.
     fn rest(
         &mut self,
         lay: &volumepopup::Layout,
@@ -165,8 +155,7 @@ impl Open {
         (up && !kept, rest.is_some() && !kept)
     }
 
-    /// The tip that is up: the whole name under the pointer now, as a snapshot may have moved
-    /// the columns.
+    /// The whole name under the pointer now, as a snapshot may have moved the columns.
     fn shown_tip(&self, lay: &volumepopup::Layout, ctx: &Ctx) -> Option<ReportedTip> {
         let Some((rest, true)) = self.tip else {
             return None;
@@ -176,7 +165,6 @@ impl Open {
         Some(ReportedTip { text, at: rest.at })
     }
 
-    /// A tick while a tip waits: it comes up once the rest lasted [`TIP_DELAY`].
     fn tick(&mut self) -> Reply {
         match &mut self.tip {
             Some((r, up)) if !*up => {
@@ -199,12 +187,11 @@ fn interval(ctx: &Ctx) -> Duration {
     Duration::from_millis(ctx.theme.metrics.double_click_ms.max(0) as u64)
 }
 
-/// The popup's trackbar positions, on to 150 % with `boost`.
 fn scale(boost: bool) -> pipewire::Scale {
     pipewire::Scale::new(volumepopup::STEPS - 1, boost)
 }
 
-/// The playback nodes louder than 100 %: what turning boost off brings back down.
+/// What turning boost off brings back down.
 fn over_full(snap: &pipewire::Snapshot) -> Vec<u32> {
     let sinks = snap.sinks.iter().map(|d| (d.id, d.volume));
     let streams = snap
@@ -218,8 +205,7 @@ fn over_full(snap: &pipewire::Snapshot) -> Vec<u32> {
         .collect()
 }
 
-/// What a stream is called when nobody named it, in lower case: by a player for all it plays, or by
-/// a sound library.
+/// In lower case: a player's name for all it plays, or a sound library's.
 const UNNAMED: [&str; 5] = [
     "playback",
     "playback stream",
@@ -228,8 +214,6 @@ const UNNAMED: [&str; 5] = [
     "playstream",
 ];
 
-/// How the popup's columns and the sheet's list name `app`: its program, then what it plays, unless
-/// that is [`UNNAMED`].
 fn app_name(app: &pipewire::App) -> String {
     let program = without_version(&app.label);
     let named = |m: &&str| !UNNAMED.contains(&m.to_lowercase().as_str());
@@ -239,7 +223,7 @@ fn app_name(app: &pipewire::App) -> String {
     }
 }
 
-/// `label` without the version at its end: "VLC media player (LibVLC 3.0.24)" is VLC media player.
+/// "VLC media player (LibVLC 3.0.24)" is VLC media player.
 fn without_version(label: &str) -> &str {
     let split = label.strip_suffix(')').and_then(|l| l.rsplit_once(" ("));
     let version = |w: &str| w.starts_with(|c: char| c.is_ascii_digit()) && w.contains('.');
@@ -254,8 +238,7 @@ fn pick(list: &[pipewire::Device], name: Option<&str>) -> Option<usize> {
         .or_else(|| (!list.is_empty()).then_some(0))
 }
 
-/// The popup's view of a snapshot: master is the tray's sink, programs
-/// carry their large icon from `icons` (keyed by `App::key`).
+/// Master is the tray's sink; `icons` is keyed by `App::key`.
 fn mix(
     snap: &pipewire::Snapshot,
     icons: &BTreeMap<String, appicons::AppIcon>,
@@ -294,7 +277,6 @@ fn mix(
     }
 }
 
-/// The popup grows with the text size as the program's forms do.
 fn flyout_layout(f: &Open, ctx: &Ctx) -> volumepopup::Layout {
     volumepopup::layout(
         &f.popup,
@@ -335,9 +317,8 @@ impl Sound {
             mute,
             self.speaker_missing,
         );
-        // `pw-dump -m` reports every property change, most of which move
-        // neither the icon nor the tooltip; re-sending would emit a
-        // NewIcon / NewToolTip the tray then redraws for nothing.
+        // `pw-dump -m` reports every property change; re-sending what did not change would have the
+        // tray redraw for nothing.
         if self.tray_state.as_ref() == Some(&next) {
             return;
         }
@@ -348,7 +329,8 @@ impl Sound {
         self.tray_state = Some(next);
     }
 
-    /// Build the sheet, or rebuild one built without icons; `icons` is None when `draw` beat the first event.
+    /// `icons` is None when `draw` beat the first event; the sheet is then rebuilt once they are
+    /// there.
     fn build(&mut self, icons: Option<sheet::Icons>) -> bool {
         if self.sheet.is_some() && !(self.iconless && icons.is_some()) {
             return false;
@@ -382,9 +364,7 @@ impl Sound {
         ids.iter().find_map(|id| self.recent.get(id))
     }
 
-    /// The mix the popup is built and synced from: the snapshot's, with
-    /// each channel's unsettled write over its volume, and the player's
-    /// track.
+    /// The snapshot's mix with each channel's unsettled write over its volume.
     fn popup_mix(&self) -> volumepopup::Mix {
         let mut m = mix(&self.snapshot, &self.icons, self.boost);
         let track_pos = |v| scale(self.boost).pos(v);
@@ -413,8 +393,7 @@ impl Sound {
         ids
     }
 
-    /// The default sink and the volume a wheel burst of `steps` puts it
-    /// at, 5 % a step, counted from its last write while that settles.
+    /// 5 % a step, counted from the last write while that settles.
     fn wheel_volume(&self, steps: i32) -> Option<(u32, f64)> {
         let d = self.default_sink()?;
         let base = self.recent.get(&d.id).unwrap_or(d.volume);
@@ -424,8 +403,7 @@ impl Sound {
         ))
     }
 
-    /// The node ids a channel's writes go to: the default sink for master,
-    /// every stream of a program.
+    /// The default sink for master, every stream of a program.
     fn nodes(&self, ch: &volumepopup::Channel) -> Vec<u32> {
         match ch {
             volumepopup::Channel::Master => self.default_sink().map(|d| d.id).into_iter().collect(),
@@ -462,7 +440,6 @@ impl Sound {
         }
     }
 
-    /// The nodes the device rows meter: none unless the sheet shows on its Audio page.
     fn meter_targets(&self) -> Vec<pipewire::meters::Target> {
         match &self.sheet {
             Some(s) if !self.hidden && !self.suspended => s.meter_targets(),
@@ -470,8 +447,7 @@ impl Sound {
         }
     }
 
-    /// The nodes the open popup meters, by column key: the default sink's monitor for master,
-    /// one stream for each program in view.
+    /// By column key: the default sink's monitor for master, one stream for each program in view.
     fn popup_targets(&self) -> Vec<(Option<String>, pipewire::meters::Target)> {
         let Some(f) = &self.flyout else {
             return Vec::new();
@@ -491,8 +467,7 @@ impl Sound {
             .collect()
     }
 
-    /// Starts and stops recorders to match the popup's targets `popup` and the sheet's,
-    /// restarting ended ones. The popup's come first, so the recorder cap drops the sheet's.
+    /// The popup's targets come first, so the recorder cap drops the sheet's.
     fn keep_meters(&mut self, popup: &[(Option<String>, pipewire::meters::Target)], now: Instant) {
         let mut targets: Vec<_> = popup.iter().map(|&(_, t)| t).collect();
         for t in self.meter_targets() {
@@ -505,8 +480,7 @@ impl Sound {
         }
     }
 
-    /// Moves the popup's meters on to the levels read now from `targets`; true when what one
-    /// draws changed.
+    /// True when what a meter draws changed.
     fn feed_popup(
         &mut self,
         targets: &[(Option<String>, pipewire::meters::Target)],
@@ -521,8 +495,7 @@ impl Sound {
         })
     }
 
-    /// Hands the sheet the meters' levels, each on a whole pixel of its light; true when a meter
-    /// moved.
+    /// True when a meter moved.
     fn read_levels(&mut self, now: Instant) -> bool {
         let Some(m) = &self.meters else {
             return false;
@@ -535,10 +508,9 @@ impl Sound {
         self.sheet.as_mut().is_some_and(|s| s.set_levels(levels))
     }
 
-    /// After an event on `win`: the recorders follow what the sheet and the popup show, a redraw
-    /// of the sheet takes fresh levels, and a tick redraws moved meters once [`METER_FRAME`]
-    /// passed since their last redraw. The popup reads its levels on every event. The sheet
-    /// ticks while a recorder runs, the popup while a meter is not silent or a recorder waits.
+    /// Runs after each event on `win`. The sheet ticks while a recorder runs and redraws moved
+    /// meters at most every [`METER_FRAME`]; the popup ticks while a meter is not silent or a
+    /// recorder waits.
     fn meter_reply(&mut self, win: WinId, tick: bool, reply: &mut Reply, now: Instant) {
         let popup = self.popup_targets();
         self.keep_meters(&popup, now);
@@ -608,8 +580,8 @@ impl Sound {
         }
     }
 
-    /// Write `changes` through PipeWire's tools and the config file. When a tool cannot run,
-    /// the sheet gets the last snapshot back as its baseline and a box says so.
+    /// When a tool cannot run, the sheet gets the last snapshot back as its baseline and a box says
+    /// so.
     fn apply(&mut self, changes: &[sheet::Change]) -> bool {
         for change in changes {
             if let sheet::Change::Profile(id, index) = *change
@@ -650,7 +622,6 @@ impl Sound {
         true
     }
 
-    /// Set the defaults a device that has just connected takes.
     fn connected(&mut self, now: Instant) {
         let run = self.snapshots.as_ref().map_or(0, pipewire::Watch::run);
         for d in (self.arrivals).update(&self.snapshot, run, self.on_connect, now) {
@@ -709,8 +680,7 @@ impl Sound {
         reply
     }
 
-    /// Every write goes out at once: the popup has no Apply. Master is
-    /// the default sink, a program is each of its streams.
+    /// Every write goes out at once: the popup has no Apply.
     fn flyout_outcome(&mut self, ev: volumepopup::Event) -> Reply {
         use volumepopup::{Dir, Event as E};
         match ev {
@@ -763,8 +733,7 @@ impl Sound {
         }
     }
 
-    /// Reread `[sounds] allow_boost`; turned off, every playback node past 100 % comes back to it.
-    /// Returns whether it changed.
+    /// Turned off, every playback node past 100 % comes back to it. Returns whether it changed.
     fn reread_boost(&mut self) -> bool {
         let was = std::mem::replace(&mut self.boost, repriseconf::current().sounds.allow_boost);
         if was && !self.boost {
@@ -832,16 +801,13 @@ impl Sound {
         if resync {
             let mix = self.popup_mix();
             if let Some(f) = &mut self.flyout {
-                // The wake redraws everything, so the Redraw a thumb that
-                // turned hot or cold asks for needs no reply of its own.
+                // The wake redraws everything, so what this sync asks for needs no reply of its
+                // own.
                 let lay = flyout_layout(f, ctx);
                 f.popup.sync(&lay, &mix);
-                // That sync found the part under the pointer on the layout
-                // from before it. A program that came or went changes the
-                // panel's width and moves every column, so sync again on
-                // the new layout; the second sync changes nothing else.
-                // The strip coming or going moves the panel's top the same
-                // way.
+                // That sync found the part under the pointer on the layout from before it. A
+                // program or the strip that came or went moves the panel, so sync again on the new
+                // layout.
                 let lay = flyout_layout(f, ctx);
                 f.popup.sync(&lay, &mix);
             }
@@ -858,16 +824,14 @@ impl Sound {
             .filter(|_| raised)
             .and_then(|t| t.take_handoff());
         let mut show = false;
-        // A fast wheel burst arrives as several messages in one wake. Each
-        // one recomputing from the same snapshot would move the volume a
-        // single step, so the steps are summed and written once.
+        // A fast wheel burst arrives as several messages in one wake; each recomputed from the same
+        // snapshot would move the volume one step, so the steps are summed.
         let mut steps = 0i32;
         let mut spawn = Vec::new();
         for msg in msgs {
             match msg {
                 tray::TrayMsg::Exit => {
-                    // The process ends here; the pw-dump child should not
-                    // run on until its next write fails.
+                    // The pw-dump child should not run on until its next write fails.
                     if let Some(w) = &self.snapshots {
                         w.stop();
                     }
@@ -897,15 +861,12 @@ impl Sound {
                                     w.wake();
                                 });
                             }
-                            // The popup opens at the hold's end: what it draws with is read
-                            // during the hold.
+                            // Read during the hold, as the popup opens at its end.
                             ctx.text.read_fonts();
                             self.push_app_icons(ctx);
                         }
                     }
                 }
-                // The sheet opens on its Audio page, whichever one it was
-                // last closed on.
                 tray::TrayMsg::Properties => {
                     self.ensure(ctx);
                     if let Some(s) = &mut self.sheet {
@@ -920,9 +881,8 @@ impl Sound {
                 }
             }
         }
-        // `pw-dump` needs a moment to report a write back, so a burst
-        // spread over several wakes would otherwise keep recomputing from
-        // the same stale snapshot and move one step in total.
+        // `pw-dump` reports a write back late, so a burst spread over several wakes counts from the
+        // last write.
         if steps != 0
             && let Some((id, v)) = self.wheel_volume(steps)
         {
@@ -962,7 +922,7 @@ impl Sound {
     }
 }
 
-/// Queue `changes` in order; Err with the program that could not run, at the first such.
+/// Err with the first program that could not run.
 fn write(snap: &pipewire::Snapshot, changes: &[sheet::Change]) -> Result<(), &'static str> {
     for change in changes {
         let queued = match *change {
@@ -980,7 +940,6 @@ fn write(snap: &pipewire::Snapshot, changes: &[sheet::Change]) -> Result<(), &'s
     Ok(())
 }
 
-/// The program that writes `change`.
 fn program(change: &sheet::Change) -> &'static str {
     match *change {
         sheet::Change::Target(..) | sheet::Change::Default(..) => pipewire::PW_METADATA,
@@ -993,7 +952,6 @@ fn program(change: &sheet::Change) -> &'static str {
     }
 }
 
-/// The name a device is listed under: a sink's monitor listed as an input is "Monitor of" the sink.
 fn device_name(d: &pipewire::Device) -> String {
     match d.is_monitor() {
         true => tr!("monitor-of", device = d.label.as_str()),
@@ -1026,9 +984,8 @@ impl App for Sound {
         self.app_icons.set_waker(waker.clone());
         self.dialog_text = Some(repriseapp::start_text());
         self.asked = sheet::CLIENT;
-        // The tray goes first: it takes the `reprise.sound` bus name and a
-        // second instance exits here once it has raised the first. Spawning
-        // `pw-dump` before that would leave the loser's child behind.
+        // The tray goes first: it takes the `reprise.sound` bus name, and a second instance exits
+        // here once it has raised the first. A `pw-dump` started before that would be left behind.
         match tray::start(waker.clone()).or_exit(self.tray_only) {
             Ok(Some((tray, msgs))) => {
                 self.tray = Some(tray);
@@ -1078,7 +1035,7 @@ impl App for Sound {
                 let lay = flyout_layout(f, ctx);
                 f.panel = Some(lay.panel);
                 let forms = ctx.forms();
-                // The canvas is kept: a frame that moves only the meters redraws their lights,
+                // A frame that moves only the meters redraws their lights on the kept canvas,
                 // unless a tip or a list lies over them.
                 let tip_up = matches!(f.tip, Some((_, true)));
                 let meters_only = c.motion_only()
@@ -1125,7 +1082,7 @@ impl App for Sound {
 }
 
 impl repriseapp::Extended for Sound {
-    /// The flyout keeps its canvas so a frame that moves only the meters redraws only them.
+    /// For frames that move only the meters.
     fn keeps_canvas(&self, win: WinId) -> bool {
         win == FLYOUT_WIN
     }
@@ -1220,7 +1177,7 @@ impl Sound {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
+/// `args` leave out the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::applet_main(&args, |tray_only| Sound {
         hidden: tray_only,
@@ -1633,7 +1590,6 @@ mod tests {
         assert!(app.wake(&mut ctx).redraw_all, "any other wake");
     }
 
-    /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
         let handoff = reprisebus::instance::Handoff {

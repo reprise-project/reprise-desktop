@@ -1,6 +1,5 @@
-//! The columns of the Applications, Processes, Services and Networking lists on [`TaskMgr`]:
-//! what each shows, the header menu, a dragged title and Select Columns. A column shown again
-//! goes last.
+//! The columns of the Applications, Processes, Services and Networking lists: the header menu, a
+//! dragged title and Select Columns. A column shown again goes last.
 
 use repriseapp::headermenu::{self, HeaderAct};
 use repriseapp::{Ctx, Reply};
@@ -14,7 +13,7 @@ use crate::svcpage::SvcCol;
 use crate::{Act, Page, TaskMgr, columns};
 
 impl TaskMgr {
-    /// The columns `page`'s list shows, in order; None where they are fixed.
+    /// None where they are fixed.
     pub(crate) fn shown_cols(&self, page: Page) -> Option<Vec<PickCol>> {
         Some(match page {
             Page::Applications => self.app_cols.iter().map(|&c| PickCol::App(c)).collect(),
@@ -35,8 +34,7 @@ impl TaskMgr {
         }
     }
 
-    /// Shows `cols` on `page`'s list in their order, its first column first, and keeps them. A
-    /// column still shown keeps its width.
+    /// A column still shown keeps its width.
     pub(crate) fn set_cols(&mut self, page: Page, cols: Vec<PickCol>, ctx: &mut Ctx) {
         let Some(before) = self.shown_cols(page) else {
             return;
@@ -93,7 +91,7 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// A title of `page`'s list dragged from column `from` to `to`; the first column stays.
+    /// The first column stays.
     pub(crate) fn move_list_column(&mut self, page: Page, from: usize, to: usize, ctx: &mut Ctx) {
         let Some(mut cols) = self.shown_cols(page) else {
             return;
@@ -107,7 +105,6 @@ impl TaskMgr {
         self.set_cols(page, cols, ctx);
     }
 
-    /// Select Columns for the open page's list.
     pub(crate) fn open_pick(&mut self) -> Reply {
         let page = self.page();
         let Some(shown) = self.shown_cols(page) else {
@@ -122,8 +119,7 @@ impl TaskMgr {
         Reply::redraw_all()
     }
 
-    /// A right press at `(x, y)` on a title or divider of the open page's list in `r`: its
-    /// header menu. None anywhere else.
+    /// None off a title or divider.
     pub(crate) fn open_header_menu(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> Option<Reply> {
         let page = self.page();
         let shown = self.shown_cols(page)?;
@@ -136,7 +132,6 @@ impl TaskMgr {
         Some(Reply::redraw())
     }
 
-    /// A header menu row, on the open page's list.
     pub(crate) fn header_act(&mut self, a: HeaderAct<PickCol>, ctx: &mut Ctx) -> Reply {
         let page = self.page();
         match a {

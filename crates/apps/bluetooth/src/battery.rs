@@ -15,15 +15,13 @@ pub struct Warning {
     pub icon: &'static str,
 }
 
-/// The devices warned about, by object path, until they charge back past the re-arm level.
 #[derive(Debug, Default)]
 pub struct Warner {
     warned: HashSet<String>,
 }
 
 impl Warner {
-    /// The balloons `s` calls for at warning level `level` (0 is off). A device that drops off
-    /// the bus or loses its battery reading stays warned.
+    /// `level` 0 is off. A device that drops off the bus or loses its reading stays warned.
     pub fn check(&mut self, s: &Snapshot, level: u8) -> Vec<Warning> {
         let mut out = Vec::new();
         for d in &s.devices {

@@ -22,19 +22,17 @@ const SPACE_WAIT: Duration = if cfg!(test) {
 /// `(total, free)` bytes of a file system.
 type Totals = (u64, u64);
 
-/// The [`Totals`] of the file system at a mount, None when it cannot be read.
 pub(crate) type Statvfs = fn(&Path) -> Option<Totals>;
 
 #[derive(Default)]
 pub(crate) struct Spaces {
-    /// What the last reads answered, by mount.
     pub read: HashMap<PathBuf, Totals>,
     /// The reads still out, and whether the last listing started each.
     out: Vec<(PathBuf, Job<Option<Totals>>, bool)>,
 }
 
 impl Spaces {
-    /// The bytes `field` shows for the drive at `path`; 0 while it is blank.
+    /// The bytes `field` shows; 0 while the drive's space is blank.
     pub(crate) fn key(&self, path: &Path, field: Field) -> u64 {
         match (self.read.get(path), field) {
             (Some(&(total, _)), Field::Total) => total,
@@ -43,30 +41,25 @@ impl Spaces {
         }
     }
 
-    /// How many reads of `at` are out.
     #[cfg(test)]
     pub(crate) fn out_for(&self, at: &Path) -> usize {
         self.out.iter().filter(|(m, ..)| m == at).count()
     }
 }
 
-/// The free space of the file system under the folder shown, for the status bar. One read is out
-/// at a time, so a dead mount holds one thread.
+/// For the status bar. One read is out at a time, so a dead mount holds one thread.
 #[derive(Default)]
 pub(crate) struct FolderFree {
-    /// The folder last read and its free bytes.
     pub read: Option<(PathBuf, u64)>,
     out: Option<(PathBuf, Job<Option<Totals>>)>,
 }
 
 impl FolderFree {
-    /// The free bytes under `dir`, once read.
     pub(crate) fn of(&self, dir: &Path) -> Option<u64> {
         (self.read.as_ref()).and_then(|(at, free)| (at == dir).then_some(*free))
     }
 }
 
-/// `(total, free)` as Details and a tile show it.
 pub(crate) fn space((total, free): Totals) -> Space {
     Space {
         total,
@@ -77,8 +70,7 @@ pub(crate) fn space((total, free): Totals) -> Space {
 }
 
 impl Explorer {
-    /// Starts a read of every listed drive's space and waits [`SPACE_WAIT`] for them; the rest
-    /// land at a wake ([`Explorer::take_space`]).
+    /// Waits [`SPACE_WAIT`]; the rest land at a wake ([`Explorer::take_space`]).
     pub(crate) fn read_space(&mut self, ctx: &Ctx) {
         self.spaces.read.clear();
         for (.., fresh) in &mut self.spaces.out {
@@ -100,8 +92,7 @@ impl Explorer {
         self.take_space(SPACE_WAIT);
     }
 
-    /// Starts a read of the free space under the folder shown, unless one is out, and waits
-    /// [`SPACE_WAIT`] for it; a later answer lands at a wake ([`Explorer::take_folder_free`]).
+    /// Waits [`SPACE_WAIT`]; a later answer lands at a wake ([`Explorer::take_folder_free`]).
     pub(crate) fn read_folder_free(&mut self, ctx: &mut Ctx) {
         let Some(dir) = self.free_dir() else {
             return;
@@ -114,7 +105,6 @@ impl Explorer {
         self.take_folder_free(SPACE_WAIT, ctx);
     }
 
-    /// The folder whose free space the status bar shows: a folder's own, never the Recycle Bin's.
     fn free_dir(&self) -> Option<PathBuf> {
         (self.place != Place::RecycleBin)
             .then(|| self.place.path())
@@ -144,9 +134,8 @@ impl Explorer {
         true
     }
 
-    /// Lands the space reads that answer on Computer's entries, waiting up to `wait` for those the
-    /// last listing started (an older one is still out on a mount that did not answer); whether
-    /// any landed.
+    /// Waits up to `wait` only for the reads the last listing started: an older one is still out on
+    /// a mount that did not answer. Returns whether any landed.
     pub(crate) fn take_space(&mut self, wait: Duration) -> bool {
         if self.spaces.out.is_empty() {
             return false;

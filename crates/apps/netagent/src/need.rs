@@ -1,31 +1,19 @@
 //! Which secret a request asks for, ported from NetworkManager's need-secrets for each method.
 //!
-//! The method's secret is wanted when its value fails the method's rule, under REQUEST_NEW
-//! (the value NetworkManager tried was refused), and when its flags are NOT_SAVED. A request
-//! that may ask the user asks the method's secret even when that set comes out empty: NetworkManager
-//! calls only when it lacks one, and it strips system secrets from the dict for an agent that may
-//! not modify the profile. NOT_REQUIRED is never asked.
+//! A secret is wanted when its value fails the method's rule, under REQUEST_NEW, and when its flags
+//! are NOT_SAVED; NOT_REQUIRED is never asked. A request that may ask the user asks the method's
+//! secret even when nothing is wanted: NetworkManager calls only when it lacks one, and it strips
+//! system secrets from the dict for an agent that may not modify the profile.
 //!
-//! 802.1X stops at the first EAP method in `eap` whose secret is wanted, and asks nothing when
-//! that secret is NOT_REQUIRED: a password (or `password-raw`) for the password methods and FAST,
-//! the private key's password for TLS, and PEAP and TTLS through their phase 2 method. A TLS
-//! method whose key or certificate is a PKCS#11 URI asks a smart card's PIN for each such object
-//! that has no password, in one box with the method's other secrets ([`Asked::Tls`]): one PIN row
-//! per card, which answers each of its objects.
-//! NetworkManager's need-secrets leaves a TLS key password out under REQUEST_NEW alone (the agent
-//! still takes REQUEST_NEW as its refusal, see agent.rs), and NOT_REQUIRED passes on to the next
-//! method. With nothing wanted, an interactive request asks a listed key password before the
-//! first method's secret: a refused password would have been wanted. Hints, when NetworkManager
-//! sends them, name the secret whatever its value. EAP-SIM and the methods with no secret want
-//! nothing here.
+//! 802.1X stops at the first EAP method whose secret is wanted. Need-secrets leaves a TLS key
+//! password out under REQUEST_NEW alone (the agent still takes that as its refusal, see agent.rs),
+//! and its NOT_REQUIRED passes on to the next method. With nothing wanted, an interactive request
+//! asks a listed key password before the first method's secret, as a refused password would have
+//! been wanted. Hints name the secret whatever its value.
 //!
-//! PPPoE wants its password. GSM and CDMA want theirs only when the profile names a user, and GSM
-//! its SIM PIN only when NetworkManager hints it: while the modem is locked and the profile holds
-//! no PIN, with REQUEST_NEW when the modem still asks after one. A PIN the modem refuses outright
-//! fails the activation instead (agent.rs follows it).
-//!
-//! MACsec wants its pre-shared key (CAK) in PSK mode, NetworkManager's default; in EAP mode the
-//! key comes from 802.1X.
+//! GSM wants its SIM PIN only when NetworkManager hints it: while the modem is locked and the
+//! profile holds no PIN. A PIN the modem refuses outright fails the activation instead (agent.rs
+//! follows it).
 
 use std::collections::HashMap;
 
@@ -48,7 +36,7 @@ const MACSEC_PSK: u32 = 0;
 /// Hex digits in a MACsec CAK (`NM_SETTING_MACSEC_MKA_CAK_LENGTH`).
 pub const CAK_LEN: usize = 32;
 
-/// How a WEP key is typed (`wep-key-type`).
+/// `wep-key-type`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WepKind {
     /// Not said: either form below.
@@ -91,32 +79,30 @@ pub enum CardObject {
     CaCert,
 }
 
-/// A secret the box asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Secret {
-    /// A `wpa-psk` key.
     Psk,
-    /// An `sae` password.
     Sae,
     /// The WEP key at `wep-tx-keyidx` (0 to 3).
-    Wep { index: u8, kind: WepKind },
-    /// A LEAP password.
+    Wep {
+        index: u8,
+        kind: WepKind,
+    },
     Leap,
     /// An 802.1X password.
     Password,
     /// The password of a TLS private key.
     KeyPassword,
-    /// The password of a phase 2 TLS private key.
     Phase2KeyPassword,
-    /// A smart card's PIN for a PKCS#11 object of a TLS method; `phase2` for phase 2 TLS.
-    CardPin { object: CardObject, phase2: bool },
-    /// A PPPoE password.
+    /// A PKCS#11 object's.
+    CardPin {
+        object: CardObject,
+        phase2: bool,
+    },
     DslPassword,
-    /// An ADSL password.
     AdslPassword,
-    /// A GSM or CDMA password.
+    /// GSM or CDMA.
     MobilePassword,
-    /// A GSM SIM card's PIN.
     SimPin,
     /// A MACsec pre-shared connectivity association key.
     MacsecCak,
@@ -144,7 +130,6 @@ impl Secret {
         }
     }
 
-    /// The key of the secret in the setting, which the reply carries.
     pub fn key(self) -> &'static str {
         match self {
             Secret::Psk | Secret::Sae => "psk",
@@ -171,7 +156,6 @@ impl Secret {
         }
     }
 
-    /// The key of the secret's flags.
     pub fn flags_key(self) -> &'static str {
         match self {
             Secret::Psk | Secret::Sae => "psk-flags",
@@ -196,9 +180,8 @@ impl Secret {
         }
     }
 
-    /// Whether the secret is a private key's password or a smart card's PIN, which
-    /// NetworkManager's need-secrets doesn't want under REQUEST_NEW alone and passes by when
-    /// NOT_REQUIRED.
+    /// A private key's password or a card's PIN, which need-secrets doesn't want under REQUEST_NEW
+    /// alone and passes by when NOT_REQUIRED.
     pub fn opens_key(self) -> bool {
         matches!(
             self,
@@ -210,15 +193,14 @@ impl Secret {
         matches!(self, Secret::CardPin { .. })
     }
 
-    /// Whether `setting` of `s` holds a value NetworkManager takes for the secret.
     fn present(self, s: &Settings, setting: &str) -> bool {
         let raw =
             || matches!(s.get(setting, "password-raw"), Some(Value::Bytes(b)) if !b.is_empty());
         self.valid(s.text(setting, self.key())) || (self == Secret::Password && raw())
     }
 
-    /// Whether the secret is wanted in `setting` of `s` before interaction counts. Only a key
-    /// password's NOT_REQUIRED counts here, as NetworkManager checks no other.
+    /// Whether the secret is wanted before interaction counts. Only a key password's NOT_REQUIRED
+    /// counts here, as NetworkManager checks no other.
     fn computed(self, s: &Settings, setting: &str, flags: u32) -> bool {
         let own = s.uint(setting, self.flags_key());
         if self.opens_key() && own & rules::NOT_REQUIRED != 0 {
@@ -230,8 +212,7 @@ impl Secret {
     }
 }
 
-/// The secret `s`'s wireless security method uses; None for one this agent doesn't ask for
-/// (802.1X, OWE, an out-of-range WEP index).
+/// None for a method this agent doesn't ask for (802.1X, OWE, an out-of-range WEP index).
 fn method(s: &Settings) -> Option<Secret> {
     let text = |key| s.text(WIRELESS_SECURITY, key);
     Some(match text("key-mgmt") {
@@ -272,8 +253,6 @@ pub fn card_pins(s: &Settings, setting: &str, keys: &[String]) -> bool {
     setting == DOT1X && !keys.is_empty() && keys.iter().all(pin)
 }
 
-/// The secrets of a TLS method, `phase2` for phase 2 TLS: its private key's password, a smart
-/// card's PIN when the key is a PKCS#11 object, and the PIN of each certificate that is one.
 fn tls(s: &Settings, phase2: bool) -> Vec<Secret> {
     let prefix = if phase2 { "phase2-" } else { "" };
     let key = match (on_card(s, &format!("{prefix}private-key")), phase2) {
@@ -294,7 +273,7 @@ fn tls(s: &Settings, phase2: bool) -> Vec<Secret> {
     std::iter::once(key).chain(certs).collect()
 }
 
-/// The 802.1X secrets EAP `method` uses; `inner` for a phase 2 method.
+/// `inner` for a phase 2 method.
 fn eap_method(s: &Settings, method: &str, inner: bool) -> Vec<Secret> {
     match method {
         "leap" | "pwd" | "md5" | "pap" | "chap" | "mschap" | "mschapv2" | "gtc" | "fast" => {
@@ -312,7 +291,6 @@ fn eap_method(s: &Settings, method: &str, inner: bool) -> Vec<Secret> {
     }
 }
 
-/// The secret of `setting` of `s` a hint names.
 fn hinted(s: &Settings, setting: &str, hint: &str) -> Option<Secret> {
     let named: Vec<Secret> = match setting {
         DOT1X => [vec![Secret::Password], tls(s, false), tls(s, true)].concat(),
@@ -326,8 +304,7 @@ fn hinted(s: &Settings, setting: &str, hint: &str) -> Option<Secret> {
     named.into_iter().find(|secret| secret.key() == hint)
 }
 
-/// The password a PPPoE, ADSL, GSM or CDMA `setting` of `s` dials with: GSM and CDMA have one
-/// only for a named user.
+/// GSM and CDMA have one only for a named user.
 fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
     match setting {
         PPPOE => Some(Secret::DslPassword),
@@ -337,8 +314,7 @@ fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
     }
 }
 
-/// The secrets a `GetSecrets` for `setting` of `s` with `flags` and `hints` wants, those of one
-/// method; empty when it wants none or is for a method this agent doesn't ask for.
+/// All of one method; empty when it wants none or the agent doesn't ask for the method's.
 fn wants(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Vec<Secret> {
     let by_hint = setting != WIRELESS_SECURITY && !hints.is_empty();
     let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
@@ -417,18 +393,15 @@ pub fn secret_keys(setting: &str) -> &'static [&'static str] {
     }
 }
 
-/// A secret NetworkManager sent with a request, as the reply passes it back.
 pub enum Carried {
     Text(Zeroizing<String>),
     Bytes(Zeroizing<Vec<u8>>),
 }
 
-/// The secrets of `setting` a reply to a request with `flags` passes back besides the `asked`
-/// keys: under ALLOW_INTERACTION, each secret key of the setting that `s` holds a value for, and
-/// each peer's preshared key as `peers.<public key>.preshared-key`. The device clears every
-/// secret of the setting before it asks and applies only the reply, so a system-owned secret left
-/// out is gone for the activation (a peer without its key is dropped). Only secret keys go back:
-/// NetworkManager refuses a reply holding any other. A read keeps its own and gets none.
+/// The secret keys of `setting` that `s` holds a value for, besides the `asked` ones, and each
+/// peer's preshared key as `peers.<public key>.preshared-key`: the device clears every secret of
+/// the setting before it asks and applies only the reply. Only secret keys go back, as
+/// NetworkManager refuses a reply holding any other. A read without ALLOW_INTERACTION gets none.
 pub fn carried(
     s: &Settings,
     setting: &str,
@@ -452,12 +425,9 @@ pub fn carried(
     top.chain(peers).collect()
 }
 
-/// A secret of a TLS method that uses a smart card, with the name of the card a PIN is for
-/// (its PKCS#11 `token`); None for a private key file's password.
+/// With the PKCS#11 `token` of the card a PIN is for; None for a key file's password.
 pub type TlsSecret = (Secret, Option<String>);
 
-/// What a request asks for: one secret, a TLS method's secrets when it uses a smart card,
-/// WireGuard's keys, or the rows of a VPN plugin's auth dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     One(Secret),
@@ -468,7 +438,7 @@ pub enum Asked {
 }
 
 impl Asked {
-    /// Each asked secret's key in its setting, in order: the reply's and the keyring's name for it.
+    /// In order; also the keyring's name for each.
     pub fn keys(&self) -> Vec<String> {
         match self {
             Asked::One(secret) => vec![secret.key().to_owned()],
@@ -478,7 +448,6 @@ impl Asked {
         }
     }
 
-    /// Whether NetworkManager takes `value` for each of the asked secrets.
     pub fn valid(&self, value: &str) -> bool {
         match self {
             Asked::One(secret) => secret.valid(value),
@@ -488,7 +457,6 @@ impl Asked {
         }
     }
 
-    /// Each asked secret's flags in `setting` of `s`, in order.
     pub fn flags(&self, s: &Settings, setting: &str) -> Vec<u32> {
         match self {
             Asked::One(secret) => vec![s.uint(setting, secret.flags_key())],
@@ -508,7 +476,6 @@ impl Asked {
         }
     }
 
-    /// The asked secrets at `indices`, in their order.
     pub fn only(&self, indices: &[usize]) -> Asked {
         match self {
             Asked::One(secret) => Asked::One(*secret),
@@ -530,7 +497,6 @@ impl Asked {
         self.pins().contains(&true)
     }
 
-    /// Whether each asked secret, in order, is a SIM's or a smart card's PIN.
     pub fn pins(&self) -> Vec<bool> {
         match self {
             Asked::One(secret) => vec![*secret == Secret::SimPin],
@@ -541,8 +507,7 @@ impl Asked {
     }
 }
 
-/// The PKCS#11 `token` a card PIN's object names in `s`, percent-decoded; empty when the URI
-/// names none.
+/// The PKCS#11 `token`, percent-decoded; empty when the URI names none.
 fn card_name(s: &Settings, secret: Secret) -> String {
     let Secret::CardPin { object, phase2 } = secret else {
         return String::new();
@@ -581,10 +546,9 @@ fn percent_decoded(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// What a `GetSecrets` for `setting` of `s` with `flags` and `hints` asks for ([`wants`],
-/// [`wireguard::wanted`]); None when it wants nothing this agent asks for. A TLS method that uses
-/// a smart card asks all its wanted secrets in one box: NetworkManager clears the agent's secrets
-/// before it asks again, so a reply short of one would bring the same request back.
+/// None when it wants nothing this agent asks for. A TLS method that uses a smart card asks all its
+/// wanted secrets in one box: NetworkManager clears the agent's secrets before it asks again, so a
+/// reply short of one would bring the same request back.
 pub fn asked(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Asked> {
     if setting == wireguard::SETTING {
         return wireguard::wanted(s, flags).map(Asked::WireGuard);
@@ -614,7 +578,6 @@ mod tests {
     use std::collections::HashMap;
     use zeroize::Zeroizing;
 
-    /// The first secret a `GetSecrets` for `setting` of `s` with `flags` and `hints` wants.
     fn wanted(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Secret> {
         wants(s, setting, flags, hints).into_iter().next()
     }
@@ -774,8 +737,7 @@ mod tests {
         assert_eq!(wanted(&wifi("wpa-psk", None, 0), DOT1X, ASK, &[]), None);
     }
 
-    /// An 802.1X setting with EAP methods `eap`, string or secret `keys` (a key ending in
-    /// "password" is a secret) and `secret_flags`.
+    /// A key ending in "password" is a secret.
     fn dot1x(eap: &[&str], keys: &[(&str, &str)], secret_flags: &[(&str, u32)]) -> Settings {
         let list = eap.iter().map(|m| m.to_string()).collect();
         let mut g = HashMap::from([("eap".to_owned(), Value::List(list))]);
@@ -985,9 +947,8 @@ mod tests {
         );
     }
 
-    /// A TLS profile (`phase2` for TLS inside PEAP) whose `on_card` objects are PKCS#11 URIs on
-    /// card "Card A" (the CA on `ca_card` when given) and the rest files, with `keys` and
-    /// `secret_flags` as [`dot1x`].
+    /// The `on_card` objects are PKCS#11 URIs on card "Card A" (the CA on `ca_card` when given),
+    /// the rest files. `phase2` is TLS inside PEAP.
     fn tls_card(
         phase2: bool,
         on_card: &[&str],
@@ -1181,7 +1142,6 @@ mod tests {
         assert!(!Asked::One(Secret::KeyPassword).spends_tries());
     }
 
-    /// A MACsec profile in `mode` with `cak` and its `flags`.
     fn macsec(mode: u32, cak: Option<&str>, flags: u32) -> Settings {
         let mut g = HashMap::from([
             ("mode".to_owned(), Value::U32(mode)),
@@ -1277,7 +1237,6 @@ mod tests {
         h.iter().map(|s| s.to_string()).collect()
     }
 
-    /// A dial-up `setting` with `keys` (its secret keys as secrets) and `flags`.
     fn dial(setting: &str, keys: &[(&str, &str)], flags: &[(&str, u32)]) -> Settings {
         let mut g: HashMap<String, Value> = (keys.iter())
             .map(|(k, v)| {

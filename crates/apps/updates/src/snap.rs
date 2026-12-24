@@ -1,9 +1,8 @@
-//! The snap side: refreshes snapd has waiting, read from and run through its REST API on
-//! `/run/snapd.socket`, and the removal of a snap. snapd asks polkit for either itself.
+//! Snap refreshes and removals through snapd's REST API on `/run/snapd.socket`; snapd asks polkit
+//! itself.
 //!
-//! Each request is one HTTP/1.0 exchange (the reply runs to the connection's end, never
-//! chunked) with a timeout on every read and write. A refresh is an async change, followed by
-//! polling `/v2/changes/ID` until snapd calls it ready.
+//! Each request is one HTTP/1.0 exchange (the reply runs to the connection's end, never chunked)
+//! with a timeout on every read and write.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
@@ -85,7 +84,6 @@ fn timed_out(e: &std::io::Error) -> bool {
     )
 }
 
-/// Write the request on `s` and read the whole reply, returning its body.
 fn exchange(
     s: &mut (impl Read + Write),
     method: &str,
@@ -96,8 +94,7 @@ fn exchange(
     reply(s, &mut Vec::new())
 }
 
-/// Write the request on `s`. An `X-Allow-Interaction` POST lets snapd's polkit check prompt for
-/// a password.
+/// An `X-Allow-Interaction` POST lets snapd's polkit check prompt for a password.
 fn ask(s: &mut impl Write, method: &str, path: &str, body: Option<&[u8]>) -> std::io::Result<()> {
     let mut head = format!("{method} {path} HTTP/1.0\r\nHost: localhost\r\n");
     if let Some(b) = body {
@@ -114,8 +111,7 @@ fn ask(s: &mut impl Write, method: &str, path: &str, body: Option<&[u8]>) -> std
     s.flush()
 }
 
-/// Read the rest of the reply into `raw` and return its body. A read that times out leaves what
-/// came so far in `raw`, so a later call carries on from there.
+/// A read that times out leaves what came in `raw`, so a later call carries on from there.
 fn reply(s: &mut impl Read, raw: &mut Vec<u8>) -> std::io::Result<Vec<u8>> {
     let left = (MAX_REPLY + 1).saturating_sub(raw.len());
     s.take(left as u64).read_to_end(raw)?;
@@ -146,7 +142,6 @@ struct Problem {
     kind: String,
 }
 
-/// The result of a `sync` or `async` reply, or snapd's error.
 fn envelope(body: &[u8]) -> Result<Envelope, Error> {
     let e: Envelope = serde_json::from_slice(body).map_err(|e| {
         log::info!("unreadable snapd reply: {e}");
@@ -163,14 +158,12 @@ fn envelope(body: &[u8]) -> Result<Envelope, Error> {
     })
 }
 
-/// Whether `body` is snapd's error of kind `kind`.
 fn is_error(body: &[u8], kind: &str) -> bool {
     serde_json::from_slice::<Envelope>(body).is_ok_and(|e| {
         e.kind == "error" && e.result.get("kind").and_then(|k| k.as_str()) == Some(kind)
     })
 }
 
-/// snapd's message as a sentence: its first letter capital, a full stop at the end.
 fn sentence(text: &str) -> String {
     let mut s = text.trim().to_string();
     if let Some(first) = s.get(..1) {
@@ -217,14 +210,12 @@ struct Publisher {
     username: String,
 }
 
-/// The installed snaps' versions by name, from `GET /v2/snaps`.
 fn parse_installed(body: &[u8]) -> Result<HashMap<String, String>, Error> {
     let snaps: Vec<Installed> = result(envelope(body)?)?;
     Ok(snaps.into_iter().map(|s| (s.name, s.version)).collect())
 }
 
-/// The refreshes in `GET /v2/find?select=refresh`, with the versions in `installed`. snapd
-/// answers a search that found nothing with `snap-not-found`, which is no refresh.
+/// snapd answers a search that found nothing with `snap-not-found`.
 fn parse_refreshes(body: &[u8], installed: &HashMap<String, String>) -> Result<Vec<Update>, Error> {
     if is_error(body, "snap-not-found") {
         return Ok(Vec::new());
@@ -261,7 +252,7 @@ fn parse_refreshes(body: &[u8], installed: &HashMap<String, String>) -> Result<V
         .collect())
 }
 
-/// The refreshes snapd has waiting. It asks the store for them.
+/// snapd asks the store for them.
 pub fn updates() -> Result<Vec<Update>, String> {
     let read = || -> Result<Vec<Update>, Error> {
         let socket = Path::new(SOCKET);
@@ -278,8 +269,8 @@ pub fn updates() -> Result<Vec<Update>, String> {
     })
 }
 
-/// The id of the change an `async` reply started; a `sync` reply did all there was to do, as
-/// does `snap-no-update-available` for a snap snapd refreshed on its own since the list was read.
+/// None for a `sync` reply, which did all there was to do, and for a snap snapd refreshed on its
+/// own since the list was read (`snap-no-update-available`).
 fn parse_started(body: &[u8]) -> Result<Option<String>, Error> {
     if is_error(body, "snap-no-update-available") {
         return Ok(None);
@@ -340,15 +331,14 @@ impl Change {
         Some(self.tasks.iter().map(part).sum::<f64>() / self.tasks.len() as f64)
     }
 
-    /// The snap a running task works on, by the label its progress carries: the snap's name,
-    /// followed by ` (delta)` for a delta download.
+    /// By its progress label: the snap's name, then ` (delta)` for a delta download.
     fn doing(&self) -> Option<&str> {
         (self.tasks.iter())
             .filter(|t| t.status == "Doing")
             .find_map(|t| t.progress.label.split_whitespace().next())
     }
 
-    /// How a ready change ended: snapd's error is several lines, the last naming what failed.
+    /// snapd's error is several lines, the last naming what failed.
     fn outcome(&self) -> Result<(), Error> {
         if self.status == "Done" {
             return Ok(());
@@ -362,12 +352,11 @@ impl Change {
     }
 }
 
-/// Refresh the snaps in `snaps`, reporting progress and the snap being updated by its name.
+/// Reports progress and the name of the snap being updated.
 ///
-/// snapd drops a request whose connection closes, so a password prompt still open after
-/// [`ASK_TIMEOUT`] keeps its connection: a thread waits for the answer, follows the refresh it
-/// starts and calls `ended` once that is over; this returns the unanswered note. Snaps of a
-/// request still waiting this way are left out of a later call, which asks for the rest.
+/// snapd drops a request whose connection closes, so past [`ASK_TIMEOUT`] a thread keeps it, waits
+/// for the answer, follows the refresh and calls `ended`; this returns the unanswered note. Snaps
+/// still waiting this way are left out of a later call.
 pub fn install(
     snaps: &[Update],
     progress: crate::packagekit::Progress<'_>,
@@ -427,11 +416,10 @@ fn install_on(
     })
 }
 
-/// An installed snap as snapd describes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Info {
     pub version: String,
-    /// Its size on disk, in bytes.
+    /// On disk, in bytes.
     pub size: Option<u64>,
     pub publisher: String,
     /// It has a service, which runs in the background.
@@ -463,7 +451,6 @@ fn parse_info(body: &[u8]) -> Result<Info, Error> {
     })
 }
 
-/// What is installed of snap `name` ([`reprisefs::software::snap_name`]).
 pub fn info(name: &str) -> Result<Info, Error> {
     let path = format!("/v2/snaps/{name}");
     let body = request(Path::new(SOCKET), "GET", &path, None, TIMEOUT).map_err(Error::Failed)?;
@@ -497,12 +484,11 @@ struct Held {
 struct HeldApp {
     #[serde(default, rename = "desktop-file")]
     file: Option<PathBuf>,
-    /// Set for a service.
     #[serde(default)]
     daemon: Option<String>,
 }
 
-/// The programs in `GET /v2/snaps`: snapd, its bases and what only serves other snaps are left out.
+/// Leaves out snapd, its bases and what only serves other snaps.
 fn parse_programs(body: &[u8]) -> Result<Vec<Program>, Error> {
     let snaps: Vec<Held> = result(envelope(body)?)?;
     Ok((snaps.into_iter())
@@ -528,8 +514,7 @@ pub fn programs() -> Result<Vec<Program>, Error> {
     parse_programs(&body.map_err(Error::Failed)?)
 }
 
-/// Remove snap `name`; snapd asks for a password through polkit. An answer after this gave up
-/// waiting still removes it, so it waits as long as a prompt may stand.
+/// snapd removes it even after this gave up, so this waits as long as a prompt may stand.
 pub fn remove(name: &str, progress: crate::packagekit::Progress<'_>) -> Result<(), Error> {
     remove_on(Path::new(SOCKET), LATE_ASK, name, progress)
 }
@@ -565,7 +550,6 @@ fn waiting() -> std::sync::MutexGuard<'static, BTreeSet<(PathBuf, String)>> {
     WAITING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Holds its snaps in [`WAITING`] until dropped.
 struct Waiting(Vec<(PathBuf, String)>);
 
 impl Waiting {
@@ -584,8 +568,7 @@ impl Drop for Waiting {
     }
 }
 
-/// Waits on `s` up to [`LATE_ASK`] for snapd's answer to a refresh whose prompt outlived
-/// [`ASK_TIMEOUT`], follows the change it starts, then calls `ended`.
+/// Waits on `s` up to [`LATE_ASK`], follows the change the answer starts, then calls `ended`.
 fn wait_late(
     socket: PathBuf,
     held: Waiting,
@@ -619,7 +602,6 @@ fn wait_late(
     }
 }
 
-/// Polls change `id` until snapd calls it ready, handing each running state to `running`.
 fn follow(socket: &Path, id: &str, running: &mut dyn FnMut(&Change)) -> Result<(), Error> {
     let path = format!("/v2/changes/{id}");
     let mut follow = Follow::new(Instant::now());
@@ -634,7 +616,6 @@ fn follow(socket: &Path, id: &str, running: &mut dyn FnMut(&Change)) -> Result<(
     }
 }
 
-/// Follows a running change through its polled replies and decides when it is over.
 struct Follow {
     last: Vec<u8>,
     moved: Instant,

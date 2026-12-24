@@ -1,7 +1,6 @@
-//! What a process is for, read off its arguments, for the Applications tree to show after its
-//! name. A Chromium or Electron child names its role in `--type` (and a utility its service in
-//! `--utility-sub-type`); any other process offers a [`hint`](reprisefs::cmdline::hint), shown
-//! only where siblings share a name and the hints tell them apart.
+//! What a process is for, read off its arguments. A Chromium or Electron child names its role in
+//! `--type`; any other process offers a [`hint`](reprisefs::cmdline::hint), shown only where
+//! siblings share a name and the hints tell them apart.
 
 use reprisefs::cmdline::clean;
 use reprisekit::tr;
@@ -40,8 +39,8 @@ impl Role {
     }
 }
 
-/// Flags Chromium and Electron pass their children, one of which must come with `--type` for a
-/// role to show, so another program's `--type=X` names none.
+/// One of these must come with `--type` for a role to show, so another program's `--type=X` names
+/// none.
 const CHROMIUM_MARKERS: [&str; 11] = [
     "--field-trial-handle",
     "--crashpad-handler-pid",
@@ -56,8 +55,7 @@ const CHROMIUM_MARKERS: [&str; 11] = [
     "--monitor-self-annotation",
 ];
 
-/// The role `argv` names; None for a browser's main process and any program that is no Chromium
-/// or Electron child.
+/// None for a browser's main process and any program but a Chromium or Electron child.
 pub fn role(argv: &[&str]) -> Option<Role> {
     let args = || argv.iter().skip(1);
     let flag = |name: &str| {

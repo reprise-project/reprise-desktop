@@ -484,8 +484,6 @@ fn a_question_asked_while_one_is_up_comes_after_it_and_each_answer_runs_its_own_
     assert!(up(&a).is_none());
 }
 
-/// The Search page's content note waits for its read, then says what the contents check starts;
-/// the note and the check grey while localsearch is missing, the check while file search is off.
 #[test]
 fn the_content_search_note_and_check_grey_without_localsearch() {
     let mut a = app("contents");
@@ -540,8 +538,6 @@ fn the_content_search_note_and_check_grey_without_localsearch() {
     assert!(!check(&a), "greyed with file search off");
 }
 
-/// The Search page lists the installed providers once read; a tick and Move Down write
-/// `[launcher] providers` and `providers_off` on Apply.
 #[test]
 fn the_program_results_list_ticks_and_orders_the_providers() {
     use crate::providerpage::{DOWN, Installed, LIST, UP};
@@ -606,8 +602,7 @@ fn the_program_results_list_ticks_and_orders_the_providers() {
     );
 }
 
-/// Files' provider starts the file indexer: its row greys with a note while the contents check
-/// is off and lights as soon as the check is ticked.
+/// The provider starts the file indexer.
 #[test]
 fn the_files_provider_greys_until_content_search_is_on() {
     use crate::providerpage::{Installed, LIST, held_note};
@@ -657,8 +652,6 @@ fn the_files_provider_greys_until_content_search_is_on() {
     assert_eq!(row(&a), (vec![true], vec![false], vec![String::new()]));
 }
 
-/// The Taskbar page's calendar events note says what to install, greyed with its check box,
-/// while evolution-data-server is missing, and is blank otherwise.
 #[test]
 fn the_calendar_events_row_greys_without_evolution_data_server() {
     let mut a = app("events");
@@ -686,7 +679,7 @@ fn the_calendar_events_row_greys_without_evolution_data_server() {
     assert!(row(&a, "taskbar_calendar_events").1);
 }
 
-/// Lands one reader read; true when the page asks to be drawn again.
+/// True when the page asks to be drawn again.
 fn reader_read(a: &mut SettingsApp, reader: readerhost::Reader, failed: Option<String>) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(readerhost::Reading { reader, failed }).unwrap();
@@ -694,8 +687,7 @@ fn reader_read(a: &mut SettingsApp, reader: readerhost::Reader, failed: Option<S
     a.reader_done()
 }
 
-/// The first read finding no Orca greys the boxes the page was built with enabled, so it redraws
-/// though it reads the same as the state before any read.
+/// The boxes are built enabled, and the read is the same as the state before any read.
 #[test]
 fn the_first_read_without_orca_redraws_the_screen_reader_boxes() {
     let mut a = app("reader-first");
@@ -737,8 +729,6 @@ fn two_failures_in_one_wake_show_two_boxes_in_turn() {
     );
 }
 
-/// The screen reader's boxes show what was read, grey with a note while Orca is missing, and
-/// moving one writes nothing to config.toml.
 #[test]
 fn the_screen_reader_boxes_follow_the_reads_and_grey_without_orca() {
     let mut a = app("reader");
@@ -1577,7 +1567,7 @@ fn press(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32)) {
     a.event(MAIN, Event::Pointer(up), ctx);
 }
 
-/// What every check box and radio on the open page holds, but those in `but`.
+/// But those in `but`.
 fn checks(a: &SettingsApp, but: &[&str]) -> Vec<(&'static str, bool)> {
     let page = a.sheet.open();
     page.items
@@ -1587,8 +1577,7 @@ fn checks(a: &SettingsApp, but: &[&str]) -> Vec<(&'static str, bool)> {
         .collect()
 }
 
-/// Drops `id`'s list on the open page by a press on its arrow, and shows it as the host does: on
-/// a popup placed where it asks. The list's rect and row height.
+/// Shown as the host does, on a popup placed where it asks. Returns the list's rect and row height.
 fn drop_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str) -> (Rect, i32) {
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     a.draw(MAIN, &mut c, ctx);
@@ -1622,9 +1611,7 @@ fn drop_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str) -> (Rect, i32) 
     (list, (list.height - 2) / rows)
 }
 
-/// Picks a row of the open page's combo `id` by the pointer, `slot` rows down its dropped list or
-/// else the first live row in view that isn't picked: the row lights under the pointer, the click
-/// picks it and closes the list, and no check box under the list changes.
+/// `slot` rows down its dropped list, else the first live row in view that isn't picked.
 fn pick_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, slot: Option<usize>) {
     let (list, row_h) = drop_by_pointer(a, ctx, id);
     let Some(form::Control::Combo(c)) = a.sheet.open().item(id).map(|i| &i.control) else {
@@ -1935,7 +1922,6 @@ fn the_rule_dialog_writes_the_rule_it_opened_on_after_the_list_moves_under_it() 
     );
 }
 
-/// A left press and release at (`x`, `y`) at event time `time`, as the window reads them.
 fn click_at(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32), time: u32) -> Reply {
     let mods = Mods::default();
     let press = PointerInput::Press {
@@ -1956,7 +1942,6 @@ fn click_at(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32), time: u32) -
     reply
 }
 
-/// A point in control `id` of the open page whose hit `part` accepts.
 fn point_in(a: &SettingsApp, ctx: &Ctx, id: &str, part: impl Fn(form::Part) -> bool) -> (i32, i32) {
     let px = a.sheet.open().units().px(ctx.theme.fonts.size_px);
     let r = a.sheet.open().rect(id).expect("the control");
@@ -2004,8 +1989,6 @@ fn a_double_click_selects_a_number_fields_digits_and_a_list_rows_leaves_the_shee
     assert!(!reply.quit, "the sheet stays open");
 }
 
-/// A schedule's state now is the compositor's: under "night" or "hours" the Appearance sample
-/// wears the look the session is in, dark or light, and turns with it before the next draw.
 #[test]
 fn under_a_schedule_the_sample_wears_the_sessions_look_now() {
     let mut a = app("scheduled-sample");
@@ -2240,8 +2223,7 @@ fn play_lit(a: &SettingsApp) -> bool {
     }
 }
 
-/// Play asks for the selected event's first name the picked, unapplied theme has, from that
-/// theme, while desktop event sounds are off too; a theme without the event greys Play.
+/// Also while desktop event sounds are off.
 #[test]
 fn play_asks_for_the_selected_events_sound_from_the_picked_theme() {
     use repriseaudio::sounds::{Event, Sound};
@@ -2300,8 +2282,6 @@ fn play_asks_for_the_selected_events_sound_from_the_picked_theme() {
     assert_eq!(PLAYED.take(), []);
 }
 
-/// A picked theme that is not installed lights and plays what the fallback theme has, as the
-/// desktop's event sounds do.
 #[test]
 fn a_missing_picked_theme_plays_the_fallback_themes_sounds() {
     use repriseaudio::sounds::{Event, FALLBACK_THEME, Sound};
@@ -2342,8 +2322,7 @@ fn a_missing_picked_theme_plays_the_fallback_themes_sounds() {
     );
 }
 
-/// Press the Startup list's first divider and drag it 40 px right; returns the divider's (x, y)
-/// and the width it had.
+/// By 40 px to the right; the divider's (x, y) and the width it had.
 fn drag_startup_divider(a: &mut SettingsApp, ctx: &Ctx) -> ((i32, i32), i32) {
     let cm = ctx.forms().controls();
     sample_startup(a);
@@ -2403,7 +2382,6 @@ fn restore_defaults_holds_alt_d_on_the_taskbar_and_screen_capture_pages() {
     }
 }
 
-/// The chooser's program names, in list order.
 fn chooser_names(a: &SettingsApp) -> Vec<String> {
     let c = a.chooser.as_ref().expect("the chooser is open");
     (c.ow.list.rows.iter())
@@ -2414,7 +2392,7 @@ fn chooser_names(a: &SettingsApp) -> Vec<String> {
         .collect()
 }
 
-/// An applications folder under `dir` holding Notepad, Calculator and, in a subfolder, Foo Tool.
+/// Holds Notepad, Calculator and, in a subfolder, Foo Tool.
 fn startup_programs(dir: &Path) -> PathBuf {
     let apps = dir.join("applications");
     std::fs::create_dir_all(apps.join("games")).expect("mkdir");
@@ -2428,9 +2406,7 @@ fn startup_programs(dir: &Path) -> PathBuf {
     apps
 }
 
-/// Points Startup at folders under `dir` alone: [`startup_programs`] for the installed programs,
-/// `dir/autostart` for the user's and `dir/xdg/autostart` for the system's. The applications
-/// folder.
+/// `dir/autostart` is the user's folder, `dir/xdg/autostart` the system's. The applications folder.
 fn startup_files(a: &mut SettingsApp, dir: &Path) -> PathBuf {
     let apps = startup_programs(dir);
     a.app_dirs = vec![apps.clone()];
@@ -2518,7 +2494,6 @@ fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop
     assert!(!dir.join("autostart/foo.desktop").exists());
 }
 
-/// A user autostart entry `id` in `dir`'s folder.
 fn startup_entry(dir: &Path, id: &str) {
     let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=sh\n");
     std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
@@ -2630,7 +2605,6 @@ fn a_rescan_keeps_the_pick_on_its_entry_and_picks_no_other_when_it_is_gone() {
     assert!(dir.join("autostart/c.desktop").exists());
 }
 
-/// Wakes `a` until `done`, failing with `what` past 30 s.
 fn startup_wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bool) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !done(a) {

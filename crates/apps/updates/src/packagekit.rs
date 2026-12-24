@@ -1,4 +1,5 @@
-//! The PackageKit side: distribution updates on the system bus. Every request is a transaction (`CreateTransaction`, a method on the object, answers as signals until `Finished`). Refreshing and listing need no password; installing asks polkit, which reprise-polkit prompts for.
+//! PackageKit on the system bus. Every request is a transaction: a method on an object of its own,
+//! answered by signals until `Finished`. Refreshing and listing need no password.
 
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -35,11 +36,9 @@ const ALLOW_DOWNGRADE: u64 = 1 << 6;
 const EXIT_SUCCESS: u32 = 1;
 const EXIT_CANCELLED: u32 = 3;
 
-/// `PK_ERROR_ENUM_NOT_AUTHORIZED`: polkit said no, for a dismissed prompt and
-/// a refused password alike.
+/// `PK_ERROR_ENUM_NOT_AUTHORIZED`, for a dismissed prompt and a refused password alike.
 const ERROR_NOT_AUTHORIZED: u32 = 48;
-/// `PK_ERROR_ENUM_CANNOT_REMOVE_SYSTEM_PACKAGE`: the backend holds the package (pacman's HoldPkg,
-/// apt's essential ones).
+/// `PK_ERROR_ENUM_CANNOT_REMOVE_SYSTEM_PACKAGE`: pacman's HoldPkg, apt's essential packages.
 const ERROR_SYSTEM_PACKAGE: u32 = 20;
 
 const STATUS_REMOVE: u32 = 6;
@@ -50,8 +49,7 @@ const STATUS_UPDATE: u32 = 10;
 /// `Percentage` while PackageKit cannot tell.
 const PERCENT_UNKNOWN: u32 = 101;
 
-/// How long a transaction that cannot prompt runs before it is cancelled, so a wedged daemon
-/// does not hold the worker for the rest of the session.
+/// For a transaction that cannot prompt, so a wedged daemon does not hold the worker forever.
 const UNATTENDED_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,7 +65,6 @@ pub enum Error {
 
 pub type Progress<'a> = &'a mut dyn FnMut(Option<f64>, Option<String>);
 
-/// What a transaction says about itself besides its progress.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tx {
     /// Its object path, which [`cancel`] takes.
@@ -82,7 +79,7 @@ pub type Watch<'a> = &'a mut dyn FnMut(Tx);
 struct Said {
     packages: Vec<(u32, String, String)>,
     restart: Restart,
-    /// The `size` of each `Details`, in bytes.
+    /// In bytes.
     sizes: Vec<u64>,
 }
 
@@ -92,7 +89,6 @@ enum Request {
     Update(Vec<String>),
     /// The installed package that owns this file.
     SearchFile(String),
-    /// The installed packages of this name.
     Resolve(String),
     GetDetails(Vec<String>),
     /// Remove these packages and any that need them.
@@ -108,7 +104,6 @@ enum Request {
     },
 }
 
-/// `InstallFiles`' transaction flags.
 fn install_files_flags(simulate: bool, replace: bool) -> u64 {
     let simulate = if simulate { SIMULATE } else { 0 };
     let replace = if replace {
@@ -119,7 +114,8 @@ fn install_files_flags(simulate: bool, replace: bool) -> u64 {
     simulate | replace
 }
 
-/// The update kind `Package`'s `info` gives. Since PackageKit 1.2.6 the low 16 bits are the info and the high ones a severity; None for a row that is no installable update.
+/// Since PackageKit 1.2.6 the low 16 bits are the info and the high ones a severity. None for a row
+/// that is no installable update.
 fn kind(info: u32) -> Option<Kind> {
     Some(match info & 0xffff {
         3 => Kind::Low,
@@ -150,8 +146,7 @@ fn step(status: u32, package_id: &str) -> Option<String> {
     }
 }
 
-/// Whether a transaction in `status` works on its packages: its percentage then measures that
-/// work, not the dependency resolve before it.
+/// Its percentage then measures work on the packages, not the dependency resolve before it.
 fn stepping(status: u32) -> bool {
     matches!(
         status,
@@ -159,8 +154,7 @@ fn stepping(status: u32) -> bool {
     )
 }
 
-/// `SearchFiles`' and `Resolve`'s arguments: installed packages only, and a list of paths or
-/// names.
+/// Installed packages only.
 fn search_files(file: &str) -> (u64, Vec<&str>) {
     (FILTER_INSTALLED, vec![file])
 }
@@ -331,7 +325,8 @@ async fn transaction_within(
 
     let mut said = Said::default();
     let mut error: Option<(u32, String)> = None;
-    // The percentage runs 0 to 100 through the dependency resolve before it restarts for download and install; it is shown only once the packages' own steps begin, so the bar never goes back.
+    // The percentage reaches 100 in the dependency resolve and restarts for download and install:
+    // shown only from the packages' own steps on, so the bar never goes back.
     let mut stepped = false;
     let mut timer = limit.map_or_else(async_io::Timer::never, async_io::Timer::after);
     loop {
@@ -427,7 +422,9 @@ async fn transaction_within(
     Err(Error::Failed(tr!("pk-quiet")))
 }
 
-/// The package updates there are. With `refresh`, the lists are downloaded first, unless an offline update is prepared: PackageKit discards that update once the lists change. A refresh that fails (no network) leaves the old lists, still worth reading.
+/// With `refresh` the lists are downloaded first, unless an offline update is prepared, which
+/// PackageKit discards once the lists change. A failed refresh leaves the old lists, still worth
+/// reading.
 pub async fn updates(conn: &Connection, refresh: bool) -> Result<Vec<Update>, Error> {
     let prepared = refresh
         && reprisebus::offline::status(conn)
@@ -467,7 +464,7 @@ fn fold(rows: Vec<(u32, String, String)>) -> Vec<Update> {
         .collect()
 }
 
-/// Why a transaction failed, from its last `ErrorCode`.
+/// From its last `ErrorCode`.
 fn refusal(error: Option<(u32, String)>, dismissed: impl FnOnce() -> bool) -> Error {
     match error {
         Some((ERROR_NOT_AUTHORIZED, _)) if dismissed() => Error::Dismissed,
@@ -486,7 +483,6 @@ pub async fn install(
     Ok(said.restart)
 }
 
-/// What a cancelled `request` says.
 fn cancelled(request: &Request) -> String {
     match request {
         Request::Remove { .. } => tr!("cancelled-uninstall"),
@@ -495,7 +491,7 @@ fn cancelled(request: &Request) -> String {
     }
 }
 
-/// The installed package that owns `file`, by package id; None when no package does.
+/// By package id; None when no package owns `file`.
 pub async fn owner(conn: &Connection, file: &str) -> Result<Option<String>, Error> {
     let said = transaction(
         conn,
@@ -508,8 +504,7 @@ pub async fn owner(conn: &Connection, file: &str) -> Result<Option<String>, Erro
     Ok(said.packages.into_iter().next().map(|(_, id, _)| id))
 }
 
-/// The installed package `name`, as [`crate::guard::package_name`] spells it; None unless there is
-/// exactly one.
+/// `name` as [`crate::guard::package_name`] spells it; None unless exactly one has it.
 pub async fn named(conn: &Connection, name: &str, native: &str) -> Result<Option<String>, Error> {
     Ok(only_named(resolved(conn, name).await?, name, native))
 }
@@ -519,7 +514,7 @@ async fn is_installed(conn: &Connection, name: &str, native: &str) -> Result<boo
     Ok((ids.iter()).any(|id| guard::package_name(id, native) == name))
 }
 
-/// The installed packages `name`, of any version and architecture, by package id.
+/// By package id, of any version and architecture.
 async fn resolved(conn: &Connection, name: &str) -> Result<Vec<String>, Error> {
     let plain = name.split_once(':').map_or(name, |(plain, _)| plain);
     let request = Request::Resolve(plain.into());
@@ -536,7 +531,7 @@ fn only_named(mut ids: Vec<String>, name: &str, native: &str) -> Option<String> 
     }
 }
 
-/// The installed size of package `id`, in bytes, when PackageKit says.
+/// Installed, in bytes, when PackageKit says.
 pub async fn size(conn: &Connection, id: &str) -> Result<Option<u64>, Error> {
     let said = transaction(
         conn,
@@ -549,7 +544,7 @@ pub async fn size(conn: &Connection, id: &str) -> Result<Option<u64>, Error> {
     Ok(said.sizes.into_iter().next().filter(|&s| s > 0))
 }
 
-/// The other packages a change touches, besides the package itself, as its dry run lists them.
+/// Besides the package itself, as a dry run lists them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Touched {
     /// Package ids it installs, updates, reinstalls or downgrades.
@@ -566,7 +561,7 @@ const INFO_OBSOLETING: u32 = 15;
 const INFO_REINSTALLING: u32 = 19;
 const INFO_DOWNGRADING: u32 = 20;
 
-/// The packages a simulation touches, besides those `own` names.
+/// Besides the packages `own` names.
 fn touched(said: Said, own: impl Fn(&str) -> bool) -> Touched {
     let mut t = Touched::default();
     for (info, id, _) in said.packages {
@@ -582,9 +577,8 @@ fn touched(said: Said, own: impl Fn(&str) -> bool) -> Touched {
     t
 }
 
-/// Remove package `id` and any package that needs it, unless it went meanwhile: a backend may ask
-/// for the password and report a removal all the same. With `simulate` nothing changes, and the
-/// answer lists those other packages.
+/// With any package that needs it, unless it went meanwhile: a backend may ask for the password and
+/// report a removal all the same. `simulate` changes nothing and lists the others.
 pub async fn remove(
     conn: &Connection,
     id: &str,
@@ -606,9 +600,8 @@ pub async fn remove(
     Ok(t.removed.into_iter().chain(t.added).collect())
 }
 
-/// Install the package in `file` with what it needs; with `replace`, also over the same or a
-/// newer installed version. With `simulate` nothing changes, and the answer lists the other
-/// packages it would touch, without the one named `name` (as [`guard::arch_name`] gives it).
+/// `replace` allows the same or a newer installed version. `simulate` changes nothing and lists the
+/// packages it would touch besides `name` (as [`guard::arch_name`] gives it).
 pub async fn install_file(
     conn: &Connection,
     file: &str,
@@ -628,7 +621,7 @@ pub async fn install_file(
     Ok(touched(said, |o| guard::package_name(o, native) == name))
 }
 
-/// The content types the backend installs files of (`MimeTypes`).
+/// From the `MimeTypes` property.
 pub async fn file_types(conn: &Connection) -> Result<Vec<String>, Error> {
     let reply = conn
         .call_method(
@@ -647,7 +640,7 @@ pub async fn file_types(conn: &Connection) -> Result<Vec<String>, Error> {
     Vec::<String>::try_from(v).map_err(|e| Error::Failed(e.to_string()))
 }
 
-/// Ask transaction `tid` ([`Tx::Created`]) to stop; it then finishes as cancelled.
+/// It then finishes as cancelled.
 pub async fn cancel(conn: &Connection, tid: &str) -> zbus::Result<()> {
     conn.call_method(Some(NAME), tid, Some(TX_IFACE), "Cancel", &())
         .await
@@ -867,8 +860,7 @@ mod tests {
             }
         }
 
-        /// A transaction whose install starts downloading and whose update list never comes,
-        /// and which finishes as cancelled when asked to.
+        /// Its install starts downloading, its update list never comes; it finishes when cancelled.
         #[derive(Default)]
         struct Transaction {
             cancelled: Arc<AtomicBool>,
@@ -974,8 +966,7 @@ mod tests {
             }
         }
 
-        /// A computer with the package `x` or without it, which says that a removal went through
-        /// either way.
+        /// Says that a removal went through whether the package `x` is there or not.
         struct Removes {
             there: bool,
             asked: Arc<AtomicBool>,

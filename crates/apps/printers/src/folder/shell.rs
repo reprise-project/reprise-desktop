@@ -1,11 +1,5 @@
-//! The folder under a look whose frame's glass runs under the client's top: the nav row with
-//! the Control Panel crumbs and the search, the command bar with the selection's commands, the
-//! list, and the details pane at the foot. The task pane is left out.
-//!
-//! The search keeps the printers whose name holds its text, without case, as it is typed. The
-//! command bar holds Organize (Rename, Delete and Properties), Add a printer, then the selected
-//! printer's tasks as the task pane shows them. With CUPS down it holds Add a printer alone,
-//! greyed, and the list says why.
+//! The folder under a look whose frame's glass runs under the client's top: nav row, command bar,
+//! list and details pane, without the task pane.
 
 use super::*;
 use repriseapp::PointerInput;
@@ -17,10 +11,8 @@ use reprisekit::controls::navrow;
 use reprisekit::controls::shellview;
 use reprisekit::text::{Align, Cut};
 
-/// The desktop entry the crumbs name.
 pub const ME: &str = "reprise-printers.desktop";
 
-/// The part of the window with the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Part {
     Nav,
@@ -47,7 +39,6 @@ pub struct ShellLayout {
     pub details: Rect,
 }
 
-/// What the shell layout adds to the folder.
 #[derive(Default)]
 pub struct Shell {
     pub nav: Nav,
@@ -88,8 +79,6 @@ fn commands(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool, Option<Act>
     c
 }
 
-/// Organize's rows for the selected printer, greyed with none, shielded where `prompts` says
-/// they ask.
 fn organize(name: Option<&str>, prompts: cups::Prompts) -> Vec<(MenuItem, Option<Act>)> {
     let row = |label: String, act: Option<Act>| {
         let shield = asks_admin(&act, prompts);
@@ -103,7 +92,6 @@ fn organize(name: Option<&str>, prompts: cups::Prompts) -> Vec<(MenuItem, Option
     ]
 }
 
-/// The details pane's facts for the selection, or for the folder.
 fn facts(p: Option<&Printer>, s: &Snapshot, shown: usize, icon: Option<&Canvas>) -> Facts {
     let icon = icon.cloned();
     if !s.running {
@@ -144,8 +132,6 @@ fn facts(p: Option<&Printer>, s: &Snapshot, shown: usize, icon: Option<&Canvas>)
     }
 }
 
-/// The details pane's facts for scanner `d`, listed as `label`: its kind under the name, then
-/// what else SANE gives.
 fn scanner_pane_facts(d: &Device, label: String, icon: Option<&Canvas>) -> Facts {
     let rows = (scanner_facts(d).into_iter())
         .filter_map(|(f, value)| {
@@ -196,9 +182,8 @@ impl Folder {
         self.shell.cmdbar.layout(r, &ctx.theme, &ctx.text)
     }
 
-    /// The look changed whether it takes the shell layout: menus close, the edits end and the task
-    /// pane lets go, the search's filter goes, and the keyboard stays where the new layout has its
-    /// part. True on a change.
+    /// Closes menus, ends edits and drops the search's filter when the look enters or leaves the
+    /// shell layout. True on a change.
     pub fn follow_look(&mut self, s: &Snapshot, ctx: &Ctx) -> bool {
         let on = is_shell(&ctx.theme);
         if on == self.shell.on {
@@ -233,7 +218,6 @@ impl Folder {
         is_shell(&ctx.theme).then(|| navrow::min_width(&ctx.theme.controls()))
     }
 
-    /// The command bar and the details pane follow the selection.
     pub(super) fn sync_shell(&mut self, s: &Snapshot) {
         let p = self.selected(s);
         let small = (self.list.selected())
@@ -317,7 +301,6 @@ impl Folder {
         Outcome::Redraw
     }
 
-    /// The popup a command, a chevron or « opened is gone.
     pub(super) fn menus_closed(&mut self) {
         self.shell.nav.menu_closed();
         self.shell.cmdbar.menu_closed();
@@ -365,9 +348,8 @@ impl Folder {
         }
     }
 
-    /// The pointer under the shell layout, ahead of the list: the nav row's and the command
-    /// bar's presses and the releases ending a hold there are theirs, and a press off the list
-    /// ends a rename first. `None` with whether they relit for the rest, which go on to the list.
+    /// Ahead of the list: the nav row's and the command bar's presses, and the releases ending a
+    /// hold there, are theirs. `None` with whether they relit for the rest.
     pub fn shell_pointer(
         &mut self,
         p: &PointerInput,
@@ -411,9 +393,8 @@ impl Folder {
         (None, lit || relit)
     }
 
-    /// A key under the shell layout ahead of the list's: the nav row's anywhere, the command
-    /// bar's while it has the keyboard, and Tab across the nav row, the command bar and the
-    /// list. `None` for the list's keys.
+    /// Ahead of the list: the nav row's keys, the command bar's while it has the keyboard, and Tab
+    /// around all three. `None` for the list's keys.
     pub fn shell_key(&mut self, k: &KeyInput, s: &Snapshot, ctx: &Ctx) -> Option<Outcome> {
         let sl = self.shell_layout(ctx)?;
         let cl = self.cmdbar_layout(sl.command, ctx);
@@ -473,8 +454,6 @@ impl Folder {
         };
     }
 
-    /// The part with the keyboard: the nav row while one of its fields has it, else the command
-    /// bar or the list.
     pub fn part(&self) -> Part {
         match self.shell.nav.focus() {
             Some(_) => Part::Nav,
@@ -529,9 +508,8 @@ impl Folder {
         self.shell.on && self.shell.nav.blinks()
     }
 
-    /// Keeps the printers whose name and the scanners whose label hold the search's text, the
-    /// selection and a rename box on their printer while it stays. The scanners follow the
-    /// printers, each kind under its group's header once there are scanners.
+    /// The selection and a rename box stay on their printer while it is listed. Once there are
+    /// scanners, each kind goes under its group's header.
     pub(super) fn filter(&mut self, s: &Snapshot) {
         let keep = self.selected_name().map(str::to_string);
         let keep_scanner = self.selected_scanner().map(|d| d.name.clone());
@@ -585,7 +563,6 @@ impl Folder {
         self.set_pane(s);
     }
 
-    /// The list's lines saying CUPS is down, each with its rect and whether it is bold.
     fn down_lines(&self, list: Rect, ctx: &Ctx) -> Vec<(Rect, Cut<'static>, bool)> {
         if self.running {
             return Vec::new();

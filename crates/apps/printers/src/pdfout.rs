@@ -151,7 +151,6 @@ impl Config {
         c
     }
 
-    /// The folder cups-pdf writes `user`'s jobs to.
     pub fn folder(&self, home: &Path, user: &str) -> PathBuf {
         let home = home.to_string_lossy();
         PathBuf::from(self.out.replace("${HOME}", &home).replace("${USER}", user))
@@ -202,8 +201,7 @@ fn kept(folder: &std::fs::Metadata, uid: u32) -> bool {
     (folder.uid() == uid || folder.uid() == 0) && (mode & 0o022 == 0 || mode & 0o1000 != 0)
 }
 
-/// A job whose PDF to look for: the queue's device URI, the job's owner and its times (seconds
-/// since the epoch, 0 when cupsd did not say).
+/// Times are seconds since the epoch, 0 when cupsd did not say.
 pub struct Lookup {
     pub device_uri: String,
     pub user: String,
@@ -220,9 +218,8 @@ type Answer = Arc<Mutex<Option<Done>>>;
 /// A job, its answer, and a sender the look-up drops once it answered, which wakes the waiter.
 type Ask = (Lookup, Answer, mpsc::Sender<()>);
 
-/// Looks jobs up one at a time on a thread of its own, as the folder may sit on a mount that
-/// stops answering: a hung look-up holds that one thread, and the jobs queued behind it get their
-/// answer `None` at the deadline.
+/// Looks jobs up one at a time on its own thread, as the folder may sit on a mount that stops
+/// answering; jobs behind a hung look-up get `None` at the deadline.
 #[derive(Default)]
 pub struct Finder {
     asks: Option<mpsc::Sender<Ask>>,

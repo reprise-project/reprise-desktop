@@ -1,8 +1,6 @@
-//! Customize's folder picture: Choose Picture... opens a file dialog (`PICTURE_BROWSE`) over the
-//! sheet, the picture picked shows in the preview, and OK or Apply writes it beside the icon
-//! ([`reprisefs::meta::set_folder_look`]). Restore Default goes back to none. Change Icon's
-//! Browse... for a shortcut opens the same file dialog over its box, and OK or Apply keeps the
-//! picture picked as the shortcut's own icon ([`reprisefs::shortcuticon`]).
+//! Customize's folder picture, which OK or Apply writes beside the icon
+//! ([`reprisefs::meta::set_folder_look`]), and the picture picked as a shortcut's own icon
+//! ([`reprisefs::shortcuticon`]).
 
 use crate::Explorer;
 use crate::dialogs::{Dialog, ProgramBrowse};
@@ -53,8 +51,6 @@ fn own_icon(file: &Path) -> Result<OwnIcon, String> {
         .ok_or_else(|| crate::fileops::file_label(file))
 }
 
-/// Customize's preview of picture `path` drawn at `scale`: fitted inside the preview square and
-/// centred in it ([`crate::preview::read_picture`]).
 fn preview_picture(path: &Path, scale: i32) -> Option<Canvas> {
     let px = filesheet::PREVIEW_PX;
     let edge = (px * scale) as u32;
@@ -63,7 +59,6 @@ fn preview_picture(path: &Path, scale: i32) -> Option<Canvas> {
     Some(centred(&picture, px))
 }
 
-/// `picture` in the middle of a clear square of `px`.
 fn centred(picture: &Canvas, px: i32) -> Canvas {
     let mut square = Canvas::with_scale(px as u32, px as u32, picture.scale());
     let (w, h) = (picture.width as i32, picture.height as i32);
@@ -81,7 +76,6 @@ pub(crate) fn load_picture(p: &mut Props, picture: Option<PathBuf>, ctx: &Ctx) {
         picture.map(|path| Job::spawn(Some(&ctx.wake), move || preview_picture(&path, scale)));
 }
 
-/// The file dialog's Files of type: the pictures Reprise decodes, then everything.
 fn filters() -> Vec<String> {
     let globs: Vec<String> = (repriseapp::decode::EXTS.iter())
         .map(|e| format!("*.{e}"))
@@ -93,7 +87,6 @@ fn filters() -> Vec<String> {
 }
 
 impl Explorer {
-    /// Choose Picture...: the file dialog over the sheet, in the folder itself.
     pub(crate) fn choose_picture(&mut self, ctx: &mut Ctx) -> Reply {
         match self.props.as_ref().map(|p| p.info.path.clone()) {
             Some(dir) => self.browse_pictures(&dir, ctx),
@@ -101,7 +94,6 @@ impl Explorer {
         }
     }
 
-    /// Change Icon's Browse...: the file dialog over the box, in Pictures.
     pub(crate) fn choose_icon_picture(&mut self, ctx: &mut Ctx) -> Reply {
         let pictures = crate::place::user_dirs().dir("PICTURES", "Pictures");
         self.browse_pictures(&pictures.unwrap_or_else(|| "/".into()), ctx)
@@ -191,7 +183,6 @@ impl Explorer {
         }
     }
 
-    /// The sheet shows `picture`, or the folder's icon for None, until OK or Apply writes it.
     pub(crate) fn picture_chosen(&mut self, picture: Option<PathBuf>, ctx: &mut Ctx) -> Reply {
         let Some(p) = self.props.as_mut() else {
             return Reply::none();
@@ -203,7 +194,6 @@ impl Explorer {
         Reply::redraw_all()
     }
 
-    /// Reads `path` off the loop for Change Icon's list ([`Explorer::take_icon_picture`]).
     pub(crate) fn icon_picture_picked(&mut self, path: PathBuf, ctx: &mut Ctx) -> Reply {
         if let Some(p) = self.props.as_mut() {
             p.picks.picture.icon_job = Some(Job::spawn(Some(&ctx.wake), move || own_icon(&path)));
@@ -246,7 +236,6 @@ impl Explorer {
         Some(Reply::redraw_all())
     }
 
-    /// The preview of the folder's picture, or of one chosen, landed.
     pub(crate) fn take_sheet_picture(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let p = self.props.as_mut()?;
         let landed = p.picks.picture.job.as_ref()?.take()?;
@@ -260,8 +249,6 @@ impl Explorer {
     }
 }
 
-/// One folder's sheet: Choose Picture... works, Restore Default while a picture is shown, and
-/// Apply while anything changed.
 pub(crate) fn show_picture_buttons(p: &mut Props) {
     let one_folder = p.set.is_none() && p.info.is_dir && p.info.launcher.is_none();
     let shown = p.shown_picture().is_some();
@@ -270,7 +257,6 @@ pub(crate) fn show_picture_buttons(p: &mut Props) {
     p.sheet.set_apply_enabled(on);
 }
 
-/// Customize's preview wears the picture shown once it is read.
 pub(crate) fn wear_picture(p: &mut Props) {
     let Some(canvas) = p.picks.picture.canvas.clone() else {
         return;

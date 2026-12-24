@@ -1,5 +1,4 @@
-//! X25519 (RFC 7748) for one job: the public key of a WireGuard private
-//! key, so Generate can show both halves. Field elements are five 51-bit
+//! X25519 (RFC 7748), for the public key of a WireGuard private key. Field elements are five 51-bit
 //! limbs; the ladder swaps by mask, never by branch.
 
 type Fe = [u64; 5];
@@ -22,8 +21,7 @@ fn from_bytes(b: &[u8; 32]) -> Fe {
     ]
 }
 
-/// Carry every limb down to 51 bits, folding the top carry back in times
-/// 19 (2^255 = 19 mod p).
+/// Limbs back to 51 bits; the top carry folds in times 19 (2^255 = 19 mod p).
 fn carry(mut h: Fe) -> Fe {
     for _ in 0..2 {
         for i in 0..4 {
@@ -84,8 +82,7 @@ fn square(a: &Fe) -> Fe {
     mul(a, a)
 }
 
-/// `z^(p-2)`, which is `1/z`: p - 2 = 2^255 - 21 has every bit of 0..255
-/// set but bits 2 and 4.
+/// `z^(p-2)`: p - 2 = 2^255 - 21 has every bit of 0..255 set but bits 2 and 4.
 fn invert(z: &Fe) -> Fe {
     let mut r: Fe = [1, 0, 0, 0, 0];
     for bit in (0..255).rev() {
@@ -97,7 +94,7 @@ fn invert(z: &Fe) -> Fe {
     r
 }
 
-/// The canonical little-endian bytes of `h`, fully reduced mod p.
+/// Little-endian, fully reduced mod p.
 fn to_bytes(h: &Fe) -> [u8; 32] {
     let mut h = carry(*h);
     // h < 2^255 + a little; subtract p once if h >= p.
@@ -136,7 +133,7 @@ fn cswap(swap: u64, a: &mut Fe, b: &mut Fe) {
     }
 }
 
-/// X25519(`scalar`, `u`): the scalar is clamped first.
+/// The scalar is clamped first.
 pub fn x25519(scalar: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
     let mut k = *scalar;
     k[0] &= 248;
@@ -201,8 +198,7 @@ mod tests {
         );
     }
 
-    /// RFC 7748 section 6.1: Alice's and Bob's key pairs and their shared
-    /// secret.
+    /// Section 6.1.
     #[test]
     fn the_rfc_key_agreement_vectors() {
         let alice = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");

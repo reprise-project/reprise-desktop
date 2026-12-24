@@ -5,7 +5,6 @@ use reprisefs::apps::MimeDb;
 use reprisefs::ops::DropOp;
 use std::path::Path;
 
-/// A PNG 40 px wide and 20 tall in one colour.
 fn png(rgb: [u8; 3]) -> Vec<u8> {
     let pixels = [rgb[0], rgb[1], rgb[2], 255].repeat(800);
     let picture = reprisefs::thumbnails::Rgba {
@@ -58,8 +57,6 @@ fn read_out(ex: &Explorer) -> bool {
         if r.look.as_ref().is_some_and(|l| l.same.is_none()))
 }
 
-/// Each file's own picture comes into its row, and the prompt says nothing about pictures that
-/// differ.
 #[test]
 fn the_prompt_shows_each_files_picture() {
     let mut ctx = test_ctx();
@@ -74,8 +71,6 @@ fn the_prompt_shows_each_files_picture() {
     assert!(!fields(&ex).same);
 }
 
-/// A picture's width and height come into its row off its header; a file whose header states none,
-/// and a link, keep their size alone.
 #[test]
 fn the_prompt_shows_each_pictures_width_and_height() {
     let mut ctx = test_ctx();
@@ -119,7 +114,6 @@ fn the_prompt_says_when_the_files_hold_the_same_bytes() {
     assert!(!fields(&ex).same, "the same size only");
 }
 
-/// The comparison ends with the prompt it is for.
 #[test]
 fn an_answer_stops_the_reading() {
     let mut ctx = test_ctx();
@@ -133,7 +127,6 @@ fn an_answer_stops_the_reading() {
     assert!(stop.load(Ordering::Relaxed));
 }
 
-/// However the prompt closes, a picture still to be made is not.
 #[test]
 fn an_answer_drops_the_pictures_not_made() {
     let mut ctx = test_ctx();

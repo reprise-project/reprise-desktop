@@ -1,6 +1,10 @@
 //! Reprise Settings: a property sheet over `config.toml` and the XDG autostart directories.
 //!
-//! Pages are listed in `registry::GROUPS`. `--page night-light` opens on one (`--focus mouse_keys` then focuses a control there), else it opens on the page it was last left on (`winstate`), and a second start hands its page to the running sheet (`reprisebus::instance`). OK and Apply rewrite `config.toml` with `toml_edit` and the autostart files, save the Login Manager page through `pkexec` (`loginhost`) and the Region and Language page to locale.conf (`regionhost`); a change written elsewhere while the sheet is open is reread (`configwatch`). The Startup list's Add... and Remove, Quick Launch changes, the Privacy page's Forget, the Advanced page's Clear and the Backup page's Export... and Import... (`backup`, also `--export`/`--import FILE`) act at once. The Display page goes through wlr-output-management (`repriseapp::heads`); only a Yes on the Monitor Settings question writes `[[outputs]]`.
+//! `--page night-light` opens a page of `registry::GROUPS`, else the one last left opens
+//! (`winstate`); a second start hands its page to the running sheet (`reprisebus::instance`). OK
+//! and Apply write; the Startup list's Add... and Remove, Quick Launch changes, Forget, Clear,
+//! Export and Import act at once. The Display page goes through wlr-output-management
+//! (`repriseapp::heads`), and only a Yes on its question writes `[[outputs]]`.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -116,7 +120,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use repriseapp::{App, Child, Ctx, DropForm, Event, FileDrop, PointerInput, Reply, Waker, WinId};
 use reprisekit::tr;
 
-/// The file dialog: Startup Add... and Background Browse....
+/// The file dialog of every [`filepick::Pick`].
 const ADD_WIN: WinId = WinId::named("add");
 const SHORTCUT_WIN: WinId = WinId::named("shortcut");
 const COLOR_WIN: WinId = WinId::named("color");
@@ -130,11 +134,10 @@ const PROMPTS_WIN: WinId = WinId::named("password_prompts");
 
 const CHOOSER_WIN: WinId = WinId::named("openwith");
 
-/// What the program chooser picks a program for.
 enum Choosing {
-    /// Default Programs' Change...: the program for this file type.
+    /// For this file type.
     Default(String),
-    /// Startup's Add...: a program to start at log on, each listed id with its desktop entry.
+    /// Each listed id with its desktop entry.
     Startup(Vec<(String, PathBuf)>),
 }
 
@@ -149,14 +152,12 @@ struct Chooser {
     icons_due: bool,
 }
 
-/// The icon themes the combo offers, under the icon roots.
 fn icon_themes() -> Vec<registry::ThemeRow> {
     icon_themes_in(&IconTheme::default_roots())
 }
 
-/// Each theme folder under `roots` holding icons, by its name in the session's language
-/// ([`reprisefs::icons::icon_theme_name`]), sorted; two of one name each add their folder. A folder
-/// in an earlier root hides a later one.
+/// Each folder under `roots` holding icons, by its name in the session's language, sorted; two of
+/// one name each add their folder. One in an earlier root hides a later one.
 fn icon_themes_in(roots: &[PathBuf]) -> Vec<registry::ThemeRow> {
     let locales = reprisekit::i18n::ui_locales();
     let mut seen: Vec<String> = Vec::new();
@@ -204,7 +205,7 @@ fn qt_tools() -> bool {
     std::env::split_paths(&path).any(|d| d.join("qt6ct").is_file() || d.join("qt5ct").is_file())
 }
 
-/// The GTK themes the Programs combo offers; the generated ones stay out, the Reprise row stands for them.
+/// Without the generated ones, which the Reprise row stands for.
 fn gtk_themes() -> Vec<String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let user = reprisexdg::data_home().map(|d| d.join("themes"));
@@ -236,7 +237,6 @@ fn gtk_themes() -> Vec<String> {
     out
 }
 
-/// The app ids of `s`'s programs.
 fn program_ids(s: &model::Settings) -> Vec<String> {
     (s.programs.iter().map(|p| &p.app))
         .chain(&s.denied)
@@ -244,8 +244,7 @@ fn program_ids(s: &model::Settings) -> Vec<String> {
         .collect()
 }
 
-/// Names of the programs `ids` name, from their `.desktop` files, which may lie under home; a
-/// program without one shows as its app id.
+/// From their `.desktop` files, which may lie under home; one without shows as its app id.
 fn app_names(ids: &[String]) -> HashMap<String, String> {
     if ids.is_empty() {
         return HashMap::new();
@@ -260,8 +259,7 @@ fn app_names(ids: &[String]) -> HashMap<String, String> {
         .collect()
 }
 
-/// `config.toml`'s text as read from `path`, and the error message when it is unreadable or does
-/// not parse; a missing file is the defaults.
+/// And the error when it is unreadable or does not parse; a missing file is the defaults.
 fn read_config(path: &Path, text: std::io::Result<String>) -> (String, Option<String>) {
     let text = match text {
         Ok(t) => t,
@@ -293,7 +291,7 @@ fn read_config(path: &Path, text: std::io::Result<String>) -> (String, Option<St
     (text, err)
 }
 
-/// `config.toml`'s text; a missing file is empty.
+/// A missing file is empty.
 fn config_text(path: &Path) -> std::io::Result<String> {
     match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -301,8 +299,8 @@ fn config_text(path: &Path) -> std::io::Result<String> {
     }
 }
 
-/// `--page <name>` and `--focus <control id>`, in either order and with or without `=`. A name
-/// a separate program took over gives that program, unless `--focus` names a control a page holds.
+/// In either order, with or without `=`. A name a separate program took over gives that program,
+/// unless `--focus` names a control a page holds.
 fn page_arg(mut args: impl Iterator<Item = String>) -> Option<(Entry, Option<String>)> {
     let (mut page, mut focus) = (None, None);
     while let Some(a) = args.next() {
@@ -329,8 +327,8 @@ fn page_arg(mut args: impl Iterator<Item = String>) -> Option<(Entry, Option<Str
     Some((entry, focus))
 }
 
-/// `entry`, or the page whose search terms hold control `id` when `entry` is a program or a
-/// page whose terms don't (a control that moved pages keeps its `--focus` callers).
+/// `entry`, or the page that holds control `id` when `entry` does not: a control that moved pages
+/// keeps its `--focus` callers.
 fn holding(entry: Entry, id: &str) -> Entry {
     let holds = |p: &Page| p.terms().iter().any(|(i, _)| *i == id);
     if let Entry::Page(p) = entry
@@ -341,15 +339,12 @@ fn holding(entry: Entry, id: &str) -> Entry {
     Page::all().find(holds).map_or(entry, Entry::Page)
 }
 
-/// A command line that gets the usage text instead of a window.
 #[derive(Debug, PartialEq, Eq)]
 enum Usage {
     Help,
-    /// The first argument that is no option the program reads.
     Unknown(String),
 }
 
-/// `--help`, or an argument other than `--page`, `--focus`, `--export` and `--import` with their values.
 fn usage_arg(args: &[String]) -> Option<Usage> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -369,7 +364,6 @@ fn usage_arg(args: &[String]) -> Option<Usage> {
     None
 }
 
-/// The usage text, listing every `--page` name.
 fn usage() -> String {
     let pages: Vec<String> = Page::all().map(Page::slug).collect();
     tr!("lib-usage", pages = pages.join(", "))
@@ -381,7 +375,7 @@ enum BackupVerb {
     Import(PathBuf),
 }
 
-/// `--export FILE` or `--import FILE`, with or without `=`.
+/// With or without `=`.
 fn backup_arg(args: &[String]) -> Option<BackupVerb> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -399,7 +393,7 @@ fn backup_arg(args: &[String]) -> Option<BackupVerb> {
     None
 }
 
-/// Export or import without a window; the exit status.
+/// Returns the exit status.
 fn run_backup(verb: BackupVerb) -> i32 {
     let roots = backup::Roots::current();
     let done = match &verb {
@@ -435,11 +429,11 @@ fn run_backup(verb: BackupVerb) -> i32 {
     }
 }
 
-/// The bus name the running sheet owns; a later start sends it a `page` action.
+/// A later start sends it a `page` action.
 const BUS_NAME: &str = "org.reprise.Settings";
 const PAGE_ACTION: &str = "page";
 
-/// A channel's next value; `Err` once the sender is gone.
+/// `Err` once the sender is gone.
 fn take<T>(rx: &Receiver<T>) -> Result<Option<T>, ()> {
     match rx.try_recv() {
         Ok(v) => Ok(Some(v)),
@@ -454,25 +448,22 @@ type PreviewKey = (String, i64, (Color, Color), i32, TextUnits);
 struct SettingsApp {
     path: PathBuf,
     loaded: model::Settings,
-    /// The keys `config.toml` sets as last read or written ([`model::keys_in`]), at any value:
-    /// Restore Defaults takes a page's out even where they hold its defaults.
+    /// At any value ([`model::keys_in`]): Restore Defaults takes a page's out even where they hold
+    /// its defaults.
     in_file: Vec<repriseconf::Key>,
-    /// `config.toml` as last read or written, for the keys it sets when the Interface or Style
-    /// combo moves.
+    /// As last read or written, for the keys it sets when the Interface or Style combo moves.
     config_text: String,
     want: model::Settings,
     sheet: PropSheet,
-    /// Each page's hit for the search field's query (`searchhost`); empty while the field is.
+    /// Each page's, for the search field's query (`searchhost`); empty while the field is.
     search_hits: Vec<Option<repriseconf::pages::Hit>>,
-    /// The Mouse page's test folder.
     click_test: pages::ClickTest,
 
     entries: Vec<reprisefs::autostart::Entry>,
-    /// The ids of the `entries` whose program is gone, which the list marks.
+    /// By id: the `entries` whose program is gone, which the list marks.
     startup_gone: std::collections::HashSet<String>,
     applied_checks: Vec<bool>,
-    /// The programs the session's units start, whose entries the Startup list leaves out; read
-    /// once off the loop at start (`units_reading`).
+    /// Programs the session's units start, whose entries the Startup list leaves out.
     session_units: std::collections::HashSet<PathBuf>,
     units_reading: Option<Receiver<std::collections::HashSet<PathBuf>>>,
     /// The environment names no layout: localed's keyboard is read off the loop at start
@@ -483,51 +474,41 @@ struct SettingsApp {
     desktops: Vec<String>,
     /// The list's own `checks` are the pending state.
     list: ListView<IconRows>,
-    /// The list width, bar width and text units the Startup columns were last filled to.
+    /// What the Startup columns were last filled to: list width, bar width and text units.
     list_fit: Option<(i32, i32, TextUnits)>,
     list_focus: bool,
 
     shortcuts: ListView<IconRows>,
     shortcuts_focus: bool,
     shortcut: Option<shortcutdlg::ShortcutDialog>,
-    /// The Color dialog an Other... opened, with the page and the colour button it sets.
+    /// With the page and the colour button it sets.
     color_dlg: Option<(repriseapp::colordlg::ColorDialog, usize, &'static str)>,
-    /// The Color dialog's custom colours.
     custom_colors: [reprisekit::theme::Color; reprisekit::controls::colordlg::CUSTOM],
     /// The state file had not answered at start: what the sheet changed in it since.
     state_unread: Option<homeread::StateEdits>,
     shortcut_target: Option<model::Row>,
     app_names: HashMap<String, String>,
-    /// Where desktop entries are looked up ([`linkhost::dirs`]).
     app_dirs: Vec<PathBuf>,
-    /// The link rows' and page buttons' entries.
     links: linkhost::Links,
 
     defaults: Option<defaultspage::Defaults>,
-    /// Reads and writes files under home, in order, off the loop ([`homeread`]).
+    /// In order, off the loop ([`homeread`]).
     home: Option<reprisexdg::worker::Worker>,
     /// Looks for the Startup entries' programs ([`SettingsApp::programs`]).
     programs: Option<reprisexdg::worker::Worker>,
-    /// The loop's waker for the workers' jobs, once the loop runs.
     home_wake: Arc<std::sync::OnceLock<Waker>>,
-    /// config.toml did not answer at the start and has not been read since: the sheet shows the
-    /// defaults.
+    /// It did not answer at the start and has not been read since: the sheet shows the defaults.
     config_unread: bool,
-    /// Reads on `home` that missed their wait, for the wake they land on.
     late: homeread::LateReads,
-    /// The Default Programs page's read while it has not answered.
     defaults_read: Option<reprisexdg::worker::Answer<defaultspage::Defaults>>,
-    /// The page's read panicked; it reads again once the page is opened again.
+    /// It reads again once the page is opened again.
     defaults_panicked: bool,
-    /// Default Programs' Apply writes still out, in order, each with the edits it carries; a
-    /// close waits for them until `close_by`.
+    /// Apply's, still out, in order; a close waits for them until `close_by`.
     defaults_writes: Vec<defaultshost::DefaultsWrite>,
     /// Writes on `home` nothing waits for; a close waits for them until `close_by`.
     writes: homeread::HomeWrites,
-    /// A press's writes under home that missed their wait, until they land.
     late_writes: Option<applyjob::Late>,
-    /// A close outlasted the wait for `late_writes` or a Startup Add... or reader at logon write
-    /// and said so; the next close quits.
+    /// A close outlasted its wait for the writes out and said so; the next close quits.
     late_told: bool,
     close_by: Option<std::time::Instant>,
     types: ListView<IconRows>,
@@ -537,24 +518,19 @@ struct SettingsApp {
     permissions: ListView<IconRows>,
     permissions_focus: bool,
     permission_answers: Vec<PermissionAnswer>,
-    /// Each permission row's icon name, looked up once `permission_icons_due`.
     permission_icons: Vec<Option<String>>,
     permission_icons_due: bool,
     /// Reprise's own location prompt's answers (`location.toml`).
     location_file: PathBuf,
-    /// The permission list is read the first time the Privacy page shows, and again after a
-    /// failed Forget; `reading_permissions` holds the read under way.
+    /// When the Privacy page first shows, and again after a failed Forget.
     permissions_due: bool,
-    /// Set by the threads that follow the permission store and the location answers, which the
-    /// list's first read starts.
+    /// By the threads that follow the permission store and the location answers.
     permissions_touched: Arc<AtomicBool>,
     permissions_followed: bool,
     reading_permissions: Option<Receiver<PermissionList>>,
-    /// The Forget under way: the answer it drops and the job's reply.
     forgetting: Option<permissions::Forgetting>,
 
-    /// The Flatpak installations the Clipboard Access list reads, the first time the Privacy page
-    /// shows; `clip_reading` holds the read under way.
+    /// Read for the Clipboard Access list when the Privacy page first shows.
     flatpak_installs: Vec<PathBuf>,
     clip_installed: Option<Vec<clipaccess::Installed>>,
     clip_reading: Option<Receiver<Vec<clipaccess::Installed>>>,
@@ -565,8 +541,8 @@ struct SettingsApp {
     pad_picked: usize,
     pads_fresh: bool,
 
-    /// The Notifications page's programs: those the compositor saw send notifications (asked each time
-    /// the page opens, `notify_fresh`) and those the config lists.
+    /// Those the compositor saw send notifications (asked each time the page opens, `notify_fresh`)
+    /// and those the config lists.
     notify_programs: Vec<notifypage::Program>,
     notify_seen: Vec<(String, String)>,
     notify_reading: Option<Receiver<Vec<(String, String)>>>,
@@ -574,61 +550,56 @@ struct SettingsApp {
     notify_names: HashMap<String, String>,
     notify_fresh: bool,
 
-    /// The Remote Desktop server as last read; `remote_job` holds the read or act under way,
-    /// an act while `remote_acting`.
+    /// `remote_job` holds the read or act under way, an act while `remote_acting`.
     remote: remotehost::Remote,
     remote_job: Option<Receiver<remotehost::Reading>>,
     remote_acting: bool,
 
-    /// What `reprise-record --probe` found, asked once a run as Screen Capture first opens;
-    /// `capture_job` holds the probe under way.
+    /// Asked once a run, as Screen Capture first opens.
     capture_probe: capturepage::ProbeState,
     capture_job: Option<Receiver<capturepage::ProbeState>>,
 
-    /// The screen reader as last read; `reader_job` holds the read or switch under way.
+    /// `reader_job` holds the read or switch under way.
     reader: readerhost::Reader,
     reader_job: Option<Receiver<readerhost::Reading>>,
     reader_switching: bool,
-    /// Start the screen reader when I log on as last ticked, while its writes are out on home.
+    /// As last ticked, while its writes are out on home.
     reader_logon_due: Option<bool>,
 
     airplane: airplanehost::Airplane,
-    /// The Network page's proxy rows: the file as read and what the rows hold.
     proxy: proxyhost::Proxy,
     thunderbolt: thunderbolthost::Thunderbolt,
 
-    /// The Region and Language page's locales and choices, read when it first opens; the account's
-    /// locale.conf is `region_conf`.
+    /// Read when the page first opens; `region_conf` is the account's locale.conf.
     region: Option<regionhost::Region>,
     region_conf: PathBuf,
     region_read: Option<Receiver<regionhost::Reading>>,
     region_set: Option<Receiver<regionhost::Set>>,
-    /// AccountsService taking the language Apply wrote; the sheet closes once it ends.
+    /// AccountsService taking the language Apply wrote.
     language_set: Option<Receiver<()>>,
     quit_after_language: bool,
-    /// The sheet closed while localed or boltd waits on a password prompt: the window is gone,
-    /// and Settings ends once they answered and any error they brought is read.
+    /// The window is gone while localed or boltd waits on a password prompt; Settings ends once
+    /// they answered and any error is read.
     closing: bool,
-    /// The page showed at the last look, so an opening is told from a stay.
+    /// At the last look, so an opening is told from a stay.
     region_open: bool,
     contents: contentshost::Contents,
     providers: providerpage::Providers,
     events: eventshost::Events,
 
-    /// The Login Manager page's machine settings, read when it first opens with the accounts
-    /// `login_source` gives; `login_job` holds a save through `login_run` under way.
+    /// Read when the page first opens, with the accounts `login_source` gives; `login_job` holds a
+    /// save through `login_run` under way.
     login: Option<loginhost::Login>,
     login_files: loginhost::Files,
     login_source: fn() -> repriselogin::users::Source,
     login_run: loginhost::Run,
-    /// What each event plays from each installed sound theme ([`homeread::Themes`]).
     sound_events: HashMap<String, repriseaudio::sounds::EventSounds>,
     sound_player: soundhost::Player,
     login_users: Option<Receiver<Vec<pages::AutoUser>>>,
     login_job: Option<loginhost::Saving>,
     /// The page's next read of the front's fingerprint.
     login_poll: Option<Receiver<Option<pages::Prints>>>,
-    /// The pages this machine lacks the program for, kept out of the list ([`Page::installed`]).
+    /// Without their program here, so kept out of the list ([`Page::installed`]).
     absent: Vec<Page>,
 
     xkb: Vec<reprisefs::xkb::Layout>,
@@ -641,38 +612,35 @@ struct SettingsApp {
     add_item: Option<additem::AddItemDialog>,
     rename: Option<renamedlg::NameBox>,
     menu_icons_due: bool,
-    /// Whether the Start Menu page showed the Classic tree when icons were last looked up: a
-    /// page rebuilt with it needs them again.
+    /// Whether the Classic tree showed when icons were last looked up: a page rebuilt with it needs
+    /// them again.
     menu_tree: bool,
     saver_dlg: Option<saverdlg::SaverDialog>,
     prompts_dlg: Option<promptsdlg::PromptsDialog>,
     font_dlg: Option<fonthost::FontDialog>,
-    /// The rule dialog, with the Window Rules row it opened on and the rule there (`None` adds one).
+    /// With the Window Rules row it opened on and the rule there (`None` adds one).
     rule_dlg: Option<(ruledlg::RuleDialog, Option<(usize, windowrules::Rule)>)>,
-    /// The open windows as (app id, title), being asked of the compositor for the rule dialog.
+    /// (app id, title), being asked of the compositor for the rule dialog.
     open_windows: Option<Receiver<Vec<(String, String)>>>,
     saver_preview: Option<(saverpage::Preview, std::time::Instant)>,
     saver_ticking: bool,
-    /// BlueZ's paired devices, listed each time the Screen Saver and Lock page opens.
+    /// Paired ones, listed each time the Screen Saver and Lock page opens.
     away_devices: Vec<reprisebus::bluez::Device>,
     away_fresh: bool,
     away_reading: Option<Receiver<Vec<reprisebus::bluez::Device>>>,
-    /// The Photos preview's folder and its pictures, listed once while the page stays open.
+    /// The folder and its pictures, listed once while the page stays open.
     saver_photos: Option<(String, saverhost::Photos)>,
-    /// The Photos preview's next picture, decoding.
     saver_photo: Option<Receiver<Option<(PathBuf, Canvas)>>>,
     add_to_quick: bool,
 
     quick_dir: Option<PathBuf>,
     /// The config home whose autostart folder Startup lists and writes to.
     autostart_home: PathBuf,
-    /// The system config folders whose autostart folders Startup lists.
     autostart_config_dirs: Vec<PathBuf>,
-    /// Add... asked for the installed programs and the read has not landed: Add... is greyed.
+    /// Add... is greyed until the installed programs it asked for are read.
     startup_reading: bool,
-    /// The entry Add... wrote, by id, which the list picks and scrolls to once it shows it.
+    /// By id: what Add... wrote, picked and scrolled to once the list shows it.
     startup_new: Option<String>,
-    /// squeekboard is on `PATH`.
     osk_installed: bool,
     quick: Vec<quickpage::Launcher>,
     quick_icons_due: bool,
@@ -692,31 +660,29 @@ struct SettingsApp {
     icons_scale: i32,
     open_error: Option<String>,
     preview_for: Option<PreviewKey>,
-    /// The Cursor preview's pointers as last read on `home`.
+    /// As last read on `home`.
     pointers: Option<(cursors::Pointers, Vec<Option<Canvas>>)>,
-    /// A Light or Dark preview radio was picked since the mode last moved: the Appearance sample
-    /// keeps that face while a schedule turns.
+    /// Since the mode last moved: the Appearance sample keeps the picked face while a schedule
+    /// turns.
     face_picked: bool,
     display: displayhost::DisplayHost,
     wallpapers: Vec<PathBuf>,
     picture: Option<backgroundpage::Picture>,
     wallpaper_icons: Option<backgroundpage::RowIcons>,
-    /// The icon size the lists' and the Start menu tree's icons were last looked up at
-    /// ([`reprisekit::controls::listbox::icon_px`]); None before the first.
+    /// Of the last lookup ([`reprisekit::controls::listbox::icon_px`]); None before the first.
     list_icon_px: Option<i32>,
     folder_icon: Option<Canvas>,
     /// What the Background list's last Picture fill listed, from [`backgroundpage::fill`].
     list_rows: backgroundpage::Listed,
     thumbs: Vec<(Builtin, Rc<Canvas>)>,
     thumbing: Option<Receiver<Vec<(Builtin, Canvas)>>>,
-    /// The glass mode and the built-ins `thumbs` were drawn for, None before the first.
+    /// What `thumbs` were drawn for, None before the first.
     thumbs_for: Option<(reprisekit::glass::Mode, Vec<Builtin>)>,
-    /// The thumbnail worker for the Background list's own pictures, started with the first ask.
+    /// For the Background list's own pictures, started with the first ask.
     picture_thumbs: Option<repriseapp::thumbs::Thumbs>,
-    /// Those pictures' row icons, at `picture_icons_at`'s list icon size and scale.
+    /// At `picture_icons_at`'s list icon size and scale.
     picture_icons: HashMap<PathBuf, Rc<Canvas>>,
     picture_icons_at: (i32, i32),
-    /// The Advanced page's Clear, under way.
     clearing: Option<Receiver<reprisefs::thumbnails::Cleared>>,
     requests: Option<instance::Requests>,
     waker: Option<Waker>,
@@ -728,40 +694,35 @@ struct SettingsApp {
     /// The slideshow folder and its pictures, listed for the monitor.
     listed: Option<(PathBuf, Vec<PathBuf>)>,
     listing: Option<(PathBuf, Receiver<Vec<PathBuf>>)>,
-    /// Follows the folder last listed; sets `slides_touched` when a file in it changes.
+    /// Sets `slides_touched` when a file in the folder last listed changes.
     folder_watch: Option<configwatch::FolderWatch>,
     slides_touched: Arc<AtomicBool>,
-    /// The compositor's state file, followed for the picture its slideshow shows; None in tests.
+    /// None in tests.
     compositor_state: Option<PathBuf>,
-    /// That file's [`repriseconf::SLIDESHOW_PICTURE`] as last read.
     slide_now: Option<PathBuf>,
     /// Set by a `configwatch` thread when the compositor's state file changed on disk.
     slide_moved: Arc<AtomicBool>,
-    /// The slideshow folder picked before Picture was chosen; kept in the state file.
+    /// Picked before Picture was chosen; kept in the state file.
     last_slideshow: String,
     decoding: Option<(String, Receiver<Option<Decoded>>)>,
     state_path: Option<PathBuf>,
     /// The size the state file kept at start, which the window opens at for each text size.
     kept: winstate::Kept,
-    /// The page the state file holds: the one the sheet opens on without `--page`.
+    /// The one the sheet opens on without `--page`.
     saved_page: Option<Page>,
     window: (i32, i32),
     window_dirty: bool,
     units: TextUnits,
-    /// `[accessibility] text_size` now, kept beside the window size.
     text_size: u32,
-    /// The control a page request named, and its page, which [`SettingsApp::take_pending_focus`]
-    /// gives the keyboard and keeps in view; a key, a button press, the wheel or another page
-    /// drops it.
+    /// [`SettingsApp::take_pending_focus`] gives it the keyboard and keeps it in view; a key, a
+    /// button press, the wheel or another page drops it.
     pending_focus: Option<wake::PendingFocus>,
-    /// The open page's row still has to be scrolled into view at the first
-    /// [`SettingsApp::fit_window`], once text size and window size are known.
+    /// The open page's row is scrolled into view at the first [`SettingsApp::fit_window`], once
+    /// the text and window sizes are known.
     reveal_due: bool,
-    /// A search picked a row of the open page's side list, which
-    /// [`SettingsApp::show_found_row`] shows at the next draw.
+    /// [`SettingsApp::show_found_row`] shows the row a search picked at the next draw.
     found_row_due: bool,
-    /// The nav row's crumbs and the menus it opens, under a look whose glass runs under the
-    /// client.
+    /// Shown where the look's glass runs under the client.
     nav: navhost::NavHost,
 }
 
@@ -800,7 +761,6 @@ impl SettingsApp {
         app
     }
 
-    /// The display profiles and variable refresh config.toml keeps, as last read.
     fn saved_display_from_config(&mut self) {
         let text = &self.config_text;
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -810,17 +770,12 @@ impl SettingsApp {
             .set_vrr_saved(outputwrite::read_vrr(text));
     }
 
-    /// The area the pages fill at the sheet's size now.
     fn area(&self) -> Area {
         Area::of(&self.sheet)
     }
 
-    /// Lay the sheet out for a main window of client `size`: the sheet
-    /// takes it (no smaller than its smallest), every page takes the
-    /// layout its builder gives it there, and the Cursor preview is
-    /// drawn again at its new size. What the controls hold stays. A window
-    /// smaller than the smallest sheet shows it scrolled. True when
-    /// anything moved.
+    /// What the controls hold stays. A window smaller than the smallest sheet shows it scrolled.
+    /// True when anything moved.
     fn fit_window(&mut self, size: (i32, i32)) -> bool {
         let size = (size.0, size.1 - self.sheet.row_height());
         let (u, min) = (self.units, self.smallest_sheet());
@@ -879,7 +834,6 @@ impl SettingsApp {
         true
     }
 
-    /// Take the text size the forms draw at, and lay the sheet out at it before the next draw.
     fn follow_text(&mut self, ctx: &Ctx) {
         let forms = ctx.forms();
         self.units = forms.text;
@@ -901,18 +855,18 @@ impl SettingsApp {
             .set_row(navhost::glass(&ctx.theme), &forms.controls());
     }
 
-    /// The sheet at its smallest, at 100%: the pages at [`Area::MIN`] beside the list.
+    /// At 100%: the pages at [`Area::MIN`] beside the list.
     fn smallest_sheet(&self) -> (i32, i32) {
         Area::MIN.sheet_size(self.sheet.list_advance())
     }
 
-    /// The smallest main window: the smallest sheet grown with the text, under the nav row.
+    /// The smallest sheet grown with the text, under the nav row.
     fn min_window(&self) -> (i32, i32) {
         let (w, h) = self.units.size(self.smallest_sheet());
         (w, h + self.sheet.row_height())
     }
 
-    /// A dialog's forms theme on `base`: the dialog font at the text size.
+    /// The dialog font at the text size.
     fn dialog_theme(&self, base: &Theme) -> Theme {
         let mut t = base.clone();
         t.text = self.units;
@@ -920,13 +874,13 @@ impl SettingsApp {
         t
     }
 
-    /// The dialog an error raised now covers: the question, then Browse... over the chooser,
-    /// then the one dialog the main window opened.
+    /// What an error raised now covers: the question, Browse... over the chooser, then the one
+    /// dialog the main window opened.
     fn dialog_up(&self) -> Option<WinId> {
         self.dialogs_up().next()
     }
 
-    /// Every dialog up, in [`SettingsApp::dialog_up`]'s order.
+    /// In [`SettingsApp::dialog_up`]'s order.
     fn dialogs_up(&self) -> impl Iterator<Item = WinId> {
         let open = [
             (self.add.is_some(), ADD_WIN),
@@ -949,7 +903,7 @@ impl SettingsApp {
             .chain(open.into_iter().filter(|&(up, _)| up).map(|(_, w)| w))
     }
 
-    /// Keep the window's size and the page it shows for the next run, off the loop.
+    /// For the next run, off the loop.
     fn save_window(&mut self) {
         let page = Page::all().nth(self.sheet.tabs.open);
         if page != self.saved_page
@@ -972,10 +926,9 @@ impl SettingsApp {
         SettingsApp::open_on(homeread::worker(&home_wake), home_wake, path, env_layout)
     }
 
-    /// [`SettingsApp::open`] reading the files under home on `home`, which wakes the loop
-    /// through `home_wake`. config.toml and the theme folders are read within
-    /// [`homeread::HOME_WAIT`]; past it the sheet opens on the defaults and no themes, and takes
-    /// them in on the wake their read lands on.
+    /// Reads the files under home on `home`, which wakes the loop through `home_wake`. Past
+    /// [`homeread::HOME_WAIT`] the sheet opens on the defaults and no themes, and takes them in as
+    /// they land.
     fn open_on(
         home: reprisexdg::worker::Worker,
         home_wake: Arc<std::sync::OnceLock<Waker>>,
@@ -1261,8 +1214,7 @@ impl SettingsApp {
         app
     }
 
-    /// Looks up the names of the programs the sheet binds on the home worker. Past
-    /// [`homeread::HOME_WAIT`] they show as their app ids until the names land.
+    /// On the home worker. Past [`homeread::HOME_WAIT`] they show as app ids until the names land.
     fn read_app_names(&mut self) {
         let ids = program_ids(&self.want);
         if ids.is_empty() {
@@ -1644,17 +1596,16 @@ impl repriseapp::Extended for SettingsApp {
         }
     }
 
-    /// Ended from outside (SIGTERM, a lost connection): the window's size and page are kept as a
-    /// close keeps them, waiting for the writes on home nothing waited for as long as the rescue
-    /// allows. Unapplied changes are not written, and an Apply still landing is not waited for.
+    /// The window's size and page are kept as a close keeps them, waiting for the writes nothing
+    /// waited for as long as the rescue allows. Unapplied changes are not written, and an Apply
+    /// still landing is not waited for.
     fn emergency(&mut self) {
         self.save_window();
         self.flush_writes(std::time::Instant::now() + repriseapp::rescue_wait());
     }
 
-    /// Browse... and Add... cover the chooser, the screen saver settings or Password Prompts they
-    /// came from. An error covers the dialog that was up when it was raised, or once that dialog
-    /// has closed, the window that dialog covered.
+    /// Browse... and Add... cover the dialog they came from. An error covers the dialog that was up
+    /// when it was raised or, once that closed, the window that one covered.
     fn parent(&self, win: WinId) -> Option<WinId> {
         if win == ADD_WIN
             && matches!(self.add_for, Pick::Program | Pick::Autostart)
@@ -1677,7 +1628,6 @@ impl repriseapp::Extended for SettingsApp {
         Some(repriseapp::MAIN)
     }
 
-    /// Smallest sizes: the sheet's pages at their smallest, the file dialog's opening size.
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
         match &self.add {
             _ if win == repriseapp::MAIN => Some(self.min_window()),
@@ -1772,7 +1722,6 @@ impl repriseapp::Extended for SettingsApp {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let args: Vec<String> = args
@@ -1822,7 +1771,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::run(Box::new(SettingsApp::new(page, requests))).unwrap_or_else(|e| e.exit());
 }
 
-/// The pages whose program this machine lacks; none under test.
+/// None under test.
 fn absent_pages() -> Vec<Page> {
     if cfg!(test) {
         return Vec::new();
@@ -1830,7 +1779,7 @@ fn absent_pages() -> Vec<Page> {
     Page::all().filter(|p| !p.installed()).collect()
 }
 
-/// The compositor's saved layouts; in tests a file of the test process's own.
+/// In tests a file of the test process's own.
 fn layouts_file() -> std::path::PathBuf {
     #[cfg(test)]
     return std::env::temp_dir().join(format!(

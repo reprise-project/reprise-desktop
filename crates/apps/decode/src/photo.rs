@@ -1,5 +1,4 @@
-//! The formats of photos the image crate reads and the desktop leaves to this process: TIFF, WebP
-//! and GIF.
+//! The photo formats the image crate reads here: TIFF, WebP and GIF.
 
 use std::io::Cursor;
 
@@ -8,9 +7,8 @@ use image::{DynamicImage, ImageDecoder as _, ImageError, ImageFormat, ImageReade
 
 use crate::{Refused, Rgba, heapcap};
 
-/// The first picture of `bytes`, a TIFF, WebP or GIF by its content, refused when it states more
-/// RGBA bytes than `pixel_bytes` or the decode holds more than [`crate::heap_budget`]. The image
-/// crate takes no deadline: the process's CPU limit ends a decode that runs past it.
+/// Refused past `pixel_bytes` of RGBA or [`crate::heap_budget`]. The image crate takes no deadline:
+/// the process's CPU limit ends a decode that runs past it.
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64) -> Result<Rgba, Refused> {
     let heap = usize::try_from(crate::heap_budget(pixel_bytes)).unwrap_or(usize::MAX);
     let decode =
@@ -57,7 +55,6 @@ fn refused(e: ImageError) -> Refused {
 mod tests {
     use super::*;
 
-    /// A 2x1 picture, red then blue, in `format`.
     fn picture(format: ImageFormat) -> Vec<u8> {
         let px = image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
         let mut out = Cursor::new(Vec::new());

@@ -9,8 +9,7 @@ use zbus::{Connection, Proxy};
 
 use reprisebus::follow::{self, Feed, Run, follow};
 
-/// Bus names with object paths, current first; older daemons own only
-/// `net.hadess.PowerProfiles`. Each name is also the interface at its path.
+/// Current first; older daemons own only the second. Each name is also the interface at its path.
 const DAEMONS: [(&str, &str); 2] = [
     (
         "org.freedesktop.UPower.PowerProfiles",
@@ -20,7 +19,6 @@ const DAEMONS: [(&str, &str); 2] = [
 ];
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
-/// The profile the low battery saver holds.
 pub const SAVER: &str = "power-saver";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -166,8 +164,8 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
     Run::Ended { delivered: true }
 }
 
-/// Picks a profile. A pick the daemon refuses sends the daemon's own
-/// state back down the watch, so the app drops what it showed early.
+/// A pick the daemon refuses sends the daemon's own state back down the watch, so the app drops
+/// what it showed early.
 #[derive(Clone)]
 pub struct Setter {
     tx: Sender<Profiles>,
@@ -254,12 +252,11 @@ impl Hold {
         Hold { tx, answers }
     }
 
-    /// Take (`on`) or let go of the hold; false when the thread is gone, so no answer comes.
+    /// False when the thread is gone, so no answer comes.
     pub fn set(&self, on: bool) -> bool {
         self.tx.send(on).is_ok()
     }
 
-    /// The takes answered since the last call.
     pub fn answers(&self) -> Vec<bool> {
         self.answers.try_iter().collect()
     }

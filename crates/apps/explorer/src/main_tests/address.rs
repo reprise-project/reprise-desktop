@@ -1,8 +1,6 @@
 use super::*;
 use reprisekit::controls::addressbar;
 
-/// The address drop is built before the first listing lands and again when the mounts change; it
-/// names the window's place, never the drop's first row.
 #[test]
 fn a_rebuilt_address_drop_names_the_place_shown() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -13,8 +11,6 @@ fn a_rebuilt_address_drop_names_the_place_shown() {
     assert_eq!(ex.address.text(), place.address_in(&[]));
 }
 
-/// F4 from the file list opens the address drop on the place shown, whose folders hang under the
-/// deepest place the list already holds; another place takes them out again.
 #[test]
 fn f4_from_the_view_opens_the_address_drop_on_the_folder_shown() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -55,8 +51,6 @@ fn f4_from_the_view_opens_the_address_drop_on_the_folder_shown() {
     assert_eq!(ex.address.combo.selected, computer);
 }
 
-/// A place that lands while the address drop is open leaves its rows alone till the list closes,
-/// then refills them for the place shown.
 #[test]
 fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -99,8 +93,6 @@ fn navigating_to_the_current_address_re_lists_the_folder() {
     assert!(!ex.history.can_back());
 }
 
-/// Enter on a typed folder that does not answer whether it exists (a dead mount) returns at
-/// once with the window where it was, and goes there on the wake after the answer lands.
 #[test]
 fn a_typed_folder_answering_late_opens_on_a_later_wake() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -133,8 +125,6 @@ fn a_typed_folder_answering_late_opens_on_a_later_wake() {
     assert!(ex.history.can_back());
 }
 
-/// A typed file opens with its program as Run opens it; the window stays and the Address names
-/// the folder shown again.
 #[test]
 fn a_typed_file_opens_with_its_program() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -438,7 +428,6 @@ fn a_press_on_a_file_closes_the_address_completion_and_selects_the_file() {
     );
 }
 
-/// The centre of completion row `i` in the window.
 fn completion_row_at(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
     let al = ex.address_layout(ctx).expect("the address field");
     let l = al.complete.expect("the completion list shows");
@@ -586,8 +575,6 @@ fn a_key_moving_the_focus_off_the_address_field_closes_its_completion() {
     }
 }
 
-/// The folder typed into Address is still being read when a press on a file takes the focus off
-/// the field: the listing that lands after leaves the list shut, and the next key opens it.
 #[test]
 fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut() {
     use repriseapp::PointerInput;
@@ -667,8 +654,6 @@ fn a_press_off_the_address_field_while_its_folder_reads_keeps_the_late_list_shut
     );
 }
 
-/// Ctrl+L, like Alt+D, takes the focus from the view to the Address field with its text selected,
-/// so typing replaces the path.
 #[test]
 fn ctrl_l_focuses_the_address_with_its_text_selected() {
     let mut ctx = test_ctx();
@@ -695,8 +680,6 @@ fn ctrl_l_focuses_the_address_with_its_text_selected() {
     );
 }
 
-/// A relist of the folder shown (the folder watch fires them unasked) lands between the keys of
-/// an address typed right after a click into the field.
 #[test]
 fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
     use repriseapp::PointerInput;
@@ -746,7 +729,6 @@ fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
     assert_eq!(ex.address.text(), format!("{here}{head}{tail}"));
 }
 
-/// Enter on another spelling of the folder shown relists it, and the field names it as it does.
 #[test]
 fn enter_on_the_folder_shown_spelt_with_a_slash_puts_its_own_text_back() {
     let mut ctx = test_ctx();
@@ -765,8 +747,6 @@ fn enter_on_the_folder_shown_spelt_with_a_slash_puts_its_own_text_back() {
     assert_eq!(ex.address.text(), here);
 }
 
-/// Ctrl+L or Alt+D selects the whole path; a relist landing before the first key keeps the
-/// selection, so the key replaces the path.
 #[test]
 fn a_relist_before_the_first_key_keeps_the_address_selected() {
     let mut ctx = test_ctx();
@@ -800,7 +780,6 @@ fn typing_in_the_address(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, String)
     (dir, ex, here)
 }
 
-/// F5 in the field relists the folder shown and puts its text back over the typing.
 #[test]
 fn f5_in_the_address_puts_the_place_back_over_the_typing() {
     let mut ctx = test_ctx();
@@ -812,7 +791,6 @@ fn f5_in_the_address_puts_the_place_back_over_the_typing() {
     assert_eq!(ex.address.text(), here);
 }
 
-/// Ctrl+T opens a tab on the folder shown, and its field names the folder, not the typing.
 #[test]
 fn a_new_tab_on_the_folder_shown_leaves_the_typing_behind() {
     let mut ctx = test_ctx();
@@ -825,7 +803,6 @@ fn a_new_tab_on_the_folder_shown_leaves_the_typing_behind() {
     assert_eq!(ex.address.text(), here);
 }
 
-/// After "Cannot find" the typed text stays selected, so typing again replaces it.
 #[test]
 fn a_typed_folder_that_is_not_there_leaves_its_text_selected() {
     let mut ctx = test_ctx();

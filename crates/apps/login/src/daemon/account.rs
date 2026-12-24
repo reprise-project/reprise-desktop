@@ -124,9 +124,8 @@ impl Daemon {
         }
     }
 
-    /// Answers a status at once when root asks or remote logins are off, else after the group
-    /// look-up, so the reply says whether a set would be allowed. A look-up that fails or times
-    /// out is refused as `Failed`, which User Accounts reads as not answering and asks again.
+    /// Waits for the group look-up, so the reply says whether a set would be allowed. A look-up
+    /// that fails or times out is refused as `Failed`, on which User Accounts asks again.
     fn account_status(&mut self, link: u64, uid: u32, user: String, out: &mut Vec<Effect>) {
         let access = if uid == 0 {
             RemoteAccess::Root
@@ -201,7 +200,6 @@ impl Daemon {
         self.account_check(link, out);
     }
 
-    /// Spawns the worker that checks change `link`'s login password.
     fn account_check(&mut self, link: u64, out: &mut Vec<Effect>) {
         let Some(c) = self.remote.accounts.changes.get(&link) else {
             return;
@@ -308,7 +306,6 @@ impl Daemon {
         refuse(link, AccountRefusal::Failed, out);
     }
 
-    /// Drops the passwords `gone` picks and writes the store without them.
     pub(super) fn drop_passwords(
         &mut self,
         gone: impl Fn(&StoredPassword) -> bool,
@@ -331,12 +328,11 @@ impl Daemon {
         out.extend(self.rewrite_passwords());
     }
 
-    /// Refuses every password change and store write: the store exists but failed to read.
     pub fn password_store_unreadable(&mut self) {
         self.remote.accounts.unreadable = true;
     }
 
-    /// Writes the store with the passwords the daemon holds, after the write in flight.
+    /// After the write in flight.
     pub fn rewrite_passwords(&mut self) -> Vec<Effect> {
         let mut out = Vec::new();
         if self.remote.accounts.unreadable {
@@ -347,7 +343,6 @@ impl Daemon {
         out
     }
 
-    /// The passwords the daemon holds with change `c` made.
     fn with_change(&self, c: &Change) -> Vec<StoredPassword> {
         let mut all: Vec<_> = (self.remote.passwords.iter())
             .filter(|p| p.uid != c.uid)
@@ -362,7 +357,6 @@ impl Daemon {
         all
     }
 
-    /// Writes the next checked change, or else a pending rewrite, unless a write is in flight.
     /// Each write holds the passwords the daemon holds then, so it carries every drop before it.
     fn store_next(&mut self, out: &mut Vec<Effect>) {
         let accounts = &self.remote.accounts;

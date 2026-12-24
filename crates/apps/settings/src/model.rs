@@ -1,6 +1,6 @@
-//! `config.toml` as the sheet sees it: one flat [`Settings`] of every key the pages edit, read from the text and written back with `toml_edit` so comments, key order and untouched tables survive.
-//!
-//! The defaults are [`repriseconf::config::Config`]'s, the ones the compositor runs with.
+//! `config.toml` as the sheet sees it: one flat [`Settings`], written back with `toml_edit` so
+//! comments, key order and untouched tables survive. The defaults are
+//! [`repriseconf::config::Config`]'s, the ones the compositor runs with.
 
 use repriseconf::config::{
     FontSmoothing, StartMenuStyle, TaskbarButtons, TitleDoubleClick, parse_contrast,
@@ -29,8 +29,7 @@ pub use shortcuts::{
     program_text, replace, row,
 };
 
-/// One output's own wallpaper keys in its `[[outputs]]` entry, spelled as `wallpaper` and
-/// `wallpaper_position` are; "" leaves a key out.
+/// One `[[outputs]]` entry's own wallpaper keys; "" leaves a key out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputWallpaper {
     pub name: String,
@@ -51,45 +50,35 @@ pub struct Settings {
     pub confirm_scripts: bool,
     pub task_manager: String,
     pub startmenu_banner: String,
-    /// `startmenu_style`: one of [`STARTMENU_STYLES`]' values, by default the
-    /// interface's own (`for_interface`).
+    /// One of [`STARTMENU_STYLES`]' values, by default the interface's own (`for_interface`).
     pub startmenu_style: String,
-    /// `startmenu_places`: the Blue and Glass Start menus' places shown, by name.
+    /// The Blue and Glass Start menus' places shown, by name.
     pub startmenu_places: Vec<String>,
     /// `startmenu_power`: one of [`STARTMENU_POWERS`]' values.
     pub startmenu_power: String,
     pub startmenu_programs: i64,
     pub desktop_icons: bool,
-    /// `[folders] hide_extensions`: Explorer and the desktop hide a known file type's extension.
     pub hide_extensions: bool,
     pub start_icon: bool,
-    /// `[switcher] preview`: a live picture of the selected window in the
-    /// icon style.
+    /// A live picture of the selected window in the icon style.
     pub switcher_preview: bool,
     pub switcher_desktop: bool,
-    /// `[switcher] peek`: the selected window shows through while Alt+Tab
-    /// is held.
+    /// The selected window shows through while Alt+Tab is held.
     pub switcher_peek: bool,
-    /// `[switcher] flip`: the `flip` bind opens the 3D switcher under
-    /// Glass.
+    /// The `flip` bind opens the 3D switcher under Glass.
     pub switcher_flip: bool,
     pub preview_taskbar: bool,
-    /// `[osd] caps_lock` and `num_lock`: the key's on-screen panel when it changes.
     pub osd_caps_lock: bool,
     pub osd_num_lock: bool,
-    /// `[osd] layout`: the layout's name on screen when it is switched.
     pub osd_layout: bool,
-    /// `[display] auto_rotate`: the built-in screen turns with the machine.
     pub auto_rotate: bool,
-    /// `[previews] fps`: how often a live picture is redrawn, 1 to
-    /// [`PREVIEW_FPS_MAX`].
+    /// How often a live picture is redrawn, 1 to [`PREVIEW_FPS_MAX`].
     pub previews_fps: i64,
     /// `[switcher] style`: "icons" or "thumbnails".
     pub switcher_style: String,
     /// `[switcher] size`: "small", "medium", "large" or "huge".
     pub switcher_size: String,
-    /// `[overview] hot_corner`: "none" or the corner, as [`HOT_CORNERS`]
-    /// names them.
+    /// "none" or the corner, as [`HOT_CORNERS`] names them.
     pub hot_corner: String,
     pub screenshot_save: bool,
     /// `[screenshot] delay`: seconds, 0 to [`repriseconf::config::SHOT_DELAY_MAX`].
@@ -98,15 +87,13 @@ pub struct Settings {
     pub screenshot_screen: String,
     pub screenshot_record_sound: bool,
     pub screenshot_record_microphone: bool,
-    /// `[screenshot] format`, `png_compression` (as [`SHOT_FORMATS`] and [`PNG_COMPRESSIONS`]
-    /// name them), `jpg_quality`, `jxl_lossless`, `jxl_quality` and `jxl_effort`.
+    /// `format` and `png_compression` as [`SHOT_FORMATS`] and [`PNG_COMPRESSIONS`] name them.
     pub screenshot_format: String,
     pub screenshot_png_compression: String,
     pub screenshot_jpg_quality: i64,
     pub screenshot_jxl_lossless: bool,
     pub screenshot_jxl_quality: i64,
     pub screenshot_jxl_effort: i64,
-    /// `[recording]`'s keys, each named after its key.
     pub recording_codec: String,
     pub recording_encoder: String,
     pub recording_rate: String,
@@ -123,16 +110,13 @@ pub struct Settings {
     pub clipboard_trusted: Vec<String>,
     /// `[clipboard] terminal_apps`: app ids a history pick pastes into with Ctrl+Shift+V.
     pub clipboard_terminal_apps: Vec<String>,
-    /// `[focus] prompts`: the programs whose password boxes take the keyboard after the user's
-    /// input.
+    /// Programs whose password boxes take the keyboard after the user's input.
     pub focus_prompts: Vec<String>,
 
-    /// `[appearance] interface`: "classic", "blue" or "glass".
-    /// [`Settings::for_interface`] leaves it at Classic, the compositor's
-    /// default, so the key is written for either of the others.
+    /// "classic", "blue" or "glass". [`Settings::for_interface`] leaves it at Classic, the
+    /// compositor's default, so the key is written for either of the others.
     pub interface: String,
-    /// `[appearance] color_scheme`: a Classic scheme's name or a Blue
-    /// variant's; empty for the interface's own.
+    /// A Classic scheme's name or a Blue variant's; empty for the interface's own.
     pub color_scheme: String,
     /// `[glass] color`: a swatch's name or "#RRGGBB".
     pub glass_color: String,
@@ -141,41 +125,35 @@ pub struct Settings {
     /// `[appearance] dark_from` and `dark_to`, "19:00": the "hours" mode's local times.
     pub dark_from: String,
     pub dark_to: String,
-    /// `[appearance] dark_color_scheme`: the Classic scheme worn while dark; empty for
-    /// `CLASSIC_DARK_SCHEME`.
+    /// The Classic scheme worn while dark; empty for `CLASSIC_DARK_SCHEME`.
     pub dark_color_scheme: String,
     /// `[glass] material`: one of [`GLASS_MATERIALS`]' values.
     pub glass_material: String,
     /// `[glass] frame`: one of [`GLASS_FRAMES`]' values.
     pub glass_frame: String,
-    /// `[glass] style`: one of [`GLASS_STYLES`]' values. [`Settings::for_look`] leaves it at
-    /// Glass, so "onyx" is written whenever it is picked.
+    /// One of [`GLASS_STYLES`]' values. [`Settings::for_look`] leaves it at Glass, so "onyx" is
+    /// written whenever it is picked.
     pub glass_style: String,
     /// `[glass] notification_style`: one of [`GLASS_NOTIFY_STYLES`]' values.
     pub glass_notification_style: String,
-    /// Not a key: `glass_color` as the file had it when it names no
-    /// swatch ([`glass_swatch`]), or the colour last picked in the Color
-    /// dialog; the Appearance page's Custom row stands for it. Empty for none.
+    /// Not a key: `glass_color` when it names no swatch ([`glass_swatch`]), or the colour last
+    /// picked in the Color dialog; the Appearance page's Custom row stands for it.
     pub glass_custom: String,
     /// `[glass] intensity`, 0 to 100.
     pub glass_intensity: i64,
     pub glass_transparency: bool,
     /// `[glass] blur`, 1 to `glass::BLUR_MAX`.
     pub glass_blur: i64,
-    /// `[glass] streaks`.
     pub glass_streaks: bool,
     pub glass_fast_drag: bool,
-    /// `[glass] blur_frames`.
     pub glass_blur_frames: bool,
-    /// `[glass] opaque_when_maximized`.
     pub glass_opaque_max: bool,
     /// `[glass] orb_glow`, 0 to 100.
     pub glass_orb_glow: i64,
-    /// `[glass] transmission` and `inactive_lift`, read for the sample only (`io::read_glass_optics`).
+    /// Read for the sample only (`io::read_glass_optics`).
     pub glass_transmission: [u8; 3],
     pub glass_inactive_lift: u8,
-    /// `[wallpaper] image`: a picture's path or a `reprise:` built-in;
-    /// empty for none. Blue and Glass default to their own built-in.
+    /// A picture's path or a `reprise:` built-in; empty for none. Blue and Glass have their own.
     pub wallpaper: String,
     /// `[wallpaper] position`: one of [`POSITIONS`]' values.
     pub wallpaper_position: String,
@@ -183,121 +161,89 @@ pub struct Settings {
     pub wallpaper_water: String,
     /// `[drives] on_insert`: one of [`DRIVE_INSERTS`]' values.
     pub drive_insert: String,
-    /// `[wallpaper] desktops`: entry n is desktop n's own picture, spelled as `wallpaper` is;
-    /// empty for `wallpaper`.
+    /// Entry n is desktop n's own picture, spelled as `wallpaper` is; empty for `wallpaper`.
     pub wallpaper_desktops: Vec<String>,
     /// The `[[outputs]]` entries' own `wallpaper` and `wallpaper_position`, in file order.
     pub output_wallpapers: Vec<OutputWallpaper>,
-    /// `[wallpaper] slideshow`: the folder whose pictures take turns;
-    /// empty shows `wallpaper` alone.
+    /// `[wallpaper] slideshow`, a folder; empty shows `wallpaper` alone.
     pub slideshow: String,
     /// `[wallpaper] interval`: minutes per slideshow picture.
     pub slideshow_interval: i64,
-    /// `[wallpaper] shuffle`.
     pub slideshow_shuffle: bool,
     /// `[screensaver] name`: a `reprisekit::saver::Kind` name.
     pub saver: String,
-    /// `[screensaver]` speed, stars, shapes, cycle_colors, folder and
-    /// photo_seconds; `saver_folder` empty is the Pictures folder.
+    /// `[screensaver]`'s own keys; `saver_folder` empty is the Pictures folder.
     pub saver_speed: i64,
     pub saver_stars: i64,
     pub saver_shapes: i64,
     pub saver_cycle: bool,
     pub saver_folder: String,
     pub saver_photo_seconds: i64,
-    /// `[colors] background`, the desktop colour; empty for the one the
-    /// interface and its scheme give.
+    /// `[colors] background`; empty for the interface's and its scheme's.
     pub background: String,
-    /// `[colors]`' other entries, name and value, laid over the scheme as the desktop lays
-    /// them: read for the Appearance sample, never written.
+    /// `[colors]`' other entries, name and value: read for the Appearance sample, never written.
     pub colors: Vec<(String, String)>,
     /// `system_icons`: the desktop's system icons, in order.
     pub system_icons: Vec<String>,
     /// `desktop_widgets`: the widgets standing on the desktop, by name.
     pub desktop_widgets: Vec<String>,
 
-    /// `[taskbar] buttons`: one of [`TASKBAR_BUTTONS`]' values. It and the
-    /// five flags after it default to the file's interface's own; see
-    /// [`Settings::for_interface`].
+    /// One of [`TASKBAR_BUTTONS`]' values. It and the four flags after it default to the file's
+    /// interface's own ([`Settings::for_interface`]).
     pub taskbar_buttons: String,
     pub taskbar_pinned: bool,
     pub taskbar_small_icons: bool,
-    /// `[taskbar] show_desktop_button`.
     pub taskbar_show_desktop: bool,
     pub taskbar_peek: bool,
     pub taskbar_tray_overflow: bool,
-    /// `[taskbar] badges`.
     pub taskbar_badges: bool,
-    /// `[taskbar] per_monitor_buttons`.
     pub taskbar_per_monitor: bool,
-    /// `[taskbar] all_displays`.
     pub taskbar_all_displays: bool,
-    /// `[taskbar] network_meter`.
     pub taskbar_network_meter: bool,
-    /// `[taskbar] calendar_events`.
     pub taskbar_calendar_events: bool,
-    /// `[notifications] sound`.
     pub notification_sound: bool,
-    /// `[notifications] no_balloons` and `no_sounds`: the programs, by key, whose balloons or
-    /// sounds are off.
+    /// Programs, by key, whose balloons or sounds are off.
     pub notify_no_balloons: Vec<String>,
     pub notify_no_sounds: Vec<String>,
     /// `[notifications] quiet_hours`: From and To as "HH:MM", empty for none.
     pub quiet_hours: Vec<String>,
-    /// `[notifications] auto_dnd`.
     pub auto_dnd: bool,
-    /// `[sounds] theme`, `bell`, `events` and `allow_boost`.
     pub sound_theme: String,
     pub bell: bool,
     pub sound_events: bool,
     pub allow_boost: bool,
-    /// `[taskbar] position`: one of [`TASKBAR_POSITIONS`]' values, the
-    /// bottom under every interface.
+    /// `[taskbar] position`: one of [`TASKBAR_POSITIONS`]' values.
     pub taskbar_position: String,
     /// `[taskbar] side_width`: a left or right bar's width, 0 for the interface's own.
     pub taskbar_side_width: i64,
-    /// `[taskbar] auto_hide` and its three reveal triggers: off and on
-    /// under every interface.
     pub taskbar_auto_hide: bool,
     pub taskbar_reveal_on_edge: bool,
     pub taskbar_reveal_on_keys: bool,
     pub taskbar_reveal_on_attention: bool,
     /// `[taskbar] attention_flash`: seconds a button flashes, 0 to [`ATTENTION_FLASH_MAX`].
     pub taskbar_attention_flash: i64,
-    /// `[privacy] recent_files`.
     pub recent_files: bool,
-    /// `[privacy] location`: off, every program asking for the location
-    /// is refused without a prompt.
+    /// Off, every program asking for the location is refused without a prompt.
     pub location: bool,
     /// `[privacy] capture_border`: the red border around what is shared.
     pub capture_border: bool,
-    /// `[debug] overlay`: the stats panel in each screen's corner.
     pub debug_overlay: bool,
-    /// `[debug] overlay_in_captures`: screenshots and screen sharing show
-    /// the panel too.
+    /// Screenshots and screen sharing show the panel too.
     pub debug_overlay_in_captures: bool,
-    /// `[launcher] search_files`.
     pub launcher_files: bool,
-    /// `[launcher] contents`.
     pub launcher_contents: bool,
-    /// `[launcher] windows`.
     pub launcher_windows: bool,
-    /// `[launcher] providers`: the search providers by desktop id, in order.
+    /// Search providers by desktop id, in order.
     pub launcher_providers: Vec<String>,
-    /// `[launcher] providers_off`.
     pub launcher_providers_off: Vec<String>,
-    /// `[thumbnail_cache] enabled` and `max_mb`, the cap in MiB
-    /// ([`repriseconf::ThumbnailCache::MAX_MB`]; the up-down clamps a value outside it).
+    /// `max_mb` is in MiB, clamped by the up-down to [`repriseconf::ThumbnailCache::MAX_MB`].
     pub thumbnail_cache: bool,
     pub thumbnail_max_mb: i64,
-    /// `[thumbnail_cache] external_thumbnailers`.
     pub external_thumbnailers: bool,
     /// `[storage] low_space_percent`, 0 to [`repriseconf::LOW_SPACE_MAX`]; 0 turns the warning off.
     pub low_space_percent: i64,
-    /// `[remote_desktop] port`, `quality` (one of [`REMOTE_QUALITIES`]' values), `frame_rate`
-    /// (30, 60, 120 or 144), `encoder` (one of [`REMOTE_ENCODERS`]' values), `sound`,
-    /// `lock_on_leave`, `lock_grace_s` (0 to 60), `capture_border`, `laptop_screen` and
-    /// `second_client`.
+    /// `quality` is one of [`REMOTE_QUALITIES`]' values, `frame_rate` 30, 60, 120 or 144, `encoder`
+    /// one of [`REMOTE_ENCODERS`]' values and `lock_grace_s` 0 to 60.
     pub remote_port: i64,
     pub remote_quality: String,
     pub remote_frame_rate: i64,
@@ -309,22 +255,17 @@ pub struct Settings {
     pub remote_laptop_screen: String,
     pub remote_second_client: String,
 
-    /// `[workspaces] count`, 1 to [`DESKTOPS_MAX`]; 1 turns virtual
-    /// desktops off.
+    /// 1 to [`DESKTOPS_MAX`]; 1 turns virtual desktops off.
     pub desktops: i64,
     /// `[workspaces] animation`: one of [`SWITCH_ANIMATIONS`]' names.
     pub desktop_animation: String,
     pub desktop_animation_ms: i64,
-    /// `[workspaces] pager`: one of [`PAGER_MARKS`]' names; only the Glass
-    /// taskbar reads it.
+    /// One of [`PAGER_MARKS`]' names; only the Glass taskbar reads it.
     pub pager_mark: String,
     /// `[workspaces] names`: entry n names desktop n, empty for its number.
     pub desktop_names: Vec<String>,
-    /// `[workspaces] wheel_on_desktop`.
     pub wheel_on_desktop: bool,
-    /// `[windows] remember`.
     pub remember_windows: bool,
-    /// `[windows] tabs`.
     pub window_tabs: bool,
     /// `[windows] shake`; "auto" reads as the interface's default.
     pub window_shake: bool,
@@ -334,17 +275,12 @@ pub struct Settings {
     pub dim_inactive: i64,
     /// `[windows] hidden_frame_rate`: frames a second, 0 the refresh rate.
     pub hidden_frame_rate: i64,
-    /// `[session] restore`.
     pub session_restore: bool,
     /// `[session] exclude`: app ids never started again, globs allowed.
     pub session_exclude: Vec<String>,
-    /// `[session] end_processes`.
     pub session_end_processes: bool,
-    /// `[updates] restart_notice`.
     pub restart_notice: bool,
-    /// `[display] shm_gpu_copy`.
     pub shm_gpu_copy: bool,
-    /// `[display] xwayland_native_scale`.
     pub xwayland_native_scale: bool,
     /// `[display] gpu`, which no page sets: the GPU `shm_gpu_copy` is checked against.
     pub display_gpu: Option<std::path::PathBuf>,
@@ -365,8 +301,7 @@ pub struct Settings {
     pub qt_platform_theme: String,
     /// `[toolkits] font_smoothing`, one of `FONT_SMOOTHINGS`.
     pub font_smoothing: String,
-    /// `[toolkits] gtk4_colors`: GTK4 and libadwaita programs take the
-    /// look's colours.
+    /// GTK4 and libadwaita programs take the look's colours.
     pub gtk4_colors: bool,
     /// `[cursor] theme`; empty keeps the session's theme.
     pub cursor_theme: String,
@@ -397,7 +332,7 @@ pub struct Settings {
     pub switcher_glide: bool,
     pub minimize_animation: bool,
     pub task_button_slide: bool,
-    /// `[effects] reduce_motion`, on two pages: Effects and Magnifier and Filters.
+    /// On two pages: Effects, and Magnifier and Filters.
     pub reduce_motion: bool,
     pub double_click_ms: i64,
 
@@ -408,7 +343,6 @@ pub struct Settings {
     pub repeat_rate: i64,
     pub repeat_delay: i64,
     pub layout_per_window: bool,
-    /// `[shortcut_overlay] enabled` and `delay_ms`.
     pub shortcut_overlay: bool,
     pub shortcut_overlay_ms: i64,
 
@@ -429,12 +363,11 @@ pub struct Settings {
     /// `[lock] media`: one of [`LOCK_MEDIA`]'s names.
     pub lock_media: String,
 
-    /// libinput's -1..1 speed in tenths, -10..=10, so the trackbar's steps
-    /// and `Eq` both work.
+    /// libinput's -1..1 speed in tenths, so the trackbar's steps and `Eq` both work.
     pub mouse_speed: i64,
     pub mouse_accel: bool,
     pub mouse_natural: bool,
-    /// Scroll speed in tenths, like the pointer speeds.
+    /// In tenths, like the pointer speeds.
     pub mouse_scroll_speed: i64,
     pub mouse_middle: bool,
     pub mouse_left_handed: bool,
@@ -456,14 +389,11 @@ pub struct Settings {
     pub gesture_fingers: i64,
 
     pub snap_enabled: bool,
-    /// `[window_snapping] picker`: the snap layouts on a resting maximize
-    /// button.
+    /// The snap layouts on a resting maximize button.
     pub snap_picker: bool,
-    /// `[window_snapping] bar`: the snap layouts in a bar at the top while
-    /// a title bar is dragged toward it.
+    /// The snap layouts in a bar at the top while a title bar is dragged toward it.
     pub snap_bar: bool,
-    /// `[window_snapping] layouts`: the specs apart by spaces or commas,
-    /// empty for the built-in six.
+    /// The specs apart by spaces or commas, empty for the built-in six.
     pub snap_layouts: String,
     /// `[window_snapping] distance`: px from a screen edge where a drag snaps.
     pub snap_distance: i64,
@@ -507,16 +437,14 @@ pub struct Settings {
     /// `pointer` or `pointer+focus`.
     pub magnifier_follow: String,
 
-    /// Every bind the compositor runs with: the file's `[[keybinds]]`
-    /// layered over the defaults. Saved as the entries that differ from them.
+    /// The file's `[[keybinds]]` over the defaults, saved as the entries that differ from them.
     pub shortcuts: Vec<Shortcut>,
-    /// `[[global_shortcuts]]` and `[portal] shortcuts_denied`: written by
-    /// reprise-portal; the sheet edits keys and forgets programs.
+    /// `[[global_shortcuts]]` and `[portal] shortcuts_denied`, written by reprise-portal; the sheet
+    /// edits keys and forgets programs.
     pub programs: Vec<ProgramShortcut>,
     pub denied: Vec<String>,
 
-    /// The Start menu tree: the file's `[[startmenu]]`, else the default menu with its
-    /// `[[startmenu_changes]]` made.
+    /// The file's `[[startmenu]]`, else the default menu with its `[[startmenu_changes]]` made.
     pub startmenu: Vec<crate::startmenu::Entry>,
 
     /// `[[tablet_pads]]`' own keys, in file order; none by default.
@@ -532,8 +460,7 @@ impl Default for Settings {
     }
 }
 
-/// [`Settings::for_look`], built once per interface and Glass style for the code that runs on
-/// each event.
+/// [`Settings::for_look`] built once per look, for the code that runs on each event.
 pub fn defaults(interface: &str, style: &str) -> &'static Settings {
     const LOOKS: usize = 3 * glass::Style::ALL.len();
     static BUILT: [std::sync::OnceLock<Settings>; LOOKS] =
@@ -562,7 +489,6 @@ fn tenths(v: f64) -> i64 {
 }
 
 impl Settings {
-    /// The `[thumbnail_cache]` table, which pictures' thumbnails are made through.
     pub fn thumbnail_setting(&self) -> repriseconf::ThumbnailCache {
         repriseconf::ThumbnailCache {
             enabled: self.thumbnail_cache,
@@ -571,15 +497,13 @@ impl Settings {
         }
     }
 
-    /// [`Settings::for_look`] under the Glass style.
     pub fn for_interface(interface: &str) -> Settings {
         Settings::for_look(interface, "")
     }
 
-    /// The defaults under `[appearance] interface` = `interface` and `[glass] style` = `style`:
-    /// the compositor's own ([`repriseconf::config::Config::default_for_style`]), with the
-    /// wallpaper as the file names it. `interface` itself stays Classic's and `glass_style`
-    /// Glass, the compositor's defaults, so either key is written when it differs.
+    /// The compositor's own defaults ([`repriseconf::config::Config::default_for_style`]), with the
+    /// wallpaper as the file names it. `interface` stays Classic and `glass_style` Glass, so either
+    /// key is written when it differs.
     pub fn for_look(interface: &str, style: &str) -> Settings {
         let interface = Interface::parse(interface).unwrap_or(Interface::Classic);
         let style = glass::Style::parse(style).unwrap_or_default();
@@ -929,8 +853,8 @@ impl Settings {
         (self.kb_layout, self.kb_variant) = reprisefs::xkb::join(pairs);
     }
 
-    /// Add a layout after the others. The first one added to an empty list, which types with
-    /// `system`, keeps `system` in front of it.
+    /// The first one added to an empty list, which types with `system`, keeps `system` in front of
+    /// it.
     pub fn add_layout(&mut self, layout: &str, variant: &str, system: &[(String, String)]) -> bool {
         let mut pairs = self.layouts();
         let added = (layout.to_string(), variant.to_string());

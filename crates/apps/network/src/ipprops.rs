@@ -1,7 +1,5 @@
-//! A wired connection's TCP/IP Properties, from its Status sheet: whether the profile takes its
-//! IPv4 address and name servers from DHCP or uses the ones typed here. A typed address takes the
-//! name servers with it. Name servers past the second stay as the profile has them. OK greys while
-//! a field holds no valid address, and waits for NetworkManager before the sheet closes.
+//! A wired connection's TCP/IP Properties, from its Status sheet. A typed address takes the name
+//! servers with it. Name servers past the second stay as the profile has them.
 
 use std::net::Ipv4Addr;
 
@@ -45,8 +43,7 @@ pub enum Outcome {
     Cancel,
 }
 
-/// The sheet's model; the host owns the window. `device` is the device whose Status sheet opened
-/// it, `conn_path` the profile it edits.
+/// `device`'s Status sheet opened it; `conn_path` is the profile it edits.
 pub struct IpProps {
     pub device: String,
     pub conn_path: String,
@@ -145,7 +142,7 @@ impl IpProps {
         tr!("ipprops-title")
     }
 
-    /// OK went out (`true`) or came back refused (`false`): OK greys while NetworkManager answers.
+    /// OK went out (`true`) or came back refused (`false`).
     pub fn set_saving(&mut self, saving: bool) {
         self.saving = saving;
         self.sync();
@@ -163,7 +160,7 @@ impl IpProps {
         self.manual() || self.form.checked("manual_dns") == Some(true)
     }
 
-    /// The profile's setting as the fields hold it, None while one holds no valid address.
+    /// None while a field holds no valid address.
     fn typed(&self) -> Option<ProfileIp4> {
         let field = |id| self.form.edit_text(id).trim().to_string();
         let manual = self.manual();
@@ -212,8 +209,6 @@ impl IpProps {
         })
     }
 
-    /// Greys the fields the radios leave unused, Obtain DNS automatically under a typed address,
-    /// and OK while a field is not valid or NetworkManager has not answered.
     fn sync(&mut self) {
         let manual = self.manual();
         if manual && self.form.checked("auto_dns") == Some(true) {
@@ -260,7 +255,7 @@ impl IpProps {
     }
 }
 
-/// The prefix length a dotted subnet mask stands for: its ones must be contiguous and lead.
+/// The mask's ones must be contiguous and lead.
 fn mask_prefix(mask: &str) -> Option<u8> {
     let bits = u32::from(mask.parse::<Ipv4Addr>().ok()?);
     let ones = bits.leading_ones();
@@ -458,7 +453,6 @@ mod tests {
         }
     }
 
-    /// The sheet fits its text under every interface and text size.
     #[test]
     fn the_tcp_ip_sheet_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

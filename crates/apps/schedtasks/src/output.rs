@@ -1,5 +1,4 @@
-//! View Output: the journal's last lines for a task's service, read only, newest at the bottom,
-//! each as its time in the list's form and its message.
+//! View Output: the journal's last lines for a task's service, newest at the bottom.
 
 use reprisefs::subprocess;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -11,9 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 pub const CLIENT: (i32, i32) = (600, 400);
-/// The lines asked of the journal.
 pub const LINES: u32 = 200;
-/// How long the journal has to answer.
 const LIMIT: Duration = Duration::from_secs(10);
 
 const MARGIN: i32 = 8;
@@ -21,17 +18,15 @@ pub const TEXT: &str = "text";
 pub const REFRESH: &str = "refresh";
 pub const CLOSE: &str = "close";
 
-/// Which of a task's journal lines to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
-    /// `backup.service`.
     pub service: String,
     /// The invocation ID of the one run shown; None for the service's latest lines.
     pub run: Option<String>,
 }
 
 impl Source {
-    /// Run `run` of `service`, an empty one its latest lines.
+    /// An empty `run` is the service's latest lines.
     pub fn new(service: &str, run: &str) -> Source {
         Source {
             service: service.into(),
@@ -39,8 +34,7 @@ impl Source {
         }
     }
 
-    /// The `journalctl` arguments that pick its lines: the service's own and the manager's about
-    /// it.
+    /// The service's own lines and the manager's about it.
     fn filter(&self) -> Vec<String> {
         let mut args = vec![format!("--user-unit={}", self.service)];
         if let Some(run) = &self.run {
@@ -68,7 +62,6 @@ pub enum Outcome {
 }
 
 impl Output {
-    /// The window for `source` of task `name`, saying it reads until [`Output::show`].
     pub fn new(source: Source, name: &str, is_12h: bool) -> Output {
         let by = CLIENT.1 - MARGIN - BUTTON_H;
         let memo = Rect::new(MARGIN, MARGIN, CLIENT.0 - 2 * MARGIN, by - 2 * MARGIN);
@@ -105,8 +98,6 @@ impl Output {
         tr!("output-title", name = self.name.as_str())
     }
 
-    /// Shows the entries the journal gave ([`journal`]), the last line in view, or why it gave
-    /// nothing.
     pub fn show(&mut self, read: Result<String, String>) {
         let text = match read.map(|json| reprisefs::journal::lines(&json, self.is_12h)) {
             Ok(t) if t.trim().is_empty() => tr!("output-none"),
@@ -153,8 +144,7 @@ impl Output {
     }
 }
 
-/// The last [`LINES`] entries the journals the user may read hold for `source`, as
-/// `journalctl --output=json` writes them.
+/// The entries as `journalctl --output=json` writes them.
 pub fn journal(source: &Source) -> Result<String, String> {
     journalctl(|c| {
         c.args(source.filter())
@@ -163,14 +153,12 @@ pub fn journal(source: &Source) -> Result<String, String> {
     })
 }
 
-/// What `journalctl` prints with the arguments `ask` adds, or why it failed.
 pub fn journalctl(ask: impl FnOnce(&mut Command) -> &mut Command) -> Result<String, String> {
     let mut journalctl = Command::new("journalctl");
     ask(&mut journalctl).args(["--no-pager", "--quiet"]);
     printed(&mut journalctl, LIMIT)
 }
 
-/// What `cmd` prints within `limit`, or why it failed.
 fn printed(cmd: &mut Command, limit: Duration) -> Result<String, String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())

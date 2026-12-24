@@ -63,24 +63,22 @@ const OPEN: WinId = WinId::named("open");
 const SAVEAS: WinId = WinId::named("saveas");
 const COLORS: WinId = WinId::named("colors");
 
-/// A fresh picture's size.
 const NEW_SIZE: (i32, i32) = (480, 320);
 
 /// What waits on a prompt's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Prompt {
     Error,
-    /// Save changes before `Then`; Yes saves first, No goes ahead, Cancel stays.
+    /// Yes saves first, No goes ahead, Cancel stays.
     SaveChanges(Then),
     Overwrite(PathBuf, reprisefs::stillfile::Still),
     /// The save over the picture's own file loses something it says; Yes saves.
     Loses(reprisefs::stillfile::Still, files::Dest),
     /// Another program wrote the picture's own file, now as seen here; Yes saves over it.
     Changed(reprisefs::stillfile::Still, files::Dest, Seen),
-    /// The picture's file takes no writes; OK opens Save As on its name, then `Then` runs.
+    /// The file takes no writes; OK opens Save As on its name.
     ReadOnly(Option<Then>),
-    /// The file came out of a zip; Yes writes the picture into it, No opens Save As on its name,
-    /// and `Then` runs once either saved.
+    /// The file came out of a zip; Yes writes the picture into it, No opens Save As on its name.
     Update(Option<Then>),
     /// A recovery file; Yes opens its picture.
     Recovered(PathBuf),
@@ -95,11 +93,9 @@ enum Prompt {
 enum Then {
     New,
     Open,
-    /// A file picked in Open.
     Pick(PathBuf),
     Quit,
     Background,
-    /// File > From Scanner or Camera...
     Scan,
 }
 
@@ -118,26 +114,22 @@ struct Paint {
     path: Option<PathBuf>,
     /// The file at `path` as Paint last read or wrote it.
     stamp: Option<Stamp>,
-    /// The zip and the path inside it the picture was copied out of, which a save of the copy
-    /// offers to write into, and whether a Yes to updating the zip was given for this picture,
-    /// after which its saves update the zip without asking.
+    /// The zip the picture was copied out of, the path inside it, and whether a Yes to updating the
+    /// zip was given, after which saves update it without asking.
     zip_entry: Option<(PathBuf, PathBuf, bool)>,
-    /// The save into `zip_entry`'s zip while it runs, with its progress box, and what runs once
-    /// it lands.
+    /// The save into `zip_entry`'s zip, with its progress box and what runs once it lands.
     zip_save: JobBox,
     zip_then: Option<Then>,
-    /// The encoder refused the color profile of the picture being saved ([`Paint::saved`]).
+    /// The encoder refused the picture's color profile ([`Paint::saved`]).
     profile_refused: bool,
-    /// The save under way leaves out an Exif that cannot be read and did not ask first
-    /// ([`Paint::saved`]).
+    /// The save leaves out an Exif it cannot read and did not ask first ([`Paint::saved`]).
     exif_unread: bool,
-    /// A JPEG XL save's encode while its worker runs.
+    /// A JPEG XL save's encode.
     encoding: Option<files::Encoding>,
-    /// What a JPEG XL's worker encodes with; tests put their own in.
+    /// For a JPEG XL; tests put their own in.
     encoder: files::Encoder,
-    /// What an effect's or a resize's worker runs; tests put their own in.
+    /// Tests put their own in.
     effect_run: effects::Run,
-    /// Effects working on their worker.
     fx: effects::Effects,
     waker: Option<Waker>,
     /// JPEG quality, from Save As.
@@ -152,9 +144,8 @@ struct Paint {
     /// Counts what may have changed the layer's picture: each event but a hover over the main
     /// window, and each change to the text being composed.
     touched: u64,
-    /// The pointer's last position on the main window, finer than its events'.
+    /// Finer than the pointer events' position.
     fine: repriseapp::FinePoint,
-    /// The zoom the magnifier picks.
     magnify: i32,
     grid: bool,
     status_bar: bool,
@@ -163,15 +154,14 @@ struct Paint {
     bar: Bar,
     /// The button held down on the picture and the picture pixel it last reached.
     held: Option<(u32, (i32, i32))>,
-    /// The pointer over the picture, in picture pixels.
+    /// In picture px.
     hover: Option<(i32, i32)>,
-    /// A drag on one of the picture's sizing handles.
     sizing: Option<sizehandles::Drag>,
     clicks: DoubleClick<()>,
-    /// Presses on the colour box's wells, by well and button.
+    /// By well and button.
     well_clicks: DoubleClick<(usize, u32)>,
-    /// The last press inside an open drawer, by button. A press pairing with it into a double
-    /// click is swallowed: the drawer it was meant for has closed.
+    /// By button. A press pairing with the last one inside an open drawer is swallowed: that drawer
+    /// has closed.
     drawer_clicks: DoubleClick<u32>,
     /// The colour box's wells, which Edit Colors can change.
     wells: Vec<reprisekit::theme::Color>,
@@ -179,12 +169,10 @@ struct Paint {
     config: PathBuf,
     /// The largest screen's logical size, once known.
     screen: Option<(i32, i32)>,
-    /// The main window's client size at its last event, for a key the Fonts bar passes on: `Ctx`
-    /// holds the bar's own size then.
+    /// The main window's client size: `Ctx` holds the Fonts bar's for a key it passes on.
     main_size: (i32, i32),
-    /// The Color dialog's custom colours.
     custom: state::Custom,
-    /// Where the custom colours are kept; `None` keeps them for this run only.
+    /// None keeps the custom colours for this run only.
     state_path: Option<PathBuf>,
     /// The custom colours read past the start's wait, once they land.
     custom_late: Arc<Mutex<Option<state::Custom>>>,
@@ -194,46 +182,42 @@ struct Paint {
     home: Option<reprisexdg::worker::Worker>,
     /// The loop's waker for `home`'s jobs, once the loop runs.
     home_wake: Arc<std::sync::OnceLock<Waker>>,
-    /// Quit came while `home` still held a write: the windows are hidden and Paint ends on the
-    /// wake that finds it written.
+    /// Quit waits, with the windows hidden, for `home`'s writes.
     closing: bool,
-    /// Where `emergency` leaves an unsaved picture and the next start finds it; `None` keeps none.
+    /// Where `emergency` leaves an unsaved picture; None keeps none.
     rescue_dir: Option<PathBuf>,
     /// The recovery file the picture came from, deleted once it is saved or let go.
     rescued: Option<PathBuf>,
     /// The claims on the recovery files offered and on `rescued`, so no other Paint offers them.
     claims: Vec<reprisefs::recovery::Claim>,
-    /// Takes each file opened or saved.
     recent: Recent,
-    /// The File menu's recent files.
     menu_files: MenuFiles,
     /// [`Paint::holds_log_off`] after the last event, read on the bus's thread.
     unsaved: Arc<Mutex<Option<String>>>,
     edit_colors: Option<(ColorDialog, colors::Target)>,
     alt_arm: AltArm,
-    /// Shift is held, as the last key events had it.
+    /// As the last key events had it.
     shift: bool,
     tool_hot: Option<usize>,
     tool_pressed: Option<usize>,
     keys_in: KeysIn,
-    /// The tool and the swatch the keyboard is on in their boxes.
+    /// The keyboard's place in the tool box.
     tool_focus: usize,
     well_focus: usize,
     /// The focus marks show: the window opened from the keyboard, or a key came since.
     focus_cue: bool,
-    /// The status bar's zoom slider thumb: hot under the pointer, pressed through its drag.
+    /// Of the status bar's zoom slider.
     zoom_thumb: Interaction,
     text: textbox::TextBox,
     fonts: Option<Form>,
     /// The user closed the Fonts toolbar: picking the Text tool leaves it closed.
     fonts_closed: bool,
-    /// The press that picked the Fonts bar's Size field is down: its release selects the number,
-    /// so that typing replaces it, unless a drag has selected some of it.
+    /// The press that picked the Fonts bar's Size field is down: its release selects the number
+    /// unless a drag has selected some of it.
     size_pressed: bool,
     families: Vec<String>,
     dialog: Option<(dialogs::Kind, Form)>,
     prompt: Asks<Prompt>,
-    /// File > Page Setup and Print, and the job last sent.
     printing: Printing,
     /// What runs after the Save As that a Yes on the save prompt raised.
     after_save: Option<Then>,
@@ -242,7 +226,7 @@ struct Paint {
     discarding: Option<u64>,
     about: AboutBox,
     open: Option<FileDlg>,
-    /// The Open dialog that is up is Edit > Paste From: its pick floats on the picture.
+    /// The Open dialog that is up is Paste From's.
     paste_from: bool,
     saveas: Option<FileDlg>,
     /// The Save As dialog that is up is Edit > Copy To, writing this selection.
@@ -262,11 +246,10 @@ struct Paint {
     ribbon_seen: Option<ribbon::RibbonInputs>,
     /// The ribbon's Color 2 is picked: a swatch and Edit colors set the second colour.
     slot2: bool,
-    /// What a paste reads the clipboard's picture with.
+    /// For a pasted picture.
     decoders: Decoders,
-    /// The scan dialog's scanners and job while it is up.
     scan: Option<scan::Scan>,
-    /// What the scan dialog runs; tests put their own in.
+    /// Tests put their own in.
     scan_backend: scan::Backend,
 }
 
@@ -807,7 +790,6 @@ impl Extended for Paint {
 
 const DESKTOP: &str = "reprise-paint.desktop";
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let path = args.into_iter().next().map(PathBuf::from);

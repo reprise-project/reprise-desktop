@@ -1,9 +1,7 @@
-//! Files dropped on a printer row print there, and on the list's empty space or the taskbar button
-//! on the default printer, else the only one ([`crate::folder::Folder::drop_target`]); with
-//! several and no default, or none, a box says so. The window opens none of the files: the worker
-//! reads each, and names the folders, FIFOs, devices and unreadable files among them in one box
-//! ([`crate::worker::Msg::DropRefused`]). A drag that leaves or is cancelled sends nothing. The
-//! target is picked where the drop lands and kept until its files arrive.
+//! Files dropped on a printer's row print there, elsewhere on the default or only printer
+//! ([`crate::folder::Folder::drop_target`]). The window opens none of them: the worker reads each
+//! and names the ones it refuses in one box ([`crate::worker::Msg::DropRefused`]). The target is
+//! picked where the drop lands and kept until its files arrive.
 
 use std::path::PathBuf;
 
@@ -28,7 +26,6 @@ fn accept() -> Accept {
     }
 }
 
-/// What a drop of files on the main window landed on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Landed {
     Printer(String),
@@ -107,7 +104,6 @@ impl PrintersApp {
         }
     }
 
-    /// Hands `paths` to the worker to print on `printer`, one job each, without opening any.
     fn print_dropped(&mut self, printer: String, paths: &[PathBuf]) -> Reply {
         if !paths.is_empty() {
             self.send(Cmd::PrintFiles {
@@ -118,8 +114,6 @@ impl PrintersApp {
         Reply::redraw()
     }
 
-    /// The box for files dropped where no printer takes them: several printers and no default, or
-    /// none at all.
     fn refuse_nowhere(&mut self, no: NoTarget, paths: &[PathBuf]) -> Reply {
         let title = print::failed_title(&paths[0], paths.len());
         let why = match no {
@@ -154,7 +148,6 @@ mod tests {
         }
     }
 
-    /// The app with its worker swapped for a channel, and that channel.
     fn app() -> (PrintersApp, std::sync::mpsc::Receiver<Cmd>, Ctx) {
         app_with_default(None)
     }

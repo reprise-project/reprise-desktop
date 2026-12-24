@@ -1,5 +1,4 @@
-//! The main window's layout, drawing and access tree: the menu bar, the six pages on a tab
-//! strip, and the status bar.
+//! The main window's layout, drawing and access tree.
 
 use repriseapp::Ctx;
 use reprisekit::access::{ROOT, Tree};
@@ -44,8 +43,7 @@ const MARGIN: i32 = 6;
 const PAD: i32 = 7;
 const BUTTON_W: i32 = 75;
 const GAP: i32 = 6;
-/// The Services page's filter row above its list: the label's least width, the field's width
-/// and the least it narrows to on a narrow page, and the gap before the failed-only check box.
+/// The Services page's filter row above its list.
 const FILTER_H: i32 = 21;
 const FILTER_LABEL_W: i32 = 40;
 const FILTER_W: i32 = 200;
@@ -53,8 +51,7 @@ const FILTER_MIN_W: i32 = 120;
 const FILTER_CHECK_GAP: i32 = 12;
 /// The line a Services or Networking check box takes on its own when its row does not fit.
 const CHECK_LINE: i32 = 19;
-/// Where the Networking page's check boxes start along a line, and the least gap after a label
-/// that reaches past the next one's start.
+/// Where the Networking page's check boxes start along a line, and the least gap after a label.
 const NET_CHECKS: [i32; 3] = [0, 130, 260];
 const NET_CHECK_GAP: i32 = 12;
 
@@ -63,16 +60,13 @@ pub struct Layout {
     pub tabs: Vec<Rect>,
     pub page: Rect,
     pub status: Rect,
-    /// The list on the open page, if it has one.
     pub list: Option<Rect>,
     /// Where the Processes list sits.
     pub list_area: Rect,
-    /// Where the Applications list sits, under its summary line.
     pub apps_list: Rect,
-    /// The Services and Networking pages' rows, measured only when asked for.
+    /// Measured only when asked for.
     pub svc: Option<SvcRows>,
     pub net: Option<NetRows>,
-    /// The bottom row of buttons on the pages with a list.
     pub buttons_y: i32,
     pub inner: Rect,
     pub perf: Option<perf::Layout>,
@@ -81,12 +75,10 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// The Services rows, which a layout with [`RowLabels`] has.
     pub fn svc(&self) -> &SvcRows {
         self.svc.as_ref().expect("the Services rows")
     }
 
-    /// The Networking rows, which a layout with [`RowLabels`] has.
     pub fn net(&self) -> &NetRows {
         self.net.as_ref().expect("the Networking rows")
     }
@@ -98,20 +90,17 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
     layout_with(t, ctx, labels.as_ref())
 }
 
-/// The Services page's list between its filter row and its system-services check box.
 pub struct SvcRows {
     pub list: Rect,
     pub filter: FilterRow,
     pub system: SystemRow,
 }
 
-/// The Networking page's list above its check boxes.
 pub struct NetRows {
     pub list: Rect,
     pub checks: NetChecks,
 }
 
-/// The Services and Networking pages' labels their rows are laid out from.
 pub struct RowLabels {
     pub filter: String,
     pub failed: String,
@@ -137,8 +126,7 @@ impl RowLabels {
     }
 }
 
-/// [`layout`] with the Services and Networking rows measured from `labels`, on any page; none
-/// without them.
+/// On any page; without `labels` no Services and Networking rows.
 pub(crate) fn layout_with(t: &TaskMgr, ctx: &Ctx, labels: Option<&RowLabels>) -> Layout {
     let cm = ctx.theme.controls();
     let (w, h) = ctx.size;
@@ -242,21 +230,18 @@ fn advance(ctx: &Ctx, s: &str) -> i32 {
         .design(ctx.text.lang_of(s).measure(&shown, false, px))
 }
 
-/// The 100% px a check box labelled `label` takes from its box's left to its label's end.
+/// From the box's left to the label's end, in 100% px.
 pub(crate) fn check_w(ctx: &Ctx, label: &str) -> i32 {
     ctx.theme.look.controls_at_100().check_label + advance(ctx, label)
 }
 
-/// Where the Services filter row's label, field and failed-only check box sit at the top of
-/// `inner` (100% px). The label is [`FILTER_LABEL_W`] wide, or its text's advance and 2 px, so
-/// the field 2 px after it keeps the form's text gap clear of the text. When the check box's
-/// label would run past `inner`, the field narrows to [`FILTER_MIN_W`]; below that the check box
-/// takes its own line under the field, and the field its [`FILTER_W`] again, as `inner` allows.
+/// The Services page's filter row at the top of `inner` (100% px). When the check box would run
+/// past `inner`, the field narrows to [`FILTER_MIN_W`]; below that the check box takes its own
+/// line.
 pub struct FilterRow {
     pub label_w: i32,
     pub field: Rect,
     pub check: (i32, i32),
-    /// The 100% px the row takes above the list.
     pub height: i32,
 }
 
@@ -288,7 +273,6 @@ impl FilterRow {
         }
     }
 
-    /// The row's items, the field holding `filter`.
     pub fn items(&self, inner: Rect, label: &str, check: &str, filter: &str) -> [Item; 3] {
         [
             Item::label_at(FILTER_LABEL, inner.x, inner.y + 4, self.label_w, label),
@@ -298,12 +282,11 @@ impl FilterRow {
     }
 }
 
-/// Where the Services page's system-services check box sits (100% px): beside the buttons at
-/// `by`, or, when its label would run into the Start button at `start`, on its own line above
-/// them.
+/// The Services page's system-services check box (100% px): beside the buttons, or on its own line
+/// above them when its label would run into Start.
 pub struct SystemRow {
     pub check: (i32, i32),
-    /// How much higher the list ends for the check box's own line.
+    /// How much higher the list ends for it.
     pub lift: i32,
 }
 
@@ -322,12 +305,11 @@ impl SystemRow {
     }
 }
 
-/// Where the Networking page's check boxes sit (100% px): each at its [`NET_CHECKS`] place on
-/// the buttons' row at `by`, or [`NET_CHECK_GAP`] past the label before it. One that would run
-/// past `inner` starts a line under the ones before it, the list ending a line higher for each.
+/// The Networking page's check boxes (100% px). One that would run past `inner` starts a line under
+/// those before it, the list ending a line higher for each.
 pub struct NetChecks {
     pub at: [(i32, i32); 3],
-    /// How much higher the list ends for the lines above the buttons' row.
+    /// How much higher the list ends for the lines above the buttons.
     pub lift: i32,
 }
 
@@ -354,7 +336,6 @@ impl NetChecks {
     }
 }
 
-/// The Services page's buttons, Start, Stop and Restart, for [`button_row`].
 pub(crate) fn svc_buttons(labels: &RowLabels) -> [(&'static str, i32, String); 3] {
     let [start, stop, restart] = labels.svc_buttons.clone();
     [
@@ -364,15 +345,13 @@ pub(crate) fn svc_buttons(labels: &RowLabels) -> [(&'static str, i32, String); 3
     ]
 }
 
-/// The 100% px the Services and Users buttons keep before their labels for the shield: a Standard
-/// account's have it on every row, so they stay in place as the selection moves.
+/// A Standard account's buttons keep room for the shield on every row, so they stay in place.
 fn shield_lead(t: &TaskMgr) -> i32 {
     if t.admin { 0 } else { SHIELD_LEAD }
 }
 
-/// Each button's left and width in [`button_row`] (100% px): as wide as its label needs after
-/// `lead` and at least its least width, packed along `inner`'s right [`GAP`] apart. When the row
-/// would start left of `left`, the widest buttons narrow to one width until it fits.
+/// Each button's left and width, packed along `inner`'s right (100% px). When the row would start
+/// left of `left`, the widest buttons narrow to one width until it fits.
 fn row_spans(
     ctx: &Ctx,
     inner: Rect,
@@ -402,9 +381,8 @@ fn row_spans(
     spans
 }
 
-/// Push buttons at `by` laid out by [`row_spans`], each `(id, least width, label)` with `lead`
-/// kept before its label; a button narrowed below its label's need shows the label cut to end in
-/// "...".
+/// `buttons` are `(id, least width, label)`, `lead` kept before each label. A button narrower than
+/// its label needs shows it cut to end in "...".
 pub(crate) fn button_row(
     ctx: &Ctx,
     inner: Rect,
@@ -427,8 +405,7 @@ pub(crate) fn button_row(
         .collect()
 }
 
-/// The Processes page's row at `by`: the All Users check box at `inner`'s left and End Process
-/// along its right, kept clear of the check box's label.
+/// End Process keeps clear of the check box's label.
 pub(crate) fn processes_row(ctx: &Ctx, inner: Rect, by: i32, all: &str, end: String) -> Vec<Item> {
     let mut items = vec![Item::check(ALL_USERS, inner.x, by + 5, all)];
     let left = inner.x + check_w(ctx, all) + GAP;
@@ -520,8 +497,6 @@ fn build_form(t: &TaskMgr, lay: &Layout, ctx: &Ctx) -> Form {
     f
 }
 
-/// Keeps the form on the page and size shown, its buttons live as the selection allows and its
-/// figures current.
 pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     if t.refit {
         t.fit_lists(ctx);
@@ -611,8 +586,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
 const PROCESSES_W: i32 = 110;
 const CPU_W: i32 = 110;
 
-/// The panels under every page; the process count is the Processes page's rows, which the
-/// label says are the user's own or every user's.
+/// The process count is the Processes page's rows, the user's own or every user's.
 pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
     let s = &t.snap;
     let pct = |used: u64, total: u64| (used * 100).checked_div(total).unwrap_or(0);
@@ -640,10 +614,8 @@ pub(crate) fn status_bar(t: &TaskMgr, ctx: &Ctx) -> StatusBar {
     status_panels(shown, widest, ctx)
 }
 
-/// The status bar showing `shown`, the process count, CPU and memory panels. The count and CPU
-/// panels widen for their text at its widest (`widest`) in `ctx`'s font; on a window too narrow
-/// for those widths and the memory text at its widest clear of the grip, they take their shown
-/// text's width.
+/// The count and CPU panels widen for their widest text (`widest`); on a window too narrow for that
+/// they take their shown text's width.
 pub(crate) fn status_panels(shown: [String; 3], widest: [Vec<String>; 3], ctx: &Ctx) -> StatusBar {
     let (px, u, pad) = (
         ctx.theme.fonts.size_px,
@@ -722,7 +694,6 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
     }
 }
 
-/// Drops the process tip once the row under the pointer holds another process.
 fn close_moved_tip(t: &mut TaskMgr, ctx: &Ctx) {
     let Some(tip) = &t.tip else { return };
     let list = layout(t, ctx).list.filter(|_| t.page() == Page::Processes);

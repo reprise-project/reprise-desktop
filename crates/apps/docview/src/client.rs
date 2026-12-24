@@ -1,8 +1,6 @@
-//! The viewer's side of a renderer: the program started confined ([`helper::spawn`]) with an
-//! empty environment, the password and the file written once, then one [`Ask`] at a time. Writes
-//! and replies run under a wall-clock deadline; a renderer past it, or one whose reply breaks the
-//! protocol, is killed, the end of its stderr logged, and the session is over. The caller starts
-//! another for the next page. A renderer dies with the thread that started it.
+//! The viewer's side of a renderer, a confined process with an empty environment that takes one
+//! [`Ask`] at a time. One past its deadline or breaking the protocol is killed and the session is
+//! over: the caller starts another for the next page. It dies with the thread that started it.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -21,8 +19,7 @@ use repriseconfine::helper;
 use crate::proto::{self, Ask, Bad, Glyph, NotOpened, Opened, Password, Request};
 use crate::render::Args;
 
-/// How the renderer is started: the executable, the name it runs as and any arguments ahead of
-/// [`Args::to_args`].
+/// The executable, the name it runs as and any arguments ahead of [`Args::to_args`].
 #[derive(Clone, Debug)]
 pub struct Program {
     pub path: PathBuf,
@@ -31,7 +28,6 @@ pub struct Program {
 }
 
 impl Program {
-    /// This program's own executable, run as `reprise-docview`.
     pub fn this() -> Program {
         Program {
             path: "/proc/self/exe".into(),
@@ -41,7 +37,6 @@ impl Program {
     }
 }
 
-/// How long a renderer may take to answer.
 #[derive(Clone, Copy, Debug)]
 pub struct Deadlines {
     /// To start, take the file, confine itself and open it.
@@ -58,7 +53,6 @@ pub const DEADLINES: Deadlines = Deadlines {
 /// How often a wait asks whether its page is still wanted.
 const STOP_POLL: Duration = Duration::from_millis(50);
 
-/// Why a file gave no document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// No file at the path; why is for the log.
@@ -87,7 +81,6 @@ pub enum PageError {
     Stopped,
 }
 
-/// A running renderer with its document open.
 pub struct Session {
     child: Child,
     input: ChildStdin,
@@ -102,8 +95,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts `program` with `args`, hands it `file` and reads its answer, all within
-    /// `deadlines.open`.
+    /// All within `deadlines.open`.
     pub fn open(
         program: &Program,
         args: &Args,
@@ -121,8 +113,7 @@ impl Session {
         )
     }
 
-    /// [`Session::open`] with the document's `password`, the renderer killed and the open
-    /// [`OpenError::Lost`] once `stop` is set.
+    /// Once `stop` is set the renderer is killed and this is [`OpenError::Lost`].
     pub fn open_unless(
         program: &Program,
         args: &Args,
@@ -194,7 +185,7 @@ impl Session {
         }
     }
 
-    /// The picture `ask` names, its premultiplied ARGB words.
+    /// Premultiplied ARGB words.
     pub fn render(&mut self, ask: &Ask) -> Result<Vec<u32>, PageError> {
         self.render_unless(ask, &AtomicBool::new(false))
     }
@@ -225,7 +216,6 @@ impl Session {
         })
     }
 
-    /// `request` written and its reply read within the page deadline.
     fn exchange<T>(
         &mut self,
         request: Request,
@@ -263,7 +253,6 @@ impl Session {
         }
     }
 
-    /// Whether the renderer is gone and the session over.
     pub fn is_lost(&self) -> bool {
         self.lost
     }

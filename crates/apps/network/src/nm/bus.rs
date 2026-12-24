@@ -1,6 +1,3 @@
-//! The NetworkManager side: the connection, subscriptions, snapshot building and the commands the
-//! windows send back.
-
 use super::*;
 use futures_util::stream::StreamExt;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -33,12 +30,10 @@ const DHCP4_IFACE: &str = "org.freedesktop.NetworkManager.DHCP4Config";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const LOGIND: &str = "org.freedesktop.login1";
 
-/// How long [`NmHandle::quit`] waits for the thread to flush, so a wedged daemon cannot hold up
-/// exit.
+/// So a wedged daemon cannot hold up exit.
 const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// How long a plain call waits for NetworkManager; one that may open a password prompt waits
-/// [`reprisebus::polkit::PROMPT_TIMEOUT`] ([`call::call_auth`]).
+/// A call that may open a password prompt has its own limit ([`call::call_auth`]).
 const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Debug)]
@@ -54,7 +49,6 @@ impl NmHandle {
         }
     }
 
-    /// A handle whose commands land on the receiver, for a test.
     #[cfg(test)]
     pub fn channel() -> (NmHandle, async_channel::Receiver<Cmd>) {
         let (cmds, rx) = async_channel::unbounded();
@@ -119,8 +113,8 @@ enum Wake {
     Quit,
 }
 
-/// The wake a `PropertiesChanged` on `path` is worth: a radio's bitrate and scan stamp and an
-/// access point's strength are patched in place; anything else rebuilds.
+/// A radio's bitrate and scan stamp and an access point's strength are patched in place; anything
+/// else rebuilds.
 fn wake_for_change(path: &str, iface: &str, changed: &Props) -> Option<Wake> {
     if iface == WIRELESS_IFACE
         && !changed.is_empty()
@@ -151,8 +145,7 @@ fn wake_for_change(path: &str, iface: &str, changed: &Props) -> Option<Wake> {
     Some(Wake::Bus)
 }
 
-/// Patch an access point's new strength into the snapshot; false when no device lists it (snapshot
-/// behind, wants a read).
+/// False when no device lists the access point: the snapshot is behind and wants a read.
 fn patch_strength(snapshot: &mut Snapshot, path: &str, strength: Option<u8>) -> bool {
     let Some(wifi) = snapshot
         .devices
@@ -175,8 +168,7 @@ fn patch_strength(snapshot: &mut Snapshot, path: &str, strength: Option<u8>) -> 
     true
 }
 
-/// Patch a radio's new bitrate (kbit/s) and scan stamp into the snapshot; false when no Wi-Fi
-/// device has that path.
+/// `kbit` is the new bitrate in kbit/s, `scan` a `LastScan`; false when no radio has `path`.
 fn patch_link(snapshot: &mut Snapshot, path: &str, kbit: Option<u32>, scan: Option<i64>) -> bool {
     let Some(d) = (snapshot.devices.iter_mut()).find(|d| d.path == path && d.kind == Kind::Wifi)
     else {
@@ -293,8 +285,7 @@ async fn run(
     }
 }
 
-/// Rebuild on every rfkill change: Bluetooth's switch counts towards airplane mode and
-/// NetworkManager does not report it.
+/// Bluetooth's switch counts towards airplane mode, and NetworkManager does not report it.
 fn follow_switches(wakes: async_channel::Sender<Wake>) {
     let spawned = std::thread::Builder::new()
         .name("reprise-network-rfkill".into())
@@ -308,9 +299,8 @@ fn follow_switches(wakes: async_channel::Sender<Wake>) {
     }
 }
 
-/// Run the windows' commands in order on a task beside the connection, each answered by a
-/// [`Wake::Ran`], so the loop keeps reading while a call waits on the authentication dialog. The
-/// returned task must be kept alive.
+/// Runs the commands in order beside the connection, so the loop keeps reading while a call waits
+/// on the authentication dialog. The returned task must be kept alive.
 fn commands(
     conn: &Connection,
     cmds: async_channel::Receiver<Cmd>,
@@ -395,9 +385,8 @@ fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
     }
 }
 
-/// Drain the signal streams into the loop's unbounded channel: a full 64-slot `MessageStream` would
-/// block zbus's socket reader and the replies [`build`] awaits. The returned task must be kept
-/// alive.
+/// Drains into an unbounded channel, as a full 64-slot `MessageStream` would block zbus's socket
+/// reader and the replies [`build`] awaits. The returned task must be kept alive.
 async fn pump(
     conn: &Connection,
     wakes: async_channel::Sender<Wake>,
@@ -413,8 +402,7 @@ async fn pump(
     })
 }
 
-/// Signal names worth a wake anywhere under NetworkManager's tree; matched by member alone since
-/// `StateChanged` and `PropertiesChanged` ride on many objects.
+/// Matched by member alone: `StateChanged` and `PropertiesChanged` ride on many objects.
 const SIGNALS: &[(&str, Wake)] = &[
     ("PropertiesChanged", Wake::Bus),
     ("StateChanged", Wake::Bus),
@@ -427,8 +415,7 @@ const SIGNALS: &[(&str, Wake)] = &[
     ("Updated", Wake::Settings),
 ];
 
-/// Every signal that should rebuild the snapshot, in one stream, built before the first snapshot;
-/// rules match a path namespace, so later objects are already watched.
+/// Built before the first snapshot. The rules match a path namespace, so later objects are watched.
 async fn subscribe(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wake> {
     let mut rules = Vec::new();
     for (member, _) in SIGNALS {

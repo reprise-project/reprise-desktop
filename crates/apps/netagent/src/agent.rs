@@ -1,44 +1,25 @@
 //! The agent's side of NetworkManager: the session's name on the session bus, registration with
 //! NetworkManager's agent manager (again for every new owner of its name), `SecretAgent` at
-//! [`PATH`], and the session's state for the request model: logind's, and the compositor's view.
+//! [`PATH`], and the session's state for the request model. docs/programs.md and docs/security.md
+//! say what it asks for, keeps and refuses.
+//!
 //! `GetSecrets` stays pending until the box is done or [`DEADLINE`] passes; zbus runs each call on
-//! its own task, so `CancelGetSecrets` gets through meanwhile.
+//! its own task, so `CancelGetSecrets` gets through meanwhile. The store and the flags written
+//! after an answer run on a task of their own, never on the connection's executor: NetworkManager
+//! may call the agent (SaveSecrets, a flags-0 GetSecrets) while it handles the update.
 //!
-//! A request for an agent-owned key first reads the keyring, within [`LOOKUP_MAX`], and only one
-//! the keyring can't answer goes on. A refused secret skips the keyring and boxes as not
-//! accepted: REQUEST_NEW, or a kept secret that a request which may box asks for again soon after
-//! its answer ([`answered`]). The keyring's unlock prompt shows only for a request that may box,
-//! while the session expects its connection or is in front ([`Expected::may_prompt`]) and no
-//! other session's agent expects it. A screen lock that ends the prompt cancels the request, as
-//! it cancels a box; any other loss of the prompt leaves the request to the model, which hands it
-//! on.
-//! A key typed in a box is stored only once the activation it answered is ACTIVATED, and only by
-//! the latest box for that key, so a wrong retype, a cancelled box or a failed activation leaves
-//! the kept item, and an agent that dies before then leaves the keyring and the flags as they
-//! were. WireGuard and open-system WEP connections come up whatever the key, so for them a wrong
-//! key is stored too. The store may prompt while someone still sees the session unlocked
-//! ([`Expected::may_box`]). A Remember row the person flipped writes the profile's flags once the
-//! activation has left activating, since NetworkManager refuses a later request of an activation
-//! whose profile changed; a flip to kept is written after its store, and a refused update deletes
-//! the key stored for it. This runs on a task of its own, never on the connection's executor,
-//! since NetworkManager may call the agent (SaveSecrets, a flags-0 GetSecrets) while it handles
-//! the update.
-//!
-//! Order: zbus starts a task per call in the order the calls arrive, and a handler checks the
-//! caller and takes its [`Watch`] before its first await, so a `CancelGetSecrets` finds the
-//! `GetSecrets` it follows. A request whose watch ended neither posts to the model nor routes.
-//! Watches are taken and ended, each post is made, and each request is noted as routing under the
-//! lock of [`Owner`], which a new owner of NetworkManager's name takes to end every watch and post
-//! [`Msg::CancelAll`], so no request of an old owner comes after it. Saves and deletes take their
-//! uuid's turn ([`keyring::Turns`]) before their first await too, the store after a box once its
-//! activation is up, and a lookup waits for the turns taken before it. A save may show the
-//! keyring's prompt only for a connection this session expects.
+//! Order: zbus starts tasks in the order the calls arrive, and a handler checks the caller and
+//! takes its [`Watch`] before its first await, so a `CancelGetSecrets` finds the `GetSecrets` it
+//! follows. Watches, posts to the model and routing notes happen under the lock of [`Owner`], which
+//! a new owner of NetworkManager's name takes to end every watch and post [`Msg::CancelAll`], so no
+//! request of an old owner comes after it. Saves and deletes take their uuid's turn
+//! ([`keyring::Turns`]) before their first await too, and a lookup waits for the turns before it.
 //!
 //! Routing: a request for a connection this session's network program `Expect`ed boxes here.
-//! Otherwise every other session's agent is asked `Expects` on the session bus, within
-//! [`ASK_OTHERS`]; when one does, NetworkManager is handed on to it. `Expect` and `Expects` are
-//! answered on the session bus connection's own thread from [`Expected`], never through the
-//! model, so two agents asking each other never wait on each other.
+//! Otherwise every other session's agent is asked `Expects`, within [`ASK_OTHERS`]; when one does,
+//! NetworkManager is handed on to it. `Expect` and `Expects` are answered on the session bus
+//! connection's own thread from [`Expected`], never through the model, so two agents asking each
+//! other never wait on each other.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -78,25 +59,22 @@ const MANAGER_PATH: &str = "/org/freedesktop/NetworkManager/AgentManager";
 const MANAGER: &str = "org.freedesktop.NetworkManager.AgentManager";
 /// `RegisterWithCapabilities`' VPN_HINTS: the agent reads the hints VPN plugins send.
 const VPN_HINTS: u32 = 0x1;
-/// How long a request waits for its box, under NetworkManager's 120 s for the call: NetworkManager
-/// doesn't cancel when its own wait ends.
+/// Under NetworkManager's 120 s for the call, as it doesn't cancel when its own wait ends.
 pub const DEADLINE: Duration = Duration::from_secs(110);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
-/// The pause after a failed read of the session's state or the active connections, doubling up to
-/// [`READ_RETRY_MAX`].
+/// Doubles up to [`READ_RETRY_MAX`].
 const READ_RETRY: Duration = Duration::from_millis(500);
 const READ_RETRY_MAX: Duration = Duration::from_secs(8);
 /// How many times one read of the session's state reads its seat before giving up on it.
 const SETTLE_TRIES: usize = 3;
-/// How long one read of the session's state may take.
 const READ_LIMIT: Duration = Duration::from_secs(5);
 /// How long the first registration waits for the session's state to be read.
 const STATE_WAIT: Duration = Duration::from_secs(2);
 /// How long a registration may take: NetworkManager replies once polkit has authorised the agent,
 /// which can take longer than [`reprisebus::METHOD_TIMEOUT`] while the session starts.
 const REGISTER: Duration = Duration::from_secs(30);
-/// The error NetworkManager gives a second registration of an identifier, as after a timed-out one
-/// it went on to take.
+/// NetworkManager's error for a second registration of an identifier, as after a timed-out one it
+/// went on to take.
 const PERMISSION_DENIED: &str = "org.freedesktop.NetworkManager.AgentManager.PermissionDenied";
 /// How long Unregister may hold up the end of the process.
 const UNREGISTER: Duration = Duration::from_secs(2);
@@ -122,7 +100,6 @@ const ACTIVES_MAX: usize = 64;
 /// How long another session's agent may take to say whether it expects a connection, and the
 /// bus to list them.
 const ASK_OTHERS: Duration = Duration::from_secs(1);
-/// The most other agents asked.
 const OTHERS_MAX: usize = 16;
 
 pub enum Msg {
@@ -160,10 +137,8 @@ impl From<Refusal> for Error {
     }
 }
 
-/// A `GetSecrets` reply: secrets of one setting by their keyring keys
-/// ([`need::Asked::keys`]), the asked ones and those carried back ([`need::carried`]),
-/// serialised straight from their `Zeroizing`. WireGuard's preshared keys go back in `peers`,
-/// each beside its peer's `public-key`.
+/// The asked secrets and those carried back ([`need::carried`]), serialised straight from their
+/// `Zeroizing`. WireGuard's preshared keys go in `peers`, each beside its `public-key`.
 pub struct Secrets {
     setting: String,
     values: Vec<(String, Zeroizing<String>)>,
@@ -182,7 +157,6 @@ impl Serialize for Secrets {
     }
 }
 
-/// What a `GetSecrets` answers with.
 pub enum Reply {
     Key(Secrets),
     Vpn(vpn::Secrets),
@@ -234,7 +208,6 @@ impl Serialize for SecretGroup<'_> {
     }
 }
 
-/// What [`Owner`] guards.
 #[derive(Default)]
 pub struct Held {
     /// NetworkManager's unique name.
@@ -242,8 +215,7 @@ pub struct Held {
     /// The requests asking other agents before they reach the model, by key.
     routing: HashMap<Key, Id>,
     next: u64,
-    /// Each live watch's request key (none for a store after a box), and the sender whose drop
-    /// ends it.
+    /// Each live watch's request key (none for a store after a box); dropping the sender ends it.
     watches: HashMap<u64, (Option<Key>, async_channel::Sender<()>)>,
 }
 
@@ -280,7 +252,6 @@ impl Owner {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether `hdr`'s sender holds NetworkManager's name.
     fn check(&self, hdr: &Header<'_>) -> Result<(), Error> {
         self.held(hdr).map(drop)
     }
@@ -292,7 +263,6 @@ impl Owner {
         reprisebus::sent_by(sender, owner.name.as_deref()).then_some(owner)
     }
 
-    /// The lock, if `hdr`'s sender holds NetworkManager's name; else a refusal, logged.
     fn held(&self, hdr: &Header<'_>) -> Result<MutexGuard<'_, Held>, Error> {
         self.holder(hdr).ok_or_else(|| {
             let sender = hdr.sender().map(|s| s.as_str());
@@ -301,7 +271,6 @@ impl Owner {
         })
     }
 
-    /// The lock, if `hdr`'s sender holds NetworkManager's name and `watch` is live.
     fn live(&self, hdr: &Header<'_>, watch: Option<&Watch>) -> Result<MutexGuard<'_, Held>, Error> {
         let held = self.held(hdr)?;
         match watch.is_none_or(Watch::live) {
@@ -310,9 +279,6 @@ impl Owner {
         }
     }
 
-    /// Posts `msg` if `hdr`'s sender holds NetworkManager's name and `watch` is live. A request
-    /// or a cancel for a key ends the routing of an older request for it; a cancel ends its
-    /// watches too.
     fn post(
         &self,
         hdr: &Header<'_>,
@@ -335,15 +301,12 @@ impl Owner {
         Ok(())
     }
 
-    /// Notes request `id` for `key` as routing, if `hdr`'s sender holds NetworkManager's name and
-    /// `watch` is live.
     fn route(&self, hdr: &Header<'_>, key: &Key, id: Id, watch: &Watch) -> Result<(), Error> {
         self.live(hdr, Some(watch))?.routing.insert(key.clone(), id);
         Ok(())
     }
 
-    /// A watch for request `key`, or for a store after a box with none, if `hdr`'s sender still
-    /// holds NetworkManager's name.
+    /// A store after a box has no `key`.
     fn watch(&self, hdr: &Header<'_>, key: Option<Key>) -> Option<Watch> {
         let mut held = self.holder(hdr)?;
         let id = held.next;
@@ -357,8 +320,7 @@ impl Owner {
         })
     }
 
-    /// Ends the routing of request `id` for `key`; the lock if it was still routing, else None:
-    /// NetworkManager withdrew it, sent a newer one for its key, or restarted.
+    /// None when NetworkManager withdrew it, sent a newer one for its key, or restarted.
     fn routed(&self, key: &Key, id: Id) -> Option<MutexGuard<'_, Held>> {
         let mut held = self.lock();
         (held.routing.get(key) == Some(&id)).then(|| {
@@ -367,7 +329,6 @@ impl Owner {
         })
     }
 
-    /// NetworkManager's name has `owner` now: the old owner's requests and watches end.
     fn changed(&self, owner: Option<String>, poster: &repriseapp::Poster<Msg>) {
         let mut held = self.lock();
         held.name = owner;
@@ -381,15 +342,12 @@ fn withdrawn() -> Error {
     Error::AgentCanceled("the request was withdrawn".into())
 }
 
-/// The connections expected, shared by the session bus's [`Expectations`], the request handlers
-/// and the box.
 pub type Shared = Arc<Mutex<Expected>>;
 
 pub fn lock(e: &Shared) -> MutexGuard<'_, Expected> {
     e.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Refuses a `Typed` or `Untyped` call for no profile, or past [`model::TYPED_KEYS_MAX`] values.
 fn typed_args(uuid: &str, digests: &[String]) -> zbus::fdo::Result<()> {
     let digests_ok = digests.len() <= model::TYPED_KEYS_MAX
         && digests
@@ -403,8 +361,7 @@ fn typed_args(uuid: &str, digests: &[String]) -> zbus::fdo::Result<()> {
     }
 }
 
-/// `reprisebus::netagent`'s object on the session bus: the network program's `Expect`, `Typed`
-/// and `Untyped`, and the other sessions' agents' `Expects`.
+/// `reprisebus::netagent`'s object on the session bus.
 struct Expectations {
     expected: Shared,
     /// Wakes [`follow_expected`] to read the new connection's state.
@@ -414,8 +371,7 @@ struct Expectations {
     unlocking: futures_util::lock::Mutex<Option<Instant>>,
 }
 
-/// How long `UnlockKeyring` is refused after a prompt that left the keyring locked, so a caller
-/// can't bring the prompt back the moment it is cancelled.
+/// So a caller can't bring the prompt back the moment it is cancelled.
 const UNLOCK_REST: Duration = Duration::from_secs(5);
 
 /// Every method refuses a sandboxed caller ([`HostOnly`]): an `Expect` makes the next box take
@@ -438,9 +394,8 @@ impl Expectations {
         Ok(expect(&self.expected, &self.kick, &uuid))
     }
 
-    /// Network Connections typed the values of `digests` ([`reprisebus::netagent::typed_digest`])
-    /// for profile `uuid` into the update it is about to send: a save that carries one of them
-    /// keeps it, though others may change the profile ([`keyring::save`]).
+    /// Network Connections typed the values of `digests` into its next update of `uuid`: a save
+    /// that carries one keeps it, though others may change the profile ([`keyring::save`]).
     async fn typed(
         &self,
         uuid: String,
@@ -458,7 +413,7 @@ impl Expectations {
         Ok(())
     }
 
-    /// The update [`Self::typed`] told of failed: its `digests` keep nothing.
+    /// The update [`Self::typed`] told of failed.
     async fn untyped(
         &self,
         uuid: String,
@@ -483,11 +438,9 @@ impl Expectations {
         Ok(uuid.len() <= model::UUID_MAX && lock(&self.expected).expects(&uuid, Instant::now()))
     }
 
-    /// Network Connections' Saved Network Keys: unlocks the keyring through its prompt, since the
-    /// compositor gives the keyboard only to the prompts this agent shows ([`keyring::unlock`]).
-    /// Calls wait their turn, so a second finds the keyring the first unlocked. False while no
-    /// box could open here, and for [`UNLOCK_REST`] after a prompt left the keyring locked; the
-    /// prompt ends once no box could open.
+    /// For Saved Network Keys, as the compositor gives the keyboard only to the prompts this agent
+    /// shows ([`keyring::unlock`]). Calls wait their turn. False while no box could open here, and
+    /// for [`UNLOCK_REST`] after a prompt left the keyring locked.
     async fn unlock_keyring(
         &self,
         #[zbus(header)] hdr: Header<'_>,
@@ -506,8 +459,7 @@ impl Expectations {
     }
 }
 
-/// Expects `uuid` if a box for it can open in this session, and wakes [`follow_expected`] through
-/// `kick`; whether it did.
+/// False when no box for it could open in this session.
 pub fn expect(expected: &Shared, kick: &async_channel::Sender<()>, uuid: &str) -> bool {
     let mut e = lock(expected);
     if !e.may_box() {
@@ -521,7 +473,6 @@ pub fn expect(expected: &Shared, kick: &async_channel::Sender<()>, uuid: &str) -
     true
 }
 
-/// `body` of a call to logind on `conn`, within the connection's method timeout.
 async fn login<B, R>(
     conn: &zbus::Connection,
     path: &str,
@@ -536,7 +487,6 @@ where
     call(conn, LOGIN, path, iface, method, body).await
 }
 
-/// `body` of a call to `dest` on `conn`, within the connection's method timeout.
 async fn call<B, R>(
     conn: &zbus::Connection,
     dest: &str,
@@ -561,8 +511,7 @@ where
     }
 }
 
-/// Where the compositor's view is read: the session bus, the session, and the compositor's pid,
-/// None when it couldn't be told.
+/// Where the compositor's view is read; `pid` is the compositor's, None when it couldn't be told.
 struct Shell<'a> {
     bus: &'a zbus::Connection,
     session: &'a str,
@@ -571,8 +520,7 @@ struct Shell<'a> {
     published: Cell<bool>,
 }
 
-/// The state of session `session` at `path`: logind's, and the compositor's [`view`]. None when
-/// either can't say.
+/// None when logind or the compositor's [`view`] can't say.
 async fn facts(
     conn: &zbus::Connection,
     session: &str,
@@ -589,9 +537,8 @@ async fn facts(
     })
 }
 
-/// logind's `(locked, active, in_front)` for session `session` at `path`. The session is read again
-/// after its seat and kept once both reads agree, as a switch between the calls would pair the
-/// session before it with the seat after it; None when they still differ after [`SETTLE_TRIES`].
+/// `(locked, active, in_front)`, read again after the seat until both reads agree, as a switch
+/// between the calls would pair the session before it with the seat after it.
 async fn logind_state(
     conn: &zbus::Connection,
     session: &str,
@@ -622,7 +569,7 @@ async fn logind_state(
     None
 }
 
-/// The `LockedHint`, `Active` and seat path (None for no seat) of the session at `path`.
+/// `LockedHint`, `Active`, and the seat's path, None for no seat.
 async fn session_props(
     conn: &zbus::Connection,
     path: &str,
@@ -635,10 +582,9 @@ async fn session_props(
     Some((locked, active, (!seat.is_empty()).then_some(seat_path)))
 }
 
-/// The view the session's compositor publishes: Some(None) while nobody has published one since
-/// the agent started, as with a compositor that publishes none, so logind decides; None when it
-/// can't be read, its name is held by a process other than the compositor, or once its publisher
-/// has left. Read from the name's owner, whom the bus routes the call to.
+/// Some(None) while nobody has published a view since the agent started, as with a compositor that
+/// publishes none, so logind decides. None when it can't be read, when another process than the
+/// compositor holds its name, or once its publisher has left.
 async fn view(shell: &Shell<'_>) -> Option<Option<View>> {
     let (bus, published) = (shell.bus, &shell.published);
     let name = reprisebus::view::name(shell.session)?;
@@ -684,7 +630,6 @@ async fn view(shell: &Shell<'_>) -> Option<Option<View>> {
     }
 }
 
-/// The `PropertiesChanged` of the session at `path` and of every seat.
 fn session_rules(path: &str) -> zbus::Result<Vec<zbus::MatchRule<'_>>> {
     let changed = || {
         zbus::MatchRule::builder()
@@ -698,7 +643,6 @@ fn session_rules(path: &str) -> zbus::Result<Vec<zbus::MatchRule<'_>>> {
     Ok(vec![session, seats])
 }
 
-/// The view's `PropertiesChanged` from `name`, and `name` changing hands.
 fn view_rules(name: &str) -> zbus::Result<[zbus::MatchRule<'_>; 2]> {
     let changed = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
@@ -739,7 +683,7 @@ async fn subscribe_view(bus: &zbus::Connection, session: &str) -> Option<Vec<zbu
     Some(streams)
 }
 
-/// The signals of `rules` as one stream; None when none could be added.
+/// None when none could be added.
 async fn subscribe(
     conn: &zbus::Connection,
     rules: Vec<zbus::MatchRule<'_>>,
@@ -755,7 +699,6 @@ async fn subscribe(
     (!all.is_empty()).then_some(all)
 }
 
-/// The pause after a failed logind or active connection read that followed a pause of `last`.
 fn read_retry(last: Option<Duration>) -> Duration {
     last.map_or(READ_RETRY, |d| (d * 2).min(READ_RETRY_MAX))
 }
@@ -782,12 +725,9 @@ async fn retried<T, F: Future<Output = Option<T>>>(
     }
 }
 
-/// Sets the state of `session` in `expected` and posts it as [`Msg::Facts`] at the start and after
-/// each change of the session's or a seat's properties on the system bus `conn`, or of the
-/// compositor's view on the session bus `bus`, and None while it can't be read or followed, for
-/// good once either connection ends. `known` is dropped once a state is known. A signal only
-/// prompts a read, so a forged one changes nothing. Signals are drained while a read is out, and
-/// those that come meanwhile make one read after it.
+/// Posts None while the state can't be read or followed, for good once either connection ends. A
+/// signal only prompts a read, so a forged one changes nothing; those that come during a read make
+/// one read after it. `known` is dropped once a state is known.
 async fn follow_session(
     conn: &zbus::Connection,
     bus: &zbus::Connection,
@@ -864,8 +804,7 @@ async fn follow_session(
     post(None);
 }
 
-/// The uuids of NetworkManager's active connections in a state `states` holds; None when they
-/// can't all be read. An active connection gone before its read is in none.
+/// None when they can't all be read; an active connection gone before its read is left out.
 pub(crate) async fn active_uuids(
     conn: &zbus::Connection,
     states: &[u32],
@@ -914,8 +853,6 @@ fn gone(e: &zbus::Error) -> bool {
     })
 }
 
-/// The signals after which an active connection may have started or left activating: the
-/// manager's `ActiveConnections` and each active connection's `StateChanged`.
 fn active_rules() -> zbus::Result<Vec<zbus::MatchRule<'static>>> {
     let from_nm = || {
         zbus::MatchRule::builder()
@@ -936,10 +873,8 @@ fn active_rules() -> zbus::Result<Vec<zbus::MatchRule<'static>>> {
     Ok(vec![manager, states])
 }
 
-/// Reads NetworkManager's active connections into `expected` after each `Expect` (`kicked`) and
-/// each signal of [`active_rules`], while anything is expected. A signal only prompts a read, so
-/// a forged one changes nothing. A failed read keeps what was known but tags no box, and is
-/// tried again after [`read_retry`] or the next signal, whichever comes first.
+/// Reads only while anything is expected. A signal only prompts a read, so a forged one changes
+/// nothing. A failed read keeps what was known but tags no box.
 async fn follow_expected(
     conn: &zbus::Connection,
     expected: &Shared,
@@ -998,11 +933,11 @@ async fn follow_expected(
     futures_lite::future::or(drain, read).await;
 }
 
-/// How long a reply, or the following of NetworkManager's profiles, waits for a write to the
-/// state folder: a home that stopped answering (a hung NFS server) holds only the write's thread.
+/// For a write to the state folder: a home that stopped answering (a hung NFS server) holds only
+/// the write's thread.
 const HOME_WAIT: Duration = Duration::from_secs(5);
 
-/// `work` on a thread of its own, or None once `limit` passes; the thread finishes on its own.
+/// None once `limit` passes; the thread finishes on its own.
 async fn off_thread<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> T + Send + 'static,
@@ -1024,9 +959,8 @@ async fn written(done: async_channel::Receiver<()>) {
     futures_lite::future::or(async { _ = done.recv().await }, late).await
 }
 
-/// Marks profile `uuid` when it is shared now (`shared_now`, [`Expected::shared`]); whether it
-/// counts as shared ([`Expected::counts_shared`]). A mark is written to `marks` ([`seen_shared`])
-/// before this returns, within [`HOME_WAIT`], at each call so a write that failed is made again.
+/// Whether `uuid` counts as shared ([`Expected::counts_shared`]). A mark is queued at each call, so
+/// a write that failed is made again.
 async fn mark(
     expected: &Shared,
     marks: Option<&seen_shared::Writer>,
@@ -1050,9 +984,8 @@ async fn mark(
 /// NetworkManager's answer to a read of a profile this user may not see.
 const HIDDEN: &str = "org.freedesktop.NetworkManager.Settings.PermissionDenied";
 
-/// Marks in memory the profile at `path` when NetworkManager shows it shared with someone other
-/// than `me`, or hid it from this user before ([`Expected::was_hidden`]); its uuid when marked. A
-/// profile NetworkManager hides now is noted as hidden.
+/// The uuid when marked: shared with someone other than `me`, or hidden from this user before
+/// ([`Expected::was_hidden`]). A profile NetworkManager hides now is noted as hidden.
 async fn mark_shared(
     conn: &zbus::Connection,
     expected: &Shared,
@@ -1086,8 +1019,7 @@ async fn mark_shared(
     e.shared(uuid, shared).then(|| uuid.to_owned())
 }
 
-/// Marks every profile NetworkManager lists now that is shared with someone other than `me`, and
-/// queues the marks to be written in one go; a receiver that closes once they are.
+/// The receiver closes once the marks are written.
 async fn scan_shared(
     conn: &zbus::Connection,
     (expected, marks): Marks<'_>,
@@ -1112,12 +1044,10 @@ async fn scan_shared(
 /// The marks of the profiles seen shared: in memory, and where they are written, if anywhere.
 type Marks<'a> = (&'a Shared, Option<&'a seen_shared::Writer>);
 
-/// NetworkManager's answer when it has no profile of a uuid; a profile this user may not see
-/// answers PermissionDenied instead.
+/// No profile has the uuid; one this user may not see answers [`HIDDEN`] instead.
 const NO_PROFILE: &str = "org.freedesktop.NetworkManager.Settings.InvalidConnection";
 
-/// Drops the marks of the profiles NetworkManager says it no longer has, in memory, and queues
-/// their removal from the written ones; a receiver that closes once that is written.
+/// The receiver closes once the removals are written.
 async fn prune_shared(
     conn: &zbus::Connection,
     (expected, marks): Marks<'_>,
@@ -1146,10 +1076,8 @@ async fn prune_shared(
     marks.map(|marks| marks.remove(&gone))
 }
 
-/// Marks the profiles shared with someone other than `me` ([`mark_shared`]): those listed at the
-/// start, and each one added or changed since, subscribed first so none is missed, and drops the
-/// marks of profiles removed ([`prune_shared`]). Sends `scanned` once the first scan is done. A
-/// signal only prompts a read, so a forged one changes nothing.
+/// Subscribed first, so no profile added or changed is missed. Sends `scanned` once the first
+/// scan is done. A signal only prompts a read, so a forged one changes nothing.
 async fn follow_shared(
     conn: &zbus::Connection,
     marks: Marks<'_>,
@@ -1225,9 +1153,7 @@ struct Agent {
     others: Option<(zbus::Connection, String)>,
     /// Judges the owners of the other sessions' agent names.
     host_only: HostOnly,
-    /// The session bus, where the keyring is.
     session: zbus::Connection,
-    /// The system bus, where NetworkManager is.
     system: zbus::Connection,
     turns: keyring::Turns,
     flips: Flips,
@@ -1238,13 +1164,11 @@ struct Agent {
     balloons: balloon::Offers,
     /// Where the PINs waiting to be made never saved are noted ([`unproven`]); unset for no notes.
     unproven: Arc<OnceLock<StateFile>>,
-    /// Where the profiles seen shared are written ([`seen_shared`]); None to keep them in memory.
+    /// None to keep the marks of shared profiles in memory.
     seen_shared: Option<seen_shared::Writer>,
 }
 
-/// The reply for `setting`: each of its keys `names` with its value from the keyring (`found`,
-/// in order) or the box (`typed`, by index), then the `carried` ones; a key with neither is left
-/// out.
+/// `found` is in the order of `names`, `typed` by index; a key in neither is left out.
 fn reply(
     setting: String,
     names: &[String],
@@ -1265,10 +1189,10 @@ fn reply(
     }
 }
 
-/// The most characters of a profile's name or an account a box shows: a name may come from an
-/// access point or a shared profile, and is never the box's text.
+/// Characters of a profile's name or an account, which may come from an access point or a shared
+/// profile.
 const NAME_MAX: usize = 64;
-/// The most characters of an SSID a box shows, as one is at most 32 bytes.
+/// Characters, as an SSID is at most 32 bytes.
 const SSID_MAX: usize = 32;
 
 /// `connection.id` of profile `s`, which labels its keyring items, else its uuid.
@@ -1279,8 +1203,7 @@ pub(crate) fn profile_id(s: &dict::Settings) -> &str {
     }
 }
 
-/// How a box or balloon names profile `s`: a Wi-Fi network as the network program does
-/// ([`rules::network_name`]), else by [`profile_id`]; each name one line of plain text.
+/// A Wi-Fi network as the network program names it ([`rules::network_name`]), else [`profile_id`].
 pub(crate) fn network_name(s: &dict::Settings) -> String {
     let id = crate::shown(profile_id(s), NAME_MAX, false);
     match s.bytes("802-11-wireless", "ssid") {
@@ -1292,8 +1215,6 @@ pub(crate) fn network_name(s: &dict::Settings) -> String {
     }
 }
 
-/// The account `asked` logs on as in profile `s`: 802.1X's identity, LEAP's username; a MACsec
-/// key's name; else empty.
 fn identity(s: &dict::Settings, asked: &need::Asked) -> String {
     let name = match asked {
         need::Asked::One(need::Secret::Password) => s.text("802-1x", "identity"),
@@ -1304,21 +1225,18 @@ fn identity(s: &dict::Settings, asked: &need::Asked) -> String {
     crate::shown(name, NAME_MAX, false)
 }
 
-/// The reply at [`DEADLINE`], with the balloon saying the box for `network`'s `what` (as
-/// [`crate::wifi::what`] words it) closed.
+/// `what` is worded by [`crate::wifi::what`].
 fn late(network: String, icon: &'static str, what: &'static str) -> Error {
     blocking::unblock(move || timed_out(&network, icon, what)).detach();
     Error::UserCanceled("nobody answered in time".into())
 }
 
-/// The longest a request's keyring lookup takes, its unlock prompt included, so a box after it
-/// keeps most of [`DEADLINE`].
+/// Its unlock prompt included, so a box after it keeps most of [`DEADLINE`].
 const LOOKUP_MAX: Duration = Duration::from_secs(60);
 
 /// How often a keyring prompt's wait reads whether the session still may show it.
 const PROMPT_CHECK: Duration = Duration::from_millis(250);
 
-/// Ends once `may` no longer holds for the session.
 async fn lost(expected: &Shared, may: impl Fn(&Expected, Instant) -> bool) {
     while may(&lock(expected), Instant::now()) {
         async_io::Timer::after(PROMPT_CHECK).await;
@@ -1326,8 +1244,7 @@ async fn lost(expected: &Shared, may: impl Fn(&Expected, Instant) -> bool) {
 }
 
 impl Agent {
-    /// The answer to a request NetworkManager sent and the dict passed. The keys the agent keeps
-    /// are read from the keyring first; a box asks for the rest, and its reply carries both.
+    /// The reply carries both the keys read from the keyring and those typed in the box.
     async fn answer(
         &self,
         hdr: &Header<'_>,
@@ -1630,8 +1547,7 @@ impl Agent {
         ))
     }
 
-    /// The values typed in box `id` and its Remember row, from `wait` until `end`. At `end` the
-    /// box closes and the balloon names `network`.
+    /// At `end` the box closes and the balloon names `network`.
     async fn typed(
         &self,
         id: Id,
@@ -1654,18 +1570,12 @@ impl Agent {
         }
     }
 
-    /// Carries out the Remember row for the keys `typed` once the activation they answered has
-    /// left activating ([`settled_from`]), unless a later box for one of them superseded this answer
-    /// ([`Flips`]). On ACTIVATED it stores the values `stores` (by index into `typed.slots`) in
-    /// the uuid's turn; otherwise the kept items stay as they were. Then it writes the flags
-    /// `flip` the row chose ([`reflag`]): a flip to kept only after ACTIVATED with every key
-    /// stored, deleting the keys it stored when the update fails, a flip to never saved on either
-    /// outcome. The keyring's prompt shows only if the session may show it as the box is answered
-    /// ([`Expected::may_prompt`]), and ends once nobody sees the session unlocked
-    /// ([`Expected::may_box`]), at [`DEADLINE`], or when NetworkManager's name changes owner.
-    /// A key is stored only while the profile still keeps it, or while this answer flips it to
-    /// kept and its flags are still those the request carried. Does nothing when `request`, the
-    /// box's request, has already ended.
+    /// Runs once the activation has left activating, as NetworkManager refuses a later request of
+    /// an activation whose profile changed, and unless a later box superseded this answer
+    /// ([`Flips`]). A flip to kept is written only after ACTIVATED with every key stored, and a
+    /// refused update deletes those keys; a flip to never saved is written on either outcome. A key
+    /// is stored only while the profile still keeps it, or while this answer flips it to kept and
+    /// its flags are still those the request carried.
     async fn remember_later(
         &self,
         hdr: &Header<'_>,
@@ -1897,16 +1807,14 @@ impl Agent {
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
 
-    /// Deletes the kept PINs at `slots` of `uuid`, which `why` says were refused, in the uuid's
-    /// turn: the next connect boxes instead of spending another of the card's tries on them.
+    /// So the next connect boxes instead of spending another of the card's tries on them.
     fn forget_pins(&self, uuid: String, slots: Vec<Slot>, why: &'static str) {
         let turn = self.turns.take(&uuid);
         let task = drop_pins(self.session.clone(), turn, uuid, slots, why);
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
 
-    /// Drops the repeat marks of `slots` of `uuid` once the activation of profile `path` they
-    /// answered activates, so a reconnect soon after isn't taken for a refusal.
+    /// So a reconnect soon after isn't taken for a refusal.
     fn clear_on_activated(&self, uuid: &str, path: &str, slots: Vec<Slot>) {
         let (system, answered) = (self.system.clone(), self.answered.clone());
         let (uuid, path) = (uuid.to_owned(), path.to_owned());
@@ -1918,9 +1826,7 @@ impl Agent {
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
 
-    /// Follows the activation of profile `path` that the kept keys at `slots` answered: one that
-    /// activates drops their repeat marks; a failed one, whatever failed, deletes the PINs among
-    /// them (`pins`).
+    /// An activation drops the slots' repeat marks; a failure, whatever failed, deletes the `pins`.
     fn follow_pins(&self, uuid: String, path: String, slots: Vec<Slot>, pins: Vec<Slot>) {
         let system = self.system.clone();
         let (conn, turns, answered) = (
@@ -1942,7 +1848,6 @@ impl Agent {
     }
 }
 
-/// Deletes the kept PINs at `slots` of `uuid` once `turn` comes.
 async fn drop_pins(
     conn: zbus::Connection,
     mut turn: keyring::Turn,
@@ -1960,8 +1865,7 @@ async fn drop_pins(
     }
 }
 
-/// The keys a box asked for: the profile's uuid, [`profile_id`], VPN plugin (empty for other
-/// settings) and settings path, what was asked, and each key's slot in its order.
+/// `id` is the [`profile_id`], `service` the VPN plugin, empty for other settings.
 struct Typed<'a> {
     uuid: &'a str,
     id: &'a str,
@@ -1978,9 +1882,8 @@ struct Typed<'a> {
     unproven: bool,
 }
 
-/// The box answers waiting on their activation, per profile uuid and slot: the flags the latest
-/// one's flip will write, if it flips, and its generation. A later box for the slot starts from
-/// those flags, and its answer supersedes the older one's store and flip.
+/// The box answers waiting on their activation. A later box for a slot starts from the flags the
+/// latest one will write, and its answer supersedes that one's store and flip.
 #[derive(Clone, Default)]
 struct Flips(Arc<Mutex<Pending>>);
 
@@ -1996,13 +1899,12 @@ impl Flips {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The flags the latest answer for `slot` of `uuid` will write.
     fn pending(&self, uuid: &str, slot: &Slot) -> Option<u32> {
         let at = (uuid.to_owned(), slot.clone());
         self.lock().flips.get(&at).and_then(|&(flags, _)| flags)
     }
 
-    /// Notes an answer for `slot` of `uuid` flipping to `flags`, if any; its generation.
+    /// Returns the answer's generation.
     fn start(&self, uuid: &str, slot: &Slot, flags: Option<u32>) -> u64 {
         let mut f = self.lock();
         f.last += 1;
@@ -2012,8 +1914,7 @@ impl Flips {
         generation
     }
 
-    /// The answer of `generation` for `slot` of `uuid` no longer says what a box asked meanwhile
-    /// starts from; it stays the latest.
+    /// A box asked meanwhile no longer starts from this answer, which stays the latest.
     fn quiet(&self, uuid: &str, slot: &Slot, generation: u64) {
         let at = (uuid.to_owned(), slot.clone());
         if let Some((flags, g)) = self.lock().flips.get_mut(&at)
@@ -2023,7 +1924,6 @@ impl Flips {
         }
     }
 
-    /// Whether the answer of `generation` is still the latest for `slot` of `uuid`.
     fn current(&self, uuid: &str, slot: &Slot, generation: u64) -> bool {
         let at = (uuid.to_owned(), slot.clone());
         (self.lock().flips.get(&at)).is_some_and(|&(_, g)| g == generation)
@@ -2050,16 +1950,13 @@ enum Settled {
     Unknown,
 }
 
-/// How long a box answer's store and flip wait for its activation: a box asked again within the
-/// activation has [`DEADLINE`], and the address comes after it.
+/// A box asked again within the activation has [`DEADLINE`], and the address comes after it.
 const SETTLE_MAX: Duration = Duration::from_secs(240);
-/// How often that wait reads the activation's state.
 const SETTLE_CHECK: Duration = Duration::from_millis(250);
 
-/// How the activation of the profile at `path` leaves activating. The first read pins the active
-/// connections of the profile then, so a later activation of it isn't taken for this one; the
-/// wait lasts while any of them activates, and one gone counts as deactivated. A list too long to
-/// read counts as failed, so nothing is kept on it.
+/// The first read pins the profile's active connections, so a later activation isn't taken for this
+/// one. One gone counts as deactivated, a list too long to read as failed, so nothing is kept on
+/// it.
 async fn settled(system: &zbus::Connection, path: &str) -> Settled {
     let read = async {
         let mut pinned: Option<Vec<OwnedObjectPath>> = None;
@@ -2095,16 +1992,14 @@ async fn settled(system: &zbus::Connection, path: &str) -> Settled {
     futures_lite::future::or(read, late).await
 }
 
-/// The active connections of the profile at `path` that aren't ACTIVATED yet; None when they
-/// can't be read. Read as a box is answered, they are the activation it answers.
+/// Read as a box is answered, they are the activation it answers. None when they can't be read.
 async fn activating(system: &zbus::Connection, path: &str) -> Option<Vec<OwnedObjectPath>> {
     let found = activations(system, path).await.ok()?;
     let pending = found.into_iter().filter(|(_, s)| *s != Some(ACTIVATED));
     Some(pending.map(|(p, _)| p).collect())
 }
 
-/// Activations of one profile, as paths of NetworkManager's run `run`: its paths repeat after a
-/// restart, so they name an activation only in the run that gave them.
+/// Paths repeat after a restart, so they name an activation only in the run that gave them.
 #[derive(Clone, Debug)]
 struct Pinned {
     actives: Vec<OwnedObjectPath>,
@@ -2123,7 +2018,6 @@ enum Run {
 }
 
 impl Run {
-    /// NetworkManager's run, through /proc when it can be read.
     async fn read(system: &zbus::Connection) -> Option<Run> {
         match nm_run(system).await {
             Some(run) => Some(Run::Proc(run)),
@@ -2140,8 +2034,7 @@ impl Run {
     }
 }
 
-/// The activations of the profile at `path` that aren't ACTIVATED yet, read between two reads of
-/// NetworkManager's run that agree; None when they can't be read.
+/// Read between two reads of NetworkManager's run that agree; None when they can't be read.
 async fn pinned(system: &zbus::Connection, path: &str) -> Option<Pinned> {
     let run = Run::read(system).await?;
     let actives = activating(system, path).await?;
@@ -2157,8 +2050,7 @@ enum PinnedStates {
     OtherRun,
 }
 
-/// The states of `pinned`, activations of the profile at `path`, read between two reads of
-/// NetworkManager's run that both give theirs.
+/// Read between two reads of NetworkManager's run that both give theirs.
 async fn pinned_states(system: &zbus::Connection, path: &str, pinned: &Pinned) -> PinnedStates {
     let same = |run: Option<Run>| run.as_ref() == Some(&pinned.run);
     if !same(pinned.run.now(system).await) {
@@ -2173,8 +2065,8 @@ async fn pinned_states(system: &zbus::Connection, path: &str, pinned: &Pinned) -
     }
 }
 
-/// How the activations `pinned` of the profile at `path` leave activating. None of them counts
-/// as failed, and a restart of NetworkManager leaves them unknown.
+/// With no activation in `pinned` the outcome is failed; after a restart of NetworkManager it is
+/// unknown.
 async fn settled_from(system: &zbus::Connection, path: &str, pinned: Pinned) -> Settled {
     if pinned.actives.is_empty() {
         return Settled::Failed;
@@ -2203,7 +2095,7 @@ async fn settled_from(system: &zbus::Connection, path: &str, pinned: Pinned) -> 
     futures_lite::future::or(read, late).await
 }
 
-/// The properties of active connection `active`; Ok(None) once it is gone.
+/// Ok(None) once it is gone.
 async fn active_props(
     system: &zbus::Connection,
     active: &str,
@@ -2227,7 +2119,6 @@ async fn active_props(
     }
 }
 
-/// Why [`activations`] read nothing.
 #[derive(Debug)]
 enum Unread {
     /// More than [`ACTIVES_MAX`] active connections, any of which may be the profile's.
@@ -2266,8 +2157,7 @@ async fn activations(
     Ok(found)
 }
 
-/// The `State` of each of `actives`, None for one gone or whose `Connection` is no longer the
-/// profile at `path`; None when they can't be read.
+/// An entry is None once gone or another profile's; all of it None when they can't be read.
 async fn active_states(
     system: &zbus::Connection,
     path: &str,
@@ -2285,8 +2175,7 @@ async fn active_states(
     Some(states)
 }
 
-/// The flags of each `asked` secret of `setting` in the profile at `path`, in the order of its
-/// `slots` (a VPN's by their keys in `vpn.data`); None when they can't be read.
+/// In the order of `slots`, a VPN's by their keys in `vpn.data`. None when they can't be read.
 async fn flags_of(
     system: &zbus::Connection,
     path: &str,
@@ -2308,14 +2197,12 @@ async fn flags_of(
 /// profile where it is stored, on disk or in memory.
 const UPDATE_NO_REAPPLY: u32 = 0x40;
 const SETTINGS_IFACE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-/// The error of an `Update2` whose `version-id` is no longer the profile's.
 const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
 /// A change of a profile's flags ([`remember::updated`]); None when it can't be made.
 type Reflag<'a> = &'a (dyn Fn(remember::Profile) -> Option<remember::Profile> + Sync);
 
-/// Writes the profile at `path` changed by `edit` ([`reflag_once`]), read again once when
-/// someone else changed it meanwhile.
+/// Tries once more when someone else changed the profile meanwhile.
 async fn reflag(
     system: &zbus::Connection,
     path: &str,
@@ -2333,10 +2220,8 @@ async fn reflag(
     }
 }
 
-/// Reads the profile at `path` with its `VersionId` and `GetSettings`, and writes it back changed
-/// by `edit` with `Update2` at that version. When `interactive`, its polkit check may prompt in a
-/// session that must authenticate, so the call gives up after
-/// [`reprisebus::polkit::PROMPT_TIMEOUT`].
+/// Writes at the `VersionId` it read. When `interactive`, the polkit check may prompt, so the call
+/// has [`reprisebus::polkit::PROMPT_TIMEOUT`].
 async fn reflag_once(
     system: &zbus::Connection,
     path: &str,
@@ -2373,8 +2258,7 @@ async fn reflag_once(
     Ok(())
 }
 
-/// How long the agent waits before each new try at making a PIN never saved once a try failed
-/// ([`never_save`]); past the last, its next start tries again ([`resume_unproven`]).
+/// The waits before each new try ([`never_save`]); past the last, the next start tries again.
 const NEVER_SAVE_RETRY: [Duration; 4] = [
     Duration::from_secs(10),
     Duration::from_secs(30),
@@ -2382,13 +2266,10 @@ const NEVER_SAVE_RETRY: [Duration; 4] = [
     Duration::from_secs(300),
 ];
 
-/// Makes those of `keys` of `setting` the profile at `path` still keeps itself (flags 0) never
-/// saved, trying once after each of `waits` without a password prompt, while `hold` gives a hold
-/// kept over the try; a try `hold` finds busy is skipped. True once the profile keeps none of them
-/// itself, or the card took the PIN: the activation the PIN `answered` is up as the profile's, in
-/// the same run of NetworkManager, read again at each try. A try picks the keys to flip from the
-/// profile at the version it writes, so a PIN saved meanwhile waits for the next try, which asks
-/// `hold` again.
+/// Makes those of `keys` the profile still keeps itself (flags 0) never saved, trying after each of
+/// `waits` while `hold` gives a hold. True once it keeps none, or the card took the PIN: the
+/// activation it `answered` is up, in the same run of NetworkManager. A try picks the keys from the
+/// version it writes, so a PIN saved meanwhile waits for the next try.
 async fn never_save<H>(
     system: &zbus::Connection,
     (path, answered): (&str, Option<&Pinned>),
@@ -2456,9 +2337,8 @@ async fn never_save<H>(
     false
 }
 
-/// The run of NetworkManager ([`unproven::Proof::run`]): this boot's id, NetworkManager's unique
-/// bus name, and its process's id and start time, which a restart of NetworkManager or a
-/// soft-reboot changes; None when any can't be read.
+/// This boot's id, NetworkManager's unique bus name, and its process's id and start time, which a
+/// restart or a soft-reboot changes ([`unproven::Proof::run`]). None when any can't be read.
 async fn nm_run(system: &zbus::Connection) -> Option<String> {
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
     let nm = reprisebus::name_owner(system, NM).await?;
@@ -2477,8 +2357,7 @@ async fn nm_run(system: &zbus::Connection) -> Option<String> {
     Some(format!("{},{nm},{pid},{started}", boot.trim()))
 }
 
-/// `/proc/PID/stat` of process `pid`, read over `system`; a test may hide it from a connection,
-/// as `hidepid` does.
+/// A test may hide it from a connection, as `hidepid` does.
 fn proc_stat(
     #[cfg_attr(not(test), expect(unused_variables))] system: &zbus::Connection,
     pid: u32,
@@ -2490,8 +2369,8 @@ fn proc_stat(
     std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()
 }
 
-/// A process's start time in clock ticks after boot: field 22 of its `/proc/PID/stat`, counted
-/// after the command name, which may hold spaces and parentheses.
+/// Clock ticks after boot: field 22, counted after the command name, which may hold spaces and
+/// parentheses.
 fn start_time(stat: &str) -> Option<u64> {
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_ascii_whitespace().nth(19)?.parse().ok()
@@ -2500,11 +2379,9 @@ fn start_time(stat: &str) -> Option<u64> {
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS_MANAGER: &str = "org.freedesktop.NetworkManager.Settings";
 
-/// What the state folder holds for this computer ([`open_state`]); a part that is unknown
-/// ([`statefile`]) is None.
+/// A part that is unknown ([`statefile`]) is None.
 struct State {
-    /// The marks file, and the uuids marked in it and in the unkeyed one
-    /// ([`seen_shared::unkeyed`]).
+    /// The uuids are those marked in it and in the unkeyed one ([`seen_shared::unkeyed`]).
     marks: Option<(StateFile, Vec<String>)>,
     notes: Option<Resumable>,
 }
@@ -2526,8 +2403,7 @@ impl State {
 /// The PIN notes to try at start ([`resume_at_start`]), and their file.
 type Resumable = (StateFile, Vec<unproven::Pending>);
 
-/// This computer's marks and PIN notes in the state folder under `state_home`, for its id
-/// `machine`. Without either, or when the folder, a file or its lock is unknown
+/// Without `state_home` or `machine`, or when the folder, a file or its lock is unknown
 /// ([`statefile`]), that part is unknown.
 fn open_state(state_home: Option<std::path::PathBuf>, machine: Option<String>) -> State {
     let (Some(home), Some(machine)) = (state_home, machine) else {
@@ -2574,9 +2450,8 @@ fn open_state(state_home: Option<std::path::PathBuf>, machine: Option<String>) -
     State { marks, notes }
 }
 
-/// Where the marks and PIN notes go once the state folder is read at start ([`open_state`]);
-/// until then every profile counts as shared ([`Expected::marks_unknown`]), and the marks seen
-/// meanwhile wait to be written with the ones read.
+/// Until the state folder is read at start ([`open_state`]), every profile counts as shared
+/// ([`Expected::marks_unknown`]), and new marks wait to be written with the ones read.
 #[derive(Clone)]
 struct Kept {
     expected: Shared,
@@ -2594,8 +2469,8 @@ impl Kept {
         }
     }
 
-    /// Takes in the state read at start: known marks clear [`Expected::marks_unknown`], unknown
-    /// ones leave it set and write none. The notes to try ([`resume_at_start`]).
+    /// Unknown marks leave [`Expected::marks_unknown`] set and write none. Returns the notes to
+    /// try.
     fn apply(&self, state: State) -> Option<Resumable> {
         match state.marks {
             Some((file, marked)) => {
@@ -2615,9 +2490,8 @@ impl Kept {
         Some((file, noted))
     }
 
-    /// Reads the state with `read` on a thread of its own and takes it in ([`Kept::apply`]) when
-    /// it lands within `wait`; else the read, still running, to take in when it lands. The same
-    /// thread then sweeps the files' stray temp files ([`StateFile::sweep`]).
+    /// A read that runs past `wait` is returned, to take in when it lands. Its thread then sweeps
+    /// the files' stray temp files ([`StateFile::sweep`]).
     fn read(
         &self,
         read: impl FnOnce() -> State + Send + 'static,
@@ -2649,20 +2523,17 @@ impl Kept {
     }
 }
 
-/// How long a start waits for its first try at the noted PINs ([`resume_unproven`]) before it
-/// registers with NetworkManager, whose autoconnect could otherwise try a saved PIN first.
+/// The longest the agent puts off registering, so NetworkManager's autoconnect can't use a saved PIN
+/// before the first try at the noted ones.
 const RESUME_FIRST: Duration = Duration::from_secs(5);
 
-/// How long a start waits for its first read of the profiles shared with others
-/// ([`follow_shared`]) before it registers, so a save of one made this user's alone just before
-/// is still checked.
+/// The longest registering waits for the first read of the shared profiles, so a save of one made
+/// this user's alone just before the start is still checked.
 const SCAN_FIRST: Duration = Duration::from_secs(5);
 
-/// Makes the PINs of `notes` at `at` never saved ([`unproven`]), unless the card took them since,
-/// trying after each of `waits`: the agent stopped, or NetworkManager refused the change, before
-/// it landed. A note naming anything but card PINs of a profile only `user` may use is dropped
-/// untouched, as the agent notes no other. A try acts only while its note is the latest
-/// ([`unproven::hold`]). The notes still waiting after the last try.
+/// Makes the noted PINs never saved unless the card took them since: the agent stopped, or
+/// NetworkManager refused the change, before it landed. A note naming anything but card PINs of a
+/// profile only `user` may use is dropped untouched. Returns the notes still waiting.
 async fn resume_unproven(
     system: &zbus::Connection,
     at: &StateFile,
@@ -2741,8 +2612,7 @@ async fn resume_unproven(
     left
 }
 
-/// Tries the PINs `notes` noted in `at` once, then again over [`NEVER_SAVE_RETRY`], on a thread
-/// of their own ([`resume_unproven`]), waiting up to [`RESUME_FIRST`] for the first try.
+/// On a thread of their own, waiting up to [`RESUME_FIRST`] for the first try.
 fn resume_at_start(
     system: &zbus::Connection,
     at: StateFile,
@@ -2774,9 +2644,9 @@ fn resume_at_start(
 }
 
 impl Agent {
-    /// Waits until the writes of `uuid` queued before this call are done (a save that runs as a
-    /// first join starts holds the key the request asks for), at most a third of the time left
-    /// until `end`, so a box after it keeps the rest; false once `watch` ends.
+    /// A save that runs as a first join starts holds the key the request asks for. Waits at most a
+    /// third of the time left until `end`, so a box after it keeps the rest; false once `watch`
+    /// ends.
     async fn after_writes(&self, uuid: &str, watch: &Watch, end: Instant) -> bool {
         let mut turn = self.turns.take(uuid);
         let now = Instant::now();
@@ -2795,22 +2665,19 @@ impl Agent {
         futures_lite::future::or(done, ended).await
     }
 
-    /// Whether profile `s` is this user's alone ([`remember::owned_by`]).
     fn owns(&self, s: &dict::Settings) -> bool {
         (self.user.as_deref())
             .is_some_and(|me| remember::owned_by(s.list("connection", "permissions"), me))
     }
 
-    /// Whether the profile `s` at `path` counts as shared with another user now: it isn't this
-    /// user's alone, or NetworkManager, which sent `hdr`, hid it from this user before
-    /// ([`Expected::was_hidden`]).
+    /// Not this user's alone, or hidden from this user before by the NetworkManager that sent
+    /// `hdr`.
     fn shared_now(&self, s: &dict::Settings, hdr: &Header<'_>, path: &str) -> bool {
         let nm = hdr.sender().map(|n| n.as_str()).unwrap_or_default();
         !self.owns(s) || lock(&self.expected).was_hidden(nm, path)
     }
 
-    /// Whether another session's agent expects `uuid`: each is asked within [`ASK_OTHERS`], at
-    /// once.
+    /// All are asked at once, each within [`ASK_OTHERS`].
     async fn expected_elsewhere(&self, uuid: &str) -> bool {
         let Some((bus, own)) = &self.others else {
             return false;
@@ -2858,8 +2725,7 @@ impl Agent {
             .any(|y| y)
     }
 
-    /// Offers the balloon for `uuid` when the request refused for `refusal` gets one
-    /// ([`balloon::wanted`]).
+    /// Only when the refusal gets one ([`balloon::wanted`]).
     fn offer_balloon(
         &self,
         refusal: Refusal,
@@ -2882,7 +2748,6 @@ impl Agent {
     }
 }
 
-/// The balloon saying the box for `network` closed at the deadline.
 fn timed_out(network: &str, icon: &str, what: &str) {
     let text = tr!("netagent-timed-out", network = network, secret = what);
     let app = tr!("netagent-title");
@@ -2950,9 +2815,8 @@ impl Agent {
         self.owner.post(&hdr, &self.poster, None, Msg::Cancel(key))
     }
 
-    /// Makes the keyring follow the profile's flags, key by key ([`keyring::diff`]); a profile
-    /// seen shared with others ([`Expected::shared`]) keeps only the values Network Connections
-    /// said it typed ([`Expected::typed`]).
+    /// Follows the profile's flags key by key ([`keyring::diff`]); of a profile seen shared it
+    /// keeps only the values Network Connections said it typed.
     async fn save_secrets(
         &self,
         connection: Decoded,
@@ -3003,7 +2867,6 @@ impl Agent {
         out.map_err(Error::Failed)
     }
 
-    /// Deletes every keyring item of the profile.
     async fn delete_secrets(
         &self,
         connection: Decoded,
@@ -3023,7 +2886,7 @@ impl Agent {
     }
 }
 
-/// The profile a save or delete carries, which must name its uuid.
+/// Fails when the profile names no uuid.
 fn profile(connection: Decoded) -> Result<dict::Settings, Error> {
     let settings = connection
         .0
@@ -3034,8 +2897,8 @@ fn profile(connection: Decoded) -> Result<dict::Settings, Error> {
     }
 }
 
-/// Registers as `id`, within [`REGISTER`]. NetworkManager saying `id` is already registered
-/// counts as done: an earlier try it went on to take timed out here.
+/// `id` being registered already counts as done: an earlier try timed out here, but NetworkManager
+/// went on to take it.
 async fn register(manager: &zbus::Proxy<'_>, id: &str) -> zbus::Result<()> {
     let (flags, body) = (zbus::proxy::MethodFlags::empty(), (id, VPN_HINTS));
     let call = manager.call_with_flags::<_, _, ()>("RegisterWithCapabilities", flags, &body);
@@ -3053,16 +2916,13 @@ fn already_registered(e: &zbus::Error) -> bool {
         if name.as_str() == PERMISSION_DENIED && text.contains("already registered"))
 }
 
-/// The pause after a refused registration that followed a pause of `last`: 1 s, doubling up to
-/// a minute.
 fn backoff(last: Option<Duration>) -> Duration {
     last.map_or(Duration::from_secs(1), |d| (d * 2).min(BACKOFF_MAX))
 }
 
-/// Registers as `id` whenever NetworkManager's name has an owner, subscribed first so no restart
-/// is missed, and keeps `owner`; the first registration waits for `known`. Each change of owner
-/// posts [`Msg::CancelAll`]; a refusal is tried again after [`backoff`] until the owner changes.
-/// Returns when the bus closes, or at once when NetworkManager can't be followed.
+/// Subscribed first, so no restart is missed; the first registration waits for `known`. Each change
+/// of owner posts [`Msg::CancelAll`]. Returns when the bus closes, or at once when NetworkManager
+/// can't be followed.
 async fn keep_registered(
     conn: &zbus::Connection,
     id: &str,
@@ -3133,7 +2993,7 @@ async fn keep_registered(
     }
 }
 
-/// Drops the items `stream` has ready; whether there were any.
+/// Whether there were any.
 fn drop_queued<S: futures_util::Stream + Unpin>(stream: &mut S) -> bool {
     let mut any = false;
     while let Some(Some(_)) = futures_util::FutureExt::now_or_never(stream.next()) {
@@ -3142,9 +3002,9 @@ fn drop_queued<S: futures_util::Stream + Unpin>(stream: &mut S) -> bool {
     any
 }
 
-/// Takes the session's agent name `name` on `bus`; false when another agent outside a sandbox
-/// holds it. While a sandboxed program holds it, the agent waits in the name's queue and serves
-/// NetworkManager meanwhile: a caller of the name asks its owner outside a sandbox.
+/// False when another agent outside a sandbox holds the name. While a sandboxed program holds it,
+/// the agent waits in its queue and serves NetworkManager meanwhile: callers ask the owner outside
+/// a sandbox.
 fn take_name(bus: &zbus::Connection, name: &str) -> bool {
     let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
     let request = || reprisebus::wait(bus.request_name_with_flags(name, flags));
@@ -3163,7 +3023,6 @@ fn take_name(bus: &zbus::Connection, name: &str) -> bool {
     }
 }
 
-/// What [`take_name`] does about its name.
 #[derive(Debug, PartialEq)]
 enum Taken {
     Owned,
@@ -3176,9 +3035,8 @@ enum Taken {
 const TAKE_TRIES: u32 = 5;
 const TAKE_PAUSE: Duration = Duration::from_millis(50);
 
-/// Asks for `name` with `request` until it is owned or `host` finds its holder's queue: Exit for
-/// a holder outside a sandbox, else Queue. A failed `host` asks again after `pause`, since a
-/// sandboxed holder may let go between the two calls; only a confirmed host holder means Exit.
+/// `host` finds the holder's queue. When it fails it asks again, since a sandboxed holder may let
+/// go between the two calls; only a confirmed holder outside a sandbox means Exit.
 fn taking(
     name: &str,
     mut request: impl FnMut() -> zbus::Result<zbus::fdo::RequestNameReply>,
@@ -3210,14 +3068,10 @@ fn taking(
     Taken::Queue
 }
 
-/// The system bus connection the agent is served on, for [`unregister`].
 static SYSTEM: OnceLock<zbus::Connection> = OnceLock::new();
-/// The session bus connection holding the session's agent name.
 static SESSION: OnceLock<zbus::Connection> = OnceLock::new();
 
-/// Takes this session's agent name, serves the agent and its expectations, and on a thread of its
-/// own keeps it registered, follows the session and NetworkManager's active connections and shows
-/// the autoconnect balloons ([`balloon::run`]), posting [`Msg::Closed`] once the system bus
+/// Keeps the agent running on a thread of its own, which posts [`Msg::Closed`] once the system bus
 /// closes. None when there is no session to serve, another agent holds its name, or no system bus.
 pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let compositor = repriseapp::compositor_pid()
@@ -3338,9 +3192,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let (followed, shared) = (expected.clone(), expected.clone());
     let (known, first_read) = async_channel::bounded::<()>(1);
     let (scanned, first_scan) = async_channel::bounded::<()>(1);
-    // NetworkManager asks for an autoconnect's secrets as soon as an agent registers; a request
-    // that finds the session's state unknown gets no balloon, and a save of a profile not yet read
-    // isn't checked against its mark.
+    // NetworkManager asks for an autoconnect's secrets as soon as an agent registers: before the
+    // state is known it gets no balloon, and before the scan a save isn't checked against its mark.
     let known_or_late = async move {
         let late = async {
             async_io::Timer::after(STATE_WAIT).await;

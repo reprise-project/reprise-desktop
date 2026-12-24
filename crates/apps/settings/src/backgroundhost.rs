@@ -13,8 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 impl SettingsApp {
-    /// The monitors the Use for list offers: every connected one, labelled as the Display page
-    /// labels it, while two or more are connected.
+    /// Every connected one, while two or more are.
     pub(crate) fn bg_monitors(&self) -> Vec<backgroundpage::Monitor> {
         let heads = &self.display.connected;
         if heads.len() < 2 {
@@ -41,24 +40,19 @@ impl SettingsApp {
             .collect()
     }
 
-    /// What the Background page's Use for picks.
     fn bg_target(&self) -> backgroundpage::Target {
         let page = &self.sheet.pages[Page::Background.index()];
         backgroundpage::target(page, &self.want, &self.bg_monitors())
     }
 
-    /// The pending settings as the Background page shows them, for the desktop or monitor Use for
-    /// picks.
     pub(crate) fn bg(&self) -> Cow<'_, crate::model::Settings> {
         backgroundpage::view(&self.want, &self.bg_target())
     }
 
-    /// The pending settings as the Background page's monitor shows them.
     fn bg_preview(&self) -> Cow<'_, crate::model::Settings> {
         backgroundpage::preview(&self.want, &self.bg_target())
     }
 
-    /// Refill the Use for list and follow what it picks.
     pub(crate) fn follow_use_for(&mut self) {
         let monitors = self.bg_monitors();
         let page = &mut self.sheet.pages[Page::Background.index()];
@@ -73,8 +67,7 @@ impl SettingsApp {
             .collect()
     }
 
-    /// Make `picked` the pending wallpaper of the desktop or monitor Use for picks, or of all of
-    /// them: every connected monitor then shows it, giving up a picture of its own.
+    /// For all, every connected monitor gives up a picture of its own.
     fn set_wallpaper(&mut self, picked: String) {
         match self.bg_target() {
             Target::Desktop(n) => backgroundpage::set_for_desktop(&mut self.want, n, picked),
@@ -88,14 +81,12 @@ impl SettingsApp {
         }
     }
 
-    /// A pick for all monitors: every connected one takes it, giving up its own `key`.
     fn for_all_monitors(&mut self, key: OwnKey) {
         let names = self.connected_names();
         backgroundpage::clear_for_monitors(&mut self.want, &names, key);
     }
 
-    /// The Position combo moved: the monitor Use for picks takes it as its own, else it is the
-    /// position for all, which every connected monitor then takes.
+    /// The monitor Use for picks takes it as its own, else every connected monitor does.
     pub(crate) fn pick_position(&mut self) {
         let page = &self.sheet.pages[Page::Background.index()];
         let Some(value) = (page.combo_selected(backgroundpage::POSITION))
@@ -115,8 +106,6 @@ impl SettingsApp {
         }
     }
 
-    /// The wallpaper list's icons and the built-ins' thumbnails at the list's icon size, then the
-    /// list refilled with them.
     pub(crate) fn load_wallpaper_icons(&mut self, ctx: &mut Ctx) {
         let px = crate::menuhost::list_icon_px(ctx);
         self.wallpaper_icons = Some(crate::welcome::row_icons(&mut ctx.icons, px));
@@ -130,9 +119,8 @@ impl SettingsApp {
         self.draw_thumbs(ctx);
     }
 
-    /// Asks for the thumbnails of the user's pictures the Background list shows without a row
-    /// icon, through the shared thumbnail cache; asks for rows that left the view, or made while
-    /// the page is closed, are forgotten. Runs before each draw.
+    /// Through the shared thumbnail cache; asks for rows that left the view, or made while the page
+    /// is closed, are forgotten. Runs before each draw.
     pub(crate) fn ask_picture_thumbs(&mut self, ctx: &Ctx) {
         let (px, scale) = self.picture_icons_at;
         let shown = px != 0
@@ -174,8 +162,7 @@ impl SettingsApp {
         t.follow_thumbnailers();
     }
 
-    /// The pictures' thumbnails that arrived, made row icons and put on the list. Returns whether
-    /// any arrived.
+    /// Whether any arrived.
     pub(crate) fn take_picture_thumbs(&mut self) -> bool {
         let Some(t) = self.picture_thumbs.as_mut() else {
             return false;
@@ -199,9 +186,7 @@ impl SettingsApp {
         any
     }
 
-    /// The listed built-ins' thumbnails at the list's icon size, in the glass colour and mode
-    /// `want` draws in now; [`Self::thumbs_follow_mode`] draws them again when that mode turns or
-    /// the list gains a built-in.
+    /// In the glass colour and mode `want` draws in now; [`Self::thumbs_follow_mode`] redraws them.
     pub(crate) fn draw_thumbs(&mut self, ctx: &Ctx) {
         let (px, scale) = (crate::menuhost::list_icon_px(ctx), ctx.icons.scale());
         let glass = appearancepage::glass(&self.want);
@@ -215,9 +200,7 @@ impl SettingsApp {
         }));
     }
 
-    /// Draw the thumbnails again once `want`'s mode draws otherwise than they were drawn, as a
-    /// schedule does with no event, or the list shows a built-in they were not drawn for; runs
-    /// before each draw.
+    /// A schedule turns the mode with no event, so this runs before each draw.
     pub(crate) fn thumbs_follow_mode(&mut self, ctx: &Ctx) {
         let mode = appearancepage::glass(&self.want).mode;
         if self.thumbs_for.as_ref().is_some_and(|(m, drawn)| {
@@ -227,8 +210,7 @@ impl SettingsApp {
         }
     }
 
-    /// Refill the Background list from `wallpapers` with the pending one picked and scrolled into
-    /// view (once, when the scan lands).
+    /// The pending one is scrolled into view once, when the scan lands.
     pub(crate) fn fill_wallpapers(&mut self) {
         self.follow_use_for();
         let folders = self.slide_folders();
@@ -284,9 +266,7 @@ impl SettingsApp {
         backgroundpage::live_slide(&self.loaded, &self.want, self.slide_now.as_deref())
     }
 
-    /// The compositor's state file changed: reread the picture its slideshow shows on
-    /// [`SettingsApp::home`] and, when it moved, put it on the monitor. A read past its wait is
-    /// taken on a wake.
+    /// After the compositor's state file changed. A read past its wait is taken on a wake.
     pub(crate) fn follow_slide(&mut self) -> bool {
         let Some(path) = self.compositor_state.clone() else {
             return false;
@@ -298,7 +278,7 @@ impl SettingsApp {
         }
     }
 
-    /// Takes the slideshow's picture as [`SettingsApp::follow_slide`] read it; whether it moved.
+    /// Whether it moved.
     pub(crate) fn slide_read(&mut self, now: Option<PathBuf>) -> bool {
         if now == self.slide_now {
             return false;
@@ -309,7 +289,7 @@ impl SettingsApp {
         true
     }
 
-    /// List the pending slideshow folder on a thread unless it is listed, unchanged since, or being listed already.
+    /// On a thread, unless it is listed, unchanged since, or being listed already.
     fn list_slide_folder(&mut self) {
         let Some(folder) = wallpapers::expand(&self.want.slideshow) else {
             self.slides_touched.store(false, Ordering::Release);
@@ -357,7 +337,7 @@ impl SettingsApp {
         self.fill_wallpapers();
     }
 
-    /// A Background row was picked; the file the config already names keeps its spelling (`~/...`).
+    /// The file the config already names keeps its spelling (`~/...`).
     pub(crate) fn pick_wallpaper(&mut self) {
         let row = backgroundpage::selected(&self.sheet.pages[Page::Background.index()]);
         if backgroundpage::slideshow(&self.bg()) {
@@ -392,8 +372,8 @@ impl SettingsApp {
         );
     }
 
-    /// The file Use for's pick already shows was picked, in the config's spelling: every monitor
-    /// takes the one for all, and a monitor showing the shared one takes it as its own.
+    /// For a pick of the file already shown, which keeps the config's spelling: every monitor takes
+    /// the one for all, and a monitor showing the shared one takes it as its own.
     fn pick_shown(&mut self) {
         match self.bg_target() {
             Target::All => self.for_all_monitors(OwnKey::Wallpaper),
@@ -405,7 +385,7 @@ impl SettingsApp {
         }
     }
 
-    /// Browse... picked `path`: it joins the list if absent and becomes pending, keeping the config's spelling.
+    /// It joins the list if absent, keeping the config's spelling.
     pub(crate) fn browsed(&mut self, path: PathBuf) {
         // The dialog has just listed `path`, and the rows it is held to
         // are local folders the scan read, so the disk answers at once.
@@ -421,7 +401,6 @@ impl SettingsApp {
         self.show_monitor();
     }
 
-    /// Browse... picked the slideshow folder `path`.
     pub(crate) fn slide_folder(&mut self, path: PathBuf) {
         if wallpapers::expand(&self.want.slideshow).as_ref() != Some(&path) {
             self.want.slideshow = path.to_string_lossy().into_owned();
@@ -433,7 +412,7 @@ impl SettingsApp {
         self.show_monitor();
     }
 
-    /// Decode the pending wallpaper for the monitor unless shown or a decode is under way; that one's end calls this again. A slideshow folder is listed first.
+    /// One decode at a time: its end calls this again. A slideshow folder is listed first.
     pub(crate) fn want_preview(&mut self) {
         self.list_slide_folder();
         let want =
@@ -445,7 +424,8 @@ impl SettingsApp {
         ) else {
             return;
         };
-        // A built-in is drawn at the screen's shape, as large as a picture is decoded, so fine lines shrink smoothly.
+        // Drawn at the screen's shape, as large as a picture is decoded, so fine lines shrink
+        // smoothly.
         let rx = match backgroundpage::builtin(&want) {
             Some(b) => self.spawn(move || {
                 let (w, h) = backgroundpage::DECODE_MAX;

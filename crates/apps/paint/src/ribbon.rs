@@ -1,7 +1,5 @@
 //! The ribbon a look with ribbon art shows in place of the menu bar, the tool box and the colour
-//! box. Its commands are Paint's own: a menu row's command runs that row, greyed and ticked as the
-//! row is; a tool's picks the tool; Size and Fill list the tool box's options for the current
-//! tool; Color 1 and Color 2 pick which colour a swatch sets.
+//! box. A menu row's command runs that row, greyed and ticked as the row is.
 
 use super::*;
 use crate::doc::TOOLS;
@@ -27,7 +25,7 @@ const EFFECTS: u32 = 3007;
 
 const WELL_COLS: usize = 10;
 
-/// The Effects menu's rows, Image menu rows each.
+/// Image menu rows.
 const EFFECT_ROWS: [usize; 7] = [
     row::INVERT,
     row::GRAYSCALE,
@@ -57,7 +55,7 @@ const SELECT_ROWS: [Option<SelectRow>; 7] = [
     Some(SelectRow::Transparent),
 ];
 
-/// The theme icons the ribbon shows: its key, the names tried in turn, and its size.
+/// Key, the icon names tried in turn, and size.
 const THEMED: [(&str, &[&str], i32); 11] = [
     ("save", &["document-save"], 16),
     ("undo", &["edit-undo"], 16),
@@ -76,12 +74,11 @@ fn row_id(t: usize, r: usize) -> u32 {
     ROW + (t * 100 + r) as u32
 }
 
-/// Whether `theme`'s look draws the ribbon.
 pub(crate) fn shown(theme: &Theme) -> bool {
     (theme.look.style()).is_some_and(|st| st.has_parts(&[Part::RibbonBar]))
 }
 
-/// What [`Paint::sync_ribbon`] last built the ribbon from.
+/// The ribbon is rebuilt when these change.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RibbonInputs {
     scale: i32,
@@ -92,7 +89,6 @@ pub(crate) struct RibbonInputs {
     colors: (u32, u32, bool),
     wells: Vec<reprisekit::theme::Color>,
     rows: Vec<(bool, bool)>,
-    /// The File menu's recent files, whose rows the app menu copies.
     recent: Vec<std::path::PathBuf>,
 }
 
@@ -100,8 +96,8 @@ fn plain(label: &str) -> String {
     split_mnemonic(label).0
 }
 
-/// The ribbon's pictures: the theme icons at the icon cache's scale, asked for again while
-/// missing, and the clipboard glyphs at the scale last drawn.
+/// The theme icons at the icon cache's scale, asked for again while missing, and the clipboard
+/// glyphs at the scale last drawn.
 #[derive(Default)]
 pub(crate) struct Icons {
     scale: i32,
@@ -166,8 +162,7 @@ impl Paint {
             .tip(tip)
     }
 
-    /// A themed icon's command: large with its picture, or small and bare of it when the theme
-    /// has none.
+    /// Large with its picture, or small without one when the theme has none.
     fn themed(&self, cmd: Command, key: &str) -> Command {
         match self.ribbon_icons.get(key) {
             Some(pic) => cmd.icon(Icon::Picture(pic)),
@@ -187,7 +182,7 @@ impl Paint {
         .tip(tip)
     }
 
-    /// The current tool's option names for the Size or Fill menu, the picked one checked.
+    /// For the Size or Fill menu, the picked one checked.
     fn option_rows(&self, ctx: &Ctx, which: fn(&Options) -> bool) -> Vec<MenuItem> {
         if !which(&options_of(self.tool)) {
             return Vec::new();
@@ -220,7 +215,6 @@ impl Paint {
         (items, rows)
     }
 
-    /// What the ribbon's commands are built from, at scale `s`.
     fn ribbon_inputs(&self, s: i32) -> RibbonInputs {
         RibbonInputs {
             scale: s,
@@ -242,8 +236,7 @@ impl Paint {
         }
     }
 
-    /// The ribbon's commands as Paint now stands, at scale `s` or the last drawn one; rebuilt
-    /// only when what they show changed.
+    /// At scale `s` or the last drawn one; rebuilds only when what the ribbon shows changed.
     pub(crate) fn sync_ribbon(&mut self, ctx: &Ctx, s: Option<i32>) {
         let s = s
             .or(self.ribbon_seen.as_ref().map(|k| k.scale))
@@ -700,8 +693,7 @@ impl Paint {
         }
     }
 
-    /// The pointer while the ribbon shows: a reply when the ribbon took it, and whether its
-    /// highlight moved when it did not.
+    /// A reply when the ribbon took it, and whether its highlight moved when it did not.
     pub(crate) fn ribbon_pointer(&mut self, p: PointerInput, ctx: &Ctx) -> (Option<Reply>, bool) {
         let Some(r) = self.lay(ctx).ribbon else {
             return (None, false);
@@ -776,8 +768,8 @@ impl Paint {
         }
     }
 
-    /// A key while the ribbon shows: F10, Ctrl+F1 and Alt+letter reach it always, the rest but the
-    /// window's Ctrl shortcuts while it holds the keyboard. `None` leaves the key to the window.
+    /// F10, Ctrl+F1 and Alt+letter reach the ribbon always, the rest but the window's Ctrl
+    /// shortcuts while it holds the keyboard. None leaves the key to the window.
     pub(crate) fn ribbon_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let l = self.lay(ctx);
         let rl = self.ribbon_layout(l.ribbon?, ctx);

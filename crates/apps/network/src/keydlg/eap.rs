@@ -1,11 +1,7 @@
-//! The login an 802.1X ("WPA Enterprise") network asks for: the EAP method, its certificates and
-//! the user's credentials, laid out on one page with the rows a method does not use greyed.
-//! Remember off greys and empties the password row: the secret agent asks for the password at
-//! each connect, so the first connect asks it there too. TLS keeps its key password row, empty
-//! for a key that has none; one typed with Remember off is asked at each connect the same way.
-//! A saved profile whose flags leave the method's secret to a running reprise-netagent greys its
-//! row too, and the intro says it is asked for as the network connects, as the profile keeps no
-//! value typed here.
+//! The login an 802.1X ("WPA Enterprise") network asks for. Remember off greys and empties the
+//! password row, as the secret agent asks at each connect, the first included. TLS keeps its key
+//! password row, empty for a key that has none. A saved profile that leaves the method's secret to
+//! a running reprise-netagent greys its row too, as it keeps no value typed here.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -32,12 +28,12 @@ const FIELD_H: i32 = 20;
 const BROWSE_W: i32 = BUTTON_W;
 const PATH_W: i32 = FIELD_W - BUTTON_GAP - BROWSE_W;
 const BROWSE_X: i32 = CLIENT.0 - MARGIN - BROWSE_W;
-/// The most [`lay`] narrows the form by; past it the view scrolls across too.
+/// Past it the view scrolls across too.
 const NARROW_MAX: i32 = 60;
 const LABEL_DY: i32 = 4;
 const PITCH: i32 = 28;
 
-/// The intro's room above the first row, for a long SSID or the note that the agent asks.
+/// For a long SSID, or the note that the agent asks.
 const INTRO_LINES: i32 = 3;
 const METHOD_Y: i32 = 60;
 const ANON_Y: i32 = METHOD_Y + PITCH;
@@ -60,7 +56,7 @@ const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// The path fields, each with its Browse... button `<id>_browse`.
+/// Each has a Browse... button `<id>_browse`.
 pub const PATHS: [&str; 3] = ["ca", "cert", "pkey"];
 const SECRETS: [&str; 2] = ["password", "pkey_pw"];
 
@@ -75,21 +71,18 @@ pub enum Outcome {
 }
 
 pub struct EapDialog {
-    /// The radio it was raised for, which its login dials on.
     pub device: String,
     pub ssid: Ssid,
     pub ap: String,
     /// The network is in no scan: its profile probes for it by name.
     pub hidden: bool,
     pub form: Form,
-    /// The rows scroll in a window held shorter than [`CLIENT`] at the text size, Connect and
-    /// Cancel staying in its bottom-right corner.
+    /// Scrolls the rows in a window held shorter than [`CLIENT`]; Connect and Cancel stay put.
     pub fit: FormScroll,
-    /// The intro, warning or status lines changed since the last fit, which wraps them: the host
-    /// fits the form again.
+    /// The intro, warning or status lines changed: the host fits the form again, which wraps them.
     pub refit: bool,
-    /// The status line was just written, the same words again included: the host scrolls it into
-    /// view ([`EapDialog::show_status`]).
+    /// The status line was just written: the host scrolls it into view
+    /// ([`EapDialog::show_status`]).
     pub said: bool,
     /// The secrets the saved profile leaves to the agent.
     agent: AgentLogin,
@@ -182,9 +175,8 @@ impl EapDialog {
         d
     }
 
-    /// The login for a network whose saved profile isn't this user's alone (`shared`): its flags
-    /// are every user's, so Remember stays greyed, checked as the profile keeps the secret
-    /// (`remembered`).
+    /// A profile that isn't this user's alone (`shared`) has every user's flags, so Remember stays
+    /// greyed, checked as the profile keeps the secret (`remembered`).
     pub fn shared(mut self, shared: bool, remembered: bool) -> EapDialog {
         self.shared = shared;
         if shared {
@@ -194,13 +186,12 @@ impl EapDialog {
         self
     }
 
-    /// The login for a saved profile that leaves `agent`'s secrets to the agent.
     pub fn asked_by_agent(mut self, agent: AgentLogin) -> EapDialog {
         self.set_asked(agent);
         self
     }
 
-    /// Takes the secrets the agent asks for now; a row that greys loses what was typed in it.
+    /// A row that greys loses what was typed in it.
     pub fn set_asked(&mut self, agent: AgentLogin) {
         let notes = self.notes();
         let greys = [
@@ -218,7 +209,7 @@ impl EapDialog {
         self.noted(notes);
     }
 
-    /// Whether the agent asks for the chosen method's secret.
+    /// For the chosen method's secret.
     fn agent_asks(&self) -> bool {
         match self.method() {
             Eap::Tls => self.agent.key_password,
@@ -237,7 +228,6 @@ impl EapDialog {
         out
     }
 
-    /// What the intro, warning and status lines say.
     fn notes(&self) -> [Vec<String>; 3] {
         ["intro", "warning", "status"].map(|id| match self.form.item(id).map(|it| &it.control) {
             Some(Control::Lines(lines)) => lines.clone(),
@@ -245,14 +235,14 @@ impl EapDialog {
         })
     }
 
-    /// Marks what changed in the lines since they said `before` ([`EapDialog::notes`]).
+    /// `before` is an earlier [`EapDialog::notes`].
     fn noted(&mut self, before: [Vec<String>; 3]) {
         let now = self.notes();
         self.refit |= now != before;
         self.said |= now[2] != before[2] && !now[2].is_empty();
     }
 
-    /// Scrolls the status line into view while the form scrolls. True when the form moved.
+    /// True when the form moved.
     pub fn show_status(&mut self) -> bool {
         let Some(r) = self.form.item("status").map(|it| self.form.flowed(it)) else {
             return false;
@@ -318,13 +308,11 @@ impl EapDialog {
         self.method().inner().get(i).copied().unwrap_or_default()
     }
 
-    /// The path in field `id`, if one was typed or picked.
     pub fn path_of(&self, id: &str) -> Option<PathBuf> {
         let t = self.form.edit_text(id);
         (!t.is_empty()).then(|| PathBuf::from(t))
     }
 
-    /// Put `path` in path field `id`, as Browse... does.
     pub fn set_path(&mut self, id: &str, path: &Path) {
         let notes = self.notes();
         if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control) {
@@ -334,8 +322,7 @@ impl EapDialog {
         self.noted(notes);
     }
 
-    /// The method's own inner methods in the Inner authentication list, keeping the pick when
-    /// the new method offers it too; then the rows it greys.
+    /// The inner method picked stays when the new method offers it too.
     fn sync_method(&mut self) {
         let was = self
             .form
@@ -353,8 +340,6 @@ impl EapDialog {
         self.sync();
     }
 
-    /// Grey what the method and the CA check boxes leave unused, and the Connect button until
-    /// the login is complete.
     fn sync(&mut self) {
         let tls = self.method() == Eap::Tls;
         let no_ca = self.form.checked("no_ca") == Some(true);
@@ -409,15 +394,12 @@ impl EapDialog {
         }
     }
 
-    /// Whether Remember this password is checked; off, the join saves the secret NOT_SAVED.
     pub fn remembered(&self) -> bool {
         self.form.checked("remember") == Some(true)
     }
 
-    /// What the form says, once it says enough to log in: a username, a CA (file or system)
-    /// with the server's domain or no CA on purpose, and a password (PEAP, TTLS, unless
-    /// Remember is off) or a certificate and key (TLS). Paths must be absolute, as
-    /// NetworkManager keeps them.
+    /// None until the form says enough to log in: the server's domain with a CA, or no CA on
+    /// purpose. Paths must be absolute, as NetworkManager keeps them.
     pub fn login(&self) -> Option<Enterprise> {
         let eap = self.method();
         let identity = self.form.edit_text("user");
@@ -488,9 +470,8 @@ impl EapDialog {
     }
 }
 
-/// Whether `domain` has two labels or more and is not a country's public suffix such as
-/// `co.uk`: NetworkManager suffix-matches it against the server certificate, so a bare `com`
-/// would accept any server the CA certified under it.
+/// NetworkManager suffix-matches the domain against the server certificate, so a bare `com` or a
+/// public suffix such as `co.uk` would accept any server the CA certified under it.
 fn full_domain(domain: &str) -> bool {
     const SECOND_LEVEL: [&str; 10] = [
         "ac", "co", "com", "edu", "go", "gov", "ne", "net", "or", "org",
@@ -508,15 +489,13 @@ fn full_domain(domain: &str) -> bool {
     }
 }
 
-// Wipes both password fields however the dialog closes.
 impl Drop for EapDialog {
     fn drop(&mut self) {
         self.wipe();
     }
 }
 
-/// The intro, with a sentence saying the password (`Some(false)`) or the private key password
-/// (`Some(true)`) is asked for as the network connects.
+/// `asked_key` says the key password (true) or the password is asked for while connecting.
 fn intro_lines(ssid: &str, asked_key: Option<bool>) -> Vec<String> {
     let mut text = tr!("eap-intro", ssid = ssid);
     if let Some(key) = asked_key {
@@ -526,8 +505,7 @@ fn intro_lines(ssid: &str, asked_key: Option<bool>) -> Vec<String> {
     reprisekit::text::wrap_chars(&text, TEXT_COLS)
 }
 
-/// Lays the form out `room.0` wide, as far as [`NARROW_MAX`] under [`CLIENT`]: the notes and
-/// fields narrow and the Browse..., Connect and Cancel buttons move left by as much.
+/// At most [`NARROW_MAX`] under [`CLIENT`]: the fields narrow and the buttons move left.
 fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     let narrow = (CLIENT.0 - room.0).clamp(0, NARROW_MAX);
     for it in &mut form.items {
@@ -551,7 +529,7 @@ fn field_r(y: i32, w: i32) -> Rect {
     Rect::new(FIELD_X, y, w, FIELD_H)
 }
 
-/// The Browse... button `id` for the file field `field` names (a `browse-name` selector).
+/// `field` is a `browse-name` selector.
 fn browse(id: &'static str, field: &str, y: i32) -> Item {
     Item::button_at(id, BROWSE_X, y - 2, BROWSE_W, &tr!("eap-browse"), true)
         .named(tr!("browse-name", field = field))
@@ -630,7 +608,6 @@ mod tests {
         lines.join(" ")
     }
 
-    /// The dialog fits its text under every interface and text size, with each warning shown.
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

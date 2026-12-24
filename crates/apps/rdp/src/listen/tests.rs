@@ -1,5 +1,3 @@
-//! Tests of the accept loop.
-
 use super::*;
 use crate::auth::{self, PasswordCheck, PasswordLogins, Throttle};
 use crate::intake::{Admission, TcpIntake};
@@ -45,7 +43,6 @@ impl Leave for () {
     async fn left(&self, _: End) {}
 }
 
-/// A console whose runs of viewers are in lock mode.
 fn lock_mode_console() -> crate::console::Console {
     crate::console::tests::configured(repriseconf::remote::LaptopScreen::Lock, false).0
 }
@@ -205,7 +202,6 @@ where
     }
 }
 
-/// Two clients connected to `s` and listed, and the addresses they connect from.
 async fn two_listed(s: &mut Running) -> [(TcpStream, String); 2] {
     let mut connected = Vec::new();
     for _ in 0..2 {
@@ -272,14 +268,12 @@ async fn listening_at(status: &mut watch::Receiver<Status>, want: &str) {
     assert!(waited, "listening {now:?}, not {want}");
 }
 
-/// Ask for TLS on `c` and return whether the server confirmed it.
 async fn confirmed(c: &mut TcpStream) -> bool {
     c.write_all(&connection_request(SSL)).await.unwrap();
     let mut buf = [0u8; 19];
     c.read_exact(&mut buf).await.is_ok() && buf[5] == 0xD0
 }
 
-/// Bytes read until the server closes `c`.
 async fn until_closed(c: &mut TcpStream) -> usize {
     let mut buf = Vec::new();
     match c.read_to_end(&mut buf).await {
@@ -608,7 +602,6 @@ async fn with_replace_a_lone_login_never_shown_leaves_the_session_as_it_was() {
         .await;
 }
 
-/// A connection to `addr` from `ip`, one of the 127/8 addresses.
 async fn connect_from(ip: [u8; 4], addr: SocketAddr) -> TcpStream {
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.bind(SocketAddr::from((ip, 0))).unwrap();
@@ -825,7 +818,6 @@ pub(crate) fn times_logged(line: &str) -> usize {
     LINES.lock().unwrap().iter().filter(|l| *l == line).count()
 }
 
-/// The status's last refusal: its address and why.
 fn last_refused(s: &Running) -> Option<(String, Refusal)> {
     let status = s.status.borrow();
     let refused = status.last_refused.as_ref()?;
@@ -1765,7 +1757,6 @@ fn front_acceptor() -> ironrdp_acceptor::Acceptor {
     ironrdp_acceptor::Acceptor::new(SecurityProtocol::SSL, desktop, vec![], None)
 }
 
-/// `sequence` stepped on `input`, and what it wrote.
 fn stepped(sequence: &mut dyn ironrdp_connector::Sequence, input: &[u8]) -> Vec<u8> {
     let mut buf = ironrdp_core::WriteBuf::new();
     let written = sequence.step(input, None, &mut buf).unwrap();
@@ -1857,7 +1848,6 @@ struct HandedOverSession {
     layout: crate::client::ClientLayout,
 }
 
-/// The client `make` builds for its peer, handed over as alice and connected.
 async fn handed_over_session(
     make: impl FnOnce(SocketAddr) -> ironrdp_connector::ClientConnector,
 ) -> HandedOverSession {
@@ -2081,7 +2071,6 @@ impl ironrdp_dvc::DvcProcessor for EchoChannel {
 
 impl ironrdp_dvc::DvcClientProcessor for EchoChannel {}
 
-/// The id of the client's open ECHO channel.
 fn echo_channel(result: &ironrdp_connector::ConnectionResult) -> Option<u32> {
     let drdynvc = result
         .static_channels
@@ -2191,7 +2180,6 @@ async fn a_dynamic_channel_message_over_1_mib_closes_its_channel_and_not_the_ses
         .await;
 }
 
-/// Arrivals the test sends.
 struct Sent(mpsc::UnboundedReceiver<Arrival>);
 
 impl Intake for Sent {
@@ -2381,7 +2369,6 @@ async fn a_stopping_server_drops_its_intake_at_once() {
         .await;
 }
 
-/// The TLS 1.3 traffic secrets a connection logs.
 #[derive(Debug, Default)]
 struct TrafficLog(Mutex<Vec<(String, Vec<u8>)>>);
 
@@ -2462,7 +2449,6 @@ async fn front(listener: TcpListener) -> Arrival {
     handed_over(tcp, peer, steps, state)
 }
 
-/// Accepts any server certificate.
 #[derive(Debug)]
 struct AnyCertificate;
 
@@ -2510,7 +2496,6 @@ impl tokio_rustls::rustls::client::danger::ServerCertVerifier for AnyCertificate
     }
 }
 
-/// `client` connected to `addr` over TLS.
 async fn connect_over_tls(client: &mut ironrdp_connector::ClientConnector, addr: SocketAddr) {
     use tokio_rustls::rustls::ClientConfig;
     use tokio_rustls::rustls::crypto::aws_lc_rs;

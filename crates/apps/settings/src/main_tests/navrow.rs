@@ -243,9 +243,7 @@ fn tab_from_a_link_the_list_rests_on_reaches_the_startup_list() {
     assert_eq!(a.sheet.resting_link(), None, "the page shows again");
 }
 
-/// Under the row a query opens the first page it finds; Back from there returns to the page
-/// before it, however many pages the typing went through. A match on the open page pushes
-/// nothing, and an emptied query starts the next search afresh.
+/// Back from there returns to the page before it, however many pages the typing went through.
 #[test]
 fn a_query_opens_the_best_page_it_finds() {
     let mut a = app("nav-found");
@@ -289,8 +287,6 @@ fn a_query_opens_the_best_page_it_finds() {
     }
 }
 
-/// A page the query names, or one holding the control a keyword names, opens before an earlier
-/// page that only lists the word as a keyword.
 #[test]
 fn a_query_opens_the_page_it_names_before_an_earlier_keyword_match() {
     let mut a = app("nav-found-best");
@@ -314,8 +310,6 @@ fn a_query_opens_the_page_it_names_before_an_earlier_keyword_match() {
     }
 }
 
-/// Under the row a query that stops matching while typed opens the page the search began on
-/// again, so no partial match is left showing.
 #[test]
 fn a_query_that_matches_nothing_returns_to_the_page_it_began_on() {
     let mut a = app("nav-found-none");
@@ -340,7 +334,6 @@ fn a_query_that_matches_nothing_returns_to_the_page_it_began_on() {
     );
 }
 
-/// Under Blue the search filters the list and leaves the open page.
 #[test]
 fn without_the_row_a_query_opens_nothing() {
     let mut a = app("nav-found-blue");
@@ -364,8 +357,7 @@ fn a_page_handed_over_by_a_second_start_goes_into_the_history() {
     assert_eq!(registry::open(&a.sheet), Page::Sound);
 }
 
-/// Under Glass light and dark at scale 1 and 2, the first page of each heading at the smallest
-/// window, the row across its top naming the page.
+/// At the smallest window.
 #[test]
 fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
     use reprisekit::glass::{Mode, Settings};

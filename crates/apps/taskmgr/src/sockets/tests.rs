@@ -120,7 +120,6 @@ fn an_fd_link_names_its_socket_inode() {
     assert_eq!(socket_inode(b"/dev/null"), None);
 }
 
-/// A `/proc` with each process's fd links.
 fn proc_root(procs: &[(i32, Option<&[u64]>)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for &(pid, socks) in procs {
@@ -145,7 +144,6 @@ fn set_fds(proc_dir: &Path, socks: &[u64]) {
 
 const UID: u32 = 1000;
 
-/// Sockets of our own uid.
 fn own(inodes: &[u64]) -> Vec<(u64, u32)> {
     inodes.iter().map(|&i| (i, UID)).collect()
 }

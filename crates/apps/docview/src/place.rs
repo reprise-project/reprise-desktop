@@ -1,8 +1,6 @@
-//! Where each document was left, in `$XDG_STATE_HOME/reprise/docview.toml`: the page and zoom of
-//! the [`KEPT`] documents closed last, the latest first. A document is known by its canonical
-//! path and its size, so one whose size changed since opens at its first page. Nothing is kept
-//! with `[privacy] recent_files` off, nor for a file in the temporary folder, and Clear Recent
-//! Items empties the file.
+//! Where the [`KEPT`] documents closed last were left, in `$XDG_STATE_HOME/reprise/docview.toml`.
+//! One whose size changed since opens at its first page. Nothing is kept with `[privacy]
+//! recent_files` off or for a file in the temporary folder.
 
 use std::path::{Path, PathBuf};
 
@@ -10,20 +8,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::view::Zoom;
 
-/// How many documents' places the file keeps.
 pub(crate) const KEPT: usize = 100;
 
 /// The place a document opens at when none is kept: its first page, fitted to the width.
 pub(crate) const START: (usize, Zoom) = (0, Zoom::Width);
 
-/// A document as the file knows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Key {
     path: String,
     size: u64,
 }
 
-/// The file the places are kept in, and what keeps a document out of it.
 #[derive(Debug)]
 pub(crate) struct Store {
     pub(crate) file: PathBuf,
@@ -49,7 +44,6 @@ struct Places {
 }
 
 impl Store {
-    /// The session's store: `$XDG_STATE_HOME/reprise/docview.toml`.
     pub(crate) fn session() -> Store {
         let temp = std::env::temp_dir();
         Store {
@@ -59,8 +53,7 @@ impl Store {
         }
     }
 
-    /// The document at `path`, `size` bytes long; None when it is not kept: recent files are
-    /// off, or its path does not resolve, lies in the temporary folder or is not UTF-8.
+    /// None when the document's place is not kept.
     pub(crate) fn key(&self, path: &Path, size: u64) -> Option<Key> {
         if !(self.recent)() {
             return None;
@@ -75,7 +68,6 @@ impl Store {
         })
     }
 
-    /// The page and zoom kept for `key`.
     pub(crate) fn find(&self, key: &Key) -> Option<(usize, Zoom)> {
         let places: Places = repriseconf::statefile::load(&self.file);
         let p = (places.doc.into_iter()).find(|p| p.path == key.path && p.size == key.size)?;
@@ -86,14 +78,13 @@ impl Store {
         Some((p.page as usize, zoom))
     }
 
-    /// Whether the file holds a place of `key`'s path.
     fn holds(&self, key: &Key) -> bool {
         let places: Places = repriseconf::statefile::load(&self.file);
         places.doc.iter().any(|p| p.path == key.path)
     }
 
-    /// Keeps `page` and `zoom` as `key`'s place, first, in place of any older place of its path;
-    /// at [`START`] its place goes, so documents only glanced at push out none.
+    /// The place goes first in the file; at [`START`] it is removed instead, so documents only
+    /// glanced at push out none.
     pub(crate) fn keep(&self, key: &Key, page: usize, zoom: Zoom) {
         let start = (page, zoom) == START;
         if !(self.recent)() || start && !self.holds(key) {
@@ -124,7 +115,6 @@ impl Store {
 pub(crate) mod tests {
     use super::*;
 
-    /// A store in `dir` with recent files on, its temporary folder `dir/tmp`.
     pub(crate) fn store(dir: &Path) -> Store {
         Store {
             file: dir.join("reprise").join("docview.toml"),

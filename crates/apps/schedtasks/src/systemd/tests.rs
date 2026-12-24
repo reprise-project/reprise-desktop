@@ -7,14 +7,13 @@ use zbus::fdo;
 const S: u64 = 1_000_000;
 const HOME: &str = "/home/u/.config/systemd/user";
 
-/// What one fake unit reports.
 #[derive(Clone, Default)]
 struct Spec {
     load: &'static str,
     active: &'static str,
     file: &'static str,
     description: &'static str,
-    /// A timer's unit; None for a service.
+    /// None for a service.
     runs: Option<&'static str>,
     calendar: Vec<(String, String, u64)>,
     monotonic: Vec<(String, u64, u64)>,
@@ -345,12 +344,10 @@ fn units() -> Vec<(&'static str, Spec)> {
     ]
 }
 
-/// A bus with the fake manager on it, a connection to it and the manager's call log.
 async fn manager(bus: &testbus::Bus) -> (Connection, Connection, Calls) {
     manager_with(bus, Vec::new()).await
 }
 
-/// [`manager`] with `more` units loaded besides [`units`].
 async fn manager_with(
     bus: &testbus::Bus,
     more: Vec<(&'static str, Spec)>,
@@ -772,7 +769,6 @@ fn a_name_another_task_has_by_now_is_refused_before_anything_is_written() {
     });
 }
 
-/// Every name in `dir` and its `timers.target.wants`.
 fn left(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = walk(dir)
         .chain(walk(&dir.join("timers.target.wants")))
@@ -1040,10 +1036,8 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
 
 const TIMER_NAME: &str = "reprise-task-back-up.timer";
 
-/// Where a manager stops answering or refuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Break {
-    /// It answers all.
     None,
     /// It never answers its call of this place, which it has carried out (`true`) or not.
     Silent(usize, bool),
@@ -1073,7 +1067,6 @@ struct Held {
     runs: u32,
     at: Break,
     calls: Vec<String>,
-    /// Told of a call left unanswered.
     silent: async_channel::Sender<()>,
 }
 
@@ -1227,7 +1220,6 @@ impl HeldTimer {
 /// A task's schedule and whether it makes up missed runs.
 type Timing = (units::Schedule, bool);
 
-/// A started timer of a task with timing `was` in a manager that breaks `at` a call.
 struct Trial {
     held: Shared,
     was: NewTask,
@@ -1290,7 +1282,7 @@ impl Trial {
         }
     }
 
-    /// Edits the task's timing to `to`; None when the edit died at a call left unanswered.
+    /// None when the edit died at a call left unanswered.
     async fn edit(&self, to: Timing) -> Option<Result<Edited, String>> {
         let folders = own(&self.dir);
         let task = self.edited(to);
@@ -1308,14 +1300,12 @@ impl Trial {
         }
     }
 
-    /// The program runs again, on a manager that answers.
     async fn run_again(&self) {
         lock(&self.held).at = Break::None;
         free_held(&self.conn, &own(&self.dir)).await;
     }
 
-    /// The timer runs by the files, which hold the task as it was or with timing `to`; it ran at
-    /// no edit, and nothing of the hold is left.
+    /// It runs by the files, ran at no edit, and nothing of the hold is left.
     fn check(&self, to: Timing, what: &str) {
         let held = lock(&self.held);
         let holds = units::read(&self.dir, TIMER_NAME).unwrap();
@@ -1336,7 +1326,6 @@ impl Trial {
     }
 }
 
-/// Each kind of change to a started timer's schedule and to what it does about missed runs.
 fn changes_of_timing() -> [(Timing, Timing); 12] {
     use units::Schedule;
     let once = |date| Schedule::Once { date, at: (9, 0) };

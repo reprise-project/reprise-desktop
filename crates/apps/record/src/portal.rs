@@ -18,11 +18,10 @@ const CURSOR_EMBEDDED: u32 = 2;
 /// How long a request may go unanswered: no dialog is expected, so a silent portal is stuck.
 const ANSWER: Duration = Duration::from_secs(30);
 
-/// A started session; dropping it closes the session.
+/// Dropping it closes the session.
 pub struct Cast {
     conn: Connection,
     session: OwnedObjectPath,
-    /// The screens cast, in the portal's order.
     pub screens: Vec<Screen>,
 }
 
@@ -63,14 +62,12 @@ impl Cast {
         Ok(cast)
     }
 
-    /// The screen showing output `name`.
     pub fn screen(&self, name: &str) -> Option<&Screen> {
         self.screens
             .iter()
             .find(|s| s.output.as_deref() == Some(name))
     }
 
-    /// A PipeWire connection that reaches the session's nodes.
     pub fn pipewire(&self) -> Result<OwnedFd, String> {
         let reply = zbus::block_on(self.conn.call_method(
             Some(PORTAL),
@@ -120,9 +117,8 @@ struct StreamProps {
     mapping_id: Option<String>,
 }
 
-/// Calls ScreenCast's `method` with the body `body` builds around the request's options, and
-/// waits up to [`ANSWER`] for the portal's Response: the results, or the method and what went
-/// wrong.
+/// Calls ScreenCast's `method` with the body `body` builds around the request's options, and waits
+/// up to [`ANSWER`] for the portal's Response.
 fn request<B, R>(
     conn: &Connection,
     method: &str,

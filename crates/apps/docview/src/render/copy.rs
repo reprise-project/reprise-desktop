@@ -1,8 +1,7 @@
-//! Pages copied into a print job as form objects, with everything they draw from, so the job's
-//! PDF keeps their text and drawing as they are. A form holds only the page's own content, so a
-//! page with an annotation that shows (an appearance, not hidden) is left for the job to draw.
-//! hayro-write drops `/OC` from what it copies, so a document with optional content copies no
-//! page: its hidden layers would print.
+//! Pages copied into a print job as form objects, so its PDF keeps their text and drawing. A form
+//! holds only the page's own content: a page with an annotation that shows is left for the job to
+//! draw. hayro-write drops `/OC` from what it copies, so a document with optional content copies
+//! no page: its hidden layers would print.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -20,9 +19,7 @@ use crate::proto::MAX_COPY;
 /// An annotation's Hidden and NoView flags.
 const UNSHOWN: u32 = 1 << 1 | 1 << 5;
 
-/// Pages `pages` of `pdf`, the first `count` of which the viewer has, copied with their objects
-/// numbered from `first` in the order they sit. A page past `count` or with an annotation that
-/// shows gets no form, and no page does in a document with optional content.
+/// The viewer has the first `count` pages. Objects are numbered from `first` as they sit.
 pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Copied, String> {
     if pages.len() > count {
         return Err(format!("{} pages asked of {count}", pages.len()));
@@ -87,9 +84,8 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
     })
 }
 
-/// Whether `pdf`'s catalog has optional content. The catalog is read here because hayro's own
-/// flag is set only when the file has a trailer, and a repaired file without one still draws
-/// with its layers.
+/// hayro's own flag is set only when the file has a trailer, and a repaired file without one still
+/// draws with its layers.
 fn layered(pdf: &Pdf) -> bool {
     let xref = pdf.xref();
     xref.has_optional_content_groups()
@@ -106,8 +102,7 @@ fn annotated(page: &Page<'_>) -> bool {
         .any(|a| a.contains_key(AP) && a.get::<u32>(F).unwrap_or(0) & UNSHOWN == 0)
 }
 
-/// Where each object of `chunk`, numbered from `first`, starts in it, read off the
-/// cross-reference table pdf-writer writes for a document of it.
+/// Where each object starts, read off the cross-reference table pdf-writer writes for `chunk`.
 fn offsets(chunk: &Chunk, first: usize) -> Option<Vec<usize>> {
     let n = chunk.refs().len();
     let mut doc = pdf_writer::Pdf::new();

@@ -387,8 +387,7 @@ fn a_side_list_never_fires_the_pages_access_keys() {
     }
 }
 
-/// Privacy's permission list sits mid-form, after its check: the field and the list hand the
-/// keyboard over as on the other pages, but opening the page never gives it to the list.
+/// The list sits mid-form, so opening the page never gives it the keyboard.
 #[test]
 fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
     let mut a = app("search-location-list");
@@ -452,7 +451,7 @@ fn send(a: &mut SettingsApp, ctx: &mut Ctx, ev: PointerInput) {
     a.event(MAIN, Event::Pointer(ev), ctx);
 }
 
-/// A left press at (`x`, `y`), then a motion and the release at `to`, or where it pressed.
+/// Released at `to`, or where it pressed.
 fn left_drag(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32), to: Option<(i32, i32)>) {
     let (button, mods) = (BTN_LEFT, Mods::default());
     let time = 0;

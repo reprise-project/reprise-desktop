@@ -1,6 +1,4 @@
-//! The Window Rules page: `[[window_rules]]` in file order, each row a rule's program and title with
-//! what it sets dimmed after them, and Add..., Edit..., Remove, Move Up and Move Down beside the
-//! list. The list takes the page's extra height.
+//! The Window Rules page: `[[window_rules]]` in file order.
 
 use crate::model::Label;
 use crate::pages::{Area, X};
@@ -18,12 +16,11 @@ pub const REMOVE: &str = "wr_remove";
 pub const UP: &str = "wr_up";
 pub const DOWN: &str = "wr_down";
 
-/// The list's rows at [`Area::MIN`].
 pub const ROWS: usize = 19;
 const BUTTON_STEP: i32 = BUTTON_H + 4;
 const LIST_Y: i32 = 78;
 
-/// `[[window_rules]]` `state` values and the State combo's rows for them; "" leaves the key out.
+/// "" leaves the key out.
 pub const STATES: &[(&str, Label)] = &[
     ("", || tr!("rulespage-as-it-opens")),
     ("normal", || tr!("rulespage-normal")),
@@ -85,7 +82,6 @@ pub fn page(a: Area) -> Form {
     Form::new(items)
 }
 
-/// A row's text: the program, and the title when the rule matches one.
 pub fn shown(r: &Rule) -> String {
     let app = match r.app_id.trim() {
         "" => &tr!("rulespage-no-app-id"),
@@ -97,8 +93,7 @@ pub fn shown(r: &Rule) -> String {
     }
 }
 
-/// How Screen and the list name `output`: a connector as it is, a monitor id
-/// (`displays::monitor_ids`) as its make and model with the serial in brackets.
+/// A monitor id (`displays::monitor_ids`) reads as its make and model with the serial in brackets.
 pub fn screen(output: &str) -> String {
     let mut parts = output.split('|');
     let (Some(make), Some(model), Some(serial)) = (parts.next(), parts.next(), parts.next()) else {
@@ -121,7 +116,7 @@ pub fn screen(output: &str) -> String {
     }
 }
 
-/// What the rule sets, as the row's dimmed detail.
+/// Shown dimmed after the row's text.
 pub fn sets(r: &Rule) -> String {
     let on = |v: Option<bool>, yes: &str, no: &str| v.map(|v| if v { yes } else { no }.to_string());
     let parts: Vec<String> = [
@@ -164,7 +159,6 @@ pub fn sets(r: &Rule) -> String {
     }
 }
 
-/// The picked row.
 pub fn picked(form: &Form) -> Option<usize> {
     match form.item(LIST).map(|i| &i.control) {
         Some(Control::ListBox { list, .. }) => list.selected,
@@ -172,8 +166,8 @@ pub fn picked(form: &Form) -> Option<usize> {
     }
 }
 
-/// Show `rules` with row `pick` (else the pick as it was) picked and in view, and grey the buttons
-/// with nothing to act on; a greyed button the keyboard was on hands it to the list.
+/// Picks row `pick`, else the row picked before. A greyed button that had the keyboard hands it to
+/// the list.
 pub fn fill(form: &mut Form, rules: &[Rule], pick: Option<usize>) {
     let n = rules.len();
     if let Some(Control::ListBox { list, icons }) = form.item_mut(LIST).map(|i| &mut i.control) {
@@ -204,7 +198,7 @@ pub fn fill(form: &mut Form, rules: &[Rule], pick: Option<usize>) {
     }
 }
 
-/// Remove the picked rule; the pick moves to the one that took its place. False with nothing picked.
+/// The pick moves to the rule that took its place. False with nothing picked.
 pub fn remove(form: &mut Form, rules: &mut Vec<Rule>) -> bool {
     let Some(i) = picked(form).filter(|&i| i < rules.len()) else {
         return false;
@@ -214,7 +208,7 @@ pub fn remove(form: &mut Form, rules: &mut Vec<Rule>) -> bool {
     true
 }
 
-/// Move the picked rule `by` rows, the pick with it; false at the list's end.
+/// False at the list's end.
 pub fn shift(form: &mut Form, rules: &mut [Rule], by: isize) -> bool {
     let Some(i) = picked(form).filter(|&i| i < rules.len()) else {
         return false;

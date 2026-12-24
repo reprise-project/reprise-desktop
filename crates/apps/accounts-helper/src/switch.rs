@@ -1,12 +1,8 @@
-//! Switching an account off for a while and on again.
+//! Off is a locked password and an expiry in the past. The expiry keeps every log on out, by key,
+//! fingerprint or automatic log on too: PAM's account step refuses it, and sshd without PAM checks
+//! it itself. The lock is what AccountsService tells ordinary programs.
 //!
-//! Off is a locked password and an expiry in the past. The expiry is what keeps every log on out:
-//! PAM's account step refuses it whatever let the person in, a key, a fingerprint or an automatic
-//! log on, and sshd checks it itself where it runs without PAM. The lock is what AccountsService
-//! tells ordinary programs.
-//!
-//! An account made without a password looks switched off for the same reason: its lock has no
-//! password behind it. Only a new password switches it on.
+//! An account made without a password looks switched off too: only a new password switches it on.
 
 use std::ffi::OsString;
 use std::io;
@@ -15,16 +11,13 @@ use crate::add::{Run, plain_hash, set_password};
 use crate::plain_login;
 use crate::remote::{Account, Group, takes};
 
-/// The first argument of a [`Switch`] run.
 pub const SWITCH: &str = "--switch";
 
 const USERMOD: &str = "/usr/sbin/usermod";
 
-/// The groups whose members administer the computer; which of them count is the distribution's
-/// choice.
+/// Which of them administer the computer is the distribution's choice.
 pub const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 
-/// Switches the account `login` on or off.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Switch {
     pub login: String,
@@ -51,7 +44,6 @@ impl Turn {
     }
 }
 
-/// Why a [`Switch`] did not do what it says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failed {
     /// There is no password to switch the account on with. Nothing was changed.
@@ -75,7 +67,6 @@ impl From<String> for Failed {
     }
 }
 
-/// An account's shadow entry, as far as it decides who can log on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shadow {
     pub locked: bool,
@@ -100,8 +91,7 @@ impl Shadow {
     }
 }
 
-/// Whether an account that expires on the day `expires`, if any, takes nobody any more on the day
-/// `today`, both since 1970.
+/// Both in days since 1970.
 pub fn expired(expires: Option<i64>, today: i64) -> bool {
     expires.is_some_and(|day| day <= today)
 }
@@ -112,7 +102,6 @@ pub fn today() -> i64 {
     now.map_or(0, |d| (d.as_secs() / 86400) as i64)
 }
 
-/// Where a run looks accounts up, who asked, and what carries its change out.
 pub struct System<'a> {
     pub account: &'a dyn Fn(&str) -> io::Result<Option<Account>>,
     pub group: &'a dyn Fn(&str) -> io::Result<Option<Group>>,
@@ -122,7 +111,6 @@ pub struct System<'a> {
     pub run: &'a Run<'a>,
     /// The uid pkexec ran the helper for.
     pub caller: Option<u32>,
-    /// Today, in days since 1970.
     pub today: i64,
 }
 
@@ -149,7 +137,6 @@ impl Switch {
         ]
     }
 
-    /// The change `args` (the command line after the switch) gives, else why it is refused.
     pub(crate) fn parse(args: &[OsString]) -> Result<Switch, String> {
         let [login, to] = args else {
             return Err(crate::usage());
@@ -166,9 +153,8 @@ impl Switch {
         }
     }
 
-    /// Makes the change, a new password being the one `hash` hashes, and reads it back. Refuses to
-    /// switch off the caller, or the last person of an administrators' group who can still log on,
-    /// and to give a new password to an account that is not switched off.
+    /// Refuses to switch off the caller or the last administrator who can still log on, and to give
+    /// a new password to an account that is not switched off. Reads the change back.
     pub fn run(&self, hash: &str, sys: &System) -> Result<(), Failed> {
         let login = self.login.as_str();
         let found = (sys.account)(login).map_err(|e| format!("login {login}: {}", why(&e)))?;
@@ -263,7 +249,6 @@ fn why(e: &io::Error) -> String {
     crate::why(e)
 }
 
-/// The people of `/etc/passwd` whose primary group is `gid`.
 fn primary(gid: u32) -> io::Result<Vec<String>> {
     let passwd = std::fs::read_to_string("/etc/passwd")?;
     let gid = gid.to_string();
@@ -275,7 +260,6 @@ fn primary(gid: u32) -> io::Result<Vec<String>> {
     Ok(passwd.lines().filter_map(of).collect())
 }
 
-/// The shadow entry of `login`; None when there is none.
 pub fn shadow(login: &str) -> io::Result<Option<Shadow>> {
     let name = crate::c_name(login.as_ref())?;
     crate::remote::look_up(
@@ -342,9 +326,8 @@ mod tests {
         }
     }
 
-    /// Runs `c` for the caller 1000 where mia (1001), leo (1002) and ida (1003) have the entries
-    /// `shadow`, `wheel` lists the administrators and `works` has the programs make their changes.
-    /// A new password's hash is [`HASH`].
+    /// The caller is 1000; mia (1001), leo (1002) and ida (1003) have the entries `shadow`, `wheel`
+    /// lists the administrators, and `works` lets the programs make their changes.
     fn run(
         c: &Switch,
         shadow: &[(&str, Shadow)],

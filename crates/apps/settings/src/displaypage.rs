@@ -1,5 +1,5 @@
-//! The Display page: the outputs the compositor lists (`repriseapp::heads`), where each is placed,
-//! the one the page shows, and what is picked for it against what it runs and the file says.
+//! The Display page: where each output is placed, the one shown, and what is picked for it against
+//! what it runs and the file says.
 
 use std::path::PathBuf;
 
@@ -22,15 +22,12 @@ use crate::model::Label;
 use repriseconf::projection::{self, Home, Projection, Screen};
 use reprisekit::tr;
 
-/// How many rows the Scale combo has: 100% to 400% in quarter steps, the scales `[[outputs]] scale`
-/// takes.
+/// 100% to 400% in quarter steps, the scales `[[outputs]] scale` takes.
 pub const SCALE_ROWS: usize = 13;
 
-/// The smallest desktop, in logical pixels, a scale leaves without a warning: the size Reprise's
-/// windows and dialogs are laid out to fit.
+/// In logical pixels, the smallest a scale leaves without a warning: windows and dialogs fit it.
 const MIN_DESKTOP: (i32, i32) = (800, 600);
 
-/// How many rows the Color profile combo's list shows before it scrolls.
 const PROFILE_ROWS: usize = 12;
 
 /// A mirrored transform in force shows as a fifth row, so the combo tells the truth; picking any
@@ -45,7 +42,6 @@ const ORIENTATIONS: [(Label, Transform); 4] = [
     (|| tr!("displaypage-portrait-flipped"), Transform::Rotate270),
 ];
 
-/// The Variable refresh rate combo's rows.
 pub const VRR_ROWS: [(Label, VrrPolicy); 3] = [
     (|| tr!("displaypage-off"), VrrPolicy::Off),
     (|| tr!("displaypage-on"), VrrPolicy::On),
@@ -55,7 +51,6 @@ pub const VRR_ROWS: [(Label, VrrPolicy); 3] = [
     ),
 ];
 
-/// What the page has picked for its output.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pick {
     pub mode: Option<HeadMode>,
@@ -64,8 +59,7 @@ pub struct Pick {
     pub vrr: VrrPolicy,
 }
 
-/// An output's VRR policy from what it runs and what the file says: the compositor reports only
-/// whether VRR runs now, so "fullscreen" comes from the file.
+/// The compositor reports only whether VRR runs now, so "fullscreen" comes from the file.
 fn vrr_of(runs: AdaptiveSync, saved: VrrPolicy) -> VrrPolicy {
     match (runs, saved) {
         (AdaptiveSync::Unsupported, _) => VrrPolicy::Off,
@@ -75,30 +69,26 @@ fn vrr_of(runs: AdaptiveSync, saved: VrrPolicy) -> VrrPolicy {
     }
 }
 
-/// What OK or Apply asks of the outputs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Changes {
-    /// Each output whose VRR pick moved, with its new policy.
     pub vrr: Vec<(String, VrrPolicy)>,
-    /// One configuration: each output's mode, transform and scale that moved and, when the
-    /// arrangement moved, every output's place.
+    /// Each output's mode, transform and scale that moved and, when the arrangement moved, its
+    /// place.
     pub set: HeadSet,
     /// What the outputs in `set` run now, which a No or a timeout puts back.
     pub back: HeadSet,
-    /// The output picked as the primary one, when that moved.
     pub primary: Option<String>,
-    /// Each output whose colour profile pick moved, with the new one (None: no profile).
+    /// None: no profile.
     pub profiles: Vec<(String, Option<PathBuf>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Display {
-    /// Every head the compositor lists, off ones too, in its order: the displays the "Multiple
-    /// displays" combo numbers.
+    /// Off ones too, in the compositor's order, by which "Multiple displays" numbers them.
     connected: Vec<Head>,
     heads: Vec<Head>,
     monitor: usize,
-    /// One per head: what the page has picked for it, kept while another output is shown.
+    /// One per head, kept while another output is shown.
     picks: Vec<Pick>,
     places: Vec<(i32, i32)>,
     primary_saved: Option<String>,
@@ -107,26 +97,23 @@ pub struct Display {
     primary: Option<String>,
     /// The "Multiple displays" row picked, while it differs from what the displays show.
     projection: Option<Projection>,
-    /// Each connected display's home by name, which Extend puts it back to (`projection::homes`).
+    /// By name: where Extend puts each connected display back (`projection::homes`).
     pub homes: Vec<(String, Home)>,
-    /// Whether the compositor has saved layouts in `displays.toml`, which Forget drops.
+    /// In `displays.toml`, which Forget drops.
     pub layouts_saved: bool,
-    /// Whether iio-sensor-proxy reports an accelerometer; None until read.
+    /// From iio-sensor-proxy; None until read.
     pub sensor: Option<bool>,
-    /// The display profiles found, the Color profile combo's rows after None.
+    /// The Color profile combo's rows after None.
     profiles: Vec<reprisefs::icc::Listed>,
-    /// `[[outputs]] icc_profile` as the file has it, by output.
+    /// `[[outputs]] icc_profile` as the file has it.
     profiles_saved: Vec<(String, PathBuf)>,
-    /// The saved profiles whose file the listing found gone.
     profiles_gone: Vec<PathBuf>,
-    /// Profile picks not yet written, by output.
     profile_picks: Vec<(String, Option<PathBuf>)>,
     /// `adaptive_sync` as the file has it.
     vrr_saved: SavedVrr,
 }
 
-/// A mode's size as the layout sees it under `transform` and `scale`: turned a quarter swaps the
-/// sides, and the scale divides them.
+/// A quarter turn swaps the sides and `scale` divides them.
 pub fn logical_size(mode: Option<HeadMode>, transform: Transform, scale: f64) -> (i32, i32) {
     let Some(m) = mode else {
         return (0, 0);
@@ -152,8 +139,8 @@ impl Display {
         d
     }
 
-    /// The compositor's new list. A picked arrangement stays while the outputs keep their places and
-    /// sizes; an output's unapplied picks stay while it runs what it ran.
+    /// A picked arrangement stays while the outputs keep their places and sizes; an output's picks
+    /// stay while it runs what it ran.
     pub fn set_heads(&mut self, heads: Vec<Head>) {
         let was = self.head().cloned();
         let old_layout = self.layout_of_heads();
@@ -196,8 +183,7 @@ impl Display {
             .collect()
     }
 
-    /// The primary the session runs (`outputwrite::session_primary`); a pick not yet applied
-    /// stays.
+    /// The session's (`outputwrite::session_primary`); a pick not yet applied stays.
     pub fn set_primary_saved(&mut self, name: Option<String>) {
         if self.primary == self.primary_saved {
             self.primary = name.clone();
@@ -205,18 +191,16 @@ impl Display {
         self.primary_saved = name;
     }
 
-    /// Whether a primary was taken from the session.
     pub fn holds_primary(&self) -> bool {
         self.primary_saved.is_some()
     }
 
-    /// The picked primary was written.
     pub fn primary_saved(&mut self) {
         self.primary_before = std::mem::replace(&mut self.primary_saved, self.primary.clone());
     }
 
-    /// The picked primary failed to write: the page goes back to the one saved before it, unless
-    /// another was picked since.
+    /// The page goes back to the one saved before the failed write, unless another was picked
+    /// since.
     pub fn primary_unsaved(&mut self) {
         let failed = std::mem::replace(&mut self.primary_saved, self.primary_before.take());
         if self.primary == failed {
@@ -224,18 +208,15 @@ impl Display {
         }
     }
 
-    /// The listing: the profiles `found`, and the saved ones whose file is `gone`.
     pub fn set_profiles(&mut self, found: Vec<reprisefs::icc::Listed>, gone: Vec<PathBuf>) {
         self.profiles = found;
         self.profiles_gone = gone;
     }
 
-    /// Every saved profile's file, for the listing to look for.
     pub fn saved_profile_files(&self) -> Vec<PathBuf> {
         self.profiles_saved.iter().map(|(_, p)| p.clone()).collect()
     }
 
-    /// The `[[outputs]] icc_profile` entries the file has.
     pub fn set_profiles_saved(&mut self, saved: Vec<(String, PathBuf)>) {
         self.profiles_saved = saved;
     }
@@ -246,13 +227,13 @@ impl Display {
             .map(|(_, p)| p)
     }
 
-    /// Output `name`'s saved profile when the list lacks it: the combo's row past the list.
+    /// Saved but not in the list: the combo's row past it.
     fn profile_unlisted(&self, name: &str) -> Option<&PathBuf> {
         self.profile_saved(name)
             .filter(|p| !self.profiles.iter().any(|l| l.path == **p))
     }
 
-    /// Output `name`'s profile as picked, else as the file has it.
+    /// As picked, else as the file has it.
     pub fn profile_of(&self, name: &str) -> Option<&PathBuf> {
         match self.profile_picks.iter().find(|(n, _)| n == name) {
             Some((_, p)) => p.as_ref(),
@@ -260,7 +241,6 @@ impl Display {
         }
     }
 
-    /// The picked profiles were written.
     pub fn profiles_written(&mut self) {
         for (name, p) in std::mem::take(&mut self.profile_picks) {
             self.profiles_saved.retain(|(n, _)| *n != name);
@@ -270,8 +250,8 @@ impl Display {
         }
     }
 
-    /// The Color profile combo's rows (None, then each profile found, then the shown output's
-    /// saved one when it is not among them, by file name) and the picked one's row.
+    /// The combo's rows and the picked one's. The shown output's saved profile comes last, by file
+    /// name, when it is not among those found.
     pub fn profile_rows(&self) -> (Vec<String>, usize) {
         let mut rows = vec![tr!("displaypage-none")];
         rows.extend(self.profiles.iter().map(|l| l.name.clone()));
@@ -297,7 +277,7 @@ impl Display {
         (rows, at)
     }
 
-    /// Combo row `row` for the shown output: 0 is no profile, the row past the list its saved one.
+    /// 0 is no profile, the row past the list its saved one.
     pub fn pick_profile(&mut self, row: usize) {
         let Some(name) = self.head().map(|h| h.name.clone()) else {
             return;
@@ -318,9 +298,8 @@ impl Display {
         }
     }
 
-    /// The index of the primary output among those listed: the one picked, else the first, as the
-    /// compositor falls back. None while the picked one is off: the output standing in for it is
-    /// not the lasting primary, which a pick can make it.
+    /// The one picked, else the first, as the compositor falls back. None while the picked one is
+    /// off: its stand-in is not the lasting primary, which a pick can make it.
     pub fn primary_index(&self) -> Option<usize> {
         let Some(p) = self.primary.as_deref() else {
             return Some(0);
@@ -329,15 +308,13 @@ impl Display {
             .or_else(|| (!self.connected.iter().any(|h| h.name == p)).then_some(0))
     }
 
-    /// Make the shown output the primary one.
     pub fn make_primary(&mut self) {
         if let Some(h) = self.head() {
             self.primary = Some(h.name.clone());
         }
     }
 
-    /// The tiles of the arrangement well: each output at its picked place, the shown one at the
-    /// size its picks give it.
+    /// Each output at its picked place, the shown one at the size its picks give it.
     pub fn tiles(&self) -> Vec<Tile> {
         self.heads
             .iter()
@@ -357,7 +334,6 @@ impl Display {
             .collect()
     }
 
-    /// The well moved: take its places and its picked tile.
     pub fn set_arrangement(&mut self, a: &Arrange) {
         if a.tiles.len() == self.heads.len() {
             self.places = a.tiles.iter().map(|t| t.pos).collect();
@@ -365,9 +341,9 @@ impl Display {
         self.pick_monitor(a.selected);
     }
 
-    /// A pick parted or overlapped the arrangement `before` it: the others close up around the
-    /// shown output on their old sides ([`arrange::resize`]). Outputs that already overlapped
-    /// (mirrored by hand) are left as they are.
+    /// After a pick parted or overlapped the outputs, the others close up around the shown one on
+    /// their old sides ([`arrange::resize`]). Outputs that already overlapped (mirrored by hand)
+    /// stay.
     fn resettle(&mut self, before: &[Tile]) {
         let mut tiles = self.tiles();
         if arrange::whole(before) && !arrange::whole(&tiles) {
@@ -393,20 +369,19 @@ impl Display {
         self.heads.iter().map(|h| h.name.clone()).collect()
     }
 
-    /// Every connected display's name, off ones too: Identify numbers them by their place here.
+    /// Off ones too: Identify numbers them by their place here.
     pub fn connected_names(&self) -> Vec<String> {
         self.connected.iter().map(|h| h.name.clone()).collect()
     }
 
-    /// Output `name`'s number: its place among the connected displays, as the "Multiple displays"
-    /// rows and the display switcher count, so it stays while another display is off.
+    /// As the "Multiple displays" rows and the display switcher count, off displays too, so it
+    /// stays while another display is off.
     pub fn number(&self, name: &str) -> u32 {
         (self.connected.iter())
             .position(|h| h.name == name)
             .map_or(0, |i| i as u32 + 1)
     }
 
-    /// Output `name`'s label: its [`Display::number`] and its name among the connected displays.
     pub fn label(&self, name: &str) -> String {
         let at = self.connected.iter().position(|h| h.name == name);
         let names = head_names(&self.connected);
@@ -434,7 +409,6 @@ impl Display {
         self.picks.get_mut(self.monitor)
     }
 
-    /// Whether the picks differ from what the outputs run and the file says.
     pub fn dirty(&self) -> bool {
         self.heads
             .iter()
@@ -446,13 +420,12 @@ impl Display {
             || !self.profile_picks.is_empty()
     }
 
-    /// Whether the output runs a mode outside its list. No mode change is offered then: a No or a
-    /// timeout could not put that mode back.
+    /// It runs a mode outside its list. No mode change is offered then: a No or a timeout could not
+    /// put that mode back.
     pub fn mode_locked(&self) -> bool {
         self.head().is_some_and(|h| h.current_mode().is_none())
     }
 
-    /// The picks back to what the outputs run and the file says.
     pub fn reset(&mut self) {
         self.projection = None;
         self.picks = self.heads.iter().map(|h| self.running(h)).collect();
@@ -461,7 +434,6 @@ impl Display {
         self.profile_picks.clear();
     }
 
-    /// What `h` runs, as the page shows it.
     pub fn running(&self, h: &Head) -> Pick {
         Pick {
             mode: h.current_mode(),
@@ -475,12 +447,10 @@ impl Display {
         self.vrr_saved = saved;
     }
 
-    /// Output `name`'s `adaptive_sync` was written as `p`.
     pub fn vrr_written(&mut self, name: &str, p: VrrPolicy) {
         self.vrr_saved.set(name, p);
     }
 
-    /// Output `name`'s VRR pick back to what it runs.
     pub fn reset_vrr(&mut self, name: &str) {
         let Some(i) = self.heads.iter().position(|h| h.name == name) else {
             return;
@@ -491,8 +461,7 @@ impl Display {
         }
     }
 
-    /// What Apply asks for: every output's picks that differ from what it runs. A mode is never
-    /// asked of an output that runs one outside its list ([`Display::mode_locked`]).
+    /// Never a mode of an output that runs one outside its list ([`Display::mode_locked`]).
     pub fn changes(&self) -> Option<Changes> {
         let mut vrr = Vec::new();
         let mut set: HeadSet = Vec::new();
@@ -585,14 +554,13 @@ impl Display {
             .collect()
     }
 
-    /// What the displays show now; None with fewer than two connected.
+    /// None with fewer than two connected.
     fn showing(&self) -> Option<Projection> {
         (self.connected.len() >= 2).then(|| projection::current(&self.screens()))
     }
 
-    /// The "Multiple displays" combo's rows and the picked one's; None with fewer than two
-    /// displays connected. A third display shown alone is a fifth row, so the combo tells the
-    /// truth.
+    /// The rows and the picked one's; None with fewer than two displays. A third display shown
+    /// alone is a fifth row, so the combo tells the truth.
     fn projection_choices(&self) -> Option<(Vec<Projection>, usize)> {
         let now = self.showing()?;
         let mut rows = Projection::ALL.to_vec();
@@ -611,8 +579,7 @@ impl Display {
         Some((rows.iter().map(|p| p.row()).collect(), sel))
     }
 
-    /// Pick row `row` of the "Multiple displays" combo; picking what the displays show drops the
-    /// pick.
+    /// Picking what the displays show drops the pick.
     pub fn pick_projection(&mut self, row: usize) {
         let Some(p) = self
             .projection_choices()
@@ -623,8 +590,7 @@ impl Display {
         self.projection = (self.showing() != Some(p)).then_some(p);
     }
 
-    /// What Apply asks of every connected display for the picked "Multiple displays" row: on or
-    /// off, its mode, place and scale. It replaces the other picks but the primary and VRR.
+    /// For every connected display. It replaces the other picks but the primary and VRR.
     fn projection_set(&self) -> Option<HeadSet> {
         let p = self.projection?;
         let plan = projection::plan(&self.screens(), self.primary.as_deref(), p)?;
@@ -644,8 +610,7 @@ impl Display {
         )
     }
 
-    /// Show output `i` with its own picks; every output's picks, the arrangement and the primary
-    /// pick stay until Apply or Cancel.
+    /// Every output's picks, the arrangement and the primary pick stay until Apply or Cancel.
     pub fn pick_monitor(&mut self, i: usize) {
         if i < self.heads.len() {
             self.monitor = i;
@@ -658,7 +623,7 @@ impl Display {
         m
     }
 
-    /// The distinct sizes, in the trackbar's order.
+    /// Distinct, in the trackbar's order.
     pub fn resolutions(&self) -> Vec<(i32, i32)> {
         let mut out: Vec<(i32, i32)> = Vec::new();
         for m in self.modes() {
@@ -669,7 +634,6 @@ impl Display {
         out
     }
 
-    /// The trackbar tick of the picked size.
     pub fn resolution_index(&self) -> usize {
         let Some(m) = self.pick().and_then(|p| p.mode) else {
             return 0;
@@ -680,7 +644,7 @@ impl Display {
             .unwrap_or(0)
     }
 
-    /// Tick `r`: the mode of that size whose refresh is nearest the picked one's.
+    /// The mode of tick `r`'s size whose refresh is nearest the picked one's.
     pub fn pick_resolution(&mut self, r: usize) {
         if self.mode_locked() {
             return;
@@ -704,7 +668,7 @@ impl Display {
         self.resettle(&before);
     }
 
-    /// The modes at the picked size, the Refresh combo's rows, and the picked one's row.
+    /// The modes at the picked size, and the picked one's row.
     pub fn refresh_rows(&self) -> (Vec<HeadMode>, usize) {
         let Some(cur) = self.pick().and_then(|p| p.mode) else {
             return (Vec::new(), 0);
@@ -729,7 +693,6 @@ impl Display {
         self.resettle(&before);
     }
 
-    /// The Orientation combo's rows and the picked one's.
     pub fn orientation_rows(&self) -> (Vec<(String, Transform)>, usize) {
         let t = self.pick().map_or(Transform::Normal, |p| p.transform);
         let mut rows: Vec<(String, Transform)> =
@@ -759,7 +722,7 @@ impl Display {
         self.resettle(&before);
     }
 
-    /// Pick a VRR policy; an output without VRR keeps it off.
+    /// An output without VRR keeps it off.
     pub fn set_vrr(&mut self, vrr: VrrPolicy) {
         let can = self
             .head()
@@ -782,7 +745,7 @@ impl Display {
     }
 }
 
-/// Modes the way the trackbar walks them: by area, then width, then refresh, each once.
+/// By area, then width, then refresh, each once.
 pub fn sort_modes(modes: &mut Vec<HeadMode>) {
     modes.sort_by_key(|m| {
         (
@@ -794,18 +757,15 @@ pub fn sort_modes(modes: &mut Vec<HeadMode>) {
     modes.dedup_by(|a, b| a.same(b));
 }
 
-/// The Scale combo's row for an output scale.
 pub fn scale_row(scale: f64) -> usize {
     ((scale.clamp(1.0, 4.0) - 1.0) * 4.0).round() as usize
 }
 
-/// The output scale the Scale combo's row `i` stands for.
 pub fn row_scale(i: usize) -> f64 {
     1.0 + i.min(SCALE_ROWS - 1) as f64 * 0.25
 }
 
-/// A Scale row: "200% (960 x 540)", the desktop `pick`'s mode leaves at `scale`; the percentage
-/// alone while no mode is picked.
+/// "200% (960 x 540)", the desktop `pick`'s mode leaves; the percentage alone without a mode.
 fn scale_label(pick: Pick, scale: f64) -> String {
     let percent = (scale * 100.0).round();
     match logical_size(pick.mode, pick.transform, scale) {
@@ -819,7 +779,7 @@ fn scale_label(pick: Pick, scale: f64) -> String {
     }
 }
 
-/// The note a scale leaving a desktop smaller than [`MIN_DESKTOP`] shows under the page's notes.
+/// For a scale that leaves a desktop smaller than [`MIN_DESKTOP`].
 fn scale_warning(pick: Pick) -> Option<String> {
     let (w, h) = logical_size(pick.mode, pick.transform, pick.scale);
     let small = w > 0 && h > 0 && (w < MIN_DESKTOP.0 || h < MIN_DESKTOP.1);
@@ -834,8 +794,7 @@ fn scale_warning(pick: Pick) -> Option<String> {
     })
 }
 
-/// "1. DELL U2412M": the output's number in the well, then its name ([`head_names`]). Plain
-/// text: a Label escapes it ([`escape_mnemonic`]).
+/// "1. DELL U2412M". Plain text: a Label escapes it ([`escape_mnemonic`]).
 pub fn head_label(number: usize, name: &str) -> String {
     tr!(
         "displaypage-head-name",
@@ -844,13 +803,13 @@ pub fn head_label(number: usize, name: &str) -> String {
     )
 }
 
-/// Each of `heads`' names as every list of screens shows it, the window menu's too.
+/// As every list of screens shows them, the window menu's too.
 pub fn head_names(heads: &[Head]) -> Vec<String> {
     let monitors: Vec<_> = heads.iter().map(monitor).collect();
     repriseconf::displays::names(&monitors)
 }
 
-/// The bytes at the end of `name`, `h`'s entry in [`head_names`], that tell it from other heads.
+/// The bytes at the end of `name`, from [`head_names`], that tell it from other heads.
 pub fn head_telling_end(h: &Head, name: &str) -> usize {
     repriseconf::displays::telling_end(&monitor(h), name)
 }
@@ -864,7 +823,7 @@ fn monitor(h: &Head) -> repriseconf::displays::Monitor<'_> {
     }
 }
 
-/// A Refresh row: "60 Hertz", "59.94 Hertz"; "Default" when the mode has no rate.
+/// "60 Hertz", "59.94 Hertz"; "Default" when the mode has no rate.
 pub fn refresh_label(m: &HeadMode) -> String {
     if m.refresh_mhz > 0 {
         tr!("displaypage-hertz", hz = f64::from(m.refresh_mhz) / 1000.0)
@@ -891,22 +850,18 @@ pub const PROFILE: &str = "icc_profile";
 pub const TEXT_SIZE_NOTE: &str = "text_size_note";
 
 const X: i32 = crate::pages::X;
-/// The left column's width and the right column's left edge at [`Area::MIN`]; a wider page
-/// gives each column half its extra width, so the resolution slider grows with it.
+/// The left column's width and the right's left edge at [`Area::MIN`]; they share extra width.
 const LW: i32 = 173;
 const RX: i32 = 203;
-/// The arrangement well across the top of the page: it takes the page's extra width, past the
-/// rows' widest column too, and its extra height.
+/// Takes the page's extra width, past the rows' widest column too, and its extra height.
 pub fn well(a: Area) -> Rect {
     Rect::new(X, 44, a.w + a.room, 98 + a.dh)
 }
-/// How far the mode controls sit below where they would without the well at [`Area::MIN`]: the
-/// well, then the Identify row.
+/// How far the well and the Identify row push the mode controls down at [`Area::MIN`].
 const DY: i32 = 100;
 /// The lines a note under the text size link wraps to: one in Tahoma, two in a wider face.
 const NOTE_LINES: i32 = 2;
 
-/// A drop-list combo of `rows`, `selected` picked, greyed unless `enabled`.
 fn combo(
     id: &'static str,
     (x, y, w): (i32, i32, i32),
@@ -920,9 +875,6 @@ fn combo(
     Item::new(id, Rect::new(x, y, w, COMBO_H), Control::Combo(c))
 }
 
-/// The page for `d` in `a`, in the client's coordinates: the arrangement well, Identify and the
-/// primary check box, the shown output's name, its mode controls, then a note naming Text size and
-/// a note under it: a warning of a small desktop, else the missing sensor.
 pub fn page(d: &Display, a: Area) -> Form {
     let (Some(head), Some(pick)) = (d.head(), d.pick()) else {
         return Form::new(vec![Item::label_at(
@@ -1133,7 +1085,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     Form::new(items)
 }
 
-/// Read control `id` of the Display page `form` into `d`; false when `id` is not one of the page's.
+/// False when `id` is not one of the page's.
 pub fn read(d: &mut Display, form: &Form, id: &str) -> bool {
     match id {
         ARRANGE => match form.item(ARRANGE).map(|it| &it.control) {
@@ -1177,7 +1129,6 @@ fn rebuild(sheet: &mut PropSheet, i: usize, d: &Display) {
     }
 }
 
-/// The sheet's Display page rebuilt from `d`, its bound check box from `s`.
 pub fn refresh(sheet: &mut PropSheet, d: &Display, s: &crate::model::Settings) {
     rebuild(sheet, Page::Display.index(), d);
     crate::pages::write_form(&mut sheet.pages[Page::Display.index()], s);

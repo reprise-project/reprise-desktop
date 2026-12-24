@@ -1,10 +1,9 @@
-//! The media player the volume popup's strip shows, from the players `reprisebus::mpris`
-//! follows: the newest Playing player, else the one that played last and is Paused.
+//! The media player the volume popup's strip shows: the newest Playing one, else the one that
+//! played last and is Paused.
 
 use reprisebus::mpris::{Player, Players};
 use reprisekit::controls::volumepopup::{NowPlaying, Transport};
 
-/// Chars kept of a title, an artist list and a player's name.
 const TEXT_CHARS: usize = 256;
 
 fn cut(s: &str) -> String {
@@ -32,7 +31,7 @@ fn file_name(url: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The strip's line for `p`: its title, else the file it plays, else its name.
+/// Its title, else the file it plays, else its name.
 fn now_playing(p: &Player) -> NowPlaying {
     let title = [cut(&p.title), cut(&file_name(&p.url)), cut(&p.identity)]
         .into_iter()
@@ -59,7 +58,7 @@ pub fn method(t: Transport) -> reprisebus::mpris::Method {
 
 pub type Pick = Option<(String, NowPlaying)>;
 
-/// The player the strip shows and its bus name.
+/// The player the strip shows, with its bus name.
 pub fn pick(players: &Players) -> Pick {
     let (name, p) = players.newest()?;
     Some((name.to_string(), now_playing(p)))

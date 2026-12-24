@@ -118,8 +118,6 @@ async fn accept(
     }
 }
 
-/// Reads the link's one request, from `user`'s `uid`, hands it to the daemon and writes its
-/// reply.
 async fn answer(
     mut stream: UnixStream,
     link: u64,
@@ -218,7 +216,6 @@ mod tests {
         frame::decode(&body).unwrap()
     }
 
-    /// Whether the peer closes `stream` within `TEST_WAIT`.
     async fn closed(stream: &mut UnixStream) -> bool {
         let mut buf = [0u8; 64];
         matches!(

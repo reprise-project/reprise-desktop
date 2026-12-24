@@ -211,7 +211,6 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// Grey the rows that cannot act on what shows, and tick the ones that are on.
     pub(crate) fn sync_menus(&mut self) {
         let shown = self.doc.is_some();
         let n = self.page_count();

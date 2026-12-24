@@ -14,11 +14,9 @@ use std::time::Duration;
 
 /// How long a start waits for the window showing its place to take the start.
 const HANDOFF_WAIT: Duration = Duration::from_secs(2);
-/// How long a folder's real path may take to read, as its mount may be dead, before the path as
-/// given stands in.
+/// A folder's mount may be dead: past this the path as given stands in for the real one.
 const RESOLVE_WAIT: Duration = Duration::from_millis(300);
 
-/// The bus name a window showing `place` answers for.
 pub(crate) fn name(place: &Place) -> Option<String> {
     name_with(place, resolve)
 }
@@ -174,8 +172,7 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
     true
 }
 
-/// Whether a move from `b` to `a` keeps the window's name: the same place, or two of one folder
-/// (Home and the folder it is).
+/// The same place, or two of one folder (Home and the folder it is).
 fn same_name(a: &Option<Place>, b: &Option<Place>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => a == b || a.path().is_some_and(|p| Some(p) == b.path()),
@@ -183,7 +180,6 @@ fn same_name(a: &Option<Place>, b: &Option<Place>) -> bool {
     }
 }
 
-/// Wake the loop on each later start that names the window's place.
 pub(crate) fn wake_with(waker: &repriseapp::Waker) {
     if let Some(w) = WINDOW.get() {
         let mut link = lock(&w.link);
@@ -192,9 +188,8 @@ pub(crate) fn wake_with(waker: &repriseapp::Waker) {
     }
 }
 
-/// The handoff of the last later start that named the window's place, to raise it with. A start
-/// that named a place the window has left since is refused, and opens a window of its own; one
-/// answered while the window was starting is dropped, leaving the window where it is.
+/// A start that named a place the window has left since is refused and opens a window of its own;
+/// one answered while the window was starting is dropped, leaving the window where it is.
 pub(crate) fn asked() -> Option<Handoff> {
     let link = lock(&WINDOW.get()?.link);
     let requests = link.requests.as_ref().filter(|_| !link.gone)?;
@@ -204,8 +199,8 @@ pub(crate) fn asked() -> Option<Handoff> {
         .map(|r| r.handoff)
 }
 
-/// The window shows `place` now, or is reading it to show it: a start for the place it leaves
-/// opens a window of its own from here on.
+/// The window shows `place` now, or is reading it to show it: a start for the place left opens its
+/// own window.
 pub(crate) fn moved(place: &Place) {
     let Some(w) = WINDOW.get() else {
         return;

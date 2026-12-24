@@ -1,5 +1,4 @@
-//! The phone icon in the notification area: what reprise-phone shows on its `reprisetray` item
-//! and what a click means. Up while kdeconnectd runs; a left click opens KDE Connect.
+//! The phone icon in the notification area and what its menu and clicks mean.
 
 use reprisebus::kdeconnect::Device;
 use reprisekit::tr;
@@ -35,8 +34,7 @@ pub fn status(d: &Device) -> String {
     }
 }
 
-/// Per device its status, then Ring phone and Send files... where its plugins allow; the
-/// settings row last, which a left click also opens.
+/// The settings row comes last; a left click also opens it.
 pub fn rows(devices: &[Device]) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     if devices.is_empty() {
@@ -69,7 +67,7 @@ pub fn rows(devices: &[Device]) -> Rows<TrayMsg> {
     rows
 }
 
-/// What `msg` means while the menu shows `devices`; the greyed rows mean nothing.
+/// None for a greyed row.
 pub fn translate(msg: Msg, devices: &[Device]) -> Option<TrayMsg> {
     match msg {
         Msg::Activate(..) => Some(TrayMsg::Settings),
@@ -87,7 +85,6 @@ pub fn tooltip(devices: &[Device]) -> String {
     lines.join("\n")
 }
 
-/// The balloon for a send to the device called `name` whose Open dialog failed.
 pub fn no_dialog_balloon(name: &str) -> (String, String) {
     (tr!("send-failed-title", name = name), tr!("send-no-dialog"))
 }
@@ -103,7 +100,7 @@ pub fn shown(devices: Option<&[Device]>) -> Shown {
     }
 }
 
-/// Bring the tray item up, passive until kdeconnectd is found.
+/// Passive until kdeconnectd is found.
 pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     let config = Config {
         bus_name: BUS_NAME,

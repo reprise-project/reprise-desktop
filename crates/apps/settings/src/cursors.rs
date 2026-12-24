@@ -4,8 +4,7 @@ use reprisekit::icontheme::IconTheme;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Color;
 
-/// The pointers the preview shows, each its XCursor names (the CSS one first, older X11 ones
-/// after).
+/// Each pointer's XCursor names, the CSS one first, older X11 ones after.
 const ROLES: &[&[&str]] = &[
     &["default", "left_ptr", "arrow"],
     &["help", "question_arrow", "whats_this"],
@@ -43,15 +42,13 @@ pub fn themes() -> Vec<String> {
     out
 }
 
-/// `names`' first pointer in `theme` at `size` device px, read at `scale` ([`pick`]).
 fn load(theme: &xcursor::CursorTheme, names: &[&str], size: u32, scale: i32) -> Option<Canvas> {
     let path = names.iter().find_map(|n| theme.load_icon(n))?;
     let bytes = std::fs::read(path).ok()?;
     pick(&xcursor::parser::parse_xcursor(&bytes)?, size, scale)
 }
 
-/// `images`' pointer at `size` device px, read at `scale`: the smallest image at least that size,
-/// else the largest, resampled to it.
+/// The smallest image of at least `size` device px, else the largest, resampled to it.
 fn pick(images: &[xcursor::parser::Image], size: u32, scale: i32) -> Option<Canvas> {
     let sizes = || images.iter().map(|i| i.size);
     let best = (sizes().filter(|&s| s >= size).min()).or_else(|| sizes().max())?;
@@ -71,7 +68,7 @@ fn pick(images: &[xcursor::parser::Image], size: u32, scale: i32) -> Option<Canv
     Some(c.at_scale(scale))
 }
 
-/// The pointers' mean colour, each pixel weighted by its cover.
+/// Each pixel weighted by its cover.
 fn mean_ink(pointers: &[Canvas]) -> Option<Color> {
     let (mut sum, mut cover) = ([0u64; 3], 0u64);
     for &px in pointers.iter().flat_map(|p| &p.pixels) {
@@ -86,7 +83,7 @@ fn mean_ink(pointers: &[Canvas]) -> Option<Color> {
     (cover > 0).then(|| Color::rgb(c(sum[0]), c(sum[1]), c(sum[2])))
 }
 
-/// What the preview fills behind `pointers`: `window`, or `text` where they contrast with it more.
+/// `window`, or `text` where the pointers contrast with it more.
 fn ground(pointers: &[Canvas], (window, text): (Color, Color)) -> Color {
     match mean_ink(pointers) {
         Some(ink) if ink.contrast(text) > ink.contrast(window) => text,
@@ -103,15 +100,12 @@ fn largest_cell((w, h): (u32, u32)) -> u32 {
         .unwrap_or(0)
 }
 
-/// The size `size` px pointers show at in a `w` x `h` preview: their own, or, where every role
-/// would not fit at it with an eighth of it between them, the largest that does.
+/// `size`, or the largest at which every role fits with an eighth of it between them.
 fn shown_size(size: u32, (w, h): (u32, u32)) -> u32 {
     let most = largest_cell((w, h)) * 8 / 9;
     size.min(most).max(1)
 }
 
-/// The pointers a preview shows: `theme`'s (empty is `default`) at the px they show at, read at
-/// `scale`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pointers {
     theme: String,
@@ -120,8 +114,7 @@ pub struct Pointers {
 }
 
 impl Pointers {
-    /// The pointers of a `w` x `h` preview of `theme` at `size` px (0 for 24): their own size,
-    /// smaller only where the preview holds every one of them no other way ([`shown_size`]).
+    /// `size` 0 is 24; smaller only where the preview would not hold them all ([`shown_size`]).
     pub fn of(theme: &str, size: i64, (w, h): (u32, u32), scale: i32) -> Pointers {
         let theme = if theme.is_empty() { "default" } else { theme };
         let size = match size {
@@ -135,8 +128,7 @@ impl Pointers {
         }
     }
 
-    /// Reads them, one per role, from the theme's folders, which may lie under home: a missing
-    /// one is None.
+    /// One per role, None for a missing one. The theme's folders may lie under home.
     pub fn load(&self) -> Vec<Option<Canvas>> {
         let theme = xcursor::CursorTheme::load(&self.theme);
         let px = self.size * self.scale.max(1) as u32;
@@ -145,9 +137,8 @@ impl Pointers {
             .collect()
     }
 
-    /// The preview bitmap, `w` x `h`: `pointers` as [`Pointers::load`] read them in equal cells,
-    /// on `window` or, where they read better on it, `text`. A missing pointer leaves its cell
-    /// blank, and no pointers a blank preview.
+    /// On `window`, or `text` where they read better on it. A missing pointer leaves its cell
+    /// blank.
     pub fn draw(
         &self,
         pointers: &[Option<Canvas>],
@@ -157,15 +148,13 @@ impl Pointers {
         cells(pointers, self.size, (w, h), ground, self.scale)
     }
 
-    /// The height of a `w` x `h` preview their rows of cells fill, with half a cell to spare:
-    /// a preview cut to it keeps the same cells.
+    /// With half a cell to spare: a preview cut to it keeps the same cells.
     pub fn rows_height(&self, (w, h): (u32, u32)) -> u32 {
         let (cell, _, rows) = grid(self.size, (w, h));
         ((rows * cell + cell / 2) as u32).min(h)
     }
 }
 
-/// The preview of `theme`'s pointers at `size`, read and drawn at once.
 #[cfg(test)]
 pub fn preview(
     theme: &str,
@@ -178,8 +167,8 @@ pub fn preview(
     p.draw(&p.load(), (w, h), ground)
 }
 
-/// The cells of a `w` x `h` preview of `size` px pointers: their side, how many make a row and
-/// how many rows. Pointers are half their size apart, closer where that leaves a role out.
+/// The cells' side, how many make a row and how many rows. Pointers are half their size apart,
+/// closer where that leaves a role out.
 fn grid(size: u32, (w, h): (u32, u32)) -> (i32, i32, i32) {
     let cell = (size + size / 2).min(largest_cell((w, h))).max(1) as i32;
     let per_row = (w as i32 / cell).max(1);
@@ -187,8 +176,7 @@ fn grid(size: u32, (w, h): (u32, u32)) -> (i32, i32, i32) {
     (cell, per_row, rows)
 }
 
-/// [`Pointers::draw`]'s bitmap of `pointers`, one per role, each clipped to its cell of [`grid`]'s for
-/// `size` px.
+/// `pointers` are one per role, each clipped to its cell of [`grid`]'s for `size` px.
 fn cells(
     pointers: &[Option<Canvas>],
     size: u32,
@@ -221,7 +209,6 @@ fn cells(
 mod tests {
     use super::*;
 
-    /// A black arrow with a white outline: a 12x12 black square ringed in white.
     fn black_pointer() -> Canvas {
         let mut c = Canvas::new(14, 14);
         c.fill_rect(Rect::new(0, 0, 14, 14), Color::rgb(0xFF, 0xFF, 0xFF));
@@ -253,7 +240,6 @@ mod tests {
         assert_eq!(ground(&[], dark), dark.0, "no pointers keep the window");
     }
 
-    /// An xcursor image `size` px square: a black square ringed in white.
     fn image(size: u32) -> xcursor::parser::Image {
         let px = |x: u32, y: u32| match x.min(y).min(size - 1 - x).min(size - 1 - y) {
             0 => [0xFF; 4],

@@ -1,8 +1,4 @@
-//! The VPN Properties sheets: a WireGuard connection's two pages (interface,
-//! and peers in a list with the selected one's fields under it), an OpenVPN
-//! connection's two (gateway and sign-in, then certificates and keys), and any
-//! other plugin VPN's one page (name and `key = value` settings). Each hands
-//! back what to save.
+//! The VPN Properties sheets: WireGuard, OpenVPN, and any other plugin's `key = value` settings.
 
 use std::cell::Cell;
 
@@ -34,7 +30,7 @@ const FIELD_H: i32 = 20;
 const ROW_Y: i32 = 46;
 const PITCH: i32 = 30;
 const LABEL_DY: i32 = 4;
-/// The public key's row: a line taller than the others, its value set on two.
+/// The public key's row; its value takes two lines.
 const PUB_ROW: i32 = 3;
 const GEN_W: i32 = 75;
 
@@ -50,8 +46,7 @@ pub fn keep_cue() -> String {
     tr!("vpn-keep-key-cue")
 }
 
-/// The cue of a greyed VPN secret field: reprise-netagent asks for it at each connect. A field
-/// whose secret the keyring keeps stays open to replace it.
+/// The cue of a greyed VPN secret field: reprise-netagent asks for it at each connect.
 pub fn asked_cue() -> String {
     tr!("vpn-asked-cue")
 }
@@ -66,10 +61,9 @@ pub enum Outcome {
         data: Vec<(String, String)>,
     },
     SaveOpenVpn(Box<ovpn::Config>),
-    /// A Browse... button: pick a file for edit field `id`.
+    /// The edit field to pick a file for.
     Browse(&'static str),
-    /// OK found something wrong; the sheet stays open on that field and
-    /// the host says why.
+    /// The sheet stays open on the wrong field, and the host says why.
     Problem(String),
     Close,
 }
@@ -94,8 +88,7 @@ fn edit(id: &'static str, x: i32, y: i32, w: i32, text: &str, secret: bool) -> I
     )
 }
 
-/// Put `s` in edit field `id`, the caret at its end; a secret field is
-/// wiped first.
+/// The caret goes to the end; a secret field is wiped first.
 fn set_field(f: &mut Form, id: &str, s: &str) {
     if let Some(Control::Edit { edit, first, .. }) = f.item_mut(id).map(|i| &mut i.control) {
         if edit.is_secret() {
@@ -118,8 +111,7 @@ fn row_y(i: i32) -> i32 {
     ROW_Y + i * PITCH + if i > PUB_ROW { LINE_H } else { 0 }
 }
 
-/// A public key as its two lines: a 44-character key does not fit one line of the field in
-/// every face.
+/// A 44-character key does not fit one line of the field in every face.
 fn key_lines(key: &str) -> Vec<String> {
     let (a, b) = key.split_at(key.len().div_ceil(2));
     vec![a.to_string(), b.to_string()]
@@ -305,9 +297,7 @@ fn peers_page(peers: &[wg::Peer]) -> Form {
 
 const PEER_FIELDS: [&str; 5] = ["pk", "psk", "endpoint", "allowed", "keepalive"];
 
-/// A WireGuard connection's sheet: the pages, the peers as they stand
-/// (the fields write through on every change), and which one the fields
-/// show.
+/// The fields write through to `peers` on every change.
 pub struct WgSheet {
     pub sheet: PropSheet,
     pub conn_path: Option<String>,
@@ -446,8 +436,7 @@ impl WgSheet {
             preshared_key: Psk::new(f.edit_text("psk").trim()),
             endpoint: f.edit_text("endpoint").trim().to_string(),
             allowed_ips: wg::split(f.edit_text("allowed")),
-            // Anything but a number reads as none; the field is narrow
-            // enough that a typo shows.
+            // Anything but a number reads as none; the field is narrow enough that a typo shows.
             keepalive: keepalive.parse::<u16>().ok().filter(|&k| k != 0),
         };
         self.peers[i] = peer;
@@ -585,8 +574,7 @@ impl WgSheet {
 pub const PLUGIN_CLIENT: (i32, i32) = (380, 360);
 const MEMO: Rect = Rect::new(LABEL_X, ROW_Y + 2 * PITCH + 18, PLUGIN_CLIENT.0 - 36, 176);
 
-/// A plugin VPN's settings as the memo shows them: `key = value`, one a
-/// line.
+/// `key = value`, one a line.
 pub fn data_text(data: &[(String, String)]) -> String {
     data.iter()
         .map(|(k, v)| format!("{k} = {v}"))
@@ -594,8 +582,7 @@ pub fn data_text(data: &[(String, String)]) -> String {
         .join("\n")
 }
 
-/// The memo's lines back as pairs; a line with no `=` is a key with an
-/// empty value, a blank line nothing.
+/// A line with no `=` is a key with an empty value.
 pub fn parse_data(text: &str) -> Vec<(String, String)> {
     text.lines()
         .map(str::trim)
@@ -608,7 +595,6 @@ pub fn parse_data(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A plugin VPN's sheet: its name, kind and settings.
 pub struct PluginSheet {
     pub sheet: PropSheet,
     pub conn_path: String,
@@ -664,7 +650,6 @@ impl PluginSheet {
         )
     }
 
-    /// The name and settings as OK would save them.
     pub fn values(&self) -> (String, Vec<(String, String)>) {
         let f = &self.sheet.pages[0];
         let data = match f.item("data").map(|i| &i.control) {
@@ -705,7 +690,7 @@ pub fn keep_password_cue() -> String {
     tr!("vpn-keep-password-cue")
 }
 
-/// The cue of an OpenVPN secret field: none when the type has no such secret or none is saved.
+/// Empty when the type has no such secret or none is saved.
 fn secret_cue(used: bool, greyed: bool, saved: bool) -> String {
     match (used, greyed, saved) {
         (false, _, _) => String::new(),
@@ -725,8 +710,7 @@ fn olabel(id: &'static str, i: i32, text: &str) -> Item {
     Item::label_at(id, LABEL_X, orow(i) + LABEL_DY, LABEL_W, text)
 }
 
-/// A file field: its label, the path and a Browse... button at the right, named by `id` (a
-/// `browse-name` selector).
+/// `browse` is a `browse-name` selector.
 fn file_row(id: &'static str, browse: &'static str, y: i32, text: &str) -> [Item; 2] {
     [
         edit(id, FIELD_X, y, FIELD_W - BROWSE_W - 6, text, false),
@@ -831,7 +815,6 @@ fn auth_page(cfg: &ovpn::Config) -> Form {
     f
 }
 
-/// Which page and Browse... button each file field has.
 const FILE_FIELDS: [(&str, &str); 4] = [
     ("ca_browse", "ca"),
     ("cert_browse", "cert"),
@@ -839,14 +822,12 @@ const FILE_FIELDS: [(&str, &str); 4] = [
     ("static_browse", "static"),
 ];
 
-/// An OpenVPN connection's sheet. The type greys the fields it does not use; their values stay
-/// and are saved as they are.
+/// The type greys the fields it does not use; their values stay and are saved as they are.
 pub struct OvpnSheet {
     pub sheet: PropSheet,
     pub conn_path: String,
     rest: Vec<(String, String)>,
-    /// The password and the key's password are asked by a secret agent at each connect: their
-    /// fields stay grey.
+    /// The password and the key's password: a secret agent asks for them at each connect.
     greyed: (bool, bool),
     /// Whether a password and a key's password are saved.
     saved: (bool, bool),
@@ -959,13 +940,11 @@ impl OvpnSheet {
         }
     }
 
-    /// The file field `id` names, if it names one.
     pub fn path_of(&self, id: &str) -> Option<std::path::PathBuf> {
         let t = self.sheet.pages[TAB_AUTH].edit_text(id).trim();
         (!t.is_empty()).then(|| t.into())
     }
 
-    /// The file picked for field `id` by its Browse... button.
     pub fn set_path(&mut self, id: &str, path: &str) {
         let p = &mut self.sheet.pages[TAB_AUTH];
         set_field(p, id, path);
@@ -1053,7 +1032,6 @@ mod tests {
         }
     }
 
-    /// Both sheets fit their text under every interface and text size.
     #[test]
     fn the_sheets_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -1133,8 +1111,7 @@ mod tests {
         }
     }
 
-    /// A public key of the widest characters fits its field in DejaVu Sans, at 100% and 200%
-    /// text, and the rows under it clear its second line.
+    /// A key of the widest characters, in DejaVu Sans at 100% and 200% text.
     #[test]
     fn the_public_key_fits_its_field() {
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
@@ -1219,7 +1196,6 @@ mod tests {
         };
         assert_eq!(saved.peers.len(), 2);
         assert_eq!(saved.peers[1].allowed_ips, ["10.9.0.0/16"]);
-        // Removing the first leaves the second in the fields.
         s.show_peer(Some(0));
         page(&mut s, form::Event::Pressed("remove"));
         assert_eq!(s.peers.len(), 1);
@@ -1319,7 +1295,7 @@ mod tests {
         );
     }
 
-    /// Every control sits inside the page, clear of the button row.
+    /// Clear of the button row, too.
     #[test]
     fn the_pages_fit_the_sheet() {
         let s = WgSheet::new(&cfg(), None);
@@ -1340,8 +1316,6 @@ mod tests {
         }
     }
 
-    /// The WireGuard page's pixels: the key field masked, the public key
-    /// set in the label column's font, Generate beside the key.
     #[test]
     fn the_wireguard_page_draws_its_fields() {
         let theme = reprisekit::theme::Theme::default();
@@ -1360,8 +1334,7 @@ mod tests {
         let f = &s.sheet.pages[TAB_IFACE];
         let key = f.item("key").unwrap().rect;
         let field = |r: Rect| (r.x + 4..r.right() - 4).map(move |x| (x, r.y + r.height / 2));
-        // The field is the window colour inside its sunken edge, and the
-        // bullets put dark ink on its middle row.
+        // The bullets put dark ink on the middle row of the window-coloured field.
         assert_eq!(
             c.get(key.x + 3, key.y + 3) & 0xffffff,
             theme.colors.window.argb() & 0xffffff,
@@ -1635,8 +1608,6 @@ mod tests {
         assert_eq!(f.focus(), f.index_of("ca"));
     }
 
-    /// The Authentication page's pixels: live file fields in the window colour beside raised
-    /// Browse... buttons, the static key's greyed fields in the button face.
     #[test]
     fn the_openvpn_authentication_page_draws_live_and_greyed_fields() {
         let theme = reprisekit::theme::Theme::default();
@@ -1677,7 +1648,7 @@ mod tests {
         );
     }
 
-    /// Writes target/vpn-sheet-*.png, for eyeballing the layout.
+    /// Writes target/vpn-sheet-*.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_vpn_sheets() {

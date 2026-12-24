@@ -1,7 +1,5 @@
-//! Opening a file: a job on a thread of its own reads it whole, or a page at a time when it is
-//! over the open limit, and takes its stamp, so a file on a mount that stopped answering never
-//! holds the window. An open still out after [`OPEN_WAIT`] shows a box whose Cancel drops it;
-//! the windows take no input until it lands or is dropped.
+//! Opening a file on a job of its own, so a mount that stopped answering never holds the window.
+//! The windows take no input until the open lands or its box's Cancel drops it.
 
 use crate::document::{Encoding, Format, MAX_OPEN_BYTES, read_text_as};
 use crate::paged::{PAGE_BYTES, Page, Paged};
@@ -15,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
-/// How long the loop waits for an open before its box comes up. Tests wait as long as it takes.
+/// Before the open's box comes up. Tests wait as long as it takes.
 const OPEN_WAIT: Duration = if cfg!(test) {
     Duration::from_secs(60)
 } else {
@@ -25,34 +23,31 @@ const OPEN_WAIT: Duration = if cfg!(test) {
 /// What an open of a file that is not there does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Missing {
-    /// Says so.
     Fails,
-    /// Shows an empty document saved as that file, as for a name given on the command line or
-    /// dropped. Any other failure must not adopt the name, or a save would write over the file.
+    /// Shows an empty document saved as that file. Any other failure must not adopt the name, or a
+    /// save would write over the file.
     New,
 }
 
-/// What an open read.
 pub(crate) enum Read {
     Whole(String, Format),
-    /// A file over the open limit, opened a page at a time, with its first page read.
+    /// Over the open limit; the page is the first.
     Paged(Box<Paged>, io::Result<Page>),
 }
 
-/// What an open's job found: the read, and the file's stamp once it read.
+/// The file's stamp once it read.
 pub(crate) type Landed = (io::Result<Read>, Option<Stamp>);
 
-/// An open whose job has not landed.
 pub(crate) struct Opening {
     path: PathBuf,
     /// The window the open's boxes cover.
     over: WinId,
-    /// The No that discarded the document shown for it ([`Notepad::land`]).
+    /// The No that discarded the document shown.
     discarding: Option<Discard>,
     ended: Receiver<Landed>,
 }
 
-/// Reads `path` as `read_as` (`None` detects it) the way an open does.
+/// `read_as` None detects the encoding.
 pub(crate) fn read(path: &Path, read_as: Option<Encoding>, missing: Missing) -> Landed {
     let text = read_text_as(path, read_as).map_err(|e| reprisefs::netshare::met(path, e));
     let read = match text {
@@ -67,8 +62,7 @@ pub(crate) fn read(path: &Path, read_as: Option<Encoding>, missing: Missing) -> 
     (read, stamp)
 }
 
-/// Opens `path`, a file over the open limit, a page at a time and reads its first page. A file
-/// whose size says it is within the limit, though it read past it, has no pages to show.
+/// A file whose size says it is within the limit, though it read past it, has no pages to show.
 pub(crate) fn page(path: &Path, read_as: Option<Encoding>) -> io::Result<Read> {
     let mut p = Paged::open(path, read_as, PAGE_BYTES)?;
     if p.len() <= MAX_OPEN_BYTES {
@@ -79,14 +73,12 @@ pub(crate) fn page(path: &Path, read_as: Option<Encoding>) -> io::Result<Read> {
 }
 
 impl Notepad {
-    /// Opens `path` as `read_as` on a job of its own and shows it once read, waiting up to
-    /// [`OPEN_WAIT`]; past it a box with Cancel comes up and the open lands on the wake its job
-    /// ends on ([`Notepad::take_opening`]).
+    /// Past [`OPEN_WAIT`] a box with Cancel comes up, and the open lands on the wake its job ends
+    /// on ([`Notepad::take_opening`]).
     pub(crate) fn open_file(&mut self, path: PathBuf, read_as: Option<Encoding>, missing: Missing) {
         self.open_within(path, read_as, missing, OPEN_WAIT);
     }
 
-    /// [`Notepad::open_file`] waiting up to `wait`.
     pub(crate) fn open_within(
         &mut self,
         path: PathBuf,
@@ -140,7 +132,7 @@ impl Notepad {
         }
     }
 
-    /// On a wake: shows the open that landed, its box gone. None while it is still out.
+    /// None while the open is still out.
     pub(crate) fn take_opening(&mut self) -> Option<repriseapp::Reply> {
         let landed = match self.opening.as_ref()?.ended.try_recv() {
             Ok(landed) => landed,
@@ -155,30 +147,27 @@ impl Notepad {
         Some(repriseapp::Reply::redraw_all())
     }
 
-    /// The open's box closed: Cancel, Escape or its close box. Its job's read is never shown,
-    /// and a document discarded for it stays as it was.
+    /// What the job reads is never shown, and a document discarded for it stays as it was.
     pub(crate) fn opening_cancelled(&mut self) {
         if let Some(o) = self.opening.take() {
             self.keep_discarding(o.discarding);
         }
     }
 
-    /// An open after `no` ended without a file shown: the Open dialog, while up, keeps the No
-    /// for its next pick.
+    /// The Open dialog, while up, keeps the No for its next pick.
     pub(crate) fn keep_discarding(&mut self, no: Option<Discard>) {
         if no.is_some() && self.open.is_some() {
             self.discarding = no;
         }
     }
 
-    /// Whether an open is out: its box holds the windows' input back.
+    /// Its box holds the windows' input back.
     pub(crate) fn opening(&self) -> bool {
         self.opening.is_some()
     }
 
-    /// Shows what the open of `path` read, or says why it could not; with `discarding` the
-    /// document shown before goes once the file shows, its recovery file with it unless that is
-    /// the file shown.
+    /// With `discarding` the document shown goes once the file shows, and its recovery file unless
+    /// that is the file shown.
     pub(crate) fn land(
         &mut self,
         path: PathBuf,

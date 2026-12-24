@@ -1,6 +1,5 @@
 use super::*;
 
-/// Two files and a folder pasted into `dest` where all three names are taken: the replace prompt comes up before anything is written.
 /// A temp dir that also holds the Recycle Bin, one test at a time.
 pub(super) struct OwnBin {
     _home: DataHome,
@@ -20,7 +19,6 @@ impl OwnBin {
         }
     }
 
-    /// The names the bin lists.
     fn names(&self) -> Vec<String> {
         let files = self.path().join("home/Trash/files");
         let mut names: Vec<_> = (std::fs::read_dir(files).into_iter().flatten())
@@ -68,9 +66,6 @@ pub(super) fn paste_onto_taken_names(
     (t, dest, ex)
 }
 
-/// A paste's clashes, a merged folder's files among them, are checked on a listing thread: on a
-/// folder that does not answer (a dead mount) the prompt comes up on the wake after the check
-/// lands, and a paste made meanwhile asks after it.
 #[test]
 fn a_paste_whose_clash_check_answers_late_asks_on_a_later_wake() {
     let mut ctx = test_ctx();
@@ -154,9 +149,6 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
     );
 }
 
-/// The replace prompt's size and date lines stat both files on a listing thread: on a file that
-/// does not answer (a dead mount) the prompt comes up on the wake after the read lands, and a
-/// paste made meanwhile asks after it.
 #[test]
 fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
     let mut ctx = test_ctx();
@@ -213,8 +205,6 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
     );
 }
 
-/// A replace prompt whose files are still being read holds its place: a failure raised meanwhile
-/// waits behind it instead of going up first.
 #[test]
 fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
     let mut ctx = test_ctx();
@@ -306,8 +296,6 @@ fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest
     );
 }
 
-/// Close lands while the first prompt's files are still being read and a second paste waits
-/// behind it: neither prompt can be answered on the hidden window.
 #[test]
 fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_rest_and_quits() {
     let mut ctx = test_ctx();
@@ -436,8 +424,6 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
     );
 }
 
-/// Close from the taskbar, which the modal prompt does not block, while one paste's Replace
-/// prompt is up and a second paste waits behind it.
 #[test]
 fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
     let mut ctx = test_ctx();
@@ -492,8 +478,6 @@ fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
     );
 }
 
-/// Yes replaces the first file, No keeps the second, and the folder prompt's Yes merges, asking
-/// about the file inside it the merge would replace.
 #[test]
 fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
     let mut ctx = test_ctx();
@@ -553,8 +537,6 @@ fn copied_earlier(dest: &std::path::Path, ex: &mut Explorer) -> std::path::PathB
     earlier
 }
 
-/// One Undo of a paste that replaced a file and merged a folder brings back all it went over, and
-/// the copy made before it can be undone after that.
 #[test]
 fn undo_of_a_paste_brings_back_the_files_it_replaced() {
     let mut ctx = test_ctx();
@@ -622,8 +604,6 @@ fn a_paste_and_its_redo_each_make_room_in_the_bin() {
     assert_eq!(t.names(), ["a.txt"]);
 }
 
-/// Where nothing goes to the Recycle Bin the box says that the file is gone for good, and Ctrl+Z
-/// after it never reaches the copy before.
 #[test]
 fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo() {
     let mut ctx = test_ctx();
@@ -650,8 +630,6 @@ fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo(
     assert!(earlier.exists(), "the earlier copy stays");
 }
 
-/// A put that failed after a file it replaced was gone for good leaves nothing earlier to undo, also
-/// when it fails after its job gave up on it; one that failed before that keeps the Undo before it.
 #[test]
 fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
     use reprisefs::jobs::{PutEvent, PutItem, PutJob};
@@ -726,7 +704,6 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
     );
 }
 
-/// No on a file inside a merged folder keeps that file; the rest of the folder still merges.
 #[test]
 fn no_on_a_file_inside_a_merge_keeps_it() {
     let mut ctx = test_ctx();
@@ -747,8 +724,6 @@ fn no_on_a_file_inside_a_merge_keeps_it() {
     assert_eq!(read("Reports/mine.txt"), "mine", "the rest merged");
 }
 
-/// A file inside a merged folder offers Keep both, which puts the incoming file beside the one
-/// there under a numbered name.
 #[test]
 fn keep_both_on_a_file_inside_a_merge_puts_it_beside_the_one_there() {
     let mut ctx = test_ctx();
@@ -778,8 +753,6 @@ fn keep_both_on_a_file_inside_a_merge_puts_it_beside_the_one_there() {
     );
 }
 
-/// A folder's clash offers Keep both, which copies the folder beside the one there under a
-/// numbered name and leaves that one as it was.
 #[test]
 fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     let mut ctx = test_ctx();
@@ -808,8 +781,6 @@ fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     );
 }
 
-/// Right moves the replace prompt's focus from Yes to Keep both and Enter presses it:
-/// the copy lands as "a (2).txt" beside a.txt. The next question's focus is back on Yes.
 #[test]
 fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
     let mut ctx = test_ctx();
@@ -978,7 +949,6 @@ fn a_folders_box_says_which_of_its_files_are_asked_about() {
     }
 }
 
-/// A click in the middle of item `id` of the box up.
 fn click_box(ex: &mut Explorer, id: &str, ctx: &mut repriseapp::Ctx) {
     let r = ex.box_form(ctx.size).expect("the prompt's form");
     let r = r.item(id).expect("the item is there").rect;
@@ -987,8 +957,6 @@ fn click_box(ex: &mut Explorer, id: &str, ctx: &mut repriseapp::Ctx) {
     ex.dialog_event(pointer_release(at), ctx);
 }
 
-/// With "Do this for all" ticked, the button pressed next answers every file of the paste, those
-/// inside a merge among them, and no folder: each answer from the keyboard and from the pointer.
 #[test]
 fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
     use reprisekit::controls::replacebox;
@@ -1039,8 +1007,6 @@ fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
     }
 }
 
-/// The tick goes on and off with Space and stays through an arrow; a paste behind asks its own
-/// question, unticked.
 #[test]
 fn do_this_for_all_ends_with_its_paste() {
     let mut ctx = test_ctx();
@@ -1080,7 +1046,6 @@ fn do_this_for_all_ends_with_its_paste() {
     );
 }
 
-/// The line about Cancel names what the paste does, and a single item has none.
 #[test]
 fn the_prompt_names_the_work_cancel_stops() {
     use reprisekit::controls::replacebox::Work;
@@ -1146,8 +1111,6 @@ fn cancel_puts_nothing() {
     assert!(!dest.join("a (2).txt").exists(), "not even a's Keep both");
 }
 
-/// Keep both on a cut puts the file last in the batch: the batch's own "a (2).txt" keeps its
-/// name and the moved a.txt lands as "a (3).txt".
 #[test]
 fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
     let mut ctx = test_ctx();
@@ -1182,8 +1145,6 @@ fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
     assert!(!src.join("a.txt").exists(), "a.txt moved");
 }
 
-/// An error box raised while a replace prompt is up waits for it, and a second batch's prompt comes
-/// after the first's: neither is lost.
 #[test]
 fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
     let mut ctx = test_ctx();
@@ -1225,8 +1186,6 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
     );
 }
 
-/// A Yes on a prompt whose file changed since it was asked numbers instead of replacing, says so in
-/// a box, and records its undo.
 #[test]
 fn a_stale_yes_lands_numbered_with_its_undo() {
     let mut ctx = test_ctx();
@@ -1260,8 +1219,6 @@ fn a_stale_yes_lands_numbered_with_its_undo() {
     }
 }
 
-/// A file inside a merge that changed after the prompt first asked is not replaced by its
-/// Yes, and the box at the end names it.
 #[test]
 fn a_file_changed_after_the_prompt_asked_is_named_when_its_yes_is_too_late() {
     let mut ctx = test_ctx();
@@ -1334,8 +1291,6 @@ fn there(dir: &std::path::Path) -> Vec<String> {
     names
 }
 
-/// With "Skip the other files that are the same" ticked, Keep both for all makes no double of a
-/// file that is the same, from the keyboard and from the pointer, and no box follows.
 #[test]
 fn keep_both_for_all_makes_no_double_of_the_same_files() {
     use reprisekit::controls::replacebox;
@@ -1361,9 +1316,6 @@ fn keep_both_for_all_makes_no_double_of_the_same_files() {
     }
 }
 
-/// The answer given is for the file asked about alone: the later ones that differ are asked about,
-/// without the check box, the same ones are not, and in a move those stay where they were. One that
-/// changes before the last answer is named in a box at the end.
 #[test]
 fn the_same_files_are_skipped_and_the_others_asked_about() {
     let mut ctx = test_ctx();
@@ -1400,9 +1352,6 @@ fn the_same_files_are_skipped_and_the_others_asked_about() {
     }
 }
 
-/// While the later files are compared the prompt stays, saying how many are done: Yes and an Enter
-/// typed ahead do nothing, Cancel puts nothing, and a comparison that ends carries out the answer
-/// given.
 #[test]
 fn the_prompt_waits_for_the_comparison_and_cancel_ends_it() {
     let mut ctx = test_ctx();
@@ -1437,8 +1386,6 @@ fn the_prompt_waits_for_the_comparison_and_cancel_ends_it() {
     }
 }
 
-/// The question that comes up by itself once the later files are compared has the focus on Cancel:
-/// an Enter typed before it is seen replaces nothing. A box raised by then waits behind it.
 #[test]
 fn the_question_after_the_comparison_has_the_focus_on_cancel() {
     let mut ctx = test_ctx();
@@ -1465,7 +1412,6 @@ fn the_question_after_the_comparison_has_the_focus_on_cancel() {
     assert_eq!(there(&dest), ["a.txt: old", "b.txt: one", "c.txt: one"]);
 }
 
-/// Skip for all leaves every later file out, so nothing is compared for it.
 #[test]
 fn skip_for_all_ends_the_prompt_without_a_comparison() {
     let mut ctx = test_ctx();

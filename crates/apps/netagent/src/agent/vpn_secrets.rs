@@ -1,15 +1,12 @@
-//! A `GetSecrets` for a VPN's `vpn` setting. The secrets `vpn.data`'s flags leave to the agent
-//! come from the keyring first, which answers alone when it holds each of them and none is
-//! never saved. Otherwise a request that may box runs the plugin's auth dialog in its external UI
-//! mode with the profile and the secrets known so far, and boxes the rows it asks; a dialog
-//! without that mode asks in its own window ([`super::vpn_window`]). The routing
-//! and the session's state are decided before the dialog runs, so a request handed on never
-//! starts it. The agent-owned secrets typed in the box or the window are stored after it.
+//! A `GetSecrets` for a VPN's `vpn` setting: the keyring first, else the plugin's auth dialog,
+//! whose rows the box asks; a dialog without the external UI mode asks in its own window
+//! ([`super::vpn_window`]). The routing is decided before the dialog runs, so a request handed on
+//! never starts it.
+//!
 //! NetworkManager never sets REQUEST_NEW for a VPN, so an interactive request within the window of
 //! a secret's answer ([`Answered`]) that the plugin's hints may name, or one whose hints name a
-//! secret NetworkManager sent with the request, is its refusal ([`vpn::refused`]); a dynamic
-//! challenge never is. The refused value goes neither to the dialog nor back, the dialog runs
-//! with `-r`, the box says it was not accepted, and a request that may not box gets NoSecrets.
+//! secret sent with the request, is its refusal ([`vpn::refused`]); a dynamic challenge never is. A
+//! refused value goes neither to the dialog nor back.
 
 use super::vpn_window::Window;
 use super::*;
@@ -108,7 +105,6 @@ impl Agent {
             let ids = (uuid.as_str(), bound.as_slice());
             let found = keyring::lookup(&self.session, ids, &slots, stop, due).await;
             for (k, v) in kept.iter().zip(found.values) {
-                // A refused secret goes neither to the dialog nor back to NetworkManager.
                 match v {
                     Some(v) if refused.contains(k) => stale.set(k, v),
                     Some(v) => stored.set(k, v),

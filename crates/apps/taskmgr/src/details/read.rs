@@ -1,7 +1,6 @@
-//! One process read for its details sheet, on its own thread ([`crate::sample::watch`]): the
-//! `/proc/<pid>` files the process list leaves alone, each parsed by a pure function. A file
-//! `/proc` refuses (another user's process) reads as [`Got::Denied`], one a process has none of
-//! (a kernel thread's program file) as [`Got::Absent`].
+//! One process read for its details sheet, on its own thread ([`crate::sample::watch`]). A file
+//! `/proc` refuses (another user's process) reads as [`Got::Denied`], one a process has none of (a
+//! kernel thread's program file) as [`Got::Absent`].
 
 use std::ffi::CStr;
 use std::io::{ErrorKind, Read};
@@ -16,7 +15,6 @@ use crate::procfs::{self, IoBytes};
 use crate::sample::watch::Sockets;
 use crate::sockets::{Socket, socket_inode};
 
-/// What a file gave for one field.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Got<T> {
     Value(T),
@@ -43,8 +41,7 @@ impl<T> Got<T> {
     }
 }
 
-/// `/proc/<pid>/status`'s memory lines, in KiB, and whether it runs in a pid namespace below
-/// ours. A kernel thread has no memory lines.
+/// Memory in KiB; a kernel thread has none. `nested`: in a pid namespace below ours.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub rss: Option<u64>,
@@ -69,9 +66,8 @@ pub fn parse_status(s: &str) -> Status {
     }
 }
 
-/// `/proc/<pid>/smaps_rollup`'s sums, in KiB: what it has resident, its proportional share of
-/// that, and the resident pages only it maps and those other processes map too. None for a
-/// kernel thread, whose file is empty.
+/// In KiB: resident, its proportional share, and the resident pages it maps alone and with other
+/// processes. None for a kernel thread, whose file is empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rollup {
     pub rss: u64,
@@ -95,8 +91,7 @@ pub fn parse_rollup(s: &str) -> Option<Rollup> {
     })
 }
 
-/// The systemd unit a `/proc/<pid>/cgroup` text puts its process in: the last `.service` or
-/// `.scope` of its path. None for the root cgroup, as kernel threads have.
+/// The last `.service` or `.scope` of the path. None for the root cgroup, as kernel threads have.
 pub fn parse_unit(cgroup: &str) -> Option<String> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
     path.rsplit('/')
@@ -104,33 +99,31 @@ pub fn parse_unit(cgroup: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// `/proc/stat`'s `btime`: when the machine booted, in seconds since the epoch.
+/// When the machine booted, in seconds since the epoch.
 pub fn parse_btime(s: &str) -> Option<u64> {
     s.lines()
         .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())
 }
 
-/// `/proc/<pid>/oom_score`: how likely the kernel picks it when memory runs out, 0 to 2000.
+/// 0 to 2000.
 pub fn parse_oom_score(s: &str) -> Option<u32> {
     s.trim().parse().ok()
 }
 
-/// The sandbox a process runs in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sandbox {
     None,
     Flatpak(Option<String>),
     Snap(Option<String>),
-    /// A pid namespace, a mount namespace and a root of its own, no Flatpak's or snap's.
+    /// Pid and mount namespaces and a root of its own, no Flatpak's or snap's.
     Container,
-    /// A pid namespace of its own without the rest of a container, as a browser's sandboxed
-    /// processes and a service with `PrivatePIDs=` run in; or a container `/proc` hides.
+    /// A pid namespace alone, as a browser's sandboxed processes and a service with `PrivatePIDs=`
+    /// run in; or a container `/proc` hides.
     Namespace,
 }
 
-/// The sandbox [`reprisebus::peer::placement`] tells, else the status's `NSpid` (`nested`) and
-/// whether its mount namespace and root differ from ours (`contained`). A process whose root
-/// `/proc` hides, outside a pid namespace of its own, is not told apart.
+/// [`reprisebus::peer::placement`]'s answer comes first. A process whose root `/proc` hides,
+/// outside a pid namespace of its own, is not told apart.
 pub fn sandbox(placement: Placement, nested: bool, contained: bool) -> Got<Sandbox> {
     match placement {
         Placement::Flatpak { app_id } => Got::Value(Sandbox::Flatpak(app_id)),
@@ -142,8 +135,8 @@ pub fn sandbox(placement: Placement, nested: bool, contained: bool) -> Got<Sandb
     }
 }
 
-/// `/proc/<pid>` held open. Once that process is reaped a read through it fails, also after its
-/// pid is reused, so every file one reading takes is the same process's.
+/// Once the process is reaped a read through this fails, also after its pid is reused, so every
+/// file one reading takes is the same process's.
 struct Dir(std::fs::File);
 
 impl Dir {
@@ -193,7 +186,7 @@ impl Dir {
         Ok(PathBuf::from(std::ffi::OsString::from_vec(buf)))
     }
 
-    /// The device and inode of what link `name` leads to.
+    /// The device and inode.
     fn target(&self, name: &CStr) -> Option<(u64, u64)> {
         // SAFETY: an all-zero stat is a valid value for fstatat to fill.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -211,7 +204,7 @@ impl Dir {
     }
 }
 
-/// One thread, from `/proc/<pid>/task/<tid>/stat`.
+/// From `/proc/<pid>/task/<tid>/stat`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thread {
     pub tid: i32,
@@ -221,7 +214,7 @@ pub struct Thread {
     pub ticks: u64,
 }
 
-/// The threads under a process's `task` folder; one that ends while it is read is left out.
+/// `dir` is `/proc/<pid>`; a thread that ends while it is read is left out.
 pub fn read_threads(dir: &Path) -> Got<Vec<Thread>> {
     let entries = match std::fs::read_dir(dir.join("task")) {
         Ok(e) => e,
@@ -241,7 +234,6 @@ pub fn read_threads(dir: &Path) -> Got<Vec<Thread>> {
     Got::Value(threads)
 }
 
-/// What an open file descriptor refers to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FdKind {
     File,
@@ -249,12 +241,11 @@ pub enum FdKind {
     Device,
     Pipe,
     Socket,
-    /// An `anon_inode:` object: an event, timer or signal descriptor, an epoll set.
+    /// An event, timer or signal descriptor, or an epoll set.
     Other,
 }
 
-/// The kind of descriptor whose `fd/<n>` link reads `target`; `file_type` is the `S_IFMT` bits
-/// of what the link leads to, asked only for a path.
+/// `file_type` gives the `S_IFMT` bits of what the link leads to, asked only for a path.
 pub fn fd_kind(target: &str, file_type: impl FnOnce() -> Option<u32>) -> FdKind {
     if target.starts_with('/') {
         return match file_type() {
@@ -274,18 +265,16 @@ pub fn fd_kind(target: &str, file_type: impl FnOnce() -> Option<u32>) -> FdKind 
     }
 }
 
-/// One open file descriptor: its number, kind and what its link reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenFile {
     pub fd: i32,
     pub kind: FdKind,
     pub target: String,
-    /// The TCP or UDP socket it is, when the socket list was read and holds it.
+    /// Set when the socket list was read and holds it.
     pub socket: Option<Socket>,
 }
 
-/// The descriptors under a process's `fd` folder; one closed while it is read is left out. A
-/// socket is looked up in `sockets` when given.
+/// `dir` is `/proc/<pid>`; a descriptor closed while it is read is left out.
 pub fn read_files(dir: &Path, sockets: Option<&Sockets>) -> Got<Vec<OpenFile>> {
     let entries = match std::fs::read_dir(dir.join("fd")) {
         Ok(e) => e,
@@ -312,10 +301,9 @@ pub fn read_files(dir: &Path, sockets: Option<&Sockets>) -> Got<Vec<OpenFile>> {
     Got::Value(files)
 }
 
-/// The `S_IFMT` bits of what magic link `path` (`/proc/<pid>/fd/<n>`) leads to, from the
-/// kernel's cache: a stopped network or FUSE mount is never asked. A file's type never changes,
-/// so the cached one is right. A plain path is walked component by component, so it never comes
-/// here.
+/// The `S_IFMT` bits, from the kernel's cache: a stopped network or FUSE mount is never asked, and
+/// a file's type never changes. Only for a magic link (`/proc/<pid>/fd/<n>`), as a plain path would
+/// be walked component by component.
 fn cached_type(path: &Path) -> Option<u32> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -334,8 +322,8 @@ fn cached_type(path: &Path) -> Option<u32> {
     (r == 0 && st.stx_mask & libc::STATX_TYPE != 0).then_some(u32::from(st.stx_mode) & libc::S_IFMT)
 }
 
-/// `s` with each control and invisible format character (a newline, a bidi override) as U+FFFD,
-/// so a name shows on one line in the order it is stored.
+/// Each control and invisible format character (a newline, a bidi override) becomes U+FFFD, so a
+/// name shows on one line in the order it is stored.
 pub fn printable(s: &str) -> String {
     (s.chars())
         .map(|c| match c.is_control() || reprisefs::names::invisible(c) {
@@ -345,19 +333,16 @@ pub fn printable(s: &str) -> String {
         .collect()
 }
 
-/// One process, as its sheet shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     pub ppid: i32,
     pub state: char,
     pub priority: i64,
     pub nice: i64,
-    /// User and system time, in seconds.
     pub user_secs: u64,
     pub system_secs: u64,
-    /// How long it has run, in seconds.
     pub run_secs: u64,
-    /// When it started, in seconds since the epoch; None without the boot time.
+    /// In seconds since the epoch; None without the boot time.
     pub started: Option<u64>,
     pub minflt: u64,
     pub majflt: u64,
@@ -372,17 +357,15 @@ pub struct Reading {
     pub oom_score: Option<u32>,
     pub threads: Got<Vec<Thread>>,
     pub files: Got<Vec<OpenFile>>,
-    /// Every core's clock ticks since boot, read next to the threads, which a thread's ticks are
-    /// a share of between two readings.
+    /// In clock ticks since boot, read next to the threads, whose share it gives between two
+    /// readings.
     pub cpu_total: u64,
 }
 
-/// How [`Reader::read`] reads: the clock tick rate, the boot time, and where a process runs
-/// ([`sandbox`]).
 #[derive(Clone, Copy)]
 pub struct Reader {
     pub hz: u64,
-    /// When the machine booted, in seconds since the epoch.
+    /// In seconds since the epoch.
     pub boot: Option<u64>,
     pub placement: fn(i32) -> Placement,
 }
@@ -405,15 +388,14 @@ impl Reader {
         }
     }
 
-    /// The `btime` of `root`'s (`/proc`'s) `stat`.
+    /// `root` is `/proc`.
     pub fn boot_at(root: &Path) -> Option<u64> {
         let stat = std::fs::read_to_string(root.join("stat")).ok()?;
         parse_btime(&stat)
     }
 
-    /// Process `pid` under `root` (`/proc`), while it is the one that started at `start` clock
-    /// ticks after boot, with the machine up `uptime` seconds; None once it has ended. Its
-    /// sockets are looked up in `sockets` when given.
+    /// Only while `pid` is the process that started at `start` clock ticks after boot; None once it
+    /// has ended. `uptime` is in seconds, `root` is `/proc`.
     pub fn read(
         &self,
         root: &Path,
@@ -453,8 +435,7 @@ impl Reader {
         let cpu_total = procfs::read_cpu(root).map_or(0, |(t, _)| t.total);
         let threads = read_threads(&dir);
         let files = read_files(&dir, sockets);
-        // Read last, so the state and times are those the other files were read in, and a
-        // process reaped meanwhile reads as ended.
+        // Read last: a process reaped meanwhile reads as ended.
         let stat = stat()?;
         Some(Reading {
             ppid: stat.ppid,

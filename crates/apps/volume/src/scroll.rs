@@ -7,7 +7,6 @@ use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 
-/// The body showing in `body`, laid out for scrolling.
 pub struct Placed {
     pub frame: Frame,
     pub view: scrollview::Layout,
@@ -18,7 +17,6 @@ pub struct Placed {
 }
 
 impl Placed {
-    /// Whether the body scrolls.
     pub fn scrolls(&self) -> bool {
         self.view.bar.is_some()
     }

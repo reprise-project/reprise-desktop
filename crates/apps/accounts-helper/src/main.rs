@@ -56,7 +56,6 @@ use std::io::Read;
 use std::path::Path;
 use std::process::ExitCode;
 
-/// The most bytes of one line the helper writes to stderr.
 const MAX_LINE: usize = 512;
 
 use reprise_accounts_helper::add::{self, Add};
@@ -68,7 +67,6 @@ use reprise_accounts_helper::{
     still_free, switch,
 };
 
-/// Where the user databases are.
 const ETC: &str = "/etc";
 
 fn main() -> ExitCode {
@@ -151,7 +149,6 @@ fn make(account: &Add, numbers: Result<Numbers, String>) -> ExitCode {
     }
 }
 
-/// The password's hash, a line of standard input.
 fn hash_given() -> Result<String, String> {
     let mut hash = String::new();
     // A hash cut at the limit is over the longest one taken.
@@ -171,7 +168,7 @@ fn changed(done: Result<(), String>) -> ExitCode {
     }
 }
 
-/// Gives the kept home to the account `to`, else to root. `unnoted` is why the deleted account's number could not be noted.
+/// `unnoted`: why the deleted account's number could not be noted.
 fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCode {
     let (uid, gid) = (order.uid, order.gid);
     if let Err(t) = still_free(uid, gid) {
@@ -250,7 +247,6 @@ fn tell(left: &[String]) {
     }
 }
 
-/// `line` cut to at most [`MAX_LINE`] bytes, on a character boundary.
 fn capped(line: &str) -> &str {
     let mut end = line.len().min(MAX_LINE);
     while !line.is_char_boundary(end) {

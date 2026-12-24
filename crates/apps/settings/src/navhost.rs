@@ -1,8 +1,5 @@
-//! Settings' nav row: the crumbs Control Panel ▸ the open page's heading ▸ the page (or the
-//! program whose link the list's keys rest on), and what a crumb, a chevron's row, the recent
-//! places drop or a typed address opens. The Control Panel crumb opens nothing, as Settings has
-//! no overview page; typed, Control Panel opens the first page. A heading opens its first page, a
-//! page opens in place and a program starts as its list row starts it. Typed text that names no
+//! Settings' nav row: the crumbs, their menus and the address. The Control Panel crumb opens
+//! nothing, as Settings has no overview page, but typed it opens the first page. Text that names no
 //! page, heading or program is searched for.
 
 use crate::SettingsApp;
@@ -16,7 +13,6 @@ use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::raster::Rect;
 
-/// What a row of a menu the nav row opened does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Pick {
     /// A crumb's target ([`Target`] as text).
@@ -27,17 +23,14 @@ pub(crate) enum Pick {
 
 #[derive(Default)]
 pub(crate) struct NavHost {
-    /// A menu the row opened; it shows on popups of its own.
     pub menu: Option<Popup<Pick>>,
-    /// The page or program the crumbs name.
     trail_for: Option<Entry>,
-    /// The place's icon the address shows.
     icon: PlaceIcon,
-    /// The menu the row asked for, opened once the event has a context.
+    /// Opened once the event has a context.
     pub asked: Option<(RowMenu, Rect)>,
 }
 
-/// Whether the nav row shows under `theme`: where the frame's glass runs under the client.
+/// The row shows only where the frame's glass runs under the client.
 pub(crate) fn glass(theme: &reprisekit::theme::Theme) -> bool {
     reprisekit::look::client_glass(theme, true).is_some()
 }
@@ -46,7 +39,7 @@ fn heading_of(page: Page) -> Option<Heading> {
     Heading::of(Entry::Page(page))
 }
 
-/// The crumbs for `page`, and the text the address edits from.
+/// Also returns the text the address edits from.
 pub(crate) fn crumbs(page: Page) -> (Vec<Crumb>, String) {
     let root = panel::root();
     let heading = heading_of(page).expect("every page is in GROUPS");
@@ -66,8 +59,7 @@ pub(crate) fn crumbs(page: Page) -> (Vec<Crumb>, String) {
 }
 
 impl SettingsApp {
-    /// Fetches the address's icon at the crumbs' size: on the first event and before each draw,
-    /// again once the text size or the scale moved it.
+    /// Runs on the first event and before each draw: the icon follows the text size and the scale.
     pub(crate) fn prime_nav_icon(&mut self, ctx: &mut Ctx) {
         let u = ctx.form_units();
         if (self.nav.icon).follow(&["preferences-system"], u, &mut ctx.icons) {
@@ -75,8 +67,6 @@ impl SettingsApp {
         }
     }
 
-    /// The crumbs follow the open page, or the program link the list's keys rest on; the Control
-    /// Panel crumb opens nothing.
     pub(crate) fn sync_trail(&mut self) {
         let shown = registry::shown(&self.sheet);
         if self.nav.trail_for == Some(shown) || self.sheet.editing_address() {
@@ -97,8 +87,7 @@ impl SettingsApp {
         (self.sheet).set_trail(crumbs, &text, &panel::root(), icon);
     }
 
-    /// The sheet turned through its history: as a page opened from the list does, except that a
-    /// row part with the keyboard keeps it.
+    /// As a page opened from the list, except that a row part with the keyboard keeps it.
     pub(crate) fn page_turned(&mut self) -> Reply {
         let open = self.sheet.tabs.open;
         if self.search_hits.get(open).is_some_and(Option::is_none) {
@@ -112,12 +101,10 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// A crumb's target or the text typed into the address: a place, else a search.
     pub(crate) fn nav_go(&mut self, text: &str) -> Reply {
         self.nav_open(panel::row_place(text), text)
     }
 
-    /// A chevron menu's row: a place or a program.
     fn nav_pick(&mut self, text: &str) -> Reply {
         self.nav_open(Target::parse(text), text)
     }
@@ -149,7 +136,6 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// The rows of the menu the row asked for.
     pub(crate) fn nav_rows(&self, m: RowMenu, ctx: &Ctx) -> Vec<(MenuItem, Option<Pick>)> {
         let open = registry::open(&self.sheet);
         let go = |label: &str, t: Target, here: bool, live: bool| {
@@ -234,7 +220,7 @@ impl SettingsApp {
         }
     }
 
-    /// A press while the row's menu is open: the menu takes it, one outside closing it.
+    /// A press outside closes the menu.
     pub(crate) fn nav_menu_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let step = self.nav.menu.as_mut()?.press(x, y, ctx);
         Some(self.nav_step(step))

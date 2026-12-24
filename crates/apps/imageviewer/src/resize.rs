@@ -19,14 +19,12 @@ pub(crate) const CLIENT: (i32, i32) = (
     resizeform::GROUP.y + resizeform::GROUP.height + 8 + BUTTON_H + 8,
 );
 
-/// The size and filter Save As writes the picture at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Resize {
     pub(crate) size: (u32, u32),
     pub(crate) filter: Filter,
 }
 
-/// The dialog: the Resize group with OK and Cancel along the bottom.
 pub(crate) fn form() -> Form {
     let (w, h) = CLIENT;
     let mut items = resizeform::items();
@@ -81,8 +79,7 @@ fn within(from: (u32, u32), r: Resize, cap: u64) -> Result<Resize, String> {
 }
 
 impl Resize {
-    /// This resize, asked of an `old` picture, for the `new` one its file now holds: each side
-    /// scaled as that side changed.
+    /// For the `new` picture the file now holds: each side is scaled as that side changed.
     pub(crate) fn rescaled(self, old: (u32, u32), new: (u32, u32)) -> Result<Resize, String> {
         if old == new {
             return Ok(self);
@@ -108,7 +105,6 @@ impl Viewer {
         }
     }
 
-    /// Closes Resize and any error box over it.
     fn close_resize(&mut self) {
         self.resize = None;
         self.error.withdraw(|w| w == RESIZE);
@@ -152,7 +148,7 @@ impl Viewer {
     }
 }
 
-/// What the fields ask of a `base` picture, refused past `cap` bytes of memory.
+/// Refused past `cap` bytes of memory.
 fn resize_of(f: &Form, base: (i32, i32), cap: u64) -> Result<Resize, String> {
     let (w, h) = resizeform::size(f, base, MAX_SIDE)?;
     let r = Resize {

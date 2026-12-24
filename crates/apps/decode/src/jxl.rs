@@ -1,14 +1,9 @@
-//! A JPEG XL's first frame through jxl-rs, refused past a pixel budget, a heap budget or a
-//! deadline.
+//! A JPEG XL's first frame through jxl-rs. It takes no allocator, so [`crate::heapcap`] holds its
+//! heap: past [`heap_budget`] a large request gets null, which jxl-rs answers with an error.
 //!
-//! jxl-rs takes no allocator, so its heap is held by [`crate::heapcap`] on the decoding thread:
-//! past [`heap_budget`] a large request gets null, which jxl-rs answers with an out-of-memory
-//! error. The image and each frame may also state no more samples (pixels times channels) than
-//! the budget's RGBA bytes, and Level 5's limits stay on.
-//!
-//! jxl-rs copies the input it is handed into its section buffers and frees a group's once the
-//! group is drawn, so the file goes in [`CHUNK`]s and is never held whole. That leaves the room
-//! for 16-bit samples of a PQ, HLG or linear picture, which band at 8 bits once turned to sRGB.
+//! jxl-rs copies its input into section buffers and frees a group's once it is drawn, so the file
+//! goes in [`CHUNK`]s and is never held whole. That leaves the room for 16-bit samples of a PQ, HLG
+//! or linear picture, which band at 8 bits once turned to sRGB.
 
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
@@ -22,26 +17,22 @@ use jxl::error::Error;
 use crate::colour::ToSrgb;
 use crate::{Refused, Rgba, heapcap};
 
-/// What a decode may hold at once, per byte of the pixel budget: an image in XYB at the budget
-/// takes its samples (twice its RGBA at 16 bits) and jxl-rs's own heap ([`OWN_HEAP`]), and a
-/// reference frame 4 more (f32 a channel).
+/// Per byte of the pixel budget: an XYB image takes its samples (twice its RGBA at 16 bits) and
+/// [`OWN_HEAP`], and a reference frame 4 more (f32 a channel).
 const HEAP_PER_PIXEL_BYTE: u64 = 3;
 
-/// The most input handed to jxl-rs at once.
 const CHUNK: usize = 256 << 10;
 
 /// What jxl-rs holds of its own while drawing a picture, past half the picture's RGBA: its
 /// tables, row buffers and a chunk of input, in bytes.
 const OWN_HEAP: u64 = 8 << 20;
 
-/// The heap a decode may hold under a pixel budget of `pixel_bytes`.
 pub fn heap_budget(pixel_bytes: u64) -> u64 {
     pixel_bytes.saturating_mul(HEAP_PER_PIXEL_BYTE)
 }
 
-/// The first frame of `bytes` (an animation's first, composed), refused when the image or a
-/// frame states more samples than `pixel_bytes`, the decode holds more than [`heap_budget`], or
-/// it takes longer than `time_limit`.
+/// An animation's first frame is composed. Refused past `pixel_bytes` of samples (pixels times
+/// channels, of the image or a frame), [`heap_budget`] or `time_limit`.
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, Refused> {
     let heap = usize::try_from(heap_budget(pixel_bytes)).unwrap_or(usize::MAX);
     match heapcap::within(heap, || decode(bytes, pixel_bytes, time_limit)) {
@@ -104,9 +95,8 @@ fn refusal(e: Error, late: bool) -> Refused {
     }
 }
 
-/// The picture being decoded: `channels` (grey and alpha, or RGBA) a pixel at the start of `px`,
-/// which holds the RGBA it becomes. Samples are 8-bit, or 16-bit (native-endian) for a picture
-/// turned to sRGB here.
+/// `px` starts with `channels` (grey and alpha, or RGBA) a pixel and holds the RGBA they become.
+/// Samples are 8-bit, or native-endian 16-bit for a picture turned to sRGB here.
 struct Out {
     size: (usize, usize),
     channels: usize,
@@ -243,7 +233,6 @@ impl Out {
     }
 }
 
-/// `n` zero bytes, or [`Refused::Memory`] when the heap budget refuses them.
 fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| Refused::Memory)?;
@@ -251,8 +240,8 @@ fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
     Ok(v)
 }
 
-/// jxl-rs's runner: each job inline on the calling thread, none started past `deadline`. jxl-rs
-/// decodes every group of every frame through it, so a file of many layers stops there too.
+/// Runs each job inline, none past `deadline`. Every group of every frame goes through it, so a
+/// file of many layers stops too.
 struct Clock {
     deadline: Instant,
     late: bool,
@@ -414,8 +403,7 @@ mod tests {
         assert_every_code_to_the_top(&got[..w as usize * 4], 250);
     }
 
-    /// Asserts the red samples of RGBA `row` take every code from 0 up to their largest, at
-    /// least `top`.
+    /// Every code from 0 up to the largest of `row`, which is at least `top`.
     fn assert_every_code_to_the_top(row: &[u8], top: u8) {
         let codes: std::collections::BTreeSet<u8> = row.iter().step_by(4).copied().collect();
         let max = codes.last().copied().unwrap_or(0);
@@ -444,9 +432,8 @@ mod tests {
         );
     }
 
-    /// `w`x`w` noise pictures made to hold more than their pixels while decoding, with each one's
-    /// result at a pixel budget of `w`x`w` RGBA: None for decoded, else the refusal. Only the
-    /// pictures whose result `keep` takes are encoded.
+    /// Noise that holds more than its pixels while decoding, with its result at a budget of `w`x`w`
+    /// RGBA: None for decoded. Only pictures whose result `keep` takes are encoded.
     fn adversarial(
         w: u32,
         keep: impl Fn(&Option<Refused>) -> bool,
@@ -529,7 +516,6 @@ mod tests {
             .collect()
     }
 
-    /// The most `f` held at once on this thread.
     fn peak_of<T>(f: impl FnOnce() -> T) -> (T, usize) {
         let (out, spent) = heapcap::within(usize::MAX, f).unwrap();
         (out, spent.peak)
@@ -604,9 +590,7 @@ mod tests {
         h.finish()
     }
 
-    /// Each case decoded once for every large allocation it makes, that one refused, in a child
-    /// process of its own: each gives the picture, [`Refused::Memory`], or an abort (where jxl-rs
-    /// allocates infallibly), which reprise-decode's caller reads as too large.
+    /// An abort, where jxl-rs allocates infallibly, reads as too large to reprise-decode's caller.
     #[test]
     fn a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts() {
         use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -742,7 +726,6 @@ mod tests {
         assert!(p.px == px);
     }
 
-    /// Premultiplied samples come out of jxl-rs divided by alpha.
     #[test]
     fn a_premultiplied_picture_decodes_unpremultiplied() {
         let bytes = encode(1, 1, &[&[100, 50, 24, 128]], true);

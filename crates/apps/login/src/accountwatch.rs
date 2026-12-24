@@ -6,7 +6,7 @@ use std::path::Path;
 
 use inotify::{EventMask, Inotify, WatchMask};
 
-/// The files in `/etc` whose writes can change a user's groups: members and primary gids.
+/// The files in `/etc` whose writes can change a user's groups or switch an account on or off.
 pub const FILES: &[&str] = &["group", "passwd", "shadow"];
 
 /// Calls `written` from a thread after a batch of events holds a write or replacement of one of

@@ -4,7 +4,6 @@
 use alacritty_terminal::term::TermMode;
 use repriseapp::KeyInput;
 
-/// A key the window keeps for itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
     NewTab,
@@ -26,8 +25,7 @@ pub enum Shortcut {
     PageDown,
 }
 
-/// The window's own meaning of `k`, if it has one. Shift+PgUp/PgDn and Shift+F10 are the window's
-/// only outside the alternate screen, where a full-screen program takes them.
+/// A full-screen program (alternate screen) takes Shift+PgUp/PgDn and Shift+F10 itself.
 pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     use Shortcut::*;
     let m = k.mods;
@@ -57,8 +55,7 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     })
 }
 
-/// What a press sends; `None` for a key the window keeps (Ctrl+Shift+T, W, C, V, A, F, N, comma,
-/// Space) or one with nothing to send (a modifier alone).
+/// `None` for a key the window keeps or one with nothing to send (a modifier alone).
 pub fn encode(k: &KeyInput, mode: TermMode) -> Option<Vec<u8>> {
     let text = k.utf8.as_deref().filter(|t| !t.is_empty());
     if k.sym == 0 {
@@ -97,9 +94,8 @@ pub fn encode(k: &KeyInput, mode: TermMode) -> Option<Vec<u8>> {
     })
 }
 
-/// `text` as a paste, its control characters but tab and line ends dropped: wrapped in the
-/// bracketed-paste marks when the program asked for them, with any marks inside cut so the paste
-/// cannot end itself; otherwise with each line ended by CR.
+/// Wrapped in the bracketed-paste marks when the program asked for them, with any marks inside cut
+/// so the paste cannot end itself; otherwise each line ends in CR.
 pub fn bracket_paste(text: &str, mode: TermMode) -> Vec<u8> {
     let clean = pasteable(text);
     let text = clean.as_ref();
@@ -127,8 +123,8 @@ pub fn bracket_paste(text: &str, mode: TermMode) -> Vec<u8> {
     out
 }
 
-/// `text` without the C0, DEL and C1 controls, which could start an escape sequence or act as a
-/// key in a program that reads the paste as typed input.
+/// Drops control characters, which could start an escape sequence or act as a key in a program that
+/// reads the paste as typed input.
 pub fn pasteable(text: &str) -> std::borrow::Cow<'_, str> {
     let drop = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r');
     match text.contains(drop) {
@@ -143,7 +139,7 @@ pub fn pasteable(text: &str) -> std::borrow::Cow<'_, str> {
 
 const SPACE: u32 = 0x20;
 const COMMA: u32 = 0x2c;
-/// What comma gives with Shift held on a US layout.
+/// Shift+comma on a US layout.
 const LESS: u32 = 0x3c;
 const BACKSPACE: u32 = 0xff08;
 const TAB: u32 = 0xff09;
@@ -168,7 +164,6 @@ fn lower(sym: u32) -> u32 {
     }
 }
 
-/// The C0 byte Ctrl makes of `sym`.
 fn ctrl_byte(sym: u32) -> Option<u8> {
     Some(match lower(sym) {
         s @ 0x61..=0x7a => (s - 0x60) as u8,
@@ -183,7 +178,6 @@ fn ctrl_byte(sym: u32) -> Option<u8> {
     })
 }
 
-/// An escape sequence key: cursor and editing keys, F keys, and the keypad in application mode.
 /// `param` is xterm's modifier parameter, 1 for none.
 fn sequence(sym: u32, param: u8, mode: TermMode) -> Option<Vec<u8>> {
     let cursor = match sym {
@@ -261,7 +255,6 @@ mod tests {
     const KP_ENTER: u32 = 0xff8d;
     const SPACE: u32 = 0x20;
     const COMMA: u32 = 0x2c;
-    /// What comma gives with Shift held on a US layout.
     const LESS: u32 = 0x3c;
     const BACKSPACE: u32 = 0xff08;
 

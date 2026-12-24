@@ -45,7 +45,6 @@ pub(crate) fn release(x: i32, y: i32, button: u32) -> Event {
     })
 }
 
-/// Alt with `ch`: the access key a form's label marks.
 fn alt(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
@@ -148,7 +147,7 @@ fn click(p: &mut Paint, ctx: &mut Ctx, (x, y): (i32, i32), button: u32) -> Reply
     p.event(MAIN, release(x, y, button), ctx)
 }
 
-/// The current tab's command labelled `label`, its group opened first when folded.
+/// Opens the command's group first when it is folded.
 fn command_target(p: &mut Paint, ctx: &mut Ctx, label: &str, piece: Piece) -> Target {
     p.sync_ribbon(ctx, Some(1));
     let tab = &p.ribbon.tabs[p.ribbon.current];
@@ -226,7 +225,7 @@ fn shift_key(sym: u32) -> Event {
     })
 }
 
-/// The name of the node the main window's access tree has the keyboard on.
+/// The focused node of the main window's access tree.
 fn focused_name(p: &mut Paint, ctx: &Ctx) -> Option<String> {
     let mut tree = reprisekit::access::Tree::new(reprisekit::access::node(
         reprisekit::access::accesskit::Role::Window,
@@ -317,8 +316,6 @@ fn a_click_on_a_swatch_or_a_tool_takes_the_keyboard_there() {
     assert_eq!(focused_name(&mut p, &ctx).as_deref(), Some("Brush"));
 }
 
-/// A key brings out the focus mark on the tool the keyboard is on; Tab carries it to the colour
-/// box.
 #[test]
 fn a_key_draws_the_focus_mark_in_the_box_the_keyboard_is_in() {
     let mut ctx = test_ctx();
@@ -361,8 +358,6 @@ fn a_key_draws_the_focus_mark_in_the_box_the_keyboard_is_in() {
     );
 }
 
-/// 100% shows one picture px on one device px at every scale, as Image Viewer's 100% does, and
-/// the status bar's zoom says how many device px a picture px takes.
 #[test]
 fn at_100_percent_a_picture_px_is_one_device_px_at_every_scale() {
     for d in SCALES {
@@ -665,8 +660,7 @@ fn an_empty_paste_changes_nothing() {
 const JXL: &[u8] = &[0xff, 0x0a, 0, 0];
 const AVIF: &[u8] = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf\0\0\x01\x0ameta";
 
-/// Paint decoding JPEG XL and AVIF with a reprise-decode stand-in at `dir` that runs `body` after
-/// reading its request.
+/// Decodes JPEG XL and AVIF with a stand-in that runs `body` after reading its request.
 fn with_fake_helper(dir: &Path, body: &str) -> Paint {
     use repriseapp::decode::{Format, HelperDecoder};
     use std::os::unix::fs::PermissionsExt;
@@ -1124,7 +1118,7 @@ fn typing_replaces_the_number_a_size_field_opens_on_and_a_refused_one() {
     assert_eq!((p.doc.img.w, p.doc.img.h), (64, 128));
 }
 
-/// The window point in the middle of `h`, the picture's sizing handle.
+/// The middle of the picture's sizing handle `h`.
 fn handle_point(p: &Paint, ctx: &Ctx, h: sizehandles::Handle) -> (i32, i32) {
     let r = p.handles(&p.lay(ctx)).rect(h);
     (r.x + r.width / 2, r.y + r.height / 2)
@@ -1289,7 +1283,7 @@ fn resize_and_flip_change_the_whole_picture() {
     assert_eq!(p.doc.img.get(19, 0), Some(WHITE));
 }
 
-/// Types `s` over the whole of the focused field of the dialog.
+/// Replaces the whole of the focused field.
 fn retype(p: &mut Paint, ctx: &mut Ctx, s: &str) {
     let edit = |k: reprisekit::textedit::EditKey| {
         Event::Key(KeyInput {
@@ -1493,7 +1487,6 @@ fn new_on_a_changed_picture_asks_first() {
     assert_eq!(p.doc.img.get(3, 1), Some(WHITE));
 }
 
-/// The prompt up and its window.
 fn prompt_up(p: &Paint) -> Option<(Prompt, WinId)> {
     Some((p.prompt.up()?.1.clone(), p.prompt.win()?))
 }
@@ -1538,7 +1531,7 @@ fn save_changes_raised_behind_a_draw_failure_is_up_after_its_ok_and_yes_still_qu
     assert!(dir.path().join("drawing.png").exists());
 }
 
-/// A picture with a stroke and no file, whose `emergency` writes to `dir`.
+/// A stroke and no file; `emergency` writes to `dir`.
 fn edited_picture(dir: &Path, ctx: &mut Ctx) -> Paint {
     let mut p = Paint::new(None);
     p.rescue_dir = Some(dir.to_path_buf());
@@ -1548,7 +1541,7 @@ fn edited_picture(dir: &Path, ctx: &mut Ctx) -> Paint {
 }
 
 impl Paint {
-    /// Writes this picture to `dir` as the recovery file process `pid` left for `stem`.
+    /// As process `pid` left it.
     fn keep_for_recovery(&self, dir: &Path, pid: u32, stem: &str) {
         let bytes = file::encode(&self.doc.img, &crate::files::RECOVERY, None)
             .expect("encoded")
@@ -1770,8 +1763,7 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
     assert!(p.saveas.is_none() && !p.doc.dirty);
 }
 
-/// Hands a JPEG XL save's worker answer to `p` through wakes, as the program's loop does; the
-/// reply of the wake it landed on.
+/// Wakes `p` until the JPEG XL encode lands; the reply of that wake.
 fn land_encode(p: &mut Paint, ctx: &mut Ctx) -> Reply {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
@@ -1854,7 +1846,7 @@ fn a_quoted_save_as_name_is_written_as_typed() {
     assert!(file::load(&path).is_ok(), "as a PNG");
 }
 
-/// A one-frame 4x2 GIF at `path`.
+/// One frame, 4x2.
 fn write_gif(path: &Path) -> Vec<u8> {
     let mut bytes = Vec::new();
     let frame = image::RgbaImage::from_pixel(4, 2, image::Rgba([200, 30, 30, 255]));
@@ -2301,7 +2293,7 @@ fn a_copy_to_that_cannot_write_keeps_save_as_up_and_the_picture_as_it_was() {
     assert!(p.path.is_none() && !p.doc.dirty);
 }
 
-/// A 2x1 black picture as the clipboard gives it.
+/// 2x1, as the clipboard gives it.
 fn black_png() -> Vec<u8> {
     file::encode(&Bitmap::new(2, 1, BLACK), &PNG, None)
         .unwrap()
@@ -2362,7 +2354,7 @@ fn no_on_save_changes_lets_go_of_a_picture_pasted_under_it() {
     assert_eq!(p.path.as_deref(), Some(picked.as_path()));
 }
 
-/// A changed picture with a recovery file, after No on the Save changes that File > Open asked.
+/// After No on the Save changes that Open asked; the path is the recovery file.
 fn no_then_open(dir: &Path, ctx: &mut Ctx) -> (Paint, PathBuf) {
     let kept = dir.join("kept.png");
     std::fs::write(&kept, black_png()).unwrap();
@@ -2647,8 +2639,7 @@ fn the_size_pane_shows_only_while_there_is_a_size() {
     assert_eq!(texts(&p)[2], "60x40");
 }
 
-/// The tools whose hints fit beside a size: those a selection or a text box shows one for, and
-/// the shape tools, whose hints stay up through a resize of the picture.
+/// The tools whose hints fit beside a size.
 const SIZED: [Tool; 9] = [
     Tool::FreeSelect,
     Tool::Select,
@@ -2703,7 +2694,6 @@ fn every_tool_hint_fits_the_first_window_at_each_text_size_and_beside_a_size() {
     }
 }
 
-/// [`reprisekit::pins::check_file`] on `tests/pins/<name>.txt`.
 #[track_caller]
 fn check_pins(name: &str, got: &[(String, u64)]) {
     let path = reprisekit::crate_dir!()
@@ -2951,7 +2941,7 @@ fn the_text_caret_inverts_the_picture_so_a_stem_under_it_shows_white() {
     );
 }
 
-/// "Hi" typed into a text box on a 400 x 300 picture, seen at `zoom`.
+/// "Hi" typed on a 400x300 picture.
 fn typing(ctx: &mut Ctx, zoom: Zoom) -> Paint {
     let mut p = Paint::new(None);
     p.doc.img = Bitmap::new(400, 300, WHITE);
@@ -3002,7 +2992,7 @@ fn a_text_caret_out_of_view_blinks_in_one_px_and_keeps_the_candidates_in_view() 
     assert_eq!(composing(&mut p, &ctx, "", 0).take_spot(), None);
 }
 
-/// Ctrl with `sym`, holding the edit key it stands for as the host sends it.
+/// Holds the edit key it stands for, as the host sends it.
 fn ctrl(sym: u32, shift: bool) -> Event {
     Event::Key(KeyInput {
         sym,
@@ -3109,8 +3099,7 @@ fn the_edit_keys_stay_with_an_open_text_box() {
     assert!(pasted.paste && !pasted.paste_image, "Ctrl+V");
 }
 
-/// The main window drawn while an input method composes `text`, its caret at byte `cursor`, or
-/// hidden below 0.
+/// `cursor` is a byte offset; below 0 hides the caret.
 fn composing(p: &mut Paint, ctx: &Ctx, text: &str, cursor: i32) -> Canvas {
     let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     c.set_preedit(reprisekit::textedit::Preedit::new(
@@ -3485,8 +3474,8 @@ fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
     check_pins("textbox", &[("wrapped".into(), fnv(&c))]);
 }
 
-/// `text` typed in Tahoma `px` in a box clicked at (10, 10) with the text toolbar's access keys
-/// `keys` pressed, landed on a white 300x60 picture.
+/// In a box clicked at (10, 10) on a white 300x60 picture, with the text toolbar's access keys
+/// `keys` pressed.
 fn typed_with(keys: &str, px: u32, text: &str) -> Canvas {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
@@ -3513,7 +3502,7 @@ fn typed_with(keys: &str, px: u32, text: &str) -> Canvas {
     c
 }
 
-/// The longest run of non-white pixels in any row of `c`.
+/// Of non-white pixels, in any row.
 fn longest_run(c: &Canvas) -> i32 {
     let mut best = 0;
     for y in 0..c.height as i32 {
@@ -3549,7 +3538,7 @@ fn italic_and_underline_on_the_text_toolbar_slant_and_underline_typed_text() {
     check_pins("fonts", &got);
 }
 
-/// How much ink `c` holds: the darkness of every pixel, summed.
+/// The darkness of every pixel, summed.
 fn ink(c: &Canvas) -> u64 {
     c.pixels.iter().map(|p| u64::from(255 - (p & 0xFF))).sum()
 }
@@ -3881,7 +3870,7 @@ fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
 }
 
-/// `dunes.bmp`, read-only, in a fresh folder; None under root, which writes through any mode.
+/// `dunes.bmp`; None under root, which writes through any mode.
 fn read_only_picture() -> Option<(tempfile::TempDir, PathBuf)> {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
@@ -3933,7 +3922,6 @@ fn zip_of(dir: &Path, name: &str) -> PathBuf {
     zip
 }
 
-/// Waits for the save into a zip to end, as its wakes do.
 fn finish_zip_save(p: &mut Paint) -> Reply {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
@@ -4192,8 +4180,7 @@ fn red_with_selection(rect: Rect) -> Paint {
     p
 }
 
-/// Hands the effect worker's answers to `p` through wakes, as the program's loop does, until no
-/// job runs.
+/// Wakes `p` until no effect job runs.
 fn land_effects(p: &mut Paint, ctx: &mut Ctx) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while p.fx.busy() {
@@ -4203,7 +4190,7 @@ fn land_effects(p: &mut Paint, ctx: &mut Ctx) {
     }
 }
 
-/// The dialog's preview, run as the tick after its fields held still would run it.
+/// Runs the tick after the dialog's fields held still.
 fn settle_preview(p: &mut Paint, ctx: &mut Ctx) {
     let e = p.dialog_effect();
     p.effect_tick(e, std::time::Instant::now() + effects::SETTLE);
@@ -4702,7 +4689,7 @@ fn a_slowly_dragged_free_form_path_alternates_black_and_white() {
 
 const SCALES: [f64; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
 
-/// The output at `d` as the host tells it: a fraction with the canvas a whole scale up.
+/// A fraction gets the canvas a whole scale up, as the host does it.
 fn at_output(p: &mut Paint, d: f64, ctx: &mut Ctx) {
     p.follow_fraction(MAIN, (d.fract() != 0.0).then_some(d));
     p.follow_scale(MAIN, d.ceil() as i32, ctx);
@@ -4722,7 +4709,7 @@ fn let_go_at(x: i32, y: i32) -> Event {
     release(x, y, BTN_LEFT)
 }
 
-/// The middle of device px `(x, y)` in logical px at `d`.
+/// In logical px at scale `d`.
 fn device_middle((x, y): (i32, i32), d: f64) -> (f64, f64) {
     ((f64::from(x) + 0.5) / d, (f64::from(y) + 0.5) / d)
 }
@@ -4735,9 +4722,6 @@ fn black_in(p: &Paint, r: Rect) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// At each scale and zoom, scrolled or not, the pencil pressed anywhere inside a picture px's
-/// device px colours that px alone, the status bar names it, and the picture draws it on whole
-/// device px.
 #[test]
 fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom() {
     for d in SCALES {
@@ -4882,7 +4866,6 @@ fn the_layer_key_holds_over_a_hover_and_moves_with_a_stroke_and_the_zoom() {
     assert_ne!(key(&p, &ctx), drawn, "a zoom draws the layer again");
 }
 
-/// The picture's odd device width at 100% falls between logical px.
 #[test]
 fn at_scale_2_the_sizing_handles_butt_a_picture_of_odd_device_width() {
     let mut ctx = test_ctx();
@@ -4914,8 +4897,6 @@ fn at_scale_2_the_sizing_handles_butt_a_picture_of_odd_device_width() {
     assert_eq!(hit_at(&mut p, right + 8, bottom + 8), None, "past the slop");
 }
 
-/// At a fractional scale the handles and a drag's outline draw in the layer, butting the
-/// picture's device edges, and none of them on the window; the handles still answer the pointer.
 #[test]
 fn at_fractional_scales_the_sizing_handles_draw_in_the_layer_on_the_pictures_edges() {
     for d in [1.25, 1.5, 1.75] {
@@ -5596,7 +5577,7 @@ fn dated_jpeg() -> Vec<u8> {
     jpeg_with(dated_tiff(None))
 }
 
-/// The Exif of [`dated_jpeg`], with the MakerNote `note` when given. IFD0's link to IFD1 lies at 34.
+/// `note` is a MakerNote. IFD0's link to IFD1 lies at 34.
 fn dated_tiff(note: Option<&[u8]>) -> Vec<u8> {
     let entry = |tag: u16, kind: u16, count: u32, value: [u8; 4]| {
         [
@@ -5624,7 +5605,7 @@ fn dated_tiff(note: Option<&[u8]>) -> Vec<u8> {
     .concat()
 }
 
-/// An 8x4 JPEG holding the Exif `tiff`.
+/// 8x4.
 fn jpeg_with(tiff: Vec<u8>) -> Vec<u8> {
     use image::ImageEncoder as _;
     let mut bytes = Vec::new();

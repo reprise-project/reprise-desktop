@@ -1,5 +1,5 @@
-//! The colour box's colours and the tool box's glyphs. A glyph is a coverage mask on a 16x16
-//! design grid (option glyphs on their own grids), drawn from geometry at the output scale.
+//! The colour box's colours and the tool box's glyphs: coverage masks on a 16x16 design grid
+//! (option glyphs on their own), drawn from geometry at the output scale.
 
 use crate::doc::{FillStyle, Tool};
 use crate::shapes::Tip;
@@ -7,7 +7,7 @@ use reprisekit::raster::Canvas;
 use reprisekit::shape;
 use reprisekit::theme::Color;
 
-/// The colour box, top row then bottom row.
+/// Top row, then bottom row.
 pub const PALETTE: [(Color, &str); 28] = [
     (Color::rgb(0, 0, 0), "Black"),
     (Color::rgb(128, 128, 128), "Grey"),
@@ -43,7 +43,7 @@ pub fn color_of(px: u32) -> Color {
     Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8)
 }
 
-/// One stroke of a glyph, in design pixels on the glyph's grid.
+/// In design pixels on the glyph's grid.
 enum Mark {
     Line(Vec<(f64, f64)>, f64),
     Fill(Vec<(f64, f64)>),
@@ -53,8 +53,7 @@ enum Mark {
     Dots(Vec<(f64, f64)>, f64),
 }
 
-/// The marks drawn white over a `w`x`h` grid at `d` device px per design px, as a mask canvas at
-/// scale `d`.
+/// White over a `w`x`h` grid at `d` device px per design px.
 fn mask(w: i32, h: i32, d: i32, marks: &[Mark]) -> Canvas {
     let k = f64::from(d);
     let sc = |p: &[(f64, f64)]| p.iter().map(|&(x, y)| (x * k, y * k)).collect::<Vec<_>>();
@@ -114,7 +113,7 @@ fn dashed(pts: &[(f64, f64)], dash: f64) -> Vec<Mark> {
     out
 }
 
-/// The tool's glyph at `d` device px per design px.
+/// `d` is device px per design px.
 pub fn tool_glyph(tool: Tool, d: i32) -> Canvas {
     let marks = match tool {
         Tool::FreeSelect => dashed(
@@ -259,7 +258,7 @@ pub fn tool_glyph(tool: Tool, d: i32) -> Canvas {
     mask(16, 16, d, &marks)
 }
 
-/// The options well's grid for a line width: a bar `w` px thick across a 32x8 cell.
+/// A bar `w` px thick in a 32x8 cell.
 pub fn width_glyph(w: i32, d: i32) -> Canvas {
     let t = f64::from(w);
     mask(
@@ -297,7 +296,7 @@ pub fn tip_glyph(tip: Tip, size: i32, d: i32) -> Canvas {
     mask(12, 12, d, &marks)
 }
 
-/// An eraser size: a square `n` px wide in a 16x14 cell.
+/// A square `n` px wide in a 16x14 cell.
 pub fn eraser_glyph(n: i32, d: i32) -> Canvas {
     let n = f64::from(n);
     mask(
@@ -308,7 +307,7 @@ pub fn eraser_glyph(n: i32, d: i32) -> Canvas {
     )
 }
 
-/// A spray size: a scatter of dots in a 20x20 cell, in a disc three quarters of radius `r`.
+/// Dots in a 20x20 cell, in a disc three quarters of radius `r`.
 pub fn spray_glyph(r: i32, d: i32) -> Canvas {
     let mut s = crate::shapes::Spray(0x9E37_79B9);
     let dots = s
@@ -339,7 +338,7 @@ pub fn fill_glyph(f: FillStyle, d: i32) -> Canvas {
     mask(32, 14, d, &marks)
 }
 
-/// Selection drawing in a 32x24 cell: the box covering what is under it, or letting it show.
+/// In a 32x24 cell: the box covers what is under it, or lets it show.
 pub fn opaque_glyph(opaque: bool, d: i32) -> Canvas {
     let mut marks = vec![
         Mark::Oval(13.0, 14.0, 5.0, 5.0),

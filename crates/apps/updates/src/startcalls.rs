@@ -1,7 +1,6 @@
-//! What the settings of this computer and of its packages call without anybody starting it: as the
-//! computer starts or somebody signs in, by the clock, for a device, over D-Bus or when packages
-//! change. A package that holds such a command must stay, though no other package names it. One with
-//! a program in Start can go, and its question names the settings.
+//! The commands that the settings of this computer and its packages run by themselves: at boot or
+//! sign-in, by the clock, for a device, over D-Bus or on a package change. A package holding one
+//! must stay unless it has a program in Start; then the question names the settings.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{ErrorKind, Read};
@@ -70,7 +69,7 @@ const PLACES: [(&str, Form); 39] = [
 /// Debian's `keyscript=`, so nothing says that it could not be read.
 const PRIVATE: &str = "etc/crypttab";
 
-/// The most that is read: of one file in bytes, of one place in files and folders, and folders deep.
+/// Read limits: bytes of one file, files and folders of one place, and folders deep.
 const FILE_MAX: u64 = 256 << 10;
 const ITEMS_MAX: usize = 2000;
 const DEPTH_MAX: usize = 4;
@@ -86,7 +85,6 @@ fn is_packaged(at: &Path) -> bool {
 
 #[derive(Debug, Default)]
 pub struct Called {
-    /// The files that were read, by their paths.
     files: Vec<String>,
     /// Which of the files each word is in.
     words: HashMap<String, Vec<usize>>,
@@ -95,7 +93,6 @@ pub struct Called {
 }
 
 impl Called {
-    /// Reads the settings below `root`.
     pub fn read(root: &Path) -> Called {
         let mut called = Called::default();
         let root = root.canonicalize().unwrap_or_else(|_| root.into());
@@ -199,7 +196,7 @@ fn is_remark(line: &str) -> bool {
     start.starts_with("//") || start.starts_with('#') && !line.starts_with("#!")
 }
 
-/// The lines of `text` without its comments, each with those that a `\` at its end continues it by.
+/// The lines of `text` without comments, those continued by a `\` joined.
 fn whole_lines(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut goes_on = false;
@@ -259,7 +256,6 @@ pub mod tests {
 
     use super::*;
 
-    /// A root in the test's own folder with these files.
     pub fn root(name: &str, files: &[(&str, &str)]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("reprise-root-{name}-{}", std::process::id()));
         for (file, text) in files {

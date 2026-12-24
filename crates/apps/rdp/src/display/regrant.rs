@@ -1,10 +1,8 @@
-//! Show mode's screens shared again under a live connection. When the outputs there differ from
-//! the ones the shown grant opened with (a monitor plugged in or removed), a new portal session
-//! opens once they settle; its screens replace the old ones on the same joint, so the client is
-//! resized (Whole) or its surfaces are made again (Paired, Scaled), and input moves to the new
-//! session. Streams that end while the outputs stay, a new session that opens on the same
-//! screens, and two sessions in a row that brought no frame share nothing again; a connection
-//! whose streams all ended then ends as before.
+//! Show mode's screens shared again under a live connection. When its outputs change, a new portal
+//! session opens once they settle; its screens replace the old ones on the same joint, and input
+//! moves to it. Streams that end while the outputs stay, a new session on the same screens, and
+//! [`FRUITLESS`] sessions in a row without a frame share nothing again; a connection whose streams
+//! all ended then ends.
 
 use super::screens::{Joint, Seat};
 use super::{Live, Session, screen_rects};
@@ -62,7 +60,6 @@ impl Settle {
         }
     }
 
-    /// The outputs changed again.
     fn pushed(self) -> Settle {
         let at = (Instant::now() + SETTLE).min(self.first + SETTLE_AT_MOST);
         Settle { at, ..self }
@@ -186,7 +183,6 @@ impl Again {
         }
     }
 
-    /// A screen streams a frame.
     pub(super) fn framed(&mut self) {
         self.fruitless = 0;
     }
@@ -293,7 +289,6 @@ mod tests {
         Fail,
     }
 
-    /// One show-mode connection on bitmaps.
     struct Connection {
         lives: Lives,
         senders: Senders,
@@ -305,7 +300,6 @@ mod tests {
         joint: Joint,
     }
 
-    /// Starts a grant's screens on bitmaps, a regrant's as `regranted` says.
     fn start(told: &Told, links: &Links, senders: &Senders, regranted: Regranted) -> Start {
         let (told, links, senders) = (told.clone(), links.clone(), senders.clone());
         Box::new(move |grant: Grant| {
@@ -402,7 +396,6 @@ mod tests {
             self.outputs.send_replace(Some(names.into_iter().collect()));
         }
 
-        /// Every stream of the newest grant ends.
         fn streams_end(&self) {
             self.senders.lock().unwrap().last_mut().unwrap().clear();
         }

@@ -1,14 +1,9 @@
-//! The Tablet page: the tablet pads the compositor has, and for the one
-//! picked a combo per button, pad key and ring, strip and dial direction,
-//! offering (None), a few common actions and key chords, and whatever else
-//! the file binds it to; and an up-down for the ring and strip steps.
+//! The Tablet page: the pads the compositor has, with a combo per button, key and direction of the
+//! one picked.
 //!
-//! The bindings are `[[tablet_pads]]` entries in `config.toml`. A pad
-//! edits the first entry whose `name` glob matches it, as the compositor
-//! picks it, or a new entry naming it. Only the entry's own keys are
-//! edited, in place: its `[[tablet_pads.modes]]` and comments stay. The
-//! pads come over D-Bus (`reprisebus::tray::tablet_pads`) each time the
-//! page opens.
+//! The bindings are `[[tablet_pads]]` entries in `config.toml`. A pad edits the first entry whose
+//! `name` glob matches it, as the compositor picks it, or a new entry naming it. Only the entry's
+//! own keys are edited, in place: its `[[tablet_pads.modes]]` and comments stay.
 
 use std::collections::BTreeMap;
 
@@ -21,8 +16,7 @@ use crate::model::Label;
 use crate::pages::{Area, GX, X};
 use reprisekit::tr;
 
-/// One `[[tablet_pads]]` entry's own keys; an empty string or `None` is a
-/// key the file leaves out.
+/// An empty string or `None` is a key the file leaves out.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PadEntry {
     pub name: String,
@@ -44,7 +38,6 @@ pub struct PadEntry {
 /// `read` keeps only finite steps, so equality is reflexive.
 impl Eq for PadEntry {}
 
-/// The pad keys a `keys` table names, and their row labels.
 pub const PAD_KEYS: [(&str, Label); 3] = [
     ("buttonconfig", || tr!("tabletpage-config-key")),
     ("controlpanel", || tr!("tabletpage-panel-key")),
@@ -89,8 +82,7 @@ pub enum Step {
 }
 
 impl Step {
-    /// The up-down's id, its range and its unit; it shows the step in
-    /// whole units.
+    /// The up-down's id, its unit's id, its range and its unit.
     fn spin(self) -> (&'static str, &'static str, (i32, i32), &'static str) {
         match self {
             Step::Ring => (RING_STEP, RING_UNITS, (1, 360), "°"),
@@ -98,8 +90,7 @@ impl Step {
         }
     }
 
-    /// The file's value as the up-down's whole units: degrees, or percent
-    /// of the strip.
+    /// Degrees, or percent of the strip.
     fn units(self, v: f64) -> i32 {
         let (_, _, (min, max), _) = self.spin();
         let v = match self {
@@ -125,7 +116,6 @@ impl Step {
     }
 }
 
-/// A row of the page: a binding combo, or a step's up-down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Bind(Slot),
@@ -178,9 +168,7 @@ impl PadEntry {
     }
 }
 
-/// The rows a pad has: each button and pad key, then up and down for its
-/// rings and a ring step, the same for its strips, and up and down for its
-/// dials. At most [`ROWS`].
+/// At most [`ROWS`].
 pub fn rows_of(pad: &Pad) -> Vec<Row> {
     let mut out: Vec<Row> = (1..=pad.buttons)
         .map(|n| Row::Bind(Slot::Button(n)))
@@ -218,7 +206,6 @@ pub fn entry_for(list: &[PadEntry], name: &str) -> Option<usize> {
     })
 }
 
-/// The entry that maps pad `name`, or a new one naming it.
 fn entry_mut<'a>(list: &'a mut Vec<PadEntry>, name: &str) -> &'a mut PadEntry {
     let i = entry_for(list, name).unwrap_or_else(|| {
         list.push(PadEntry {
@@ -230,8 +217,7 @@ fn entry_mut<'a>(list: &'a mut Vec<PadEntry>, name: &str) -> &'a mut PadEntry {
     &mut list[i]
 }
 
-/// Bind `slot` of pad `name` to `value` ("" for none), in the entry that
-/// maps the pad, or a new one naming it.
+/// `value` is "" for none.
 pub fn bind(list: &mut Vec<PadEntry>, name: &str, slot: Slot, value: &str) {
     if value.is_empty() && entry_for(list, name).is_none() {
         return;
@@ -239,7 +225,7 @@ pub fn bind(list: &mut Vec<PadEntry>, name: &str, slot: Slot, value: &str) {
     entry_mut(list, name).set(slot, value);
 }
 
-/// Set pad `name`'s `step` to `units` of its up-down.
+/// `units` as its up-down shows them.
 pub fn set_step(list: &mut Vec<PadEntry>, name: &str, step: Step, units: i32) {
     let e = entry_mut(list, name);
     let v = Some(step.value(units));
@@ -275,7 +261,7 @@ fn steps(e: &PadEntry) -> [Option<f64>; 2] {
     [e.ring_step, e.strip_step]
 }
 
-/// Set `key` to `v`, keeping the comment after the old value.
+/// Keeps the comment after the old value.
 fn set(t: &mut Table, key: &str, v: impl Into<Value>) {
     let mut v = v.into();
     if let Some(old) = t.get(key).and_then(TomlItem::as_value) {
@@ -284,7 +270,7 @@ fn set(t: &mut Table, key: &str, v: impl Into<Value>) {
     t[key] = TomlItem::Value(v);
 }
 
-/// `map` as an inline table, or the key removed when it is empty.
+/// Removes the key when `map` is empty.
 fn write_map<K: ToString>(t: &mut Table, key: &str, map: &BTreeMap<K, String>) {
     if map.is_empty() {
         t.remove(key);
@@ -297,8 +283,7 @@ fn write_map<K: ToString>(t: &mut Table, key: &str, map: &BTreeMap<K, String>) {
     set(t, key, b);
 }
 
-/// `[[tablet_pads]]` as entries; anything but an array of tables reads as
-/// none.
+/// Anything but an array of tables reads as none.
 pub fn read(doc: &DocumentMut) -> Vec<PadEntry> {
     let Some(list) = doc.get(KEY).and_then(TomlItem::as_array_of_tables) else {
         return Vec::new();
@@ -342,8 +327,7 @@ pub fn read(doc: &DocumentMut) -> Vec<PadEntry> {
         .collect()
 }
 
-/// Write the entries that differ from `base` into `doc`'s
-/// `[[tablet_pads]]`, each in place by its index; new ones go last.
+/// Entries that differ from `base` are written in place by their index; new ones go last.
 pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
     if want == base {
         return;
@@ -366,8 +350,6 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
         }
         let t = list.get_mut(i).expect("pushed above");
         let old = base.get(i).cloned().unwrap_or_default();
-        // Only a key that changed is touched, so the rest keep their
-        // comments.
         if e.name != old.name && !e.name.is_empty() {
             set(t, "name", &e.name);
         }
@@ -395,8 +377,6 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
                 None => {
                     t.remove(k);
                 }
-                // A whole step reads back as the integer the file
-                // would have.
                 Some(v) if v.fract() == 0.0 => set(t, k, v as i64),
                 Some(v) => set(t, k, v),
             }
@@ -404,9 +384,8 @@ pub fn write(doc: &mut DocumentMut, want: &[PadEntry], base: &[PadEntry]) {
     }
 }
 
-/// What the combos offer besides a value the file has: (value, row).
-/// Mirrors action names in the compositor's `Action::name` and chords
-/// as `[[keybinds]]` spell them.
+/// (value, row). Mirrors the action names of `repriseconf::keybind::ACTION_NAMES`, and chords as
+/// `[[keybinds]]` spell them.
 pub const CHOICES: &[(&str, Label)] = &[
     ("", || tr!("tabletpage-none")),
     ("ctrl+z", || {
@@ -446,8 +425,7 @@ pub const CHOICES: &[(&str, Label)] = &[
     ("mode", || tr!("tabletpage-next-mode")),
 ];
 
-/// The combo rows for a slot bound to `value`: the choices, then
-/// `value` itself when they do not offer it; and the row to select.
+/// A `value` the choices do not offer joins them. Also returns the row to select.
 pub fn rows(value: &str) -> (Vec<String>, usize) {
     let mut rows: Vec<String> = CHOICES.iter().map(|c| (c.1)()).collect();
     let at = match CHOICES.iter().position(|c| c.0 == value) {
@@ -540,9 +518,7 @@ const LABEL_IDS: [&str; ROWS] = [
     "tablet_label_25",
 ];
 
-/// The page for `pads` in `a`, `picked` the one shown, its rows from
-/// `entries`. With no pad, a line saying so. The combos grow with the
-/// column up to their most.
+/// `picked` is the pad shown.
 pub fn page(a: Area, pads: &[Pad], picked: usize, entries: &[PadEntry]) -> Form {
     let gw = a.gw();
     let mut items = vec![Item::group(

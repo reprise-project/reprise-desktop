@@ -1,5 +1,5 @@
-//! The save prompt's bookkeeping: one action waits at a time and runs exactly once, after the document is saved
-//! or discarded; any Cancel on the way drops it.
+//! The save prompt's one waiting action: it runs exactly once, after the document is saved or
+//! discarded; any Cancel on the way drops it.
 
 use crate::document::Encoding;
 use std::path::{Path, PathBuf};
@@ -11,19 +11,17 @@ pub enum PendingAction {
     Open,
     /// A file dropped on the window, opened as `Missing::New` does.
     OpenFile(PathBuf),
-    /// A file picked from the File menu's recent files.
     OpenRecent(PathBuf),
-    /// A name picked in the Open dialog, with the encoding picked there (`None` detects it).
+    /// From the Open dialog; None detects the encoding.
     Pick(PathBuf, Option<Encoding>),
-    /// The undecodable file's Yes, with its lossy copy and the recovery file it came from.
+    /// The lossy copy and the recovery file it came from.
     Lossy(String, Option<reprisefs::recovery::Claim>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Pending(Option<PendingAction>);
 
-/// The text a Save changes box was asked over, and that its No gives up: the No stands only
-/// while the text is unchanged, so anything that lands under the box or after it asks again.
+/// The text a Save changes box was asked over. Its No stands only while the text is unchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Discard(Vec<String>);
 
@@ -38,9 +36,8 @@ impl Discard {
 }
 
 impl Pending {
-    /// `action` was asked for. On a clean document it is handed straight
-    /// back to run; on a dirty one it waits and the caller opens the
-    /// prompt.
+    /// On a clean document the action comes back to run at once; on a dirty one it waits and the
+    /// caller opens the prompt.
     pub fn ask(&mut self, action: PendingAction, dirty: bool) -> Option<PendingAction> {
         if dirty {
             self.0 = Some(action);
@@ -60,9 +57,7 @@ impl Pending {
         }
     }
 
-    /// The prompt's Yes ran a save that `ok` says succeeded or not. The
-    /// action runs on success; a failed save has its error box up, so
-    /// the action is dropped rather than looking like Exit did nothing.
+    /// A failed save has its error box up and drops the action.
     pub fn saved(&mut self, ok: bool) -> Option<PendingAction> {
         self.0.take().filter(|_| ok)
     }
@@ -71,15 +66,12 @@ impl Pending {
         self.0.take()
     }
 
-    /// Cancel anywhere on the way: the action is off and the document
-    /// stays as it was.
     pub fn cancelled(&mut self) {
         self.0 = None;
     }
 
-    /// Whether an action is still waiting. Yes on an Untitled document
-    /// opens Save As without touching this: the dialog's own Accept or
-    /// Cancel is what settles it.
+    /// Yes on an Untitled document opens Save As without touching this: that dialog's Accept or
+    /// Cancel settles it.
     #[cfg(test)]
     pub fn is_waiting(&self) -> bool {
         self.0.is_some()

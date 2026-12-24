@@ -538,7 +538,6 @@ fn sheet_of(ex: &mut Explorer, ctx: &mut Ctx, open: impl FnOnce(&mut Explorer, &
     quick(start, "Properties");
 }
 
-/// The text of label `id` on any of the open sheet's pages.
 fn sheet_label(ex: &Explorer, id: &str) -> String {
     let p = ex.props.as_ref().expect("the sheet");
     let found = p.sheet.pages.iter().find_map(|f| f.item(id));

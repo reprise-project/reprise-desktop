@@ -1,7 +1,5 @@
-//! A `GetSecrets` for a VPN whose plugin's auth dialog has no external UI mode: the dialog asks
-//! in a window of its own ([`vpn::oldstyle`]), and the secrets it gives are the reply. It runs
-//! until the user answers it, NetworkManager withdraws the request, the session may no longer
-//! box it, or the request's deadline; each of the last three ends it and kills the dialog.
+//! A `GetSecrets` for a VPN whose auth dialog has no external UI mode: it asks in a window of its
+//! own ([`vpn::oldstyle`]), and its answer is the reply.
 
 use std::ffi::OsString;
 
@@ -11,14 +9,12 @@ use crate::vpn::oldstyle;
 use crate::vpn::{SETTING, Secrets as VpnSecrets};
 use reprise_network::vpnplugin::Program;
 
-/// What the dialog runs with, and what its answer is for.
 pub(super) struct Window<'a> {
     pub program: &'a Program,
     pub argv: Vec<OsString>,
     pub input: Zeroizing<Vec<u8>>,
     pub uuid: &'a str,
     pub network: &'a str,
-    /// This session expected the connection.
     pub expected: bool,
     pub end: Instant,
 }
@@ -102,7 +98,7 @@ impl Agent {
     }
 }
 
-/// The accessibility bus's address, or None when `session` gives none within [`A11Y_MAX`].
+/// None when `session` gives none within [`A11Y_MAX`].
 async fn a11y_address(session: &zbus::Connection) -> Option<String> {
     let asked = async {
         (reprisebus::a11y::address(session).await)

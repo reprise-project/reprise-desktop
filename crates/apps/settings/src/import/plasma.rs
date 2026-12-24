@@ -12,7 +12,6 @@ const MAX_FILE: u64 = 1 << 20;
 /// A group's path (`[A][B]` as `["A", "B"]`) and its entries.
 type Group = (Vec<String>, Vec<(String, String)>);
 
-/// A KConfig file: its groups in file order.
 #[derive(Debug, Default)]
 pub(super) struct KConfig {
     groups: Vec<Group>,
@@ -39,8 +38,7 @@ fn unescape(v: &str) -> String {
 }
 
 impl KConfig {
-    /// `text` read; a `[$e]` value has `$HOME` replaced by `home`, a localized key (`Name[de]`)
-    /// is skipped.
+    /// A `[$e]` value has `$HOME` replaced by `home`; a localized key (`Name[de]`) is skipped.
     pub(super) fn parse(text: &str, home: &str) -> KConfig {
         let mut groups: Vec<Group> = vec![(Vec::new(), Vec::new())];
         for line in text.lines() {
@@ -73,13 +71,13 @@ impl KConfig {
         KConfig { groups }
     }
 
-    /// The file at `path`; a FIFO, a device or one over [`MAX_FILE`] reads as none.
+    /// A FIFO, a device or one over [`MAX_FILE`] reads as none.
     fn read(path: &Path, home: &str) -> Option<KConfig> {
         let bytes = reprisefs::ops::read_regular(path, MAX_FILE).ok()?;
         Some(KConfig::parse(&String::from_utf8_lossy(&bytes), home))
     }
 
-    /// Key `key` of group `group`; the last one written wins.
+    /// The last one written wins.
     pub(super) fn get(&self, group: &[&str], key: &str) -> Option<&str> {
         (self.groups.iter().rev())
             .filter(|(g, _)| g.iter().map(String::as_str).eq(group.iter().copied()))
@@ -119,8 +117,8 @@ fn hhmm(v: &str) -> Option<String> {
     (v.len() == 4 && h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"))
 }
 
-/// The picture a wallpaper package (`contents/images/1920x1080.jpg`, ...) shows: the largest one,
-/// from `images_dark` when dark and the package has one.
+/// The largest one of a package (`contents/images/1920x1080.jpg`, ...), from `images_dark` when
+/// dark and the package has one.
 fn package_picture(dir: &Path, dark: bool) -> Option<PathBuf> {
     let contents = dir.join("contents");
     let images = match dark && contents.join("images_dark").is_dir() {
@@ -140,8 +138,7 @@ fn package_picture(dir: &Path, dark: bool) -> Option<PathBuf> {
         .max_by_key(|p| (area(p), std::cmp::Reverse(p.clone())))
 }
 
-/// The desktop's picture and Reprise's position for its fill mode: the containment on the first
-/// screen, else the first with a picture.
+/// From the containment on the first screen, else the first with a picture.
 fn wallpaper(applets: &KConfig, dark: bool) -> Option<Setting> {
     let mut found: Option<(bool, String, Option<&str>)> = None;
     for (g, _) in applets.groups() {
@@ -187,7 +184,7 @@ fn wallpaper(applets: &KConfig, dark: bool) -> Option<Setting> {
     Some(Setting::Wallpaper { path, position })
 }
 
-/// The task manager's pinned programs, in order, from the first one that has any.
+/// In order, from the first task manager that has any.
 fn launchers(applets: &KConfig) -> Vec<Launcher> {
     let list = applets.groups().find_map(|(g, _)| {
         let [c, id, a, aid, conf, general] = g else {
@@ -229,7 +226,7 @@ fn launchers(applets: &KConfig) -> Vec<Launcher> {
         .collect()
 }
 
-/// The digital clock's 12 or 24 hours, when set apart from the locale's.
+/// When set apart from the locale's.
 fn clock(applets: &KConfig) -> Option<String> {
     applets.groups().find_map(|(g, entries)| {
         let [c, _, a, _, conf, appearance] = g else {
@@ -251,8 +248,7 @@ fn clock(applets: &KConfig) -> Option<String> {
     })
 }
 
-/// A libinput device group's entries in kcminputrc (`[Libinput][vendor][product][name]`), the
-/// first touchpad's and the first mouse's.
+/// The first touchpad's and the first mouse's `[Libinput][vendor][product][name]` entries.
 fn devices(input: &KConfig) -> Vec<(Device, &[(String, String)])> {
     let mut out: Vec<(Device, &[(String, String)])> = Vec::new();
     for (g, entries) in input.groups() {
@@ -272,7 +268,6 @@ fn devices(input: &KConfig) -> Vec<(Device, &[(String, String)])> {
     out
 }
 
-/// The settings Plasma's files under `config` hold that Reprise reads, in the sheet's order.
 /// `home` stands in for `$HOME` in a `[$e]` value.
 pub(super) fn settings(config: &Path, home: &str) -> Vec<Setting> {
     let read = |name: &str| KConfig::read(&config.join(name), home).unwrap_or_default();

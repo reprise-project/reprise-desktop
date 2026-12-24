@@ -1,9 +1,5 @@
-//! Background page: a monitor showing the pending wallpaper over the desktop
-//! colour, one picture or a slideshow, their position, the colour, the
-//! slideshow interval, the desktop icons and widgets, and desktop water. The
-//! host fills the list (scan and thumbnails run on threads) and hands in the
-//! decoded or drawn picture; this module lays the page out and composes the
-//! monitor's screen.
+//! Background page: the monitor showing the pending wallpaper, and its controls. The host fills the
+//! list and hands in the decoded picture; scan, thumbnails and decode run on threads.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -35,8 +31,7 @@ pub const MONITOR: &str = "monitor";
 pub const MODE: &str = "wallpaper_mode";
 pub const WALLPAPER: &str = "wallpaper";
 pub const BROWSE: &str = "browse";
-/// What a pick is for: every desktop and monitor, or one desktop or monitor with a picture of
-/// its own.
+/// Every desktop and monitor, or one with a picture of its own.
 pub const USE_FOR: &str = "wallpaper_for";
 const USE_FOR_LABEL: &str = "use_for_label";
 pub fn all_desktops() -> String {
@@ -50,13 +45,11 @@ pub fn everywhere() -> String {
     tr!("backgroundpage-everywhere")
 }
 pub const POSITION: &str = "wallpaper_position";
-/// The file name extensions combo: `[folders] hide_extensions`, which Explorer reads too, so it
-/// stays live while the desktop shows no files.
+/// `[folders] hide_extensions`, which Explorer reads too: live while the desktop shows no files.
 pub const EXTENSIONS: &str = "extensions";
 const EXTENSIONS_LABEL: &str = "extensions_label";
 /// The slideshow row's top at [`Area::MIN`], 10 px under the Desktop icons group.
 const SLIDE_Y: i32 = 392;
-/// The slideshow's interval combo and Shuffle check, greyed for one picture.
 pub const INTERVAL: &str = "slideshow_interval";
 const SLIDE_CONTROLS: [&str; 3] = ["interval_label", INTERVAL, "slideshow_shuffle"];
 const WATER_NOTE: &str = "water_note";
@@ -69,23 +62,18 @@ const RX: i32 = 219;
 fn rw(a: Area) -> i32 {
     a.right() - RX
 }
-/// The list, which takes the right column's width and the page's extra height.
 pub fn list_rect(a: Area) -> Rect {
     Rect::new(RX, 66, rw(a), 123 + a.dh)
 }
-/// Rows the list shows at [`Area::MIN`]: 7 of 17 px inside its 2 px frame.
-/// A picked row is scrolled to within these.
+/// At [`Area::MIN`]: 7 of 17 px inside its 2 px frame.
 const LIST_ROWS: usize = 7;
-/// Width of the screen the monitor stands for; sets how small a centred or
-/// tiled picture shows on it.
+/// Of the screen the monitor stands for, which sizes a centred or tiled picture on it.
 const SCREEN_W: f32 = 1920.0;
-/// Largest decode for the monitor: four times its screen, so a centred or
-/// tiled picture up to 7680 px wide keeps every pixel shown.
+/// Four times the monitor's screen, so a centred or tiled picture up to 7680 px wide keeps every
+/// pixel shown.
 pub const DECODE_MAX: (u32, u32) = (608, 448);
 
-/// A decoded wallpaper for the monitor. `canvas` is None when the file
-/// did not decode; `source_w` is the file's own width, which `canvas`
-/// may have been shrunk from.
+/// `canvas` is None when the file did not decode; `source_w` is the file's own width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picture {
     pub path: String,
@@ -93,9 +81,7 @@ pub struct Picture {
     pub source_w: u32,
 }
 
-/// The built-in wallpapers the list offers after "(None)": every design
-/// in each named variant, and the hue-driven ones also in the glass
-/// colour.
+/// Every design in each named variant, and the hue-driven ones also in the glass colour.
 pub fn builtins() -> Vec<Builtin> {
     Design::ALL
         .iter()
@@ -113,8 +99,7 @@ pub fn builtins() -> Vec<Builtin> {
         .collect()
 }
 
-/// The built-ins the list offers while the config names `picked`: the [`builtins`], then the
-/// built-in `picked` names when they lack it (a grey or hue picture written by hand).
+/// The [`builtins`], then the one `picked` names when they lack it (written by hand).
 pub fn listed_builtins(picked: &str) -> Vec<Builtin> {
     let mut built = builtins();
     if let Some(b) = builtin(picked)
@@ -154,13 +139,11 @@ pub fn builtin_detail() -> String {
     tr!("backgroundpage-reprise")
 }
 
-/// The built-in `[wallpaper] image = s` names, if it names one.
 pub fn builtin(s: &str) -> Option<Builtin> {
     Builtin::from_uri(s)?.ok()
 }
 
-/// `b` in `glass`'s colour drawn at `w` x `h` through the drawn-picture
-/// cache: a list thumbnail or the monitor's screen.
+/// Goes through the drawn-picture cache.
 pub fn draw_builtin(b: Builtin, glass: &reprisekit::glass::Settings, w: u32, h: u32) -> Canvas {
     let b = reprisekit::interfaces::resolve_wallpaper(b, glass);
     let name = wallpapers::cache_name(b, w, h, wallpapers::SEED);
@@ -171,7 +154,6 @@ pub fn draw_builtin(b: Builtin, glass: &reprisekit::glass::Settings, w: u32, h: 
     Canvas::from_pixels(w, h, px)
 }
 
-/// `b`'s row icon at `scale`: the picture drawn into the list's `px` square.
 pub fn thumb(b: Builtin, glass: &reprisekit::glass::Settings, px: i32, scale: i32) -> Canvas {
     let n = (px * scale.max(1)) as u32;
     let mut t = Canvas::with_scale(px as u32, px as u32, scale);
@@ -185,9 +167,8 @@ pub fn label(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Each of `paths` as its list row names it, and the dimmed detail after the name: its
-/// [`label`], or its file name when another of `paths` has the same label (photo.jpg and
-/// photo.png), with its folder's name as the detail when another has the same file name too.
+/// Each row's name and the dimmed detail after it: the [`label`], the file name where two share a
+/// label (photo.jpg and photo.png), and the folder's name as detail where two share that too.
 fn row_labels(paths: &[PathBuf]) -> Vec<(String, String)> {
     fn counts<'a>(
         keys: impl Iterator<Item = &'a str>,
@@ -227,13 +208,8 @@ fn row_labels(paths: &[PathBuf]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The page with an empty list and a black monitor; the host fills the
-/// list ([`fill`] or [`fill_folders`]) and the screen ([`show`]). The
-/// list takes the page's extra height; the controls under it in the
-/// right column, the slideshow row and the water row move down, and the
-/// Desktop icons group stays under the monitor. Tab runs down the left
-/// column, then the right, then the rows under both; the page opens on the
-/// Background combo.
+/// Opens on the Background combo; Tab runs down the left column, the right, then the rows under
+/// both. The list takes the extra height and pushes the rows under it down.
 pub fn page(a: Area) -> Form {
     let right = a.right() - BUTTON_W;
     // A column narrowed for the page's scrollbar takes the width from the colour button.
@@ -374,8 +350,7 @@ pub fn page(a: Area) -> Form {
     .opening_on(MODE)
 }
 
-/// The Use for combo, whose monitor rows are named by their make and model, any length; it grows
-/// with the column as other combos do, and a row too long for it keeps its connector.
+/// Monitor rows go by make and model, any length; a row too long for it keeps its connector.
 fn use_for(a: Area) -> Item {
     let mut item = Item::combo(
         USE_FOR,
@@ -395,24 +370,21 @@ pub fn slideshow(s: &Settings) -> bool {
     !s.slideshow.is_empty()
 }
 
-/// A connected monitor the Use for list offers: its connector name, its Display page label and
-/// its box in the layout (empty while it is off).
+/// `rect` is its box in the layout, empty while it is off.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Monitor {
     pub name: String,
     pub label: String,
-    /// The bytes at the end of `label` a row cut to an ellipsis keeps, the part telling it
-    /// from the other monitors.
+    /// The bytes at the end of `label` a cut row keeps, which tell it from the other monitors.
     pub keep: usize,
     pub rect: Rect,
 }
 
-/// What a pick on the page is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     All,
     Desktop(usize),
-    /// A monitor by connector name.
+    /// By connector name.
     Monitor(String),
 }
 
@@ -424,7 +396,7 @@ fn desktop_rows(s: &Settings) -> usize {
     }
 }
 
-/// What the Use for combo picks: its rows are [`use_for_rows`] of `s` and `monitors`.
+/// `s` and `monitors` give the combo's rows ([`use_for_rows`]).
 pub fn target(form: &Form, s: &Settings, monitors: &[Monitor]) -> Target {
     let Some(i) = form.combo_selected(USE_FOR).and_then(|i| i.checked_sub(1)) else {
         return Target::All;
@@ -436,8 +408,7 @@ pub fn target(form: &Form, s: &Settings, monitors: &[Monitor]) -> Target {
     (monitors.get(i - n)).map_or(Target::All, |m| Target::Monitor(m.name.clone()))
 }
 
-/// The Use for combo's rows: everywhere, then each of the `s.desktops` by name, then each of
-/// `monitors` (the host lists them while two or more are connected).
+/// Everywhere, then the `s.desktops` by name, then `monitors`, listed from two on.
 pub fn use_for_rows(s: &Settings, monitors: &[Monitor]) -> Vec<String> {
     let n = desktop_rows(s);
     let first = match (n > 0, monitors.is_empty()) {
@@ -451,8 +422,7 @@ pub fn use_for_rows(s: &Settings, monitors: &[Monitor]) -> Vec<String> {
         .collect()
 }
 
-/// `target`'s picture as `s` spells it: "" for a desktop or a monitor without one of its own, and
-/// [`PLAIN_WALLPAPER`] for a monitor showing the desktop colour alone.
+/// "" without one of its own, [`PLAIN_WALLPAPER`] for a monitor showing the colour alone.
 pub fn picked<'a>(s: &'a Settings, target: &Target) -> &'a str {
     let own = match target {
         Target::All => Some(&s.wallpaper),
@@ -464,8 +434,7 @@ pub fn picked<'a>(s: &'a Settings, target: &Target) -> &'a str {
     own.map_or("", String::as_str)
 }
 
-/// `s` as the page shows it for `target`: its picture and position (its own, else the ones for
-/// all), never a slideshow; under a slideshow, no picture unless its own ([`preview`]).
+/// Its own picture and position, else the ones for all; never a slideshow ([`preview`]).
 pub fn view<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
     if *target == Target::All {
         return Cow::Borrowed(s);
@@ -490,8 +459,7 @@ pub fn view<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
     })
 }
 
-/// `s` as the monitor shows it for `target`: [`view`], with the slideshow for a desktop or
-/// monitor without a picture of its own.
+/// [`view`], with the slideshow for a desktop or monitor without a picture of its own.
 pub fn preview<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
     let mut v = view(s, target);
     if picked(s, target).is_empty() && !slideshow(&v) && slideshow(s) {
@@ -500,7 +468,6 @@ pub fn preview<'a>(s: &'a Settings, target: &Target) -> Cow<'a, Settings> {
     v
 }
 
-/// Whether `picked` is the picture for all: none, or `s`'s own picture while no slideshow runs.
 fn is_shared(s: &Settings, picked: &str) -> bool {
     picked.is_empty()
         || (!slideshow(s)
@@ -508,8 +475,7 @@ fn is_shared(s: &Settings, picked: &str) -> bool {
                 || (builtin(picked).is_none() && expand(picked) == expand(&s.wallpaper))))
 }
 
-/// Give desktop `n` the picture `picked`; the picture for all desktops (or none) leaves it
-/// without one of its own. Trailing empty entries are dropped.
+/// The picture for all, or none, leaves it without one of its own. Trailing empty entries go.
 pub fn set_for_desktop(s: &mut Settings, n: usize, picked: String) {
     let shared = is_shared(s, &picked);
     let list = &mut s.wallpaper_desktops;
@@ -522,7 +488,6 @@ pub fn set_for_desktop(s: &mut Settings, n: usize, picked: String) {
     }
 }
 
-/// Which of a monitor's own keys a pick sets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OwnKey {
     Wallpaper,
@@ -530,7 +495,6 @@ pub enum OwnKey {
 }
 
 impl OwnKey {
-    /// The `[[outputs]]` key it stands for.
     pub fn key(self) -> &'static str {
         match self {
             OwnKey::Wallpaper => "wallpaper",
@@ -538,7 +502,6 @@ impl OwnKey {
         }
     }
 
-    /// The page's control that sets it for every monitor.
     pub fn control(self) -> &'static str {
         match self {
             OwnKey::Wallpaper => "wallpaper",
@@ -546,7 +509,7 @@ impl OwnKey {
         }
     }
 
-    /// `o`'s value for it; "" for none.
+    /// "" for none.
     pub fn of(self, o: &crate::model::OutputWallpaper) -> &str {
         match self {
             OwnKey::Wallpaper => &o.wallpaper,
@@ -555,8 +518,7 @@ impl OwnKey {
     }
 }
 
-/// Give monitor `name` its own `value` for `key`; none, or the position for all monitors, leaves
-/// it without one. An entry left with neither is dropped.
+/// None, or the position for all, leaves it without one; an entry with neither is dropped.
 pub fn set_for_monitor(s: &mut Settings, name: &str, key: OwnKey, value: String) {
     let shared = match key {
         OwnKey::Wallpaper => value.is_empty(),
@@ -578,25 +540,21 @@ pub fn set_for_monitor(s: &mut Settings, name: &str, key: OwnKey, value: String)
     list.retain(|o| !o.wallpaper.is_empty() || !o.position.is_empty());
 }
 
-/// A pick for all monitors: each of `connected` (by connector name) shows it, so their own
-/// `key` goes. A monitor not connected keeps its own.
+/// A monitor not connected keeps its own.
 pub fn clear_for_monitors(s: &mut Settings, connected: &[String], key: OwnKey) {
     for name in connected {
         set_for_monitor(s, name, key, String::new());
     }
 }
 
-/// Make `picked` the picture of every monitor, as a Picture row picked for All Screens: no
-/// slideshow runs, and each of `connected` gives up a picture of its own.
+/// As a row picked for All displays: each of `connected` gives up a picture of its own.
 pub fn set_for_all(s: &mut Settings, connected: &[String], picked: String) {
     s.slideshow.clear();
     s.wallpaper = picked;
     clear_for_monitors(s, connected, OwnKey::Wallpaper);
 }
 
-/// The folders the slideshow list offers: each folder holding one of
-/// `pictures`, and `extra` (the pending folder, which may hold none the
-/// scan found), sorted by row name.
+/// Each folder holding one of `pictures`, and the pending `extra`, sorted by row name.
 pub fn folders(pictures: &[PathBuf], extra: Option<PathBuf>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = pictures
         .iter()
@@ -614,8 +572,7 @@ pub fn label_folder(path: &Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
-/// Fill the list with `folders` for a slideshow, `picked` (the config's
-/// spelling) selected and scrolled into view. `icon` is a folder's.
+/// `picked` is in the config's spelling.
 pub fn fill_folders(form: &mut Form, folders: &[PathBuf], picked: &str, icon: Option<&Canvas>) {
     let at = expand(picked).and_then(|p| folders.iter().position(|q| *q == p));
     if let Some(Control::ListBox { list, icons }) = form.item_mut(WALLPAPER).map(|i| &mut i.control)
@@ -628,11 +585,9 @@ pub fn fill_folders(form: &mut Form, folders: &[PathBuf], picked: &str, icon: Op
     }
 }
 
-/// The file the monitor shows for `s`: the pending wallpaper, or for a
-/// slideshow `live` ([`live_slide`]) while it lies in its folder, else the
-/// first picture in `listed` (its folder's `reprisefs::pictures::in_folder`,
-/// the desktop's first slide); empty for none. A built-in is its `reprise:`
-/// spelling in `s`'s glass colour, so a new glass colour is a new picture.
+/// For a slideshow, `live` ([`live_slide`]) while it lies in its folder, else the first of
+/// `listed`, the desktop's first slide. A built-in is its `reprise:` spelling in `s`'s glass
+/// colour, so a new colour is a new picture.
 pub fn monitor_file(s: &Settings, listed: &[PathBuf], live: Option<&Path>) -> String {
     if !slideshow(s) {
         let glass = crate::appearancepage::glass(s);
@@ -651,9 +606,7 @@ pub fn monitor_file(s: &Settings, listed: &[PathBuf], live: Option<&Path>) -> St
         .unwrap_or_default()
 }
 
-/// The picture the running slideshow shows now (`now`, the compositor's
-/// [`repriseconf::SLIDESHOW_PICTURE`]) while the pending slideshow `want`
-/// is the `applied` one; None for another folder, not yet applied.
+/// The running slideshow's picture; None while `want`'s folder is not the `applied` one.
 pub fn live_slide<'a>(
     applied: &Settings,
     want: &Settings,
@@ -663,9 +616,7 @@ pub fn live_slide<'a>(
     (expand(&want.slideshow) == Some(running)).then_some(now?)
 }
 
-/// The folder a slideshow starts on, as the config spells it: `last`,
-/// the one picked before, else the pending `wallpaper`'s folder; `None`
-/// when neither is a folder on disk.
+/// `last`, the folder picked before, else `wallpaper`'s; None when neither is a folder on disk.
 pub fn slideshow_start(last: &str, wallpaper: &str) -> Option<String> {
     if expand(last).is_some_and(|p| crate::wallpapers::is_folder(p) == Some(true)) {
         return Some(last.to_string());
@@ -678,8 +629,7 @@ pub fn slideshow_start(last: &str, wallpaper: &str) -> Option<String> {
         .then(|| parent.to_string_lossy().into_owned())
 }
 
-/// The Home icon's check: its desktop label ("<user>'s Home"), H its
-/// access key.
+/// Its desktop label, "<user>'s Home", H its access key.
 fn home_check() -> String {
     let label = reprisekit::text::escape_mnemonic(&reprisefs::places::home_label());
     match label.strip_suffix("Home") {
@@ -688,7 +638,6 @@ fn home_check() -> String {
     }
 }
 
-/// What each row of the list stands for, top to bottom.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listed(Vec<Row>);
 
@@ -707,8 +656,7 @@ impl Listed {
     }
 }
 
-/// The rows above the built-ins for `target`: a desktop or a monitor can go without a picture of
-/// its own, and only a monitor can show none.
+/// A desktop or a monitor can go without a picture of its own; only a monitor can show none.
 fn lead(target: &Target) -> &'static [Row] {
     match target {
         Target::All => &[Row::None],
@@ -717,7 +665,6 @@ fn lead(target: &Target) -> &'static [Row] {
     }
 }
 
-/// Fill the list with [`rows`]. Returns what it lists.
 pub fn fill(
     form: &mut Form,
     target: &Target,
@@ -738,13 +685,9 @@ pub fn fill(
 /// The [`lead`] rows' icon and a picture row's, each shared by the rows that wear it.
 pub type RowIcons = (Option<Rc<Canvas>>, Option<Rc<Canvas>>);
 
-/// The list's rows: the [`lead`] of `target`, then under a heading the supplied pictures (the
-/// [`listed_builtins`] by [`builtin_label`] and those of `paths` in the system's folders), then
-/// under another the person's own, each of `paths` by its [`row_labels`] with its path as its
-/// tip. `picked` (the config's value: a path, `~/` opening at home, a `reprise:` built-in,
-/// [`PLAIN_WALLPAPER`], or empty for the first row) is selected and scrolled into view. Also
-/// returns each row's icon and what it lists. `icons` are the "(None)" row's and a picture
-/// row's; `thumbs` the built-ins' drawn so far.
+/// The [`lead`] rows, the supplied pictures under a heading (the [`listed_builtins`] and those of
+/// `paths` in the system's folders), then the person's own. `picked`, the config's value, is
+/// selected and scrolled into view. Also returns each row's icon and what it lists.
 pub fn rows(
     target: &Target,
     paths: &[PathBuf],
@@ -807,8 +750,7 @@ fn thumb_of(thumbs: &[(Builtin, Rc<Canvas>)], b: Builtin) -> Option<Rc<Canvas>> 
     thumbs.iter().find(|t| t.0 == b).map(|t| t.1.clone())
 }
 
-/// Put `thumbs` on the rows of the built-ins of `listed`, a list [`fill`] filled,
-/// leaving its selection and scroll as they are.
+/// Leaves the selection and scroll as they are.
 pub fn set_thumbs(form: &mut Form, listed: &Listed, thumbs: &[(Builtin, Rc<Canvas>)]) {
     if let Some(Control::ListBox { icons, .. }) = form.item_mut(WALLPAPER).map(|i| &mut i.control) {
         for (slot, r) in icons.iter_mut().zip(&listed.0) {
@@ -819,8 +761,7 @@ pub fn set_thumbs(form: &mut Form, listed: &Listed, thumbs: &[(Builtin, Rc<Canva
     }
 }
 
-/// Put `pictures`' row icons on the rows of `paths`, the pictures of `listed`, a list [`fill`]
-/// filled; a path without one keeps the picture icon.
+/// A path without one keeps the picture icon.
 pub fn set_pictures(
     form: &mut Form,
     listed: &Listed,
@@ -832,7 +773,6 @@ pub fn set_pictures(
     }
 }
 
-/// [`set_pictures`] on `icons`, the rows' own.
 pub fn put_pictures(
     icons: &mut [Option<Rc<Canvas>>],
     listed: &Listed,
@@ -848,8 +788,6 @@ pub fn put_pictures(
     }
 }
 
-/// The pictures of `paths` whose rows the list shows: `listed`, which [`fill`] filled, laid out
-/// with `cm`.
 pub fn pictures_in_view<'a>(
     form: &Form,
     listed: &Listed,
@@ -871,8 +809,7 @@ pub fn pictures_in_view<'a>(
         .collect()
 }
 
-/// A picture's row icon at `scale` from its thumbnail `t`: the middle square of it filling the
-/// list's `px` square, as a built-in's picture fills it.
+/// The middle square of thumbnail `t` filling the list's `px` square, as a built-in fills it.
 pub fn picture_icon(t: &Canvas, px: i32, scale: i32) -> Canvas {
     let (w, h) = t.device_size();
     let side = w.min(h);
@@ -911,16 +848,15 @@ pub fn selected(form: &Form) -> Option<usize> {
     }
 }
 
-/// Under Span, the layout box of every monitor spanning the picture shown for a target, and the
-/// parts of it the monitor draws: the one monitor Use for picks, else every one spanning.
+/// Under Span: the box of every monitor spanning the picture, and the parts the monitor draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spread {
     pub whole: Rect,
     pub parts: Vec<Rect>,
 }
 
-/// The monitors placing the picture `s` shows for `target` with Span (their own, or the one for
-/// all); None unless two or more do and `target` is all of them or one of them.
+/// Those placing the picture `s` shows for `target` with Span; None unless two or more do and
+/// `target` is all or one of them.
 pub fn spread(s: &Settings, target: &Target, monitors: &[Monitor]) -> Option<Spread> {
     let own = |name: &str| {
         (s.output_wallpapers.iter())
@@ -955,8 +891,7 @@ pub fn spread(s: &Settings, target: &Target, monitors: &[Monitor]) -> Option<Spr
     Some(Spread { whole, parts })
 }
 
-/// `img` spanned over `sp`'s box as its parts show it, each part in its place on a `w` x `h`
-/// screen of `bg`: one part covers the screen, several fit in it together.
+/// One part covers the `w` x `h` screen of `bg`; several fit in it together.
 fn spread_screen(img: &Canvas, w: u32, h: u32, sp: &Spread, bg: Color) -> Canvas {
     let mut out = Canvas::new(w, h);
     out.fill_rect(out.bounds(), bg);
@@ -986,13 +921,8 @@ fn spread_screen(img: &Canvas, w: u32, h: u32, sp: &Spread, bg: Color) -> Canvas
     out
 }
 
-/// What the monitor shows for `s` with `want` the file it shows
-/// ([`monitor_file`]). With none, or while its decode is still running,
-/// or when it did not decode, that is the desktop colour alone (but see
-/// [`show`]). Once
-/// `picture` is `want`'s decode (the same file, however the config
-/// spells it), the picture is composed over the colour the way the
-/// desktop places it, under Span over `spread`.
+/// The desktop colour alone until `picture` is the decode of `want` ([`monitor_file`]), then the
+/// picture as the desktop places it, under Span over `spread`.
 pub fn screen(
     s: &Settings,
     want: &str,
@@ -1021,19 +951,15 @@ pub fn screen(
     }
 }
 
-/// The file to decode for the monitor next: the pending wallpaper `want`
-/// (as the config spells it), unless it is none, a decode is `busy`, or
-/// the picture last decoded, `shown` (spelled as it was then), is that
-/// file already.
+/// None while a decode is `busy` or `shown`, the picture last decoded, is that file.
 pub fn next_decode(want: &str, shown: Option<&str>, busy: bool) -> Option<PathBuf> {
     let file = expand(want)?;
     let on = shown.and_then(expand).is_some_and(|p| p == file);
     (!on && !busy).then_some(file)
 }
 
-/// Put [`screen`] on the monitor, except that while a slideshow folder is
-/// listed or a picture decoded (`pending`) a picture already shown stays,
-/// so a pick goes from one picture straight to the next.
+/// While a folder is listed or a picture decoded (`pending`), a picture already shown stays, so a
+/// pick goes from one picture straight to the next.
 pub fn show(
     form: &mut Form,
     s: &Settings,
@@ -1051,10 +977,8 @@ pub fn show(
     }
 }
 
-/// Grey the water style while water is off and the stirring note unless the style is a fluid,
-/// and show on the Color button the desktop colour `s` gives while `[colors] background` is
-/// unset. The rows that follow what Use for picks follow too while it picks all or a desktop;
-/// [`follow_use_for`] fills it and follows a monitor.
+/// Greys what follows another control, and shows on the Color button the colour `s` gives while
+/// `[colors] background` is unset. For a monitor, [`follow_use_for`] does the rows Use for sets.
 pub fn follow(form: &mut Form, s: &Settings) {
     let picked = form.combo_selected(USE_FOR).unwrap_or(0);
     match picked.checked_sub(1) {
@@ -1072,8 +996,7 @@ pub fn follow(form: &mut Form, s: &Settings) {
     }
 }
 
-/// Fill the Use for combo from `s` and `monitors` (the row picked stays picked while listed), then
-/// follow what it picks.
+/// The row picked stays picked while listed.
 pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor]) {
     let rows = use_for_rows(s, monitors);
     if let Some(Control::Combo(c)) = form.item_mut(USE_FOR).map(|i| &mut i.control)
@@ -1097,8 +1020,7 @@ pub fn follow_use_for(form: &mut Form, s: &Settings, monitors: &[Monitor]) {
     follow_target(form, s, &t);
 }
 
-/// Show `t`'s mode (only all monitors take a slideshow), position and slideshow controls, greying
-/// the position without a picture file, Span for one monitor, and the controls without a slideshow.
+/// Only all monitors take a slideshow, and one monitor takes no Span.
 fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
     form.set_enabled(MODE, *t == Target::All);
     let shown = preview(s, t);
@@ -1128,8 +1050,7 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
 mod tests {
     use super::*;
 
-    /// The Desktop icons group's extensions row on Show and on Hide. The rows above are left out:
-    /// the Home check box reads the user's name.
+    /// Only the extensions row: the Home check box above it reads the user's name.
     #[test]
     fn the_desktop_icons_group_pins_its_pixels_in_every_look() {
         reprisekit::pins::fonts();
@@ -1297,7 +1218,7 @@ mod tests {
         assert_eq!(f.combo_selected(POSITION), Some(span), "taken from all");
     }
 
-    /// Three 1920x1080 monitors side by side, the third off.
+    /// Side by side, the third off.
     fn three_monitors() -> Vec<Monitor> {
         ["DP-1", "DP-2", "DP-3"]
             .into_iter()
@@ -1601,7 +1522,6 @@ mod tests {
         assert_eq!(combo(&f, POSITION), (true, 0));
     }
 
-    /// The Use for row with all desktops picked, with a desktop picked, and greyed with one desktop.
     #[test]
     fn the_use_for_row_pins_its_pixels_in_every_look() {
         reprisekit::pins::fonts();

@@ -43,7 +43,6 @@ fn entry(program: &str) -> Option<fn(Vec<OsString>)> {
     })
 }
 
-/// What `program` prints when its whole command line is `--version` or `-V`.
 fn version(program: &str, rest: &[OsString]) -> Option<String> {
     matches!(rest, [f] if f == "--version" || f == "-V")
         .then(|| format!("{program} {}", env!("CARGO_PKG_VERSION")))

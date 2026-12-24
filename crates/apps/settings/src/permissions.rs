@@ -6,9 +6,8 @@ use repriseapp::Reply;
 use reprisekit::tr;
 use std::sync::mpsc::Receiver;
 
-/// A permission the list shows, kept by its portal in the permission store table of
-/// [`table`](Self::table): under an id of the same name, or one id per restore token for the
-/// screen sharing and remote control grants.
+/// Its portal keeps it in the permission store table [`table`](Self::table): under an id of the
+/// same name, or one id per restore token for screen sharing and remote control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Location,
@@ -63,9 +62,8 @@ impl Kind {
         matches!(self, Kind::ScreenCast | Kind::RemoteDesktop)
     }
 
-    /// Whether an app's stored values allow it; `None` for an answer the portal still asks.
-    /// A location answer is `[accuracy, last use]` and any accuracy but `NONE` allows; the
-    /// others start with `yes`, `no` or `ask`.
+    /// `None` for an answer the portal still asks. A location answer is `[accuracy, last use]`, and
+    /// any accuracy but `NONE` allows; the others start with `yes`, `no` or `ask`.
     fn allows(self, values: &[String]) -> Option<bool> {
         let first = values.first().map(String::as_str);
         match (self, first) {
@@ -77,7 +75,6 @@ impl Kind {
     }
 }
 
-/// What a table holds for one program: its stored values and the ids they are under.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Held {
     pub(crate) app: String,
@@ -100,9 +97,8 @@ pub(crate) fn by_id(kind: Kind, apps: Vec<(String, Vec<String>)>) -> Vec<Held> {
         .collect()
 }
 
-/// A table of restore tokens, given as each token, whether it answers permission prompts and its
-/// values by app id, folded into one program each holding all of its tokens. Sorted by app id,
-/// each program's tokens by id.
+/// Folds a table of restore tokens (token, whether it answers permission prompts, values by app id)
+/// into one entry per program, sorted by app id.
 pub(crate) fn by_token(
     tokens: impl IntoIterator<
         Item = (
@@ -130,8 +126,7 @@ pub(crate) fn by_token(
     out
 }
 
-/// A remembered answer: for location, from Reprise's own prompt (`location.toml`), or for a
-/// Flatpak program from its portal's permission store.
+/// From Reprise's own location prompt (`location.toml`) or a portal's permission store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PermissionAnswer {
     pub(crate) app: String,
@@ -139,13 +134,11 @@ pub(crate) struct PermissionAnswer {
     pub(crate) allow: bool,
     /// It also answers permission prompts ([`Held::prompts`]).
     pub(crate) prompts: bool,
-    /// The permission store ids holding it in its kind's table; none for an answer Reprise's
-    /// own prompt keeps.
+    /// Its permission store ids; none for an answer Reprise's own prompt keeps.
     pub(crate) ids: Vec<String>,
 }
 
-/// The list's answers: the location prompt's, then each table's from `portal`, the ones still
-/// to ask left out.
+/// An answer still to ask is left out.
 pub(crate) fn permission_answers(
     agent: std::collections::BTreeMap<String, bool>,
     portal: Vec<(Kind, Vec<Held>)>,
@@ -180,7 +173,6 @@ impl PermissionAnswer {
     }
 }
 
-/// `entries` of `kind`'s table for [`by_token`].
 fn tokens(
     kind: Kind,
     entries: Vec<reprisebus::permissions::Entry>,
@@ -192,8 +184,7 @@ fn tokens(
     })
 }
 
-/// Each table's stored values; the tables read before the store stopped answering, none when it
-/// does not answer at all. Tests leave the session bus alone.
+/// Holds the tables read before the store stopped answering. Tests leave the session bus alone.
 fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
     if cfg!(test) {
         return Vec::new();
@@ -219,9 +210,8 @@ fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
     out
 }
 
-/// Drop `a` from the state file, or have the portal forget its grants and drop it from the
-/// permission store, where the portal leaves another desktop's tokens and all when it can't start.
-/// Returns whether the program shares or controls on. Blocking.
+/// The portal leaves another desktop's tokens in the store, and all of them when it can't start, so
+/// the store entry goes too. Returns whether the program still shares or controls. Blocking.
 fn forget(a: &PermissionAnswer, location_file: &std::path::Path) -> Result<bool, String> {
     if a.ids.is_empty() {
         let forgot = repriseconf::location::forget_in(location_file, &a.app);
@@ -266,7 +256,6 @@ thread_local! {
     pub(crate) static GOES_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The permission list as read off the loop: its answers, each row's text and icon name.
 #[derive(Debug, Default)]
 pub(crate) struct PermissionList {
     pub(crate) answers: Vec<PermissionAnswer>,
@@ -274,8 +263,7 @@ pub(crate) struct PermissionList {
     pub(crate) icons: Vec<Option<String>>,
 }
 
-/// A row's program: its desktop entry's name, else its app id. The portals file the programs
-/// they could not name under the empty id.
+/// The portals file the programs they could not name under the empty id.
 pub(crate) fn program_name(app: &str, entry: Option<&str>) -> String {
     match entry {
         Some(name) => name.into(),
@@ -284,8 +272,7 @@ pub(crate) fn program_name(app: &str, entry: Option<&str>) -> String {
     }
 }
 
-/// Reprise's own location answers from `file`, the portals', and the program each names, sorted
-/// by the program's name.
+/// Sorted by the program's name.
 fn read_permissions(file: &std::path::Path) -> PermissionList {
     let answers = permission_answers(repriseconf::location::load_from(file), portal_answers());
     let entries = if answers.is_empty() {
@@ -317,7 +304,6 @@ fn read_permissions(file: &std::path::Path) -> PermissionList {
     list
 }
 
-/// A Forget under way.
 pub(crate) struct Forgetting {
     answer: PermissionAnswer,
     /// The row's name of the program: the row may go before the job is done.
@@ -326,9 +312,9 @@ pub(crate) struct Forgetting {
 }
 
 impl SettingsApp {
-    /// Read the permission list off the loop when the Privacy page first shows, and again once
-    /// `permissions_due`: the permission store can take seconds to answer. The list says it is
-    /// loading before the first answer, and keeps its rows until a later one.
+    /// Reads the list off the loop when the Privacy page first shows, and again once
+    /// `permissions_due`: the permission store can take seconds to answer. The rows stay until a
+    /// later answer.
     pub(crate) fn ensure_permissions(&mut self) {
         if !self.permissions_due
             || self.reading_permissions.is_some()
@@ -389,9 +375,8 @@ impl SettingsApp {
         self.sheet.pages[Page::Privacy.index()].set_enabled(pages::FORGET, on);
     }
 
-    /// Forget drops the picked answer where it is kept ([`forget`]), so the program is asked
-    /// again; it waits for no Apply. The store and the portal can take seconds, so the job runs
-    /// off the loop and the row goes when it is done.
+    /// Waits for no Apply. The store and the portal can take seconds, so the job runs off the loop
+    /// and the row goes when it is done.
     pub(crate) fn forget_permission(&mut self) -> Reply {
         let Some((answer, row)) = (self.permissions.selection.picked())
             .filter(|_| self.forgetting.is_none())
@@ -420,8 +405,7 @@ impl SettingsApp {
         self.spawn(job)
     }
 
-    /// Tests run the job on their own thread, where [`FORGOTTEN`] records it, and take the reply
-    /// with [`SettingsApp::forget_done`].
+    /// Tests run the job on their own thread, where [`FORGOTTEN`] records it.
     #[cfg(test)]
     fn start_forget(
         &self,
@@ -432,7 +416,6 @@ impl SettingsApp {
         rx
     }
 
-    /// The Forget under way finished: drop its row, or say it failed and read the list again.
     /// True when the page changed.
     pub(crate) fn forget_done(&mut self) -> bool {
         let Some(f) = &self.forgetting else {

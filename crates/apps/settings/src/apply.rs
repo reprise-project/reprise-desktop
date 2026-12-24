@@ -23,10 +23,8 @@ pub(crate) fn run_as_question() -> String {
     tr!("apply-run-as-question")
 }
 
-/// What Restore Defaults takes out of `config.toml` on a page: its keys off their defaults or set
-/// in the file (on Start Menu, the menu's too; on Shortcuts, `[[keybinds]]`), on Background,
-/// the connected monitors' own wallpaper keys as (connector, key), and on Default Programs the
-/// role combos whose program `mimeapps.list` sets apart from the default, by combo id.
+/// What Restore Defaults takes out of `config.toml` on a page: keys, connected monitors' own
+/// wallpaper keys as (connector, key), and the ids of role combos `mimeapps.list` sets apart.
 #[derive(Debug, Default)]
 pub(crate) struct Restorable {
     pub keys: Vec<Key>,
@@ -40,8 +38,7 @@ impl Restorable {
     }
 }
 
-/// The question Restore Defaults asks on page `p` before taking `r` out of `config.toml`,
-/// naming each setting by its control's label; a monitor's own picture reads "Pictures (DP-1)".
+/// Each setting goes by its control's label; a monitor's own picture reads "Pictures (DP-1)".
 pub(crate) fn restore_question(p: Page, r: &Restorable) -> Message {
     let mut names = pages::key_labels(p, &r.keys);
     for (monitor, key) in &r.outputs {
@@ -63,8 +60,8 @@ pub(crate) fn restore_question(p: Page, r: &Restorable) -> Message {
     })
 }
 
-/// The autostart entries under `config_dirs` and `home` that Startup lists. One a unit of the
-/// session starts (`units` holds their programs) is left out: its check could not stop the unit.
+/// Leaves out one a unit of the session starts (`units` holds their programs): its check could not
+/// stop the unit.
 pub(crate) fn startup_entries(
     config_dirs: &[PathBuf],
     home: &Path,
@@ -76,8 +73,7 @@ pub(crate) fn startup_entries(
     entries
 }
 
-/// The keys the file or the sheet holds off the defaults, against the file's interface's and
-/// Classic's, worked out once per [`SettingsApp::sync_restore`].
+/// Keys off the defaults of the file's interface and of Classic, worked out once a sync.
 #[derive(Default)]
 struct Apart([Option<Vec<Key>>; 2]);
 
@@ -86,8 +82,7 @@ impl SettingsApp {
         autostart::user_dir(&self.autostart_home)
     }
 
-    /// Re-reads the autostart directories on [`SettingsApp::home`], listed when the read lands;
-    /// an unapplied check stays on its entry.
+    /// An unapplied check stays on its entry.
     pub(crate) fn rescan(&mut self) {
         let units = self.session_units.clone();
         let home = self.autostart_home.clone();
@@ -98,7 +93,6 @@ impl SettingsApp {
         }
     }
 
-    /// Lists `entries`, as [`SettingsApp::rescan`] read them, with the marks known so far.
     pub(crate) fn scanned(&mut self, entries: Vec<reprisefs::autostart::Entry>) {
         let pending = self.pending_checks();
         let picked = (self.list.selection.picked())
@@ -128,8 +122,8 @@ impl SettingsApp {
         self.find_gone();
     }
 
-    /// Looks for the entries' programs on a worker of its own, as one on a mount that stopped
-    /// answering holds the look for good; [`SettingsApp::gone_found`] takes the answer on a wake.
+    /// On a worker of its own, as a program on a mount that stopped answering holds the look for
+    /// good.
     fn find_gone(&mut self) {
         let entries = self.entries.clone();
         let look = move || -> HashSet<String> {
@@ -145,14 +139,12 @@ impl SettingsApp {
         }
     }
 
-    /// Marks the entries whose id is in `gone` as not found.
     pub(crate) fn gone_found(&mut self, gone: HashSet<String>) {
         let pending = self.pending_checks();
         self.startup_gone = gone;
         self.show_startup(&pending);
     }
 
-    /// The session's units were read: list the Startup entries without the ones they start.
     pub(crate) fn units_done(&mut self) -> bool {
         let Some(rx) = &self.units_reading else {
             return false;
@@ -168,7 +160,7 @@ impl SettingsApp {
         true
     }
 
-    /// The Startup checks moved since the last Apply, by entry id.
+    /// By entry id.
     pub(crate) fn pending_checks(&self) -> Vec<(String, bool)> {
         let checks = self.list.checks.iter().flatten();
         (self.entries.iter().zip(checks).zip(&self.applied_checks))
@@ -177,7 +169,6 @@ impl SettingsApp {
             .collect()
     }
 
-    /// List the entries with their applied checks, each of `pending` put back on its entry.
     pub(crate) fn show_startup(&mut self, pending: &[(String, bool)]) {
         let mut checks = self.applied_checks.clone();
         for (id, want) in pending {
@@ -190,7 +181,7 @@ impl SettingsApp {
         self.show_osk_note();
     }
 
-    /// Startup row `row`'s check just flipped. Password Prompt going off flips back on until the question's OK.
+    /// Password Prompt going off flips back on until the question's OK.
     pub(crate) fn startup_toggled(&mut self, row: usize) {
         if registry::open(&self.sheet) != Page::Startup
             || self
@@ -209,8 +200,7 @@ impl SettingsApp {
         self.list.checks.clone().unwrap_or_default()
     }
 
-    /// Whether `want` moves a key off `loaded`; `glass_custom` is no key, so a custom colour
-    /// picked and then left writes nothing.
+    /// `glass_custom` is no key, so a custom colour picked and then left writes nothing.
     fn keys_moved(&self) -> bool {
         let mut want = self.want.clone();
         want.glass_custom.clone_from(&self.loaded.glass_custom);
@@ -276,7 +266,7 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// Remove wants a user entry; Add... waits for the installed programs it asked for.
+    /// Add... waits for the installed programs it asked for.
     pub(crate) fn sync_startup_buttons(&mut self) {
         let on = self.removable().is_some();
         let page = &mut self.sheet.pages[Page::Startup.index()];
@@ -311,8 +301,6 @@ impl SettingsApp {
         self.sync_restore();
     }
 
-    /// Restore Defaults on every page whose controls write config keys, greyed where none is
-    /// off its default.
     pub(crate) fn sync_restore(&mut self) {
         let mut apart = Apart::default();
         for p in Page::all() {
@@ -329,9 +317,8 @@ impl SettingsApp {
         }
     }
 
-    /// The defaults Restore Defaults puts back for `keys`: the file's interface's under the
-    /// sheet's Glass style while the interface is the file's, Classic's when the interface itself
-    /// is among them.
+    /// The file's interface's under the sheet's Glass style, Classic's when `keys` has the
+    /// interface.
     fn defaults_for(&self, keys: &[Key]) -> &'static model::Settings {
         let (i, want) = (&self.loaded.interface, &self.want);
         let style = match want.interface == *i {
@@ -344,8 +331,6 @@ impl SettingsApp {
         }
     }
 
-    /// The keys page `p`'s controls write that the file sets or the sheet holds off their
-    /// defaults, and the monitors' own wallpaper keys it restores.
     pub(crate) fn restorable(&self, p: Page) -> Restorable {
         let keys = pages::keys_of(&self.sheet.pages[p.index()]);
         let off = self.off_default(keys.clone(), &mut Apart::default());
@@ -360,8 +345,6 @@ impl SettingsApp {
         }
     }
 
-    /// On Default Programs, the role combos whose program `mimeapps.list` sets apart from the
-    /// default ([`defaultspage::Defaults::kinds_off_default`]), by combo id.
     fn kinds_off_default(&self, p: Page) -> Vec<&'static str> {
         match (p, &self.defaults) {
             (Page::DefaultPrograms, Some(d)) => {
@@ -371,8 +354,8 @@ impl SettingsApp {
         }
     }
 
-    /// On Start Menu, the menu keys the file sets, or the one Apply writes when only the sheet
-    /// holds a menu off the default.
+    /// Those the file sets, or the one Apply writes when only the sheet holds a menu off the
+    /// default.
     fn menu_keys(&self, p: Page) -> Vec<Key> {
         if p != Page::StartMenu {
             return Vec::new();
@@ -387,8 +370,6 @@ impl SettingsApp {
         }
     }
 
-    /// On Shortcuts, `[[keybinds]]` while the file sets it or the sheet holds a bind off the
-    /// defaults.
     fn keybind_keys(&self, p: Page) -> Vec<Key> {
         let off = self.want.shortcuts != model::default_shortcuts();
         match p == Page::Shortcuts && (off || self.in_file.contains(&model::KEYBINDS)) {
@@ -397,9 +378,7 @@ impl SettingsApp {
         }
     }
 
-    /// On Background, each connected monitor's own `wallpaper` and `wallpaper_position` the
-    /// file or the sheet sets, as "All monitors" takes them away: a monitor not connected keeps
-    /// its own.
+    /// As "All displays" takes them away: a monitor not connected keeps its own.
     fn own_wallpapers(&self, p: Page) -> Vec<(String, OwnKey)> {
         if p != Page::Background {
             return Vec::new();
@@ -420,7 +399,6 @@ impl SettingsApp {
         out
     }
 
-    /// Those of `keys` that the file or the sheet holds off [`Self::defaults_for`] them.
     fn off_default(&self, keys: Vec<Key>, apart: &mut Apart) -> Vec<Key> {
         let classic = keys.contains(&model::INTERFACE);
         let def = self.defaults_for(&keys);
@@ -432,13 +410,11 @@ impl SettingsApp {
         keys.into_iter().filter(|k| off.contains(k)).collect()
     }
 
-    /// Turn the Appearance preview back to the face the mode draws, as after a mode pick.
     pub(crate) fn show_mode_face(&mut self) {
         self.face_picked = false;
         crate::appearancepage::show_mode_face(&mut self.sheet, &self.want);
     }
 
-    /// Restore Defaults on the open page: ask with the keys it takes out of `config.toml`.
     pub(crate) fn ask_restore(&mut self) {
         let p = registry::open(&self.sheet);
         let r = self.restorable(p);
@@ -448,8 +424,7 @@ impl SettingsApp {
         self.ask(restore_question(p, &r), Then::RestoreDefaults(p));
     }
 
-    /// Take page `p`'s keys out of `config.toml` the way Apply writes a default, and show the
-    /// defaults on the page; the other pages' unapplied changes stay unapplied.
+    /// The other pages' unapplied changes stay unapplied.
     pub(crate) fn restore_defaults(&mut self, p: Page) {
         if !self.press_ready() {
             return;
@@ -512,10 +487,8 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// Write `config.toml`, the autostart files whose check moved, the proxy file and the
-    /// language on [`SettingsApp::home`] ([`SettingsApp::write_home`]), then the default
-    /// programs and the login screen. False when a write failed or home did not answer; the sheet
-    /// stays dirty. Writes still landing past their wait count as made.
+    /// False when a write failed or home did not answer; the sheet stays dirty. Writes still
+    /// landing past their wait count as made.
     pub(crate) fn apply(&mut self) -> bool {
         if !self.press_ready() {
             return false;
@@ -588,7 +561,6 @@ impl SettingsApp {
         self.fail_with(reason.into());
     }
 
-    /// [`Self::fail`] for a reason with a list in it.
     pub(crate) fn fail_with(&mut self, reason: Message) {
         // `dialog-error` is the theme's, so it is `None` until the
         // first event primed it and the box draws without a column.
@@ -602,10 +574,8 @@ impl SettingsApp {
         self.error.event(win, &ev, &self.dialog_text, &theme)
     }
 
-    /// Reread `config.toml` after a write from elsewhere: the controls the user has not moved show
-    /// the file's values, moved ones keep theirs, and Apply still writes only the moved ones. False
-    /// when the file is unreadable, does not parse, or reads as the sheet already had it and sets
-    /// the same keys. It is read on [`SettingsApp::home`]; a read past its wait is taken on a wake.
+    /// After a write from elsewhere: controls the user moved keep their values, and Apply still
+    /// writes only those. False when nothing changed or the file does not parse.
     pub(crate) fn config_changed(&mut self) -> bool {
         let (path, writes) = (self.path.clone(), self.late.writes_sent);
         match self.ask_home(
@@ -618,8 +588,7 @@ impl SettingsApp {
         }
     }
 
-    /// Takes in `config.toml` as [`SettingsApp::config_changed`] read it; one that is unreadable
-    /// or does not parse changes nothing.
+    /// A file that is unreadable or does not parse changes nothing.
     pub(crate) fn config_read(&mut self, text: std::io::Result<String>) -> bool {
         let Ok(text) = text else {
             return false;
@@ -692,14 +661,14 @@ impl SettingsApp {
         self.config_text = text;
     }
 
-    /// The Interface combo moved off `from`: the scheme and the unset defaults follow the new interface ([`model::switch_interface`]); picking back the loaded one restores the loaded scheme and glass colour.
+    /// The scheme and unset defaults follow; picking back the loaded one restores its scheme and
+    /// glass.
     pub(crate) fn interface_moved(&mut self, from: &str) {
         model::switch_interface(&mut self.want, from, &self.config_text, &self.loaded);
         pages::write_forms(&mut self.sheet, &self.want);
     }
 
-    /// The Style combo moved off `from`: the unset defaults follow the new style
-    /// ([`model::switch_style`]).
+    /// The unset defaults follow the new style.
     pub(crate) fn style_moved(&mut self, from: &str) {
         model::switch_style(&mut self.want, from, &self.config_text);
         pages::write_forms(&mut self.sheet, &self.want);

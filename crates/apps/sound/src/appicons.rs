@@ -17,17 +17,15 @@ use crate::pipewire::App;
 /// A program installed a minute ago should still find its icon.
 const RESCAN_AFTER: Duration = Duration::from_secs(30);
 
-/// A program's window may map after its stream starts, so a window that was not found is asked
-/// for again after this.
+/// A program's window may map after its stream starts.
 const WINDOW_RETRY: Duration = Duration::from_secs(5);
 
-/// Asks the compositor for the icon of the window playing (pids, title), off the UI thread.
+/// Asks for the icon of the window playing (pids, title), off the UI thread.
 type Ask = Arc<dyn Fn(&[u32], &str) -> Option<WindowIcon> + Send + Sync>;
 
-/// A window lookup's answer for an `App::program`.
+/// By `App::program`.
 type Landed = (String, Option<WindowIcon>);
 
-/// What the compositor said about a program's window.
 enum Looked {
     Asking,
     Landed(WindowIcon),
@@ -41,10 +39,9 @@ pub struct AppIcon {
     pub large: Option<Canvas>,
 }
 
-/// Finds each playing program's icon, first match wins: an icon hint that resolves, the icon of
-/// the window playing it, the name and executable heuristics of [`guessed_icon`]. The tray runs for
-/// the whole session, so a program without one is looked up again against a fresh scan of the
-/// desktop entries and the icon theme.
+/// Finds each playing program's icon: an icon hint that resolves, else the icon of the window
+/// playing it, else [`guessed_icon`]. The tray runs for the whole session, so a program without one
+/// is looked up again against a fresh scan.
 pub struct Resolver {
     /// Icon names its hints found, by `App::program`. A program without one has no entry here.
     names: HashMap<String, String>,
@@ -63,8 +60,7 @@ pub struct Resolver {
     px: (i32, i32),
 }
 
-/// The desktop entries and the icon theme as they were at `at`: a theme lists each directory
-/// once, so only a new one sees icons installed after it was loaded.
+/// A theme lists each directory once, so only a new one sees icons installed after it was loaded.
 struct Scan {
     entries: Vec<AppEntry>,
     icons: IconCache,
@@ -103,13 +99,12 @@ impl Resolver {
         }
     }
 
-    /// Wakes the program when a window icon lands, for [`Resolver::take_landed`].
+    /// Woken when a window icon lands, for [`Resolver::take_landed`].
     pub fn set_waker(&mut self, waker: repriseapp::Waker) {
         self.waker = Some(waker);
     }
 
-    /// Takes the window icons the compositor answered with and a scan of the desktop entries
-    /// that landed late; true when one may change an icon.
+    /// True when what landed may change an icon.
     pub fn take_landed(&mut self) -> bool {
         let mut changed = false;
         while let Ok((key, icon)) = self.landed.1.try_recv() {
@@ -127,8 +122,8 @@ impl Resolver {
         changed
     }
 
-    /// The desktop entries, scanned on [`Resolver::entries`]; past [`WAIT`] `before`, and the
-    /// scan lands for [`Resolver::take_landed`] on a wake.
+    /// Returns `before` when the scan misses [`WAIT`]; [`Resolver::take_landed`] takes it on a
+    /// wake.
     fn scan_entries(&mut self, before: Vec<AppEntry>) -> Vec<AppEntry> {
         let dirs = self.apps_dirs.clone();
         let (slot, waker) = (self.late_entries.clone(), self.waker.clone());
@@ -155,7 +150,6 @@ impl Resolver {
         found
     }
 
-    /// Starts asking for `app`'s window unless an answer is pending or a miss is recent.
     fn ask_window(&mut self, app: &App) {
         let due = match self.windows.get(&app.program) {
             None => true,
@@ -178,7 +172,7 @@ impl Resolver {
         });
     }
 
-    /// The window icon found for `key`, turning a landed answer into canvases once.
+    /// Turns a landed answer into canvases once.
     fn window_icon(&mut self, key: &str, icons: &mut IconCache) -> Option<AppIcon> {
         let px = self.px;
         let looked = self.windows.get_mut(key)?;
@@ -195,8 +189,8 @@ impl Resolver {
         }
     }
 
-    /// Icons for `list` by `App::key`, in the theme and at the scale of `like`, the small and
-    /// large ones `px` px.
+    /// By `App::key`, in the theme and at the scale of `like`; `px` holds the small and the large
+    /// size.
     pub fn icons(
         &mut self,
         list: &[App],
@@ -284,8 +278,7 @@ impl Resolver {
     }
 }
 
-/// Canvases for a window icon at the cache's scale, the small and large ones `small` and `large`
-/// px; None for a name the theme lacks.
+/// At the cache's scale; None for a name the theme lacks.
 fn window_canvases(
     icon: &WindowIcon,
     icons: &mut IconCache,
@@ -317,8 +310,7 @@ fn window_canvases(
     (found.small.is_some() || found.large.is_some()).then_some(found)
 }
 
-/// The icon `app`'s hints name, first match wins: each hint as a desktop entry id or
-/// `StartupWMClass`, then as a theme icon.
+/// Each hint is tried as a desktop entry id or `StartupWMClass`, then as a theme icon.
 fn hint_icon(app: &App, entries: &[AppEntry], has: impl Fn(&str) -> bool) -> Option<String> {
     for hint in &app.icon_hints {
         if let Some(icon) = apps::AppId::new(hint).and_then(|a| apps::icon_for_app_id(entries, &a))
@@ -335,9 +327,6 @@ fn hint_icon(app: &App, entries: &[AppEntry], has: impl Fn(&str) -> bool) -> Opt
     None
 }
 
-/// The icon `app`'s name or executable guess at, first match wins: the entry whose `Name` is the
-/// program's; then the entry whose `Exec` runs the executable; then the one entry whose `Name`
-/// starts with the program's name as a word.
 fn guessed_icon<'a>(app: &App, entries: &'a [AppEntry]) -> Option<&'a str> {
     by_name(entries, &app.label)
         .or_else(|| app.binary.as_deref().and_then(|b| by_exec(entries, b)))
@@ -445,7 +434,7 @@ mod tests {
         ]
     }
 
-    /// The icon `app`'s hints, executable or name lead to, without a window to ask.
+    /// Without a window to ask.
     fn icon_name(app: &App, entries: &[AppEntry], has: impl Fn(&str) -> bool) -> Option<String> {
         hint_icon(app, entries, has).or_else(|| guessed_icon(app, entries).map(str::to_string))
     }
@@ -473,8 +462,7 @@ mod tests {
         );
     }
 
-    /// The properties Chromium-based browsers and Firefox give their playback streams: the
-    /// icon hint is the desktop entry's id, the executable the one behind the launcher script.
+    /// The icon hint is the desktop entry's id, the executable the one behind the launcher script.
     #[test]
     fn browsers_find_their_desktop_entries() {
         let installed = vec![
@@ -521,8 +509,7 @@ mod tests {
         }
     }
 
-    /// The stream Brave Origin plays: Brave's icon name, executable and name, none of which its
-    /// entry carries.
+    /// Its stream carries Brave's icon name, executable and name, none of which its entry has.
     #[test]
     fn a_browser_edition_is_found_by_its_family_name() {
         let mut origin = entry(
@@ -635,7 +622,6 @@ mod tests {
         Resolver::with_dirs(vec![d.0.join("applications")], vec![d.0.join("icons")], ask)
     }
 
-    /// Waits for the window lookup a call to `icons` started and takes its answer.
     fn land(r: &mut Resolver) {
         let (key, icon) = r.landed.1.recv_timeout(Duration::from_secs(5)).unwrap();
         r.land(key, icon);

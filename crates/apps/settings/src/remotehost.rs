@@ -1,5 +1,5 @@
-//! The Remote Desktop page's switch and status: read off the loop while the page shows, again
-//! every [`POLL`], and the switch, New Certificate and Disconnect carried out at once.
+//! The Remote Desktop page's switch and status, polled every [`POLL`] while the page shows; the
+//! switch, New Certificate and Disconnect act at once.
 
 use crate::registry::Page;
 use crate::{SettingsApp, loginhost, pages, registry, take};
@@ -14,9 +14,6 @@ const POLL: Duration = Duration::from_secs(2);
 /// How long a switch turned on waits for the server to answer before showing what it found.
 const START_WAIT: Duration = Duration::from_secs(2);
 
-/// What the page shows: the unit's switch, what the server reports, why its unit failed, this
-/// computer's address, and whether the login manager runs remote logins, with its settings for
-/// them and its certificate's fingerprint.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Remote {
     pub(crate) enabled: bool,
@@ -28,27 +25,24 @@ pub(crate) struct Remote {
     pub(crate) logins: Option<pages::Logins>,
 }
 
-/// A read or an act off the loop: the state afterwards, and what to tell when the act failed.
+/// The state afterwards, and what to tell when the act failed.
 pub(crate) struct Reading {
     pub(crate) remote: Remote,
     pub(crate) failed: Option<String>,
 }
 
-/// What a button or the switch asks of the server.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Act {
     Allow(bool),
-    /// End the client at this address, as `Clients` lists it.
+    /// The address as `Clients` lists it.
     Disconnect(String),
     NewCertificate,
 }
 
-/// Disconnect for the client selected on `page`, as `status` lists them.
 pub(crate) fn disconnect(page: &Form, status: Option<&Status>) -> Option<Act> {
     pages::selected_client(page, status).map(|a| Act::Disconnect(a.into()))
 }
 
-/// The unit, the server and the login manager as they are now.
 fn read() -> Remote {
     let status = remote::status();
     let manager = reprisebus::login::manager_runs();
@@ -77,8 +71,8 @@ fn read() -> Remote {
     }
 }
 
-/// This computer's address on the default route's interface: the source address the kernel
-/// picks for a documentation address. Connecting a UDP socket sends nothing.
+/// The source address the kernel picks on the default route, asked with a documentation address.
+/// Connecting a UDP socket sends nothing.
 fn address() -> Option<String> {
     let probe = |bind: &str, to: &str| {
         let socket = UdpSocket::bind(bind).ok()?;
@@ -115,8 +109,7 @@ fn act(act: Act) -> Reading {
 }
 
 impl SettingsApp {
-    /// Read the server off the loop when the page opens; [`SettingsApp::remote_done`] goes on
-    /// polling while it stays open.
+    /// [`SettingsApp::remote_done`] goes on polling while the page stays open.
     pub(crate) fn ensure_remote(&mut self) {
         if registry::open(&self.sheet) == Page::RemoteDesktop && self.remote_job.is_none() {
             self.start_remote(|| Reading {
@@ -126,8 +119,7 @@ impl SettingsApp {
         }
     }
 
-    /// Carry out `what` off the loop, the switch and buttons greyed meanwhile. A poll under
-    /// way is dropped, since it may have read the state from before.
+    /// A poll under way is dropped, since it may have read the state from before.
     pub(crate) fn remote_act(&mut self, what: Act) {
         if self.remote_acting {
             self.show_remote(self.selected_client());
@@ -157,8 +149,7 @@ impl SettingsApp {
         self.remote_act(Act::Allow(on == Some(true)));
     }
 
-    /// A read or an act finished: show it, and read again in [`POLL`] while the page is open.
-    /// True when the page changed.
+    /// Reads again in [`POLL`] while the page is open. True when the page changed.
     pub(crate) fn remote_done(&mut self) -> bool {
         let Some(rx) = &self.remote_job else {
             return false;
@@ -194,7 +185,6 @@ impl SettingsApp {
         changed
     }
 
-    /// Run `job` off the loop as the page's read or act.
     #[cfg(not(test))]
     fn start_remote(&mut self, job: impl FnOnce() -> Reading + Send + 'static) {
         self.remote_job = Some(self.spawn(job));
@@ -204,14 +194,13 @@ impl SettingsApp {
     #[cfg(test)]
     fn start_remote(&mut self, _: impl FnOnce() -> Reading + Send + 'static) {}
 
-    /// The address of the client selected on the page, which shows `self.remote`.
     pub(crate) fn selected_client(&self) -> Option<String> {
         let page = &self.sheet.pages[Page::RemoteDesktop.index()];
         pages::selected_client(page, self.remote.status.as_ref()).map(str::to_owned)
     }
 
-    /// Put what is known of the server on the page, the client at `keep` selected; the page is
-    /// built again when the login manager started or stopped.
+    /// Keeps the client at `keep` selected. The page is built again when the login manager started
+    /// or stopped.
     pub(crate) fn show_remote(&mut self, keep: Option<String>) {
         let at = Page::RemoteDesktop.index();
         let r = &self.remote;
@@ -224,7 +213,6 @@ impl SettingsApp {
             self.sheet.set_page(at, page);
             pages::write_form(&mut self.sheet.pages[at], &self.want);
             pages::follow(&mut self.sheet, &self.want);
-            // User Accounts... greys without a shown entry.
             self.show_links();
             if let Some(id) = asked {
                 self.open_page(Page::RemoteDesktop, Some(&id));

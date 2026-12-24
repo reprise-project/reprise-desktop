@@ -1,8 +1,5 @@
-//! What reprise-decode does to itself before it reads its request ([`repriseconfine::child`]):
-//! one thread, address space and CPU time capped, no file or network, and a seccomp filter that
-//! fails every open and kills the process on any other system call but reading stdin, writing
-//! stdout and stderr, memory, futex waits and wakes, the clock, random bytes, fault handlers,
-//! signals to itself and exit. The decoders start no threads, so the filter lets none be made.
+//! What reprise-decode does to itself before it reads its request ([`repriseconfine::child`]). The
+//! decoders start no threads, so the filter lets none be made.
 
 use std::io;
 
@@ -34,8 +31,7 @@ const _: () = assert!(
     "the protocol's caps are the ones reprisesvg draws within"
 );
 
-/// The limits of `reprise-decode --serve`: the address space holds the file, the pixmaps and the
-/// largest request's pictures, and the stack.
+/// For `--serve`: the file, the pixmaps, the largest request's pictures and the stack.
 pub fn serve_limits(stack: u64) -> child::Limits {
     let pictures = SIZES_MAX as u64 * u64::from(SIDE_MAX).pow(2) * 4;
     child::Limits {
@@ -45,13 +41,12 @@ pub fn serve_limits(stack: u64) -> child::Limits {
     }
 }
 
-/// Confines the calling process under `limits`, refused once it has started a thread.
+/// Refused once the process has started a thread.
 pub fn confine(limits: Limits) -> io::Result<Confined> {
     let set = self::limits(limits, child::stack_size(STACK));
     child::confine(&set, filter_of(std::process::id()).as_deref())
 }
 
-/// [`confine`] under [`serve_limits`].
 pub fn confine_serve() -> io::Result<Confined> {
     let set = serve_limits(child::stack_size(STACK));
     child::confine(&set, filter_of(std::process::id()).as_deref())
@@ -67,7 +62,6 @@ fn filter_of(pid: u32) -> Option<Vec<libc::sock_filter>> {
     Some(filter(pid))
 }
 
-/// The filter of process `pid`; anything not let through here kills the process.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn filter(pid: u32) -> Vec<libc::sock_filter> {
     use repriseconfine::seccomp::{self as s, nr};

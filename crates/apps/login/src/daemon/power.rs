@@ -18,7 +18,6 @@ pub const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 pub const ADMIN_REFUSE_DELAY: Duration = REFUSE_DELAY;
 
 impl Daemon {
-    /// PAM passed the account: anyone but root is looked up in `ADMIN_GROUPS`.
     pub(super) fn admin_authenticated(
         &mut self,
         now: Instant,
@@ -45,8 +44,8 @@ impl Daemon {
         });
     }
 
-    /// A member with PAM's uid gets `Success`, then the power action; anyone else hears a
-    /// wrong password's words, so the reply never tells who is an administrator.
+    /// Anyone but a member with PAM's uid hears a wrong password's words, so the reply never tells
+    /// who is an administrator.
     pub(super) fn admin_member(
         &mut self,
         now: Instant,
@@ -96,8 +95,8 @@ impl Daemon {
         out.push(Effect::Power(action));
     }
 
-    /// Refuses `worker`'s check with a wrong password's error `ADMIN_REFUSE_DELAY` after its last
-    /// answer, so a refused right password takes as long as a wrong one. Kills the worker now.
+    /// After `ADMIN_REFUSE_DELAY`, so a refused right password takes as long as a wrong one. The
+    /// worker is killed now.
     pub(super) fn refuse_admin(&mut self, now: Instant, worker: WorkerId, out: &mut Vec<Effect>) {
         let c = self.conversation.as_mut().expect("conversation");
         if let Some(w) = c.worker.take() {
@@ -121,7 +120,7 @@ impl Daemon {
         self.fail_conversation(ErrorKind::Auth, AUTH_FAILED.into(), out);
     }
 
-    /// Sends check worker `worker`'s held refusal; one cancelled since finds no conversation.
+    /// A refusal cancelled since finds no conversation.
     pub(super) fn admin_refuse_over(
         &mut self,
         now: Instant,

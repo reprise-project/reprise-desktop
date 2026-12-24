@@ -188,7 +188,6 @@ fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
     }
 }
 
-/// The chooser up, and its Browse... file dialog over it.
 fn browsing_from_the_chooser(tag: &str, ctx: &mut Ctx) -> SettingsApp {
     let mut a = app(tag);
     a.open_page(Page::DefaultPrograms, None);

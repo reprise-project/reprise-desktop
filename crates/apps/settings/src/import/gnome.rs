@@ -159,7 +159,7 @@ impl Parser<'_> {
     }
 }
 
-/// `dconf dump /`'s keys by directory (no leading slash) and name.
+/// By directory (no leading slash) and name.
 pub(super) fn parse_dump(text: &str) -> HashMap<(String, String), Value> {
     let mut out = HashMap::new();
     let mut dir = String::new();
@@ -241,12 +241,11 @@ pub(super) const ACTIONS: &[(&str, &str)] = &[
     ("volume-up", "volume-up"),
 ];
 
-/// Reprise's name of the action GNOME calls `key`.
 fn action(key: &str) -> Option<&'static str> {
     ACTIONS.iter().find(|(k, _)| *k == key).map(|(_, a)| *a)
 }
 
-/// What the row calls GNOME's action `key`: Reprise's words for it, else the words of the key.
+/// Reprise's words for it, else the words of the key.
 fn action_name(key: &str) -> String {
     use repriseconf::keybind::{DESKTOPS, describe};
     // Reprise names what it does with desktops for a list under that heading.
@@ -286,7 +285,7 @@ fn split(accel: &str) -> (String, &str) {
     (out, rest)
 }
 
-/// GNOME's `<Control><Alt>c` as `Ctrl+Alt+C`, a key it names that xkb does not as it is.
+/// GNOME's `<Control><Alt>c` as `Ctrl+Alt+C`.
 fn chord(accel: &str) -> String {
     let (mut out, rest) = split(accel);
     let key = reprisekit::keycap::keysym(rest).map(reprisekit::keycap::key_text);
@@ -297,8 +296,8 @@ fn chord(accel: &str) -> String {
 /// The longest name of a custom shortcut a row shows, in characters.
 const NAME_MAX: usize = 60;
 
-/// The shortcuts the user changed or added, `action: chords` each, sorted, without those Reprise
-/// has already. Two of GNOME's keys for one action of Reprise's are one row.
+/// `action: chords` each, sorted, without those Reprise has already. Two of GNOME's keys for one
+/// action are one row.
 fn shortcuts(keys: &HashMap<(String, String), Value>) -> Vec<String> {
     fn accels(v: &Value) -> Option<Vec<&str>> {
         let all: Vec<&str> = match v {
@@ -375,7 +374,6 @@ fn hours(h: f64) -> String {
     format!("{:02}:{:02}", m / 60, m % 60)
 }
 
-/// The settings `dump` holds that Reprise reads, in the sheet's order.
 pub(super) fn settings(dump: &str) -> Vec<Setting> {
     let keys = parse_dump(dump);
     let get = |dir: &str, key: &str| keys.get(&(dir.to_string(), key.to_string()));

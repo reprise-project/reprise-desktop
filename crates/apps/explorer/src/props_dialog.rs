@@ -1,5 +1,4 @@
-//! The Properties sheet: General page, Advanced Attributes, Confirm Attribute Changes and the
-//! multi-selection sheet. Pages and boxes are [`reprisekit::controls::filesheet`]; this side words
+//! The Properties sheet's pages and boxes over [`reprisekit::controls::filesheet`]: words
 //! [`reprisefs::props::glance`]'s facts and keeps what Apply compares against.
 
 use repriseapp::WinId;
@@ -72,7 +71,6 @@ fn size_text(size: String, partial: bool, denied: bool) -> String {
     }
 }
 
-/// A folder's Contains line, as [`size_text`].
 fn contains_text(files: u64, folders: u64, partial: bool, denied: bool) -> String {
     match denied {
         true => tr!("props-contains-denied"),
@@ -265,9 +263,9 @@ pub fn bin_facts(info: &FileInfo, t: Option<&Trashed>, is_12h: bool) -> fileshee
     }
 }
 
-/// What a mounted drive's page says, its space as its file system reports it; blank when it
-/// reports none. Used and Free need not add up to the capacity: a reserve for the root user is
-/// in neither. Free is cut ([`format_size_floor`]) so it never reads as more room than there is.
+/// Blank where the file system reports no space. Used and Free need not add up to the capacity: a
+/// reserve for the root user is in neither. Free is cut ([`format_size_floor`]) so it never reads
+/// as more room than there is.
 pub fn drive_facts(d: &reprisefs::places::Drive) -> filesheet::DriveFacts {
     let size = |n: u64, format: fn(u64) -> String| match d.total {
         0 => String::new(),
@@ -524,7 +522,6 @@ impl Props {
             || !self.launcher_edits().is_empty()
     }
 
-    /// The folder's picture as the sheet shows it: the one chosen, else its own.
     pub fn shown_picture(&self) -> Option<&Path> {
         match &self.picture_chosen {
             Some(chosen) => chosen.as_deref(),

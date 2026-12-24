@@ -4,10 +4,10 @@ use std::path::Path;
 
 use super::read_trim;
 
-/// A link's generation and lane count.
+/// Generation and lane count.
 pub type Link = (u8, u32);
 
-/// The PCIe generation running at `speed`, as `current_link_speed` writes it: "16.0 GT/s PCIe".
+/// `speed` as `current_link_speed` writes it: "16.0 GT/s PCIe".
 pub fn generation(speed: &str) -> Option<u8> {
     let gts: f64 = speed.split_whitespace().next()?.parse().ok()?;
     [2.5, 5.0, 8.0, 16.0, 32.0, 64.0]
@@ -16,12 +16,10 @@ pub fn generation(speed: &str) -> Option<u8> {
         .map(|i| i as u8 + 1)
 }
 
-/// PCI device `dev`'s link now.
 pub fn current(dev: &Path) -> Option<Link> {
     read(dev, "current")
 }
 
-/// The most PCI device `dev`'s link supports.
 pub fn max(dev: &Path) -> Option<Link> {
     read(dev, "max")
 }

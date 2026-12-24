@@ -1,5 +1,4 @@
-//! The main window: the menu bar, the toolbar or the command bar, the sidebar and the page area
-//! side by side, and the status bar, drawn and named.
+//! The main window's layout, drawing and accessible names.
 
 use super::*;
 use reprisekit::access::ROOT;
@@ -38,7 +37,6 @@ impl Viewer {
         Rect::new(c.x, top, c.width, (c.height - top - bottom).max(0))
     }
 
-    /// The page area: the middle right of the sidebar.
     pub(crate) fn page_area(&self, ctx: &Ctx) -> Rect {
         let m = self.middle(ctx);
         let left = self.side_layout(ctx).map_or(m.x, |l| l.frame.right());

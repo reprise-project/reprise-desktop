@@ -13,7 +13,6 @@ fn test_ctx(theme: reprisekit::theme::Theme) -> Ctx {
     .with_size(CLIENT)
 }
 
-/// The window on `root`, counted to the end.
 fn counted(root: &Path) -> DiskUsage {
     let mut d = DiskUsage::new(root.to_path_buf());
     let waker = repriseapp::Waker::noop();
@@ -56,8 +55,7 @@ fn pick(d: &mut DiskUsage, name: &str) {
     d.list.view.selection.set_only(Some(i));
 }
 
-/// Files whose sizes are whole 4 KiB blocks on every common file system, their bytes noise so
-/// a compressing one stores them whole.
+/// Whole 4 KiB blocks on every common file system, and noise, which a compressing one stores whole.
 fn files(root: &Path) {
     let mut seed = 0x2545_f491_u32;
     for (name, kib) in [("video.mkv", 64), ("notes.txt", 8), ("photo.jpg", 32)] {
@@ -365,8 +363,6 @@ fn a_header_click_sorts_and_a_second_flips() {
 /// Held by a test while it points the process's config file at its own.
 static CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Move to Recycle Bin, with the confirmation off, lands in a throwaway home trash and takes
-/// the entry and its size out of the count.
 #[test]
 fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     let t = tempfile::tempdir().unwrap();
@@ -480,8 +476,6 @@ fn move_to_recycle_bin_of_someone_elses_file_asks_and_says_whose_it_is() {
     );
 }
 
-/// Clean Up's places under `root`: a cache with a file and a thumbnail, and a bin holding one
-/// file.
 fn cleanup_places(root: &Path) -> Places {
     let cache = root.join("cache");
     fs::create_dir_all(cache.join("thumbnails/normal")).unwrap();
@@ -507,7 +501,6 @@ fn cleanup_places(root: &Path) -> Places {
     }
 }
 
-/// Wakes `d` until `done` holds.
 fn wake_until(d: &mut DiskUsage, what: &str, done: impl Fn(&DiskUsage) -> bool) {
     let until = Instant::now() + Duration::from_secs(10);
     while !done(d) {
@@ -524,7 +517,6 @@ fn counted_cleanup(d: &mut DiskUsage, places: Places) {
     });
 }
 
-/// Whether button or check box `id` takes input.
 fn on(f: &Form, id: &str) -> bool {
     use reprisekit::controls::form::Control;
     matches!(
@@ -775,7 +767,6 @@ fn the_parts_list_checks_rows_by_keyboard_and_describes_the_picked_one() {
     );
 }
 
-/// [`cleanup_places`] with a package cache and system logs, whose tools `pkexec` runs.
 fn root_places(root: &Path, pkexec: PathBuf) -> Places {
     use reprisefs::cleanup::{Journals, Packages};
     Places {
@@ -960,7 +951,6 @@ fn the_question_names_a_drive_whose_recycle_bin_could_not_be_read() {
     );
 }
 
-/// Checks or unchecks Clean Up's row `label`, as Space does.
 fn toggle(c: &mut Cleanup, label: &str) {
     let Some(form::Control::ListBox { list, .. }) =
         c.form.item_mut("parts").map(|i| &mut i.control)
@@ -1076,8 +1066,7 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
 /// The drawn windows' disk line, whatever disk the tests run on.
 const DISK: &str = "100 GB free of 255 GB on this disk";
 
-/// The window in each look at 100% over three files, the second picked, its path fixed, and the
-/// Clean Up box over it with every part counted.
+/// Each look's window at 100% over three files, its path fixed, and its Clean Up box, counted.
 fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
     use reprisefs::cleanup::Found;
     use reprisekit::interface::Interface;
@@ -1139,7 +1128,6 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
 
 use reprisekit::pins::fnv;
 
-/// With the test fonts only.
 #[test]
 fn the_window_and_clean_up_sit_on_their_pixels_in_every_look() {
     reprisekit::pins::fonts();
@@ -1153,8 +1141,7 @@ fn the_window_and_clean_up_sit_on_their_pixels_in_every_look() {
     reprisekit::pins::check_file(&dir.join("cleanup.txt"), &boxes);
 }
 
-/// The list fetches its icons at 16 px at 100% text and 32 px at 200%, and draws them whole: two
-/// documents in the theme's icon, notes.txt in Reprise's lined page. Files only: a folder counts its own blocks, which differ from one file system to another.
+/// Files only: a folder counts its own blocks, which differ from one file system to another.
 #[test]
 fn the_list_icons_grow_with_the_text() {
     use reprisekit::art::icons::{TEXT_16, TEXT_32};
@@ -1283,7 +1270,6 @@ fn alt(ch: char) -> Event {
     })
 }
 
-/// A folder `a/b` counted with `a` open, under Glass.
 fn in_glass(t: &tempfile::TempDir) -> (DiskUsage, Ctx) {
     let r = t.path();
     fs::create_dir_all(r.join("a/b")).unwrap();
@@ -1406,8 +1392,6 @@ fn commands_past_a_narrow_window_fold_into_more_whose_menu_runs_them() {
 /// A state's name, the window's width and what sets the bar in it.
 type State = (&'static str, i32, fn(&mut DiskUsage));
 
-/// The Glass window over three files in each mode and scale: at rest, a command hot, the
-/// keyboard on a command, and a narrow window folding commands into a held ».
 fn glass_states() -> Vec<(String, Canvas)> {
     use reprisekit::controls::commandbar::Hit;
     use reprisekit::glass::Mode;
@@ -1457,8 +1441,7 @@ fn the_glass_command_bar_sits_on_its_pixels_per_state() {
     reprisekit::pins::check_file(&dir.join("commandbar.txt"), &got);
 }
 
-/// Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png` for eyeballing; run
-/// with `--ignored`.
+/// Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_diskusage_preview() {

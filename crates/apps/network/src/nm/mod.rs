@@ -1,5 +1,4 @@
-//! NetworkManager state folded into the model the windows draw: a pure fold of the property maps `bus` collected, testable without a daemon.
-//! `bus` holds the thread, subscriptions and commands; its `watch` and `NmHandle` are re-exported here.
+//! NetworkManager state folded into the model the windows draw, testable without a daemon.
 
 mod bus;
 
@@ -13,8 +12,7 @@ use zeroize::Zeroizing;
 
 pub type Props = HashMap<String, OwnedVariant>;
 
-/// The two device kinds the applet shows; everything else NM manages
-/// (bridges, tunnels, loopback) is left out of the snapshot.
+/// Everything else NM manages (bridges, tunnels, loopback) is left out of the snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
     #[default]
@@ -22,7 +20,6 @@ pub enum Kind {
     Wifi,
 }
 
-/// A device's state, the folder's vocabulary rather than NM's twelve codes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     Unmanaged,
@@ -35,9 +32,7 @@ pub enum State {
 }
 
 impl State {
-    /// NM's `NM_DEVICE_STATE`: 10 unmanaged, 20 unavailable, 30
-    /// disconnected, 40..=90 the connecting steps, 100 activated, 110
-    /// deactivating (still busy, so connecting), 120 failed.
+    /// NM's `NM_DEVICE_STATE`: 40..=90 are the connecting steps, 110 is deactivating (still busy).
     pub fn from_code(code: u32) -> State {
         match code {
             10 => State::Unmanaged,
@@ -57,12 +52,10 @@ pub struct Ip4 {
     pub gateway: String,
     pub dns: Vec<String>,
     pub dhcp: bool,
-    /// The DHCP lease the address came with, when the client reported one.
     pub lease: Option<Lease>,
 }
 
-/// A DHCP lease from the device's `Dhcp4Config` options: when it was obtained and expires, in
-/// seconds since the epoch, and the server that gave it.
+/// Times are in seconds since the epoch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lease {
     pub obtained: i64,
@@ -70,7 +63,6 @@ pub struct Lease {
     pub server: String,
 }
 
-/// One address from the device's `IP6Config`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ip6 {
     pub addr: String,
@@ -109,15 +101,13 @@ pub enum Security {
     Sae,
     Enterprise,
     Wep,
-    /// Opportunistic Wireless Encryption (Enhanced Open): encrypted, but joined like an open
-    /// network, with no key.
+    /// Enhanced Open: encrypted, but joined without a key.
     Owe,
 }
 
 impl Security {
-    /// `Flags` (bit 0 privacy), `WpaFlags` and `RsnFlags` (0x100 PSK, 0x200 802.1X, 0x400 SAE,
-    /// 0x800 OWE, 0x1000 OWE transition, 0x2000 802.1X Suite-B 192). WEP is privacy with no
-    /// key management at all.
+    /// `WpaFlags` and `RsnFlags`: 0x100 PSK, 0x200 802.1X, 0x400 SAE, 0x800 OWE, 0x1000 OWE
+    /// transition, 0x2000 802.1X Suite-B 192. WEP is privacy (`flags` bit 0) without any of them.
     pub fn from_flags(flags: u32, wpa: u32, rsn: u32) -> Security {
         let both = wpa | rsn;
         if both & 0x200 != 0 {
@@ -138,10 +128,8 @@ impl Security {
     }
 }
 
-/// A network's name as NetworkManager keeps it: raw bytes, which need not
-/// be UTF-8. Two SSIDs are the same network only when their bytes are;
-/// `Display` is a lossy rendering for the windows, `Debug` an escaped one
-/// for the log.
+/// Raw bytes, which need not be UTF-8: two SSIDs are the same network only when their bytes are.
+/// `Display` is lossy, for the windows; `Debug` escapes, for the log.
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ssid(pub Vec<u8>);
 
@@ -176,10 +164,8 @@ pub struct AccessPoint {
     pub strength: u8,
     pub security: Security,
     pub known: bool,
-    /// The saved connection has no key NetworkManager can use on its
-    /// own: its `psk-flags` leave the passphrase to a secret agent, the
-    /// way plasma-nm and nm-applet keep it in a wallet. It joins without
-    /// a key, and reprise-netagent asks.
+    /// The saved profile leaves its key to a secret agent, so it joins without one and
+    /// reprise-netagent asks.
     pub keyless: bool,
     /// Saved with `connection.autoconnect` off: it joins only when picked.
     pub manual: bool,
@@ -188,8 +174,6 @@ pub struct AccessPoint {
     pub active: bool,
 }
 
-/// A network saved for a client join: whether its profile holds the key
-/// ([`AccessPoint::keyless`]) and joins only when picked ([`AccessPoint::manual`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saved {
     pub has_key: bool,
@@ -197,8 +181,7 @@ pub struct Saved {
     pub profiles: Vec<SavedProfile>,
 }
 
-/// One saved profile of a network: its name, and whether every user of the computer shares it
-/// (no `connection.permissions`).
+/// `shared`: every user of the computer has it (no `connection.permissions`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedProfile {
     pub path: String,
@@ -210,16 +193,14 @@ pub struct SavedProfile {
     pub key_mgmt: String,
     /// `wep-key-type`, 0 when unset ([`crate::rules::wep_valid`]).
     pub wep_key_type: u32,
-    /// The passphrase or 802.1X secret is kept, by NetworkManager or a secret agent; false when
-    /// its flags say NOT_SAVED and it is asked at each connect.
+    /// The secret is kept, by NetworkManager or an agent; false when it is asked at each connect.
     pub remembered: bool,
-    /// This user's alone ([`crate::rules::owned_by`]), so whether its key is kept may change.
+    /// This user's alone, so whether its key is kept may change.
     pub mine: bool,
     pub agent_login: AgentLogin,
 }
 
-/// The 802.1X secrets a profile's flags leave to a secret agent ([`agent_flags`]), which the
-/// agent asks for as it connects.
+/// The 802.1X secrets a profile leaves to a secret agent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AgentLogin {
     pub password: bool,
@@ -243,7 +224,6 @@ pub struct Wifi {
     pub aps: Vec<AccessPoint>,
     /// `LastScan`: when the radio's last scan ended, in ms of `CLOCK_BOOTTIME`; -1 before one.
     pub last_scan: i64,
-    /// The networks saved for a client join on this radio ([`known_on`]).
     pub saved: HashMap<Ssid, Saved>,
 }
 
@@ -252,8 +232,8 @@ pub struct Device {
     pub path: String,
     pub iface: String,
     pub kind: Kind,
-    /// The fallback name, "Local Area Connection", "Wireless Network Connection 2", ...,
-    /// for a device [`Device::name`] finds no profile id for.
+    /// "Local Area Connection", "Wireless Network Connection 2", ...: shown when the device has no
+    /// profile name.
     pub shell_name: String,
     /// NM publishes no vendor string, so this is the driver and the
     /// interface: "e1000e (enp3s0)".
@@ -262,10 +242,9 @@ pub struct Device {
     pub managed: bool,
     pub carrier: bool,
     pub speed_mbit: u32,
-    /// When the device last entered `Connected`, as its oldest global address dates it; the
-    /// status window's Duration counts from here and is blank when it is None.
+    /// The status window's Duration counts from here and is blank when it is None.
     pub connected_since: Option<Instant>,
-    /// `HwAddress`: the address the device uses now.
+    /// The address in use now.
     pub mac: String,
     pub ip4: Option<Ip4>,
     pub ip6: Vec<Ip6>,
@@ -275,37 +254,32 @@ pub struct Device {
     pub hotspot_clients: Option<usize>,
     /// The saved connection a wired device's row is named by and renames ([`wired_profile`]).
     pub profile: Option<Profile>,
-    /// The saved connection a radio runs now, which TCP/IP Properties edits; it never names the
-    /// row, as a radio joins many networks.
+    /// The profile a radio runs, which TCP/IP Properties edits; a radio's row isn't named by it.
     pub active_wifi: Option<Profile>,
 }
 
-/// A saved connection: its settings object and its `connection.id`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     pub path: String,
     pub id: String,
-    /// NetworkManager holds it in memory for an externally configured device or as a volatile
-    /// profile ([`transient`]); a rename would save it to disk, so Rename is greyed.
+    /// NetworkManager holds it in memory only; a rename would save it to disk, so Rename is greyed.
     pub transient: bool,
     /// Its `ipv4` setting, None when the method is neither `auto` nor `manual`.
     pub ip4: Option<ProfileIp4>,
-    /// netplan wrote it at boot ([`generated`]): its id is netplan's, not a name anyone gave it.
+    /// netplan wrote it at boot, so its id isn't a name anyone gave it.
     pub generated: bool,
 }
 
-/// A profile's IPv4 setting as the TCP/IP Properties sheet edits it.
+/// As the TCP/IP Properties sheet edits it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileIp4 {
-    /// `method` is `manual`, else `auto`.
     pub manual: bool,
     /// The first of `address-data`, empty under `auto`; [`with_ip4`] keeps the later ones.
     pub addr: String,
     pub prefix: u8,
     /// Empty under `auto`, where [`with_ip4`] keeps the profile's own.
     pub gateway: String,
-    /// The name servers the profile names itself; under `auto` with `own_dns` off they are
-    /// added to the ones DHCP gives.
+    /// The profile's own servers; under `auto` without `own_dns` they add to DHCP's.
     pub dns: Vec<String>,
     /// `ignore-auto-dns`, or `manual`: only `dns` is used.
     pub own_dns: bool,
@@ -355,11 +329,9 @@ impl ProfileIp4 {
     }
 }
 
-/// `current` (a profile's `GetSettings`) with its `ipv4` method and name servers set from `ip4`;
-/// routes and every other setting stay. Under `manual` the typed address and gateway replace the
-/// first of `address-data` and the gateway, and the later addresses stay. An `auto` profile keeps
-/// its addresses and gateway; going from `manual` to `auto` drops them. The name servers are
-/// written in the form the profile holds them, `dns-data` when it has one, else `dns`.
+/// Under `manual` the typed address replaces the first; later ones, routes and every other setting
+/// stay. Going from `manual` to `auto` drops the addresses and gateway; a profile already `auto`
+/// keeps its own. The name servers keep the form the profile holds, `dns-data` or `dns`.
 pub fn with_ip4(current: HashMap<String, Props>, ip4: &ProfileIp4) -> crate::wg::Settings {
     use zbus::Variant;
     let empty = Props::new();
@@ -423,21 +395,17 @@ pub fn transient(flags: u32) -> bool {
     flags & (0x4 | 0x8) != 0
 }
 
-/// Whether a profile with id `id`, kept in keyfile `filename`, is one netplan generates at each
-/// boot: netplan names it `netplan-<interface>` and writes it under NetworkManager's `/run` folder.
-/// A renamed one no longer starts with `netplan-`, so its new name shows.
+/// netplan names its profiles `netplan-<interface>` and writes them under NetworkManager's
+/// `/run` folder at each boot. A renamed one loses the prefix, so its new name shows.
 pub fn generated(id: &str, filename: &str) -> bool {
     id.starts_with("netplan-") && filename.starts_with("/run/NetworkManager/system-connections/")
 }
 
 impl Device {
-    /// The profile Rename sets the name of: none for a transient one.
     pub fn renamable(&self) -> Option<&Profile> {
         self.profile.as_ref().filter(|p| !p.transient)
     }
 
-    /// The row's name: its profile's id, else [`Device::shell_name`], as for a profile netplan
-    /// generated.
     pub fn name(&self) -> &str {
         match &self.profile {
             Some(p) if !p.generated && !p.id.trim().is_empty() => &p.id,
@@ -445,14 +413,12 @@ impl Device {
         }
     }
 
-    /// "Hotspot: Desk (2 devices)" while the hotspot is up, without the count when it is not
-    /// known.
+    /// "Hotspot: Desk (2 devices)".
     pub fn hotspot_line(&self) -> Option<String> {
         self.hotspot_summary()
             .map(|h| tr!("hotspot-line", summary = h))
     }
 
-    /// [`Device::hotspot_line`] without its "Hotspot: " label.
     pub fn hotspot_summary(&self) -> Option<String> {
         let ssid = self.hotspot.as_ref()?;
         Some(match self.hotspot_clients {
@@ -471,7 +437,7 @@ pub struct Vpn {
     pub state: VpnState,
 }
 
-/// Where a saved VPN's active connection is: `NMActiveConnectionState` 1 is Connecting, 2 Up.
+/// NM's `NMActiveConnectionState`: 1 is Connecting, 2 Up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VpnState {
     #[default]
@@ -485,14 +451,12 @@ impl Vpn {
         self.state == VpnState::Up
     }
 
-    /// Up or on its way: Disconnect ends it, and Connect would only start it again.
     pub fn live(&self) -> bool {
         self.state != VpnState::Down
     }
 }
 
-/// The name shown for a VPN kind: NM's plugin service name without its
-/// `org.freedesktop.NetworkManager.` prefix, or `wireguard`.
+/// NM's plugin service name without its `org.freedesktop.NetworkManager.` prefix, or `wireguard`.
 pub fn vpn_kind_label(kind: &str) -> String {
     match kind {
         "openvpn" => "OpenVPN",
@@ -523,8 +487,6 @@ pub enum Connectivity {
 }
 
 impl Connectivity {
-    /// NM's `NMConnectivityState`: 0 unknown, 1 none, 2 portal, 3
-    /// limited, 4 full.
     pub fn from_code(code: u32) -> Connectivity {
         match code {
             1 => Connectivity::None,
@@ -543,17 +505,14 @@ pub struct Snapshot {
     pub primary: Option<String>,
     pub nm_running: bool,
     pub connectivity: Connectivity,
-    /// The address NetworkManager's connectivity check fetches; empty when
-    /// it has none. A browser sent there on a network with a sign-in page
-    /// is redirected to that page.
+    /// The address NetworkManager's connectivity check fetches: opened in a browser it leads to the
+    /// network's sign-in page. Empty when there is none.
     pub check_uri: String,
     /// None on a machine with no radio switch.
     pub airplane: Option<reprisebus::airplane::Mode>,
 }
 
-/// The display names shown in the folder ("Local Area Connection",
-/// "Wireless Network Connection"), numbered per kind, the first one
-/// unnumbered.
+/// Numbered per kind, the first one unnumbered.
 pub fn shell_names(kinds: &[Kind]) -> Vec<String> {
     let (mut wired, mut wifi) = (0, 0);
     kinds
@@ -591,8 +550,7 @@ pub struct DeviceProps {
     pub aps: Vec<(String, Props)>,
     pub known_ssids: HashMap<Ssid, Saved>,
     pub active_ap: Option<String>,
-    /// The device's `Dhcp4Config` is a real object, so the address came
-    /// from DHCP rather than from a static profile.
+    /// The address came from DHCP rather than from a static profile.
     pub dhcp: bool,
     pub hotspot: Option<String>,
     pub profile: Option<Profile>,
@@ -619,7 +577,6 @@ fn flag(props: &Props, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// An `aa{sv}` property: NM's `AddressData` and `NameserverData`.
 fn dicts(props: &Props, key: &str) -> Vec<Props> {
     props
         .get(key)
@@ -636,10 +593,7 @@ fn ssid_of(props: &Props, key: &str) -> Ssid {
     )
 }
 
-/// One device's property maps folded into a `Device`. `shell_name` is left
-/// empty: the numbering needs every device, so the caller fills it in
-/// from `shell_names`, as it fills `connected_since` from the device's last
-/// state.
+/// The caller fills in `shell_name`, whose numbering needs every device, and `connected_since`.
 pub fn fold_device(props: &DeviceProps) -> Device {
     let iface = text(&props.device, "Interface");
     let kind = if uint(&props.device, "DeviceType") == 2 {
@@ -706,8 +660,7 @@ fn fold_ip4(props: &Props, dhcp: bool, options: Option<&Props>) -> Option<Ip4> {
     })
 }
 
-/// The lease in a `Dhcp4Config`'s `Options`, whose values are all strings: `expiry` in seconds
-/// since the epoch, `dhcp_lease_time` in seconds.
+/// The values are all strings; `expiry` is in seconds since the epoch.
 fn lease(options: &Props) -> Option<Lease> {
     let secs = |k| text(options, k).parse::<i64>().ok();
     let expires = secs("expiry")?;
@@ -767,9 +720,8 @@ pub fn sort_aps(aps: &mut [AccessPoint]) {
     aps.sort_by(|a, b| b.strength.cmp(&a.strength).then(a.ssid.cmp(&b.ssid)));
 }
 
-/// A secret: a Wi-Fi passphrase or login password or a WireGuard key, zeroized on drop.
-/// `Debug` redacts it so a logged `Cmd` never carries it into the session
-/// log.
+/// Any typed secret: a Wi-Fi passphrase, a login password or a WireGuard key. Zeroized on drop;
+/// `Debug` redacts it, so a logged `Cmd` doesn't carry it.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Psk(Zeroizing<String>);
 
@@ -792,7 +744,6 @@ impl std::ops::Deref for Psk {
     }
 }
 
-/// An 802.1X network's outer EAP method.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Eap {
     #[default]
@@ -822,7 +773,6 @@ impl Eap {
     }
 }
 
-/// The method PEAP or TTLS authenticates with inside its tunnel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Inner {
     #[default]
@@ -841,19 +791,17 @@ impl Inner {
     }
 }
 
-/// Where the server's certificate chain is checked against.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CaSource {
-    /// "No CA certificate is required": any server is accepted.
+    /// Any server is accepted.
     #[default]
     None,
     File(std::path::PathBuf),
     System,
 }
 
-/// What an 802.1X network is joined with. `domain` is the suffix the server certificate's
-/// name must end in; the paths are absolute. `Debug` shows the EAP method only, so a logged
-/// `Cmd` names no login.
+/// `domain` is the suffix the server certificate's name must end in; the paths are absolute.
+/// `Debug` shows the EAP method only, so a logged `Cmd` names no login.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Enterprise {
     pub eap: Eap,
@@ -869,14 +817,12 @@ pub struct Enterprise {
 }
 
 impl Enterprise {
-    /// The secret the login connects with.
     pub fn secret(&self) -> LoginSecret {
         let name = |label: &str| label.to_lowercase();
         LoginSecret::of(&name(self.eap.label()), &name(self.inner.label()))
     }
 }
 
-/// The secret an 802.1X login connects with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoginSecret {
     Password,
@@ -885,7 +831,7 @@ pub enum LoginSecret {
 }
 
 impl LoginSecret {
-    /// The secret of EAP method `eap` (an `802-1x.eap` entry) under phase 2 method `phase2`.
+    /// `eap` is an `802-1x.eap` entry.
     pub fn of(eap: &str, phase2: &str) -> LoginSecret {
         match (eap, phase2) {
             ("tls", _) => LoginSecret::KeyPassword,
@@ -904,8 +850,7 @@ impl LoginSecret {
 }
 
 impl Key {
-    /// The setting and key that hold the secret this key joins with, and its value. A WEP key
-    /// goes into slot `wep_index` ([`wep_index`]).
+    /// The setting and key that hold this secret, and its value.
     pub fn secret_slot(&self, wep_index: usize) -> (&'static str, &'static str, &str) {
         match self {
             Key::Psk(psk) | Key::Sae(psk) => ("802-11-wireless-security", "psk", &**psk),
@@ -924,7 +869,7 @@ impl Key {
         }
     }
 
-    /// Whether joining leaves a secret to keep: all but a TLS login whose key has no password.
+    /// False only for a TLS login whose key has no password.
     pub fn has_secret(&self) -> bool {
         match self {
             Key::Enterprise(e) => e.eap != Eap::Tls || !e.private_key_password.is_empty(),
@@ -941,15 +886,12 @@ impl std::fmt::Debug for Enterprise {
     }
 }
 
-/// The secret a network is joined with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Psk(Psk),
-    /// A WPA3 passphrase, joined as `sae` whatever the access point says: a hidden network has
-    /// none to ask.
+    /// Joined as `sae` whatever the access point says: a hidden network has none to ask.
     Sae(Psk),
-    /// A WEP key or passphrase ([`crate::rules::wep_valid`]), written into the slot the profile
-    /// sends with.
+    /// A WEP key or passphrase ([`crate::rules::wep_valid`]).
     Wep(Psk),
     Enterprise(Box<Enterprise>),
 }
@@ -970,9 +912,7 @@ pub enum Cmd {
         unsaved: bool,
     },
     Disconnect(String),
-    /// A saved network's Properties: profile `conn_path`, listed on radio `device`, joins on its
-    /// own when `autoconnect`, and takes `key` when one was typed. `remember` off leaves the key
-    /// to be asked at each connect.
+    /// `remember` off leaves the key to be asked at each connect.
     SaveWifi {
         device: String,
         conn_path: String,
@@ -980,8 +920,7 @@ pub enum Cmd {
         remember: bool,
         key: Option<Key>,
     },
-    /// A wired profile's TCP/IP Properties: write `ip4` to profile `conn_path`, then have
-    /// `device` take it without dropping the link.
+    /// Write `ip4` to the profile, then have `device` take it without dropping the link.
     SaveIp4 {
         device: String,
         conn_path: String,
@@ -1005,13 +944,12 @@ pub enum Cmd {
         secrets: Vec<(String, Psk)>,
     },
     DeleteVpn(String),
-    /// Delete every profile `device` joins `ssid` with. NetworkManager has the secret agent
-    /// delete the keys it keeps for them.
+    /// Delete every profile `device` joins `ssid` with, and the keys the agent keeps for them.
     Forget {
         device: String,
         ssid: Ssid,
     },
-    /// Set the `connection.id` of saved connection `conn_path`, the profile of `device`'s row.
+    /// Set the `connection.id` of the profile `device`'s row shows.
     RenameProfile {
         device: String,
         conn_path: String,
@@ -1028,19 +966,16 @@ pub enum Cmd {
         wpa3: bool,
         band: Band,
     },
-    /// Deactivate the hotspot running on this device, so the radio's saved networks may
-    /// autoconnect again (`Disconnect` would block that until the user picks one).
+    /// Unlike `Disconnect`, this lets the radio's saved networks autoconnect again.
     StopHotspot(String),
     Rescan(String),
     /// A scan the chooser starts as it opens; a refusal is only logged.
     Scan(String),
     Airplane(bool),
-    /// Read every device and saved connection afresh.
     Refresh,
-    /// List the networks whose keys the keyring keeps, unlocking it first ([`NmMsg::Keys`]).
+    /// Answered by [`NmMsg::Keys`]; unlocks the keyring first.
     LoadKeys,
-    /// Set the keys the keyring keeps for profile `uuid` to be asked at each connect, delete their
-    /// items, then list again.
+    /// Delete the keys kept for profile `uuid`, which then asks at each connect, and list again.
     RemoveKeys(String),
     Quit,
 }
@@ -1049,8 +984,7 @@ pub enum Cmd {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptKey {
     pub uuid: String,
-    /// The profile's name, a Wi-Fi one's as [`crate::rules::network_name`] gives it; None once
-    /// the profile is gone.
+    /// None once the profile is gone.
     pub name: Option<String>,
     pub kind: NetType,
     /// The profile isn't this user's alone, so Remove leaves its flags.
@@ -1058,27 +992,24 @@ pub struct KeptKey {
     pub what: KeptWhat,
 }
 
-/// What a network's kept secrets are, as Remove's question names them.
+/// As Remove's question names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeptWhat {
     Key,
     Password,
     Pin,
-    /// A WireGuard private key, which may exist nowhere else; among others, it alone is named.
+    /// It may exist nowhere else, so among other secrets it alone is named.
     PrivateKey,
-    /// Secrets of more than one kind.
     Mixed,
 }
 
-/// [`Cmd::LoadKeys`]'s list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptList {
     pub keys: Vec<KeptKey>,
-    /// Some items stayed locked, in a keyring other than the one unlocked, so they are left out.
+    /// Items in another keyring stayed locked and are left out.
     pub partly_locked: bool,
 }
 
-/// What kind of network a profile is, by its `connection.type`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetType {
     Wireless,
@@ -1092,8 +1023,7 @@ pub enum NetType {
 }
 
 impl NetType {
-    /// The type of a profile of `connection.type` `kind`, or of an item of setting `kind` when
-    /// its profile is gone.
+    /// `kind` is a `connection.type`, or a keyring item's setting when its profile is gone.
     pub fn of(kind: &str) -> NetType {
         match kind {
             "802-11-wireless" | "802-11-wireless-security" => NetType::Wireless,
@@ -1108,12 +1038,11 @@ impl NetType {
     }
 }
 
-/// Why [`Cmd::LoadKeys`] listed nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeysWhy {
     /// No Secret Service runs or can be started.
     NoKeyring,
-    /// The keyring stayed locked: its prompt was cancelled or not answered.
+    /// The unlock prompt was cancelled or not answered.
     Locked,
     Failed(String),
 }
@@ -1137,8 +1066,7 @@ pub enum VpnEdit {
         name: String,
         kind: String,
         data: Vec<(String, String)>,
-        /// The `vpn.secrets` names NetworkManager gave out; read for OpenVPN only, `None` when
-        /// unread.
+        /// The `vpn.secrets` names NetworkManager gave out; None when unread. OpenVPN only.
         held: Option<Vec<String>>,
     },
 }
@@ -1151,44 +1079,39 @@ pub enum NmMsg {
         title: String,
         body: String,
     },
-    /// A join of this saved network failed on its key; a [`NmMsg::Failed`] that says so follows.
+    /// The join failed on its key; a [`NmMsg::Failed`] follows.
     KeyRefused(Ssid),
-    /// NetworkManager refused [`Cmd::RenameProfile`] on `device`'s row, for reason `why`; told in
-    /// a box, as the folder asked it.
+    /// The answer to a refused [`Cmd::RenameProfile`].
     RenameRefused {
         device: String,
         why: String,
     },
-    /// [`Cmd::SaveWifi`]'s answer for profile `conn_path`: None once saved, else why not, empty
-    /// for a dismissed password prompt. The sheet waits open for it.
+    /// [`Cmd::SaveWifi`]'s answer: None once saved, else why not, empty for a dismissed password
+    /// prompt. The sheet waits open for it.
     WifiSaved {
         conn_path: String,
         why: Option<String>,
         /// Saved, with where the key went when that was not where it was asked to go.
         note: Option<String>,
     },
-    /// [`Cmd::SaveIp4`]'s answer for profile `conn_path`: None once saved, else why not, empty for
-    /// a dismissed password prompt. The sheet waits open for it.
+    /// [`Cmd::SaveIp4`]'s answer, `why` as in [`NmMsg::WifiSaved`].
     Ip4Saved {
         conn_path: String,
         why: Option<String>,
     },
-    /// A [`Cmd::SaveWireGuard`] or [`Cmd::SavePluginVpn`] of connection `name` that kept a
-    /// typed secret elsewhere than asked, with where (`note`).
+    /// Sent only when a VPN save kept a typed secret elsewhere than asked; `note` says where.
     VpnSaved {
         name: String,
         note: String,
     },
-    /// [`Cmd::LoadKeys`]'s list, or the list after a [`Cmd::RemoveKeys`] with why it failed, if
-    /// it did (empty for a dismissed password prompt).
+    /// `why`: a [`Cmd::RemoveKeys`] failed, empty for a dismissed password prompt.
     Keys {
         list: Result<KeptList, KeysWhy>,
         why: Option<String>,
     },
 }
 
-/// A radio as a profile's binding sees it: its interface name and the address NetworkManager
-/// matches `802-11-wireless.mac-address` against.
+/// `mac` is what NetworkManager matches `802-11-wireless.mac-address` against.
 #[derive(Debug)]
 pub struct Radio {
     pub iface: String,
@@ -1196,9 +1119,8 @@ pub struct Radio {
 }
 
 impl Radio {
-    /// From the radio's `Device` and `Device.Wireless` properties. NetworkManager matches the
-    /// permanent address, and where it cannot read one, the address the radio had when it
-    /// appeared; `PermHwAddress` is empty then, so the current address stands in.
+    /// `PermHwAddress` is empty when NetworkManager can't read it; it then matches the address the
+    /// radio had when it appeared, so the current one stands in.
     pub fn of(device: &Props, wireless: &Props) -> Radio {
         Radio {
             iface: text(device, "Interface"),
@@ -1218,10 +1140,8 @@ fn parse_mac(text: &str) -> Option<[u8; 6]> {
     parts.next().is_none().then_some(out)
 }
 
-/// NetworkManager's address rule for a Wi-Fi profile `w`: a `mac-address` must be the radio's,
-/// and the radio must be on no deny list (`mac-address-blacklist` on the bus,
-/// `mac-address-denylist` its newer name). A radio with no address takes only a profile with
-/// no `mac-address`.
+/// NetworkManager's rule: a `mac-address` must be the radio's, and the radio must be on no deny
+/// list (`mac-address-blacklist` on the bus, `mac-address-denylist` its newer name).
 fn mac_allows(w: &Props, mac: Option<[u8; 6]>) -> bool {
     let bound = (w.get("mac-address"))
         .and_then(|v| Vec::<u8>::try_from(v.clone()).ok())
@@ -1238,8 +1158,7 @@ fn mac_allows(w: &Props, mac: Option<[u8; 6]>) -> bool {
     (bound.is_empty() || bound == mac) && !denied
 }
 
-/// The SSID profile `s` joins as a client on `radio`: none for a hotspot, ad-hoc or mesh
-/// profile, one bound to another radio, or one with no SSID.
+/// None for a hotspot, ad-hoc or mesh profile, or one bound to another radio.
 fn client_ssid(s: &HashMap<String, Props>, radio: &Radio) -> Option<Ssid> {
     let w = s.get("802-11-wireless")?;
     let mode = text(w, "mode");
@@ -1253,10 +1172,8 @@ fn client_ssid(s: &HashMap<String, Props>, radio: &Radio) -> Option<Ssid> {
     Some(ssid_of(w, "ssid")).filter(|ssid| client && here && !ssid.is_empty())
 }
 
-/// The networks saved for a client join on `radio`. Of several profiles for one SSID, the first
-/// is the one a join activates ([`client_profile`]) and gives `has_key`; the network is manual
-/// only when every profile is, since NetworkManager autoconnects any of them. NetworkManager
-/// leaves out an `autoconnect` that is on.
+/// Of several profiles for one SSID the first, which a join activates, gives `has_key`; the
+/// network is manual only when every profile is, since NetworkManager autoconnects any of them.
 pub fn known_on(
     saved: &[(String, HashMap<String, Props>)],
     radio: &Radio,
@@ -1301,7 +1218,7 @@ pub fn known_on(
     known
 }
 
-/// Whether a profile's settings leave it to every user of the computer: no `connection.permissions`.
+/// No `connection.permissions`: every user of the computer has the profile.
 pub fn shared(settings: &HashMap<String, Props>) -> bool {
     (settings
         .get("connection")
@@ -1310,7 +1227,6 @@ pub fn shared(settings: &HashMap<String, Props>) -> bool {
     .is_none_or(|p| p.is_empty())
 }
 
-/// Whether a profile's settings make it `me`'s alone ([`crate::rules::owned_by`]).
 pub fn owned(settings: &HashMap<String, Props>, me: &str) -> bool {
     let permissions = (settings
         .get("connection")
@@ -1320,7 +1236,6 @@ pub fn owned(settings: &HashMap<String, Props>, me: &str) -> bool {
     crate::rules::owned_by(&permissions, me)
 }
 
-/// Every saved profile for a client join of `ssid` on `radio`.
 pub fn client_profiles(
     saved: &[(String, HashMap<String, Props>)],
     radio: &Radio,
@@ -1333,7 +1248,7 @@ pub fn client_profiles(
         .collect()
 }
 
-/// The saved profile a client join of `ssid` on `radio` activates.
+/// The profile a join activates.
 pub fn client_profile(
     saved: &[(String, HashMap<String, Props>)],
     radio: &Radio,
@@ -1383,7 +1298,7 @@ pub fn hotspot_profiles(saved: &[(String, HashMap<String, Props>)]) -> HashMap<S
         .collect()
 }
 
-/// A device's ([`Device::profile`], [`Device::active_wifi`]): a radio's is only the profile it
+/// A device's [`Device::profile`] and [`Device::active_wifi`]. A radio's is only the profile it
 /// runs, never one it could run.
 pub fn device_profiles(
     wifi: bool,
@@ -1397,8 +1312,7 @@ pub fn device_profiles(
     }
 }
 
-/// The saved connection a wired device's row names: the one `running` on it, else the device's
-/// one `available` connection. With several and none running, the row keeps its shell name.
+/// The profile `running` on it, else the only `available` one.
 pub fn wired_profile(
     running: Option<&str>,
     available: &[String],
@@ -1412,7 +1326,6 @@ pub fn wired_profile(
     saved_profile(path, saved)
 }
 
-/// Saved connection `path`, None when `saved` lacks it or its `connection` setting.
 pub fn saved_profile(path: &str, saved: &[(String, HashMap<String, Props>)]) -> Option<Profile> {
     let (_, settings) = saved.iter().find(|(p, _)| p == path)?;
     Some(Profile {
@@ -1424,8 +1337,7 @@ pub fn saved_profile(path: &str, saved: &[(String, HashMap<String, Props>)]) -> 
     })
 }
 
-/// `current` (a profile's `GetSettings`) with `connection.id` set to `name`; every other setting
-/// stays. It holds no secrets, so NetworkManager keeps the stored ones.
+/// `current` holds no secrets, so NetworkManager keeps the stored ones.
 pub fn renamed(current: HashMap<String, Props>, name: &str) -> crate::wg::Settings {
     let mut out = owned_to_values(current);
     out.entry("connection".into())
@@ -1473,9 +1385,7 @@ pub fn owned_to_values(current: HashMap<String, Props>) -> crate::wg::Settings {
         .collect()
 }
 
-/// `current` with every group of `fresh` in place of its own, except
-/// `connection`, which takes `fresh`'s keys over its own so the UUID
-/// stays.
+/// `fresh`'s groups replace `current`'s, except `connection`, which is merged so the UUID stays.
 pub fn merge_groups(
     current: HashMap<String, Props>,
     fresh: crate::wg::Settings,
@@ -1491,11 +1401,8 @@ pub fn merge_groups(
     out
 }
 
-/// `current` (a plugin VPN's `GetSettings`) renamed to `name` with its
-/// `vpn.data` replaced by `data`; every other setting stays. With no
-/// `secrets` none goes back, so NetworkManager keeps the stored ones; else
-/// `secrets` is the whole `vpn.secrets`. Only the secrets the user `typed` may
-/// move out of an agent's hands ([`keep_vpn_flags`]).
+/// With no `secrets` NetworkManager keeps the stored ones; else they are the whole `vpn.secrets`.
+/// Only a secret the user `typed` may move out of an agent's hands ([`keep_vpn_flags`]).
 pub fn plugin_update(
     current: HashMap<String, Props>,
     name: &str,
@@ -1520,8 +1427,7 @@ pub fn plugin_update(
     out
 }
 
-/// The secrets in `typed` that go to NetworkManager agent-owned by their `<key>-flags` in `data`,
-/// for an agent to keep.
+/// The secrets in `typed` whose `<key>-flags` in `data` say an agent keeps them.
 pub fn vpn_agent_keys<'a>(data: &[(String, String)], typed: &[&'a str]) -> Vec<&'a str> {
     let agent_owned = |k: &str| {
         data.iter().any(|(key, value)| {
@@ -1533,8 +1439,7 @@ pub fn vpn_agent_keys<'a>(data: &[(String, String)], typed: &[&'a str]) -> Vec<&
     typed.iter().copied().filter(|k| agent_owned(k)).collect()
 }
 
-/// `data` with each secret in `keys` kept in the profile: the agent bits of its `<key>-flags`
-/// cleared.
+/// Clears the agent bits of each `<key>-flags`, so the profile keeps the secret.
 pub fn vpn_in_profile(mut data: Vec<(String, String)>, keys: &[&str]) -> Vec<(String, String)> {
     for (key, value) in &mut data {
         if let Some(flags) = (key.strip_suffix("-flags"))
@@ -1547,9 +1452,8 @@ pub fn vpn_in_profile(mut data: Vec<(String, String)>, keys: &[&str]) -> Vec<(St
     data
 }
 
-/// Puts back each old `*-flags` entry (`was`) leaving a secret the user didn't type (`typed`) to
-/// an agent, where `data` drops it or gives one that doesn't. NetworkManager keyfiles the secret
-/// it folds into a write with none, or the agent's value of it that the write carries.
+/// Puts back the `*-flags` that leave an untyped secret to an agent: NetworkManager would write
+/// the secret it holds into the keyfile.
 fn keep_vpn_flags(
     was: &HashMap<String, String>,
     data: &mut HashMap<String, String>,
@@ -1569,28 +1473,20 @@ fn keep_vpn_flags(
     }
 }
 
-/// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
-/// the secret each time it connects. The network program writes such a secret into a profile only
-/// from the Properties sheet, and NetworkManager hands it on to the agent. reprise-netagent asks
-/// for a Wi-Fi key, an 802.1X password, WireGuard keys and a VPN plugin's secrets; a connect that
-/// needs one is refused while the agent can't open a box in this session.
+/// NetworkManager asks a secret agent for a secret with one of these flags at each connect. This
+/// program refuses a connect that needs one while reprise-netagent can't open a box in the session.
 pub const AGENT_FLAGS: u32 = crate::rules::AGENT_FLAGS;
 
-/// The message for a Wi-Fi network whose key, or 802.1X password when `password`, [`AGENT_FLAGS`]
-/// leave to a secret agent while this session's agent can't ask for it.
+/// For a secret left to an agent that can't ask in this session.
 pub fn wifi_secret_unasked(password: bool) -> String {
     let secret = if password { "password" } else { "key" };
     tr!("wifi-secret-unasked", secret = secret)
 }
 
-/// The message for a VPN whose secrets [`AGENT_FLAGS`] leave to a secret agent while this
-/// session's agent can't ask for them.
 pub fn vpn_secret_unasked() -> String {
     tr!("vpn-secret-unasked")
 }
 
-/// The message for a WireGuard connection whose keys [`AGENT_FLAGS`] leave to a secret agent
-/// while this session's agent can't ask for them.
 pub fn wireguard_key_unasked() -> String {
     tr!("wireguard-key-unasked")
 }
@@ -1600,8 +1496,7 @@ pub fn agent_flags(flags: u32) -> u32 {
     if flags & AGENT_FLAGS != 0 { flags } else { 0 }
 }
 
-/// The secret flags of the key a profile's security group joins with: `wep-key-flags` for WEP
-/// (`key-mgmt` "none"), else `psk-flags`.
+/// `key-mgmt` "none" is WEP.
 pub fn key_flags(security: &Props) -> u32 {
     match text(security, "key-mgmt").as_str() {
         "none" => uint(security, "wep-key-flags"),
@@ -1609,9 +1504,7 @@ pub fn key_flags(security: &Props) -> u32 {
     }
 }
 
-/// Whether a profile's security group leaves NetworkManager a key it can
-/// dial with: an open profile, or a PSK or WEP one whose `psk-flags` or
-/// `wep-key-flags` keep the key in the profile.
+/// An open profile, or a PSK or WEP one whose flags keep the key in the profile.
 pub fn psk_in_profile(security: &Props) -> bool {
     match text(security, "key-mgmt").as_str() {
         "wpa-psk" | "sae" => agent_flags(uint(security, "psk-flags")) == 0,
@@ -1620,7 +1513,6 @@ pub fn psk_in_profile(security: &Props) -> bool {
     }
 }
 
-/// The four WEP key slots of a profile's security group.
 pub const WEP_KEYS: [&str; 4] = ["wep-key0", "wep-key1", "wep-key2", "wep-key3"];
 
 /// The WEP key slot a profile sends with (`wep-tx-keyidx`), 0 when unset or out of range.
@@ -1631,8 +1523,7 @@ pub fn wep_index(security: &Props) -> usize {
     }
 }
 
-/// Whether a profile's security group leaves its Wi-Fi key to a secret agent: a WPA or SAE
-/// passphrase, WEP keys or a LEAP password whose flags say so.
+/// Whether a passphrase, WEP keys or a LEAP password is left to a secret agent.
 pub fn agent_key(security: &Props) -> bool {
     let flags = match (
         text(security, "key-mgmt").as_str(),
@@ -1646,8 +1537,7 @@ pub fn agent_key(security: &Props) -> bool {
     agent_flags(uint(security, flags)) != 0
 }
 
-/// Whether a profile's `802-1x` group leaves the secret of one of its EAP methods
-/// ([`LoginSecret::of`]) to a secret agent.
+/// Whether a secret of one of the group's EAP methods is left to a secret agent.
 pub fn agent_login(dot1x: &Props) -> bool {
     let eap = dot1x
         .get("eap")
@@ -1661,8 +1551,7 @@ pub fn agent_login(dot1x: &Props) -> bool {
         .any(|m| agent_flags(uint(dot1x, LoginSecret::of(m, &phase2).flags_key())) != 0)
 }
 
-/// How many of a WireGuard profile's required keys are never saved, so the box asks them on every
-/// connect.
+/// How many required keys are never saved, so the box asks them at every connect.
 pub fn wireguard_unsaved_keys(s: &HashMap<String, Props>) -> usize {
     use crate::rules::{NOT_REQUIRED, NOT_SAVED};
     let typed = |g: &Props, key: &str| uint(g, key) & (NOT_SAVED | NOT_REQUIRED) == NOT_SAVED;
@@ -1674,8 +1563,7 @@ pub fn wireguard_unsaved_keys(s: &HashMap<String, Props>) -> usize {
     })
 }
 
-/// The message for a WireGuard connection asking `count` keys on every connect, more than the
-/// box holds.
+/// For more unsaved keys than the box holds ([`crate::rules::BOX_KEYS_MAX`]).
 pub fn wireguard_too_many_keys(count: usize) -> String {
     tr!(
         "wireguard-too-many-keys",
@@ -1684,8 +1572,7 @@ pub fn wireguard_too_many_keys(count: usize) -> String {
     )
 }
 
-/// Whether a WireGuard profile's settings leave its private key or a peer's preshared key to a
-/// secret agent.
+/// Whether its private key or a peer's preshared key is left to a secret agent.
 pub fn wireguard_agent_key(s: &HashMap<String, Props>) -> bool {
     let asked = |g: &Props, key: &str| agent_flags(uint(g, key)) != 0;
     s.get("wireguard").is_some_and(|wg| {
@@ -1696,10 +1583,8 @@ pub fn wireguard_agent_key(s: &HashMap<String, Props>) -> bool {
     })
 }
 
-/// Whether connecting the VPN profile `s` (`GetSettings`) takes a secret its flags leave to
-/// reprise-netagent: an OpenVPN password, or any `vpn.data` secret of another plugin whose
-/// `*-flags` say so. An OpenVPN key's password is left out: the plugin asks for one only when the
-/// key file is encrypted.
+/// An OpenVPN key's password is left out: the plugin asks for one only when the key file is
+/// encrypted.
 pub fn vpn_agent_secret(s: &HashMap<String, Props>) -> bool {
     let Some(vpn) = s.get("vpn") else {
         return false;
@@ -1719,10 +1604,8 @@ pub fn vpn_agent_secret(s: &HashMap<String, Props>) -> bool {
     })
 }
 
-/// What `Cmd::Connect` should do about the profile, decided before any
-/// call goes out. A saved profile is never duplicated: a key typed for
-/// one that already exists rewrites its key instead. The plan borrows the
-/// key, so the `Cmd`'s copy is the only one.
+/// A saved profile is never duplicated: a key typed for one rewrites its key instead. The plan
+/// borrows the key, so the `Cmd`'s copy is the only one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConnectPlan<'a> {
     Activate(String),
@@ -1730,8 +1613,7 @@ pub enum ConnectPlan<'a> {
     Add { key: Option<&'a Key> },
 }
 
-/// The plan for an SSID: `known` is the saved connection carrying it, if
-/// there is one, and `key` what the user typed, if anything.
+/// `known` is the saved profile for the SSID.
 pub fn connect_plan<'a>(known: Option<&str>, key: Option<&'a Key>) -> ConnectPlan<'a> {
     match (known, key) {
         (Some(conn_path), Some(key)) => ConnectPlan::Rekey {
@@ -1748,7 +1630,6 @@ mod tests {
     use super::*;
     use zbus::Variant;
 
-    /// The daemon logs a failed `Cmd` with `{:?}`; the key must not be in it.
     #[test]
     fn logged_connect_does_not_carry_the_passphrase() {
         let cmd = Cmd::Connect {
@@ -2060,7 +1941,6 @@ mod tests {
         assert_eq!(vpn_kind_label("someplugin"), "someplugin");
     }
 
-    /// A client profile for `ssid` with `autoconnect` set, and `psk-flags` when given.
     fn client(ssid: &str, autoconnect: bool, psk_flags: Option<u32>) -> HashMap<String, Props> {
         let mut s = HashMap::from([
             (
@@ -2703,7 +2583,6 @@ mod tests {
         assert_eq!(s.len(), 2, "no group is added");
     }
 
-    /// A static profile as NetworkManager reads it back, old forms included.
     fn static_ipv4() -> HashMap<String, Props> {
         let (_, mut s) = wired_saved("/S/1", "Office");
         let addr = props(vec![

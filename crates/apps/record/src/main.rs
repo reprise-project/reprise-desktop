@@ -102,7 +102,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// `--probe`: what [`probe_text`] finds, on stdout.
 fn probe_command() -> ExitCode {
     if let Err(e) = ffmpeg::init() {
         eprintln!("FFmpeg: {e}");
@@ -114,15 +113,12 @@ fn probe_command() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The encoder choices that code each codec, in [`Backend::ALL`]'s order, and the audio codecs
-/// that record into MP4, as [`Probed::to_text`] writes them.
 fn probe_text(conn: Option<&wayland_client::Connection>) -> String {
     let (_, working) = probe::probe(conn, &Codec::ALL, probe::file_test);
     let working: Vec<_> = working.into_iter().map(|(c, b, _)| (c, b)).collect();
     probed(&working, sound::accepted).to_text()
 }
 
-/// `working` as one encoder choice a codec, and the audio codecs `accepted` takes.
 fn probed(working: &[(Codec, Backend)], accepted: impl Fn(AudioCodec) -> bool) -> Probed {
     let mut video = Vec::new();
     for codec in Codec::ALL {
@@ -143,17 +139,13 @@ fn probed(working: &[(Codec, Backend)], accepted: impl Fn(AudioCodec) -> bool) -
 enum Event {
     Frame(Frame, Instant),
     Sound(Source, Vec<u8>, Instant),
-    /// SIGINT or SIGTERM.
     Stop,
     /// The screen's stream ended.
     Ended,
-    /// The capture of what plays ended before the recording, and why.
     SoundStopped(String),
-    /// The microphone's capture ended before the recording, and why; the recording goes on.
     MicrophoneStopped(String),
 }
 
-/// Why coding ended without an error.
 #[derive(Debug, PartialEq)]
 enum End {
     Stopped,
@@ -163,22 +155,19 @@ enum End {
 /// The exit status of a recording that stopped by itself after its file was started; the file
 /// plays up to there.
 const ENDED_EARLY: u8 = 3;
-/// The exit status of a recording saved whole whose sound stopped before its end.
+/// Saved whole, but the capture of what plays stopped before the end.
 const SOUND_STOPPED: u8 = 4;
-/// The exit status of a recorder stopped before its file was started; nothing was written.
+/// Stopped before its file was started; nothing was written.
 const STOPPED_UNSTARTED: u8 = 5;
-/// The exit status of a recording saved whole whose microphone stopped before its end.
+/// Saved whole, but the microphone stopped before the end or never opened.
 const MICROPHONE_STOPPED: u8 = 6;
 
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Saved,
-    /// Why the recording stopped by itself.
     EndedEarly(String),
-    /// Why the sound stopped in a recording that ran to its end.
     SoundStopped(String),
-    /// The saved notice's line for a microphone that stopped, or never opened, in a recording that
-    /// ran to its end with what plays.
+    /// The saved notice's line.
     MicrophoneStopped(String),
     /// A stop came before the file was started.
     Stopped,
@@ -312,7 +301,6 @@ fn movie_url(fd: RawFd) -> Result<PathBuf, String> {
     Ok(PathBuf::from(format!("/proc/self/fd/{fd}")))
 }
 
-/// The first encoder of `order`, or the reason the recording cannot start.
 fn first_encoder(
     order: &[(Backend, Vec<u64>)],
     codec: Codec,
@@ -320,7 +308,6 @@ fn first_encoder(
     (order.first()).ok_or_else(|| tr!("no-video-encoder", codec = codec.label()))
 }
 
-/// The sound encoder `r` asks for, opened by `open`, or the reason the recording cannot start.
 fn open_sound(
     r: &Recording,
     open: impl FnOnce(AudioCodec, u32, bool, u8) -> Result<Sound, String>,
@@ -337,31 +324,24 @@ fn open_sound(
     })
 }
 
-/// How the movie is made.
 struct Making {
     coding: Coding,
     pacer: Pacer,
     /// The most frames a second the screen stream is asked for.
     stream_rate: u32,
-    /// What plays is recorded with this encoder; None records no sound.
     sound: Option<Sound>,
 }
 
-/// The most a second Constant bitrate codes at the screen's rate, so a CPU encoder keeps up on
-/// a 144 or 240 Hz screen.
+/// The most frames a second Constant bitrate codes with no cap set, so a CPU encoder keeps up on a
+/// 144 or 240 Hz screen.
 const CONSTANT_SCREEN_HZ: u32 = 60;
 
-/// The portal asks for each frame a period after the last ask, so its frames come a little
-/// slower than the rate asked: a stream feeding a grid of `hz` slots a second asks for this many
-/// more, so each slot gets a frame.
+/// The portal asks for each frame a period after the last ask, so frames come a little slower than
+/// the rate asked; this many more fill a grid of `hz` slots a second.
 fn stream_margin(hz: u32) -> u32 {
     hz.div_ceil(10)
 }
 
-/// `settings` for a screen refreshing at `refresh_hz` (60 when unknown): the rate hint and the
-/// pacer's grid are the frame rate cap or the refresh, and Constant bitrate codes every slot of
-/// it, at most [`CONSTANT_SCREEN_HZ`] when no cap is set. The stream is asked for a little more
-/// than that grid's rate, or with neither a cap nor Constant bitrate for every frame.
 fn making(settings: &Recording, refresh_hz: Option<u32>, sound: Option<Sound>) -> Making {
     let screen_hz = refresh_hz.unwrap_or(60);
     let rate_hint = match (settings.frame_rate, settings.rate) {
@@ -393,9 +373,8 @@ fn making(settings: &Recording, refresh_hz: Option<u32>, sound: Option<Sound>) -
     }
 }
 
-/// The render node, and the backends that code `codec` to try for `choice` in Remote Desktop's
-/// order, with the stream modifiers each maps. A hardware encoder gets an area cut out on its
-/// GPU; one too small for it codes on the CPU from shared memory or linear buffers.
+/// The render node, and the backends to try in turn with the stream modifiers each maps. An area
+/// too small for a hardware encoder is coded on the CPU.
 fn encoders(
     conn: Option<&wayland_client::Connection>,
     area: Option<Area>,
@@ -422,18 +401,15 @@ fn encoders(
     (device, with_modifiers)
 }
 
-/// Whether a hardware encoder may code `area` (None: the whole screen): the probe proved each at
-/// [`probe::TEST_SIDE`] a side, and some refuse pictures much smaller.
+/// The probe proved each at [`probe::TEST_SIDE`] a side, and some refuse smaller pictures.
 fn hardware_takes(area: Option<Area>) -> bool {
     let side = probe::TEST_SIDE as i32;
     area.is_none_or(|a| a.width >= side && a.height >= side)
 }
 
-/// How long dropping a [`Capture`] waits for its stream to close.
 const CAPTURE_CLOSE: Duration = Duration::from_secs(1);
 
-/// A capture of sound on a thread of its own. Dropping it stops the capture and waits up to
-/// [`CAPTURE_CLOSE`] for the thread to end, its stream closed.
+/// Captures sound on a thread; dropping it waits up to [`CAPTURE_CLOSE`] for the stream to close.
 struct Capture {
     stop: pipewire::channel::Sender<()>,
     /// Disconnects as the thread ends.
@@ -441,7 +417,6 @@ struct Capture {
 }
 
 impl Capture {
-    /// Run `body` on a thread called `name`, handing it the receiver the stop comes on.
     fn spawn(
         name: &str,
         body: impl FnOnce(pipewire::channel::Receiver<()>) + Send + 'static,
@@ -466,9 +441,7 @@ impl Drop for Capture {
     }
 }
 
-/// The default sink's monitor, or for [`Source::Microphone`] the default source, captured into
-/// `tx` until the returned [`Capture`] is dropped. The microphone's stream, linked from a source,
-/// shows the taskbar's microphone for as long as it runs.
+/// Captures the default sink's monitor, or the default source, into `tx` until dropped.
 fn capture_sound(tx: mpsc::Sender<Event>, source: Source) -> Result<Capture, String> {
     let (thread, tap, name) = match source {
         Source::Played => (
@@ -499,8 +472,7 @@ fn capture_sound(tx: mpsc::Sender<Event>, source: Source) -> Result<Capture, Str
     })
 }
 
-/// The saved notice's line for why `source`'s capture ended. PipeWire's own error stands as it
-/// came for what plays; for the microphone a plain line stands in and the error goes to the log.
+/// The saved notice's line for why `source`'s capture ended.
 fn capture_why(source: Source, captured: Result<(), Ended>) -> String {
     match (captured, source) {
         (Err(Ended::NoMicrophone), _) => tr!("no-microphone"),
@@ -530,19 +502,14 @@ struct File<'a> {
     logical: (i32, i32),
     coding: Coding,
     pacer: Pacer,
-    /// The newest frame the pacer holds for its next slot.
     held: Option<Frame>,
     sound: Option<Sound>,
-    /// The captures running and what each hears; dropping one stops it.
     captures: Vec<(Source, Capture)>,
-    /// Opens the microphone's capture once the file is started; None without the microphone or
-    /// once called.
+    /// Opens the microphone's capture, taken once the file is started.
     listen: Option<Box<dyn FnOnce() -> Result<Capture, String>>>,
     /// Set before a stop is sent, so a stop not yet read keeps the microphone shut.
     stopping: Arc<AtomicBool>,
-    /// Why the capture of what plays ended while the recording ran.
     sound_stopped: Option<String>,
-    /// Why the microphone's capture ended, or did not open, while the recording ran.
     microphone_stopped: Option<String>,
     movie: Option<Movie>,
     output: Option<ffmpeg::format::context::Output>,
@@ -615,9 +582,8 @@ impl<'a> File<'a> {
         self.output.is_some()
     }
 
-    /// Code what comes until a stop, the stream's end or an error, waking for the pacer's slots
-    /// between. A backlog of frames is skipped to the newest, the sound among them coded in turn,
-    /// so a slow encoder drops pictures rather than falling behind.
+    /// A backlog of frames is skipped to the newest, so a slow encoder drops pictures rather than
+    /// falling behind.
     fn run(&mut self, events: &mpsc::Receiver<Event>) -> Result<End, String> {
         let mut held = None;
         loop {
@@ -678,8 +644,7 @@ impl<'a> File<'a> {
         }
     }
 
-    /// Open the microphone's capture once the file is started, so it hears only what is recorded,
-    /// and not once a stop is on its way.
+    /// Opens the microphone only once the file is started, so it hears only what is recorded.
     fn listen(&mut self) {
         if self.output.is_none() || self.stopping.load(Ordering::Relaxed) {
             return;
@@ -713,7 +678,6 @@ impl<'a> File<'a> {
         }
     }
 
-    /// The instant the pacer next wants [`File::tick`] called.
     fn wake(&self) -> Option<Instant> {
         let ms = self.pacer.wake(self.want())?;
         Some(self.start? + Duration::from_millis(ms.max(0) as u64))
@@ -741,7 +705,6 @@ impl<'a> File<'a> {
         Ok(())
     }
 
-    /// Code the held frame or repeat the last picture when the pacer's slot is due at `at`.
     fn tick(&mut self, at: Instant) -> Result<(), String> {
         let Some(start) = self.start else {
             return Ok(());
@@ -761,8 +724,7 @@ impl<'a> File<'a> {
         self.write(packets, VIDEO)
     }
 
-    /// Open the next backend that reads `frame`. False drops it, the movie starting over: nothing
-    /// is written yet, so the first frame coded is the movie's time 0.
+    /// False drops `frame` and starts the movie over, as nothing is written yet.
     fn reopen(&mut self, frame: &Frame, at: Instant) -> Result<bool, String> {
         let (size, origin) = self.cut(frame.size)?;
         match self.open_movie(frame, size, origin, at)? {
@@ -806,8 +768,7 @@ impl<'a> File<'a> {
         self.write(packets, VIDEO)
     }
 
-    /// The next backend in turn that reads `frame` and opens for it. None drops `frame` while the
-    /// stream is asked for buffers the next backend reads.
+    /// None drops `frame` while the stream is asked for buffers the next backend reads.
     fn open_movie(
         &mut self,
         frame: &Frame,
@@ -885,7 +846,6 @@ impl<'a> File<'a> {
         Movie::open(backend, coding, self.device, fourcc, frame, size, origin)
     }
 
-    /// The part of a `frame_size` frame recorded: its size and top-left in frame pixels.
     fn cut(&self, frame_size: (u32, u32)) -> Result<Cut, String> {
         match self.area {
             None => Ok((frame_size, (0, 0))),
@@ -1078,8 +1038,7 @@ fn errno(e: std::io::Error) -> ffmpeg::Error {
     }
 }
 
-/// `area` of a screen `logical` in size as the pixels of its `frame` size: its size made even
-/// and top-left, inside the frame. None when nothing of it is on the screen.
+/// `area` of a screen `logical` in size in the pixels of its `frame`, the size made even.
 fn area_pixels(area: Area, logical: (i32, i32), frame: (u32, u32)) -> Option<Cut> {
     let scale = match logical.0 {
         w if w > 0 => f64::from(frame.0) / f64::from(w),
@@ -1094,7 +1053,6 @@ fn area_pixels(area: Area, logical: (i32, i32), frame: (u32, u32)) -> Option<Cut
     (w > 0 && h > 0).then_some(((w, h), (x0 as u32, y0 as u32)))
 }
 
-/// Whether `backend`, mapping `modifiers`, reads `frame`, which came at `at`.
 fn readable(
     forced: Option<&Forced>,
     backend: Backend,
@@ -1114,9 +1072,8 @@ fn readable(
     reprisevideo::encode::reads_offered(Some(backend), modifiers, frame)
 }
 
-/// A hardware encoder failing, for a check where none works: each fails to open, and with
-/// `buffers` the frames that came before the stream was asked for others count as buffers only
-/// a GPU reads.
+/// Hardware encoders fail to open; with `buffers`, frames from before the stream was asked for
+/// others count as buffers only a GPU reads.
 #[cfg(any(test, feature = "fallback-test"))]
 #[derive(Default)]
 struct Forced {
@@ -1134,7 +1091,6 @@ mod forced {
     use super::{Backend, Forced};
     use reprisevideo::stream::DRM_FORMAT_MOD_LINEAR;
 
-    /// A tiled modifier the stand-in offers besides LINEAR.
     const Y_TILED: u64 = 0x0100_0000_0000_0002;
 
     pub fn order(
@@ -1155,7 +1111,6 @@ mod forced {
     }
 }
 
-/// Block SIGINT and SIGTERM in this thread and every thread it starts from now on.
 fn block_stop_signals() -> libc::sigset_t {
     // SAFETY: a set built and installed on this thread; the out-params are valid.
     unsafe {
@@ -1168,7 +1123,6 @@ fn block_stop_signals() -> libc::sigset_t {
     }
 }
 
-/// Waits for the first of `set` on a thread of its own, sets `stopping` and sends a stop.
 fn signals(set: libc::sigset_t, tx: mpsc::Sender<Event>, stopping: Arc<AtomicBool>) {
     let spawned = std::thread::Builder::new()
         .name("reprise-record-signals".into())
@@ -1191,7 +1145,6 @@ mod tests {
     use super::*;
     use reprisevideo::stream::DRM_FORMAT_MOD_LINEAR;
 
-    /// H.264 at the default quality, unpaced, without sound.
     fn h264() -> Making {
         making(&Recording::default(), Some(60), None)
     }
@@ -1204,7 +1157,6 @@ mod tests {
         Frame::detached(vec![v; 64 * 64 * 4], (64, 64), Vec::new())
     }
 
-    /// Each video packet's pts in ms.
     fn video_ms(path: &Path) -> Vec<i64> {
         let mut input = ffmpeg::format::input(path).unwrap();
         let tb = input.stream(VIDEO).unwrap().time_base();
@@ -1215,7 +1167,6 @@ mod tests {
             .collect()
     }
 
-    /// The types of the file's top-level MP4 boxes in order.
     fn boxes(path: &Path) -> Vec<String> {
         let bytes = std::fs::read(path).unwrap();
         let mut at = 0;
@@ -1847,7 +1798,6 @@ mod tests {
         assert_eq!(file.sound_stopped, None, "no sound stopped notice");
     }
 
-    /// A capture whose thread runs a PipeWire loop until it is stopped, then calls `on_stop`.
     fn capture_until_stopped(on_stop: impl FnOnce() + Send + 'static) -> Capture {
         Capture::spawn("test-capture", move |stopped| {
             pipewire::init();

@@ -1,5 +1,4 @@
-//! What `/proc` says of the processes, the CPU time counters and memory. The parsers take the
-//! files' text; [`read_process`] and friends read them from a root, `/proc` outside tests.
+//! What `/proc` says of the processes, the CPU time counters and memory.
 
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
@@ -8,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use crate::roles::{self, Role};
 
-/// One process's `stat` line, the fields a task manager shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stat {
     pub pid: i32,
@@ -35,11 +33,9 @@ pub struct Stat {
     pub arg_start: u64,
 }
 
-/// `PF_KTHREAD` in stat's flags field.
 const PF_KTHREAD: u64 = 0x0020_0000;
 
-/// `/proc/<pid>/stat`. The name sits in parentheses and may hold spaces and parentheses
-/// itself, so the fields count from its last `)`.
+/// The name in parentheses may hold spaces and `)` itself, so the fields count from its last `)`.
 pub fn parse_stat(s: &str) -> Option<Stat> {
     let open = s.find('(')?;
     let close = s.rfind(')')?;
@@ -68,14 +64,13 @@ pub fn parse_stat(s: &str) -> Option<Stat> {
     })
 }
 
-/// One `cpu` line of `/proc/stat`: every tick counted, and those spent idle or waiting on I/O.
+/// `idle` counts the ticks spent waiting on I/O too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CpuTimes {
     pub total: u64,
     pub idle: u64,
 }
 
-/// `/proc/stat`'s `cpu` line, and its `cpuN` lines in order.
 pub fn parse_cpu(s: &str) -> Option<(CpuTimes, Vec<CpuTimes>)> {
     let mut all = None;
     let mut cores = Vec::new();
@@ -102,7 +97,7 @@ pub fn parse_cpu(s: &str) -> Option<(CpuTimes, Vec<CpuTimes>)> {
     Some((all?, cores))
 }
 
-/// `/proc/meminfo`'s figures a task manager shows, in KiB.
+/// In KiB.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemInfo {
     pub total: u64,
@@ -148,8 +143,6 @@ pub fn parse_meminfo(s: &str) -> MemInfo {
     m
 }
 
-/// `/proc/<pid>/cmdline`: the arguments joined by spaces, the first alone, and what they say of
-/// the process ([`crate::roles`], [`reprisefs::cmdline`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cmdline {
     pub line: String,
@@ -158,7 +151,6 @@ pub struct Cmdline {
     pub hint: Option<String>,
 }
 
-/// The command line of a process named `comm`, its arguments as [`args`] splits them.
 pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
     let s = String::from_utf8_lossy(b);
     let line = (s.split('\0').filter(|a| !a.is_empty()))
@@ -177,10 +169,9 @@ pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
     }
 }
 
-/// The arguments in `cmdline`, a process named `comm`'s NUL-separated `/proc/<pid>/cmdline`. One
-/// that retitled itself as Chromium's children do leaves its arguments as one string joined by
-/// spaces: that string is split again when it holds `--type=` or begins with the program `comm`
-/// names, while titles such as sshd's or nginx's stay whole. An empty argument is kept.
+/// The NUL-separated arguments of a process named `comm`. One that retitled itself as Chromium's
+/// children do leaves them as one string joined by spaces: that is split again when it holds
+/// `--type=` or begins with the program's name, while titles such as sshd's or nginx's stay whole.
 pub fn args<'a>(cmdline: &'a str, comm: &str) -> Vec<&'a str> {
     let cmdline = cmdline.trim_end_matches('\0');
     if cmdline.is_empty() {
@@ -227,8 +218,7 @@ fn split_title(title: &str) -> Vec<&str> {
 /// The bytes of a `comm` the kernel keeps (`TASK_COMM_LEN` less its NUL).
 const COMM_MAX: usize = 15;
 
-/// The name a process shows: its `comm`, or where the kernel cut that short, the longer file
-/// name of `argv0` it begins.
+/// The `comm`, or where the kernel cut that short, the longer file name of `argv0` it begins.
 pub fn image_name(comm: &str, argv0: &str) -> String {
     let file = argv0.rsplit('/').next().unwrap_or_default();
     if cut_to(comm, file) {
@@ -244,18 +234,15 @@ fn names(comm: &str, path: &str) -> bool {
     !comm.is_empty() && (file == comm || cut_to(comm, file))
 }
 
-/// Whether `comm` is the longer `file` cut at [`COMM_MAX`] bytes, less a letter split there
-/// ([`stat_text`]).
+/// Whether `comm` is `file` cut at [`COMM_MAX`] bytes, less a letter split there.
 fn cut_to(comm: &str, file: &str) -> bool {
     file.len() > COMM_MAX && file[..file.floor_char_boundary(COMM_MAX)] == *comm
 }
 
-/// The most of a command line read: a process sets its length. The kernel bounds the other
-/// `/proc` files, which are read whole.
+/// A process sets its command line's length; the kernel bounds the other `/proc` files.
 pub const MAX_CMDLINE: u64 = 64 << 10;
 
-/// A `cmdline` file's first [`MAX_CMDLINE`] bytes. A line longer than that ends at its last
-/// whole argument.
+/// A line longer than [`MAX_CMDLINE`] ends at its last whole argument.
 pub fn read_cmdline_bytes(file: impl std::io::Read) -> std::io::Result<Vec<u8>> {
     let mut b = Vec::new();
     file.take(MAX_CMDLINE + 1).read_to_end(&mut b)?;
@@ -268,14 +255,12 @@ pub fn read_cmdline_bytes(file: impl std::io::Read) -> std::io::Result<Vec<u8>> 
     Ok(b)
 }
 
-/// The file at `path` as text, a byte outside UTF-8 read as U+FFFD.
 fn lossy_text(path: &Path) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
 }
 
-/// A `stat` file's text. Its name is raw bytes a process picks; the kernel cuts it at
-/// [`COMM_MAX`] bytes, so a letter split there is dropped, and any other byte outside UTF-8
-/// reads as U+FFFD.
+/// The name is raw bytes a process picks, cut by the kernel at [`COMM_MAX`]: a letter split there
+/// is dropped, any other byte outside UTF-8 reads as U+FFFD.
 pub fn stat_text(b: &[u8]) -> String {
     let name = (b.iter().position(|&c| c == b'('))
         .zip(b.iter().rposition(|&c| c == b')'))
@@ -298,19 +283,17 @@ pub fn stat_text(b: &[u8]) -> String {
     s
 }
 
-/// [`parse_stat`] of the `stat` file at `path`; None where it does not parse.
+/// None where it does not parse.
 pub fn read_stat(path: &Path) -> std::io::Result<Option<Stat>> {
     Ok(parse_stat(&stat_text(&std::fs::read(path)?)))
 }
 
-/// A process as read: its stat line and its owner.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Process {
     pub stat: Stat,
     pub uid: u32,
 }
 
-/// The numbered directories of `root`.
 pub fn pids(root: &Path) -> Vec<i32> {
     let Ok(dir) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -319,7 +302,7 @@ pub fn pids(root: &Path) -> Vec<i32> {
         .collect()
 }
 
-/// Process `pid` under `root`; None once it is gone.
+/// None once it is gone.
 pub fn read_process(root: &Path, pid: i32) -> Option<Process> {
     let dir = root.join(pid.to_string());
     let uid = std::fs::metadata(&dir).ok()?.uid();
@@ -334,14 +317,12 @@ pub fn read_cmdline(root: &Path, pid: i32, comm: &str) -> Cmdline {
         .unwrap_or_default()
 }
 
-/// The bytes a process read from and wrote to storage since it started.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IoBytes {
     pub read: u64,
     pub write: u64,
 }
 
-/// `/proc/<pid>/io`'s `read_bytes` and `write_bytes`. None when a field is missing.
 pub fn parse_io(s: &str) -> Option<IoBytes> {
     let field = |name: &str| {
         s.lines()
@@ -354,13 +335,12 @@ pub fn parse_io(s: &str) -> Option<IoBytes> {
     })
 }
 
-/// [`parse_io`] of process `pid`; None where the file is unreadable, as another user's is.
+/// None where the file is unreadable, as another user's is.
 pub fn read_io(root: &Path, pid: i32) -> Option<IoBytes> {
     parse_io(&std::fs::read_to_string(root.join(pid.to_string()).join("io")).ok()?)
 }
 
-/// `/proc/<pid>/status`'s VmSwap: the process's memory swapped out, in KiB. None for a kernel
-/// thread, which has no such line.
+/// `VmSwap` in KiB; None for a kernel thread, which has no such line.
 pub fn parse_swap(s: &str) -> Option<u64> {
     let v = s.lines().find_map(|l| l.strip_prefix("VmSwap:"))?;
     v.split_whitespace().next()?.parse().ok()
@@ -370,16 +350,14 @@ pub fn read_swap(root: &Path, pid: i32) -> Option<u64> {
     parse_swap(&lossy_text(&root.join(pid.to_string()).join("status")).ok()?)
 }
 
-/// The program file `/proc/<pid>/exe` names in `link`, kept when it is an absolute path and not
-/// a deleted file's. The path is never looked up, since it may lead through a stopped network
-/// mount or an automount: Explorer reports a file that is not there.
+/// None for a relative path or a deleted file. The path is never looked up, since it may lead
+/// through a stopped network mount or an automount.
 pub fn program_file(link: PathBuf) -> Option<PathBuf> {
     let deleted = link.as_os_str().as_bytes().ends_with(b" (deleted)");
     (link.is_absolute() && !deleted).then_some(link)
 }
 
-/// The file names of Reprise's binaries a session runs as its user: the compositor, the
-/// programs' shared binary ([`reprisefs::multicall::BINARY`]) and the services.
+/// The binaries a session runs as its user.
 const BINARIES: [&str; 7] = [
     "reprise",
     reprisefs::multicall::BINARY,
@@ -390,8 +368,7 @@ const BINARIES: [&str; 7] = [
     "reprise-decode",
 ];
 
-/// The directories Reprise's binaries may run from: the package's, the local override's and the
-/// one this program runs from.
+/// The package's, the local override's and the one this program runs from.
 pub fn install_dirs() -> Vec<PathBuf> {
     let own = std::env::current_exe()
         .ok()
@@ -401,8 +378,7 @@ pub fn install_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Whether `link`, what `/proc/<pid>/exe` names, is one of Reprise's [`BINARIES`] in one of
-/// `dirs`. A binary replaced since the process started still counts; the name alone does not.
+/// A binary replaced since the process started still counts; one outside `dirs` does not.
 pub fn is_reprise(link: &Path, dirs: &[PathBuf]) -> bool {
     let bytes = link.as_os_str().as_bytes();
     let path = Path::new(std::ffi::OsStr::from_bytes(
@@ -412,8 +388,7 @@ pub fn is_reprise(link: &Path, dirs: &[PathBuf]) -> bool {
     named && path.parent().is_some_and(|d| dirs.iter().any(|x| x == d))
 }
 
-/// Whether process `pid` under `root` runs one of Reprise's binaries in `dirs` ([`is_reprise`]);
-/// `None` when its program file is hidden (a non-dumpable process).
+/// `None` when the program file is hidden (a non-dumpable process).
 pub fn runs_reprise(root: &Path, pid: i32, dirs: &[PathBuf]) -> Option<bool> {
     let link = std::fs::read_link(root.join(pid.to_string()).join("exe")).ok()?;
     Some(is_reprise(&link, dirs))

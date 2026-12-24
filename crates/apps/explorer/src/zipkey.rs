@@ -1,10 +1,7 @@
-//! The password box of an encrypted zip, raised when the window opens it as a folder and when
-//! Extract reaches it, and with a confirm field for Add a Password.... Remove Password... asks
-//! the zip's password and Change Password... that one, then a new one with a confirm field; the
-//! old one is checked on a job, the box staying up to try again when it is wrong. A password that
-//! opens the zip on view is kept for the window ([`reprisefs::archive::Listings::keep`]); the
-//! others go to their job and no further. Until one opens it, the view's note says the folder is
-//! password-protected, its button asking again.
+//! The password box of an encrypted zip: raised when the window opens it as a folder, when Extract
+//! reaches it, and for Add, Remove and Change Password.... A password that opens the zip on view is
+//! kept for the window ([`reprisefs::archive::Listings::keep`]); the others go to their job and no
+//! further.
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -25,7 +22,6 @@ use std::sync::atomic::AtomicBool;
 /// The theme icons the box wears: a compressed folder's.
 const ICONS: &[&str] = &["package-x-generic"];
 
-/// What an Unlock box's passphrase opens.
 pub(crate) enum Unlocks {
     /// A locked drive; while OK's job unlocks it, what tells that job its box was cancelled.
     Drive(Option<Arc<AtomicBool>>),
@@ -75,7 +71,6 @@ fn words(zip: &Path, extract: bool) -> Words {
     }
 }
 
-/// The title of `rekey`'s boxes, its error boxes among them.
 pub(crate) fn rekey_title(rekey: Rekey) -> String {
     match rekey {
         Rekey::Add => tr!("zipkey-add-title"),
@@ -84,7 +79,6 @@ pub(crate) fn rekey_title(rekey: Rekey) -> String {
     }
 }
 
-/// The words of the box asking `zip`'s password for Remove Password... or Change Password....
 fn old_words(zip: &Path, rekey: Rekey) -> Words {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
     let message = match rekey {
@@ -99,8 +93,7 @@ fn old_words(zip: &Path, rekey: Rekey) -> Words {
     }
 }
 
-/// The words of the box asking a new password for `zip` twice: Add a Password...'s, or with
-/// `change` Change Password...'s.
+/// For Add a Password..., or with `change` for Change Password....
 fn new_words(zip: &Path, change: bool) -> Words {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
     let (title, message, label) = match change {
@@ -126,7 +119,6 @@ fn new_words(zip: &Path, change: bool) -> Words {
     }
 }
 
-/// The view's note over a compressed folder that wants its password.
 pub(crate) fn locked_note() -> shellview::Note {
     shellview::Note {
         text: tr!("zipkey-note"),
@@ -139,7 +131,6 @@ fn wrong() -> String {
     tr!("zipkey-wrong")
 }
 
-/// The status line of a box asking again, `ask` saying why.
 fn asked_again(ask: Ask) -> Option<String> {
     match ask {
         Ask::First => None,
@@ -157,7 +148,6 @@ fn unkeyed(why: Unkeyed) -> String {
 }
 
 impl Explorer {
-    /// Asks for the password of the encrypted zip `zip` on view, unless its box is up already.
     /// Before the window first holds the keyboard the box waits ([`Explorer::keyboard_entered`]),
     /// so a password typed meanwhile cannot land in another program's window.
     pub(crate) fn ask_zip_key(&mut self, zip: PathBuf, ctx: &mut Ctx) -> Reply {
@@ -173,7 +163,6 @@ impl Explorer {
         self.raise(Dialog::Unlock(Box::new(u), Unlocks::Open(zip)))
     }
 
-    /// The button of the view's note at (`x`, `y`), by index.
     pub(crate) fn on_note_button(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
         self.sv.note.as_ref()?;
         let sl = self.view_layout(self.layout(ctx).view, ctx);
@@ -181,8 +170,7 @@ impl Explorer {
         shellview::on_note_button(&self.sv, &sl, &ctx.text, px, x, y)
     }
 
-    /// The note's button, or Enter on its view: the password box of the compressed folder on
-    /// view comes up again.
+    /// The note's button, or Enter on its view.
     pub(crate) fn ask_zip_key_again(&mut self, ctx: &mut Ctx) -> Reply {
         match (&self.place, &self.sv.note) {
             (Place::Archive(zip, _), Some(n)) if !n.labels.is_empty() => {
@@ -192,8 +180,7 @@ impl Explorer {
         }
     }
 
-    /// The folder window took the keyboard: the first time, a password box waiting for it comes
-    /// up while the zip is still on view.
+    /// The first time, a password box waiting for it comes up while the zip is still on view.
     pub(crate) fn keyboard_entered(&mut self, ctx: &mut Ctx) -> Reply {
         if std::mem::replace(&mut self.entered, true) {
             return Reply::none();
@@ -206,8 +193,7 @@ impl Explorer {
         }
     }
 
-    /// Asks for a password of `zip`, which the extraction holding `asked` waits on, `ask` saying
-    /// why.
+    /// The extraction holding `asked` waits on the answer; `ask` says why it asks.
     pub(crate) fn ask_extract_key(
         &mut self,
         zip: &Path,
@@ -226,9 +212,7 @@ impl Explorer {
         self.raise(Dialog::Unlock(Box::new(u), Unlocks::Extract(asked)))
     }
 
-    /// Add a Password..., Remove Password... or Change Password... on the one zip picked: what
-    /// [`zipwrite::refused`] reads off the loop refuses it in a box, else the box asks for the
-    /// zip's password or a new one.
+    /// What [`zipwrite::refused`] finds, off the loop, is said before any password is asked for.
     pub(crate) fn zip_password(&mut self, rekey: Rekey, ctx: &mut Ctx) -> Reply {
         let zip = {
             let mut picked = self.picked().map(|(_, it)| it);
@@ -240,8 +224,7 @@ impl Explorer {
         self.zip_password_on(zip, rekey, ctx)
     }
 
-    /// [`Explorer::zip_password`] on the zip `zip`, as `--zip-password` asks with no folder
-    /// window: the same refusals come first.
+    /// For `--zip-password`, which has no folder window: the same refusals come first.
     pub(crate) fn zip_password_on(&mut self, zip: PathBuf, rekey: Rekey, ctx: &mut Ctx) -> Reply {
         let action = crate::acting::Action::reads(rekey_title(rekey));
         let checked = zip.clone();
@@ -266,9 +249,8 @@ impl Explorer {
         })
     }
 
-    /// The check `ticket` of `key`, the password of `zip` that the box for `rekey` asked for,
-    /// came back: wrong keeps the box up to try again, and one that opens it goes to Remove's job
-    /// or to Change's box for the new one. An answer the box no longer waits for is let go.
+    /// A wrong password keeps the box up to try again. An answer the box no longer waits for, by
+    /// `ticket`, is let go.
     fn old_key_tried(
         &mut self,
         (zip, rekey, ticket): (PathBuf, Rekey, Arc<Meter>),
@@ -314,8 +296,7 @@ impl Explorer {
         }
     }
 
-    /// The zip password box's window. Opening checks the password on a job, the box staying
-    /// up to try again when it is wrong; Extract's job checks its own.
+    /// Opening checks the password on a job, the box staying up; Extract's job checks its own.
     pub(crate) fn zip_key_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut() else {
             return Reply::none();
@@ -376,8 +357,8 @@ impl Explorer {
         }
     }
 
-    /// Cancel: opening stops a check under way, whose answer is then let go, and leaves the
-    /// view's note saying the zip is password-protected.
+    /// For a zip being opened this stops a check under way, whose answer is then let go; the view's
+    /// note stays.
     fn zip_key_cancelled(&mut self) -> Reply {
         match self.dialogs.up() {
             Some(Dialog::Unlock(_, Unlocks::Open(_))) => {
@@ -394,7 +375,7 @@ impl Explorer {
         }
     }
 
-    /// Hands the password typed, or None for Cancel, to the extraction the box holds.
+    /// `None` for Cancel.
     fn answer_extract(&mut self, key: Option<Key>) -> Reply {
         if let Some(Dialog::Unlock(_, Unlocks::Extract(asked))) = self.take_up() {
             match &self.extracting {
@@ -406,9 +387,7 @@ impl Explorer {
         Reply::redraw_all()
     }
 
-    /// The check of a password for `zip` came back to the box that asked: wrong keeps it up to
-    /// try again, and one that opens it is kept for the window and lists the zip again where the
-    /// window still shows it. With the box gone the answer is let go.
+    /// A wrong password keeps the box up to try again. With the box gone the answer is let go.
     fn zip_key_tried(
         &mut self,
         zip: &Path,
@@ -441,7 +420,6 @@ impl Explorer {
         }
     }
 
-    /// A box saying the compressed folder `zip` did not open, and `why`.
     pub(crate) fn archive_open_failed(&mut self, zip: &Path, why: String, ctx: &mut Ctx) -> Reply {
         let name = zip.file_name().unwrap_or_default().to_string_lossy();
         let text = tr!("archive-open-failed", name = &*name, why = why);
@@ -453,8 +431,6 @@ impl Explorer {
 mod tests {
     use super::*;
 
-    /// The box fits its text, a long name wrapped and each status line shown, under every
-    /// interface and text size.
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {

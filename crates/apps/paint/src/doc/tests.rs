@@ -599,8 +599,7 @@ fn a_free_form_selection_copies_with_clear_corners_and_crops_on_the_secondary_co
     assert_eq!(d.img.px.last(), Some(&WHITE));
 }
 
-/// A 6x4 clear picture holding a sprite with an opaque, a half-clear and a white pixel, selected
-/// from (1, 1) to (4, 2).
+/// 6x4, clear, with an opaque, a half-clear and a white pixel, selected from (1, 1) to (4, 2).
 fn sprite() -> Doc {
     let mut d = Doc::new(Bitmap::new(6, 4, TRANSPARENT));
     d.img.px[6 + 2..6 + 5].copy_from_slice(&[BLACK, 0x8000_0000, WHITE]);

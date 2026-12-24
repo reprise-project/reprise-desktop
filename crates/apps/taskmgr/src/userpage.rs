@@ -1,5 +1,4 @@
-//! The Users page on [`TaskMgr`]: its list, Log Off (asked first) and Disconnect on the selected
-//! session, and what the [`users`] threads post back.
+//! The Users page on [`TaskMgr`]: its list, its jobs, and what the [`users`] threads post back.
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -18,30 +17,25 @@ use crate::{Ask, Page, Reach, TaskMgr};
 /// The Users columns by their names in the state file, in table order.
 pub const COL_KEYS: [&str; 5] = ["user", "full_name", "id", "status", "session"];
 
-/// The column that takes the room the others leave, and its own width.
 pub const FULL_NAME: usize = 1;
 pub const FULL_NAME_W: i32 = 160;
 
 pub struct UsersPage {
     pub list: List,
-    /// Every row read, sorted as the list shows them.
     pub rows: Vec<Row>,
     /// What polkit may let this user do to others' sessions.
     pub may: May,
     /// The logind session the compositor runs in, read at start ([`crate::own_session`]).
     pub own: Option<String>,
-    /// The user Task Manager runs as.
     pub uid: u32,
-    /// The sessions a job is under way on, by id.
     pub busy: HashSet<String>,
     /// The column sorted by, and whether ascending.
     pub sort: (usize, bool),
     pub reader: Option<Sender<()>>,
     pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
-    /// A job off the event loop ([`users::run`]).
     pub run_job: fn(Job, Post),
-    /// Follows logind's changes ([`users::follow`]), from the page's first showing.
+    /// Runs from the page's first showing on.
     pub follow: fn(Post),
     pub post: Option<Post>,
     pub following: bool,
@@ -101,7 +95,6 @@ impl TaskMgr {
             .and_then(|i| self.users.rows.get(i))
     }
 
-    /// What the buttons may do on the selected session; nothing while a job is under way on it.
     pub(crate) fn session_allowed(&self) -> Allowed {
         match self.selected_session() {
             Some(r) if !self.users.busy.contains(&r.session.id) => {
@@ -111,7 +104,7 @@ impl TaskMgr {
         }
     }
 
-    /// Takes a fresh read, withdrawing a Log Off question on a session no longer listed.
+    /// Withdraws a Log Off question on a session no longer listed.
     pub(crate) fn take_users(&mut self, rows: Vec<Row>, may: May) {
         self.users.may = may;
         let keep = self.selected_session().map(|r| r.session.id.clone());
@@ -123,7 +116,7 @@ impl TaskMgr {
         self.show_users(keep);
     }
 
-    /// Sorts the rows into the list, `keep` selected.
+    /// `keep` stays selected.
     fn show_users(&mut self, keep: Option<String>) {
         let (col, ascending) = self.users.sort;
         let rows = &mut self.users.rows;
@@ -156,7 +149,6 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// `verb` on the selected session: Log Off asks first, Disconnect runs at once.
     pub(crate) fn session_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
         let allowed = self.session_allowed();
         let live = match verb {
@@ -211,8 +203,6 @@ impl TaskMgr {
         (self.users.run_job)(job, self.users_post(ctx));
     }
 
-    /// Takes what the threads posted: rows, ended jobs (telling a failure), and logind's changes,
-    /// which read the rows again while the page shows.
     pub(crate) fn user_msgs(&mut self, ctx: &mut Ctx) {
         let got: Vec<Msg> = self.users.rx.try_iter().collect();
         let mut reread = false;
@@ -241,8 +231,6 @@ impl TaskMgr {
         }
     }
 
-    /// The Users page opened: its rows are read afresh, and logind's changes followed from now
-    /// on.
     pub(crate) fn users_shown(&mut self) {
         if self.page() != Page::Users {
             return;
@@ -257,7 +245,6 @@ impl TaskMgr {
     }
 }
 
-/// The session's user as a box names them: the full name with the login, or the login alone.
 fn named(r: &Row) -> String {
     match r.full_name.trim() {
         "" => r.session.user.clone(),

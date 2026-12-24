@@ -1,6 +1,11 @@
-//! Explorer's modal dialogs in a child window: the error box, the delete and replace confirmations, the Open With chooser, the Properties sheet's Advanced Attributes, Confirm Attribute Changes and Change Icon, the Move and Copy folder picker (`browse`), Unlock Drive, and Connect to Server with its password and question boxes.
+//! Explorer's modal dialogs in a child window.
 //!
-//! One child at a time: a box raised while another is up waits for it ([`Explorer::raise`]). Two stack instead: the chooser's and the shortcut wizard's Browse... open the file picker (`PROGRAM_BROWSE`) over them, and a refused name or a failed Make New Folder in the Move/Copy picker raises its error box (`browse::ERROR`). The message, question, confirm and replace boxes keep only their fields and focused button, so their [`Form`] is built again for each draw and key ([`Explorer::box_form`]), and the pointer acts on the form drawn last ([`Explorer::box_shown`]): a button held there draws pressed and acts on its release over it; the chooser keeps an `openwith` control that takes its own events ([`crate::openwith`]).
+//! One child at a time: a box raised while another is up waits for it ([`Explorer::raise`]). Two
+//! stack instead: the chooser's and the shortcut wizard's Browse... (`PROGRAM_BROWSE`), and the
+//! error box of a refused name or a failed Make New Folder in the Move/Copy picker
+//! (`browse::ERROR`). The message, question, confirm and replace boxes keep only their fields and
+//! focused button: their [`Form`] is built again for each draw and key ([`Explorer::box_form`]),
+//! and the pointer acts on the form drawn last ([`Explorer::box_shown`]).
 
 use crate::icons::{IconSlot, land_picture};
 use crate::place;
@@ -28,7 +33,6 @@ use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::path::PathBuf;
 
-/// The dialog's own window; each is modal and one at a time.
 pub const DIALOG: WinId = WinId::named("dialog");
 
 /// The box window's twin: a box that comes up after another takes the one the last is not in
@@ -62,9 +66,8 @@ pub struct Confirm {
     /// The button Tab and the arrows moved the focus to, which each
     /// event's new form gets back; `None` ([`Confirm::default_button`]) when the prompt opens.
     pub focus: Option<&'static str>,
-    /// The question is about an item too big for its Recycle Bin: Yes
-    /// erases it and No leaves it, and a batch of more than one item
-    /// adds Yes to All and Cancel. The answers go to this batch.
+    /// The question is about an item too big for its Recycle Bin: Yes erases it, No leaves it,
+    /// and a batch adds Yes to All and Cancel.
     pub too_big: Option<reprisefs::bincap::TooBig>,
     /// Asked before an Undo, or after one stopped at an item its Recycle Bin refuses: Yes undoes
     /// this entry, erasing what a Recycle Bin refuses when set, while it is still the one Undo
@@ -172,8 +175,6 @@ impl Confirm {
         .client()
     }
 
-    /// The answer button `id` gives the question about an item too big
-    /// for its Recycle Bin.
     fn too_big_answer(&self, out: &form::Event) -> Option<reprisefs::bincap::Answer> {
         use reprisefs::bincap::Answer;
         let many = self.too_big.as_ref()?.many();
@@ -192,7 +193,6 @@ impl Confirm {
     }
 }
 
-/// The Open With chooser that is up: the control, its file and type, the host's icons and its input state.
 pub struct ChooseProgram {
     pub path: PathBuf,
     pub mime: Option<String>,
@@ -211,8 +211,7 @@ pub struct ChooseProgram {
 }
 
 impl ChooseProgram {
-    /// The chooser's icon and its rows' icons at text size `u`, stand-ins while they decode off
-    /// the loop.
+    /// Stand-ins while the icons decode off the loop.
     pub fn wear_icons(
         &mut self,
         icons: &mut reprisekit::icontheme::IconCache,
@@ -225,8 +224,7 @@ impl ChooseProgram {
     }
 }
 
-/// The Open With chooser's Browse... picker: a file dialog whose Open
-/// adds the picked program to the chooser's list.
+/// The Open With chooser's Browse... picker; Open adds the program to the chooser's list.
 pub struct ProgramBrowse {
     pub host: Host,
     pub dlg: FileDlg,
@@ -269,22 +267,18 @@ pub enum Dialog {
         next: Option<crate::fileops::Next>,
     },
     Confirm(Confirm),
-    /// Confirm File or Folder Replace; its form is built again for each draw and key.
     Replace(Box<ReplaceAsk>),
     // Boxed: the picker it can hold carries a whole file dialog, which would bloat every variant.
     ChooseProgram(Box<ChooseProgram>),
     AttrConfirm(AttrConfirm),
-    /// Advanced Attributes, behind the sheet's Advanced...: OK hands its
-    /// archive and index boxes to the sheet when they are `live`, and
-    /// otherwise closes like Cancel.
+    /// OK hands its boxes to the sheet when they are `live`, else closes like Cancel.
     Advanced {
         form: Form,
         subject: reprisekit::controls::filesheet::Subject,
         live: bool,
         icon: IconSlot,
     },
-    /// Change Icon, behind Customize's Change Icon...: OK hands the
-    /// picked icon to the sheet; `name` is the folder's, for the title.
+    /// OK hands the picked icon to the sheet; `name` is the folder's, for the title.
     ChangeIcon {
         form: Form,
         name: String,
@@ -296,18 +290,14 @@ pub enum Dialog {
     /// Unlock Drive over a locked drive opened from Computer, or the password box of an
     /// encrypted zip.
     Unlock(Box<Unlock>, crate::zipkey::Unlocks),
-    /// Rename with several items picked; the preview follows each change.
     BatchRename(Box<crate::rename::BatchRename>),
     SortPhotos(Box<crate::sortphotos::SortPhotos>),
-    /// New > Shortcut's wizard.
     NewShortcut(Box<crate::newshortcut::ShortcutWizard>),
     AddFavorite(Box<crate::favorites::AddFavorite>),
-    /// View > Choose Details...
     ChooseDetails(Box<crate::choosedetails::Pick>),
     Organize(Box<crate::favorites::Organize>),
     /// Connect to Server, typed into or showing a connection under way.
     Connect(Box<crate::shares::ConnectBox>),
-    /// A server's password request.
     Login(Box<crate::shares::LoginBox>),
     /// A question of `about`, one button per choice.
     Question {
@@ -343,8 +333,7 @@ impl Dialog {
         !matches!(self, Dialog::Paste(_) | Dialog::Reading(_))
     }
 
-    /// The sheet that raised it, a file's Properties or Recycle Bin Properties: it covers that
-    /// sheet and leaves with it. `None` for a box of the folder window's or a job's.
+    /// The sheet it covers and leaves with. `None` for a box of the folder window's or a job's.
     pub(crate) fn sheet(&self) -> Option<WinId> {
         match self {
             Dialog::AttrConfirm(_) | Dialog::Advanced { .. } | Dialog::ChangeIcon { .. } => {
@@ -413,8 +402,7 @@ impl Dialog {
         }
     }
 
-    /// Theme icons decoded off the loop landed: the dialog wears those it waited on. True when
-    /// it changed.
+    /// True when the dialog changed.
     pub(crate) fn land_icons(&mut self, ctx: &mut Ctx) -> bool {
         if let Dialog::NewShortcut(w) = self {
             let cm = ctx.forms().controls();
@@ -550,8 +538,7 @@ impl Explorer {
         (self.alone || self.closing) && self.parent_of(self.dialog_win()) == repriseapp::MAIN
     }
 
-    /// Puts back the box [`Explorer::take_up`] took to handle an event that leaves it up, in the
-    /// window it had.
+    /// Puts back a box the event leaves up, in the window it had.
     pub(crate) fn put_back(&mut self, d: Dialog) {
         if std::mem::take(&mut self.answered) {
             self.dialogs.restore(d);
@@ -603,7 +590,6 @@ impl Explorer {
         }
     }
 
-    /// Whether the sheet window `sheet` is up.
     fn sheet_open(&self, sheet: WinId) -> bool {
         match sheet {
             crate::props_dialog::PROPS => self.props.is_some(),
@@ -624,19 +610,16 @@ impl Explorer {
         up == Some(id.opened)
     }
 
-    /// The number the next sheet to open takes ([`SheetId::opened`]).
     pub(crate) fn next_sheet(&mut self) -> u64 {
         self.sheets_opened += 1;
         self.sheets_opened
     }
 
-    /// The boxes waiting behind the one up.
     #[cfg(test)]
     pub(crate) fn boxes_waiting(&self) -> usize {
         self.dialogs.len().saturating_sub(1)
     }
 
-    /// The pastes waiting their turn to ask a clash.
     #[cfg(test)]
     pub(crate) fn pastes_waiting(&self) -> usize {
         self.dialogs
@@ -645,7 +628,6 @@ impl Explorer {
             .count()
     }
 
-    /// Whether a replace prompt's files are being read.
     #[cfg(test)]
     pub(crate) fn reading(&self) -> bool {
         self.dialogs.iter().any(|d| matches!(d, Dialog::Reading(_)))
@@ -660,7 +642,6 @@ impl Explorer {
         Some(d)
     }
 
-    /// Raise a box titled `title` over `text` with the theme's error icon.
     pub fn message_box(&mut self, title: &str, text: impl Into<Message>, ctx: &mut Ctx) -> Reply {
         self.message_over(None, title, text, ctx)
     }
@@ -706,7 +687,7 @@ impl Explorer {
         self.raise_message(None, title, text.into(), true, next)
     }
 
-    /// Raise a Yes and No box over `text` with the warning icon; the answer goes to `about`.
+    /// The answer goes to `about`.
     pub(crate) fn ask_yes_no(
         &mut self,
         title: String,
@@ -742,7 +723,6 @@ impl Explorer {
         })
     }
 
-    /// The message boxes' icon, fetched for the first box.
     pub(crate) fn wear_error_icon(&mut self, ctx: &mut Ctx) {
         if self.error_icon.is_none() {
             self.error_icon = Some(IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32));
@@ -763,7 +743,7 @@ impl Explorer {
         self.warning_icon.as_ref().and_then(IconSlot::icon)
     }
 
-    /// The box naming `typed`; the Address keeps the text selected, so typing again replaces it.
+    /// The Address keeps the text selected, so typing again replaces it.
     pub fn not_found(&mut self, typed: &str, ctx: &mut Ctx) -> Reply {
         if let Some(edit) = self.address.combo.edit.as_mut() {
             edit.select_all();
@@ -803,7 +783,9 @@ impl Explorer {
         self.raise(Dialog::About(form, icon))
     }
 
-    /// A delete prompt over `paths` on the template its kind takes (see [`dlgtemplate`]). `no_bin` leads with the drive having no Recycle Bin for some or all of `paths` ([`reprisefs::bincap::delete_prompt`]). `empty_bin` is what the Recycle Bin's Empty task counted, since it has no paths; `bin` is the picked items of a prompt raised in the Recycle Bin, which Yes deletes for good.
+    /// `no_bin` leads with the drive having no Recycle Bin for some or all of `paths`
+    /// ([`reprisefs::bincap::delete_prompt`]). `empty_bin` is what the Recycle Bin's Empty task
+    /// counted; `bin` is the items picked in the Recycle Bin, which Yes deletes for good.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn delete_question(
         &self,
@@ -846,21 +828,17 @@ impl Explorer {
         }
     }
 
-    /// Whether the box up is [`Explorer::ask_failed`]'s, which a job waits on.
     #[cfg(test)]
     pub(crate) fn holds_a_job(&self) -> bool {
         matches!(self.dialogs.up(), Some(Dialog::Confirm(c)) if c.job.is_some())
     }
 
-    /// Whether [`Explorer::ask_failed`]'s box waits behind another one.
     #[cfg(test)]
     pub(crate) fn job_waits_behind(&self) -> bool {
         (self.dialogs.iter().skip(1)).any(|d| matches!(d, Dialog::Confirm(c) if c.job.is_some()))
     }
 
-    /// Ask what the job held on a failed item does next: Skip goes on with the rest, Skip All
-    /// does so for every later failure of this job too, Retry runs the item again, Cancel ends the
-    /// job.
+    /// Asks what the job held on a failed item does next; Skip All also skips its later failures.
     pub(crate) fn ask_failed(
         &mut self,
         asked: reprisefs::progress::Asked,
@@ -896,7 +874,6 @@ impl Explorer {
         }))
     }
 
-    /// The answer to [`Explorer::ask_failed`], by the button `out` pressed.
     fn failed_answered(&mut self, out: form::Event) -> Reply {
         use reprisefs::progress::Decision;
         let (decision, all) = match out {
@@ -938,9 +915,7 @@ impl Explorer {
             .find_map(|(meter, told)| asked.is_for(meter).then_some(told))
     }
 
-    /// Ask, on the consent box `ask`, whether to allow the launcher at `path` to launch: its
-    /// program and command line, Allow Launching (only when the whole line shows), Open as Text
-    /// and Cancel, the default.
+    /// Allow Launching is offered only when the whole command line shows; Cancel is the default.
     pub(crate) fn ask_launcher(
         &mut self,
         path: &std::path::Path,
@@ -971,7 +946,7 @@ impl Explorer {
         }))
     }
 
-    /// Ask whether the change of permissions `job` runs without Undo, which has no room for it.
+    /// `job` changes permissions that Undo has no room for.
     pub(crate) fn ask_without_undo(
         &mut self,
         job: crate::removing::PendingRemoval,
@@ -1001,8 +976,7 @@ impl Explorer {
         }))
     }
 
-    /// The answer to [`Explorer::ask_launcher`]: the button `out` pressed, by its place in
-    /// [`reprisefs::program::launcher_buttons`].
+    /// `out` names its button by its place in [`reprisefs::program::launcher_buttons`].
     fn launcher_answered(&mut self, out: form::Event, ctx: &mut Ctx) -> Reply {
         use reprisefs::program::LauncherButton;
         let pick = match out {
@@ -1038,10 +1012,9 @@ impl Explorer {
         }
     }
 
-    /// Ask whether to run the file at `path`, a script as `open` says, first allowing one that
-    /// lacks the execute bit (a consent box, as the permission lasts), or (a script, or the copy of
-    /// a compressed folder's program) open it in Notepad; or say that it can't run where it is. An
-    /// AppImage asked about opens `docs`.
+    /// Asks whether to run the file at `path`, a script as `open` says. One that lacks the execute
+    /// bit gets a consent box, as the permission lasts; one that can't run where it is gets a
+    /// message. An AppImage asked about opens `docs`.
     pub(crate) fn ask_run(
         &mut self,
         path: &std::path::Path,
@@ -1080,8 +1053,7 @@ impl Explorer {
         }))
     }
 
-    /// The answer to [`Explorer::ask_run`]: the button `out` pressed, by its place in
-    /// [`reprisefs::program::Asked::buttons`].
+    /// `out` names its button by its place in [`reprisefs::program::Asked::buttons`].
     fn script_answered(&mut self, out: form::Event, ctx: &mut Ctx) -> Reply {
         let default = match self.dialogs.up() {
             Some(Dialog::Confirm(c)) => c.default_button(),
@@ -1209,8 +1181,7 @@ impl Explorer {
         Some(c.layout(&self.dialog_text, self.forms.fonts.size_px, self.forms.text))
     }
 
-    /// The form of whichever message, question, confirm or replace box is up in a dialog window
-    /// `client` big (px), focus on the button its keys left it on.
+    /// `client` in px; the focus is on the button its keys left it on.
     pub fn box_form(&self, client: (i32, i32)) -> Option<Form> {
         let d = self.dialogs.up()?;
         let (text, px, u) = (&self.dialog_text, self.forms.fonts.size_px, self.forms.text);
@@ -1269,8 +1240,8 @@ impl Explorer {
         }
     }
 
-    /// The caption `win` wears: the sheets and pickers add the ? box; the message boxes, confirmations and About have the close box alone.
-    /// The program Browse is a file dialog and keeps the plain caption, which tags it `file-dialog`.
+    /// The program Browse is a file dialog and keeps the plain caption, which tags it
+    /// `file-dialog`.
     pub fn caption(&self, win: WinId) -> Caption {
         match win {
             w if is_dialog(w) => match self.dialogs.up() {
@@ -1346,7 +1317,6 @@ impl Explorer {
                 modal: true,
             });
         }
-        // A picker write that failed: the error box over the picker.
         if let Some(f) = self.browse_error_fields()
             && let Some(Dialog::Browse(b)) = self.dialogs.up()
             && let Some(r) = &b.refused
@@ -1377,7 +1347,6 @@ impl Explorer {
         out
     }
 
-    /// A password box says that Caps Lock is on.
     pub fn show_caps_lock(&mut self, on: bool) {
         if let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut() {
             u.set_caps_lock(on);
@@ -1558,8 +1527,7 @@ impl Explorer {
         }
     }
 
-    /// The dialog's own event loop. Every box closes on its cancel
-    /// button, and on Escape and the frame's close box through [`Explorer::dismiss`].
+    /// Escape and the frame's close box go through [`Explorer::dismiss`].
     pub fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some((fit, form)) = self.tall_box(ctx) else {
             return self.dialog_input(ev, ctx);
@@ -1645,7 +1613,8 @@ impl Explorer {
         if matches!(self.dialogs.up(), Some(Dialog::Unlock(..))) {
             return self.zip_key_event(ev, ctx);
         }
-        // The boxes that keep a form (attribute confirm, Advanced Attributes, Change Icon) take their events in place. The text boxes build theirs again for each key; the pointer acts on the form drawn last ([`Explorer::box_shown`]).
+        // These boxes keep their form and take events in place; the text boxes build theirs again
+        // for each key.
         let kept = match self.dialogs.up_mut() {
             Some(Dialog::AttrConfirm(a)) => Some(&mut a.form),
             Some(Dialog::Advanced { form, .. }) => Some(form),
@@ -1717,8 +1686,7 @@ impl Explorer {
         self.dialog_outcome(out, ctx)
     }
 
-    /// Keep the focus of the button `f` is on in the box `f` was built for; the next form puts it
-    /// back so Enter and Space press it.
+    /// Keeps `f`'s focused button for the next form, so Enter and Space press it.
     fn keep_box_focus(&mut self, f: &Form) {
         if let Some(slot) = self.dialogs.up_mut().and_then(Dialog::focus_slot) {
             *slot = f.focus().map(|i| f.items[i].id);
@@ -1960,7 +1928,6 @@ impl Explorer {
 }
 
 impl Explorer {
-    /// [`Explorer::dismiss`] on the box up.
     pub(crate) fn dismiss_up(&mut self, ctx: &mut Ctx) -> Reply {
         match self.take_up_if(Dialog::shows) {
             Some(d) => self.dismiss(d, ctx),
@@ -2093,7 +2060,7 @@ impl Explorer {
         self.replace_decided(c, None, ctx)
     }
 
-    /// Carries out the prompt's answer `c`, `same` being the later files to skip as the same.
+    /// `same` are the later files to skip as the same.
     pub(crate) fn replace_decided(
         &mut self,
         c: replacebox::Choice,

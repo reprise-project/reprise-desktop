@@ -1,8 +1,5 @@
-//! The command bar a look with one draws in place of the toolbar, the menu bar shown over it only
-//! while Alt, F10 or File > Menu Bar has it: File opens a menu of the File and Edit rows and Menu
-//! Bar, Print prints with Print Preview and Page Setup on its drop, Previous and Next turn the
-//! page, Zoom and View open menus of the View rows. The page field and its "of N" sit at the
-//! bar's right end before the inert help mark. Each command runs a menu bar row and greys with it.
+//! The command bar that stands in for the toolbar in a look with one. The menu bar then shows only
+//! while Alt, F10 or File > Menu Bar has it. Each command runs a menu bar row and greys with it.
 
 use super::*;
 use menu::{row, title};
@@ -107,13 +104,11 @@ const COMMANDS: [Command; 6] = [
 ];
 
 impl Viewer {
-    /// The menu bar shows: always in a look without a command bar, else while
-    /// [`repriseapp::cmdbar::menu_shown`] shows it.
+    /// Always in a look without a command bar.
     pub(crate) fn menu_shown(&self, ctx: &Ctx) -> bool {
         !self.full && repriseapp::cmdbar::menu_shown(&ctx.theme, &self.bar, self.menu_kept)
     }
 
-    /// The bar's place under the menu bar, in a look that draws one, with room for the page field.
     pub(crate) fn cmdbar_layout(&self, ctx: &Ctx) -> Option<commandbar::Layout> {
         if self.full || !repriseapp::cmdbar::shown(&ctx.theme) {
             return None;
@@ -147,7 +142,6 @@ impl Viewer {
         self.commands.set_items(items);
     }
 
-    /// The menu `command`'s press or drop opens: its rows, greyed and ticked as the menu bar's.
     fn command_rows(&self, command: u32) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         let rows = COMMANDS.get(command as usize).map_or(&[][..], |c| c.2);
         rows.iter()
@@ -162,8 +156,7 @@ impl Viewer {
             .collect()
     }
 
-    /// The » menu: the folded commands' rows in bar order, as [`cmdbar::more_menu`] sets them
-    /// apart, with File's Exit last.
+    /// The folded commands' rows in bar order, with File's Exit last.
     pub(crate) fn folded_rows(&self, l: &commandbar::Layout) -> Vec<MenuRow<(usize, usize)>> {
         let mut exit = Vec::new();
         let parts: Vec<_> = (self.commands.bar.folded(l))
@@ -182,8 +175,7 @@ impl Viewer {
         cmdbar::more_menu(parts, exit)
     }
 
-    /// What the bar asked for: a command runs its row, a menu opens under its box with the part
-    /// that opened it held until the menu closes.
+    /// A menu holds the part that opened it until the menu closes.
     fn command_out(&mut self, out: Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
         let (rows, under) = match out {
             Out::None => return Reply::none(),
@@ -210,8 +202,8 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// The pointer in the window: Some for a press on the bar and the release ending a hold,
-    /// which are the bar's alone; None with whether the bar relit for the rest.
+    /// Some for a press on the bar and the release ending a hold, which are the bar's alone; else
+    /// None, with whether the bar relit.
     pub(crate) fn command_pointer(&mut self, p: &PointerInput, ctx: &Ctx) -> (Option<Reply>, bool) {
         let Some(l) = self.cmdbar_layout(ctx) else {
             return (None, false);
@@ -224,7 +216,7 @@ impl Viewer {
         self.commands.bar.hot.take().is_some()
     }
 
-    /// Tab onto the bar: its first command, or its last when `back`. False without a bar.
+    /// The bar's first command, or its last when `back`. False without a bar.
     pub(crate) fn focus_commands(&mut self, back: bool, ctx: &Ctx) -> bool {
         let Some(l) = self.cmdbar_layout(ctx) else {
             return false;
@@ -232,8 +224,7 @@ impl Viewer {
         self.commands.take_focus(&l, back)
     }
 
-    /// A key while the bar has the keyboard: the bar's own keys, and Escape hands the keyboard
-    /// back to the pages. `None` for the keys it leaves to the window.
+    /// Escape hands the keyboard back to the pages. `None` for the keys left to the window.
     pub(crate) fn command_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let l = self.cmdbar_layout(ctx)?;
         if k.sym == keysym::ESCAPE && !k.mods.ctrl && !k.mods.alt {
@@ -245,7 +236,6 @@ impl Viewer {
         Some(self.command_out(out, true, ctx))
     }
 
-    /// An event while a command's menu is open: it takes the pointer and the keys.
     pub(crate) fn command_menu_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {
         use repriseapp::ctxmenu::Step;
         let menu = self.command_menu.as_mut()?;

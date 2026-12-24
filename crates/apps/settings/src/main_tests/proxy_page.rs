@@ -17,7 +17,7 @@ fn refuse(c: &proxy::Change) -> Result<(), String> {
     Err("Invalid environment assignments".into())
 }
 
-/// What reached the manager since the last look; ends the call under way as the loop would.
+/// Ends the call under way as the loop would.
 fn published(a: &mut SettingsApp) -> Vec<proxy::Change> {
     a.proxy_done();
     PUBLISHED.with_borrow_mut(std::mem::take)

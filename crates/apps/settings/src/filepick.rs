@@ -1,6 +1,5 @@
-//! The file dialog behind the Browse... buttons of the Startup chooser, the Background and Login
-//! Manager pages and the Photos screen saver, Browse for a program, Password Prompts' Add... and
-//! the Backup page's Export... and Import....
+//! The file dialog behind the pages' and dialogs' Browse..., Password Prompts' Add... and the
+//! Backup page's Export... and Import....
 
 use crate::{SettingsApp, wallpapers};
 use repriseapp::filedlg::{Driven, type_keep};
@@ -15,16 +14,13 @@ pub(crate) enum Pick {
     /// The Startup chooser's Browse...: a desktop entry or a program file.
     Autostart,
     Wallpaper,
-    /// The Login Manager page's Browse...: the login screen's picture.
     LoginBackground,
     SlideFolder,
-    /// The Photos screen saver settings' Browse...: its folder.
     SaverFolder,
-    /// The Open With chooser's Browse...: a program file.
+    /// The Open With chooser's Browse....
     Program,
-    /// The Password Prompts dialog's Add...: a program file.
+    /// The Password Prompts dialog's Add....
     Prompt,
-    /// The Backup page's Export... and Import...: a settings bundle.
     Export,
     Import,
 }
@@ -35,7 +31,6 @@ fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// The file dialog's listing filter for `pick`.
 fn pick_keep(
     pick: Pick,
     d: &FileDlg,
@@ -49,9 +44,6 @@ fn pick_keep(
 }
 
 impl SettingsApp {
-    /// Open the file dialog for `pick`: Add... and Browse... where Settings' last dialog was
-    /// confirmed (else at home and Pictures), Browse for Folder at the slide show's folder or the
-    /// Photos folder typed (else Pictures) and, for a program, its folder.
     pub(crate) fn open_add(&mut self, pick: Pick) {
         self.add_for = pick;
         // `last`: the dialog opens where Settings' last one was confirmed, `dir` without one.

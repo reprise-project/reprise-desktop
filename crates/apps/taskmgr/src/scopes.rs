@@ -5,7 +5,6 @@ use std::path::Path;
 
 pub use reprisebus::appslice::{app_of, own_slice};
 
-/// One app scope and its processes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
     pub unit: String,
@@ -14,8 +13,7 @@ pub struct Scope {
     pub pids: Vec<i32>,
 }
 
-/// Whether a `/proc/<pid>/cgroup` text puts its process in a service unit: a user or system
-/// service, a D-Bus activated one or a portal.
+/// Whether a `/proc/<pid>/cgroup` text puts its process in a user or system service unit.
 pub fn is_service(cgroup: &str) -> bool {
     (cgroup.lines())
         .find_map(|l| l.strip_prefix("0::"))
