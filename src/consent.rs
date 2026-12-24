@@ -14,7 +14,7 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::compositor::State;
 use crate::input::Hit;
-use crate::inputproto::InputSource;
+use crate::inputproto::{AppSession, InputSource};
 use crate::keyroute::KeyRoute;
 use crate::promptnotice::{self, At};
 use crate::window::WindowId;
@@ -285,7 +285,7 @@ impl State {
             } => {
                 let unseen = || waits || crate::wake::window_unseen(self, w);
                 keyring_shut(w)
-                    || self.prompt_window(w) && (unseen() || self.slid_under(At::Window(w)))
+                    || self.prompt_window(w) && (unseen() || self.aim_lost(At::Window(w)))
             }
             Hit::Dialog { index, .. } => {
                 let view = self.dialogs.views.get(index);
@@ -296,7 +296,7 @@ impl State {
                 let gains = view.map(|v| v.id) != self.active_dialog_id();
                 let unseen = || {
                     crate::wake::unseen(self, view.map(|v| v.tree.into()))
-                        || view.is_some_and(|v| self.slid_under(At::Dialog(v.id)))
+                        || view.is_some_and(|v| self.aim_lost(At::Dialog(v.id)))
                 };
                 form.is_some_and(|f| gains || waits || unseen() || !f.consent_press(Instant::now()))
             }
@@ -368,19 +368,41 @@ impl State {
         let up = self.win(w).and_then(|x| x.mapped_at);
         self.second_press()
             || up.is_some_and(|at| at.elapsed() < reprisekit::controls::form::CONSENT_ARM)
-            || self.slid_under(At::Window(w))
+            || self.aim_lost(At::Window(w))
     }
 
-    /// Whether `what` came or moved under the resting pointer so lately that the press being
-    /// handled may have been aimed at what was there before.
-    fn slid_under(&self, what: At) -> bool {
+    /// Whether the press being handled may have been aimed at something other than `what`: that
+    /// came under the pointer, or a program moved it, just now. A reader's press names its spot.
+    fn aim_lost(&self, what: At) -> bool {
+        if self.access.click_at.is_some() {
+            return false;
+        }
         let arm = reprisekit::controls::form::CONSENT_ARM;
         let within = if self.second_press() {
             arm.max(self.double_click())
         } else {
             arm
         };
+        let presser = self.inputproto.session;
         (self.pointers.slid).is_some_and(|(w, at)| w == what && at.elapsed() < within)
+            || (self.pointers.led.iter())
+                .any(|&(by, at)| (by.is_none() || by != presser) && at.elapsed() < within)
+    }
+
+    /// A program moved the pointer: app session `by`, whose own presses go with its moves, or None
+    /// for one that no press goes with.
+    pub(crate) fn note_led(&mut self, by: Option<AppSession>) {
+        let kept = reprisekit::controls::form::CONSENT_ARM.max(self.double_click());
+        let led = &mut self.pointers.led;
+        led.retain(|&(b, at)| b != by && at.elapsed() < kept);
+        led.push((by, Instant::now()));
+    }
+
+    /// [`State::note_led`] when the input being handled is an app's session's.
+    pub(crate) fn note_app_led(&mut self) {
+        if self.app_input() {
+            self.note_led(self.inputproto.session);
+        }
     }
 
     /// [`State::consent_refuses_down`] for button `button` going down or up at `pos`; a refused
@@ -474,7 +496,7 @@ pub(crate) mod tests {
 
     use reprisekit::controls::form::CONSENT_ARM;
     use smithay::backend::input::{ButtonState, InputTime};
-    use smithay::utils::{Point, SERIAL_COUNTER};
+    use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
     use crate::harness::{FocusHeard, Harness, TestClient, Toplevel};
     use crate::inputproto::InputSource;
@@ -509,9 +531,13 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn click(h: &mut Harness, source: InputSource, t: &Toplevel) {
+    pub(crate) fn middle(h: &Harness, t: &Toplevel) -> Point<f64, Logical> {
         let r = h.state.win(t.id).unwrap().frame_rect();
-        let at = Point::from((f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2)));
+        Point::from((f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2)))
+    }
+
+    pub(crate) fn click(h: &mut Harness, source: InputSource, t: &Toplevel) {
+        let at = middle(h, t);
         h.from(source, |s| {
             s.pointer_to(at, InputTime::now());
             s.settle_pointer();
@@ -552,6 +578,7 @@ pub(crate) mod tests {
         click(&mut h, InputSource::App, &prompt);
         h.roundtrip(&mut p);
         assert_eq!(p.side.buttons, [], "an app's session clicks nothing");
+        crate::harness::clock::advance(CONSENT_ARM);
         click(&mut h, InputSource::Remote, &prompt);
         h.roundtrip(&mut p);
         assert_eq!(
@@ -702,6 +729,80 @@ pub(crate) mod tests {
             h.roundtrip(&mut p);
             assert_eq!(p.side.buttons.len(), 2, "sized: {size}");
         }
+    }
+
+    #[test]
+    fn a_click_right_after_a_pointer_lock_ended_over_or_beside_a_prompt_answers_nothing() {
+        for beside in [false, true] {
+            lock_ends(beside);
+        }
+    }
+
+    fn lock_ends(beside: bool) {
+        let mut h = Harness::new();
+        let ((mut p, prompt), (mut c, app)) = prompt_and_window(&mut h);
+        h.state.move_to(app.id, 10, 10);
+        h.state.move_to(prompt.id, 400, 300);
+        h.state.focus_window(app.id);
+        h.pointer_to(100.0, 100.0);
+        crate::harness::clock::advance(CONSENT_ARM);
+        let mut on = middle(&h, &prompt);
+        let by = if beside { 20.0 } else { 1.0 };
+        if beside {
+            on.x = f64::from(h.state.win(prompt.id).unwrap().frame_rect().x) - 5.0;
+        }
+        let r = h.state.win(app.id).unwrap().geom.client;
+        let hint = (on.x - f64::from(10 + r.x), on.y - f64::from(10 + r.y));
+        h.settle_animations();
+        h.dispatch();
+        let lock = h.lock_pointer(&mut c, app, false, hint);
+        assert!(h.state.pointers.constrained.is_some(), "the lock is on");
+        assert!(
+            !h.state.pointers.unheard,
+            "nothing else makes it look again"
+        );
+        let compositor: wayland_client::protocol::wl_compositor::WlCompositor =
+            c.bind("wl_compositor", 1);
+        let elsewhere = compositor.create_region(&c.qh(), ());
+        elsewhere.add(0, 0, 1, 1);
+        lock.set_region(Some(&elsewhere));
+        c.side.shells[app.shell].surface.commit();
+        h.roundtrip(&mut c);
+        h.from(InputSource::Physical, |s| {
+            let by = (by, 0.0).into();
+            s.pointer_moved(by, (by, by), InputTime::now());
+        });
+        let at = on + Point::from((by, 0.0));
+        assert_eq!(h.state.pointer_location(), at, "where the program said");
+        for (heard, what) in [(0, "at once"), (2, "a while later")] {
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.buttons.len(), heard, "{what}, beside: {beside}");
+            crate::harness::clock::advance(CONSENT_ARM * 2);
+        }
+    }
+
+    #[test]
+    fn a_readers_press_answers_a_prompt_right_after_a_program_moved_the_pointer() {
+        let mut h = Harness::new();
+        location_prompt(&mut h);
+        arm(&mut h);
+        crate::harness::clock::advance(CONSENT_ARM * 2);
+        let v = &h.state.dialogs.views[0];
+        let close = v.layout.close.expect("a close box");
+        let at = (
+            v.x + close.x + close.width / 2,
+            v.y + close.y + close.height / 2,
+        );
+        let at = (f64::from(at.0), f64::from(at.1));
+        h.pointer_to(at.0, at.1);
+        h.state.note_led(None);
+        h.button(LEFT, true);
+        h.button(LEFT, false);
+        assert_eq!(h.state.dialogs.views.len(), 1, "the pointer's press waits");
+        crate::access::click(&mut h.state, at, LEFT);
+        assert!(h.state.dialogs.views.is_empty(), "the reader's does not");
     }
 
     fn location_prompt(h: &mut Harness) {

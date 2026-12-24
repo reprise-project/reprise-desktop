@@ -178,6 +178,8 @@ impl State {
             (self.pointers.released_at.take(), self.seat.get_pointer())
         {
             pointer.set_location(at);
+            self.note_led(None);
+            self.pointers.looked_at = None;
             self.redraw_content();
         }
         let next = self.wanted_constraint();
@@ -219,6 +221,8 @@ impl State {
         });
         if let Some(hint) = hint {
             pointer.set_location(self.hint_at(surface, hint));
+            self.note_led(None);
+            self.pointers.looked_at = None;
             self.redraw_content();
         }
     }

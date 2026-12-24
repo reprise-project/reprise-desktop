@@ -1800,6 +1800,38 @@ mod tests {
     }
 
     #[test]
+    fn a_click_right_after_an_app_moved_the_pointer_on_a_prompt_answers_nothing() {
+        use crate::harness::{LEFT, clock::advance};
+        use reprisekit::controls::form::CONSENT_ARM;
+        for (what, from, jitter) in [
+            ("onto it", None, false),
+            ("onto it, and the mouse jittered", None, true),
+            ("from one button of it to another", Some(-60.0), false),
+        ] {
+            let mut h = crate::harness::Harness::new();
+            let ((mut p, prompt), _app) = crate::consent::tests::prompt_and_window(&mut h);
+            let on = crate::consent::tests::middle(&h, &prompt);
+            let (peer, device) = app_pointer(&mut h);
+            let start = from.map_or((5.0, 5.0), |dx| (on.x + dx, on.y));
+            h.pointer_to(start.0, start.1);
+            advance(CONSENT_ARM);
+            let by = ((on.x - start.0) as f32, (on.y - start.1) as f32);
+            move_by(&mut h, &peer, &device, by);
+            assert_eq!(h.state.pointer_location(), on, "{what}");
+            if jitter {
+                h.pointer_to(on.x + 1.0, on.y);
+            }
+            for heard in [0, 2] {
+                h.button(LEFT, true);
+                h.button(LEFT, false);
+                h.roundtrip(&mut p);
+                assert_eq!(p.side.buttons.len(), heard, "{what}");
+                advance(CONSENT_ARM * 2);
+            }
+        }
+    }
+
+    #[test]
     fn senders_revoked_mid_click_leave_their_source_no_press_held() {
         use reis::ei::button::ButtonState;
         let mut h = crate::harness::Harness::new();

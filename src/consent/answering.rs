@@ -115,6 +115,89 @@ fn a_session_answers_another_apps_permission_prompt_while_the_person_lets_it() {
 }
 
 #[test]
+fn a_sessions_click_counts_right_after_its_own_moves_and_waits_after_anothers() {
+    use crate::harness::clock::advance;
+    use reprisekit::controls::form::CONSENT_ARM;
+    const KEYPAD_6: u32 = 77;
+    type Moves = fn(&mut Harness, &mut Portal, &RepriseKeysV1, &RepriseKeysV1, (f64, f64));
+    let rows: [(&str, Moves, bool); 4] = [
+        (
+            "its own",
+            |h, portal, own, _, (x, y)| {
+                for i in 0..4 {
+                    advance(CONSENT_ARM / 5);
+                    own.pointer_motion_absolute("o".into(), x + f64::from(i), y);
+                    h.roundtrip(&mut portal.c);
+                }
+            },
+            true,
+        ),
+        (
+            "another's",
+            |h, portal, _, other, (x, y)| {
+                other.pointer_motion_absolute("o".into(), x, y);
+                h.roundtrip(&mut portal.c);
+            },
+            false,
+        ),
+        (
+            "another's, then its own",
+            |h, portal, own, other, (x, y)| {
+                other.pointer_motion_absolute("o".into(), x, y);
+                own.pointer_motion_absolute("o".into(), x + 1.0, y);
+                h.roundtrip(&mut portal.c);
+            },
+            false,
+        ),
+        (
+            "the keypad another holds",
+            |h, portal, own, other, (x, y)| {
+                own.pointer_motion_absolute("o".into(), x - 40.0, y);
+                other.key(KEYPAD_6, KeyState::Pressed);
+                h.roundtrip(&mut portal.c);
+                let from = h.state.pointer_location();
+                advance(CONSENT_ARM);
+                h.until("the pointer glides", |s| s.pointer_location() != from);
+            },
+            false,
+        ),
+    ];
+    for (what, moves, at_once) in rows {
+        let mut config = crate::config::Config::default();
+        config.accessibility.mouse_keys = true;
+        config.accessibility.mouse_keys_num_lock = false;
+        let mut h = Harness::with_config(config);
+        let ((mut p, prompt), _app) = prompt_and_window(&mut h);
+        h.state.mousekeys_configured();
+        let mut portal = Portal::new(&mut h);
+        let _told = portal.describe(&mut h, PromptKind::Permission, CHAT);
+        let own = portal.session(&mut h, DESK, true);
+        let other = portal.session(&mut h, MAPS, false);
+        let (x, y) = middle(&h, &prompt);
+        advance(CONSENT_ARM);
+        moves(
+            &mut h,
+            &mut portal,
+            &own,
+            &other,
+            (f64::from(x), f64::from(y)),
+        );
+        for want in [at_once, true] {
+            p.side.buttons.clear();
+            for state in [KeyState::Pressed, KeyState::Released] {
+                own.pointer_button(LEFT, state);
+            }
+            h.roundtrip(&mut portal.c);
+            h.roundtrip(&mut p);
+            assert_eq!(!p.side.buttons.is_empty(), want, "{what}");
+            other.key(KEYPAD_6, KeyState::Released);
+            h.roundtrip(&mut portal.c);
+            advance(CONSENT_ARM * 2);
+        }
+    }
+}
+
+#[test]
 fn a_key_slow_keys_holds_answers_as_its_session_may_when_accepted() {
     for (pressed, accepted) in [(false, false), (true, true), (true, false), (false, true)] {
         let mut h = Harness::new();

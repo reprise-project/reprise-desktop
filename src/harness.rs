@@ -1266,7 +1266,8 @@ impl Harness {
         t: Toplevel,
         oneshot: bool,
         (x, y): (f64, f64),
-    ) {
+    ) -> wayland_protocols::wp::pointer_constraints::zv1::client::zwp_locked_pointer_v1::ZwpLockedPointerV1
+{
         use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{
             Lifetime, ZwpPointerConstraintsV1,
         };
@@ -1282,6 +1283,7 @@ impl Harness {
         lock.set_cursor_position_hint(x, y);
         surface.commit();
         self.roundtrip(c);
+        lock
     }
 
     /// The `wl_output` `c` bound as it connected for the output named `name`.
@@ -1538,6 +1540,18 @@ impl Harness {
         devices: u32,
         app: &str,
     ) -> EiPeer {
+        self.ei_peer(kind, present, None, devices, app)
+    }
+
+    /// [`Harness::ei_keyboard_as`], for the receiver of `capture` when given.
+    pub fn ei_peer(
+        &mut self,
+        kind: crate::eis::Kind,
+        present: bool,
+        capture: Option<crate::inputcapture::CaptureId>,
+        devices: u32,
+        app: &str,
+    ) -> EiPeer {
         use reis::{
             PendingRequestResult, ei,
             event::{EiEvent, EiEventConverter},
@@ -1545,7 +1559,7 @@ impl Harness {
         };
         let (ours, theirs) = UnixStream::pair().expect("socket pair");
         let id = (self.state)
-            .eis_connect(ours.into(), kind, present, None, devices, app.into())
+            .eis_connect(ours.into(), kind, present, capture, devices, app.into())
             .expect("eis_connect");
         let context = ei::Context::new(theirs).expect("ei context");
         let context_type = match kind {
@@ -2282,6 +2296,15 @@ impl TestClient {
         surface.commit();
     }
 
+    /// Asks for the pointer at `(x, y)` on `t`'s surface, with the serial of the last enter.
+    pub fn warp_pointer(&self, t: Toplevel, (x, y): (f64, f64)) {
+        use wayland_protocols::wp::pointer_warp::v1::client::wp_pointer_warp_v1::WpPointerWarpV1;
+        let warp: WpPointerWarpV1 = self.bind("wp_pointer_warp_v1", 1);
+        let surface = &self.side.shells[t.shell].surface;
+        let pointer = self.side.pointer.as_ref().expect("wl_pointer");
+        warp.warp_pointer(surface, pointer, x, y, self.side.pointer_enter_serial);
+    }
+
     /// Destroy toplevel `t`'s role objects, as a client closing it does.
     pub fn destroy(&mut self, t: Toplevel) {
         let s = &self.side.shells[t.shell];
@@ -2492,6 +2515,7 @@ pub struct ClientSide {
     /// How many `wl_pointer.motion`s the pointer heard.
     pub motions: usize,
     pub pointer_enters: usize,
+    pointer_enter_serial: u32,
     /// The surface-local point the last `wl_pointer.enter` or `motion` carried.
     pub pointer_at: (f64, f64),
     /// The serial of the last button event the pointer heard, for a drag it starts.
@@ -2832,11 +2856,13 @@ impl wc::Dispatch<wl_pointer::WlPointer, ()> for ClientSide {
                 st.pointer_at = (surface_x, surface_y);
             }
             wl_pointer::Event::Enter {
+                serial,
                 surface_x,
                 surface_y,
                 ..
             } => {
                 st.pointer_enters += 1;
+                st.pointer_enter_serial = serial;
                 st.pointer_at = (surface_x, surface_y);
             }
             _ => {}
@@ -2980,6 +3006,8 @@ pub mod input_client {
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_input_v1::RepriseInputV1);
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_prompt_v1::ReprisePromptV1);
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_color_pick_v1::RepriseColorPickV1);
+wc::delegate_noop!(ClientSide: ignore input_client::reprise_input_capture_v1::RepriseInputCaptureV1);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_warp::v1::client::wp_pointer_warp_v1::WpPointerWarpV1);
 
 pub mod on_top_client {
     pub mod __interfaces {

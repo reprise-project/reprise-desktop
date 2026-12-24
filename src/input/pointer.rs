@@ -57,12 +57,19 @@ impl State {
             .unwrap_or_else(|| self.output_area())
     }
 
+    /// [`State::pointer_to`] a place that a program picked.
+    pub fn pointer_led_to(&mut self, pos: Point<f64, Logical>, time: InputTime) {
+        self.note_led(None);
+        self.pointer_to(pos, time);
+    }
+
     /// In lock mode the computer's own moves the console's pointer.
     pub fn pointer_to(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         if crate::console::physical(self) {
             crate::console::pointer::to(self, pos);
             return;
         }
+        self.note_app_led();
         self.look_under_pointer();
         let changes = self.scene.changes();
         let from = self.pointer_location();

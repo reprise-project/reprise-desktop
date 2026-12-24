@@ -393,7 +393,7 @@ impl State {
         self.inputproto.capture.active = None;
         let at = pos.map_or_else(|| self.pointer_location(), Point::from);
         self.set_cursor("default");
-        self.pointer_to(at, InputTime::now());
+        self.pointer_led_to(at, InputTime::now());
         if let Some(c) = self.inputproto.capture.get(cap) {
             c.resource.deactivated(id);
         }
@@ -572,6 +572,40 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_right_after_a_capture_put_the_pointer_on_a_prompt_answers_nothing() {
+        use crate::harness::{LEFT, clock::advance};
+        use crate::inputproto::{DEVICE_POINTER, InputSource};
+        use reprisekit::controls::form::CONSENT_ARM;
+        let mut h = crate::harness::Harness::new();
+        let ((mut p, prompt), _app) = crate::consent::tests::prompt_and_window(&mut h);
+        let on = crate::consent::tests::middle(&h, &prompt);
+        let mut portal = crate::consent::answering::Portal::new(&mut h);
+        let capture = portal.input.create_capture(&portal.c.qh(), ());
+        capture.add_barrier(1, 800, 0, 800, 599);
+        capture.enable();
+        h.roundtrip(&mut portal.c);
+        let id = h.state.inputproto.capture.captures[0].id;
+        let receiver = crate::eis::Kind::Receiver;
+        let peer = h.ei_peer(receiver, false, Some(id), DEVICE_POINTER, "");
+        h.state.inputproto.capture.captures[0].receiver = Some(peer.id);
+        h.pointer_to(790.0, 100.0);
+        assert!(h.from(InputSource::Physical, |s| {
+            s.capture_motion((20.0, 0.0).into())
+        }));
+        advance(CONSENT_ARM);
+        capture.release(0, 1, on.x, on.y);
+        h.roundtrip(&mut portal.c);
+        assert_eq!(h.state.pointer_location(), on);
+        for heard in [0, 2] {
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.buttons.len(), heard);
+            advance(CONSENT_ARM * 2);
+        }
+    }
 
     #[test]
     fn a_capture_carries_at_most_max_barriers() {

@@ -19,6 +19,7 @@ use reprisekit::tr;
 use crate::compositor::State;
 use crate::config::AccessibilityConfig;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
+use crate::inputproto::{AppSession, InputSource};
 
 pub mod code {
     pub const KP7: u32 = 79;
@@ -277,6 +278,8 @@ impl MouseKeys {
 pub struct MouseKeysHost {
     pub model: MouseKeys,
     timer: Option<RegistrationToken>,
+    /// The app's session whose key came last: the timer's moves count as its own.
+    app: Option<Option<AppSession>>,
 }
 
 impl State {
@@ -313,6 +316,8 @@ impl State {
             return true;
         };
         let changed = before != (mk.pick(), mk.held());
+        let from = (self.inputproto.source == InputSource::App).then_some(self.inputproto.session);
+        self.key_input.mouse_keys.app = from;
         self.mousekeys_do(acts);
         self.arm_mousekeys();
         if changed {
@@ -374,7 +379,11 @@ impl State {
                 });
                 let (dx, dy) = state.key_input.mouse_keys.model.tick(now, pace);
                 if (dx, dy) != (0, 0) {
-                    state.mousekeys_do(vec![Action::Move(dx, dy)]);
+                    let step = |s: &mut State| s.mousekeys_do(vec![Action::Move(dx, dy)]);
+                    match state.key_input.mouse_keys.app {
+                        Some(session) => state.with_session(InputSource::App, session, step),
+                        None => step(state),
+                    }
                 }
                 if state.key_input.mouse_keys.model.deadline().is_some() {
                     TimeoutAction::ToDuration(Duration::from_millis(TICK_MS))

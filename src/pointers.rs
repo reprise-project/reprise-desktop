@@ -31,6 +31,7 @@ use smithay::{
 use crate::{
     compositor::State,
     config::{self, Config, PointerConfig},
+    inputproto::AppSession,
     promptnotice::At,
     raster::Rect,
 };
@@ -61,6 +62,8 @@ pub struct Pointers {
     pub slid: Option<(At, std::time::Instant)>,
     /// What the person moved or sized last, as it lay when they let it go, and when.
     pub let_go: Option<(Under, std::time::Instant)>,
+    /// Per program that moved the pointer the last time it did (`State::note_led`).
+    pub led: Vec<(Option<AppSession>, std::time::Instant)>,
     pub owed: Option<smithay::backend::input::InputTime>,
     pub settle_timer: Option<RegistrationToken>,
     pub swipe: Option<KeptSwipe>,
@@ -105,6 +108,7 @@ impl Pointers {
             under: None,
             slid: None,
             let_go: None,
+            led: Vec::new(),
             owed: None,
             settle_timer: None,
             swipe: None,
