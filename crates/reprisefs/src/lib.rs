@@ -58,6 +58,7 @@ pub mod keptpicture;
 pub mod launcher;
 pub mod listing;
 pub mod locale;
+pub mod malloc;
 pub mod media;
 pub mod mediacache;
 pub mod meta;

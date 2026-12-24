@@ -111,7 +111,7 @@ impl Uploads {
                         // Off the loop: tearing the driver's context down and the trim take milliseconds.
                         state.spawn_job(move || {
                             drop(device);
-                            crate::malloc::trim();
+                            reprisefs::malloc::trim();
                             Box::new(|_| {})
                         });
                         TimeoutAction::Drop

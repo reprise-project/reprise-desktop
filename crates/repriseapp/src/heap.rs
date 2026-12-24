@@ -54,11 +54,7 @@ impl Host {
         let timer = Timer::from_duration(QUIET);
         let armed = self.loop_handle.insert_source(timer, |_, _, host| {
             if host.trims.over(!host.slots.is_empty()) {
-                #[cfg(target_env = "gnu")]
-                // SAFETY: malloc_trim takes no pointers and locks the arenas it walks.
-                unsafe {
-                    libc::malloc_trim(0);
-                }
+                reprisefs::malloc::trim();
             }
             TimeoutAction::Drop
         });
