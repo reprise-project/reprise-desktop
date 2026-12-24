@@ -1337,7 +1337,7 @@ impl Trial {
 }
 
 /// Each kind of change to a started timer's schedule and to what it does about missed runs.
-fn changes_of_timing() -> [(Timing, Timing); 9] {
+fn changes_of_timing() -> [(Timing, Timing); 12] {
     use units::Schedule;
     let once = |date| Schedule::Once { date, at: (9, 0) };
     let daily = new_task().schedule;
@@ -1351,6 +1351,9 @@ fn changes_of_timing() -> [(Timing, Timing); 9] {
         ((daily, true), (daily, false)),
         ((daily, true), (Schedule::Hourly, true)),
         ((daily, true), (Schedule::AtLogOn, false)),
+        ((daily, true), (once((2030, 1, 30)), true)),
+        ((once((2030, 1, 30)), false), (once((2030, 1, 30)), true)),
+        ((once((2020, 1, 30)), true), (once((2030, 1, 30)), true)),
     ]
 }
 

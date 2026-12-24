@@ -108,13 +108,9 @@ impl Schedule {
         }
     }
 
-    /// Whether a run missed while logged off can be made up: the schedule has set times that come
-    /// round again.
+    /// Whether a run missed while logged off can be made up: the schedule has set times.
     pub fn catches_up(self) -> bool {
-        !matches!(
-            self,
-            Schedule::Once { .. } | Schedule::AtLogOn | Schedule::AtStartup
-        )
+        !matches!(self, Schedule::AtLogOn | Schedule::AtStartup)
     }
 
     /// The schedule whose [`Schedule::setting`] is `setting`; None for any other line. The two
