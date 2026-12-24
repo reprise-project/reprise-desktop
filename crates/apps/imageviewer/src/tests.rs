@@ -2635,7 +2635,8 @@ mod saving {
         assert!(!r.quit && question(&v).is_some());
         let r = v.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(!r.quit && v.questions.len() == 1, "asked once");
-        assert!(v.turned.load(Ordering::Relaxed), "a log off is held");
+        let turned = "The picture is turned on screen only and not saved";
+        assert_eq!(v.unsaved.lock().unwrap().as_deref(), Some(turned));
         let r = press_button(&mut v, &mut ctx, 0);
         assert!(!r.quit && v.saveas.is_some(), "Yes opens Save As");
         v.saveas_picked(dir.path().join("turned.png"));
@@ -3416,7 +3417,8 @@ mod saving {
         ));
         std::fs::write(&path, &edited).unwrap();
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        land(&mut v, &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!land(&mut v, &mut ctx).quit, "the box shows first");
         assert_eq!(std::fs::read(&path).unwrap(), edited, "nothing written");
         assert_eq!(
             error(&v).as_deref(),
@@ -3635,22 +3637,37 @@ mod saving {
 
     #[test]
     fn a_close_box_pressed_while_a_save_as_from_the_menu_fails_quits_once_a_later_save_lands() {
-        let dir = folder(&[("a.bmp", 6, 2)]);
-        let mut ctx = test_ctx();
-        let mut v = opened(dir.path().join("a.bmp"));
-        v.encoder = |_, _, _, _, _| {
-            std::thread::sleep(Duration::from_millis(200));
-            Err("no room".into())
-        };
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.saveas_dialog();
-        v.saveas_picked(dir.path().join("turned.png"));
-        v.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
-        assert!(v.saveas.is_some(), "Save As stays up");
-        v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
-        v.saveas_picked(dir.path().join("turned.png"));
-        assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
+        for turned in [true, false] {
+            let dir = folder(&[("a.bmp", 6, 2)]);
+            let mut ctx = test_ctx();
+            let mut v = opened(dir.path().join("a.bmp"));
+            v.encoder = |_, _, _, _, _| Err("no room".into());
+            if turned {
+                ctrl(&mut v, u32::from(b'r'), &mut ctx);
+            }
+            v.saveas_dialog();
+            v.saveas_picked(dir.path().join("copy.png"));
+            v.event(MAIN, Event::CloseRequest, &mut ctx);
+            let holds = |v: &Viewer| v.unsaved.lock().unwrap().clone().unwrap_or_default();
+            assert_eq!(
+                v.holds_log_off().as_deref(),
+                Some("The picture is still being saved")
+            );
+            assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
+            assert_eq!(error(&v).as_deref(), Some("Cannot save copy.png: no room"));
+            assert_eq!(
+                holds(&v),
+                "A message about saving the picture has not been read"
+            );
+            let win = v.error.win().expect("its window");
+            v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
+            assert_eq!(holds(&v).contains("turned"), turned);
+            assert_eq!(holds(&v).is_empty(), !turned);
+            assert!(v.saveas.is_some(), "Save As stays up");
+            v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
+            v.saveas_picked(dir.path().join("copy.png"));
+            assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
+        }
     }
 
     #[test]

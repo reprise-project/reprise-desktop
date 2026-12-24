@@ -53,9 +53,8 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const DELETE: WinId = WinId::named("delete");
@@ -177,8 +176,10 @@ struct Viewer {
     recent: Recent,
     /// The picture opened, until its decode lands.
     opening: Option<PathBuf>,
-    /// The picture is turned on screen only, which holds off a log off; read on the bus's thread.
-    turned: Arc<AtomicBool>,
+    /// An error box about a save is up.
+    save_unread: bool,
+    /// [`Viewer::holds_log_off`], read on the bus's thread.
+    unsaved: Arc<Mutex<Option<String>>>,
     grow: Grow,
     /// The client size the viewer picks: [`window::OPENING`], or the one it grew the window to.
     pick: (i32, i32),
@@ -267,7 +268,8 @@ impl Viewer {
             about: AboutBox::default(),
             recent: Recent::at(DESKTOP, None),
             opening: None,
-            turned: Arc::default(),
+            save_unread: false,
+            unsaved: Arc::default(),
             grow,
             pick: window::OPENING,
         };
@@ -847,7 +849,8 @@ impl App for Viewer {
         }
         self.reread();
         self.sync_menus();
-        self.turned.store(self.turn_unsaved(), Ordering::Relaxed);
+        self.save_unread &= self.error.is_shown();
+        *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
         let reply = match saved {
             Some(saved) => saved.and(reply),
             None => reply,
@@ -1077,8 +1080,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     viewer.slides.restore(state);
     viewer.recent = Recent::new(DESKTOP);
     viewer.opening = viewer.folder.current().map(PathBuf::from);
-    let (turned, why) = (viewer.turned.clone(), tr!("logout-turned"));
-    reprisebus::inhibit::on_query_end(move || turned.load(Ordering::Relaxed).then(|| why.clone()));
+    let unsaved = viewer.unsaved.clone();
+    reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&unsaved).clone());
     repriseapp::run(Box::new(viewer)).unwrap_or_else(|e| e.exit());
 }
 
