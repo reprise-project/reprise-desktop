@@ -54,7 +54,7 @@ impl FrameCheck {
     pub fn hear(&mut self, app: &mut dyn App, ev: Event, ctx: &mut Ctx) {
         self.changed.heard(crate::deliver::quiet(&ev));
         let reply = app.event(self.win, ev, ctx);
-        if !reply.redraw && !reply.changed.is_empty() {
+        if reply.names() {
             self.changed.named();
         }
         self.changed.add(reply.changed);

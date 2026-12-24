@@ -185,12 +185,21 @@ pub(crate) struct SlotBlink {
     caret: Option<Rect>,
     /// The program heard something since the last frame that drew all that had changed.
     stale: bool,
+    /// `stale` before the event the program is answering.
+    before: bool,
 }
 
 impl SlotBlink {
-    /// The program took an event or answered one, a redraw asked or not.
+    /// The program is about to take an event.
     pub(crate) fn heard(&mut self) {
+        self.before = self.stale;
         self.stale = true;
+    }
+
+    /// The program answered the event it heard last, or, without one, asked for something:
+    /// `unchanged` says it left the window as it was.
+    pub(crate) fn answered(&mut self, unchanged: bool) {
+        self.stale = !unchanged || self.before;
     }
 
     /// Where the last frame drew a caret that blinks.
@@ -223,7 +232,8 @@ pub(crate) struct Drawn {
 impl Drawn {
     /// Whether a frame that drew `areas` of `window` alone and told `self` shows all that differs
     /// from the `last` one: at most the caret moved, and the areas hold both its places. A caret
-    /// one of the two did not tell may be anywhere.
+    /// one of the two did not tell may be anywhere, and text being composed goes with the caret
+    /// unknown to the program that named the areas.
     fn follows(&self, last: &Drawn, areas: &[Rect], window: Rect) -> bool {
         if self == last {
             return true;
@@ -236,7 +246,10 @@ impl Drawn {
             (d.spot.as_ref().zip(d.caret))
                 .is_some_and(|(spot, caret)| drawn(spot.caret) && drawn(caret))
         };
-        (self.tip, &self.sides) == (last.tip, &last.sides) && caret_drawn(self) && caret_drawn(last)
+        (self.tip, &self.sides) == (last.tip, &last.sides)
+            && self.sides.preedit.is_none()
+            && caret_drawn(self)
+            && caret_drawn(last)
     }
 }
 
@@ -426,6 +439,7 @@ mod tests {
     use reprisekit::look::widgets::draw_button;
     use reprisekit::pointer::Interaction;
     use reprisekit::text::TextRenderer;
+    use reprisekit::textedit::TextEdit;
 
     /// What a Glass dialog's default button asks of the host, drawn with the clock an active or
     /// an inactive window gets.
@@ -817,6 +831,52 @@ mod tests {
         let start = FrameStart::Redraw(vec![ROWS[1]]);
         let (drawn, _, start) = paint(&mut c, start, &last, |c| skipping(c, Some(1), true));
         assert_eq!((drawn.caret, start), (Some(FIELD), FrameStart::Clear));
+    }
+
+    #[test]
+    fn a_blink_after_an_event_that_changed_nothing_draws_the_caret_alone() {
+        let mut b = SlotBlink::default();
+        b.drawn(Some(FIELD), true);
+        b.heard();
+        b.answered(true);
+        assert_eq!(b.area(), Some(FIELD));
+        b.heard();
+        b.answered(false);
+        b.heard();
+        b.answered(true);
+        assert_eq!(
+            b.area(),
+            None,
+            "the event before may have changed something"
+        );
+    }
+
+    #[test]
+    fn a_caret_that_moves_with_composed_text_has_the_whole_window_drawn() {
+        let caret = |x| Rect::new(x, FIELD.y, 1, FIELD.height);
+        let told = |x, preedit: Option<&Preedit>| Drawn {
+            spot: Some(TextEdit::new("", false).spot(FIELD, caret(x))),
+            caret: Some(caret(x)),
+            sides: Sides {
+                preedit: preedit.cloned(),
+                ..Sides::default()
+            },
+            ..Drawn::default()
+        };
+        let composed = Preedit {
+            text: "ka".into(),
+            cursor: Some(2),
+        };
+        for (preedit, end) in [
+            (None, FrameStart::Redraw(vec![FIELD])),
+            (Some(&composed), FrameStart::Clear),
+        ] {
+            let mut c = Canvas::new(WIDE.0 as u32, WIDE.1 as u32);
+            let (last, now) = (told(FIELD.x, preedit), told(FIELD.x + 9, preedit));
+            let start = FrameStart::Redraw(vec![FIELD]);
+            let (_, _, start) = paint(&mut c, start, &last, |_| (now.clone(), Moving::default()));
+            assert_eq!(start, end, "{preedit:?}");
+        }
     }
 
     #[test]

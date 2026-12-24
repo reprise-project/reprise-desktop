@@ -322,9 +322,10 @@ impl Host {
     }
 
     pub(crate) fn apply(&mut self, win: WinId, mut reply: Reply) {
-        let named = !reply.redraw && !reply.changed.is_empty();
+        let named = reply.names();
         for s in &mut self.slots {
-            s.blink.heard();
+            let named = named && s.id == win;
+            s.blink.answered(named && reply.unchanged);
             if named {
                 s.changed.named();
             }

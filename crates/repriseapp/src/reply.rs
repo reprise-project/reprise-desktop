@@ -235,9 +235,14 @@ pub struct Reply {
     pub redraw: bool,
     /// The parts of the window (logical px) this event changed, when the rest of it still shows
     /// as in its last frame: the next frame may draw them alone. A caret that moved needs both its
-    /// places in them, or that frame is whole. `redraw` from this reply or another one before that
+    /// places in them, or that frame is whole. Nothing checks the lines a selection left, nor text
+    /// that scrolls in the draw: name them too. `redraw` from this reply or another one before that
     /// frame draws the whole window.
     pub changed: Vec<Rect>,
+    /// The window still shows as in its last frame, or as the replies since then named. Without
+    /// it an answer that asks for nothing leaves the next frame whole, but one to pointer motion
+    /// or a tick.
+    pub unchanged: bool,
     pub redraw_all: bool,
     pub quit: bool,
     pub copy: Option<String>,
@@ -349,6 +354,11 @@ impl Reply {
             ..Default::default()
         }
     }
+    /// Whether this says all that the event changed in the window ([`Reply::changed`],
+    /// [`Reply::unchanged`]).
+    pub(crate) fn names(&self) -> bool {
+        !self.redraw && (self.unchanged || !self.changed.is_empty())
+    }
     /// Whether the event's window draws again, all of it or parts.
     pub fn draws(&self) -> bool {
         self.redraw || !self.changed.is_empty()
@@ -421,6 +431,7 @@ impl Reply {
         let Reply {
             redraw,
             changed: then_changed,
+            unchanged,
             redraw_all,
             quit,
             copy,
@@ -476,6 +487,7 @@ impl Reply {
         Reply {
             redraw: self.redraw || redraw,
             changed,
+            unchanged: self.unchanged && unchanged,
             redraw_all: self.redraw_all || redraw_all,
             quit: self.quit || quit,
             copy: self.copy.or(copy),
