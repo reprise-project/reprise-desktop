@@ -1,6 +1,5 @@
-//! Short-lived Wayland connections: list outputs and toplevels, and capture one
-//! into `wl_shm` buffers or GBM dma-bufs through ext-image-copy-capture (plus a
-//! cursor session for the metadata cursor mode). One connection per thread.
+//! Short-lived Wayland connections, one per thread: list outputs and toplevels, and capture one
+//! into `wl_shm` buffers or GBM dma-bufs through ext-image-copy-capture.
 
 use crate::cast::Capturer;
 use crate::framedproto::reprise_framed_source_manager_v1::RepriseFramedSourceManagerV1;
@@ -70,7 +69,7 @@ pub struct OutputInfo {
     /// Its `wl_output` global's name, the same for every client. A gone monitor's may name another
     /// once the compositor lets it go (`GLOBAL_HELD` in src/backend/outputs.rs).
     pub global: u32,
-    /// The current mode's refresh rate in mHz; 0 when unknown.
+    /// In mHz; 0 when unknown.
     pub refresh: i32,
 }
 
@@ -89,7 +88,7 @@ pub enum Target {
 
 struct State {
     outputs: Vec<(wl_output::WlOutput, Option<ZxdgOutputV1>, OutputInfo)>,
-    /// wlr-output-management's heads, once [`Wayland::numbered_outputs`] asked.
+    /// Filled by [`Wayland::numbered_outputs`].
     heads: Vec<(ZwlrOutputHeadV1, Head)>,
     toplevels: Vec<(ExtForeignToplevelHandleV1, ToplevelInfo)>,
     toplevels_done: bool,
@@ -109,11 +108,10 @@ struct SessionState {
     constraints_done: bool,
     stopped: bool,
     frame: Option<Result<(), FailureReason>>,
-    /// The damage events of the frame last asked for.
     damage: Vec<Rect>,
 }
 
-/// A damaged region in buffer pixels, as the compositor sent it.
+/// In buffer pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -168,8 +166,7 @@ impl State {
 
 pub struct Wayland {
     conn: Connection,
-    /// The registry and the name and version of `zwlr_output_manager_v1`, bound only when
-    /// [`Wayland::numbered_outputs`] asks.
+    /// The global's registry, name and version, bound once [`Wayland::numbered_outputs`] asks.
     output_manager: Option<(wl_registry::WlRegistry, u32, u32)>,
     queue: EventQueue<State>,
     qh: QueueHandle<State>,
@@ -190,8 +187,8 @@ impl Wayland {
         Wayland::open(None)
     }
 
-    /// [`Wayland::connect`] for a capture that serves `capturer`, which the connection tells the
-    /// compositor before it opens a session (`reprise_input_v1`'s `*_capture` requests).
+    /// Names `capturer` to the compositor before a session opens (`reprise_input_v1`'s
+    /// `*_capture` requests).
     pub fn connect_capture(capturer: &Capturer) -> Result<Wayland, String> {
         Wayland::open(Some(capturer))
     }
@@ -223,9 +220,8 @@ impl Wayland {
         let shm: wl_shm::WlShm = globals
             .bind(&qh, 1..=1, ())
             .map_err(|e| format!("wl_shm: {e}"))?;
-        // A missing manager is reported once here and shows up as a
-        // capability, not an error: a compositor without window sources
-        // still shares outputs.
+        // A compositor without window sources still shares outputs, so a missing manager is
+        // no error.
         fn optional<I, U>(
             globals: &GlobalList,
             qh: &QueueHandle<State>,
@@ -254,8 +250,7 @@ impl Wayland {
         let toplevel_list = optional::<ExtForeignToplevelListV1, _>(&globals, &qh, 1..=1, ());
         let xdg_outputs = optional::<ZxdgOutputManagerV1, _>(&globals, &qh, 3..=3, ());
         let seat = optional::<wl_seat::WlSeat, _>(&globals, &qh, 1..=1, ());
-        // v4: the global sends no format events; the capture session
-        // names the formats and modifiers itself.
+        // v4 sends no format events; the capture session names the formats and modifiers.
         let dmabuf = optional::<ZwpLinuxDmabufV1, _>(&globals, &qh, 4..=4, ());
         bind_outputs(&globals, &qh, &mut state, xdg_outputs.as_ref());
         let output_manager = globals.contents().with_list(|list| {
@@ -278,9 +273,7 @@ impl Wayland {
             framed_sources,
             toplevel_list,
         };
-        // Two roundtrips: the outputs' names and geometry, then the
-        // toplevel handles' titles (each handle's events follow its
-        // creation).
+        // The first brings the outputs' names and geometry, the second the toplevels' titles.
         wl.roundtrip()?;
         wl.roundtrip()?;
         Ok(wl)
@@ -303,7 +296,6 @@ impl Wayland {
             && self.toplevel_list.is_some()
     }
 
-    /// Whether a window can be captured with its frame ([`Wayland::open_framed_session`]).
     pub fn can_capture_framed(&self) -> bool {
         self.can_capture_toplevels() && self.framed_sources.is_some()
     }
@@ -316,7 +308,6 @@ impl Wayland {
             .collect()
     }
 
-    /// [`Wayland::outputs`] with their numbers and names in Settings > Display ([`number_outputs`]).
     pub fn numbered_outputs(&mut self) -> Vec<OutputInfo> {
         let heads = self.connected();
         let mut outputs = self.outputs();
@@ -335,8 +326,8 @@ impl Wayland {
         self.state.heads.iter().map(|(_, h)| h.clone()).collect()
     }
 
-    /// The highest refresh rate in mHz `target` can show at: its output's, or for a window the
-    /// fastest output's, since the window may move. 0 when no output reported one.
+    /// In mHz: the output's, or for a window the fastest output's, since the window may move. 0
+    /// when no output reported one.
     pub fn refresh(&self, target: &Target) -> u32 {
         let outputs = self.state.outputs.iter().map(|(_, _, i)| i);
         let rate = match target {
@@ -346,7 +337,6 @@ impl Wayland {
         rate.unwrap_or(0).max(0) as u32
     }
 
-    /// The [`OutputInfo::global`] of the output `target` names; None for a window.
     pub fn output_global(&self, target: &Target) -> Option<u32> {
         let Target::Output(name) = target else {
             return None;
@@ -391,7 +381,6 @@ impl Wayland {
         self.session_on(source, paint_cursor)
     }
 
-    /// [`Wayland::open_session`] on the window `id` with its frame and title bar.
     pub fn open_framed_session(&mut self, id: &str) -> Result<CaptureSession, String> {
         let source = self
             .framed_sources
@@ -424,10 +413,8 @@ impl Wayland {
         })
     }
 
-    /// Open a pointer cursor session beside `session` (metadata cursor
-    /// mode). Fails when the compositor has no seat pointer or offers
-    /// no cursor for the source (a window); the caller then falls back
-    /// to a hidden cursor.
+    /// For the metadata cursor mode. Fails when the seat has no pointer or the source (a window)
+    /// has no cursor; the caller then hides the cursor.
     pub fn open_cursor_session(&mut self, session: &mut CaptureSession) -> Result<(), String> {
         let manager = self
             .copy_capture
@@ -481,9 +468,7 @@ impl Wayland {
         }
     }
 
-    /// Open the GBM device the main session's dma-bufs must come from.
-    /// Fails when the compositor has no linux-dmabuf or the session
-    /// named no device; the caller then stays on shm.
+    /// Fails without linux-dmabuf or a device named by the session; the caller then stays on shm.
     pub fn open_gbm(&self) -> Result<Gbm, String> {
         if self.dmabuf.is_none() {
             return Err("no zwp_linux_dmabuf_v1".into());
@@ -496,9 +481,6 @@ impl Wayland {
         Gbm::open(dev)
     }
 
-    /// Allocate a `w`x`h` dma-buf in `fourcc` from `gbm` with one of
-    /// `modifiers` and wrap it as a `wl_buffer`. The modifier GBM
-    /// picked is in the result.
     pub fn dmabuf_buffer(
         &self,
         gbm: &Gbm,
@@ -533,9 +515,8 @@ impl Wayland {
                 len,
             });
         }
-        // create_immed: a bad buffer is a protocol error rather than a
-        // `failed` event, but the compositor announced this exact
-        // format and modifier, and GBM allocated from its own device.
+        // A bad buffer here is a protocol error, but the compositor announced this format and
+        // modifier.
         let buffer = params.create_immed(
             w as i32,
             h as i32,
@@ -576,12 +557,9 @@ impl Wayland {
         })
     }
 
-    /// Capture one frame into `buf`, waiting at most `wait` for the
-    /// compositor. A source with no damage (a window nothing repaints)
-    /// sends no frame at all, so the wait is bounded: the caller's loop
-    /// must stay responsive, and `Timeout` just means nothing new. A
-    /// `BufferConstraints` failure means the size or formats changed:
-    /// read `constraints()` again and make new buffers.
+    /// Waits at most `wait`: a source with no damage sends no frame, so `Timeout` means nothing
+    /// new. A `BufferConstraints` failure means the size or formats changed: read `constraints()`
+    /// again and make new buffers.
     pub fn capture(
         &mut self,
         session: &CaptureSession,
@@ -591,8 +569,7 @@ impl Wayland {
         self.capture_on(&session.session, Which::Main, buf, wait)
     }
 
-    /// [`Wayland::ask`] for the cursor's image; `None` without a cursor
-    /// session.
+    /// `None` without a cursor session.
     pub fn ask_cursor(&mut self, session: &CaptureSession, buf: &ShmBuffer) -> Option<Asked> {
         let (_, capture) = session.cursor.as_ref()?;
         let capture = capture.clone();
@@ -600,7 +577,6 @@ impl Wayland {
         Some(self.ask_on(&capture, Which::Cursor, buf, &whole))
     }
 
-    /// [`Wayland::answer`] for the cursor frame last asked for.
     pub fn cursor_answer(&mut self) -> Option<Result<(), CaptureError>> {
         if let Err(e) = pump(&mut self.queue, &mut self.state, Duration::ZERO) {
             return Some(Err(e));
@@ -608,9 +584,9 @@ impl Wayland {
         self.take_answer(Which::Cursor)
     }
 
-    /// Ask for one frame into `buf`, `stale` saying what changed in it since it last held one,
-    /// and return at once; [`Wayland::answer`] reads the compositor's reply. A source with no
-    /// damage replies only once it changes. Dropping the `Asked` withdraws the request.
+    /// `stale` is what changed in `buf` since it last held a frame. [`Wayland::answer`] reads the
+    /// reply, which a source with no damage sends only once it changes. Dropping the `Asked`
+    /// withdraws the request.
     pub fn ask(
         &mut self,
         session: &CaptureSession,
@@ -620,8 +596,7 @@ impl Wayland {
         self.ask_on(&session.session, Which::Main, buf, stale)
     }
 
-    /// The reply to the frame last asked for, if it came: what the socket
-    /// holds is read, without waiting.
+    /// `None` while the reply has not come; never waits.
     pub fn answer(&mut self) -> Option<Result<(), CaptureError>> {
         if let Err(e) = pump(&mut self.queue, &mut self.state, Duration::ZERO) {
             return Some(Err(e));
@@ -629,14 +604,12 @@ impl Wayland {
         self.take_answer(Which::Main)
     }
 
-    /// The damage the compositor sent with the frame last answered; empty
-    /// when nothing changed since the frame before.
+    /// Of the frame last answered; empty when nothing changed since the one before.
     pub fn damage(&self) -> &[Rect] {
         &self.state.main.damage
     }
 
-    /// Whether the reply to the cursor frame last asked for came, without
-    /// taking it; the socket is read by [`Wayland::answer`].
+    /// Reads no events; [`Wayland::answer`] does.
     pub fn cursor_answered(&self) -> bool {
         self.state.cursor.frame.is_some()
     }
@@ -697,7 +670,6 @@ impl Wayland {
         self.state.main.stopped
     }
 
-    /// The connection's fd, readable when the compositor sent events.
     pub fn fd(&self) -> std::os::fd::RawFd {
         self.conn.backend().poll_fd().as_raw_fd()
     }
@@ -707,7 +679,6 @@ impl Wayland {
     }
 }
 
-/// All of `buf`, as damage.
 fn whole(buf: &dyn CaptureBuffer) -> [Rect; 1] {
     let (w, h) = buf.size();
     [Rect {
@@ -731,8 +702,6 @@ fn shm_layout(w: u32, h: u32) -> Result<(i32, i32), String> {
     Ok((stride, size))
 }
 
-/// How long a request the compositor must answer may take before the caller gives
-/// up.
 const ANSWER_WAIT: Duration = Duration::from_secs(2);
 
 fn dispatch_until(
@@ -764,8 +733,7 @@ fn pump(
     {
         return Ok(());
     }
-    // A full socket takes the rest of the requests on a later round;
-    // meanwhile the poll also wakes when it drains.
+    // The rest of the requests go on a later round; the poll also wakes when the socket drains.
     let unflushed = match queue.flush() {
         Ok(()) => false,
         Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => true,
@@ -792,9 +760,7 @@ fn pump(
         return Err(CaptureError::Gone);
     }
     if n <= 0 || pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) == 0 {
-        // Timed out, interrupted or only writable: drop the guard
-        // without reading; the next round flushes and checks the
-        // caller's deadline.
+        // Timed out, interrupted or only writable: the next round checks the caller's deadline.
         drop(guard);
         return Ok(());
     }
@@ -810,7 +776,6 @@ fn pump(
     Ok(())
 }
 
-/// A frame asked of the compositor; dropping it destroys the frame.
 pub struct Asked(ExtImageCopyCaptureFrameV1);
 
 impl Drop for Asked {
@@ -858,8 +823,7 @@ pub fn fourcc_of_shm_format(f: wl_shm::Format) -> u32 {
 }
 
 impl Constraints {
-    /// The first 32 bpp 8888 format offered, ARGB first; `None` without
-    /// one, since every shm buffer here has a stride of four bytes a pixel.
+    /// ARGB first. Only 32 bpp formats: every shm buffer here has a stride of four bytes a pixel.
     pub fn pick_format(&self) -> Option<wl_shm::Format> {
         [
             wl_shm::Format::Argb8888,
@@ -921,9 +885,8 @@ pub struct Gbm {
 }
 
 impl Gbm {
-    /// Open the DRM node with device number `dev`. The compositor may
-    /// name either node type; the render node is preferred when both
-    /// match, since it needs no DRM master.
+    /// Either node type: the compositor names the primary node of a GPU without a render node. A
+    /// render node wins, as it needs no DRM master.
     pub fn open(dev: libc::dev_t) -> Result<Gbm, String> {
         use std::os::unix::fs::MetadataExt;
         let dir = std::fs::read_dir("/dev/dri").map_err(|e| format!("/dev/dri: {e}"))?;
@@ -955,9 +918,7 @@ impl Gbm {
         Ok(Gbm { device, path })
     }
 
-    /// The plane count of a `w`x`h` `fourcc` buffer with `modifier` on this
-    /// device. A driver that does not answer the plane count query (virgl)
-    /// is asked through a test allocation instead.
+    /// A driver that does not answer the query (virgl) is asked through a test allocation.
     pub fn plane_count(&self, w: u32, h: u32, fourcc: u32, modifier: u64) -> Result<u32, String> {
         let format = gbm::Format::try_from(fourcc).map_err(|_| format!("fourcc {fourcc:#x}"))?;
         if let Some(n) = self
@@ -971,8 +932,8 @@ impl Gbm {
             .map_err(|e| format!("no plane count for {format:?} with {modifier:#x}: {e}"))
     }
 
-    /// Allocate a bo the compositor can render into, letting GBM pick from `modifiers` (the
-    /// implicit modifier is never passed on); a LINEAR bo may be wider than `w` ([`keep_wide`]).
+    /// GBM picks from `modifiers`, the implicit one left out; a LINEAR bo may be wider than `w`
+    /// ([`keep_wide`]).
     pub fn allocate(
         &self,
         w: u32,
@@ -1040,7 +1001,7 @@ impl Gbm {
     }
 }
 
-/// A wlr-output-management head: its connector, make and model.
+/// A wlr-output-management head.
 #[derive(Clone, Debug, Default)]
 pub struct Head {
     pub name: String,
@@ -1048,9 +1009,8 @@ pub struct Head {
     pub model: String,
 }
 
-/// Number and name each output by its place among `heads`, the connected displays, off ones
-/// too, as Settings > Display does. An output that is no head (a virtual or remote screen)
-/// follows them, in name order.
+/// Numbers each output by its place among `heads` (off ones too), as Settings > Display does. One
+/// that is no head (a virtual or remote screen) follows them, in name order.
 fn number_outputs(outputs: &mut [OutputInfo], heads: &[Head]) {
     let mut others: Vec<&OutputInfo> = (outputs.iter())
         .filter(|o| !heads.iter().any(|h| h.name == o.name))
@@ -1074,9 +1034,8 @@ fn number_outputs(outputs: &mut [OutputInfo], heads: &[Head]) {
     }
 }
 
-/// `wide`, a LINEAR bo allocated wider than the frame, when an import of it at the frame's width
-/// keeps its `pitch`, else `narrow`. virgl lays an import out from its width and ignores the
-/// pitch, so every consumer would read the wider rows short and see the frame sheared.
+/// virgl lays an import out from its width and ignores the pitch, so every consumer would read the
+/// rows of a `wide` LINEAR bo short and see the frame sheared.
 fn keep_wide<B>(narrow: B, wide: B, pitch: u32, imported: Result<u32, String>) -> B {
     match imported {
         Ok(p) if p == pitch => wide,
@@ -1110,8 +1069,7 @@ pub struct Plane {
     pub fd: OwnedFd,
     pub offset: u32,
     pub stride: u32,
-    /// Bytes from `offset` to the end of the dma-buf: the most the plane can hold,
-    /// since GBM does not report a plane's own size.
+    /// From `offset` to the end of the dma-buf: GBM does not report a plane's own size.
     pub len: u32,
 }
 
@@ -1173,10 +1131,8 @@ pub struct ShmMap {
 unsafe impl Send for ShmMap {}
 
 impl ShmMap {
-    /// The mapped bytes. Call this only between a capture's `Ready` and
-    /// the next capture into the buffer: the compositor writes the file
-    /// while a capture is in flight, and the slice must not change under
-    /// its borrow. The buffer must not be shared with another writer.
+    /// Only between a capture's `Ready` and the next capture into the buffer: the compositor
+    /// writes the file while one is in flight. No other writer may share the buffer.
     pub fn as_slice(&self) -> &[u8] {
         // SAFETY: `ptr` is a live `len`-byte mapping until `Drop`, and by
         // the contract above no one writes the file while the slice lives.
@@ -1191,8 +1147,7 @@ impl Drop for ShmMap {
     }
 }
 
-/// Map the first `len` bytes of `fd` read-only and shared, so writes the
-/// compositor makes to the file show through.
+/// Shared, so writes the compositor makes to the file show through.
 fn map_memfd(fd: BorrowedFd<'_>, len: usize) -> Result<ShmMap, String> {
     // SAFETY: a plain read-only shared mapping of a file we own; the
     // result is checked against MAP_FAILED.
@@ -1258,8 +1213,7 @@ fn memfd(size: usize) -> Result<OwnedFd, String> {
     Ok(fd)
 }
 
-/// The bytes from `offset` to the end of the dma-buf behind `fd`, read
-/// with `lseek(SEEK_END)`, the size query dma-bufs support.
+/// `lseek(SEEK_END)` is the size query dma-bufs support.
 fn plane_len(fd: BorrowedFd<'_>, offset: u32) -> Result<u32, String> {
     use std::io::{Seek, SeekFrom};
     let mut file = std::fs::File::from(fd.try_clone_to_owned().map_err(|e| format!("dup: {e}"))?);

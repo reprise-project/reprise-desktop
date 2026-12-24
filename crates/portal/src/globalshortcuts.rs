@@ -29,7 +29,6 @@ pub(crate) struct ShortcutsSession {
     live: Option<Live>,
 }
 
-/// A session's compositor object and the task relaying its events.
 struct Live {
     _handle: ShortcutsHandle,
     _relay: zruntime::Task<(), zruntime::Shared>,
@@ -253,7 +252,6 @@ async fn current(config: Config, app: &str, ids: &[String]) -> Vec<Entry> {
 }
 
 impl GlobalShortcuts {
-    /// BindShortcuts once its request is served: asks, then writes the bindings.
     async fn bind(
         &self,
         conn: &zbus::Connection,

@@ -1,8 +1,6 @@
-//! The long-lived Wayland connection behind RemoteDesktop, InputCapture, GlobalShortcuts, Background, PickColor, Screenshot's Area and Active Window, Clipboard and FileChooser's X11 parents:
-//! binds `reprise_input_v1`, `zxdg_output_manager_v1` and, when offered, `ext_data_control_manager_v1`,
-//! keeps the zones and the sandboxed apps with a window current, and runs every request on
-//! its own thread. Requests come in over a channel with a socket as the wake-up; capture, shortcuts
-//! and clipboard events go out on an async channel each capture, shortcuts or clipboard object owns.
+//! The one long-lived Wayland connection behind the portals that need the compositor, on a thread
+//! of its own. Requests come in over a channel with a socket as the wake-up; capture, shortcuts and
+//! clipboard events go out on an async channel each object owns.
 
 use crate::inputproto::{
     reprise_active_window_v1::{self, RepriseActiveWindowV1},
@@ -105,7 +103,6 @@ pub enum ShortcutEvent {
     Changed,
 }
 
-/// What a session's clipboard object hears from the compositor.
 #[derive(Debug)]
 pub enum ClipEvent {
     /// The clipboard has a new copy: the types the session is shown of it, and whether it is the
@@ -244,7 +241,7 @@ pub enum Pointer {
     },
 }
 
-/// One EIS connection. Dropping it destroys the `reprise_eis_client_v1`, disconnecting the libei client.
+/// Dropping it destroys the `reprise_eis_client_v1`, disconnecting the libei client.
 pub struct EisHandle {
     link: Link,
     id: u32,
@@ -264,7 +261,7 @@ impl Drop for EisHandle {
     }
 }
 
-/// One capture object. Dropping it destroys the `reprise_input_capture_v1` and every barrier it holds.
+/// Dropping it destroys the `reprise_input_capture_v1` and every barrier it holds.
 pub struct CaptureHandle {
     link: Link,
     id: u32,
@@ -295,7 +292,7 @@ impl CaptureHandle {
         self.link.send(Cmd::Disable(self.id));
     }
 
-    /// End the capture. None ends whatever is active: the frontend may call Release with no activation_id (0 on the wire).
+    /// None ends whatever is active: the frontend may call Release with no activation_id.
     pub fn release(&self, activation_id: Option<u32>, pos: Option<(f64, f64)>) {
         self.link
             .send(Cmd::Release(self.id, activation_id.unwrap_or(0), pos));
@@ -313,8 +310,8 @@ impl Drop for CaptureHandle {
     }
 }
 
-/// One shortcuts object. Dropping it destroys the `reprise_shortcuts_v1`; the compositor lets go of the
-/// app's chords once no object for that app is left.
+/// Dropping it destroys the `reprise_shortcuts_v1`; the compositor lets go of the app's chords once
+/// no object for that app is left.
 pub struct ShortcutsHandle {
     link: Link,
     id: u32,
@@ -452,7 +449,6 @@ pub struct ClipboardHandle {
 }
 
 impl ClipboardHandle {
-    /// Make the session's copy, offering `mimes`, the clipboard's.
     pub fn offer(&self, mimes: Vec<String>) {
         self.link.send(Cmd::Offer(self.id, mimes));
     }
@@ -645,7 +641,6 @@ impl Link {
         self.app_stops.clone()
     }
 
-    /// The same Stops, as the remembered permissions follow them.
     pub fn stops(&self) -> &Stops {
         &self.stops
     }
@@ -826,7 +821,6 @@ impl Link {
         })
     }
 
-    /// Whether [`Link::create_clipboard`] can give a clipboard object.
     pub fn has_clipboard(&self) -> bool {
         self.clipboard
     }
@@ -856,19 +850,19 @@ impl Link {
     }
 }
 
-/// `link` while its connection lives: RemoteDesktop and InputCapture answer a lost link as a missing one.
+/// None once the connection is lost: a lost link answers as a missing one.
 pub fn live(link: &Option<Link>) -> Option<&Link> {
     link.as_ref().filter(|l| !l.dead.load(Ordering::Relaxed))
 }
 
-/// The two ends of an EIS connection: ours goes to the compositor through the link, the other back to the client from ConnectToEIS.
+/// Ours goes to the compositor through the link, the other back to the client from ConnectToEIS.
 pub fn socketpair() -> zbus::fdo::Result<(OwnedFd, OwnedFd)> {
     let (ours, theirs) =
         UnixStream::pair().map_err(|e| zbus::fdo::Error::Failed(format!("socketpair: {e}")))?;
     Ok((ours.into(), theirs.into()))
 }
 
-/// The link thread's wake-up: both ends non-blocking, so a flood of commands never blocks the sender.
+/// Both ends non-blocking, so a flood of commands never blocks the sender.
 fn wake_pair() -> std::io::Result<(UnixStream, UnixStream)> {
     let (r, w) = UnixStream::pair()?;
     r.set_nonblocking(true)?;
@@ -936,7 +930,7 @@ impl State {
         let mut s = self.shared.lock().unwrap();
         if s.zones != zones {
             s.zones = zones;
-            // Any change will do. 0 is skipped on wrap, so a client that never called GetZones and sends 0 cannot match.
+            // 0 is skipped on wrap, so a client that never called GetZones and sends 0 cannot match.
             s.zone_set = s.zone_set.wrapping_add(1).max(1);
         }
     }
@@ -1020,7 +1014,8 @@ impl State {
                 }
             }
             Cmd::CreateShortcuts(id, app, tx) => {
-                // A v2 compositor would answer with a protocol error and take the link down; dropping `tx` ends the handle's events instead.
+                // A v2 compositor would end the link with a protocol error; dropping `tx` ends the handle's
+                // events instead.
                 if self.input.version() < 3 {
                     return;
                 }
@@ -1318,7 +1313,7 @@ fn run(
             log::warn!("input link: dispatch: {e}");
             break;
         }
-        // A full socket keeps the rest of the requests for a later round; the poll below also wakes when it drains.
+        // A full socket keeps the rest for a later round; the poll below also wakes when it drains.
         let unflushed = match queue.flush() {
             Ok(()) => false,
             Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => true,
@@ -1357,7 +1352,7 @@ fn run(
             let mut buf = [0u8; 64];
             while (&wake).read(&mut buf).is_ok_and(|n| n > 0) {}
         }
-        // A hangup or error with nothing left to read means the fd is dead: poll would return on it immediately.
+        // A hangup or error with nothing left to read: poll would return on it at once, forever.
         let dead = |p: &libc::pollfd| {
             p.revents & (libc::POLLHUP | libc::POLLERR) != 0 && p.revents & libc::POLLIN == 0
         };
@@ -1882,14 +1877,12 @@ pub(crate) mod tests {
         bound
     }
 
-    /// Go on answering the client's syncs until it hangs up.
     pub(crate) fn answer_syncs(sock: &mut UnixStream) {
         while let Ok((object, opcode, body)) = request(sock) {
             answer_sync(sock, object, opcode, &body);
         }
     }
 
-    /// Answer a request that is a `wl_display.sync`.
     pub(crate) fn answer_sync(sock: &mut UnixStream, object: u32, opcode: u32, body: &[u8]) {
         if (object, opcode) == (1, 0) {
             let callback = u32::from_ne_bytes(body[..4].try_into().unwrap());
@@ -1902,7 +1895,7 @@ pub(crate) mod tests {
         Link::start_on(Connection::from_socket(ours).unwrap(), false).unwrap()
     }
 
-    /// A link on a fake compositor serving `reprise_input_v1` at `version`. The fake hangs up when the sender sends or drops; the handle joins it.
+    /// A link on a fake compositor at `version`, which hangs up when the sender sends or drops.
     fn start_with_fake(version: u32) -> (Link, Sender<()>, std::thread::JoinHandle<()>) {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         let (hang_up, hang_up_rx) = channel::<()>();
@@ -1940,7 +1933,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// Past `MAX_SHORTCUTS` live objects the link makes no more, so the compositor never ends it with `too_many`; a dropped one frees a place.
     #[test]
     fn the_link_keeps_no_more_shortcuts_objects_than_the_compositor_takes() {
         let (link, _hang_up, _fake) = start_with_fake(3);
@@ -1961,7 +1953,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// Past `MAX_CAPTURES` live objects the link makes no more, so the compositor never ends it with `too_many`; a dropped one frees a place.
     #[test]
     fn the_link_keeps_no_more_capture_objects_than_the_compositor_takes() {
         let (link, _hang_up, _fake) = start_with_fake(2);

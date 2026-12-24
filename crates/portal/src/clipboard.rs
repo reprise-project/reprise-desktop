@@ -36,7 +36,6 @@ pub(crate) enum Access {
     Granted(Box<Granted>),
 }
 
-/// A started session's clipboard, granted at Start.
 pub(crate) struct Granted {
     handle: ClipboardHandle,
     _relay: zruntime::Task<(), zruntime::Shared>,
@@ -113,7 +112,6 @@ pub(crate) fn grant(
     })))
 }
 
-/// The clipboard of `key`, a started session granted it.
 fn granted<'a>(
     sessions: &'a mut HashMap<String, SessionData>,
     key: &str,

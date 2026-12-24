@@ -1,8 +1,6 @@
-//! `org.freedesktop.impl.portal.AppChooser`: the Open With chooser over
-//! the caller's list of programs, run as our own child
-//! (`reprise-portal --appchoose`, see `appchoose`). The child's stdin
-//! stays open while it runs, so `UpdateChoices` refills a dialog that is
-//! already up (`dialog::run_live`).
+//! `org.freedesktop.impl.portal.AppChooser`: the Open With chooser over the caller's programs, run
+//! as our own child (see `appchoose`). Its stdin stays open, so `UpdateChoices` refills a dialog
+//! that is already up (`dialog::run_live`).
 
 use crate::dialog;
 use reprisekit::tr;
@@ -191,9 +189,9 @@ impl Input {
     }
 }
 
-/// The box for a file no program opens, and the file its buttons act on. The portal never starts the
-/// file, not for Run ([`offering`]) either: Explorer asks before it runs a program, an AppImage or a file for `wine`
-/// ([`reprisefs::wine::entry`]). None for a link.
+/// The box for a file no program opens, and the file its buttons act on; None for a link. The
+/// portal never starts the file, not for Run ([`offering`]) either: Explorer asks before it runs
+/// one ([`reprisefs::wine::entry`]).
 fn no_program(
     options: &HashMap<String, Variant<'_>>,
     wine: impl FnOnce() -> Option<reprisefs::apps::AppEntry>,
@@ -242,7 +240,6 @@ fn shown_name(name: &str) -> String {
     start.chain(['\u{2026}']).chain(end).collect()
 }
 
-/// Whether the file the call is about has an AppImage's type.
 fn is_appimage(options: &HashMap<String, Variant<'_>>) -> bool {
     matches!(options.get("content_type"), Some(Variant::Str(t)) if t.contains("appimage"))
 }
@@ -443,7 +440,6 @@ mod tests {
         assert!(no_program(&HashMap::new(), wine).is_none());
     }
 
-    /// A box about the file at `path`, as `content_type` says it is.
     fn boxed(path: &Path, content_type: &str) -> crate::access::Input {
         let uri = format!("file://{}", path.display());
         let options = HashMap::from([

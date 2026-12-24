@@ -763,7 +763,6 @@ impl RemoteSession {
         }
     }
 
-    /// Whether Start granted the session.
     pub(crate) fn started(&self) -> bool {
         self.granted
     }
@@ -825,7 +824,6 @@ impl RemoteDesktop {
         })
     }
 
-    /// Send the pointer request `input` makes of `session_handle`, a session granted the pointer.
     fn with_pointer(
         &self,
         session_handle: &ObjectPath<'_>,
@@ -921,7 +919,6 @@ pub(crate) fn parse_grant(grant: &str) -> Option<(u32, Option<Target>)> {
     Some((mask, target))
 }
 
-/// A remembered remote control grant as its token carries it.
 #[derive(Debug, PartialEq)]
 struct OurGrant {
     id: String,
@@ -1409,7 +1406,6 @@ mod tests {
             (restore, s.persist_mode)
         }
 
-        /// Close session `n` as the frontend does.
         async fn close(&self, n: u32) {
             let session = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
             let dest = self.portal.unique_name().unwrap().to_string();
@@ -1731,7 +1727,6 @@ mod tests {
         }
     }
 
-    /// `method` of `iface` called by `client` on `portal`: its response code.
     async fn code<B>(
         client: &zbus::Connection,
         portal: &zbus::Connection,
@@ -1903,8 +1898,6 @@ mod tests {
         }
     }
 
-    /// A restored share whose screen is still there casts it with no picker, so its X11 parent is
-    /// never exported; one whose screen is gone falls back to the picker, which exports it.
     fn restored_start_skips_the_picker_only_while_its_screen_is_there(iface: &str) {
         let Some(there) = restored_start(iface, &[SHARED, "DP-2"]) else {
             eprintln!("no dbus-daemon; skipped");
@@ -2417,7 +2410,6 @@ mod tests {
     /// What each permit box for [`STOPPED`] offered.
     static STOPPED_OFFERS: Mutex<Vec<crate::permit::Offers>> = Mutex::new(Vec::new());
 
-    /// The permit box: dismissed the first time, then allowed with Remember.
     fn dismissed_then_allowed(
         _: crate::permit::Kind,
         _: &str,
@@ -2491,7 +2483,6 @@ mod tests {
     /// What each box [`dismissed`] offered.
     static DISMISSED_OFFERS: Mutex<Vec<crate::permit::Offers>> = Mutex::new(Vec::new());
 
-    /// The permit box, dismissed.
     fn dismissed(
         _: crate::permit::Kind,
         _: &str,

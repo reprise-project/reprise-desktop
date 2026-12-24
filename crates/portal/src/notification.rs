@@ -1,5 +1,9 @@
-//! `org.freedesktop.impl.portal.Notification`: an app's notifications passed to the compositor's `org.freedesktop.Notifications` server, and clicks passed back. An `app.` action runs through the app's `org.freedesktop.Application`; any other goes back as `ActionInvoked`. A body click with no default action activates the app. The server's `ActivationToken` goes along as `activation-token` platform data.
-//! Version 2: icons as `themed` names, `bytes` or a `file-descriptor`; `markup-body` goes as the server's markup body; `transient` keeps it out of the history. A button with purpose `im.reply-with-text` becomes the server's `inline-reply` action: the balloon's reply field, whose text (`NotificationReplied`) runs the button's action as the response. Sounds and categories are dropped.
+//! `org.freedesktop.impl.portal.Notification` version 2: an app's notifications passed to the
+//! compositor's `org.freedesktop.Notifications` server, and clicks passed back. An `app.` action
+//! runs through the app's `org.freedesktop.Application`; any other goes back as `ActionInvoked`. A
+//! body click with no default action activates the app. A button with purpose `im.reply-with-text`
+//! becomes the balloon's reply field (`inline-reply`), whose text runs the button's action as the
+//! response. Sounds and categories are dropped.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -664,12 +668,9 @@ async fn signal(
         Notification::action_invoked(iface.signal_emitter(), app_id, id, &a.name, parameter).await;
 }
 
-/// Follow the server's `ActivationToken`, `ActionInvoked`,
-/// `NotificationReplied` and `NotificationClosed` for the notifications
-/// in `book`. Runs for as long
-/// as the connection does. One rule for the whole interface keeps the
-/// token ahead of the click it belongs to; each click runs in its own
-/// task, so an app slow to answer never stalls the stream.
+/// Follows the server's signals for the notifications in `book` for as long as the connection does.
+/// One rule for the whole interface keeps the token ahead of the click it belongs to; each click
+/// runs in its own task, so an app slow to answer never stalls the stream.
 pub async fn watch(conn: zbus::Connection, book: Shared) {
     use futures_lite::StreamExt;
     let rule = zbus::MatchRule::builder()

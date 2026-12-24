@@ -1,4 +1,5 @@
-//! A FileChooser call's file filters (`a(sa(us))`: a label and patterns, each a glob (0) or a MIME type (1)) and the Files of type list built from them.
+//! A FileChooser call's file filters, `a(sa(us))`: a label and patterns, each a glob (0) or a MIME
+//! type (1).
 
 pub use reprisefs::filechild::{Filter, Pattern};
 use reprisefs::listing::Item;
@@ -78,7 +79,8 @@ pub fn parse_filters(v: &Variant<'_>) -> Vec<Filter> {
     a.inner().iter().filter_map(parse_filter).collect()
 }
 
-/// The caller's filters and the row to start on: `current` picks its match, or joins the end when the list lacks it. With no filters the dialog shows its own All Files row, never reported back.
+/// The filters and the row to start on: `current` picks its match, or joins the end when the list
+/// lacks it.
 pub fn with_current(mut filters: Vec<Filter>, current: Option<Filter>) -> (Vec<Filter>, usize) {
     if let Some(c) = current {
         return match filters.iter().position(|f| *f == c) {

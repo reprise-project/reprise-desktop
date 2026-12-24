@@ -1,9 +1,7 @@
 //! The shares a person allowed without Remember, kept in memory so the program can go on with the
-//! one it was just allowed (a preview's session followed by the picture's own) without a second
-//! question. The restore token names one by a random id, which only the bus connection and app id
-//! it was given to may use, for the same source and cursor mode, while a session under it is live
-//! or within [`LINGER`] after the program closed the last one. The person's Stop, a source that
-//! goes away and a lock end it at once.
+//! one it was just allowed without a second question (docs/security.md, "ScreenCast and
+//! RemoteDesktop"). The restore token names one by a random id, which only the bus connection and
+//! app id it was given to may use.
 
 use crate::Listed;
 use crate::wayland::Target;
@@ -20,7 +18,6 @@ const LINGER: Duration = Duration::from_secs(3);
 /// The most sessions of one share at once, starting ones counted; the next asks. A browser has two.
 const MOST_LIVE: usize = 4;
 
-/// Whom a share was allowed for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asker {
     app: String,
@@ -38,7 +35,6 @@ impl Asker {
     }
 }
 
-/// What a share shows, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     pub target: Target,

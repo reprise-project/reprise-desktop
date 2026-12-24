@@ -1,12 +1,10 @@
-//! Whether the session the portal was started in is Reprise's, and staying
-//! only as long as it is.
+//! The portal serves only while the compositor on `WAYLAND_DISPLAY` is Reprise, and exits when it
+//! goes.
 //!
-//! xdg-desktop-portal picks one backend per interface at start from
-//! `XDG_CURRENT_DESKTOP` and `portals.conf`, with no fallback on failure, so
-//! refusing calls can't hand a dialog to another backend. Instead the portal
-//! serves only while the compositor on `WAYLAND_DISPLAY` is Reprise, exits
-//! when it goes, and when started for another session restarts a frontend
-//! still routing for Reprise so it rereads the desktop.
+//! xdg-desktop-portal picks one backend per interface at start from `XDG_CURRENT_DESKTOP` and
+//! `portals.conf`, with no fallback on failure, so refusing calls can't hand a dialog to another
+//! backend. A portal started for another session restarts a frontend still routing for Reprise, so
+//! it rereads the desktop.
 
 use std::io::Read;
 use std::os::unix::net::UnixStream;

@@ -97,7 +97,6 @@ struct Desk {
     _bus: lockmode::tests::Bus,
 }
 
-/// Which session asks to share, and how.
 struct Asks<'a> {
     app: &'a str,
     sender: &'a str,
@@ -116,7 +115,6 @@ fn asks(token: &Token) -> Asks<'static> {
     }
 }
 
-/// How a session's Start went.
 struct Went {
     path: ObjectPath<'static>,
     code: u32,
@@ -191,7 +189,6 @@ impl Desk {
         reply.await.unwrap().body().deserialize().unwrap()
     }
 
-    /// A new session that `asks` to share.
     async fn share(&self, asks: Asks<'_>) -> Went {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);

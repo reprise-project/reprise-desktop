@@ -16,7 +16,6 @@ const STORE: crate::permit::Store = crate::permit::Store {
     id: "usb-devices",
 };
 
-/// The most devices one call may ask for.
 const MAX_DEVICES: usize = 64;
 
 /// The longest device name a listed line shows.
@@ -48,7 +47,6 @@ pub struct Asked {
     pub offer_remember: bool,
 }
 
-/// A device the call asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     /// The frontend's id for it, echoed in the reply.
@@ -68,7 +66,6 @@ pub struct Info {
     properties: Option<HashMap<String, OwnedVariant>>,
 }
 
-/// A device's access options.
 #[derive(DeserializeDict, Type, Debug, Default)]
 #[zvariant(signature = "a{sv}")]
 pub struct Access {

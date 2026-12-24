@@ -18,7 +18,6 @@ use reprisekit::wallpaper::{DECODE_DEADLINE, MAX_BYTES, MAX_SIDE};
 /// The bytes of a file read first to tell its format and size by.
 const HEAD: usize = 64 << 10;
 
-/// The picture in `file` fitted inside `max`.
 pub fn preview(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
     preview_by(file, max, |head| {
         let format = repriseapp::decode::helper_format(head)?;
@@ -60,7 +59,6 @@ fn preview_by(
     }
 }
 
-/// Refuses a `w` x `h` picture of `n` bytes a pixel past `MAX_SIDE` a side or `MAX_BYTES`.
 fn fits(w: u32, h: u32, n: u64) -> Result<(), Unread> {
     let small = w <= MAX_SIDE && h <= MAX_SIDE && u64::from(w) * u64::from(h) * n <= MAX_BYTES;
     small.then_some(()).ok_or(Unread::TooLarge)

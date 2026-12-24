@@ -67,8 +67,7 @@ pub enum IdleMsg {
     Release,
 }
 
-/// The open inhibitions by request handle, the monitor sessions by path with their frontend, the
-/// way to the idle task, what the desktop's lock reads from and who is ending the session.
+/// `held` is by request handle; `monitors` maps a monitor session's path to its frontend.
 pub struct Inhibits {
     held: Mutex<HashMap<String, Held>>,
     monitors: Mutex<HashMap<String, String>>,
@@ -91,7 +90,6 @@ pub struct Inhibits {
     pub(crate) shares: shares::Shares,
 }
 
-/// Who is ending the session, and how far it came.
 #[derive(Clone, Debug, PartialEq)]
 struct Ender {
     name: String,
@@ -224,7 +222,6 @@ impl Inhibits {
         self.change_lock(|s| s.desktop = Some(locked));
     }
 
-    /// The monitors still owing a query-end answer.
     fn owing(&self) -> usize {
         let monitors = self.monitors.lock().unwrap();
         let unanswered = self.unanswered.lock().unwrap();
@@ -430,7 +427,6 @@ impl IdleCount {
     }
 }
 
-/// Own the idle cookie: take it for the first holder, give it back after the last.
 pub async fn run_idle(conn: zbus::Connection, rx: async_channel::Receiver<IdleMsg>) {
     let mut count = IdleCount::default();
     while let Ok(msg) = rx.recv().await {
@@ -837,7 +833,6 @@ async fn read_locked(system: &zbus::Connection, session: &ObjectPath<'_>) -> Opt
     bool::try_from(v).ok()
 }
 
-/// Follows `LockedHint` on `system` for the logind session of the compositor `pid`.
 async fn follow_hint(
     conn: &zbus::Connection,
     system: &zbus::Connection,
@@ -1690,7 +1685,6 @@ mod tests {
         (portal, states)
     }
 
-    /// [`portal`], with its shared state.
     async fn portal_shared(bus: &Bus, pid: u32) -> (zbus::Connection, zbus::MessageStream, Shared) {
         let (shared, _rx) = super::shared();
         let client = connect(bus).await;
@@ -1799,7 +1793,6 @@ mod tests {
         heard
     }
 
-    /// The compositor's `SessionEnd.Query(ending)`, from `caller`.
     async fn end_session(portal: &zbus::Connection, caller: &zbus::Connection, ending: bool) {
         caller
             .call_method(
@@ -1881,7 +1874,6 @@ mod tests {
         });
     }
 
-    /// The compositor's `SessionEnd.Closing()`, from `caller`.
     async fn closing(portal: &zbus::Connection, caller: &zbus::Connection) {
         caller
             .call_method(

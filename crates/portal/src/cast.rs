@@ -1,37 +1,22 @@
-//! One PipeWire `Video/Source` stream per screencast, on its own thread:
-//! the thread owns a Wayland connection with a capture session and a
-//! PipeWire main loop with the stream, which also watches the Wayland
-//! fd. The thread keeps one buffer out with the compositor and, as soon
-//! as the frame is ready, stamps the header, hands it on and asks for
-//! the next; nothing blocks the loop. A source that does not change
-//! keeps the buffer out, and a frame with no damage and no cursor change
-//! is asked again into its buffer, so the consumer holds the last frame.
-//! The consumer therefore reads frames the compositor wrote directly, no
-//! copy in between.
+//! One PipeWire `Video/Source` stream per screencast, on its own thread with a Wayland capture
+//! connection and a PipeWire main loop that also watches the Wayland fd. The compositor writes
+//! straight into the consumer's buffers. One buffer is out with the compositor at a time: a source
+//! that does not change keeps it there, and a frame with no damage and no cursor change is asked
+//! again into its buffer, so the consumer holds the last frame.
 //!
-//! Timing: a driving stream starts a graph cycle per frame handed on, so frames go out as the
-//! source changes and a still source starts none; asks keep to the negotiated maximum rate.
-//! A stream that follows another driver queues as before.
+//! Timing: a driving stream starts a graph cycle per frame handed on, so a still source starts
+//! none; asks keep to the negotiated maximum rate. A stream that follows another driver queues.
 //!
-//! Buffers: when the capture session names a dma-buf device, one
-//! `EnumFormat` per dma-buf format goes first with its modifiers as an
-//! unfixated choice (MANDATORY | DONT_FIXATE), the shm formats after.
-//! A consumer that picks a dma-buf format sends the modifier choice back
-//! still unfixated; a test allocation on the GBM device picks one and
-//! the format is re-sent fixated. `Buffers` then allows DmaBuf and MemFd,
-//! and each buffer is a GBM bo whose planes are the PipeWire data
-//! planes. A consumer that cannot import drops the modifier and
-//! renegotiates; once its list is empty only the shm pods match and the
-//! stream goes on over MemFd. No GBM device, or a failed test
-//! allocation, means shm only.
+//! Buffers: one `EnumFormat` per dma-buf format goes first with its modifiers as an unfixated
+//! choice (MANDATORY | DONT_FIXATE), the shm formats after. The consumer sends the choice back
+//! still unfixated; a test allocation on the GBM device picks one and the format is re-sent
+//! fixated. A consumer that cannot import drops the modifier and renegotiates, until only the shm
+//! pods match and the stream goes on over MemFd. No GBM device, or a failed test allocation, means
+//! shm only.
 //!
-//! Cursor modes: hidden captures plainly; embedded asks the compositor
-//! to paint the cursor into the frame; metadata opens a pointer cursor
-//! session beside the capture and fills `SPA_META_Cursor` on each buffer
-//! with the position, hotspot and (while the pointer is over the source)
-//! the cursor's image as a BGRA bitmap, captured into a small shm buffer
-//! of the cursor plane's size. Only outputs offer a cursor session; a
-//! window falls back to hidden.
+//! Cursor: metadata mode opens a pointer cursor session beside the capture and fills
+//! `SPA_META_Cursor` on each buffer. Only outputs offer a cursor session; a window falls back to
+//! hidden.
 
 use crate::wayland::{
     Asked, CaptureBuffer, CaptureError, Constraints, CursorInfo, DmaBuffer, Gbm, Rect, ShmBuffer,
@@ -63,7 +48,6 @@ pub enum Capturer {
     App(String),
     /// Reprise's remote desktop server.
     RemoteDesktop,
-    /// Reprise's screen recorder.
     Recorder,
 }
 
@@ -86,9 +70,8 @@ pub enum CursorMode {
     Metadata,
 }
 
-/// The largest cursor image carried in the metadata: the cursor plane
-/// is 64 px on most hardware, 256 on some; the meta is sized for the
-/// plane the compositor announced, capped here.
+/// The largest cursor image carried in the metadata; the cursor plane is 64 px on most hardware,
+/// 256 on some.
 const MAX_CURSOR_PX: u32 = 256;
 
 /// The most regions a frame's `SPA_META_VideoDamage` lists; more become
@@ -114,7 +97,6 @@ const FLUSHES: [Duration; 6] = [
 /// The frame rate offered as the maximum when no output reported its refresh rate.
 const FALLBACK_REFRESH_MHZ: u32 = 60_000;
 
-/// A running stream: its PipeWire node id and the handle to stop it.
 pub struct Cast {
     pub node_id: u32,
     pub target: Target,
@@ -207,9 +189,8 @@ impl Cast {
         (cast, tx)
     }
 
-    /// A receiver whose `recv` returns once the capture thread has
-    /// ended, whichever way: taken once, by whoever watches for the
-    /// compositor stopping the session.
+    /// A receiver whose `recv` returns once the capture thread has ended, whichever way. Taken
+    /// once.
     pub fn take_ended(&mut self) -> Option<std::sync::mpsc::Receiver<()>> {
         self.ended.take()
     }
@@ -285,7 +266,6 @@ struct Data {
 /// without borrowing `Data`.
 type Clock = Rc<Cell<*mut spa_sys::spa_io_clock>>;
 
-/// A frame buffer of either kind.
 enum Buffer {
     Shm(ShmBuffer),
     Dma(DmaBuffer),
@@ -319,7 +299,6 @@ impl Buffer {
     }
 }
 
-/// The cursor session's buffer and what the meta for it looks like.
 struct CursorPlane {
     buf: ShmBuffer,
     /// The buffer mapped once; each frame's image is read out of it.
@@ -339,9 +318,8 @@ struct CursorPlane {
     sent: Option<CursorInfo>,
 }
 
-/// Open the cursor session and a buffer for its image. Fails when the
-/// compositor offers none, as for a window source, and so announces no
-/// size or format.
+/// Opens the cursor session and a buffer for its image. Fails when the compositor offers none, as
+/// for a window source.
 fn cursor_plane(
     wl: &mut Wayland,
     session: &mut crate::wayland::CaptureSession,
@@ -607,7 +585,6 @@ struct Pace {
 }
 
 impl Pace {
-    /// The frame last asked went out.
     fn went_out(&mut self) {
         self.sent = self.asked;
     }
@@ -618,8 +595,9 @@ impl Pace {
     }
 }
 
-/// The empty cycles a driving stream runs at [`FLUSHES`] after it starts streaming. A consumer that starts after a frame's cycle finds the frame in its link on its
-/// first cycle, and an empty cycle leaves the link as it was; a still screen starts no cycle.
+/// The empty cycles a driving stream runs at [`FLUSHES`] after it starts. A consumer that starts
+/// after a frame's cycle finds the frame in its link on its first cycle; an empty cycle leaves the
+/// link as it was, and a still screen starts none.
 #[derive(Default)]
 struct Flush {
     /// When the series counts from: its start, then the first frame that went out during it.
@@ -647,7 +625,6 @@ impl Flush {
         }
     }
 
-    /// When the next cycle is due.
     fn at(&self) -> Option<Instant> {
         Some(self.from? + *FLUSHES.get(self.next?)?)
     }
@@ -700,7 +677,6 @@ impl Relink {
         }
     }
 
-    /// When the next check is due.
     fn at(&self) -> Option<Instant> {
         Some(self.from? + *FLUSHES.get(self.next?)?)
     }
@@ -868,11 +844,8 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
     d.modifier = None;
     match modifier_prop(pod) {
         Some(ModifierProp::Unfixated(candidates)) => {
-            // The consumer left the choice to us: a test allocation
-            // picks the driver's preferred modifier, and the format
-            // goes back fixated. Without a device, or when nothing
-            // allocates, the dma-buf pods are withdrawn and the
-            // consumer falls through to shm.
+            // The test allocation picks the driver's preferred modifier; when nothing allocates,
+            // the consumer falls through to shm.
             let picked = d.gbm.as_ref().and_then(|g| {
                 g.allocate(size.width, size.height, fourcc, &candidates)
                     .map_err(|e| log::warn!("test allocation: {e}"))
@@ -957,7 +930,6 @@ fn announce_formats(stream: &pipewire::stream::Stream, d: &Data) {
 struct Consumers(Vec<u32>);
 
 impl Consumers {
-    /// A link from node `from` appeared; it counts when `from` is the stream's `node`.
     fn linked(&mut self, link: u32, from: u32, node: u32) {
         if from == node && !self.0.contains(&link) {
             self.0.push(link);
@@ -973,7 +945,6 @@ impl Consumers {
     }
 }
 
-/// The modifier property of a negotiated format, if there is one.
 enum ModifierProp {
     /// The consumer's choice, still to be fixated: default first.
     Unfixated(Vec<u64>),
@@ -1102,7 +1073,6 @@ fn unfilled(chunk: &mut spa_sys::spa_chunk, offset: u32, stride: u32) {
     chunk.flags = spa_sys::SPA_CHUNK_FLAG_CORRUPTED as i32;
 }
 
-/// A chunk whose plane a capture just filled with `size` bytes.
 fn filled(chunk: &mut spa_sys::spa_chunk, size: u32) {
     chunk.flags = 0;
     chunk.size = size;
@@ -1288,7 +1258,6 @@ fn ask_again_whole(stream: &pipewire::stream::Stream, d: &mut Data) {
     d.wl.flush();
 }
 
-/// Ask the compositor for a frame into `d.buffers[i]`, the PipeWire buffer at `buf`.
 fn ask(d: &mut Data, i: usize, buf: usize) {
     let size = (d.constraints.width, d.constraints.height);
     let stale = d.stale.of(buf, size);
@@ -1346,9 +1315,7 @@ fn video_clock(area: *mut spa_sys::spa_io_clock, size: u32) -> *mut spa_sys::spa
 /// What a wake of the cast loop found on the compositor's side.
 #[derive(Debug, PartialEq)]
 enum Wake {
-    /// The session or the connection ended.
     Ended,
-    /// The answer to the frame out with the compositor.
     Answered(Result<(), CaptureError>),
     /// No frame is out, or its answer has not come.
     Nothing,
@@ -1445,8 +1412,7 @@ fn hand_on(
                 }
             }
             Err(CaptureError::Failed(FailureReason::BufferConstraints)) => {
-                // The source changed size: adopt the new constraints and
-                // re-announce the format; PipeWire reallocates the buffers.
+                // The source changed size; PipeWire reallocates the buffers for the new format.
                 corrupted(sb);
                 if adopt(&mut d.constraints, d.wl.constraints()) {
                     d.modifier = None;
@@ -1473,7 +1439,6 @@ fn hand_on(
     }
 }
 
-/// Whether a buffer made `size` takes a frame under `constraints`.
 fn fits(size: (u32, u32), constraints: &Constraints) -> bool {
     size == (constraints.width, constraints.height)
 }
@@ -1561,7 +1526,6 @@ impl DamageState {
         DamageState { full: true }
     }
 
-    /// The consumer's picture is new or missed a frame.
     fn invalidate(&mut self) {
         self.full = true;
     }
@@ -1586,7 +1550,6 @@ impl DamageState {
 struct BufferDamage(Vec<(usize, Vec<Rect>)>);
 
 impl BufferDamage {
-    /// The damage to send with a capture of a `size` frame into the buffer at `buf`.
     fn of(&self, buf: usize, size: (u32, u32)) -> Vec<Rect> {
         match self.0.iter().find(|(k, _)| *k == buf) {
             Some((_, rects)) => rects.clone(),
@@ -1696,10 +1659,8 @@ fn write_damage_meta(out: &mut [u8], rects: &[Rect]) {
     }
 }
 
-/// Fill the `SPA_META_Cursor` if the consumer asked for one: the
-/// pointer's position and hotspot, and its image while it is over the
-/// source. The image is the last cursor frame answered; the next is
-/// asked for here and read on a later frame, so nothing waits.
+/// Stamps the pointer's position, hotspot and image if the consumer asked for the meta. The image
+/// is the last cursor frame answered; the next is asked for here, so nothing waits.
 unsafe fn stamp_cursor(sb: *mut spa_sys::spa_buffer, d: &mut Data) {
     // SAFETY: `sb` is the buffer the caller dequeued from the stream and
     // still holds.
@@ -1742,9 +1703,8 @@ unsafe fn stamp_cursor(sb: *mut spa_sys::spa_buffer, d: &mut Data) {
     );
 }
 
-/// Update the stamped cursor image from the cursor frame's `answer`:
-/// a fresh one copies `pixels`, a failed one or a pointer off the
-/// source clears it, and none yet keeps the last.
+/// A fresh `answer` copies `pixels`, a failed one or a pointer off the source clears the image, and
+/// none yet keeps the last.
 fn keep_cursor_image(
     image: &mut Option<Vec<u8>>,
     answer: Option<Result<(), CaptureError>>,
@@ -1794,7 +1754,6 @@ unsafe fn drop_busy(sb: *mut spa_sys::spa_buffer) {
     }
 }
 
-/// A cursor image for the meta.
 struct Bitmap<'a> {
     format: u32,
     width: u32,
@@ -1803,8 +1762,6 @@ struct Bitmap<'a> {
     pixels: &'a [u8],
 }
 
-/// The bytes `SPA_META_Cursor` needs for a `w`x`h` BGRA bitmap:
-/// the cursor struct, the bitmap struct, the pixels.
 fn cursor_meta_size(w: u32, h: u32) -> u32 {
     (std::mem::size_of::<spa_sys::spa_meta_cursor>()
         + std::mem::size_of::<spa_sys::spa_meta_bitmap>()) as u32
@@ -1866,7 +1823,6 @@ fn spa_video_format(f: wl_shm::Format) -> u32 {
     spa_format(f).unwrap_or(spa_sys::SPA_VIDEO_FORMAT_BGRA)
 }
 
-/// Fill the `SPA_META_Header` if the consumer asked for one.
 unsafe fn stamp_header(sb: *mut spa_sys::spa_buffer, seq: u64, flags: u32) {
     // SAFETY: relies on the caller passing a live `sb`.
     for i in 0..unsafe { (*sb).n_metas } as usize {
@@ -1893,7 +1849,6 @@ unsafe fn stamp_header(sb: *mut spa_sys::spa_buffer, seq: u64, flags: u32) {
     }
 }
 
-/// A serialized pod that derefs to `Pod`.
 pub struct OwnedPod(Vec<u8>);
 
 impl OwnedPod {
@@ -1941,7 +1896,6 @@ fn prop(key: u32, value: pod::Value) -> pod::Property {
     }
 }
 
-/// The modifier property of an `EnumFormat` pod.
 enum Modifiers<'a> {
     /// A fixated modifier (MANDATORY).
     Fixed(u64),
@@ -2071,11 +2025,8 @@ fn format_pod(
     })))
 }
 
-/// `Buffers` (2..8 of them; DmaBuf with `dmabuf_planes` blocks and
-/// MemFd when a modifier was negotiated, MemFd alone otherwise) and
-/// `Meta` params: the header, the damage (1 to [`MAX_DAMAGE_RECTS`]
-/// regions), and the cursor of `cursor_meta` bytes in metadata cursor
-/// mode.
+/// `Buffers` (DmaBuf and MemFd when a modifier was negotiated, else MemFd alone) and the `Meta`
+/// params, the cursor's of `cursor_meta` bytes in metadata cursor mode.
 fn buffer_params(
     width: u32,
     height: u32,

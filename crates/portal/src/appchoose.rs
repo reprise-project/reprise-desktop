@@ -1,8 +1,6 @@
-//! The AppChooser's dialog (`reprise-portal --appchoose`): the Open With
-//! chooser over the caller's programs, owned by and modal to the caller's
-//! window. The first stdin document is the `Input`; each later one is an
-//! `Update` that refills the list while it is up. The answer goes to
-//! stdout as TOML.
+//! The AppChooser's dialog (`reprise-portal --appchoose`): the Open With chooser over the caller's
+//! programs. The first stdin document is the `Input`; each later one is an `Update` that refills
+//! the list while it is up. The answer goes to stdout as TOML.
 
 use crate::appchooser::{Input, Output, Update};
 use crate::dialog;
@@ -74,7 +72,6 @@ pub fn group(
     (rec, oth)
 }
 
-/// The index in `apps` of choice `id`'s entry.
 fn entry_of(apps: &[AppEntry], id: &str) -> Option<usize> {
     let full = DesktopId::named(id)?;
     apps.iter().position(|a| a.id == full)
@@ -109,9 +106,7 @@ fn row_for<'a>(choices: &'a [String], apps: &[AppEntry], id: &DesktopId) -> Opti
         .find(|c| DesktopId::named(c).as_ref() == Some(&listed))
 }
 
-/// The control for `input`: Browse... greyed (the answer must be one of
-/// the caller's ids), the box greyed without a type, `last_choice`
-/// picked when it is offered, else the type's `default` when offered.
+/// Browse... is greyed, as the answer must be one of the caller's ids.
 fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> OpenWith {
     let (rec, oth) = group(&input.choices, apps, input.content_type.as_deref(), default);
     let mut ow = OpenWith::new(&input.file, rec, oth);
@@ -250,8 +245,6 @@ impl App for Choose {
         repriseapp::Start::Continue
     }
 
-    /// The parent's updates, then the input as every chooser host reads
-    /// it (`repriseapp::openwith`).
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let out = match ev {
             Event::CloseRequest => return Self::quit(),
@@ -335,8 +328,6 @@ impl repriseapp::Extended for Choose {
     }
 }
 
-/// The child's side: the chooser from stdin's first document, updates
-/// from the rest, the answer on stdout.
 pub fn run_dialog() {
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
