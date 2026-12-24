@@ -40,9 +40,8 @@ pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuShape {
-    /// "Disable" or "Enable". The compositor's menu host strips `_`, not `&`, so
-    /// these are plain words.
-    pub enabled_label: String,
+    /// The primary device's; the first row disables a managed one, else enables it.
+    pub managed: bool,
     pub has_wifi: bool,
     pub has_device: bool,
     pub hotspot_on: bool,
@@ -55,7 +54,7 @@ pub struct MenuShape {
 impl Default for MenuShape {
     fn default() -> Self {
         MenuShape {
-            enabled_label: tr!("tray-disable"),
+            managed: true,
             has_wifi: false,
             has_device: false,
             hotspot_on: false,
@@ -70,7 +69,11 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     let row = |label: String| move |id| Node::row(id, label).marked();
     if shape.has_device {
-        rows.add(TrayMsg::Toggle, row(shape.enabled_label.clone()))
+        let toggle = match shape.managed {
+            true => tr!("tray-disable"),
+            false => tr!("tray-enable"),
+        };
+        rows.add(TrayMsg::Toggle, row(toggle))
             .add(TrayMsg::Status, |id| {
                 Node::row(id, tr!("tray-status")).marked().as_default()
             })
@@ -126,10 +129,7 @@ pub fn menu_nodes(shape: &MenuShape) -> Vec<Node> {
 pub fn menu_shape(s: &nm::Snapshot) -> MenuShape {
     let primary = primary(s);
     MenuShape {
-        enabled_label: match primary {
-            Some(d) if !d.managed => tr!("tray-enable"),
-            _ => tr!("tray-disable"),
-        },
+        managed: primary.is_none_or(|d| d.managed),
         has_wifi: wifi_device(s).is_some(),
         has_device: primary.is_some(),
         hotspot_on: wifi_device(s).is_some_and(|d| d.hotspot.is_some()),
@@ -393,7 +393,8 @@ impl Edges {
                     body,
                 ));
             }
-            if d.kind == nm::Kind::Wired && was_carrier && !d.carrier {
+            // A device NetworkManager does not manage can lose its link with the cable still in.
+            if d.kind == nm::Kind::Wired && d.managed && was_carrier && !d.carrier {
                 out.push(Balloon::about(
                     d,
                     d.name().to_owned(),
@@ -519,7 +520,7 @@ mod tests {
         assert_eq!(
             menu_shape(&snap(vec![])),
             MenuShape {
-                enabled_label: "Disa&ble".into(),
+                managed: true,
                 has_wifi: false,
                 has_device: false,
                 ..MenuShape::default()
@@ -529,7 +530,7 @@ mod tests {
         assert_eq!(
             menu_shape(&wire),
             MenuShape {
-                enabled_label: "Disa&ble".into(),
+                managed: true,
                 has_wifi: false,
                 has_device: true,
                 ..MenuShape::default()
@@ -538,7 +539,7 @@ mod tests {
         assert!(wifi_device(&wire).is_none());
         let mut off = wired(nm::State::Unmanaged, true, 0);
         off.managed = false;
-        assert_eq!(menu_shape(&snap(vec![off])).enabled_label, "Ena&ble");
+        assert!(!menu_shape(&snap(vec![off])).managed);
         let both = snap(vec![
             wired(nm::State::Connected, true, 1000),
             wifi(nm::State::Disconnected, None, 0),
@@ -701,7 +702,7 @@ mod tests {
         let sep = || (None, String::new(), true);
         assert_eq!(
             rows(MenuShape {
-                enabled_label: "Disable".into(),
+                managed: true,
                 has_wifi: true,
                 has_device: true,
                 ..MenuShape::default()
@@ -722,7 +723,7 @@ mod tests {
         // The wireless row's separator goes with it, so two separators never meet.
         assert_eq!(
             rows(MenuShape {
-                enabled_label: "Enable".into(),
+                managed: false,
                 has_wifi: false,
                 has_device: true,
                 ..MenuShape::default()
@@ -1056,6 +1057,16 @@ mod tests {
                 tag: None,
                 art: net(NetIcon::WiredUnplugged),
             }]
+        );
+        edges.feed(&up);
+        let disabled = nm::Device {
+            managed: false,
+            ..wired(nm::State::Unmanaged, false, 0)
+        };
+        assert_eq!(
+            edges.feed(&snap(vec![disabled])),
+            vec![],
+            "a disabled connection can lose its link with the cable in"
         );
     }
 
