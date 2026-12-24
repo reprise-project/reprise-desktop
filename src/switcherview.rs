@@ -800,13 +800,16 @@ impl State {
         let Some(sw) = self.switcher.panel.as_mut() else {
             return;
         };
-        let len = sw.entries.len();
-        sw.entries.retain(|&e| e != entry);
-        if sw.entries.len() != len {
-            sw.hot = None;
-            // The cells move under a glide: the box snaps to the selected one.
-            sw.glide = None;
+        let Some(k) = sw.entries.iter().position(|&e| e == entry) else {
+            return;
+        };
+        sw.entries.remove(k);
+        if k < sw.selected {
+            sw.selected -= 1;
         }
+        sw.hot = None;
+        // The cells move under a glide: the box snaps to the selected one.
+        sw.glide = None;
         if sw.entries.len() < 2 {
             self.switcher_cancel();
             self.handle.insert_idle(|state| {
@@ -1691,6 +1694,24 @@ mod tests {
         crate::animclock::step(&mut h.state, from + Duration::from_secs(1));
         assert!(!h.state.anim_clock.running(Anim::SwitcherGlide));
         assert!(snapped == panel_canvas(&h), "drawn settled at once");
+    }
+
+    #[test]
+    fn the_chosen_window_stays_chosen_when_another_closes() {
+        for (gone, chosen) in [(0, 1), (1, 2), (2, 1)] {
+            let (mut h, _c) = three_windows("[switcher]\npeek = false\n");
+            h.state.open_switcher(crate::keys::MOD_ALT);
+            let sw = h.state.switcher.panel.as_mut().unwrap();
+            sw.selected = 1;
+            let entries = sw.entries.clone();
+            assert_eq!(entries.len(), 3);
+            h.state.switcher_forget(entries[gone]);
+            let sw = h.state.switcher.panel.as_ref().unwrap();
+            assert_eq!(
+                sw.entries[sw.selected], entries[chosen],
+                "entry {gone} closed"
+            );
+        }
     }
 
     #[test]
