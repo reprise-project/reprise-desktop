@@ -1,5 +1,5 @@
-//! The last choice per app (`$XDG_STATE_HOME/reprise-portal/lastpick.toml`), so the picker starts on it; a preselection is
-//! never an answer. Unsandboxed clients send an empty app id and share the "" slot.
+//! The last choice per app, so the picker starts on it; a preselection is never an answer.
+//! Unsandboxed clients send an empty app id and share the "" slot.
 
 use crate::wayland::Target;
 use reprisebus::mutex::lock;

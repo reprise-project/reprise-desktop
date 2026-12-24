@@ -390,7 +390,6 @@ fn globs(f: &crate::filters::Filter) -> String {
     globs.collect::<Vec<_>>().join(";")
 }
 
-/// The caller's `choices` as rows under Files of type, laid out for text at `px`, 100%.
 fn add_choices(dlg: &mut FileDlg, cs: &[choices::Choice], text: &TextRenderer, px: u32) {
     if cs.is_empty() {
         return;
@@ -982,8 +981,6 @@ mod tests {
         std::fs::remove_dir_all(&t).ok();
     }
 
-    /// A Save dialog with a long folder name, filter labels, accept label and default name, and
-    /// choices with long labels and options.
     #[test]
     fn a_save_dialog_with_long_choices_fits_its_text_under_every_interface() {
         use reprisekit::controls::filedlg::{Crumb, Folder};

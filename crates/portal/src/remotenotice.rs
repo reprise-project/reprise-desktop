@@ -16,7 +16,6 @@ const FORGET_KEY: &str = "forget";
 /// How long the balloon stays up before it waits in the history.
 const TIMEOUT_MS: i32 = 30_000;
 
-/// The balloons shown.
 #[derive(Clone, Default)]
 pub(crate) struct Notices(Arc<Mutex<Book>>);
 
@@ -156,7 +155,6 @@ async fn stop_and_forget(conn: zbus::Connection, forget: Forget, app_id: String)
     }
 }
 
-/// The app's name and icon as its desktop entry gives them; the app id and no icon without one.
 fn face(app_id: &str) -> (String, String) {
     match crate::remotedesktop::app_entry(app_id) {
         Some(a) => (a.name, a.icon.unwrap_or_default()),

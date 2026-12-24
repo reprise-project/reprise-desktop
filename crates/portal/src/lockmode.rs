@@ -31,7 +31,6 @@ pub struct Locked {
     updates: Option<Updates>,
 }
 
-/// What a trusted Start casts: lock mode's screens, else every screen.
 pub fn pick(locked: Option<&Locked>) -> Pick {
     match locked {
         Some(l) => Pick::Remote(l.screens.clone()),
@@ -332,12 +331,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// The remote desktop server, publishing `layout`, in this process.
     async fn server(bus: &Bus, layout: &[Monitor]) -> zbus::Connection {
         server_listing(bus, layout, &[]).await
     }
 
-    /// [`server`] listing clients at `addresses`.
     async fn server_listing(bus: &Bus, layout: &[Monitor], addresses: &[&str]) -> zbus::Connection {
         zbus::connection::Builder::address(bus.1.as_str())
             .name(SERVER)
@@ -378,7 +375,6 @@ pub(crate) mod tests {
             .unwrap();
     }
 
-    /// `set_layout`'s array for `layout`, as the compositor reads it.
     fn words(layout: &[Monitor]) -> Vec<u8> {
         let mut bytes = Vec::new();
         for &(x, y, w, h, scale) in layout {
@@ -466,7 +462,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Lock mode with `FIRST` on `link`, casting REMOTE-1.
     fn remote_one(link: &Link) -> Locked {
         Locked {
             lock: link.lock_screen(&FIRST).unwrap(),

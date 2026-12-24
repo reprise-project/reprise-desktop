@@ -1,10 +1,7 @@
-//! "Allow this program to ...?": the RemoteDesktop, Screenshot,
-//! InputCapture, GlobalShortcuts, Background, Wallpaper and Usb prompt, run as our own child
-//! (`--permit <kind>`, see `dialog`). The parent writes an `Input` on stdin
-//! (the asking window, the app's display name, whether to offer Remember and
-//! the clipboard, the lines to list) and reads `yes` (then `remember` and
-//! `clipboard` for the boxes ticked) on stdout for Allow, `no` for Deny, and
-//! nothing when the prompt closed unanswered.
+//! "Allow this program to ...?": the prompt of RemoteDesktop, Screenshot, InputCapture,
+//! GlobalShortcuts, Background, Wallpaper and Usb, run as our own child (`--permit <kind>`, see
+//! `dialog`). The parent writes an `Input` on stdin and reads `yes` (then the boxes ticked) on
+//! stdout for Allow, `no` for Deny, and nothing when the prompt closed unanswered.
 
 use crate::dialog::{self, Prompt, TEXT_X};
 use crate::inputlink::Asks;
@@ -23,7 +20,6 @@ use std::sync::{Arc, Mutex};
 /// line moves the rows under the prompt down by `ITEM_H`.
 const CLIENT: (i32, i32) = (391, 131);
 const BUTTON_Y: i32 = 97;
-/// The "Remember this choice" check box, under the note.
 const REMEMBER_Y: i32 = 64;
 /// The "Share the clipboard" check box takes Remember's row and moves the rows under it down by
 /// this.
@@ -61,9 +57,7 @@ pub enum Kind {
     /// Shortcuts a host program bound last, asked for by a sandboxed app: a Deny is not kept.
     HostShortcuts,
     Background,
-    /// A new desktop picture.
     Wallpaper,
-    /// Opening the USB devices listed.
     Usb,
 }
 
@@ -252,12 +246,9 @@ impl RemoteAnswer {
     }
 }
 
-/// Show the `kind` prompt for `app_id`, listing `items` one per line under
-/// the prompt (see `listed`), with a "Remember this choice" check box (off)
-/// when `offer_remember`. Blocks the calling thread, which also scans the
-/// desktop entries for the app's name. The prompt is modal on the window
-/// `parent` names (see `dialog::Parent`); `cancel` kills the dialog
-/// (a frontend Close).
+/// Shows the `kind` prompt for `app_id`, listing `items` one per line (see `listed`), modal on the
+/// window `parent` names (see `dialog::Parent`). Blocks the calling thread, which also scans the
+/// desktop entries for the app's name; `cancel` kills the dialog (a frontend Close).
 pub fn ask(
     kind: Kind,
     app_id: &str,
@@ -286,7 +277,6 @@ pub struct Offers {
     pub prompts: bool,
 }
 
-/// `ask` for a remote control `kind`, with the check boxes of `offers`.
 pub fn ask_remote(
     kind: Kind,
     app_id: &str,
@@ -341,7 +331,6 @@ pub(crate) fn held_for<'a>(grant: &[&'a str], sandboxed: bool) -> Vec<&'a str> {
     grant.iter().copied().chain(mark).collect()
 }
 
-/// How a prompt backed by a [`Store`] gets the user's consent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Consent {
     /// An Allow remembered in the store: no prompt.
@@ -455,7 +444,6 @@ pub fn ask_keeping(
     }
 }
 
-/// What the parent tells the prompt, as TOML on stdin.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Input {
     pub parent: Option<String>,
@@ -501,8 +489,8 @@ fn preview(path: &std::path::Path) -> Option<Canvas> {
         .ok()
 }
 
-/// The decoded preview on the monitor, or when there is none, [`CANNOT_SHOW`]. Allow lights only
-/// for a picture shown.
+/// Puts the decoded preview on the monitor, or says [`cannot_show`]. Allow lights only for a
+/// picture shown.
 fn show_preview(form: &mut Form, picture: Option<Canvas>) {
     let status = match picture {
         Some(picture) => {
@@ -525,7 +513,6 @@ fn allow_enabled(form: &Form) -> bool {
     )
 }
 
-/// The child's side; the argument after `--permit` names the kind.
 pub fn run_dialog() {
     let kind = std::env::args()
         .skip_while(|a| a != "--permit")
@@ -625,7 +612,6 @@ fn list_h(input: &Input) -> i32 {
     }
 }
 
-/// How far the rows under the prompt move down: the listed lines and the preview.
 fn grown_h(input: &Input) -> i32 {
     list_h(input)
         + if input.preview.is_some() {
@@ -635,12 +621,10 @@ fn grown_h(input: &Input) -> i32 {
         }
 }
 
-/// How far the clipboard check box moves the rows under it down.
 fn clipboard_h(input: &Input) -> i32 {
     if input.offer_clipboard { CHECK_H } else { 0 }
 }
 
-/// How far the prompts check box moves the rows under it down.
 fn prompts_h(input: &Input) -> i32 {
     if input.offer_prompts { PROMPTS_H } else { 0 }
 }
@@ -650,12 +634,9 @@ fn client_size(input: &Input) -> (i32, i32) {
     (CLIENT.0, CLIENT.1 + grown_h(input) + checks)
 }
 
-/// The dialog's controls: who is asking, the listed lines, the preview, what it gets, the
-/// Remember check box when offered, Allow and Deny. Deny is the default button, so Enter never
-/// grants by accident, and Remember starts off. A consent form ([`Form::set_consent`]): a bare
-/// letter presses nothing. A preview starts black beside [`loading`], with Allow greyed until
-/// [`show_preview`] shows the picture. The prompt line fits `text` at `forms`' size
-/// ([`prompt_line`]).
+/// Deny is the default button, so Enter never grants by accident. A consent form
+/// ([`Form::set_consent`]): a bare letter presses nothing. A preview starts black beside
+/// [`loading`], with Allow greyed until [`show_preview`] shows the picture.
 fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> Form {
     let (w, _) = CLIENT;
     let dy = grown_h(input);
@@ -839,7 +820,6 @@ mod tests {
         }
     }
 
-    /// [`build_form`] in the default theme.
     fn built(kind: Kind, input: &Input) -> Form {
         let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
         build_form(kind, input, &text, &Theme::default())
@@ -923,7 +903,6 @@ mod tests {
         }
     }
 
-    /// A Deskflow remote control prompt, Remember offered or not.
     fn deskflow(offer_remember: bool) -> Form {
         let input = Input {
             parent: None,
@@ -1095,7 +1074,6 @@ mod tests {
         }
     }
 
-    /// Two shortcuts to list, as the GlobalShortcuts backend sends them.
     fn two_shortcuts() -> Input {
         Input {
             parent: None,
@@ -1215,8 +1193,6 @@ mod tests {
         );
     }
 
-    /// Every kind's prompt, for an app that sends no name, and note fit the
-    /// text column on one line in each UI face installed.
     #[test]
     fn every_prompt_and_note_fit_the_text_column() {
         use reprisekit::text::TextRenderer;
@@ -1243,9 +1219,6 @@ mod tests {
         }
     }
 
-    /// The Shortcuts prompt drawn with two shortcuts: each listed line
-    /// inked under the prompt, the note under the list, and the buttons
-    /// two rows lower than in a bare prompt.
     #[test]
     fn shortcuts_prompt_pixels() {
         use reprisekit::classic::widgets::BUTTON_H;
@@ -1285,7 +1258,6 @@ mod tests {
         );
     }
 
-    /// A Deskflow remote control prompt offering "Share the clipboard", Remember offered or not.
     fn sharing(offer_remember: bool) -> (Input, Form) {
         let input = Input {
             app: "Deskflow".into(),
@@ -1474,8 +1446,6 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// The remote control prompt with every check box, in each look, at 100% and 200% text and at
-    /// scale 1 and 2.
     #[test]
     fn remote_prompt_with_prompts_pixels() {
         use reprisekit::controls::form;
@@ -1504,7 +1474,6 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// A Wallpaper prompt with a preview, Remember offered.
     fn wallpaper() -> (Input, Form) {
         let input = Input {
             app: "Wallpapers".into(),
@@ -1517,7 +1486,6 @@ mod tests {
         (input, f)
     }
 
-    /// A Usb prompt for two devices, Remember offered or not.
     fn usb(offer_remember: bool) -> Input {
         Input {
             app: "Flasher".into(),
@@ -1530,8 +1498,6 @@ mod tests {
         }
     }
 
-    /// The Usb prompt for two devices, with and without Remember, in each interface at 100% and
-    /// 150% text.
     #[test]
     fn usb_prompt_pixels() {
         use reprisekit::controls::form;
@@ -1628,8 +1594,6 @@ mod tests {
         assert_eq!(allow_answers(f), Answer::Allow { remember: false });
     }
 
-    /// The Wallpaper prompt loading its preview, showing it and unable to show it, in each
-    /// interface at 100% and 150% text.
     #[test]
     fn wallpaper_prompt_pixels() {
         use reprisekit::controls::form;
@@ -1661,7 +1625,6 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// Writes target/permit-wallpaper-<state>.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_wallpaper() {
@@ -1685,7 +1648,6 @@ mod tests {
         }
     }
 
-    /// Writes target/permit-remote-clipboard.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_remote_clipboard() {
@@ -1702,7 +1664,6 @@ mod tests {
         reprisekit::raster::write_preview(&c, "permit-remote-clipboard.png");
     }
 
-    /// Writes target/permit-remote-prompts.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_remote_prompts() {
@@ -1721,7 +1682,6 @@ mod tests {
         reprisekit::raster::write_preview(&c, "permit-remote-prompts.png");
     }
 
-    /// Writes target/permit-shortcuts.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_shortcuts() {

@@ -54,7 +54,8 @@ struct Book {
     asking: Asking,
     /// How many times each app was stopped since the portal started.
     counts: HashMap<String, u64>,
-    /// Where `asking` outlives the portal, a kind, an app id and any grant a line, between tabs; None keeps it in memory.
+    /// Where `asking` outlives the portal: a kind, an app id and any grant a line, between tabs. None
+    /// keeps it in memory.
     file: Option<PathBuf>,
     /// The last save failed; the next Stop or start saves again.
     unsaved: bool,
@@ -101,7 +102,6 @@ impl Stops {
         })))
     }
 
-    /// The person stopped sharing with `app`.
     pub fn stop(&self, app: &str) {
         let mut book = lock(&self.0);
         *book.counts.entry(app.to_string()).or_default() += 1;
@@ -141,7 +141,6 @@ impl Stops {
         }
     }
 
-    /// The grant held for `app`.
     pub fn held(&self, kind: Kind, app: &str) -> Option<String> {
         lock(&self.0).asking.get(&(kind, app.to_string()))?.clone()
     }

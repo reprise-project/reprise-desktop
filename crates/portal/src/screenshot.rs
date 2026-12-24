@@ -1,13 +1,9 @@
-//! `org.freedesktop.impl.portal.Screenshot` version 3: every output at its place in
-//! the layout, the output or window picked in the share dialog for an interactive call or a
-//! Window target, the area dragged in the compositor's region select for an Area target, or the
-//! focused window for an Active Window target, as a PNG returned as a `file://` URI. A pick or a
-//! drag is the consent; the rest ask through the Access prompt unless the frontend's permission
-//! store settled it ([`plan`]). The files are a hand-over to the app, kept in the runtime dir for
-//! `KEEP` up to `MAX_KEPT_BYTES`. Only an interactive call's share dialog waits: the seconds its
-//! Delay box sets after Take, the box starting at `[screenshot] delay` ([`offers_delay`]). A wait
-//! that ends with the desktop locked takes nothing. PickColor opens the compositor's colour picker
-//! and needs no prompt; the click is the consent.
+//! `org.freedesktop.impl.portal.Screenshot` version 3: a PNG returned as a `file://` URI. A pick in
+//! the share dialog or a drag in the region select is the consent; the rest ask through the Access
+//! prompt unless the frontend's permission store settled it ([`plan`]). The files are a hand-over
+//! to the app, kept in the runtime dir for `KEEP` up to `MAX_KEPT_BYTES`. Only an interactive
+//! call's share dialog waits, the seconds of its Delay box ([`offers_delay`]); a wait that ends
+//! with the desktop locked takes nothing. PickColor needs no prompt: the click is the consent.
 
 use crate::stills::{Output, grab, grab_framed};
 use crate::wayland::{Target, Wayland};
@@ -343,7 +339,6 @@ fn offers_delay(plan: &Plan, options: &HashMap<String, Variant<'_>>) -> bool {
     interactive && matches!(plan, Plan::Pick(_))
 }
 
-/// What [`take`] captures.
 #[derive(Debug)]
 enum Shot {
     /// Every output in one picture.
@@ -509,8 +504,7 @@ fn prune(dir: &Path, now: SystemTime, keep: Duration) {
     }
 }
 
-/// Which of `files` (path, last written, bytes) [`prune`] deletes: those older than `keep`, then
-/// the oldest of the rest until their total is at most `cap`.
+/// Which of `files` (path, last written, bytes) [`prune`] deletes.
 fn doomed(
     mut files: Vec<(PathBuf, SystemTime, u64)>,
     now: SystemTime,
@@ -568,7 +562,6 @@ fn at_scale(v: i32, scale: f64) -> i32 {
     (f64::from(v) * scale).round() as i32
 }
 
-/// Each output's layout box and still size.
 fn geometry(outputs: &[Output]) -> Vec<(Rect, (u32, u32))> {
     (outputs.iter())
         .map(|o| (o.layout, (o.still.width, o.still.height)))

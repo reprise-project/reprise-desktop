@@ -226,7 +226,6 @@ impl std::fmt::Display for Failure {
 }
 
 impl Failure {
-    /// The balloon's summary and body; `who` is the app that asked.
     fn balloon(&self, who: &str) -> (String, String) {
         match self {
             Failure::NoProgram => (

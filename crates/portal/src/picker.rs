@@ -1,8 +1,6 @@
-//! The share dialog: a tree of screens and windows, a Remember check box or a
-//! screenshot's Delay box and "Include the window frame" (greyed while a screen is picked), Share
-//! and Cancel (the default, so Enter never shares by accident). Runs as our own child
-//! (`reprise-portal --pick`): `pick` feeds it an `Input` on stdin, reads the chosen index on
-//! stdout, and kills it when the frontend cancels.
+//! The share and screenshot dialog, run as our own child (`reprise-portal --pick`): `pick` feeds it
+//! an `Input` on stdin, reads the chosen index on stdout, and kills it when the frontend cancels.
+//! Cancel is the default button, so Enter never shares by accident.
 
 use crate::dialog::{self, Prompt};
 use crate::wayland::Target;
@@ -57,7 +55,6 @@ const HEADER_ICON: &str = "preferences-desktop-display";
 pub const SCREEN_ICON: &str = "computer";
 const FALLBACK_ICON: &str = "application-x-executable";
 
-/// What the picked screen or window is for, which words the dialog.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Purpose {
     #[default]
@@ -99,7 +96,6 @@ impl Purpose {
     }
 }
 
-/// What the row under the sources offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extra {
     Nothing,
@@ -110,7 +106,6 @@ pub enum Extra {
     Delay(u8),
 }
 
-/// What the dialog's Share or Take chose.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Picked {
     pub target: Target,
@@ -627,7 +622,6 @@ fn selection(rows: &[Row], form: &Form) -> Option<usize> {
     }
 }
 
-/// The row of `rows` selected in `tree`; None on a branch.
 fn picked_row(rows: &[Row], tree: &TreeView) -> Option<usize> {
     let path = tree.selected.as_ref()?;
     let [branch, child] = path[..] else {
@@ -980,8 +974,6 @@ mod tests {
         }
     }
 
-    /// The screenshot dialog with its Delay box and the frame box ticked and greyed on a screen, in
-    /// each interface at scale 1 and 2.
     #[test]
     fn screenshot_picker_pixels() {
         use reprisekit::interface::Interface;
@@ -1055,8 +1047,6 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// The share dialog without Remember and the screenshot dialog with its Delay and frame boxes,
-    /// each in a client its full size at text 100% and 150%, in each interface at scale 1 and 2.
     #[test]
     fn picker_pixels_at_full_size() {
         use reprisekit::interface::Interface;
@@ -1760,9 +1750,6 @@ mod tests {
         repriseapp::Event::Pointer(repriseapp::PointerInput::Scroll { x: 4, y: 4, rows })
     }
 
-    /// A reader's Click or Focus on any node of a scrolled dialog, carried out as the host does:
-    /// a hidden node scrolls in first, then the click lands, or the keyboard moves to the
-    /// control and it shows. Only Share's click shares.
     #[test]
     fn a_readers_click_on_a_hidden_source_scrolls_it_in_and_shares_nothing() {
         use reprisekit::access::{Act, Gesture, Request, Route, gesture};
@@ -1867,7 +1854,6 @@ mod tests {
         }
     }
 
-    /// Bare letters, and Tab then Enter or Space, share nothing in a dialog scrolled at 200%.
     #[test]
     fn no_key_shares_in_a_scrolled_dialog() {
         use reprisekit::interface::Interface;
@@ -1928,7 +1914,6 @@ mod tests {
         }
     }
 
-    /// A long app id at 200% wraps the consent line inside the view, every word of it shown.
     #[test]
     fn a_long_app_name_wraps_the_prompt_inside_the_view() {
         use reprisekit::interface::Interface;
@@ -1989,7 +1974,6 @@ mod tests {
         (r.x + r.width / 2, r.y + r.height / 2)
     }
 
-    /// A left click at `r`'s centre.
     fn click(p: &mut Prompt, ctx: &mut repriseapp::Ctx, r: Rect) {
         let ((x, y), mods, button) = (centre(r), repriseapp::Mods::default(), repriseapp::BTN_LEFT);
         for input in [
@@ -2006,11 +1990,9 @@ mod tests {
         }
     }
 
-    /// At open the consent line shows whole in every look and text size on short clients, and
-    /// the picked source under it, from the first row to the last of a long list. Only on a
-    /// client under 230 px tall, and taller by as much as the scrollbars grew with the text, may
-    /// the row or the line go short, the line at the view's top and the row the tree's first. A click on a picked row that shows (as a reader's Click lands),
-    /// then a reader's Focus on it, leave it picked where it is.
+    /// Only on a client under 230 px tall, and taller by as much as the scrollbars grew with the
+    /// text, may the consent line or the picked row go short: the line is at the view's top then
+    /// and the row the tree's first.
     #[test]
     fn the_dialog_opens_with_the_consent_line_and_then_the_picked_source_in_view() {
         use reprisekit::interface::Interface;

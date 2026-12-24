@@ -64,9 +64,8 @@ pub(crate) struct CaptureSession {
 
 pub struct InputCapture {
     pub sessions: Sessions,
-    /// None when the compositor offered no `reprise_input_v1`. Every
-    /// method then fails rather than pretending to capture anything, as it
-    /// does once the link's connection is lost.
+    /// None when the compositor offered no `reprise_input_v1`: every method then fails, as it does
+    /// once the link's connection is lost.
     pub link: Option<Link>,
     pub frontend: crate::Frontend,
     pub stored: crate::permit::Lookup,
@@ -242,8 +241,7 @@ impl InputCapture {
         };
         let events = capture.events();
         let path: OwnedObjectPath = session_handle.clone().into();
-        // Relay the compositor's events as portal signals for as long as
-        // the session lives; the task dies with the session's data.
+        // The task dies with the session's data.
         let task = zruntime::spawn(relay(conn.clone(), path.clone(), events));
         crate::replace_session(
             &self.sessions,

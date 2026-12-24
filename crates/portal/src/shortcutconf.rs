@@ -109,7 +109,6 @@ pub fn bound_sandboxed(doc: &DocumentMut, app: &str) -> bool {
     list(doc, &SANDBOXED).iter().any(|a| a == app)
 }
 
-/// Note whether the app writing `app`'s entries is `sandboxed`.
 pub fn set_sandboxed(doc: &mut DocumentMut, app: &str, sandboxed: bool) {
     let mut l = list(doc, &SANDBOXED);
     if sandboxed == l.iter().any(|a| a == app) {
@@ -354,10 +353,8 @@ pub fn read() -> DocumentMut {
         .unwrap_or_default()
 }
 
-/// Apply `f` to the config under the shared edit lock and write it back
-/// if it changed (`repriseconf::edit` skips an unchanged write). Err when
-/// the file cannot be read, parsed or written; the file is then left as
-/// it was.
+/// Applies `f` to the config under the shared edit lock. Err when the file cannot be read, parsed
+/// or written; it is then left as it was.
 pub fn update<T>(f: impl FnOnce(&mut DocumentMut) -> T) -> Result<T, String> {
     let mut out = None;
     repriseconf::edit(&repriseconf::config_path(), |text| {

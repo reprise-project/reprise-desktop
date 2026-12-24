@@ -75,8 +75,6 @@ pub struct Me {
     picture: Option<PathBuf>,
 }
 
-/// The Access prompt for `who`: what it asks for, the account as shared, the app's `reason`,
-/// Share and Cancel.
 fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::Input {
     let subtitle = match me.picture {
         Some(_) => tr!("account-prompt-picture", who = who),

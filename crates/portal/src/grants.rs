@@ -331,7 +331,6 @@ impl Grants {
         self.turn(|_| ()).await;
     }
 
-    /// Whether the token of grant `id` a start of `app` brings restores.
     pub(crate) async fn claim(&self, kind: Kind, app: &str, id: &str) -> bool {
         let (app, id) = (app.to_string(), id.to_string());
         (self.turn(move |b| b.claim(kind, &app, &id)).await).is_some_and(|(yes, _)| yes)
@@ -343,7 +342,6 @@ impl Grants {
         (self.turn(move |b| b.stands(kind, &app, &id)).await).is_some_and(|(yes, _)| yes)
     }
 
-    /// See [`Book::keep`].
     pub(crate) async fn keep(
         &self,
         kind: Kind,
@@ -355,8 +353,6 @@ impl Grants {
         (self.turn(move |b| b.keep(kind, &app, &id, persist)).await)?.0
     }
 
-    /// The id of the grant the person gave `app` with Allow and Remember, `prior` where the start
-    /// brought one that stands.
     pub(crate) async fn give(
         &self,
         kind: Kind,
@@ -438,7 +434,6 @@ impl Keeper {
         });
     }
 
-    /// Runs for as long as the connection does.
     pub(crate) async fn run(self, conn: zbus::Connection, sessions: Sessions) {
         let Keeper { mut book, turns } = self;
         let rule = zbus::MatchRule::builder()
@@ -522,7 +517,6 @@ impl Keeper {
     }
 }
 
-/// Every token in the store, of both kinds.
 async fn stored(conn: &zbus::Connection) -> zbus::Result<Vec<(Kind, Entry)>> {
     let mut found = Vec::new();
     for kind in Kind::ALL {
@@ -546,7 +540,6 @@ async fn delete(conn: zbus::Connection, kind: Kind, id: String) {
     }
 }
 
-/// Delete what the store has of the grants `stale`.
 async fn delete_stale(conn: zbus::Connection, stale: Vec<(Kind, String, String)>) {
     let found = match stored(&conn).await {
         Ok(f) => f,
@@ -607,7 +600,6 @@ impl Forget {
         }
     }
 
-    /// Whether `app` shares the screen, or controls the computer, right now.
     fn runs(&self, kind: Kind, app: &str) -> bool {
         (self.sessions.lock().unwrap().values()).any(|s| match (&s.kind, kind) {
             (SessionKind::ScreenCast(c), Kind::Screen) => c.app_id == app && !c.casts.is_empty(),
@@ -652,7 +644,6 @@ pub(crate) mod tests {
     pub(crate) const ID: &str = "0123";
     const APP: &str = "org.example.A";
     const TOKEN: &str = "token";
-    /// What a grant of each kind allows.
     const WHAT: [(Kind, &str); 2] = [
         (Kind::Screen, "output:DP-1"),
         (Kind::Control, "remote-desktop:3"),
@@ -692,7 +683,6 @@ pub(crate) mod tests {
     /// The entry whose Lookup fails.
     const BROKEN: &str = "broken";
 
-    /// xdg-desktop-portal's permission store.
     pub(crate) struct FakeStore(pub(crate) Rows);
 
     #[zbus::interface(name = "org.freedesktop.impl.portal.PermissionStore")]
@@ -784,7 +774,6 @@ pub(crate) mod tests {
             })
         }
 
-        /// The list of a portal that starts now.
         fn start(&self) -> Forget {
             let (grants, keeper) = Grants::kept_in(self.dir.path().join("deep/remembered"));
             let sessions = Sessions::default();

@@ -10,7 +10,6 @@ pub const UNIT: &str = "app-org.reprise.RemoteDesktop.service";
 /// The server reprise-login's hand-overs start; the frontend gives its requests no app id.
 pub const HANDOVER_UNIT: &str = "reprise-rdp-handover.service";
 
-/// What the user manager says of a server's unit.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitFacts {
     pub file_state: String,

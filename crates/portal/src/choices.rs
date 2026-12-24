@@ -36,7 +36,6 @@ const COMBO_PITCH: i32 = COMBO_H + 6;
 const LABEL_GAP: i32 = 6;
 const DROP_ROWS: usize = 8;
 
-/// The choices in a call's `choices` option; a value of another type gives none.
 pub fn parse_choices(v: &Variant<'_>) -> Vec<Choice> {
     let Variant::Array(a) = v else {
         log::warn!("choices: not an array ({})", v.value_signature());
@@ -92,7 +91,6 @@ pub fn parse_choices(v: &Variant<'_>) -> Vec<Choice> {
         .collect()
 }
 
-/// How a row's label reads and where a combo's label sits.
 pub enum Labels {
     /// Plain text, a combo's label before its combo in the row (the Access dialog).
     Inline,
@@ -130,7 +128,6 @@ pub fn choice_rows(
     labelled_rows(choices, origin, (w, room), Labels::Inline, text, px, u)
 }
 
-/// [`choice_rows`] with its labels read as `labels` says.
 pub fn labelled_rows(
     choices: &[Choice],
     (x, y): (i32, i32),
@@ -325,9 +322,6 @@ mod tests {
         assert_eq!(f.item("choice1").unwrap().rect.right(), 195 + 354);
     }
 
-    /// In the file dialog a combo's label sits in the label column ending in one colon, each
-    /// label takes a key the dialog's labels and the rows above leave free, and a combo starts
-    /// with the fields.
     #[test]
     fn a_file_dialog_row_is_keyed_and_its_combo_lines_up_with_the_fields() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -415,7 +409,6 @@ mod tests {
         );
     }
 
-    /// The form cuts the label where the rows used to, and the cut label tips its whole text.
     #[test]
     fn a_cut_combo_label_draws_its_ellipsis_and_tips_its_whole_text() {
         use reprisekit::controls::form;
@@ -450,7 +443,6 @@ mod tests {
         assert_eq!(f.label_tip().as_deref(), Some(words));
     }
 
-    /// The form cuts a check box's label at the room's edge and tips its whole text.
     #[test]
     fn a_cut_check_label_draws_its_ellipsis_and_tips_its_whole_text() {
         use reprisekit::controls::form;
