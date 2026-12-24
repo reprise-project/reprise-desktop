@@ -186,17 +186,16 @@ impl FileDlg {
     pub fn set_dropped_names(&mut self, names: &[String]) -> bool {
         let text = match names {
             [] => return false,
-            [_, _, ..] if self.multi() => names
-                .iter()
-                .map(|n| format!("\"{n}\""))
-                .collect::<Vec<_>>()
-                .join(" "),
+            [_, _, ..] if self.multi() => self.quote_names(names.to_vec()),
             [first, ..] if !first.contains('/') => {
                 self.set_file_name(first);
                 self.focus = Focus::FileName;
                 return true;
             }
-            [first, ..] => first.clone(),
+            [first, ..] => {
+                self.dropped = Some(first.clone());
+                first.clone()
+            }
         };
         self.type_file_name(&text);
         self.focus = Focus::FileName;

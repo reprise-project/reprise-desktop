@@ -86,6 +86,13 @@ pub fn pattern_ext(pattern: &str) -> Option<String> {
     pattern.split(';').find_map(glob_ext)
 }
 
+/// Whether `s`, what follows a typed name's last dot, can be an extension: `7z` can, the end of a
+/// date (`2026.12.24`) or of a sentence (`v1.2 final`) cannot. Spaces at its end count for nothing.
+fn reads_as_ext(s: &str) -> bool {
+    let s = s.trim_end();
+    !s.contains(' ') && s.contains(char::is_alphabetic)
+}
+
 fn glob_ext(glob: &str) -> Option<String> {
     let mut rest = glob.trim().strip_prefix("*.")?;
     let mut ext = String::new();
@@ -569,6 +576,11 @@ pub struct FileDlg {
     given: Option<String>,
     /// The entry's name File name last took from the list, one name likewise.
     picked: Option<String>,
+    /// The path of a file dropped on File name from another folder. While File name reads so it is
+    /// looked up as a path and keeps its extension.
+    dropped: Option<String>,
+    /// File name's text for several files and their names ([`FileDlg::quote_names`]).
+    quoted: Option<(String, Vec<String>)>,
     /// The pattern typed into File name that filters the view in place
     /// of Files of type, until another type is picked.
     wildcard: Option<String>,
@@ -745,7 +757,9 @@ impl FileDlg {
                 ..Default::default()
             },
             given: None,
+            dropped: None,
             picked: None,
+            quoted: None,
             filename: TextEdit::new("", false),
             complete: PathComplete::new(Scope::Relative),
             filetype,
@@ -1165,13 +1179,6 @@ impl FileDlg {
         self.fields.multiple && self.fields.mode == DlgMode::Open
     }
 
-    fn selected_files(&self) -> usize {
-        let picked = self.shell.selection.set.iter();
-        (picked.filter_map(|&i| self.shell.entries.get(i)))
-            .filter(|e| !e.is_dir)
-            .count()
-    }
-
     /// Puts the selection in the File name field: several files quoted
     /// (from the focused entry, wrapping), one file by name, a lone folder
     /// by name outside Save, anything else the typed text.
@@ -1196,20 +1203,36 @@ impl FileDlg {
         if one.is_some() {
             self.picked.clone_from(&one);
         }
+        self.quoted = None;
         let text = if self.multi() && files.len() >= 2 {
-            let quoted: Vec<String> = files.iter().map(|n| format!("\"{n}\"")).collect();
-            quoted.join(" ")
+            let names = files.iter().map(|n| n.to_string()).collect();
+            self.quote_names(names)
         } else {
             one.unwrap_or_else(|| self.typed.clone())
         };
         self.filename.set_selected(text);
     }
 
+    /// `names` each in quotes, as File name shows several: [`FileDlg::names`] gives them back
+    /// while it reads so, for a name may hold a quote.
+    fn quote_names(&mut self, names: Vec<String>) -> String {
+        let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+        let text = quoted.join(" ");
+        self.quoted = Some((text.clone(), names));
+        text
+    }
+
+    /// The names of [`FileDlg::quote_names`] while File name still shows them.
+    fn quoted_names(&self) -> Option<&[String]> {
+        let (text, names) = self.quoted.as_ref()?;
+        (text == self.filename.text()).then_some(names.as_slice())
+    }
+
     /// Whether File name reads as one file name and not as typed text: the host gave it, Files of
     /// type renamed it, or it names an entry of the list. Quotes, `*` and a leading `~` or `\\`
-    /// in it are the name's own. With several files selected it is always their names.
+    /// in it are the name's own. The quoted names of several files are never one.
     fn reads_as_one(&self) -> bool {
-        if self.multi() && self.selected_files() >= 2 {
+        if self.quoted_names().is_some() {
             return false;
         }
         let text = self.filename.text();
@@ -1219,6 +1242,9 @@ impl FileDlg {
 
     /// The names in File name.
     fn names(&self) -> Vec<String> {
+        if let Some(names) = self.quoted_names() {
+            return names.to_vec();
+        }
         match self.reads_as_one() {
             true => vec![self.filename.text().to_string()],
             false => split_names(self.filename.text()),
@@ -1667,12 +1693,14 @@ impl FileDlg {
     /// The picked Files of type row's pattern ([`FileDlg::set_type_patterns`], else its label's
     /// `type_pattern`), owned so a host's keep can hold it while it lists into the dialog.
     pub fn picked_pattern(&self) -> Option<String> {
-        let i = self.filetype.selected;
-        if let Some(p) = self.type_patterns.get(i) {
-            return (!p.is_empty()).then(|| p.clone());
+        self.row_pattern(self.filetype.selected).map(str::to_string)
+    }
+
+    fn row_pattern(&self, i: usize) -> Option<&str> {
+        match self.type_patterns.get(i) {
+            Some(p) => Some(p.as_str()).filter(|p| !p.is_empty()),
+            None => type_pattern(self.fields.filters.get(i)?),
         }
-        let label = self.fields.filters.get(i)?;
-        type_pattern(label).map(str::to_string)
     }
 
     /// Each Files of type row's `;`-separated globs, for rows whose labels name none (a portal
@@ -1699,6 +1727,7 @@ impl FileDlg {
     pub fn set_file_name(&mut self, name: &str) {
         let name = name.rsplit('/').next().unwrap_or(name);
         self.given = Some(name.to_string());
+        self.quoted = None;
         self.type_file_name(name);
     }
 
@@ -1744,8 +1773,8 @@ impl FileDlg {
     /// The first Files of type row naming `name`'s extension: one of its `*.ext` globs keeps
     /// it. `*.*` names none.
     fn row_naming(&self, name: &str) -> Option<usize> {
-        self.fields.filters.iter().position(|label| {
-            type_pattern(label).is_some_and(|p| {
+        (0..self.fields.filters.len()).position(|i| {
+            self.row_pattern(i).is_some_and(|p| {
                 p.split(';')
                     .filter(|g| pattern_ext(g).is_some())
                     .any(|g| pattern_keeps(g, name))
@@ -1754,10 +1783,13 @@ impl FileDlg {
     }
 
     /// Save: a File name with an extension that a Files of type row names moves the pick there,
-    /// unless the picked row keeps the name already. A pattern (`*.png`) moves nothing.
+    /// unless the picked row keeps the name already, or is a host's without globs: whether it
+    /// keeps the name is not known here. A pattern (`*.png`) moves nothing.
     pub(super) fn type_follows_name(&mut self) {
         let name = self.filename.text().trim().to_string();
-        if self.name_quoted() || self.is_pattern(&name) {
+        let no_globs =
+            (self.type_patterns.get(self.filetype.selected)).is_some_and(|p| p.is_empty());
+        if no_globs || self.name_quoted() || self.is_pattern(&name) {
             return;
         }
         let kept = (self.picked_pattern()).is_some_and(|p| pattern_keeps(&p, &name));
@@ -1808,12 +1840,23 @@ impl FileDlg {
 
     /// The path Save writes for `picked`, the file a typed name resolved to: with the picked
     /// type's extension ([`pattern_ext`]) added when the name has none and File name is not
-    /// quoted.
+    /// quoted. In a typed name what follows the last dot is an extension only when it reads as
+    /// one ([`reads_as_ext`]) or the picked type keeps the name; a name the host gave, the list
+    /// holds or a drop brought keeps what it has.
     pub fn with_type_ext(&self, picked: std::path::PathBuf) -> std::path::PathBuf {
         let pattern = self.picked_pattern();
         let ext = pattern.as_deref().and_then(pattern_ext);
+        let name = (picked.file_name().and_then(|n| n.to_str())).map(str::trim_end);
+        let known = self.reads_as_one() || self.dropped.as_deref() == Some(self.filename.text());
+        let kept = (pattern.as_deref().zip(name)).is_some_and(|(p, n)| pattern_keeps(p, n));
+        let has = picked
+            .extension()
+            .is_some_and(|e| known || kept || e.to_str().is_none_or(reads_as_ext));
         match ext {
-            Some(ext) if picked.extension().is_none() && !self.name_quoted() => {
+            Some(ext) if !has && !self.name_quoted() => {
+                if let Some(name) = name.filter(|n| n.ends_with('.')) {
+                    return picked.with_file_name(format!("{name}{ext}"));
+                }
                 let mut s = picked.into_os_string();
                 s.push(".");
                 s.push(ext);
