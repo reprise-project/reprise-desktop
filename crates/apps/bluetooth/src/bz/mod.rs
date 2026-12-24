@@ -28,6 +28,26 @@ pub struct Snapshot {
     pub airplane: Option<reprisebus::airplane::Mode>,
     /// BlueZ is not installed: `org.bluez` has no owner and no service file.
     pub no_bluez: bool,
+    /// Accepted files on their way, which the app keeps here: a read of BlueZ has none.
+    pub receiving: Vec<Transfer>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Transfer {
+    /// obexd's object path.
+    pub path: String,
+    /// The name the device gave it.
+    pub name: String,
+    /// Bytes; the device may leave `size` out.
+    pub size: Option<u64>,
+    pub got: u64,
+}
+
+impl Transfer {
+    pub fn percent(&self) -> Option<u64> {
+        let size = u128::from(self.size.filter(|s| *s > 0)?);
+        Some((u128::from(self.got) * 100 / size).min(100) as u64)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -421,8 +441,15 @@ pub enum Cmd {
         adapter: String,
         device: String,
     },
-    /// Take files from paired devices (register the OBEX agent), or stop.
-    Receive(bool),
+    /// Take files from paired devices, or stop. A box tells a refusal only when a person `asked`.
+    Receive {
+        on: bool,
+        asked: bool,
+    },
+    /// Answered by [`BzMsg::Obex`].
+    FindObex,
+    /// Ends this accepted transfer.
+    StopReceiving(String),
     Airplane(bool),
     Quit,
 }
@@ -435,7 +462,7 @@ pub enum BzMsg {
         snapshot: Snapshot,
         answered: u64,
     },
-    /// `cmd`, one run in turn (not `Pair`, `Connect`, `Receive` or `Airplane`), finished as the
+    /// `cmd`, one run in turn (not `Pair`, `Connect` or `Airplane`, nor obexd's), finished as the
     /// `answer`th; a failure posts its `Failed` first.
     Ran {
         cmd: Cmd,
@@ -464,6 +491,12 @@ pub enum BzMsg {
     AgentCancel,
     /// Whether obexd is installed.
     Obex(bool),
+    /// Why obexd takes no files for Reprise although it was asked to.
+    ReceiveRefused(Option<String>),
+    /// Every accepted file on its way, whenever one starts, moves on or ends.
+    Receiving(Vec<Transfer>),
+    /// Accepted files an earlier run left in obexd's folder, removed now.
+    LeftBehind(usize),
     Offer(Offer),
     /// The offer for this transfer was answered without the user or given up on.
     OfferGone(String),
@@ -546,11 +579,13 @@ pub fn failure_title(cmd: &Cmd) -> String {
         Cmd::SetTrusted { .. } | Cmd::SetAlias { .. } => tr!("failure-change"),
         Cmd::Airplane(true) => tr!("failure-airplane-on"),
         Cmd::Airplane(false) => tr!("failure-airplane-off"),
+        Cmd::Receive { .. } => tr!("failure-receive"),
+        Cmd::StopReceiving(_) => tr!("failure-stop-receiving"),
         Cmd::StopDiscovery(_)
         | Cmd::Pair(_)
         | Cmd::CancelPair(_)
         | Cmd::EndLink(_)
-        | Cmd::Receive(_)
+        | Cmd::FindObex
         | Cmd::Quit => {
             tr!("failure-other")
         }

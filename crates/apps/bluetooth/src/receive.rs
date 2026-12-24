@@ -112,6 +112,11 @@ fn as_new_file(path: &Path) -> io::Result<()> {
     ))
 }
 
+/// [`safe_name`], cut to fit a line.
+pub fn shown_offered(name: &str) -> String {
+    shown(&safe_name(name))
+}
+
 fn shown(name: &str) -> String {
     if name.chars().count() <= SHOWN_MAX {
         return name.to_string();
@@ -124,7 +129,7 @@ pub fn prompt(o: &Offer) -> String {
     let mut lines = vec![
         tr!("offer-sender", sender = o.sender.as_str()),
         String::new(),
-        tr!("offer-file", name = shown(&safe_name(&o.name))),
+        tr!("offer-file", name = shown_offered(&o.name)),
     ];
     if let Some(size) = o.size {
         lines.push(tr!(
@@ -179,7 +184,7 @@ pub fn not_received(name: &str, sender: &str) -> (String, String) {
         tr!("not-received-summary"),
         tr!(
             "not-received-body",
-            name = shown(&safe_name(name)),
+            name = shown_offered(name),
             sender = sender
         ),
     )

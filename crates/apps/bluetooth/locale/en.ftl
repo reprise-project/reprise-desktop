@@ -62,8 +62,14 @@ options-receive-note-on =
     You are asked before each file, and accepted files
     are saved in your Downloads folder.
 options-receive-note-missing =
-    Receiving files needs BlueZ's OBEX service (obexd),
-    which is not installed.
+    Receiving files needs BlueZ's OBEX service (obexd).
+    Install the package { $package } to use it.
+# Why no files arrive although the box above is ticked.
+options-receive-note-refused =
+    No files arrive now.
+    { $why }
+receive-other-program = Another program already receives files over Bluetooth.
+receive-no-answer = The file transfer service (obexd) does not answer.
 
 ## The Properties sheet
 props-tab-general = General
@@ -139,6 +145,11 @@ received-open = Open
 received-show-in-folder = Show in Folder
 not-received-summary = File not received
 not-received-body = { $name } from { $sender } was not received.
+# Reprise ended while these were on their way, though the sender may show them as sent.
+left-behind-body = { $count ->
+    [one] A file sent over Bluetooth was not saved when Reprise last ended. Send it again.
+   *[other] { NUMBER($count, useGrouping: "false") } files sent over Bluetooth were not saved when Reprise last ended. Send them again.
+}
 
 ## Battery warning balloon
 battery-low-summary = Low Bluetooth battery
@@ -151,6 +162,10 @@ tray-add = A&dd a Bluetooth Device
 tray-turn-off = &Turn Bluetooth Off
 tray-turn-on = &Turn Bluetooth On
 tray-exit = E&xit
+# A file on its way, as a menu row and a line of the tooltip.
+tray-receiving = Receiving { $name }, { NUMBER($percent, useGrouping: "false") }%
+tray-receiving-unsized = Receiving { $name }
+tray-stop-receiving = Sto&p receiving
 tray-no-adapter = No Bluetooth adapter
 tray-off = Bluetooth is off
 tray-connected =
@@ -171,6 +186,8 @@ failure-remove = Could not remove the device
 failure-change = Could not change the device
 failure-airplane-on = Could not turn airplane mode on
 failure-airplane-off = Could not turn airplane mode off
+failure-receive = Could not turn on receiving files
+failure-stop-receiving = Could not stop the file
 failure-other = Bluetooth
 
 ## BlueZ errors in plain words

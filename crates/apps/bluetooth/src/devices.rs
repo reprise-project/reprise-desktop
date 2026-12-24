@@ -71,6 +71,8 @@ pub struct Devices {
     adapter: bool,
     no_bluez: bool,
     obex: bool,
+    /// Why no files arrive although Receive files is on.
+    refused: Option<String>,
     /// How much height the list gave up for a client cut short, at 100% ([`Devices::fit_list`]).
     given: i32,
 }
@@ -200,6 +202,7 @@ impl Devices {
             adapter: false,
             no_bluez: false,
             obex: false,
+            refused: None,
             given: 0,
         };
         d.write();
@@ -208,10 +211,22 @@ impl Devices {
 
     pub fn set_obex(&mut self, present: bool) {
         self.obex = present;
-        let note = if present {
-            tr!("options-receive-note-on")
-        } else {
-            tr!("options-receive-note-missing")
+        self.write_receive_note();
+    }
+
+    pub fn set_refused(&mut self, why: Option<String>) {
+        self.refused = why;
+        self.write_receive_note();
+    }
+
+    fn write_receive_note(&mut self) {
+        let note = match &self.refused {
+            _ if !self.obex => {
+                let package = reprisefs::sysinfo::family().pick("bluez-obex", "bluez-obexd");
+                tr!("options-receive-note-missing", package = package)
+            }
+            Some(why) => tr!("options-receive-note-refused", why = why.as_str()),
+            None => tr!("options-receive-note-on"),
         };
         let lines = note.lines().map(String::from).collect::<Vec<_>>();
         self.sheet.pages[TAB_OPTIONS].set_lines(RECEIVE_NOTE, &lines);
@@ -882,6 +897,11 @@ mod tests {
                 receive: false,
             })
         );
+        d.set_refused(Some("Taken.".into()));
+        assert!(matches!(
+            &page(&d).item(RECEIVE_NOTE).unwrap().control,
+            Control::Lines(l) if l[1] == "Taken."
+        ));
         d.set_obex(false);
         assert!(!live(&d));
         assert!(
