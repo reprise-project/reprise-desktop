@@ -828,14 +828,11 @@ fn delete_asks_then_sends_the_picture_to_the_recycle_bin_and_shows_the_next() {
     for n in ["a.bmp", "b.bmp"] {
         std::fs::write(pics.join(n), bmp(4, 4)).unwrap();
     }
-    let trash = root.path().join("Trash");
-    reprisefs::trash::set_home_trash(Some(trash.clone()));
-    reprisefs::trash::set_mount_table(Some("/dev/null".into()));
-    reprisefs::configfile::set_path(Some(root.path().join("config.toml")));
+    let _bin = reprisefs::trash::TempBin::at(root.path());
     let mut v = opened(pics.join("a.bmp"));
     let mut ctx = test_ctx();
     press(&mut v, keysym::DELETE, &mut ctx);
-    let (b, (path, erase)) = v.delete.up().expect("the prompt is up");
+    let (b, (path, erase, _)) = v.delete.up().expect("the prompt is up");
     assert_eq!(
         (path.as_path(), *erase),
         (pics.join("a.bmp").as_path(), false)
@@ -848,14 +845,41 @@ fn delete_asks_then_sends_the_picture_to_the_recycle_bin_and_shows_the_next() {
     assert_eq!(b.fields.default, 0, "Enter is Yes");
     let win = v.delete.win().expect("its window");
     v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
-    reprisefs::trash::set_home_trash(None);
-    reprisefs::trash::set_mount_table(None);
-    reprisefs::configfile::set_path(None);
     assert!(v.delete.is_empty());
     assert!(!pics.join("a.bmp").exists());
-    assert!(trash.join("files/a.bmp").exists());
+    assert!(root.path().join("Trash/files/a.bmp").exists());
     assert_eq!((name(&v), v.folder.pictures.len()), ("b.bmp".into(), 1));
     assert!(v.picture.is_some());
+}
+
+#[test]
+fn shift_delete_erases_the_file_it_asked_about_and_no_other_under_its_name() {
+    let root = tempfile::tempdir().unwrap();
+    let _bin = reprisefs::trash::TempBin::at(root.path());
+    let at = |name: &str| root.path().join(name);
+    let mut ctx = test_ctx();
+    for (swapped, said) in [
+        (false, None),
+        (
+            true,
+            Some("Cannot delete a.bmp: The file changed since you were asked."),
+        ),
+    ] {
+        std::fs::write(at("a.bmp"), bmp(4, 4)).unwrap();
+        let mut v = opened(at("a.bmp"));
+        let erase = key(keysym::DELETE, held(false, true, false));
+        v.event(MAIN, erase, &mut ctx);
+        let win = v.delete.win().expect("it asks");
+        if swapped {
+            std::fs::write(at("new.bmp"), bmp(4, 4)).unwrap();
+            std::fs::rename(at("new.bmp"), at("a.bmp")).unwrap();
+        }
+        v.event(win, key(keysym::TAB, Mods::default()), &mut ctx);
+        v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
+        assert!(v.delete.is_empty(), "answered");
+        assert_eq!(at("a.bmp").exists(), swapped);
+        assert_eq!(v.error.shown().map(|b| b.fields.text.as_str()), said);
+    }
 }
 
 #[test]
@@ -870,7 +894,7 @@ fn delete_of_someone_elses_picture_says_whose_it_is() {
     };
     let fate = reprisefs::bincap::Fate::Recycle;
     let mode = reprisefs::bincap::delete_mode(others.ask(), &[fate], false);
-    v.fated(path, mode, &others);
+    v.fated(path, mode, &others, None);
     let (b, _) = v.delete.up().expect("it asks with the confirmation off");
     assert_eq!(
         b.fields.text,
@@ -4060,7 +4084,7 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
     std::fs::write(root.path().join("a.bmp"), bmp(4, 4)).unwrap();
     let config = root.path().join("config.toml");
     std::fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
-    reprisefs::configfile::set_path(Some(config));
+    let _bin = reprisefs::trash::TempBin::at(root.path());
     let mut v = opened(root.path().join("a.bmp"));
     let mut ctx = test_ctx();
     for sym in [keysym::DELETE, keysym::KP_DELETE] {
@@ -4082,8 +4106,7 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
         key(keysym::DELETE, held(false, true, false)),
         &mut ctx,
     );
-    let erase = v.delete.up().map(|(_, (_, erase))| *erase);
-    reprisefs::configfile::set_path(None);
+    let erase = v.delete.up().map(|(_, (_, erase, _))| *erase);
     assert_eq!(erase, Some(true), "Shift+Delete asks to delete for good");
     assert!(root.path().join("a.bmp").exists());
 }

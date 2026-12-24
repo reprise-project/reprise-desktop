@@ -201,6 +201,8 @@ file-changed = { $name } changed after it was opened, so it was not turned. It n
 # Save As's error when the picture's file changed after it opened and no longer decodes.
 changed-unreadable = { $name } changed after it was opened and can no longer be read.
 no-recycle-bin = Cannot find the Recycle Bin.
+# Why a file was not deleted for good, after "Cannot delete { $name }:": another one has its name now.
+changed-since-asked = The file changed since you were asked.
 # Set as Desktop Background on two or more screens; "this screen" is the one the viewer's window is on.
 background-which-screens = Do you want this picture as the background of every screen, or only of this screen?
 background-all-screens = &All Screens

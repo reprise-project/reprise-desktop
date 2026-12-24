@@ -142,8 +142,9 @@ struct Viewer {
     wheel_rows: RowCarry,
     alt_arm: AltArm,
     clicks: DoubleClick<()>,
-    /// The delete prompt, with the file it asks about and whether Yes erases it.
-    delete: Asks<(PathBuf, bool)>,
+    /// The delete prompt, with the file it asks about, whether Yes erases it and [`Msg::Fate`]'s
+    /// stamp.
+    delete: Asks<(PathBuf, bool, Option<load::Stamp>)>,
     error: NoticeBox,
     open: Option<FileDlg>,
     saveas: Option<save::SaveAs>,
@@ -548,7 +549,12 @@ impl Viewer {
                 }
                 self.rendered = Some((key, canvas));
             }
-            Msg::Fate { path, mode, others } => return self.fated(path, mode, &others),
+            Msg::Fate {
+                path,
+                mode,
+                others,
+                stamp,
+            } => return self.fated(path, mode, &others, stamp),
             Msg::Deleted { path, result } => self.deleted(&path, result),
             Msg::Due => self.due(),
         }

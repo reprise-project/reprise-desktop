@@ -95,12 +95,19 @@ impl Folder {
         std::mem::replace(&mut self.at, to) != to
     }
 
-    /// The next picture shows, or the one before when it was the last.
-    pub fn remove_current(&mut self) {
-        if self.at < self.pictures.len() {
-            self.pictures.remove(self.at);
+    /// True when `path` was the current picture: the next one is current then, or the one before
+    /// when it was the last.
+    pub fn remove(&mut self, path: &Path) -> bool {
+        let Some(i) = self.pictures.iter().position(|p| p == path) else {
+            return false;
+        };
+        self.pictures.remove(i);
+        if i != self.at {
+            self.at -= usize::from(i < self.at);
+            return false;
         }
-        self.at = self.at.min(self.pictures.len().saturating_sub(1));
+        self.at = i.min(self.pictures.len().saturating_sub(1));
+        true
     }
 
     /// "3 of 12".
@@ -353,16 +360,24 @@ mod tests {
     }
 
     #[test]
-    fn removing_the_last_picture_shows_the_one_before() {
-        let mut f = Folder {
-            pictures: paths(&["a", "b", "c"]),
-            at: 1,
-        };
-        f.remove_current();
-        assert_eq!((f.current(), f.at), (Some(paths(&["c"])[0].as_path()), 1));
-        f.remove_current();
-        assert_eq!(f.current(), Some(paths(&["a"])[0].as_path()));
-        f.remove_current();
-        assert_eq!(f.current(), None);
+    fn removing_a_picture_moves_off_it_and_off_no_other() {
+        for (at, removed, moved, current) in [
+            (1, "a", false, "b"),
+            (1, "b", true, "c"),
+            (1, "c", false, "b"),
+            (2, "c", true, "b"),
+            (1, "x", false, "b"),
+        ] {
+            let mut f = Folder {
+                pictures: paths(&["a", "b", "c"]),
+                at,
+            };
+            assert_eq!(f.remove(&paths(&[removed])[0]), moved);
+            let current = &paths(&[current])[0];
+            assert_eq!(f.current(), Some(current.as_path()), "{at} less {removed}");
+        }
+        let mut one = Folder::of(PathBuf::from("/home/u/a.png"));
+        assert!(one.remove(Path::new("/home/u/a.png")));
+        assert_eq!(one.current(), None);
     }
 }
