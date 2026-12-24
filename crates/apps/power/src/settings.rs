@@ -127,6 +127,35 @@ pub fn read(text: &str) -> Result<(Settings, Commands), String> {
     Ok((settings(&doc), commands(&doc)))
 }
 
+/// What a file that does not parse still says, without the lines the parser stops at. A critical
+/// action that got lost with them is `nothing`: no computer turns off on a guess.
+pub fn read_in_part(text: &str) -> (Settings, Commands) {
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut doc = DocumentMut::new();
+    for _ in 0..20 {
+        let left = lines.concat();
+        let at = match left.parse::<DocumentMut>() {
+            Ok(d) => {
+                doc = d;
+                break;
+            }
+            Err(e) => e.span().map_or(0, |s| s.start).min(left.len()),
+        };
+        let mut ends = lines.iter().scan(0, |end, l| {
+            *end += l.len();
+            Some(*end)
+        });
+        let broken = ends.position(|end| at < end);
+        lines.remove(broken.unwrap_or(lines.len() - 1));
+    }
+    let mut s = settings(&doc);
+    let named = |l: &str| !l.trim_start().starts_with('#') && l.contains("critical_action");
+    if get(&doc, &k("power", "critical_action")).is_none() && text.lines().any(named) {
+        s.critical_action = "nothing".into();
+    }
+    (s, commands(&doc))
+}
+
 fn parse(text: &str) -> Result<DocumentMut, String> {
     text.parse::<DocumentMut>()
         .map_err(|e| e.message().to_string())
@@ -306,6 +335,29 @@ mod tests {
         assert_eq!(critical_action("turnoff", ask), "turnoff");
         assert_eq!(critical_action("nothing", ask), "nothing");
         assert_eq!(*asked.borrow(), ["CanSuspend", "CanHibernate"]);
+    }
+
+    #[test]
+    fn a_broken_file_still_says_what_its_whole_lines_say() {
+        let kept = "[power]\ncritical_action = \"standby\"\nstandby = \"nap\"\n";
+        for (text, action) in [
+            (format!("[input]\nrepeat_rate = = 3\n{kept}"), "standby"),
+            (format!("{kept}[idle\nsuspend_after = 5\n"), "standby"),
+            (format!("{kept}battery_low = \"2"), "standby"),
+            (format!("{kept}critical_action = \"turnoff\"\n"), "standby"),
+            ("[power]\ncritical_action = \"stan\n".into(), "nothing"),
+            ("[power\ncritical_action = \"standby\"\n".into(), "nothing"),
+            ("= \n".repeat(30) + kept, "nothing"),
+            (
+                "[power\n# critical_action = \"nothing\"\n".into(),
+                "hibernate",
+            ),
+        ] {
+            assert!(read(&text).is_err(), "{text}");
+            assert_eq!(read_in_part(&text).0.critical_action, action, "{text}");
+        }
+        let (_, c) = read_in_part(&format!("= \n{kept}"));
+        assert_eq!(c.standby, "nap");
     }
 
     #[test]
