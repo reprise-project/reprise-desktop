@@ -34,6 +34,12 @@ impl State {
         if let Some((i, _)) = at {
             self.stir_dialog_pulse(i);
         }
+        self.dialog_light(at);
+        self.arm_dialog_tip();
+    }
+
+    /// [`State::dialog_hover`] for a pointer that rests: no label tip comes up.
+    pub fn dialog_light(&mut self, at: Option<(usize, Option<DialogHit>)>) {
         let styled = self.config.theme.look.lights_pointer();
         let pos = self.pointer_location();
         for i in 0..self.dialogs.views.len() {
@@ -49,7 +55,6 @@ impl State {
                 self.redraw_dialog(i);
             }
         }
-        self.arm_dialog_tip();
     }
 
     /// Starts counting blinks for the top dialog's label tip once the pointer rests on a label.

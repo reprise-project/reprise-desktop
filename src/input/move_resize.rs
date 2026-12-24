@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use smithay::backend::input::InputTime;
 use smithay::utils::{Logical, Point};
 
@@ -251,6 +253,15 @@ impl State {
 
     pub fn end_interaction(&mut self) {
         self.settle_moves();
+        let what = match self.interaction {
+            _ if self.app_input() => None,
+            Interaction::Move { window, .. } | Interaction::Resize { window, .. } => {
+                self.window_lies(window)
+            }
+            Interaction::DialogMove { index, .. } => self.dialog_lies(index),
+            _ => None,
+        };
+        self.pointers.let_go = what.map(|w| (w, Instant::now()));
         if let Interaction::Move { window, .. } = self.interaction
             && self.finish_tab_drop(window)
         {

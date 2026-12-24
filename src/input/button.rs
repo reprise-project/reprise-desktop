@@ -54,6 +54,7 @@ impl State {
             return;
         }
         self.settle_pointer();
+        self.look_under_pointer();
         // Every press ends the last.
         if state == ButtonState::Pressed {
             self.last_press.end();

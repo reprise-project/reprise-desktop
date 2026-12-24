@@ -31,7 +31,16 @@ use smithay::{
 use crate::{
     compositor::State,
     config::{self, Config, PointerConfig},
+    promptnotice::At,
+    raster::Rect,
 };
+
+/// The window or box under the pointer and its frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Under {
+    pub what: At,
+    pub frame: Rect,
+}
 
 pub struct Pointers {
     devices: Vec<Device>,
@@ -43,6 +52,15 @@ pub struct Pointers {
     /// Where a lock Smithay released on a pointer leave puts the pointer.
     pub released_at: Option<Point<f64, Logical>>,
     pub hovered_at: Option<std::time::Instant>,
+    /// `Scene::changes` as of the last look under the pointer; None makes the next turn look.
+    pub looked_at: Option<u64>,
+    /// That look found the pointer held or hidden, so nothing heard of it yet.
+    pub unheard: bool,
+    pub under: Option<Under>,
+    /// What came or moved under the pointer while it rested, and when.
+    pub slid: Option<(At, std::time::Instant)>,
+    /// What the person moved or sized last, as it lay when they let it go, and when.
+    pub let_go: Option<(Under, std::time::Instant)>,
     pub owed: Option<smithay::backend::input::InputTime>,
     pub settle_timer: Option<RegistrationToken>,
     pub swipe: Option<KeptSwipe>,
@@ -82,6 +100,11 @@ impl Pointers {
             constrained_origin: (None, Point::default()),
             released_at: None,
             hovered_at: None,
+            looked_at: None,
+            unheard: false,
+            under: None,
+            slid: None,
+            let_go: None,
             owed: None,
             settle_timer: None,
             swipe: None,

@@ -11,12 +11,16 @@ use smithay::{
 };
 
 use reprisekit::classic::frame::{Edges, FrameHit};
+use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::fluid::Source;
 
 use crate::{
     compositor::{Host, SceneOwner, State},
+    pointers::Under,
     popups::Popup,
+    promptnotice::At,
     taskbar::TaskbarHit,
+    window::WindowId,
 };
 
 use super::{Hit, Interaction};
@@ -59,12 +63,21 @@ impl State {
             crate::console::pointer::to(self, pos);
             return;
         }
+        self.look_under_pointer();
+        let changes = self.scene.changes();
         let from = self.pointer_location();
         let pos = self.clamp_to_layout(pos);
         let hit = match self.motion_only(pos, time) {
             Some(hit) => Some(hit),
             None => self.repoint_hit(pos, time),
         };
+        if let Some(hit) = &hit
+            && self.buttons_down == 0
+        {
+            self.note_under(hit, false);
+            self.pointers.looked_at = Some(changes);
+            self.pointers.unheard = false;
+        }
         self.water_pointer(from, pos, hit.as_ref());
         crate::capture::pointer_moved(self);
         self.hot_corner_motion(pos.x, pos.y);
@@ -79,12 +92,7 @@ impl State {
             return None;
         }
         let hit = self.scene_hit(pos);
-        let focus = match &hit {
-            Hit::Surface {
-                surface, origin, ..
-            } => Some((surface.clone(), *origin)),
-            _ => None,
-        };
+        let focus = hit.client();
         if !self.focus_holds(focus.as_ref().map(|f| &f.0)) {
             return None;
         }
@@ -150,6 +158,147 @@ impl State {
         }
         if let Some(time) = self.pointers.owed.take() {
             self.repoint(self.pointer_location(), time);
+        }
+    }
+
+    /// Nothing but the scene decides what the pointer is over. A client menu's grab lets it into
+    /// that client's surfaces.
+    fn pointer_rests(&self) -> bool {
+        let grabbed = (self.seat.get_pointer())
+            .is_none_or(|p| p.is_grabbed() && crate::popupgrab::holding(&p).is_none());
+        !grabbed
+            && self.shell_leaves_pointer()
+            && self.host != Host::Greeter
+            && self.pointers.constrained.is_none()
+            && !self.inputproto.captured()
+            && self.cursor != CursorImageStatus::Hidden
+            && !self.devices.touch.any_down()
+            && !self.devices.tablet.holds_pointer()
+    }
+
+    /// Once a turn, and before input acts: what a changed scene brought under a resting pointer
+    /// hears it come. No motion of the person's, so nothing opens, no tip shows and `slid` is set.
+    pub(crate) fn look_under_pointer(&mut self) {
+        let changes = self.scene.changes();
+        let looked = self.pointers.looked_at == Some(changes);
+        // What a held button drags changes the scene all the time: the look waits for its release.
+        if self.buttons_down > 0 || looked && !self.pointers.unheard {
+            return;
+        }
+        let rests = self.pointer_rests();
+        if looked && !rests {
+            return;
+        }
+        self.pointers.looked_at = Some(changes);
+        let pos = self.pointer_location();
+        let hit = self.scene_hit(pos);
+        let unheard = std::mem::replace(&mut self.pointers.unheard, !rests);
+        let other = self.note_under(&hit, true) || unheard;
+        if !rests {
+            return;
+        }
+        if other {
+            crate::tooltip::hide(self);
+            self.light(&hit);
+        }
+        let focus = hit.client();
+        if other || focus != self.pointers.focus || !self.focus_holds(focus.as_ref().map(|f| &f.0))
+        {
+            self.point_at(&hit, pos, InputTime::now());
+        }
+    }
+
+    pub(super) fn window_lies(&self, w: WindowId) -> Option<Under> {
+        self.win(w).map(|x| Under {
+            what: At::Window(w),
+            frame: x.frame_rect(),
+        })
+    }
+
+    pub(super) fn dialog_lies(&self, index: usize) -> Option<Under> {
+        self.dialogs.views.get(index).map(|v| Under {
+            what: At::Dialog(v.id),
+            frame: v.rect(),
+        })
+    }
+
+    /// Whether another window or box than before is under the pointer, or it lies elsewhere.
+    fn note_under(&mut self, hit: &Hit, slid: bool) -> bool {
+        let under = match *hit {
+            Hit::Surface {
+                window: Some(w), ..
+            }
+            | Hit::Frame { window: w, .. } => self.window_lies(w),
+            Hit::Dialog { index, .. } => self.dialog_lies(index),
+            _ => None,
+        };
+        if self.pointers.under == under {
+            return false;
+        }
+        let before = std::mem::replace(&mut self.pointers.under, under);
+        // The frame takes the size the person dragged only after they let go, and can grow under a
+        // pointer that was past its edge.
+        let carried = |u: Under| {
+            (self.pointers.let_go).is_some_and(|(was, at)| {
+                was.what == u.what
+                    && at.elapsed() < CONSENT_ARM
+                    && (was.frame != u.frame || before.is_some_and(|b| b.what == u.what))
+            })
+        };
+        if let Some(u) = under
+            && slid
+            && !carried(u)
+        {
+            self.pointers.slid = Some((u.what, Instant::now()));
+        }
+        true
+    }
+
+    /// Lights the frame or box part under a resting pointer and puts out what was lit before.
+    fn light(&mut self, hit: &Hit) {
+        let (window, part) = match *hit {
+            Hit::Frame { window, hit } => (Some(window), hit),
+            _ => (None, FrameHit::Outside),
+        };
+        self.frame_hover(window, part);
+        if !matches!(hit, Hit::Desktop { .. }) {
+            self.desktop_point(None);
+        }
+        let over = match *hit {
+            Hit::Dialog { index, button } => Some((index, button)),
+            _ => None,
+        };
+        self.dialog_hover_caption(over.map(|(i, b)| (i, crate::dialog::caption_button(b))));
+        self.dialog_light(over);
+    }
+
+    /// The client `hit` lies on hears the pointer, any other loses it, and the cursor takes the
+    /// shape of what Reprise draws there.
+    fn point_at(&mut self, hit: &Hit, pos: Point<f64, Logical>, time: InputTime) {
+        let focus = hit.client();
+        let shape = match *hit {
+            // A client that has the pointer already set its own.
+            Hit::Surface { .. } if self.focus_holds(focus.as_ref().map(|f| &f.0)) => None,
+            Hit::Frame {
+                hit: FrameHit::Resize(e),
+                ..
+            } => Some(e.cursor_name()),
+            Hit::Taskbar {
+                hit: TaskbarHit::Resize,
+                ..
+            } => Some(crate::taskbar::size_cursor(self.config.taskbar.position)),
+            Hit::MiniView { part, .. } => Some(crate::miniview::cursor(part)),
+            Hit::Overview { .. } if self.overview_dragging() => Some("move"),
+            Hit::Dialog { index, button } => {
+                let shape = (self.dialogs.views.get(index)).map(|v| v.dialog.shape(button));
+                Some(shape.unwrap_or_default().name())
+            }
+            _ => Some("default"),
+        };
+        self.pointer_motion(focus, pos, time);
+        // After it: Smithay sets the arrow as a client loses the pointer.
+        if let Some(shape) = shape {
+            self.set_cursor(shape);
         }
     }
 
@@ -637,85 +786,42 @@ impl State {
             self.pointer_motion(focus, pos, time);
             return Some(seen);
         }
+        self.point_at(&hit, pos, time);
         match hit {
-            Hit::Surface {
-                surface,
-                origin,
-                window,
-            } => {
+            Hit::Surface { window, .. } => {
                 if let Some(w) = window {
                     self.input_reached(w);
                 }
-                // A different surface drops the cursor we set over a frame; the client sets its own
-                // on enter.
-                let changed = self
-                    .seat
-                    .get_pointer()
-                    .and_then(|p| p.current_focus())
-                    .is_none_or(|f| f != surface);
-                if changed {
-                    self.set_cursor("default");
-                }
-                self.pointer_motion(Some((surface, origin)), pos, time);
             }
             Hit::Frame { window, hit } => {
                 // On the way to its close button, say.
                 self.input_reached(window);
-                self.pointer_motion(None, pos, time);
-                let name = match hit {
-                    FrameHit::Resize(e) => e.cursor_name(),
-                    _ => "default",
-                };
-                self.set_cursor(name);
                 self.frame_hover(Some(window), hit);
                 crate::snappickerview::hover_frame(self, window, hit);
                 crate::tooltip::hover_caption(self, window, hit);
             }
             Hit::SnapPicker { zone } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 crate::snappickerview::hover_panel(self, zone);
             }
             Hit::Projector { tile } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 crate::projectorview::hover(self, tile);
             }
             Hit::Security { part } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 crate::securityview::hover(self, part);
             }
             Hit::Taskbar { bar, hit } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor(if hit == TaskbarHit::Resize {
-                    crate::taskbar::size_cursor(self.config.taskbar.position)
-                } else {
-                    "default"
-                });
                 crate::tooltip::hover(self, bar, hit);
                 crate::taskpreview::hover(self, bar, hit);
                 self.taskbar_hover(Some(bar), hit);
             }
             Hit::TaskPreview { cell } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 crate::taskpreview::hover_panel(self, cell);
             }
-            Hit::MiniView { part, .. } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor(crate::miniview::cursor(part));
-            }
             Hit::Menu { depth, row } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 self.menu_hover(depth, row);
                 self.menu_arrow_hover(depth, pos.x, pos.y);
             }
             Hit::Dialog { index, button } => {
-                self.pointer_motion(None, pos, time);
-                let shape = (self.dialogs.views.get(index)).map(|v| v.dialog.shape(button));
-                self.set_cursor(shape.unwrap_or_default().name());
                 let b = match button {
                     Some(crate::dialog::DialogHit::Button(i)) => Some(i),
                     _ => None,
@@ -726,36 +832,26 @@ impl State {
                 self.dialog_hover(Some((index, button)));
             }
             Hit::Switcher { cell } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 self.switcher_hover(cell);
             }
             Hit::Overview { spot } => {
-                self.pointer_motion(None, pos, time);
                 self.overview_hover(spot);
-                self.set_cursor(if self.overview_dragging() {
-                    "move"
-                } else {
-                    "default"
-                });
+                if self.overview_dragging() {
+                    self.set_cursor("move");
+                }
             }
             Hit::StartPanel { spot } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 self.start_panel_pointer(spot);
             }
             Hit::Desktop { index } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 crate::tooltip::hover_desktop(self, index);
                 self.desktop_point(index);
             }
             Hit::DeskWidget { .. } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
                 crate::tooltip::hover_desktop(self, None);
             }
             Hit::Nothing
+            | Hit::MiniView { .. }
             | Hit::Launcher { .. }
             | Hit::ClipView { .. }
             | Hit::EmojiView { .. }
@@ -764,10 +860,7 @@ impl State {
             | Hit::Notification
             | Hit::NotifyCenter
             | Hit::Calendar { .. }
-            | Hit::Displays { .. } => {
-                self.pointer_motion(None, pos, time);
-                self.set_cursor("default");
-            }
+            | Hit::Displays { .. } => {}
         }
         Some(seen)
     }

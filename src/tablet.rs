@@ -45,6 +45,11 @@ pub struct TabletState {
 }
 
 impl TabletState {
+    /// A tool is over a client that hears it, or holds a pointer button.
+    pub fn holds_pointer(&self) -> bool {
+        (self.tools.iter()).any(|t| t.focused.is_some() || !t.emulated.is_empty())
+    }
+
     pub fn new(dh: &DisplayHandle) -> TabletState {
         TabletState {
             manager: TabletManagerState::new::<State>(dh),
@@ -574,6 +579,22 @@ impl State {
         while let Some(&b) = self.tool(desc).and_then(|t| t.emulated.last()) {
             self.emulate(desc, b, false, time);
         }
+    }
+}
+
+#[cfg(test)]
+impl State {
+    /// A pen hovers over `surface`, whose client hears it, or over none that does.
+    pub(crate) fn put_pen_on(&mut self, surface: Option<WlSurface>) {
+        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
+        let desc = TabletToolDescriptor {
+            tool_type: TabletToolType::Pen,
+            hardware_serial: 1,
+            hardware_id_wacom: 0,
+            capabilities: TabletToolCapabilities::empty(),
+        };
+        self.tool_handle(&desc);
+        self.tool_mut(&desc).expect("the pen").focused = surface;
     }
 }
 
