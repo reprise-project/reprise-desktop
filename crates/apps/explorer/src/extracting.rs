@@ -626,6 +626,14 @@ impl Explorer {
                         ask = Some(text);
                     }
                 }
+                ArchiveEvent::Unflushed { text } => {
+                    let title = match zipping {
+                        true => compress::failure_title(),
+                        false => extract::failure_title(),
+                    };
+                    let why = Reason::Extract(text.clone());
+                    ex.skipped.failed((title, text), "", why);
+                }
                 ArchiveEvent::Unread { text } => unread = Some(text),
                 ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
                 ArchiveEvent::Locked { index, ask } => locked = Some((index, ask)),

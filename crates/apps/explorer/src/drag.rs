@@ -547,6 +547,7 @@ impl Explorer {
                     ArchiveEvent::Failed { text, .. } => d.failed = Some(text),
                     ArchiveEvent::Left { .. }
                     | ArchiveEvent::Unread { .. }
+                    | ArchiveEvent::Unflushed { .. }
                     | ArchiveEvent::Locked { .. }
                     | ArchiveEvent::Unkept { .. } => {}
                     ArchiveEvent::Finished => {

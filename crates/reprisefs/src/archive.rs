@@ -4968,6 +4968,7 @@ pub(crate) mod tests {
                 ArchiveEvent::Failed { text, .. } => panic!("{text}"),
                 ArchiveEvent::Left { .. }
                 | ArchiveEvent::Unread { .. }
+                | ArchiveEvent::Unflushed { .. }
                 | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. }
                 | ArchiveEvent::Finished => None,

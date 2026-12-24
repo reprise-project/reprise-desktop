@@ -45,6 +45,8 @@ compress-failed-title = Error Compressing File
 compress-failed = Cannot compress '{ $name }': { $why }.
 # $name is the compressed folder.
 compress-not-made = Cannot create '{ $name }': { $why }.
+# The reason when bsdtar, the program that packs, fails and says nothing.
+compress-stopped = bsdtar stopped.
 # The same of the folder $name, when $item, an item in it, cannot be read.
 compress-failed-inside = Cannot compress '{ $name }'. The whole folder has to be left out, as '{ $item }' in it cannot be read: { $why }.
 # $entry is the item's path in the zip.

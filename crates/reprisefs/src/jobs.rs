@@ -225,7 +225,7 @@ pub(crate) fn flushes_at_end(dir: &std::fs::File) -> bool {
 
 /// `dir` opened for a put's closing `syncfs`. A folder that cannot be read lends the nearest
 /// readable folder above it on the same file system: `syncfs` flushes the whole file system.
-fn open_for_flush(dir: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn open_for_flush(dir: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::MetadataExt;
     let e = match std::fs::File::open(dir) {
         Ok(d) => return Ok(d),
@@ -243,7 +243,7 @@ fn open_for_flush(dir: &Path) -> std::io::Result<std::fs::File> {
 /// A put's closing flush of `dir`'s drive through `opened` ([`open_for_flush`] before the put's
 /// first write): `syncfs` reports only the errors met since its descriptor was opened. Returns the
 /// first error any of the put's flushes met. A drive with no descriptor to flush counts as failed.
-fn flush_at_end(
+pub(crate) fn flush_at_end(
     m: &Meter,
     dir: &Path,
     opened: std::io::Result<std::fs::File>,
