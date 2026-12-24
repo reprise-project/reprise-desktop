@@ -7,8 +7,9 @@
 //! A system icon's cell is never dropped.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
 
 use inotify::WatchMask;
 use reprisefs::{apps, places, sendto};
@@ -22,6 +23,7 @@ use crate::{
     outputset::MonitorId,
 };
 
+use super::iconfiles::{self, FileArt};
 use super::{Marquee, Press};
 
 const SETTLE_MS: u64 = 100;
@@ -56,7 +58,7 @@ pub(super) fn read_icons(
     (shown, show_hidden): (reprisefs::names::Extensions, bool),
     drive_bins_full: bool,
 ) -> Vec<DesktopEntry> {
-    let mut entries = listed(
+    listed(
         system_icons,
         show_files,
         |name| {
@@ -73,36 +75,27 @@ pub(super) fn read_icons(
             }
         },
         || desktop::scan(dir, mime, shown, show_hidden),
-    );
-    for e in &mut entries {
-        if let (desktop::Kind::Place(_), Target::Open(p)) = (e.kind, &e.target) {
-            e.is_dir = p.is_dir();
-        }
-    }
-    entries
+    )
 }
 
-/// The icon files `entries` wear (a folder's or a launcher's `Icon=/...`), each decoded at `px`.
-pub(super) fn icon_files(
-    entries: &[DesktopEntry],
-    px: i32,
-) -> Vec<(String, Option<reprisekit::raster::Canvas>)> {
-    let mut files: Vec<&str> = entries
-        .iter()
-        .map(|e| e.icon.as_str())
-        .filter(|i| i.starts_with('/'))
-        .collect();
-    files.sort_unstable();
-    files.dedup();
-    files
-        .into_iter()
-        .map(|f| {
-            (
-                f.to_string(),
-                reprisekit::icontheme::decode_file(Path::new(f), px, 1),
-            )
-        })
-        .collect()
+/// The folder a place opens.
+fn place_dir(e: &DesktopEntry) -> Option<&PathBuf> {
+    match (e.kind, &e.target) {
+        (desktop::Kind::Place(_), Target::Open(dir)) => Some(dir),
+        _ => None,
+    }
+}
+
+/// True when an entry changed.
+fn know_places(entries: &mut [DesktopEntry], dirs: &HashMap<PathBuf, bool>) -> bool {
+    let mut changed = false;
+    for e in entries {
+        if let Some(&there) = place_dir(e).and_then(|dir| dirs.get(dir)) {
+            changed |= e.is_dir != there;
+            e.is_dir = there;
+        }
+    }
+    changed
 }
 
 pub(super) fn migrate_launcher_keys(
@@ -398,17 +391,12 @@ impl State {
             w.hold();
             w.adder()
         });
-        let apps = self.app_index.clone();
+        let reads = Arc::clone(&view.icon_reads);
+        let (apps, late) = (self.app_index.clone(), self.fsjobs.sender());
         self.spawn_fs_job(move || {
-            let templates_dir = show_files.then(reprisefs::templates::dir).flatten();
+            let templates = show_files.then(reprisefs::templates::dir).flatten();
             // Watch before reading, so a change between the two is not missed.
-            let mut want = watch_wants(&dir, show_files, &system_icons);
-            want.extend(
-                templates_dir
-                    .as_deref()
-                    .into_iter()
-                    .flat_map(templates_wants),
-            );
+            let want = watch_wants(&dir, show_files, &system_icons);
             let added = adder.map(|a| a.run(&want));
             let mut entries = read_icons(
                 &dir,
@@ -425,40 +413,85 @@ impl State {
                 entries.iter_mut().for_each(|e| e.zip = None);
             }
             let present = folder_names(&dir);
-            let pictures = picture_wants(&entries);
-            let art: Vec<_> = (pxs.iter())
-                .flat_map(|&px| {
-                    icon_files(&entries, px)
-                        .into_iter()
-                        .map(move |(f, c)| (f, px, c))
-                })
-                .collect();
+            let mut elsewhere = picture_wants(&entries);
+            elsewhere.extend(templates.as_deref().into_iter().flat_map(templates_wants));
+            let art = reads.read(&entries, &pxs, late.as_ref());
             let send_dirs = sendto::Dirs::read(
                 Some(dir.clone()),
                 places::user_dir("DOCUMENTS", "Documents"),
             );
-            let templates = (templates_dir.as_deref())
-                .map(reprisefs::templates::list)
-                .unwrap_or_default();
             Box::new(move |state| {
                 if let Some(view) = state.desktop.as_mut() {
                     view.send_dirs = send_dirs;
-                    view.templates = templates;
                 }
-                state.desktop_watched(want, pictures, added);
-                state.desktop_scanned(entries, art, pxs, present)
+                state.desktop_watched(want, elsewhere, added);
+                state.read_templates();
+                state.desktop_scanned(entries, art, pxs, present);
+                state.stat_places();
             })
         });
     }
 
-    /// Takes the watches a rescan added, with `want` the folders it wanted, then adds those of the
-    /// `pictures` and the drives' bin folders, each on a file job of its own: a drive that stopped
-    /// answering holds only its own. An event reported before a watch was taken rescans; a bin
-    /// folder newly watched reads the bins again ([`rereads_bins`]).
+    /// Reads New's templates on a file job of their own: their folder may lie on a mount that does
+    /// not answer.
+    fn read_templates(&mut self) {
+        let files = self.config.desktop_icons;
+        let Some(view) = self.desktop.as_mut() else {
+            return;
+        };
+        if view.templates_read.0 {
+            view.templates_read.1 = true;
+            return;
+        }
+        view.templates_read = (true, false);
+        self.spawn_fs_job(move || {
+            let dir = files.then(reprisefs::templates::dir).flatten();
+            let templates = dir.map(|d| reprisefs::templates::list(&d));
+            Box::new(move |state: &mut State| {
+                let Some(view) = state.desktop.as_mut() else {
+                    return;
+                };
+                view.templates = templates.unwrap_or_default();
+                if std::mem::take(&mut view.templates_read).1 {
+                    state.read_templates();
+                }
+            })
+        });
+    }
+
+    /// Looks for the folder of each place on a file job of its own; until it answers the place
+    /// keeps its last answer, or counts as a folder.
+    fn stat_places(&mut self) {
+        let Some(view) = self.desktop.as_mut() else {
+            return;
+        };
+        let dirs: Vec<PathBuf> = (view.entries.iter().filter_map(place_dir))
+            .filter(|dir| view.place_stats.insert(PathBuf::clone(dir)))
+            .cloned()
+            .collect();
+        for dir in dirs {
+            self.spawn_fs_job(move || {
+                let there = dir.is_dir();
+                Box::new(move |state: &mut State| {
+                    let Some(view) = state.desktop.as_mut() else {
+                        return;
+                    };
+                    view.place_stats.remove(&dir);
+                    view.place_dirs.insert(dir, there);
+                    if know_places(&mut view.entries, &view.place_dirs) {
+                        state.relayout_desktop();
+                    }
+                })
+            });
+        }
+    }
+
+    /// Takes the watches a rescan added, with `want` the folders it wanted, then adds those
+    /// `elsewhere` and of the drives' bins, each on its own job, as a drive may not answer.
     fn desktop_watched(
         &mut self,
         mut want: Vec<Want>,
-        pictures: Vec<Want>,
+        elsewhere: Vec<Want>,
         added: Option<dirwatch::Added>,
     ) {
         let State {
@@ -470,7 +503,7 @@ impl State {
             return;
         };
         let tried = want.len();
-        want.extend(pictures);
+        want.extend(elsewhere);
         if config.system_icons.iter().any(|n| n == "recycle-bin") {
             want.extend(view.bins.wants.iter().cloned());
         }
@@ -498,6 +531,7 @@ impl State {
                 }
                 if rereads_bins(landed) {
                     s.read_drive_bins();
+                    s.read_templates();
                 }
             },
         );
@@ -554,7 +588,7 @@ impl State {
     pub(super) fn desktop_scanned(
         &mut self,
         mut entries: Vec<DesktopEntry>,
-        art: Vec<(String, i32, Option<reprisekit::raster::Canvas>)>,
+        art: FileArt,
         pxs: Vec<i32>,
         present: Option<HashSet<String>>,
     ) {
@@ -575,7 +609,8 @@ impl State {
             return;
         }
         view.landed.clear();
-        icons.put_files(art);
+        know_places(&mut entries, &view.place_dirs);
+        iconfiles::put(view, icons, art);
         view.icons_read = (pxs, icons.file_drops());
         desktop::wear_file_icons(&mut entries, &view.mime, &|n| icons.has_unread(n));
         let old = std::mem::replace(&mut view.entries, entries);

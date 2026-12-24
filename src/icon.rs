@@ -189,7 +189,11 @@ fn load_theme_icons(
 
 /// A decode that panics counts as failed, so the lookup moves on instead of waiting on the icon for
 /// good.
-fn guarded(what: &str, px: i32, decode: impl FnOnce() -> Option<Canvas>) -> Option<Canvas> {
+pub(crate) fn guarded(
+    what: &str,
+    px: i32,
+    decode: impl FnOnce() -> Option<Canvas>,
+) -> Option<Canvas> {
     crate::crash::guarded(decode).unwrap_or_else(|_| {
         log::error!("icons: decoding {what} at {px} px panicked");
         None
