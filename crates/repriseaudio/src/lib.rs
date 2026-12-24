@@ -628,8 +628,13 @@ fn merge_metadata(dst: &mut Value, src: &Value) {
 }
 
 fn named_or_first<'a>(list: &'a [Device], name: Option<&str>) -> Option<&'a Device> {
-    name.and_then(|n| list.iter().find(|d| d.name == n))
-        .or_else(|| list.first())
+    list.get(named_index(list, name)?)
+}
+
+/// The device `name` names, else the first.
+pub fn named_index(list: &[Device], name: Option<&str>) -> Option<usize> {
+    name.and_then(|n| list.iter().position(|d| d.name == n))
+        .or_else(|| (!list.is_empty()).then_some(0))
 }
 
 fn device(id: u32, object: &Value) -> Device {
