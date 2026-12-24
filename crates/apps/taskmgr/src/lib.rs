@@ -232,6 +232,9 @@ impl Eq for Held {}
 /// An [`Ending::mark`] and the windows mapped before its close went out.
 type Mark = (u64, Before);
 
+/// A program's scope unit and name.
+type UnheardOf = (String, String);
+
 /// The windows mapped before an ending's close went out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Before {
@@ -293,6 +296,8 @@ enum Ask {
         procs: Vec<Held>,
     },
     EndNow(Target),
+    /// End Now on the scope of a program that shows no window: up until its last process ends.
+    EndUnheard(String),
     StopService(services::Job),
     LogOff(users::Job),
 }
@@ -303,6 +308,7 @@ impl Ask {
         match self {
             Ask::EndProcess { procs, .. } => Some(Target::Processes(procs.clone())),
             Ask::EndNow(t) => Some(t.clone()),
+            Ask::EndUnheard(unit) => Some(Target::Scope(unit.clone())),
             Ask::StopService(_) | Ask::LogOff(_) => None,
         }
     }
@@ -507,9 +513,11 @@ pub struct TaskMgr {
     /// A pointer button is down on the main window.
     pressed: bool,
     ending: Vec<Ending>,
-    /// End Task on a program that answers ([`worker::end_task`]): its scope, the pids whose
-    /// windows to close, and whether the scope may be signalled when they show none.
-    end_task: fn(String, Vec<i32>, bool),
+    /// End Task on a program that answers ([`worker::end_task`]): its scope, whose
+    /// windows to close, and whether it may be signalled when it shows none.
+    end_task: fn(String, bool, worker::Unheard),
+    /// The programs showing no window that End Task got no word on.
+    unheard: (Sender<UnheardOf>, Receiver<UnheardOf>),
     /// Switch To, Minimize, Maximize, and End Task on one window ([`worker::on_window`]).
     on_window: fn(AppWindow, WindowAct),
     /// Reads the mapped windows in order with the window acts ([`worker::mapped_windows`]).
@@ -604,6 +612,7 @@ impl TaskMgr {
             hung_rx: None,
             requests: None,
             end_task: worker::end_task,
+            unheard: channel(),
             on_window: worker::on_window,
             mapped_windows: worker::mapped_windows,
             marks: channel(),
@@ -1666,9 +1675,24 @@ impl TaskMgr {
         }
         let (starts, snap, entries) = (&self.starts, &self.snap, &self.entries);
         let waits = |t: &Target| waits_on(starts, snap, entries, t);
+        let runs = |unit: &String| snap.scopes.iter().any(|s| &s.unit == unit);
         self.ending.retain(|e| waits(&e.target));
-        self.asks
-            .withdraw(|a| a.target().is_some_and(|t| !waits(&t)));
+        self.asks.withdraw(|a| match a {
+            Ask::EndUnheard(unit) => !runs(unit),
+            a => a.target().is_some_and(|t| !waits(&t)),
+        });
+        for (unit, name) in self.unheard.1.try_iter() {
+            let target = Some(Target::Scope(unit.clone()));
+            let waited = self
+                .ending
+                .iter()
+                .any(|e| Some(&e.target) == target.as_ref());
+            let up = self.asks.iter().any(|(_, a)| a.target() == target);
+            if runs(&unit) && !waited && !up {
+                let b = end_now_box(&name, true, self.warn_icon.clone());
+                self.asks.ask(b, Ask::EndUnheard(unit));
+            }
+        }
         let now = Instant::now();
         let mut cancelled = Vec::new();
         // The longest wait an ending asked a sample after.
@@ -1770,12 +1794,29 @@ impl TaskMgr {
             self.offer_end_now(target, &task);
             return Reply::redraw_all();
         }
-        let Some(pids) = sc.map(|sc| sc.pids.clone()) else {
+        if sc.is_none() {
             return Reply::none();
-        };
-        self.wait_for(Target::Scope(unit.clone()), task);
-        (self.end_task)(unit, pids, !prog.helper);
+        }
+        self.wait_for(Target::Scope(unit.clone()), task.clone());
+        let unheard = self.unheard(unit.clone(), task, prog.windows.is_empty());
+        (self.end_task)(unit, !prog.helper, unheard);
         Reply::redraw()
+    }
+
+    /// Has End Now offered for program `task` in scope `unit` when no word comes on its windows
+    /// and it is `windowless`; the wait for one showing a window offers it itself.
+    fn unheard(&self, unit: String, task: String, windowless: bool) -> worker::Unheard {
+        let tx = self.unheard.0.clone();
+        let sampler = self.worker.as_ref().map(|w| w.tx.clone());
+        Box::new(move || {
+            if !windowless {
+                return;
+            }
+            let _ = tx.send((unit, task));
+            if let Some(s) = sampler {
+                let _ = s.send(worker::Cmd::Now);
+            }
+        })
     }
 
     /// End Now for `target`, unless it is up already.
@@ -2071,7 +2112,9 @@ impl TaskMgr {
                     Err(e) => log::info!("end window {window} now: pid {pid}: {e}"),
                 }
             }
-            Ask::EndNow(Target::Scope(unit)) => worker::kill_scope(unit, SIGKILL),
+            Ask::EndNow(Target::Scope(unit)) | Ask::EndUnheard(unit) => {
+                worker::kill_scope(unit, SIGKILL);
+            }
             Ask::EndNow(Target::Processes(procs)) => {
                 let mut others = Vec::new();
                 for h in &procs {

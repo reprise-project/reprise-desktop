@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use crate::sample::{Sampler, Snapshot};
+use crate::scopes;
 use reprisebus::tray::WindowAct;
 
 pub enum Cmd {
@@ -134,15 +135,30 @@ fn in_order(act: impl FnOnce() + Send + 'static) {
     let _ = tx.send(Box::new(act));
 }
 
+/// Told when no word came on the windows [`end_task`] asked to close, and nothing was signalled.
+pub type Unheard = Box<dyn FnOnce() + Send>;
+
 /// End Task off the event loop, in order with the other window acts: [`end_gently`] with the
-/// windows of `pids`, the processes of scope `unit`, which only a `signal` lets it SIGTERM.
-pub fn end_task(unit: String, pids: Vec<i32>, signal: bool) {
+/// windows of the processes scope `unit` holds by then, which only a `signal` lets it SIGTERM.
+pub fn end_task(unit: String, signal: bool, unheard: Unheard) {
     in_order(move || {
         let close = || {
-            reprisebus::tray::close_windows(&pids).unwrap_or_else(|e| {
-                log::warn!("End Task {unit}: windows not closed: {e}");
-                0
-            })
+            let Some(pids) = scopes::pids(&scopes::own_slice(), &unit) else {
+                log::info!("End Task {unit}: its processes cannot be read");
+                return None;
+            };
+            match reprisebus::tray::close_windows(&pids) {
+                Ok(asked) => Some(asked),
+                // The compositor may still close them once it gets to the call.
+                Err(e) if reprisebus::error::timed_out(&e) => {
+                    log::warn!("End Task {unit}: no answer about its windows: {e}");
+                    None
+                }
+                Err(e) => {
+                    log::warn!("End Task {unit}: windows not closed: {e}");
+                    Some(0)
+                }
+            }
         };
         let term = || {
             if !signal {
@@ -153,7 +169,7 @@ pub fn end_task(unit: String, pids: Vec<i32>, signal: bool) {
                 log::debug!("End Task {unit}: {e}");
             }
         };
-        end_gently(close, term);
+        end_gently(close, term, unheard);
     });
 }
 
@@ -192,11 +208,18 @@ pub fn mapped_windows(got: GotWindows) {
     });
 }
 
-/// Asks a program's windows to close (`close` returns how many it asked) and runs `term` only
-/// when it showed none, so a tray program whose prompt closed keeps running.
-pub fn end_gently(close: impl FnOnce() -> u32, term: impl FnOnce()) {
-    if close() == 0 {
-        term();
+/// Asks a program's windows to close (`close` returns how many it asked, None when that is not
+/// known) and runs `term` only when it showed none, so a tray program whose prompt closed keeps
+/// running. When it is not known, one may be asking to save, and `unheard` runs instead.
+pub fn end_gently(
+    close: impl FnOnce() -> Option<u32>,
+    term: impl FnOnce(),
+    unheard: impl FnOnce(),
+) {
+    match close() {
+        Some(0) => term(),
+        Some(_) => {}
+        None => unheard(),
     }
 }
 
@@ -218,11 +241,10 @@ pub fn open_process(pid: i32, start: u64) -> std::io::Result<OwnedFd> {
     }
 }
 
-/// Whether process `pid` runs in a service unit ([`crate::scopes::is_service`]); false once it
+/// Whether process `pid` runs in a service unit ([`scopes::is_service`]); false once it
 /// has ended.
 pub fn in_service(pid: i32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
-        .is_ok_and(|cg| crate::scopes::is_service(&cg))
+    std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|cg| scopes::is_service(&cg))
 }
 
 /// The program file process `pid` runs ([`crate::procfs::program_file`]): None for another user's
@@ -274,11 +296,12 @@ mod tests {
         assert_eq!(exe_of(0), None);
     }
 
-    /// Runs [`end_gently`] with `closed` windows asked; whether it signalled.
-    fn gently(closed: u32) -> bool {
-        let termed = std::cell::Cell::new(false);
-        end_gently(|| closed, || termed.set(true));
-        termed.get()
+    /// Runs [`end_gently`] with `closed` windows asked; whether it signalled, and whether it told
+    /// that no word came.
+    fn gently(closed: Option<u32>) -> (bool, bool) {
+        let (termed, unheard) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+        end_gently(|| closed, || termed.set(true), || unheard.set(true));
+        (termed.get(), unheard.get())
     }
 
     #[test]
@@ -365,10 +388,16 @@ mod tests {
 
     #[test]
     fn end_task_signals_a_program_only_when_it_shows_no_window() {
-        assert!(gently(0), "no window: signalled at once");
-        assert!(
-            !gently(2),
+        assert_eq!(gently(Some(0)), (true, false), "no window: signalled");
+        assert_eq!(
+            gently(Some(2)),
+            (false, false),
             "windows asked to close: the program is left running, as a tray program stays"
+        );
+        assert_eq!(
+            gently(None),
+            (false, true),
+            "no word on its windows: one may be asking to save"
         );
     }
 
