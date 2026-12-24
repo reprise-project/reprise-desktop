@@ -66,7 +66,7 @@ impl Kind {
     pub fn by_items(self) -> bool {
         !matches!(
             self,
-            Kind::Copy | Kind::Move | Kind::Compress | Kind::Password(_)
+            Kind::Copy | Kind::Move | Kind::Extract | Kind::Compress | Kind::Password(_)
         )
     }
 
@@ -1142,7 +1142,7 @@ mod tests {
     #[test]
     fn an_extraction_names_its_archives_or_the_one_its_items_came_from() {
         let cp = CopyProgress::new(Kind::Extract, "pack.zip", "Downloads", SKY);
-        assert!(Kind::Extract.by_items());
+        assert!(!Kind::Extract.by_items());
         assert_eq!(cp.title(), "Extracting...");
         for (first, body) in [
             ("b.zip", "'b.zip' and 2 more to Downloads"),

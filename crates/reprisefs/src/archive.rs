@@ -2393,15 +2393,22 @@ fn copy_out_within(
     Ok(to)
 }
 
-/// Writes `files`, in archive order, to their new paths in the scratch folder `into`, passing each
-/// to `landed` once whole. None is left when their sizes are not the listed ones or `m` stops it.
+/// What a copy out did to the file at an index of its list.
+enum Put {
+    Wrote(usize, u64),
+    /// It is whole and has its date.
+    Landed(usize),
+}
+
+/// Writes `files`, in archive order, to their new paths in the scratch folder `into`, telling
+/// `landed` as they grow. None is left when their sizes are not the listed ones or `m` stops it.
 fn write_entries(
     (archive, key): (&Path, Option<&Key>),
     into: &Path,
     files: &[(&Entry, PathBuf)],
     mode: fn(&Entry) -> u32,
     m: &Meter,
-    mut landed: impl FnMut(usize),
+    mut landed: impl FnMut(Put),
 ) -> Result<(), String> {
     let mut to = Landing {
         memory: store::in_memory(into).then_some(into),
@@ -2496,7 +2503,7 @@ struct Landing<'a> {
 impl Landing<'_> {
     /// Gives the file made last its date once it is full, and makes the next ones until one still
     /// takes bytes or none is left.
-    fn step(&mut self, landed: &mut impl FnMut(usize)) -> Result<(), String> {
+    fn step(&mut self, landed: &mut impl FnMut(Put)) -> Result<(), String> {
         use std::os::unix::fs::OpenOptionsExt;
         loop {
             if self.file.is_some() && self.left > 0 {
@@ -2504,7 +2511,7 @@ impl Landing<'_> {
             }
             if let Some(file) = self.file.take() {
                 set_listed_time(&file, self.files[self.made - 1].0);
-                landed(self.made - 1);
+                landed(Put::Landed(self.made - 1));
             }
             let Some((entry, to)) = self.files.get(self.made) else {
                 return Ok(());
@@ -2522,7 +2529,7 @@ impl Landing<'_> {
         }
     }
 
-    fn write(&mut self, mut chunk: &[u8], landed: &mut impl FnMut(usize)) -> Result<(), String> {
+    fn write(&mut self, mut chunk: &[u8], landed: &mut impl FnMut(Put)) -> Result<(), String> {
         while !chunk.is_empty() {
             self.step(landed)?;
             let Some(file) = self.file.as_mut() else {
@@ -2540,6 +2547,7 @@ impl Landing<'_> {
                 return Err(store::no_room(into, bytes, most));
             }
             file.write_all(&chunk[..n]).map_err(io)?;
+            landed(Put::Wrote(self.made - 1, n as u64));
             self.left -= n as u64;
             chunk = &chunk[n..];
         }
@@ -2547,7 +2555,7 @@ impl Landing<'_> {
     }
 
     /// Makes and lands the empty files at the end; a file still short of its size fails.
-    fn finish(&mut self, landed: &mut impl FnMut(usize)) -> Result<(), String> {
+    fn finish(&mut self, landed: &mut impl FnMut(Put)) -> Result<(), String> {
         self.step(landed)?;
         match self.file {
             Some(_) => Err(tr!("archive-other-size")),
@@ -2817,11 +2825,19 @@ fn copy_tree_within(
             .count()
             .max(1);
         let (batch, after) = rest.split_at(take);
-        write_entries(archive, into, batch, copied_mode, m, |k| {
-            let (e, path) = &batch[k];
+        write_entries(archive, into, batch, copied_mode, m, |put| {
+            let k = match put {
+                Put::Wrote(k, n) => {
+                    done.bytes = done.bytes.saturating_add(n);
+                    k
+                }
+                Put::Landed(k) => {
+                    done.items += 1;
+                    k
+                }
+            };
+            let path = &batch[k].1;
             m.set_current(path.strip_prefix(into).unwrap_or(path).as_os_str());
-            done.items += 1;
-            done.bytes = done.bytes.saturating_add(e.size);
             m.settle(done);
         })?;
         rest = after;
