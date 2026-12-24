@@ -166,9 +166,8 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
     send(ArchiveEvent::Finished);
 }
 
-/// Sends what was `left` out ([`ArchiveEvent::Left`]), if anything. The person knows about the one
-/// item there was once they skipped it, so nothing is sent when nothing went in either. False once
-/// the host dropped the job.
+/// Nothing when no item `went_in` and the only one was skipped, as the person knows. False once the
+/// host dropped the job.
 pub(crate) fn tell_left(left: LeftOut, went_in: bool, send: &dyn Fn(ArchiveEvent) -> bool) -> bool {
     let known = !went_in && left.named.len() == 1 && left.named[0].why == Why::Skipped;
     left.is_empty() || known || send(ArchiveEvent::Left { index: 0, left })
@@ -212,9 +211,8 @@ pub(crate) struct Surveyed {
 }
 
 impl Surveyed {
-    /// Looks at `paths` and under them, and asks about each item that can't be read
-    /// ([`ArchiveEvent::Unread`]). `entry` is an item's path in the zip, None for one that stays out
-    /// whether it reads or not. [`Failure::Cancelled`] when the answer is Cancel.
+    /// `entry` is an item's path in the zip, None for one that stays out whether it reads or not.
+    /// [`Failure::Cancelled`] when the answer to an [`ArchiveEvent::Unread`] is Cancel.
     pub(crate) fn look(
         &mut self,
         paths: &[PathBuf],

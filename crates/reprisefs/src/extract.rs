@@ -915,10 +915,8 @@ impl Extracted {
     }
 }
 
-/// Extracts `a`, the bar standing at `before`, into a fresh folder that Extract to keeps
-/// and Extract Here merges into place. The entries of `apart` come out in runs of their own, each
-/// with only the key it names; on [`Failure::WrongKey`], `failed` holds those to try alone with the
-/// next key. docs/security.md "Extracting archives" has the rules.
+/// The bar stands at `before`. Entries of `apart` come out with the one key each names; on
+/// [`Failure::WrongKey`] `failed` holds those for the next key. Rules: docs/security.md.
 fn extract(
     (a, keys, apart): (&Archive, &[Key], &[Apart]),
     failed: &mut Vec<Vec<u8>>,
@@ -1194,10 +1192,8 @@ fn extract(
     })
 }
 
-/// `to` takes `src`'s date and at most the bytes `limits` allows. Only its owner reads it until it
-/// is whole and takes `src`'s permissions, less execute and what its folder denies: that one was
-/// made under the umask, and a drive without modes shows every file as open to all. The bar, at
-/// `before`, moves with what the tool has read of `src`.
+/// Only its owner reads `to` until it is whole and takes `src`'s permissions, less execute and what
+/// its folder denies: a drive without modes shows every file as open to all.
 fn unpack(
     tool: &str,
     src: &Path,

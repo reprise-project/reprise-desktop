@@ -533,9 +533,8 @@ impl Drop for KeptFile {
     }
 }
 
-/// The argument list of the child copying the entries at or below `roots` out of the zip on its
-/// stdin into a zip on its stdout. A pattern bsdtar includes by starts at the entry's name, past
-/// its leading `./` run, and takes what is below it too.
+/// A pattern to include by starts at the entry's name, past its leading `./` run, and takes what is
+/// below it too.
 pub(super) fn keep_argv(roots: &[PathBuf]) -> Vec<OsString> {
     let os = |s: &str| OsString::from(s);
     let mut argv: Vec<OsString> = ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"]
