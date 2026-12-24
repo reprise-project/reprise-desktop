@@ -78,6 +78,19 @@ fn typing_after_a_key_lists_the_values_it_starts() {
 }
 
 #[test]
+fn a_space_of_more_than_one_byte_ends_a_word_too() {
+    for text in ["夏\u{3000}写", "a\u{a0}b", "a\u{202f}b"] {
+        assert!(!typed(text).0.list.is_open(), "{text:?} lists nothing");
+    }
+    for space in ['\u{3000}', '\u{a0}'] {
+        let (mut t, mut edit) = typed(&format!("a{space}kind:pr"));
+        assert_eq!(t.list.rows(), ["PROGRAM"]);
+        t.take(&mut edit, 0);
+        assert_eq!(edit.text(), format!("a{space}kind:program "));
+    }
+}
+
+#[test]
 fn down_walks_enter_takes_and_escape_closes_until_down() {
     let (mut t, mut edit) = typed("");
     assert!(t.key(&mut edit, &form::Key::Down));
