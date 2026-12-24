@@ -116,7 +116,7 @@ pub fn show_thunderbolt(page: &mut Form, found: Option<&Found>, shown: Option<&F
     if let Some(Control::ListBox { list, .. }) = page.item_mut(TB_LIST).map(|i| &mut i.control) {
         let items: Vec<String> = devices
             .iter()
-            .map(|d| d.label_or(&reprisekit::kit_tr!("thunderbolt-device")))
+            .map(reprisefs::names::thunderbolt_label)
             .collect();
         let at = picked.and_then(|uid| devices.iter().position(|d| d.uid == uid));
         if list.items != items {

@@ -199,6 +199,17 @@ pub fn shown_line(text: &str, max: usize) -> String {
 
 pub use reprisekit::text::invisible;
 
+/// The vendor and name that `d` gives itself, else "Thunderbolt device".
+pub fn thunderbolt_label(d: &reprisebus::bolt::Device) -> String {
+    let own = crate::udisks::own_name;
+    let shown = reprisebus::bolt::Device {
+        name: own(&d.name),
+        vendor: own(&d.vendor),
+        ..d.clone()
+    };
+    shown.label_or(&reprisekit::kit_tr!("thunderbolt-device"))
+}
+
 pub fn new_folder_name(existing: &[String]) -> String {
     unique_name("New Folder", existing)
 }
@@ -327,6 +338,24 @@ mod tests {
         let label = "\u{feff}Ho\u{200b}me\u{2028}Di\u{00ad}sk\u{2060}\u{e0041}\u{2029}";
         assert_eq!(shown_line(label, 32), "HomeDisk");
         assert_eq!(shown_line("Caf\u{e9} \u{1f4be}", 32), "Caf\u{e9} \u{1f4be}");
+    }
+
+    #[test]
+    fn a_thunderbolt_device_is_labelled_by_the_text_that_shows() {
+        let label = |vendor: &str, name: &str| {
+            thunderbolt_label(&reprisebus::bolt::Device {
+                path: String::new(),
+                uid: String::new(),
+                name: name.into(),
+                vendor: vendor.into(),
+                status: reprisebus::bolt::Status::Connected,
+                stored: false,
+                auto: false,
+            })
+        };
+        assert_eq!(label("Ac\u{202e}me\n", "Do\u{200b}ck"), "Acme Dock");
+        assert_eq!(label("", "\u{200b}"), "Thunderbolt device");
+        assert_eq!(label("", &"x".repeat(200)), "x".repeat(40));
     }
 
     #[test]

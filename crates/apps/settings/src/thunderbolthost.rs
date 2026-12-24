@@ -40,9 +40,7 @@ fn carry_out(d: bolt::Device, change: Change) -> Reading {
             };
             Some(tr!(
                 "thunderbolthost-failed",
-                device = d
-                    .label_or(&reprisekit::kit_tr!("thunderbolt-device"))
-                    .to_string(),
+                device = reprisefs::names::thunderbolt_label(&d),
                 what = what,
                 why = reprisebus::told_text!(why)
             ))

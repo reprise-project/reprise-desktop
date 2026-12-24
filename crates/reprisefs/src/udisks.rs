@@ -327,12 +327,17 @@ impl Snapshot {
             && self.filesystems.contains(&v.fs_type)
     }
 
-    /// The loop device this user set up on `file`, if there is one.
-    pub fn image_of(&self, file: &Path) -> Option<&str> {
+    /// The loop device this user set up on `file`. UDisks2 goes on naming a file that was replaced:
+    /// `holds` tells which one a device (`/dev/loop0`) has now, None when it cannot.
+    pub fn image_of(&self, file: &Path, holds: impl Fn(&str) -> Option<PathBuf>) -> Option<&str> {
         self.volumes
             .iter()
             .filter_map(|v| v.image.as_ref())
-            .find(|i| i.file == file)
+            .filter(|i| i.file == file)
+            .find(|i| {
+                let now = self.volume(&i.loop_path).and_then(|v| holds(&v.device));
+                now.is_none_or(|now| now == file)
+            })
             .map(|i| i.loop_path.as_str())
     }
 
@@ -421,12 +426,18 @@ fn dev_name(p: &Props, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// `text`, which a drive, phone or camera names itself by, as one line of at most 40 characters: as
+/// many as an ATA or NVMe model has.
+pub(crate) fn own_name(text: &str) -> String {
+    crate::names::shown_line(text, 40)
+}
+
 fn disk_of(path: &str, p: &Props) -> Disk {
     let bus = text(p, "ConnectionBus");
     Disk {
         path: path.to_string(),
-        vendor: text(p, "Vendor"),
-        model: text(p, "Model"),
+        vendor: own_name(&text(p, "Vendor")),
+        model: own_name(&text(p, "Model")),
         removable: flag(p, "Removable")
             || flag(p, "MediaRemovable")
             || flag(p, "Ejectable")
@@ -1000,12 +1011,13 @@ impl Udisks {
             .map(|_| ())
     }
 
-    /// Set disk image `file` up read-only on a loop device and mount its file system read-only,
-    /// or each partition's when the whole image holds none; where the first went. An image already set up
-    /// by this user is reused. With nothing mountable on it the loop device is removed again.
+    /// Mount disk image `file` read-only, or else its partitions; where the first went. This user's
+    /// loop device on that file is reused, and one with nothing to mount on it removed.
     pub fn mount_image(&self, file: &Path) -> Result<PathBuf, Error> {
         let file = std::fs::canonicalize(file).map_err(io_error)?;
-        let loop_path = match self.snapshot()?.image_of(&file) {
+        let holds =
+            |device: &str| crate::places::loop_file(&self.sys, device.strip_prefix("/dev/")?);
+        let loop_path = match self.snapshot()?.image_of(&file, holds) {
             Some(l) => l.to_string(),
             None => self.loop_setup(&file)?,
         };
@@ -1945,12 +1957,12 @@ pub(crate) mod tests {
             "SetupByUID 0 is also a loop device not set up through UDisks2"
         );
         assert_eq!(
-            snap.image_of(Path::new("/home/u/debian.iso")),
-            Some(&*format!("{BD}/loop0"))
+            snap.image_of(Path::new("/var/lib/snapd/snaps/core.snap"), |_| None),
+            None
         );
         assert_eq!(
-            snap.image_of(Path::new("/var/lib/snapd/snaps/core.snap")),
-            None
+            snap.image_of(Path::new("/home/u/debian.iso"), |_| None),
+            Some(&*format!("{BD}/loop0"))
         );
         let names: Vec<&str> = snap.unmounted().iter().map(|v| v.device.as_str()).collect();
         assert_eq!(
@@ -1958,6 +1970,30 @@ pub(crate) mod tests {
             ["/dev/loop0"],
             "an image not mounted yet is listed like a stick"
         );
+    }
+
+    #[test]
+    fn a_loop_device_is_an_images_only_while_the_kernel_names_its_file() {
+        let iso = "/home/u/debian.iso";
+        let gone = "/home/u/debian.iso (deleted)";
+        let loops = ["loop0", "loop7"].map(|n| {
+            let path = OwnedObjectPath::try_from(format!("{BD}/{n}")).unwrap();
+            (path, loop_dev(n, iso, uid(), true))
+        });
+        let snap = fold(&loops.into());
+        for (first, second, found) in [
+            (None, None, Some("loop0")),
+            (Some(iso), None, Some("loop0")),
+            (Some(gone), Some(iso), Some("loop7")),
+            (Some(gone), Some(gone), None),
+        ] {
+            let holds = |device: &str| match device {
+                "/dev/loop0" => first.map(PathBuf::from),
+                _ => second.map(PathBuf::from),
+            };
+            let found = found.map(|n| format!("{BD}/{n}"));
+            assert_eq!(snap.image_of(Path::new(iso), holds), found.as_deref());
+        }
     }
 
     #[test]
@@ -2048,7 +2084,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_drive_label_loses_control_and_bidi_characters_and_shows_no_tail_past_32() {
+    fn a_drives_label_and_maker_lose_control_and_bidi_characters_and_a_long_tail() {
         let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
         let mut m = Objects::new();
         for (dev, label) in [
@@ -2061,7 +2097,11 @@ pub(crate) mod tests {
             block.insert("IdLabel".into(), s(label));
             m.insert(path(&format!("{BD}/{dev}")), p);
         }
+        let (odd, long) = ("/org/freedesktop/UDisks2/drives/odd", "y".repeat(100));
+        m.insert(path(odd), drive("\u{202e}Acme\n", &long, true, "usb"));
         let snap = fold(&m);
+        let maker = snap.disk(odd).unwrap().name();
+        assert_eq!(maker, format!("Acme {}", "y".repeat(40)));
         let name = |d: &str| snap.volume_by_device(d).unwrap().name(None);
         assert_eq!(name("/dev/sdc1"), "gpj.exeHome");
         assert_eq!(name("/dev/sdd1"), "Removable Disk", "nothing left to show");
@@ -2780,7 +2820,10 @@ pub(crate) mod tests {
                     .expect("connect")
             });
             Some(Fake {
-                udisks: Udisks::on(client),
+                udisks: Udisks {
+                    sys: dir.path().join("sys"),
+                    ..Udisks::on(client)
+                },
                 state,
                 file,
                 _service: service,
@@ -2827,12 +2870,24 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn an_image_already_set_up_gets_no_second_loop_device() {
+        fn an_image_already_set_up_gets_a_second_loop_device_only_once_it_was_replaced() {
             let Some(f) = fake(Image::Iso, true) else {
                 return;
             };
             f.udisks.mount_image(&f.file).expect("mounted");
-            assert_eq!(calls(&f), ["Mount loop0 options=Some(\"ro\")"]);
+            let mounted = "Mount loop0 options=Some(\"ro\")";
+            assert_eq!(calls(&f), [mounted]);
+
+            let held = f.udisks.sys.join("block/loop0/loop");
+            std::fs::create_dir_all(&held).unwrap();
+            let gone = format!("{} (deleted)\n", f.file.display());
+            std::fs::write(held.join("backing_file"), gone).unwrap();
+            f.state.lock().unwrap().mounted.clear();
+            f.udisks.mount_image(&f.file).expect("mounted");
+            assert_eq!(
+                calls(&f),
+                [mounted, "LoopSetup read-only=Some(true)", mounted]
+            );
         }
 
         #[test]

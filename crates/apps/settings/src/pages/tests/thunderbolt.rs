@@ -19,7 +19,7 @@ fn found() -> Found {
     Found {
         domains: 1,
         devices: vec![
-            dev("dock", "Dock", Status::Connected, false, false),
+            dev("dock", "Do\u{202e}ck", Status::Connected, false, false),
             dev("egpu", "Graphics Box", Status::Authorized, true, true),
             dev("drive", "Drive", Status::Disconnected, true, false),
         ],

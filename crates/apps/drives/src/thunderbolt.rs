@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::mpsc::Receiver;
 
 use reprisebus::bolt::{self, Change, Device, Found};
+use reprisefs::names::thunderbolt_label;
 use reprisekit::tr;
 
 pub enum Msg {
@@ -52,17 +53,14 @@ fn start(
     change: Change,
     spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
 ) {
-    let (uid, label) = (
-        d.uid.clone(),
-        d.label_or(&reprisekit::kit_tr!("thunderbolt-device")),
-    );
+    let (uid, label) = (d.uid.clone(), thunderbolt_label(&d));
     let p = poster.clone();
     let started = spawn(Box::new(move || {
         let result =
             bolt::carry_out(&d, change).map_err(|e| e.map(|told| reprisebus::told_text!(told)));
         p.post(Msg::Done {
             uid: d.uid.clone(),
-            label: d.label_or(&reprisekit::kit_tr!("thunderbolt-device")),
+            label: thunderbolt_label(&d),
             result,
         });
     }));
@@ -111,10 +109,7 @@ pub fn change_for(i: usize) -> Option<Change> {
 
 pub fn balloon(d: &Device) -> (String, String) {
     (
-        tr!(
-            "authorize-title",
-            device = d.label_or(&reprisekit::kit_tr!("thunderbolt-device"))
-        ),
+        tr!("authorize-title", device = thunderbolt_label(d)),
         tr!("authorize-body"),
     )
 }
@@ -132,7 +127,7 @@ mod tests {
         Device {
             path: format!("/org/freedesktop/bolt/devices/{uid}"),
             uid: uid.into(),
-            name: "Dock".into(),
+            name: "Do\u{202e}ck".into(),
             vendor: "Acme".into(),
             status,
             stored: false,

@@ -375,7 +375,7 @@ impl DrivesApp {
             log::info!(
                 "Thunderbolt device {} ({}) waits for authorization",
                 d.uid,
-                d.label_or("a Thunderbolt device")
+                reprisefs::names::thunderbolt_label(&d)
             );
             let (summary, body) = thunderbolt::balloon(&d);
             let tag = self.tag();
