@@ -120,10 +120,17 @@ fn settings(
                     vec![("rc_mode", "CQP".into()), low_power_pair(low_power)]
                 }
                 (Backend::Software, _) => {
-                    vec![
+                    let mut o = vec![
                         software_preset(codec),
                         ("crf", quality_crf(codec, q).to_string()),
-                    ]
+                    ];
+                    // SVT-AV1 else holds back some 65 pictures, which a file cut off loses; these
+                    // hold 25 at the same size and quality.
+                    if codec == Codec::Av1 {
+                        let held = "lookahead=0:hierarchical-levels=3";
+                        o.push(("svtav1-params", held.into()));
+                    }
+                    o
                 }
                 (Backend::Nvenc, _) => {
                     let mut o = constant_qp(backend, qp);

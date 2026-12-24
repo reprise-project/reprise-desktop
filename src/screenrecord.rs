@@ -3,14 +3,15 @@
 //! record the output under the pointer and stop a running recording; the picker's Record mode
 //! records an area, clipped to the output holding most of it. None starts while locked. A stop
 //! lets the recorder finish its file; one idle for `STOP_GRACE`, past `finish_cap` or stopped
-//! again is killed and its file kept. A recording stopped before anything was written leaves no
-//! file and no notice. An area recording stops when its output's scale or transform changes. A
-//! running recording holds off the screen saver and the lock (`idle`).
+//! again is killed. A file with a picture in it is kept however the recorder ended: it plays up to
+//! its last whole fragment. A recording stopped before a picture was written leaves no file and no
+//! notice. An area recording stops when its output's scale or transform changes. A running
+//! recording holds off the screen saver and the lock (`idle`).
 
 use std::ffi::OsString;
 use std::io::BufRead;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,9 +30,6 @@ const PROGRAM: &str = "reprise-record";
 /// before it is killed. One that works on or waits on its storage is waited for, up to
 /// [`finish_cap`].
 const STOP_GRACE: Duration = Duration::from_secs(5);
-/// The recorder's exit status for a recording that stopped by itself and kept its file; its last
-/// stderr line says why.
-const ENDED_EARLY: i32 = 3;
 /// The recorder's exit status for a recording saved whole whose sound stopped; its last stderr
 /// line says why.
 const SOUND_STOPPED: i32 = 4;
@@ -141,12 +139,42 @@ impl Made {
         (std::fs::symlink_metadata(&self.path).ok()).filter(|m| (m.dev(), m.ino()) == self.id)
     }
 
+    /// Whether the name is still the file made and no picture is in it: it is empty, or ends with
+    /// the header a recorder writes before its first fragment. Blocking.
+    fn blank(&self) -> bool {
+        let file = std::fs::File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&self.path);
+        file.is_ok_and(|f| {
+            let same = f.metadata().is_ok_and(|m| (m.dev(), m.ino()) == self.id);
+            same && only_header(&f).unwrap_or(false)
+        })
+    }
+
     /// Unlink the name when it is still the file made; blocking.
     fn remove(&self) {
         if self.metadata().is_some() {
             let _ = std::fs::remove_file(&self.path);
         }
     }
+}
+
+/// Whether MP4 `file` is whole boxes of a header and nothing after them.
+fn only_header(file: &std::fs::File) -> std::io::Result<bool> {
+    let len = file.metadata()?.len();
+    let mut at = 0;
+    while at < len {
+        let mut head = [0; 8];
+        file.read_exact_at(&mut head, at)?;
+        let [a, b, c, d, name @ ..] = head;
+        let size = u64::from(u32::from_be_bytes([a, b, c, d]));
+        if size < 8 || !matches!(&name, b"ftyp" | b"free" | b"moov") {
+            return Ok(false);
+        }
+        at += size;
+    }
+    Ok(at == len)
 }
 
 /// How a recorder run ended: its file and exit, or why it never started.
@@ -158,7 +186,7 @@ enum Ended {
         last_line: String,
         /// Killed while it finished the file.
         killed: bool,
-        /// Nothing was written into the file.
+        /// No picture was written into the file.
         empty: bool,
     },
     NotStarted(String),
@@ -407,7 +435,7 @@ impl State {
                 empty: true,
                 ..
             } => {
-                log::info!("screen recording stopped before anything was written");
+                log::info!("screen recording stopped before a picture was written");
                 remove_later(self, made);
             }
             Ended::Exited {
@@ -421,17 +449,8 @@ impl State {
                     self,
                     &tr!("recording-not-finished"),
                     &made.path,
-                    Some(&tr!("recording-may-not-play")),
+                    Some(&tr!("recording-cut-short")),
                 );
-            }
-            Ended::Exited {
-                made,
-                status: Some(ENDED_EARLY),
-                last_line,
-                ..
-            } => {
-                log::warn!("screen recording ended early: {last_line}");
-                stopped_early_notice(self, &made.path, &last_line);
             }
             Ended::Exited {
                 made,
@@ -456,6 +475,18 @@ impl State {
                 made,
                 status,
                 last_line,
+                empty: false,
+                ..
+            } => {
+                let why = failed_why(status, last_line);
+                log::warn!("screen recording ended early: {why}");
+                stopped_early_notice(self, &made.path, &why);
+            }
+            Ended::Exited {
+                made,
+                status,
+                last_line,
+                empty: true,
                 ..
             } => {
                 remove_later(self, made);
@@ -683,7 +714,7 @@ fn wait(mut child: std::process::Child, made: Made, killed: &AtomicBool) -> Ende
     }
     match child.wait() {
         Ok(s) => Ended::Exited {
-            empty: made.metadata().is_some_and(|m| m.len() == 0),
+            empty: made.blank(),
             made,
             ok: s.success(),
             status: s.code(),
@@ -709,7 +740,7 @@ fn failed_why(status: Option<i32>, last_line: String) -> String {
     }
 }
 
-/// Remove an unused or failed recording's file on a file job.
+/// Remove a recording's file with no picture in it on a file job.
 fn remove_later(state: &mut State, made: Made) {
     state.spawn_fs_job(move || {
         made.remove();
@@ -1082,7 +1113,7 @@ mod tests {
         assert_eq!(n.summary, "Screen recording not finished");
         assert_eq!(
             n.body,
-            "Screencast.mp4\nIt was stopped while it closed the file and may not play."
+            "Screencast.mp4\nIt was stopped while it closed the file and may be incomplete."
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1136,37 +1167,44 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_that_ended_early_keeps_its_file_and_says_why() {
+    fn a_recorder_that_failed_or_died_leaves_a_file_with_pictures_and_removes_an_empty_one() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let dir = std::env::temp_dir().join(format!("reprise-record-early-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Screencast.mp4");
-        let file = std::fs::File::create(&path).unwrap();
-        let made = Made::of(&file, path.clone()).unwrap();
-        let ended = Ended::Exited {
-            made,
-            ok: false,
-            status: Some(ENDED_EARLY),
-            last_line: "The screen changed size or format.".into(),
-            killed: false,
-            empty: false,
-        };
-        h.state.recording_ended(None, ended);
-        assert!(path.exists(), "kept");
-        let n = &h
-            .state
-            .notify
-            .log
-            .get(crate::notifyview::last_own(&h.state))
-            .unwrap()
-            .n;
-        assert_eq!(n.summary, "Screen recording stopped early");
-        assert_eq!(
-            n.body,
-            "The screen changed size or format.\nSaved as Screencast.mp4."
-        );
-        assert!(n.actions.iter().any(|(key, _)| key == "folder"));
+        let changed = "The screen changed size or format.";
+        let killed = "The recorder was killed.";
+        for (status, last_line, why) in [
+            (Some(3), changed, changed),
+            (Some(1), "", "The recorder stopped with status 1."),
+            (None, "", killed),
+        ] {
+            for empty in [false, true] {
+                let file = std::fs::File::create(&path).unwrap();
+                let ended = Ended::Exited {
+                    made: Made::of(&file, path.clone()).unwrap(),
+                    ok: false,
+                    status,
+                    last_line: last_line.into(),
+                    killed: false,
+                    empty,
+                };
+                h.state.recording_ended(None, ended);
+                let last = crate::notifyview::last_own(&h.state);
+                let n = h.state.notify.log.get(last).unwrap().n.clone();
+                let opens = n.actions.iter().any(|(key, _)| key == "folder");
+                if empty {
+                    h.until("the empty file removed", |_| !path.exists());
+                    assert_eq!(n.summary, "Screen recording failed", "{status:?}");
+                    assert_eq!((n.body.as_str(), opens), (why, false));
+                } else {
+                    assert_eq!(n.summary, "Screen recording stopped early", "{status:?}");
+                    assert_eq!(n.body, format!("{why}\nSaved as Screencast.mp4."));
+                    assert!(opens && path.exists(), "kept");
+                }
+            }
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1325,6 +1363,40 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_blank_with_no_more_than_a_header_and_only_while_it_is_the_one_made() {
+        let dir = std::env::temp_dir().join(format!("reprise-record-blank-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.mp4");
+        let boxes = |names: &[&[u8; 4]]| -> Vec<u8> {
+            (names.iter())
+                .flat_map(|n| [&[0, 0, 0, 12][..], *n, &[7; 4]].concat())
+                .collect()
+        };
+        let header = boxes(&[b"ftyp", b"free", b"free", b"moov"]);
+        let with = |more: &[u8]| [&header[..], more].concat();
+        for (what, bytes, blank) in [
+            ("empty", Vec::new(), true),
+            ("a header", header.clone(), true),
+            ("a fragment", with(&boxes(&[b"moof", b"mdat"])), false),
+            ("a fragment begun", with(&boxes(&[b"moof"])), false),
+            ("a torn box", with(&[0, 0, 0]), false),
+            ("a box past the end", with(&boxes(&[b"free"])[..10]), false),
+            ("a box of no size", with(&[0; 8]), false),
+            ("no movie", b"some other text".to_vec(), false),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            let made = Made::of(&std::fs::File::open(&path).unwrap(), path.clone()).unwrap();
+            assert_eq!(made.blank(), blank, "{what}");
+        }
+        std::fs::write(&path, "").unwrap();
+        let made = Made::of(&std::fs::File::open(&path).unwrap(), path.clone()).unwrap();
+        std::fs::rename(&path, dir.join("b.mp4")).unwrap();
+        std::os::unix::fs::symlink(dir.join("b.mp4"), &path).unwrap();
+        assert!(!made.blank(), "a link swapped in");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_failed_recording_removes_its_own_file_but_not_a_name_swapped_in() {
         let dir = std::env::temp_dir().join(format!("reprise-record-made-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1361,7 +1433,7 @@ mod tests {
         r.stopping = true;
         assert_eq!(
             tip(&r),
-            "Finishing the recording...\nClick to stop it now; the file may not play."
+            "Finishing the recording...\nClick to stop it now. The recording may then be incomplete."
         );
     }
 }
