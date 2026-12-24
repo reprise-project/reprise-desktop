@@ -94,7 +94,9 @@ pub struct Kept {
 /// What a rewrite does besides adding and keeping entries.
 #[derive(Default)]
 pub(super) struct Edit {
-    /// The entries it leaves out, by their paths in the zip.
+    /// What it leaves out, with everything below each.
+    pub out: Vec<PathBuf>,
+    /// The entries at or below `out`, by their paths in the zip.
     pub taking: HashSet<PathBuf>,
     /// A Delete's: the fingerprint of what it leaves out.
     pub taken: Option<Entries>,
@@ -133,8 +135,9 @@ fn top(roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     if roots.is_empty() || !roots.iter().all(|r| plain(r)) {
         return Err(tr!("archive-unread"));
     }
+    let all: HashSet<&Path> = roots.iter().map(PathBuf::as_path).collect();
     let mut top: Vec<PathBuf> = (roots.iter())
-        .filter(|r| !roots.iter().any(|o| o != *r && r.starts_with(o)))
+        .filter(|r| !r.ancestors().skip(1).any(|a| all.contains(a)))
         .cloned()
         .collect();
     top.sort();
@@ -156,11 +159,12 @@ fn present(
     held: &HashMap<&Path, Kind>,
     left_out: &HashSet<PathBuf>,
 ) -> Result<(), String> {
+    let linked: HashSet<&Path> = left_out.iter().flat_map(|p| p.ancestors()).collect();
     for root in roots {
         if !held.contains_key(root.as_path()) {
             return Err(tr!("archive-gone", name = name_of(root)));
         }
-        if left_out.iter().any(|p| p.starts_with(root)) {
+        if linked.contains(root.as_path()) {
             return Err(tr!("archive-entry-links", name = name_of(root)));
         }
     }
@@ -178,10 +182,12 @@ pub(super) fn deleting(
 ) -> Result<Edit, String> {
     let roots = top(roots)?;
     present(&roots, held, left_out)?;
+    let picked: HashSet<&Path> = roots.iter().map(PathBuf::as_path).collect();
     let mut taking: HashSet<PathBuf> = (old.iter())
-        .filter(|e| roots.iter().any(|r| e.path.starts_with(r)))
+        .filter(|e| e.path.ancestors().any(|a| picked.contains(a)))
         .map(|e| e.path.clone())
         .collect();
+    let out = roots.clone();
     let taken = archive::zip_stored(zip).map(|stored| {
         let (under, digest) = fingerprint(&stored, &roots);
         taking.extend(under.iter().map(|p| p.to_path_buf()));
@@ -192,6 +198,7 @@ pub(super) fn deleting(
         }
     });
     Ok(Edit {
+        out,
         taking,
         taken,
         ..Edit::default()
@@ -429,6 +436,18 @@ fn rename_rules_for(from: &Path, to: &Path, drops: bool) -> Result<Vec<OsString>
             .into_iter()
             .collect(),
     )
+}
+
+/// The rule putting `under` in place of the folder `from` and the number below it that a name
+/// starts with. `from` holds no character of a regular expression.
+pub(super) fn put_under(from: &str, under: &Path) -> Result<Vec<OsString>, String> {
+    let mut to = replacement(under.as_os_str().as_bytes());
+    if !to.is_empty() {
+        to.push(b'/');
+    }
+    let to = spelled(&to, to.contains(&b'\\') && drops_escapes());
+    let from = format!("^{from}/[0-9]*/");
+    rules(rule(from.as_bytes(), &to).map(|r| vec![r]))
 }
 
 /// The replacement `with` as a bsdtar that `drops` escapes reads it back: each `\` doubled.

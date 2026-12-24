@@ -1,22 +1,13 @@
-//! Writing into a zip browsed as a compressed folder: a file saved back into it, files dropped
-//! or pasted onto it, entries deleted or renamed in it ([`edits`]), a password added to, changed
-//! on or removed from it. The zip is rewritten
-//! whole by a chain of bsdtar children: the first reads the zip, opened once and never through a
-//! link, less the entries being replaced (and is left out when none stays); each next one adds
-//! one folder's files by name; the last writes a zip into a temp file beside the old one. A
-//! password job is one child instead, reading the zip (with its old password) and writing every
-//! file again, plain or encrypted with AES-256 with the new one, the passwords on its stdin
-//! ([`extract::spawn_keyed_io`]). Every file must decrypt whole with the old password before the
-//! child starts ([`archive::decrypts_whole`]), as the child's copy may pass over a failed
-//! authentication code, and the temp file must then hold only files encrypted with AES that the
-//! new password opens, or no encrypted entry.
-//! The temp file is listed and must hold exactly the old entries kept plus the files added, and
-//! takes the zip's place only while the zip is still the file that was read, and a rewrite holds
-//! the zip locked for its whole run, so rewrites of one zip take turns. A failure, Cancel
-//! or the deadline removes the temp file. A crash leaves it hidden beside the zip
-//! (`.<name>.<tag>.zipwrite`), the zip untouched; a rewrite holds its
-//! temp file locked, and the next rewrite of that zip removes one no rewrite holds that was not
-//! written to for that rewrite's deadline. docs/security.md "Writing into zips" has the rules.
+//! Writing into a zip browsed as a compressed folder: files saved, dropped or pasted into it,
+//! entries deleted or renamed ([`edits`]), its password added, changed or removed. One or two
+//! bsdtar children rewrite it whole: the first reads the zip, opened once and never through a
+//! link, less what is replaced (and is left out when nothing stays); the last adds the new files
+//! by name and writes a zip into a temp file beside the old one. A password job is one child.
+//! The temp file must hold exactly the old entries kept plus the files added, and takes the zip's
+//! place only while the zip is still the file that was read. A rewrite holds the zip locked for
+//! its whole run, so rewrites of one zip take turns. A failure, Cancel or the deadline removes the
+//! temp file; a crash leaves it hidden beside the zip, for a later rewrite to clear.
+//! docs/security.md "Writing into zips" has the rules.
 
 use crate::archive::{self, Entry, Key, Kind, Scratch, Store, io};
 use crate::compress::{Surveyed, tell_left};
@@ -32,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::Permissions;
 use std::io::Write;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
@@ -1165,6 +1156,7 @@ fn rewrite_watched(
     let held = held_kinds(&old, &left_out);
     let edit = match writes {
         Writes::Out(added) => edits::Edit {
+            out: added.roots.clone(),
             taking: taken_out(zip, added)?,
             ..edits::Edit::default()
         },
@@ -1176,7 +1168,8 @@ fn rewrite_watched(
         Writes::Adds { .. } | Writes::Key(_) => edits::Edit::default(),
     };
     let taking = &edit.taking;
-    if password.is_some() && outside {
+    // A pattern for a folder also takes `folder/../name`, which no listing shows.
+    if outside && matches!(writes, Writes::Delete { .. } | Writes::Key(_)) {
         return Err(tr!("archive-key-outside"));
     }
     if let Some(p) = password
@@ -1397,10 +1390,11 @@ fn rewrite_watched(
     let explicit: HashSet<&Path> = (old.iter().map(|e| e.path.as_path()))
         .chain(left_out.iter().map(PathBuf::as_path))
         .collect();
-    let excluded: Vec<&Path> = (kinds.keys().chain(&linked_in))
-        .copied()
-        .filter(|p| explicit.contains(p))
-        .chain(taking.iter().map(PathBuf::as_path))
+    let bytes_of = |p: &'_ Path| p.as_os_str().as_bytes().to_vec();
+    let excluded: Vec<OsString> = (kinds.keys().chain(&linked_in))
+        .filter(|p| explicit.contains(*p))
+        .map(|p| archive::excluding(&bytes_of(p)))
+        .chain((edit.out.iter()).map(|p| archive::excluding_below(&bytes_of(p))))
         .collect();
     // libarchive 3.8.10 reads an empty tar stream from a pipe as truncated, so a zip none of whose
     // entries stay is not read at all, and one that also takes nothing in is written empty.
@@ -1425,8 +1419,16 @@ fn rewrite_watched(
                 vec![keyed_stage(fd, new_key.is_some())]
             }
             None => {
-                let excluded = keeps_old.then_some(excluded.as_slice());
-                stages(&work, excluded, adds, (&rules, copy))?
+                let excluded = keeps_old.then_some(excluded);
+                // No entry of the zip starts with it, as the stage renames those that do.
+                let mark = (0u64..)
+                    .map(|n| format!("reprise-adding-{n}"))
+                    .find(|n| {
+                        let n = Path::new(n);
+                        !held.contains_key(n) && !left_out.contains(n)
+                    })
+                    .unwrap_or_default();
+                stages(&work, excluded, (adds, &mark), (&rules, copy))?
             }
         };
         // In the order the child asks: it reads an entry before it writes it.
@@ -2032,24 +2034,15 @@ fn walk(
     Ok((out, links))
 }
 
-/// The pattern that keeps the zip's entry at `path` out: every byte but `/` escaped, anchored at
-/// both ends.
-fn pattern(path: &Path) -> Vec<u8> {
-    archive::excluding(path.as_os_str().as_bytes()).into_vec()
-}
-
-/// The folder `work`/`stage-<i>` holding the folders of `a.under` with a link to `a.dir` at its
-/// end, which the stage adding `a` reads from.
-fn link_under(work: &Scratch, i: usize, a: &Adding) -> Result<PathBuf, String> {
+/// Makes `at` in `work` a link to the folder `dir`.
+fn link_at(work: &Scratch, at: &str, dir: &Path) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt;
-    let root = work.path().join(format!("stage-{i}"));
-    let link = root.join(&a.under);
-    let parent = link.parent().ok_or_else(|| tr!("archive-unread"))?;
+    let link = work.path().join(at);
+    let parent = link.parent().unwrap_or(work.path());
     (std::fs::DirBuilder::new().recursive(true).mode(0o700))
         .create(parent)
         .map_err(io)?;
-    std::os::unix::fs::symlink(&a.dir, &link).map_err(io)?;
-    Ok(root)
+    std::os::unix::fs::symlink(dir, &link).map_err(io)
 }
 
 /// Writes `bytes` to the new file `name` in the private folder `work`.
@@ -2067,19 +2060,20 @@ fn write_list(work: &Scratch, name: &str, bytes: &[u8]) -> Result<PathBuf, Strin
     Ok(path)
 }
 
-/// bsdtar's options that leave out the entries at `paths` and what is under them. The patterns go in
-/// a file in `work` it reads by line, but one holding a line break goes on the command line.
-pub(crate) fn leaving_out<'a>(
+/// bsdtar's options that leave out what `patterns` match ([`archive::excluding`]). A folder it reads
+/// from the disk goes with all below it, an archive's entry alone. The patterns go in a file in
+/// `work` it reads by line, but one holding a line break goes on the command line.
+pub(crate) fn leaving_out(
     work: &Scratch,
-    paths: impl Iterator<Item = &'a Path>,
+    patterns: impl Iterator<Item = OsString>,
 ) -> Result<Vec<OsString>, String> {
     let (mut argv, mut lines) = (Vec::new(), Vec::new());
-    for path in paths {
-        let p = pattern(path);
-        if p.contains(&b'\n') || p.contains(&b'\r') {
-            argv.extend([OsString::from("--exclude"), OsString::from_vec(p)]);
+    for p in patterns {
+        let bytes = p.as_bytes();
+        if bytes.contains(&b'\n') || bytes.contains(&b'\r') {
+            argv.extend([OsString::from("--exclude"), p]);
         } else {
-            lines.extend_from_slice(&p);
+            lines.extend_from_slice(bytes);
             lines.push(b'\n');
         }
     }
@@ -2089,18 +2083,18 @@ pub(crate) fn leaving_out<'a>(
     Ok(argv)
 }
 
-/// The chain's argument lists: the zip read as a pax stream (its own stdin) less the entries at
-/// `excluded`, its names edited by the `-s` rules `rules`, unless that is `None`, one stage per
-/// folder of `adds` adding its names, and a last stage writing the zip, with the entries of the
-/// zip `copy` when there are no `adds`. A stage adding into a folder of the zip reads its names through a
-/// link to its folder that it makes at that path in `work`, so they are stored below it.
+/// The chain's argument lists: the zip read as a pax stream (its own stdin) less what the patterns
+/// `excluded` match, its names edited by the `-s` rules `rules`, unless that is `None`; and a last
+/// stage writing the zip, which adds the names of `adds`, or without any the entries of the zip
+/// `copy`. It reads each folder of `adds` through a link of its own in `work`, below a folder `mark`,
+/// which a rule puts the folder of the zip in place of.
 /// The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more. They are each
-/// item it adds ([`walk`]), so its stage reads no folder: an `--exclude` there, for what is left
+/// item it adds ([`walk`]), so the stage reads no folder: an `--exclude` there, for what is left
 /// out, would leave the zip's own file of that path out of the stream too.
 fn stages(
     work: &Scratch,
-    excluded: Option<&[&Path]>,
-    adds: &[Adding],
+    excluded: Option<Vec<OsString>>,
+    (adds, mark): (&[Adding], &str),
     (rules, copy): (&[OsString], Option<&Path>),
 ) -> Result<Vec<Vec<OsString>>, String> {
     let os = |s: &str| OsString::from(s);
@@ -2109,35 +2103,39 @@ fn stages(
         let mut first: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", "pax"]
             .map(os)
             .into();
-        first.extend(leaving_out(work, excluded.iter().copied())?);
+        first.extend(leaving_out(work, excluded.into_iter())?);
         first.extend(rules.iter().cloned());
         // The zip's stdin opened again by path, so bsdtar reads its central directory.
         first.push(os("@/proc/self/fd/0"));
         argvs.push(first);
     }
-    for (i, a) in adds.iter().enumerate() {
+    if !adds.is_empty() {
         let mut names = Vec::new();
-        for n in &a.names {
-            names.extend_from_slice(a.under.join(n).as_os_str().as_bytes());
-            names.push(0);
+        let mut unders: Vec<&Path> = Vec::new();
+        for (i, a) in adds.iter().enumerate() {
+            let known = unders.iter().position(|u| *u == a.under);
+            let at = known.unwrap_or(unders.len());
+            if known.is_none() {
+                unders.push(&a.under);
+            }
+            let from = format!("{mark}/{at}/{i}");
+            link_at(work, &from, &a.dir)?;
+            for n in &a.names {
+                names.extend_from_slice(from.as_bytes());
+                names.push(b'/');
+                names.extend_from_slice(n.as_os_str().as_bytes());
+                names.push(0);
+            }
         }
-        let from = match a.under.as_os_str().is_empty() {
-            true => a.dir.clone(),
-            false => link_under(work, i, a)?,
-        };
-        let list = write_list(work, &format!("names-{i}"), &names)?;
-        let format = if i + 1 == adds.len() { "zip" } else { "pax" };
-        let mut argv: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", format]
+        let list = write_list(work, "names", &names)?;
+        let mut argv: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", "zip", "-n"]
             .map(os)
             .into();
-        argv.extend([
-            os("-n"),
-            os("-C"),
-            from.into(),
-            os("--null"),
-            os("-T"),
-            list.into(),
-        ]);
+        for (at, under) in unders.into_iter().enumerate() {
+            argv.extend(edits::put_under(&format!("{mark}/{at}"), under)?);
+        }
+        let from = work.path().to_path_buf();
+        argv.extend([os("-C"), from.into(), os("--null"), os("-T"), list.into()]);
         if !argvs.is_empty() {
             argv.push(os("@-"));
         }
@@ -2206,6 +2204,8 @@ fn run(
     bar: Written,
     m: &Meter,
 ) -> Result<(), String> {
+    #[cfg(test)]
+    tests::ran(argvs);
     let mut kids: Vec<Child> = Vec::new();
     let mut drains = Vec::new();
     let zip_fd = std::os::fd::AsRawFd::as_raw_fd(&zip);
@@ -2326,6 +2326,18 @@ mod tests {
 
     thread_local! {
         pub(super) static NO_SWAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// The patterns each child of this thread's last chain left entries out by.
+        static RAN: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn ran(argvs: &[Vec<OsString>]) {
+        let patterns = |argv: &Vec<OsString>| {
+            let list = argv.iter().skip_while(|a| *a != "-X").nth(1);
+            list.map_or(0, |l| {
+                std::fs::read(l).unwrap().split(|b| *b == b'\n').count() - 1
+            })
+        };
+        RAN.set(argvs.iter().map(patterns).collect());
     }
 
     /// The seconds a test gives a rewrite of `zip`.
@@ -2643,7 +2655,10 @@ mod tests {
             "as two older pastes left it"
         );
         pasting(&zip, &["n.txt"]).expect("written");
-        assert_eq!(held(&zip), ["n.txt"]);
+        assert_eq!(
+            (held(&zip), RAN.take().len()),
+            (vec!["n.txt".to_string()], 1)
+        );
 
         std::fs::write(&zip, EMPTY_ZIP).expect("write");
         let added = pasted(&zip, &["n.txt"]);
@@ -2712,13 +2727,14 @@ mod tests {
                 .map(|a| a.iter().any(|w| w.as_bytes().starts_with(b"@")))
                 .collect()
         };
-        let argvs = stages(&work(), None, &adds, (&[], None)).expect("stages");
+        let adds = (&adds[..], "mark");
+        let argvs = stages(&work(), None, adds, (&[], None)).expect("stages");
         assert_eq!(
             reads(&argvs),
             [false],
             "the one stage adds and reads no archive"
         );
-        let argvs = stages(&work(), Some(&[]), &adds, (&[], None)).expect("stages");
+        let argvs = stages(&work(), Some(Vec::new()), adds, (&[], None)).expect("stages");
         assert_eq!(
             reads(&argvs),
             [true, true],
@@ -3523,24 +3539,29 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_refuses_a_zip_with_other_links_and_a_folder_holding_a_link() {
-        let (t, zip) = zip_of(
-            &[("a.txt", "a"), ("d/x.txt", "x"), ("d/l", "-> x.txt")],
-            &[],
-        );
-        let keep = t.path().join("keep");
-        let before = std::fs::read(&zip).expect("read");
-        assert_eq!(
-            deleted(&zip, &["d"], &keep).err().as_deref(),
-            Some("'d' holds links or special files, which a compressed folder leaves as they are.")
-        );
-        std::fs::hard_link(&zip, t.path().join("b.zip")).expect("a hard link");
-        assert_eq!(
-            deleted(&zip, &["a.txt"], &keep).err().as_deref(),
-            Some("it has other links to it, which would keep what is deleted.")
-        );
-        assert_eq!(std::fs::read(&zip).expect("read"), before);
-        assert!(std::fs::read_dir(&keep).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound));
+    fn a_delete_refuses_what_would_stay_or_go_unseen() {
+        let links =
+            "'d' holds links or special files, which a compressed folder leaves as they are.";
+        let named = "it has other links to it, which would keep what is deleted.";
+        let outside =
+            "it holds entries whose names lead outside its folder, so it was left as it was.";
+        for (entry, other_name, why) in [
+            (("d/l", "-> x.txt"), false, links),
+            (("a.txt", "a"), true, named),
+            (("d/../a.txt", "a"), false, outside),
+        ] {
+            let (t, zip) = zip_of(&[("d/x.txt", "x"), entry], &[]);
+            if other_name {
+                std::fs::hard_link(&zip, t.path().join("b.zip")).expect("a hard link");
+            }
+            let keep = t.path().join("keep");
+            let before = std::fs::read(&zip).expect("read");
+            assert_eq!(deleted(&zip, &["d"], &keep).err().as_deref(), Some(why));
+            let for_good = delete(&zip, &["d".into()], None, &meter());
+            assert_eq!(for_good.err().map(|e| e.why()).as_deref(), Some(why));
+            assert_eq!(std::fs::read(&zip).expect("read"), before);
+            assert!(!keep.exists());
+        }
     }
 
     #[test]
@@ -3702,6 +3723,53 @@ mod tests {
         assert!(archive::zip_sealed(&zip));
         rekeyed(&zip, &Password::Remove(key), &meter()).expect("no password");
         assert_eq!(names()[2], raw(b"e/caf\x82.txt"));
+    }
+
+    #[test]
+    fn a_deleted_folder_is_one_pattern_and_folders_pasted_together_one_stage() {
+        let names: Vec<String> = (0..1000).map(|i| format!("folder/f{i}")).collect();
+        let mut files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "x")).collect();
+        // A name the stage that adds gives its own folder.
+        let own = ["folder2/x", "q/folder/x", "reprise-adding-0/0/0/x"];
+        files.extend(own.map(|n| (n, "own")));
+        let outside: Vec<String> = (0..50).map(|i| format!("{i}/n{i}")).collect();
+        let outside: Vec<(&str, &str)> = outside.iter().map(|n| (n.as_str(), "new")).collect();
+        let (t, zip) = zip_of(&files, &outside);
+        let gone = kept(&zip, &["folder"], &t.path().join("keep"));
+        assert_eq!(
+            (held(&zip), RAN.take()),
+            (own.map(String::from).into(), vec![1, 0])
+        );
+        put_back(&zip, &gone, &meter()).expect("Undo puts them back");
+        assert_eq!(held(&zip).len(), 1003);
+
+        let adds: Vec<Adding> = (0..50)
+            .map(|i| Adding {
+                dir: t.path().join("src").join(i.to_string()),
+                names: vec![format!("n{i}").into()],
+                under: if i % 2 == 0 {
+                    ODD.into()
+                } else {
+                    PathBuf::new()
+                },
+                over: if i % 3 == 0 {
+                    Over::Keeps
+                } else {
+                    Over::Replaces
+                },
+            })
+            .collect();
+        rewrite(&zip, &adds, &meter(), Bound::default()).expect("written");
+        assert_eq!(RAN.take().len(), 2);
+        let held = held(&zip);
+        assert_eq!(held.len(), 1003 + 50);
+        for name in own
+            .map(String::from)
+            .into_iter()
+            .chain([format!("{ODD}/n48"), "n49".into()])
+        {
+            assert!(held.contains(&name), "{name}");
+        }
     }
 
     #[test]
