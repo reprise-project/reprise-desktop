@@ -2740,6 +2740,46 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_offer_of_an_x11_copy_reads_nothing_of_a_later_one() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(window);
+        let claim = |s: &State| match current_data_device_selection_userdata(&s.seat).as_deref() {
+            Some(Owner::X11(_, from)) => Some(from.claim),
+            _ => None,
+        };
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let first = x11_owner(&mut h, b"first".to_vec(), done.clone());
+        h.until("the first copy is on the seat", |s| claim(s).is_some());
+        let offered = claim(&h.state);
+
+        let mut app = h.connect_in_flatpak("org.example.App");
+        app.data_device();
+        h.map_toplevel(&mut app, "org.example.App", 300, 200);
+        h.roundtrip(&mut app);
+        let kept = app.side.selection.clone().expect("the focused app's offer");
+        assert_eq!(h.paste(&mut app, HELD_AS), b"first");
+
+        h.state.focus_window(window);
+        h.roundtrip(&mut app);
+        let second = x11_owner(&mut h, b"second".to_vec(), done.clone());
+        h.until("the second copy is on the seat", |s| {
+            claim(s).is_some_and(|c| Some(c) != offered)
+        });
+        h.roundtrip(&mut app);
+        assert_eq!(app.side.selection, Some(kept), "it hears no later offer");
+        assert_eq!(h.paste(&mut app, HELD_AS), b"");
+
+        done.store(true, std::sync::atomic::Ordering::Release);
+        first.join().expect("the first X11 owner");
+        second.join().expect("the second X11 owner");
+    }
+
+    #[test]
     fn a_large_x11_selection_read_cut_off_by_the_x_server_leaving_does_not_panic() {
         use std::os::fd::{AsFd as _, AsRawFd as _};
 
