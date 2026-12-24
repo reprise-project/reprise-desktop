@@ -775,8 +775,8 @@ fn nothing_is_selected_once_a_drag_took_the_selection_away() {
         mods: repriseapp::Mods::default(),
     });
     ex.event(crate::MAIN, left, &mut ctx);
-    std::fs::remove_file(dir.path().join("c.txt")).expect("rm");
-    ex.refresh(&mut ctx);
+    ex.delete_now(&[dir.path().join("c.txt")], &[true], &mut ctx);
+    ex.finish_puts(&mut ctx);
     assert_eq!(selected(&ex), ["e.txt"], "a delete hands its place on");
 }
 

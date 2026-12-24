@@ -492,6 +492,7 @@ impl Explorer {
             }
             self.leave(r);
         }
+        self.search_begun = self.departures.begin();
         let run = self.search_run;
         let globs = self.globs.clone();
         let place = self.place.clone();
@@ -572,6 +573,7 @@ impl Explorer {
         if !self.search.landed(found.serial, found.no_tool) || found.read.place != self.place {
             return Reply::none();
         }
+        self.departures.landed(self.search_begun);
         let renamed = self.renamed.take();
         let reply = match again.as_ref() == self.search.shown() {
             true => {

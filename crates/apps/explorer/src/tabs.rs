@@ -231,6 +231,7 @@ impl Explorer {
         }
         self.popup = None;
         self.drop_rename_box();
+        self.departures.settle();
         self.opened_to_search = false;
         // What waits on the listing belongs to the tab left, so it goes, even when this tab
         // shows the same folder.

@@ -41,6 +41,7 @@ fn a_rename_whose_relist_lands_late_keeps_the_renamed_item_selected() {
     let (answer, gate) = std::sync::mpsc::channel::<()>();
     ex.reading = Some(crate::Reading {
         key: (place, ex.folders.show_hidden, ctx.icons.scale()),
+        begun: 0,
         job: repriseapp::listjob::Job::spawn(None, move || {
             gate.recv().ok();
             before

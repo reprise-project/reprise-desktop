@@ -711,7 +711,11 @@ fn answer_yes(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) {
 fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_back() {
     let mut ctx = test_ctx();
     let (t, zip, _) = zip_beside(
-        &[("docs/old.txt", "old"), ("top.txt", "top")],
+        &[
+            ("docs/old.txt", "old"),
+            ("docs/zed.txt", "zed"),
+            ("top.txt", "top"),
+        ],
         &[],
         &mut ctx,
     );
@@ -729,7 +733,19 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
         _ => panic!("the Confirm box"),
     }
     answer_yes(&mut ex, &mut ctx);
-    assert_eq!(zip_holds(&zip), [("top.txt".into(), "top".into())]);
+    assert_eq!(
+        zip_holds(&zip),
+        [
+            ("docs/zed.txt".into(), "zed".into()),
+            ("top.txt".into(), "top".into())
+        ]
+    );
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1);
+    assert_eq!(
+        ex.selection_paths(),
+        [zip.join("docs/zed.txt")],
+        "the entry beside it takes the selection"
+    );
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
 
     ex.undo_last(&mut ctx);

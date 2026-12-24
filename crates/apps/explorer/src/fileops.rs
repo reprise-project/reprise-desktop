@@ -1863,6 +1863,9 @@ impl Explorer {
                 let Some((src, op, name, folder)) = u.ops.get(index) else {
                     continue;
                 };
+                if moved_whole(*op, &left) {
+                    self.departures.removed(src.clone());
+                }
                 let dest = u.dir.join(&landed);
                 let (title, text) = op.landed_late(&landed.to_string_lossy());
                 let mut text = Message::from(text);
@@ -1949,8 +1952,11 @@ impl Explorer {
                     put.note_landed(dest.clone(), overtaken);
                     let (src, op, name, folder) = &put.ops[index];
                     put.landed_folder |= folder;
-                    if put.cut.is_some() && moved_whole(*op, &left) {
-                        put.cut_moved.push(src.clone());
+                    if moved_whole(*op, &left) {
+                        self.departures.removed(src.clone());
+                        if put.cut.is_some() {
+                            put.cut_moved.push(src.clone());
+                        }
                     }
                     if !left.is_empty() {
                         let failed = |why| Reason::Put(*op, why);

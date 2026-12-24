@@ -17,6 +17,7 @@ mod choosedetails;
 mod chrome;
 mod commands;
 mod copydlg;
+mod departures;
 mod details;
 mod dialogs;
 mod drag;
@@ -308,6 +309,8 @@ pub(crate) struct Reading {
     /// The place, hidden-files setting and icon scale the read was started with.
     key: (Place, bool, i32),
     job: Job<Read>,
+    /// The listing's number ([`departures::Departures::begin`]).
+    begun: u64,
     /// A relist joined the read after it started: the folder is read once more when it lands.
     again: bool,
     /// What waits on this read, run once it lands and is shown; leaving the place drops it
@@ -490,6 +493,8 @@ pub struct Explorer {
     pub(crate) renamed: Option<(PathBuf, Vec<PathBuf>)>,
     /// The tool behind a search: [`reprisefs::search::try_run`], or a test's own.
     pub(crate) search_run: search::Runner,
+    /// The number of the last search's listing ([`departures::Departures::begin`]).
+    search_begun: u64,
     pub explorer_bar: ExplorerBar,
     pub taskpane: TaskPane,
     pub pane_cmds: Vec<Vec<commands::Command>>,
@@ -687,8 +692,9 @@ pub struct Explorer {
     /// When a drop's put started, until it asks nothing more: a box it raises within
     /// [`dialogs::DROP_RAISE`] asks for the keyboard, which the compositor grants a drop target.
     pub(crate) dropped_at: Option<std::time::Instant>,
+    pub(crate) departures: departures::Departures,
     /// What the last drag took from the list, until a key or a press on the window: once it is
-    /// gone nothing takes its selection ([`Explorer::fill_gap`]).
+    /// gone nothing takes its selection ([`Explorer::hand_on`]).
     pub(crate) dragged: Vec<PathBuf>,
     /// What the drag's files are to each folder it rested on ([`drag::Facts`]).
     pub(crate) drop_facts: Vec<drag::FactsRead>,
@@ -1541,6 +1547,7 @@ impl Explorer {
             search_job: None,
             renamed: None,
             search_run: reprisefs::search::try_run,
+            search_begun: 0,
             explorer_bar: ExplorerBar {
                 title: tr!("explorer-unopened-folders"),
                 width: settings.bar_width,
@@ -1706,6 +1713,7 @@ impl Explorer {
             clip_scratch: Default::default(),
             bin_cut: Vec::new(),
             looked_through: HashSet::new(),
+            departures: Default::default(),
             drawn_scale: 0,
             toolbar_px: 0,
             drawn_theme: None,
@@ -2570,17 +2578,18 @@ impl Explorer {
     }
 
     /// Runs `list`, a listing of the place shown, keeping the selection, a rename in progress
-    /// and the scroll position.
+    /// and the scroll position. A selection that left whole goes by [`Explorer::hand_on`].
     fn keeping_view(
         &mut self,
         ctx: &mut Ctx,
         list: impl FnOnce(&mut Self, &mut Ctx) -> Reply,
     ) -> Reply {
+        self.note_renames();
         let (chosen, focused) = (self.selection_paths(), self.kept_focus());
-        let gap = self.sv.selection.set.first().map(|&first| {
-            let listed: Vec<PathBuf> = self.items.iter().map(|it| it.path.clone()).collect();
-            (first, listed)
-        });
+        let listed: Vec<PathBuf> = match chosen.is_empty() {
+            true => Vec::new(),
+            false => self.items.iter().map(|it| it.path.clone()).collect(),
+        };
         // The folder watch fires refreshes unasked; they keep the scroll position.
         let (top, left) = (self.sv_layout.shown_top(&self.sv), self.sv.left);
         // A rename in progress survives the re-listing, by path: the folder watch
@@ -2593,45 +2602,75 @@ impl Explorer {
         // The listing drops the selection for a moment, and the note with it.
         let said = self.start_menu_said.take();
         let reply = list(self, ctx);
-        self.reselect(&chosen, focused);
+        let kept: Vec<PathBuf> = chosen.iter().map(|p| self.now_at(p)).collect();
+        let focused = focused.map(|(p, placed)| (self.now_at(&p), placed));
+        self.reselect(&kept, focused);
         self.start_menu_said = said;
         if let Some((path, ed)) = editing
-            && let Some(j) = self.index_of(&path)
+            && let Some(j) = self.index_of(&self.now_at(&path))
         {
             self.sv.edit = Some((j, ed));
         }
         self.restore_scroll(top, left, ctx);
-        if let Some((first, listed)) = gap {
-            self.fill_gap(first, &listed, ctx);
-        }
+        self.hand_on(chosen, listed, ctx);
+        self.departures.spend();
         self.refresh_chrome(ctx);
         reply
     }
 
-    /// After a re-listing that dropped every selected entry, selects and shows the entry that took
-    /// the first one's place. `listed` is the listing before and `first` that entry's index in it:
-    /// the next entry still listed takes it, else the last one before. An entry the Search field
-    /// only narrows out of view leaves the selection empty, as does one a drag took away.
-    fn fill_gap(&mut self, first: usize, listed: &[PathBuf], ctx: &Ctx) {
-        let Some(lost) = listed.get(first) else {
-            return;
-        };
-        if !self.sv.selection.set.is_empty()
-            || self.dragged.contains(lost)
-            || self.all_items().iter().any(|it| it.path == *lost)
-        {
-            return;
+    /// Takes in the renames the folder watch saw since the last call.
+    fn note_renames(&mut self) {
+        if let Some(watch) = &mut self.watch {
+            self.departures.renamed(watch.take_renames());
         }
-        let (before, after) = listed.split_at(first);
-        let Some(j) = (after.iter().find_map(|p| self.index_of(p)))
-            .or_else(|| before.iter().rev().find_map(|p| self.index_of(p)))
-        else {
-            return;
+    }
+
+    /// The path the entry once listed at `path` has now: the one it was renamed to, once `path`
+    /// is listed no more.
+    fn now_at(&self, path: &Path) -> PathBuf {
+        let to = match self.index_of(path) {
+            Some(_) => None,
+            None => self.departures.new_name(path),
         };
-        self.sv.selection.set_only(Some(j));
-        let lay = self.layout(ctx);
-        let sl = self.view_layout(lay.view, ctx);
-        shellview::follow(&mut self.sv, &sl);
+        to.unwrap_or(path).to_path_buf()
+    }
+
+    /// After a re-listing that dropped every entry of the selection `chosen` of the listing
+    /// `listed`, selects what takes its place ([`departures::Heir`]), now or, for an empty `chosen`
+    /// after an earlier one, once its report is in. An entry the Search field only narrows out of
+    /// view leaves the selection empty, as does one a drag took away.
+    fn hand_on(&mut self, chosen: Vec<PathBuf>, listed: Vec<PathBuf>, ctx: &Ctx) {
+        if !self.sv.selection.set.is_empty() {
+            return self.departures.settle();
+        }
+        let mut departures = std::mem::take(&mut self.departures);
+        let narrowed: HashSet<&Path> = match self.narrow.applied.is_empty() {
+            true => HashSet::new(),
+            false => (self.all_items().iter()).map(|it| &*it.path).collect(),
+        };
+        if chosen.is_empty() {
+            departures.relisted(|p| self.index_of(p).is_some() || narrowed.contains(p));
+        } else {
+            let left: Vec<&PathBuf> = (chosen.iter())
+                .filter(|p| !narrowed.contains(p.as_path()))
+                .collect();
+            departures.lose(&left, &self.dragged.iter().collect(), listed);
+        }
+        self.departures = departures;
+        match self.departures.heir(|p| self.index_of(p)) {
+            None => {}
+            Some(departures::Heir::Next(i)) => {
+                self.sv.selection.set_only(Some(i));
+                self.departures.settle();
+                let lay = self.layout(ctx);
+                let sl = self.view_layout(lay.view, ctx);
+                shellview::follow(&mut self.sv, &sl);
+            }
+            Some(departures::Heir::Focus(i)) => {
+                self.sv.selection.focus.get_or_insert(i);
+                self.sv.selection.placed = true;
+            }
+        }
     }
 
     /// Lists `place`. Its folder is read on a thread; one that takes longer than [`LIST_WAIT`]
@@ -2684,14 +2723,18 @@ impl Explorer {
             self.reading = Some(r);
             return Reply::none();
         }
-        let (job, again) = match joined {
-            Some(r) => (r.job, true),
-            None => (self.spawn_listing(key.0.clone(), ctx), false),
+        let (begun, job, again) = match joined {
+            Some(r) => (r.begun, r.job, true),
+            None => {
+                let (begun, job) = self.spawn_listing(key.0.clone(), ctx);
+                (begun, job, false)
+            }
         };
         if !carried.is_empty() {
             self.reading = Some(Reading {
                 key,
                 job,
+                begun,
                 again,
                 after: carried,
                 fresh: !again,
@@ -2701,6 +2744,7 @@ impl Explorer {
         match job.wait(self.list_wait()) {
             Some(read) => {
                 let reply = self.show_read(read, ctx);
+                self.departures.landed(begun);
                 if again {
                     self.read_again(ctx);
                 }
@@ -2710,6 +2754,7 @@ impl Explorer {
                 self.reading = Some(Reading {
                     key,
                     job,
+                    begun,
                     again,
                     after: Vec::new(),
                     fresh: false,
@@ -2733,29 +2778,33 @@ impl Explorer {
     /// an older read asked for.
     fn read_again(&mut self, ctx: &Ctx) {
         let place = self.place.clone();
-        let job = self.spawn_listing(place.clone(), ctx);
+        let (begun, job) = self.spawn_listing(place.clone(), ctx);
         self.reading = Some(Reading {
             key: (place, self.folders.show_hidden, ctx.icons.scale()),
             job,
+            begun,
             again: false,
             after: Vec::new(),
             fresh: false,
         });
     }
 
-    /// Starts the read of `place` on a listing thread that wakes the window once it answers.
+    /// Starts the read of `place` on a listing thread that wakes the window once it answers, with
+    /// the listing's number ([`departures::Departures::begin`]).
     /// While a test holds listings, it waits for the test's write lock to drop first.
-    fn spawn_listing(&mut self, place: Place, ctx: &Ctx) -> Job<Read> {
+    fn spawn_listing(&mut self, place: Place, ctx: &Ctx) -> (u64, Job<Read>) {
+        let begun = self.departures.begin();
         let (read, fill) = self.reader(place, ctx);
         self.filling.extend(fill);
         #[cfg(test)]
         if let Some(gate) = self.held_listings.clone() {
-            return Job::spawn(Some(&ctx.wake), move || {
+            let job = Job::spawn(Some(&ctx.wake), move || {
                 drop(gate.read());
                 read()
             });
+            return (begun, job);
         }
-        Job::spawn(Some(&ctx.wake), read)
+        (begun, Job::spawn(Some(&ctx.wake), read))
     }
 
     /// The read of `place` for a listing's thread. The Folders nodes on the way are read beside
@@ -2881,11 +2930,13 @@ impl Explorer {
     pub(crate) fn take_read(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let read = self.reading.as_ref()?.job.take()?;
         let Reading {
+            begun,
             again,
             after,
             fresh,
             ..
         } = self.reading.take()?;
+        self.departures.landed(begun);
         let reply = if read.place == self.place {
             self.keeping_view(ctx, |ex, ctx| ex.show_read(read, ctx))
         } else {
@@ -2950,6 +3001,7 @@ impl Explorer {
         // and a tab put back the view it showed when its folder keeps none.
         let moved = place != self.place;
         if moved {
+            self.departures.leave();
             self.settings.follow_folder(place.sort_key().as_deref());
             let tab_put = self.settings.view.is_none()
                 && (self.tab_view.as_ref()).is_some_and(|(p, ..)| *p == place);
@@ -3051,6 +3103,10 @@ impl Explorer {
             }
             _ => Reply::none(),
         };
+        // The watch set again below forgets them.
+        if !moved {
+            self.note_renames();
+        }
         if let Some(w) = self.watch.as_mut() {
             match place.path() {
                 Some(_) if place == Place::RecycleBin => {
@@ -4702,6 +4758,9 @@ impl Explorer {
             Event::Tick | Event::Pointer(PointerInput::Motion { .. })
         );
         let mut reply = route(self, win, ev, ctx);
+        if !self.sv.selection.set.is_empty() || !self.sv.selection.placed {
+            self.departures.settle();
+        }
         reply = reply.and(self.sync_preview(ctx));
         self.sync_tree_watch(ctx);
         reply.redraw |= self.sync_search_crumb();

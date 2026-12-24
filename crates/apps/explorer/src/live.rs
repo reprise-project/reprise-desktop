@@ -2389,6 +2389,7 @@ pub(crate) mod tests {
         let (answer, gate) = std::sync::mpsc::channel::<()>();
         ex.reading = Some(crate::Reading {
             key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
+            begun: 0,
             job: repriseapp::listjob::Job::spawn(None, move || {
                 gate.recv().ok();
                 read()
@@ -2420,6 +2421,7 @@ pub(crate) mod tests {
         let (answer, gate) = std::sync::mpsc::channel::<()>();
         ex.reading = Some(crate::Reading {
             key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
+            begun: 0,
             job: repriseapp::listjob::Job::spawn(None, move || {
                 gate.recv().ok();
                 before
@@ -2454,6 +2456,7 @@ pub(crate) mod tests {
         let before = (ex.reader(place.clone(), &ctx).0)();
         ex.reading = Some(crate::Reading {
             key: (place, ex.folders.show_hidden, ctx.icons.scale()),
+            begun: 0,
             job: repriseapp::listjob::Job::spawn(None, move || before),
             again: false,
             after: Vec::new(),

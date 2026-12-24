@@ -1190,6 +1190,7 @@ pub(crate) mod tests {
         let (_shares, job) = repriseapp::listjob::Job::pair();
         ex.reading = Some(crate::Reading {
             key: (go.clone(), false, 1),
+            begun: 0,
             job,
             again: false,
             after: Vec::new(),
@@ -1243,6 +1244,7 @@ pub(crate) mod tests {
             let (answer, gate) = std::sync::mpsc::channel::<()>();
             ex.reading = Some(crate::Reading {
                 key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
+                begun: 0,
                 job: repriseapp::listjob::Job::spawn(None, move || {
                     gate.recv().ok();
                     read()

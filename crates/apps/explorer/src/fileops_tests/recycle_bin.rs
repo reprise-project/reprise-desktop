@@ -73,6 +73,8 @@ fn restore_puts_the_selection_back_then_everything() {
     );
     assert!(!dir.join("a.txt").exists(), "only the selection came back");
     assert_eq!(ex.items.len(), 1, "the bin re-listed without it");
+    let left = ex.items[0].path.clone();
+    assert_eq!(ex.selection_paths(), [left], "the item left is selected");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Restore));
 
     ex.run(Command::Undo, &mut ctx);
@@ -152,6 +154,30 @@ fn a_bin_item_cut_and_pasted_lands_in_the_folder_and_undo_bins_it_again() {
         "Undo sent it back to the bin"
     );
     assert_eq!(bin_bodies(home.path()), ["a"]);
+}
+
+#[test]
+fn a_bin_item_another_program_erased_leaves_nothing_selected() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let paths = ["a.txt", "b.txt"].map(|n| home.path().join(n));
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    for path in &paths {
+        std::fs::write(path, "x").expect("write");
+        ex.delete_now(std::slice::from_ref(path), &[], &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 2);
+    ex.sv.selection.set_only(Some(0));
+    let gone = ex.items[0].trashed.clone().expect("a record");
+    std::fs::remove_file(&gone.files).expect("rm");
+    std::fs::remove_file(&gone.info).expect("rm");
+    ex.refresh(&mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1);
+    assert!(ex.sv.selection.is_empty());
 }
 
 /// The bin item cut in this window was emptied and another file of its name trashed since: the

@@ -28,35 +28,277 @@ fn a_refresh_keeps_the_selection_when_its_index_moves() {
     assert_eq!(ex.sv.selection.set.iter().copied().collect::<Vec<_>>(), [c]);
 }
 
+/// The names selected, in listing order.
+fn picked(ex: &Explorer) -> Vec<&str> {
+    let name = |&i: &usize| ex.items[i].name.as_str();
+    ex.sv.selection.set.iter().map(name).collect()
+}
+
+/// A folder of the folders `names`, `chosen` selected and the list holding the keyboard.
+fn folders(
+    names: &[&str],
+    chosen: &[&str],
+    ctx: &mut Ctx,
+) -> (tempfile::TempDir, std::path::PathBuf, Explorer) {
+    let top = tempfile::tempdir().expect("a temp dir");
+    let dir = top.path().join("shown");
+    for name in names {
+        std::fs::create_dir_all(dir.join(name)).expect("mkdir");
+    }
+    let mut ex = test_explorer(Place::Folder(dir.clone()), ctx);
+    ex.focus = Focus::View;
+    ex.keyboard = true;
+    let chosen: Vec<_> = chosen.iter().map(|n| dir.join(n)).collect();
+    ex.select_paths(&chosen);
+    (top, dir, ex)
+}
+
 #[test]
-fn a_relist_that_drops_the_selection_selects_the_entry_that_took_its_place() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    for name in ["alpha.txt", "beta.txt", "delta.txt", "gamma.txt"] {
-        std::fs::write(dir.path().join(name), "x").expect("write");
+fn an_entry_another_program_removed_leaves_nothing_for_a_key_to_act_on() {
+    let mut ctx = test_ctx();
+    let (_top, dir, mut ex) = folders(&["Apple", "Box", "Crate"], &["Box"], &mut ctx);
+    std::fs::remove_dir(dir.join("Box")).expect("rmdir");
+    ex.refresh(&mut ctx);
+    assert_eq!(picked(&ex), [""; 0]);
+    let near = ex.sv.selection.focus.map(|i| ex.items[i].name.as_str());
+    assert_eq!(near, Some("Crate"), "the keyboard stays near");
+
+    let place = ex.place.clone();
+    let held = |ctrl, shift| repriseapp::Mods {
+        ctrl,
+        shift,
+        ..Default::default()
+    };
+    for (sym, mods) in [
+        (keysym::DELETE, held(false, false)),
+        (keysym::DELETE, held(false, true)),
+        (keysym::RETURN, held(false, false)),
+        (keysym::F2, held(false, false)),
+        (u32::from(b'x'), held(true, false)),
+    ] {
+        let mut key = key_in(sym);
+        key.mods = mods;
+        let r = ex.event(crate::MAIN, repriseapp::Event::Key(key), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert!(ex.dialog().is_none(), "{sym:#x} asks nothing");
+        assert!(!ex.renaming() && ex.place == place, "{sym:#x}");
+        assert!(r.copy_files.is_none() && r.spawn.is_empty(), "{sym:#x}");
+        assert_eq!(picked(&ex), [""; 0], "{sym:#x}");
+    }
+
+    let down = repriseapp::Event::Key(key_in(keysym::DOWN));
+    ex.event(crate::MAIN, down, &mut ctx);
+    assert_eq!(picked(&ex), ["Crate"], "an arrow picks it");
+    let enter = repriseapp::Event::Key(key_in(keysym::RETURN));
+    ex.event(crate::MAIN, enter, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.place == Place::Folder(dir.join("Crate"))
+    });
+}
+
+#[test]
+fn the_rest_of_a_selection_stays_when_another_program_removes_one_of_it() {
+    let mut ctx = test_ctx();
+    let names = ["Apple", "Box", "Crate"];
+    let (_top, dir, mut ex) = folders(&names, &["Apple", "Box"], &mut ctx);
+    std::fs::remove_dir(dir.join("Box")).expect("rmdir");
+    ex.refresh(&mut ctx);
+    assert_eq!(picked(&ex), ["Apple"]);
+}
+
+/// The listing without the entries shows before the operation's report, after it, or after it from
+/// a folder that answers late.
+#[test]
+fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_first() {
+    use reprisefs::ops::DropOp;
+    let names = ["Apple", "Box", "Crate", "Drum"];
+    for moved in [false, true] {
+        for (gone, next) in [(["Apple", "Box"], "Crate"), (["Crate", "Drum"], "Box")] {
+            for order in ["report", "listing", "late listing"] {
+                let mut ctx = test_ctx();
+                let (top, dir, mut ex) = folders(&names, &gone, &mut ctx);
+                ex.watch = None;
+                let paths = gone.map(|n| dir.join(n));
+                let gate = Arc::new(RwLock::new(()));
+                let closed = gate.write().expect("lock");
+                if order == "late listing" {
+                    ex.held_listings = Some(gate.clone());
+                }
+                match moved {
+                    true => {
+                        let to = top.path().join("elsewhere");
+                        std::fs::create_dir(&to).expect("mkdir");
+                        ex.put_all(&paths, &to, &|_| Some(DropOp::Move), true, &mut ctx);
+                        wake_until(&mut ex, &mut ctx, |ex| {
+                            ex.put.is_some() || !dir.join(gone[1]).exists()
+                        });
+                    }
+                    false => {
+                        let erase = |p: &PathBuf| (p.clone(), reprisefs::bincap::Plan::Erase);
+                        let plan = paths.iter().map(erase).collect();
+                        let job =
+                            crate::removing::PendingRemoval::delete(plan, None, String::new());
+                        ex.remove(job, &ctx);
+                    }
+                }
+                if order == "listing" {
+                    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                    while paths.iter().any(|p| p.exists()) {
+                        assert!(std::time::Instant::now() < end, "the entries go");
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                    ex.refresh(&mut ctx);
+                    if ex.put.is_some() || ex.removing.is_some() {
+                        assert_eq!(picked(&ex), [""; 0], "no report yet");
+                    }
+                }
+                ex.finish_puts(&mut ctx);
+                drop(closed);
+                wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+                assert_eq!(picked(&ex), [next], "moved: {moved}, {order} first");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_report_after_the_user_picked_again_leaves_the_pick() {
+    let mut ctx = test_ctx();
+    let names = ["Apple", "Box", "Crate", "Drum"];
+    let (_top, dir, mut ex) = folders(&names, &["Box"], &mut ctx);
+    std::fs::remove_dir(dir.join("Box")).expect("rmdir");
+    ex.refresh(&mut ctx);
+    ex.select_paths(&[dir.join("Drum")]);
+    ex.departures.removed(dir.join("Box"));
+    ex.refresh(&mut ctx);
+    assert_eq!(picked(&ex), ["Drum"]);
+
+    std::fs::remove_dir(dir.join("Drum")).expect("rmdir");
+    ex.refresh(&mut ctx);
+    let end = repriseapp::Event::Key(key_in(keysym::END));
+    ex.event(crate::MAIN, end, &mut ctx);
+    ex.sv.selection.clear();
+    ex.event(crate::MAIN, repriseapp::Event::Tick, &mut ctx);
+    ex.departures.removed(dir.join("Drum"));
+    ex.refresh(&mut ctx);
+    assert_eq!(picked(&ex), [""; 0], "the user cleared it");
+}
+
+/// Waits until the folder watch told of `path`, and takes in what it told.
+fn told_of(ex: &mut Explorer, ctx: &mut Ctx, path: &Path) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while ex.departures.new_name(path).is_none() {
+        assert!(std::time::Instant::now() < end, "the watch tells of it");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        ex.note_renames();
+    }
+    ex.refresh(ctx);
+}
+
+/// A download that finishes loses its `.part`, whether its folder is listed again on the watch's
+/// wake or before it.
+#[test]
+fn an_entry_another_program_renames_stays_selected_under_its_new_name() {
+    for before_the_wake in [false, true] {
+        let mut ctx = test_ctx();
+        let names = ["film.part", "gown", "zebra"];
+        let (_top, dir, mut ex) = folders(&names, &["film.part"], &mut ctx);
+        wake_until(&mut ex, &mut ctx, watched);
+        std::fs::rename(dir.join("film.part"), dir.join("film")).expect("mv");
+        if before_the_wake {
+            told_of(&mut ex, &mut ctx, &dir.join("film.part"));
+        }
+        wake_until(&mut ex, &mut ctx, |ex| {
+            ex.index_of(&dir.join("film")).is_some()
+        });
+        assert_eq!(picked(&ex), ["film"], "before the wake: {before_the_wake}");
     }
     let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let at = |ex: &Explorer, name: &str| ex.items.iter().position(|it| it.name == name);
-    let chosen = |ex: &Explorer| {
-        let name = |i: usize| ex.items[i].name.clone();
-        let names: Vec<String> = ex.sv.selection.set.iter().map(|&i| name(i)).collect();
-        (names, ex.sv.selection.focus.map(name))
+    let (_top, dir, mut ex) = folders(&["film.part", "gown"], &["film.part"], &mut ctx);
+    ex.watch = None;
+    std::fs::rename(dir.join("film.part"), dir.join("film")).expect("mv");
+    ex.refresh(&mut ctx);
+    assert_eq!(picked(&ex), [""; 0], "no watch paired the names");
+}
+
+/// A download deleted and started again, with the folder listed between the steps or once after
+/// all of them.
+#[test]
+fn a_removed_entrys_name_used_again_does_not_lead_the_selection_to_another_file() {
+    for listed_between in [false, true] {
+        let mut ctx = test_ctx();
+        let (_top, dir, mut ex) = folders(&["film.part", "gown"], &["film.part"], &mut ctx);
+        wake_until(&mut ex, &mut ctx, watched);
+        let part = dir.join("film.part");
+        std::fs::remove_dir(&part).expect("rmdir");
+        if listed_between {
+            wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1 && watched(ex));
+        }
+        std::fs::create_dir(&part).expect("mkdir");
+        if listed_between {
+            wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 2 && watched(ex));
+        }
+        std::fs::rename(&part, dir.join("film")).expect("mv");
+        wake_until(&mut ex, &mut ctx, |ex| {
+            ex.index_of(&dir.join("film")).is_some()
+        });
+        assert_eq!(picked(&ex), [""; 0], "listed between: {listed_between}");
+    }
+}
+
+#[test]
+fn the_rename_box_stays_on_an_entry_another_program_renames() {
+    let mut ctx = test_ctx();
+    let (_top, dir, mut ex) = folders(&["film.part", "gown"], &["film.part"], &mut ctx);
+    wake_until(&mut ex, &mut ctx, watched);
+    ex.run(Command::Rename, &mut ctx);
+    assert!(ex.renaming());
+    std::fs::rename(dir.join("film.part"), dir.join("zebra")).expect("mv");
+    told_of(&mut ex, &mut ctx, &dir.join("film.part"));
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.index_of(&dir.join("zebra")).is_some()
+    });
+    let boxed = ex.sv.edit.as_ref().map(|(i, _)| ex.items[*i].name.as_str());
+    assert_eq!(boxed, Some("zebra"));
+}
+
+#[test]
+fn enter_after_a_drag_took_the_selection_away_opens_nothing() {
+    let mut ctx = test_ctx();
+    let names = ["Apple", "Box", "Crate"];
+    let (top, dir, mut ex) = folders(&names, &["Box"], &mut ctx);
+    ex.dragged = vec![dir.join("Box")];
+    std::fs::rename(dir.join("Box"), top.path().join("Box")).expect("mv");
+    ex.refresh(&mut ctx);
+    let place = ex.place.clone();
+    let enter = repriseapp::Event::Key(key_in(keysym::RETURN));
+    ex.event(crate::MAIN, enter, &mut ctx);
+    assert!(ex.reading.is_none() && ex.place == place);
+    assert_eq!(picked(&ex), [""; 0]);
+    let near = ex.sv.selection.focus.map(|i| ex.items[i].name.as_str());
+    assert_eq!(near, Some("Crate"));
+}
+
+#[test]
+fn a_search_result_another_program_removed_leaves_nothing_selected() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, _gate) = folder_with_searches_held(&mut ctx);
+    ex.held = None;
+    let sub = dir.path().join("sub");
+    std::fs::write(sub.join("inner b.txt"), "x").expect("write");
+    ex.search_run = |q, _| {
+        let found = ["inner b.txt", "inner.txt"].map(|n| q.root.join("sub").join(n));
+        Some(found.into_iter().filter(|p| p.exists()).collect())
     };
-
-    ex.sv.selection.set_only(at(&ex, "beta.txt"));
-    std::fs::remove_file(dir.path().join("beta.txt")).expect("rm");
+    narrow_to(&mut ex, "inner", &mut ctx);
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    let first = ex.items[0].path.clone();
+    ex.select_paths(std::slice::from_ref(&first));
+    std::fs::remove_file(&first).expect("rm");
     ex.refresh(&mut ctx);
-    let delta = || (vec!["delta.txt".to_string()], Some("delta.txt".to_string()));
-    assert_eq!(chosen(&ex), delta());
-
-    ex.sv.selection.set_only(at(&ex, "gamma.txt"));
-    std::fs::remove_file(dir.path().join("gamma.txt")).expect("rm");
-    ex.refresh(&mut ctx);
-    assert_eq!(
-        chosen(&ex),
-        delta(),
-        "the last entry's place goes to the one before it"
-    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1);
+    assert_eq!(picked(&ex), [""; 0]);
 }
 
 /// Two non-UTF-8 names can show as the same text; a refresh still selects only the file that was selected.
@@ -1215,6 +1457,7 @@ fn typing_while_the_folder_read_hangs_starts_no_other_read() {
     let (answer, gate) = std::sync::mpsc::channel::<()>();
     ex.reading = Some(crate::Reading {
         key: (place, ex.folders.show_hidden, ctx.icons.scale()),
+        begun: 0,
         job: repriseapp::listjob::Job::spawn(None, move || {
             gate.recv().ok();
             read()

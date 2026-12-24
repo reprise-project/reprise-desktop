@@ -47,8 +47,8 @@ pub(crate) struct Extracting {
     silent: Option<usize>,
     /// The title of a password job's, or a Delete's or Rename's in a zip, error box.
     title: Option<String>,
-    /// A Delete in a zip that Undo was to take back: its zip and entries, asked again to delete
-    /// for good once it ends having deleted nothing ([`ArchiveEvent::Unkept`]).
+    /// A Delete in a zip: its zip and entries, asked again to delete for good once one Undo was to
+    /// take back ends having deleted nothing ([`ArchiveEvent::Unkept`]).
     deleting: Option<(PathBuf, Vec<PathBuf>)>,
     unkept: Option<reprisefs::zipwrite::NoUndo>,
     /// Why each archive Skip All passed over failed, and what Extract Here left out, told at the end.
@@ -414,11 +414,7 @@ impl Explorer {
             _ => None,
         };
         let deleting = match &batch {
-            Batch::DeleteInZip {
-                zip,
-                roots,
-                for_good: false,
-            } => Some((zip.clone(), roots.clone())),
+            Batch::DeleteInZip { zip, roots, .. } => Some((zip.clone(), roots.clone())),
             _ => None,
         };
         let sources = match &batch {
@@ -735,6 +731,15 @@ impl Explorer {
             .collect();
         if !zipping && let Some(dir) = landed.first().and_then(|f| f.parent()) {
             self.refill_tree_node(&Place::from_path(dir), ctx);
+        }
+        if failed.is_none()
+            && ex.unkept.is_none()
+            && !ex.job.meter().cancelled()
+            && let Some((zip, roots)) = &ex.deleting
+        {
+            for root in roots {
+                self.departures.removed(crate::place::in_archive(zip, root));
+            }
         }
         let reply = self.refresh(ctx);
         let here: Vec<PathBuf> = (landed.iter())
