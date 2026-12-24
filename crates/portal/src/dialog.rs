@@ -357,9 +357,9 @@ pub fn buttons(
     ]
 }
 
-/// How a prompt closed without accepting: `cancel` pressed (click, access
-/// key, Enter or Space on it, Enter anywhere on a consent form) or dismissed (Esc, Enter with no
-/// button focused, window close).
+/// How a prompt closed without accepting: `cancel` pressed (click, touch, access key, a screen
+/// reader's press) or dismissed (Esc, window close, or Enter or Space, which may be meant for
+/// another window even when they press `cancel`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Button,
@@ -423,6 +423,12 @@ pub struct Prompt {
     pub on_token: Option<OnToken>,
     /// Set by the first answer or close; a builder starts it false.
     pub answered: bool,
+}
+
+/// Whether `ev` is a key other than an Alt access key: of those only Enter and Space press a button.
+fn bare_key(ev: &Event) -> bool {
+    use repriseapp::keys::dialog_key;
+    matches!(ev, Event::Key(k) if !matches!(dialog_key(k), Some(form::Key::Access(_))))
 }
 
 impl Prompt {
@@ -555,6 +561,9 @@ impl App for Prompt {
                 }
                 let before = formscroll::focus(&self.form);
                 let reply = match form_input(&mut self.form, &ev, ctx) {
+                    Some(form::Event::Pressed(id)) if id == self.cancel && bare_key(&ev) => {
+                        self.cancelled(Refusal::Dismissed)
+                    }
                     Some(e) => self.decide(e),
                     None => Reply::none(),
                 };

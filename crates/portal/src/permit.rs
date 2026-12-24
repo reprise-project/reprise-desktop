@@ -58,6 +58,8 @@ pub enum Kind {
     Screenshot,
     InputCapture(Devices),
     Shortcuts,
+    /// Shortcuts a host program bound last, asked for by a sandboxed app: a Deny is not kept.
+    HostShortcuts,
     Background,
     /// A new desktop picture.
     Wallpaper,
@@ -97,7 +99,7 @@ impl Devices {
 }
 
 impl Kind {
-    const ALL: [Kind; 11] = [
+    const ALL: [Kind; 12] = [
         Kind::RemoteControl(Devices::Keyboard),
         Kind::RemoteControl(Devices::Pointer),
         Kind::RemoteControl(Devices::Both),
@@ -106,6 +108,7 @@ impl Kind {
         Kind::InputCapture(Devices::Pointer),
         Kind::InputCapture(Devices::Both),
         Kind::Shortcuts,
+        Kind::HostShortcuts,
         Kind::Background,
         Kind::Wallpaper,
         Kind::Usb,
@@ -121,6 +124,7 @@ impl Kind {
             Kind::InputCapture(Devices::Pointer) => "capture-pointer",
             Kind::InputCapture(Devices::Both) => "capture",
             Kind::Shortcuts => "shortcuts",
+            Kind::HostShortcuts => "host-shortcuts",
             Kind::Background => "background",
             Kind::Wallpaper => "wallpaper",
             Kind::Usb => "usb",
@@ -136,7 +140,7 @@ impl Kind {
             Kind::RemoteControl(_) => tr!("permit-remote-title"),
             Kind::Screenshot => tr!("permit-screenshot-title"),
             Kind::InputCapture(_) => tr!("permit-capture-title"),
-            Kind::Shortcuts => tr!("permit-shortcuts-title"),
+            Kind::Shortcuts | Kind::HostShortcuts => tr!("permit-shortcuts-title"),
             Kind::Background => tr!("permit-background-title"),
             Kind::Wallpaper => tr!("permit-wallpaper-title"),
             Kind::Usb => tr!("permit-usb-title"),
@@ -148,7 +152,7 @@ impl Kind {
             Kind::RemoteControl(_) => "input-keyboard",
             Kind::Screenshot => "camera-photo",
             Kind::InputCapture(_) => "input-mouse",
-            Kind::Shortcuts => "input-keyboard",
+            Kind::Shortcuts | Kind::HostShortcuts => "input-keyboard",
             Kind::Background => "system-run",
             Kind::Wallpaper => "preferences-desktop-wallpaper",
             Kind::Usb => "drive-removable-media",
@@ -160,7 +164,7 @@ impl Kind {
             Kind::RemoteControl(d) => tr!("permit-remote-prompt", who = who, devices = d.arg()),
             Kind::Screenshot => tr!("permit-screenshot-prompt", who = who),
             Kind::InputCapture(d) => tr!("permit-capture-prompt", who = who, devices = d.arg()),
-            Kind::Shortcuts => tr!("permit-shortcuts-prompt", who = who),
+            Kind::Shortcuts | Kind::HostShortcuts => tr!("permit-shortcuts-prompt", who = who),
             Kind::Background => tr!("permit-background-prompt", who = who),
             Kind::Wallpaper => tr!("permit-wallpaper-prompt", who = who),
             Kind::Usb => tr!("permit-usb-prompt", who = who),
@@ -182,6 +186,7 @@ impl Kind {
                 keys = reprisekit::keycap::shown_chord("Super+Shift+Esc")
             ),
             Kind::Shortcuts => tr!("permit-shortcuts-note"),
+            Kind::HostShortcuts => tr!("permit-shortcuts-note-host"),
             Kind::Background => tr!("permit-background-note"),
             Kind::Wallpaper => tr!("permit-wallpaper-note"),
             Kind::Usb => tr!("permit-usb-note"),
@@ -410,9 +415,12 @@ pub(crate) fn remembered(
 fn asks(kind: Kind, app_id: String) -> Asks {
     match kind {
         Kind::RemoteControl(_) | Kind::InputCapture(_) => Asks::Control(app_id),
-        Kind::Screenshot | Kind::Shortcuts | Kind::Background | Kind::Wallpaper | Kind::Usb => {
-            Asks::Permission(app_id)
-        }
+        Kind::Screenshot
+        | Kind::Shortcuts
+        | Kind::HostShortcuts
+        | Kind::Background
+        | Kind::Wallpaper
+        | Kind::Usb => Asks::Permission(app_id),
     }
 }
 
@@ -1011,6 +1019,43 @@ mod tests {
     }
 
     #[test]
+    fn enter_and_space_close_the_prompt_unanswered_and_alt_d_denies() {
+        use repriseapp::{App, Event, KeyInput, MAIN, Mods};
+        use reprisekit::textedit::keysym;
+        let answer_to = |sym: u32, ch: &str, mods: Mods| {
+            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+            let mut p = waited(&two_shortcuts(), &answer);
+            let key = KeyInput {
+                sym,
+                utf8: Some(ch.into()),
+                mods,
+                edit: reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, Some(ch)),
+            };
+            let reply = p.event(MAIN, Event::Key(key), &mut dialog::test_ctx(100));
+            assert!(reply.quit, "{sym:#x} closes the prompt");
+            answer.lock().unwrap().answer
+        };
+        let plain = Mods::default();
+        let alt = Mods { alt: true, ..plain };
+        let shift = Mods {
+            shift: true,
+            ..plain
+        };
+        for (sym, ch) in [
+            (keysym::RETURN, "\r"),
+            (keysym::KP_ENTER, "\r"),
+            (u32::from(b' '), " "),
+        ] {
+            for mods in [plain, shift] {
+                assert_eq!(answer_to(sym, ch, mods), Answer::Dismissed, "{sym:#x}");
+            }
+        }
+        assert_eq!(answer_to(u32::from(b'd'), "d", alt), Answer::Deny);
+        let allow = Answer::Allow { remember: false };
+        assert_eq!(answer_to(u32::from(b'a'), "a", alt), allow);
+    }
+
+    #[test]
     fn a_press_after_the_prompt_answered_or_closed_changes_nothing() {
         use reprisekit::controls::form::Event;
         let answer_to = |events: [Event; 2]| {
@@ -1155,13 +1200,17 @@ mod tests {
     }
 
     #[test]
-    fn the_shortcuts_prompt_says_where_to_change_the_keys() {
+    fn the_shortcuts_prompt_says_a_deny_is_kept_and_where_to_change_it() {
         assert_eq!(
             Kind::Shortcuts.prompt("Taltos"),
             "Taltos wants keyboard shortcuts in every program."
         );
         assert_eq!(
             Kind::Shortcuts.note(),
+            "Deny is kept. Change it on Settings' Shortcuts page."
+        );
+        assert_eq!(
+            Kind::HostShortcuts.note(),
             "Change the keys on Reprise Settings' Shortcuts page."
         );
     }

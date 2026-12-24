@@ -41,7 +41,9 @@ permit-capture-note-both = At a screen edge it takes both. { $keys } ends it.
 permit-capture-note-one = At a screen edge it takes it. { $keys } ends it.
 permit-shortcuts-title = Keyboard shortcuts
 permit-shortcuts-prompt = { $who } wants keyboard shortcuts in every program.
-permit-shortcuts-note = Change the keys on Reprise Settings' Shortcuts page.
+permit-shortcuts-note = Deny is kept. Change it on Settings' Shortcuts page.
+# For shortcuts a program outside the sandbox bound under the same app ID: a Deny is not kept.
+permit-shortcuts-note-host = Change the keys on Reprise Settings' Shortcuts page.
 permit-background-title = Running in the background
 permit-background-prompt = { $who } is running in the background.
 permit-background-note = It has no open window. Deny closes it.

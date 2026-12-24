@@ -284,9 +284,13 @@ impl GlobalShortcuts {
                 )
                 .await;
                 let (id, parent) = (app.clone(), owner.handle.clone());
+                let kind = match all {
+                    true => crate::permit::Kind::HostShortcuts,
+                    false => crate::permit::Kind::Shortcuts,
+                };
                 let session = Some((&self.sessions, key));
                 let asked = request.ask(session, move |c| {
-                    crate::permit::ask(crate::permit::Kind::Shortcuts, &id, items, false, parent, c)
+                    crate::permit::ask(kind, &id, items, false, parent, c)
                 });
                 asked.await.unwrap_or(Answer::Dismissed)
             }
