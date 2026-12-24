@@ -119,7 +119,7 @@ impl UpdatesApp {
             late_balloons: channel(),
             waker: None,
             restarter: reprisebus::tray::restart,
-            window: window::Window::new(None),
+            window: window::Window::new(None, reprisefs::sysinfo::family()),
             units: TextUnits::ONE,
             asked: window::CLIENT,
             icon_loaded: false,
