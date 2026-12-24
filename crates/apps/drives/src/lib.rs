@@ -208,17 +208,23 @@ impl DrivesApp {
 
     fn snapshot_in(&mut self, s: Snapshot) {
         let arrivals = model::arrivals(self.snapshot.as_ref(), &s);
-        self.snapshot = Some(s);
+        let before = self.snapshot.replace(s);
         if let Some(c) = &self.calls {
             for a in arrivals {
                 c.arrived(a);
             }
         }
         let snap = self.snapshot.as_ref().expect("just set");
-        let gone = |v: &str| snap.volume(v).is_none_or(|v| v.cleartext.is_some());
+        let was = |v: &str| before.as_ref().and_then(|b| b.volume(v));
+        // None too once another drive has the path.
+        let still = |v: &str| {
+            let now = snap.volume(v)?;
+            was(v).is_none_or(|w| now.same_but_label(w)).then_some(now)
+        };
+        let gone = |v: &str| still(v).is_none_or(|v| v.cleartext.is_some());
         let box_gone = self.unlock.as_ref().is_some_and(|u| gone(&u.volume));
         self.unlock_queue.retain(|v| !gone(v));
-        self.open_after.retain(|v| snap.volume(v).is_some());
+        self.open_after.retain(|v| still(v).is_some());
         let pulled = |t: &Target| matches!(t, Target::Disk(d) if snap.disk(d).is_none());
         let done: Vec<u32> = (self.unsure.extract_if(|t, _| pulled(t)))
             .map(|(_, tag)| tag)
@@ -1680,6 +1686,18 @@ mod tests {
         assert!(app.unlocking.is_empty(), "no unlock was asked for");
         let u = app.unlock.as_ref().unwrap();
         assert_eq!(u.form.edit_text("passphrase"), "", "the paste never lands");
+    }
+
+    #[test]
+    fn a_passphrase_box_goes_when_another_drive_takes_the_path() {
+        let mut app = DrivesApp::default();
+        app.snapshot_in(locked("A", None));
+        app.go(Arrival::Unlock("sdb1".into()), true);
+        app.open_unlock(&mut test_ctx(100));
+        app.snapshot_in(locked("A", None));
+        assert!(app.unlock.is_some() && app.open_after.contains("sdb1"));
+        app.snapshot_in(locked("B", None));
+        assert!(app.unlock.is_none() && app.open_after.is_empty());
     }
 
     #[test]

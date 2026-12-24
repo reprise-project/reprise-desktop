@@ -491,7 +491,7 @@ impl Explorer {
     /// was noted with ([`Explorer::node_volume`]): another drive may have taken its mount path.
     pub(crate) fn eject_noted(&mut self, at: &std::path::Path, ctx: &mut Ctx) -> Reply {
         let same = match (self.volume_at(at), &self.node_volume) {
-            (Some(v), Some(was)) => v.path == was.path && v.disk == was.disk && same_volume(v, was),
+            (Some(v), Some(was)) => v.same_but_label(was),
             (None, None) => true,
             _ => false,
         };
@@ -533,7 +533,7 @@ impl Explorer {
     pub(crate) fn sheet_volume(&self) -> Option<&Volume> {
         let p = self.props.as_ref()?;
         let opened = p.volume.as_ref()?;
-        let now = (self.volumes.volume(&opened.path)).filter(|v| same_volume(v, opened))?;
+        let now = (self.volumes.volume(&opened.path)).filter(|v| v.same_but_label(opened))?;
         match &p.drive {
             Some(d) => now.mounts.contains(&d.mount).then_some(now),
             None => now.mounts.is_empty().then_some(now),
@@ -676,7 +676,7 @@ impl Explorer {
         // An Apply before this one changed the label the sheet opened with, so the drive is
         // matched by what a label leaves alone.
         let now = (self.volumes.volume(&picked.path))
-            .filter(|v| same_volume(v, &picked))
+            .filter(|v| v.same_but_label(&picked))
             .cloned();
         let Some(picked) = now else {
             return self.message_over(Some(sheet), &title, drive_changed(), ctx);
@@ -980,11 +980,6 @@ fn label_limit(message: &str, fs_type: &str) -> Option<usize> {
     let named =
         (message.split("at most ").nth(1)).and_then(|rest| rest.split(' ').next()?.parse().ok());
     named.or(reprisefs::udisks::label_limit(fs_type).map(|l| l.max()))
-}
-
-/// Whether `v` is the volume `was` was, a label written since or not.
-fn same_volume(v: &Volume, was: &Volume) -> bool {
-    v.uuid == was.uuid && v.fs_type == was.fs_type && v.size == was.size
 }
 
 #[cfg(test)]

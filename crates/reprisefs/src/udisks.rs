@@ -207,9 +207,14 @@ impl Volume {
 
     /// The same file system as `other`, as far as UDisks2 tells them apart.
     pub fn same_as(&self, other: &Volume) -> bool {
-        (self.path == other.path && self.uuid == other.uuid && self.size == other.size)
-            && (self.fs_type == other.fs_type && self.full_label == other.full_label)
-            && self.disk == other.disk
+        self.same_but_label(other) && self.full_label == other.full_label
+    }
+
+    /// [`Volume::same_as`], a label written since or not.
+    pub fn same_but_label(&self, other: &Volume) -> bool {
+        (self.path == other.path && self.disk == other.disk)
+            && (self.uuid == other.uuid && self.size == other.size)
+            && self.fs_type == other.fs_type
     }
 
     /// An encrypted container with no cleartext volume.
