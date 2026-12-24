@@ -307,6 +307,19 @@ fn rebase_takes_the_files_values_and_keeps_the_ones_the_sheet_moved() {
 }
 
 #[test]
+fn rebase_takes_the_colours_and_glass_optics_the_sheet_only_shows() {
+    let base = load("[appearance]\ninterface = \"glass\"\n");
+    let mut want = base.clone();
+    let fresh = load(
+        "[appearance]\ninterface = \"glass\"\n[colors]\nactive_title = \"#102030\"\n\
+         [glass]\ntransmission = [80, 90, 100]\ninactive_lift = 20\n",
+    );
+    assert_ne!(base, fresh);
+    rebase(&mut want, &base, &fresh);
+    assert_eq!(want, fresh, "nothing is left to apply");
+}
+
+#[test]
 fn save_leaves_a_key_an_editor_changed_meanwhile() {
     let opened = "terminal = \"foot\"\n[fonts]\nsize_px = 12\n";
     let base = load(opened);
@@ -387,6 +400,50 @@ fn glass_under_a_high_contrast_scheme_shows_no_wallpaper_unless_one_is_set() {
         "/w/a.jpg",
         "a picture that is set stays"
     );
+}
+
+#[test]
+fn glass_wallpaper_picked_under_high_contrast_is_written_and_the_scheme_alone_writes_none() {
+    let glass = "[appearance]\ninterface = \"glass\"\n";
+    let built_in = load(glass).wallpaper;
+    let scheme = format!("{glass}color_scheme = \"High Contrast Black\"\n");
+    let set = format!("{scheme}[wallpaper]\nimage = \"/w/a.jpg\"\n");
+    for text in [&scheme, &set] {
+        let mut want = load(text);
+        want.wallpaper = built_in.clone();
+        assert_eq!(load(&saved(text, &want)), want, "{text}");
+        let mut want = load(text);
+        want.glass_style = "onyx".into();
+        switch_style(&mut want, "glass", text);
+        want.wallpaper = built_in.clone();
+        assert_eq!(load(&saved(text, &want)), want, "with a new style: {text}");
+    }
+
+    let mut on = load(glass);
+    on.color_scheme = "High Contrast Black".into();
+    assert_eq!(saved(glass, &on), scheme, "the wallpaper gives way");
+    let mut off = load(&scheme);
+    off.color_scheme.clear();
+    assert_eq!(saved(&scheme, &off), glass, "the wallpaper is back");
+}
+
+#[test]
+fn an_interface_switch_picks_no_wallpaper_under_high_contrast() {
+    let base = load("");
+    let mut want = base.clone();
+    want.interface = "glass".into();
+    switch_interface(&mut want, "classic", "", &base);
+    want.color_scheme = "High Contrast Black".into();
+    let glass = save("", &want, &base).expect("parses");
+    assert!(!glass.contains("image"), "{glass}");
+
+    let base = load(&glass);
+    let mut want = base.clone();
+    for (from, to) in [("glass", "classic"), ("classic", "glass")] {
+        want.interface = to.into();
+        switch_interface(&mut want, from, &glass, &base);
+    }
+    assert_eq!(want, base, "there and back leaves nothing to apply");
 }
 
 #[test]
@@ -655,6 +712,24 @@ fn picking_the_interface_back_keeps_the_colour_scheme() {
     assert_eq!(want.glass_color, "ruby");
     assert_eq!(want, loaded, "OK has nothing to write");
     assert_eq!(save(text, &want, &loaded).expect("parses"), text);
+}
+
+#[test]
+fn a_new_interface_and_its_own_wallpaper_save_over_the_files_in_one_apply() {
+    let image = "[wallpaper]\nimage = \"/w/a.jpg\"\n";
+    let glass = format!("[appearance]\ninterface = \"glass\"\n{image}");
+    for (text, from, to) in [(image, "classic", "glass"), (&glass, "glass", "classic")] {
+        let base = load(text);
+        let mut want = base.clone();
+        want.interface = to.into();
+        switch_interface(&mut want, from, text, &base);
+        assert_eq!(want.wallpaper, "/w/a.jpg", "the file sets it");
+        assert!(saved(text, &want).contains("/w/a.jpg"), "unless picked");
+        want.wallpaper = Settings::for_look(to, "glass").wallpaper;
+        let out = saved(text, &want);
+        assert!(!out.contains("image"), "{out}");
+        assert_eq!(load(&out), want);
+    }
 }
 
 #[test]

@@ -19,6 +19,8 @@ use toml_edit::{Array, DocumentMut, Item, Value};
 /// Read for the Remote Desktop page and never written: no page sets it.
 const LOCKER: Key = k("power", "locker");
 
+const WALLPAPER: Key = k("wallpaper", "image");
+
 /// The look the High Contrast shortcut replaced, which its off puts back.
 const HIGH_CONTRAST_RESTORE: Key = k("accessibility", "high_contrast_restore");
 const HIGH_CONTRAST_RESTORE_SCHEME: Key = k("accessibility", "high_contrast_restore_scheme");
@@ -53,6 +55,13 @@ fn defaults_in(doc: &DocumentMut) -> Settings {
     Settings::for_look(text(&INTERFACE), text(&GLASS_STYLE))
 }
 
+/// Glass under a High Contrast scheme, which lies on the scheme's colour while `[wallpaper] image`
+/// is unset, as the compositor reads it.
+fn lies_on_scheme(interface: &str, scheme: &str) -> bool {
+    interface == Interface::Glass.as_str()
+        && reprisekit::glass::contrast::Contrast::named(scheme).is_some()
+}
+
 /// Read every key the sheet knows out of `text`, leaving the rest of the
 /// defaults of its interface in place. A file that does not parse gives
 /// the defaults whole, as the compositor's own `Config::load` does.
@@ -64,11 +73,7 @@ pub fn load(text: &str) -> Settings {
     settle_mode_keys(&mut doc);
     let mut s = defaults_in(&doc);
     repriseconf::fields::load(&doc, &fields(), &mut s);
-    // Glass under a High Contrast scheme lies on the scheme's colour, as the compositor reads it.
-    if s.interface == Interface::Glass.as_str()
-        && reprisekit::glass::contrast::Contrast::named(&s.color_scheme).is_some()
-        && get(&doc, &k("wallpaper", "image")).is_none()
-    {
+    if lies_on_scheme(&s.interface, &s.color_scheme) && get(&doc, &WALLPAPER).is_none() {
         s.wallpaper.clear();
     }
     read_glass_optics(&doc, &mut s);
@@ -161,16 +166,27 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
     // lands: the sheet's when it moved them, else the ones on disk.
     let moved = |of: fn(&Settings) -> &String| of(want) != of(base) && of(want) != of(&have);
     let pick = |of: fn(&Settings) -> &String| if moved(of) { of(want) } else { of(&have) };
-    let def = Settings::for_look(pick(|s| &s.interface), pick(|s| &s.glass_style));
+    let mut def = Settings::for_look(pick(|s| &s.interface), pick(|s| &s.glass_style));
+    // A picture picked where the look shows none by itself is written, its own built-in too. With
+    // the key unset, a new interface's built-in came with it and is no pick.
+    if want.wallpaper != base.wallpaper
+        && !want.wallpaper.is_empty()
+        && lies_on_scheme(pick(|s| &s.interface), pick(|s| &s.color_scheme))
+        && (want.interface == base.interface || get(&doc, &WALLPAPER).is_some())
+    {
+        def.wallpaper.clear();
+    }
     // Before the interface is written: the keys settle as the file read until now.
     let mode = (&want.mode, &want.dark_from, &want.dark_to);
     if mode != (&base.mode, &base.dark_from, &base.dark_to) || want.interface != base.interface {
         settle_mode_keys(&mut doc);
     }
-    // A field whose default the new look moves is written against that default alone: the
-    // sheet's value may equal the old look's default and still be the user's pick.
+    // A field the file leaves out and whose default the new look moves is written against that
+    // default alone: the sheet's value may equal the old look's default and still be the user's
+    // pick. A key the file sets depends on no default, so it goes when the pick is the new one.
     let old = Settings::for_look(&have.interface, &have.glass_style);
-    let (shifted, kept): (Vec<_>, Vec<_>) = fields().into_iter().partition(|f| !f.same(&old, &def));
+    let (shifted, kept): (Vec<_>, Vec<_>) =
+        (fields().into_iter()).partition(|f| !f.same(&old, &def) && get(&doc, f.key()).is_none());
     repriseconf::fields::save(&mut doc, &kept, want, base, &have, &def)
         .map_err(|e| e.to_string())?;
     repriseconf::fields::save(&mut doc, &shifted, want, &def, &def, &def)
@@ -228,38 +244,35 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
 
 /// `config.toml` changed under the sheet: every value `want` still holds as `base` (what the sheet loaded or last saved) takes `fresh`'s, the file as it reads now; a value the user moved stays pending. The window rules merge, so the rules added or removed outside join the pending edits.
 pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) {
-    fn follow<T: PartialEq + Clone>(want: &mut T, base: &T, fresh: &T) {
-        if want == base {
-            *want = fresh.clone();
+    fn keep<T: PartialEq + Clone>(out: &mut T, want: &T, base: &T) {
+        if want != base {
+            *out = want.clone();
         }
     }
+    let mut out = fresh.clone();
     for f in fields() {
-        if f.same(want, base) {
-            f.copy(fresh, want);
+        if !f.same(want, base) {
+            f.copy(want, &mut out);
         }
     }
-    follow(
-        &mut want.glass_custom,
+    keep(
+        &mut out.glass_custom,
+        &want.glass_custom,
         &base.glass_custom,
-        &fresh.glass_custom,
     );
-    follow(&mut want.shortcuts, &base.shortcuts, &fresh.shortcuts);
-    follow(&mut want.programs, &base.programs, &fresh.programs);
-    follow(&mut want.denied, &base.denied, &fresh.denied);
-    follow(&mut want.startmenu, &base.startmenu, &fresh.startmenu);
-    follow(&mut want.tablet_pads, &base.tablet_pads, &fresh.tablet_pads);
-    want.window_rules =
-        crate::windowrules::merge(&want.window_rules, &base.window_rules, &fresh.window_rules);
-    follow(
-        &mut want.output_wallpapers,
+    keep(&mut out.shortcuts, &want.shortcuts, &base.shortcuts);
+    keep(&mut out.programs, &want.programs, &base.programs);
+    keep(&mut out.denied, &want.denied, &base.denied);
+    keep(&mut out.startmenu, &want.startmenu, &base.startmenu);
+    keep(&mut out.tablet_pads, &want.tablet_pads, &base.tablet_pads);
+    keep(
+        &mut out.output_wallpapers,
+        &want.output_wallpapers,
         &base.output_wallpapers,
-        &fresh.output_wallpapers,
     );
-    follow(
-        &mut want.power_locker,
-        &base.power_locker,
-        &fresh.power_locker,
-    );
+    out.window_rules =
+        crate::windowrules::merge(&want.window_rules, &base.window_rules, &fresh.window_rules);
+    *want = out;
 }
 
 /// The keys whose values `a` and `b` hold apart, in the field table's order.
@@ -318,6 +331,13 @@ pub fn switch_interface(s: &mut Settings, from: &str, text: &str, loaded: &Setti
     if s.interface == loaded.interface {
         s.color_scheme = loaded.color_scheme.clone();
         s.glass_color = loaded.glass_color.clone();
+        let own = Settings::for_look(&s.interface, &s.glass_style).wallpaper;
+        if lies_on_scheme(&s.interface, &s.color_scheme)
+            && s.wallpaper == own
+            && !keys_in(text).contains(&WALLPAPER)
+        {
+            s.wallpaper.clear();
+        }
     } else {
         s.color_scheme.clear();
     }
