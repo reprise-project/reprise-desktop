@@ -79,9 +79,9 @@ pub struct KeyInput {
     pub start_word: crate::menuview::StartWord,
 }
 
-/// A key held in a field route (`imefield::field_route`) or the lock screen: what it was and where it
-/// went, so each tick runs it again while the route, the focus, the dialog with the keyboard and
-/// the key itself stay.
+/// A key held in a field route (`imefield::field_route`), on a surface it walks ([`steps`]) or on
+/// the lock screen: what it was, whose input and where it went, so each tick runs it again while
+/// the route, the focus, the dialog with the keyboard and the key itself stay.
 #[derive(Debug)]
 pub struct FieldRepeat {
     code: Keycode,
@@ -89,8 +89,10 @@ pub struct FieldRepeat {
     route: KeyRoute,
     focus: Option<WindowId>,
     dialog: Option<u64>,
-    /// The field key the route's handler took; None for the rename and lock routes.
+    /// The key the route's handler took, for a route that carries none itself.
     key: Option<DialogKey>,
+    source: InputSource,
+    session: Option<crate::inputproto::AppSession>,
     timer: RegistrationToken,
 }
 
@@ -156,6 +158,40 @@ pub fn decode(state: &xkb::State, code: Keycode, mods: u32, pressed: bool) -> Ke
         .or_else(|| keys::place_key_for(code.raw()))
         .filter(|s| !k.lower.contains(s));
     k
+}
+
+/// Whether the key held on `route` moves something by a step each time: an arrow, Page Up, Page
+/// Down or Tab on a surface it walks.
+#[expect(non_upper_case_globals)] // xkb keysym names in patterns
+fn steps(route: &KeyRoute, syms: &[u32]) -> bool {
+    use keys::*;
+    let walks = matches!(
+        route,
+        KeyRoute::Interaction(_)
+            | KeyRoute::Menu(_)
+            | KeyRoute::IconMove(..)
+            | KeyRoute::Taskbar(_)
+            | KeyRoute::SwitcherStep { .. }
+            | KeyRoute::Overview
+            | KeyRoute::Calendar(_)
+            | KeyRoute::SnapPicker(_)
+            | KeyRoute::NotifyCenter(_)
+            | KeyRoute::TrayFlyout(_)
+            | KeyRoute::Region(_)
+    );
+    walks
+        && syms.iter().any(|&s| {
+            let turns = matches!(
+                s,
+                KEY_Tab
+                    | KEY_ISO_Left_Tab
+                    | KEY_Page_Up
+                    | KEY_Page_Down
+                    | KEY_KP_Page_Up
+                    | KEY_KP_Page_Down
+            );
+            turns || arrow_for(s).is_some()
+        })
 }
 
 impl State {
@@ -538,7 +574,6 @@ impl State {
             KeyRoute::CaptureEscape => self.release_capture(),
             KeyRoute::Captured => self.capture_key(keycode - 8, pressed),
             KeyRoute::InhibitEscape => self.suspend_inhibitors(),
-            KeyRoute::Interaction(sym) => self.interaction_key(sym),
             KeyRoute::BarDragCancel => self.cancel_interaction(),
             KeyRoute::MoveCancel => self.cancel_move(),
             KeyRoute::SwitcherCancel => {
@@ -547,14 +582,22 @@ impl State {
                 let p = self.pointer_location();
                 self.repoint(p, time);
             }
-            KeyRoute::SwitcherStep { backwards } => self.switcher_step(backwards),
             KeyRoute::DragCancel if self.own_menu_drag() => self.cancel_interaction(),
             KeyRoute::DragCancel => self.cancel_drag(),
             KeyRoute::Swallow => {}
-            KeyRoute::Menu(sym) => self.redraw_changed(|s| s.menu_key(sym)),
+            r @ (KeyRoute::Interaction(_)
+            | KeyRoute::Menu(_)
+            | KeyRoute::IconMove(..)
+            | KeyRoute::Taskbar(_)
+            | KeyRoute::SwitcherStep { .. }
+            | KeyRoute::Overview
+            | KeyRoute::Calendar(_)
+            | KeyRoute::SnapPicker(_)
+            | KeyRoute::NotifyCenter(_)
+            | KeyRoute::TrayFlyout(_)
+            | KeyRoute::Region(_)) => self.step_key(&r, k.mods, field_key.as_ref()),
             r @ (KeyRoute::Launcher
             | KeyRoute::StartPanel
-            | KeyRoute::Overview
             | KeyRoute::Dialog
             | KeyRoute::NotifyReply
             | KeyRoute::ClipView
@@ -566,20 +609,9 @@ impl State {
                 }
             }
             KeyRoute::TrayFlyoutClose => crate::trayflyout::close(self),
-            KeyRoute::TrayFlyout(sym) => crate::trayflyout::key(self, sym, k.mods),
-            KeyRoute::SnapPicker(sym) => crate::snappickerview::key(self, sym),
             KeyRoute::Projector(sym) => crate::projectorview::key(self, sym),
             KeyRoute::Security(sym) => crate::securityview::key(self, sym, k.mods),
-            KeyRoute::Taskbar(sym) => self.bar_key(sym, k.mods),
-            KeyRoute::NotifyCenter(sym) => crate::notifycenter::key(self, sym, k.mods),
-            KeyRoute::Region(sym) if self.consent_refuses_pick(sym == keys::KEY_Escape) => {
-                crate::promptnotice::show(self, crate::promptnotice::At::Pick);
-            }
-            KeyRoute::Region(sym) if self.panels.colorpick.is_some() => self.color_pick_key(sym),
-            KeyRoute::Region(sym) => self.region_key(sym, k.mods),
-            KeyRoute::Calendar(sym) => crate::calendarview::key(self, sym),
             KeyRoute::Rename => self.rename_key(code, &k.syms),
-            KeyRoute::IconMove(dir, mods) => self.navigate(dir, mods),
             KeyRoute::IconToggle => self.toggle_focused_icon(),
             KeyRoute::IconType(c) => self.type_ahead_icon(c),
             KeyRoute::IconOpen(i) => self.open_selection(i),
@@ -671,12 +703,37 @@ impl State {
         crate::access::touch(self);
     }
 
+    /// A key on a surface keys walk (`steps`), run at the press and at each repeat.
+    fn step_key(&mut self, route: &KeyRoute, mods: u32, key: Option<&DialogKey>) {
+        match *route {
+            KeyRoute::Interaction(sym) => self.interaction_key(sym),
+            KeyRoute::Menu(sym) => self.redraw_changed(|s| s.menu_key(sym)),
+            KeyRoute::IconMove(dir, mods) => self.navigate(dir, mods),
+            KeyRoute::Taskbar(sym) => self.bar_key(sym, mods),
+            KeyRoute::SwitcherStep { backwards } => self.switcher_step(backwards),
+            KeyRoute::Overview => {
+                if let Some(k) = key {
+                    self.overview_key(k);
+                }
+            }
+            KeyRoute::Calendar(sym) => crate::calendarview::key(self, sym),
+            KeyRoute::SnapPicker(sym) => crate::snappickerview::key(self, sym),
+            KeyRoute::NotifyCenter(sym) => crate::notifycenter::key(self, sym, mods),
+            KeyRoute::TrayFlyout(sym) => crate::trayflyout::key(self, sym, mods),
+            KeyRoute::Region(sym) if self.consent_refuses_pick(sym == keys::KEY_Escape) => {
+                crate::promptnotice::show(self, crate::promptnotice::At::Pick);
+            }
+            KeyRoute::Region(sym) if self.panels.colorpick.is_some() => self.color_pick_key(sym),
+            KeyRoute::Region(sym) => self.region_key(sym, mods),
+            _ => {}
+        }
+    }
+
     /// A key the route gave a field-taking surface: hand it to that surface.
     fn field_key(&mut self, route: &KeyRoute, k: &DialogKey) {
         match route {
             KeyRoute::Launcher => self.launcher_key(k),
             KeyRoute::StartPanel => self.start_panel_key(k),
-            KeyRoute::Overview => self.overview_key(k),
             KeyRoute::Dialog => self.dialog_key(k),
             KeyRoute::NotifyReply => crate::notifyview::key(self, k),
             KeyRoute::ClipView => self.clipview_key(k),
@@ -688,7 +745,8 @@ impl State {
     }
 
     /// Start repeating `code`, just pressed, if it went to a field route, the lock or the login
-    /// screen, no input method took it, and xkb says it repeats. Enter and Escape act once.
+    /// screen or walks a surface ([`steps`]), no input method took it, and xkb says it repeats.
+    /// Enter and Escape act once.
     fn arm_field_repeat(
         &mut self,
         code: Keycode,
@@ -696,8 +754,17 @@ impl State {
         route: KeyRoute,
         key: Option<DialogKey>,
     ) {
+        // The bind that opened a switcher goes on as its step; no other bind repeats.
+        let route = match route {
+            KeyRoute::Binds(_) => match self.route_now(&press) {
+                step @ KeyRoute::SwitcherStep { .. } => step,
+                _ => return,
+            },
+            r => r,
+        };
         let lock = matches!(route, KeyRoute::Lock | KeyRoute::Greeter);
-        if !(lock || crate::imefield::field_route(&route))
+        let field = crate::imefield::field_route(&route);
+        if !(lock || field || steps(&route, &press.syms))
             || !self.key_input.held.is_taken(code.raw())
             || self.config.keyboard.repeat_rate <= 0
         {
@@ -707,7 +774,7 @@ impl State {
         // The lock and the login screen repeat only Backspace: no password character is kept.
         if press.syms.iter().any(|s| once.contains(s))
             || (lock && !press.syms.contains(&keys::KEY_BackSpace))
-            || (!lock && route != KeyRoute::Rename && key.is_none())
+            || (field && route != KeyRoute::Rename && key.is_none())
         {
             return;
         }
@@ -738,6 +805,8 @@ impl State {
             focus: self.focused,
             dialog: self.active_dialog_id(),
             key,
+            source: self.inputproto.source,
+            session: self.inputproto.session,
             timer,
         });
     }
@@ -755,10 +824,22 @@ impl State {
         let Some(r) = self.key_input.field_repeat.as_ref() else {
             return TimeoutAction::Drop;
         };
-        let modes = self.key_modes();
+        let (source, session) = (r.source, r.session);
+        self.with_session(source, session, State::repeat_field_key)
+    }
+
+    /// Where a press of `k` would go now.
+    fn route_now(&self, k: &KeyPress) -> KeyRoute {
         let globals = self.global_binds();
-        let route = crate::keyroute::route(&modes, &r.press, &self.config.keybinds, &globals).route;
-        let (code, syms, key) = (r.code, r.press.syms.clone(), r.key.clone());
+        crate::keyroute::route(&self.key_modes(), k, &self.config.keybinds, &globals).route
+    }
+
+    fn repeat_field_key(&mut self) -> TimeoutAction {
+        let Some(r) = self.key_input.field_repeat.as_ref() else {
+            return TimeoutAction::Drop;
+        };
+        let route = self.route_now(&r.press);
+        let (code, press, key) = (r.code, r.press.clone(), r.key.clone());
         if route != r.route
             || self.focused != r.focus
             || self.active_dialog_id() != r.dialog
@@ -771,7 +852,11 @@ impl State {
         match (&route, key) {
             (KeyRoute::Lock, _) => crate::lockview::repeat_backspace(self),
             (KeyRoute::Greeter, _) => crate::greeterview::repeat_backspace(self),
-            (KeyRoute::Rename, _) => self.rename_key(code, &syms),
+            (KeyRoute::Rename, _) => self.rename_key(code, &press.syms),
+            (route, key) if steps(route, &press.syms) => {
+                self.step_key(route, press.mods, key.as_ref());
+                crate::access::touch(self);
+            }
             (route, Some(k)) => self.field_key(route, &k),
             _ => {}
         }
@@ -1769,6 +1854,8 @@ mod tests {
 
     const KEY_A: u32 = 30;
     const KEY_LEFT: u32 = 105;
+    const KEY_RIGHT: u32 = 106;
+    const KEY_DOWN: u32 = 108;
     const KEY_LEFTMETA: u32 = 125;
 
     /// A harness with one output and a focused toplevel, and its client.
@@ -1970,6 +2057,70 @@ mod tests {
         );
         h.run_for(200);
         assert_eq!(run_box_text(&h.state), "aa");
+    }
+
+    /// One screen with keys that repeat after 60 ms, 25 a second.
+    fn quick_repeat() -> crate::harness::Harness {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.keyboard.repeat_delay = 60;
+        h.state.config.keyboard.repeat_rate = 25;
+        h
+    }
+
+    #[test]
+    fn a_held_arrow_walks_a_menu_until_released_and_a_held_letter_acts_once() {
+        const KEY_Z: u32 = 44;
+        let mut h = quick_repeat();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.open_window_menu(t.id, (100, 100), false);
+        hold(&mut h, KEY_DOWN, |s| s.menus[0].hovered == Some(3));
+        assert!(h.state.key_input.field_repeat.is_none());
+        h.run_for(200);
+        assert_eq!(h.state.menus[0].hovered, Some(3), "the release ends it");
+        h.key(KEY_Z, true);
+        assert!(h.state.key_input.field_repeat.is_none(), "a letter");
+        h.key(KEY_Z, false);
+    }
+
+    #[test]
+    fn a_held_arrow_moves_a_window_in_steps_until_released() {
+        let mut h = quick_repeat();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.move_to(t.id, 100, 100);
+        h.state.begin_key_move(t.id);
+        let from = h.state.pointer_location().x;
+        let steps = move |s: &State| (s.pointer_location().x - from) as i32 / KEY_STEP;
+        hold(&mut h, KEY_RIGHT, |s| steps(s) >= 4);
+        h.run_for(200);
+        assert_eq!(steps(&h.state), 4, "the release ends it");
+        h.state.settle_moves();
+        let r = h.state.win(t.id).expect("the window").frame_rect();
+        assert_eq!(r.x, 100 + 4 * KEY_STEP);
+    }
+
+    #[test]
+    fn tab_held_from_the_first_alt_tab_steps_the_switcher_until_released() {
+        const KEY_TAB: u32 = 15;
+        let mut h = quick_repeat();
+        let mut c = h.connect();
+        for app in ["test.a", "test.b", "test.c", "test.d", "test.e"] {
+            h.map_toplevel(&mut c, app, 300, 200);
+        }
+        let at = |s: &State| s.switcher.panel.as_ref().map(|p| p.selected);
+        h.key(KEY_LEFTALT, true);
+        hold(&mut h, KEY_TAB, |s| at(s) == Some(3));
+        h.run_for(200);
+        assert_eq!(at(&h.state), Some(3), "the release of Tab ends it");
+        h.key(KEY_TAB, true);
+        assert!(h.state.key_input.field_repeat.is_some());
+        h.key(KEY_LEFTALT, false);
+        assert!(at(&h.state).is_none(), "the release of Alt switches");
+        h.until("the repeat ends", |s| s.key_input.field_repeat.is_none());
+        assert!(at(&h.state).is_none(), "and Tab opens no switcher again");
+        h.key(KEY_TAB, false);
     }
 
     #[test]

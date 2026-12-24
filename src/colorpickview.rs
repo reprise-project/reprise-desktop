@@ -452,6 +452,41 @@ mod tests {
     }
 
     #[test]
+    fn a_held_arrow_walks_the_loupe_for_the_user_and_not_for_an_app() {
+        use crate::consent::answering::Portal;
+        use crate::inputproto::InputSource;
+        use wayland_client::Proxy;
+        const KEY_RIGHT: u32 = 106;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut portal = Portal::new(&mut h);
+        let pick = portal.input.pick_color(&portal.c.qh(), ());
+        h.roundtrip(&mut portal.c);
+        let object = (portal.c.server)
+            .object_from_protocol_id(&h.state.dh, pick.id().protocol_id())
+            .expect("the portal's object");
+        h.state.config.keyboard.repeat_delay = 40;
+        h.state.config.keyboard.repeat_rate = 50;
+        let r = h.state.layout_box(None);
+        let still = flat((r.width, r.height), 0xff11_2233);
+        (h.state).show_color_pick(vec![(r, still)], Asker::Portal(object));
+        h.pointer_to(50.0, 50.0);
+        let at = |s: &State| s.panels.colorpick.as_ref().and_then(|v| v.pick.point());
+        let hold = |h: &mut crate::harness::Harness, source, down| {
+            h.from(source, |s| {
+                s.handle_key((KEY_RIGHT + 8).into(), down, InputTime::now())
+            });
+        };
+        hold(&mut h, InputSource::App, true);
+        h.run_for(300);
+        assert_eq!(at(&h.state), Some((50, 50)), "an app's key moves nothing");
+        hold(&mut h, InputSource::App, false);
+        hold(&mut h, InputSource::Physical, true);
+        h.until("the loupe walks", |s| at(s) == Some((54, 50)));
+        hold(&mut h, InputSource::Physical, false);
+    }
+
+    #[test]
     fn a_session_let_to_answer_prompts_picks_a_colour_for_another_app() {
         use crate::consent::answering::Portal;
         use wayland_client::Proxy;
