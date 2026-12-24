@@ -9,7 +9,7 @@ mod own;
 #[cfg(test)]
 mod tests;
 
-pub use cache::{IconCache, bare_name, grown_icon, load_icon};
+pub use cache::{IconCache, bare_name, grown_icon, load_icon, reads_home};
 pub(crate) use decode::png_rgba;
 pub use decode::{
     MAX_ICON_BYTES, MAX_ICON_DIMENSION, SvgDecoder, SvgDrawn, canvas_from_rgba, decode,

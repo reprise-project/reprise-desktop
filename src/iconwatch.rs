@@ -158,4 +158,43 @@ mod tests {
         h.dispatch();
         drop(stopped);
     }
+
+    #[test]
+    fn a_small_icon_under_a_home_that_stopped_is_left_to_a_job() {
+        use reprisekit::icontheme::IconTheme;
+        if !in_child_with_mounts(
+            "iconwatch::tests::a_small_icon_under_a_home_that_stopped_is_left_to_a_job",
+        ) {
+            return;
+        }
+        let icons = reprisexdg::data_home().expect("a data home").join("icons");
+        let index = "[Icon Theme]\nName=Test\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\n";
+        let theme = |root: &std::path::Path, name: &str| {
+            let apps = root.join("test/16x16/apps");
+            std::fs::create_dir_all(&apps).expect("mkdir");
+            std::fs::write(root.join("test/index.theme"), index).expect("write");
+            let art = image::RgbaImage::from_pixel(16, 16, image::Rgba([0xff, 0, 0, 0xff]));
+            art.save(apps.join(format!("{name}.png"))).expect("write");
+        };
+        let system = crate::harness::scratch().join("system-icons");
+        theme(&icons, "web-app");
+        theme(&system, "tool");
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>"##;
+        std::fs::write(system.join("test/16x16/apps/drawing.svg"), svg).expect("write");
+        let loaded = IconTheme::load("test", &[icons.clone(), system]);
+        loaded.warm();
+        let mut h = Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.icons.set_theme(loaded);
+        let stopped = StoppedMount::over(&icons);
+        assert!(h.state.icons.get_unread("tool", 16).flatten().is_some());
+        assert_eq!(h.state.icons.get_unread("web-app", 16), None);
+        assert_eq!(h.state.icons.get_unread("drawing", 16), None);
+        h.state.decode_wanted_icons();
+        assert_eq!(h.state.icon_jobs.decoding.len(), 2);
+        h.until("the drawing beside the silent icon", |s| {
+            s.icon_jobs.decoding.keys().eq(["web-app"])
+        });
+        drop(stopped);
+    }
 }

@@ -165,6 +165,9 @@ pub struct IconJobs {
     pub decoding: Decoding,
     /// (icon file or theme name, px, image), handed out at once at the turn's end.
     landed: Vec<(String, i32, Option<Canvas>)>,
+    /// Names with a file under home, for one job at a time: with home silent only it waits.
+    home: Vec<(String, Vec<i32>)>,
+    home_out: bool,
     waiters: Vec<IconWaiter>,
 }
 
@@ -243,10 +246,41 @@ impl State {
                 self.spawn_icon_decode(file, sizes);
             }
             let names = plan_decodes(&mut self.icon_jobs.decoding, names);
-            for batch in names.chunks(THEME_JOB) {
-                self.spawn_theme_decode(batch.to_vec());
-            }
+            self.decode_names(names);
         }
+    }
+
+    fn decode_names(&mut self, names: Vec<(String, Vec<i32>)>) {
+        let (theme, scale) = (self.icons.theme(), self.icons.scale());
+        let in_home = |(name, sizes): &(String, Vec<i32>)| {
+            (sizes.iter()).any(|&px| reprisekit::icontheme::reads_home(&theme, name, px, scale))
+        };
+        let (home, names): (Vec<_>, Vec<_>) = names.into_iter().partition(in_home);
+        for batch in names.chunks(THEME_JOB) {
+            self.spawn_theme_decode(batch.to_vec());
+        }
+        self.icon_jobs.home.extend(home);
+        self.spawn_home_decode();
+    }
+
+    fn spawn_home_decode(&mut self) {
+        let jobs = &mut self.icon_jobs;
+        if jobs.home_out || jobs.home.is_empty() {
+            return;
+        }
+        jobs.home_out = true;
+        let batch: Vec<_> = (jobs.home)
+            .drain(..jobs.home.len().min(THEME_JOB))
+            .collect();
+        let (theme, scale) = (self.icons.theme(), self.icons.scale());
+        self.spawn_fs_job(move || {
+            let art = load_theme_icons(&theme, batch, scale, reprisekit::icontheme::load_icon);
+            Box::new(move |state: &mut State| {
+                state.icon_jobs.home_out = false;
+                state.theme_icons_decoded(&theme, art);
+                state.spawn_home_decode();
+            })
+        });
     }
 
     /// If [`IconCache::get_unread`] answered None since `waits` was read.
@@ -294,8 +328,8 @@ impl State {
         }
     }
 
-    /// On a thread of its own: the theme's files are the ones its lookups list, so no mount a file
-    /// job waits on holds them up.
+    /// On a thread of its own, so no mount a file job waits on holds it up; names with a file under
+    /// home go to [`State::spawn_home_decode`].
     fn spawn_theme_decode(&mut self, names: Vec<(String, Vec<i32>)>) {
         self.spawn_theme_decode_with(names, reprisekit::icontheme::load_icon);
     }
@@ -341,9 +375,7 @@ impl State {
         for (name, sizes) in &again {
             self.icon_jobs.decoding.insert(name.clone(), sizes.clone());
         }
-        for batch in again.chunks(THEME_JOB) {
-            self.spawn_theme_decode(batch.to_vec());
-        }
+        self.decode_names(again);
     }
 
     /// Every surface showing a landed icon draws again, once.
