@@ -376,6 +376,7 @@ impl State {
         let placeable = win.placeable();
         let mut want = (win.placement.take()).filter(|_| placeable && flicker.is_none());
         let (app, title, reopen) = (win.app(), win.title(), win.reopen.clone());
+        let mark = self.session.mark(&title);
         log::info!("window {app:?}: mapped");
         // Windows of one app planned together can each plan the same saved
         // window or tab group; the one that maps as another's takes its place.
@@ -385,13 +386,13 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.restored_as = (restored != app).then(|| restored.clone());
         }
-        let shown = self.restore_shown(Some(w), reopen.as_deref(), &restored, &title, now);
+        let shown = self.restore_shown(Some(w), reopen.as_deref(), &restored, mark, now);
         if placeable
             && flicker.is_none()
             && (self
                 .session
                 .regrouping
-                .frame(&restored, &title, now)
+                .frame(&restored, mark, now)
                 .is_some()
                 || (self.session.restoring)
                     .place(&restored, &shown, true, now)

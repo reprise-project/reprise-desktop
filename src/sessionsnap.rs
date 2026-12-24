@@ -6,7 +6,7 @@
 //! when the monitor is gone. A closed window's slot stays empty.
 
 use crate::outputset::MonitorId;
-use crate::session::SavedApp;
+use crate::session::{SavedApp, TitleMark};
 use reprisekit::snaplayouts::ZoneLayout;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -27,7 +27,9 @@ pub struct SavedSnap {
 pub struct SavedZone {
     pub zone: usize,
     pub app: String,
-    pub title: String,
+    /// Of its window's title.
+    #[serde(default)]
+    pub mark: TitleMark,
 }
 
 impl SavedSnap {
@@ -78,7 +80,7 @@ pub struct Resnap<T> {
 struct Slot<T> {
     zone: usize,
     app: String,
-    title: String,
+    mark: TitleMark,
     window: Option<T>,
     /// Its window closed: the slot stays empty.
     gone: bool,
@@ -96,8 +98,8 @@ struct Group<T> {
 #[derive(Debug)]
 pub struct PendingSnaps<T> {
     groups: Vec<Group<T>>,
-    /// Restored apps' titled windows outside every group, as (app id, title).
-    loose: Vec<(String, String)>,
+    /// Restored apps' titled windows outside every group, as (app id, title mark).
+    loose: Vec<(String, TitleMark)>,
     until: Option<Instant>,
 }
 
@@ -122,19 +124,19 @@ impl<T: Copy + Eq> PendingSnaps<T> {
                     .map(|m| Slot {
                         zone: m.zone,
                         app: m.app.clone(),
-                        title: m.title.clone(),
+                        mark: m.mark,
                         window: None,
                         gone: false,
                     })
                     .collect(),
             })
             .collect();
-        let snapped = |a: &str, t: &str| {
-            (groups.iter().flat_map(|g| &g.slots)).any(|s| s.app == a && s.title == t)
+        let snapped = |a: &str, m: TitleMark| {
+            (groups.iter().flat_map(|g| &g.slots)).any(|s| s.app == a && s.mark == m)
         };
         let loose = (apps.iter())
-            .flat_map(|a| a.loose().map(|t| (a.app_id.clone(), t.to_string())))
-            .filter(|(a, t)| !t.is_empty() && !snapped(a, t))
+            .flat_map(|a| a.loose().map(|m| (a.app_id.clone(), m)))
+            .filter(|(a, m)| !m.is_empty() && !snapped(a, *m))
             .collect();
         PendingSnaps {
             groups,
@@ -155,36 +157,38 @@ impl<T: Copy + Eq> PendingSnaps<T> {
         })
     }
 
-    fn slot_for(&self, app: &str, title: &str, now: Instant) -> Option<(usize, usize, Matched)> {
+    fn slot_for(
+        &self,
+        app: &str,
+        mark: TitleMark,
+        now: Instant,
+    ) -> Option<(usize, usize, Matched)> {
         if !self.open(now) {
             return None;
         }
-        let titled = (!title.is_empty())
-            .then(|| {
-                self.free()
-                    .find(|(_, _, s)| s.app == app && s.title == title)
-            })
+        let titled = (!mark.is_empty())
+            .then(|| self.free().find(|(_, _, s)| s.app == app && s.mark == mark))
             .flatten();
         if let Some((g, i, _)) = titled {
             return Some((g, i, Matched::Title));
         }
-        if self.loose.iter().any(|(a, t)| a == app && t == title) {
+        if self.loose.iter().any(|(a, m)| a == app && *m == mark) {
             return None;
         }
         let (g, i, _) = self.free().find(|(_, _, s)| s.app == app)?;
         Some((g, i, Matched::Order))
     }
 
-    /// The desktop and monitor the next window of `app` titled `title` goes back to.
-    pub fn place(&self, app: &str, title: &str, now: Instant) -> Option<(usize, &MonitorId)> {
-        let (g, _, _) = self.slot_for(app, title, now)?;
+    /// The desktop and monitor the next window of `app` with title mark `mark` goes back to.
+    pub fn place(&self, app: &str, mark: TitleMark, now: Instant) -> Option<(usize, &MonitorId)> {
+        let (g, _, _) = self.slot_for(app, mark, now)?;
         let g = &self.groups[g];
         Some((g.desktop, &g.monitor))
     }
 
-    /// Window `w` of `app` titled `title` has mapped: the slot it takes, if any.
-    pub fn claim(&mut self, app: &str, title: &str, w: T, now: Instant) -> Option<Resnap<T>> {
-        let (g, i, matched) = self.slot_for(app, title, now)?;
+    /// Window `w` of `app` with title mark `mark` has mapped: the slot it takes, if any.
+    pub fn claim(&mut self, app: &str, mark: TitleMark, w: T, now: Instant) -> Option<Resnap<T>> {
+        let (g, i, matched) = self.slot_for(app, mark, now)?;
         let group = &mut self.groups[g];
         group.slots[i].window = Some(w);
         let with = (group.slots.iter())
@@ -215,11 +219,15 @@ impl<T: Copy + Eq> PendingSnaps<T> {
 mod tests {
     use super::*;
 
+    fn mark(title: &str) -> TitleMark {
+        TitleMark::of(title, "7".to_string().into())
+    }
+
     fn zone(zone: usize, app: &str, title: &str) -> SavedZone {
         SavedZone {
             zone,
             app: app.into(),
-            title: title.into(),
+            mark: mark(title),
         }
     }
 
@@ -240,7 +248,7 @@ mod tests {
             desktop: 0,
             windows: (loose.iter())
                 .map(|t| crate::session::SavedWindow {
-                    title: t.to_string(),
+                    mark: mark(t),
                     ..Default::default()
                 })
                 .collect(),
@@ -268,12 +276,16 @@ mod tests {
             zone(1, "foot", "right"),
         ])];
         let mut p = PendingSnaps::new(&saved, &[app("foot", &["left", "right"])], t);
-        let r = p.claim("foot", "right", 1, t).expect("the right slot");
+        let r = p
+            .claim("foot", mark("right"), 1, t)
+            .expect("the right slot");
         assert_eq!((r.zone, r.with, r.matched), (1, None, Matched::Title));
         assert_eq!((r.desktop, r.monitor.0.as_str()), (1, "Dell|U2720Q|1"));
-        let l = p.claim("foot", "", 2, t).expect("the left slot by order");
+        let l = p
+            .claim("foot", mark(""), 2, t)
+            .expect("the left slot by order");
         assert_eq!((l.zone, l.with, l.matched), (0, Some(1), Matched::Order));
-        assert_eq!(p.claim("foot", "", 3, t), None, "both slots are full");
+        assert_eq!(p.claim("foot", mark(""), 3, t), None, "both slots are full");
     }
 
     #[test]
@@ -281,10 +293,14 @@ mod tests {
         let t = Instant::now();
         let saved = [pair(vec![zone(0, "ed", "a.txt")])];
         let mut p = PendingSnaps::new(&saved, &[app("ed", &["a.txt", "notes.txt"])], t);
-        assert_eq!(p.place("ed", "notes.txt", t), None);
-        assert_eq!(p.claim("ed", "notes.txt", 1, t), None);
-        assert_eq!(p.claim("other", "", 2, t), None, "an app with no slot");
-        assert!(p.claim("ed", "untitled", 3, t).is_some());
+        assert_eq!(p.place("ed", mark("notes.txt"), t), None);
+        assert_eq!(p.claim("ed", mark("notes.txt"), 1, t), None);
+        assert_eq!(
+            p.claim("other", mark(""), 2, t),
+            None,
+            "an app with no slot"
+        );
+        assert!(p.claim("ed", mark("untitled"), 3, t).is_some());
     }
 
     #[test]
@@ -292,7 +308,7 @@ mod tests {
         let t = Instant::now();
         let saved = [pair(vec![zone(0, "ed", "a.txt"), zone(1, "foot", "~")])];
         let mut p = PendingSnaps::new(&saved, &[app("ed", &[""]), app("foot", &[""])], t);
-        assert!(p.claim("ed", "", 1, t).is_some());
+        assert!(p.claim("ed", mark(""), 1, t).is_some());
     }
 
     #[test]
@@ -300,13 +316,13 @@ mod tests {
         let t = Instant::now();
         let saved = [pair(vec![zone(0, "foot", ""), zone(1, "foot", "")])];
         let mut p = PendingSnaps::new(&saved, &[], t);
-        p.claim("foot", "", 1, t);
+        p.claim("foot", mark(""), 1, t);
         p.forget(1);
-        let r = p.claim("foot", "", 2, t).expect("the second slot");
+        let r = p.claim("foot", mark(""), 2, t).expect("the second slot");
         assert_eq!((r.zone, r.with), (1, None), "the first is gone");
-        assert_eq!(p.claim("foot", "", 3, t), None);
+        assert_eq!(p.claim("foot", mark(""), 3, t), None);
         let mut p = PendingSnaps::<u32>::new(&saved, &[], t);
         let late = t + crate::session::DESKTOP_WINDOW + std::time::Duration::from_secs(1);
-        assert_eq!(p.claim("foot", "", 1, late), None);
+        assert_eq!(p.claim("foot", mark(""), 1, late), None);
     }
 }

@@ -653,17 +653,17 @@ impl State {
     /// `w`'s title changed: a restored window guessed into a tab slot moves to the slot saved
     /// with its title.
     pub(crate) fn tab_retitled(&mut self, w: WindowId) {
-        let Some((app, title)) = self
+        let Some((app, mark)) = self
             .win(w)
             .filter(|x| x.mapped)
-            .map(|x| (x.session_app(), x.title()))
+            .map(|x| (x.session_app(), self.session.mark(&x.title())))
         else {
             return;
         };
         if self
             .session
             .regrouping
-            .retitle(&app, &title, w, Instant::now())
+            .retitle(&app, mark, w, Instant::now())
         {
             self.place_moved();
         }
@@ -676,12 +676,14 @@ impl State {
     /// group's desktop. A restored app still short of its saved windows
     /// may start again (`session::settle_restart`).
     pub(crate) fn tab_on_map(&mut self, w: WindowId) {
-        let Some((app, title)) = self.win(w).map(|x| (x.session_app(), x.title())) else {
+        let Some((app, mark)) =
+            (self.win(w)).map(|x| (x.session_app(), self.session.mark(&x.title())))
+        else {
             return;
         };
         let desktop = self.desktop_of(w);
         let now = Instant::now();
-        let claim = self.session.regrouping.claim(&app, &title, w, now);
+        let claim = self.session.regrouping.claim(&app, mark, w, now);
         crate::session::settle_restart(self, &app);
         match claim {
             Claim::First => {}

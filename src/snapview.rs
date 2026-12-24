@@ -1363,7 +1363,7 @@ impl State {
                         Some(crate::sessionsnap::SavedZone {
                             zone,
                             app: win.app(),
-                            title: win.title(),
+                            mark: self.session.mark(&win.title()),
                         })
                     })
                     .collect();
@@ -1389,7 +1389,8 @@ impl State {
             return;
         };
         let now = std::time::Instant::now();
-        let Some(r) = self.session.resnapping.claim(&app, &title, w, now) else {
+        let mark = self.session.mark(&title);
+        let Some(r) = self.session.resnapping.claim(&app, mark, w, now) else {
             return;
         };
         let Some(out) = self.output_of_monitor(&r.monitor) else {

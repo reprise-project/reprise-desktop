@@ -76,6 +76,8 @@ pub struct Persisted {
     pub session_tabs: Vec<crate::session::SavedTabs>,
     /// The snap groups open when the last session ended, snapped again at login.
     pub session_snaps: Vec<crate::sessionsnap::SavedSnap>,
+    /// What the session's title marks were made with ([`crate::session::TitleMark`]).
+    pub session_salt: Option<crate::session::TitleSalt>,
     /// The programs pinned to the Start panel, by desktop file id.
     pub start_pins: Vec<String>,
     /// The user unpinned the default web browser from the Start panel.
@@ -240,15 +242,17 @@ pub fn save_desktop(
 }
 
 /// Queue a write of the apps, tab groups and snap groups the session ended with (`session`,
-/// `session_tabs`, `session_snaps`), leaving every other key as it is.
+/// `session_tabs`, `session_snaps`, and the `session_salt` of their title marks), leaving every
+/// other key as it is.
 pub fn save_session(
     _: Read,
+    salt: crate::session::TitleSalt,
     apps: &[crate::session::SavedApp],
     tabs: &[crate::session::SavedTabs],
     snaps: &[crate::sessionsnap::SavedSnap],
 ) {
     let path = path();
-    let keys = session_keys(apps, tabs, snaps);
+    let keys = session_keys(salt, apps, tabs, snaps);
     run_in_order(move || patch(&path, keys));
 }
 
@@ -290,6 +294,7 @@ pub fn save_color_filter_last(name: &str) {
 }
 
 fn session_keys(
+    salt: crate::session::TitleSalt,
     apps: &[crate::session::SavedApp],
     tabs: &[crate::session::SavedTabs],
     snaps: &[crate::sessionsnap::SavedSnap],
@@ -303,6 +308,7 @@ fn session_keys(
             ("session".to_string(), a),
             ("session_tabs".to_string(), t),
             ("session_snaps".to_string(), n),
+            ("session_salt".to_string(), String::from(salt).into()),
         ]),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
             log::warn!("state: could not serialize the session: {e}");
@@ -923,6 +929,8 @@ mod tests {
             picked: false,
             asked: None,
         };
+        let salt = crate::session::TitleSalt::default();
+        let mark = |t: &str| crate::session::TitleMark::of(t, salt);
         let apps = vec![crate::session::SavedApp {
             app_id: "foot".into(),
             entry: "foot.desktop".into(),
@@ -930,7 +938,7 @@ mod tests {
             windows: vec![
                 crate::session::SavedWindow {
                     reopen: Some("/d/a b.txt".into()),
-                    title: "a b.txt".into(),
+                    mark: mark("a b.txt"),
                     desktop: 2,
                     frame: Some(frame.clone()),
                     tabbed: false,
@@ -940,7 +948,7 @@ mod tests {
                 },
                 crate::session::SavedWindow {
                     reopen: None,
-                    title: "~/notes".into(),
+                    mark: mark("~/notes"),
                     desktop: 1,
                     frame: None,
                     tabbed: true,
@@ -951,7 +959,7 @@ mod tests {
         }];
         let tabs = vec![crate::session::SavedTabs {
             apps: vec!["foot".into(), "foot".into()],
-            titles: vec!["~".into(), "~/src".into()],
+            marks: vec![mark("~"), mark("~/src")],
             shown: 1,
             desktop: 1,
             frame: Some(frame),
@@ -964,17 +972,65 @@ mod tests {
             members: vec![crate::sessionsnap::SavedZone {
                 zone: 2,
                 app: "foot".into(),
-                title: "~/src".into(),
+                mark: mark("~/src"),
             }],
         }];
         let (p, a, t, n) = (path.clone(), apps.clone(), tabs.clone(), snaps.clone());
-        run_in_order(move || patch(&p, session_keys(&a, &t, &n)));
+        run_in_order(move || patch(&p, session_keys(salt, &a, &t, &n)));
         flush();
         let back = load_from(&path);
         assert_eq!(back.session, apps);
         assert_eq!(back.session_tabs, tabs);
         assert_eq!(back.session_snaps, snaps);
+        assert_eq!(back.session_salt, Some(salt));
         assert!(back.auto_arrange);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_session_saved_with_window_titles_still_loads_and_the_next_save_drops_them() {
+        let dir = scratch("titled-session");
+        let path = dir.join("state.toml");
+        let text = r#"
+[[session]]
+app_id = "foot"
+entry = "foot.desktop"
+desktop = 1
+
+[[session.windows]]
+title = "secret page"
+desktop = 2
+
+[[session_tabs]]
+apps = ["foot", "foot"]
+titles = ["secret page", "~"]
+shown = 0
+desktop = 1
+
+[[session_snaps]]
+monitor = "Dell|U2720Q|1"
+desktop = 1
+columns = true
+bands = [[1.0, 1], [1.0, 1]]
+
+[[session_snaps.members]]
+zone = 1
+app = "foot"
+title = "secret page"
+"#;
+        std::fs::write(&path, text).unwrap();
+        let old = load_from(&path);
+        assert!(!path.with_extension("toml.bad").exists(), "every key reads");
+        assert_eq!(old.session[0].windows[0].desktop, 2);
+        assert!(old.session[0].windows[0].mark.is_empty());
+        assert_eq!(old.session_tabs[0].apps.len(), 2);
+        assert_eq!(old.session_snaps[0].members[0].zone, 1);
+        assert_eq!(old.session_salt, None);
+        let salt = crate::session::TitleSalt::default();
+        let keys = session_keys(salt, &old.session, &old.session_tabs, &old.session_snaps);
+        patch(&path, keys);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("secret"), "{text}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
