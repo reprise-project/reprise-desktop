@@ -58,8 +58,15 @@ pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>
     doc.untold = Some(Untold {
         exif: exif::Fate::of(&bytes),
         profile: decode::profile_lost(&bytes, &doc.profile),
+        animated: decode::animated(&bytes),
+        deep: deep(&bytes),
     });
     Ok((doc, stamp.map(|s| s.holding(&bytes))))
+}
+
+/// Whether `bytes` are a PNG of 16 bits a channel, by its IHDR's bit depth.
+fn deep(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.get(24) == Some(&16)
 }
 
 /// Without its Exif and color profile.

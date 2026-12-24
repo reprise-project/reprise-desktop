@@ -174,6 +174,18 @@ pub struct Untold {
     pub exif: Fate,
     /// It states a color profile no save carries.
     pub profile: bool,
+    /// It holds more frames than the one shown.
+    pub animated: bool,
+    /// It is a PNG of 16 bits a channel.
+    pub deep: bool,
+}
+
+/// What a save over the opened file loses ([`Doc::untold_loss`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Loss {
+    pub said: Lost,
+    pub frames: bool,
+    pub depth: bool,
 }
 
 #[derive(Debug)]
@@ -216,14 +228,18 @@ const CLOSE_PX: i32 = 3;
 
 impl Doc {
     /// What a save coded `how` over the opened file loses, until the person was told.
-    pub fn untold_loss(&self, how: &Still) -> Option<Lost> {
+    pub fn untold_loss(&self, how: &Still) -> Option<Loss> {
         let untold = self.untold?;
-        let lost = Lost {
-            profile: untold.profile || *how == Still::Bmp && self.profile.rgb().is_some(),
-            exif: untold.exif.lost_in(how),
-            text: self.text.lost_in(how),
+        let loss = Loss {
+            said: Lost {
+                profile: untold.profile || *how == Still::Bmp && self.profile.rgb().is_some(),
+                exif: untold.exif.lost_in(how),
+                text: self.text.lost_in(how),
+            },
+            frames: untold.animated,
+            depth: untold.deep,
         };
-        (lost != Lost::default()).then_some(lost)
+        (loss != Loss::default()).then_some(loss)
     }
 
     pub fn new(img: Bitmap) -> Doc {
@@ -619,7 +635,7 @@ impl Doc {
         self.curve.is_some() || !self.poly.is_empty()
     }
 
-    /// Closes a polygon, keeps a curve as drawn, drops the selection.
+    /// Closes a polygon, keeps a curve and a stroke cut short as drawn, drops the selection.
     pub fn finish(&mut self) {
         if !self.poly.is_empty() {
             self.close_polygon();
@@ -627,7 +643,13 @@ impl Doc {
         if self.curve.take().is_some() {
             self.commit();
         }
-        self.drag = None;
+        let drawn = matches!(
+            self.drag.take(),
+            Some(Drag::Stroke { .. } | Drag::Spray { .. } | Drag::Shape { .. })
+        );
+        if drawn {
+            self.commit();
+        }
         self.drop_selection();
     }
 

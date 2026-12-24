@@ -677,3 +677,20 @@ fn a_shown_px_is_the_composites_with_a_masked_transparent_float() {
         }
     }
 }
+
+#[test]
+fn finish_records_a_stroke_a_spray_and_a_shape_cut_short_as_one_step() {
+    for tool in [Tool::Pencil, Tool::Airbrush, Tool::Rect] {
+        let mut d = doc(30, 30);
+        let before = d.img.clone();
+        d.press(tool, (4, 4), Ink::Primary, NO, false);
+        d.motion(tool, (12, 9), NO);
+        assert!(!d.dirty && d.in_step());
+        d.finish();
+        assert!(d.dirty && !d.in_step(), "{tool:?}");
+        assert_ne!(d.img, before, "{tool:?}");
+        assert!(d.undo());
+        assert_eq!(d.img, before, "{tool:?}");
+        assert!(!d.undo(), "{tool:?} is one step");
+    }
+}

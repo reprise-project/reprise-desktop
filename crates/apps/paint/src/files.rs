@@ -456,10 +456,18 @@ impl Paint {
             && let Some(lost) = self.doc.untold_loss(&how)
             && let Some(name) = self.path.as_deref().and_then(Path::file_name)
         {
-            let (lost, text) = lost.selectors();
+            let (said, text) = lost.said.selectors();
+            let gone = |gone: bool| if gone { "lost" } else { "none" };
             let name = name.to_string_lossy().into_owned();
             self.ask(
-                tr!("save-loses", name = name, lost = lost, text = text),
+                tr!(
+                    "save-loses",
+                    name = name,
+                    lost = said,
+                    text = text,
+                    frames = gone(lost.frames),
+                    depth = gone(lost.depth)
+                ),
                 vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 1,
                 Prompt::Loses(how, to),
@@ -874,14 +882,15 @@ impl Paint {
     fn open_picked(&mut self, path: PathBuf) -> Reply {
         match file::open(&path) {
             Ok((doc, stamp)) => {
-                let rescued = self.rescued.as_deref() == Some(path.as_path());
-                if self.discarding.take().is_some() && !rescued {
+                let is_it = |rescued: &PathBuf| *rescued == path || same_file(rescued, &path);
+                let rescued = self.rescued.clone().filter(is_it);
+                if self.discarding.take().is_some() && rescued.is_none() {
                     self.forget_rescued();
                 }
                 self.open = None;
                 self.zoom = view::ACTUAL;
-                if rescued {
-                    self.show_rescued(doc, path);
+                if let Some(rescued) = rescued {
+                    self.show_rescued(doc, rescued);
                     return Reply::redraw_all();
                 }
                 self.recent.record(&path);
@@ -927,6 +936,16 @@ impl Paint {
         };
         let (path, how) = saveas::picked(self.saveas.as_ref(), path, self.quality);
         if self.refused(&path) {
+            return Reply::redraw_all();
+        }
+        // The save would end by deleting it.
+        if (self.rescued.as_deref())
+            .is_some_and(|rescued| rescued == path || same_file(rescued, &path))
+        {
+            self.error(tr!(
+                "saveas-recovery-file",
+                path = path.display().to_string()
+            ));
             return Reply::redraw_all();
         }
         let own_file = self.copy_to.is_none() && self.path.as_deref() == Some(&path);
