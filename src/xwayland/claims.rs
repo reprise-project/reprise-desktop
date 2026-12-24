@@ -1,11 +1,12 @@
 //! The sandbox mark of the X11 selections Reprise puts on the seat (docs/security.md, "X11").
 //! A claim offering a file type ([`reprisefs::dropdata::FILE_TYPES`]) goes on the seat marked at
 //! once, and only a census may take the mark off ([`Claims::answered`]). Each seat offer carries
-//! its claim and mark, and a reader takes the mark from the offer it reads, so a file type is
-//! read only through an offer of the current claim ([`Claims::read`]): through a marked offer at
-//! once, through an unmarked one after a census of its own, which refuses the read and marks the
-//! claim when it no longer clears ([`Claims::read_answered`]). A claim of text alone is marked by
-//! the focus rule and never asks for a census.
+//! its claim and mark. A program may keep an offer for as long as it likes, and a read gets what
+//! the X11 clipboard holds then, so every type is read only through an offer of the current claim
+//! ([`Claims::read`]). A reader takes the mark from the offer it reads: a file type is read
+//! through a marked offer at once, through an unmarked one after a census of its own, which
+//! refuses the read and marks the claim when it no longer clears ([`Claims::read_answered`]). A
+//! claim of text alone is marked by the focus rule and never asks for a census.
 
 use reprisefs::dropdata;
 
@@ -103,13 +104,15 @@ impl Claims {
 
     /// A read of `mime` from `slot` through offer `from`.
     pub fn read(&self, slot: usize, from: Offered, mime: &str) -> Plan {
-        if !dropdata::is_file_type(mime) {
-            return Plan::Send;
-        }
-        match &self.slots[slot] {
-            Some(c) if c.id == from.claim && from.marked => Plan::Send,
-            Some(c) if c.id == from.claim && !c.marked => Plan::Census(c.id),
-            _ => Plan::Refuse,
+        let Some(claim) = self.slots[slot].as_ref().filter(|c| c.id == from.claim) else {
+            return Plan::Refuse;
+        };
+        if from.marked || !dropdata::is_file_type(mime) {
+            Plan::Send
+        } else if claim.marked {
+            Plan::Refuse
+        } else {
+            Plan::Census(claim.id)
         }
     }
 
@@ -244,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn a_files_read_through_an_offer_of_a_claim_since_replaced_is_refused() {
+    fn a_read_through_an_offer_of_a_claim_since_replaced_is_refused() {
         let mut claims = Claims::default();
         let host = cleared(&mut claims, 0, &[URI_LIST, KDE_CUT]);
         assert_eq!(
@@ -265,6 +268,24 @@ mod tests {
             "only as marked"
         );
         assert!(flatpak.marked);
+        assert_eq!(claims.read(0, flatpak, TEXT[1]), Plan::Send);
+        assert_eq!(claims.read(0, host, TEXT[1]), Plan::Refuse, "nor its text");
+        claims.gone(0);
+        assert_eq!(claims.read(0, flatpak, TEXT[1]), Plan::Refuse, "let go");
+        let (before, _, _) = claims.take(0, mimes(&TEXT), false);
+        assert_eq!(claims.read(0, before, TEXT[1]), Plan::Send);
+        claims.reset();
+        assert_eq!(
+            claims.read(0, before, TEXT[1]),
+            Plan::Refuse,
+            "the X server went"
+        );
+        claims.take(0, mimes(&TEXT), false);
+        assert_eq!(
+            claims.read(0, before, TEXT[1]),
+            Plan::Refuse,
+            "a new server's copy"
+        );
     }
 
     #[test]
