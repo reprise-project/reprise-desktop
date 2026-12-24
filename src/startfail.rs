@@ -103,8 +103,7 @@ fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watc
     let end = |w: &Watched| ended.iter().find(|e| e.pid == w.pid);
     let failed = (watched.iter())
         .filter(|w| {
-            let code = end(w).and_then(|e| e.code);
-            code.is_some_and(|c| c != 0 && c != CANCELLED)
+            end(w).is_some_and(|e| e.crashed() || e.code.is_some_and(|c| c != 0 && c != CANCELLED))
         })
         .filter(|w| now.duration_since(w.at) < SOON)
         .cloned()
@@ -127,6 +126,17 @@ fn missing_library(line: &str) -> Option<&str> {
     (name.starts_with("lib") && name.contains(".so")).then_some(name)
 }
 
+/// What a Rust program panicked with: the line under the panic's place, or before Rust 1.73 in
+/// quotes ahead of it.
+fn panic_message(output: &str) -> Option<&str> {
+    let mut lines = output.lines().map(str::trim);
+    let (_, at) = lines.find_map(|l| l.split_once("panicked at "))?;
+    match at.strip_prefix('\'') {
+        Some(said) => Some(said.rsplit_once("', ").map_or(said, |(said, _)| said)),
+        None => lines.find(|l| !l.is_empty()),
+    }
+}
+
 fn text(name: &str, output: &str) -> String {
     let shown = |line: &str| reprisefs::names::shown_line(line, LINE_MAX);
     if let Some(library) = output.lines().find_map(missing_library) {
@@ -136,7 +146,8 @@ fn text(name: &str, output: &str) -> String {
             library = shown(library)
         );
     }
-    match output.lines().map(str::trim).rfind(|l| !l.is_empty()) {
+    let last = || output.lines().map(str::trim).rfind(|l| !l.is_empty());
+    match panic_message(output).or_else(last) {
         Some(line) => tr!("start-failed-said", name = name, line = shown(line)),
         None => tr!("start-failed", name = name),
     }
@@ -274,6 +285,7 @@ mod tests {
             pid,
             clean: code == 0,
             code: Some(code),
+            signal: None,
         }
     }
 
@@ -295,22 +307,27 @@ mod tests {
             watched(4, now),
             watched(5, now),
             watched(6, now),
+            watched(7, now),
+            watched(8, late),
         ];
-        let killed = Ended {
-            pid: 2,
+        let killed = |pid, signal| Ended {
+            pid,
             clean: false,
             code: None,
+            signal: Some(signal),
         };
         let ended = [
             exited(1, 127),
-            killed,
+            killed(2, libc::SIGTERM),
+            killed(7, libc::SIGSEGV),
+            killed(8, libc::SIGSEGV),
             exited(3, 1),
             exited(5, 0),
             exited(6, CANCELLED),
             exited(9, 1),
         ];
         let pids = |v: &[Watched]| v.iter().map(|w| w.pid).collect::<Vec<_>>();
-        assert_eq!(pids(&failed(&mut all, &ended, now)), [1]);
+        assert_eq!(pids(&failed(&mut all, &ended, now)), [1, 7]);
         assert_eq!(pids(&all), [4], "the ended ones are dropped");
     }
 
@@ -432,6 +449,18 @@ mod tests {
             text("Tool", "error loading libtheme.so\n"),
             "Tool ended with an error right after it started:\n\nerror loading libtheme.so"
         );
+        let place = "starting\n\nthread 'main' (71) panicked at src/main.rs:4:5:\nno display\n";
+        let quoted = "starting\nthread 'main' panicked at 'no display', src/main.rs:4:5\n";
+        let note =
+            "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+        let frames = "stack backtrace:\n   0: std::panicking::begin_panic\n   1: tool::main\n";
+        // Quoted by Rust 1.72.
+        for (panic, after) in [(place, note), (place, frames), (quoted, note)] {
+            assert_eq!(
+                text("Tool", &format!("{panic}{after}")),
+                "Tool ended with an error right after it started:\n\nno display"
+            );
+        }
         assert_eq!(
             text("Tool", ""),
             "Tool ended with an error right after it started."
