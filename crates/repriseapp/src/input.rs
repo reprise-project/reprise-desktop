@@ -504,7 +504,9 @@ impl PointerHandler for Host {
                 PointerEventKind::Enter { serial } => {
                     self.shape.entered(serial);
                     self.buttons_held = 0;
+                    crate::tip::pointer_entered(true);
                 }
+                PointerEventKind::Motion { .. } => crate::tip::pointer_entered(false),
                 PointerEventKind::Leave { .. } => self.buttons_held = 0,
                 PointerEventKind::Press { .. } => self.buttons_held += 1,
                 PointerEventKind::Release { .. } => {
@@ -522,6 +524,10 @@ impl PointerHandler for Host {
             else {
                 continue;
             };
+            // A menu that opened under a resting pointer keeps the row the keys picked.
+            let rested = !own
+                && matches!(event.kind, PointerEventKind::Enter { .. })
+                && self.pointer_pos == (x, y);
             self.pointer_pos = (x, y);
             self.fine_pointer = own.then_some(event.position);
             if !matches!(event.kind, PointerEventKind::Leave { .. }) {
@@ -536,6 +542,9 @@ impl PointerHandler for Host {
                     }
                 }
                 _ => {}
+            }
+            if rested {
+                continue;
             }
             let mut focus_click = false;
             let input = match event.kind {
