@@ -70,6 +70,11 @@ impl Default for Commands {
 }
 
 impl Commands {
+    /// Another program hibernates, whatever logind says it can do.
+    pub fn own_hibernate(&self) -> bool {
+        self.hibernate != Commands::default().hibernate
+    }
+
     pub fn for_action(&self, action: &str) -> Option<String> {
         match action {
             "standby" => Some(self.standby.clone()),
@@ -104,10 +109,15 @@ pub fn critical_action(action: &str, can: impl FnOnce(&str) -> Option<String>) -
         "hibernate" => "CanHibernate",
         _ => return action,
     };
-    match can(method).as_deref() {
-        Some("no" | "na") => "turnoff",
-        _ => action,
+    match cannot(can(method)) {
+        true => "turnoff",
+        false => action,
     }
+}
+
+/// False while logind has not answered.
+pub fn cannot(answer: Option<String>) -> bool {
+    matches!(answer.as_deref(), Some("no" | "na"))
 }
 
 /// `Err` when `text` is not TOML, a file half written among them: what the person chose is not

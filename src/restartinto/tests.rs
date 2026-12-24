@@ -380,6 +380,36 @@ fn the_turn_off_panel_offers_restart_into_only_with_somewhere_to_go() {
 }
 
 #[test]
+fn hibernate_is_left_out_where_logind_cannot_do_it() {
+    use crate::startmenu::StartRow;
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1920, 1080);
+    h.state.toggle_start(h.state.bars[0].tree);
+    let logind = "systemctl hibernate";
+    for (answer, cmd, offered) in [
+        ("yes", logind, true),
+        ("challenge", logind, true),
+        ("no", logind, false),
+        ("na", logind, false),
+        ("na", "my-hibernate", true),
+        ("yes", " ", false),
+    ] {
+        h.state.config.power.hibernate = cmd.into();
+        h.state.no_hibernation = refused(answer);
+        let shifted = h.state.turn_off_dialog().welcome_shift(true);
+        let shown = shifted == crate::dialog::Outcome::Redraw;
+        assert_eq!(shown, offered, "the box: {answer}, {cmd:?}");
+        h.state.open_shutdown_options();
+        let MenuKind::StartPanel { rows } = &h.state.menus.last().unwrap().kind else {
+            panic!("the Shut down options");
+        };
+        let listed = rows.contains(&Some(StartRow::Hibernate));
+        assert_eq!(listed, offered, "the menu: {answer}, {cmd:?}");
+    }
+}
+
+#[test]
 fn restart_into_lists_the_targets_and_a_pick_restarts_into_one() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);

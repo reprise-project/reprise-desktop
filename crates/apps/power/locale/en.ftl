@@ -66,6 +66,8 @@ critical-level = Critical battery level
 # An alarm level beside its slider, read as the slider's value.
 alarm-percent = { NUMBER($percent, useGrouping: "false") }%
 alarm-action = &Action:
+critical-no-standby = This computer cannot stand by, so it shuts down instead.
+critical-no-hibernate = This computer cannot hibernate, so it shuts down instead.
 saver-note = Install power-profiles-daemon to switch to power saver.
 
 ## Power Meter tab
