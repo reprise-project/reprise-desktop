@@ -2,6 +2,7 @@
 //! (format 1.0, big-endian offsets into the file).
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -12,8 +13,12 @@ pub const XPM: u16 = 1;
 pub const SVG: u16 = 2;
 pub const PNG: u16 = 4;
 
+/// The most bytes read of a cache that is not mapped.
+const MOST_READ: u64 = 32 << 20;
+
 pub struct ThemeCache {
-    /// The file mapped, so every program reading it shares the page cache.
+    /// The file, mapped where a package manager owns it, so every program reading it shares the
+    /// page cache.
     bytes: Box<dyn AsRef<[u8]> + Send + Sync>,
     hash: usize,
     buckets: u32,
@@ -30,8 +35,16 @@ impl ThemeCache {
         if std::fs::metadata(theme_dir).ok()?.modified().ok()? > mtime {
             return None;
         }
-        // SAFETY: gtk-update-icon-cache replaces the file by a rename and never rewrites it in
-        // place, so the mapped pages stay the old file's until the theme is reloaded.
+        if !crate::fontcache::package_owned(theme_dir) {
+            let mut bytes = Vec::new();
+            file.take(MOST_READ + 1).read_to_end(&mut bytes).ok()?;
+            return (bytes.len() as u64 <= MOST_READ)
+                .then(|| ThemeCache::parse(bytes, mtime))
+                .flatten();
+        }
+        // SAFETY: package managers and gtk-update-icon-cache, the only writers of this folder,
+        // replace the file by a rename and never rewrite it in place, so the mapped pages stay the
+        // old file's until the theme is reloaded.
         let bytes = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         ThemeCache::parse(bytes, mtime)
     }
@@ -162,6 +175,26 @@ mod tests {
 
     fn written() -> ThemeCache {
         ThemeCache::parse(WRITTEN.to_vec(), SystemTime::UNIX_EPOCH).unwrap()
+    }
+
+    #[test]
+    fn a_cache_shortened_in_place_still_answers() {
+        let dir = std::env::temp_dir().join(format!("reprise-themecache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE);
+        std::fs::write(&file, WRITTEN).unwrap();
+        let c = ThemeCache::open(&dir).unwrap();
+        std::fs::File::create(&file).unwrap();
+        assert_eq!(c.flags("a", 0), PNG);
+        std::fs::File::create(&file)
+            .unwrap()
+            .set_len(MOST_READ + 1)
+            .unwrap();
+        assert!(
+            ThemeCache::open(&dir).is_none(),
+            "one too large is not read"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
