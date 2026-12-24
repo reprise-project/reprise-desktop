@@ -7,6 +7,7 @@ use reprisefs::flatpak::Added;
 use reprisefs::sysinfo::Family;
 use reprisekit::tr;
 
+use crate::access::{self, Access};
 use crate::restart::Due;
 
 /// As PackageKit rates it (firmware maps its urgency onto it, Flatpak and snaps are `Normal`). Most
@@ -178,9 +179,31 @@ pub struct Op {
     pub change: Change,
     /// The name of the app this one replaces, or of the one that replaces it.
     pub other: Option<String>,
+    /// What it gets wide access to that it had not.
+    pub access: BTreeSet<Access>,
 }
 
 impl Op {
+    /// Whether it does what a row does not say by itself.
+    pub fn tells(&self) -> bool {
+        self.change == Change::Uninstall || !self.access.is_empty()
+    }
+
+    /// Its access, and which app takes the place of which.
+    fn told(&self) -> String {
+        let swap = self.other.as_deref().map(|name| match self.change {
+            Change::Uninstall => tr!("update-replaced", name = name),
+            _ => tr!("update-replaces", name = name),
+        });
+        let access = (!self.access.is_empty()).then(|| access::told(&self.access));
+        let told: Vec<String> = swap.into_iter().chain(access).collect();
+        told.join(" ")
+    }
+
+    pub fn same_ref(&self, other: &Op) -> bool {
+        (self.install, &self.id, &self.branch) == (other.install, &other.id, &other.branch)
+    }
+
     pub fn is(&self, u: &Update) -> bool {
         let at = match u.origin {
             Origin::App(i) | Origin::Runtime(i) => i,
@@ -219,41 +242,37 @@ pub fn needs_names(ops: &[Op]) -> Vec<String> {
 
 /// `op`'s branch stands for a version; [`Op::is`] knows the row by its id.
 pub fn brought_row(op: &Op, name: String) -> Update {
-    let (kind, origin, summary) = match &op.other {
-        Some(old) => {
-            let summary = tr!("update-replaces", name = old.as_str());
-            ("app", Origin::App(op.install), summary)
-        }
-        None => ("runtime", Origin::Runtime(op.install), String::new()),
+    let (kind, origin) = match &op.other {
+        Some(_) => ("app", Origin::App(op.install)),
+        None => ("runtime", Origin::Runtime(op.install)),
     };
     Update {
         id: format!("{kind}/{}//{}", op.id, op.branch),
         name,
         current: String::new(),
         version: op.branch.clone(),
-        summary,
+        summary: op.told(),
         kind: Kind::Normal,
         origin,
     }
 }
 
-/// The row of `u`, which `op` uninstalls for another app.
-pub fn replaced_row(op: &Op, u: &Update) -> Update {
-    let new = op.other.as_deref().unwrap_or_default();
+/// The row of `u`, whose operation `op` does more than update it.
+pub fn told_row(op: &Op, u: &Update) -> Update {
     Update {
-        summary: tr!("update-replaced", name = new),
+        summary: op.told(),
         ..u.clone()
     }
 }
 
 /// What installing `picked` by the plan `ops` changes unpicked and not `allowed`: what comes along,
-/// and a picked app that goes for another one. None when a picked update is missing from the plan,
+/// and a picked app that goes for another one or gets wide access. None when a picked update is missing from the plan,
 /// which then was not read right.
 pub fn unpicked(ops: &[Op], picked: &[Update], allowed: &[Op]) -> Option<Vec<Op>> {
     if !picked.iter().all(|u| ops.iter().any(|op| op.is(u))) {
         return None;
     }
-    let expected = |op: &Op| op.change != Change::Uninstall && picked.iter().any(|u| op.is(u));
+    let expected = |op: &Op| !op.tells() && picked.iter().any(|u| op.is(u));
     Some(
         (ops.iter())
             .filter(|op| !expected(op) && !allowed.contains(op))
@@ -314,8 +333,9 @@ pub enum Phase {
         request: Option<String>,
     },
     Installed(Restart),
-    /// Stopped before it began: the picked updates bring along this many more, now checked.
-    Needs(usize),
+    /// Stopped before it began: the picked updates bring along this many more, now checked, and
+    /// this many programs get wide access.
+    Needs(usize, usize),
     /// The system was updated outside an install here and needs a restart (see `restart`).
     RestartDue(crate::restart::Due),
     Failed(String),
@@ -380,7 +400,10 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
         Phase::Installed(Restart::None) => tr!("headline-installed"),
         Phase::RestartDue(Due::System) => tr!("headline-due-system"),
         Phase::RestartDue(Due::Reprise) => tr!("headline-due-reprise"),
-        Phase::Needs(count) => tr!("headline-needs", count = *count),
+        Phase::Needs(count, 0) => tr!("headline-needs", count = *count),
+        Phase::Needs(count, apps) => {
+            tr!("headline-needs-access", count = *count, apps = *apps)
+        }
         Phase::Failed(message) => message.clone(),
     }
 }
@@ -936,6 +959,7 @@ mod tests {
             name: name.into(),
             change: Change::Update,
             other: None,
+            access: BTreeSet::new(),
         }
     }
 
@@ -1017,15 +1041,24 @@ mod tests {
     #[test]
     fn the_headline_counts_what_the_picked_updates_bring_along() {
         assert_eq!(
-            headline(&Phase::Needs(1), &[], 0),
+            headline(&Phase::Needs(1, 0), &[], 0),
             "What you picked needs 1 more update, now checked in the list. Click Install again to go ahead."
         );
-        let two = Phase::Needs(2);
+        let two = Phase::Needs(2, 0);
         assert_eq!(
             headline(&two, &[], 0),
             "What you picked needs 2 more updates, now checked in the list. Click Install again to go ahead."
         );
         assert!(!two.busy(), "Install stays enabled");
+        assert_eq!(
+            headline(&Phase::Needs(0, 1), &[], 0),
+            "1 program gets wide access: read its line under the list, then click Install again."
+        );
+        assert_eq!(
+            headline(&Phase::Needs(1, 2), &[], 0),
+            "1 more update is needed, now checked. 2 programs get wide access: read their lines \
+             under the list, then click Install again."
+        );
     }
 
     #[test]

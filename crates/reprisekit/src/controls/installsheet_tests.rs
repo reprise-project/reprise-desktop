@@ -34,6 +34,7 @@ fn sheet(stage: Stage) -> Sheet {
         settings: None,
         run: false,
         clean_up: false,
+        uninstall: false,
         open: None,
         save_first: false,
         runs_on: false,
@@ -476,22 +477,24 @@ fn run_stands_beside_close_once_a_program_is_installed_and_is_never_the_default(
 }
 
 #[test]
-fn clean_up_stands_beside_close_once_a_program_is_uninstalled_and_is_never_the_default() {
+fn what_a_finished_job_offers_stands_beside_close_and_is_never_the_default() {
     let (text, px) = rend();
-    let s = |stage| Sheet {
-        clean_up: true,
-        ..sheet(stage)
-    };
-    let done = s(Stage::Done);
-    let f = form(&done, &text, px, TextUnits::ONE);
-    assert_eq!(buttons(&f), [(CLEAN_UP, true), (CLOSE, true)]);
-    let rect = |id: &str| f.item(id).unwrap().rect;
-    assert_eq!(rect(CLEAN_UP).right() + BUTTON_GAP, rect(CLOSE).x);
-    assert_eq!(f.focus().map(|i| f.items[i].id), Some(CLOSE));
-    let pressed = done.choice(&Event::Pressed(CLEAN_UP));
-    assert_eq!(pressed, Some(Choice::CleanUp));
-    let f = form(&s(running(true)), &text, px, TextUnits::ONE);
-    assert!(f.item(CLEAN_UP).is_none());
+    for (id, choice) in [(CLEAN_UP, Choice::CleanUp), (UNINSTALL, Choice::Uninstall)] {
+        let s = |stage| Sheet {
+            clean_up: id == CLEAN_UP,
+            uninstall: id == UNINSTALL,
+            ..sheet(stage)
+        };
+        let done = s(Stage::Done);
+        let f = form(&done, &text, px, TextUnits::ONE);
+        assert_eq!(buttons(&f), [(id, true), (CLOSE, true)]);
+        let rect = |id: &str| f.item(id).unwrap().rect;
+        assert_eq!(rect(id).right() + BUTTON_GAP, rect(CLOSE).x);
+        assert_eq!(f.focus().map(|i| f.items[i].id), Some(CLOSE));
+        assert_eq!(done.choice(&Event::Pressed(id)), Some(choice));
+        let f = form(&s(running(true)), &text, px, TextUnits::ONE);
+        assert!(f.item(id).is_none());
+    }
 }
 
 #[test]

@@ -13,6 +13,7 @@ pub const CANCEL: &str = "cancel";
 pub const CLOSE: &str = "close";
 pub const RUN: &str = "run";
 pub const CLEAN_UP: &str = "clean_up";
+pub const UNINSTALL: &str = "uninstall";
 pub const ONLY_ME: &str = "only_me";
 /// Takes the program's settings away too.
 pub const SETTINGS: &str = "settings";
@@ -84,6 +85,8 @@ pub enum Choice {
     Run,
     /// Open what removes the shared parts an uninstall left.
     CleanUp,
+    /// Open the question to uninstall what was just installed.
+    Uninstall,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +116,9 @@ pub struct Sheet {
     pub run: bool,
     /// Clean Up beside Close once it is uninstalled, for shared parts that stay on the disk.
     pub clean_up: bool,
+    /// Uninstall beside Close once it is installed, for a program that got access nobody was told
+    /// before.
+    pub uninstall: bool,
     /// The name of a running program the uninstall takes away.
     pub open: Option<String>,
     /// The open program can save nothing once it is uninstalled: the line asks to save first.
@@ -215,6 +221,7 @@ impl Sheet {
             Event::Pressed(CLOSE) => Some(Choice::Close),
             Event::Pressed(RUN) => Some(Choice::Run),
             Event::Pressed(CLEAN_UP) => Some(Choice::CleanUp),
+            Event::Pressed(UNINSTALL) => Some(Choice::Uninstall),
             Event::Pressed(CANCEL) | Event::Default | Event::Cancel if self.ended() => {
                 Some(Choice::Close)
             }
@@ -343,10 +350,16 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             let run = tr!("installsheet-run");
             items.push(Item::button(RUN, left(BUTTON_W), &run, true, false));
         }
-        if s.clean_up && s.stage == Stage::Done {
-            let label = tr!("installsheet-clean-up");
+        for (id, label) in [
+            s.clean_up.then(|| (CLEAN_UP, tr!("installsheet-clean-up"))),
+            (s.uninstall).then(|| (UNINSTALL, tr!("installsheet-uninstall"))),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|_| s.stage == Stage::Done)
+        {
             let w = left(fitting(&label, 0));
-            items.push(Item::button(CLEAN_UP, w, &label, true, false));
+            items.push(Item::button(id, w, &label, true, false));
         }
         items.push(Item::button(CLOSE, right, &tr!("close"), true, true));
         CLOSE

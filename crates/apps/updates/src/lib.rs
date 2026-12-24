@@ -8,6 +8,7 @@ reprisebus::test_session!();
 
 reprisekit::strings!("updates");
 
+mod access;
 mod flatpak;
 mod flatpakrun;
 mod fwupd;
@@ -88,6 +89,8 @@ struct UpdatesApp {
     units: TextUnits,
     /// The client size last asked for the window.
     asked: (i32, i32),
+    /// The one asked for a text that has to show whole.
+    grown: (i32, i32),
 }
 
 impl UpdatesApp {
@@ -118,6 +121,7 @@ impl UpdatesApp {
             window: window::Window::new(None, reprisefs::sysinfo::family()),
             units: TextUnits::ONE,
             asked: window::CLIENT,
+            grown: (0, 0),
             icon_loaded: false,
             hidden: tray_only,
             tray_only,
@@ -174,7 +178,7 @@ impl UpdatesApp {
             return;
         };
         match self.phase {
-            Phase::Checking | Phase::Installing { .. } | Phase::Needs(_) => return,
+            Phase::Checking | Phase::Installing { .. } | Phase::Needs(..) => return,
             Phase::RestartDue(_) => {
                 self.phase = Phase::RestartDue(due);
                 return;
@@ -266,7 +270,7 @@ impl UpdatesApp {
     fn worker_msg(&mut self, m: worker::Msg) {
         match m {
             worker::Msg::Checking => {
-                let needs = matches!(self.phase, Phase::Needs(_));
+                let needs = matches!(self.phase, Phase::Needs(..));
                 if !self.hold && !self.waits_on_restart() && !needs {
                     self.phase = Phase::Checking;
                 }
@@ -275,7 +279,7 @@ impl UpdatesApp {
                 let (updates, failed) = model::merge(&self.updates, found);
                 // The names a stopped install gave stay up while the user decides, until the list
                 // changes.
-                if matches!(self.phase, Phase::Needs(_)) && updates != self.updates {
+                if matches!(self.phase, Phase::Needs(..)) && updates != self.updates {
                     self.phase = Phase::Ready;
                     self.brought.clear();
                 }
@@ -283,7 +287,7 @@ impl UpdatesApp {
                 // the phase stays Installing, so its progress keeps showing.
                 let keep = std::mem::take(&mut self.hold)
                     || self.waits_on_restart()
-                    || matches!(self.phase, Phase::Installing { .. } | Phase::Needs(_));
+                    || matches!(self.phase, Phase::Installing { .. } | Phase::Needs(..));
                 // Only a background find of updates this account installs balloons: with the
                 // window up, the list says it.
                 let mine = self.rights.mine(&updates);
@@ -338,15 +342,21 @@ impl UpdatesApp {
                 }
             }
             worker::Msg::Needs(ops) => {
+                let (before, _) = self.picked();
+                let more = (ops.iter())
+                    .filter(|o| o.change != Change::Uninstall && !before.iter().any(|u| o.is(u)))
+                    .count();
+                let apps = ops.iter().filter(|o| !o.access.is_empty()).count();
                 let listed: Vec<String> = self
                     .updates
                     .iter()
                     .filter(|u| ops.iter().any(|o| o.is(u)))
                     .map(Update::key)
                     .collect();
+                // A line says what this answer brings, not what an earlier one did.
+                (self.brought).retain(|(old, _)| !ops.iter().any(|o| o.same_ref(old)));
                 let unlisted: Vec<model::Op> = (ops.iter())
                     .filter(|o| !self.updates.iter().any(|u| o.is(u)))
-                    .filter(|o| !self.brought.iter().any(|(b, _)| b == *o))
                     .cloned()
                     .collect();
                 let names = model::needs_names(&unlisted);
@@ -354,13 +364,9 @@ impl UpdatesApp {
                     let row = model::brought_row(&op, name);
                     self.brought.push((op, row));
                 }
-                let going = (ops.iter()).filter(|o| o.change == Change::Uninstall);
-                for op in going {
-                    if self.brought.iter().any(|(b, _)| b == op) {
-                        continue;
-                    }
+                for op in ops.iter().filter(|o| o.tells()) {
                     if let Some(u) = self.updates.iter().find(|u| op.is(u)) {
-                        let row = model::replaced_row(op, u);
+                        let row = model::told_row(op, u);
                         self.brought.push((op.clone(), row));
                     }
                 }
@@ -369,8 +375,11 @@ impl UpdatesApp {
                     .map(|(_, row)| row.key());
                 let picked: Vec<String> = listed.into_iter().chain(brought).collect();
                 self.window.pick(&picked);
-                let more = ops.iter().filter(|o| o.change != Change::Uninstall);
-                self.phase = Phase::Needs(more.count().max(1));
+                let first = (self.brought.iter())
+                    .find(|(op, _)| ops.contains(op) && !op.access.is_empty())
+                    .map(|(_, row)| row.key());
+                self.window.show = first;
+                self.phase = Phase::Needs(more.max(usize::from(apps == 0)), apps);
                 if self.hidden {
                     let why = model::headline(&self.phase, &self.updates, 0);
                     self.notify((tr!("install-needs-title"), why), 0);
@@ -467,7 +476,7 @@ impl UpdatesApp {
     /// The rows that are none of the updates found.
     fn brought_keys(&self) -> BTreeSet<String> {
         (self.brought.iter())
-            .filter(|(op, _)| op.change != Change::Uninstall)
+            .filter(|(op, _)| !self.updates.iter().any(|u| op.is(u)))
             .map(|(_, row)| row.key())
             .collect()
     }
@@ -580,6 +589,14 @@ impl App for UpdatesApp {
         }
         let size = self.units.size(window::CLIENT);
         reply.ask_size(&mut self.asked, size);
+        match self.window.lacks() {
+            0 if matches!(self.phase, Phase::Needs(..)) => {}
+            0 => self.grown = (0, 0),
+            more => {
+                let size = (ctx.size.0, ctx.size.1 + self.units.len(more));
+                reply.ask_size(&mut self.grown, size);
+            }
+        }
         reply
     }
 
@@ -972,6 +989,7 @@ mod tests {
             name: name.into(),
             change: Change::Update,
             other: None,
+            access: BTreeSet::new(),
         };
         let locale = op("org.gnome.Platform.Locale", "org.gnome.Platform.Locale");
         let needs = worker::Msg::Needs(vec![
@@ -979,7 +997,7 @@ mod tests {
             op("org.gnome.Platform", "GNOME Platform"),
         ]);
         app.worker_msg(needs);
-        assert_eq!(app.phase, Phase::Needs(2));
+        assert_eq!(app.phase, Phase::Needs(2, 0));
         sync(&mut app);
         let names: Vec<String> = app.rows().into_iter().map(|u| u.name).collect();
         assert_eq!(
@@ -1003,14 +1021,14 @@ mod tests {
 
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
         assert!(
-            matches!(app.phase, Phase::Needs(_)),
+            matches!(app.phase, Phase::Needs(..)),
             "a restart waiting leaves the headline up"
         );
         let same = app.updates.clone();
         app.worker_msg(worker::Msg::Checking);
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(same))]));
         assert!(
-            matches!(app.phase, Phase::Needs(_)),
+            matches!(app.phase, Phase::Needs(..)),
             "a check finding the same updates leaves the headline up"
         );
         assert_eq!(app.brought.len(), 1, "and the brought row");
@@ -1039,14 +1057,70 @@ mod tests {
         app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
         assert!(app.brought.is_empty());
 
-        app.phase = Phase::Needs(1);
+        app.phase = Phase::Needs(1, 0);
         app.brought = vec![(locale.clone(), model::brought_row(&locale, "Locale".into()))];
         app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(Vec::new()))]));
         assert!(
-            !matches!(app.phase, Phase::Needs(_)),
+            !matches!(app.phase, Phase::Needs(..)),
             "a changed list drops the headline"
         );
         assert!(app.brought.is_empty(), "and the brought rows");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn wide_access_an_update_asks_for_shows_on_its_line_before_a_second_install() {
+        use access::Access::{Files, Windows};
+        let (mut app, dir) = restart_app("access", true);
+        let system = model::Install::System;
+        let row = |name: &str| Update {
+            id: format!("app/org.example.{name}/x86_64/stable"),
+            origin: Origin::App(system),
+            ..update(name)
+        };
+        let updates = vec![row("Editor"), row("Tool")];
+        app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(updates))]));
+        let op = |access| model::Op {
+            install: system,
+            id: "org.example.Tool".into(),
+            branch: "stable".into(),
+            name: "Tool".into(),
+            change: Change::Update,
+            other: None,
+            access: BTreeSet::from([access]),
+        };
+        let left = |app: &UpdatesApp, access| {
+            let editor = model::Op {
+                id: "org.example.Editor".into(),
+                access: BTreeSet::new(),
+                ..op(access)
+            };
+            let (picked, allowed) = app.picked();
+            assert_eq!(picked.len(), 2);
+            model::unpicked(&[editor, op(access)], &picked, &allowed).unwrap()
+        };
+        let (text, theme) = window_env();
+        // The source may answer each Install with other access.
+        for (access, says) in [
+            (
+                Windows,
+                "Tool: It can read and control the windows of X11 programs.",
+            ),
+            (Files, "Tool: It can read and change all your files."),
+        ] {
+            let needs = left(&app, access);
+            assert_eq!(needs, [op(access)]);
+            app.worker_msg(worker::Msg::Needs(needs));
+            assert_eq!(app.phase, Phase::Needs(0, 1));
+            let rows = app.rows();
+            assert_eq!(rows.len(), 2);
+            app.window.brought = app.brought_keys();
+            app.window.sync(&app.phase, &rows, false, &text, &theme);
+            let line = app.window.selected().map(Update::about);
+            assert_eq!(line.as_deref(), Some(says), "its row is selected");
+            assert_eq!(left(&app, access), []);
+        }
+        assert_eq!(left(&app, Windows), [op(Windows)], "no line says it now");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1070,6 +1144,7 @@ mod tests {
             name: name.into(),
             change,
             other: Some(other.into()),
+            access: BTreeSet::new(),
         };
         let ops = [
             op("org.example.New", "New", Change::Install, "Old"),
@@ -1080,13 +1155,13 @@ mod tests {
         for _ in 0..2 {
             app.worker_msg(worker::Msg::Needs(needs.clone()));
         }
-        assert_eq!(app.phase, Phase::Needs(1));
+        assert_eq!(app.phase, Phase::Needs(1, 0));
         let about: Vec<String> = app.rows().iter().map(Update::about).collect();
         assert_eq!(
             about,
             [
-                "New: replaces Old",
-                "Old: its maker replaced it by New, so Install uninstalls it"
+                "New: It replaces Old.",
+                "Old: Its maker replaced it by New, so Install uninstalls it."
             ]
         );
         assert_eq!(app.rows()[0].type_cell(), "Application (system)");
