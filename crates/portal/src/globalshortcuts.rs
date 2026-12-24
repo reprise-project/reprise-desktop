@@ -810,8 +810,8 @@ mod tests {
         assert_eq!(
             step(&d, "t", true, &[w("talk", "F5")]),
             Step::AskAll(vec![
-                "Pause: talk".into(),
-                "Ctrl+R (programs use it too): record".into()
+                "Ctrl+R (programs use it too): record".into(),
+                "Pause: talk".into()
             ]),
             "an Allow hands over record too"
         );

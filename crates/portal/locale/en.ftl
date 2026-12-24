@@ -8,8 +8,6 @@ remember-choice = &Remember this choice
 
 ## Permission prompts (RemoteDesktop, Screenshot, InputCapture, GlobalShortcuts, Background, Wallpaper)
 permit-unknown-app = A program
-# One line per listed item beyond the first few.
-permit-more = and { $count } more
 permit-preview-loading = Loading the picture...
 permit-preview-cannot-show = This picture cannot be shown, so it cannot be set.
 # $devices is keyboard, pointer or both.
@@ -55,6 +53,9 @@ permit-usb-prompt = { $who } wants to use this USB hardware:
 permit-usb-note = It will talk to the hardware directly.
 # A listed device: its name, then its vendor and product numbers (such as 0781:5567).
 permit-usb-device = { $name } ({ $ids })
+# A listed device the program may only read, $device its line as above. The access comes first,
+# as a long line is cut at its end.
+permit-usb-device-read = Reading only: { $device }
 permit-usb-unnamed = Unnamed USB device
 
 ## Screen and window picker (ScreenCast, Screenshot)

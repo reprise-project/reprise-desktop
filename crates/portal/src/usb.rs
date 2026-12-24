@@ -251,6 +251,11 @@ fn device((id, info, access): (String, Info, Access)) -> Device {
         Some((v, p)) => tr!("permit-usb-device", name = name, ids = format!("{v}:{p}")),
         None => name,
     };
+    let writable = access.writable.unwrap_or(false);
+    let line = match writable {
+        true => line,
+        false => tr!("permit-usb-device-read", device = line),
+    };
     let serial = prop("ID_SERIAL").unwrap_or_default();
     let key = ids
         .filter(|_| serial.chars().count() <= SERIAL_CHARS)
@@ -259,7 +264,7 @@ fn device((id, info, access): (String, Info, Access)) -> Device {
         id,
         line,
         key,
-        writable: access.writable.unwrap_or(false),
+        writable,
     }
 }
 
@@ -331,7 +336,7 @@ mod tests {
 
     #[test]
     fn a_device_is_listed_by_its_database_name_and_numbers() {
-        let d = asked(&STICK, false);
+        let d = asked(&STICK, true);
         assert_eq!(d.line, "SanDisk Corp. Cruzer Blade (0781:5567)");
         assert_eq!(
             d.key.as_deref(),
@@ -348,7 +353,7 @@ mod tests {
                 ("ID_VENDOR_ENC", "Great\\x20Scott\\x20Gadgets"),
                 ("ID_MODEL_ENC", "HackRF\\x0aOne\\x20\\x20\\x20"),
             ],
-            false,
+            true,
         );
         assert_eq!(d.line, "Great Scott Gadgets HackRF One (1d50:6089)");
         assert_eq!(d.key.as_deref(), Some("usb:1d50/6089/"));
@@ -356,16 +361,25 @@ mod tests {
 
     #[test]
     fn a_device_without_a_name_or_numbers_is_listed_as_unnamed_and_cannot_be_remembered() {
-        let d = asked(&[("ID_VENDOR_ID", "07 1"), ("ID_MODEL_ID", "5567")], false);
+        let d = asked(&[("ID_VENDOR_ID", "07 1"), ("ID_MODEL_ID", "5567")], true);
         assert_eq!(d.line, "Unnamed USB device");
         assert_eq!(d.key, None);
         assert_eq!(grant(&[d]), None);
     }
 
     #[test]
+    fn a_device_asked_for_reading_only_says_so() {
+        assert_eq!(
+            asked(&STICK, false).line,
+            "Reading only: SanDisk Corp. Cruzer Blade (0781:5567)"
+        );
+        assert_eq!(asked(&[], false).line, "Reading only: Unnamed USB device");
+    }
+
+    #[test]
     fn a_long_device_name_is_cut() {
         let long = "W".repeat(200);
-        let d = asked(&[("ID_MODEL_FROM_DATABASE", &long)], false);
+        let d = asked(&[("ID_MODEL_FROM_DATABASE", &long)], true);
         assert_eq!(d.line.chars().count(), NAME_CHARS);
         assert!(d.line.ends_with("..."));
     }
@@ -516,7 +530,13 @@ mod tests {
         let asked = ASKED.lock().unwrap().take().expect("the prompt was asked");
         assert_eq!(asked.app_id, "org.example.Flasher");
         let lines: Vec<&str> = asked.devices.iter().map(|d| d.line.as_str()).collect();
-        assert_eq!(lines, ["SanDisk Corp. Cruzer Blade (0781:5567)"; 2]);
+        assert_eq!(
+            lines,
+            [
+                "SanDisk Corp. Cruzer Blade (0781:5567)",
+                "Reading only: SanDisk Corp. Cruzer Blade (0781:5567)"
+            ]
+        );
     }
 
     #[test]

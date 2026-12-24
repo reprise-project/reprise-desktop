@@ -211,14 +211,22 @@ fn assign(doc: &DocumentMut, trigger: &str) -> String {
 }
 
 /// "description: keys" for each id of `wanted` that `bind` would add for `app`, with the key
-/// it would get; the permit prompt lists these. Ids the app already has are left out, unless
-/// `all`, which lists every entry the app would have after the bind.
+/// it would get; the permit prompt lists these: first the keys of a menu command most programs
+/// have, then others they use themselves, then the rest. Ids the app already has are left out,
+/// unless `all`, which lists every entry the app would have after the bind.
 pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Vec<String> {
     let had = entries(doc, app);
     let mut d = doc.clone();
     let mut seen = Vec::new();
     let bound = bind(&mut d, app, wanted);
-    let listed = if all { entries(&d, app) } else { bound };
+    let mut listed = if all { entries(&d, app) } else { bound };
+    listed.sort_by_key(
+        |e| match Chord::parse(&e.keys).and_then(|c| programs_use(&c)) {
+            Some("other") => 1,
+            Some(_) => 0,
+            None => 2,
+        },
+    );
     listed
         .into_iter()
         .filter(|e| all || !had.iter().any(|h| h.id == e.id))
@@ -621,6 +629,17 @@ mod tests {
     }
 
     #[test]
+    fn the_prompt_lists_the_keys_programs_use_first() {
+        let keys = ["F13", "F14", "F1", "F2", "F3", "F4", "F5", "F6", "CTRL+c"];
+        let wanted = keys.map(|k| w(k, k));
+        let lines = preview(&doc(""), "t", &wanted, false);
+        assert_eq!(lines[0], "Ctrl+C (instead of Copy): CTRL+c desc");
+        assert_eq!(lines[1], "F1 (programs use it too): F1 desc");
+        assert_eq!(lines[6], "F6 (programs use it too): F6 desc");
+        assert_eq!(lines[7..], ["F13: F13 desc", "F14: F14 desc"]);
+    }
+
+    #[test]
     fn the_prompt_lists_only_ids_the_app_does_not_have() {
         let mut d = doc("");
         bind(&mut d, "t", &[w("talk", "Pause")]);
@@ -631,8 +650,8 @@ mod tests {
         assert_eq!(
             preview(&d, "t", &[w("talk", "F5"), w("mute", "CTRL+m")], true),
             [
-                "Pause: talk desc",
-                "Ctrl+M (programs use it too): mute desc"
+                "Ctrl+M (programs use it too): mute desc",
+                "Pause: talk desc"
             ],
             "all of them, keys as they stand"
         );
@@ -640,9 +659,9 @@ mod tests {
         assert_eq!(
             preview(&d, "t", &[w("mute", "CTRL+m")], true),
             [
-                "Pause: talk desc",
                 "Ctrl+R (programs use it too): record desc",
-                "Ctrl+M (programs use it too): mute desc"
+                "Ctrl+M (programs use it too): mute desc",
+                "Pause: talk desc"
             ],
             "the entries the bind did not name are listed too"
         );

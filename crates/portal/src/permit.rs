@@ -11,6 +11,7 @@ use crate::inputlink::Asks;
 use reprisekit::classic::assets::MONITOR_SIZE;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item, Screen};
+use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -32,7 +33,9 @@ const PROMPTS_NOTE_H: i32 = 2 * LINE_H;
 /// What the prompts check box and its note move the rows under them down by.
 const PROMPTS_H: i32 = CHECK_H + PROMPTS_NOTE_H + 2;
 const ITEM_H: i32 = 16;
+/// The most lines listed as labels; more go into a list box of as many rows, `LIST_H` high.
 const MAX_ITEMS: usize = 6;
+const LIST_H: i32 = MAX_ITEMS as i32 * listbox::ROW_H + 4;
 /// The most characters of an app's name a prompt shows, "..." included.
 const WHO_CHARS: usize = 40;
 /// The first listed line: 8 px under the prompt's row, leaving 8 px over
@@ -46,9 +49,7 @@ const PREVIEW_MAX: (u32, u32) = (304, 224);
 const STATUS_GAP: i32 = 8;
 const STATUS_DY: i32 = 16;
 const STATUS_LINES: i32 = 4;
-const ITEM_IDS: [&str; MAX_ITEMS + 1] = [
-    "item0", "item1", "item2", "item3", "item4", "item5", "item6",
-];
+const ITEM_IDS: [&str; MAX_ITEMS] = ["item0", "item1", "item2", "item3", "item4", "item5"];
 
 /// What the app asks for; picks the dialog's title, wording and icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -588,22 +589,32 @@ fn prompt_line(kind: Kind, who: &str, w: i32, text: &TextRenderer, forms: &Theme
     }
 }
 
-/// At most `MAX_ITEMS` of `items`, each on one line, then "and N more"
-/// for the rest.
-fn listed(items: &[String]) -> Vec<String> {
-    let mut shown: Vec<String> = items
-        .iter()
-        .take(MAX_ITEMS)
-        .map(|i| i.replace('\n', " "))
-        .collect();
+/// `items` under the prompt: labels, or past `MAX_ITEMS` a list box, so a program cannot hide
+/// one behind the others.
+fn listed(items: &[String], w: i32) -> Vec<Item> {
+    let lines = items.iter().map(|i| i.replace('\n', " "));
     if items.len() > MAX_ITEMS {
-        shown.push(tr!("permit-more", count = items.len() - MAX_ITEMS));
+        let at = Rect::new(TEXT_X, ITEMS_Y, w, LIST_H);
+        let list = Control::ListBox {
+            list: ListBox::new(lines.collect(), None),
+            icons: Vec::new(),
+        };
+        return vec![Item::new("items", at, list)];
     }
-    shown
+    let label = |(i, (id, line)): (usize, (&'static str, String))| {
+        let line = reprisekit::text::escape_mnemonic(&line);
+        Item::label_at(id, TEXT_X, ITEMS_Y + i as i32 * ITEM_H, w, &line)
+    };
+    (ITEM_IDS.into_iter().zip(lines).enumerate())
+        .map(label)
+        .collect()
 }
 
 fn list_h(input: &Input) -> i32 {
-    listed(&input.items).len() as i32 * ITEM_H
+    match input.items.len() {
+        n if n > MAX_ITEMS => LIST_H,
+        n => n as i32 * ITEM_H,
+    }
 }
 
 /// How far the rows under the prompt move down: the listed lines and the preview.
@@ -644,11 +655,7 @@ fn build_form(kind: Kind, input: &Input, text: &TextRenderer, forms: &Theme) -> 
     let [_, mut note] = dialog::header(w, String::new(), kind.note());
     note.rect.y += dy;
     let mut items = vec![prompt];
-    for (i, (id, line)) in ITEM_IDS.into_iter().zip(listed(&input.items)).enumerate() {
-        let y = ITEMS_Y + i as i32 * ITEM_H;
-        let line = reprisekit::text::escape_mnemonic(&line);
-        items.push(Item::label_at(id, TEXT_X, y, w - TEXT_X - 11, &line));
-    }
+    items.extend(listed(&input.items, w - TEXT_X - 11));
     if input.preview.is_some() {
         let (mw, mh) = MONITOR_SIZE;
         let at = Rect::new(TEXT_X, ITEMS_Y + list_h(input), mw, mh);
@@ -1071,12 +1078,80 @@ mod tests {
         assert_eq!(f.item("allow").unwrap().rect.y, BUTTON_Y + 2 * ITEM_H);
     }
 
+    /// `n` lines to list, "s0: F0" on.
+    fn listing(n: usize) -> Input {
+        Input {
+            app: "Taltos".into(),
+            items: (0..n).map(|i| format!("s{i}: F{i}")).collect(),
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn a_long_list_ends_in_how_many_more() {
-        let items: Vec<String> = (0..10).map(|i| format!("s{i}: F{i}")).collect();
-        let shown = listed(&items);
-        assert_eq!(shown.len(), MAX_ITEMS + 1);
-        assert_eq!(shown.last().unwrap(), "and 4 more");
+    fn a_long_list_holds_every_line_and_a_reader_hears_each() {
+        use reprisekit::access::{Tree, accesskit::Role};
+        let input = listing(10);
+        let f = built(Kind::Shortcuts, &input);
+        let Some(Control::ListBox { list, .. }) = f.item("items").map(|i| &i.control) else {
+            panic!("ten lines are a list box");
+        };
+        assert_eq!(list.items, input.items);
+        assert_eq!(f.focus(), f.index_of("deny"), "Deny has the first focus");
+        let mut tree = Tree::window("T", client_size(&input));
+        let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+        repriseapp::oneshot::access_form(&f, &mut tree, &text, 11);
+        for line in &input.items {
+            assert!(tree.find(Role::ListBoxOption, line).is_some(), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn the_list_box_takes_over_past_six_lines_and_the_rows_under_it_clear_it() {
+        let six = built(Kind::Shortcuts, &listing(MAX_ITEMS));
+        assert!(six.item("items").is_none(), "six lines are labels");
+        let input = listing(64);
+        let f = built(Kind::Shortcuts, &input);
+        let list = f.item("items").expect("a list box").rect;
+        assert_eq!((list.x, list.y), (TEXT_X, ITEMS_Y));
+        assert!(list.bottom() < f.item("note").unwrap().rect.y);
+        let past = client_size(&input).1 - f.item("deny").unwrap().rect.y;
+        assert_eq!(past, CLIENT.1 - BUTTON_Y, "the client ends under Deny");
+        let over = crate::dialog::overflows(|theme, text| {
+            build_form(Kind::Shortcuts, &input, text, theme)
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// The Shortcuts prompt for `input` with its [`ARM`](reprisekit::controls::form::CONSENT_ARM)
+    /// wait over.
+    fn waited(input: &Input, answer: &Arc<Mutex<RemoteAnswer>>) -> Prompt {
+        let kind = Kind::Shortcuts;
+        let f = built(kind, input);
+        let mut p = prompt(kind, f, client_size(input), None, None, answer.clone());
+        let armed = std::time::Instant::now().checked_sub(reprisekit::controls::form::CONSENT_ARM);
+        p.form.consent_focused(armed.unwrap());
+        p
+    }
+
+    #[test]
+    fn a_double_click_on_a_listed_line_answers_nothing() {
+        use repriseapp::{App, Event, MAIN, PointerInput};
+        let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
+        let input = listing(10);
+        let mut p = waited(&input, &answer);
+        let at = p.form.item("items").unwrap().rect;
+        let mut ctx = dialog::test_ctx(100);
+        for _ in 0..2 {
+            let press = PointerInput::Press {
+                x: at.x + 30,
+                y: at.y + 10,
+                button: 0x110,
+                time: 1000,
+                mods: Default::default(),
+            };
+            assert!(!p.event(MAIN, Event::Pointer(press), &mut ctx).quit);
+        }
+        assert!(!p.answered, "the prompt stays open");
     }
 
     #[test]
