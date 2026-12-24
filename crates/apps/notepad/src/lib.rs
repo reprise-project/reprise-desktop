@@ -536,6 +536,16 @@ impl App for Notepad {
         self.aim(win, ctx);
         self.dialog_text = ctx.text.clone();
         self.prime(ctx);
+        let named = matches!(
+            ev,
+            Event::Key(_)
+                | Event::KeyUp(_)
+                | Event::Pointer(_)
+                | Event::Pasted(_)
+                | Event::PastedPrimary(_)
+                | Event::Tick
+        );
+        let was = (win == MAIN && named).then(|| self.main_shown(ctx));
         // The save into a zip writes the text as it was: no window edits or saves meanwhile.
         if self.zip_save.running() && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev)
         {
@@ -635,7 +645,7 @@ impl App for Notepad {
             redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled || listed,
             ..reply
         };
-        let reply = [recovered, opened, written]
+        let mut reply = [recovered, opened, written]
             .into_iter()
             .flatten()
             .fold(reply, Reply::and)
@@ -646,6 +656,9 @@ impl App for Notepad {
         self.sync_menus();
         self.keep_text(std::time::Instant::now());
         self.tell_unsaved();
+        if let Some(was) = was {
+            self.name_changed(&mut reply, &was, ctx);
+        }
         reply
     }
 
