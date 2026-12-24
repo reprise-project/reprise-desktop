@@ -144,6 +144,9 @@ pub struct PowerState {
     hints: SessionHints,
     calls: Option<async_channel::Sender<Call>>,
     pub lid_closed: bool,
+    /// The built-in panels `follow_lid` took out of the layout and that are not back yet: the ones
+    /// an opening lid puts back.
+    lid_took: Vec<String>,
     /// The lid at the login screen, which keeps it apart from `lid_closed`: it only darkens
     /// the panels under a remote client elsewhere.
     greeter_lid_closed: bool,
@@ -1093,9 +1096,22 @@ pub fn is_internal_output(name: &str) -> bool {
     repriseconf::displays::is_built_in(name)
 }
 
-/// Always with the lid open; with it closed only when nothing else would show the desktop.
-pub fn internal_wanted(lid_closed: bool, external_in_layout: bool) -> bool {
-    !lid_closed || !external_in_layout
+/// Whether a built-in panel belongs in the layout, given whether it is `shown` there and whether
+/// the lid took it out: always when no external monitor shows the desktop, never under a closed
+/// lid otherwise. An open lid puts back only a panel it took.
+fn panel_wanted(lid_closed: bool, external_in_layout: bool, shown: bool, lid_took: bool) -> bool {
+    !external_in_layout || (!lid_closed && (shown || lid_took))
+}
+
+/// Whether the closed lid took panel `name` out of the layout and it is not back yet.
+pub fn lid_took(state: &State, name: &str) -> bool {
+    state.power.lid_took.iter().any(|n| n == name)
+}
+
+/// Panel `name` was turned off on purpose while the lid held it out: opening the lid leaves it
+/// off.
+pub fn lid_forgets(state: &mut State, name: &str) {
+    state.power.lid_took.retain(|n| n != name);
 }
 
 /// Whether a monitor besides the built-in panels shows the desktop; the standby screen is none.
@@ -1108,14 +1124,15 @@ fn external_in_layout(state: &State) -> bool {
 }
 
 /// Clamshell mode: take the built-in panels out of the layout while the lid
-/// is closed and an external output shows the desktop, and put them back when
-/// the lid opens or the last external output goes. A panel returning under a
+/// is closed and an external output shows the desktop, and put those back when
+/// the lid opens. With no external output any panel comes back. One turned off
+/// another way stays off beside an external output. A panel returning under a
 /// closed lid arms the lid check. Runs on every lid toggle and layout change of a session.
 pub fn follow_lid(state: &mut State) {
     if state.host == crate::compositor::Host::Greeter {
         return;
     }
-    let want = internal_wanted(state.power.lid_closed, external_in_layout(state));
+    let external = external_in_layout(state);
     let panels: Vec<(smithay::output::Output, bool)> = crate::backend::heads(state)
         .into_iter()
         .filter(|h| is_internal_output(&h.output.name()))
@@ -1123,7 +1140,20 @@ pub fn follow_lid(state: &mut State) {
         .collect();
     let mut undocked = false;
     for (panel, shown) in panels {
+        let name = panel.name();
+        let want = panel_wanted(
+            state.power.lid_closed,
+            external,
+            shown,
+            lid_took(state, &name),
+        );
+        if shown {
+            lid_forgets(state, &name);
+        }
         if shown != want {
+            if !want {
+                state.power.lid_took.push(name);
+            }
             state.set_in_layout(&panel, want);
             undocked |= want && state.power.lid_closed;
         }
@@ -1463,11 +1493,15 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_lid_hides_the_panel_only_when_docked() {
-        assert!(internal_wanted(false, false));
-        assert!(internal_wanted(false, true));
-        assert!(internal_wanted(true, false), "the panel is all there is");
-        assert!(!internal_wanted(true, true));
+    fn a_docked_panel_hides_under_a_closed_lid_and_stays_off_when_turned_off() {
+        for shown in [false, true] {
+            for took in [false, true] {
+                assert!(panel_wanted(false, false, shown, took));
+                assert!(panel_wanted(true, false, shown, took), "it is all there is");
+                assert!(!panel_wanted(true, true, shown, took));
+                assert_eq!(panel_wanted(false, true, shown, took), shown || took);
+            }
+        }
     }
 
     #[test]
@@ -2175,6 +2209,7 @@ mod tests {
             h.head("DP-1", 1920, 1080);
             let shown = |h: &Harness| h.state.scene.outputs().len();
             switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            h.dispatch();
             assert_eq!(shown(&h), 1, "docked, the shut panel leaves the layout");
             report(&mut h.state, Report::Resumed);
             assert!(h.state.power.lid_timer.is_some());
@@ -2214,6 +2249,160 @@ mod tests {
             assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
+        }
+
+        /// eDP-1 and DP-1, with eDP-1 turned off through output management when `panel_off`.
+        fn docked(panel_off: bool) -> (Harness, smithay::output::Output) {
+            let mut h = Harness::with_config(Config::default());
+            let panel = h.head("eDP-1", 800, 600);
+            h.head("DP-1", 1920, 1080);
+            if panel_off {
+                apply(&mut h, "eDP-1", None);
+                assert!(!h.state.scene.outputs().contains(&panel));
+            }
+            (h, panel)
+        }
+
+        /// Output management putting `name` at (`x`, 0), or turning it off.
+        fn apply(h: &mut Harness, name: &str, x: Option<i32>) {
+            apply_all(h, &[(name, x)]);
+        }
+
+        /// [`apply`] for several heads in one configuration.
+        fn apply_all(h: &mut Harness, heads: &[(&str, Option<i32>)]) {
+            let reqs = (heads.iter())
+                .map(|&(name, x)| {
+                    let req = crate::output::HeadRequest {
+                        enabled: x.is_some(),
+                        mode: None,
+                        position: x.map(|x| (x, 0)),
+                        transform: smithay::utils::Transform::Normal,
+                        scale: 1.0,
+                        adaptive_sync: None,
+                    };
+                    (name.to_string(), req)
+                })
+                .collect();
+            assert!(crate::outputmgmt::apply(&mut h.state, reqs));
+            h.dispatch();
+            crate::state::flush();
+        }
+
+        fn lid(h: &mut Harness, st: SwitchState) {
+            switch_toggled(&mut h.state, Some(Switch::Lid), st);
+            h.dispatch();
+        }
+
+        /// The panel's `enabled` in the layout saved last.
+        fn saved_on(h: &Harness, panel: &smithay::output::Output) -> Option<bool> {
+            h.state.saved_layout_of(panel).map(|m| m.enabled)
+        }
+
+        #[test]
+        fn a_place_edit_under_outputs_leaves_the_panel_that_was_turned_off_dark() {
+            let (mut h, panel) = docked(true);
+            let old = h.state.config.clone();
+            h.state.config.outputs = vec![crate::config::OutputConfig {
+                name: "DP-1".into(),
+                scale: 1.0,
+                mode: None,
+                adaptive_sync: None,
+                transform: Default::default(),
+                position: Some((0, 1080)),
+                primary: false,
+                icc_profile: None,
+            }];
+            assert!(h.state.apply_output_config(&old));
+            h.state.update_layout();
+            h.dispatch();
+            crate::state::flush();
+            assert!(!h.state.scene.outputs().contains(&panel));
+            assert_eq!(saved_on(&h, &panel), Some(false));
+        }
+
+        #[test]
+        fn an_opened_lid_brings_back_only_the_panel_it_took_out() {
+            for turned_off in [true, false] {
+                let (mut h, panel) = docked(turned_off);
+                lid(&mut h, SwitchState::On);
+                assert!(!h.state.scene.outputs().contains(&panel));
+                // Moving the monitor sends every head, the panel as it is.
+                apply(&mut h, "eDP-1", None);
+                apply(&mut h, "DP-1", Some(100));
+                assert_eq!(saved_on(&h, &panel), Some(!turned_off));
+                lid(&mut h, SwitchState::Off);
+                assert_eq!(h.state.scene.outputs().contains(&panel), !turned_off);
+            }
+        }
+
+        #[test]
+        fn a_panel_the_switcher_turns_off_under_a_shut_lid_stays_off_when_it_opens() {
+            use repriseconf::projection::Projection;
+            let (mut h, panel) = docked(false);
+            let dp2 = h.head("DP-2", 1920, 1080);
+            h.dispatch();
+            lid(&mut h, SwitchState::On);
+            assert!(!h.state.scene.outputs().contains(&panel));
+            // DP-1, DP-2 and eDP-1 in order.
+            h.state.project(Projection::Only(1));
+            h.dispatch();
+            assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&dp2));
+            assert_eq!(saved_on(&h, &panel), Some(false));
+            lid(&mut h, SwitchState::Off);
+            assert_eq!(h.state.scene.outputs(), [dp2]);
+        }
+
+        #[test]
+        fn a_configuration_that_swaps_the_panel_for_the_monitor_under_a_shut_lid_keeps_it_off() {
+            let (mut h, panel) = docked(false);
+            h.state.config.power.lid_close = PowerAction::Nothing;
+            apply(&mut h, "DP-1", None);
+            assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&panel));
+            lid(&mut h, SwitchState::On);
+            apply_all(&mut h, &[("DP-1", Some(0)), ("eDP-1", None)]);
+            assert!(!h.state.scene.outputs().contains(&panel));
+            assert_eq!(saved_on(&h, &panel), Some(false));
+            lid(&mut h, SwitchState::Off);
+            assert!(!h.state.scene.outputs().contains(&panel));
+        }
+
+        #[test]
+        fn picking_only_the_panel_under_a_shut_lid_lights_it_though_it_was_saved_off() {
+            use repriseconf::projection::Projection;
+            let (mut h, panel) = docked(false);
+            h.state.config.power.lid_close = PowerAction::Nothing;
+            // DP-1 and eDP-1 in order.
+            h.state.project(Projection::Only(0));
+            h.dispatch();
+            assert_eq!(saved_on(&h, &panel), Some(false));
+            lid(&mut h, SwitchState::On);
+            h.state.project(Projection::Only(1));
+            h.dispatch();
+            assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&panel));
+            lid(&mut h, SwitchState::Off);
+            assert_eq!(h.state.scene.outputs(), [panel]);
+        }
+
+        #[test]
+        fn picking_what_a_shut_lid_already_shows_keeps_the_panel_off_only_for_only() {
+            use repriseconf::projection::Projection;
+            let (mut h, panel) = docked(false);
+            lid(&mut h, SwitchState::On);
+            assert_eq!(h.state.projection().0, Projection::Only(0));
+            h.state.project(Projection::Only(0));
+            h.dispatch();
+            assert_eq!(saved_on(&h, &panel), Some(false));
+            lid(&mut h, SwitchState::Off);
+            assert!(!h.state.scene.outputs().contains(&panel));
+
+            let (mut h, panel) = docked(false);
+            h.head("DP-2", 1920, 1080);
+            lid(&mut h, SwitchState::On);
+            assert_eq!(h.state.projection().0, Projection::Extend);
+            h.state.project(Projection::Extend);
+            h.dispatch();
+            lid(&mut h, SwitchState::Off);
+            assert!(h.state.scene.outputs().contains(&panel));
         }
 
         #[test]

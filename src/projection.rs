@@ -65,8 +65,24 @@ impl State {
         (projection::current(&screens), screens.len())
     }
 
-    /// Run `p` on the connected monitors and save the result as their layout; a pick that changes
-    /// nothing does nothing.
+    /// An Only pick `heads` show already because the closed lid holds the panel out: the panel
+    /// stays off when the lid opens.
+    fn keep_only(&mut self, p: Projection, heads: &[HeadState]) {
+        let held: Vec<String> = (heads.iter())
+            .map(|h| h.output.name())
+            .filter(|name| crate::power::lid_took(self, name))
+            .collect();
+        if held.is_empty() || !matches!(p, Projection::Only(_)) {
+            return;
+        }
+        for name in &held {
+            crate::power::lid_forgets(self, name);
+        }
+        self.save_layout();
+    }
+
+    /// Run `p` on the connected monitors and save the result as their layout; a pick of what they
+    /// show already changes at most what the closed lid's panel does as it opens (`keep_only`).
     pub fn project(&mut self, p: Projection) {
         self.project_when_settled(p, SETTLE_TRIES);
     }
@@ -102,6 +118,7 @@ impl State {
             return;
         };
         if projection::current(&screens) == p {
+            self.keep_only(p, &heads);
             return;
         }
         let mut reqs: Vec<(HeadState, HeadRequest)> = (heads.into_iter().zip(plan))
@@ -121,6 +138,9 @@ impl State {
         log::info!("display switcher: {p:?}");
         self.save_side_by_side();
         for (h, req) in &reqs {
+            if !req.enabled {
+                crate::power::lid_forgets(self, &h.output.name());
+            }
             if !self.apply_head(&h.output, req) {
                 log::warn!("display switcher: {} refused {p:?}", h.output.name());
                 break;

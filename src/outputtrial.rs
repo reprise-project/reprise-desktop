@@ -16,11 +16,12 @@
 //! the restored outputs; an `[[outputs]]` pin refused on trial and still refused at its end drops
 //! the set's layout in place of that save, as it would have with no trial. A put back runs as an
 //! apply does (`outputmgmt::resolve`, `apply_unsaved`), leaving out a head gone since or one that
-//! no longer lists its noted mode (a changed monitor); adaptive sync goes back as the policy it
-//! was, unless the head lost it. It waits while the session is off its seat or modes settle, then
-//! runs before any other configuration; applies waiting behind it, or resolved before it ran, are
-//! cancelled. A failed put back is tried once more once modes settle, then the trial ends `failed`.
-//! An unplug does not end a trial.
+//! no longer lists its noted mode (a changed monitor). A panel the closed lid held out as the
+//! trial began is left to the lid. Adaptive sync goes back as the policy it was, unless the head
+//! lost it. The put back waits while the session is off its seat or modes settle, then runs before
+//! any other configuration; applies waiting behind it, or resolved before it ran, are cancelled. A
+//! failed put back is tried once more once modes settle, then the trial ends `failed`. An unplug
+//! does not end a trial.
 
 use std::time::Duration;
 
@@ -144,7 +145,9 @@ fn begin(state: &mut State, trial: RepriseOutputTrialV1, seconds: u32) {
         return;
     }
     state.save_side_by_side();
+    // A panel the closed lid holds out follows the lid, which may open on trial.
     let noted = (state.outputs_mgmt.heads().iter())
+        .filter(|h| h.enabled || !crate::power::lid_took(state, &h.name))
         .map(|h| Noted {
             vrr: state.vrr_policy.get(&h.name).copied(),
             head: h.clone(),
@@ -262,7 +265,12 @@ fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
         }
         state.sync_vrr();
     }
-    crate::outputmgmt::apply_unsaved(state, reqs)
+    let ok = crate::outputmgmt::apply_unsaved(state, reqs);
+    // A lid closed on trial took a panel that was off before it.
+    for n in noted.iter().filter(|n| !n.head.enabled) {
+        crate::power::lid_forgets(state, &n.head.name);
+    }
+    ok
 }
 
 #[derive(Debug, PartialEq)]
@@ -443,8 +451,8 @@ mod tests {
         std::fs::read_to_string(&h.state.saved_layouts.path).unwrap_or_default()
     }
 
-    /// The mode displays.toml saves for `name` among the connected set under `[[outputs]]` now.
-    fn saved_mode(h: &mut Harness, name: &str) -> Option<(i32, i32)> {
+    /// What displays.toml saves for `name` among the connected set under `[[outputs]]` now.
+    fn saved_monitor(h: &mut Harness, name: &str) -> Option<repriseconf::displays::MonitorLayout> {
         let text = saved(h);
         let heads = crate::backend::heads(&h.state);
         let outputs: Vec<&Output> = heads.iter().map(|x| &x.output).collect();
@@ -453,7 +461,12 @@ mod tests {
         let layouts = repriseconf::displays::Layouts::parse(&text);
         let i = heads.iter().position(|x| x.output.name() == name)?;
         let (_, m) = (layouts.find(&ids, &now)?.monitors.iter()).find(|(id, _)| *id == ids[i])?;
-        m.mode.map(|m| (m.width, m.height))
+        Some(m.clone())
+    }
+
+    fn saved_mode(h: &mut Harness, name: &str) -> Option<(i32, i32)> {
+        let mode = saved_monitor(h, name)?.mode;
+        mode.map(|m| (m.width, m.height))
     }
 
     /// `c` begins a 15 s trial and applies DP-1 at 1280x720, covered by it.
@@ -961,6 +974,96 @@ mod tests {
         assert_eq!(t.heard(), ["started", "reverted"]);
         assert!(!h.state.scene.outputs().contains(&b), "off again");
         assert_eq!(h.state.vrr_policy.get("DP-2").copied(), Some(Fullscreen));
+    }
+
+    /// A laptop's eDP-1 and DP-1, and a client that has heard them.
+    fn laptop() -> (Harness, Output, Output, TestClient) {
+        let mut h = Harness::new();
+        let panel = h.head("eDP-1", 1920, 1080);
+        let dp = h.head("DP-1", 1920, 1080);
+        h.state.test_modes = crate::backend::fake::Modes::Taken;
+        crate::outputmgmt::publish(&mut h.state);
+        let mut c = h.connect();
+        c.manage_outputs();
+        h.roundtrip(&mut c);
+        (h, panel, dp, c)
+    }
+
+    fn lid(h: &mut Harness, st: smithay::backend::input::SwitchState) {
+        crate::power::switch_toggled(&mut h.state, Some(smithay::backend::input::Switch::Lid), st);
+        h.dispatch();
+    }
+
+    /// Whether displays.toml saves `name` as on among the connected set.
+    fn saved_on(h: &mut Harness, name: &str) -> Option<bool> {
+        saved_monitor(h, name).map(|m| m.enabled)
+    }
+
+    #[test]
+    fn a_trial_with_the_open_laptops_panel_off_keeps_it_off_until_its_end() {
+        for keep in [true, false] {
+            let (mut h, panel, dp, mut c) = laptop();
+            let t = c.begin_trial(15);
+            h.roundtrip(&mut c);
+            let off = c.apply_off_covered(&t, "eDP-1");
+            h.roundtrip(&mut c);
+            assert_eq!(answered(&off), Some("succeeded"));
+            assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&dp));
+            h.run_for(500);
+            assert_eq!(
+                h.state.scene.outputs(),
+                std::slice::from_ref(&dp),
+                "the panel stays off on trial"
+            );
+            match keep {
+                true => t.object.keep(),
+                false => t.object.revert(),
+            }
+            h.roundtrip(&mut c);
+            assert_eq!(h.state.scene.outputs().contains(&panel), !keep);
+            assert_eq!(saved_on(&mut h, "eDP-1"), Some(!keep));
+            assert_eq!(saved_on(&mut h, "DP-1"), Some(true));
+        }
+    }
+
+    #[test]
+    fn a_lid_opened_on_trial_keeps_its_panel_on_through_the_revert() {
+        use smithay::backend::input::SwitchState;
+        let (mut h, panel, _, mut c) = laptop();
+        lid(&mut h, SwitchState::On);
+        assert!(!h.state.scene.outputs().contains(&panel), "docked");
+        let t = c.begin_trial(15);
+        h.roundtrip(&mut c);
+        lid(&mut h, SwitchState::Off);
+        assert!(h.state.scene.outputs().contains(&panel), "the lid is open");
+        t.object.revert();
+        h.roundtrip(&mut c);
+        assert_eq!(t.heard(), ["started", "reverted"]);
+        assert!(h.state.scene.outputs().contains(&panel));
+        assert_eq!(saved_on(&mut h, "eDP-1"), Some(true));
+    }
+
+    #[test]
+    fn a_lid_shut_on_trial_leaves_the_panel_that_was_off_before_it_off() {
+        use smithay::backend::input::SwitchState;
+        let (mut h, panel, dp, mut c) = laptop();
+        h.state
+            .project(repriseconf::projection::Projection::Only(0));
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&dp));
+        let t = c.begin_trial(15);
+        h.roundtrip(&mut c);
+        c.apply_mode_covered(&t, "eDP-1", 1920, 1080);
+        h.roundtrip(&mut c);
+        assert!(h.state.scene.outputs().contains(&panel), "on trial");
+        lid(&mut h, SwitchState::On);
+        assert!(!h.state.scene.outputs().contains(&panel), "docked");
+        t.object.revert();
+        h.roundtrip(&mut c);
+        assert_eq!(t.heard(), ["started", "reverted"]);
+        assert_eq!(saved_on(&mut h, "eDP-1"), Some(false));
+        lid(&mut h, SwitchState::Off);
+        assert_eq!(h.state.scene.outputs(), [dp]);
     }
 
     #[test]

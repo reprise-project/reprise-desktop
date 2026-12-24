@@ -67,6 +67,15 @@ impl SavedLayouts {
         active.iter().find(|(c, _)| c == connector).map(|(_, m)| m)
     }
 
+    /// `connector` was asked on: the layout in force no longer holds it off. The save that
+    /// follows comes too late for a panel the closed lid takes out and puts back meanwhile.
+    pub fn asked_on(&mut self, connector: &str) {
+        let mut active = self.active.iter_mut().flatten();
+        if let Some((_, m)) = active.find(|(c, _)| c == connector) {
+            m.enabled = true;
+        }
+    }
+
     pub fn primary(&self) -> Option<&str> {
         self.primary.as_deref()
     }
@@ -299,6 +308,9 @@ impl State {
                 continue;
             };
             let req = head_request(m, &head.modes, head.current, head.enabled);
+            if !req.enabled {
+                crate::power::lid_forgets(self, &name);
+            }
             let applied = self.try_head(&head.output, &req);
             if applied == Enable::Driven {
                 continue;
@@ -565,8 +577,7 @@ impl State {
                 let name = o.name();
                 // A panel the closed lid holds out comes back when it opens: saved on, where it
                 // returns to.
-                let lid_held =
-                    !h.enabled && self.power.lid_closed && crate::power::is_internal_output(&name);
+                let lid_held = !h.enabled && crate::power::lid_took(self, &name);
                 let on = h.enabled || lid_held;
                 // An output off keeps the mode saved for it: it comes back on in that one.
                 let mode = (h.current.and_then(|i| h.modes.get(i)))
@@ -986,6 +997,7 @@ mod tests {
             adaptive_sync: None,
         };
         assert!(h.state.apply_head(&out, &req(false)), "turned off");
+        h.dispatch();
         assert!(
             h.state.apply_head(&out, &req(true)),
             "turned on in 1280x800"
@@ -1390,6 +1402,7 @@ mod tests {
             icc_profile: None,
         });
         h.state.leave_layout(&out);
+        h.dispatch();
         (h, out)
     }
 

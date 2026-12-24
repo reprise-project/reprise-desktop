@@ -596,6 +596,7 @@ impl State {
             }
             return Enable::Driven;
         }
+        self.saved_layouts.asked_on(&name);
         let scale = Scale::Fractional(f64::from(quarter_scale(req.scale as f32)));
         self.set_transform_scale(output, asked_transform(output, req.transform), scale);
         let at = req.position.or_else(|| self.back_place(output));

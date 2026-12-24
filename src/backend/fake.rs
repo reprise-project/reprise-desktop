@@ -1,7 +1,7 @@
 //! Connectors for tests: an output in `State::test_heads` is a head that `disable` parks and
 //! `enable` drives again in the mode it asks (or queues or refuses, as `State::test_enable` says
-//! for a mode), with the modes the harness gave it. `State::test_modes` says what a mode change
-//! does.
+//! for a mode), with the modes the harness gave it. A parked head's commit thread ends with the
+//! loop's turn; an enable before that is queued. `State::test_modes` says what a mode change does.
 
 use smithay::output::Output;
 
@@ -43,6 +43,10 @@ pub(super) fn enable(state: &mut State, output: &Output, index: usize) -> Enable
     if let Some(&(_, answer)) = state.test_enable.iter().find(|(i, _)| *i == index) {
         return answer;
     }
+    if let Some((_, reenable)) = state.test_retiring.iter_mut().find(|(o, _)| o == output) {
+        *reenable = true;
+        return Enable::Queued;
+    }
     if !state.scene.outputs().contains(output) {
         let mode = output.modes().get(index).copied();
         output.change_current_state(mode, None, None, None);
@@ -56,7 +60,21 @@ pub(super) fn disable(state: &mut State, output: &Output) -> bool {
         return false;
     }
     state.scene.remove_output(output);
+    state.test_retiring.push((output.clone(), false));
+    let output = output.clone();
+    (state.handle).insert_idle(move |state| retired(state, &output));
     true
+}
+
+/// `output`'s commit thread ended: an enable queued meanwhile runs, as `Step::Reenable` does.
+fn retired(state: &mut State, output: &Output) {
+    let Some(i) = state.test_retiring.iter().position(|(o, _)| o == output) else {
+        return;
+    };
+    let (_, reenable) = state.test_retiring.remove(i);
+    if reenable && state.test_heads.contains(output) {
+        state.set_in_layout(output, true);
+    }
 }
 
 /// What a test head does with a mode change.
