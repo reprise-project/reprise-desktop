@@ -1,5 +1,6 @@
 //! What the new-tab button's menu offers and what each row starts.
 
+use reprisefs::program::{Held, held};
 use reprisekit::{ioerr, tr};
 use std::ffi::OsString;
 use std::io;
@@ -21,6 +22,8 @@ pub struct Launch {
     /// `None` runs the login shell.
     pub argv: Option<Vec<OsString>>,
     pub name: Option<String>,
+    /// `argv` is a wrapper that waits after a failure, and what it runs counts as the tab's shell.
+    pub wrapped: bool,
 }
 
 impl Launch {
@@ -83,24 +86,31 @@ pub fn launch(choice: &Choice, s: &Settings) -> Launch {
             argv: Some(&s.shell)
                 .filter(|sh| !sh.is_empty())
                 .map(|sh| vec![sh.into()]),
-            name: None,
+            ..Launch::default()
         },
         Choice::Profile(i) => match s.profiles.get(*i) {
-            // `exec` leaves the program as the tab's own process, so closing it asks nothing.
-            Some(p) => Launch {
-                argv: Some(vec![
-                    "/bin/sh".into(),
-                    "-c".into(),
-                    format!("exec {}", p.command).into(),
-                ]),
-                name: Some(p.name.clone()),
-            },
+            // `exec` leaves the program as the wrapper's child, so closing it asks nothing.
+            Some(p) => {
+                let command = format!("exec {}", p.command);
+                let argv = vec!["/bin/sh".into(), "-c".into(), command.into()];
+                Launch {
+                    argv: Some(held(&p.name, Held::Profile, argv)),
+                    name: Some(p.name.clone()),
+                    wrapped: true,
+                }
+            }
             None => launch(&Choice::Shell, s),
         },
-        Choice::Ssh(h) => Launch {
-            argv: Some(vec!["ssh".into(), "--".into(), h.into()]),
-            name: Some(format!("ssh {h}")),
-        },
+        // Closing it asks while the session runs, as for one started in a shell.
+        Choice::Ssh(h) => {
+            let name = format!("ssh {h}");
+            let argv = vec!["ssh".into(), "--".into(), h.into()];
+            Launch {
+                argv: Some(held(&name, Held::Ssh, argv)),
+                name: Some(name),
+                wrapped: false,
+            }
+        }
     }
 }
 
@@ -173,23 +183,24 @@ mod tests {
         );
     }
 
+    fn ends_with(l: &Launch, words: &[&str]) -> bool {
+        let words: Vec<OsString> = words.iter().map(OsString::from).collect();
+        l.argv.as_ref().is_some_and(|a| a.ends_with(&words))
+    }
+
     #[test]
     fn a_profile_runs_through_sh_named_for_the_profile() {
         let l = launch(&Choice::Profile(0), &settings());
-        assert_eq!(
-            l.argv,
-            Some(vec!["/bin/sh".into(), "-c".into(), "exec htop -d 5".into()])
-        );
+        assert!(ends_with(&l, &["/bin/sh", "-c", "exec htop -d 5"]), "{l:?}");
         assert_eq!(l.name.as_deref(), Some("Top"));
     }
 
     #[test]
     fn a_host_runs_ssh() {
         let l = launch(&Choice::Ssh("box".into()), &Settings::default());
-        assert_eq!(
-            l.argv,
-            Some(vec!["ssh".into(), "--".into(), "box".into()]),
-            "the host is never read as an option"
+        assert!(
+            ends_with(&l, &["ssh", "--", "box"]),
+            "the host is never read as an option: {l:?}"
         );
         assert_eq!(l.name.as_deref(), Some("ssh box"));
     }

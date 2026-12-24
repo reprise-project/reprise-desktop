@@ -248,11 +248,16 @@ impl ScriptEnd {
 
 /// What [`held`] runs, which decides when the terminal closes by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Held {
+pub enum Held {
     Script(ScriptEnd),
     /// A `Terminal=true` launcher's program: its terminal waits when the program ends within
     /// [`SHORT_S`], before anyone could read it, and closes with one that ran longer.
     Launcher,
+    /// [`Held::Launcher`] that closes at once on success.
+    Profile,
+    /// [`Held::Profile`] that also waits after a lost connection. `ssh` leads the foreground as a
+    /// process group of its own, so the terminal can tell a session from the wait after it.
+    Ssh,
 }
 
 const SHORT_S: u32 = 5;
@@ -265,8 +270,10 @@ modes=$(stty -g 2>/dev/null)
 while :; do
 printf '\033]0;%s\007' "$0"
 read -r up _ < /proc/uptime; began=${up%.*}
-"$@"; s=$?
 "#;
+const COMMAND: &str = "\"$@\"; s=$?\n";
+/// Stops are ignored: a session stopped by `~^Z` would end with the wait after it.
+const COMMAND_IN_FRONT: &str = "trap '' TSTP; set -m\n\"$@\"; s=$?; set +m\n";
 /// Closes when the script succeeds, so a failure is never closed unread. The wrapper leads the
 /// terminal's session and its exit hangs up its process group (`$$`), so it first waits up to 2 s
 /// for the script's background children to leave the group, as `setsid cmd &` does. The scan reads
@@ -308,20 +315,34 @@ done
 echo
 done"##;
 
+/// The status `ssh` ends with when it could not connect or lost the connection.
+const SSH_FAILED: u8 = 255;
+
 /// The arguments that run `argv` in a terminal titled `title`, held open after it as `held` says.
-pub(crate) fn held(title: &str, held: Held, argv: Vec<OsString>) -> Vec<OsString> {
+pub fn held(title: &str, held: Held, argv: Vec<OsString>) -> Vec<OsString> {
+    let long =
+        format!("read -r up _ < /proc/uptime; [ $((${{up%.*}} - began)) -lt {SHORT_S} ] || ");
+    let succeeded = "[ \"$s\" -ne 0 ] || exit 0\n";
+    let exit = "exit \"$s\"\n";
     let closes = match held {
         Held::Script(ScriptEnd::Stay) => String::new(),
         Held::Script(ScriptEnd::Close) => CLOSE.to_string(),
-        Held::Launcher => format!(
-            "read -r up _ < /proc/uptime; [ $((${{up%.*}} - began)) -lt {SHORT_S} ] || exit \"$s\"\n"
-        ),
+        Held::Launcher => [&long, exit].concat(),
+        Held::Profile => [succeeded, &long, exit].concat(),
+        Held::Ssh => {
+            let lost = format!("[ \"$s\" -eq {SSH_FAILED} ] || ");
+            [succeeded, &long, &lost, exit].concat()
+        }
     };
     let ended = match held {
         Held::Script(_) => tr!("terminal-script-ended", status = "#"),
-        Held::Launcher => tr!("terminal-program-ended", status = "#"),
+        Held::Launcher | Held::Profile | Held::Ssh => tr!("terminal-program-ended", status = "#"),
     };
-    let wrapper = [RUN, &closes, ASK].concat();
+    let command = match held {
+        Held::Ssh => COMMAND_IN_FRONT,
+        Held::Script(_) | Held::Launcher | Held::Profile => COMMAND,
+    };
+    let wrapper = [RUN, command, &closes, ASK].concat();
     let title = crate::names::shown_line(title, usize::MAX);
     let sh = ["/bin/sh".into(), "-c".into(), wrapper, title];
     let texts = [ended, tr!("terminal-ask")];
@@ -1380,15 +1401,16 @@ mod tests {
     }
 
     #[test]
-    fn a_launchers_terminal_waits_after_a_short_run_only() {
-        let run = |line: &str| {
+    fn a_terminal_waits_after_a_short_run_and_a_lost_connection() {
+        let run_as = |kind: Held, line: &str| {
             let argv = vec!["sh".into(), "-c".into(), line.into()];
-            let c = command(held("t", Held::Launcher, argv))
+            let c = command(held("t", kind, argv))
                 .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();
             untitled(c.stdout)
         };
+        let run = |line: &str| run_as(Held::Launcher, line);
         let ask = "Press Enter to close. Press R to run it again.";
         assert_eq!(run("echo hello"), format!("hello\n\n{ask}"));
         assert_eq!(
@@ -1397,6 +1419,20 @@ mod tests {
         );
         let long = format!("echo hello; sleep {SHORT_S}.2");
         assert_eq!(run(&long), "hello\n", "{SHORT_S} s and more close");
+        for kind in [Held::Profile, Held::Ssh] {
+            assert_eq!(
+                run_as(kind, "echo hello"),
+                "hello\n",
+                "{kind:?}: success closes"
+            );
+            assert_eq!(run_as(kind, "exit 3"), run("exit 3"), "{kind:?}");
+        }
+        let lost = format!("sleep {SHORT_S}.2; exit 255");
+        assert_eq!(run_as(Held::Profile, &lost), "");
+        assert_eq!(
+            run_as(Held::Ssh, &lost),
+            format!("\nThe program ended with status 255.\n{ask}")
+        );
     }
 
     #[test]

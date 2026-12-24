@@ -92,7 +92,9 @@ Scroll with the bar, wheel or `Shift+Page Up`/`Page Down`, and search scrollback
 
 Configure shell, cursor, scrollback (default 10000 lines), font, colours, Glass transparency and profiles in Settings (`$XDG_CONFIG_HOME/reprise/terminal.toml`, with window size in `$XDG_STATE_HOME/reprise/terminal.toml`). Appearance's `Font...` opens the Font box on the fixed-pitch faces, with the size in points at 100% text (the cells grow with `[accessibility] text_size`); the file keeps it as `font` and `size`, and a `size_px` in pixels reads as the nearest size in points.
 
-While any tab runs a program other than its shell in the foreground (a build, `ssh`, `tmux attach`, `less`), Terminal holds off Log Off, Turn Off and Restart, as closing that tab asks first; a program started with `exec` replaces the shell and holds nothing.
+While any tab runs a program other than its shell in the foreground (a build, `ssh`, `tmux attach`, `less`), or a session on a host picked from the New Tab menu, Terminal holds off Log Off, Turn Off and Restart, as closing that tab asks first; a program started with `exec` replaces the shell and holds nothing, nor does a profile's program or one after `-e`.
+
+A profile whose command fails within 5 seconds, and an `ssh` host that cannot be reached or drops the connection, leave the tab open with the error: `Enter` closes it and `R` runs it again.
 
 Shortcuts: `Ctrl+Shift+T` (new tab), `Ctrl+Shift+W` (close tab), `Ctrl+Shift+N` (new window), `Ctrl+Shift+C`/`V` (copy/paste), `Ctrl+Shift+A` (select all), `Ctrl+Shift+F` (find), `Ctrl+Shift+,` (Settings), `Ctrl+Shift+Space` (the New Tab menu, its first row lit), `Ctrl+Tab` (next tab), `Ctrl+=`/`-` (zoom). The toolbar buttons' tips name their keys.
 

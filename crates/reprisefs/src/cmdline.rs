@@ -18,6 +18,7 @@ pub fn hint(argv: &[&str]) -> Option<String> {
     let mut rest = (argv.iter().skip(1)).skip_while(|a| a.starts_with("--") && a.contains('='));
     let (script, text) = match *rest.next()? {
         "-c" | "-m" => (true, *rest.next()?),
+        "--" => (false, *rest.next()?),
         a => (false, a),
     };
     let words: Vec<&str> = (text.split_whitespace())
@@ -113,6 +114,7 @@ mod tests {
             Some("build".into())
         );
         assert_eq!(hint_of("/usr/bin/sshpass -p secret ssh host"), None);
+        assert_eq!(hint_of("ssh -- box"), Some("box".into()));
         assert_eq!(
             hint_of("/usr/bin/python3 -u serve.py"),
             None,

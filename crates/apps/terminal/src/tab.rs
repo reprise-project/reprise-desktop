@@ -24,7 +24,7 @@ use repriseapp::Waker;
 use reprisekit::controls::termgrid::{Scrollback, Snapshot};
 use reprisekit::tr;
 
-use crate::cwd;
+use crate::cwd::{self, Leader};
 use crate::find::{Marks, Search};
 use crate::links;
 use crate::newtab::Launch;
@@ -164,22 +164,20 @@ struct Fg {
     title: Option<String>,
 }
 
-/// The shells of this process's tabs still running, read off the main thread by [`any_busy`].
-static SHELLS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// This process's tabs still running, read off the main thread by [`any_busy`].
+static RUNNING: Mutex<Vec<Leader>> = Mutex::new(Vec::new());
 
 /// [`Tab::busy`] of any tab of this process, for use off the main thread.
 pub fn any_busy() -> bool {
-    let shells = SHELLS.lock().unwrap_or_else(|e| e.into_inner());
-    shells
-        .iter()
-        .any(|&pid| cwd::needs_confirm(cwd::fg_pgrp(pid), pid))
+    let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    running.iter().any(|leader| leader.front().is_some())
 }
 
-fn forget_shell(pid: u32) {
-    SHELLS
+fn forget(leader: Leader) {
+    RUNNING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .retain(|&p| p != pid);
+        .retain(|&l| l != leader);
 }
 
 pub struct Tab {
@@ -197,7 +195,7 @@ pub struct Tab {
     window: Cell<WindowSize>,
     reflow: Cell<Option<crate::reflow::Held>>,
     exit: Option<i32>,
-    pid: u32,
+    leader: Leader,
     /// The directory the shell last reported with OSC 7, unchecked.
     osc7: Arc<Mutex<Option<PathBuf>>>,
     /// The OSC 8 links the PTY thread passed on since the last [`links::sweep`].
@@ -245,9 +243,17 @@ impl Tab {
         };
         let window = window_size(size, cell);
         let pty = tty::new(&options, window, 0)?;
-        let pid = pty.child().id();
+        let leader = Leader {
+            pid: pty.child().id(),
+            wrapped: launch.wrapped,
+        };
         let osc7 = Arc::new(Mutex::new(None));
-        let reader = cwd::Reader::new(pty.file().try_clone()?, pid, cwd::hostname(), osc7.clone());
+        let reader = cwd::Reader::new(
+            pty.file().try_clone()?,
+            leader,
+            cwd::hostname(),
+            osc7.clone(),
+        );
         let links = reader.opened();
         let pty = Watched { pty, reader };
         let inbox = Arc::new(Mutex::new(Inbox::default()));
@@ -264,7 +270,10 @@ impl Tab {
         let event_loop = EventLoop::new(term.clone(), proxy, pty, true, false)?;
         let notifier = Notifier(event_loop.channel());
         event_loop.spawn();
-        SHELLS.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        RUNNING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(leader);
         Ok(Tab {
             term,
             notifier,
@@ -277,7 +286,7 @@ impl Tab {
             window: Cell::new(window),
             reflow: Cell::new(None),
             exit: None,
-            pid,
+            leader,
             osc7,
             links,
             #[cfg(test)]
@@ -287,21 +296,23 @@ impl Tab {
     }
 
     pub fn pid(&self) -> u32 {
-        self.pid
+        self.leader.pid
     }
 
     /// The directory a new tab opened from this one starts in ([`cwd::start_dir`]).
     pub fn cwd(&self) -> Option<PathBuf> {
-        cwd::start_dir(self.osc7.lock().unwrap().clone(), self.pid)
+        cwd::start_dir(self.osc7.lock().unwrap().clone(), self.leader.at_work())
     }
 
     /// The shell's own, read without touching its file system; None once the shell ended.
     pub fn dir(&self) -> Option<PathBuf> {
-        self.exit.is_none().then(|| cwd::cwd_of(self.pid)).flatten()
+        (self.exit.is_none())
+            .then(|| cwd::cwd_of(self.leader.at_work()))
+            .flatten()
     }
 
     pub fn busy(&self) -> bool {
-        self.exit.is_none() && cwd::needs_confirm(cwd::fg_pgrp(self.pid), self.pid)
+        self.exit.is_none() && self.leader.front().is_some()
     }
 
     /// (cols, rows).
@@ -501,7 +512,7 @@ impl Tab {
         }
         if exited {
             self.exit = Some(status.unwrap_or(0));
-            forget_shell(self.pid);
+            forget(self.leader);
         }
         if self.links.load(Ordering::Relaxed) >= links::SWEEP_AT {
             links::sweep(&mut self.term.lock(), &self.links);
@@ -565,10 +576,7 @@ impl Tab {
     /// title from the last; the same group keeps its command once its leader has exited, which
     /// leaves a name but no arguments until it is reaped.
     fn read_fg(&mut self) {
-        let pgrp = (self.exit.is_none())
-            .then(|| cwd::fg_pgrp(self.pid))
-            .flatten()
-            .filter(|&g| g != self.pid);
+        let pgrp = (self.exit.is_none()).then(|| self.leader.front()).flatten();
         let last = self.fg.take().filter(|f| Some(f.pgrp) == pgrp);
         self.fg = pgrp.and_then(|pgrp| {
             let args = cwd::args(pgrp);
@@ -585,7 +593,7 @@ impl Tab {
 impl Drop for Tab {
     /// The event loop ends and drops the PTY, which hangs up on the program.
     fn drop(&mut self) {
-        forget_shell(self.pid);
+        forget(self.leader);
         let _ = self.notifier.0.send(Msg::Shutdown);
     }
 }

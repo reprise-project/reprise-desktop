@@ -130,10 +130,17 @@ fn box_win(t: &Terminal) -> WinId {
     question(t, MAIN).expect("a box is up").1
 }
 
+/// Ends the wait in which the box over `root` takes no keys.
+fn settle(t: &mut Terminal, root: WinId) {
+    let shown = std::time::Instant::now() - form::CONSENT_ARM;
+    let b = t.pane_mut(root).and_then(|p| p.asks.up_mut());
+    b.expect("a box is up").consent_focused(shown);
+}
+
 fn launch(cmd: &[&str]) -> Launch {
     Launch {
         argv: Some(argv(cmd)),
-        name: None,
+        ..Launch::default()
     }
 }
 
@@ -494,6 +501,100 @@ fn closing_a_busy_tab_asks_first() {
     t.event(box_win(&t), key(keysym::ESCAPE, false, false), &mut ctx);
     assert!(question(&t, MAIN).is_none());
     assert_eq!(t.w.tabs.list.len(), 2, "Cancel keeps every tab");
+}
+
+/// A tab on host `box` from the New Tab menu, with `cmd` in place of `ssh`.
+fn host_tab(cmd: &[&str]) -> Launch {
+    let mut l = newtab::launch(&Choice::Ssh("box".into()), &Settings::default());
+    let argv = l.argv.as_mut().unwrap();
+    argv.truncate(argv.len() - 3);
+    argv.extend(cmd.iter().map(OsString::from));
+    l
+}
+
+fn screen(t: &Terminal, tab: usize) -> String {
+    let mut snap = Snapshot::new(0, 0, Color::rgb(0, 0, 0), Color::rgb(0, 0, 0));
+    t.w.tabs.list[tab].snapshot(&t.scheme(&Theme::default()), None, &mut snap);
+    let rows: Vec<String> = (0..snap.rows).map(|r| snap.row_text(r)).collect();
+    rows.join("\n")
+}
+
+#[test]
+fn a_host_that_fails_keeps_its_tab_until_enter() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.spawn_tab(&host_tab(&["sh", "-c", "echo no route; exit 255"]), None)
+        .unwrap();
+    until("the wait shows", || {
+        t.event(MAIN, Event::Wake, &mut ctx);
+        screen(&t, 1).contains("Press Enter to close")
+    });
+    let shown = screen(&t, 1);
+    assert!(
+        shown.starts_with("no route") && shown.contains("status 255"),
+        "{shown}"
+    );
+    assert!(!t.w.tabs.list[1].busy(), "a wait asks nothing");
+    t.w.tabs.list[1].write(b"\r".as_slice().into());
+    until("Enter closes the tab", || {
+        t.event(MAIN, Event::Wake, &mut ctx);
+        t.w.tabs.list.len() == 1
+    });
+}
+
+#[test]
+fn a_host_s_tab_asks_first_while_its_session_runs() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.spawn_tab(&host_tab(&["cat"]), None).unwrap();
+    until("the session runs", || t.w.tabs.list[1].busy());
+    assert!(tab::any_busy(), "it holds off a log off");
+    let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[1]);
+    t.event(MAIN, press(x, y, 0x112), &mut ctx);
+    let pid = t.w.tabs.list[1].pid();
+    assert_eq!(
+        question(&t, MAIN).map(|(what, _)| what),
+        Some(Asking::Tab(pid))
+    );
+}
+
+#[test]
+fn a_profile_s_shell_counts_as_the_tab_s() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    let profile = |name: &str, command: &str| settings::Profile {
+        name: name.into(),
+        command: command.into(),
+    };
+    t.settings.profiles = vec![
+        profile("Work", "bash --norc --noprofile -i"),
+        profile("Files", "env -C /etc sleep 30"),
+    ];
+    t.new_tab(&Choice::Profile(0), &mut ctx);
+    // An interactive shell under the wrapper leads a process group of its own.
+    let tab = |t: &Terminal, does: &str| {
+        t.w.tabs.list[1].write(format!("{does}\n").into_bytes().into());
+    };
+    until("bash leads the foreground", || {
+        let shell = t.w.tabs.list[1].dir();
+        tab(&t, "cd /usr");
+        shell.as_deref() == Some(Path::new("/usr"))
+    });
+    t.w.tabs.list[1].fg_tick();
+    assert!(!t.w.tabs.list[1].busy());
+    assert_eq!(t.w.tabs.list[1].title(), "Work");
+    assert_eq!(t.w.tabs.list[1].cwd().as_deref(), Some(Path::new("/usr")));
+    tab(&t, "sleep 30");
+    until("sleep holds the foreground", || t.w.tabs.list[1].busy());
+    assert_eq!(t.w.tabs.list[1].dir().as_deref(), Some(Path::new("/usr")));
+
+    // Any other program shares the wrapper's group.
+    t.new_tab(&Choice::Profile(1), &mut ctx);
+    until(
+        "a tab opened from it starts in the program's folder",
+        || t.w.tabs.list[2].cwd().as_deref() == Some(Path::new("/etc")),
+    );
+    assert!(!t.w.tabs.list[2].busy());
 }
 
 #[test]
@@ -1516,11 +1617,22 @@ fn a_multi_line_paste_asks_first() {
         "{}",
         b.fields.text
     );
+    settle(&mut t, MAIN);
     t.event(box_win(&t), key(keysym::ESCAPE, false, false), &mut ctx);
     assert!(question(&t, MAIN).is_none());
     assert!(written(&t).is_empty(), "Cancel drops the paste");
 
     t.event(MAIN, Event::Pasted("echo a\necho b\n".into()), &mut ctx);
+    t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
+    assert!(
+        question(&t, MAIN).is_some() && written(&t).is_empty(),
+        "an Enter right after the paste answers nothing"
+    );
+    let Event::Key(enter) = key(keysym::RETURN, false, false) else {
+        unreachable!()
+    };
+    t.event(box_win(&t), Event::KeyUp(enter), &mut ctx);
+    settle(&mut t, MAIN);
     t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
     assert_eq!(written(&t), b"echo a\recho b\r", "Paste sends it");
     t.w.tabs.list[0].written.borrow_mut().clear();
@@ -2289,6 +2401,7 @@ fn each_window_asks_its_own_question_while_another_is_up() {
     let ids: Vec<WinId> = t.children().iter().map(|c| c.id).collect();
     assert!(ids.contains(&paste) && ids.contains(&close), "{ids:?}");
 
+    settle(&mut t, MAIN);
     t.event(paste, key(keysym::RETURN, false, false), &mut ctx);
     let written = t.pane(MAIN).unwrap().tabs.list[0].written.borrow().concat();
     assert_eq!(written, b"echo a\recho b\r", "Paste sends it");
