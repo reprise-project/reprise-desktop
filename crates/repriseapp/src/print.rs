@@ -225,7 +225,7 @@ pub struct Printing {
     icons_scale: i32,
     msgs: Option<(Poster<Msg>, Receiver<Msg>)>,
     asks: u64,
-    /// Jobs being drawn or sent.
+    /// Jobs being drawn or sent, and Save as PDFs being asked or written.
     sending: Vec<Job>,
     /// Jobs sent and Save as PDFs asked whose `Msg::Sent` or `Msg::PdfFailed` has not come in.
     awaiting: usize,
@@ -744,8 +744,8 @@ impl Printing {
             copies: choice.copies,
             asks,
         };
-        let creating = Arc::new(AtomicBool::new(false));
-        let flag = creating.clone();
+        let unheld = Arc::new(AtomicBool::new(false));
+        let flag = unheld.clone();
         let handle = std::thread::spawn(move || {
             let failed = |why| Msg::Sent(Err(cups::Error::Spool(why)));
             answer(&poster, failed, || {
@@ -766,7 +766,7 @@ impl Printing {
                 Msg::Sent(sent.map(|(_, missed)| missed))
             });
         });
-        self.sending.push(Job { handle, creating });
+        self.sending.push(Job { handle, unheld });
         self.awaiting += 1;
         Step::reply(Reply::redraw_all())
     }
@@ -796,19 +796,37 @@ impl Printing {
             self.folder.clone(),
             self.main_handle.clone(),
         );
-        self.awaiting += 1;
-        // start_folder stats the folders, which blocks on a stalled network mount.
-        std::thread::spawn(move || {
+        let name = title.clone();
+        let ask = move || {
+            // Stats the folders, which blocks on a stalled network mount.
+            let start = topdf::start_folder(last.as_deref(), folder.as_deref());
+            topdf::ask(&topdf::input(&title, start, parent), &hand)
+        };
+        let announce = move |path: &Path| topdf::announce(&app, &name, path);
+        self.write_pdf(poster, ToPdf { laid, range }, ask, announce);
+    }
+
+    /// `pdf` written on a thread to the file `ask` gives, then shown by `announce`. A quit waits
+    /// for it once `ask` has answered.
+    fn write_pdf(
+        &mut self,
+        poster: Poster<Msg>,
+        pdf: ToPdf,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, topdf::Failure> + Send + 'static,
+        announce: impl FnOnce(&Path) + Send + 'static,
+    ) {
+        let unheld = Arc::new(AtomicBool::new(true));
+        let flag = unheld.clone();
+        let handle = std::thread::spawn(move || {
             let failed = |why| Msg::PdfFailed(topdf::Failure::Write(why));
             answer(&poster, failed, || {
-                let start = topdf::start_folder(last.as_deref(), folder.as_deref());
-                let input = topdf::input(&title, start, parent);
-                let path = match topdf::ask(&input, &hand) {
+                let path = match ask() {
                     Ok(Some(path)) => path,
                     Ok(None) => return Msg::Sent(Ok(Missed::default())),
                     Err(e) => return Msg::PdfFailed(e),
                 };
-                match topdf::write(&laid, range, &path) {
+                flag.store(false, Ordering::Relaxed);
+                match topdf::write(&pdf.laid, pdf.range, &path) {
                     Ok(missed) if missed.nothing => Msg::Sent(Ok(missed)),
                     Ok(missed) => {
                         log::info!("print: saved {}", path.display());
@@ -817,7 +835,7 @@ impl Printing {
                         }
                         // The answer comes once the balloon's helper is started: a process
                         // started only to print (reprise-explorer --print) ends on it.
-                        topdf::announce(&app, &title, &path);
+                        announce(&path);
                         Msg::Sent(Ok(missed))
                     }
                     Err(e) => {
@@ -827,6 +845,8 @@ impl Printing {
                 }
             });
         });
+        self.sending.push(Job { handle, unheld });
+        self.awaiting += 1;
     }
 
     /// On `Event::Wake`: fills an open Print dialog with the printers listed, and shows why a
@@ -1024,35 +1044,54 @@ fn answer(poster: &Poster<Msg>, failed: impl FnOnce(String) -> Msg, work: impl F
     poster.post(msg);
 }
 
-/// A job on its thread; `creating` while cupsd sets up a driverless printer's queue.
+/// A job or a Save as PDF on its thread; `unheld` while a quit does not wait for it, as nothing
+/// is lost if it is dropped: cupsd sets up a driverless printer's queue, or the Save dialog is
+/// open.
 struct Job {
     handle: JoinHandle<()>,
-    creating: Arc<AtomicBool>,
+    unheld: Arc<AtomicBool>,
 }
 
 impl Job {
     fn waited_for(&self) -> bool {
-        !self.handle.is_finished() && !self.creating.load(Ordering::Relaxed)
+        !self.handle.is_finished() && !self.unheld.load(Ordering::Relaxed)
     }
 }
 
-/// A program quitting while a job is still being drawn or sent waits for it, up to
-/// [`QUIT_WAIT`]: the app is dropped after its windows are gone. A job whose driverless
+/// A program quitting while a job is still being drawn or sent, or a PDF written, waits for it,
+/// up to [`QUIT_WAIT`]: the app is dropped after its windows are gone. A job whose driverless
 /// printer cupsd is still setting up has sent nothing yet and is dropped, not waited out; one
-/// still being drawn is waited for through that setup too.
+/// still being drawn is waited for through that setup too. A Save as PDF whose dialog is still
+/// open is dropped, and the dialog closes with the program; one named while the quit waits for
+/// another job is waited for as well, within the same [`QUIT_WAIT`].
 impl Drop for Printing {
     fn drop(&mut self) {
         let until = Instant::now() + QUIT_WAIT;
-        let waited: Vec<&Job> = self.sending.iter().filter(|j| j.waited_for()).collect();
-        while waited.iter().any(|j| !j.handle.is_finished()) {
+        let mut waited: Vec<&Job> = Vec::new();
+        loop {
+            // Before the rest are looked at, so one that a finished job set going is seen.
+            waited.retain(|j| !j.handle.is_finished());
+            for j in self.sending.iter().filter(|j| j.waited_for()) {
+                if !waited.iter().any(|w| std::ptr::eq(*w, j)) {
+                    waited.push(j);
+                }
+            }
+            if waited.is_empty() {
+                break;
+            }
             if Instant::now() >= until {
-                log::warn!("print: quit with a job still being sent; it was cut off");
+                log::warn!(
+                    "print: quit with a job still being sent or a PDF being written; it was cut off"
+                );
                 return;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         if self.sending.iter().any(|j| !j.handle.is_finished()) {
-            log::warn!("print: quit while cupsd was setting up a printer; that job was dropped");
+            log::warn!(
+                "print: quit while cupsd was setting up a printer or a Save dialog was open; \
+                 that job was dropped"
+            );
         }
     }
 }
@@ -1112,7 +1151,7 @@ fn send(
     queue: &str,
     driverless: Option<cups::Driverless>,
     job: JobAsks,
-    creating: &AtomicBool,
+    unheld: &AtomicBool,
 ) -> Result<(Option<i32>, Missed), cups::Error> {
     let (pdf, missed) =
         spool::to_file(laid, range).map_err(|e| cups::Error::Spool(e.to_string()))?;
@@ -1122,9 +1161,9 @@ fn send(
     let user = login_name();
     let queue = match driverless {
         Some(printer) => {
-            creating.store(true, Ordering::Relaxed);
+            unheld.store(true, Ordering::Relaxed);
             let made = cups::create_local(server, &user, queue, &printer);
-            creating.store(false, Ordering::Relaxed);
+            unheld.store(false, Ordering::Relaxed);
             let made = made?;
             log::info!("print: temporary queue {made} for {}", printer.uri);
             made
@@ -1534,7 +1573,7 @@ mod tests {
             copies: 1,
             asks: Vec::new(),
         };
-        let creating = AtomicBool::new(false);
+        let unheld = AtomicBool::new(false);
         let sent = send(
             &no_cupsd,
             &laid,
@@ -1542,7 +1581,7 @@ mod tests {
             "Printer",
             Some(printer),
             job,
-            &creating,
+            &unheld,
         );
         let (id, missed) = sent.expect("cupsd is never asked");
         assert_eq!(id, None);
@@ -1552,9 +1591,9 @@ mod tests {
     #[test]
     fn a_quit_while_a_job_is_drawn_waits_for_it_through_its_queue_setup() {
         let mut p = Printing::new("Test");
-        let creating = Arc::new(AtomicBool::new(false));
+        let unheld = Arc::new(AtomicBool::new(false));
         let sent = Arc::new(AtomicBool::new(false));
-        let (flag, done) = (creating.clone(), sent.clone());
+        let (flag, done) = (unheld.clone(), sent.clone());
         let handle = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
             flag.store(true, Ordering::Relaxed);
@@ -1562,12 +1601,92 @@ mod tests {
             flag.store(false, Ordering::Relaxed);
             done.store(true, Ordering::Relaxed);
         });
-        p.sending.push(Job { handle, creating });
+        p.sending.push(Job { handle, unheld });
         drop(p);
         assert!(
             sent.load(Ordering::Relaxed),
             "the job was sent before the quit"
         );
+    }
+
+    /// One page that takes a while to draw, and what tells when its drawing starts.
+    fn slow_page() -> (ToPdf, Receiver<()>) {
+        let (tx, started) = std::sync::mpsc::channel();
+        let draw = move |_, (w, h)| {
+            let _ = tx.send(());
+            std::thread::sleep(Duration::from_millis(200));
+            Some(Canvas::new(w, h))
+        };
+        let doc = Doc::Pages {
+            sizes: vec![(72.0, 72.0)],
+            draw: Arc::new(draw),
+            copy: None,
+            protected: false,
+        };
+        let pdf = ToPdf {
+            laid: Arc::new(Laid::new(doc, locale_setup(), "a.pdf")),
+            range: Range::All,
+        };
+        (pdf, started)
+    }
+
+    #[test]
+    fn a_quit_while_a_pdf_is_written_waits_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.pdf");
+        let mut p = Printing::new("Test");
+        let poster = p.poster(&ctx());
+        let (pdf, started) = slow_page();
+        let picked = path.clone();
+        p.write_pdf(poster, pdf, move || Ok(Some(picked)), |_| {});
+        started.recv().expect("the page is drawn");
+        drop(p);
+        let written = std::fs::read(&path).expect("the PDF is there after the quit");
+        assert!(written.ends_with(b"%%EOF\n"), "written whole");
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
+            "nothing left beside it"
+        );
+    }
+
+    #[test]
+    fn a_pdf_named_while_a_quit_waits_for_a_job_is_waited_for_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.pdf");
+        let mut p = Printing::new("Test");
+        let poster = p.poster(&ctx());
+        let (pdf, started) = slow_page();
+        let picked = path.clone();
+        let ask = move || {
+            std::thread::sleep(Duration::from_millis(200));
+            Ok(Some(picked))
+        };
+        p.write_pdf(poster, pdf, ask, |_| {});
+        let handle = std::thread::spawn(move || started.recv().expect("the page is drawn"));
+        let unheld = Arc::new(AtomicBool::new(false));
+        p.sending.push(Job { handle, unheld });
+        drop(p);
+        let written = std::fs::read(&path).expect("the PDF is there after the quit");
+        assert!(written.ends_with(b"%%EOF\n"), "written whole");
+    }
+
+    #[test]
+    fn a_quit_with_the_save_dialog_open_waits_for_nobody() {
+        let mut p = Printing::new("Test");
+        let poster = p.poster(&ctx());
+        let (pdf, started) = slow_page();
+        let (answer, dialog) = std::sync::mpsc::channel::<()>();
+        let ask = move || {
+            let _ = dialog.recv();
+            Ok(None)
+        };
+        p.write_pdf(poster, pdf, ask, |_| {});
+        let quit = Instant::now();
+        drop(p);
+        assert!(quit.elapsed() < Duration::from_secs(10), "it did not wait");
+        drop(answer);
+        assert!(started.recv().is_err(), "no page was drawn");
     }
 
     /// The form the listing replaces offers no choice to carry over: Copies and Pages are greyed

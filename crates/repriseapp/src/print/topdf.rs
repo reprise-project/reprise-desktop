@@ -94,13 +94,14 @@ pub fn input(title: &str, start: Option<PathBuf>, parent: Option<String>) -> Inp
 }
 
 /// Runs the file dialog child on `input`, its window handed `handoff`; the file picked, or None
-/// on a cancel. Blocks until the dialog closes.
+/// on a cancel. Blocks until the dialog closes; the dialog closes with this program.
 pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure> {
     let mut cmd = Command::new("reprise-portal");
     cmd.arg("--file")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     handoff.apply(&mut cmd);
+    reprisefs::subprocess::die_with_thread(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| {
         log::error!("save as pdf: reprise-portal --file: {e}");
         Failure::NoDialog
