@@ -13,7 +13,7 @@ use crate::textedit::{
     words,
 };
 use accesskit::{NodeId, Role};
-use std::cell::RefCell;
+use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
 pub use wrap::{Row, breaks, take_wrapped};
 
@@ -216,6 +216,188 @@ pub struct MultiEdit {
     soft_breaks: bool,
     /// A pick by the pointer or Shift waits to be offered ([`MultiEdit::settle_pick`]).
     picked: bool,
+    composed: RefCell<Option<Box<Composed>>>,
+}
+
+/// The caret's line with the text being composed in it, shown in place of that line: the rest of a
+/// long text is never copied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Composed {
+    /// The [`MultiEdit::edits`], the caret and the text being composed it was made of.
+    of: (u64, Pos, Preedit),
+    /// That line alone; its positions count lines from it.
+    edit: MultiEdit,
+    run: (Pos, Pos),
+    bar_on: bool,
+    seen: Cell<Option<Seen>>,
+}
+
+/// The last frame drawn with text being composed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Seen {
+    /// The host's, for the text without it.
+    lay: Layout,
+    view: View,
+    shown: View,
+    s: i32,
+}
+
+impl Composed {
+    /// The frame's layout and view for the host's `lay` and `view`: scrolled to the caret when none
+    /// was `seen`, and since then only as far as the host's view moved.
+    fn placed(
+        &self,
+        text: &TextRenderer,
+        m: &Metrics,
+        own: &MultiEdit,
+        (lay, view): (&Layout, View),
+        s: i32,
+        seen: Option<Seen>,
+    ) -> (Layout, View) {
+        let body = Body {
+            own,
+            composed: Some(self),
+        };
+        let laid = lay_out(text, m, body, lay.frame, s);
+        let mut to = view;
+        let Some(seen) = seen else {
+            to.follow_caret(text, m, body, &laid, s);
+            return (laid, to);
+        };
+        let ends = |(rows, total): (usize, usize)| total.saturating_sub(rows) as i32;
+        to.top = moved(
+            seen.shown.top as i32,
+            (seen.view.top as i32, view.top as i32),
+            ends(vextent(text, m, own.into(), lay)),
+            ends(vextent(text, m, body, &laid)),
+        ) as usize;
+        let px = |left: i32| left * s / seen.s;
+        to.left = moved(
+            px(seen.shown.left),
+            (px(seen.view.left), view.left),
+            ends(hextent(text, m, own.into(), lay, s)),
+            ends(hextent(text, m, body, &laid, s)),
+        );
+        (laid, to)
+    }
+
+    /// `p` in the text without the composed part, which stands at the caret.
+    fn own_pos(&self, p: Pos) -> Pos {
+        let (from, to) = self.run;
+        let caret = self.of.1;
+        let col = match p {
+            _ if p <= from => p.col,
+            _ if p < to => caret.col,
+            _ => p.col - to.col + caret.col,
+        };
+        Pos { col, ..caret }
+    }
+
+    /// Column `col` of the caret's line, in the line with the composed part.
+    fn shown_pos(&self, col: usize) -> Pos {
+        let (from, to) = self.run;
+        match col <= from.col {
+            true => Pos { line: 0, col },
+            false => Pos {
+                line: to.line,
+                col: col - from.col + to.col,
+            },
+        }
+    }
+}
+
+/// Where a view at `shown` goes, of at most `end`, when the host's goes from `was` to `now`, of at
+/// most `max`: as far, and to an end with it.
+fn moved(shown: i32, (was, now): (i32, i32), max: i32, end: i32) -> i32 {
+    match now {
+        _ if now == was => shown,
+        _ if now <= 0 => 0,
+        _ if now >= max => end,
+        _ => (shown + now - was).clamp(0, end),
+    }
+}
+
+/// The rows a frame shows: `own`'s, those of the caret's line as `composed` has it.
+#[derive(Clone, Copy)]
+struct Body<'a> {
+    own: &'a MultiEdit,
+    composed: Option<&'a Composed>,
+}
+
+impl<'a> From<&'a MultiEdit> for Body<'a> {
+    fn from(own: &'a MultiEdit) -> Self {
+        Body {
+            own,
+            composed: None,
+        }
+    }
+}
+
+impl<'a> Body<'a> {
+    /// The first row of the line `composed` replaces, the rows it takes in `own` and those shown.
+    fn replaced(
+        &self,
+        text: &TextRenderer,
+        m: &Metrics,
+        wrap: Option<i32>,
+    ) -> (usize, usize, usize) {
+        let Some(c) = self.composed else {
+            return (0, 0, 0);
+        };
+        let line = c.of.1.line;
+        let row = |col| self.own.row_of(text, m, wrap, Pos { line, col });
+        let first = row(0);
+        let own = row(self.own.lines[line].len()) + 1 - first;
+        (first, own, c.edit.row_count(text, m, wrap))
+    }
+
+    fn total(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>) -> usize {
+        let (_, own, shown) = self.replaced(text, m, wrap);
+        self.own.row_count(text, m, wrap) - own + shown
+    }
+
+    fn widest(&self, text: &TextRenderer, m: &Metrics) -> i32 {
+        let composed = self.composed.map_or(0, |c| widest_px(text, m, &c.edit));
+        widest_px(text, m, self.own).max(composed)
+    }
+
+    /// Whose row `i` is, `own`'s with None, and which of its rows; the last row past the end.
+    fn row(
+        &self,
+        text: &TextRenderer,
+        m: &Metrics,
+        wrap: Option<i32>,
+        i: usize,
+    ) -> (Option<&'a Composed>, usize) {
+        let i = i.min(self.total(text, m, wrap) - 1);
+        let (first, own, shown) = self.replaced(text, m, wrap);
+        match i {
+            _ if i < first => (None, i),
+            _ if i < first + shown => (self.composed, i - first),
+            _ => (None, i - shown + own),
+        }
+    }
+
+    /// The row `p` of `own` shows on, and its place in the edit whose row that is.
+    fn at(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>, p: Pos) -> (usize, Pos) {
+        let (first, own, shown) = self.replaced(text, m, wrap);
+        let row = self.own.row_of(text, m, wrap, p);
+        match self.composed {
+            Some(c) if p.line == c.of.1.line => {
+                let p = c.shown_pos(p.col);
+                (first + c.edit.row_of(text, m, wrap, p), p)
+            }
+            Some(c) if p.line > c.of.1.line => (row - own + shown, p),
+            _ => (row, p),
+        }
+    }
+
+    /// The row the caret shows on, and the edit it is the caret of.
+    fn caret(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>) -> (usize, &'a MultiEdit) {
+        let edit = self.composed.map_or(self.own, |c| &c.edit);
+        let (first, ..) = self.replaced(text, m, wrap);
+        (first + edit.row_of(text, m, wrap, edit.caret), edit)
+    }
 }
 
 /// The widths of the last two fonts asked for (a form draws at device px and is read at 1x),
@@ -325,6 +507,7 @@ impl MultiEdit {
             read_only: false,
             soft_breaks: false,
             picked: false,
+            composed: RefCell::default(),
         }
     }
 
@@ -440,6 +623,60 @@ impl MultiEdit {
         e.caret = p.cursor.map_or(to, |at| from.after(&p.text[..at]));
         e.anchor = e.caret;
         (e, (from, to), p.cursor.is_some())
+    }
+
+    /// What a frame shows of `p`; None, and the one kept is gone, while nothing is composed.
+    fn composed(&self, p: Option<&Preedit>) -> Option<Ref<'_, Composed>> {
+        let of = p.map(|p| (self.edits, self.caret, p.clone()));
+        let mut kept = self.composed.borrow_mut();
+        if kept.as_ref().map(|c| &c.of) != of.as_ref() {
+            *kept = of.map(|of| {
+                let (edit, run, bar_on) = self.caret_line().compose(&of.2);
+                Box::new(Composed {
+                    of,
+                    edit,
+                    run,
+                    bar_on,
+                    seen: Cell::new(None),
+                })
+            });
+        }
+        drop(kept);
+        self.composing()
+    }
+
+    /// What the last frame shows composed, until an edit. The pointer selects nothing meanwhile: no
+    /// selection is drawn then, and the composed text would replace it.
+    fn composing(&self) -> Option<Ref<'_, Composed>> {
+        Ref::filter_map(self.composed.borrow(), Option::as_deref)
+            .ok()
+            .filter(|c| c.of.0 == self.edits)
+    }
+
+    /// The caret's line alone, with what is known of its widths.
+    fn caret_line(&self) -> MultiEdit {
+        fn at<T: Clone>(all: &[Option<T>], li: usize) -> Vec<Option<T>> {
+            vec![all.get(li).cloned().flatten()]
+        }
+        let Pos { line: li, col } = self.caret;
+        let w = self.widths.borrow();
+        let slot = |s: &WidthSlot| WidthSlot {
+            key: s.key.clone(),
+            px: at(&s.px, li),
+            widest: None,
+            steps: at(&s.steps, li),
+        };
+        let widths = Widths {
+            slots: [slot(&w.slots[0]), slot(&w.slots[1])],
+            recent: w.recent,
+            looks: at(&w.looks, li),
+        };
+        MultiEdit {
+            lines: vec![self.lines[li].clone()],
+            caret: Pos { line: 0, col },
+            widths: RefCell::new(Box::new(widths)),
+            ..MultiEdit::default()
+        }
     }
 
     /// The whole text, lines joined by `\n`.
@@ -799,6 +1036,7 @@ impl MultiEdit {
     pub fn place(&mut self, p: Pos, extend: bool) -> bool {
         let before = (self.caret, self.anchor);
         let p = self.clamp(p);
+        let extend = extend && self.composing().is_none();
         self.move_to(p, extend);
         self.goal_x = None;
         self.undo.last = Edit::None;
@@ -814,6 +1052,9 @@ impl MultiEdit {
 
     /// Select the word at `p` (a double click), with its trailing spaces.
     pub fn select_word_at(&mut self, p: Pos) {
+        if self.composing().is_some() {
+            return;
+        }
         let p = self.clamp(p);
         let span = words::word_span_at(&self.lines[p.line], p.col);
         self.anchor = Pos {
@@ -1399,6 +1640,14 @@ pub struct Layout {
 /// outgrow the box and a horizontal one when the widest line does (both, always, with
 /// `m.bars_always`). With `m.wrap` there is no horizontal one.
 pub fn layout(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, r: Rect, s: i32) -> Layout {
+    let lay = lay_out(text, m, edit.into(), r, s);
+    if lay.wrap.is_some() {
+        edit.wraps.borrow_mut().laid = lay.wrap;
+    }
+    lay
+}
+
+fn lay_out(text: &TextRenderer, m: &Metrics, body: Body, r: Rect, s: i32) -> Layout {
     let inner = if m.flat { r } else { r.inset(2 * s) };
     let line_h = m.line_h.max(1) * s;
     let mut rows = (inner.height / line_h).max(1) as usize;
@@ -1411,14 +1660,13 @@ pub fn layout(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, r: Rect, s: i3
         if vscroll {
             box_w -= sb;
         }
-        let mut total = edit.row_count(text, m, Some(width(box_w)));
+        let mut total = body.total(text, m, Some(width(box_w)));
         if !vscroll && total > rows {
             vscroll = true;
             box_w -= sb;
-            total = edit.row_count(text, m, Some(width(box_w)));
+            total = body.total(text, m, Some(width(box_w)));
         }
         let box_w = box_w.max(0);
-        edit.wraps.borrow_mut().laid = Some(width(box_w));
         return Layout {
             frame: r,
             inner: Rect::new(inner.x, inner.y, box_w, box_h),
@@ -1429,8 +1677,8 @@ pub fn layout(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, r: Rect, s: i3
             hscroll: None,
         };
     }
-    let widest = widest_px(text, m, edit);
-    let mut vscroll = m.bars_always || m.vbar_always || edit.lines.len() > rows;
+    let (widest, total) = (body.widest(text, m), body.total(text, m, None));
+    let mut vscroll = m.bars_always || m.vbar_always || total > rows;
     let mut hscroll = m.bars_always || widest + 2 * s > box_w;
     if vscroll {
         box_w -= sb;
@@ -1439,7 +1687,7 @@ pub fn layout(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, r: Rect, s: i3
     if hscroll {
         box_h -= sb;
         rows = (box_h / line_h).max(1) as usize;
-        if !vscroll && edit.lines.len() > rows {
+        if !vscroll && total > rows {
             vscroll = true;
             box_w -= sb;
         }
@@ -1450,7 +1698,7 @@ pub fn layout(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, r: Rect, s: i3
         frame: r,
         inner: inner_box,
         rows,
-        total: edit.lines.len(),
+        total,
         wrap: None,
         vscroll: vscroll.then(|| Rect::new(inner.x + box_w, inner.y, sb, box_h)),
         hscroll: hscroll.then(|| Rect::new(inner.x, inner.y + box_h, box_w, sb)),
@@ -1486,22 +1734,16 @@ impl ScrollBar {
     }
 }
 
-fn vextent(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, lay: &Layout) -> (usize, usize) {
-    (lay.rows, edit.row_count(text, m, lay.wrap))
+fn vextent(text: &TextRenderer, m: &Metrics, body: Body, lay: &Layout) -> (usize, usize) {
+    (lay.rows, body.total(text, m, lay.wrap))
 }
 
-fn hextent(
-    text: &TextRenderer,
-    m: &Metrics,
-    edit: &MultiEdit,
-    lay: &Layout,
-    s: i32,
-) -> (usize, usize) {
+fn hextent(text: &TextRenderer, m: &Metrics, body: Body, lay: &Layout, s: i32) -> (usize, usize) {
     let visible = lay.inner.width.max(1) as usize;
     if lay.wrap.is_some() {
         return (visible, visible);
     }
-    let total = widest_px(text, m, edit) + 2 * s;
+    let total = body.widest(text, m) + 2 * s;
     (visible, total.max(1) as usize)
 }
 
@@ -1516,7 +1758,7 @@ pub fn bar_parts(
 ) -> Option<ScrollParts> {
     match bar {
         ScrollBar::Vertical => {
-            let (visible, total) = vextent(text, m, edit, lay);
+            let (visible, total) = vextent(text, m, edit.into(), lay);
             Some(scrollbar_parts(
                 lay.vscroll?,
                 1,
@@ -1528,7 +1770,7 @@ pub fn bar_parts(
             ))
         }
         ScrollBar::Horizontal => {
-            let (visible, total) = hextent(text, m, edit, lay, 1);
+            let (visible, total) = hextent(text, m, edit.into(), lay, 1);
             let pos = view.left.max(0) as usize;
             Some(scrollbar_parts(
                 lay.hscroll?,
@@ -1619,8 +1861,8 @@ pub fn bar_span(
 ) -> Option<BarSpan> {
     let parts = bar_parts(text, m, edit, lay, view, bar)?;
     let (visible, total) = match bar {
-        ScrollBar::Vertical => vextent(text, m, edit, lay),
-        ScrollBar::Horizontal => hextent(text, m, edit, lay, 1),
+        ScrollBar::Vertical => vextent(text, m, edit.into(), lay),
+        ScrollBar::Horizontal => hextent(text, m, edit.into(), lay, 1),
     };
     Some(BarSpan {
         bar,
@@ -1718,7 +1960,11 @@ impl View {
         lay: &Layout,
         s: i32,
     ) {
-        let row = edit.row_of(text, m, lay.wrap, edit.caret);
+        self.follow_caret(text, m, edit.into(), lay, s);
+    }
+
+    fn follow_caret(&mut self, text: &TextRenderer, m: &Metrics, body: Body, lay: &Layout, s: i32) {
+        let (row, edit) = body.caret(text, m, lay.wrap);
         if row < self.top {
             self.top = row;
         } else if row >= self.top + lay.rows {
@@ -1945,13 +2191,30 @@ pub fn pos_at(
     y: i32,
     s: i32,
 ) -> Pos {
-    let row = ((y - lay.inner.y - s) / (m.line_h.max(1) * s)).max(0) as usize;
-    let row = edit.row(text, m, lay.wrap, view.top + row);
-    let tx = x - lay.inner.x - s + view.left;
-    Pos {
-        line: row.line,
-        col: row_col(text, m, edit, row, tx),
+    let composed = edit.composing();
+    let (lay, view) = match &composed {
+        Some(c) => c.placed(text, m, edit, (lay, view), s, c.seen.get()),
+        None => (*lay, view),
+    };
+    // A scrollbar that only the composed text needs is no place in the text: the caret stays.
+    let bars = [lay.vscroll, lay.hscroll];
+    if composed.is_some() && bars.iter().flatten().any(|r| r.contains(x, y)) {
+        return edit.caret;
     }
+    let body = Body {
+        own: edit,
+        composed: composed.as_deref(),
+    };
+    let row = ((y - lay.inner.y - s) / (m.line_h.max(1) * s)).max(0) as usize;
+    let (of, row) = body.row(text, m, lay.wrap, view.top + row);
+    let shown = of.map_or(edit, |c| &c.edit);
+    let row = shown.row(text, m, lay.wrap, row);
+    let tx = x - lay.inner.x - s + view.left;
+    let at = Pos {
+        line: row.line,
+        col: row_col(text, m, shown, row, tx),
+    };
+    of.map_or(at, |c| c.own_pos(at))
 }
 
 /// The view one step on for a drag resting at (`x`, `y`), None when it stays: a line up in the top
@@ -1974,13 +2237,13 @@ pub fn drag_scroll(
     }
     let line_h = m.line_h.max(1) * s;
     let mut v = view;
-    let (rows, lines) = vextent(text, m, edit, lay);
+    let (rows, lines) = vextent(text, m, edit.into(), lay);
     if y < i.y + s + line_h {
         v.top = v.top.saturating_sub(1);
     } else if y >= i.y + s + (rows as i32 - 1) * line_h && v.top + rows < lines {
         v.top += 1;
     }
-    let (visible, total) = hextent(text, m, edit, lay, s);
+    let (visible, total) = hextent(text, m, edit.into(), lay, s);
     let max_left = total.saturating_sub(visible) as i32;
     if x < i.x + line_h {
         v.left = (v.left - line_h).max(0);
@@ -2013,6 +2276,9 @@ pub fn select_drag(
     s: i32,
     tick: bool,
 ) -> SelectStep {
+    if edit.composing().is_some() {
+        return SelectStep::default();
+    }
     let i = lay.inner;
     let full = i.y + s + lay.rows.max(1) as i32 * m.line_h.max(1) * s - 1;
     let (x, y) = (
@@ -2067,8 +2333,28 @@ pub fn draw(
         Some(_) => Caret::new(caret.focused(), false),
         None => caret,
     };
-    // With a preedit nothing is drawn selected; text-input-v3 removes the real selection.
-    let preedit = c.preedit().filter(|_| caret.focused()).cloned();
+    // Text being composed wraps and scrolls with the rest; the host's `lay` and `view` stay as
+    // they are without it.
+    let composed = edit.composed(c.preedit().filter(|_| caret.focused()));
+    let (lay, view) = match &composed {
+        Some(composed) => {
+            let seen = composed.seen.get().filter(|seen| seen.lay == *lay);
+            let (laid, shown) = composed.placed(text, m, edit, (lay, view), s, seen);
+            composed.seen.set(Some(Seen {
+                lay: *lay,
+                view,
+                shown,
+                s,
+            }));
+            (laid, shown)
+        }
+        None => (*lay, view),
+    };
+    let lay = &lay;
+    let body = Body {
+        own: edit,
+        composed: composed.as_deref(),
+    };
     if !m.flat {
         for r in lay.frame.around(&lay.inner) {
             c.fill_rect(r, cs.button_face);
@@ -2078,10 +2364,9 @@ pub fn draw(
     let inner = lay.inner;
     c.fill_rect(inner, cs.window);
     let line_h = m.line_h * s;
-    let (a, b) = match &preedit {
-        Some(_) => (edit.caret, edit.caret),
-        None if !caret.shows_selection() => (edit.caret, edit.caret),
-        None => edit.selection(),
+    let (a, b) = match caret.shows_selection() && composed.is_none() {
+        true => edit.selection(),
+        false => (edit.caret, edit.caret),
     };
     let x0 = inner.x + s - view.left;
     let clip = text_clip(inner, s);
@@ -2092,14 +2377,17 @@ pub fn draw(
     // beside it and the inset above and below.
     let glyph_clip = Rect::new(left, inner.y, ink_clip.width, inner.height);
     let mut caret_bar = None;
-    let total = edit.row_count(text, m, lay.wrap);
-    let caret_row = edit.row_of(text, m, lay.wrap, edit.caret);
+    let total = body.total(text, m, lay.wrap);
+    let (caret_row, caret_edit) = body.caret(text, m, lay.wrap);
+    let drop = drop.map(|at| body.at(text, m, lay.wrap, at));
     for i in 0..lay.rows {
         let ri = view.top + i;
         if ri >= total {
             break;
         }
-        let row = edit.row(text, m, lay.wrap, ri);
+        let (of, row) = body.row(text, m, lay.wrap, ri);
+        let edit = of.map_or(edit, |c| &c.edit);
+        let row = edit.row(text, m, lay.wrap, row);
         let li = row.line;
         let rt = edit.line_text(text, li);
         let line = &edit.lines[li][row.start..row.end];
@@ -2113,15 +2401,7 @@ pub fn draw(
                 continue;
             }
         }
-        let composed = preedit
-            .as_ref()
-            .filter(|_| ri == caret_row)
-            .map(|p| p.splice(line, edit.caret.col - row.start));
-        let cut = composed
-            .is_none()
-            .then(|| edit.part_in_view(text, m, &row, view, lay, s))
-            .flatten();
-        let line = composed.as_ref().map_or(line, |(t, ..)| t);
+        let cut = edit.part_in_view(text, m, &row, view, lay, s);
         // The text drawn starts `off` bytes into its line, `pen` px past x0.
         let (line, off, pen) = match &cut {
             Some(p) => (&line[p.bytes.clone()], row.start + p.bytes.start, p.pen),
@@ -2185,20 +2465,17 @@ pub fn draw(
         // The rows start an inset down, so the last one may end below the box.
         let bar_h = line_h.min(inner.bottom() - y).max(0);
         let row_caret = (ri == caret_row).then(|| {
-            let (col, bar_on) = match (&composed, &preedit) {
-                (Some((_, _, at)), Some(p)) => (*at, p.cursor.is_some()),
-                _ => (edit.caret.col - row.start, true),
-            };
+            let col = edit.caret.col - row.start;
             let cx = col_x(col);
             let bar = Rect::new(cx, y, s, bar_h);
             let drawn = cx >= clip.x && cx < clip.right();
             let hl = highlight_by(&row_hl, bar);
             let placed = drawn.then(|| CaretBar::ground_at(c, bar, dev_x(col), hl, ink_clip));
-            (bar, bar_on, placed)
+            (bar, placed)
         });
         let drop_bar = drop
-            .filter(|&at| edit.row_of(text, m, lay.wrap, at) == ri)
-            .map(|at| {
+            .filter(|&(row, _)| row == ri)
+            .map(|(_, at)| {
                 let col = edit.clamp(at).col.max(row.start) - row.start;
                 let x = match cut {
                     Some(_) => col_x(col),
@@ -2231,14 +2508,17 @@ pub fn draw(
             );
             rt.draw_overhang(c, hl, line_r.intersect(&ink_clip), cs.hilight_text);
         }
-        if let Some((_, run, _)) = &composed {
+        if let Some(composed) = of
+            && let Some((run, _)) = shown::selected_in(&row, off, line.len(), composed.run)
+        {
             let base = text
                 .baseline(r, m.bold, m.font_px)
                 .unwrap_or(y + line_h - 3 * s);
-            let ul = Preedit::underline(col_x(run.start), col_x(run.end), base, s);
-            c.fill_rect(ul.intersect(&clip), cs.button_text);
+            let x = |i: usize| col_x(off - row.start + i);
+            let ul = Preedit::underline(x(run.start), x(run.end), base, s);
+            c.fill_rect(ul.intersect(&glyph_clip), cs.button_text);
         }
-        if let Some((bar, bar_on, placed)) = row_caret {
+        if let Some((bar, placed)) = row_caret {
             let spot = Rect {
                 x: bar.x.min(clip.right() - s).max(clip.x),
                 ..bar
@@ -2246,7 +2526,7 @@ pub fn draw(
             caret_bar = Some((spot, placed.as_ref().map(CaretBar::reach)));
             if let Some(placed) = &placed
                 && caret.shown()
-                && bar_on
+                && composed.as_ref().is_none_or(|c| c.bar_on)
             {
                 placed.draw(c, cs.hilight_text);
             }
@@ -2263,7 +2543,7 @@ pub fn draw(
             } else {
                 clip.bottom() - line_h
             };
-            let cx = x0 + x_of(text, m, edit, lay, edit.caret);
+            let cx = x0 + x_of(text, m, caret_edit, lay, caret_edit.caret);
             Rect::new(cx.min(clip.right() - s).max(clip.x), y, s, line_h)
         });
         c.report_spot(edit.spot(lay.frame, bar));
@@ -2272,12 +2552,12 @@ pub fn draw(
         c.report_caret(caret_bar.and_then(|(_, reach)| reach).unwrap_or(nowhere));
     }
     if let Some(sb) = lay.vscroll.filter(|&r| c.reaches(r)) {
-        let (visible, total) = vextent(text, m, edit, lay);
+        let (visible, total) = vextent(text, m, body, lay);
         let lit = axis_lit(view.bars.lit(), Axis::Vertical);
         draw_scrollbar(c, p, sb, view.top, visible, total, lit);
     }
     if let Some(hb) = lay.hscroll.filter(|&r| c.reaches(r)) {
-        let (visible, total) = hextent(text, m, edit, lay, s);
+        let (visible, total) = hextent(text, m, body, lay, s);
         let lit = axis_lit(view.bars.lit(), Axis::Horizontal);
         draw_hscrollbar(c, p, hb, view.left.max(0) as usize, visible, total, lit);
     }

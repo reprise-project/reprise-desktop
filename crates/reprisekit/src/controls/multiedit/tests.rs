@@ -299,6 +299,154 @@ fn a_preedit_range_draws_as_a_caret_at_its_end_over_no_selection() {
     assert_eq!(Some(spot), at_end.take_spot());
 }
 
+/// Drawing `pre` as composed at `t`'s caret shows what `t` shows with `pre` typed there, plus the
+/// underline. The px rows of that underline.
+fn underlined(text: &TextRenderer, m: &Metrics, t: &MultiEdit, r: Rect, pre: &str) -> Vec<i32> {
+    let theme = Theme::default();
+    let shot = |t: &MultiEdit, composed: Option<&str>| {
+        let lay = layout(text, m, t, r, 1);
+        let mut view = View::default();
+        view.follow(text, m, t, &lay, 1);
+        let mut c = Canvas::new(r.width as u32, r.height as u32);
+        let end = pre.len() as i32;
+        c.set_preedit(composed.and_then(|p| Preedit::new(p.into(), end, end)));
+        let paint = classic_paint(&theme.colors, 1);
+        draw(&mut c, text, &paint, m, t, view, &lay, Caret::Shown, None);
+        let spot = c.take_spot().expect("focused");
+        (c, spot)
+    };
+    let mut typed = t.clone();
+    typed.edit_key(EditKey::Insert(pre.into()));
+    let ((composed, spot), (want, typed)) = (shot(t, Some(pre)), shot(&typed, None));
+    assert_eq!(spot, t.spot(r, typed.caret), "the text without it");
+    (0..r.height)
+        .filter(|&y| (0..r.width).any(|x| composed.get(x, y) != want.get(x, y)))
+        .collect()
+}
+
+#[test]
+fn composed_text_wraps_and_scrolls_as_typed_text_does() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let (row, pre) = ("aa ".repeat(6), "bb bb bb bb bb bb bb");
+    for (wrap, rows, lines) in [(true, 5, 2), (true, 1, 1), (false, 5, 1)] {
+        let m = Metrics {
+            wrap,
+            bars_always: false,
+            ..Default::default()
+        };
+        let room = text.measure(&format!("{row}bb bb bb"), m.bold, m.font_px);
+        let r = Rect::new(0, 0, room + 8, rows * m.line_h + 6);
+        let mut t = e(&row);
+        t.place(p(0, row.len()), false);
+        assert_eq!(underlined(&text, &m, &t, r, pre).len(), lines, "{wrap}");
+        t.edit_key(EditKey::Insert("a ".into()));
+        assert_eq!(underlined(&text, &m, &t, r, pre).len(), lines, "{wrap}");
+        t.place(p(0, 3), false);
+        assert!(!underlined(&text, &m, &t, r, pre).is_empty(), "{wrap}");
+        assert_eq!(t.lines(), [format!("{row}a ")]);
+    }
+}
+
+#[test]
+fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let paint = classic_paint(&theme.colors, 1);
+    let pre = "bb bb bb bb bb bb bb";
+    for (wrap, line) in [(true, 2), (true, 5), (true, 8), (false, 2), (false, 5)] {
+        let m = Metrics {
+            wrap,
+            bars_always: false,
+            ..Default::default()
+        };
+        let room = text.measure("aa aa aa aa bb bb", m.bold, m.font_px);
+        let r = Rect::new(0, 0, room + 8 + m.bar, 5 * m.line_h + 6);
+        let mut t = e(&["aa aa aa aa"; 9].join("\n"));
+        let caret = p(line, 8);
+        t.place(caret, false);
+        let mut typed = t.clone();
+        typed.edit_key(EditKey::Insert(pre.into()));
+        // What `typed` has at a place, in `t`.
+        let own = |p: Pos| match p.line == line && p.col > 8 {
+            true => Pos {
+                col: p.col.saturating_sub(pre.len()).max(8),
+                ..p
+            },
+            false => p,
+        };
+        let (lay, full) = (layout(&text, &m, &t, r, 1), layout(&text, &m, &typed, r, 1));
+        let shot = |t: &MultiEdit, lay: &Layout, view, pre: Option<&str>, drop| {
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            let end = pre.map_or(0, str::len) as i32;
+            c.set_preedit(pre.and_then(|p| Preedit::new(p.into(), end, end)));
+            draw(&mut c, &text, &paint, &m, t, view, lay, Caret::Shown, drop);
+            c
+        };
+        let shows = |view: View, shown: View, step: &str| {
+            for (x, y) in (0..r.width)
+                .step_by(5)
+                .flat_map(|x| [(x, 9), (x, 22), (x, 35), (x, 48)])
+            {
+                if full.inner.contains(x, y) {
+                    let at = pos_at(&text, &m, &t, &lay, view, x, y, 1);
+                    let want = own(pos_at(&text, &m, &typed, &full, shown, x, y, 1));
+                    assert_eq!(at, want, "{wrap} {line} {step}: a click at {x}, {y}");
+                }
+            }
+            let after = p(line, 8 + pre.len() + 2);
+            for drop in [None, Some(p(line, 3)), Some(after), Some(p(line + 1, 3))] {
+                let drop = drop.filter(|p| p.line < 9);
+                let got = shot(&t, &lay, view, Some(pre), drop.map(own));
+                let want = shot(&typed, &full, shown, None, drop);
+                let apart = (0..r.height)
+                    .filter(|&y| (0..r.width).any(|x| got.get(x, y) != want.get(x, y)))
+                    .count();
+                assert!(apart <= 2, "{wrap} {line} {step}: more than the underline");
+            }
+        };
+        let mut view = View::default();
+        view.follow(&text, &m, &t, &lay, 1);
+        let mut shown = view;
+        shown.follow(&text, &m, &typed, &full, 1);
+        shot(&t, &lay, view, Some(pre), None);
+        shows(view, shown, "composed");
+        if let (None, Some(bar)) = (lay.hscroll, full.hscroll) {
+            let at = pos_at(&text, &m, &t, &lay, view, 5, bar.y + 3, 1);
+            assert_eq!(at, caret, "the scrollbar that came with the composed text");
+        }
+
+        let by = if view.top > 1 { -1 } else { 1 };
+        assert!(view.scroll_lines(by, &lay));
+        assert!(shown.scroll_lines(by, &full));
+        shows(view, shown, "a row on");
+        for (rows, top) in [(-99, 0), (99, full.total - full.rows)] {
+            view.scroll_lines(rows, &lay);
+            shows(view, View { top, ..shown }, "to an end");
+        }
+        shot(&t, &lay, view, Some("b"), None);
+        shot(&t, &lay, view, Some(pre), None);
+        let mut shown = view;
+        shown.follow(&text, &m, &typed, &full, 1);
+        shows(view, shown, "composed on");
+
+        let picks = |t: &MultiEdit| {
+            let (mut dragged, mut clicked, mut extended) = (t.clone(), t.clone(), t.clone());
+            let mut view = view;
+            select_drag(&text, &m, &mut dragged, &lay, &mut view, 5, 9, 1, false);
+            clicked.select_word_at(p(0, 1));
+            extended.place(p(0, 1), true);
+            [dragged, clicked, extended].map(|t| t.has_selection())
+        };
+        assert_eq!(
+            picks(&t),
+            [false; 3],
+            "the composed text would replace it unseen"
+        );
+        shot(&t, &lay, view, None, None);
+        assert_eq!(picks(&t), [true; 3]);
+    }
+}
+
 #[test]
 fn the_drop_point_draws_a_bar_at_its_position() {
     let text = TextRenderer::load(&FontConfig::default());

@@ -182,6 +182,16 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
         "the click lands at column {} for a view {left} device px in, near {want}",
         at.col
     );
+
+    let mut c = Canvas::new(240, 80);
+    c.set_preedit(crate::textedit::Preedit::new("mm".into(), 2, 2));
+    draw(&mut c, &t, &classic_paint(cs, 2), &f, false, 2 * PX);
+    let hit = f.hit(3 + cell / 2, 10, &t, PX).expect("the memo");
+    assert!(
+        matches!(hit.part, Part::Memo(p) if p.col.abs_diff(at.col + 2) <= 1),
+        "two composed cells scroll the text on from {at:?}: {:?}",
+        hit.part
+    );
 }
 
 #[test]
