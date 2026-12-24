@@ -562,7 +562,10 @@ impl Viewer {
 
     fn fail_save(&mut self, text: &str) {
         self.save_unread = true;
-        self.fail(text);
+        match self.saveas.is_some() {
+            true => self.fail_over(SAVE_AS, text),
+            false => self.fail(text),
+        }
     }
 
     pub(crate) fn holds_log_off(&self) -> Option<String> {
