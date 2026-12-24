@@ -7,6 +7,7 @@
 
 use reprisebus::mutex::lock;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -46,37 +47,113 @@ const EXEC_ACTION: &str = "org.freedesktop.policykit.exec";
 /// udisks2's action for opening a disk image, whose own message speaks of a loop device.
 const IMAGE_ACTION: &str = "org.freedesktop.udisks2.loop-setup";
 
-/// What udisks2's actions for unlocking an encrypted drive start with.
+/// What UDisks2's actions for unlocking an encrypted drive start with.
 const UNLOCK_ACTIONS: &str = "org.freedesktop.udisks2.encrypted-unlock";
 
-/// The `subject` of a check that `caller`, udisks2 at pid `udisks`, makes to unlock a drive for it,
-/// when it `is_drives`: only that program's passphrase box waits for the answer. Any program can
-/// have polkitd check another process of its user as the subject, so a check from anyone else names
-/// nobody. polkitd sets both pids itself and takes no details from such a program.
-fn unlocker(
+/// Who checks an action for whoever asked it to. Any other caller may name a process of its user as
+/// the subject; what started that process can still ask as it (docs/security.md).
+#[derive(Clone, Copy)]
+enum Checker {
+    /// The service with this name on the system bus, which only root may own.
+    Service(&'static str),
+    /// pkexec, for its parent.
+    Pkexec,
+}
+
+const UDISKS: Checker = Checker::Service("org.freedesktop.UDisks2");
+/// Explorer's and the tray's Unlock Drive.
+const UNLOCKERS: &[&str] = &["reprise-explorer", "reprise-drives"];
+const ACCOUNTS: &[&str] = &["reprise-accounts"];
+
+/// What the actions start with that a password typed into a box of Reprise's leads to, who checks
+/// them, and the programs with such a box.
+const FOLLOWING: [(&str, Checker, &[&str]); 5] = [
+    (UNLOCK_ACTIONS, UDISKS, UNLOCKERS),
+    (
+        "org.freedesktop.udisks2.filesystem-mount",
+        UDISKS,
+        UNLOCKERS,
+    ),
+    (
+        "org.freedesktop.accounts.",
+        Checker::Service("org.freedesktop.Accounts"),
+        ACCOUNTS,
+    ),
+    ("org.reprise.accounts.", Checker::Pkexec, ACCOUNTS),
+    (
+        "org.freedesktop.NetworkManager.",
+        Checker::Service("org.freedesktop.NetworkManager"),
+        &["reprise-network"],
+    ),
+];
+
+/// Whose password box a request may go on from.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked {
+    pub pid: u32,
+    /// The request does go on from one: the person just typed into it.
+    pub typed: bool,
+    /// Its passphrase box may stay in front until the answer.
+    pub unlock: bool,
+}
+
+/// The `subject` of `caller`'s check, as polkitd names both, when that program asked for one of
+/// [`FOLLOWING`] itself. `root_parent` is None for a process that is not root's.
+fn asked_itself(
     action_id: &str,
     caller: Option<u32>,
     subject: Option<u32>,
-    udisks: Option<u32>,
-    is_drives: impl Fn(u32) -> bool,
+    owner: impl Fn(&str) -> Option<u32>,
+    root_parent: impl Fn(u32) -> Option<u32>,
+    runs: impl Fn(u32, &str) -> bool,
 ) -> Option<u32> {
-    let theirs = action_id.starts_with(UNLOCK_ACTIONS) && udisks.is_some() && caller == udisks;
-    subject.filter(|&pid| theirs && is_drives(pid))
+    let (_, checker, programs) =
+        (FOLLOWING.iter()).find(|(start, ..)| action_id.starts_with(start))?;
+    let (caller, subject) = (caller?, subject?);
+    let itself = match checker {
+        Checker::Service(name) => owner(name) == Some(caller),
+        Checker::Pkexec => root_parent(caller) == Some(subject),
+    };
+    (itself && programs.iter().any(|p| runs(subject, p))).then_some(subject)
 }
 
-fn runs_drives(pid: u32) -> bool {
-    i32::try_from(pid).is_ok_and(|p| reprisefs::multicall::runs_installed(p, "reprise-drives"))
+/// [`asked_itself`], asking the system bus, `/proc` and the compositor; blocks.
+fn asked(
+    conn: &zbus::Connection,
+    action_id: &str,
+    caller: Option<u32>,
+    subject: Option<u32>,
+) -> Option<Asked> {
+    let pid = asked_itself(
+        action_id,
+        caller,
+        subject,
+        |name| service_pid(conn, name),
+        |pid| crate::taskmgr::root_parent(Path::new("/proc"), pid),
+        |pid, program| {
+            i32::try_from(pid).is_ok_and(|p| reprisefs::multicall::runs_installed(p, program))
+        },
+    )?;
+    let typed = reprisebus::tray::typed_password_into(pid).unwrap_or_else(|e| {
+        log::warn!("cannot tell whether {action_id} follows a password box: {e}");
+        false
+    });
+    Some(Asked {
+        pid,
+        typed,
+        unlock: action_id.starts_with(UNLOCK_ACTIONS),
+    })
 }
 
-/// The pid of udisks2, whose bus name only root may own; None when the bus gives no answer.
-async fn udisks_pid(conn: &zbus::Connection) -> Option<u32> {
+/// The process behind system bus name `name`; None when the bus gives no answer.
+fn service_pid(conn: &zbus::Connection, name: &str) -> Option<u32> {
     let asked = async {
-        let name = zbus::names::BusName::try_from("org.freedesktop.UDisks2")?;
+        let name = zbus::names::BusName::try_from(name)?;
         let bus = zbus::fdo::DBusProxy::new(conn).await?;
         Ok(bus.get_connection_unix_process_id(name).await?)
     };
-    let pid = reprisebus::within(reprisebus::METHOD_TIMEOUT, asked).await;
-    pid.inspect_err(|e| log::warn!("cannot tell udisks2's process: {e}"))
+    let pid = zbus::block_on(reprisebus::within(reprisebus::METHOD_TIMEOUT, asked));
+    pid.inspect_err(|e| log::warn!("cannot tell {name}'s process: {e}"))
         .ok()
 }
 
@@ -106,9 +183,15 @@ pub struct Request {
     pub purpose: Purpose,
     pub users: Vec<User>,
     pub selected: usize,
-    /// The process whose drive unlock waits for the answer ([`unlocker`]).
-    pub unlocker: Option<u32>,
+    pub asked: Option<Asked>,
     pub done: async_channel::Sender<Outcome>,
+}
+
+impl Request {
+    /// The process whose password box the request goes on from.
+    pub fn follows(&self) -> Option<u32> {
+        self.asked.filter(|a| a.typed).map(|a| a.pid)
+    }
 }
 
 pub enum Msg {
@@ -367,11 +450,10 @@ impl Agent {
         let caller: Option<u32> = details
             .get("polkit.caller-pid")
             .and_then(|p| p.parse().ok());
-        let udisks = match action_id.starts_with(UNLOCK_ACTIONS) {
-            true => udisks_pid(conn).await,
-            false => None,
+        let asked = {
+            let (conn, action) = (conn.clone(), action.clone());
+            blocking::unblock(move || asked(&conn, &action, caller, pid)).await
         };
-        let unlocker = unlocker(action_id, caller, pid, udisks, runs_drives);
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
         let (users, names, me, shown) = blocking::unblock(move || {
@@ -400,7 +482,7 @@ impl Agent {
             purpose,
             users,
             selected,
-            unlocker,
+            asked,
             done,
         };
         let begin = || self.poster.post(Msg::Begin(request));
@@ -746,27 +828,95 @@ mod tests {
     }
 
     #[test]
-    fn only_udisks_unlocking_a_drive_for_the_drives_applet_names_the_program_that_waits() {
-        let unlock = "org.freedesktop.udisks2.encrypted-unlock-system";
-        let mount = "org.freedesktop.udisks2.filesystem-mount-system";
-        let (udisks, drives, other) = (Some(700), Some(41), Some(9000));
-        let unlocker = |action, caller, subject, udisks| {
-            unlocker(action, caller, subject, udisks, |pid| Some(pid) == drives)
+    fn a_program_asked_itself_only_when_the_check_takes_its_subject_from_it() {
+        const UNLOCK: &str = "org.freedesktop.udisks2.encrypted-unlock-system";
+        const MOUNT: &str = "org.freedesktop.udisks2.filesystem-mount-system";
+        const EJECT: &str = "org.freedesktop.udisks2.eject-media";
+        const SET_PASSWORD: &str = "org.freedesktop.accounts.user-administration";
+        const ADD: &str = "org.reprise.accounts.add";
+        const SAVE: &str = "org.freedesktop.NetworkManager.settings.modify.system";
+        let (udisks, accounts_daemon, nm) = (700, 701, 702);
+        let (explorer, drives, accounts, network, netagent, other) = (40, 41, 42, 43, 44, 9000);
+        // pkexec by who started it, and pkcheck.
+        let (by_accounts, by_explorer, by_other, pkcheck) = (900, 901, 902, 903);
+        let owner = |name: &str| match name {
+            "org.freedesktop.UDisks2" => Some(udisks),
+            "org.freedesktop.Accounts" => Some(accounts_daemon),
+            "org.freedesktop.NetworkManager" => Some(nm),
+            _ => None,
         };
-        assert_eq!(unlocker(unlock, udisks, drives, udisks), drives);
-        assert_eq!(
-            unlocker(unlock, other, drives, udisks),
-            None,
-            "a program that names another as the subject"
-        );
-        assert_eq!(
-            unlocker(unlock, udisks, other, udisks),
-            None,
-            "a program that is not reprise-drives asks UDisks2"
-        );
-        assert_eq!(unlocker(mount, udisks, drives, udisks), None);
-        assert_eq!(unlocker(unlock, None, drives, None), None);
-        assert_eq!(unlocker(unlock, udisks, None, udisks), None);
+        let root_parent = |pid| match pid {
+            _ if pid == by_accounts => Some(accounts),
+            _ if pid == by_explorer => Some(explorer),
+            _ if pid == by_other => Some(other),
+            _ => None,
+        };
+        let runs = |pid, program: &str| match program {
+            "reprise-explorer" => pid == explorer,
+            "reprise-drives" => pid == drives,
+            "reprise-accounts" => pid == accounts,
+            "reprise-network" => pid == network,
+            "reprise-netagent" => pid == netagent,
+            _ => false,
+        };
+        for (what, action, caller, subject, itself) in [
+            ("Explorer's unlock", UNLOCK, udisks, explorer, true),
+            ("the tray's unlock", UNLOCK, udisks, drives, true),
+            ("pkcheck naming Explorer", UNLOCK, pkcheck, explorer, false),
+            ("another program's unlock", UNLOCK, udisks, other, false),
+            ("Explorer's mount", MOUNT, udisks, explorer, true),
+            ("the tray's mount", MOUNT, udisks, drives, true),
+            ("an eject", EJECT, udisks, explorer, false),
+            (
+                "a new password",
+                SET_PASSWORD,
+                accounts_daemon,
+                accounts,
+                true,
+            ),
+            (
+                "UDisks2 for an account",
+                SET_PASSWORD,
+                udisks,
+                accounts,
+                false,
+            ),
+            (
+                "the tray's account",
+                SET_PASSWORD,
+                accounts_daemon,
+                drives,
+                false,
+            ),
+            ("Create", ADD, by_accounts, accounts, true),
+            (
+                "pkcheck naming User Accounts",
+                ADD,
+                pkcheck,
+                accounts,
+                false,
+            ),
+            ("another program's pkexec", ADD, by_other, accounts, false),
+            (
+                "a pkexec Explorer started",
+                ADD,
+                by_explorer,
+                explorer,
+                false,
+            ),
+            ("a network", SAVE, nm, network, true),
+            ("the network agent", SAVE, nm, netagent, false),
+        ] {
+            let got = asked_itself(
+                action,
+                Some(caller),
+                Some(subject),
+                owner,
+                root_parent,
+                runs,
+            );
+            assert_eq!(got, itself.then_some(subject), "{what}");
+        }
     }
 
     #[test]

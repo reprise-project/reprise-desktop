@@ -3494,7 +3494,7 @@ fn chromium_items_are_told_apart_by_program_and_other_ids_kept() {
 }
 
 #[test]
-fn launch_starts_only_for_the_installed_explorer() {
+fn a_start_and_the_password_boxs_program_are_told_only_to_the_installed_program() {
     let Some(bus) = reprisebus::testbus::bus() else {
         return;
     };
@@ -3512,14 +3512,17 @@ fn launch_starts_only_for_the_installed_explorer() {
         let caller = connect().method_timeout(CEILING).build().await.unwrap();
         let to = tray.unique_name().unwrap().to_string();
         let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
-        let body = start.wire();
-        let call = caller.call_method(Some(to.as_str()), path, iface, "Launch", &body);
-        call.await.map(drop).map_err(|e| e.to_string())
+        let to = Some(to.as_str());
+        let start = start.wire();
+        let launch = caller.call_method(to, path, iface, "Launch", &start);
+        let typed = caller.call_method(to, path, iface, "TypedPasswordInto", &(41u32,));
+        [launch.await, typed.await].map(|r| r.map(drop).map_err(|e| e.to_string()))
     });
+    let denied = |why| Err(format!("org.freedesktop.DBus.Error.AccessDenied: {why}"));
     assert_eq!(
         refused,
-        Err("org.freedesktop.DBus.Error.AccessDenied: not Explorer".to_string()),
-        "a host program other than Explorer is refused as one"
+        [denied("not Explorer"), denied("not the password agent")],
+        "a host program other than theirs"
     );
     assert!(received.try_recv().is_err(), "and starts nothing");
 }

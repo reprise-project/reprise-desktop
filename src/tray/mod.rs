@@ -229,6 +229,11 @@ pub enum TrayEvent {
         session: Option<i32>,
         reply: async_channel::Sender<reprisebus::tray::StartedWire>,
     },
+    /// `org.reprise.Tray.TypedPasswordInto` ([`crate::State::typed_password_into`]).
+    TypedPasswordInto {
+        pid: u32,
+        reply: async_channel::Sender<bool>,
+    },
     /// reprise-netagent's `call` on `reprise.View`, answered on `reply`
     /// ([`crate::State::keyring_call`]).
     KeyringGrant {
@@ -1267,6 +1272,10 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             state.start_asked(start, &lineage, session, move |started| {
                 let _ = reply.try_send(reprisebus::tray::started_wire(&started));
             });
+            false
+        }
+        TrayEvent::TypedPasswordInto { pid, reply } => {
+            let _ = reply.try_send(state.typed_password_into(pid));
             false
         }
         TrayEvent::KeyringGrant { call, reply } => {

@@ -9,7 +9,11 @@
 //! - The location prompt, a dialog of Reprise's own, is held back unopened (`dialogs.held`).
 //! - While one waits, all prompt windows share `layers.prompts` ([`State::stack_prompts`]).
 
-use crate::compositor::State;
+use smithay::reexports::wayland_server::Client;
+
+use crate::compositor::{ClientState, State};
+use crate::inputproto::InputSource;
+use crate::mapfocus::{JUST_TYPED, asks_passphrases, is_prompt};
 use crate::window::WindowId;
 
 impl State {
@@ -46,10 +50,50 @@ impl State {
     /// Whether `w` is the password box the unlock of passphrase box `p` waits for.
     fn answers_unlock(&self, w: WindowId, p: WindowId) -> bool {
         let asker = (self.win(w).and_then(|x| x.asked_by.as_ref()?.pid))
-            .filter(|_| (self.prompt_pid(w)).is_some_and(crate::mapfocus::names_unlocker))
-            .and_then(|pid| i32::try_from(pid).ok());
-        let unlocks = (self.prompt_pid(p)).filter(|&p| crate::mapfocus::asks_passphrases(p));
-        asker.is_some() && asker == unlocks
+            .filter(|_| (self.prompt_pid(w)).is_some_and(crate::mapfocus::names_unlocker));
+        asker.is_some_and(|pid| self.unlocks(p, pid))
+    }
+
+    /// Whether prompt `p` is a passphrase box of process `pid`.
+    fn unlocks(&self, p: WindowId, pid: u32) -> bool {
+        (self.prompt_pid(p)).is_some_and(|p| u32::try_from(p) == Ok(pid) && asks_passphrases(p))
+    }
+
+    /// A press or key goes to `to`. Only the person's own counts: a program's could pick its moment.
+    pub(crate) fn note_password_input(&mut self, to: Option<&Client>) {
+        let person = matches!(
+            self.inputproto.source,
+            InputSource::Physical | InputSource::Remote
+        );
+        let Some(to) = to.filter(|_| person) else {
+            return;
+        };
+        let pid = (to.get_data::<ClientState>()).and_then(|d| d.peer_pid());
+        let boxes = |pid| {
+            (self.windows.iter())
+                .filter(|x| x.asks && x.mapped)
+                .any(|x| {
+                    self.prompt_pid(x.id) == Some(pid) && (x.password || asks_passphrases(pid))
+                })
+        };
+        if pid.is_some_and(boxes) {
+            self.password_typed = Some((to.id(), std::time::Instant::now()));
+        } else if self.password_typed.as_ref().is_some_and(|(c, _)| *c != to.id())
+            // The next prompt up hears what is typed on after the password.
+            && !pid.is_some_and(is_prompt)
+        {
+            self.password_typed = None;
+        }
+    }
+
+    /// Whether a password box of process `pid` heard the person within [`JUST_TYPED`], and no other
+    /// program but a prompt since, or its passphrase box has the keyboard.
+    pub(crate) fn typed_password_into(&self, pid: u32) -> bool {
+        let typed = self.password_typed.as_ref().is_some_and(|(client, at)| {
+            let theirs = self.pid_of_client(client).map(u32::try_from);
+            theirs == Some(Ok(pid)) && at.elapsed() < JUST_TYPED
+        });
+        typed || self.front_prompt().is_some_and(|p| self.unlocks(p, pid))
     }
 
     /// Whether `w`, mapping, waits behind the prompt with the keyboard. The session end's box lets
@@ -976,6 +1020,67 @@ mod tests {
         assert_eq!(h.state.focused, Some(key_box.id), "asked again");
         let (_d, _) = prompt(&mut h, POLKIT);
         assert_eq!(h.state.focused, Some(key_box.id));
+    }
+
+    #[test]
+    fn a_password_box_is_typed_into_by_the_person_until_they_turn_to_another_program() {
+        let tap = |h: &mut Harness, source| {
+            for down in [true, false] {
+                h.from(source, |s| {
+                    s.handle_key((KEY_D + 8).into(), down, InputTime::now())
+                });
+            }
+        };
+        let plain = (KEY_BOX.0, crate::window::FIXED_DIALOG_TAG);
+        for (of, source, counts) in [
+            (KEY_BOX, InputSource::Physical, true),
+            (KEY_BOX, InputSource::Remote, true),
+            (KEY_BOX, InputSource::App, false),
+            (KEY_BOX, InputSource::Other, false),
+            ((TEST_DRIVES_PID, ""), InputSource::Other, true),
+            (plain, InputSource::Physical, false),
+            ((OTHER_APP, KEY_BOX.1), InputSource::Physical, false),
+        ] {
+            let mut h = desk();
+            let (_c, ..) = typed_into(&mut h, of);
+            tap(&mut h, source);
+            let typed = h.state.typed_password_into(of.0 as u32);
+            assert_eq!(typed, counts, "{of:?} from {source:?}");
+        }
+
+        let mut h = desk();
+        let (mut c, _, key_box) = typed_into(&mut h, KEY_BOX);
+        let (_other, elsewhere) = app(&mut h);
+        let typed = |h: &Harness| h.state.typed_password_into(KEY_BOX.0 as u32);
+        assert!(!typed(&h), "opening is no input");
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        h.click_into(&mut c, key_box);
+        h.state.set_tag(key_box.id, crate::window::FIXED_DIALOG_TAG);
+        h.dispatch();
+        h.click_into(&mut a, one);
+        assert!(typed(&h), "the prompt that comes up hears the person too");
+        assert!(!h.state.typed_password_into(TEST_PROMPT_PID as u32));
+        let noted = h.state.password_typed.clone();
+        h.state.password_typed =
+            (noted.clone()).map(|(c, at)| (c, at - crate::mapfocus::JUST_TYPED));
+        assert!(!typed(&h), "a while ago");
+        h.state.password_typed = noted;
+        h.state.focus_window(elsewhere.id);
+        tap(&mut h, InputSource::Physical);
+        assert!(!typed(&h), "turned to another program");
+
+        for of in [KEY_BOX, (TEST_DRIVES_PID, "")] {
+            let mut h = desk();
+            let (mut c, main, sent) = typed_into(&mut h, of);
+            tap(&mut h, InputSource::Physical);
+            let typed = |h: &Harness| h.state.typed_password_into(of.0 as u32);
+            close(&mut h, &mut c, sent);
+            close(&mut h, &mut c, main);
+            assert!(typed(&h), "{of:?}: its box closed");
+            c.hang_up();
+            h.dispatch();
+            assert!(!typed(&h), "{of:?}: the program ended");
+        }
     }
 
     #[test]

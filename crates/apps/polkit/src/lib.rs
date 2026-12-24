@@ -23,6 +23,7 @@ mod taskmgr;
 
 use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 use repriseapp::keys::{form_clipboard, form_holds_back, form_input};
 use repriseapp::oneshot;
@@ -48,6 +49,8 @@ const RUNAS_NEXT: WinId = WinId::named("runas-next");
 const KEY_ICON: &str = "polkit-gnome-authorization";
 const USER_ICON: &str = "system-users";
 const ATTEMPTS: u8 = 3;
+/// How long after an approved request the next one of its program goes on from the same password.
+const NEXT_REQUEST: Duration = Duration::from_secs(10);
 
 fn request_icons(ctx: &mut Ctx) -> (Option<Canvas>, Option<Canvas>) {
     let user = reprisekit::controls::combo::row_icon_px(ctx.forms().text);
@@ -80,8 +83,6 @@ struct Active {
     held: Option<String>,
     /// This conversation reported an error, which says why it may end unreachable.
     explained: bool,
-    /// Whether the box has the keyboard.
-    focused: bool,
 }
 
 impl Active {
@@ -99,16 +100,13 @@ impl Active {
             failure_shown: false,
             held: None,
             explained: false,
-            focused: false,
         }
     }
 
-    /// Whether nobody is answering the box: it has no keyboard, text or attempt.
+    /// Whether nobody began to answer. The keyboard is no sign of it: a box that waited gets it as
+    /// another program's box sends its password, just before the request that password leads to.
     fn untouched(&self) -> bool {
-        !self.focused
-            && self.attempts == 0
-            && !self.dialog.busy()
-            && self.dialog.password().is_empty()
+        self.attempts == 0 && !self.dialog.busy() && self.dialog.password().is_empty()
     }
 
     /// Hang up on any conversation in flight and start one for the user the dialog
@@ -158,6 +156,8 @@ struct PolkitApp {
     ended: bool,
     /// Whether the box is [`RUNAS_NEXT`]'s.
     turn: bool,
+    /// The process whose password the last approved request went on from, and when.
+    approved: Option<(u32, Instant)>,
 }
 
 impl PolkitApp {
@@ -167,18 +167,14 @@ impl PolkitApp {
 
     fn handle(&mut self, m: Msg) {
         match m {
-            Msg::Begin(r) if r.unlocker.is_some() => {
-                // The passphrase box in front stays busy until this is answered, so it waits for no
-                // other program's box.
-                let behind = |a: &Active| a.request.unlocker.is_none() && a.untouched();
-                if self.active.as_ref().is_some_and(behind)
-                    && let Some(waiting) = self.close()
-                {
-                    self.queue.push_front(waiting);
+            Msg::Begin(mut r) => {
+                if let Some(asked) = &mut r.asked {
+                    let approved =
+                        |(pid, at): (u32, Instant)| pid == asked.pid && at.elapsed() < NEXT_REQUEST;
+                    asked.typed |= self.approved.is_some_and(approved);
                 }
-                self.queue.push_front(r);
+                self.enqueue(r);
             }
-            Msg::Begin(r) => self.queue.push_back(r),
             Msg::Cancel(cookie) => {
                 if self
                     .active
@@ -199,6 +195,25 @@ impl PolkitApp {
                 }
             }
         }
+    }
+
+    /// One that goes on from a password box comes after those from the same box, before all others.
+    fn enqueue(&mut self, r: Request) {
+        let follows = r.follows();
+        if follows.is_none() {
+            self.queue.push_back(r);
+            return;
+        }
+        let at = (self.queue.iter())
+            .take_while(|q| q.follows() == follows)
+            .count();
+        let waits = |a: &Active| a.request.follows() != follows && a.untouched();
+        if self.active.as_ref().is_some_and(waits)
+            && let Some(waiting) = self.close()
+        {
+            self.queue.insert(at, waiting);
+        }
+        self.queue.insert(at, r);
     }
 
     fn open_next(
@@ -226,6 +241,9 @@ impl PolkitApp {
         // Its session hung up before polkitd hears of the end: until then a late finger could still
         // answer it.
         if let Some(r) = self.close() {
+            if let (Outcome::Success, Some(pid)) = (out, r.follows()) {
+                self.approved = Some((pid, Instant::now()));
+            }
             let _ = r.done.send_blocking(out);
         }
     }
@@ -392,9 +410,6 @@ impl PolkitApp {
     fn dialog_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         if matches!(ev, Event::Resized) {
             self.follow_text(ctx);
-        }
-        if let (Event::Focus(has), Some(a)) = (&ev, &mut self.active) {
-            a.focused = *has;
         }
         let out = {
             let Some(a) = self.active.as_mut() else {
@@ -571,7 +586,8 @@ impl repriseapp::Extended for PolkitApp {
 
     fn asked_by(&self, win: WinId) -> Option<Asker> {
         let a = self.active.as_ref().filter(|_| win == self.runas())?;
-        a.request.unlocker.map(Asker::process)
+        let asked = a.request.asked.filter(|a| a.unlock)?;
+        Some(Asker::process(asked.pid))
     }
 
     fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
@@ -690,7 +706,7 @@ mod tests {
                 purpose: agent::Purpose::Admin,
                 users: vec!["root".into()],
                 selected: 0,
-                unlocker: None,
+                asked: None,
                 done,
             },
             rx,
@@ -1658,6 +1674,23 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_still_out_when_a_following_request_takes_the_place_never_reaches_it() {
+        let mut s = Seat::new();
+        s.key('v' as u32, true);
+        "hunter2".chars().for_each(|c| s.typed(c));
+        s.app.handle(Msg::Begin(following("unlock", 41)));
+        s.send_to(repriseapp::MAIN, Event::Wake);
+        let a = s.app.active.as_mut().unwrap();
+        assert_eq!(a.request.cookie, "unlock");
+        // Past its wait, which would refuse them too.
+        let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+        a.dialog.form.consent_focused(armed);
+        s.answer("pasted");
+        let a = s.app.active.as_ref().unwrap();
+        assert_eq!(a.dialog.form.edit_text("password"), "");
+    }
+
+    #[test]
     fn typing_meant_for_another_window_never_lands_in_a_box_that_just_took_the_keyboard() {
         let mut s = Seat::new();
         s.send(Event::Focus(true));
@@ -1719,11 +1752,10 @@ mod tests {
     #[test]
     fn each_request_gets_a_window_of_its_own_that_names_its_asker() {
         let mut app = PolkitApp::default();
-        let (mut a, _a) = request("a");
-        a.unlocker = Some(41);
-        let (b, _b) = request("b");
-        app.handle(Msg::Begin(a));
-        app.handle(Msg::Begin(b));
+        let mut unlock = following("unlock", 41);
+        unlock.asked.as_mut().unwrap().unlock = true;
+        app.handle(Msg::Begin(unlock));
+        app.handle(Msg::Begin(following("mount", 41)));
         open(&mut app);
         let first = app.children()[0].id;
         assert_eq!(app.asked_by(first), Some(Asker::process(41)));
@@ -1731,39 +1763,75 @@ mod tests {
         open(&mut app);
         let second = app.children()[0].id;
         assert_ne!(first, second);
-        assert_eq!((app.asked_by(first), app.asked_by(second)), (None, None));
+        let askers = (app.asked_by(first), app.asked_by(second));
+        assert_eq!(askers, (None, None), "a mount opens over no passphrase box");
+    }
+
+    /// Request `cookie`, which goes on from a password box of process `pid`.
+    fn following(cookie: &str, pid: u32) -> Request {
+        let mut r = request(cookie).0;
+        r.asked = Some(agent::Asked {
+            pid,
+            typed: true,
+            unlock: false,
+        });
+        r
     }
 
     #[test]
-    fn an_unlocks_request_opens_before_a_box_nobody_is_answering() {
-        let cookie = |app: &PolkitApp| app.active.as_ref().map(|a| a.request.cookie.clone());
-        let unlock = || {
-            let (mut r, rx) = request("unlock");
-            r.unlocker = Some(41);
-            (r, rx)
+    fn the_next_request_of_a_program_whose_last_was_approved_goes_on_from_the_same_password() {
+        let long_ago = |app: &mut PolkitApp| {
+            app.approved = app.approved.map(|(p, at)| (p, at - NEXT_REQUEST));
         };
+        type Meanwhile = fn(&mut PolkitApp);
+        let cases: [(&str, Outcome, u32, Meanwhile, &str); 4] = [
+            ("at once", Outcome::Success, 41, |_| {}, "expire"),
+            ("another program's", Outcome::Success, 42, |_| {}, "a"),
+            ("not approved", Outcome::Cancelled, 41, |_| {}, "a"),
+            ("long after", Outcome::Success, 41, long_ago, "a"),
+        ];
+        for (what, out, pid, meanwhile, first) in cases {
+            let mut app = PolkitApp::default();
+            app.handle(Msg::Begin(request("a").0));
+            app.handle(Msg::Begin(following("password", 41)));
+            open(&mut app);
+            app.finish(out);
+            open(&mut app);
+            meanwhile(&mut app);
+            let mut next = following("expire", pid);
+            next.asked.as_mut().unwrap().typed = false;
+            app.handle(Msg::Begin(next));
+            open(&mut app);
+            let a = app.active.as_ref().expect("a box is open");
+            assert_eq!(a.request.cookie, first, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_request_that_follows_a_password_box_opens_before_one_nobody_is_answering() {
         let mut app = PolkitApp::default();
         let (a, a_rx) = request("a");
-        let (b, _b) = request("b");
         app.handle(Msg::Begin(a));
-        app.handle(Msg::Begin(b));
+        app.handle(Msg::Begin(request("b").0));
         open(&mut app);
+        app.event(app.runas(), Event::Focus(true), &mut test_ctx());
         let waiting = app.runas();
-        let (r, _r) = unlock();
-        app.handle(Msg::Begin(r));
+        app.handle(Msg::Begin(following("unlock", 41)));
+        app.handle(Msg::Begin(following("again", 41)));
         open(&mut app);
-        assert_eq!(cookie(&app).as_deref(), Some("unlock"));
         assert_ne!(app.runas(), waiting, "in a window of its own");
         assert!(a_rx.is_empty(), "the other request goes on");
-        app.finish(Outcome::Success);
-        open(&mut app);
-        assert_eq!(cookie(&app).as_deref(), Some("a"), "ahead of the later one");
+        app.handle(Msg::Begin(following("third", 41)));
+        app.handle(Msg::Begin(following("create", 42)));
+        for next in ["create", "unlock", "again", "third", "a", "b"] {
+            open(&mut app);
+            let a = app.active.as_ref().expect("a box is open");
+            assert_eq!(a.request.cookie, next);
+            app.finish(Outcome::Success);
+        }
 
         type Touch = fn(&mut PolkitApp);
-        let touches: [(&str, Touch); 3] = [
-            ("the keyboard", |app| {
-                app.event(app.runas(), Event::Focus(true), &mut test_ctx());
-            }),
+        let touches: [(&str, Touch); 2] = [
             ("an attempt", |app| {
                 app.report(Report::Done(Verdict::Failed));
             }),
@@ -1777,17 +1845,16 @@ mod tests {
         ];
         for (what, touch) in touches {
             let mut app = PolkitApp::default();
-            let (a, _a) = request("a");
-            app.handle(Msg::Begin(a));
+            app.handle(Msg::Begin(request("a").0));
             open(&mut app);
             touch(&mut app);
-            let (r, _r) = unlock();
-            app.handle(Msg::Begin(r));
-            open(&mut app);
-            assert_eq!(cookie(&app).as_deref(), Some("a"), "{what} keeps it");
-            app.finish(Outcome::Cancelled);
-            open(&mut app);
-            assert_eq!(cookie(&app).as_deref(), Some("unlock"), "{what}");
+            app.handle(Msg::Begin(following("unlock", 41)));
+            for next in ["a", "unlock"] {
+                open(&mut app);
+                let a = app.active.as_ref().expect("a box is open");
+                assert_eq!(a.request.cookie, next, "{what}");
+                app.finish(Outcome::Cancelled);
+            }
         }
     }
 
