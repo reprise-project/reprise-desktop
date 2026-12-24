@@ -71,6 +71,17 @@ impl Sequence {
         }
     }
 
+    /// The press `sym` with Ctrl, Alt or Super held, which no compose state is fed: a shortcut
+    /// drops the sequence begun, but in a password field (`secret`) one waits on. True when the
+    /// host resets its compose state with it.
+    pub fn chord(&mut self, sym: u32, secret: bool) -> bool {
+        let ends = !secret && !is_modifier(sym);
+        if ends {
+            self.end();
+        }
+        ends
+    }
+
     /// Forget a sequence begun; the host resets its compose state with it.
     pub fn end(&mut self) {
         self.0.zeroize();
@@ -94,6 +105,12 @@ const DEAD_KEYS: std::ops::RangeInclusive<u32> = 0xfe50..=0xfe93;
 /// Whether keysym `sym` is a dead key or the Compose key.
 pub fn begins(sym: u32) -> bool {
     sym == MULTI_KEY || DEAD_KEYS.contains(&sym)
+}
+
+/// The keysyms libxkbcommon's compose state ignores: Shift_L to Hyper_R, the ISO level and group
+/// shifts and locks, Mode_switch and Num_Lock.
+fn is_modifier(sym: u32) -> bool {
+    matches!(sym, 0xffe1..=0xffee | 0xfe01..=0xfe0f | 0xff7e | 0xff7f)
 }
 
 /// Whether keysym `sym` is part of what a field's text is made of, which a password field's host
@@ -152,6 +169,30 @@ mod tests {
             let press = s.press(0x74, &mut |_| fed.next().expect("fed again once"));
             assert_eq!((press.text.as_str(), press.took), (accents, false));
             assert!(s.0.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_shortcut_drops_the_sequence_and_a_modifier_or_a_password_field_keeps_it() {
+        let waiting = || {
+            let mut s = Sequence::default();
+            assert!(s.press(DEAD_ACUTE, &mut |_| Fed::Waiting).took);
+            s
+        };
+        let a = 0x61;
+        for sym in [a, DEAD_ACUTE, keysym::LEFT, keysym::BACKSPACE, 0xfe20] {
+            let mut s = waiting();
+            assert!(s.chord(sym, false), "{sym:x}");
+            assert!(s.0.is_empty(), "{sym:x}");
+            let mut s = waiting();
+            assert!(!s.chord(sym, true), "{sym:x} in a password field");
+            assert_eq!(*s.0, [DEAD_ACUTE], "{sym:x} in a password field");
+        }
+        // Shift_L, Caps_Lock, Super_L, AltGr, a layout switch, Num_Lock.
+        for sym in [0xffe1, 0xffe5, 0xffeb, 0xfe03, 0xfe08, 0xff7f] {
+            let mut s = waiting();
+            assert!(!s.chord(sym, false), "{sym:x}");
+            assert_eq!(*s.0, [DEAD_ACUTE], "{sym:x}");
         }
     }
 

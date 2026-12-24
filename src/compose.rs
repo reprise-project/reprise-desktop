@@ -53,10 +53,18 @@ impl Compose {
         }
     }
 
-    /// The press `sym`, with no Ctrl, Alt or Super held: a chord neither begins nor ends a sequence.
+    /// The press `sym`, with no Ctrl, Alt or Super held: a chord begins no sequence.
     pub fn press(&mut self, sym: u32) -> Press {
         let state = &mut self.state;
         self.sequence.press(sym, &mut |sym| feed(state, sym))
+    }
+
+    /// [`Sequence::chord`]. The login and lock screens never call it: a password typed there comes
+    /// out the same whatever chord is pressed in between.
+    pub fn chord(&mut self, sym: u32, secret: bool) {
+        if self.sequence.chord(sym, secret) {
+            self.state.reset();
+        }
     }
 
     /// The keyboard turned to another field.
@@ -161,6 +169,21 @@ mod tests {
         ));
         let got = pressed(&mut c, &[KEY_dead_acute, KEY_e, KEY_dead_acute, KEY_t]);
         assert_eq!(got, ("´".into(), vec![KEY_t]));
+    }
+
+    #[test]
+    fn a_chord_drops_an_accent_or_a_compose_sequence_but_not_in_a_password_field() {
+        use keys::*;
+        let table = table_of("<dead_acute> <e> : \"é\"\n<Multi_key> <apostrophe> <e> : \"é\"\n");
+        for begun in [&[KEY_dead_acute][..], &[KEY_Multi_key, KEY_apostrophe]] {
+            for (secret, after) in [(false, ("", vec![KEY_e])), (true, ("é", vec![]))] {
+                let mut c = Compose::over(&table);
+                pressed(&mut c, begun);
+                c.chord(KEY_a, secret);
+                let (text, through) = pressed(&mut c, &[KEY_e]);
+                assert_eq!((text.as_str(), through), after, "{begun:x?} {secret}");
+            }
+        }
     }
 
     #[test]

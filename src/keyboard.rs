@@ -354,6 +354,9 @@ impl State {
             }
         }
 
+        if pressed && !matches!(routed.route, KeyRoute::Lock | KeyRoute::Greeter) {
+            self.compose_chord(code);
+        }
         // The seat follows every key; only the client's route reaches the
         // focused client. A release goes where its press went. Under the
         // lock, `lockview::key` decides each key: a locker's own surface
@@ -1678,17 +1681,115 @@ mod tests {
         });
     }
 
-    #[test]
-    fn a_dead_key_composes_in_the_run_box_and_loses_no_key() {
-        const DEAD_CIRCUMFLEX: u32 = 41;
-        const KEY_E: u32 = 18;
-        const KEY_T: u32 = 20;
+    const DEAD_CIRCUMFLEX: u32 = 41;
+    const KEY_E: u32 = 18;
+    const KEY_T: u32 = 20;
+    const KEY_X: u32 = 45;
+    const KEY_LEFTCTRL: u32 = 29;
+    const KEY_LEFTALT: u32 = 56;
+
+    /// The German desktop with the Run box open, where a dead ^ then e is "ê".
+    fn german_run_box() -> crate::harness::Harness {
         let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         h.state.compose = Some(crate::compose::table_of("<dead_circumflex> <e> : \"ê\"\n"));
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        h
+    }
+
+    #[test]
+    fn a_shortcut_drops_a_waiting_accent_in_the_run_box() {
+        for held in [KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA] {
+            let mut h = german_run_box();
+            tap(&mut h, DEAD_CIRCUMFLEX);
+            h.key(held, true);
+            tap(&mut h, KEY_X);
+            tap(&mut h, DEAD_CIRCUMFLEX);
+            h.key(held, false);
+            tap(&mut h, KEY_E);
+            assert_eq!(run_box_text(&h.state), "e", "after {held} with a key");
+        }
+        let mut h = german_run_box();
+        tap(&mut h, KEY_T);
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        h.key(KEY_LEFTCTRL, true);
+        tap(&mut h, KEY_A);
+        h.key(KEY_LEFTCTRL, false);
+        tap(&mut h, KEY_E);
+        assert_eq!(run_box_text(&h.state), "e", "Ctrl+A picked the t");
+    }
+
+    #[test]
+    fn a_shortcut_that_reprise_keeps_drops_a_waiting_accent_too() {
+        let mut h = german_run_box();
+        h.state.config.keybinds.push(crate::config::Keybind {
+            mods: keys::MOD_LOGO,
+            trigger: crate::config::Trigger::Key(keys::KEY_x),
+            action: Action::DoNotDisturb,
+        });
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        h.key(KEY_LEFTMETA, true);
+        tap(&mut h, KEY_X);
+        h.key(KEY_LEFTMETA, false);
+        assert!(h.state.notify.log.dnd, "Reprise took the shortcut");
+        tap(&mut h, KEY_E);
+        assert_eq!(run_box_text(&h.state), "e");
+    }
+
+    #[test]
+    fn a_modifier_with_no_key_leaves_an_accent_waiting_in_the_run_box() {
+        const KEY_LEFTSHIFT: u32 = 42;
+        const KEY_RIGHTALT: u32 = 100;
+        const KEY_CAPSLOCK: u32 = 58;
+        let mut h = german_run_box();
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        for modifier in [
+            KEY_LEFTCTRL,
+            KEY_LEFTALT,
+            KEY_LEFTSHIFT,
+            KEY_RIGHTALT,
+            KEY_CAPSLOCK,
+            KEY_CAPSLOCK,
+        ] {
+            tap(&mut h, modifier);
+        }
+        h.key(KEY_LEFTCTRL, true);
+        tap(&mut h, KEY_LEFTSHIFT);
+        h.key(KEY_LEFTCTRL, false);
+        tap(&mut h, KEY_E);
+        assert_eq!(run_box_text(&h.state), "ê");
+    }
+
+    #[test]
+    fn arrows_escape_and_a_click_treat_a_waiting_accent_in_the_run_box_each_their_way() {
+        const KEY_ESC: u32 = 1;
+        let mut h = german_run_box();
+        for key in [DEAD_CIRCUMFLEX, KEY_LEFT, KEY_E] {
+            tap(&mut h, key);
+        }
+        assert_eq!(run_box_text(&h.state), "e^", "Left goes past the accent");
+        let mut h = german_run_box();
+        for key in [DEAD_CIRCUMFLEX, KEY_ESC, KEY_E] {
+            tap(&mut h, key);
+        }
+        assert_eq!(run_box_text(&h.state), "e", "Escape ends the accent alone");
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        let drawn = h.state.ime.drawn.clone().expect("the Run field");
+        let (x, y) = drawn.origin;
+        let field = drawn.spot.field;
+        h.click(
+            f64::from(x + field.x + 3),
+            f64::from(y + field.y + field.height / 2),
+        );
+        tap(&mut h, KEY_E);
+        assert_eq!(run_box_text(&h.state), "êe", "a click moves the caret");
+    }
+
+    #[test]
+    fn a_dead_key_composes_in_the_run_box_and_loses_no_key() {
+        let mut h = german_run_box();
         for (keys, text) in [
             (&[DEAD_CIRCUMFLEX, KEY_E][..], "ê"),
             (&[DEAD_CIRCUMFLEX, KEY_T], "ê^t"),

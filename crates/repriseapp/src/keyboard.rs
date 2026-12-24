@@ -3,9 +3,9 @@
 //! `~/.XCompose` and a home folder on a dead mount would hang the loop; keys type uncomposed
 //! until it is there.
 
-use crate::{Host, MAIN};
+use crate::{Host, MAIN, WinId};
 use reprisekit::compose::{Fed, Press, Sequence};
-use reprisekit::textedit::EditKey;
+use reprisekit::textedit::{EditKey, TextSpot};
 use smithay_client_toolkit::{
     dispatch2::Dispatch2,
     reexports::calloop::{
@@ -200,9 +200,9 @@ impl Xkb {
         mods
     }
 
-    /// The press of wl_keyboard key `code` through the compose sequence. A chord neither begins
-    /// nor ends one.
-    fn compose(&mut self, code: u32) -> Press {
+    /// The press of wl_keyboard key `code` through the compose sequence of the focused field,
+    /// `secret` when that takes a password. A chord begins none ([`Sequence::chord`]).
+    fn compose(&mut self, code: u32, secret: bool) -> Press {
         let Some(state) = self.compile() else {
             return Press::default();
         };
@@ -211,12 +211,16 @@ impl Xkb {
             .iter()
             .any(|m| state.mod_name_is_active(m, xkb::STATE_MODS_EFFECTIVE));
         self.compose.start();
-        match self.compose.state() {
-            Some(c) if !chord => {
-                (self.sequence).press(sym.raw(), &mut |sym| feed(c, Keysym::new(sym)))
+        let Some(c) = self.compose.state() else {
+            return Press::default();
+        };
+        if chord {
+            if self.sequence.chord(sym.raw(), secret) {
+                c.reset();
             }
-            _ => Press::default(),
+            return Press::default();
         }
+        (self.sequence).press(sym.raw(), &mut |sym| feed(c, Keysym::new(sym)))
     }
 
     /// The keyboard or the caret went to another field: a sequence begun in the last one ends.
@@ -289,6 +293,17 @@ fn compose_table() -> Option<xkb::compose::State> {
         &table,
         xkb::compose::STATE_NO_FLAGS,
     ))
+}
+
+/// Whether the caret of window `focus` is in a password field, by the `spots` the windows drew last.
+fn types_a_password<'a>(
+    focus: Option<WinId>,
+    mut spots: impl Iterator<Item = (WinId, Option<&'a TextSpot>)>,
+) -> bool {
+    focus
+        .and_then(|f| spots.find(|(id, _)| *id == f))
+        .and_then(|(_, spot)| spot)
+        .is_some_and(|s| s.secret)
 }
 
 impl Host {
@@ -383,7 +398,11 @@ impl Dispatch2<wl_keyboard::WlKeyboard, Host> for KeyboardData {
                 state: WEnum::Value(state),
             } => {
                 let mut press = match state {
-                    KeyState::Pressed => host.xkb.compose(key),
+                    KeyState::Pressed => {
+                        let spots = host.slots.iter().map(|s| (s.id, s.spot.as_ref()));
+                        let secret = types_a_password(host.focus, spots);
+                        host.xkb.compose(key, secret)
+                    }
                     _ => Press::default(),
                 };
                 let Some(mut event) = host.xkb.key(time, key, state == KeyState::Pressed) else {
@@ -483,7 +502,7 @@ mod tests {
             matches!(xkb.compose, Compose::Unloaded),
             "a release types nothing: no compose table"
         );
-        xkb.compose(30);
+        xkb.compose(30, false);
         let down = xkb.key(2, 30, true).expect("a keymap");
         assert_eq!(down.utf8.as_deref(), Some("a"));
         assert!(!matches!(xkb.compose, Compose::Unloaded));
@@ -600,7 +619,7 @@ mod tests {
 
     /// What the press of `code` composes, and whether the sequence took the key.
     fn composed(xkb: &mut Xkb, code: u32) -> (String, bool) {
-        let press = xkb.compose(code);
+        let press = xkb.compose(code, false);
         (press.text.to_string(), press.took)
     }
 
@@ -620,11 +639,73 @@ mod tests {
         assert_eq!(composed(&mut xkb, T), ("´".into(), false));
         let t = xkb.key(1, T, true).expect("a keymap");
         assert_eq!(t.utf8.as_deref(), Some("t"));
+    }
+
+    /// Ctrl, Alt and Super as real modifiers.
+    const CHORDS: [u32; 3] = [1 << 2, 1 << 3, 1 << 6];
+
+    #[test]
+    fn a_shortcut_drops_a_waiting_accent_and_the_next_letter_is_plain() {
+        let mut xkb = german("<dead_acute> <e> : \"é\" eacute\n");
+        for held in CHORDS {
+            composed(&mut xkb, DEAD_ACUTE);
+            xkb.modifiers(held, 0, 0, 0);
+            for key in [T, DEAD_ACUTE] {
+                assert_eq!(composed(&mut xkb, key), (String::new(), false), "{held:x}");
+            }
+            xkb.modifiers(0, 0, 0, 0);
+            assert_eq!(composed(&mut xkb, E), (String::new(), false), "{held:x}");
+        }
+    }
+
+    #[test]
+    fn a_modifier_with_no_key_leaves_an_accent_waiting() {
+        const ALTGR: u32 = 100;
+        let mut xkb = german("<dead_acute> <e> : \"é\" eacute\n");
+        for held in CHORDS {
+            composed(&mut xkb, DEAD_ACUTE);
+            xkb.modifiers(held, 0, 0, 0);
+            for modifier in [42, 58, 29, 56, 125, ALTGR] {
+                assert_eq!(composed(&mut xkb, modifier), (String::new(), false));
+            }
+            xkb.modifiers(0, 0, 0, 0);
+            assert_eq!(composed(&mut xkb, E), ("é".into(), true), "{held:x}");
+        }
+    }
+
+    #[test]
+    fn a_shortcut_in_a_password_field_leaves_the_accent_waiting() {
+        let mut xkb = german("<dead_acute> <e> : \"é\" eacute\n");
+        for held in CHORDS {
+            xkb.compose(DEAD_ACUTE, true);
+            xkb.modifiers(held, 0, 0, 0);
+            assert!(!xkb.compose(T, true).took);
+            xkb.modifiers(0, 0, 0, 0);
+            assert_eq!(*xkb.compose(E, true).text, "é", "{held:x}");
+        }
+    }
+
+    #[test]
+    fn the_focused_window_says_whether_a_password_is_typed() {
+        use reprisekit::{raster::Rect, textedit::TextEdit};
+        let other = WinId::named("other");
+        let at = Rect::new(0, 0, 80, 20);
+        let plain = TextEdit::new("", false).spot(at, at);
+        let password = TextEdit::secret().spot(at, at);
+        let spots = [(MAIN, Some(&password)), (other, Some(&plain))];
+        assert!(types_a_password(Some(MAIN), spots.into_iter()));
+        assert!(!types_a_password(Some(other), spots.into_iter()));
+        assert!(!types_a_password(None, spots.into_iter()));
+        assert!(!types_a_password(Some(MAIN), [(MAIN, None)].into_iter()));
+    }
+
+    #[test]
+    fn an_altgr_letter_types_after_a_waiting_accent() {
+        const Q: u32 = 16;
+        let mut xkb = german("<dead_acute> <e> : \"é\" eacute\n");
         composed(&mut xkb, DEAD_ACUTE);
-        xkb.modifiers(1 << 2, 0, 0, 0);
-        assert_eq!(composed(&mut xkb, T), (String::new(), false), "Ctrl+T");
-        xkb.modifiers(0, 0, 0, 0);
-        assert_eq!(composed(&mut xkb, E), ("é".into(), true), "still waiting");
+        xkb.modifiers(1 << 7, 0, 0, 0);
+        assert_eq!(composed(&mut xkb, Q), ("´".into(), false), "AltGr+Q");
     }
 
     #[test]
