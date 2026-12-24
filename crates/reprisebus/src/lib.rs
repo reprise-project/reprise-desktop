@@ -48,6 +48,7 @@ pub mod permissions;
 pub mod pidfd;
 pub mod polkit;
 pub mod portal;
+mod presses;
 pub mod remote;
 pub mod rfkill;
 pub mod searchprovider;

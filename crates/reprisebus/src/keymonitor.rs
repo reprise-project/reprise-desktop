@@ -1,32 +1,20 @@
 //! `org.freedesktop.a11y.KeyboardMonitor` on the session bus: a screen reader hears every key the
 //! seat types, whatever program has the keyboard, and keeps its own commands from that program.
+//! docs/security.md "Screen reader keys" says who is served and which keys stay private.
 //!
-//! The rule, as the interface's description sets it:
-//! - A client that calls `WatchKeyboard` is told every key (`KeyEvent`, sent to it alone); one
-//!   that calls `GrabKeyboard` is told every key and no program gets any.
-//! - `SetKeyGrabs(modifiers, keystrokes)` replaces the client's grabs. A key is grabbed when its
-//!   keysym is a grabbed modifier, while a grabbed modifier is held, or when its keysym and the
-//!   modifier mask before it equal a keystroke. A grabbed press keeps its release grabbed, by
-//!   keycode. A client is told every key grabbed for it.
-//! - A grabbed modifier is one of [`READER_KEYS`]; others asked for are ignored, so no grab holds
-//!   Shift, Control, Alt or Super back from the keyboard's state.
+//! - A grabbed press keeps its release grabbed, by keycode, whatever is held by then.
 //! - A grabbed modifier pressed alone is kept from the keyboard's state as well ([`Verdict::Tapped`]):
 //!   Caps Lock as the reader's key toggles nothing. Pressed again within the repeat delay after
 //!   its release, it is a plain key, release included.
-//! - Only the connection owning [`TRUSTED`] is served, and only from outside a sandbox
-//!   ([`HostOnly`]); others get AccessDenied. A client's watch and grabs end when it gives up that
-//!   name, leaves the bus, or the monitor loses [`NAME`].
-//! - A key the compositor keeps private ([`Grabs::withheld`]) is told to no one, and neither is
-//!   its release, even once the keys are no longer private.
-//!
-//! The compositor asks [`KeyMonitor::key`] on its input path: a short lock on the table and a
-//! report queued for a thread of its own, dropped when [`QUEUE`] reports wait already.
+//! - The compositor asks [`KeyMonitor::key`] on its input path, which never waits on the bus.
 
 use crate::mutex::lock;
 use crate::peer::HostOnly;
+use crate::presses::Presses;
 use futures_util::StreamExt;
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use zbus::message::Header;
 use zbus::{Connection, MatchRule, MessageStream};
@@ -40,7 +28,7 @@ pub const TRUSTED: &str = "org.gnome.Orca.KeyboardMonitor";
 /// The keys a reader may take as its own modifier: Insert, KP_Insert and Caps_Lock.
 pub const READER_KEYS: [u32; 3] = [0xff63, 0xff9e, 0xffe5];
 
-/// A slow bus loses keys past this rather than holding them.
+/// A slow bus loses presses past this rather than holding them.
 pub const QUEUE: usize = 256;
 const MAX_MODIFIERS: usize = 16;
 /// Orca sets four masks of a few hundred commands.
@@ -82,6 +70,7 @@ struct Client {
     grab_all: bool,
     modifiers: Vec<u32>,
     keystrokes: Vec<(u32, u32)>,
+    presses: Presses,
 }
 
 /// By keycode: the last key and its time, whether it was a tap's release soon after its press, and
@@ -254,7 +243,9 @@ pub struct Report {
 #[derive(Clone)]
 pub struct KeyMonitor {
     grabs: Arc<Mutex<Grabs>>,
-    reports: SyncSender<Report>,
+    reports: Sender<Report>,
+    /// The reports sent and not yet taken by their thread.
+    waiting: Arc<AtomicUsize>,
 }
 
 impl KeyMonitor {
@@ -266,6 +257,10 @@ impl KeyMonitor {
     fn judging(address: Option<String>, host_only: HostOnly) -> KeyMonitor {
         let (monitor, reports) = KeyMonitor::unserved();
         let grabs = monitor.grabs.clone();
+        let waiting = monitor.waiting.clone();
+        let reports = reports.into_iter().inspect(move |_| {
+            waiting.fetch_sub(1, Ordering::Relaxed);
+        });
         let run = move || {
             serve(address.as_deref(), &grabs, reports, host_only);
             lock(&grabs).clear();
@@ -281,10 +276,11 @@ impl KeyMonitor {
 
     /// A monitor with no bus, and what it would send.
     fn unserved() -> (KeyMonitor, Receiver<Report>) {
-        let (tx, rx) = sync_channel(QUEUE);
+        let (tx, rx) = channel();
         let monitor = KeyMonitor {
             grabs: Arc::new(Mutex::new(Grabs::default())),
             reports: tx,
+            waiting: Default::default(),
         };
         (monitor, rx)
     }
@@ -307,18 +303,19 @@ impl KeyMonitor {
     /// Never waits. With the reports thread gone no client would hear a grabbed key, so every grab
     /// ends.
     pub fn key(&self, k: Key, repeat_delay: u32) -> Verdict {
-        let (verdict, tell) = lock(&self.grabs).key(&k, repeat_delay);
+        let mut grabs = lock(&self.grabs);
+        let (verdict, tell) = grabs.key(&k, repeat_delay);
         for to in tell {
-            match self.reports.try_send(Report { to, key: k }) {
-                Ok(()) => {}
-                Err(TrySendError::Full(_)) => {
-                    log::debug!("keyboard monitor: queue full; key dropped")
-                }
-                Err(TrySendError::Disconnected(_)) => {
-                    let mut grabs = lock(&self.grabs);
-                    *grabs = Grabs::default();
-                    return Verdict::Pass;
-                }
+            let room = self.waiting.load(Ordering::Relaxed) < QUEUE;
+            let presses = &mut grabs.client(&to).presses;
+            if !presses.admit(k.keycode, k.pressed, room) {
+                log::debug!("keyboard monitor: queue full; key dropped");
+                continue;
+            }
+            self.waiting.fetch_add(1, Ordering::Relaxed);
+            if self.reports.send(Report { to, key: k }).is_err() {
+                *grabs = Grabs::default();
+                return Verdict::Pass;
             }
         }
         verdict
@@ -329,7 +326,7 @@ impl KeyMonitor {
 fn serve(
     address: Option<&str>,
     grabs: &Arc<Mutex<Grabs>>,
-    reports: Receiver<Report>,
+    reports: impl Iterator<Item = Report> + Send + 'static,
     host_only: HostOnly,
 ) {
     let builder = match address {
@@ -764,7 +761,7 @@ mod tests {
     }
 
     #[test]
-    fn caps_lock_as_the_readers_key_is_tapped_and_a_full_queue_drops_keys() {
+    fn caps_lock_as_the_readers_key_is_tapped_and_a_full_queue_drops_presses() {
         let (monitor, grabs, reports) = KeyMonitor::detached();
         lock(&grabs).watch(":1.7", true);
         lock(&grabs)
@@ -775,17 +772,19 @@ mod tests {
             monitor.key(key(false, CAPS, 0, 2000), DELAY),
             Verdict::Tapped
         );
+        monitor.key(key(true, INSERT, 0, 2500), DELAY);
         for t in 0..QUEUE as u32 * 2 {
             assert_eq!(
                 monitor.key(key(t % 2 == 0, S, 0, 3000 + t), DELAY),
                 Verdict::Pass
             );
         }
-        assert_eq!(
-            reports.try_iter().count(),
-            QUEUE,
-            "the queue holds {QUEUE} reports"
-        );
+        monitor.key(key(false, INSERT, 0, 4000), DELAY);
+        let told: Vec<_> = reports.try_iter().map(|r| r.key).collect();
+        let presses = told.iter().filter(|k| k.pressed).count();
+        assert_eq!(told.len(), 2 * presses, "each press has its release");
+        assert_eq!(told.len(), QUEUE + 2, "the last two are releases");
+        assert_eq!(told.last().unwrap().keysym, INSERT);
     }
 
     #[test]
