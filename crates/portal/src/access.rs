@@ -78,11 +78,13 @@ impl Access {
             },
         )
         .await?;
-        log::info!(
-            "Access for {app_id:?}: {}",
-            if out.granted { "granted" } else { "denied" }
-        );
-        Ok(reply(&out))
+        let answer = match (out.granted, out.denied) {
+            (true, _) => "granted",
+            (_, true) => "denied",
+            _ => "no answer",
+        };
+        log::info!("Access for {app_id:?}: {answer}");
+        reply(&out)
     }
 }
 
@@ -131,11 +133,14 @@ pub struct Launcher {
     pub icon: Vec<u8>,
 }
 
-/// What the prompt answers. A killed or failed child reads as the default:
-/// denied, no choices.
+/// What the prompt answers. A prompt closed without an answer, a killed child and a failed one
+/// all read as neither granted nor denied.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Output {
     pub granted: bool,
+    /// The Deny button was pressed ([`dialog::Refusal::Button`]).
+    #[serde(default)]
+    pub denied: bool,
     /// Which of [`Input::more`]'s buttons was pressed instead of Allow or Deny.
     #[serde(default)]
     pub more: Option<usize>,
@@ -376,9 +381,14 @@ pub(crate) fn ask(input: &Input, asker: Option<&str>, cancel: Arc<AtomicBool>) -
         .unwrap_or_default()
 }
 
-/// The D-Bus answer: 0 on Allow and 1 otherwise, with the choices as
-/// `a(ss)` whenever the prompt reported them.
-fn reply(out: &Output) -> (u32, HashMap<String, OwnedVariant>) {
+/// No answer is an error: xdg-desktop-portal keeps any response but 0 as a refusal for good, and
+/// nothing for a call that failed.
+fn reply(out: &Output) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
+    if !out.granted && !out.denied {
+        return Err(zbus::fdo::Error::Failed(
+            "the prompt closed without an answer".into(),
+        ));
+    }
     let mut r = HashMap::new();
     if !out.choices.is_empty() {
         let v = Variant::new(out.choices.clone())
@@ -391,7 +401,7 @@ fn reply(out: &Output) -> (u32, HashMap<String, OwnedVariant>) {
     } else {
         crate::RESPONSE_CANCELLED
     };
-    (code, r)
+    Ok((code, r))
 }
 
 pub fn run_dialog() {
@@ -475,8 +485,8 @@ fn launcher_icon(bytes: &[u8]) -> Option<Canvas> {
     }
 }
 
-/// The window: Allow records a grant and the choices; any other close
-/// records the choices alone.
+/// The window: Allow records a grant, the Deny button a refusal, each with the choices; any other
+/// close leaves `out` as it was (no answer).
 fn prompt(
     input: &Input,
     form: Form,
@@ -512,21 +522,20 @@ fn prompt(
         on_accept: Box::new(move |form| {
             *out.lock().unwrap() = Output {
                 granted: true,
-                more: None,
                 choices: choices::choice_answers(&on_allow, form),
                 name: edits_name.then(|| form.edit_text(LAUNCHER_NAME).to_string()),
-                token: None,
+                ..Default::default()
             };
             true
         }),
-        on_cancel: Box::new(move |form, _| {
-            *deny_out.lock().unwrap() = Output {
-                granted: false,
-                more: None,
-                choices: choices::choice_answers(&on_deny, form),
-                name: None,
-                token: None,
-            };
+        on_cancel: Box::new(move |form, how| {
+            if how == dialog::Refusal::Button {
+                *deny_out.lock().unwrap() = Output {
+                    denied: true,
+                    choices: choices::choice_answers(&on_deny, form),
+                    ..Default::default()
+                };
+            }
         }),
         parent: input.parent.clone(),
         modal: input.modal,
@@ -658,20 +667,67 @@ mod tests {
     fn granted_answers_ok_with_choices() {
         let (code, r) = reply(&Output {
             granted: true,
-            more: None,
             choices: vec![("remember".into(), "true".into())],
-            name: None,
-            token: None,
-        });
+            ..Default::default()
+        })
+        .unwrap();
         assert_eq!(code, crate::RESPONSE_OK);
         assert_eq!(r["choices"].value_signature().to_string(), "a(ss)");
     }
 
     #[test]
-    fn a_dead_child_answers_deny() {
-        let (code, r) = reply(&Output::default());
+    fn a_deny_answers_the_caller_and_a_dead_child_fails_the_call() {
+        let denied = Output {
+            denied: true,
+            ..Default::default()
+        };
+        let (code, r) = reply(&denied).unwrap();
         assert_eq!(code, crate::RESPONSE_CANCELLED);
         assert!(r.is_empty());
+        assert!(
+            reply(&Output::default()).is_err(),
+            "nothing to keep as a no"
+        );
+    }
+
+    #[test]
+    fn only_a_deny_on_purpose_is_an_answer() {
+        use repriseapp::{App, Event, KeyInput, MAIN, Mods};
+        use reprisekit::controls::form::CONSENT_ARM;
+        use reprisekit::textedit::keysym;
+        let input = base();
+        let answer_to = |ev: Event| {
+            let out = Arc::new(Mutex::new(Output::default()));
+            let (f, size) = form(&input);
+            let mut p = prompt(&input, f, size, None, out.clone());
+            let armed = std::time::Instant::now().checked_sub(CONSENT_ARM);
+            p.form.consent_focused(armed.unwrap());
+            let reply = p.event(MAIN, ev, &mut crate::dialog::test_ctx(100));
+            assert!(reply.quit, "it closes the prompt");
+            let out = out.lock().unwrap().clone();
+            (out.granted, out.denied)
+        };
+        let key = |sym: u32, ch: &str, alt| {
+            let mods = Mods {
+                alt,
+                ..Default::default()
+            };
+            Event::Key(KeyInput {
+                sym,
+                utf8: Some(ch.into()),
+                mods,
+                edit: reprisekit::textedit::key_for(sym, false, false, Some(ch)),
+            })
+        };
+        let none = (false, false);
+        assert_eq!(answer_to(key(keysym::RETURN, "\r", false)), none, "Enter");
+        assert_eq!(answer_to(key(u32::from(b' '), " ", false)), none, "Space");
+        assert_eq!(answer_to(key(keysym::ESCAPE, "\x1b", false)), none, "Esc");
+        assert_eq!(answer_to(Event::CloseRequest), none, "the close box");
+        let deny = answer_to(key(u32::from(b'd'), "d", true));
+        assert_eq!(deny, (false, true), "Alt+D");
+        let allow = answer_to(key(u32::from(b'a'), "a", true));
+        assert_eq!(allow, (true, false), "Alt+A");
     }
 
     #[test]
@@ -936,6 +992,7 @@ mod tests {
         assert_eq!(back, input);
         let out = Output {
             granted: true,
+            denied: true,
             more: Some(1),
             choices: Vec::new(),
             name: Some("My maps".into()),
@@ -1213,7 +1270,8 @@ mod tests {
             let (mut p, out) = asked();
             let closed = p.decide(close);
             assert_eq!((closed.handoffs, closed.quit), (0, true), "{close:?}");
-            assert_eq!(*out.lock().unwrap(), Output::default(), "{close:?}");
+            let out = out.lock().unwrap().clone();
+            assert_eq!((out.granted, out.more, out.token), (false, None, None));
         }
     }
 
@@ -1500,10 +1558,10 @@ mod tests {
                 closed.is_ok(),
                 "the Close lands on the served request: {closed:?}"
             );
-            let (code, results): (u32, HashMap<String, OwnedVariant>) =
-                reply.unwrap().body().deserialize().unwrap();
-            assert_eq!(code, crate::RESPONSE_CANCELLED);
-            assert!(results.is_empty(), "no choices from a prompt");
+            assert!(
+                matches!(&reply, Err(zbus::Error::FDO(e)) if matches!(**e, zbus::fdo::Error::Failed(_))),
+                "a prompt taken back is no refusal to keep: {reply:?}"
+            );
         });
     }
 }

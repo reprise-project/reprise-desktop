@@ -363,10 +363,8 @@ mod tests {
         let icon = serialized(b"\x89PNG");
         let out = |name: Option<&str>| access::Output {
             granted: true,
-            more: None,
-            choices: Vec::new(),
             name: name.map(String::from),
-            token: None,
+            ..Default::default()
         };
         let (code, r) = reply(&out(Some("  My maps ")), &maps(), &icon);
         assert_eq!(code, crate::RESPONSE_OK);
