@@ -1,6 +1,5 @@
 //! Network adapters: every interface but loopback. Unlike the taskbar's meter
-//! ([`reprisefs::netspeed::counts`]), bridge ports, tunnels and adapters that are down are listed
-//! too.
+//! ([`reprisefs::netspeed::counted`]), tunnels, bridges and adapters that are down are listed too.
 
 use std::path::Path;
 

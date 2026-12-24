@@ -25,52 +25,50 @@ pub struct Iface {
     pub name: String,
     /// It has a `device` link: a NIC, not a bridge, tunnel or veth.
     pub physical: bool,
-    /// It is enslaved to a bridge or bond, whose own counters carry its traffic.
-    pub port: bool,
     pub up: bool,
     pub default_route: bool,
 }
 
-/// Whether `i` counts: loopback and ports never; a virtual interface only while it carries a
-/// default route; anything else while it is up.
-pub fn counts(i: &Iface) -> bool {
-    if i.name == "lo" || i.port {
-        return false;
-    }
-    if i.physical { i.up } else { i.default_route }
+/// Leaves the physical interfaces that are up, which the traffic of a tunnel, VLAN, bridge or bond
+/// passes too; with none up, the virtual ones that hold a default route.
+pub fn counted(all: &mut Vec<Iface>) {
+    let card = all.iter().any(|i| i.physical && i.up);
+    all.retain(|i| match card {
+        true => i.physical && i.up,
+        false => !i.physical && i.default_route && i.name != "lo",
+    });
 }
 
-/// The counters of every interface under `root` (`/` on a live system) that [`counts`].
+/// The counters of every interface under `root` (`/` on a live system) that is [`counted`].
 pub fn read(root: &Path) -> Vec<(String, Counters)> {
     let net = root.join("sys/class/net");
     let routes = default_routes(root);
     let Ok(dir) = std::fs::read_dir(&net) else {
         return Vec::new();
     };
-    let mut out: Vec<(String, Counters)> = dir
+    let mut all: Vec<Iface> = dir
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let at = net.join(&name);
             let operstate = std::fs::read_to_string(at.join("operstate")).unwrap_or_default();
-            let iface = Iface {
+            Some(Iface {
                 physical: at.join("device").exists(),
-                port: at.join("master").exists(),
                 up: matches!(operstate.trim(), "up" | "unknown"),
                 default_route: routes.contains(&name),
                 name,
-            };
-            if !counts(&iface) {
-                return None;
-            }
-            Some((iface.name, stats(&at)?))
+            })
         })
         .collect();
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
+    counted(&mut all);
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    (all.into_iter())
+        .filter_map(|i| Some((stats(&net.join(&i.name))?, i.name)))
+        .map(|(counters, name)| (name, counters))
+        .collect()
 }
 
-/// For an interface [`counts`] leaves out too.
+/// For an interface [`counted`] leaves out too.
 pub fn read_iface(root: &Path, name: &str) -> Option<Counters> {
     stats(&root.join("sys/class/net").join(name))
 }
@@ -324,49 +322,61 @@ mod tests {
     }
 
     #[test]
-    fn loopback_ports_and_routeless_virtual_interfaces_do_not_count() {
-        let i = |name: &str, physical, port, up, default_route| Iface {
+    fn traffic_counts_at_the_card_and_at_a_virtual_interface_only_without_one() {
+        let card = |name: &str, up| Iface {
             name: name.into(),
-            physical,
-            port,
+            physical: true,
             up,
+            default_route: false,
+        };
+        let link = |name: &str, default_route| Iface {
+            name: name.into(),
+            physical: false,
+            up: true,
             default_route,
         };
-        assert!(!counts(&i("lo", false, false, true, true)));
-        assert!(counts(&i("enp3s0", true, false, true, false)));
-        assert!(!counts(&i("enp4s0", true, false, false, false)));
-        assert!(
-            !counts(&i("enp5s0", true, true, true, false)),
-            "bridge port"
-        );
-        assert!(!counts(&i("docker0", false, false, true, false)));
-        assert!(counts(&i("br0", false, false, true, true)));
-        assert!(counts(&i("ppp0", false, false, true, true)));
+        for (mut all, want) in [
+            (vec![link("lo", true), link("docker0", false)], vec![]),
+            (
+                vec![card("enp3s0", true), link("wg0", true)],
+                vec!["enp3s0"],
+            ),
+            (vec![link("br0", true), card("eth9", true)], vec!["eth9"]),
+            (
+                vec![card("enp4s0", false), link("ppp0", true)],
+                vec!["ppp0"],
+            ),
+            (
+                vec![card("enp3s0", true), card("wlan0", true)],
+                vec!["enp3s0", "wlan0"],
+            ),
+        ] {
+            counted(&mut all);
+            let names: Vec<&str> = all.iter().map(|i| i.name.as_str()).collect();
+            assert_eq!(names, want);
+        }
     }
 
     #[test]
     fn read_walks_sysfs_and_the_route_tables() {
         let root = tempfile::tempdir().unwrap();
         let net = root.path().join("sys/class/net");
-        let iface = |name: &str, device: bool, master: bool, state: &str, rx: u64, tx: u64| {
+        let iface = |name: &str, device: bool, state: &str, rx: u64, tx: u64| {
             let d = net.join(name);
             std::fs::create_dir_all(d.join("statistics")).unwrap();
             if device {
                 std::fs::create_dir(d.join("device")).unwrap();
             }
-            if master {
-                std::fs::create_dir(d.join("master")).unwrap();
-            }
             std::fs::write(d.join("operstate"), format!("{state}\n")).unwrap();
             std::fs::write(d.join("statistics/rx_bytes"), format!("{rx}\n")).unwrap();
             std::fs::write(d.join("statistics/tx_bytes"), format!("{tx}\n")).unwrap();
         };
-        iface("lo", false, false, "unknown", 1, 1);
-        iface("enp3s0", true, false, "up", 10, 20);
-        iface("wlan0", true, false, "down", 30, 40);
-        iface("virbr0", false, false, "up", 50, 60);
-        iface("wg0", false, false, "unknown", 70, 80);
-        iface("eth9", true, true, "up", 90, 100);
+        iface("lo", false, "unknown", 1, 1);
+        iface("enp3s0", true, "up", 10, 20);
+        iface("wlan0", true, "down", 30, 40);
+        iface("virbr0", false, "up", 50, 60);
+        iface("wg0", false, "unknown", 70, 80);
+        iface("eth9", true, "up", 90, 100);
         let proc_net = root.path().join("proc/net");
         std::fs::create_dir_all(&proc_net).unwrap();
         std::fs::write(
@@ -385,7 +395,11 @@ mod tests {
         )
         .unwrap();
         let got = read(root.path());
-        assert_eq!(got, vec![c("enp3s0", 10, 20), c("wg0", 70, 80)]);
+        assert_eq!(got, vec![c("enp3s0", 10, 20), c("eth9", 90, 100)]);
+        for card in ["enp3s0", "eth9"] {
+            std::fs::write(net.join(card).join("operstate"), "down\n").unwrap();
+        }
+        assert_eq!(read(root.path()), vec![c("wg0", 70, 80)]);
         assert_eq!(
             read_iface(root.path(), "virbr0"),
             Some(Counters { rx: 50, tx: 60 })
