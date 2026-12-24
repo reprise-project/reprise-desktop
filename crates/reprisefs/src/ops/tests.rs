@@ -58,6 +58,7 @@ fn replace_file(
         dest,
         shown: dest,
         expect,
+        asked: None,
         gone: true,
         settled: false,
         bins: None,
@@ -2785,6 +2786,73 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
         fs::read_to_string(t.path().join("proj/notes.txt")).unwrap(),
         "draft"
     );
+}
+
+#[test]
+fn a_file_saved_into_while_the_new_one_is_copied_stays_with_that_one_beside_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let put = |src: &Path, dir: &Path| {
+        let over = yes_all(src, &dir.join(src.file_name().unwrap()));
+        let stop = AtomicBool::new(false);
+        let op = DropOp::Move;
+        put_in_until(
+            src,
+            "x",
+            false,
+            None,
+            dir,
+            op,
+            &[],
+            &|_| None,
+            over.as_ref(),
+            None,
+            &stop,
+        )
+        .map(|_| ())
+        .map_err(|e| e.error)
+    };
+    let restore = |src: &Path, dir: &Path| {
+        let dest = dir.join("x.txt");
+        let seen = Seen::of(&dest).unwrap();
+        let stop = AtomicBool::new(false);
+        let put = super::put::put_restored(src, (&dest, &dest), seen, &stop);
+        put.landed.map(|_| ())
+    };
+    type Put<'a> = &'a dyn Fn(&Path, &Path) -> Result<(), PutError>;
+    for (what, put) in [
+        ("file", &put as Put),
+        ("folder", &put),
+        ("restore", &restore),
+    ] {
+        for saved in [true, false] {
+            let t = tempfile::tempdir().unwrap();
+            let (from, to) = (t.path().join("from"), t.path().join("to"));
+            let inside = if what == "folder" { "D" } else { "" };
+            for (dir, body) in [(&from, "new"), (&to, "old")] {
+                fs::create_dir_all(dir.join(inside)).unwrap();
+                fs::write(dir.join(inside).join("x.txt"), body).unwrap();
+            }
+            let there = to.join(inside).join("x.txt");
+            let path = there.clone();
+            super::put::IN_FLUSH.set(Some(Box::new(move || match saved {
+                true => fs::write(&path, "old, saved").unwrap(),
+                false => fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap(),
+            })));
+            crate::trash::CROSS_MOUNTS.set(true);
+            let src = if what == "folder" { "D" } else { "x.txt" };
+            let done = put(&from.join(src), &to);
+            crate::trash::CROSS_MOUNTS.set(false);
+            done.unwrap();
+            let holds = names_in(&to.join(inside))
+                .into_iter()
+                .map(|n| fs::read_to_string(to.join(inside).join(n)).unwrap());
+            let holds: Vec<_> = holds.collect();
+            match saved {
+                true => assert_eq!(holds, ["new", "old, saved"], "{what}"),
+                false => assert_eq!(holds, ["new"], "{what}: other rights are no save"),
+            }
+        }
+    }
 }
 
 #[test]

@@ -561,12 +561,13 @@ fn plan_of(
             rows.extend(below);
             let gives = [&FILE_GIVES[..], &below_gives].concat();
             squeeze(over(&rows), &mut rows, &gives);
+            // Only what goes to the Recycle Bin is asked about in its words.
+            let op = match f.for_good {
+                true => Op::Put,
+                false => f.op,
+            };
             lines.push((
-                tr!(
-                    "replacebox-would-you-like-to-replace-the",
-                    op = op_key(f.op)
-                )
-                .into(),
+                tr!("replacebox-would-you-like-to-replace-the", op = op_key(op)).into(),
                 rows[0],
             ));
             lines.push((tr!("replacebox-with-this-one").into(), rows[2]));
@@ -1871,6 +1872,14 @@ mod tests {
             words(&restore(file())),
             "Would you like to move the existing file to the Recycle Bin and replace it with this \
              one?"
+        );
+        let restore_for_good = Fields {
+            for_good: true,
+            ..restore(file())
+        };
+        assert_eq!(
+            words(&restore_for_good),
+            "Would you like to replace the existing file with this one?"
         );
         assert_eq!(
             words(&file()),

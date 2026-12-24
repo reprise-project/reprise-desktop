@@ -74,6 +74,8 @@ pub(super) struct Replace<'a> {
     pub dest: &'a Path,
     pub shown: &'a Path,
     pub expect: FileId,
+    /// What its question showed: once edited it stays, and the new one goes beside it.
+    pub asked: Option<Seen>,
     /// Its question said it is gone for good.
     pub gone: bool,
     /// A copy goes over it only when its source is still as it was when it was read ([`settled`]).
@@ -217,6 +219,13 @@ impl Replace<'_> {
         over: &mut Over,
     ) -> Result<(Swap, LeftOut), PutError> {
         let there = || id_at(self.dest) == Some(self.expect);
+        // A copy to a slow drive leaves time for a save into the file.
+        if there() && self.asked.is_some_and(|seen| !seen.unedited(self.dest)) {
+            let dir = self.dest.parent().unwrap_or(Path::new("."));
+            let name = self.dest.file_name().unwrap_or_default();
+            let (name, left) = move_numbered(new, dir, name, None, stop)?;
+            return Ok((Swap::Numbered(name), left));
+        }
         let bin = match self.gone {
             true => None,
             false => match self.bin() {
@@ -1567,6 +1576,7 @@ fn replace_into(
                 dest,
                 shown: dest,
                 expect: over.seen.now(dest).unwrap_or(over.seen).id(),
+                asked: Some(over.seen),
                 gone: over.gone.contains(Path::new("")),
                 settled: false,
                 bins,
@@ -1941,7 +1951,9 @@ fn merge_held(
                         run.elsewhere.insert(under.clone(), None);
                         return Ok((run.unreplaced(&under, answered.is_some()), true));
                     };
-                    if let Some(bins) = &run.bin {
+                    // Deleted for good only once the one coming in has landed.
+                    let erases = run.gone.contains(&under);
+                    if let Some(bins) = run.bin.as_ref().filter(|_| !erases) {
                         // From the held folder, the bin keeping its own path as where it came
                         // from; the id check fails it once another file holds the name.
                         let (at, id) = ((dest.fd, entry.as_c_str()), seen.id());
@@ -1993,12 +2005,13 @@ fn merge_held(
                     }
                     let (bins, gone) = match &run.put {
                         Some((bins, gone)) => (bins.clone(), gone.contains(&under)),
-                        None => (None, false),
+                        None => (None, erases),
                     };
                     let there = Replace {
                         dest: &to,
                         shown: &shown_to,
                         expect: seen.id(),
+                        asked: Some(seen),
                         gone,
                         settled: false,
                         bins: bins.as_ref(),
@@ -2091,6 +2104,8 @@ struct Merging {
     declined: bool,
     /// Where a file the merge puts another over goes first; None overwrites it.
     bin: Option<crate::trash::Bins>,
+    /// With `bin`, the files inside that are deleted for good instead ([`Replacing::gone`]).
+    gone: BTreeSet<PathBuf>,
     /// With `bin`, what the merge did, for its Undo.
     restored: Restored,
     /// Files sent to the bin and taken back after the one coming in failed, as they are
@@ -2117,6 +2132,10 @@ pub(crate) struct Restored {
     pub steps: Vec<(PathBuf, MergeStep)>,
     pub mode: u32,
     pub modes: Vec<(PathBuf, u32)>,
+    /// It deleted a file for good, so it cannot be undone.
+    pub gone: bool,
+    /// [`Over::kept`].
+    pub kept: Vec<(PathBuf, OsString)>,
 }
 
 /// Merge the Recycle Bin's folder `src` into the folder `dest` holding its original name, as a
@@ -2153,6 +2172,7 @@ pub(crate) fn merge_restoring(
     preflight_merge(src, Some(dest), true, crossing, stop, 0)?;
     let mut run = Merging {
         bin: Some(bins.clone()),
+        gone: over.gone.clone(),
         skipped: Some(over.skipped.clone()),
         ..Merging::default()
     };
@@ -2165,7 +2185,46 @@ pub(crate) fn merge_restoring(
             merge_into((src, dest), ids, true, top, stop, &mut run)
         }
     };
+    run.restored.gone |= run.over.gone;
+    run.restored.kept = std::mem::take(&mut run.over.kept);
     Ok((merged, run.restored))
+}
+
+/// A bin's file put over one that is deleted for good ([`put_restored`]).
+pub(crate) struct Restoring {
+    /// Its name there; None when another program's file has the name since, so nothing is to undo.
+    pub landed: Result<(Option<OsString>, LeftOut), PutError>,
+    pub over: Over,
+}
+
+/// Deletes the file `seen` at `dest`, known as `shown`, for good once `src` has its name.
+pub(crate) fn put_restored(
+    src: &Path,
+    (dest, shown): (&Path, &Path),
+    seen: Seen,
+    stop: &AtomicBool,
+) -> Restoring {
+    let there = Replace {
+        dest,
+        shown,
+        expect: seen.id(),
+        asked: Some(seen),
+        gone: true,
+        settled: false,
+        bins: None,
+        most: None,
+    };
+    let mut over = Over::default();
+    let put = refuse_mount_point(src)
+        .and_then(|()| std::fs::symlink_metadata(src))
+        .map_err(PutError::from)
+        .and_then(|meta| replace_file(src, &there, &meta, None, true, stop, &mut over));
+    let landed = put.map(|(swap, left)| match swap {
+        Swap::Numbered(name) => (Some(name), left),
+        Swap::Replaced | Swap::Displaced(_) => (dest.file_name().map(OsStr::to_owned), left),
+        Swap::Overtaken => (None, left),
+    });
+    Restoring { landed, over }
 }
 
 #[cfg(test)]
