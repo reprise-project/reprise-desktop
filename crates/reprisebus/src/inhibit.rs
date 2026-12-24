@@ -249,9 +249,7 @@ fn follow_query_end(conn: &Connection, reason: impl Fn() -> Option<String>) {
 
 /// The portal has no owner and none could be started.
 fn no_owner(e: &portal::Error) -> bool {
-    use zbus::fdo::Error as Fdo;
-    matches!(e, portal::Error::Bus(zbus::Error::FDO(f))
-        if matches!(**f, Fdo::NameHasNoOwner(_) | Fdo::ServiceUnknown(_)))
+    matches!(e, portal::Error::Bus(e) if crate::error::no_service(e))
 }
 
 enum Next {

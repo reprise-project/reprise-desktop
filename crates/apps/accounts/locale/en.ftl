@@ -139,6 +139,9 @@ accounts-title = User Accounts
 accounts-list = User accounts
 accounts-busy = Another change is still being made. Try again once it is done.
 accounts-unreadable = User Accounts needs AccountsService. Install the accountsservice package, then open User Accounts again.
+accounts-unread = The accounts could not be read. Close User Accounts and open it again.
+# A deleted account's files could not be handed over (account-kept-files-open).
+accounts-try-again = &Try Again
 accounts-account-failed =
     The account { $name }:
 
@@ -239,27 +242,29 @@ account-unreadable = The accounts could not be read, so nothing was changed.
 account-passwd-stopped = passwd stopped unexpectedly
 # $places lists the shared folders searched, such as "/tmp, /var/tmp".
 # $case: whether the user ID was given to the account $taken, and whether the files' group ID $gid is told too.
+# "Try again" in these three is the button accounts-try-again.
 account-kept-files-open =
     { $case ->
-        [taken] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the account { $taken } has been given. Make root their owner, and set { $home } to mode 700.{ $why }
-        [taken-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the account { $taken } has been given, or to its old group ID { $gid }. Make root their owner and group, and set { $home } to mode 700.{ $why }
-        [free-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Make root their owner and group, and set { $home } to mode 700, before adding an account.{ $why }
-       *[free] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner, and set { $home } to mode 700, before adding an account.{ $why }
+        [taken] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, now belong to the account { $taken }, which has been given the old user ID { $uid }.
+        [taken-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, now belong to the account { $taken }, which has been given the old user ID { $uid }, or to the old group ID { $gid }.
+        [free-group] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Try again before you add an account.
+       *[free] The account { $login } was deleted, but its files in { $home }, and any it left in { $places }, still belong to its old user ID { $uid }, which the next account added may be given. Try again before you add an account.
     }
-account-home-open =
-    { $given ->
-        [yes] The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the account { $taken } has been given. Make root their owner, and set { $home } to mode 700.{ $why }
-       *[no] The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner, and set { $home } to mode 700, before adding an account.{ $why }
-    }
+account-home-open = The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the next account added may be given. Try again before you add an account.
+account-home-unsafe = The account { $login } was deleted, but its files in { $home } still belong to its old user ID { $uid }, which the next account added may be given. They were left as they are, because it is not certain that only root can change the folders above them. Before you add an account, have an administrator delete them or move them to a folder that only root can open.
 # $places lists the shared folders searched, such as "/tmp, /var/tmp".
 # $case: as for account-kept-files-open.
 account-left-files-open =
     { $case ->
-        [taken] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the account { $taken } has been given. Make root their owner.{ $why }
-        [taken-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the account { $taken } has been given, or to its old group ID { $gid }. Make root their owner and group.{ $why }
-        [free-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Make root their owner and group before adding an account.{ $why }
-       *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner before adding an account.{ $why }
+        [taken] The account { $login } was deleted, but files it left in { $places } may now belong to the account { $taken }, which has been given the old user ID { $uid }.
+        [taken-group] The account { $login } was deleted, but files it left in { $places } may now belong to the account { $taken }, which has been given the old user ID { $uid }, or to the old group ID { $gid }.
+        [free-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Try again before you add an account.
+       *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Try again before you add an account.
     }
+# After one of the texts here, when the folder $home still has the wrong owner. $command is for a shell.
+account-by-hand =
+    An administrator can change the owner of { $home } in a terminal with this command:
+    { $command }
 account-hand-refused = The program that changes their owner refused to run.
 # $now is "whole" when the folder $home has gone to the account $to with all that is in it, "given"
 # when some of that was left, "root" when it stopped before and root owns the folder. $why names what
@@ -268,7 +273,7 @@ account-not-all-given =
     { $now ->
         [whole] The account { $login } was deleted, and its folder { $home } is { $to }'s now with all the files in it. Something outside that folder could not be done.{ $why }
         [given] The account { $login } was deleted and its folder { $home } is { $to }'s now, but not all of the files in it.{ $why }
-       *[root] The account { $login } was deleted, but giving its files to { $to } stopped before the end. They are in { $home }, which only an administrator can open now, as root. Make { $to } the owner of the folder and of all that is in it.{ $why }
+       *[root] The account { $login } was deleted, but giving its files to { $to } stopped before the end. They are in { $home }, which only an administrator can open now, as root.{ $why }
     }
 account-home-not-its-own = The account { $login } was not deleted, because its files cannot go to { $to }: { $home } is a link, or no folder of that account. Pick who can open them again, or delete them.
 # After Delete Files. Keep Files is accounts-keep-files.

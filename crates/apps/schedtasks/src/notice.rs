@@ -225,14 +225,9 @@ async fn ask(conn: &Connection, failure: &Failure) -> zbus::Result<bool> {
 }
 
 fn left(e: &zbus::Error) -> bool {
-    reprisebus::error::name(e).is_some_and(|n| {
-        [
-            "org.freedesktop.DBus.Error.ServiceUnknown",
-            "org.freedesktop.DBus.Error.NameHasNoOwner",
-            "org.freedesktop.DBus.Error.NoReply",
-        ]
-        .contains(&n.as_str())
-    })
+    use reprisebus::error::{name, no_service};
+    // Not our own timeout: a follower that hangs still has the name.
+    no_service(e) || name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply")
 }
 
 /// `CLOCK_MONOTONIC` in µs, which every process of the machine reads alike.
