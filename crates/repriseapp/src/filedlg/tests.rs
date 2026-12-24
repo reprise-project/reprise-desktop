@@ -2305,6 +2305,51 @@ fn a_folder_made_or_removed_in_the_folder_shown_lists_without_a_refresh() {
 }
 
 #[test]
+fn a_press_before_and_one_after_a_new_listing_are_no_double_click() {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::write(t.path().join("m.txt"), "").unwrap();
+    let mut h = host_in(t.path());
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut dlg = open_dlg(&mut h);
+    h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+    let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+    let (x, y) = (0..r.height)
+        .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            matches!(
+                dlg.hit(&text, 11, r, x, y),
+                Some(Hit::Shell(reprisekit::controls::shellview::Hit::Entry(0)))
+            )
+        })
+        .expect("the file is on screen");
+    let click = Event::Pointer(PointerInput::Press {
+        x: x + 8,
+        y: y + 8,
+        button: crate::BTN_LEFT,
+        time: 100,
+        mods: crate::Mods::default(),
+    });
+    let picked = |d: &FileDlg| d.selected().first().map(|e| e.name.clone());
+    send(&mut h, &mut dlg, &click);
+    assert_eq!(picked(&dlg).as_deref(), Some("m.txt"));
+
+    std::fs::write(t.path().join("a.txt"), "").unwrap();
+    let id = dlg.folder().unwrap();
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    assert!(has(&dlg, "a.txt"));
+    assert!(!matches!(
+        send(&mut h, &mut dlg, &click),
+        Step::Out(reprisekit::controls::filedlg::Event::Accept(_))
+    ));
+    assert_eq!(picked(&dlg).as_deref(), Some("a.txt"));
+    assert!(matches!(
+        send(&mut h, &mut dlg, &click),
+        Step::Out(reprisekit::controls::filedlg::Event::Accept(_))
+    ));
+}
+
+#[test]
 fn the_folder_shown_renamed_lists_under_its_new_name() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path().join("old");
@@ -3644,6 +3689,58 @@ fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
     assert_eq!(e.folder, t.join("sub/deeper").display().to_string());
     assert_eq!(dlg.entries().len(), 1, "the folder's own entries give way");
     let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_press_before_and_one_after_search_results_are_no_double_click() {
+    let t = tempfile::tempdir().unwrap();
+    for name in ["m.txt", "z.txt"] {
+        std::fs::write(t.path().join(name), "").unwrap();
+    }
+    let (answer, gate) = std::sync::mpsc::channel::<()>();
+    let (gate, found) = (std::sync::Mutex::new(gate), t.path().join("z.txt"));
+    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| {
+        gate.lock().unwrap().recv().ok();
+        Some(vec![found.clone()])
+    });
+    let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(t.path(), run);
+    enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "m");
+    let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+    let (x, y) = (0..r.height)
+        .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            matches!(
+                dlg.hit(&text, forms.fonts.size_px, r, x, y),
+                Some(Hit::Shell(reprisekit::controls::shellview::Hit::Entry(0)))
+            )
+        })
+        .expect("the file is on screen");
+    let click = Event::Pointer(PointerInput::Press {
+        x: x + 8,
+        y: y + 8,
+        button: crate::BTN_LEFT,
+        time: 100,
+        mods: crate::Mods::default(),
+    });
+    let picked = |d: &FileDlg| d.selected().first().map(|e| e.name.clone());
+    h.event(&mut dlg, &click, &text, &forms, CLIENT, &metrics);
+    assert_eq!(picked(&dlg).as_deref(), Some("m.txt"));
+
+    answer.send(()).unwrap();
+    until(&mut h, &mut dlg, &mut icons, |d| {
+        has(d, "z.txt") && !has(d, "m.txt")
+    });
+    let accepts = |s: Step| {
+        matches!(
+            s,
+            Step::Out(reprisekit::controls::filedlg::Event::Accept(_))
+        )
+    };
+    let step = h.event(&mut dlg, &click, &text, &forms, CLIENT, &metrics);
+    assert!(!accepts(step), "the first press was on m.txt");
+    assert_eq!(picked(&dlg).as_deref(), Some("z.txt"));
+    let step = h.event(&mut dlg, &click, &text, &forms, CLIENT, &metrics);
+    assert!(accepts(step));
 }
 
 #[test]

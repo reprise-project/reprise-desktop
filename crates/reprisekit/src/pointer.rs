@@ -341,12 +341,11 @@ impl<P> Default for DoubleClick<P> {
     }
 }
 
-impl<P: Copy + Eq> DoubleClick<P> {
+impl<P: Eq> DoubleClick<P> {
     /// A left press on `part`: true when it completes a double click.
     pub fn press(&mut self, part: P, at: Click) -> bool {
-        let double = self
-            .last
-            .is_some_and(|(p, first)| p == part && at.follows(first));
+        let double =
+            (self.last.as_ref()).is_some_and(|(p, first)| *p == part && at.follows(*first));
         self.last = (!double).then_some((part, at));
         double
     }

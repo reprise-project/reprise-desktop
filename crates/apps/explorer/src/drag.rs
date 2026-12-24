@@ -48,9 +48,12 @@ pub struct Drag {
     pub started: bool,
     pub items: Vec<usize>,
     pub paths: Vec<PathBuf>,
-    pub pending_click: Option<(usize, Mods)>,
+    /// The item pressed. The release acts on it by path: a listing that landed since gave the
+    /// rows other numbers.
+    pub pressed: PathBuf,
+    pub pending_click: Option<Mods>,
     /// The tab the drag started in ([`crate::tabs::TabState::id`]), whose listing `items` index;
-    /// None once another tab opened, after which `image` stands.
+    /// None once another tab opened. `image` stands from then on, or once no item is listed.
     pub tab: Option<u64>,
     /// The image last drawn, which stands once another tab opens under the drag.
     pub image: Option<(Canvas, (i32, i32))>,
@@ -359,13 +362,17 @@ impl Explorer {
             ctrl: mods.ctrl,
             shift: mods.shift,
         };
+        let Some(path) = self.items.get(i).map(|it| it.path.clone()) else {
+            return Reply::none();
+        };
         let single = self.folders.single_click;
-        let double = self.clicks.press(i, ctx.theme.metrics.click(x, y, time));
+        let at = ctx.theme.metrics.click(x, y, time);
+        let double = self.clicks.press(path.clone(), at);
         if double && !single {
             self.sv.selection.set_only(Some(i));
             return self.open_selected(ctx);
         }
-        self.click_open = (single && click == Mods::default()).then_some(i);
+        self.click_open = (single && click == Mods::default()).then_some(path);
         let held_back = self.sv.selection.set.contains(&i);
         if !held_back {
             self.sv.selection.click(i, click);
@@ -375,7 +382,7 @@ impl Explorer {
             None => None,
         };
         match armed {
-            Some(d) => d.pending_click = held_back.then_some((i, click)),
+            Some(d) => d.pending_click = held_back.then_some(click),
             None if held_back => self.sv.selection.click(i, click),
             None => {}
         }
@@ -404,12 +411,14 @@ impl Explorer {
         if paths.is_empty() {
             return None;
         }
+        let pressed = self.items.get(i)?.path.clone();
         Some(self.drag.insert(Drag {
             button,
             origin: (x, y),
             started: false,
             items,
             paths,
+            pressed,
             pending_click: None,
             tab: self.tabs.current().map(|t| t.id),
             image: None,
@@ -552,7 +561,7 @@ impl Explorer {
     /// image drawn last stands, at the scale it was drawn at.
     pub(crate) fn drag_image(&mut self, ctx: &mut Ctx, scale: i32) -> Option<(Canvas, (i32, i32))> {
         let d = self.drag.as_ref()?;
-        if self.tabs.current().map(|t| t.id) != d.tab {
+        if self.tabs.current().map(|t| t.id) != d.tab || d.items.is_empty() {
             return d.image.clone();
         }
         let image = self.draw_drag_image(ctx, scale);
@@ -658,10 +667,15 @@ impl Explorer {
         if d.started {
             return Reply::none();
         }
+        let pressed = self.index_of(&d.pressed);
         if d.button != BTN_LEFT {
-            return self.item_menu_at(x, y, ctx);
+            self.sync_undo();
+            return match pressed {
+                Some(i) => self.entry_menu_at(i, (x, y), ctx, false),
+                None => Reply::redraw(),
+            };
         }
-        if let Some((i, click)) = d.pending_click {
+        if let (Some(i), Some(click)) = (pressed, d.pending_click) {
             self.sv.selection.click(i, click);
             self.refresh_chrome(ctx);
         }
