@@ -437,3 +437,8 @@ programs-none = No program here can be uninstalled.
 # Two lines under the list.
 programs-system = A command is a program without an entry in Start, listed only if you installed it.
 programs-more = Parts of the system and commands that other programs may use are not listed.
+# In place of the second line. { $sources } is one or more of the three below.
+programs-unread = Missing here, because Reprise could not read them: { $sources }.
+programs-unread-packages = packages
+programs-unread-flatpaks = Flatpaks
+programs-unread-snaps = snaps
