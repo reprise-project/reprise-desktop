@@ -1,4 +1,5 @@
 use super::details::DetailsRows;
+use super::layout::cell_parts;
 use super::rename::rename_rect;
 use super::{Layout, Mode, ShellView};
 use crate::access::{self, Tree, accesskit};
@@ -89,8 +90,13 @@ pub fn access(
         }
         o.set_selected(sv.selection.is(i));
         o.set_position_in_set(i);
-        if let Some(cell) = lay.cells.get(i) {
-            o.set_bounds(access::row_bounds(area, *cell));
+        if let Some(&cell) = lay.cells.get(i) {
+            // A reader clicks the middle, which in a tile's cell can lie past a short name.
+            let r = match sv.mode {
+                Mode::Tiles => cell_parts(sv, lay, i, text, px)[0],
+                _ => cell,
+            };
+            o.set_bounds(access::row_bounds(area, r));
         }
         let oid = tree.push(parent, e.id, o);
         if sv.selection.focus == Some(i) {

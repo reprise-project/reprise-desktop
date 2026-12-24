@@ -516,7 +516,7 @@ impl Explorer {
             return Reply::none();
         }
         let sl = self.view_layout(lay.view, ctx);
-        match shellview::hit(&self.sv, &sl, x, y) {
+        match shellview::hit(&self.sv, &sl, x, y, &ctx.text, ctx.theme.fonts.size_px) {
             shellview::Hit::Entry(i) => {
                 let Some(it) = self.items.get(i).filter(|it| it.is_dir).cloned() else {
                     return Reply::none();
@@ -680,11 +680,11 @@ mod tests {
         let j = ex.index_of(&one).expect("one is listed");
         let sl = ex.view_layout(lay.view, &ctx);
         let cell = sl.cells[j];
-        assert!(view.contains(cell.x + 4, cell.y + 4));
+        assert!(view.contains(cell.x + 24, cell.y + 10));
         ex.pointer_inner(
             repriseapp::PointerInput::Press {
-                x: cell.x + 4,
-                y: cell.y + 4,
+                x: cell.x + 24,
+                y: cell.y + 10,
                 button: BTN_MIDDLE,
                 time: 0,
                 mods: Default::default(),

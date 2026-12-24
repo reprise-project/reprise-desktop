@@ -124,7 +124,7 @@ impl FileDlg {
         {
             return Some(Hit::LookIn(h));
         }
-        let h = shellview::hit(&self.shell, &lay.shell, x, y);
+        let h = shellview::hit(&self.shell, &lay.shell, x, y, text, px);
         if !matches!(h, shellview::Hit::Nothing) {
             return Some(Hit::Shell(h));
         }
@@ -611,13 +611,13 @@ impl FileDlg {
     }
 
     /// The marquee follows the pointer at `at`.
-    fn marquee_motion(&mut self, r: Rect, at: (i32, i32)) -> Event {
+    fn marquee_motion(&mut self, text: &TextRenderer, px: u32, r: Rect, at: (i32, i32)) -> Event {
         let cm = self.drawn.0.get();
         let lay = self.shell_layout(r, &cm);
         let Some(m) = &mut self.marquee else {
             return Event::None;
         };
-        if !m.motion(&mut self.shell, &lay, at) {
+        if !m.motion(&mut self.shell, &lay, at, text, px) {
             return Event::None;
         }
         self.sync_name_field();
@@ -636,7 +636,7 @@ impl FileDlg {
 
     /// A host's tick while [`FileDlg::marquee_scrolls`]: the list scrolls a step toward the
     /// pointer and the band takes what scrolled in. True when it scrolled.
-    pub fn marquee_tick(&mut self, r: Rect) -> bool {
+    pub fn marquee_tick(&mut self, text: &TextRenderer, px: u32, r: Rect) -> bool {
         let cm = self.drawn.0.get();
         let lay = self.shell_layout(r, &cm);
         let Some(m) = &mut self.marquee else {
@@ -647,7 +647,7 @@ impl FileDlg {
         }
         let lay = self.shell_layout(r, &cm);
         if let Some(m) = &mut self.marquee {
-            m.follow(&mut self.shell, &lay);
+            m.follow(&mut self.shell, &lay, text, px);
         }
         self.sync_name_field();
         true
@@ -727,7 +727,7 @@ impl FileDlg {
     /// ([`FileDlg::blink`]). While a list is open only that list lights, and no label tips.
     pub fn motion(&mut self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> Event {
         if self.marquee.is_some() {
-            return self.marquee_motion(r, (x, y));
+            return self.marquee_motion(text, px, r, (x, y));
         }
         if let Some((col, from, width)) = self.resizing {
             let u = self.drawn.0.get().text;

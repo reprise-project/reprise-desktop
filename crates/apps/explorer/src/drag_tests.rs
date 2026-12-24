@@ -2772,6 +2772,49 @@ fn single_click_opens_on_a_release_without_a_drag() {
     assert_eq!(ex.place, Place::Folder(dir.path().join("Box")));
 }
 
+/// A point in entry `i`'s cell beside its icon.
+fn beside(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
+    let c = cell(ex, ctx, i);
+    (c.x + 4, c.y + 10)
+}
+
+#[test]
+fn a_press_beside_an_icon_draws_a_selection_box_and_opens_the_folders_menu() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = explorer(&mut ctx);
+    let at = beside(&ex, &ctx, index_of(&ex, "Crate"));
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    let r = motion(
+        &mut ex,
+        &mut ctx,
+        (at.0 + THRESHOLD + 1, at.1 + THRESHOLD + 1),
+    );
+    assert!(r.start_drag.is_none() && ex.drag.is_none());
+    assert!(ex.sv.marquee.is_some());
+    assert_eq!(selected(&ex), [""; 0], "it touches no icon yet");
+    let over = centre(&ex, &ctx, index_of(&ex, "Crate"));
+    motion(&mut ex, &mut ctx, over);
+    assert_eq!(selected(&ex), ["Crate"]);
+    release(&mut ex, &mut ctx, over, BTN_LEFT, SeatMods::default());
+
+    press(&mut ex, &mut ctx, at, BTN_RIGHT);
+    assert!(ex.popup.is_some(), "the folder's menu opens on the press");
+    assert_eq!(selected(&ex), [""; 0]);
+}
+
+#[test]
+fn a_drop_beside_a_folders_icon_goes_into_the_folder() {
+    let mut ctx = test_ctx();
+    let (_dir, ex) = explorer(&mut ctx);
+    let folder = index_of(&ex, "Box");
+    let (x, y) = beside(&ex, &ctx, folder);
+    let paths = [PathBuf::from("/elsewhere/far.txt")];
+    assert_eq!(
+        ex.drag_target(x, y, &paths, &ctx),
+        Some(Target::ViewEntry(folder))
+    );
+}
+
 /// Lists `name`, a new folder that sorts above the ones shown.
 fn land_above(ex: &mut Explorer, ctx: &mut Ctx, dir: &tempfile::TempDir, name: &str) {
     std::fs::create_dir(dir.path().join(name)).expect("mkdir");

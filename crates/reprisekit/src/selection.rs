@@ -159,16 +159,6 @@ impl Selection {
         self.reorder(&place);
     }
 
-    pub fn marquee(&mut self, cells: &[Rect], band: Rect, base: &BTreeSet<usize>, ctrl: bool) {
-        let intersecting: BTreeSet<usize> = cells
-            .iter()
-            .enumerate()
-            .filter(|(_, cell)| !cell.intersect(&band).is_empty())
-            .map(|(i, _)| i)
-            .collect();
-        self.band_select(intersecting, base, ctrl);
-    }
-
     /// A marquee band touching the items `touched`: they become the set, or with `ctrl` toggle
     /// against `base`, the press-time set; the last one touched has the focus.
     pub fn band_select(&mut self, touched: BTreeSet<usize>, base: &BTreeSet<usize>, ctrl: bool) {
@@ -993,25 +983,20 @@ mod tests {
     }
 
     #[test]
-    fn marquee_over_two_cells_with_and_without_ctrl() {
-        let cells = vec![
-            Rect::new(0, 0, 10, 10),
-            Rect::new(0, 10, 10, 10),
-            Rect::new(0, 20, 10, 10),
-        ];
-        let band = Rect::new(0, 10, 10, 20); // covers cells 1 and 2
+    fn a_band_over_two_items_with_and_without_ctrl() {
         let base = BTreeSet::from([0]);
+        let touched = BTreeSet::from([1, 2]);
 
         let mut s = Selection::default();
-        s.marquee(&cells, band, &base, true);
+        s.band_select(touched.clone(), &base, true);
         assert_eq!(s.set, BTreeSet::from([0, 1, 2]));
         assert_eq!(s.focus, Some(2));
 
         let mut s = Selection::default();
-        s.marquee(&cells, band, &base, false);
-        assert_eq!(s.set, BTreeSet::from([1, 2]));
+        s.band_select(touched.clone(), &base, false);
+        assert_eq!(s.set, touched);
 
-        s.marquee(&cells, Rect::new(20, 0, 5, 5), &base, false);
+        s.band_select(BTreeSet::new(), &base, false);
         assert_eq!(
             (s.set.len(), s.focus),
             (0, None),

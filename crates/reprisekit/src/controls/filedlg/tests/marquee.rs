@@ -72,7 +72,7 @@ fn past_the_lists_edge_a_tick_scrolls_it_and_the_band_takes_what_came_in() {
     let before = picked(&d).len();
     drag_to(&mut d, (lay.body.right() + 10, lay.body.y + 2));
     assert!(d.marquee_scrolls(R));
-    assert!(d.marquee_tick(R));
+    assert!(d.marquee_tick(&text(), 11, R));
     assert!(d.shell.left > 0, "List scrolls sideways");
     assert!(picked(&d).len() > before);
     assert!(

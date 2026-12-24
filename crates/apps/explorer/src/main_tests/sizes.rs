@@ -543,7 +543,7 @@ fn a_folder_scrolled_to_its_end_shows_its_first_file_once_the_window_is_maximize
     assert_eq!(sl.vscroll, None, "every file fits");
     let first = sl.cells[0];
     assert_eq!(
-        shellview::hit(&ex.sv, &sl, first.x + 4, first.y + 4),
+        shellview::cell_hit(&ex.sv, &sl, first.x + 4, first.y + 4),
         shellview::Hit::Entry(0)
     );
     assert!(

@@ -1,15 +1,31 @@
 use super::details::details_in;
-use super::layout::label_rect;
+use super::layout::{cell_parts, label_rect};
 use super::scroll::{icon_vparts, list_hparts};
 use super::{Hit, Layout, Mode, ShellView};
 use crate::classic::widgets::bar_hit;
 use crate::controls::listview;
 use crate::text::TextRenderer;
 
-/// What's under `(x, y)`. Details delegates to the transient `ListView`'s
+/// What a press at `(x, y)` takes. In the icon modes an entry is its picture and its name
+/// ([`cell_parts`]), and the rest of its cell is `Background`.
+pub fn hit(sv: &ShellView, lay: &Layout, x: i32, y: i32, text: &TextRenderer, px: u32) -> Hit {
+    match cell_hit(sv, lay, x, y) {
+        Hit::Entry(i)
+            if !cell_parts(sv, lay, i, text, px)
+                .iter()
+                .any(|r| r.contains(x, y)) =>
+        {
+            Hit::Background
+        }
+        h => h,
+    }
+}
+
+/// [`hit`] with an entry's whole cell counting as the entry: where a drop lands, and enough for a
+/// bar or a column title. Details delegates to the transient `ListView`'s
 /// `hit`, translating `Hit::Row` to `Hit::Entry`. The other modes test the
 /// scrollbar, then the cells, and report a group header as `Background`.
-pub fn hit(sv: &ShellView, lay: &Layout, x: i32, y: i32) -> Hit {
+pub fn cell_hit(sv: &ShellView, lay: &Layout, x: i32, y: i32) -> Hit {
     if matches!(sv.mode, Mode::Details) {
         let (lv, lv_lay) = details_in(sv, lay);
         return match lv.hit(&lv_lay, x, y) {
@@ -40,9 +56,8 @@ pub fn hit(sv: &ShellView, lay: &Layout, x: i32, y: i32) -> Hit {
     Hit::Nothing
 }
 
-/// The entry pointed at by its icon or name, what an infotip hangs from: any
-/// point of the cell in the icon modes, only the icon and label in List and
-/// Details, where the space after a short name and other columns point at nothing.
+/// The entry pointed at by its icon or name, what an infotip hangs from: in List and
+/// Details the space after a short name and other columns point at nothing.
 pub fn name_hit(
     sv: &ShellView,
     lay: &Layout,
@@ -51,7 +66,7 @@ pub fn name_hit(
     text: &TextRenderer,
     px: u32,
 ) -> Option<usize> {
-    let Hit::Entry(i) = hit(sv, lay, x, y) else {
+    let Hit::Entry(i) = hit(sv, lay, x, y, text, px) else {
         return None;
     };
     let named = match sv.mode {

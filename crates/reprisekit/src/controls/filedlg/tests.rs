@@ -125,7 +125,7 @@ fn divider_at(d: &FileDlg, r: Rect) -> (i32, i32) {
     let f = lay.frame;
     (f.y..f.bottom())
         .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))
-        .find(|&(x, y)| shellview::hit(&d.shell, &lay, x, y) == shellview::Hit::Divider(0))
+        .find(|&(x, y)| shellview::cell_hit(&d.shell, &lay, x, y) == shellview::Hit::Divider(0))
         .expect("Name's divider")
 }
 
