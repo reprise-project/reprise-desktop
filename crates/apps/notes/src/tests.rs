@@ -47,6 +47,60 @@ fn a_blink_draws_the_notes_caret_alone() {
     }
 }
 
+/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
+#[test]
+fn typing_draws_the_lines_it_changes() {
+    use repriseapp::{Frame, FrameCheck};
+    use reprisekit::raster::Target;
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for scale in [1, 2] {
+            let mut ctx = ctx_with(reprisekit::interfaces::theme_for(look));
+            let mut n = Notes::new(None, false);
+            let win = n.add(Saved {
+                id: "1".into(),
+                text: "Milk\nApples and a line that wraps in the note\nTea".into(),
+                colour: Colour::Yellow,
+                size: None,
+            });
+            n.event(win, Event::Focus(true), &mut ctx);
+            let window = NOTE_SIZE.0 * NOTE_SIZE.1;
+            let mut w = FrameCheck::new(&mut n, win, Target::plain(scale), &mut ctx);
+            let undo = edit_key('z' as u32, EditKey::Undo);
+            for ev in [
+                typed("g"),
+                typed("j"),
+                sym_key(keysym::DOWN),
+                typed("w"),
+                undo,
+            ] {
+                let what = format!("{look:?}, {ev:?}");
+                let Event::Key(k) = &ev else { unreachable!() };
+                let up = Event::KeyUp(k.clone());
+                match w.event(&mut n, ev, &mut ctx) {
+                    Frame::Parts(areas, _) => {
+                        let px: i32 = areas.iter().map(|r| r.width * r.height).sum();
+                        assert!(3 * px < window, "{what}: {areas:?} of {window} px");
+                    }
+                    other => panic!("{what}: {other:?}"),
+                }
+                assert_eq!(w.event(&mut n, up, &mut ctx), Frame::None, "{what}");
+                assert_eq!(w.event(&mut n, Event::Wake, &mut ctx), Frame::None);
+            }
+            let menu = press(60, 60, BTN_RIGHT);
+            assert_eq!(w.event(&mut n, menu, &mut ctx), Frame::Whole);
+            let esc = sym_key(keysym::ESCAPE);
+            assert_eq!(w.event(&mut n, esc, &mut ctx), Frame::Whole);
+            w.event(&mut n, press(60, 60, BTN_LEFT), &mut ctx);
+            w.event(
+                &mut n,
+                Event::Pointer(PointerInput::Motion { x: 90, y: 90 }),
+                &mut ctx,
+            );
+            w.event(&mut n, release(90, 90), &mut ctx);
+        }
+    }
+}
+
 fn typed(text: &str) -> Event {
     Event::Key(KeyInput {
         sym: 0,

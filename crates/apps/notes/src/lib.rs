@@ -75,6 +75,16 @@ struct Note {
     unchecked: bool,
 }
 
+/// What a note's window shows: kept over an event, so the answer can name what differs after it
+/// ([`Notes::name_changed`]).
+#[derive(PartialEq)]
+struct NoteShown {
+    edit: multiedit::Shown,
+    colour: Colour,
+    strip: Strip,
+    menu: bool,
+}
+
 /// Whether the start's read found note `id`.
 fn is_kept(kept_ids: &Mutex<HashSet<String>>, id: &str) -> bool {
     (kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).contains(id)
@@ -578,6 +588,39 @@ impl Notes {
         multiedit::layout(&ctx.text, &self.metrics, &n.edit, text, 1)
     }
 
+    fn note_shown(&self, win: WinId, ctx: &Ctx) -> Option<NoteShown> {
+        let n = self.note(win)?;
+        let el = self.edit_layout(n, ctx);
+        let caret = reprisekit::textedit::Caret::new(n.focused, ctx.caret_on);
+        Some(NoteShown {
+            edit: multiedit::shown(&ctx.text, &self.metrics, &n.edit, n.view, &el, caret, 1),
+            colour: n.colour,
+            strip: n.strip,
+            menu: self.menu_on(win),
+        })
+    }
+
+    /// Has `reply` name the rects of the note's text that show otherwise since `was`, in place of
+    /// its whole window, when nothing else does, or say that nothing does.
+    fn name_changed(&self, win: WinId, reply: &mut Reply, was: &NoteShown, ctx: &Ctx) {
+        let Some(now) = self.note_shown(win, ctx).filter(|_| !reply.redraw_all) else {
+            return;
+        };
+        if !reply.redraw {
+            reply.unchanged = now == *was && !now.menu;
+            return;
+        }
+        let outside = |s: &NoteShown| (s.colour, s.strip);
+        if was.menu || now.menu || outside(was) != outside(&now) {
+            return;
+        }
+        let rects = now.edit.changed(&was.edit, &ctx.text);
+        if !rects.is_empty() {
+            reply.redraw = false;
+            reply.changed.extend(rects);
+        }
+    }
+
     fn draw_note(&self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let Some(n) = self.note(win) else {
             return;
@@ -722,7 +765,18 @@ impl App for Notes {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         }
-        let reply = match (win, ev) {
+        let named = matches!(
+            ev,
+            Event::Key(_)
+                | Event::KeyUp(_)
+                | Event::Pointer(_)
+                | Event::Pasted(_)
+                | Event::PastedPrimary(_)
+                | Event::Tick
+                | Event::Wake
+        );
+        let was = named.then(|| self.note_shown(win, ctx)).flatten();
+        let mut reply = match (win, ev) {
             (_, Event::Wake) => {
                 let late = self.take_late();
                 let asked = self.requests();
@@ -749,6 +803,9 @@ impl App for Notes {
             _ => Reply::none(),
         };
         let pending = self.save_due(Instant::now());
+        if let Some(was) = was {
+            self.name_changed(win, &mut reply, &was, ctx);
+        }
         Reply {
             tick: reply.tick || (pending && self.note(win).is_some()),
             ..reply
