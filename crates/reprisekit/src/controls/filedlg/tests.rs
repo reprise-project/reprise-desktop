@@ -3,7 +3,7 @@ use crate::classic::widgets::{self, BarHit};
 use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::controls::shellview::Field;
 use crate::look::{Paint, classic_paint};
-use crate::pointer::{Shape, WHEEL_ROWS};
+use crate::pointer::{Click, Shape, WHEEL_ROWS};
 use crate::text::TextRenderer;
 use crate::textedit::EditKey;
 use crate::theme::{ColorScheme, Theme};
@@ -127,6 +127,11 @@ fn divider_at(d: &FileDlg, r: Rect) -> (i32, i32) {
         .flat_map(|y| (f.x..f.right()).map(move |x| (x, y)))
         .find(|&(x, y)| shellview::cell_hit(&d.shell, &lay, x, y) == shellview::Hit::Divider(0))
         .expect("Name's divider")
+}
+
+/// A press at `at`, long after any other.
+fn press_at(at: (i32, i32)) -> Click {
+    Theme::default().metrics.click(at.0, at.1, 0)
 }
 
 fn entry_hit(i: usize) -> Option<Hit> {

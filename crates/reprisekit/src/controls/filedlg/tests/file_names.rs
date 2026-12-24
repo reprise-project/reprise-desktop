@@ -451,3 +451,136 @@ fn two_selected_files_are_two_names_beside_a_file_named_as_both() {
     d.click(R, at(&d, both), Mods::default());
     assert_eq!(d.names(), [both]);
 }
+
+/// The point `n` characters into File name, as last drawn.
+fn in_name(d: &FileDlg, t: &TextRenderer, n: usize) -> (i32, i32) {
+    let inner = d.name_inner(t, 11, R);
+    let shown = &d.file_name()[d.name_first()..][..n];
+    (
+        inner.x + t.measure(shown, false, 11),
+        inner.y + inner.height / 2,
+    )
+}
+
+fn press_name(d: &mut FileDlg, t: &TextRenderer, n: usize, time: u32, shift: bool) {
+    let (x, y) = in_name(d, t, n);
+    let click = Theme::default().metrics.click(x, y, time);
+    let hit = d.hit(t, 11, R, x, y);
+    assert_eq!(hit, Some(Hit::FileName));
+    d.press_with(t, 11, R, hit, click, shift).expect("taken");
+}
+
+fn drawn(d: &FileDlg, t: &TextRenderer) {
+    let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+    d.draw(&mut c, t, &Theme::default().paint(), R, 11);
+}
+
+#[test]
+fn a_press_in_file_name_places_the_caret_and_typing_goes_in_there() {
+    let t = text();
+    let mut d = save_dlg();
+    d.focus = Focus::Shell;
+    drawn(&d, &t);
+    assert!(d.filename.all_selected());
+    press_name(&mut d, &t, 6, 0, false);
+    d.release();
+    assert_eq!((d.filename.selection(), d.focus), (6..6, Focus::FileName));
+    let typed = form::Key::Edit(EditKey::Insert("-v2".into()));
+    d.key(R, typed, None, Mods::default());
+    assert_eq!(d.file_name(), "report-v2.pdf");
+    press_name(&mut d, &t, 0, 5000, true);
+    assert_eq!(d.filename.selected_text(), "report-v2", "Shift extends");
+}
+
+#[test]
+fn a_drag_in_file_name_selects_and_a_double_click_takes_the_word() {
+    let t = text();
+    let mut d = save_dlg();
+    drawn(&d, &t);
+    press_name(&mut d, &t, 0, 0, false);
+    let (x, y) = in_name(&d, &t, 6);
+    assert!(matches!(d.motion(&t, 11, R, x, y - 100), Event::Redraw));
+    assert_eq!(d.filename.selected_text(), "report");
+    d.motion(&t, 11, R, R.width, y);
+    assert!(d.filename.all_selected(), "past the right edge");
+    d.motion(&t, 11, R, x, y);
+    d.release();
+    assert_eq!(d.settle_pick().as_deref(), Some("report"));
+    d.motion(&t, 11, R, x + 20, y);
+    assert_eq!(d.filename.selected_text(), "report", "the button is up");
+
+    press_name(&mut d, &t, 2, 5000, false);
+    d.release();
+    press_name(&mut d, &t, 2, 5100, false);
+    assert_eq!(d.filename.selected_text(), "report");
+    d.release();
+}
+
+#[test]
+fn a_right_press_in_file_name_keeps_the_selection_under_it() {
+    let t = text();
+    let mut d = save_dlg();
+    drawn(&d, &t);
+    d.filename.set_selection(0, 6);
+    let mut right = |n| {
+        let at = in_name(&d, &t, n);
+        d.right_click(&t, 11, R, Some(Hit::FileName), at);
+        d.filename.selection()
+    };
+    assert_eq!(right(3), 0..6);
+    assert_eq!(right(8), 8..8);
+}
+
+#[test]
+fn a_long_name_scrolls_only_as_far_as_the_caret_needs() {
+    let t = text();
+    let mut d = save_dlg();
+    d.set_file_name(&"name".repeat(15));
+    drawn(&d, &t);
+    let first = d.name_first();
+    assert!(first > 0, "the caret at the end shows");
+    let left = EditKey::Left {
+        select: false,
+        word: false,
+    };
+    d.filename.key(EditKey::End { select: false });
+    for _ in 0..5 {
+        d.key(R, form::Key::Edit(left.clone()), None, Mods::default());
+        drawn(&d, &t);
+        assert_eq!(d.name_first(), first);
+    }
+}
+
+#[test]
+fn the_rename_box_takes_a_drag_a_double_click_and_a_right_press() {
+    let t = text();
+    let mut d = multi(DlgMode::Open, false);
+    d.click(R, entry_hit(1), Mods::default());
+    d.begin_rename();
+    drawn(&d, &t);
+    let lay = d.shell_layout(R, &ControlMetrics::CLASSIC);
+    let b = shellview::rename_rect(&d.shell, &lay, 1, &t, 11).unwrap();
+    let y = b.y + b.height / 2;
+    let press = |d: &mut FileDlg, x: i32, time| {
+        let hit = d.hit(&t, 11, R, x, y);
+        let click = Theme::default().metrics.click(x, y, time);
+        d.press_with(&t, 11, R, hit, click, false).expect("taken");
+    };
+    let picked = |d: &FileDlg| d.focused_edit().unwrap().selected_text().to_string();
+    press(&mut d, b.x + 3, 0);
+    assert_eq!(picked(&d), "");
+    d.motion(&t, 11, R, b.right() + 40, y);
+    assert_eq!(picked(&d), "a.txt");
+    d.release();
+
+    let hit = d.hit(&t, 11, R, b.x + 3, y);
+    d.right_click(&t, 11, R, hit, (b.x + 3, y));
+    assert_eq!(picked(&d), "a.txt", "a press in the selection keeps it");
+
+    press(&mut d, b.x + 3, 5000);
+    d.cancel_pointer();
+    d.motion(&t, 11, R, b.right() + 40, y);
+    assert_eq!(picked(&d), "", "a covered window lets the sweep go");
+    press(&mut d, b.x + 3, 5100);
+    assert_eq!(picked(&d), "a", "the word");
+}

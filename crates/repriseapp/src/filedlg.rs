@@ -1763,15 +1763,16 @@ impl Host {
                 time,
             }) => {
                 let hit = dlg.hit(text, px, r, *x, *y);
-                let double = self.clicks.press(hit, metrics.click(*x, *y, *time));
-                match dlg.press_with(text, px, r, hit, (*x, *y)) {
+                let click = metrics.click(*x, *y, *time);
+                let double = self.clicks.press(hit, click);
+                match dlg.press_with(text, px, r, hit, click, m.shift) {
                     Some(ev) => ev,
                     None if double => dlg.double_click(text, px, r, hit, (*x, *y)),
                     None => dlg.click_at(r, hit, mods(m), (*x, *y)),
                 }
             }
-            // File name takes the focus for the edit menu the host opens over it; the list opens
-            // its context menu.
+            // File name and the rename box take it for the edit menu the host opens over them; the
+            // list opens its context menu.
             Event::Pointer(PointerInput::Press {
                 x,
                 y,
@@ -1779,7 +1780,7 @@ impl Host {
                 ..
             }) => {
                 let hit = dlg.hit(text, px, r, *x, *y);
-                dlg.right_click(r, hit, (*x, *y))
+                dlg.right_click(text, px, r, hit, (*x, *y))
             }
             Event::Pointer(PointerInput::Press {
                 x,

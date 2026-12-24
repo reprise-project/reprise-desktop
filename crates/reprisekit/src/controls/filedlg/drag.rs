@@ -79,6 +79,12 @@ impl FileDlg {
         crate::textedit::field_index_at(text, self.filename.text(), first, x, px)
     }
 
+    /// The byte of File name, as last drawn in `r`, at `x`.
+    pub(super) fn name_at(&self, text: &TextRenderer, px: u32, r: Rect, x: i32) -> usize {
+        let inner = self.name_inner(text, px, r);
+        self.name_index_at(text, px, self.name_first(), x - inner.x)
+    }
+
     /// The first byte shown one step on for a drag resting at File name's edge
     /// ([`crate::textedit::drag_scroll`]), None when it stays.
     pub fn drag_scroll(&self, text: &TextRenderer, px: u32, r: Rect) -> Option<usize> {

@@ -37,6 +37,7 @@ use crate::controls::treeview::{self, Node, Style, TreeView};
 use crate::glob;
 use crate::look::Paint;
 use crate::look::widgets::item;
+use crate::pointer::Click;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::{Caret, EditKey};
@@ -1119,19 +1120,37 @@ impl FileDlg {
             || self.extra_list_open()
     }
 
-    /// A press on the chrome, with the text the dialog is drawn with: what [`FileDlg::click_at`]
-    /// does for the other parts. An open popup, or a completion row pressed, goes to `click_at`
-    /// first; a press on the chrome closes the completion list, then reaches the part. `None`
-    /// for a press the chrome does not take.
+    /// A left press on the chrome, File name or the open rename box, with the text the dialog is
+    /// drawn with: what [`FileDlg::click_at`] does for the other parts. An open popup, or a
+    /// completion row pressed, goes to `click_at` first; a press here closes the completion list,
+    /// then reaches the part. `None` for a press on any other part.
     pub fn press_with(
         &mut self,
         text: &TextRenderer,
         px: u32,
         r: Rect,
         hit: Option<Hit>,
-        at: (i32, i32),
+        click: Click,
+        shift: bool,
     ) -> Option<Event> {
-        if !self.glass() || self.popup_open() {
+        if let (None, Some((_, ed)), Some(Hit::Rename(at))) =
+            (&self.context, &mut self.shell.edit, hit)
+        {
+            self.rename_press.press(ed, at, click, shift);
+            self.complete.close();
+            return Some(Event::Redraw);
+        }
+        if self.popup_open() {
+            return None;
+        }
+        if let Some(Hit::FileName) = hit {
+            let at = self.name_at(text, px, r, click.x);
+            self.name_press.press(&mut self.filename, at, click, shift);
+            self.complete.close();
+            self.focus = Focus::FileName;
+            return Some(self.left_address(Event::Redraw));
+        }
+        if !self.glass() {
             return None;
         }
         let hit = hit.filter(|h| matches!(h, Hit::Nav(_) | Hit::Commands(_) | Hit::NavPane(_)))?;
@@ -1139,7 +1158,7 @@ impl FileDlg {
         let cm = self.drawn.0.get();
         let lay = self.chrome_parts(text, px, r, &cm);
         let ev = match hit {
-            Hit::Nav(h) => self.nav_press(h, at.0, &lay, text, px, &cm),
+            Hit::Nav(h) => self.nav_press(h, click.x, &lay, text, px, &cm),
             Hit::Commands(h) => self.bar_press(h, &lay),
             Hit::NavPane(h) => self.pane_press(h, &lay),
             _ => return None,
@@ -1191,8 +1210,7 @@ impl FileDlg {
         }
         let focus = match hit {
             Some(Hit::FileName) => {
-                let inner = self.name_inner(text, px, r);
-                let at = self.name_index_at(text, px, self.name_first(), x - inner.x);
+                let at = self.name_at(text, px, r, x);
                 if !self.filename.press_middle(at) {
                     return false;
                 }

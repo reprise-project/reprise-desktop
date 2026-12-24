@@ -132,7 +132,7 @@ fn mid(r: Rect) -> (i32, i32) {
 fn click(d: &mut FileDlg, text: &TextRenderer, at: (i32, i32)) -> Vec<String> {
     let r = client(d);
     let hit = d.hit(text, 12, r, at.0, at.1);
-    let down = match d.press_with(text, 12, r, hit, at) {
+    let down = match d.press_with(text, 12, r, hit, press_at(at), false) {
         Some(ev) => ev,
         None => d.click_at(r, hit, Mods::default(), at),
     };
@@ -365,7 +365,10 @@ fn a_completion_row_pressed_under_the_chrome_fills_file_name() {
     pc.set_listing(edit, &want, vec![letters]);
     assert!(d.complete.is_open());
     let (r, hit) = (client(&d), Some(Hit::Completion(0)));
-    assert!(d.press_with(&text, 12, r, hit, (0, 0)).is_none());
+    assert!(
+        d.press_with(&text, 12, r, hit, press_at((0, 0)), false)
+            .is_none()
+    );
     d.click_at(r, hit, Mods::default(), (0, 0));
     assert!(d.file_name().starts_with("Letters"), "{}", d.file_name());
 }
@@ -945,7 +948,7 @@ fn the_pane_lists_places_and_drives_and_opens_them() {
     let r = client(&d);
     let at = row(3);
     let hit = d.hit(&text, 12, r, at.0, at.1);
-    d.right_click(r, hit, at);
+    d.right_click(&text, 12, r, hit, at);
     assert_eq!(d.context.as_ref().and_then(|c| c.place), Some(3));
 }
 
@@ -1436,7 +1439,10 @@ fn a_glass_details_divider_drags_and_esc_puts_it_back() {
     let hit = d.hit(&text, 12, r, x, y);
     assert_eq!(hit, Some(Hit::Shell(shellview::Hit::Divider(0))));
     let width = d.shell.columns[0].width;
-    assert!(d.press_with(&text, 12, r, hit, (x, y)).is_none());
+    assert!(
+        d.press_with(&text, 12, r, hit, press_at((x, y)), false)
+            .is_none()
+    );
     d.click_at(r, hit, Mods::default(), (x, y));
     d.motion(&text, 12, r, x + 30, y);
     assert!(d.shell.columns[0].width > width, "the drag widens Name");

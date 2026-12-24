@@ -25,13 +25,13 @@ fn a_right_press_on_an_entry_selects_it_and_opens_its_menu() {
     d.click(R, entry_hit(1), Mods::default());
     d.click(R, entry_hit(2), CTRL);
     assert!(matches!(
-        d.right_click(R, entry_hit(2), (300, 120)),
+        d.right_click(&text(), 11, R, entry_hit(2), (300, 120)),
         Event::Redraw
     ));
     assert_eq!(d.selected().len(), 2, "a press on the selection keeps it");
     assert_eq!(labels(&d, 0), ["Select", "-", "Delete", "Rename (greyed)"]);
     assert!(matches!(
-        d.right_click(R, entry_hit(3), (300, 140)),
+        d.right_click(&text(), 11, R, entry_hit(3), (300, 140)),
         Event::Redraw
     ));
     assert_eq!(
@@ -45,7 +45,7 @@ fn a_right_press_on_an_entry_selects_it_and_opens_its_menu() {
         other => panic!("Select accepts the file, got {other:?}"),
     }
     assert!(d.context.is_none());
-    d.right_click(R, entry_hit(0), (300, 100));
+    d.right_click(&text(), 11, R, entry_hit(0), (300, 100));
     assert!(
         matches!(
             menu_key(&mut d, form::Key::Char('s')),
@@ -53,7 +53,7 @@ fn a_right_press_on_an_entry_selects_it_and_opens_its_menu() {
         ),
         "Select opens a folder"
     );
-    d.right_click(R, entry_hit(1), (300, 100));
+    d.right_click(&text(), 11, R, entry_hit(1), (300, 100));
     assert!(matches!(
         menu_key(&mut d, form::Key::Char('m')),
         Event::Redraw
@@ -64,7 +64,7 @@ fn a_right_press_on_an_entry_selects_it_and_opens_its_menu() {
 #[test]
 fn a_lone_folder_offers_pin_or_unpin() {
     let mut d = multi(DlgMode::Open, true);
-    d.right_click(R, entry_hit(0), (300, 100));
+    d.right_click(&text(), 11, R, entry_hit(0), (300, 100));
     assert_eq!(
         labels(&d, 0),
         ["Select", "-", "Pin to Places", "-", "Delete", "Rename"]
@@ -74,13 +74,13 @@ fn a_lone_folder_offers_pin_or_unpin() {
         other => panic!("Pin to Places pins the folder, got {other:?}"),
     }
     d.set_pinned_entries(vec!["sub".into()]);
-    d.right_click(R, entry_hit(0), (300, 100));
+    d.right_click(&text(), 11, R, entry_hit(0), (300, 100));
     assert_eq!(labels(&d, 0)[2], "Unpin from Places");
     assert!(matches!(
         menu_key(&mut d, form::Key::Char('i')),
         Event::PinEntry { pin: false, .. }
     ));
-    d.right_click(R, entry_hit(1), (300, 100));
+    d.right_click(&text(), 11, R, entry_hit(1), (300, 100));
     assert_eq!(labels(&d, 0), ["Select", "-", "Delete", "Rename"], "a file");
 }
 
@@ -110,9 +110,9 @@ fn pinned_dialog() -> FileDlg {
 fn a_pinned_tile_opens_unpins_and_moves() {
     let mut d = pinned_dialog();
     let tile = |i| Some(Hit::Places(i));
-    d.right_click(R, tile(1), (20, 100));
+    d.right_click(&text(), 11, R, tile(1), (20, 100));
     assert!(d.context.is_none(), "a built-in tile has no menu");
-    d.right_click(R, tile(3), (20, 300));
+    d.right_click(&text(), 11, R, tile(3), (20, 300));
     assert_eq!(
         labels(&d, 0),
         [
@@ -128,7 +128,7 @@ fn a_pinned_tile_opens_unpins_and_moves() {
         menu_key(&mut d, form::Key::Char('d')),
         Event::ShiftPlace { tile: 3, up: false }
     ));
-    d.right_click(R, tile(4), (20, 300));
+    d.right_click(&text(), 11, R, tile(4), (20, 300));
     assert_eq!(
         labels(&d, 0),
         [
@@ -145,7 +145,7 @@ fn a_pinned_tile_opens_unpins_and_moves() {
         menu_key(&mut d, form::Key::Char('i')),
         Event::UnpinPlace(4)
     ));
-    d.right_click(R, tile(3), (20, 300));
+    d.right_click(&text(), 11, R, tile(3), (20, 300));
     assert!(matches!(
         menu_key(&mut d, form::Key::Enter),
         Event::NeedPlace(3)
@@ -194,7 +194,13 @@ fn pinned_tiles_never_grow_the_dialog() {
 fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
     let text = text();
     let mut d = multi(DlgMode::Open, false);
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (200, 100));
+    d.right_click(
+        &text,
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (200, 100),
+    );
     assert!(
         d.selected().is_empty(),
         "the background press clears the selection"
@@ -246,12 +252,24 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
     assert_eq!(d.shell.mode, Mode::Details);
     assert!(d.context.is_none());
 
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    d.right_click(
+        &text,
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (400, 300),
+    );
     assert!(matches!(
         menu_key(&mut d, form::Key::Char('e')),
         Event::Refresh
     ));
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    d.right_click(
+        &text,
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (400, 300),
+    );
     assert!(
         matches!(menu_key(&mut d, form::Key::Char('w')), Event::Redraw),
         "New opens"
@@ -261,7 +279,13 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
         "its Folder is lit"
     );
 
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    d.right_click(
+        &text,
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (400, 300),
+    );
     assert!(matches!(
         d.click(R, Some(Hit::Places(0)), Mods::default()),
         Event::Redraw
@@ -277,7 +301,13 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
 fn a_letter_two_rows_share_lights_the_next_and_enter_picks_it() {
     let mut d = multi(DlgMode::Open, false);
     let was = d.shell.mode;
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    d.right_click(
+        &text(),
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (400, 300),
+    );
     assert!(matches!(
         menu_key(&mut d, form::Key::Char('v')),
         Event::Redraw
@@ -315,7 +345,13 @@ fn hidden_items_and_ctrl_h_toggle_hidden_entries_and_ask_for_a_relist() {
             Some(crate::controls::menu::MenuItem::Entry { checked: true, .. })
         )
     };
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    d.right_click(
+        &text(),
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (400, 300),
+    );
     menu_key(&mut d, form::Key::Char('v'));
     assert!(!checked(&d), "Hidden Items starts unticked");
     assert!(matches!(
@@ -324,7 +360,13 @@ fn hidden_items_and_ctrl_h_toggle_hidden_entries_and_ask_for_a_relist() {
     ));
     assert!(d.show_hidden());
     assert!(d.remembered().hidden, "the next dialog opens with it");
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    d.right_click(
+        &text(),
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (400, 300),
+    );
     menu_key(&mut d, form::Key::Char('v'));
     assert!(checked(&d), "and is ticked once on");
     menu_key(&mut d, form::Key::Escape);
@@ -392,7 +434,13 @@ fn shift_f10_opens_the_menu_from_the_keyboard_and_the_arrows_walk_it() {
 fn a_hosted_menu_and_its_submenu_open_where_the_dialog_shows_them() {
     let text = Rc::new(text());
     let mut d = multi(DlgMode::Open, false);
-    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    d.right_click(
+        &text,
+        11,
+        R,
+        Some(Hit::Shell(shellview::Hit::Background)),
+        (400, 300),
+    );
     d.key(R, form::Key::Down, None, Mods::default());
     d.key(R, form::Key::Right, None, Mods::default());
     let levels = d.context_levels(&text, 11, R, TextUnits::ONE);
@@ -443,7 +491,13 @@ fn the_menus_and_the_rename_box_are_drawn_as_pinned() {
         d.hold_list_keys();
         d.shortcut(R, keysym::MENU, false, false, false);
         got.push((format!("item menu {s}"), fnv(&shot(&d))));
-        d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (300, 200));
+        d.right_click(
+            &text,
+            11,
+            R,
+            Some(Hit::Shell(shellview::Hit::Background)),
+            (300, 200),
+        );
         d.key(R, form::Key::Down, None, Mods::default());
         d.key(R, form::Key::Right, None, Mods::default());
         got.push((format!("view submenu {s}"), fnv(&shot(&d))));

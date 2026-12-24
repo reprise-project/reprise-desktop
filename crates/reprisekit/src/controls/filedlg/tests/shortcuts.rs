@@ -139,7 +139,7 @@ fn the_menus_delete_clicked_with_shift_held_deletes_for_good() {
     for (mods, erase) in [(Mods::default(), false), (SHIFT, true)] {
         let mut d = multi(DlgMode::Open, false);
         d.click(R, entry_hit(1), Mods::default());
-        d.right_click(R, entry_hit(1), (100, 100));
+        d.right_click(&text(), 11, R, entry_hit(1), (100, 100));
         match d.click(R, delete_row, mods) {
             Event::Delete { names, erase: got } => {
                 assert_eq!(names, ["a.txt"]);

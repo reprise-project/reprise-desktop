@@ -243,7 +243,7 @@ impl FileDlg {
             let Some(Hit::Rename(at)) = hit else {
                 return self.commit_rename();
             };
-            ed.set_selection(at, at);
+            ed.place(at, mods.shift);
             return Event::Redraw;
         }
         if self.views_open {
@@ -686,6 +686,7 @@ impl FileDlg {
             m.release(&mut self.shell);
         }
         self.resizing = None;
+        self.release_fields();
         self.toolbar.pressed = None;
         self.shell.header.clear();
         self.places.pressed = None;
@@ -694,9 +695,15 @@ impl FileDlg {
         (nav.buttons.pressed, nav.crumbs.pressed, nav.search.clearing) = (None, None, false);
     }
 
-    /// Ends a press on a toolbar button, a Details column title (sorting by it when released on
+    fn release_fields(&mut self) {
+        self.name_press.release();
+        self.rename_press.release();
+    }
+
+    /// Ends a sweep in a text field, or a press on a toolbar button, a Details column title (sorting by it when released on
     /// it), a divider drag, a place or a marquee, the presses the dialog tracks.
     pub fn release(&mut self) -> Event {
+        self.release_fields();
         if let Some(m) = self.marquee.take() {
             m.release(&mut self.shell);
             return Event::Redraw;
@@ -720,7 +727,8 @@ impl FileDlg {
         }
     }
 
-    /// The pointer moved to (`x`, `y`) in `r`: a held Details divider sizes its column, the
+    /// The pointer moved to (`x`, `y`) in `r`: a sweep in File name or the rename box extends its
+    /// selection, a held Details divider sizes its column, the
     /// column title or the place under it lights, or the held title follows it. A redraw only
     /// when that changed and the look draws it lit.
     /// The extra rows light their own control under it, and a cut label there times its tip
@@ -732,6 +740,12 @@ impl FileDlg {
         if let Some((col, from, width)) = self.resizing {
             let u = self.drawn.0.get().text;
             return match shellview::resize_column(&mut self.shell, col, width, x - from, u) {
+                true => Event::Redraw,
+                false => Event::None,
+            };
+        }
+        if let Some(moved) = self.sweep_field(text, px, r, x, y) {
+            return match moved {
                 true => Event::Redraw,
                 false => Event::None,
             };
@@ -757,15 +771,55 @@ impl FileDlg {
         }
     }
 
+    /// A sweep in the rename box or File name follows the pointer to (`x`, `y`), past either edge
+    /// of File name to that end of the name: whether its selection moved. `None` with none held.
+    fn sweep_field(
+        &mut self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        x: i32,
+        y: i32,
+    ) -> Option<bool> {
+        if self.rename_press.holding() {
+            let cm = self.drawn.0.get();
+            let lay = self.shell_layout(r, &cm);
+            let at = shellview::edit_index_at(&self.shell, &lay, x, y, text, px)?;
+            let (_, ed) = self.shell.edit.as_mut()?;
+            return Some(self.rename_press.motion(ed, at));
+        }
+        if !self.name_press.holding() {
+            return None;
+        }
+        let field = self.layout(text, px, r, &self.drawn.0.get()).filename;
+        let at = match x {
+            _ if x < field.x => 0,
+            _ if x >= field.right() => self.filename.text().len(),
+            _ => self.name_at(text, px, r, x),
+        };
+        Some(self.name_press.motion(&mut self.filename, at))
+    }
+
     /// A right press at `at` on `hit`: on an entry it selects the entry unless it is selected
     /// already and opens the entries' menu, on the list's background it clears the selection and
-    /// opens the background's, on File name the field takes the focus for the host's edit menu.
-    /// An open rename box closes on the name typed, an open menu closes first.
-    pub fn right_click(&mut self, r: Rect, hit: Option<Hit>, at: (i32, i32)) -> Event {
+    /// opens the background's. On File name, which takes the focus, and in the open rename box
+    /// it moves the caret there unless it lands in the selection, for the host's edit menu.
+    /// Outside its box a rename closes on the name typed, an open menu closes first.
+    pub fn right_click(
+        &mut self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        hit: Option<Hit>,
+        at: (i32, i32),
+    ) -> Event {
         self.context = None;
-        if self.shell.edit.is_some() {
+        if let Some((_, ed)) = &mut self.shell.edit {
             return match hit {
-                Some(Hit::Rename(_)) => Event::None,
+                Some(Hit::Rename(at)) => {
+                    ed.press_for_menu(at);
+                    Event::Redraw
+                }
                 _ => self.commit_rename(),
             };
         }
@@ -792,7 +846,14 @@ impl FileDlg {
                 self.open_place_context(i, at, false);
                 Event::Redraw
             }
-            Some(Hit::FileName) => self.click(r, hit, Mods::default()),
+            Some(Hit::FileName) => {
+                if !self.popup_open() {
+                    let at = self.name_at(text, px, r, at.0);
+                    self.filename.press_for_menu(at);
+                }
+                let ev = self.click(r, hit, Mods::default());
+                self.left_address(ev)
+            }
             Some(Hit::NavPane(h)) => self.pane_context(h, at),
             _ => Event::None,
         }
@@ -871,6 +932,7 @@ impl FileDlg {
     }
 
     pub fn leave(&mut self) -> Event {
+        self.release_fields();
         let hid = (self.extra.as_mut()).is_some_and(|(f, _)| f.leave() != form::Event::None);
         let changed = self.shell.header.leave()
             | self.places.hover(None)
