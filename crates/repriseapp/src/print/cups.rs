@@ -148,7 +148,7 @@ pub struct Driverless {
 impl Queues {
     /// `found` added to the list as printers without a queue, none of this computer's own
     /// shared queues. An IPP printer that also announces IPPS is one printer, offered over
-    /// IPPS, when both are [`same_printer`]; a printer is left out when a queue prints through
+    /// IPPS, when both are [`avahi::Origin::same_printer`]; a printer is left out when a queue prints through
     /// any of its announcements. A name a destination already has is not offered again. When
     /// several printers on the network would get one queue name, all of them are numbered, so
     /// none takes the plain name another one is known by.
@@ -161,9 +161,9 @@ impl Queues {
         found.sort_by_key(|s| rank(s));
         let mut printers: Vec<Vec<&Service>> = Vec::new();
         for s in found {
-            let twin = printers
-                .iter_mut()
-                .find(|p| p[0].name.eq_ignore_ascii_case(&s.name) && same_printer(p[0], s));
+            let twin = printers.iter_mut().find(|p| {
+                p[0].name.eq_ignore_ascii_case(&s.name) && p[0].origin().same_printer(&s.origin())
+            });
             match twin {
                 Some(p) => p.push(s),
                 None => printers.push(vec![s]),
@@ -226,16 +226,6 @@ impl Queues {
         };
         self.driverless.insert(name, printer);
     }
-}
-
-/// Whether two announcements of one service name are one printer: the same host, and the
-/// same uuid when both carry one. A uuid alone is no proof, as anyone may announce it.
-fn same_printer(a: &Service, b: &Service) -> bool {
-    let uuids_agree = match (a.get("uuid"), b.get("uuid")) {
-        (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
-        _ => true,
-    };
-    !a.host.is_empty() && a.host.eq_ignore_ascii_case(&b.host) && uuids_agree
 }
 
 /// A document for [`print`]: a PDF, its title in the queue, and what the job asks of the printer.

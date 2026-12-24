@@ -220,6 +220,7 @@ job-printed = Printed
 device-network-driverless = network, no driver needed
 device-network = network
 device-local = connected to this computer
+device-local-serial = connected to this computer, serial number { $serial }
 device-label = { $name } ({ $how })
 
 ## Print queue
