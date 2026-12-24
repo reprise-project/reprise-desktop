@@ -2,36 +2,10 @@
 
 use std::io;
 
-/// Why writing a file in `folder` failed, worded to end "Cannot save photo.png: ...". A failure
-/// with no wording of its own keeps the error's text. `read_only` names the file when the caller
-/// found it there and read-only, so a refusal blames the file and not the folder.
-pub fn write_why(e: &io::Error, folder: &str, read_only: Option<&str>) -> String {
+/// The wording a file error takes; None for one that has none.
+fn kind_of(e: &io::Error) -> Option<&'static str> {
     use io::ErrorKind as K;
-    let kind = match e.kind() {
-        K::PermissionDenied if read_only.is_some() => "file-read-only",
-        K::PermissionDenied => "denied",
-        K::ReadOnlyFilesystem => "read-only",
-        K::StorageFull => "full",
-        K::QuotaExceeded => "quota",
-        K::NotFound | K::NotADirectory => "missing",
-        K::WouldBlock => "changed",
-        _ => return e.to_string(),
-    };
-    let name = read_only.unwrap_or_default();
-    tr!("write-why", kind = kind, folder = folder, name = name)
-}
-
-/// Why a file operation failed, worded to end "Cannot copy photo.png: ...". An error with a message
-/// of its own keeps it, as does a failure with no wording here, less its errno.
-pub fn why(e: &io::Error) -> String {
-    use io::ErrorKind as K;
-    if let Some(inner) = e.get_ref() {
-        return match inner.downcast_ref::<io::Error>() {
-            Some(e) => why(e),
-            None => e.to_string(),
-        };
-    }
-    let kind = match e.kind() {
+    Some(match e.kind() {
         _ if e.raw_os_error() == Some(libc::EIO) => "device",
         K::PermissionDenied => "denied",
         K::NotFound | K::NotADirectory => "missing",
@@ -42,15 +16,42 @@ pub fn why(e: &io::Error) -> String {
         K::InvalidFilename => "long-name",
         K::ResourceBusy | K::ExecutableFileBusy => "busy",
         K::TimedOut | K::HostUnreachable | K::NotConnected | K::StaleNetworkFileHandle => "silent",
-        _ => {
-            let text = e.to_string();
-            return match text.rsplit_once(" (os error ") {
-                Some((said, _)) => said.to_string(),
-                None => text,
-            };
-        }
+        _ => return None,
+    })
+}
+
+/// Worded to end "Cannot save photo.png: ...". `read_only` names a file the caller found read-only,
+/// so a refusal blames that and not the folder.
+pub fn write_why(e: &io::Error, folder: &str, read_only: Option<&str>) -> String {
+    use io::ErrorKind as K;
+    let kind = match (e.kind(), kind_of(e)) {
+        (K::PermissionDenied, _) if read_only.is_some() => "file-read-only",
+        (K::WouldBlock, _) => "changed",
+        (_, Some(kind @ ("denied" | "read-only" | "full" | "quota" | "missing"))) => kind,
+        (_, Some(kind)) if e.get_ref().is_none() => kind,
+        _ => return why(e),
     };
-    tr!("io-why", kind = kind)
+    let name = read_only.unwrap_or_default();
+    tr!("write-why", kind = kind, folder = folder, name = name)
+}
+
+/// Why a file operation failed, worded to end "Cannot copy photo.png: ...". An error with a message
+/// of its own keeps it, as does a failure with no wording here, less its errno.
+pub fn why(e: &io::Error) -> String {
+    if let Some(inner) = e.get_ref() {
+        return match inner.downcast_ref::<io::Error>() {
+            Some(e) => why(e),
+            None => e.to_string(),
+        };
+    }
+    if let Some(kind) = kind_of(e) {
+        return tr!("io-why", kind = kind);
+    }
+    let text = e.to_string();
+    match text.rsplit_once(" (os error ") {
+        Some((said, _)) => said.to_string(),
+        None => text,
+    }
 }
 
 #[cfg(test)]
@@ -86,6 +87,25 @@ mod tests {
     fn another_failure_keeps_its_own_text() {
         let e = io::Error::other("the encoder stopped");
         assert_eq!(write_why(&e, "/tmp", None), "the encoder stopped");
+        let e = io::Error::new(io::ErrorKind::TimedOut, "the encoder is stuck");
+        assert_eq!(write_why(&e, "/tmp", None), "the encoder is stuck");
+    }
+
+    #[test]
+    fn a_failed_save_never_shows_its_errno() {
+        for errno in 1..134 {
+            let said = os(errno);
+            assert!(
+                !said.is_empty() && !said.contains("os error"),
+                "{errno}: {said}"
+            );
+        }
+        assert_eq!(os(libc::EIO), "the drive cannot be read or written.");
+        assert_eq!(os(libc::EFBIG), "the file is too large for the drive.");
+        assert_eq!(os(libc::ENAMETOOLONG), "the name is too long.");
+        assert_eq!(os(libc::EBUSY), "the file is in use.");
+        assert_eq!(os(libc::ESTALE), "/srv/pics/ro is not responding.");
+        assert_eq!(os(libc::ETIMEDOUT), os(libc::ESTALE));
     }
 
     #[test]
