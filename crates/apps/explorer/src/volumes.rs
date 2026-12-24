@@ -14,7 +14,7 @@ use repriseapp::unlock::{self, Outcome, Unlock};
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
 use reprisefs::portable::{self, Device};
-use reprisefs::udisks::{BadLabelChar, Disk, Error, ErrorKind, Snapshot, Volume};
+use reprisefs::udisks::{self, BadLabelChar, Disk, Error, ErrorKind, Snapshot, Volume};
 use reprisekit::tr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -171,15 +171,19 @@ impl Explorer {
         self.go(Place::Folder(at), ctx)
     }
 
-    /// Eject on a mounted phone or camera: gvfs unmounts it, and Computer shows it unmounted when
-    /// gvfs says so. An unforced eject that fails as if in use asks before `force` drops what is
+    /// Eject on a mounted phone or camera: gvfs unmounts it, with balloons as [`Explorer::eject`]
+    /// has them, and Computer shows it unmounted when gvfs says so. An unforced eject that fails as if in use asks before `force` drops what is
     /// open on it.
     pub(crate) fn eject_device(&mut self, d: Device, force: bool, ctx: &mut Ctx) -> Reply {
         let Some(at) = d.mount.clone() else {
             return Reply::none();
         };
         self.spawn_job(ctx, move || {
-            let done = reprisefs::netshare::unmount(&at, force);
+            let mut notice = None;
+            let done = remove_telling(
+                || reprisefs::netshare::unmount(&at, force),
+                |told| tell_removal(&d.name, told, &mut notice),
+            );
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 let title = tr!(
                     "volumes-eject-device-problem-ejecting-name",
@@ -530,8 +534,9 @@ impl Explorer {
         }
     }
 
-    /// Safely removes `disk`, or unmounts and detaches the disk image `v` is on, on a job; a
-    /// refusal says why in a box.
+    /// Safely removes `disk`, or unmounts and detaches the disk image `v` is on, on a job. A
+    /// balloon says when it can be unplugged, and not to while it is still written to; a refusal
+    /// says why in a box.
     pub(crate) fn eject(&mut self, v: &Volume, disk: Option<&Disk>, ctx: &mut Ctx) -> Reply {
         let Some(udisks) = self.udisks.clone() else {
             return Reply::none();
@@ -550,14 +555,26 @@ impl Explorer {
             Some(d) if mounted_on(d) > 1 => d.name(),
             _ => v.name(disk),
         };
-        let image = v.image.as_ref().map(|i| i.loop_path.clone());
-        let disk = disk.map(|d| d.path.clone());
+        let image = v.image.clone();
+        let disk = disk.map(|d| (d.path.clone(), d.name()));
         self.spawn_job(ctx, move || {
             // Read again on the job: what is mounted or unlocked now is what has to come off.
-            let snap = udisks.snapshot();
+            let now = || udisks.snapshot();
             let removed = match (disk, image) {
-                (Some(disk), _) => udisks.safely_remove(&snap, &disk),
-                (None, Some(image)) => udisks.eject_image(&snap, &image),
+                (Some((disk, name)), _) => {
+                    let mut notice = None;
+                    remove_telling(
+                        || udisks.safely_remove(&now(), &disk),
+                        |told| tell_removal(&name, told, &mut notice),
+                    )
+                }
+                (None, Some(image)) => {
+                    let removed = udisks.eject_image(&now(), &image.loop_path);
+                    if removed.is_ok() {
+                        removed_balloon(udisks::image_balloon(&image.name()));
+                    }
+                    removed
+                }
                 (None, None) => Ok(()),
             };
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -790,6 +807,65 @@ impl Explorer {
     }
 }
 
+/// What a drive's removal has to say while it runs and once it is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    /// It takes a while, so the drive must stay plugged in.
+    Writing,
+    /// It ended, so [`Told::Writing`] no longer holds.
+    Ended,
+    Safe,
+}
+
+/// Runs `remove`, handing `tell` what there is to say. A refusal and a dismissed prompt are the
+/// caller's to word.
+fn remove_telling<E>(
+    remove: impl FnOnce() -> Result<(), E>,
+    mut tell: impl FnMut(Told) + Send,
+) -> Result<(), E> {
+    let mut slow = false;
+    let removed = udisks::telling_when_slow(remove, || {
+        slow = true;
+        tell(Told::Writing);
+    });
+    if slow {
+        tell(Told::Ended);
+    }
+    if removed.is_ok() {
+        tell(Told::Safe);
+    }
+    removed
+}
+
+const DRIVE_ICON: &str = "drive-removable-media";
+
+/// Shows what drive `disk`'s removal has to say; `notice` keeps the id of the balloon to take down.
+fn tell_removal(disk: &str, told: Told, notice: &mut Option<u32>) {
+    match told {
+        Told::Writing => {
+            let (app, (summary, body)) =
+                (tr!("copy-ended-explorer"), udisks::writing_balloon(disk));
+            match reprisebus::notify::notify_urgent(&app, DRIVE_ICON, &summary, &body) {
+                Ok(id) => *notice = Some(id),
+                Err(e) => log::warn!("explorer: the slow removal's balloon: {e}"),
+            }
+        }
+        Told::Ended => {
+            if let Some(Err(e)) = notice.take().map(reprisebus::notify::close) {
+                log::warn!("explorer: the slow removal's balloon stays: {e}");
+            }
+        }
+        Told::Safe => removed_balloon(udisks::safe_balloon(disk)),
+    }
+}
+
+fn removed_balloon((summary, body): (String, String)) {
+    let app = tr!("copy-ended-explorer");
+    if let Err(e) = reprisebus::notify::notify(&app, DRIVE_ICON, &summary, &body) {
+        log::warn!("explorer: the removal's balloon: {e}");
+    }
+}
+
 /// Why a drive of `fs_type` cannot take `label`, asked before UDisks2 is.
 fn refused_label(fs_type: &str, label: &str) -> Option<String> {
     // A label tool UDisks2 runs (e2label, fatlabel) may read a leading hyphen as an option.
@@ -902,4 +978,40 @@ fn label_limit(message: &str, fs_type: &str) -> Option<usize> {
 /// Whether `v` is the volume `was` was, a label written since or not.
 fn same_volume(v: &Volume, was: &Volume) -> bool {
     v.uuid == was.uuid && v.fs_type == was.fs_type && v.size == was.size
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finished_eject_is_told_once_a_slow_one_warns_first_and_a_dismissed_one_says_nothing() {
+        let run = |slow: bool, end: Result<(), ErrorKind>| {
+            let (tx, seen) = std::sync::mpsc::channel();
+            let mut told = Vec::new();
+            let remove = || {
+                if slow {
+                    let wait = std::time::Duration::from_secs(60);
+                    assert_eq!(seen.recv_timeout(wait), Ok(Told::Writing));
+                }
+                end.map_err(|kind| Error {
+                    kind,
+                    message: String::new(),
+                    came_off: Vec::new(),
+                    stuck: None,
+                })
+            };
+            let removed = remove_telling(remove, |t| {
+                told.push(t);
+                let _ = tx.send(t);
+            });
+            assert_eq!(removed.map_err(|e| e.kind), end);
+            told
+        };
+        assert_eq!(run(false, Ok(())), [Told::Safe]);
+        assert_eq!(run(true, Ok(())), [Told::Writing, Told::Ended, Told::Safe]);
+        assert!(run(false, Err(ErrorKind::Cancelled)).is_empty());
+        let failed = run(true, Err(ErrorKind::Busy));
+        assert_eq!(failed, [Told::Writing, Told::Ended]);
+    }
 }

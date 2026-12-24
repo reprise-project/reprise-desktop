@@ -1,7 +1,7 @@
 //! The Safely Remove Hardware icon: what reprise-drives shows on its
 //! `reprisetray` item and what a click means. A left click opens the menu as a
 //! flyout; a right click gets the same rows through the dbusmenu. Active only while a
-//! removable drive, phone or camera is mounted; otherwise Passive, behind the ^ cell, its menu
+//! removable drive, phone or camera is mounted, being removed or not known to be done; otherwise Passive, behind the ^ cell, its menu
 //! one greyed row saying there is nothing to remove.
 
 use reprisekit::trayart::TrayArt;
@@ -37,8 +37,9 @@ pub fn rows(entries: &[Entry]) -> Rows<TrayMsg> {
         rows.add(TrayMsg::Nothing, |id| Node::inert(id, nothing_to_remove()));
     }
     for e in entries {
-        rows.add(TrayMsg::Remove(e.target.clone()), |id| {
-            Node::row(id, e.label.clone())
+        rows.add(TrayMsg::Remove(e.target.clone()), |id| match e.removing {
+            true => Node::inert(id, e.label.clone()),
+            false => Node::row(id, e.label.clone()),
         });
     }
     rows
@@ -103,10 +104,12 @@ mod tests {
             Entry {
                 target: Target::Disk("a".into()),
                 label: "Safely remove A - X".into(),
+                removing: false,
             },
             Entry {
                 target: Target::Disk("b".into()),
                 label: "Safely remove B - Y".into(),
+                removing: false,
             },
         ];
         let n = rows(&entries).into_nodes();
@@ -130,6 +133,7 @@ mod tests {
         let entry = |name: &str| Entry {
             target: Target::Disk(name.into()),
             label: format!("Safely remove {name}"),
+            removing: false,
         };
         let shown = rows(&[entry("a"), entry("b")]).into_nodes();
         let now = [entry("b")];
@@ -150,6 +154,7 @@ mod tests {
         let one = [Entry {
             target: Target::Disk("a".into()),
             label: "x".into(),
+            removing: false,
         }];
         assert!(shown(&one).active);
         assert_eq!(shown(&one).tip, "Safely Remove Hardware");

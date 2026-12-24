@@ -965,14 +965,23 @@ mount-unsure = No answer came, so the drive may not be open. Check it and try ag
 no-answer = No answer came, so the change may not have been made. Check it and try again.
 
 ## Ejecting a drive
+# The balloon while a drive that is being removed is still written to: its title and its text.
+writing-title = Writing to { $disk }
+writing-body = Do not unplug it yet.
+safe-title = Safe To Remove Hardware
+safe-body = The '{ $disk }' device can now be safely removed from the system.
+# The balloon after a disk image came off; its title is the image's file name.
+image-body = The disk image is no longer mounted.
 eject-not-removable = This drive cannot be removed safely.
 eject-holds-system = This drive holds part of the system, so it cannot be removed safely.
 eject-held = Part of this drive is in use as swap space or by an LVM or RAID volume, so it cannot be removed safely.
 eject-not-stopped = Its volumes were unmounted, but the drive could not be stopped and may still be in use.
 eject-not-stopped-late = Its volumes were unmounted, but the password prompt for stopping the drive was open too long. The drive may still be in use.
-eject-not-stopped-unsure = Its volumes were unmounted, but no answer came about stopping the drive, so it may still be in use.
+eject-not-stopped-unsure = Its volumes were unmounted, but no answer came about stopping the drive, so data may still be written to it. Do not unplug it. Eject it again in a while.
 eject-late = The password prompt was open too long, so '{ $volume }' was not ejected. Try again.
-eject-unsure = No answer came, so '{ $volume }' may still be in use. Check it and try again.
+eject-unsure = No answer came, so data may still be written to '{ $volume }'. Do not unplug it. Eject it again in a while.
+# The same for a volume of a disk image, which is only read.
+eject-image-unsure = No answer came, so '{ $volume }' may still be in use. Check it and try again.
 eject-busy = '{ $volume }' is in use: a program is using a file on it. Close any program or window using it, and then try again.
 eject-denied = You do not have permission to eject '{ $volume }'.
 eject-failed = '{ $volume }' could not be ejected.

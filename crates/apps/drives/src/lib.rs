@@ -53,12 +53,12 @@ struct Flyout {
     by_key: bool,
 }
 
-/// The flyout's rows: a row per drive or device to remove, else one greyed row saying there is none.
+/// The flyout's rows: a row per drive or device to remove, greyed while it is being removed, else one greyed row saying there is none.
 fn menu_tree(entries: &[Entry]) -> MenuTree {
     let rows = match entries {
         [] => vec![MenuItem::entry(tray::nothing_to_remove()).enabled(false)],
         _ => (entries.iter())
-            .map(|e| MenuItem::entry(e.label.clone()))
+            .map(|e| MenuItem::entry(e.label.clone()).enabled(!e.removing))
             .collect(),
     };
     MenuTree::flat(rows)
@@ -94,6 +94,8 @@ struct Removing {
     named: String,
     /// A share's unmount that drops what is still open on it.
     forced: bool,
+    /// The balloon saying that it is still written to, by its tag.
+    notice: Option<u32>,
 }
 
 #[derive(Default)]
@@ -127,6 +129,9 @@ struct DrivesApp {
     /// The URIs of devices being mounted to open, so a second click starts no second mount.
     device_opening: HashSet<String>,
     removing: HashMap<Target, Removing>,
+    /// The balloons not to unplug a drive whose removal ended without an answer, by their tags. The
+    /// drive keeps its row, unmounted or not, to be removed again.
+    unsure: HashMap<Target, u32>,
     balloons: HashMap<u32, PathBuf>,
     /// Ask balloons by tag, kept after the balloon goes: the history still runs its buttons.
     asks: HashMap<u32, Arrival>,
@@ -170,7 +175,10 @@ impl DrivesApp {
     }
 
     fn push_state(&mut self) {
-        self.entries = model::entries(self.snap(), &self.shares);
+        let removing = self.removing.iter().map(|(t, r)| (t, r.disk.as_str()));
+        let unsure = |disk: &str| self.unsure.contains_key(&Target::Disk(disk.into()));
+        let entries = model::entries(self.snap(), &self.shares, &unsure);
+        self.entries = model::with_removing(entries, removing);
         let next = tray::shown(&self.entries);
         if self.tray_state.as_ref() == Some(&next) {
             return;
@@ -194,21 +202,37 @@ impl DrivesApp {
         let box_gone = self.unlock.as_ref().is_some_and(|u| gone(&u.volume));
         self.unlock_queue.retain(|v| !gone(v));
         self.open_after.retain(|v| snap.volume(v).is_some());
+        // A snapshot without any disk is a UDisks2 that does not answer, not a pulled drive.
+        let pulled = |t: &Target| matches!(t, Target::Disk(d) if !snap.disks.is_empty() && snap.disk(d).is_none());
+        let done: Vec<u32> = (self.unsure.extract_if(|t, _| pulled(t)))
+            .map(|(_, tag)| tag)
+            .collect();
         if box_gone {
             self.close_unlock();
+        }
+        for tag in done {
+            self.withdraw(Some(tag));
         }
         self.entries_changed();
     }
 
-    /// The tray takes the new rows; an open menu showing others closes.
+    /// The tray and an open menu take the new rows. A menu whose drives are no longer the same, in
+    /// the same order, closes: a click under way would take the wrong one.
     fn entries_changed(&mut self) {
         self.push_state();
-        if self
-            .flyout
-            .as_ref()
-            .is_some_and(|f| f.entries != self.entries)
-        {
-            self.flyout = None;
+        let Some(f) = self.flyout.as_mut().filter(|f| f.entries != self.entries) else {
+            return;
+        };
+        let targets = |entries: &[Entry]| -> Vec<Target> {
+            entries.iter().map(|e| e.target.clone()).collect()
+        };
+        match targets(&f.entries) == targets(&self.entries) {
+            true => {
+                f.entries = self.entries.clone();
+                f.tree = menu_tree(&f.entries);
+                f.menu = None;
+            }
+            false => self.flyout = None,
         }
     }
 
@@ -496,30 +520,91 @@ impl DrivesApp {
         }
     }
 
+    /// Starts removing `target`: `call` asks for it, false when no answer will come.
+    fn begin_removal(
+        &mut self,
+        target: Target,
+        r: Removing,
+        call: impl FnOnce(&watch::Calls) -> bool,
+    ) {
+        if self.calls.as_ref().is_none_or(call) {
+            let unsure = self.unsure.remove(&target);
+            self.withdraw(unsure);
+            self.removing.insert(target, r);
+            self.entries_changed();
+        }
+    }
+
+    /// `target`'s removal has not answered yet: a balloon that stays up until it does says not to
+    /// unplug it.
+    fn slow(&mut self, target: &Target) {
+        let tag = self.tag();
+        let Some(r) = self.removing.get_mut(target) else {
+            return;
+        };
+        r.notice = Some(tag);
+        let balloon = reprisefs::udisks::writing_balloon(&r.disk);
+        self.notify_urgent(balloon, tag);
+    }
+
+    /// A balloon that stays up until the user or [`DrivesApp::withdraw`] takes it down.
+    fn notify_urgent(&self, (summary, body): (String, String), tag: u32) {
+        if let Some(t) = &self.tray {
+            t.notify_urgent(
+                &summary,
+                &body,
+                tag,
+                reprisekit::trayart::TrayArt::Eject.id(),
+            );
+        }
+    }
+
+    fn withdraw(&self, tag: Option<u32>) {
+        if let (Some(tag), Some(t)) = (tag, &self.tray) {
+            t.withdraw(tag);
+        }
+    }
+
+    /// The removal of `target`, which has answered or was given up: its row and its notice go.
+    fn end_removal(&mut self, target: &Target) -> Option<Removing> {
+        let r = self.removing.remove(target)?;
+        self.withdraw(r.notice);
+        self.entries_changed();
+        Some(r)
+    }
+
     fn removed(&mut self, target: &Target, result: Result<(), reprisefs::udisks::Error>) {
-        let Some(r) = self.removing.remove(target) else {
+        let Some(r) = self.end_removal(target) else {
             return;
         };
         match result {
             Ok(()) => self.notify(match target {
-                Target::Image(_) => model::image_balloon(&r.disk),
-                Target::Disk(_) | Target::Mount(_) => model::safe_balloon(&r.disk),
+                Target::Image(_) => reprisefs::udisks::image_balloon(&r.disk),
+                Target::Disk(_) | Target::Mount(_) => reprisefs::udisks::safe_balloon(&r.disk),
             }),
             Err(e) => {
                 log::info!("removing {}: {e}", r.disk);
                 if let Some(text) = reprisefs::udisks::eject_failed_text(&r.named, &e) {
-                    self.notify((tr!("eject-failed", disk = r.disk.as_str()), text));
+                    let balloon = (tr!("eject-failed", disk = r.disk.as_str()), text);
+                    if e.kind == ErrorKind::GaveUp {
+                        let tag = self.tag();
+                        self.unsure.insert(target.clone(), tag);
+                        self.entries_changed();
+                        self.notify_urgent(balloon, tag);
+                    } else {
+                        self.notify(balloon);
+                    }
                 }
             }
         }
     }
 
     fn unmounted(&mut self, at: PathBuf, result: Result<(), reprisefs::netshare::Problem>) {
-        let Some(r) = self.removing.remove(&Target::Mount(at.clone())) else {
+        let Some(r) = self.end_removal(&Target::Mount(at.clone())) else {
             return;
         };
         match result {
-            Ok(()) => self.notify(model::safe_balloon(&r.disk)),
+            Ok(()) => self.notify(reprisefs::udisks::safe_balloon(&r.disk)),
             Err(e) if !r.forced && e.may_be_in_use() => {
                 log::info!("unmounting {}: {e:?}", r.disk);
                 let (summary, body) = model::busy_balloon(&r.disk, &r.named);
@@ -564,11 +649,9 @@ impl DrivesApp {
             disk: s.name.clone(),
             named: s.name.clone(),
             forced: true,
+            notice: None,
         };
-        self.removing.insert(target, r);
-        if let Some(c) = &self.calls {
-            c.unmount(at, true);
-        }
+        self.begin_removal(target, r, |c| c.unmount(at, true));
     }
 
     fn remove(&mut self, entry: &Entry) {
@@ -591,7 +674,7 @@ impl DrivesApp {
                     return;
                 };
                 let names: Vec<String> = mounted.iter().map(|v| v.name(None)).collect();
-                (model::image_name(image), names)
+                (image.name(), names)
             }
             Target::Mount(at) => {
                 let Some(s) = self.shares.iter().find(|s| s.path == *at) else {
@@ -601,11 +684,10 @@ impl DrivesApp {
                     disk: s.name.clone(),
                     named: s.name.clone(),
                     forced: false,
+                    notice: None,
                 };
-                self.removing.insert(entry.target.clone(), r);
-                if let Some(c) = &self.calls {
-                    c.unmount(at.clone(), false);
-                }
+                let at = at.clone();
+                self.begin_removal(entry.target.clone(), r, |c| c.unmount(at, false));
                 return;
             }
         };
@@ -616,11 +698,10 @@ impl DrivesApp {
             },
             disk: name,
             forced: false,
+            notice: None,
         };
-        self.removing.insert(entry.target.clone(), r);
-        if let Some(c) = &self.calls {
-            c.remove(entry.target.clone());
-        }
+        let target = entry.target.clone();
+        self.begin_removal(target.clone(), r, |c| c.remove(target));
     }
 
     fn open_folder(&mut self, tag: u32) {
@@ -734,6 +815,7 @@ impl DrivesApp {
                         }
                     }
                 }
+                watch::Msg::Slow(target) => self.slow(&target),
                 watch::Msg::Removed { target, result } => self.removed(&target, result),
                 watch::Msg::Shares(shares) => self.shares_changed(shares),
                 watch::Msg::Devices(devices) => self.devices_changed(devices),
@@ -1086,6 +1168,140 @@ mod tests {
     }
 
     #[test]
+    fn a_removal_greys_its_row_until_it_ends_and_a_slow_one_says_not_to_unplug() {
+        use reprisefs::udisks::{Disk, Error, Volume};
+        use reprisetray::Seen;
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = DrivesApp {
+            tray: Some(tray),
+            ..DrivesApp::default()
+        };
+        let snap = |mounted: bool| Snapshot {
+            disks: vec![Disk {
+                path: "stick".into(),
+                vendor: "Kingston".into(),
+                model: "DataTraveler".into(),
+                removable: true,
+                ..Disk::default()
+            }],
+            volumes: vec![Volume {
+                path: "sdb1".into(),
+                disk: Some("stick".into()),
+                label: Some("PHOTOS".into()),
+                filesystem: true,
+                mounts: match mounted {
+                    true => vec!["/run/media/u/PHOTOS".into()],
+                    false => Vec::new(),
+                },
+                ..Volume::default()
+            }],
+            filesystems: Vec::new(),
+        };
+        let row = |app: &DrivesApp| {
+            let shown = tray::shown(&app.entries);
+            let node = &shown.nodes[0];
+            (node.label.clone(), node.enabled, shown.active)
+        };
+        let balloons = |sent: &reprisetray::Sent| -> Vec<Seen> {
+            let seen = sent.stream().into_iter();
+            seen.filter(|s| !matches!(s, Seen::State(_))).collect()
+        };
+        let stick = Target::Disk("stick".into());
+        let ready = "Safely remove Kingston DataTraveler - PHOTOS";
+        let going = ("Removing Kingston DataTraveler...".into(), false, true);
+        app.snapshot_in(snap(true));
+        assert_eq!(row(&app), (ready.into(), true, true));
+
+        let (clicks, rx) = std::sync::mpsc::channel();
+        app.msgs = Some(rx);
+        clicks.send(reprisetray::Msg::Activate(5, 6)).unwrap();
+        app.wake(&mut test_ctx(100));
+        let entry = app.entries[0].clone();
+        app.remove(&entry);
+        assert_eq!(row(&app), going);
+        let f = app.flyout.as_ref().expect("the open menu stays");
+        assert!(f.entries[0].removing, "and shows the removal");
+        app.slow(&stick);
+        app.snapshot_in(snap(false));
+        assert_eq!(row(&app), going, "unmounted, but still written to");
+        let notice = "Writing to Kingston DataTraveler".to_string();
+        assert_eq!(balloons(&sent), [Seen::Resident(notice.clone())]);
+        app.removed(&stick, Ok(()));
+        assert_eq!(
+            row(&app),
+            ("No drive or device to remove".into(), false, false)
+        );
+        let safe = Seen::Balloon("Safe To Remove Hardware".into());
+        assert_eq!(balloons(&sent), [Seen::Withdrawn(0), safe]);
+
+        app.snapshot_in(snap(true));
+        let error = |kind| Error {
+            kind,
+            message: String::new(),
+            came_off: Vec::new(),
+            stuck: None,
+        };
+        let failed = Seen::Balloon("Problem Ejecting Kingston DataTraveler".into());
+        for (kind, told) in [
+            (ErrorKind::Busy, vec![failed]),
+            (ErrorKind::Cancelled, Vec::new()),
+        ] {
+            app.remove(&entry);
+            app.slow(&stick);
+            let tag = app.removing[&stick].notice.expect("a notice");
+            app.removed(&stick, Err(error(kind)));
+            assert_eq!(row(&app), (ready.into(), true, true));
+            let mut seen = vec![Seen::Resident(notice.clone()), Seen::Withdrawn(tag)];
+            seen.extend(told);
+            assert_eq!(balloons(&sent), seen);
+        }
+
+        app.remove(&entry);
+        app.slow(&stick);
+        app.removed(&stick, Err(error(ErrorKind::GaveUp)));
+        let unsure = "Problem Ejecting Kingston DataTraveler".to_string();
+        assert_eq!(
+            sent.urgencies(),
+            [(notice.clone(), true), (unsure, true)],
+            "data may still be written, so the notice is followed by another that stays"
+        );
+        let tag = app.unsure[&stick];
+        app.snapshot_in(snap(false));
+        let again = "Safely remove Kingston DataTraveler";
+        assert_eq!(
+            row(&app),
+            (again.into(), true, true),
+            "unmounted, but not known to be done"
+        );
+        let entry = app.entries[0].clone();
+        app.remove(&entry);
+        assert_eq!(row(&app), going);
+        assert_eq!(balloons(&sent), [Seen::Withdrawn(tag)], "asked again");
+
+        app.removed(&stick, Err(error(ErrorKind::GaveUp)));
+        assert_eq!(row(&app), (again.into(), true, true), "at once");
+        balloons(&sent);
+        let tag = app.unsure[&stick];
+        app.snapshot_in(Snapshot::default());
+        assert_eq!(balloons(&sent), [], "a silent UDisks2 lists no disk at all");
+        app.snapshot_in(snap(false));
+        assert_eq!(row(&app), (again.into(), true, true));
+        app.snapshot_in(Snapshot {
+            disks: vec![Disk {
+                path: "internal".into(),
+                ..Disk::default()
+            }],
+            ..Snapshot::default()
+        });
+        assert_eq!(
+            balloons(&sent),
+            [Seen::Withdrawn(tag)],
+            "the drive was pulled"
+        );
+        assert!(app.entries.is_empty());
+    }
+
+    #[test]
     fn a_device_that_will_not_unmount_offers_remove_anyway_whatever_the_language() {
         use reprisefs::netshare::Problem;
         let mut app = DrivesApp::default();
@@ -1095,6 +1311,7 @@ mod tests {
                 disk: "Pixel 9".into(),
                 named: "Pixel 9".into(),
                 forced,
+                notice: None,
             };
             app.removing.insert(Target::Mount(at.clone()), r);
             app.unmounted(at.clone(), Err(problem));
