@@ -297,6 +297,10 @@ pub struct WgSheet {
     shown: Option<usize>,
     /// The sheet shows no MTU; a loaded or imported one rides along.
     mtu: Option<u32>,
+    /// An import's routing lines, which the sheet shows no more than the MTU.
+    peer_routes: Option<bool>,
+    route_table: Option<u32>,
+    fwmark: Option<u32>,
     stored_key: bool,
     key_flags: u32,
     agent_key: Psk,
@@ -316,6 +320,9 @@ impl WgSheet {
             peers: cfg.peers.clone(),
             shown: None,
             mtu: cfg.mtu,
+            peer_routes: cfg.peer_routes,
+            route_table: cfg.route_table,
+            fwmark: cfg.fwmark,
             stored_key: cfg.stored_key,
             key_flags: cfg.key_flags,
             agent_key: cfg.agent_key.clone(),
@@ -325,7 +332,7 @@ impl WgSheet {
         s
     }
 
-    pub fn fresh(existing: &[nm::Vpn]) -> WgSheet {
+    pub fn fresh(existing: &[nm::Vpn], ifaces: &[String]) -> WgSheet {
         let n = (1..)
             .find(|n| {
                 let name = format!("WireGuard {n}");
@@ -334,7 +341,7 @@ impl WgSheet {
             .unwrap_or(1);
         let cfg = wg::Config {
             name: format!("WireGuard {n}"),
-            iface: wg::free_iface("wg0", existing),
+            iface: wg::free_iface("wg0", ifaces),
             private_key: wg::generate_key().unwrap_or_default(),
             peers: vec![wg::Peer::default()],
             ..wg::Config::default()
@@ -447,6 +454,9 @@ impl WgSheet {
             dns: wg::split(f.edit_text("dns")),
             listen_port: port.parse::<u16>().ok().filter(|&p| p != 0),
             mtu: self.mtu,
+            peer_routes: self.peer_routes,
+            route_table: self.route_table,
+            fwmark: self.fwmark,
             peers: self.peers.clone(),
             stored_key: self.stored_key,
             key_flags: self.key_flags,
@@ -1022,6 +1032,9 @@ mod tests {
             dns: vec!["10.0.0.1".into()],
             listen_port: Some(51820),
             mtu: Some(1380),
+            peer_routes: Some(false),
+            route_table: Some(1234),
+            fwmark: Some(51820),
             peers: vec![wg::Peer {
                 public_key: KEY_B.into(),
                 endpoint: "vpn.example.org:51820".into(),
@@ -1284,7 +1297,10 @@ mod tests {
             iface: iface.into(),
             ..nm::Vpn::default()
         };
-        let fresh = |taken: &[nm::Vpn]| WgSheet::fresh(taken).config();
+        let fresh = |taken: &[nm::Vpn]| {
+            let ifaces: Vec<String> = taken.iter().map(|v| v.iface.clone()).collect();
+            WgSheet::fresh(taken, &ifaces).config()
+        };
         let c = fresh(&[saved("Home", "wg0"), saved("Office", "wg2")]);
         assert_eq!((&*c.name, &*c.iface), ("WireGuard 1", "wg1"));
         let c = fresh(&[saved("WireGuard 1", "away")]);

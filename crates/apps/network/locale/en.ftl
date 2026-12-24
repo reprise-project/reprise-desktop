@@ -31,6 +31,8 @@ network-open = Open
 network-filter-vpn = VPN Files (*.conf;*.ovpn;*.pcf)
 network-filter-keys = Certificates and Keys (*.crt;*.pem;*.key)
 network-filter-all = All Files (*.*)
+network-import-commands = NetworkManager cannot run these lines of the file: { $lines }. A firewall rule or kill switch in them is not set up.
+network-import-too-big = { $path } is too large for a connection file.
 network-import-unreadable = { $path } could not be read: { $why }.
 
 ## Import plan

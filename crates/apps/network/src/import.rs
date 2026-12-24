@@ -13,7 +13,8 @@ const PLUGIN_DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkMana
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Plan {
-    WireGuard(Box<wg::Config>),
+    /// With the names of the file's commands, which are left out.
+    WireGuard(Box<wg::Config>, Vec<&'static str>),
     Plugins(Vec<String>),
 }
 
@@ -83,7 +84,8 @@ pub fn plan(path: &Path, text: Option<&str>, installed: &[String]) -> Result<Pla
             .lines()
             .any(|l| l.trim().eq_ignore_ascii_case("[Interface]"))
     {
-        return wg::parse_conf(text, &stem).map(|c| Plan::WireGuard(Box::new(c)));
+        return wg::parse_conf(text, &stem)
+            .map(|(c, skipped)| Plan::WireGuard(Box::new(c), skipped));
     }
     match wanted(&ext) {
         Some(kind) if installed.iter().any(|p| p == kind) => Ok(Plan::Plugins(vec![kind.into()])),
@@ -113,7 +115,7 @@ mod tests {
     fn a_wireguard_file_opens_in_the_sheet() {
         let text = "[Interface]\nPrivateKey = x\n";
         match plan(Path::new("/tmp/Home Office.conf"), Some(text), &[]) {
-            Ok(Plan::WireGuard(c)) => {
+            Ok(Plan::WireGuard(c, _)) => {
                 assert_eq!(c.name, "Home Office");
                 assert_eq!(c.iface, "HomeOffice");
             }
