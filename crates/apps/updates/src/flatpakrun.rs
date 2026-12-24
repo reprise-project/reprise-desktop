@@ -12,6 +12,7 @@ use std::time::Duration;
 use reprisefs::software::{FlatpakRef, Installation, source_host};
 use reprisekit::tr;
 
+use crate::access::Wide;
 use crate::flatpak::{self, Follow, Pidfd};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -20,6 +21,10 @@ pub enum Stop {
     Dismissed,
     /// Told no at its last question, before it changed anything.
     Declined,
+    /// Told no: not all of this access was named before.
+    Access(Wide),
+    /// Told no: what it changes is not what the plan said.
+    Changed,
     Failed(String),
 }
 
@@ -30,8 +35,6 @@ pub enum Job<'a> {
     Sheet { source: Option<&'a str> },
     /// Takes the app that an update's maker put in the place of this one.
     Update,
-    /// An [`Job::Update`] that is told no once it has said what it changes.
-    Plan,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,6 +49,8 @@ pub struct Watch<'a> {
     pub started: &'a mut dyn FnMut(Pidfd),
     /// The most it downloads, in bytes.
     pub sized: &'a mut dyn FnMut(u64),
+    /// Asked at the last question, while flatpak waits: anything but Ok answers no.
+    pub go: &'a mut dyn FnMut(&Follow) -> Result<(), Stop>,
 }
 
 /// Without `-y`.
@@ -102,7 +107,8 @@ fn drive(
             String::from_utf8_lossy(&s).into_owned()
         })
     });
-    let stopped = converse(File::from(master), job, idle, watch.step, watch.sized, said);
+    let pid = child.id();
+    let stopped = converse(File::from(master), job, idle, || asleep(pid), watch, said);
     if matches!(stopped, Err(Stop::Failed(_))) {
         let _ = child.kill();
     }
@@ -138,13 +144,33 @@ fn raw(slave: &OwnedFd) -> std::io::Result<()> {
     }
 }
 
+/// How long flatpak writes nothing before the text it stopped at is taken for its question.
+const QUIET: Duration = Duration::from_millis(250);
+
+/// Whether the main thread of `pid` sleeps, as at a question; true when that cannot be read.
+fn asleep(pid: u32) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    (stat.rsplit_once(") ")).is_none_or(|(_, rest)| rest.starts_with(['S', 'Z']))
+}
+
+/// Whether flatpak waits for an answer. A text from a source can hold a question's words where a
+/// read ends: the rest of it still comes then, and an answer would go to the next real question.
+fn waits(tty: &File, asleep: impl Fn() -> bool) -> bool {
+    while !readable(tty, QUIET) {
+        if asleep() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Answers flatpak to its end, or stops at a question `job` has no answer for.
 fn converse(
     mut tty: File,
     job: Job,
     idle: Duration,
-    step: &mut dyn FnMut(&str, f64),
-    sized: &mut dyn FnMut(u64),
+    asleep: impl Fn() -> bool,
+    watch: Watch<'_>,
     follow: &mut Follow,
 ) -> Result<(), Stop> {
     let mut told = false;
@@ -175,32 +201,37 @@ fn converse(
             line.clear();
             asks.line(&text);
             if let Some((id, fraction)) = follow.line(&text) {
-                step(id, fraction);
+                (watch.step)(id, fraction);
             }
             if !told && follow.last.is_some() {
                 told = true;
                 if let Some(bytes) = follow.download() {
-                    sized(bytes);
+                    (watch.sized)(bytes);
                 }
             }
         }
-        let answer = match (asks.question(&String::from_utf8_lossy(&line)), job) {
-            (None, _) => continue,
-            (Some(Ask::Go), Job::Plan) => {
-                ended = Err(Stop::Declined);
-                "n\n"
-            }
-            (Some(Ask::Go | Ask::Take), _) => "y\n",
-            (Some(Ask::Replace), Job::Update | Job::Plan) => "y\n",
-            (Some(Ask::First), _) => "1\n",
-            (Some(Ask::Source(url)), Job::Sheet { source: Some(s) }) if s == url => "y\n",
+        let tail = String::from_utf8_lossy(&line);
+        if !Asks::is_question(&tail) || !waits(&tty, &asleep) {
+            continue;
+        }
+        let answer = match (asks.question(&tail), job) {
+            (Ask::Go, _) => match (watch.go)(follow) {
+                Ok(()) => "y\n",
+                Err(stop) => {
+                    ended = Err(stop);
+                    "n\n"
+                }
+            },
+            (Ask::Take, _) | (Ask::Replace, Job::Update) => "y\n",
+            (Ask::First, _) => "1\n",
+            (Ask::Source(url), Job::Sheet { source: Some(s) }) if s == url => "y\n",
             // A bundle's sheet names no source: Flatpak goes on when the runtime is there.
-            (Some(Ask::Source(_)), Job::Sheet { source: None }) => "n\n",
-            (Some(Ask::Source(url)), _) => {
+            (Ask::Source(_), Job::Sheet { source: None }) => "n\n",
+            (Ask::Source(url), _) => {
                 log::warn!("flatpak asked to add the source {url:?}");
                 return Err(Stop::Failed(tr!("installer-source-unnamed")));
             }
-            (Some(Ask::Replace | Ask::Other), _) => return unknown(&line),
+            (Ask::Replace | Ask::Other, _) => return unknown(&line),
         };
         line.clear();
         if let Err(e) = tty.write_all(answer.as_bytes()) {
@@ -255,25 +286,26 @@ impl Asks {
         }
     }
 
-    /// `tail` is the unfinished last line.
-    fn question(&mut self, tail: &str) -> Option<Ask> {
-        if !tail.ends_with("]: ") && !matches!(tail, "User: " | "Password: ") {
-            return None;
-        }
+    /// Whether the unfinished last line has the end of a question.
+    fn is_question(tail: &str) -> bool {
+        tail.ends_with("]: ") || matches!(tail, "User: " | "Password: ")
+    }
+
+    fn question(&mut self, tail: &str) -> Ask {
         if let Some(lines) = self.source.take() {
-            return Some(match lines.as_slice() {
+            return match lines.as_slice() {
                 [url] => Ask::Source(url.clone()),
                 _ => Ask::Other,
-            });
+            };
         }
         let yes = tail.ends_with(" [Y/n]: ");
-        Some(match tail {
+        match tail {
             _ if yes && tail.starts_with("Proceed with these changes to ") => Ask::Go,
             "Do you want to install it? [Y/n]: " => Ask::Take,
             "Replace? [Y/n]: " => Ask::Replace,
             _ if tail.starts_with("Which do you want to install (0 to abort)? [") => Ask::First,
             _ => Ask::Other,
-        })
+        }
     }
 }
 
@@ -454,13 +486,17 @@ mod tests {
     /// Runs `script` where flatpak would run.
     fn talk(script: &str, source: Option<&str>) -> (Result<(), Stop>, Vec<(String, f64)>) {
         let mut steps = Vec::new();
-        let ran = script_run(script, Job::Sheet { source }, &mut |id, f| {
-            steps.push((id.to_string(), f))
-        });
+        let step = &mut |id: &str, f| steps.push((id.to_string(), f));
+        let ran = script_run(script, Job::Sheet { source }, step, &mut |_| Ok(()));
         (ran.ended, steps)
     }
 
-    fn script_run(script: &str, job: Job, step: &mut dyn FnMut(&str, f64)) -> Ran {
+    fn script_run(
+        script: &str,
+        job: Job,
+        step: &mut dyn FnMut(&str, f64),
+        go: &mut dyn FnMut(&Follow) -> Result<(), Stop>,
+    ) -> Ran {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", script]);
         run_command(
@@ -471,6 +507,7 @@ mod tests {
                 step,
                 started: &mut |_| {},
                 sized: &mut |_| {},
+                go,
             },
         )
     }
@@ -482,6 +519,7 @@ mod tests {
             step: &mut |_, _| {},
             started: &mut |f| fd = Some(f),
             sized: &mut |_| {},
+            go: &mut |_| Ok(()),
         };
         let ran = run_command(Command::new("true"), Job::Update, ASK_IDLE, watch);
         assert_eq!(ran.ended, Ok(()));
@@ -501,10 +539,13 @@ mod tests {
              [ \"$a$b\" = yy ]"
         );
         let mut none = |_: &str, _: f64| {};
-        let plan = script_run(&script, Job::Plan, &mut none);
+        let plan = script_run(&script, Job::Update, &mut none, &mut |_| {
+            Err(Stop::Declined)
+        });
         assert_eq!(plan.ended, Err(Stop::Declined), "yes, then no");
         assert_eq!(plan.said.replaced, [("a.Old".into(), "a.New".into())]);
-        assert_eq!(script_run(&script, Job::Update, &mut none).ended, Ok(()));
+        let run = script_run(&script, Job::Update, &mut none, &mut |_| Ok(()));
+        assert_eq!(run.ended, Ok(()));
         let (sheet, _) = talk(&script, None);
         assert_eq!(sheet, Err(Stop::Failed(tr!("installer-asked-other"))));
     }
@@ -524,6 +565,23 @@ mod tests {
         let (ran, steps) = talk(&script, Some("https://dl.example.org/repo/"));
         assert_eq!(ran, Ok(()));
         assert_eq!(steps, [(String::new(), 0.4)]);
+    }
+
+    #[test]
+    fn only_the_last_question_flatpak_waits_at_gets_an_answer() {
+        // A reason from the source ends a write on a question of its own, twice.
+        let forged = "printf 'Info: app a.b.C branch stable is end-of-life, with reason:\\n'; \
+            for q in 'Replace?' 'Proceed with these changes to x?'; do \
+            printf \"   gone\\n$q [Y/n]: \"; sleep 0.1; printf 'and more\\n'; done; ";
+        let row = "printf ' 1.\\t   \\ta.b.C\\tstable\\tu\\thub\\t< 1.0 MB\\n\\n'; ";
+        let script = format!("{forged}{row}{GO}[ \"$b\" = y ]");
+        let mut asked = Vec::new();
+        let run = script_run(&script, Job::Update, &mut |_, _| {}, &mut |said| {
+            asked.push(said.rows.len());
+            Ok(())
+        });
+        assert_eq!(run.ended, Ok(()));
+        assert_eq!(asked, [1], "once, with the table before it");
     }
 
     #[test]
@@ -576,13 +634,13 @@ mod tests {
             "Open browser? [Y/n]: ",
             "Delete data for x? [y/n]: ",
         ] {
-            assert_eq!(Asks::default().question(ask), Some(Ask::Other), "{ask}");
+            assert_eq!(Asks::default().question(ask), Ask::Other, "{ask}");
         }
         assert_eq!(
             Asks::default().question("Which do you want to install (0 to abort)? [0-2]: "),
-            Some(Ask::First)
+            Ask::First
         );
-        assert_eq!(Asks::default().question("Installing… 4"), None);
+        assert!(!Asks::is_question("Installing… 4"));
     }
 
     #[test]
@@ -593,12 +651,12 @@ mod tests {
         let quoted = "Proceed with these changes to the system installation? [Y/n]: ";
         assert_eq!(
             asks.question(quoted),
-            Some(Ask::Source("https://dl.example.org/repo/".into()))
+            Ask::Source("https://dl.example.org/repo/".into())
         );
         asks.line("x depends on runtimes from:");
         asks.line("https://dl.example.org/repo/");
         asks.line("more");
-        assert_eq!(asks.question(quoted), Some(Ask::Other));
+        assert_eq!(asks.question(quoted), Ask::Other);
     }
 
     struct Dir(PathBuf);

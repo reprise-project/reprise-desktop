@@ -54,6 +54,15 @@ headline-needs = What you picked needs { $count ->
         [one] 1 more update
        *[other] { NUMBER($count, useGrouping: "false") } more updates
     }, now checked in the list. Click Install again to go ahead.
+# $count counts the updates, $apps the programs.
+headline-needs-access = { $count ->
+        [0] {""}
+        [one] 1 more update is needed, now checked.{" "}
+       *[other] { NUMBER($count, useGrouping: "false") } more updates are needed, now checked.{" "}
+    }{ $apps ->
+        [one] 1 program gets wide access: read its line under the list, then click Install again.
+       *[other] { NUMBER($apps, useGrouping: "false") } programs get wide access: read their lines under the list, then click Install again.
+    }
 needs-name-branch = { $name } ({ $branch })
 needs-name-branch-install = { $name } ({ $branch }, { $install })
 progress-line = { $doing } ({ $percent }%)
@@ -269,6 +278,19 @@ installer-note-ref-new-source = { $who ->
     [me] Its runtime comes from { $runtime }, a source this file does not name. Choose Install again to add it for you. It stays added.
    *[other] Its runtime comes from { $runtime }, a source this file does not name. Choose Install again to add it for every user. It stays added.
 }
+# $access is a sentence for each access that opens the sandbox wide (the "access-" messages).
+installer-note-access = { $access } Click Install again to install it.
+# The program was just installed. $access is as in installer-note-access.
+installer-note-access-late = It can do more than Reprise could tell before the install. { $access } Click Uninstall if you do not want that.
+installer-plan-unread = Flatpak did not say in a way Reprise can read what the install changes, so Reprise stopped it.
+access-outside = It can run programs outside its sandbox.
+access-files = It can read and change all your files.
+access-files-read = It can read all your files.
+access-devices = It can use every device of this computer.
+access-session-bus = It can control the programs in your session.
+access-system-bus = It can reach every service of the system.
+access-windows = It can read and control the windows of X11 programs.
+access-unread = Reprise could not read what it may do, so it may do anything.
 installer-note-ref-is-runtime = This file does not install a program but a part that other Flatpak programs load, so Reprise does not install it.
 installer-note-ref-address = This file names a source whose address is not a plain https:// one, so Reprise does not install from it.
 installer-note-ref-long = The address of a source is too long to show whole, so Reprise does not install from it.
@@ -346,10 +368,11 @@ pkgfile-pacman-failed = pacman did not install the package.
 flatpak-start-failed = Flatpak could not be started: { $why }.
 flatpak-failed = Flatpak failed.
 flatpak-plan-unread = Flatpak did not say what installing them would change.
+flatpak-plan-changed = What they change is different now. Click Install again to see it.
 # The line of an app that its maker replaced by another one, $name.
-update-replaced = its maker replaced it by { $name }, so Install uninstalls it
+update-replaced = Its maker replaced it by { $name }, so Install uninstalls it.
 # The line of the other app.
-update-replaces = replaces { $name }
+update-replaces = It replaces { $name }.
 update-from = from { $origin }
 update-from-size = from { $origin }, { $size } to download
 

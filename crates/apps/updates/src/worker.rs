@@ -61,7 +61,8 @@ pub enum Msg {
     },
     /// A device's request while its firmware installs, `None` once it carries on.
     Request(Option<Request>),
-    /// Nothing was installed: the picked Flatpak updates bring along these operations.
+    /// Nothing was installed: the picked Flatpak updates bring along these operations, or change
+    /// what was not told.
     Needs(Vec<Op>),
     Installed(Result<Restart, Failure>),
     /// The restart the system needs that no install here asked for, at start and on each change.
@@ -257,13 +258,13 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                 }
                 Job::Install(updates, allowed) => {
                     let done = match unpicked(&updates, &allowed) {
-                        Ok(needs) if !needs.is_empty() => {
+                        Ok((needs, _)) if !needs.is_empty() => {
                             poster.post(Msg::Needs(needs));
                             continue;
                         }
-                        Ok(_) => {
+                        Ok((_, plans)) => {
                             forget_snaps(&updates, &mut snaps);
-                            zbus::block_on(install(conn.as_ref(), updates, &poster, &jobs))
+                            zbus::block_on(install(conn.as_ref(), updates, &plans, &poster, &jobs))
                         }
                         Err(why) => {
                             log::warn!("planning the Flatpak updates: {why}");
@@ -512,10 +513,14 @@ fn stages(updates: Vec<Update>) -> Vec<Stage> {
     out
 }
 
-/// What Flatpak would update beyond the picked `updates` and `allowed`, or why that is not known:
-/// then nothing installs.
-fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<Vec<Op>, String> {
+/// What Flatpak does in each installation.
+type Plans = BTreeMap<Install, Vec<Op>>;
+
+/// What Flatpak would update beyond the picked `updates` and `allowed`, and its whole plans, or
+/// why they are not known: then nothing installs.
+fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<(Vec<Op>, Plans), String> {
     let mut out = Vec::new();
+    let mut plans = Plans::new();
     for stage in stages(updates.to_vec()) {
         let Stage::Flatpak(at, picked) = stage else {
             continue;
@@ -525,8 +530,9 @@ fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<Vec<Op>, String> {
         out.extend(
             model::unpicked(&ops, &picked, allowed).ok_or_else(|| tr!("flatpak-plan-unread"))?,
         );
+        plans.insert(at, ops);
     }
-    Ok(out)
+    Ok((out, plans))
 }
 
 fn ref_name(refs: &[Update], id: &str) -> String {
@@ -538,6 +544,7 @@ fn ref_name(refs: &[Update], id: &str) -> String {
 async fn install(
     conn: Option<&Connection>,
     updates: Vec<Update>,
+    plans: &Plans,
     poster: &Poster,
     jobs: &Jobs,
 ) -> Result<Restart, Failure> {
@@ -562,7 +569,8 @@ async fn install(
         let done = match (stage, conn) {
             (Stage::Flatpak(at, refs), _) => {
                 let ids: Vec<String> = refs.iter().map(|u| u.id.clone()).collect();
-                flatpak::install(at, &ids, &mut |id, f| {
+                let plan = plans.get(&at).map_or(&[][..], Vec::as_slice);
+                flatpak::install(at, &ids, plan, &mut |id, f| {
                     let line = (!id.is_empty())
                         .then(|| tr!("install-updating", name = ref_name(&refs, id)));
                     report(Some(f), line);
@@ -570,7 +578,8 @@ async fn install(
                 .map(|()| Restart::None)
                 .map_err(|e| match e {
                     Stop::Dismissed => Failure::Dismissed,
-                    Stop::Declined => Failure::Text(tr!("flatpak-plan-unread")),
+                    Stop::Changed => Failure::Text(tr!("flatpak-plan-changed")),
+                    Stop::Declined | Stop::Access(_) => Failure::Text(tr!("flatpak-plan-unread")),
                     Stop::Failed(why) => Failure::Text(why),
                 })
             }

@@ -3,7 +3,7 @@
 
 use std::io::Read;
 use std::os::unix::process::CommandExt;
-use std::process::{Command, ExitStatus};
+use std::process::{Command, ExitStatus, Output};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -13,7 +13,7 @@ const POLL: Duration = Duration::from_millis(20);
 /// For the pipes to reach their end after the kill, so output written just before is still read.
 const DRAIN: Duration = Duration::from_millis(250);
 
-/// The text is empty for a pipe the caller did not ask for.
+/// What is not UTF-8 is replaced; the text is empty for a pipe the caller did not ask for.
 #[derive(Debug)]
 pub struct Ran {
     pub status: ExitStatus,
@@ -71,6 +71,22 @@ pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
 
 /// [`run`] that fails with [`Error::TooMuch`] once a pipe passes `max` bytes.
 pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, Error> {
+    let out = run_until(cmd, within, max, &|| false)?;
+    let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+    Ok(Ran {
+        status: out.status,
+        stdout: text(out.stdout),
+        stderr: text(out.stderr),
+    })
+}
+
+/// [`run_capped`] whose deadline is also there once `stop` says so, with the bytes as written.
+pub fn run_until(
+    cmd: &mut Command,
+    within: Duration,
+    max: u64,
+    stop: &dyn Fn() -> bool,
+) -> Result<Output, Error> {
     let end = Instant::now() + within;
     cmd.process_group(0);
     die_with_thread(cmd);
@@ -95,7 +111,7 @@ pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, 
                 break;
             }
         }
-        if Instant::now() >= end {
+        if Instant::now() >= end || stop() {
             kill_group(group);
             // It may outlive SIGKILL for a while on a dead mount.
             std::thread::spawn(move || child.wait());
@@ -109,11 +125,11 @@ pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, 
         kill_group(group);
     }
     let status = child.wait().map_err(Error::Wait)?;
-    let left = |rx: mpsc::Receiver<String>| {
+    let left = |rx: mpsc::Receiver<Vec<u8>>| {
         rx.recv_timeout(end.saturating_duration_since(Instant::now()).max(DRAIN))
             .map_err(|_| Error::Timeout)
     };
-    let ran = Ran {
+    let ran = Output {
         status,
         stdout: left(stdout)?,
         stderr: left(stderr)?,
@@ -191,17 +207,16 @@ pub fn run_streamed(
     failed.map_or(Ok(()), Err)
 }
 
-/// Passing `max` bytes sets `over` and closes the pipe. What is not UTF-8 is replaced; no pipe is
-/// empty text.
+/// Passing `max` bytes sets `over` and closes the pipe. Sends nothing written for no pipe.
 fn read(
     pipe: Option<impl Read + Send + 'static>,
     max: u64,
     over: &Arc<AtomicBool>,
-) -> mpsc::Receiver<String> {
+) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     match pipe {
         None => {
-            let _ = tx.send(String::new());
+            let _ = tx.send(Vec::new());
         }
         Some(pipe) => {
             let over = over.clone();
@@ -211,7 +226,7 @@ fn read(
                 if bytes.len() as u64 > max {
                     over.store(true, Ordering::Relaxed);
                 }
-                let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+                let _ = tx.send(bytes);
             });
         }
     }
@@ -318,6 +333,10 @@ mod tests {
         assert!(matches!(ran, Err(Error::Timeout)), "{ran:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(gone(dir.path()), "its child is killed too");
+        // Past the program's own end, which would be Ok.
+        let within = Duration::from_secs(600);
+        let ran = run_until(&mut sh("sleep 60"), within, 1, &|| true);
+        assert!(matches!(ran, Err(Error::Timeout)), "told to stop: {ran:?}");
     }
 
     #[test]

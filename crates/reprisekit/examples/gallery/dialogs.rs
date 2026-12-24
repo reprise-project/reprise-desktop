@@ -146,6 +146,7 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         settings: None,
         run: false,
         clean_up: false,
+        uninstall: false,
         open: None,
         save_first: false,
         runs_on: false,

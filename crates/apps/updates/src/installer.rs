@@ -22,6 +22,7 @@ use reprisekit::theme::{FontConfig, TextUnits};
 use reprisekit::tr;
 use zbus::Connection;
 
+use crate::access::{self, Access, Wide};
 use crate::flatpakrun::{self, Job, RefInstall, Unready};
 use crate::leftover::Unneeded;
 use crate::model::{Install, split_package_id};
@@ -274,6 +275,9 @@ pub enum Msg {
     CleanUp(bool),
     /// The one program the install put in Start, which the last page offers to run.
     Runs(Box<AppEntry>),
+    /// The command line that asks to uninstall the app again: it got access that the sheet had not
+    /// told, which the last page does.
+    Late(Vec<String>),
     Ended(Result<(), Failure>),
 }
 
@@ -283,6 +287,8 @@ pub enum Failure {
     Dismissed,
     /// The runtime comes from this host, which the sheet has not named: it does, and asks again.
     Source(String),
+    /// The app gets this access, which the sheet has not told: it does, and asks again.
+    Access(Wide),
     Text(String),
 }
 
@@ -1176,6 +1182,7 @@ fn run(
     poster: &Poster,
     stop: &Mutex<Stopper>,
     handoff: &Handoff,
+    known: &mut Known,
 ) -> Result<(), Failure> {
     lock(stop).new_run();
     let mut doing = tr!("installer-preparing");
@@ -1221,7 +1228,13 @@ fn run(
             snap::Error::Failed(why) => Failure::Text(why),
         }),
         (Plan::Flatpak { at, args }, _) => {
-            run_flatpak(install_of(*at), args, None, verb, &mut report, poster, stop)
+            let run = FlatpakRun {
+                args,
+                source: None,
+                app: None,
+                known,
+            };
+            run_flatpak(*at, run, verb, &mut report, poster, stop)
         }
         (Plan::FlatpakRef { at, job }, _) => {
             let fetch = |url: &str| {
@@ -1235,9 +1248,13 @@ fn run(
             match ready {
                 _ if lock(stop).cancelled => Err(Failure::Text(String::new())),
                 Ok(r) => {
-                    let source = r.source.as_deref();
-                    let at = install_of(*at);
-                    run_flatpak(at, &r.args, source, verb, &mut report, poster, stop)
+                    let run = FlatpakRun {
+                        args: &r.args,
+                        source: r.source.as_deref(),
+                        app: Some(job.app_id()),
+                        known,
+                    };
+                    run_flatpak(*at, run, verb, &mut report, poster, stop)
                 }
                 Err(Unready::Tell(host)) => Err(Failure::Source(host)),
                 Err(Unready::Failed(why)) => Err(Failure::Text(why)),
@@ -1296,17 +1313,96 @@ fn stoppable(fd: flatpak::Pidfd, poster: &Poster, stop: &Mutex<Stopper>) {
     poster.post(Msg::Cancellable(true));
 }
 
+/// Stops at the wide access that an app gets and the sheet has not `told`: it tells that alone next.
+fn untold(
+    rows: &[flatpak::Row],
+    gains: Vec<BTreeSet<Access>>,
+    told: &mut Wide,
+) -> Result<(), flatpakrun::Stop> {
+    let mut wide = Wide::new();
+    for (row, gets) in rows.iter().zip(gains).filter(|(_, gets)| !gets.is_empty()) {
+        wide.entry(row.id.clone()).or_default().extend(gets);
+    }
+    let known = |(app, gets): (&String, &BTreeSet<Access>)| {
+        told.get(app).is_some_and(|told| gets.is_subset(told))
+    };
+    match wide.iter().all(known) {
+        true => Ok(()),
+        false => {
+            told.clone_from(&wide);
+            Err(flatpakrun::Stop::Access(wide))
+        }
+    }
+}
+
+/// What is known of the access of the apps that the sheet installs.
+#[derive(Default)]
+struct Known {
+    /// Told before the answer that installs them.
+    told: Wide,
+    /// Seen only once one was installed.
+    late: Option<Late>,
+}
+
+struct Late {
+    access: BTreeSet<Access>,
+    /// Asks to uninstall the app.
+    argv: Vec<String>,
+}
+
+struct FlatpakRun<'a> {
+    args: &'a [String],
+    /// The address of the one source it may add for a runtime.
+    source: Option<&'a str>,
+    /// The app it installs, where the file names it.
+    app: Option<&'a str>,
+    known: &'a mut Known,
+}
+
+/// Whether Flatpak gets its yes at the last question: the metadata that the rows have now, for
+/// [`flatpak::Reader::late`], or what stops the job.
+fn consent(
+    said: &flatpak::Follow,
+    run: &mut FlatpakRun,
+    reader: &flatpak::Reader,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<Option<String>>, flatpakrun::Stop> {
+    let rows = (said.installing(run.app))
+        .ok_or_else(|| flatpakrun::Stop::Failed(tr!("installer-plan-unread")))?;
+    let has = reader.installed(rows);
+    let gains = match run.args.iter().any(|a| a == "--bundle") {
+        // A bundle names its own source, whose answer then says nothing of the file.
+        true => rows.iter().map(|_| [Access::Unread].into()).collect(),
+        false => reader.gains(rows, &has),
+    };
+    // What a cancel cut short counts as not read, which the sheet may have told already.
+    if cancelled() {
+        return Err(flatpakrun::Stop::Declined);
+    }
+    untold(rows, gains, &mut run.known.told).map(|()| has)
+}
+
 fn run_flatpak(
-    at: Install,
-    args: &[String],
-    source: Option<&str>,
+    installation: Installation,
+    mut run: FlatpakRun,
     verb: Verb,
     report: &mut dyn FnMut(Option<f64>, Option<String>),
     poster: &Poster,
     stop: &Mutex<Stopper>,
 ) -> Result<(), Failure> {
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let at = install_of(installation);
+    let args: Vec<&str> = run.args.iter().map(String::as_str).collect();
     let before = flatpak::refs(at);
+    let cancelled = || lock(stop).cancelled;
+    let reader = flatpak::Reader::new(at, &cancelled);
+    let source = run.source;
+    let mut had = None;
+    let mut go = |said: &flatpak::Follow| {
+        if verb == Verb::Install {
+            had = Some(consent(said, &mut run, &reader, &cancelled)?);
+        }
+        Ok(())
+    };
     flatpak::adopt_orphans();
     let ran = flatpakrun::run(
         &args,
@@ -1321,24 +1417,47 @@ fn run_flatpak(
             },
             started: &mut |fd| stoppable(fd, poster, stop),
             sized: &mut |bytes| poster.post(Msg::Download(bytes)),
+            go: &mut go,
         },
     );
     lock(stop).pidfd = None;
     flatpak::sweep_orphans();
-    match (ran.ended, before) {
+    let ended = match (ran.ended, before) {
         (Err(e), Some(before)) if lock(stop).cancelled => {
             poster.post(Msg::Cancellable(false));
             let why = match e {
                 flatpakrun::Stop::Failed(why) => why,
-                flatpakrun::Stop::Dismissed | flatpakrun::Stop::Declined => String::new(),
+                _ => String::new(),
             };
             settle_cancel(at, &before, verb, report).map_err(|()| Failure::Text(why))
         }
         (ran, _) => ran.map_err(|e| match e {
-            flatpakrun::Stop::Dismissed | flatpakrun::Stop::Declined => Failure::Dismissed,
+            flatpakrun::Stop::Dismissed
+            | flatpakrun::Stop::Declined
+            | flatpakrun::Stop::Changed => Failure::Dismissed,
+            flatpakrun::Stop::Access(access) => Failure::Access(access),
             flatpakrun::Stop::Failed(why) => Failure::Text(why),
         }),
+    };
+    if let Some(had) = had {
+        let told = |row: &flatpak::Row| run.known.told.get(&row.id).cloned().unwrap_or_default();
+        let there = flatpak::refs(at);
+        let reader = flatpak::Reader::new(at, &|| false);
+        let late = reader.late(&ran.said.rows, &had, there.as_ref(), told);
+        run.known.late = late.first().map(|(row, _)| Late {
+            access: late.iter().flat_map(|(_, got)| got).copied().collect(),
+            argv: uninstall_argv(installation, &row.reference()),
+        });
     }
+    ended
+}
+
+/// See [`target`].
+fn uninstall_argv(at: Installation, reference: &str) -> Vec<String> {
+    let by = format!("--flatpak={}", at.flag().trim_start_matches('-'));
+    ["reprise-updates", "--uninstall", &by, reference]
+        .map(String::from)
+        .to_vec()
 }
 
 /// After a cancelled job, once the installation holds still: Ok when its app came or went anyway,
@@ -1365,8 +1484,10 @@ fn settle_cancel(
                 step: &mut |_, f| report(Some(f), None),
                 started: &mut |_| {},
                 sized: &mut |_| {},
+                go: &mut |_| Ok(()),
             };
-            let undone = flatpakrun::run(&args, Job::Sheet { source: None }, watch).ended;
+            let job = Job::Sheet { source: None };
+            let undone = flatpakrun::run(&args, job, watch).ended;
             flatpak::sweep_orphans();
             if let Err(e) = undone {
                 log::warn!("removing {refs:?} after a cancel: {e:?}");
@@ -1440,6 +1561,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         std::thread::spawn(move || told.send(plan.unneeded()));
     }
     let mut old = None;
+    let mut known = Known::default();
     // Each installation a run may have added sources to, with the ones it had before.
     let mut before: Vec<(Installation, Vec<(String, String)>)> = Vec::new();
     while let Ok(Go { checked, handoff }) = go.recv() {
@@ -1460,7 +1582,22 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
             Verb::Install => plan.exported(),
             Verb::Uninstall => Entries::new(),
         };
-        let ended = run(&plan, verb, conn.as_ref(), &poster, &stop, &handoff);
+        let ended = run(
+            &plan,
+            verb,
+            conn.as_ref(),
+            &poster,
+            &stop,
+            &handoff,
+            &mut known,
+        );
+        let late = known.late.take();
+        // It is installed then, whatever failed after that.
+        let (ended, failed) = match (ended, &late) {
+            (Err(Failure::Text(why)), Some(_)) => (Ok(()), Some(why)),
+            (Err(_), Some(_)) => (Ok(()), None),
+            (ended, _) => (ended, None),
+        };
         if ended.is_ok() {
             copies.iter().for_each(reprisefs::apps::Copies::remove);
         }
@@ -1483,7 +1620,10 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         if let (Err(Failure::Source(host)), Plan::FlatpakRef { job, .. }) = (&ended, &mut plan) {
             job.tell(host);
         }
-        let again = matches!(ended, Err(Failure::Dismissed | Failure::Source(_)));
+        let again = matches!(
+            ended,
+            Err(Failure::Dismissed | Failure::Source(_) | Failure::Access(_))
+        );
         let done = ended.is_ok();
         let mut kept = match gone.is_empty() {
             true => tr!("installer-note-kept-files"),
@@ -1501,6 +1641,15 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
             poster.post(Msg::DoneNote(kept.clone()));
         }
         poster.post(Msg::Ended(ended));
+        if let Some(late) = late {
+            let access = access::told(&late.access);
+            let late_note = tr!("installer-note-access-late", access = access);
+            // First, as a long note is cut at its end.
+            let notes: Vec<_> = [late_note].into_iter().chain(failed).chain(left).collect();
+            poster.post(Msg::DoneNote(notes.join(" ")));
+            poster.post(Msg::Late(late.argv));
+            break;
+        }
         if done {
             // On a thread nothing joins: Close waits for no look at a mount that hangs.
             std::thread::spawn(move || match verb {
@@ -1656,7 +1805,11 @@ struct Installer {
     stop: Arc<Mutex<Stopper>>,
     hosts: Vec<String>,
     added: Vec<String>,
+    /// The note tells what a Flatpak gets access to.
+    tells_access: bool,
     runs: Option<Box<AppEntry>>,
+    /// Asks to uninstall what the sheet installed.
+    uninstall: Vec<String>,
     icon: Option<String>,
     icon_loaded: bool,
     units: TextUnits,
@@ -1685,6 +1838,7 @@ impl Installer {
             settings: None,
             run: false,
             clean_up: false,
+            uninstall: false,
             open: None,
             save_first: false,
             runs_on: matches!(target, Target::Wine(..)),
@@ -1708,7 +1862,9 @@ impl Installer {
             stop: Arc::default(),
             hosts: Vec::new(),
             added: Vec::new(),
+            tells_access: false,
             runs: None,
+            uninstall: Vec::new(),
             icon: None,
             icon_loaded: false,
             units: TextUnits::ONE,
@@ -1761,9 +1917,10 @@ impl Installer {
         self.form.get_or_insert_with(|| Form::new(Vec::new()))
     }
 
-    /// The question to uninstall grows until it says whole what else goes and what uses it.
+    /// The question to uninstall grows until it says whole what else goes and what uses it, and the
+    /// one to install until it says whole what the program gets access to.
     fn make_room(&mut self, ctx: &Ctx) {
-        if self.sheet.verb == Verb::Uninstall {
+        if self.sheet.verb == Verb::Uninstall || self.tells_access {
             let forms = ctx.forms();
             let had = self.sheet.note_lines;
             (self.sheet).make_room(&ctx.text, forms.fonts.size_px, forms.text);
@@ -1858,6 +2015,12 @@ impl Installer {
                 self.sheet.run = true;
                 self.button_came();
             }
+            Msg::Late(argv) => {
+                self.uninstall = argv;
+                self.sheet.uninstall = true;
+                self.tells_access = true;
+                self.button_came();
+            }
             Msg::CleanUp(true) => {
                 self.sheet.clean_up = true;
                 self.button_came();
@@ -1881,10 +2044,25 @@ impl Installer {
                         scopes.0 = notes;
                     }
                     self.hosts.push(host.clone());
+                    self.tells_access = false;
+                }
+                if let Err(Failure::Access(access)) = &ended {
+                    let every: BTreeSet<_> = access.values().flatten().collect();
+                    let note = tr!("installer-note-access", access = access::told(every));
+                    let note = with_added(&self.added, note);
+                    if let Some(scopes) = &mut self.scopes {
+                        scopes.0 = [note.clone(), note.clone()];
+                    }
+                    self.sheet.note = note;
+                    // Named whole before this run added them.
+                    self.hosts.clear();
+                    self.tells_access = true;
                 }
                 let stage = match ended {
                     Ok(()) => Stage::Done,
-                    Err(Failure::Dismissed | Failure::Source(_)) => Stage::Asking { ready: true },
+                    Err(Failure::Dismissed | Failure::Source(_) | Failure::Access(_)) => {
+                        Stage::Asking { ready: true }
+                    }
                     Err(Failure::Text(why)) => {
                         log::warn!("{}: {why}", self.sheet.title());
                         Stage::Failed(with_added(&self.added, why))
@@ -2016,6 +2194,11 @@ impl Installer {
             Choice::CleanUp => Reply {
                 spawn: vec![CLEAN_UP.map(Into::into).to_vec()],
                 spawn_app: AppId::new(CLEAN_UP[0]),
+                ..Reply::redraw()
+            },
+            Choice::Uninstall => Reply {
+                spawn: vec![self.uninstall.iter().map(Into::into).collect()],
+                spawn_app: AppId::new("reprise-install"),
                 ..Reply::redraw()
             },
         }
@@ -2671,6 +2854,136 @@ mod tests {
         assert!(app.sheet.note.contains("rt.example.net"));
         app.form(&test_ctx(100));
         assert_eq!(app.sheet.stage, Stage::Asking { ready: true });
+    }
+
+    #[test]
+    fn wide_access_is_told_whole_with_the_sources_that_stay_before_a_second_install() {
+        let ctx = test_ctx(100);
+        let mut app = Installer::new(Target::Install("/tmp/x.flatpakref".into()));
+        app.worker_msg(Msg::Found(Box::new(Found {
+            note: "Asked first.".into(),
+            mine: Some("Only for me.".into()),
+            hosts: vec!["rt.example.net".into()],
+            ready: true,
+            ..Found::default()
+        })));
+        app.worker_msg(Msg::Added(vec!["dl.example.org".into()]));
+        let every = Wide::from([("a.b.C".into(), Access::ALL.into())]);
+        app.worker_msg(Msg::Ended(Err(Failure::Access(every))));
+        app.make_room(&ctx);
+        app.form(&ctx);
+        assert_eq!(app.sheet.stage, Stage::Asking { ready: true });
+        assert!(
+            app.sheet.note.starts_with(
+                "The source it added stays: dl.example.org. Reprise could not read what it may do"
+            ),
+            "{}",
+            app.sheet.note
+        );
+        for word in ["dl.example.org", "sandbox", "system", "again"] {
+            let whole = installsheet::shows_whole(&app.sheet, app.form.as_ref().unwrap(), word);
+            assert!(whole, "{word}");
+        }
+    }
+
+    #[test]
+    fn the_sheet_stops_at_access_it_has_not_told_of_that_app() {
+        let row = |id: &str| flatpak::Row {
+            id: id.into(),
+            arch: String::new(),
+            branch: "stable".into(),
+            change: crate::model::Change::Install,
+            remote: "hub".into(),
+            size: 0,
+        };
+        let rows = [row("a.b.C"), row("a.b.P")];
+        let files = BTreeSet::from([Access::Files]);
+        let ask = |gets: &BTreeSet<Access>, told: &mut Wide| {
+            untold(&rows, vec![gets.clone(), BTreeSet::new()], told)
+        };
+        let tells = |access: &BTreeSet<Access>| {
+            let wide = Wide::from([("a.b.C".into(), access.clone())]);
+            Err(flatpakrun::Stop::Access(wide))
+        };
+        assert_eq!(ask(&BTreeSet::new(), &mut Wide::new()), Ok(()));
+        let mut told = Wide::from([("a.b.D".into(), files.clone())]);
+        let devices = BTreeSet::from([Access::Devices]);
+        for access in [&files, &devices, &files] {
+            assert_eq!(ask(access, &mut told), tells(access));
+            assert_eq!(ask(access, &mut told), Ok(()));
+        }
+        assert_eq!(told.len(), 1, "what the sheet says last: {told:?}");
+    }
+
+    #[test]
+    fn flatpak_gets_its_yes_only_for_a_table_that_was_read_and_access_that_was_told() {
+        use flatpakrun::Stop;
+        let row = |id: &str| format!(" 1.\t   \t{id}\tstable\ti\thub\t< 1 kB\n");
+        let unread = BTreeSet::from([Access::Unread]);
+        let known = || Wide::from([("a.b.C".into(), unread.clone())]);
+        let narrow = "[Application]\nname=a.b.C\n";
+        let wide = "[Application]\nname=a.b.C\n[Context]\ndevices=all;\n";
+        let ask = |table: &str, how: &str, told: Wide, says: &'static str, cancelled: bool| {
+            let mut said = flatpak::Follow::default();
+            for line in table.lines() {
+                said.line(line);
+            }
+            let reader = flatpak::Reader::asking(Install::User, |_| Some(says.into()));
+            let args = ["install", how, "/d/x"].map(String::from);
+            let mut run = FlatpakRun {
+                args: &args,
+                source: None,
+                app: (how == "--from").then_some("a.b.C"),
+                known: &mut Known { told, late: None },
+            };
+            consent(&said, &mut run, &reader, &|| cancelled).map(drop)
+        };
+        let app = row("a.b.C");
+        let none = Wide::new;
+        let stop = |access| Err(Stop::Access(Wide::from([("a.b.C".into(), access)])));
+        let odd = || Err(Stop::Failed(tr!("installer-plan-unread")));
+        assert_eq!(ask(&app, "--from", none(), narrow, false), Ok(()));
+        let devices = BTreeSet::from([Access::Devices]);
+        assert_eq!(ask(&app, "--from", none(), wide, false), stop(devices));
+        assert_eq!(ask("", "--from", none(), narrow, false), odd());
+        assert_eq!(ask(&row("a.b.D"), "--from", none(), narrow, false), odd());
+        let bundle = ask(&app, "--bundle", none(), narrow, false);
+        assert_eq!(
+            bundle,
+            stop(unread.clone()),
+            "whatever the source it names says"
+        );
+        assert_eq!(ask(&app, "--bundle", known(), narrow, false), Ok(()));
+        let cancelled = ask(&app, "--bundle", known(), narrow, true);
+        assert_eq!(cancelled, Err(Stop::Declined));
+    }
+
+    #[test]
+    fn access_seen_only_after_the_install_is_told_whole_with_uninstall_in_place_of_run() {
+        let ctx = test_ctx(100);
+        let mut app = Installer::new(Target::Install("/tmp/x.flatpak".into()));
+        app.worker_msg(Msg::Ended(Ok(())));
+        let access = access::told(&Access::ALL);
+        let note = tr!("installer-note-access-late", access = access);
+        app.worker_msg(Msg::DoneNote(note.clone()));
+        let argv = uninstall_argv(Installation::User, "a.b.C/x86_64/stable");
+        app.worker_msg(Msg::Late(argv.clone()));
+        app.make_room(&ctx);
+        app.form(&ctx);
+        let form = app.form.as_ref().unwrap();
+        assert!(installsheet::shows_whole(&app.sheet, form, &note));
+        assert!(form.item(installsheet::UNINSTALL).is_some());
+        assert!(form.item(installsheet::RUN).is_none());
+        let reply = app.choose(Choice::Uninstall);
+        let argv: Vec<std::ffi::OsString> = argv.into_iter().map(Into::into).collect();
+        assert_eq!(reply.spawn, std::slice::from_ref(&argv));
+        assert_eq!(
+            target(&argv[1..]),
+            Some(Target::Flatpak(
+                Installation::User,
+                "a.b.C/x86_64/stable".into()
+            ))
+        );
     }
 
     #[test]
@@ -3478,6 +3791,7 @@ mod tests {
             &poster,
             &app.stop,
             &Handoff::default(),
+            &mut Known::default(),
         );
         assert!(ran.is_err());
         app.emergency();

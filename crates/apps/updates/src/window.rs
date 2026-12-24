@@ -88,15 +88,24 @@ struct Cut {
     line: i32,
     close: i32,
     width: i32,
+    /// What the lines of a told text take beyond the first; `list` holds it too.
+    told: i32,
+    /// How much of the told text's room the list could not give.
+    lacks: i32,
 }
 
 impl Cut {
-    fn of((w, h): (i32, i32), units: TextUnits, cm: &ControlMetrics) -> Cut {
+    /// `told` is how many lines the text under the list has to show whole; none may drop it.
+    fn of((w, h): (i32, i32), units: TextUnits, cm: &ControlMetrics, told: usize) -> Cut {
         // One px over, as the list's rect rounds each edge on its own.
         let least = units.design(4 + cm.list_header + 3 * cm.list_row) + 1;
-        let short = CLIENT.1 - units.within(h);
+        let more = LINE_H * told.saturating_sub(1) as i32;
+        let short = CLIENT.1 + more - units.within(h);
         let list = short.min((LIST.height - least).max(0));
-        let about = (short - list).min(PROGRESS_Y - ABOUT_Y);
+        let about = match told {
+            0 => (short - list).min(PROGRESS_Y - ABOUT_Y),
+            _ => 0,
+        };
         let line = if short > list + about { LINE_H } else { 0 };
         let close = (short - list - about - line).clamp(0, CLOSE);
         let width = (CLIENT.0 - units.within(w)).min(NARROWEST);
@@ -106,16 +115,18 @@ impl Cut {
             line,
             close,
             width,
+            told: more,
+            lacks: if told > 0 { (short - list).max(0) } else { 0 },
         }
     }
 
     /// How far the bar and the buttons move up, below 0 down.
     fn under(self) -> i32 {
-        self.list + self.about + self.line + self.close
+        self.list + self.about + self.line + self.close - self.told
     }
 
     fn progress_up(self) -> i32 {
-        self.list + self.about + self.line + self.close.min(CLOSE_ABOVE)
+        self.list + self.about + self.line + self.close.min(CLOSE_ABOVE) - self.told
     }
 
     fn message_lines(self) -> usize {
@@ -176,7 +187,13 @@ pub struct Window {
     /// The keys of the rows Install brings along with the updates picked: checking one alone
     /// leaves Install greyed.
     pub brought: BTreeSet<String>,
+    /// The key of the row to select once it is there.
+    pub show: Option<String>,
     cut: Cut,
+    /// The client's size when it was last laid out.
+    size: (i32, i32),
+    /// The lines that say what the selected update may do, while Install waits for that.
+    told: Vec<String>,
     /// The widest version's width at 100%, which [`column_widths`] fits the columns to.
     version: i32,
 }
@@ -229,12 +246,15 @@ impl Window {
             together_out: false,
             family,
             brought: BTreeSet::new(),
+            show: None,
             list_focus: true,
             act: Outcome::None,
             restart_beside: false,
             skipped: model::Skipped::default(),
             rights: model::Rights::ALL,
             cut: Cut::default(),
+            size: (0, 0),
+            told: Vec::new(),
             version: 0,
         };
         w.place();
@@ -247,7 +267,8 @@ impl Window {
         if size.0 <= 0 || size.1 <= 0 {
             return;
         }
-        let cut = Cut::of(size, units, cm);
+        self.size = size;
+        let cut = Cut::of(size, units, cm, self.told.len());
         if cut == self.cut {
             return;
         }
@@ -264,7 +285,7 @@ impl Window {
     fn place(&mut self) {
         let c = self.cut;
         let (under, wide) = (c.under(), LIST.width - c.width);
-        let about_h = if c.about > 0 { 0 } else { LINE_H };
+        let about_h = if c.about > 0 { 0 } else { LINE_H + c.told };
         let btn_y = BTN_Y - under;
         let rects = [
             (
@@ -372,7 +393,7 @@ impl Window {
         ))
     }
 
-    fn selected(&self) -> Option<&Update> {
+    pub fn selected(&self) -> Option<&Update> {
         self.list.selection.focus.and_then(|i| self.rows.get(i))
     }
 
@@ -437,7 +458,7 @@ impl Window {
                 });
             }
         }
-        let at = keep
+        let at = (self.show.take().or(keep))
             .and_then(|k| self.rows.iter().position(|u| u.key() == k))
             .or((!self.rows.is_empty()).then_some(0));
         let lay = listview::layout(&self.list, self.list_rect(), cm);
@@ -463,6 +484,7 @@ impl Window {
         if self.rows != updates || self.list.rows.greyed != greyed(self) {
             self.fill(updates, &forms.controls());
         }
+        self.tell(phase, text, forms);
         let px = forms.fonts.size_px;
         let version = listview::cells_width(&self.list.rows, 1, text, px, forms.text);
         self.widen_version(version);
@@ -490,7 +512,12 @@ impl Window {
             0 => self.selected().map(Update::about).unwrap_or_default(),
             _ => String::new(),
         };
-        self.form.set_text("about", &about);
+        if let Some(item) = self.form.item_mut("about") {
+            item.control = match self.told.is_empty() {
+                true => Item::label("about", item.rect, &about).control,
+                false => Control::Lines(self.told.clone()),
+            };
+        }
         self.form
             .set_text("progress", &model::progress_line(phase, self.skipped));
 
@@ -537,6 +564,26 @@ impl Window {
             self.focus_list(true);
         }
         self.act = if enabled { act } else { Outcome::None };
+    }
+
+    /// What an update gets access to is told whole: the list gives it the room.
+    fn tell(&mut self, phase: &Phase, text: &TextRenderer, forms: &Theme) {
+        let about = match (phase, self.selected()) {
+            (Phase::Needs(_, 1..), Some(u)) => u.about(),
+            _ => String::new(),
+        };
+        let wide = forms.text.len(LIST.width - self.cut.width);
+        let lines = reprisekit::text::wrap(text, &about, wide, forms.fonts.size_px);
+        self.told = (lines.into_iter().map(String::from))
+            .filter(|_| !about.is_empty())
+            .collect();
+        self.fit(self.size, forms.text, &forms.controls());
+    }
+
+    /// How much taller the client has to be, in px of 100%, for a list of three rows beside what
+    /// is told.
+    pub fn lacks(&self) -> i32 {
+        self.cut.lacks
     }
 
     fn flipped(&mut self, i: usize) {
@@ -832,6 +879,7 @@ mod tests {
                     request: Some("Unplug the camera and plug it back in.".into()),
                 },
                 Phase::Installed(Restart::System),
+                Phase::Needs(12, 12),
                 Phase::RestartDue(crate::restart::Due::System),
                 Phase::Failed("The package manager is busy.".into()),
             ]
@@ -1272,6 +1320,65 @@ mod tests {
                 "{i:?} at {pct}%: nothing is cut, not {short:?}"
             );
         }
+    }
+
+    #[test]
+    fn what_an_update_may_do_shows_whole_in_every_look_and_size() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let told = crate::access::told(&crate::access::Access::ALL);
+        let row = Update {
+            summary: told.clone(),
+            ..long_version()
+        };
+        let mut grew = 0;
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for (size, pct) in [(CLIENT, 100), (LEAST, 100), (LEAST, 150)] {
+                let forms = reprisekit::interfaces::theme_for(look).with_text_size(pct);
+                let (text, cm) = (TextRenderer::load(&forms.fonts), forms.controls());
+                let at = format!("{look:?}, {size:?} at {pct}%");
+                let mut w = Window::new(None, Family::Debian);
+                let mut size = forms.text.size(size);
+                let sync = |w: &mut Window, size| {
+                    w.fit(size, forms.text, &cm);
+                    let rows = std::slice::from_ref(&row);
+                    w.sync(&Phase::Needs(0, 1), rows, false, &text, &forms);
+                };
+                sync(&mut w, size);
+                if w.lacks() > 0 {
+                    grew += 1;
+                    size.1 += forms.text.len(w.lacks());
+                    sync(&mut w, size);
+                }
+                assert_eq!(w.lacks(), 0, "{at}");
+                let about = w.form.item("about").unwrap();
+                let Control::Lines(lines) = &about.control else {
+                    panic!("{at}");
+                };
+                assert!(lines.join(" ").ends_with(&told), "{at}: {lines:?}");
+                assert!(about.rect.height >= lines.len() as i32 * LINE_H, "{at}");
+                let progress = w.form.item("progress").unwrap().rect;
+                assert!(about.rect.bottom() <= progress.y, "{at}");
+                assert!(w.list_at(TextUnits::ONE).bottom() <= about.rect.y, "{at}");
+                let lay = listview::layout(&w.list, w.list_at(forms.text), &cm);
+                assert!(lay.body.height >= 3 * cm.list_row, "{at}");
+                let mut c = Canvas::new(size.0 as u32, size.1 as u32);
+                let ((), short) = reprisekit::pins::shortened_text(|| {
+                    w.draw(&mut c, &text, &forms, &forms, &Phase::Needs(0, 1));
+                });
+                let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
+                assert!(!short.iter().any(|s| told.contains(s)), "{at}: {short:?}");
+                w.sync(
+                    &Phase::Ready,
+                    std::slice::from_ref(&row),
+                    false,
+                    &text,
+                    &forms,
+                );
+                assert_eq!(w.cut.told, 0, "{at}: the list has its room again");
+            }
+        }
+        assert!(grew > 0, "the least window has to grow");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use reprisefs::software::Installation;
 use reprisekit::tr;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 
+use crate::access::{self, Access};
 use crate::flatpakrun::{self, Job, Ran, Stop};
 use crate::model::{Change, Fetch, Install, Kind, Op, Origin, Update};
 
@@ -292,8 +293,21 @@ pub struct Row {
     pub arch: String,
     pub branch: String,
     pub change: Change,
+    /// The source's name; empty for one that goes.
+    pub remote: String,
     /// The most it downloads, in bytes; 0 when not shown.
-    size: u64,
+    pub size: u64,
+}
+
+impl Row {
+    /// `ID/ARCH/BRANCH`.
+    pub fn reference(&self) -> String {
+        let arch = match self.arch.as_str() {
+            "" => std::env::consts::ARCH,
+            arch => arch,
+        };
+        format!("{}/{arch}/{}", self.id, self.branch)
+    }
 }
 
 /// Follows a transaction's output: the operation table, then `Updating 2/3… ███▌ 41%  3.9 MB/s`
@@ -301,6 +315,8 @@ pub struct Row {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Follow {
     pub rows: Vec<Row>,
+    /// The table has a row that is laid out otherwise than the ones read here.
+    unread: bool,
     /// Refs at the end of their life, each `(id, the id its maker put in its place)`.
     pub replaced: Vec<(String, String)>,
     pub(crate) last: Option<(usize, u32)>,
@@ -314,8 +330,12 @@ impl Follow {
             // Flatpak prints the table again when it asked something in between.
             if n == 1 {
                 self.rows.clear();
+                self.unread = false;
             }
-            self.rows.push(row);
+            match row.filter(|_| n == self.rows.len() + 1) {
+                Some(row) => self.rows.push(row),
+                None => self.unread = true,
+            }
             return None;
         }
         self.replaced.extend(replaced(line));
@@ -337,6 +357,13 @@ impl Follow {
         Some((id, fraction))
     }
 
+    /// Its rows, when all were read and one installs `app`, or any where the id is not known.
+    pub fn installing(&self, app: Option<&str>) -> Option<&[Row]> {
+        let installs =
+            |row: &Row| row.change == Change::Install && app.is_none_or(|app| app == row.id);
+        (!self.unread && self.rows.iter().any(installs)).then_some(&self.rows)
+    }
+
     /// The most the transaction downloads, in bytes, once the table gave every operation a size.
     pub(crate) fn download(&self) -> Option<u64> {
         (!self.rows.is_empty() && self.rows.iter().all(|o| o.size > 0))
@@ -345,35 +372,41 @@ impl Follow {
 }
 
 /// ` 1.\t   \torg.example.App\tstable\tu\tflathub\t< 1.2 MB` with its number.
-fn table_row(line: &str) -> Option<(usize, Row)> {
-    let (num, rest) = line.split_once('.')?;
-    let num = num.parse().ok()?;
-    if !rest.starts_with(char::is_whitespace) {
-        return None;
-    }
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let (at, change) = (2..words.len()).find_map(|i| {
-        let change = match words[i] {
-            "i" => Change::Install,
-            "u" => Change::Update,
-            "r" => Change::Uninstall,
-            _ => return None,
-        };
-        Some((i, change))
-    })?;
-    let size = words[at..]
-        .windows(2)
-        .rev()
+fn table_row(line: &str) -> Option<(usize, Option<Row>)> {
+    let (num, cells) = line.split_once(".\t")?;
+    Some((num.parse().ok()?, read_row(cells)))
+}
+
+/// Known by its count of cells, as a branch may be named like an operation: the arch is left out
+/// where every row has the computer's own, and a ref that goes has no source and no size.
+fn read_row(cells: &str) -> Option<Row> {
+    let cells: Vec<&str> = cells.split('\t').map(str::trim).collect();
+    let (id, arch, branch, op, from) = match cells[..] {
+        [_, id, branch, op] => (id, "", branch, op, None),
+        [_, id, arch, branch, op] => (id, arch, branch, op, None),
+        [_, id, branch, op, remote, size] => (id, "", branch, op, Some((remote, size))),
+        [_, id, arch, branch, op, remote, size] => (id, arch, branch, op, Some((remote, size))),
+        _ => return None,
+    };
+    let change = match (op, from) {
+        ("i", Some(_)) => Change::Install,
+        ("u", Some(_)) => Change::Update,
+        ("r", None) => Change::Uninstall,
+        _ => return None,
+    };
+    let (remote, size) = from.unwrap_or_default();
+    let words: Vec<&str> = size.split_whitespace().collect();
+    let size = (words.windows(2))
         .find_map(|w| Some(w[0].parse::<f64>().ok()? * unit(w[1])? as f64))
         .unwrap_or(0.0);
-    let row = Row {
-        id: words[0].into(),
-        arch: words[1..at - 1].first().copied().unwrap_or_default().into(),
-        branch: words[at - 1].into(),
+    Some(Row {
+        id: id.into(),
+        arch: arch.into(),
+        branch: branch.into(),
         change,
+        remote: remote.into(),
         size: size as u64,
-    };
-    Some((num, row))
+    })
 }
 
 /// `Info: app OLD branch B is end-of-life, in favor of NEW branch B`.
@@ -435,8 +468,153 @@ fn parse_plan(
                 .into(),
             change: row.change,
             other: other(row),
+            access: BTreeSet::new(),
         })
         .collect()
+}
+
+/// How long the metadata of one app may take, and how much of it is read.
+const METADATA_WAIT: Duration = Duration::from_secs(60);
+const METADATA_MOST: u64 = 1 << 20;
+/// How many apps are asked about at once.
+const METADATA_JOBS: usize = 8;
+
+/// What `flatpak` prints for `args`, unless `stop` says so before.
+fn metadata(args: &[&str], stop: &dyn Fn() -> bool) -> Option<String> {
+    if stop() {
+        return None;
+    }
+    let mut cmd = Command::new(FLATPAK);
+    cmd.args(args)
+        .env("LC_ALL", "C.UTF-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    match reprisefs::subprocess::run_until(&mut cmd, METADATA_WAIT, METADATA_MOST, stop) {
+        Ok(ran) if ran.status.success() => String::from_utf8(ran.stdout).ok(),
+        Ok(ran) => {
+            let why = complaint(&String::from_utf8_lossy(&ran.stderr));
+            log::warn!("flatpak {}: {why}", args.join(" "));
+            None
+        }
+        Err(e) => {
+            log::warn!("flatpak {}: {e}", args.join(" "));
+            None
+        }
+    }
+}
+
+/// `one` of each row, [`METADATA_JOBS`] at once; None where it panicked.
+fn each<T: Send>(rows: &[Row], one: impl Fn(usize, &Row) -> T + Sync) -> Vec<Option<T>> {
+    let one = &one;
+    let mut out = Vec::new();
+    for (n, chunk) in rows.chunks(METADATA_JOBS).enumerate() {
+        std::thread::scope(|s| {
+            let asked: Vec<_> = (chunk.iter().enumerate())
+                .map(|(i, row)| s.spawn(move || one(n * METADATA_JOBS + i, row)))
+                .collect();
+            out.extend(asked.into_iter().map(|t| t.join().ok()));
+        });
+    }
+    out
+}
+
+/// What `flatpak` prints for these arguments.
+type Ask<'a> = Box<dyn Fn(&[&str]) -> Option<String> + Sync + 'a>;
+
+/// Reads what the apps of a run's table may do, from their metadata: the app writes parts of what
+/// `flatpak` prints above its table.
+pub struct Reader<'a> {
+    install: Install,
+    home: PathBuf,
+    ask: Ask<'a>,
+}
+
+impl<'a> Reader<'a> {
+    /// Once `stop` says so, nothing more is read.
+    pub fn new(install: Install, stop: &'a (dyn Fn() -> bool + Sync)) -> Reader<'a> {
+        Reader::asking(install, move |args| metadata(args, stop))
+    }
+
+    /// `ask` answers for the `flatpak` of these arguments.
+    pub(crate) fn asking(
+        install: Install,
+        ask: impl Fn(&[&str]) -> Option<String> + Sync + 'a,
+    ) -> Reader<'a> {
+        Reader {
+            install,
+            home: std::env::home_dir().unwrap_or_default(),
+            ask: Box::new(ask),
+        }
+    }
+
+    fn show(&self, command: &str, rest: &[&str]) -> Option<String> {
+        let flag = flag(self.install);
+        (self.ask)(&[&[command, "--show-metadata", &flag], rest].concat())
+    }
+
+    /// The metadata that each app or runtime with an update has now.
+    pub fn installed(&self, rows: &[Row]) -> Vec<Option<String>> {
+        let read = each(rows, |_, row| {
+            let updates = row.change == Change::Update && !row.id.starts_with('-');
+            (updates.then(|| self.show("info", &[&row.reference()]))).flatten()
+        });
+        read.into_iter().map(Option::flatten).collect()
+    }
+
+    /// The wide access that each row gets and has not `had` ([`Reader::installed`]), as its source
+    /// tells it.
+    pub fn gains(&self, rows: &[Row], had: &[Option<String>]) -> Vec<BTreeSet<Access>> {
+        let gains = each(rows, |i, row| {
+            if row.change == Change::Uninstall {
+                return BTreeSet::new();
+            }
+            if [&row.id, &row.remote].iter().any(|w| w.starts_with('-')) {
+                return [Access::Unread].into();
+            }
+            let new = self.show("remote-info", &[&row.remote, &row.reference()]);
+            access::gained(had[i].as_deref(), new.as_deref(), &self.home)
+        });
+        let unread = || [Access::Unread].into();
+        (gains.into_iter())
+            .map(|gets| gets.unwrap_or_else(unread))
+            .collect()
+    }
+
+    /// The wide access that apps `there` got by a run beyond what they `had` and what was `told`:
+    /// Flatpak asks the source again when it installs, which can answer otherwise then.
+    pub fn late<'r>(
+        &self,
+        rows: &'r [Row],
+        had: &[Option<String>],
+        there: Option<&Refs>,
+        told: impl Fn(&Row) -> BTreeSet<Access> + Sync,
+    ) -> Vec<(&'r Row, BTreeSet<Access>)> {
+        let late = each(rows, |i, row| {
+            let app = format!("app/{}", row.reference());
+            let there = there.is_none_or(|refs| refs.apps.contains(&app));
+            if row.change == Change::Uninstall || !there {
+                return BTreeSet::new();
+            }
+            let now = self.show("info", &[&app]);
+            let told = told(row);
+            let mut got = access::gained(had[i].as_deref(), now.as_deref(), &self.home);
+            got.retain(|a| !access::takes_in(&told, *a));
+            got
+        });
+        let late = (rows.iter().zip(late)).map(|(row, got)| (row, got.unwrap_or_default()));
+        late.filter(|(_, got)| !got.is_empty()).collect()
+    }
+}
+
+/// Whether a run's table changes what `plan` said, with the same access.
+fn as_planned(rows: &[Row], gains: &[BTreeSet<Access>], plan: &[Op]) -> bool {
+    let planned = |(row, gets): (&Row, &BTreeSet<Access>)| {
+        (plan.iter()).any(|op| {
+            (&op.id, &op.branch, op.change, &op.access) == (&row.id, &row.branch, row.change, gets)
+        })
+    };
+    rows.len() == plan.len() && rows.iter().zip(gains).all(planned)
 }
 
 /// Last parts of an extension's id that say what kind it is, not whose: such an id is shown whole.
@@ -456,8 +634,13 @@ fn name_rest(ops: &mut [Op], remote: &HashMap<String, (String, String)>) {
 /// Runtimes and extensions included: `flatpak update` prints its table and is told no.
 pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
     let installed = installed(install)?;
-    let ran = update(install, refs, Job::Plan, &mut |_, _| {});
+    let ran = update(install, refs, &mut |_, _| {}, &mut |_| Err(Stop::Declined));
+    let reader = Reader::new(install, &|| false);
+    let gains = reader.gains(&ran.said.rows, &reader.installed(&ran.said.rows));
     let mut ops = read_plan(ran, install, &installed)?;
+    for (op, access) in ops.iter_mut().zip(gains) {
+        op.access = access;
+    }
     if ops.iter().any(|o| o.name.is_empty()) {
         let flag = flag(install);
         let listed = run(&["remote-ls", &flag, "--cached", "--columns=ref,name"]);
@@ -478,7 +661,7 @@ pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
     Ok(ops)
 }
 
-/// A prompt with no row read means the table's format is not the one parsed here.
+/// A prompt with a row not read, or none, means the table's format is not the one parsed here.
 fn read_plan(
     ran: Ran,
     install: Install,
@@ -486,9 +669,11 @@ fn read_plan(
 ) -> Result<Vec<Op>, String> {
     let ops = parse_plan(&ran.said, install, installed);
     match ran.ended {
-        _ if !ops.is_empty() => Ok(ops),
-        Ok(()) => Ok(ops),
-        Err(Stop::Declined) => Err(tr!("flatpak-plan-unread")),
+        _ if !ops.is_empty() && !ran.said.unread => Ok(ops),
+        Ok(()) if !ran.said.unread => Ok(ops),
+        Ok(()) | Err(Stop::Declined | Stop::Access(_) | Stop::Changed) => {
+            Err(tr!("flatpak-plan-unread"))
+        }
         Err(Stop::Dismissed) => Err(tr!("installer-password-dismissed")),
         Err(Stop::Failed(why)) => Err(why),
     }
@@ -518,27 +703,42 @@ fn op_progress(line: &str) -> Option<(usize, usize, u32)> {
     Some((k, n, percent))
 }
 
-/// `step` gets the id of the operation running and the fraction of the whole done. What `refs` need
-/// (a newer runtime, an extension) comes along.
+/// `plan` is what [`plan`] said of `refs`: a run that differs stops before it changes anything.
+/// `step` gets the id of the operation running and the fraction of the whole done.
 pub fn install(
     install: Install,
     refs: &[String],
+    plan: &[Op],
     step: &mut dyn FnMut(&str, f64),
 ) -> Result<(), Stop> {
     if refs.is_empty() {
         return Ok(());
     }
-    update(install, refs, Job::Update, step).ended
+    let reader = Reader::new(install, &|| false);
+    let mut go = |said: &Follow| {
+        let gains = reader.gains(&said.rows, &reader.installed(&said.rows));
+        match !said.unread && as_planned(&said.rows, &gains, plan) {
+            true => Ok(()),
+            false => Err(Stop::Changed),
+        }
+    };
+    update(install, refs, step, &mut go).ended
 }
 
-fn update(install: Install, refs: &[String], job: Job, step: &mut dyn FnMut(&str, f64)) -> Ran {
+fn update(
+    install: Install,
+    refs: &[String],
+    step: &mut dyn FnMut(&str, f64),
+    go: &mut dyn FnMut(&Follow) -> Result<(), Stop>,
+) -> Ran {
     let flag = flag(install);
     let watch = flatpakrun::Watch {
         step,
         started: &mut |_| {},
         sized: &mut |_| {},
+        go,
     };
-    flatpakrun::run(&update_args(&flag, refs), job, watch)
+    flatpakrun::run(&update_args(&flag, refs), Job::Update, watch)
 }
 
 /// The plan and the run take the same, so that they can not differ.
@@ -1122,6 +1322,136 @@ mod tests {
         );
     }
 
+    fn app(context: &str) -> Option<String> {
+        Some(format!("[Application]\nname=x\n[Context]\n{context}\n"))
+    }
+
+    const TELEGRAM: &str = "org.telegram.desktop/x86_64/stable";
+
+    #[test]
+    fn a_rows_access_comes_from_its_sources_metadata_and_the_installed_ones() {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let reader = Reader::asking(Install::User, |args| {
+            asked.lock().unwrap().push(args.join(" "));
+            match args {
+                ["remote-info", .., "flathub", TELEGRAM] => app("filesystems=home;\ndevices=all;"),
+                ["info", .., TELEGRAM] => app("devices=all;"),
+                ["remote-info", .., "org.gnome.Platform/x86_64/51"] => None,
+                _ => Some("[Runtime]\nname=x\n".into()),
+            }
+        });
+        let rows = said(PLAN_OUT).rows;
+        let unread = BTreeSet::from([Access::Unread]);
+        assert_eq!(
+            reader.gains(&rows, &reader.installed(&rows)),
+            [[].into(), unread, [].into(), [Access::Files].into()]
+        );
+        drop(reader);
+        let asked = asked.into_inner().unwrap();
+        let gl = "remote-info --show-metadata --user flathub \
+                  org.freedesktop.Platform.GL32.default/i386/26.08";
+        assert!(asked.iter().any(|a| a == gl), "{asked:?}");
+    }
+
+    #[test]
+    fn access_that_came_only_with_the_run_is_found_after_it() {
+        let rows = said(PLAN_OUT).rows;
+        let had: Vec<_> = rows.iter().map(|_| app("devices=all;")).collect();
+        let there = Refs {
+            apps: vec![format!("app/{TELEGRAM}")],
+            ..Refs::default()
+        };
+        let late = |now: Option<String>, told: &[Access], there: &Refs| {
+            let reader = Reader::asking(Install::User, |args| match args {
+                ["info", .., "app/org.telegram.desktop/x86_64/stable"] => now.clone(),
+                args => panic!("{args:?}"),
+            });
+            let told = |_: &Row| told.iter().copied().collect();
+            let late = reader.late(&rows, &had, Some(there), told);
+            (late.into_iter())
+                .map(|(row, got)| (row.id.clone(), got.into_iter().collect()))
+                .collect::<Vec<(String, Vec<Access>)>>()
+        };
+        let telegram = |got: Access| vec![("org.telegram.desktop".to_string(), vec![got])];
+        let (files, read) = (app("filesystems=home;"), app("filesystems=home:ro;"));
+        for (now, told, want) in [
+            (app("devices=all;"), &[][..], vec![]),
+            (files.clone(), &[], telegram(Access::Files)),
+            (files.clone(), &[Access::Files], vec![]),
+            (files.clone(), &[Access::FilesRead], telegram(Access::Files)),
+            (read, &[Access::Files], vec![]),
+            (files.clone(), &[Access::Unread], telegram(Access::Files)),
+            (None, &[], telegram(Access::Unread)),
+            (None, &[Access::Unread], vec![]),
+        ] {
+            assert_eq!(
+                late(now.clone(), told, &there),
+                want,
+                "{now:?} after {told:?}"
+            );
+        }
+        let gone = Refs::default();
+        assert_eq!(late(files, &[], &gone), [], "it did not go in");
+    }
+
+    #[test]
+    fn a_run_goes_on_only_with_the_rows_and_the_access_of_its_plan() {
+        let rows = said(PLAN_OUT).rows;
+        let mut plan = parse_plan(&said(PLAN_OUT), Install::User, &HashMap::new());
+        let mut gains = vec![BTreeSet::new(); rows.len()];
+        assert!(as_planned(&rows, &gains, &plan));
+        gains[3].insert(Access::Files);
+        assert!(!as_planned(&rows, &gains, &plan), "access nobody was told");
+        plan[1].access.insert(Access::Files);
+        assert!(!as_planned(&rows, &gains, &plan), "told of another app");
+        gains[1].insert(Access::Files);
+        plan[3].access.insert(Access::Files);
+        assert!(as_planned(&rows, &gains, &plan));
+        assert!(!as_planned(&rows[..3], &gains[..3], &plan), "one row less");
+        let mut swapped = rows;
+        swapped[3].change = Change::Uninstall;
+        assert!(!as_planned(&swapped, &gains, &plan));
+    }
+
+    #[test]
+    fn a_row_is_read_by_its_columns_and_a_table_with_an_odd_one_is_not_read() {
+        let row = |cells: &str| said(&format!(" 1.\t   \t{cells}\n")).rows.pop();
+        let read = |cells: &str| row(cells).map(|r| (r.arch, r.branch, r.change));
+        let own = |branch: &str, change| Some((String::new(), branch.to_string(), change));
+        assert_eq!(read("a.b.C\tr\ti\thub\t< 1 kB"), own("r", Change::Install));
+        assert_eq!(read("a.b.C\tu\tr"), own("u", Change::Uninstall));
+        assert_eq!(
+            read("a.b.C\tx86_64\tr\ti\thub\t< 1 kB (partial)"),
+            Some(("x86_64".into(), "r".into(), Change::Install))
+        );
+        for odd in [
+            "a.b.C\tstable\ti",
+            "a.b.C\tstable\tq\thub\t0 bytes",
+            "a.b.C",
+        ] {
+            assert_eq!(read(odd), None, "{odd:?}");
+        }
+        let app = " 1.\t   \ta.b.C\tstable\ti\thub\t< 1 kB\n";
+        let second = app.replace("1.\t", "2.\t");
+        let installs = |table: &str, id| said(table).installing(id).map(<[Row]>::len);
+        assert_eq!(installs(app, Some("a.b.C")), Some(1));
+        assert_eq!(installs(app, Some("a.b.D")), None, "another app");
+        assert_eq!(installs(app, None), Some(1));
+        assert_eq!(installs("", None), None);
+        assert_eq!(installs(&format!("{app}{second}"), None), Some(2));
+        assert_eq!(
+            installs(&format!("{app} 3.\t   \tq\n"), None),
+            None,
+            "an odd row"
+        );
+        let late = second.replace("2.\t", "3.\t");
+        assert_eq!(
+            installs(&format!("{app}{late}"), None),
+            None,
+            "a row is missing"
+        );
+    }
+
     #[test]
     fn a_table_printed_again_counts_once() {
         assert_eq!(said(&PLAN_OUT.repeat(2)).rows, said(PLAN_OUT).rows);
@@ -1195,12 +1525,16 @@ mod tests {
         };
         let declined = || Err(Stop::Declined);
         assert_eq!(read(PLAN_OUT, declined()).map(|o| o.len()), Ok(4));
-        let drifted = PLAN_OUT.replace(".\t", ")\t");
-        assert_eq!(
-            read(&drifted, declined()),
-            Err("Flatpak did not say what installing them would change.".into()),
-            "a prompt over rows not read"
-        );
+        for drifted in [
+            PLAN_OUT.replace(".\t", ")\t"),
+            PLAN_OUT.replace("i386\t26.08", "26.08\t(i386)\tnew"),
+        ] {
+            assert_eq!(
+                read(&drifted, declined()),
+                Err("Flatpak did not say what installing them would change.".into()),
+                "a prompt over rows not read"
+            );
+        }
         let why = || "Unable to load summary from remote flathub.".to_string();
         assert_eq!(
             read("Looking for updates…\n", Err(Stop::Failed(why()))),
@@ -1469,8 +1803,8 @@ mod tests {
 
     #[test]
     fn operations_without_sizes_weigh_the_same() {
-        let out = " 1.\t   \torg.example.Tool\tmaster\tu\ttest\n \
-             2.\t   \torg.example.Ext\tmaster\ti\ttest\n\
+        let out = " 1.\t   \torg.example.Tool\tmaster\tu\ttest\t0 bytes\n \
+             2.\t   \torg.example.Ext\tmaster\ti\ttest\t< 4.0\u{a0}MB\n\
             Installing 2/2… 40%\n";
         assert_eq!(followed(out), [("org.example.Ext".to_string(), 0.7)]);
     }
