@@ -8,6 +8,7 @@ use crate::draw::{
     buffer_damage, changed_rects, copy_pixels, copy_rects, differs_in, frame_damage, last_frame,
     next_buffer, ring, stale_copy, surface_damage,
 };
+use crate::filebox::parents_first;
 use crate::reply::{TEST_BY_REPRISE, opening_app, spawn_reported, spawn_then, start_through};
 use crate::runloop::{tool_frame, turn};
 use crate::sizing::{
@@ -1187,6 +1188,24 @@ fn a_modal_child_refuses_drags_over_the_windows_behind_it() {
         MAIN,
         false
     ));
+}
+
+#[test]
+fn a_box_opens_after_the_window_it_sits_over() {
+    let kid = |name| Child {
+        id: WinId::named(name),
+        title: String::new(),
+        size: (1, 1),
+        fixed: true,
+        modal: true,
+    };
+    let kids = ["error", "about", "saveas"].map(kid).to_vec();
+    let over = |w: WinId| (w == WinId::named("error")).then_some(WinId::named("saveas"));
+    let ids = |kids: Vec<Child>| kids.into_iter().map(|c| c.id).collect::<Vec<_>>();
+    let sorted = ["about", "saveas", "error"].map(WinId::named);
+    assert_eq!(ids(parents_first(kids.clone(), over)), sorted);
+    let ring = |w: WinId| (w != MAIN).then_some(sorted[0]);
+    assert_eq!(ids(parents_first(kids, ring)).len(), 3);
 }
 
 #[test]

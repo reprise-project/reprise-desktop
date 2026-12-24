@@ -35,6 +35,24 @@ pub(crate) fn event(app: &mut dyn App, owner: WinId, win: WinId, ev: &Event, ctx
     }
 }
 
+/// A box opened in one turn with the window it sits over waits for that one to map. Before it, the
+/// box would map alone, and the window would take its input.
+pub(crate) fn parents_first(
+    mut kids: Vec<Child>,
+    parent: impl Fn(WinId) -> Option<WinId>,
+) -> Vec<Child> {
+    let mut out = Vec::with_capacity(kids.len());
+    while !kids.is_empty() {
+        let waits = |c: &Child| {
+            kids.iter()
+                .any(|k| parent(c.id) == Some(k.id) && k.id != c.id)
+        };
+        let next = kids.iter().position(|c| !waits(c)).unwrap_or(0);
+        out.push(kids.remove(next));
+    }
+    out
+}
+
 impl Host {
     pub(crate) fn children(&self) -> Vec<Child> {
         let mut out = self.app.children();
@@ -43,7 +61,7 @@ impl Host {
         {
             out.push(c.clone());
         }
-        out
+        parents_first(out, |w| self.parent_of(w))
     }
 
     pub(crate) fn parent_of(&self, win: WinId) -> Option<WinId> {
