@@ -70,6 +70,11 @@ impl AppIndexWatch {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn idle(&self) -> bool {
+        !self.watch.syncing() && !self.scanning && self.settle.is_none()
+    }
+
     /// False until a scan lands when the one at start gave up.
     pub(crate) fn indexed(&self) -> bool {
         !self.unindexed
