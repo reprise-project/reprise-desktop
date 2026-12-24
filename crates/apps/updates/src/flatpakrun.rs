@@ -418,7 +418,8 @@ impl RefInstall {
             }
             // The file also brings the key later installs from there are checked by.
             let from = source_host(&self.app.runtime_repo).unwrap_or_default();
-            if host.eq_ignore_ascii_case(FLATHUB_HOST)
+            let bare = host.split(':').next().unwrap_or(host).trim_end_matches('.');
+            if bare.eq_ignore_ascii_case(FLATHUB_HOST)
                 && !["flathub.org", FLATHUB_HOST].contains(&from)
             {
                 let why = tr!("installer-runtime-source-foreign", host = from);
@@ -806,6 +807,14 @@ mod tests {
             (
                 "https://evil.example/x.flatpakrepo",
                 "https://DL.flathub.org/repo/",
+            ),
+            (
+                "https://evil.example/x.flatpakrepo",
+                "https://dl.flathub.org:443/repo/",
+            ),
+            (
+                "https://evil.example/x.flatpakrepo",
+                "https://dl.flathub.org./repo/",
             ),
             ("https://flathub.org.evil.example/x.flatpakrepo", flathub),
         ] {

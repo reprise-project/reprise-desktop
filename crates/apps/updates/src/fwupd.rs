@@ -3,7 +3,9 @@
 
 use reprisekit::tr;
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::File;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -352,6 +354,19 @@ impl Scratch {
             .unwrap_or_else(std::env::temp_dir);
         Scratch(dir.join(format!("reprise-updates-{}-{name}", std::process::id())))
     }
+
+    /// On the disk, as a cabinet can be larger than the runtime folder's memory. The next one
+    /// takes the place of what a crash left.
+    fn cabinet() -> io::Result<Scratch> {
+        let cache = reprisexdg::cache_home().ok_or(io::ErrorKind::NotFound)?;
+        let dir = cache.join("reprise");
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("firmware.cab");
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(Scratch(path)),
+        }
+    }
 }
 
 impl Drop for Scratch {
@@ -360,26 +375,49 @@ impl Drop for Scratch {
     }
 }
 
-/// Fails after a minute's stall, so a dead server does not hold the worker; slow is fine.
-fn download(url: &str, to: &Path) -> Result<(), String> {
+const METADATA_MOST: u64 = 64 << 20;
+const CABINET_MOST: u64 = 1 << 30;
+
+/// Fails after a minute's stall, so a dead server does not hold the worker; slow is fine. Plain
+/// http is allowed for an administrator's mirror: fwupd checks the signature.
+fn curl_args(url: &str, to: &Path, most: u64) -> Vec<OsString> {
+    let most = most.to_string();
+    let args = [
+        // First, or curl reads the person's own settings.
+        "-q",
+        "--globoff",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--max-redirs",
+        "5",
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "--max-filesize",
+        &most,
+        "--retry",
+        "2",
+        "--connect-timeout",
+        "30",
+        "--speed-limit",
+        "1",
+        "--speed-time",
+        "60",
+        "--url",
+        url,
+        "--output",
+    ];
+    let mut args: Vec<OsString> = args.map(OsString::from).to_vec();
+    args.push(to.into());
+    args
+}
+
+fn download(url: &str, to: &Path, most: u64) -> Result<(), String> {
     let out = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--retry",
-            "2",
-            "--connect-timeout",
-            "30",
-            "--speed-limit",
-            "1",
-            "--speed-time",
-            "60",
-        ])
-        .arg("--output")
-        .arg(to)
-        .arg(url)
+        .args(curl_args(url, to, most))
         .stdin(Stdio::null())
         .output()
         .map_err(|e| tr!("fwupd-curl-failed", why = e.to_string()))?;
@@ -396,11 +434,11 @@ fn download(url: &str, to: &Path) -> Result<(), String> {
     }
 }
 
-fn fetch(location: &str, scratch: &Scratch) -> Result<File, String> {
+fn fetch(location: &str, scratch: &Scratch, most: u64) -> Result<File, String> {
     let path = match location.strip_prefix("file://") {
         Some(p) => PathBuf::from(p),
         None => {
-            download(location, &scratch.0)?;
+            download(location, &scratch.0, most)?;
             scratch.0.clone()
         }
     };
@@ -425,7 +463,7 @@ pub async fn refresh(conn: &Connection, force: bool) -> Result<(), Error> {
         .and_then(|m| m.body().deserialize())
         .map_err(failed)?;
     let now = now();
-    let fetch: Vec<(String, String)> = remotes
+    let due: Vec<(String, String)> = remotes
         .iter()
         .filter(|r| {
             let enabled = r
@@ -444,21 +482,17 @@ pub async fn refresh(conn: &Connection, force: bool) -> Result<(), Error> {
         })
         .map(|r| (text(r, "RemoteId"), text(r, "Uri")))
         .collect();
-    if fetch.is_empty() {
+    if due.is_empty() {
         return Ok(());
     }
     if !force && !reprisebus::polkit::allowed_without_prompt(conn, REFRESH_REMOTE).await {
         log::info!("firmware metadata is not refreshed in the background: it needs a password");
         return Ok(());
     }
-    for (id, uri) in fetch {
+    for (id, uri) in due {
         let (data, sig) = (Scratch::new("metadata"), Scratch::new("metadata.jcat"));
-        let fetched = download(&uri, &data.0)
-            .and_then(|()| download(&format!("{uri}.jcat"), &sig.0))
-            .and_then(|()| {
-                let open = |p: &Path| File::open(p).map_err(|e| e.to_string());
-                Ok((open(&data.0)?, open(&sig.0)?))
-            });
+        let fetched = fetch(&uri, &data, METADATA_MOST)
+            .and_then(|data| Ok((data, fetch(&format!("{uri}.jcat"), &sig, METADATA_MOST)?)));
         let (data, sig) = match fetched {
             Ok(f) => f,
             Err(e) => {
@@ -573,8 +607,9 @@ pub async fn install(
     let loc = location(&release, &remotes)
         .ok_or_else(|| Error::Failed(tr!("fwupd-no-source", name = name)))?;
     progress(None, Some(tr!("fwupd-downloading", name = name)));
-    let scratch = Scratch::new("firmware.cab");
-    let cab = fetch(&loc, &scratch).map_err(Error::Failed)?;
+    let scratch = Scratch::cabinet()
+        .map_err(|e| Error::Failed(tr!("fwupd-no-cache", why = reprisekit::ioerr::why(&e))))?;
+    let cab = fetch(&loc, &scratch, CABINET_MOST).map_err(Error::Failed)?;
 
     let rule = |iface: &'static str, member: &'static str| {
         zbus::MatchRule::builder()
@@ -718,6 +753,23 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn a_download_is_bounded_and_takes_nothing_from_the_persons_curl_settings() {
+        let args = curl_args("https://a.example/[1-9]", Path::new("/c/x"), CABINET_MOST);
+        assert_eq!(args[0], "-q", "only the first argument turns .curlrc off");
+        for pair in [
+            ["--max-filesize", "1073741824"],
+            ["--max-redirs", "5"],
+            ["--proto", "=http,https"],
+            ["--proto-redir", "=http,https"],
+            ["--url", "https://a.example/[1-9]"],
+            ["--output", "/c/x"],
+        ] {
+            assert!(args.windows(2).any(|w| w == pair), "{pair:?}");
+        }
+        assert!(args.iter().any(|a| a == "--globoff"));
     }
 
     #[test]
