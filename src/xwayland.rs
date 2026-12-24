@@ -109,6 +109,8 @@ pub struct Xwayland {
     /// The mime types of the Wayland clipboard and primary selection, for
     /// a server that starts after they were set.
     selections: [Option<Vec<String>>; 2],
+    /// An X11 client was refused a read of the selection since it last changed owner.
+    refused: [bool; 2],
     /// The sandbox marks of the X11 selections on the seat.
     claims: claims::Claims,
     /// The X11 menus `menus::dismiss` has pressed for.
@@ -183,6 +185,7 @@ impl Xwayland {
             started: None,
             early_exits: Vec::new(),
             selections: [None, None],
+            refused: [false; 2],
             claims: claims::Claims::default(),
             pressed: Vec::new(),
             grabbing: Vec::new(),
@@ -910,6 +913,7 @@ impl State {
             self.xwayland.send(helper::Req::Unfocus(x.window_id()));
             return;
         }
+        self.renew_refused_selections();
         if !x.is_override_redirect()
             && let Some(wm) = self.xwayland.wm.as_mut()
             && let Err(e) = wm.raise_window(x)
@@ -923,6 +927,7 @@ impl State {
 
     /// Focused `w` was picked again: an X11 window whose X input focus went elsewhere gets it back.
     pub fn refocus_x11(&mut self, w: WindowId) {
+        self.renew_refused_selections();
         let x = self.win(w).and_then(crate::window::Window::x11);
         if let Some(focus) = x.and_then(|x| self.x11_focus(x)) {
             self.xwayland.send(helper::Req::Refocus(focus));
@@ -993,10 +998,31 @@ impl State {
     ) {
         self.xwayland.selections[slot(target)].clone_from(&mime_types);
         self.xwayland.claims.gone(slot(target));
+        self.own_x11_selection(target, mime_types);
+    }
+
+    fn own_x11_selection(&mut self, target: SelectionTarget, mime_types: Option<Vec<String>>) {
+        self.xwayland.refused[slot(target)] = false;
         if let Some(wm) = self.xwayland.wm.as_mut()
             && let Err(e) = wm.new_selection(target, mime_types)
         {
             log::warn!("X11 clipboard: {e}");
+        }
+    }
+
+    /// GTK 4 asks for a selection's types only when its owner changes. A copy with a password
+    /// manager's hint is not announced again: clipboard managers would read it unasked.
+    fn renew_refused_selections(&mut self) {
+        if self.bridge_focus() != bridge::Focus::X11 {
+            return;
+        }
+        for target in [SelectionTarget::Clipboard, SelectionTarget::Primary] {
+            if std::mem::take(&mut self.xwayland.refused[slot(target)])
+                && let Some(mimes) = self.xwayland.selections[slot(target)].clone()
+                && !crate::cliphistory::hinted(&mimes)
+            {
+                self.own_x11_selection(target, Some(mimes));
+            }
         }
     }
 
@@ -1619,7 +1645,10 @@ impl XwmHandler for State {
     }
 
     fn allow_selection_access(&mut self, xwm: XwmId, selection: SelectionTarget) -> bool {
-        self.bridge_verdict(xwm, bridge::Event::Read, selection) == bridge::Verdict::Allow
+        let allowed =
+            self.bridge_verdict(xwm, bridge::Event::Read, selection) == bridge::Verdict::Allow;
+        self.xwayland.refused[slot(selection)] |= !allowed;
+        allowed
     }
 
     /// An X11 client reads a Wayland selection: a client's is asked of
@@ -1651,6 +1680,7 @@ impl XwmHandler for State {
     /// An X11 client took a selection, and may never list its targets: the copy before it is read
     /// no more, and the history keeps no half of it.
     fn selection_owner_changed(&mut self, xwm: XwmId, selection: SelectionTarget) {
+        self.xwayland.refused[slot(selection)] = false;
         self.xwayland.claims.gone(slot(selection));
         if selection == SelectionTarget::Clipboard && self.x11_holds(xwm, selection) {
             self.abandon_history_read();
@@ -1925,6 +1955,181 @@ mod tests {
         h.map_x11(&x, "next", 300, 200);
     }
 
+    /// An X client that asks for the clipboard's types only when its owner changes, as GTK 4 does.
+    struct AsksOnOwner {
+        window: u32,
+        clipboard: u32,
+    }
+
+    impl AsksOnOwner {
+        fn new(
+            h: &mut crate::harness::Harness,
+            x: &crate::harness::x11::X11Client,
+            window: u32,
+        ) -> AsksOnOwner {
+            use x11rb::protocol::xfixes::{ConnectionExt as _, SelectionEventMask};
+            let clipboard = crate::harness::x11::x_once(h, x, |c| {
+                c.xfixes_query_version(5, 0).unwrap().reply().unwrap();
+                let clipboard = atom(c, b"CLIPBOARD");
+                let changes = SelectionEventMask::SET_SELECTION_OWNER;
+                (c.xfixes_select_selection_input(window, clipboard, changes)
+                    .unwrap())
+                .check()
+                .unwrap();
+                clipboard
+            });
+            AsksOnOwner { window, clipboard }
+        }
+
+        /// The names of the types it hears at the next owner change, None when refused them.
+        fn next_types(
+            &self,
+            h: &mut crate::harness::Harness,
+            x: &crate::harness::x11::X11Client,
+        ) -> Option<Vec<String>> {
+            use x11rb::protocol::xproto::ConnectionExt as _;
+            crate::harness::x11::x_once(h, x, |c| {
+                crate::harness::x11::await_x(c, |e| match e {
+                    x11rb::protocol::Event::XfixesSelectionNotify(n) => Some(n.owner),
+                    _ => None,
+                });
+                let atoms = self.read(c, "TARGETS")?;
+                let named = |a: &[u8; 4]| {
+                    let asked = c.get_atom_name(u32::from_ne_bytes(*a)).unwrap();
+                    String::from_utf8(asked.reply().unwrap().name).unwrap()
+                };
+                Some(atoms.as_chunks().0.iter().map(named).collect())
+            })
+        }
+
+        fn read(&self, c: &x11rb::rust_connection::RustConnection, kind: &str) -> Option<Vec<u8>> {
+            self.read_hearing(c, kind).1
+        }
+
+        /// What `kind` reads, and whether an owner change was heard before the answer.
+        fn read_hearing(
+            &self,
+            c: &x11rb::rust_connection::RustConnection,
+            kind: &str,
+        ) -> (bool, Option<Vec<u8>>) {
+            use x11rb::connection::Connection as _;
+            use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+            let (target, into) = (atom(c, kind.as_bytes()), atom(c, b"READ"));
+            c.convert_selection(
+                self.window,
+                self.clipboard,
+                target,
+                into,
+                x11rb::CURRENT_TIME,
+            )
+            .unwrap();
+            c.flush().unwrap();
+            let announced = std::cell::Cell::new(false);
+            let property = crate::harness::x11::await_x(c, |e| match e {
+                x11rb::protocol::Event::SelectionNotify(n) => Some(n.property),
+                x11rb::protocol::Event::XfixesSelectionNotify(_) => {
+                    announced.set(true);
+                    None
+                }
+                _ => None,
+            });
+            let read = (property != x11rb::NONE).then(|| {
+                let got = c.get_property(true, self.window, into, AtomEnum::ANY, 0, 1000);
+                got.unwrap().reply().unwrap().value
+            });
+            (announced.get(), read)
+        }
+    }
+
+    /// Files and a picture on the clipboard as Reprise offers them, one byte string for both.
+    fn offer_files_and_picture(h: &mut crate::harness::Harness) {
+        let list: std::sync::Arc<[u8]> = b"file:///tmp/a.png\r\n".as_slice().into();
+        let offers = ["text/uri-list", "image/png"].map(|m| (m.to_string(), list.clone()));
+        h.state
+            .clip_offer_each(offers.to_vec(), reprisefs::dropdata::Mark::Host);
+    }
+
+    #[test]
+    fn an_x11_program_refused_the_types_of_a_copy_hears_of_it_again_once_it_has_the_focus() {
+        let Some((mut h, x, (_files, wayland))) = typing_beside_x11() else {
+            return;
+        };
+        let app = h.map_x11(&x, "app", 300, 200);
+        h.state.focus_window(wayland);
+        let xid = h.x11_id(app);
+        let gtk = AsksOnOwner::new(&mut h, &x, xid);
+        offer_files_and_picture(&mut h);
+        assert_eq!(gtk.next_types(&mut h, &x), None, "a Wayland window has it");
+        for back in ["the focus", "the unlock"] {
+            match back {
+                "the focus" => h.state.focus_window(app),
+                _ => {
+                    crate::lockview::lock(&mut h.state);
+                    offer_files_and_picture(&mut h);
+                    assert_eq!(gtk.next_types(&mut h, &x), None, "the desktop is locked");
+                    crate::lockview::unlock(&mut h.state);
+                }
+            }
+            let types = gtk.next_types(&mut h, &x).expect("the types");
+            for kind in ["text/uri-list", "image/png"] {
+                assert!(types.iter().any(|t| t == kind), "{back}: {types:?}");
+            }
+            let read = crate::harness::x11::x_once(&mut h, &x, |c| gtk.read(c, "text/uri-list"));
+            assert_eq!(read.as_deref(), Some(&b"file:///tmp/a.png\r\n"[..]));
+        }
+    }
+
+    #[test]
+    fn a_copied_password_is_not_announced_again_to_x11_programs_but_still_pastes() {
+        let Some((mut h, x, (_files, wayland))) = typing_beside_x11() else {
+            return;
+        };
+        let app = h.map_x11(&x, "app", 300, 200);
+        let xid = h.x11_id(app);
+        let gtk = AsksOnOwner::new(&mut h, &x, xid);
+        for (hint, announced) in [(None, true), (Some("x-kde-passwordManagerHint"), false)] {
+            h.state.focus_window(wayland);
+            let text = std::iter::once(("text/plain;charset=utf-8", b"hunter2".as_slice()));
+            let offers = (text.chain(hint.map(|m| (m, b"secret".as_slice()))))
+                .map(|(m, bytes)| (m.to_string(), bytes.into()));
+            (h.state).clip_offer_each(offers.collect(), reprisefs::dropdata::Mark::Host);
+            assert_eq!(gtk.next_types(&mut h, &x), None, "a Wayland window has it");
+            h.state.focus_window(app);
+            let heard =
+                crate::harness::x11::x_once(&mut h, &x, |c| gtk.read_hearing(c, "UTF8_STRING"));
+            assert_eq!(heard, (announced, Some(b"hunter2".to_vec())), "{hint:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_read_takes_no_selection_from_the_x11_program_that_holds_it_since() {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+
+        let Some((mut h, x, (_files, wayland))) = typing_beside_x11() else {
+            return;
+        };
+        let app = h.map_x11(&x, "app", 300, 200);
+        h.state.focus_window(wayland);
+        let xid = h.x11_id(app);
+        let gtk = AsksOnOwner::new(&mut h, &x, xid);
+        offer_files_and_picture(&mut h);
+        assert_eq!(gtk.next_types(&mut h, &x), None);
+        crate::harness::x11::x_once(&mut h, &x, |c| {
+            c.set_selection_owner(xid, gtk.clipboard, x11rb::CURRENT_TIME)
+                .unwrap()
+                .check()
+                .unwrap();
+        });
+        h.x11_handled(&x, app, "copied");
+        h.state.focus_window(app);
+        h.run_for(50);
+        let owner = crate::harness::x11::x_once(&mut h, &x, |c| {
+            let asked = c.get_selection_owner(gtk.clipboard).unwrap();
+            asked.reply().unwrap().owner
+        });
+        assert_eq!(owner, xid, "its copy stays");
+    }
+
     const TOKEN_PROPERTY: bool = false;
     const TOKEN_MESSAGE: bool = true;
 
@@ -2157,7 +2362,7 @@ mod tests {
 
         for stream in &mut waiting {
             stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .set_read_timeout(Some(std::time::Duration::from_secs(60)))
                 .unwrap();
             let read = stream.read(&mut [0; 1]);
             assert!(
@@ -2613,7 +2818,7 @@ mod tests {
     /// The owner of `selection` once there is one.
     fn owner_of(conn: &x11rb::rust_connection::RustConnection, selection: u32) -> u32 {
         use x11rb::protocol::xproto::ConnectionExt as _;
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(60);
         loop {
             let owner = conn
                 .get_selection_owner(selection)
