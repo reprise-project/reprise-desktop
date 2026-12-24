@@ -36,7 +36,9 @@ pub const TICK_MS: u64 = 50;
 impl Host {
     /// The newest over `win`'s own window.
     fn modal(&self, win: WinId) -> Option<WinId> {
-        let beside = (self.slots.iter()).any(|s| s.id == win && stands_beside(s.caption, s.modal));
+        let prompt = self.app.device_prompt(win);
+        let beside =
+            (self.slots.iter()).any(|s| s.id == win && stands_beside(s.caption, s.modal, prompt));
         let slots = self.slots.iter().map(|s| (s.id, s.modal));
         modal_over(win, beside, slots, |w| self.parent_of(w))
     }
@@ -602,10 +604,10 @@ fn over(id: WinId, win: WinId, parent: impl Fn(WinId) -> Option<WinId>) -> bool 
     false
 }
 
-/// Takes input beside a box over another window of its family: a prompt that does not block, such
-/// as a job's progress box. The compositor's focus reads the same two facts.
-pub(crate) fn stands_beside(caption: crate::Caption, modal: bool) -> bool {
-    caption == crate::Caption::Prompt && !modal
+/// Whether a window takes input beside a box over another window of its family. The compositor
+/// gives it the keyboard by the same facts.
+pub(crate) fn stands_beside(caption: crate::Caption, modal: bool, prompt: bool) -> bool {
+    prompt || caption == crate::Caption::Prompt && !modal
 }
 
 /// The newest, since each child maps over the ones before it.

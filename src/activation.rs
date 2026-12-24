@@ -84,6 +84,11 @@ impl Hold {
         Hold::OwnWhileTurns { turns, over: None }
     }
 
+    /// Whether the user raised the window while `prompt` had the keyboard.
+    fn over(self, prompt: Option<crate::window::WindowId>) -> bool {
+        matches!(self, Hold::OwnWhileTurns { over: Some(p), .. } if Some(p) == prompt)
+    }
+
     /// Whether the verdict still holds at `turns`, with `prompt` the prompt of another program
     /// that holds the keyboard.
     fn holds(self, turns: u64, prompt: Option<crate::window::WindowId>) -> bool {
@@ -899,6 +904,7 @@ impl State {
         let prompt = self.keyboard_prompt(w);
         let trusted =
             ask.is_some_and(|a| a.hold.holds(turns, prompt)) && !(mapped && self.queues_behind(w));
+        let over_prompt = ask.is_some_and(|a| a.hold.over(self.focused));
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -912,7 +918,9 @@ impl State {
             if trusted { "focused" } else { "attention" }
         );
         let focused = self.focused == Some(w);
-        if trusted && !self.desktop_locked() {
+        if trusted && !focused && !over_prompt && self.held_under_prompt(w) {
+            self.wait_under_prompt(w);
+        } else if trusted && !self.desktop_locked() {
             let minimized = self.win(w).is_some_and(|x| x.minimized);
             if minimized || !self.raise_unfocused(w, true) {
                 self.bring_up_named(w);

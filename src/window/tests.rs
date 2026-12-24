@@ -3102,7 +3102,7 @@ fn stacking(h: &crate::harness::Harness) -> Vec<super::WindowId> {
         .collect()
 }
 
-fn above(h: &crate::harness::Harness, a: super::WindowId, b: super::WindowId) -> bool {
+pub(crate) fn above(h: &crate::harness::Harness, a: super::WindowId, b: super::WindowId) -> bool {
     let order = stacking(h);
     let at = |w| order.iter().position(|&x| x == w).expect("stacked");
     at(a) > at(b)

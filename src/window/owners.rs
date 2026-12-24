@@ -300,14 +300,15 @@ impl State {
     /// covered only by a dialog over it, so of two modal siblings the later mapped, with the boxes
     /// each owns, is on top, and a consent prompt is over the app's own dialogs. A consent prompt
     /// and a prompt that is not modal (a job's progress box) stand beside the rest: only a dialog
-    /// they own covers them. No prompt covers another one or its boxes.
+    /// they own covers them. Nothing covers a prompt or its boxes but the boxes it owns, as programs
+    /// gate a prompt's input (`stands_beside` of repriseapp).
     fn covering(&self, w: WindowId) -> Option<WindowId> {
         let me = self.win(w)?;
         let home = self.home(w);
         let beside = me.consent || (me.dialog_tag == DialogTag::Prompt && !me.is_modal());
         let modal = me.is_modal();
         let mine = self.prompt_of(w);
-        let other = |d| mine.is_some() && self.prompt_of(d).is_some_and(|p| Some(p) != mine);
+        let other = |d| mine.is_some() && self.prompt_of(d) != mine;
         (self.windows.iter())
             .filter(|d| d.mapped && d.id != w && d.is_modal() && !other(d.id))
             .filter(|d| match beside {

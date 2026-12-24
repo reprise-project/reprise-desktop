@@ -455,14 +455,18 @@ impl State {
     /// Put each window's tree in its layer: `layers.fullscreen` ([`State::is_lifted`]),
     /// `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts` (consent prompts,
     /// and every prompt while one waits, ordered by [`State::stack_prompts`]), `layers.popups` (X11
-    /// menus and tooltips of the focused client), `layers.on_top` (also the focused modal dialog or
-    /// close answer with what it owns) or `layers.windows`. Walks all windows: one that just left
-    /// fullscreen or on top has its flag cleared and still has to come down. Reparenting lands a
-    /// tree on top of its new parent, so this runs before the focused window is raised.
+    /// menus and tooltips of the focused client), `layers.on_top` (also the focused modal dialog,
+    /// close answer or prompt with what it owns) or `layers.windows`. Walks all windows: one that just
+    /// left fullscreen or on top has its flag cleared and still has to come down. Reparenting lands
+    /// a tree on top of its new parent, so this runs before the focused window is raised.
     pub fn restack(&mut self) {
         let keepers = self.screen_keepers();
         let mut came_up = Vec::new();
-        let lifts = [self.focused_modal(), self.focused_answer()];
+        let lifts = [
+            self.focused_modal(),
+            self.focused_answer(),
+            self.front_prompt(),
+        ];
         let queued = self.prompts_queue();
         let all: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         for w in all {
@@ -674,6 +678,7 @@ impl State {
         self.desktop_pressed = false;
         if let Some(x) = self.win_mut(w) {
             x.keyboard_seq = Some(crate::taskbar::next_seq());
+            x.held = None;
         }
         self.end_wait(w);
         self.toplevels.dirty = true;
@@ -996,6 +1001,9 @@ impl State {
         self.scene.raise_to_top(tree);
         self.raise_children(w);
         self.queue_focus(w, self.focused);
+        if self.held_under_prompt(w) {
+            self.raise_front_prompt();
+        }
         if (self.screen_keepers().iter()).any(|&k| self.takes_screen(w, k)) {
             self.ask_attention(w);
         }
@@ -1017,7 +1025,10 @@ impl State {
             return;
         };
         if self.focused != Some(w) && !self.desktop_locked() {
-            self.focus_window(w);
+            match self.held_under_prompt(w) {
+                true => self.place_under_prompt(w),
+                false => self.focus_window(w),
+            }
         }
         if let Some(win) = self.win_mut(w).filter(|x| x.launch.is_none()) {
             win.launch = Some(launch);
@@ -2502,6 +2513,26 @@ mod tests {
             );
             assert_eq!(h.state.desktops.current, on);
         }
+    }
+
+    #[test]
+    fn an_ask_to_be_active_under_a_prompt_gets_the_keyboard_once_that_closes() {
+        // A pid no other test grants: the recorded launches are shared.
+        const STARTED: i32 = i32::MAX - 709;
+        let Some((mut h, x, _term, [_, _, dialog])) = shown_unfocused() else {
+            return;
+        };
+        let mut asker = h.connect_as(mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut asker, "reprise.polkit", 300, 200);
+        assert_eq!(h.state.focused, Some(prompt.id));
+        h.state.win_mut(dialog).expect("the dialog").x11_pid = Some(STARTED);
+        mapfocus::grant(STARTED, h.state.turns.count());
+        let xid = h.x11_id(dialog);
+        ask_active(&mut h, &x, xid);
+        assert_eq!(h.state.focused, Some(prompt.id));
+        asker.destroy(prompt);
+        h.roundtrip(&mut asker);
+        assert_eq!(h.state.focused, Some(dialog));
     }
 
     #[test]

@@ -1583,7 +1583,10 @@ impl XwmHandler for State {
         if let Some(w) = waits
             && self.takes_focus_on_map(w, false)
         {
-            self.focus_window(w);
+            match self.held_under_prompt(w) {
+                true => self.place_under_prompt(w),
+                false => self.focus_window(w),
+            }
         }
     }
 

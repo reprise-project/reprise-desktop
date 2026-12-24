@@ -982,10 +982,11 @@ fn a_progress_box_takes_input_beside_a_box_over_its_parent_and_not_under_its_own
         OWN => Some(PROGRESS),
         _ => Some(MAIN),
     };
-    assert!(stands_beside(Caption::Prompt, false));
-    assert!(!stands_beside(Caption::Prompt, true), "a modal box blocks");
-    assert!(!stands_beside(Caption::Help, false), "a sheet is gated");
-    assert!(!stands_beside(Caption::Window, false));
+    assert!(stands_beside(Caption::Prompt, false, false));
+    assert!(!stands_beside(Caption::Prompt, true, false), "it blocks");
+    assert!(stands_beside(Caption::Prompt, true, true), "it is asked");
+    assert!(!stands_beside(Caption::Help, false, false), "a sheet");
+    assert!(!stands_beside(Caption::Window, false, false));
 
     let slots = [
         (MAIN, false),
