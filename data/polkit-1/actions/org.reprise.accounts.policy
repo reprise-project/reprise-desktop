@@ -5,8 +5,8 @@
   <vendor>Reprise</vendor>
   <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
   <action id="org.reprise.accounts.hand-over">
-    <description>Make root the owner of the files a deleted account left and remove its scheduled jobs</description>
-    <message>Authentication is required to make root the owner of the files a deleted account left on this computer and remove its scheduled jobs</message>
+    <description>Make root the owner of the files a deleted account left and remove its scheduled jobs and fingerprints</description>
+    <message>Authentication is required to make root the owner of the files a deleted account left on this computer and remove its scheduled jobs and fingerprints</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
@@ -38,8 +38,8 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">--add</annotate>
   </action>
   <action id="org.reprise.accounts.give-files">
-    <description>Give the files of a deleted account to another account</description>
-    <message>Authentication is required to run `$(command_line)', which gives the files of a deleted account to another account</message>
+    <description>Give the files of a deleted account to another account and remove its scheduled jobs and fingerprints</description>
+    <message>Authentication is required to run `$(command_line)', which gives the files of a deleted account to another account and removes its scheduled jobs and fingerprints</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

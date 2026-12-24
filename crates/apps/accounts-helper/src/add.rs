@@ -110,6 +110,8 @@ pub struct System<'a> {
     pub account: &'a dyn Fn(&str) -> io::Result<Option<Account>>,
     /// [`there`].
     pub there: &'a dyn Fn(&Path) -> io::Result<Option<There>>,
+    /// [`PRINTS`](crate::PRINTS).
+    pub prints: &'a Path,
     /// The new account's number.
     pub number: &'a dyn Fn() -> Result<u32, String>,
     pub run: &'a Run<'a>,
@@ -210,6 +212,7 @@ impl Add {
             Ok(Some(_)) => return Err(home_there()),
             Err(e) => return Err(nothing(format!("{home:?}: {}", crate::why(&e)))),
         }
+        crate::remove_prints(sys.prints, login).map_err(nothing)?;
         let uid = (sys.number)().map_err(nothing)?;
         let number = uid.to_string();
         let (program, args) = match sys.debian {
@@ -395,6 +398,7 @@ mod tests {
                     true => Ok(home),
                     false => super::there(path),
                 },
+                prints: Path::new(NO_BASE),
                 number: &|| Ok(1007),
                 run: &|program, args, stdin| {
                     if program.ends_with(fails) && !fails.is_empty() {
@@ -609,6 +613,54 @@ mod tests {
         let (done, ran) = run_with(NO_BASE, &mia(true, true), HASH, at, failed, None);
         assert_eq!(done, Err((Reached::Made, "failed".into())));
         assert!(ran.is_empty(), "no password: {ran:?}");
+    }
+
+    #[test]
+    fn fingerprints_left_under_the_name_go_before_the_account_is_made() {
+        let d = tempfile::tempdir().unwrap();
+        let (mia_s, leo_s) = (d.path().join("mia"), d.path().join("leo"));
+        let add = |debian| {
+            let made = std::cell::Cell::new(false);
+            let system = System {
+                account: &|name| {
+                    Ok(made.get().then(|| Account {
+                        name: name.into(),
+                        uid: 1007,
+                        gid: 1007,
+                    }))
+                },
+                there: &|_| {
+                    Ok(made.get().then_some(There {
+                        folder: true,
+                        uid: 1007,
+                    }))
+                },
+                prints: d.path(),
+                number: &|| Ok(1007),
+                run: &|program, _, _| {
+                    assert!(!mia_s.exists(), "gone before {program}");
+                    made.set(true);
+                    Ok(())
+                },
+                debian,
+                base: NO_BASE.into(),
+            };
+            let done = mia(true, true).run(HASH, &system);
+            (done, made.get())
+        };
+        for debian in [false, true] {
+            for of in [&mia_s, &leo_s] {
+                std::fs::create_dir_all(of.join("driver/0")).unwrap();
+                std::fs::write(of.join("driver/0/7"), "print").unwrap();
+            }
+            assert_eq!(add(debian), (Ok(()), true));
+            assert!(leo_s.join("driver/0/7").exists());
+        }
+        std::os::unix::fs::symlink(&leo_s, &mia_s).unwrap();
+        let (done, made) = add(false);
+        assert_eq!(done.unwrap_err().0, Reached::Nothing);
+        assert!(!made, "no account while prints may be left");
+        assert!(leo_s.join("driver/0/7").exists());
     }
 
     #[test]

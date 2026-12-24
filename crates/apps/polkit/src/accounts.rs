@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(
             shown_for(GIVE_ACTION, &line, 0),
             "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia Long \
-             (mia), and remove its scheduled jobs?"
+             (mia), and remove its scheduled jobs and fingerprints?"
         );
     }
 
@@ -226,7 +226,7 @@ mod tests {
         assert_eq!(
             shown_for(HAND_OVER_ACTION, &line, 0),
             "Make root the owner of the files the deleted account mia (user ID 1001) left on this \
-             computer, and remove its scheduled jobs?"
+             computer, and remove its scheduled jobs and fingerprints?"
         );
     }
 

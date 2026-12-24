@@ -1067,7 +1067,7 @@ fn helper_command(args: &[OsString]) -> Command {
 /// One pkexec prompt runs the accounts helper, which hands the deleted account `uid`'s files in
 /// [`SHARED`] to root (removing its crontabs, at jobs, links, FIFOs and sockets), those of its
 /// primary group `gid` to group root, and its kept `home`, if any, to root:root with mode 0700.
-/// It removes the crontabs named `login` too.
+/// It removes the crontabs named `login` and the fingerprints stored under it too.
 fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, login: &str) -> Command {
     let order = helper::Order {
         uid,
