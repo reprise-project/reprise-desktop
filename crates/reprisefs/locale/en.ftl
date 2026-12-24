@@ -1018,6 +1018,26 @@ proxy-bad-address = The { $label } proxy's address can't hold spaces, quotes, $ 
 proxy-bad-port = Type the { $label } proxy's port, a number from 1 to 65535.
 
 ## Properties sheet
+# The changes a box asks to confirm, after "You have chosen to make the following attribute
+# changes:". $on is yes for a box that was checked.
+attr-change-read-only = { $on ->
+    [yes] set read-only
+   *[no] unset read-only
+}
+attr-change-hidden = { $on ->
+    [yes] hide
+   *[no] unhide
+}
+attr-change-backup = { $on ->
+    [yes] set archive
+   *[no] unset archive
+}
+attr-change-index = { $on ->
+    [yes] set index
+   *[no] unset index
+}
+# Several of them on one line: $line holds the ones before $next.
+attr-changes = { $line }, { $next }
 # $type is the shared type's name.
 props-all-of-type = All of type { $type }
 props-multiple-types = Multiple Types

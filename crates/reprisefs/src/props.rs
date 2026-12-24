@@ -244,6 +244,22 @@ pub fn glance_in(
     db: &MimeDb,
     defaults: Option<&Defaults>,
 ) -> std::io::Result<FileInfo> {
+    let mut info = glance_among(path, name, apps, db, defaults)?;
+    if info.can_set_executable && Mount::of(path).fixed_modes {
+        info.can_set_executable = false;
+    }
+    Ok(info)
+}
+
+/// [`glance_in`] for the sheet of several items, which has no Executable box: `can_set_executable`
+/// may be true on a drive mounted by ntfs-3g, which takes a look at every process to tell.
+pub fn glance_among(
+    path: &Path,
+    name: &str,
+    apps: &[AppEntry],
+    db: &MimeDb,
+    defaults: Option<&Defaults>,
+) -> std::io::Result<FileInfo> {
     use crate::launcher::{Kind, Launcher};
     use std::os::unix::fs::MetadataExt;
     let link = std::fs::symlink_metadata(path)?;
@@ -317,7 +333,7 @@ pub fn glance_in(
         _ => None,
     };
     let own = if symlink { &link } else { &meta };
-    let (mount, listed) = (Mount::of(path), crate::hidden::is_listed(path));
+    let (mount, listed) = (Mount::by_statfs(path), crate::hidden::is_listed(path));
     let (size, on_disk) = if is_dir {
         (0, 0)
     } else {
@@ -364,7 +380,7 @@ pub fn glance_in(
             read_only: !can_set_mode(meta.uid(), mount),
             hidden: !can_set_hidden(path, own.uid(), listed),
         },
-        hidden: crate::hidden::is_hidden(path),
+        hidden: listed || file_name.starts_with('.'),
         listed,
         is_shortcut,
         broken_link: broken,
@@ -438,14 +454,24 @@ pub struct Mount {
     pub noexec: bool,
     /// FAT, exFAT or NTFS, or a `fuseblk` mount whose driver was not asked to keep modes.
     pub fixed_modes: bool,
+    pub fuse: bool,
     /// A server's files or a FUSE program's ([`crate::rights::REMOTE`]), whose owner numbers do not
     /// tell whether this user may change them.
     pub remote: bool,
 }
 
 impl Mount {
-    /// Everything allowed where it cannot be read; a write then reports what went wrong.
     pub fn of(path: &Path) -> Mount {
+        let mount = Mount::by_statfs(path);
+        Mount {
+            fixed_modes: mount.fixed_modes || mount.fuse && fuseblk_fixed_modes(path),
+            ..mount
+        }
+    }
+
+    /// Everything allowed where it cannot be read; a write then reports what went wrong.
+    /// `fixed_modes` is false for every FUSE mount.
+    pub(crate) fn by_statfs(path: &Path) -> Mount {
         use std::os::unix::ffi::OsStrExt;
         let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
             return Mount::default();
@@ -462,20 +488,34 @@ impl Mount {
         }
         // SAFETY: both calls returned 0, so they filled their structs.
         let (vfs, fs) = unsafe { (vfs.assume_init(), fs.assume_init()) };
-        let fixed_modes =
-            FIXED_MODES.contains(&fs.f_type) || fs.f_type == FUSE && fuseblk_fixed_modes(path);
+        let kind = fs.f_type;
+        #[cfg(test)]
+        let kind = DRIVER_ASKED.get().map_or(kind, |_| FUSE);
         Mount {
             read_only: vfs.f_flag & libc::ST_RDONLY != 0,
             noexec: vfs.f_flag & libc::ST_NOEXEC != 0,
-            fixed_modes,
-            remote: crate::rights::REMOTE.contains(&(fs.f_type as u32)),
+            fixed_modes: FIXED_MODES.contains(&kind),
+            fuse: kind == FUSE,
+            remote: crate::rights::REMOTE.contains(&(kind as u32)),
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: with Some every drive is one mounted by ntfs-3g, whose command line was looked for
+    /// this often.
+    static DRIVER_ASKED: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Only ntfs-3g's `permissions` or `acl` keeps modes on a `fuseblk` mount; mountinfo does not show
 /// either, so the driver's command line is read from /proc.
 fn fuseblk_fixed_modes(path: &Path) -> bool {
+    #[cfg(test)]
+    if let Some(n) = DRIVER_ASKED.get() {
+        DRIVER_ASKED.set(Some(n + 1));
+        return true;
+    }
     let Some((source, target)) = fuseblk(path) else {
         return false;
     };
@@ -564,7 +604,7 @@ fn can_set_hidden(path: &Path, owner: u32, listed: bool) -> bool {
     listed
         || owns(owner)
         || std::fs::metadata(dir).is_ok_and(|d| d.mode() & libc::S_ISVTX == 0 || owns(d.uid()))
-        || Mount::of(dir).remote
+        || Mount::by_statfs(dir).remote
 }
 
 /// `set_read_only` down a whole tree. The walk goes by directory fd and never follows a link, so an entry swapped for a symlink mid-walk is skipped; a symlink at `path` gets only [`set_read_only`]. A folder on another device (a drive or share mounted inside) is left alone, its own mode included. A folder whose listing fails keeps what is in it, and the first such error is returned, naming the folder.
@@ -784,14 +824,6 @@ fn list_entries(dir: TreeDir, hide: bool, pending: &mut Vec<PendingDir>) -> std:
     written
 }
 
-pub fn attr_verbs(read_only: Option<bool>, hidden: Option<bool>) -> String {
-    AttrMoves {
-        read_only,
-        ..Default::default()
-    }
-    .verbs(hidden)
-}
-
 /// The attribute changes besides Hidden ([`write_hidden`]); None leaves one as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttrMoves {
@@ -836,18 +868,19 @@ impl AttrMoves {
         self.allow.as_ref().map_or(Ok(()), |p| p.check(path))
     }
 
+    /// The changes as one line, such as "set read-only, hide".
     pub fn verbs(&self, hidden: Option<bool>) -> String {
-        let one = |on: bool, what: &str| format!("{}set {what}", if on { "" } else { "un" });
+        let on = |on: bool| if on { "yes" } else { "no" };
         [
-            self.read_only.map(attr_verb),
-            hidden.map(|h| if h { "hide" } else { "unhide" }.to_string()),
-            self.backup.map(|on| one(on, "archive")),
-            self.index.map(|on| one(on, "index")),
+            (self.read_only).map(|b| tr!("attr-change-read-only", on = on(b))),
+            hidden.map(|b| tr!("attr-change-hidden", on = on(b))),
+            (self.backup).map(|b| tr!("attr-change-backup", on = on(b))),
+            (self.index).map(|b| tr!("attr-change-index", on = on(b))),
         ]
         .into_iter()
         .flatten()
-        .collect::<Vec<_>>()
-        .join(", ")
+        .reduce(|line, next| tr!("attr-changes", line = line, next = next))
+        .unwrap_or_default()
     }
 }
 
@@ -908,14 +941,6 @@ pub fn write_attrs(path: &Path, moves: &AttrMoves, tree: bool) -> std::io::Resul
         }
     }
     first.map_or(Ok(()), Err)
-}
-
-pub fn attr_verb(read_only: bool) -> String {
-    if read_only {
-        "set read-only".to_string()
-    } else {
-        "unset read-only".to_string()
-    }
 }
 
 /// Where each item is now, the renames Hidden made (old path, new path, the item's

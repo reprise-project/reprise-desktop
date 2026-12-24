@@ -2102,7 +2102,7 @@ fn glance_set_items(
     // A set's Type line does not fill in later, so a type only home's database describes
     // reads as the generic one.
     let glance = |(path, label): &(PathBuf, String)| {
-        let mut info = reprisefs::props::glance_in(path, label, apps, globs, defaults)
+        let mut info = reprisefs::props::glance_among(path, label, apps, globs, defaults)
             .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
             .ok()?;
         if info.type_name.is_empty() {
