@@ -3048,6 +3048,45 @@ fn a_settings_page_found_by_its_name_goes_above_programs_found_only_by_a_keyword
 }
 
 #[test]
+fn the_lit_result_stays_lit_while_later_answers_move_it() {
+    const DOWN: u32 = 108;
+    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    (config.launcher_files, config.launcher_contents) = (false, true);
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.toggle_start(h.state.bars[0].tree);
+    h.state.start_panel_paste("zqx");
+    let file = |name: &str| Found::Path(std::path::PathBuf::from("/nowhere").join(name));
+    let answer = |h: &mut crate::harness::Harness, section, found: Vec<Found>| {
+        let v = h.state.start_panel.as_mut().expect("Start is open");
+        v.search.set(section, found);
+        h.state.start_panel_found();
+    };
+    let lit = |h: &crate::harness::Harness| {
+        let m = &h.state.start_panel.as_ref().expect("Start is open").model;
+        match m.lit() {
+            Some(Spot::Result(g, i)) => m.results[g].rows[i].name.clone(),
+            s => panic!("{s:?} is lit"),
+        }
+    };
+    let contents = || vec![file("a.txt"), file("b.txt"), file("c.txt")];
+    answer(&mut h, 1, contents());
+    h.key(DOWN, true);
+    h.key(DOWN, false);
+    assert_eq!(lit(&h), "b.txt");
+    answer(&mut h, 0, vec![file("zqx.txt"), file("zqxy.txt")]);
+    assert_eq!(lit(&h), "b.txt", "a section filled above it");
+    answer(&mut h, 1, vec![file("c.txt"), file("a.txt"), file("b.txt")]);
+    assert_eq!(lit(&h), "b.txt", "its own section came in another order");
+    answer(&mut h, 1, vec![file("c.txt")]);
+    assert_eq!(
+        lit(&h),
+        "zqx.txt",
+        "a row that is gone gives way to the first"
+    );
+}
+
+#[test]
 fn a_found_files_row_opens_the_file_menu() {
     let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     config.launcher_files = false;

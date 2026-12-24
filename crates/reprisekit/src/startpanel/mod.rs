@@ -684,6 +684,23 @@ impl StartPanel {
         }
     }
 
+    /// [`StartPanel::set_results`] for the same text: the light goes where `follow` maps its row,
+    /// and goes out when that is nowhere or not shown. The pointer's row waits for its next motion.
+    pub fn relist_results(
+        &mut self,
+        groups: Vec<ResultGroup>,
+        follow: impl Fn(usize, usize) -> Option<(usize, usize)>,
+    ) {
+        let lit = self.lit;
+        self.set_results(groups);
+        self.hot = None;
+        if let Some(Spot::Result(g, i)) = lit {
+            self.lit = follow(g, i)
+                .map(|(g, i)| Spot::Result(g, i))
+                .filter(|to| layout::results_shown(self).any(|s| s == *to));
+        }
+    }
+
     fn first_result(&self) -> Option<Spot> {
         self.results
             .iter()
@@ -713,6 +730,8 @@ impl StartPanel {
         }
         self.focus = Spot::Search;
         self.lit = None;
+        // Other rows come under a resting pointer; its next motion finds its row.
+        self.hot = None;
         let empty = self.edit.text().is_empty();
         if !empty && self.mode != Mode::Search {
             self.before_search = match self.mode {
@@ -722,7 +741,6 @@ impl StartPanel {
             self.set_mode(Mode::Search);
         } else if empty && self.mode == Mode::Search {
             self.mode = self.before_search;
-            self.hot = None;
         }
         Event::QueryChanged
     }
@@ -1318,6 +1336,59 @@ pub(crate) mod tests {
         assert_eq!(p.lit(), Some(Spot::Result(0, 0)), "a gone result gives way");
     }
 
+    fn named(title: &str, rows: &[&str]) -> ResultGroup {
+        ResultGroup {
+            title: title.into(),
+            rows: rows.iter().map(|n| row(n)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_section_that_fills_above_the_lit_result_leaves_its_row_lit() {
+        let mut p = StartPanel::new();
+        p.key(typed("no"));
+        p.set_results(vec![
+            named("Programs (1)", &["Notepad"]),
+            named("Contacts (1)", &["Nora"]),
+        ]);
+        p.key(Key::Down);
+        p.relist_results(
+            vec![
+                named("Programs (1)", &["Notepad"]),
+                named("Files (1)", &["notes.txt"]),
+                named("Contacts (1)", &["Nora"]),
+            ],
+            |g, i| (g == 1).then_some((2, i)),
+        );
+        assert_eq!(p.lit(), Some(Spot::Result(2, 0)));
+        assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Result(2, 0)));
+    }
+
+    #[test]
+    fn a_relisted_result_keeps_the_light_only_while_it_is_shown() {
+        let lit_after = |rows: usize, to: Option<(usize, usize)>| {
+            let names: Vec<String> = (0..rows).map(|k| format!("r{k}")).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let full = || vec![named("Files", &names), named("Contacts", &names)];
+            let mut p = StartPanel::new();
+            p.key(typed("r"));
+            p.set_results(full());
+            p.key(Key::Down);
+            p.pointer(Some(Spot::Result(0, 0)));
+            p.relist_results(full(), |_, _| to);
+            assert_eq!(p.hot(), None, "the pointer's row waits for a motion");
+            p.lit()
+        };
+        let first = Some(Spot::Result(0, 0));
+        assert_eq!(
+            lit_after(3, Some((0, 2))),
+            Some(Spot::Result(0, 2)),
+            "its own section in another order"
+        );
+        assert_eq!(lit_after(3, None), first, "a row that is gone");
+        assert_eq!(lit_after(8, Some((1, 7))), first, "a row cut off below");
+    }
+
     #[test]
     fn a_group_keeps_eight_results_at_most() {
         let mut p = StartPanel::new();
@@ -1378,6 +1449,22 @@ pub(crate) mod tests {
             rows: vec![row("Notepad")],
         }]);
         assert_eq!(p.lit(), Some(Spot::Result(0, 0)));
+        let two = || {
+            vec![ResultGroup {
+                title: "Programs (2)".into(),
+                rows: vec![row("Notepad"), row("Notes")],
+            }]
+        };
+        p.set_results(two());
+        p.pointer(Some(Spot::Result(0, 1)));
+        p.key(typed("t"));
+        p.set_results(two());
+        assert_eq!(
+            p.lit(),
+            Some(Spot::Result(0, 0)),
+            "each letter leads back to the first result, off the row under a resting pointer"
+        );
+        assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Result(0, 0)));
         p.pointer(Some(Spot::Result(0, 0)));
         p.key(Key::Escape);
         assert_eq!(
