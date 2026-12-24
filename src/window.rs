@@ -296,6 +296,7 @@ pub struct Window {
     pub mapped: bool,
     /// Rises with each map, so of two windows the one mapped later has the higher.
     pub map_seq: u64,
+    pub mapped_at: Option<std::time::Instant>,
     pub maximized: bool,
     pub minimized: bool,
     /// Rises with each minimize, so of two minimized windows the one minimized later has the higher.

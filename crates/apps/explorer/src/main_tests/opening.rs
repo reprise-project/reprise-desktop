@@ -251,6 +251,19 @@ fn opening_an_executable_script_asks_before_it_runs() {
     assert!(asked(&ex), "Run in Terminal is not remembered");
 }
 
+/// Whether the consent box that is up takes the click that gives it the keyboard once it has been
+/// up for its wait.
+fn counts_the_click_that_raises_it(ex: &Explorer) -> bool {
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        return false;
+    };
+    let mut arm = c.consent.clone().expect("a consent box");
+    let up = std::time::Instant::now() + reprisekit::controls::form::CONSENT_ARM;
+    arm.focused(up);
+    arm.clicked_in(up);
+    arm.press(up)
+}
+
 #[test]
 fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -273,6 +286,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
             ["Allow &Launching", "Open as &Text", "Cancel"]
         );
         assert!(ex.box_form(ctx.size).unwrap().is_consent(), "a consent box");
+        assert!(counts_the_click_that_raises_it(ex));
     };
     let text = |ex: &Explorer| match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) => c.text.clone(),
@@ -789,6 +803,7 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     assert!(c.text.contains("\"tool.AppImage\""), "{}", c.text);
     let form = ex.box_form((400, 200)).expect("a form");
     assert!(form.is_consent(), "the permission lasts");
+    assert!(counts_the_click_that_raises_it(&ex));
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
     assert!(
         reply.handoffs == 0 && ex.dialog().is_none(),

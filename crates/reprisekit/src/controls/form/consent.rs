@@ -31,16 +31,15 @@ pub struct Arm {
     ready: bool,
     /// See [`Form::take_retype`].
     retype: bool,
-    /// Set by [`Arm::prompt`]; `None` for a consent prompt.
+    /// None for [`Arm::default`].
     built: Option<Instant>,
     /// See [`Arm::clicked_in`].
     clicked: bool,
 }
 
 impl Arm {
-    /// The arm of a prompt that does not grant anything, built at `now`: once it has been up for
-    /// [`ARM`], the click that gives its window the keyboard counts, since it was aimed at the
-    /// prompt. [`Arm::default`] is a consent prompt's.
+    /// An arm built at `now` that takes the click which gives its window the keyboard, once up for
+    /// [`ARM`]. A prompt in which a program asks to be granted something has [`Arm::default`].
     pub fn prompt(now: Instant) -> Arm {
         Arm {
             built: Some(now),

@@ -313,12 +313,8 @@ impl State {
             .is_some_and(|arm| !arm.is_open(Instant::now()))
     }
 
-    /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
-    /// One on the keyring prompt a grant focused, or on a consent form, while another window or
-    /// dialog has the keyboard gives the prompt the keyboard, starting its arm, and reaches nothing,
-    /// but for a form that takes that click ([`Arm::clicked_in`]).
-    /// One of an app's RemoteDesktop session on a consent prompt it may not answer changes nothing
-    /// but to have the prompt say why.
+    /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`. A
+    /// refused one still gives the prompt the keyboard, unless an app's session made it.
     pub fn consent_refuses_down(&mut self, pos: Point<f64, Logical>) -> bool {
         if let Some(at) = self.app_refused_at(pos) {
             promptnotice::show(self, at);
@@ -330,7 +326,9 @@ impl State {
             && Some(v.id) != self.active_dialog_id()
         {
             self.raise_dialog(index);
-            if let Some(arm) = self.consent_dialog_mut().and_then(Form::arm_mut) {
+            if !self.second_press()
+                && let Some(arm) = self.consent_dialog_mut().and_then(Form::arm_mut)
+            {
                 arm.clicked_in(Instant::now());
             }
             return self.consent_refuses_press(pos);
@@ -341,12 +339,27 @@ impl State {
             ..
         } = self.scene_hit(pos)
             && self.focused != Some(w)
-            && self.keyring_grant.arm_of(w).is_some()
+            && (self.keyring_grant.arm_ref(w).is_some()
+                || self.prompt_window(w) && self.aimed_before(w))
         {
             self.focus_for_press(&surface, Some(w));
             return true;
         }
         self.consent_refuses_press(pos)
+    }
+
+    /// Whether the press being handled is the second of a double click, wherever the first went:
+    /// that one may have closed what covered the prompt.
+    fn second_press(&self) -> bool {
+        let ms = self.config.theme.metrics.double_click_ms.max(0) as u64;
+        (self.turns).press_follows(std::time::Duration::from_millis(ms), Instant::now())
+    }
+
+    /// Whether the press being handled on `w` may have been aimed at what was there before it.
+    fn aimed_before(&self, w: WindowId) -> bool {
+        let up = self.win(w).and_then(|x| x.mapped_at);
+        self.second_press()
+            || up.is_some_and(|at| at.elapsed() < reprisekit::controls::form::CONSENT_ARM)
     }
 
     /// [`State::consent_refuses_down`] for button `button` going down or up at `pos`; a refused
@@ -525,6 +538,30 @@ pub(crate) mod tests {
             [(LEFT, true), (LEFT, false)],
             "the remote desktop server's viewer clicks"
         );
+    }
+
+    #[test]
+    fn a_click_meant_for_what_was_there_before_a_prompt_only_gives_it_the_keyboard() {
+        for (what, new, double, heard) in [
+            ("a click on a box that is up", false, false, 2),
+            ("a click as it opens", true, false, 0),
+            ("the second of a double click", false, true, 0),
+        ] {
+            let mut h = Harness::new();
+            let ((mut p, prompt), (_c, app)) = prompt_and_window(&mut h);
+            h.state.focus_window(app.id);
+            if !new {
+                h.state.win_mut(prompt.id).unwrap().mapped_at =
+                    Instant::now().checked_sub(CONSENT_ARM);
+            }
+            if double {
+                h.click(5.0, 5.0);
+            }
+            click(&mut h, InputSource::Physical, &prompt);
+            h.roundtrip(&mut p);
+            assert_eq!(h.state.focused, Some(prompt.id), "{what}");
+            assert_eq!(p.side.buttons.len(), heard, "{what}");
+        }
     }
 
     fn location_prompt(h: &mut Harness) {
