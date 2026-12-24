@@ -8,6 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::escapes;
+use crate::newtab::Runs;
+use crate::tab::is_shell;
+use reprisefs::program::held_waits;
 
 pub fn cwd_of(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
@@ -40,8 +43,7 @@ fn fg_pgrp(pid: u32) -> Option<u32> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Leader {
     pub pid: u32,
-    /// It is a wrapper, and what it runs counts as the tab's shell ([`crate::newtab::Launch`]).
-    pub wrapped: bool,
+    pub runs: Runs,
 }
 
 impl Leader {
@@ -49,7 +51,7 @@ impl Leader {
     /// group, as any but a shell does, counts as the wrapper.
     fn shell_under(self, fg: u32) -> u32 {
         let mut at = fg;
-        while self.wrapped && at != self.pid {
+        while self.runs == Runs::Profile && at != self.pid {
             match parent(at) {
                 Some(p) if p == self.pid => return at,
                 Some(p) => at = p,
@@ -64,9 +66,25 @@ impl Leader {
     /// group.
     pub fn at_work(self) -> u32 {
         let shell = fg_pgrp(self.pid).map_or(self.pid, |fg| self.shell_under(fg));
-        match self.wrapped && shell == self.pid {
+        match self.runs == Runs::Profile && shell == self.pid {
             true => child(shell).unwrap_or(shell),
             false => shell,
+        }
+    }
+
+    /// Whether closing it would end more than a shell at its prompt.
+    pub fn busy(self) -> bool {
+        let Some(fg) = fg_pgrp(self.pid) else {
+            return false;
+        };
+        let shell = self.shell_under(fg);
+        match self.runs {
+            _ if fg != shell => true,
+            Runs::Shell => false,
+            // The wrapper of a profile or a launcher waits after a failure.
+            _ if waits_for_a_key(shell) => false,
+            Runs::Profile if shell == self.pid => child(shell).is_some(),
+            Runs::Profile | Runs::Command => !at_prompt(shell),
         }
     }
 
@@ -74,6 +92,26 @@ impl Leader {
     pub fn front(self) -> Option<u32> {
         fg_pgrp(self.pid).filter(|&fg| fg != self.shell_under(fg))
     }
+}
+
+/// Whether `pid` is the wrapper of [`reprisefs::program::held`] after its program has ended.
+fn waits_for_a_key(pid: u32) -> bool {
+    let waits = |p: u32| held_waits(&args(p));
+    match child(pid) {
+        // bash reads a command's output through a copy of itself, dash without one.
+        Some(copy) if args(copy) == args(pid) => child(copy).is_none_or(waits),
+        Some(c) => waits(c),
+        None => false,
+    }
+}
+
+/// Whether `pid` is a shell of /etc/shells that runs neither a script nor a `-c` line.
+fn at_prompt(pid: u32) -> bool {
+    let shells = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe"));
+    let args = args(pid);
+    exe.is_ok_and(|exe| is_shell(&exe.to_string_lossy(), &shells))
+        && args.iter().skip(1).all(|a| a.starts_with('-'))
 }
 
 pub fn comm(pid: u32) -> Option<String> {
@@ -334,26 +372,34 @@ mod tests {
             .spawn()
             .unwrap();
         let above = parent(me).unwrap();
-        let shell = |pid, wrapped, fg| Leader { pid, wrapped }.shell_under(fg);
-        assert_eq!(shell(me, true, me), me);
-        assert_eq!(shell(me, true, child.id()), child.id());
+        let shell = |pid, runs, fg| Leader { pid, runs }.shell_under(fg);
+        assert_eq!(shell(me, Runs::Profile, me), me);
+        assert_eq!(shell(me, Runs::Profile, child.id()), child.id());
         assert_eq!(
-            shell(above, true, child.id()),
+            shell(above, Runs::Profile, child.id()),
             me,
             "a program the shell started"
         );
-        assert_eq!(shell(me, false, child.id()), me, "no wrapper");
-        assert_eq!(shell(child.id(), true, me), child.id(), "not under it");
+        assert_eq!(shell(me, Runs::Shell, child.id()), me, "no wrapper");
+        assert_eq!(
+            shell(child.id(), Runs::Profile, me),
+            child.id(),
+            "not under it"
+        );
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(shell(me, true, child.id()), me, "its leader has ended");
+        assert_eq!(
+            shell(me, Runs::Profile, child.id()),
+            me,
+            "its leader has ended"
+        );
     }
 
     fn reader(rx: std::os::unix::net::UnixStream) -> Reader {
         let file = File::from(std::os::fd::OwnedFd::from(rx));
         let leader = Leader {
             pid: 0,
-            wrapped: false,
+            runs: Runs::Shell,
         };
         Reader::new(file, leader, String::new(), Default::default())
     }
@@ -425,7 +471,7 @@ mod tests {
         let file = pty.file().try_clone().unwrap();
         let leader = Leader {
             pid: pty.child().id(),
-            wrapped: false,
+            runs: Runs::Shell,
         };
         let mut r = Reader::new(file, leader, String::new(), cwd.clone());
         let mut buf = [0u8; 256];

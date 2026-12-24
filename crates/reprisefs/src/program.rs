@@ -315,6 +315,11 @@ done
 echo
 done"##;
 
+/// Whether a process with these arguments is the one [`ASK`] waits for a key with.
+pub fn held_waits(args: &[String]) -> bool {
+    args == ["dd", "bs=16", "count=1"]
+}
+
 /// The status `ssh` ends with when it could not connect or lost the connection.
 const SSH_FAILED: u8 = 255;
 

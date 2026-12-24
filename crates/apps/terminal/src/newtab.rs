@@ -16,14 +16,25 @@ pub enum Choice {
     Ssh(String),
 }
 
+/// Whose program a tab runs, for the question before it closes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Runs {
+    /// The tab's shell, or the wrapper around a host's session.
+    #[default]
+    Shell,
+    /// The command after `-e`.
+    Command,
+    /// A profile's, under a wrapper that waits after a failure.
+    Profile,
+}
+
 /// A tab's program and the label it wears until the program sets a title.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Launch {
     /// `None` runs the login shell.
     pub argv: Option<Vec<OsString>>,
     pub name: Option<String>,
-    /// `argv` is a wrapper that waits after a failure, and what it runs counts as the tab's shell.
-    pub wrapped: bool,
+    pub runs: Runs,
 }
 
 impl Launch {
@@ -89,14 +100,14 @@ pub fn launch(choice: &Choice, s: &Settings) -> Launch {
             ..Launch::default()
         },
         Choice::Profile(i) => match s.profiles.get(*i) {
-            // `exec` leaves the program as the wrapper's child, so closing it asks nothing.
+            // `exec` leaves the program as the wrapper's child, where [`crate::cwd::Leader`] looks.
             Some(p) => {
                 let command = format!("exec {}", p.command);
                 let argv = vec!["/bin/sh".into(), "-c".into(), command.into()];
                 Launch {
                     argv: Some(held(&p.name, Held::Profile, argv)),
                     name: Some(p.name.clone()),
-                    wrapped: true,
+                    runs: Runs::Profile,
                 }
             }
             None => launch(&Choice::Shell, s),
@@ -108,7 +119,7 @@ pub fn launch(choice: &Choice, s: &Settings) -> Launch {
             Launch {
                 argv: Some(held(&name, Held::Ssh, argv)),
                 name: Some(name),
-                wrapped: false,
+                runs: Runs::Shell,
             }
         }
     }

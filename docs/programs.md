@@ -94,7 +94,7 @@ Configure shell, cursor, scrollback (default 10000 lines), font, colours, Glass 
 
 A screen reader hears the output as it comes and follows the text cursor. It gets the rows on screen and up to 300 above them, and while the view is scrolled back the rows in view alone.
 
-While any tab runs a program other than its shell in the foreground (a build, `ssh`, `tmux attach`, `less`), or a session on a host picked from the New Tab menu, Terminal holds off Log Off, Turn Off and Restart, as closing that tab asks first; a program started with `exec` replaces the shell and holds nothing, nor does a profile's program or one after `-e`.
+While any tab runs a program other than its shell in the foreground (a build, `ssh`, `tmux attach`, `less`), or a session on a host picked from the New Tab menu, Terminal holds off Log Off, Turn Off and Restart, as closing that tab asks first; a program started with `exec` replaces the shell and holds nothing. What a profile or `-e` starts counts as the shell only when it is one at its prompt, so an editor there asks too.
 
 A profile whose command fails within 5 seconds, and an `ssh` host that cannot be reached or drops the connection, leave the tab open with the error: `Enter` closes it and `R` runs it again.
 

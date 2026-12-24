@@ -4,6 +4,7 @@ use super::*;
 use alacritty_terminal::term::TermMode;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Extended, Mods, PointerInput};
 use reprisebus::testbus::until;
+use reprisefs::program::Held;
 use reprisekit::interface::Interface;
 use reprisekit::textedit::keysym;
 use std::path::Path;
@@ -118,6 +119,9 @@ fn terminal_with(settings: Settings, cmd: &[&str]) -> Terminal {
     let mut t = Terminal::with_state(settings, Some(argv(cmd)), nowhere.join("state.toml"), 100);
     t.config = nowhere.join("terminal.toml");
     t.start(repriseapp::Waker::noop());
+    if let Some(tab) = t.w.tabs.list.first_mut() {
+        tab.stand_in_for_shell();
+    }
     t
 }
 
@@ -580,6 +584,7 @@ fn a_profile_s_shell_counts_as_the_tab_s() {
     t.settings.profiles = vec![
         profile("Work", "bash --norc --noprofile -i"),
         profile("Files", "env -C /etc sleep 30"),
+        profile("Broken", "false"),
     ];
     t.new_tab(&Choice::Profile(0), &mut ctx);
     // An interactive shell under the wrapper leads a process group of its own.
@@ -605,7 +610,38 @@ fn a_profile_s_shell_counts_as_the_tab_s() {
         "a tab opened from it starts in the program's folder",
         || t.w.tabs.list[2].cwd().as_deref() == Some(Path::new("/etc")),
     );
-    assert!(!t.w.tabs.list[2].busy());
+    assert!(t.w.tabs.list[2].busy(), "it may hold unsaved work");
+
+    t.new_tab(&Choice::Profile(2), &mut ctx);
+    until("the wait shows", || {
+        t.event(MAIN, Event::Wake, &mut ctx);
+        screen(&t, 3).contains("Press Enter to close")
+    });
+    assert!(!t.w.tabs.list[3].busy(), "a wait asks nothing");
+}
+
+#[test]
+fn a_command_after_e_asks_first_unless_it_is_a_shell_at_its_prompt() {
+    // As Explorer opens a launcher's program.
+    let held = |cmd: &str| reprisefs::program::held("x", Held::Launcher, argv(&[cmd]));
+    for (cmd, asks) in [
+        (argv(&["cat"]), true),
+        (argv(&["/bin/sh", "-c", "cat; true"]), true),
+        (held("cat"), true),
+        (held("false"), false),
+        (argv(&["/bin/sh", "-i"]), false),
+    ] {
+        let mut ctx = test_ctx();
+        let mut t = in_dir(Path::new(NOWHERE), Settings::default());
+        t.cmd = Some(cmd.clone());
+        t.start(repriseapp::Waker::noop());
+        until("the program is under way", || {
+            t.w.tabs.list[0].busy() == asks
+        });
+        let quits = t.event(MAIN, Event::CloseRequest, &mut ctx).quit;
+        let asked = question(&t, MAIN).is_some();
+        assert_eq!((quits, asked), (!asks, asks), "{cmd:?}");
+    }
 }
 
 #[test]
@@ -1083,6 +1119,7 @@ fn window_size_in_state() {
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(vec!["sleep".into(), "5".into()]);
     t.start(repriseapp::Waker::noop());
+    t.w.tabs.list[0].stand_in_for_shell();
     let mut ctx = themed_ctx(Theme::default());
     ctx.size = (900, 500);
     t.event(repriseapp::MAIN, Event::Resized, &mut ctx);
@@ -1257,6 +1294,7 @@ fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_writt
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(argv(&["sleep", "5"]));
     t.start(repriseapp::Waker::noop());
+    t.w.tabs.list[0].stand_in_for_shell();
     let mut ctx = themed_ctx(Theme::default());
     ctx.size = (900, 500);
     t.event(MAIN, Event::Resized, &mut ctx);
@@ -1294,6 +1332,7 @@ fn a_window_closed_before_its_settings_fail_to_save_comes_back_to_say_so() {
     let mut t = in_dir(dir.path(), Settings::default());
     t.cmd = Some(argv(&["sleep", "5"]));
     t.start(repriseapp::Waker::noop());
+    t.w.tabs.list[0].stand_in_for_shell();
     std::fs::create_dir(&t.config).unwrap();
     let go = t.home.stop();
     apply(&mut t, |s| s.scrollback = 20);
