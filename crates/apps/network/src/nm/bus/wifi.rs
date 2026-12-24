@@ -402,7 +402,7 @@ pub(super) async fn connections_for(conn: &Connection, device: &str, ssid: &Ssid
     client_profiles(&saved(conn).await, &radio_of(conn, device).await, ssid)
 }
 
-async fn radio_of(conn: &Connection, device: &str) -> Radio {
+pub(super) async fn radio_of(conn: &Connection, device: &str) -> Radio {
     let (props, wireless) = futures_util::join!(
         get_all(conn, device, DEVICE_IFACE),
         get_all(conn, device, WIRELESS_IFACE),

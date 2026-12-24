@@ -140,6 +140,28 @@ fn a_join_that_fails_on_its_key_says_the_key_was_refused() {
 }
 
 #[test]
+fn a_hotspot_that_does_not_start_names_dnsmasq_or_the_band() {
+    let hotspot = Joining::Hotspot { ssid: "Lab".into() };
+    let no_dnsmasq = settled(&[
+        Seen::Device(70, 0),
+        Seen::Device(120, 5),
+        Seen::Active(4, 3),
+    ]);
+    assert_eq!(
+        not_joined(&hotspot, "Lab", no_dnsmasq.flatten().unwrap()),
+        "The hotspot Lab did not start: this computer could not share its connection. Hotspots \
+         need dnsmasq, which may not be installed."
+    );
+    for why in [Why::Secrets, Why::Login, Why::NotFound, Why::Other] {
+        assert_eq!(
+            not_joined(&hotspot, "Lab", why),
+            "The hotspot Lab did not start. This adapter may not support a hotspot on the chosen \
+             band: try another band in Create Hotspot."
+        );
+    }
+}
+
+#[test]
 fn a_join_the_user_ends_or_replaces_is_no_failure() {
     assert_eq!(
         settled(&[Seen::Active(1, 0), Seen::Active(2, 1)]),
@@ -2314,10 +2336,10 @@ fn a_rekey_writes_at_the_profiles_version_and_reads_a_changed_one_once_more() {
     );
 }
 
-/// logind names the user alice. Gives `f`'s result and the calls made.
+/// logind names the user alice. `f` takes the client and the calls so far.
 fn on_bus<T>(
     profile: fn() -> HashMap<String, Props>,
-    f: impl AsyncFnOnce(&zbus::Connection) -> T,
+    f: impl AsyncFnOnce(&zbus::Connection, &Calls) -> T,
 ) -> (T, Calls) {
     let calls = Calls::default();
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -2327,7 +2349,10 @@ fn on_bus<T>(
             .server(zbus::Guid::generate())
             .p2p()
             .serve_at(SETTINGS_PATH, FakeSettings)
-            .serve_at(HOME, FakeProfile::new(recorded, HOME, profile))
+            .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
+            .serve_at("/a/1", FakeActive(recorded.clone()))
+            .serve_at("/a/2", FakeActive(recorded.clone()))
+            .serve_at(HOME, FakeProfile::new(recorded.clone(), HOME, profile))
             .serve_at("/org/freedesktop/login1/user/self", FakeUser);
         let (server, client) = futures_util::future::join(
             server.build(),
@@ -2335,7 +2360,7 @@ fn on_bus<T>(
         )
         .await;
         let (_server, client) = (server.unwrap(), client.unwrap());
-        f(&client).await
+        f(&client, &recorded).await
     });
     (out, calls)
 }
@@ -2372,7 +2397,7 @@ fn tcp_ip_properties_write_the_typed_address_at_the_profiles_version() {
         dns: vec!["1.1.1.1".into()],
         own_dns: true,
     };
-    let (saved, calls) = on_bus(wired, async |c| save_ip4(c, DEV, HOME, &ip4).await);
+    let (saved, calls) = on_bus(wired, async |c, _| save_ip4(c, DEV, HOME, &ip4).await);
     assert_eq!(saved, Ok(()), "a device that does not reapply still saves");
     let written = calls.written();
     assert_eq!(written.len(), 1);
@@ -2400,7 +2425,7 @@ fn tcp_ip_properties_on_a_wifi_profile_write_no_key_so_the_stored_one_stays() {
         own_dns: true,
         ..Default::default()
     };
-    let (saved, calls) = on_bus(wifi, async |c| save_ip4(c, DEV, HOME, &ip4).await);
+    let (saved, calls) = on_bus(wifi, async |c, _| save_ip4(c, DEV, HOME, &ip4).await);
     assert_eq!(saved, Ok(()));
     let written = calls.written();
     assert_eq!(written.len(), 1);
@@ -2425,7 +2450,7 @@ fn properties_keep_remember_on_a_profile_shared_with_other_users() {
         remember: false,
         key: None,
     };
-    let (saved, calls) = on_bus(|| home_psk(0), async |c| save_wifi(c, &save).await);
+    let (saved, calls) = on_bus(|| home_psk(0), async |c, _| save_wifi(c, &save).await);
     assert_eq!(
         saved,
         Err(Failure::Text(reprisekit::tr!("nm-remember-shared-kept")))
@@ -2497,7 +2522,7 @@ fn an_import_limits_only_a_new_vpn_profile_nmcli_names() {
         (&none, Some(other), unknown(), false),
         (&none, None, no_uuid, false),
     ] {
-        let (got, calls) = on_bus(vpn, async |c| {
+        let (got, calls) = on_bus(vpn, async |c, _| {
             claim_import(c, before, uuid, "openvpn", "alice").await
         });
         assert_eq!(got, want, "{uuid:?}, listed before: {}", before.len());
@@ -2508,12 +2533,15 @@ fn an_import_limits_only_a_new_vpn_profile_nmcli_names() {
 
 #[test]
 fn create_hotspot_rewrites_only_the_users_own_hotspot_profile() {
-    let profile = |mode: &str, permissions: &[&str]| {
+    let profile = |mode: &str, permissions: &[&str], iface: &str| {
         let permissions: Vec<String> = permissions.iter().map(|p| p.to_string()).collect();
         HashMap::from([
             (
                 "connection".to_string(),
-                props(vec![("permissions", Variant::from(permissions))]),
+                props(vec![
+                    ("permissions", Variant::from(permissions)),
+                    ("interface-name", Variant::from(iface.to_string())),
+                ]),
             ),
             (
                 "802-11-wireless".to_string(),
@@ -2525,22 +2553,31 @@ fn create_hotspot_rewrites_only_the_users_own_hotspot_profile() {
         ])
     };
     let saved = vec![
-        ("/s/1".to_string(), profile("ap", &[])),
+        ("/s/1".to_string(), profile("ap", &[], "")),
         (
             "/s/2".to_string(),
-            profile("infrastructure", &["user:alice"]),
+            profile("infrastructure", &["user:alice"], ""),
         ),
-        ("/s/3".to_string(), profile("ap", &["user:alice"])),
-        ("/s/4".to_string(), profile("ap", &["user:bob"])),
+        ("/s/3".to_string(), profile("ap", &["user:alice"], "wlan0")),
+        ("/s/4".to_string(), profile("ap", &["user:bob"], "")),
     ];
-    assert_eq!(own_hotspot(&saved, Some("alice")).as_deref(), Some("/s/3"));
-    assert_eq!(own_hotspot(&saved, Some("bob")).as_deref(), Some("/s/4"));
+    let own = |saved: &[_], me, iface: &str| {
+        let radio = Radio {
+            iface: iface.into(),
+            mac: None,
+        };
+        own_hotspot(saved, me, &radio)
+    };
+    let own_on = |me, iface| own(&saved, me, iface);
+    assert_eq!(own_on(Some("alice"), "wlan0").as_deref(), Some("/s/3"));
+    assert_eq!(own_on(Some("alice"), "wlan1"), None, "bound to wlan0");
+    assert_eq!(own_on(Some("bob"), "wlan1").as_deref(), Some("/s/4"));
     assert_eq!(
-        own_hotspot(&saved[..2], Some("alice")),
+        own(&saved[..2], Some("alice"), "wlan0"),
         None,
         "a shared one is left as it is"
     );
-    assert_eq!(own_hotspot(&saved, None), None);
+    assert_eq!(own_on(None, "wlan0"), None);
 }
 
 fn unsaved() -> Bus {
@@ -2560,6 +2597,71 @@ fn home_of_alice() -> HashMap<String, Props> {
         )]),
     );
     s
+}
+
+/// Alice's own.
+fn hotspot_of_alice() -> HashMap<String, Props> {
+    let mut s = home_of_alice();
+    let ap = Variant::from("ap").try_to_owned().unwrap();
+    (s.get_mut("802-11-wireless").unwrap()).insert("mode".into(), ap);
+    s
+}
+
+fn hotspot_of_alice_elsewhere() -> HashMap<String, Props> {
+    let mut s = hotspot_of_alice();
+    let iface = Variant::from("wlan9").try_to_owned().unwrap();
+    (s.get_mut("connection").unwrap()).insert("interface-name".into(), iface);
+    s
+}
+
+/// An active connection already gone down; reading it is what following it starts with.
+struct FakeActive(Calls);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
+impl FakeActive {
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        self.0.lock().unwrap().push(("followed", false));
+        4
+    }
+}
+
+#[test]
+fn a_started_hotspot_is_followed_also_when_its_key_is_kept_nowhere() {
+    let cmd = Cmd::Hotspot {
+        device: DEV.into(),
+        ssid: "Lab".into(),
+        psk: Psk::new("hunter22"),
+        wpa3: false,
+        band: Band::Auto,
+    };
+    let add = ("AddAndActivateConnection", true);
+    let up = ("ActivateConnection", true);
+    // The added profile is not served, so its key can't go back into it.
+    for (profile, active, started, ok) in [
+        (home as fn() -> _, "/a/2", add, false),
+        (hotspot_of_alice, "/a/1", up, true),
+        (hotspot_of_alice_elsewhere, "/a/2", add, false),
+    ] {
+        super::act::KEYRING.set(Some((true, false)));
+        let (result, calls) = on_bus(profile, async |c, calls| {
+            let (wakes, _woken) = async_channel::unbounded();
+            let result = command(c, &cmd, &wakes).await;
+            let start = std::time::Instant::now();
+            while !calls.lock().unwrap().contains(&("followed", false))
+                && start.elapsed() < std::time::Duration::from_secs(10)
+            {
+                // A call lets the other tasks of this thread run.
+                super::snapshot::get_all(c, MANAGER_PATH, NAME).await;
+            }
+            result
+        });
+        super::act::KEYRING.set(None);
+        assert_eq!(result.is_ok(), ok, "{active}: {result:?}");
+        let calls = calls.lock().unwrap();
+        assert!(calls.contains(&started), "{active}: {calls:?}");
+        assert!(calls.contains(&("followed", false)), "{active}: {calls:?}");
+    }
 }
 
 #[test]
