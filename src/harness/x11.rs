@@ -90,6 +90,28 @@ impl X11Client {
         self.conn.flush().expect("X flush");
     }
 
+    /// `x`'s program starts a drag of text, as from its X window `xid`: it takes `XdndSelection`
+    /// and offers the text. It sends to the window manager's own window, since a refused drag has
+    /// no window to send to.
+    pub fn drag_text(&self, xid: u32) {
+        let to = self.wm_window();
+        let selection = self.atom("XdndSelection");
+        (self.conn)
+            .set_selection_owner(xid, selection, x11rb::CURRENT_TIME)
+            .expect("set_selection_owner");
+        let copy = self.atom("XdndActionCopy");
+        for (kind, data) in [
+            ("XdndEnter", [xid, 5 << 24, self.atom("TEXT"), 0, 0]),
+            ("XdndPosition", [xid, 0, 0, x11rb::CURRENT_TIME, copy]),
+        ] {
+            let message = ClientMessageEvent::new(32, to, self.atom(kind), data);
+            (self.conn)
+                .send_event(false, to, EventMask::NO_EVENT, message)
+                .expect("the message");
+        }
+        self.conn.flush().expect("X flush");
+    }
+
     /// The `remove:` startup message for `id`, from X window `xid`.
     fn say_started(&self, xid: u32, id: &str) {
         let mut text = format!("remove: ID=\"{id}\"").into_bytes();
@@ -325,6 +347,25 @@ impl Harness {
                 .expect("_NET_STARTUP_ID");
         }
         self.show_x11(x, xid)
+    }
+
+    /// Turns of the loop until the window manager has handled all `x` sent before, which the title
+    /// `mark` it gives mapped `window` shows.
+    pub fn x11_handled(&mut self, x: &X11Client, window: WindowId, mark: &str) {
+        let xid = self.x11_id(window);
+        x.conn
+            .change_property8(
+                PropMode::REPLACE,
+                xid,
+                AtomEnum::WM_NAME,
+                AtomEnum::STRING,
+                mark.as_bytes(),
+            )
+            .expect("WM_NAME");
+        x.conn.flush().expect("X flush");
+        self.until("the window manager handles what was sent", |s| {
+            s.win(window).is_some_and(|w| w.title() == mark)
+        });
     }
 
     /// The program of mapped `window` says it was started with startup id `id`.
