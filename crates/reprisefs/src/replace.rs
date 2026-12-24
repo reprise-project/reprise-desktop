@@ -18,7 +18,8 @@
 //! holding its name ([`Asker::compared`]).
 //!
 //! A Restore from the Recycle Bin asks the same ([`restore_clashes`]), but its Yes sends each
-//! file it replaces to the bin first ([`crate::trash::restore_over`]).
+//! file it replaces to the bin first ([`crate::trash::restore_over`]), but for those that no bin
+//! takes ([`restore_losses`]), whose question says that they are deleted for good.
 
 use crate::ops::DropOp;
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,6 +101,12 @@ impl Seen {
             ino: self.ino ^ (1 << 40),
             ..self
         }
+    }
+
+    /// Like [`Seen::still`], but a new link to the file or other rights on it do not count.
+    pub(crate) fn unedited(&self, path: &Path) -> bool {
+        let now = Seen::of(path);
+        self.still_as(now) || now.is_some_and(|now| self.renamed(now).is_some())
     }
 
     pub fn id(&self) -> (u64, u64) {
@@ -278,6 +285,51 @@ pub fn restore_clashes<'a>(
             found(files, original)
         })
         .collect()
+}
+
+/// The files of `clashes`, those of `items`, that no bin takes. What a bin holds does not count: a
+/// Restore may take it past its limit.
+pub fn restore_losses<'a>(
+    clashes: &[Option<Found>],
+    items: impl IntoIterator<Item = (&'a Path, Option<&'a Path>)>,
+) -> BTreeSet<FileAt> {
+    match clashes.iter().any(Option::is_some) {
+        true => crate::trash::Bins::system()
+            .map(|bins| losses_in(&bins, clashes, items))
+            .unwrap_or_default(),
+        false => BTreeSet::new(),
+    }
+}
+
+fn losses_in<'a>(
+    bins: &crate::trash::Bins,
+    clashes: &[Option<Found>],
+    items: impl IntoIterator<Item = (&'a Path, Option<&'a Path>)>,
+) -> BTreeSet<FileAt> {
+    let mut gone = BTreeSet::new();
+    for (i, (found, (files, original))) in clashes.iter().zip(items).enumerate() {
+        let (Some(found), Some(original)) = (found, original) else {
+            continue;
+        };
+        let mut rooms: BTreeMap<PathBuf, Option<u64>> = BTreeMap::new();
+        for (at, under, seen) in files_of(i, found) {
+            let folder = match under.parent() {
+                Some(inside) => original.join(inside),
+                None => original.parent().unwrap_or(original).to_path_buf(),
+            };
+            if !rooms.contains_key(&folder) {
+                if !crate::progress::go_on() {
+                    return gone;
+                }
+                let room = bins.room_beside(files, &folder);
+                rooms.insert(folder.clone(), room);
+            }
+            if rooms[&folder].is_none_or(|room| seen.len > room) {
+                gone.insert(at);
+            }
+        }
+    }
+    gone
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1916,6 +1968,55 @@ mod tests {
         assert_eq!(gone(None), [(0, None), (1, None)].into());
         bins.policy.global.remove_immediately = true;
         assert_eq!(gone(Some(&bins)), [(0, None), (1, None)].into());
+    }
+
+    #[test]
+    fn a_restore_loses_the_files_its_bin_does_not_take() {
+        let t = tempfile::tempdir().unwrap();
+        let drive = t.path().join("STICK");
+        std::fs::create_dir_all(drive.join("D/sub")).unwrap();
+        std::fs::create_dir_all(t.path().join("D/sub")).unwrap();
+        let home = t.path().join("Trash");
+        let mut bins =
+            crate::trash::Bins::new(home.clone(), vec![t.path().to_path_buf(), drive.clone()]);
+        let sized = |clash, len: u64| {
+            let mut found = c(clash)?;
+            found.seen.len = len;
+            found.inside = match clash {
+                Clash::File => Vec::new(),
+                Clash::Folder => vec![
+                    ("sub/big".into(), found.seen),
+                    ("a".into(), Seen::default()),
+                ],
+            };
+            Some(found)
+        };
+        let clashes = [
+            sized(Clash::File, 1 << 50),
+            None,
+            sized(Clash::Folder, 1 << 50),
+        ];
+        let lost = |bins: &crate::trash::Bins, bin: &Path, at: &Path| {
+            let to = [at.join("x"), at.join("y"), at.join("D")];
+            let files = ["x", "y", "D"].map(|n| bin.join("files").join(n));
+            let items = files.iter().zip(&to);
+            losses_in(
+                bins,
+                &clashes,
+                items.map(|(f, to)| (f.as_path(), Some(to.as_path()))),
+            )
+        };
+        let inside = |under: &str| (2, Some(PathBuf::from(under)));
+        assert_eq!(
+            lost(&bins, &home, t.path()),
+            [(0, None), inside("sub/big")].into()
+        );
+        let stick = drive.join(".Trash-1");
+        assert!(lost(&bins, &stick, &drive).is_empty());
+        bins.policy.global.remove_immediately = true;
+        let all: BTreeSet<_> = [(0, None), inside("a"), inside("sub/big")].into();
+        assert_eq!(lost(&bins, &home, t.path()), all);
+        assert_eq!(lost(&bins, &stick, &drive), all);
     }
 
     #[test]

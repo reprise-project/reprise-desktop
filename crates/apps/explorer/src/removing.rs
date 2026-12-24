@@ -80,7 +80,7 @@ pub(crate) struct Removing {
     /// What a Delete removed for good, which no Undo puts back: the history drops the entries
     /// that reach it ([`reprisefs::undo::SharedUndo::forget_erased`]).
     erased: Vec<PathBuf>,
-    /// A Restore's merge recorded no Undo ([`reprisefs::trash::RestoredOver::unrecorded`]): the
+    /// A Restore recorded no Undo ([`reprisefs::trash::RestoredOver::unrecorded`]): the
     /// history is cleared.
     cleared: bool,
     /// The first of the `done` items, an index into `names`.
@@ -468,6 +468,9 @@ impl Explorer {
                                 r.cleared = true;
                             }
                             r.batch.extend(undo.map(|u| *u));
+                            for (path, name) in &back.kept {
+                                r.left_out.old_beside(path, name);
+                            }
                             // A folder whose merge left files in the bin keeps its Undo Delete.
                             if !stays {
                                 self.departures.removed(path.clone());

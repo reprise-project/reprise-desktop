@@ -406,6 +406,16 @@ impl Bins {
         (!rule.remove_immediately && recyclable_in(&root, &dir)).then_some((root, cap))
     }
 
+    /// The largest file of `dir` that a bin takes when bin item `files` is restored over it.
+    pub(crate) fn room_beside(&self, files: &Path, dir: &Path) -> Option<u64> {
+        let root = bin_root(files).ok()?;
+        match topdir_of(root) {
+            // What a drive's item replaces goes to the bin it left, whatever its size.
+            Some(_) => (!self.rule_for(root).remove_immediately).then_some(u64::MAX),
+            None => self.room_in(dir).map(|(_, cap)| cap),
+        }
+    }
+
     pub fn home_top(&self) -> Option<&Path> {
         let home = self.home.ancestors().find_map(|a| a.canonicalize().ok())?;
         self.topdir(&home)
@@ -598,6 +608,29 @@ impl Bins {
                 tr!("trash-removes-immediately"),
             ));
         }
+        self.hold_then(root, item, path, id, then)
+    }
+
+    /// [`Bins::trash_beneath`] also into a trash that removes files immediately, until [`erase_held`].
+    pub(crate) fn hold_beneath(
+        &self,
+        root: &Path,
+        item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        path: &Path,
+        id: (u64, u64),
+    ) -> io::Result<Trashed> {
+        let (t, ()) = self.hold_then(root, item, path, id, |_| ())?;
+        Ok(t)
+    }
+
+    fn hold_then<R>(
+        &self,
+        root: &Path,
+        item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        path: &Path,
+        id: (u64, u64),
+        then: impl FnOnce(&Trashed) -> R,
+    ) -> io::Result<(Trashed, R)> {
         let before = bincap::before(root);
         let t = take_into(root, item, path, id)?;
         let done = then(&t);
@@ -1552,15 +1585,19 @@ pub struct RestoredOver {
     /// Where the item landed, and what stayed in the bin, as [`restore_free`] returns them.
     pub to: PathBuf,
     pub left: LeftOut,
-    /// The file that held the name, now in the bin.
+    /// The file that held the name, now in the bin; None when it is deleted for good.
     pub replaced: Option<Trashed>,
     /// It merged into the folder holding its name, which `to` names.
     pub merge: bool,
     /// A merge's Undo steps ([`crate::undo::Undoable::Merged`]).
     pub merged: Vec<crate::undo::Undoable>,
-    /// A merge of more than [`MERGE_UNDO_MAX`] entries, which recorded no Undo: the history keeps
-    /// nothing from before it.
+    /// It deleted a file for good, or merged more than [`MERGE_UNDO_MAX`] entries: it has no Undo,
+    /// and the history keeps nothing from before it.
     pub unrecorded: bool,
+    /// Another program's file has the name since: an Undo would act on that one.
+    pub overtaken: bool,
+    /// [`crate::ops::Over::kept`].
+    pub kept: Vec<(PathBuf, OsString)>,
 }
 
 /// Move `t` back over what holds its original name, only while that is still what the prompt saw
@@ -1607,7 +1644,7 @@ pub fn restore_over(
         forget_restored(t);
         let left = match merged {
             Ok(left) => left,
-            Err(e) if did.steps.is_empty() => return Err(io(e)),
+            Err(e) if did.steps.is_empty() && !did.gone => return Err(io(e)),
             // Failed after part of it went: that part keeps its Undo.
             Err(e) => {
                 let mut left = LeftOut::default();
@@ -1615,7 +1652,11 @@ pub fn restore_over(
                 left
             }
         };
-        let steps = unmerge::steps(t, did);
+        let kept = did.kept.clone();
+        let steps = match did.gone {
+            true => None,
+            false => unmerge::steps(t, did),
+        };
         return Ok(RestoredOver {
             to: t.original.clone(),
             left,
@@ -1623,10 +1664,12 @@ pub fn restore_over(
             merge: true,
             unrecorded: steps.is_none(),
             merged: steps.unwrap_or_default(),
+            kept,
+            ..RestoredOver::default()
         });
     }
-    // The file goes to the bin from its folder, held open (on a drive opened from the drive's top
-    // through no link), and the item comes back into that same folder.
+    // The file goes from its folder, held open (on a drive opened from the drive's top through no
+    // link), and the item comes back into that same folder.
     let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
         return Err(bindir::outside());
     };
@@ -1641,7 +1684,13 @@ pub fn restore_over(
         }
     };
     let holder = (at.as_fd(), entry.as_c_str());
+    // Its question said that no bin takes the file. Any other that a bin refuses stays.
+    let gone = over.gone.contains(Path::new(""));
+    if gone && drive.is_none() {
+        return restore_replacing(t, (at.as_fd(), dir), seen, stop);
+    }
     let held = match drive {
+        Some(_) if gone => bins.hold_beneath(root, holder, &t.original, id),
         Some(_) => bins.trash_beneath(root, holder, &t.original, id),
         None => bins.trash_held(holder, &t.original, id),
     };
@@ -1659,6 +1708,13 @@ pub fn restore_over(
         }
     };
     match back.map(landed) {
+        Ok(back) if gone => {
+            erase_held(&held);
+            Ok(RestoredOver {
+                unrecorded: true,
+                ..back
+            })
+        }
         Ok(back) => Ok(RestoredOver {
             replaced: Some(held),
             ..back
@@ -1670,6 +1726,52 @@ pub fn restore_over(
                 Err(stays) => io::Error::new(e.kind(), stays),
             })
         }
+    }
+}
+
+/// [`restore_over`] of home trash item `t` in the folder `at`, known as `dir`, deleting the file
+/// `seen` there for good.
+fn restore_replacing(
+    t: &Trashed,
+    (at, dir): (std::os::fd::BorrowedFd, &Path),
+    seen: crate::replace::Seen,
+    stop: &AtomicBool,
+) -> io::Result<RestoredOver> {
+    use std::os::fd::AsRawFd;
+    let name = t.original.file_name().ok_or_else(bindir::outside)?;
+    let into = Path::new("/proc/self/fd").join(at.as_raw_fd().to_string());
+    let dest = into.join(name);
+    let put = crate::ops::put_restored(&t.files, (&dest, &t.original), seen, stop);
+    let gone = put.over.gone;
+    let (landed, left) = match put.landed {
+        Ok(landed) => landed,
+        Err(e) if gone => {
+            let mut left = LeftOut::default();
+            left.add(PathBuf::new(), Why::Failed(e.to_string()));
+            (None, left)
+        }
+        Err(crate::ops::PutError::Io(e)) => return Err(e),
+        Err(e) => return Err(io::Error::other(e)),
+    };
+    forget_restored(t);
+    Ok(RestoredOver {
+        overtaken: landed.is_none(),
+        to: bindir::held_name(at, dir).join(landed.as_deref().unwrap_or(name)),
+        left,
+        unrecorded: gone,
+        kept: put.over.kept,
+        ..RestoredOver::default()
+    })
+}
+
+/// Erases `held` ([`Bins::hold_beneath`]) from its trash. One that will not go stays listed there.
+pub(crate) fn erase_held(held: &Trashed) {
+    let now = Arrival::of(&held.files, Some(held));
+    if let Err(e) = erase_counted(&held.files, now.as_ref(), None) {
+        log::warn!(
+            "trash: {} was replaced, but the old file stays in the bin: {e}",
+            held.original.display()
+        );
     }
 }
 
@@ -3889,6 +3991,58 @@ mod tests {
             ..Default::default()
         };
         (dir, put, over)
+    }
+
+    #[test]
+    fn a_restore_over_a_file_no_bin_takes_deletes_it_only_when_told() {
+        for (on_drive, crossing) in [(false, false), (false, true), (true, false)] {
+            let (t, bins, drive) = drives();
+            let at = match on_drive {
+                true => drive,
+                false => t.path().join("home/Work"),
+            };
+            fs::create_dir_all(&at).unwrap();
+            let src = at.join("x.txt");
+            fs::write(&src, "old").unwrap();
+            let (put, _) = bins.trash(&src).unwrap();
+            fs::write(&src, "new").unwrap();
+            let mut over = Replacing {
+                seen: crate::replace::Seen::of(&src).unwrap(),
+                ..Default::default()
+            };
+            let (dir, folder, mut merging) = binned_folder_under_a_new_one(&bins, &at);
+            let mut strict = bins.clone();
+            strict.policy.global.remove_immediately = true;
+            let restore = |t: &Trashed, over: &Replacing| {
+                CROSS_MOUNTS.set(crossing);
+                let back = restore_over(t, over, &strict, &AtomicBool::new(false));
+                CROSS_MOUNTS.set(false);
+                back
+            };
+
+            restore(&put, &over).unwrap_err();
+            assert_eq!(read(&src), "new", "on the drive {on_drive}");
+            let back = restore(&folder, &merging);
+            assert!(back.is_err() || !back.unwrap().left.is_empty());
+            assert_eq!(read(&dir.join("r.txt")), "new r");
+            assert_eq!(read(&put.files), "old");
+            assert_eq!(read(&folder.files.join("r.txt")), "old r");
+
+            over.gone.insert(PathBuf::new());
+            let back = restore(&put, &over).unwrap();
+            assert_eq!((back.to.as_path(), back.replaced), (src.as_path(), None));
+            assert!(back.unrecorded && back.left.is_empty());
+            assert_eq!(read(&src), "old");
+            merging.gone.insert("r.txt".into());
+            let back = restore(&folder, &merging).unwrap();
+            assert!(back.merge && back.merged.is_empty());
+            assert!(back.unrecorded && back.left.is_empty());
+            assert_eq!(read(&dir.join("r.txt")), "old r");
+            let root = bin_root(&put.files).unwrap();
+            for kept in ["files", "info"] {
+                assert!(names(&root.join(kept)).is_empty(), "{kept}");
+            }
+        }
     }
 
     /// From the home bin and from a drive's: half of the files stay, as `D` holds their names.

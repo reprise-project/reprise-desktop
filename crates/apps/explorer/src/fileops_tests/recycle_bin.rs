@@ -1798,6 +1798,34 @@ fn a_restore_merge_too_big_to_undo_leaves_nothing_earlier_to_undo() {
     assert_eq!(ex.undo, None);
 }
 
+#[test]
+fn a_restore_over_files_no_bin_takes_says_they_are_deleted_for_good_and_goes_on() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let files = [("D/", "old r"), ("a.txt", "old a")];
+    let (dir, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
+    data_home.recycle_bin("remove_immediately = true\n");
+
+    ex.run(Command::Restore, &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    assert_eq!(asked(&ex).map(|(_, n)| n).as_deref(), Some("r.txt"));
+    let told = |ex: &Explorer| matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_good);
+    assert!(told(&ex), "the file inside the folder");
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    assert_eq!(asked(&ex).map(|(_, n)| n).as_deref(), Some("a.txt"));
+    assert!(told(&ex));
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    assert!(ex.dialog().is_none(), "nothing failed");
+    assert_eq!(read(&dir.join("D/r.txt")), "old r");
+    assert_eq!(read(&dir.join("a.txt")), "old a");
+    assert!(bin_bodies(home.path()).is_empty());
+    assert_eq!((ex.undo, ex.redo), (None, None));
+}
+
 /// What holds the name changed between the prompt and its Yes: it stays, and the item comes back
 /// numbered beside it.
 #[test]

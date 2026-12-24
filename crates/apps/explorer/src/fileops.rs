@@ -2845,10 +2845,11 @@ impl Explorer {
                     })
                 })
                 .collect();
-            let clashes = replace::restore_clashes(
-                (items.iter().zip(&to)).map(|(it, to)| (it.path.as_path(), to.as_deref())),
-            );
-            Ok((items, to, clashes))
+            let paths =
+                || (items.iter().zip(&to)).map(|(it, to)| (it.path.as_path(), to.as_deref()));
+            let clashes = replace::restore_clashes(paths());
+            let gone = replace::restore_losses(&clashes, paths());
+            Ok((items, to, clashes, gone))
         };
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
         self.act(
@@ -2856,7 +2857,7 @@ impl Explorer {
             Action::looks(title.clone()),
             work,
             move |ex, done, ctx| {
-                let (items, to, clashes) = match done {
+                let (items, to, clashes, gone) = match done {
                     Ok(done) => done,
                     Err(text) => return ex.message_box(&title, text, ctx),
                 };
@@ -2877,7 +2878,7 @@ impl Explorer {
                     after_close,
                 });
                 // A merge sends what it replaces to the bin with no numbered name to take.
-                let asker = Asker::new(clashes).keeping(KeepBoth::Items);
+                let asker = Asker::new(clashes).keeping(KeepBoth::Items).losing(gone);
                 ex.ask_replace(pending, asker, ctx)
             },
         )

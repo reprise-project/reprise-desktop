@@ -203,15 +203,22 @@ impl Walk<'_> {
             return Ok((run.unreplaced(under, answered.is_some()), true));
         }
         let id = (there.st_dev, there.st_ino);
-        let held = self
-            .bins
-            .trash_beneath(self.root, (dest.fd, name), &to, id)?;
+        let erases = run.gone.contains(under);
+        let held = match erases {
+            true => (self.bins).hold_beneath(self.root, (dest.fd, name), &to, id)?,
+            false => (self.bins).trash_beneath(self.root, (dest.fd, name), &to, id)?,
+        };
         #[cfg(test)]
         if let Some(then) = super::AFTER_BINNING.get() {
             then(&to, self.stop);
         }
         let steps = &mut run.restored.steps;
         match move_in(src.fd, dest.fd, name, &to) {
+            Ok(()) if erases => {
+                crate::trash::erase_held(&held);
+                run.restored.gone = true;
+                Ok((LeftOut::default(), false))
+            }
             Ok(()) => {
                 let step = MergeStep::Came {
                     landed: landed_at(dest.fd, name, &to),

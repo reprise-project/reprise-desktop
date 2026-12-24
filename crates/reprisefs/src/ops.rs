@@ -59,8 +59,8 @@ pub use put::{
 };
 pub(crate) use put::{
     Landing, Restored, Unlanded, Unmerged, go_on, land_part, merge_back, merge_clashes,
-    merge_restoring, move_as, move_if_free, put_in_until, refuse_stuck_move, remove_moved, rename2,
-    sync_landed, unsupported,
+    merge_restoring, move_as, move_if_free, put_in_until, put_restored, refuse_stuck_move,
+    remove_moved, rename2, sync_landed, unsupported,
 };
 
 use reprisekit::tr;

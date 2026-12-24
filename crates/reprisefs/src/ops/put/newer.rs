@@ -269,6 +269,7 @@ impl Walk<'_> {
             dest: &dest,
             shown: &shown,
             expect: id_of(&there),
+            asked: None,
             gone: true,
             settled: true,
             bins: None,

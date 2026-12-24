@@ -313,6 +313,7 @@ impl Removal {
                 let restored =
                     || Undoable::Restored(back.to.clone(), crate::undo::landed(&back.to));
                 let undo = match back.replaced.clone() {
+                    _ if back.unrecorded || back.overtaken => None,
                     Some(old) if back.left.is_empty() => {
                         let at = back.to.clone();
                         Some(Undoable::Batch(vec![
@@ -1076,6 +1077,66 @@ mod tests {
         );
         assert!(keep.exists());
         assert_eq!(std::fs::read_dir(root.join("files")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_restore_another_program_overtook_has_no_undo_and_names_the_kept_file() {
+        use crate::testfs::dead;
+        for taken in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let x = t.path().join("x.txt");
+            std::fs::write(&x, "old").unwrap();
+            let bins = Bins::new(t.path().join("Trash"), Vec::new());
+            let (put, _) = bins.trash(&x).unwrap();
+            std::fs::write(&x, "new").unwrap();
+            let restore = Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put),
+                over: Some(Box::new(Replacing {
+                    seen: crate::replace::Seen::of(&x).unwrap(),
+                    gone: [PathBuf::new()].into(),
+                    ..Default::default()
+                })),
+                into: None,
+            };
+            let m = Arc::new(Meter::default());
+            let steps = [("rename", true), ("take back", taken)];
+            for (step, _) in steps.iter().filter(|(_, held)| *held) {
+                dead::hold(step, &x);
+            }
+            let run = {
+                let m = m.clone();
+                std::thread::spawn(move || {
+                    crate::ops::NO_EXCHANGE.with(|f| f.set(true));
+                    restore.run(Some(&bins), None, &m)
+                })
+            };
+            dead::reached_soon("rename", &x);
+            std::fs::remove_file(&x).unwrap();
+            m.cancel.store(true, Ordering::Relaxed);
+            dead::let_go("rename", &x);
+            if taken {
+                dead::reached_soon("take back", &x);
+                std::fs::write(&x, "theirs").unwrap();
+                dead::let_go("take back", &x);
+            }
+            let Ok(Removed::Restored { back, undo, .. }) = run.join().unwrap() else {
+                panic!("the restore landed");
+            };
+            assert!(undo.is_none() && !back.unrecorded, "taken {taken}");
+            let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+            match taken {
+                false => {
+                    assert!(back.kept.is_empty());
+                    assert_eq!(read(&x), "new");
+                }
+                true => {
+                    assert_eq!(back.kept, [(x.clone(), "x (2).txt".into())]);
+                    assert_eq!(read(&x), "theirs");
+                    assert_eq!(read(&t.path().join("x (2).txt")), "new");
+                }
+            }
+        }
     }
 
     /// A restore that sent the file holding its name to the bin undoes as one step: the restored
