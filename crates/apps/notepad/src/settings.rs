@@ -109,12 +109,9 @@ pub(crate) fn load(path: &Path) -> Settings {
     })
 }
 
-pub(crate) fn save(path: &Path, s: &Settings) {
-    let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
-    let written = made
-        .and_then(|()| toml::to_string(s).map_err(std::io::Error::other))
-        .and_then(|text| reprisefs::ops::write_atomic(path, text.as_bytes()));
-    if let Err(e) = written {
-        log::warn!("cannot write {}: {e}", path.display());
+/// Writes what changed since `saved`, what this process last read or wrote, which then moves on.
+pub(crate) fn save(path: &Path, saved: &mut Settings, s: &Settings) {
+    if repriseconf::statefile::save_changes(path, saved, s) {
+        *saved = s.clone();
     }
 }

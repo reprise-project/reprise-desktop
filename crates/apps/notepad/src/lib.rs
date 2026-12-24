@@ -94,6 +94,8 @@ struct Notepad {
     metrics: Metrics,
     mono: EditFont,
     settings: Settings,
+    /// What the file was last read or written as ([`settings::save`]).
+    saved_settings: Arc<Mutex<Settings>>,
     /// None keeps `settings` for this run only.
     settings_path: Option<PathBuf>,
     bar: Bar,
@@ -274,6 +276,7 @@ impl Notepad {
             metrics: Metrics::default(),
             mono,
             settings,
+            saved_settings: Arc::default(),
             settings_path: None,
             bar,
             stamp: None,
