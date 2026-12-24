@@ -92,6 +92,8 @@ Scroll with the bar, wheel or `Shift+Page Up`/`Page Down`, and search scrollback
 
 Configure shell, cursor, scrollback (default 10000 lines), font, colours, Glass transparency and profiles in Settings (`$XDG_CONFIG_HOME/reprise/terminal.toml`, with window size in `$XDG_STATE_HOME/reprise/terminal.toml`). Appearance's `Font...` opens the Font box on the fixed-pitch faces, with the size in points at 100% text (the cells grow with `[accessibility] text_size`); the file keeps it as `font` and `size`, and a `size_px` in pixels reads as the nearest size in points. A value that cannot be read costs only its own key: a box at the start names it, and the next change in Settings keeps the old file as `terminal.toml.bad`. A file that cannot be opened stays as it is, and its settings are taken once it can be.
 
+A screen reader hears the output as it comes and follows the text cursor. It gets the rows on screen and up to 300 above them, and while the view is scrolled back the rows in view alone.
+
 While any tab runs a program other than its shell in the foreground (a build, `ssh`, `tmux attach`, `less`), or a session on a host picked from the New Tab menu, Terminal holds off Log Off, Turn Off and Restart, as closing that tab asks first; a program started with `exec` replaces the shell and holds nothing, nor does a profile's program or one after `-e`.
 
 A profile whose command fails within 5 seconds, and an `ssh` host that cannot be reached or drops the connection, leave the tab open with the error: `Enter` closes it and `R` runs it again.

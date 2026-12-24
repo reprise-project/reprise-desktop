@@ -1,12 +1,15 @@
 //! A `Term`'s visible cells as a `termgrid::Snapshot`, each row marked dirty when it changed.
 
 use alacritty_terminal::event::EventListener;
-use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::grid::{Dimensions, Row};
+use alacritty_terminal::index::Line;
 use alacritty_terminal::term::Term;
-use alacritty_terminal::term::cell::{Flags as TermFlags, Hyperlink};
+use alacritty_terminal::term::cell::{Cell as TermCell, Flags as TermFlags, Hyperlink};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color as TermColor, CursorShape as TermCursor, NamedColor};
-use reprisekit::controls::termgrid::{Cell, CursorShape, Flags, Rgb, Scrollback, Snapshot};
+use reprisekit::controls::termgrid::{
+    self, Cell, CursorShape, Flags, Rgb, Rows, Scrollback, Snapshot, TextRow,
+};
 use reprisekit::theme::Color;
 use unicode_width::UnicodeWidthChar;
 
@@ -100,6 +103,57 @@ pub fn fill_marked<T: EventListener>(
         Some(row) => (row, cursor.point.column.0, shape(cursor.shape)),
         None => (0, 0, CursorShape::Hidden),
     };
+}
+
+/// The view's text for a screen reader; while that is the newest rows, with the caret and up to
+/// [`termgrid::ABOVE`] rows above it.
+pub fn text_rows<T: EventListener>(term: &Term<T>) -> Rows {
+    let content = term.renderable_content();
+    let (offset, cursor) = (content.display_offset as i32, content.cursor);
+    let top = match offset {
+        0 => term.history_size().min(termgrid::ABOVE),
+        _ => 0,
+    };
+    let caret = (offset == 0 && shape(cursor.shape) != CursorShape::Hidden)
+        .then(|| {
+            Some((
+                top + usize::try_from(cursor.point.line.0).ok()?,
+                cursor.point.column.0,
+            ))
+        })
+        .flatten();
+    let first = -offset - top as i32;
+    let mut rows: Vec<TextRow> = (0..top + term.screen_lines())
+        .map(|r| {
+            let keep = caret.filter(|&(at, _)| at == r).map_or(0, |(_, col)| col);
+            text_row(&term.grid()[Line(first + r as i32)], keep)
+        })
+        .collect();
+    let used = (rows.iter()).rposition(|r| !r.text().is_empty());
+    let end = used.max(caret.map(|(r, _)| r)).map_or(0, |r| r + 1);
+    rows.truncate(end.max(top));
+    Rows { rows, top, caret }
+}
+
+fn text_row(row: &Row<TermCell>, keep: usize) -> TextRow {
+    let (mut out, mut wraps) = (TextRow::default(), false);
+    for (col, cell) in row.into_iter().enumerate() {
+        wraps = cell.flags.contains(TermFlags::WRAPLINE);
+        let spacers = TermFlags::WIDE_CHAR_SPACER | TermFlags::LEADING_WIDE_CHAR_SPACER;
+        if cell.flags.intersects(spacers) {
+            continue;
+        }
+        let hidden = cell.flags.contains(TermFlags::HIDDEN);
+        let ch = match cell.c {
+            '\t' | '\0' => ' ',
+            _ if hidden => ' ',
+            c => c,
+        };
+        let marks = cell.zerowidth().filter(|_| !hidden).unwrap_or_default();
+        let cols = 1 + usize::from(cell.flags.contains(TermFlags::WIDE_CHAR));
+        out.push(col, cols, ch, marks.iter().copied().take(MARKS_SHOWN));
+    }
+    out.end(keep, wraps)
 }
 
 fn wraps(snap: &Snapshot, r: usize) -> bool {
@@ -315,6 +369,26 @@ mod tests {
         assert_eq!(snap.row_text(0), "hi");
         assert_eq!(snap.row_text(1), "  there");
         assert_eq!(snap.cursor, (1, 7, CursorShape::Block));
+    }
+
+    #[test]
+    fn a_reader_gets_the_rows_above_the_view_and_the_caret_until_it_scrolls_back() {
+        let mut t = term(6, 3);
+        feed(
+            &mut t,
+            "one\r\ntwo\r\nab\u{6F22}cdef\r\n\x1b[8mpw\x1b[0m\r\n$ ".as_bytes(),
+        );
+        let texts = |r: &Rows| -> Vec<String> { r.rows.iter().map(|r| r.text().into()).collect() };
+        let now = text_rows(&t);
+        assert_eq!(texts(&now), ["one", "two", "ab\u{6F22}cd", "ef", "", "$ "]);
+        assert_eq!((now.top, now.caret), (3, Some((5, 2))));
+        feed(&mut t, b"\x1b[?25l");
+        assert_eq!(text_rows(&t).caret, None, "a hidden cursor");
+        feed(&mut t, b"\x1b[?25h");
+        t.scroll_display(alacritty_terminal::grid::Scroll::Delta(1));
+        let back = text_rows(&t);
+        assert_eq!(texts(&back), ["ab\u{6F22}cd", "ef"]);
+        assert_eq!((back.top, back.caret), (0, None));
     }
 
     #[test]

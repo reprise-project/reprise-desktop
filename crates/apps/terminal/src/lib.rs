@@ -44,7 +44,9 @@ use reprisekit::classic::widgets::ScrollHit;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::msgbox::{Fields, Message};
 use reprisekit::controls::scrollbar::RowBar;
-use reprisekit::controls::termgrid::{self, CursorShape, Metrics, Scrollback, Snapshot};
+use reprisekit::controls::termgrid::{
+    self, CursorShape, Metrics, Scrollback, Snapshot, Transcript,
+};
 use reprisekit::controls::{finddlg, fontdlg, form, propsheet, tabstrip, toolbar};
 use reprisekit::interfaces::interface_of;
 use reprisekit::look::Paint;
@@ -113,6 +115,7 @@ struct Pane {
     /// The grid (cols, rows) and cell (device px) last handed to the tabs.
     fitted: Option<((usize, usize), (i32, i32))>,
     snap: Snapshot,
+    transcript: Transcript,
     /// The canvas size and scale last drawn into; another one comes cleared.
     drawn: (u32, u32, i32),
     /// The cursor as last drawn.
@@ -145,6 +148,7 @@ impl Pane {
             scale: 1,
             fitted: None,
             snap: Snapshot::new(0, 0, black, black),
+            transcript: Transcript::default(),
             drawn: (0, 0, 0),
             shown: (0, 0, CursorShape::Hidden),
             focused: false,
@@ -1574,11 +1578,23 @@ impl repriseapp::Extended for Terminal {
         if !self.w.caption {
             tabstrip::doc_access(&self.w.tabs.strip, &lay.strip, tree, ROOT, "tabs");
         }
-        termgrid::access(&self.w.snap, lay.grid, lay.bar, tree, ROOT, "grid");
-        if let Some(m) = &self.w.chrome.menu {
-            let focus = m.access(tree, ROOT);
-            tree.set_focus(focus);
-        }
+        let (scale, cell) = (self.w.scale.max(1), self.metrics(self.w.scale));
+        let tab = self.w.tabs.current();
+        let rows = tab.map(|t| t.with_term(|t| snapshot::text_rows(t)));
+        let rows = self.w.transcript.follow(rows.unwrap_or_default());
+        let grid = termgrid::access(
+            &self.w.snap,
+            &rows,
+            &tr!("output"),
+            (&cell, scale),
+            (lay.grid, lay.bar),
+            tree,
+            ROOT,
+            "grid",
+        );
+        let menu = self.w.chrome.menu.as_ref();
+        let focus = menu.map_or(grid, |m| m.access(tree, ROOT));
+        tree.set_focus(focus);
     }
 }
 
