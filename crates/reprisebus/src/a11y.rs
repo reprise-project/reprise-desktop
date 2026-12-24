@@ -4,7 +4,13 @@
 //! the focus, through `DeviceEventController.NotifyListenersSync`. It needs them to know that an
 //! arrow key moved a caret or highlight, and so to say the new line or row.
 
+use std::collections::VecDeque;
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use crate::mutex::lock;
+use crate::presses::Presses;
 
 use futures_util::StreamExt;
 
@@ -247,8 +253,7 @@ fn status(session: &zbus::Connection) -> zbus::Result<()> {
                 &("org.a11y.Status",),
             )
             .await?;
-        zbus::connection::Builder::address(address(session).await?.as_str())
-            .build()
+        a11y_bus(session)
             .await?
             .call_method(
                 Some("org.a11y.atspi.Registry"),
@@ -273,52 +278,66 @@ pub struct KeyNote {
     pub is_text: bool,
 }
 
+/// Keys that wait while the registry takes one.
+const QUEUE: usize = 256;
+
+/// The keys to report, each with whether it repeats a press that went in.
+#[derive(Default)]
+struct KeyQueue {
+    keys: VecDeque<(KeyNote, bool)>,
+    presses: Presses,
+}
+
+impl KeyQueue {
+    fn add(&mut self, note: KeyNote) {
+        let repeat = note.pressed && self.presses.went_in(note.keycode);
+        let room = self.keys.len() < QUEUE;
+        if self.presses.admit(note.keycode, note.pressed, room) {
+            self.keys.push_back((note, repeat));
+        }
+    }
+
+    fn next(&mut self) -> Option<KeyNote> {
+        self.keys.pop_front().map(|(note, _)| note)
+    }
+
+    fn drop_old(&mut self) {
+        let mut lost = Presses::default();
+        // A lost repeat leaves the press before it told, so the release still goes out.
+        (self.keys).retain(|(k, repeat)| !repeat && lost.admit(k.keycode, k.pressed, false));
+        self.presses.lose(lost);
+    }
+}
+
 /// On its own thread, since the calls block on the bus. Start it once a screen reader first asks
 /// for a tree.
 pub struct KeyEcho {
-    tx: std::sync::mpsc::Sender<KeyNote>,
+    waiting: Arc<Mutex<KeyQueue>>,
+    wake: SyncSender<()>,
 }
 
 impl KeyEcho {
     pub fn spawn() -> KeyEcho {
-        let (tx, rx) = std::sync::mpsc::channel::<KeyNote>();
+        KeyEcho::over(crate::session)
+    }
+
+    fn over(session: impl Fn() -> zbus::Result<zbus::Connection> + Send + 'static) -> KeyEcho {
+        let (wake, woken) = sync_channel(1);
+        let waiting = Arc::<Mutex<KeyQueue>>::default();
+        let keys = waiting.clone();
         let run = move || {
-            let mut conn = match a11y_bus() {
-                Ok(c) => c,
-                Err(e) => {
-                    log::warn!("accessibility bus: {e}; keys are not reported");
-                    return;
-                }
-            };
-            for n in rx {
-                let event = (
-                    u32::from(!n.pressed),
-                    n.keysym as i32,
-                    n.keycode as i32,
-                    n.mods as i32,
-                    n.time as i32,
-                    n.text.as_str(),
-                    n.is_text,
-                );
-                let notify = |conn: &zbus::Connection| {
-                    crate::wait(conn.call_method(
-                        Some("org.a11y.atspi.Registry"),
-                        "/org/a11y/atspi/registry/deviceeventcontroller",
-                        Some("org.a11y.atspi.DeviceEventController"),
-                        "NotifyListenersSync",
-                        &(event,),
-                    ))
-                };
-                // A restarted bus closed the old connection.
-                let sent = notify(&conn).or_else(|e| {
-                    if crate::error::name(&e).is_some() {
-                        return Err(e);
-                    }
-                    conn = a11y_bus()?;
-                    notify(&conn)
-                });
-                if let Err(e) = sent {
+            let next = || lock(&keys).next();
+            let mut conn = None;
+            while woken.recv().is_ok() {
+                while let Some(note) = next() {
+                    let Err(e) = tell(&mut conn, &session, &note) else {
+                        continue;
+                    };
                     log::debug!("NotifyListenersSync: {e}");
+                    // A registry that comes back is told the present, not what was typed meanwhile.
+                    if crate::error::timed_out(&e) {
+                        lock(&keys).drop_old();
+                    }
                 }
             }
         };
@@ -328,17 +347,57 @@ impl KeyEcho {
         {
             log::warn!("a11y keys thread: {e}");
         }
-        KeyEcho { tx }
+        KeyEcho { waiting, wake }
     }
 
+    /// Never waits: a press that finds [`QUEUE`] keys waiting is not reported.
     pub fn send(&self, note: KeyNote) {
-        let _ = self.tx.send(note);
+        lock(&self.waiting).add(note);
+        let _ = self.wake.try_send(());
     }
 }
 
-fn a11y_bus() -> zbus::Result<zbus::Connection> {
-    let at = zbus::block_on(async { address(&zbus::Connection::session().await?).await })?;
-    crate::connect(zbus::connection::Builder::address(at.as_str()))
+/// Connects when there is no connection, and once more when a restarted bus closed it.
+fn tell(
+    conn: &mut Option<zbus::Connection>,
+    session: &impl Fn() -> zbus::Result<zbus::Connection>,
+    note: &KeyNote,
+) -> zbus::Result<()> {
+    if let Some(open) = conn {
+        match notify(open, note) {
+            Err(e) if crate::error::name(&e).is_none() && !crate::error::timed_out(&e) => {}
+            told => return told,
+        }
+    }
+    let session = session()?;
+    notify(conn.insert(zbus::block_on(a11y_bus(&session))?), note)
+}
+
+fn notify(conn: &zbus::Connection, n: &KeyNote) -> zbus::Result<()> {
+    let event = (
+        u32::from(!n.pressed),
+        n.keysym as i32,
+        n.keycode as i32,
+        n.mods as i32,
+        n.time as i32,
+        n.text.as_str(),
+        n.is_text,
+    );
+    crate::wait(conn.call_method(
+        Some("org.a11y.atspi.Registry"),
+        "/org/a11y/atspi/registry/deviceeventcontroller",
+        Some("org.a11y.atspi.DeviceEventController"),
+        "NotifyListenersSync",
+        &(event,),
+    ))
+    .map(drop)
+}
+
+async fn a11y_bus(session: &zbus::Connection) -> zbus::Result<zbus::Connection> {
+    let at = address(session).await?;
+    let bus = zbus::connection::Builder::address(at.as_str()).method_timeout(crate::METHOD_TIMEOUT);
+    // The method timeout leaves the handshake out.
+    crate::within(crate::METHOD_TIMEOUT, bus.build()).await
 }
 
 /// From `org.a11y.Bus` on `session`.
@@ -522,6 +581,161 @@ mod tests {
         );
         let _second = launcher(&session.1, &a11y.1, None);
         assert_eq!(wait.heard.recv_timeout(CEILING), Ok("ready"));
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        Down(u32),
+        Up(u32),
+        Full,
+        Told,
+        Late,
+    }
+
+    #[test]
+    fn a_release_is_dropped_only_with_a_press_dropped_here() {
+        use Step::*;
+        const INSERT: u32 = 118;
+        const A: u32 = 38;
+        const FILL: u32 = 1000;
+        for (steps, left) in [
+            (
+                &[Down(INSERT), Told, Down(A), Up(A), Up(INSERT), Late][..],
+                &[(INSERT, false)][..],
+            ),
+            // A repeat.
+            (
+                &[Down(INSERT), Told, Down(INSERT), Up(INSERT), Late],
+                &[(INSERT, false)],
+            ),
+            (&[Down(A), Told, Up(A), Down(A), Up(A), Late], &[(A, false)]),
+            // Pressed in another program.
+            (&[Down(A), Up(INSERT), Late], &[(INSERT, false)]),
+            (&[Full, Up(INSERT)], &[(INSERT, false)]),
+            (&[Down(A), Late, Up(A)], &[]),
+            (
+                &[Down(A), Told, Up(A), Full, Down(A), Late, Up(A)],
+                &[(A, false)],
+            ),
+            (
+                &[Full, Down(A), Told, Up(A), Down(A), Up(A)],
+                &[(A, true), (A, false)],
+            ),
+        ] {
+            let mut queue = KeyQueue::default();
+            let key = |queue: &mut KeyQueue, keycode, pressed| {
+                queue.add(KeyNote {
+                    pressed,
+                    keysym: 0,
+                    keycode,
+                    mods: 0,
+                    time: 0,
+                    text: Default::default(),
+                    is_text: false,
+                })
+            };
+            for step in steps {
+                match *step {
+                    Down(code) => key(&mut queue, code, true),
+                    Up(code) => key(&mut queue, code, false),
+                    Full => {
+                        (queue.keys.len()..QUEUE)
+                            .for_each(|i| key(&mut queue, FILL + i as u32, true));
+                    }
+                    Told => drop(queue.next()),
+                    Late => queue.drop_old(),
+                }
+            }
+            let waits: Vec<_> = std::iter::from_fn(|| queue.next())
+                .map(|n| (n.keycode, n.pressed))
+                .filter(|&(code, _)| code < FILL)
+                .collect();
+            assert_eq!(waits, left, "{steps:?}");
+        }
+    }
+
+    #[test]
+    fn an_accessibility_bus_that_takes_a_connection_and_says_nothing_is_given_up() {
+        let Some(session) = bus_with_no_services() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bus");
+        let _deaf = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let _launcher = launcher(&session.1, &format!("unix:path={}", path.display()), None);
+        let started = std::time::Instant::now();
+        let joined = zbus::block_on(async {
+            let conn = connect(&session.1).await;
+            crate::within(CEILING, a11y_bus(&conn)).await
+        });
+        assert!(crate::error::timed_out(&joined.unwrap_err()));
+        assert!(started.elapsed() < CEILING);
+    }
+
+    /// Tells each key's keysym; answers none for the first.
+    struct HungOnce {
+        heard: Sender<i32>,
+        hung: std::sync::atomic::AtomicBool,
+    }
+
+    #[zbus::interface(name = "org.a11y.atspi.DeviceEventController")]
+    impl HungOnce {
+        async fn notify_listeners_sync(
+            &self,
+            event: (u32, i32, i32, i32, i32, String, bool),
+        ) -> bool {
+            let _ = self.heard.send(event.1);
+            if !self.hung.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                std::future::pending::<()>().await;
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn keys_typed_while_the_registry_hangs_are_dropped_and_the_next_one_goes_out() {
+        let (Some(session), Some(a11y)) = (bus_with_no_services(), bus_with_no_services()) else {
+            return;
+        };
+        let (tx, heard) = channel();
+        let registry = registry(&a11y);
+        let keys = HungOnce {
+            heard: tx,
+            hung: Default::default(),
+        };
+        let path = "/org/a11y/atspi/registry/deviceeventcontroller";
+        zbus::block_on(serve(&registry, path, keys));
+        let _launcher = launcher(&session.1, &a11y.1, None);
+        let conn = zbus::block_on(connect(&session.1));
+        let echo = KeyEcho::over(move || Ok(conn.clone()));
+        let send = |keysym| {
+            echo.send(KeyNote {
+                pressed: true,
+                keysym,
+                keycode: 38,
+                mods: 0,
+                time: 0,
+                text: Zeroizing::new("a".into()),
+                is_text: true,
+            })
+        };
+        send(1);
+        assert_eq!(heard.recv_timeout(CEILING), Ok(1));
+
+        let typing = std::time::Instant::now();
+        (2..1000).for_each(send);
+        assert!(typing.elapsed() < crate::METHOD_TIMEOUT / 2, "no key waits");
+
+        const LATE: u32 = 5000;
+        let end = std::time::Instant::now() + CEILING;
+        let next = loop {
+            send(LATE);
+            match heard.recv_timeout(Duration::from_millis(50)) {
+                Ok(keysym) => break keysym,
+                Err(e) => assert!(std::time::Instant::now() < end, "{e} for the next key"),
+            }
+        };
+        assert_eq!(next, LATE as i32, "none of the keys typed meanwhile");
     }
 
     #[test]

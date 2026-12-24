@@ -12,7 +12,7 @@ use zbus::{Connection, Proxy, Variant};
 
 const IFACE: &str = "org.freedesktop.Application";
 
-/// How long a running instance has to answer before the caller starts the program by `Exec`.
+/// How long a running instance has to answer before the start counts as handed ([`Outcome`]).
 pub const TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `stem` is a desktop file id without `.desktop`; None when it is no bus name.
