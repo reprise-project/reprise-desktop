@@ -13,6 +13,7 @@ use crate::desktop::Target;
 use crate::dirwatch::Want;
 use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
+use reprisefs::dropdata::Mark;
 use reprisefs::program::ScriptOpen;
 
 /// A home trash made after the watch started is seen through the data
@@ -4660,7 +4661,7 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
         cut: false,
     };
     h.state
-        .clip_offer_each(crate::clipboard::file_offers(&clip).unwrap());
+        .clip_offer_each(crate::clipboard::file_offers(&clip).unwrap(), Mark::Host);
     assert_eq!(paste(&mut h, "box.zip"), Some(true));
     assert_eq!(paste(&mut h, "shut.zip"), Some(false), "greyed");
     assert_eq!(paste(&mut h, "a.txt"), None);
@@ -4994,7 +4995,8 @@ fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved(
         cut: true,
         paths: vec![moved.clone(), kept.clone()],
     };
-    h.state.clip_offer_each(file_offers(&cut).unwrap());
+    h.state
+        .clip_offer_each(file_offers(&cut).unwrap(), Mark::Host);
     let files = [
         DragSource::file(moved.clone()),
         DragSource::file(kept.clone()),
@@ -5351,7 +5353,7 @@ fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
     );
     let png: std::sync::Arc<[u8]> = png.unwrap().into();
     h.state
-        .clip_offer_each(vec![("image/png".to_string(), png)]);
+        .clip_offer_each(vec![("image/png".to_string(), png)], Mark::Host);
     assert!(h.state.clip_has_image() && !h.state.clip_has_files());
 
     h.state.desktop_command(DesktopCommand::Paste, None);

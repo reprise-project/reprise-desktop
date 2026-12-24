@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps;
+use reprisefs::dropdata::Mark;
 use reprisefs::program::{Confirm, Program, ScriptOpen};
 use reprisefs::props::Opening;
 use reprisekit::controls::menu::MenuItem;
@@ -195,7 +196,7 @@ impl State {
                     cut: cmd == Dc::Cut,
                 };
                 if let Some(offers) = crate::clipboard::file_offers(&clip) {
-                    self.clip_offer_each(offers);
+                    self.clip_offer_each(offers, Mark::Host);
                 }
             }
             Dc::PasteInto => self.paste_files(DropTarget::Folder(path), false),

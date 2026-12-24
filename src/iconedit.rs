@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use reprisefs::dropdata::Mark;
 use reprisefs::names::Ending;
 use reprisefs::undo::{EntryId, Hold, NoBin, SharedUndo, Undoable, file_id};
 use reprisekit::selection::Mods;
@@ -201,7 +202,7 @@ impl State {
             .map(|i| view.entries[i].path.clone())
             .collect();
         if let Some(offers) = file_offers(&FileClip { paths, cut }) {
-            self.clip_offer_each(offers);
+            self.clip_offer_each(offers, Mark::Host);
         }
     }
 
@@ -358,7 +359,7 @@ impl State {
             return;
         }
         match left.as_ref().and_then(file_offers) {
-            Some(offers) => self.clip_offer_each(offers),
+            Some(offers) => self.clip_offer_each(offers, Mark::Host),
             None => self.clip_clear(),
         }
     }
