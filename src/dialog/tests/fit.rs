@@ -96,7 +96,14 @@ fn a_measured_dialog_is_built_again_at_a_new_text_size_and_font() {
         for &((from, from_text), (to, to_text)) in &moves {
             let mut d = opened_measured(m, from, from_text);
             d.fit(to, to_text, 1);
-            assert!(d == opened_measured(m, to, to_text), "form {i}");
+            let mut new = opened_measured(m, to, to_text);
+            // The form built again keeps its wait, which holds the time it opened.
+            let old = d.form().expect("a form").open_page();
+            new.form_mut()
+                .expect("a form")
+                .open_page_mut()
+                .carry_gate(old);
+            assert!(d == new, "form {i}");
         }
     }
 }

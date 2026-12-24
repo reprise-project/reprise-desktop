@@ -102,6 +102,7 @@ impl State {
             geom: FrameGeometry::layout(&self.config.theme.metrics, 1, 1, false, Chrome::WINDOW),
             mapped: false,
             map_seq: 0,
+            mapped_at: None,
             maximized: false,
             minimized: false,
             minimized_seq: 0,
@@ -372,6 +373,7 @@ impl State {
         win.mapped = true;
         win.asked_size = asked;
         win.map_seq = crate::taskbar::next_seq();
+        win.mapped_at = Some(std::time::Instant::now());
         win.desktop = current;
         let last = win.last_frame.take();
         let flicker = last.filter(LastFrame::flicker);

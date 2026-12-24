@@ -940,7 +940,7 @@ impl Explorer {
             mount: false,
             job: None,
             in_zip: None,
-            consent: Some(form::Arm::default()),
+            consent: Some(form::Arm::prompt(std::time::Instant::now())),
             launcher: Some(Box::new(ask)),
             no_undo: None,
         }))
@@ -1028,7 +1028,8 @@ impl Explorer {
         if let Asked::CannotRun { .. } = question.asked {
             return self.message_box(&reprisefs::program::ask_title(), text, ctx);
         }
-        let consent = (question.asked == Asked::Allow).then(form::Arm::default);
+        let consent =
+            (question.asked == Asked::Allow).then(|| form::Arm::prompt(std::time::Instant::now()));
         self.raise(Dialog::Confirm(Confirm {
             title: reprisefs::program::ask_title(),
             text,
