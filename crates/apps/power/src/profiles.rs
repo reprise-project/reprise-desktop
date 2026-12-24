@@ -164,48 +164,86 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
     Run::Ended { delivered: true }
 }
 
-/// A pick the daemon refuses sends the daemon's own state back down the watch, so the app drops
-/// what it showed early.
-#[derive(Clone)]
+struct Pick {
+    profile: String,
+    before: Profiles,
+}
+
+/// One thread switches the profile, so the last pick is the one that stays.
 pub struct Setter {
-    tx: Sender<Profiles>,
-    waker: repriseapp::Waker,
+    picks: Sender<Pick>,
+    /// Why a pick did not take, after `waker` wakes the app.
+    failures: Receiver<String>,
 }
 
 impl Setter {
-    pub fn set(&self, profile: String) {
-        let (tx, waker) = (self.tx.clone(), self.waker.clone());
+    pub fn start(
+        bus: impl Fn() -> zbus::Result<Connection> + Send + 'static,
+        states: Sender<Profiles>,
+        waker: repriseapp::Waker,
+    ) -> Setter {
+        let (picks, waiting) = std::sync::mpsc::channel::<Pick>();
+        let (failed, failures) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("reprise-power-profile".into())
             .spawn(move || {
-                zbus::block_on(async {
-                    let Ok(conn) = Connection::system().await else {
-                        return;
-                    };
-                    let Some((name, _, props, _)) = find(&conn).await else {
-                        return;
-                    };
-                    let value = zbus::Variant::from(profile.as_str());
-                    if let Err(e) = props
-                        .call_method("Set", &(name, "ActiveProfile", value))
-                        .await
-                    {
-                        log::warn!("power-profiles-daemon refused {profile}: {e}");
-                        let owner = reprisebus::name_owner(&conn, name)
-                            .await
-                            .unwrap_or_default();
-                        if let Some(all) = all_props(&props, name).await
-                            && tx.send(fold(&all, &owner)).is_ok()
-                        {
-                            waker.wake();
-                        }
+                for first in &waiting {
+                    let pick = waiting.try_iter().last().unwrap_or(first);
+                    if let Err((why, state)) = reprisebus::wait(switch(bus(), pick)) {
+                        let _ = failed.send(why);
+                        let _ = states.send(state);
+                        waker.wake();
                     }
-                });
+                }
             });
         if let Err(e) = spawned {
             log::warn!("could not start the profile thread: {e}");
         }
+        Setter { picks, failures }
     }
+
+    /// `before` comes down the watch again when neither the bus nor the daemon answers. False when
+    /// the thread is gone.
+    pub fn set(&self, profile: String, before: Profiles) -> bool {
+        self.picks.send(Pick { profile, before }).is_ok()
+    }
+
+    pub fn failures(&self) -> Vec<String> {
+        self.failures.try_iter().collect()
+    }
+}
+
+/// `Err` says why, with the profiles to show again.
+async fn switch(conn: zbus::Result<Connection>, pick: Pick) -> Result<(), (String, Profiles)> {
+    let conn = match conn {
+        Ok(conn) => conn,
+        Err(e) => {
+            log::warn!("no system bus for the power profile: {e}");
+            return Err((tr!("profile-no-answer"), pick.before));
+        }
+    };
+    let Some((name, _, props, _)) = find(&conn).await else {
+        return Err((tr!("profile-no-answer"), pick.before));
+    };
+    let value = zbus::Variant::from(pick.profile.as_str());
+    let set = (props.call_method("Set", &(name, "ActiveProfile", value))).await;
+    let Err(e) = set else {
+        return Ok(());
+    };
+    log::warn!("power-profiles-daemon refused {}: {e}", pick.profile);
+    let state = match all_props(&props, name).await {
+        Some(all) => {
+            let owner = reprisebus::name_owner(&conn, name).await;
+            fold(&all, &owner.unwrap_or_default())
+        }
+        None => pick.before,
+    };
+    let answered = reprisebus::error::name(&e).is_some();
+    let why = match reprisebus::error::to_tell(e, || false) {
+        Some(told) if answered => reprisebus::told_text!(told),
+        _ => tr!("profile-no-answer"),
+    };
+    Err((why, state))
 }
 
 /// Takes and lets go of a hold on the power saver profile. The daemon switches back when the last hold
@@ -291,10 +329,7 @@ async fn take_hold() -> Option<(Proxy<'static>, u32)> {
 
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<Profiles>, Setter) {
     let (tx, rx) = std::sync::mpsc::channel();
-    let setter = Setter {
-        tx: tx.clone(),
-        waker: waker.clone(),
-    };
+    let setter = Setter::start(reprisebus::system, tx.clone(), waker.clone());
     follow(
         "reprise-power-profiles",
         tx,
@@ -307,7 +342,31 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<Profiles>, Setter) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus;
+    use std::sync::{Arc, Mutex};
     use zbus::Variant;
+
+    /// A change waits for `gate` after `asked` names it.
+    struct Daemon {
+        set: Arc<Mutex<Vec<String>>>,
+        asked: Sender<String>,
+        gate: Arc<futures_util::lock::Mutex<()>>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.UPower.PowerProfiles")]
+    impl Daemon {
+        #[zbus(property)]
+        fn active_profile(&self) -> String {
+            self.set.lock().unwrap().last().cloned().unwrap_or_default()
+        }
+
+        #[zbus(property)]
+        async fn set_active_profile(&self, profile: String) {
+            let _ = self.asked.send(profile.clone());
+            let _open = self.gate.lock().await;
+            self.set.lock().unwrap().push(profile);
+        }
+    }
 
     fn profile(name: &str) -> HashMap<String, Variant<'static>> {
         HashMap::from([
@@ -358,5 +417,39 @@ mod tests {
         assert_eq!(label("balanced"), "Balanced");
         assert_eq!(label("performance"), "Performance");
         assert_eq!(label("turbo"), "turbo", "an unknown profile keeps its name");
+    }
+
+    #[test]
+    fn the_last_pick_stays_and_the_picks_behind_a_slow_one_are_left_out() {
+        let Some(bus) = testbus::bus_with_no_services() else {
+            return;
+        };
+        let connect = || reprisebus::wait(testbus::connect(&bus.1));
+        let (daemon, me) = (connect(), connect());
+        let (set, gate) = (Arc::default(), Arc::default());
+        let (asked, asks) = std::sync::mpsc::channel();
+        let served = Daemon {
+            set: Arc::clone(&set),
+            asked,
+            gate: Arc::clone(&gate),
+        };
+        let (name, path) = DAEMONS[0];
+        reprisebus::wait(testbus::serve(&daemon, path, served));
+        reprisebus::wait(daemon.request_name(name)).unwrap();
+        let (tx, _states) = std::sync::mpsc::channel();
+        let setter = Setter::start(move || Ok(me.clone()), tx, repriseapp::Waker::noop());
+        let pick = |p: &str| assert!(setter.set(p.into(), Profiles::default()));
+        let shut = reprisebus::wait(gate.lock());
+        pick("power-saver");
+        assert_eq!(asks.recv_timeout(testbus::CEILING).unwrap(), "power-saver");
+        pick("balanced");
+        pick("performance");
+        drop(shut);
+        let taken = || set.lock().unwrap().clone();
+        testbus::until("the last pick", || {
+            taken().last().is_some_and(|p| p == "performance")
+        });
+        assert_eq!(taken(), ["power-saver", "performance"]);
+        assert_eq!(setter.failures(), Vec::<String>::new());
     }
 }
