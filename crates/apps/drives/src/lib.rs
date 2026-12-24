@@ -219,8 +219,7 @@ impl DrivesApp {
         let box_gone = self.unlock.as_ref().is_some_and(|u| gone(&u.volume));
         self.unlock_queue.retain(|v| !gone(v));
         self.open_after.retain(|v| snap.volume(v).is_some());
-        // A snapshot without any disk is a UDisks2 that does not answer, not a pulled drive.
-        let pulled = |t: &Target| matches!(t, Target::Disk(d) if !snap.disks.is_empty() && snap.disk(d).is_none());
+        let pulled = |t: &Target| matches!(t, Target::Disk(d) if snap.disk(d).is_none());
         let done: Vec<u32> = (self.unsure.extract_if(|t, _| pulled(t)))
             .map(|(_, tag)| tag)
             .collect();
@@ -1406,16 +1405,6 @@ mod tests {
         balloons(&sent);
         let tag = app.unsure[&stick];
         app.snapshot_in(Snapshot::default());
-        assert_eq!(balloons(&sent), [], "a silent UDisks2 lists no disk at all");
-        app.snapshot_in(snap(false));
-        assert_eq!(row(&app), (again.into(), true, true));
-        app.snapshot_in(Snapshot {
-            disks: vec![Disk {
-                path: "internal".into(),
-                ..Disk::default()
-            }],
-            ..Snapshot::default()
-        });
         assert_eq!(
             balloons(&sent),
             [Seen::Withdrawn(tag)],
