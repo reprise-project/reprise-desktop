@@ -5021,6 +5021,33 @@ fn page_setup_ok_keeps_the_page_in_the_settings() {
 }
 
 #[test]
+fn two_windows_keep_each_others_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notepad.toml");
+    std::fs::write(&path, "font = \"Courier\"\n").unwrap();
+    let [mut a, mut b] = [(); 2].map(|()| {
+        let mut np = Notepad::new(None);
+        np.settings_path = Some(path.clone());
+        np.load_settings();
+        np
+    });
+    a.settings.font = "Lucida Console".into();
+    a.save_settings();
+    written(&a);
+    b.settings.status_bar = true;
+    b.save_settings();
+    written(&b);
+    b.settings.word_wrap = false;
+    b.save_settings();
+    written(&b);
+    let kept = settings::load(&path);
+    assert_eq!(
+        (kept.font.as_str(), kept.status_bar, kept.word_wrap),
+        ("Lucida Console", true, false)
+    );
+}
+
+#[test]
 fn page_setup_keeps_the_header_and_footer_and_a_footer_that_is_no_text_reads_as_none() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notepad.toml");
@@ -5032,7 +5059,7 @@ fn page_setup_keeps_the_header_and_footer_and_a_footer_that_is_no_text_reads_as_
         }),
         ..Settings::default()
     };
-    settings::save(&path, &s);
+    settings::save(&path, &mut Settings::default(), &s);
     let page = settings::load(&path).page.unwrap();
     assert_eq!(
         (page.header.as_str(), page.footer.as_str()),

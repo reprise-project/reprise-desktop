@@ -233,6 +233,7 @@ impl Notepad {
         if let Some(page) = &s.page {
             self.printing.setup = page.clone();
         }
+        self.saved_settings = Arc::new(Mutex::new(s.clone()));
         self.settings = s;
         self.mono = edit_font(&self.settings);
         self.sync_toggles();

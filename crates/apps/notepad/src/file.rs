@@ -443,8 +443,12 @@ impl Notepad {
     /// A close waits for the write.
     pub(crate) fn save_settings(&mut self) {
         if let Some(path) = self.settings_path.clone() {
-            let s = self.settings.clone();
-            self.writes = Some(self.home().send(move || settings::save(&path, &s)));
+            let (s, saved) = (self.settings.clone(), self.saved_settings.clone());
+            let write = move || {
+                let mut saved = saved.lock().unwrap_or_else(|e| e.into_inner());
+                settings::save(&path, &mut saved, &s);
+            };
+            self.writes = Some(self.home().send(write));
         }
     }
 
