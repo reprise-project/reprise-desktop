@@ -975,7 +975,7 @@ impl CountedBin {
                 .inspect_err(|e| log::warn!("trash: cannot count {}: {e}", name.display()))
                 .ok(),
         };
-        let files = bin.files();
+        let files = bin.files()?;
         let held: HashSet<&std::ffi::OsStr> = files.iter().map(OsString::as_os_str).collect();
         for record in bin.infos() {
             if !item_of(&record).is_some_and(|name| held.contains(name))
@@ -1795,12 +1795,14 @@ pub(crate) fn empty(counted: &CountedBin, meter: Option<&Meter>) -> Emptied {
         went.push(path);
     }
     records.extend((counted.lone.iter()).map(|(record, arrival)| (record.clone(), arrival)));
-    let left: HashSet<OsString> = bin.files().into_iter().collect();
-    for (record, arrival) in records {
-        if !item_of(&record).is_some_and(|name| left.contains(name))
-            && let Err(e) = forget_record(&bin, &record, arrival)
-        {
-            fail(e);
+    if let Ok(left) = bin.files() {
+        let left: HashSet<OsString> = left.into_iter().collect();
+        for (record, arrival) in records {
+            if !item_of(&record).is_some_and(|name| left.contains(name))
+                && let Err(e) = forget_record(&bin, &record, arrival)
+            {
+                fail(e);
+            }
         }
     }
     // While a clearing runs, this is its work.
@@ -5554,6 +5556,33 @@ mod tests {
         assert!(failed.went.contains(&files("z")));
         assert!(!failed.went.contains(&files("stuck")));
         told(&counted, &failed.went);
+    }
+
+    #[test]
+    fn a_bin_whose_items_cannot_be_listed_keeps_its_records() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        for name in ["a.txt", "b.txt"] {
+            let file = t.path().join(name);
+            fs::write(&file, "x").unwrap();
+            trash_in(&root, &file).unwrap();
+        }
+        fs::write(root.join("info/lone.trashinfo"), "[Trash Info]\n").unwrap();
+        let counted = CountedBin::read(&root).unwrap();
+        assert_eq!(counted.lone.len(), 1);
+        // The lone record's item is back, which only a listing tells.
+        fs::write(root.join("files/lone"), "x").unwrap();
+        let counted = CountedBin {
+            items: Vec::new(),
+            ..counted
+        };
+        let files = std::os::unix::fs::MetadataExt::ino(&fs::metadata(root.join("files")).unwrap());
+        crate::ops::BREAKS_OFF.set(Some(files));
+        let read = CountedBin::read(&root);
+        empty(&counted, None);
+        crate::ops::BREAKS_OFF.set(None);
+        assert!(read.is_err(), "a bin that cannot be listed is not counted");
+        assert_eq!(fs::read_dir(root.join("info")).unwrap().count(), 3);
     }
 
     /// A delete makes the record first, then moves its item in.

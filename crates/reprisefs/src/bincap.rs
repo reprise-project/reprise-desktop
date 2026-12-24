@@ -342,9 +342,12 @@ fn held(root: &Path) -> Vec<Held> {
     let Ok(bin) = BinDir::open(root) else {
         return out;
     };
+    let Ok(files) = bin.files() else {
+        return out;
+    };
     let cached = read_dir_sizes(&bin);
     let mut kept = DirSizes::new();
-    for name in bin.files() {
+    for name in files {
         crate::progress::step();
         let Some(st) = bin.stat(&name) else {
             continue;

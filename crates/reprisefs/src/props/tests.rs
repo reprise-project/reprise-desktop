@@ -1553,6 +1553,41 @@ fn the_hidden_tree_lists_names_and_never_renames() {
 }
 
 #[test]
+fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_it() {
+    use std::os::unix::fs::MetadataExt;
+    let base = tempfile::tempdir().unwrap();
+    let tree = base.path().join("tree");
+    let (broken, sound) = (tree.join("a/broken"), tree.join("a/sound"));
+    for d in [&broken, &sound] {
+        std::fs::create_dir_all(d).unwrap();
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(d.join(n), "x").unwrap();
+        }
+    }
+    let shut = |p: &Path| std::fs::metadata(p).unwrap().permissions().readonly();
+    crate::ops::BREAKS_OFF.set(Some(std::fs::metadata(&broken).unwrap().ino()));
+    let hidden = set_hidden_tree(&tree, true);
+    let locked = set_read_only_tree(&tree, true);
+    let index = AttrMoves {
+        index: Some(false),
+        ..Default::default()
+    };
+    let indexed = write_attrs(&tree, &index, true);
+    crate::ops::BREAKS_OFF.set(None);
+    let was = (shut(&broken.join("a.txt")), shut(&broken.join("b.txt")));
+    let went = shut(&sound.join("a.txt"));
+    let listed = |d: &Path| d.join(".hidden").exists();
+    let lists = (listed(&broken), listed(&sound));
+    set_read_only_tree(&tree, false).unwrap();
+    for e in [hidden, locked, indexed].map(Result::unwrap_err) {
+        assert!(e.to_string().starts_with("a/broken: "), "{e}");
+    }
+    assert_eq!(was, (false, false), "none of the broken folder's files");
+    assert!(went, "the walk goes on past it");
+    assert_eq!(lists, (false, true));
+}
+
+#[test]
 fn read_only_and_hidden_land_together_down_a_tree() {
     let base = tempfile::tempdir().unwrap();
     let tree = base.path().join("tree");

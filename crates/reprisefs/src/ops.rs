@@ -21,9 +21,9 @@ pub(crate) use copy::{
 };
 #[cfg(test)]
 pub(crate) use cut::LOST;
-#[cfg(test)]
-pub(crate) use erase::LISTED;
 pub use erase::erase;
+#[cfg(test)]
+pub(crate) use erase::{BREAKS_OFF, LISTED};
 pub(crate) use erase::{
     Failures, Mount, OPEN_LEVELS, entries_at, erase_all_at, erase_at, erase_counted, erase_made,
     erase_wholly_at, remove_built, unlink_at,
