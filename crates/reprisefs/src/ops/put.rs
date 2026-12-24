@@ -446,13 +446,8 @@ fn at_free_name(
     folder: bool,
     mut put: impl FnMut(&Path) -> io::Result<()>,
 ) -> io::Result<OsString> {
-    use crate::names::{numbered, numbered_folder, paren};
     let mut last = None;
-    let candidates: Box<dyn Iterator<Item = OsString>> = match folder {
-        true => Box::new(numbered_folder(name, paren)),
-        false => Box::new(numbered(name, paren)),
-    };
-    for candidate in candidates.take(1000) {
+    for candidate in crate::names::numbered_as(name, folder).take(1000) {
         let path = dir.join(&candidate);
         match put(&path) {
             Ok(()) => return Ok(candidate),
@@ -2624,26 +2619,8 @@ pub fn into_own_tree(src: &Path, dir: &Path, op: DropOp, is_app: bool) -> bool {
     op != DropOp::Shortcut && inside(src, dir, !is_app)
 }
 
-/// Copy, move or make a shortcut to `src` inside `dir`, named past `existing`
-/// and past what `dir` holds: a copy or move onto a taken name lands numbered, "x
-/// (2)". [`put_in_with`] with `replace` puts it over the taken name instead, once
-/// the user said so ([`crate::replace`]). `is_app` marks a program's .desktop
-/// file, which is always copied, read once and written as a launcher
-/// ([`crate::apps::write_launcher`]). `shortcut` builds the launcher text for a
-/// `Shortcut` drop from the display name; None refuses the drop. The launcher is
-/// written 0755 and trusted ([`crate::apps::write_launcher`]). Returns the file
-/// name of what landed, byte for byte (a name that is not UTF-8 is kept).
-///
-/// Refused before anything is written:
-/// - a copy or a move into `src`'s own tree ([`PutError::Subfolder`]):
-///   the destination would sit inside what is being copied. A shortcut
-///   is not refused: a launcher pointing at its own folder is harmless.
-/// - a move into the folder that already holds `src`
-///   ([`PutError::SameFolder`]): it would change nothing.
-/// - a copy of anything but a file, a folder or a link (a FIFO, a socket, a
-///   device), as an `InvalidInput` [`PutError::Io`].
-///
-/// A link lands as a link ([`super::links`]).
+/// Puts `src` into `dir` by `op` under a free name, and returns that. `is_app`: a program's
+/// launcher, always copied. For a shortcut, `existing` are the names there and `shortcut` its text.
 pub fn put_in(
     src: &Path,
     display_name: &str,
@@ -2965,7 +2942,7 @@ fn put_over(
             let name = if is_app || !same_dir {
                 file_name
             } else {
-                crate::names::copy_name(&file_name.to_string_lossy(), existing).into()
+                crate::names::copy_name(&file_name)
             };
             // Told to replace, a copy takes the place of what holds its
             // name. Otherwise, and for a program's launcher or a copy

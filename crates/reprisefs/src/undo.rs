@@ -1095,7 +1095,8 @@ impl Step {
             return None;
         }
         let name = from.file_name()?;
-        let free = crate::names::numbered(name, crate::names::paren).take(1000);
+        let folder = std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir());
+        let free = crate::names::numbered_as(name, folder).take(1000);
         for shown in free.map(|name| from.with_file_name(name)) {
             match crate::hidden::rename(to, &shown) {
                 Ok(()) => {

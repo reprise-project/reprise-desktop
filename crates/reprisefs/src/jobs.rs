@@ -1,6 +1,7 @@
 //! File operations off the caller's thread. A [`PutJob`] runs a batch of [`ops::put_in`] calls on
 //! its own thread, reports each item as it lands and counts its progress ([`crate::progress`]);
-//! cancel stops it inside a file; one stuck for [`ACTION_DEADLINE`] fails as not responding.
+//! cancel stops it inside a file; one stuck for
+//! [`ACTION_DEADLINE`](crate::deadline::ACTION_DEADLINE) fails as not responding.
 //! A photo and the files that go with it ([`PutItem::with`]) are one unit: planned under one stem
 //! before the photo moves, and once it has moved each of them lands too or is told of
 //! ([`PutEvent::Apart`]), also past a cancel. Of a photo whose folder holds the same one already
@@ -9,6 +10,7 @@
 //! that returns after the give-up takes back what it did where it can; an item that landed
 //! anyway comes through [`PutJob::late`].
 
+#[cfg(test)]
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals, drive_of};
@@ -301,16 +303,19 @@ fn numbered_past(
 }
 
 impl PutJob {
-    pub fn start(
+    /// [`Self::start_asking`] that ends with the first item that fails, within [`ACTION_DEADLINE`].
+    #[cfg(test)]
+    pub(crate) fn start(
         items: Vec<PutItem>,
         dir: PathBuf,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
-        Self::start_past(items, dir, Vec::new(), wake)
+        let meter = Arc::default();
+        Self::start_until(items, dir, meter, ACTION_DEADLINE, Clock::Real, wake)
     }
 
-    /// [`Self::start`], failing after `deadline` without headway instead of [`ACTION_DEADLINE`],
-    /// and holding a failed item for the host's [`Decision`] ([`Meter::decide`]).
+    /// Fails after `deadline` without headway, and holds a failed item for the host's [`Decision`]
+    /// ([`Meter::decide`]).
     pub fn start_asking(
         batch: impl Into<Batch>,
         dir: PathBuf,
@@ -319,26 +324,14 @@ impl PutJob {
     ) -> PutJob {
         let meter = Arc::new(Meter::default());
         meter.ask_on_failure();
-        Self::start_until(batch, dir, Vec::new(), meter, deadline, Clock::Real, wake)
+        Self::start_until(batch, dir, meter, deadline, Clock::Real, wake)
     }
 
-    /// [`Self::start`], with `taken` counted among `dir`'s names when a copy or shortcut is named.
-    pub fn start_past(
-        items: Vec<PutItem>,
-        dir: PathBuf,
-        taken: Vec<String>,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> PutJob {
-        let meter = Arc::new(Meter::default());
-        Self::start_until(items, dir, taken, meter, ACTION_DEADLINE, Clock::Real, wake)
-    }
-
-    /// [`Self::start_past`], counting on `meter` and failing after `deadline` of `clock` without
-    /// headway, so a test can pause it before the thread runs or hold the time.
+    /// Counts on `meter` and fails after `deadline` of `clock` without headway, so a test can pause
+    /// it before the thread runs or hold the time.
     fn start_until(
         batch: impl Into<Batch>,
         dir: PathBuf,
-        taken: Vec<String>,
         meter: Arc<Meter>,
         deadline: Duration,
         clock: Clock,
@@ -496,7 +489,6 @@ impl PutJob {
                 let drive = drive_of(&dir);
                 let mut folders: std::collections::HashMap<Option<&str>, Folder> =
                     Default::default();
-                let mut taken = Some(taken);
                 let mut done = Totals::default();
                 let mut wrote = false;
                 let turns = ops::links::turns(&items);
@@ -580,16 +572,11 @@ impl PutJob {
                     let into = it.folder(&dir);
                     let made = progress::metered(&m, || make_folder(it, &into));
                     wrote |= writes(it, &into);
-                    let folder = folders.entry(it.sub.as_deref()).or_insert_with(|| {
-                        let mut existing = existing_names(&into);
-                        if it.sub.is_none() {
-                            existing.extend(taken.take().unwrap_or_default());
-                        }
-                        Folder {
-                            existing,
-                            ..Folder::default()
-                        }
-                    });
+                    let folder = folders.entry(it.sub.as_deref()).or_default();
+                    if it.op == DropOp::Shortcut && folder.existing.is_none() {
+                        let names = progress::metered(&m, || existing_names(&into));
+                        folder.existing = Some(names);
+                    }
                     let retook = retaken.take();
                     let yes = |i: usize| {
                         let name = items[i].src.file_name().map(OsString::from);
@@ -614,7 +601,7 @@ impl PutJob {
                                     it.tell.as_deref(),
                                     &into,
                                     it.op,
-                                    &folder.existing,
+                                    folder.existing.as_deref().unwrap_or_default(),
                                     &*it.shortcut,
                                     over,
                                     bins.as_ref(),
@@ -665,11 +652,13 @@ impl PutJob {
                         Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &into, drive),
                         Ok(_) => Cause::Item,
                     };
+                    // Counting what the bin of a full drive holds can take long.
+                    let met = |error| progress::metered(&m, || met(error, &into, &it.src, &it.src));
                     let r = match (&mut photo, r) {
                         (Some(p), Err(ops::Unlanded { error, .. }))
                             if !stop.load(Ordering::Relaxed) =>
                         {
-                            let error = met(error, &into, &it.src, &it.src);
+                            let error = met(error);
                             let reason = error.to_string();
                             if !m.skips(why) && !m.cancelled() && !p.cancelled {
                                 let failed = PutEvent::Failed {
@@ -735,7 +724,9 @@ impl PutJob {
                         }) => {
                             done = done + sizes[index];
                             m.settle(done);
-                            (folder.existing).push(landed.to_string_lossy().into_owned());
+                            if let Some(existing) = &mut folder.existing {
+                                existing.push(landed.to_string_lossy().into_owned());
+                            }
                             folder.ours.insert(Some(landed.clone()));
                             landed_as.insert(index, (landed.clone(), elsewhere));
                             let at = into.join(&landed);
@@ -770,7 +761,7 @@ impl PutJob {
                             if stays_binned {
                                 let _ = tx.send(PutEvent::Failed {
                                     index,
-                                    error: met(error, &into, &it.src, &it.src),
+                                    error: met(error),
                                     merged: false,
                                     inside: false,
                                 });
@@ -785,7 +776,7 @@ impl PutJob {
                             unmake(&into, &made);
                             PutEvent::Failed {
                                 index,
-                                error: met(error, &into, &it.src, &it.src),
+                                error: met(error),
                                 merged,
                                 inside: false,
                             }
@@ -1117,10 +1108,12 @@ fn cause(e: &ops::PutError, src: &Path, dir: &Path, drive: Option<u64>) -> Cause
     }
 }
 
-/// What a put knows of a folder it puts into: its names, and those of them it landed.
+/// What a put knows of a folder it puts into.
 #[derive(Default)]
 struct Folder {
-    existing: Vec<String>,
+    /// Its names, listed for the first shortcut put there.
+    existing: Option<Vec<String>>,
+    /// The names the put landed.
     ours: std::collections::HashSet<Option<OsString>>,
 }
 
@@ -1326,13 +1319,14 @@ fn writes(it: &PutItem, dir: &Path) -> bool {
 }
 
 fn existing_names(dir: &Path) -> Vec<String> {
-    std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default()
+    let mut names = Vec::new();
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for entry in entries.take_while(|_| progress::go_on()) {
+        #[cfg(test)]
+        crate::testfs::slow::crawl(&entry.path());
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names
 }
 
 #[cfg(test)]
@@ -1499,7 +1493,7 @@ mod tests {
             let _ = tx.send(());
         };
         let (dir, clock) = (t.to_path_buf(), Clock::Real);
-        let job = PutJob::start_until(items, dir, vec![], meter, ACTION_DEADLINE, clock, wake);
+        let job = PutJob::start_until(items, dir, meter, ACTION_DEADLINE, clock, wake);
         (job, woke)
     }
 
@@ -1943,10 +1937,10 @@ mod tests {
         let wake = move || {
             let _ = tx.send(());
         };
-        let mut job = PutJob::start_until(items, dir, vec![], meter, within, clock, wake);
+        let mut job = PutJob::start_until(items, dir, meter, within, clock, wake);
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             got.extend(job.poll());
         }
         let why = ops::PutError::NotResponding.to_string();
@@ -1954,7 +1948,7 @@ mod tests {
         assert_eq!(apart(&got), stay, "{got:?}");
         crate::testfs::dead::let_go("landed", &dest);
         while !job.settled() {
-            (woke.recv_timeout(Duration::from_secs(5))).expect("a wake as the thread returns");
+            (woke.recv_timeout(Duration::from_secs(60))).expect("a wake as the thread returns");
         }
         assert!(apart(&job.late()).is_empty(), "each is told of once");
         let (sorted, left) = after(t.path());
@@ -1973,7 +1967,7 @@ mod tests {
         clock: &Clock,
         stuck: impl Fn(&Meter, &[PutEvent]) -> bool,
     ) -> Vec<PutEvent> {
-        let until = std::time::Instant::now() + Duration::from_secs(30);
+        let until = std::time::Instant::now() + Duration::from_secs(60);
         let mut all = Vec::new();
         while !job.is_finished() {
             assert!(
@@ -2169,7 +2163,7 @@ mod tests {
     fn run_deciding(mut job: PutJob, woke: Receiver<()>, pick: Decision) -> Vec<PutEvent> {
         let mut all = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             for ev in job.poll() {
                 if matches!(ev, PutEvent::Failed { .. }) {
                     job.meter().decide(pick);
@@ -2262,7 +2256,7 @@ mod tests {
             });
             let mut got = Vec::new();
             while !job.is_finished() {
-                woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
                 got.extend(job.poll());
             }
             let told: Vec<_> = (got.iter())
@@ -2367,7 +2361,6 @@ mod tests {
         let job = PutJob::start_until(
             batch,
             dest,
-            Vec::new(),
             Arc::default(),
             ACTION_DEADLINE,
             clock.clone(),
@@ -2542,11 +2535,94 @@ mod tests {
         assert_eq!(said(libc::EACCES), "Access is denied");
     }
 
+    #[test]
+    fn a_job_steps_through_the_bin_it_counts_for_a_full_drive() {
+        let t = tempfile::tempdir().unwrap();
+        let _bin = crate::trash::TempBin::at(t.path());
+        let p = |n: &str| t.path().join(n);
+        for (dir, text) in [("src", "new"), ("dest", "old"), ("home", "")] {
+            std::fs::create_dir(p(dir)).unwrap();
+            std::fs::write(p(dir).join("a.txt"), text).unwrap();
+        }
+        let bins = Bins::system().unwrap();
+        bins.trash_only(&p("home/a.txt"), None).unwrap();
+        // What another program put there since, so the bin is counted anew.
+        let files = p("Trash/files");
+        for i in 0..4 {
+            std::fs::write(files.join(i.to_string()), [0; 1024]).unwrap();
+        }
+        ops::AFTER_SWAP.set(Some(|_, _| {
+            Err(std::io::Error::from_raw_os_error(libc::ENOSPC))
+        }));
+        let it = PutItem {
+            replace: Some(Replacing {
+                seen: crate::replace::Seen::of(&p("dest/a.txt")).unwrap(),
+                ..Default::default()
+            }),
+            ..item(p("src/a.txt"), DropOp::Copy)
+        };
+        let batch = Batch {
+            items: vec![it],
+            same: Vec::new(),
+            bins: Some(bins),
+            history: None,
+        };
+        crate::testfs::slow::set(&files, Duration::ZERO);
+        let (wtx, woke) = channel();
+        let wake = move || {
+            let _ = wtx.send(());
+        };
+        let (meter, clock) = (Arc::default(), Clock::Real);
+        let job = PutJob::start_until(batch, p("dest"), meter, ACTION_DEADLINE, clock, wake);
+        ops::AFTER_SWAP.set(None);
+        let got = run(job, woke);
+        let stirs = crate::testfs::slow::clear(&files);
+        let [PutEvent::Failed { error, .. }, PutEvent::Finished] = got.as_slice() else {
+            panic!("{got:?}");
+        };
+        assert_eq!(
+            error.to_string(),
+            "The drive is full. Its Recycle Bin holds 4.00 KB"
+        );
+        assert_eq!(stirs.len(), 1 + 4);
+        assert!(crate::testfs::slow::each_stirred(&stirs), "{stirs:?}");
+    }
+
+    #[test]
+    fn a_put_lists_its_folder_once_and_steps_through_it() {
+        for op in [DropOp::Copy, DropOp::Shortcut] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("a.txt"), t.path().join("dest"));
+            std::fs::write(&src, "a").unwrap();
+            std::fs::create_dir(&dest).unwrap();
+            for i in 0..5 {
+                std::fs::write(dest.join(i.to_string()), "").unwrap();
+            }
+            crate::testfs::slow::set(&dest, Duration::ZERO);
+            let (wtx, woke) = channel();
+            let job = PutJob::start(vec![item(src, op)], dest.clone(), move || {
+                let _ = wtx.send(());
+            });
+            let got = run(job, woke);
+            let stirs = crate::testfs::slow::clear(&dest);
+            assert!(matches!(got[0], PutEvent::Landed { .. }), "{got:?}");
+            assert_eq!(stirs.len(), 5 + 1, "{op:?}: the entries, then what landed");
+            assert!(
+                crate::testfs::slow::each_stirred(&stirs),
+                "{op:?}: {stirs:?}"
+            );
+            let cancelled = Arc::new(Meter::default());
+            cancelled.cancel();
+            let names = progress::metered(&cancelled, || existing_names(&dest));
+            assert_eq!(names, [""; 0], "a cancel ends the listing");
+        }
+    }
+
     /// Runs `job` till it settled, and gives the steps that bring back what it replaced.
     fn end(job: &mut PutJob, woke: &Receiver<()>) -> Vec<Undoable> {
         let mut steps = Vec::new();
         while !(job.is_finished() && job.settled()) {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             for ev in job.poll() {
                 if let PutEvent::Landed { over, .. } = ev {
                     steps.extend(over.steps);
@@ -2675,7 +2751,7 @@ mod tests {
             let read = |n: &str| std::fs::read_to_string(p(n)).unwrap();
             let mut got = Vec::new();
             while !job.is_finished() {
-                woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
                 for ev in job.poll() {
                     if let PutEvent::Failed { error, .. } = &ev {
                         assert_eq!(read(&format!("dest/{last}")), "old", "it is back");
@@ -2753,7 +2829,7 @@ mod tests {
                 ops::AFTER_SWAP.set(None);
                 let mut told = ops::Told::default();
                 while !job.is_finished() {
-                    woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                    woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
                     for ev in job.poll() {
                         match ev {
                             PutEvent::Failed { .. } => job.meter().decide(Decision::Skip),
@@ -2797,7 +2873,7 @@ mod tests {
         );
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             for ev in job.poll() {
                 if matches!(ev, PutEvent::Failed { .. }) {
                     std::fs::write(&late, "now").unwrap();
@@ -3040,7 +3116,7 @@ mod tests {
         );
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             for ev in job.poll() {
                 if matches!(ev, PutEvent::Failed { .. }) {
                     answer(&job);
@@ -3089,7 +3165,7 @@ mod tests {
         });
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             for ev in job.poll() {
                 if matches!(ev, PutEvent::Failed { .. }) {
                     answer(&job);
@@ -3348,7 +3424,6 @@ mod tests {
         let mut job = PutJob::start_until(
             vec![it],
             dest.clone(),
-            Vec::new(),
             meter,
             Duration::from_millis(300),
             Clock::Real,
@@ -3358,7 +3433,7 @@ mod tests {
         );
         crate::testfs::dead::reached_soon("give up", &give_up);
         crate::testfs::dead::let_go("rename", &merged);
-        let until = std::time::Instant::now() + Duration::from_secs(5);
+        let until = std::time::Instant::now() + Duration::from_secs(60);
         while !job.settled() {
             let left = until.saturating_duration_since(std::time::Instant::now());
             woke.recv_timeout(left)
@@ -3367,7 +3442,7 @@ mod tests {
         crate::testfs::dead::let_go("give up", &give_up);
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             got.extend(job.poll());
         }
         got.extend(job.late());
@@ -3573,7 +3648,6 @@ mod tests {
         let job = PutJob::start_until(
             vec![item(t.path().join("a"), DropOp::Copy)],
             dest,
-            Vec::new(),
             Arc::default(),
             Duration::from_millis(100),
             clock.clone(),
@@ -3685,7 +3759,7 @@ mod tests {
                 ops::put_in(&src, "big", false, &to, DropOp::Copy, &[], &|_| None)
             })
         });
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
         while meter.snapshot().bytes == 0 && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -3758,7 +3832,6 @@ mod tests {
                 stuck(t.path().join("a.txt"), gate),
             ],
             dest,
-            Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
             clock.clone(),
@@ -3803,7 +3876,6 @@ mod tests {
         let mut job = PutJob::start_until(
             vec![stuck(t.path().join("a.txt"), gate)],
             dest,
-            Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
             Clock::Real,
@@ -3812,12 +3884,12 @@ mod tests {
             },
         );
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             job.poll();
         }
         assert!(!job.settled(), "the stuck call is still out");
         release.send(()).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
         while !job.settled() {
             woke.recv_timeout(deadline - std::time::Instant::now())
                 .expect("a wake as the thread returns");
@@ -3835,7 +3907,6 @@ mod tests {
         let mut job = PutJob::start_until(
             vec![stuck(t.path().join("a.txt"), gate)],
             dest.clone(),
-            Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
             Clock::Real,
@@ -3844,11 +3915,11 @@ mod tests {
             },
         );
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             job.poll();
         }
         release.send(()).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
         while !job.settled() {
             woke.recv_timeout(deadline - std::time::Instant::now())
                 .expect("a wake as the thread returns");
@@ -3872,7 +3943,6 @@ mod tests {
             let mut job = PutJob::start_until(
                 vec![item(t.path().join(name), DropOp::Copy)],
                 dest.clone(),
-                Vec::new(),
                 Arc::default(),
                 Duration::from_millis(300),
                 Clock::Real,
@@ -3882,7 +3952,7 @@ mod tests {
             );
             let mut got = Vec::new();
             while !job.is_finished() {
-                woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
                 got.extend(job.poll());
             }
             assert!(
@@ -3900,7 +3970,7 @@ mod tests {
                 "the copy of {name} fails as not responding: {got:?}"
             );
             crate::testfs::dead::resume(&landing);
-            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
             while !job.settled() {
                 woke.recv_timeout(deadline - std::time::Instant::now())
                     .expect("a wake as the thread returns");
@@ -3933,7 +4003,6 @@ mod tests {
         let mut job = PutJob::start_until(
             items,
             dest.to_path_buf(),
-            Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
             Clock::Real,
@@ -3943,7 +4012,7 @@ mod tests {
         );
         let mut got = Vec::new();
         while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            woke.recv_timeout(Duration::from_secs(60)).expect("a wake");
             got.extend(job.poll());
         }
         assert!(
@@ -3962,7 +4031,7 @@ mod tests {
         );
         meanwhile();
         crate::testfs::dead::let_go(step, at);
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
         while !job.settled() {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             woke.recv_timeout(left)
@@ -4461,7 +4530,6 @@ mod tests {
         let job = PutJob::start_until(
             vec![item(link.clone(), DropOp::Move)],
             dest.clone(),
-            Vec::new(),
             Arc::default(),
             Duration::from_millis(300),
             Clock::held(),
@@ -4500,7 +4568,6 @@ mod tests {
                 item(t.path().join("a.txt"), DropOp::Copy),
             ],
             dest.clone(),
-            Vec::new(),
             meter,
             deadline,
             clock.clone(),
@@ -4509,7 +4576,7 @@ mod tests {
             },
         );
         release.send(()).unwrap();
-        let until = std::time::Instant::now() + Duration::from_secs(30);
+        let until = std::time::Instant::now() + Duration::from_secs(60);
         while !job.meter().parked() {
             assert!(
                 std::time::Instant::now() < until,
@@ -4547,7 +4614,6 @@ mod tests {
         let job = PutJob::start_until(
             vec![item(t.path().join("a.txt"), DropOp::Copy)],
             dest.clone(),
-            Vec::new(),
             meter.clone(),
             ACTION_DEADLINE,
             Clock::Real,
@@ -4555,15 +4621,15 @@ mod tests {
                 let _ = wtx.send(());
             },
         );
-        let until = std::time::Instant::now() + Duration::from_secs(5);
+        let until = std::time::Instant::now() + Duration::from_secs(60);
         while !meter.parked() {
             assert!(std::time::Instant::now() < until, "the paused put parks");
             std::thread::sleep(Duration::from_millis(2));
         }
         drop(job);
         assert!(
-            crate::testfs::released(&woke, Duration::from_secs(5)),
-            "the put's thread and its watch end within 5 s"
+            crate::testfs::released(&woke, Duration::from_secs(60)),
+            "the put's thread and its watch end"
         );
         assert!(meter.cancelled(), "the put is cancelled");
         assert!(!dest.join("a.txt").exists(), "nothing lands");

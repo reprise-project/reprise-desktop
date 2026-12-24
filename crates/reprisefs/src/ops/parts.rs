@@ -513,6 +513,7 @@ pub(super) fn clear_old(dir: BorrowedFd, name: &CStr, now: SystemTime) -> bool {
 /// loss can leave a part that stays.
 pub(super) fn sweep(dir: &Path) {
     static SWEPT: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+    let swept = || SWEPT.lock().unwrap_or_else(|e| e.into_inner());
     LEFT.with_borrow_mut(|left| {
         if let Some(left) = left {
             left.retain(Part::stays);
@@ -527,14 +528,9 @@ pub(super) fn sweep(dir: &Path) {
         true => std::fs::canonicalize(dir).ok(),
         false => Some(dir.to_path_buf()),
     };
-    if let Some(folder) = folder {
-        clear_kept(&folder);
-        let first = SWEPT
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_or_insert_default()
-            .insert(folder);
-        if !first {
+    if let Some(folder) = &folder {
+        clear_kept(folder);
+        if !(swept().get_or_insert_default()).insert(folder.clone()) {
             return;
         }
     }
@@ -544,6 +540,14 @@ pub(super) fn sweep(dir: &Path) {
     // SAFETY: geteuid has no preconditions.
     let uid = unsafe { libc::geteuid() };
     for entry in entries.flatten() {
+        if !crate::progress::go_on() {
+            if let (Some(folder), Some(all)) = (&folder, &mut *swept()) {
+                all.remove(folder);
+            }
+            return;
+        }
+        #[cfg(test)]
+        crate::testfs::slow::crawl(&entry.path());
         let Some((pid, start)) = owner(&entry.file_name()) else {
             continue;
         };
@@ -681,6 +685,10 @@ mod tests {
         let records = [&dead, &unmade].map(|p| record_path(p));
         fs::write(usb.join(".reprise.part"), "no owner").unwrap();
 
+        let cancelled = std::sync::Arc::new(crate::progress::Meter::default());
+        cancelled.cancel();
+        crate::progress::metered(&cancelled, || sweep(&usb));
+        assert!(dead.exists(), "a cancel ends the sweep");
         copy_into(t.path(), &usb);
         live.kill().unwrap();
         live.wait().unwrap();
