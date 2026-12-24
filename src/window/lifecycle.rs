@@ -648,6 +648,7 @@ impl State {
         if let Some(((cw, ch), _)) = cut {
             self.request_size(w, cw, ch);
         }
+        self.snap_assist_answered(w);
         // A dialog whose owner is on another desktop, minimized or a hidden tab, or a window on a
         // rule's or its X11 program's target desktop, maps hidden and shows with its owner or
         // desktop.

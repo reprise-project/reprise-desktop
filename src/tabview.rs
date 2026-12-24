@@ -1094,7 +1094,7 @@ impl State {
             self.focus_window(window);
         }
         match button {
-            BTN_MIDDLE => self.close(member),
+            BTN_MIDDLE => self.close_from_outside(&[member]),
             BTN_RIGHT => self.open_window_menu(member, at, false),
             BTN_LEFT if hit.close => {
                 self.tabs.held = Some((window, hit));
@@ -1221,7 +1221,7 @@ impl State {
             held.is_some() && self.tab_at(window, at.x, at.y).map(|(h, _)| (window, h)) == held;
         self.redraw_caption(window);
         if close && on {
-            self.close(member);
+            self.close_from_outside(&[member]);
         }
     }
 
