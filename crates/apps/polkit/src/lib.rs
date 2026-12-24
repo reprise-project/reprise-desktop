@@ -40,7 +40,10 @@ use dialog::RunAs;
 use first::FirstPrompts;
 use helper::{Prompt, Report, Tag, Verdict};
 
+/// The box's window, by turns: each request gets a window of its own, which the compositor queues
+/// with the other prompts and gives the keyboard afresh.
 const RUNAS: WinId = WinId::named("runas");
+const RUNAS_NEXT: WinId = WinId::named("runas-next");
 const KEY_ICON: &str = "polkit-gnome-authorization";
 const USER_ICON: &str = "system-users";
 const ATTEMPTS: u8 = 3;
@@ -76,6 +79,8 @@ struct Active {
     held: Option<String>,
     /// This conversation reported an error, which says why it may end unreachable.
     explained: bool,
+    /// Whether the box has the keyboard.
+    focused: bool,
 }
 
 impl Active {
@@ -93,7 +98,16 @@ impl Active {
             failure_shown: false,
             held: None,
             explained: false,
+            focused: false,
         }
+    }
+
+    /// Whether nobody is answering the box: it has no keyboard, text or attempt.
+    fn untouched(&self) -> bool {
+        !self.focused
+            && self.attempts == 0
+            && !self.dialog.busy()
+            && self.dialog.password().is_empty()
     }
 
     /// Hang up on any conversation in flight and start one for the user the dialog
@@ -139,14 +153,30 @@ struct PolkitApp {
     /// The text size the active dialog is laid out at.
     units: TextUnits,
     first: FirstPrompts,
-    /// A request ended since the last reply: the pastes it asked for must not reach the next
-    /// one, which reuses its box.
+    /// A request ended since the last reply: the pastes it asked for must not reach the next one.
     ended: bool,
+    /// Whether the box is [`RUNAS_NEXT`]'s.
+    turn: bool,
 }
 
 impl PolkitApp {
+    fn runas(&self) -> WinId {
+        if self.turn { RUNAS_NEXT } else { RUNAS }
+    }
+
     fn handle(&mut self, m: Msg) {
         match m {
+            Msg::Begin(r) if r.unlocker.is_some() => {
+                // The passphrase box in front stays busy until this is answered, so it waits for no
+                // other program's box.
+                let behind = |a: &Active| a.request.unlocker.is_none() && a.untouched();
+                if self.active.as_ref().is_some_and(behind)
+                    && let Some(waiting) = self.close()
+                {
+                    self.queue.push_front(waiting);
+                }
+                self.queue.push_front(r);
+            }
             Msg::Begin(r) => self.queue.push_back(r),
             Msg::Cancel(cookie) => {
                 if self
@@ -192,13 +222,21 @@ impl PolkitApp {
     /// Close the active request with `out` and wipe its field. A Cancel drained in
     /// the same wake as a Done(Success) wins; polkitd ignores the late SUCCESS.
     fn finish(&mut self, out: Outcome) {
-        if let Some(mut a) = self.active.take() {
-            self.ended = true;
-            // Before polkitd hears of the end: until then a late finger could still answer it.
-            a.session = None;
-            a.dialog.wipe();
-            let _ = a.request.done.send_blocking(out);
+        // Its session hung up before polkitd hears of the end: until then a late finger could still
+        // answer it.
+        if let Some(r) = self.close() {
+            let _ = r.done.send_blocking(out);
         }
+    }
+
+    /// Closes the box, hanging up its session and wiping its field; its request, unanswered.
+    fn close(&mut self) -> Option<Request> {
+        let mut a = self.active.take()?;
+        self.ended = true;
+        self.turn = !self.turn;
+        a.session = None;
+        a.dialog.wipe();
+        Some(a.request)
     }
 
     /// `open_next` with what a `Ctx` provides: the icons, and the message wrapped to
@@ -354,6 +392,9 @@ impl PolkitApp {
         if matches!(ev, Event::Resized) {
             self.follow_text(ctx);
         }
+        if let (Event::Focus(has), Some(a)) = (&ev, &mut self.active) {
+            a.focused = *has;
+        }
         let out = {
             let Some(a) = self.active.as_mut() else {
                 if let Event::Pasted(text) | Event::PastedPrimary(text) = ev {
@@ -449,7 +490,7 @@ impl App for PolkitApp {
         self.active
             .iter()
             .map(|a| Child {
-                id: RUNAS,
+                id: self.runas(),
                 title: title(a.request.purpose),
                 size: self.units.size(a.dialog.size),
                 fixed: true,
@@ -478,7 +519,7 @@ impl App for PolkitApp {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let mut reply = match (win, ev) {
             (_, Event::Wake) => self.wake(ctx),
-            (RUNAS, ev) => {
+            (win, ev) if win == self.runas() => {
                 // A paste key the box's wait refuses asks for no clipboard.
                 let field = (self.active.as_ref())
                     .filter(|a| a.dialog.form.arm_open(std::time::Instant::now()))
@@ -503,7 +544,7 @@ impl App for PolkitApp {
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        if win == RUNAS
+        if win == self.runas()
             && let Some(a) = &mut self.active
         {
             a.dialog.set_caps_lock(repriseapp::caps_lock());
@@ -527,13 +568,19 @@ impl repriseapp::Extended for PolkitApp {
         true
     }
 
+    fn asked_by(&self, win: WinId) -> Option<u32> {
+        let a = self.active.as_ref().filter(|_| win == self.runas())?;
+        a.request.unlocker
+    }
+
     fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        let a = self.active.as_mut().filter(|_| win == RUNAS);
+        let mine = win == self.runas();
+        let a = self.active.as_mut().filter(|_| mine);
         a.is_some_and(|a| form_holds_back(&mut a.dialog.form, ev))
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        if win == RUNAS
+        if win == self.runas()
             && let Some(a) = &self.active
         {
             let px = a.dialog.form.units().px(ctx.base_px());
@@ -542,7 +589,8 @@ impl repriseapp::Extended for PolkitApp {
     }
 
     fn popup(&mut self, win: WinId, _: &Ctx) -> Option<Box<dyn Hosted + '_>> {
-        let a = self.active.as_mut().filter(|_| win == RUNAS)?;
+        let mine = win == self.runas();
+        let a = self.active.as_mut().filter(|_| mine)?;
         Some(Box::new(&mut a.dialog.form))
     }
 }
@@ -641,6 +689,7 @@ mod tests {
                 purpose: agent::Purpose::Admin,
                 users: vec!["root".into()],
                 selected: 0,
+                unlocker: None,
                 done,
             },
             rx,
@@ -1491,7 +1540,7 @@ mod tests {
         }
 
         fn send(&mut self, ev: Event) {
-            self.send_to(RUNAS, ev);
+            self.send_to(self.app.runas(), ev);
         }
 
         fn send_to(&mut self, win: WinId, ev: Event) {
@@ -1500,7 +1549,7 @@ mod tests {
                 self.wait.forget();
             }
             if reply.paste {
-                self.asked.push(self.wait.begin(RUNAS));
+                self.asked.push(self.wait.begin(win));
             }
         }
 
@@ -1528,7 +1577,7 @@ mod tests {
         }
 
         fn press(&mut self, k: repriseapp::KeyInput) {
-            if let Some(ev) = self.wait.hold(RUNAS, Event::Key(k)) {
+            if let Some(ev) = self.wait.hold(self.app.runas(), Event::Key(k)) {
                 self.send(ev);
             }
         }
@@ -1632,9 +1681,15 @@ mod tests {
         s.key(reprisekit::textedit::keysym::RETURN, true);
         assert!(s.asked.is_empty(), "a refused Ctrl+V asks for no clipboard");
         let pasted = Event::Pasted("secret".into());
-        assert!(s.app.holds_back(RUNAS, &pasted), "nor takes a paste");
+        assert!(
+            s.app.holds_back(s.app.runas(), &pasted),
+            "nor takes a paste"
+        );
         let primary = Event::PastedPrimary("secret".into());
-        assert!(s.app.holds_back(RUNAS, &primary), "nor a primary paste");
+        assert!(
+            s.app.holds_back(s.app.runas(), &primary),
+            "nor a primary paste"
+        );
         let field = |s: &Seat| {
             (s.app.active.as_ref().unwrap().dialog.form)
                 .edit_text("password")
@@ -1658,6 +1713,81 @@ mod tests {
             s.app.active.as_ref().unwrap().dialog.busy(),
             "the next Enter submits"
         );
+    }
+
+    #[test]
+    fn each_request_gets_a_window_of_its_own_that_names_its_asker() {
+        let mut app = PolkitApp::default();
+        let (mut a, _a) = request("a");
+        a.unlocker = Some(41);
+        let (b, _b) = request("b");
+        app.handle(Msg::Begin(a));
+        app.handle(Msg::Begin(b));
+        open(&mut app);
+        let first = app.children()[0].id;
+        assert_eq!(app.asked_by(first), Some(41));
+        app.finish(Outcome::Cancelled);
+        open(&mut app);
+        let second = app.children()[0].id;
+        assert_ne!(first, second);
+        assert_eq!((app.asked_by(first), app.asked_by(second)), (None, None));
+    }
+
+    #[test]
+    fn an_unlocks_request_opens_before_a_box_nobody_is_answering() {
+        let cookie = |app: &PolkitApp| app.active.as_ref().map(|a| a.request.cookie.clone());
+        let unlock = || {
+            let (mut r, rx) = request("unlock");
+            r.unlocker = Some(41);
+            (r, rx)
+        };
+        let mut app = PolkitApp::default();
+        let (a, a_rx) = request("a");
+        let (b, _b) = request("b");
+        app.handle(Msg::Begin(a));
+        app.handle(Msg::Begin(b));
+        open(&mut app);
+        let waiting = app.runas();
+        let (r, _r) = unlock();
+        app.handle(Msg::Begin(r));
+        open(&mut app);
+        assert_eq!(cookie(&app).as_deref(), Some("unlock"));
+        assert_ne!(app.runas(), waiting, "in a window of its own");
+        assert!(a_rx.is_empty(), "the other request goes on");
+        app.finish(Outcome::Success);
+        open(&mut app);
+        assert_eq!(cookie(&app).as_deref(), Some("a"), "ahead of the later one");
+
+        type Touch = fn(&mut PolkitApp);
+        let touches: [(&str, Touch); 3] = [
+            ("the keyboard", |app| {
+                app.event(app.runas(), Event::Focus(true), &mut test_ctx());
+            }),
+            ("an attempt", |app| {
+                app.report(Report::Done(Verdict::Failed));
+            }),
+            ("typed text", |app| {
+                let d = &mut app.active.as_mut().unwrap().dialog;
+                d.form.focus_id("password");
+                d.form.ask_paste();
+                let ev = d.form.paste("half".into());
+                d.event(ev);
+            }),
+        ];
+        for (what, touch) in touches {
+            let mut app = PolkitApp::default();
+            let (a, _a) = request("a");
+            app.handle(Msg::Begin(a));
+            open(&mut app);
+            touch(&mut app);
+            let (r, _r) = unlock();
+            app.handle(Msg::Begin(r));
+            open(&mut app);
+            assert_eq!(cookie(&app).as_deref(), Some("a"), "{what} keeps it");
+            app.finish(Outcome::Cancelled);
+            open(&mut app);
+            assert_eq!(cookie(&app).as_deref(), Some("unlock"), "{what}");
+        }
     }
 
     #[test]
