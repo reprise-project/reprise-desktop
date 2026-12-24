@@ -8,7 +8,6 @@
 use std::time::Instant;
 
 use reprisekit::controls::form::{Arm, Form};
-use smithay::desktop::{PopupKind, PopupManager};
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
@@ -398,14 +397,9 @@ impl State {
         self.flush_motion();
         crate::wake::rearming(self, |state| {
             // Every menu grab closes, so none a drag holds takes the keyboard at its end; the
-            // window's xdg popups (not an IME's) close too, as the lock ends a grab, not the menu.
-            let menus: Vec<_> = (PopupManager::popups_for_surface(&surface))
-                .filter_map(|(p, _)| matches!(p, PopupKind::Xdg(_)).then_some(p))
-                .collect();
+            // window's popups close too, as the lock ends a grab, not the menu.
             crate::popupgrab::dismiss(state);
-            for menu in &menus {
-                let _ = PopupManager::dismiss_popup(&surface, menu);
-            }
+            crate::popupgrab::close_on(&surface, |_| true);
             // The enter below counts afresh against other programs' menus, as after a withhold.
             state.keyboard_turn.forget_window();
             for to in [Some(surface.clone()), None, Some(surface)] {

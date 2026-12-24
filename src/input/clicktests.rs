@@ -607,3 +607,66 @@ fn a_window_under_its_modal_dialog_gets_the_dialog_in_place_of_its_menu() {
     assert_eq!(window_menu(&h), None);
     assert_eq!(h.state.focused, Some(dialog.id));
 }
+
+#[test]
+fn a_press_no_program_hears_closes_the_focused_windows_lists_without_a_grab() {
+    use reprisekit::classic::frame::FrameHit;
+    const KEY_LEFTMETA: u32 = 125;
+    let (mut h, mut c, t) = one_window();
+    let window = c.side.shells[t.shell].surface.clone();
+    let tooltip = h.map_popup_ungrabbed(&mut c, t, (30, 10));
+    c.take_no_input(&tooltip);
+    let list = h.map_popup_ungrabbed(&mut c, t, (100, 80));
+    h.click_into(&mut c, t);
+    assert!(
+        c.side.popups_done.is_empty(),
+        "the program hears a press on itself"
+    );
+    c.hide_popup(&list);
+
+    let frame = |want: fn(&FrameHit) -> bool| {
+        find(
+            &h,
+            hit(move |x| matches!(x, Hit::Frame { hit, .. } if want(hit))),
+        )
+    };
+    let title = frame(|f| *f == FrameHit::Title);
+    let border = frame(|f| matches!(f, FrameHit::Resize(_)));
+    let bar = find(&h, bar(|b| *b == TaskbarHit::Nothing));
+    let w = h.state.win(t.id).expect("the window");
+    let r = w.geom.client;
+    let inside = (
+        f64::from(w.x + r.x + r.width / 2),
+        f64::from(w.y + r.y + r.height / 2),
+    );
+    let presses = [
+        ("the title bar", title, false),
+        ("the border", border, false),
+        ("the taskbar", bar, false),
+        ("a Super+drag", inside, true),
+    ];
+    for (what, (x, y), logo) in presses {
+        let list = h.map_popup_ungrabbed(&mut c, t, (100, 80));
+        c.side.popups_done.clear();
+        c.side.buttons.clear();
+        h.pointer_to(x, y);
+        if logo {
+            h.key(KEY_LEFTMETA, true);
+        }
+        h.button(LEFT, true);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.popups_done,
+            std::slice::from_ref(&list.popup),
+            "{what}"
+        );
+        assert_eq!(c.side.buttons, [], "{what}");
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window), "{what}");
+        h.button(LEFT, false);
+        if logo {
+            h.key(KEY_LEFTMETA, false);
+        }
+        c.hide_popup(&list);
+        h.roundtrip(&mut c);
+    }
+}

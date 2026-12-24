@@ -68,6 +68,11 @@ pub trait Hosted {
     fn host(&mut self);
     /// Closes it without a pick: the compositor dismissed the popups.
     fn dismiss(&mut self);
+    /// Whether it opens under a field being typed into: its popup leaves the keyboard, and the
+    /// input method at work with it, on the window, whose model closes it as the keyboard goes.
+    fn under_typing(&self) -> bool {
+        false
+    }
     /// When a hovered submenu row opens or closes ([`PopupMenu::due`]).
     fn due(&self) -> Option<Instant> {
         None
@@ -108,6 +113,9 @@ impl<T: Hosted + ?Sized> Hosted for &mut T {
     }
     fn dismiss(&mut self) {
         (**self).dismiss();
+    }
+    fn under_typing(&self) -> bool {
+        (**self).under_typing()
     }
     fn due(&self) -> Option<Instant> {
         (**self).due()

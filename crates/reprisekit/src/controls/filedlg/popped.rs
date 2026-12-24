@@ -255,6 +255,10 @@ impl Hosted for Popped<'_> {
         }
     }
 
+    fn under_typing(&self) -> bool {
+        matches!(self.open(), Some(Open::Complete))
+    }
+
     fn dismiss(&mut self) {
         self.dlg.context = None;
         self.dlg.complete.close();

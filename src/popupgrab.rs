@@ -6,7 +6,7 @@
 
 use smithay::{
     backend::input::{ButtonState, InputTime},
-    desktop::{PopupGrab, PopupPointerGrab, PopupUngrabStrategy},
+    desktop::{PopupGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy},
     input::{
         SeatHandler,
         pointer::{
@@ -18,6 +18,7 @@ use smithay::{
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
+    wayland::compositor::{SurfaceAttributes, with_states},
 };
 
 use crate::compositor::State;
@@ -126,6 +127,35 @@ pub fn dismiss(state: &mut State) -> bool {
     // Unsetting the pointer grab ends the keyboard grab with it.
     pointer.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
     true
+}
+
+/// Tells the client to close the xdg popups on `root` that `which` takes; an input method's stay.
+pub fn close_on(root: &WlSurface, which: impl Fn(&WlSurface) -> bool) {
+    let popups: Vec<_> = PopupManager::popups_for_surface(root)
+        .filter_map(|(p, _)| (matches!(p, PopupKind::Xdg(_)) && which(p.wl_surface())).then_some(p))
+        .collect();
+    for popup in &popups {
+        let _ = PopupManager::dismiss_popup(root, popup);
+    }
+}
+
+/// A press no client hears closes the focused window's popups that hold no grab, as its program
+/// cannot tell. One that takes no input, a tooltip, stays; a grab closes its own popups.
+pub fn press_unheard(state: &State) {
+    if open(state) {
+        return;
+    }
+    if let Some(w) = state.focused.and_then(|w| state.win(w)) {
+        close_on(w.wl_surface(), takes_input);
+    }
+}
+
+fn takes_input(surface: &WlSurface) -> bool {
+    with_states(surface, |s| {
+        let mut attributes = s.cached_state.get::<SurfaceAttributes>();
+        let region = &attributes.current().input_region;
+        region.as_ref().is_none_or(|r| !r.rects.is_empty())
+    })
 }
 
 /// A client destroyed popup `gone`: the keyboard moves now, not on the next key, to the popup

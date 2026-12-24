@@ -359,4 +359,8 @@ impl<T: Drops> Hosted for Popped<'_, T> {
     fn dismiss(&mut self) {
         self.owner.close();
     }
+
+    fn under_typing(&self) -> bool {
+        true
+    }
 }

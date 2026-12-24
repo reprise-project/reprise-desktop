@@ -1555,10 +1555,15 @@ impl FileDlg {
             .collect()
     }
 
-    /// The host's window took (`true`) or lost the keyboard: [`FileDlg::hold_list_keys`] greys
-    /// the list's selection while it has not.
-    pub fn set_keyboard(&mut self, has: bool) {
+    /// The host's window took (`true`) or lost the keyboard; `true` when that closed File name's
+    /// completion. [`FileDlg::hold_list_keys`] reads it too.
+    pub fn set_keyboard(&mut self, has: bool) -> bool {
         self.keyboard = has;
+        let shown = self.complete.is_open();
+        if !has {
+            self.complete.close();
+        }
+        shown && !has
     }
 
     /// While the file list holds the dialog's keyboard it is on an entry (the first, left

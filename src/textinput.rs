@@ -2142,6 +2142,37 @@ mod harness_tests {
     }
 
     #[test]
+    fn a_popup_without_a_grab_leaves_the_field_under_it_the_input_method() {
+        let (mut h, mut c, t) = focused_client();
+        let mut m = input_method(&mut h, false);
+        let ti = c.text_input();
+        h.roundtrip(&mut c);
+        c.side.text_inputs[ti].enable();
+        c.side.text_inputs[ti].commit();
+        h.roundtrip(&mut c);
+        m.grab_keyboard(0);
+        h.roundtrip(&mut m);
+        assert!(m.side.ims[0].active());
+        let toplevel = c.side.keyboard_focus.clone();
+        m.side.ims[0].events.clear();
+        h.map_popup_ungrabbed(&mut c, t, (100, 80));
+        let w = h.state.win(t.id).unwrap();
+        let (x, y) = (w.x + w.geom.client.x, w.y + w.geom.client.y);
+        h.click(f64::from(x + 20), f64::from(y + 20));
+        h.roundtrip(&mut c);
+        tap(&mut h, KEY_A);
+        h.roundtrip(&mut m);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.keyboard_focus, toplevel,
+            "a click on it moves no keys"
+        );
+        assert!(c.side.text_input_entered[ti]);
+        assert_eq!(m.side.ims[0].events, [], "nothing ends the composing");
+        assert_eq!(m.side.ims[0].grab_keys, [(KEY_A, true), (KEY_A, false)]);
+    }
+
+    #[test]
     fn the_input_methods_grab_hears_each_modifier_state_once() {
         let (mut h, _c, _) = focused_client();
         let mut m = input_method(&mut h, true);
