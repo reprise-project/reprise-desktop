@@ -388,7 +388,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     if host.app.hidden() {
         host.icons_deferred = true;
     } else {
-        host.watch_icons();
+        host.serve_windows();
     }
     // The outputs' scales must be known before the program loads an icon or opens a window.
     if let Err(e) = event_queue.roundtrip(&mut host) {
@@ -467,7 +467,6 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             }
         })
         .expect("portal source");
-    reprisebus::filetransfer::connect();
     reprisebus::appearance::watch(move |key, value| {
         let _ = look_tx.send((key.to_string(), value));
     });
@@ -496,7 +495,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 host.fonts_landed();
                 host.settle_pastes();
                 if host.icons_deferred && !host.slots.is_empty() {
-                    host.watch_icons();
+                    host.serve_windows();
                 }
                 let ready: Vec<WinId> = host
                     .slots
@@ -535,6 +534,15 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 std::process::exit(1);
             }
         }
+    }
+}
+
+impl Host {
+    /// What only a window needs: a program hidden in the tray would start the document portal for
+    /// its drags at log on.
+    fn serve_windows(&mut self) {
+        self.watch_icons();
+        reprisebus::filetransfer::connect();
     }
 }
 
