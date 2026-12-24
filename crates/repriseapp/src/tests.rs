@@ -8,7 +8,7 @@ use crate::draw::{
     buffer_damage, changed_rects, copy_pixels, copy_rects, differs_in, frame_damage, last_frame,
     next_buffer, ring, stale_copy, surface_damage,
 };
-use crate::reply::{TEST_BY_REPRISE, spawn_reported, spawn_then, start_through};
+use crate::reply::{TEST_BY_REPRISE, opening_app, spawn_reported, spawn_then, start_through};
 use crate::runloop::{tool_frame, turn};
 use crate::sizing::{
     Fit, MAX_SIDE, configured_size, draw_scale, held_size, opening_size, rebounded, regrown,
@@ -307,6 +307,14 @@ fn a_start_with_no_folder_that_cannot_run_reports_why() {
     );
     let (_, text) = rx.recv_timeout(Duration::from_secs(10)).expect("a report");
     assert!(text.starts_with("Cannot run reprise-program"), "{text}");
+}
+
+#[test]
+fn an_opening_with_no_program_of_its_own_runs_as_explorer() {
+    let mut open = reprisefs::props::shown_in_folder("/home/u/a.pdf".as_ref());
+    assert_eq!(opening_app(&open).as_str(), "reprise-explorer");
+    open.app = Some("viewer.desktop".parse().unwrap());
+    assert_eq!(opening_app(&open).as_str(), "viewer");
 }
 
 #[test]

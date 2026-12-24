@@ -80,10 +80,16 @@ pub(crate) fn start_through(
     by_reprise(&start).unwrap_or_else(|| own(argv, dir, scope, handoff))
 }
 
+/// The app whose scope `open` runs in. Explorer, the program of an opening that names none, would
+/// otherwise end with a service that started it.
+pub(crate) fn opening_app(open: &reprisefs::props::Opening) -> AppId {
+    const EXPLORER: AppId = AppId::from_static("reprise-explorer");
+    open.app.as_ref().map_or(EXPLORER, |a| a.app_id())
+}
+
 /// A failure is only logged.
 pub fn spawn_opening(open: &reprisefs::props::Opening, handoff: &Handoff) {
-    let argv =
-        reprisefs::scope::in_scope(&open.argv, open.app.as_ref().map(|a| a.app_id()).as_ref());
+    let argv = reprisefs::scope::in_scope(&open.argv, Some(&opening_app(open)));
     if let Err(e) = spawn_handed(&argv, open.dir.as_deref(), None, handoff) {
         log::warn!("could not start {argv:?}: {e}");
     }

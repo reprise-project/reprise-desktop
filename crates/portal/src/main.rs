@@ -36,6 +36,7 @@ mod permit;
 mod picker;
 mod remotedesktop;
 mod remotenotice;
+mod savedpdf;
 mod screenshot;
 mod shares;
 #[cfg(test)]
@@ -2211,6 +2212,13 @@ async fn serve(
         .serve_at(PATH, forget)
         .serve_at(
             PATH,
+            savedpdf::SavedPdf {
+                host_only: Default::default(),
+                follow: savedpdf::follow,
+            },
+        )
+        .serve_at(
+            PATH,
             clipboard::Clipboard {
                 sessions: sessions.clone(),
                 frontend: frontend(),
@@ -2320,27 +2328,6 @@ async fn serve(
 /// and passes its spans to `log` under `tracing::span`.
 const DEFAULT_FILTER: &str = "info,zbus=warn,tracing::span=warn";
 
-/// `--saved-pdf`: the balloon for a file Save as PDF wrote, named on stdin as TOML
-/// (`repriseapp::print::Saved`), with its buttons run until it closes.
-fn follow_saved_pdf() {
-    use std::io::Read;
-    use std::os::unix::ffi::OsStringExt;
-    let mut text = String::new();
-    if let Err(e) = std::io::stdin().read_to_string(&mut text) {
-        log::error!("--saved-pdf: reading the input: {e}");
-        std::process::exit(1);
-    }
-    let saved: repriseapp::print::Saved = match toml::from_str(&text) {
-        Ok(s) => s,
-        Err(e) => {
-            log::error!("--saved-pdf: input: {e}");
-            std::process::exit(1);
-        }
-    };
-    let path = std::path::PathBuf::from(std::ffi::OsString::from_vec(saved.path));
-    repriseapp::print::follow_saved(&saved.app, &saved.name, &path);
-}
-
 fn main() {
     reprisebus::journal::init_logger(DEFAULT_FILTER);
     // A panic in a handler can leave a process that holds the bus name and answers nothing;
@@ -2369,7 +2356,7 @@ fn main() {
         return;
     }
     if std::env::args().any(|a| a == "--saved-pdf") {
-        follow_saved_pdf();
+        savedpdf::run();
         return;
     }
     if std::env::args().any(|a| a == "--appchoose") {

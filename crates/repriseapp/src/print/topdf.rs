@@ -1,7 +1,7 @@
 //! Save as PDF, the Print dialog's target with no printer: the file dialog child (`reprise-portal
 //! --file`) asks where, the pages are drawn into that file as a job's are, and a balloon names it
-//! with Open and Show in Folder. The balloon is followed by `reprise-portal --saved-pdf`, so its
-//! buttons outlive the program that printed.
+//! with Open and Show in Folder. `reprise-portal --saved-pdf` takes the balloon and hands it to the
+//! portal, so its buttons outlive the program that printed.
 
 use super::doc::{Laid, Missed};
 use super::spool;
@@ -142,7 +142,7 @@ pub struct Saved {
 }
 
 /// Starts `reprise-portal --saved-pdf` for document `name` saved at `path` as program `app`, and
-/// returns: the helper shows the balloon and runs its buttons until it closes.
+/// returns: the helper has the portal show the balloon and run its buttons, or does so itself.
 pub fn announce(app: &str, name: &str, path: &Path) {
     let saved = Saved {
         app: app.into(),
