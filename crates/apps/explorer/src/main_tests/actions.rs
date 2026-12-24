@@ -6,7 +6,7 @@ fn find_search(
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Option<Vec<PathBuf>> {
     let mut find = std::process::Command::new("find");
-    find.arg(&q.root);
+    find.arg(&q.root).arg("-print0");
     Some(reprisefs::search::collect(find, q, cancel))
 }
 
