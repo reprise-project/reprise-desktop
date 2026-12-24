@@ -77,18 +77,36 @@ fn the_caches_keep_the_files_nothing_makes_again() {
         "reprise/zip-undo/0123/will.txt",
         "reprise/archives/a1B2c3/report.odt",
         "obexd/photo.jpg",
+        "rclone/vfs/remote/a",
+        "rclone/vfsMeta/remote/a",
+        "rclone/bisync/one..two.path1.lst",
+        "JetBrains/Idea/LocalHistory/x",
+        "Google/AndroidStudio/LocalHistory/x",
+        "ibus/libpinyin/user_bigram.db",
+        "ibus/libbopomofo/user_bigram.db",
+        "evolution/addressbook/1/cache.db",
+        "evolution/calendar/1/cache.db",
+        "evolution/mail/1/folders/INBOX/new/1-1",
+        "evolution/memos/1/cache.db",
+        "evolution/tasks/1/cache.db",
     ];
-    let made_again = ["reprise/fonts/index", "reprise/wallpapers/w.png"];
+    let made_again = [
+        "reprise/fonts/index",
+        "JetBrains/Idea/index/x",
+        "JetBrains/Toolbox/LocalHistory.log",
+        "JetBrains/loose",
+    ];
     for f in kept.iter().chain(&made_again) {
         let f = cache.join(f);
         fs::create_dir_all(f.parent().unwrap()).unwrap();
         fs::write(f, vec![1u8; 64 * 1024]).unwrap();
     }
     let p = places(&cache);
-    let size = p.count(Part::Caches).size;
+    let found = p.count(Part::Caches);
     assert!(
-        (128 * 1024..192 * 1024).contains(&size),
-        "only the font index and the drawn wallpaper count: {size}"
+        (256 * 1024..320 * 1024).contains(&found.size),
+        "only the four files made again count: {}",
+        found.size
     );
     p.empty(Part::Caches).unwrap();
     for f in kept {
@@ -98,6 +116,27 @@ fn the_caches_keep_the_files_nothing_makes_again() {
         assert!(!cache.join(f).exists(), "{f} goes");
     }
     assert_eq!(p.count(Part::Caches).size, 0);
+    assert_eq!(p.left(Part::Caches, &found), 0);
+}
+
+#[test]
+fn a_program_folder_that_cannot_be_listed_stays_whole() {
+    // SAFETY: getuid cannot fail.
+    if unsafe { libc::getuid() } == 0 {
+        eprintln!("skipped: root lists every folder");
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let cache = t.path().join("cache");
+    let shut = cache.join("JetBrains");
+    fs::create_dir_all(shut.join("Idea/LocalHistory")).unwrap();
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o300)).unwrap();
+    let kept = caches_kept(&cache);
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(kept.contains(&"JetBrains".into()), "{kept:?}");
+    let kept = caches_kept(&cache);
+    assert!(kept.contains(&"JetBrains/Idea/LocalHistory".into()));
+    assert!(!kept.contains(&"JetBrains".into()));
 }
 
 #[test]

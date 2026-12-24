@@ -165,13 +165,61 @@ const THUMBNAILS: &CStr = c"thumbnails";
 /// What Program caches leaves in the cache folder, neither counted nor removed: the thumbnails, a
 /// part of their own, and the files nothing makes again. Those are the copies Undo puts back into
 /// zips ([`crate::undo::SharedUndo::kept_dir`]), files opened or copied out of archives
-/// ([`crate::archive::scratch`]), and files received over Bluetooth and not saved yet.
-const CACHES_KEEP: [&str; 4] = [
+/// ([`crate::archive::scratch`]), files received over Bluetooth and not saved yet, what rclone has
+/// not uploaded yet, the state of its two-way syncs, the Local History of JetBrains programs and
+/// Android Studio, the words IBus's Pinyin and Bopomofo learned, and Evolution's mail, contacts
+/// and calendars, which hold changes made offline. A `*` is any one name; [`caches_kept`] resolves it.
+const CACHES_KEEP: [&str; 16] = [
     "thumbnails",
     "obexd",
     "reprise/zip-undo",
     "reprise/archives",
+    "rclone/vfs",
+    "rclone/vfsMeta",
+    "rclone/bisync",
+    "JetBrains/*/LocalHistory",
+    "Google/*/LocalHistory",
+    "ibus/libpinyin",
+    "ibus/libbopomofo",
+    "evolution/addressbook",
+    "evolution/calendar",
+    "evolution/mail",
+    "evolution/memos",
+    "evolution/tasks",
 ];
+
+/// [`CACHES_KEEP`] in the cache folder `cache`, relative to it, each `*` as the names whose path is
+/// there now. What cannot be read is taken as there, and a folder that cannot be listed is kept
+/// whole.
+fn caches_kept(cache: &Path) -> Vec<PathBuf> {
+    let gone = |e: &io::Error| {
+        matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        )
+    };
+    let mut kept = Vec::new();
+    for path in CACHES_KEEP {
+        let Some((above, below)) = path.split_once("/*/") else {
+            kept.push(path.into());
+            continue;
+        };
+        let names: io::Result<Vec<_>> = std::fs::read_dir(cache.join(above))
+            .and_then(|dir| dir.map(|e| Ok(e?.file_name())).collect());
+        match names {
+            Ok(names) => kept.extend(
+                (names.iter())
+                    .map(|name| Path::new(above).join(name).join(below))
+                    .filter(
+                        |path| !matches!(cache.join(path).symlink_metadata(), Err(e) if gone(&e)),
+                    ),
+            ),
+            Err(e) if gone(&e) => {}
+            Err(_) => kept.push(above.into()),
+        }
+    }
+    kept
+}
 
 const PKEXEC: &str = "/usr/bin/pkexec";
 /// pkexec's exit status when its prompt was dismissed, and when it was not authorized or could not
@@ -477,8 +525,9 @@ impl Places {
             Part::Caches => {
                 let (fd, path) = self.cache()?;
                 let names: HashSet<&OsStr> = confirmed.names().collect();
-                let keep = CACHES_KEEP.map(Path::new);
-                empty_folder(fd.as_fd(), &path, &keep, &|name| names.contains(name))
+                empty_folder(fd.as_fd(), &path, &caches_kept(&path), &|name| {
+                    names.contains(name)
+                })
             }
             Part::Coredumps => Err(io::ErrorKind::PermissionDenied.into()),
             Part::Flatpak => match &self.flatpak {
@@ -532,8 +581,7 @@ impl Places {
         let Ok((_, path)) = self.cache() else {
             return 0;
         };
-        let keep = CACHES_KEEP.map(Path::new);
-        (entry_sizes(&path, &keep, &stop).iter())
+        (entry_sizes(&path, &caches_kept(&path), &stop).iter())
             .filter(|(name, _)| names.contains(name.as_os_str()))
             .map(|(_, size)| size)
             .sum()
@@ -595,10 +643,10 @@ impl Places {
         match opened {
             Ok((_, path)) => {
                 let keep = match thumbnails {
-                    true => &[][..],
-                    false => &CACHES_KEEP.map(Path::new),
+                    true => Vec::new(),
+                    false => caches_kept(&path),
                 };
-                let entries = entry_sizes(&path, keep, stop);
+                let entries = entry_sizes(&path, &keep, stop);
                 Found {
                     size: entries.iter().map(|(_, size)| size).sum(),
                     folder: Some(path),
@@ -646,7 +694,7 @@ fn own_folder(uid: u32, at: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
 /// The bytes on disk each entry of folder `root` takes, what [`empty_folder`] leaves for `keep`
 /// left out, a file with several links counted once. Links are not followed and drives mounted
 /// inside are not counted. Stops with what it has once `stop` is set.
-fn entry_sizes(root: &Path, keep: &[&Path], stop: &AtomicBool) -> Vec<(OsString, u64)> {
+fn entry_sizes(root: &Path, keep: &[PathBuf], stop: &AtomicBool) -> Vec<(OsString, u64)> {
     let keep: Vec<PathBuf> = keep.iter().map(|k| root.join(k)).collect();
     let mut sizes: Vec<(OsString, u64)> = Vec::new();
     let Ok(top) = std::fs::symlink_metadata(root) else {
@@ -701,7 +749,7 @@ fn entry_sizes(root: &Path, keep: &[&Path], stop: &AtomicBool) -> Vec<(OsString,
 fn empty_folder(
     dir: BorrowedFd,
     path: &Path,
-    keep: &[&Path],
+    keep: &[PathBuf],
     takes: &dyn Fn(&OsStr) -> bool,
 ) -> io::Result<()> {
     let mut first = None;
@@ -711,8 +759,8 @@ fn empty_folder(
             continue;
         }
         let at = path.join(entry);
-        let below: Vec<&Path> = (keep.iter())
-            .filter_map(|k| k.strip_prefix(entry).ok())
+        let below: Vec<PathBuf> = (keep.iter())
+            .filter_map(|k| Some(k.strip_prefix(entry).ok()?.to_path_buf()))
             .collect();
         if below.iter().any(|k| k.as_os_str().is_empty()) {
             continue;
