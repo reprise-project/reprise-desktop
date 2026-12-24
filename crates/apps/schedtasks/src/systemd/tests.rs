@@ -34,6 +34,9 @@ struct Spec {
     conditions: Vec<(String, bool, bool, String, i32)>,
     /// The id of the unit's queued job, 0 for none.
     job: u32,
+    wanted_by: &'static [&'static str],
+    /// What `GetUnitFileState` says, once a disable is through too.
+    global: &'static str,
 }
 
 fn object(name: &str) -> String {
@@ -152,7 +155,22 @@ impl Manager {
         runtime: bool,
     ) -> Vec<(String, String, String)> {
         self.note(format!("DisableUnitFiles {} {runtime}", files.join(",")));
+        for (name, spec) in &self.units {
+            let link = std::fs::read_link(&spec.fragment).is_ok();
+            if link && files.iter().any(|f| f == name) {
+                std::fs::remove_file(&spec.fragment).unwrap();
+            }
+        }
         Vec::new()
+    }
+
+    fn get_unit_file_state(&self, name: String) -> fdo::Result<String> {
+        let unit = self.units.iter().find(|(n, _)| *n == name);
+        match unit.map(|(_, spec)| spec.global) {
+            Some("") => Ok("disabled".into()),
+            Some(state) => Ok(state.into()),
+            None => Err(fdo::Error::FileNotFound("Unit file does not exist.".into())),
+        }
     }
 
     fn reload(&self) {
@@ -199,6 +217,10 @@ impl Unit {
     #[zbus(property)]
     fn conditions(&self) -> Vec<(String, bool, bool, String, i32)> {
         self.0.conditions.clone()
+    }
+    #[zbus(property)]
+    fn wanted_by(&self) -> Vec<String> {
+        self.0.wanted_by.iter().map(|w| w.to_string()).collect()
     }
     #[zbus(property)]
     fn fragment_path(&self) -> String {
@@ -519,55 +541,46 @@ fn a_stamp_is_no_run_of_a_task_new_task_made() {
     });
 }
 
-fn turn(timer: &str, file_state: &str, on: bool) -> Cmd {
-    Cmd::Turn {
-        timer: timer.into(),
-        file_state: file_state.into(),
-        on,
-    }
-}
-
 #[test]
 fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
     let Some(bus) = testbus::bus_with_no_services() else {
         return;
     };
     zbus::block_on(async move {
-        let (_fake, conn, calls) = manager(&bus).await;
-        act(&conn, &turn("off.timer", "disabled", true))
-            .await
-            .unwrap();
+        let runtime = Spec {
+            load: "loaded",
+            ..Spec::default()
+        };
+        let (_fake, conn, calls) = manager_with(&bus, vec![("run.timer", runtime)]).await;
+        let taken = || std::mem::take(&mut *lock(&calls));
+        for file_state in ["disabled", "linked"] {
+            enable(&conn, None, "off.timer", file_state).await.unwrap();
+            assert_eq!(
+                taken(),
+                [
+                    "EnableUnitFiles off.timer false false",
+                    "Reload",
+                    "StartUnit off.timer replace"
+                ],
+                "{file_state}"
+            );
+        }
+        let returns = disable(&conn, None, "backup.timer", "enabled").await;
+        assert!(!returns.unwrap(), "off until it is enabled");
         assert_eq!(
-            std::mem::take(&mut *lock(&calls)),
-            [
-                "EnableUnitFiles off.timer false false",
-                "Reload",
-                "StartUnit off.timer replace"
-            ]
-        );
-        act(&conn, &turn("backup.timer", "enabled", false))
-            .await
-            .unwrap();
-        assert_eq!(
-            std::mem::take(&mut *lock(&calls)),
+            taken(),
             [
                 "DisableUnitFiles backup.timer false",
                 "Reload",
                 "StopUnit backup.timer replace"
             ]
         );
-        act(&conn, &turn("run.timer", "enabled-runtime", false))
-            .await
-            .unwrap();
+        let returns = disable(&conn, None, "run.timer", "enabled-runtime").await;
+        assert!(!returns.unwrap());
+        assert_eq!(taken()[0], "DisableUnitFiles run.timer true");
+        (enable(&conn, None, "reprise-task-a.timer", "disabled").await).unwrap();
         assert_eq!(
-            std::mem::take(&mut *lock(&calls))[0],
-            "DisableUnitFiles run.timer true"
-        );
-        act(&conn, &turn("reprise-task-a.timer", "disabled", true))
-            .await
-            .unwrap();
-        assert_eq!(
-            std::mem::take(&mut *lock(&calls))[2..],
+            taken()[2..],
             [
                 "CleanUnit reprise-task-a.timer state",
                 "StartUnit reprise-task-a.timer replace"
@@ -584,12 +597,9 @@ fn a_static_or_transient_timer_is_only_started_or_stopped() {
     };
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
-        act(&conn, &turn("tmp.timer", "static", true))
-            .await
-            .unwrap();
-        act(&conn, &turn("run-u5.timer", "transient", false))
-            .await
-            .unwrap();
+        enable(&conn, None, "tmp.timer", "static").await.unwrap();
+        let returns = disable(&conn, None, "run-u5.timer", "transient").await;
+        assert!(!returns.unwrap());
         assert_eq!(
             *lock(&calls),
             [
@@ -597,6 +607,80 @@ fn a_static_or_transient_timer_is_only_started_or_stopped() {
                 "StopUnit run-u5.timer replace"
             ]
         );
+    });
+}
+
+#[test]
+fn disable_stops_a_timer_that_every_user_has_and_says_it_returns() {
+    let Some(bus) = testbus::bus_with_no_services() else {
+        return;
+    };
+    zbus::block_on(async move {
+        let loaded = Spec {
+            load: "loaded",
+            ..Spec::default()
+        };
+        let global = Spec {
+            global: "enabled",
+            ..loaded.clone()
+        };
+        let package = Spec {
+            wanted_by: &["timers.target"],
+            ..loaded.clone()
+        };
+        let units = vec![
+            ("global.timer", global),
+            ("package.timer", package),
+            ("lone.timer", loaded),
+        ];
+        let (_fake, conn, calls) = manager_with(&bus, units).await;
+        for (timer, file_state, returns) in [
+            ("global.timer", "enabled", true),
+            ("package.timer", "static", true),
+            ("lone.timer", "static", false),
+        ] {
+            let done = disable(&conn, None, timer, file_state).await;
+            assert_eq!(done.map_err(|e| told(&e)), Ok(returns), "{timer}");
+            let stopped = lock(&calls).pop();
+            assert_eq!(stopped, Some(format!("StopUnit {timer} replace")));
+        }
+    });
+}
+
+#[test]
+fn disable_keeps_a_timers_file_that_is_a_link_and_drops_a_second_name() {
+    let Some(bus) = testbus::bus_with_no_services() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, dotfiles) = (tmp.path().join("units"), tmp.path().join("dotfiles"));
+    for d in [&dir, &dotfiles] {
+        std::fs::create_dir(d).unwrap();
+        std::fs::write(d.join("backup-nightly.timer"), "").unwrap();
+    }
+    let link = |name: &str, to: &str| {
+        let file = dir.join(name);
+        std::os::unix::fs::symlink(to, &file).unwrap();
+        Spec {
+            load: "loaded",
+            fragment: file.to_string_lossy().into_owned(),
+            ..Spec::default()
+        }
+    };
+    let target = "../dotfiles/backup-nightly.timer";
+    let units = vec![
+        ("nightly.timer", link("nightly.timer", target)),
+        ("second.timer", link("second.timer", "backup-nightly.timer")),
+    ];
+    zbus::block_on(async move {
+        let (_fake, conn, _calls) = manager_with(&bus, units).await;
+        let folders = own(&dir);
+        for (timer, left) in [("nightly.timer", Some(target)), ("second.timer", None)] {
+            let done = disable(&conn, Some(&folders), timer, "enabled").await;
+            assert_eq!(done.map_err(|e| told(&e)), Ok(false), "{timer}");
+            let link = std::fs::read_link(dir.join(timer)).ok();
+            assert_eq!(link.as_deref(), left.map(Path::new), "{timer}");
+        }
     });
 }
 
@@ -1188,6 +1272,14 @@ impl HeldManager {
     async fn start_unit(&self, _name: String, _mode: String) -> fdo::Result<OwnedObjectPath> {
         self.called("StartUnit").await
     }
+    async fn enable_unit_files(
+        &self,
+        _files: Vec<String>,
+        _runtime: bool,
+        _force: bool,
+    ) -> fdo::Result<bool> {
+        self.called("EnableUnitFiles").await.map(|_| true)
+    }
     async fn clean_unit(&self, _name: String, mask: Vec<String>) -> fdo::Result<()> {
         assert_eq!(mask, ["state"]);
         self.called("CleanUnit").await.map(drop)
@@ -1370,6 +1462,32 @@ fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
             assert_eq!(units::read(&trial.dir, TIMER_NAME), Some(trial.edited(to)));
             trial.check(to, &format!("{was:?} to {to:?}"));
         }
+    });
+}
+
+#[test]
+fn enable_on_a_log_on_task_waits_for_the_next_log_on() {
+    let Some(bus) = testbus::bus_with_no_services() else {
+        return;
+    };
+    zbus::block_on(async move {
+        let at_log_on = (units::Schedule::AtLogOn, false);
+        // Turned off with Disable, or only stopped from outside.
+        for file_state in ["disabled", "enabled"] {
+            let trial = Trial::new(&bus, at_log_on, Break::None).await;
+            lock(&trial.held).active = false;
+            let folders = own(&trial.dir);
+            (enable(&trial.conn, Some(&folders), TIMER_NAME, file_state).await).unwrap();
+            let asked = lock(&trial.held).calls[0] == "EnableUnitFiles";
+            assert_eq!(asked, file_state == "disabled");
+            trial.check(at_log_on, file_state);
+        }
+        let trial = Trial::new(&bus, at_log_on, Break::Refuses(1)).await;
+        let folders = own(&trial.dir);
+        let refused = enable(&trial.conn, Some(&folders), TIMER_NAME, "disabled").await;
+        assert_eq!(refused.map_err(|e| told(&e)), Err("Access denied".into()));
+        let runtime = folders.runtime().unwrap();
+        assert!(units::held(runtime).is_empty(), "nothing starts it later");
     });
 }
 

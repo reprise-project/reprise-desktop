@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use repriseapp::Poster;
 use reprisebus::mutex::lock;
 use reprisebus::{Props, Signal, prop};
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -76,6 +76,8 @@ pub enum Update {
     Output(Source, Result<String, String>),
     /// New Task made this timer.
     Created(String),
+    /// Disable stopped this timer, but a link outside the own folders starts it at the next log on.
+    Returns(String),
 }
 
 /// Dropped, it waits for the commands sent, so a window closed right after OK leaves no edit half
@@ -183,6 +185,20 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                     })
                 }
                 Cmd::Delete(timer) => reprisebus::wait(delete(&conn, folders.as_ref(), timer)),
+                Cmd::Turn {
+                    timer,
+                    file_state,
+                    on: false,
+                } => reprisebus::wait(disable(&conn, folders.as_ref(), timer, file_state)).map(
+                    |returns| {
+                        if returns {
+                            post.post(Update::Returns(timer.clone()));
+                        }
+                    },
+                ),
+                Cmd::Turn {
+                    timer, file_state, ..
+                } => reprisebus::wait(enable(&conn, folders.as_ref(), timer, file_state)),
                 cmd => reprisebus::wait(act(&conn, cmd)),
             };
             if let Err(e) = done {
@@ -449,6 +465,7 @@ pub async fn act(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
         | Cmd::Create { .. }
         | Cmd::Edit { .. }
         | Cmd::Delete(_)
+        | Cmd::Turn { .. }
         | Cmd::End => {}
         Cmd::Run(service) => {
             forget_runs(conn, service, true).await;
@@ -457,28 +474,86 @@ pub async fn act(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
         Cmd::Stop(service) => {
             call(conn, "StopUnit", &(service, "replace")).await?;
         }
-        Cmd::Turn {
-            timer,
-            file_state,
-            on,
-        } => {
-            let units = [timer.as_str()];
-            if *on && file_state == "disabled" {
-                call(conn, "EnableUnitFiles", &(&units[..], false, false)).await?;
-                call(conn, "Reload", &()).await?;
-            } else if !on && file_state.starts_with("enabled") {
-                let runtime = file_state == "enabled-runtime";
-                call(conn, "DisableUnitFiles", &(&units[..], runtime)).await?;
-                call(conn, "Reload", &()).await?;
-            }
-            if *on && units::is_our_stem(timer.strip_suffix(".timer").unwrap_or_default()) {
-                forget_missed(conn, timer).await;
-            }
-            let job = if *on { "StartUnit" } else { "StopUnit" };
-            call(conn, job, &(timer, "replace")).await?;
-        }
     }
     Ok(())
+}
+
+/// A log-on task New Task made starts under a [`units::Hold`], to run at the next log on and not
+/// now. A once-per-startup one gets none: it runs at once unless it ran since startup.
+async fn enable(
+    conn: &Connection,
+    folders: Option<&units::Folders>,
+    timer: &str,
+    file_state: &str,
+) -> zbus::Result<()> {
+    let at_log_on = |f: &&units::Folders| {
+        let task = units::read(&f.own, timer);
+        task.is_some_and(|t| t.schedule == units::Schedule::AtLogOn)
+    };
+    let hold = match folders.filter(at_log_on) {
+        Some(folders) => Some(hold(folders, timer, units::Schedule::AtLogOn)?),
+        None => None,
+    };
+    if matches!(file_state, "disabled" | "linked") {
+        let units = [timer];
+        if let Err(e) = call(conn, "EnableUnitFiles", &(&units[..], false, false)).await {
+            // The manager has not loaded the hold.
+            if let Some(hold) = hold {
+                hold.done();
+            }
+            return Err(e);
+        }
+        if hold.is_none() {
+            call(conn, "Reload", &()).await?;
+        }
+    }
+    if let Some(hold) = hold {
+        return renew(conn, hold, timer).await;
+    }
+    if units::is_our_stem(timer.strip_suffix(".timer").unwrap_or_default()) {
+        forget_missed(conn, timer).await;
+    }
+    call(conn, "StartUnit", &(timer, "replace")).await.map(drop)
+}
+
+/// True when the timer is stopped only until the next log on, as a link that the manager leaves
+/// wants it: `systemctl --global enable`, a package's `.wants` folder, or a person's own.
+async fn disable(
+    conn: &Connection,
+    folders: Option<&units::Folders>,
+    timer: &str,
+    file_state: &str,
+) -> zbus::Result<bool> {
+    let mut link_kept = Ok(());
+    let returns = if file_state.starts_with("enabled") {
+        // The manager takes away a file that is a link itself, as well as the link that enables it.
+        let linked = folders.and_then(|f| Some((f.own.join(timer), units::linked(f, timer)?)));
+        let runtime = file_state == "enabled-runtime";
+        let done = call(conn, "DisableUnitFiles", &(&[timer][..], runtime)).await;
+        if let Some((file, target)) = linked {
+            link_kept = match std::os::unix::fs::symlink(&target, &file) {
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(failed(&tr!(
+                    "disable-link-lost",
+                    file = file.display().to_string(),
+                    target = target.display().to_string(),
+                    why = ioerr::why(&e)
+                ))),
+                _ => Ok(()),
+            };
+        }
+        done?;
+        call(conn, "Reload", &()).await?;
+        let state = call(conn, "GetUnitFileState", &(timer,)).await;
+        state.and_then(|state| Ok(state.body().deserialize::<String>()?.starts_with("enabled")))
+    } else if file_state == "static" {
+        let unit = unit(conn, timer).await;
+        unit.map(|unit| prop::<Vec<String>>(&unit, "WantedBy").is_some_and(|w| !w.is_empty()))
+    } else {
+        Ok(false)
+    };
+    call(conn, "StopUnit", &(timer, "replace")).await?;
+    link_kept?;
+    returns
 }
 
 /// Writes, enables and starts `task`, and returns its timer. A step that fails after the files are

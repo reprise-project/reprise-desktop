@@ -119,6 +119,10 @@ edit-held = The service manager still holds the old schedule.
 refused-delete = { $unit } was not deleted: { $why }
 refused-enable = { $unit } was not enabled: { $why }
 refused-disable = { $unit } was not disabled: { $why }
+# $why in refused-disable: the timer is stopped, and the link that was its file is gone.
+disable-link-lost = Its file { $file } was a link to { $target }, which could not be put back: { $why }
+# Not refused: the task $name is stopped now, and something the person cannot change here starts it again.
+disable-returns = { $name } is stopped until you log on again. A setting outside Scheduled Tasks turns it on at every log on.
 
 ## Properties
 props-title = { $name } Properties

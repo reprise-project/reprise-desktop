@@ -233,6 +233,14 @@ fn run_now_enable_and_disable_ask_the_service_manager() {
             },
         ]
     );
+    w.tell(Update::Returns("backup.timer".into()));
+    let said = w.app.note.shown().map(|b| b.fields.text.as_str());
+    assert_eq!(
+        said,
+        Some(
+            "Copy the photos is stopped until you log on again. A setting outside Scheduled Tasks turns it on at every log on."
+        )
+    );
 }
 
 fn centre(r: Rect) -> (i32, i32) {

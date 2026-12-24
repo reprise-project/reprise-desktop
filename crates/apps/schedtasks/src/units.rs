@@ -227,6 +227,17 @@ impl Folders {
     }
 }
 
+/// Where `timer`'s file in the own folder points when it is a link out of the folders the manager
+/// searches, as a dotfiles folder has it. A link within them is a second name for the unit there.
+pub fn linked(folders: &Folders, timer: &str) -> Option<PathBuf> {
+    let file = folders.own.join(timer);
+    let target = std::fs::read_link(&file).ok()?;
+    let real = std::fs::canonicalize(&file).ok()?;
+    let mut searched = folders.search.iter().chain([&folders.own]);
+    let within = |dir: &PathBuf| std::fs::canonicalize(dir).ok().as_deref() == real.parent();
+    (!searched.any(within)).then_some(target)
+}
+
 /// ASCII letters and digits in lower case, every other run one `-`; `task` when nothing is left.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
