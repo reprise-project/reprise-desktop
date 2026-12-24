@@ -1,6 +1,7 @@
 //! The delete prompt, the error box and the Open dialog.
 
 use super::*;
+use crate::load::Stamp;
 use repriseapp::asks::Answer;
 use repriseapp::filedlg::Driven;
 use reprisefs::bincap::{ConfirmKind, DeleteMode, delete_prompt};
@@ -68,9 +69,15 @@ impl Viewer {
     }
 
     /// The worker's answer to [`Viewer::ask_delete`].
-    pub(crate) fn fated(&mut self, path: PathBuf, mode: DeleteMode, others: &Others) -> bool {
+    pub(crate) fn fated(
+        &mut self,
+        path: PathBuf,
+        mode: DeleteMode,
+        others: &Others,
+        asked: Option<Stamp>,
+    ) -> bool {
         if self.folder.current() != Some(path.as_path())
-            || self.delete.iter().any(|(_, (p, _))| *p == path)
+            || self.delete.iter().any(|(_, (p, ..))| *p == path)
         {
             return false;
         }
@@ -78,6 +85,7 @@ impl Viewer {
             self.send(Job::Delete {
                 path,
                 erase: mode.erases_all(),
+                asked,
             });
             return true;
         }
@@ -95,15 +103,15 @@ impl Viewer {
             ..Default::default()
         };
         let b = MsgBox::on_template(title, Template::MessageBox, fields);
-        self.delete.ask(b, (path, mode.erases_all()));
+        self.delete.ask(b, (path, mode.erases_all(), asked));
         true
     }
 
     pub(crate) fn delete_event(&mut self, win: WinId, ev: Event) -> Reply {
         match self.delete.event(win, &ev, &self.dialog_text, &self.forms) {
-            Answer::Closed((path, erase), picked) => {
+            Answer::Closed((path, erase, asked), picked) => {
                 if picked == Some(0) {
-                    self.send(Job::Delete { path, erase });
+                    self.send(Job::Delete { path, erase, asked });
                 }
                 Reply::redraw_all()
             }
@@ -115,11 +123,8 @@ impl Viewer {
     pub(crate) fn deleted(&mut self, path: &Path, result: Result<(), String>) {
         match result {
             Ok(()) => {
-                if self.folder.current() == Some(path) {
-                    self.folder.remove_current();
+                if self.folder.remove(path) {
                     self.load_current();
-                } else {
-                    self.folder.pictures.retain(|p| p != path);
                 }
             }
             Err(e) => {

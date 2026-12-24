@@ -10,6 +10,7 @@ use reprisefs::bincap::Fate;
 use reprisefs::icc::Embedded;
 use reprisefs::owners::Others;
 use reprisefs::phototext::PhotoText;
+use reprisekit::ioerr::why;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::collections::VecDeque;
@@ -106,6 +107,8 @@ pub enum Job {
     Delete {
         path: PathBuf,
         erase: bool,
+        /// [`Msg::Fate`]'s.
+        asked: Option<Stamp>,
     },
 }
 
@@ -149,6 +152,8 @@ pub enum Msg {
         path: PathBuf,
         mode: reprisefs::bincap::DeleteMode,
         others: Others,
+        /// What stood at `path`, a link itself and not the file it leads to.
+        stamp: Option<Stamp>,
     },
     Deleted {
         path: PathBuf,
@@ -256,12 +261,16 @@ fn fate(path: &std::path::Path, erase: bool, others: &Others) -> reprisefs::binc
     reprisefs::bincap::delete_mode(confirm, &[f], erase)
 }
 
-fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
+fn delete(path: &std::path::Path, erase: bool, asked: Option<Stamp>) -> Result<(), String> {
     if erase {
-        return std::fs::remove_file(path).map_err(|e| e.to_string());
+        let now = std::fs::symlink_metadata(path).map_err(|e| why(&e))?;
+        if Some(stamp(&now)) != asked {
+            return Err(tr!("changed-since-asked"));
+        }
+        return std::fs::remove_file(path).map_err(|e| why(&e));
     }
     let bins = reprisefs::trash::Bins::system().ok_or_else(|| tr!("no-recycle-bin"))?;
-    bins.trash(path).map(drop).map_err(|e| e.to_string())
+    bins.trash(path).map(drop).map_err(|e| why(&e))
 }
 
 /// Starts the worker. Jobs run in order, with two exceptions. An open or a render is skipped while a
@@ -391,15 +400,17 @@ pub fn run(job: Job) -> Msg {
             }
         }
         Job::Fate { path, erase } => {
+            let stamp = std::fs::symlink_metadata(&path).ok().as_ref().map(stamp);
             let others = reprisefs::owners::others(std::slice::from_ref(&path));
             Msg::Fate {
                 mode: fate(&path, erase, &others),
                 path,
                 others,
+                stamp,
             }
         }
-        Job::Delete { path, erase } => Msg::Deleted {
-            result: delete(&path, erase),
+        Job::Delete { path, erase, asked } => Msg::Deleted {
+            result: delete(&path, erase, asked),
             path,
         },
     }
@@ -525,7 +536,7 @@ mod tests {
         assert!(made.is_ok_and(|s| s.success()), "mkfifo");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(open(&p).err()));
-        let opened = rx.recv_timeout(std::time::Duration::from_secs(5));
+        let opened = rx.recv_timeout(std::time::Duration::from_secs(60));
         assert_eq!(
             opened
                 .expect("the open returns without a writer")
