@@ -1875,6 +1875,11 @@ write-why =
         [full] the drive is full.
         [quota] you have used all the space you are allowed on this drive.
         [changed] the file changed while it was being saved. Try again.
+        [device] the drive cannot be read or written.
+        [too-large] the file is too large for the drive.
+        [long-name] the name is too long.
+        [busy] the file is in use.
+        [silent] { $folder } is not responding.
        *[missing] { $folder } no longer exists.
     }
 
