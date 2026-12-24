@@ -93,6 +93,33 @@ pub fn compositor_pid() -> Result<u32, String> {
     peer_pid(&connect()?)
 }
 
+/// The logind session the compositor runs in; None when its cgroup names none. Kept once read, as
+/// the server ends with the display. An error while the display is not found; blocks as
+/// [`connect`] does.
+pub fn compositor_session() -> Result<Option<String>, String> {
+    static KEPT: OnceLock<Option<String>> = OnceLock::new();
+    if let Some(found) = FOUND.get() {
+        return Ok(Some(found.session.clone()));
+    }
+    if let Some(kept) = KEPT.get() {
+        return Ok(kept.clone());
+    }
+    let pid = compositor_pid()?;
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
+        .map_err(|e| format!("the compositor's cgroup: {e}"))?;
+    let session = reprisebus::logind::session_of_cgroup(&cgroup).map(str::to_owned);
+    Ok(KEPT.get_or_init(|| session).clone())
+}
+
+/// How often what waits for the display looks whether it is found: well within the time the first
+/// client takes from there to being shown the session.
+pub const FOUND_POLL: Duration = Duration::from_millis(20);
+
+/// Whether [`hand_over_mode`] is on and [`connect_when_ready`] has not found the display yet.
+pub fn display_pending() -> bool {
+    HAND_OVER.load(Ordering::Relaxed) && FOUND.get().is_none()
+}
+
 /// The pid of the process at the other end of `conn`, from its socket's peer credentials.
 fn peer_pid(conn: &Connection) -> Result<u32, String> {
     reprisebus::pidfd::peer_pid(&conn.backend().poll_fd())

@@ -1,12 +1,13 @@
-//! Whether this user's graphical session is on its seat: logind's `User.Display` session and its
-//! `Active`, followed through `PropertiesChanged`.
+//! Whether the session this server shows is on its seat: logind's `Active` of it, followed
+//! through `PropertiesChanged`.
 
-use crate::lock::display_session;
+use crate::lock::served_session;
+use crate::wayland;
 use futures_util::{Stream, StreamExt};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
 const LOGIN1: &str = "org.freedesktop.login1";
@@ -17,13 +18,24 @@ const FIRST_READ: Duration = Duration::from_secs(2);
 /// How long a seat follower that lost logind waits before it starts again.
 const RETRY: Duration = Duration::from_secs(2);
 
-/// True while this user's graphical session is not the active one on its seat, or while that
-/// cannot be read. The first read is waited for here, so the client whose hand-over started this
-/// server sees it.
+/// True while the session this server shows is not the active one on its seat, or while that
+/// cannot be read. The first read is waited for here; a hand-over server, whose display is found
+/// only later, starts away and reads as soon as it is.
 pub fn away() -> impl Fn() -> bool + Send + Sync + 'static {
     on_thread(|away, read| {
+        if wayland::display_pending() {
+            let _ = read.send(());
+            let until = Instant::now() + wayland::SESSION_READY_WAIT;
+            while wayland::display_pending() && Instant::now() < until {
+                std::thread::sleep(wayland::FOUND_POLL);
+            }
+        }
         retrying(away, read, RETRY, |away, read| {
-            zbus::block_on(follow(away, read))
+            let compositors = wayland::compositor_session().map_err(zbus::Error::Failure)?;
+            zbus::block_on(async {
+                let conn = Connection::system().await?;
+                follow(&conn, compositors.as_deref(), away, read).await
+            })
         });
     })
 }
@@ -73,9 +85,13 @@ fn on_thread(
     move || away.load(Ordering::Relaxed)
 }
 
-async fn follow(away: &AtomicBool, read: &Sender<()>) -> zbus::Result<()> {
-    let conn = Connection::system().await?;
-    let session = display_session(&conn).await?;
+async fn follow(
+    conn: &Connection,
+    compositors: Option<&str>,
+    away: &AtomicBool,
+    read: &Sender<()>,
+) -> zbus::Result<()> {
+    let session = served_session(conn, compositors).await?;
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(LOGIN1)
@@ -93,9 +109,9 @@ async fn follow(away: &AtomicBool, read: &Sender<()>) -> zbus::Result<()> {
         .build()?;
     // Subscribed here so a failed AddMatch ends the follow. A signal only prompts a read from
     // logind, so its sender needs no check.
-    let changes = zbus::MessageStream::for_match_rule(rule, &conn, None).await?;
-    let owners = zbus::MessageStream::for_match_rule(owner_rule, &conn, None).await?;
-    let (conn, session) = (&conn, &session);
+    let changes = zbus::MessageStream::for_match_rule(rule, conn, None).await?;
+    let owners = zbus::MessageStream::for_match_rule(owner_rule, conn, None).await?;
+    let session = &session;
     let reads = futures_util::stream::once(std::future::ready(()))
         .chain(futures_util::stream::select(
             changes.map(drop),
@@ -188,6 +204,29 @@ mod tests {
         assert!(failed_first(), "a failed first read");
         let never_read = on_thread(|_, _| {});
         assert!(never_read(), "no read at all");
+    }
+
+    #[test]
+    fn the_seat_is_the_compositors_session_not_the_one_logind_elected() {
+        use crate::lock::fakelogind;
+        let Some(bus) = reprisebus::testbus::bus() else {
+            return;
+        };
+        let _logind = fakelogind::serve(bus.1.as_str());
+        for (compositors, off_seat) in [(Some(fakelogind::SERVED), false), (None, true)] {
+            let address = bus.1.clone();
+            let seat = on_thread(move |away, read| {
+                zbus::block_on(async {
+                    let conn = reprisebus::testbus::connect(&address).await;
+                    let _ = follow(&conn, compositors, away, read).await;
+                });
+            });
+            assert_eq!(
+                seat(),
+                off_seat,
+                "the compositor's session: {compositors:?}"
+            );
+        }
     }
 
     #[test]

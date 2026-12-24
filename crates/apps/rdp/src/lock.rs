@@ -1,17 +1,20 @@
 //! Locking the session once the last logged-in client has left, so the computer is not left open.
 //!
 //! The last client shown the session leaving locks it through logind. One that left because its
-//! screen went waits `lock_grace_s` for a client to be shown the session again, from any address.
-//! Under `second_client = "replace"` a login that ends a shown client counts as shown from its
-//! login, so the replaced client's leave doesn't lock; any other counts from its first frame. A
-//! stop locks before a shown client's connection closes, at once during a grace. The marker is
-//! there from a client being shown the session until the lock after it, so a server that died in
-//! between locks at its next start. A lock logind refuses or doesn't answer is tried again every
-//! [`RELOCK`] until it takes or a client is shown the session again; one at a stop is tried at
-//! the next start. `lock_on_leave = false` turns every one of these off, and a lock-mode
-//! connection locks nothing, as the session stayed locked here all through it.
+//! screen went waits `lock_grace_s` for a client to be shown the session again, from any
+//! address. Under `second_client = "replace"` a login that ends a shown client counts as shown
+//! from its login, so the replaced client's leave doesn't lock; any other counts from its first
+//! frame. A stop locks before a shown client's connection closes, at once during a grace. The
+//! marker is there from a client being shown the session until the lock after it, whatever
+//! `lock_on_leave` says, so a server that died in between locks at its next start. A lock
+//! logind refuses or doesn't answer is tried again every [`RELOCK`] until it takes or a client
+//! is shown the session again, and as soon as the display is found when it wasn't yet; one at a
+//! stop is tried at the next start. `lock_on_leave = false`, read as each lock is due, turns
+//! every one of these off, and a lock-mode connection locks nothing, as the session stayed
+//! locked here all through it.
 
 use crate::listen::{End, Leave};
+use crate::wayland;
 use repriseconf::remote::RemoteDesktop;
 use std::cell::Cell;
 use std::fs;
@@ -37,11 +40,15 @@ const RELOCK: Duration = Duration::from_secs(10);
 const HINT_WAIT: Duration = Duration::from_millis(500);
 const HINT_POLL: Duration = Duration::from_millis(50);
 
-/// The user's display session, through logind: `GetUser(uid)`, its `Display`, `Session.Lock`;
-/// no `Lock` once `given_up` is set, as the display session may be a newer one by then. A sent
-/// `Lock` can't be recalled, so one that lands after `given_up` is logged.
-pub async fn lock_session(conn: &Connection, given_up: &AtomicBool) -> zbus::Result<()> {
-    let session = display_session(conn).await?;
+/// `Session.Lock` on the [`served_session`]; no `Lock` once `given_up` is set, as a client may be
+/// shown the session by then. A sent `Lock` can't be recalled, so one that lands after `given_up`
+/// is logged.
+pub async fn lock_session(
+    conn: &Connection,
+    compositors: Option<&str>,
+    given_up: &AtomicBool,
+) -> zbus::Result<()> {
+    let session = served_session(conn, compositors).await?;
     if given_up.load(Ordering::SeqCst) {
         return Err(zbus::Error::Failure("given up on".into()));
     }
@@ -63,8 +70,30 @@ pub async fn lock_session(conn: &Connection, given_up: &AtomicBool) -> zbus::Res
     locked.map(drop)
 }
 
+/// The object path of the session this server shows: `compositors`, the id
+/// [`crate::wayland::compositor_session`] gives, else the user's display session. One user may
+/// have several sessions, and logind's `Display` is the one it elected first.
+pub(crate) async fn served_session(
+    conn: &Connection,
+    compositors: Option<&str>,
+) -> zbus::Result<OwnedObjectPath> {
+    let Some(id) = compositors else {
+        return display_session(conn).await;
+    };
+    conn.call_method(
+        Some(LOGIN1),
+        "/org/freedesktop/login1",
+        Some("org.freedesktop.login1.Manager"),
+        "GetSession",
+        &(id,),
+    )
+    .await?
+    .body()
+    .deserialize()
+}
+
 /// The user's display session's object path: logind's `GetUser(uid)`, then its `Display`.
-pub(crate) async fn display_session(conn: &Connection) -> zbus::Result<OwnedObjectPath> {
+async fn display_session(conn: &Connection) -> zbus::Result<OwnedObjectPath> {
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
     let user: OwnedObjectPath = conn
@@ -98,10 +127,10 @@ pub(crate) async fn display_session(conn: &Connection) -> zbus::Result<OwnedObje
     Ok(session)
 }
 
-/// Whether logind's `LockedHint` on the user's display session is false, or turns false
-/// within [`HINT_WAIT`].
-async fn hint_unlocked(conn: &Connection) -> zbus::Result<bool> {
-    let session = display_session(conn).await?;
+/// Whether logind's `LockedHint` on the [`served_session`] is false, or turns false within
+/// [`HINT_WAIT`].
+async fn hint_unlocked(conn: &Connection, compositors: Option<&str>) -> zbus::Result<bool> {
+    let session = served_session(conn, compositors).await?;
     let until = std::time::Instant::now() + HINT_WAIT;
     loop {
         let hint: OwnedVariant = conn
@@ -128,9 +157,10 @@ async fn hint_unlocked(conn: &Connection) -> zbus::Result<bool> {
 /// [`hint_unlocked`] on the system bus, from a thread of its own; false when it cannot tell.
 pub async fn console_unlocked() -> bool {
     let read = on_thread(LOCK_WAIT, |_| {
+        let compositors = crate::wayland::compositor_session()?;
         zbus::block_on(async {
             let conn = Connection::system().await?;
-            hint_unlocked(&conn).await
+            hint_unlocked(&conn, compositors.as_deref()).await
         })
         .map_err(|e| e.to_string())
     });
@@ -143,9 +173,10 @@ pub async fn console_unlocked() -> bool {
 /// [`lock_session`] on the system bus, from a thread of its own.
 pub async fn lock() -> Result<(), String> {
     on_thread(LOCK_WAIT, |given_up| {
+        let compositors = crate::wayland::compositor_session()?;
         zbus::block_on(async {
             let conn = Connection::system().await?;
-            lock_session(&conn, given_up).await
+            lock_session(&conn, compositors.as_deref(), given_up).await
         })
         .map_err(|e| e.to_string())
     })
@@ -225,6 +256,8 @@ pub struct LockOnLeave<F> {
     /// Counts arrivals and relocks; a relock ends once a later one of either comes.
     relocks: Rc<Cell<u64>>,
     owed: Owed,
+    /// Whether the display, and with it the session to lock, is still being looked for.
+    pending: Rc<dyn Fn() -> bool>,
     config: watch::Receiver<RemoteDesktop>,
     lock: F,
 }
@@ -250,22 +283,28 @@ impl<F: AsyncFn() -> Result<(), String> + Clone + 'static> LockOnLeave<F> {
             last_leaves: Cell::new(0),
             relocks: Rc::default(),
             owed: Owed::default(),
+            pending: Rc::new(wayland::display_pending),
             config: watch::channel(RemoteDesktop::default()).1,
             lock,
         }
     }
 
-    /// Locks when the marker is there and removes it once locked; `relock` tries a failed lock
-    /// again as [`Self::relock`] does.
+    /// Locks when the marker is there and removes it once locked, or at once with `lock_on_leave`
+    /// off; `relock` tries a failed lock again as [`Self::relock`] does.
     pub async fn lock_if_marked(&self, relock: bool) {
         let Some(marker) = self.marker.as_deref().filter(|m| m.exists()) else {
             return;
         };
+        if !self.config.borrow().lock_on_leave {
+            let _ = fs::remove_file(marker);
+            return;
+        }
         log::info!("{}: no lock followed a login; locking", marker.display());
+        let pending = (self.pending)();
         if locked(&self.lock, false).await {
             let _ = fs::remove_file(marker);
         } else if relock {
-            self.relock();
+            self.relock(pending);
         }
     }
 
@@ -275,8 +314,9 @@ impl<F: AsyncFn() -> Result<(), String> + Clone + 'static> LockOnLeave<F> {
     }
 
     /// Tries the lock again every [`RELOCK`] on a local task, until it takes, a client is shown
-    /// the session, the marker goes or `lock_on_leave` is turned off.
-    fn relock(&self) {
+    /// the session, the marker goes or `lock_on_leave` is turned off. `pending` says the display
+    /// was not found before the lock that failed: the next try comes as soon as it is.
+    fn relock(&self, mut pending: bool) {
         let turn = self.relocks.get() + 1;
         self.relocks.set(turn);
         log::warn!(
@@ -288,11 +328,22 @@ impl<F: AsyncFn() -> Result<(), String> + Clone + 'static> LockOnLeave<F> {
         let marker = self.marker.clone();
         let config = self.config.clone();
         let lock = self.lock.clone();
+        let display_pending = self.pending.clone();
         let running = self.owed.start();
         tokio::task::spawn_local(async move {
             let _running = running;
             loop {
-                tokio::time::sleep(RELOCK).await;
+                let next = tokio::time::sleep(RELOCK);
+                let found = async {
+                    while display_pending() {
+                        tokio::time::sleep(wayland::FOUND_POLL).await;
+                    }
+                };
+                tokio::select! {
+                    () = next => {}
+                    () = found, if pending => {}
+                }
+                pending = display_pending();
                 let owed = relocks.get() == turn
                     && present.get() == 0
                     && config.borrow().lock_on_leave
@@ -318,9 +369,7 @@ impl<F: AsyncFn() -> Result<(), String> + Clone + 'static> Leave for LockOnLeave
         self.present.set(self.present.get() + 1);
         self.relocks.set(self.relocks.get() + 1);
         self.arrival.notify_waiters();
-        if self.config.borrow().lock_on_leave
-            && let Some(m) = &self.marker
-        {
+        if let Some(m) = &self.marker {
             mark(m);
         }
     }
@@ -379,7 +428,7 @@ impl<F: AsyncFn() -> Result<(), String> + Clone + 'static> Leave for LockOnLeave
             return;
         }
         if !took {
-            self.relock();
+            self.relock(false);
         } else if let Some(m) = &self.marker {
             let _ = fs::remove_file(m);
         }
@@ -450,6 +499,106 @@ async fn close_wait() {
     }
 }
 
+/// A logind on a test bus whose user has two sessions, `Display` being the one not served.
+#[cfg(test)]
+pub(crate) mod fakelogind {
+    use std::sync::{Arc, Mutex};
+    use zbus::connection::Builder;
+    use zbus::{Connection, OwnedObjectPath, fdo};
+
+    pub const ELECTED: &str = "2";
+    /// On its seat, and locked.
+    pub const SERVED: &str = "5";
+    const USER: &str = "/org/freedesktop/login1/user/_1000";
+
+    pub struct Served {
+        locked: Arc<Mutex<Vec<&'static str>>>,
+        _conn: Connection,
+    }
+
+    impl Served {
+        /// The sessions `Lock` was called on, in order.
+        pub fn locked(&self) -> Vec<&'static str> {
+            self.locked.lock().unwrap().clone()
+        }
+    }
+
+    fn path(id: &str) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(format!("/org/freedesktop/login1/session/_3{id}")).unwrap()
+    }
+
+    struct Manager;
+
+    #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+    impl Manager {
+        fn get_user(&self, _uid: u32) -> OwnedObjectPath {
+            OwnedObjectPath::try_from(USER).unwrap()
+        }
+
+        fn get_session(&self, id: &str) -> fdo::Result<OwnedObjectPath> {
+            match id {
+                ELECTED | SERVED => Ok(path(id)),
+                _ => Err(fdo::Error::Failed(format!("no session {id}"))),
+            }
+        }
+    }
+
+    struct User;
+
+    #[zbus::interface(name = "org.freedesktop.login1.User")]
+    impl User {
+        #[zbus(property)]
+        fn display(&self) -> (String, OwnedObjectPath) {
+            (ELECTED.into(), path(ELECTED))
+        }
+    }
+
+    struct Session {
+        id: &'static str,
+        locked: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.login1.Session")]
+    impl Session {
+        fn lock(&self) {
+            self.locked.lock().unwrap().push(self.id);
+        }
+
+        #[zbus(property)]
+        fn active(&self) -> bool {
+            self.id == SERVED
+        }
+
+        #[zbus(property)]
+        fn locked_hint(&self) -> bool {
+            self.id == SERVED
+        }
+    }
+
+    pub fn serve(address: &str) -> Served {
+        let locked = Arc::<Mutex<Vec<_>>>::default();
+        let session = |id| Session {
+            id,
+            locked: locked.clone(),
+        };
+        let conn = zbus::block_on(async {
+            Builder::address(address)
+                .name(super::LOGIN1)
+                .serve_at("/org/freedesktop/login1", Manager)
+                .serve_at(USER, User)
+                .serve_at(path(ELECTED), session(ELECTED))
+                .serve_at(path(SERVED), session(SERVED))
+                .build()
+                .await
+        })
+        .unwrap();
+        Served {
+            locked,
+            _conn: conn,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,6 +657,33 @@ mod tests {
                 tokio::time::sleep(RELOCK + Duration::from_millis(1)).await;
                 assert_eq!(locks.get(), 2, "tried again after RELOCK");
                 assert!(!marker.exists(), "the lock that took clears the marker");
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lock_that_failed_before_the_display_was_found_runs_again_once_it_is() {
+        LocalSet::new()
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let marker = dir.path().join("logged-in");
+                mark(&marker);
+                let locks = Rc::new(Cell::new(0));
+                let pending = Rc::new(Cell::new(true));
+                let leave = LockOnLeave {
+                    pending: {
+                        let pending = pending.clone();
+                        Rc::new(move || pending.get())
+                    },
+                    ..LockOnLeave::with_lock(Some(marker.clone()), scripted(&[false, true], &locks))
+                };
+                leave.lock_if_marked(true).await;
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                assert_eq!(locks.get(), 1, "nothing to lock yet");
+                pending.set(false);
+                tokio::time::sleep(2 * wayland::FOUND_POLL).await;
+                assert_eq!(locks.get(), 2);
+                assert!(!marker.exists());
             })
             .await;
     }
@@ -581,13 +757,62 @@ mod tests {
         assert_eq!(locks.get(), 0, "no lock with lock_on_leave off");
         assert!(!marker.exists(), "the leave clears the login's marker");
         leave.arrived();
-        assert!(
-            !marker.exists(),
-            "a login with lock_on_leave off leaves no marker"
-        );
         config.send_modify(|c| c.lock_on_leave = true);
         leave.left(End::Left).await;
         assert_eq!(locks.get(), 1, "the next leave reads lock_on_leave again");
+    }
+
+    #[tokio::test]
+    async fn a_stop_follows_lock_on_leave_as_it_is_then() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("logged-in");
+        for on_at_the_stop in [true, false] {
+            let locks = Rc::new(Cell::new(0));
+            let (config, rx) = watch::channel(RemoteDesktop::default());
+            config.send_modify(|c| c.lock_on_leave = !on_at_the_stop);
+            let leave = configured(&marker, &locks, rx);
+            leave.arrived();
+            config.send_modify(|c| c.lock_on_leave = on_at_the_stop);
+            leave.stopping().await;
+            assert_eq!(locks.get(), usize::from(on_at_the_stop));
+            assert!(!marker.exists(), "on at the stop: {on_at_the_stop}");
+        }
+    }
+
+    #[test]
+    fn the_compositors_session_is_locked_not_the_one_logind_elected() {
+        let Some(bus) = reprisebus::testbus::bus() else {
+            return;
+        };
+        let logind = fakelogind::serve(bus.1.as_str());
+        zbus::block_on(async {
+            let conn = reprisebus::testbus::connect(bus.1.as_str()).await;
+            let going = AtomicBool::new(false);
+            lock_session(&conn, Some(fakelogind::SERVED), &going)
+                .await
+                .unwrap();
+            assert_eq!(logind.locked(), [fakelogind::SERVED]);
+            assert!(
+                !hint_unlocked(&conn, Some(fakelogind::SERVED))
+                    .await
+                    .unwrap()
+            );
+            assert!(
+                hint_unlocked(&conn, Some(fakelogind::ELECTED))
+                    .await
+                    .unwrap()
+            );
+            assert!(
+                lock_session(&conn, Some("gone"), &going).await.is_err(),
+                "a session logind lacks locks no other"
+            );
+            lock_session(&conn, None, &going).await.unwrap();
+            assert_eq!(
+                logind.locked(),
+                [fakelogind::SERVED, fakelogind::ELECTED],
+                "without a session of the compositor's, the user's display session"
+            );
+        });
     }
 
     #[tokio::test]
