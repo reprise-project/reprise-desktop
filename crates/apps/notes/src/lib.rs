@@ -66,13 +66,23 @@ struct Note {
     /// The window has the keyboard: its caret shows.
     focused: bool,
     save: Autosave,
-    /// The delete question, over this note.
-    asks: Asks<()>,
+    /// The questions over this note.
+    asks: Asks<Ask>,
+    /// Why its last save that failed did.
+    unsaved_for: String,
     /// Says this note could not be saved.
     error: NoticeBox,
     /// Made before the kept notes were read: its id may be a kept note's, so its writes leave a
     /// file the read found alone.
     unchecked: bool,
+}
+
+/// What a note asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ask {
+    Delete,
+    /// A note could not be saved and the program was closed; Yes closes it all the same.
+    CloseUnsaved,
 }
 
 /// What a note's window shows: kept over an event, so the answer can name what differs after it
@@ -156,6 +166,8 @@ struct Notes {
     /// Quit came while writes were still out: the notes are hidden and the program ends once
     /// `home` wrote them.
     closing: bool,
+    /// Yes to closing although a note cannot be saved: the end asks no more.
+    let_go: bool,
     /// The look a note draws in on a dark Blue or Glass, so its scroll bar is as pale as the note.
     light_theme: fn() -> Option<Theme>,
 }
@@ -212,6 +224,7 @@ impl Notes {
             loading: false,
             kept_ids: Arc::default(),
             closing: false,
+            let_go: false,
             light_theme: repriseapp::light_theme,
         }
     }
@@ -314,6 +327,7 @@ impl Notes {
             focused: false,
             save: Autosave::default(),
             asks: Asks::new(win.named_in("confirm")).over(win),
+            unsaved_for: String::new(),
             error: NoticeBox::new(win.named_in("error")).over(win),
             unchecked: false,
         });
@@ -426,6 +440,7 @@ impl Notes {
         };
         log::warn!("note {}: could not save: {why}", n.id);
         n.save.changed(Instant::now());
+        n.unsaved_for = why.to_string();
         if !std::mem::replace(&mut self.failing, true) {
             let text = tr!("save-failed", error = why);
             let icon = self.warn_icon.clone();
@@ -474,26 +489,26 @@ impl Notes {
         if !n.asks.is_empty() {
             return Reply::none();
         }
+        self.ask(win, Ask::Delete, tr!("confirm-delete"), 0);
+        Reply::redraw_all()
+    }
+
+    /// Asks `text` over note `win`, with Yes and No, `default` the one Enter presses.
+    fn ask(&mut self, win: WinId, ask: Ask, text: String, default: usize) {
         let icon = self.warn_icon.clone();
         let Some(n) = self.note_mut(win) else {
-            return Reply::none();
+            return;
         };
-        n.asks.ask(
-            MsgBox::new(
-                tr!("name"),
-                msgbox::Fields {
-                    text: tr!("confirm-delete"),
-                    icon,
-                    buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                    default: 0,
-                    max_w: repriseapp::dialog_max_w(),
-                    ..Default::default()
-                },
-            )
-            .sounding(repriseapp::sound::Event::Warning),
-            (),
-        );
-        Reply::redraw_all()
+        let fields = msgbox::Fields {
+            text,
+            icon,
+            buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
+            default,
+            max_w: repriseapp::dialog_max_w(),
+            ..Default::default()
+        };
+        let b = MsgBox::new(tr!("name"), fields).sounding(repriseapp::sound::Event::Warning);
+        n.asks.ask(b, ask);
     }
 
     /// Note `win` and its files go; the program ends with the last note.
@@ -522,9 +537,19 @@ impl Notes {
         Reply::redraw_all()
     }
 
-    /// Quits once `home` wrote what is still out; until then the notes are hidden.
+    /// Quits once `home` wrote what is still out; until then the notes are hidden. A note whose
+    /// save failed keeps the program open and asks first.
     fn end(&mut self) -> Reply {
-        if self.home.idle() {
+        if !self.let_go
+            && let Some(n) = self.notes.iter().find(|n| n.save.pending())
+        {
+            let (win, why) = (n.win, n.unsaved_for.clone());
+            self.closing = false;
+            self.ask_close_unsaved(win, why);
+            return Reply::redraw_all();
+        }
+        // In this order: a write that failed since the last wake is told once `home` is idle.
+        if self.home.idle() && self.late().written.is_empty() {
             return Reply {
                 quit: true,
                 ..Reply::none()
@@ -533,6 +558,27 @@ impl Notes {
         log::warn!("the notes folder does not answer; Notes ends once its notes are written");
         self.closing = true;
         Reply::redraw_all()
+    }
+
+    /// Asks over note `win`, unsaved for `why`, whether to close all the same, once for all the
+    /// notes that cannot be saved. The question says what their error boxes do.
+    fn ask_close_unsaved(&mut self, win: WinId, why: String) {
+        for n in &mut self.notes {
+            while n.error.is_shown() {
+                n.error.close();
+            }
+        }
+        let asked = |n: &Note| n.asks.iter().any(|(_, a)| *a == Ask::CloseUnsaved);
+        if !self.notes.iter().any(asked) {
+            self.ask(win, Ask::CloseUnsaved, tr!("close-unsaved", error = why), 1);
+        }
+    }
+
+    /// Yes to closing with a note unsaved: one more try, and what still fails is lost.
+    fn close_unsaved(&mut self) -> Reply {
+        self.let_go = true;
+        self.save_all();
+        self.end()
     }
 
     /// Another start asked for a window: a new note, raised with its token. An autostart's
@@ -682,7 +728,7 @@ impl Notes {
         tree.set_focus(menu.unwrap_or(edit));
     }
 
-    /// An event for a box over a note: its error, or its delete question.
+    /// An event for a box over a note: its error, or a question.
     fn ask_event(&mut self, win: WinId, ev: Event) -> Reply {
         let Notes {
             notes,
@@ -700,7 +746,8 @@ impl Notes {
         match n.asks.event(win, &ev, text, forms) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
-            Answer::Closed((), Some(0)) => self.delete(note),
+            Answer::Closed(Ask::Delete, Some(0)) => self.delete(note),
+            Answer::Closed(Ask::CloseUnsaved, Some(0)) => self.close_unsaved(),
             Answer::Closed(..) => Reply::redraw_all(),
         }
     }
@@ -782,14 +829,15 @@ impl App for Notes {
                 let asked = self.requests();
                 if asked.activate.is_some() {
                     self.closing = false;
+                    self.let_go = false;
                 }
                 let quit = late.quit && asked.activate.is_none();
-                if self.closing && self.home.idle() {
-                    return self.end();
-                }
-                Reply {
-                    quit,
-                    ..asked.and(late)
+                match self.closing && self.home.idle() {
+                    true => self.end(),
+                    false => Reply {
+                        quit,
+                        ..asked.and(late)
+                    },
                 }
             }
             (_, Event::Handoff(handoff)) => self.handed(handoff),
@@ -806,10 +854,13 @@ impl App for Notes {
         if let Some(was) = was {
             self.name_changed(win, &mut reply, &was, ctx);
         }
-        Reply {
-            tick: reply.tick || (pending && self.note(win).is_some()),
-            ..reply
+        if pending && self.note(win).is_some() {
+            reply.tick = true;
+        } else if let Some(n) = self.notes.iter().find(|n| n.save.pending()) {
+            // `win` is a box, or the hidden main window a wake comes to, which gets no tick.
+            reply.tick_wins.push(n.win);
         }
+        reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {

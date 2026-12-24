@@ -890,6 +890,83 @@ fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
 }
 
+/// `n`'s folder at `dir` takes no writes from here on; false as root, who writes anywhere.
+fn refuse_writes(dir: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    std::fs::File::create(dir.join("probe")).is_err()
+}
+
+/// Checks that `n` stays open over its unsaved note, with No the default, and gives the question's
+/// window.
+fn asks_to_close_unsaved(n: &Notes) -> WinId {
+    let note = &n.notes[0];
+    let (b, ask) = note.asks.up().expect("the question is up");
+    assert_eq!((*ask, b.fields.default), (Ask::CloseUnsaved, 1));
+    assert!(
+        b.fields.text.contains("Permission denied"),
+        "{}",
+        b.fields.text
+    );
+    assert!(!note.error.is_shown(), "one box says why");
+    assert_eq!(note.edit.text(), "Buy milk");
+    assert!(!n.closing && n.children().iter().any(|c| c.id == note.win));
+    note.asks.win().unwrap()
+}
+
+#[test]
+fn a_close_that_cannot_save_a_note_asks_and_only_yes_quits() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("Buy milk"), &mut ctx);
+    if refuse_writes(dir.path()) {
+        assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
+        asks_to_close_unsaved(&n);
+        assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
+        assert_eq!(n.notes[0].asks.len(), 1, "asked once");
+        let ask = asks_to_close_unsaved(&n);
+        let kept_open = n.event(ask, sym_key(keysym::RETURN), &mut ctx);
+        assert!(!kept_open.quit && n.notes[0].asks.is_empty(), "No stays");
+        assert_eq!(kept_open.tick_wins, [win], "the save is tried again");
+
+        n.event(win, Event::CloseRequest, &mut ctx);
+        let ask = asks_to_close_unsaved(&n);
+        assert!(n.event(ask, typed("y"), &mut ctx).quit);
+    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("Buy milk"), &mut ctx);
+    let go = stop_home(&n);
+    assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
+    assert!(n.children().is_empty(), "the notes are hidden");
+    if refuse_writes(dir.path()) {
+        go.send(()).unwrap();
+        let reply = wake_until(&mut n, "the question never came", |n, r| {
+            assert!(!r.quit);
+            !n.notes[0].asks.is_empty()
+        });
+        assert_eq!(reply.tick_wins, [win], "the save is tried again");
+        let ask = asks_to_close_unsaved(&n);
+        let go = stop_home(&n);
+        assert!(!n.event(ask, typed("y"), &mut ctx).quit);
+        assert!(n.children().is_empty(), "hidden until the last try ended");
+        go.send(()).unwrap();
+        wake_until(&mut n, "it never quit", |_, r| r.quit);
+    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 #[test]
 fn a_new_note_with_a_kept_notes_id_takes_a_fresh_one_and_leaves_the_kept_note_whole() {
     let dir = tempfile::tempdir().unwrap();
