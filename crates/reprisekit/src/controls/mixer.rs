@@ -1394,6 +1394,7 @@ impl Mixer {
             Focus::Advanced if !columns.first().is_some_and(|c| c.live) => Focus::Volume(0),
             Focus::Advanced => Focus::Advanced,
         };
+        self.hover.follow(&remap);
         self.ptr = std::mem::take(&mut self.ptr).carry(|p| match p {
             Part::Balance(i) => remap.get(i).map(Part::Balance),
             Part::Volume(i) => remap.get(i).map(Part::Volume),
@@ -1614,18 +1615,21 @@ impl Mixer {
         if let Some(ev) = self.scroll_list(lay, x, y, rows) {
             return ev;
         }
-        let notches = self.hover.wheel.notches(rows);
-        if notches == 0 {
-            return Event::None;
-        }
-        let i = match hit(self, lay, x, y) {
+        let on = match hit(self, lay, x, y) {
             Hit::Balance(i, _)
             | Hit::Volume(i, _)
             | Hit::Check(i)
             | Hit::Output(i, _)
-            | Hit::Column(i) => i,
-            Hit::Bar(_) => return self.scroll_bar(lay, notches),
+            | Hit::Column(i) => Some(i),
+            Hit::Bar(_) => None,
             _ => return Event::None,
+        };
+        let notches = self.hover.wheel.notches(on, rows);
+        if notches == 0 {
+            return Event::None;
+        }
+        let Some(i) = on else {
+            return self.scroll_bar(lay, notches);
         };
         let ev = self.slide_volume(i, |t| t.step(-notches));
         let lit = self.rehit(lay);

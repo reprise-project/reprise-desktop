@@ -4,7 +4,7 @@
 use crate::classic::widgets::{ScrollHit, ScrollParts, scrollbar_pos_at};
 use crate::controls::combo::{self, Combo};
 use crate::controls::form;
-use crate::pointer::{Interaction, Lit, Pointer, RowCarry};
+use crate::pointer::{Interaction, Lit, PartCarry, Pointer};
 use crate::trackbar::TrackBar;
 use std::cell::Cell;
 
@@ -18,8 +18,18 @@ pub(crate) struct Hover {
     pub grab: i32,
     /// Whether the last draw's look lights a part under the pointer.
     pub styled: Cell<bool>,
-    /// The wheel's rows short of a notch.
-    pub wheel: RowCarry,
+    /// The wheel's rows short of a notch, over a column or (`None`) the scrollbar.
+    pub wheel: PartCarry<Option<usize>>,
+}
+
+impl Hover {
+    /// The columns moved in a sync: the wheel's rows go with theirs.
+    pub fn follow(&mut self, remap: &Remap) {
+        self.wheel.follow(|on| match on {
+            Some(i) => remap.get(i).map(Some),
+            None => Some(None),
+        });
+    }
 }
 
 /// A strip's column as [`Remap::sync`] matches it.

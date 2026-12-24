@@ -275,7 +275,7 @@ pub struct ShellView {
     pub reorder: bool,
     /// The Details column title held for a move ([`press_header`]).
     pub moving: Option<listview::ColumnMove>,
-    /// The wheel's rows, and a sideways scroll's columns, short of a notch in List ([`scroll`],
+    /// The wheel's rows, and a sideways scroll's columns, short of a notch in List ([`wheel`],
     /// [`scroll_across`]).
     pub wheel: RowCarry,
     pub wheel_across: RowCarry,

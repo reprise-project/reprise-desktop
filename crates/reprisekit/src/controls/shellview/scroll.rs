@@ -58,14 +58,11 @@ pub fn reveal(sv: &mut ShellView, i: usize, lay: &Layout) -> bool {
 }
 
 /// Scroll `by` steps: rows in Details, a cell's height per step in the icon
-/// modes, and in List to the next column edge sideways per wheel notch ([`WHEEL_ROWS`](crate::pointer::WHEEL_ROWS) steps, a part
-/// of them kept for the next call), as the bar's arrows step. `true` when the offset moved.
+/// modes, and in List column edges sideways, as the bar's arrows step. `true` when the offset
+/// moved.
 pub fn scroll(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
     match sv.mode {
-        Mode::List => {
-            let notches = sv.wheel.notches(by);
-            list_step(sv, notches, lay)
-        }
+        Mode::List => list_step(sv, by, lay),
         Mode::Details => with_details(sv, lay, |lv, lv_lay| lv.scroll(by as i64, lv_lay)),
         _ => {
             let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1;
@@ -82,10 +79,15 @@ fn icons_by(sv: &mut ShellView, px: i64, lay: &Layout) -> bool {
 }
 
 /// The wheel turned by `rows`, [`WHEEL_ROWS`] a notch: a notch moves the icon modes by one row of
-/// cells, the others as [`scroll`] does.
+/// cells and List by one column, its rows short of a notch kept for the next turn; Details takes
+/// rows as [`scroll`] does.
 pub fn wheel(sv: &mut ShellView, rows: i32, lay: &Layout) -> bool {
     match sv.mode {
-        Mode::List | Mode::Details => scroll(sv, rows, lay),
+        Mode::List => {
+            let notches = sv.wheel.notches(rows);
+            list_step(sv, notches, lay)
+        }
+        Mode::Details => scroll(sv, rows, lay),
         _ => {
             let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1;
             icons_by(
@@ -97,7 +99,7 @@ pub fn wheel(sv: &mut ShellView, rows: i32, lay: &Layout) -> bool {
     }
 }
 
-/// Scroll `cols` columns sideways (right positive): List's columns as [`scroll`] steps them,
+/// Scroll `cols` columns sideways (right positive): List's columns as [`wheel`] steps them,
 /// Details' [`COLUMN_PX`] a column; the icon modes never scroll sideways.
 pub fn scroll_across(sv: &mut ShellView, cols: i32, lay: &Layout) -> bool {
     match sv.mode {

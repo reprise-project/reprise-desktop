@@ -817,6 +817,18 @@ fn the_rows_of_a_notch_one_by_one_step_one_position() {
 }
 
 #[test]
+fn the_rows_of_a_notch_stay_with_their_column() {
+    let mut vp = VolumePopup::new(&mix(&[app("mpv", 8), app("firefox", 8)]));
+    let l = lay(&vp);
+    let (one, two) = (mid(col(&l, 1).track.bounds), mid(col(&l, 2).track.bounds));
+    assert_eq!(vp.scroll(&l, one.0, one.1, 2), Event::None);
+    let mut turn = |rows| vp.scroll(&l, two.0, two.1, rows);
+    assert_eq!(turn(1), Event::None, "another column");
+    assert_eq!(turn(1), Event::None);
+    assert!(matches!(turn(1), Event::Volume(Channel::App(_), 7)));
+}
+
+#[test]
 fn a_wheel_burst_clamps_at_either_end() {
     let mut vp = VolumePopup::new(&mix(&[]));
     let l = lay(&vp);

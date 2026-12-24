@@ -61,6 +61,22 @@ fn the_rows_of_a_notch_one_by_one_step_a_focused_combo_once() {
     }
 }
 
+#[test]
+fn the_rows_of_a_notch_over_one_combo_do_not_count_over_another() {
+    let items = ["a", "b"];
+    let mut f = Form::new(vec![
+        Item::combo("one", 10, 10, 120, &items, 2),
+        Item::combo("two", 10, 50, 120, &items, 2),
+    ]);
+    f.focus_id("one");
+    assert_eq!(f.wheel(at(&f, 20, 15), 2), Event::Redraw);
+    f.focus_id("two");
+    let on = at(&f, 20, 55);
+    assert_eq!(f.wheel(on, 1), Event::Redraw);
+    assert_eq!(f.combo_selected("two"), Some(0));
+    assert_eq!(f.wheel(on, 2), Event::Changed("two"));
+}
+
 /// With the list open the wheel scrolls it, wherever the pointer is,
 /// and leaves the pick alone.
 #[test]
