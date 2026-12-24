@@ -293,13 +293,10 @@ impl State {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
-        let queued = self.spawn_fs_job(move || {
+        self.spawn_fs_job(move || {
             let made = make_file(now);
             Box::new(move |state: &mut State| state.recording_file_made(made))
         });
-        if !queued {
-            self.recording = None;
-        }
         self.recording_changed();
     }
 

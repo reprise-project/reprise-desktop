@@ -4,17 +4,20 @@
 use smithay::reexports::calloop::channel::{self, Event, Sender};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::compositor::State;
+use crate::mutex::lock;
 use reprisefs::deadline::Landing;
 pub use reprisefs::deadline::{ACTION_DEADLINE, Gate};
 
 pub type OnLoop = Box<dyn FnOnce(&mut State) + Send>;
 
 type Work = Box<dyn FnOnce() -> OnLoop + Send>;
+
+type Waiting = (Work, Option<Wanted>);
 
 /// For a job waiting for a thread; see [`FsJobs::drop_unwanted`].
 pub type Wanted = Box<dyn Fn() -> bool + Send>;
@@ -25,6 +28,9 @@ pub const MAX_THREADS: usize = 8;
 
 /// Jobs waiting this long are logged as a file system not answering.
 const STALLED: Duration = Duration::from_secs(2);
+
+/// Until the next try at work the system gave no thread for.
+const RETRY: Duration = Duration::from_secs(1);
 
 /// How long a start Explorer asked for waits for a thread before it is answered as timed out.
 pub const START_WAIT: Duration = Duration::from_secs(20);
@@ -49,6 +55,8 @@ pub struct FsJobs {
     drops: Pool,
     /// Adds of folder watches: every recent file may lie in a folder of one dead mount.
     watches: Pool,
+    /// A timer to try the waiting work again is armed.
+    retrying: bool,
     /// None for [`crate::dnddrop::READ_TIMEOUT`]; tests shorten it.
     pub drop_wait: Option<Duration>,
     /// None for [`ACTION_DEADLINE`]; tests shorten it.
@@ -62,7 +70,7 @@ pub struct FsJobs {
 #[derive(Default)]
 struct Pool {
     running: Arc<AtomicUsize>,
-    waiting: VecDeque<(Work, Option<Wanted>)>,
+    waiting: VecDeque<Waiting>,
     /// When a waiting job last started, or the first began to wait.
     stalled_since: Option<Instant>,
     warned: bool,
@@ -74,7 +82,7 @@ pub fn setup(state: &mut State) {
     let joined = state.handle.insert_source(rx, |ev, _, state| {
         if let Event::Msg(run) = ev {
             run_one(run, state);
-            state.fsjobs.start_waiting(Instant::now());
+            state.start_waiting_jobs();
         }
     });
     match joined {
@@ -193,19 +201,30 @@ impl FsJobs {
 
     /// Past [`MAX_THREADS`], for work no mount can hold. False when the work is lost.
     fn spawn_now(&self, tx: Sender<OnLoop>, work: Work) -> bool {
-        thread(tx, work, None)
+        thread(tx, work, None).is_ok()
     }
 
-    fn start_waiting(&mut self, now: Instant) {
+    /// False when the system gave no thread; the work waits on.
+    fn start_waiting(&mut self, now: Instant) -> bool {
         let Some(tx) = self.tx.clone() else {
-            return;
+            return true;
         };
-        self.files.start_waiting(&tx, "file jobs", now);
-        self.actions.start_waiting(&tx, "file actions", now);
-        self.starts.start_waiting(&tx, "program starts", now);
-        self.folder_starts.start_waiting(&tx, "folder starts", now);
-        self.drops.start_waiting(&tx, "drop reads", now);
-        self.watches.start_waiting(&tx, "folder watches", now);
+        #[cfg(test)]
+        if self.refuse_threads {
+            return false;
+        }
+        [
+            (&mut self.files, "file jobs"),
+            (&mut self.actions, "file actions"),
+            (&mut self.starts, "program starts"),
+            (&mut self.folder_starts, "folder starts"),
+            (&mut self.drops, "drop reads"),
+            (&mut self.watches, "folder watches"),
+        ]
+        .into_iter()
+        .fold(true, |all, (pool, what)| {
+            pool.start_waiting(&tx, what, now) && all
+        })
     }
 }
 
@@ -239,42 +258,51 @@ impl Pool {
         self.running.load(Ordering::Acquire) == 0 && self.waiting.is_empty()
     }
 
-    /// False only if the thread fails to spawn and the work is lost.
+    #[cfg(test)]
     fn spawn(&mut self, tx: Sender<OnLoop>, work: Work, now: Instant) -> bool {
-        self.spawn_wanted(tx, work, None, now)
+        self.spawn_wanted(tx, work, None, now).is_ok()
     }
 
-    /// A queued `work` waits only while `wanted` says so.
+    /// Behind the work that waits already. A queued `work` waits only while `wanted` says so. Both
+    /// come back when the system gives no thread.
     fn spawn_wanted(
         &mut self,
         tx: Sender<OnLoop>,
         work: Work,
         wanted: Option<Wanted>,
         now: Instant,
-    ) -> bool {
-        if self.running.load(Ordering::Acquire) >= MAX_THREADS {
+    ) -> Result<(), Waiting> {
+        if self.running.load(Ordering::Acquire) >= MAX_THREADS || !self.waiting.is_empty() {
             self.stalled_since.get_or_insert(now);
             self.waiting.push_back((work, wanted));
-            return true;
+            return Ok(());
         }
-        self.running.fetch_add(1, Ordering::AcqRel);
-        let spawned = thread(tx, work, Some(Arc::clone(&self.running)));
-        if !spawned {
-            self.running.fetch_sub(1, Ordering::AcqRel);
-        }
-        spawned
+        self.run(tx, (work, wanted))
     }
 
-    fn start_waiting(&mut self, tx: &Sender<OnLoop>, what: &str, now: Instant) {
+    fn run(&self, tx: Sender<OnLoop>, (work, wanted): Waiting) -> Result<(), Waiting> {
+        self.running.fetch_add(1, Ordering::AcqRel);
+        thread(tx, work, Some(Arc::clone(&self.running))).map_err(|work| {
+            self.running.fetch_sub(1, Ordering::AcqRel);
+            (work, wanted)
+        })
+    }
+
+    fn start_waiting(&mut self, tx: &Sender<OnLoop>, what: &str, now: Instant) -> bool {
         let mut started = false;
+        let mut refused = false;
         while self.running.load(Ordering::Acquire) < MAX_THREADS {
             let Some((work, wanted)) = self.waiting.pop_front() else {
                 break;
             };
-            if wanted.is_some_and(|w| !w()) {
+            if wanted.as_ref().is_some_and(|w| !w()) {
                 continue;
             }
-            self.spawn(tx.clone(), work, now);
+            if let Err(back) = self.run(tx.clone(), (work, wanted)) {
+                self.waiting.push_front(back);
+                refused = true;
+                break;
+            }
             started = true;
         }
         if self.waiting.is_empty() {
@@ -286,6 +314,7 @@ impl Pool {
         } else if started {
             self.stalled_since = Some(now);
         }
+        !refused
     }
 
     /// Returns how long until the next check, None when none wait or the stall was logged.
@@ -307,11 +336,18 @@ impl Pool {
     }
 }
 
-/// The caller counts `running` up; the thread counts it down. False when it fails to spawn.
-fn thread(tx: Sender<OnLoop>, work: Work, running: Option<Arc<AtomicUsize>>) -> bool {
+/// The caller counts `running` up; the thread counts it down. The work comes back when the thread
+/// fails to spawn.
+fn thread(tx: Sender<OnLoop>, work: Work, running: Option<Arc<AtomicUsize>>) -> Result<(), Work> {
+    // Outside the closure, which a failed spawn drops.
+    let kept = Arc::new(Mutex::new(Some(work)));
+    let taken = Arc::clone(&kept);
     let spawned = std::thread::Builder::new()
         .name("fsjobs".into())
         .spawn(move || {
+            let Some(work) = lock(&taken).take() else {
+                return;
+            };
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
                 .unwrap_or_else(|_| Box::new(|_| log::error!("fsjobs: a job panicked")));
             // Before the send, so the loop finds the thread free when the result arrives.
@@ -320,10 +356,14 @@ fn thread(tx: Sender<OnLoop>, work: Work, running: Option<Arc<AtomicUsize>>) -> 
             }
             let _ = tx.send(done);
         });
-    if let Err(e) = &spawned {
-        log::warn!("fsjobs: cannot spawn a thread ({e}); the work was dropped");
+    let Err(e) = spawned else {
+        return Ok(());
+    };
+    log::warn!("fsjobs: cannot spawn a thread: {e}");
+    match lock(&kept).take() {
+        Some(work) => Err(work),
+        None => Ok(()),
     }
-    spawned.is_ok()
 }
 
 /// After this a newer read may start.
@@ -462,13 +502,13 @@ where
 }
 
 impl State {
-    /// The answer runs on the loop as of the turn count now. False only if the thread fails to
-    /// spawn and the work is lost.
-    pub fn spawn_fs_job<W>(&mut self, work: W) -> bool
+    /// The answer runs on the loop as of the turn count now. Work the system gives no thread for
+    /// waits for one.
+    pub fn spawn_fs_job<W>(&mut self, work: W)
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        self.spawn_on(files, "file jobs", work, None)
+        self.spawn_kept(files, "file jobs", work);
     }
 
     /// For a start Explorer asked for; it waits for a thread only while `wanted` says so.
@@ -488,11 +528,11 @@ impl State {
     }
 
     /// For adding a folder watch.
-    pub fn spawn_watch_job<W>(&mut self, work: W) -> bool
+    pub fn spawn_watch_job<W>(&mut self, work: W)
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        self.spawn_on(watches, "folder watches", work, None)
+        self.spawn_kept(watches, "folder watches", work);
     }
 
     /// For reading a drop's data.
@@ -503,6 +543,7 @@ impl State {
         self.spawn_on(drops, "drop reads", work, wanted)
     }
 
+    /// False when the system gives no thread and the work is dropped.
     fn spawn_on<W>(
         &mut self,
         pool: fn(&mut FsJobs) -> &mut Pool,
@@ -513,17 +554,59 @@ impl State {
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
+        self.spawn_or_back(pool, what, work, wanted).is_ok()
+    }
+
+    fn spawn_kept<W>(&mut self, pool: fn(&mut FsJobs) -> &mut Pool, what: &'static str, work: W)
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
+        if let Err(back) = self.spawn_or_back(pool, what, work, None) {
+            pool(&mut self.fsjobs).waiting.push_back(back);
+            self.retry_jobs();
+        }
+    }
+
+    fn spawn_or_back<W>(
+        &mut self,
+        pool: fn(&mut FsJobs) -> &mut Pool,
+        what: &'static str,
+        work: W,
+        wanted: Option<Wanted>,
+    ) -> Result<(), Waiting>
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
         let queued = self.turns.queued();
         let work = move || as_of(queued, work());
         let Some(tx) = self.fsjobs.tx.clone() else {
             work()(self);
-            return true;
+            return Ok(());
         };
-        #[cfg(test)]
-        if self.fsjobs.refuse_threads {
-            return false;
-        }
         self.spawn_pooled(pool, what, tx, Box::new(work), wanted)
+    }
+
+    fn start_waiting_jobs(&mut self) {
+        if !self.fsjobs.start_waiting(Instant::now()) {
+            self.retry_jobs();
+        }
+    }
+
+    fn retry_jobs(&mut self) {
+        if std::mem::replace(&mut self.fsjobs.retrying, true) {
+            return;
+        }
+        let armed = self
+            .handle
+            .insert_source(Timer::from_duration(RETRY), |_, _, state| {
+                state.fsjobs.retrying = false;
+                state.start_waiting_jobs();
+                TimeoutAction::Drop
+            });
+        if let Err(e) = armed {
+            self.fsjobs.retrying = false;
+            log::warn!("fsjobs: no timer to try again: {}", e.error);
+        }
     }
 
     /// For an action asked for by hand: past [`ACTION_DEADLINE`] an error box says the location is
@@ -538,10 +621,6 @@ impl State {
             work(&Gate::default())(self);
             return true;
         };
-        #[cfg(test)]
-        if self.fsjobs.refuse_threads {
-            return false;
-        }
         let gate = Gate::default();
         let deadline = self.fsjobs.deadline();
         let timer = Timer::from_duration(deadline);
@@ -566,7 +645,7 @@ impl State {
             }
         };
         let work = gated(gate, action.late, work);
-        let spawned = self.spawn_pooled(actions, "file actions", tx, work, None);
+        let spawned = (self.spawn_pooled(actions, "file actions", tx, work, None)).is_ok();
         // The caller ends what it began when the spawn fails; a give-up would do it again.
         if !spawned && let Some(token) = armed {
             self.handle.remove(token);
@@ -583,7 +662,11 @@ impl State {
         tx: Sender<OnLoop>,
         work: Work,
         wanted: Option<Wanted>,
-    ) -> bool {
+    ) -> Result<(), Waiting> {
+        #[cfg(test)]
+        if self.fsjobs.refuse_threads {
+            return Err((work, wanted));
+        }
         let waited = pool(&mut self.fsjobs).stalled_since.is_some();
         let spawned = pool(&mut self.fsjobs).spawn_wanted(tx, work, wanted, Instant::now());
         if waited || pool(&mut self.fsjobs).stalled_since.is_none() {
@@ -665,6 +748,25 @@ mod tests {
             .spawn_job(|| Box::new(|_: &mut State| panic!("a bug")));
         h.state.turns.input_to(None);
         assert_eq!(h.state.new_launch().turns, h.state.turns.count());
+    }
+
+    #[test]
+    fn work_the_system_gave_no_thread_runs_in_the_order_it_was_asked_for() {
+        let mut h = crate::harness::Harness::new();
+        setup(&mut h.state);
+        // One thread is left, so the jobs run one after the other.
+        (h.state.fsjobs.files.running).store(MAX_THREADS - 1, Ordering::Release);
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        for (job, refused) in [("add", true), ("clear", true), ("add again", false)] {
+            h.state.fsjobs.refuse_threads = refused;
+            let ran = Arc::clone(&ran);
+            h.state.spawn_fs_job(move || {
+                lock(&ran).push(job);
+                Box::new(|_| {})
+            });
+        }
+        h.until("all three", |_| lock(&ran).len() == 3);
+        assert_eq!(*lock(&ran), ["add", "clear", "add again"]);
     }
 
     #[test]

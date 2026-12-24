@@ -261,8 +261,7 @@ impl State {
 
     fn spawn_icon_decode(&mut self, file: String, sizes: Vec<i32>) {
         let scale = self.icons.scale();
-        let key = file.clone();
-        let spawned = self.spawn_fs_job(move || {
+        self.spawn_fs_job(move || {
             let path = std::path::Path::new(&file);
             let art: Vec<(i32, Option<Canvas>)> = (sizes.into_iter())
                 .map(|px| {
@@ -274,11 +273,6 @@ impl State {
                 .collect();
             Box::new(move |state: &mut State| state.icon_decoded(file, art, scale))
         });
-        // Not read here, as the file may sit on a mount that never answers: the next draw asks
-        // again.
-        if !spawned {
-            self.icon_jobs.decoding.remove(&key);
-        }
     }
 
     fn icon_decoded(&mut self, file: String, art: Vec<(i32, Option<Canvas>)>, scale: i32) {
@@ -926,20 +920,6 @@ pub(crate) mod tests {
             help_icon(&h).is_some_and(|c| red(&c)),
             "the row took the icon"
         );
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn an_icon_file_with_no_thread_is_asked_for_again() {
-        let root = super::svg_theme(&[], &[]);
-        let mut h = two_outputs("classic", &root);
-        h.state.fsjobs.refuse_threads = true;
-        let file = "/srv/icons/viewer.png";
-        assert_eq!(h.state.icons.get_unread(file, 16), None);
-        h.state.decode_wanted_icons();
-        assert!(h.state.icon_jobs.decoding.is_empty(), "no job holds it");
-        assert_eq!(h.state.icons.get_unread(file, 16), None);
-        assert_eq!(h.state.icons.take_wanted(), [(file.to_string(), 16)]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

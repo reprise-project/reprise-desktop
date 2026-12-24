@@ -5833,6 +5833,54 @@ fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
 }
 
 #[test]
+fn changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does() {
+    if !crate::harness::in_child(
+        "desktopview::tests::changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does",
+    ) {
+        return;
+    }
+    let mut h = crate::harness::Harness::new();
+    crate::fsjobs::setup(&mut h.state);
+    let folder = crate::harness::scratch().join("no-thread-config");
+    std::fs::create_dir_all(&folder).unwrap();
+    let config = folder.join("config.toml");
+    h.state.config_path = config.clone();
+    crate::configwatch::setup(&mut h.state, crate::configwatch::stamp(&config));
+    let apps = reprisexdg::data_home().unwrap().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    crate::appindex::setup(&mut h.state);
+    let (mut h, desk) = desktop_on(h, "desktop-no-thread", &["a.txt"], BTreeMap::new(), |_| {});
+    let shown = |s: &crate::compositor::State, name: &str| {
+        (s.desktop.as_ref()).is_some_and(|v| v.entries.iter().any(|e| e.name == name))
+    };
+    h.until("the first reads", |s| {
+        let desktop = s.desktop.as_ref().unwrap();
+        shown(s, "a.txt")
+            && !desktop.scanning
+            && desktop.settle.is_none()
+            && !s.config_watch.syncing()
+            && s.apps_watch.idle()
+    });
+
+    h.state.fsjobs.refuse_threads = true;
+    std::fs::write(desk.join("b.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    let entry = "[Desktop Entry]\nType=Application\nName=Fresh\nExec=true\n";
+    std::fs::write(apps.join("fresh.desktop"), entry).unwrap();
+    std::fs::write(&config, "[window_snapping]\ndistance = 15\n").unwrap();
+    h.until("the changes ask for threads", |s| {
+        s.config_watch.syncing() && !s.apps_watch.idle()
+    });
+    let fresh = "fresh.desktop".parse().unwrap();
+    assert!(!shown(&h.state, "b.txt") && h.state.app_file(&fresh).is_none());
+
+    h.state.fsjobs.refuse_threads = false;
+    h.until("the desktop, the programs and the settings", |s| {
+        shown(s, "b.txt") && s.app_file(&fresh).is_some() && s.config.window_snapping.distance == 15
+    });
+}
+
+#[test]
 fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path() {
     if !crate::harness::in_child_with_mounts(
         "desktopview::tests::a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path",

@@ -299,16 +299,11 @@ fn apply_now(state: &mut State, output: &Output) {
         o.reading = true;
         let known = o.stamp;
         let (name, out) = (output.name(), output.clone());
-        let queued = state.spawn_fs_job(move || {
+        state.spawn_fs_job(move || {
             let read = read_profile(&name, &path, known);
             Box::new(move |state: &mut State| profile_read(state, &out, &path, read))
         });
-        if queued {
-            return;
-        }
-        if let Some(o) = state.night.outputs.iter_mut().find(|o| &o.output == output) {
-            o.reading = false;
-        }
+        return;
     }
     let o = &mut state.night.outputs[i];
     if o.reading || o.applied == kelvin && !o.dirty {
