@@ -956,8 +956,8 @@ pub enum Key {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cmd {
-    /// Join `ssid` on `device` through access point `ap` ("/" for a
-    /// `hidden` network, which is in no scan); `key` is what the user
+    /// Join `ssid` on `device` through access point `ap` ("/" for one in
+    /// no scan: `hidden`, or dropped since); `key` is what the user
     /// typed, None for an open or already saved network. `unsaved`: the
     /// prompt's Remember was off, so the key's secret is never saved and
     /// the secret agent asks for it at each connect, the first included.

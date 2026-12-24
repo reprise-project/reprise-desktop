@@ -340,15 +340,12 @@ impl NetApp {
         })
     }
 
-    /// The saved profile a join of `ssid` on radio `device` activates, as the last snapshot saw it.
+    /// The saved profile a join of `ssid` on radio `device` activates, as the last snapshot saw it,
+    /// in the scan or not.
     fn known_profile(&self, device: &str, ssid: &nm::Ssid) -> Option<&nm::SavedProfile> {
         let radio = self.snapshot.devices.iter().find(|d| d.path == device);
-        let aps = radio
-            .and_then(|d| d.wifi.as_ref())
-            .map(|w| w.aps.as_slice());
-        (aps.unwrap_or_default().iter())
-            .find(|ap| &ap.ssid == ssid && !ap.profiles.is_empty())
-            .and_then(|ap| ap.profiles.first())
+        let wifi = radio.and_then(|d| d.wifi.as_ref())?;
+        wifi.saved.get(ssid)?.profiles.first()
     }
 
     /// The login secrets the saved profile of `ssid` on radio `device` leaves to the agent, when
@@ -771,21 +768,15 @@ impl NetApp {
         self.push_state();
     }
 
-    /// A key prompt or login dialog closes unanswered once its network leaves its radio's scan,
-    /// and dials another access point carrying the network when its own one left. A hidden
-    /// network is in no scan.
+    /// Which access point a key prompt or login dialog dials: another carrying its network when
+    /// its own one left the scan, and none named ("/", NetworkManager picks) while none does.
+    /// Only its radio leaving closes it. A hidden network is in no scan.
     fn follow_scan(&mut self) {
         if let Some(k) = self.key.as_mut().filter(|k| !k.hidden) {
-            match ap_for(&self.snapshot, &k.device, &k.ssid(), &k.ap) {
-                Some(ap) => k.ap = ap,
-                None => self.key = None,
-            }
+            k.ap = ap_for(&self.snapshot, &k.device, &k.ssid(), &k.ap);
         }
         if let Some(d) = self.eap.as_mut().filter(|d| !d.hidden) {
-            match ap_for(&self.snapshot, &d.device, &d.ssid, &d.ap) {
-                Some(ap) => d.ap = ap,
-                None => self.eap = None,
-            }
+            d.ap = ap_for(&self.snapshot, &d.device, &d.ssid, &d.ap);
         }
     }
 
@@ -1634,9 +1625,12 @@ impl NetApp {
             }
             keydlg::Outcome::Enterprise => {
                 if let Some(k) = self.key.take() {
+                    self.eap_agent = self.netagent_runs();
+                    let agent = self.asked_by_agent(&k.device, &k.ssid());
                     let (shared, remembered) = self.shared_profile(&k.device, &k.ssid());
                     let mut d = keydlg::eap::EapDialog::new(&k.device, &k.ssid(), &k.ap)
-                        .shared(shared, remembered);
+                        .shared(shared, remembered)
+                        .asked_by_agent(agent);
                     d.hidden = k.hidden;
                     self.eap = Some(d);
                 }
@@ -2365,12 +2359,13 @@ fn follow_eap(d: &mut keydlg::eap::EapDialog, ctx: &Ctx) -> bool {
 }
 
 /// The access point radio `device` dials for network `ssid`: `held` while it is in the scan, else
-/// the strongest one carrying `ssid`, `None` once none does.
-fn ap_for(s: &nm::Snapshot, device: &str, ssid: &nm::Ssid, held: &str) -> Option<String> {
-    let wifi = s.devices.iter().find(|d| d.path == device)?.wifi.as_ref()?;
-    let aps: Vec<&nm::AccessPoint> = wifi.aps.iter().filter(|a| &a.ssid == ssid).collect();
-    let ap = aps.iter().find(|a| a.path == held).or(aps.first())?;
-    Some(ap.path.clone())
+/// the strongest one carrying `ssid`, "/" (NetworkManager picks) once none does.
+fn ap_for(s: &nm::Snapshot, device: &str, ssid: &nm::Ssid, held: &str) -> String {
+    let wifi = (s.devices.iter().find(|d| d.path == device)).and_then(|d| d.wifi.as_ref());
+    let carrying = || (wifi.iter().flat_map(|w| &w.aps)).filter(|a| &a.ssid == ssid);
+    (carrying().find(|a| a.path == held))
+        .or(carrying().next())
+        .map_or_else(|| "/".into(), |a| a.path.clone())
 }
 
 /// A notice with one OK button.
@@ -2774,19 +2769,11 @@ mod tests {
         ] {
             let mut snapshot = radios(&["/dev/1"]);
             snapshot.devices[0].wifi = Some(nm::Wifi {
-                aps: vec![nm::AccessPoint {
-                    path: "/ap/1".into(),
-                    ssid: "Lab".into(),
-                    known: true,
-                    profiles: vec![nm::SavedProfile {
-                        path: "/settings/4".into(),
-                        id: "Lab".into(),
-                        mine,
-                        remembered,
-                        ..nm::SavedProfile::default()
-                    }],
-                    ..nm::AccessPoint::default()
-                }],
+                saved: saved_lab(nm::SavedProfile {
+                    mine,
+                    remembered,
+                    ..nm::SavedProfile::default()
+                }),
                 ..nm::Wifi::default()
             });
             let mut app = NetApp {
@@ -2808,36 +2795,45 @@ mod tests {
         }
     }
 
+    /// `profile` as the one saved for Lab.
+    fn saved_lab(profile: nm::SavedProfile) -> std::collections::HashMap<nm::Ssid, nm::Saved> {
+        let saved = nm::Saved {
+            has_key: true,
+            manual: false,
+            profiles: vec![profile],
+        };
+        std::collections::HashMap::from([("Lab".into(), saved)])
+    }
+
+    /// An 802.1X profile, not the user's alone, whose password the agent asks for.
+    fn asked_password() -> nm::SavedProfile {
+        nm::SavedProfile {
+            key_mgmt: "wpa-eap".into(),
+            agent_login: nm::AgentLogin {
+                password: true,
+                key_password: false,
+            },
+            remembered: true,
+            ..nm::SavedProfile::default()
+        }
+    }
+
+    /// Whether the login's field `id` takes input.
+    fn live(app: &NetApp, id: &str) -> bool {
+        match &app.eap.as_ref().unwrap().form.item(id).unwrap().control {
+            form::Control::Edit { enabled, .. } => *enabled,
+            other => panic!("{id} is {other:?}"),
+        }
+    }
+
     #[test]
     fn a_login_greys_the_password_only_while_the_agent_runs_and_keeps_it() {
         let ctx = test_ctx(folder::CLIENT);
         let mut snapshot = radios(&["/dev/1"]);
         snapshot.devices[0].wifi = Some(nm::Wifi {
-            aps: vec![nm::AccessPoint {
-                path: "/ap/1".into(),
-                ssid: "Lab".into(),
-                security: nm::Security::Enterprise,
-                known: true,
-                profiles: vec![nm::SavedProfile {
-                    path: "/settings/4".into(),
-                    id: "Lab".into(),
-                    key_mgmt: "wpa-eap".into(),
-                    agent_login: nm::AgentLogin {
-                        password: true,
-                        key_password: false,
-                    },
-                    remembered: true,
-                    ..nm::SavedProfile::default()
-                }],
-                ..nm::AccessPoint::default()
-            }],
+            saved: saved_lab(asked_password()),
             ..nm::Wifi::default()
         });
-        let live =
-            |app: &NetApp, id| match &app.eap.as_ref().unwrap().form.item(id).unwrap().control {
-                reprisekit::controls::form::Control::Edit { enabled, .. } => *enabled,
-                other => panic!("{id} is {other:?}"),
-            };
         for (runs, greyed) in [(true, true), (false, false)] {
             let mut app = NetApp {
                 snapshot: snapshot.clone(),
@@ -2856,13 +2852,50 @@ mod tests {
         };
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         let mut kept = snapshot.clone();
-        kept.devices[0].wifi.as_mut().unwrap().aps[0].profiles[0].agent_login =
-            nm::AgentLogin::default();
+        kept.devices[0].wifi.as_mut().unwrap().saved = saved_lab(nm::SavedProfile {
+            agent_login: nm::AgentLogin::default(),
+            ..asked_password()
+        });
         app.snapshot_in(kept);
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
         assert!(live(&app, "password"), "the profile keeps its password");
         app.snapshot_in(snapshot);
         assert!(!live(&app, "password"), "the agent took it over meanwhile");
+    }
+
+    #[test]
+    fn a_saved_logins_greyed_rows_stay_when_its_network_leaves_the_scan_and_returns() {
+        let with = |aps: &[(&str, &str)]| {
+            let mut s = scanning(aps);
+            let w = s.devices[0].wifi.as_mut().unwrap();
+            w.saved = saved_lab(asked_password());
+            for ap in &mut w.aps {
+                ap.profiles = vec![asked_password()];
+            }
+            s
+        };
+        let (mut app, _sent) = with_radios(&["/dev/1"]);
+        app.netagent = Some(true);
+        scanned(&mut app, with(&[("/ap/1", "Lab")]));
+        app.open_chooser("/dev/1");
+        app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
+        for aps in [&[][..], &[("/ap/1", "Lab")][..]] {
+            scanned(&mut app, with(aps));
+            assert!(!live(&app, "password"), "the agent asks for it: {aps:?}");
+        }
+        let _ = app.event(EAP, Event::CloseRequest, &mut test_ctx(folder::CLIENT));
+
+        scanned(&mut app, with(&[]));
+        app.chooser_outcome(needs_key("/", nm::Security::Enterprise));
+        let d = app.eap.as_ref().unwrap();
+        assert!(
+            matches!(
+                d.form.item("remember").unwrap().control,
+                form::Control::Check { enabled: false, .. }
+            ),
+            "a kept row's profile is not the user's alone"
+        );
+        assert!(!live(&app, "password"));
     }
 
     #[test]
@@ -3987,28 +4020,78 @@ mod tests {
     }
 
     #[test]
-    fn a_key_prompt_or_login_dialog_closes_unanswered_when_its_network_leaves_the_scan() {
+    fn a_key_prompt_keeps_its_text_when_its_network_leaves_the_scan_and_names_no_access_point() {
         let mut ctx = test_ctx(folder::CLIENT);
         let (mut app, sent) = with_radios(&["/dev/1"]);
-        scanned(&mut app, scanning(&[("/ap/1", "Lab"), ("/ap/2", "Cafe")]));
+        let (with, without) = (
+            || scanning(&[("/ap/1", "Lab"), ("/ap/2", "Cafe")]),
+            || scanning(&[("/ap/2", "Cafe")]),
+        );
+        let ap = |app: &NetApp| app.key.as_ref().map(|k| k.ap.clone());
+        scanned(&mut app, with());
         app.open_chooser("/dev/1");
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "hunter22");
-        scanned(&mut app, scanning(&[("/ap/2", "Cafe")]));
-        assert!(app.key.is_none(), "the key prompt left with Lab");
-        assert!(next_cmd(&sent).is_err(), "nothing dialled");
-
-        scanned(&mut app, scanning(&[("/ap/1", "Lab"), ("/ap/2", "Cafe")]));
-        app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
-        app.open_browse(Browse::Eap("ca"), ctx.theme.text);
-        scanned(&mut app, scanning(&[("/ap/2", "Cafe")]));
-        assert!(app.eap.is_none(), "the login dialog left with Lab");
-        assert!(app.import.is_none(), "Browse left with the login dialog");
+        scanned(&mut app, without());
+        assert_eq!(ap(&app).as_deref(), Some("/"));
+        scanned(&mut app, with());
+        assert_eq!(ap(&app).as_deref(), Some("/ap/1"), "back in the scan");
+        scanned(&mut app, without());
+        app.event(KEY, enter(), &mut ctx);
+        assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/1", "/", "hunter22")));
 
         app.chooser_outcome(chooser::Outcome::Hidden);
         scanned(&mut app, scanning(&[]));
         assert!(app.key.is_some(), "a hidden network is in no scan");
         assert!(next_cmd(&sent).is_err(), "nothing dialled");
+    }
+
+    #[test]
+    fn a_login_dialog_keeps_its_text_and_browse_when_its_network_leaves_the_scan() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, sent) = with_radios(&["/dev/1"]);
+        scanned(&mut app, scanning(&[("/ap/1", "Lab")]));
+        login_prompt(&mut app);
+        login_ready(&mut app);
+        app.eap.as_mut().unwrap().form.focus_id("user");
+        typed_in(&mut app, &mut ctx, EAP, "alice");
+        app.open_browse(Browse::Eap("ca"), ctx.theme.text);
+        let login = |app: &NetApp| {
+            let d = app.eap.as_ref().unwrap();
+            (d.ap.clone(), d.form.edit_text("user").to_string())
+        };
+        scanned(&mut app, scanning(&[]));
+        assert_eq!(login(&app), ("/".into(), "alice".into()));
+        assert!(app.import.is_some(), "Browse stays with the login dialog");
+        scanned(&mut app, scanning(&[("/ap/3", "Lab")]));
+        assert_eq!(login(&app), ("/ap/3".into(), "alice".into()));
+
+        scanned(&mut app, nm::Snapshot::default());
+        assert!(app.eap.is_none(), "the login dialog left with its radio");
+        assert!(app.import.is_none(), "Browse left with the login dialog");
+        assert!(next_cmd(&sent).is_err(), "nothing dialled");
+    }
+
+    #[test]
+    fn a_key_prompt_from_a_row_kept_past_its_network_survives_the_next_snapshots() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, sent) = with_radios(&["/dev/1"]);
+        let left = |aps: &[(&str, &str)]| {
+            let mut s = scanning(aps);
+            s.devices[0].state = nm::State::Disconnected;
+            s
+        };
+        scanned(&mut app, left(&[("/ap/1", "Lab"), ("/ap/2", "Cafe")]));
+        app.open_chooser("/dev/1");
+        scanned(&mut app, left(&[("/ap/2", "Cafe")]));
+        let rows = &app.chooser.as_ref().unwrap().rows;
+        let kept = rows.iter().find(|r| r.ssid == "Lab".into()).unwrap();
+        assert_eq!(kept.ap, "/");
+        app.chooser_outcome(needs_key("/", nm::Security::Psk));
+        type_key(&mut app, &mut ctx, "hunter22");
+        scanned(&mut app, left(&[("/ap/2", "Cafe")]));
+        app.event(KEY, enter(), &mut ctx);
+        assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/1", "/", "hunter22")));
     }
 
     #[test]
