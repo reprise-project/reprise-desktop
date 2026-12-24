@@ -2343,9 +2343,9 @@ impl repriseapp::Extended for NetApp {
         match win {
             KEY => self.key.is_some(),
             EAP => self.eap.is_some(),
-            PROPS => {
-                (self.props.as_ref()).is_some_and(|p| !p.saving() && has_password_field(&p.form))
-            }
+            // An administrator's password for the save opens over the sheet.
+            _ if self.saving(win) => false,
+            PROPS => (self.props.as_ref()).is_some_and(|p| has_password_field(&p.form)),
             VPN => (self.vpn.as_ref()).is_some_and(|w| has_password_field(w.sheet().open())),
             HOTSPOT => self.hotspot.is_some(),
             _ => false,
@@ -2920,8 +2920,11 @@ mod tests {
                 app.event(repriseapp::MAIN, Event::Wake, ctx);
             };
 
+            let secret = |app: &NetApp| repriseapp::Extended::takes_password(app, VPN);
+            let asks = secret(&app);
             app.event(VPN, enter(), &mut ctx);
             assert!(next_cmd(&sent).is_ok());
+            assert!(!secret(&app), "polkit's box takes the keyboard");
             app.event(VPN, enter(), &mut ctx);
             assert!(next_cmd(&sent).is_err(), "OK is grey until the answer");
             app.event(VPN, ctrl_v(), &mut ctx);
@@ -2939,6 +2942,7 @@ mod tests {
             answer(&mut app, &mut ctx, sheet, Some(""));
             assert!(shown(&app).is_none(), "a dismissed prompt shows no box");
             assert!(app.drop_form(VPN).is_some());
+            assert_eq!(secret(&app), asks);
             app.event(VPN, enter(), &mut ctx);
             assert!(next_cmd(&sent).is_ok(), "OK is back");
 
