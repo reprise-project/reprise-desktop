@@ -1837,6 +1837,8 @@ struct FakeProfile {
     later: Option<fn() -> HashMap<String, Props>>,
     version: u64,
     stale: u32,
+    /// `stale` from the first write that goes through.
+    then_stale: u32,
     edited: bool,
 }
 
@@ -1856,8 +1858,17 @@ impl FakeProfile {
             later: None,
             version: 7,
             stale: 0,
+            then_stale: 0,
             edited: false,
         }
+    }
+
+    fn went_through(&mut self) {
+        self.version += 1;
+        if let Some(later) = self.later.take() {
+            self.settings = later;
+        }
+        self.stale = std::mem::take(&mut self.then_stale);
     }
 
     fn record(&self, version: Option<u64>, settings: HashMap<String, Props>) {
@@ -1940,10 +1951,7 @@ impl FakeProfile {
             .unwrap()
             .push(("Update", interactive(&hdr)));
         self.record(None, settings);
-        self.version += 1;
-        if let Some(later) = self.later.take() {
-            self.settings = later;
-        }
+        self.went_through();
     }
 
     fn update2(
@@ -1965,7 +1973,7 @@ impl FakeProfile {
             self.edited = true;
             return Err(Refused::VersionIdMismatch("changed".into()));
         }
-        self.version += 1;
+        self.went_through();
         Ok(HashMap::new())
     }
 }
@@ -1994,6 +2002,8 @@ struct Bus {
     new_served: bool,
     /// How many writes to "Home" find it changed meanwhile.
     stale: u32,
+    /// The same after the first one that goes through.
+    then_stale: u32,
 }
 
 impl Default for Bus {
@@ -2003,6 +2013,7 @@ impl Default for Bus {
             unsaved: false,
             new_served: true,
             stale: 0,
+            then_stale: 0,
         }
     }
 }
@@ -2025,11 +2036,12 @@ fn joins_as(
                 HOME,
                 FakeProfile {
                     stale: bus.stale,
+                    then_stale: bus.then_stale,
                     ..FakeProfile::new(recorded.clone(), HOME, profile)
                 },
             );
         if bus.new_served {
-            server = server.serve_at(NEW, FakeProfile::new(recorded, NEW, home));
+            server = server.serve_at(NEW, FakeProfile::new(recorded, NEW, home_of_alice));
         }
         if bus.named {
             server = server.serve_at("/org/freedesktop/login1/user/self", FakeUser);
@@ -2665,23 +2677,29 @@ fn a_started_hotspot_is_followed_also_when_its_key_is_kept_nowhere() {
 }
 
 #[test]
-fn a_first_join_whose_key_is_kept_nowhere_says_so_and_goes_on_connecting() {
-    super::act::KEYRING.set(Some((true, false)));
-    let bus = Bus {
+fn a_join_whose_key_is_kept_nowhere_says_so_and_goes_on_connecting() {
+    let new = Bus {
         new_served: false,
         ..Bus::default()
     };
-    let (results, made) = joins_as(bus, home, vec![("Cafe", Some(psk("hunter22")))]);
-    super::act::KEYRING.set(None);
-    let why = Failure::Text(reprisekit::tr!("nm-key-in-memory"));
-    assert!(
-        matches!(&results[0], Ok((active, true, Some(w))) if active == "/a/2" && *w == why),
-        "{results:?}"
-    );
-    assert_eq!(
-        *made.lock().unwrap(),
-        vec![("AddAndActivateConnection", true)]
-    );
+    let retyped = Bus {
+        then_stale: u32::MAX,
+        ..Bus::default()
+    };
+    for (bus, ssid, connecting, call) in [
+        (new, "Cafe", "/a/2", "AddAndActivateConnection"),
+        (retyped, "Home", "/a/1", "ActivateConnection"),
+    ] {
+        super::act::KEYRING.set(Some((true, false)));
+        let (results, made) = joins_as(bus, home_of_alice, vec![(ssid, Some(psk("hunter22")))]);
+        super::act::KEYRING.set(None);
+        let why = Failure::Text(reprisekit::tr!("nm-key-in-memory"));
+        assert!(
+            matches!(&results[0], Ok((active, true, Some(w))) if active == connecting && *w == why),
+            "{ssid}: {results:?}"
+        );
+        assert_eq!(made.lock().unwrap().last(), Some(&(call, true)), "{ssid}");
+    }
 }
 
 #[test]
@@ -2844,7 +2862,7 @@ fn saves_vpn(
     cmd: &Cmd,
     keyring: (bool, bool),
 ) -> (Result<Option<NmMsg>, Failure>, Calls) {
-    saves_vpn_to(
+    saves_to(
         FakeProfile::new(Calls::default(), HOME, profile),
         cmd,
         keyring,
@@ -2852,7 +2870,7 @@ fn saves_vpn(
 }
 
 /// `served` records into its own calls.
-fn saves_vpn_to(
+fn saves_to(
     served: FakeProfile,
     cmd: &Cmd,
     keyring: (bool, bool),
@@ -2904,6 +2922,39 @@ fn plugin_typed() -> Cmd {
     }
 }
 
+/// The key is retyped for the keyring.
+fn wifi_typed() -> Cmd {
+    Cmd::SaveWifi {
+        device: DEV.into(),
+        conn_path: HOME.into(),
+        autoconnect: true,
+        remember: true,
+        key: Some(psk("hunter22")),
+    }
+}
+
+/// Each save that types a secret for the keyring of [`psk_of_alice`], its first write and its
+/// answer when that secret is only in NetworkManager's memory.
+fn saves_in_memory() -> [(Cmd, &'static str, Option<NmMsg>); 3] {
+    let vpn = |name| vpn_saved(name, Some(reprisekit::tr!("nm-vpn-secret-in-memory")));
+    let wifi = NmMsg::WifiSaved {
+        conn_path: HOME.into(),
+        why: None,
+        note: Some(reprisekit::tr!("nm-wifi-key-in-memory")),
+    };
+    [
+        (wireguard_typed(), "Update", vpn("Away")),
+        (plugin_typed(), "Update", vpn("Office")),
+        (wifi_typed(), "Update2", Some(wifi)),
+    ]
+}
+
+fn psk_of_alice() -> HashMap<String, Props> {
+    let mut s = home_psk(AGENT_OWNED);
+    s.extend(home_of_alice());
+    s
+}
+
 fn vpn_saved(name: &str, note: Option<String>) -> Option<NmMsg> {
     Some(NmMsg::VpnSaved {
         sheet: 1,
@@ -2929,6 +2980,47 @@ fn typed_secret(w: &Written) -> (String, String) {
             )
         }
     }
+}
+
+#[test]
+fn a_key_retyped_in_properties_that_did_not_replace_the_keyrings_is_reported() {
+    let save = wifi_typed();
+    let shared = || home_psk(AGENT_OWNED);
+    let saved = |profile, kept| {
+        super::act::KEYRING.set(Some((true, kept)));
+        let out = on_bus(profile, async |c, _| save_wifi(c, &save).await);
+        super::act::KEYRING.set(None);
+        out
+    };
+    let key = |w: &Written| {
+        let security = &w.settings["802-11-wireless-security"];
+        (text(security, "psk"), uint(security, "psk-flags"))
+    };
+    for profile in [psk_of_alice as fn() -> _, shared] {
+        let (note, calls) = saved(profile, true);
+        assert_eq!(note, Ok(None));
+        assert_eq!(calls.written().len(), 1);
+    }
+
+    let (note, calls) = saved(psk_of_alice, false);
+    assert_eq!(note, Ok(Some(reprisekit::tr!("nm-key-in-keyfile"))));
+    let written: Vec<_> = calls.written().iter().map(key).collect();
+    assert_eq!(
+        written,
+        [
+            ("hunter22".to_string(), AGENT_OWNED),
+            ("hunter22".to_string(), 0)
+        ]
+    );
+
+    let (note, calls) = saved(shared, false);
+    assert_eq!(note, Ok(Some(reprisekit::tr!("nm-wifi-key-in-memory"))));
+    let written: Vec<_> = calls.written().iter().map(key).collect();
+    assert_eq!(
+        written,
+        [("hunter22".to_string(), AGENT_OWNED)],
+        "nothing goes into a profile others can read"
+    );
 }
 
 #[test]
@@ -3020,42 +3112,28 @@ fn a_vpn_secret_the_keyring_did_not_keep_stays_out_of_a_shared_profile() {
 }
 
 #[test]
-fn a_vpn_secret_the_keyring_did_not_keep_stays_out_of_a_profile_shared_since_the_save() {
-    for (cmd, name) in [(wireguard_typed(), "Away"), (plugin_typed(), "Office")] {
+fn a_secret_the_keyring_did_not_keep_stays_out_of_a_profile_shared_since_the_save() {
+    for (cmd, write, answer) in saves_in_memory() {
         let served = FakeProfile {
-            later: Some(home),
-            ..FakeProfile::new(Calls::default(), HOME, home_of_alice)
+            later: Some(|| home_psk(AGENT_OWNED)),
+            ..FakeProfile::new(Calls::default(), HOME, psk_of_alice)
         };
-        let (result, calls) = saves_vpn_to(served, &cmd, (true, false));
-        assert_eq!(
-            result,
-            Ok(vpn_saved(
-                name,
-                Some(reprisekit::tr!("nm-vpn-secret-in-memory"))
-            )),
-            "{cmd:?}"
-        );
-        assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
+        let (result, calls) = saves_to(served, &cmd, (true, false));
+        assert_eq!(result, Ok(answer), "{cmd:?}");
+        assert_eq!(*calls.lock().unwrap(), vec![(write, true)], "{cmd:?}");
     }
 }
 
 #[test]
-fn a_vpn_secret_that_cannot_go_back_to_the_profile_is_saved_in_memory() {
-    for (cmd, name) in [(wireguard_typed(), "Away"), (plugin_typed(), "Office")] {
+fn a_secret_that_cannot_go_back_to_the_profile_is_saved_in_memory() {
+    for (cmd, write, answer) in saves_in_memory() {
         let served = FakeProfile {
-            stale: u32::MAX,
-            ..FakeProfile::new(Calls::default(), HOME, home_of_alice)
+            then_stale: u32::MAX,
+            ..FakeProfile::new(Calls::default(), HOME, psk_of_alice)
         };
-        let (result, calls) = saves_vpn_to(served, &cmd, (true, false));
-        assert_eq!(
-            result,
-            Ok(vpn_saved(
-                name,
-                Some(reprisekit::tr!("nm-vpn-secret-in-memory"))
-            )),
-            "{cmd:?}"
-        );
-        assert_eq!(calls.lock().unwrap()[0], ("Update", true), "{cmd:?}");
+        let (result, calls) = saves_to(served, &cmd, (true, false));
+        assert_eq!(result, Ok(answer), "{cmd:?}");
+        assert_eq!(calls.lock().unwrap()[0], (write, true), "{cmd:?}");
         assert_eq!(
             calls.lock().unwrap().len(),
             5,
@@ -3068,9 +3146,10 @@ fn a_vpn_secret_that_cannot_go_back_to_the_profile_is_saved_in_memory() {
 fn a_preshared_key_the_keyring_did_not_keep_goes_back_to_its_own_peer() {
     let peer = |public_key: &str, psk: &str| crate::wg::Peer {
         public_key: public_key.into(),
+        saved_key: public_key.into(),
         preshared_key: Psk::new(psk),
         psk_flags: AGENT_OWNED,
-        agent_psk: Psk::new("held"),
+        held_psk: Psk::new("held"),
         ..Default::default()
     };
     let cmd = Cmd::SaveWireGuard {

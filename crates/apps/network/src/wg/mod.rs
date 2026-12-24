@@ -21,13 +21,18 @@ pub struct Peer {
     pub allowed_ips: Vec<String>,
     /// Seconds; `None` sends no keepalives.
     pub keepalive: Option<u16>,
-    /// NetworkManager holds a key it did not give out; an empty `preshared_key` keeps it.
+    /// The public key the profile has, which the preshared key below belongs to. Empty for a new
+    /// peer.
+    pub saved_key: String,
+    /// NetworkManager holds a key it did not give out; an empty `preshared_key` keeps it under
+    /// `saved_key`.
     pub stored_psk: bool,
     /// The flags when they leave the key to a secret agent, else 0. They go back as they were; a
     /// typed key goes with them only under AGENT_OWNED, for the agent to keep.
     pub psk_flags: u32,
-    /// The key a secret agent gave out under `psk_flags`; unchanged, it goes out as flags alone.
-    pub agent_psk: Psk,
+    /// The key NetworkManager gave out. Unchanged under `psk_flags` and `saved_key` it goes out as
+    /// flags alone; emptied, it is dropped whatever the public key.
+    pub held_psk: Psk,
 }
 
 /// A `.conf` has no line for the profile's name and interface name.
@@ -52,7 +57,7 @@ pub struct Config {
     pub stored_key: bool,
     /// As [`Peer::psk_flags`].
     pub key_flags: u32,
-    /// As [`Peer::agent_psk`].
+    /// The key a secret agent gave out under `key_flags`; unchanged, it goes out as flags alone.
     pub agent_key: Psk,
 }
 
@@ -64,9 +69,11 @@ enum Secret<'a> {
     Agent(u32),
 }
 
-fn secret<'a>(value: &'a str, stored: bool, agent: u32, held: &str) -> Secret<'a> {
+/// `renamed`: the agent would look for `held` under another name than the one it was saved with.
+fn secret<'a>(value: &'a str, stored: bool, agent: u32, held: &str, renamed: bool) -> Secret<'a> {
     match value.trim() {
-        v if agent != 0 && typed(agent) && !v.is_empty() && v != held.trim() => {
+        "" if !held.trim().is_empty() => Secret::None,
+        v if agent != 0 && typed(agent) && !v.is_empty() && (renamed || v != held.trim()) => {
             Secret::New(v, agent)
         }
         _ if agent != 0 => Secret::Agent(agent),
@@ -83,23 +90,48 @@ pub fn typed(agent: u32) -> bool {
 }
 
 impl Config {
+    /// NetworkManager gives an update that carries no secret all the old ones back, so an unchanged
+    /// key goes along when a preshared one is dropped.
     fn private_secret(&self) -> Secret<'_> {
-        secret(
+        let own = secret(
             &self.private_key,
             self.stored_key,
             self.key_flags,
             &self.agent_key,
-        )
+            false,
+        );
+        match own {
+            Secret::Agent(crate::rules::AGENT_OWNED)
+                if !self.agent_key.trim().is_empty() && self.peers.iter().any(Peer::drops_psk) =>
+            {
+                Secret::New(self.agent_key.trim(), crate::rules::AGENT_OWNED)
+            }
+            own => own,
+        }
     }
 }
 
 impl Peer {
+    fn drops_psk(&self) -> bool {
+        self.preshared_key.trim().is_empty() && !self.held_psk.trim().is_empty()
+    }
+
+    /// Whether an empty `preshared_key` keeps the one NetworkManager holds.
+    pub fn keeps_psk(&self) -> bool {
+        self.stored_psk && !self.renamed()
+    }
+
+    fn renamed(&self) -> bool {
+        self.public_key.trim() != self.saved_key
+    }
+
     fn psk_secret(&self) -> Secret<'_> {
         secret(
             &self.preshared_key,
-            self.stored_psk,
+            self.keeps_psk(),
             self.psk_flags,
-            &self.agent_psk,
+            &self.held_psk,
+            self.renamed(),
         )
     }
 }
@@ -795,13 +827,10 @@ pub fn from_settings(
             let psk_flags = agent_flags(flags);
             Peer {
                 stored_psk: secrets.is_none() && flags & (AGENT_FLAGS | SECRET_NOT_REQUIRED) == 0,
-                agent_psk: if psk_flags != 0 {
-                    preshared_key.clone()
-                } else {
-                    Psk::default()
-                },
+                held_psk: preshared_key.clone(),
                 preshared_key,
                 psk_flags,
+                saved_key: public_key.clone(),
                 public_key,
                 endpoint: text(p, "endpoint"),
                 allowed_ips: strings(p, "allowed-ips"),
@@ -1122,6 +1151,7 @@ AllowedIPs = 0.0.0.0/0
         };
         let all = owned(&s);
         let back = from_settings(&all, Some(&all));
+        c.peers[0].saved_key = KEY_B.into();
         assert_eq!(back, c);
         let keyless = from_settings(&all, None);
         assert_eq!(&*keyless.private_key, "");
@@ -1153,6 +1183,7 @@ AllowedIPs = 0.0.0.0/0
         c.private_key = Psk::new("");
         c.stored_key = true;
         c.peers[0].stored_psk = true;
+        c.peers[0].saved_key = c.peers[0].public_key.clone();
         c
     }
 
@@ -1277,6 +1308,68 @@ AllowedIPs = 0.0.0.0/0
             "a changed private key is typed"
         );
         assert_eq!(typed_keys(&key).len(), 1);
+
+        let c = Config {
+            name: "Office".into(),
+            iface: "wg0".into(),
+            ..c
+        };
+        let mut gone = c.clone();
+        gone.private_key = Psk::new("");
+        assert_eq!(
+            check(&gone).map(|p| p.field),
+            Some(Field::PrivateKey),
+            "a cleared private key is refused"
+        );
+        let mut gone = c;
+        gone.peers[0].preshared_key = Psk::new("");
+        assert_eq!(check(&gone), None);
+        assert_drops_psk(&gone);
+    }
+
+    /// The preshared key of `c`'s peer goes out as not required, beside the private key's value: an
+    /// update with no secret in it gets the old ones back.
+    fn assert_drops_psk(c: &Config) {
+        let s = settings(c, None);
+        let peers =
+            Vec::<HashMap<String, Variant>>::try_from(s["wireguard"]["peers"].clone()).unwrap();
+        assert!(!peers[0].contains_key("preshared-key"));
+        assert_eq!(
+            peers[0]["preshared-key-flags"],
+            Variant::from(crate::rules::NOT_REQUIRED)
+        );
+        assert_eq!(s["wireguard"]["private-key"], Variant::from(KEY_A));
+        assert_eq!(s["wireguard"]["private-key-flags"], Variant::from(1u32));
+        assert_eq!(agent_keys(c), ["private-key"]);
+    }
+
+    #[test]
+    fn a_cleared_preshared_key_of_the_profile_is_dropped_beside_an_agents_private_key() {
+        let v = |x: Variant<'static>| x.try_to_owned().unwrap();
+        let group = |key: (&str, Variant<'static>), psk: (&str, Variant<'static>)| {
+            let peer = HashMap::from([
+                ("public-key".to_string(), v(Variant::from(KEY_B))),
+                (psk.0.to_string(), v(psk.1)),
+            ]);
+            HashMap::from([(
+                "wireguard".to_string(),
+                HashMap::from([
+                    (key.0.to_string(), v(key.1)),
+                    ("peers".to_string(), v(Variant::from(vec![peer]))),
+                ]),
+            )])
+        };
+        let profile = group(
+            ("private-key-flags", Variant::from(1u32)),
+            ("preshared-key-flags", Variant::from(0u32)),
+        );
+        let secrets = group(
+            ("private-key", Variant::from(KEY_A)),
+            ("preshared-key", Variant::from(KEY_A)),
+        );
+        let mut c = from_settings(&profile, Some(&secrets));
+        c.peers[0].preshared_key = Psk::new("");
+        assert_drops_psk(&c);
     }
 
     #[test]
