@@ -143,6 +143,26 @@ pub fn layout(sb: &StatusBar, r: Rect, u: TextUnits) -> Vec<Rect> {
     out
 }
 
+/// The panels of `now` in `r` that draw otherwise than in `was`, up to the next one's edge; `None`
+/// when more than their texts differs.
+pub fn changed(was: &StatusBar, now: &StatusBar, r: Rect, u: TextUnits) -> Option<Vec<Rect>> {
+    let rects = layout(now, r, u);
+    let rest = |sb: &StatusBar| (sb.grip, sb.slider.clone(), sb.panels.len());
+    if rest(was) != rest(now) || layout(was, r, u) != rects {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (i, (a, b)) in was.panels.iter().zip(&now.panels).enumerate() {
+        if a.icon != b.icon || a.pad != b.pad {
+            return None;
+        }
+        if a.text != b.text {
+            out.push(Rect::new(rects[i].x, r.y, rects[i].width, r.height));
+        }
+    }
+    Some(out)
+}
+
 /// The bar's height in a look with controls `cm`, grown with its text.
 pub fn height(cm: &ControlMetrics) -> i32 {
     cm.status_bar

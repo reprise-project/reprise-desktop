@@ -73,6 +73,20 @@ pub(crate) fn local_stamp(secs: i64) -> String {
     format!("{} {}", locale::short_time(&tm), locale::short_date(&tm))
 }
 
+/// What the main window shows: kept over an event, so the answer can name what differs after it
+/// ([`Notepad::name_changed`]).
+#[derive(PartialEq)]
+pub(crate) struct MainShown {
+    edit: multiedit::Shown,
+    status: Option<(StatusBar, Rect)>,
+    /// The menu title the pointer lights.
+    title: Option<usize>,
+    /// A menu or the menu bar has the keys.
+    menu: bool,
+    underline: bool,
+    drop: Option<multiedit::Pos>,
+}
+
 impl Notepad {
     /// Notes that `ctx` is aimed at `win`, and the main window's size when it is the main one.
     pub(crate) fn aim(&mut self, win: WinId, ctx: &Ctx) {
@@ -256,6 +270,54 @@ impl Notepad {
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
         if let Some(menu) = &self.context {
             menu.draw(c, &ctx.theme, &ctx.text, ctx.theme.access_keys);
+        }
+    }
+
+    pub(crate) fn main_shown(&self, ctx: &Ctx) -> MainShown {
+        let el = self.edit_layout(ctx);
+        let caret = reprisekit::textedit::Caret::new(self.edit_focused(), ctx.caret_on);
+        let text = self.mono.get();
+        MainShown {
+            edit: multiedit::shown(text, &self.metrics, &self.edit, self.view, &el, caret, 1),
+            status: self.status(ctx),
+            title: self.bar.hot,
+            menu: self.bar.open.or(self.bar.active).is_some() || self.context.is_some(),
+            underline: self.bar.underline,
+            drop: self.drop_point(ctx),
+        }
+    }
+
+    /// Has `reply` name what the main window shows otherwise since `was`, in place of the whole
+    /// window, when that is only text, its scrollbars and the status bar's panels, or say that
+    /// nothing does.
+    pub(crate) fn name_changed(&self, reply: &mut Reply, was: &MainShown, ctx: &Ctx) {
+        if reply.redraw_all {
+            return;
+        }
+        let now = self.main_shown(ctx);
+        if !reply.redraw {
+            reply.unchanged = now == *was && !now.menu;
+            return;
+        }
+        let outside = |s: &MainShown| (s.title, s.underline, s.drop);
+        if was.menu || now.menu || outside(was) != outside(&now) {
+            return;
+        }
+        let status = match (&was.status, &now.status) {
+            (None, None) => Vec::new(),
+            (Some((a, ar)), Some((b, br))) if ar == br => {
+                match statusbar::changed(a, b, *br, ctx.theme.text) {
+                    Some(rects) => rects,
+                    None => return,
+                }
+            }
+            _ => return,
+        };
+        let mut rects = now.edit.changed(&was.edit, self.mono.get());
+        rects.extend(status);
+        if !rects.is_empty() {
+            reply.redraw = false;
+            reply.changed.extend(rects);
         }
     }
 

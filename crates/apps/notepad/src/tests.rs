@@ -224,6 +224,103 @@ fn a_blink_draws_the_caret_alone() {
     }
 }
 
+/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
+#[test]
+fn typing_and_selecting_draw_the_lines_they_change() {
+    use repriseapp::{Frame, FrameCheck};
+    use reprisekit::interface::Interface;
+    use reprisekit::raster::Target;
+    let area = |f: &Frame, window: i32| match f {
+        Frame::Parts(areas, _) => {
+            let px: i32 = areas.iter().map(|r| r.width * r.height).sum();
+            assert!(4 * px < window, "{areas:?} of {window} px");
+        }
+        other => panic!("{other:?}: only some lines changed"),
+    };
+    let key = |sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>| {
+        Event::Key(KeyInput {
+            sym,
+            utf8: utf8.map(str::to_string),
+            mods: repriseapp::Mods {
+                ctrl,
+                shift,
+                ..Default::default()
+            },
+            edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
+        })
+    };
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for scale in [1, 2] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            let mut np = Notepad::new(None);
+            np.event(MAIN, Event::Focus(true), &mut ctx);
+            np.edit = MultiEdit::new("one line\nanother line\n\nthe fourth line\nlast");
+            let window = ctx.size.0 * ctx.size.1;
+            let mut w = FrameCheck::new(&mut np, MAIN, Target::plain(scale), &mut ctx);
+            let shift_down = key(keysym::DOWN, false, true, None);
+            for ev in [
+                key('g' as u32, false, false, Some("g")),
+                key('j' as u32, false, false, Some("j")),
+                key(keysym::DOWN, false, false, None),
+                key('z' as u32, true, false, None),
+                shift_down.clone(),
+                shift_down,
+                key(keysym::LEFT, false, false, None),
+            ] {
+                let what = format!("{look:?}, {ev:?}");
+                let Event::Key(k) = &ev else { unreachable!() };
+                let up = Event::KeyUp(k.clone());
+                let f = w.event(&mut np, ev, &mut ctx);
+                assert_eq!(w.event(&mut np, up, &mut ctx), Frame::None, "{what}");
+                assert!(!matches!(f, Frame::None), "{what}");
+                area(&f, window);
+            }
+            // It moves the lines below it and lengthens the scroll bar's range.
+            let paste = Event::Pasted("two\nrows".into());
+            let f = w.event(&mut np, paste, &mut ctx);
+            assert!(matches!(f, Frame::Parts(..)), "{look:?}: {f:?}");
+            let (x, y) = at_col(&np, &ctx, 2);
+            let at = |x, y| PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                mods: Default::default(),
+                time: 0,
+            };
+            area(
+                &w.event(&mut np, Event::Pointer(at(x, y)), &mut ctx),
+                window,
+            );
+            let drag = PointerInput::Motion {
+                x: x + 30,
+                y: y + 40,
+            };
+            area(&w.event(&mut np, Event::Pointer(drag), &mut ctx), window);
+            let up = PointerInput::Release {
+                x,
+                y,
+                button: BTN_LEFT,
+                mods: Default::default(),
+            };
+            w.event(&mut np, Event::Pointer(up), &mut ctx);
+            // A menu over the text, and its going, are whole frames.
+            let menu = key(keysym::F10, false, true, None);
+            assert_eq!(w.event(&mut np, menu, &mut ctx), Frame::Whole);
+            let esc = key(keysym::ESCAPE, false, false, None);
+            assert_eq!(w.event(&mut np, esc, &mut ctx), Frame::Whole);
+            for on in [false, true] {
+                let f = w.event(&mut np, Event::Focus(on), &mut ctx);
+                assert_eq!(f, Frame::Whole, "{look:?}");
+            }
+            let left = key(keysym::LEFT, false, false, None);
+            area(&w.event(&mut np, left, &mut ctx), window);
+            let g = key('g' as u32, false, false, Some("g"));
+            area(&w.event(&mut np, g, &mut ctx), window);
+        }
+    }
+}
+
 #[test]
 fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
     let mut ctx = test_ctx();
@@ -922,7 +1019,7 @@ fn a_selection_drag_held_below_the_edit_scrolls_on_ticks_until_released() {
     assert_eq!(np.view.top, 0);
     for top in 1..=3 {
         let r = np.event(MAIN, Event::Tick, &mut ctx);
-        assert!(r.tick && r.redraw);
+        assert!(r.tick && r.draws());
         assert_eq!(np.view.top, top);
     }
     assert_eq!(np.edit.caret().line, 3 + lay.rows - 1);
