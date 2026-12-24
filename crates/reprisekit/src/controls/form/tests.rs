@@ -40,6 +40,7 @@ mod looks;
 mod memo;
 mod pointer;
 mod popups;
+mod shown;
 mod tips;
 
 fn radio_form() -> Form {

@@ -669,15 +669,7 @@ pub fn draw_only(
             }
             Control::Memo(memo) => {
                 let m = memo.metrics(px, &cm, grow);
-                let lay = multiedit::layout(text, &m, &memo.edit, r, s);
-                memo.lay.set(Some(lay));
-                let mut view = memo.view.get();
-                let caret = memo.edit.caret();
-                if memo.followed.get() != Some(caret) {
-                    view.follow(text, &m, &memo.edit, &lay, s);
-                    memo.view.set(view);
-                    memo.followed.set(Some(caret));
-                }
+                let lay = memo.lay_out(text, &m, r, s);
                 let greyed = (!memo.enabled).then(|| {
                     let base = greyed_field_scheme(p, false).unwrap_or_else(|| cs.clone());
                     ColorScheme {
@@ -690,7 +682,17 @@ pub fn draw_only(
                     None => *p,
                 };
                 let caret = Caret::new(keyed && memo.enabled, form.caret);
-                multiedit::draw(c, text, &mp, &m, &memo.edit, view, &lay, caret, None);
+                multiedit::draw(
+                    c,
+                    text,
+                    &mp,
+                    &m,
+                    &memo.edit,
+                    memo.view.get(),
+                    &lay,
+                    caret,
+                    None,
+                );
             }
         };
         match clip {

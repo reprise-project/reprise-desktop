@@ -25,7 +25,7 @@ use crate::look::Paint;
 use crate::pointer::{DoubleClick, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, DialogFont};
-use crate::textedit::TextEdit;
+use crate::textedit::{Caret, TextEdit};
 use crate::theme::{TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
 
@@ -37,6 +37,7 @@ pub(crate) use field::visible_from;
 pub use field::{FieldLanding, FocusedEdit};
 pub use item::{Indent, Item, Screen};
 pub use keys::{Key, ctrl_key, flat_key, shove_dir, special_key};
+pub use shown::Shown;
 use tip::LabelTip;
 pub use tip::OfferedTip;
 
@@ -51,6 +52,7 @@ mod item;
 mod keys;
 mod layout;
 mod pointer;
+mod shown;
 mod state;
 mod tip;
 
@@ -281,6 +283,26 @@ impl Memo {
         self.edit.set_soft_breaks(soft);
         self.view.set(multiedit::View::default());
         self.followed.set(None);
+    }
+
+    /// The layout in `r`, the view scrolled to the caret once it moved.
+    fn lay_out(
+        &self,
+        text: &crate::text::TextRenderer,
+        m: &multiedit::Metrics,
+        r: Rect,
+        s: i32,
+    ) -> multiedit::Layout {
+        let lay = multiedit::layout(text, m, &self.edit, r, s);
+        self.lay.set(Some(lay));
+        let caret = self.edit.caret();
+        if self.followed.get() != Some(caret) {
+            let mut view = self.view.get();
+            view.follow(text, m, &self.edit, &lay, s);
+            self.view.set(view);
+            self.followed.set(Some(caret));
+        }
+        lay
     }
 
     /// The rows the last draw fit in the box.

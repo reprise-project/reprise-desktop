@@ -102,7 +102,7 @@ impl Form {
 
     /// What the pointer lights that the last draw's look shows: every lit
     /// part under a style, only a held push button under Classic.
-    fn shown(&self) -> Lit<(usize, Light)> {
+    fn light_shown(&self) -> Lit<(usize, Light)> {
         let ((i, part), how) = self.pointer.lit()?;
         let control = &self.items.get(i)?.control;
         if !self.rendered.styled.get() {
@@ -115,7 +115,7 @@ impl Form {
     /// The pointer left the form: the part it rested on goes cold. A held
     /// part stays held until the release.
     pub fn leave(&mut self) -> Event {
-        let before = self.shown();
+        let before = self.light_shown();
         let hid = self.rest_tip(None);
         let lists = self.follow_lists(None);
         self.point = None;
@@ -210,7 +210,7 @@ impl Form {
     /// `Redraw` when what the look shows of the pointer differs from
     /// `before`.
     fn redraw_if(&self, before: Lit<(usize, Light)>) -> Event {
-        if self.shown() == before {
+        if self.light_shown() == before {
             Event::None
         } else {
             Event::Redraw
@@ -908,7 +908,7 @@ impl Form {
 
     fn move_pointer(&mut self, x: i32, y: i32, over: Option<Hit>) -> Event {
         self.point = Some((x, y));
-        let before = self.shown();
+        let before = self.light_shown();
         let lit = if self.off_popup(over) {
             None
         } else {
@@ -1213,7 +1213,7 @@ impl Form {
             self.pointer.release();
             return Event::Changed(it.id);
         }
-        let before = self.shown();
+        let before = self.light_shown();
         let acts = |f: &Form, i: usize| {
             matches!(
                 f.items.get(i).map(|it| &it.control),
