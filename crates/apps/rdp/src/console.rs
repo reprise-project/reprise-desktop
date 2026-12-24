@@ -3,6 +3,7 @@
 //! When the owner leaves, the viewer that joined next owns the run and its layout is published.
 
 use crate::control::Status;
+use crate::seat::Seat;
 use ironrdp_displaycontrol::pdu::{DisplayControlCapabilities, DisplayControlMonitorLayout};
 use ironrdp_pdu::gcc;
 use repriseconf::remote::{LaptopScreen, RemoteDesktop};
@@ -28,8 +29,8 @@ struct Shared {
     config: watch::Receiver<RemoteDesktop>,
     /// Whether `[power] locker` names another locker, which turns lock mode off.
     locker_set: Box<dyn Fn() -> bool + Send + Sync>,
-    /// Whether the session is away from its seat, which turns lock mode on.
-    seat_away: Box<dyn Fn() -> bool + Send + Sync>,
+    /// A session away from its seat turns lock mode on.
+    seat: Seat,
     run: Mutex<Run>,
 }
 
@@ -51,13 +52,13 @@ impl Console {
         status: watch::Sender<Status>,
         config: watch::Receiver<RemoteDesktop>,
         locker_set: impl Fn() -> bool + Send + Sync + 'static,
-        seat_away: impl Fn() -> bool + Send + Sync + 'static,
+        seat: Seat,
     ) -> Console {
         Console(Arc::new(Shared {
             status,
             config,
             locker_set: Box::new(locker_set),
-            seat_away: Box::new(seat_away),
+            seat,
             run: Mutex::default(),
         }))
     }
@@ -72,8 +73,21 @@ impl Console {
     }
 
     fn configured_lock(&self) -> bool {
-        (self.0.seat_away)()
-            || self.0.config.borrow().laptop_screen == LaptopScreen::Lock && !(self.0.locker_set)()
+        self.0.seat.away() || self.always_locks()
+    }
+
+    /// Whether a run locks on the seat too.
+    fn always_locks(&self) -> bool {
+        self.0.config.borrow().laptop_screen == LaptopScreen::Lock && !(self.0.locker_set)()
+    }
+
+    /// Waits for the seat's first read ([`Seat::read`]) where the mode of a viewer joining now
+    /// turns on it, before [`Console::would_lock`] or [`Console::join`] answers.
+    pub async fn seat_read(&self) {
+        let joins_run = !self.0.run.lock().unwrap().viewers.is_empty();
+        if !joins_run && !self.always_locks() {
+            self.0.seat.read().await;
+        }
     }
 
     /// Joins the run of viewers, starting one with `laptop_screen` as configured now when none
@@ -310,14 +324,14 @@ pub(crate) mod tests {
         watch::Sender<RemoteDesktop>,
         watch::Receiver<Status>,
     ) {
-        on_seat(laptop_screen, locker, false)
+        on_seat(laptop_screen, locker, Seat::reading(Some(false)).1)
     }
 
-    /// [`configured`] for a session `away` from its seat or not.
-    fn on_seat(
+    /// [`configured`] for a session whose seat is `seat`.
+    pub(crate) fn on_seat(
         laptop_screen: LaptopScreen,
         locker: bool,
-        away: bool,
+        seat: Seat,
     ) -> (
         Console,
         watch::Sender<RemoteDesktop>,
@@ -329,7 +343,7 @@ pub(crate) mod tests {
         });
         let (status, status_rx) = watch::channel(Status::default());
         (
-            Console::new(status, config_rx, move || locker, move || away),
+            Console::new(status, config_rx, move || locker, seat),
             config,
             status_rx,
         )
@@ -403,7 +417,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_session_away_from_the_seat_runs_lock_mode_whatever_laptop_screen_says() {
-        let (console, _config, status) = on_seat(LaptopScreen::Show, true, true);
+        let (console, _config, status) =
+            on_seat(LaptopScreen::Show, true, Seat::reading(Some(true)).1);
         assert!(console.would_lock());
         let joined = console.join(FIRST.to_vec());
         assert!(joined.lock());

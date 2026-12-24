@@ -109,7 +109,7 @@ fn main() -> ExitCode {
             }
         },
     };
-    let seat_away = seat::away();
+    let seat = seat::Seat::follow();
     sink::recover();
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -223,7 +223,7 @@ fn main() -> ExitCode {
             status.clone(),
             config_rx.clone(),
             || !repriseconf::current().power.locker.trim().is_empty(),
-            seat_away,
+            seat,
         );
         let tcp_status = status.clone();
         let desktop_lock = desklock::follow(status.clone());
