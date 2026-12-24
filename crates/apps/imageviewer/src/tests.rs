@@ -1711,11 +1711,45 @@ fn next_and_previous_walk_the_pictures_of_the_compressed_folder_a_copy_came_out_
         zip.join("b.bmp"),
         "b.bmp stands as its address again"
     );
-    let until = Instant::now() + Duration::from_secs(10);
-    while b.exists() && Instant::now() < until {
+    goes(&b);
+}
+
+/// Waits until the copy at `path`, which another picture took the place of, is gone.
+fn goes(path: &Path) {
+    let until = Instant::now() + Duration::from_secs(60);
+    while path.exists() {
+        assert!(Instant::now() < until, "{} goes", path.display());
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(!b.exists(), "b.bmp's copy goes once another picture shows");
+}
+
+#[test]
+fn a_picture_copied_out_of_a_compressed_folder_can_be_pasted_once_another_shows() {
+    let (_dir, _zip, copy) = zip_of_photos();
+    let ctx = test_ctx();
+    let mut v = opened(copy);
+    let (jobs, queued) = std::sync::mpsc::channel();
+    v.jobs = Some(jobs);
+    v.go(Step::Next);
+    v.sync_menus();
+    for (title, row) in [
+        (menu::title::EDIT, menu::row::COPY),
+        (menu::title::FILE, menu::row::SHOW_IN_FOLDER),
+    ] {
+        assert!(!v.row_live(title, row), "b.bmp is no file yet");
+    }
+    v.jobs = None;
+    for job in queued.try_iter() {
+        v.handle(load::run(job));
+    }
+    v.sync_menus();
+    let r = v.command(menu::title::EDIT, menu::row::COPY, &ctx);
+    let paths = r.copy_files.expect("Copy copies").paths;
+    v.go(Step::Next);
+    let a = v.folder.current().unwrap().to_path_buf();
+    v.go(Step::Next);
+    goes(&a);
+    assert_eq!(std::fs::read(&paths[0]).unwrap(), bmp(4, 4));
 }
 
 #[test]

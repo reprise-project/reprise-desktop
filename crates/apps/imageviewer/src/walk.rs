@@ -113,7 +113,7 @@ impl Walk {
         out
     }
 
-    /// Lets the copy showing outlive the viewer, for a program it is handed to.
+    /// Lets the copy showing outlive its turn and the viewer, for a program it is handed to.
     pub fn hand_over_shown(&self) {
         if let Some(held) = self.shown.as_ref().and_then(|s| s.held.clone()) {
             held.hand_over();
