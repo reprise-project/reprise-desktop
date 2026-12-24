@@ -1129,6 +1129,16 @@ impl Udisks {
         if held {
             return Err(refused(&tr!("eject-held")));
         }
+        let its_own = on.iter().filter(|v| v.backing.is_none());
+        let blocks: Vec<_> = its_own.filter_map(|v| name(v)).collect();
+        match cut_short(&self.sys, &blocks, || self.take_off(d, &on)) {
+            (_, true) => Err(refused(&tr!("eject-cut-short"))),
+            (removed, false) => removed.map(|_| ()),
+        }
+    }
+
+    /// False when the volumes came off and the drive can neither eject nor power off.
+    fn take_off(&self, d: &Disk, on: &[&Volume]) -> Result<bool, Error> {
         let (clear, plain): (Vec<&&Volume>, Vec<&&Volume>) =
             on.iter().partition(|v| v.backing.is_some());
         let mut came_off = Vec::new();
@@ -1138,7 +1148,7 @@ impl Udisks {
                 came_off.push(v.name(Some(d)));
             }
         }
-        for v in &on {
+        for v in on {
             if v.cleartext.is_some() {
                 (self.lock(&v.path)).map_err(|e| stopped(e, v.name(Some(d)), &came_off))?;
             }
@@ -1149,11 +1159,11 @@ impl Udisks {
         } else if d.can_power_off {
             "PowerOff"
         } else {
-            return Ok(());
+            return Ok(false);
         };
-        let off = self.call(disk, DRIVE_IFACE, method, &(no_options(),));
-        off.map(|_| ()).map_err(|e| {
-            log::info!("{disk} stayed in after its volumes came off: {e}");
+        let off = self.call(&d.path, DRIVE_IFACE, method, &(no_options(),));
+        off.map(|_| true).map_err(|e| {
+            log::info!("{} stayed in after its volumes came off: {e}", d.path);
             match e.kind {
                 ErrorKind::Other => Error {
                     kind: ErrorKind::Other,
@@ -1183,6 +1193,76 @@ fn holders(sys: &Path, name: &std::ffi::OsStr) -> Vec<std::ffi::OsString> {
     let dir = sys.join("class/block").join(name).join("holders");
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     entries.map(|e| e.file_name()).collect()
+}
+
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// How soon after its last writes a drive has to be gone for them to have been cut short: a few
+/// looks, and less than anyone takes to pull a drive once they are through.
+const CUT_WITHIN: Duration = Duration::from_millis(500);
+
+/// What `remove` gave, and whether the drive of `blocks` (kernel names under `sys`) was pulled out
+/// under its writes. `remove` gives true when it stopped the drive, which then goes by itself.
+fn cut_short(
+    sys: &Path,
+    blocks: &[std::ffi::OsString],
+    remove: impl FnOnce() -> Result<bool, Error>,
+) -> (Result<bool, Error>, bool) {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Instant;
+    let (stopped, wait) = channel::<()>();
+    std::thread::scope(|s| {
+        let look = move || {
+            let mut wrote: Option<Instant> = None;
+            let mut end: Option<Instant> = None;
+            loop {
+                match writing(sys, blocks) {
+                    Some(true) => wrote = Some(Instant::now()),
+                    Some(false) => {}
+                    None => return wrote.is_some_and(|at| at.elapsed() <= CUT_WITHIN),
+                }
+                match wait.recv_timeout(LOOK_EVERY) {
+                    Ok(()) => return false,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    // The removal failed, perhaps as the drive is on its way out.
+                    Err(RecvTimeoutError::Disconnected) => {
+                        let now = Instant::now();
+                        if now >= *end.get_or_insert(now + CUT_WITHIN) || wrote.is_none() {
+                            return false;
+                        }
+                        std::thread::sleep(LOOK_EVERY);
+                    }
+                }
+            }
+        };
+        let looks = std::thread::Builder::new()
+            .name("removal-writes".into())
+            .spawn_scoped(s, look);
+        let removed = remove();
+        let by_itself = matches!(removed, Ok(true));
+        if by_itself {
+            let _ = stopped.send(());
+        }
+        drop(stopped);
+        let cut = match looks {
+            Ok(looks) => looks.join().unwrap_or(false),
+            Err(e) => {
+                log::warn!("no thread to look at a removal's writes: {e}");
+                false
+            }
+        };
+        (removed, cut && !by_itself)
+    })
+}
+
+/// Whether writes are under way (`inflight` counts reads, then writes); None once no block is there.
+fn writing(sys: &Path, blocks: &[std::ffi::OsString]) -> Option<bool> {
+    let counts = blocks.iter().filter_map(|name| {
+        let count = sys.join("class/block").join(name).join("inflight");
+        let count = std::fs::read_to_string(count).ok()?;
+        let writes = count.split_ascii_whitespace().nth(1);
+        Some(writes.is_some_and(|n| n.parse::<u64>().is_ok_and(|n| n > 0)))
+    });
+    counts.reduce(|a, b| a | b)
 }
 
 /// `e` from a removal that stopped at volume `stuck` after `came_off` had come off.
@@ -2745,6 +2825,15 @@ pub(crate) mod tests {
             ("Bay", false, false),
         ];
 
+        /// When a block with writes under way goes.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Goes {
+            Never,
+            UnderItsWrites,
+            AfterItsWrites,
+            ByPowerOff,
+        }
+
         #[derive(Default)]
         struct State {
             /// The file system a program holds open.
@@ -2761,6 +2850,8 @@ pub(crate) mod tests {
             power_off_fails: bool,
             /// PowerOff ends without an answer.
             power_off_silent: bool,
+            /// The sysfs folder of a block with writes under way, and when it goes.
+            block: Option<(PathBuf, Goes)>,
             calls: Vec<String>,
         }
 
@@ -2866,6 +2957,17 @@ pub(crate) mod tests {
                     ));
                 }
                 st.calls.push(format!("Unmount {}", self.1));
+                if let Some((block, goes)) = &st.block {
+                    std::thread::sleep(LOOK_EVERY * 3);
+                    if *goes == Goes::AfterItsWrites {
+                        std::fs::write(block.join("inflight"), "0 0").unwrap();
+                        std::thread::sleep(CUT_WITHIN + LOOK_EVERY * 3);
+                    }
+                    if matches!(goes, Goes::UnderItsWrites | Goes::AfterItsWrites) {
+                        std::fs::remove_dir_all(block).unwrap();
+                        st.block = None;
+                    }
+                }
                 Ok(())
             }
         }
@@ -2905,6 +3007,10 @@ pub(crate) mod tests {
                     return Err(FakeError::Failed(
                         "Error opening /dev/sdb: Device or resource busy".into(),
                     ));
+                }
+                if let Some((block, Goes::ByPowerOff)) = &st.block {
+                    std::fs::remove_dir_all(block).unwrap();
+                    std::thread::sleep(LOOK_EVERY * 3);
                 }
                 st.calls.push(format!("PowerOff {}", self.1));
                 Ok(())
@@ -3052,6 +3158,36 @@ pub(crate) mod tests {
                  in use. Error opening /dev/sdb: Device or resource busy"
             );
             assert_eq!(f.calls(), ["Unmount sdb1", "Unmount sdb2"]);
+        }
+
+        #[test]
+        fn only_a_stick_pulled_while_written_to_says_its_files_may_be_damaged() {
+            const CUT: &str = "The drive was removed while data was still being written to it. \
+                               Files on it may be incomplete or damaged.";
+            const REFUSED: &str = "Its volumes were unmounted, but the drive could not be stopped \
+                                   and may still be in use. Error opening /dev/sdb: Device or \
+                                   resource busy";
+            for (inflight, goes, says) in [
+                ("0 2", Goes::UnderItsWrites, Some(CUT)),
+                ("3 0", Goes::UnderItsWrites, Some(REFUSED)),
+                ("0 2", Goes::AfterItsWrites, Some(REFUSED)),
+                ("0 2", Goes::Never, Some(REFUSED)),
+                ("0 2", Goes::ByPowerOff, None),
+            ] {
+                let Some(f) = fake(State {
+                    power_off_fails: says.is_some(),
+                    ..State::default()
+                }) else {
+                    return;
+                };
+                let block = f.sys.path().join("class/block/sdb1");
+                std::fs::create_dir_all(&block).unwrap();
+                std::fs::write(block.join("inflight"), inflight).unwrap();
+                f.state.lock().unwrap().block = Some((block, goes));
+                let said = f.remove("Stick").err();
+                let said = said.and_then(|e| eject_failed_text("Kingston", &e));
+                assert_eq!(said.as_deref(), says, "{inflight} {goes:?}");
+            }
         }
 
         #[test]
