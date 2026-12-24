@@ -98,18 +98,9 @@ pub fn new_menu_icons(
     ];
     names.extend(templates.iter().map(|t| {
         let name = t.path.file_name().unwrap_or_default().to_string_lossy();
-        Some(crate::icons::pick_icon(
-            mime_of(&name).as_deref(),
-            &t.path,
-            has,
-        ))
+        Some(crate::icons::pick_icon(mime_of(&name).as_deref(), has))
     }));
-    let zip = Path::new("New Compressed (zipped) Folder.zip");
-    names.push(Some(crate::icons::pick_icon(
-        Some("application/zip"),
-        zip,
-        has,
-    )));
+    names.push(Some(crate::icons::pick_icon(Some("application/zip"), has)));
     names
 }
 

@@ -6,7 +6,8 @@
 
 use super::{Filter, Stamp};
 use crate::apps::MimeDb;
-use crate::icons::{Media, media_of};
+use crate::icons::{generic_icon, media_icon};
+use crate::mimetree::{MimeTree, PACKAGE_ICON};
 use reprisekit::controls::calendar::DateOrder;
 use std::path::Path;
 use std::sync::Arc;
@@ -52,21 +53,30 @@ impl Kind {
     }
 
     /// The kind of an entry that lists as a folder or runs when opened, else of its type
-    /// ([`media_of`]; no type is a document). A font is none of them.
-    pub fn of(folder: bool, program: bool, mime: Option<&str>) -> Option<Kind> {
+    /// ([`generic_icon`] in `tree`, else its [`media_icon`]; no type is a document). A font is none
+    /// of them.
+    pub fn of(folder: bool, program: bool, mime: Option<&str>, tree: &MimeTree) -> Option<Kind> {
         if folder {
             return Some(Kind::Folder);
         }
         if program {
             return Some(Kind::Program);
         }
-        match mime.map_or(Media::Text, media_of) {
-            Media::Image => Some(Kind::Picture),
-            Media::Audio => Some(Kind::Music),
-            Media::Video => Some(Kind::Video),
-            Media::Package => Some(Kind::Archive),
-            Media::Text => Some(Kind::Document),
-            Media::Font => None,
+        let Some(mime) = mime else {
+            return Some(Kind::Document);
+        };
+        let icon = match generic_icon(tree, mime) {
+            // A disc, a mail or a program icon names no kind.
+            icon if icon.ends_with("-x-generic") || icon.starts_with("x-office-") => icon,
+            _ => media_icon(mime),
+        };
+        match icon {
+            "image-x-generic" => Some(Kind::Picture),
+            "audio-x-generic" => Some(Kind::Music),
+            "video-x-generic" => Some(Kind::Video),
+            "font-x-generic" => None,
+            PACKAGE_ICON => Some(Kind::Archive),
+            _ => Some(Kind::Document),
         }
     }
 
@@ -75,7 +85,7 @@ impl Kind {
     pub fn at(path: &Path, meta: &std::fs::Metadata, globs: &MimeDb) -> Option<Kind> {
         let mime = (path.file_name()).and_then(|n| globs.mime_of_name(&n.to_string_lossy()));
         let program = !meta.is_dir() && crate::program::is_program(path, meta);
-        Kind::of(meta.is_dir(), program, mime.as_deref())
+        Kind::of(meta.is_dir(), program, mime.as_deref(), &MimeTree::shared())
     }
 }
 

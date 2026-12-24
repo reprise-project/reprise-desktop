@@ -100,8 +100,8 @@ struct Lines {
     globs: MimeDb,
     /// Each line's type icon, parallel to `lines`; None for a folder, a mount or a link.
     named: Vec<Option<String>>,
-    /// The type icon of a MIME type and extension, picked as Explorer picks it.
-    types: HashMap<(Option<String>, String), String>,
+    /// The type icon of a MIME type, picked as Explorer picks it.
+    types: HashMap<Option<String>, String>,
     /// Each type icon at `icon_px`.
     pictures: HashMap<String, Option<Canvas>>,
     /// `named` is behind `lines`.
@@ -121,12 +121,10 @@ impl Lines {
                 if l.kind != Kind::File {
                     return None;
                 }
-                let path = Path::new(&l.name);
-                let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-                let key = (globs.mime_of_name(&l.name), ext.unwrap_or_default());
-                let name = types.entry(key).or_insert_with_key(|(mime, _)| {
+                let mime = globs.mime_of_name(&l.name);
+                let name = types.entry(mime).or_insert_with_key(|mime| {
                     let has = |n: &str| icons.has_unread(n);
-                    reprisefs::icons::pick_icon(mime.as_deref(), path, &has)
+                    reprisefs::icons::pick_icon(mime.as_deref(), &has)
                 });
                 if !pictures.contains_key(name) {
                     pictures.insert(name.clone(), icons.get(name, px));

@@ -4,7 +4,7 @@
 use repriseapp::iconjobs::IconWaits;
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Canvas;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// A chrome icon: the first of `names`, alternatives for one icon, the theme carries in
 /// [`IconCache::rank`]'s order, else Reprise's own picture for them; a blank stand-in noted in `waits`
@@ -64,12 +64,8 @@ pub enum Pick {
     /// The first of these names the theme carries, in list order, else Reprise's own picture:
     /// a box's names differ in meaning, or lead with the file's own icon.
     Chrome(Vec<String>),
-    /// The icon a file of `mime` at `path` wears, or the folder's.
-    File {
-        path: PathBuf,
-        mime: Option<String>,
-        is_dir: bool,
-    },
+    /// The icon a file of `mime` wears, or the folder's.
+    File { mime: Option<String>, is_dir: bool },
 }
 
 impl Pick {
@@ -117,10 +113,9 @@ impl IconSlot {
                 first_or_own(waits, icons, &names, px)
             }
             Pick::File { is_dir: true, .. } => first_or_own(waits, icons, &["folder"], px),
-            Pick::File { path, mime, .. } => {
-                let pick = |has: &dyn Fn(&str) -> bool| {
-                    reprisefs::icons::pick_icon(mime.as_deref(), path, has)
-                };
+            Pick::File { mime, .. } => {
+                let pick =
+                    |has: &dyn Fn(&str) -> bool| reprisefs::icons::pick_icon(mime.as_deref(), has);
                 picked_icon(waits, icons, px, pick).or_else(|| {
                     let generic = pick(&|_| false);
                     Some(reprisekit::art::standin::draw(
@@ -165,7 +160,6 @@ pub fn land_picture(
 pub fn file_pick(globs: &reprisefs::apps::MimeDb, path: &Path, is_dir: bool) -> Pick {
     let name = path.file_name().map(|n| n.to_string_lossy());
     Pick::File {
-        path: path.to_path_buf(),
         mime: name.and_then(|n| globs.mime_of_name(&n)),
         is_dir,
     }
@@ -182,7 +176,6 @@ pub fn sheet_folder_icon(icon: &str, has: &dyn Fn(&str) -> bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn a_name_the_theme_lacks_gets_reprises_own_picture_at_the_cache_scale() {
@@ -223,15 +216,11 @@ mod tests {
             eprintln!("no icon theme installed: skipping");
             return;
         }
-        for (mime, path) in [
-            (Some("text/plain"), "/tmp/notes.txt"),
-            (Some("application/x-shellscript"), "/tmp/run.sh"),
-            (None, "/tmp/odd.zzzq"),
-        ] {
-            let name = reprisefs::icons::pick_icon(mime, Path::new(path), &|n| icons.has(n));
+        for mime in [Some("text/plain"), Some("application/x-shellscript"), None] {
+            let name = reprisefs::icons::pick_icon(mime, &|n| icons.has(n));
             assert!(
                 icons.get(&name, 16).is_some(),
-                "{path} resolved to {name}, which the theme does not carry"
+                "{mime:?} resolved to {name}, which the theme does not carry"
             );
         }
     }
