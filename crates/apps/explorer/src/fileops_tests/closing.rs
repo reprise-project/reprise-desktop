@@ -103,6 +103,7 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
         select_landed: false,
         cut: None,
         zip: None,
+        taken: Default::default(),
         same: Vec::new(),
         kind: Kind::Copy,
     };

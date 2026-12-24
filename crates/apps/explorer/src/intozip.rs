@@ -12,10 +12,12 @@ use crate::place::Place;
 use repriseapp::{Ctx, Reply};
 use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::listing::Item;
-use reprisefs::ops::{DropOp, PutError};
+use reprisefs::ops::{DropOp, LeftOut, PutError};
 use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Seen};
 use reprisefs::zipwrite::{Adding, Made, Over};
-use std::collections::BTreeMap;
+use std::collections::hash_map::Entry as Slot;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -83,21 +85,42 @@ impl Explorer {
 
     /// Puts copies of `paths` into the folder `inner` of the zip `zip`: its listing and the names
     /// that folder holds are read off the loop, then the replace prompt asks about each, and the
-    /// rest go in on a job. Of items sharing a name only the first goes in, and the zip's own
-    /// entries and a folder holding the zip are left out; a file onto a folder the zip holds, or
-    /// a folder onto a file, refuses the drop with the box a copy gives.
+    /// rest go in on a job. Of items sharing a name only the first goes in, and the box at the
+    /// job's end names the others. The zip and its own entries are left out; a folder holding the
+    /// zip, a file onto a folder the zip holds, or a folder onto a file, refuses the drop with the
+    /// box a copy gives.
     pub(crate) fn put_in_zip(
         &mut self,
         paths: &[PathBuf],
         (zip, inner): (&Path, &Path),
         ctx: &mut Ctx,
     ) -> Reply {
-        let mut names = std::collections::HashSet::new();
-        let paths: Vec<PathBuf> = (paths.iter())
-            .filter(|p| !zip.starts_with(p) && !p.starts_with(zip))
-            .filter(|p| p.file_name().is_some_and(|n| names.insert(n.to_owned())))
-            .cloned()
-            .collect();
+        if let Some(p) = paths
+            .iter()
+            .find(|p| p.as_path() != zip && zip.starts_with(p))
+        {
+            let (title, text) = DropOp::Copy.failure(&file_label(p), &PutError::Subfolder);
+            return self.message_box(&title, text, ctx);
+        }
+        let mut first: HashMap<&OsStr, &PathBuf> = HashMap::new();
+        let (mut going, mut taken) = (Vec::new(), Vec::new());
+        let mut told = HashSet::new();
+        for p in paths.iter().filter(|p| !p.starts_with(zip)) {
+            let Some(name) = p.file_name() else {
+                continue;
+            };
+            match first.entry(name) {
+                Slot::Vacant(slot) => {
+                    slot.insert(p);
+                    going.push(p.clone());
+                }
+                Slot::Occupied(slot) if *slot.get() != p && told.insert(p) => {
+                    taken.push(p.clone());
+                }
+                Slot::Occupied(_) => {}
+            }
+        }
+        let (paths, taken) = (going, LeftOut::taken(taken));
         if paths.is_empty() {
             return Reply::none();
         }
@@ -132,7 +155,7 @@ impl Explorer {
                     inner,
                 };
                 let gone = reprisefs::replace::every_file(&checked.clashes);
-                let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into);
+                let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into, taken);
                 ex.ask_replace(
                     crate::fileops::Pending::Put(pending),
                     // A put into a zip replaces whatever it lands on.
@@ -197,9 +220,17 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// Starts the job adding what is left of `pending` after its prompts into its zip. A folder's
-    /// files go over the zip's, or stay out where Skip stood for all files.
-    pub(crate) fn start_zip_add(&mut self, pending: PendingPut, ctx: &Ctx) {
+    /// Starts the job adding what is left of `pending` after its prompts into its zip, or, with
+    /// nothing left to add, tells what its names left out. A folder's files go over the zip's, or
+    /// stay out where Skip stood for all files.
+    pub(crate) fn start_zip_add(&mut self, pending: PendingPut, ctx: &mut Ctx) -> Reply {
+        if pending.items.is_empty() {
+            if pending.taken.is_empty() {
+                return Reply::none();
+            }
+            let (title, text) = reprisefs::compress::left_out(&pending.taken);
+            return self.warning_over(None, &title, text, ctx);
+        }
         let mut by_dir: BTreeMap<(PathBuf, bool), Vec<PathBuf>> = BTreeMap::new();
         for it in &pending.items {
             let (Some(dir), Some(name)) = (it.src.parent(), it.src.file_name()) else {
@@ -210,7 +241,7 @@ impl Explorer {
             names.push(name.into());
         }
         let Some(IntoZip { entries, inner }) = pending.zip else {
-            return;
+            return Reply::none();
         };
         let adds = (by_dir.into_iter())
             .map(|((dir, keeps), names)| Adding {
@@ -228,9 +259,11 @@ impl Explorer {
                 zip: pending.dir,
                 adds,
                 shown: entries,
+                taken: pending.taken,
             },
             ctx,
         );
+        Reply::none()
     }
 }
 
@@ -286,8 +319,14 @@ pub(crate) fn zip_clashes(
 }
 
 impl PendingPut {
-    /// Copies of `paths` going into the zip `zip` as `into` says.
-    fn into_zip(paths: &[PathBuf], zip: &Path, folders: Vec<bool>, into: IntoZip) -> PendingPut {
+    /// Copies of `paths` going into the zip `zip` as `into` says, `taken` left out of them.
+    fn into_zip(
+        paths: &[PathBuf],
+        zip: &Path,
+        folders: Vec<bool>,
+        into: IntoZip,
+        taken: LeftOut,
+    ) -> PendingPut {
         let items = (paths.iter())
             .map(|src| reprisefs::jobs::PutItem {
                 display_name: file_label(src),
@@ -301,27 +340,14 @@ impl PendingPut {
                 with: None,
             })
             .collect();
-        PendingPut::new(items, folders, zip.to_path_buf(), Some(into))
+        let mut pending = PendingPut::new(items, folders, zip.to_path_buf(), Some(into));
+        pending.taken = taken;
+        pending
     }
 }
 
-/// The size the zip lists for the name `name` in the folder of it `into` names.
-pub(crate) fn held_size(into: &IntoZip, name: &std::ffi::OsStr) -> Option<u64> {
+/// The entry `name` of the folder of the zip `into` names.
+pub(crate) fn held(into: &IntoZip, name: &OsStr) -> Option<archive::Child> {
     let top = archive::children(&into.entries, &into.inner);
-    top.iter().find(|c| c.name == name).map(|c| c.size)
-}
-
-/// The size and date the replace prompt shows for the name `name` in the folder of the zip `into`
-/// names, as [`reprisefs::replace::facts`] words a file's.
-pub(crate) fn held_facts(into: &IntoZip, name: &std::ffi::OsStr, is_12h: bool) -> (String, String) {
-    let top = archive::children(&into.entries, &into.inner);
-    match top.iter().find(|c| c.name == name) {
-        Some(c) => (
-            reprisefs::replace::size_text(c.size),
-            (c.modified)
-                .map(|t| reprisefs::props::format_time(t, is_12h))
-                .unwrap_or_default(),
-        ),
-        None => (String::new(), String::new()),
-    }
+    top.into_iter().find(|c| c.name == name)
 }

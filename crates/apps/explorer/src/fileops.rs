@@ -170,6 +170,8 @@ pub struct PendingPut {
     /// The listing of the zip `dir` names and the folder of it the items go into, when they go
     /// into a zip ([`Explorer::put_in_zip`]).
     pub(crate) zip: Option<crate::intozip::IntoZip>,
+    /// What stays out of that zip, as an earlier item of the batch has its name.
+    pub(crate) taken: reprisefs::ops::LeftOut,
     /// The files left out as the ones there hold the same contents ([`Asker::skip_same`]).
     same: Vec<replace::Same>,
     /// What its progress says it does, also once every item is skipped.
@@ -215,6 +217,7 @@ impl PendingPut {
             select_landed: true,
             cut: None,
             zip,
+            taken: Default::default(),
             same: Vec::new(),
             bins: None,
         }
@@ -1546,14 +1549,17 @@ impl Explorer {
                     let existing = |path: PathBuf| match &held {
                         Some(into) => {
                             let name = path.file_name().unwrap_or_default().to_owned();
-                            let (size, modified) = crate::intozip::held_facts(into, &name, is_12h);
-                            let held = crate::intozip::held_size(into, &name);
+                            let held = crate::intozip::held(into, &name);
+                            let modified = held.as_ref().and_then(|c| c.modified);
+                            let size = held.map(|c| c.size);
                             ReadSide {
                                 path,
-                                size,
-                                modified,
+                                size: size.map(replace::size_text).unwrap_or_default(),
+                                modified: modified
+                                    .map(|t| reprisefs::props::format_time(t, is_12h))
+                                    .unwrap_or_default(),
                                 is_dir: false,
-                                held: held.map(|size| (into.inner.join(&name), size)),
+                                held: size.map(|size| (into.inner.join(&name), size)),
                             }
                         }
                         None => ReadSide::of(path, is_12h),
@@ -1587,10 +1593,7 @@ impl Explorer {
                 pending.apply(&verdicts);
                 pending.same = asker.into_skipped();
                 if pending.zip.is_some() {
-                    if !pending.items.is_empty() {
-                        self.start_zip_add(pending, ctx);
-                    }
-                    return Reply::none();
+                    return self.start_zip_add(pending, ctx);
                 }
                 if !pending.items.is_empty() || !pending.same.is_empty() {
                     if self.put.is_some() {

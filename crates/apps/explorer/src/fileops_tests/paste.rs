@@ -1519,6 +1519,7 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         select_landed: false,
         cut: None,
         zip: None,
+        taken: Default::default(),
         same: Vec::new(),
         kind: Kind::Copy,
     };
@@ -1564,6 +1565,7 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
         select_landed: false,
         cut: None,
         zip: None,
+        taken: Default::default(),
         same: Vec::new(),
         kind: Kind::Copy,
     };
@@ -1804,6 +1806,7 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
         select_landed: false,
         cut: None,
         zip: None,
+        taken: Default::default(),
         same: Vec::new(),
         kind: Kind::Copy,
     };
