@@ -127,6 +127,11 @@ pub trait Extended {
     fn device_prompt(&self, _win: WinId) -> bool {
         false
     }
+    /// Whether child `win` has a password field to type in: false once the password is on its way.
+    /// While true the compositor takes it for a prompt ([`reprisebus::passwordbox`]).
+    fn takes_password(&self, _win: WinId) -> bool {
+        false
+    }
     /// The program prompt `win` is for, sent in its xdg-toplevel-tag when the window is made. The
     /// compositor hears it from reprise-polkit and reprise-portal alone.
     fn asked_by(&self, _win: WinId) -> Option<Asker> {

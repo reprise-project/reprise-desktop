@@ -702,6 +702,10 @@ impl App for Viewer {
 }
 
 impl Extended for Viewer {
+    fn takes_password(&self, win: WinId) -> bool {
+        win == PASSWORD && self.lock.takes_password()
+    }
+
     /// A page shown full screen is read or talked over without input.
     fn keeps_awake(&self) -> bool {
         self.full && self.doc.is_some()

@@ -2483,10 +2483,12 @@ fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
             ..VaultState::default()
         };
         ex.mount_and_open(locked.clone(), &mut ctx);
+        assert!(ex.takes_password(ex.dialog_win()));
         submit_passphrase(&mut ex, &mut ctx);
         wake_until(&mut ex, &mut ctx, |_| {
             vault.lock().unwrap().calls.last() == Some(&held)
         });
+        assert!(!ex.takes_password(ex.dialog_win()), "it is tried");
         ex.dialog_event(Event::CloseRequest, &mut ctx);
         assert!(ex.dialog().is_none());
         vault.lock().unwrap().dismissed = dismissed;

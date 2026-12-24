@@ -24,7 +24,7 @@ use std::time::Duration;
 use repriseapp::asks::{self, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
-use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
+use repriseapp::keys::{dialog_key, form_clipboard, form_input, has_password_field, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reader, Reply, WinId,
@@ -1536,6 +1536,16 @@ impl repriseapp::Extended for AccountsApp {
 
     fn hidden(&self) -> bool {
         self.closing || self.sheet_only
+    }
+
+    fn takes_password(&self, win: WinId) -> bool {
+        match win {
+            PROPS => (self.props.as_ref())
+                .is_some_and(|p| !p.busy() && has_password_field(p.sheet.open())),
+            ADD => self.add.as_ref().is_some_and(|d| !d.busy()),
+            RD_PASSWORD => self.rd_password.is_some(),
+            _ => false,
+        }
     }
 
     fn parent(&self, win: WinId) -> Option<WinId> {

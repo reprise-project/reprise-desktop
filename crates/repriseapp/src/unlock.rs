@@ -165,6 +165,11 @@ impl Unlock {
         u
     }
 
+    /// Whether a passphrase may be typed: none is being tried.
+    pub fn takes_password(&self) -> bool {
+        !self.busy
+    }
+
     pub fn title(&self) -> &str {
         &self.words.title
     }

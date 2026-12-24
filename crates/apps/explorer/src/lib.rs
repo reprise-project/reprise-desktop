@@ -5270,6 +5270,10 @@ impl repriseapp::Extended for Lazy {
         }
     }
 
+    fn takes_password(&self, win: WinId) -> bool {
+        self.inner.as_ref().is_some_and(|ex| ex.takes_password(win))
+    }
+
     fn caption(&self, win: WinId) -> repriseapp::Caption {
         self.inner
             .as_ref()

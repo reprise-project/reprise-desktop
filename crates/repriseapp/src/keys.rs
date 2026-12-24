@@ -427,6 +427,13 @@ fn is_modifier(sym: u32) -> bool {
     matches!(sym, 0xffe1..=0xffee | 0xfe01..=0xfe0f)
 }
 
+/// Whether `form` has a password field that can be typed in ([`crate::Extended::takes_password`]).
+pub fn has_password_field(form: &Form) -> bool {
+    (form.items.iter()).any(
+        |i| matches!(&i.control, form::Control::Edit { edit, enabled: true, .. } if edit.is_secret()),
+    )
+}
+
 /// [`armed`] for an armed form's window ([`Form::set_armed`]), for
 /// [`Extended::holds_back`](crate::Extended::holds_back); false on any other form.
 pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {

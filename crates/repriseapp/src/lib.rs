@@ -291,6 +291,8 @@ struct Slot {
     /// Made the first time the child is modal.
     dialog: Option<xdg_dialog_v1::XdgDialogV1>,
     caption: Caption,
+    /// The [`Extended::takes_password`] its tag last said.
+    password: bool,
     access: access::SlotAccess,
     /// The window's blur region object and the rects it last set.
     glass: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,

@@ -1,21 +1,13 @@
-//! One prompt at a time: a prompt that maps while another one has the keyboard waits behind it, so
-//! a key or a password meant for one never reaches the other.
+//! One prompt at a time has the keyboard, so a key or a password meant for one reaches no other and
+//! no window that opens. docs/security.md has the rules.
 //!
-//! - The prompts are the windows [`crate::mapfocus::is_prompt_window`] names, a `[focus] prompts`
-//!   box and the keyring prompt a grant focused, each with the boxes it owns. The location prompt,
-//!   a dialog of Reprise's own, is held back unopened (`dialogs.held`); a consent form with the
-//!   keyboard makes the windows wait as a prompt window does.
-//! - Not held back: a box the prompt with the keyboard owns, the password box the unlock of the
-//!   passphrase box with the keyboard waits for ([`State::answers_unlock`]), and the keyring prompt,
-//!   which goes by its grant ([`crate::mapfocus::KeyringGrant`]).
-//! - The prompt in front closing brings the oldest waiting one shown here up with the keyboard, as
-//!   if it had just mapped: its wait starts as the keyboard enters. So does the front prompt going
-//!   out of sight, at the end of the turn.
-//! - While one waits, all prompt windows share `layers.prompts`, the waiting ones at the bottom and
-//!   the oldest of them on top.
-//! - A pick by the person (a press, a switcher, the taskbar) goes to any prompt.
-//! - Any other window that would take the keyboard from a prompt, as it maps or by a token, opens or
-//!   stays under it and is next for the keyboard ([`State::held_under_prompt`]).
+//! - A prompt is a window that [`State::queues`], with the boxes it owns. One that maps while another
+//!   has the keyboard `waits` under it, and the oldest comes up as that one goes, as if it had just
+//!   mapped. Any other window is `held` under it ([`State::held_under_prompt`]), the keyring prompt
+//!   under a box for a key too, in spite of its grant ([`crate::mapfocus::KeyringGrant`]).
+//! - A password box is a prompt only until its password is sent, so one that needs opens over it.
+//! - The location prompt, a dialog of Reprise's own, is held back unopened (`dialogs.held`).
+//! - While one waits, all prompt windows share `layers.prompts` ([`State::stack_prompts`]).
 
 use crate::compositor::State;
 use crate::window::WindowId;
@@ -119,12 +111,12 @@ impl State {
     }
 
     /// `w`, mapping, waits. A `[focus] prompts` box gets the arm it would have taken the keyboard
-    /// with.
+    /// with, and so does a password box, which its program arms only where it opens unasked.
     pub(crate) fn start_waiting(&mut self, w: WindowId) {
         if let Some(win) = self.win_mut(w) {
             win.waits = true;
         }
-        if !self.queues(w) {
+        if !self.queues(w) || self.win(w).is_some_and(|x| x.password) {
             self.keyring_grant.arm_window(w);
         }
     }
@@ -277,6 +269,25 @@ impl State {
             || forms()
     }
 
+    fn only_marked(&self, w: WindowId) -> bool {
+        self.win(w).is_some_and(|x| {
+            let asks = |pid| crate::mapfocus::is_prompt_window(pid, x.device_prompt);
+            x.password && !self.prompt_pid(w).is_some_and(asks)
+        })
+    }
+
+    /// `w`, whose password is on its way, has the keyboard: the boxes that wait by their mark alone
+    /// come after it, before its owner.
+    pub(crate) fn marked_come_after(&mut self, w: WindowId) {
+        for b in self.waiting_prompts() {
+            if self.only_marked(b)
+                && let Some(x) = self.win_mut(b)
+            {
+                x.held = Some(w);
+            }
+        }
+    }
+
     /// The prompt in front closed, with the keyboard when `had_keyboard`: the oldest waiting one
     /// takes it, unless another prompt that did not wait has it or gets it back. Whether one did.
     pub(crate) fn next_prompt(&mut self, had_keyboard: bool) -> bool {
@@ -294,6 +305,15 @@ impl State {
         {
             return false;
         }
+        // The mark alone takes the keyboard from no window the user turned to.
+        for w in self.waiting_prompts() {
+            if !had_keyboard
+                && self.only_marked(w)
+                && let Some(x) = self.win_mut(w)
+            {
+                x.waits = false;
+            }
+        }
         let front = match had_keyboard {
             true => self.heir(),
             false => self.focused,
@@ -301,6 +321,10 @@ impl State {
         let form = crate::location::held_since(self).filter(|_| !self.desktop_locked());
         if let Some(w) = self.next_waiting(front, form) {
             log::info!("window {w:?}, a prompt that waited, takes the keyboard");
+            // What opened under the prompt that left comes after this one.
+            for x in self.windows.iter_mut().filter(|x| x.held.is_some()) {
+                x.held = Some(w);
+            }
             self.focus_window(w);
             return true;
         }
@@ -348,7 +372,7 @@ mod tests {
     use crate::inputproto::InputSource;
     use crate::mapfocus::{
         CONSENT_APP_ID, TEST_BLUETOOTH_PID, TEST_DRIVES_PID, TEST_LISTED_PROMPT_PID,
-        TEST_PROMPT_PID,
+        TEST_NETWORK_PID, TEST_PROMPT_PID, TEST_PROMPTER_PID,
     };
     use crate::window::WindowId;
     use crate::window::tests::above;
@@ -648,7 +672,11 @@ mod tests {
     }
 
     /// The programs with a main window and a box over it that is typed into, and that one's tag.
-    const TYPED_INTO: [(i32, &str); 1] = [(TEST_BLUETOOTH_PID, crate::window::DEVICE_PROMPT_TAG)];
+    const TYPED_INTO: [(i32, &str); 2] = [
+        (TEST_BLUETOOTH_PID, crate::window::DEVICE_PROMPT_TAG),
+        KEY_BOX,
+    ];
+    const KEY_BOX: (i32, &str) = (TEST_NETWORK_PID, "fixed-dialog password-box");
 
     /// One of [`TYPED_INTO`]'s boxes and the main window it is over.
     fn typed_into(h: &mut Harness, (pid, tag): (i32, &str)) -> (TestClient, Toplevel, Toplevel) {
@@ -691,6 +719,21 @@ mod tests {
             close(&mut h, &mut c, b);
             assert_eq!(h.state.focused, Some(w.id), "{of:?}");
         }
+    }
+
+    #[test]
+    fn a_window_held_under_a_prompt_comes_after_one_that_waited_and_before_its_owner() {
+        let (_, arrive) = ARRIVALS[0];
+        let mut h = desk();
+        let mut c = h.connect_as(KEY_BOX.0);
+        let list = h.map_toplevel(&mut c, "typed", 400, 300);
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let key_box = h.map_dialog(&mut c, "typed", Some(list), KEY_BOX.1, (300, 150));
+        let (_b, w) = arrive(&mut h);
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(key_box.id));
+        close(&mut h, &mut c, key_box);
+        assert_eq!(h.state.focused, Some(w.id));
     }
 
     #[test]
@@ -844,6 +887,118 @@ mod tests {
             let focused = if takes { two.id } else { one.id };
             assert_eq!(h.state.focused, Some(focused), "{front} {by}");
         }
+    }
+
+    #[test]
+    fn a_box_with_a_half_typed_password_keeps_the_keyboard() {
+        for id in [CONSENT_APP_ID, POLKIT] {
+            let mut h = desk();
+            let (mut c, _, key_box) = typed_into(&mut h, KEY_BOX);
+            let (_a, one) = prompt(&mut h, id);
+            assert_eq!(h.state.focused, Some(key_box.id), "{id}");
+            assert!(above(&h, key_box.id, one.id), "{id}");
+            let (_, arrive) = ARRIVALS[0];
+            let _app = arrive(&mut h);
+            assert_eq!(h.state.focused, Some(key_box.id), "{id}: an app's window");
+            h.map_toplevel(&mut c, "typed", 400, 300);
+            assert_eq!(h.state.focused, Some(key_box.id), "{id}: its own program's");
+            close(&mut h, &mut c, key_box);
+            assert_eq!(h.state.focused, Some(one.id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_password_box_waits_behind_a_prompt_and_comes_up_with_its_wait() {
+        let mut h = desk();
+        let mut c = h.connect_as(TEST_NETWORK_PID);
+        let list = h.map_toplevel(&mut c, "reprise.network", 400, 300);
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let tag = reprisebus::passwordbox::onto("");
+        let key_box = h.map_dialog(&mut c, "reprise.network", Some(list), &tag, (300, 150));
+        assert_eq!(h.state.focused, Some(one.id));
+        assert!(above(&h, one.id, key_box.id));
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(key_box.id));
+        key(&mut h, KEY_D, true);
+        key(&mut h, KEY_D, false);
+        h.roundtrip(&mut c);
+        assert!(!c.side.keys.contains(&(KEY_D, true)), "its wait runs");
+    }
+
+    #[test]
+    fn a_password_box_that_waited_takes_the_keyboard_from_no_window_turned_to() {
+        for (pid, tag, takes) in [(TEST_PROMPT_PID, "", true), (KEY_BOX.0, KEY_BOX.1, false)] {
+            let mut h = desk();
+            let mut other = h.connect_as(OTHER_APP);
+            let o = h.map_toplevel(&mut other, "other", 400, 300);
+            let (mut a, one) = prompt(&mut h, POLKIT);
+            let mut c = h.connect_as(pid);
+            let two = h.map_dialog(&mut c, "asks", None, tag, (300, 150));
+            assert_eq!(h.state.focused, Some(one.id), "{pid}");
+            h.state.focus_window(o.id);
+            close(&mut h, &mut a, one);
+            h.dispatch();
+            let holder = if takes { two.id } else { o.id };
+            assert_eq!(h.state.focused, Some(holder), "{pid}");
+            assert!(takes || above(&h, o.id, two.id), "{pid}");
+        }
+    }
+
+    #[test]
+    fn a_granted_keyring_prompt_opens_under_a_box_a_key_is_typed_into() {
+        let mut h = desk();
+        let (mut c, _, key_box) = typed_into(&mut h, KEY_BOX);
+        h.state.keyring_grant.arm(std::time::Instant::now());
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        let keyring = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(h.state.focused, Some(key_box.id));
+        assert!(above(&h, key_box.id, keyring.id));
+        close(&mut h, &mut c, key_box);
+        assert_eq!(h.state.focused, Some(keyring.id));
+    }
+
+    #[test]
+    fn a_password_box_lets_the_prompts_by_once_its_password_is_sent() {
+        let mut h = desk();
+        let (_c, _, key_box) = typed_into(&mut h, KEY_BOX);
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        assert_eq!(h.state.focused, Some(key_box.id));
+        h.state.set_tag(key_box.id, crate::window::FIXED_DIALOG_TAG);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(one.id), "the one that waited");
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(key_box.id));
+        let (mut b, two) = prompt(&mut h, POLKIT);
+        assert_eq!(h.state.focused, Some(two.id), "the one its answer needs");
+        let tag = reprisebus::passwordbox::onto(crate::window::FIXED_DIALOG_TAG);
+        h.state.set_tag(key_box.id, &tag);
+        close(&mut h, &mut b, two);
+        assert_eq!(h.state.focused, Some(key_box.id), "asked again");
+        let (_d, _) = prompt(&mut h, POLKIT);
+        assert_eq!(h.state.focused, Some(key_box.id));
+    }
+
+    #[test]
+    fn a_password_box_that_waits_comes_up_after_one_whose_password_was_sent() {
+        let mut h = desk();
+        let (mut c, _, key_box) = typed_into(&mut h, KEY_BOX);
+        let mut d = h.connect_as(KEY_BOX.0);
+        let two = h.map_dialog(&mut d, "two", None, KEY_BOX.1, (300, 150));
+        h.state.set_tag(key_box.id, crate::window::FIXED_DIALOG_TAG);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(key_box.id), "nobody turned away");
+        close(&mut h, &mut c, key_box);
+        assert_eq!(h.state.focused, Some(two.id));
+    }
+
+    #[test]
+    fn the_password_mark_of_another_program_queues_nothing() {
+        let mut h = desk();
+        let mut c = h.connect_as(OTHER_APP);
+        let tag = reprisebus::passwordbox::onto("");
+        h.map_dialog(&mut c, "other", None, &tag, (300, 150));
+        let (_a, one) = prompt(&mut h, POLKIT);
+        assert_eq!(h.state.focused, Some(one.id));
     }
 
     #[test]

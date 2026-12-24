@@ -434,6 +434,10 @@ impl repriseapp::Extended for NetAgent {
         b.is_some_and(|(_, b)| form_holds_back(b.form_mut(), ev))
     }
 
+    fn takes_password(&self, win: WinId) -> bool {
+        (self.shown.as_ref()).is_some_and(|(id, _)| win == box_win(*id))
+    }
+
     fn device_prompt(&self, win: WinId) -> bool {
         self.tagged
             && self
