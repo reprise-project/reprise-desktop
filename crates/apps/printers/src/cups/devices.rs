@@ -97,6 +97,23 @@ pub fn driverless_uri(uri: &str) -> bool {
         || uri.starts_with("dnssd://") && service_of(uri, &IPP_TYPES).is_some()
 }
 
+/// `typed` as an address cupsd takes: a host or IP stands for a driverless IPP printer, at its
+/// usual path when none is typed. `None` for nothing or a text with a space in it.
+pub fn address_uri(typed: &str) -> Option<String> {
+    let t = typed.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) {
+        return None;
+    }
+    if t.contains(":/") {
+        return Some(t.to_string());
+    }
+    let (host, path) = t.split_once('/').unwrap_or((t, "ipp/print"));
+    Some(match host.parse::<std::net::Ipv6Addr>() {
+        Ok(ip) => format!("ipp://[{ip}]/{path}"),
+        Err(_) => format!("ipp://{host}/{path}"),
+    })
+}
+
 const EXCLUDED_SCHEMES: [&str; 3] = ["cups-brf", "beh", "fax"];
 
 /// What cupsd's backends find within `secs` seconds, without the bare protocols ("socket", "ipp",

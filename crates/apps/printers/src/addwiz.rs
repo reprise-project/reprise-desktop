@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use reprisebus::avahi::unpercent;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -179,16 +180,22 @@ fn list_selected(form: &Form, id: &str) -> Option<usize> {
     }
 }
 
-/// A bare host or IP stands for a driverless IPP printer at its usual path.
-pub fn address_uri(typed: &str) -> Option<String> {
-    let t = typed.trim();
-    if t.is_empty() || t.contains(char::is_whitespace) {
-        return None;
-    }
-    if t.contains("://") {
-        return Some(t.to_string());
-    }
-    Some(format!("ipp://{t}/ipp/print"))
+/// What address `uri` calls the printer: its host, or the end of its path where that is a share or
+/// a device. Never its user name.
+fn address_name(uri: &str) -> String {
+    let uri = cups::without_userinfo(uri);
+    let uri = uri.split(['?', '#']).next().unwrap_or_default();
+    let name = match uri.split_once("://") {
+        Some((scheme, rest)) if !scheme.eq_ignore_ascii_case("smb") => {
+            let host = rest.split('/').next().unwrap_or_default();
+            match host.strip_prefix('[') {
+                Some(v6) => v6.split(']').next(),
+                None => host.split(':').next(),
+            }
+        }
+        _ => uri.trim_end_matches('/').rsplit('/').next(),
+    };
+    unpercent(name.unwrap_or_default())
 }
 
 pub fn suggest_name(from: &str) -> String {
@@ -254,7 +261,7 @@ impl AddWizard {
 
     fn uri(&self) -> Option<String> {
         if self.typed {
-            return address_uri(&self.address);
+            return cups::address_uri(&self.address);
         }
         Some(self.device.as_ref()?.uri.clone())
     }
@@ -528,15 +535,7 @@ impl AddWizard {
             let from = match self.chosen_device() {
                 Some(d) if !d.info.is_empty() => d.info.clone(),
                 Some(d) => d.make_model.clone(),
-                None => self
-                    .address
-                    .split("://")
-                    .last()
-                    .unwrap_or_default()
-                    .split(['/', ':'])
-                    .next()
-                    .unwrap_or_default()
-                    .to_string(),
+                None => address_name(uri.as_deref().unwrap_or_default()),
             };
             self.name = free_name(&suggest_name(&from), s);
             self.named_for = uri;
@@ -1186,17 +1185,27 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_address_is_a_uri() {
-        assert_eq!(
-            address_uri("10.0.0.7").as_deref(),
-            Some("ipp://10.0.0.7/ipp/print")
-        );
-        assert_eq!(
-            address_uri(" socket://10.0.0.7:9100 ").as_deref(),
-            Some("socket://10.0.0.7:9100")
-        );
-        assert_eq!(address_uri(""), None);
-        assert_eq!(address_uri("a b"), None);
+    fn a_typed_address_is_a_uri_and_names_the_printer_but_never_by_its_login() {
+        for (typed, uri, name) in [
+            ("10.0.0.7", "ipp://10.0.0.7/ipp/print", "10.0.0.7"),
+            ("fd00::12", "ipp://[fd00::12]/ipp/print", "fd00_12"),
+            ("fd00::12/ipp/lab", "ipp://[fd00::12]/ipp/lab", "fd00_12"),
+            ("10.0.0.7/ipp/print", "ipp://10.0.0.7/ipp/print", "10.0.0.7"),
+            (" socket://lab:9100 ", "socket://lab:9100", "lab"),
+            ("hp:/net/X?ip=10.0.0.5", "hp:/net/X?ip=10.0.0.5", "X"),
+            ("parallel:/dev/lp0", "parallel:/dev/lp0", "lp0"),
+            (
+                "smb://alice:secret@server/office%20jet",
+                "smb://alice:secret@server/office%20jet",
+                "office_jet",
+            ),
+            ("ipp://alice@server/", "ipp://alice@server/", "server"),
+        ] {
+            assert_eq!(cups::address_uri(typed).as_deref(), Some(uri));
+            assert_eq!(suggest_name(&address_name(uri)), name, "{typed}");
+        }
+        assert_eq!(cups::address_uri(""), None);
+        assert_eq!(cups::address_uri("a b"), None);
         let s = snap();
         let mut w = AddWizard::new(&s, None);
         w.devices_in(Ok(Vec::new()));
