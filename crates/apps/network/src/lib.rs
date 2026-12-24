@@ -699,7 +699,8 @@ impl NetApp {
             }
         };
         match import::plan(&path, text.as_deref(), &import::installed_plugins()) {
-            Ok(import::Plan::WireGuard(cfg)) => {
+            Ok(import::Plan::WireGuard(mut cfg)) => {
+                cfg.iface = wg::free_iface(&cfg.iface, &self.snapshot.vpns);
                 return self.show_vpn(VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, None)));
             }
             Ok(import::Plan::Plugins(kinds)) => self.send(nm::Cmd::Import { path, kinds }),

@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
+use reprisekit::classic::widgets::BUTTON_H;
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::controls::propsheet::{self, Buttons, PropSheet};
@@ -30,8 +30,6 @@ const FIELD_H: i32 = 20;
 const ROW_Y: i32 = 46;
 const PITCH: i32 = 30;
 const LABEL_DY: i32 = 4;
-/// The public key's row; its value takes two lines.
-const PUB_ROW: i32 = 3;
 const GEN_W: i32 = 75;
 
 const LIST: Rect = Rect::new(LABEL_X, ROW_Y, 290, 82);
@@ -108,13 +106,7 @@ fn set_cue(f: &mut Form, id: &str, cue: &str) {
 }
 
 fn row_y(i: i32) -> i32 {
-    ROW_Y + i * PITCH + if i > PUB_ROW { LINE_H } else { 0 }
-}
-
-/// A 44-character key does not fit one line of the field in every face.
-fn key_lines(key: &str) -> Vec<String> {
-    let (a, b) = key.split_at(key.len().div_ceil(2));
-    vec![a.to_string(), b.to_string()]
+    ROW_Y + i * PITCH
 }
 
 fn label(id: &'static str, i: i32, text: &str) -> Item {
@@ -146,14 +138,14 @@ fn iface_page(cfg: &wg::Config) -> Form {
             &tr!("wg-generate"),
             true,
         ),
-        label("pub_l", PUB_ROW, &tr!("wg-public-key")),
-        Item::new(
+        label("pub_l", 3, &tr!("wg-public-key")),
+        Item::edit(
             "pub",
-            Rect::new(FIELD_X, row_y(PUB_ROW) + LABEL_DY, FIELD_W, 2 * LINE_H),
-            Control::Lines(key_lines(
-                &wg::public_key(&cfg.private_key).unwrap_or_default(),
-            )),
-        ),
+            Rect::new(FIELD_X, row_y(3), FIELD_W, FIELD_H),
+            &wg::public_key(&cfg.private_key).unwrap_or_default(),
+            true,
+        )
+        .read_only(),
         label("addr_l", 4, &tr!("wg-addresses")),
         edit(
             "addr",
@@ -342,8 +334,8 @@ impl WgSheet {
             .unwrap_or(1);
         let cfg = wg::Config {
             name: format!("WireGuard {n}"),
-            iface: format!("wg{}", n - 1),
-            private_key: Psk::new(&wg::generate_key().unwrap_or_default()),
+            iface: wg::free_iface("wg0", existing),
+            private_key: wg::generate_key().unwrap_or_default(),
             peers: vec![wg::Peer::default()],
             ..wg::Config::default()
         };
@@ -436,7 +428,6 @@ impl WgSheet {
             preshared_key: Psk::new(f.edit_text("psk").trim()),
             endpoint: f.edit_text("endpoint").trim().to_string(),
             allowed_ips: wg::split(f.edit_text("allowed")),
-            // Anything but a number reads as none; the field is narrow enough that a typo shows.
             keepalive: keepalive.parse::<u16>().ok().filter(|&k| k != 0),
         };
         self.peers[i] = peer;
@@ -463,6 +454,31 @@ impl WgSheet {
         }
     }
 
+    /// Focuses a listen port that is no port and says so.
+    fn wrong_port(&mut self) -> Option<Outcome> {
+        let port = self.sheet.pages[TAB_IFACE].edit_text("port").trim();
+        if port.is_empty() || port.parse::<u16>().is_ok_and(|p| p != 0) {
+            return None;
+        }
+        self.sheet.open_tab(TAB_IFACE);
+        self.sheet.pages[TAB_IFACE].focus_id("port");
+        Some(Outcome::Problem(tr!("wg-check-port")))
+    }
+
+    /// The same for the shown peer's keepalive, before another peer takes its fields.
+    fn wrong_keepalive(&mut self) -> Option<Outcome> {
+        let i = self.shown?;
+        let keepalive = self.sheet.pages[TAB_PEERS].edit_text("keepalive").trim();
+        if keepalive.is_empty() || keepalive.parse::<u16>().is_ok() {
+            return None;
+        }
+        self.sync_list();
+        self.sheet.open_tab(TAB_PEERS);
+        self.sheet.pages[TAB_PEERS].focus_id("keepalive");
+        let number = (i + 1).to_string();
+        Some(Outcome::Problem(tr!("wg-check-keepalive", number = number)))
+    }
+
     fn focus_field(&mut self, field: Field) {
         let (tab, id, peer) = match field {
             Field::Name => (TAB_IFACE, "name", None),
@@ -487,6 +503,9 @@ impl WgSheet {
         match ev {
             propsheet::Event::Cancel => Outcome::Close,
             propsheet::Event::Ok => {
+                if let Some(wrong) = self.wrong_port().or_else(|| self.wrong_keepalive()) {
+                    return wrong;
+                }
                 self.take_peer_fields();
                 let cfg = self.config();
                 match wg::check(&cfg) {
@@ -512,12 +531,12 @@ impl WgSheet {
                     set_field(f, "key", &k);
                 }
                 let public = wg::public_key(f.edit_text("key")).unwrap_or_default();
-                f.set_lines("pub", &key_lines(&public));
+                f.show_edit_text("pub", &public);
                 Outcome::Redraw
             }
             form::Event::Changed("key") => {
                 let public = wg::public_key(f.edit_text("key")).unwrap_or_default();
-                f.set_lines("pub", &key_lines(&public));
+                f.show_edit_text("pub", &public);
                 Outcome::Redraw
             }
             form::Event::Default => self.event(propsheet::Event::Ok),
@@ -530,6 +549,9 @@ impl WgSheet {
     fn peers_event(&mut self, e: form::Event) -> Outcome {
         match e {
             form::Event::Changed("peers") => {
+                if let Some(wrong) = self.wrong_keepalive() {
+                    return wrong;
+                }
                 self.take_peer_fields();
                 let picked = match self.peers_form().item("peers").map(|i| &i.control) {
                     Some(Control::ListBox { list, .. }) => list.selected,
@@ -545,6 +567,9 @@ impl WgSheet {
                 Outcome::Redraw
             }
             form::Event::Pressed("add") => {
+                if let Some(wrong) = self.wrong_keepalive() {
+                    return wrong;
+                }
                 self.take_peer_fields();
                 self.peers.push(wg::Peer::default());
                 self.show_peer(Some(self.peers.len() - 1));
@@ -702,14 +727,6 @@ fn secret_cue(used: bool, greyed: bool, saved: bool) -> String {
 const STATIC_GROUP: Rect = Rect::new(12, ROW_Y + 4 * PITCH + 2, CLIENT.0 - 24, 4 * PITCH + 34);
 const STATIC_ROW_Y: i32 = STATIC_GROUP.y + 22;
 
-fn orow(i: i32) -> i32 {
-    ROW_Y + i * PITCH
-}
-
-fn olabel(id: &'static str, i: i32, text: &str) -> Item {
-    Item::label_at(id, LABEL_X, orow(i) + LABEL_DY, LABEL_W, text)
-}
-
 /// `browse` is a `browse-name` selector.
 fn file_row(id: &'static str, browse: &'static str, y: i32, text: &str) -> [Item; 2] {
     [
@@ -740,20 +757,20 @@ fn general_page(cfg: &ovpn::Config) -> Form {
     let labels: Vec<String> = ovpn::Auth::ALL.iter().map(|a| a.label()).collect();
     let types: Vec<&str> = labels.iter().map(String::as_str).collect();
     let mut f = Form::new(vec![
-        olabel("name_l", 0, &tr!("vpn-connection-name")),
-        edit("name", FIELD_X, orow(0), FIELD_W, &cfg.name, false),
-        olabel("gateway_l", 1, &tr!("ovpn-gateway")),
-        edit("gateway", FIELD_X, orow(1), FIELD_W, &cfg.gateway, false),
-        olabel("type_l", 2, &tr!("ovpn-type")),
-        Item::combo("type", FIELD_X, orow(2), FIELD_W, &types, types.len()),
-        olabel("user_l", 3, &tr!("ovpn-user")),
-        edit("user", FIELD_X, orow(3), FIELD_W, &cfg.user, false),
-        olabel("password_l", 4, &tr!("ovpn-password")),
-        edit("password", FIELD_X, orow(4), FIELD_W, "", true),
+        label("name_l", 0, &tr!("vpn-connection-name")),
+        edit("name", FIELD_X, row_y(0), FIELD_W, &cfg.name, false),
+        label("gateway_l", 1, &tr!("ovpn-gateway")),
+        edit("gateway", FIELD_X, row_y(1), FIELD_W, &cfg.gateway, false),
+        label("type_l", 2, &tr!("ovpn-type")),
+        Item::combo("type", FIELD_X, row_y(2), FIELD_W, &types, types.len()),
+        label("user_l", 3, &tr!("ovpn-user")),
+        edit("user", FIELD_X, row_y(3), FIELD_W, &cfg.user, false),
+        label("password_l", 4, &tr!("ovpn-password")),
+        edit("password", FIELD_X, row_y(4), FIELD_W, "", true),
         Item::lines_at(
             "note",
             LABEL_X,
-            orow(5) + 8,
+            row_y(5) + 8,
             FIELD_RIGHT - LABEL_X,
             &tr!("ovpn-note").lines().collect::<Vec<_>>(),
         ),
@@ -763,14 +780,14 @@ fn general_page(cfg: &ovpn::Config) -> Form {
 }
 
 fn auth_page(cfg: &ovpn::Config) -> Form {
-    let mut items = vec![olabel("ca_l", 0, &tr!("ovpn-ca"))];
-    items.extend(file_row("ca", "ca_browse", orow(0), &cfg.ca));
-    items.push(olabel("cert_l", 1, &tr!("ovpn-cert")));
-    items.extend(file_row("cert", "cert_browse", orow(1), &cfg.cert));
-    items.push(olabel("key_l", 2, &tr!("ovpn-key")));
-    items.extend(file_row("key", "key_browse", orow(2), &cfg.key));
-    items.push(olabel("keypass_l", 3, &tr!("ovpn-key-password")));
-    items.push(edit("keypass", FIELD_X, orow(3), FIELD_W, "", true));
+    let mut items = vec![label("ca_l", 0, &tr!("ovpn-ca"))];
+    items.extend(file_row("ca", "ca_browse", row_y(0), &cfg.ca));
+    items.push(label("cert_l", 1, &tr!("ovpn-cert")));
+    items.extend(file_row("cert", "cert_browse", row_y(1), &cfg.cert));
+    items.push(label("key_l", 2, &tr!("ovpn-key")));
+    items.extend(file_row("key", "key_browse", row_y(2), &cfg.key));
+    items.push(label("keypass_l", 3, &tr!("ovpn-key-password")));
+    items.push(edit("keypass", FIELD_X, row_y(3), FIELD_W, "", true));
     items.push(Item::group(
         "static_g",
         STATIC_GROUP,
@@ -1104,42 +1121,82 @@ mod tests {
         last
     }
 
-    fn shown_key(s: &WgSheet) -> Vec<String> {
-        match &s.sheet.pages[TAB_IFACE].item("pub").unwrap().control {
-            Control::Lines(lines) => lines.clone(),
-            other => panic!("pub is {other:?}"),
+    fn shown_key(s: &WgSheet) -> String {
+        s.sheet.pages[TAB_IFACE].edit_text("pub").to_string()
+    }
+
+    #[test]
+    fn the_public_key_can_be_copied_but_not_edited() {
+        const PUBLIC_A: &str = "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=";
+        let mut s = WgSheet::new(&cfg(), None);
+        let copied = |s: &mut WgSheet| {
+            let f = &mut s.sheet.pages[TAB_IFACE];
+            f.focus_id("pub");
+            f.key(form::Key::Edit(reprisekit::textedit::EditKey::SelectAll));
+            f.focused_edit().and_then(|e| e.copy_text())
+        };
+        assert_eq!(copied(&mut s).as_deref(), Some(PUBLIC_A));
+        type_into(&mut s.sheet.pages[TAB_IFACE], "pub", "x");
+        assert_eq!(copied(&mut s).as_deref(), Some(PUBLIC_A));
+
+        s.event(propsheet::Event::Page(
+            TAB_IFACE,
+            form::Event::Pressed("generate"),
+        ));
+        let public = shown_key(&s);
+        assert_ne!(public, PUBLIC_A);
+        type_into(&mut s.sheet.pages[TAB_IFACE], "pub", "x");
+        assert_eq!(copied(&mut s), Some(public), "still read-only");
+    }
+
+    #[test]
+    fn a_wrong_port_or_keepalive_keeps_the_sheet_open_on_it() {
+        let port = tr!("wg-check-port");
+        let keepalive = tr!("wg-check-keepalive", number = "1");
+        for (tab, id, typed, problem) in [
+            (TAB_IFACE, "port", "70000", Some(&port)),
+            (TAB_IFACE, "port", "5182O", Some(&port)),
+            (TAB_IFACE, "port", "0", Some(&port)),
+            (TAB_IFACE, "port", "", None),
+            (TAB_IFACE, "port", " 65535 ", None),
+            (TAB_PEERS, "keepalive", "25s", Some(&keepalive)),
+            (TAB_PEERS, "keepalive", "70000", Some(&keepalive)),
+            (TAB_PEERS, "keepalive", "0", None),
+            (TAB_PEERS, "keepalive", "", None),
+        ] {
+            let mut s = WgSheet::new(&cfg(), None);
+            set_field(&mut s.sheet.pages[tab], id, typed);
+            let out = s.event(propsheet::Event::Ok);
+            let Some(problem) = problem else {
+                assert!(matches!(out, Outcome::Save(_)), "{id} {typed:?}: {out:?}");
+                continue;
+            };
+            assert_eq!(out, Outcome::Problem(problem.clone()), "{id} {typed:?}");
+            assert_eq!(s.sheet.tabs.open, tab);
+            let f = &s.sheet.pages[tab];
+            assert_eq!(f.focus(), f.index_of(id));
+            assert_eq!(f.edit_text(id), typed);
         }
     }
 
-    /// A key of the widest characters, in DejaVu Sans at 100% and 200% text.
     #[test]
-    fn the_public_key_fits_its_field() {
-        let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
-            family: vec!["DejaVu Sans".into()],
-            ..Default::default()
-        });
-        if !text.has_face("DejaVu Sans") {
-            reprisekit::pins::skipped("DejaVu Sans is not installed");
-            return;
-        }
-        let mut s = WgSheet::new(&cfg(), None);
-        let page = &mut s.sheet.pages[TAB_IFACE];
-        let lines = key_lines(&format!("{}=", "W".repeat(43)));
-        page.set_lines("pub", &lines);
-        for pct in [100, 200] {
-            let theme = reprisekit::theme::Theme::default().with_form_text(pct);
-            page.drawn_with(&theme.paint());
-            let field = page.rect("pub").unwrap().width;
-            for l in &lines {
-                let w = text.measure(l, false, theme.fonts.size_px);
-                assert!(w <= field, "{pct}%: {w} px in {field}");
+    fn a_wrong_keepalive_keeps_its_peer_shown() {
+        let mut c = cfg();
+        c.peers.push(wg::Peer::default());
+        let mut s = WgSheet::new(&c, None);
+        set_field(&mut s.sheet.pages[TAB_PEERS], "keepalive", "25s");
+        s.sheet.pages[TAB_PEERS].select_list("peers", Some(1));
+        for ev in [form::Event::Changed("peers"), form::Event::Pressed("add")] {
+            let out = s.event(propsheet::Event::Page(TAB_PEERS, ev));
+            assert!(matches!(out, Outcome::Problem(_)), "{ev:?}: {out:?}");
+            assert_eq!((s.shown, s.peers.len()), (Some(0), 2));
+            let f = &s.sheet.pages[TAB_PEERS];
+            assert_eq!(f.edit_text("keepalive"), "25s");
+            match f.item("peers").map(|i| &i.control) {
+                Some(Control::ListBox { list, .. }) => assert_eq!(list.selected, Some(0)),
+                other => panic!("{other:?}"),
             }
         }
-        let (key, addr) = (
-            page.item("pub").unwrap().rect,
-            page.item("addr").unwrap().rect,
-        );
-        assert!(key.bottom() <= addr.y, "{key:?} runs into {addr:?}");
     }
 
     #[test]
@@ -1150,11 +1207,6 @@ mod tests {
             Outcome::Save(Box::new(cfg()))
         );
         assert_eq!(s.window_title(), "Away Properties");
-        assert_eq!(
-            shown_key(&s),
-            ["HIgo9xNzJMWLKASShiTqIy", "bxZ0U3wGLiUeJ1PKf8ykw="],
-            "the public key is text on two lines, not a field"
-        );
     }
 
     #[test]
@@ -1166,7 +1218,7 @@ mod tests {
         ));
         let key = s.sheet.pages[TAB_IFACE].edit_text("key").to_string();
         assert_ne!(key, KEY_A);
-        assert_eq!(Some(shown_key(&s).concat()), wg::public_key(&key));
+        assert_eq!(Some(shown_key(&s)), wg::public_key(&key));
     }
 
     #[test]
@@ -1227,14 +1279,16 @@ mod tests {
 
     #[test]
     fn a_fresh_sheet_has_a_key_a_free_name_and_one_peer() {
-        let taken = vec![nm::Vpn {
-            name: "WireGuard 1".into(),
+        let saved = |name: &str, iface: &str| nm::Vpn {
+            name: name.into(),
+            iface: iface.into(),
             ..nm::Vpn::default()
-        }];
-        let s = WgSheet::fresh(&taken);
-        let c = s.config();
-        assert_eq!(c.name, "WireGuard 2");
-        assert_eq!(c.iface, "wg1");
+        };
+        let fresh = |taken: &[nm::Vpn]| WgSheet::fresh(taken).config();
+        let c = fresh(&[saved("Home", "wg0"), saved("Office", "wg2")]);
+        assert_eq!((&*c.name, &*c.iface), ("WireGuard 1", "wg1"));
+        let c = fresh(&[saved("WireGuard 1", "away")]);
+        assert_eq!((&*c.name, &*c.iface), ("WireGuard 2", "wg0"));
         assert!(wg::decode_key(&c.private_key).is_some());
         assert_eq!(c.peers.len(), 1);
     }

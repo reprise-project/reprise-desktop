@@ -434,6 +434,8 @@ pub struct Vpn {
     pub conn_path: String,
     pub name: String,
     pub kind: String,
+    /// `connection.interface-name`, which a WireGuard connection always has.
+    pub iface: String,
     pub state: VpnState,
 }
 
@@ -728,6 +730,13 @@ pub struct Psk(Zeroizing<String>);
 impl Psk {
     pub fn new(key: &str) -> Psk {
         Psk(Zeroizing::new(key.to_string()))
+    }
+}
+
+/// Moves the text in, so no copy of it is left behind.
+impl From<String> for Psk {
+    fn from(key: String) -> Psk {
+        Psk(Zeroizing::new(key))
     }
 }
 
@@ -1321,6 +1330,7 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)]) -> Vec<Vpn> {
             conn_path: path.clone(),
             name: text(&meta, "id"),
             kind,
+            iface: text(&meta, "interface-name"),
             state: VpnState::Down,
         });
     }
@@ -2119,6 +2129,7 @@ mod tests {
                     props(vec![
                         ("type", Variant::from("wireguard")),
                         ("id", Variant::from("Away")),
+                        ("interface-name", Variant::from("wg0")),
                     ]),
                 )]),
             ),
@@ -2179,12 +2190,14 @@ mod tests {
                     conn_path: "/Settings/4".into(),
                     name: "Away".into(),
                     kind: "wireguard".into(),
+                    iface: "wg0".into(),
                     state: VpnState::Down,
                 },
                 Vpn {
                     conn_path: "/Settings/3".into(),
                     name: "Work".into(),
                     kind: "openvpn".into(),
+                    iface: String::new(),
                     state: VpnState::Down,
                 },
             ]
