@@ -41,7 +41,7 @@ use reprisekit::raster::Canvas;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
-use model::{Announced, Phase, Restart, Update};
+use model::{Announced, Change, Phase, Restart, Update};
 
 const ICON: &str = "system-software-update";
 
@@ -354,12 +354,23 @@ impl UpdatesApp {
                     let row = model::brought_row(&op, name);
                     self.brought.push((op, row));
                 }
+                let going = (ops.iter()).filter(|o| o.change == Change::Uninstall);
+                for op in going {
+                    if self.brought.iter().any(|(b, _)| b == op) {
+                        continue;
+                    }
+                    if let Some(u) = self.updates.iter().find(|u| op.is(u)) {
+                        let row = model::replaced_row(op, u);
+                        self.brought.push((op.clone(), row));
+                    }
+                }
                 let brought = (self.brought.iter())
                     .filter(|(b, _)| ops.contains(b))
                     .map(|(_, row)| row.key());
                 let picked: Vec<String> = listed.into_iter().chain(brought).collect();
                 self.window.pick(&picked);
-                self.phase = Phase::Needs(ops.len());
+                let more = ops.iter().filter(|o| o.change != Change::Uninstall);
+                self.phase = Phase::Needs(more.count().max(1));
                 if self.hidden {
                     let why = model::headline(&self.phase, &self.updates, 0);
                     self.notify((tr!("install-needs-title"), why), 0);
@@ -453,16 +464,21 @@ impl UpdatesApp {
         }
     }
 
+    /// The rows that are none of the updates found.
     fn brought_keys(&self) -> BTreeSet<String> {
-        self.brought.iter().map(|(_, row)| row.key()).collect()
+        (self.brought.iter())
+            .filter(|(op, _)| op.change != Change::Uninstall)
+            .map(|(_, row)| row.key())
+            .collect()
     }
 
     fn rows(&self) -> Vec<Update> {
         if self.brought.is_empty() {
             return self.updates.clone();
         }
-        let mut rows = self.updates.clone();
-        rows.extend(self.brought.iter().map(|(_, row)| row.clone()));
+        let mut rows: Vec<Update> = (self.brought.iter()).map(|(_, row)| row.clone()).collect();
+        let own = |u: &&Update| !self.brought.iter().any(|(_, row)| row.key() == u.key());
+        rows.extend(self.updates.iter().filter(own).cloned());
         model::sort(&mut rows);
         rows
     }
@@ -954,6 +970,8 @@ mod tests {
             id: id.into(),
             branch: "51".into(),
             name: name.into(),
+            change: Change::Update,
+            other: None,
         };
         let locale = op("org.gnome.Platform.Locale", "org.gnome.Platform.Locale");
         let needs = worker::Msg::Needs(vec![
@@ -1029,6 +1047,56 @@ mod tests {
             "a changed list drops the headline"
         );
         assert!(app.brought.is_empty(), "and the brought rows");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_app_that_goes_for_another_one_says_so_and_waits_for_a_second_install() {
+        let (mut app, dir) = restart_app("replaced", true);
+        let system = model::Install::System;
+        let old = Update {
+            id: "app/org.example.Old/x86_64/stable".into(),
+            origin: Origin::App(system),
+            ..update("Old")
+        };
+        app.worker_msg(worker::Msg::Checked(vec![(
+            Group::Flatpak,
+            Ok(vec![old.clone()]),
+        )]));
+        let op = |id: &str, name: &str, change, other: &str| model::Op {
+            install: system,
+            id: id.into(),
+            branch: "stable".into(),
+            name: name.into(),
+            change,
+            other: Some(other.into()),
+        };
+        let ops = [
+            op("org.example.New", "New", Change::Install, "Old"),
+            op("org.example.Old", "Old", Change::Uninstall, "New"),
+        ];
+        let needs = model::unpicked(&ops, std::slice::from_ref(&old), &[]).unwrap();
+        assert_eq!(needs, ops, "both wait");
+        for _ in 0..2 {
+            app.worker_msg(worker::Msg::Needs(needs.clone()));
+        }
+        assert_eq!(app.phase, Phase::Needs(1));
+        let about: Vec<String> = app.rows().iter().map(Update::about).collect();
+        assert_eq!(
+            about,
+            [
+                "New: replaces Old",
+                "Old: its maker replaced it by New, so Install uninstalls it"
+            ]
+        );
+        assert_eq!(app.rows()[0].type_cell(), "Application (system)");
+        let (text, theme) = window_env();
+        app.window.brought = app.brought_keys();
+        let rows = app.rows();
+        app.window.sync(&app.phase, &rows, false, &text, &theme);
+        let (picked, allowed) = app.picked();
+        assert_eq!(picked, [old]);
+        assert_eq!(model::unpicked(&ops, &picked, &allowed), Some(Vec::new()));
         let _ = std::fs::remove_dir_all(dir);
     }
 

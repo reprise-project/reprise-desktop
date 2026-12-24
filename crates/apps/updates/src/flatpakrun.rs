@@ -1,4 +1,4 @@
-//! The install sheet's Flatpak jobs. `flatpak -y` lets polkit refuse without asking for a password,
+//! The Flatpak jobs of the install sheet and the update list. `flatpak -y` lets polkit refuse without asking for a password,
 //! so `flatpak` runs on a terminal of its own and its questions are answered here.
 
 use std::collections::BTreeSet;
@@ -18,7 +18,26 @@ use crate::flatpak::{self, Follow, Pidfd};
 pub enum Stop {
     /// polkit did not let it go on: the password prompt was dismissed.
     Dismissed,
+    /// Told no at its last question, before it changed anything.
+    Declined,
     Failed(String),
+}
+
+/// Which questions are answered yes. Any other ends the job.
+#[derive(Clone, Copy, Debug)]
+pub enum Job<'a> {
+    /// `source` is the address of the one source it may add for a runtime.
+    Sheet { source: Option<&'a str> },
+    /// Takes the app that an update's maker put in the place of this one.
+    Update,
+    /// An [`Job::Update`] that is told no once it has said what it changes.
+    Plan,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Ran {
+    pub said: Follow,
+    pub ended: Result<(), Stop>,
 }
 
 pub struct Watch<'a> {
@@ -29,9 +48,9 @@ pub struct Watch<'a> {
     pub sized: &'a mut dyn FnMut(u64),
 }
 
-/// Without `-y`. `source` is the address of the one source it may add for a runtime.
-pub fn run(args: &[&str], source: Option<&str>, watch: Watch<'_>) -> Result<(), Stop> {
-    run_command(command(args), source, ASK_IDLE, watch)
+/// Without `-y`.
+pub fn run(args: &[&str], job: Job, watch: Watch<'_>) -> Ran {
+    run_command(command(args), job, ASK_IDLE, watch)
 }
 
 /// How long an unfinished line may stand before the job's progress starts. A password prompt
@@ -49,11 +68,18 @@ fn command(args: &[&str]) -> Command {
     cmd
 }
 
-fn run_command(
+fn run_command(cmd: Command, job: Job, idle: Duration, watch: Watch<'_>) -> Ran {
+    let mut said = Follow::default();
+    let ended = drive(cmd, job, idle, watch, &mut said);
+    Ran { said, ended }
+}
+
+fn drive(
     mut cmd: Command,
-    source: Option<&str>,
+    job: Job,
     idle: Duration,
     watch: Watch<'_>,
+    said: &mut Follow,
 ) -> Result<(), Stop> {
     let failed = |e: std::io::Error| Stop::Failed(tr!("flatpak-start-failed", why = e.to_string()));
     // Flatpak lays its table out for 80 columns when it writes to a pipe.
@@ -76,17 +102,19 @@ fn run_command(
             String::from_utf8_lossy(&s).into_owned()
         })
     });
-    let refused = converse(File::from(master), source, idle, watch.step, watch.sized);
-    if refused.is_some() {
+    let stopped = converse(File::from(master), job, idle, watch.step, watch.sized, said);
+    if matches!(stopped, Err(Stop::Failed(_))) {
         let _ = child.kill();
     }
     let status = child.wait().map_err(|e| Stop::Failed(e.to_string()))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
-    match refused {
-        Some(why) => Err(Stop::Failed(why)),
-        None if status.success() => Ok(()),
-        None if stderr.contains("not allowed for user") => Err(Stop::Dismissed),
-        None => Err(Stop::Failed(flatpak::complaint(&stderr))),
+    stopped?;
+    if status.success() {
+        Ok(())
+    } else if stderr.contains("not allowed for user") {
+        Err(Stop::Dismissed)
+    } else {
+        Err(Stop::Failed(flatpak::complaint(&stderr)))
     }
 }
 
@@ -110,22 +138,23 @@ fn raw(slave: &OwnedFd) -> std::io::Result<()> {
     }
 }
 
-/// Answers flatpak to its end; the reason when it asked for something the sheet did not name.
+/// Answers flatpak to its end, or stops at a question `job` has no answer for.
 fn converse(
     mut tty: File,
-    source: Option<&str>,
+    job: Job,
     idle: Duration,
     step: &mut dyn FnMut(&str, f64),
     sized: &mut dyn FnMut(u64),
-) -> Option<String> {
-    let mut follow = Follow::default();
+    follow: &mut Follow,
+) -> Result<(), Stop> {
     let mut told = false;
+    let mut ended = Ok(());
     let mut asks = Asks::default();
     let mut line = Vec::new();
     let mut buf = [0u8; 4096];
     let unknown = |line: &[u8]| {
         log::warn!("flatpak asked {:?}", String::from_utf8_lossy(line));
-        Some(tr!("installer-asked-other"))
+        Err(Stop::Failed(tr!("installer-asked-other")))
     };
     loop {
         if !line.is_empty() && follow.last.is_none() && !readable(&tty, idle) {
@@ -135,7 +164,7 @@ fn converse(
         let n = match tty.read(&mut buf) {
             Ok(n) if n > 0 => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            _ => return None,
+            _ => return ended,
         };
         for &b in &buf[..n] {
             if b != b'\n' {
@@ -155,18 +184,23 @@ fn converse(
                 }
             }
         }
-        let answer = match asks.question(&String::from_utf8_lossy(&line)) {
-            None => continue,
-            Some(Ask::Go) => "y\n",
-            Some(Ask::First) => "1\n",
-            Some(Ask::Source(url)) if source == Some(url.as_str()) => "y\n",
-            // A bundle's sheet names no source: Flatpak goes on when the runtime is there.
-            Some(Ask::Source(_)) if source.is_none() => "n\n",
-            Some(Ask::Source(url)) => {
-                log::warn!("flatpak asked to add the source {url:?}");
-                return Some(tr!("installer-source-unnamed"));
+        let answer = match (asks.question(&String::from_utf8_lossy(&line)), job) {
+            (None, _) => continue,
+            (Some(Ask::Go), Job::Plan) => {
+                ended = Err(Stop::Declined);
+                "n\n"
             }
-            Some(Ask::Other) => return unknown(&line),
+            (Some(Ask::Go | Ask::Take), _) => "y\n",
+            (Some(Ask::Replace), Job::Update | Job::Plan) => "y\n",
+            (Some(Ask::First), _) => "1\n",
+            (Some(Ask::Source(url)), Job::Sheet { source: Some(s) }) if s == url => "y\n",
+            // A bundle's sheet names no source: Flatpak goes on when the runtime is there.
+            (Some(Ask::Source(_)), Job::Sheet { source: None }) => "n\n",
+            (Some(Ask::Source(url)), _) => {
+                log::warn!("flatpak asked to add the source {url:?}");
+                return Err(Stop::Failed(tr!("installer-source-unnamed")));
+            }
+            (Some(Ask::Replace | Ask::Other), _) => return unknown(&line),
         };
         line.clear();
         if let Err(e) = tty.write_all(answer.as_bytes()) {
@@ -188,7 +222,12 @@ fn readable(tty: &File, wait: Duration) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Ask {
+    /// The last question, before anything changes.
     Go,
+    /// Take a runtime from the one source that has it.
+    Take,
+    /// Take the app that its maker put in the place of this one.
+    Replace,
     /// Which of several sources: the first, the one with the highest priority.
     First,
     /// Add the source at this address.
@@ -230,7 +269,8 @@ impl Asks {
         let yes = tail.ends_with(" [Y/n]: ");
         Some(match tail {
             _ if yes && tail.starts_with("Proceed with these changes to ") => Ask::Go,
-            "Do you want to install it? [Y/n]: " => Ask::Go,
+            "Do you want to install it? [Y/n]: " => Ask::Take,
+            "Replace? [Y/n]: " => Ask::Replace,
             _ if tail.starts_with("Which do you want to install (0 to abort)? [") => Ask::First,
             _ => Ask::Other,
         })
@@ -413,20 +453,60 @@ mod tests {
 
     /// Runs `script` where flatpak would run.
     fn talk(script: &str, source: Option<&str>) -> (Result<(), Stop>, Vec<(String, f64)>) {
+        let mut steps = Vec::new();
+        let ran = script_run(script, Job::Sheet { source }, &mut |id, f| {
+            steps.push((id.to_string(), f))
+        });
+        (ran.ended, steps)
+    }
+
+    fn script_run(script: &str, job: Job, step: &mut dyn FnMut(&str, f64)) -> Ran {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", script]);
-        let mut steps = Vec::new();
-        let ran = run_command(
+        run_command(
             cmd,
-            source,
+            job,
             Duration::from_secs(1),
             Watch {
-                step: &mut |id, f| steps.push((id.to_string(), f)),
+                step,
                 started: &mut |_| {},
                 sized: &mut |_| {},
             },
+        )
+    }
+
+    #[test]
+    fn a_signal_after_the_process_is_reaped_reaches_no_process() {
+        let mut fd = None;
+        let watch = Watch {
+            step: &mut |_, _| {},
+            started: &mut |f| fd = Some(f),
+            sized: &mut |_| {},
+        };
+        let ran = run_command(Command::new("true"), Job::Update, ASK_IDLE, watch);
+        assert_eq!(ran.ended, Ok(()));
+        let sent = fd.expect("a pidfd").interrupt();
+        assert_eq!(
+            sent.map_err(|e| e.raw_os_error()),
+            Err(Some(libc::ESRCH)),
+            "the reaped process is not signalled"
         );
-        (ran, steps)
+    }
+
+    #[test]
+    fn a_plan_and_its_run_both_take_a_replacement_and_only_the_run_goes_on() {
+        let script = format!(
+            "printf 'Info: app a.Old branch stable is end-of-life, in favor of a.New branch stable\\n\
+             Replace? [Y/n]: '; read a; {GO}printf '%s%s\\n' \"$a\" \"$b\" >&2; \
+             [ \"$a$b\" = yy ]"
+        );
+        let mut none = |_: &str, _: f64| {};
+        let plan = script_run(&script, Job::Plan, &mut none);
+        assert_eq!(plan.ended, Err(Stop::Declined), "yes, then no");
+        assert_eq!(plan.said.replaced, [("a.Old".into(), "a.New".into())]);
+        assert_eq!(script_run(&script, Job::Update, &mut none).ended, Ok(()));
+        let (sheet, _) = talk(&script, None);
+        assert_eq!(sheet, Err(Stop::Failed(tr!("installer-asked-other"))));
     }
 
     const SOURCE: &str = "printf 'The application org.example.App depends on runtimes from:\\n  \
@@ -494,7 +574,6 @@ mod tests {
         for ask in [
             "User: ",
             "Open browser? [Y/n]: ",
-            "Replace? [Y/n]: ",
             "Delete data for x? [y/n]: ",
         ] {
             assert_eq!(Asks::default().question(ask), Some(Ask::Other), "{ask}");
