@@ -1969,8 +1969,13 @@ fn a_file_with_a_wrong_value_is_named_at_the_start_and_kept_by_the_next_change()
         t.event(MAIN, Event::Wake, &mut ctx);
         assert_eq!(said(&t), !late);
         drop(held);
+        if late {
+            t.open_options();
+        }
         wake_until(&mut t, "a failed write is never told", said);
         assert!(box_text(&t).starts_with("Terminal cannot save the settings in /"));
+        let over = if late { OPTIONS } else { MAIN };
+        assert_eq!(t.parent(box_win(&t)), Some(over));
         t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
         mode(dir.path(), 0o700);
         let left = std::fs::read_to_string(&config).unwrap();

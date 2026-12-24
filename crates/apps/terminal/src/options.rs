@@ -72,6 +72,15 @@ pub struct ProfileForm {
 }
 
 impl Options {
+    /// The sheet or the dialog open over it.
+    pub fn front(&self) -> repriseapp::WinId {
+        match (&self.font_box, &self.editing) {
+            (Some(_), _) => crate::FONT,
+            (None, Some(_)) => crate::PROFILE,
+            (None, None) => crate::OPTIONS,
+        }
+    }
+
     /// The sheet on `s`; an empty family shows as `default_face`.
     pub fn new(s: &Settings, default_face: &str) -> Options {
         let pages = vec![
