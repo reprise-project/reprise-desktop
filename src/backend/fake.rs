@@ -40,12 +40,13 @@ pub(super) fn enable(state: &mut State, output: &Output, index: usize) -> Enable
     if !state.test_heads.contains(output) {
         return Enable::Refused;
     }
-    if let Some(&(_, answer)) = state.test_enable.iter().find(|(i, _)| *i == index) {
+    let retiring = (state.test_retiring.contains(output)).then_some(Enable::Queued);
+    let told = (state.test_enable.iter()).find(|(i, _)| *i == index);
+    if let Some(answer) = told.map(|(_, answer)| *answer).or(retiring) {
+        if answer == Enable::Queued && !state.test_reenable.contains(output) {
+            state.test_reenable.push(output.clone());
+        }
         return answer;
-    }
-    if let Some((_, reenable)) = state.test_retiring.iter_mut().find(|(o, _)| o == output) {
-        *reenable = true;
-        return Enable::Queued;
     }
     if !state.scene.outputs().contains(output) {
         let mode = output.modes().get(index).copied();
@@ -60,7 +61,7 @@ pub(super) fn disable(state: &mut State, output: &Output) -> bool {
         return false;
     }
     state.scene.remove_output(output);
-    state.test_retiring.push((output.clone(), false));
+    state.test_retiring.push(output.clone());
     let output = output.clone();
     (state.handle).insert_idle(move |state| retired(state, &output));
     true
@@ -68,11 +69,10 @@ pub(super) fn disable(state: &mut State, output: &Output) -> bool {
 
 /// `output`'s commit thread ended: an enable queued meanwhile runs, as `Step::Reenable` does.
 fn retired(state: &mut State, output: &Output) {
-    let Some(i) = state.test_retiring.iter().position(|(o, _)| o == output) else {
-        return;
-    };
-    let (_, reenable) = state.test_retiring.remove(i);
-    if reenable && state.test_heads.contains(output) {
+    state.test_retiring.retain(|o| o != output);
+    let queued = state.test_reenable.iter().position(|o| o == output);
+    if queued.map(|i| state.test_reenable.remove(i)).is_some() && state.test_heads.contains(output)
+    {
         state.set_in_layout(output, true);
     }
 }
