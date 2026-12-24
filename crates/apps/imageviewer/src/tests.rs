@@ -3619,6 +3619,8 @@ mod saving {
                  Save under another name."
             )
         );
+        let win = v.error.win().expect("the box is up");
+        assert_eq!(v.parent(win), Some(save::SAVE_AS), "over Save As");
         assert_eq!(v.view.turns, 1);
         v.saveas_picked(dir.path().join("b.png"));
         assert!(land(&mut v, &mut ctx).quit, "saved, it goes on to close");
