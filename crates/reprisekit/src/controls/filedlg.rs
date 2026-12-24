@@ -24,6 +24,7 @@ use crate::controls::menu::MenuLayout;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::pathcomplete::{self, PathComplete, Scope};
 use crate::controls::placesbar::{self, Place, PlacesBar};
+use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::shellview::{self, Mode, ShellView};
 use crate::controls::toolbar::{self, ToolBar};
 use crate::pointer::Nav;
@@ -452,6 +453,18 @@ enum Focus {
     ToolBar,
 }
 
+/// A scrollbar of the dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bar {
+    /// The file list's, down or across.
+    Shell,
+    /// The navigation pane's.
+    Pane,
+    Places,
+    LookIn,
+    FileType,
+}
+
 const FOCUS_ORDER: [Focus; 9] = [
     Focus::FileName,
     Focus::FileType,
@@ -591,6 +604,8 @@ pub struct FileDlg {
     marquee: Option<shellview::MarqueeDrag>,
     /// A Details divider held: its column, the press's x and the column's width at the press.
     resizing: Option<(usize, i32, i32)>,
+    /// The scrollbar whose thumb the pointer holds.
+    thumb: Option<(Bar, ThumbDrag)>,
     /// The left button in File name.
     name_press: FieldPress,
     /// The left button in the rename box.
@@ -798,6 +813,7 @@ impl FileDlg {
             context: None,
             marquee: None,
             resizing: None,
+            thumb: None,
             name_press: FieldPress::default(),
             rename_press: FieldPress::default(),
             expected: None,

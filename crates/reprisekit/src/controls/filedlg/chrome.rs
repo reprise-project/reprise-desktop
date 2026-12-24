@@ -17,8 +17,8 @@
 
 use super::context::{Cmd, Row};
 use super::{
-    BUTTON_W, Crumb, DlgMode, Event, FIELD_X, FILENAME_H, FILETYPE_H, FileDlg, Focus, FolderId,
-    Hit, LABEL_DY, Layout as DlgLayout, Pending, ROW_LABEL_X, SHELL_LEAST, cancel_label,
+    BUTTON_W, Bar, Crumb, DlgMode, Event, FIELD_X, FILENAME_H, FILETYPE_H, FileDlg, Focus,
+    FolderId, Hit, LABEL_DY, Layout as DlgLayout, Pending, ROW_LABEL_X, SHELL_LEAST, cancel_label,
     filename_label, split_mnemonic, views_items,
 };
 use crate::art::cmdglyph::{self, CmdGlyph};
@@ -29,6 +29,7 @@ use crate::controls::commandbar::{self, Commandbar, RightItem};
 use crate::controls::explorerbar::{self, ExplorerBar, NAV_DIVIDER_W};
 use crate::controls::form;
 use crate::controls::hosted::Hosted;
+use crate::controls::listview::NUDGE;
 use crate::controls::menu::{ContextBitmaps, MenuItem, MenuStyle};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navrow::{self, NavRow};
@@ -37,7 +38,7 @@ use crate::controls::treeview::{self, Node, Style, TreeView};
 use crate::glob;
 use crate::look::Paint;
 use crate::look::widgets::item;
-use crate::pointer::Click;
+use crate::pointer::{Axis, Click};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::{Caret, EditKey};
@@ -413,7 +414,13 @@ impl FileDlg {
     }
 
     /// The chrome laid out with text, as the last layout for the keys.
-    fn chrome_parts(&self, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetrics) -> Layout {
+    pub(super) fn chrome_parts(
+        &self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        cm: &ControlMetrics,
+    ) -> Layout {
         let frame = self.chrome_frame(r, cm);
         let nav = navrow::layout(frame.nav, cm);
         let bar = commandbar::layout(&self.chrome.bar, frame.bar, text, px, cm);
@@ -1369,16 +1376,14 @@ impl FileDlg {
                 self.open_pane_row()
             }
             treeview::Hit::VBar(b) => {
-                use crate::classic::widgets::BarHit;
-                let rows = tl.rows as i64;
-                let by = match b {
-                    BarHit::Back => -1,
-                    BarHit::Forward => 1,
-                    BarHit::PageBack => -rows,
-                    BarHit::PageForward => rows,
-                    _ => 0,
-                };
-                tree.scroll(by, &tl);
+                let by = self.press_scrollbar(Bar::Pane, Axis::Vertical, b);
+                (self.chrome.tree).scroll(by.by(1, tl.rows as i64), &tl);
+                Event::Redraw
+            }
+            treeview::Hit::HBar(b) => {
+                let by = self.press_scrollbar(Bar::Pane, Axis::Horizontal, b);
+                let by = by.by(NUDGE as i64, tl.body.width as i64);
+                (self.chrome.tree).hscroll(by as i32, &tl);
                 Event::Redraw
             }
             _ => Event::Redraw,

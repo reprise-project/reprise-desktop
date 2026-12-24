@@ -1452,3 +1452,21 @@ fn a_glass_details_divider_drags_and_esc_puts_it_back() {
     d.release_with(&text, 12, r, x + 30, y);
     assert_eq!(d.shell.columns[0].width, width);
 }
+
+#[test]
+fn the_navigation_panes_thumbs_follow_the_pointer() {
+    let (mut d, theme, text) = glass(DlgMode::Open);
+    let mut place = places().pop().unwrap();
+    place.label = "Projects with a name longer than the pane".into();
+    d.set_places(vec![place; 60], vec![None; 60]);
+    shot(&d, &theme, &text, 1);
+    let tl = parts(&d).tree.expect("a pane");
+    let r = client(&d);
+    let bar = tl.scrollbar.expect("a bar");
+    scrollbars::drag_to_end(&mut d, &text, theme.fonts.size_px, r, bar);
+    let bar = tl.hscroll.expect("a bar across");
+    scrollbars::drag_to_end(&mut d, &text, theme.fonts.size_px, r, bar);
+    let tree = &d.chrome.tree;
+    assert_eq!(tree.top, tree.visible().len() - tl.rows);
+    assert_eq!(tree.left, tl.content_w - tl.body.width);
+}

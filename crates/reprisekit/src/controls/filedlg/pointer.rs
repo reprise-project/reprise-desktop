@@ -1,5 +1,5 @@
 use super::{
-    DlgMode, Event, FileDlg, Focus, Hit, TOOLBAR_BACK, TOOLBAR_NEW_FOLDER, TOOLBAR_UP,
+    Bar, DlgMode, Event, FileDlg, Focus, Hit, TOOLBAR_BACK, TOOLBAR_NEW_FOLDER, TOOLBAR_UP,
     TOOLBAR_VIEWS, rows, views_items,
 };
 use crate::classic::widgets::{BarHit, bar_hit};
@@ -10,20 +10,13 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::navrow;
 use crate::controls::pathcomplete;
 use crate::controls::placesbar;
+use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::controls::shellview;
 use crate::controls::toolbar;
-use crate::pointer::{Nav, Shape, WHEEL_ROWS};
+use crate::pointer::{Axis, Nav, Shape, WHEEL_ROWS};
 use crate::raster::Rect;
 use crate::selection::Mods;
 use crate::text::TextRenderer;
-
-fn combo_click(combo: &mut Combo, h: combo::Hit) {
-    if combo.open.is_some() {
-        combo.press_list(h);
-    } else if matches!(h, combo::Hit::Field | combo::Hit::Drop) {
-        combo.toggle();
-    }
-}
 
 impl FileDlg {
     /// The pointer over `hit`: the I-beam on File name and the rename box, the column arrow on a
@@ -279,7 +272,7 @@ impl FileDlg {
             }
             Some(Hit::FileType(h)) => {
                 self.focus = Focus::FileType;
-                combo_click(&mut self.filetype, h);
+                self.list_click(Bar::FileType, h);
                 Event::Redraw
             }
             Some(Hit::LookIn(h)) => self.lookin_click(h),
@@ -299,6 +292,7 @@ impl FileDlg {
                 Event::NeedPlace(i)
             }
             Some(Hit::PlacesBar(h)) => {
+                self.press_scrollbar(Bar::Places, Axis::Vertical, h);
                 let bar = self.places_rect(r, cm);
                 if self.places.bar_press(h, bar, cm) {
                     Event::Redraw
@@ -378,15 +372,89 @@ impl FileDlg {
         }
     }
 
+    /// A press on Look in or Files of type: `bar` is its open list's.
+    fn list_click(&mut self, bar: Bar, h: combo::Hit) {
+        if let combo::Hit::Bar(b) = h {
+            self.press_scrollbar(bar, Axis::Vertical, b);
+        }
+        let combo = match bar {
+            Bar::LookIn => &mut self.lookin,
+            _ => &mut self.filetype,
+        };
+        if combo.open.is_some() {
+            combo.press_list(h);
+        } else if matches!(h, combo::Hit::Field | combo::Hit::Drop) {
+            combo.toggle();
+        }
+    }
+
+    /// A press on part `hit` of `bar`: on the thumb it holds it for [`FileDlg::drag_thumb`].
+    pub(super) fn press_scrollbar(&mut self, bar: Bar, axis: Axis, hit: BarHit) -> Press {
+        let mut thumb = ThumbDrag::default();
+        let press = thumb.press(axis, hit);
+        self.thumb = thumb.holding().then_some((bar, thumb));
+        press
+    }
+
+    /// The held `thumb` of `bar` follows the pointer to (`x`, `y`); true when its view scrolled.
+    fn drag_thumb(
+        &mut self,
+        (bar, thumb): (Bar, ThumbDrag),
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        (x, y): (i32, i32),
+    ) -> bool {
+        let cm = self.drawn.0.get();
+        let (down, across) = (thumb.grab(Axis::Vertical), thumb.grab(Axis::Horizontal));
+        match bar {
+            Bar::Shell => {
+                let lay = self.shell_layout(r, &cm);
+                match (down, across) {
+                    (Some(grab), _) => shellview::drag_thumb(&mut self.shell, y, grab, &lay),
+                    (_, Some(grab)) => shellview::drag_hthumb(&mut self.shell, x, grab, &lay),
+                    _ => false,
+                }
+            }
+            Bar::Pane => {
+                let Some(lay) = self.chrome_parts(text, px, r, &cm).tree else {
+                    return false;
+                };
+                let tree = &mut self.chrome.tree;
+                match (down, across) {
+                    (Some(grab), _) => {
+                        let to = tree.top_at(&lay, y, grab);
+                        tree.scroll(to as i64 - tree.top as i64, &lay)
+                    }
+                    (_, Some(grab)) => {
+                        let to = tree.left_at(&lay, x, grab);
+                        tree.hscroll(to - tree.left_in(&lay), &lay)
+                    }
+                    _ => false,
+                }
+            }
+            Bar::Places => {
+                let rect = self.places_rect(r, &cm);
+                self.places.drag_bar(&thumb, y, rect, &cm)
+            }
+            Bar::LookIn => {
+                let lay = self.layout(text, px, r, &cm).lookin;
+                self.lookin.drag_bar(&lay, &thumb, y)
+            }
+            Bar::FileType => {
+                let lay = self.layout(text, px, r, &cm).filetype;
+                self.filetype.drag_bar(&lay, &thumb, y)
+            }
+        }
+    }
+
     fn lookin_click(&mut self, h: combo::Hit) -> Event {
         self.focus = Focus::LookIn;
-        if let combo::Hit::Row(i) = h {
-            combo_click(&mut self.lookin, h);
-            if let Some(id) = self.lookin_target(i) {
-                return Event::NeedListing(id);
-            }
-        } else {
-            combo_click(&mut self.lookin, h);
+        self.list_click(Bar::LookIn, h);
+        if let combo::Hit::Row(i) = h
+            && let Some(id) = self.lookin_target(i)
+        {
+            return Event::NeedListing(id);
         }
         Event::Redraw
     }
@@ -406,26 +474,18 @@ impl FileDlg {
                     self.sync_name_field();
                 }
             }
-            // Both bars' arrows and tracks. The thumbs are not dragged
-            // here: the dialog tracks no press but the toolbar's.
-            shellview::Hit::VBar(BarHit::Back)
-            | shellview::Hit::VBar(BarHit::Forward)
-            | shellview::Hit::VBar(BarHit::PageBack)
-            | shellview::Hit::VBar(BarHit::PageForward)
-            | shellview::Hit::HBar(BarHit::Back)
-            | shellview::Hit::HBar(BarHit::Forward)
-            | shellview::Hit::HBar(BarHit::PageBack)
-            | shellview::Hit::HBar(BarHit::PageForward) => {
-                let sv = &mut self.shell;
-                match h {
-                    shellview::Hit::VBar(BarHit::Back) => shellview::scroll(sv, -1, lay),
-                    shellview::Hit::VBar(BarHit::Forward) => shellview::scroll(sv, 1, lay),
-                    shellview::Hit::VBar(BarHit::PageBack) => shellview::page(sv, -1, lay),
-                    shellview::Hit::VBar(BarHit::PageForward) => shellview::page(sv, 1, lay),
-                    shellview::Hit::HBar(BarHit::Back) => shellview::hstep(sv, -1, lay),
-                    shellview::Hit::HBar(BarHit::Forward) => shellview::hstep(sv, 1, lay),
-                    shellview::Hit::HBar(BarHit::PageBack) => shellview::hpage(sv, -1, lay),
-                    _ => shellview::hpage(sv, 1, lay),
+            shellview::Hit::VBar(b) => {
+                match self.press_scrollbar(Bar::Shell, Axis::Vertical, b) {
+                    Press::Lines(n) => shellview::scroll(&mut self.shell, n as i32, lay),
+                    Press::Pages(n) => shellview::page(&mut self.shell, n as i32, lay),
+                    Press::Grab | Press::Nothing => false,
+                };
+            }
+            shellview::Hit::HBar(b) => {
+                match self.press_scrollbar(Bar::Shell, Axis::Horizontal, b) {
+                    Press::Lines(n) => shellview::hstep(&mut self.shell, n as i32, lay),
+                    Press::Pages(n) => shellview::hpage(&mut self.shell, n as i32, lay),
+                    Press::Grab | Press::Nothing => false,
                 };
             }
             _ => {}
@@ -497,7 +557,7 @@ impl FileDlg {
         self.filter_event(before, ev)
     }
 
-    fn shell_offset(&self) -> (usize, i32) {
+    pub(super) fn shell_offset(&self) -> (usize, i32) {
         (self.shell.top, self.shell.left)
     }
 
@@ -686,6 +746,7 @@ impl FileDlg {
             m.release(&mut self.shell);
         }
         self.resizing = None;
+        self.thumb = None;
         self.release_fields();
         self.toolbar.pressed = None;
         self.shell.header.clear();
@@ -700,10 +761,14 @@ impl FileDlg {
         self.rename_press.release();
     }
 
-    /// Ends a sweep in a text field, or a press on a toolbar button, a Details column title (sorting by it when released on
-    /// it), a divider drag, a place or a marquee, the presses the dialog tracks.
+    /// Ends the presses the dialog tracks: a scrollbar thumb's drag, a sweep in a text field, a
+    /// toolbar button, a Details column title (sorting by it when released on it), a divider
+    /// drag, a place or a marquee.
     pub fn release(&mut self) -> Event {
         self.release_fields();
+        if self.thumb.take().is_some() {
+            return Event::None;
+        }
         if let Some(m) = self.marquee.take() {
             m.release(&mut self.shell);
             return Event::Redraw;
@@ -727,9 +792,9 @@ impl FileDlg {
         }
     }
 
-    /// The pointer moved to (`x`, `y`) in `r`: a sweep in File name or the rename box extends its
-    /// selection, a held Details divider sizes its column, the
-    /// column title or the place under it lights, or the held title follows it. A redraw only
+    /// The pointer moved to (`x`, `y`) in `r`: a held scrollbar thumb scrolls its view, a sweep in
+    /// File name or the rename box extends its selection, a held Details divider sizes its column,
+    /// the column title or the place under it lights, or the held title follows it. A redraw only
     /// when that changed and the look draws it lit.
     /// The extra rows light their own control under it, and a cut label there times its tip
     /// ([`FileDlg::blink`]). While a list is open only that list lights, and no label tips.
@@ -744,7 +809,8 @@ impl FileDlg {
                 false => Event::None,
             };
         }
-        if let Some(moved) = self.sweep_field(text, px, r, x, y) {
+        let dragged = (self.thumb).map(|held| self.drag_thumb(held, text, px, r, (x, y)));
+        if let Some(moved) = dragged.or_else(|| self.sweep_field(text, px, r, x, y)) {
             return match moved {
                 true => Event::Redraw,
                 false => Event::None,
