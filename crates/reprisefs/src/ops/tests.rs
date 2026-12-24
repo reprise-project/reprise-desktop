@@ -848,15 +848,35 @@ fn a_merge_never_replaces_a_file_with_a_link_to_it() {
         fs::write(src.join("a.txt"), "a").unwrap();
         link(&dest.join("R/q1/x.txt"), &src.join("q1/x.txt")).unwrap();
         let put = |over: Option<Replacing>| {
-            put_in_with(&src, "R", false, &dest, op, &[], &sc, over.as_ref())
+            let (over, stop) = (over.as_ref(), &AtomicBool::new(false));
+            put_in_until(
+                &src,
+                "R",
+                false,
+                None,
+                &dest,
+                op,
+                &[],
+                &sc,
+                over,
+                None,
+                stop,
+            )
         };
 
-        let err = put(yes_all(&src, &dest.join("R"))).unwrap_err();
-        let (_, text) = op.whole_failure("R", &err);
+        // Linked after the question.
+        let mut asked = yes(Seen::of(&dest.join("R"))).unwrap();
+        let seen = Seen::of(&dest.join("R/q1/x.txt")).unwrap();
+        asked.files.insert("q1/x.txt".into(), seen);
+        let err = put(Some(asked)).unwrap_err();
+        let (_, text) = op.whole_failure("R", &err.error);
         assert!(text.contains("'q1/x.txt' in it: The source and"), "{text}");
         assert!(!dest.join("R/a.txt").exists(), "nothing was merged");
 
-        put(yes(Seen::of(&dest.join("R")))).unwrap();
+        let all = yes_all(&src, &dest.join("R"));
+        assert!(all.as_ref().is_some_and(|r| r.files.is_empty()), "asked");
+        let landing = put(all).unwrap();
+        assert!(landing.left.is_empty(), "nothing to tell: {op:?}");
         assert_eq!(fs::read_to_string(dest.join("R/a.txt")).unwrap(), "a");
         for side in [&src, &dest.join("R")] {
             let kept = fs::read_to_string(side.join("q1/x.txt")).unwrap();
