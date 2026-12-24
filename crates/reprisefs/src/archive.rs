@@ -761,16 +761,29 @@ fn zip_directory_upto(file: &Path, most: Option<u64>) -> Option<Vec<u8>> {
 
 /// [`zip_directory_upto`] of an open file, a failed read told apart from a file that is no whole zip.
 fn directory_in(f: &std::fs::File, most: Option<u64>) -> std::io::Result<Option<Vec<u8>>> {
-    use std::os::unix::fs::FileExt;
+    let Some((offset, size)) = directory_place(f)? else {
+        return Ok(None);
+    };
+    match most {
+        Some(most) => read_at(f, offset, size.min(most)).map(Some),
+        None if size > MAX_ZIP_DIRECTORY => Ok(None),
+        None => read_at(f, offset, size).map(Some),
+    }
+}
+
+fn read_at(f: &std::fs::File, at: u64, n: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = vec![0; n as usize];
+    std::os::unix::fs::FileExt::read_exact_at(f, &mut bytes, at)?;
+    Ok(bytes)
+}
+
+/// Where the zip `f` holds its central directory, as its offset and size, by its end records.
+fn directory_place(f: &std::fs::File) -> std::io::Result<Option<(u64, u64)>> {
     const EOCD: usize = 22;
     let len = f.metadata()?.len();
-    let read = |at: u64, n: u64| -> std::io::Result<Option<Vec<u8>>> {
-        if at.checked_add(n).is_none_or(|end| end > len) {
-            return Ok(None);
-        }
-        let mut bytes = vec![0; n as usize];
-        f.read_exact_at(&mut bytes, at)?;
-        Ok(Some(bytes))
+    let read = |at: u64, n: u64| match at.checked_add(n).is_none_or(|end| end > len) {
+        true => Ok(None),
+        false => read_at(f, at, n).map(Some),
     };
     // An empty zip is its end record alone.
     let starts = [*b"PK\x03\x04", *b"PK\x05\x06"];
@@ -787,8 +800,8 @@ fn directory_in(f: &std::fs::File, most: Option<u64>) -> std::io::Result<Option<
     else {
         return Ok(None);
     };
-    let mut place = le(&tail, end + 12, 4).zip(le(&tail, end + 16, 4));
-    if place.is_some_and(|(size, offset)| size == 0xffff_ffff || offset == 0xffff_ffff) {
+    let mut place = le(&tail, end + 16, 4).zip(le(&tail, end + 12, 4));
+    if place.is_some_and(|(offset, size)| size == 0xffff_ffff || offset == 0xffff_ffff) {
         let record = (end.checked_sub(20))
             .filter(|&at| tail[at..at + 4] == *b"PK\x06\x07")
             .and_then(|at| le(&tail, at + 8, 8));
@@ -796,23 +809,45 @@ fn directory_in(f: &std::fs::File, most: Option<u64>) -> std::io::Result<Option<
             Some(at) => read(at, 56)?.filter(|r| r[..4] == *b"PK\x06\x06"),
             None => None,
         };
-        place = record.and_then(|r| le(&r, 40, 8).zip(le(&r, 48, 8)));
+        place = record.and_then(|r| le(&r, 48, 8).zip(le(&r, 40, 8)));
     }
-    let Some((size, offset)) = place else {
-        return Ok(None);
+    Ok(place.filter(|(offset, size)| offset.checked_add(*size).is_some_and(|end| end <= len)))
+}
+
+/// Clears the UTF-8 flag bsdtar sets on every name of the zip `zip` that is not ASCII from those
+/// that are not UTF-8: it refuses to list or extract an entry flagged so. `zip` is one that
+/// bsdtar wrote, open for writing.
+pub(crate) fn unflag_bad_names(zip: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::FileExt;
+    const UTF8: u8 = 0x08;
+    let zip = (std::fs::OpenOptions::new().read(true).write(true))
+        .open(format!("/proc/self/fd/{}", zip.as_raw_fd()))?;
+    let Some((start, size)) = directory_place(&zip)? else {
+        return Ok(());
     };
-    if offset.checked_add(size).is_none_or(|end| end > len) {
-        return Ok(None);
+    let dir = read_at(&zip, start, size)?;
+    for r in zip_records(&dir) {
+        let odd = || std::io::Error::from(std::io::ErrorKind::InvalidData);
+        let r = r.ok_or_else(odd)?;
+        if r.flags & 0x800 == 0 || std::str::from_utf8(r.name).is_ok() {
+            continue;
+        }
+        let local = zip64_offset(&r).ok_or_else(odd)?;
+        let head = read_at(&zip, local, 8)?;
+        if head[..4] != *b"PK\x03\x04" {
+            return Err(odd());
+        }
+        zip.write_all_at(&[head[7] & !UTF8], local + 7)?;
+        zip.write_all_at(&[(r.flags >> 8) as u8 & !UTF8], start + r.at as u64 + 9)?;
     }
-    match most {
-        Some(most) => read(offset, size.min(most)),
-        None if size > MAX_ZIP_DIRECTORY => Ok(None),
-        None => read(offset, size),
-    }
+    Ok(())
 }
 
 /// One entry's record in a zip's central directory.
 struct ZipRecord<'a> {
+    /// Where the directory's bytes hold it.
+    at: usize,
     flags: u64,
     method: u64,
     /// The mode of an entry made on unix.
@@ -820,8 +855,12 @@ struct ZipRecord<'a> {
     /// The MS-DOS time and date, as one little-endian word.
     dos: u64,
     crc: u64,
-    /// The uncompressed size, all ones when its zip64 extra field holds it.
+    /// The compressed size, all ones when its zip64 extra field holds it, as the two below.
+    packed: u64,
+    /// The uncompressed size.
     size: u64,
+    /// Where the zip holds the entry's local header.
+    offset: u64,
     name: &'a [u8],
     extra: &'a [u8],
 }
@@ -841,6 +880,7 @@ fn zip_records(dir: &[u8]) -> impl Iterator<Item = Option<ZipRecord<'_>>> {
             let comment_len = le(dir, here + 32, 2)? as usize;
             let name_at = here + 46;
             let r = ZipRecord {
+                at: here,
                 flags: le(dir, here + 8, 2)?,
                 method: le(dir, here + 10, 2)?,
                 unix_mode: match le(dir, here + 5, 1)? {
@@ -849,7 +889,9 @@ fn zip_records(dir: &[u8]) -> impl Iterator<Item = Option<ZipRecord<'_>>> {
                 },
                 dos: le(dir, here + 12, 4)?,
                 crc: le(dir, here + 16, 4)?,
+                packed: le(dir, here + 20, 4)?,
                 size: le(dir, here + 24, 4)?,
+                offset: le(dir, here + 42, 4)?,
                 name: dir.get(name_at..name_at + name_len)?,
                 extra: dir.get(name_at + name_len..name_at + name_len + extra_len)?,
             };
@@ -895,13 +937,30 @@ pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
 
 /// A record's uncompressed size, from its zip64 extra field when the record's own is all ones.
 fn zip64_size(r: &ZipRecord) -> Option<u64> {
-    if r.size != 0xffff_ffff {
-        return Some(r.size);
+    match r.size {
+        ONES => le(zip64(r)?, 0, 8),
+        size => Some(size),
     }
+}
+
+/// A record's local header offset, as [`zip64_size`] reads the size.
+fn zip64_offset(r: &ZipRecord) -> Option<u64> {
+    // The field holds, in this order, only those that are all ones.
+    let before = [r.size, r.packed].iter().filter(|n| **n == ONES).count();
+    match r.offset {
+        ONES => le(zip64(r)?, 8 * before, 8),
+        offset => Some(offset),
+    }
+}
+
+const ONES: u64 = 0xffff_ffff;
+
+/// What a record's zip64 extra field holds.
+fn zip64<'a>(r: &ZipRecord<'a>) -> Option<&'a [u8]> {
     let mut x = r.extra;
     while let (Some(id), Some(n)) = (le(x, 0, 2), le(x, 2, 2)) {
         if id == 1 {
-            return le(x, 4, 8);
+            return x.get(4..4 + n as usize);
         }
         x = x.get(4 + n as usize..)?;
     }
@@ -4083,6 +4142,56 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_name_that_is_not_utf8_loses_its_flag_wherever_its_header_is() {
+        let t = tempfile::tempdir().unwrap();
+        let bad = OsStr::from_bytes(b"caf\x82");
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        std::fs::write(t.path().join(bad), "bad").unwrap();
+        let zip = t.path().join("a.zip");
+        // The size, the compressed size and the offset, by where a record holds them.
+        for in_zip64 in [&[][..], &[42], &[24, 42], &[24, 20, 42]] {
+            let made = std::process::Command::new("bsdtar")
+                .args(["-c", "--format", "zip", "-f"])
+                .arg(&zip)
+                .arg("-C")
+                .arg(t.path())
+                .args([OsStr::new("a"), bad])
+                .env("LC_ALL", "C.UTF-8")
+                .status();
+            assert!(made.unwrap().success());
+            let mut bytes = std::fs::read(&zip).unwrap();
+            let at = (bytes.windows(4))
+                .rposition(|w| w == b"PK\x01\x02")
+                .unwrap();
+            let mut extra = vec![1, 0, 8 * in_zip64.len() as u8, 0];
+            for field in in_zip64 {
+                let value = le(&bytes, at + field, 4) as u64;
+                extra.extend(value.to_le_bytes());
+                bytes[at + field..at + field + 4].fill(0xff);
+            }
+            let more = extra.len() as u16;
+            let end = bytes.len() - 22;
+            for (count, by) in [(at + 30, more), (end + 12, more)] {
+                let sum = le(&bytes, count, 2) as u16 + by;
+                bytes[count..count + 2].copy_from_slice(&sum.to_le_bytes());
+            }
+            bytes.splice(at + 50..at + 50, extra);
+            std::fs::write(&zip, &bytes).unwrap();
+            let names = || {
+                let listed = list(&zip, &Meter::default())?;
+                Ok::<_, String>(listed.into_iter().map(|e| e.path).collect::<Vec<_>>())
+            };
+            assert!(names().is_err(), "{in_zip64:?}: bsdtar refuses its own zip");
+            unflag_bad_names(&std::fs::File::options().write(true).open(&zip).unwrap()).unwrap();
+            assert_eq!(
+                names().unwrap(),
+                [Path::new("a"), Path::new(bad)],
+                "{in_zip64:?}"
+            );
+        }
+    }
+
+    #[test]
     fn plain_zips_tars_and_truncated_files_are_not_encrypted() {
         let t = tempfile::tempdir().unwrap();
         std::fs::write(t.path().join("a.txt"), "plain").unwrap();
@@ -4446,12 +4555,15 @@ pub(crate) mod tests {
             (((y - 1980) << 9 | mo << 5 | d) << 16) | h << 11 | mi << 5 | (s / 2)
         };
         let record = |extra: &'static [u8]| ZipRecord {
+            at: 0,
             flags: 0,
             method: 0,
             unix_mode: None,
             dos: dos(2020, 1, 2, 3, 4, 5),
             crc: 0,
+            packed: 0,
             size: 0,
+            offset: 0,
             name: b"a",
             extra,
         };

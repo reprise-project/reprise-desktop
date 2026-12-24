@@ -1364,6 +1364,7 @@ fn rewrite_watched(
             (checked, total),
             m,
         )?;
+        archive::unflag_bad_names(&out).map_err(io)?;
     } else {
         (&*out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
@@ -1484,7 +1485,7 @@ fn keep_copy(
     m: &Meter,
 ) -> Result<edits::KeptFile, String> {
     let io = |e: std::io::Error| e.to_string();
-    let argv = edits::keep_argv(&taken.roots)?;
+    let argv = edits::keep_argv(&taken.roots);
     let (kept, out) = edits::KeptFile::new(dir).map_err(io)?;
     let most = out_most(total.bytes, listing);
     let others = edits::copies_size(dir);
@@ -1501,14 +1502,16 @@ fn keep_copy(
         ));
     }
     let input = file.try_clone().map_err(io)?;
+    let sink = out.try_clone().map_err(io)?;
     run(
         &[argv],
-        (input, out),
+        (input, sink),
         (&[], &[]),
         (cpu, most),
         (0, total),
         m,
     )?;
+    archive::unflag_bad_names(&out).map_err(io)?;
     match edits::kept_whole(&kept.path, taken, listing, m) {
         true => Ok(kept),
         false => Err(tr!("archive-copy-mismatch")),
@@ -3446,6 +3449,60 @@ mod tests {
             "{got:?}"
         );
         assert_eq!(held(&zip), ["b.txt"], "nothing more was deleted");
+    }
+
+    #[test]
+    fn a_zip_with_names_in_an_old_code_page_takes_every_change_and_keeps_them() {
+        let (t, zip) = zip_of(
+            &[("a.txt", "a"), ("cafX.txt", "b"), ("d/cafX.txt", "c")],
+            &[("new.txt", "new")],
+        );
+        // As older tools write them: not UTF-8, and not flagged as it.
+        let mut bytes = std::fs::read(&zip).expect("read");
+        while let Some(at) = bytes.windows(4).position(|w| w == b"cafX") {
+            bytes[at + 3] = 0x82;
+        }
+        std::fs::write(&zip, bytes).expect("write");
+        let raw = |name: &[u8]| PathBuf::from(OsStr::from_bytes(name));
+        let bad = raw(b"caf\x82.txt");
+        let names = || -> Vec<PathBuf> { stored(&zip).into_iter().map(|e| e.0).collect() };
+        let whole = [raw(b"a.txt"), bad.clone(), raw(b"d/caf\x82.txt")];
+        assert_eq!(names(), whole);
+
+        let added = pasted(&zip, &["new.txt"]);
+        undo(&zip, &added).expect("Undo takes it out");
+        assert_eq!(names(), whole);
+
+        let gone = {
+            let keep = t.path().join("keep");
+            let roots = [bad.clone()];
+            match delete(&zip, &roots, Some(&keep), &meter())
+                .expect("deleted")
+                .0
+            {
+                Wrote::Deleted(kept, file) => {
+                    file.keep();
+                    kept
+                }
+                other => panic!("an undo entry, not {other:?}"),
+            }
+        };
+        assert_eq!(names(), [&whole[0], &whole[2]].map(Clone::clone));
+        put_back(&zip, &gone, &meter()).expect("Undo puts it back");
+        assert_eq!(names(), whole);
+
+        rename(&zip, &bad, OsStr::new("b.txt"), &meter()).expect("renamed");
+        renamed(&zip, "d", "e").expect("renamed");
+        assert_eq!(
+            names(),
+            [raw(b"a.txt"), raw(b"b.txt"), raw(b"e/caf\x82.txt")]
+        );
+
+        let key = Key::new(zeroize::Zeroizing::new("pw".into())).expect("a key");
+        rekeyed(&zip, &Password::Add(key.clone()), &meter()).expect("a password");
+        assert!(archive::zip_sealed(&zip));
+        rekeyed(&zip, &Password::Remove(key), &meter()).expect("no password");
+        assert_eq!(names()[2], raw(b"e/caf\x82.txt"));
     }
 
     #[test]
