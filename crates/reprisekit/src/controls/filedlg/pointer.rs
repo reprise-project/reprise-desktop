@@ -560,7 +560,7 @@ impl FileDlg {
             Some(Hit::Shell(_)) => {
                 let cm = self.drawn.0.get();
                 let lay = self.shell_layout(r, &cm);
-                redraw(shellview::scroll(&mut self.shell, rows, &lay))
+                redraw(shellview::wheel(&mut self.shell, rows, &lay))
             }
             Some(Hit::Places(_) | Hit::PlacesBar(_)) => {
                 let cm = self.drawn.0.get();

@@ -1320,7 +1320,7 @@ impl Explorer {
         }
         if lay.view.contains(x, y) {
             let sl = self.view_layout(lay.view, ctx);
-            shellview::scroll(&mut self.sv, rows, &sl);
+            shellview::wheel(&mut self.sv, rows, &sl);
             return Reply::redraw();
         }
         Reply::none()

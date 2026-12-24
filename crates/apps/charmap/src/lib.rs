@@ -22,9 +22,6 @@ use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::FontConfig;
 use reprisekit::tr;
 
-/// The rows the wheel scrolls per notch.
-const WHEEL_ROWS: i64 = 3;
-
 /// The search in all fonts running, with the query and the font it is for, and the font with the
 /// most characters the one shown lacks ([`reprisekit::text::family_with_most`]).
 struct Elsewhere {
@@ -303,7 +300,7 @@ impl CharMapWindow {
                 button: BTN_LEFT, ..
             } if self.thumb.release() => return Reply::redraw(),
             PointerInput::Scroll { x, y, rows } if !popup && lay.frame.contains(x, y) => {
-                return if self.map.scroll(i64::from(rows) * WHEEL_ROWS, lay.rows) {
+                return if self.map.scroll(i64::from(rows), lay.rows) {
                     Reply::redraw()
                 } else {
                     Reply::none()
