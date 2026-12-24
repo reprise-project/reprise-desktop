@@ -5,6 +5,7 @@ use crate::menu::title;
 use crate::walk::Walk;
 use reprisekit::controls::imageview;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -93,8 +94,9 @@ impl Slides {
 
     fn unshown<'a>(&'a self, folder: &'a Folder) -> impl Iterator<Item = usize> + 'a {
         let current = folder.current();
+        let shown: HashSet<&PathBuf> = self.shown.iter().collect();
         (folder.pictures.iter().enumerate())
-            .filter(move |(_, p)| Some(p.as_path()) != current && !self.shown.contains(p))
+            .filter(move |(_, p)| Some(p.as_path()) != current && !shown.contains(p))
             .map(|(i, _)| i)
     }
 
@@ -133,7 +135,7 @@ impl Slides {
         if back {
             while let Some(p) = self.shown.pop() {
                 if let Some(i) = folder.pictures.iter().position(|q| *q == p) {
-                    folder.at = i;
+                    folder.go(i);
                     return true;
                 }
             }
@@ -151,7 +153,7 @@ impl Slides {
         };
         let here = folder.current().map(|p| walk.map_or(p, |w| w.address(p)));
         self.shown.extend(here.map(Path::to_path_buf));
-        folder.at = to;
+        folder.go(to);
         true
     }
 }
