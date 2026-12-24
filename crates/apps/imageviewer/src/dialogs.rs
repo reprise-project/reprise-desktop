@@ -56,14 +56,15 @@ impl Viewer {
         Reply::redraw_all()
     }
 
-    /// Shift+Delete erases. The drive and the Recycle Bin settings are read on the worker.
+    /// Shift+Delete erases. With the prompt off nothing else names the file, so it takes only the
+    /// one on screen.
     pub(crate) fn ask_delete(&mut self, erase: bool) -> Reply {
-        let Some(path) = self.folder.current().map(Path::to_path_buf) else {
-            return Reply::none();
-        };
         if !self.delete.is_empty() || self.walk.is_some() {
             return Reply::none();
         }
+        let Some(path) = self.on_screen().map(Path::to_path_buf) else {
+            return self.too_early();
+        };
         self.send(Job::Fate { path, erase });
         Reply::redraw_all()
     }

@@ -148,6 +148,12 @@ impl Viewer {
         if title == title::SLIDESHOW {
             return self.slide_command(row);
         }
+        match (title, row) {
+            // Greyed or not, as a key pressed too early is told so.
+            (title::EDIT, row::COPY) => return self.copy(),
+            (title::EDIT, row::DELETE) => return self.ask_delete(false),
+            _ => {}
+        }
         if !matches!(
             self.bar.menus[title][row],
             MenuItem::Entry { enabled: true, .. }
@@ -170,8 +176,6 @@ impl Viewer {
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
             (title::FILE, row::EXIT) => return self.leave(save::Leave::Quit),
-            (title::EDIT, row::COPY) => return self.copy(),
-            (title::EDIT, row::DELETE) => return self.ask_delete(false),
             (title::VIEW, row::PREVIOUS) => return self.go(Step::Previous),
             (title::VIEW, row::NEXT) => return self.go(Step::Next),
             (title::VIEW, row::FIRST) => return self.go(Step::First),
@@ -243,7 +247,7 @@ impl Viewer {
         let shown = self.picture.is_some();
         let many = self.folder.pictures.len() > 1;
         // A picture out of a compressed folder is a copy; deleting it would leave the zip as is.
-        let deletes = file && self.delete.is_empty() && self.walk.is_none();
+        let deletes = given && self.delete.is_empty() && self.walk.is_none();
         // The view only turns, so a flip greys where the file stays as it is.
         let flips = self.rewrite() == Some(save::Rewrite::Exif);
         // The frame is on the picture as it faces and sits in the window.

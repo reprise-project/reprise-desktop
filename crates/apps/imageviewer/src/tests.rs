@@ -421,7 +421,7 @@ fn a_slideshow_holds_while_the_picture_is_still_opening() {
     press(&mut v, keysym::F5, &mut ctx);
     let due = v.slide_due.expect("a slide is due");
     v.picture = None;
-    v.blank = Blank::Loading;
+    v.blank = Blank::Loading { refused: false };
     due_at(&mut v, due);
     assert_eq!(name(&v), "1.bmp");
     assert_eq!(v.slide_due, Some(due + SLIDE));
@@ -627,6 +627,10 @@ fn a_slideshow_shows_the_title_over_the_picture_until_t_and_keeps_that() {
         "in the layer too"
     );
     press(&mut v, u32::from(b't'), &mut ctx);
+    let (jobs, _queued) = std::sync::mpsc::channel();
+    v.jobs = Some(jobs);
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(layer(&mut v, &ctx).0, with.0, "it stays with its picture");
     press(&mut v, keysym::ESCAPE, &mut ctx);
     assert_eq!(v.caption(), None, "outside a show there is none");
 }
@@ -706,6 +710,81 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
     );
 }
 
+#[test]
+fn the_picture_before_stays_in_the_box_until_the_next_opens_or_half_a_second_passes() {
+    let dir = folder(&[("1.bmp", 1200, 900), ("2.bmp", 40, 30), ("3.bmp", 60, 20)]);
+    let mut same_size = bmp(40, 30);
+    same_size[54..].fill(0x80);
+    std::fs::write(dir.path().join("4.bmp"), same_size).unwrap();
+    let ctx = test_ctx();
+    let drawn = |v: &mut Viewer| {
+        let mut c = Canvas::new(320, 240);
+        v.draw(MAIN, &mut c, &ctx);
+        let b = v.box_rect(&ctx);
+        let mut layer = Canvas::new(480, 360);
+        v.draw_layer(MAIN, &mut layer, &ctx);
+        let rows = c.pixels.chunks(320).skip(b.y as usize);
+        let on_box = rows.take(b.height as usize).flatten().copied();
+        (on_box.collect::<Vec<u32>>(), layer.pixels, v.layer(MAIN))
+    };
+    for (first, fraction) in [
+        ("1.bmp", None),
+        ("2.bmp", None),
+        ("1.bmp", Some(1.5)),
+        ("2.bmp", Some(1.5)),
+    ] {
+        for ends in ["opens", "fails", "takes long"] {
+            let mut v = opened(dir.path().join(first));
+            v.follow_fraction(MAIN, fraction);
+            let start = Instant::now();
+            v.clock = Some(start);
+            let before = drawn(&mut v);
+            let (jobs, queued) = std::sync::mpsc::channel();
+            v.jobs = Some(jobs);
+            v.go(Step::Next);
+            v.go(Step::Next);
+            v.sync_menus();
+            assert!(drawn(&mut v) == before, "{first} stays");
+            assert!(!v.row_live(menu::title::FILE, menu::row::SAVE_AS));
+            let of_file = [
+                (menu::title::FILE, menu::row::SHOW_IN_FOLDER),
+                (menu::title::EDIT, menu::row::COPY),
+                (menu::title::EDIT, menu::row::DELETE),
+            ];
+            assert!(of_file.iter().all(|&(t, r)| !v.row_live(t, r)));
+            assert!(!v.status_texts(&ctx)[0].contains("opening"));
+            let copied = v.command(menu::title::EDIT, menu::row::COPY, &ctx);
+            assert_eq!(copied.copy_files, None, "not the one shown");
+            let refused = "The picture is still opening. Try again when it shows.";
+            assert_eq!(v.status_texts(&ctx)[0], refused);
+            let key = v.layer_key(MAIN, &ctx);
+            match ends {
+                "opens" => {
+                    let last = queued.try_iter().last().expect("an open");
+                    v.handle(load::run(last));
+                    assert!(v.picture.is_some());
+                }
+                "fails" => {
+                    v.handle(Msg::Opened {
+                        generation: v.generation,
+                        picture: Err("broken".into()),
+                        copied: None,
+                    });
+                }
+                _ => due_at(&mut v, start + LINGER),
+            }
+            let after = drawn(&mut v);
+            assert!(after != before, "{first} goes when the next {ends}");
+            assert_ne!(v.layer_key(MAIN, &ctx), key, "{ends}");
+            assert_eq!(after.2.is_some(), fraction.is_some() && ends == "opens");
+            v.sync_menus();
+            let there = ends != "takes long";
+            assert!(of_file.iter().all(|&(t, r)| v.row_live(t, r) == there));
+            assert_eq!(v.status_texts(&ctx)[0] == refused, !there, "{ends}");
+        }
+    }
+}
+
 /// The clock stopped at `at`, and the timer's deadline passing then.
 fn due_at(v: &mut Viewer, at: Instant) {
     v.clock = Some(at);
@@ -723,7 +802,7 @@ fn slow_slideshow(ctx: &mut Ctx) -> (tempfile::TempDir, Viewer, Instant, Receive
     v.jobs = Some(tx);
     due_at(&mut v, start);
     assert_eq!(name(&v), "2.bmp");
-    assert_eq!(v.blank, Blank::Loading);
+    assert!(v.blank_loading());
     (dir, v, start, rx)
 }
 
@@ -773,6 +852,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
         copied: None,
         generation: 1,
         picture: Ok(Picture {
+            path: PathBuf::new(),
             frames: vec![frame(100), frame(250)],
             bytes: 10,
             dpi: None,
@@ -798,6 +878,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
         copied: None,
         generation: 0,
         picture: Ok(Picture {
+            path: PathBuf::new(),
             frames: vec![frame(0)],
             bytes: 1,
             dpi: None,
@@ -880,6 +961,55 @@ fn shift_delete_erases_the_file_it_asked_about_and_no_other_under_its_name() {
         assert_eq!(at("a.bmp").exists(), swapped);
         assert_eq!(v.error.shown().map(|b| b.fields.text.as_str()), said);
     }
+}
+
+#[test]
+fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
+    let dir = folder(&[
+        ("a.bmp", 4, 4),
+        ("b.bmp", 4, 4),
+        ("c.bmp", 4, 4),
+        ("d.bmp", 4, 4),
+    ]);
+    let config = dir.path().join("config.toml");
+    std::fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
+    let _bin = reprisefs::trash::TempBin::at(dir.path());
+    let left = || -> String {
+        let there = |n: &char| dir.path().join(format!("{n}.bmp")).exists();
+        "abcd".chars().filter(there).collect()
+    };
+    let mut ctx = test_ctx();
+    let mut v = opened(dir.path().join("a.bmp"));
+    let ctx = &mut ctx;
+    v.draw(MAIN, &mut Canvas::new(320, 240), ctx);
+    let (jobs, queued) = std::sync::mpsc::channel();
+    v.jobs = Some(jobs);
+    let land = |v: &mut Viewer| {
+        while let Ok(job) = queued.try_recv() {
+            v.handle(load::run(job));
+            v.sync_menus();
+        }
+    };
+
+    press(&mut v, keysym::DELETE, ctx);
+    v.handle(load::run(queued.try_recv().expect("whether it asks")));
+    press(&mut v, keysym::RIGHT, ctx);
+    for mods in [Mods::default(), held(false, true, false)] {
+        v.event(MAIN, key(keysym::DELETE, mods), ctx);
+    }
+    land(&mut v);
+    assert_eq!((left(), name(&v)), ("bcd".into(), "b.bmp".into()));
+    press(&mut v, keysym::DELETE, ctx);
+    land(&mut v);
+    assert_eq!((left(), name(&v)), ("cd".into(), "c.bmp".into()));
+
+    v.draw(MAIN, &mut Canvas::new(320, 240), ctx);
+    press(&mut v, keysym::RIGHT, ctx);
+    press(&mut v, keysym::LEFT, ctx);
+    assert!(v.lingering.is_some() && v.blank_loading());
+    press(&mut v, keysym::DELETE, ctx);
+    land(&mut v);
+    assert_eq!(left(), "d", "c.bmp is in the box all the time");
 }
 
 #[test]
@@ -1072,8 +1202,9 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("a.webp");
     std::fs::write(&p, b"").unwrap();
-    let mut v = Viewer::new(Some(p));
+    let mut v = Viewer::new(Some(p.clone()));
     v.picture = Some(Picture {
+        path: p,
         frames: vec![(Arc::new(Canvas::new(1, 1)), 0)],
         bytes: 0,
         dpi: None,
