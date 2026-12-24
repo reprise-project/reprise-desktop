@@ -1001,14 +1001,39 @@ fn a_set_holds_a_program_only_with_a_launcher_or_a_link_to_one() {
 }
 
 #[test]
+fn only_the_sheet_of_one_file_looks_for_the_driver_of_its_drive() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+    let db = apps::mime_globs();
+    DRIVER_ASKED.set(Some(0));
+    glance_among(&file, "a.txt", &[], &db, None).unwrap();
+    let among = DRIVER_ASKED.get();
+    let alone = glance_in(&file, "a.txt", &[], &db, None).unwrap();
+    let asked = DRIVER_ASKED.replace(None);
+    assert_eq!((among, asked), (Some(0), Some(1)));
+    assert!(!alone.can_set_executable, "the drive keeps no modes");
+}
+
+#[test]
 fn attribute_changes_read_as_one_line() {
-    let moves = AttrMoves {
-        read_only: Some(true),
-        backup: None,
-        index: Some(false),
-        ..Default::default()
+    let line = |read_only, hidden, backup, index| {
+        let moves = AttrMoves {
+            read_only,
+            backup,
+            index,
+            ..Default::default()
+        };
+        moves.verbs(hidden)
     };
-    assert_eq!(moves.verbs(Some(true)), "set read-only, hide, unset index");
+    let (on, off) = (Some(true), Some(false));
+    assert_eq!(line(None, on, None, None), "hide");
+    assert_eq!(line(on, on, None, off), "set read-only, hide, unset index");
+    assert_eq!(
+        line(off, off, off, on),
+        "unset read-only, unhide, unset archive, set index"
+    );
+    assert_eq!(line(None, None, on, None), "set archive");
     assert!(AttrMoves::default().is_empty());
 }
 
@@ -1486,14 +1511,6 @@ fn an_ntfs3g_mount_keeps_modes_only_when_asked_for_permissions_or_acl() {
     ] {
         assert_eq!(keeps_modes(args, src, dst), keeps, "{args:?}");
     }
-}
-
-#[test]
-fn attr_verbs_list_read_only_then_hidden() {
-    assert_eq!(attr_verbs(Some(true), None), "set read-only");
-    assert_eq!(attr_verbs(None, Some(true)), "hide");
-    assert_eq!(attr_verbs(None, Some(false)), "unhide");
-    assert_eq!(attr_verbs(Some(false), Some(true)), "unset read-only, hide");
 }
 
 #[test]

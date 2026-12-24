@@ -320,7 +320,7 @@ impl Choices {
         let mode = meta.mode();
         let fixed = if meta.uid() != euid() {
             Some(Fixed::NotYours)
-        } else if crate::props::Mount::of(path).read_only {
+        } else if crate::props::Mount::by_statfs(path).read_only {
             Some(Fixed::ReadOnlyDrive)
         } else if loses_set_group(mode, meta.gid()) {
             Some(Fixed::SetGroup)
