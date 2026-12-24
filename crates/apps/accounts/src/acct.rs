@@ -536,6 +536,21 @@ pub enum Failure {
     /// The password prompt was dismissed: nothing to tell.
     Dismissed,
     Text(String),
+    /// The changes before the one that failed were made. `picture`: a new picture is one of them.
+    Partly {
+        text: String,
+        picture: bool,
+    },
+}
+
+impl Failure {
+    /// What to tell; None for a dismissed prompt.
+    pub fn text(self) -> Option<String> {
+        match self {
+            Failure::Dismissed => None,
+            Failure::Text(text) | Failure::Partly { text, .. } => Some(text),
+        }
+    }
 }
 
 impl From<String> for Failure {
@@ -606,25 +621,54 @@ pub fn apply(ops: &[Op], said: Said<'_>) -> Result<(), Failure> {
     })
 }
 
-pub fn password_kept() -> String {
-    tr!("account-password-kept")
-}
-
-/// An expiry that fails after a new password says the password was set, even when dismissed.
+/// Why `ops[i]` failed, a dismissed prompt too, with what came of the changes beside it, a typed
+/// password first, as the sheet drops it.
 fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
-    let set = ops[..i].iter().any(|op| {
+    let (made, unmade) = ops.split_at(i);
+    if made.is_empty() {
+        return match (unmade, why) {
+            // The helper sets the password before the rest of a switch-on.
+            (
+                [
+                    Op::SwitchOn {
+                        password: Some(_), ..
+                    },
+                    ..,
+                ],
+                Failure::Text(why),
+            ) => Failure::Text(format!("{why}\n\n{}", tr!("account-switch-on-unsure"))),
+            (_, why) => why,
+        };
+    }
+    let password = |op: &Op| {
         matches!(
             op,
             Op::Password { .. }
+                | Op::OwnPassword { .. }
                 | Op::SwitchOn {
                     password: Some(_),
                     ..
                 }
         )
-    });
-    match &ops[i] {
-        Op::Expire { .. } if set => Failure::Text(format!("{}{}", password_kept(), and_why(why))),
-        _ => why,
+    };
+    let expires = unmade.iter().any(|op| matches!(op, Op::Expire { .. }));
+    let beside = if expires && made.iter().any(password) {
+        let others = if unmade.len() == 1 { "made" } else { "some" };
+        tr!("account-password-kept", others = others)
+    } else {
+        let left = match unmade {
+            // The helper may fail after it set the password, and a call given up may still land.
+            [failed, ..] if password(failed) && why != Failure::Dismissed => "password-unsure",
+            _ if unmade.iter().any(password) => "password",
+            _ if expires => "expire",
+            [_] => "none",
+            _ => "some",
+        };
+        tr!("account-partly-changed", left = left)
+    };
+    Failure::Partly {
+        text: format!("{beside}{}", and_why(why)),
+        picture: made.iter().any(|op| matches!(op, Op::Picture { .. })),
     }
 }
 
@@ -910,10 +954,7 @@ fn relinger(
             Err(None) => not_restored("dismissed", String::new()),
             Err(Some(told)) => not_restored("failed", reprisebus::told_text!(told)),
         },
-        Left::Kept | Left::Unknown => match why {
-            Failure::Text(text) => not_restored("unsure", text),
-            Failure::Dismissed => not_restored("unsure", String::new()),
-        },
+        Left::Kept | Left::Unknown => not_restored("unsure", why.text().unwrap_or_default()),
     }
 }
 
@@ -1253,11 +1294,10 @@ fn hand_to_root(
         Ok(Ok(())) if !home_open => Ok(()),
         Ok(Ok(())) => Err(told(String::new(), None, true, false)),
         Err(Failure::Dismissed) => Err(told(String::new(), None, home_open, true)),
-        ran @ (Ok(Err(_)) | Err(Failure::Text(_))) => {
+        Ok(Err(_)) | Err(_) => {
             let (code, why) = match ran {
-                Ok(Err(failed)) => failed,
-                Err(Failure::Text(why)) => (None, why),
-                _ => unreachable!("matched above"),
+                Ok(done) => done.err().unwrap_or_default(),
+                Err(why) => (None, why.text().unwrap_or_default()),
             };
             let taken = match may(None, uid) {
                 Handable::Taken(name) => Some(name),
@@ -1393,10 +1433,8 @@ fn drained(
 
 /// `why` after a blank line, for the end of a message; nothing for a dismissed prompt.
 fn and_why(why: Failure) -> String {
-    match why {
-        Failure::Text(t) if !t.is_empty() => format!("\n\n{t}"),
-        _ => String::new(),
-    }
+    let text = why.text().filter(|t| !t.is_empty());
+    text.map_or_else(String::new, |t| format!("\n\n{t}"))
 }
 
 /// The account's user name as it is now, which a rename since the sheet opened changed.
@@ -1726,10 +1764,7 @@ mod tests {
 
     #[test]
     fn an_account_left_without_a_home_of_its_own_is_only_to_be_deleted() {
-        let told = |code| match not_made("mia", Some(code), "denied".into()) {
-            Failure::Text(told) => told,
-            Failure::Dismissed => panic!("told"),
-        };
+        let told = |code| not_made("mia", Some(code), "denied".into()).text().unwrap();
         assert_eq!(
             told(8),
             "The account mia was made, but the folder for its files is missing or belongs to \
@@ -1740,9 +1775,9 @@ mod tests {
 
     #[test]
     fn a_switch_the_helper_refused_for_want_of_a_password_says_where_to_set_one() {
-        let told = |to, code| match not_switched("mia", to, Some(code), "denied".into()) {
-            Failure::Text(told) => told,
-            Failure::Dismissed => panic!("told"),
+        let told = |to, code| {
+            let failed = not_switched("mia", to, Some(code), "denied".into());
+            failed.text().unwrap()
         };
         assert_eq!(
             told(Turn::On, 4),
@@ -2261,50 +2296,115 @@ mod tests {
     }
 
     #[test]
-    fn an_expiry_failing_after_a_new_password_says_the_password_was_set() {
-        let set = Op::Password {
-            path: "/u/1001".into(),
-            password: Zeroizing::new("temp-pw1".into()),
-        };
-        let expire = Op::Expire {
-            path: "/u/1001".into(),
-        };
-        let both = [set, expire.clone()];
-        assert_eq!(
-            told(&both, 1, Failure::Dismissed),
-            Failure::Text(password_kept())
-        );
-        assert_eq!(
-            told(&both, 1, Failure::Text("denied".into())),
-            Failure::Text(format!("{}\n\ndenied", password_kept()))
-        );
-        assert_eq!(
-            told(std::slice::from_ref(&expire), 0, Failure::Dismissed),
-            Failure::Dismissed,
-            "nothing changed without a new password"
-        );
-        assert_eq!(
-            told(&both, 0, Failure::Dismissed),
-            Failure::Dismissed,
-            "the password itself was dismissed"
-        );
-        let on = |password: Option<&str>| Op::SwitchOn {
-            path: "/u/1001".into(),
+    fn a_failure_after_other_changes_says_what_came_of_them() {
+        let path = || "/u/1001".to_string();
+        let pw = || Zeroizing::new("temp-pw1".to_string());
+        let on = |password| Op::SwitchOn {
+            path: path(),
             login: "mia".into(),
-            password: password.map(|p| Zeroizing::new(p.into())),
+            password,
         };
-        assert_eq!(
-            told(
-                &[on(Some("temp-pw1")), expire.clone()],
+        let set = Op::Password {
+            path: path(),
+            password: pw(),
+        };
+        let own = Op::OwnPassword {
+            current: pw(),
+            new: pw(),
+        };
+        let expire = Op::Expire { path: path() };
+        let admin = Op::Admin {
+            path: path(),
+            admin: true,
+        };
+        let picture = Op::Picture {
+            path: path(),
+            file: "/run/face.png".into(),
+            you: false,
+        };
+        let remote = Op::RemoteLogOn {
+            login: "mia".into(),
+            on: true,
+        };
+        let off = Op::SwitchOff {
+            path: path(),
+            login: "mia".into(),
+        };
+        let name = Op::RealName {
+            path: path(),
+            name: "Mia Bo".into(),
+        };
+        const REST: &str = "The other changes to the account were made.";
+        const SOME: &str = "Some of the changes to the account were made, but not all of them.";
+        const NO_PASSWORD: &str =
+            "Some of the changes to the account were made. The password was not changed.";
+        const UNSURE: &str =
+            "Some of the changes to the account were made. The password may not have been changed.";
+        const NOT_ASKED: &str = "Some of the changes to the account were made. The account will not \
+                                 be asked for a new password at the next log on.";
+        const KEPT: &str = "The new password was set, but the account will not be asked for a new \
+                            one at the next log on.";
+        const KEPT_SOME: &str = "The new password was set, but the account will not be asked for a \
+                                 new one at the next log on. Some of the other changes to the \
+                                 account were not made.";
+        let with_pw = on(Some(pw()));
+        // What is told of a dismissed prompt, and of a failure with a reason.
+        for (ops, failed, dismissed, refused, has_picture) in [
+            (vec![&set, &expire], 1, KEPT, KEPT, false),
+            (vec![&with_pw, &expire], 1, KEPT, KEPT, false),
+            (vec![&set, &expire, &remote], 1, KEPT_SOME, KEPT_SOME, false),
+            (
+                vec![&with_pw, &picture, &expire],
                 1,
-                Failure::Dismissed
+                KEPT_SOME,
+                KEPT_SOME,
+                false,
             ),
-            Failure::Text(password_kept())
-        );
-        assert_eq!(
-            told(&[on(None), expire.clone()], 1, Failure::Dismissed),
-            Failure::Dismissed
-        );
+            (vec![&on(None), &expire], 1, NOT_ASKED, NOT_ASKED, false),
+            (vec![&name, &admin, &expire], 1, NOT_ASKED, NOT_ASKED, false),
+            (vec![&admin, &remote], 1, REST, REST, false),
+            (vec![&set, &remote, &off], 1, SOME, SOME, false),
+            (vec![&picture, &set, &remote], 2, REST, REST, true),
+            (
+                vec![&admin, &picture, &own],
+                1,
+                NO_PASSWORD,
+                NO_PASSWORD,
+                false,
+            ),
+            (
+                vec![&name, &with_pw, &expire],
+                1,
+                NO_PASSWORD,
+                UNSURE,
+                false,
+            ),
+            (vec![&name, &set, &expire], 1, NO_PASSWORD, UNSURE, false),
+            (vec![&name, &own], 1, NO_PASSWORD, UNSURE, false),
+        ] {
+            let ops: Vec<Op> = ops.into_iter().cloned().collect();
+            let partly = |text: String| Failure::Partly {
+                text,
+                picture: has_picture,
+            };
+            let what = format!("step {failed} of {}", ops.len());
+            let said = told(&ops, failed, Failure::Dismissed);
+            assert_eq!(said, partly(dismissed.into()), "{what}");
+            let said = told(&ops, failed, Failure::Text("denied".into()));
+            assert_eq!(said, partly(format!("{refused}\n\ndenied")), "{what}");
+            let first = told(&ops, 0, Failure::Dismissed);
+            assert_eq!(first, Failure::Dismissed, "nothing changed");
+        }
+        for (op, unsure) in [(with_pw, true), (on(None), false), (name, false)] {
+            let first = told(&[op, expire.clone()], 0, Failure::Text("denied".into()));
+            let text = first.text().unwrap_or_default();
+            assert!(text.starts_with("denied"), "{text}");
+            assert_eq!(
+                text.contains("may already have been changed"),
+                unsure,
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -2346,9 +2446,9 @@ mod tests {
             "a timeout or a gone account is not restored"
         );
 
-        let restore = |r| match relinger(refused(), true, jo("jo"), resume(r)) {
-            Failure::Text(t) => t,
-            Failure::Dismissed => String::new(),
+        let restore = |r| {
+            let failed = relinger(refused(), true, jo("jo"), resume(r));
+            failed.text().unwrap_or_default()
         };
         assert!(restore(Err(None)).contains("password prompt was cancelled"));
         let failed = restore(Err(Some(Told::Text("no".into()))));

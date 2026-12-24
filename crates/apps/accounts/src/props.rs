@@ -686,6 +686,39 @@ impl Props {
         self.sync();
     }
 
+    /// What `user`, as read back, has by now is no edit any more, and a field nobody edited follows
+    /// it. The password mode and Off are left to their setters. `picture`: the picked one is set.
+    pub fn partly_applied(&mut self, user: User, picture: bool) {
+        let name = self.pending_name() != self.user.real_name.trim();
+        let admin = self.pending_admin() != self.user.admin;
+        let remote = self.pending_remote() != self.user.remote;
+        self.user = User {
+            password_mode: self.user.password_mode,
+            off: self.user.off,
+            expired: self.user.expired,
+            ..user
+        };
+        if picture {
+            self.picture = None;
+        }
+        let page = &mut self.sheet.pages[TAB_GENERAL];
+        page.set_text("login", &self.user.login);
+        page.set_text(KIND, &self.user.kind());
+        if !name
+            && let Some(Control::Edit { edit, .. }) = page.item_mut(NAME).map(|i| &mut i.control)
+        {
+            edit.set_selected(self.user.real_name.clone());
+        }
+        if !admin {
+            page.set_check(STANDARD, !self.user.admin);
+            page.set_check(ADMIN, self.user.admin);
+        }
+        if !remote {
+            page.set_check(REMOTE, self.user.remote == Some(true));
+        }
+        self.set_last_admin(self.last_admin);
+    }
+
     /// A failed Apply leaves the edits pending, but never a typed password.
     pub fn unapplied(&mut self) {
         self.wipe_passwords();

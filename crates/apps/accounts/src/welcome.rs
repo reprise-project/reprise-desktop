@@ -45,8 +45,5 @@ pub fn set(src: &Source) -> Result<(), Option<String>> {
         file,
         you: true,
     };
-    acct::apply(&[op], &|_| {}).map_err(|f| match f {
-        Failure::Dismissed => None,
-        Failure::Text(t) => Some(t),
-    })
+    acct::apply(&[op], &|_| {}).map_err(Failure::text)
 }

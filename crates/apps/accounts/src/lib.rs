@@ -728,6 +728,8 @@ impl AccountsApp {
         }
         let mine = |sheet| matches!(after, After::Props { sheet: s, .. } if s == sheet);
         let ours = mine(self.sheets) && self.props.is_some();
+        // Being let log on remotely, or no more, decides the Password page's section.
+        let mut reread_remote = ours && done.is_ok();
         if let Some(p) = &self.props {
             let uid = p.user.uid;
             let last = self.last_admin(uid);
@@ -748,6 +750,10 @@ impl AccountsApp {
                                 self.close_props();
                             }
                         } else {
+                            if let Err(acct::Failure::Partly { picture, .. }) = done {
+                                reread_remote = p.user.remote != u.remote;
+                                p.partly_applied(u, picture);
+                            }
                             p.unapplied();
                         }
                     }
@@ -757,8 +763,7 @@ impl AccountsApp {
                 }
             }
         }
-        // Being let log on remotely, or no more, decides the Password page's section.
-        if ours && done.is_ok() && self.props.is_some() {
+        if reread_remote && self.props.is_some() {
             self.remote.reading = None;
             self.read_remote(Duration::ZERO);
         }
@@ -772,7 +777,7 @@ impl AccountsApp {
         if let Some(d) = &mut self.add {
             d.set_taken(self.users.rows.iter().map(|u| u.login.clone()).collect());
         }
-        if let Err(acct::Failure::Text(why)) = done {
+        if let Some(why) = done.err().and_then(acct::Failure::text) {
             // An Apply from a sheet closed since says whose account it was for.
             let whose = match after {
                 After::Props { uid, .. } if !ours => self.user(uid).map(User::named),
@@ -2302,6 +2307,50 @@ mod tests {
             "the sheet's error left with it"
         );
         assert_eq!(error_over(&app), Some(MAIN));
+    }
+
+    #[test]
+    fn after_an_apply_that_stopped_half_way_only_the_rest_is_pending() {
+        let mut al = user(1001, "al", false, false);
+        al.remote = Some(false);
+        let mut app = AccountsApp::new();
+        let rows = vec![user(1000, "jo", true, true), al.clone()];
+        app.users.refresh(rows.clone(), faces(2));
+        app.open_props(1001);
+        let p = app.props.as_mut().unwrap();
+        p.browsed("/tmp/face.png".into(), Canvas::new(4, 4));
+        let page = &mut p.sheet.pages[props::TAB_GENERAL];
+        page.set_check("standard", false);
+        page.set_check("admin", true);
+        page.set_check("remote", true);
+        let after = After::Props {
+            close: true,
+            sheet: app.sheets,
+            uid: 1001,
+        };
+        let said = "The other changes to the account were made.";
+        let failed = acct::Failure::Partly {
+            text: said.into(),
+            picture: true,
+        };
+        // The full name is another program's change meanwhile.
+        let fresh = User {
+            admin: true,
+            real_name: "Al Bo".into(),
+            ..al
+        };
+        let (tx, rx) = channel();
+        tx.send((Err(failed), Ok(vec![rows[0].clone(), fresh])))
+            .unwrap();
+        app.job = Some((rx, after));
+        assert!(app.accounts_done());
+        assert_eq!(error_text(&app).as_deref(), Some(said));
+        let p = app.props.as_ref().expect("the sheet stays");
+        let remote = Op::RemoteLogOn {
+            login: "al".into(),
+            on: true,
+        };
+        assert_eq!(p.ops(|_| Err("a picture".into())), Ok(vec![remote]));
     }
 
     #[test]
