@@ -932,12 +932,16 @@ pub enum Cmd {
     VpnUp(String),
     VpnDown(String),
     LoadVpn(String),
+    /// `sheet` numbers the window that asked, and comes back in [`NmMsg::VpnSaved`].
     SaveWireGuard {
+        sheet: u64,
         conn_path: Option<String>,
         cfg: Box<crate::wg::Config>,
     },
-    /// `secrets` are new `vpn.secrets` values; the saved ones not named stay.
+    /// `secrets` are new `vpn.secrets` values; the saved ones not named stay. `sheet` as in
+    /// [`Cmd::SaveWireGuard`].
     SavePluginVpn {
+        sheet: u64,
         conn_path: String,
         name: String,
         data: Vec<(String, String)>,
@@ -978,6 +982,39 @@ pub enum Cmd {
     /// Delete the keys kept for profile `uuid`, which then asks at each connect, and list again.
     RemoveKeys(String),
     Quit,
+}
+
+impl Cmd {
+    /// For the log, where a command's fields may name a login or hold typed settings.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Cmd::Connect { .. } => "Connect",
+            Cmd::Disconnect(_) => "Disconnect",
+            Cmd::SaveWifi { .. } => "SaveWifi",
+            Cmd::SaveIp4 { .. } => "SaveIp4",
+            Cmd::Disable(_) => "Disable",
+            Cmd::Enable(_) => "Enable",
+            Cmd::Repair(_) => "Repair",
+            Cmd::VpnUp(_) => "VpnUp",
+            Cmd::VpnDown(_) => "VpnDown",
+            Cmd::LoadVpn(_) => "LoadVpn",
+            Cmd::SaveWireGuard { .. } => "SaveWireGuard",
+            Cmd::SavePluginVpn { .. } => "SavePluginVpn",
+            Cmd::DeleteVpn(_) => "DeleteVpn",
+            Cmd::Forget { .. } => "Forget",
+            Cmd::RenameProfile { .. } => "RenameProfile",
+            Cmd::Import { .. } => "Import",
+            Cmd::Hotspot { .. } => "Hotspot",
+            Cmd::StopHotspot(_) => "StopHotspot",
+            Cmd::Rescan(_) => "Rescan",
+            Cmd::Scan(_) => "Scan",
+            Cmd::Airplane(_) => "Airplane",
+            Cmd::Refresh => "Refresh",
+            Cmd::LoadKeys => "LoadKeys",
+            Cmd::RemoveKeys(_) => "RemoveKeys",
+            Cmd::Quit => "Quit",
+        }
+    }
 }
 
 /// A network whose keys reprise-netagent keeps in this user's keyring.
@@ -1099,10 +1136,13 @@ pub enum NmMsg {
         conn_path: String,
         why: Option<String>,
     },
-    /// Sent only when a VPN save kept a typed secret elsewhere than asked; `note` says where.
+    /// The answer to [`Cmd::SaveWireGuard`] or [`Cmd::SavePluginVpn`], `why` and `note` as in
+    /// [`NmMsg::WifiSaved`]; `name` is the connection's.
     VpnSaved {
+        sheet: u64,
         name: String,
-        note: String,
+        why: Option<String>,
+        note: Option<String>,
     },
     /// `why`: a [`Cmd::RemoveKeys`] failed, empty for a dismissed password prompt.
     Keys {
