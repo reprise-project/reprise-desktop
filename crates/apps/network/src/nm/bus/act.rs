@@ -642,15 +642,20 @@ fn vpn_secrets_of(all: &HashMap<String, Props>) -> HashMap<String, String> {
 }
 
 /// May prompt. A changed secret goes back to `Update` with these, so the others stay as they were.
+/// NoSecrets refuses: NetworkManager answers it also for a profile that keeps a secret itself.
 async fn vpn_secrets(
     conn: &Connection,
     conn_path: &str,
 ) -> Result<HashMap<String, String>, Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    let all = call_auth::<_, HashMap<String, Props>>(&p, "GetSecrets", &("vpn",))
-        .await?
-        .unwrap_or_default();
-    Ok(vpn_secrets_of(&all))
+    match call_auth_raw::<_, HashMap<String, Props>>(&p, "GetSecrets", &("vpn",)).await {
+        Err(e) if reprisebus::error::name(&e).is_some_and(|n| n.ends_with(".NoSecrets")) => {
+            log::warn!("the secrets of {conn_path} are not readable: {e}");
+            Err(tr!("nm-vpn-secrets-unread").into())
+        }
+        Err(e) => Err(auth_failure(e, reprisebus::polkit::dismissed)),
+        Ok(all) => Ok(vpn_secrets_of(&all.unwrap_or_default())),
+    }
 }
 
 fn hotspot_slot(psk: &str) -> Sent<'_> {

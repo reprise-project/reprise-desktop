@@ -5486,6 +5486,19 @@ fn a_vpn_password_typed_for_an_agent_owned_profile_is_stored_under_the_plugin() 
 }
 
 #[test]
+fn a_read_of_vpn_secrets_is_answered_also_when_the_keyring_has_none() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let Some(w) = world_in(Some(State::default()), plugin.plugins()) else {
+        return;
+    };
+    for flags in ["0", "1"] {
+        let rx = get_vpn_hinted(&w, ovpn(flags), rules::USER_REQUESTED, &[]);
+        assert_eq!(vpn_secrets(reply(&rx)), HashMap::new(), "flags {flags}");
+    }
+    assert_eq!(plugin.seen("argv"), None);
+}
+
+#[test]
 fn a_vpn_request_that_may_not_box_never_runs_the_plugin() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
     let Some(w) = world_in(None, plugin.plugins()) else {

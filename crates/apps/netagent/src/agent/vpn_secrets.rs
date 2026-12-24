@@ -133,7 +133,9 @@ impl Agent {
             }
         }
         if let Err(r) = model::interactive(flags) {
-            let refuse = stored.is_empty() || renew;
+            // Once every agent refused a read, NetworkManager gives not even the secrets the
+            // profile keeps itself.
+            let refuse = renew || (stored.is_empty() && r != Refusal::NoInteraction);
             // A click on the balloon runs the dialog, so a plugin without one gets none.
             if refuse
                 && balloon::wanted(r, flags, lock(&self.expected).facts)

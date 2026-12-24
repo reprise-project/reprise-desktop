@@ -563,6 +563,7 @@ nm-not-active = That connection is not active.
 nm-key-not-kept = The key was not changed: the keyring is locked or no secret agent is running, and only the keyring may keep this network's key.
 nm-vpn-secret-not-kept = The connection was not saved: the keyring is locked or no secret agent is running, and only the keyring may keep the password or key typed for it.
 nm-key-in-keyfile = The keyring is locked or no secret agent is running, so the key is kept in the network's settings file under /etc/NetworkManager, which only administrators can read.
+nm-vpn-secrets-unread = The connection was not saved: no secret agent answered for the passwords it already has, and saving without them could remove one. Log off and on, then type the password again.
 # $old, here and in the messages below, is "stays" when the keyring may still hold the password or key used before, else "gone".
 nm-vpn-secret-unkept = { $old ->
     [stays] The connection was saved, but the keyring did not keep the password or key typed for it. It may still hold the old one, which the next connect would use. With the keyring unlocked, type the new one again.
