@@ -95,7 +95,8 @@ pub enum Placement {
     /// Its root holds Flatpak's `/.flatpak-info`, or it runs in an `app-flatpak-*` scope; `app_id`
     /// is None when neither names an app.
     Flatpak { app_id: Option<String> },
-    /// A strict or devmode snap: a `snap.*` AppArmor profile, else a `snap.*` scope; `app_id`,
+    /// A strict or devmode snap: a `snap.*` AppArmor profile, else a `snap.*` scope, but not a
+    /// classic snap, which shares our mount namespace and has no enforced profile; `app_id`,
     /// `<snap>_<app>`, is None when neither names an app.
     Snap { app_id: Option<String> },
     /// Gone by the time it was read, or hiding its root inside a pid namespace.
@@ -115,11 +116,17 @@ pub fn scoped_flatpak_app(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Optio
     seen_live(pidfd, pid, proc)?.scoped_flatpak_app()
 }
 
-/// The Flatpak app id or snap `<snap>_<app>` of the process `pidfd` names, by its cgroup and
-/// AppArmor label alone: a name to show, never a grant. The root is left out, as it may lie on a
-/// mount that never answers.
+/// The Flatpak app id or snap `<snap>_<app>`, a classic snap's too, of the process `pidfd` names,
+/// by its cgroup and AppArmor label alone: a name to show, never a grant. The root is left out, as
+/// it may lie on a mount that never answers.
 pub fn unit_app(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Option<String> {
-    match seen(pidfd, pid, proc, |_| None)?.placement() {
+    let seen = seen(pidfd, pid, proc, |_| None)?;
+    // Without the mount namespace a classic snap reads as any other.
+    let named = Seen {
+        host_mnt: None,
+        ..seen
+    };
+    match named.placement() {
         Placement::Flatpak { app_id } | Placement::Snap { app_id } => app_id,
         Placement::Host { .. } | Placement::Unknown => None,
     }
@@ -140,12 +147,17 @@ fn seen(
     info: impl FnOnce(&std::fs::File) -> Option<Option<String>>,
 ) -> Option<Seen> {
     let dir = std::fs::File::open(proc.join(pid.to_string())).ok()?;
+    let mnt_ns = ns_at(&dir, c"ns/mnt");
+    let ours = std::fs::File::open(proc.join("self"))
+        .ok()
+        .and_then(|own| ns_at(&own, c"ns/mnt"));
     let seen = Seen {
         flatpak_info: info(&dir),
         cgroup: read_at(&dir, c"cgroup"),
         label: read_at(&dir, c"attr/apparmor/current"),
         pid_namespaced: read_at(&dir, c"status").map(|s| pid_namespaced(&s)),
-        mnt_ns: ns_at(&dir, c"ns/mnt"),
+        mnt_ns,
+        host_mnt: mnt_ns.zip(ours).map(|(theirs, ours)| theirs == ours),
     };
     let running = read_at(&dir, c"stat").is_some_and(|s| runs(&s));
     (running && alive(pidfd)).then_some(seen)
@@ -179,6 +191,8 @@ struct Seen {
     pid_namespaced: Option<bool>,
     /// The inode of its mount namespace.
     mnt_ns: Option<u64>,
+    /// Whether that is our own mount namespace, taken for the host's; None when either is hidden.
+    host_mnt: Option<bool>,
 }
 
 impl Seen {
@@ -194,14 +208,7 @@ impl Seen {
             let app_id = flatpak_scope_app(unit);
             return Placement::Flatpak { app_id };
         }
-        // A classic snap runs `unconfined` in a snap scope; only without a label does the scope
-        // decide.
-        let snap = match self.label.as_deref() {
-            Some(label) => (label.trim_start().starts_with("snap.")).then(|| snap_of_label(label)),
-            None => (scopes().find(|u| u.starts_with("snap.") && u.ends_with(".scope")))
-                .map(snap_of_scope),
-        };
-        if let Some(app_id) = snap {
+        if let Some(app_id) = self.snap() {
             return Placement::Snap { app_id };
         }
         let host = Placement::Host {
@@ -214,11 +221,28 @@ impl Seen {
         }
     }
 
+    /// The strict or devmode snap it runs in, by its AppArmor label and only without one by its
+    /// scope; the inner None when that names no app. snapd puts a classic snap's profile in
+    /// complain mode, as a devmode one's, but gives only the classic snap no mount namespace of
+    /// its own.
+    fn snap(&self) -> Option<Option<String>> {
+        let host_mnt = self.host_mnt == Some(true);
+        match self.label.as_deref().map(str::trim) {
+            Some(label) => {
+                let classic = host_mnt && label.ends_with("(complain)");
+                (label.starts_with("snap.") && !classic).then(|| snap_of_label(label))
+            }
+            None if host_mnt => None,
+            None => (self.cgroup.as_deref().into_iter().flat_map(units))
+                .find(|u| u.starts_with("snap.") && u.ends_with(".scope"))
+                .map(snap_of_scope),
+        }
+    }
+
     /// The app of the user manager's `app-flatpak-<id>-<n>.scope` it runs in, in a pid namespace,
-    /// under no snap profile, with a readable `/.flatpak-info` naming the same app.
+    /// in no snap, with a readable `/.flatpak-info` naming the same app.
     fn scoped_flatpak_app(&self) -> Option<String> {
-        let snap = (self.label.as_deref()).is_some_and(|l| l.trim_start().starts_with("snap."));
-        if snap || self.pid_namespaced != Some(true) {
+        if self.snap().is_some() || self.pid_namespaced != Some(true) {
             return None;
         }
         let app = self
@@ -1106,6 +1130,10 @@ pub(crate) mod tests {
     }
 
     fn seen(info: Option<Option<&str>>, cgroup: &str, label: Option<&str>, ns: bool) -> Placement {
+        shown(info, cgroup, label, ns).placement()
+    }
+
+    fn shown(info: Option<Option<&str>>, cgroup: &str, label: Option<&str>, ns: bool) -> Seen {
         Seen {
             flatpak_info: info.map(|i| i.map(String::from)),
             cgroup: Some(cgroup.into()),
@@ -1113,7 +1141,6 @@ pub(crate) mod tests {
             pid_namespaced: Some(ns),
             ..Seen::default()
         }
-        .placement()
     }
 
     #[test]
@@ -1155,10 +1182,21 @@ pub(crate) mod tests {
             "a snap scope without AppArmor"
         );
         assert_eq!(seen(None, &snap, None, false), snapped(Some("code_code")));
+        let complain = Some("snap.code.code (complain)\n");
+        let snap_in = |label: Option<&str>, host_mnt: Option<bool>| {
+            let seen = shown(Some(None), &snap, label, false);
+            Seen { host_mnt, ..seen }.placement()
+        };
+        let code = snapped(Some("code_code"));
+        assert_eq!(snap_in(complain, Some(true)), host, "a classic snap");
+        assert_eq!(snap_in(None, Some(true)), host, "classic, no AppArmor");
+        assert_eq!(snap_in(complain, Some(false)), code, "a devmode snap");
+        assert_eq!(snap_in(None, Some(false)), code, "strict, no AppArmor");
+        assert_eq!(snap_in(complain, None), code, "a hidden mount namespace");
         assert_eq!(
-            seen(Some(None), &snap, unconfined, false),
-            host,
-            "a classic snap"
+            snap_in(Some("snap.code.code (enforce)\n"), Some(true)),
+            code,
+            "an enforced profile in the host's mount namespace"
         );
         let unnamed = format!("{USER}/snap.code.code.scope\n");
         assert_eq!(
@@ -1225,6 +1263,11 @@ pub(crate) mod tests {
             scoped(says_pass, &pass, Some("snap.code.code (enforce)\n"), true),
             None,
             "under a snap profile"
+        );
+        assert_eq!(
+            scoped(says_pass, &pass, Some("snap.code.code (complain)\n"), true),
+            None,
+            "under a devmode snap's profile"
         );
         assert_eq!(
             scoped(says_pass, &pass, None, false),
@@ -1342,6 +1385,8 @@ pub(crate) mod tests {
         let scope = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
                      snap.firefox.firefox-0b0c9f3e-6e8a-4c1a-9d0e-2f1f5a7b3c4d.scope\n";
         let status = ("status", "NSpid:\t4242\n");
+        let complain = ("attr/apparmor/current", "snap.code.code (complain)\n");
+        let ours = ("../self/ns/mnt", "host");
         let cases = [
             (
                 "strict, by its profile",
@@ -1358,20 +1403,38 @@ pub(crate) mod tests {
                 true,
             ),
             (
-                "classic, unconfined in a snap scope",
+                "devmode, in a mount namespace of its own",
                 vec![
-                    ("attr/apparmor/current", "unconfined\n"),
+                    complain,
                     ("cgroup", scope),
                     status,
+                    ours,
+                    ("ns/mnt", "snap"),
                 ],
+                true,
+            ),
+            (
+                "classic, in our mount namespace",
+                vec![complain, ("cgroup", scope), status, ours],
                 false,
             ),
             ("host", vec![("cgroup", USER), status], false),
         ];
         for (case, files, expected) in cases {
             let proc = proc_showing(&files);
+            let peer = proc.path().join(std::process::id().to_string());
+            if files.contains(&ours) && !peer.join("ns").exists() {
+                std::fs::create_dir(peer.join("ns")).unwrap();
+                std::fs::hard_link(proc.path().join("self/ns/mnt"), peer.join("ns/mnt")).unwrap();
+            }
             let judged = zbus::block_on(sandboxed_under(&us, &name, proc.path()));
             assert_eq!(judged, expected, "{case}");
+            if files.contains(&complain) {
+                let me = std::process::id();
+                let pidfd = crate::pidfd::open(me).unwrap();
+                let app = unit_app(pidfd.as_fd(), me as i32, proc.path());
+                assert_eq!(app.as_deref(), Some("code_code"), "{case}: its name");
+            }
         }
     }
 
