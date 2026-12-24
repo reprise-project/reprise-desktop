@@ -981,6 +981,7 @@ mod tests {
             conn_path: "/Settings/3".into(),
             name: "Work".into(),
             kind: "wireguard".into(),
+            iface: String::new(),
             state: nm::VpnState::Up,
         }];
         assert_eq!(
@@ -993,6 +994,7 @@ mod tests {
             conn_path: "/Settings/3".into(),
             name: "Work".into(),
             kind: "openvpn".into(),
+            iface: String::new(),
             state: nm::VpnState::Up,
         }];
         assert_eq!(icon_for(&vpn), (NetIcon::Wired, true));
@@ -1004,6 +1006,7 @@ mod tests {
             conn_path: path.into(),
             name: name.into(),
             kind: "wireguard".into(),
+            iface: String::new(),
             state: nm::VpnState::Down,
         };
         let mut s = snap(vec![]);

@@ -8,8 +8,9 @@ use std::net::IpAddr;
 
 use reprisekit::tr;
 use zbus::Variant;
+use zeroize::Zeroizing;
 
-use crate::nm::{AGENT_FLAGS, Props, Psk, agent_flags};
+use crate::nm::{AGENT_FLAGS, Props, Psk, Vpn, agent_flags};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Peer {
@@ -112,6 +113,7 @@ pub fn split(s: &str) -> Vec<String> {
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+/// The buffer never grows, which would leave a copy of a private key behind.
 fn b64_encode(bytes: &[u8; 32]) -> String {
     let mut out = String::with_capacity(44);
     for chunk in bytes.chunks(3) {
@@ -130,14 +132,14 @@ fn b64_encode(bytes: &[u8; 32]) -> String {
     out
 }
 
-pub fn decode_key(s: &str) -> Option<[u8; 32]> {
+pub fn decode_key(s: &str) -> Option<Zeroizing<[u8; 32]>> {
     let s = s.trim().as_bytes();
     if s.len() != 44 || s[43] != b'=' || s[42] == b'=' {
         return None;
     }
     let mut bits = 0u32;
     let mut n = 0;
-    let mut out = [0u8; 32];
+    let mut out = Zeroizing::new([0u8; 32]);
     let mut i = 0;
     for &c in &s[..43] {
         let v = B64.iter().position(|&b| b == c)? as u32;
@@ -157,15 +159,15 @@ pub fn decode_key(s: &str) -> Option<[u8; 32]> {
 }
 
 /// Clamped as `wg genkey` does.
-pub fn generate_key() -> Option<String> {
-    let mut k = [0u8; 32];
-    if let Err(e) = getrandom::fill(&mut k) {
+pub fn generate_key() -> Option<Psk> {
+    let mut k = Zeroizing::new([0u8; 32]);
+    if let Err(e) = getrandom::fill(&mut *k) {
         log::warn!("no random bytes for a WireGuard key: {e}");
         return None;
     }
     k[0] &= 248;
     k[31] = (k[31] & 127) | 64;
-    Some(b64_encode(&k))
+    Some(b64_encode(&k).into())
 }
 
 pub fn public_key(private: &str) -> Option<String> {
@@ -270,6 +272,19 @@ pub fn iface_for(name: &str) -> String {
         .take(15)
         .collect();
     if s.is_empty() { "wg0".into() } else { s }
+}
+
+/// `wanted`, or the first free `wg0`, `wg1`... when one of `taken` uses it: NetworkManager runs one
+/// connection per interface, so connecting one of two on the same name ends the other.
+pub fn free_iface(wanted: &str, taken: &[Vpn]) -> String {
+    let free = |name: &str| !taken.iter().any(|v| v.iface == name);
+    if free(wanted) {
+        return wanted.to_string();
+    }
+    (0..)
+        .map(|n| format!("wg{n}"))
+        .find(|name| free(name))
+        .unwrap_or_default()
 }
 
 /// A bare address takes the whole width (/32, /128).
