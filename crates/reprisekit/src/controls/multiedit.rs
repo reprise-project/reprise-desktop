@@ -661,18 +661,18 @@ impl MultiEdit {
             };
         }
         let tail = self.lines[line].split_off(col);
-        let mut parts = s.split('\n').map(str::to_string);
-        let first = parts.next().unwrap_or_default();
-        self.lines[line].push_str(&first);
-        let mut at = line;
-        for part in parts {
-            at += 1;
-            self.lines.insert(at, part);
+        let mut parts: Vec<String> = s.split('\n').map(str::to_string).collect();
+        let last = parts.len() - 1;
+        let end = parts[last].len();
+        parts[last].push_str(&tail);
+        self.lines[line].push_str(&parts[0]);
+        // In one go: an insert per line moves every line below it once per line.
+        self.lines.splice(line + 1..line + 1, parts.drain(1..));
+        self.forget_widths(line, 1, last + 1);
+        Pos {
+            line: line + last,
+            col: end,
         }
-        let end = self.lines[at].len();
-        self.lines[at].push_str(&tail);
-        self.forget_widths(line, 1, at - line + 1);
-        Pos { line: at, col: end }
     }
 
     fn delete_selection(&mut self) {
