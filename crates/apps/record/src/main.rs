@@ -14,7 +14,8 @@
 //!
 //! The file is written as fragments of [`FRAGMENT`] and becomes a plain MP4, its index at the
 //! end, as it closes: one never closed, its recorder killed or its disk full, plays up to its last
-//! whole fragment.
+//! whole fragment. When the screen goes still, its last picture is repeated until the encoder has
+//! given it out and a fragment has it; from then on only the sound goes on.
 //!
 //! `--probe` prints what codes here and exits 0, or 1 when FFmpeg fails to start: a `video CODEC
 //! ENCODER` line for each encoder choice that codes a test frame in that codec (`video h265
@@ -33,7 +34,7 @@ use args::{Area, Args, Command};
 use fallback::{Ask, Backends, Step};
 use ffmpeg::Packet;
 use movie::{CodeError, Coding, Movie};
-use pace::{Pace, Pacer};
+use pace::{Pace, Pacer, Want};
 use repriseconf::recording::{AudioCodec, Probed, RateMode, Recording};
 use repriseconf::remote::EncoderChoice;
 use reprisekit::tr;
@@ -564,6 +565,8 @@ const HVC1: u32 = u32::from_le_bytes(*b"hvc1");
 /// How much of the movie each fragment holds. A recorder that is killed loses the one it gathers
 /// and the pictures its encoder holds.
 const FRAGMENT: Duration = Duration::from_secs(2);
+/// How much sound is kept back for pictures still to come, which a still screen has none of.
+const SOUND_WAITS: Duration = Duration::from_secs(2);
 /// How long frames the encoder cannot read are dropped before the recording ends.
 const UNREADABLE_FOR: Duration = Duration::from_secs(2);
 
@@ -623,14 +626,15 @@ impl<'a> File<'a> {
             let event = match (held.take(), self.wake()) {
                 (Some(e), _) => e,
                 (None, None) => events.recv().map_err(|_| "every source ended")?,
+                // An event that waits goes first, even past the slot: an encoder slower than the
+                // slots else codes repeats for ever.
                 (None, Some(due)) => {
-                    let now = Instant::now();
-                    match (due > now).then(|| events.recv_timeout(due - now)) {
-                        Some(Ok(e)) => e,
-                        Some(Err(mpsc::RecvTimeoutError::Disconnected)) => {
+                    match events.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                        Ok(e) => e,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
                             return Err("every source ended".into());
                         }
-                        None | Some(Err(mpsc::RecvTimeoutError::Timeout)) => {
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
                             self.tick(Instant::now())?;
                             continue;
                         }
@@ -695,9 +699,22 @@ impl<'a> File<'a> {
         self.captures.iter().any(|(s, _)| *s == source)
     }
 
+    /// What the next slot is for: the held frame, or the last picture again until the fragment
+    /// that has it is written, which a picture [`FRAGMENT`] later does. The muxer passes that one
+    /// on after [`SOUND_WAITS`] more when no sound comes.
+    fn want(&self) -> Want {
+        let waits = self.sound.as_ref().map_or(Duration::ZERO, |_| SOUND_WAITS);
+        let written = |m: &Movie| m.gave((FRAGMENT + waits).as_millis() as i64);
+        match (&self.held, &self.movie) {
+            (Some(_), _) => Want::Held,
+            (None, Some(movie)) if !written(movie) => Want::Repeat,
+            (None, _) => Want::Nothing,
+        }
+    }
+
     /// The instant the pacer next wants [`File::tick`] called.
     fn wake(&self) -> Option<Instant> {
-        let ms = self.pacer.wake(self.held.is_some())?;
+        let ms = self.pacer.wake(self.want())?;
         Some(self.start? + Duration::from_millis(ms.max(0) as u64))
     }
 
@@ -729,7 +746,7 @@ impl<'a> File<'a> {
             return Ok(());
         };
         let now = at.saturating_duration_since(start).as_millis() as i64;
-        let Some(pts) = self.pacer.tick(now, self.held.is_some()) else {
+        let Some(pts) = self.pacer.tick(now, self.want()) else {
             return Ok(());
         };
         if let Some(frame) = self.held.take() {
@@ -919,6 +936,8 @@ impl<'a> File<'a> {
         options.set("flush_packets", "1");
         // Fragments turn it off, and the sound encoder's delay is then not cut from the finished file.
         options.set("use_editlist", "1");
+        // SAFETY: a field of an open muxer, in microseconds.
+        unsafe { (*output.as_mut_ptr()).max_interleave_delta = SOUND_WAITS.as_micros() as i64 };
         output.write_header_with(options).map_err(failed)?;
         self.header = std::fs::read(self.path).map_err(|e| failed(errno(e)))?;
         self.output = Some(output);
@@ -939,6 +958,11 @@ impl<'a> File<'a> {
             .ok_or("no such stream")?;
         for mut p in packets {
             p.set_stream(stream);
+            if stream == VIDEO {
+                // The muxer else guesses how long a fragment's last picture lasts, and moves the
+                // next one when it comes sooner. A picture lasts until the next either way.
+                p.set_duration(1);
+            }
             p.rescale_ts(from, to);
             // FLAC's last packet is empty and carries the final STREAMINFO for the header, which
             // `Packet::write_interleaved` refuses as invalid data.
@@ -1303,14 +1327,18 @@ mod tests {
             ask += 1000.0 / f64::from(rate) + 0.1;
         }
         let mut pacer = Pacer::new(30, true);
-        let (mut held, mut repeats) = (false, 0);
+        let (mut want, mut repeats) = (Want::Nothing, 0);
         for at in arrivals {
-            while let Some(wake) = pacer.wake(held).filter(|w| *w < at) {
-                if pacer.tick(wake, held).is_some() && !std::mem::take(&mut held) {
-                    repeats += 1;
+            while let Some(wake) = pacer.wake(want).filter(|w| *w < at) {
+                if pacer.tick(wake, want).is_some() {
+                    repeats += usize::from(want == Want::Nothing);
+                    want = Want::Nothing;
                 }
             }
-            held = pacer.frame(at) == Pace::Hold;
+            want = match pacer.frame(at) {
+                Pace::Hold => Want::Held,
+                Pace::Code(_) => Want::Nothing,
+            };
         }
         repeats
     }
@@ -1394,7 +1422,6 @@ mod tests {
         }
         assert_eq!(file.wake(), Some(at(100)));
         file.tick(at(100)).unwrap();
-        assert_eq!(file.wake(), None, "a still screen adds nothing");
         file.frame(grey(0x80), at(400)).unwrap();
         file.frame(grey(0xa0), at(430)).unwrap();
         file.finish().unwrap();
@@ -1402,6 +1429,14 @@ mod tests {
             video_ms(&path),
             [0, 100, 400, 500, 600],
             "the change held at the stop takes the next slot, and the end is a step later"
+        );
+        let input = ffmpeg::format::input(&path).unwrap();
+        let video = input.stream(VIDEO).unwrap();
+        let tb = video.time_base();
+        let lasts = video.duration() * 1000 * i64::from(tb.0) / i64::from(tb.1);
+        assert!(
+            (600..=700).contains(&lasts),
+            "the last picture is shown to the end: {lasts} ms"
         );
     }
 
@@ -2080,6 +2115,164 @@ mod tests {
         std::fs::copy(&path, &cut).unwrap();
         let (pictures, _) = played(&cut);
         assert!(pictures.last() >= Some(&17_000), "{pictures:?}");
+    }
+
+    /// Nothing changes on the screen from `from` to `to` ms: the pacer's slots come, and with
+    /// `heard` the sound.
+    fn still(file: &mut File, t0: Instant, (from, to): (u64, u64), heard: bool) {
+        for ms in (from..to).step_by(STEP) {
+            let end = t0 + Duration::from_millis(ms + STEP as u64);
+            while let Some(due) = file.wake().filter(|due| *due < end) {
+                file.tick(due).unwrap();
+            }
+            if heard {
+                hear(file, t0, ms).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_screen_still_from_the_start_is_in_a_file_cut_off_with_its_sound() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let (path, cut) = (dir.path().join("a.mp4"), dir.path().join("cut.mp4"));
+        let node = PathBuf::from(probe::RENDER_NODE);
+        // From `soon` ms on the picture is in the file, 2.5 s later while the sound asked for never
+        // comes. SVT-AV1 codes on threads of its own, which the test's clock outruns.
+        for (codec, audio, soon) in [
+            (Codec::H264, AudioCodec::Aac, 5_000),
+            (Codec::H265, AudioCodec::Opus, 5_000),
+            (Codec::Av1, AudioCodec::Flac, 20_000),
+        ] {
+            for (asked, heard) in [(true, true), (true, false), (false, false)] {
+                let what = format!("{}, sound asked for {asked}, heard {heard}", codec.label());
+                let soon = soon + 2_500 * u64::from(asked && !heard);
+                let making = match asked {
+                    true => with_sound(codec, audio),
+                    false => Making {
+                        sound: None,
+                        ..with_sound(codec, audio)
+                    },
+                };
+                let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+                let t0 = Instant::now();
+                file.frame(grey(0x80), t0).unwrap();
+                let mut from = 0;
+                for to in [soon, 25_000] {
+                    still(&mut file, t0, (from, to), heard);
+                    from = to;
+                    std::fs::copy(&path, &cut).unwrap();
+                    let (pictures, sound) = played(&cut);
+                    assert_eq!(pictures.first(), Some(&0), "{what} at {to} ms");
+                    let kept = to as i64 - 5_000;
+                    assert!(!heard || sound.last() >= Some(&kept), "{what}: {sound:?}");
+                }
+                assert_eq!(file.wake(), None, "{what}: the file has it, so repeats end");
+                file.finish().unwrap();
+                let (pictures, sound) = played(&path);
+                assert_eq!(pictures.first(), Some(&0), "{what}");
+                assert!(!heard || sound.last() >= Some(&24_900), "{what}: {sound:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_screen_that_goes_still_keeps_every_change_at_its_time_and_the_sound_goes_on() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let (path, cut) = (dir.path().join("a.mp4"), dir.path().join("cut.mp4"));
+        let node = PathBuf::from(probe::RENDER_NODE);
+        for heard in [true, false] {
+            let making = match heard {
+                true => with_sound(Codec::H264, AudioCodec::Aac),
+                false => h264(),
+            };
+            let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+            let t0 = Instant::now();
+            for ms in (0..6_000).step_by(STEP) {
+                step(&mut file, t0, ms, heard).unwrap();
+            }
+            still(&mut file, t0, (6_000, 7_000), heard);
+            let due = file.wake().expect("the last change is still repeated");
+            file.tick(due).unwrap();
+            let repeat = (due - t0).as_millis() as u64;
+            step(&mut file, t0, repeat + 1, false).unwrap();
+            still(&mut file, t0, (7_000, 20_000), heard);
+            assert_eq!(file.wake(), None, "the repeats are over");
+            step(&mut file, t0, 20_000, false).unwrap();
+            still(&mut file, t0, (20_000, 30_000), heard);
+            std::fs::copy(&path, &cut).unwrap();
+            file.finish().unwrap();
+            let moves: Vec<i64> = (0..120).map(|i| i * STEP as i64).collect();
+            for (file, end) in [(&cut, 25_000), (&path, 29_900)] {
+                let (pictures, sound) = played(file);
+                assert_eq!(pictures[..120], moves, "sound {heard}");
+                assert!(pictures.windows(2).all(|w| w[0] < w[1]), "{pictures:?}");
+                for slot in [repeat as i64 + 16, 19_983] {
+                    let mut slots = slot..=slot + 17;
+                    assert!(slots.any(|ms| pictures.contains(&ms)), "{pictures:?}");
+                }
+                assert!(!heard || sound.last() >= Some(&end), "{sound:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn pictures_keep_their_times_while_the_screen_stalls_and_the_sound_pauses() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        let node = PathBuf::from(probe::RENDER_NODE);
+        for (end, stalls, pauses) in [
+            (
+                8_100,
+                vec![4_700..5_700, 6_700..8_100],
+                vec![2_050..5_900, 6_050..6_650],
+            ),
+            (
+                12_900,
+                vec![4_500..6_150, 7_050..8_800, 10_000..10_750, 11_750..12_900],
+                std::iter::once(8_850..11_650).collect(),
+            ),
+        ] {
+            let making = with_sound(Codec::H264, AudioCodec::Aac);
+            let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+            let t0 = Instant::now();
+            let mut given = Vec::new();
+            for ms in (0..end).step_by(STEP) {
+                if !stalls.iter().any(|s| s.contains(&ms)) {
+                    step(&mut file, t0, ms, false).unwrap();
+                    given.push(ms as i64);
+                }
+                if !pauses.iter().any(|p| p.contains(&ms)) {
+                    hear(&mut file, t0, ms).unwrap();
+                }
+            }
+            file.finish().unwrap();
+            assert_eq!(video_ms(&path)[..given.len()], given);
+        }
+    }
+
+    #[test]
+    fn a_stop_that_waits_goes_before_a_slot_long_due() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        let node = PathBuf::from(probe::RENDER_NODE);
+        let mut file = File::new(&path, &node, software(), None, (64, 64), h264());
+        let t0 = Instant::now();
+        file.frame(grey(0x80), t0).unwrap();
+        let coded = file.pacer.clone();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(file.wake().is_some_and(|due| due < Instant::now()));
+        let (tx, events) = mpsc::channel();
+        tx.send(Event::Stop).unwrap();
+        assert_eq!(file.run(&events), Ok(End::Stopped));
+        assert_eq!(file.pacer, coded);
     }
 
     #[test]

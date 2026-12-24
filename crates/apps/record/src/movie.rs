@@ -10,7 +10,7 @@ use reprisevideo::encode::{Codec, EncodeError};
 use reprisevideo::stream::{Frame, FrameBuffer};
 use std::path::Path;
 
-/// The encoders' time base: milliseconds, so a still screen adds no pictures.
+/// The encoders' time base: milliseconds, so pictures come at any time.
 pub const TIME_BASE: (i32, i32) = (1, 1000);
 
 /// How the pictures are coded.
@@ -52,6 +52,10 @@ pub struct Movie {
     last_key: Option<i64>,
     /// The last picture sent, which [`Movie::repeat`] and [`Movie::finish`] send again.
     last: Option<(frame::Video, i64)>,
+    /// The pts of the last frame coded, repeats left out.
+    changed: i64,
+    /// The pts of the newest picture the encoder gave out.
+    given: Option<i64>,
 }
 
 impl Movie {
@@ -92,6 +96,8 @@ impl Movie {
             keyframe_ms: i64::from(coding.keyframe_s.max(1)) * 1000,
             last_key: None,
             last: None,
+            changed: 0,
+            given: None,
         })
     }
 
@@ -133,7 +139,13 @@ impl Movie {
         self.send(&mut picture, pts, out)
             .map_err(CodeError::Encoder)?;
         self.last = Some((picture, pts));
+        self.changed = pts;
         Ok(())
+    }
+
+    /// Whether the encoder gave out a picture more than `ms` after the last frame coded.
+    pub fn gave(&self, ms: i64) -> bool {
+        self.given.is_some_and(|given| given > self.changed + ms)
     }
 
     /// The last picture again, shown from `pts` ms on; nothing before the first.
@@ -166,6 +178,9 @@ impl Movie {
             .filter(|p| p.is_key())
             .filter_map(|p| p.pts());
         self.last_key = self.last_key.max(coded.max());
+        self.given = self
+            .given
+            .max(out[from..].iter().filter_map(|p| p.pts()).max());
         if key {
             self.last_key = Some(pts);
         }
