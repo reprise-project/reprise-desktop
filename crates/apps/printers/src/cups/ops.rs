@@ -36,14 +36,15 @@ pub fn resume(c: &Client, name: &str) -> Result<()> {
 /// per-printer cancel and is asked job by job. An account that may not cancel others' jobs, with
 /// nothing to ask for a password, cancels and purges its own.
 pub fn cancel_all(c: &Client, name: &str) -> Result<()> {
-    let kept = aborted(c, Some(name)).unwrap_or_default();
+    let kept = aborted(c, Some(name))?;
     let peer = printer_op(c, CANCEL_JOBS, name);
     let by_peer = peer.is_ok();
-    let all = c.admin(peer, || {
-        let mut all = jobs(c, Some(name)).unwrap_or_default();
-        all.extend(kept.iter().cloned());
-        cancel_calls(&all)
-    });
+    let mut one_by_one = Vec::new();
+    if peer == Err(Error::Denied) && (c.helper.installed() || c.pkexec) {
+        one_by_one = listed_jobs(c, Some(name), "not-completed")?;
+        one_by_one.extend(kept.iter().cloned());
+    }
+    let all = c.admin(peer, || cancel_calls(&one_by_one));
     let purge: Vec<Job> = match all {
         Ok(()) if by_peer => kept,
         Err(Error::NeedsHelper) => {
@@ -74,14 +75,18 @@ pub fn set_default(c: &Client, name: &str) -> Result<()> {
 
 pub(super) fn set_default_in(c: &Client, name: &str, lpoptions: &std::path::Path) -> Result<()> {
     let text = read_lpoptions(lpoptions)?;
-    let server = c.admin(printer_op(c, CUPS_SET_DEFAULT, name), || {
-        vec![Call::PrinterSetDefault(name.into())]
-    });
+    let server = set_server_default(c, name);
     let has_own = own_default_in(&text, &system_lpoptions_text()).is_some();
     if has_own || server == Err(Error::NeedsHelper) {
         return edit_lpoptions(lpoptions, |text| with_user_default(text, name));
     }
     server
+}
+
+pub(super) fn set_server_default(c: &Client, name: &str) -> Result<()> {
+    c.admin(printer_op(c, CUPS_SET_DEFAULT, name), || {
+        vec![Call::PrinterSetDefault(name.into())]
+    })
 }
 
 /// [`Error::NeedsHelper`] when this account can never change printers, answered within

@@ -552,7 +552,7 @@ pub(super) fn pkexec_rename_verbs(
     if s.jobs_of(old).next().is_some() {
         verbs.push(Verb::MoveJobs(old.into(), n()));
     }
-    if s.default.as_deref() == Some(old) {
+    if s.server_default.as_deref() == Some(old) {
         verbs.push(Verb::Default(n()));
     }
     verbs.push(Verb::Delete(old.into()));
@@ -776,7 +776,7 @@ pub(super) fn rename_by_peer(
         unmake_rename(c, old, new, &moved, &shut);
         return Err(e);
     }
-    let default = (s.default.as_deref() == Some(old)).then(|| set_default(c, new));
+    let default = (s.server_default.as_deref() == Some(old)).then(|| set_server_default(c, new));
     finish_rename(old, new, default, || {
         delete(c, old).inspect_err(|_| reopen(c, old, &shut))
     })

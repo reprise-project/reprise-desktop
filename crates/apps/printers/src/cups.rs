@@ -14,8 +14,8 @@ use crate::pkexec;
 use crate::pkhelper::{self, Call, Helper};
 use crate::ppd;
 use reprise_printers_helper::{Driver as HelperDriver, Verb};
-use repriseapp::print::cups::escape;
 pub use repriseapp::print::cups::printer_uri;
+use repriseapp::print::cups::{self as print, escape};
 use repriseapp::print::login_name;
 
 const PRINT_JOB: u16 = 0x0002;
@@ -30,6 +30,7 @@ const PAUSE_PRINTER: u16 = 0x0010;
 const RESUME_PRINTER: u16 = 0x0011;
 const CANCEL_JOBS: u16 = 0x0038;
 const CANCEL_MY_JOBS: u16 = 0x0039;
+const CUPS_GET_DEFAULT: u16 = 0x4001;
 const CUPS_GET_PRINTERS: u16 = 0x4002;
 const CUPS_ADD_MODIFY_PRINTER: u16 = 0x4003;
 const CUPS_DELETE_PRINTER: u16 = 0x4004;
@@ -70,6 +71,8 @@ pub enum Error {
     /// The password prompt was dismissed: nothing to tell.
     Dismissed,
     Refused(String),
+    /// No answer, or none that reads: what an earlier read showed may still hold.
+    NoAnswer(String),
 }
 
 impl Error {
@@ -79,7 +82,7 @@ impl Error {
             Error::Denied => tr!("cups-denied"),
             Error::NeedsHelper => tr!("cups-needs-helper", denied = Error::Denied.text()),
             Error::NotAuthorized => tr!("cups-not-authorized"),
-            Error::Refused(why) => why.clone(),
+            Error::Refused(why) | Error::NoAnswer(why) => why.clone(),
             Error::Dismissed => String::new(),
         }
     }
@@ -99,10 +102,7 @@ impl From<http::Error> for Error {
         match e {
             http::Error::Unreachable(_) => Error::NotRunning,
             http::Error::Denied => Error::Denied,
-            http::Error::Io(why) => Error::Refused(without_userinfo(&why)),
-            http::Error::TimedOut(_) => Error::Refused(tr!("cups-timed-out")),
-            http::Error::Status(code) => Error::Refused(format!("HTTP {code}")),
-            http::Error::BadReply(what) => Error::Refused(format!("bad HTTP reply: {what}")),
+            e => Error::NoAnswer(print::Error::from(e).text()),
         }
     }
 }
@@ -152,18 +152,16 @@ impl Client {
     }
 
     fn call_within(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
-        let resp = self.send(resource, req, timeout)?;
-        if resp.ok() {
-            return Ok(resp);
+        accepted(self.send(resource, req, timeout)?)
+    }
+
+    /// `None` when cupsd answers that it has none of what `req` asks for.
+    fn find(&self, resource: &str, req: Request) -> Result<Option<Response>> {
+        let resp = self.send(resource, req, http::TIMEOUT)?;
+        if resp.status == NOT_FOUND {
+            return Ok(None);
         }
-        Err(match resp.status {
-            FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED => Error::Denied,
-            code => Error::Refused(
-                resp.message()
-                    .map(sentence)
-                    .unwrap_or_else(|| tr!("cups-refused-status", code = format!("{code:04x}"))),
-            ),
-        })
+        accepted(resp).map(Some)
     }
 
     /// Returns the answer whatever its IPP status.
@@ -172,9 +170,25 @@ impl Client {
         let head = req.encode_head();
         let parts: [&[u8]; 2] = [&head, &req.data];
         let reply = http::post_parts(&self.server, resource, &parts, &self.user, timeout)?;
-        ipp::parse(&reply.body)
-            .map_err(|e| Error::Refused(tr!("cups-unreadable-reply", why = e.0.to_string())))
+        ipp::parse(&reply.body).map_err(|e| {
+            log::warn!("cupsd's reply does not read as IPP: {}", e.0);
+            Error::NoAnswer(print::Error::BadReply.text())
+        })
     }
+}
+
+fn accepted(resp: Response) -> Result<Response> {
+    if resp.ok() {
+        return Ok(resp);
+    }
+    Err(match resp.status {
+        FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED => Error::Denied,
+        code => Error::Refused(
+            resp.message()
+                .map(sentence)
+                .unwrap_or_else(|| tr!("cups-refused-status", code = format!("{code:04x}"))),
+        ),
+    })
 }
 
 impl Default for Client {

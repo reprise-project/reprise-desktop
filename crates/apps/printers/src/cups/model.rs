@@ -1,6 +1,7 @@
 //! Printers and jobs as the windows read them, and the snapshot of both.
 
 use super::*;
+use repriseapp::print::cups::own_default;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PrinterState {
@@ -218,6 +219,8 @@ pub struct Snapshot {
     pub running: bool,
     pub printers: Vec<Printer>,
     pub default: Option<String>,
+    /// cupsd's own, which `default` hides while an lpoptions names another printer.
+    pub server_default: Option<String>,
     pub jobs: Vec<Job>,
     /// Aborted jobs whose files CUPS still holds: they wait in the queue
     /// window for a restart or a cancel.
@@ -279,31 +282,27 @@ const JOB_ATTRS: [&str; 11] = [
     "job-preserved",
 ];
 
-/// An unreachable cupsd is an error; a read cupsd refuses counts as empty.
+/// A list of jobs cupsd refuses counts as empty.
 pub fn snapshot(c: &Client) -> Result<Snapshot> {
     let printers = printers(c)?;
     let jobs = jobs(c, None)?;
     let aborted = aborted(c, None)?;
-    let default = repriseapp::print::cups::default_of(&c.server, &c.user, |n| {
-        printers.iter().any(|p| p.name == n)
-    });
+    let server_default = server_default(c)?;
+    let own = own_default().filter(|n| printers.iter().any(|p| p.name == *n));
     Ok(Snapshot {
         running: true,
         printers,
-        default,
+        default: own.or_else(|| server_default.clone()),
+        server_default,
         jobs,
         aborted,
     })
 }
 
 fn printers(c: &Client) -> Result<Vec<Printer>> {
-    let resp = match c.call(
-        "/",
-        Request::new(CUPS_GET_PRINTERS).requested(&PRINTER_ATTRS),
-    ) {
-        Ok(r) => r,
-        Err(Error::Refused(_)) => return Ok(Vec::new()),
-        Err(e) => return Err(e),
+    let req = Request::new(CUPS_GET_PRINTERS).requested(&PRINTER_ATTRS);
+    let Some(resp) = c.find("/", req)? else {
+        return Ok(Vec::new());
     };
     let mut out: Vec<Printer> = resp
         .groups(PRINTER)
@@ -313,6 +312,14 @@ fn printers(c: &Client) -> Result<Vec<Printer>> {
         .collect();
     out.sort_by_key(|p| p.name.to_lowercase());
     Ok(out)
+}
+
+fn server_default(c: &Client) -> Result<Option<String>> {
+    let req = Request::new(CUPS_GET_DEFAULT).requested(&["printer-name"]);
+    let name = c
+        .find("/", req)?
+        .and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")));
+    Ok(name.filter(|n| !n.is_empty()))
 }
 
 pub fn jobs(c: &Client, printer: Option<&str>) -> Result<Vec<Job>> {
@@ -370,13 +377,11 @@ pub fn finished_after(c: &Client, after: i32) -> Result<Vec<Job>> {
     }
 }
 
-/// How the worker learns how a job that left the queue ended.
-pub fn job(c: &Client, id: i32) -> Result<Job> {
+/// How the worker learns how a job that left the queue ended. `None` when its history has gone too.
+pub fn job(c: &Client, id: i32) -> Result<Option<Job>> {
     let req = Request::new(GET_JOB_ATTRIBUTES)
         .op_attr("job-uri", Value::uri(&job_uri(id)))
         .requested(&JOB_ATTRS);
-    let r = c.call("/", req)?;
-    r.first(JOB)
-        .map(Job::from_group)
-        .ok_or_else(|| Error::Refused(tr!("cups-no-such-document")))
+    let r = c.find("/", req)?;
+    Ok(r.and_then(|r| r.first(JOB).map(Job::from_group)))
 }
