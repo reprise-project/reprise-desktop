@@ -916,7 +916,9 @@ fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
         ),
     ];
     let [all, me] = FOR.map(|who| {
-        if runtime.is_empty() || runtime == source {
+        if runtime.is_empty() {
+            tr!("installer-note-ref-runtime-unnamed", who = who)
+        } else if runtime == source {
             tr!("installer-note-ref-same-source", who = who)
         } else {
             tr!("installer-note-ref-runtime", who = who, runtime = runtime)
@@ -2838,13 +2840,16 @@ mod tests {
         assert_eq!(other.hosts, ["dl.example.org", "dl.flathub.org"]);
         assert_eq!(other.facts[3].1, "dl.example.org (Flatpak)");
         assert!(other.ready);
-        for same in ["", "https://dl.example.org/repo/example.flatpakrepo"] {
-            assert_eq!(
-                at(same).note,
-                "It is installed for every user of this computer, with the runtime it needs from \
-                 the same source, which stays added for later installs and updates."
-            );
-        }
+        assert_eq!(
+            at("https://dl.example.org/repo/example.flatpakrepo").note,
+            "It is installed for every user of this computer, with the runtime it needs from \
+             the same source, which stays added for later installs and updates."
+        );
+        assert_eq!(
+            at("").note,
+            "It is installed for every user of this computer, with the runtime it needs from a \
+             source that is already added. Its own source stays added for updates."
+        );
     }
 
     #[test]
