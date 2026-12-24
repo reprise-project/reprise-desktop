@@ -3,10 +3,10 @@
 //! record the output under the pointer and stop a running recording; the picker's Record mode
 //! records an area, clipped to the output holding most of it. None starts while locked. A stop
 //! lets the recorder finish its file; one idle for `STOP_GRACE`, past `finish_cap` or stopped
-//! again is killed. A file with a picture in it is kept however the recorder ended: it plays up to
-//! its last whole fragment. A recording stopped before a picture was written leaves no file and no
-//! notice. An area recording stops when its output's scale or transform changes. A running
-//! recording holds off the screen saver and the lock (`idle`).
+//! again after `STOP_GRACE` is killed. A file with a picture in it is kept however the recorder
+//! ended: it plays up to its last whole fragment. A recording stopped before a picture was written
+//! leaves no file and no notice. An area recording stops when its output's scale or transform
+//! changes. A running recording holds off the screen saver and the lock (`idle`).
 
 use std::ffi::OsString;
 use std::io::BufRead;
@@ -27,8 +27,8 @@ use crate::raster::Rect;
 
 const PROGRAM: &str = "reprise-record";
 /// How long a stopped recorder may go without using the CPU, reading or writing its storage
-/// before it is killed. One that works on or waits on its storage is waited for, up to
-/// [`finish_cap`].
+/// before it is killed, and how long another stop does nothing. One that works on or waits on its
+/// storage is waited for, up to [`finish_cap`].
 const STOP_GRACE: Duration = Duration::from_secs(5);
 /// The recorder's exit status for a recording saved whole whose sound stopped; its last stderr
 /// line says why.
@@ -58,8 +58,8 @@ pub struct Recording {
     /// The recorder's pidfd, which Stop signals: its `wait` job may reap it before the loop
     /// hears, and a reaped pid can name another process.
     pidfd: Option<OwnedFd>,
-    /// A stop was asked for: the recorder finishes its file, or was not running yet.
-    stopping: bool,
+    /// When a stop was asked for: the recorder finishes its file, or was not running yet.
+    stopped: Option<Instant>,
     /// The recorded screen changed under an area recording, which stopped it.
     screen_changed: bool,
     /// The stopped recorder's [`work`] at the last look.
@@ -77,7 +77,12 @@ impl Recording {
 
     /// Whether it goes on, not asked to stop.
     pub fn runs(&self) -> bool {
-        !self.stopping
+        self.stopped.is_none()
+    }
+
+    /// Whether another stop kills the recorder: [`STOP_GRACE`] passed since the first.
+    fn overdue(&self) -> bool {
+        self.stopped.is_some_and(|t| t.elapsed() >= STOP_GRACE)
     }
 }
 
@@ -91,7 +96,7 @@ impl Recording {
             started: Instant::now(),
             pid: Some(i32::MAX as u32),
             pidfd: None,
-            stopping: false,
+            stopped: None,
             screen_changed: false,
             work: None,
             finish_by: None,
@@ -102,7 +107,7 @@ impl Recording {
     /// A recording whose recorder, with a pid no process has, finishes its file.
     pub fn stopped(target: Target) -> Recording {
         Recording {
-            stopping: true,
+            stopped: Some(Instant::now()),
             ..Recording::running(target)
         }
     }
@@ -254,7 +259,7 @@ impl State {
             started: Instant::now(),
             pid: None,
             pidfd: None,
-            stopping: false,
+            stopped: None,
             screen_changed: false,
             work: None,
             finish_by: None,
@@ -274,19 +279,20 @@ impl State {
     }
 
     /// Stop the recording: the recorder finishes its file and exits, or is killed and forgotten
-    /// once it does nothing for [`STOP_GRACE`]. A stop while it finishes kills it now.
+    /// once it does nothing for [`STOP_GRACE`]. Another stop kills it once that has passed, and
+    /// does nothing before, as the second press of a double click.
     pub fn stop_recording(&mut self) {
         let Some(r) = self.recording.as_mut() else {
             return;
         };
-        if r.stopping {
-            if let Some(pid) = r.pid {
+        if r.stopped.is_some() {
+            if let Some(pid) = r.pid.filter(|_| r.overdue()) {
                 log::info!("{PROGRAM} (pid {pid}) stopped while finishing; killing it");
                 self.kill_recorder();
             }
             return;
         }
-        r.stopping = true;
+        r.stopped = Some(Instant::now());
         if let Some(fd) = &r.pidfd
             && let Err(e) = signal(fd, libc::SIGINT)
         {
@@ -314,7 +320,9 @@ impl State {
     /// The recorder `pid` was asked to stop and [`STOP_GRACE`] passed: true while it is waited
     /// for, else it is killed when it still runs and a new recording may start.
     fn stop_overdue(&mut self, pid: u32) -> bool {
-        let Some(r) = (self.recording.as_mut()).filter(|r| r.stopping && r.pid == Some(pid)) else {
+        let Some(r) =
+            (self.recording.as_mut()).filter(|r| r.stopped.is_some() && r.pid == Some(pid))
+        else {
             return false;
         };
         let now = work(pid);
@@ -322,6 +330,8 @@ impl State {
         if !late && still_finishing(r.work, now) {
             log::info!("{PROGRAM} (pid {pid}) is still finishing the recording");
             r.work = now;
+            // The tip offers the kill from here on.
+            self.recording_changed();
             return true;
         }
         match late {
@@ -355,7 +365,7 @@ impl State {
         let Some(r) = self.recording.as_ref() else {
             return remove_later(self, made);
         };
-        if r.stopping {
+        if r.stopped.is_some() {
             self.recording = None;
             self.recording_changed();
             return remove_later(self, made);
@@ -515,9 +525,8 @@ impl State {
 /// An area recording stops once its output's scale or transform changes: the recorder cuts the
 /// area out of each frame at the pixels it took at the start.
 pub fn outputs_changed(state: &mut State) {
-    let moved = (state.recording.as_ref()).is_some_and(|r| {
-        !r.stopping && r.target.area.is_some() && shape(&r.target.output) != r.shape
-    });
+    let moved = (state.recording.as_ref())
+        .is_some_and(|r| r.runs() && r.target.area.is_some() && shape(&r.target.output) != r.shape);
     if moved {
         log::info!("the recorded area's screen changed scale or turned; stopping the recording");
         if let Some(r) = state.recording.as_mut() {
@@ -531,7 +540,7 @@ pub fn outputs_changed(state: &mut State) {
 pub fn border_target(
     state: &State,
 ) -> Option<crate::captureborder::Captured<Output, crate::window::WindowId>> {
-    let r = (state.recording.as_ref()).filter(|r| r.pid.is_some() && !r.stopping)?;
+    let r = (state.recording.as_ref()).filter(|r| r.pid.is_some() && r.runs())?;
     let a = r.target.area?;
     let area = smithay::utils::Rectangle::new((a.x, a.y).into(), (a.width, a.height).into());
     Some(crate::captureborder::Captured::Region(
@@ -542,14 +551,15 @@ pub fn border_target(
 
 /// Whether a stopped recorder is finishing its file.
 pub fn finishing(state: &State) -> bool {
-    (state.recording.as_ref()).is_some_and(|r| r.stopping && r.pid.is_some())
+    (state.recording.as_ref()).is_some_and(|r| r.stopped.is_some() && r.pid.is_some())
 }
 
 /// The tray cell's tooltip, also its name for a screen reader.
 pub fn tip(r: &Recording) -> String {
-    match r.stopping {
-        true => tr!("recording-tip-finishing"),
-        false => running_tip(r.elapsed()),
+    match (r.runs(), r.overdue()) {
+        (true, _) => running_tip(r.elapsed()),
+        (false, false) => tr!("recording-tip-finishing"),
+        (false, true) => tr!("recording-tip-overdue"),
     }
 }
 
@@ -1047,13 +1057,39 @@ mod tests {
     }
 
     #[test]
-    fn a_second_stop_kills_a_finishing_recorder_and_keeps_its_file() {
+    fn a_double_click_on_the_recording_cell_stops_it_once_and_leaves_the_recorder_alive() {
+        let mut h = crate::harness::Harness::new();
+        let mut busy = busy_recorder(&mut h);
+        h.state.redraw_taskbars();
+        let killed = h.state.recording.as_ref().unwrap().killed.clone();
+        let output = h.state.recording.as_ref().unwrap().target.output.clone();
+        let cell = crate::tray::recording_cell(&h.state, &output).expect("the Recording cell");
+        h.pointer_to(
+            f64::from(cell.x + cell.width / 2),
+            f64::from(cell.y + cell.height / 2),
+        );
+        for _ in 0..2 {
+            h.button(crate::input::BTN_LEFT, true);
+            h.button(crate::input::BTN_LEFT, false);
+        }
+        assert!(finishing(&h.state), "stopped once");
+        h.state.toggle_screen_recording();
+        assert!(finishing(&h.state), "the key pressed again");
+        assert!(!killed.load(Ordering::SeqCst));
+        assert!(busy.try_wait().unwrap().is_none(), "alive");
+        busy.kill().unwrap();
+        busy.wait().unwrap();
+    }
+
+    #[test]
+    fn a_second_stop_after_the_grace_kills_a_finishing_recorder_and_keeps_its_file() {
         use std::os::unix::process::ExitStatusExt;
         let mut h = crate::harness::Harness::new();
         let mut busy = busy_recorder(&mut h);
         let killed = h.state.recording.as_ref().unwrap().killed.clone();
         h.state.stop_recording();
         assert!(finishing(&h.state));
+        h.state.recording.as_mut().unwrap().stopped = Instant::now().checked_sub(STOP_GRACE);
         h.state.stop_recording();
         assert!(h.state.recording.is_none(), "forgotten");
         assert!(killed.load(Ordering::SeqCst));
@@ -1162,7 +1198,7 @@ mod tests {
             area: Some(Rect::new(10, 10, 200, 100)),
         }));
         assert!(border_target(&h.state).is_some());
-        h.state.recording.as_mut().unwrap().stopping = true;
+        h.state.recording.as_mut().unwrap().stopped = Some(Instant::now());
         assert!(border_target(&h.state).is_none());
     }
 
@@ -1272,7 +1308,7 @@ mod tests {
         output.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
         h.state.update_layout();
         assert!(
-            !h.state.recording.as_ref().unwrap().stopping,
+            h.state.recording.as_ref().unwrap().runs(),
             "a whole screen goes on"
         );
         h.state.recording = Some(Recording::running(Target {
@@ -1281,7 +1317,7 @@ mod tests {
         }));
         output.change_current_state(None, None, Some(Scale::Fractional(1.5)), None);
         h.state.update_layout();
-        assert!(h.state.recording.as_ref().unwrap().stopping);
+        assert!(!h.state.recording.as_ref().unwrap().runs());
         output.change_current_state(None, None, Some(Scale::Fractional(1.0)), None);
         h.state.update_layout();
         assert!(h.state.recording.is_some(), "a finishing one is left alone");
@@ -1430,7 +1466,9 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
         let mut r = Recording::running(Target { output, area: None });
-        r.stopping = true;
+        r.stopped = Some(Instant::now());
+        assert_eq!(tip(&r), "Finishing the recording...");
+        r.stopped = Instant::now().checked_sub(STOP_GRACE);
         assert_eq!(
             tip(&r),
             "Finishing the recording...\nClick to stop it now. The recording may then be incomplete."

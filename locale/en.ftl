@@ -658,7 +658,8 @@ recording-action-folder = Show in Folder
 recording-no-home = There is no home folder to save it in.
 recording-cannot-make = Cannot make { $path }: { $error }
 recording-cannot-write = Cannot write in { $path }: { $error }
-recording-tip-finishing =
+recording-tip-finishing = Finishing the recording...
+recording-tip-overdue =
     Finishing the recording...
     Click to stop it now. The recording may then be incomplete.
 # { $time } is minutes:seconds or hours:minutes:seconds.

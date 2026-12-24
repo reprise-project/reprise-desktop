@@ -36,9 +36,16 @@ fn cell_rect(state: &State, bar: TreeId, index: usize) -> Option<(Output, Rect)>
 }
 
 pub fn bell_cell(state: &State, output: &Output) -> Option<Rect> {
-    let k = builtin::shown(state)
-        .iter()
-        .position(|b| *b == builtin::Builtin::Notifications)?;
+    builtin_cell(state, output, builtin::Builtin::Notifications)
+}
+
+#[cfg(test)]
+pub fn recording_cell(state: &State, output: &Output) -> Option<Rect> {
+    builtin_cell(state, output, builtin::Builtin::Recording)
+}
+
+fn builtin_cell(state: &State, output: &Output, cell: builtin::Builtin) -> Option<Rect> {
+    let k = builtin::shown(state).iter().position(|b| *b == cell)?;
     let bar = state.bars.iter().find(|b| b.output == *output)?;
     let i = (0..bar.layout.tray.len())
         .find(|&i| cell_at(state, bar.tree, i) == Some(Cell::Builtin(k)))?;
