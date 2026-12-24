@@ -101,9 +101,10 @@ pub struct DesktopView {
     /// shows its caret there, without the selection, until the drag goes.
     pub rename_drop: Option<usize>,
     watch: Option<DirWatch>,
-    /// Re-armed on every inotify wakeup; the rescan runs when it fires, so an unpack
-    /// costs one scan, not one per file.
+    /// The rescan runs when it fires, so a burst of changes costs one scan.
     settle: Option<RegistrationToken>,
+    /// When the last rescan began.
+    rescanned: Option<Instant>,
     /// `relayout_desktop` redraws only cells whose key changed.
     drawn: Vec<Option<CellKey<'static>>>,
     /// The config theme the cells were drawn from and its copies at each draw scale; a change
@@ -451,6 +452,7 @@ fn create_with(
         rename_drop: None,
         watch,
         settle: None,
+        rescanned: None,
         laid_under: None,
         laid_area: None,
         area_changed: None,

@@ -26,8 +26,6 @@ use crate::{
 use super::iconfiles::{self, FileArt};
 use super::{Marquee, Press};
 
-const SETTLE_MS: u64 = 100;
-
 /// The system icons in `system_icons` order, then the files. `system` makes one icon by config
 /// name, None to leave it out; `files` runs only when the files show.
 pub(super) fn listed(
@@ -325,14 +323,14 @@ impl State {
         }
     }
 
+    /// Rescans soon, at the pace an Explorer window follows its folder. An armed timer stays, so
+    /// changes that never stop hold nothing back.
     pub(super) fn settle_rescan(&mut self) {
-        let Some(view) = self.desktop.as_mut() else {
+        let Some(view) = self.desktop.as_ref().filter(|v| v.settle.is_none()) else {
             return;
         };
-        if let Some(t) = view.settle.take() {
-            self.handle.remove(t);
-        }
-        let timer = Timer::from_duration(Duration::from_millis(SETTLE_MS));
+        let since = view.rescanned.map(|t| t.elapsed());
+        let timer = Timer::from_duration(reprisefs::folderwatch::settle(since));
         let token = self.handle.insert_source(timer, |_, _, state| {
             if let Some(view) = state.desktop.as_mut() {
                 view.settle = None;
@@ -375,6 +373,7 @@ impl State {
             return;
         }
         view.scanning = true;
+        view.rescanned = Some(Instant::now());
         let (dir, mime, names) = (
             view.dir.clone(),
             view.mime.clone(),

@@ -28,8 +28,14 @@ const RENAMES_MAX: usize = 16_384;
 
 /// How long to wait before waking for an event, given the time since the last wake (`None` before
 /// the first).
-pub(crate) fn settle(since_wake: Option<Duration>) -> Duration {
-    since_wake.map_or(COALESCE, |t| COALESCE.max(MIN_GAP.saturating_sub(t)))
+pub fn settle(since_wake: Option<Duration>) -> Duration {
+    settle_with(since_wake, COALESCE, MIN_GAP)
+}
+
+/// [`settle`] with a wait of its own after the first event and a shortest time of its own between
+/// two wakes.
+pub fn settle_with(since_wake: Option<Duration>, first: Duration, gap: Duration) -> Duration {
+    since_wake.map_or(first, |t| first.max(gap.saturating_sub(t)))
 }
 
 /// What counts as a change to the folder: something arriving, leaving, being renamed either way,
