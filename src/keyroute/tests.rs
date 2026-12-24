@@ -1229,7 +1229,11 @@ fn an_open_start_panel_takes_every_press_but_a_menu_over_it_comes_first() {
 #[test]
 fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_with_it() {
     type Set = fn(&mut Modes);
-    let popups: [(Set, KeyRoute); 4] = [
+    let popups: [(Set, KeyRoute); 5] = [
+        (
+            |m| (m.menus_open, m.start_renaming) = (true, true),
+            KeyRoute::StartRename,
+        ),
         (|m| m.start_panel_open = true, KeyRoute::StartPanel),
         (|m| m.launcher_open = true, KeyRoute::Launcher),
         (|m| m.clipview_open = true, KeyRoute::ClipView),
@@ -1334,22 +1338,49 @@ fn the_open_clipboard_history_takes_every_press_except_its_own_bind() {
 }
 
 #[test]
-fn binds_and_global_shortcuts_run_over_the_displays_panel() {
-    let m = Modes {
-        displays_open: true,
-        ..Modes::default()
-    };
-    let rd = |k: &KeyPress| route(&m, k, &menu_binds(), &talk()).route;
-    assert_eq!(
-        rd(&press(KEY_l, MOD_LOGO)),
-        KeyRoute::Binds(vec![Action::Lock])
-    );
-    assert_eq!(
-        rd(&press(KEY_Print, 0)),
-        KeyRoute::Binds(vec![Action::Screenshot])
-    );
-    assert_eq!(rd(&press(KEY_Pause, 0)), hit());
-    assert_eq!(rd(&press(KEY_Right, 0)), KeyRoute::Displays);
+fn a_bind_then_a_global_shortcut_run_past_each_surface_that_types_nothing_and_a_rename() {
+    type Set = fn(&mut Modes);
+    let surfaces: [(Set, KeyRoute); 6] = [
+        (|m| m.calendar_open = true, KeyRoute::Calendar(KEY_Right)),
+        (
+            |m| m.tray_flyout_keys = true,
+            KeyRoute::TrayFlyout(KEY_Right),
+        ),
+        (|m| m.displays_open = true, KeyRoute::Displays),
+        (
+            |m| m.notify_center_open = true,
+            KeyRoute::NotifyCenter(KEY_Right),
+        ),
+        (|m| m.taskbar_keys = true, KeyRoute::Taskbar(KEY_Right)),
+        (
+            |m| (m.renaming, m.desktop_has_keyboard) = (true, true),
+            KeyRoute::Rename,
+        ),
+    ];
+    let mut both = talk();
+    both.push(GlobalBind {
+        mods: MOD_LOGO,
+        keysym: KEY_l,
+        app: "t".into(),
+        id: "lock".into(),
+    });
+    for (set, own) in surfaces {
+        let mut m = Modes::default();
+        set(&mut m);
+        let at = |k: &KeyPress| route(&m, k, &menu_binds(), &both).route;
+        assert_eq!(
+            at(&press(KEY_l, MOD_LOGO)),
+            KeyRoute::Binds(vec![Action::Lock]),
+            "the bind comes before a global shortcut on its keys over {own:?}"
+        );
+        assert_eq!(
+            at(&press(KEY_Print, 0)),
+            KeyRoute::Binds(vec![Action::Screenshot]),
+            "a bare-key bind runs over {own:?}"
+        );
+        assert_eq!(at(&press(KEY_Pause, 0)), hit(), "over {own:?}");
+        assert_eq!(at(&press(KEY_Right, 0)), own);
+    }
 }
 
 #[test]
@@ -2213,6 +2244,20 @@ fn a_chord_runs_where_binds_do_and_the_layout_switch_at_the_lock() {
     ] {
         assert!(!chord_allowed(&m, &NEXT));
     }
+    type Set = fn(&mut Modes);
+    let covers: [(&str, Set); 4] = [
+        ("the security page", |m| m.security_open = true),
+        ("a screen saver preview", |m| m.saver_preview = true),
+        ("the region overlay", |m| m.region_open = true),
+        ("a keyboard move", |m| m.keyboard_interaction = true),
+    ];
+    for (what, set) in covers {
+        let mut m = Modes::default();
+        set(&mut m);
+        assert!(chord_allowed(&m, &NEXT), "{what}");
+        assert!(chord_allowed(&m, &Action::ScreenReader), "{what}");
+        assert!(!chord_allowed(&m, &Action::Terminal), "{what}");
+    }
 }
 
 #[test]
@@ -2292,6 +2337,11 @@ fn the_security_page_and_its_menu_run_only_the_reader_and_capture_binds() {
     };
     let at = |m: &Modes, sym, mods| route(m, &press(sym, mods), &binds, &[]).route;
     for m in [&page, &menu] {
+        assert_eq!(
+            route(m, &press(KEY_Super_L, MOD_LOGO), &binds, &[]).arm_super,
+            Some(false),
+            "a Super tap opens nothing here"
+        );
         for (sym, mods) in [
             (KEY_F4, MOD_ALT),
             (KEY_Escape, MOD_CTRL | MOD_SHIFT),

@@ -503,18 +503,23 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         }
     }
     // The security page and its power menu take every press but the screen
-    // reader's bind: no other bind reaches the windows under the cover.
+    // reader's bind: no other bind, nor the Super tap, reaches past the cover.
     if modes.security_open && k.pressed {
-        return with(if bound(k, binds).contains(&Action::ScreenReader) {
+        let route = if bound(k, binds).contains(&Action::ScreenReader) {
             KeyRoute::Binds(vec![Action::ScreenReader])
         } else if modes.menus_open {
             menu_keys(modes, k)
         } else {
             KeyRoute::Security(k.latin.or(k.lower.first().copied()).unwrap_or(0))
-        });
+        };
+        return Routed {
+            route,
+            arm_super: Some(false),
+            fire_super: false,
+        };
     }
     if modes.menus_open && modes.start_renaming && k.pressed {
-        return with(KeyRoute::StartRename);
+        return with(popup_press(modes, k, binds).unwrap_or(KeyRoute::StartRename));
     }
     if modes.menus_open && k.pressed {
         return with(menu_press(modes, k, binds));
@@ -530,6 +535,17 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
                 .any(|b| b.on_key(k.mods, key) && b.action == action)
         })
     };
+    // What runs past a surface that keeps only the presses it has a use for: the binds'
+    // `actions`, else the global shortcuts on `k`.
+    let claimed = |actions: Vec<Action>| {
+        if !actions.is_empty() {
+            return Some(KeyRoute::Binds(actions));
+        }
+        let hits = bound_global(k, globals);
+        (!hits.is_empty()).then_some(KeyRoute::Global(hits))
+    };
+    let first =
+        |route: fn(u32) -> KeyRoute| (k.syms.first()).map_or(KeyRoute::Swallow, |&sym| route(sym));
     if modes.overview_open && k.pressed {
         let snaps = bound(k, binds);
         return with(if own(Action::Overview) {
@@ -591,30 +607,12 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // The clock's popup owns every press that is not a bind or a global
     // shortcut; those run past it and close it first (`keyboard`).
     if modes.calendar_open && k.pressed {
-        let actions = bound(k, binds);
-        if !actions.is_empty() {
-            return with(KeyRoute::Binds(actions));
-        }
-        let hits = bound_global(k, globals);
-        return with(match (hits.is_empty(), k.syms.first()) {
-            (false, _) => KeyRoute::Global(hits),
-            (true, Some(&sym)) => KeyRoute::Calendar(sym),
-            (true, None) => KeyRoute::Swallow,
-        });
+        return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::Calendar)));
     }
     // The hidden icons flyout the bar's keys opened takes every press that is not a bind or a
     // global shortcut, as the clock's popup; one the pointer opened takes only Escape.
     if modes.tray_flyout_keys && k.pressed {
-        let actions = bound(k, binds);
-        if !actions.is_empty() {
-            return with(KeyRoute::Binds(actions));
-        }
-        let hits = bound_global(k, globals);
-        return with(match (hits.is_empty(), k.syms.first()) {
-            (false, _) => KeyRoute::Global(hits),
-            (true, Some(&sym)) => KeyRoute::TrayFlyout(sym),
-            (true, None) => KeyRoute::Swallow,
-        });
+        return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::TrayFlyout)));
     }
     if modes.tray_flyout_open && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::TrayFlyoutClose);
@@ -622,16 +620,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // The displays panel takes every press that is not a bind or a global
     // shortcut, as the notification history: lock and screenshot work over it.
     if modes.displays_open && k.pressed {
-        let actions = bound(k, binds);
-        if !actions.is_empty() {
-            return with(KeyRoute::Binds(actions));
-        }
-        let hits = bound_global(k, globals);
-        return with(if hits.is_empty() {
-            KeyRoute::Displays
-        } else {
-            KeyRoute::Global(hits)
-        });
+        return with(claimed(bound(k, binds)).unwrap_or(KeyRoute::Displays));
     }
     if modes.launcher_open && k.pressed {
         return with(if own(Action::Launcher) {
@@ -662,27 +651,14 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // The notification history takes every press that is not a bind or a
     // global shortcut: it has no field, so those keep working over it.
     if modes.notify_center_open && k.pressed {
-        let actions = bound(k, binds);
-        if !actions.is_empty() {
-            return with(KeyRoute::Binds(actions));
-        }
-        let hits = bound_global(k, globals);
-        return with(match (hits.is_empty(), k.syms.first()) {
-            (false, _) => KeyRoute::Global(hits),
-            (true, Some(&sym)) => KeyRoute::NotifyCenter(sym),
-            (true, None) => KeyRoute::Swallow,
-        });
+        return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::NotifyCenter)));
     }
-    // The taskbar with the keyboard takes every press that is not a bind:
-    // the arrows walk it, Enter and the Menu key act on its item, Escape
-    // gives the keyboard back.
+    // The taskbar with the keyboard takes every press that is not a bind or a
+    // global shortcut: the arrows walk it, Enter and the Menu key act on its
+    // item, Escape gives the keyboard back.
     if modes.taskbar_keys && k.pressed {
         let actions = desktop_close(bound(k, binds), modes);
-        return with(match (actions.is_empty(), k.syms.first()) {
-            (false, _) => KeyRoute::Binds(actions),
-            (true, Some(&sym)) => KeyRoute::Taskbar(sym),
-            (true, None) => KeyRoute::Swallow,
-        });
+        return with(claimed(actions).unwrap_or_else(|| first(KeyRoute::Taskbar)));
     }
     // The dialog with the keyboard takes every press (its field wants the
     // text), except binds that move no focus (`passes_dialog`), the close
@@ -708,16 +684,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // global shortcut; those act as on the desktop, and the rename waits
     // while what they open, or a layer surface, has the keyboard.
     if modes.renaming && modes.desktop_has_keyboard && k.pressed {
-        let actions = desktop_close(bound(k, binds), modes);
-        if !actions.is_empty() {
-            return with(KeyRoute::Binds(actions));
-        }
-        let hits = bound_global(k, globals);
-        return with(if hits.is_empty() {
-            KeyRoute::Rename
-        } else {
-            KeyRoute::Global(hits)
-        });
+        return with(claimed(desktop_close(bound(k, binds), modes)).unwrap_or(KeyRoute::Rename));
     }
     // The desktop icons when nothing else has the keyboard: arrows move
     // the selection (Shift extends it, Ctrl moves the focus, Ctrl+Space
@@ -797,15 +764,10 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         }
         return with(KeyRoute::Client);
     }
-    if k.pressed {
-        let actions = desktop_close(bound(k, binds), modes);
-        if !actions.is_empty() {
-            return with(KeyRoute::Binds(actions));
-        }
-        let hits = bound_global(k, globals);
-        if !hits.is_empty() {
-            return with(KeyRoute::Global(hits));
-        }
+    if k.pressed
+        && let Some(r) = claimed(desktop_close(bound(k, binds), modes))
+    {
+        return with(r);
     }
     with(KeyRoute::Client)
 }
@@ -1277,12 +1239,19 @@ impl ChordState {
 /// or a shortcuts inhibitor, whose client gets the keys, nor during a drag,
 /// whose modifiers pick its action, and at the lock
 /// only the layout switch, so the password can be typed in any layout.
+/// The security page, a screen saver preview, the region overlay and a
+/// keyboard move or size let the screen reader's chord through as well.
 /// A dialog with the keyboard passes what it passes a bind.
 pub fn chord_allowed(modes: &Modes, a: &Action) -> bool {
+    let covered = modes.security_open
+        || modes.saver_preview
+        || modes.region_open
+        || modes.keyboard_interaction;
     !modes.captured
         && !modes.shortcuts_inhibited
         && !modes.dragging
         && (!(modes.locked || modes.greeter) || *a == Action::NextLayout)
+        && (!covered || matches!(a, Action::NextLayout | Action::ScreenReader))
         && (!modes.dialog_has_keyboard || passes_dialog(a))
 }
 

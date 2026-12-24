@@ -38,6 +38,7 @@ use crate::{
     inputproto::InputSource,
     keyroute::{ChordState, GlobalBind, GlobalHit, KeyPress, KeyRoute, Modes},
     keys,
+    popups::Popup,
     raster::Rect,
     window::WindowId,
 };
@@ -399,7 +400,11 @@ impl State {
             self.key_input.super_tap_armed = false;
             // A hold that brought up the shortcut sheet only takes it down.
             if self.super_hold_released() && start_tap {
-                crate::calendarview::close(self);
+                for p in Popup::ALL {
+                    if !matches!(p, Popup::Menu | Popup::StartPanel) {
+                        p.close(self);
+                    }
+                }
                 self.toggle_start_from_keys();
             }
         }
@@ -627,44 +632,7 @@ impl State {
             KeyRoute::IconUndo => self.undo_icons_head(),
             KeyRoute::IconRefresh => self.rescan_desktop(),
             KeyRoute::Binds(actions) => {
-                // A bind past an open menu or key-taking popup closes it, as a click elsewhere
-                // would; the popup's own bind toggles it, and a capture leaves it in the picture.
-                use crate::popups::Popup;
-                let shot = actions.iter().all(crate::keyroute::reads_screen);
-                let past = [
-                    (modes.menus_open, Popup::Menu, Some(Action::StartMenu)),
-                    (
-                        modes.start_panel_open,
-                        Popup::StartPanel,
-                        Some(Action::StartMenu),
-                    ),
-                    (modes.launcher_open, Popup::Launcher, Some(Action::Launcher)),
-                    (
-                        modes.clipview_open,
-                        Popup::ClipView,
-                        Some(Action::ClipboardHistory),
-                    ),
-                    (
-                        modes.emojiview_open,
-                        Popup::EmojiView,
-                        Some(Action::EmojiPicker),
-                    ),
-                    (modes.calendar_open, Popup::Calendar, None),
-                    (modes.tray_flyout_keys, Popup::TrayFlyout, None),
-                ];
-                for (open, popup, own) in past {
-                    if open && !shot && own.is_none_or(|o| !actions.contains(&o)) {
-                        popup.close(self);
-                    }
-                }
-                // Snap assist stays for a snap; a switcher closes it itself (`Action::Cycle`).
-                if modes.snap_assist_open
-                    && !shot
-                    && !actions.iter().all(|a| matches!(a, Action::Snap(_)))
-                    && !actions.iter().any(crate::keyroute::opens_switcher)
-                {
-                    Popup::Overview.close(self);
-                }
+                self.close_popups_past(&modes, &actions);
                 for a in &actions {
                     self.run_action(a, k.mods);
                 }
@@ -695,12 +663,55 @@ impl State {
         if let Some(a) = chord {
             // Its keys went to the client holding the keyboard; the chord itself is for Reprise.
             self.input_to_reprise();
+            if a != Action::NextLayout {
+                self.close_popups_past(&modes, std::slice::from_ref(&a));
+            }
             self.run_action(&a, 0);
         }
         self.aids_after_key();
         self.switcher_modifiers();
         crate::projectorview::modifiers(self);
         crate::access::touch(self);
+    }
+
+    /// A shortcut's `actions` past an open menu or key-taking popup close it, as a click elsewhere
+    /// would; the popup's own action toggles it, and a capture leaves it in the picture.
+    fn close_popups_past(&mut self, modes: &Modes, actions: &[Action]) {
+        let shot = actions.iter().all(crate::keyroute::reads_screen);
+        let past = [
+            (modes.menus_open, Popup::Menu, Some(Action::StartMenu)),
+            (
+                modes.start_panel_open,
+                Popup::StartPanel,
+                Some(Action::StartMenu),
+            ),
+            (modes.launcher_open, Popup::Launcher, Some(Action::Launcher)),
+            (
+                modes.clipview_open,
+                Popup::ClipView,
+                Some(Action::ClipboardHistory),
+            ),
+            (
+                modes.emojiview_open,
+                Popup::EmojiView,
+                Some(Action::EmojiPicker),
+            ),
+            (modes.calendar_open, Popup::Calendar, None),
+            (modes.tray_flyout_keys, Popup::TrayFlyout, None),
+        ];
+        for (open, popup, own) in past {
+            if open && !shot && own.is_none_or(|o| !actions.contains(&o)) {
+                popup.close(self);
+            }
+        }
+        // Snap assist stays for a snap; a switcher closes it itself (`Action::Cycle`).
+        if modes.snap_assist_open
+            && !shot
+            && !actions.iter().all(|a| matches!(a, Action::Snap(_)))
+            && !actions.iter().any(crate::keyroute::opens_switcher)
+        {
+            Popup::Overview.close(self);
+        }
     }
 
     /// A key on a surface keys walk (`steps`), run at the press and at each repeat.

@@ -344,6 +344,31 @@ mod tests {
         }
     }
 
+    /// Two windows on TEST-2, the second of two outputs, with the pointer beside them; the last
+    /// value keeps the tray running.
+    fn two_windows_on_two(
+        config: &str,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        Output,
+        impl Sized + use<>,
+    ) {
+        let config = crate::config::Config::parse(config).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let two = h.output("TEST-2", 1024, 768);
+        let r = h.state.layout_box(Some(&two));
+        let tray = crate::tray::headless(&mut h.state);
+        let mut c = h.connect();
+        for app in ["one", "two"] {
+            let w = h.map_toplevel(&mut c, app, 300, 200);
+            h.state.move_to(w.id, r.x + 100, r.y + 100);
+        }
+        h.pointer_to(f64::from(r.x + 700), f64::from(r.y + 400));
+        (h, c, two, tray)
+    }
+
     /// Opens `p` on `two`, the output under the pointer, as its bind or its cell does; the task
     /// preview waits for its delay.
     fn open_on(h: &mut crate::harness::Harness, p: Popup, two: &Output) {
@@ -388,17 +413,7 @@ mod tests {
     #[test]
     fn moving_the_taskbar_closes_every_popup() {
         for p in Popup::ALL {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let two = h.output("TEST-2", 1024, 768);
-            let r = h.state.layout_box(Some(&two));
-            let _tray = crate::tray::headless(&mut h.state);
-            let mut c = h.connect();
-            for app in ["one", "two"] {
-                let w = h.map_toplevel(&mut c, app, 300, 200);
-                h.state.move_to(w.id, r.x + 100, r.y + 100);
-            }
-            h.pointer_to(f64::from(r.x + 700), f64::from(r.y + 400));
+            let (mut h, _c, two, _tray) = two_windows_on_two("");
             open_on(&mut h, p, &two);
             assert!(
                 p.is_open(&h.state) || p.output(&h.state).is_some(),
@@ -416,17 +431,7 @@ mod tests {
     #[test]
     fn removing_an_output_closes_every_popup_on_it_and_keys_reach_the_window_again() {
         for p in Popup::ALL {
-            let mut h = crate::harness::Harness::new();
-            h.output("TEST-1", 1024, 768);
-            let two = h.output("TEST-2", 1024, 768);
-            let r = h.state.layout_box(Some(&two));
-            let _tray = crate::tray::headless(&mut h.state);
-            let mut c = h.connect();
-            for app in ["one", "two"] {
-                let w = h.map_toplevel(&mut c, app, 300, 200);
-                h.state.move_to(w.id, r.x + 100, r.y + 100);
-            }
-            h.pointer_to(f64::from(r.x + 700), f64::from(r.y + 400));
+            let (mut h, mut c, two, _tray) = two_windows_on_two("");
             open_on(&mut h, p, &two);
             if p == Popup::Overview {
                 assert!(p.is_open(&h.state), "the overview opened");
@@ -536,5 +541,58 @@ mod tests {
         h.state.keys_saw_pointer();
         h.state.toggle_launcher();
         assert_eq!(Popup::Launcher.output(&h.state), Some(two));
+    }
+
+    fn tap(h: &mut crate::harness::Harness, code: u32) {
+        h.key(code, true);
+        h.key(code, false);
+        h.dispatch();
+    }
+
+    fn open_now(h: &crate::harness::Harness) -> Vec<Popup> {
+        Popup::open(&h.state).collect()
+    }
+
+    #[test]
+    fn a_super_tap_leaves_start_alone_open_and_nothing_over_the_security_page() {
+        const KEY_LEFTMETA: u32 = 125;
+        // A switcher keeps Super for its own bind.
+        for p in Popup::ALL.into_iter().filter(|p| *p != Popup::Switcher) {
+            let (mut h, _c, two, _tray) =
+                two_windows_on_two("[appearance]\ninterface = \"glass\"\n");
+            open_on(&mut h, p, &two);
+            assert!(
+                p.is_open(&h.state) || p.output(&h.state).is_some(),
+                "{p:?} opened"
+            );
+            tap(&mut h, KEY_LEFTMETA);
+            let left = match p {
+                Popup::Security => vec![Popup::Security],
+                Popup::Menu | Popup::StartPanel => vec![],
+                _ => vec![Popup::StartPanel],
+            };
+            assert_eq!(open_now(&h), left, "a Super tap over {p:?}");
+            if p == Popup::TaskPreview {
+                assert_eq!(p.output(&h.state), None, "no preview is still to come");
+            }
+        }
+    }
+
+    #[test]
+    fn a_modifier_only_shortcut_closes_the_open_menu_and_the_layout_switch_leaves_it() {
+        const KEY_LEFTCTRL: u32 = 29;
+        const KEY_LEFTMETA: u32 = 125;
+        for (action, left) in [("launcher", Popup::Launcher), ("next-layout", Popup::Menu)] {
+            let (mut h, _c, two, _tray) = two_windows_on_two(&format!(
+                "[[keybinds]]\nkeys = \"Ctrl+Super_L\"\naction = \"{action}\"\n"
+            ));
+            open_on(&mut h, Popup::Menu, &two);
+            h.key(KEY_LEFTCTRL, true);
+            h.key(KEY_LEFTMETA, true);
+            h.key(KEY_LEFTMETA, false);
+            h.key(KEY_LEFTCTRL, false);
+            h.dispatch();
+            assert_eq!(open_now(&h), [left], "after {action}");
+        }
     }
 }
