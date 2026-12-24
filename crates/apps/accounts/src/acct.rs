@@ -1351,6 +1351,8 @@ fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
         .collect::<Vec<_>>()
         .join(" ");
     let hands_over = (c.get_args()).any(|a| a == helper::HAND_OVER || a == helper::GIVE);
+    // pkexec refuses to start with a shell that /etc/shells does not list.
+    c.env_remove("SHELL");
     if stdin.is_some() {
         c.stdin(Stdio::piped());
     }
@@ -1861,19 +1863,33 @@ mod tests {
     }
 
     #[test]
-    fn a_command_line_the_helper_refuses_is_told_in_words_not_its_stderr() {
-        let mut c = Command::new("/bin/sh");
-        c.args([
-            "-c",
-            "echo 'uid 5 is outside' >&2; exit 2",
-            helper::HAND_OVER,
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-        assert_eq!(
-            pkexec_within(c, Duration::from_secs(10)),
-            Ok(Err(tr!("account-hand-refused")))
-        );
+    fn what_pkexec_and_the_helper_end_with_is_told_in_words() {
+        let not_allowed = || Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")));
+        for (script, ended) in [
+            (
+                "echo 'uid 5 is outside' >&2; exit 2",
+                Ok(Err(tr!("account-hand-refused"))),
+            ),
+            ("echo dismissed >&2; exit 126", Err(Failure::Dismissed)),
+            ("exit 127", not_allowed()),
+            ("echo 'Error: Not authorized' >&2; exit 127", not_allowed()),
+            (
+                "echo 'Cannot run program' >&2; exit 127",
+                Ok(Err("Cannot run program".into())),
+            ),
+            (
+                "printenv SHELL >&2 || echo 'no shell' >&2; exit 1",
+                Ok(Err("no shell".into())),
+            ),
+        ] {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", script, helper::HAND_OVER])
+                .env("SHELL", "/opt/odd/shell")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            let limit = Duration::from_secs(60);
+            assert_eq!(pkexec_within(c, limit), ended, "{script}");
+        }
     }
 
     fn sam(uid: u32, gid: Option<u32>) -> Gone<'static> {
