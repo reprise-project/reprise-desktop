@@ -386,6 +386,10 @@ impl Paint {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
+        let name = match self.unsaved_now() {
+            true => tr!("unsaved-name", name = name),
+            false => name,
+        };
         tr!("window-title", name = name)
     }
 

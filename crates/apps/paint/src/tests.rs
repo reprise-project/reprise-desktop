@@ -1422,8 +1422,10 @@ fn a_saved_picture_reads_back_and_clears_the_changes_and_the_log_off_hold() {
     );
     let path = dir.path().join("drawing.png");
     p.path = Some(path.clone());
+    assert_eq!(p.title(), "*drawing.png - Paint");
     p.event(MAIN, key(0x73, true), &mut ctx);
     assert!(!p.doc.dirty);
+    assert_eq!(p.title(), "drawing.png - Paint");
     assert!(
         p.unsaved.lock().unwrap().is_none(),
         "the save lets the log off go"
@@ -5949,4 +5951,33 @@ fn a_close_with_the_button_down_asks_to_save_the_stroke() {
     assert!(!p.event(MAIN, Event::CloseRequest, &mut ctx).quit);
     let (what, _) = prompt_up(&p).expect("Save changes is up");
     assert_eq!(what, Prompt::SaveChanges(Then::Quit));
+}
+
+#[test]
+fn the_colours_and_the_line_width_stay_through_open_new_a_scan_and_a_recovered_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("next.png");
+    std::fs::write(&path, black_png()).unwrap();
+    let mut p = Paint::new(None);
+    (p.doc.primary, p.doc.secondary, p.doc.opts.width) = (RED, BLACK, 5);
+    let open = |p: &mut Paint| p.open_driven(Driven::Picked(path.clone()), &test_ctx());
+    type Show<'a> = &'a dyn Fn(&mut Paint) -> Reply;
+    let shows: [(&str, Show); 4] = [
+        ("open", &open),
+        ("new", &|p| p.confirm(Then::New)),
+        ("scan", &|p| {
+            p.scanned(Bitmap::new(2, 2, WHITE));
+            Reply::none()
+        }),
+        ("recovered", &|p| {
+            p.recovered_answered(path.clone(), Some(0))
+        }),
+    ];
+    for (how, show) in shows {
+        p.hscroll.top = 9;
+        show(&mut p);
+        let kept = (p.doc.primary, p.doc.secondary, p.doc.opts.width);
+        assert_eq!(kept, (RED, BLACK, 5), "{how}");
+        assert_eq!(p.hscroll.top, 0, "{how}");
+    }
 }

@@ -521,20 +521,15 @@ impl Paint {
     }
 
     /// The save prompt before the dialog already settled the picture shown.
-    fn scanned(&mut self, pic: Bitmap) {
+    pub(crate) fn scanned(&mut self, pic: Bitmap) {
         self.dialog = None;
         self.scan = None;
         if self.discarding.take().is_some() {
             self.forget_rescued();
         }
-        self.doc = Doc::new(pic);
+        self.show(Doc::new(pic), None);
         self.doc.dirty = true;
-        self.path = None;
-        self.stamp = None;
-        self.zip_entry = None;
         self.zoom = view::ACTUAL;
-        self.hscroll.top = 0;
-        self.vscroll.top = 0;
     }
 }
 

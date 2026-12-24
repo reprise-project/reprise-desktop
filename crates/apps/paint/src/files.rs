@@ -190,15 +190,26 @@ impl Paint {
         Reply::redraw_all()
     }
 
+    /// Shows `doc`, read from the file and stamp `from`, with the colours and tool options picked
+    /// before. None is Untitled.
+    pub(crate) fn show(&mut self, doc: Doc, from: Option<(PathBuf, Option<Stamp>)>) {
+        let old = std::mem::replace(&mut self.doc, doc);
+        self.doc.primary = old.primary;
+        self.doc.secondary = old.secondary;
+        self.doc.opts = old.opts;
+        let (path, stamp) = from.unzip();
+        self.zip_entry = path.as_deref().and_then(crate::zip_entry);
+        self.path = path;
+        self.stamp = stamp.flatten();
+        self.hscroll.top = 0;
+        self.vscroll.top = 0;
+    }
+
     fn run(&mut self, then: Then) -> Reply {
         match then {
             Then::New => {
-                self.doc = Doc::new(Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE));
-                self.path = None;
-                self.stamp = None;
-                self.zip_entry = None;
-                self.hscroll.top = 0;
-                self.vscroll.top = 0;
+                let blank = Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE);
+                self.show(Doc::new(blank), None);
                 Reply::redraw_all()
             }
             Then::Open => {
@@ -808,14 +819,9 @@ impl Paint {
 
     /// As an unsaved Untitled picture.
     fn show_rescued(&mut self, doc: Doc, file: PathBuf) {
-        self.doc = doc;
+        self.show(doc, None);
         self.doc.dirty = true;
-        self.path = None;
-        self.stamp = None;
-        self.zip_entry = None;
         self.rescued = Some(file);
-        self.hscroll.top = 0;
-        self.vscroll.top = 0;
     }
 
     pub(crate) fn forget_rescued(&mut self) {
@@ -894,12 +900,7 @@ impl Paint {
                     return Reply::redraw_all();
                 }
                 self.recent.record(&path);
-                self.doc = doc;
-                self.zip_entry = crate::zip_entry(&path);
-                self.path = Some(path);
-                self.stamp = stamp;
-                self.hscroll.top = 0;
-                self.vscroll.top = 0;
+                self.show(doc, Some((path, stamp)));
             }
             Err(e) => {
                 if self.open.is_none() {
