@@ -1200,15 +1200,15 @@ fn the_backup_page_geometry() {
     let s = built();
     let p = Page::Backup;
     assert_eq!(rect(&s, p, "backup_intro"), Rect::new(20, 44, 358, 13));
-    assert_eq!(rect(&s, p, "backup_list"), Rect::new(GX, 66, 346, 91));
-    assert_eq!(rect(&s, p, "backup_left_out"), Rect::new(20, 167, 358, 39));
-    assert_eq!(rect(&s, p, BACKUP_EXPORT), Rect::new(20, 216, 75, 23));
-    assert_eq!(rect(&s, p, BACKUP_IMPORT), Rect::new(101, 216, 75, 23));
+    assert_eq!(rect(&s, p, "backup_list"), Rect::new(GX, 66, 346, 117));
+    assert_eq!(rect(&s, p, "backup_left_out"), Rect::new(20, 193, 358, 39));
+    assert_eq!(rect(&s, p, BACKUP_EXPORT), Rect::new(20, 242, 75, 23));
+    assert_eq!(rect(&s, p, BACKUP_IMPORT), Rect::new(101, 242, 75, 23));
     assert_eq!(
         rect(&s, p, BACKUP_FROM_DESKTOP),
-        Rect::new(228, 253, 150, 23)
+        Rect::new(228, 279, 150, 23)
     );
-    assert_eq!(rect(&s, p, BACKUP_STATUS), Rect::new(20, 293, 358, 26));
+    assert_eq!(rect(&s, p, BACKUP_STATUS), Rect::new(20, 319, 358, 26));
     inside_page(&s, p);
 }
 

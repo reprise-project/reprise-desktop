@@ -1,8 +1,12 @@
 //! Export and Import: the files in [`ENTRIES`] in one TOML bundle, each file's text under its
 //! name, so a bundle carries Reprise's settings and remembered places to another account or machine.
 
+use reprisefs::names::first_free;
+use reprisefs::ops::{create_temp_beside, locked_with, read_regular, rename_numbered};
 use reprisekit::tr;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, Value};
 
@@ -44,9 +48,15 @@ impl PartialEq for Entry {
 
 impl Eq for Entry {}
 
-/// What a bundle carries. Left out on purpose: `state.toml` (the session's open programs and the
-/// Run history), `location.toml` (location answers given on this machine), `trust.key` (a per-user
-/// secret) and `volume.toml` (this machine's sound devices).
+/// What a bundle carries. Left out on purpose:
+/// - `state.toml`: the session's open programs and the Run history.
+/// - `location.toml` and `polkit.toml`: location answers and password prompts of this machine.
+/// - `trust.key`: a per-user secret.
+/// - `volume.toml`: this machine's sound devices.
+/// - `widgets.toml`: the compositor holds it in memory and would write over an import.
+/// - `notes` and `docview.toml`: the person's own text and the documents they read.
+/// - `calc.toml`, `paint.toml`, `settings.toml`, `taskmgr.toml` and the state folder's
+///   `terminal.toml`: how a window was last left.
 pub const ENTRIES: &[Entry] = &[
     Entry {
         root: Root::Config,
@@ -59,6 +69,12 @@ pub const ENTRIES: &[Entry] = &[
         name: "terminal.toml",
         kind: Kind::File,
         what: || tr!("backup-terminal-options"),
+    },
+    Entry {
+        root: Root::Config,
+        name: "notepad.toml",
+        kind: Kind::File,
+        what: || tr!("backup-notepad-options"),
     },
     Entry {
         root: Root::Config,
@@ -91,7 +107,16 @@ pub const ENTRIES: &[Entry] = &[
         kind: Kind::File,
         what: || tr!("backup-explorer-view-settings"),
     },
+    Entry {
+        root: Root::State,
+        name: "imageviewer.toml",
+        kind: Kind::File,
+        what: || tr!("backup-image-viewer-slide-show-options"),
+    },
 ];
+
+/// The first name an import keeps the replaced files under; later ones are numbered.
+const BEFORE_IMPORT: &str = "reprise-settings-before-import.toml";
 
 /// The `reprise` folders under `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,9 +159,13 @@ impl Roots {
         }
     }
 
-    /// Where Import keeps the files it replaced, as a bundle Import takes back.
+    /// Where the next Import keeps the files it replaces, as a bundle Import takes back: the first
+    /// free name, so each import's copy stays.
     pub fn before_import(&self) -> PathBuf {
-        self.config.join("reprise-settings-before-import.toml")
+        let name = first_free(OsStr::new(BEFORE_IMPORT), |n| {
+            self.config.join(n).symlink_metadata().is_ok()
+        });
+        self.config.join(name)
     }
 }
 
@@ -337,33 +366,69 @@ impl Bundle {
 
     /// Keep what this bundle replaces or removes in [`Roots::before_import`], as a bundle that
     /// undoes the import, then write its files; a folder entry loses the files the bundle does
-    /// not hold. Returns where the old files went.
-    pub fn import(&self, roots: &Roots) -> std::io::Result<PathBuf> {
-        let touched: Vec<&Entry> = [self.replaces(), self.removes()].concat();
-        let current = Bundle::gather(roots)?;
-        let mut kept = Bundle {
-            files: (current.files.into_iter())
-                .filter(|(k, _)| entry_of(k).is_some_and(|(e, _)| touched.contains(&e)))
-                .collect(),
-            absent: BTreeSet::new(),
-        };
-        for e in &touched {
+    /// not hold. A file that cannot be kept stops it before anything is written. Returns where the
+    /// old files went.
+    pub fn import(&self, roots: &Roots) -> Result<PathBuf, Stopped> {
+        let kept = self
+            .keep(roots)
+            .map_err(|why| Stopped { why, kept: None })?;
+        match self.put(roots) {
+            Ok(()) => Ok(kept),
+            Err(why) => Err(Stopped {
+                why,
+                kept: Some(kept),
+            }),
+        }
+    }
+
+    fn touched(&self) -> Vec<&'static Entry> {
+        [self.replaces(), self.removes()].concat()
+    }
+
+    fn keep(&self, roots: &Roots) -> std::io::Result<PathBuf> {
+        let mut kept = Bundle::default();
+        for e in self.touched() {
+            let path = roots.path(e);
+            let mut hold = |path: &Path, k: String| -> std::io::Result<()> {
+                if let Some(text) = text_to_keep(path)? {
+                    kept.files.insert(k, text);
+                }
+                Ok(())
+            };
+            match e.kind {
+                Kind::File => hold(&path, key(e, None))?,
+                Kind::Folder => {
+                    // The bundle's own names too: one may be a link here, which is written through.
+                    let mut names: BTreeSet<String> = folder_files(&path)?.into_iter().collect();
+                    names.extend(
+                        (self.files.keys().filter_map(|k| entry_of(k)))
+                            .filter(|(o, _)| *o == e)
+                            .filter_map(|(_, child)| child.map(str::to_string)),
+                    );
+                    for name in names {
+                        hold(&path.join(&name), key(e, Some(&name)))?;
+                    }
+                }
+            }
             if !kept.holds(e) && roots.missing(e)? {
                 kept.absent.insert(absent_key(e));
             }
         }
-        let backup = roots.before_import();
         std::fs::create_dir_all(&roots.config)?;
-        repriseconf::write_atomic(&backup, &kept.render())?;
+        write_numbered(&roots.config.join(BEFORE_IMPORT), &kept.render())
+    }
+
+    fn put(&self, roots: &Roots) -> std::io::Result<()> {
         for e in self.removes() {
             if e.kind == Kind::File {
-                match std::fs::remove_file(roots.path(e)) {
+                let path = roots.path(e);
+                match locked_with(&path, || std::fs::remove_file(&path))? {
                     Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
                     _ => {}
                 }
             }
         }
-        for e in touched {
+        for e in self.touched() {
             let path = roots.path(e);
             if e.kind == Kind::Folder {
                 std::fs::create_dir_all(&path)?;
@@ -375,20 +440,69 @@ impl Bundle {
             }
         }
         for (k, text) in &self.files {
-            let Some((e, child)) = entry_of(k) else {
-                continue;
-            };
-            let path = match child {
-                Some(c) => roots.path(e).join(c),
-                None => roots.path(e),
-            };
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+            match entry_of(k) {
+                // No lock: its file would stay in the folder and go into the next bundle.
+                Some((e, Some(child))) => write_changed(&roots.path(e).join(child), text)?,
+                Some((e, None)) => {
+                    let path = roots.path(e);
+                    locked_with(&path, || write_changed(&path, text))??;
+                }
+                None => {}
             }
-            repriseconf::write_atomic(&path, text)?;
         }
-        Ok(backup)
+        Ok(())
     }
+}
+
+/// Why an import stopped, and where the files as they were are kept when it got that far.
+#[derive(Debug)]
+pub struct Stopped {
+    pub why: std::io::Error,
+    pub kept: Option<PathBuf>,
+}
+
+/// The most a file an import replaces may hold.
+const KEPT_MAX: u64 = 16 << 20;
+
+/// The text of the file at `path`, links followed, for the kept copy: None when none is there, an
+/// error naming it when a bundle cannot carry it.
+fn text_to_keep(path: &Path) -> std::io::Result<Option<String>> {
+    let read = match read_regular(path, KEPT_MAX) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => Err(e.to_string()),
+        Ok(bytes) => String::from_utf8(bytes).map_err(|_| tr!("backup-not-text")),
+    };
+    read.map(Some).map_err(|why| {
+        let path = path.display().to_string();
+        std::io::Error::other(tr!("backup-cannot-keep", path = path, why = why))
+    })
+}
+
+/// Write `text` to `path` unless it holds that already: a new file would lose the mark that lets
+/// a Quick Launch button's launcher start.
+fn write_changed(path: &Path, text: &str) -> std::io::Result<()> {
+    if std::fs::read(path).is_ok_and(|now| now == text.as_bytes()) {
+        return Ok(());
+    }
+    repriseconf::write_atomic(path, text)
+}
+
+/// Write `text` whole to the first free name of `path`'s numbering, never over a file; returns
+/// that name.
+fn write_numbered(path: &Path, text: &str) -> std::io::Result<PathBuf> {
+    let (mut file, tmp) = create_temp_beside(path, None)?;
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| rename_numbered(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let to = written?;
+    if let Some(dir) = to.parent() {
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(to)
 }
 
 /// The plain files directly in `dir`, by name; none when it is missing.
@@ -441,9 +555,14 @@ pub fn read(path: &Path) -> Result<Bundle, String> {
 /// Write `bundle`'s files under `roots` and ask the compositor to reread the remembered places;
 /// the compositor rereads `config.toml` on its own. Returns where the replaced files went.
 pub fn import(bundle: &Bundle, roots: &Roots) -> Result<PathBuf, String> {
-    let backup = bundle
-        .import(roots)
-        .map_err(|e| tr!("backup-cannot-import", why = e.to_string()))?;
+    let backup = bundle.import(roots).map_err(|e| match e.kept {
+        Some(kept) => tr!(
+            "backup-import-stopped",
+            why = e.why.to_string(),
+            kept = kept.display().to_string()
+        ),
+        None => tr!("backup-cannot-import", why = e.why.to_string()),
+    })?;
     if let Err(e) = reprisebus::tray::reload_remembered() {
         log::warn!("ReloadRemembered: {e}");
     }
@@ -478,11 +597,13 @@ mod tests {
             [
                 (Root::Config, "config.toml"),
                 (Root::Config, "terminal.toml"),
+                (Root::Config, "notepad.toml"),
                 (Root::Config, "quicklaunch"),
                 (Root::State, "windows.toml"),
                 (Root::State, "displays.toml"),
                 (Root::State, "filedialog.toml"),
                 (Root::State, "explorer.toml"),
+                (Root::State, "imageviewer.toml"),
             ]
         );
     }
@@ -622,12 +743,12 @@ mod tests {
             ["config.toml", "quicklaunch", "displays.toml"]
         );
 
-        kept.import(&r).unwrap();
+        let kept_again = kept.import(&r).unwrap();
         assert!(!r.config.join("config.toml").exists());
         assert!(!r.config.join("quicklaunch/new.desktop").exists());
         assert!(!r.state.join("displays.toml").exists());
         assert_eq!(read_to(&r.state.join("explorer.toml")), "view = \"list\"\n");
-        let again = Bundle::parse(&read_to(&backup)).unwrap();
+        let again = Bundle::parse(&read_to(&kept_again)).unwrap();
         assert_eq!(
             names(again.replaces()),
             [
@@ -637,6 +758,137 @@ mod tests {
                 "explorer.toml"
             ],
             "undoing the undo brings the import back"
+        );
+    }
+
+    fn one(k: &str, text: &str) -> Bundle {
+        let mut b = Bundle::default();
+        b.files.insert(k.into(), text.into());
+        b
+    }
+
+    #[test]
+    fn each_import_keeps_its_own_copy_and_the_first_brings_the_first_state_back() {
+        let a = tempfile::tempdir().unwrap();
+        let r = roots(a.path());
+        let config = r.config.join("config.toml");
+        put(&config, "x = 0\n");
+        let mut kept = Vec::new();
+        for text in ["x = 1\n", "x = 2\n"] {
+            let shown = r.before_import();
+            kept.push(one("config/config.toml", text).import(&r).unwrap());
+            assert_eq!(kept.last(), Some(&shown), "the name the question shows");
+        }
+        assert_eq!(
+            kept,
+            [
+                r.config.join("reprise-settings-before-import.toml"),
+                r.config.join("reprise-settings-before-import (2).toml"),
+            ]
+        );
+        for (file, text) in kept.iter().zip(["x = 0\n", "x = 1\n"]) {
+            Bundle::parse(&read_to(file)).unwrap().import(&r).unwrap();
+            assert_eq!(read_to(&config), text);
+        }
+    }
+
+    #[test]
+    fn a_failed_import_names_the_kept_file() {
+        let a = tempfile::tempdir().unwrap();
+        let r = roots(a.path());
+        put(&r.config.join("config.toml"), "[taskbar]\n");
+        std::fs::create_dir_all(r.config.join("quicklaunch")).unwrap();
+        let gone = a.path().join("unmounted/b.desktop");
+        std::os::unix::fs::symlink(gone, r.config.join("quicklaunch/b.desktop")).unwrap();
+        let kept = r.config.join("reprise-settings-before-import.toml");
+        let why = import(&one("config/quicklaunch/b.desktop", "b\n"), &r).unwrap_err();
+        assert!(why.contains(&kept.display().to_string()), "{why}");
+        assert!(kept.exists());
+    }
+
+    #[test]
+    fn a_linked_button_an_import_writes_through_is_in_the_kept_copy() {
+        let a = tempfile::tempdir().unwrap();
+        let r = roots(a.path());
+        let (real, link) = (
+            a.path().join("dotfiles/b.desktop"),
+            r.config.join("quicklaunch/b.desktop"),
+        );
+        put(&real, "mine\n");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let kept = one("config/quicklaunch/b.desktop", "b\n")
+            .import(&r)
+            .unwrap();
+        assert_eq!(read_to(&real), "b\n");
+        let kept = Bundle::parse(&read_to(&kept)).unwrap();
+        kept.import(&r).unwrap();
+        assert_eq!(read_to(&real), "mine\n");
+        assert!(link.is_symlink());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_kept_stops_the_import_before_anything_is_written() {
+        let a = tempfile::tempdir().unwrap();
+        let r = roots(a.path());
+        let config = r.config.join("config.toml");
+        let button = |n: &str| r.config.join("quicklaunch").join(n);
+        let mut bundle = one("config/config.toml", "x = 1\n");
+        (bundle.files).insert("config/quicklaunch/b.desktop".into(), "b\n".into());
+        let stops = |path: &Path| {
+            let before = std::fs::read(&config).unwrap();
+            let why = import(&bundle, &r).unwrap_err();
+            assert!(why.contains(&path.display().to_string()), "{why}");
+            assert_eq!(std::fs::read(&config).unwrap(), before);
+            assert!(path.exists());
+            assert_eq!(r.before_import(), r.config.join(BEFORE_IMPORT), "no copy");
+        };
+        put(&config, "x = 0\n");
+        put(&button("picture.png"), "");
+        std::fs::write(button("picture.png"), b"\x89PNG\xff").unwrap();
+        stops(&button("picture.png"));
+        std::fs::remove_file(button("picture.png")).unwrap();
+        std::fs::create_dir(button("b.desktop")).unwrap();
+        stops(&button("b.desktop"));
+        std::fs::remove_dir(button("b.desktop")).unwrap();
+        std::fs::write(&config, b"# caf\xe9\n").unwrap();
+        stops(&config);
+    }
+
+    #[test]
+    fn an_import_that_kept_nothing_names_no_file() {
+        let a = tempfile::tempdir().unwrap();
+        let r = roots(a.path());
+        put(&a.path().join("config"), "a file where the folder goes");
+        let why = import(&one("config/config.toml", ""), &r).unwrap_err();
+        assert!(!why.contains("before-import"), "{why}");
+    }
+
+    #[test]
+    fn a_button_the_bundle_holds_unchanged_keeps_its_file() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let a = tempfile::tempdir().unwrap();
+        let r = roots(a.path());
+        let button = |n: &str| r.config.join("quicklaunch").join(n);
+        let mut bundle = Bundle::default();
+        for n in ["same.desktop", "other.desktop"] {
+            put(&button(n), "old\n");
+            std::fs::set_permissions(button(n), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for (n, text) in [("same.desktop", "old\n"), ("other.desktop", "new\n")] {
+            (bundle.files).insert(format!("config/quicklaunch/{n}"), text.into());
+        }
+        let inode = |n: &str| std::fs::metadata(button(n)).unwrap().ino();
+        let (same, other) = (inode("same.desktop"), inode("other.desktop"));
+        bundle.import(&r).unwrap();
+        assert_eq!(inode("same.desktop"), same);
+        assert_ne!(inode("other.desktop"), other);
+        let mode = std::fs::metadata(button("other.desktop")).unwrap().mode();
+        assert_eq!(mode & 0o777, 0o755, "a changed launcher stays refused");
+        assert_eq!(
+            folder_files(&r.config.join("quicklaunch")).unwrap(),
+            ["other.desktop", "same.desktop"],
+            "no lock file a later bundle would carry"
         );
     }
 
