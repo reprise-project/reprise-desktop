@@ -274,10 +274,8 @@ pub struct Ppd {
 pub fn ppds(c: &Client) -> Result<Vec<Ppd>> {
     let req =
         Request::new(CUPS_GET_PPDS).requested(&["ppd-name", "ppd-make", "ppd-make-and-model"]);
-    let r = match c.call("/", req) {
-        Ok(r) => r,
-        Err(Error::Refused(_)) => return Ok(Vec::new()),
-        Err(e) => return Err(e),
+    let Some(r) = c.find("/", req)? else {
+        return Ok(Vec::new());
     };
     let mut out: Vec<Ppd> = r
         .groups(PRINTER)

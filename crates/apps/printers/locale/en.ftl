@@ -168,7 +168,6 @@ wizard-denied-subtitle = Only an administrator can add a printer to this compute
 
 ## CUPS errors
 cups-not-running = The printing service (CUPS) is not running.
-cups-timed-out = The printing service (CUPS) did not answer in time.
 cups-denied = You are not allowed to change printers. Only an administrator can.
 cups-print-denied = You are not allowed to print on this printer. An administrator decides who may print on it.
 cups-job-denied = You are not allowed to change this document. Only the account that printed it or an administrator can.
@@ -186,7 +185,6 @@ cups-add-skipped =
        *[both] { $unfinished } It was not set as the default printer, and its test page was not printed.
     }
 cups-refused-status = CUPS refused the request (status 0x{ $code }).
-cups-unreadable-reply = CUPS sent a reply Reprise cannot read ({ $why }).
 cups-test-page-unreadable = The test page could not be read ({ $path }: { $why }).
 cups-no-home = There is no home folder to keep the setting in.
 cups-default-not-saved = Could not save the default printer: { $why }.
@@ -200,7 +198,6 @@ cups-rename-busy = { $old } can be renamed once no documents are waiting or prin
 cups-rename-kept = { $old } can be renamed once the documents that failed on it are restarted or cancelled.
 cups-gone = { $old } is no longer there.
 cups-rename-default-failed = { $old } is now called { $new }, but { $new } could not be made the default printer.
-cups-no-such-document = CUPS has no such document.
 
 ## Printer and job states, device kinds, setting choices
 printer-not-accepting = Not accepting documents

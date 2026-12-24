@@ -282,24 +282,24 @@ fn exec(verbs: &[Verb], stdin: Option<File>) -> std::result::Result<String, Fail
     };
     let (out, err) = (joined(stdout), joined(stderr));
     let why = without_userinfo(err.trim());
-    match status.code() {
-        Some(0) => Ok(out),
-        // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
-        Some(126) => Err(Failed::Before(Error::Dismissed)),
-        Some(127) if why.is_empty() || why.contains("Not authorized") => {
-            Err(Failed::Before(Error::NotAuthorized))
-        }
-        code => {
-            log::warn!("{what}: {status}: {why}");
-            Err(failed(code, first, &why))
-        }
+    if status.success() {
+        return Ok(out);
     }
+    let e = failed(status.code(), first, &why);
+    if !matches!(e, Failed::Before(Error::Dismissed | Error::NotAuthorized)) {
+        log::warn!("{what}: {status}: {why}");
+    }
+    Err(e)
 }
 
-/// How the helper's exit `code` with `stderr` failed: its 1, a tool it ran failed; its 2, it
-/// refused its command line, in words meant for the log; any other, before a tool ran.
+/// 126 and 127 are pkexec's own exits, 127 also for a pkexec that failed. The helper exits with 1
+/// after a tool failed, and with 2 for a command line it refused, its words meant for the log.
 fn failed(code: Option<i32>, first: &str, stderr: &str) -> Failed {
     match code {
+        Some(126) => Failed::Before(Error::Dismissed),
+        Some(127) if stderr.is_empty() || stderr.contains("Not authorized") => {
+            Failed::Before(Error::NotAuthorized)
+        }
         Some(1) => Failed::Tool(Error::Refused(refusal(first, stderr))),
         Some(2) => Failed::Before(Error::Refused(tr!("pkexec-refused"))),
         _ => Failed::Before(Error::Refused(refusal(first, stderr))),
@@ -522,15 +522,45 @@ mod tests {
     }
 
     #[test]
-    fn the_helper_s_refusal_is_told_in_words_and_a_tool_s_message_as_it_said() {
-        assert_eq!(
-            failed(Some(2), "lpadmin", "reprise-printers-helper: refused: Uri"),
-            Failed::Before(Error::Refused(tr!("pkexec-refused")))
-        );
-        assert_eq!(
-            failed(Some(1), "lpadmin", "lpadmin: Unknown printer\n"),
-            Failed::Tool(Error::Refused("Unknown printer.".into()))
-        );
+    fn each_exit_of_pkexec_and_the_helper_fails_in_its_own_way() {
+        let before = |why: &str| Failed::Before(Error::Refused(why.into()));
+        let not_authorized = "Error executing command as another user: Not authorized\n";
+        for (code, stderr, want) in [
+            (126, "", Failed::Before(Error::Dismissed)),
+            (127, "", Failed::Before(Error::NotAuthorized)),
+            (127, not_authorized, Failed::Before(Error::NotAuthorized)),
+            (127, "No session for pid 7", before("No session for pid 7.")),
+            (
+                2,
+                "reprise-printers-helper: refused: Uri",
+                before(&tr!("pkexec-refused")),
+            ),
+            (
+                1,
+                "lpadmin: Unknown printer\n",
+                Failed::Tool(Error::Refused("Unknown printer.".into())),
+            ),
+        ] {
+            assert_eq!(
+                failed(Some(code), "lpadmin", stderr),
+                want,
+                "{code} {stderr}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pkexec_past_its_limit_is_killed_and_reaped() {
+        let child = Command::new("sleep").arg("600").spawn().unwrap();
+        let pid = child.id() as i32;
+        let ended = waited(child, Duration::ZERO).unwrap();
+        assert_eq!(ended, None);
+        let until = Instant::now() + Duration::from_secs(60);
+        // SAFETY: signal 0 only asks whether the pid, a child of this process, is still there.
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(Instant::now() < until, "still there");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
