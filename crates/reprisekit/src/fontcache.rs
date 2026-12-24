@@ -278,6 +278,24 @@ pub(crate) fn map_font(path: &Path) -> Result<FontBytes, Unread> {
     })
 }
 
+/// Folders only package managers write, which replace a file by a rename.
+pub(crate) const PACKAGE_ROOTS: [&str; 5] = [
+    "/usr/share",
+    "/usr/lib",
+    "/nix/store",
+    "/var/lib/flatpak",
+    "/run/host/fonts",
+];
+
+/// Whether the canonical path of `path` lies under [`PACKAGE_ROOTS`], so a file there may be
+/// mapped. A path under home is not resolved, as home may not answer.
+pub fn package_owned(path: &Path) -> bool {
+    !under_home(path)
+        && path
+            .canonicalize()
+            .is_ok_and(|p| PACKAGE_ROOTS.iter().any(|root| p.starts_with(root)))
+}
+
 #[cfg(test)]
 pub(crate) fn held(path: &Path) -> bool {
     lock(&HELD)

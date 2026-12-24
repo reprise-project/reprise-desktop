@@ -136,7 +136,7 @@ pub struct Mapped {
 }
 
 impl Mapped {
-    /// Maps each of `faces`' files once, however many slots share it. A file that cannot be
+    /// Loads each of `faces`' files once, however many slots share it. A file that cannot be
     /// read, or is larger than [`MAX_FILE`], leaves its slots to hayro's own fonts.
     pub fn map(faces: &[Face]) -> Mapped {
         let mut files: Vec<(&Path, FontData)> = Vec::new();
@@ -144,7 +144,7 @@ impl Mapped {
         for f in faces.iter().filter(|f| f.slot < SLOTS.len()) {
             let data = match files.iter().find(|(p, _)| *p == f.path) {
                 Some((_, d)) => d.clone(),
-                None => match map_file(&f.path) {
+                None => match load(&f.path) {
                     Ok(d) => {
                         files.push((&f.path, d.clone()));
                         d
@@ -202,12 +202,19 @@ impl AsRef<[u8]> for Map {
     }
 }
 
-fn map_file(path: &Path) -> std::io::Result<FontData> {
+/// Only a file that a package manager owns is mapped: one shortened in place would fault.
+fn load(path: &Path) -> std::io::Result<FontData> {
+    use std::io::Read;
     use std::os::fd::AsRawFd;
     let file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
     if len == 0 || len > MAX_FILE {
         return Err(std::io::Error::other(format!("{len} bytes")));
+    }
+    if !reprisekit::text::package_owned(path) {
+        let mut bytes = Vec::with_capacity(len as usize);
+        file.take(MAX_FILE).read_to_end(&mut bytes)?;
+        return Ok(Arc::new(bytes));
     }
     // SAFETY: a fresh private read-only mapping of an open file; the descriptor may close after.
     let ptr = unsafe {
@@ -295,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_shared_by_slots_maps_once_and_a_missing_one_falls_back() {
+    fn a_file_shared_by_slots_loads_once_outlives_a_cut_and_a_missing_one_falls_back() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("face.ttc");
         std::fs::write(&file, b"not a font, but bytes").unwrap();
@@ -317,6 +324,7 @@ mod tests {
             },
         ];
         let m = Mapped::map(&faces);
+        std::fs::File::create(&file).unwrap();
         assert_eq!(m.mapped_bytes(), 21);
         let (data, index) = m.resolve(&FontQuery::Fallback(cid(CidFamily::AdobeGB1, false)));
         assert_eq!(

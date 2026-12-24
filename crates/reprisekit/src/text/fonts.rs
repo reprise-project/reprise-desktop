@@ -1,6 +1,6 @@
 use super::Face;
 use super::{LoadedFace, TextRenderer};
-use crate::fontcache::{FontBytes, Stamp, Unread};
+use crate::fontcache::{FontBytes, Stamp, Unread, package_owned};
 use crate::mutex::lock;
 use crate::theme::FontConfig;
 use fontdb::{Database, Family, Query, Weight};
@@ -207,25 +207,10 @@ pub(crate) fn font_bytes(path: &Path) -> Result<FontBytes, Unread> {
     }
 }
 
-/// Folders only package managers write, which replace a file by a rename.
-const PACKAGE_ROOTS: [&str; 5] = [
-    "/usr/share",
-    "/usr/lib",
-    "/nix/store",
-    "/var/lib/flatpak",
-    "/run/host/fonts",
-];
-
-/// Under [`PACKAGE_ROOTS`], or in the `REPRISE_TEST_FONTS` set, which pins draw with and must not
-/// miss a wait under load. A path under home is not resolved, as home may not answer.
+/// Whether the font file at `path` is mapped: a package manager owns it, or it is in the
+/// `REPRISE_TEST_FONTS` set, which pins draw with and which must not miss a wait under load.
 fn mapped(path: &Path) -> bool {
-    if test_fonts_dir().is_some_and(|dir| in_dir(path, &dir)) {
-        return true;
-    }
-    !reprisexdg::under_home(path)
-        && path
-            .canonicalize()
-            .is_ok_and(|p| PACKAGE_ROOTS.iter().any(|root| p.starts_with(root)))
+    test_fonts_dir().is_some_and(|dir| in_dir(path, &dir)) || package_owned(path)
 }
 
 /// (regular, bold); the regular face again when there is no bold one.
@@ -564,7 +549,8 @@ mod tests {
             !mapped(&file),
             "a file that may be rewritten in place is read"
         );
-        if let Some(root) = PACKAGE_ROOTS.iter().map(Path::new).find(|r| r.is_dir()) {
+        let mut roots = crate::fontcache::PACKAGE_ROOTS.iter().map(Path::new);
+        if let Some(root) = roots.find(|r| r.is_dir()) {
             assert!(mapped(root));
             let link = dir.join("link.ttf");
             std::os::unix::fs::symlink(root, &link).expect("symlink");
