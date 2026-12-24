@@ -295,7 +295,7 @@ mod tests {
         p.global.max_percent = 1;
         let out = set_recycle_bin(text, &p).unwrap();
         assert!(out.starts_with(text), "{out}");
-        assert_eq!(Policy::parse(&out), p);
+        assert_eq!(Policy::parse(&out), Ok(p));
         Config::parse(&out).unwrap();
         let other = Policy {
             confirm: false,

@@ -867,6 +867,59 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
 }
 
 #[test]
+fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
+    const UNREAD: &str = "The Recycle Bin settings in config.toml cannot be read: line 3";
+    type Ask = fn(&mut Explorer, PathBuf, &mut Ctx) -> Reply;
+    let _guard = lock(&TRASH_ENV);
+    let asks: [(&str, Ask); 3] = [
+        ("the window", |ex, _, ctx| ex.confirm_delete(false, ctx)),
+        ("the tree", |ex, path, ctx| {
+            ex.confirm_node_delete(path, "a.txt".into(), false, ctx)
+        }),
+        ("the desktop", |ex, path, ctx| {
+            ex.confirm_delete_paths(vec![path], false, ctx)
+        }),
+    ];
+    for (from, ask) in asks {
+        let home = tempfile::tempdir().expect("a temp dir");
+        let data_home = DataHome::set(home.path());
+        data_home.recycle_bin("remove_immediately = tru\n");
+        let dir = home.path().join("folder");
+        std::fs::create_dir(&dir).expect("mkdir");
+        std::fs::write(dir.join("a.txt"), "1").expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+        ex.sv.selection.set_only(Some(0));
+        ask(&mut ex, dir.join("a.txt"), &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        let Some(Dialog::Confirm(c)) = ex.dialog() else {
+            panic!("no confirm box from {from}")
+        };
+        assert!(!c.erase && c.text.starts_with(UNREAD), "{from}: {}", c.text);
+        ex.take_up();
+
+        ex.open_bin_props(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        assert!(ex.bin_props.is_none());
+        let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+            panic!("no box says why")
+        };
+        assert!(text.starts_with(UNREAD), "{text}");
+    }
+
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    std::fs::write(reprisefs::configfile::path(), "\n").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+    ex.open_bin_props(&mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        ex.bin_props.is_some() || ex.dialog().is_some()
+    });
+    assert!(ex.bin_props.is_some(), "OK can fill an empty file");
+}
+
+#[test]
 fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");

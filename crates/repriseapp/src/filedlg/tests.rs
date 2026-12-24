@@ -2558,7 +2558,7 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
 }
 
 #[test]
-fn delete_of_a_folder_holding_files_of_others_says_whose_they_are() {
+fn delete_of_a_folder_says_whose_files_it_holds_and_that_the_settings_cannot_be_read() {
     let t = tempfile::tempdir().unwrap();
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -2568,16 +2568,20 @@ fn delete_of_a_folder_holding_files_of_others_says_whose_they_are() {
         files: 3,
         ..Default::default()
     };
+    let mut mode = bincap::delete_mode(others.ask(), &[bincap::Fate::Recycle], false);
+    mode.unread = Some("The settings cannot be read.".into());
     h.deleted(Deleting::Mode {
         paths: vec![t.path().join("docs")],
         name: "docs".into(),
-        mode: bincap::delete_mode(others.ask(), &[bincap::Fate::Recycle], false),
+        mode,
         others,
         is_dir: true,
     });
     let text = asked(&mut h, &mut dlg, &mut icons).1;
     assert!(
-        text.starts_with("3 files in this folder belong to Anna. Are you sure"),
+        text.starts_with(
+            "The settings cannot be read. 3 files in this folder belong to Anna. Are you sure"
+        ),
         "{text}"
     );
 }

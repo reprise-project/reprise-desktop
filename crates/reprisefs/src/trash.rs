@@ -225,6 +225,8 @@ pub struct Bins {
     pub automounts: HashSet<PathBuf>,
     pub devices: HashMap<PathBuf, String>,
     pub policy: Policy,
+    /// Why config.toml's settings cannot be read, a sentence; `policy` is then the default.
+    pub unread: Option<String>,
     pub uid: u32,
     /// The session's, which knows whether a job in any window needs the bins as they are
     /// ([`SharedUndo::make_room`]).
@@ -312,7 +314,7 @@ impl Bins {
         // A test's bin is not the session's.
         let history = (home.is_none()).then(SharedUndo::session);
         let mut bins = Bins::from_table(home.or_else(places::trash_root)?, &table);
-        bins.policy = Policy::load();
+        (bins.policy, bins.unread) = Policy::current();
         bins.history = history.unwrap_or_default();
         Some(bins)
     }
@@ -344,6 +346,7 @@ impl Bins {
             automounts: HashSet::new(),
             devices: HashMap::new(),
             policy: Policy::default(),
+            unread: None,
             // SAFETY: getuid has no failure mode.
             uid: unsafe { libc::getuid() },
             history: SharedUndo::default(),
@@ -445,6 +448,10 @@ impl Bins {
 
     /// What the trash at `root` may hold; None when the size of its drive cannot be read.
     fn limit(&self, root: &Path) -> Option<u64> {
+        // The person may have allowed more than the defaults do.
+        if self.unread.is_some() {
+            return Some(u64::MAX);
+        }
         match bincap::drive_size(root) {
             0 => None,
             size => Some(self.rule_for(root).cap(size)),
@@ -462,6 +469,11 @@ impl Bins {
             Some(root) if self.rule_for(&root).remove_immediately => Fate::RemoveImmediately,
             _ => Fate::Recycle,
         }
+    }
+
+    /// [`Bins::unread`] for the question of a delete that goes by the settings, until one told it.
+    pub(crate) fn untold(&self, fates: &[Fate]) -> Option<String> {
+        (self.unread.clone()).filter(|_| fates.contains(&Fate::Recycle) && !bincap::unread_told())
     }
 
     /// `path`'s size against the cap of the trash it would go to; `None`
@@ -6312,6 +6324,39 @@ mod tests {
         assert!(big.exists());
         assert!(!bins.home.join("files").exists(), "nothing made or moved");
         bins.trash(&fits).unwrap();
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_erase_nothing_to_make_room() {
+        // What this program read before another one allowed the bin more.
+        let tenth = "[recycle_bin]\nmax_percent = 10\n";
+        for (now, erases) in [
+            (tenth, true),
+            ("[recycle_bin\nmax_percent = 50\n", false),
+            ("[recycle_bin]\nmax_percent = \"50\"\n", false),
+            ("", false),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let _bin = TempBin::at(t.path());
+            let config = t.path().join("config.toml");
+            fs::write(&config, tenth).unwrap();
+            assert!(Bins::system().unwrap().unread.is_none());
+            fs::write(&config, now).unwrap();
+            let bins = Bins::system().unwrap();
+            let size = bincap::drive_size(t.path()) / 100 * 6;
+            let file = |name: &str| {
+                let path = t.path().join(name);
+                sparse(&path, size);
+                path
+            };
+            let held = trash_in(&bins.home, &file("old")).unwrap();
+
+            let (put, erased) = bins.trash(&file("new")).unwrap();
+
+            let went = if erases { vec![held.files] } else { vec![] };
+            assert_eq!(erased, went, "{now}");
+            assert!(put.files.exists());
+        }
     }
 
     #[test]

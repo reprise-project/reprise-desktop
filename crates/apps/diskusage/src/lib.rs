@@ -21,7 +21,7 @@ use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, MAIN, PointerInput, Poster, Reply, WinId,
 };
 use reprisefs::apps::MimeDb;
-use reprisefs::bincap::{self, BinLack, ConfirmKind};
+use reprisefs::bincap::{self, BinLack, ConfirmKind, DeleteMode};
 use reprisefs::cleanup::{Found, Part, Places};
 use reprisefs::owners::Others;
 use reprisefs::props::short_size;
@@ -171,7 +171,7 @@ enum Trashed {
     Looked {
         path: PathBuf,
         kind: ConfirmKind,
-        confirm: bool,
+        mode: DeleteMode,
         others: Others,
     },
     Done(PathBuf, Result<(), String>),
@@ -560,21 +560,29 @@ impl DiskUsage {
         let is_dir = self.picked().is_some_and(|l| l.kind == Kind::Dir);
         let kind = ConfirmKind::of(1, is_dir);
         std::thread::spawn(move || {
-            let others = reprisefs::owners::others(std::slice::from_ref(&path));
+            let paths = std::slice::from_ref(&path);
+            let others = reprisefs::owners::others(paths);
+            let mode = reprisefs::dialogops::delete_mode(paths, false);
             poster.post(Trashed::Looked {
                 path,
                 kind,
-                confirm: bincap::Policy::load().confirm,
+                mode,
                 others,
             });
         });
         Reply::redraw()
     }
 
-    fn ask_binning(&mut self, path: PathBuf, kind: ConfirmKind, others: &Others) {
+    fn ask_binning(
+        &mut self,
+        path: PathBuf,
+        kind: ConfirmKind,
+        mode: &DeleteMode,
+        others: &Others,
+    ) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let (title, text) = bincap::delete_prompt(kind, &name, 1, false, BinLack::None);
-        let text = others.lead(kind, text);
+        let text = mode.lead(others.lead(kind, text));
         let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
         let fields = Fields {
             text,
@@ -615,12 +623,13 @@ impl DiskUsage {
                 Trashed::Looked {
                     path,
                     kind,
-                    confirm,
+                    mode,
                     others,
                 } => {
                     self.looking.retain(|p| *p != path);
-                    match confirm || others.ask() {
-                        true => self.ask_binning(path, kind, &others),
+                    // The bin refuses what a Delete would erase, and says why.
+                    match (mode.ask || others.ask()) && !mode.erases() {
+                        true => self.ask_binning(path, kind, &mode, &others),
                         false => self.trash(path),
                     }
                     boxes = true;

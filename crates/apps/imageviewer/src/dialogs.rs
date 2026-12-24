@@ -95,7 +95,7 @@ impl Viewer {
         let name = reprisefs::bincap::label(&path);
         let (title, text) =
             delete_prompt(ConfirmKind::File, &name, 1, mode.erases_all(), mode.no_bin);
-        let text = others.lead(ConfirmKind::File, text);
+        let text = mode.lead(others.lead(ConfirmKind::File, text));
         let buttons = vec![dlgtemplate::yes(), dlgtemplate::no()];
         let default = dlgtemplate::delete_default_index(&buttons, mode.erases_all());
         let fields = msgbox::Fields {

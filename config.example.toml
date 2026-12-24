@@ -625,7 +625,9 @@ suspend_after = 0            # run [power] standby
 # overlay_in_captures = false  # true shows it in screenshots and screen sharing too
 
 # [recycle_bin]              # what Delete does, in the desktop and Explorer alike;
-#                            # Recycle Bin Properties writes this table
+#                            # Recycle Bin Properties writes this table. While this file
+#                            # cannot be read or is empty, Delete always asks and nothing
+#                            # in the Recycle Bin is erased to make room
 # confirm = true             # false deletes without asking (an erase on a drive with no
 #                            # Recycle Bin, a folder in Explorer's Folders tree, and Empty
 #                            # Recycle Bin, still ask)
