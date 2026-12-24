@@ -324,6 +324,42 @@ fn typing_and_selecting_draw_the_lines_they_change() {
     }
 }
 
+/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
+#[test]
+fn typing_in_find_draws_its_field() {
+    use repriseapp::{Frame, FrameCheck};
+    use reprisekit::interface::Interface;
+    use reprisekit::raster::Target;
+    let letter = |s: &str| KeyInput {
+        sym: s.chars().next().unwrap() as u32,
+        utf8: Some(s.into()),
+        mods: Default::default(),
+        edit: Some(EditKey::Insert(s.into())),
+    };
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for scale in [1, 2] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            let mut np = Notepad::new(None);
+            np.edit = MultiEdit::new("some text");
+            np.sync_menus();
+            np.open_find();
+            let find = np.children().into_iter().find(|c| c.id == FIND);
+            ctx.size = find.expect("Find").size;
+            let mut w = FrameCheck::new(&mut np, FIND, Target::plain(scale), &mut ctx);
+            for (n, s) in ["a", "g", "j"].into_iter().enumerate() {
+                match w.event(&mut np, Event::Key(letter(s)), &mut ctx) {
+                    Frame::Parts(areas, _) => assert_eq!(areas.len(), 1, "{look:?}: {areas:?}"),
+                    // Find Next lights with the first letter.
+                    other => assert_eq!((n, other), (0, Frame::Whole), "{look:?}"),
+                }
+                let up = w.event(&mut np, Event::KeyUp(letter(s)), &mut ctx);
+                assert_eq!(up, Frame::None, "{look:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
     let mut ctx = test_ctx();
