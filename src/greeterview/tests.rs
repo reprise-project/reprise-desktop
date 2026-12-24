@@ -1496,7 +1496,7 @@ fn render_greeter_preview() {
 fn the_screen_goes_on_the_greetings_primary_output_while_it_is_connected() {
     let primary = |name: &str| crate::config::OutputConfig {
         name: name.into(),
-        scale: 1.0,
+        scale: Some(1.0),
         mode: None,
         adaptive_sync: None,
         transform: crate::config::Transform::Normal,

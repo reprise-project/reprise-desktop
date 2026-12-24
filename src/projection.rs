@@ -291,7 +291,7 @@ mod tests {
             let old = h.state.config.clone();
             h.state.config.outputs = vec![crate::config::OutputConfig {
                 name: "DP-1".into(),
-                scale: 1.0,
+                scale: Some(1.0),
                 mode: None,
                 adaptive_sync: None,
                 transform: Default::default(),
@@ -326,7 +326,7 @@ mod tests {
         let old = h.state.config.clone();
         h.state.config.outputs = vec![crate::config::OutputConfig {
             name: "DP-1".into(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: Some(crate::config::OutputMode::parse("2560x1440").unwrap()),
             adaptive_sync: None,
             transform: Default::default(),

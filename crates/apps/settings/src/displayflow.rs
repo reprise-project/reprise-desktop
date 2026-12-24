@@ -66,7 +66,8 @@ pub struct Flow {
 }
 
 /// A mode, orientation or scale change writes all three as the output now
-/// runs them, so no stale key stays beside the new one.
+/// runs them, so no stale key stays beside the new one. A place takes the scale with it: an
+/// entry with a place and no scale means 100%.
 fn keys(back: HeadConfig, asked: HeadConfig) -> OutputKeys {
     let looks = asked.mode.is_some() || asked.transform.is_some() || asked.scale.is_some();
     let mut k = OutputKeys {
@@ -79,6 +80,8 @@ fn keys(back: HeadConfig, asked: HeadConfig) -> OutputKeys {
             .or(back.mode)
             .map(|m| (m.width, m.height, m.refresh_mhz));
         k.transform = asked.transform.or(back.transform);
+    }
+    if looks || asked.position.is_some() {
         k.scale = asked.scale.or(back.scale);
     }
     k
@@ -410,6 +413,22 @@ mod tests {
         assert!(take(&mut req).is_empty());
         assert_eq!(req.take_trial(), [TrialAsk::Keep]);
         assert!(!flow.busy());
+    }
+
+    #[test]
+    fn a_moved_screen_keeps_the_scale_it_runs_at() {
+        let mut head = test_head("eDP-1");
+        head.scale = 2.0;
+        let asked = HeadConfig {
+            position: Some((0, 0)),
+            ..HeadConfig::default()
+        };
+        let moved = OutputKeys {
+            position: Some((0, 0)),
+            scale: Some(2.0),
+            ..OutputKeys::default()
+        };
+        assert_eq!(keys(head.state(), asked), moved);
     }
 
     #[test]

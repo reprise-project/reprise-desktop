@@ -803,7 +803,7 @@ mod tests {
         let old = h.state.config.clone();
         h.state.config.outputs.push(crate::config::OutputConfig {
             name: "DP-9".into(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: Some(OutputMode::parse("1920x1080@60").unwrap()),
             adaptive_sync: None,
             transform: Default::default(),
@@ -1100,10 +1100,21 @@ mod tests {
     /// A monitor whose EDID carries `serial`, parked on connector `name` as a scan's plug
     /// leaves it.
     fn plugged(h: &mut crate::harness::Harness, name: &str, serial: &str) -> Output {
+        plugged_panel(h, name, serial, (1920, 1080), (0, 0))
+    }
+
+    /// [`plugged`], a monitor `mm` large that prefers `mode`.
+    fn plugged_panel(
+        h: &mut crate::harness::Harness,
+        name: &str,
+        serial: &str,
+        mode: (i32, i32),
+        mm: (i32, i32),
+    ) -> Output {
         let o = Output::new(
             name.into(),
             smithay::output::PhysicalProperties {
-                size: (0, 0).into(),
+                size: mm.into(),
                 subpixel: smithay::output::Subpixel::Unknown,
                 make: "Reprise".into(),
                 model: "Test".into(),
@@ -1111,7 +1122,7 @@ mod tests {
             },
         );
         o.set_preferred(smithay::output::Mode {
-            size: (1920, 1080).into(),
+            size: mode.into(),
             refresh: 60_000,
         });
         let _global = o.create_global::<State>(&h.state.dh);
@@ -1165,6 +1176,69 @@ mod tests {
     fn set_of(h: &crate::harness::Harness) -> Vec<(String, String)> {
         let heads = crate::backend::heads(&h.state);
         connected_set(&heads, &ids_of(&heads))
+    }
+
+    #[test]
+    fn a_dense_screen_starts_at_200_percent_while_nothing_sets_its_scale() {
+        use crate::compositor::Host;
+        let scale = |o: &Output| o.current_scale().fractional_scale();
+        let dense = |h: &mut crate::harness::Harness| {
+            let o = plugged_panel(h, "eDP-1", "A", (2880, 1800), (302, 189));
+            h.state.set_in_layout(&o, true);
+            o
+        };
+        let entry = |scale: &str| {
+            let text = format!("[[outputs]]\nname = \"eDP-1\"\n{scale}");
+            crate::config::Config::parse(&text).unwrap()
+        };
+        for host in [Host::Session, Host::Greeter] {
+            let config = crate::config::Config::default();
+            let mut h = crate::harness::Harness::with_host(config, host);
+            assert_eq!(scale(&dense(&mut h)), 2.0);
+        }
+        let mut h = crate::harness::Harness::with_config(entry("wallpaper = \"/a.png\"\n"));
+        assert_eq!(scale(&dense(&mut h)), 2.0, "an entry with only a picture");
+        let mut h = crate::harness::Harness::with_config(entry("scale = 1\n"));
+        assert_eq!(scale(&dense(&mut h)), 1.0, "100% set in the config");
+
+        let mut h = crate::harness::Harness::new();
+        let o = dense(&mut h);
+        save_layouts(&h, &[&[("eDP-1", "A", 0, 1.0)]]);
+        h.state.saved_layouts.set.clear();
+        h.state.monitors_changed();
+        assert_eq!(scale(&o), 1.0, "a saved 100%");
+    }
+
+    #[test]
+    fn screens_placed_without_a_scale_stay_side_by_side_at_100_percent() {
+        let text = "[[outputs]]\nname = \"eDP-1\"\nposition = [0, 0]\n\n\
+                    [[outputs]]\nname = \"HDMI-A-1\"\nposition = [2880, 0]\n";
+        let config = crate::config::Config::parse(text).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        let panel = plugged_panel(&mut h, "eDP-1", "A", (2880, 1800), (302, 189));
+        let monitor = plugged(&mut h, "HDMI-A-1", "B");
+        h.state.set_in_layout(&panel, true);
+        h.state.set_in_layout(&monitor, true);
+        let rect = |o: &Output| reprisescene::output_rect(o).unwrap();
+        assert_eq!(rect(&panel).size.w, rect(&monitor).loc.x, "no gap");
+    }
+
+    #[test]
+    fn a_reload_that_writes_what_a_dense_screen_runs_leaves_it_at_200_percent() {
+        let mut h = crate::harness::Harness::new();
+        let o = plugged_panel(&mut h, "eDP-1", "A", (2880, 1800), (302, 189));
+        h.state.set_in_layout(&o, true);
+        for (keys, scale) in [
+            ("wallpaper = \"/a.png\"", 2.0),
+            ("position = [0, 0]\nscale = 2", 2.0),
+            ("position = [0, 0]\nscale = 1", 1.0),
+        ] {
+            let text = format!("[[outputs]]\nname = \"eDP-1\"\n{keys}\n");
+            let config = crate::config::Config::parse(&text).unwrap();
+            let old = std::mem::replace(&mut h.state.config, config);
+            h.state.apply_output_config(&old);
+            assert_eq!(o.current_scale().fractional_scale(), scale, "{keys}");
+        }
     }
 
     #[test]
@@ -1437,7 +1511,7 @@ mod tests {
             h.state.config.outputs = (pin.iter())
                 .map(|m| crate::config::OutputConfig {
                     name: "DP-1".into(),
-                    scale: 1.0,
+                    scale: Some(1.0),
                     mode: Some(OutputMode::parse(m).unwrap()),
                     adaptive_sync: None,
                     transform: Default::default(),
@@ -1518,7 +1592,7 @@ mod tests {
         let (mut h, out) = one_head();
         h.state.config.outputs.push(crate::config::OutputConfig {
             name: "DP-9".into(),
-            scale: 2.0,
+            scale: Some(2.0),
             mode: Some(OutputMode::parse("1920x1080@60").unwrap()),
             adaptive_sync: None,
             transform: Default::default(),
@@ -1667,7 +1741,7 @@ mod tests {
         login_layout(&mut h, std::slice::from_ref(&first));
         h.state.config.outputs.push(crate::config::OutputConfig {
             name: "DP-1".into(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: None,
             adaptive_sync: None,
             transform: Default::default(),

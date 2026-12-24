@@ -34,7 +34,7 @@ fn the_standby_runs_as_the_last_monitor_else_the_configured_primary_else_1080p()
     assert_eq!(spec(None, &[]), FALLBACK);
     let out = |name: &str, primary: bool, mode: &str| OutputConfig {
         name: name.into(),
-        scale: 1.5,
+        scale: Some(1.5),
         mode: Some(crate::config::OutputMode::parse(mode).unwrap()),
         adaptive_sync: None,
         transform: Default::default(),

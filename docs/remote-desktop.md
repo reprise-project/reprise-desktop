@@ -72,7 +72,7 @@ Plugging in or unplugging a local monitor updates connected clients without reco
 
 ### When no monitor is connected
 
-With Remote Desktop on and no monitor connected (such as on a KVM or headless boot), a standby screen keeps your desktop running. It uses the last monitor's size, scale, and position, else the first `[[outputs]]` entry (primary if set), else 1920x1080 at scale 1.
+With Remote Desktop on and no monitor connected (such as on a KVM or headless boot), a standby screen keeps your desktop running. It uses the last monitor's size, scale, and position, else the first `[[outputs]]` entry (primary if set), else 1920x1080 at scale 1. An entry without `scale` counts as scale 1 here, as the standby screen has no size to go by.
 
 Settings > Displays hides the standby screen. Unplugging the last monitor moves viewers to the standby screen, and a monitor connecting again replaces it, both without reconnecting. In lock mode, client screens hold the desktop instead.
 

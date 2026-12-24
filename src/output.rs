@@ -512,8 +512,9 @@ impl State {
     }
 
     /// Drive the parked `output` with the saved layout's or else the config's mode, scale and
-    /// transform, and the config's adaptive sync; falls back to the preferred mode at scale 1
-    /// untransformed when refused. A queued enable takes no fallback: `Step::Reenable` comes back.
+    /// transform, and the config's adaptive sync; falls back to the preferred mode untransformed
+    /// when refused, at scale 1 or, when neither sets one, its [`start_scale`]. A queued enable
+    /// takes no fallback: `Step::Reenable` comes back.
     fn enable_configured(&mut self, output: &Output) -> Enable {
         let name = output.name();
         let Some(head) = crate::backend::heads(self)
@@ -535,14 +536,16 @@ impl State {
                 want.height
             );
         }
-        let (scale, t) = match &saved {
-            Some(m) => (m.scale, m.transform),
+        let (set, t) = match &saved {
+            Some(m) => (Some(m.scale), m.transform),
             None => (
                 self.config.scale_for_output_name(&name),
                 self.config.transform_for_output_name(&name),
             ),
         };
-        let (mut scale, t) = (quarter_scale(scale), transform(t));
+        let mode = &head.modes[index];
+        let start = || start_scale(output, (mode.width, mode.height));
+        let (mut scale, t) = (quarter_scale(set.unwrap_or_else(start)), transform(t));
         if self.host == crate::compositor::Host::Greeter {
             scale = crate::greeter::login_scale(&head.modes[index], missing, scale);
         }
@@ -560,10 +563,12 @@ impl State {
             let Some(preferred) = pick_mode(&head.modes, None) else {
                 return Enable::Refused;
             };
+            // With no scale set no mode is either: the refused one is this one.
+            let scale = set.map_or(scale, |_| 1.0);
             output.change_current_state(
                 None,
                 Some(Transform::Normal),
-                Some(Scale::Fractional(1.0)),
+                Some(Scale::Fractional(f64::from(scale))),
                 None,
             );
             enabled = crate::backend::enable(self, output, preferred);
@@ -701,6 +706,16 @@ impl State {
         self.apply_outputs(old, true)
     }
 
+    /// The scale `[[outputs]]` gives `output` in the mode it runs.
+    fn configured_scale(&self, output: &Output) -> f32 {
+        (self.config.scale_for_output_name(&output.name())).unwrap_or_else(|| {
+            let mode = output
+                .current_mode()
+                .map_or((0, 0), |m| (m.size.w, m.size.h));
+            start_scale(output, mode)
+        })
+    }
+
     fn apply_outputs(&mut self, old: &crate::config::Config, warm: bool) -> bool {
         if !crate::backend::modes_settle(self) {
             crate::backend::defer_output_config(self, old);
@@ -710,9 +725,11 @@ impl State {
             if self.scale_warm.is_none() {
                 let scales: Vec<f32> = (crate::backend::heads(self).iter())
                     .filter(|h| h.enabled)
-                    .map(|h| h.output.name())
-                    .filter(|name| crate::configwatch::output_change(old, &self.config, name).scale)
-                    .map(|name| self.config.scale_for_output_name(&name))
+                    .filter(|h| {
+                        let name = h.output.name();
+                        crate::configwatch::output_change(old, &self.config, &name).scale
+                    })
+                    .map(|h| self.configured_scale(&h.output))
                     .collect();
                 self.start_scale_warm(scales);
             }
@@ -756,7 +773,7 @@ impl State {
                 }
             }
             if change.scale {
-                let want = f64::from(quarter_scale(self.config.scale_for_output_name(&name)));
+                let want = f64::from(quarter_scale(self.configured_scale(&output)));
                 if want != output.current_scale().fractional_scale() {
                     output.change_current_state(None, None, Some(Scale::Fractional(want)), None);
                     geometry_changed = true;
@@ -1307,6 +1324,12 @@ pub(crate) use repriseconf::config::quarter_scale;
 
 /// A connector mode as `pick_mode` weighs it: size, refresh in mHz, preferred.
 pub type ModeInfo = crate::config::OfferedMode;
+
+/// The scale `output` starts `mode` at while nothing sets one.
+fn start_scale(output: &Output, mode: (i32, i32)) -> f32 {
+    let mm = output.physical_properties().size;
+    repriseconf::displays::default_scale(mode, (mm.w, mm.h))
+}
 
 /// Whether `mode` is the size `want` asks for.
 fn want_matches(mode: &ModeInfo, want: &OutputMode) -> bool {

@@ -65,7 +65,7 @@ pub fn spec(last: Option<Spec>, outputs: &[OutputConfig]) -> Spec {
     Spec {
         size: c.mode.map_or(FALLBACK.size, |m| (m.width, m.height)),
         refresh: (c.mode.and_then(|m| m.refresh_mhz)).unwrap_or(FALLBACK.refresh),
-        scale: f64::from(repriseconf::config::quarter_scale(c.scale)),
+        scale: f64::from(repriseconf::config::quarter_scale(c.scale.unwrap_or(1.0))),
         transform: crate::output::transform(c.transform),
         position: c.position.unwrap_or(FALLBACK.position),
     }

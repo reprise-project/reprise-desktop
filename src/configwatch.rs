@@ -1044,7 +1044,7 @@ mod tests {
         let mut scaled = old.clone();
         scaled.outputs.push(crate::config::OutputConfig {
             name: "HDMI-A-1".into(),
-            scale: 1.25,
+            scale: Some(1.25),
             mode: None,
             adaptive_sync: None,
             transform: Default::default(),
@@ -1436,7 +1436,7 @@ mod tests {
         let mut new = old.clone();
         new.outputs.push(crate::config::OutputConfig {
             name: "DP-1".into(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: None,
             adaptive_sync: Some(crate::config::VrrPolicy::On),
             transform: Default::default(),
@@ -1455,7 +1455,7 @@ mod tests {
         assert!(c.outputs);
         assert!(!c.workspaces);
         let mut new = old.clone();
-        new.outputs[0].scale = 1.5;
+        new.outputs[0].scale = Some(1.5);
         let c = diff(&old, &new);
         assert!(c.outputs);
         assert!(!c.workspaces, "a scale is applied at once");

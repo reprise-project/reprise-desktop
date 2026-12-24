@@ -2436,7 +2436,7 @@ mod tests {
         unlock(&mut h.state);
         h.state.config.outputs = vec![crate::config::OutputConfig {
             name: "TEST-2".into(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: None,
             adaptive_sync: None,
             transform: Default::default(),

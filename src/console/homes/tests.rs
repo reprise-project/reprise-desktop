@@ -1605,7 +1605,7 @@ fn a_waiting_window_takes_its_relative_place_on_a_monitor_placed_off_the_origin(
 fn primary(name: &str) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
         name: name.into(),
-        scale: 1.0,
+        scale: Some(1.0),
         mode: None,
         adaptive_sync: None,
         transform: Default::default(),

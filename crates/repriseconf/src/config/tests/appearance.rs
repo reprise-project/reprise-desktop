@@ -1384,7 +1384,7 @@ fn an_output_shows_its_own_picture_and_position_else_the_wallpapers() {
         reprisekit::wallpaper::Position::Tile
     );
     assert_eq!(w.outputs.len(), 3, "DP-2 sets neither key");
-    assert_eq!(c.scale_for_output_name("DP-2"), 2.0);
+    assert_eq!(c.scale_for_output_name("DP-2"), Some(2.0));
 }
 
 #[test]
@@ -1409,7 +1409,7 @@ fn a_bad_output_wallpaper_is_left_out_and_keeps_the_outputs_other_keys() {
     .unwrap();
     assert_eq!(c.wallpaper.output_image("DP-1"), None);
     assert!(c.wallpaper.outputs.is_empty());
-    assert_eq!(c.scale_for_output_name("DP-1"), 2.0);
+    assert_eq!(c.scale_for_output_name("DP-1"), Some(2.0));
 }
 
 #[test]

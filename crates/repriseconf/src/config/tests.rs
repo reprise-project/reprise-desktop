@@ -1594,7 +1594,7 @@ fn a_bad_output_entry_on_reload_keeps_the_other_outputs_edits() {
                 [[outputs]]\nname = \"DP-1\"\nscale = 2.0\n";
     let (c, dropped, _) = super::lenient_over(text, &base, Config::from_file).unwrap();
     let outputs: Vec<(&str, f32)> = (c.outputs.iter())
-        .map(|o| (o.name.as_str(), o.scale))
+        .map(|o| (o.name.as_str(), o.scale.unwrap()))
         .collect();
     assert_eq!(outputs, [("HDMI-A-1", 1.5), ("DP-1", 2.0)]);
     assert!(dropped[0].kept, "outputs[0] kept its running entry");
