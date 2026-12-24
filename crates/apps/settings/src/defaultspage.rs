@@ -1663,7 +1663,7 @@ pub(crate) mod tests {
                 sound_themes: &[],
                 layouts: &[],
                 models: &[],
-                system_layout: "us",
+                system_layout: &crate::pages::system_layout(None, None),
                 heads: &[],
                 smooth_w: crate::pages::SMOOTH_W,
             },

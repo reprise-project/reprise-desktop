@@ -26,7 +26,7 @@ pub enum Row {
 
 #[derive(Debug, Default)]
 pub struct Layouts {
-    /// What each configured layout shows, in group order. Empty for a single layout or the system default: then nothing switches.
+    /// What each configured layout shows, in group order. Empty for a single layout: then nothing switches.
     pub labels: Vec<Described>,
     pub current: u32,
 }
@@ -41,7 +41,7 @@ impl Layouts {
     }
 }
 
-/// The labels `[keyboard]` gives: one per configured layout, from the xkb registry, or none when fewer than two are configured.
+/// The labels `kb`, `[keyboard]` with the system's layout filled in, gives: one per configured layout, from the xkb registry, or none when fewer than two are configured.
 pub fn labels(kb: &crate::config::KeyboardConfig) -> Vec<Described> {
     let pairs = reprisefs::xkb::split(&kb.layout, &kb.variant);
     if pairs.len() < 2 {
@@ -55,12 +55,12 @@ pub fn labels(kb: &crate::config::KeyboardConfig) -> Vec<Described> {
 }
 
 impl State {
-    /// Compile the keymap from `[keyboard]` and put it, with the repeat settings, on the seat's keyboard. Runs again when the config file changes.
+    /// Compile the keymap from [`State::keyboard_config`] and put it, with the repeat settings, on the seat's keyboard. Runs again when the config file changes.
     pub fn apply_keyboard(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-        let kb = self.config.keyboard.clone();
+        let kb = self.keyboard_config();
         let layout = if kb.layout.is_empty() {
             "default"
         } else {
@@ -68,14 +68,16 @@ impl State {
         };
         self.ime.vk.forget_keymap();
         match keyboard.set_xkb_config(self, crate::config::xkb_config(&kb)) {
-            Ok(()) => log::info!("keyboard layout {layout}"),
+            Ok(()) => {
+                log::info!("keyboard layout {layout}");
+                self.layouts_configured();
+            }
             Err(e) => log::error!(
                 "could not compile the xkb keymap for layout {layout} ({e}); the keyboard keeps its keymap"
             ),
         }
         keyboard.change_repeat_info(kb.repeat_rate, kb.repeat_delay);
         self.eis_readvertise();
-        self.layouts_configured();
     }
 
     /// The keymap was just compiled from `[keyboard]`: relabel, read the group back (a new keymap
@@ -84,7 +86,7 @@ impl State {
         for w in &mut self.windows {
             w.layout = None;
         }
-        self.key_input.layouts.labels = labels(&self.config.keyboard);
+        self.key_input.layouts.labels = labels(&self.keyboard_config());
         self.key_input.layouts.current = self.active_layout();
         self.redraw_taskbars();
         crate::lockview::update(self);
@@ -136,7 +138,7 @@ impl State {
     }
 
     /// The active layout's name in the keymap in force.
-    fn keymap_layout(&mut self) -> Option<String> {
+    pub fn keymap_layout(&mut self) -> Option<String> {
         let keyboard = self.seat.get_keyboard()?;
         Some(keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
@@ -164,17 +166,25 @@ impl State {
     /// [`State::apply_keyboard`] for a config file that changed from `old`: the layout in use stays
     /// while the list is the same, and one that takes another's place shows its name.
     pub fn keyboard_reconfigured(&mut self, old: &crate::config::KeyboardConfig) {
+        let old = self.key_input.system.fill(old);
+        self.key_input.system.follow(&self.config.keyboard);
+        if self.recompile_keyboard(&old) {
+            self.show_layout_osd();
+        }
+    }
+
+    /// Compile the keymap again after [`State::keyboard_config`] was `old`: the layout in use stays
+    /// while the list is the same. Whether another one is active then.
+    pub fn recompile_keyboard(&mut self, old: &crate::config::KeyboardConfig) -> bool {
         // A virtual keyboard's keymap names none of the person's layouts.
         self.vk_restore();
         let (was, group) = (self.keymap_layout(), self.locked_layout());
         self.apply_keyboard();
-        let kb = &self.config.keyboard;
+        let kb = self.keyboard_config();
         if (&kb.layout, &kb.variant) == (&old.layout, &old.variant) {
             self.set_layout(group);
         }
-        if self.keymap_layout() != was {
-            self.show_layout_osd();
-        }
+        self.keymap_layout() != was
     }
 
     /// Switch to layout `idx` as the person asked, and show its name.

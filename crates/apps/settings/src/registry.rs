@@ -23,8 +23,8 @@ pub struct Sources<'a> {
     pub layouts: &'a [Layout],
     /// The keyboard models the Keyboard page offers.
     pub models: &'a [reprisefs::xkb::Model],
-    /// The layout an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
-    pub system_layout: &'a str,
+    /// The layouts an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
+    pub system_layout: &'a [(String, String)],
     pub heads: &'a [repriseapp::heads::Head],
     /// What [`pages::smooth_w`] measured, or [`pages::SMOOTH_W`] before the text is known.
     pub smooth_w: i32,
@@ -178,7 +178,7 @@ mod tests {
                 sound_themes: &[],
                 layouts: &[],
                 models: &[],
-                system_layout: "us",
+                system_layout: &crate::pages::system_layout(None, None),
                 heads: &[],
                 smooth_w: pages::SMOOTH_W,
             },
@@ -401,7 +401,7 @@ mod tests {
             sound_themes: &themes,
             layouts: &[],
             models: &[],
-            system_layout: "us",
+            system_layout: &crate::pages::system_layout(None, None),
             heads: &[],
             smooth_w: pages::SMOOTH_W,
         };

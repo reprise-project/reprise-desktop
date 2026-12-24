@@ -776,3 +776,35 @@ fn the_mouse_folder_turns_on_a_double_click_at_the_speed_the_slider_shows() {
     press(&mut a, &mut ctx, 4200);
     assert!(open(&a), "the next press pairs with the folder's last");
 }
+
+#[test]
+fn an_empty_layout_list_names_localeds_layouts_once_read_and_a_picked_one_stays() {
+    let read = || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let keyboard = reprisebus::locale::Keyboard {
+            layout: "xh,xd".into(),
+            ..Default::default()
+        };
+        tx.send(Some(keyboard)).unwrap();
+        Some(rx)
+    };
+    let rows = |a: &SettingsApp| match &a.sheet.pages[Page::Keyboard.index()]
+        .item(pages::KB_LAYOUTS)
+        .unwrap()
+        .control
+    {
+        form::Control::ListBox { list, .. } => list.items.clone(),
+        _ => unreachable!(),
+    };
+    let mut a = app("localed-layout");
+    a.xkb.clear();
+    a.localed_reading = read();
+    a.wake();
+    assert_eq!(rows(&a), ["xh (system default)", "xd (system default)"]);
+    a.want.add_layout("xf", "", &a.system_layout);
+    assert_eq!(a.want.kb_layout, "xh,xd,xf");
+    a.layouts_changed(None);
+    a.localed_reading = read();
+    a.wake();
+    assert_eq!(rows(&a), ["xh", "xd", "xf"]);
+}

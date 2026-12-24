@@ -96,7 +96,7 @@ fn let_go(state: &mut State) {
 fn private_state(state: &mut State) -> Option<xkb::State> {
     let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
     let keymap = if state.ime.vk.foreign() {
-        let kb = &state.config.keyboard;
+        let kb = state.keyboard_config();
         let options = Some(kb.options.clone()).filter(|o| !o.is_empty());
         xkb::Keymap::new_from_names(
             &ctx,

@@ -1,13 +1,42 @@
 //! The Shortcuts page's list and the Keyboard page's layouts, and their dialogs.
 
 use crate::registry::Page;
-use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg};
+use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg, take};
 use repriseapp::keys::form_input;
 use repriseapp::{Ctx, Event, Reply};
+use reprisebus::locale::Keyboard;
 use reprisekit::controls::listview;
 use reprisekit::tr;
 
+/// localed's keyboard; None when it names none or cannot be read.
+pub(crate) fn read_localed() -> Option<Keyboard> {
+    let read =
+        reprisebus::system().and_then(|conn| reprisebus::wait(reprisebus::locale::keyboard(&conn)));
+    read.unwrap_or_else(|e| {
+        log::warn!("localed's keyboard: {e}");
+        None
+    })
+}
+
 impl SettingsApp {
+    /// localed's keyboard was read: an empty Layouts list names it.
+    pub(crate) fn take_localed(&mut self) -> bool {
+        let Some(rx) = &self.localed_reading else {
+            return false;
+        };
+        let read = match take(rx) {
+            Ok(None) => return false,
+            Ok(Some(read)) => read,
+            Err(()) => None,
+        };
+        self.localed_reading = None;
+        self.system_layout = pages::system_layout(None, read.as_ref());
+        if self.want.layouts().is_empty() {
+            self.layouts_changed(None);
+        }
+        true
+    }
+
     pub(crate) fn fill_shortcuts(&mut self) {
         let held = self.desktop_keys();
         let names = &self.app_names;
