@@ -2782,6 +2782,32 @@ fn printing_draws_clear_pixels_on_white() {
 }
 
 #[test]
+fn printing_lays_a_floating_paste_and_a_moved_selection_where_they_show() {
+    let printed = |p: &Paint| {
+        let (repriseapp::print::Doc::Picture { picture, .. }, _) = p.print_doc() else {
+            panic!("Paint prints a picture");
+        };
+        assert!(p.doc.sel.as_ref().is_some_and(|s| s.float.is_some()));
+        picture
+    };
+    let black = |c: &Canvas| -> Vec<usize> {
+        let on = |(i, &px): (usize, &u32)| (px == BLACK).then_some(i);
+        c.pixels.iter().enumerate().filter_map(on).collect()
+    };
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(8, 2, WHITE);
+    p.doc.paste(Bitmap::new(2, 2, BLACK), (0, 0));
+    assert_eq!(black(&printed(&p)), [0, 1, 8, 9]);
+
+    let mut ctx = test_ctx();
+    p.doc.finish();
+    pick(&mut p, &mut ctx, Tool::Select);
+    drag(&mut p, &mut ctx, (0, 0), (1, 1), BTN_LEFT);
+    drag(&mut p, &mut ctx, (0, 0), (5, 0), BTN_LEFT);
+    assert_eq!(black(&printed(&p)), [5, 6, 13, 14]);
+}
+
+#[test]
 fn the_clipboard_keeps_a_selection_s_alpha_both_ways() {
     use crate::bitmap::TRANSPARENT;
     let mut ctx = test_ctx();

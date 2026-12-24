@@ -21,8 +21,9 @@ impl Paint {
         self.printing.preview(doc, &title, ctx);
     }
 
+    /// The picture as shown, a floating selection laid on it, and its title.
     pub(crate) fn print_doc(&self) -> (Doc, String) {
-        let img = &self.doc.img;
+        let img = self.doc.composite(self.doc.img.bounds());
         let (w, h) = (img.w.max(0) as u32, img.h.max(0) as u32);
         let picture = Canvas::from_pixels(w, h, img.on(crate::bitmap::WHITE));
         let doc = Doc::Picture {
