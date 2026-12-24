@@ -208,7 +208,10 @@ async fn run(
                     let _ = done.send(());
                     return;
                 }
-                log::warn!("no system bus; dropping {cmd:?}");
+                log::warn!("no system bus; dropping {}", logged(&cmd));
+                if let Some(refused) = save_answer(&cmd, Some(tr!("nm-save-no-bus")), None) {
+                    send(refused);
+                }
             }
             return;
         }
@@ -321,53 +324,66 @@ fn commands(
     })
 }
 
-fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
-    if let Cmd::SaveIp4 { conn_path, .. } = cmd {
-        let why = match result {
-            Ok(_) => None,
-            Err(Failure::Dismissed) => Some(String::new()),
-            Err(Failure::Text(why)) => {
-                log::warn!("{cmd:?} failed: {why}");
-                Some(why)
-            }
-        };
-        return Wake::Ran {
-            device: cmd_device(cmd).map(str::to_string),
-            error: None,
-            reply: Some(Box::new(NmMsg::Ip4Saved {
-                conn_path: conn_path.clone(),
-                why,
-            })),
-        };
+/// A command in the log: its name and device, never its fields.
+fn logged(cmd: &Cmd) -> String {
+    match cmd_device(cmd) {
+        Some(device) => format!("{} on {device}", cmd.name()),
+        None => cmd.name().to_string(),
     }
-    if let Cmd::SaveWifi { conn_path, .. } = cmd {
+}
+
+/// The answer an open sheet waits for; None for a command no sheet waits on.
+fn save_answer(cmd: &Cmd, why: Option<String>, note: Option<String>) -> Option<NmMsg> {
+    let vpn = |sheet: u64, name: &str, why, note| NmMsg::VpnSaved {
+        sheet,
+        name: name.trim().to_string(),
+        why,
+        note,
+    };
+    Some(match cmd {
+        Cmd::SaveIp4 { conn_path, .. } => NmMsg::Ip4Saved {
+            conn_path: conn_path.clone(),
+            why,
+        },
+        Cmd::SaveWifi { conn_path, .. } => NmMsg::WifiSaved {
+            conn_path: conn_path.clone(),
+            why,
+            note,
+        },
+        Cmd::SaveWireGuard { sheet, cfg, .. } => vpn(*sheet, &cfg.name, why, note),
+        Cmd::SavePluginVpn { sheet, name, .. } => vpn(*sheet, name, why, note),
+        _ => return None,
+    })
+}
+
+/// A save's reason goes to its sheet and not to the log: NetworkManager may quote a typed value.
+fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
+    if save_answer(cmd, None, None).is_some() {
         let (why, note) = match result {
-            Ok(Some(NmMsg::WifiSaved { note, .. })) => (None, note),
+            Ok(Some(NmMsg::WifiSaved { note, .. } | NmMsg::VpnSaved { note, .. })) => (None, note),
             Ok(_) => (None, None),
-            Err(Failure::Dismissed) => (Some(String::new()), None),
-            Err(Failure::Text(why)) => {
-                log::warn!("{cmd:?} failed: {why}");
-                (Some(why), None)
+            Err(failure) => {
+                log::warn!("{} did not go through", logged(cmd));
+                match failure {
+                    Failure::Dismissed => (Some(String::new()), None),
+                    Failure::Text(why) => (Some(why), None),
+                }
             }
         };
         return Wake::Ran {
             device: cmd_device(cmd).map(str::to_string),
             error: None,
-            reply: Some(Box::new(NmMsg::WifiSaved {
-                conn_path: conn_path.clone(),
-                why,
-                note,
-            })),
+            reply: save_answer(cmd, why, note).map(Box::new),
         };
     }
     let (reply, error) = match result {
         Ok(reply) => (reply.map(Box::new), None),
         Err(Failure::Dismissed) => {
-            log::info!("{cmd:?}: the password prompt was dismissed");
+            log::info!("{}: the password prompt was dismissed", logged(cmd));
             (None, None)
         }
         Err(Failure::Text(why)) => {
-            log::warn!("{cmd:?} failed: {why}");
+            log::warn!("{} failed: {why}", logged(cmd));
             match cmd {
                 Cmd::Scan(_) => (None, None),
                 Cmd::RenameProfile { device, .. } => {

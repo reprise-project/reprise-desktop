@@ -115,23 +115,17 @@ pub(super) async fn command(
             follow(conn, active, None, joining, wakes.clone());
             Ok(None)
         }
-        Cmd::SaveWifi { conn_path, .. } => {
+        Cmd::SaveWifi { .. } => {
             let note = save_wifi(conn, cmd).await?;
-            Ok(Some(NmMsg::WifiSaved {
-                conn_path: conn_path.clone(),
-                why: None,
-                note,
-            }))
+            Ok(save_answer(cmd, None, note))
         }
-        Cmd::SaveWireGuard { conn_path, cfg } => {
+        Cmd::SaveWireGuard { conn_path, cfg, .. } => {
             let note = save_wireguard(conn, conn_path.as_deref(), cfg).await?;
-            let name = cfg.name.trim().to_string();
-            Ok(note.map(|note| NmMsg::VpnSaved { name, note }))
+            Ok(save_answer(cmd, None, note))
         }
-        Cmd::SavePluginVpn { name, .. } => {
+        Cmd::SavePluginVpn { .. } => {
             let note = save_plugin_vpn(conn, cmd).await?;
-            let name = name.trim().to_string();
-            Ok(note.map(|note| NmMsg::VpnSaved { name, note }))
+            Ok(save_answer(cmd, None, note))
         }
         Cmd::LoadKeys | Cmd::RemoveKeys(_) => {
             super::keys::run(conn, cmd, wakes.clone());
@@ -1061,6 +1055,7 @@ pub(super) async fn save_plugin_vpn(
         name,
         data,
         secrets,
+        ..
     } = cmd
     else {
         unreachable!("save_plugin_vpn takes Cmd::SavePluginVpn");
@@ -1287,11 +1282,11 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
         | Cmd::SavePluginVpn { .. }
         | Cmd::LoadKeys
         | Cmd::RemoveKeys(_) => {
-            unreachable!("`command` answers {cmd:?} itself")
+            unreachable!("`command` answers {} itself", cmd.name())
         }
         Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on)
             .await
             .map_err(Failure::from),
-        Cmd::Quit | Cmd::Refresh => unreachable!("`commands` turns {cmd:?} into a wake"),
+        Cmd::Quit | Cmd::Refresh => unreachable!("`commands` turns {} into a wake", cmd.name()),
     }
 }
