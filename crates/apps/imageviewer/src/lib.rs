@@ -46,7 +46,7 @@ use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::Bar;
 use reprisekit::controls::shellview::Field;
 use reprisekit::look::Paint;
-use reprisekit::pointer::DoubleClick;
+use reprisekit::pointer::{DoubleClick, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -144,7 +144,7 @@ struct Viewer {
     /// Ctrl is held: the wheel zooms.
     ctrl: bool,
     /// Wheel rows not yet a whole notch.
-    wheel_rows: i32,
+    wheel_rows: RowCarry,
     alt_arm: AltArm,
     clicks: DoubleClick<()>,
     /// The delete prompt, with the file it asks about and whether Yes erases it.
@@ -248,7 +248,7 @@ impl Viewer {
             fraction: None,
             layer_at: None,
             ctrl: false,
-            wheel_rows: 0,
+            wheel_rows: RowCarry::default(),
             alt_arm: AltArm::default(),
             clicks: DoubleClick::default(),
             delete: Asks::new(DELETE),

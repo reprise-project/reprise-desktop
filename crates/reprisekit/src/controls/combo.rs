@@ -445,13 +445,21 @@ impl Combo {
             return true;
         }
         let cur = self.open.unwrap_or(self.selected);
-        let next = if down {
-            (cur + 1..n).find(|&i| !self.items[i].greyed)
-        } else {
-            (0..cur).rev().find(|&i| !self.items[i].greyed)
+        self.move_to(self.neighbour(down).unwrap_or(cur))
+    }
+
+    /// The item [`Combo::step`] goes to in a combo without a field.
+    fn neighbour(&self, down: bool) -> Option<usize> {
+        let cur = self.open.unwrap_or(self.selected);
+        match down {
+            true => (cur + 1..self.items.len()).find(|&i| !self.items[i].greyed),
+            false => (0..cur).rev().find(|&i| !self.items[i].greyed),
         }
-        .unwrap_or(cur);
-        self.move_to(next)
+    }
+
+    /// Whether [`Combo::step`] would move a combo without a field.
+    pub fn can_step(&self, down: bool) -> bool {
+        self.enabled && self.neighbour(down).is_some()
     }
 
     /// Move the open list's highlight to `i`, scrolled into view, or with the list closed pick `i`.

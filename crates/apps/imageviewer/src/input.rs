@@ -8,7 +8,7 @@ use reprisekit::controls::editmenu;
 use reprisekit::controls::imageview::LINE;
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::statusbar;
-use reprisekit::pointer::{Nav, WHEEL_ROWS, nav_button};
+use reprisekit::pointer::{Nav, nav_button};
 use reprisekit::textedit::keysym;
 
 /// The menu row key `sym` stands for with `held` down. Home and End take any modifiers.
@@ -305,27 +305,29 @@ impl Viewer {
     /// The wheel steps through the folder a notch at a time; with Ctrl held it zooms at the
     /// pointer, and under a crop's frame it pans.
     fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
-        self.wheel_rows += rows;
-        if self.wheel_rows.abs() < WHEEL_ROWS {
+        let notches = self.wheel_rows.notches(rows);
+        if notches == 0 {
             return Reply::none();
         }
-        let back = self.wheel_rows < 0;
-        self.wheel_rows = 0;
+        let back = notches < 0;
         if self.ctrl {
             if self.picture.is_none() {
                 return Reply::none();
             }
-            self.zoom_step(back, Some((x, y)), ctx);
+            for _ in 0..notches.abs() {
+                self.zoom_step(back, Some((x, y)), ctx);
+            }
             return Reply::redraw();
         }
         if self.crop.is_some() {
             let lay = self.view_layout(ctx);
-            return match self.view.pan(0, if back { -LINE } else { LINE }, &lay) {
+            return match self.view.pan(0, notches.saturating_mul(LINE), &lay) {
                 true => Reply::redraw(),
                 false => Reply::none(),
             };
         }
-        self.go(if back { Step::Previous } else { Step::Next })
+        let step = if back { Step::Previous } else { Step::Next };
+        (0..notches.abs()).fold(Reply::none(), |reply, _| reply.and(self.go(step)))
     }
 
     fn open_context(&mut self, x: i32, y: i32, by_keyboard: bool, ctx: &Ctx) -> Reply {

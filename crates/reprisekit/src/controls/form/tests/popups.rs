@@ -45,6 +45,22 @@ fn the_wheel_over_a_focused_closed_combo_steps_its_pick() {
     assert_eq!(f.wheel(None, WHEEL_ROWS), Event::None, "off the combo");
 }
 
+/// A part of a notch is the combo's until it has nowhere to go, or the page it is on would scroll.
+#[test]
+fn the_rows_of_a_notch_one_by_one_step_a_focused_combo_once() {
+    let mut f = Form::new(vec![Item::combo("c", 10, 10, 120, &["a", "b"], 2)]);
+    f.focus_id("c");
+    let on = at(&f, 20, 15);
+    assert_eq!(f.wheel(on, 1), Event::Redraw);
+    assert_eq!(f.wheel(on, 1), Event::Redraw);
+    assert_eq!(f.combo_selected("c"), Some(0));
+    assert_eq!(f.wheel(on, 1), Event::Changed("c"));
+    assert_eq!(f.combo_selected("c"), Some(1));
+    for _ in 0..3 {
+        assert_eq!(f.wheel(on, 1), Event::None, "at the last item");
+    }
+}
+
 /// With the list open the wheel scrolls it, wherever the pointer is,
 /// and leaves the pick alone.
 #[test]

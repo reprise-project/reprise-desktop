@@ -72,7 +72,7 @@ use reprisekit::controls::scrollbar::ThumbDrag;
 use reprisekit::controls::treeview::{Style, TreeView};
 use reprisekit::controls::updown::UpDown;
 use reprisekit::look::Paint;
-use reprisekit::pointer::ClickCount;
+use reprisekit::pointer::{ClickCount, RowCarry};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -254,7 +254,7 @@ struct Viewer {
     /// Ctrl is held: the wheel zooms.
     ctrl: bool,
     /// Wheel rows not yet a whole notch, for the zoom.
-    wheel_rows: i32,
+    wheel_rows: RowCarry,
     alt_arm: AltArm,
     error: NoticeBox,
     open: Option<FileDlg>,
@@ -342,7 +342,7 @@ impl Viewer {
             layer_key: None,
             icons_at: (0, 0),
             ctrl: false,
-            wheel_rows: 0,
+            wheel_rows: RowCarry::default(),
             alt_arm: AltArm::default(),
             error: NoticeBox::default(),
             open: None,

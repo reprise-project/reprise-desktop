@@ -13,7 +13,7 @@ use crate::controls::placesbar;
 use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::controls::shellview;
 use crate::controls::toolbar;
-use crate::pointer::{Axis, Nav, Shape, WHEEL_ROWS};
+use crate::pointer::{Axis, Nav, Shape};
 use crate::raster::Rect;
 use crate::selection::Mods;
 use crate::text::TextRenderer;
@@ -608,8 +608,7 @@ impl FileDlg {
                 None => Event::None,
             };
         }
-        let notches = rows.signum() * (rows.abs() / WHEEL_ROWS).max(1);
-        let step = |c: &mut Combo| {
+        let step = |c: &mut Combo, notches: i32| {
             let mut changed = false;
             for _ in 0..notches.abs() {
                 changed |= c.step(notches > 0);
@@ -625,6 +624,7 @@ impl FileDlg {
             Some(Hit::Places(_) | Hit::PlacesBar(_)) => {
                 let cm = self.drawn.0.get();
                 let bar = self.places_rect(r, &cm);
+                let notches = self.wheel.notches(rows);
                 redraw(self.places.scroll(notches as isize, bar, &cm))
             }
             Some(Hit::NavPane(_)) => {
@@ -638,10 +638,10 @@ impl FileDlg {
                 redraw(tree.scroll(rows as i64, &tl))
             }
             Some(Hit::FileType(_)) if self.focus == Focus::FileType => {
-                redraw(step(&mut self.filetype))
+                redraw(step(&mut self.filetype, self.wheel.notches(rows)))
             }
             Some(Hit::LookIn(_)) if self.focus == Focus::LookIn => {
-                if !step(&mut self.lookin) {
+                if !step(&mut self.lookin, self.wheel.notches(rows)) {
                     return Event::None;
                 }
                 match self.lookin_target(self.lookin.selected) {

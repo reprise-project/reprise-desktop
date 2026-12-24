@@ -1,5 +1,5 @@
 use crate::classic::widgets::{ScrollHit, ScrollParts};
-use crate::controls::columns::{Hover, Strip, StripEvent, notches};
+use crate::controls::columns::{Hover, Strip, StripEvent};
 use crate::controls::combo::{self, Combo};
 use crate::controls::form;
 use crate::pointer::Pointer;
@@ -306,12 +306,15 @@ impl VolumePopup {
         self.lit(changed)
     }
 
-    /// The wheel turned `rows` rows ([`crate::pointer::WHEEL_ROWS`] per notch, positive is down) at (`x`, `y`): over an open list it scrolls it, over the program scrollbar a column per notch, over a column that column (down is quieter), anywhere else master. A turn short of a notch counts as one. The focus stays.
+    /// The wheel turned `rows` rows ([`crate::pointer::WHEEL_ROWS`] per notch, positive is down) at (`x`, `y`): over an open list it scrolls it, over the program scrollbar a column per notch, over a column that column (down is quieter), anywhere else master. Rows short of a notch are kept for the next turn. The focus stays.
     pub fn scroll(&mut self, lay: &Layout, x: i32, y: i32, rows: i32) -> Event {
         if let Some(ev) = self.scroll_list(lay, x, y, rows) {
             return ev;
         }
-        let notches = notches(rows);
+        let notches = self.hover.wheel.notches(rows);
+        if notches == 0 {
+            return Event::None;
+        }
         let i = match hit(self, lay, x, y) {
             Hit::Track(i, _) | Hit::Mute(i) | Hit::Column(i) | Hit::Combo(Pick::App(i), _) => i,
             Hit::Bar(_) => return self.scroll_bar(lay, notches),

@@ -24,7 +24,7 @@ use crate::controls::listview;
 use crate::controls::metrics::ControlMetrics;
 use crate::icontheme::ListingSizes;
 use crate::look::widgets::item::Mark;
-use crate::pointer::{Lit, Pointer, Shape};
+use crate::pointer::{Lit, Pointer, RowCarry, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::selection::Selection;
 use crate::text::TextRenderer;
@@ -275,6 +275,10 @@ pub struct ShellView {
     pub reorder: bool,
     /// The Details column title held for a move ([`press_header`]).
     pub moving: Option<listview::ColumnMove>,
+    /// The wheel's rows, and a sideways scroll's columns, short of a notch in List ([`scroll`],
+    /// [`scroll_across`]).
+    pub wheel: RowCarry,
+    pub wheel_across: RowCarry,
 }
 
 impl Default for ShellView {
@@ -302,6 +306,8 @@ impl Default for ShellView {
             note: None,
             reorder: false,
             moving: None,
+            wheel: RowCarry::default(),
+            wheel_across: RowCarry::default(),
         }
     }
 }

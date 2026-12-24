@@ -58,12 +58,12 @@ pub fn reveal(sv: &mut ShellView, i: usize, lay: &Layout) -> bool {
 }
 
 /// Scroll `by` steps: rows in Details, a cell's height per step in the icon
-/// modes, and in List to the next column edge sideways per wheel notch (`WHEEL_ROWS` steps),
-/// as the bar's arrows step. `true` when the offset moved.
+/// modes, and in List to the next column edge sideways per wheel notch ([`WHEEL_ROWS`](crate::pointer::WHEEL_ROWS) steps, a part
+/// of them kept for the next call), as the bar's arrows step. `true` when the offset moved.
 pub fn scroll(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
     match sv.mode {
         Mode::List => {
-            let notches = by.signum() * (by.abs() / WHEEL_ROWS).max(1);
+            let notches = sv.wheel.notches(by);
             list_step(sv, notches, lay)
         }
         Mode::Details => with_details(sv, lay, |lv, lv_lay| lv.scroll(by as i64, lv_lay)),
@@ -101,7 +101,10 @@ pub fn wheel(sv: &mut ShellView, rows: i32, lay: &Layout) -> bool {
 /// Details' [`COLUMN_PX`] a column; the icon modes never scroll sideways.
 pub fn scroll_across(sv: &mut ShellView, cols: i32, lay: &Layout) -> bool {
     match sv.mode {
-        Mode::List => scroll(sv, cols, lay),
+        Mode::List => {
+            let notches = sv.wheel_across.notches(cols);
+            list_step(sv, notches, lay)
+        }
         _ => hscroll(sv, cols.saturating_mul(COLUMN_PX), lay),
     }
 }

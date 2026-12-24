@@ -431,6 +431,12 @@ fn the_wheel_steps_the_column_under_it() {
         m.scroll(&l, x, y, WHEEL_ROWS),
         Event::Volume("firefox".into(), 15)
     );
+    assert_eq!(m.scroll(&l, x, y, 1), Event::None);
+    assert_eq!(
+        m.scroll(&l, x, y, 2),
+        Event::Volume("firefox".into(), 14),
+        "a notch in two parts"
+    );
 }
 
 #[test]

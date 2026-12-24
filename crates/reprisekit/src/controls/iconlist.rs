@@ -239,14 +239,22 @@ impl IconList {
     }
 
     pub fn scroll(&mut self, by: i64, lay: &Layout) -> bool {
-        if self.flow != Flow::Columns {
-            return false;
-        }
-        let max = self.columns().saturating_sub(lay.cols);
-        let to = (self.left as i64 + by).clamp(0, max as i64) as usize;
+        let to = self.scrolled(by, lay);
         let moved = to != self.left;
         self.left = to;
         moved
+    }
+
+    fn scrolled(&self, by: i64, lay: &Layout) -> usize {
+        if self.flow != Flow::Columns {
+            return self.left;
+        }
+        let max = self.columns().saturating_sub(lay.cols);
+        (self.left as i64 + by).clamp(0, max as i64) as usize
+    }
+
+    pub fn can_scroll(&self, right: bool, lay: &Layout) -> bool {
+        self.scrolled(if right { 1 } else { -1 }, lay) != self.left
     }
 
     /// Cell `k`'s rect where it shows, `None` when it is scrolled out of the cells.

@@ -4,7 +4,7 @@
 use crate::classic::widgets::{ScrollHit, ScrollParts, scrollbar_pos_at};
 use crate::controls::combo::{self, Combo};
 use crate::controls::form;
-use crate::pointer::{Interaction, Lit, Pointer, WHEEL_ROWS};
+use crate::pointer::{Interaction, Lit, Pointer, RowCarry};
 use crate::trackbar::TrackBar;
 use std::cell::Cell;
 
@@ -18,6 +18,8 @@ pub(crate) struct Hover {
     pub grab: i32,
     /// Whether the last draw's look lights a part under the pointer.
     pub styled: Cell<bool>,
+    /// The wheel's rows short of a notch.
+    pub wheel: RowCarry,
 }
 
 /// A strip's column as [`Remap::sync`] matches it.
@@ -100,12 +102,6 @@ impl Remap {
 pub(crate) trait StripEvent: PartialEq {
     const NONE: Self;
     const REDRAW: Self;
-}
-
-/// A wheel turn of `rows` rows ([`WHEEL_ROWS`] per notch) in notches; a turn short of a notch
-/// counts as one.
-pub(crate) fn notches(rows: i32) -> i32 {
-    rows.signum() * (rows.abs() / WHEEL_ROWS).max(1)
 }
 
 /// A strip's state and parts, for the input both controls share. Columns from
