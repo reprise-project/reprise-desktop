@@ -15,6 +15,7 @@ pub const FILES: usize = 3;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub id: NodeId,
+    /// For drawing: bytes that are not UTF-8 are replaced.
     pub name: String,
     pub kind: Kind,
     pub size: u64,
@@ -97,15 +98,18 @@ pub fn arrow(sort: Sort, flipped: bool) -> (usize, bool) {
     (col, (sort == Sort::Name) != flipped)
 }
 
-/// Where the scan stands, said of folder `at`.
-pub fn status(t: &Tree, at: NodeId, answered: bool, waited_out: bool) -> String {
-    let n = t.node(at);
-    let sized = tr!("status-sized", count = n.files, size = short_size(n.size));
-    match () {
+/// Where the scan stands, said of folder `at`; None is one it has not reached.
+pub fn status(t: &Tree, at: Option<NodeId>, answered: bool, waited_out: bool) -> String {
+    let n = at.map(|at| t.node(at));
+    let (files, size) = n.map_or((0, 0), |n| (n.files, n.size));
+    let sized = tr!("status-sized", count = files, size = short_size(size));
+    match n {
         _ if !answered && waited_out => tr!("not-responding"),
-        _ if n.unreadable => tr!("unreadable"),
-        _ if n.done() && n.missed > 0 => tr!("status-at-least", sized = sized, missed = n.missed),
-        _ if n.done() => sized,
+        Some(n) if n.unreadable => tr!("unreadable"),
+        Some(n) if n.done() && n.missed > 0 => {
+            tr!("status-at-least", sized = sized, missed = n.missed)
+        }
+        Some(n) if n.done() => sized,
         _ => tr!("status-counting", sized = sized),
     }
 }
@@ -158,7 +162,7 @@ mod tests {
         assert_eq!(rows[1].cell(FILES), "", "a file has no count");
         assert!(rows[0].opens() && !rows[1].opens());
         assert_eq!(
-            status(&t, reprisefs::usage::ROOT, true, false),
+            status(&t, Some(reprisefs::usage::ROOT), true, false),
             format!("{} in 2 files", short_size(t.node(0).size))
         );
     }
@@ -176,9 +180,12 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = counted(&d.path().join("gone"));
         let t = s.tree();
-        assert_eq!(status(&t, 0, true, false), "The folder cannot be read.");
         assert_eq!(
-            status(&t, 0, false, true),
+            status(&t, Some(0), true, false),
+            "The folder cannot be read."
+        );
+        assert_eq!(
+            status(&t, Some(0), false, true),
             "The location is not responding."
         );
     }
@@ -208,7 +215,7 @@ mod tests {
         let row = &rows(&t, 0)[0];
         assert_eq!(cells(row), (format!("At least {size}"), "1".into()));
         for at in [0, homes] {
-            let said = status(&t, at, true, false);
+            let said = status(&t, Some(at), true, false);
             assert!(
                 said.starts_with("At least ") && said.ends_with(". 1 folder cannot be read."),
                 "{said}"
@@ -239,6 +246,6 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("one"), b"1").unwrap();
         let s = counted(d.path());
-        assert!(status(&s.tree(), 0, true, false).ends_with(" in 1 file"));
+        assert!(status(&s.tree(), Some(0), true, false).ends_with(" in 1 file"));
     }
 }

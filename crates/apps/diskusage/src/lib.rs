@@ -303,6 +303,8 @@ impl DiskUsage {
     /// Counts `root` afresh, showing it; the last count stops.
     fn rescan(&mut self, root: PathBuf) {
         self.scan = None;
+        // Their ids are the last count's.
+        self.list.view.rows.lines.clear();
         let Some(waker) = self.waker.clone() else {
             return;
         };
@@ -384,9 +386,10 @@ impl DiskUsage {
         }
     }
 
-    /// Fills the rows, the path and the status from the count so far.
+    /// Fills the rows, the path and the status from the count so far. A folder the count has not
+    /// reached shows no rows; one it ended without gives way to the nearest folder above it.
     fn sync(&mut self) {
-        let picked = self.picked_path();
+        let picked = self.picked().map(|l| l.id);
         let Some(scan) = &self.scan else {
             return;
         };
@@ -395,20 +398,28 @@ impl DiskUsage {
             self.started.elapsed() >= reprisefs::deadline::ACTION_DEADLINE,
         );
         let t = scan.tree();
-        let at = t.find(&self.at).unwrap_or(ROOT);
-        self.list.view.rows.lines = model::lines(&t, at, self.sort.0, self.sort.1);
+        let folder = |p: &Path| t.find(p).filter(|&id| t.node(id).kind == Kind::Dir);
+        let mut at = folder(&self.at);
+        if at.is_none()
+            && t.node(ROOT).done()
+            && let Some(up) = self.at.ancestors().find(|p| folder(p).is_some())
+        {
+            at = folder(up);
+            self.at = up.to_path_buf();
+            self.list.view.top = 0;
+            // Back leaves the folder shown.
+            while self.back.last() == Some(&self.at) {
+                self.back.pop();
+            }
+        }
+        self.list.view.rows.lines = at.map_or_else(Vec::new, |at| {
+            model::lines(&t, at, self.sort.0, self.sort.1)
+        });
         self.list.view.rows.unnamed = true;
         let status = model::status(&t, at, answered, waited);
         drop(t);
-        let keep = picked.and_then(|p| {
-            let name = p.file_name()?.to_string_lossy().into_owned();
-            self.list
-                .view
-                .rows
-                .lines
-                .iter()
-                .position(|l| l.name == name)
-        });
+        let lines = &self.list.view.rows.lines;
+        let keep = picked.and_then(|id| lines.iter().position(|l| l.id == id));
         self.list.view.selection = Default::default();
         self.list.view.selection.set_only(keep);
         self.form.set_text("path", &self.at.display().to_string());
@@ -517,7 +528,8 @@ impl DiskUsage {
     }
 
     fn picked_path(&self) -> Option<PathBuf> {
-        self.picked().map(|l| self.at.join(&l.name))
+        let id = self.picked()?.id;
+        Some(self.scan.as_ref()?.tree().path(id))
     }
 
     fn list_rect(&self, ctx: &Ctx) -> Rect {
