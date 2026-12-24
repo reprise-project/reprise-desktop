@@ -6,6 +6,7 @@
 mod commands;
 mod desks;
 mod drives;
+mod iconfiles;
 mod layout;
 mod menus;
 mod pictures;
@@ -14,7 +15,7 @@ mod select;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -148,6 +149,7 @@ pub struct DesktopView {
     /// The icon sizes the last read decoded the icon files at, one per draw scale, and the icon
     /// cache's `file_drops` after it: a change in either means a read again.
     icons_read: (Vec<i32>, u64),
+    icon_reads: std::sync::Arc<iconfiles::IconReads>,
     /// Cells answers pinned since the last read finished, which `cells` does not show yet.
     landed: Vec<DeskCell>,
     pub(crate) send_to: Vec<reprisefs::sendto::SendToRow>,
@@ -166,6 +168,12 @@ pub struct DesktopView {
     /// The item New just made: once a scan lists it, it is selected and its rename begins.
     made: Option<String>,
     pub(crate) templates: Vec<reprisefs::templates::Template>,
+    /// Whether the Templates folder is being read, and whether to read it once more after.
+    templates_read: (bool, bool),
+    /// Whether each place's folder was there when it last answered.
+    place_dirs: HashMap<PathBuf, bool>,
+    /// The places' folders with a stat out; no second one starts.
+    place_stats: HashSet<PathBuf>,
     pictures: pictures::Pictures,
 }
 
@@ -470,6 +478,7 @@ fn create_with(
         renaming: 0,
         stale: false,
         icons_read: (Vec::new(), 0),
+        icon_reads: Default::default(),
         landed: Vec::new(),
         send_to: Vec::new(),
         send_dirs: sendto::Dirs::default(),
@@ -483,6 +492,9 @@ fn create_with(
         queued_undo: None,
         made: None,
         templates: Vec::new(),
+        templates_read: Default::default(),
+        place_dirs: Default::default(),
+        place_stats: Default::default(),
         pictures: pictures::Pictures::default(),
     });
 }

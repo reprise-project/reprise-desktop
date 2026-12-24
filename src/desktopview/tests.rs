@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use super::drives::{drive_tops, drive_trash_wants, read_drive_bin};
 use super::layout::landing_cell;
 use super::scan::{
-    TRASH_MASK, home_trash_wants, icon_files, keep_cells, listed, migrate_launcher_keys,
-    migrate_system_keys, picture_wants, read_icons, remap, rereads_bins, watch_wants,
+    TRASH_MASK, home_trash_wants, keep_cells, listed, migrate_launcher_keys, migrate_system_keys,
+    picture_wants, read_icons, remap, rereads_bins, watch_wants,
 };
 use super::select::{band_crop, band_strip, source_of};
 use super::*;
@@ -197,10 +197,10 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
         dirs,
         [("Art", true), ("Art link", true), ("notes.txt", false)]
     );
-    let art = icon_files(&entries, 32);
+    let art = std::sync::Arc::new(iconfiles::IconReads::default()).read(&entries, &[32], None);
     assert_eq!(art.len(), 1, "one file for the folder and its link");
     assert_eq!(art[0].0, pic.to_str().unwrap());
-    let decoded = art[0].1.as_ref().expect("the picture");
+    let decoded = art[0].2.as_ref().expect("the picture");
     assert_eq!((decoded.width, decoded.get(8, 8)), (32, 0xff20_a040));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -5914,6 +5914,129 @@ fn an_arrow_key_after_a_click_on_the_empty_desktop_goes_on_from_the_last_icon() 
     h.key(KEY_DOWN, true);
     h.key(KEY_DOWN, false);
     assert_eq!(picked_names(&h), ["c.txt"]);
+}
+
+#[test]
+fn a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the_desktop() {
+    if !crate::harness::in_child_with_mounts(
+        "desktopview::tests::a_place_a_picture_and_the_templates_on_a_stopped_mount_leave_the_icons_on_the_desktop",
+    ) {
+        return;
+    }
+    let drive = crate::harness::scratch().join("stopped-places");
+    for dir in ["Documents", "Templates"] {
+        std::fs::create_dir_all(drive.join(dir)).unwrap();
+    }
+    let config = reprisexdg::config_home().unwrap();
+    std::fs::create_dir_all(&config).unwrap();
+    let dirs = format!(
+        "XDG_DOCUMENTS_DIR=\"{0}/Documents\"\nXDG_TEMPLATES_DIR=\"{0}/Templates\"\n",
+        drive.display()
+    );
+    std::fs::write(config.join("user-dirs.dirs"), dirs).unwrap();
+    let stopped = crate::harness::StoppedMount::over(&drive);
+    let mut h = crate::harness::Harness::new();
+    crate::fsjobs::setup(&mut h.state);
+    h.state.config.system_icons = ["documents", "computer"].map(String::from).into();
+    let (mut h, desk) = desktop_on(
+        h,
+        "desktop-stopped-places",
+        &["a.txt"],
+        BTreeMap::new(),
+        |_| {},
+    );
+    let shown = |s: &crate::compositor::State, name: &str| {
+        (s.desktop.as_ref()).is_some_and(|v| v.entries.iter().any(|e| e.name == name))
+    };
+    h.until("the icons beside a silent Documents", |s| shown(s, "a.txt"));
+    let documents = |s: &crate::compositor::State| {
+        let view = s.desktop.as_ref().unwrap();
+        (view.entries.iter()).any(|e| e.path.ends_with("Documents") && e.is_dir)
+    };
+    assert!(documents(&h.state), "a place that did not answer opens");
+
+    for name in ["b", "c"] {
+        let icon = drive.join(format!("{name}.png"));
+        let launcher = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec=true\nIcon={}\n",
+            icon.display()
+        );
+        let file = format!("{name}.desktop");
+        reprisefs::apps::write_launcher(&desk.join(&file), &launcher).unwrap();
+        h.state.rescan_desktop();
+        h.until("a launcher whose picture is silent", |s| shown(s, &file));
+        let view = h.state.desktop.as_ref().unwrap();
+        assert_eq!(
+            view.entries[self::icon(&h, &file)].icon,
+            icon.to_str().unwrap()
+        );
+    }
+    assert_eq!(h.state.desktop.as_ref().unwrap().place_stats.len(), 1);
+    drop(stopped);
+}
+
+#[test]
+fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does() {
+    let (mut h, desk) = {
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        desktop_on(
+            h,
+            "desktop-late-picture",
+            &["a.txt"],
+            BTreeMap::new(),
+            |_| {},
+        )
+    };
+    let shown = |s: &crate::compositor::State, name: &str| {
+        (s.desktop.as_ref()).is_some_and(|v| v.entries.iter().any(|e| e.name == name))
+    };
+    h.until("the first read", |s| shown(s, "a.txt"));
+    let reads = iconfiles::IconReads::new(Duration::from_millis(50), |file, px| {
+        while !file.with_extension("go").exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        reprisekit::icontheme::decode_file(file, px, 1)
+    });
+    h.state.desktop.as_mut().unwrap().icon_reads = std::sync::Arc::new(reads);
+    let picture = crate::harness::scratch().join("late-picture.png");
+    let answers = picture.with_extension("go");
+    let paint = |rgb: [u8; 3]| {
+        let [r, g, b] = rgb;
+        let filled = image::RgbaImage::from_pixel(64, 64, image::Rgba([r, g, b, 0xff]));
+        filled.save(&picture).unwrap();
+    };
+    let wears = |s: &crate::compositor::State, colour: u32| {
+        let view = s.desktop.as_ref().unwrap();
+        let Some(i) = view.entries.iter().position(|e| e.name == "l.desktop") else {
+            return false;
+        };
+        let cell = s.scene.buffer_canvas(view.nodes[i]).expect("a drawn cell");
+        cell.contains(&colour)
+    };
+    let (green, red) = (0xff20_a040, 0xffc0_2020);
+    paint([0x20, 0xa0, 0x40]);
+    let launcher = format!(
+        "[Desktop Entry]\nType=Application\nName=l\nExec=true\nIcon={}\n",
+        picture.display()
+    );
+    reprisefs::apps::write_launcher(&desk.join("l.desktop"), &launcher).unwrap();
+    h.state.rescan_desktop();
+    h.until("the launcher", |s| shown(s, "l.desktop"));
+    assert!(!wears(&h.state, green), "its picture is still out");
+    std::fs::write(&answers, "").unwrap();
+    h.until("the late picture", |s| wears(s, green));
+
+    std::fs::remove_file(&answers).unwrap();
+    paint([0xc0, 0x20, 0x20]);
+    for name in ["b.txt", "c.txt"] {
+        std::fs::write(desk.join(name), "").unwrap();
+        h.state.rescan_desktop();
+        h.until("a read while the picture is out", |s| shown(s, name));
+        assert!(wears(&h.state, green), "{name}: the picture stays");
+    }
+    std::fs::write(&answers, "").unwrap();
+    h.until("the new picture", |s| wears(s, red));
 }
 
 #[test]
