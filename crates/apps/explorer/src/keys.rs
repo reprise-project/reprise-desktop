@@ -472,6 +472,10 @@ impl Explorer {
             if self.sv.note.as_ref().is_some_and(|n| n.labels.len() == 1) {
                 return self.note_pressed(0, ctx);
             }
+            // Beside an entry that left, the keyboard is on one nobody picked.
+            if self.departures.waits() && self.sv.selection.is_empty() && self.sv.selection.placed {
+                return Reply::none();
+            }
             if self.sv.selection.is_empty()
                 && let Some(i) = self.sv.selection.focus
             {

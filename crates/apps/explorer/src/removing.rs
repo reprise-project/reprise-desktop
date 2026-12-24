@@ -451,8 +451,12 @@ impl Explorer {
                     r.done += 1;
                     let path = r.paths[index].clone();
                     match removed {
-                        Removed::Trashed { trashed } => r.batch.push(Undoable::Trash(trashed)),
+                        Removed::Trashed { trashed } => {
+                            self.departures.removed(path);
+                            r.batch.push(Undoable::Trash(trashed));
+                        }
                         Removed::Erased => {
+                            self.departures.removed(path.clone());
                             if r.purpose == Purpose::Delete {
                                 r.erased.push(path.clone());
                             }
@@ -466,6 +470,7 @@ impl Explorer {
                             r.batch.extend(undo.map(|u| *u));
                             // A folder whose merge left files in the bin keeps its Undo Delete.
                             if !stays {
+                                self.departures.removed(path.clone());
                                 if let Some((_, moved)) = r.cut.as_mut() {
                                     moved.push(path.clone());
                                 }
@@ -479,6 +484,9 @@ impl Explorer {
                         }
                         Removed::Emptied(Emptied { went, failed }) => {
                             log::info!("explorer: emptied {} items", went.len());
+                            for path in &went {
+                                self.departures.removed(path.clone());
+                            }
                             r.gone.extend(went);
                             // A Cancel is no failure.
                             if let Some(e) = failed.filter(|_| !r.progress.meter.cancelled()) {
@@ -503,6 +511,10 @@ impl Explorer {
                             if let Some(u) = r.undo.as_mut() {
                                 if !done.passed.is_empty() {
                                     u.passed.push(index);
+                                } else if let Some(step) = u.undo.steps().get(index) {
+                                    for path in step.vacates() {
+                                        self.departures.removed(path);
+                                    }
                                 }
                                 u.reversed.extend(done);
                             }

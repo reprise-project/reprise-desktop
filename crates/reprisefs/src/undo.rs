@@ -309,6 +309,34 @@ impl Undoable {
         }
     }
 
+    /// The paths reversing it leaves with no item, a zip's entries below the zip's own path; none for
+    /// a rename, whose item goes on under its old name.
+    pub fn vacates(&self) -> Vec<PathBuf> {
+        match self {
+            Undoable::Move { to: p, .. }
+            | Undoable::Copied(p, _)
+            | Undoable::Extracted(p, _)
+            | Undoable::Restored(p, _)
+            | Undoable::New(p, _)
+            | Undoable::Folder(p, _) => vec![p.clone()],
+            Undoable::Trash(t) | Undoable::Binned { old: t, .. } => vec![t.files.clone()],
+            Undoable::InZip {
+                zip,
+                wrote: crate::zipwrite::ZipUndo::Added { added, .. },
+                ..
+            } => added.roots.iter().map(|root| zip.join(root)).collect(),
+            Undoable::Rename { .. }
+            | Undoable::Merged { .. }
+            | Undoable::Emptied(..)
+            | Undoable::Turned { .. }
+            | Undoable::Allowed { .. }
+            | Undoable::InZip { .. } => Vec::new(),
+            Undoable::Batch(items) | Undoable::Named(_, items) => {
+                items.iter().flat_map(Undoable::vacates).collect()
+            }
+        }
+    }
+
     /// The copies, shortcuts and extracted folders Undo Copy or Undo Extract sends to the Recycle
     /// Bin; none for an entry Undo names otherwise, such as a Restore that put a file back.
     pub fn landed_copies(&self) -> Vec<&Path> {
