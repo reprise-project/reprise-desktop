@@ -215,7 +215,7 @@ pub(super) fn room(dir: &Path) -> Option<(u64, u64)> {
     }
     const TMPFS: u64 = 0x0102_1994;
     let on = super::open_dir(dir)?;
-    super::wrote::fs_type(&on).filter(|&kind| kind == TMPFS)?;
+    crate::ops::at::fs_type(&on).filter(|&kind| kind == TMPFS)?;
     let (total, free) = crate::places::statvfs_totals(dir)?;
     Some((free.saturating_sub(total / 2), total / 2))
 }
