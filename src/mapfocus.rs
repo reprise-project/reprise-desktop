@@ -214,6 +214,10 @@ pub fn give_back(launch: Launch, turns: u64) {
 /// place: the box a program puts up once the one before it is answered.
 pub const HANDOVER: Duration = Duration::from_secs(1);
 
+/// How long after the user's last press or key a box about a file handed over from elsewhere opens
+/// without the keyboard.
+pub const JUST_TYPED: Duration = Duration::from_secs(10);
+
 /// How long after a close asked from outside a window (`State::note_close_asked`) a window of
 /// its program maps with the keyboard: the save prompt it answers with.
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
@@ -557,9 +561,9 @@ pub fn is_prompt(pid: i32) -> bool {
     PROMPTS.iter().any(|p| runs_installed(pid, p))
 }
 
-/// Whether process `pid` is the password agent, which may name the process its box is for
-/// ([`crate::window::ASKED_BY_TAG`]).
-pub fn names_asker(pid: i32) -> bool {
+/// Whether process `pid` is the password agent, whose box may name the process whose unlock waits
+/// for it ([`crate::window::Window::asked_by`]).
+pub fn names_unlocker(pid: i32) -> bool {
     #[cfg(test)]
     if pid == TEST_PROMPT_PID {
         return true;
@@ -573,7 +577,7 @@ pub fn asks_passphrases(pid: i32) -> bool {
     runs_installed(pid, "reprise-drives")
 }
 
-/// In tests, the pid [`is_prompt`] and [`names_asker`] take for an installed prompt program.
+/// In tests, the pid [`is_prompt`] and [`names_unlocker`] take for an installed prompt program.
 #[cfg(test)]
 pub const TEST_PROMPT_PID: i32 = i32::MAX - 1;
 

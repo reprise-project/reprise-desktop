@@ -189,11 +189,13 @@ impl Host {
     fn send_tag(&mut self, window: &Window, id: WinId, caption: Caption) {
         let tag = match self.tag_of(id, caption) {
             "" if matches!(caption, Caption::Window | Caption::None) => {
-                (self.app.asked_by(id).map(|pid| format!("asked-by:{pid}")))
-                    .or_else(|| self.app.place_tag(id))
-                    .unwrap_or_default()
+                self.app.place_tag(id).unwrap_or_default()
             }
             tag => tag.to_string(),
+        };
+        let tag = match self.app.asked_by(id) {
+            Some(asker) => asker.onto(&tag),
+            None => tag,
         };
         if !tag.is_empty() {
             send_tag(self.tag_manager.as_ref(), window, &tag);

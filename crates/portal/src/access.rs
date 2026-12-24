@@ -6,6 +6,7 @@
 
 use crate::choices::{self, Choice};
 use crate::dialog::{self, Prompt, TEXT_X};
+use reprisebus::asker::Asker;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::metrics::ControlMetrics;
@@ -74,7 +75,7 @@ impl Access {
             &app_id,
             owner,
             crate::OnLeave::Close,
-            move |parent, cancel| {
+            move |parent, _, cancel| {
                 input.parent = parent;
                 ask(&input, Some(&id), cancel)
             },
@@ -113,6 +114,9 @@ pub struct Input {
     /// The grant and each of `more` open a window: the activation token goes into the answer.
     #[serde(default)]
     pub opens: bool,
+    /// The program that handed over the file the box is about.
+    #[serde(default)]
+    pub asked_by: Option<Asker>,
 }
 
 /// An account the prompt shows under the subtitle: its picture file, when it has one, beside the
@@ -263,6 +267,10 @@ pub fn build_form(
     choices::fit_lists(&mut form, size.1, cm, u);
     form.focus_id(default);
     form.set_consent();
+    if input.opens {
+        // It may open without the keyboard and grants nothing, so the click that gives it counts.
+        form.set_armed();
+    }
     (form, size)
 }
 
@@ -381,6 +389,7 @@ impl Input {
             person: None,
             launcher: None,
             opens: false,
+            asked_by: None,
         }
     }
 }
@@ -561,6 +570,7 @@ fn prompt(
         job: None,
         fit: None,
         on_token: input.opens.then_some(on_token),
+        asked_by: input.asked_by.clone(),
         answered: false,
     }
 }
@@ -1385,6 +1395,19 @@ mod tests {
             assert!(p.event(repriseapp::MAIN, Handoff(handoff), &mut ctx).quit);
             let out = out.lock().unwrap().clone();
             assert_eq!((out.granted, out.token.as_deref()), (true, Some("t")));
+        }
+    }
+
+    #[test]
+    fn the_click_that_gives_the_keyboard_counts_only_in_a_box_that_opens_something() {
+        use reprisekit::controls::form::CONSENT_ARM;
+        for opens in [false, true] {
+            let (mut f, _) = form(&Input { opens, ..base() });
+            let up = std::time::Instant::now() + CONSENT_ARM;
+            f.consent_focused(up);
+            f.arm_mut().unwrap().clicked_in(up);
+            assert_eq!(f.consent_press(up), opens);
+            assert!(!f.consent_key(0x61, up), "keys wait");
         }
     }
 

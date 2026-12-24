@@ -51,8 +51,9 @@ impl State {
 
     /// Whether `w` is the password box the unlock of passphrase box `p` waits for.
     fn answers_unlock(&self, w: WindowId, p: WindowId) -> bool {
-        let asker = (self.win(w).and_then(|x| x.asked_by))
-            .filter(|_| (self.prompt_pid(w)).is_some_and(crate::mapfocus::names_asker));
+        let asker = (self.win(w).and_then(|x| x.asked_by.as_ref()?.pid))
+            .filter(|_| (self.prompt_pid(w)).is_some_and(crate::mapfocus::names_unlocker))
+            .and_then(|pid| i32::try_from(pid).ok());
         let unlocks = (self.prompt_pid(p)).filter(|&p| crate::mapfocus::asks_passphrases(p));
         asker.is_some() && asker == unlocks
     }
@@ -159,22 +160,70 @@ impl State {
     /// The window that takes the keyboard where `w` is next for it with nobody's pick: the oldest
     /// waiting prompt in place of another waiting one, or of a window that is no prompt's while
     /// none is in front.
-    pub(crate) fn waiting_over(&self, w: WindowId) -> WindowId {
+    pub(crate) fn waiting_over(&mut self, w: WindowId) -> WindowId {
         let next = self.prompt_of(self.modal_target(w));
         let yields = match next {
             Some(p) => self.win(p).is_some_and(|x| x.waits),
             None => !self.front_prompt_shown(),
         };
-        let oldest = self.waiting_prompts().first().copied();
-        oldest.filter(|_| yields).unwrap_or(w)
+        if !yields || self.waiting_prompts().is_empty() {
+            return w;
+        }
+        let heir = self.heir();
+        self.next_waiting(heir, None).or(heir).unwrap_or(w)
+    }
+
+    /// The window that gets the keyboard back where no waiting prompt takes it.
+    fn heir(&self) -> Option<WindowId> {
+        let waits = |w| (self.prompt_of(w).and_then(|p| self.win(p))).is_some_and(|x| x.waits);
+        (self.focus_order.iter().rev().copied())
+            .find(|&w| self.falls_to(w) && !waits(w))
+            .map(|w| self.modal_target(w))
+    }
+
+    /// The oldest waiting prompt, where it opened before `form`, that takes the keyboard over
+    /// `front`. A box that may not ([`State::handed_over_elsewhere`]) comes up without it.
+    fn next_waiting(&mut self, front: Option<WindowId>, form: Option<u64>) -> Option<WindowId> {
+        loop {
+            let w = *self.waiting_prompts().first()?;
+            let opened = self.win(w)?.map_seq;
+            if form.is_some_and(|asked| asked < opened) {
+                return None;
+            }
+            if !self.handed_over_elsewhere(w, front) {
+                return Some(w);
+            }
+            log::info!("window {w:?}, a box that waited, comes up without the keyboard");
+            self.end_wait(w);
+            self.open_handed_over(w, front);
+        }
+    }
+
+    /// Puts `w`, a box about a file handed over elsewhere, in front without the keyboard, next
+    /// for it after `front`. A full-screen `front` keeps the screen from it.
+    pub(crate) fn open_handed_over(&mut self, w: WindowId, front: Option<WindowId>) {
+        self.redraw_changed(|s| {
+            if let Some(tree) = s.win(w).map(|x| x.tree) {
+                s.scene.raise_to_top(tree);
+                s.raise_children(w);
+            }
+            s.queue_focus(w, front);
+        });
+        self.ask_attention(self.home(w));
+        self.redraw_taskbars();
     }
 
     fn front_prompt_shown(&self) -> bool {
+        // A box that came up without the keyboard is nothing the person left open.
+        let unasked = |x: &crate::window::Window| {
+            x.consent && x.asked_by.is_some() && x.keyboard_seq.is_none()
+        };
         let forms = || {
             (self.dialogs.views.iter())
                 .any(|v| v.dialog.form().is_some_and(|f| f.open_page().is_consent()))
         };
-        (self.windows.iter()).any(|x| self.is_front_prompt(x.id) && self.shown_here(x.id))
+        (self.windows.iter())
+            .any(|x| self.is_front_prompt(x.id) && self.shown_here(x.id) && !unasked(x))
             || forms()
     }
 
@@ -195,20 +244,20 @@ impl State {
         {
             return false;
         }
-        let window = self.waiting_prompts().first().copied();
-        let mapped = window.and_then(|w| self.win(w)).map(|x| x.map_seq);
+        let front = match had_keyboard {
+            true => self.heir(),
+            false => self.focused,
+        };
         let form = crate::location::held_since(self).filter(|_| !self.desktop_locked());
-        if let Some(asked) = form
-            && mapped.is_none_or(|m| asked < m)
-        {
-            self.raise_held(true);
-            return self.consent_form_has_keyboard();
-        }
-        if let Some(w) = window {
+        if let Some(w) = self.next_waiting(front, form) {
             log::info!("window {w:?}, a prompt that waited, takes the keyboard");
             self.focus_window(w);
+            return true;
         }
-        window.is_some()
+        if form.is_some() {
+            self.raise_held(true);
+        }
+        form.is_some() && self.consent_form_has_keyboard()
     }
 
     /// With no prompt waiting any more, takes the windows only the queue put into
@@ -242,6 +291,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use reprisebus::asker::Asker;
     use smithay::backend::input::InputTime;
 
     use crate::harness::{Harness, TestClient, Toplevel};
@@ -481,7 +531,7 @@ mod tests {
     /// A password box that says it is for a request of process `by`.
     fn password_box(h: &mut Harness, by: i32) -> (TestClient, Toplevel) {
         let mut c = h.connect_as(TEST_PROMPT_PID);
-        let tag = format!("{}{by}", crate::window::ASKED_BY_TAG);
+        let tag = Asker::process(by as u32).onto("");
         let t = h.map_dialog(&mut c, POLKIT, None, &tag, (300, 150));
         (c, t)
     }
@@ -509,7 +559,7 @@ mod tests {
         let mut h = desk();
         let mut a = h.connect_as(TEST_DRIVES_PID);
         let one = h.map_toplevel(&mut a, DRIVES, 300, 150);
-        let tag = format!("{}{TEST_DRIVES_PID}", crate::window::ASKED_BY_TAG);
+        let tag = Asker::process(TEST_DRIVES_PID as u32).onto("");
         let _two = h.map_dialog(&mut a, DRIVES, None, &tag, (300, 150));
         assert_eq!(h.state.focused, Some(one.id));
     }
@@ -659,5 +709,192 @@ mod tests {
         close(&mut h, &mut a, one);
         h.dispatch();
         assert!(h.state.dialogs.views.is_empty());
+    }
+
+    #[test]
+    fn a_file_handed_over_while_the_person_types_elsewhere_takes_no_key() {
+        type Client = fn(&mut Harness) -> TestClient;
+        type Then = fn(&mut Harness);
+        let this: Client = |h| h.connect_as(std::process::id() as i32);
+        let flatpak: Client = |h| h.connect_in_flatpak("org.example.App");
+        let nothing: Then = |_| {};
+        let installed: Then = |h| {
+            let text = "[Desktop Entry]\nType=Application\nName=App\nExec=app\n";
+            let entry = reprisefs::apps::parse_desktop(text, &"app.desktop".parse().unwrap());
+            h.state.app_index = entry.into_iter().collect();
+        };
+        // Every test shares the launches, so no other one names this process.
+        const STARTED: i32 = i32::MAX - 41;
+        let started: Then = |h| crate::mapfocus::grant(STARTED, h.state.turns.count());
+        let paused: Then = |h| h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
+        let process = Asker::process;
+        let app = |id: &str| Asker {
+            pid: None,
+            app_id: Some(id.into()),
+        };
+        for (what, client, then, asker, takes) in [
+            ("nobody known", this, nothing, Asker::default(), false),
+            ("another process", this, nothing, process(1), false),
+            (
+                "the front one",
+                this,
+                nothing,
+                process(std::process::id()),
+                true,
+            ),
+            ("another app", flatpak, nothing, app("org.example.B"), false),
+            (
+                "the front app",
+                flatpak,
+                nothing,
+                app("org.example.App"),
+                true,
+            ),
+            ("the front entry", this, installed, app("app"), true),
+            ("just started", this, started, process(STARTED as u32), true),
+            ("typed a while ago", this, paused, Asker::default(), true),
+        ] {
+            let mut h = desk();
+            let mut c = client(&mut h);
+            let w = h.map_toplevel(&mut c, "app", 400, 300);
+            for down in [true, false] {
+                key(&mut h, KEY_D, down);
+            }
+            then(&mut h);
+            let mut p = h.connect_as(TEST_PROMPT_PID);
+            let tag = asker.onto(crate::window::FIXED_DIALOG_TAG);
+            let t = h.map_dialog(&mut p, CONSENT_APP_ID, None, &tag, (300, 150));
+            let front = if takes { t.id } else { w.id };
+            assert_eq!(h.state.focused, Some(front), "{what}");
+            if takes {
+                continue;
+            }
+            assert!(h.state.win(t.id).unwrap().attention.is_some(), "{what}");
+            key(&mut h, KEY_ENTER, true);
+            key(&mut h, KEY_ENTER, false);
+            h.roundtrip(&mut c);
+            h.roundtrip(&mut p);
+            assert!(c.side.keys.contains(&(KEY_ENTER, true)), "{what}");
+            assert_eq!((p.side.enters, p.side.keys.len()), (0, 0), "{what}");
+            h.click_into(&mut p, t);
+        }
+    }
+
+    /// A box about a file process `by` handed over.
+    fn file_box(h: &mut Harness, by: u32) -> (TestClient, Toplevel) {
+        let mut p = h.connect_as(TEST_PROMPT_PID);
+        let tag = Asker::process(by).onto(crate::window::FIXED_DIALOG_TAG);
+        let t = h.map_dialog(&mut p, CONSENT_APP_ID, None, &tag, (300, 150));
+        (p, t)
+    }
+
+    fn tap(h: &mut Harness, code: u32) {
+        key(h, code, true);
+        key(h, code, false);
+    }
+
+    #[test]
+    fn a_file_box_that_waited_behind_a_prompt_takes_no_key_of_another_window_either() {
+        type Leave = fn(&mut Harness, &mut TestClient, Toplevel, WindowId);
+        let ways: [(&str, Leave); 3] = [
+            (
+                "withdrawn while the person types elsewhere",
+                |h, a, one, w| {
+                    h.state.focus_window(w);
+                    tap(h, KEY_D);
+                    close(h, a, one);
+                },
+            ),
+            ("answered", |h, a, one, _| {
+                tap(h, KEY_ENTER);
+                close(h, a, one);
+            }),
+            ("minimized", |h, _, one, _| {
+                tap(h, KEY_D);
+                h.state.set_minimized(one.id, true);
+                h.dispatch();
+            }),
+        ];
+        let front = std::process::id();
+        for (way, leave) in ways {
+            for (by, another) in [(1, false), (1, true), (front, false)] {
+                let what = format!("{way}, by {by}, another prompt: {another}");
+                let mut h = desk();
+                let (_c, w) = app(&mut h);
+                let (mut a, one) = prompt(&mut h, POLKIT);
+                let (mut p, t) = file_box(&mut h, by);
+                let two = another.then(|| prompt(&mut h, POLKIT));
+                assert_eq!(h.state.focused, Some(one.id), "{what}");
+                leave(&mut h, &mut a, one, w.id);
+                h.roundtrip(&mut p);
+                let elsewhere = two.map_or(w.id, |(_, two)| two.id);
+                let next = if by == front { t.id } else { elsewhere };
+                assert_eq!(h.state.focused, Some(next), "{what}");
+                assert_eq!(p.side.enters, usize::from(by == front), "{what}");
+                let lit = h.state.win(t.id).unwrap().attention.is_some();
+                assert_eq!(lit, by != front, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_box_nobody_picked_holds_up_no_prompt() {
+        let mut h = desk();
+        let (_c, w) = app(&mut h);
+        tap(&mut h, KEY_D);
+        let (_p, t) = file_box(&mut h, 1);
+        let (_a, one) = prompt(&mut h, POLKIT);
+        let (_b, two) = prompt(&mut h, POLKIT);
+        h.state.focus_window(w.id);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(w.id), "the first is still open");
+        h.state.set_minimized(one.id, true);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(two.id));
+        assert!(h.state.win(t.id).unwrap().keyboard_seq.is_none());
+    }
+
+    #[test]
+    fn a_file_box_under_a_full_screen_window_shows_as_that_leaves_full_screen() {
+        let mut h = desk();
+        let (_c, w) = app(&mut h);
+        h.state.set_fullscreen(w.id, true);
+        h.dispatch();
+        tap(&mut h, KEY_D);
+        let (_p, t) = file_box(&mut h, 1);
+        let at = |h: &Harness| {
+            let r = h.state.win(t.id).unwrap().frame_rect();
+            let mid = (r.x + r.width / 2, r.y + r.height / 2);
+            match h
+                .state
+                .scene_hit((f64::from(mid.0), f64::from(mid.1)).into())
+            {
+                crate::input::Hit::Surface { window, .. } => window,
+                _ => None,
+            }
+        };
+        assert_eq!(at(&h), Some(w.id));
+        h.state.set_fullscreen(w.id, false);
+        h.dispatch();
+        assert_eq!(at(&h), Some(t.id));
+        assert_eq!(h.state.focused, Some(w.id));
+        assert!(h.state.win(t.id).unwrap().attention.is_some());
+    }
+
+    #[test]
+    fn a_file_box_over_its_programs_window_lights_that_windows_button_until_it_is_picked() {
+        let mut h = desk();
+        let mut p = h.connect_as(TEST_PROMPT_PID);
+        let home = h.map_toplevel(&mut p, "app", 400, 300);
+        let (_c, w) = app(&mut h);
+        h.state.focus_window(w.id);
+        tap(&mut h, KEY_D);
+        let tag = Asker::process(1).onto(crate::window::FIXED_DIALOG_TAG);
+        let t = h.map_dialog(&mut p, CONSENT_APP_ID, Some(home), &tag, (300, 150));
+        let lit = |h: &Harness| h.state.win(home.id).unwrap().attention.is_some();
+        assert_eq!(h.state.focused, Some(w.id));
+        assert!(lit(&h));
+        h.click_into(&mut p, t);
+        assert!(!lit(&h));
     }
 }

@@ -27,6 +27,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::keys::{form_clipboard, form_holds_back, form_input};
 use repriseapp::oneshot;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
+use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
 use reprisekit::controls::form;
 use reprisekit::controls::hosted::Hosted;
@@ -568,9 +569,9 @@ impl repriseapp::Extended for PolkitApp {
         true
     }
 
-    fn asked_by(&self, win: WinId) -> Option<u32> {
+    fn asked_by(&self, win: WinId) -> Option<Asker> {
         let a = self.active.as_ref().filter(|_| win == self.runas())?;
-        a.request.unlocker
+        a.request.unlocker.map(Asker::process)
     }
 
     fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
@@ -1725,7 +1726,7 @@ mod tests {
         app.handle(Msg::Begin(b));
         open(&mut app);
         let first = app.children()[0].id;
-        assert_eq!(app.asked_by(first), Some(41));
+        assert_eq!(app.asked_by(first), Some(Asker::process(41)));
         app.finish(Outcome::Cancelled);
         open(&mut app);
         let second = app.children()[0].id;

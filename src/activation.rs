@@ -253,6 +253,8 @@ pub struct Turns {
     count: u64,
     /// When the last press or key went to a client.
     client_input: Option<Instant>,
+    /// When the last press or key went anywhere.
+    input: Option<Instant>,
     /// The count when the act whose job answer runs now queued it ([`State::as_of`]).
     act: Option<u64>,
     /// Every input but a key into a client, turn or not: presses, touches, taps and input to
@@ -310,8 +312,9 @@ impl Turns {
     }
 
     fn heard(&mut self, client: Option<&Client>, key: bool) {
+        self.input = Some(Instant::now());
         if client.is_some() {
-            self.client_input = Some(Instant::now());
+            self.client_input = self.input;
         }
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
         if self.moved(client.map(|c| c.id()), key, portal) {
@@ -428,11 +431,18 @@ impl Turns {
     #[cfg(test)]
     pub fn age_client_input(&mut self, by: Duration) {
         self.client_input = self.client_input.map(|at| at - by);
+        self.input = self.input.map(|at| at - by);
     }
 
     /// Whether the user pressed or typed into a client within `within` before `now`.
     pub fn client_input_within(&self, within: Duration, now: Instant) -> bool {
         self.client_input
+            .is_some_and(|at| now.saturating_duration_since(at) < within)
+    }
+
+    /// Whether the user pressed or typed anything within `within` before `now`.
+    pub fn input_within(&self, within: Duration, now: Instant) -> bool {
+        self.input
             .is_some_and(|at| now.saturating_duration_since(at) < within)
     }
 }

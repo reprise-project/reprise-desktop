@@ -51,6 +51,7 @@ mod wallpaperpreview;
 mod wayland;
 
 use cast::Cast;
+use reprisebus::asker::Asker;
 use reprisebus::mutex::lock;
 use reprisebus::tray::AppWindow;
 use std::collections::HashMap;
@@ -598,6 +599,14 @@ impl<'a> Served<'a> {
         self.frontend.requester_pid(self.handle()).await
     }
 
+    /// The program that asked, for the compositor.
+    async fn asker(&self, app_id: &str) -> Asker {
+        Asker {
+            pid: self.frontend.requester_pid(self.handle()).await,
+            app_id: (!app_id.is_empty()).then(|| app_id.to_owned()),
+        }
+    }
+
     pub(crate) fn closed(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
     }
@@ -640,10 +649,8 @@ impl<'a> Served<'a> {
     }
 }
 
-/// Run `dialog`, a box owned by `parent_window`, with the `Request` at `handle` served
-/// ([`Served`]). The parent resolves ([`dialog::Parent`]) once it is served, so a Close during an
-/// `x11:` export lands; `dialog` gets the handle it imports. A request closed by then answers
-/// `T::default()` without the box. `on_leave` says what a program that leaves does to the box.
+/// Runs `dialog` with its parent's handle and the program that asked, both looked up once the
+/// `Request` is served, so a Close meanwhile lands and answers `T::default()` without the box.
 pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     server: &zbus::ObjectServer,
     handle: &ObjectPath<'_>,
@@ -651,14 +658,15 @@ pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     app_id: &str,
     (link, parent_window): (&Option<inputlink::Link>, &str),
     on_leave: OnLeave,
-    dialog: impl FnOnce(Option<String>, Arc<AtomicBool>) -> T + Send + 'static,
+    dialog: impl FnOnce(Option<String>, Asker, Arc<AtomicBool>) -> T + Send + 'static,
 ) -> zbus::fdo::Result<T> {
     let request = Served::serve(REQUEST_PREFIX, server, handle, asker, app_id, on_leave).await?;
     let owner =
         dialog::Parent::resolve(&asker.frontend, link, request.handle(), parent_window).await;
     let parent = owner.handle.clone();
+    let from = request.asker(app_id).await;
     let out = request
-        .ask(None, move |cancel| dialog(parent, cancel))
+        .ask(None, move |cancel| dialog(parent, from, cancel))
         .await;
     request.end().await;
     Ok(out.unwrap_or_default())
@@ -3354,7 +3362,10 @@ mod tests {
                 let served = served.await.unwrap();
                 assert!(!served.closed());
                 let left = lock(&asker.frontend.requests).open[0].left;
+                let from = served.asker("org.example.App").await;
                 served.end().await;
+                assert_eq!(from.app_id.as_deref(), Some("org.example.App"));
+                assert_eq!(from.pid, (!left).then(std::process::id));
                 left
             };
             assert!(!left("there").await);

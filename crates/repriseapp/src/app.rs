@@ -1,6 +1,7 @@
 //! What a program implements: the [`App`] trait and the windows it names.
 
 use crate::{Ctx, DropForm, Event, FileDrop, Reader, ReaderForm, Reply, Waker};
+use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::frame::Grip;
@@ -126,10 +127,9 @@ pub trait Extended {
     fn device_prompt(&self, _win: WinId) -> bool {
         false
     }
-    /// The process whose drive unlock waits for password box `win`, plain-captioned. Sent as its
-    /// xdg-toplevel-tag, `asked-by:PID`, when the window is made: the compositor, which hears it
-    /// from reprise-polkit alone, lets the box by the passphrase box of that process.
-    fn asked_by(&self, _win: WinId) -> Option<u32> {
+    /// The program prompt `win` is for, sent in its xdg-toplevel-tag when the window is made. The
+    /// compositor hears it from reprise-polkit and reprise-portal alone.
+    fn asked_by(&self, _win: WinId) -> Option<Asker> {
         None
     }
     /// Whether window `win` is a floating tool window, such as a toolbar for a canvas. Its
