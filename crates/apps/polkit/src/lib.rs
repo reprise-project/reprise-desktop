@@ -194,6 +194,8 @@ impl PolkitApp {
     fn finish(&mut self, out: Outcome) {
         if let Some(mut a) = self.active.take() {
             self.ended = true;
+            // Before polkitd hears of the end: until then a late finger could still answer it.
+            a.session = None;
             a.dialog.wipe();
             let _ = a.request.done.send_blocking(out);
         }
@@ -265,7 +267,8 @@ impl PolkitApp {
                 } else {
                     a.dialog.fail(notice.as_deref());
                     a.failure_shown = true;
-                    // Straight into the next try, so the reader is listening before anything is typed.
+                    // Straight into the next try, so a stack that reads the finger first is
+                    // listening before anything is typed (unless `helper::Failures` holds it).
                     a.begin(self.waker.as_ref(), &self.first);
                 }
             }
@@ -1405,6 +1408,25 @@ mod tests {
         app.report(Report::Done(Verdict::Success));
         assert!(app.active.is_none());
         assert_eq!(a_rx.try_recv(), Ok(Outcome::Success));
+    }
+
+    #[test]
+    fn a_cancel_ends_the_helper_before_the_reply_and_a_late_finger_changes_nothing() {
+        let mut app = PolkitApp::default();
+        let (a, a_rx) = request("a");
+        app.handle(Msg::Begin(a));
+        open(&mut app);
+        let (ended_tx, ended_rx) = std::sync::mpsc::channel();
+        let reply = a_rx.clone();
+        let session = helper::Session::stopping(move || {
+            let _ = ended_tx.send(reply.is_empty());
+        });
+        app.active.as_mut().unwrap().session = Some((session, "root".into()));
+        app.dialog_outcome(dialog::Outcome::Cancel);
+        assert_eq!(ended_rx.try_recv(), Ok(true), "the helper ends first");
+        app.report(Report::Done(Verdict::Success));
+        assert_eq!(a_rx.try_recv(), Ok(Outcome::Cancelled));
+        assert!(a_rx.try_recv().is_err(), "one reply");
     }
 
     #[test]

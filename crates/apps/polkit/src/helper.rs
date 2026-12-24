@@ -5,10 +5,15 @@
 //! the same prompts.
 //!
 //! A conversation starts when the dialog opens. With an fprintd finger enrolled and `pam_fprintd`
-//! in the `polkit-1` stack it reaches the helper at once, so the stack can take the finger (a
-//! match ends it with SUCCESS); the password prompt waits for the dialog's OK. Without either it
-//! reaches the helper only on OK, with the password: hanging up at the password prompt (Cancel)
-//! fails PAM and pam_faillock counts it against the account.
+//! ahead of any password prompt in the `polkit-1` stack it reaches the helper at once, so the
+//! stack can take the finger (a match ends it with SUCCESS); the password prompt waits for the
+//! dialog's OK. Otherwise it reaches the helper only on OK, with the password.
+//!
+//! A helper that finds its input closed at the password prompt fails PAM, and pam_faillock counts
+//! that against the account. The setuid helper keeps our real user ID, so Cancel ends it by
+//! signal before its pipes close and no further PAM module runs. The socket's helper is root's
+//! alone: it does not notice a hang-up while it waits on the reader, and nothing stops it from
+//! reaching the prompt after that. [`Failures`] keeps the next boxes from adding to that count.
 //!
 //! Typed text answers a prompt only when the box showed that prompt, by its place in the
 //! conversation, its text and its echo, while the text was typed. The box opens on a guess at
@@ -17,13 +22,13 @@
 
 use reprisebus::mutex::lock;
 use repriselogin::is_login_prompt;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
 
@@ -375,6 +380,13 @@ impl Session {
         let stop = Arc::new(Stop::default());
         (Session { password, stop }, rx)
     }
+
+    /// A session with no helper behind it that runs `stopped` as it ends.
+    pub fn stopping(stopped: impl FnOnce() + Send + 'static) -> Session {
+        let (session, _) = Session::detached();
+        session.stop.on_stop(Box::new(stopped));
+        session
+    }
 }
 
 impl Drop for Session {
@@ -434,12 +446,11 @@ enum Watch {
     Pause,
     /// We wait on the helper again: a fresh deadline.
     Resume,
-    Kill,
 }
 
 /// [`converse`] with a spawned helper, which is killed if it keeps us
-/// waiting past `timeout` (a pipe has no read timeout) or when `stop`
-/// fires.
+/// waiting past `timeout` (a pipe has no read timeout), when `stop`
+/// fires, and once the conversation is over. Its pipes close only after that.
 fn converse_child(
     mut child: std::process::Child,
     user: &str,
@@ -448,23 +459,32 @@ fn converse_child(
     stop: &Stop,
     report: &mut dyn FnMut(Report),
 ) {
-    let (Some(stdout), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
+    let (Some(stdout), Some(mut stdin)) = (child.stdout.take(), child.stdin.take()) else {
         let _ = child.kill();
         let _ = child.wait();
         report(Report::Done(Verdict::Unreachable));
         return;
     };
+    let child = Arc::new(Mutex::new(child));
+    let kill = {
+        let child = child.clone();
+        move || {
+            if let Err(e) = lock(&child).kill() {
+                log::warn!("cannot end the polkit helper: {e}");
+            }
+        }
+    };
+    // In the caller of `fire`, so the signal is out before a dropped `Session` lets go of the
+    // password `converse` waits for.
+    stop.on_stop(Box::new(kill.clone()));
     let (watch_tx, watch_rx) = mpsc::channel::<Watch>();
-    let kill = watch_tx.clone();
-    stop.on_stop(Box::new(move || {
-        let _ = kill.send(Watch::Kill);
-    }));
-    let child = &mut child;
+    let mut stdout = BufReader::new(stdout);
     std::thread::scope(|scope| {
+        let kill = &kill;
         scope.spawn(move || {
             let mut paused = false;
             // Killing closes the helper's stdout, which ends the read in
-            // `converse`; every sender gone means the conversation is over.
+            // `converse`; the sender gone means the conversation is over.
             loop {
                 let next = if paused {
                     watch_rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -474,14 +494,13 @@ fn converse_child(
                 match next {
                     Ok(Watch::Pause) => paused = true,
                     Ok(Watch::Resume) => paused = false,
-                    Ok(Watch::Kill) | Err(RecvTimeoutError::Timeout) => {
-                        let _ = child.kill();
+                    Err(RecvTimeoutError::Timeout) => {
+                        kill();
                         break;
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
             }
-            let _ = child.wait();
         });
         let mut paused_password = || {
             let _ = watch_tx.send(Watch::Pause);
@@ -493,18 +512,19 @@ fn converse_child(
             let _ = watch_tx.send(if on { Watch::Resume } else { Watch::Pause });
         };
         converse(
-            BufReader::new(stdout),
-            stdin,
+            &mut stdout,
+            &mut stdin,
             user,
             &mut paused_password,
             &mut deadline,
             report,
         );
         drop(watch_tx);
-        // The stop hook holds the last sender; drop it too, or the
-        // watchdog waits on it.
-        stop.on_stop(Box::new(|| {}));
     });
+    kill();
+    drop((stdin, stdout));
+    stop.on_stop(Box::new(|| {}));
+    let _ = lock(&child).wait();
 }
 
 /// Start a conversation for `user` on its own thread: connect, converse,
@@ -521,6 +541,7 @@ pub fn authenticate(
         PathBuf::from(SETUID_HELPER),
         crate::agent::current_user,
         takes_finger,
+        &FAILURES,
         user,
         cookie,
         tx,
@@ -528,10 +549,58 @@ pub fn authenticate(
     )
 }
 
-/// Whether a conversation for `user` can end with a finger. The stack comes first, so fprintd
-/// starts only for one that reads it.
+/// Whether a conversation for `user` can end with a finger before it asks for a password. The
+/// stack comes first, so fprintd starts only for one that reads it.
 fn takes_finger(user: &str) -> bool {
     stack_reads_finger(&PAM_DIRS.map(Path::new)) && reprisebus::fprint::has_finger(user)
+}
+
+/// Longer than the 15 minutes in which `pam_faillock` adds failures up (its `fail_interval`),
+/// with room for the reader step that runs on after a hang-up.
+const FAILURES_ADD_UP: Duration = Duration::from_secs(20 * 60);
+static FAILURES: Failures = Failures::new();
+
+/// Whether a conversation over the socket ended unanswered, which `pam_faillock` may count as a
+/// wrong password though nobody typed one. For [`FAILURES_ADD_UP`] after it no conversation
+/// starts before the password is in, so the next box cancelled untouched costs nothing. A
+/// password that succeeds ends that; a finger's success does not, as it ends the stack before
+/// `pam_faillock` clears its count. A wrong password does not start it: the reader stays on for
+/// the retry.
+struct Failures(Mutex<Counted>);
+
+struct Counted {
+    /// Conversations under way, each a failure until it succeeds.
+    open: u32,
+    last: Option<Instant>,
+}
+
+impl Failures {
+    const fn new() -> Failures {
+        Failures(Mutex::new(Counted {
+            open: 0,
+            last: None,
+        }))
+    }
+
+    fn may_add_up(&self, now: Instant) -> bool {
+        let c = lock(&self.0);
+        c.open > 0 || (c.last).is_some_and(|t| now.saturating_duration_since(t) < FAILURES_ADD_UP)
+    }
+
+    fn begin(&self) {
+        lock(&self.0).open += 1;
+    }
+
+    /// A conversation ended with `verdict`; `answered` once the person's answer went to it.
+    fn end(&self, verdict: Verdict, answered: bool, now: Instant) {
+        let mut c = lock(&self.0);
+        c.open = c.open.saturating_sub(1);
+        match (verdict, answered) {
+            (Verdict::Success, true) => c.last = None,
+            (Verdict::Failed | Verdict::Unreachable, false) => c.last = Some(now),
+            (Verdict::Success, false) | (Verdict::Failed | Verdict::Unreachable, true) => {}
+        }
+    }
 }
 
 /// Where libpam looks for a service and for a file one includes, the first that has it.
@@ -539,52 +608,123 @@ const PAM_DIRS: [&str; 2] = ["/etc/pam.d", "/usr/lib/pam.d"];
 const PAM_INCLUDE_DEPTH: u32 = 8;
 const PAM_FILE_MAX: u64 = 64 * 1024;
 
-/// Whether an `auth` line of the `polkit-1` stack in `dirs`, or of a file it includes, names
-/// `pam_fprintd`. A file that cannot be read has none.
-fn stack_reads_finger(dirs: &[&Path]) -> bool {
-    file_reads_finger(dirs, "polkit-1", 0, &mut Vec::new())
+/// Modules whose `auth` step never prompts. `pam_faillock` is one only as `preauth`.
+const NEVER_ASK: [&str; 11] = [
+    "pam_deny",
+    "pam_env",
+    "pam_faildelay",
+    "pam_localuser",
+    "pam_nologin",
+    "pam_permit",
+    "pam_rootok",
+    "pam_shells",
+    "pam_succeed_if",
+    "pam_usertype",
+    "pam_warn",
+];
+
+/// What an `auth` stack does first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum First {
+    Finger,
+    /// It may ask for a password, or cannot be told.
+    MayAsk,
+    /// Neither: what follows it decides.
+    Nothing,
 }
 
-/// [`stack_reads_finger`] for the file `name`, `depth` includes down; `seen` holds the files
-/// already looked at, so an include loop ends.
-fn file_reads_finger(dirs: &[&Path], name: &str, depth: u32, seen: &mut Vec<String>) -> bool {
+/// Whether the `polkit-1` stack in `dirs` reaches `pam_fprintd` before any module that may ask
+/// for a password.
+fn stack_reads_finger(dirs: &[&Path]) -> bool {
+    file_first(dirs, "polkit-1", 0, &mut Vec::new()) == First::Finger
+}
+
+/// What the `auth` lines of the file `name`, `depth` includes down, do first. `seen` holds the
+/// files read so far: each is read once, so a loop ends.
+fn file_first(dirs: &[&Path], name: &str, depth: u32, seen: &mut Vec<String>) -> First {
     if depth > PAM_INCLUDE_DEPTH || seen.iter().any(|s| s == name) {
-        return false;
+        return First::MayAsk;
     }
     seen.push(name.to_string());
     let Some(text) = pam_file(dirs, name) else {
-        return false;
+        return First::MayAsk;
     };
-    pam_lines(&text).iter().any(|line| {
-        let mut tokens = line.split_whitespace();
-        let Some(kind) = tokens.next() else {
-            return false;
+    for line in pam_lines(&text) {
+        let Some((kind, rest)) = pam_token(&line) else {
+            continue;
         };
-        let include = if kind.eq_ignore_ascii_case("@include") {
-            true
-        } else if kind
-            .strip_prefix('-')
-            .unwrap_or(kind)
-            .eq_ignore_ascii_case("auth")
-        {
-            let control = tokens.clone().next().unwrap_or_default();
-            ["include", "substack"]
-                .iter()
-                .any(|c| control.eq_ignore_ascii_case(c))
-                && tokens.next().is_some()
+        let kind = kind.strip_prefix('-').unwrap_or(kind);
+        let is = |k: &str| kind.eq_ignore_ascii_case(k);
+        let first = if is("@include") {
+            match pam_token(rest) {
+                Some((file, _)) => file_first(dirs, file, depth + 1, seen),
+                None => First::MayAsk,
+            }
+        } else if is("auth") {
+            auth_first(dirs, rest, depth, seen)
+        } else if is("account") || is("password") || is("session") {
+            First::Nothing
         } else {
-            return false;
+            First::MayAsk
         };
-        if include {
-            return (tokens.next()).is_some_and(|f| file_reads_finger(dirs, f, depth + 1, seen));
+        if first != First::Nothing {
+            return first;
         }
-        // Any token: a bracketed control such as `[success=1 default=bad]` spans several.
-        tokens.any(|t| {
-            t.rsplit('/')
-                .next()
-                .is_some_and(|f| f.starts_with("pam_fprintd"))
-        })
-    })
+    }
+    First::Nothing
+}
+
+/// [`file_first`] for one `auth` line, from its control on.
+fn auth_first(dirs: &[&Path], rest: &str, depth: u32, seen: &mut Vec<String>) -> First {
+    let Some((control, rest)) = pam_token(rest) else {
+        return First::MayAsk;
+    };
+    let Some((module, args)) = pam_token(rest) else {
+        return First::MayAsk;
+    };
+    if ["include", "substack"]
+        .iter()
+        .any(|c| control.eq_ignore_ascii_case(c))
+    {
+        return file_first(dirs, module, depth + 1, seen);
+    }
+    let module = module.rsplit('/').next().unwrap_or_default();
+    let module = module.strip_suffix(".so").unwrap_or(module);
+    if module == "pam_fprintd" {
+        return First::Finger;
+    }
+    // A number in a bracketed control skips that many modules, maybe the reader.
+    if control.contains(|c: char| c.is_ascii_digit()) {
+        return First::MayAsk;
+    }
+    let preauth = || {
+        let mut args = args.split(PAM_BLANK);
+        args.clone().any(|a| a == "preauth") && !args.any(|a| a == "authfail" || a == "authsucc")
+    };
+    if NEVER_ASK.contains(&module) || (module == "pam_faillock" && preauth()) {
+        First::Nothing
+    } else {
+        First::MayAsk
+    }
+}
+
+const PAM_BLANK: [char; 2] = [' ', '\t'];
+
+/// The first token of `line` and what follows it, as libpam cuts them: a `[...]` is one token
+/// that a `\]` does not end. None for a line with no more tokens.
+fn pam_token(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim_start_matches(PAM_BLANK);
+    if let Some(inner) = line.strip_prefix('[') {
+        let mut escaped = false;
+        let end = inner.find(|c| {
+            let ends = c == ']' && !escaped;
+            escaped = c == '\\';
+            ends
+        });
+        return Some(end.map_or((inner, ""), |i| (&inner[..i], &inner[i + 1..])));
+    }
+    let end = line.find(PAM_BLANK).unwrap_or(line.len());
+    (end > 0).then(|| line.split_at(end))
 }
 
 /// The file `name` from the first of `dirs` that has it.
@@ -602,14 +742,17 @@ fn pam_file(dirs: &[&Path], name: &str) -> Option<String> {
     None
 }
 
-/// `text`'s lines as libpam reads them: cut at a `#`, one ending in a backslash joined to the next.
+/// `text`'s lines as libpam reads them: cut at a `#`, else one ending in a backslash joined to
+/// the next.
 fn pam_lines(text: &str) -> Vec<String> {
     let mut lines = vec![String::new()];
-    for raw in text.lines() {
-        let part = raw.split('#').next().unwrap_or_default().trim_end();
-        let (part, joined) = match part.strip_suffix('\\') {
-            Some(p) => (p, true),
-            None => (part, false),
+    for raw in text.split('\n') {
+        let (part, joined) = match raw.split_once('#') {
+            Some((p, _)) => (p, false),
+            None => match raw.trim_end_matches(PAM_BLANK).strip_suffix('\\') {
+                Some(p) => (p, true),
+                None => (raw, false),
+            },
         };
         if let Some(line) = lines.last_mut() {
             line.push_str(part);
@@ -622,14 +765,15 @@ fn pam_lines(text: &str) -> Vec<String> {
     lines
 }
 
-/// [`authenticate`] with the socket, the binary, the session user and the
-/// finger check given, so a test can stand in for all four.
+/// [`authenticate`] with the socket, the binary, the session user, the
+/// finger check and the failures given, so a test can stand in for each.
 #[allow(clippy::too_many_arguments)]
 fn authenticate_at(
     socket: PathBuf,
     helper: PathBuf,
     session_user: fn() -> Option<String>,
     finger: fn(&str) -> bool,
+    failures: &'static Failures,
     user: String,
     cookie: String,
     tx: Sender<Report>,
@@ -648,11 +792,13 @@ fn authenticate_at(
             };
             // fprintd asks polkit before it answers about another user's
             // fingers, and that question would come back to this agent.
-            let early = session_user().as_deref() == Some(user.as_str()) && finger(&user);
+            let own = session_user().as_deref() == Some(user.as_str());
+            let early = own && !failures.may_add_up(Instant::now()) && finger(&user);
             run(
                 &socket,
                 &helper,
                 early,
+                own.then_some(failures),
                 &user,
                 &cookie,
                 password_rx,
@@ -675,12 +821,14 @@ fn authenticate_at(
 /// The helper thread's body. `early` reaches the helper before the
 /// password is in, for a PAM step (the fingerprint reader) that may come
 /// first; otherwise nothing happens until the password is, and a session
-/// dropped before then leaves no attempt behind.
+/// dropped before then leaves no attempt behind. `failures` hears of a
+/// conversation over the socket.
 #[allow(clippy::too_many_arguments)]
 fn run(
     socket: &Path,
     helper: &Path,
     early: bool,
+    failures: Option<&Failures>,
     user: &str,
     cookie: &str,
     password_rx: Receiver<Answer>,
@@ -712,15 +860,27 @@ fn run(
         }
         report(r);
     };
+    let answered = Cell::new(false);
     // Text typed under another prompt is dropped, wiped, and the next answer awaited.
     let mut password = || loop {
         let a = first.take().or_else(|| password_rx.recv().ok())?;
         if a.tag == *asked.borrow() {
+            answered.set(true);
             break Some(a.text);
         }
     };
     match connect_at(socket, helper, user, cookie) {
         Ok(Transport::Socket(s)) => {
+            if let Some(f) = failures {
+                f.begin();
+            }
+            // Heard before the box is, which may open the next conversation at once.
+            let report = &mut |r: Report| {
+                if let (Report::Done(verdict), Some(f)) = (&r, failures) {
+                    f.end(*verdict, answered.get(), Instant::now());
+                }
+                report(r);
+            };
             let (reader, hangup) = match (s.try_clone(), s.try_clone()) {
                 (Ok(r), Ok(h)) => (BufReader::new(r), h),
                 (Err(e), _) | (_, Err(e)) => {
@@ -1145,6 +1305,9 @@ mod tests {
                         r.read_line(&mut String::new()).unwrap();
                     }
                 }
+                // Not by the close alone: a helper another test thread forks holds a copy of
+                // the fd until it execs.
+                w.shutdown(std::net::Shutdown::Both).unwrap();
             });
             let mut helper = Some(helper);
             let mut asked = 0;
@@ -1291,6 +1454,7 @@ mod tests {
             dir.join("no-helper"),
             || Some("alice".into()),
             |_| true,
+            failures(),
             "alice".into(),
             "c-5".into(),
             tx,
@@ -1321,6 +1485,7 @@ mod tests {
             Path::new("/nonexistent/socket"),
             Path::new("/nonexistent/helper"),
             true,
+            None,
             "alice",
             "c",
             prx,
@@ -1345,6 +1510,7 @@ mod tests {
                 dir.join("no-helper"),
                 || Some("alice".into()),
                 |_| false,
+                failures(),
                 "alice".into(),
                 "c-8".into(),
                 tx,
@@ -1422,6 +1588,7 @@ mod tests {
                     lock(&ASKED).push(user.to_string());
                     false
                 },
+                failures(),
                 user.into(),
                 "c-12".into(),
                 tx,
@@ -1436,6 +1603,10 @@ mod tests {
         }
         assert_eq!(*lock(&ASKED), ["alice"]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn failures() -> &'static Failures {
+        Box::leak(Box::new(Failures::new()))
     }
 
     /// The box's own Password field, before PAM has asked anything.
@@ -1537,6 +1708,7 @@ mod tests {
                 dir.join("no-helper"),
                 || Some("alice".into()),
                 if finger { |_| true } else { |_| false },
+                failures(),
                 "alice".into(),
                 "c-10".into(),
                 tx,
@@ -1599,6 +1771,7 @@ mod tests {
             dir.join("no-helper"),
             || Some("alice".into()),
             |_| false,
+            failures(),
             "alice".into(),
             "c-11".into(),
             tx,
@@ -1636,6 +1809,7 @@ mod tests {
             dir.join("no-helper"),
             || Some("alice".into()),
             |_| false,
+            failures(),
             "alice".into(),
             "c-12".into(),
             tx,
@@ -1756,6 +1930,143 @@ mod tests {
             ("no service", &[], false),
             ("missing include", &[("etc/polkit-1", STOCK)], false),
             (
+                "reader, then a password",
+                &[(
+                    "etc/polkit-1",
+                    "auth sufficient pam_fprintd.so\nauth required pam_unix.so\n",
+                )],
+                true,
+            ),
+            (
+                "password, then the reader",
+                &[(
+                    "etc/polkit-1",
+                    "auth sufficient pam_unix.so\nauth required pam_fprintd.so\n",
+                )],
+                false,
+            ),
+            (
+                "an included password, then the reader",
+                &[
+                    (
+                        "etc/polkit-1",
+                        "auth include system-auth\nauth sufficient pam_fprintd.so\n",
+                    ),
+                    ("etc/system-auth", UNIX),
+                ],
+                false,
+            ),
+            (
+                "a substack's password, then the reader",
+                &[
+                    (
+                        "etc/polkit-1",
+                        "auth substack system-auth\nauth sufficient pam_fprintd.so\n",
+                    ),
+                    ("etc/system-auth", UNIX),
+                ],
+                false,
+            ),
+            (
+                "an include that asks nothing, then the reader",
+                &[
+                    (
+                        "etc/polkit-1",
+                        "auth include env\nauth sufficient pam_fprintd.so\n",
+                    ),
+                    (
+                        "etc/env",
+                        "auth required pam_env.so\naccount required pam_unix.so\n",
+                    ),
+                ],
+                true,
+            ),
+            (
+                "modules that never ask, then the reader",
+                &[(
+                    "etc/polkit-1",
+                    "auth required pam_faillock.so preauth\nauth required pam_env.so\n\
+                     auth optional pam_faildelay.so delay=2000000\n\
+                     auth [success=ok default=bad] /usr/lib/security/pam_succeed_if.so uid >= 1000\n\
+                     auth sufficient pam_fprintd.so\nauth required pam_unix.so\n",
+                )],
+                true,
+            ),
+            (
+                "pam_faillock's count, then the reader",
+                &[(
+                    "etc/polkit-1",
+                    "auth required pam_faillock.so authfail\nauth sufficient pam_fprintd.so\n",
+                )],
+                false,
+            ),
+            (
+                "an unknown module, then the reader",
+                &[(
+                    "etc/polkit-1",
+                    "-auth optional pam_systemd_home.so\nauth sufficient pam_fprintd.so\n",
+                )],
+                false,
+            ),
+            (
+                "a jump that may pass the reader",
+                &[(
+                    "etc/polkit-1",
+                    "auth [success=1 default=ignore] pam_succeed_if.so uid >= 1000\n\
+                     auth sufficient pam_fprintd.so\nauth required pam_unix.so\n",
+                )],
+                false,
+            ),
+            (
+                "a module that asks beside the reader",
+                &[("etc/polkit-1", "auth sufficient pam_fprintd_grosshack.so\n")],
+                false,
+            ),
+            (
+                "the reader named by another module's argument",
+                &[(
+                    "etc/polkit-1",
+                    "auth required pam_exec.so /opt/pam_fprintd.so\n",
+                )],
+                false,
+            ),
+            (
+                "a missing include, then the reader",
+                &[(
+                    "etc/polkit-1",
+                    "auth include gone\nauth sufficient pam_fprintd.so\n",
+                )],
+                false,
+            ),
+            (
+                "a line without a module, then the reader",
+                &[(
+                    "etc/polkit-1",
+                    "auth required\nauth sufficient pam_fprintd.so\n",
+                )],
+                false,
+            ),
+            (
+                "a comment ends its line despite a backslash",
+                &[(
+                    "etc/polkit-1",
+                    "auth required pam_env.so \\ # env\nauth required pam_unix.so\n\
+                     auth sufficient pam_fprintd.so\n",
+                )],
+                false,
+            ),
+            (
+                "an include loop, then the reader",
+                &[
+                    (
+                        "etc/polkit-1",
+                        "auth include a\nauth sufficient pam_fprintd.so\n",
+                    ),
+                    ("etc/a", "auth include polkit-1\n"),
+                ],
+                false,
+            ),
+            (
                 "include loop",
                 &[
                     ("etc/polkit-1", "auth include a\nauth include a\n"),
@@ -1764,6 +2075,7 @@ mod tests {
                 false,
             ),
         ];
+        let mut wrong = Vec::new();
         for (name, files, reads) in cases {
             let dir = scratch("pam");
             for folder in ["etc", "lib"] {
@@ -1773,9 +2085,13 @@ mod tests {
                 std::fs::write(dir.join(path), text).unwrap();
             }
             let dirs = [dir.join("etc"), dir.join("lib")];
-            assert_eq!(stack_reads_finger(&[&dirs[0], &dirs[1]]), *reads, "{name}");
+            let got = stack_reads_finger(&[&dirs[0], &dirs[1]]);
+            if got != *reads {
+                wrong.push(*name);
+            }
             std::fs::remove_dir_all(&dir).unwrap();
         }
+        assert_eq!(wrong, [""; 0]);
     }
 
     #[test]
@@ -2071,6 +2387,312 @@ mod tests {
             );
             assert_eq!(reports.last(), Some(&Report::Done(verdict)), "{script}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A spawned script that asks for the password in a prompt naming its pid, and writes
+    /// `counted` when it reads the end of its pipe there, as PAM counts a failure.
+    fn counting_helper(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let (helper, counted) = (dir.join("helper"), dir.join("counted"));
+        let script = format!(
+            "#!/bin/sh\nread c\necho \"PAM_PROMPT_ECHO_OFF $$\"\n\
+             read p || echo >{}\necho SUCCESS\n",
+            counted.display()
+        );
+        std::fs::write(&helper, script).unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // One run past ETXTBSY means the script has no writer left.
+        let Transport::Child(mut child) = spawn_helper(dir, &helper, "bob", "c").unwrap() else {
+            panic!("expected the spawned helper");
+        };
+        child.kill().unwrap();
+        child.wait().unwrap();
+        (helper, counted)
+    }
+
+    /// Whether `pid` sleeps, with no signal to wake it.
+    fn sleeps(pid: &str) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|s| s.rsplit(')').next().unwrap().trim_start().starts_with('S'))
+    }
+
+    #[test]
+    fn a_cancel_at_the_prompt_kills_the_spawned_helper_before_its_pipe_closes() {
+        let dir = scratch("cancelled");
+        let (helper, counted) = counting_helper(&dir);
+        let (tx, rx) = mpsc::channel();
+        let session = authenticate_at(
+            dir.join("no-such.socket"),
+            helper,
+            || Some("alice".into()),
+            |_| true,
+            failures(),
+            "alice".into(),
+            "c-13".into(),
+            tx,
+            Box::new(|| {}),
+        )
+        .expect("the thread starts");
+        let Ok(Report::Prompt { text: pid, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
+            panic!("expected the prompt");
+        };
+        let start = Instant::now();
+        while !sleeps(&pid) {
+            assert!(start.elapsed() < Duration::from_secs(5), "never waits");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        session.stop.fire();
+        assert!(!sleeps(&pid), "the signal is out while the pipe is open");
+        drop(session);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Err(RecvTimeoutError::Disconnected),
+            "no report after the end"
+        );
+        assert!(!Path::new("/proc").join(&pid).exists(), "reaped");
+        assert!(!counted.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A helper that no longer reads or writes does not outlive its conversation.
+    #[test]
+    fn a_spawned_helper_that_stays_after_the_verdict_is_killed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("stays");
+        let helper = dir.join("helper");
+        std::fs::write(&helper, "#!/bin/sh\necho FAILURE\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let Transport::Child(child) = spawn_helper(&dir, &helper, "bob", "c-14").unwrap() else {
+            panic!("expected the spawned helper");
+        };
+        let start = Instant::now();
+        let mut reports = Vec::new();
+        converse_child(
+            child,
+            "bob",
+            &mut || None,
+            HELPER_TIMEOUT,
+            &Stop::default(),
+            &mut |r| reports.push(r),
+        );
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert_eq!(reports, [Report::Done(Verdict::Failed)]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_success_after_the_hang_up_is_not_passed_on() {
+        let dir = scratch("late-success");
+        let sock = dir.join("agent-helper.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let session = authenticate_at(
+            sock,
+            dir.join("no-helper"),
+            || Some("alice".into()),
+            |_| true,
+            failures(),
+            "alice".into(),
+            "c-15".into(),
+            tx,
+            Box::new(|| {}),
+        )
+        .expect("the thread starts");
+        let mut helper = accept(&listener);
+        helper
+            .write_all(b"PAM_TEXT_INFO Place your finger on the reader\n")
+            .unwrap();
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Info(_))
+        ));
+        drop(session);
+        assert!(helper.write_all(b"SUCCESS\n").is_err(), "hung up");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Err(RecvTimeoutError::Disconnected)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_hang_up_over_the_socket_holds_the_next_conversation_until_the_password() {
+        let dir = scratch("held");
+        let sock = dir.join("agent-helper.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let failures = failures();
+        let start = || {
+            let (tx, rx) = mpsc::channel();
+            let session = authenticate_at(
+                sock.clone(),
+                dir.join("no-helper"),
+                || Some("alice".into()),
+                |_| true,
+                failures,
+                "alice".into(),
+                "c-16".into(),
+                tx,
+                Box::new(|| {}),
+            );
+            (session.expect("the thread starts"), rx)
+        };
+        let (cancelled, cancelled_rx) = start();
+        let _helper = accept(&listener);
+        let (untouched, rx) = start();
+        drop(untouched);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Err(RecvTimeoutError::Disconnected),
+            "nothing starts beside one under way"
+        );
+        drop(cancelled);
+        assert_eq!(
+            cancelled_rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
+        let (untouched, rx) = start();
+        drop(untouched);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Err(RecvTimeoutError::Disconnected),
+            "nor after its hang-up"
+        );
+        let (session, rx) = start();
+        assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
+        let mut helper = accept(&listener);
+        helper
+            .write_all(b"PAM_PROMPT_ECHO_OFF Password: \nSUCCESS\n")
+            .unwrap();
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Prompt { .. })
+        ));
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Done(Verdict::Success))
+        );
+        let (_session, _rx) = start();
+        accept(&listener);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unanswered_end_holds_until_a_password_succeeds_or_its_time_is_over() {
+        let t = Instant::now();
+        for verdict in [Verdict::Unreachable, Verdict::Failed] {
+            let f = Failures::new();
+            assert!(!f.may_add_up(t));
+            f.begin();
+            assert!(f.may_add_up(t), "under way");
+            f.end(verdict, false, t);
+            assert!(f.may_add_up(t + FAILURES_ADD_UP - Duration::from_secs(1)));
+            assert!(!f.may_add_up(t + FAILURES_ADD_UP));
+            for (verdict, answered, holds) in [
+                (Verdict::Failed, true, true),
+                (Verdict::Success, false, true),
+                (Verdict::Success, true, false),
+            ] {
+                f.begin();
+                f.end(verdict, answered, t);
+                assert_eq!(f.may_add_up(t), holds, "{verdict:?}, answered: {answered}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_finger_after_a_cancel_does_not_let_the_next_box_start_early() {
+        let dir = scratch("cancel-finger");
+        let sock = dir.join("agent-helper.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let failures = failures();
+        let start = || {
+            let (tx, rx) = mpsc::channel();
+            let session = authenticate_at(
+                sock.clone(),
+                dir.join("no-helper"),
+                || Some("alice".into()),
+                |_| true,
+                failures,
+                "alice".into(),
+                "c-18".into(),
+                tx,
+                Box::new(|| {}),
+            );
+            (session.expect("the thread starts"), rx)
+        };
+        let (cancelled, rx) = start();
+        let _helper = accept(&listener);
+        drop(cancelled);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Done(Verdict::Unreachable))
+        );
+
+        let (session, rx) = start();
+        assert!(session.answer(own_field(), Zeroizing::new("typed".into())));
+        accept(&listener).write_all(b"SUCCESS\n").unwrap();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Done(Verdict::Success)),
+            "the finger, before any prompt"
+        );
+
+        let (untouched, rx) = start();
+        drop(untouched);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Err(RecvTimeoutError::Disconnected),
+            "no conversation, so no report"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_wrong_password_over_the_socket_leaves_the_reader_on_for_the_retry() {
+        let dir = scratch("retry");
+        let sock = dir.join("agent-helper.socket");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let failures = failures();
+        let start = || {
+            let (tx, rx) = mpsc::channel();
+            let session = authenticate_at(
+                sock.clone(),
+                dir.join("no-helper"),
+                || Some("alice".into()),
+                |_| true,
+                failures,
+                "alice".into(),
+                "c-17".into(),
+                tx,
+                Box::new(|| {}),
+            );
+            (session.expect("the thread starts"), rx)
+        };
+        let (session, rx) = start();
+        assert!(session.answer(own_field(), Zeroizing::new("wrong".into())));
+        let mut helper = accept(&listener);
+        helper
+            .write_all(b"PAM_PROMPT_ECHO_OFF Password: \nFAILURE\n")
+            .unwrap();
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Prompt { .. })
+        ));
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(Report::Done(Verdict::Failed))
+        );
+        let (_retry, _rx) = start();
+        accept(&listener);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
