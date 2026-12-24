@@ -52,6 +52,7 @@ pub struct Output {
     name: String,
     is_12h: bool,
     pub form: Form,
+    reading: bool,
 }
 
 pub enum Outcome {
@@ -89,9 +90,15 @@ impl Output {
             name: name.into(),
             is_12h,
             form: Form::new(items),
+            reading: false,
         };
-        o.put(&tr!("output-reading"));
+        o.read();
         o
+    }
+
+    fn read(&mut self) {
+        self.reading = true;
+        self.put(&tr!("output-reading"));
     }
 
     pub fn title(&self) -> String {
@@ -99,6 +106,7 @@ impl Output {
     }
 
     pub fn show(&mut self, read: Result<String, String>) {
+        self.reading = false;
         let text = match read.map(|json| reprisefs::journal::lines(&json, self.is_12h)) {
             Ok(t) if t.trim().is_empty() => tr!("output-none"),
             Ok(t) => t.trim_end().to_string(),
@@ -131,8 +139,9 @@ impl Output {
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
+            form::Event::Pressed(REFRESH) if self.reading => Outcome::None,
             form::Event::Pressed(REFRESH) => {
-                self.put(&tr!("output-reading"));
+                self.read();
                 Outcome::Refresh
             }
             form::Event::Pressed(CLOSE) | form::Event::Default | form::Event::Cancel => {

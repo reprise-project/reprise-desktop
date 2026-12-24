@@ -325,12 +325,15 @@ impl SchedTasks {
             }
         }
         self.sync();
-        if let Some(source) = self.want_output.take()
-            && let Some(i) = (self.tasks.iter()).position(|t| t.service == source.service)
-        {
-            self.list.view.selection.set_only(Some(i));
-            self.sync();
-            let name = self.tasks[i].name().to_string();
+        if let Some(source) = self.want_output.take() {
+            // The journal still holds the runs of a task deleted since.
+            let stem = source.service.strip_suffix(".service");
+            let mut name = stem.unwrap_or(&source.service).to_string();
+            if let Some(i) = (self.tasks.iter()).position(|t| t.service == source.service) {
+                self.list.view.selection.set_only(Some(i));
+                self.sync();
+                name = self.tasks[i].name().to_string();
+            }
             self.open_output(source, &name);
         }
     }
