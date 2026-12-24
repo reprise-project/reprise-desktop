@@ -200,34 +200,20 @@ mod tests {
 
     #[test]
     fn a_panic_logs_its_message_and_a_backtrace_through_the_logger() {
-        static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-        struct Capture;
-        impl log::Log for Capture {
-            fn enabled(&self, m: &log::Metadata) -> bool {
-                m.level() == log::Level::Error
-            }
-            fn log(&self, r: &log::Record) {
-                if self.enabled(r.metadata()) {
-                    LINES.lock().unwrap().push(r.args().to_string());
-                }
-            }
-            fn flush(&self) {}
-        }
-        log::set_logger(&Capture).expect("no other test sets a logger");
-        log::set_max_level(log::LevelFilter::Error);
+        crate::testbus::logged();
         let before = std::panic::take_hook();
         log_panics();
         let caught = std::panic::catch_unwind(|| panic!("panic hook test"));
         std::panic::set_hook(before);
         assert!(caught.is_err());
-        let lines = LINES.lock().unwrap();
+        let lines = crate::testbus::logged();
         let line = lines
             .iter()
             .find(|l| l.contains("panic hook test"))
             .expect("the panic was logged");
         assert!(
-            line.starts_with("panic: "),
-            "record starts with \"panic: \": {line}"
+            line.starts_with("ERROR panic: "),
+            "an error record that starts with \"panic: \": {line}"
         );
         assert!(
             line.contains("a_panic_logs_its_message_and_a_backtrace_through_the_logger"),

@@ -55,7 +55,8 @@ pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {
     told
 }
 
-/// What this process logged from Info up since the first call.
+/// What this process logged from Info up since the first call, each `LEVEL message`. A process has
+/// one logger, so a test that reads the log reads it here.
 pub fn logged() -> Vec<String> {
     static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     struct Lines;
@@ -64,7 +65,7 @@ pub fn logged() -> Vec<String> {
             true
         }
         fn log(&self, r: &log::Record) {
-            crate::mutex::lock(&LINES).push(r.args().to_string());
+            crate::mutex::lock(&LINES).push(format!("{} {}", r.level(), r.args()));
         }
         fn flush(&self) {}
     }
