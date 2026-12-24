@@ -94,7 +94,7 @@ impl SearchTerms {
         if text.is_empty() || text.ends_with(char::is_whitespace) {
             return Shows::Keys;
         }
-        let word = &text[text.rfind(char::is_whitespace).map_or(0, |i| i + 1)..];
+        let word = text.rsplit(char::is_whitespace).next().unwrap_or(text);
         let Some((key, k)) = (self.keys.iter().enumerate()).find(|(_, k)| {
             (word.get(..k.key.len())).is_some_and(|w| w.eq_ignore_ascii_case(&k.key))
         }) else {
