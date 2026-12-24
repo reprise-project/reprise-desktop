@@ -797,7 +797,7 @@ mod tests {
         );
         assert_eq!(hint_of(LAST_DAY), "");
         assert_eq!(b.schedule(), Ok(Schedule::MonthEnd { at: (9, 0) }));
-        assert_eq!(label(&b, SETTING), "Last day of every month at 9:00");
+        assert_eq!(label(&b, SETTING), "Last day of every month at 09:00");
         let task = b.task().unwrap();
         let e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task);
         assert_eq!(e.schedule(), Ok(task.schedule), "Edit opens on Last day");
@@ -807,25 +807,25 @@ mod tests {
     fn each_run_row_shows_its_schedule_and_greys_the_rest() {
         let mut b = filled();
         let day = |d| model::day_name(d).unwrap();
-        assert_eq!(label(&b, SETTING), "Every day at 9:00", "Daily at first");
+        assert_eq!(label(&b, SETTING), "Every day at 09:00", "Daily at first");
         assert!(!enabled(&b, DAY) && !enabled(&b, DATE) && enabled(&b, TIME));
         pick(&mut b, Kind::Weekdays);
         assert!(!enabled(&b, DAY) && !enabled(&b, DATE) && enabled(&b, TIME));
-        assert_eq!(label(&b, SETTING), "Weekdays at 9:00");
+        assert_eq!(label(&b, SETTING), "Weekdays at 09:00");
         pick(&mut b, Kind::Weekly);
         assert!(enabled(&b, DAY));
         b.form.set_combo(DAY, 2);
         b.sync();
-        assert_eq!(label(&b, SETTING), format!("Every {} at 9:00", day("Wed")));
+        assert_eq!(label(&b, SETTING), format!("Every {} at 09:00", day("Wed")));
         pick(&mut b, Kind::Monthly);
-        assert_eq!(label(&b, SETTING), "Day 1 of every month at 9:00");
+        assert_eq!(label(&b, SETTING), "Day 1 of every month at 09:00");
         b.form.set_combo(DAY, 14);
         b.sync();
-        assert_eq!(label(&b, SETTING), "Day 15 of every month at 9:00");
+        assert_eq!(label(&b, SETTING), "Day 15 of every month at 09:00");
         pick(&mut b, Kind::Weekly);
         assert_eq!(
             label(&b, SETTING),
-            format!("Every {} at 9:00", day("Wed")),
+            format!("Every {} at 09:00", day("Wed")),
             "the weekday picked comes back"
         );
         assert!(enabled(&b, MISSED) && !b.task().unwrap().run_missed);

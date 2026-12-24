@@ -123,10 +123,10 @@ impl Task {
     }
 
     pub fn status(&self) -> String {
-        if !self.on() {
-            tr!("status-disabled")
-        } else if self.running() {
+        if self.running() {
             tr!("status-running")
+        } else if !self.on() {
+            tr!("status-disabled")
         } else if self.waiting() {
             tr!("status-waiting")
         } else if self.run_unread {
@@ -211,6 +211,8 @@ impl Task {
     pub fn result_text(&self) -> String {
         match self.result.as_str() {
             _ if self.run_unread => String::new(),
+            // A service that stays active has its result once its program ended.
+            _ if self.running() && self.exit_code == 0 => tr!("result-running"),
             _ if self.last.is_none() && self.exit_code == 0 => tr!("result-not-run"),
             _ if self.once_per_boot && !self.condition_met => tr!("result-skipped"),
             "success" => tr!("result-success"),
@@ -219,6 +221,9 @@ impl Task {
             }
             "signal" | "core-dump" => tr!("result-signal"),
             "timeout" => tr!("result-timeout"),
+            "oom-kill" => tr!("result-no-memory"),
+            "resources" => tr!("result-resources"),
+            "start-limit-hit" => tr!("result-too-often"),
             "exit-code" if self.exit_code == 0 => tr!("result-not-started"),
             "" => tr!("result-unknown"),
             other => other.to_string(),
@@ -317,17 +322,10 @@ fn clock(time: &str, is_12h: bool) -> Option<String> {
     if it.next()? != "00" || it.next().is_some() || !(0..24).contains(&h) {
         return None;
     }
-    Some(if is_12h {
-        let (h12, ampm) = match h {
-            0 => (12, "AM"),
-            1..=11 => (h, "AM"),
-            12 => (12, "PM"),
-            _ => (h - 12, "PM"),
-        };
-        format!("{h12}:{m:02} {ampm}")
-    } else {
-        format!("{h}:{m:02}")
-    })
+    // SAFETY: `libc::tm` is plain data; the clock's formats read only the hour and the minute.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    (tm.tm_hour, tm.tm_min) = (h, m);
+    Some(locale::clock_text(&tm, is_12h))
 }
 
 fn long_date(date: &str) -> Option<String> {
@@ -436,23 +434,33 @@ mod tests {
         assert_eq!(bare.name(), "backup");
     }
 
+    /// A space and the locale's word for the half of the day `h` is in; empty where it has none.
+    fn half(h: i32) -> String {
+        // SAFETY: `libc::tm` is plain data; `%p` reads only the hour.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        tm.tm_hour = h;
+        locale::strftime(&tm, c" %p").trim_end().into()
+    }
+
     #[test]
     fn common_calendar_shapes_read_as_words() {
-        assert_eq!(calendar("*-*-* 03:00:00", false), "Every day at 3:00");
-        assert_eq!(calendar("*-*-* 15:30:00", true), "Every day at 3:30 PM");
-        assert_eq!(calendar("*-*-* 00:00:00", true), "Every day at 12:00 AM");
+        let (am, pm) = (half(9), half(21));
+        let daily = |time: &str| calendar(&format!("*-*-* {time}"), true);
+        assert_eq!(calendar("*-*-* 03:00:00", false), "Every day at 03:00");
+        assert_eq!(daily("15:30:00"), format!("Every day at 3:30{pm}"));
+        assert_eq!(daily("00:00:00"), format!("Every day at 12:00{am}"));
         let day = |d| day_name(d).unwrap();
         assert_eq!(
             calendar("Mon *-*-* 00:00:00", false),
-            format!("Every {} at 0:00", day("Mon"))
+            format!("Every {} at 00:00", day("Mon"))
         );
         assert_eq!(
             calendar("Mon..Fri *-*-* 08:15:00", false),
-            "Weekdays at 8:15"
+            "Weekdays at 08:15"
         );
         assert_eq!(
             calendar("Mon..Thu *-*-* 08:15:00", false),
-            format!("Every {} to {} at 8:15", day("Mon"), day("Thu"))
+            format!("Every {} to {} at 08:15", day("Mon"), day("Thu"))
         );
         assert_eq!(
             calendar("Sat,Sun *-*-* 10:00:00", false),
@@ -460,11 +468,11 @@ mod tests {
         );
         assert_eq!(
             calendar("*-*-01 00:00:00", false),
-            "Day 1 of every month at 0:00"
+            "Day 1 of every month at 00:00"
         );
         assert_eq!(
             calendar("*-*~01 21:30:00", true),
-            "Last day of every month at 9:30 PM"
+            format!("Last day of every month at 9:30{pm}")
         );
         assert_eq!(calendar("*-*-* *:00:00", false), "Every hour");
         assert_eq!(calendar("*-*-* *:15:00", false), "Every hour at :15");
@@ -478,11 +486,11 @@ mod tests {
         let date = long_date(&localtime(mktime(2026, 11, 27, 12, 0, 0)));
         assert_eq!(
             calendar("2026-11-27 09:00:00", false),
-            format!("Once, {date} at 9:00")
+            format!("Once, {date} at 09:00")
         );
         assert_eq!(
             calendar("2026-11-27 21:30:00", true),
-            format!("Once, {date} at 9:30 PM")
+            format!("Once, {date} at 9:30{}", half(21))
         );
     }
 
@@ -564,7 +572,7 @@ mod tests {
         };
         assert_eq!(
             t.schedule(false),
-            "Every day at 3:00; 1 h after the timer starts"
+            "Every day at 03:00; 1 h after the timer starts"
         );
         assert_eq!(
             t.settings(),
@@ -626,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_follows_the_timer_then_the_service() {
+    fn the_status_follows_the_service_while_it_runs_then_the_timer() {
         assert_eq!(task().status(), "Ready");
         let off = Task {
             timer_state: "inactive".into(),
@@ -634,12 +642,14 @@ mod tests {
         };
         assert_eq!(off.status(), "Disabled");
         assert_eq!(off.next_text(false), "", "a stopped timer has no next run");
-        let running = Task {
-            service_state: "activating".into(),
-            ..task()
-        };
-        assert_eq!(running.status(), "Running");
-        assert!(!running.can_run());
+        for timer in [task(), off] {
+            let running = Task {
+                service_state: "activating".into(),
+                ..timer
+            };
+            assert_eq!(running.status(), "Running", "{}", running.timer_state);
+            assert!(!running.can_run());
+        }
         let failed = Task {
             service_state: "failed".into(),
             ..task()
@@ -712,6 +722,17 @@ mod tests {
             ..task()
         };
         assert_eq!(ran.result_text(), "Succeeded");
+        let running = Task {
+            service_state: "activating".into(),
+            ..ran.clone()
+        };
+        assert_eq!(running.result_text(), "Not finished yet");
+        let stays_active = Task {
+            service_state: "active".into(),
+            exit_code: libc::CLD_EXITED,
+            ..ran.clone()
+        };
+        assert_eq!(stays_active.result_text(), "Succeeded");
         let exited = Task {
             result: "exit-code".into(),
             exit_code: libc::CLD_EXITED,
@@ -725,10 +746,18 @@ mod tests {
             ..ran.clone()
         };
         assert_eq!(killed.result_text(), "Ended by a signal");
-        let cut_off = Task {
-            result: String::new(),
-            ..ran.clone()
-        };
-        assert_eq!(cut_off.result_text(), "No result was recorded");
+        for (result, said) in [
+            ("oom-kill", "Ran out of memory"),
+            ("resources", "Could not be started"),
+            ("start-limit-hit", "Started too often"),
+            ("watchdog", "watchdog"),
+            ("", "No result was recorded"),
+        ] {
+            let ended = Task {
+                result: result.into(),
+                ..ran.clone()
+            };
+            assert_eq!(ended.result_text(), said, "{result}");
+        }
     }
 }

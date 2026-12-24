@@ -164,7 +164,14 @@ fn the_tasks_fill_the_rows_and_the_status_line() {
     assert_eq!(
         w.app.list.view.rows.cells,
         [
-            ["Copy the photos", "Every day at 3:00", "", "Never", "Ready"].map(String::from),
+            [
+                "Copy the photos",
+                "Every day at 03:00",
+                "",
+                "Never",
+                "Ready"
+            ]
+            .map(String::from),
             ["cleanup", "Every 1 h", "", "Never", "Disabled"].map(String::from),
         ]
     );
