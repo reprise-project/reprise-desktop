@@ -66,6 +66,12 @@ pow-boot-entry-shared = { $title } ({ $id })
 ## After a crash
 pow-crash-notice = Reprise restarted after a crash; the log has the details
 
+# The notice when a login opens none of the last session's programs, and its button.
+pow-not-opened = Programs not opened
+pow-not-opened-unfinished = Your programs from last time were not opened, because the last start did not finish.
+pow-not-opened-late = Your programs from last time were not opened, because the list of programs took too long to load.
+pow-open-them = Open Them
+
 
 ## Desktop context menus
 desk-menu-new = Ne&w

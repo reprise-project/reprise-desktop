@@ -578,6 +578,8 @@ pub enum Own {
     Desktop,
     Screenshot,
     Recording,
+    /// The last session's programs were not opened.
+    Restore,
 }
 
 impl Own {
@@ -602,6 +604,8 @@ pub enum OwnAction {
     Run(Vec<OsString>),
     /// In its default program.
     Open(std::path::PathBuf),
+    /// The programs of the last session the restore left out open.
+    LastSession,
 }
 
 /// Up for the longest time a balloon stays.
@@ -823,6 +827,7 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
                 let how = reprisefs::program::Confirm::on_open(state.config.confirm_scripts);
                 state.open_document(&path, None, how, true)
             }
+            Some(OwnAction::LastSession) => crate::session::open_skipped(state),
             None => {}
         }
     } else {

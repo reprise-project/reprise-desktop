@@ -197,6 +197,32 @@ impl<T: Copy + Eq> PendingSnaps<T> {
         })
     }
 
+    /// The groups still short of a window of one of the apps `out` names, with the window in each
+    /// zone.
+    pub fn short(&self, out: impl Fn(&str) -> bool) -> Vec<(SavedSnap, Vec<Option<T>>)> {
+        let waits = |s: &&Slot<T>| s.window.is_none() && !s.gone && out(&s.app);
+        (self.groups.iter())
+            .filter(|g| g.slots.iter().any(|s| waits(&s)))
+            .map(|g| {
+                let slots = || g.slots.iter().filter(|s| !s.gone);
+                let saved = SavedSnap {
+                    monitor: g.monitor.clone(),
+                    desktop: g.desktop,
+                    columns: g.layout.columns,
+                    bands: g.layout.bands.clone(),
+                    members: (slots())
+                        .map(|s| SavedZone {
+                            zone: s.zone,
+                            app: s.app.clone(),
+                            mark: s.mark,
+                        })
+                        .collect(),
+                };
+                (saved, slots().map(|s| s.window).collect())
+            })
+            .collect()
+    }
+
     /// Its slot stays empty for good.
     pub fn forget(&mut self, w: T) {
         for s in self.groups.iter_mut().flat_map(|g| &mut g.slots) {
