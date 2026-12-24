@@ -769,7 +769,9 @@ fn a_merge_with_a_kind_mismatch_inside_changes_nothing() {
             yes(Seen::of(&dest.join("Reports"))).as_ref(),
         )
         .unwrap_err();
-        assert!(matches!(err, PutError::Occupied { folder: true }), "{op:?}");
+        assert!(err.is_occupied(), "{op:?}: {err}");
+        let (_, text) = op.whole_failure("Reports", &err);
+        assert!(text.contains("because of 'q1/deep' in it: "), "{text}");
         assert_eq!(
             fs::read_to_string(dest.join("Reports/same.txt")).unwrap(),
             "old"
@@ -789,10 +791,7 @@ fn a_merge_with_a_kind_mismatch_inside_changes_nothing() {
         yes(Seen::of(&dest.join("Reports"))).as_ref(),
     )
     .unwrap_err();
-    assert!(
-        matches!(err, PutError::Occupied { folder: true }),
-        "a link onto a folder"
-    );
+    assert!(err.is_occupied(), "a link onto a folder: {err}");
 }
 
 #[test]
@@ -819,24 +818,39 @@ fn a_merge_past_the_depth_limit_is_refused() {
     assert!(!dest.join("R/top.txt").exists());
 }
 
-/// Replacing would leave a link to itself and lose the file.
 #[test]
 fn a_merge_never_replaces_a_file_with_a_link_to_it() {
-    let t = tempfile::tempdir().unwrap();
-    let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
-    fs::create_dir_all(&src).unwrap();
-    fs::create_dir_all(dest.join("R")).unwrap();
-    fs::write(dest.join("R/x.txt"), "keep").unwrap();
-    fs::write(src.join("a.txt"), "a").unwrap();
-    std::os::unix::fs::symlink(dest.join("R/x.txt"), src.join("x.txt")).unwrap();
+    let links: [fn(&Path, &Path) -> io::Result<()>; 2] = [
+        |file, link| std::os::unix::fs::symlink(file, link),
+        |file, link| fs::hard_link(file, link),
+    ];
     let sc = |_: &str| None;
-    for op in [DropOp::Copy, DropOp::Move] {
-        let seen = Seen::of(&dest.join("R"));
-        let err =
-            put_in_with(&src, "R", false, &dest, op, &[], &sc, yes(seen).as_ref()).unwrap_err();
-        assert!(matches!(err, PutError::SameFile), "{op:?}");
-        assert_eq!(fs::read_to_string(dest.join("R/x.txt")).unwrap(), "keep");
+    for (op, link) in [DropOp::Copy, DropOp::Move]
+        .into_iter()
+        .flat_map(|op| links.map(|link| (op, link)))
+    {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src/R"), t.path().join("dest"));
+        fs::create_dir_all(src.join("q1")).unwrap();
+        fs::create_dir_all(dest.join("R/q1")).unwrap();
+        fs::write(dest.join("R/q1/x.txt"), "keep").unwrap();
+        fs::write(src.join("a.txt"), "a").unwrap();
+        link(&dest.join("R/q1/x.txt"), &src.join("q1/x.txt")).unwrap();
+        let put = |over: Option<Replacing>| {
+            put_in_with(&src, "R", false, &dest, op, &[], &sc, over.as_ref())
+        };
+
+        let err = put(yes_all(&src, &dest.join("R"))).unwrap_err();
+        let (_, text) = op.whole_failure("R", &err);
+        assert!(text.contains("'q1/x.txt' in it: The source and"), "{text}");
         assert!(!dest.join("R/a.txt").exists(), "nothing was merged");
+
+        put(yes(Seen::of(&dest.join("R")))).unwrap();
+        assert_eq!(fs::read_to_string(dest.join("R/a.txt")).unwrap(), "a");
+        for side in [&src, &dest.join("R")] {
+            let kept = fs::read_to_string(side.join("q1/x.txt")).unwrap();
+            assert_eq!(kept, "keep", "{op:?} {}", side.display());
+        }
     }
 }
 
@@ -941,10 +955,10 @@ fn a_move_to_another_drive_refuses_a_fifo_up_front() {
     fs::create_dir_all(src.join("only/here")).unwrap();
     fs::create_dir_all(&dest).unwrap();
     mkfifo(&src.join("only/here/pipe"));
-    let err =
-        preflight_merge(&src, Some(&dest), true, true, &AtomicBool::new(false), 0).unwrap_err();
+    let (go, top) = (AtomicBool::new(false), (&BTreeMap::new(), Path::new("")));
+    let err = preflight_merge(&src, Some(&dest), top, true, true, &go).unwrap_err();
     assert!(matches!(&err, PutError::Io(e) if e.kind() == io::ErrorKind::InvalidInput));
-    assert!(preflight_merge(&src, Some(&dest), true, false, &AtomicBool::new(false), 0).is_ok());
+    assert!(preflight_merge(&src, Some(&dest), top, true, false, &go).is_ok());
 }
 
 #[test]
@@ -2064,7 +2078,8 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
     fs::set_permissions(src.join("R/locked"), fs::Permissions::from_mode(0o555)).unwrap();
     let writable = can_write(&src.join("R/locked"));
     let go = AtomicBool::new(false);
-    let merge = preflight_merge(&src.join("R"), Some(&dest.join("R")), true, true, &go, 0);
+    let top = (&BTreeMap::new(), Path::new(""));
+    let merge = preflight_merge(&src.join("R"), Some(&dest.join("R")), top, true, true, &go);
     let file = refuse_stuck_original(&src.join("R/locked/a.txt"));
     fs::set_permissions(src.join("R/locked"), fs::Permissions::from_mode(0o755)).unwrap();
     if writable {

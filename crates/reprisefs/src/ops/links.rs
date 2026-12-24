@@ -349,8 +349,10 @@ mod tests {
     /// Puts `src` over what holds its name in `dir`, as a Yes on the prompt does.
     fn put_over(src: &Path, dir: &Path, op: DropOp) -> Result<OsString, PutError> {
         let name = src.file_name().unwrap();
+        let clashes = crate::ops::put::merge_clashes(src, &dir.join(name), op == DropOp::Move);
         let over = Replacing {
             seen: Seen::of(&dir.join(name)).unwrap(),
+            files: clashes.into_iter().collect(),
             ..Replacing::default()
         };
         let shown = name.to_string_lossy();
@@ -584,7 +586,10 @@ mod tests {
             fs::create_dir(a.join("deep")).unwrap();
             fs::write(a.join("deep/a"), "new").unwrap();
             let e = put_over(&b.join("a/deep"), b.parent().unwrap(), op).unwrap_err();
-            assert!(matches!(e, PutError::SameFile), "{e}");
+            assert_eq!(
+                e.to_string(),
+                "a: The source and destination are the same file."
+            );
             assert_eq!(fs::read_link(b.join("a")).unwrap(), a);
             assert!(a.join("deep/a").exists());
         }

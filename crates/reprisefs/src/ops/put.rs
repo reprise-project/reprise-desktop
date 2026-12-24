@@ -292,9 +292,8 @@ pub(crate) fn refused_there(
 pub enum PutError {
     /// The destination folder is `src` or lies under it.
     Subfolder,
-    /// A replacement that cannot go ahead: the folder being replaced
-    /// holds the source, or a merge would put a file onto a folder (or
-    /// a folder onto a file) somewhere in the tree. `folder`: a folder holds the name.
+    /// A replacement of a folder that holds the source, or of a folder by a file or the reverse.
+    /// `folder`: a folder holds the name.
     Occupied {
         folder: bool,
     },
@@ -306,6 +305,8 @@ pub enum PutError {
     /// The job made no headway for [`crate::deadline::ACTION_DEADLINE`]: a call on a drive that
     /// stopped answering.
     NotResponding,
+    /// [`PutError::Occupied`] or [`PutError::SameFile`] met at this path under the item.
+    Inside(PathBuf, Box<PutError>),
     Io(io::Error),
 }
 
@@ -324,6 +325,7 @@ impl std::fmt::Display for PutError {
             }
             PutError::SameFile => f.write_str("The source and destination are the same file."),
             PutError::NotResponding => f.write_str("The location is not responding."),
+            PutError::Inside(at, why) => write!(f, "{}: {why}", at.display()),
             PutError::Io(e) => f.write_str(&reprisekit::ioerr::why(e)),
         }
     }
@@ -345,19 +347,43 @@ impl From<io::Error> for PutError {
 }
 
 impl PutError {
-    /// [`super::copy::met_in_tree`] of an io error.
+    /// [`super::copy::met_in_tree`] for every kind.
     pub(crate) fn met_in_tree(&self) -> Option<(&Path, String)> {
         match self {
             PutError::Io(e) => super::copy::met_in_tree(e),
+            PutError::Inside(at, why) => Some((at, why.to_string())),
             _ => None,
         }
     }
 
-    /// [`in_tree`] of an io error; the other kinds name no entry.
+    /// [`in_tree`] for every kind.
     pub(crate) fn in_tree(self, under: &Path) -> Self {
         match self {
             PutError::Io(e) => PutError::Io(in_tree(under, e)),
+            e if under.as_os_str().is_empty() => e,
+            PutError::Inside(at, why) => PutError::Inside(under.join(at), why),
+            e @ (PutError::Occupied { .. } | PutError::SameFile) => {
+                PutError::Inside(under.to_path_buf(), Box::new(e))
+            }
             other => other,
+        }
+    }
+
+    /// Whether it is [`PutError::Occupied`], for the item itself or an entry in it.
+    pub(crate) fn is_occupied(&self) -> bool {
+        match self {
+            PutError::Inside(_, why) => why.is_occupied(),
+            e => matches!(e, PutError::Occupied { .. }),
+        }
+    }
+
+    pub(crate) fn into_io(self) -> io::Error {
+        match self {
+            PutError::Io(e) => e,
+            PutError::Inside(at, why) => {
+                in_tree(&at, of_entry(io::ErrorKind::Other, why.to_string()))
+            }
+            other => io::Error::other(other),
         }
     }
 }
@@ -1496,36 +1522,8 @@ fn is_itself(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> 
         || (dest.is_symlink() && links::lies_through(src, id_of(dest)))
 }
 
-/// Put `src` where `dest` already is, replacing it: the step behind a
-/// Yes on the replace prompt. A file or a link takes the place of
-/// the file or link at `dest` in one rename, so `dest` is never missing (but for a moment on a file
-/// system without swaps and hard links, [`Replace::binned`]):
-/// a copy is written beside it under a short hidden name first. A folder
-/// merges into the folder at `dest`, entry by entry; a moved folder is
-/// removed once it is empty, and one still holding an entry the merge
-/// kept is reported as [`Stayed::Part`].
-///
-/// Refused before anything changes:
-/// - `dest` is `src` itself, another link to the same file, one that link
-///   `src` goes through, or a link `src` was reached through, anywhere in
-///   the tree ([`PutError::SameFile`]).
-/// - `dest` holds `src`, or a merge would put a file onto a folder or a
-///   folder onto a file (or a link) anywhere in the tree
-///   ([`PutError::Occupied`]).
-/// - a folder under `src` that cannot be read, a merge deeper than
-///   [`MAX_DEPTH`], or a move to another drive of a tree holding a FIFO
-///   or a socket, which the move could not carry.
-/// - a move to another drive whose original could not be removed after
-///   the copy: its folder, or a folder under a merged one, is read-only.
-/// - a mount point as a move's source, or a moved folder holding one.
-///
-/// A file lands only over `expect` (device and inode), the file the
-/// prompt asked about; anything else there by then stays, and the file
-/// lands numbered beside it ([`swap_in`]). A merge puts a file over one
-/// inside only as `files` lists it ([`Replacing::files`]), and beside one as `beside` lists it.
-/// A merge that fails after part of it merged tells so ([`Unlanded::merged`]).
-/// `link` is what link `src` says once there. Returns how the put ended, what it left out, and
-/// what a merge landed elsewhere.
+/// Puts `src` over `dest`, as a Yes on the replace prompt asks. What cannot go ahead is refused
+/// before anything changes; a file lands only over the one asked about, else numbered beside it.
 fn replace_into(
     src: &Path,
     dest: &Path,
@@ -1558,7 +1556,8 @@ fn replace_into(
             if crossing {
                 refuse_stuck_original(src)?;
             }
-            preflight_merge(src, Some(dest), moving, crossing, stop, 0)?;
+            let top = (files, Path::new(""));
+            preflight_merge(src, Some(dest), top, moving, crossing, stop)?;
             let run = &mut Merging {
                 beside: over.beside.clone(),
                 skipped: Some(over.skipped.clone()),
@@ -1567,7 +1566,6 @@ fn replace_into(
             };
             let id = id_of(&from);
             let ids = (id, id_of(&to));
-            let top = (files, Path::new(""));
             let merged = merge_into((src, dest), ids, moving, top, stop, run);
             *did = std::mem::take(&mut run.over);
             did.merge = true;
@@ -1606,27 +1604,17 @@ fn merges(kind: std::fs::FileType, moving: bool) -> bool {
     moving || kind.is_dir() || kind.is_file() || kind.is_symlink()
 }
 
-/// Walk the merge of `src` into `dest` (None past where `dest` has
-/// nothing) without changing anything, refusing it whole when:
-/// - an entry meets one of the other kind (a file or a link onto a
-///   folder, a folder onto a file or a link): [`PutError::Occupied`].
-/// - an entry would replace itself: [`PutError::SameFile`].
-/// - a folder cannot be read, or the tree runs past [`MAX_DEPTH`].
-/// - `crossing` (a move to another drive, which copies) meets a FIFO or
-///   a socket, which the copy cannot carry, or a read-only folder, whose
-///   entries could not be removed after the copy.
-/// - `stop` is set, which ends the walk at the next entry.
-///
-/// An io error inside `src` names its entry by its path under `src` ([`in_tree`]).
+/// Refuses the merge of `src` into `dest` (None past where that has nothing) whole for what it
+/// would fail on. `files` and `rel` go by the path under the top.
 pub(super) fn preflight_merge(
     src: &Path,
     dest: Option<&Path>,
+    (files, rel): (&BTreeMap<PathBuf, Seen>, &Path),
     moving: bool,
     crossing: bool,
     stop: &AtomicBool,
-    depth: usize,
 ) -> Result<(), PutError> {
-    if depth >= MAX_DEPTH {
+    if rel.components().count() >= MAX_DEPTH {
         return Err(too_deep().into());
     }
     if crossing && !can_write(src) && holds_any(src) {
@@ -1651,22 +1639,25 @@ pub(super) fn preflight_merge(
             continue;
         }
         let there = dest.map(|d| d.join(entry.file_name()));
+        let under = rel.join(entry.file_name());
         let there_meta = there
             .as_deref()
             .and_then(|t| std::fs::symlink_metadata(t).ok());
         match (&there_meta, kind.is_dir()) {
             (Some(t), true) if t.is_dir() => {
-                preflight_merge(&from, there.as_deref(), moving, crossing, stop, depth + 1)
+                let inner = (files, under.as_path());
+                preflight_merge(&from, there.as_deref(), inner, moving, crossing, stop)
                     .map_err(named)?
             }
             (Some(t), false) if !t.is_dir() => {
-                if is_itself(&from, &meta, t) {
-                    return Err(PutError::SameFile);
+                if files.contains_key(&under) && is_itself(&from, &meta, t) {
+                    return Err(named(PutError::SameFile));
                 }
             }
-            (Some(t), _) => return Err(PutError::Occupied { folder: t.is_dir() }),
+            (Some(t), _) => return Err(named(PutError::Occupied { folder: t.is_dir() })),
             (None, true) => {
-                preflight_merge(&from, None, moving, crossing, stop, depth + 1).map_err(named)?
+                let inner = (files, under.as_path());
+                preflight_merge(&from, None, inner, moving, crossing, stop).map_err(named)?
             }
             (None, false) => {}
         }
@@ -2179,7 +2170,8 @@ pub(crate) fn merge_restoring(
         }
         refuse_stuck_original(src)?;
     }
-    preflight_merge(src, Some(dest), true, crossing, stop, 0)?;
+    let top = (&over.files, Path::new(""));
+    preflight_merge(src, Some(dest), top, true, crossing, stop)?;
     let mut run = Merging {
         bin: Some(bins.clone()),
         gone: over.gone.clone(),
@@ -2191,7 +2183,7 @@ pub(crate) fn merge_restoring(
     let merged = match drive {
         Some(drive) => beneath::merge((src, dest), drive, (files, bins), stop, &mut run)?,
         None => {
-            let (ids, top) = ((id_of(&bin), id_of(&to)), (files, Path::new("")));
+            let ids = (id_of(&bin), id_of(&to));
             merge_into((src, dest), ids, true, top, stop, &mut run)
         }
     };
@@ -2379,22 +2371,18 @@ fn stopped_part(
 /// would put a file onto a folder or the reverse, or an entry could not be removed from `from`
 /// after its copy ([`preflight_merge`]).
 pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Result<Unmerged> {
-    let as_io = |e: PutError| match e {
-        PutError::Io(e) => e,
-        other => io::Error::other(other),
-    };
     let ids = (
         id_of(&std::fs::symlink_metadata(from)?),
         id_of(&std::fs::symlink_metadata(into)?),
     );
     let crossing = super::mounts::crosses_mounts(from, into)?;
     if crossing {
-        refuse_stuck_original(from).map_err(as_io)?;
+        refuse_stuck_original(from).map_err(PutError::into_io)?;
     }
-    preflight_merge(from, Some(into), true, crossing, stop, 0).map_err(as_io)?;
+    let top = (&BTreeMap::new(), Path::new(""));
+    preflight_merge(from, Some(into), top, true, crossing, stop).map_err(PutError::into_io)?;
     let before = Unmerged::of(from, into, &LeftOut::default()).entries;
     let run = &mut Merging::default();
-    let top = (&BTreeMap::new(), Path::new(""));
     let merged = merge_into((from, into), ids, true, top, stop, run);
     #[cfg(test)]
     crate::testfs::dead::at("merged back", from);
@@ -2406,7 +2394,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
                 _ => return Ok(unmerged),
             }
         }
-        Err(e) => as_io(e),
+        Err(e) => e.into_io(),
     };
     // A cancel, also one after part went back, keeps the Undo to run again; another error after
     // part went back reports that part.

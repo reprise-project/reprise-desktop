@@ -1996,11 +1996,14 @@ impl Explorer {
                 PutEvent::Failed {
                     index,
                     error,
-                    merged: _,
+                    merged,
                     inside,
                 } => {
                     let (_, op, name, _) = &put.ops[index];
-                    let failure = op.failure(name, &error);
+                    let failure = match merged || inside {
+                        true => op.failure(name, &error),
+                        false => op.whole_failure(name, &error),
+                    };
                     let why = Reason::Put(*op, error.to_string());
                     let meter = &put.progress.meter;
                     if meter.cancelled() {

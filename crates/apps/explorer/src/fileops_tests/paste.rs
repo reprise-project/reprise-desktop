@@ -1872,6 +1872,28 @@ fn a_line_break_in_a_name_is_written_out_in_the_failure_at_a_jobs_end() {
 }
 
 #[test]
+fn a_folder_that_stays_out_whole_for_one_item_in_it_says_so() {
+    let one = "Cannot copy 'a.txt/q1/deep': ";
+    let whole =
+        "Cannot copy 'a.txt'. The whole folder has to be left out, because of 'q1/deep' in it: ";
+    for (merged, inside, starts) in [
+        (false, false, whole),
+        (true, false, one),
+        (false, true, one),
+    ] {
+        let occupied = reprisefs::ops::PutError::Occupied { folder: true };
+        let failed = PutEvent::Failed {
+            index: 0,
+            error: reprisefs::ops::PutError::Inside("q1/deep".into(), Box::new(occupied)),
+            merged,
+            inside,
+        };
+        let (_, text) = put_ending_with(vec![failed, PutEvent::Finished]).expect("an error box");
+        assert!(text.starts_with(starts), "{merged} {inside}: {text}");
+    }
+}
+
+#[test]
 fn a_put_that_left_an_unfinished_copy_on_a_lost_drive_names_it() {
     let ended = put_ending_with(vec![
         PutEvent::Unfinished {
