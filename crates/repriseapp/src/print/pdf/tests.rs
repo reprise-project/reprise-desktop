@@ -484,6 +484,18 @@ fn a_glyph_standing_for_other_text_than_its_first_reads_through_actual_text() {
 }
 
 #[test]
+fn a_further_glyph_of_a_letter_adds_no_text_where_it_later_stands_for_a_character() {
+    let mut run = noto_run("abb");
+    run.glyphs[1].text = String::new();
+    let pdf = write(&[text_page(vec![run])]);
+    let doc = read::Pdf::parse(&pdf);
+    let page = doc.pages()[0];
+    let content = doc.content(page);
+    assert_eq!(content.matches("/ActualText <FEFF>").count(), 1);
+    assert_eq!(doc.runs(page), vec!["ab"]);
+}
+
+#[test]
 fn a_to_unicode_map_of_more_than_a_hundred_glyphs_reads_back_whole() {
     let text: String = ('!'..='~').chain('\u{c0}'..='\u{17f}').collect();
     assert!(text.chars().count() > 200);

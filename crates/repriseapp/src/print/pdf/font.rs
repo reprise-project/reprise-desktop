@@ -165,7 +165,7 @@ impl Font {
     }
 
     /// Glyph `gid` as a page sets it to read as `text`: the first text a glyph stands for is its
-    /// ToUnicode entry.
+    /// ToUnicode entry. An empty `text`, a further glyph of one letter, never reads by that entry.
     pub fn cid(&mut self, gid: u16, text: &str) -> Code {
         let (part, hex, number) = match &self.kind {
             Kind::Subset { glyphs, .. } => {
@@ -186,7 +186,7 @@ impl Font {
             part,
             hex,
             width: *width,
-            read: read == text,
+            read: !text.is_empty() && *read == text,
         }
     }
 
