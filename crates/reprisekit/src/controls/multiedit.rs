@@ -17,7 +17,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 pub use wrap::{Row, breaks, take_wrapped};
 
+mod shown;
 mod wrap;
+pub use shown::{Shown, shown};
 
 /// A place in the text: line index and byte offset on that line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -609,6 +611,22 @@ impl MultiEdit {
         whole.then(|| self.line_steps(text, m, row.line)).flatten()
     }
 
+    /// The steps of a long `row` that `view` shows; `None` when all of the row draws.
+    fn part_in_view(
+        &self,
+        text: &TextRenderer,
+        m: &Metrics,
+        row: &Row,
+        view: View,
+        lay: &Layout,
+        s: i32,
+    ) -> Option<Part> {
+        let bounds = self.row_steps(text, m, row)?;
+        let margin = 4 * m.line_h * s;
+        let to = view.left + text_clip(lay.inner, s).width + margin;
+        Some(part_in(&bounds, view.left - margin, to))
+    }
+
     fn checkpoint(&mut self, kind: Edit) {
         self.undo.checkpoint(kind, self.caret, self.anchor);
     }
@@ -1133,7 +1151,7 @@ impl MultiEdit {
 
 /// A zero line pitch or tab width is read as 1. `font_px` is device px at the layout's scale; only
 /// the logical sizes (pitch, bars, padding) scale.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     pub font_px: u32,
     /// The text is measured, wrapped and drawn at the renderer's bold weight.
@@ -2013,10 +2031,22 @@ pub fn select_drag(
     }
 }
 
+/// Whether the ink of `line`, a row drawn at `place`, runs past the rows beside it into what `c`
+/// draws, as a pile of marks does. ASCII never does.
+fn tall_ink_reaches(c: &Canvas, rt: &TextRenderer, m: &Metrics, line: &str, place: Rect) -> bool {
+    if line.is_ascii() {
+        return false;
+    }
+    let shown = expand(line, m.tab_cols);
+    let (above, below) = rt.ink_past(place, &shown, m.bold, m.font_px, c.scale());
+    c.reaches_rows(place, above.max(below) / c.scale() + 1)
+}
+
 /// Draw the control: edge, box, lines from `view.top`, selection on `hilight` while focused or inert, the
 /// caret (a 1 px [`CaretBar`]) in the blink's shown half or, while a drag would `drop` text, the
 /// same bar at that point instead, and the scrollbars the layout calls for. A row selected from its
-/// start takes the inset column left of the text, so such rows share their left edge. On a
+/// start takes the inset column left of the text, so such rows share their left edge. Rows outside
+/// `c`'s clip are skipped, which is what a frame for [`Shown::changed`]'s rects draws with. On a
 /// blink-only frame the caret bar is the damage (an empty rect when it is scrolled out of view).
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
@@ -2073,18 +2103,23 @@ pub fn draw(
         let rt = edit.line_text(text, li);
         let line = &edit.lines[li][row.start..row.end];
         let y = inner.y + s + i as i32 * line_h;
+        // The caret's row always draws: that tells the host where the caret is.
+        let place = Rect::new(inner.x, y, inner.width, line_h);
+        if ri != caret_row && !c.reaches_rows(place, line_h) {
+            let part = edit.part_in_view(text, m, &row, view, lay, s);
+            let seen = part.map_or(line, |p| &line[p.bytes]);
+            if !tall_ink_reaches(c, rt, m, seen, place) {
+                continue;
+            }
+        }
         let composed = preedit
             .as_ref()
             .filter(|_| ri == caret_row)
             .map(|p| p.splice(line, edit.caret.col - row.start));
         let cut = composed
             .is_none()
-            .then(|| edit.row_steps(text, m, &row))
-            .flatten()
-            .map(|b| {
-                let margin = 4 * line_h;
-                part_in(&b, view.left - margin, view.left + clip.width + margin)
-            });
+            .then(|| edit.part_in_view(text, m, &row, view, lay, s))
+            .flatten();
         let line = composed.as_ref().map_or(line, |(t, ..)| t);
         // The text drawn starts `off` bytes into its line, `pen` px past x0.
         let (line, off, pen) = match &cut {
@@ -2103,33 +2138,16 @@ pub fn draw(
         // From the inset to the box's edge: fitted to its advances, a row's end glyphs would move
         // at scale 2.
         let line_r = Rect::new(x0 - s, y, r.width + s, line_h);
-        let row_from = Pos {
-            line: li,
-            col: row.start,
-        };
-        let row_to = Pos {
-            line: li,
-            col: row.end,
-        };
-        if a != b && a <= row_to && b >= row_from {
-            let local = |p: Pos| p.col.clamp(off, off + line.len()) - off;
-            let sa = if li == a.line {
-                expanded_col(line, local(a), m.tab_cols)
-            } else {
-                0
-            };
-            let sb = if li == b.line {
-                expanded_col(line, local(b), m.tab_cols)
-            } else {
-                shown.len()
-            };
+        if let Some((selected, breaks)) = shown::selected_in(&row, off, line.len(), (a, b)) {
+            let sa = expanded_col(line, selected.start, m.tab_cols);
+            let sb = expanded_col(line, selected.end, m.tab_cols);
             let (bold, px) = (m.bold, m.font_px);
             let mut boxes = rt.selection_boxes(&shown, sa..sb, bold, px);
             if boxes.is_empty() {
                 let x = rt.pen_at(&shown, sa, bold, px);
                 boxes.push((sa..sb, x, x));
             }
-            if row.last && li < b.line && off + line.len() == row.end {
+            if breaks {
                 // The line's break: a space's width on the side its last cluster ends.
                 let (end, pad) = (rt.pen_at(&shown, sb, bold, px), rt.measure(" ", bold, px));
                 if let Some(right) = boxes.iter_mut().find(|b| b.2 == end) {
@@ -2247,12 +2265,12 @@ pub fn draw(
         let nowhere = Rect::new(inner.x, inner.y, s, s);
         c.report_caret(caret_bar.and_then(|(_, reach)| reach).unwrap_or(nowhere));
     }
-    if let Some(sb) = lay.vscroll {
+    if let Some(sb) = lay.vscroll.filter(|&r| c.reaches(r)) {
         let (visible, total) = vextent(text, m, edit, lay);
         let lit = axis_lit(view.bars.lit(), Axis::Vertical);
         draw_scrollbar(c, p, sb, view.top, visible, total, lit);
     }
-    if let Some(hb) = lay.hscroll {
+    if let Some(hb) = lay.hscroll.filter(|&r| c.reaches(r)) {
         let (visible, total) = hextent(text, m, edit, lay, s);
         let lit = axis_lit(view.bars.lit(), Axis::Horizontal);
         draw_hscrollbar(c, p, hb, view.left.max(0) as usize, visible, total, lit);
@@ -2370,6 +2388,8 @@ pub fn access(
     id
 }
 
+#[cfg(test)]
+mod shown_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -91,7 +91,7 @@ impl Lit for shellview::ShellView {
 }
 
 /// `look` light and dark, at 100% and 200% text.
-fn themes(look: Interface, settings: &Settings) -> Vec<(String, Theme)> {
+pub(crate) fn themes(look: Interface, settings: &Settings) -> Vec<(String, Theme)> {
     let mut out = Vec::new();
     for dark in [false, true] {
         for pct in [100, 200] {
@@ -194,7 +194,7 @@ fn sweep_lists(look: Interface, settings: &Settings) {
     }
 }
 
-fn onyx() -> Settings {
+pub(crate) fn onyx() -> Settings {
     Settings {
         style: glass::Style::Onyx,
         ..Settings::default()
