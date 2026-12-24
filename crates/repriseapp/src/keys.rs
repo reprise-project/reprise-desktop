@@ -472,6 +472,40 @@ pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event>
     out
 }
 
+/// What `form` shows before its window takes `ev`, for [`name_fields`] after it; `None` when the
+/// answer to `ev` stays as it is.
+pub fn fields_before(form: &Form, ev: &Event, ctx: &Ctx) -> Option<form::Shown> {
+    let edits = match ev {
+        Event::Key(_) | Event::KeyUp(_) | Event::Pasted(_) | Event::PastedPrimary(_) => true,
+        Event::Pointer(PointerInput::Motion { .. }) => form.drag.is_some(),
+        Event::Pointer(p) => {
+            matches!(p, PointerInput::Press { .. } | PointerInput::Release { .. })
+        }
+        _ => false,
+    };
+    edits.then(|| form.shown(&ctx.text)).flatten()
+}
+
+/// Has `reply`, from a window that draws `form` and nothing else, name the fields that show
+/// otherwise since `was` in place of the whole window, or say that the form shows as it did.
+pub fn name_fields(reply: &mut Reply, form: &Form, was: Option<form::Shown>, ctx: &Ctx) {
+    let (Some(was), Some(now)) = (was, form.shown(&ctx.text)) else {
+        return;
+    };
+    if reply.redraw_all {
+        return;
+    }
+    if !reply.redraw {
+        reply.unchanged = now == was;
+        return;
+    }
+    let rects = now.changed(&was, &ctx.text).unwrap_or_default();
+    if !rects.is_empty() {
+        reply.redraw = false;
+        reply.changed.extend(rects);
+    }
+}
+
 fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     let px = form.units().px(ctx.base_px());
     let now = std::time::Instant::now();

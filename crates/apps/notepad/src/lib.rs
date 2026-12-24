@@ -35,7 +35,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
-use repriseapp::keys::{dialog_key, form_clipboard};
+use repriseapp::keys::{dialog_key, fields_before, form_clipboard, name_fields};
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
@@ -418,6 +418,14 @@ impl Notepad {
         }
     }
 
+    /// The form that is all `win` draws.
+    fn fields_form(&self, win: WinId) -> Option<&Form> {
+        match win {
+            GOTO => self.goto.as_ref(),
+            _ => self.find_form(win),
+        }
+    }
+
     /// The Open or Save As dialog behind `win`.
     fn file_dlg(&self, win: WinId) -> Option<&FileDlg> {
         match win {
@@ -547,6 +555,7 @@ impl App for Notepad {
                 | Event::Wake
         );
         let was = (win == MAIN && named).then(|| self.main_shown(ctx));
+        let fields = (self.fields_form(win)).and_then(|f| fields_before(f, &ev, ctx));
         // The save into a zip writes the text as it was: no window edits or saves meanwhile.
         if self.zip_save.running() && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev)
         {
@@ -659,6 +668,9 @@ impl App for Notepad {
         self.tell_unsaved();
         if let Some(was) = was {
             self.name_changed(&mut reply, &was, ctx);
+        }
+        if let Some(form) = self.fields_form(win) {
+            name_fields(&mut reply, form, fields, ctx);
         }
         reply
     }

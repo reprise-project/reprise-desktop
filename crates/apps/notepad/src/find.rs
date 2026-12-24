@@ -192,7 +192,7 @@ impl Notepad {
                 if let Some(f) = &mut self.find {
                     sync_actions(f);
                 }
-                Reply::redraw_all()
+                Reply::redraw()
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
@@ -275,7 +275,7 @@ impl Notepad {
                 if let Some(f) = &mut self.replace {
                     sync_actions(f);
                 }
-                Reply::redraw_all()
+                Reply::redraw()
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
