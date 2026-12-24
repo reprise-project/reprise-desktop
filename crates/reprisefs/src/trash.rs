@@ -829,17 +829,19 @@ impl Bins {
     }
 
     pub fn files_dirs(&self) -> Vec<PathBuf> {
-        self.roots()
-            .into_iter()
-            .filter_map(|r| {
-                let files = r.join("files");
-                let meta = match r == self.home {
-                    true => files.metadata(),
-                    false => files.symlink_metadata(),
-                };
-                meta.is_ok_and(|m| m.is_dir()).then_some(files)
-            })
+        (self.roots().iter())
+            .filter_map(|r| self.files_of(r))
             .collect()
+    }
+
+    /// The files folder of the trash at `root`; a link to one counts in the home trash alone.
+    pub(crate) fn files_of(&self, root: &Path) -> Option<PathBuf> {
+        let files = root.join("files");
+        let meta = match root == self.home {
+            true => files.metadata(),
+            false => files.symlink_metadata(),
+        };
+        meta.is_ok_and(|m| m.is_dir()).then_some(files)
     }
 
     /// What the trashes of [`Bins::roots`] hold now, for a question about erasing it. A drive that

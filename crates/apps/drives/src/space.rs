@@ -1,7 +1,8 @@
 //! The low disk space warning: the disks of `$HOME` and `/` are read every [`INTERVAL`] on a
 //! thread of their own and warn once when one falls below its [`limit`], again only after it
 //! has climbed a point of its size past the limit and fallen back; that climb also takes the
-//! warning down.
+//! warning down. The Recycle Bins are asked only for a warning, since a drive that hangs holds up
+//! each answer.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -23,7 +24,7 @@ pub struct Reading {
     pub mount: PathBuf,
     pub free: u64,
     pub total: u64,
-    /// The Recycle Bin holds something.
+    /// The Recycle Bin holds something; asked only of a disk that warns.
     pub bin: bool,
 }
 
@@ -38,14 +39,15 @@ pub fn limit(total: u64, percent: u8) -> Option<u64> {
 pub struct Warned(HashSet<u64>);
 
 #[derive(Debug, Default, PartialEq)]
-pub struct Round<'a> {
-    pub warn: Vec<&'a Reading>,
+pub struct Round {
+    pub warn: Vec<Reading>,
     /// The disks (by [`Reading::dev`]) whose warning no longer holds.
     pub over: Vec<u64>,
 }
 
 impl Warned {
-    pub fn feed<'a>(&mut self, readings: &'a [Reading], percent: u8) -> Round<'a> {
+    /// `bin` tells whether the Recycle Bin holds something.
+    fn feed(&mut self, readings: &[Reading], percent: u8, bin: impl FnOnce() -> bool) -> Round {
         let mut round = Round::default();
         if percent == 0 {
             round.over = self.0.drain().collect();
@@ -57,11 +59,15 @@ impl Warned {
             };
             if r.free < low {
                 if self.0.insert(r.dev) {
-                    round.warn.push(r);
+                    round.warn.push(r.clone());
                 }
             } else if r.free >= low + r.total / 100 && self.0.remove(&r.dev) {
                 round.over.push(r.dev);
             }
+        }
+        if !round.warn.is_empty() {
+            let bin = bin();
+            round.warn.iter_mut().for_each(|r| r.bin = bin);
         }
         round
     }
@@ -105,11 +111,8 @@ fn watched() -> Vec<PathBuf> {
 }
 
 fn bin_has_items() -> bool {
-    reprisefs::trash::Bins::system()
-        .map(|b| b.files_dirs())
-        .unwrap_or_default()
-        .iter()
-        .any(|f| !reprisefs::places::trash_empty(f))
+    use reprisefs::{binage::any_items, deadline::ACTION_DEADLINE, trash::Bins};
+    Bins::system().is_some_and(|b| any_items(&b, ACTION_DEADLINE))
 }
 
 /// Each of `paths`' file systems once, in order, named by the outermost of the mounts the paths are
@@ -132,9 +135,11 @@ fn disks(
     out
 }
 
-fn read() -> Vec<Reading> {
-    let bin = bin_has_items();
-    (disks(&watched(), reprisefs::ops::file_system_of).into_iter())
+/// A read-only file system is left out: a system image is always full, and nothing on it can be
+/// deleted.
+fn read(mut paths: Vec<PathBuf>, read_only: impl Fn(&Path) -> bool) -> Vec<Reading> {
+    paths.retain(|p| !read_only(p));
+    (disks(&paths, reprisefs::ops::file_system_of).into_iter())
         .filter_map(|(dev, mount, path)| {
             let (total, free) = reprisefs::places::statvfs_totals(path)?;
             Some(Reading {
@@ -142,16 +147,20 @@ fn read() -> Vec<Reading> {
                 mount,
                 free,
                 total,
-                bin,
+                bin: false,
             })
         })
         .collect()
 }
 
-pub fn watch(poster: repriseapp::Poster<Vec<Reading>>) {
+/// `[storage] low_space_percent` is read at each round, so a change applies to the next.
+pub fn watch(poster: repriseapp::Poster<Round>) {
     let run = move || {
+        let mut warned = Warned::default();
         loop {
-            poster.post(read());
+            let readings = read(watched(), |p| reprisefs::props::Mount::of(p).read_only);
+            let percent = repriseconf::current().low_space_percent;
+            poster.post(warned.feed(&readings, percent, bin_has_items));
             std::thread::sleep(INTERVAL);
         }
     };
@@ -192,9 +201,33 @@ mod tests {
     }
 
     #[test]
+    fn the_recycle_bins_are_asked_only_for_a_warning() {
+        let mut w = Warned::default();
+        let mut asked = 0;
+        let mut bins = |free| {
+            let round = w.feed(&[disk(1, free, 100 * GB)], 5, || {
+                asked += 1;
+                true
+            });
+            let warned: Vec<bool> = round.warn.iter().map(|r| r.bin).collect();
+            (warned, asked)
+        };
+        assert_eq!(bins(50 * GB), (vec![], 0));
+        assert_eq!(bins(4 * GB), (vec![true], 1));
+        assert_eq!(bins(3 * GB), (vec![], 1), "warned about already");
+    }
+
+    #[test]
+    fn a_read_only_file_system_is_not_read() {
+        let here = || vec![std::env::temp_dir()];
+        assert_eq!(read(here(), |_| false).len(), 1);
+        assert_eq!(read(here(), |_| true), []);
+    }
+
+    #[test]
     fn a_disk_warns_once_per_fall_and_again_after_it_climbs_a_point() {
         let mut w = Warned::default();
-        let at = |w: &mut Warned, free| w.feed(&[disk(1, free, 100 * GB)], 5).warn.len();
+        let at = |w: &mut Warned, free| w.feed(&[disk(1, free, 100 * GB)], 5, || false).warn.len();
         assert_eq!(at(&mut w, 6 * GB), 0);
         assert_eq!(at(&mut w, 4 * GB), 1, "it fell below 5 %");
         assert_eq!(at(&mut w, 3 * GB), 0, "still low: once");
@@ -211,7 +244,7 @@ mod tests {
     #[test]
     fn a_warning_is_over_once_its_disk_climbs_a_point() {
         let mut w = Warned::default();
-        let over = |w: &mut Warned, free| w.feed(&[disk(1, free, 100 * GB)], 5).over;
+        let over = |w: &mut Warned, free| w.feed(&[disk(1, free, 100 * GB)], 5, || false).over;
         assert!(over(&mut w, 7 * GB).is_empty(), "nothing was warned about");
         assert!(over(&mut w, 4 * GB).is_empty());
         assert!(over(&mut w, 5 * GB + GB / 2).is_empty());
@@ -223,11 +256,15 @@ mod tests {
     fn each_disk_warns_for_itself_and_0_forgets_them() {
         let mut w = Warned::default();
         let both = [disk(1, GB, 100 * GB), disk(2, GB, 100 * GB)];
-        assert_eq!(w.feed(&both, 5).warn.len(), 2);
-        let mut off = w.feed(&both, 0);
+        assert_eq!(w.feed(&both, 5, || false).warn.len(), 2);
+        let mut off = w.feed(&both, 0, || false);
         off.over.sort();
         assert_eq!((off.warn.len(), off.over), (0, vec![1, 2]));
-        assert_eq!(w.feed(&both, 5).warn.len(), 2, "turned back on, both warn");
+        assert_eq!(
+            w.feed(&both, 5, || false).warn.len(),
+            2,
+            "turned back on, both warn"
+        );
     }
 
     #[test]

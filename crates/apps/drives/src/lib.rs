@@ -159,8 +159,7 @@ struct DrivesApp {
     /// cleartext volume when it unlocks.
     open_after: HashSet<String>,
     next_tag: u32,
-    space: Option<Receiver<Vec<space::Reading>>>,
-    warned: space::Warned,
+    space: Option<Receiver<space::Round>>,
     /// Low disk space balloons by tag, kept for the history's buttons.
     space_asks: HashMap<u32, space::Reading>,
     bolt: Option<(
@@ -320,24 +319,20 @@ impl DrivesApp {
         }
     }
 
-    /// `[storage] low_space_percent` is read at each round, so a change applies to the next.
-    fn space_read(&mut self, round: &[space::Reading]) {
-        let round = self
-            .warned
-            .feed(round, repriseconf::current().low_space_percent);
+    fn space_read(&mut self, round: space::Round) {
         end_offers(self.tray.as_ref(), &mut self.space_asks, |r| {
             round.over.contains(&r.dev)
         });
         for r in round.warn {
-            let (summary, body) = space::balloon(r);
+            let (summary, body) = space::balloon(&r);
             log::info!("{body}");
             let tag = self.tag();
-            self.space_asks.insert(tag, r.clone());
             if let Some(t) = &self.tray {
-                let buttons = space::buttons(r);
+                let buttons = space::buttons(&r);
                 let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
                 t.notify_resident(&summary, &body, tag, &buttons);
             }
+            self.space_asks.insert(tag, r);
         }
     }
 
@@ -841,7 +836,7 @@ impl DrivesApp {
             }
         }
         while let Some(round) = self.space.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.space_read(&round);
+            self.space_read(round);
         }
         while let Some(m) = self.bolt.as_ref().and_then(|(rx, _)| rx.try_recv().ok()) {
             match m {
@@ -1270,14 +1265,17 @@ mod tests {
     fn a_low_space_balloon_goes_once_its_disk_has_room_again() {
         use reprisetray::Seen;
         let (mut app, sent) = recorded();
-        let disk = |dev, free| space::Reading {
+        let disk = |dev| space::Reading {
             dev,
             mount: "/".into(),
-            free,
+            free: 0,
             total: 100 << 30,
             bin: false,
         };
-        app.space_read(&[disk(1, 0), disk(2, 0)]);
+        app.space_read(space::Round {
+            warn: vec![disk(1), disk(2)],
+            over: Vec::new(),
+        });
         assert_eq!(app.space_asks.len(), 2);
         let stays = |s: &Seen| matches!(s, Seen::Resident(_));
         let shown = sent.stream();
@@ -1287,7 +1285,10 @@ mod tests {
             .find(|(_, r)| r.dev == 1)
             .map(|(tag, _)| tag)
             .unwrap();
-        app.space_read(&[disk(1, 50 << 30), disk(2, 0)]);
+        app.space_read(space::Round {
+            warn: Vec::new(),
+            over: vec![1],
+        });
         assert_eq!(sent.stream(), [Seen::Withdrawn(first)]);
         let left: Vec<u64> = app.space_asks.values().map(|r| r.dev).collect();
         assert_eq!(left, [2]);

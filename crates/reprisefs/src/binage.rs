@@ -86,6 +86,17 @@ fn live_roots_with(
     out
 }
 
+/// Whether any Recycle Bin holds something, less those of a drive that does not answer `within`.
+pub fn any_items(bins: &Bins, within: Duration) -> bool {
+    let full = |b: &Bins, root: &Path| {
+        (b.files_of(root)).is_some_and(|files| !crate::places::trash_empty(&files))
+    };
+    let b = bins.clone();
+    let ask = move |top: &Path| b.drive_roots(top).iter().any(|r| full(&b, r));
+    full(bins, &bins.home)
+        || ask_drives(bins, |_| within, ask).any(|(_, full)| full.unwrap_or(false))
+}
+
 /// What `ask` answers for the top of each drive, each asked at once on a thread of its own. None
 /// for one that does not answer `within` its time from now (a dead mount).
 pub(crate) fn ask_drives<T: Send + 'static>(
@@ -399,6 +410,12 @@ mod tests {
         assert!(!a.exists() && !b.exists());
         assert!(c.exists(), "an unlisted file system's bin is left");
         assert!(d.exists());
+        let within = Duration::from_secs(60);
+        assert!(any_items(&bins, within), "on the stick alone");
+        fs::remove_file(&d).unwrap();
+        assert!(!any_items(&bins, within), "the unlisted one is not asked");
+        aged(&home, "e", 0);
+        assert!(any_items(&bins, within));
         bins.policy.older_than_days = 0;
         assert_eq!(purge(&bins, NOW + 86_400 * 100), 0);
     }
@@ -419,7 +436,7 @@ mod tests {
             if top.ends_with("DEAD") {
                 Duration::from_millis(200)
             } else {
-                Duration::from_secs(30)
+                Duration::from_secs(60)
             }
         };
         let roots = live_roots_with(&bins, within, move |top: &Path| {
