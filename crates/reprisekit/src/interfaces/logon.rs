@@ -432,6 +432,7 @@ mod tests {
             edit(EditKey::Home { select: false }),
             edit(EditKey::End { select: false }),
             edit(EditKey::Backspace { word: true }),
+            LogonKey::Text("f"),
             edit(EditKey::SelectAll),
             edit(EditKey::Backspace { word: false }),
         ];

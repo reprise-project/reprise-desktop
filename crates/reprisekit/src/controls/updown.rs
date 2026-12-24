@@ -169,7 +169,7 @@ impl UpDown {
                     let all = edit.text().len();
                     edit.set_selection(0, all);
                     edit.key(EditKey::Insert(typed[zeros..].to_string()));
-                    edit.place(caret, false);
+                    edit.set_selection(caret, caret);
                     return Some(self.follow());
                 }
             }
@@ -728,6 +728,13 @@ mod tests {
         before.place(0, false);
         assert!(before.digit('5'));
         assert_eq!((before.value(), before.shown().as_str()), (50, "50"));
+
+        let mut undone = UpDown::new(0, 0, 99);
+        undone.enter();
+        undone.place(1, false);
+        assert!(undone.digit('5') && undone.digit('3'));
+        undone.key(&EditKey::Undo);
+        assert_eq!(undone.shown(), "0", "the digits typed are one step");
     }
 
     #[test]

@@ -912,13 +912,8 @@ impl TextEdit {
     }
 
     pub fn set_selected(&mut self, text: impl Into<String>) {
-        let (secret, shown, read_only) = (self.secret, self.shown, self.read_only);
-        let cue = std::mem::take(&mut self.cue);
-        *self = TextEdit::new(text, true);
-        self.secret = secret;
-        self.shown = shown;
-        self.read_only = read_only;
-        self.cue = cue;
+        self.set_text(text);
+        self.select_all();
     }
 
     /// Zeroize the text and undo log in place and leave the field empty. The buffer is kept, so a secret field's reservation outlives a retry.
@@ -1019,7 +1014,7 @@ impl TextEdit {
                 } else if self.caret > 0 {
                     self.checkpoint(Edit::Deleting);
                     let from = if word {
-                        words::word_left(&self.text, self.caret)
+                        self.word_left()
                     } else {
                         words::prev_char(&self.text, self.caret)
                     };
@@ -1037,7 +1032,7 @@ impl TextEdit {
                 } else if self.caret < self.text.len() {
                     self.checkpoint(Edit::Deleting);
                     let to = if word {
-                        words::word_right(&self.text, self.caret)
+                        self.word_right()
                     } else {
                         words::next_cluster(&self.text, self.caret)
                     };
@@ -1048,7 +1043,7 @@ impl TextEdit {
             }
             EditKey::Left { select, word } => {
                 let to = if word {
-                    words::word_left(&self.text, self.caret)
+                    self.word_left()
                 } else if self.has_selection() && !select {
                     self.selection().start
                 } else {
@@ -1058,7 +1053,7 @@ impl TextEdit {
             }
             EditKey::Right { select, word } => {
                 let to = if word {
-                    words::word_right(&self.text, self.caret)
+                    self.word_right()
                 } else if self.has_selection() && !select {
                     self.selection().end
                 } else {
@@ -1124,8 +1119,26 @@ impl TextEdit {
         }
     }
 
+    // Behind bullets the whole text is one word: a stop would show where its words end.
+    fn word_left(&self) -> usize {
+        match self.is_masked() {
+            true => 0,
+            false => words::word_left(&self.text, self.caret),
+        }
+    }
+
+    fn word_right(&self) -> usize {
+        match self.is_masked() {
+            true => self.text.len(),
+            false => words::word_right(&self.text, self.caret),
+        }
+    }
+
     pub fn select_word_at(&mut self, index: usize) {
-        let span = words::word_span_at(&self.text, index);
+        let span = match self.is_masked() {
+            true => 0..self.text.len(),
+            false => words::word_span_at(&self.text, index),
+        };
         self.anchor = span.start;
         self.caret = span.end;
         self.undo.last = Edit::None;
@@ -1171,8 +1184,10 @@ impl TextEdit {
         &self.text[self.selection()]
     }
 
+    /// A press or a drag: what is typed next is an undo step of its own.
     pub fn place(&mut self, index: usize, extend: bool) -> bool {
         let (caret, anchor) = (self.caret, self.anchor);
+        self.undo.last = Edit::None;
         let index = words::cluster_floor(&self.text, index);
         self.move_to(index, extend);
         (self.caret, self.anchor) != (caret, anchor)
@@ -1217,6 +1232,7 @@ impl TextEdit {
         };
         let (caret, anchor) = (self.caret, self.anchor);
         (self.caret, self.anchor) = (at, at);
+        self.undo.last = Edit::None;
         let padded;
         let text = match (lead, trail) {
             (false, false) => text,
@@ -2080,6 +2096,9 @@ mod tests {
         assert!(t.paste("aéb", &[]));
         assert_eq!(t.text, "aéb", "four bytes");
         assert!(!t.key(EditKey::Insert("c".into())).changed());
+        t.set_selected("new");
+        assert!(t.paste("longer", &[]));
+        assert_eq!(t.text, "long", "a text put in from outside keeps the limit");
 
         let mut t = e("");
         t.set_limit(Limit::Utf16(3));
@@ -2242,6 +2261,64 @@ mod tests {
         t.key(EditKey::Undo);
         assert_eq!(t.text, "cal");
         assert!(!e("").key(EditKey::Undo).changed());
+    }
+
+    #[test]
+    fn a_press_or_a_drop_in_a_field_starts_an_undo_step_of_its_own() {
+        let type_one = |t: &mut TextEdit, s: &str| t.key(EditKey::Insert(s.into()));
+        for dropped in [false, true] {
+            let mut t = e("");
+            type_one(&mut t, "a");
+            type_one(&mut t, "b");
+            if dropped {
+                t.drop_text(0, &DropLine::Text("x".into()));
+            } else {
+                t.place(0, false);
+                type_one(&mut t, "x");
+            }
+            t.key(EditKey::Undo);
+            assert_eq!(t.text, "ab", "dropped: {dropped}");
+            t.key(EditKey::Undo);
+            assert_eq!(t.text, "", "dropped: {dropped}");
+        }
+
+        let mut t = e("abcd");
+        t.key(EditKey::Backspace { word: false });
+        t.place(1, false);
+        t.key(EditKey::Backspace { word: false });
+        t.key(EditKey::Undo);
+        assert_eq!(t.text, "abc");
+        t.key(EditKey::Undo);
+        assert_eq!(t.text, "abcd");
+    }
+
+    #[test]
+    fn a_secret_behind_bullets_is_one_word() {
+        for (shown, back, on, taken) in [(false, 0, 6, 0..6), (true, 5, 3, 0..3)] {
+            let fresh = |at| {
+                let mut t = TextEdit::secret();
+                t.set_shown(shown);
+                t.paste("ab cd!", &[]);
+                t.place(at, false);
+                t
+            };
+            let (select, word) = (false, true);
+            let mut t = fresh(6);
+            t.key(EditKey::Left { select, word });
+            assert_eq!(t.caret, back, "shown: {shown}");
+            let mut t = fresh(0);
+            t.key(EditKey::Right { select, word });
+            assert_eq!(t.caret, on, "shown: {shown}");
+            let mut t = fresh(6);
+            t.key(EditKey::Backspace { word });
+            assert_eq!(t.text, "ab cd!"[..back], "shown: {shown}");
+            let mut t = fresh(0);
+            t.key(EditKey::Delete { word });
+            assert_eq!(t.text, "ab cd!"[on..], "shown: {shown}");
+            t = fresh(0);
+            t.select_word_at(1);
+            assert_eq!(t.selection(), taken, "shown: {shown}");
+        }
     }
 
     #[test]
