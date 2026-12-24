@@ -1146,8 +1146,11 @@ fn the_wheel_scrolls_an_icon_list_a_column_a_notch() {
     assert_eq!(f.wheel(on, 2 * WHEEL_ROWS), Event::Redraw);
     assert_eq!(left(&f), (3, Some(0)), "ten columns, seven in view");
     assert_eq!(f.wheel(on, WHEEL_ROWS), Event::None, "at the last column");
-    assert_eq!(f.wheel(on, -WHEEL_ROWS), Event::Redraw);
-    assert_eq!(left(&f), (2, Some(0)));
+    assert_eq!(f.wheel(on, 1), Event::None);
+    for to in [3, 3, 2] {
+        assert_eq!(f.wheel(on, -1), Event::Redraw, "a part of a notch is taken");
+        assert_eq!(left(&f), (to, Some(0)));
+    }
     assert_eq!(f.wheel(None, -WHEEL_ROWS), Event::None, "off the list");
 }
 

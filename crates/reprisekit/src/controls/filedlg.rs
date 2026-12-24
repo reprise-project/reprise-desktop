@@ -27,7 +27,7 @@ use crate::controls::placesbar::{self, Place, PlacesBar};
 use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::shellview::{self, Mode, ShellView};
 use crate::controls::toolbar::{self, ToolBar};
-use crate::pointer::Nav;
+use crate::pointer::{Nav, RowCarry};
 use crate::raster::{Canvas, Rect};
 use crate::selection::Mods;
 use crate::text::{access_key, split_mnemonic};
@@ -521,6 +521,8 @@ pub struct FileDlg {
     /// The folder picked is one to save in ([`FileDlg::set_saves`]).
     saves: bool,
     places: PlacesBar,
+    /// The wheel's rows short of a notch, over the places and the two combos.
+    wheel: RowCarry,
     /// Each tile's folder, in the order `new` took the tiles: the tile the folder shown is lights.
     place_folders: Vec<Option<FolderId>>,
     /// The shown folder's entries that are pinned ([`FileDlg::set_pinned_entries`]).
@@ -782,6 +784,7 @@ impl FileDlg {
                 places,
                 ..PlacesBar::default()
             },
+            wheel: RowCarry::default(),
             place_folders: Vec::new(),
             pinned_entries: Vec::new(),
             folder: None,

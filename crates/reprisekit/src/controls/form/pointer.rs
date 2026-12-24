@@ -11,7 +11,7 @@ use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::timefield;
 use crate::controls::treeview;
 use crate::controls::updown;
-use crate::pointer::{Click, Interaction, Lit, Shape, WHEEL_ROWS};
+use crate::pointer::{Click, Interaction, Lit, Shape};
 use crate::text::TextRenderer;
 use crate::trackbar;
 
@@ -1092,7 +1092,9 @@ impl Form {
     }
 
     /// The wheel turned `rows` rows (down positive) over `hit`. An open combo's list scrolls
-    /// wherever the pointer is; an unfocused closed combo ignores the wheel.
+    /// wherever the pointer is; an unfocused closed combo ignores the wheel. A part of a notch
+    /// over a combo or icon list that can still go that way is taken ([`Event::Redraw`]), so the
+    /// page around the form does not scroll by it.
     pub fn wheel(&mut self, hit: Option<Hit>, rows: i32) -> Event {
         if self.wheel_completion(rows) {
             return Event::Redraw;
@@ -1117,7 +1119,10 @@ impl Form {
         let moved = match &mut self.items[i].control {
             Control::Combo(c) if !focused || c.edit.is_some() => false,
             Control::Combo(c) => {
-                let notches = rows.signum() * (rows.abs() / WHEEL_ROWS).max(1);
+                let notches = self.wheel.notches(rows);
+                if notches == 0 && c.can_step(rows > 0) {
+                    return Event::Redraw;
+                }
                 let mut changed = false;
                 for _ in 0..notches.abs() {
                     changed |= c.step(notches > 0);
@@ -1137,8 +1142,9 @@ impl Form {
                 tv.scroll(rows as i64, &lay)
             }
             Control::IconList(l) => {
-                let notches = rows.signum() * (rows.abs() / WHEEL_ROWS).max(1);
-                l.scroll(notches as i64, &icon_list_layout(l.flow, grows, rect, &cm))
+                let lay = icon_list_layout(l.flow, grows, rect, &cm);
+                let notches = i64::from(self.wheel.notches(rows));
+                l.scroll(notches, &lay) || (notches == 0 && l.can_scroll(rows > 0, &lay))
             }
             Control::Memo(memo) if memo.enabled => {
                 let mut view = memo.view.get();

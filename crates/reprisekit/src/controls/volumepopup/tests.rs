@@ -805,11 +805,15 @@ fn the_wheel_over_a_closed_device_combo_steps_master_and_keeps_the_device() {
 }
 
 #[test]
-fn a_turn_short_of_a_notch_still_steps_one_position() {
+fn the_rows_of_a_notch_one_by_one_step_one_position() {
     let mut vp = VolumePopup::new(&mix(&[]));
     let l = lay(&vp);
-    assert_eq!(vp.scroll(&l, 5, 5, 1), Event::Volume(Channel::Master, 9));
-    assert_eq!(vp.scroll(&l, 5, 5, -1), Event::Volume(Channel::Master, 10));
+    let mut turn = |rows| vp.scroll(&l, 5, 5, rows);
+    assert_eq!(turn(1), Event::None);
+    assert_eq!(turn(1), Event::None);
+    assert_eq!(turn(1), Event::Volume(Channel::Master, 9));
+    assert_eq!(turn(-2), Event::None);
+    assert_eq!(turn(-1), Event::Volume(Channel::Master, 10));
 }
 
 #[test]
@@ -834,7 +838,7 @@ fn the_wheel_does_nothing_to_a_greyed_master() {
     m.master.live = false;
     let mut vp = VolumePopup::new(&m);
     let l = lay(&vp);
-    assert_eq!(vp.scroll(&l, 5, 5, -1), Event::None);
+    assert_eq!(vp.scroll(&l, 5, 5, -WHEEL_ROWS), Event::None);
 }
 
 #[test]

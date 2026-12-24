@@ -416,7 +416,7 @@ fn list_steps_sideways_to_column_edges() {
     let steps: [fn(&mut ShellView, i32, &Layout) -> bool; 3] = [
         |sv, dir, lay| scroll(sv, dir * WHEEL_ROWS, lay),
         hstep,
-        scroll_across,
+        |sv, dir, lay| scroll_across(sv, dir * WHEEL_ROWS, lay),
     ];
     for (n, step) in steps.iter().enumerate() {
         sv.left = 0;
@@ -1321,7 +1321,11 @@ fn the_wheel_steps_list_mode_a_column_a_notch() {
     assert_eq!(sv.left, COL_W);
     assert!(scroll(&mut sv, 2 * WHEEL_ROWS, &lay));
     assert_eq!(sv.left, 3 * COL_W);
-    assert!(scroll(&mut sv, -1, &lay), "a part notch still steps");
+    assert!(!scroll(&mut sv, -1, &lay), "a part of a notch waits");
+    assert!(!scroll(&mut sv, 0, &lay), "0 rows keep it");
+    assert!(!scroll_across(&mut sv, -1, &lay), "sideways counts apart");
+    assert!(!scroll(&mut sv, -1, &lay));
+    assert!(scroll(&mut sv, -1, &lay));
     assert_eq!(sv.left, 2 * COL_W);
     assert_eq!(sv.top, 0, "nothing scrolls down");
 }

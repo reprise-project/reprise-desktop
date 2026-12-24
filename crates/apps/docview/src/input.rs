@@ -6,7 +6,7 @@ use repriseapp::{BTN_LEFT, KeyInput, Mods, PointerInput};
 use reprisekit::controls::imageview::{self, LINE};
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::statusbar;
-use reprisekit::pointer::{Nav, WHEEL_ROWS, nav_button};
+use reprisekit::pointer::{Nav, nav_button};
 use reprisekit::textedit::keysym;
 
 /// The menu row key `sym` stands for with `held` down. Home, End and F3 take any modifiers.
@@ -359,13 +359,13 @@ impl Viewer {
     /// notch at a time.
     fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
         if self.ctrl {
-            self.wheel_rows += rows;
-            if self.wheel_rows.abs() < WHEEL_ROWS || self.doc.is_none() {
+            let notches = self.wheel_rows.notches(rows);
+            if notches == 0 || self.doc.is_none() {
                 return Reply::none();
             }
-            let up = self.wheel_rows < 0;
-            self.wheel_rows = 0;
-            self.zoom_step(up, Some((x, y)), ctx);
+            for _ in 0..notches.abs() {
+                self.zoom_step(notches < 0, Some((x, y)), ctx);
+            }
             return Reply::redraw();
         }
         let moved = match self.side_wheel(x, y, rows, ctx) {

@@ -30,7 +30,7 @@
 
 use std::collections::BTreeMap;
 
-use super::columns::{self, Bar, Hover, Remap, Strip, StripEvent, notches};
+use super::columns::{self, Bar, Hover, Remap, Strip, StripEvent};
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{ScrollHit, ScrollParts, scrollbar_hit, scrollbar_parts};
 use crate::controls::combo::{self, Combo, ComboLit};
@@ -1614,7 +1614,10 @@ impl Mixer {
         if let Some(ev) = self.scroll_list(lay, x, y, rows) {
             return ev;
         }
-        let notches = notches(rows);
+        let notches = self.hover.wheel.notches(rows);
+        if notches == 0 {
+            return Event::None;
+        }
         let i = match hit(self, lay, x, y) {
             Hit::Balance(i, _)
             | Hit::Volume(i, _)

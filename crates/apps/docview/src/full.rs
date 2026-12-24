@@ -10,7 +10,7 @@ use crate::view::{POINT, max_ratio};
 use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
 use reprisekit::controls::imageview;
 use reprisekit::controls::pagecolumn::{self, Spread};
-use reprisekit::pointer::{Nav, WHEEL_ROWS, nav_button};
+use reprisekit::pointer::{Nav, RowCarry, nav_button};
 use reprisekit::textedit::keysym;
 
 /// What the window goes back to after full screen. It is drawn at the screen's size before it has
@@ -48,7 +48,7 @@ impl Viewer {
         self.focus = Focus::Pages;
         self.commands.blur();
         self.hide_tip();
-        self.wheel_rows = 0;
+        self.wheel_rows = RowCarry::default();
         self.selecting = None;
         self.side_release();
         self.pages.release();
@@ -156,9 +156,7 @@ impl Viewer {
                 None => Reply::none(),
             },
             PointerInput::Scroll { rows, .. } => {
-                self.wheel_rows += rows;
-                let by = self.wheel_rows / WHEEL_ROWS;
-                self.wheel_rows %= WHEEL_ROWS;
+                let by = self.wheel_rows.notches(rows);
                 self.turn_page(by as isize, ctx)
             }
             _ => Reply::none(),

@@ -762,6 +762,8 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
         d.wheel(R, on_type, WHEEL_ROWS),
         Event::FilterChanged(1)
     ));
+    assert!(matches!(d.wheel(R, on_type, -1), Event::None));
+    assert!(matches!(d.wheel(R, on_type, 1), Event::None));
     assert!(matches!(
         d.wheel(R, on_type, -2 * WHEEL_ROWS),
         Event::FilterChanged(0)

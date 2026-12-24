@@ -55,6 +55,23 @@ impl WheelCarry {
     }
 }
 
+/// Rows a control that steps by notches got short of a whole notch. A fine wheel and a touchpad
+/// send the [`WHEEL_ROWS`] rows of a notch one by one. A turn back drops them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RowCarry(i32);
+
+impl RowCarry {
+    /// Whole notches `rows` more rows make. 0 rows make none and keep the carry.
+    pub fn notches(&mut self, rows: i32) -> i32 {
+        if rows.signum() == -self.0.signum() {
+            self.0 = 0;
+        }
+        let total = self.0.saturating_add(rows);
+        self.0 = total % WHEEL_ROWS;
+        total / WHEEL_ROWS
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nav {
     Back,
@@ -617,6 +634,17 @@ mod tests {
         assert_eq!(sent, 1, "8 x 15/120 is one notch");
         let sent: i32 = (0..8).map(|_| rows.lines(15, 1.875)).sum();
         assert_eq!(sent, WHEEL_ROWS, "and three rows");
+    }
+
+    #[test]
+    fn three_single_rows_make_one_notch_and_a_turn_back_starts_afresh() {
+        let mut c = RowCarry::default();
+        let mut sent = |rows: &[i32]| rows.iter().map(|&r| c.notches(r)).collect::<Vec<_>>();
+        assert_eq!(sent(&[1, 1, 1]), [0, 0, 1]);
+        assert_eq!(sent(&[1, 1, -1, -1, -1]), [0, 0, 0, 0, -1]);
+        assert_eq!(sent(&[2, 0, 1]), [0, 0, 1], "0 rows keep the carry");
+        assert_eq!(sent(&[7, 2, -6]), [2, 1, -2]);
+        assert_eq!(sent(&[i32::MAX]), [i32::MAX / WHEEL_ROWS]);
     }
 
     #[test]
