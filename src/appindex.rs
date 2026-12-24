@@ -13,15 +13,20 @@ use smithay::reexports::calloop::{
 };
 use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SETTLE: Duration = Duration::from_millis(500);
+
+/// The shortest time between two rescans while changes keep coming, as in a long install.
+const GAP: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct AppIndexWatch {
     settle: Option<RegistrationToken>,
     watch: JobWatch,
     scanning: bool,
+    /// When the last scan began.
+    scanned: Option<Instant>,
     /// Asked for while a sync or scan was out.
     scan_again: bool,
     /// The scan at start gave up and no scan has landed since.
@@ -226,14 +231,16 @@ where
     });
 }
 
-/// Rescans after [`SETTLE`] without another change.
+/// Rescans after [`SETTLE`], or once [`GAP`] has passed since the last scan.
 pub(crate) fn arm(state: &mut State) {
-    if let Some(t) = state.apps_watch.settle.take() {
-        state.handle.remove(t);
+    if state.apps_watch.settle.is_some() {
+        return;
     }
+    let since = state.apps_watch.scanned.map(|t| t.elapsed());
+    let wait = reprisefs::folderwatch::settle_with(since, SETTLE, GAP);
     let token = state
         .handle
-        .insert_source(Timer::from_duration(SETTLE), |_, _, state| {
+        .insert_source(Timer::from_duration(wait), |_, _, state| {
             state.apps_watch.settle = None;
             rescan(state);
             TimeoutAction::Drop
@@ -251,6 +258,7 @@ fn rescan(state: &mut State) {
         return;
     }
     w.scanning = true;
+    w.scanned = Some(Instant::now());
     state.spawn_fs_job(|| {
         let (mut apps, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
         reprisefs::wine::add(&mut apps, reprisefs::wine::entry());

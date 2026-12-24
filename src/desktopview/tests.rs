@@ -6040,6 +6040,36 @@ fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does(
 }
 
 #[test]
+fn a_file_shows_while_others_keep_arriving() {
+    let (mut h, desk) = desktop_on(
+        crate::harness::Harness::new(),
+        "desktop-stream",
+        &["first.txt"],
+        BTreeMap::new(),
+        |_| {},
+    );
+    crate::fsjobs::setup(&mut h.state);
+    let shown = |s: &crate::compositor::State| {
+        s.desktop
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .any(|e| e.name == "early.txt")
+    };
+    std::fs::write(desk.join("early.txt"), "").unwrap();
+    let began = std::time::Instant::now();
+    while !shown(&h.state) {
+        assert!(
+            began.elapsed() < crate::harness::HANG / 2,
+            "held back by the later changes"
+        );
+        h.state.settle_rescan();
+        h.run_for(20);
+    }
+}
+
+#[test]
 fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path() {
     if !crate::harness::in_child_with_mounts(
         "desktopview::tests::a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path",
