@@ -13,7 +13,9 @@ use crate::{Explorer, Focus};
 use repriseapp::detailslist::typed_char;
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisekit::controls::addressbar;
+use reprisekit::controls::combo;
 use reprisekit::controls::commandbar;
+use reprisekit::controls::droplist::DropList;
 use reprisekit::controls::form;
 use reprisekit::controls::iconview::IconMove;
 use reprisekit::controls::menu::{MenuAction, MenuKey};
@@ -21,8 +23,15 @@ use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::shellview;
 use reprisekit::controls::taskpane;
 use reprisekit::controls::treeview;
+use reprisekit::raster::Rect;
 use reprisekit::selection::Mods;
 use reprisekit::textedit::keysym::{self, ALT_L, ALT_R, ISO_LEFT_TAB, SPACE};
+
+/// What `list`, open at `at`, draws on in the window; `None` while a host shows it on a popup.
+pub(crate) fn list_rect(list: &DropList, at: Rect, ctx: &Ctx) -> Option<Rect> {
+    let n = combo::list_shadow(&ctx.theme);
+    (!list.hosted).then(|| Rect::new(at.x, at.y, at.width + n, at.height + n))
+}
 
 impl Explorer {
     pub fn key_inner(&mut self, k: KeyInput, ctx: &mut Ctx) -> Reply {
@@ -130,8 +139,16 @@ impl Explorer {
                 return Reply::redraw();
             }
             if let Some(ek) = k.edit.clone() {
+                let was = self.address_rects(ctx);
                 let ev = self.address.key(ek);
-                return self.address_event(ev, ctx);
+                let typed = ev == addressbar::Event::Redraw;
+                let mut reply = self.address_event(ev, ctx);
+                if let (true, Some(mut rects)) = (typed, was) {
+                    rects.extend(self.address_rects(ctx).unwrap_or_default());
+                    reply.redraw = false;
+                    reply.changed = rects;
+                }
+                return reply;
             }
         }
 
@@ -161,7 +178,8 @@ impl Explorer {
             }
             if let Some(ek) = k.edit.clone() {
                 self.navrow.search.key(ek);
-                return Reply::redraw();
+                return (self.search_rect(ctx))
+                    .map_or_else(Reply::redraw, |r| Reply::changed(vec![r]));
             }
         }
 
@@ -563,6 +581,15 @@ impl Explorer {
             }
             addressbar::Event::None => Reply::none(),
         }
+    }
+
+    /// What typing in the Address field draws: the field and the completion's list under it
+    /// ([`list_rect`]); `None` without the bar.
+    fn address_rects(&self, ctx: &Ctx) -> Option<Vec<Rect>> {
+        let lay = self.address_layout(ctx)?;
+        let open = self.address.combo.complete.as_ref().zip(lay.complete);
+        let list = open.and_then(|(pc, l)| list_rect(&pc.list, l.list, ctx));
+        Some([lay.field].into_iter().chain(list).collect())
     }
 
     /// The address completion's folder read answered: the field and its list take it.

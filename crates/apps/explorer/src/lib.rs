@@ -4666,6 +4666,11 @@ impl Explorer {
             self.dragged.clear();
         }
         let blink = ev == Event::Blink;
+        let typed = matches!(ev, Event::Key(_));
+        let passing = matches!(
+            ev,
+            Event::Tick | Event::Pointer(PointerInput::Motion { .. })
+        );
         let mut reply = route(self, win, ev, ctx);
         reply = reply.and(self.sync_preview(ctx));
         self.sync_tree_watch(ctx);
@@ -4687,14 +4692,23 @@ impl Explorer {
         if win == MAIN && !blink {
             let (faded, fading) = self.nav_fade();
             let (stalled, waiting) = self.pane_stall(std::time::Instant::now());
-            reply.redraw |= faded || stalled;
+            reply.redraw |= stalled || faded && !passing;
+            if faded {
+                reply.changed.extend(self.layout(ctx).tree);
+            }
             reply.tick |= fading || waiting;
             let (narrowed, typing) = self.follow_search_text(std::time::Instant::now(), ctx);
             reply = reply.and(narrowed);
             reply.tick |= typing;
         }
         if win == MAIN {
-            reply.redraw |= self.follow_terms(ctx);
+            let list =
+                |ex: &Explorer| keys::list_rect(&ex.terms.list, ex.terms_layout(ctx)?.list, ctx);
+            let was = list(self);
+            if self.follow_terms(ctx) {
+                reply.redraw |= !typed;
+                reply.changed.extend(was.into_iter().chain(list(self)));
+            }
         }
         let reply = reply.and(self.open_held(ctx));
         let mut reply = self.raise_waiting(reply, ctx);
@@ -5023,6 +5037,7 @@ impl App for Lazy {
                 ex
             }
         };
+        let let_go = win == MAIN && matches!(ev, Event::KeyUp(_));
         let mut reply = opened.and(ex.event(win, ev, ctx));
         if ex.closing || reply.quit {
             shown::gone();
@@ -5036,7 +5051,12 @@ impl App for Lazy {
         if start.alone.is_some() && !ex.closing && ex.sheet_closed() {
             return reply.and(ex.close(ctx));
         }
-        reply.and(ex.closed_out(ctx))
+        let reply = reply.and(ex.closed_out(ctx));
+        Reply {
+            // What a key let go changes, the answers above say.
+            unchanged: let_go && !reply.draws(),
+            ..reply
+        }
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
