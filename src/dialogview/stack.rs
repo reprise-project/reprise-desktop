@@ -648,6 +648,9 @@ impl State {
                     if let (Gone::TornDown, Some(p)) = (gone, d.end_program_proc()) {
                         self.end_program_due(p);
                     }
+                    if d.asks_anyway() {
+                        crate::sessionend::held_box_gone(self);
+                    }
                 }
                 FormKind::Run | FormKind::Rename(_) | FormKind::Power(_) => {}
             },

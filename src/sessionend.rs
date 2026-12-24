@@ -284,6 +284,7 @@ fn check(
         }
     } else if state.powering.busy() {
         log::info!("session end: {goal:?} while a power action is under way; ignored");
+        held_box_gone(state);
         return;
     }
     let joins = state.ending.is_some();
@@ -472,7 +473,14 @@ fn start(
     if state.locked_for(origin) {
         log::info!("session end: locked, nobody to ask");
         keep_session(state);
-        go_on(state, goal, cmd, aim, updates, critical, password, critical);
+        let verb = cmd.as_deref().and_then(logind_verb).filter(|_| !critical);
+        let on = move |state: &mut State| {
+            go_on(state, goal, cmd, aim, updates, critical, password, critical);
+        };
+        match verb {
+            Some(verb) => unless_held(state, Act::of(goal), verb, Box::new(on)),
+            None => on(state),
+        }
         return;
     }
     let (tx, rx) = channel::channel::<Report>();
@@ -523,6 +531,35 @@ fn start(
             e.holders = Some(Vec::new());
         }
         feed(state, Event::NoReports);
+    }
+}
+
+/// An end with no box is refused before it tears anything down. The read counts as a power action,
+/// so what gives that up gives this up.
+fn unless_held(state: &mut State, act: Act, verb: Verb, go: OnLoop) {
+    let id = state.powering.begin();
+    let spawned = state.spawn_job(move || {
+        let read = zbus::block_on(async {
+            let mut outage = Outage::default();
+            let conn = connect(true, &mut outage).await?;
+            logind_holders(&conn, verb.inhibited_by(), &mut outage).await
+        });
+        Box::new(move |state: &mut State| go_unless(state, id, act, held_first(read), go))
+    });
+    if !spawned {
+        go_unless(state, id, act, Some(Refused::Internal), Box::new(|_| {}));
+    }
+}
+
+/// The answer to the read `id` of [`unless_held`].
+fn go_unless(state: &mut State, id: u64, act: Act, refused: Option<Refused>, go: OnLoop) {
+    if !state.powering.answer(id) {
+        log::info!("session end: {act:?} given up on before it began");
+        return;
+    }
+    match refused {
+        Some(why) => refuse(state, act, &why),
+        None => go(state),
     }
 }
 
@@ -1049,7 +1086,8 @@ fn worked_in(state: &mut State, of: impl Fn(&Returning) -> bool) {
         .chain(now.into_iter().flatten())
         .filter(|a| of(&a.back))
         .for_each(|a| a.used = true);
-    if state.ending.is_none() {
+    // Once an end went on, no key keeps a program that is closing open.
+    if state.ending.is_none() && !state.powering.went_on {
         crate::session::taken_over(state, of);
     }
 }
@@ -1069,6 +1107,13 @@ pub fn answer(state: &mut State, choice: Choice) {
         log::info!("session end: End Now right after a new row, ignored");
         return;
     }
+    if choice == Choice::EndNow
+        && let Some((act, why)) = state.ending.as_ref().and_then(known_refusal)
+    {
+        log::info!("session end: End Now over a hold it can't end: {why:?}");
+        tell(state, act, &why);
+        return;
+    }
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
@@ -1080,6 +1125,17 @@ pub fn answer(state: &mut State, choice: Choice) {
         Choice::Cancel => feed(state, Event::Cancel),
         Choice::Show(_) => {}
     }
+}
+
+/// End Now is refused before it ends a program for nothing. None for a custom command, which may
+/// not go through logind.
+fn known_refusal(e: &Ending) -> Option<(Act, Refused)> {
+    if !matches!(e.stage, Stage::Closing { .. }) || e.stage.critical() {
+        return None;
+    }
+    e.cmd.as_deref().and_then(logind_verb)?;
+    let held: Vec<Holder> = holds_now(e).filter(|h| h.shutdown_only).cloned().collect();
+    (!held.is_empty()).then(|| (Act::of(e.goal), Refused::Held(held)))
 }
 
 /// A cancelled end: nothing further is asked, the poll stops, the apps whose windows closed
@@ -1116,7 +1172,14 @@ fn cancel(state: &mut State) {
     }
     state.session.kept = !returning.is_empty();
     state.session.returning = returning;
-    if !state.session.kept {
+    state.powering.going.extend(going);
+    come_back(state);
+}
+
+/// Start the programs an end that did not happen closed again, once their processes are gone.
+fn come_back(state: &mut State) {
+    let going = std::mem::take(&mut state.powering.going);
+    if state.session.returning.is_empty() {
         return;
     }
     // A program started while its last process is still going would hand over to that one.
@@ -1132,13 +1195,18 @@ fn cancel(state: &mut State) {
     }
 }
 
-/// Go on with the end; `override_inhibitors` for a critical battery.
+/// Go on with the end; `override_inhibitors` for a critical battery. What it closed comes back if
+/// the computer stays on after all ([`resume`]).
 fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
     let Some(mut e) = state.ending.take() else {
         return;
     };
     keep_session(state);
     stop_poll(state, &mut e);
+    for a in std::mem::take(&mut e.parting.asked) {
+        state.session.returning.push(a.back);
+        state.powering.going.extend(a.process);
+    }
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
@@ -1170,7 +1238,9 @@ fn go_on(
     critical: bool,
 ) {
     crate::crash::ending();
-    state.session.returning.clear();
+    if critical || goal == Goal::LogOff {
+        nothing_returns(state);
+    }
     state.powering.went_on = true;
     state.powering.give_up_lingering();
     state.event_sound(repriseaudio::sounds::Event::Logout);
@@ -1319,6 +1389,7 @@ pub fn quit(state: &mut State) {
     crate::crash::ending();
     // The signal that ends the session reaches its programs too, and their windows close.
     keep_session(state);
+    nothing_returns(state);
     if state.powering.give_up_all() {
         log::info!("session end: quitting gives up the power action under way");
         withdraw_prompts(state, true);
@@ -1448,6 +1519,8 @@ pub struct Powering {
     untold: Option<(Act, Refused)>,
     /// A session end went on past its programs ([`go_on`]) and the desktop has not come back.
     pub(crate) went_on: bool,
+    /// The processes of the windows in `session.returning`, still going ([`come_back`]).
+    going: Vec<std::os::fd::OwnedFd>,
     /// The attempt [`late`] gave up on without knowing whether its trigger stands, as a Trigger or
     /// Cancel held the lock: its answer tells the user when the trigger stays.
     late_unsure: Option<u64>,
@@ -1846,7 +1919,7 @@ fn answered(
         // No box over the shutdown, and the session an earlier end saved stays saved.
         Some(Failed::Down) => {
             log::info!("session end: {act:?} stops: the computer is going down");
-            back(state);
+            back_empty(state);
         }
     }
 }
@@ -1861,12 +1934,12 @@ fn tell_when_back(state: &mut State, act: Act, why: Refused) {
     }
 }
 
-/// What is `set` for the next start would not change: the session comes back, and a box asks
-/// whether to go ahead with `again` anyway.
+/// Asks whether to go ahead with `again`. The programs the end closed come back once the box is
+/// gone ([`held_box_gone`]).
 fn hold_back(state: &mut State, set: &str, again: Again) {
     log::warn!("session end: {:?} held back: {set:?}", again.act);
     let act = again.act;
-    resume(state, act);
+    desktop_back(state, act);
     let lock = format!("{}\n\n{set}", tr!("pow-could-not", action = act.on("the")));
     crate::lockview::refused(state, lock);
     let text = format!(
@@ -1875,6 +1948,19 @@ fn hold_back(state: &mut State, set: &str, again: Again) {
     );
     let d = crate::dialog::Dialog::power_anyway(&act.title(), text, &act.anyway(), again);
     state.open_dialog(d);
+    let boxes = state.dialogs.views.iter().map(|v| &v.dialog);
+    // With no output no box opens, and none answers.
+    if !boxes.chain(&state.dialogs.held).any(|d| d.asks_anyway()) {
+        held_box_gone(state);
+    }
+}
+
+/// The box of [`hold_back`] went without its go ahead: what the end closed comes back, unless
+/// another end took it over.
+pub(crate) fn held_box_gone(state: &mut State) {
+    if state.ending.is_none() && !state.powering.went_on && !crate::crash::is_ending() {
+        come_back(state);
+    }
 }
 
 /// A trigger another program made that the user unticked would not cancel. Going ahead anyway
@@ -1987,13 +2073,27 @@ enum Refused {
     Stays(Option<Box<Refused>>),
 }
 
-/// The session goes on after a power action that did not happen.
+/// The session goes on after a power action that did not happen, with the programs it closed.
 fn resume(state: &mut State, act: Act) {
+    desktop_back(state, act);
+    if matches!(act, Act::TurnOff | Act::Restart) {
+        come_back(state);
+    }
+}
+
+/// [`resume`] but for the programs: while some are to come back, the kept session stands.
+fn desktop_back(state: &mut State, act: Act) {
     if matches!(act, Act::TurnOff | Act::Restart) {
         crate::crash::not_ending();
-        state.session.kept = false;
+        state.session.kept = !state.session.returning.is_empty();
     }
     back(state);
+}
+
+/// What the end closed stays closed.
+fn nothing_returns(state: &mut State) {
+    state.session.returning.clear();
+    state.powering.going.clear();
 }
 
 /// Bring the desktop back, with the refusal of an end that joined one gone on ([`turned_down`]).
@@ -2005,12 +2105,18 @@ fn back(state: &mut State) {
     }
 }
 
+/// Bring the desktop back without the programs, as the computer may still go down.
+fn back_empty(state: &mut State) {
+    nothing_returns(state);
+    back(state);
+}
+
 fn refuse(state: &mut State, act: Act, why: &Refused) {
     log::warn!("session end: {act:?} refused: {why:?}");
     match why {
         // The action may still go through, and the session stays saved as it ended.
-        Refused::Late => back(state),
-        Refused::Stays(Some(w)) if **w == Refused::Late => back(state),
+        Refused::Late => back_empty(state),
+        Refused::Stays(Some(w)) if **w == Refused::Late => back_empty(state),
         _ => resume(state, act),
     }
     tell(state, act, why);
@@ -5603,9 +5709,15 @@ mod tests {
         assert_eq!(closes(&mut h, &mut c), [1, 1]);
     }
 
-    #[test]
-    fn a_cancel_starts_the_programs_that_closed_again_and_no_other() {
+    /// [`two_programs`] with entries, asked by a Turn Off; the text editor has closed.
+    fn one_closed() -> (
+        crate::harness::Harness,
+        [crate::harness::TestClient; 2],
+        WindowId,
+    ) {
         let (mut h, mut c, [_, letter]) = two_programs();
+        h.state.config.effects.session_fade = true;
+        h.state.config.effects.session_fade_out_ms = 400;
         h.state.app_index = ["reprise.notepad", "org.gnome.TextEditor"]
             .map(|id| {
                 let entry = format!("[Desktop Entry]\nType=Application\nName={id}\nExec={id}\n");
@@ -5613,6 +5725,8 @@ mod tests {
                     .unwrap()
             })
             .into();
+        let e = h.state.ending.as_mut().unwrap();
+        (e.goal, e.cmd) = (Goal::TurnOff, Some("systemctl poweroff".into()));
         let mut second = h.connect_as(OTHER + 1);
         let bystander = h.map_titled(&mut second, "org.gnome.TextEditor", "Second", (400, 300));
         h.state.session.started = true;
@@ -5623,16 +5737,153 @@ mod tests {
         c[1].destroy(letter);
         h.roundtrip(&mut c[1]);
         crate::spawn::record();
+        (h, c, bystander.id)
+    }
+
+    #[test]
+    fn an_end_that_does_not_happen_starts_the_programs_that_closed_again_and_no_other() {
+        let held = Refused::Held(vec![holder("backup", "Backing up", true)]);
+        let ways = [
+            None,
+            Some(Failed::Dismissed),
+            Some(Failed::Refused(held)),
+            Some(Failed::Refused(Refused::Failed("no".into()))),
+            Some(Failed::Aimed("B".into())),
+        ];
+        for way in ways {
+            let (mut h, _c, bystander) = one_closed();
+            let asks = matches!(way, Some(Failed::Aimed(_)));
+            match way.clone() {
+                None => answer(&mut h.state, Choice::Cancel),
+                failed => {
+                    finish(&mut h.state, false, false);
+                    let id = h.state.powering.begin();
+                    answered(&mut h.state, id, again(Act::TurnOff), failed, None);
+                }
+            }
+            if asks {
+                assert!(h.state.session.kept, "the kept list waits for the box");
+                assert_eq!(crate::spawn::recorded().len(), 0, "while it asks");
+                crate::spawn::record();
+                h.state.apply_dialog(crate::dialog::Outcome::Close);
+            }
+            let started = crate::spawn::recorded();
+            assert_eq!(started.len(), 1, "{way:?}: {started:?}");
+            assert!(format!("{started:?}").contains("TextEditor"));
+            assert!(h.state.session.returning.is_empty() && !h.state.session.kept);
+            assert_eq!(h.state.session.apps.len(), 2, "{way:?}: the list stands");
+            assert!(
+                !h.state.session.restore_marked,
+                "a crash now still restores the session"
+            );
+            assert!(h.state.win(bystander).is_some());
+        }
+    }
+
+    #[test]
+    fn going_ahead_after_all_starts_nothing_until_its_own_cancel() {
+        let (mut h, _c, _) = one_closed();
+        finish(&mut h.state, false, false);
+        let id = h.state.powering.begin();
+        let failed = Some(Failed::Aimed("B".into()));
+        answered(&mut h.state, id, again(Act::TurnOff), failed, None);
+        let go = crate::dialog::Outcome::PowerAnyway(again(Act::TurnOff));
+        h.state.apply_dialog(go);
+        assert!(h.state.ending.is_some() && h.state.session.kept);
+        assert_eq!(crate::spawn::recorded().len(), 0);
+        crate::spawn::record();
         answer(&mut h.state, Choice::Cancel);
-        let started = crate::spawn::recorded();
-        assert_eq!(started.len(), 1, "{started:?}");
-        assert!(format!("{started:?}").contains("TextEditor"));
-        assert!(h.state.session.returning.is_empty() && !h.state.session.kept);
+        assert_eq!(crate::spawn::recorded().len(), 1);
+    }
+
+    #[test]
+    fn a_turn_off_that_may_still_happen_and_a_critical_one_start_nothing_again() {
+        for critical in [false, true] {
+            let (mut h, _c, _) = one_closed();
+            finish(&mut h.state, critical, critical);
+            let id = h.state.powering.begin();
+            match critical {
+                true => {
+                    let failed = Some(Failed::Refused(Refused::NotAllowed));
+                    answered(&mut h.state, id, again(Act::TurnOff), failed, None);
+                }
+                false => late(&mut h.state, id, Act::TurnOff, false),
+            }
+            assert_eq!(crate::spawn::recorded().len(), 0, "critical: {critical}");
+            assert!(h.state.session.returning.is_empty());
+            crate::crash::not_ending();
+        }
+    }
+
+    #[test]
+    fn a_program_started_while_the_end_goes_on_leaves_the_kept_list_alone() {
+        let (mut h, _c, _) = one_closed();
+        finish(&mut h.state, false, false);
+        let editor = h.state.app_index[1].clone();
+        h.state.launch_entry(&editor);
         assert!(
-            !h.state.session.restore_marked,
-            "a crash now still restores the session"
+            h.state.session.kept,
+            "the list is not taken from the empty desktop"
         );
-        assert!(h.state.win(bystander.id).is_some());
+        let id = h.state.powering.begin();
+        let failed = Some(Failed::Dismissed);
+        answered(&mut h.state, id, again(Act::TurnOff), failed, None);
+        assert_eq!(crate::spawn::recorded().len(), 1, "started by hand, once");
+        assert!(!h.state.session.kept);
+    }
+
+    #[test]
+    fn end_now_over_a_listed_logind_hold_is_refused_with_the_box_and_the_desktop_left_up() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        asking(&mut h, Goal::TurnOff);
+        let e = h.state.ending.as_mut().unwrap();
+        e.cmd = Some("systemctl poweroff".into());
+        e.stage = closing(machine::Mode::Prompted);
+        hear(&mut h.state, vec![holder("backup", "Backing up", true)]);
+        sync_prompt(&mut h.state);
+        age_end_now(&mut h);
+        ATTEMPTED.with_borrow_mut(Vec::clear);
+        let (sounds, open) = (h.state.event_sounds.clone(), dialogs(&h));
+        answer(&mut h.state, Choice::EndNow);
+        assert!(prompt_index(&h.state).is_some(), "Cancel stays in reach");
+        assert_eq!(dialogs(&h), open + 1);
+        let shown = h.state.dialogs.views.last().unwrap().dialog.text.clone();
+        assert!(shown.contains("backup: Backing up"), "{shown}");
+        assert!(!h.state.powering.went_on && !crate::crash::is_ending());
+        assert!(h.state.ended_clients.is_empty());
+        let logout = repriseaudio::sounds::Event::Logout;
+        assert_eq!(
+            sounds.contains(&logout),
+            h.state.event_sounds.contains(&logout)
+        );
+        assert_eq!(ATTEMPTED.with_borrow(Vec::len), 0);
+
+        let e = h.state.ending.as_mut().unwrap();
+        e.cmd = Some("false".into());
+        answer(&mut h.state, Choice::EndNow);
+        h.until("a command that may go over the hold", |_| {
+            !ATTEMPTED.with_borrow(Vec::is_empty)
+        });
+    }
+
+    #[test]
+    fn a_held_turn_off_from_the_lock_tears_nothing_down() {
+        let mut h = locked();
+        let held = Some(Refused::Held(vec![holder("backup", "Backing up", true)]));
+        h.state.session.kept = true;
+        let id = h.state.powering.begin();
+        let never: OnLoop = Box::new(|_| panic!("the turn off goes on"));
+        go_unless(&mut h.state, id, Act::TurnOff, held, never);
+        assert!(!h.state.powering.went_on && !h.state.powering.busy());
+        assert!(!h.state.session.kept, "the session saves go on");
+        assert!(h.state.lock.console.as_ref().unwrap().message().is_some());
+
+        let id = h.state.powering.begin();
+        quit(&mut h.state);
+        let never: OnLoop = Box::new(|_| panic!("the turn off outlives the session"));
+        go_unless(&mut h.state, id, Act::TurnOff, None, never);
+        crate::crash::not_ending();
     }
 
     /// A Log Off that asked the text editor `pid`, to be ended by its own window's close.

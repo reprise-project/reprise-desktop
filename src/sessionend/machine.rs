@@ -13,9 +13,9 @@
 //!   It goes to Closing once none of those programs has a window and nothing holds the end, or on
 //!   End Now, which ends the programs its box lists.
 //! - End Now ends only processes behind rows the box drew, and never overrides a logind block
-//!   inhibitor: one still held keeps the box listing it, and an End Now there goes on without the
-//!   override, so logind refuses and the refusal names the holder. Only a critical battery
-//!   overrides them.
+//!   inhibitor: one still held keeps the box listing it, and `sessionend` answers an End Now on the
+//!   closing's box with the refusal, which names the holder, and leaves the box up. Only a critical
+//!   battery overrides them.
 //! - A report that could not ask the portal leaves every program unchecked: nothing closes, and
 //!   the box shows at the deadline, unless a report that could ask comes first. A held report
 //!   shows it at once as before. End Now on an unchecked box ends no program and overrides no

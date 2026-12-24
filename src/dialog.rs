@@ -322,6 +322,11 @@ impl Dialog {
         }
     }
 
+    /// Whether this is [`Dialog::power_anyway`]'s box.
+    pub fn asks_anyway(&self) -> bool {
+        (self.answers().iter()).any(|a| matches!(a, Outcome::PowerAnyway(_)))
+    }
+
     /// The process End Program's End Now would end; None for any other dialog.
     pub fn end_program_proc(&self) -> Option<crate::hang::Proc> {
         self.answers().iter().find_map(|a| match a {
