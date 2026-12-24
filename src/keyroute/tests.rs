@@ -1511,7 +1511,7 @@ fn the_region_overlay_takes_every_press_after_the_lock_and_a_capture() {
 }
 
 #[test]
-fn escape_cancels_a_bar_drag_and_other_keys_pass() {
+fn escape_cancels_a_bar_drag_or_a_marquee_and_other_keys_pass() {
     let m = Modes {
         bar_drag: true,
         ..Modes::default()
@@ -1525,6 +1525,11 @@ fn escape_cancels_a_bar_drag_and_other_keys_pass() {
         ..Modes::default()
     };
     assert_ne!(r(&menu, &press(KEY_Escape, 0)), KeyRoute::BarDragCancel);
+    let marquee = Modes {
+        marquee: true,
+        ..Modes::default()
+    };
+    assert_eq!(r(&marquee, &press(KEY_Escape, 0)), KeyRoute::MarqueeCancel);
 }
 
 #[test]

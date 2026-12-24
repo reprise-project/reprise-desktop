@@ -586,13 +586,16 @@ impl State {
             .collect();
         let moved = remap(&old, &view.entries);
         let remap = |i: &usize| moved.get(*i).copied().flatten();
-        let focus = view.selection.focus.as_ref().and_then(remap);
-        view.selection = Selection {
-            set: view.selection.set.iter().filter_map(remap).collect(),
-            focus,
-            anchor: None,
-            placed: view.selection.placed && focus.is_some(),
+        let follow = |s: &Selection| {
+            let focus = s.focus.as_ref().and_then(remap);
+            Selection {
+                set: s.set.iter().filter_map(remap).collect(),
+                focus,
+                anchor: None,
+                placed: s.placed && focus.is_some(),
+            }
         };
+        view.selection = follow(&view.selection);
         view.hot = view.hot.as_ref().and_then(remap);
         // What was pressed goes on as the same icon, whatever landed before the release.
         view.click_open = view.click_open.as_ref().and_then(remap);
@@ -600,6 +603,7 @@ impl State {
             Some(Press::Icon(i)) => remap(&i).map(Press::Icon),
             Some(Press::Marquee(m)) => Some(Press::Marquee(Marquee {
                 base: m.base.iter().filter_map(remap).collect(),
+                before: follow(&m.before),
                 ..m
             })),
             None => None,

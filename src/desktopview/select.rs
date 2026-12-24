@@ -131,14 +131,17 @@ impl State {
             }
             None => {
                 empty_double = view.last_click.press(None, click);
+                // The focus stays, so the next arrow key goes on from it.
                 if !mods.ctrl {
-                    view.selection.clear();
+                    view.selection.set.clear();
+                    view.selection.anchor = None;
                 }
                 view.press = Some(Press::Marquee(Marquee {
                     origin: at,
                     base: view.selection.set.clone(),
                     ctrl: mods.ctrl,
                     band: None,
+                    before: before.clone(),
                 }));
             }
         }
@@ -283,6 +286,24 @@ impl State {
         if let Some(Press::Marquee(m)) = view.press.take()
             && m.band.is_some()
         {
+            self.draw_band(None);
+        }
+    }
+
+    /// Ends the box with the button still down and brings the selection of before the press back.
+    pub fn cancel_marquee(&mut self) {
+        self.interaction = crate::input::Interaction::Idle;
+        let Some(view) = self.desktop.as_mut() else {
+            return;
+        };
+        let Some(Press::Marquee(m)) = view.press.take() else {
+            return;
+        };
+        if view.selection != m.before {
+            view.selection = m.before;
+            self.relayout_desktop();
+        }
+        if m.band.is_some() {
             self.draw_band(None);
         }
     }

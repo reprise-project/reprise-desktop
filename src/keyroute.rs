@@ -58,6 +58,8 @@ pub struct Modes {
     /// An edge or width drag of the taskbar (`bardrag`), or a press or drag of a tray icon
     /// (`tray::drag`).
     pub bar_drag: bool,
+    /// A selection box is drawn over the desktop's icons.
+    pub marquee: bool,
     /// A window's frame is dragged with the button held.
     pub pointer_move: bool,
     /// The Alt+Tab panel or the 3D switcher.
@@ -164,6 +166,8 @@ pub enum KeyRoute {
     Interaction(u32),
     /// Escape drops a drag of the taskbar or a tray icon.
     BarDragCancel,
+    /// Escape drops the selection box and brings the old selection back.
+    MarqueeCancel,
     /// Escape puts a window dragged by the pointer back.
     MoveCancel,
     SwitcherCancel,
@@ -405,6 +409,9 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // An open menu takes the Escape first.
     if modes.bar_drag && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::BarDragCancel);
+    }
+    if modes.marquee && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
+        return plain(KeyRoute::MarqueeCancel);
     }
     if modes.pointer_move && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::MoveCancel);
