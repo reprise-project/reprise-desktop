@@ -284,7 +284,7 @@ impl State {
     }
 
     /// With no monitor in the layout or on its way there, put in the built-in panel, else every
-    /// monitor.
+    /// monitor, one the saved layout holds off too.
     fn light_a_monitor(&mut self) {
         let heads = crate::backend::heads(self);
         // A queued enable the layout in force holds off is dropped when its turn comes.
@@ -299,9 +299,12 @@ impl State {
             return;
         }
         log::info!("monitors: none shows the desktop, turning on one that was off");
+        // Nobody picked what comes on here.
+        self.saved_layouts.unsaved = false;
         crate::power::follow_lid(self);
         if !coming(self) {
             for h in &heads {
+                self.saved_layouts.asked_on(&h.output.name());
                 self.set_in_layout(&h.output, true);
             }
         }
@@ -1408,6 +1411,52 @@ mod tests {
         assert_eq!(h.state.scene.outputs(), [a]);
         let saved = h.state.saved_layout_of(&panel);
         assert!(saved.is_none(), "the stand-in is not saved as the layout");
+    }
+
+    #[test]
+    fn a_refused_panel_lights_the_monitor_its_saved_layout_holds_off() {
+        let mut h = crate::harness::Harness::new();
+        // Its mode 1, so that refusing mode 0 refuses the panel alone.
+        let a = driven(&mut h, "DP-1", "A");
+        with_hd(&a).change_current_state(Some(hd()), None, None, None);
+        a.set_preferred(hd());
+        let panel = driven(&mut h, "eDP-1", "P");
+        h.state.saved_layouts.set.clear();
+        h.state.monitors_changed();
+        show_only(&mut h, 1, &panel);
+        let b = driven(&mut h, "DP-2", "B");
+        h.state.monitors_changed();
+        show_only(&mut h, 1, &b);
+        h.state.test_enable = vec![(0, Enable::Queued)];
+        unplug_scan(&mut h, &b);
+        assert_eq!(queued(&h), ["eDP-1"], "only the panel, as saved");
+        assert!(h.state.saved_layout_of(&a).is_some_and(|m| !m.enabled));
+        h.state.test_enable = vec![(0, Enable::Refused)];
+        crate::backend::fake::retired(&mut h.state, &panel);
+        assert_eq!(h.state.scene.outputs(), [a]);
+    }
+
+    #[test]
+    fn a_stand_ins_enable_that_waited_saves_no_layout() {
+        let mut h = crate::harness::Harness::new();
+        let a = driven(&mut h, "DP-1", "A");
+        with_hd(&a).change_current_state(Some(hd()), None, None, None);
+        a.set_preferred(hd());
+        let b = driven(&mut h, "DP-2", "B");
+        let panel = driven(&mut h, "eDP-1", "P");
+        show_only(&mut h, 1, &b);
+        h.state.test_enable = vec![(0, Enable::Queued)];
+        unplug_scan(&mut h, &b);
+        h.state.save_layout();
+        assert!(h.state.saved_layouts.unsaved, "no monitor is on yet");
+        h.state.test_enable = vec![(0, Enable::Refused), (1, Enable::Queued)];
+        crate::backend::fake::retired(&mut h.state, &panel);
+        assert_eq!(queued(&h), ["DP-1"]);
+        h.state.test_enable = vec![(0, Enable::Refused)];
+        crate::backend::fake::retired(&mut h.state, &a);
+        assert_eq!(h.state.scene.outputs(), [a]);
+        crate::state::flush();
+        assert!(!saved_under_outputs(&h), "nobody picked it");
     }
 
     #[test]
