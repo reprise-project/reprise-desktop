@@ -544,6 +544,7 @@ impl App for Notepad {
                 | Event::Pasted(_)
                 | Event::PastedPrimary(_)
                 | Event::Tick
+                | Event::Wake
         );
         let was = (win == MAIN && named).then(|| self.main_shown(ctx));
         // The save into a zip writes the text as it was: no window edits or saves meanwhile.

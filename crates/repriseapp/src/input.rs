@@ -301,12 +301,14 @@ impl Host {
                 let Some(win) = t.entered else {
                     return;
                 };
-                let keys = t.done();
-                self.ctx.caret_on = true;
+                let (keys, composed) = t.done();
                 for key in keys {
                     self.typed(win, key);
                 }
-                self.mark_dirty(win);
+                if composed {
+                    self.ctx.caret_on = true;
+                    self.mark_dirty(win);
+                }
             }
             _ => {}
         }

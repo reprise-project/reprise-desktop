@@ -273,6 +273,9 @@ fn typing_and_selecting_draw_the_lines_they_change() {
                 let up = Event::KeyUp(k.clone());
                 let f = w.event(&mut np, ev, &mut ctx);
                 assert_eq!(w.event(&mut np, up, &mut ctx), Frame::None, "{what}");
+                // The timer that keeps a copy of unsaved text.
+                let woken = w.event(&mut np, Event::Wake, &mut ctx);
+                assert_eq!(woken, Frame::None, "{what}");
                 assert!(!matches!(f, Frame::None), "{what}");
                 area(&f, window);
             }

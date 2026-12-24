@@ -92,11 +92,40 @@ impl TextInput {
         self.client.delete_surrounding(before, after);
     }
 
-    pub fn done(&mut self) -> Vec<EditKey> {
-        self.client.done()
+    pub fn done(&mut self) -> (Vec<EditKey>, bool) {
+        done(&mut self.client)
     }
 
     pub fn destroy(self) {
         self.ti.destroy();
+    }
+}
+
+/// The keys the input method typed, and whether the text it composes shows otherwise.
+fn done(client: &mut ImeClient) -> (Vec<EditKey>, bool) {
+    let composed = client.preedit.clone();
+    let keys = client.done();
+    (keys, client.preedit != composed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_done_tells_composed_text_that_shows_otherwise_from_letters_alone() {
+        let mut c = ImeClient::default();
+        let insert = |s: &str| vec![EditKey::Insert(s.into())];
+        c.commit_string(Some("a".into()));
+        assert_eq!(done(&mut c), (insert("a"), false), "a letter as typed");
+        assert_eq!(done(&mut c), (vec![], false), "nothing");
+        c.preedit_string(Some("k".into()), 1, 1);
+        assert_eq!(done(&mut c), (vec![], true), "composing starts");
+        c.preedit_string(Some("k".into()), 1, 1);
+        assert_eq!(done(&mut c), (vec![], false), "the same text again");
+        c.preedit_string(Some("k".into()), 0, 0);
+        assert_eq!(done(&mut c), (vec![], true), "its caret moved");
+        c.commit_string(Some("\u{304b}".into()));
+        assert_eq!(done(&mut c), (insert("\u{304b}"), true), "it is committed");
     }
 }
