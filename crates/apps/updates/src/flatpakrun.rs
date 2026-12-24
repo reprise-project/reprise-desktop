@@ -43,6 +43,8 @@ pub enum Job<'a> {
 pub struct Ran {
     pub said: Follow,
     pub ended: Result<(), Stop>,
+    /// What it wrote to stderr; empty where the job was stopped.
+    pub stderr: String,
 }
 
 pub struct Watch<'a> {
@@ -80,8 +82,7 @@ fn action(rows: &[Row], bundle: bool) -> &'static str {
 }
 
 /// What failed beside a dismissed prompt is told.
-fn stop(stderr: &str, verdict: impl FnOnce() -> Verdict) -> Stop {
-    let mut why = flatpak::reasons(stderr);
+fn stop(mut why: Vec<String>, verdict: impl FnOnce() -> Verdict) -> Stop {
     let all = why.len();
     why.retain(|line| !reprisefs::flatpak::not_allowed(line));
     if why.len() < all && verdict() == Verdict::Refused {
@@ -90,6 +91,23 @@ fn stop(stderr: &str, verdict: impl FnOnce() -> Verdict) -> Stop {
     match why.is_empty() {
         true => Stop::Dismissed,
         false => Stop::Failed(why.join(" ")),
+    }
+}
+
+/// How a run that Flatpak ended well did for `undone`, the rows it left as they were: it only warns
+/// of one that the others can do without.
+pub fn passed_over(
+    undone: &[Row],
+    stderr: &str,
+    judge: impl Fn(&str) -> Verdict,
+) -> Result<(), Stop> {
+    let mut why = flatpak::warnings(stderr);
+    if why.is_empty() && undone.iter().any(|r| r.change == Change::Uninstall) {
+        why.push(tr!("flatpak-failed"));
+    }
+    match undone.is_empty() || why.is_empty() {
+        true => Ok(()),
+        false => Err(stop(why, || judge(action(undone, false)))),
     }
 }
 
@@ -102,21 +120,29 @@ fn run_command(
 ) -> Ran {
     let mut said = Follow::default();
     let bundle = cmd.get_args().any(|a| a == "--bundle");
-    let ended = drive(cmd, job, idle, watch, &mut said).and_then(|refused| match refused {
-        Some(stderr) => Err(stop(&stderr, || judge(action(&said.rows, bundle)))),
-        None => Ok(()),
-    });
-    Ran { said, ended }
+    let (ended, stderr) = match drive(cmd, job, idle, watch, &mut said) {
+        Ok((true, stderr)) => (Ok(()), stderr),
+        Ok((false, stderr)) => {
+            let refused = || judge(action(&said.rows, bundle));
+            (Err(stop(flatpak::reasons(&stderr), refused)), stderr)
+        }
+        Err(stopped) => (Err(stopped), String::new()),
+    };
+    Ran {
+        said,
+        ended,
+        stderr,
+    }
 }
 
-/// What it wrote to stderr when it failed.
+/// Whether it ended well and what it wrote to stderr.
 fn drive(
     mut cmd: Command,
     job: Job,
     idle: Duration,
     watch: Watch<'_>,
     said: &mut Follow,
-) -> Result<Option<String>, Stop> {
+) -> Result<(bool, String), Stop> {
     let failed = |e: std::io::Error| Stop::Failed(tr!("flatpak-start-failed", why = e.to_string()));
     // Flatpak lays its table out for 80 columns when it writes to a pipe.
     let (master, slave) = crate::pkgfile::open_pty(80).map_err(failed)?;
@@ -139,7 +165,7 @@ fn drive(
     let status = child.wait().map_err(|e| Stop::Failed(e.to_string()))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
     stopped?;
-    Ok((!status.success()).then_some(stderr))
+    Ok((status.success(), stderr))
 }
 
 /// Turn off the slave's echo and line editing, so only what flatpak writes is read back.
@@ -646,6 +672,7 @@ mod tests {
     fn what_polkit_forbids_outright_is_told() {
         let said = "error: Flatpak system operation Deploy not allowed for user";
         let told = Stop::Failed(reprisekit::kit_tr!("polkit-not-allowed"));
+        let stop = |stderr: &str, verdict: fn() -> Verdict| stop(flatpak::reasons(stderr), verdict);
         assert_eq!(stop(said, || Verdict::Refused), told);
         assert_eq!(stop(said, || Verdict::Prompts), Stop::Dismissed);
         assert_eq!(stop(said, || Verdict::Allowed), Stop::Dismissed);

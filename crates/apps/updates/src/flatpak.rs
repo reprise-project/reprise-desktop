@@ -1,6 +1,7 @@
 //! Flatpak's application and runtime updates, through the `flatpak` command, which does the pull,
 //! signature checks and polkit prompt itself.
 
+use reprisebus::polkit::Verdict;
 use reprisefs::software::Installation;
 use reprisekit::tr;
 use std::collections::{BTreeSet, HashMap};
@@ -97,17 +98,28 @@ fn complaint(stderr: &str) -> String {
     )
 }
 
-/// Why it failed, each reason once. An update goes on past a ref that fails and ends in an error
-/// that names none of them.
-pub(crate) fn reasons(stderr: &str) -> Vec<String> {
+/// What the lines that begin with `mark` say, each once.
+fn marked(stderr: &str, mark: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in stderr.lines() {
-        if let Some(why) = line.trim().strip_prefix("Error: ").map(sentence)
+        if let Some(why) = line.trim().strip_prefix(mark).map(sentence)
             && !out.contains(&why)
         {
             out.push(why);
         }
     }
+    out
+}
+
+/// Of operations that failed while the job went on and ended well.
+pub(crate) fn warnings(stderr: &str) -> Vec<String> {
+    marked(stderr, "Warning: ")
+}
+
+/// Why it failed. An update goes on past a ref that fails and ends in an error that names none of
+/// them.
+pub(crate) fn reasons(stderr: &str) -> Vec<String> {
+    let mut out = marked(stderr, "Error: ");
     if out.is_empty() {
         out.push(complaint(stderr));
     }
@@ -560,6 +572,9 @@ pub struct After<'r> {
     pub some: bool,
     /// The wide access that each app got beyond what it had and what was told.
     pub late: Vec<(&'r Row, BTreeSet<Access>)>,
+    /// What was to go and is there, and what was to come and is at the commit from before, as
+    /// another language of a runtime is too.
+    pub undone: Vec<Row>,
 }
 
 /// The commit `own` (`ID/ARCH/BRANCH`) is at in the answer of [`Reader::commits`].
@@ -671,9 +686,19 @@ impl<'a> Reader<'a> {
             got
         });
         let late = (rows.iter().zip(late)).map(|(row, got)| (row, got.unwrap_or_default()));
+        let undone = |row: &&Row| {
+            both.is_some_and(|(was, is)| {
+                let own = row.reference();
+                match (commit_of(is, &own), row.change) {
+                    (at, Change::Uninstall) => at.is_some(),
+                    (at, Change::Install | Change::Update) => at == commit_of(was, &own),
+                }
+            })
+        };
         After {
             some: well || both.is_none_or(|(was, is)| was != is),
             late: late.filter(|(_, got)| !got.is_empty()).collect(),
+            undone: rows.iter().filter(undone).cloned().collect(),
         }
     }
 }
@@ -805,9 +830,21 @@ pub fn install(
         [] => Ran {
             said: Follow::default(),
             ended: Ok(()),
+            stderr: String::new(),
         },
         refs => update(install, refs, step, &mut go),
     };
+    came_to(ran, before, &reader, plan, reprisefs::flatpak::verdict)
+}
+
+/// What the run of `plan` did to an installation that `before` tells of.
+fn came_to(
+    ran: Ran,
+    before: Option<Before>,
+    reader: &Reader,
+    plan: &[Op],
+    verdict: impl Fn(&str) -> Verdict,
+) -> Installed {
     let mut done = Installed {
         some: ran.ended.is_ok(),
         ended: ran.ended,
@@ -817,6 +854,9 @@ pub fn install(
         let told = |row: &Row| planned(plan, row);
         let after = reader.after(&ran.said.rows, &before, done.some, told);
         done.some = after.some;
+        if done.ended.is_ok() {
+            done.ended = flatpakrun::passed_over(&after.undone, &ran.stderr, verdict);
+        }
         done.late = (after.late.into_iter())
             .map(|(row, got)| (row.id.clone(), got))
             .collect();
@@ -1406,12 +1446,18 @@ mod tests {
         4.\t   \torg.telegram.desktop\tstable\tu\tflathub\t< 118.7\u{a0}MB\n\n\
         Proceed with these changes to the system installation? [Y/n]: n\n";
 
-    /// The same for an app whose maker replaced it.
+    /// What Flatpak 1.18.6 wrote for an app whose maker replaced it, less some of its progress. The
+    /// second is its stderr: the prompt to uninstall was dismissed.
     const REPLACED_OUT: &str = "Looking for updates…\n\n\
-        Info: app org.example.Old branch stable is end-of-life, in favor of org.example.New branch stable\n\
-        Replace? [Y/n]: \n\n \
-        1.\t   \torg.example.New\tstable\ti\tflathub\t< 4.0\u{a0}MB\n \
-        2.\t   \torg.example.Old\tstable\tr\n\n";
+        Info: app org.example.OldName branch stable is end-of-life, in favor of \
+        org.example.NewName branch stable\nReplace? [Y/n]: y\n\n\
+        org.example.NewName permissions:\n    file access [1]\n\n    [1] home\n\n\n \
+        1.\t   \torg.example.NewName\tstable\ti\td40\t< 305 bytes\n \
+        2.\t   \torg.example.OldName\tstable\tr\n\n\
+        Proceed with these changes to the system installation? [Y/n]: y\n\
+        Installing 1/2…\nInstalling 1/2… ████████████████████ 100%\nUninstalling 2/2…\n\
+        Changes complete.\n";
+    const REPLACED_ERR: &str = "Warning: Flatpak system operation Uninstall not allowed for user\n";
 
     fn said(out: &str) -> Follow {
         let mut follow = Follow::default();
@@ -1423,6 +1469,8 @@ mod tests {
 
     #[test]
     fn a_plan_names_the_app_that_takes_the_place_of_another() {
+        const OLD: &str = "org.example.OldName";
+        const NEW: &str = "org.example.NewName";
         let ops = parse_plan(&said(REPLACED_OUT), Install::System, &HashMap::new());
         let got: Vec<_> = (ops.iter())
             .map(|o| (o.id.as_str(), o.change, o.other.as_deref()))
@@ -1430,12 +1478,8 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("org.example.New", Change::Install, Some("org.example.Old")),
-                (
-                    "org.example.Old",
-                    Change::Uninstall,
-                    Some("org.example.New")
-                ),
+                (NEW, Change::Install, Some(OLD)),
+                (OLD, Change::Uninstall, Some(NEW)),
             ]
         );
     }
@@ -1601,6 +1645,67 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_ended_well_past_an_operation_flatpak_warned_of_is_done_in_part() {
+        let refused = || Verdict::Refused;
+        let dismissed = || Verdict::Prompts;
+        let no = Stop::Failed(reprisekit::kit_tr!("polkit-not-allowed"));
+        let (old, new) = (
+            "org.example.OldName/x86_64/stable\ta1\n",
+            "org.example.NewName/x86_64/stable\tb1\n",
+        );
+        let both = format!("{old}{new}");
+        let at = |runtime: &str| format!("org.gnome.Platform/x86_64/51\t{runtime}\n{TELEGRAM}\tb");
+        let deploy = REPLACED_ERR.replace("Uninstall", "Deploy");
+        let plain = || Stop::Failed(tr!("flatpak-failed"));
+        for (out, was, is, stderr, verdict, ended) in [
+            (
+                REPLACED_OUT,
+                old,
+                new,
+                "",
+                dismissed as fn() -> Verdict,
+                Ok(()),
+            ),
+            (
+                REPLACED_OUT,
+                old,
+                &both,
+                REPLACED_ERR,
+                dismissed,
+                Err(Stop::Dismissed),
+            ),
+            (REPLACED_OUT, old, &both, REPLACED_ERR, refused, Err(no)),
+            (REPLACED_OUT, old, &both, "", dismissed, Err(plain())),
+            (
+                PLAN_OUT,
+                &at("r1"),
+                &at("r1"),
+                &deploy,
+                dismissed,
+                Err(Stop::Dismissed),
+            ),
+            (PLAN_OUT, &at("r1"), &at("r1"), "", dismissed, Ok(())),
+        ] {
+            let reader = Reader::asking(Install::System, |args| match args {
+                ["list", "--all", ..] => Some(is.into()),
+                _ => Some(String::new()),
+            });
+            let said = said(out);
+            let before = Before {
+                had: vec![None; said.rows.len()],
+                commits: Some(was.into()),
+            };
+            let ran = Ran {
+                said,
+                ended: Ok(()),
+                stderr: stderr.into(),
+            };
+            let done = came_to(ran, Some(before), &reader, &[], |_| verdict());
+            assert_eq!((done.ended, done.some), (ended, true), "{is} {stderr}");
+        }
+    }
+
+    #[test]
     fn a_table_printed_again_counts_once() {
         assert_eq!(said(&PLAN_OUT.repeat(2)).rows, said(PLAN_OUT).rows);
         let gl = &said(PLAN_OUT).rows[2];
@@ -1669,7 +1774,13 @@ mod tests {
         let none = HashMap::new();
         let read = |out: &str, ended| {
             let said = said(out);
-            read_plan(Ran { said, ended }, Install::System, &none)
+            let stderr = String::new();
+            let ran = Ran {
+                said,
+                ended,
+                stderr,
+            };
+            read_plan(ran, Install::System, &none)
         };
         let declined = || Err(Stop::Declined);
         assert_eq!(read(PLAN_OUT, declined()).map(|o| o.len()), Ok(4));
