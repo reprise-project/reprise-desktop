@@ -78,6 +78,22 @@ impl Commands {
             _ => None,
         }
     }
+
+    /// What is left to run for a critical battery. A shutdown is `turn_off`'s, the compositor's,
+    /// which closes the programs first; the command runs only when that is refused.
+    pub fn critical(
+        &self,
+        action: &str,
+        turn_off: impl FnOnce() -> zbus::Result<()>,
+    ) -> Option<String> {
+        if action == "turnoff" {
+            match turn_off() {
+                Ok(()) => return None,
+                Err(e) => log::warn!("compositor did not take the shutdown: {e}"),
+            }
+        }
+        self.for_action(action)
+    }
 }
 
 /// A sleep logind reports it cannot do ("no", "na") becomes a shutdown, so
@@ -94,13 +110,22 @@ pub fn critical_action(action: &str, can: impl FnOnce(&str) -> Option<String>) -
     }
 }
 
-pub fn commands(text: &str) -> Commands {
+/// `Err` when `text` is not TOML, a file half written among them: what the person chose is not
+/// known then, and the defaults may hibernate the computer.
+pub fn read(text: &str) -> Result<(Settings, Commands), String> {
+    let doc = parse(text)?;
+    Ok((settings(&doc), commands(&doc)))
+}
+
+fn parse(text: &str) -> Result<DocumentMut, String> {
+    text.parse::<DocumentMut>()
+        .map_err(|e| e.message().to_string())
+}
+
+fn commands(doc: &DocumentMut) -> Commands {
     let mut c = Commands::default();
-    let Ok(doc) = text.parse::<DocumentMut>() else {
-        return c;
-    };
     let read = |name, into: &mut String| {
-        if let Some(v) = get(&doc, &k("power", name)).and_then(|i| i.as_str()) {
+        if let Some(v) = get(doc, &k("power", name)).and_then(|i| i.as_str()) {
             *into = v.to_string();
         }
     };
@@ -112,7 +137,7 @@ pub fn commands(text: &str) -> Commands {
 
 type Field = repriseconf::fields::Field<Settings>;
 
-/// The single place a key name appears, so `load` and `save` agree.
+/// The single place a key name appears, so `settings` and `save` agree.
 fn fields() -> Vec<Field> {
     vec![
         Field::Int(k("idle", "screen_off_after"), lens!(screen_off_after)),
@@ -136,13 +161,9 @@ fn fields() -> Vec<Field> {
     ]
 }
 
-pub fn load(text: &str) -> Settings {
+fn settings(doc: &DocumentMut) -> Settings {
     let mut s = Settings::default();
-    let Ok(doc) = text.parse::<DocumentMut>() else {
-        log::warn!("config.toml does not parse; showing defaults");
-        return s;
-    };
-    repriseconf::fields::load(&doc, &fields(), &mut s);
+    repriseconf::fields::load(doc, &fields(), &mut s);
     s
 }
 
@@ -150,11 +171,16 @@ pub fn load(text: &str) -> Settings {
 /// have changed it. `Err` when `text` does not parse, rather than replace a
 /// file the user is editing.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
-    let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
-    let (have, def) = (load(text), Settings::default());
+    let mut doc = parse(text)?;
+    let (have, def) = (settings(&doc), Settings::default());
     repriseconf::fields::save(&mut doc, &fields(), want, base, &have, &def)
         .map_err(|e| e.to_string())?;
     Ok(doc.to_string())
+}
+
+#[cfg(test)]
+pub(crate) fn load(text: &str) -> Settings {
+    read(text).unwrap().0
 }
 
 #[cfg(test)]
@@ -170,9 +196,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_critical_battery_runs_the_chosen_command_and_a_shutdown_only_past_the_compositor() {
+        let text = "[power]\nstandby = \"nap\"\nhibernate = \"rest\"\npoweroff = \"end\"\n";
+        let (_, c) = read(text).unwrap();
+        for (action, taken, asked, runs) in [
+            ("hibernate", true, false, Some("rest")),
+            ("standby", true, false, Some("nap")),
+            ("turnoff", true, true, None),
+            ("turnoff", false, true, Some("end")),
+            ("nothing", true, false, None),
+        ] {
+            let mut turned = false;
+            let turn_off = || {
+                turned = true;
+                match taken {
+                    true => Ok(()),
+                    false => Err(zbus::Error::Unsupported),
+                }
+            };
+            let got = c.critical(action, turn_off);
+            assert_eq!(got.as_deref(), runs, "{action}, taken: {taken}");
+            assert_eq!(turned, asked, "{action} asks the compositor");
+        }
+    }
+
+    #[test]
     fn load_gives_defaults_for_an_empty_file() {
         assert_eq!(load(""), Settings::default());
-        assert_eq!(load("not = = toml"), Settings::default());
     }
 
     #[test]
@@ -221,7 +271,7 @@ mod tests {
 
     #[test]
     fn commands_come_from_power_with_defaults() {
-        let c = commands("[power]\nhibernate = \"zzz\"\n");
+        let (_, c) = read("[power]\nhibernate = \"zzz\"\n").unwrap();
         assert_eq!(c.hibernate, "zzz");
         assert_eq!(c.standby, "systemctl suspend");
         assert_eq!(c.for_action("hibernate").as_deref(), Some("zzz"));

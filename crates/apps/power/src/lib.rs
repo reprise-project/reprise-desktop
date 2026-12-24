@@ -38,6 +38,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 use reprisekit::trayart::{Source, TrayArt};
+use reprisexdg::worker::{WAIT, Worker};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -70,7 +71,10 @@ struct PowerApp {
     setter: Option<profiles::Setter>,
     settings: Settings,
     commands: settings::Commands,
+    /// The file last read does not parse, which the log says once.
+    unparsed: bool,
     path: PathBuf,
+    reader: Reader,
     alarms: alarms::Alarms,
     saver: alarms::Saver,
     hold: Option<profiles::Hold>,
@@ -98,6 +102,15 @@ struct PowerApp {
     waker: Option<repriseapp::Waker>,
     /// Keep Awake's cookie while it holds.
     awake: Option<u32>,
+}
+
+/// Keeps the alarms running while config.toml lies on a mount that does not answer.
+struct Reader(Worker);
+
+impl Default for Reader {
+    fn default() -> Reader {
+        Reader(Worker::new("power-settings"))
+    }
 }
 
 /// `failed` is `Some(None)` when the password prompt was dismissed.
@@ -178,10 +191,8 @@ impl PowerApp {
         self.tray_state = Some(next);
     }
 
-    /// Returns the critical action as a command for `Reply::spawn`. A shutdown goes through the
-    /// compositor, which closes the programs first; the command runs only when it does not answer.
-    /// With `saving` the low balloon, or one of its own, waits for the power saver hold
-    /// ([`PowerApp::hold_answered`]).
+    /// Returns what is left to run of the critical action. With `saving` the low balloon, or one of
+    /// its own, waits for the power saver hold ([`PowerApp::hold_answered`]).
     fn check_alarms(&mut self, saving: bool) -> Option<String> {
         let low = self.settings.battery_low.max(0) as u32;
         let critical = self.settings.battery_critical.max(0) as u32;
@@ -224,13 +235,8 @@ impl PowerApp {
                     ),
                     alarm: true,
                 });
-                if action == "turnoff" {
-                    match reprisebus::tray::critical_turn_off() {
-                        Ok(()) => return None,
-                        Err(e) => log::warn!("compositor did not take the shutdown: {e}"),
-                    }
-                }
-                self.commands.for_action(action)
+                self.commands
+                    .critical(action, reprisebus::tray::critical_turn_off)
             }
         }
     }
@@ -442,15 +448,39 @@ impl PowerApp {
     }
 
     fn reload_settings(&mut self) {
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
-        if settings::load(&text) != self.settings || settings::commands(&text) != self.commands {
-            self.take_settings(&text);
+        let path = self.path.clone();
+        let read = (self.reader.0).ask(WAIT, move || std::fs::read_to_string(path));
+        let text = match read {
+            Some(Ok(text)) => text,
+            Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Some(Err(e)) => {
+                log::warn!("{}: {e}; the last settings stay", self.path.display());
+                return;
+            }
+            None => {
+                log::warn!(
+                    "{} does not answer; the last settings stay",
+                    self.path.display()
+                );
+                return;
+            }
+        };
+        let read = settings::read(&text);
+        let told = std::mem::replace(&mut self.unparsed, read.is_err());
+        match read {
+            Ok((s, c)) if s != self.settings || c != self.commands => self.take_settings(s, c),
+            Ok(_) => {}
+            Err(_) if told => {}
+            Err(e) => {
+                let path = self.path.display();
+                log::warn!("{path} does not parse ({e}); the settings in force stay");
+            }
         }
     }
 
-    fn take_settings(&mut self, text: &str) {
-        self.settings = settings::load(text);
-        self.commands = settings::commands(text);
+    fn take_settings(&mut self, settings: Settings, commands: settings::Commands) {
+        self.settings = settings;
+        self.commands = commands;
         if let Some(s) = &mut self.sheet {
             s.refresh_settings(&self.settings);
         }
@@ -461,7 +491,7 @@ impl PowerApp {
     fn save(&mut self, want: &Settings) -> bool {
         let base = &self.settings;
         let written = match repriseconf::edit(&self.path, |text| settings::save(text, want, base)) {
-            Ok(Ok(text)) => Some(text),
+            Ok(Ok(text)) => settings::read(&text).ok(),
             Err(e) => {
                 log::error!("cannot write {}: {e}", self.path.display());
                 None
@@ -472,8 +502,8 @@ impl PowerApp {
             }
         };
         let ok = written.is_some();
-        if let Some(text) = written {
-            self.take_settings(&text);
+        if let Some((settings, commands)) = written {
+            self.take_settings(settings, commands);
             self.push_state();
             self.check_saver();
         } else {
@@ -956,7 +986,7 @@ mod tests {
         );
         assert_eq!(
             text("nothing"),
-            "3% of battery power remains. The computer is about to keep running."
+            "3% of battery power remains. Plug the computer in now, or save your work and turn it off."
         );
         assert_eq!(
             tr!("charge-failed", error = "denied"),
@@ -966,6 +996,7 @@ mod tests {
 
     use super::*;
     use reprisekit::controls::form;
+    use std::ffi::OsString;
     use upower::Battery;
 
     fn ctx(theme: Theme) -> Ctx {
@@ -1227,6 +1258,34 @@ mod tests {
             }
             assert_eq!(up, Vec::from_iter(want), "{state:?} at {percent}%");
         }
+    }
+
+    #[test]
+    fn a_settings_file_that_does_not_read_keeps_the_critical_action_in_force() {
+        let dir = std::env::temp_dir().join(format!("reprise-power-dead-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hangs = dir.join("hangs.toml");
+        let made = std::process::Command::new("mkfifo").arg(&hangs).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        let half = dir.join("half.toml");
+        std::fs::write(&half, "[power]\ncritical_action = \"stan").unwrap();
+        for path in [&hangs, &dir, &half] {
+            let (mut app, sent) = low_on_battery();
+            app.path = path.clone();
+            app.settings.critical_action = "standby".into();
+            app.commands.standby = "nap".into();
+            app.power.battery.as_mut().unwrap().percent = 2;
+            // Before the alarm: the default action would reach the session the tests run in.
+            app.reload_settings();
+            assert_eq!(app.settings.critical_action, "standby", "{path:?}");
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(app.power.clone()).unwrap();
+            app.snapshots = Some(rx);
+            let reply = app.wake();
+            assert_eq!(reply.spawn, [["sh", "-c", "nap"].map(OsString::from)]);
+            assert_eq!(sent.urgencies(), [("Critical battery".to_string(), true)]);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

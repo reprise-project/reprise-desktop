@@ -115,13 +115,12 @@ low-battery-title = Low battery
 low-battery-text = { $pct }% of battery power remains. Plug the computer in.
 low-battery-saver = { $pct }% of battery power remains. Plug the computer in. The power saver profile is on until then.
 critical-battery-title = Critical battery
-critical-battery-text =
-    { $pct }% of battery power remains. The computer is about to { $action ->
-        [standby] stand by
-        [hibernate] hibernate
-        [turnoff] shut down
-       *[other] keep running
-    }.
+critical-battery-text = { $action ->
+    [standby] { $pct }% of battery power remains. The computer is about to stand by.
+    [hibernate] { $pct }% of battery power remains. The computer is about to hibernate.
+    [turnoff] { $pct }% of battery power remains. The computer is about to shut down.
+   *[other] { $pct }% of battery power remains. Plug the computer in now, or save your work and turn it off.
+}
 saver-on-title = Power saver on
 saver-on-text = The battery is low, so the power saver profile is on until the computer is plugged in.
 
