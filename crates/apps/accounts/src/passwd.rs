@@ -3,7 +3,7 @@
 
 use std::ffi::CStr;
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -218,8 +218,8 @@ pub fn change_own(current: &str, new: &str) -> Result<(), String> {
 }
 
 fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
-    let (master, slave) =
-        open_pty().map_err(|e| tr!("passwd-no-terminal", why = ioerr::why(&e)))?;
+    let (master, slave) = reprisefs::pty::open_pty(None)
+        .map_err(|e| tr!("passwd-no-terminal", why = ioerr::why(&e)))?;
     let tty = |fd: &OwnedFd| fd.try_clone().map(Stdio::from);
     cmd.env("LC_ALL", "C")
         .stdin(tty(&slave).map_err(|e| ioerr::why(&e))?)
@@ -315,26 +315,6 @@ fn wait_echo_off(master: &std::fs::File) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-}
-
-fn open_pty() -> std::io::Result<(OwnedFd, OwnedFd)> {
-    let (mut m, mut s) = (-1, -1);
-    // SAFETY: openpty writes two descriptors into the two locals; the
-    // name, termios and window size pointers may be null.
-    let rc = unsafe {
-        libc::openpty(
-            &mut m,
-            &mut s,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null(),
-        )
-    };
-    if rc < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: both descriptors were just opened and are owned here.
-    Ok(unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s)) })
 }
 
 #[cfg(test)]

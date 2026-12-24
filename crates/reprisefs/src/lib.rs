@@ -84,6 +84,7 @@ pub mod program;
 pub mod progress;
 pub mod props;
 pub mod proxy;
+pub mod pty;
 pub mod quicklaunch;
 mod readonly;
 pub mod recent;
