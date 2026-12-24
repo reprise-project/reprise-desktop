@@ -2434,13 +2434,16 @@ fn a_paste_after_no_asks_again_before_the_pick_replaces_it() {
 #[test]
 fn opening_the_recovery_file_after_no_shows_it_as_the_unsaved_picture_it_holds() {
     let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("kept.png", dir.path().join("link.png")).unwrap();
     let mut ctx = test_ctx();
-    let (mut p, kept) = no_then_open(dir.path(), &mut ctx);
-    p.open_driven(Driven::Picked(kept.clone()), &ctx);
-    assert!(p.open.is_none());
-    assert_eq!(p.path, None, "it opens as Untitled");
-    assert_eq!(p.doc.img.get(0, 0), Some(BLACK));
-    kept_unsaved(&p, &kept);
+    for name in ["kept.png", "link.png"] {
+        let (mut p, kept) = no_then_open(dir.path(), &mut ctx);
+        p.open_driven(Driven::Picked(dir.path().join(name)), &ctx);
+        assert!(p.open.is_none());
+        assert_eq!(p.path, None, "{name} opens as Untitled");
+        assert_eq!(p.doc.img.get(0, 0), Some(BLACK));
+        kept_unsaved(&p, &kept);
+    }
 }
 
 #[test]
@@ -5856,4 +5859,94 @@ fn a_picture_keeps_its_color_profile_when_drawn_on_saved_and_recovered() {
     next.saveas_dialog();
     next.saveas_driven(Driven::Picked(dir.path().join("new.png")));
     assert!(!kept(&dir.path().join("new.png")), "a new picture");
+}
+
+/// 2x2 of 16 bits a channel.
+fn deep_png() -> Vec<u8> {
+    use image::ImageEncoder as _;
+    let mut bytes = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut bytes)
+        .write_image(&[9; 24], 2, 2, image::ExtendedColorType::Rgb16)
+        .unwrap();
+    bytes
+}
+
+/// Black, with an `acTL` of two frames; only the first is stored.
+fn animated_png() -> Vec<u8> {
+    // Length 8, "acTL", 2 frames, endless, and the CRC.
+    const ACTL: [u8; 20] = [
+        0, 0, 0, 8, b'a', b'c', b'T', b'L', 0, 0, 0, 2, 0, 0, 0, 0, 0xf3, 0x8d, 0x93, 0x70,
+    ];
+    let mut bytes = black_png();
+    // After the signature and IHDR.
+    bytes.splice(33..33, ACTL);
+    bytes
+}
+
+#[test]
+fn the_first_save_over_an_animated_or_a_16_bit_png_asks_and_no_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pic.png");
+    for (bytes, lost) in [
+        (animated_png(), Some("Only the frame shown is kept.")),
+        (deep_png(), Some("Its colors are kept at 8 bits.")),
+        (black_png(), None),
+    ] {
+        std::fs::write(&path, &bytes).unwrap();
+        let mut p = Paint::new(Some(path.clone()));
+        p.doc.dirty = true;
+        p.save();
+        let asked = prompt_text(&p);
+        let Some(lost) = lost else {
+            assert_eq!((asked, p.doc.dirty), (None, false));
+            continue;
+        };
+        let asked = asked.expect(lost);
+        assert!(
+            asked.contains(&format!("about the picture. {lost}\n")),
+            "{asked}"
+        );
+        answer(&mut p, Some(1));
+        assert!(p.doc.dirty && std::fs::read(&path).unwrap() == bytes, "No");
+        p.save();
+        answer(&mut p, Some(0));
+        assert!(
+            !p.doc.dirty && std::fs::read(&path).unwrap() != bytes,
+            "Yes"
+        );
+    }
+}
+
+#[test]
+fn a_recovered_picture_is_not_saved_onto_its_own_recovery_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("kept.png");
+    std::fs::write(&kept, black_png()).unwrap();
+    let mut p = Paint::new(None);
+    p.recovered_answered(kept.clone(), Some(0));
+    p.saveas_dialog();
+    for gone in [false, true] {
+        if gone {
+            std::fs::remove_file(&kept).unwrap();
+        }
+        p.saveas_driven(Driven::Picked(kept.clone()));
+        let text = prompt_text(&p).expect("a box");
+        assert!(text.contains("holds this unsaved picture"), "{text}");
+        assert!(p.saveas.is_some() && p.doc.dirty && kept.exists() != gone);
+        p.prompt.close();
+    }
+}
+
+#[test]
+fn a_close_with_the_button_down_asks_to_save_the_stroke() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    let l = p.lay(&ctx);
+    let (from, to) = (at(&p, &l, 1, 1), at(&p, &l, 6, 1));
+    p.event(MAIN, press(from.0, from.1, BTN_LEFT), &mut ctx);
+    p.event(MAIN, motion(to.0, to.1), &mut ctx);
+    assert!(!p.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+    let (what, _) = prompt_up(&p).expect("Save changes is up");
+    assert_eq!(what, Prompt::SaveChanges(Then::Quit));
 }

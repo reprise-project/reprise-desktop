@@ -281,13 +281,17 @@ recycled-name = { $name } (recovered)
 recycle-failed = The unsaved picture { $name } could not go to the Recycle Bin: { $error }. Paint keeps it and offers it again at the next start.
 overwrite = { $path } already exists.
     Do you want to replace it?
+# Save As or Copy To onto the recovery file the picture was opened from.
+saveas-recovery-file =
+    { $path } holds this unsaved picture until it is saved to another file.
+    Choose another name.
 # Another program wrote the picture's file; $name is the file's name.
 changed-on-disk =
     { $name } has changed on disk since you opened it.
     Save anyway?
 # Before the first save over the file the picture was opened from, when the save loses some of what
 # the file says about the picture. $text is a title, keywords and the like that programs keep in the
-# file.
+# file. $frames: the file is an animation; $depth: its colors have 16 bits a channel.
 save-loses =
     Paint cannot keep all that { $name } says about the picture.{ $lost ->
         [profile] { " " }Its color profile is dropped.
@@ -298,6 +302,12 @@ save-loses =
         [comment] { " " }Its comment is dropped.
         [part] { " " }Some of its text is dropped.
         [all] { " " }Its text, such as a title or keywords, is dropped.
+       *[none] { "" }
+    }{ $frames ->
+        [lost] { " " }Only the frame shown is kept.
+       *[none] { "" }
+    }{ $depth ->
+        [lost] { " " }Its colors are kept at 8 bits.
        *[none] { "" }
     }
     Do you want to save it?
