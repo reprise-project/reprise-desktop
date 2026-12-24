@@ -695,6 +695,7 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
             select_landed: false,
             cut: None,
             zip: None,
+            taken: Default::default(),
             same: Vec::new(),
             kind: Kind::Copy,
         };

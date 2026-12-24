@@ -209,6 +209,75 @@ fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
     assert_eq!(zip_holds(&zip), held);
 }
 
+/// The files `name` of the folders `one` and `two` made beside `zip`, holding their folder's name.
+fn namesakes(zip: &Path, name: &str) -> [PathBuf; 2] {
+    ["one", "two"].map(|dir| {
+        let path = zip.with_file_name(dir).join(name);
+        std::fs::create_dir(path.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(&path, dir).expect("write");
+        path
+    })
+}
+
+fn left_out_box(left: &Path) -> String {
+    format!(
+        "This item was not compressed:\n\n{} (an item of that name is there already)",
+        left.display()
+    )
+}
+
+#[test]
+fn of_files_sharing_a_name_the_first_goes_into_a_zip_and_a_box_names_the_other() {
+    let mut ctx = test_ctx();
+    let (_t, zip, mut ex) = zip_beside(&[("kept.txt", "kept")], &[], &mut ctx);
+    let [one, two] = namesakes(&zip, "a.txt");
+    let paths = [one.clone(), one, two.clone(), two.clone()];
+    ex.drop_into(&paths, &zip, DropOp::Copy, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a box names the file left out");
+    };
+    assert_eq!(text, &left_out_box(&two));
+    assert_eq!(
+        zip_holds(&zip),
+        [
+            ("a.txt".into(), "one".into()),
+            ("kept.txt".into(), "kept".into())
+        ]
+    );
+}
+
+#[test]
+fn a_file_left_out_of_a_zip_for_its_name_is_named_though_the_first_is_skipped() {
+    let mut ctx = test_ctx();
+    let (_t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[], &mut ctx);
+    let [one, two] = namesakes(&zip, "a.txt");
+    ex.drop_into(&[one, two.clone()], &zip, DropOp::Copy, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a box names the file left out");
+    };
+    assert_eq!(text, &left_out_box(&two));
+    assert!(ex.extracting.is_none());
+}
+
+#[test]
+fn a_folder_put_into_a_zip_inside_it_is_refused_with_a_box_that_says_why() {
+    let mut ctx = test_ctx();
+    let (_t, zip, mut ex) = zip_beside(&[("a.txt", "a")], &[], &mut ctx);
+    let dir = zip.parent().expect("a folder").to_path_buf();
+    ex.drop_into(std::slice::from_ref(&dir), &zip, DropOp::Copy, &mut ctx);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a message box");
+    };
+    let why = reprisefs::ops::PutError::Subfolder;
+    let (_, said) = DropOp::Copy.failure(&crate::fileops::file_label(&dir), &why);
+    assert_eq!(text, &said);
+    assert!(ex.extracting.is_none());
+}
+
 #[test]
 fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
     let mut ctx = test_ctx();

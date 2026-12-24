@@ -13,7 +13,7 @@ use reprisefs::archive::{self, Scratch};
 use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
 use reprisefs::listing::Item;
-use reprisefs::ops::{DropOp, Reason, Told};
+use reprisefs::ops::{DropOp, LeftOut, Reason, Told};
 use reprisefs::zipwrite::Rekey;
 use reprisekit::controls::copyprogress::{Kind, Lock};
 use reprisekit::controls::msgbox::Message;
@@ -53,6 +53,8 @@ pub(crate) struct Extracting {
     unkept: Option<reprisefs::zipwrite::NoUndo>,
     /// Why each archive Skip All passed over failed, and what Extract Here left out, told at the end.
     pub(crate) skipped: Told,
+    /// Files put into a zip: [`Batch::AddToZip`]'s `taken`.
+    taken: LeftOut,
     /// A Rename in a zip: the compressed folder it renamed in and the entry's new path, selected
     /// once the job lands and that folder is listed again.
     select: Option<(Place, PathBuf)>,
@@ -105,6 +107,8 @@ pub(crate) enum Batch {
         zip: PathBuf,
         adds: Vec<reprisefs::zipwrite::Adding>,
         shown: std::sync::Arc<Vec<archive::Entry>>,
+        /// What stayed out of the batch, told once the rest is in.
+        taken: LeftOut,
     },
     /// New in the folder `under` of a zip.
     MakeInZip {
@@ -385,7 +389,7 @@ impl Explorer {
         }
     }
 
-    fn start_archive_job(&mut self, batch: Batch, ctx: &Ctx) {
+    fn start_archive_job(&mut self, mut batch: Batch, ctx: &Ctx) {
         let name = |p: Option<&std::path::Path>| {
             p.and_then(|p| p.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
@@ -429,6 +433,10 @@ impl Explorer {
             }
             _ => None,
         };
+        let taken = match &mut batch {
+            Batch::AddToZip { taken, .. } => std::mem::take(taken),
+            _ => LeftOut::default(),
+        };
         let (job, kind, from, to) = match batch {
             Batch::Extract(batch) => {
                 let first = batch.first();
@@ -463,7 +471,9 @@ impl Explorer {
                 let job = archive::copy_job((archive, key), entries, picked, into, None, wake);
                 (job, Kind::Extract, from, to)
             }
-            Batch::AddToZip { zip, adds, shown } => {
+            Batch::AddToZip {
+                zip, adds, shown, ..
+            } => {
                 let from = name(adds.first().map(|a| a.dir.as_path()));
                 let to = name(Some(&zip));
                 (
@@ -534,6 +544,7 @@ impl Explorer {
             deleting,
             unkept: None,
             skipped: Default::default(),
+            taken,
             select,
         });
     }
@@ -557,6 +568,11 @@ impl Explorer {
                 ArchiveEvent::Landed { index, into, undo } => {
                     ex.first.get_or_insert(index);
                     ex.landed.push(into);
+                    let taken = std::mem::take(&mut ex.taken);
+                    if !taken.is_empty() {
+                        let told = compress::left_out(&taken);
+                        (ex.skipped).left_out(told, "", &taken, Reason::Extract);
+                    }
                     match undo {
                         ForUndo::Entry(u) => {
                             if let Some(us) = &mut ex.undos {

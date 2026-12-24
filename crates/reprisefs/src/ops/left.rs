@@ -126,6 +126,15 @@ impl LeftOut {
         left
     }
 
+    /// The items `paths` that stay out as an earlier one of their batch has their name.
+    pub fn taken(paths: impl IntoIterator<Item = PathBuf>) -> LeftOut {
+        let mut left = LeftOut::default();
+        for path in paths {
+            left.add(path, Why::Taken);
+        }
+        left
+    }
+
     pub(crate) fn add(&mut self, path: PathBuf, why: Why) {
         match self.named.len() < Self::KEPT || matches!(why, Why::Unfinished(_)) {
             true => self.named.push(Left { path, why }),
