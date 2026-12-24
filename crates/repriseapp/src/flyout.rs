@@ -1,5 +1,4 @@
-//! Where a flyout's click point lands in the flyout's own canvas, through output scale and mode
-//! changes.
+//! Keeps a flyout's click point in place through output scale and mode changes.
 
 use reprisekit::raster::Rect;
 
@@ -12,13 +11,12 @@ pub struct FlyoutPoint {
 }
 
 impl FlyoutPoint {
-    /// Point `at` on an output of logical size `output`.
     pub fn on_output(at: (i32, i32), output: (i32, i32)) -> Self {
         let output = Some(output);
         FlyoutPoint { at, output }
     }
 
-    /// Global point `at` on the output of `outputs` (x, y, w, h) that holds it, if any.
+    /// `at` is global, `outputs` are (x, y, w, h).
     pub(crate) fn place(outputs: &[(i32, i32, i32, i32)], at: (i32, i32)) -> (Option<usize>, Self) {
         let i =
             (outputs.iter()).position(|&(x, y, w, h)| Rect::new(x, y, w, h).contains(at.0, at.1));
@@ -32,8 +30,8 @@ impl FlyoutPoint {
         (i, point)
     }
 
-    /// The flyout entered an output at `origin` of logical size `size`: a point placed on none
-    /// moves into its coordinates. False when it already had an output.
+    /// A point placed on no output moves into this one's coordinates. False when it already had
+    /// one.
     pub(crate) fn entered(&mut self, origin: (i32, i32), size: (i32, i32)) -> bool {
         if self.output.is_some() {
             return false;
@@ -46,8 +44,8 @@ impl FlyoutPoint {
         true
     }
 
-    /// The point in a canvas of size `now`: each coordinate as far from the nearer edge as when
-    /// the flyout opened, where the taskbar and its tray stay, and inside the canvas.
+    /// Each coordinate stays as far from the nearer edge as when the flyout opened, where the
+    /// taskbar and its tray stay.
     pub fn anchor(&self, now: (i32, i32)) -> (i32, i32) {
         let Some(was) = self.output else {
             return self.at;

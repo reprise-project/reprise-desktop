@@ -1,10 +1,8 @@
 //! GNOME's per-file metadata (`gio set FILE metadata::KEY VALUE`), read from gvfsd-metadata's
-//! database in `$XDG_DATA_HOME/gvfs-metadata`: one tree file per mount, plus the journal of writes
-//! not yet folded into it. Files under `$HOME` live in the `home` tree, files on a drive udev
-//! names in its `uuid-...` or `label-...` tree, the rest in `root`. Numbers in both files are
-//! big-endian. Writes go through gvfsd-metadata on the session bus, which owns the files.
-//! Lookups run on a [`Worker`] for [`WAIT`], since the database lies under home; past it a
-//! lookup finds nothing, and its folder is handed to the [`Changes`] once the read lands.
+//! database in `$XDG_DATA_HOME/gvfs-metadata`: one big-endian tree file per mount, plus the journal
+//! of writes not yet folded into it. Writes go through gvfsd-metadata on the session bus.
+//! Lookups run on a [`Worker`] for [`WAIT`], as the database lies under home. One past it finds
+//! nothing, and its folder goes to the [`Changes`] once the read lands.
 
 use crate::places::mount_points;
 use reprisebus::mutex::lock;
@@ -29,9 +27,8 @@ const FILE_MAX: u64 = 64 * 1024 * 1024;
 /// How long a read of the database answers lookups, so a listing reads it once.
 const FRESH: Duration = Duration::from_secs(1);
 
-/// Folder `dir`'s icon and picture, from one lookup. The icon is as Nautilus sets it:
-/// `metadata::custom-icon` (a `file://` URI) as a path, else `metadata::custom-icon-name` as a
-/// theme icon name. The picture is [`PICTURE_KEY`]'s URI as a path.
+/// The icon is `metadata::custom-icon` (a `file://` URI) as a path, else
+/// `metadata::custom-icon-name`, a theme icon name; the picture is [`PICTURE_KEY`]'s path.
 pub fn look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
     let at = dir.to_path_buf();
     asked(dir, move || with_places(|p| look_in(&at, p))).unwrap_or_default()
@@ -39,8 +36,8 @@ pub fn look(dir: &Path) -> (Option<String>, Option<PathBuf>) {
 
 pub(crate) const ICON_KEYS: [&str; 2] = ["custom-icon", "custom-icon-name"];
 
-/// The key of a folder's picture (`metadata::reprise-folder-picture`), a `file://` URI as
-/// custom-icon is; [`crate::meta::folder_picture`] reads it where the folder's `.directory` has none.
+/// A folder's picture, a `file://` URI, read where the folder's `.directory` has none
+/// ([`crate::meta::folder_picture`]).
 pub const PICTURE_KEY: &str = "reprise-folder-picture";
 
 /// Clears `keys` of `dir` through gvfsd-metadata. Nothing is asked of the bus when none is set.
@@ -81,7 +78,7 @@ static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("gvfs metadata"));
 /// Folders whose lookup missed its wait, handed to the [`Changes`] once a read lands.
 static MISSED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-/// The most folders [`MISSED`] holds: one browsing a big tree through the outage drops the rest.
+/// Folders past this many are dropped, as when a big tree is browsed through an outage.
 const MISSED_MAX: usize = 1024;
 
 /// `look`, a lookup of `dir`, on [`READS`]; None past [`WAIT`].
@@ -110,13 +107,11 @@ fn looked_up<T: Send + 'static>(
     found
 }
 
-/// Hands the folders in [`MISSED`] to the [`Changes`].
 fn flush_missed() {
     let files = std::mem::take(&mut *lock(&MISSED));
     changed(files);
 }
 
-/// Hands `files` to every live [`Changes`].
 fn changed(files: BTreeSet<PathBuf>) {
     if files.is_empty() {
         return;
@@ -142,12 +137,10 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// The tree name of device `dev`, for a drive udev names, and its mount points; see
-/// [`drive_tree`].
+/// [`drive_tree`], or a test's stand-in for it.
 type DriveTree<'a> = &'a dyn Fn(u64) -> Option<(String, Vec<PathBuf>)>;
 
-/// What [`tree_of`] files a path by: the database folder and whether it is there, home's
-/// canonical folder and device, and each device's drive tree, asked of `drive` once.
+/// What [`tree_of`] files a path by; `drives` keeps `drive`'s answers.
 struct Places<'d> {
     db_dir: PathBuf,
     has_db: bool,
@@ -157,7 +150,6 @@ struct Places<'d> {
 }
 
 impl<'d> Places<'d> {
-    /// `home` is the home tree's folder.
     fn new(db_dir: PathBuf, home: Option<&Path>, drive: DriveTree<'d>) -> Places<'d> {
         let home = (home.and_then(|h| std::fs::canonicalize(h).ok())).and_then(|h| {
             let dev = std::fs::metadata(&h).ok()?.dev();
@@ -178,7 +170,7 @@ thread_local! {
     static PLACES: RefCell<Option<(Instant, Places<'static>)>> = const { RefCell::new(None) };
 }
 
-/// `f` with the [`Places`] of the database under the data home; None without a data home.
+/// None without a data home.
 fn with_places<T>(f: impl FnOnce(&mut Places<'static>) -> T) -> Option<T> {
     let db_dir = db_dir()?;
     let home = home();
@@ -206,7 +198,6 @@ fn places_in<'d, T>(
     f(places)
 }
 
-/// [`look`] of `dir` in the database `places` files it in.
 fn look_in(dir: &Path, places: &mut Places) -> (Option<String>, Option<PathBuf>) {
     let mut found = || {
         let (tree, path) = tree_of(dir, places)?;
@@ -225,8 +216,7 @@ fn look_in(dir: &Path, places: &mut Places) -> (Option<String>, Option<PathBuf>)
     found().unwrap_or_default()
 }
 
-/// The tree and path of `dir` in the database `places` files it in, and which of `keys` it sets;
-/// `None` when it sets none.
+/// The tree and path of `dir`, and which of `keys` it sets; None when it sets none.
 fn set_keys_in<'k>(
     dir: &Path,
     keys: &[&'k str],
@@ -241,9 +231,8 @@ fn set_keys_in<'k>(
     (!set.is_empty()).then_some((tree, path, set))
 }
 
-/// A process-wide ear for gvfsd-metadata's changes: [`Changes::take`] gives the files whose
-/// metadata changed since the last take. The first one starts a thread on the session bus that
-/// lives as long as the process; dropping a `Changes` stops its calls.
+/// The files whose metadata gvfsd-metadata changed. The first `Changes` starts a thread on the
+/// session bus that lives as long as the process; dropping one stops its wakes.
 pub struct Changes(Arc<Listener>);
 
 struct Listener {
@@ -285,7 +274,6 @@ impl Changes {
     }
 }
 
-/// Hands each `AttributeChanged` gvfsd-metadata sends to the [`Changes`].
 fn listen() -> zbus::Result<()> {
     let conn = reprisebus::session()?;
     let rule = zbus::MatchRule::builder()
@@ -308,8 +296,7 @@ fn listen() -> zbus::Result<()> {
     Ok(())
 }
 
-/// The file `path` names in tree file `tree`; `mount` finds the mount point of a drive tree
-/// (`uuid-...`, `label-...`).
+/// `mount` finds the mount point of a drive tree (`uuid-...`, `label-...`).
 fn file_of(
     tree: &Path,
     path: &str,
@@ -332,10 +319,9 @@ fn file_path(uri: &str) -> Option<String> {
     String::from_utf8(bytes).ok().filter(|p| p.starts_with('/'))
 }
 
-/// The tree in `places`' database holding `file`, and `file`'s path in it; None without a
-/// database. The home tree holds only files on home's own file system: one mounted under it keeps
-/// its own tree, as gvfsd-metadata files it. A drive udev names has its tree, by its mount point,
-/// once gvfsd-metadata made one; everything else is in `root` by its full path.
+/// The database's tree holding `file`, and `file`'s path in it. The home tree holds only files on
+/// home's own file system. A drive udev names has a tree, by its mount point, once gvfsd-metadata
+/// made one; everything else is in `root` by its full path.
 fn tree_of(file: &Path, places: &mut Places) -> Option<(PathBuf, Vec<u8>)> {
     if !places.has_db {
         return None;
@@ -368,9 +354,8 @@ fn tree_of(file: &Path, places: &mut Places) -> Option<(PathBuf, Vec<u8>)> {
     ))
 }
 
-/// The tree gvfsd-metadata files device `dev`'s files in, `uuid-` or `label-` and the name udev
-/// gives the file system in `/dev/disk`, and the device's mount points. None for a device udev
-/// does not know (a btrfs subvolume, tmpfs, FUSE).
+/// Device `dev`'s tree name (`uuid-` or `label-`, then udev's name for the file system) and its
+/// mount points. None for a device udev does not know (a btrfs subvolume, tmpfs, FUSE).
 fn drive_tree(dev: u64) -> Option<(String, Vec<PathBuf>)> {
     if libc::major(dev) == 0 {
         return None;
@@ -407,7 +392,6 @@ fn disk_name(dir: &Path, dev: u64) -> Option<String> {
         .ok()
 }
 
-/// The longest of a device's mount points `mounts` that `file` is under.
 fn mount_point<'m>(mounts: &'m [PathBuf], file: &Path) -> Option<&'m Path> {
     (mounts.iter())
         .filter(|m| file.starts_with(m))
@@ -420,7 +404,6 @@ type Cache = HashMap<PathBuf, (Instant, Option<Loaded>)>;
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
 
-/// Drops tree `tree`'s read, so the next lookup reads it again.
 fn forget(tree: &Path) {
     if let Some(cache) = lock(&CACHE).as_mut() {
         cache.remove(tree);
@@ -848,7 +831,6 @@ mod tests {
         None
     }
 
-    /// [`look`]'s icon of `dir` in the database in `db`.
     fn icon_in(dir: &Path, db: &Path, home: Option<&Path>, drive: DriveTree) -> Option<String> {
         look_in(dir, &mut Places::new(db.to_path_buf(), home, drive)).0
     }

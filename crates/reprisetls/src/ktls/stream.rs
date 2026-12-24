@@ -251,7 +251,6 @@ impl SentSince {
         self.bytes += n as u64;
     }
 
-    /// Whether the records sent may have reached `CHECK_EVERY`.
     fn due(&self) -> bool {
         self.writes + self.bytes / MAX_PLAINTEXT >= CHECK_EVERY
     }
@@ -292,7 +291,6 @@ fn recv_record(fd: RawFd, buf: &mut [u8]) -> io::Result<(usize, u8)> {
     Ok((n as usize, record_type))
 }
 
-/// Sends `data` as one record of TLS content type `record_type`.
 fn send_record(fd: RawFd, record_type: u8, data: &[u8]) -> io::Result<usize> {
     let mut iov = libc::iovec {
         iov_base: data.as_ptr().cast_mut().cast(),

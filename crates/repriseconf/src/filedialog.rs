@@ -17,7 +17,6 @@ pub fn path() -> PathBuf {
 /// The most apps the file keeps; writing another drops the one written longest ago.
 pub const MOST_APPS: usize = 32;
 
-/// The stored text; a missing or unreadable file reads as empty.
 pub fn load_from(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
@@ -37,7 +36,6 @@ pub fn section(text: &str, app: &str) -> String {
     }
 }
 
-/// Every app's table in `text`, as [`section`] gives it.
 pub fn sections(text: &str) -> Vec<(String, String)> {
     tables(text)
         .into_iter()
@@ -55,7 +53,6 @@ pub fn folder_text(dir: &Path) -> Option<String> {
     Some(t.to_string())
 }
 
-/// The `folder` in [`section`]'s lines.
 pub fn folder(section: &str) -> Option<PathBuf> {
     let t: Table = toml::from_str(section).ok()?;
     t.get("folder")?.as_str().map(PathBuf::from)
@@ -113,7 +110,6 @@ pub struct Geometry {
 }
 
 impl Geometry {
-    /// Sized to client `size` at `text_size` percent.
     pub fn with_size(self, size: (i32, i32), text_size: u32) -> Geometry {
         let ts = i64::from(text_size.max(1));
         let unscale = |v: i32| ((i64::from(v) * 100 + ts / 2) / ts) as i32;
@@ -123,7 +119,6 @@ impl Geometry {
         }
     }
 
-    /// The client size at `text_size` percent.
     pub fn size_at(&self, text_size: u32) -> Option<(i32, i32)> {
         let ts = i64::from(text_size);
         let scale = |v: i32| ((i64::from(v) * ts + 50) / 100) as i32;
@@ -140,8 +135,7 @@ impl Geometry {
         pair(["left", "top"], self.at) + &pair(["width", "height"], self.size)
     }
 
-    /// Reads [`Geometry::text`]'s lines: `at` only when both `left` and `top` are there, the size
-    /// only when both sides are there and positive; None without either.
+    /// Reads [`Geometry::text`]'s lines: each pair only whole, the size only positive.
     pub fn parse(text: &str) -> Option<Geometry> {
         let value = |name: &str| {
             text.lines()

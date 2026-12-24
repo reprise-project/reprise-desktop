@@ -4,7 +4,6 @@
 use crate::remote::EncoderChoice;
 use serde::Deserialize;
 
-/// The video codec a recording is coded in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Codec {
@@ -16,7 +15,6 @@ pub enum Codec {
 impl Codec {
     pub const ALL: [Codec; 3] = [Codec::H264, Codec::H265, Codec::Av1];
 
-    /// Its name in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             Codec::H264 => "h264",
@@ -25,7 +23,6 @@ impl Codec {
         }
     }
 
-    /// The codec [`Codec::name`] gives `name`.
     pub fn from_name(name: &str) -> Option<Codec> {
         Codec::ALL.into_iter().find(|c| c.name() == name)
     }
@@ -38,7 +35,6 @@ impl Codec {
         }
     }
 
-    /// The CPU encoder's short name.
     pub fn software_name(self) -> &'static str {
         match self {
             Codec::H264 => "x264",
@@ -48,7 +44,6 @@ impl Codec {
     }
 }
 
-/// How the encoder spends bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RateMode {
@@ -63,7 +58,6 @@ pub enum RateMode {
 impl RateMode {
     pub const ALL: [RateMode; 3] = [RateMode::Quality, RateMode::Average, RateMode::Constant];
 
-    /// Its name in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             RateMode::Quality => "quality",
@@ -73,7 +67,6 @@ impl RateMode {
     }
 }
 
-/// The codec what plays is recorded in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AudioCodec {
@@ -85,7 +78,6 @@ pub enum AudioCodec {
 impl AudioCodec {
     pub const ALL: [AudioCodec; 3] = [AudioCodec::Aac, AudioCodec::Opus, AudioCodec::Flac];
 
-    /// Its name in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             AudioCodec::Aac => "aac",
@@ -94,7 +86,6 @@ impl AudioCodec {
         }
     }
 
-    /// The codec [`AudioCodec::name`] gives `name`.
     pub fn from_name(name: &str) -> Option<AudioCodec> {
         AudioCodec::ALL.into_iter().find(|a| a.name() == name)
     }

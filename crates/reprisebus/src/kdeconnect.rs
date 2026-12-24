@@ -1,5 +1,5 @@
-//! Phones paired through KDE Connect: `kdeconnectd`'s reachable devices on the session bus,
-//! followed through its signals and restarts, and the ring and share calls made on one.
+//! Phones paired through KDE Connect: `kdeconnectd`'s reachable devices, and the ring and share
+//! calls.
 
 use crate::{Props, Signal, prop};
 use futures_util::FutureExt;
@@ -18,12 +18,12 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const RING_PLUGIN: &str = "kdeconnect_findmyphone";
 const SHARE_PLUGIN: &str = "kdeconnect_share";
 
-/// A paired device KDE Connect reaches now.
+/// Paired and reachable now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Device {
     pub id: String,
     pub name: String,
-    /// KDE Connect's device type: "smartphone", "tablet", "desktop", "laptop" or "tv".
+    /// "smartphone", "tablet", "desktop", "laptop" or "tv".
     pub kind: String,
     /// None while the battery plugin is off or the device has not reported a charge.
     pub battery: Option<Battery>,
@@ -52,7 +52,7 @@ async fn get_all(conn: &Connection, path: &str, iface: &str) -> Option<Props> {
     reply.body().deserialize().ok()
 }
 
-/// The battery as `charge` and `isCharging` give it; a negative charge is none reported yet.
+/// A negative charge is none reported yet.
 fn battery(props: &Props) -> Option<Battery> {
     let charge: i32 = prop(props, "charge")?;
     Some(Battery {
@@ -96,7 +96,7 @@ async fn device(conn: &Connection, id: String) -> Option<Device> {
     })
 }
 
-/// The paired devices kdeconnectd reaches, in its order; None while nothing owns [`NAME`].
+/// In kdeconnectd's order; None while nothing owns [`NAME`].
 pub async fn read(conn: &Connection) -> Option<Vec<Device>> {
     crate::name_owner(conn, NAME).await?;
     // `devices` is overloaded; (onlyReachable, onlyPaired) picks the two-flag one.
@@ -139,8 +139,8 @@ fn rules() -> Vec<OwnedMatchRule> {
         .collect()
 }
 
-/// Hands `on` the devices [`read`] finds, at once and after each change kdeconnectd signals
-/// (its start and exit included), on a thread of its own over [`crate::session`].
+/// Hands `on` the devices at once and after each change, kdeconnectd's start and exit included, on
+/// its own thread.
 pub fn follow(on: impl FnMut(Option<Vec<Device>>) + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("reprise-kdeconnect".into())
@@ -153,9 +153,8 @@ pub fn follow(on: impl FnMut(Option<Vec<Device>>) + Send + 'static) {
     }
 }
 
-/// [`follow`] on `conn`, blocking the calling thread for as long as the bus is up. A burst of
-/// signals, during a read or between reads, costs one more read, and `on` hears only a list that
-/// differs from the last.
+/// [`follow`], blocking for as long as the bus is up. A burst of signals costs one more read, and
+/// `on` hears only a list that differs from the last.
 pub fn follow_on(conn: &Connection, mut on: impl FnMut(Option<Vec<Device>>)) {
     crate::wait(async {
         let mut signals = crate::signals(conn, NAME, rules()).await;
@@ -189,7 +188,7 @@ pub async fn ring(conn: &Connection, id: &str) -> zbus::Result<()> {
         .map(drop)
 }
 
-/// Sends `urls` (file URIs) to device `id`.
+/// `urls` are file URIs.
 pub async fn share(conn: &Connection, id: &str, urls: &[String]) -> zbus::Result<()> {
     let path = format!("{}/share", device_path(id));
     conn.call_method(
@@ -326,7 +325,7 @@ mod tests {
         "kdeconnect_share",
     ];
 
-    /// A device the fake lists: (id, name, reachable, loaded plugins, battery).
+    /// Id, name, reachable, loaded plugins and battery.
     type Fake<'a> = (
         &'a str,
         &'a str,
@@ -335,7 +334,6 @@ mod tests {
         Option<(i32, bool)>,
     );
 
-    /// A kdeconnectd on `address` listing `devices`.
     fn daemon(address: &str, devices: &[Fake<'_>], calls: &Calls) -> Connection {
         let c = connect(address);
         crate::wait(async {

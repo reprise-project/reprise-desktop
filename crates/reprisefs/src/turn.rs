@@ -1,6 +1,5 @@
-//! Rotate on picture files: a JPEG faces another way by its Exif orientation alone
-//! ([`orient::turned_jpeg`]), and a PNG is coded again when that loses nothing
-//! ([`pngturn::turned_png`]). Any other file is left as it is and named.
+//! Rotate on picture files: a JPEG turns by its Exif orientation alone ([`orient::turned_jpeg`]), a
+//! PNG is coded again when that loses nothing ([`pngturn::turned_png`]).
 
 use crate::ops::{ByReason, Reason};
 use crate::orient::{self, Orient, Stuck};
@@ -20,24 +19,22 @@ use std::time::{Duration, SystemTime};
 /// The largest picture file read to turn it.
 const MAX_FILE: u64 = 512 << 20;
 
-/// The most pixels of a PNG decoded to turn it, 512 MB of them, and the least a machine short of
-/// memory lowers that to ([`max_pixels`]).
+/// 512 MB decoded, and the least a machine short of memory lowers that to ([`max_pixels`]).
 const MAX_PIXELS: u64 = 128 << 20;
 const MIN_PIXELS: u64 = 24 << 20;
 
-/// How much of a picture is read or written between two steps of its job.
+/// Bytes read or written between two steps of the job.
 const STEP: usize = 1 << 20;
 
-/// How much later than the picture it replaces a turned one is dated at least: other programs'
-/// caches tell the two apart by whole seconds, and FAT keeps every other one. A turn taken back has
-/// its old date again, so this program's caches tell pictures apart by more
-/// ([`crate::listing::Item::changed`]) and the shared one is told ([`crate::thumbnails::forget`]).
+/// The least a turned picture is dated after the one it replaces: other programs' caches compare
+/// whole seconds, and FAT keeps every other one. A turn taken back gets its old date again, so this
+/// program's caches compare more ([`crate::listing::Item::changed`]) and the shared one is told
+/// ([`crate::thumbnails::forget`]).
 const LATER: Duration = Duration::from_secs(2);
 
-/// Why a file was not turned.
 #[derive(Debug)]
 pub enum NotTurned {
-    /// Neither a JPEG nor a PNG.
+    /// No JPEG or PNG.
     Type,
     Exif(Stuck),
     Png(pngturn::Stuck),
@@ -75,13 +72,12 @@ impl std::fmt::Display for NotTurned {
     }
 }
 
-/// Whether Rotate turns files of type `mime`.
 pub fn turns(mime: &str) -> bool {
     matches!(mime, "image/jpeg" | "image/png")
 }
 
-/// What a Rotate did: an undo entry per file it turned and the files that replaced, for
-/// [`crate::undo::SharedUndo::push_turned`], and the files it left alone.
+/// The files a Rotate turned, for [`crate::undo::SharedUndo::push_turned`], and those it left
+/// alone.
 #[derive(Debug, Default)]
 pub struct Turned {
     pub undos: Vec<Undoable>,
@@ -89,19 +85,17 @@ pub struct Turned {
     pub left: Vec<(PathBuf, NotTurned)>,
 }
 
-/// The files one Rotate has turned or left, by their real paths, so two names of a file turn it
-/// once.
+/// Real paths, so two names of a file turn it once.
 pub type Seen = Arc<Mutex<HashSet<PathBuf>>>;
 
-/// Turns the picture `path` a quarter, clockwise when `cw`; a link turns its target. None when
-/// `seen` holds that file already.
+/// A quarter turn, clockwise when `cw`; a link turns its target. None when `seen` holds the file.
 pub(crate) fn turn_once(
     path: &Path,
     cw: bool,
     seen: &Seen,
 ) -> Result<Option<(Undoable, Replaced)>, NotTurned> {
     let real = std::fs::canonicalize(path)?;
-    // The name the folder shows it under, which older undo entries know it by.
+    // Older undo entries know the file by the name the folder shows.
     let at = match path.is_symlink() {
         true => real.clone(),
         false => path.to_path_buf(),
@@ -115,7 +109,7 @@ pub(crate) fn turn_once(
 }
 
 impl Turned {
-    /// Adds a picture the job turned ([`turn_once`]).
+    /// `done` is [`turn_once`]'s answer.
     pub fn turned(&mut self, done: Option<(Undoable, Replaced)>) {
         let (undo, replaced) = done.unzip();
         self.undos.extend(undo);
@@ -123,9 +117,8 @@ impl Turned {
     }
 }
 
-/// Reverses a turn that left `path` holding bytes of the fingerprint `left`: what reverses it
-/// again. A file changed since is refused. The picture gets the date it had before that turn,
-/// unless something dated it since.
+/// Reverses a turn that left the fingerprint `left` and returns what reverses it again. Refuses a
+/// file changed since. The picture gets its old date back, unless something dated it since.
 pub(crate) fn turn_back(
     path: &Path,
     cw: bool,
@@ -139,8 +132,7 @@ pub(crate) fn turn_back(
     })
 }
 
-/// Turns the picture at `path`: given the fingerprint and the dates of the turn it takes back, only
-/// while its bytes have that fingerprint.
+/// With `back`, the fingerprint and dates of the turn taken back, only while the bytes match it.
 fn turn(
     path: &Path,
     cw: bool,
@@ -178,13 +170,12 @@ fn turn(
     Ok((undo, replaced))
 }
 
-/// The most pixels of a PNG decoded to turn it, 4 bytes each: an eighth of the `mem_total` bytes of
-/// the machine's memory, as Image Viewer opens, within bounds.
+/// At 4 bytes a pixel an eighth of the machine's memory, as Image Viewer opens, within bounds.
 fn max_pixels(mem_total: Option<u64>) -> u64 {
     mem_total.map_or(MAX_PIXELS, |m| (m / 8 / 4).clamp(MIN_PIXELS, MAX_PIXELS))
 }
 
-/// PNG `bytes` turned `by`, refused undecoded over `most` pixels.
+/// Refuses a PNG over `most` pixels before decoding it.
 fn turned_png(bytes: &[u8], by: Orient, most: u64) -> Result<Vec<u8>, NotTurned> {
     if crate::imagesize::dimensions(bytes).is_some_and(|(w, h)| u64::from(w) * u64::from(h) > most)
     {
@@ -197,8 +188,7 @@ fn turned_png(bytes: &[u8], by: Orient, most: u64) -> Result<Vec<u8>, NotTurned>
     progress::flushing(|| pngturn::turned_png(bytes, by, encode)).map_err(NotTurned::Png)
 }
 
-/// The bytes of the file at `path`, holding while its job is paused; Interrupted once that is
-/// cancelled.
+/// Waits while its job is paused; Interrupted once that is cancelled.
 fn read_in_steps(path: &Path) -> io::Result<Vec<u8>> {
     let f = crate::ops::open_regular(path)?;
     let too_large = || Err(io::ErrorKind::FileTooLarge.into());
@@ -206,7 +196,7 @@ fn read_in_steps(path: &Path) -> io::Result<Vec<u8>> {
     if len > MAX_FILE {
         return too_large();
     }
-    // One byte past the bound tells a file that grew since.
+    // One byte more tells a file that grew since.
     let mut f = f.take(MAX_FILE + 1);
     let mut bytes = Vec::with_capacity(len as usize);
     loop {
@@ -225,7 +215,7 @@ fn hold() -> io::Result<()> {
     progress::current().map_or(Ok(()), |job| job.hold())
 }
 
-/// The modification time `secs` and `nanos` past 1970, `secs` negative before it.
+/// Seconds and nanoseconds since 1970; `secs` is negative before it.
 fn time((secs, nanos): (i64, i64)) -> Option<SystemTime> {
     let whole = Duration::from_secs(secs.unsigned_abs());
     let second = match secs < 0 {
@@ -235,8 +225,8 @@ fn time((secs, nanos): (i64, i64)) -> Option<SystemTime> {
     second?.checked_add(Duration::from_nanos(nanos.unsigned_abs()))
 }
 
-/// Writes `turned` over the picture at `path`, dated `date`, or [`LATER`] than it at least without
-/// one, only while that is still the file `read` describes and its job is not cancelled.
+/// Writes only while the file is still the one `read` describes and the job is not cancelled.
+/// Without `date` it is dated [`LATER`] than the picture at least.
 fn write_over(
     path: &Path,
     read: &Metadata,
@@ -252,7 +242,7 @@ fn write_over(
     let was = Stamp::of(read);
     let mut left = was;
     let fill = |mut f: &File| {
-        // No pause from here on: a file written in place is half written meanwhile.
+        // No pause from here on: a file written in place is half written.
         for part in turned.chunks(STEP) {
             f.write_all(part)?;
             progress::step();
@@ -271,16 +261,16 @@ fn write_over(
             return Ok(());
         }
         changed = !is_still(path, read);
-        // A job that stood still past its deadline is cancelled and told as not responding: a call
-        // that returns after that replaces nothing.
+        // A job past its deadline is cancelled and told as not responding, so a call that returns
+        // later must replace nothing.
         let gone = progress::current().is_some_and(|job| job.cancelled());
         match changed || gone {
             true => Err(io::ErrorKind::Interrupted.into()),
             false => Ok(()),
         }
     };
-    // A slow drive may hold any write, sync or rename longer than a file may stand still. The
-    // picture was read outside of this, so a read that hangs still ends the job at that deadline.
+    // A slow drive may hold a write, sync or rename past the deadline of a file. The picture was
+    // read outside of this, so a read that hangs still ends the job.
     let written = progress::flushing(|| crate::ops::write_document_with(path, fill));
     match changed {
         true => Err(NotTurned::Changed),
@@ -292,7 +282,6 @@ fn write_over(
     }
 }
 
-/// Whether the file at `path` is the one `read` describes, unchanged.
 fn is_still(path: &Path, read: &Metadata) -> bool {
     std::fs::metadata(path).is_ok_and(|m| Stamp::of(&m) == Stamp::of(read))
 }
@@ -303,7 +292,7 @@ fn fingerprint(bytes: &[u8]) -> u64 {
     h.0
 }
 
-/// The warning box, title and text, naming the files `left` alone and why; None with none.
+/// Title and text; None with no file.
 pub fn left_box(left: &[(PathBuf, NotTurned)]) -> Option<(String, Message)> {
     let whys: Vec<String> = left.iter().map(|(_, why)| why.to_string()).collect();
     let shared = whys.len() > 1 && whys.iter().all(|why| *why == whys[0]);
@@ -327,7 +316,7 @@ pub fn left_box(left: &[(PathBuf, NotTurned)]) -> Option<(String, Message)> {
     })
 }
 
-/// Turns each picture in `paths` as a Rotate job does.
+/// As a Rotate job does.
 #[cfg(test)]
 fn turn_all(paths: &[PathBuf], cw: bool) -> Turned {
     let (mut out, seen) = (Turned::default(), Seen::default());
@@ -528,7 +517,7 @@ mod tests {
         std::fs::write(&a, jpeg()).unwrap();
         let undos = SharedUndo::at(t.path().join("undo"));
         undos.push(rename(&a, &b));
-        // Kept elsewhere, so the foreign file cannot get its inode.
+        // Kept, so the foreign file cannot get its inode.
         std::fs::rename(&b, &kept).unwrap();
         std::fs::write(&b, jpeg()).unwrap();
         let turned = turn_all(std::slice::from_ref(&b), true);
@@ -538,8 +527,7 @@ mod tests {
         assert!(b.exists() && !a.exists());
     }
 
-    /// The file system gives the turned picture the inode a file renamed earlier had, gone from the
-    /// name since.
+    /// The renamed file is gone from the name, so its inode is free to come back.
     #[test]
     fn a_foreign_file_turned_onto_a_reused_inode_is_refused_by_the_older_rename() {
         let t = tempfile::tempdir().unwrap();
@@ -558,7 +546,7 @@ mod tests {
         assert!(b.exists() && !a.exists());
     }
 
-    /// Each way an item lands with its fingerprint, holding a picture or being one.
+    /// Each way an item lands with a fingerprint.
     fn landings(t: &Path) -> [(PathBuf, Undoable); 4] {
         let [copy, folder, zip, back] = ["a.jpg", "copy", "zip", "b.jpg"].map(|n| t.join(n));
         let mut pictures = vec![copy.clone(), back.clone()];
@@ -587,7 +575,6 @@ mod tests {
         ]
     }
 
-    /// Whether the undo of what landed would find it as it landed.
     fn as_landed(u: &Undoable) -> bool {
         match u {
             Undoable::Copied(p, l) | Undoable::Restored(p, l) => landed(p) == *l,

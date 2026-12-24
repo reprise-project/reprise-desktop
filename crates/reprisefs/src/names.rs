@@ -1,5 +1,4 @@
-//! Naming rules for files the shell creates, copies, shortcuts or renames:
-//! numbered duplicates ("Copy of x", "New Folder (2)"), the label that hides a
+//! Naming rules for files: numbered duplicates ("Copy of x", "New Folder (2)"), labels that hide a
 //! known extension, and which typed names a rename takes.
 
 use crate::apps::{self, MimeDb};
@@ -23,21 +22,17 @@ pub(crate) fn cut(bytes: &[u8], max: usize) -> &[u8] {
     &bytes[..at]
 }
 
-/// [`cut`] for a `str`.
 pub(crate) fn cut_str(s: &str, max: usize) -> &str {
     &s[..cut(s.as_bytes(), max).len()]
 }
 
-/// `name`, then `name` with `mark(n)` before its extension for n = 2, 3...
-/// The extension is [`ext_at`]'s: `a.txt` -> `a (2).txt`, `Mr. Smith` -> `Mr. Smith (2)`.
-/// Works on bytes, so a non-UTF-8 name keeps them. Each name fits 255 bytes
-/// when its extension and mark leave room, its stem cut short on a character
-/// boundary if need be.
+/// `name`, then `name` with `mark(n)` before its extension ([`ext_at`]) for n = 2, 3...: `a.txt` ->
+/// `a (2).txt`, `Mr. Smith` -> `Mr. Smith (2)`. A non-UTF-8 name keeps its bytes, and a stem is cut
+/// where the whole would pass 255.
 pub fn numbered(name: &OsStr, mark: impl Fn(u64) -> String) -> impl Iterator<Item = OsString> {
     numbered_within(name, mark, NAME_MAX)
 }
 
-/// [`numbered`] with each name cut to `max` bytes.
 pub(crate) fn numbered_within(
     name: &OsStr,
     mark: impl Fn(u64) -> String,
@@ -47,9 +42,8 @@ pub(crate) fn numbered_within(
     numbered_at(name, ext_at(name.as_bytes()), mark, max)
 }
 
-/// Where the extension of file name `name` starts, its length without one: at the last dot, unless
-/// that dot starts the name or a space follows it, or at the `.tar` before a compressed tar's
-/// (`a.tar.gz`), whose two parts say its type together.
+/// Where the extension starts, or the length without one: the last dot, unless that starts the name
+/// or a space follows it, or the `.tar` before a compressed tar's (`a.tar.gz`).
 pub(crate) fn ext_at(name: &[u8]) -> usize {
     const TAR: &[u8] = b".tar";
     const PACKED: [&str; 10] = [
@@ -82,16 +76,14 @@ pub fn numbered_folder(
     numbered_at(name, name.len(), mark, NAME_MAX)
 }
 
-/// `stem`, then `stem (2)` and on, for names that share it: each is cut so that it fits with the
-/// `longest` bytes one of them has behind it.
+/// `stem`, `stem (2)`... for names that share it, each cut to leave room for the `longest` ending.
 pub(crate) fn numbered_stem(stem: &[u8], longest: usize) -> impl Iterator<Item = OsString> {
     use std::os::unix::ffi::OsStrExt;
     let room = NAME_MAX.saturating_sub(longest);
     numbered_at(OsStr::from_bytes(stem), stem.len(), paren, room)
 }
 
-/// `name`, then `name` with `mark(n)` inserted at byte `at` for n = 2, 3..., each with the stem
-/// before `at` cut so the whole fits `max` bytes.
+/// `mark(n)` goes in at byte `at`, and the stem before it is cut so the whole fits `max` bytes.
 fn numbered_at(
     name: &OsStr,
     at: usize,
@@ -125,7 +117,7 @@ pub(crate) fn is_paren(mark: &str) -> bool {
         .is_some_and(|n| n >= 2 && paren(n) == mark)
 }
 
-/// The first of `name`, `name (2)`... that `taken` refuses.
+/// The first of `name`, `name (2)`... that is not `taken`.
 pub fn first_free(name: &OsStr, taken: impl Fn(&OsStr) -> bool) -> OsString {
     numbered(name, paren)
         .find(|c| !taken(c))
@@ -154,11 +146,9 @@ pub fn shortcut_name(name: &str, existing: &[String]) -> String {
     unique_name(&format!("Shortcut to {}", label(name)), &taken)
 }
 
-/// Whether labels hide a known file type's extension: `[folders] hide_extensions` in config.toml,
-/// read by Explorer and the desktop alike.
+/// `[folders] hide_extensions` in config.toml, for Explorer and the desktop alike.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Extensions {
-    /// Every registered file type's ([`label_for`]).
     Hide,
     #[default]
     Show,
@@ -174,14 +164,11 @@ impl Extensions {
     }
 }
 
-/// A file's label under `shown`. [`Extensions::Hide`] hides the extension of a registered
-/// file type ("New Text Document" for `New Text Document.txt`) and keeps an unknown one
-/// (`notes.foo`); a type is known when the shared-mime-info `globs` (`apps::mime_globs`) match.
-/// Only the last extension goes (`a.tar.gz` -> `a.tar`), and a name that is all extension
-/// (`.txt`) keeps it. A name whose rest itself ends in a known extension keeps the last one too,
-/// so `report.pdf.sh` never reads as `report.pdf`. `.desktop` always shows: a launcher trusted to
-/// run is labelled by its `Name=` instead, and an untrusted one must not pass for another type.
-/// So does `.AppImage`, a program that wears the icon it brings.
+/// A file's label under `shown`. [`Extensions::Hide`] hides the last extension of a registered
+/// type, but not one that is the whole name (`.txt`), or whose rest ends in a known extension too,
+/// so `report.pdf.sh` never reads as `report.pdf`. `.desktop` always shows: a trusted launcher is
+/// labelled by its `Name=`, and an untrusted one must not pass for another type. So does
+/// `.AppImage`, a program that wears the icon it brings.
 pub fn label_for(file_name: &str, globs: &MimeDb, shown: Extensions) -> String {
     let path = Path::new(file_name);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
@@ -226,8 +213,7 @@ pub enum Verdict {
     Refuse(String),
 }
 
-/// `/` and NUL are the only characters a name cannot hold; `.` and `..` are
-/// refused; a name already in the folder is refused rather than overwritten.
+/// A name already in the folder is refused rather than overwritten.
 pub fn verdict(old: &str, typed: &str, existing: &[String]) -> Verdict {
     let typed = typed.trim();
     if typed.is_empty() || typed == old {
@@ -252,20 +238,17 @@ pub fn verdict(old: &str, typed: &str, existing: &[String]) -> Verdict {
 pub enum Ending {
     /// The type stays, or the old name had none.
     Stays,
-    /// The new name has no ending ("Beach", "Beach at St. Ives", "Letter v1.2"): it with the old
-    /// one put on.
+    /// The new name has no ending ("Beach", "Letter v1.2"): it with the old one put on.
     PutOn(String),
-    /// The new name ends as another type, or as none that is known, or is the old one without its
-    /// ending; the old ending.
+    /// The old ending, which the new name drops or swaps for another type's or an unknown one.
     Changes(String),
 }
 
-/// What renaming file `old` to `typed` does to its type, by the shared-mime-info `globs`. An
-/// ending holds a letter and no space. A known ending goes only by an answer ([`Ending::Changes`])
-/// or by more typed behind the whole old name ("log.txt.1"): any other name without one gets the
-/// old one, and typing just the old name's stem is how a person asks to take it off. A text file
-/// also takes a name that is a text type as a whole ("Makefile"), and plain text one that starts
-/// with a dot (".gitignore").
+/// What renaming `old` to `typed` does to its type. An ending holds a letter and no space. A known
+/// one goes only by an answer ([`Ending::Changes`]) or by more typed behind the whole old name
+/// ("log.txt.1"); a name without one gets the old, except the old name's bare stem, which asks to
+/// take it off. A text file also takes a name that is a text type as a whole ("Makefile"), and
+/// plain text one that starts with a dot (".gitignore").
 pub fn ending(old: &str, typed: &str, globs: &MimeDb) -> Ending {
     let typed = typed.trim();
     // Not names at all: [`verdict`] says so.
@@ -317,8 +300,7 @@ pub fn taken_text(old: &str) -> String {
     tr!("rename-taken", old = old)
 }
 
-/// A name free when [`verdict`] looked can be taken by the time the write
-/// lands; `move_to_free` refuses it there, with the same wording as a listed name.
+/// A name taken since [`verdict`] looked, which `move_to_free` refuses, reads as a listed one.
 pub fn failed_text(old: &str, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AlreadyExists {
         taken_text(old)

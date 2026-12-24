@@ -38,8 +38,8 @@ pub const SCHEMES: &[&str] = &["smb", "sftp", "ftp", "ftps", "dav", "davs", "nfs
 pub struct Address {
     pub scheme: String,
     pub user: Option<String>,
-    /// A password typed into the address: kept out of [`Address::uri`] and the log, and given
-    /// as the answer to the first password request.
+    /// Kept out of [`Address::uri`] and the log, and given as the answer to the first password
+    /// request.
     pub password: Option<Password>,
     pub host: String,
     pub port: Option<u16>,
@@ -128,8 +128,7 @@ impl Address {
             .flatten()
     }
 
-    /// What the address is named by on its host, as a share is "public on nas": the path's last
-    /// folder with its escapes decoded, else the user; None for a host's top level.
+    /// The path's last folder with its escapes decoded, else the user; None for a host's top level.
     pub fn named(&self) -> Option<String> {
         let last = self.path.split('/').rfind(|s| !s.is_empty());
         let decoded =
@@ -155,8 +154,7 @@ impl Address {
             && self.port == other.port
     }
 
-    /// The name it goes by with its host: "public on nas", "user on host"; a host's top level by
-    /// the host alone.
+    /// "public on nas", "user on host"; a host's top level by the host alone.
     pub fn name_on_host(&self) -> String {
         match self.named() {
             Some(name) => tr!("share-on-host", name = name, host = self.host.as_str()),
@@ -179,8 +177,7 @@ impl Address {
         holds.then(|| folders.split_off(tops.len()))
     }
 
-    /// Whether it opens the folder `other` names, however each is spelled ("smb://nas/a b/",
-    /// "smb://bob@NAS/a%20b").
+    /// Whether it opens the folder `other` names, however each is spelled.
     pub fn leads_to(&self, other: &Address) -> bool {
         self.below(other).is_some_and(|rest| rest.is_empty())
     }
@@ -193,14 +190,12 @@ impl Address {
         Some(last.to_string_lossy().into_owned())
     }
 
-    /// An SMB server with no share: it lists its shares in the Network place rather than
-    /// opening as a folder.
+    /// It lists its shares in the Network place rather than opening as a folder.
     pub fn is_server(&self) -> bool {
         self.scheme == "smb" && self.share().is_none()
     }
 
-    /// The Secret Service attributes a password for this server is kept and found under,
-    /// in the network password schema other desktops use.
+    /// The attributes its password is kept under, in the schema other desktops use.
     fn secret_attributes(&self) -> HashMap<&'static str, String> {
         let mut a = HashMap::from([
             (
@@ -254,7 +249,6 @@ impl std::fmt::Debug for Password {
     }
 }
 
-/// A mounted share, as gvfs lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
     /// gvfs's name for it: "public on nas", "user on host".
@@ -263,14 +257,14 @@ pub struct Share {
     pub icon: String,
     /// Its FUSE folder under `$XDG_RUNTIME_DIR/gvfs`.
     pub path: PathBuf,
-    /// The gvfs backend that mounted it (its mount spec's `type`: `smb-share`, `sftp`, `mtp`).
+    /// Its mount spec's `type`: `smb-share`, `sftp`, `mtp`.
     pub backend: String,
     /// Its mount spec's `host`; empty when the spec has none.
     pub host: String,
 }
 
 impl Share {
-    /// A phone or camera gvfs mounted ([`crate::portable`]), which Computer lists as a device.
+    /// A phone or camera ([`crate::portable`]), which Computer lists as a device.
     pub fn is_portable(&self) -> bool {
         crate::portable::SCHEMES.contains(&self.backend.as_str())
     }
@@ -319,7 +313,7 @@ fn gio_error(stderr: &str) -> String {
     text.trim().to_string()
 }
 
-/// Why gio could not reach or mount a server, or unmount a share or device, read off its error.
+/// Why gio could not reach, mount or unmount a server, share or device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     NoGio,
@@ -335,9 +329,8 @@ pub enum Problem {
 }
 
 impl Problem {
-    /// The problem gio's standard error `stderr` names. Only the gio client's own lines are
-    /// untranslated: the rest come from the gvfs daemons in the session's language, which outside
-    /// English reads as [`Problem::Other`].
+    /// Only the gio client's own lines are untranslated: the rest come from the gvfs daemons in the
+    /// session's language, which outside English reads as [`Problem::Other`].
     pub(crate) fn of_gio(stderr: &str) -> Problem {
         let text = gio_error(stderr);
         let t = text.to_lowercase();
@@ -367,9 +360,8 @@ impl Problem {
         }
     }
 
-    /// Whether an unforced unmount that failed with this may still go through forced: anything
-    /// but gio missing or the server not answering. A busy share is not told apart by its text,
-    /// which the gvfs daemons write in the session's language.
+    /// Whether the failed unmount may still go through forced. A busy share is not told apart by
+    /// its text, which the gvfs daemons write in the session's language.
     pub fn may_be_in_use(&self) -> bool {
         !matches!(self, Problem::NoGio | Problem::NoAnswer)
     }
@@ -392,9 +384,8 @@ pub(crate) fn run_gio(args: &[impl AsRef<OsStr>], wait: Duration) -> Result<Stri
     }
 }
 
-/// Renames `path` to `to`, a name in the same folder, through `gio rename`, which gvfs does in
-/// place. On a phone gvfs lets two entries share a name, so the caller checks `to` is free first.
-/// None without gio.
+/// Through `gio rename`, which gvfs does in place. On a phone gvfs lets two entries share a name,
+/// so the caller checks that `to` is free first. None without gio.
 pub(crate) fn rename_in_place(path: &Path, to: &Path) -> Option<std::io::Result<()>> {
     use std::io::{Error, ErrorKind};
     let mut cmd = gio_command()?;
@@ -430,8 +421,7 @@ pub fn local_path(uri: &str) -> Option<PathBuf> {
         .filter(|p| !p.components().any(|c| c == Component::ParentDir))
 }
 
-/// The folder gvfs mounts shares and phones in: `gvfs` in the session's runtime folder, else
-/// `~/.gvfs`.
+/// `gvfs` in the session's runtime folder, else `~/.gvfs`: where gvfs mounts shares and phones.
 pub fn mounts_dir() -> PathBuf {
     let dir = |key: &str| (std::env::var_os(key).filter(|d| !d.is_empty())).map(PathBuf::from);
     match dir("XDG_RUNTIME_DIR") {
@@ -440,8 +430,7 @@ pub fn mounts_dir() -> PathBuf {
     }
 }
 
-/// The folder of the mount that `path`, inside gvfs's FUSE folder, is on: the one right under
-/// `gvfs`. `path` itself anywhere else.
+/// The folder right under `gvfs` that `path` is in; `path` itself outside gvfs's FUSE folder.
 pub fn mount_of(path: &Path) -> &Path {
     gvfs_mount(path).unwrap_or(path)
 }
@@ -455,9 +444,9 @@ fn gvfs_mount(path: &Path) -> Option<&Path> {
 }
 
 /// The server address of folder `path` inside gvfs's FUSE folder, read off its mount's name
-/// (`smb-share:server=nas,share=public`), so it is known with the share mounted or not. None for
-/// a phone or any other mount no address of [`SCHEMES`] reaches. A password another program typed
-/// into the user (`ann%3Asecret`) is left out with the user.
+/// (`smb-share:server=nas,share=public`), so the share need not be mounted. None for a mount no
+/// address of [`SCHEMES`] reaches, as a phone's. A user holding a password (`ann%3Asecret`) is left
+/// out.
 pub fn address_of(path: &Path) -> Option<String> {
     let mount = mount_of(path);
     let (backend, spec) = mount.file_name()?.to_str()?.split_once(':')?;
@@ -501,13 +490,11 @@ pub fn address_of(path: &Path) -> Option<String> {
 /// a message about what was on it.
 static NAMES: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
 
-/// Notes the names `shares` show under, for [`shown_path`].
 pub fn note_names(shares: &[Share]) {
     lock(&NAMES).extend(shares.iter().map(|s| (s.path.clone(), s.name.clone())));
 }
 
-/// `path` as a message writes it: on a share or phone its name and the path below it
-/// ("public on nas/Letters"), else the path itself.
+/// On a share or phone its name and the path below ("public on nas/Letters"), else the path itself.
 pub fn shown_path(path: &Path) -> String {
     let on_share =
         gvfs_mount(path).and_then(|m| Some((mount_name(m)?, path.strip_prefix(m).ok()?)));
@@ -518,9 +505,9 @@ pub fn shown_path(path: &Path) -> String {
     }
 }
 
-/// The folder holding `path` as Properties names it: [`shown_path`], and Computer for a share or
-/// phone, which is listed there. Without the user's folders by name, as a read of them would hold
-/// Properties on a home that does not answer.
+/// The folder holding `path` as Properties names it: Computer for a share or phone, else
+/// [`shown_path`]. The user's folders are not named, as a read of them could hold Properties on a
+/// dead home.
 pub fn shown_location(path: &Path) -> String {
     match path.parent() {
         Some(_) if gvfs_mount(path) == Some(path) && mount_name(path).is_some() => {
@@ -531,14 +518,13 @@ pub fn shown_location(path: &Path) -> String {
     }
 }
 
-/// The name of the share or phone mounted at `mount`.
 fn mount_name(mount: &Path) -> Option<String> {
     let noted = lock(&NAMES).get(mount).cloned();
     noted.or_else(|| Some(Address::parse(&address_of(mount)?)?.name_on_host()))
 }
 
-/// The address a server or share listed in Network is kept by, `path` holding its URI in place of
-/// a folder's path; None for a folder's own path and for one no address of [`SCHEMES`] reaches.
+/// A server or share listed in Network has its URI as `path`. None for a folder's own path and for
+/// an address [`SCHEMES`] does not reach.
 pub fn address_in(path: &Path) -> Option<String> {
     let text = path.to_str().filter(|t| t.contains("://"))?;
     Address::parse(text).map(|a| a.uri())
@@ -558,12 +544,11 @@ pub fn folder_of(uri: &str, shares: &[Share]) -> Option<PathBuf> {
         .map(|(_, path)| path)
 }
 
-/// Unmounts the share mounted from `uri`.
 fn unmount_uri(uri: &str) -> Result<(), Problem> {
     run_gio(&["mount", "-u", "--", uri], GIO_WAIT).map(|_| ())
 }
 
-/// Unmounts the share whose FUSE folder is `path`; `force` drops what is still open on it.
+/// `force` drops what is still open on it.
 pub fn unmount(path: &Path, force: bool) -> Result<(), Problem> {
     let path = path.as_os_str();
     let args: &[&OsStr] = match force {
@@ -579,9 +564,8 @@ pub fn unmount(path: &Path, force: bool) -> Result<(), Problem> {
     run_gio(args, GIO_WAIT).map(|_| ())
 }
 
-/// The mounted shares on a thread of its own: `post` gets every share at once and again after
-/// each burst of mounts and unmounts, until it says false. Nothing is started when gvfs is not
-/// running.
+/// `post` gets every mounted share at once and again after each burst of mounts and unmounts, until
+/// it says false. Nothing is started when gvfs is not running.
 pub fn follow(post: impl FnMut(Snapshot) -> bool + Send + 'static) {
     if let Err(e) = std::thread::Builder::new()
         .name("gvfs-mounts".into())
@@ -652,8 +636,7 @@ type Mount = (
     Vec<u8>,
 );
 
-/// The shares gvfs has mounted, asked only of a daemon already running: listing mounts never
-/// starts gvfs.
+/// Asked only of a daemon already running: listing mounts never starts gvfs.
 async fn read(conn: &zbus::Connection) -> Vec<Share> {
     if reprisebus::name_owner(conn, DAEMON).await.is_none() {
         return Vec::new();

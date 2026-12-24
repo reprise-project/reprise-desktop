@@ -1,5 +1,4 @@
-//! The heap of a program that stays up for the whole session: one arena, and free pages handed
-//! back while no window is up.
+//! The heap of a program that stays up for the whole session.
 
 use crate::Host;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -8,9 +7,8 @@ use std::time::Duration;
 
 static RESIDENT: AtomicBool = AtomicBool::new(false);
 
-/// Keeps this process's heap small: every thread allocates from one arena, and [`run`](crate::run)
-/// gives free heap back once no window is up. Call it first in `main`: a thread that allocated
-/// already keeps its own arena.
+/// Every thread allocates from one arena, and [`run`](crate::run) gives free heap back while no
+/// window is up. Call it first in `main`: a thread that allocated already keeps its own arena.
 pub fn resident() {
     #[cfg(target_env = "gnu")]
     // SAFETY: plain mallopt, with no pointers.
@@ -20,12 +18,10 @@ pub fn resident() {
     RESIDENT.store(true, Ordering::Relaxed);
 }
 
-/// How long no window is up before the free heap goes back: past what the last one's close, or
-/// the program's start, still has to finish.
+/// Past what the last window's close, or the program's start, still has to finish.
 const QUIET: Duration = Duration::from_secs(5);
 
-/// When to give free heap back: once after the start and once after each time the last window
-/// closed.
+/// Free heap goes back once after the start and once after each time the last window closed.
 #[derive(Default)]
 pub(crate) struct Trims {
     waiting: bool,
@@ -33,7 +29,7 @@ pub(crate) struct Trims {
 }
 
 impl Trims {
-    /// Whether to start the wait now, given whether a window is up.
+    /// `windows`: a window is up.
     fn wait(&mut self, windows: bool) -> bool {
         if windows {
             self.trimmed = false;
@@ -42,7 +38,7 @@ impl Trims {
         !self.trimmed && !std::mem::replace(&mut self.waiting, true)
     }
 
-    /// Whether to trim, the wait being over; with a window up the next wait starts at its close.
+    /// With a window up the next wait starts at its close.
     fn over(&mut self, windows: bool) -> bool {
         self.waiting = false;
         self.trimmed = !windows;

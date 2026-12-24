@@ -6,7 +6,6 @@ use ffmpeg::color::Range;
 /// Limited range would show black as 16 and white as 235 on a client.
 pub const FULL_RANGE: bool = true;
 
-/// [`FULL_RANGE`] as the stream signals it.
 pub const RANGE: Range = if FULL_RANGE { Range::JPEG } else { Range::MPEG };
 
 /// The luma of black.
@@ -33,7 +32,6 @@ const fn chroma(r: f64, b: f64) -> [i32; 3] {
     [r, -r - b, b]
 }
 
-/// The Y, U and V of an RGB pixel.
 pub fn yuv(r: u8, g: u8, b: u8) -> [u8; 3] {
     let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
     let row = |offset: i32, [kr, kg, kb]: [i32; 3]| {

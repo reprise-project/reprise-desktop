@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sound {
-    /// A sound theme name such as `message-new-instant`.
+    /// Such as `message-new-instant`.
     Name(String),
-    /// An absolute path to a sound file.
+    /// Absolute.
     File(PathBuf),
 }
 
@@ -20,11 +20,11 @@ const PLAYER: &str = "pw-play";
 
 const EXTENSIONS: [&str; 3] = ["oga", "ogg", "wav"];
 
-/// A file that has not finished playing by then is cut off.
+/// A longer file is cut off.
 const MAX_PLAY: Duration = Duration::from_secs(10);
 
-/// When the sound playing now started; a slot older than [`MAX_PLAY`] plus [`STUCK_GRACE`] is
-/// free, since its thread is stuck (a sound file on a dead mount blocks its `is_file`).
+/// When the sound playing now started. Past [`MAX_PLAY`] plus [`STUCK_GRACE`] its thread is stuck
+/// on a dead mount, and the slot is free.
 static PLAYING: Mutex<Option<Instant>> = Mutex::new(None);
 const STUCK_GRACE: Duration = Duration::from_secs(5);
 
@@ -33,7 +33,7 @@ fn safe_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 255 && !s.contains('/') && !s.starts_with('.')
 }
 
-/// `sounds` under `$XDG_DATA_HOME` and each of `$XDG_DATA_DIRS`, in lookup order.
+/// In lookup order.
 pub fn sound_dirs() -> Vec<PathBuf> {
     (reprisexdg::data_home().into_iter())
         .chain(reprisexdg::data_dirs())
@@ -41,7 +41,7 @@ pub fn sound_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-/// The sound themes under `dirs`, sorted: each directory with an `index.theme` or a `stereo/`.
+/// Each directory with an `index.theme` or a `stereo/`, sorted.
 pub fn themes(dirs: &[PathBuf]) -> Vec<String> {
     let mut out: Vec<String> = dirs
         .iter()
@@ -59,7 +59,7 @@ pub fn themes(dirs: &[PathBuf]) -> Vec<String> {
     out
 }
 
-/// The `Inherits` list of `theme`'s first `index.theme` in `dirs`.
+/// From `theme`'s first `index.theme` in `dirs`.
 fn inherits(dirs: &[PathBuf], theme: &str) -> Vec<String> {
     let Some(text) = dirs
         .iter()
@@ -80,12 +80,11 @@ fn inherits(dirs: &[PathBuf], theme: &str) -> Vec<String> {
         .collect()
 }
 
-/// The most themes one lookup walks, so a cycle or a deep chain ends.
+/// Ends a cycle or a deep chain.
 const MAX_THEMES: usize = 10;
 
-/// The file for sound `name` under `theme`: its stereo profile in each of `dirs`, then the themes
-/// it inherits depth-first, then [`FALLBACK_THEME`]; a name with no file of its own tries its shorter dash
-/// prefixes (`message-new-instant`, `message-new`, `message`).
+/// Looks in `theme`, the themes it inherits depth-first, then [`FALLBACK_THEME`]. A name with no
+/// file tries its shorter dash prefixes (`message-new-instant`, `message-new`, `message`).
 pub fn resolve(dirs: &[PathBuf], theme: &str, name: &str) -> Option<PathBuf> {
     if !safe_name(name) {
         return None;
@@ -125,8 +124,7 @@ pub fn resolve(dirs: &[PathBuf], theme: &str, name: &str) -> Option<PathBuf> {
     }
 }
 
-/// Declares [`Event`] and its `ALL` from one list, so `ALL` holds every variant and
-/// `event as usize` indexes it.
+/// One list for [`Event`] and its `ALL`, so `event as usize` indexes `ALL`.
 macro_rules! events {
     ($($event:ident),* $(,)?) => {
         /// A desktop moment with a sound of its own.
@@ -136,7 +134,6 @@ macro_rules! events {
         }
 
         impl Event {
-            /// Every event, in declaration order.
             pub const ALL: [Event; [$(stringify!($event)),*].len()] = [$(Event::$event),*];
         }
     };
@@ -158,8 +155,7 @@ events![
 ];
 
 impl Event {
-    /// Sound naming spec ids, tried in order: the later ones are what the freedesktop theme
-    /// ships for a moment whose own id it lacks.
+    /// Sound naming spec ids, tried in order: later ones cover what the freedesktop theme lacks.
     pub const fn names(self) -> &'static [&'static str] {
         match self {
             Event::Login => &["desktop-login", "service-login"],
@@ -177,7 +173,7 @@ impl Event {
         }
     }
 
-    /// The sound of a message box showing icon `icon`: only error and warning boxes have one.
+    /// Only error and warning boxes have one.
     pub fn of_box_icon(icon: &str) -> Option<Event> {
         match icon {
             "dialog-error" => Some(Event::Error),
@@ -189,11 +185,9 @@ impl Event {
 
 const EVENTS: usize = Event::ALL.len();
 
-/// Per event of [`Event::ALL`], the name it plays: the first of its [`Event::names`] that
-/// resolves.
+/// Per event of [`Event::ALL`], the first of its [`Event::names`] that resolves.
 pub type EventSounds = [Option<&'static str>; EVENTS];
 
-/// What each event plays from `theme` under `dirs`, None where nothing resolves.
 pub fn event_sounds(dirs: &[PathBuf], theme: &str) -> EventSounds {
     Event::ALL.map(|event| {
         (event.names().iter().copied()).find(|name| resolve(dirs, theme, name).is_some())
@@ -204,12 +198,11 @@ pub fn event_sounds(dirs: &[PathBuf], theme: &str) -> EventSounds {
 /// run of errors) sounds once.
 pub const EVENT_GAP: Duration = Duration::from_secs(2);
 
-/// When each [`Event`] last sounded.
 #[derive(Debug, Default)]
 pub struct Gaps([Option<Instant>; EVENTS]);
 
 impl Gaps {
-    /// Whether `event` at `now` sounds, recording it if so.
+    /// Records the sound when it is due.
     pub fn due(&mut self, event: Event, now: Instant) -> bool {
         let last = &mut self.0[event as usize];
         if last.is_some_and(|t| now.saturating_duration_since(t) < EVENT_GAP) {
@@ -222,8 +215,7 @@ impl Gaps {
 
 static GAPS: Mutex<Gaps> = Mutex::new(Gaps([None; EVENTS]));
 
-/// Play `sound` from `theme` on a thread of its own; one plays at a time and a sound asked for while
-/// another plays is skipped.
+/// On its own thread. A sound asked for while another plays is skipped.
 pub fn play(sound: Sound, theme: String) {
     spawn_player(move || match &sound {
         Sound::Name(name) => resolve(&sound_dirs(), &theme, name),
@@ -231,7 +223,7 @@ pub fn play(sound: Sound, theme: String) {
     });
 }
 
-/// [`play`] `event`'s sound from `theme`, unless it sounded within [`EVENT_GAP`].
+/// Plays nothing when `event` sounded within [`EVENT_GAP`].
 pub fn play_event(event: Event, theme: String) {
     let due = (GAPS.lock().unwrap_or_else(|e| e.into_inner())).due(event, Instant::now());
     if due {
@@ -242,13 +234,11 @@ pub fn play_event(event: Event, theme: String) {
     }
 }
 
-/// Whether a sound is playing, or about to.
 pub fn playing() -> bool {
     PLAYING.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
-/// Wait up to `max` for the sound playing now to end, so a session or program about to end is
-/// heard to the end.
+/// For a session or program about to end, so its last sound is heard to the end.
 pub fn wait_quiet(max: Duration) {
     let until = Instant::now() + max;
     while playing() && Instant::now() < until {
@@ -277,7 +267,7 @@ fn spawn_player(find: impl FnOnce() -> Option<PathBuf> + Send + 'static) {
     }
 }
 
-/// Take the slot `busy` at `now` when no sound holds it or the one that does is stuck.
+/// Fails while a sound holds the slot, unless that one is stuck.
 fn take_slot(busy: &mut Option<Instant>, now: Instant) -> bool {
     let free =
         busy.is_none_or(|since| now.saturating_duration_since(since) > MAX_PLAY + STUCK_GRACE);
@@ -287,7 +277,7 @@ fn take_slot(busy: &mut Option<Instant>, now: Instant) -> bool {
     free
 }
 
-/// Free the slot the sound started at `started` took, unless a later sound took it over.
+/// Leaves the slot alone when a later sound took it over.
 fn free_slot(started: Instant) {
     let mut busy = PLAYING.lock().unwrap_or_else(|e| e.into_inner());
     if *busy == Some(started) {
@@ -295,8 +285,7 @@ fn free_slot(started: Instant) {
     }
 }
 
-/// Set in every process cargo starts (`cargo test`, nextest, `cargo run`): such a process plays
-/// nothing, so a test never sounds on the desktop running it.
+/// Cargo sets this in every process it starts, so a test never sounds on the desktop running it.
 const UNDER_CARGO: &str = "CARGO_MANIFEST_DIR";
 
 /// Play `path` to its end or [`MAX_PLAY`]; whether the player started.
@@ -335,7 +324,7 @@ fn run(path: &Path) -> bool {
 mod tests {
     use super::*;
 
-    /// A temp tree removed on drop, so a failing test leaves nothing behind.
+    /// Removed on drop.
     struct Tree(PathBuf);
 
     impl std::ops::Deref for Tree {

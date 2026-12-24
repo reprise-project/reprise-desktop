@@ -3,7 +3,6 @@
 
 use std::time::{Duration, Instant};
 
-/// The pointer resting on `on` at `at` since `since`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rest<K> {
     pub on: K,
@@ -12,8 +11,8 @@ pub struct Rest<K> {
 }
 
 impl<K: Copy + PartialEq> Rest<K> {
-    /// `rest` once the pointer moved to `at` over `on` (None: over nothing with a tip): kept while
-    /// the tip for that same `on` is `up`, else started again at `now`.
+    /// `on` is None over nothing with a tip. The rest is kept while the tip for that same `on` is
+    /// `up`, else started again.
     pub fn moved(
         rest: Option<Rest<K>>,
         on: Option<K>,
@@ -28,7 +27,6 @@ impl<K: Copy + PartialEq> Rest<K> {
         }
     }
 
-    /// The rest has lasted `delay` at `now`.
     pub fn due(&self, now: Instant, delay: Duration) -> bool {
         now.duration_since(self.since) >= delay
     }

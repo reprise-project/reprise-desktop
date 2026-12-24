@@ -1,5 +1,3 @@
-//! A dma-buf mapped for reading on the CPU.
-
 use super::EncodeError;
 use std::os::fd::{AsRawFd, OwnedFd};
 

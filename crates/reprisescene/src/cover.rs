@@ -23,7 +23,6 @@ use crate::{
     render::{Mode, Pass, View},
 };
 
-/// What an output shows ([`Scene::shows_of`]).
 pub(crate) struct Shows {
     pub(crate) output: Output,
     /// The leaves it draws part of and every tree above one.
@@ -32,8 +31,7 @@ pub(crate) struct Shows {
     pub(crate) walked: HashSet<NodeId>,
 }
 
-/// Per output, the surface nodes it draws only where glass reads them ([`Scene::covered_on`]),
-/// each output walked when first asked about.
+/// Per output, the surface nodes it draws only where glass reads them, walked when first asked.
 pub(crate) struct Covered<'s, R: Renderer, D> {
     scene: &'s Scene<R, D>,
     /// The surface whose commit asks ([`Scene::covered_on`]).
@@ -51,8 +49,7 @@ impl<R: Renderer, D> Covered<'_, R, D> {
         self.read_at(node, output).is_some_and(<[_]>::is_empty)
     }
 
-    /// Where `output` draws surface node `node` when it lies under opaque leaves: only where glass
-    /// reads it. None when the output draws it on the screen or nowhere near.
+    /// `None` when `output` draws `node` on the screen or nowhere near.
     pub(crate) fn read_at(
         &self,
         node: NodeId,
@@ -69,7 +66,6 @@ impl<R: Renderer, D> Scene<R, D> {
         self.covered_after(None)
     }
 
-    /// [`Scene::covered`] asked by the commit of `committed`.
     pub(crate) fn covered_after<'s>(
         &'s self,
         committed: Option<&'s WlSurface>,
@@ -81,8 +77,6 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// The surface nodes `output` draws only where glass reads them ([`Scene::leaves_on`]),
-    /// asked by the commit of `committed`.
     fn covered_on(&self, output: &Output, committed: Option<&WlSurface>) -> Vec<ReadAt> {
         self.cover_of(output, committed)
             .map_or_else(Vec::new, |m| m.nodes.clone())
@@ -139,14 +133,11 @@ impl<R: Renderer, D> Scene<R, D> {
         .ok()
     }
 
-    /// How many cover walks the scene has made.
     #[doc(hidden)]
     pub fn cover_walks(&self) -> u64 {
         self.cover_walks.get()
     }
 
-    /// What [`Scene::leaves_on`] reads beyond the nodes for a view at `scale`, of each node it can
-    /// reach.
     fn inputs(&self, scale: f64) -> Vec<(NodeId, Input)> {
         (self.live())
             .filter(|(id, _)| self.coords(*id).is_some_and(|(_, visible)| visible))
@@ -154,8 +145,7 @@ impl<R: Renderer, D> Scene<R, D> {
             .collect()
     }
 
-    /// Whether `inputs`, read at these [`Scene::changes`], are as they were; after a commit of
-    /// `committed`, of the surfaces only that one is read.
+    /// After the commit of `committed`, only that surface is read.
     fn inputs_hold(
         &self,
         inputs: &[(NodeId, Input)],
@@ -175,15 +165,13 @@ impl<R: Renderer, D> Scene<R, D> {
         })
     }
 
-    /// A surface was destroyed, which no commit tells: the next question about what is covered
-    /// walks again.
+    /// No commit tells that a surface was destroyed, so the next question walks again.
     pub fn surface_gone(&mut self) {
         self.cover.get_mut().clear();
     }
 
-    /// The outputs where part of `nodes` shows: those [`Scene::outputs_of`] lists, less those on
-    /// which every leaf under `nodes` is covered by the rule [`Scene::outputs_showing`] applies
-    /// to surfaces.
+    /// [`Scene::outputs_of`] `nodes`, less those where every leaf under `nodes` is covered, by
+    /// [`Scene::outputs_showing`]'s rule.
     pub fn outputs_drawing(&self, nodes: &[NodeId]) -> Vec<Output> {
         let mut out: Vec<Output> = Vec::new();
         for &n in nodes {
@@ -200,9 +188,8 @@ impl<R: Renderer, D> Scene<R, D> {
         out
     }
 
-    /// Whether `output` shows part of a node `sought` takes, by [`Scene::shows_of`]'s rule. The
-    /// walk ends at the first leaf of one that lies outside the opaque leaves above it; when none
-    /// does, [`Seek::Not`] holds what the output shows, which may still hold one (glass reads it).
+    /// The walk ends at the first sought leaf outside the opaque leaves above it. With none,
+    /// [`Seek::Not`] holds what the output shows, which may still hold one (glass reads it).
     pub(crate) fn seek_on(&self, output: &Output, sought: &dyn Fn(NodeId) -> bool) -> Seek {
         match self.leaves_on(output, Some(&|id| self.draws_for(id, sought))) {
             Leaves::NoView => Seek::NoView,
@@ -211,8 +198,7 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// The nodes `output` shows part of: each leaf not covered ([`Scene::leaves_on`]), the trees
-    /// above it and, for a hoisted node, the tree it draws in and those above.
+    /// The leaves not covered, the trees above them and, for a hoisted node, those it draws in.
     fn shows_of(&self, output: &Output, leaves: Vec<Leaf>) -> Shows {
         let mut s = Shows {
             output: output.clone(),
@@ -239,8 +225,7 @@ impl<R: Renderer, D> Scene<R, D> {
         s
     }
 
-    /// Whether leaf `id` draws as part of a node `of` takes: itself, a tree above it or, for a
-    /// hoisted node, the tree it draws in or one above that.
+    /// Whether `of` takes `id`, a tree above it or, for a hoisted node, one it draws in.
     fn draws_for(&self, id: NodeId, of: &dyn Fn(NodeId) -> bool) -> bool {
         let up = |from| std::iter::successors(Some(from), |&n| self.node(n)?.parent.map(|p| p.0));
         let mut hoisted = false;
@@ -257,12 +242,10 @@ impl<R: Renderer, D> Scene<R, D> {
                 .is_some_and(|(into, _)| up(*into).any(of))
     }
 
-    /// The leaves `output` shows part of, each covered when it lies under opaque leaves drawn
-    /// above it at full opacity and outside what every custom node the output draws reads
-    /// ([`CustomNode::reads_beneath`](crate::CustomNode::reads_beneath)), or where it reads only
-    /// through opaque leaves its backdrop holds over the leaf ([`Veil`]). A custom node that
-    /// cannot say reads all of the output beneath it. Ends at the first leaf outside the opaque
-    /// leaves above it that `stop` takes.
+    /// The leaves `output` shows part of. One is covered when it lies under opaque leaves at full
+    /// opacity and no custom node the output draws reads it (`reads_beneath`), or only through a
+    /// [`Veil`]; a custom node that cannot say reads everything beneath it. Ends at the first leaf
+    /// outside the opaque leaves above it that `stop` takes.
     fn leaves_on(&self, output: &Output, stop: Option<&dyn Fn(NodeId) -> bool>) -> Leaves {
         let Some(view) = View::of(output) else {
             return Leaves::NoView;
@@ -400,7 +383,7 @@ enum Input {
 }
 
 impl Input {
-    /// `n`'s, for a view at `scale`; None for a node [`Scene::changes`] counts whole.
+    /// `None` for a node [`Scene::changes`] counts whole.
     fn of<R: Renderer, D>(n: &Node<R, D>, scale: f64) -> Option<Input> {
         match &n.content {
             Content::Surface(s) => {
@@ -413,7 +396,6 @@ impl Input {
     }
 }
 
-/// What [`Scene::leaves_on`] walked.
 enum Leaves {
     NoView,
     /// A leaf its `stop` took.
@@ -421,7 +403,6 @@ enum Leaves {
     All(Vec<Leaf>),
 }
 
-/// What [`Scene::seek_on`] found.
 pub(crate) enum Seek {
     NoView,
     Shown,
@@ -449,7 +430,6 @@ struct Leaf {
     read_at: Option<Vec<Rectangle<i32, Logical>>>,
 }
 
-/// A custom node the output shows part of, in walk order (front first).
 struct Custom {
     shown: Rectangle<i32, Logical>,
     /// Wholly under opaque leaves on the screen.
@@ -476,7 +456,6 @@ struct Veil {
 }
 
 impl Read {
-    /// Whether this read reaches part of the leaf at `rect` and `order` ([`Read::seen`]).
     fn sees(&self, rect: Rectangle<i32, Logical>, order: usize, veils: &[Veil]) -> bool {
         !self.seen(rect, order, veils).is_empty()
     }
@@ -525,8 +504,7 @@ fn reads(mut customs: Vec<Custom>, veils: &[Veil]) -> (Vec<Read>, usize) {
     (reads, from)
 }
 
-/// The layout rectangles leaf `n` at `pos` draws opaque at full opacity, as its elements report
-/// them; none for a custom node or a buffer with no opaque region set.
+/// In layout; none for a custom node or a buffer with no opaque region set.
 fn opaque_parts<R: Renderer, D>(
     n: &Node<R, D>,
     pos: Point<i32, Logical>,
@@ -542,9 +520,8 @@ fn opaque_parts<R: Renderer, D>(
     }
 }
 
-/// The box ([`tree_box`](crate::grid::tree_box)) and the opaque regions of `surface` and its mapped
-/// subsurfaces, the surface's origin at `pos`. As in Smithay's surface element, a surface its alpha
-/// modifier fades below 1 has none of its own.
+/// The tree's box and opaque regions, its root at `pos`. As in Smithay's surface element, a
+/// surface its alpha modifier fades below 1 has none of its own.
 fn surface_shape(
     surface: &WlSurface,
     pos: Point<i32, Logical>,
@@ -581,8 +558,8 @@ fn surface_shape(
     (bounds, out)
 }
 
-/// How far, logical, an opaque edge inside the view moves in at `scale`: elements round their
-/// edges to whole physical pixels, which at a fractional scale can move them by one.
+/// Logical: elements round their edges to whole physical pixels, which at a fractional scale can
+/// move them by one.
 fn rounding_inset(scale: f64) -> i32 {
     if scale.fract() == 0.0 {
         0

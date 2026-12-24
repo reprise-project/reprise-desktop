@@ -1,8 +1,6 @@
-//! A notification-area item for an applet: a StatusNotifierItem with a dbusmenu, served on its own
-//! D-Bus thread, plus balloons through `org.freedesktop.Notifications` and the single-instance bus name.
-//!
-//! The applet hands over a [`Config`] and a [`Shown`], talks to the thread through [`TrayHandle`] and
-//! drains [`Msg`]s on every wake. Row meaning, icon art and click handling stay with the applet.
+//! A StatusNotifierItem with a dbusmenu for an applet, served on its own D-Bus thread, plus
+//! balloons through `org.freedesktop.Notifications` and the single-instance bus name. The applet
+//! talks to the thread through [`TrayHandle`] and drains [`Msg`]s on every wake.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -47,7 +45,8 @@ pub struct Config {
     pub raise: Raise,
 }
 
-/// How a second instance raises the first: SNI `Activate`, or a click on one dbusmenu row when `Activate` opens something else.
+/// How a second instance raises the first. `MenuRow` clicks a dbusmenu row, for an item whose
+/// `Activate` opens something else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Raise {
     Activate,
@@ -57,14 +56,12 @@ pub enum Raise {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Icon {
     Name(String),
-    /// One picture drawn at several square sizes: the host takes the one that fits its icon at
-    /// the output's scale.
+    /// One picture at several square sizes: the host takes the one that fits at the output's scale.
     Pixmaps(Pixmaps),
-    /// An icon and its badge, served as the overlay so the host draws it on after inking a
-    /// glyph icon.
+    /// The badge is the overlay icon, so the host draws it on after inking a glyph icon.
     Badged(Box<Icon>, Pixmaps),
-    /// A `reprisekit::trayart::TrayArt` id, served as `org.reprise.TrayItem.Art`, which the
-    /// Reprise compositor draws in the interface's own style; the icon is what other hosts show.
+    /// A `reprisekit::trayart::TrayArt` id (`org.reprise.TrayItem.Art`), which Reprise draws in the
+    /// interface's own style; other hosts show the icon.
     Art(String, Box<Icon>),
 }
 
@@ -87,7 +84,6 @@ impl Icon {
         }
     }
 
-    /// The [`Icon::Art`] id, empty without one.
     fn art(&self) -> &str {
         match self {
             Icon::Art(id, _) => id,
@@ -118,19 +114,17 @@ pub type Pixmaps = Vec<(i32, Vec<u8>)>;
 pub struct Node {
     pub id: i32,
     pub label: String,
-    /// The row's access key, a char index into `label`, set by [`Node::marked`].
+    /// A char index into `label`, set by [`Node::marked`].
     pub mnemonic: Option<usize>,
     pub separator: bool,
     pub toggle: Option<bool>,
-    /// The toggle is one of a set of radio rows (a bullet) rather than a checkmark.
     pub radio: bool,
-    /// The menu's default row, drawn bold by the host: what a double click on the icon does. Sent as [`DEFAULT_PROP`].
+    /// Drawn bold by the host: what a double click on the icon does. Sent as [`DEFAULT_PROP`].
     pub default: bool,
-    /// False for a greyed row that only tells something.
     pub enabled: bool,
 }
 
-/// The dbusmenu property marking a menu's default row, a vendor property under the spec's `x-<vendor>-` prefix.
+/// A vendor property under the dbusmenu spec's `x-<vendor>-` prefix.
 pub const DEFAULT_PROP: &str = "x-reprise-default";
 
 impl Node {
@@ -160,7 +154,6 @@ impl Node {
         }
     }
 
-    /// A greyed row: a line of status in the menu, no click.
     pub fn inert(id: i32, label: impl Into<String>) -> Node {
         Node {
             enabled: false,
@@ -168,8 +161,7 @@ impl Node {
         }
     }
 
-    /// Reads the label's access key as the kit's menus do (`split_mnemonic`). For translated rows,
-    /// never for names a row shows.
+    /// Reads the label's access key. For translated rows, never for names a row shows.
     pub fn marked(self) -> Node {
         let (label, mnemonic) = reprisekit::text::split_mnemonic(&self.label);
         Node {
@@ -179,7 +171,7 @@ impl Node {
         }
     }
 
-    /// The label as dbusmenu sends it: `_` before the access key, every literal `_` doubled.
+    /// `_` marks the access key, so every literal `_` is doubled.
     pub fn dbus_label(&self) -> String {
         let mut out = String::with_capacity(self.label.len() + 1);
         for (i, c) in self.label.chars().enumerate() {
@@ -216,9 +208,8 @@ impl Node {
     }
 }
 
-/// A dbusmenu's rows, each standing for a value of the applet's `T`. A row's id comes from its
-/// value, so it stays the same across rebuilds and a click on a menu the host still shows from an
-/// earlier layout means the same row.
+/// Rows standing for values of the applet's `T`. A row's id comes from its value, so a click on a
+/// menu the host still shows from an earlier layout means the same row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rows<T> {
     nodes: Vec<Node>,
@@ -241,17 +232,15 @@ impl<T> Default for Rows<T> {
 }
 
 impl<T: Hash + PartialEq + Clone> Rows<T> {
-    /// The id `row` gets: positive, since 0 is the dbusmenu's root.
+    /// Positive, since 0 is the dbusmenu's root.
     pub fn id(row: &T) -> i32 {
         key_id(&RowKey::Row(row))
     }
 
-    /// The message a click on `row`'s row sends.
     pub fn clicked(row: &T) -> Msg {
         Msg::Clicked(Self::id(row))
     }
 
-    /// Appends the row for `row`, which `node` makes from its id.
     pub fn add(&mut self, row: T, node: impl FnOnce(i32) -> Node) -> &mut Self {
         let id = self.free(Self::id(&row));
         self.rows.push((id, row));
@@ -259,9 +248,8 @@ impl<T: Hash + PartialEq + Clone> Rows<T> {
         self
     }
 
-    /// The Airplane Mode check row for `mode` as `row`. Under a hardware kill it greys, with
-    /// `note`'s greyed row under it saying
-    /// `killed`. `label` is the check row's text, its `&` marking the access key.
+    /// The Airplane Mode check row. Under a hardware kill it greys, with `killed` in `note`'s
+    /// greyed row under it. `label`'s `&` marks the access key.
     pub fn airplane(
         &mut self,
         row: T,
@@ -307,7 +295,7 @@ impl<T: Hash + PartialEq + Clone> Rows<T> {
         self.nodes
     }
 
-    /// `id`, or the next one up no node has yet: two values whose hashes meet still get a row each.
+    /// Two values whose hashes meet still get a row each.
     fn free(&self, mut id: i32) -> i32 {
         while self.nodes.iter().any(|n| n.id == id) {
             id = id.checked_add(1).unwrap_or(1);
@@ -322,7 +310,6 @@ fn key_id<T: Hash>(key: &RowKey<'_, T>) -> i32 {
     ((h.finish() >> 33) as i32).max(1)
 }
 
-/// What the item shows: written by the applet through `set_state`, read by both served interfaces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub icon: Icon,
@@ -333,15 +320,15 @@ pub struct Shown {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Msg {
-    /// Left click, in global layout coordinates: reported over the icon's centre on the taskbar's edge
-    /// facing the screen, so a popup opened there meets the bar.
+    /// Left click, in layout coordinates: over the icon's centre on the taskbar's edge facing the
+    /// screen, so a popup opened there meets the bar.
     Activate(i32, i32),
     SecondaryActivate,
     Scroll(i32),
     Clicked(i32),
-    /// A balloon sent with `notify_clickable` was clicked, by its tag; the window's token waits in `take_activation_token`.
+    /// By the tag of `notify_clickable`; the window's token waits in `take_activation_token`.
     BalloonClicked(u32),
-    /// Button `i` (in the order given) of a balloon sent with `notify_buttons` was pressed, by its tag; the token waits as for a click.
+    /// By the tag of `notify_buttons` and the button's place; the token waits as for a click.
     BalloonButton(u32, usize),
 }
 
@@ -398,18 +385,17 @@ enum Cmd {
         body: String,
         tag: Option<u32>,
         buttons: Vec<String>,
-        /// An icon name in place of [`Config::notify_icon`].
+        /// In place of [`Config::notify_icon`].
         icon: Option<String>,
-        /// A `TrayArt` id in place of the one the item shows.
+        /// A `TrayArt` id in place of the item's.
         art: Option<String>,
-        /// How long the server keeps it up; `None` leaves it to the server.
+        /// `None` leaves it to the server.
         expire: Option<Duration>,
-        /// The `resident` hint: a click leaves it open in the server's list.
+        /// A click leaves it open in the server's list.
         resident: bool,
-        /// The critical `urgency` hint.
         urgent: bool,
     },
-    /// Close every balloon sent with this tag that is still open.
+    /// Closes every open balloon with this tag.
     Withdraw(u32),
 }
 
@@ -426,8 +412,8 @@ impl TrayHandle {
         let _ = self.commands.send_blocking(Cmd::Set(shown));
     }
 
-    /// A balloon over the tray, through `org.freedesktop.Notifications`. `body` is plain text: the spec
-    /// lets a daemon read a markup subset, so what came off the air (an SSID) is escaped here.
+    /// `body` is plain text: the spec lets a daemon read a markup subset, so what came off the air
+    /// (an SSID) is escaped here.
     pub fn notify(&self, summary: &str, body: &str) {
         let _ = self.commands.send_blocking(Cmd::Notify {
             summary: summary.into(),
@@ -442,7 +428,6 @@ impl TrayHandle {
         });
     }
 
-    /// [`TrayHandle::notify`] with icon name `icon` in place of [`Config::notify_icon`].
     pub fn notify_with_icon(&self, summary: &str, body: &str, icon: &str) {
         let _ = self.commands.send_blocking(Cmd::Notify {
             summary: summary.into(),
@@ -457,9 +442,8 @@ impl TrayHandle {
         });
     }
 
-    /// A balloon about the tray picture `art` names (a `TrayArt` id): an interface with its own
-    /// picture for it shows that in place of [`Config::notify_icon`]. With `tag`, as
-    /// [`TrayHandle::notify_clickable`].
+    /// `art` is a `TrayArt` id: an interface with its own picture for it shows that in place of
+    /// [`Config::notify_icon`]. With `tag`, as [`TrayHandle::notify_clickable`].
     pub fn notify_art(&self, summary: &str, body: &str, tag: Option<u32>, art: String) {
         let _ = self.commands.send_blocking(Cmd::Notify {
             summary: summary.into(),
@@ -474,9 +458,8 @@ impl TrayHandle {
         });
     }
 
-    /// [`TrayHandle::notify_resident`] about the tray picture `art` names, for news that cannot
-    /// wait: critical, so it shows over a full-screen window and under Do Not Disturb, and stays
-    /// until closed or withdrawn.
+    /// [`TrayHandle::notify_resident`] for news that cannot wait: critical, so it shows over a
+    /// full-screen window and under Do Not Disturb, and stays until closed or withdrawn.
     pub fn notify_urgent(&self, summary: &str, body: &str, tag: u32, art: String) {
         let _ = self.commands.send_blocking(Cmd::Notify {
             summary: summary.into(),
@@ -505,9 +488,8 @@ impl TrayHandle {
         });
     }
 
-    /// [`TrayHandle::notify_clickable`], or [`TrayHandle::notify_buttons`] with `buttons`, for
-    /// news [`TrayHandle::withdraw`] takes back: a click leaves it open in the server's list, so
-    /// the withdraw still finds it.
+    /// For news [`TrayHandle::withdraw`] takes back: a click leaves it open in the server's list,
+    /// so the withdraw still finds it. `buttons` as for [`TrayHandle::notify_buttons`].
     pub fn notify_resident(&self, summary: &str, body: &str, tag: u32, buttons: &[&str]) {
         let _ = self.commands.send_blocking(Cmd::Notify {
             summary: summary.into(),
@@ -522,7 +504,7 @@ impl TrayHandle {
         });
     }
 
-    /// A balloon with a button per label and no click on its body; a press comes back as [`Msg::BalloonButton`].
+    /// A button per label and no click on the body; a press comes back as [`Msg::BalloonButton`].
     pub fn notify_buttons(&self, summary: &str, body: &str, tag: u32, buttons: &[&str]) {
         let _ = self.commands.send_blocking(Cmd::Notify {
             summary: summary.into(),
@@ -537,8 +519,7 @@ impl TrayHandle {
         });
     }
 
-    /// [`TrayHandle::notify_buttons`] for a balloon asking a decision, kept up for `expire`
-    /// in place of the server's default.
+    /// For a balloon asking a decision, kept up for `expire` in place of the server's default.
     pub fn notify_ask(
         &self,
         summary: &str,
@@ -560,25 +541,24 @@ impl TrayHandle {
         });
     }
 
-    /// Takes down the balloons sent with `tag` that are still open, and out of the server's list,
-    /// a resident one also after the user closed it: for news that no longer holds.
+    /// Takes the balloons with `tag` down and out of the server's list, a resident one also after
+    /// the user closed it.
     pub fn withdraw(&self, tag: u32) {
         let _ = self.commands.send_blocking(Cmd::Withdraw(tag));
     }
 
-    /// What a second instance handed over before its raise, or a balloon click left, once; for the
-    /// `Reply::activate` of the window the raise shows.
+    /// What a second instance or a balloon click handed over, once, for the `Reply::activate` of
+    /// the window the raise shows.
     pub fn take_handoff(&self) -> Option<Handoff> {
         lock(&self.token).take()
     }
 
-    /// The token [`TrayHandle::take_handoff`] would give, for a window another process opens.
+    /// [`TrayHandle::take_handoff`]'s token, for a window another process opens.
     pub fn take_activation_token(&self) -> Option<String> {
         self.take_handoff().and_then(|h| h.token)
     }
 
-    /// A handle with no tray behind it, holding `handoff` as if a second instance had sent it: for
-    /// the applets' tests.
+    /// For the applets' tests: no tray, and `handoff` as if a second instance had sent it.
     #[doc(hidden)]
     pub fn holding(handoff: Handoff) -> TrayHandle {
         TrayHandle {
@@ -587,8 +567,7 @@ impl TrayHandle {
         }
     }
 
-    /// A handle with no tray behind it whose balloons land in the returned [`Sent`]: for the
-    /// applets' tests.
+    /// For the applets' tests: no tray, and what it is told lands in [`Sent`].
     #[doc(hidden)]
     pub fn recording() -> (TrayHandle, Sent) {
         let (commands, rx) = async_channel::unbounded();
@@ -600,12 +579,10 @@ impl TrayHandle {
     }
 }
 
-/// The balloons a [`TrayHandle::recording`] handle sent.
 #[doc(hidden)]
 pub struct Sent(async_channel::Receiver<Cmd>);
 
-/// One thing a [`TrayHandle::recording`] handle sent: a new state with the picture name it shows
-/// (empty for none), or a balloon's summary.
+/// A new state with the picture name it shows (empty for none), or a balloon's summary.
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seen {
@@ -617,7 +594,7 @@ pub enum Seen {
 }
 
 impl Sent {
-    /// Each state and balloon sent since the last call, in the order sent.
+    /// Since the last call, in the order sent.
     pub fn stream(&self) -> Vec<Seen> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .map(|c| match c {
@@ -633,7 +610,7 @@ impl Sent {
             .collect()
     }
 
-    /// Each balloon sent since the last call, as its summary and whether it is critical.
+    /// Each balloon since the last call: its summary and whether it is critical.
     pub fn urgencies(&self) -> Vec<(String, bool)> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .filter_map(|c| match c {
@@ -645,7 +622,7 @@ impl Sent {
             .collect()
     }
 
-    /// Each balloon sent since the last call, as its summary and how long it asked to stay up.
+    /// Each balloon since the last call: its summary and how long it asked to stay up.
     pub fn balloons(&self) -> Vec<(String, Option<Duration>)> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .filter_map(|c| match c {
@@ -658,9 +635,8 @@ impl Sent {
     }
 }
 
-/// The handoff for the tray messages one wake handled (`raised`), paired with the window they
-/// showed. A message that shows none drops it: it came with that message, not a later one. A wake
-/// with no message leaves it for the message still on its way.
+/// The handoff goes with the messages one wake handled (`raised`): one that shows no window drops
+/// it, and a wake with no message leaves it for the one on its way.
 pub fn handoff_for<W>(
     tray: Option<&TrayHandle>,
     raised: bool,
@@ -670,7 +646,7 @@ pub fn handoff_for<W>(
     shown.zip(handoff)
 }
 
-/// `s` as a notification body reads it literally: the markup subset's three characters escaped.
+/// Escapes the markup subset's three characters.
 pub fn escape_markup(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -714,9 +690,8 @@ fn hand_token(handoff: &Token, token: String) {
     });
 }
 
-/// What the item tells a Reprise host beside the SNI interface: the [`Handoff`] of a second
-/// instance or of the tray host's click by key (the SNI interface carries only a token), and the
-/// icon's [`Icon::Art`].
+/// What a Reprise host gets beside the SNI interface, which carries only a token: the whole
+/// [`Handoff`], and the icon's [`Icon::Art`].
 struct Handoffs(Token, Arc<Mutex<State>>);
 
 #[zbus::interface(name = "org.reprise.TrayItem")]
@@ -878,7 +853,7 @@ impl Menu {
         })
     }
 
-    /// The layout never changes behind the host's back: `set_state` bumps the revision and signals `LayoutUpdated`.
+    /// No update is ever due: `set_state` bumps the revision and signals `LayoutUpdated`.
     fn about_to_show(&self, _id: i32) -> bool {
         false
     }
@@ -917,7 +892,7 @@ impl Menu {
     ) -> zbus::Result<()>;
 }
 
-/// Tell the watcher about our item. Harmless when no watcher is up: the next `NameOwnerChanged` brings us back.
+/// Harmless when no watcher is up: the next `NameOwnerChanged` brings us back.
 async fn register(conn: &Connection) {
     let Ok(proxy) = Proxy::new(conn, WATCHER_NAME, WATCHER_PATH, WATCHER_NAME).await else {
         return;
@@ -930,14 +905,13 @@ async fn register(conn: &Connection) {
     }
 }
 
-/// Whether a start with `args` shows the running copy: one with `--tray` (autostart, window
-/// hidden) leaves it as it is.
+/// A start with `--tray` (autostart, window hidden) leaves the running copy as it is.
 fn raises_running<S: AsRef<std::ffi::OsStr>>(args: impl IntoIterator<Item = S>) -> bool {
     !args.into_iter().any(|a| a.as_ref() == "--tray")
 }
 
-/// Ask the instance that owns the bus name to show itself, handing over our [`Handoff`] first so its
-/// window takes focus, with its cues out after a start by key.
+/// Hands our [`Handoff`] over before the raise, so the window takes focus, with its cues out after
+/// a start by key.
 async fn activate_existing(conn: &Connection, config: &Config) {
     let handoff = Handoff::from_env();
     if handoff != Handoff::default()
@@ -987,7 +961,6 @@ async fn publish(conn: &Connection, state: &Arc<Mutex<State>>) {
     }
 }
 
-/// The `Notify` actions list: a key and label per button, else a `default` action when `clickable`.
 fn actions(clickable: bool, buttons: &[String]) -> Vec<String> {
     if !buttons.is_empty() {
         buttons
@@ -1004,8 +977,7 @@ fn actions(clickable: bool, buttons: &[String]) -> Vec<String> {
 
 const BUTTON_KEY: &str = "button";
 
-/// A balloon: `Notify(app_name, replaces_id, icon, summary, body, actions, hints, timeout)`, with
-/// [`actions`], [`tray_hints`] and [`expire_ms`]. The server's id for it, None when the call failed.
+/// The server's id for it, `None` when the call failed.
 #[expect(clippy::too_many_arguments)]
 async fn notify(
     conn: &Connection,
@@ -1044,7 +1016,7 @@ async fn notify(
     }
 }
 
-/// `CloseNotification(id)`: the server takes balloon `id` down and out of its list.
+/// Takes the balloon down and out of the server's list.
 async fn close(conn: &Connection, id: u32) {
     let Ok(proxy) = Proxy::new(conn, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME).await else {
         return;
@@ -1059,9 +1031,8 @@ fn expire_ms(expire: Option<Duration>) -> i32 {
     expire.map_or(-1, |d| i32::try_from(d.as_millis()).unwrap_or(i32::MAX))
 }
 
-/// The icon name and `TrayArt` id a balloon goes out with: its own icon and art, else the
-/// program's icon and the art the item shows now, `shown` (empty for none). A balloon with an
-/// icon of its own takes no art but its own.
+/// A balloon's own icon and art, else the program's icon and the art the item shows now (`shown`,
+/// empty for none). One with an icon of its own takes no art but its own.
 fn balloon_look(
     config: &Config,
     icon: Option<String>,
@@ -1109,13 +1080,13 @@ fn balloon_signal(m: &zbus::Message) -> Option<BalloonSignal> {
     }
 }
 
-/// The clickable balloons and balloons with buttons still up, by server id, with the tag each comes
-/// back with and whether it is resident: a resident balloon stays clickable until it closes.
+/// Balloons up with a click or buttons: by server id, their tag and whether they are resident. A
+/// resident one stays clickable until it closes.
 #[derive(Debug, Default)]
 struct Clickable(HashMap<u32, (u32, bool)>);
 
 impl Clickable {
-    /// What a server signal means here: a click or button press on one of ours, by its tag; its token goes to `token`.
+    /// A click or button press on one of ours; its token goes to `token`.
     fn on(&mut self, signal: BalloonSignal, token: &Token) -> Option<Msg> {
         match signal {
             BalloonSignal::ActivationToken(id, t) if self.0.contains_key(&id) => {
@@ -1146,9 +1117,8 @@ impl Clickable {
     }
 }
 
-/// The tagged balloons the server lists, by server id, with their tag and whether they are
-/// resident: what [`TrayHandle::withdraw`] closes. A resident one the user closed stays, as the
-/// server's history may still show it.
+/// The tagged balloons the server lists, for [`TrayHandle::withdraw`], as in [`Clickable`]. A
+/// resident one the user closed stays, as the server's history may still show it.
 #[derive(Debug, Default)]
 struct Open(HashMap<u32, (u32, bool)>);
 
@@ -1161,7 +1131,6 @@ impl Open {
         }
     }
 
-    /// The ids of the balloons sent with `tag`, which leave the map.
     fn take(&mut self, tag: u32) -> Vec<u32> {
         let ids: Vec<u32> = (self.0.iter())
             .filter(|(_, (t, _))| *t == tag)
@@ -1174,7 +1143,7 @@ impl Open {
     }
 }
 
-/// Follow the server's balloon signals, only from its current owner (see [`reprisebus::owner_signals`]).
+/// Only from the server's current owner (see [`reprisebus::owner_signals`]).
 async fn balloon_signals(conn: &Connection) -> futures_util::stream::BoxStream<'static, Wakeup> {
     let mut rules = Vec::new();
     for member in ["ActivationToken", "ActionInvoked", "NotificationClosed"] {
@@ -1213,7 +1182,6 @@ enum Wakeup {
     Closed,
 }
 
-/// Why [`run`] returned.
 #[derive(Debug, PartialEq)]
 enum Ended {
     HandleDropped,
@@ -1321,8 +1289,7 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
     Ended::HandleDropped
 }
 
-/// Serves the item, its handoffs and its menu on `conn`, then asks for the program's bus name;
-/// whether it got the name.
+/// Serves the item, its handoffs and its menu; returns whether it got the program's bus name.
 async fn serve_item(conn: &Connection, shared: &Shared) -> zbus::Result<bool> {
     let server = conn.object_server();
     server.at(ITEM_PATH, Item(shared.clone())).await?;
@@ -1339,7 +1306,6 @@ async fn serve_item(conn: &Connection, shared: &Shared) -> zbus::Result<bool> {
     Ok(matches!(owned, Ok(RequestNameReply::PrimaryOwner)))
 }
 
-/// A new session bus connection with the item served on it and the program's name owned.
 async fn reconnect(shared: &Shared) -> zbus::Result<Connection> {
     let conn = Connection::session().await?;
     match serve_item(&conn, shared).await? {
@@ -1348,8 +1314,7 @@ async fn reconnect(shared: &Shared) -> zbus::Result<Connection> {
     }
 }
 
-/// Serves the item on `conn` until every handle is gone, connecting again with
-/// [`reprisebus::reconnect_pause`] between tries each time the connection closes.
+/// Until every handle is gone, connecting again with [`reprisebus::reconnect_pause`] between tries.
 fn serve(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd>) {
     let mut conn = Some(conn);
     let mut pause = Duration::ZERO;
@@ -1380,25 +1345,23 @@ fn serve(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd
     }
 }
 
-/// How long `start` waits for the bus thread. A bus that answers nothing would otherwise keep the window off the screen.
+/// A bus that answers nothing would otherwise keep the window off the screen.
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub enum Started {
-    /// The item is up: push state through the handle, drain the receiver on every wake.
+    /// Drain the receiver on every wake.
     Running(TrayHandle, Receiver<Msg>),
-    /// Another instance owns the bus name (and was asked to raise itself, unless this start has
-    /// `--tray`); this one should exit.
+    /// It was asked to raise itself, unless this start has `--tray`; this one should exit.
     AlreadyRunning,
-    /// No session bus or thread, or no answer within `READY_TIMEOUT`: the program runs with its window only.
+    /// No bus, thread or answer within `READY_TIMEOUT`: the program runs with its window only.
     Unavailable,
 }
 
-/// A running item's handle and the receiver the applet drains on every wake.
 pub type Tray = (TrayHandle, Receiver<Msg>);
 
 impl Started {
-    /// The applet's policy on the outcome: run with the item, or without one unless the program
-    /// has no window to fall back on (`tray_only`); `Err` carries the code to exit with.
+    /// Runs without the item when it is unavailable, unless the program has no window to fall back
+    /// on (`tray_only`). `Err` carries the exit code.
     pub fn or_exit(self, tray_only: bool) -> Result<Option<Tray>, i32> {
         match self {
             Started::Running(handle, msgs) => Ok(Some((handle, msgs))),
@@ -1414,7 +1377,7 @@ impl Started {
     }
 }
 
-/// Bring the tray item up on its own thread, showing `initial` until the first `set_state`.
+/// Shows `initial` until the first `set_state`.
 pub fn start(config: Config, initial: Shown, wake: Wake) -> Started {
     let (ready_tx, ready_rx) = channel::<Started>();
     let spawned = std::thread::Builder::new()
@@ -1742,7 +1705,6 @@ mod tests {
         done_rx.recv_timeout(Duration::from_secs(5)).ok()
     }
 
-    /// Once the handle is gone the thread drops its connection, so no item outlives its applet.
     #[test]
     fn the_bus_loop_ends_once_the_handle_is_dropped() {
         assert_eq!(run_ends(true), Some(Ended::HandleDropped));
@@ -1785,7 +1747,7 @@ mod tests {
         );
     }
 
-    /// A click on one of our balloons comes back as its tag, token first; another's balloon, another action, or a closed balloon is nothing.
+    /// The token comes first. Another's balloon, another action or a closed balloon is nothing.
     #[test]
     fn a_click_on_a_clickable_balloon_comes_back_as_its_tag() {
         let token = Token::default();
@@ -1936,7 +1898,7 @@ mod tests {
         })
     }
 
-    /// The host's `parse_layout` reads `(i, a{sv}, av)` children with these exact property names; pin the serialized shape.
+    /// The host's `parse_layout` reads `(i, a{sv}, av)` children with these exact property names.
     #[test]
     fn nodes_serialize_as_dbusmenu_children() {
         let mute = node_value(&Node::toggle(2, "Mute", true));
@@ -1995,8 +1957,6 @@ mod tests {
         assert_eq!(prop(&sep, "label"), None);
     }
 
-    /// A marked row sends its access key as dbusmenu's `_`; a name's own `_` goes doubled, so
-    /// the host shows it and takes no key from it.
     #[test]
     fn labels_send_the_access_key_and_double_literal_underscores() {
         let label = |n: Node| prop(&node_value(&n), "label");

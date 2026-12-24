@@ -35,7 +35,6 @@ fn app_crates() -> BTreeSet<String> {
         .collect()
 }
 
-/// The stem of every `data/apps/*.desktop`.
 fn desktop_entries() -> BTreeSet<String> {
     std::fs::read_dir(root().join("data/apps"))
         .expect("data/apps lists")
@@ -157,9 +156,8 @@ fn only_programs_with_a_settings_window_are_filed_under_settings() {
     );
 }
 
-/// The entries whose program opens no window when started, so a launcher's activation token would
-/// never be used and its busy cursor never end: a server, a tray icon, the polkit and network
-/// agents, the Screen Recorder's start and stop, and the Magnifier and Screenshot entries.
+/// The entries whose program opens no window when started: a launcher's activation token would
+/// never be used and its busy cursor never end.
 const NO_WINDOW_AT_START: [&str; 8] = [
     "org.reprise.RemoteDesktop",
     "reprise-drives",
@@ -216,7 +214,6 @@ fn deps(pkgbuild: &str, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// The lines of the job `job` in a workflow: from its heading to the next job's.
 fn job<'a>(workflow: &'a str, job: &str) -> Vec<&'a str> {
     let heading = format!("  {job}:");
     (workflow.lines())
@@ -406,7 +403,6 @@ fn every_fontconfig_rule_is_installed_and_enabled_on_arch_and_debian() {
     }
 }
 
-/// Every double-quoted string in `js`.
 fn quoted(js: &str) -> BTreeSet<&str> {
     js.split('"').skip(1).step_by(2).collect()
 }
@@ -529,7 +525,6 @@ fn an_upgrade_restarts_a_running_remote_desktop_front() {
     );
 }
 
-/// The package names in the control field `field` that `packaging/deb/build.sh` writes.
 fn deb_field(field: &str) -> Vec<String> {
     let build = std::fs::read_to_string(root().join("packaging/deb/build.sh")).unwrap();
     let head = format!("{field}: ");
@@ -556,7 +551,6 @@ fn the_deb_recommends_tahoma_accountsservice_and_bsdtar() {
 
 const NOTICES: &str = "/usr/share/licenses/reprise/THIRD-PARTY-NOTICES";
 
-/// The text of the shell function `name` in a PKGBUILD, to its closing brace.
 fn function<'a>(pkgbuild: &'a str, name: &str) -> &'a str {
     let head = format!("\n{name}() {{\n");
     let at = (pkgbuild.find(&head)).unwrap_or_else(|| panic!("the PKGBUILD has {name}()"));
@@ -611,7 +605,6 @@ fn both_packages_ship_the_third_party_notices() {
     );
 }
 
-/// Every file under `dir`, folders followed.
 fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for e in std::fs::read_dir(dir).expect("folder lists") {

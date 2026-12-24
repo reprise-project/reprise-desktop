@@ -1,8 +1,8 @@
 use super::*;
 use crate::orient::{exif_camera, exif_taken_at, upright_exif, without_pictures};
 
-/// A TIFF picture in either byte order whose IFD0 follows `gap` bytes of pixels: its strip, a
-/// maker, its facing, an artist, `more` entries, and an Exif IFD with a date and a maker note.
+/// IFD0 follows `gap` bytes of pixels; `more` goes into it. The Exif IFD has a date and a maker
+/// note.
 pub(crate) fn photo(big: bool, gap: usize, more: Vec<(u16, u16, u32, Vec<u8>)>) -> Vec<u8> {
     let entry = |(tag, kind, count, value)| Entry {
         tag,

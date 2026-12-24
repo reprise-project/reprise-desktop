@@ -31,7 +31,6 @@ thread_local! {
     static WALKS: Cell<u64> = const { Cell::new(0) };
 }
 
-/// How many times this thread walked a client surface tree.
 #[doc(hidden)]
 pub fn tree_walks() -> u64 {
     WALKS.get()
@@ -41,14 +40,12 @@ pub(crate) fn count_walk() {
     WALKS.set(WALKS.get() + 1);
 }
 
-/// The logical box of `surface`'s tree, its root at `pos`.
 pub(crate) fn tree_box(surface: &WlSurface, pos: Point<i32, Logical>) -> Rectangle<i32, Logical> {
     count_walk();
     bbox_from_surface_tree(surface, pos)
 }
 
-/// Visit the mapped surfaces of `surface`'s tree front to back, each with its view and device
-/// origin, the root's being `origin`; the walk ends when `visit` returns false.
+/// Visits the mapped surfaces front to back, each at its device origin, until `visit` is false.
 pub(crate) fn walk_tree(
     surface: &WlSurface,
     origin: Point<i32, Physical>,
@@ -88,8 +85,8 @@ pub(crate) fn walk_tree(
     );
 }
 
-/// The elements of `surface`'s tree, front to back, its root's top-left on device pixel `origin`.
-/// A `Kind::ScanoutCandidate` stays one only on the surfaces [`scannable`] keeps.
+/// Front to back, the root's top-left on device pixel `origin`. A `Kind::ScanoutCandidate` stays
+/// one only on the surfaces [`scannable`] keeps.
 pub fn surface_elements<R>(
     renderer: &mut R,
     surface: &WlSurface,
@@ -125,9 +122,8 @@ where
     out
 }
 
-/// Whether a surface may go to an overlay plane: an RGB dma-buf ([`plane_format`]) at full
-/// opacity whose opaque region covers it whole, so nothing under it shows through and the plane
-/// takes the client's buffer as is.
+/// Whether it may go to an overlay plane: an opaque RGB dma-buf ([`plane_format`]), so nothing
+/// under it shows through and the plane takes the client's buffer as is.
 fn scannable(states: &SurfaceData) -> bool {
     let faded = states
         .cached_state
@@ -150,14 +146,12 @@ fn scannable(states: &SurfaceData) -> bool {
             .is_some_and(|size| covers(data.opaque_regions(), size))
 }
 
-/// Whether a buffer in `code` shows on a plane as the frame draws it: the RGB formats. A YUV
-/// buffer is converted with one colour encoding when drawn and another on a plane, so it stays
-/// in the frame.
+/// RGB formats only: a YUV buffer is converted with one colour encoding when drawn and another on a
+/// plane.
 pub fn plane_format(code: Fourcc) -> bool {
     get_bpp(code).is_some() && !matches!(code, Fourcc::Nv12 | Fourcc::Yuv420)
 }
 
-/// Whether `regions` (surface-local) cover a surface of `size` whole.
 pub(crate) fn covers(
     regions: Option<&[Rectangle<i32, Logical>]>,
     size: Size<i32, Logical>,
@@ -168,9 +162,8 @@ pub(crate) fn covers(
     })
 }
 
-/// The device pixels `s`, at device `origin`, takes in a tree rooted at layout position `root`:
-/// those its element draws, and for the root also those of its layout box, where a frame around
-/// it starts. At a fractional scale that box can end one device pixel past the drawn extent.
+/// What its element draws, and for a tree's root (at layout `root`) also its layout box, where a
+/// frame around it starts: at a fractional scale that can end one device pixel further.
 fn taken(
     root: Option<Point<i32, Logical>>,
     v: SurfaceView,
@@ -187,9 +180,8 @@ fn taken(
     }
 }
 
-/// Whether a tree whose logical box is `bounds` may take `point` at `scale`. Its surfaces round to
-/// whole device pixels, by up to half a pixel more for each level of subsurfaces, so they can
-/// reach past the box; the margin holds 12 levels.
+/// Whether a tree boxed by `bounds` may take `point`. Its surfaces round to device pixels, half a
+/// pixel more per level of subsurfaces; the margin holds 12 levels.
 pub(crate) fn near(
     bounds: Rectangle<i32, Logical>,
     point: Point<f64, Logical>,
@@ -201,9 +193,8 @@ pub(crate) fn near(
     (from.x - x..to.x + x).contains(&point.x) && (from.y - y..to.y + y).contains(&point.y)
 }
 
-/// The surface of `surface`'s tree, rooted at layout position `root`, that takes the device
-/// pixel under layout point `point` in `view` and whose input region takes it, with that
-/// surface's device origin, layout.
+/// The surface of the tree rooted at layout position `root` that takes `point` (layout), with its
+/// device origin in layout.
 pub(crate) fn surface_under(
     surface: &WlSurface,
     root: Point<i32, Logical>,

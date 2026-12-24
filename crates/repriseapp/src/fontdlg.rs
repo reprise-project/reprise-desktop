@@ -1,5 +1,4 @@
-//! A program's Font dialog: `reprisekit`'s [`fontdlg`] in a child window, the sample's renderer
-//! kept in the picked family, and what the form's events mean for the host.
+//! A program's Font dialog: `reprisekit`'s [`fontdlg`] in a child window.
 
 use crate::{Child, WinId};
 use reprisekit::controls::fontdlg;
@@ -7,7 +6,6 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{FontConfig, TextUnits};
 
-/// What the dialog asked of its host after a form event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
@@ -20,7 +18,6 @@ pub enum Outcome {
     BadSize,
 }
 
-/// The sample's renderer and the family it was loaded for.
 pub struct Sample {
     family: String,
     text: TextRenderer,
@@ -38,7 +35,7 @@ impl Sample {
         &self.text
     }
 
-    /// Loads the renderer again, for a face that landed late.
+    /// For a face that landed late.
     pub fn reload(&mut self) {
         self.text = load(&self.family);
     }
@@ -58,7 +55,6 @@ fn load(family: &str) -> TextRenderer {
     })
 }
 
-/// The dialog's window, modal over its program's, at text size `units`.
 pub fn child(id: WinId, units: TextUnits) -> Child {
     Child {
         id,
@@ -69,8 +65,8 @@ pub fn child(id: WinId, units: TextUnits) -> Child {
     }
 }
 
-/// What `out`, a form event of the dialog `f`, means. A pick keeps the sample in its family; OK
-/// on a dialog built by [`fontdlg::family_form`] reads only the family row.
+/// A pick keeps the sample in its family; OK on a dialog built by [`fontdlg::family_form`] reads
+/// only the family row.
 pub fn outcome(f: &mut Form, sample: &mut Sample, out: form::Event) -> Outcome {
     let family_only = f.item(fontdlg::SIZE).is_none();
     match out {

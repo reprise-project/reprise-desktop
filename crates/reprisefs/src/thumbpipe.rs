@@ -1,19 +1,17 @@
-//! The pipe to the thumbnail helper, which makes thumbnails in a process of its own so its host
-//! never runs a picture decoder or a thumbnailer. The host writes the square to fit (a
-//! little-endian word), the file's path and a NUL on the helper's stdin; the helper answers each
-//! path in order on its stdout with a [`Thumb`], or an empty answer for a file it has none of.
+//! The pipe to the thumbnail helper, a process of its own so that its host never runs a picture
+//! decoder or a thumbnailer. A request is the square to fit (a little-endian word), the path and a
+//! NUL; the helper answers each in order.
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
-/// The helper: [`PROGRAM`] run with [`FLAG`].
 pub const PROGRAM: &str = "reprise-explorer";
 pub const FLAG: &str = "--thumbnailer";
 
-/// A thumbnail: `width` x `height` premultiplied ARGB words, row by row. `dims` is the picture's
-/// size, `None` for a file whose thumbnailer gave none (a PDF's page).
+/// Premultiplied ARGB words, row by row. `dims` is the picture's size, `None` when the thumbnailer
+/// gave none (a PDF's page).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thumb {
     pub width: u32,
@@ -22,7 +20,7 @@ pub struct Thumb {
     pub dims: Option<(u32, u32)>,
 }
 
-/// Refuses a path holding a NUL with `InvalidInput`, writing nothing: the NUL ends a request.
+/// Refuses a path holding a NUL, which ends a request, with `InvalidInput`.
 pub fn write_request(w: &mut impl Write, path: &Path, edge: u32) -> io::Result<()> {
     if path.as_os_str().as_bytes().contains(&0) {
         return Err(io::Error::new(
@@ -36,8 +34,7 @@ pub fn write_request(w: &mut impl Write, path: &Path, edge: u32) -> io::Result<(
     w.flush()
 }
 
-/// The next path asked for and the square its thumbnail fits in; None once the host has closed
-/// the pipe.
+/// None once the host has closed the pipe.
 pub fn read_request(r: &mut impl BufRead) -> io::Result<Option<(PathBuf, u32)>> {
     if r.fill_buf()?.is_empty() {
         return Ok(None);
@@ -53,8 +50,8 @@ pub fn read_request(r: &mut impl BufRead) -> io::Result<Option<(PathBuf, u32)>> 
     Ok(Some((path, u32::from_le_bytes(edge))))
 }
 
-/// Four little-endian words (width, height, the picture's width and height, both 0 for none),
-/// then the pixels as little-endian words. A zero width is no thumbnail.
+/// Little-endian words: width, height, the picture's width and height (0 for none), the pixels. A
+/// zero width is no thumbnail.
 pub fn write_reply(w: &mut impl Write, thumb: Option<&Thumb>) -> io::Result<()> {
     let Some(t) = thumb.filter(|t| t.pixels.len() == t.width as usize * t.height as usize) else {
         w.write_all(&[0; 16])?;
@@ -68,8 +65,7 @@ pub fn write_reply(w: &mut impl Write, thumb: Option<&Thumb>) -> io::Result<()> 
     w.flush()
 }
 
-/// The helper's answer to one request. A thumbnail wider or taller than `max_edge` is a broken
-/// helper, not a picture.
+/// A thumbnail past `max_edge` on a side is an error: the helper is broken.
 pub fn read_reply(r: &mut impl Read, max_edge: u32) -> io::Result<Option<Thumb>> {
     let mut head = [0u8; 16];
     r.read_exact(&mut head)?;

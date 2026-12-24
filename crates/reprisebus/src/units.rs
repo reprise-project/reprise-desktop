@@ -23,7 +23,6 @@ const PULLS: [&str; 4] = ["Wants", "Requires", "BindsTo", "Upholds"];
 /// are not the session's, and walking them would double the D-Bus round trips.
 const BEFORE_SESSION: &str = "basic.target";
 
-/// What the walk needs of one loaded unit.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unit {
     pub pulls: Vec<String>,
@@ -166,7 +165,6 @@ enum Step {
     TooSoon,
 }
 
-/// What `StartUnit` answered.
 #[derive(Debug, PartialEq, Eq)]
 enum Started {
     Queued,
@@ -202,10 +200,9 @@ impl Restore {
         }
     }
 
-    /// Take [`Restore::step`]: for a start, `publish` the session's variables again (the other
-    /// desktop may have overwritten them in the user manager), then `start` [`GRAPHICAL_TARGET`].
-    /// `publish` answers false when this session does not own the user manager's setup now, and
-    /// then nothing starts.
+    /// Takes [`Restore::step`]: for a start, `publish` sets the session's variables again, as the
+    /// other desktop may have overwritten them, then `start` runs. When `publish` answers that this
+    /// session does not own the user manager's setup, nothing starts.
     fn look(
         &mut self,
         graphical: Graphical,
@@ -234,10 +231,9 @@ impl Restore {
     }
 }
 
-/// Follow the user manager's jobs on a thread of its own for the rest of the process, starting
-/// [`GRAPHICAL_TARGET`] when [`Restore`] says so, after `publish` put the session's variables
-/// back in the user manager and answered that this session owns its setup. For a session that
-/// started [`SESSION_TARGET`]; a second call does nothing.
+/// Follows the user manager's jobs on a thread for the rest of the process and starts
+/// [`GRAPHICAL_TARGET`] when [`Restore`] says so and `publish`, which puts the session's variables
+/// back, answers that this session owns the user manager's setup. A second call does nothing.
 pub fn keep_graphical_session(mut publish: impl FnMut() -> bool + Send + 'static) {
     static FOLLOWING: AtomicBool = AtomicBool::new(false);
     if FOLLOWING.swap(true, Ordering::SeqCst) {
@@ -318,7 +314,6 @@ fn follow_jobs(back: &mut Restore, publish: &mut dyn FnMut() -> bool) -> zbus::R
     Ok(())
 }
 
-/// systemd's error for a second `Subscribe()` from one connection.
 const ALREADY_SUBSCRIBED: &str = "org.freedesktop.systemd1.AlreadySubscribed";
 
 /// An inactive unit nothing loaded names is unloaded, and `GetUnit` answers this.

@@ -1,12 +1,7 @@
-//! Linear navigation history with a Back/Forward branch, like a
-//! browser's: visiting a new place after going back drops everything
-//! that was ahead of the cursor.
+//! Linear Back/Forward history: a visit after going back drops everything that was ahead.
 
-/// How many places a [`History`] keeps; a visit past it forgets the
-/// oldest.
 const MAX_ENTRIES: usize = 300;
 
-/// A cursor over a list of visited `T`s.
 pub struct History<T> {
     entries: Vec<T>,
     at: usize,
@@ -24,8 +19,7 @@ impl<T> History<T> {
         &self.entries[self.at]
     }
 
-    /// Visit `t`: drops anything ahead of the cursor, then appends and
-    /// moves onto `t`. Past [`MAX_ENTRIES`] the oldest place goes.
+    /// Drops anything ahead of the cursor; past [`MAX_ENTRIES`] the oldest place goes.
     pub fn visit(&mut self, t: T) {
         self.entries.truncate(self.at + 1);
         self.entries.push(t);
@@ -35,7 +29,6 @@ impl<T> History<T> {
         self.at = self.entries.len() - 1;
     }
 
-    /// Put `t` in place of the current entry, leaving the rest as it was.
     pub fn replace(&mut self, t: T) {
         self.entries[self.at] = t;
     }
@@ -69,23 +62,19 @@ impl<T> History<T> {
         self.at + 1 < self.entries.len()
     }
 
-    /// The places behind the cursor, nearest first, for the Back
-    /// button's drop-down.
+    /// Nearest first, for the Back button's drop-down.
     pub fn back_list(&self) -> Vec<&T> {
         self.entries[..self.at].iter().rev().collect()
     }
 
-    /// The places ahead of the cursor, nearest first, for the Forward
-    /// button's drop-down.
+    /// Nearest first, for the Forward button's drop-down.
     pub fn forward_list(&self) -> Vec<&T> {
         self.entries[(self.at + 1).min(self.entries.len())..]
             .iter()
             .collect()
     }
 
-    /// Jump `steps_back` places back (0 is a no-op, staying on the
-    /// current place). `None` and unchanged if that overshoots the
-    /// start.
+    /// `None` and unchanged past the start; 0 stays put.
     pub fn go(&mut self, steps_back: usize) -> Option<&T> {
         if steps_back > self.at {
             return None;
@@ -94,8 +83,7 @@ impl<T> History<T> {
         Some(&self.entries[self.at])
     }
 
-    /// [`History::go`]'s mirror: jump `steps_forward` places forward (0
-    /// stays put). `None` and unchanged past the end.
+    /// [`History::go`]'s mirror.
     pub fn go_forward(&mut self, steps_forward: usize) -> Option<&T> {
         let to = self.at.checked_add(steps_forward)?;
         if to >= self.entries.len() {
@@ -174,8 +162,6 @@ mod tests {
         assert_eq!(h.back_list(), vec![&"b", &"a"]);
     }
 
-    /// The Forward drop reads the other way: nearest first is the place
-    /// one step ahead, so row 0 is what one Forward would reach.
     #[test]
     fn forward_list_is_nearest_first_and_empty_at_the_end() {
         let mut h = History::new("a");

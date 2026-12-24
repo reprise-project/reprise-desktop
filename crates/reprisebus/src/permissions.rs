@@ -48,17 +48,14 @@ pub fn answers_prompts(data: &Variant<'_>) -> bool {
     mask.is_some_and(|m| m & GRANT_PROMPTS != 0)
 }
 
-/// An entry of a table: its id, each program it holds a permission for with the values, and
-/// the entry's data.
 pub struct Entry {
     pub id: String,
     pub apps: HashMap<String, Vec<String>>,
     pub data: OwnedVariant,
 }
 
-/// Every entry of `table` in the store on `conn`; empty when the store has never written the
-/// table. An entry deleted between the listing and its lookup is left out; any other failure is
-/// the whole's.
+/// Every entry of `table`; empty when the store has never written it. One deleted between the
+/// listing and its lookup is left out.
 pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<Entry>> {
     let listed = conn
         .call_method(Some(NAME), PATH, Some(INTERFACE), "List", &(table,))
@@ -105,8 +102,7 @@ pub fn follow(mut changed: impl FnMut()) -> zbus::Result<()> {
     })
 }
 
-/// Drop `app`'s answer under `table` and `id`, if the store still has it: the portal asks it again
-/// next time.
+/// Drops `app`'s answer, if any: the portal asks it again next time.
 pub fn forget(table: &str, id: &str, app: &str) -> zbus::Result<()> {
     let dropped = crate::wait(crate::session()?.call_method(
         Some(NAME),
@@ -141,7 +137,6 @@ pub fn forget_grants(table: &str, app: &str) -> zbus::Result<Option<bool>> {
     }
 }
 
-/// `app_id`'s permission in entry `id` of `table`; None when the store holds none.
 pub fn app_permission(table: &str, id: &str, app_id: &str) -> zbus::Result<Option<Vec<String>>> {
     let conn = crate::session()?;
     let reply =

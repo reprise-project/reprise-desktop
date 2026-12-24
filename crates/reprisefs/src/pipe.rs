@@ -1,6 +1,5 @@
-//! Writing a clipboard answer into a pipe the receiving client owns, off the
-//! caller's thread with a bounded wait, since the receiver picks the pipe size
-//! and whether it ever reads.
+//! Writes clipboard answers into pipes off the caller's thread with a bounded wait: the receiver
+//! picks the pipe size and whether it ever reads.
 
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::{Arc, OnceLock, mpsc};
@@ -9,8 +8,7 @@ use zeroize::Zeroize;
 
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Readers the writer holds at once; past it the oldest is closed, so a
-/// client that never reads cannot run the compositor out of fds.
+/// Past it the oldest reader is closed, so one that never reads cannot use up the fds.
 const MAX_JOBS: usize = 256;
 
 /// Jobs handed over and not yet taken up by the writer; past it a new reader is closed at once.
@@ -25,9 +23,8 @@ pub fn paste_fits(have: usize, more: usize) -> bool {
     have.saturating_add(more) <= MAX_PASTE_BYTES
 }
 
-/// A paste's bytes as they come off the pipe. Any client may be pasting
-/// a password, so no buffer that held them is freed unwiped: growth moves
-/// to a bigger buffer and zeroizes the old one, and drop zeroizes.
+/// Any client may be pasting a password, so no buffer that held a paste is freed unwiped: growth
+/// moves to a bigger one and zeroizes the old, and drop zeroizes.
 #[derive(Default)]
 pub struct PasteBuf(Vec<u8>, Option<usize>);
 
@@ -57,8 +54,8 @@ impl PasteBuf {
         &self.0
     }
 
-    /// The bytes as text, invalid UTF-8 replaced. Valid text keeps the
-    /// buffer, so the caller owns the only copy and zeroizes it.
+    /// Invalid UTF-8 is replaced. Valid text keeps the buffer, so the caller zeroizes the only
+    /// copy.
     pub fn into_text(mut self) -> String {
         match String::from_utf8(std::mem::take(&mut self.0)) {
             Ok(text) => text,
@@ -111,9 +108,8 @@ struct Writer {
 
 static WRITER: OnceLock<Option<Writer>> = OnceLock::new();
 
-/// Hands `bytes` to the one writer thread, which drops `fd` once all went out,
-/// the reader left, or [`WRITE_TIMEOUT`] passed. A stalled reader holds back
-/// no other.
+/// Hands `bytes` to the one writer thread, which drops `fd` once all went out, the reader left or
+/// [`WRITE_TIMEOUT`] passed. A stalled reader holds back no other.
 pub fn write_detached(fd: OwnedFd, bytes: Arc<[u8]>) {
     submit(fd, bytes, WRITE_TIMEOUT);
 }
@@ -340,9 +336,8 @@ fn set_nonblocking(fd: &OwnedFd) -> std::io::Result<()> {
     }
 }
 
-/// Writes all of `bytes` into `fd` on the caller's thread, failing once the reader left or
-/// `timeout` passed. For a caller that counts its writes until they end, which
-/// [`write_detached`] would outlive.
+/// Writes all of `bytes` on the caller's thread, failing once the reader left or `timeout` passed.
+/// For a caller that counts its writes until they end.
 pub fn write_bounded(fd: &OwnedFd, bytes: &[u8], timeout: Duration) -> std::io::Result<()> {
     let deadline = Instant::now() + timeout;
     let mut sent = 0;

@@ -8,11 +8,9 @@ use std::ops::Range;
 
 /// The most bytes of a `meta` box read: it lists the items and holds no pixels.
 const META_MAX: u64 = 1 << 20;
-/// The most boxes gone through at the top of a file. A JPEG XL has one for each part of its
-/// codestream.
+/// A JPEG XL has one for each part of its codestream.
 const BOXES_MAX: usize = 4096;
 
-/// The kind and body of each box at the top of `file`, up to one that runs past its end.
 pub(crate) fn top_boxes(
     file: &(impl Source + ?Sized),
 ) -> impl Iterator<Item = ([u8; 4], Range<u64>)> {
@@ -47,16 +45,14 @@ pub(crate) fn boxes_in(
     .take(BOXES_MAX)
 }
 
-/// An item of a HEIF that says something about its picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
     Exif,
     Xmp,
 }
 
-/// What the `item` of HEIF `file`'s main picture holds, up to `most` bytes; Err for one that is
-/// longer, or that lies where this does not look, and for a `meta` box of more than [`META_MAX`]
-/// bytes, which may list one.
+/// What the `item` of `file`'s main picture holds; Err for one over `most` bytes or lying where
+/// this does not look, and for a `meta` box over [`META_MAX`], which may list one.
 pub(crate) fn item(
     file: &(impl Source + ?Sized),
     item: Item,
@@ -122,7 +118,6 @@ impl<'a> Bytes<'a> {
     }
 }
 
-/// The id a `pitm` box gives the main picture.
 fn main_item(mut pitm: Bytes) -> Option<u64> {
     let version = pitm.number(1)?;
     pitm.take(3)?;
@@ -161,7 +156,6 @@ fn item_id(mut iinf: Bytes, item: Item, about: &HashMap<u64, bool>) -> Option<u6
     main.or(free)
 }
 
-/// The id of each `item` in the entries of an `iinf` box.
 fn item_ids(entries: Bytes, item: Item) -> impl Iterator<Item = u64> {
     boxes(entries.0)
         .filter(|b| b.0 == *b"infe")
@@ -183,7 +177,6 @@ fn item_ids(entries: Bytes, item: Item) -> impl Iterator<Item = u64> {
         })
 }
 
-/// Where an item's bytes lie.
 struct Place {
     /// In the `meta` box's `idat`, else in the file.
     in_meta: bool,

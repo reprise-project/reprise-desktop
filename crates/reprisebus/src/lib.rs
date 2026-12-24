@@ -1,59 +1,12 @@
-//! Who sent a D-Bus message, checked against the current owner of a
-//! well-known name. The bus stamps every message with its sender's unique
-//! name, so that comparison cannot be forged.
+//! D-Bus clients of the services Reprise talks to, one module each. The session bus modules share
+//! the program's one connection ([`session`]); synchronous callers [`wait`] on it.
 //!
-//! zbus's own checks are not enough on the system bus. A match rule's
-//! well-known `sender` is not checked on our side, and the bus policy lets
-//! any local peer send a signal straight to our unique name, which skips
-//! the bus-side match. A proxy's signal stream does compare the sender,
-//! but it follows the owner through `NameOwnerChanged` messages it takes
-//! from any peer.
-//!
-//! [`charge`] reads and sets UPower's battery charge limit.
-//! [`a11y`] reports keys to the accessibility bus's registry for a screen
-//! reader, and [`keymonitor`] serves a screen reader every key the seat
-//! types. [`fprint`] asks fprintd whether a user has a finger enrolled.
-//! [`instance`] keeps a program to one running copy.
-//! [`appearance`] follows the compositor's look from a running program.
-//! [`filetransfer`] hands dragged files to and from sandboxed programs.
-//! [`tray`] asks the compositor to open the tray's Customize dialog, or
-//! to turn off for a critical battery, and follows which windows stopped
-//! answering. [`polkit`] asks whether a password
-//! prompt was dismissed. [`launcher`] shows a program's progress on its
-//! task button, and [`inhibit`] holds off log off while it works. [`journal`] starts the logger with journal priorities.
-//! [`units`] lists the programs the systemd user manager starts with the
-//! session, and [`remote`] reads the Remote Desktop server and turns its user
-//! unit on or off. [`services`] lists the user and system managers' services and runs a start,
-//! stop or restart on one. Every module on the session bus shares a program's one
-//! connection ([`session`]); synchronous callers [`wait`] on it.
-//! [`bluez`] lists BlueZ's paired devices and follows whether one is connected.
-//! [`bolt`] lists and follows boltd's Thunderbolt devices and authorizes, enrolls or forgets one.
-//! [`colord`] lists the display profile files colord knows.
-//! [`airplane`] turns every radio off and back on, Bluetooth through [`rfkill`].
-//! [`kdeconnect`] follows the phones KDE Connect reaches.
-//! [`locale`] reads and sets the system locale and sets a user's language in AccountsService.
-//! [`localsearch`] asks the file indexer which files hold some words.
-//! [`sensorproxy`] reads iio-sensor-proxy's accelerometer: which way up the machine is held.
-//! [`searchprovider`] asks a program's search provider for results and opens one.
-//! [`filemanager1`] serves other programs' "Show in folder" and file Properties.
-//! [`error`] reads the name and message of an error reply.
-//! [`portal`] calls a desktop portal method and takes its Response from the portal alone.
-//! [`desklock`] follows the compositor's desktop lock on `org.freedesktop.ScreenSaver`.
-//! [`peer`] tells which process and which app a session bus peer is, and whether it runs in a
-//! Flatpak sandbox.
-//! [`mutex`] locks a mutex even when its holder panicked.
-//! [`login`] asks the system manager whether reprise-login runs.
-//! [`logind`] reads logind's session of a process and its user's display session.
-//! [`sessions`] lists and follows logind's sessions, and logs one off or locks it.
-//! [`testsession`] gives a test binary a session of its own, [`testbus`] a bus daemon.
-//! [`secrets`] looks up and stores passwords in the Secret Service.
-//! [`eds`] reads a day's events from evolution-data-server's calendars.
-//! [`bounded`] decodes what another peer sends within size caps, never as a `Variant` tree.
-//! [`follow`] reruns a source on a thread with a backoff, sending only what changed.
-//! [`mpris`] follows the media players and calls their transport methods.
-//! [`offline`] reads, triggers and cancels PackageKit's offline update.
-//! [`avahi`] browses and resolves the printers avahi-daemon finds over DNS-SD.
-//! [`application`] hands a launch to a desktop entry's running instance over D-Bus.
+//! The root checks who sent a message against the current owner of a well-known name: the bus
+//! stamps each message with its sender's unique name, which cannot be forged. zbus's own checks are
+//! not enough on the system bus. A match rule's well-known `sender` is not checked on our side, and
+//! the bus policy lets any local peer send a signal straight to our unique name, past the bus-side
+//! match. A proxy's signal stream does compare the sender, but it follows the owner through
+//! `NameOwnerChanged` messages it takes from any peer.
 
 pub mod a11y;
 pub mod airplane;
@@ -122,8 +75,7 @@ pub fn prop<T: TryFrom<zbus::OwnedVariant>>(props: &Props, key: &str) -> Option<
     props.get(key)?.clone().try_into().ok()
 }
 
-/// How long a method call on [`session`]'s connection waits for its reply;
-/// a hung service never holds a caller's thread past this.
+/// The reply timeout of method calls on [`session`]'s and [`system`]'s connections.
 pub const METHOD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// `call`, or a timeout error once `limit` passes: zbus applies a connection's method timeout to
@@ -140,8 +92,7 @@ pub async fn within<T>(
     futures_lite::future::or(call, late).await
 }
 
-/// The program's session bus connection, made by the first call that finds
-/// the bus and made again once it closes.
+/// The program's one session bus connection, made on first use and again once it closes.
 pub fn session() -> zbus::Result<Connection> {
     static SESSION: Mutex<Option<Connection>> = Mutex::new(None);
     cached(&SESSION, || {
@@ -149,8 +100,7 @@ pub fn session() -> zbus::Result<Connection> {
     })
 }
 
-/// The program's system bus connection, made by the first call that finds the bus and made again
-/// once it closes.
+/// The program's one system bus connection, made on first use and again once it closes.
 pub fn system() -> zbus::Result<Connection> {
     static SYSTEM: Mutex<Option<Connection>> = Mutex::new(None);
     cached(&SYSTEM, || {
@@ -158,8 +108,6 @@ pub fn system() -> zbus::Result<Connection> {
     })
 }
 
-/// The connection in `slot`, or one `build` makes when there is none or it closed (the broker
-/// dropped it, or the bus restarted).
 fn cached(
     slot: &Mutex<Option<Connection>>,
     build: impl FnOnce() -> zbus::Result<Connection>,
@@ -173,9 +121,8 @@ fn cached(
     Ok(c)
 }
 
-/// The pause before connecting again after losing a connection, or failing to make one, that
-/// was up for `up_for` after a pause of `last`: 1 s at first, doubling up to 30 s while
-/// connections keep dying within a minute of being made.
+/// The pause before reconnecting: 1 s at first, doubling from `last` up to 30 s while connections
+/// keep dying within a minute (`up_for`).
 pub fn reconnect_pause(last: Duration, up_for: Duration) -> Duration {
     const FIRST: Duration = Duration::from_secs(1);
     const MOST: Duration = Duration::from_secs(30);
@@ -197,15 +144,13 @@ pub fn connect(builder: zbus::connection::Builder<'_>) -> zbus::Result<Connectio
     })
 }
 
-/// Runs `future` to completion on the calling thread. Unlike
-/// [`zbus::block_on`], it may be called from inside an async task, which
-/// it blocks meanwhile; the connection awaited must be one from [`connect`].
+/// Runs `future` on the calling thread. Unlike [`zbus::block_on`] it may be called inside an async
+/// task, which it blocks; the connection awaited must be one from [`connect`].
 pub fn wait<F: Future>(future: F) -> F::Output {
     futures_lite::future::block_on(future)
 }
 
-/// The items of `stream`, each [`wait`]ed for, for a thread that follows
-/// signals in a plain loop.
+/// The items of `stream` for a plain loop, each [`wait`]ed for.
 pub fn blocking_iter<S: Stream + Unpin>(mut stream: S) -> impl Iterator<Item = S::Item> {
     std::iter::from_fn(move || wait(stream.next()))
 }
@@ -214,8 +159,6 @@ pub fn blocking_iter<S: Stream + Unpin>(mut stream: S) -> impl Iterator<Item = S
 const DBUS: &str = "org.freedesktop.DBus";
 const DBUS_PATH: &str = "/org/freedesktop/DBus";
 
-/// Whether `sender` is `owner`. No owner (nothing holds the name) matches
-/// no sender.
 pub fn sent_by(sender: Option<&str>, owner: Option<&str>) -> bool {
     matches!((sender, owner), (Some(s), Some(o)) if s == o)
 }
@@ -226,7 +169,6 @@ pub fn broadcast_by(sender: Option<&str>, destination: Option<&str>, owner: Opti
     destination.is_none() && sent_by(sender, owner)
 }
 
-/// The unique name that owns `name` now, None when nothing does.
 pub async fn name_owner(conn: &Connection, name: &str) -> Option<String> {
     conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "GetNameOwner", &(name,))
         .await
@@ -247,9 +189,8 @@ enum Item {
     Message(Message),
 }
 
-/// The owner a `NameOwnerChanged(name, old, new)` message announces for
-/// `name`: Some(None) when it left the bus, None when the message is not a
-/// broadcast from the bus or is about another name.
+/// The owner a `NameOwnerChanged` announces for `name`: Some(None) when it left the bus, None for a
+/// message about another name or not broadcast by the bus.
 fn owner_change(
     sender: Option<&str>,
     destination: Option<&str>,
@@ -285,16 +226,12 @@ fn from_owner(
     sent_by(sender, owner) && (addressed || destination.is_none())
 }
 
-/// Every signal matching `rules` that `name`'s current owner broadcast,
-/// plus [`Signal::OwnerChanged`] each time the name changes hands. The
-/// owner is read once and then followed through the bus's
-/// `NameOwnerChanged`; while nothing owns the name, every signal is
-/// dropped. A rule that cannot be added is logged and left out, and so
-/// are stream errors, which carry no sender to check.
+/// Every signal matching `rules` that `name`'s current owner broadcast, plus
+/// [`Signal::OwnerChanged`] each time the name changes hands; none while nothing owns it. A rule
+/// that cannot be added is logged and left out, as are stream errors, which carry no sender.
 ///
-/// Each rule gets its own zbus queue, which blocks the connection's reader
-/// when full: poll the stream continuously, through [`while_reading`] while
-/// a call on the same connection runs.
+/// Each rule's zbus queue blocks the connection's reader when full: poll the stream continuously,
+/// through [`while_reading`] while a call on the same connection runs.
 pub async fn signals(
     conn: &Connection,
     name: &'static str,
@@ -326,10 +263,9 @@ pub async fn owner_signals(
     owner_stream(conn, name, rules, true).await.0
 }
 
-/// Awaits `call` while taking the items of `signals`, so their queue never fills and holds the
-/// connection's reader ahead of the call's reply. Returns the call's output and whether an item
-/// `stale` picks arrived meanwhile (the output may predate it: read again); None when the
-/// stream ends first.
+/// Awaits `call` while taking the items of `signals`, whose full queue would hold up the reply.
+/// Returns the output and whether an item `stale` picks arrived meanwhile (read again: the output
+/// may predate it); None when the stream ends first.
 pub async fn while_reading<S: Stream + Unpin, T>(
     signals: &mut S,
     call: impl Future<Output = T>,
@@ -347,8 +283,8 @@ pub async fn while_reading<S: Stream + Unpin, T>(
     }
 }
 
-/// Awaits `call` while handing each item of `items` to `take`, so no queue of theirs fills and
-/// holds the connection's reader ahead of the call's reply.
+/// Awaits `call` while handing each of `items` to `take`, as their full queue would hold up the
+/// reply.
 pub async fn draining<S: Stream + Unpin, T>(
     items: &mut S,
     call: impl Future<Output = T>,

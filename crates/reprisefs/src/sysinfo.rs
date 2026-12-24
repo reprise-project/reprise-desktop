@@ -1,12 +1,11 @@
-//! What the About boxes say about the machine, read from `/etc`, `/proc` and
-//! `/sys`; parsing is split from the reads so fixture text can test it.
+//! What the About boxes say about the machine, and account names through NSS.
 
 pub const RENDERER_ENV: &str = "REPRISE_RENDERER";
-/// The compositor's `GL_RENDERER` string; unset or empty before it has a GL renderer.
+/// Unset or empty before the compositor has a GL renderer.
 pub const GL_RENDERER_ENV: &str = "REPRISE_GL_RENDERER";
-/// The compositor's `--version` without the program's name, for the session it runs.
+/// The running compositor's `--version`, without the program's name.
 pub const VERSION_ENV: &str = "REPRISE_VERSION";
-/// The path of the binary the session's compositor started from.
+/// The path the session's compositor was started from.
 pub const EXE_ENV: &str = "REPRISE_EXE";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -81,9 +80,8 @@ pub fn os_release(text: &str) -> OsRelease {
     }
 }
 
-/// Whose package names the running system uses, for a hint naming a package to install. A
-/// system os-release places in neither family is Debian when `/etc/debian_version` exists, else
-/// it gets Arch's names.
+/// Whose package names to use in a hint to install a package. A system that os-release places in
+/// neither family is Debian when `/etc/debian_version` exists, else Arch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     Arch,
@@ -91,7 +89,6 @@ pub enum Family {
 }
 
 impl Family {
-    /// `arch` or `debian`, by the family.
     pub fn pick(self, arch: &'static str, debian: &'static str) -> &'static str {
         match self {
             Family::Arch => arch,
@@ -100,7 +97,7 @@ impl Family {
     }
 }
 
-/// The [`Family`] os-release text names in `ID` or `ID_LIKE`.
+/// Reads `ID` and `ID_LIKE`.
 pub fn family_of(os_release: &str) -> Family {
     let ids = [
         env_value(os_release, "ID"),
@@ -112,7 +109,7 @@ pub fn family_of(os_release: &str) -> Family {
     if debian { Family::Debian } else { Family::Arch }
 }
 
-/// The running system's [`Family`], read once.
+/// Read once.
 pub fn family() -> Family {
     static FAMILY: std::sync::OnceLock<Family> = std::sync::OnceLock::new();
     *FAMILY.get_or_init(|| {
@@ -142,7 +139,7 @@ pub fn cpu_model(cpuinfo: &str) -> Option<String> {
     field(cpuinfo, "model name")
 }
 
-/// The machine's memory in bytes, from `/proc/meminfo`.
+/// In bytes.
 pub fn mem_total() -> Option<u64> {
     let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
     mem_total_kb(&meminfo).map(|kb| kb * 1024)
@@ -156,8 +153,7 @@ pub fn mem_total_kb(meminfo: &str) -> Option<u64> {
         .ok()
 }
 
-/// The CPU's top clock in MHz: cpufreq's `cpuinfo_max_freq`, else the first
-/// `cpu MHz` in `/proc/cpuinfo` (all a VM has).
+/// cpufreq's `cpuinfo_max_freq`, else the first `cpu MHz` in `/proc/cpuinfo`, all a VM has.
 pub fn cpu_mhz(max_freq_khz: &str, cpuinfo: &str) -> Option<f64> {
     let khz = max_freq_khz.trim().parse::<f64>().ok().map(|k| k / 1000.0);
     khz.or_else(|| field(cpuinfo, "cpu MHz")?.parse().ok())
@@ -168,7 +164,7 @@ pub fn pretty_name(os_release: &str) -> Option<String> {
     env_value(os_release, "PRETTY_NAME")
 }
 
-/// Cores and threads from `/proc/cpuinfo`; cores are `None` where it names no core ids (most ARM).
+/// Cores and threads. Cores are `None` where `cpuinfo` names no core ids (most ARM).
 pub fn cpu_topology(cpuinfo: &str) -> (Option<usize>, usize) {
     let mut threads = 0;
     let mut cores = std::collections::BTreeSet::new();
@@ -223,8 +219,8 @@ fn dmi_placeholder(s: &str) -> bool {
         .contains(&l.as_str())
 }
 
-/// The computer's make and model from DMI. Lenovo keeps a part number in
-/// `product_name` and the model in `product_version`. Firmware placeholders count as unread.
+/// From DMI. Lenovo keeps a part number in `product_name` and the model in `product_version`.
+/// Firmware placeholders count as unread.
 pub fn hardware_model(vendor: &str, name: &str, version: &str) -> Option<String> {
     let clean = |s: &str| Some(s.trim().to_string()).filter(|s| !dmi_placeholder(s));
     let vendor = clean(vendor);
@@ -258,8 +254,8 @@ pub fn pci_id(uevent: &str) -> Option<(u16, u16)> {
     ))
 }
 
-/// The marketing name of PCI device `vendor:device` in hwdata's `pci.ids`: the
-/// bracketed short name where the entry has one, after the vendor's short name.
+/// From hwdata's `pci.ids`: the bracketed short name where the entry has one, after the vendor's
+/// short name.
 pub fn pci_name(pci_ids: &str, vendor: u16, device: u16) -> Option<String> {
     let hex = |s: &str| s.get(..4).and_then(|h| u16::from_str_radix(h, 16).ok());
     let mut vendor_name = None;
@@ -377,18 +373,15 @@ pub fn read_hardware_model() -> Option<String> {
     )
 }
 
-/// What [`own_name`] gives, once it was read.
 static OWN_NAME: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::new(None);
 
-/// This process's user's [`full_name`], else `$USER`; read at the first call and by
-/// [`reread_own_name`]. None when neither is known. A test build gets CI's account name.
+/// This user's [`full_name`], else `$USER`. Cached until [`reread_own_name`].
 pub fn own_name() -> Option<String> {
     let mut name = OWN_NAME.lock().unwrap_or_else(|e| e.into_inner());
     name.get_or_insert_with(read_own_name).clone()
 }
 
-/// Reads [`own_name`] again, which an administrator or the user may have changed. True when it is
-/// another. NSS may ask a server: call it off a loop.
+/// True when the name changed. NSS may ask a server: call it off a loop.
 pub fn reread_own_name() -> bool {
     let read = read_own_name();
     let mut name = OWN_NAME.lock().unwrap_or_else(|e| e.into_inner());
@@ -405,11 +398,10 @@ fn read_own_name() -> Option<String> {
     full_name(uid).or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
 }
 
-/// [`own_name`] in a test build, so a pin that draws it is the same on every machine.
+/// A pin that draws the name is then the same on every machine.
 const TEST_OWN_NAME: &str = "builder";
 
-/// The full name of `uid` through NSS, so homed, sssd or LDAP users missing from
-/// /etc/passwd resolve too. None for an unknown uid.
+/// Through NSS, so homed, sssd and LDAP users resolve too.
 pub fn full_name(uid: u32) -> Option<String> {
     account(uid).map(|(_, name)| name)
 }
@@ -422,7 +414,6 @@ pub fn account(uid: u32) -> Option<(String, String)> {
     Some((login, name))
 }
 
-/// The name of group `gid` through NSS. None for an unknown gid.
 pub fn group_name(gid: u32) -> Option<String> {
     let mut buf = vec![0u8; 4096];
     loop {
@@ -485,19 +476,16 @@ fn private_group_in(passwd: &str, group: &str, (uid, gid): (u32, u32)) -> bool {
         && (members.split(',')).all(|m| m.is_empty() || m == login)
 }
 
-/// The home folder of `uid` through NSS. None for an unknown uid.
 pub fn home(uid: u32) -> Option<std::path::PathBuf> {
     passwd(uid)?.dir.map(Into::into)
 }
 
-/// The string fields of a passwd entry read, each None when null.
 struct Passwd {
     name: Option<String>,
     gecos: Option<String>,
     dir: Option<String>,
 }
 
-/// `uid`'s passwd entry through NSS. None for an unknown uid.
 fn passwd(uid: u32) -> Option<Passwd> {
     use std::ffi::CStr;
     let mut buf = vec![0u8; 1024];

@@ -1,8 +1,7 @@
-//! A link that a put copies or moves lands as a link, never as what it points at. An absolute one
-//! keeps its text; a relative one says the way to the same place from its new folder: a relative
-//! path within one file system, else an absolute one. One put along with what it points at points
-//! at that item where it landed instead, as links inside a copied folder do ([`turns`]). A target
-//! is never opened, so a broken link and one into a dead mount go like any other.
+//! A link that a put copies or moves lands as a link, never as its target, which is never opened.
+//! An absolute one keeps its text; a relative one says the way to the same place from its new
+//! folder, or an absolute path when that is on another file system. One put along with its target
+//! points at that item where it landed ([`turns`]).
 
 use super::copy::of_entry;
 use super::{DropOp, at, can_write, resolved};
@@ -25,8 +24,7 @@ pub(crate) struct Link {
 }
 
 impl Link {
-    /// The link at `src` landing in `dir`, or None when `src` is no link. `with` is where its
-    /// target landed, from `dir`, when the same put took that along.
+    /// None for no link. `with` is its target's path from `dir`, when the put took that along.
     pub(crate) fn of(src: &Path, dir: &Path, with: Option<&Path>) -> io::Result<Option<Link>> {
         if !std::fs::symlink_metadata(src)?.is_symlink() {
             return Ok(None);
@@ -40,7 +38,6 @@ impl Link {
         Ok(Some(Link { was, says }))
     }
 
-    /// Whether landing it changes its text.
     pub(crate) fn rewritten(&self) -> bool {
         self.was != self.says
     }
@@ -55,7 +52,6 @@ pub(crate) fn read(src: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// [`read`] of the link `name` in the open folder `dir`.
 pub(crate) fn read_at(dir: BorrowedFd, name: &std::ffi::CStr) -> io::Result<std::ffi::CString> {
     let real = std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))?;
     refuse_lent(&real)?;
@@ -128,8 +124,7 @@ fn way(from: &Path, to: &Path) -> PathBuf {
     }
 }
 
-/// Make a link saying `says` at `to`. A file system without links, as FAT and phones are, refuses
-/// in words.
+/// A file system without links, as FAT and phones are, refuses in words.
 pub(crate) fn make(says: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     if NO_LINKS.get() {
@@ -153,8 +148,8 @@ pub(crate) fn make_at(
     at::symlink_at(says, dir, name).map_err(|e| refused(e, || path.parent().is_some_and(can_write)))
 }
 
-/// `e` from making a link, worded when the file system has no links. An `EPERM` says so only in a
-/// folder that takes other files (`writable`).
+/// An `EPERM` means a file system without links only in a folder that takes other files
+/// (`writable`).
 fn refused(e: io::Error, writable: impl FnOnce() -> bool) -> io::Error {
     let none = match e.raw_os_error() {
         Some(libc::EOPNOTSUPP | libc::ENOSYS) => true,

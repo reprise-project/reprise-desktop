@@ -11,8 +11,7 @@ const KEEPALIVE_PROBES: u32 = 3;
 /// Keepalive probes wait for unacknowledged data; this ends a link that dies mid-send.
 const USER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// All addresses: IPv4 included through the IPv6 socket; [`bind`] takes IPv4 alone where
-/// IPv6 is off.
+/// IPv4 included, through the IPv6 socket.
 pub const ALL: IpAddr = IpAddr::V6(Ipv6Addr::UNSPECIFIED);
 
 /// A listener on `addr`; an IPv6 one takes IPv4 too, whatever `net.ipv6.bindv6only` says.

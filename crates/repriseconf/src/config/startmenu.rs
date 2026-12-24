@@ -1,9 +1,6 @@
-//! The Start menu a config without `[[startmenu]]` gets, as the file would spell it, and that
-//! menu with `[[startmenu_changes]]` made; the compositor and reprise-settings both convert it,
-//! and `config.example.toml` shows it.
-//!
-//! A change names a default row by its id, so a row the user did not touch follows the defaults
-//! of the Reprise that reads the file.
+//! The Start menu a config without `[[startmenu]]` gets, and that menu with `[[startmenu_changes]]`
+//! made. A change names a default row by its id, so a row the user did not touch follows the
+//! defaults of the Reprise that reads the file.
 
 use super::file::{FileMenuChange, FileMenuEntry};
 use crate::pages::{CONTROL_PANEL, Page};
@@ -147,7 +144,6 @@ pub fn page_row_id(page: Page) -> String {
     format!("control-panel-{}", page.slug())
 }
 
-/// The Settings page Control Panel's row `id` opens.
 pub fn page_of_row(id: &str) -> Option<Page> {
     (CONTROL_PANEL.iter().map(|(p, _)| *p)).find(|&p| page_row_id(p) == id)
 }
@@ -212,7 +208,6 @@ fn strays<'a>(
     })
 }
 
-/// The ids of every default folder, nested ones too.
 fn folder_ids(defaults: &[FileMenuEntry]) -> Vec<String> {
     let mut folders = Vec::new();
     walk(defaults, &mut |e| {
@@ -248,10 +243,9 @@ pub fn startmenu_changes_in(text: &str) -> Option<Vec<Option<FileMenuChange>>> {
     )
 }
 
-/// Which of `changes` leave alone the menu [`startmenu_with`] builds from changes hiding the
-/// default rows `hidden`: they name a default row this build lacks or one inside a hidden folder,
-/// or put a row into such a folder, or hide a Control Panel page while the menu has no Control
-/// Panel row (`pages` false).
+/// Which of `changes` leave the menu built with the default rows `hidden` as it is: they name a row
+/// this build lacks or one inside a hidden folder, put a row into one, or hide a Control Panel page
+/// while the menu has no Control Panel row (`pages` false).
 pub fn idle_changes(changes: &[FileMenuChange], hidden: &[String], pages: bool) -> Vec<bool> {
     idle_in(&default_startmenu_entries(), changes, hidden, pages)
 }
@@ -285,9 +279,8 @@ fn idle_in(
 }
 
 impl FileMenuChange {
-    /// Whether the change fits its kind: a change to a default row sets only its label, icon,
-    /// tip, whether it is hidden and where it goes, one to a Control Panel page only whether it
-    /// is hidden; a row of the user's own is not `hidden` and passes [`FileMenuEntry::check`].
+    /// Whether the change sets only what its kind takes: a default row's label, icon, tip, `hidden`
+    /// and place, a Control Panel page's `hidden`, or the user's own row, which is never `hidden`.
     pub fn check(&self) -> Result<(), String> {
         let Some(id) = &self.default else {
             return match self.hidden {
@@ -326,7 +319,6 @@ impl FileMenuChange {
         }
     }
 
-    /// The row of the user's own this change adds.
     fn entry(&self) -> FileMenuEntry {
         FileMenuEntry {
             label: self.label.clone(),
@@ -345,8 +337,7 @@ impl FileMenuChange {
 
 impl FileMenuEntry {
     /// Whether the compositor can build the row: a separator, or a label with at most one of
-    /// `command` or `action`, `submenu` and `items`, naming a known action or submenu kind, and
-    /// rows in `items` that pass too.
+    /// `command`, `action`, `submenu` and `items`, all known, and `items` that pass too.
     pub fn check(&self) -> Result<(), String> {
         if self.separator == Some(true) {
             return Ok(());

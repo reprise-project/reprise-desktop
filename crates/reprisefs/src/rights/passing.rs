@@ -1,7 +1,6 @@
-//! What a folder gives the files and folders made in it later: its default ACL, in the shape a
-//! choice writes, which holds the three base entries alone. The kernel then leaves the umask out
-//! and gives a new item what its maker asks for of them, a new folder also the ACL itself, and
-//! neither an ACL of its own beside its mode.
+//! A folder's default ACL, which settles the rights of items made in it later. In the shape a
+//! choice writes (the three base entries) the kernel leaves the umask out and gives a new item a
+//! mode alone, no ACL of its own; a new folder also gets the default ACL itself.
 
 use super::entries;
 use std::io;
@@ -13,7 +12,7 @@ const ATTR: &std::ffi::CStr = c"system.posix_acl_default";
 const USER_OBJ: u16 = 0x01;
 const OTHER: u16 = 0x20;
 
-/// The rights of the group and of everyone else to new items, three bits each. The owner has all.
+/// Three permission bits each for new items. The owner always has all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Passed {
     pub(crate) group: u8,
@@ -21,7 +20,6 @@ pub(crate) struct Passed {
 }
 
 impl Passed {
-    /// What both give.
     pub(super) fn meet(self, other: Passed) -> Passed {
         Passed {
             group: self.group & other.group,
@@ -34,7 +32,6 @@ impl Passed {
         self.meet(other) != self
     }
 
-    /// What new items get where nothing is passed on.
     pub(super) fn by_umask(umask: u32) -> Passed {
         Passed {
             group: (!umask >> 3 & 7) as u8,
@@ -60,18 +57,17 @@ impl Passed {
 /// How a folder settles the rights of new items.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum ForNew {
-    /// By the umask of the program that makes them. An item other than a folder is this too.
+    /// Also for an item that is no folder.
     #[default]
     Umask,
     Passed(Passed),
-    /// By a default ACL of another shape than a choice writes, which every choice leaves alone.
+    /// A default ACL of any other shape; every choice leaves it alone.
     OwnRules,
     /// By the umask, as its drive keeps no default ACL.
     NoDrive,
 }
 
 impl ForNew {
-    /// That of the folder at `path`.
     pub(super) fn read(path: &Path) -> ForNew {
         let name = ATTR.to_str().unwrap_or_default();
         match crate::meta::get_bytes(path, name) {
@@ -116,7 +112,7 @@ pub(crate) fn for_a_copy(acl: Vec<u8>, umask: u32) -> Option<Vec<u8>> {
     (kept != by_umask).then(|| kept.bytes())
 }
 
-/// Has the folder at `path` pass `passed` on, or leave its new items to the umask.
+/// None removes the default ACL, so the umask settles new items.
 pub(super) fn write(path: &Path, passed: Option<Passed>) -> io::Result<()> {
     let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
     let value = passed.map(Passed::bytes);
@@ -146,7 +142,7 @@ pub(crate) struct Stand {
 }
 
 impl Stand {
-    /// It as one number, the mode alone where nothing is passed on.
+    /// Equals the plain mode where nothing is passed on.
     pub(crate) fn number(self) -> u32 {
         let passed =
             (self.passed).map(|p| 1 << 18 | u32::from(p.group) << 15 | u32::from(p.others) << 12);

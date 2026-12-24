@@ -1,7 +1,5 @@
-//! A source followed on a thread of its own: each run reads it until it ends, sending what it reads
-//! through a [`Feed`], and the thread runs it again after a pause that doubles from [`RETRY_MIN`] to
-//! [`RETRY_MAX`] while runs end without delivering, back to the minimum once one delivers. A run
-//! whose service is not on the bus waits for it there ([`until_owned`]) instead.
+//! A source followed on its own thread. A run reads it until it ends; the next one starts after a
+//! pause that doubles from [`RETRY_MIN`] to [`RETRY_MAX`] while runs end without delivering.
 
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -11,25 +9,23 @@ use futures_util::stream::{SelectAll, StreamExt};
 pub const RETRY_MIN: Duration = Duration::from_secs(2);
 pub const RETRY_MAX: Duration = Duration::from_secs(60);
 
-/// How a run ended: `Closed` (the receiver is gone, or the source said to stop) ends the thread.
+/// `Closed` (the receiver is gone, or the source said to stop) ends the thread.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Run {
     Ended {
         delivered: bool,
     },
-    /// The service it waited for came on the bus ([`until_owned`]): the next run starts at once.
+    /// The service came on the bus ([`until_owned`]): the next run starts at once.
     Owned,
     Closed,
 }
 
-/// The thread's end of the channel: sends a value and wakes the receiver only when it differs from
-/// the last one sent.
+/// Sends a value and wakes the receiver only when it differs from the last one sent.
 pub struct Feed<T> {
     tx: Sender<T>,
     waker: Box<dyn Fn() + Send>,
     last: Option<T>,
-    /// Unavailable since the last run that delivered; the reason is logged once per outage, not on
-    /// every retry.
+    /// Unavailable since the last run that delivered; the reason is logged once per outage.
     down: bool,
 }
 
@@ -56,7 +52,7 @@ impl<T: Clone + Default + PartialEq> Feed<T> {
         true
     }
 
-    /// [`Feed::unavailable`], logging `why` unless the outage was logged.
+    /// Logs `why` once per outage.
     pub fn unavailable_because(&mut self, why: std::fmt::Arguments) -> Run {
         if self.outage_starts() {
             log::info!("{why}");
@@ -77,7 +73,7 @@ impl<T: Clone + Default + PartialEq> Feed<T> {
         !std::mem::replace(&mut self.down, true)
     }
 
-    /// Note how a run ended: one that delivered ends the outage.
+    /// A run that delivered ends the outage.
     fn ended(&mut self, delivered: bool) {
         if delivered {
             self.down = false;
@@ -85,8 +81,7 @@ impl<T: Clone + Default + PartialEq> Feed<T> {
     }
 }
 
-/// The pause before the next run: the minimum after a run that delivered, else doubled up to the
-/// maximum.
+/// The minimum after a run that delivered, else doubled up to the maximum.
 pub fn next_pause(pause: Duration, delivered: bool) -> Duration {
     if delivered {
         RETRY_MIN
@@ -95,7 +90,7 @@ pub fn next_pause(pause: Duration, delivered: bool) -> Duration {
     }
 }
 
-/// Call `run` on a thread called `name` until it returns [`Run::Closed`], pausing between runs.
+/// Calls `run` until it returns [`Run::Closed`], pausing between runs.
 pub fn follow<T: Clone + Default + PartialEq + Send + 'static>(
     name: &str,
     tx: Sender<T>,
@@ -124,8 +119,8 @@ pub fn follow<T: Clone + Default + PartialEq + Send + 'static>(
     }
 }
 
-/// For a run none of `names` answered: [`Run::Owned`] once one of them gets an owner on `conn`. A
-/// name owned already (it answered wrong) or a bus that cannot tell leaves it to the timed retry.
+/// For a run none of `names` answered: [`Run::Owned`] once one gets an owner. A name owned already
+/// (it answered wrong) or a bus that cannot tell leaves it to the timed retry.
 pub async fn until_owned(conn: &zbus::Connection, names: &[&'static str]) -> Run {
     let changes = owner_changes(conn, names).await;
     owned_after(conn, names, changes).await
@@ -141,7 +136,6 @@ async fn owner_changes(conn: &zbus::Connection, names: &[&'static str]) -> Chang
     changes
 }
 
-/// [`until_owned`] once subscribed to `changes`.
 async fn owned_after(conn: &zbus::Connection, names: &[&'static str], mut changes: Changes) -> Run {
     let retry = Run::Ended { delivered: false };
     let owned = async || {

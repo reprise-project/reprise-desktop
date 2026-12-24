@@ -23,7 +23,6 @@ fn mono(pt: u32) -> TextFont {
     }
 }
 
-/// A raster page's picture and its place.
 fn picture(p: &pdf::Page) -> (&pdf::Image, [f64; 4]) {
     match &p.content {
         pdf::Content::Picture { image, at } => (image, *at),
@@ -38,7 +37,6 @@ fn text(p: &pdf::Page) -> &[pdf::TextRun] {
     }
 }
 
-/// `line` with each tab out to the next 8th column, as a row prints.
 fn expand(line: &str) -> String {
     line.chars().fold(String::new(), |mut out, c| {
         match c {
@@ -594,8 +592,7 @@ fn the_pages_in_range_are_copied_once_numbered_from_the_writers_next_object() {
 /// Each copy ask's first page and first object id.
 type Asked = Arc<std::sync::Mutex<Vec<(u32, usize)>>>;
 
-/// A copier of one object per page, numbered from the id it is given, that records each ask's
-/// first page and id, and refuses the asks (from 0) in `refused`.
+/// Copies one object per page and refuses the asks (from 0) in `refused`.
 fn copier(refused: &'static [usize]) -> (PageCopier, Asked) {
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let seen = asked.clone();
@@ -740,7 +737,6 @@ fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
     assert_eq!((image.width, image.height), (1890, 2917));
 }
 
-/// A `w` x `h` colour JPEG file.
 fn jpeg_file(w: u32, h: u32) -> Vec<u8> {
     use image::ImageEncoder as _;
     let mut bytes = Vec::new();
@@ -769,7 +765,6 @@ fn rendered(laid: &Laid) -> Vec<pdf::Page> {
     pages
 }
 
-/// `bytes` written to a file in `dir`, as a [`JpegFile`] that holds the picture while `same`.
 fn jpeg_at(dir: &tempfile::TempDir, bytes: &[u8], same: bool) -> JpegFile {
     let path = dir.path().join("a.jpg");
     std::fs::write(&path, bytes).unwrap();
@@ -825,7 +820,6 @@ fn a_jpeg_file_of_another_size_or_changed_since_is_not_printed() {
     }
 }
 
-/// A `w` x `h` PNG of grey.
 fn png_file(w: u32, h: u32) -> Vec<u8> {
     use image::ImageEncoder as _;
     let mut bytes = Vec::new();

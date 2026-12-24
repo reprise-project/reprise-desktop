@@ -9,8 +9,7 @@ use image::RgbaImage;
 use image::codecs::png::PngDecoder;
 use std::io::Cursor;
 
-/// What encodes a picture in a color profile: [`crate::stillfile::encode_in`], or a stand-in under
-/// test.
+/// [`crate::stillfile::encode_in`], or a stand-in under test.
 pub type Encoder = fn(Pixels<'_>, u32, u32, &Still, Option<&[u8]>) -> Result<Coded, String>;
 
 /// Why a PNG was not turned.
@@ -28,8 +27,8 @@ pub enum Stuck {
 /// Whether a picture turned on screen only is saved over its own file on leaving it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Over {
-    /// An 8-bit PNG holding nothing but its pixels, [`CARRIED`] chunks and an eXIf: Image
-    /// Viewer's Yes writes it over its file.
+    /// An 8-bit PNG of nothing but pixels, [`CARRIED`] chunks and an eXIf: Image Viewer's Yes
+    /// writes it over its file.
     Whole,
     /// A PNG that coding again would lose these from: Yes opens Save As.
     Loses(Losses),
@@ -38,8 +37,7 @@ pub enum Over {
     Never,
 }
 
-/// What a PNG written again as 8-bit RGBA with only its [`CARRIED`] chunks and its Exif drops
-/// from a file.
+/// What a PNG written again as 8-bit RGBA with its [`CARRIED`] chunks and its Exif drops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Losses {
     pub deep: bool,
@@ -88,7 +86,6 @@ struct Chunks<'a> {
 }
 
 impl<'a> Chunks<'a> {
-    /// `None` when `bytes` is not a PNG.
     fn of(bytes: &'a [u8]) -> Option<Chunks<'a>> {
         Some(Chunks {
             rest: bytes.strip_prefix(PNG_SIGNATURE)?,
@@ -153,8 +150,7 @@ pub fn is_png(file: &[u8]) -> bool {
     file.starts_with(PNG_SIGNATURE)
 }
 
-/// The TIFF of PNG `file`'s first eXIf chunk; Err when it is longer than [`exif::MOST`] or its CRC
-/// is wrong.
+/// The TIFF of the first eXIf chunk; Err when longer than [`exif::MOST`] or with a wrong CRC.
 pub fn png_exif(file: &[u8]) -> Option<Result<&[u8], ()>> {
     let c = Chunks::of(file)?.find(|c| c.kind == *b"eXIf")?;
     let read = c.data.len() <= exif::MOST && c.sound();
@@ -165,9 +161,7 @@ pub fn png_exif(file: &[u8]) -> Option<Result<&[u8], ()>> {
 pub(crate) struct Texts<'a> {
     /// Its XMP; Err for one that is compressed or has a wrong CRC.
     pub xmp: Option<Result<&'a [u8], ()>>,
-    /// It has a comment.
     pub comment: bool,
-    /// It has other text.
     pub others: bool,
 }
 
@@ -213,14 +207,12 @@ pub(crate) fn texts(file: &[u8]) -> Texts<'_> {
     out
 }
 
-/// `png` with the XMP `packet` in an iTXt chunk.
 pub(crate) fn with_xmp(png: &[u8], packet: &str) -> Option<Vec<u8>> {
     let data = [XMP_KEYWORD, b"\0\0\0\0", packet.as_bytes()].concat();
     with_chunks(png, &[chunk(*b"iTXt", &data)?])
 }
 
-/// Whether PNG `file`'s first eXIf comes before its first IDAT: decoders read the facing the
-/// screen shows only from there.
+/// Decoders read the facing the screen shows only from an eXIf before the first IDAT.
 fn exif_shown(file: &[u8]) -> bool {
     (Chunks::of(file).into_iter().flatten())
         .map(|c| c.kind)
@@ -228,8 +220,7 @@ fn exif_shown(file: &[u8]) -> bool {
         == Some(*b"eXIf")
 }
 
-/// The [`CARRIED`] chunks of `file`, as a turned copy holds them: pHYs's axes swapped when
-/// `crosswise`.
+/// The [`CARRIED`] chunks of a turned copy: pHYs's axes swapped when `crosswise`.
 fn carried(file: &[u8], crosswise: bool) -> Vec<Vec<u8>> {
     (Chunks::of(file).into_iter().flatten())
         .filter(Chunk::carried)
@@ -257,8 +248,7 @@ pub fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
     Some([&png[..IHDR_END], &chunks.concat(), &png[IHDR_END..]].concat())
 }
 
-/// The most bytes [`decoder`] holds of a PNG's chunks and rows: an iCCP can inflate to a
-/// thousand times its size.
+/// An iCCP can inflate to a thousand times its size.
 const CHUNKS_MAX: u64 = 64 << 20;
 
 /// A decoder that has read PNG `file`'s header, under [`CHUNKS_MAX`].
@@ -268,8 +258,7 @@ pub fn decoder(file: &[u8]) -> image::ImageResult<PngDecoder<Cursor<&[u8]>>> {
     PngDecoder::with_limits(Cursor::new(file), limits)
 }
 
-/// The color profile PNG `file`'s iCCP holds. A grey PNG's is [`Embedded::Unfit`]: an RGB profile
-/// is not valid there and readers pass over it.
+/// A grey PNG's is [`Embedded::Unfit`]: an RGB profile is not valid there and readers skip it.
 pub fn profile(file: &[u8]) -> Embedded {
     use image::ImageDecoder as _;
     if !(Chunks::of(file).into_iter().flatten()).any(|c| c.kind == *b"iCCP") {
@@ -284,12 +273,10 @@ pub fn profile(file: &[u8]) -> Embedded {
 }
 
 impl Over {
-    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks, [`CARRIED`] ones and the
-    /// first eXIf ([`Losses::exif`]) are kept by coding the picture again; every other chunk is
-    /// lost, as is a carried one out of its place (sRGB, gAMA, cHRM or iCCP after PLTE, any
-    /// after IDAT), seen twice or with a wrong CRC, which decoders ignore and the copy would move
-    /// or make whole. An unreadable or unknown critical chunk, or bytes after the end, mean the
-    /// file is never written over.
+    /// Coding again keeps the pixels' chunks, [`CARRIED`] ones and the first eXIf
+    /// ([`Losses::exif`]). Every other chunk is lost, as is a carried one that decoders ignore and
+    /// the copy would make whole: out of its place, seen twice or with a wrong CRC. An unreadable
+    /// or unknown critical chunk, or bytes after the end, mean the file is never written over.
     pub fn of(bytes: &[u8]) -> Over {
         let Some(mut all) = Chunks::of(bytes) else {
             return Over::Never;

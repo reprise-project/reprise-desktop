@@ -56,7 +56,7 @@ fn id(p: &impl Proxy) -> ObjId {
 }
 
 impl Outputs {
-    /// Begin a trial, in place of one still running; false when the compositor offers none.
+    /// Replaces a trial still running; false when the compositor offers none.
     fn begin_trial(&mut self, serial: u32, seconds: u32, qh: &QueueHandle<Host>) -> bool {
         let Some(m) = &self.trials else {
             return false;
@@ -68,8 +68,7 @@ impl Outputs {
         true
     }
 
-    /// Create, fill and send `c`; false, sending nothing, when it is to be covered and no trial
-    /// is held to cover it.
+    /// False, sending nothing, when `c` is to be covered and no trial is held to cover it.
     fn send(&mut self, c: Configure, qh: &QueueHandle<Host>) -> bool {
         let trial = match (c.cover, &self.trial) {
             (false, _) => None,
@@ -160,8 +159,6 @@ impl Host {
         }
     }
 
-    /// Send what the program asked during the event: its keep or revert at once, its
-    /// configurations through the model.
     pub(crate) fn drain_head_requests(&mut self) {
         let trial = self.ctx.heads.take_trial();
         let asked = self.ctx.heads.take();
@@ -229,8 +226,6 @@ impl Dispatch2<ZwlrOutputManagerV1, Host> for ManagerData {
                 host.heads_in(In::Head(h));
             }
             zwlr_output_manager_v1::Event::Done { serial } => host.heads_in(In::Done(serial)),
-            // Gone: fail what was asked and tell the program there are
-            // no heads.
             zwlr_output_manager_v1::Event::Finished => {
                 if let Some(o) = host.outputs.take() {
                     o.configs.values().for_each(|c| c.destroy());

@@ -1,26 +1,23 @@
-//! The screen reader: whether Orca is installed, which of this user's processes run it, and asking
-//! them to quit. The compositor's `screen-reader` action and Settings both go through here.
+//! Orca as a process: whether it is installed or running, and asking it to quit.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 pub const PROGRAM: &str = "orca";
-/// The app the reader runs as.
 pub const APP: crate::apps::AppId = crate::apps::AppId::from_static(PROGRAM);
 
 pub fn installed() -> bool {
     crate::autostart::find_program(PROGRAM).is_some()
 }
 
-/// The pids of this user's live screen reader processes.
 pub fn running() -> Vec<i32> {
     // SAFETY: getuid has no failure mode.
     let uid = unsafe { libc::getuid() };
     running_in(Path::new("/proc"), uid)
 }
 
-/// The processes under `proc` owned by `uid` whose name is [`PROGRAM`], zombies left out.
+/// Zombies are left out.
 fn running_in(proc: &Path, uid: u32) -> Vec<i32> {
     let Ok(rd) = std::fs::read_dir(proc) else {
         return Vec::new();
@@ -51,8 +48,7 @@ fn live_reader(stat: &str) -> bool {
     &stat[open + 1..close] == PROGRAM && !matches!(state, Some("Z" | "X") | None)
 }
 
-/// Wait until a reader runs (`on`) or none does, as a start or a [`stop`] takes a moment to
-/// show in `/proc`; false when `within` passes first.
+/// A start or a [`stop`] takes a moment to show in `/proc`. False when `within` passes first.
 pub fn wait_for(on: bool, within: Duration) -> bool {
     // SAFETY: getuid has no failure mode.
     let uid = unsafe { libc::getuid() };
@@ -72,7 +68,7 @@ fn wait_in(proc: &Path, uid: u32, on: bool, within: Duration) -> bool {
     }
 }
 
-/// Ask each of `pids` to quit; the reader says it is off as it goes.
+/// The reader says it is off as it goes.
 pub fn stop(pids: &[i32]) {
     for &pid in pids {
         // SAFETY: kill only sends a signal; a pid that has exited since `running` fails with ESRCH.

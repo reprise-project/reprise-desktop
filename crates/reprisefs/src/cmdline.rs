@@ -11,10 +11,9 @@ pub fn clean(s: &str) -> Option<String> {
     (!s.trim().is_empty()).then_some(s)
 }
 
-/// What could tell `argv` from a sibling of the same name: its first positional argument (a
-/// path's file name), or the start of the script or module a `-c` or `-m` runs. Only
-/// `--flag=value` arguments may come before it. Of it only the words before the first
-/// [`may_be_secret`] show, as it may be a whole command (`watch 'mysql -psecret'`).
+/// What could tell `argv` from a sibling of the same name: its first positional argument, or the
+/// start of what a `-c` or `-m` runs. Only the words before the first [`may_be_secret`] show, as it
+/// may be a whole command (`watch 'mysql -psecret'`).
 pub fn hint(argv: &[&str]) -> Option<String> {
     let mut rest = (argv.iter().skip(1)).skip_while(|a| a.starts_with("--") && a.contains('='));
     let (script, text) = match *rest.next()? {
@@ -39,8 +38,7 @@ pub fn hint(argv: &[&str]) -> Option<String> {
     clean(&h)
 }
 
-/// Whether `word` of a command may hold a password or a token, or say that the next one does: a
-/// flag, an assignment or a web address, also one without its scheme.
+/// A flag counts too, as its secret may be the next word; so do an assignment and a web address.
 fn may_be_secret(word: &str) -> bool {
     let word = word.trim_start_matches(['\'', '"']);
     let path_on_host = |word: &str| {
@@ -58,8 +56,7 @@ fn may_be_secret(word: &str) -> bool {
             .any(|w| path_on_host(w) == Some(true))
 }
 
-/// Whether `s`, before the first slash of a word, reads as a host and not as a folder: an
-/// address, a name with a port, or one that ends as a domain does.
+/// Not a folder: an address, a name with a port, or one that ends as a domain does.
 fn is_host(s: &str) -> bool {
     let (name, port) = s.rsplit_once(':').unwrap_or((s, ""));
     let domain = || {

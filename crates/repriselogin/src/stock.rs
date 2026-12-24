@@ -11,23 +11,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::users::{PasswdEntry, Source};
 
-/// How many stock pictures there are.
 pub const COUNT: usize = 8;
 /// Root's, readable by all.
 pub const STORE: &str = "/var/lib/reprise-login/pictures.toml";
-/// Holds each account's own picture as a file named after the account.
+/// Holds one file per account, named after it.
 pub const PICTURES: &str = "/var/lib/AccountsService/icons";
 
 const MAX_STORE: u64 = 1 << 20;
 /// More than a saved stock picture takes, in bytes.
 const MAX_SAVED: u64 = 64 * 1024;
 
-/// [`fnv`] of the file User Accounts and Welcome save for each stock picture, a line for all eight,
-/// so root knows a pick without decoding it. A new encoder or drawing adds a line: accounts keep
-/// files of the old one.
+/// [`fnv`] of the file saved for each stock picture, all eight to a line, so root knows a pick
+/// without decoding it. A new encoder or drawing adds a line: accounts keep files of the old one.
 const SAVED: &str = include_str!("stock-files.txt");
 
-/// The picture an account has of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Own {
     None,
@@ -35,7 +32,6 @@ pub enum Own {
     Other,
 }
 
-/// The own picture of the account `name` in the folder `pictures`.
 pub fn own(pictures: &Path, name: &str) -> Own {
     let path = pictures.join(name);
     if name.contains('/') || !path.is_file() {
@@ -67,8 +63,7 @@ fn named(name: &str) -> usize {
     hash as usize % COUNT
 }
 
-/// The stock picture of each account by its user name, None before reprise-login first stored
-/// them.
+/// By user name; `None` before reprise-login first stored them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stock(Option<BTreeMap<String, usize>>);
 
@@ -78,7 +73,7 @@ struct Stored {
 }
 
 impl Stock {
-    /// What `store` holds. A file that is no list of pictures reads as none.
+    /// A file that is no list of pictures reads as none.
     pub fn read(store: &Path) -> io::Result<Stock> {
         let mut text = Vec::new();
         match File::open(store) {
@@ -97,28 +92,24 @@ impl Stock {
         }))
     }
 
-    /// What reprise-login stored last.
     pub fn stored() -> Stock {
         Stock::read(Path::new(STORE)).unwrap_or_default()
     }
 
-    /// [`Stock::stored`] with the accounts added since, each with the picture reprise-login will
-    /// store for it.
+    /// [`Stock::stored`] with the accounts added since, as reprise-login will store them.
     pub fn now() -> Stock {
         Stock::stored().with(&Source::read().listed(), |name| {
             own(Path::new(PICTURES), name)
         })
     }
 
-    /// The stock picture of the account `name`.
     pub fn of(&self, name: &str) -> usize {
         let stored = self.0.as_ref().and_then(|s| s.get(name).copied());
         stored.unwrap_or_else(|| named(name))
     }
 
-    /// The pictures once the computer has just the `accounts`, whose own pictures `own` gives. A
-    /// stored one stays. A new account gets the picture the fewest others show, the one its name
-    /// gives before the ones after it. The first time every account keeps what its name gives.
+    /// A stored picture stays. A new account gets the one the fewest others show, searched from the
+    /// one its name gives. The first time every account gets what its name gives.
     pub fn with(&self, accounts: &[PasswdEntry], own: impl Fn(&str) -> Own) -> Stock {
         let Some(stored) = &self.0 else {
             let given = accounts.iter().map(|a| (a.name.clone(), named(&a.name)));
@@ -221,7 +212,6 @@ mod tests {
                 there.iter().map(|name| stock.of(name)).collect();
             assert_eq!(shown.len(), n.min(COUNT), "{n} accounts");
         }
-        // All added at once, they get the same ones.
         let all: Vec<_> = names.iter().map(String::as_str).collect();
         let once = Stock::default().with(&accounts(&all[..1]), none);
         assert_eq!(once.with(&accounts(&all), none), stock);

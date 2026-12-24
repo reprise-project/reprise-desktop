@@ -12,11 +12,9 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
-/// Run `argv` as a process of its own in working directory `dir` (the caller's when `None`; a
-/// `dir` that is gone fails the start), no shell between, reaped in the background, with no
-/// activation token: for a start no input asked for, or for a process that shows no window. With
-/// a `scope` the child waits before its exec until it is in that app scope
-/// ([`reprisefs::scope::hold`]), so this blocks on the session bus.
+/// Runs `argv` detached with no activation token, for a start no input asked for or a process
+/// without a window. A `dir` that is gone fails the start. With a `scope` the child waits until it
+/// is in it ([`reprisefs::scope::hold`]), so this blocks on the session bus.
 pub fn spawn_in(
     argv: &[OsString],
     dir: Option<&Path>,
@@ -28,10 +26,8 @@ pub fn spawn_in(
 pub(crate) static BY_REPRISE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Whether this program's starts go to Reprise first ([`Extended::starts_by_reprise`] under
-/// Reprise). Their tokens are still asked for, for a Reprise that does not take them.
-///
-/// [`Extended::starts_by_reprise`]: crate::Extended::starts_by_reprise
+/// Whether starts go to Reprise first ([`crate::Extended::starts_by_reprise`]). Their tokens are
+/// still asked for, for a Reprise that does not take them.
 pub(crate) fn by_reprise() -> bool {
     #[cfg(test)]
     if let Some(by) = TEST_BY_REPRISE.get() {
@@ -42,23 +38,20 @@ pub(crate) fn by_reprise() -> bool {
 
 #[cfg(test)]
 thread_local! {
-    /// [`by_reprise`] for this test thread alone, so no test start reaches the session's Reprise.
+    /// For this test thread, so no test start reaches the session's Reprise.
     pub(crate) static TEST_BY_REPRISE: std::cell::Cell<Option<bool>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// Asks Reprise to make `start` when this program's starts go there ([`by_reprise`]): its first
-/// window then takes the keyboard only until the user turns elsewhere
-/// ([`reprisebus::tray::launch`]). None when they do not, or Reprise did not take it; the caller
-/// then starts it itself. Blocks on the start, so for off the loop.
+/// Asks Reprise to make `start`, whose window then takes the keyboard only until the user turns
+/// elsewhere. None when Reprise did not take it; the caller then starts it itself. Blocks.
 pub fn start_by_reprise(start: &reprisebus::tray::Start) -> Option<std::io::Result<()>> {
     by_reprise()
         .then(|| reprisebus::tray::launch(start))
         .flatten()
 }
 
-/// [`spawn_handed`] for a start made for the user, which goes to Reprise first
-/// ([`start_by_reprise`]). Blocks on the start, so for off the loop.
+/// [`spawn_handed`] through [`start_by_reprise`] first, for a start the user made. Blocks.
 pub fn start_handed(
     argv: &[OsString],
     dir: Option<&Path>,
@@ -68,8 +61,7 @@ pub fn start_handed(
     start_through(argv, dir, scope, handoff, start_by_reprise, spawn_handed)
 }
 
-/// [`start_handed`] with Reprise's start and this program's own passed in. Only `own` gets
-/// `handoff`'s token: Reprise's start carries none, as Reprise makes its own grant.
+/// Only `own` gets `handoff`'s token: Reprise makes its own grant.
 pub(crate) fn start_through(
     argv: &[OsString],
     dir: Option<&Path>,
@@ -88,8 +80,7 @@ pub(crate) fn start_through(
     by_reprise(&start).unwrap_or_else(|| own(argv, dir, scope, handoff))
 }
 
-/// Starts `open` in its program's app scope and folder, handed `handoff`; a failure is only
-/// logged.
+/// A failure is only logged.
 pub fn spawn_opening(open: &reprisefs::props::Opening, handoff: &Handoff) {
     let argv =
         reprisefs::scope::in_scope(&open.argv, open.app.as_ref().map(|a| a.app_id()).as_ref());
@@ -98,9 +89,8 @@ pub fn spawn_opening(open: &reprisefs::props::Opening, handoff: &Handoff) {
     }
 }
 
-/// [`spawn_in`] handed `handoff` ([`Handoff::apply`]): an `Event::Handoff`'s, for a program that
-/// starts a process itself in place of [`Reply::spawn`] (off the loop, or to report the exec's
-/// error), or the token a request carried.
+/// [`spawn_in`] with `handoff`'s token, for a program that starts a process itself in place of
+/// [`Reply::spawn`].
 pub fn spawn_handed(
     argv: &[OsString],
     dir: Option<&Path>,
@@ -110,15 +100,15 @@ pub fn spawn_handed(
     spawn_then(argv, dir, scope, handoff, |_| {})
 }
 
-/// A [`Reply::spawn`]'s process, handed `handoff` ([`Handoff::apply`]); a failure is only logged.
+/// A [`Reply::spawn`]'s process; a failure is only logged.
 pub(crate) fn spawn_handing(argv: &[OsString], dir: Option<&Path>, handoff: &Handoff) {
     if let Err(e) = spawn_then(argv, dir, None, handoff, |_| {}) {
         log::warn!("spawn {argv:?}: {e}");
     }
 }
 
-/// [`start_handed`] in `dir` and `apps[0]`'s scope on a thread, as a dead mount's chdir never
-/// returns; `report` gets a failure's box, or past [`ACTION_DEADLINE`] a time-out's.
+/// On a thread, as a dead mount's chdir never returns; `report` gets a failure's box, or a
+/// time-out's past [`ACTION_DEADLINE`].
 pub(crate) fn spawn_reported(
     argv: Vec<OsString>,
     dir: Option<PathBuf>,
@@ -139,7 +129,7 @@ pub(crate) fn spawn_reported(
         let e = start_handed(&argv, dir.as_deref(), apps[0].as_ref(), &handoff).err()?;
         log::warn!("spawn {argv:?} in {dir:?}: {e}");
         let name = started_name(&apps, &argv);
-        // A start timed out may have waited on `dir`'s mount, which `is_dir` would wait on too.
+        // After a time-out `is_dir` could hang on the same mount.
         let gone = dir.filter(|d| e.kind() != std::io::ErrorKind::TimedOut && !d.is_dir());
         let text = match gone {
             None => reprisefs::program::run_failed_text(&name, &e),
@@ -156,8 +146,8 @@ pub(crate) fn spawn_reported(
     });
 }
 
-/// Runs `work` on a thread and hands `report` the failure it returns, or `hung` once `deadline`
-/// passes first; a failure after that is dropped.
+/// `report` gets `work`'s failure, or `hung` once `deadline` passes first; a later failure is
+/// dropped.
 pub(crate) fn report_within<F: Send + 'static>(
     deadline: Duration,
     work: impl FnOnce() -> Option<F> + Send + 'static,
@@ -178,8 +168,8 @@ pub(crate) fn report_within<F: Send + 'static>(
     });
 }
 
-/// The name of the first of `apps` there is, by its desktop entry, else of the program `argv`
-/// runs: an app whose entry is gone does not go by the name of the one after it.
+/// By the first app's desktop entry, else the program `argv` runs: an app whose entry is gone does
+/// not go by the name of the one after it.
 fn started_name(apps: &[Option<AppId>], argv: &[OsString]) -> String {
     let named = apps.iter().flatten().next().and_then(|app| {
         let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
@@ -188,15 +178,15 @@ fn started_name(apps: &[Option<AppId>], argv: &[OsString]) -> String {
     named.unwrap_or_else(|| program_name(argv))
 }
 
-/// The file name of the program `argv` runs, past an app scope's `systemd-run` prefix.
+/// Past an app scope's `systemd-run` prefix.
 pub(crate) fn program_name(argv: &[OsString]) -> String {
     let program = reprisefs::scope::program(argv).map(Path::new);
     let name = program.and_then(Path::file_name).unwrap_or_default();
     name.to_string_lossy().into_owned()
 }
 
-/// [`spawn_in`]'s spawn handed `handoff`, running `then` with the child's pid on the reaper thread
-/// before the wait, so the pid cannot be reused under it.
+/// Runs `then` with the child's pid on the reaper thread before the wait, so the pid cannot be
+/// reused under it.
 pub(crate) fn spawn_then(
     argv: &[OsString],
     dir: Option<&Path>,
@@ -246,94 +236,73 @@ pub struct Reply {
     pub redraw_all: bool,
     pub quit: bool,
     pub copy: Option<String>,
-    /// Arrives as `Event::Pasted` on the window this reply is for. Keys and clicks after this
-    /// reply wait for it up to [`PASTE_HOLD`](crate::PASTE_HOLD); a slower paste lands after them.
+    /// Arrives as `Event::Pasted` on this reply's window. Input waits for it up to
+    /// [`PASTE_HOLD`](crate::PASTE_HOLD); a slower paste lands after that input.
     pub paste: bool,
-    /// Every paste the program has out, for any window, including one landed and not yet handed
-    /// on, never arrives, and the input waiting on them is dropped but for key and button
-    /// releases; this reply's own pastes are asked after. For a box reused for the next request.
+    /// Drops every paste out, for any window, and the input waiting on them but for releases; this
+    /// reply's own pastes are asked after. For a box reused for the next request.
     pub drop_pastes: bool,
-    /// Offered as the primary selection, the text a middle click pastes.
     pub copy_primary: Option<String>,
-    /// Arrives as `Event::PastedPrimary` on the window this reply is for, as `paste` does.
+    /// Arrives as `Event::PastedPrimary`, as `paste` does.
     pub paste_primary: bool,
-    /// Run each argument vector as its own process, no shell, reaped in the background, with a
-    /// token asked for on the last input so its window takes the focus even from a running copy.
+    /// Runs each argument vector as its own process, with a token asked for on the last input so
+    /// its window takes the focus even from a running copy.
     pub spawn: Vec<Vec<OsString>>,
     /// Tokens to ask for as `spawn` does, each arriving as `Event::Handoff`, for a program that
-    /// starts the process itself ([`spawn_handed`]): off the loop, or to report its exec error.
+    /// starts the process itself ([`spawn_handed`]).
     pub handoffs: usize,
-    /// The app `spawn` runs as: each process starts in that app's scope (`reprisefs::scope`).
+    /// Each `spawn` starts in this app's scope (`reprisefs::scope`).
     pub spawn_app: Option<AppId>,
-    /// The folder `spawn` runs in, a desktop entry's `Path=`; the program's own when None. A start
-    /// in a folder runs off the loop, and one that fails arrives as `Event::StartFailed`.
+    /// A desktop entry's `Path=`; the program's own when None. Such a start runs off the loop, and
+    /// one that fails arrives as `Event::StartFailed`.
     pub spawn_dir: Option<PathBuf>,
-    /// Spawns [`Reply::and`] kept apart because they asked for different folders or apps: each
-    /// with its own folder and the app it runs as.
+    /// Spawns [`Reply::and`] kept apart because they asked for different folders or apps.
     pub spawn_each: Vec<(Vec<OsString>, Option<PathBuf>, Option<AppId>)>,
     pub copy_files: Option<FileClip>,
     /// Pastes of cuts moved these of their files ([`crate::CutMoved`]).
     pub cut_moved: Vec<crate::CutMoved>,
-    /// Arrives as `Event::PastedFiles` on the window this reply is for, as `paste` does.
+    /// Arrives as `Event::PastedFiles`, as `paste` does.
     pub paste_files: bool,
-    /// PNG bytes offered on the clipboard as `image/png`.
+    /// PNG bytes, offered as `image/png`.
     pub copy_image: Option<std::sync::Arc<Vec<u8>>>,
-    /// Arrives as `Event::PastedImage` on the window this reply is for, as `paste` does.
+    /// Arrives as `Event::PastedImage`, as `paste` does.
     pub paste_image: bool,
-    /// What another process handed over with a request to show a window, and
-    /// that window: its token is presented for it, so the compositor focuses
-    /// it (without one, the compositor flags its task button), and a start by
-    /// key brings out its cues. Dropped while that window is not shown.
+    /// Presents the token another process handed over for this window; without a token the
+    /// compositor flags its task button. Dropped while the window is not shown.
     pub activate: Option<(WinId, Handoff)>,
-    /// Start a drag of files from the window this reply is for. It must
-    /// answer a pointer press still held (the host uses that press's
-    /// serial); the compositor refuses it otherwise.
+    /// Must answer a pointer press still held, whose serial the host uses; the compositor refuses
+    /// it otherwise.
     pub start_drag: Option<Box<DragOut>>,
-    /// Ask again for the running drag's image ([`Extended::drag_image`](crate::Extended::drag_image)) at the
-    /// scale it shows at, for art that landed since it was drawn.
+    /// Asks again for the running drag's image, for art that landed since it was drawn.
     pub redraw_drag: bool,
-    /// The answer to a drag over the window: `Some(None)` refuses it,
-    /// `Some(Some(a))` takes it as `a`, `None` leaves the last answer.
+    /// `Some(None)` refuses the drag over the window, `None` leaves the last answer.
     pub drag_accept: Option<Option<Accept>>,
-    /// The user's choice for an `Ask` drop: `Some(Some(Copy | Move))`
-    /// finishes it with that action, `Some(None)` (or `Ask`) cancels it.
+    /// The choice for an `Ask` drop; `Some(None)` (or `Ask`) cancels it.
     pub answer_drop: Option<Option<DragAction>>,
-    /// Send the window this reply is for one `Event::Tick` in `TICK_MS`,
-    /// for something that moves while the user holds still (a drag
-    /// resting at an edit's edge scrolls it). A window that wants the
-    /// next asks again in its answer to the tick; asking while one is on
-    /// its way adds none.
+    /// One `Event::Tick` in `TICK_MS` for this reply's window, for something that moves while the
+    /// user holds still. Ask again in the answer to the tick for the next.
     pub tick: bool,
-    /// More of this program's windows to send a tick as [`Reply::tick`] does, besides the one
-    /// this reply is for.
+    /// More windows to send a tick, as [`Reply::tick`] does.
     pub tick_wins: Vec<WinId>,
-    /// Resize the window this reply is for from its lower-right corner,
-    /// the way its size grip does. It must answer a left press still held
-    /// (the host uses that press's serial); the compositor refuses it
-    /// otherwise.
+    /// Resizes this reply's window from its lower-right corner. Must answer a left press still
+    /// held, whose serial the host uses; the compositor refuses it otherwise.
     pub resize: bool,
-    /// Fit the window this reply is for to what its program asks now (its limits, its child
-    /// size), after they changed in this event; one that keeps its size hears `Event::Resized`.
+    /// Fits the window to limits or a child size that changed in this event; one that keeps its
+    /// size hears `Event::Resized`.
     pub refit: bool,
-    /// Make the main window this client size (logical px), for a window that
-    /// grows with what it shows, held inside the compositor's bounds. A size that
-    /// changes the window's sends it `Event::Resized`. It stands until the
-    /// compositor asks for another size; a configure that only repeats the last
-    /// size asked for leaves it.
+    /// The main window's new client size (logical px), held inside the compositor's bounds. A
+    /// change sends `Event::Resized`. It stands until the compositor asks for another size; a
+    /// configure that repeats the last one leaves it.
     pub size: Option<(i32, i32)>,
-    /// More of this program's windows to draw again, besides the one this reply is for.
+    /// More windows to draw again.
     pub redraw_wins: Vec<WinId>,
-    /// Bring this program's window to the front with the keyboard: the host asks xdg-activation
-    /// for a token on the last input's serial and presents it for that window.
+    /// Brings this window to the front with the keyboard, on the last input's serial.
     pub raise: Option<WinId>,
-    /// Ask the compositor to show the main window full screen (`true`) or as before (`false`).
     pub fullscreen: Option<bool>,
-    /// Ring the system bell for this program's window (`xdg_system_bell_v1`); nothing when the
-    /// compositor has no bell. The caller limits how often.
+    /// Rings `xdg_system_bell_v1`, if there is one. The caller limits how often.
     pub bell: Option<WinId>,
-    /// The pointer's shape over the window, read from a reply to pointer motion: each motion
-    /// shows the shape its reply asks for, the arrow when it asks none. A frameless window's
-    /// grip keeps its resize arrow.
+    /// Read from a reply to pointer motion, which must set it each time: the arrow otherwise. A
+    /// frameless window's grip keeps its resize arrow.
     pub pointer: Shape,
 }
 
@@ -347,7 +316,6 @@ impl Reply {
     pub fn none() -> Reply {
         Reply::default()
     }
-    /// Draws `rects` of the window again ([`Reply::changed`]).
     pub fn changed(rects: Vec<Rect>) -> Reply {
         Reply {
             changed: rects,
@@ -359,7 +327,7 @@ impl Reply {
     pub(crate) fn names(&self) -> bool {
         !self.redraw && (self.unchanged || !self.changed.is_empty())
     }
-    /// Whether the event's window draws again, all of it or parts.
+    /// All of the window or parts.
     pub fn draws(&self) -> bool {
         self.redraw || !self.changed.is_empty()
     }
@@ -399,8 +367,8 @@ impl Reply {
             ..Default::default()
         }
     }
-    /// Ask for the main window at `size`, the client size it grows to with what it shows, when
-    /// that isn't `asked`, the size asked for last, and draw it again. True when it asked.
+    /// Asks for the main window at `size` and draws it again, unless `asked`, the size asked for
+    /// last, is the same. True when it asked.
     pub fn ask_size(&mut self, asked: &mut (i32, i32), size: (i32, i32)) -> bool {
         if *asked == size {
             return false;
@@ -411,9 +379,8 @@ impl Reply {
         true
     }
 
-    /// This reply with the clipboard half `clip` read for the same event
-    /// ([`keys::form_clipboard`](crate::keys::form_clipboard)) added: `clip`'s copies go first,
-    /// and either one asking to paste asks.
+    /// Adds what [`keys::form_clipboard`](crate::keys::form_clipboard) read for the same event:
+    /// `clip`'s copies go first, and either one asking to paste asks.
     pub fn with_clipboard(self, clip: Reply) -> Reply {
         Reply {
             copy: clip.copy.or(self.copy),
@@ -424,9 +391,8 @@ impl Reply {
         }
     }
 
-    /// This reply and `then`, the answer of another job landing in the same wake, so neither
-    /// loses its effects: flags join, each spawn keeps its own app scope, and for a one-off
-    /// (a copy, a drag) this reply's goes first.
+    /// Joins the answer of another job landing in the same wake. For a one-off (a copy, a drag)
+    /// this reply's goes first.
     pub fn and(self, then: Reply) -> Reply {
         let Reply {
             redraw,

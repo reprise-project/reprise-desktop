@@ -1,17 +1,14 @@
-//! Event sounds a program plays (`[sounds] events`), kept to one sound per burst of an event by
-//! [`repriseaudio::sounds::play_event`].
+//! Event sounds a program plays (`[sounds] events`), one per burst of an event.
 
 pub use repriseaudio::sounds::Event;
 use repriseconf::config::SoundsConfig;
 
-/// Play `event`'s sound unless `[sounds] events` is off.
 pub fn event(event: Event) {
     #[cfg(test)]
     ASKED.with_borrow_mut(|a| a.push(event));
     play(&repriseconf::current().sounds, event);
 }
 
-/// Whether `cfg` lets `event` sound; plays it if so.
 fn play(cfg: &SoundsConfig, event: Event) -> bool {
     if cfg.events {
         repriseaudio::sounds::play_event(event, cfg.theme.clone());

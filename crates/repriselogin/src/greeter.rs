@@ -30,8 +30,7 @@ pub enum GreeterRequest {
         action: PowerAction,
         user: String,
     },
-    /// Switch the login screen to High Contrast (`on`) or back; reprise-login remembers it
-    /// across boots.
+    /// reprise-login remembers it across boots.
     HighContrast {
         on: bool,
     },
@@ -96,14 +95,13 @@ pub struct Greeting {
     pub show_users: bool,
     pub users: Vec<UserEntry>,
     pub last_user: Option<String>,
-    /// The account that used the console last, running or not. Switch User's tiles start on
-    /// it; unlike `last_user` it is never typed in or opened.
+    /// The account that used the console last, running or not, for Switch User's tiles; unlike
+    /// `last_user` it is never typed in or opened.
     #[serde(default)]
     pub recent_user: Option<String>,
     pub keyboard: Keyboard,
     pub notice: Option<Notice>,
-    /// `MACHINE_CONFIG`'s `[[outputs]]`, else the console's last session's: what the login
-    /// screen runs on each connector.
+    /// `MACHINE_CONFIG`'s `[[outputs]]`, else the console's last session's.
     #[serde(default)]
     pub outputs: Vec<LoginOutput>,
     #[serde(default)]
@@ -111,19 +109,17 @@ pub struct Greeting {
     /// `[login] animation`.
     #[serde(default = "on")]
     pub animation: bool,
-    /// `[login] color_scheme`, in a scheme name's form; the greeter wears it when its interface
-    /// has a scheme by that name.
+    /// `[login] color_scheme`; the greeter wears it when its interface has a scheme by that name.
     #[serde(default)]
     pub color_scheme: Option<String>,
-    /// The login screen's High Contrast switch, which outranks `color_scheme`: on, off, or
-    /// unset to follow `color_scheme`.
+    /// The login screen's own switch, which outranks `color_scheme`; unset follows `color_scheme`.
     #[serde(default)]
     pub high_contrast: Option<bool>,
 }
 
 impl Greeting {
-    /// The interface the login screen wears: `interface`, but Blue, which has no High Contrast
-    /// scheme, gives way to Classic while the High Contrast switch is on.
+    /// `interface`, but Blue, which has no High Contrast scheme, gives way to Classic while the
+    /// High Contrast switch is on.
     pub fn worn_interface(&self) -> Interface {
         match (self.interface, self.high_contrast) {
             (Interface::Blue, Some(true)) => Interface::Classic,
@@ -150,7 +146,6 @@ pub enum Note {
     LoggedOn,
     /// Logged on from another computer.
     Remote,
-    /// Logged on, with the session locked.
     Locked,
 }
 

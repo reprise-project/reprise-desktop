@@ -16,9 +16,8 @@ pub enum Program {
     Binary,
 }
 
-/// Whether opening `path` runs it: a regular file with the owner's execute bit that holds a script
-/// or an ELF binary. A `.desktop` file never is; it opens as a launcher or a plain file. `meta`
-/// follows a symlink. Reads the file's first bytes, so a host asks it off its event loop.
+/// Whether opening `path` runs it: a regular file with the owner's execute bit, no `.desktop`, that
+/// holds a script or an ELF binary. `meta` follows a symlink. Reads the file, so off the loop.
 pub fn is_program(path: &Path, meta: &std::fs::Metadata) -> bool {
     program(path, meta).is_some()
 }
@@ -53,8 +52,7 @@ fn of_head(head: &[u8]) -> Option<Program> {
     }
 }
 
-/// What a regular file its owner may not run holds, when it holds a program: a script or binary
-/// that only lacks the execute bit, as a browser saves one. Reads the file's first bytes.
+/// What a regular file its owner may not run holds, as a browser saves a script or binary.
 fn unmarked(path: &Path) -> Option<Program> {
     use std::os::unix::fs::PermissionsExt;
     let file = open(path).ok()?;
@@ -80,8 +78,7 @@ pub fn is_script_to_read(path: &Path, mime: Option<&str>) -> bool {
     }
 }
 
-/// Whether `mime` is a type of text a program runs, as `text/x-shellscript` and `text/x-python`.
-/// JSON is data, though it and the types below it descend from JavaScript.
+/// As `text/x-shellscript` and `text/x-python`; not JSON, though it descends from JavaScript.
 pub(crate) fn is_script_type(tree: &MimeTree, mime: &str) -> bool {
     let kinds = tree.lineage(mime);
     let json = |m: &String| matches!(m.as_str(), "application/json" | "application/json5");
@@ -89,10 +86,9 @@ pub(crate) fn is_script_type(tree: &MimeTree, mime: &str) -> bool {
     !kinds.iter().any(json) && below(EXECUTABLE) && below("text/plain")
 }
 
-/// Gives the program at `path` its owner's execute bit, for the box's Allow and Run
-/// ([`Asked::Allow`]), and returns the file as it is with it. An error when it is no longer the
-/// file `shown`, holds no program, is another user's, or lies on a file system that keeps no such
-/// bit. Reads and changes the file, so a host calls it off its event loop.
+/// Gives the program at `path` its owner's execute bit, for Allow and Run, and returns the file as
+/// it then is. Fails when it is no longer the file `shown`, holds no program, is another user's or
+/// lies on a file system without that bit. Blocks on the file system.
 pub fn allow_running(path: &Path, shown: Shown) -> io::Result<Shown> {
     allow_running_after(path, shown, || {})
 }
@@ -123,8 +119,7 @@ fn allow_running_after(path: &Path, shown: Shown, checked: impl FnOnce()) -> io:
     Ok(Shown::from(&allowed))
 }
 
-/// One state of one file, links followed: its device, inode, size and change time. A question
-/// keeps it, so its answer reaches no other file and no other contents.
+/// One state of one file, links followed, so a question's answer reaches no other contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shown(Option<(u64, u64, u64, (i64, i64))>);
 
@@ -154,7 +149,6 @@ impl From<&std::fs::Metadata> for Shown {
     }
 }
 
-/// The error for a file that is not as its question showed it.
 fn changed() -> io::Error {
     io::Error::from_raw_os_error(libc::ESTALE)
 }
@@ -184,9 +178,8 @@ fn head(path: &Path, n: u64) -> io::Result<Vec<u8>> {
     first(file, n)
 }
 
-/// Whether the regular file at `path` reads as text by its start: UTF-8 with no control character a
-/// text file does not hold, and not an `.exe`'s `MZ` ([`opens_as_a_program`]). An empty file does
-/// not.
+/// Whether the file reads as text by its start: UTF-8 without control characters a text file does
+/// not hold, not empty, and not an `.exe`'s `MZ` ([`opens_as_a_program`]).
 pub(crate) fn reads_as_text(path: &Path) -> bool {
     let Ok(head) = head(path, 4096) else {
         return false;
@@ -262,7 +255,6 @@ pub(crate) enum Held {
     Launcher,
 }
 
-/// See [`Held::Launcher`]: seconds.
 const SHORT_S: u32 = 5;
 
 /// The start of the shell text [`held`] runs by `sh -c`: `$0` is the terminal's title (OSC 0) until
@@ -316,8 +308,7 @@ done
 echo
 done"##;
 
-/// The arguments that run `argv` in a terminal titled `title` and hold the window open after it as
-/// `held` says, to read its output or run it again.
+/// The arguments that run `argv` in a terminal titled `title`, held open after it as `held` says.
 pub(crate) fn held(title: &str, held: Held, argv: Vec<OsString>) -> Vec<OsString> {
     let closes = match held {
         Held::Script(ScriptEnd::Stay) => String::new(),
@@ -375,16 +366,14 @@ impl ScriptOpen {
     }
 }
 
-/// The rows a program file's context menu shows in place of Open, each with whether it is the
-/// default (bold) one: Run and Run in Terminal for a script, with `open` the default; `None`
-/// (plain Open) for a binary, which always runs bare.
+/// The rows that replace Open in a program file's menu, each with whether it is the default (bold)
+/// one; None for a binary, which always runs bare.
 pub fn run_rows(program: Program, open: ScriptOpen) -> Option<[(ScriptOpen, bool); 2]> {
     let both = [ScriptOpen::Run, ScriptOpen::Terminal];
     (program == Program::Script).then(|| both.map(|o| (o, o == open)))
 }
 
-/// How opening a program file, or a file its type's program runs, treats the `confirm_scripts`
-/// question ([`Asked`]).
+/// How opening a file that runs treats the `confirm_scripts` question ([`Asked`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
     /// Ask unless the system installed the file.
@@ -401,8 +390,8 @@ impl Confirm {
         if confirm { Confirm::Ask } else { Confirm::Skip }
     }
 
-    /// Fails when this answers a question about another state of the file at `path`. A host asks
-    /// it last before the start; it stats the file, so off the event loop.
+    /// Fails when it answers a question about another state of the file. Ask last before the start,
+    /// off the event loop: it stats the file.
     pub fn holds(self, path: &Path) -> io::Result<()> {
         match self {
             Confirm::Ask | Confirm::Skip => Ok(()),
@@ -420,14 +409,11 @@ pub enum Asked {
     Binary,
     /// A file whose program runs it ([`opens_as_a_program`]): Run opens it there.
     Typed,
-    /// A program no other program opens and that lacks the execute bit: Allow and Run sets the
-    /// owner's ([`allow_running`]) and runs it.
+    /// Nothing opens it and it lacks the execute bit, which Allow and Run sets ([`allow_running`]).
     Allow,
-    /// Such a program on a mount that runs none (`noexec`) or can't take the bit: the box only
-    /// says so.
+    /// The same on a mount that runs none (`noexec`) or can't take the bit: the box only says so.
     CannotRun { noexec: bool },
-    /// A program out of a compressed folder, where none runs, that [`shows_as_text`]: Open in
-    /// Notepad, Cancel.
+    /// Out of a compressed folder, where none runs, and [`shows_as_text`]: Open in Notepad, Cancel.
     Zipped,
 }
 
@@ -470,10 +456,10 @@ impl Asked {
         }
     }
 
-    /// The question before the file at `path` of type `mime`, not a [`program`] as it stands, opens
-    /// in `app`, its default program: [`Asked::Typed`] as `how` says, or with no program to open it,
-    /// [`Asked::Allow`] or [`Asked::CannotRun`] whatever `how` says. None when it opens unasked, or when nothing opens it
-    /// and it can't run, so the host offers its Open With chooser. Reads the file.
+    /// The question before the file, not a [`program`] as it stands, opens in `app`:
+    /// [`Asked::Typed`] as `how` says, or without an app [`Asked::Allow`] or [`Asked::CannotRun`].
+    /// None when it opens unasked, or can neither open nor run, so the host offers Open With. Reads
+    /// the file.
     pub fn opening(
         path: &Path,
         mime: Option<&str>,
@@ -489,7 +475,6 @@ impl Asked {
         runs.then(|| Asked::unmarked_on(crate::props::Mount::of(path)))
     }
 
-    /// The box for a program on `mount` that lacks the execute bit.
     fn unmarked_on(mount: crate::props::Mount) -> Asked {
         match mount.noexec || mount.read_only || mount.fixed_modes {
             true => Asked::CannotRun {
@@ -594,8 +579,7 @@ impl LauncherButton {
     }
 }
 
-/// That box's buttons in order: Allow Launching when it `allows` ([`LauncherAsk::allows`]), Open
-/// as Text, and Cancel, the default.
+/// In order, Cancel the default; Allow Launching only when it `allows` ([`LauncherAsk::allows`]).
 pub fn launcher_buttons(allows: bool) -> &'static [LauncherButton] {
     use LauncherButton::*;
     match allows {
@@ -604,25 +588,22 @@ pub fn launcher_buttons(allows: bool) -> &'static [LauncherButton] {
     }
 }
 
-/// That box for one read of a launcher ([`crate::apps::Unlaunched`]), worked out once from its
-/// [`LaunchPlan`], so the buttons it answers by are the buttons it showed and Allow Launching runs
-/// the plan it showed.
+/// That box for one read of a launcher ([`crate::apps::Unlaunched`]), worked out once, so its
+/// buttons and the plan Allow Launching runs are the ones it showed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LauncherAsk {
     pub text: String,
-    /// The plan the box shows whole, which Allow Launching runs; None when it offers no Allow
-    /// Launching.
+    /// What Allow Launching runs, shown whole; None when the box does not offer it.
     pub plan: Option<LaunchPlan>,
     /// The read's SHA-256, which Allow Launching marks only while the file still holds it.
     pub digest: [u8; 32],
 }
 
 impl LauncherAsk {
-    /// The box for the file at `path` read as `found`, a `Terminal=true` entry running in the
-    /// `terminal` command line: fixed text first, then each value from the file on a line of its
-    /// own after a fixed label, written by [`reprisekit::text::shown_exact`]. A file that changed
-    /// after an earlier box ([`crate::apps::Unlaunched::changed`]) opens with a line saying so.
-    /// Stats the program's path, so a host builds it off its event loop.
+    /// The box for the file at `path` read as `found`: fixed text first, then each value from the
+    /// file on a line of its own after a fixed label ([`reprisekit::text::shown_exact`]).
+    /// `terminal` runs a `Terminal=true` entry. Stats the program's path, so a host builds it off
+    /// its loop.
     pub fn new(path: &Path, found: &crate::apps::Unlaunched, terminal: &str) -> LauncherAsk {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let plan = match found.builtin {
@@ -644,7 +625,6 @@ impl LauncherAsk {
         }
     }
 
-    /// Whether it offers Allow Launching.
     pub fn allows(&self) -> bool {
         self.plan.is_some()
     }
@@ -654,10 +634,8 @@ impl LauncherAsk {
     }
 }
 
-/// The text of the box that allows launching `entry` as `plan` runs it, or the reason it can't
-/// when what it shows passes [`LAUNCHER_TEXT_MAX`]. The program, command line, terminal, folder
-/// and actions come before the name and file name, so a long name that wraps can only forge a
-/// labelled line after the real ones.
+/// The box's text, or why it can't be allowed when it passes [`LAUNCHER_TEXT_MAX`]. What runs comes
+/// before the names, so a long name that wraps can only forge a labelled line after the real ones.
 fn launcher_text(
     name: &str,
     entry: &crate::apps::AppEntry,
@@ -706,17 +684,14 @@ fn shown_command(argv: &[OsString]) -> String {
     args.join(" ")
 }
 
-/// The most characters the launcher box shows of a file, as [`shown_exact`] writes them: its name,
-/// `Name=`, program, command line, folder and each action, together.
+/// Characters, as [`shown_exact`] writes them, of all the box shows of a file together.
 const LAUNCHER_TEXT_MAX: usize = 600;
 
-/// The box text when opening the file `name` finds a launcher Allow Launching refuses
-/// ([`crate::apps::Launchable::Refused`]).
+/// For a launcher Allow Launching refuses ([`crate::apps::Launchable::Refused`]).
 pub fn launcher_refused_text(name: &str) -> String {
     refused_text(name, &tr!("launch-refused-why", why = "other", value = ""))
 }
 
-/// The box text for the file `name`, a launcher Reprise can't allow for the reason `why`.
 fn refused_text(name: &str, why: &str) -> String {
     let file = tr!(
         "ask-launcher-line",
@@ -735,8 +710,7 @@ pub fn asks_first(path: &Path, how: Confirm) -> bool {
     }
 }
 
-/// Whether `path` is a program the system installed, as [`root_owned`] says of the real paths
-/// of its folder and of the file it resolves to.
+/// Whether the system installed `path`: [`root_owned`] of its folder and the file it leads to.
 pub fn installed(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let (Some(dir), Ok(real)) = (path.parent(), std::fs::canonicalize(path)) else {
@@ -771,10 +745,8 @@ pub(crate) const PORTABLE_EXECUTABLE: &str =
 /// Parent of script types that editors open; only the type itself counts as runnable.
 const EXECUTABLE: &str = "application/x-executable";
 
-/// Types whose program runs the file rather than showing it: `.exe`, `.msi`, `.msp`, `.bat`,
-/// `.lnk`, `.reg`, `.url`, `.hta`, `.vbs` and `.vbe` files under Wine, Java archives, AppImages
-/// and executables named by type. [`runs_in_its_program`] also counts their children and some
-/// [`WINE_EXTENSION`] types.
+/// Types whose program runs the file rather than showing it. [`runs_in_its_program`] also counts
+/// their children and some [`WINE_EXTENSION`] types.
 const RUNNABLE_TYPES: [&str; 18] = [
     "application/x-msdownload",
     "application/x-ms-dos-executable",
@@ -800,15 +772,14 @@ const RUNNABLE_TYPES: [&str; 18] = [
 /// as `application/x-wine-extension-pif`. It registers document types (`.ini`) the same way.
 const WINE_EXTENSION: &str = "application/x-wine-extension-";
 
-/// Extensions Windows runs as code; a [`WINE_EXTENSION`] type counts as runnable only for these.
+/// Extensions that run as code; a [`WINE_EXTENSION`] type counts as runnable only for these.
 const WINE_RUN_EXTENSIONS: [&str; 20] = [
     "exe", "com", "scr", "pif", "cpl", "msc", "msi", "msp", "bat", "cmd", "lnk", "reg", "url",
     "hta", "vbs", "vbe", "js", "jse", "wsf", "wsh",
 ];
 
-/// Whether `mime`'s program runs a file of that type, so opening it asks first as a program does.
-/// A type runs when one it descends from does, as a parent's program opens it too. A file whose
-/// program is a Wine association runs as well ([`opens_as_a_program`]).
+/// Whether opening a `mime` file runs it, so it asks first. A type runs when one it descends from
+/// does, as a parent's program opens it too.
 pub fn runs_in_its_program(mime: &str) -> bool {
     runs_in(&MimeTree::shared(), mime)
 }
@@ -839,9 +810,8 @@ fn lists_a_package(mime: &str, app: &AppEntry) -> bool {
         && (app.mime_types.iter()).any(|m| m.eq_ignore_ascii_case("application/zip"))
 }
 
-/// Whether opening `path` (of type `mime`) in `app` runs it: a runnable type or a Wine association,
-/// but for an Android package in an archive manager. A name with no type counts when its head
-/// starts with an `.exe`'s `MZ`, as `xdg-open` sniffs.
+/// Whether opening `path` in `app` runs it: a runnable type or a Wine association, but for an
+/// Android package in an archive manager. A name with no type counts with an `.exe`'s `MZ`.
 pub fn opens_as_a_program(path: &Path, mime: Option<&str>, app: Option<&AppEntry>) -> bool {
     match mime {
         Some(mime) => {
@@ -862,28 +832,23 @@ pub fn is_wine_association(app: &AppEntry) -> bool {
             .any(|w| w[0].eq_ignore_ascii_case("start") && w[1].eq_ignore_ascii_case("/ProgIDOpen"))
 }
 
-/// The question's caption.
 pub fn ask_title() -> String {
     tr!("open-file-title")
 }
 
-/// The argument vector that opens the file at `path` in Notepad, the run question's Open in Notepad.
 pub fn notepad_argv(path: &Path) -> Vec<OsString> {
     vec!["reprise-notepad".into(), path.into()]
 }
 
-/// The argument vector that opens the picture at `path` in Paint.
 pub fn paint_argv(path: &Path) -> Vec<OsString> {
     vec!["reprise-paint".into(), path.into()]
 }
 
-/// The argument vector that runs the program at `path`, which must be absolute: a bare name
-/// would be looked up on `PATH`. A binary, and a script `open` runs bare, is its own path. A
-/// script `open` puts in `terminal` (the `terminal` key) runs there, which `end` keeps open
-/// after it; one that cannot start (no execute permission, a noexec mount, a missing
-/// interpreter) is an error here, since the terminal would start anyway, and so is a `#!` line
-/// that ends in CR LF, whose CR would be read as part of the program's name; after an option, as
-/// `perl -w`, it starts. Reads the file's first line.
+/// What runs the program at `path`, which must be absolute: a bare name would be looked up on
+/// `PATH`. A script that cannot start in `terminal` (no execute permission, a noexec mount, a
+/// missing interpreter) is an error here, as the terminal would start anyway. So is any `#!` line
+/// ending in CR LF, whose CR joins the program's name, but not after an option, as in `perl -w`.
+/// Reads the file's first line.
 pub fn run_argv(
     path: &Path,
     open: ScriptOpen,
@@ -930,8 +895,6 @@ fn executable(path: &Path) -> io::Result<()> {
     }
 }
 
-/// The error box text for the program `name` (shown on one line) when starting it failed with
-/// `e`.
 pub fn run_failed_text(name: &str, e: &io::Error) -> String {
     let name = crate::names::shown_line(name, usize::MAX);
     let why = match e.raw_os_error() {

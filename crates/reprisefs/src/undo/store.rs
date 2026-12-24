@@ -1,54 +1,46 @@
-//! The session's one undo history: every Explorer window, the desktop and Explorer's file jobs
-//! push to it and undo from it, so Undo anywhere reverses the most recent file operation done
-//! anywhere. The runtime directory can outlive a session, so the compositor removes the history
-//! when a new session starts ([`SharedUndo::forget`]).
+//! The session's one undo history: every Explorer window, the desktop and Explorer's file jobs push
+//! to it and undo from it. The runtime directory can outlive a session, so the compositor removes the
+//! history when a new session starts ([`SharedUndo::forget`]).
 //!
-//! It is the file `$XDG_RUNTIME_DIR/reprise-undo`, holding the newest [`super::CAP`] entries that
-//! fit in [`MAX_SIZE`], then the Redo list's, and rewritten whole through a rename under an
-//! exclusive lock on `reprise-undo.lock`; readers take no lock and reparse only when the file
-//! changed. The Undo and Redo rows' labels and the ids of the entries they name sit at its head
-//! ([`SharedUndo::heads`]), so a host's loop shows the rows without reading the rest, and a row
-//! takes that entry alone. An undo or redo holds `reprise-undo.run` until what it leaves is back
-//! ([`Running`]), so another window's Undo or Redo does nothing meanwhile ([`SharedUndo::held`])
-//! instead of reversing the entry below a half-reversed one. A Rotate, whose entry lands at its end,
-//! shares `reprise-undo.turning` till then ([`SharedUndo::hold_for_rotate`]), so no Undo reverses the
-//! entry below it. Without a runtime directory the history is the process's own.
+//! `$XDG_RUNTIME_DIR/reprise-undo` holds the newest [`super::CAP`] entries that fit in [`MAX_SIZE`],
+//! then the Redo list's. It is rewritten whole through a rename under an exclusive lock on
+//! `reprise-undo.lock`; readers take no lock and reparse only when it changed. The labels and entry
+//! ids of the Undo and Redo rows sit at its head ([`SharedUndo::heads`]), so a host's loop reads no
+//! more. Without a runtime directory the history is the process's own.
 //!
-//! Every job that sends files to the Recycle Bins or brings some back (a put that replaces, a
-//! Delete, a Restore, an undo) shares `reprise-undo.putting` until its steps are in the history
-//! ([`SharedUndo::hold_bins`]), for the history does not name what it sent there and still needs.
+//! The locks beside it are taken in the order a bin's own, `.run`, `.putting`, `.lock`. A bin's is
+//! never waited for, and nobody waits for a job:
+//! - `.run`: held by an undo or redo until what it leaves is back ([`Running`]), so that no other Undo
+//!   reverses the entry below a half-reversed one;
+//! - `.turning`: shared by a Rotate, whose entry lands at its end ([`SharedUndo::hold_for_rotate`]);
+//! - `.clearing`: shared by a clear that waits to land ([`Hold::Clear`]);
+//! - `.putting`: shared by every job that moves items into or out of the bins until its steps are in
+//!   the history ([`SharedUndo::hold_bins`]), which till then does not name what the job needs.
+//!
 //! One clearing at a time, over all processes, cuts a bin back to its limit
-//! ([`crate::bincap::Clearing`]). It takes items out of the bin whole, looked up while no job
-//! shares the file, and erases them after that ([`SharedUndo::make_room`]). The file lists the bins
-//! that wait for that ([`waiting_line`]), from their first item on, so that a killed job's is there
-//! too; the last job to end cuts its own back, and in Explorer all of them. A bin that is listed
-//! again while it is cleared got newer items: the clearing takes no more and starts over. Who finds
-//! a bin being cleared leaves it listed, and that clearing reads the list again once it let go. The
-//! locks are taken in the order the bin's, `.run`, `.putting`, `.lock`; the bin's is never waited
-//! for, and nobody waits for a job.
+//! ([`crate::bincap::Clearing`]): it takes items out while no job shares `.putting` and erases them
+//! after that ([`SharedUndo::make_room`]). `.putting` lists the bins that wait for it
+//! ([`waiting_line`]) from their first item on, so a killed job's is there too. A bin listed again
+//! while it is cleared got newer items, so the clearing starts over. Who finds a bin being cleared
+//! leaves it listed, and that clearing reads the list again once it let go.
 //!
-//! An edit acts only on the history as it reread it under the lock, and counts only once written
-//! back. One the lock keeps out past [`PATIENCE`], or that cannot read or write the file, changes
-//! nothing, and then:
-//! - a take returns nothing: that Undo does nothing, as does one that cannot open `.run`;
-//! - a push or a `forget_gone` is dropped: every step checks its item before it
-//!   acts, so Undo reaching past a lost entry still never reverses the wrong item. A Delete's
-//!   push, which owns its copy, is first retried for up to [`RETRY_FOR`] on its job's thread;
+//! An edit acts on the history as reread under the lock and counts only once written back. One the
+//! lock keeps out past [`PATIENCE`], or that cannot read or write the file, changes nothing:
+//! - a take returns nothing, so that Undo does nothing;
+//! - a push or a `forget_gone` is dropped: every step checks its item before it acts, so Undo past a
+//!   lost entry still never reverses the wrong item. A Delete's push, which owns its copy, is first
+//!   retried for up to [`RETRY_FOR`];
 //! - a put-back, a clear or a `forget_erased` is retried on a thread of its own for up to
-//!   [`RETRY_FOR`], holding `.run` so that no Undo reaches past it meanwhile: a put-back keeps its
-//!   undo's hold, a clear or `forget_erased` shares `.clearing` at once ([`Hold::Clear`]), which
-//!   turns every take away while any clear waits, and takes `.run` once a running undo or an
-//!   earlier clear ends, however long it runs.
-//!   A process about to quit waits for it ([`SharedUndo::settle`]).
+//!   [`RETRY_FOR`], holding `.run` so that no Undo reaches past it. A clear shares `.clearing` at once,
+//!   which turns every take away, and takes `.run` once the running undo ends. A process about to quit
+//!   waits for it ([`SharedUndo::settle`]).
 //!
-//! The copies Deletes in zips keep for Undo live in the history's own folder
-//! ([`SharedUndo::kept_dir`]), and the history stores each by its name there. An entry owns its
-//! copy: an edit that drops the entry (a clear, the cap, a put-back that does not land) removes
-//! the copy under the lock, a take hands it to the undo that took it, and a new session's
-//! [`SharedUndo::forget`] removes every copy no undo holds.
+//! The copies Deletes in zips keep live in [`SharedUndo::kept_dir`]; the history stores each by name.
+//! An entry owns its copy: an edit that drops the entry removes it under the lock, a take hands it to
+//! the undo, and [`SharedUndo::forget`] removes every copy no undo holds.
 //!
-//! A history holding an entry of a kind the reader does not know is unreadable as a whole, so an
-//! older process left running beside a newer one starts over rather than reaching past it.
+//! An entry of an unknown kind makes the whole history unreadable, so an older process beside a newer
+//! one starts over rather than reaching past it.
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -72,26 +64,25 @@ use crate::trash::{Bins, Trashed};
 use crate::zipwrite::{Entries, ZipUndo};
 use reprisekit::tr;
 
-/// How long an edit waits for another process's, which only rewrites a small file.
+/// For an edit: another process's only rewrites a small file.
 const PATIENCE: Duration = Duration::from_millis(200);
 
-/// How long a put-back or a clear the lock kept out keeps trying.
+/// For a put-back or a clear the lock kept out.
 const RETRY_FOR: Duration = Duration::from_secs(30);
 
-/// How long a take waits for `.run`: long enough to outlast another process's `held` probe.
+/// For `.run`: outlasts another process's `held` probe.
 const TAKE_PATIENCE: Duration = Duration::from_millis(20);
 
-/// How long one look of a clearing takes items out of a bin, `.putting` held alone: well under what
-/// an Undo waits for it ([`PATIENCE`]). A test's ends with its items, however slow the machine.
+/// One look of a clearing, with `.putting` held alone: well under [`PATIENCE`], which an Undo waits
+/// for it. A test's ends with its items, however slow the machine.
 const LOOK: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 50 });
 
-/// How long a job waits for `.putting`, held alone only while a history is read.
+/// For `.putting`, held alone only while a history is read.
 const PUT_PATIENCE: Duration = Duration::from_secs(5);
 
 const MAGIC: &[u8] = b"reprise-undo 10";
 
-/// How the history's head and its Redo list write `label`. Only [`MAGIC`] changing may change
-/// these, since an older or newer process reads the same file.
+/// Change these only with [`MAGIC`]: an older or newer process reads the same file.
 fn label_field(label: Label) -> &'static [u8] {
     match label {
         Label::Move => b"Undo Move",
@@ -108,21 +99,19 @@ fn label_field(label: Label) -> &'static [u8] {
     }
 }
 
-/// The label [`label_field`] wrote as `field`.
 fn label_of(field: &[u8]) -> Option<Label> {
     Label::ALL.into_iter().find(|l| label_field(*l) == field)
 }
 
-/// Past [`MAGIC`], twice the longest [`label_field`] and the longest [`EntryId`]: the history's and
-/// the Redo list's.
+/// Holds [`MAGIC`] and twice the longest [`label_field`] and [`EntryId`], the history's and Redo's.
 const HEAD: u64 = 256;
 
-/// A batch holds single steps; one level more is room to spare, and anything deeper is not a
-/// history Reprise wrote.
+/// A batch holds single steps, so one level is spare. Anything deeper is not a history Reprise
+/// wrote.
 const MAX_NESTING: usize = 2;
 
-/// Far past what [`super::CAP`] entries of real batches take. A bigger file is unreadable, so
-/// [`encode`] drops the oldest entries to stay within it.
+/// Far past what [`super::CAP`] real batches take. A bigger file is unreadable, so [`encode`] drops
+/// the oldest entries to stay within it.
 const MAX_SIZE: u64 = 64 << 20;
 
 /// What the steps of an action may take of it, so that its entry and what is around it still fit.
@@ -135,12 +124,11 @@ pub(crate) fn moded_bytes(it: &crate::rights::Moded) -> u64 {
     out.0.len() as u64
 }
 
-/// The history and the file it lives in, read again whenever another process rewrote it. A clone
-/// is another handle on the same history whose edits wait on nothing the original holds, so a
-/// host hands one to a thread to edit off its loop.
+/// Read again whenever another process rewrote the file. A clone is another handle on the same
+/// history whose edits wait on nothing the original holds, so a host can edit off its loop.
 pub struct SharedUndo {
     file: Option<PathBuf>,
-    /// The folder of its entries' copies ([`SharedUndo::kept_dir`]).
+    /// See [`SharedUndo::kept_dir`].
     kept: Option<PathBuf>,
     seen: Arc<Mutex<Seen>>,
     /// The threads retrying a put-back or a clear, shared by every clone.
@@ -200,23 +188,22 @@ struct Seen {
     stack: UndoStack,
 }
 
-/// The file's device, inode, change time and size: every write renames a new inode in.
+/// Device, inode, change time and size: every write renames a new inode in.
 type Stamp = (u64, u64, i64, i64, u64);
 
 /// The bin items (`files/` paths) that the history as of the stamp puts back.
 type Needed = Option<(Option<Stamp>, HashSet<PathBuf>)>;
 
-/// Held while an undo taken off a [`SharedUndo`] runs; [`SharedUndo::put_back`] lets the next
-/// Undo in once what it left is back.
+/// Held while an undo runs; [`SharedUndo::put_back`] lets the next one in.
 pub struct Running {
-    /// A retried clear's share of `.clearing` ([`Hold::Clear`]), let go before `.run`.
+    /// A retried clear's share of `.clearing`, let go before `.run`.
     _clearing: Option<Locked>,
     run: Option<Locked>,
-    /// An undo's share of `.putting` ([`SharedUndo::make_room`]).
+    /// An undo's share of `.putting`.
     _putting: Option<Locked>,
 }
 
-/// Held from a Rotate's start until its entry is in the history ([`SharedUndo::hold_for_rotate`]).
+/// Held by a Rotate until its entry is in the history.
 pub struct Turning {
     _turning: Locked,
 }
@@ -227,9 +214,9 @@ pub struct Turning {
 pub struct Filled {
     /// Paths under a bin's `files/`.
     items: HashSet<PathBuf>,
-    /// The bins of `items`, each with the name of the last item that a Delete sent there.
+    /// Each with the name of the last item that a Delete sent there.
     bins: BTreeMap<PathBuf, Option<OsString>>,
-    /// `.putting`, which lists `bins`, and the share of it.
+    /// `.putting`, and the share of it.
     hold: Option<(PathBuf, Locked)>,
 }
 
@@ -241,14 +228,14 @@ impl Filled {
         }
     }
 
-    /// A Delete sent `files` there: its room may take all but that ([`SharedUndo::make_room`]).
+    /// For a Delete: the room may take all but `files`.
     pub(crate) fn deleted(&mut self, files: &Path) {
         if let Some(last) = self.fill(files) {
             *last = files.file_name().map(Into::into);
         }
     }
 
-    /// The entry of the bin of `files`, listed as waiting from the first on.
+    /// Lists the bin of `files` as waiting when it is new.
     fn fill(&mut self, files: &Path) -> Option<&mut Option<OsString>> {
         let root = crate::trash::bin_root(files).ok()?;
         if !self.bins.contains_key(root)
@@ -260,16 +247,15 @@ impl Filled {
     }
 }
 
-/// What holds every Undo off ([`SharedUndo::held`]).
+/// What holds every Undo off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     /// An undo runs, or its put-back is retried.
     Undo,
     /// A clear the lock kept out waits to land.
     Clear,
-    /// A Rotate runs.
     Rotate,
-    /// A clearing hangs on its way to take an item out of a bin ([`SharedUndo::make_room`]).
+    /// A clearing hangs while it takes an item out of a bin.
     Room,
 }
 
@@ -286,9 +272,9 @@ impl Hold {
 }
 
 impl SharedUndo {
-    /// The session's history in `$XDG_RUNTIME_DIR`, its copies in a folder of
-    /// `$XDG_CACHE_HOME/reprise/zip-undo` named after this machine (its machine id, else its host
-    /// name) and the history's path; or the process's own without one, which keeps no copies.
+    /// In `$XDG_RUNTIME_DIR`, or the process's own without one, which keeps no copies. The copies'
+    /// folder under `$XDG_CACHE_HOME/reprise/zip-undo` is named after this machine and the
+    /// history's path.
     pub fn session() -> Self {
         let Some(file) = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
             .filter(|p| p.is_absolute())
@@ -297,7 +283,7 @@ impl SharedUndo {
             return Self::default();
         };
         let read = |p: &str| (std::fs::read(p).ok()).filter(|id| !id.trim_ascii().is_empty());
-        // A host name can change while a session runs, so it is read only without a machine id.
+        // A host name can change while a session runs, so the machine id goes first.
         let machine = (read("/etc/machine-id").or_else(|| read("/proc/sys/kernel/hostname")))
             .unwrap_or_default();
         let mut key = super::Fnv::default();
@@ -312,7 +298,7 @@ impl SharedUndo {
         }
     }
 
-    /// The history in `file`, its copies in the folder `<file>.kept`.
+    /// Its copies go in the folder `<file>.kept`.
     pub fn at(file: PathBuf) -> Self {
         SharedUndo {
             kept: Some(beside(&file, ".kept")),
@@ -321,8 +307,7 @@ impl SharedUndo {
         }
     }
 
-    /// The folder the copies of its entries' Deletes in zips go in, the history's own; None for a
-    /// process's own history, which outlives no copy.
+    /// For the copies of Deletes in zips. None for a process's own history, which outlives no copy.
     pub fn kept_dir(&self) -> Option<PathBuf> {
         self.file.as_ref().and(self.kept.clone())
     }
@@ -346,9 +331,8 @@ impl SharedUndo {
         f(&seen.stack)
     }
 
-    /// `f` on the history as the file holds it under the lock, written back before the lock goes;
-    /// an error, with nothing changed, when the lock stays held past [`PATIENCE`] or the file
-    /// cannot be read or written.
+    /// Runs `f` on the history as reread under the lock and writes it back. An error changes
+    /// nothing: the lock stayed held past [`PATIENCE`], or the file cannot be read or written.
     fn edit<R>(&self, f: impl FnOnce(&mut UndoStack) -> R) -> io::Result<R> {
         self.edit_owning(Vec::new(), f, |_| Vec::new())
     }
@@ -396,10 +380,10 @@ impl SharedUndo {
         self.edit_or_drop("dropped a push", |s| s.push(u))
     }
 
-    /// [`SharedUndo::push`], tried again on this thread until it lands or [`RETRY_FOR`] runs
-    /// out, saying whether it landed: a Delete in a zip lets its copy go to the entry only then.
-    /// `waiting` runs once, when the first try fails. A try whose write landed though it failed
-    /// left the entry there, so one naming its copy is not pushed again.
+    /// [`SharedUndo::push`] tried again on this thread for up to [`RETRY_FOR`]. True when it
+    /// landed: only then does a Delete in a zip hand its copy to the entry. `waiting` runs once,
+    /// when the first try fails. A write that landed though it failed left the entry there, so it
+    /// is not pushed again.
     pub(crate) fn push_owned(&self, u: Undoable, waiting: impl FnOnce()) -> bool {
         let since = Instant::now();
         let mut waiting = Some(waiting);
@@ -429,29 +413,25 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::explain`] for rewrites of zips the history holds no entry for: a save into
-    /// one.
+    /// For rewrites the history holds no entry for, as a save into a zip.
     pub fn explain(&self, rewrites: &[(PathBuf, Rewrote)]) {
         if !rewrites.is_empty() {
             self.edit_or_drop("dropped a rewrite of a zip", |s| s.explain(rewrites))
         }
     }
 
-    /// This history, its retries giving up after `retry_for`.
     #[cfg(test)]
     pub(crate) fn retrying_for(mut self, retry_for: Duration) -> Self {
         self.retry_for = retry_for;
         self
     }
 
-    /// [`UndoStack::push_all`].
     pub fn push_all(&self, batch: Vec<Undoable>) {
         if !batch.is_empty() {
             self.edit_or_drop("dropped a push", |s| s.push_all(batch))
         }
     }
 
-    /// [`UndoStack::push_turned`].
     pub fn push_turned(&self, batch: Vec<Undoable>, replaced: &[Replaced]) {
         if !batch.is_empty() {
             self.edit_or_drop("dropped a push", |s| s.push_turned(batch, replaced))
@@ -469,8 +449,7 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::clear`] then [`UndoStack::push_all`] of `batch` in one edit, retried as a clear
-    /// is, so no edit lands between the two.
+    /// One edit, retried as a clear is, so no other lands between the two.
     pub fn clear_then_push(&self, batch: Vec<Undoable>) {
         let edit = move |store: &SharedUndo| {
             store.edit(|s| {
@@ -486,10 +465,10 @@ impl SharedUndo {
         }
     }
 
-    /// Removes the history file, as a new session starts while no other session of the user runs
-    /// (the compositor's `spawn::drops_undo_history`): the next push begins a history of its own,
-    /// which no undo taken from the old one reaches. Every copy in its folder goes with it, but
-    /// one a running undo or Delete holds locked.
+    /// Removes the history file, for a new session while no other of the user runs (the
+    /// compositor's `spawn::drops_undo_history`): the next push starts a history that no undo taken
+    /// from the old one reaches. Its copies go too, but not one that a running undo or Delete holds
+    /// locked.
     pub fn forget(&self) {
         let Some(file) = &self.file else {
             *self.seen() = Seen::default();
@@ -525,8 +504,8 @@ impl SharedUndo {
         }
     }
 
-    /// Keeps every [`SharedUndo::make_room`] off for a job about to move files into the bins or out
-    /// of them, until it hands what this collects to its own.
+    /// Keeps every [`SharedUndo::make_room`] off while a job moves files into or out of the bins,
+    /// until it hands what this collects to its own.
     pub(crate) fn hold_bins(&self) -> Filled {
         let hold = self.file.as_ref().and_then(|file| {
             let putting = beside(file, ".putting");
@@ -541,11 +520,11 @@ impl SharedUndo {
         }
     }
 
-    /// Cuts the bins of `filled` back to their limits, oldest first, up to the first item of
-    /// `filled` or of what the history needs; after a Delete that ends alone up to its last item,
-    /// and what went leaves the history. While another job runs they wait for the last to end, and
-    /// while another clearing has a bin that one goes on with it. A process's own history knows of
-    /// no other job, so there only a Delete makes room. Returns what a Delete's room took.
+    /// Cuts the bins of `filled` back to their limits, oldest first, up to the first item that
+    /// `filled` or the history needs; after a Delete that ends alone up to its last item, and what
+    /// went leaves the history. While another job runs they wait for the last to end. While another
+    /// clearing has a bin, that one goes on with it. A process's own history knows no other job, so
+    /// there only a Delete makes room. Returns what a Delete's room took.
     pub fn make_room(&self, bins: &Bins, filled: Filled) -> Vec<PathBuf> {
         let Some(file) = &self.file else {
             return self.make_own_room(bins, &filled);
@@ -558,9 +537,9 @@ impl SharedUndo {
             .collect()
     }
 
-    /// [`SharedUndo::make_room`], also for every bin that another job left waiting, as one that was
-    /// killed did. Explorer's alone: a bin on a drive that stopped answering hangs the thread it
-    /// has here, and holds up no other bin and no later call.
+    /// [`SharedUndo::make_room`], also for every bin another job left waiting, as a killed one did.
+    /// For Explorer alone: a bin on a drive that stopped answering hangs only the thread it has
+    /// here.
     pub fn make_all_room(&self, bins: &Bins, filled: Filled) {
         let Some(file) = &self.file else {
             self.make_own_room(bins, &filled);
@@ -603,8 +582,8 @@ impl SharedUndo {
         purged
     }
 
-    /// Ends the hold of a job whose steps are in the history: what it sent to the bins, and the
-    /// bins, which stay listed. None when it is a Delete and another job runs.
+    /// Ends a job's hold and returns its items and its bins, which stay listed. None for a Delete
+    /// while another job runs.
     fn let_go(&self, file: &Path, filled: Filled) -> Option<(HashSet<PathBuf>, Vec<PathBuf>)> {
         let Filled { items, bins, hold } = filled;
         if hold.is_none() {
@@ -620,8 +599,8 @@ impl SharedUndo {
         Some((items, bins.into_keys().collect()))
     }
 
-    /// Cuts the bin `root` back for as long as it is listed, for a job that sent `items`. Returns
-    /// what a Delete's room took.
+    /// Goes on for as long as `root` is listed. `items` are what the job sent. Returns what a
+    /// Delete's room took.
     fn cut_back(
         &self,
         file: &Path,
@@ -723,36 +702,32 @@ impl SharedUndo {
         }
     }
 
-    /// `f` on `.putting` while no job shares it; None when one does. An older Reprise's undo holds
-    /// `.run` alone. The patience outlasts another clearing's look, so that of two jobs that end
+    /// Runs `f` on `.putting` while no job shares it, else None. An older Reprise's undo holds
+    /// `.run` alone. The patience outlasts another clearing's look, so of two jobs that end
     /// together one clears.
     fn alone<R>(&self, file: &Path, f: impl FnOnce(&File) -> R) -> Option<R> {
         let putting = hold(&beside(file, ".putting"), Some(PATIENCE)).ok()?;
         (!busy(&beside(file, ".run"), Some(TAKE_PATIENCE))).then(|| f(&putting))
     }
 
-    /// [`UndoStack::forget_gone`].
     pub fn forget_gone(&self, files: &[PathBuf]) {
         if !files.is_empty() {
             self.edit_or_drop("kept gone trash entries", |s| s.forget_gone(files))
         }
     }
 
-    /// The entry Undo would reverse next and its label, read from the history's head alone, which
-    /// a host's loop can afford: the whole history may run to [`MAX_SIZE`]. An Undo row offering
-    /// the label takes that entry ([`SharedUndo::take_entry`]).
+    /// Reads only the history's head, as the whole may run to [`MAX_SIZE`] and a host's loop asks.
+    /// An Undo row with the label takes that entry ([`SharedUndo::take_entry`]).
     pub fn head(&self) -> Option<(EntryId, Label)> {
         self.heads().0
     }
 
-    /// The entry Redo would take next and the label of the entry it redoes, read as
-    /// [`SharedUndo::head`] reads. A Redo row offering it takes that entry
-    /// ([`SharedUndo::take_redo`]).
+    /// As [`SharedUndo::head`], for [`SharedUndo::take_redo`]. The label is of the entry it redoes.
     pub fn redo_head(&self) -> Option<(EntryId, Label)> {
         self.heads().1
     }
 
-    /// [`SharedUndo::head`] and [`SharedUndo::redo_head`] from one read.
+    /// Both heads from one read.
     pub fn heads(&self) -> Heads {
         let Some(file) = &self.file else {
             let seen = self.seen();
@@ -774,13 +749,12 @@ impl SharedUndo {
         }
     }
 
-    /// [`SharedUndo::head`]'s label.
     pub fn label(&self) -> Option<Label> {
         self.head().map(|(_, label)| label)
     }
 
-    /// What, in any process, makes an Undo now do nothing; None when nothing does. It waits for a
-    /// clearing's look as long as a take does.
+    /// What makes an Undo do nothing now, in any process. Waits for a clearing's look as a take
+    /// does.
     pub fn held(&self) -> Option<Hold> {
         let putting = beside(self.file.as_ref()?, ".putting");
         self.held_by_job().or_else(|| {
@@ -802,11 +776,11 @@ impl SharedUndo {
         busy(&beside(file, ".turning"), None).then_some(Hold::Rotate)
     }
 
-    /// Keeps every Undo and Redo off until dropped, for a Rotate about to run; any number of
-    /// Rotates hold at once. None for a process's own history or when the hold cannot be taken.
+    /// Keeps every Undo and Redo off until dropped; Rotates share it. None for a process's own
+    /// history or when the hold cannot be taken.
     pub fn hold_for_rotate(&self) -> Option<Turning> {
         let turning = beside(self.file.as_ref()?, ".turning");
-        // Long enough to outlast a `held` probe or a take's check, which hold it exclusively.
+        // Outlasts a `held` probe or a take's check, which hold it exclusively.
         match hold_shared(&turning, Some(Duration::from_millis(20))) {
             Ok(held) => Some(Turning { _turning: held }),
             Err(e) => {
@@ -821,19 +795,18 @@ impl SharedUndo {
         self.read(|s| s.entries.last().map(|(id, u)| f(*id, u)))
     }
 
-    /// The most recent entry, off the history ([`UndoStack::take`]), with the hold that keeps
-    /// every other Undo off until it is put back. None while another undo runs.
+    /// [`UndoStack::take`], with the hold that keeps every other Undo off until it is put back.
+    /// None while another undo runs.
     pub fn take(&self) -> Option<(Undo, Running)> {
         self.take_with(UndoStack::take)
     }
 
-    /// [`SharedUndo::take`] when the top entry is still `id` ([`UndoStack::take_entry`]).
+    /// [`SharedUndo::take`] when the top is still `id`.
     pub fn take_entry(&self, id: EntryId) -> Option<(Undo, Running)> {
         self.take_with(|s| s.take_entry(id))
     }
 
-    /// The Redo list's top entry when it is still `id` ([`UndoStack::take_redo`]), held as
-    /// [`SharedUndo::take`] holds.
+    /// The Redo list's top when it is still `id`, held as [`SharedUndo::take`] holds.
     pub fn take_redo(&self, id: EntryId) -> Option<(Undo, Running)> {
         self.take_with(|s| s.take_redo(id))
     }
@@ -845,7 +818,7 @@ impl SharedUndo {
         let lock = match &self.file {
             None => None,
             Some(file) => match hold(&beside(file, ".run"), Some(self.take_patience)) {
-                // A waiting clear may hold `.clearing` alone while what it waits for lets `.run` go.
+                // A waiting clear may hold `.clearing` alone while another lets `.run` go.
                 Ok(_)
                     if [".clearing", ".turning"]
                         .iter()
@@ -889,11 +862,10 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::put_back`], explaining the rewrites of zips its done steps made, turning their
-    /// reversals the other way ([`UndoStack::turn`]) and following the pictures they turned
-    /// ([`UndoStack::follow_turns`]), all from `reversed`; then `running` lets the next Undo in.
-    /// Returns None while a put-back or an explain the lock kept out is retried. The copies of the
-    /// steps it does not put back go, as do those of one given up on.
+    /// [`UndoStack::put_back`] with what `reversed` tells: the zips rewritten, the reversals for
+    /// the other way and the pictures turned. Then `running` lets the next Undo in. None while what
+    /// the lock kept out is retried. The copies of steps not put back go, as do those of an undo
+    /// given up on.
     pub fn put_back(
         &self,
         undo: Undo,
@@ -941,8 +913,7 @@ impl SharedUndo {
         }
     }
 
-    /// Whether a put-back, a clear or a `forget_erased` the lock kept out is still being retried:
-    /// a process quitting meanwhile loses it.
+    /// Whether an edit the lock kept out is still retried: a process that quits now loses it.
     pub fn retrying(&self) -> bool {
         (self
             .retries
@@ -952,7 +923,7 @@ impl SharedUndo {
         .any(|h| !h.is_finished())
     }
 
-    /// Waits for every retried put-back, clear and `forget_erased` to land or give up.
+    /// Waits for every retry to land or give up.
     pub fn settle(&self) {
         let retries =
             std::mem::take(&mut *self.retries.lock().unwrap_or_else(PoisonError::into_inner));
@@ -961,10 +932,9 @@ impl SharedUndo {
         }
     }
 
-    /// The edit `op` tried again on a thread of its own until it lands or [`RETRY_FOR`] runs out,
-    /// then `gone`, holding `running` throughout: a put-back's undo, or a clear's
-    /// [`hold_for_clear`], whose `.run` it takes first once the undo holding it ends,
-    /// [`RETRY_FOR`] counting from then.
+    /// Tries `op` again on a thread of its own until it lands or [`RETRY_FOR`] runs out, then runs
+    /// `gone`. Holds `running` throughout. For a clear ([`hold_for_clear`]) it takes `.run` first,
+    /// once the undo holding it ends, and counts [`RETRY_FOR`] from then.
     fn retry(
         &self,
         (op, gone): (
@@ -1020,9 +990,8 @@ impl SharedUndo {
 }
 
 impl Seen {
-    /// Reparse `file`, its copies in `kept`, when it changed since it was last read. A missing or
-    /// unreadable file is a history that starts over; one that cannot be opened or read is an
-    /// error, the copy here left as it was.
+    /// Reparses a changed `file`. A missing or unparsable one is a history that starts over; one
+    /// that cannot be opened or read is an error, and the copy here stays.
     fn refresh(&mut self, file: &Path, kept: Option<&Path>) -> io::Result<()> {
         let f = match File::open(file) {
             Ok(f) => f,
@@ -1049,7 +1018,7 @@ impl Seen {
     }
 }
 
-/// The top entry's id and label of the history and of the Redo list.
+/// The top entries of the history and of the Redo list.
 pub type Heads = (Option<(EntryId, Label)>, Option<(EntryId, Label)>);
 
 /// [`Heads`] from the start of a history file.
@@ -1078,13 +1047,13 @@ fn beside(file: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
-/// `path` (made 0600 when missing) under an exclusive `flock`, waiting up to `patience` for
-/// another holder; `WouldBlock` once it runs out.
+/// Takes an exclusive `flock` on `path` (made 0600 when missing), waiting up to `patience`; then
+/// `WouldBlock`.
 fn hold(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
     hold_with(path, patience, File::try_lock)
 }
 
-/// [`hold`] under a shared `flock`, which any number of holders take at once.
+/// [`hold`] with a shared `flock`.
 fn hold_shared(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
     hold_with(path, patience, File::try_lock_shared)
 }
@@ -1114,9 +1083,9 @@ fn hold_with(
     }
 }
 
-/// A retried clear's share of `.clearing`, and `.run` unless an undo or another clear holds it.
+/// Shares `.clearing`, and holds `.run` unless an undo or another clear has it.
 fn hold_for_clear(file: &Path) -> Running {
-    // Long enough to outlast a `held` probe or a take's check, which hold it exclusively.
+    // Outlasts a `held` probe or a take's check, which hold it exclusively.
     let clearing = hold_shared(&beside(file, ".clearing"), Some(Duration::from_millis(20)));
     Running {
         _clearing: clearing.ok(),
@@ -1125,22 +1094,22 @@ fn hold_for_clear(file: &Path) -> Running {
     }
 }
 
-/// The line of `.putting` for the bin `root`, which waits for its room: the name of the item that
-/// the room is to keep, if a Delete that ended alone sent it there, then the bin's path. A name holds
-/// no `/` and the path starts with one, so neither is taken for the other, whatever they are.
+/// A bin's line in `.putting`: the name of the item its room is to keep, if a Delete that ended
+/// alone sent it, then the bin's path. A name holds no `/` and the path starts with one, so the two
+/// are told apart.
 fn waiting_line(root: &Path, keep: Option<&OsStr>) -> Vec<u8> {
     let keep = keep.unwrap_or_default().as_bytes();
     [keep, root.as_os_str().as_bytes(), b"\0"].concat()
 }
 
-/// The bin and the item of a [`waiting_line`] without its end; None for anything else.
+/// Reads a [`waiting_line`] without its end.
 fn read_waiting_line(line: &[u8]) -> Option<(PathBuf, Option<OsString>)> {
     let (keep, root) = line.split_at(line.iter().position(|&b| b == b'/')?);
     let keep = (!keep.is_empty()).then(|| OsStr::from_bytes(keep).into());
     Some((OsStr::from_bytes(root).into(), keep))
 }
 
-/// Adds a [`waiting_line`] of each of `bins` to `putting`, which the caller holds.
+/// The caller holds `putting`.
 fn list_waiting<'a>(putting: &Path, bins: impl IntoIterator<Item = (&'a Path, Option<&'a OsStr>)>) {
     let text: Vec<u8> = (bins.into_iter())
         .flat_map(|(root, keep)| waiting_line(root, keep))
@@ -1152,7 +1121,7 @@ fn list_waiting<'a>(putting: &Path, bins: impl IntoIterator<Item = (&'a Path, Op
     }
 }
 
-/// The bins `.putting` lists, each with its last line's item.
+/// Each bin with its last line's item.
 fn waiting(mut putting: &File) -> io::Result<BTreeMap<PathBuf, Option<OsString>>> {
     let mut text = Vec::new();
     putting.rewind()?;
@@ -1162,7 +1131,7 @@ fn waiting(mut putting: &File) -> io::Result<BTreeMap<PathBuf, Option<OsString>>
         .collect())
 }
 
-/// Takes the bin `root` off the list in `.putting`; its item there ([`waiting`]).
+/// Takes `root` off the list; returns its item there ([`waiting`]).
 fn take_waiting(mut putting: &File, root: &Path) -> io::Result<Option<OsString>> {
     let mut left = waiting(putting)?;
     let last = left.remove(root).flatten();
@@ -1175,8 +1144,8 @@ fn take_waiting(mut putting: &File, root: &Path) -> io::Result<Option<OsString>>
     Ok(last)
 }
 
-/// Takes the oldest items of a bin that `may_go`, for as long as a look lasts: their `files/`
-/// paths, and whether there may be more.
+/// Takes the oldest items that `may_go`, for one [`LOOK`]. Returns their `files/` paths and whether
+/// there may be more.
 fn take_some(room: &mut Room, mut may_go: impl FnMut(&Path) -> bool) -> (Vec<PathBuf>, bool) {
     let since = Instant::now();
     let mut gone = Vec::new();
@@ -1197,7 +1166,7 @@ fn busy(path: &Path, patience: Option<Duration>) -> bool {
     matches!(hold(path, patience), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
 }
 
-/// Removes a Delete's copy whose entry is gone.
+/// For a Delete whose entry is gone.
 fn remove_copy(copy: &Path) {
     match std::fs::remove_file(copy) {
         Ok(()) => log::info!("reprisefs: removed {}, which no Undo names", copy.display()),
@@ -1206,7 +1175,7 @@ fn remove_copy(copy: &Path) {
     }
 }
 
-/// Removes the copies in `dir` that nothing holds locked, then `dir` once it is empty.
+/// Removes the copies nothing holds locked, then `dir` once it is empty.
 fn remove_idle_copies(dir: &Path) {
     let Ok(kids) = std::fs::read_dir(dir) else {
         return;
@@ -1242,15 +1211,14 @@ fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
     Ok(stamp(&f.metadata()?))
 }
 
-/// The history as NUL-terminated fields: [`MAGIC`], the top entry's label and id or `-` twice and
-/// the Redo list's the same way, its nonce, the clear count, the push count, the action count, the
-/// entry count, then each entry's number and item, then the Redo list's count and each one's
-/// number, label and item. A trashed item's record is not stored: it is always the one beside its
-/// `files/` entry.
+/// NUL-terminated fields: [`MAGIC`], the top entry's label and id or `-` twice, the Redo list's the
+/// same way, the nonce, the clear, push, action and entry counts, each entry's number and item,
+/// then the Redo list's count and each one's number, label and item. A trashed item's record is
+/// left out: it is always the one beside its `files/` entry.
 ///
-/// Only the newest entries that fit in `max` bytes are written, and `stack` keeps just those. An
-/// entry too big to fit alone is left out with a warning, and every older one with it, so Undo
-/// never reaches past it. The Redo list takes what room the history leaves, the same way.
+/// Writes only the newest entries that fit in `max` bytes, and `stack` keeps just those. One too
+/// big to fit alone goes with a warning, and every older one with it, so Undo never reaches past
+/// it. The Redo list takes the room the history leaves, the same way.
 fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     // The fields ahead of the entries take at most two `HEAD`s.
     let cap = max.saturating_sub(2 * HEAD);
@@ -1284,8 +1252,8 @@ fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     out.0
 }
 
-/// The encodings of `list`'s newest items that fit in `room`, newest first, taken off `room`;
-/// `list` keeps just those. One bigger than `cap` stops it with a warning.
+/// Encodes the newest items that fit, newest first, and takes them off `room`; `list` keeps just
+/// those. One bigger than `cap` stops it with a warning.
 fn newest_that_fit<T>(
     list: &mut Vec<T>,
     bytes_of: fn(&T) -> Vec<u8>,
@@ -1593,7 +1561,6 @@ impl Out {
     }
 }
 
-/// The fields of a history, and the folder of its copies.
 /// The fields of a history, the folder of its copies, and the last merge's header read.
 struct In<'a, 'b>(
     &'a mut dyn Iterator<Item = &'b [u8]>,
@@ -1619,7 +1586,7 @@ impl<'b> In<'_, 'b> {
         p.is_absolute().then_some(p)
     }
 
-    /// A copy's name, in the history's folder of copies.
+    /// By its name in the folder of copies.
     fn copy(&mut self) -> Option<PathBuf> {
         let name = std::ffi::OsStr::from_bytes(self.field()?);
         crate::zipwrite::is_copy_name(name).then(|| self.1.map(|dir| dir.join(name)))?
@@ -1718,7 +1685,7 @@ impl<'b> In<'_, 'b> {
         }
     }
 
-    /// A step of the merge `from`, past its header.
+    /// Reads past the header.
     fn merged(&mut self, from: Arc<MergedFrom>) -> Option<Undoable> {
         let rel = self.inner()?;
         let step = match self.field()? {
@@ -2671,8 +2638,8 @@ mod tests {
         assert!(b.take().is_some());
     }
 
-    /// A forked child sharing every open file of the test, paused till dropped, which kills and
-    /// reaps it even when the test panics.
+    /// A forked child that shares the test's open files, killed and reaped on drop, also after a
+    /// panic.
     struct Paused(libc::pid_t);
 
     impl Paused {
@@ -2700,7 +2667,7 @@ mod tests {
         }
     }
 
-    /// A Recycle Bin at its limit with `older`, the oldest, which nothing needs.
+    /// At its limit with `older`, the oldest, which nothing needs.
     struct FullBin {
         dir: PathBuf,
         bins: Bins,
@@ -2746,8 +2713,7 @@ mod tests {
         }
     }
 
-    /// The history names neither what the undo sent to the bin nor what the put did until each has
-    /// ended.
+    /// Until each has ended the history does not name what it sent to the bin.
     #[test]
     fn of_a_put_and_an_undo_at_once_the_last_makes_room_in_the_bin() {
         for put_ends_first in [true, false] {
@@ -2780,13 +2746,13 @@ mod tests {
                 end_undo();
                 assert_eq!(bin.names(), all, "the put still runs");
                 end_put();
-                // The put is a new action, so there is no Redo that needs the copy.
+                // The put is a new action, so no Redo needs the copy.
                 assert_eq!(bin.names(), ["replaced"]);
             }
         }
     }
 
-    /// The Delete asks nobody and waits for nobody: the bin is over its limit until the undo ended.
+    /// The Delete waits for nobody: the bin is over its limit until the undo ends.
     #[test]
     fn a_delete_takes_nothing_from_the_bin_that_a_running_undo_is_to_put_back() {
         let (t, a, b) = two_windows();
@@ -2822,8 +2788,7 @@ mod tests {
         assert_eq!(b.label(), None, "and what it took leaves the history");
     }
 
-    /// The entry of the Delete comes into the history only at its end, after the put beside it has
-    /// ended.
+    /// The Delete's entry comes into the history only at its end, after the put has ended.
     #[test]
     fn a_put_that_ends_beside_a_delete_takes_nothing_that_the_delete_sent_to_the_bin() {
         let (t, a, b) = two_windows();
@@ -2838,7 +2803,7 @@ mod tests {
         a.make_room(&bin.bins, put);
         assert_eq!(bin.names(), ["deleted", "older", "replaced"]);
         b.push(Undoable::Trash(deleted));
-        // Killed at this point, as its hold goes and nothing else happens.
+        // As if killed: its hold goes and nothing else happens.
         drop(delete);
         a.make_all_room(&bin.bins, Filled::default());
         assert_eq!(
@@ -3035,8 +3000,7 @@ mod tests {
         }
     }
 
-    /// A Delete in the zip `zip` of `a.txt`, its copy `n` made in `undo`'s folder, the `n`th of a
-    /// chain of rewrites of that zip.
+    /// The Delete of `a.txt` in `zip`, the `n`th of a chain of rewrites, with its copy.
     fn deleted_in(undo: &SharedUndo, zip: &Path, n: u8) -> (Undoable, PathBuf) {
         let dir = undo.kept_dir().unwrap();
         std::fs::create_dir_all(&dir).unwrap();

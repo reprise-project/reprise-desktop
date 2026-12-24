@@ -1,6 +1,5 @@
-//! An image hash belongs in a `tests/pins/*.txt` file that `REPRISE_BLESS=1` rewrites, so a
-//! drawing change is blessed in one run. A source that hashes pixels with FNV-1a writes no other
-//! 64-bit literal: a hash written in the test instead would have to be edited by hand.
+//! An image hash belongs in a `tests/pins/*.txt` file that `REPRISE_BLESS=1` rewrites, so a source
+//! that hashes pixels with FNV-1a writes no other 64-bit literal.
 
 use std::process::Command;
 

@@ -1,10 +1,9 @@
-//! The screen reader side of a window: one AccessKit adapter per surface, speaking AT-SPI on the
-//! session's accessibility bus.
+//! The screen reader side of a window: one AccessKit adapter per surface, on the session's
+//! accessibility bus.
 //!
-//! `accesskit_unix` calls the handlers from its own D-Bus thread; the shared
-//! `reprisekit::access::Handler` only posts a [`Msg`] to the event loop, where the program's state
-//! lives. Nothing is built until an assistive tool asks for the tree, or the magnifier for the
-//! focused control (`focusreport`).
+//! `accesskit_unix` calls the handlers from its own D-Bus thread, so they only post a [`Msg`] to
+//! the event loop. Nothing is built until an assistive tool asks for the tree, or the magnifier for
+//! the focused control (`focusreport`).
 
 use reprisekit::access::{Gesture, Published, Request, Reveal, Route, Target, Tree, accesskit};
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
@@ -29,7 +28,6 @@ pub(crate) struct SlotAccess {
 }
 
 impl SlotAccess {
-    /// `tx` is None while the accessibility bus has not answered.
     pub fn new(win: WinId, tx: Option<&Sender<Msg>>) -> SlotAccess {
         let state = AccessState::new();
         SlotAccess {
@@ -45,7 +43,7 @@ impl SlotAccess {
         }
     }
 
-    /// A reader took the window's tree, or let it go; either way the next update is a full one.
+    /// Either way the next update is a full one.
     fn held(&mut self, by_reader: bool) {
         self.state.published.reset();
         self.state.active = by_reader;
@@ -54,8 +52,7 @@ impl SlotAccess {
         }
     }
 
-    /// Sends the adapter the tree `build` makes, if a reader asked for one, then whether the
-    /// window has the keyboard (`focused`).
+    /// `build` runs only when a reader asked for the tree.
     fn publish(&mut self, focused: bool, build: impl FnOnce() -> Tree) {
         let Some(adapter) = self.adapter.as_mut() else {
             return;
@@ -71,7 +68,6 @@ impl SlotAccess {
         self.window_focus(focused);
     }
 
-    /// The window got the keyboard, or lost it.
     pub fn window_focus(&mut self, on: bool) {
         if let Some(adapter) = self.adapter.as_mut()
             && let Some(on) = self.state.published.window_focus(on)
@@ -93,7 +89,7 @@ fn adapter(win: WinId, tx: &Sender<Msg>, published: &Published) -> accesskit_uni
 
 pub(crate) struct AccessState {
     pub published: Published,
-    /// Something may have changed since the last update; the next draw sends one.
+    /// The next draw sends an update.
     pub dirty: bool,
     /// A screen reader holds this window's tree.
     pub active: bool,
@@ -115,16 +111,16 @@ impl AccessState {
         }
     }
 
-    /// Called after each draw of a window that is `mapped` or not yet. A form learns its look's
-    /// control sizes on the first draw, so until the window maps every draw rebuilds the tree.
+    /// A form learns its look's control sizes on the first draw, so until the window maps every
+    /// draw rebuilds the tree.
     pub fn after_draw(&mut self, mapped: bool) {
         if !mapped {
             self.dirty = true;
         }
     }
 
-    /// Whether to rebuild the tree now. One rebuilt while the window `owes_draw` stays dirty:
-    /// that draw may move the layout the tree read (a form's text fit), and hit-testing follows it.
+    /// A tree rebuilt while the window `owes_draw` stays dirty: that draw may move the layout it
+    /// read (a form's text fit), and hit-testing follows it.
     pub fn take_rebuild(&mut self, owes_draw: bool) -> bool {
         let due = self.dirty;
         self.dirty = due && owes_draw;
@@ -132,23 +128,22 @@ impl AccessState {
     }
 }
 
-/// A window's side of a reader's request, apart from the host so [`reader_target`] can be
-/// tested without a display.
+/// Apart from the host so [`reader_target`] can be tested without a display.
 trait Reading {
     /// Rebuild the tree when the model changed since it was published.
     fn publish(&mut self);
-    /// Route `req` on the tree last published.
+    /// On the tree last published.
     fn route(&mut self, req: Request) -> Route;
     fn reveal(&mut self, r: Reveal);
 }
 
-/// The node reader `req` acts on, routed on a tree rebuilt from the model a resize or a reveal
-/// changed before its draw: the click is hit-tested on that model, not on the frame on screen.
+/// Routes on a tree rebuilt from the model: the click is hit-tested on that, not on the frame on
+/// screen.
 fn reader_target(w: &mut impl Reading, req: Request) -> Option<Target> {
     w.publish();
     let mut route = w.route(req);
-    // A row in a list in a scrolled view can take a scroll of each, and a list out of the
-    // view the view's first. ScrollIntoView takes the same scrolls and never acts.
+    // A row in a list in a scrolled view can take a scroll of each, and a list out of the view the
+    // view's first.
     for _ in 0..REVEALS {
         let Route::Reveal { reveal, .. } = route else {
             break;
@@ -179,7 +174,7 @@ impl Reading for Window<'_> {
     }
 }
 
-/// A screen reader's action that takes no click ([`crate::Extended::reader`]), at a window point.
+/// A screen reader's action that takes no click, at a window point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reader {
     /// Scroll row `row` of the list at `at` into view, picking nothing; the row is counted as
@@ -191,20 +186,18 @@ pub enum Reader {
         node: Rect,
         view: bool,
     },
-    /// Give the keyboard to the control at the point, as Tab would, pressing nothing.
+    /// As Tab would, pressing nothing.
     Focus((i32, i32)),
 }
 
-/// What a screen reader's Focus and ScrollIntoView reach in a window without a click
-/// ([`crate::Extended::reader_form`]): a form, or a property sheet and its open page.
+/// What a screen reader's Focus and ScrollIntoView reach without a click.
 pub enum ReaderForm<'a> {
     Form(DropForm<'a>),
     Sheet(&'a mut PropSheet),
 }
 
 impl ReaderForm<'_> {
-    /// Carry out `act` at the font size the form is drawn at, from the theme's `base`; true
-    /// when the form changed.
+    /// `base` is the theme's font size. True when the form changed.
     pub fn act(self, act: Reader, text: &TextRenderer, base: u32) -> bool {
         match (self, act) {
             (ReaderForm::Form(_), Reader::Reveal { view: true, .. }) => false,
@@ -241,8 +234,7 @@ impl ReaderForm<'_> {
     }
 }
 
-/// The pointer input a user's click or hover would send for gesture `g`; a node's middle is
-/// rounded down to whole logical px.
+/// What a user's click or hover would send; a node's middle is rounded down to whole logical px.
 pub(crate) fn reader_input(g: Gesture, time: u32) -> Vec<PointerInput> {
     let click = |(x, y): (f64, f64), button| {
         let (x, y) = (x as i32, y as i32);
@@ -339,8 +331,8 @@ impl Host {
         }
     }
 
-    /// Carry out a reader's `req` in window `win`; its click goes `live` through
-    /// [`Host::pointer`], or, replayed after a paste, straight to the window.
+    /// A `live` click goes through [`Host::pointer`], one replayed after a paste straight to the
+    /// window.
     pub(crate) fn reader_request(&mut self, win: WinId, req: Request, live: bool) {
         let Some(target) = reader_target(&mut Window(self, win), req) else {
             return;
@@ -362,14 +354,12 @@ impl Host {
         }
     }
 
-    /// How a reader's `req` in window `win` is carried out, on the tree last published there.
     fn reader_route(&mut self, win: WinId, req: Request) -> Route {
         (self.slot_mut(win))
             .filter(|s| s.access.state.active)
             .map_or(Route::None, |s| s.access.state.published.route(req))
     }
 
-    /// Scroll the list in window `win` so the row `r` names shows.
     fn reader_reveal(&mut self, win: WinId, r: Reveal) {
         let at = (r.at.0 as i32, r.at.1 as i32);
         let n = r.node;
@@ -388,13 +378,10 @@ impl Host {
         );
     }
 
-    /// Give the keyboard to the control at `at` in window `win`, pressing nothing.
     fn reader_focus(&mut self, win: WinId, at: (f64, f64)) {
         self.reader_act(win, Reader::Focus((at.0 as i32, at.1 as i32)));
     }
 
-    /// Hand `act` to the program ([`Extended::reader`](crate::Extended::reader)); when it reports a change
-    /// the window and its tree are drawn again.
     fn reader_act(&mut self, win: WinId, act: Reader) {
         let Some(s) = self.slots.iter().find(|s| s.id == win) else {
             return;
@@ -481,8 +468,8 @@ mod tests {
         assert!(!a.take_rebuild(false), "then it is clean");
     }
 
-    /// A window whose controls sit at `model` while the published tree still says `tree`; a
-    /// reveal scrolls the model by 10 and brings the node in.
+    /// Controls sit at `model`, the published tree still says `tree`; a reveal scrolls the model by
+    /// 10.
     struct Moved {
         model: f64,
         tree: f64,

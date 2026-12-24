@@ -1,11 +1,9 @@
-//! The keyboard layouts xkeyboard-config knows, read from its registry
-//! (`rules/<rules>.xml`): each layout's code, short name, description and
-//! variants, and its keyboard models. Also the `[keyboard] layout`/`variant` pair as (layout,
-//! variant) list.
+//! The keyboard layouts and models of xkeyboard-config's registry (`rules/<rules>.xml`), and the
+//! `[keyboard] layout`/`variant` pair as a list.
 
 use std::path::PathBuf;
 
-/// The most layouts one keymap holds (xkb has four groups).
+/// xkb has four groups to a keymap.
 pub const MAX_LAYOUTS: usize = 4;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,7 +23,7 @@ pub struct Variant {
     pub description: String,
 }
 
-/// A keyboard model: the code `[keyboard] model` names ("pc105") and its description.
+/// `name` is the code in `[keyboard] model` ("pc105").
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Model {
     pub name: String,
@@ -38,7 +36,7 @@ pub struct Described {
     pub description: String,
 }
 
-/// The registry file for `rules` ("" means evdev), under `$XKB_CONFIG_ROOT` else `/usr/share/X11/xkb`.
+/// `rules` "" means evdev.
 pub fn registry_path(rules: &str) -> PathBuf {
     let root = std::env::var_os("XKB_CONFIG_ROOT")
         .filter(|r| !r.is_empty())
@@ -52,7 +50,6 @@ pub fn load(rules: &str) -> Vec<Layout> {
     read(rules).map_or_else(Vec::new, |xml| parse(&xml))
 }
 
-/// [`load`] with the registry's keyboard models ([`parse_models`]).
 pub fn load_with_models(rules: &str) -> (Vec<Layout>, Vec<Model>) {
     read(rules).map_or_else(Default::default, |xml| (parse(&xml), parse_models(&xml)))
 }
@@ -64,7 +61,7 @@ fn read(rules: &str) -> Option<String> {
         .ok()
 }
 
-/// The registry's keyboard models, in its order; a model with no name is left out.
+/// In the registry's order. A model with no name is left out.
 pub fn parse_models(xml: &str) -> Vec<Model> {
     let xml = strip_comments(xml);
     let Some(list) = blocks(&xml, "modelList").into_iter().next() else {
@@ -112,7 +109,7 @@ pub fn parse(xml: &str) -> Vec<Layout> {
         .collect()
 }
 
-/// Indicator text and description of `layout` with `variant` ("" for none); the variant's own win, an unknown code shows as itself.
+/// The variant's own text wins; an unknown code shows as itself.
 pub fn describe(reg: &[Layout], layout: &str, variant: &str) -> Described {
     let found = reg.iter().find(|l| l.name == layout);
     let var = found.and_then(|l| {
@@ -137,7 +134,7 @@ pub fn describe(reg: &[Layout], layout: &str, variant: &str) -> Described {
     }
 }
 
-/// `[keyboard] layout` and `variant` as pairs, lined up by position (missing variant: none). An empty layout is no pairs.
+/// Pairs by position. An empty layout has none.
 pub fn split(layout: &str, variant: &str) -> Vec<(String, String)> {
     if layout.trim().is_empty() {
         return Vec::new();
@@ -185,7 +182,7 @@ fn strip_comments(xml: &str) -> String {
     out
 }
 
-/// The contents of every top-level `<tag>` element in `s`; the registry never nests a name in itself.
+/// The contents of each `<tag>` element. The registry never nests a tag in itself.
 fn blocks<'a>(s: &'a str, tag: &str) -> Vec<&'a str> {
     let open = format!("<{tag}");
     let close = format!("</{tag}>");
@@ -193,7 +190,7 @@ fn blocks<'a>(s: &'a str, tag: &str) -> Vec<&'a str> {
     let mut rest = s;
     while let Some(at) = rest.find(&open) {
         let after = &rest[at + open.len()..];
-        // `<layout` also starts `<layoutList`: only `>` or an attribute may follow the name.
+        // `<layout` also starts `<layoutList`.
         if !after.starts_with('>') && !after.starts_with(char::is_whitespace) {
             rest = after;
             continue;

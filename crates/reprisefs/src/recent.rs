@@ -6,7 +6,7 @@ use crate::flock::Locked;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// The recently used files; `current` parses the file again only when its mtime or size changed (it often runs to megabytes).
+/// `current` parses the file again only when its mtime or size changed: it often runs to megabytes.
 #[derive(Debug)]
 pub struct RecentFiles {
     path: Option<PathBuf>,
@@ -20,7 +20,6 @@ impl Default for RecentFiles {
     }
 }
 
-/// Where the session's `recently-used.xbel` lives.
 pub fn xbel_path() -> Option<PathBuf> {
     reprisexdg::data_home().map(|d| d.join("recently-used.xbel"))
 }
@@ -42,8 +41,7 @@ impl RecentFiles {
         self.used_by(limit, |_| true)
     }
 
-    /// `current`, keeping only the files an application `entry` recorded
-    /// using (see `used_by_app`): a taskbar button's jump list.
+    /// A taskbar button's jump list: the files a program `entry` recorded using ([`used_by_app`]).
     pub fn for_app(&mut self, limit: usize, entry: &AppEntry) -> Vec<PathBuf> {
         self.used_by(limit, |b| used_by_entry(b, entry))
     }
@@ -57,8 +55,7 @@ impl RecentFiles {
             .collect()
     }
 
-    /// Every bookmark, newest first, whether or not its file still exists. Stats and reads only
-    /// the xbel file.
+    /// Newest first, whether or not the file still exists. Stats and reads only the xbel file.
     pub fn bookmarks(&mut self) -> &[Bookmark] {
         let Some(path) = &self.path else {
             return &[];
@@ -78,7 +75,6 @@ impl RecentFiles {
     }
 }
 
-/// Whether the application `entry` recorded using bookmark `b` (see `used_by_app`).
 pub fn used_by_entry(b: &Bookmark, entry: &AppEntry) -> bool {
     b.apps
         .iter()
@@ -91,10 +87,8 @@ pub struct Bookmark {
     pub apps: Vec<(String, String)>,
 }
 
-/// The `file://` bookmarks of an XBEL document, newest `modified` first,
-/// each with its `<bookmark:application name=... exec=...>` entries. A
-/// hand-rolled scan of the tags: the file is machine written and the
-/// attributes we need are plain.
+/// The `file://` bookmarks, newest `modified` first. A hand-rolled scan of the tags: the file is
+/// machine written and the attributes needed are plain.
 pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
     let attr = |tag: &str, name: &str| -> Option<String> {
         let key = format!(" {name}=\"");
@@ -137,8 +131,7 @@ pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
     found.into_iter().map(|(_, b)| b).collect()
 }
 
-/// An xbel ISO 8601 stamp as a key that sorts by time: its whole seconds, then its fraction in
-/// nanoseconds, none for a stamp written without one.
+/// An ISO 8601 stamp as a key that sorts by time: whole seconds, then nanoseconds if any.
 fn stamp_order(stamp: &str) -> (&str, String) {
     let end = stamp.find(['.', 'Z']).unwrap_or(stamp.len());
     let digits = (stamp[end..].strip_prefix('.')).map_or("", |f| {
@@ -180,10 +173,8 @@ fn xml_unescape(v: &str) -> String {
     out
 }
 
-/// Whether an xbel application entry (`name`, `exec` as recorded) is the
-/// program `entry` starts: the program `exec` runs, or `name`, against the
-/// program the entry's `Exec` runs or its `Name`, all case-insensitively.
-/// See `program_of` for what counts as the program.
+/// Whether an xbel application entry is the program `entry` starts: what `exec` runs
+/// ([`program_of`]) or `name`, against the entry's `Exec` or `Name`, case-insensitively.
 pub fn used_by_app(name: &str, exec: &str, entry: &AppEntry) -> bool {
     // GLib records exec shell-quoted as a whole: 'gedit %u'.
     let exec = exec.trim();
@@ -199,9 +190,8 @@ pub fn used_by_app(name: &str, exec: &str, entry: &AppEntry) -> bool {
     recorded.as_deref().is_some_and(is_it) || (!name.is_empty() && is_it(&name))
 }
 
-/// The program an Exec-style argument vector runs, lowercased: the first
-/// word's file name, past a leading `env` with its options and VAR=value
-/// assignments; for `flatpak run`, the app id after its options.
+/// The first word's file name, lowercased, past a leading `env` with its options and VAR=value; for
+/// `flatpak run`, the app id after its options.
 pub fn program_of(argv: &[String]) -> Option<String> {
     let base = |p: &str| p.rsplit('/').next().unwrap_or(p).to_lowercase();
     let mut args = argv.iter().map(String::as_str);
@@ -232,9 +222,8 @@ xmlns:mime=\"http://www.freedesktop.org/standards/shared-mime-info\"\n>";
 /// A file that was opened, the desktop entry that opened it, and its mime type.
 pub type Opening<'a> = (&'a Path, Option<&'a AppEntry>, Option<&'a str>);
 
-/// Record each opened file that is a regular file in the session's `recently-used.xbel`, in one
-/// rewrite of it. A copy out of a compressed folder ([`crate::archive::is_copy`]) is left out: its
-/// folder goes a day later.
+/// Records each opened regular file in the session's xbel, in one rewrite. A copy out of a
+/// compressed folder ([`crate::archive::is_copy`]) is left out: its folder goes a day later.
 pub fn record(opened: &[Opening]) -> std::io::Result<()> {
     let xbel = xbel_path().ok_or_else(|| std::io::Error::other("no data directory"))?;
     record_at(&xbel, opened)
@@ -314,8 +303,7 @@ fn record_locked(
     })
 }
 
-/// Take `path` off the jump list of the program `entry`: its bookmark loses the application
-/// entries [`used_by_app`] matches, and goes once no program is left on it.
+/// Takes `path` off `entry`'s jump list; its bookmark goes once no program is left on it.
 pub fn forget_at(xbel: &Path, path: &Path, entry: &AppEntry) -> std::io::Result<()> {
     let edit = |old: String| forgotten(&old, path, |name, exec| used_by_app(name, exec, entry));
     rewrite_locked(
@@ -402,8 +390,7 @@ pub fn removed(old: &str, path: &Path) -> Option<String> {
     Some(out)
 }
 
-/// Whether bookmark element `el` is of `path`, its href decoded as [`parse_xbel`] reads it, so a
-/// writer's other spelling of the same file matches.
+/// The href is decoded as [`parse_xbel`] reads it, so another spelling of the file matches.
 fn marks_file(el: &str, path: &Path) -> bool {
     bookmark_file(&el[..el.find('>').unwrap_or(el.len())]).as_deref() == Some(path)
 }
@@ -416,8 +403,7 @@ fn bookmark_file(tag: &str) -> Option<PathBuf> {
     Some(OsString::from_vec(crate::trash::percent_decode(path)).into())
 }
 
-/// Where the line holding the bookmark at `start` begins, with the line break before it, so
-/// taking it out leaves no blank line.
+/// Where the bookmark's line begins, its line break included, so cutting it leaves no blank one.
 fn line_start(old: &str, start: usize) -> usize {
     let before = old[..start].trim_end_matches([' ', '\t']);
     before.strip_suffix('\n').unwrap_or(before).len()
@@ -430,9 +416,8 @@ enum Missing {
     Leave,
 }
 
-/// Replace `xbel` with what `edit` makes of it in one rename under its lock, so a reader sees
-/// the old file or the new one; `edit` giving None leaves the file as it is. GLib's writers take
-/// no lock, so a bookmark one writes meanwhile is lost.
+/// Replaces `xbel` with what `edit` makes of it in one rename under its lock; None leaves the file
+/// as it is. GLib's writers take no lock, so a bookmark one writes meanwhile is lost.
 fn rewrite_locked(
     xbel: &Path,
     missing: Missing,
@@ -454,8 +439,7 @@ fn rewrite_locked(
     replace(xbel, mode, &new)
 }
 
-/// The held xbel's text run through `edit`, None when that changes nothing; InvalidData when it
-/// is no readable xbel.
+/// None when `edit` changes nothing; InvalidData when the held file is no readable xbel.
 fn edited(
     held: &std::fs::File,
     edit: impl FnOnce(String) -> Option<String>,
@@ -472,15 +456,13 @@ fn edited(
     Ok((new != old).then_some(new))
 }
 
-/// Forget every recently used file: the session's `recently-used.xbel` is left with no
-/// bookmarks, for GTK and KDE programs as for Reprise.
+/// Leaves the session's `recently-used.xbel` with no bookmarks, for GTK and KDE programs too.
 pub fn clear() -> std::io::Result<()> {
     let xbel = xbel_path().ok_or_else(|| std::io::Error::other("no data directory"))?;
     clear_at(&xbel)
 }
 
-/// [`clear`] the xbel file at `xbel`, under its lock as [`record`] writes it; what it held is
-/// not read.
+/// [`clear`] for the file at `xbel`, under its lock; what it held is not read.
 pub fn clear_at(xbel: &Path) -> std::io::Result<()> {
     let empty = format!("{XBEL_HEAD}\n</xbel>\n");
     rewrite_locked(
@@ -492,7 +474,6 @@ pub fn clear_at(xbel: &Path) -> std::io::Result<()> {
     )
 }
 
-/// Replace `xbel` with `text` in one rename, keeping `mode`.
 fn replace(xbel: &Path, mode: std::fs::Permissions, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let (mut f, tmp) = crate::ops::create_temp_beside(xbel, Some(mode))?;
@@ -508,8 +489,7 @@ fn replace(xbel: &Path, mode: std::fs::Permissions, text: &str) -> std::io::Resu
 }
 
 /// `xbel` under an exclusive `flock`, made empty and 0600 when missing unless `missing` leaves it
-/// (then NotFound), or `TimedOut` past `patience`; `busy` runs after each try another holder
-/// refused.
+/// (NotFound); `TimedOut` past `patience`. `busy` runs after each refused try.
 fn locked(
     xbel: &Path,
     missing: Missing,
@@ -694,8 +674,7 @@ fn set_attr(tag: &mut String, name: &str, value: &str) {
     tag.push_str(&format!(" {name}=\"{value}\""));
 }
 
-/// The `<bookmark:application .../>` entry for `name` in `body`; None when an entry does not
-/// close.
+/// The entry for `name` in `body`; the outer None when an entry does not close.
 fn app_span(body: &str, name: &str) -> Option<Option<std::ops::Range<usize>>> {
     let mut at = 0;
     while let Some(i) = body[at..].find("<bookmark:application ") {
@@ -709,9 +688,8 @@ fn app_span(body: &str, name: &str) -> Option<Option<std::ops::Range<usize>>> {
     Some(None)
 }
 
-/// `el` with the application entries of `others`, more elements for its href, merged in: a
-/// program `el` lists adds the other count to its own, another is appended. None when `el` has
-/// no applications list or an entry does not close.
+/// Merges in the application entries of `others`, elements for the same href: a program in both
+/// adds the counts. None when `el` has no applications list or an entry does not close.
 fn merged(el: &str, others: &[&str]) -> Option<String> {
     let count = |e: &str| tag_attr(e, "count").and_then(|c| c.parse::<u64>().ok());
     let mut el = el.to_string();
@@ -735,9 +713,8 @@ fn merged(el: &str, others: &[&str]) -> Option<String> {
     Some(el)
 }
 
-/// The bookmark element `el` edited in place for one more use by `app` at `stamp`: new
-/// `modified`/`visited`, `app`'s entry added or its count bumped, `mime` added when it has none.
-/// None for a self-closing element or one the edit cannot follow.
+/// `el` edited in place for one more use by `app` at `stamp`: new times, the count bumped or an
+/// entry added, `mime` added when it has none. None for one the edit cannot follow.
 fn spliced(el: &str, app: Option<(&str, &str)>, mime: Option<&str>, stamp: &str) -> Option<String> {
     let tag_end = el.find('>')?;
     if el[..tag_end].ends_with('/') {
@@ -788,10 +765,9 @@ fn spliced(el: &str, app: Option<(&str, &str)>, mime: Option<&str>, stamp: &str)
     Some(tag + &body)
 }
 
-/// `old` (an xbel document, or empty) with `path` recorded at `stamp` as opened by `app`
-/// (`(name, exec)`): a bookmark already there for it keeps everything it holds (title, groups,
-/// `private`, other programs) and gets new `modified`/`visited` times and `app`'s count up by one. Past [`MAX_BOOKMARKS`] the
-/// oldest bookmarks go. None when `old` cannot be read as xbel.
+/// `old` with `path` recorded at `stamp` as opened by `app` (`(name, exec)`). A bookmark already
+/// there keeps everything it holds and gets new times and a count up by one. Past [`MAX_BOOKMARKS`]
+/// the oldest go. None when `old` cannot be read as xbel.
 pub fn recorded(
     old: &str,
     path: &Path,

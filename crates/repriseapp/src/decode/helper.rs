@@ -15,7 +15,6 @@ use super::{
     Budget, Decoded, HELPER_TIME_LIMIT, ImageDecoder, Unread, fit_buffer, is_avif, is_heic, is_jxl,
 };
 
-/// One format through reprise-decode, the picture fitted here.
 pub struct HelperDecoder {
     format: Format,
     helper: Result<PathBuf, String>,
@@ -25,29 +24,25 @@ pub struct HelperDecoder {
 }
 
 impl HelperDecoder {
-    /// JPEG XL's first frame, by reprise-decode beside this program or in /usr/bin, under
-    /// [`HELPER_TIME_LIMIT`].
+    /// JPEG XL's first frame, under [`HELPER_TIME_LIMIT`].
     pub fn jxl() -> HelperDecoder {
         HelperDecoder::installed(Format::Jxl, HELPER_TIME_LIMIT)
     }
 
-    /// An AVIF's first picture, found and limited as [`HelperDecoder::jxl`].
     pub fn avif() -> HelperDecoder {
         HelperDecoder::installed(Format::Avif, HELPER_TIME_LIMIT)
     }
 
-    /// A HEIC's first picture, found and limited as [`HelperDecoder::jxl`];
     /// [`Unread::NoDecoder`] without libde265.
     pub fn heic() -> HelperDecoder {
         HelperDecoder::installed(Format::Heic, HELPER_TIME_LIMIT)
     }
 
-    /// `format` by the reprise-decode beside this program or in /usr/bin, under `deadline`.
+    /// Uses the reprise-decode beside this program or in /usr/bin.
     pub fn installed(format: Format, deadline: Duration) -> HelperDecoder {
         HelperDecoder::new(format, helper::find(PROGRAM), deadline)
     }
 
-    /// `format` by the reprise-decode at `path`.
     pub fn at(format: Format, path: PathBuf) -> HelperDecoder {
         HelperDecoder::new(format, Ok(path), HELPER_TIME_LIMIT)
     }
@@ -98,7 +93,6 @@ impl HelperDecoder {
         fitted(p, max)
     }
 
-    /// The `len` bytes of `file` decoded by reprise-decode under `budget`.
     fn picture(&self, file: impl Read, len: u64, budget: Budget) -> Result<Picture, Unread> {
         let name = self.name();
         let path = self.helper.as_ref().map_err(|why| {
@@ -169,7 +163,6 @@ fn fitted(p: Picture, max: (u32, u32)) -> Result<Decoded, Unread> {
 /// The bytes of a file [`HelperDecoder::decode_file`] reads first to find its size header in.
 const HEAD: u64 = 64 << 10;
 
-/// Whether the picture `head` starts states more pixels than `budget`.
 fn too_large(head: &[u8], budget: Budget) -> bool {
     reprisefs::imagesize::dimensions(head)
         .is_some_and(|(w, h)| u64::from(w) * u64::from(h) * 4 > budget.pixels)
@@ -182,7 +175,7 @@ pub(crate) mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    /// A reprise-decode stand-in running `body` after it has read its request.
+    /// Runs `body` after it has read its request.
     pub(crate) fn fake(dir: &Path, body: &str) -> HelperDecoder {
         HelperDecoder::new(Format::Jxl, Ok(fake_at(dir, body)), Duration::from_secs(30))
     }

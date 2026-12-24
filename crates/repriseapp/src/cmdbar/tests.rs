@@ -233,8 +233,7 @@ fn a_folded_command_keeps_its_shield_in_the_more_menu() {
     assert!(!shields[..shields.len() - 1].contains(&true));
 }
 
-/// The menu takes the pointer while open, so the window's leave on the way into it never reaches
-/// the bar.
+/// The open menu takes the pointer, so the window's leave never reaches the bar.
 #[test]
 fn a_closed_menu_leaves_its_button_unlit_until_the_pointer_comes_back() {
     let mut b = bar();

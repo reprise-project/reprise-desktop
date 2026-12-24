@@ -110,8 +110,7 @@ fn apart(file: &(impl Source + ?Sized), most: usize) -> Option<Result<Vec<u8>, (
     Some(tiff)
 }
 
-/// What the first box `kind` of a JPEG XL container `file` holds, plain or in a compressed `brob`
-/// box; Err for one of more than `most` bytes, packed or not, and one that does not unpack.
+/// Plain or in a compressed `brob` box. Err past `most` bytes, packed or not, or when broken.
 pub(crate) fn jxl_box(
     file: &(impl Source + ?Sized),
     kind: [u8; 4],
@@ -162,8 +161,7 @@ fn unbrotli(packed: &[u8], most: usize) -> Result<Vec<u8>, ()> {
 /// The boxes a JPEG XL container put around a codestream here starts with.
 const JXL_START: &[u8] = b"\0\0\0\x0cJXL \r\n\x87\n\0\0\0\x14ftypjxl \0\0\0\0jxl ";
 
-/// The JPEG XL `bytes`, a codestream or a container this made, with a box `kind` of `body` ahead
-/// of its codestream.
+/// `bytes` is a codestream or a container this made; the box goes ahead of the codestream.
 pub(crate) fn with_jxl_box(bytes: &[u8], kind: [u8; 4], body: &[u8]) -> Option<Vec<u8>> {
     let len = u32::try_from(8 + body.len()).ok()?.to_be_bytes();
     if let Some(rest) = bytes.strip_prefix(JXL_START) {
@@ -195,21 +193,18 @@ pub(crate) fn opening(path: &Path) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     Some((head, tiff))
 }
 
-/// [`tiff_of`] for the first bytes of a file, in a JPEG, PNG or JPEG XL: a TIFF's values and a
-/// HEIC's Exif may lie past them.
+/// Only a JPEG's, PNG's or JPEG XL's: a TIFF's values and a HEIC's Exif may lie past `head`.
 fn tiff_in_head(head: &[u8]) -> Option<Cow<'_, [u8]>> {
     let ahead = orient::is_jpeg(head) || is_png(head) || is_jxl(head);
     ahead.then(|| tiff_of(head)).flatten()
 }
 
-/// The Exif TIFF `file` holds, when it can be read ([`find`]).
 pub fn tiff_of(file: &[u8]) -> Option<Cow<'_, [u8]>> {
     find(file)?.ok()
 }
 
-/// `bytes`, coded `how`, holding Exif `tiff`: in a JPEG's APP1 segment, a PNG's eXIf chunk after
-/// IHDR, or an Exif box ahead of a JPEG XL codestream put in a container. None for a BMP, which
-/// has no place for it, or a JPEG whose segment would pass 64 KiB.
+/// Into a JPEG's APP1 segment, a PNG's eXIf chunk after IHDR, or an Exif box ahead of a JPEG XL's
+/// codestream. None for a BMP, which has no place for it, or a JPEG segment past 64 KiB.
 pub fn with_exif(bytes: &[u8], how: &Still, tiff: &[u8]) -> Option<Vec<u8>> {
     match how {
         Still::Jpg(_) => orient::with_segment(bytes, &orient::exif_app1(tiff)?),

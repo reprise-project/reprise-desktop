@@ -1,24 +1,17 @@
 //! The Start menu as Settings' Start Menu page and the open Start menu edit it: a tree of entries
 //! read out of the file and written back as `[[startmenu_changes]]`, what sets it apart from the
-//! default menu. A file listing the whole menu as `[[startmenu]]` keeps it whole: its rows name no
-//! default row, so they cannot be told apart from an older default's.
+//! default menu. A file listing the whole menu as `[[startmenu]]` keeps it whole, as its rows name
+//! no default row.
 //!
-//! The default menu is `repriseconf`'s, which the compositor reads too; a test holds it to
-//! `config.example.toml`'s block.
+//! The changes for a folder are the default rows it leaves out, then its rows in order. The longest
+//! run of default rows still in their default order stays put; every other row goes after the
+//! staying row above it (`after = ""` for the folder's top). A change the menu does not show (one
+//! that does not read or cannot be built, or names a row this build lacks or a folder the written
+//! changes hide) is written back as the file had it, after the rest.
 //!
-//! The changes for a folder are the default rows it leaves out, then its rows in order. The
-//! longest run of default rows still in their default order stays put; every other default row
-//! and each row of the user's own goes after the staying row above it (`after = ""` for the
-//! folder's top). A change the menu does not show (one that does not read or that Start cannot
-//! build, or one naming a row this build lacks or put inside a folder the written changes hide)
-//! is written back as the file had it, after the rest.
-//!
-//! Control Panel's Settings pages are default rows that every `submenu = "settings"` row built
-//! from the changes lists, the compositor sorting them among the settings programs. A page one
-//! of them leaves out is written hidden once, after the rest; pages take no other change.
-//!
-//! Each table written goes over the file's table for the same row, so the comments on its lines
-//! stay.
+//! Control Panel's Settings pages are default rows that every `submenu = "settings"` row built from
+//! the changes lists. A page one of them leaves out is written hidden once, after the rest; pages
+//! take no other change.
 
 use crate::config::file::FileMenuEntry;
 use crate::{Key, key as k, remove};
@@ -46,17 +39,15 @@ pub enum Entry {
     },
 }
 
-/// What picking a row does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// `command = "..."`, run by the shell.
     Command(String),
     /// `action = "..."`, and the `command` a `spawn` action carries.
     Action(String, Option<String>),
-    /// `submenu = "programs"`, `"settings"` or `"documents"`: a folder the
-    /// compositor fills when it opens and, for a Control Panel built from the
-    /// changes, the Settings pages it lists among what it fills, the hidden
-    /// ones left out. None for a row whose pages cannot be hidden.
+    /// `submenu = "programs"`, `"settings"` or `"documents"`: a folder the compositor fills. For a
+    /// Control Panel built from the changes, the Settings pages it shows; None for a row whose
+    /// pages cannot be hidden.
     Special(String, Option<Vec<Entry>>),
     /// `items = [...]`: a folder of these entries.
     Folder(Vec<Entry>),
@@ -73,9 +64,8 @@ impl Entry {
         }
     }
 
-    /// A row running `command`, labelled `name` as Add Item's Name field
-    /// holds it: plain text, so an `&` in it (a program's "Software &
-    /// Updates") is doubled rather than read as the access key.
+    /// A row running `command`, labelled with the plain text `name`: an `&` in it is doubled, so it
+    /// does not mark the access key.
     pub fn program(name: &str, icon: &str, command: String) -> Entry {
         Entry::item(
             &reprisekit::text::escape_mnemonic(name),
@@ -126,8 +116,7 @@ impl Entry {
         }
     }
 
-    /// Whether the row opens a submenu: a folder of entries or one the
-    /// compositor fills.
+    /// Whether the row opens a submenu, one the compositor fills included.
     pub fn is_folder(&self) -> bool {
         matches!(
             self,
@@ -210,8 +199,7 @@ pub fn level<'a, T: Branch>(roots: &'a mut Vec<T>, parent: &[usize]) -> Option<&
     Some(at)
 }
 
-/// Move the entry at `path` `by` places among its siblings. Returns its
-/// new path; None at either end.
+/// Moves the entry at `path` `by` places among its siblings: its new path, None at either end.
 pub fn shift<T: Branch>(roots: &mut Vec<T>, path: &[usize], by: isize) -> Option<Vec<usize>> {
     let (&i, parent) = path.split_last()?;
     let v = level(roots, parent)?;
@@ -232,17 +220,14 @@ pub fn take<T: Branch>(roots: &mut Vec<T>, path: &[usize]) -> Option<T> {
     (i < v.len()).then(|| v.remove(i))
 }
 
-/// Put `e` at `path`, which names its place among its new siblings.
 pub fn put<T: Branch>(roots: &mut Vec<T>, path: &[usize], e: T) -> Option<()> {
     let (&i, parent) = path.split_last()?;
     let v = level(roots, parent)?;
     (i <= v.len()).then(|| v.insert(i, e))
 }
 
-/// Where a new entry goes with `selected` picked (None for the menu
-/// itself): at the end of a picked folder of entries, else right after
-/// the picked row, else at the menu's end above its session rows (Log
-/// Off, Turn Off, ...) and the separator over them.
+/// Where a new entry goes with `selected` picked (None for the menu itself): at the end of a picked
+/// folder of entries, else right after the picked row, else at [`menu_end`].
 pub fn insertion(entries: &[Entry], selected: Option<&[usize]>) -> Vec<usize> {
     let Some(sel) = selected.filter(|s| !s.is_empty()) else {
         return vec![menu_end(entries)];
@@ -285,7 +270,6 @@ pub fn get<'a>(entries: &'a [Entry], path: &[usize]) -> Option<&'a Entry> {
     Some(e)
 }
 
-/// Give the entry at `path` a new label; a separator has none.
 pub fn rename(entries: &mut Vec<Entry>, path: &[usize], to: &str) -> bool {
     let Some((&i, parent)) = path.split_last() else {
         return false;
@@ -299,7 +283,6 @@ pub fn rename(entries: &mut Vec<Entry>, path: &[usize], to: &str) -> bool {
     }
 }
 
-/// Control Panel's page rows in their default order.
 fn all_pages() -> Vec<Entry> {
     crate::config::page_rows().iter().map(from_file).collect()
 }
@@ -344,7 +327,6 @@ pub fn show_page(entries: &mut [Entry], id: &str, on: bool) -> bool {
     changed
 }
 
-/// Whether some Control Panel row in `entries` leaves out the page `id`.
 fn hides_page(entries: &[Entry], id: &str) -> bool {
     (entries.iter()).any(|e| {
         e.fixed()
@@ -359,7 +341,6 @@ fn has_pages(entries: &[Entry]) -> bool {
         .any(|e| e.fixed().is_some() || has_pages(e.items().map_or(&[][..], Vec::as_slice)))
 }
 
-/// The menu a file without `[[startmenu]]` gets.
 pub fn default_menu() -> Vec<Entry> {
     (crate::config::default_startmenu_entries().iter())
         .map(from_file)
@@ -583,7 +564,6 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
     set_tables(doc, &CHANGES, tables);
 }
 
-/// The array of tables `key`, empty when the file has none.
 pub fn array(doc: &DocumentMut, key: &Key) -> Vec<Table> {
     (crate::get(doc, key))
         .and_then(Item::as_array_of_tables)
@@ -644,10 +624,9 @@ fn same_change(pass: usize, old: &Table, new: &Table) -> bool {
     }
 }
 
-/// `want` as `[[startmenu]]` tables, each written over the file's table for its row in `old` so
-/// the comments on its lines stay. A row's table is the one that reads as the row, else one of
-/// its label, else one of its command, action or submenu. The comment above the first table heads
-/// the block and stays on top.
+/// `want` as `[[startmenu]]` tables, each written over the file's table for its row in `old`
+/// ([`alike`]) so the comments on its lines stay. The comment above the first table heads the block
+/// and stays on top.
 fn rewritten(old: &[Table], want: &[Entry]) -> Vec<Table> {
     let read: Vec<Option<Entry>> = old.iter().map(|t| read_entry(t)).collect();
     let from = paired(&read, want, 3, |pass, r, w| {
@@ -663,10 +642,9 @@ fn rewritten(old: &[Table], want: &[Entry]) -> Vec<Table> {
     out
 }
 
-/// Keeps the comment above `old`'s first table on top of `out`, the tables written over `old`
-/// (`from` names each one's table in `old`). The old first table, written lower down, takes the
-/// spacing the new first one had, and keeps the part of that comment after its last blank line
-/// when a comment comes before it too.
+/// Keeps the comment above `old`'s first table on top of `out` (`from` names each one's table in
+/// `old`). That table, written lower down, takes the spacing the new first one had, and keeps what
+/// follows its comment's last blank line when a comment comes before it too.
 pub fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
     let first = from.iter().position(|&f| f == Some(0));
     let Some(o) = old.first().filter(|_| !out.is_empty() && first != Some(0)) else {
@@ -709,9 +687,8 @@ pub fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
     out[0].decor_mut().set_prefix(head);
 }
 
-/// `new` written over `old`, the table it replaces: keys `new` lacks go, a value `new` changes
-/// keeps the comment beside it, keys `new` adds follow the rest, and a folder's items are
-/// [`rewritten`] over the old ones.
+/// `new` over `old`, the table it replaces: keys `new` lacks go, a changed value keeps the comment
+/// beside it, added keys follow the rest, and a folder's items are [`rewritten`].
 fn merged(old: &Table, new: Table) -> Table {
     let mut t = old.clone();
     t.set_position(None);
@@ -780,9 +757,8 @@ fn lone_table(item: &Item) -> Option<Table> {
     Some(t)
 }
 
-/// The file's `[[startmenu_changes]]` the menu does not show next to changes hiding the default
-/// rows `hidden`, in a menu with a Control Panel row or not (`pages`), as the file has them, with
-/// their places in its list.
+/// The file's `[[startmenu_changes]]` that do not read or that `idle_changes` finds without effect,
+/// as the file has them, with their places in its list.
 fn idle_tables(doc: &DocumentMut, hidden: &[String], pages: bool) -> Vec<(usize, Table)> {
     let Some(item) = crate::get(doc, &CHANGES) else {
         return Vec::new();
@@ -1032,9 +1008,8 @@ impl RowEdit {
     }
 }
 
-/// `text` with `edit` made to its Start menu and written as the Start Menu page writes it. Err
-/// when `text` is no TOML, the edit does not apply ([`RowEdit::apply`]) or [`write`] leaves a
-/// changed menu unwritten.
+/// `text` with `edit` made to its Start menu. Err when `text` is no TOML, the edit does not apply,
+/// or [`write`] leaves a changed menu unwritten.
 pub fn edit_text(text: &str, edit: &RowEdit) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     let have = read(&doc).unwrap_or_else(default_menu);

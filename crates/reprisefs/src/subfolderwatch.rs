@@ -1,10 +1,8 @@
-//! The subfolder watch: inotify on a set of folders (a folder tree's open nodes), naming each
-//! folder that gained or lost a subfolder or a file the caller's test takes, or went away, so the
-//! tree follows a folder made by something else without an F5.
+//! Inotify on a folder tree's open nodes: names each folder that gained or lost a subfolder, or a
+//! file the caller's test takes, or went away.
 //!
-//! Like [`crate::folderwatch`], the thread owns the `Inotify` and ends once the
-//! [`SubfolderWatch`] drops, and adding a folder walks its path, which blocks on a dead mount, so
-//! [`SubfolderWatch::set`] hands the adds to the host as a [`SubfolderAdder`] to run off its loop.
+//! Adding a folder walks its path, which blocks on a dead mount, so [`SubfolderWatch::set`] hands
+//! the adds to the host as a [`SubfolderAdder`] to run off its loop.
 
 use crate::folderwatch::settle;
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
@@ -17,7 +15,6 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
-/// An entry arriving, leaving or renamed either way, and the folder's own move or deletion.
 fn mask() -> WatchMask {
     WatchMask::CREATE
         | WatchMask::DELETE
@@ -30,15 +27,14 @@ fn mask() -> WatchMask {
 
 #[derive(Default)]
 struct Shared {
-    /// The folders [`SubfolderWatch::set`] last asked for.
     wanted: HashSet<PathBuf>,
-    /// The folders watched, by descriptor: two paths onto one folder (a bind mount) share one.
+    /// Two paths onto one folder (a bind mount) share a descriptor.
     wds: HashMap<WatchDescriptor, Vec<PathBuf>>,
     changed: BTreeSet<PathBuf>,
 }
 
 impl Shared {
-    /// Take in one event, a file's only when `files` takes its name; true when it changed a folder.
+    /// True when it changed a folder. `files`: which files count.
     fn note(&mut self, e: &inotify::Event<&OsStr>, files: &dyn Fn(&OsStr) -> bool) -> bool {
         if e.mask.contains(EventMask::Q_OVERFLOW) {
             let all: Vec<PathBuf> = self.wds.values().flatten().cloned().collect();
@@ -50,8 +46,8 @@ impl Shared {
             EventMask::CREATE | EventMask::DELETE | EventMask::MOVED_FROM | EventMask::MOVED_TO,
         );
         if e.mask.contains(EventMask::IGNORED) || gone {
-            // The kernel dropped the watch, or a moved folder's watch now follows it elsewhere:
-            // its paths are no longer watched, and the next set adds them again.
+            // The kernel dropped the watch, or it now follows a moved folder elsewhere. The next
+            // set adds the paths again.
             let Some(paths) = self.wds.remove(&e.wd) else {
                 return false;
             };
@@ -76,8 +72,6 @@ impl Shared {
     }
 }
 
-/// Watches the folders it is [`set`](SubfolderWatch::set) to, and names those whose subfolders or
-/// counted files changed ([`SubfolderWatch::take_changed`]).
 pub struct SubfolderWatch {
     watches: Watches,
     shared: Arc<Mutex<Shared>>,
@@ -86,8 +80,8 @@ pub struct SubfolderWatch {
 }
 
 impl SubfolderWatch {
-    /// The inotify instance and the thread that reads it; `wake` runs on that thread once a change
-    /// settles. A file counts as a subfolder when `files` takes its name.
+    /// `wake` runs on the watch's own thread once a change settles. A file counts when `files`
+    /// takes its name.
     pub fn new(
         files: impl Fn(&OsStr) -> bool + Send + 'static,
         wake: impl Fn() + Send + Sync + 'static,
@@ -186,8 +180,7 @@ impl SubfolderWatch {
         }
     }
 
-    /// The folders whose subfolders or counted files changed, or that went away, since the last
-    /// call.
+    /// Since the last call; also folders that went away.
     pub fn take_changed(&mut self) -> Vec<PathBuf> {
         let mut shared = lock(&self.shared);
         std::mem::take(&mut shared.changed).into_iter().collect()
@@ -216,11 +209,11 @@ impl Drop for SubfolderWatch {
     }
 }
 
-/// Set once the user's inotify watches ran out, so that is warned of once.
+/// So that running out is warned of once.
 static OUT_OF_WATCHES: AtomicBool = AtomicBool::new(false);
 
-/// The inotify adds one [`SubfolderWatch::set`] asked for, to run on a thread that may block for
-/// as long as a folder's file system does. A folder a later set left out is not added.
+/// Run it on a thread that may block for as long as a folder's file system does. It skips a folder
+/// that a later set left out.
 #[must_use = "the folders are watched once the adder runs"]
 pub struct SubfolderAdder {
     watches: Watches,
@@ -229,7 +222,7 @@ pub struct SubfolderAdder {
 }
 
 impl SubfolderAdder {
-    /// Whether it has no folder to add, so needs no thread.
+    /// Then no thread is needed.
     pub fn is_empty(&self) -> bool {
         self.dirs.is_empty()
     }
@@ -293,7 +286,7 @@ mod tests {
         }
     }
 
-    /// Whether nothing changes over two settles.
+    /// Over two settles.
     fn quiet(w: &mut SubfolderWatch) -> bool {
         std::thread::sleep(Duration::from_millis(300));
         w.take_changed().is_empty()
@@ -369,8 +362,7 @@ mod tests {
         assert_eq!(changed_soon(&mut w), vec![sub]);
     }
 
-    /// The set moved on before the add ran, as when the folder sits on a mount that stopped
-    /// answering: the add watches nothing.
+    /// As when the folder sits on a mount that stopped answering.
     #[test]
     fn an_add_a_later_set_left_out_watches_nothing() {
         let dir = tempfile::tempdir().unwrap();

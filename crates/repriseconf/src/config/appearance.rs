@@ -65,7 +65,6 @@ impl FontSmoothing {
     }
 }
 
-/// `[fonts] subpixel`'s config value.
 pub fn subpixel_name(s: Subpixel) -> &'static str {
     match s {
         Subpixel::Off => "off",
@@ -75,7 +74,6 @@ pub fn subpixel_name(s: Subpixel) -> &'static str {
     }
 }
 
-/// `[fonts] subpixel` from its config value.
 pub fn parse_subpixel(s: &str) -> Option<Subpixel> {
     match s {
         "off" => Some(Subpixel::Off),
@@ -86,7 +84,6 @@ pub fn parse_subpixel(s: &str) -> Option<Subpixel> {
     }
 }
 
-/// `[fonts] contrast`'s config value.
 pub fn contrast_name(c: Contrast) -> &'static str {
     match c {
         Contrast::Off => "off",
@@ -95,7 +92,6 @@ pub fn contrast_name(c: Contrast) -> &'static str {
     }
 }
 
-/// `[fonts] contrast` from its config value.
 pub fn parse_contrast(s: &str) -> Option<Contrast> {
     match s {
         "off" => Some(Contrast::Off),
@@ -107,9 +103,8 @@ pub fn parse_contrast(s: &str) -> Option<Contrast> {
 
 pub const TOOLKIT_REPRISE: &str = "reprise";
 
-/// Whether `[metrics] taskbar_height` = `height` keeps the look's own bar, `look_bar` px tall:
-/// left out, or set to that height (which Settings leaves out). The own bar keeps Glass's small
-/// bar and grows with the text as [`reprisekit::theme::Theme::with_text_size_own_bar`] says.
+/// Whether `[metrics] taskbar_height` = `height` keeps the look's own bar, `look_bar` px tall,
+/// which grows with the text ([`reprisekit::theme::Theme::with_text_size_own_bar`]).
 pub fn own_taskbar(height: Option<i32>, look_bar: i32) -> bool {
     height.is_none_or(|h| h == look_bar)
 }
@@ -129,10 +124,9 @@ pub fn resolve_gtk_theme<'a>(
     }
 }
 
-/// `QT_QPA_PLATFORMTHEME` for `configured`: the `generated` tool under "reprise", and under
-/// "auto" while one holds the palette (High Contrast); else for either the portal's, or None
-/// to keep the value the session `inherited`, which only "reprise" with a tool overrides.
-/// Any other value is the named platform theme.
+/// `QT_QPA_PLATFORMTHEME` for `configured`. Under "auto" there is a `generated` tool only while
+/// High Contrast holds the palette. None keeps the session's `inherited` value, which only
+/// "reprise" with a tool overrides.
 pub fn resolve_qt<'a>(
     configured: &'a str,
     generated: Option<&'static str>,
@@ -199,7 +193,6 @@ impl TaskbarButtons {
     }
 }
 
-/// What a double click on a title bar does: `[windows] title_double_click`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TitleDoubleClick {
     #[default]
@@ -287,8 +280,7 @@ impl StartPlace {
     }
 }
 
-/// The most frequent programs the Glass and Blue Start menus list (`startmenu_programs`): as many
-/// as the panel holds.
+/// As many as the panel holds.
 pub const STARTMENU_PROGRAMS_MAX: u32 = 10;
 
 /// `[taskbar] attention_flash`'s default, in seconds, and its largest value.
@@ -304,16 +296,10 @@ pub struct TaskbarConfig {
     pub show_desktop_button: bool,
     pub peek: bool,
     pub tray_overflow: bool,
-    /// A task button shows its program's unread count (`LauncherEntry` `count`).
     pub badges: bool,
-    /// With more than one monitor, each bar shows only the buttons of the windows whose frame
-    /// centre is on its monitor.
     pub per_monitor_buttons: bool,
-    /// Every monitor has a bar; off, only the primary one does and it lists every window.
     pub all_displays: bool,
-    /// The tray shows download and upload speed beside the clock.
     pub network_meter: bool,
-    /// The clock's calendar lists the picked day's events from evolution-data-server.
     pub calendar_events: bool,
     pub auto_hide: bool,
     pub reveal_on_edge: bool,
@@ -325,8 +311,6 @@ pub struct TaskbarConfig {
     pub side_width: i32,
     /// Rows of a top or bottom bar, at least 1; clamped where used (`barplace::thickness`).
     pub rows: i32,
-    /// The system icons turned off, each once: the clock leaves the bar and the others' tray
-    /// items stay off it.
     pub icons_off: Vec<reprisekit::trayart::SystemIcon>,
 }
 
@@ -336,9 +320,7 @@ impl TaskbarConfig {
         TaskbarConfig::default_for_style(interface, reprisekit::glass::Style::Glass)
     }
 
-    /// `interface`'s taskbar defaults; `style` counts only under Glass. Onyx's
-    /// bar is the small one with a labelled button per window, without pinned
-    /// buttons or the Show desktop strip.
+    /// `interface`'s taskbar defaults; `style` counts only under Glass.
     pub fn default_for_style(
         interface: Interface,
         style: reprisekit::glass::Style,
@@ -407,17 +389,14 @@ pub struct OutputWallpaper {
 }
 
 impl WallpaperConfig {
-    /// Desktop `n`'s own picture, if it has one.
     pub fn desktop(&self, n: usize) -> Option<&std::path::Path> {
         self.desktops.get(n)?.as_deref()
     }
 
-    /// What desktop `n` shows: its own picture, else `image`.
     pub fn for_desktop(&self, n: usize) -> Option<&std::path::Path> {
         self.desktop(n).or(self.image.as_deref())
     }
 
-    /// Output `name`'s own picture, which it shows on every desktop.
     pub fn output_image(&self, name: &str) -> Option<&std::path::Path> {
         self.output(name)?.image.as_deref()
     }
@@ -440,7 +419,6 @@ impl WallpaperConfig {
             .collect()
     }
 
-    /// How output `name` places its picture: its own `wallpaper_position`, else `position`.
     pub fn position_for(&self, name: &str) -> reprisekit::wallpaper::Position {
         self.output(name)
             .and_then(|o| o.position)
@@ -475,9 +453,8 @@ pub struct ScreensaverConfig {
     pub folder: Option<PathBuf>,
 }
 
-/// `[appearance] mode`: a fixed light or dark look, or dark on a schedule: "night" is night
-/// light's hours (sunset to sunrise, or its fixed times, whether or not night light is on),
-/// "hours" runs from `dark_from` to `dark_to`.
+/// "night" runs night light's hours, whether or not it is on; "hours" from `dark_from` to
+/// `dark_to`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppearanceMode {
     #[default]

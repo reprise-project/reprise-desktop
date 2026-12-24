@@ -1,27 +1,22 @@
-//! reprise-netagent, NetworkManager's secret agent for one logind session, and its object on the
-//! session bus: a program `Expect`s a connection on its own session's agent before it activates
-//! it, so the box for that connection opens in that session and takes the focus, and tells every
-//! session's agent which values it typed into an update ([`typed`]).
+//! The bus object of reprise-netagent, NetworkManager's secret agent for one logind session. A
+//! program `Expect`s a connection there before activating it, so the box opens in its own session
+//! with the focus, and tells every session's agent which values it typed ([`typed`]).
 
 use std::time::Duration;
 
 pub const PATH: &str = "/reprise/netagent/Expectations";
 pub const INTERFACE: &str = "reprise.netagent.Expectations";
-/// What every session's [`name`] starts with.
 pub const PREFIX: &str = "reprise.netagent.session";
-/// How long [`expect`] waits for the agent.
 const EXPECT_LIMIT: Duration = Duration::from_secs(1);
 
-/// The session bus name of the reprise-netagent serving logind session `session`, which is also
-/// its agent identifier with NetworkManager. None for an id with a byte other than a letter or
-/// digit, which logind never gives.
+/// The bus name of logind session `session`'s agent, also its agent identifier with NetworkManager.
+/// None for an id that is not alphanumeric, which logind never gives.
 pub fn name(session: &str) -> Option<String> {
     crate::polkit::session_id(session).then(|| format!("{PREFIX}{session}"))
 }
 
-/// The logind session whose agent serves the programs of the compositor with pid `compositor`:
-/// the one its cgroup puts it in, whose screen the boxes open on, else this process's
-/// `XDG_SESSION_ID` ([`served_session`]).
+/// The logind session whose agent serves programs of the compositor with pid `compositor`: the one
+/// its cgroup puts it in, else this process's `XDG_SESSION_ID` ([`served_session`]).
 pub fn session(compositor: Option<u32>) -> String {
     let cgroup = compositor
         .and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok())
@@ -39,10 +34,9 @@ pub fn served_session(cgroup: &str, xdg: &str) -> String {
     }
 }
 
-/// Tells the agent of logind session `session` ([`session`]) that the connection `uuid` is about
-/// to be activated by the user; whether the agent can open a box for it in this session (false
-/// while the session is locked or inactive, or before logind has answered). Waits at most a
-/// second; with no agent there is nothing to tell.
+/// Tells session `session`'s agent that the user is about to activate connection `uuid`. Returns
+/// whether it can open a box for it here: not while the session is locked or inactive, or before
+/// logind has answered. Waits at most a second.
 pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
     let agent = name(session).ok_or("no logind session")?;
     let conn = crate::session().map_err(|e| e.to_string())?;
@@ -78,15 +72,13 @@ pub fn typed_digest(uuid: &str, setting: &str, key: &str, value: &str) -> String
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Whether `s` reads as a [`typed_digest`].
 pub fn is_typed_digest(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Tells the agent of each of the user's sessions that the update about to be sent for the
-/// connection `uuid` carries the values of `digests` ([`typed_digest`]) the user typed, so a
-/// profile others may change keeps them in the keyring; NetworkManager may hand the save to any
-/// of them. Waits at most a second; an agent that can't be told is skipped.
+/// Tells the agents of all the user's sessions that the coming update of connection `uuid` carries
+/// the values of `digests` the user typed, so a profile others may change keeps them in the
+/// keyring; NetworkManager may hand the save to any agent. An agent that can't be told is skipped.
 pub async fn typed(uuid: &str, digests: &[String]) -> Result<(), String> {
     tell_agents("Typed", uuid, digests).await
 }
@@ -121,8 +113,7 @@ async fn tell_agents(method: &str, uuid: &str, digests: &[String]) -> Result<(),
         .map_err(|e: zbus::Error| e.to_string())
 }
 
-/// Whether the agent of logind session `session` ([`session`]) runs, outside a sandbox, within a
-/// second.
+/// Whether session `session`'s agent runs outside a sandbox; asks for a second at most.
 pub async fn running(session: &str) -> bool {
     let Some(agent) = name(session) else {
         return false;
@@ -135,10 +126,9 @@ pub async fn running(session: &str) -> bool {
         .is_ok_and(|owner| owner.is_some())
 }
 
-/// Asks the agent of logind session `session` to unlock the keyring through its prompt, which
-/// takes the keyboard as the agent's own prompts do, when the network items in it are all locked;
-/// whether none stays locked, None when the session has no agent. Waits as long as the prompt may
-/// ([`crate::secrets::PROMPT_WAIT`]).
+/// Asks session `session`'s agent to unlock the keyring through its prompt when every network item
+/// in it is locked. Whether none stays locked; None when the session has no agent. Waits up to
+/// [`crate::secrets::PROMPT_WAIT`].
 pub async fn unlock_keyring(session: &str) -> Result<Option<bool>, String> {
     let agent = name(session).ok_or("no logind session")?;
     let conn = crate::session().map_err(|e| e.to_string())?;
@@ -160,13 +150,11 @@ pub async fn unlock_keyring(session: &str) -> Result<Option<bool>, String> {
     crate::within(limit, call).await.map_err(|e| e.to_string())
 }
 
-/// The first unique name in agent name `name`'s queue, its owner first, that runs outside a
-/// sandbox, as [`crate::polkit::host_owner`] finds it.
+/// The first peer in `name`'s queue, its owner first, that runs outside a sandbox.
 pub async fn host_owner(conn: &zbus::Connection, name: &str) -> zbus::Result<Option<String>> {
     host_owner_judged(conn, name, &crate::peer::HostOnly::default()).await
 }
 
-/// [`host_owner`], its peers judged by `judge`.
 pub async fn host_owner_judged(
     conn: &zbus::Connection,
     name: &str,

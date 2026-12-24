@@ -1,6 +1,5 @@
-//! The seat's text-input-v3, which an input method (fcitx5, ibus) types
-//! through. The compositor enters it with the keyboard, input method or not, and sends the
-//! text it composes through it.
+//! The seat's text-input-v3, which an input method (fcitx5, ibus) types through. The compositor
+//! enters it with the keyboard even without an input method.
 
 use reprisekit::imeclient::{ImeClient, Request};
 use reprisekit::textedit::{EditKey, Preedit, TextSpot};
@@ -29,8 +28,7 @@ impl TextInput {
         self.client.preedit.as_ref()
     }
 
-    /// [`ImeClient::sync`] for the field a frame of `win` drew. True when that dropped the preedit
-    /// the frame shows, so the window draws again.
+    /// True when it dropped the preedit the frame shows, so the window draws again.
     #[must_use]
     pub fn sync(&mut self, win: WinId, spot: Option<TextSpot>) -> bool {
         if self.entered != Some(win) {

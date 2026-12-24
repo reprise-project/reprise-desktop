@@ -1,6 +1,5 @@
-//! A trash's folders reached by descriptor, no link followed: every listing, erase and purge in
-//! a Recycle Bin goes through [`BinDir`], a drive item's Restore through [`restore_beneath`], and a
-//! drive folder's Restore merge into the folder [`open_beneath`] opens.
+//! A trash's folders reached by descriptor, no link followed: every listing, erase, purge and drive
+//! Restore of a Recycle Bin goes through here.
 
 use crate::flock::Locked;
 use crate::ops::Mount;
@@ -39,7 +38,6 @@ pub enum Arrival {
     Bare(crate::bincap::Id),
 }
 
-/// One of a trash's `files/` and `info/`.
 enum Sub {
     Missing,
     Dir(OwnedFd),
@@ -47,8 +45,7 @@ enum Sub {
     Stray,
 }
 
-/// The folder `name` of the trash open as `root`, through no link; [`Sub::Stray`] also for one of
-/// another owner or on another mount than the trash.
+/// Through no link; [`Sub::Stray`] also for one of another owner or on another mount.
 fn own_sub(root: BorrowedFd, name: &CStr) -> io::Result<Sub> {
     let sub = match open_dir(root, name, false) {
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return Ok(Sub::Missing),
@@ -105,7 +102,6 @@ impl BinDir {
         names(&self.info).unwrap_or_default()
     }
 
-    /// `files/NAME`'s `lstat`.
     pub(crate) fn stat(&self, name: &OsStr) -> Option<libc::stat> {
         let Sub::Dir(fd) = &self.files else {
             return None;
@@ -125,7 +121,6 @@ impl BinDir {
         }
     }
 
-    /// The arrival that the record `info/RECORD` stands for.
     pub(crate) fn record_arrival(&self, record: &OsStr) -> io::Result<Arrival> {
         let Sub::Dir(fd) = &self.info else {
             return Err(io::Error::from_raw_os_error(libc::ENOENT));
@@ -161,9 +156,9 @@ impl BinDir {
         Locked::try_new(root.into(), libc::LOCK_EX)
     }
 
-    /// Takes `files/NAME` out of the bin before its erase, while it is the item `is` knows: into
-    /// `expunged/`, then its record goes. No list, Restore, Undo or Empty looks in that folder, so
-    /// they find the item whole or not at all. Its name there, for [`BinDir::erase_aside`].
+    /// Moves `files/NAME` into `expunged/` while it is the item `is` knows, then drops its record;
+    /// returns its name there. No list, Restore, Undo or Empty looks there, so they find the item
+    /// whole or not at all.
     pub(crate) fn set_aside(
         &self,
         name: &OsStr,
@@ -213,8 +208,7 @@ impl BinDir {
         crate::ops::erase_wholly_at(self.expunged()?.as_fd(), &c_name(aside)?)
     }
 
-    /// Erases everything that is still aside; what stays, with why. For the one that
-    /// [`BinDir::clear_alone`] lets.
+    /// Returns what stays, with why. Only for the holder of [`BinDir::clear_alone`].
     pub(crate) fn erase_left_aside(&self) -> Vec<(OsString, io::Error)> {
         let left = (self.expunged()).map_or_else(
             |_| Vec::new(),
@@ -248,8 +242,7 @@ impl BinDir {
         String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
-    /// Unlink a `files`, `info` or `expunged` that is a link or a file, and the `directorysizes`
-    /// cache. A stray folder of another user's stays.
+    /// Unlinks a link or file in a folder's place, and `directorysizes`. A stray folder stays.
     pub(crate) fn clear_strays(&self) -> io::Result<()> {
         let expunged = own_sub(self.root.as_fd(), EXPUNGED).unwrap_or(Sub::Missing);
         let subs = [
@@ -273,16 +266,14 @@ impl BinDir {
         }
     }
 
-    /// The `directorysizes` cache's bytes, a regular file only; `None` when it is missing, a
-    /// link, too big or unreadable.
+    /// A regular file only; `None` when it is missing, a link, too big or unreadable.
     pub(crate) fn read_sizes(&self) -> Option<Vec<u8>> {
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
         let fd = open_at(self.root.as_fd(), c"directorysizes", flags).ok()?;
         crate::ops::read_opened(&std::fs::File::from(fd), SIZES_MAX).ok()
     }
 
-    /// Replace `directorysizes` with `bytes` through a fresh temp file and a rename, which
-    /// replaces a link there and never writes through it.
+    /// Through a temp file and a rename, which replaces a link there and never writes through it.
     pub(crate) fn write_sizes(&self, bytes: &[u8]) -> io::Result<()> {
         let tmp = write_temp(self.root.as_fd(), "directorysizes", bytes)?;
         let written = rename_over(self.root.as_fd(), &tmp, c"directorysizes");
@@ -292,8 +283,7 @@ impl BinDir {
         written
     }
 
-    /// [`BinDir::open`], making a missing `files` or `info` (0700) on the opened root; the root
-    /// itself is never made.
+    /// [`BinDir::open`], making a missing `files` or `info` (0700), never the root itself.
     pub(crate) fn open_made(root: &Path) -> io::Result<BinDir> {
         let bin = BinDir::open(root)?;
         let mut made = false;
@@ -308,8 +298,7 @@ impl BinDir {
         }
     }
 
-    /// Make the folder `files/NAME` (with `mode`) listed by `body` as `info/NAME.trashinfo`, the
-    /// record whole before it takes its name. `AlreadyExists` when either name is taken.
+    /// The record is whole before it takes its name. `AlreadyExists` when either name is taken.
     pub(crate) fn make_entry(&self, name: &OsStr, body: &str, mode: u32) -> io::Result<()> {
         let (Sub::Dir(files), Sub::Dir(info)) = (&self.files, &self.info) else {
             return Err(io::ErrorKind::NotFound.into());
@@ -333,8 +322,7 @@ impl BinDir {
         }
     }
 
-    /// Make the folder `files/NAME` (with `mode`) for a record that lost it; `AlreadyExists` when
-    /// the name is taken.
+    /// For a record that lost its folder. `AlreadyExists` when the name is taken.
     pub(crate) fn make_folder(&self, name: &OsStr, mode: u32) -> io::Result<()> {
         match make_dir(self.files_fd()?, &c_name(name)?, mode)? {
             true => Ok(()),
@@ -348,10 +336,10 @@ impl BinDir {
         self.unlink_info(&crate::trash::info_name(name))
     }
 
-    /// Move `name` from the open folder `dir` into `files/` under the first of `stems` free there,
-    /// its record `body` claimed first with `O_EXCL` as [`crate::trash::trash_in`] claims one; the
-    /// stem it took. An item other than `id` (device and inode), which took the name since the
-    /// caller looked, stays or goes back under its name and fails as [`changed`].
+    /// Moves `name` from the open folder `dir` into `files/` under the first of `stems` free there,
+    /// its record `body` claimed first with `O_EXCL`; returns that stem. An item other than `id`,
+    /// which took the name since the caller looked, stays or goes back under it and fails as
+    /// [`changed`].
     pub(crate) fn take(
         &self,
         (dir, name): (BorrowedFd, &CStr),
@@ -489,8 +477,7 @@ pub(crate) fn restore_into(
     unreachable!("numbered never ends")
 }
 
-/// The folder held as `at`, opened as `dir`: `dir` while that is still the folder, else the
-/// kernel's name for it, as it moved since, when that names the folder.
+/// `dir` while that is still the folder, else the kernel's name for it, as it moved since.
 pub(crate) fn held_name(at: BorrowedFd, dir: &Path) -> PathBuf {
     let held = stat_fd(at).ok().map(|s| (s.st_dev, s.st_ino));
     let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
@@ -508,15 +495,13 @@ pub(crate) fn kernel_name(at: BorrowedFd) -> Option<PathBuf> {
     (here.is_absolute() && id == Some(held)).then_some(here)
 }
 
-/// The folder `path` under the drive's `top`, opened from `top` one step at a time through no
-/// link, file or other file system; `InvalidData` when `path` is outside `top`.
+/// One step at a time, through no link, file or other file system; `InvalidData` outside `top`.
 pub(crate) fn open_beneath(top: &Path, path: &Path) -> io::Result<OwnedFd> {
     let rel = beneath(top, path).ok_or_else(outside)?;
     open_steps(&c_path(top)?, &rel, None)
 }
 
-/// Open `rel` under `top` one step at a time, refusing a link, a file or another file system on
-/// the way. With `made`, a missing folder is made and noted there with its parent.
+/// With `made`, a missing folder is made and noted there with its parent.
 fn open_steps(
     top: &CStr,
     rel: &Path,
@@ -618,8 +603,7 @@ pub(crate) fn other_drive() -> io::Error {
     )
 }
 
-/// `path` relative to `top` when it lies under it, named by plain steps only (no `.`, `..` or
-/// root).
+/// Plain steps only: None with a `.`, `..` or root in it.
 pub(crate) fn beneath(top: &Path, path: &Path) -> Option<PathBuf> {
     let rel = path.strip_prefix(top).ok()?;
     rel.components()
@@ -680,8 +664,7 @@ fn fchmod(fd: BorrowedFd, mode: u32) -> io::Result<()> {
     }
 }
 
-/// Make folder `name` in `dir` with exactly `mode`, past the umask and never wider than 0700 before;
-/// false when the name is taken.
+/// Exactly `mode`, past the umask and never wider than 0700 before. False when the name is taken.
 fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
     // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
     if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {

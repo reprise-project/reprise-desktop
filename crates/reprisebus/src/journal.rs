@@ -1,23 +1,20 @@
-//! The `log` logger for the compositor and every program: on a journal stream each line carries
-//! its `<N>` syslog priority, elsewhere env_logger's plain format.
+//! The `log` logger of the compositor and every program: on a journal stream each line carries its
+//! `<N>` syslog priority.
 
 use std::io::Write as _;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 
 pub use env_logger::Builder;
 
-/// The default filter of Reprise's programs: their own crates (every target starting with
-/// `reprise`) at info, dependencies at warn.
+/// Reprise's own crates at info, dependencies at warn.
 pub const PROGRAM_FILTER: &str = "warn,reprise=info";
 
-/// Starts the logger with `default_filter` unless `RUST_LOG` is set; prefixed when stderr is the
-/// stream `JOURNAL_STREAM` names.
+/// `RUST_LOG` overrides `default_filter`.
 pub fn init_logger(default_filter: &str) {
     builder(default_filter, on_stream()).init();
 }
 
-/// [`init_logger`] writing to `out` instead of stderr; prefixed when `out` is the stream
-/// `JOURNAL_STREAM` names.
+/// [`init_logger`] writing to `out` instead of stderr.
 pub fn init_logger_to(default_filter: &str, out: std::fs::File) {
     let prefixed = names(std::env::var("JOURNAL_STREAM").ok().as_deref(), out.as_fd());
     builder(default_filter, prefixed)
@@ -25,7 +22,7 @@ pub fn init_logger_to(default_filter: &str, out: std::fs::File) {
         .init();
 }
 
-/// The logger [`init_logger`] starts, with the prefixes chosen by the caller.
+/// For [`init_logger`], with the prefixes chosen by the caller.
 pub fn builder(default_filter: &str, prefixed: bool) -> Builder {
     let mut b =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default_filter));
@@ -37,8 +34,7 @@ pub fn builder(default_filter: &str, prefixed: bool) -> Builder {
     b
 }
 
-/// Logs every panic with a backtrace at error level, then runs the hook that was set before. Runs
-/// once the logger is up.
+/// Logs every panic with a backtrace, then runs the hook set before. Call once the logger is up.
 pub fn log_panics() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -60,7 +56,7 @@ fn names(journal_stream: Option<&str>, fd: BorrowedFd) -> bool {
     journal_stream.is_some_and(|v| Some(v) == stream_id(fd).as_deref())
 }
 
-/// `<dev>:<ino>` of `fd`, the form `JOURNAL_STREAM` names a stream in.
+/// `<dev>:<ino>`, as `JOURNAL_STREAM` names a stream.
 pub fn stream_id(fd: BorrowedFd) -> Option<String> {
     // SAFETY: stat is plain data, valid zeroed.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -69,7 +65,7 @@ pub fn stream_id(fd: BorrowedFd) -> Option<String> {
     ok.then(|| format!("{}:{}", st.st_dev, st.st_ino))
 }
 
-/// One log record as journal stream lines: each line prefixed with its syslog priority.
+/// Prefixes each line with the record's syslog priority.
 pub fn format(level: log::Level, target: &str, msg: &str) -> String {
     let p = priority(level);
     let mut out = String::new();

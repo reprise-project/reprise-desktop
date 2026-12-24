@@ -1,12 +1,13 @@
-//! The shared thumbnail cache of the freedesktop Thumbnail Managing Standard, so thumbnails other file managers made serve Reprise too. This side names, checks, writes and trims entries; decoding the picture and the entry's pixels is the caller's.
+//! The shared thumbnail cache of the freedesktop Thumbnail Managing Standard: names, checks, writes
+//! and trims entries. The caller decodes the picture and the entry's pixels.
 //!
-//! One PNG per picture per size under `$XDG_CACHE_HOME/thumbnails` (or `~/.cache/thumbnails`): `normal/`, `large/`, `x-large/` and `xx-large/` hold thumbnails fitted inside 128, 256, 512 and 1024 px squares, named by the MD5 of the picture's `file://` URI. An entry is trusted only when its `Thumb::URI` and `Thumb::MTime` text (and `Thumb::Size` when present) match the picture as it stands.
+//! An entry is trusted only when its `Thumb::URI` and `Thumb::MTime` (and `Thumb::Size` when
+//! present) match the picture as it stands. A picture that could be read but not decoded gets a 1x1
+//! PNG under `fail/<program>-<version>/`; only the program's own failures are read.
 //!
-//! A picture the caller could read but not decode gets a 1x1 PNG with the same keys under `fail/<program>-<version>/`, so the next visit skips it until the file changes. Only the program's own failures are read.
-//!
-//! Pictures inside the cache, and pictures that already fit the size, are not stored. Directories are 0700 and entries 0600; an entry lands by renaming a temp file beside it, so readers never see half of one.
-//!
-//! The size directories and the program's failures are held under a cap: past it, the least recently used entries go (a hit touches its file's mtime), whichever program wrote them. Other programs write there too, so the size is re-measured before a trim and every [`REMEASURE`] between writes.
+//! Past the cap the least recently used entries go, whichever program wrote them; a hit touches its
+//! file's mtime. Other programs write there too, so the size is measured again before a trim and
+//! every [`REMEASURE`] between writes.
 
 mod keep;
 
@@ -35,29 +36,23 @@ pub fn edge_for(px: u32) -> u32 {
         .unwrap_or(SIZES[3].1)
 }
 
-/// Bytes past which a file is not a thumbnail fitted inside an `edge`
-/// square: its raw pixels plus a generous allowance for the text. A
-/// larger file is a miss without being read in.
+/// Raw pixels plus an allowance for the text. A larger file is a miss without being read in.
 fn max_entry(edge: u32) -> u64 {
     u64::from(edge) * u64::from(edge) * 4 + (64 << 10)
 }
 
-/// A trim goes down to this share of the cap, so a full cache is not
-/// trimmed again on every single write.
+/// The share of the cap a trim goes down to, so a full cache is not trimmed on every write.
 const TRIM_TO: (u64, u64) = (9, 10);
 
-/// How long a measured size stands, kept up to date by this process's
-/// own writes, before a write measures the directories again.
+/// How long a measured size stands, this process's own writes counted in.
 const REMEASURE: Duration = Duration::from_secs(30);
 
 pub struct Hit {
-    /// The entry's PNG. Its text has been checked; its pixels have not,
-    /// so decode them with a cap of the size asked for.
+    /// Only its text has been checked: decode the pixels with a cap of the size asked for.
     pub png: Vec<u8>,
-    /// The picture's own size, from `Thumb::Image::Width` and `Height`,
-    /// which the standard leaves optional.
+    /// The picture's own size, which the standard leaves optional.
     pub dims: Option<(u32, u32)>,
-    /// The `Software` key: the program that wrote the entry.
+    /// The program that wrote the entry.
     pub software: Option<String>,
 }
 
@@ -69,15 +64,12 @@ pub struct Rgba<'a> {
 
 pub struct Thumbnails {
     root: PathBuf,
-    /// `<program>-<version>`: the `fail/` subdirectory, the PNG
-    /// `Software` key and the temp file prefix.
+    /// `<program>-<version>`: the `fail/` folder, the `Software` key and the temp file prefix.
     program: String,
     max_bytes: u64,
-    /// What the trimmed directories hold, in bytes, and when that was
-    /// measured: on the first write and every [`REMEASURE`] after.
+    /// Bytes in the trimmed directories, and when they were measured.
     used: Option<(u64, Instant)>,
     seq: u64,
-    /// The UUID of the file system on a device ([`volume_uuid`]).
     volume: fn(u64) -> Option<String>,
 }
 
@@ -121,9 +113,7 @@ impl Thumbnails {
         self.named(&self.fail_dir(), path)
     }
 
-    /// `path`'s thumbnail fitted inside an `edge` square, if one is on
-    /// disk for the file `meta` describes. A hit counts as a use for the
-    /// cap.
+    /// A hit counts as a use for the cap.
     pub fn get(&self, path: &Path, meta: &Metadata, edge: u32) -> Option<Hit> {
         let entry = self.entry(path, edge)?;
         let (png, text) = read_valid(&entry, path, meta, self.volume, max_entry(edge))?;
@@ -137,7 +127,7 @@ impl Thumbnails {
         })
     }
 
-    /// The file of the largest thumbnail (at most 256 px) on disk for `path` as `meta` describes it.
+    /// The entry of the largest thumbnail up to 256 px.
     pub fn file_of(&self, path: &Path, meta: &Metadata) -> Option<PathBuf> {
         [256, 128].into_iter().find_map(|edge| {
             let entry = self.entry(path, edge)?;
@@ -145,17 +135,14 @@ impl Thumbnails {
         })
     }
 
-    /// Whether this program failed to thumbnail `path` as `meta`
-    /// describes it. A hit counts as a use for the cap.
+    /// Only this program's own failures. A hit counts as a use for the cap.
     pub fn failed(&self, path: &Path, meta: &Metadata) -> bool {
         self.fail_entry(path)
             .and_then(|e| read_valid(&e, path, meta, self.volume, max_entry(1)))
             .is_some()
     }
 
-    /// Keep `thumb`, fitted inside an `edge` square, as the thumbnail of
-    /// the `dims` picture at `path` that `meta` describes. A failure is
-    /// logged, not fatal: the next visit decodes again.
+    /// Keeps nothing for a picture of `dims` that fits the square itself. A failure is only logged.
     pub fn put(&mut self, path: &Path, meta: &Metadata, edge: u32, thumb: Rgba, dims: (u32, u32)) {
         if dims.0 <= edge && dims.1 <= edge {
             return;
@@ -170,9 +157,8 @@ impl Thumbnails {
         self.store(&entry, path, meta, thumb, &text, max_entry(edge));
     }
 
-    /// Keep `thumb`, fitted inside an `edge` square, as the thumbnail an external thumbnailer
-    /// made of the file at `path` that `meta` describes; `dims` is the picture size it reported.
-    /// Kept whatever its size, since the file is not a picture that could stand in for it.
+    /// For a thumbnail made by an external thumbnailer; `dims` is the picture size it reported.
+    /// Kept whatever its size, since the file is no picture that could stand in for it.
     pub fn put_made(
         &mut self,
         path: &Path,
@@ -251,12 +237,10 @@ impl Thumbnails {
         }
     }
 
-    /// A temp file beside `entry`, renamed over it. No sync: a torn entry
-    /// after a crash fails its PNG checks.
+    /// Renames a temp file over `entry`. No sync: a torn entry after a crash fails its PNG checks.
     fn write(&mut self, entry: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let dir = entry.parent().unwrap_or(&self.root);
-        // The standard wants every directory from the root down at 0700;
-        // one that already exists is left as it is.
+        // The standard wants 0700 on each directory this makes.
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -281,9 +265,8 @@ impl Thumbnails {
         written
     }
 
-    /// The PNGs of the size directories and this program's failures:
-    /// (mtime, bytes, path). Another program's temp files are left out,
-    /// so a trim never pulls one from under its rename.
+    /// Mtime, bytes and path of each PNG. Another program's temp files are left out, so a trim
+    /// never pulls one from under its rename.
     fn scan(&self) -> Vec<(SystemTime, u64, PathBuf)> {
         SIZES
             .iter()
@@ -310,9 +293,8 @@ impl Thumbnails {
         self.scan().iter().map(|(_, len, _)| len).sum()
     }
 
-    /// Remove the least recently used entries until the cache is back
-    /// under [`TRIM_TO`] of the cap. Measured afresh, since another
-    /// program may have written or trimmed since.
+    /// Least recently used first, down to [`TRIM_TO`]. Measures afresh, since another program may
+    /// have written since.
     fn trim(&mut self) {
         let mut files = self.scan();
         files.sort();
@@ -330,9 +312,8 @@ impl Thumbnails {
     }
 }
 
-/// Removes the entries of the picture `path` from the user's cache, every program's and their
-/// failures too. For a picture changed in its file: the date it now has may be one an entry of
-/// other pixels was stored under.
+/// Removes every program's entries and failures for `path`. For a picture changed in its file: an
+/// entry of other pixels may have been stored under the date it now has.
 pub fn forget(path: &Path) {
     if let Some(root) = Thumbnails::default_dir() {
         forget_in(&root, path);
@@ -353,16 +334,14 @@ fn forget_in(root: &Path, path: &Path) {
     }
 }
 
-/// What [`clear_written_by`] removed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cleared {
     pub files: usize,
     pub bytes: u64,
 }
 
-/// Remove the size directories' entries whose `Software` key starts with `program`, and the
-/// failures under `fail/<program>*`, leaving every other program's. Only each file's first
-/// [`HEAD`] bytes are read, since [`Thumbnails`] writes its text ahead of the pixels.
+/// Removes the entries whose `Software` key starts with `program`, and its failures. Reads only the
+/// first [`HEAD`] bytes of each, as [`encode`] writes the text ahead of the pixels.
 pub fn clear_written_by(root: &Path, program: &str) -> Cleared {
     let ours = |entry: &Path| {
         let mut head = Vec::new();
@@ -403,7 +382,7 @@ pub fn clear_written_by(root: &Path, program: &str) -> Cleared {
     gone
 }
 
-/// The picture size a PNG's `Thumb::Image::Width` and `Height` give, as a thumbnailer may write.
+/// The picture's size, not the PNG's, where a thumbnailer wrote it.
 pub fn image_dims(png: &[u8]) -> Option<(u32, u32)> {
     let text = text_chunks(png)?;
     let num = |k: &str| {
@@ -414,13 +393,9 @@ pub fn image_dims(png: &[u8]) -> Option<(u32, u32)> {
     num("Thumb::Image::Width").zip(num("Thumb::Image::Height"))
 }
 
-/// How much of an entry [`clear_written_by`] reads for its `Software` key.
 const HEAD: u64 = 16 << 10;
 
-/// `path` as the standard names it: `file://` and the absolute path,
-/// every byte outside `A-Z a-z 0-9 ! $ & ' ( ) * + , - . / : = @ _ ~`
-/// percent-encoded in upper-case hex. That is the set GLib leaves
-/// unescaped in a file URI, so the MD5 matches the one GLib-based file
+/// Escapes the bytes GLib escapes in a file URI, so the MD5 matches the one GLib-based file
 /// managers compute.
 pub fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
@@ -434,8 +409,8 @@ pub fn file_uri(path: &Path) -> String {
     uri
 }
 
-/// The PNG at `entry` and its text, if it is within `cap` and vouches for `path`, `meta` and
-/// `volume`. A hit's mtime is touched, since the trim judges use by it.
+/// None unless the entry is within `cap` and vouches for the file. Touches the mtime of a hit,
+/// since the trim judges use by it.
 fn read_valid(
     entry: &Path,
     path: &Path,
@@ -466,15 +441,14 @@ fn read_valid(
 
 type Text = Vec<(String, String)>;
 
-/// The text key naming the file system an entry's file was on, so another stick mounted at the
-/// same path never shows this one's pictures.
+/// Names the file system the picture was on, so another stick mounted at the same path never shows
+/// this one's pictures.
 const VOLUME_KEY: &str = "X-Reprise-Volume";
 
 /// How long [`volume_uuid`] trusts its list of devices.
 const VOLUMES_FOR: Duration = Duration::from_secs(2);
 
-/// The UUID of the block file system on device `dev` (a file's `st_dev`), from
-/// `/dev/disk/by-uuid`; None for one with no block device (btrfs subvolumes, tmpfs, FUSE).
+/// `dev` is a file's `st_dev`. None without a block device (btrfs subvolumes, tmpfs, FUSE).
 fn volume_uuid(dev: u64) -> Option<String> {
     use std::os::unix::fs::FileTypeExt;
     type Volumes = Option<(Instant, Vec<(u64, String)>)>;
@@ -505,9 +479,7 @@ fn key_of<'a>(text: &'a [(String, String)], k: &str) -> Option<&'a str> {
     text.iter().find(|(key, _)| key == k).map(|(_, v)| v.trim())
 }
 
-/// Whether `text` names the picture at `uri` as `meta` describes it:
-/// `Thumb::URI` and `Thumb::MTime` must match, and `Thumb::Size` too
-/// when present.
+/// Whether the entry belongs to the picture at `uri` as `meta` describes it.
 fn vouches(text: &[(String, String)], uri: &str, meta: &Metadata) -> bool {
     let check = || -> Option<bool> {
         if key_of(text, "Thumb::URI")? != uri {
@@ -527,8 +499,7 @@ fn vouches(text: &[(String, String)], uri: &str, meta: &Metadata) -> bool {
 }
 
 fn text_chunks(bytes: &[u8]) -> Option<Text> {
-    /// More than any URI a thumbnail names, so a compressed chunk cannot
-    /// inflate without bound.
+    /// Past any URI's length, so a compressed chunk cannot inflate without bound.
     const LIMIT: usize = 64 << 10;
     let reader = png::Decoder::new(std::io::Cursor::new(bytes))
         .read_info()
@@ -558,8 +529,7 @@ fn text_chunks(bytes: &[u8]) -> Option<Text> {
     Some(out)
 }
 
-/// `thumb` as an 8-bit RGBA PNG, as the standard asks, carrying `text`
-/// as `tEXt` chunks ahead of the pixels.
+/// 8-bit RGBA, as the standard asks, with the text ahead of the pixels.
 pub fn encode(thumb: &Rgba, text: &[(&str, String)]) -> Result<Vec<u8>, png::EncodingError> {
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, thumb.width, thumb.height);
@@ -579,7 +549,7 @@ mod tests {
     use super::*;
 
     const EDGE: u32 = 128;
-    /// A picture's own size, larger than [`EDGE`] so its thumbnail is kept.
+    /// Larger than [`EDGE`], so the thumbnail is kept.
     const DIMS: (u32, u32) = (800, 600);
     const PROGRAM: &str = "reprise-test-1.0";
 
@@ -706,8 +676,6 @@ mod tests {
         assert_eq!(edge_for(4000), 1024);
     }
 
-    /// Written as a private PNG carrying the standard's keys, read back
-    /// byte for byte.
     #[test]
     fn a_thumbnail_comes_back_as_it_went_in() {
         let (_dir, src, mut cache) = setup(1 << 20);
@@ -760,12 +728,10 @@ mod tests {
         let resized = std::fs::metadata(&src).unwrap();
         assert_eq!(resized.mtime(), meta.mtime());
         assert!(cache.get(&src, &resized, EDGE).is_none());
-        // Nor does a thumbnail of another size answer.
         assert!(cache.get(&src, &meta, 256).is_none());
     }
 
-    /// Another program's thumbnail serves when its keys vouch for the
-    /// file; `Thumb::Size` and the image size are optional.
+    /// `Thumb::Size` and the image size are optional.
     #[test]
     fn a_thumbnail_another_program_wrote_is_read() {
         let (dir, src, cache) = setup(1 << 20);
@@ -865,8 +831,6 @@ mod tests {
         assert_eq!(held(&b), ([true; 4], true, true));
     }
 
-    /// A failure answers until the picture changes, and only for the
-    /// program that filed it.
     #[test]
     fn a_failure_is_remembered_until_the_picture_changes() {
         let (_dir, src, mut cache) = setup(1 << 20);
@@ -879,7 +843,6 @@ mod tests {
         assert_eq!(k["Thumb::URI"], file_uri(&src));
         assert_eq!(k["Thumb::MTime"], meta.mtime().to_string());
         assert_eq!(std::fs::metadata(&entry).unwrap().mode() & 0o777, 0o600);
-        // No thumbnail stands in for it.
         assert!(cache.get(&src, &meta, EDGE).is_none());
 
         let other = Thumbnails::at(cache.root.clone(), "someone-else-2.0", 1 << 20);
@@ -890,8 +853,6 @@ mod tests {
         assert!(!cache.failed(&src, &fixed));
     }
 
-    /// Pictures inside the cache and pictures no larger than their
-    /// thumbnail are never written.
     #[test]
     fn the_cache_and_small_pictures_are_left_out() {
         let (_dir, src, mut cache) = setup(1 << 20);
@@ -912,8 +873,7 @@ mod tests {
     #[test]
     fn past_the_cap_the_least_recently_used_go() {
         let (dir, src, mut cache) = setup(1 << 20);
-        // Every entry is the same PNG bar its name keys, so one entry's
-        // size stands for all: room for three and a half.
+        // Every entry has one size: room for three and a half.
         let meta = std::fs::metadata(&src).unwrap();
         put(&mut cache, &src, &meta);
         let one = cache.measure();
@@ -927,7 +887,6 @@ mod tests {
             std::fs::write(&p, b"x").unwrap();
             let m = std::fs::metadata(&p).unwrap();
             put(&mut cache, &p, &m);
-            // Written oldest first, a second apart.
             let f = std::fs::File::options()
                 .write(true)
                 .open(cache.entry(&p, EDGE).unwrap())

@@ -24,20 +24,17 @@ pub const CPU: Duration = Duration::from_secs(SERVE_CPU / 2);
 
 const _: () = assert!(CPU.as_secs() + DEADLINE.as_secs() < SERVE_CPU);
 
-/// Draws SVG icons in a reprise-decode of its own, started on the first icon. Icons are drawn
-/// one at a time.
+/// Draws SVG icons one at a time in a reprise-decode of its own, started on the first icon.
 pub struct SvgClient {
     helper: Resident,
     deadline: Duration,
 }
 
 impl SvgClient {
-    /// A client of the reprise-decode at `program`, with [`DEADLINE`] and [`IDLE`].
     pub fn new(program: PathBuf) -> SvgClient {
         SvgClient::with_times(program, DEADLINE, IDLE)
     }
 
-    /// [`SvgClient::new`] with its own request deadline and idle time.
     pub fn with_times(program: PathBuf, deadline: Duration, idle: Duration) -> SvgClient {
         let start = move || {
             let mut c = helper::command(&program);
@@ -50,10 +47,9 @@ impl SvgClient {
         }
     }
 
-    /// `file` drawn at each of `sizes`, in order, its embedded pictures drawn when `images`. A
-    /// size outside 1..=[`SIDE_MAX`] is refused and a file longer than [`FILE_MAX`] too large,
-    /// neither asked of reprise-decode. Err when reprise-decode could not be started or did not
-    /// answer; the next icon starts another.
+    /// `file` drawn at each of `sizes`, in order, its embedded pictures drawn when `images`. A size
+    /// or file past the limits is answered without asking reprise-decode. Err when it could not be
+    /// started or did not answer; the next icon starts another.
     pub fn draw(&self, file: &[u8], sizes: &[u32], images: bool) -> Result<Vec<Drawn>, NoPicture> {
         self.drawn(file, sizes, images).map_err(lost)
     }
@@ -79,7 +75,6 @@ impl SvgClient {
         Ok(drawn.collect())
     }
 
-    /// The running reprise-decode's pid, None when none runs.
     pub fn pid(&self) -> Option<u32> {
         self.helper.pid()
     }
@@ -90,9 +85,8 @@ impl SvgClient {
 /// `None` when none ever will.
 pub type IconDrawn = Result<Vec<Result<Vec<u32>, String>>, Option<Duration>>;
 
-/// An SVG icon decoder for a program to hand its icon loader: `file` drawn at each of `sizes` by
-/// an [`SvgClient`] of the reprise-decode beside the program or in /usr/bin. Without a
-/// reprise-decode every icon is refused.
+/// An SVG icon decoder for a program's icon loader, on the reprise-decode beside the program or in
+/// /usr/bin. Without one every icon is refused.
 pub fn icon_decoder() -> impl Fn(&[u8], &[u32], bool) -> IconDrawn + Send + Sync {
     let client = helper::find(PROGRAM).map(SvgClient::new);
     let warned = Once::new();
@@ -114,7 +108,6 @@ pub fn icon_decoder() -> impl Fn(&[u8], &[u32], bool) -> IconDrawn + Send + Sync
     }
 }
 
-/// A [`Drawn`] reply's pixels, or why it has none.
 fn pixels(drawn: Drawn) -> Result<Vec<u32>, String> {
     match drawn {
         Drawn::Picture { pixels, .. } => Ok(pixels),

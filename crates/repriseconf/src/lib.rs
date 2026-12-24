@@ -46,8 +46,7 @@ macro_rules! lens {
     };
 }
 
-/// The config file: the compositor's (`reprise --config` included), else the user's own
-/// ([`reprisefs::configfile::path`]).
+/// The config file ([`reprisefs::configfile::path`]), `reprise --config`'s included.
 pub fn config_path() -> PathBuf {
     reprisefs::configfile::path()
 }
@@ -69,26 +68,23 @@ pub fn backgrounds_path() -> PathBuf {
 /// and output without a picture of its own; absent while no slideshow runs.
 pub const SLIDESHOW_PICTURE: &str = "slideshow_picture";
 
-/// [`SLIDESHOW_PICTURE`] as the state file at `path` holds it.
 pub fn slideshow_picture(path: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(path).ok()?;
     let table: toml::Table = toml::from_str(&text).ok()?;
     Some(PathBuf::from(table.get(SLIDESHOW_PICTURE)?.as_str()?))
 }
 
-/// The config file read as the compositor reads it ([`config::lenient_over`]): a key that fails
-/// keeps its value from this thread's last read, or its default on the first, and a file that
-/// can't be read or isn't TOML keeps the last read whole; an absent file reads as all defaults.
-/// Read again on this thread only once the file's size, time or inode changes. The file is looked
-/// at on a worker for [`reprisexdg::worker::WAIT`]: past it (a home whose network mount stopped
-/// answering) the last read stands, all defaults before any.
+/// The config as the compositor reads it ([`config::lenient_over`]): a key that fails keeps its
+/// value from this thread's last read, or its default; an unreadable file keeps the last read
+/// whole, an absent one reads as all defaults. Read again only once the file's size, time or inode
+/// changes. A worker looks at the file for [`reprisexdg::worker::WAIT`]; past it (a home on a dead
+/// network mount) the last read stands.
 pub fn current() -> std::rc::Rc<config::Config> {
     static CHECKS: std::sync::LazyLock<reprisexdg::worker::Worker> =
         std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("config"));
     current_at(config_path(), &CHECKS, reprisexdg::worker::WAIT)
 }
 
-/// [`current`]'s last read on a thread.
 struct Last {
     path: PathBuf,
     stamp: Option<FileStamp>,
@@ -169,7 +165,6 @@ fn parsed(
     }
 }
 
-/// What [`current`] compares to learn the file changed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FileStamp {
     dev: u64,
@@ -191,18 +186,13 @@ impl FileStamp {
     }
 }
 
-/// `[drives] on_insert`'s default.
 pub const DRIVES_ON_INSERT: &str = "ask";
 
-/// `[thumbnail_cache]`: whether pictures' thumbnails are kept in `$XDG_CACHE_HOME/thumbnails`,
-/// shared with other file managers, and how much room they may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThumbnailCache {
     pub enabled: bool,
     /// The cap in MiB; past it the least recently used thumbnails go, whichever program wrote them.
     pub max_mb: u32,
-    /// `external_thumbnailers`: files Reprise cannot decode (PDFs, videos, fonts) get thumbnails
-    /// from the installed freedesktop thumbnailers.
     pub external_thumbnailers: bool,
 }
 
@@ -221,20 +211,15 @@ impl ThumbnailCache {
     }
 }
 
-/// `[storage] low_space_percent`: reprise-drives warns when the disk of `$HOME` or `/` has less
-/// free than this share of its size; 0 turns the warning off.
 pub const LOW_SPACE_PERCENT: u8 = 5;
 pub const LOW_SPACE_MAX: u8 = 50;
 
-/// `[bluetooth] battery_warning`: reprise-bluetooth warns once when a connected device's battery
-/// drops to this percent, again after it charges [`BT_BATTERY_REARM`] points past it; 0 turns the
-/// warning off.
+/// In percent, 0 for off; warns again once charged [`BT_BATTERY_REARM`] points past it.
 pub const BT_BATTERY_WARNING: u8 = 15;
 pub const BT_BATTERY_MAX: u8 = 50;
 pub const BT_BATTERY_REARM: u8 = 5;
 
-/// Write `[bluetooth] battery_warning = percent` into the config file, the default as no key (and
-/// no table once it is empty).
+/// Saves `[bluetooth] battery_warning`, the default as no key.
 pub fn save_bt_battery_warning(percent: u8) -> Result<(), String> {
     save_key(
         "bluetooth",
@@ -243,8 +228,7 @@ pub fn save_bt_battery_warning(percent: u8) -> Result<(), String> {
     )
 }
 
-/// Write `[bluetooth] receive_files = on` into the config file, off as no key (and no table once
-/// it is empty).
+/// Saves `[bluetooth] receive_files`, off as no key.
 pub fn save_bt_receive_files(on: bool) -> Result<(), String> {
     save_key("bluetooth", "receive_files", on.then(|| Value::from(true)))
 }
@@ -289,8 +273,7 @@ fn with_key(
     Ok(doc.to_string())
 }
 
-/// Write `[time_zone] automatic = on` into the config file, off as no key (and no table once it
-/// is empty).
+/// Saves `[time_zone] automatic`, off as no key.
 pub fn save_auto_time_zone(on: bool) -> Result<(), String> {
     match edit(&config_path(), |text| with_auto_time_zone(text, on)) {
         Ok(r) => r.map(|_| ()),
@@ -312,7 +295,6 @@ fn with_auto_time_zone(text: &str, on: bool) -> Result<String, String> {
 
 pub type ConfigWatch = reprisefs::folderwatch::Watch;
 
-/// A watch on the config file, as [`reprisefs::configfile::watch`] builds it.
 pub fn watch(wake: impl Fn() + Send + Sync + 'static) -> Option<ConfigWatch> {
     reprisefs::configfile::watch(&config_path(), wake)
 }
@@ -325,14 +307,11 @@ pub fn hz_string(refresh_mhz: i32) -> String {
     hz.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// Write `text` to `path` with `reprisefs::ops::write_atomic`; the compositor's watch sees the
-/// rename as `MOVED_TO`/`CLOSE_WRITE`.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     reprisefs::ops::write_atomic(path, text.as_bytes())
 }
 
-/// `reprisefs::ops::locked_edit` of `path`: read, edited and written atomically under a lock
-/// beside it.
+/// Reads, edits and writes `path` atomically under a lock beside it.
 pub fn edit<E>(
     path: &Path,
     edit: impl FnOnce(&str) -> Result<String, E>,
@@ -867,7 +846,6 @@ external_thumbnailers = false
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A fresh directory for test `tag`.
     fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("repriseconf-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

@@ -16,16 +16,12 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Copy a folder and everything under it to `dest`, which must not exist yet
-/// (`AlreadyExists`, left untouched). A symlink is copied as a symlink, as
-/// `cp -a` does: following one would lose the shortcut and let a link pointing
-/// back up the tree recurse. Entries are listed before `dest` exists, so a `dest`
-/// inside `src` is never walked. Both trees are walked through folders held open, so a folder
-/// renamed or replaced by a link while the copy runs neither feeds it nor receives entries. The
-/// tree is built under a hidden part name beside `dest` and renamed to it once whole
-/// ([`super::land_part`]): a copy that fails part way removes only the part. Entries that are
-/// neither files, folders nor links (a FIFO, a socket) are skipped: `fs::copy` would block opening
-/// them. Under a put that asks, an entry that fails is put to the host, which may skip it
+/// Copies a folder to `dest`, which must not exist yet. A symlink is copied as one: following it
+/// could recurse into a folder above. Entries are listed before `dest` exists, so a `dest` inside
+/// `src` is never walked, and both trees are walked through folders held open, so one swapped for a
+/// link meanwhile neither feeds the copy nor receives entries. The tree is built under a hidden
+/// part name and renamed once whole ([`super::land_part`]). FIFOs, sockets and devices are skipped.
+/// Under a put that asks, an entry that fails is put to the host
 /// ([`crate::progress::entry_failed`]).
 pub fn copy_dir_all(src: &Path, dest: &Path) -> io::Result<()> {
     copy_dir_until(src, Top::Follow, dest, &AtomicBool::new(false)).map(drop)
@@ -66,7 +62,6 @@ pub(crate) fn same_entry(file: &File, id: FileId) -> io::Result<()> {
     Err(entry_changed())
 }
 
-/// The error for an entry that is no longer what a walk found.
 fn entry_changed() -> io::Error {
     of_entry(io::ErrorKind::Other, tr!("copy-entry-changed"))
 }
@@ -156,9 +151,8 @@ impl Made {
         Ok(())
     }
 
-    /// Removes what the skipped entries of this folder, open as `dir`, left unfinished, up to the
-    /// first that stays: a removal after the folder took its source's mode and date fails or moves
-    /// the date.
+    /// As [`Made::settle`] for this folder alone, up to the first that stays: a removal after the
+    /// folder took its source's mode and date fails or moves the date.
     fn clear_cut(&mut self, dir: BorrowedFd, stop: &AtomicBool) {
         let removed = (self.cut.iter())
             .take_while(|(_, _, cut)| {
@@ -175,7 +169,6 @@ impl Made {
             || (self.entries.values()).any(|e| matches!(e, Entry::Folder(m) if m.has_cut()))
     }
 
-    /// The entries the copy skipped or left, by their path under this folder.
     pub(crate) fn into_left(self) -> LeftOut {
         fn walk(made: Made, under: &Path, out: &mut LeftOut) {
             let mut folders: Vec<_> = (made.entries.into_iter())
@@ -197,7 +190,6 @@ impl Made {
         out
     }
 
-    /// The source folder as the copy listed it.
     pub(crate) fn id(&self) -> &Ident {
         &self.id
     }
@@ -223,9 +215,8 @@ impl Entry {
     }
 }
 
-/// A source entry as a copy read it, with `size` the bytes the copy wrote. A move removes the
-/// original only while it still [`Ident::matches`] this, so an entry resaved or appended to since
-/// stays. No ctime: unlinking one hard link moves the ctime of the others.
+/// A source entry as a copy read it, with `size` the bytes written. A move removes only an original
+/// that still [`Ident::matches`]. No ctime: unlinking one hard link moves the ctime of the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Ident {
     dev: u64,
@@ -261,18 +252,16 @@ impl Ident {
         (self.dev, self.ino)
     }
 
-    /// Whether `now` is still the entry the copy read: the same inode and kind, and for anything
-    /// but a folder (whose size and mtime its own entries move) the same size and mtime.
+    /// A folder's size and mtime are not compared: its own entries move them.
     pub(crate) fn matches(&self, now: &Ident) -> bool {
         let same = (self.dev, self.ino, self.kind) == (now.dev, now.ino, now.kind);
         same && (self.kind == libc::S_IFDIR || (self.size, self.mtime) == (now.size, now.mtime))
     }
 }
 
-/// [`copy_dir_until`] built straight at `to`, which a failure removes whole. Returns what it
-/// made, which is all of `src` unless the host skipped entries. Each folder is made private and
-/// takes its source's mode ([`super::fileio::copy_meta`]) once its own entries have landed. Fails when the folder opened at `to`
-/// cannot be the one made there ([`own_made`]), or `to` no longer names it once they have.
+/// [`copy_dir_until`] built straight at `to`, which a failure removes whole. Each folder is private
+/// until its entries have landed and it takes its source's mode. Fails when the folder opened at
+/// `to` cannot be the one made there ([`own_made`]), or `to` no longer names it.
 pub(crate) fn build_dir(
     src: &Path,
     top: Top,
@@ -335,13 +324,11 @@ pub(crate) fn still_at(dir: BorrowedFd, name: &CStr, id: FileId) -> io::Result<(
     }
 }
 
-/// Opens `path` for a copy to read, beneath the document portal's root following no link when it
-/// is below it ([`crate::dropdata::open_unlinked_below`]).
+/// Follows no link below the document portal's root ([`crate::dropdata::open_unlinked_below`]).
 pub(crate) fn open_source(path: &Path, flags: libc::c_int) -> io::Result<std::os::fd::OwnedFd> {
     crate::dropdata::open_unlinked_below(&crate::dropdata::document_root(), path, flags)
 }
 
-/// The names in the folder open as `dir`, sorted.
 fn listing(dir: BorrowedFd) -> io::Result<Vec<CString>> {
     let mut names: Vec<_> = (super::erase::entries_at(dir)?)
         .into_iter()
@@ -351,18 +338,17 @@ fn listing(dir: BorrowedFd) -> io::Result<Vec<CString>> {
     Ok(names)
 }
 
-/// A folder a copy holds open, and its path, which names it to the host and in tests. A walk holds
-/// two per level, at most `2 * MAX_DEPTH` (512) descriptors, half the usual soft open-file limit:
-/// reopening by name above a cap would follow a folder swapped for a link.
+/// `path` names it to the host and in tests. A walk holds two per level, at most 512 descriptors,
+/// half the usual soft limit: reopening by name above a cap would follow a folder swapped for a
+/// link.
 #[derive(Clone, Copy)]
 struct Held<'a> {
     dir: &'a File,
     path: &'a Path,
 }
 
-/// Copy `entries` of `from` into `to`, which sits `depth` folders below the top, each one copied
-/// whole entered in `made`. `gadget` is the umask of a copy off a phone or camera
-/// ([`super::fileio::gadget_umask`]).
+/// `to` sits `depth` folders below the top. `gadget` is the umask of a copy off a drive without
+/// modes ([`super::fileio::gadget_umask`]). Each entry copied whole is entered in `made`.
 fn copy_entries(
     from: Held,
     to: Held,
@@ -461,10 +447,9 @@ impl std::fmt::Display for Declined {
 
 impl std::error::Error for Declined {}
 
-/// One entry of [`copy_entries`], `name` in `from.dir` copied to `name` in `to.dir`, and what was
-/// made of it: none for a FIFO, socket or device, which is left as it is. Nothing is followed: a
-/// link is copied as a link, and an entry that is no longer what the `lstat` found fails. A failure
-/// leaves in `cut` what it made and could not remove.
+/// What was made of entry `name`; none for a FIFO, socket or device, which is left. Nothing is
+/// followed: a link is copied as a link, and an entry that is no longer what the `lstat` found
+/// fails. A failure leaves in `cut` what it made and could not remove.
 fn copy_entry(
     from: Held,
     to: Held,
@@ -528,8 +513,7 @@ fn copy_entry(
     }
 }
 
-/// Open `name` in `dir` with `flags` (read-only unless they say `O_PATH`), through no link, failing
-/// unless it is still entry `id` as a walk's `lstat` found it.
+/// Through no link, failing unless it is still entry `id` as a walk's `lstat` found it.
 pub(crate) fn open_entry(
     dir: BorrowedFd,
     name: &CStr,
@@ -548,11 +532,10 @@ pub(crate) fn open_entry(
     Ok(file)
 }
 
-/// `e`, met at `under` inside a folder being copied, named by that path: "sub/locked: Permission
-/// denied". One already named gains `under` in front; the kind stays, the OS error is the `source`.
-/// An error that is its own sentence (a cancel, a tree too deep) is about the whole copy and passes
-/// as it is, as does any at an empty `under` (the folder itself). A silent server's
-/// ([`crate::netshare::met`]) and an [`of_entry`] were met at an entry, so they are named.
+/// `e`, met at `under` inside a folder being copied, named by that path ("sub/locked: Permission
+/// denied"); one already named gains `under` in front. An error about the whole copy (a cancel, a
+/// tree too deep) passes as it is, as does any at an empty `under`. A silent server's
+/// ([`crate::netshare::met`]) and an [`of_entry`] are named.
 pub(crate) fn in_tree(under: &Path, e: io::Error) -> io::Error {
     let kind = e.kind();
     let named = match e.get_ref() {
@@ -603,7 +586,7 @@ struct InTree {
     error: io::Error,
 }
 
-/// The path [`in_tree`] named `e` by and why it was met; None for an error not named.
+/// The path and reason [`in_tree`] gave `e`; None for another error.
 pub(crate) fn met_in_tree(e: &io::Error) -> Option<(&Path, String)> {
     let InTree { under, error } = e.get_ref()?.downcast_ref()?;
     Some((under, reprisekit::ioerr::why(error)))
@@ -627,8 +610,7 @@ type EntryHook = Box<dyn FnMut(&Path)>;
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: run with each path a folder copy is about to make inside its tree, or a merge is
-    /// about to put an entry at.
+    /// Tests: run with each path a folder copy or a merge is about to put an entry at.
     pub(crate) static BEFORE_ENTRY: std::cell::Cell<Option<EntryHook>> =
         const { std::cell::Cell::new(None) };
 }
@@ -648,9 +630,8 @@ fn before_read(from: &Path) {
     }
 }
 
-/// An `AlreadyExists` inside a folder the copy made: two names the drive reads as one (`Makefile`
-/// and `makefile` on FAT or exFAT). Its own kind, so no caller takes it for a taken destination
-/// name and numbers past it.
+/// Two names the drive reads as one (`Makefile` and `makefile` on FAT or exFAT). Its own kind, so
+/// no caller takes it for a taken destination name and numbers past it.
 fn twin_name(e: io::Error) -> io::Error {
     match e.kind() {
         io::ErrorKind::AlreadyExists => {
@@ -660,18 +641,13 @@ fn twin_name(e: io::Error) -> io::Error {
     }
 }
 
-/// `fs::copy`, except that an existing `to` is an `AlreadyExists` error
-/// instead of being overwritten: the name was picked as free a moment
-/// ago and nothing else may have taken it since. Keeps `from`'s mode, less its set-ID bits (a new
-/// file's off a phone or camera), where the
-/// file system keeps modes ([`super::fileio::copy_meta`]), xattrs (the launcher trust marker re-made for the copy) and
-/// times; until then the copy has no group or other bits. A copy that fails after `to` was
-/// created removes it; one whose process dies leaves it, so puts copy into a part
-/// ([`super::land_part`]).
+/// `fs::copy`, except that an existing `to` is an `AlreadyExists` error. Keeps `from`'s mode,
+/// xattrs and times ([`super::fileio::copy_meta`]); until then the copy has no group or other bits.
+/// A copy that fails after `to` was created removes it; one whose process dies leaves it, so puts
+/// copy into a part ([`super::land_part`]).
 ///
-/// `from`, opened as `top` ([`open_source`]), must be a regular file: anything else is an `InvalidInput` error
-/// before `to` is made. The open is non-blocking, so a FIFO is refused instead of waiting for a
-/// writer.
+/// `from`, opened as `top`, must be a regular file, else `InvalidInput` before `to` is made. The
+/// open is non-blocking, so a FIFO does not wait for a writer.
 pub(crate) fn copy_new(from: &Path, top: Top, to: &(impl Dest + ?Sized)) -> io::Result<()> {
     copy_read(from, top, to).map(drop)
 }
@@ -687,8 +663,7 @@ pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> i
     copy_file(src, from, dir.as_fd(), &name, gadget, made, &mut None)
 }
 
-/// [`copy_read`] of the open `src`, read from path `from`, into a new file `name` in `dir`, with
-/// `made` run with it, held open, and its device and inode once that exists. `gadget` is as
+/// `made` runs with the new file, held open, and its device and inode. `gadget` is as
 /// [`copy_entries`]', `cut` as [`copy_entry`]'s.
 fn copy_file(
     mut src: File,

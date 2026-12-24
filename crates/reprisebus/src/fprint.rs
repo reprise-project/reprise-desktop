@@ -1,5 +1,5 @@
-//! fprintd on the system bus: whether a user has a finger, and the caller's own fingers to read,
-//! add and delete. The verification itself runs in PAM (`pam_fprintd`), never here.
+//! fprintd on the system bus: whether a user has a finger, and the caller's own fingers.
+//! Verification runs in PAM (`pam_fprintd`), never here.
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -16,8 +16,7 @@ const DEVICE: &str = "net.reactivated.Fprint.Device";
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// [`enrolled`] on a system bus connection of its own, blocking, with each call cut off after 5 s
-/// (false).
+/// [`enrolled`], blocking, each call cut off after 5 s (false).
 pub fn has_finger(user: &str) -> bool {
     zbus::block_on(async {
         let Ok(conn) = zbus::connection::Builder::system()
@@ -31,8 +30,8 @@ pub fn has_finger(user: &str) -> bool {
     })
 }
 
-/// Whether the default reader has a finger of `user`'s. False without fprintd or a reader, or when
-/// the caller may not ask about `user`.
+/// On the default reader. False without fprintd or a reader, or when the caller may not ask about
+/// `user`.
 pub async fn enrolled(conn: &Connection, user: &str) -> bool {
     let device = match default_device(conn).await {
         Ok(d) => d,
@@ -82,14 +81,12 @@ pub struct Reader {
     pub swipe: bool,
     /// Scans to add a finger; 0 when the reader doesn't say.
     pub stages: u32,
-    /// The caller's fingers on it, by fprintd's names.
+    /// The caller's, by fprintd's names.
     pub fingers: Vec<String>,
 }
 
-/// What a read of the default reader found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
-    /// fprintd isn't installed.
     NoService,
     NoReader,
     /// polkit refused the read: the caller is outside the seat's active session.
@@ -99,7 +96,7 @@ pub enum Found {
     Reader(Reader),
 }
 
-/// [`read_on`] on a system bus connection of its own, blocking, each call cut off after 5 s.
+/// [`read_on`], blocking, each call cut off after 5 s.
 pub fn read() -> Found {
     zbus::block_on(async {
         let built = zbus::connection::Builder::system()
@@ -116,7 +113,6 @@ pub fn read() -> Found {
     })
 }
 
-/// The default reader and the caller's fingers on it.
 pub async fn read_on(conn: &Connection) -> Found {
     let missing = |e: zbus::Error| match error_name(&e).as_deref() {
         Some(NO_SERVICE) => Found::NoService,
@@ -159,14 +155,13 @@ pub async fn read_on(conn: &Connection) -> Found {
     })
 }
 
-/// Why fprintd turned a claim, add or delete down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// polkit refused, or its password prompt was cancelled.
     NotAuthorized,
     /// Another program holds the reader.
     InUse,
-    /// The password prompt was open too long ([`crate::polkit::gave_up`]).
+    /// The password prompt was open too long.
     TimedOut,
     Failed,
 }
@@ -197,8 +192,7 @@ async fn asking(work: impl AsyncFnOnce(Connection) -> Result<(), Refusal>) -> Re
     }
 }
 
-/// A call fprintd may answer with a password prompt first, given up on after
-/// [`crate::polkit::PROMPT_TIMEOUT`].
+/// fprintd may ask for a password first; given up on after [`crate::polkit::PROMPT_TIMEOUT`].
 async fn interactive(device: &Proxy<'_>, method: &str, arg: Option<&str>) -> zbus::Result<()> {
     let flags = MethodFlags::ALLOW_INTERACTIVE_AUTH;
     let call = async {
@@ -216,8 +210,7 @@ async fn interactive(device: &Proxy<'_>, method: &str, arg: Option<&str>) -> zbu
         .map(drop)
 }
 
-/// Delete one of the caller's fingers by fprintd's name, or with `None` all of them, on its own
-/// system bus connection, blocking.
+/// By fprintd's name, or all of the caller's fingers with `None`. Blocks.
 pub fn delete(finger: Option<&str>) -> Result<(), Refusal> {
     zbus::block_on(asking(async |conn| delete_on(&conn, finger).await))
 }
@@ -240,19 +233,17 @@ pub async fn delete_on(conn: &Connection, finger: Option<&str>) -> Result<(), Re
     deleted
 }
 
-/// How far an add has come.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Adding {
-    /// The reader is claimed and waits for the finger.
+    /// The reader waits for the finger.
     Started,
     /// fprintd's result for a scan; `done` ends the add.
     Status { result: String, done: bool },
 }
 
-/// Stops an add from another thread: [`Stop::stop`], or dropping it.
+/// Stops an add from another thread, also when dropped.
 pub struct Stop(AbortHandle);
 
-/// The add's end of a [`Stop`].
 pub struct StopSignal(AbortRegistration);
 
 impl Stop {
@@ -272,8 +263,8 @@ impl Drop for Stop {
     }
 }
 
-/// Add the caller's `finger` (fprintd's name) on a system bus connection of its own, blocking,
-/// telling `tell` each step until fprintd is done or `stop` is stopped.
+/// `finger` is fprintd's name. Blocks, telling `tell` each step, until fprintd is done or `stop`
+/// is stopped.
 pub fn add(finger: &str, stop: StopSignal, tell: impl FnMut(Adding)) -> Result<(), Refusal> {
     zbus::block_on(asking(async |conn| add_on(&conn, finger, stop, tell).await))
 }
@@ -408,8 +399,7 @@ mod tests {
         NoEnrolledPrints(String),
     }
 
-    /// A reader that adds a finger in two scans, or with `hang` waits for one forever, and logs
-    /// every call made to it.
+    /// Adds a finger in two scans, or with `hang` waits for one forever, and logs every call.
     #[derive(Clone, Default)]
     struct Reader {
         fingers: Arc<Mutex<Vec<String>>>,
@@ -508,7 +498,7 @@ mod tests {
         }
     }
 
-    /// `test` against `reader` served as fprintd's default device on a bus of its own.
+    /// `reader` is fprintd's default device on a bus of its own.
     fn with_reader<T>(reader: &Reader, test: impl AsyncFnOnce(&Connection) -> T) -> Option<T> {
         let bus = bus()?;
         Some(zbus::block_on(async move {

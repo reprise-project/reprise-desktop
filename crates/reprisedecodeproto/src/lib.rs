@@ -1,9 +1,7 @@
 //! What a program and reprise-decode say to each other. For a picture of a [`Format`] the program
 //! starts `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS`, writes a [`Request`] and
-//! the file to its stdin, and reads a [`Reply`] from its stdout; [`client`] is that program's side.
-//! SVG icons go to `reprise-decode --serve`, which answers request after request ([`serve`]);
-//! [`svgclient`] keeps one running for a program.
-//! Its stderr is for the program's log only.
+//! the file to its stdin, and reads a [`Reply`] from its stdout ([`client`]). SVG icons go to
+//! `reprise-decode --serve` ([`serve`], [`svgclient`]). stderr is for the program's log only.
 
 use std::io::{self, Write};
 use std::time::Duration;
@@ -79,7 +77,6 @@ impl Request {
     }
 }
 
-/// A request this build cannot read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unknown {
     /// The protocol version of another build.
@@ -302,7 +299,6 @@ impl Reply {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum BadReply {
-    /// Nothing came back.
     Empty,
     /// A first byte no reply has.
     Tag(u8),

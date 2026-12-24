@@ -1,11 +1,8 @@
-//! What a program asks cupsd to print: the queues it may print on, the one the user prints on by
-//! default, and a document sent as a job. Printing goes out as the account, never through
+//! What a program asks cupsd to print. Printing goes out as the account, never through
 //! cups-pk-helper.
 //!
-//! A driverless (IPP Everywhere) printer avahi-daemon finds on the network is offered with the
-//! queues while cupsd has no queue for it. Printing on one first asks cupsd to make a temporary
-//! queue for it (CUPS-Create-Local-Printer, as libcups' destinations do), which cupsd sets up
-//! from the printer's own attributes and drops once it has stood idle.
+//! A driverless (IPP Everywhere) printer found on the network is offered beside the queues.
+//! Printing on it asks cupsd for a temporary queue, as libcups' destinations do.
 
 use super::http::{self, Server};
 use super::ipp::{self, JOB, PRINTER, Request, Value};
@@ -22,16 +19,16 @@ const CUPS_GET_DEFAULT: u16 = 0x4001;
 const CUPS_GET_PRINTERS: u16 = 0x4002;
 const CUPS_CREATE_LOCAL_PRINTER: u16 = 0x4028;
 const NOT_FOUND: u16 = 0x0406;
-/// server-error-device-error: cupsd could not resolve or reach a printer.
+/// server-error-device-error.
 const DEVICE_ERROR: u16 = 0x0504;
-/// `printer-state` of a queue that is stopped.
+/// `printer-state` stopped.
 const STOPPED: i32 = 5;
-/// How long a temporary queue may take to read its printer and get ready.
+/// For a temporary queue to read its printer.
 const READY_WAIT: Duration = Duration::from_secs(30);
-/// How long the queue listing may stall: it decides what the Print dialog shows.
+/// Short, as the Print dialog waits for the listing.
 pub const LIST_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long CUPS-Create-Local-Printer may take: cupsd answers only once it has resolved the
-/// printer's DNS-SD name (up to 90 s) and connected to it (up to 30 s).
+/// cupsd answers CUPS-Create-Local-Printer only once it resolved the printer's DNS-SD name (up to
+/// 90 s) and connected to it (up to 30 s).
 const CREATE_TIMEOUT: Duration = Duration::from_secs(125);
 /// The longest job-name and requesting-user-name cupsd takes, in bytes.
 const MAX_NAME: usize = 255;
@@ -47,7 +44,6 @@ const QUEUE_ATTRS: [&str; 8] = [
     "device-uri",
 ];
 
-/// The attributes [`options_of`] reads.
 pub const OPTION_ATTRS: [&str; 8] = [
     "media-supported",
     "media-default",
@@ -63,28 +59,25 @@ pub const OPTION_ATTRS: [&str; 8] = [
 pub enum Error {
     NotRunning,
     Denied,
-    /// cupsd refused with an IPP status and its own words.
+    /// With cupsd's own words.
     Server {
         status: u16,
         why: String,
     },
-    /// cupsd refused with this IPP status and no words.
+    /// An IPP status without words.
     Status(u16),
-    /// An HTTP status other than 2xx.
     Http(u16),
-    /// A reply that does not read as HTTP or IPP.
+    /// Does not read as HTTP or IPP.
     BadReply,
-    /// The connection broke.
     Broken,
-    /// cupsd did not answer in time.
     TimedOut,
-    /// The driverless printer with this name did not answer cupsd.
+    /// The driverless printer's name.
     Unreachable(String),
     /// A temporary queue stayed stopped, with cupsd's message, which may be empty.
     NotReady(String),
-    /// cupsd answered a temporary queue with this destination, which prints elsewhere.
+    /// cupsd answered with this destination, which prints elsewhere.
     Taken(String),
-    /// The job could not be written to or read back from its file, with the system's words.
+    /// The job's own file failed, with the system's words.
     Spool(String),
 }
 
@@ -122,8 +115,6 @@ impl From<http::Error> for Error {
     }
 }
 
-/// The queues and driverless printers, sorted by name, and the one printed on unless the user
-/// picks another.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Queues {
     pub list: Vec<Dest>,
@@ -136,12 +127,11 @@ pub struct Queues {
     taken: Vec<String>,
 }
 
-/// A printer on the network with no queue yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Driverless {
-    /// The `dnssd://` URI cupsd makes a temporary queue from.
+    /// `dnssd://`.
     pub uri: String,
-    /// Its DNS-SD service name, the temporary queue's description.
+    /// The DNS-SD service name.
     pub info: String,
 }
 
@@ -228,20 +218,16 @@ impl Queues {
     }
 }
 
-/// A document for [`print`]: a PDF, its title in the queue, and what the job asks of the printer.
 pub struct Job {
     pub title: String,
-    /// Sent from its start to its end.
     pub pdf: std::fs::File,
     pub copies: u32,
-    /// The paper as a PWG media name (`iso_a4_210x297mm`).
+    /// A PWG media name (`iso_a4_210x297mm`).
     pub media: String,
-    /// The two-sided, colour and quality choices made for this job alone.
     pub asks: Vec<(Kind, String)>,
 }
 
-/// Send `req` with `data` after it, each read or write allowed `timeout`; an IPP error status
-/// is an [`Error`].
+/// Each read or write is allowed `timeout`; an IPP error status is an [`Error`].
 fn call(
     server: &Server,
     user: &str,
@@ -283,8 +269,7 @@ fn call_read(
     })
 }
 
-/// `s` as cupsd takes a name: control characters as spaces, cut to 255 bytes on a character
-/// boundary.
+/// Control characters as spaces, cut to `MAX_NAME` bytes on a character boundary.
 pub fn ipp_name(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars().map(|c| if c.is_control() { ' ' } else { c }) {
@@ -296,8 +281,7 @@ pub fn ipp_name(s: &str) -> String {
     out
 }
 
-/// The printers cupsd has, classes left out, and the default: the user's own lpoptions
-/// default when cupsd has that queue, else cupsd's.
+/// Leaves classes out; [`default_of`] picks the default.
 pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
     let list = Request::new(CUPS_GET_PRINTERS).requested(&[QUEUE_ATTRS, OPTION_ATTRS].concat());
     let resp = match call(server, user, "/", list, &[], LIST_TIMEOUT) {
@@ -338,9 +322,8 @@ pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
     })
 }
 
-/// A queue name for the DNS-SD service `name`, as libcups names its temporary queues: ASCII
-/// letters and digits kept, each run of anything else one `_`, and a `_` at the end dropped
-/// unless it is the whole name.
+/// As libcups names its temporary queues: each run of anything but ASCII letters and digits is one
+/// `_`, dropped at the end unless it is the whole name.
 pub fn queue_name(name: &str) -> String {
     let mut out = String::new();
     for b in name.bytes() {
@@ -356,10 +339,8 @@ pub fn queue_name(name: &str) -> String {
     out
 }
 
-/// Have cupsd make a temporary queue named about `name` for `printer` and wait up to
-/// [`READY_WAIT`] while cupsd reads it; the queue's name. cupsd hands back an existing
-/// destination for a name or printer it already has, which is printed on only when it prints
-/// to `printer`.
+/// The name of the temporary queue, once cupsd has read the printer. cupsd may hand back an
+/// existing destination, which is printed on only when it prints to `printer`.
 pub fn create_local(
     server: &Server,
     user: &str,
@@ -394,9 +375,8 @@ pub fn create_local(
     }
 }
 
-/// What a failed CUPS-Create-Local-Printer for the printer `name` means: cupsd answers
-/// device-error when it cannot resolve or reach the printer, and outlasting [`CREATE_TIMEOUT`]
-/// is cupsd still waiting on it.
+/// cupsd answers device-error when it cannot resolve or reach the printer; a timeout means it is
+/// still waiting on it.
 fn unreachable(e: Error, name: &str) -> Error {
     match e {
         Error::TimedOut
@@ -409,9 +389,8 @@ fn unreachable(e: Error, name: &str) -> Error {
     }
 }
 
-/// Whether the queue `queue` cupsd made, whose attributes are `g`, is ready: refused when it
-/// prints to another printer than `device_uri`, false while it is stopped. One that does not
-/// say where it prints is taken at its word.
+/// Refused when the queue prints to another printer than `device_uri`, false while it is stopped.
+/// One that does not say where it prints is taken at its word.
 fn made_ready(g: &ipp::Group, queue: &str, device_uri: &str) -> Result<bool, Error> {
     match g.str("device-uri") {
         None => log::info!("print: cupsd does not say where {queue} prints"),
@@ -424,8 +403,8 @@ fn made_ready(g: &ipp::Group, queue: &str, device_uri: &str) -> Result<bool, Err
     Ok(g.int("printer-state") != Some(STOPPED))
 }
 
-/// Whether two device URIs reach one DNS-SD announcement: the same service name and type
-/// whatever the case or percent-encoding, and the same uuid when both carry one.
+/// The same DNS-SD service name and type, whatever the case or percent-encoding, and the same
+/// uuid when both carry one.
 fn same_device(a: &str, b: &str) -> bool {
     if a == b {
         return true;
@@ -445,7 +424,7 @@ fn same_device(a: &str, b: &str) -> bool {
     service(a).is_some() && service(a) == service(b) && uuids_agree
 }
 
-/// The queue a cupsd printer URI (`ipp://localhost/printers/<name>`) names, unescaped.
+/// From `ipp://localhost/printers/<name>`, unescaped.
 fn queue_of(uri: &str) -> Option<String> {
     let (_, escaped) = uri.rsplit_once("/printers/")?;
     let mut out = Vec::new();
@@ -462,8 +441,7 @@ fn queue_of(uri: &str) -> Option<String> {
     (!name.is_empty() && !name.contains('/')).then_some(name)
 }
 
-/// A printer's printer-state-message, empty for the bare "Paused" cupsd writes when a printer
-/// is stopped without a reason.
+/// Empty for the bare "Paused" cupsd writes when a printer is stopped without a reason.
 pub fn state_message(g: &ipp::Group) -> String {
     let message = g.string("printer-state-message");
     match message.eq_ignore_ascii_case("paused") {
@@ -488,8 +466,7 @@ fn dest(g: &ipp::Group) -> Dest {
     }
 }
 
-/// The IPP attribute a job sets choice `k` with; the printer reports it as `-supported` and
-/// `-default`.
+/// The printer reports it as `-supported` and `-default`.
 pub fn ipp_attr(k: Kind) -> &'static str {
     match k {
         Kind::Media => "media",
@@ -514,8 +491,7 @@ pub fn options_of(g: &ipp::Group) -> Options {
                 .iter()
                 .filter_map(text)
                 .collect(),
-            // cupsd lists a queue option before the PPD's default of the same name; the PPD's is
-            // the one print dialogs start on.
+            // cupsd lists a queue option before the PPD's default of the same name; the PPD's wins.
             default: (g.attrs.iter().rfind(|a| a.name == default))
                 .and_then(|a| a.values.first())
                 .and_then(text),
@@ -529,7 +505,7 @@ pub fn options_of(g: &ipp::Group) -> Options {
     }
 }
 
-/// Send `job` to queue `queue`; the job id cupsd gave it.
+/// The job id.
 pub fn print(server: &Server, user: &str, queue: &str, mut job: Job) -> Result<i32, Error> {
     let req = print_request(queue, &job);
     let resource = format!("/printers/{}", escape(queue));
@@ -570,7 +546,7 @@ fn print_request(queue: &str, job: &Job) -> Request {
     req
 }
 
-/// The length of `f`, rewound to be read from its start.
+/// The length of `f`, rewound.
 fn spooled(f: &mut std::fs::File) -> std::io::Result<u64> {
     use std::io::Seek;
     let len = f.seek(std::io::SeekFrom::End(0))?;
@@ -578,8 +554,7 @@ fn spooled(f: &mut std::fs::File) -> std::io::Result<u64> {
     Ok(len)
 }
 
-/// The queue printed on unless the user picks another: the account's own lpoptions default when
-/// `listed` says cupsd has it, else cupsd's.
+/// The account's own lpoptions default when `listed` has it, else cupsd's.
 pub fn default_of(server: &Server, user: &str, listed: impl Fn(&str) -> bool) -> Option<String> {
     let server_default = call(
         server,
@@ -595,7 +570,6 @@ pub fn default_of(server: &Server, user: &str, listed: impl Fn(&str) -> bool) ->
     own_default().filter(|n| listed(n)).or(server_default)
 }
 
-/// Why a print with no printer picked has nowhere to go ([`target`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoTarget {
     NoPrinter,
@@ -603,7 +577,7 @@ pub enum NoTarget {
     NoDefault,
 }
 
-/// The printer a print with none picked goes to: the default, else the only printer there is.
+/// The default, else the only printer there is.
 pub fn target<'a>(
     default: Option<&'a str>,
     mut printers: impl Iterator<Item = &'a str>,
@@ -618,36 +592,34 @@ pub fn target<'a>(
     }
 }
 
-/// [`target`] over the queues cupsd lists, for printing without the Print dialog.
+/// [`target`] over the queues cupsd lists.
 pub fn target_queue(server: &Server, user: &str) -> Result<Result<String, NoTarget>, Error> {
     let q = queues(server, user)?;
     let names = q.list.iter().map(|d| d.name.as_str());
     Ok(target(q.default.as_deref(), names).map(str::to_owned))
 }
 
-/// The largest file [`document`] reads; it is sent whole in the request.
+/// Sent whole in the request.
 pub const MAX_DOCUMENT: u64 = 256 << 20;
 
-/// Why a file was not sent to a printer, worded by [`refusal_text`].
+/// Worded by [`refusal_text`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     Folder,
     /// A FIFO, a device or a socket.
     NotFile,
-    /// Larger than [`MAX_DOCUMENT`].
     TooBig,
-    /// The open or the read failed, with the system's words.
+    /// With the system's words.
     Unreadable(String),
 }
 
-/// What became of [`print_file`]: refused before anything was sent, or by cupsd.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileError {
     Refused(Refused),
     Cups(Error),
 }
 
-/// Why the file `meta` describes cannot print; None for a regular file.
+/// None for a regular file.
 pub fn not_printable(meta: &std::fs::Metadata) -> Option<Refused> {
     if meta.is_dir() {
         Some(Refused::Folder)
@@ -658,7 +630,6 @@ pub fn not_printable(meta: &std::fs::Metadata) -> Option<Refused> {
     }
 }
 
-/// Why the file at `path` did not print: one sentence naming it, the same in every program.
 pub fn refusal_text(why: &Refused, path: &std::path::Path) -> String {
     let file = file_name(path);
     match why {
@@ -675,13 +646,10 @@ pub fn refusal_text(why: &Refused, path: &std::path::Path) -> String {
     }
 }
 
-/// The title of the box over `count` files that did not print: `first` when it is alone.
 pub fn failed_title(first: &std::path::Path, count: usize) -> String {
     tr!("print-files-failed", count = count, file = file_name(first))
 }
 
-/// The box line under the refusals for the `files` that went to `printer` all the same: the
-/// file when it is alone, else their count.
 pub fn sent_text(files: &[std::path::PathBuf], printer: &str) -> String {
     let file = files.first().map_or_else(String::new, |p| file_name(p));
     tr!(
@@ -692,22 +660,18 @@ pub fn sent_text(files: &[std::path::PathBuf], printer: &str) -> String {
     )
 }
 
-/// `path` as the print boxes name it: its file name.
 pub fn file_name(path: &std::path::Path) -> String {
     path.file_name()
         .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
         .into_owned()
 }
 
-/// The bytes of the regular file at `path`, at most [`MAX_DOCUMENT`] of them however it grows
-/// while read. The open never waits: a FIFO, a device or a folder is refused from its `fstat`.
-/// Below the document portal's root it follows no link
-/// ([`reprisefs::dropdata::open_unlinked_below`]).
+/// At most [`MAX_DOCUMENT`] bytes, however the file grows. The open never waits: a FIFO, device or
+/// folder is refused from its `fstat`. Below the document portal's root it follows no link.
 pub fn document(path: &std::path::Path) -> Result<Vec<u8>, Refused> {
     document_below(&reprisefs::dropdata::document_root(), path)
 }
 
-/// [`document`] with the document portal's root at `root`.
 fn document_below(root: &std::path::Path, path: &std::path::Path) -> Result<Vec<u8>, Refused> {
     use std::io::Read;
     let unreadable = |e: std::io::Error| Refused::Unreadable(e.to_string());
@@ -732,8 +696,7 @@ fn document_below(root: &std::path::Path, path: &std::path::Path) -> Result<Vec<
     Ok(data)
 }
 
-/// Print the file at `path` on queue `queue` as `user`, read straight from where it is under its
-/// file name: cupsd's filters pick its type. The job id cupsd gave it.
+/// cupsd's filters pick the type. The job id.
 pub fn print_file(
     server: &Server,
     user: &str,
@@ -744,8 +707,7 @@ pub fn print_file(
     print_document(server, user, queue, path, &data).map_err(FileError::Cups)
 }
 
-/// Print `data`, the file at `path` as [`document`] read it, on queue `queue` as `user` under
-/// the file's name: cupsd's filters pick its type. The job id cupsd gave it.
+/// [`print_file`] with `data` as [`document`] read it.
 pub fn print_document(
     server: &Server,
     user: &str,
@@ -766,7 +728,7 @@ pub fn printer_uri(name: &str) -> String {
     format!("ipp://localhost/printers/{}", escape(name))
 }
 
-/// `s` percent-encoded for a URI path segment.
+/// For a URI path segment.
 pub fn escape(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
@@ -779,8 +741,7 @@ pub fn escape(s: &str) -> String {
     out
 }
 
-/// The `Default` line of an lpoptions file: the user's own default,
-/// which programs take over the server's.
+/// The `Default` line, which programs take over the server's.
 pub fn user_default(lpoptions: &str) -> Option<String> {
     lpoptions.lines().find_map(|l| {
         let rest = l.trim().strip_prefix("Default ")?;
@@ -789,7 +750,7 @@ pub fn user_default(lpoptions: &str) -> Option<String> {
     })
 }
 
-/// The folder of the system's lpoptions, which the user's own overrides.
+/// Holds the system's lpoptions.
 pub const SYSTEM_LPOPTIONS: &str = "/etc/cups";
 
 pub fn lpoptions_path() -> Option<std::path::PathBuf> {
@@ -805,7 +766,7 @@ pub fn system_lpoptions_text() -> String {
         .unwrap_or_default()
 }
 
-/// The default an lpoptions file names, the user's before the system's.
+/// The user's before the system's.
 pub fn own_default_in(user: &str, system: &str) -> Option<String> {
     user_default(user).or_else(|| user_default(system))
 }
@@ -820,7 +781,6 @@ pub fn lpoptions_text() -> String {
 mod tests {
     use super::*;
 
-    /// The job attributes of a job asking `asks` on A4.
     fn job_attrs(asks: Vec<(Kind, String)>) -> Vec<(String, Value)> {
         let pdf = tempfile::tempfile().expect("a temporary file");
         let job = Job {

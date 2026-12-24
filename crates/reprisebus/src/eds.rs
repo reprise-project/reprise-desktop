@@ -1,5 +1,4 @@
-//! A day's events in evolution-data-server's calendars, read-only: the source registry lists the
-//! calendars shown, the calendar factory opens each for the day's objects ([`ical`] times them).
+//! A day's events in evolution-data-server's calendars, read-only.
 
 pub mod ical;
 
@@ -38,7 +37,7 @@ struct Names {
     calendars: String,
 }
 
-/// The newest registry and factory that run now or that the bus can start.
+/// The newest that run now or that the bus can start.
 async fn names(conn: &Connection) -> Option<Names> {
     let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
     let mut all: Vec<String> = Vec::new();
@@ -51,7 +50,7 @@ async fn names(conn: &Connection) -> Option<Names> {
     })
 }
 
-/// Of `names`, the one that is `prefix` and the highest version number.
+/// The one that is `prefix` and the highest version number.
 fn newest(names: &[String], prefix: &str) -> Option<String> {
     (names.iter())
         .filter_map(|n| Some((n.strip_prefix(prefix)?.parse::<u32>().ok()?, n)))
@@ -59,15 +58,13 @@ fn newest(names: &[String], prefix: &str) -> Option<String> {
         .map(|(_, n)| n.clone())
 }
 
-/// Whether evolution-data-server runs now or the bus can start it: its package is installed.
-/// Starts nothing.
+/// Runs now or can be started by the bus. Starts nothing.
 pub async fn installed(conn: &Connection) -> bool {
     names(conn).await.is_some()
 }
 
-/// The events on local day `date` (year, month, day) in every calendar shown: Ok(None) when
-/// evolution-data-server is not installed. A calendar that fails to open or answer is skipped;
-/// each call waits at most the connection's method timeout.
+/// The events on local day `date` (year, month, day): Ok(None) when evolution-data-server is not
+/// installed. A calendar that fails to open or answer is skipped.
 pub async fn day(conn: &Connection, date: (i32, u32, u32)) -> Result<Option<Day>, String> {
     let Some(names) = names(conn).await else {
         return Ok(None);
@@ -96,7 +93,7 @@ pub async fn day(conn: &Connection, date: (i32, u32, u32)) -> Result<Option<Day>
     Ok(Some(Day { start, end, events }))
 }
 
-/// The objects with an occurrence in `start..end` (seconds), a floating time read in `zone`.
+/// `start..end` in seconds; a floating time is read in `zone`.
 fn occur_query(start: i64, end: i64, zone: Option<&str>) -> String {
     let utc = |s: i64| {
         jiff::Timestamp::from_second(s)
@@ -117,7 +114,7 @@ fn occur_query(start: i64, end: i64, zone: Option<&str>) -> String {
     )
 }
 
-/// The UIDs of the calendars to read: picked for showing, enabled along with every source above.
+/// UIDs, as [`shown_calendars`] picks them.
 async fn calendars(conn: &Connection, registry: &str) -> Result<Vec<String>, String> {
     let reply = conn
         .call_method(
@@ -137,8 +134,8 @@ fn decode<T: serde::de::DeserializeOwned + Type>(m: &Message) -> Result<T, Strin
     bounded::decode::<T>(m).map_err(|e: Refused| e.to_string())
 }
 
-/// The UIDs of `sources` (UID, key file) with a `[Calendar]` group that is selected, whose
-/// `[Data Source]` and every parent's is enabled.
+/// Of `sources` (UID, key file), those with a selected `[Calendar]` group, enabled along with every
+/// parent.
 fn shown_calendars<'a>(sources: &'a [(String, String)]) -> Vec<String> {
     let files: HashMap<&'a str, KeyFile<'a>> = (sources.iter())
         .map(|(uid, data)| (uid.as_str(), KeyFile::parse(data)))
@@ -167,7 +164,7 @@ fn shown_calendars<'a>(sources: &'a [(String, String)]) -> Vec<String> {
     out
 }
 
-/// The day's objects in calendar `uid`, opened through `factory` and closed again.
+/// Opens calendar `uid` through `factory` and closes it again.
 async fn objects(
     conn: &Connection,
     factory: &str,
@@ -214,7 +211,7 @@ async fn objects(
     got
 }
 
-/// A source's key file: `[Group]` headers over `Key=value` lines; translated keys are skipped.
+/// `[Group]` headers over `Key=value` lines; translated keys are skipped.
 struct KeyFile<'a>(Vec<(&'a str, &'a str, &'a str)>);
 
 impl<'a> KeyFile<'a> {
@@ -245,8 +242,7 @@ impl<'a> KeyFile<'a> {
     }
 }
 
-/// `GetManagedObjects`' reply kept to each source's UID and key file (`Source.UID`, `Source.Data`);
-/// every other interface and property is skipped unread.
+/// `GetManagedObjects`' reply as each source's UID and key file; the rest is skipped unread.
 struct SourceFiles(Vec<(String, String)>);
 
 impl Type for SourceFiles {
@@ -276,7 +272,7 @@ impl<'de> Deserialize<'de> for SourceFiles {
     }
 }
 
-/// An object's interfaces, kept to the Source interface's UID and key file.
+/// The Source interface's UID and key file.
 struct Interfaces(Option<(String, String)>);
 
 impl<'de> Deserialize<'de> for Interfaces {

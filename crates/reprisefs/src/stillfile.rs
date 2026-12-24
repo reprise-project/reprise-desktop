@@ -1,7 +1,6 @@
-//! A still picture's file: PNG, JPEG and BMP encode in process, JPEG XL in reprise-encode, so a
-//! crash, the OOM killer or a broken libjxl takes that process and the caller goes on. PNG and
-//! JPEG XL keep alpha; JPEG and BMP draw the picture on white. Screenshots, pasted pictures and
-//! Paint save through it.
+//! Encodes a still picture into a file's bytes. JPEG XL encodes in reprise-encode, so a crash, the
+//! OOM killer or a broken libjxl takes that process alone. PNG and JPEG XL keep alpha; JPEG and BMP
+//! draw the picture on white.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -13,7 +12,7 @@ pub use reprise_encode::Jxl;
 use reprise_encode::{BadReply, Channels, Format, Limits, Reply, Request};
 use repriseconfine::helper::{self, signal_name};
 
-/// How hard a PNG is squeezed; every level is lossless.
+/// Every level is lossless.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PngLevel {
     Fast,
@@ -21,7 +20,6 @@ pub enum PngLevel {
     Best,
 }
 
-/// A file's format and its settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Still {
     Png(PngLevel),
@@ -42,7 +40,7 @@ impl Still {
     }
 }
 
-/// The formats a [`Still`] writes, without their settings.
+/// [`Still`] without the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StillKind {
     Png,
@@ -52,8 +50,8 @@ pub enum StillKind {
 }
 
 impl StillKind {
-    /// The format a file named `path` is written in, told by its extension in any case; None for
-    /// a name no still is written under. Paint saves exactly these.
+    /// By extension, in any case. None for one no still is written under; Paint saves exactly
+    /// these.
     pub fn of_name(path: &Path) -> Option<StillKind> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         Some(match ext.as_str() {
@@ -69,9 +67,8 @@ impl StillKind {
 /// 8-bit pixels, row by row.
 #[derive(Clone, Copy, Debug)]
 pub enum Pixels<'a> {
-    /// Opaque red, green and blue.
     Rgb(&'a [u8]),
-    /// Red, green, blue and straight (not premultiplied) alpha.
+    /// Straight (not premultiplied) alpha.
     Rgba(&'a [u8]),
 }
 
@@ -89,7 +86,6 @@ impl<'a> Pixels<'a> {
         }
     }
 
-    /// Opaque RGB: RGBA drawn on white.
     fn opaque(self) -> Cow<'a, [u8]> {
         match self {
             Pixels::Rgb(b) => Cow::Borrowed(b),
@@ -98,7 +94,6 @@ impl<'a> Pixels<'a> {
     }
 }
 
-/// Straight-alpha RGBA drawn on white, as opaque RGB.
 fn on_white(rgba: &[u8]) -> Vec<u8> {
     (rgba.as_chunks::<4>().0.iter())
         .flat_map(|&[r, g, b, a]| {
@@ -109,9 +104,7 @@ fn on_white(rgba: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// What libjxl may hold for one encode: half the available memory (512 MiB when /proc/meminfo
-/// does not say), at most the room under the cgroup's memory limits and 4 GiB. A lossy 1920x1080
-/// shot at effort 9 needs about 550 MiB.
+/// Bytes libjxl may hold for one encode. A lossy 1920x1080 shot at effort 9 needs about 550 MiB.
 pub fn jxl_budget() -> usize {
     let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let own = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
@@ -127,7 +120,7 @@ fn budget_of(available: Option<usize>, cgroup_room: Option<usize>) -> usize {
     half.min(cgroup_room.unwrap_or(usize::MAX)).min(4 << 30)
 }
 
-/// `MemAvailable` in bytes.
+/// In bytes.
 fn mem_available(meminfo: &str) -> Option<usize> {
     let line = meminfo
         .lines()
@@ -136,8 +129,7 @@ fn mem_available(meminfo: &str) -> Option<usize> {
     kb.checked_mul(1024)
 }
 
-/// The least `memory.max - memory.current` of cgroup `path` under `root` and its ancestors, None
-/// when none of them has a limit.
+/// Bytes left under the tightest limit of cgroup `path` and its ancestors. None without a limit.
 fn cgroup_room(root: &std::path::Path, path: &str) -> Option<usize> {
     let read = |dir: &std::path::Path, file| -> Option<usize> {
         std::fs::read_to_string(dir.join(file))
@@ -161,23 +153,21 @@ fn cgroup_room(root: &std::path::Path, path: &str) -> Option<usize> {
     least
 }
 
-/// Why an encode gave no file.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failed {
-    /// The encode needed more than this many bytes ([`jxl_budget`]).
+    /// Needed more than this many bytes ([`jxl_budget`]).
     Memory(usize),
-    /// reprise-encode ran past this deadline and was killed.
+    /// Ran past this deadline.
     Late(Duration),
     /// reprise-encode could not load its libraries: the binary was updated under the session.
     Outdated,
-    /// reprise-encode's codec library did not load: the paths it tried and the loader's errors.
+    /// The codec library did not load: the paths tried and the loader's errors.
     Unavailable(String),
-    /// reprise-encode died of this signal.
+    /// By this signal.
     Killed(i32),
     Codec(String),
 }
 
-/// The reason a failed save's warning gives.
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
@@ -209,12 +199,11 @@ impl std::fmt::Display for Failed {
     }
 }
 
-/// `px`, `w` x `h` in sRGB, encoded `how`. Blocking: a JPEG XL at high effort takes seconds.
+/// The pixels are sRGB. Blocking: a JPEG XL at high effort takes seconds.
 pub fn encode(px: Pixels, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed> {
     encode_in(px, w, h, how, None).map(|coded| coded.bytes)
 }
 
-/// A picture encoded in a color profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Coded {
     pub bytes: Vec<u8>,
@@ -231,10 +220,9 @@ impl From<Vec<u8>> for Coded {
     }
 }
 
-/// [`encode`] of pixels in the RGB ICC `profile` ([`crate::icc::Embedded`]), which the file holds:
-/// a JPEG in numbered APP2 segments, a PNG in an iCCP chunk, a JPEG XL in its codestream, a lossy
-/// one by name when libjxl knows the color space. A BMP is written without it, and so is a JPEG XL
-/// when libjxl cannot read it ([`Coded::profile_refused`]).
+/// [`encode`] of pixels in the RGB ICC `profile` ([`crate::icc::Embedded`]), which the file then
+/// holds. A lossy JPEG XL names a color space that libjxl knows instead. A BMP never holds it, nor
+/// does a JPEG XL when libjxl cannot read it ([`Coded::profile_refused`]).
 pub fn encode_in(
     px: Pixels,
     w: u32,
@@ -280,8 +268,6 @@ fn tag(enc: &mut impl ImageEncoder, profile: Option<&[u8]>) -> Result<(), Failed
         .map_err(|e| Failed::Codec(e.to_string()))
 }
 
-/// A JPEG XL encodes in reprise-encode, so a crash, the OOM killer or a broken libjxl takes that
-/// process and the session goes on.
 fn jxl_encode(
     px: Pixels,
     w: u32,
@@ -315,19 +301,15 @@ fn jxl_encode(
     encoded
 }
 
-/// How long reprise-encode may take: over three times the slowest encode the budget lets through
-/// on two cores, a lossless effort 9 7680x2160 shot at 160 s.
+/// The slowest encode the budget lets through, a lossless effort 9 7680x2160 shot, takes 160 s on
+/// two cores.
 const JXL_DEADLINE: Duration = Duration::from_secs(600);
 
-/// The most of reprise-encode's stdout read: a file twice the size of the pixels is no
-/// picture.
+/// A file twice the size of the pixels is no picture.
 fn reply_cap(pixels_len: usize) -> usize {
     pixels_len.saturating_mul(2).saturating_add(64 << 10)
 }
 
-/// Run `c` as reprise-encode: `request`, its color `profile` and its pixels `px` to its stdin, the
-/// reply from its stdout. One still running past the deadline, or replying past [`reply_cap`], is
-/// killed. A failure logs the end of its stderr.
 fn in_child(
     c: std::process::Command,
     request: Request,
@@ -375,7 +357,7 @@ fn in_child(
     Err(failed)
 }
 
-/// The picture types a paste saves, best first: those [`decode_rgb`] reads.
+/// Best first; [`decode_rgb`] reads them all.
 pub const PASTE_MIMES: [&str; 8] = [
     "image/png",
     "image/bmp",
@@ -387,7 +369,7 @@ pub const PASTE_MIMES: [&str; 8] = [
     "image/x-portable-pixmap",
 ];
 
-/// The most a pasted picture's decoded pixels, and the same picture as RGBA, may take.
+/// For the decoded pixels, and for the same picture as RGBA.
 const MAX_PASTE_BYTES: u64 = 256 << 20;
 const MAX_PASTE_SIDE: u32 = 1 << 16;
 
@@ -399,9 +381,8 @@ fn paste_format(mime: &str) -> Option<image::ImageFormat> {
     }
 }
 
-/// `bytes` as opaque RGB (3 bytes a pixel) with its size, transparent pixels on white. `mime` is
-/// the type it was offered as; None reads the type from the bytes. None for a type outside
-/// [`PASTE_MIMES`], a picture that does not read as it, or one past 256 MiB as RGBA.
+/// Opaque RGB, 3 bytes a pixel, clear pixels on white, and the size. Without `mime` the bytes tell
+/// the type. None for a type outside [`PASTE_MIMES`] and past [`MAX_PASTE_BYTES`].
 pub fn decode_rgb(bytes: &[u8], mime: Option<&str>) -> Option<(Vec<u8>, u32, u32)> {
     use image::ImageDecoder as _;
     let format = match mime {
@@ -434,7 +415,6 @@ pub fn decode_rgb(bytes: &[u8], mime: Option<&str>) -> Option<(Vec<u8>, u32, u32
     Some((rgb, w, h))
 }
 
-/// A pasted picture's file name at local time `tm`.
 pub fn pasted_name(tm: &libc::tm, ext: &str) -> String {
     format!(
         "Pasted image {:04}-{:02}-{:02} {:02}-{:02}-{:02}.{ext}",
@@ -447,9 +427,7 @@ pub fn pasted_name(tm: &libc::tm, ext: &str) -> String {
     )
 }
 
-/// A pasted picture's file and its extension: `bytes` of type `mime` ([`decode_rgb`]) decoded
-/// and encoded `how`, or as a PNG at default compression when `how` cannot be written (no JPEG
-/// XL codec). Blocking.
+/// The file and its extension. A PNG when `how` cannot be written (no JPEG XL codec). Blocking.
 pub fn pasted_file(
     bytes: &[u8],
     mime: Option<&str>,
@@ -476,16 +454,15 @@ fn encode_or_png(
     }
 }
 
-/// Writes `file` into `dir` as a new [`pasted_name`] for `secs` (seconds since the epoch),
-/// numbered past a name taken.
+/// `secs` is the epoch time of the name; a name taken gets a number.
 pub fn write_pasted(dir: &Path, file: &[u8], ext: &str, secs: i64) -> std::io::Result<PathBuf> {
     use std::io::Write;
     let name = pasted_name(&crate::locale::localtime(secs), ext);
     write_into(&dir.join(name), |f| f.write_all(file)).map_err(std::io::Error::other)
 }
 
-/// A new file at the first free numbering of `path`, written by `write` to a hidden temp file
-/// beside it, synced and renamed into place, so no half-written file ever has the name.
+/// Written to a hidden temp file beside `path`, synced, then renamed to the first free number, so
+/// no half-written file ever has the name.
 pub fn write_into(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,

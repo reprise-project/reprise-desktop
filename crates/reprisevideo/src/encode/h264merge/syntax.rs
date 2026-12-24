@@ -159,8 +159,8 @@ pub struct Pps {
     deblocking_fields: bool,
 }
 
-/// The fields of `nal`, a PPS, if [`Slice::parse`] reads its slice headers: CABAC, one slice
-/// group, no weighted prediction, no redundant-picture fields.
+/// Refuses what [`Slice::parse`] does not read: CAVLC, slice groups, weighted prediction and
+/// redundant-picture fields.
 pub fn pps(nal: &[u8]) -> Result<Pps, Error> {
     let rbsp = unescape(&nal[1..]);
     let mut r = Reader::new(&rbsp);
@@ -291,8 +291,7 @@ impl Slice {
         self.slice_type.is_multiple_of(5)
     }
 
-    /// The slice NAL unit as `picture` at `frame_num`, a reference picture with one active
-    /// reference.
+    /// A reference picture with one active reference.
     pub fn build(&self, picture: &Picture, frame_num: u32, sps: &Sps) -> Vec<u8> {
         let idr_pic_id = match picture {
             Picture::MainIdr { idr_pic_id } => Some(*idr_pic_id),

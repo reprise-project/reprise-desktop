@@ -1,9 +1,7 @@
-//! The edit menu over every single-line text field a program draws: a right press in the
-//! focused field (or one the press focused), the Menu key or Shift+F10 open
-//! [`reprisekit::controls::editmenu`]'s menu, and a pick runs as its shortcut key, so the field's
-//! own Ctrl+Z, Ctrl+X, Ctrl+C, Ctrl+V, Delete and Ctrl+A handling does the work. Fields are
-//! found by the [`TextSpot`] the focused one reports as it draws; multi-line ones keep their
-//! program's own menu. The menu shows on popups of its own ([`crate::menupopup`]).
+//! The edit menu over every single-line text field a program draws. A pick runs as its shortcut
+//! key, so the field's own Ctrl+Z, Ctrl+X, Ctrl+C, Ctrl+V, Delete and Ctrl+A handling does the
+//! work. Fields are found by the [`TextSpot`] the focused one reports as it draws; multi-line ones
+//! keep their program's own menu. The menu shows on popups of its own ([`crate::menupopup`]).
 
 use reprisekit::controls::editmenu::{self, Live, Menu, Step};
 use reprisekit::controls::hosted::{Chain, Hosted};
@@ -33,16 +31,13 @@ impl Chain for Open {
     }
 }
 
-/// What [`EditMenu::event`] did with an event.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Outcome {
-    /// The program gets the event.
     Pass,
-    /// The menu took it.
     Taken,
-    /// The menu took it and changed: the window draws again.
+    /// The menu took it and changed.
     Redraw,
-    /// The menu closed on a pick: the window draws again and the program gets this key.
+    /// The menu closed on a pick: the program gets this key.
     Run(KeyInput),
 }
 
@@ -51,7 +46,7 @@ fn field(spot: Option<&TextSpot>) -> Option<&TextSpot> {
     spot.filter(|s| !s.multiline)
 }
 
-/// The key press a pick stands for, as the seat would have sent it.
+/// As the seat would have sent it.
 pub(crate) fn pick_key(cmd: editmenu::Command) -> KeyInput {
     let (sym, ctrl) = editmenu::shortcut(cmd);
     KeyInput {
@@ -170,14 +165,12 @@ impl EditMenu {
         self.open.as_ref().filter(|o| o.win == win).map(|o| &o.menu)
     }
 
-    /// The open menu and its window, for its popups ([`crate::menupopup`]); dismissing it
-    /// closes the menu.
+    /// For the menu's popups ([`crate::menupopup`]); dismissing it closes the menu.
     pub fn hosted(&mut self) -> Option<(WinId, Box<dyn Hosted + '_>)> {
         let win = self.open.as_ref()?.win;
         Some((win, Box::new(&mut self.open)))
     }
 
-    /// Drops what belongs to a window `live` says is gone.
     pub fn retain(&mut self, live: impl Fn(WinId) -> bool) {
         if self.open.as_ref().is_some_and(|o| !live(o.win)) {
             self.open = None;
@@ -242,7 +235,6 @@ mod tests {
         f
     }
 
-    /// The spot the form's focused field reports as it draws.
     fn drawn(f: &Form, ctx: &Ctx) -> Option<TextSpot> {
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         let px = ctx.theme.fonts.size_px;

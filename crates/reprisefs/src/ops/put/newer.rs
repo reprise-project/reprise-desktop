@@ -1,6 +1,5 @@
-//! A copy of a folder brought up to date ([`copy_newer`]): a walk over both folders held open, as a
-//! merge's, that copies what is missing or older there and leaves the rest. Each file goes as in any
-//! put, into a part beside its name that then takes the name.
+//! [`copy_newer`] brings a copy of a folder up to date over both folders held open. Each file goes
+//! through a part beside its name, as in any put.
 
 use super::{
     Folder, MAX_DEPTH, Over, PutError, Replace, Swap, fs_type, id_of, land_part, links, merges,
@@ -23,28 +22,24 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
-/// What [`copy_newer`] did not copy as it is.
+/// Why an entry was not copied as it is.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CopyNote {
-    /// It could not be copied, for this reason.
     Failed(String),
-    /// The one there is newer, and stays.
+    /// The one there is newer.
     Newer,
     /// A link, for a drive that holds none.
     Link,
     /// A socket or a device, which holds nothing to copy.
     Special,
-    /// It was gone before it was copied.
     Gone,
     /// Another program changed the one there meanwhile: both are there, one under this name.
     Beside(OsString),
 }
 
-/// Copies what the folder `from` holds into the folder `name` in `into` (`shown` its path), made when
-/// it is not there: what is missing, and what is older there. Nothing there is deleted. No link there
-/// is followed and no other drive mounted there entered, so all of it lands below `into`, on its
-/// drive. `tell` gets each entry of `from` that was not copied as it is, by its path, as the walk
-/// meets it. Returns how many files and links were copied, and whether the drive took them all.
+/// Copies into the folder `name` in `into` (`shown` its path) what `from` holds and it lacks or has
+/// older. Nothing there is deleted, no link followed and no other drive entered. `tell` gets each
+/// entry not copied as it is. Returns how many went, and whether the drive took them all.
 pub fn copy_newer(
     from: &Path,
     (into, shown): (&File, &Path),
@@ -78,9 +73,8 @@ pub fn copy_newer(
     (walk.copied, done)
 }
 
-/// What one run shares.
 struct Walk<'a> {
-    /// The folder the copy goes into, which is never copied itself.
+    /// Never copied itself.
     into: Option<FileId>,
     gadget: Option<u32>,
     stop: AtomicBool,
@@ -88,15 +82,14 @@ struct Walk<'a> {
     tell: &'a mut dyn FnMut(&Path, CopyNote),
 }
 
-/// The mode of a folder until all of it is there: private, and by the sticky bit the next run tells
-/// one that a stop left from one a person made private.
+/// A folder's mode until all of it is there: the sticky bit tells one that a stop left from one a
+/// person made private.
 const UNFINISHED: u32 = 0o1700;
 
-/// The names in a source folder, and those its copy held before this run.
+/// The names in a source folder, and those its copy held before.
 type Names<'a> = (&'a [CString], &'a HashSet<CString>);
 
 impl Walk<'_> {
-    /// Brings the folder `name` in `to` up to date with the open folder `src`.
     fn folder(
         &mut self,
         (src, shown): (&File, &Path),
@@ -154,7 +147,6 @@ impl Walk<'_> {
         Ok(())
     }
 
-    /// The mode a copy of what `meta` is of gets.
     fn rights(&self, meta: &Metadata) -> u32 {
         match self.gadget {
             Some(umask) if meta.is_dir() => 0o777 & !umask,
@@ -163,8 +155,7 @@ impl Walk<'_> {
         }
     }
 
-    /// Brings the entry `name` of `to` up to date with that of `from`, and tells what it left. One
-    /// that changes while it is copied gets a second try.
+    /// One that changes while it is copied gets a second try.
     fn entry(&mut self, from: Folder, to: Folder, name: &CStr, names: Names, depth: usize) {
         let os = OsStr::from_bytes(name.to_bytes());
         let path = from.shown.join(os);
@@ -297,8 +288,7 @@ impl Walk<'_> {
     }
 }
 
-/// Takes from the group and others of `copy` what `mode` does not give them. A drive that keeps no
-/// modes leaves it as it is.
+/// Takes from the group and others of `copy` what `mode` does not give them, on a drive with modes.
 pub(super) fn narrow(copy: &File, mode: u32) -> io::Result<()> {
     let has = copy.metadata()?.mode() & 0o7777;
     let more = has & 0o077 & !mode;
@@ -310,7 +300,6 @@ pub(super) fn narrow(copy: &File, mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// Opens the folder `name` in `to` through no link and onto no other drive.
 fn open_there(to: BorrowedFd, name: &CStr) -> io::Result<File> {
     let resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
     match open_resolved(to, name, libc::O_RDONLY | libc::O_DIRECTORY, resolve) {
@@ -327,9 +316,8 @@ fn in_the_way() -> io::Error {
     of_entry(io::ErrorKind::AlreadyExists, tr!("copy-in-the-way"))
 }
 
-/// Whether what `name` finds in `to`, the entry `id`, is the copy of another of the `names`: a drive
-/// may read two names as one (`Makefile` and `makefile` on FAT). Of two that find an entry with a
-/// third spelling, the first has it.
+/// Whether entry `id` is the copy of another of the `names`, as a drive may read two names as one
+/// (`Makefile` and `makefile` on FAT). Of two that find a third spelling, the first has it.
 fn of_another(to: BorrowedFd, name: &CStr, id: FileId, (names, there): Names) -> bool {
     if there.contains(name) {
         return false;
@@ -340,7 +328,6 @@ fn of_another(to: BorrowedFd, name: &CStr, id: FileId, (names, there): Names) ->
         .any(|other| stat_at(to, other).is_ok_and(|st| (st.st_dev, st.st_ino) == id))
 }
 
-/// How old a file's copy is, against the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Age {
     Older,
@@ -348,14 +335,13 @@ enum Age {
     Newer,
 }
 
-/// The steps file times are kept in, in nanoseconds: FAT's, that of sshfs and ext3, exFAT's, UDF's and
-/// NTFS's.
+/// The steps file times are kept in, in nanoseconds: FAT, sshfs and ext3, exFAT, UDF, NTFS.
 const STEPS: [i128; 5] = [2_000_000_000, 1_000_000_000, 10_000_000, 1_000, 100];
 
-/// The `statfs` types of FAT and exFAT.
+/// `statfs` types of FAT and exFAT.
 const FAT: [u64; 2] = [0x4d44, 0x2011_bab0];
 
-/// 1980 in UTC. FAT and exFAT date nothing before it, FAT by the clock of a time zone.
+/// 1980 in UTC, the first date FAT (by a time zone's clock) and exFAT hold.
 const FIRST_DATE: i64 = 315_532_800;
 
 /// Whether a drive that keeps no date before 1980 may have given `at` for an earlier one.
@@ -364,10 +350,9 @@ fn first_date(at: &Metadata) -> bool {
     quarter_hours && (at.mtime() - FIRST_DATE).abs() <= 14 * 3600
 }
 
-/// The [`Age`] of `there`, a copy at `dest` of the file `new` is of. A copy has the file's time, cut
-/// to a step of its drive's, or the first one the drive can hold. One with that time and another
-/// size was cut off by a power loss, and so was an empty one of any time: FAT writes a new name
-/// first, with no size and the time of the write.
+/// A copy has the file's time, cut to its drive's step, or the first one the drive can hold. One
+/// with that time and another size, or an empty one, was cut off by a power loss: FAT writes a new
+/// name first, with no size and the time of the write.
 fn age(new: &Metadata, there: &Metadata, dest: &Path) -> Age {
     if there.len() == 0 && new.len() > 0 {
         return Age::Older;
@@ -399,7 +384,6 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    /// A folder `Letters` to copy, and the `disk` it goes to.
     struct Case {
         t: tempfile::TempDir,
         from: PathBuf,
@@ -416,7 +400,7 @@ mod tests {
             Case { t, from, to }
         }
 
-        /// One run: how many went, and by name what did not.
+        /// How many went, and by name what did not.
         fn run(&self) -> (u64, Vec<(String, CopyNote)>) {
             let disk = self.to.parent().unwrap();
             let into = File::open(disk).unwrap();
@@ -435,7 +419,6 @@ mod tests {
         }
     }
 
-    /// Writes `text` to `path`, dated `days` ago.
     fn put(path: &Path, text: &str, days: u64) {
         fs::write(path, text).unwrap();
         let f = File::options().write(true).open(path).unwrap();

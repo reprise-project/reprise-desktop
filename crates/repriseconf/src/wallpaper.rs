@@ -24,12 +24,10 @@ pub enum Screens {
     One(String),
 }
 
-/// Points `[wallpaper] image` in the config at `config` at `picture`, ending a slideshow that
-/// would show in its place, or for [`Screens::One`] that output's own picture; a copy out of a
-/// compressed folder is kept elsewhere first ([`reprisefs::archivecopy::lasting_background`]).
-/// The config is written only once `gate` passes [`Gate::change`]; an action that gave up during
-/// the copy leaves it alone. The compositor picks the change up from the file. The error is the
-/// reason, worded for a box.
+/// Points `[wallpaper] image` in `config` at `picture`, ending a slideshow, or for [`Screens::One`]
+/// that output's own picture. A copy out of a compressed folder is kept elsewhere first
+/// ([`reprisefs::archivecopy::lasting_background`]). Written only once `gate` passes
+/// [`Gate::change`]. The error is the reason, worded for a box.
 pub fn set_background(
     config: &Path,
     picture: &Path,

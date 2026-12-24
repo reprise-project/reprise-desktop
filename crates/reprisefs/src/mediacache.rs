@@ -1,8 +1,7 @@
-//! What `ffprobe` read of sound and video files, kept in `$XDG_CACHE_HOME/reprise/media` so a
-//! folder opened again starts no `ffprobe` for them. A folder's answers are one file, named by the
-//! MD5 of its `file://` URI, with a JSON line per file; a later line for a name replaces an earlier
-//! one. Any window appends: a line torn by a crash or another program is skipped when it is read,
-//! and its song read anew.
+//! What `ffprobe` read of sound and video files, kept in `$XDG_CACHE_HOME/reprise/media`: one file
+//! per folder, named by the MD5 of its `file://` URI, with a JSON line per file. A later line for a
+//! name replaces an earlier one. Any window appends, so a torn line is skipped and its song read
+//! anew.
 
 use crate::media::Media;
 use serde::{Deserialize, Serialize};
@@ -32,7 +31,6 @@ const BLOCK: u64 = 4 << 10;
 /// ([`Item::changed`](crate::listing::Item::changed)): an answer holds while all stay.
 pub type Stamp = (u64, Option<i64>, Option<(i64, i64)>);
 
-/// The answers kept for a folder's files, by name.
 pub type Kept = HashMap<OsString, (Stamp, Media)>;
 
 #[derive(Serialize, Deserialize)]
@@ -91,7 +89,6 @@ impl Line {
     }
 }
 
-/// `bytes`' lines in order, those that are no [`Line`] left out.
 fn lines(bytes: &[u8]) -> impl DoubleEndedIterator<Item = Line> {
     (bytes.split(|&b| b == b'\n')).filter_map(|l| serde_json::from_slice(l).ok())
 }
@@ -116,7 +113,7 @@ pub struct MediaCache {
 }
 
 impl MediaCache {
-    /// The user's own; None without a home folder.
+    /// None without a home folder.
     pub fn system() -> Option<MediaCache> {
         Some(MediaCache::at(
             reprisexdg::cache_home()?.join("reprise/media"),
@@ -141,7 +138,7 @@ impl MediaCache {
         (self.root).join(format!("{:x}.jsonl", md5::compute(uri)))
     }
 
-    /// What is kept for the files of `folder`; nothing when its file is damaged past reading.
+    /// Nothing when the folder's file is damaged past reading.
     pub fn load(&self, folder: &Path) -> Kept {
         let bytes = crate::ops::read_regular_nofollow(&self.file(folder), self.file_max);
         (lines(&bytes.unwrap_or_default()))

@@ -11,7 +11,6 @@ use super::{Address, GIO_WAIT, Problem, run_gio};
 pub const ROOT: &str = "network:///";
 /// How long Avahi gets to browse and resolve what it has seen.
 const AVAHI_BUDGET: Duration = Duration::from_secs(3);
-/// The services the Network place lists.
 const TYPES: [&str; 2] = ["_smb._tcp", "_sftp-ssh._tcp"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,13 +142,11 @@ fn parse_list(out: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// The SMB and SFTP servers Avahi has seen on IPv4, by their announced names. Empty without
-/// Avahi.
+/// Over IPv4, by their announced names. Empty without Avahi.
 fn avahi() -> Vec<Entry> {
     avahi::with_system_bus(AVAHI_BUDGET, avahi_on)
 }
 
-/// [`avahi`] on `conn`, ending at `deadline`.
 async fn avahi_on(conn: &Connection, deadline: Instant) -> Vec<Entry> {
     entries(&avahi::browse_on(conn, &TYPES, IPV4, deadline).await)
 }

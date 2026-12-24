@@ -1,5 +1,5 @@
-//! The HTTP under IPP: one request per connection to cupsd, over its local
-//! socket when present (cupsd takes the peer's uid as credentials), else localhost:631.
+//! The HTTP under IPP, one request per connection. On its local socket cupsd takes the peer's uid
+//! as credentials.
 
 use std::io::{Read, Write};
 use std::net::ToSocketAddrs;
@@ -44,19 +44,18 @@ impl Server {
     }
 }
 
-/// What went wrong; the strings are the system's own words, for the log.
+/// The strings are the system's own words, for the log.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Unreachable(String),
     /// 401 or 403.
     Denied,
-    /// The connection broke mid-request.
+    /// Broke mid-request.
     Io(String),
-    /// A read or write waited past its timeout.
     TimedOut(String),
     /// Any other status but 2xx.
     Status(u16),
-    /// A reply that is not HTTP, or longer than [`MAX_REPLY`].
+    /// Not HTTP, or longer than [`MAX_REPLY`].
     BadReply(&'static str),
 }
 
@@ -68,12 +67,12 @@ pub struct Reply {
 trait Stream: Read + Write {}
 impl<T: Read + Write> Stream for T {}
 
-/// How long a read or write may stall: printers-app requests wait for cupsd's device
-/// discovery, which takes its own `timeout` first, and a print job's upload for a busy cupsd.
+/// Per read or write: cupsd's device discovery takes its own `timeout` first, and a busy cupsd
+/// stalls a print job's upload.
 pub const TIMEOUT: Duration = Duration::from_secs(60);
-/// How long a host named in `CUPS_SERVER` may take to accept the connection.
+/// For a host named in `CUPS_SERVER`.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-/// The longest reply read; a PPD list is a few MB.
+/// A PPD list is a few MB.
 pub const MAX_REPLY: usize = 64 << 20;
 
 fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error> {
@@ -107,8 +106,8 @@ fn connect(server: &Server, timeout: Duration) -> Result<Box<dyn Stream>, Error>
     })
 }
 
-/// The request head. On the local socket every request carries `PeerCred`, which
-/// cupsd checks against the peer uid and then treats as authenticated (admin operations need it).
+/// On the local socket cupsd checks `PeerCred` against the peer uid and then treats the request as
+/// authenticated, which admin operations need.
 fn head(method: &str, resource: &str, len: Option<u64>, server: &Server, user: &str) -> String {
     let mut h = format!("{method} {resource} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
     if let Some(len) = len {
@@ -127,8 +126,7 @@ pub fn post(server: &Server, resource: &str, body: &[u8], user: &str) -> Result<
     post_parts(server, resource, &[body], user, TIMEOUT)
 }
 
-/// A POST whose body is `parts` one after the other, each written as it is, with `timeout` for
-/// every read and write.
+/// The body is `parts` one after the other. `timeout` is for every read and write.
 pub fn post_parts(
     server: &Server,
     resource: &str,
@@ -142,8 +140,7 @@ pub fn post_parts(
     })
 }
 
-/// A POST whose body is `head` then the `len` bytes read from `rest`, copied a buffer at a time,
-/// with `timeout` for every read and write.
+/// The body is `head`, then `len` bytes from `rest`. `timeout` is for every read and write.
 pub fn post_read(
     server: &Server,
     resource: &str,
@@ -169,7 +166,7 @@ pub fn post_read(
     )
 }
 
-/// A POST of a body `len` bytes long, which `write` writes.
+/// `write` writes the body, `len` bytes.
 fn post_body(
     server: &Server,
     resource: &str,
@@ -202,8 +199,8 @@ pub fn get(server: &Server, resource: &str, user: &str) -> Result<Reply, Error> 
     read_reply(&mut s)
 }
 
-/// Read one response. cupsd can leave the connection open after an error reply
-/// despite `Connection: close`, so the body's length (or last chunk) says when it's complete.
+/// cupsd can leave the connection open after an error reply despite `Connection: close`, so the
+/// body's length or last chunk says when it is complete.
 fn read_reply(s: &mut dyn Stream) -> Result<Reply, Error> {
     let mut raw = Vec::new();
     let mut buf = [0u8; 16 * 1024];
@@ -225,7 +222,7 @@ fn read_reply(s: &mut dyn Stream) -> Result<Reply, Error> {
     }
 }
 
-/// Split a whole response into status and body, undoing chunked coding; with neither length nor chunking the body runs to the end.
+/// With neither a length nor chunking the body runs to the end.
 fn parse_reply(raw: &[u8]) -> Result<Reply, Error> {
     let bad = Error::BadReply;
     let Head {
@@ -282,7 +279,7 @@ fn reply_head(raw: &[u8]) -> Option<Head> {
     })
 }
 
-/// How far a reply being read has got, so each read scans only the bytes the last one did not.
+/// How far a reply has been read, so each read scans only the new bytes.
 #[derive(Default)]
 struct Progress {
     head: Option<Head>,
@@ -293,9 +290,8 @@ struct Progress {
 }
 
 impl Progress {
-    /// Whether `raw`, the reply read so far (only ever grown), is whole: the head, and a body of
-    /// the stated length or up to the last chunk (else to stream end). A bad chunk size ends it
-    /// too, for `parse_reply` to refuse.
+    /// Whether `raw`, which only ever grows, is a whole reply. A bad chunk size ends it too, for
+    /// `parse_reply` to refuse.
     fn whole(&mut self, raw: &[u8]) -> bool {
         if self.head.is_none() {
             let from = self.scanned.saturating_sub(3);
@@ -325,7 +321,7 @@ impl Progress {
             if size == 0 {
                 return true;
             }
-            // A size past the end of memory is a reply `parse_reply` refuses.
+            // Overflows: `parse_reply` refuses it.
             let Some(next) = size.checked_add(eol + 4) else {
                 return true;
             };
@@ -337,7 +333,7 @@ impl Progress {
     }
 }
 
-/// A chunk's size line, its extensions dropped.
+/// Extensions dropped.
 fn chunk_size(line: &[u8]) -> Option<usize> {
     let s = std::str::from_utf8(line).ok()?;
     usize::from_str_radix(s.split(';').next()?.trim(), 16).ok()
@@ -393,7 +389,6 @@ mod tests {
         assert!(!head("POST", "/", Some(3), &tcp, "ann").contains("Authorization"));
     }
 
-    /// What a socket server at a fresh path received for one request it answers `200 OK`.
     fn served(
         post: impl FnOnce(&Server) -> Result<Reply, Error>,
     ) -> (Result<Reply, Error>, Vec<u8>) {

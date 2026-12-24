@@ -1,4 +1,4 @@
-//! Drag and drop through the data device: drags this program starts and drops it takes.
+//! The data device: drags this program starts and drops it takes.
 
 use crate::clipboard::{read_capped, read_capped_in};
 use crate::draw::copy_pixels;
@@ -44,9 +44,9 @@ pub(crate) struct Outgoing {
     staged: Option<crate::Staged>,
     pub(crate) icon: Option<DragIcon>,
     source: DragSource,
-    /// The mime naming this drag ([`dnd::drag_mark`]).
+    /// [`dnd::drag_mark`].
     mark: Option<String>,
-    /// The mimes the source offers; a request for another gets nothing.
+    /// A request for another mime gets nothing.
     offered: Vec<String>,
 }
 
@@ -64,7 +64,6 @@ impl Drop for DragIcon {
     }
 }
 
-/// An shm buffer holding `image`'s device pixels.
 fn icon_buffer(image: &Canvas, shm: &Shm) -> Option<(Buffer, SlotPool)> {
     let (dw, dh) = image.device_size();
     if dw == 0 || dh == 0 || dw > MAX_SIDE as u32 || dh > MAX_SIDE as u32 {
@@ -78,7 +77,7 @@ fn icon_buffer(image: &Canvas, shm: &Shm) -> Option<(Buffer, SlotPool)> {
 }
 
 impl DragIcon {
-    /// Shows a buffer drawn at another scale; the grab, in logical px, stays where it was.
+    /// The grab, in logical px, stays where it was.
     fn redraw(&self) {
         self.surface.set_buffer_scale(self.scale);
         if self.buffer.attach_to(&self.surface).is_err() {
@@ -114,8 +113,7 @@ pub(crate) struct Asked {
 /// So the dragging program never waits on a menu nobody answers.
 const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The sandboxed drop checks that may wait at once: a check has no deadline, so a hung portal
-/// mount holds each one's thread.
+/// A sandboxed drop check has no deadline, so a hung portal mount holds each one's thread.
 const DROP_CHECKS_MAX: usize = 4;
 
 pub(crate) struct Incoming {
@@ -131,15 +129,13 @@ pub(crate) struct Incoming {
     source: Actions,
     action: Option<DragAction>,
     accept: Option<(Accept, &'static str)>,
-    /// Whether the files read ahead of the drop were there; None until
-    /// that read lands. It picks the mime a `DropKind::Uris` drop is read
-    /// in (`dnd::drop_mime`).
+    /// Whether the files read ahead of the drop were there; None until that read lands. It picks
+    /// the mime a `DropKind::Uris` drop is read in (`dnd::drop_mime`).
     files: Option<bool>,
-    /// Its files come through the document portal (`dnd::through_portal`):
-    /// a sandboxed program's drag. They are never moved.
+    /// Its files come through the document portal (`dnd::through_portal`) and are never moved.
     portal: bool,
-    /// The compositor's mark ([`Mark`]): a sandboxed program's URI list is then held to
-    /// [`dnd::held_drop`] for its app, and its files are never moved.
+    /// A sandboxed program's URI list is held to [`dnd::held_drop`] for its app, and its files are
+    /// never moved.
     mark: Mark,
 }
 
@@ -196,8 +192,8 @@ impl Host {
         });
     }
 
-    /// A pointer button came up on one of this program's surfaces. A running drag takes every
-    /// button, so once none is held a drag that has not dropped never started.
+    /// A running drag takes every button, so once none is held a drag that has not dropped never
+    /// started.
     pub(crate) fn pointer_released(&mut self) {
         if self.buttons_held > 0 {
             return;
@@ -218,8 +214,7 @@ impl Host {
         })
     }
 
-    /// The compositor shows drag icon `surface` at `factor` now: the program draws its image
-    /// again at that scale. False when `surface` is no drag icon.
+    /// The program draws its image again at `factor`. False when `surface` is no drag icon.
     pub(crate) fn rescale_drag_icon(
         &mut self,
         surface: &wl_surface::WlSurface,
@@ -238,7 +233,6 @@ impl Host {
         true
     }
 
-    /// The running drag's icon shows the program's image drawn again at `scale`.
     pub(crate) fn draw_drag_icon(&mut self, scale: i32) {
         let Some(win) = self.drag_out.as_ref().map(|o| o.win) else {
             return;
@@ -276,9 +270,8 @@ impl Host {
             .filter(|o| o.source.inner() == source)
     }
 
-    /// The program answered a drag over window `win`. An answer that
-    /// changes nothing is not resent: `set_actions` makes the compositor
-    /// pick the action again.
+    /// An answer that changes nothing is not resent: `set_actions` makes the compositor pick the
+    /// action again.
     pub(crate) fn drag_accept(&mut self, win: WinId, accept: Option<Accept>) {
         let Some(inc) = self.drag_in.as_mut().filter(|i| i.win == win) else {
             return;
@@ -366,11 +359,9 @@ impl Host {
         }
     }
 
-    /// Settle the `Ask` drop with the user's choice, or cancel it: an
-    /// offer destroyed unfinished cancels the drag at its source. A
-    /// choice the source does not allow would leave the compositor no
-    /// action to finish with (a protocol error), so it cancels too, and
-    /// so does an offer already gone; the window hears `DropCancelled`.
+    /// Settle the `Ask` drop with the user's choice, or cancel it: an offer destroyed unfinished
+    /// cancels the drag at its source. A choice the source does not allow (finishing it is a
+    /// protocol error) and an offer already gone cancel it too; the window hears `DropCancelled`.
     pub(crate) fn answer_drop(&mut self, action: Option<DragAction>) {
         let Some(asked) = self.asked_drop.take() else {
             return;
@@ -415,8 +406,7 @@ impl Host {
                 if mime == dnd::FILE_TRANSFER {
                     host.retrieve(buf.bytes(), move |host, paths| match paths {
                         Some(paths) => host.peeked(&offer, paths),
-                        // No files through the portal (a source that sends
-                        // its key only at the drop): the URI list.
+                        // A source that sends its key only at the drop: the URI list.
                         None => {
                             let uris = host.drag_in.as_ref().is_some_and(|i| {
                                 i.offer == offer && i.mimes.iter().any(|m| m == URI_LIST)
@@ -470,10 +460,9 @@ impl Host {
         });
     }
 
-    /// Runs `check` on a thread of its own and `done` on the loop with its answer: a check that
-    /// opens files under the document portal can wait on the portal's mount. When no thread
-    /// starts, or [`DROP_CHECKS_MAX`] still wait on a hung mount, `done` takes the refusal,
-    /// `T::default()`.
+    /// Runs `check` on its own thread, as opening files under the document portal can wait on its
+    /// mount, and `done` on the loop. When no thread starts, or [`DROP_CHECKS_MAX`] still wait,
+    /// `done` takes the refusal, `T::default()`.
     pub(crate) fn off_loop<T: Default + Send + 'static>(
         &mut self,
         check: impl FnOnce() -> T + Send + 'static,
@@ -620,8 +609,7 @@ impl DataDeviceHandler for Host {
             return;
         };
         offer.accept_mime_type(offer.serial, None);
-        // A v1 or v2 offer has no actions and no finish: the host takes
-        // only drops it can settle, so such a drag is refused.
+        // A v1 or v2 offer has no actions and no finish; the host takes only drops it can settle.
         if offer.inner().version() < 3 {
             return;
         }
@@ -667,7 +655,7 @@ impl DataDeviceHandler for Host {
         if let Some(mime) = peek.filter(|_| !own) {
             self.peek_files(offer.inner().clone(), mime);
         }
-        // The program knows its own drag's files, the field or file dialog under the drag does not.
+        // The field or file dialog under the drag does not know its files.
         if own
             && self.field_drag.is_some_and(|(over, _)| over == win)
             && let Some(paths) = self.drag_out.as_ref().map(|o| o.paths.clone())
@@ -700,7 +688,7 @@ impl DataDeviceHandler for Host {
         let Some(inc) = self.drag_in.take() else {
             return;
         };
-        // The window's wait judges the drop as the press it is, when the button comes up.
+        // The window's wait judges the drop as a press.
         let (x, y) = inc.pos;
         let press = Event::Pointer(PointerInput::Press {
             x,
@@ -711,7 +699,7 @@ impl DataDeviceHandler for Host {
         });
         let drop = DropId(self.next_drop);
         let landed = Event::DragLanded { x, y, drop };
-        // A window behind a modal child refuses the drop now: it ends its drag as it lands.
+        // A window behind a modal child refuses the drop as it lands.
         let held = self.app.holds_back(inc.win, &press) || self.gated(inc.win, &landed);
         let (Some((accept, mime)), Some(action), false) = (inc.accept, inc.action, held) else {
             inc.offer.destroy();
@@ -751,13 +739,12 @@ struct Landing {
     mark: Mark,
     /// Its files come out after the drag started, so the read waits for them longer.
     staged: bool,
-    /// The type the picture beside a dropped link is read as, once the link is in.
+    /// The mime the picture beside a dropped link is read as, once the link is in.
     picture: Option<String>,
 }
 
 impl DataOfferHandler for Host {
-    /// The dragging program changed what it allows. SCTK holds the
-    /// offer's lock here, so only the raw offer is touched.
+    /// SCTK holds the offer's lock here, so only the raw offer is touched.
     fn source_actions(
         &mut self,
         _: &Connection,
@@ -770,8 +757,7 @@ impl DataOfferHandler for Host {
         }
     }
 
-    /// The compositor picked another action for the drag over us. SCTK
-    /// holds the offer's lock here, so only the raw offer is touched.
+    /// SCTK holds the offer's lock here, so only the raw offer is touched.
     fn selected_action(
         &mut self,
         _: &Connection,
@@ -827,8 +813,7 @@ impl DataSourceHandler for Host {
             if !out.offered.contains(&mime) {
                 return;
             }
-            // Each request is its own transfer: a target may read the key
-            // while the drag passes over it and again at the drop.
+            // A target may read the key while the drag passes over it and again at the drop.
             if let Some(staged) = out.staged.clone() {
                 let names = mime == dnd::STAGED;
                 let as_mime = if names { URI_LIST } else { &mime };

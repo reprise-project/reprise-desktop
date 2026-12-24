@@ -1,8 +1,7 @@
-//! An entry a copy made and could not finish: removed at once, or, when the drive went away with the
-//! copy, once the host has answered. It is told from another writer's entry by the device and inode
-//! it had when made, held open meanwhile, as a FUSE drive numbers a file anew once nothing holds it.
-//! gvfs keeps the number with the path while a file is held, so another writer's file there passes for
-//! the copy's: what protects it is the part's private name, the copy's own or that of a folder above.
+//! An entry a copy made and could not finish: removed at once or, when the drive went away, once
+//! the host has answered. It is told from another writer's by its device and inode, held open
+//! meanwhile, as a FUSE drive numbers a file anew once nothing holds it. gvfs keeps the number with
+//! the path, so there only the part's private name protects another writer's file.
 
 use super::at;
 use super::erase::{self, Tree};
@@ -72,8 +71,7 @@ impl Cut {
         }
     }
 
-    /// Tries again in `dir`, the folder it was made in; an error while the entry, or one that took its
-    /// place, holds the name.
+    /// An error while the entry, or one that took its place, holds the name in `dir`.
     pub(super) fn remove(&self, dir: BorrowedFd) -> io::Result<()> {
         match clear(dir, &self.name, self.id) {
             Cleared::Gone => Ok(()),
@@ -139,8 +137,8 @@ fn try_clear(dir: BorrowedFd, name: &CStr, id: Option<FileId>) -> io::Result<Cle
     Ok(Cleared::Gone)
 }
 
-/// `name` was not found in `dir`. A share gvfs lost finds nothing at all, its own folder included, so
-/// the folder answers for the name.
+/// A share gvfs lost finds nothing at all, its own folder included, so the folder answers for
+/// `name`.
 fn gone(dir: BorrowedFd, name: &CStr) -> Cleared {
     let silent = |_| Cleared::Stays(io::Error::from_raw_os_error(libc::ENOTCONN));
     if let Err(e) = at::id_now(dir, c"") {
@@ -155,8 +153,8 @@ fn gone(dir: BorrowedFd, name: &CStr) -> Cleared {
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: whether the drive every copy on this thread writes to is out of reach: a write fails
-    /// with `EIO` past the first bytes, and so does a removal.
+    /// Tests: the drive of this thread's copies is gone: writes past the first bytes and removals
+    /// fail.
     pub(crate) static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -168,7 +166,6 @@ pub(super) fn open_below(dir: &std::path::Path) -> usize {
         .count()
 }
 
-/// Tests: fails while the drive is [`LOST`].
 #[cfg(test)]
 pub(super) fn lost() -> io::Result<()> {
     match LOST.get() {

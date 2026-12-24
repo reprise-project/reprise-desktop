@@ -1,5 +1,5 @@
 //! A helper program run within a deadline, in a process group of its own that is killed when the
-//! program ends or runs out of time, and that dies with the thread that ran it.
+//! program ends or runs late. It dies with the thread that ran it.
 
 use std::io::Read;
 use std::os::unix::process::CommandExt;
@@ -10,11 +10,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(20);
-/// How long the pipes get to reach their end once the program and its group are gone, so output
-/// written just before the deadline is still read.
+/// For the pipes to reach their end after the kill, so output written just before is still read.
 const DRAIN: Duration = Duration::from_millis(250);
 
-/// How a [`run`] program ended, with what it wrote to the pipes the caller asked for.
+/// The text is empty for a pipe the caller did not ask for.
 #[derive(Debug)]
 pub struct Ran {
     pub status: ExitStatus,
@@ -25,10 +24,10 @@ pub struct Ran {
 #[derive(Debug)]
 pub enum Error {
     Spawn(std::io::Error),
-    /// It, or a process it left holding its pipes, ran past the deadline; its group is killed.
+    /// Also when a process it left holds its pipes past the deadline.
     Timeout,
     Wait(std::io::Error),
-    /// It wrote more than [`run_capped`] allows to a pipe; its group is killed.
+    /// Wrote more than [`run_capped`] allows.
     TooMuch,
 }
 
@@ -42,13 +41,11 @@ impl std::fmt::Display for Error {
     }
 }
 
-/// `cmd`'s program gets SIGKILL when the thread that spawns it ends, or the process does. A
-/// set-id program drops the signal at exec.
+/// SIGKILL when the spawning thread or the process ends. A set-id program drops the signal at exec.
 pub fn die_with_thread(cmd: &mut Command) {
     die_by(cmd, libc::SIGKILL);
 }
 
-/// [`die_with_thread`] by `signal`.
 fn die_by(cmd: &mut Command, signal: libc::c_int) {
     let parent = std::process::id() as libc::pid_t;
     // SAFETY: prctl and getppid are async-signal-safe, and nothing allocates between fork and
@@ -66,22 +63,20 @@ fn die_by(cmd: &mut Command, signal: libc::c_int) {
     }
 }
 
-/// Run `cmd` for at most `within`, reading the stdout and stderr it pipes. Whatever the program
-/// leaves running in its group is killed once it ends. The program's death signal follows the
-/// calling thread, which waits here until it ends.
+/// Waits here, on the thread that the program's death signal follows. What the program leaves
+/// running in its group is killed once it ends.
 pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
     run_capped(cmd, within, u64::MAX)
 }
 
-/// [`run`] that keeps at most `max` bytes of each pipe: past that it kills the group and fails
-/// with [`Error::TooMuch`].
+/// [`run`] that fails with [`Error::TooMuch`] once a pipe passes `max` bytes.
 pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, Error> {
     let end = Instant::now() + within;
     cmd.process_group(0);
     die_with_thread(cmd);
     let mut child = cmd.spawn().map_err(Error::Spawn)?;
     let group = child.id() as libc::pid_t;
-    // Each pipe drains on a thread of its own, so a full one cannot hold the program up.
+    // On threads of their own, so a full pipe cannot hold the program up.
     let over = Arc::new(AtomicBool::new(false));
     let stdout = read(child.stdout.take(), max, &over);
     let stderr = read(child.stderr.take(), max, &over);
@@ -102,14 +97,14 @@ pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, 
         }
         if Instant::now() >= end {
             kill_group(group);
-            // A program stuck on a dead mount may outlive SIGKILL for a while.
+            // It may outlive SIGKILL for a while on a dead mount.
             std::thread::spawn(move || child.wait());
             return Err(Error::Timeout);
         }
         std::thread::sleep(POLL);
     }
-    // Unreaped, the program's pid still names its group, so what it left goes with it. Once
-    // someone else reaped it, the group may name another's processes.
+    // While unreaped, its pid still names its group. Once someone else reaped it, the group may
+    // be another program's.
     if ours {
         kill_group(group);
     }
@@ -129,12 +124,10 @@ pub fn run_capped(cmd: &mut Command, within: Duration, max: u64) -> Result<Ran, 
     }
 }
 
-/// [`run_capped`] for a program that keeps answering on its piped stdout. `each` gets every chunk
-/// as it lands and returns the instant the next must land by (the first by `due`), or None once
-/// it has all it wants. Its group is killed when it ends, when `each` returns None, and when
-/// `stop` is set; those return Ok. Past `max` bytes in all it fails with [`Error::TooMuch`], and
-/// late with [`Error::Timeout`]. stderr is not read. Its death signal is SIGTERM, for a shell to
-/// pass on to what it started.
+/// For a program that keeps answering on its piped stdout; stderr is not read. `each` gets every
+/// chunk and returns when the next is due (the first by `due`), or None once it has all it wants,
+/// which ends the run with Ok, as `stop` and the program's own end do. `max` counts all bytes. The
+/// death signal is SIGTERM, for a shell to pass on to what it started.
 pub fn run_streamed(
     cmd: &mut Command,
     due: Instant,
@@ -174,7 +167,7 @@ pub fn run_streamed(
         if !open {
             match ended(group) {
                 Some(false) => std::thread::sleep(POLL),
-                // As in run_capped: while unreaped, the pid still names the group it left.
+                // While unreaped, its pid still names its group.
                 Some(true) => break None,
                 None => return child.wait().map(drop).map_err(Error::Wait),
             }
@@ -193,13 +186,13 @@ pub fn run_streamed(
         }
     };
     kill_group(group);
-    // A program stuck on a dead mount may outlive SIGKILL for a while.
+    // It may outlive SIGKILL for a while on a dead mount.
     std::thread::spawn(move || child.wait());
     failed.map_or(Ok(()), Err)
 }
 
-/// `pipe` read to its end on a thread, or until it passes `max` bytes, which sets `over` and
-/// closes it; empty text at once when the caller did not pipe it, or when it is not UTF-8.
+/// Passing `max` bytes sets `over` and closes the pipe. Sends empty text for no pipe and for text
+/// that is not UTF-8.
 fn read(
     pipe: Option<impl Read + Send + 'static>,
     max: u64,
@@ -225,8 +218,7 @@ fn read(
     rx
 }
 
-/// Whether child `pid` has ended, left unreaped; None when it cannot be waited on (reaped
-/// elsewhere), for the wait to report.
+/// Leaves the child unreaped. None when it cannot be waited on, as when reaped elsewhere.
 pub fn ended(pid: libc::pid_t) -> Option<bool> {
     // SAFETY: an all-zero siginfo_t is valid, and waitid only writes into it.
     unsafe {
@@ -239,7 +231,6 @@ pub fn ended(pid: libc::pid_t) -> Option<bool> {
     }
 }
 
-/// SIGKILL to every process in group `group`, which may already be gone.
 pub fn kill_group(group: libc::pid_t) {
     // SAFETY: a plain system call; the group may already be gone.
     unsafe {
@@ -263,8 +254,8 @@ mod tests {
         cmd
     }
 
-    /// Whether the process whose pid `dir`'s `left` holds is dead within 5 s. A zombie counts:
-    /// in a container whose init reaps nothing, the killed orphan stays one.
+    /// Whether the process whose pid is in `left` dies within 5 s. A zombie counts: a container's
+    /// init may reap nothing.
     fn gone(dir: &Path) -> bool {
         let pid: libc::pid_t = std::fs::read_to_string(dir.join("left"))
             .unwrap()

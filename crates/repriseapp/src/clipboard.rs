@@ -26,17 +26,16 @@ use zeroize::Zeroizing;
 pub(crate) const TEXT_MIME: &str = "text/plain;charset=utf-8";
 
 impl Host {
-    /// Whether the clipboard holds text, read off the live offer as `CLIPBOARD_TEXT` is.
+    /// Read off the live offer, as `CLIPBOARD_TEXT` is.
     pub(crate) fn clipboard_text(&self) -> bool {
         self.selection_offer()
             .is_some_and(|o| o.with_mime_types(text_mime).is_some())
     }
 
     /// The clipboard for a file dialog's File name
-    /// ([`Extended::drop_file_dialog`](crate::Extended::drop_file_dialog)): Ctrl+C and Ctrl+X put its
-    /// selection on the clipboard before the key reaches the dialog, and Ctrl+V asks for the
-    /// clipboard's text, which goes into the field it was pressed in. `true` when the program
-    /// does not get `ev`.
+    /// ([`Extended::drop_file_dialog`](crate::Extended::drop_file_dialog)). Ctrl+C and Ctrl+X copy
+    /// before the key reaches the dialog, so they return false. `true` when the program does not
+    /// get `ev`.
     pub(crate) fn file_dialog_clipboard(&mut self, win: WinId, ev: &Event) -> bool {
         let Some(fd) = self.app.drop_file_dialog(win) else {
             return false;
@@ -115,7 +114,7 @@ impl Host {
         self.offer_files(clip);
     }
 
-    /// [`Host::copy_files`] keeping the cut reads, for a trim of a cut this program offered.
+    /// Keeps the cut reads, for a trim of a cut this program offered.
     fn offer_files(&mut self, clip: FileClip) {
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
@@ -151,8 +150,8 @@ impl Host {
         );
     }
 
-    /// Read the clipboard's files for `win`: a cut marked in [`reprisefs::fileclip::KDE_CUT`]
-    /// first, then the files, both through the offer the mark was read from.
+    /// A cut marked in [`reprisefs::fileclip::KDE_CUT`] is read first, then the files, both through
+    /// the same offer.
     pub(crate) fn paste_files(&mut self, win: WinId) {
         use reprisefs::fileclip;
         let Some(offer) = self.selection_offer() else {
@@ -185,8 +184,8 @@ impl Host {
         }
     }
 
-    /// The files read as `mime`, for a new paste, or for paste `id` asked at `asked` and out
-    /// since (a cut marker read first), whose read shares [`PASTE_TIMEOUT`] with the marker's.
+    /// `out` is a paste asked already, whose cut marker was read first: this read shares
+    /// [`PASTE_TIMEOUT`] with the marker's.
     fn paste_files_as(
         &mut self,
         win: WinId,
@@ -236,14 +235,13 @@ impl Host {
         }
     }
 
-    /// Lands paste `id` of `clip`, read through `offer`.
     fn files_pasted(&mut self, id: PasteId, offer: SelectionOffer, clip: FileClip) {
         let cut = (clip.cut).then(|| self.cut_reads.read(offer, clip.paths.clone()));
         self.paste_landed(id, Some(Event::PastedFiles(clip, cut)));
     }
 
-    /// A paste of a cut moved `done.moved`. [`Trim::of`] picks the change; without the keyboard,
-    /// which the compositor requires, it waits for [`Host::retry_cut_trim`].
+    /// The compositor requires the keyboard for a change; without it the trim waits for
+    /// [`Host::retry_cut_trim`].
     pub(crate) fn cut_moved(&mut self, done: CutMoved) {
         let Some((read, held)) = self.cut_reads.take(done.read) else {
             return;
@@ -264,7 +262,6 @@ impl Host {
         self.retry_cut_trim();
     }
 
-    /// Makes `trim` of the cut holding `held`.
     fn trim_cut(&mut self, held: &[PathBuf], trim: Trim) {
         match trim {
             Trim::Keep => {}
@@ -310,7 +307,7 @@ impl Host {
         );
     }
 
-    /// [`Host::retry_cut_trim`] once the cut marker, if any, is read: reads `offer`'s files.
+    /// [`Host::retry_cut_trim`] once the cut marker, if any, is read.
     fn settle_cut(&mut self, offer: SelectionOffer, mime: &'static str, marked: bool) {
         let Ok(pipe) = offer.receive(mime.to_string()) else {
             return;
@@ -386,9 +383,8 @@ impl Host {
         id
     }
 
-    /// Read paste `id` from `pipe` into `buf` for up to `timeout`; `make_event` turns what came
-    /// (None when the read failed) into what its window gets. A pipe the loop refuses lands as
-    /// nothing; the input it held goes on at the turn's end.
+    /// `make_event` gets None when the read failed. A pipe the loop refuses lands as nothing; the
+    /// input it held goes on at the turn's end.
     fn read_paste(
         &mut self,
         id: PasteId,
@@ -409,7 +405,7 @@ impl Host {
         }
     }
 
-    /// Paste `id`'s answer `ev` came: it goes to its window, then the input that waited on it.
+    /// The answer goes to its window, then the input that waited on it.
     fn paste_landed(&mut self, id: PasteId, ev: Option<Event>) {
         self.paste_wait.land(id, ev);
         self.replay_input();
@@ -431,8 +427,7 @@ impl Host {
         }
     }
 
-    /// At a turn's end: drops the pastes out for windows that closed, then hands on what no paste
-    /// holds any longer.
+    /// At a turn's end: drops the pastes out for closed windows, then hands on what none holds.
     pub(crate) fn settle_pastes(&mut self) {
         let open = |w: WinId| w == MAIN || self.slots.iter().any(|s| s.id == w);
         if self.paste_wait.close(open) {
@@ -442,10 +437,9 @@ impl Host {
     }
 }
 
-/// Read `pipe` on the loop until its writer closes it, then hand the
-/// bytes to `done`. The writer is any client: an offer past the cap, or
-/// one still open after `timeout` (written to or not), is dropped and
-/// `done` gets None. `done` runs once; false when the loop refuses the pipe and it never runs.
+/// Read `pipe` on the loop until its writer closes it. The writer is any client: an offer past the
+/// cap, or still open after `timeout`, is dropped and `done` gets None. False when the loop refuses
+/// the pipe; `done` then never runs.
 pub(crate) fn read_capped<D: 'static>(
     handle: &LoopHandle<'static, D>,
     pipe: ReadPipe,
@@ -455,7 +449,7 @@ pub(crate) fn read_capped<D: 'static>(
     read_capped_in(handle, pipe, timeout, PasteBuf::default(), done)
 }
 
-/// [`read_capped`] into `buf`, whose cap holds.
+/// `buf`'s cap holds.
 pub(crate) fn read_capped_in<D: 'static>(
     handle: &LoopHandle<'static, D>,
     pipe: ReadPipe,
@@ -501,11 +495,10 @@ pub(crate) fn read_capped_in<D: 'static>(
 
 const PNG_MIME: &str = "image/png";
 
-/// The largest picture a paste reads.
 const MAX_IMAGE_BYTES: usize = 256 << 20;
 
-/// The picture types an image paste reads, best first: PNG, then the others the `image` crate
-/// reads, then JPEG XL and AVIF, which take a reprise-decode run.
+/// Best first: PNG, then the others the `image` crate reads, then JPEG XL and AVIF, which take a
+/// reprise-decode run.
 const IMAGE_MIMES: [&str; 11] = [
     PNG_MIME,
     "image/bmp",
@@ -520,17 +513,16 @@ const IMAGE_MIMES: [&str; 11] = [
     "image/avif",
 ];
 
-/// The type an image paste reads out of a selection offering `types`, if it offers a picture.
+/// The type an image paste reads.
 pub(crate) fn image_mime(types: &[String]) -> Option<&'static str> {
     IMAGE_MIMES
         .into_iter()
         .find(|m| types.iter().any(|t| t == m))
 }
 
-/// The text types a paste reads, best first; `STRING` is X11's Latin-1 one.
+/// Best first; `STRING` is X11's Latin-1.
 const PASTE_MIMES: [&str; 5] = [TEXT_MIME, "text/plain", "UTF8_STRING", "TEXT", "STRING"];
 
-/// `buf` read as type `mime` of [`PASTE_MIMES`].
 pub(crate) fn pasted_text(mime: &str, buf: PasteBuf) -> String {
     if mime == "STRING" {
         buf.into_latin1_text()
@@ -539,7 +531,7 @@ pub(crate) fn pasted_text(mime: &str, buf: PasteBuf) -> String {
     }
 }
 
-/// The type a paste reads out of a selection offering `types`, if it offers text.
+/// The type a text paste reads.
 pub(crate) fn text_mime(types: &[String]) -> Option<&'static str> {
     PASTE_MIMES
         .into_iter()
@@ -549,73 +541,65 @@ pub(crate) fn text_mime(types: &[String]) -> Option<&'static str> {
 thread_local! {
     /// Set on the event loop's thread before each `App::event`.
     pub(crate) static CLIPBOARD_TEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Set alongside `CLIPBOARD_TEXT`.
     pub(crate) static CLIPBOARD_FILES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Set alongside `CLIPBOARD_TEXT`.
     pub(crate) static CLIPBOARD_IMAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Set alongside `CLIPBOARD_TEXT`.
     pub(crate) static CLIPBOARD_OWN_FILES: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
 }
 
-/// Whether the clipboard holds text a paste ([`Reply::paste`]) would read, as of the event being
-/// handled; false before a window first had the keyboard.
+/// As of the event being handled; false before a window first had the keyboard.
 pub fn clipboard_has_text() -> bool {
     CLIPBOARD_TEXT.get()
 }
 
-/// Stands in for the compositor's offer in a program's tests, on the calling thread.
+/// For a program's tests, on the calling thread.
 #[doc(hidden)]
 pub fn fake_clipboard_text(on: bool) {
     CLIPBOARD_TEXT.set(on);
 }
 
-/// Whether the clipboard holds files a [`Reply::paste_files`] would read, as of the event being
-/// handled; false before a window first had the keyboard.
+/// As of the event being handled; false before a window first had the keyboard.
 pub fn clipboard_has_files() -> bool {
     CLIPBOARD_FILES.get()
 }
 
-/// Stands in for the compositor's offer in a program's tests, on the calling thread.
+/// For a program's tests, on the calling thread.
 #[doc(hidden)]
 pub fn fake_clipboard_files(on: bool) {
     CLIPBOARD_FILES.set(on);
 }
 
-/// Whether the clipboard holds files this program offered ([`Reply::copy_files`] or the rest of
-/// a cut it trimmed), as of the event being handled.
+/// Offered by [`Reply::copy_files`], or the rest of a cut this program trimmed; as of the event
+/// being handled.
 pub fn clipboard_files_offered_here() -> bool {
     CLIPBOARD_OWN_FILES.get()
 }
 
-/// Stands in for the compositor's offer in a program's tests, on the calling thread.
+/// For a program's tests, on the calling thread.
 #[doc(hidden)]
 pub fn fake_clipboard_files_offered_here(on: bool) {
     CLIPBOARD_OWN_FILES.set(on);
 }
 
-/// Whether the clipboard holds a picture a [`Reply::paste_image`] would read, as of the event
-/// being handled; false before a window first had the keyboard.
+/// As of the event being handled; false before a window first had the keyboard.
 pub fn clipboard_has_image() -> bool {
     CLIPBOARD_IMAGE.get()
 }
 
-/// Stands in for the compositor's offer in a program's tests, on the calling thread.
+/// For a program's tests, on the calling thread.
 #[doc(hidden)]
 pub fn fake_clipboard_image(on: bool) {
     CLIPBOARD_IMAGE.set(on);
 }
 
-/// The files a paste of `bytes`, read as `mime`, lands.
 fn pasted_files(mime: &str, bytes: &[u8], kde_cut: bool) -> FileClip {
     let mut clip = reprisefs::fileclip::decode(mime, bytes);
     clip.cut |= kde_cut;
     clip
 }
 
-/// The files a paste of a sandboxed program's `clip` lands: none unless
-/// [`reprisefs::fileclip::sandboxed_list_taken`] takes it for the program's document portal `app`
-/// below `root`. The check can wait on the portal's mount.
+/// None unless [`reprisefs::fileclip::sandboxed_list_taken`] takes the clip for the document portal
+/// `app` below `root`. The check can wait on the portal's mount.
 fn sandboxed_files(root: &Path, app: Option<&str>, clip: FileClip) -> FileClip {
     if !reprisefs::fileclip::sandboxed_list_taken(root, app, &clip) {
         log::info!("paste: a sandboxed program's file list is refused");
@@ -636,14 +620,12 @@ pub struct CutMoved {
     pub moved: Vec<PathBuf>,
 }
 
-/// What a cut's end does with the clipboard ([`Host::cut_moved`]).
+/// What the end of a cut does with the clipboard.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Trim {
-    /// Every file moved.
     Clear,
-    /// The files that stayed, offered by this program.
+    /// The files that stayed.
     Offer(Vec<PathBuf>),
-    /// The cut stays whole.
     Keep,
 }
 
@@ -666,12 +648,11 @@ fn own_files_mime() -> &'static str {
     MIME.get_or_init(|| format!("application/x-reprise-files-of-{}", std::process::id()))
 }
 
-/// Whether this process offered the files `offer` holds ([`own_files_mime`]).
 pub(crate) fn offered_here(offer: &SelectionOffer) -> bool {
     offer.with_mime_types(|types| types.iter().any(|t| t == own_files_mime()))
 }
 
-/// The files of a cut read as `clip`, its KDE cut marker read as `marked`; none for a copy.
+/// `marked`: the KDE cut marker was read. Empty for a copy.
 fn held_cut(clip: FileClip, marked: bool) -> Vec<PathBuf> {
     match clip.cut || marked {
         true => clip.paths,
@@ -679,8 +660,7 @@ fn held_cut(clip: FileClip, marked: bool) -> Vec<PathBuf> {
     }
 }
 
-/// The offers of the latest cut reads, with the files each held; a new selection always comes
-/// as a new offer.
+/// The latest cut reads and the files each held; a new selection always comes as a new offer.
 pub(crate) struct CutReads<O> {
     last: u64,
     reads: VecDeque<(CutId, O, Vec<PathBuf>)>,
@@ -710,14 +690,12 @@ impl<O> CutReads<O> {
         id
     }
 
-    /// The offer read as `id` and the files it held, forgotten.
     pub(crate) fn take(&mut self, id: CutId) -> Option<(O, Vec<PathBuf>)> {
         let i = self.reads.iter().position(|(read, ..)| *read == id)?;
         self.reads.remove(i).map(|(_, offer, held)| (offer, held))
     }
 
-    /// The cut holding `held` keeps `left` once the clipboard is seen holding `held` again
-    /// ([`CutReads::settle`]).
+    /// Until the clipboard is seen holding `held` again ([`CutReads::settle`]).
     pub(crate) fn defer(&mut self, held: Vec<PathBuf>, left: Vec<PathBuf>) {
         if self.due.len() == Self::KEPT {
             self.due.pop_front();
@@ -725,8 +703,7 @@ impl<O> CutReads<O> {
         self.due.push_back((held, left));
     }
 
-    /// A paste of the cut holding `held` left `left` of it: the other reads of that cut hold only
-    /// `left` now.
+    /// The other reads of the cut that held `held` hold only `left` after a trim.
     pub(crate) fn rekey(&mut self, held: &[PathBuf], left: &[PathBuf]) {
         for (_, _, h) in self.reads.iter_mut().filter(|(.., h)| h == held) {
             *h = left.to_vec();

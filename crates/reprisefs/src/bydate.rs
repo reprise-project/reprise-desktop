@@ -1,23 +1,20 @@
-//! Photos and films by the date their camera wrote in them, else the one in their name, and any file
-//! by the date it was changed: the read of each one's date ([`read_all`]), the plan of a move into a
-//! folder per year or month ([`plan`]) and the name a rename by date gives ([`stem`]). A photo's date
-//! is the camera's own clock, so a folder or name does not depend on where the computer stands, but
-//! for a film or name that gives it in UTC.
+//! Photos and films by the date their camera wrote in them, else the one in their name, and any
+//! file by the date it was changed: the read of each date ([`read_all`]), the plan of a move into a
+//! folder per year or month ([`plan`]) and the name a rename by date gives ([`stem`]). A photo's
+//! date is the camera's own clock; a film or name may give it in UTC.
 //!
-//! A sort and a rename take a photo's raw files, edits (`.xmp`, `.aae`, `.pp3`, `.dop`) and the
-//! short film of a Live Photo along: the files beside it with its name up to the extension (`a.nef`,
-//! `a.xmp`, `a.mov` for `a.jpg`) or its whole name (`a.jpg.xmp`), and the edits of such a raw file
-//! (`a.nef.xmp`). A Pixel gives a photo and its raw file a name of their own each ([`raw_stem`]).
-//! Each goes with one photo, of several with its name the one the camera made ([`rank`]), else the first
-//! of the list that moves. But edits named after a whole file of the folder are that file's alone and
-//! stay when it stays, and a film that is not known to run at most [`LIVE_MOST`] seconds is one of
-//! its own. While another picture of the name stays, not picked, the files that nobody picked stay
-//! with it, unless the picked one is the camera's. A raw file no photo has the name of leads its
-//! files in a rename and a sort by the date of change; by the date taken none is sorted by itself.
+//! A photo takes its raw files, edits (`.xmp`, `.aae`, `.pp3`, `.dop`) and the short film of a Live
+//! Photo along: the files beside it with its name up to the extension (`a.nef` for `a.jpg`) or its
+//! whole name (`a.jpg.xmp`), and the edits of such a raw file (`a.nef.xmp`). Of several photos with
+//! one name the one the camera made has them ([`rank`]), else the first that moves. Edits named
+//! after a whole file are that file's alone, and a film not known to run at most [`LIVE_MOST`]
+//! seconds is one of its own. While another picture of the name stays, not picked, the files nobody
+//! picked stay with it, unless the picked one is the camera's. A raw file no photo has the name of
+//! leads its files, but is sorted only by the date of change.
 //!
 //! In a rename and a sort by the date of change a file also goes with the one it is named after
-//! ([`kin`]): `bill.pdf.sig` with `bill.pdf`, and `film.srt` or `film.en.srt` with `film.mkv` when no other
-//! file has that name.
+//! ([`kin`]): `bill.pdf.sig` with `bill.pdf`, `film.en.srt` with `film.mkv` when no other file has
+//! that name.
 
 use crate::orient::{self, Taken};
 use std::borrow::Cow;
@@ -43,7 +40,6 @@ impl By {
     }
 }
 
-/// Where a date comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Said {
     InFile,
@@ -61,8 +57,7 @@ pub struct Date {
     pub said: Said,
 }
 
-/// The name of a photo of `date` without its extension, `2024-07-15 20.05.00`, or `2024-07-15` for a
-/// day alone: names list by date and every drive takes them.
+/// `2024-07-15 20.05.00`, or `2024-07-15` for a day alone: names every drive takes.
 pub fn stem(date: Date) -> String {
     let t = date.at;
     let day = format!("{:04}-{:02}-{:02}", t.year, t.month, t.day);
@@ -78,7 +73,6 @@ pub struct Photo {
     pub taken: Option<Date>,
 }
 
-/// The extensions of cameras' raw files.
 const RAW: [&str; 28] = [
     "3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "gpr", "iiq", "k25", "kdc",
     "mef", "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf",
@@ -100,8 +94,7 @@ pub(crate) enum Part {
     Film,
 }
 
-/// What a Pixel puts behind the name of a photo that it keeps the raw file of too, and behind that
-/// file's.
+/// What a Pixel puts behind the names of a photo and of the raw file it keeps of it.
 const PIXEL: [&str; 2] = [".RAW-01.COVER", ".RAW-02.ORIGINAL"];
 
 /// The `stem` of a file by a Pixel with the ending `from` of [`PIXEL`], `PXL_`, a day and a time to
@@ -113,8 +106,7 @@ fn pixel(stem: &str, from: &str, to: &str) -> Option<String> {
     (digits(day, 8) && digits(time, 9)).then(|| [shot, to].concat())
 }
 
-/// The stem the raw file of the photo named `stem` up to the extension has, where it is another one:
-/// `PXL_20250101_120000000.RAW-02.ORIGINAL` for `PXL_20250101_120000000.RAW-01.COVER`.
+/// The raw file's stem, where a Pixel gave it one of its own ([`PIXEL`]).
 pub(crate) fn raw_stem(stem: &str) -> Option<String> {
     pixel(stem, PIXEL[0], PIXEL[1])
 }
@@ -212,8 +204,7 @@ pub fn is_raw(name: &Path) -> bool {
     has_ext(name, &RAW)
 }
 
-/// Which of the pictures of one name the camera made and which are exports of it: the lower goes
-/// first.
+/// The lower goes first: a picture the camera made before its exports.
 pub(crate) fn rank(photo: &Path) -> usize {
     let by_camera: [&[&str]; 3] = [&RAW, &["heic", "heif", "hif"], &["jpg", "jpeg", "jpe"]];
     let of = by_camera.iter().position(|any| has_ext(photo, any));
@@ -225,8 +216,7 @@ fn is_export(photo: &Path) -> bool {
     rank(photo) == 3
 }
 
-/// Whether `name` is a file of the edits of a photo, which a raw converter or a phone leaves beside
-/// it.
+/// The edits of a photo, which a raw converter or a phone leaves beside it.
 pub(crate) fn is_edits(name: &Path) -> bool {
     has_ext(name, &["aae", "dop", "pp3", "xmp"])
 }
@@ -234,8 +224,7 @@ pub(crate) fn is_edits(name: &Path) -> bool {
 /// The most seconds the film of a Live Photo runs.
 const LIVE_MOST: u64 = 10;
 
-/// Whether a film that says it runs `seconds` ([`crate::film::Film::seconds`]) can be a Live Photo's.
-/// One that does not say is a longer one written in parts.
+/// A film that does not say is a longer one written in parts, and no Live Photo's.
 pub fn is_live(seconds: Option<u64>) -> bool {
     seconds.is_some_and(|s| (1..=LIVE_MOST).contains(&s))
 }
@@ -244,8 +233,7 @@ fn is_film(name: &Path) -> bool {
     has_ext(name, &["mov", "mp4"])
 }
 
-/// The files of `beside` that would be a Live Photo's film by their names, for [`Beside::live`]
-/// when their length says so ([`is_live`]).
+/// A Live Photo's by their names, for [`Beside::live`] when their length says so ([`is_live`]).
 pub fn films<'a>(pictures: &[PathBuf], beside: &'a Beside) -> Vec<&'a OsStr> {
     let named: HashSet<&OsStr> = pictures.iter().filter_map(|p| p.file_stem()).collect();
     (beside.files.iter().map(OsString::as_os_str))
@@ -273,13 +261,11 @@ pub struct Sides {
 pub struct Beside {
     /// The names in it that are no folder's.
     pub files: Vec<OsString>,
-    /// Those of `files` that are links, no plain files or not all there yet ([`downloads`]), which
-    /// go along with no photo.
+    /// Links, files that are not plain, or unfinished downloads: they go along with no photo.
     pub links: HashSet<OsString>,
     /// Those of `files` that are the film of a Live Photo ([`films`]).
     pub live: HashSet<OsString>,
-    /// Those of `files` that are neither pictures nor films, nor links or hidden: they have only a
-    /// date of change and take none of a photo's files along.
+    /// Neither pictures, films, links nor hidden: they have only a date of change.
     pub others: HashSet<OsString>,
     /// Which files go with another in a sort by the date of change ([`leaders`]).
     pub sides: Sides,
@@ -305,17 +291,15 @@ impl Beside {
 pub struct Move {
     pub path: PathBuf,
     pub folder: String,
-    /// The photo, raw file or other file it goes along with, which moves before it, with nothing but
-    /// files of the same one between; None for a file that leads.
+    /// The file it goes along with, which moves before it with nothing but files of the same one
+    /// between; None for a file that leads.
     pub with: Option<PathBuf>,
 }
 
-/// What a sort does with its photos.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub moves: Vec<Move>,
-    /// The folders they go to by name, with how many files go into each, those that go along among
-    /// them.
+    /// By name, with how many files go into each, those that go along among them.
     pub folders: BTreeMap<String, usize>,
     /// The names of the photos whose date is the one in their name, by the folder they go to.
     pub by_name: BTreeMap<String, Vec<String>>,
@@ -449,8 +433,7 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     out
 }
 
-/// The files that go along with those of `unit` by `sides`, each with the one it is named after,
-/// which comes before it.
+/// Each with the file it is named after, which comes before it.
 pub(crate) fn with_sides<'a>(
     mut unit: Vec<&'a OsStr>,
     sides: &'a Sides,
@@ -502,10 +485,10 @@ pub(crate) struct Kin<'a> {
 }
 
 /// The files of `beside` that belong together when those `picked` move or get another name.
-/// `pictures` are all of the folder, those that shall have the files of their name first; the rest
-/// go with the file they are named after: `bill.pdf.sig` with `bill.pdf`, and one that is of use with
-/// another only ([`is_side`]) with the one file that has its name up to the extension, or up to its
-/// language when that is a film's ([`film_names`]). `downloads` ([`downloads`]) go with none.
+/// `pictures` are all of the folder, those that shall have the files of their name first. The rest
+/// go with the file they are named after, and one of use with another only ([`is_side`]) with the
+/// one file that has its name up to the extension, or up to its language for a film
+/// ([`film_names`]). `downloads` go with none.
 pub(crate) fn kin<'a>(
     pictures: &[&'a Path],
     picked: &dyn Fn(&OsStr) -> bool,
@@ -571,8 +554,7 @@ pub(crate) fn kin<'a>(
     }
 }
 
-/// The names up to the extension of the files `name` may go with when it is of use with another only
-/// ([`is_side`]), none for any other.
+/// The stems of the files `name` may go with; none unless it [`is_side`].
 pub(crate) fn sides_of(name: &str) -> impl Iterator<Item = &str> {
     let path = Path::new(name);
     let own = path.file_stem().filter(|_| is_side(path));
@@ -727,7 +709,6 @@ pub fn folder_names(photos: &[Photo]) -> BTreeSet<String> {
         .collect()
 }
 
-/// Whether something other than a folder is at `path`.
 pub fn in_way(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok() && !path.is_dir()
 }
@@ -738,9 +719,8 @@ pub fn taken(path: &Path) -> Option<Taken> {
     orient::exif_taken_at(&exif?)
 }
 
-/// When the photo or film `path` was taken: what is written in it, else the date in its name. A raw
-/// file has none. A name's date with a time goes before a film's in UTC, as some cameras write their
-/// own time there.
+/// What is written in the photo or film, else the date in its name; a raw file has none. A name's
+/// date with a time goes before a film's in UTC, as some cameras write their own time there.
 pub fn date(path: &Path) -> Option<Date> {
     if is_raw(path) {
         return None;
@@ -766,8 +746,7 @@ pub fn date(path: &Path) -> Option<Date> {
         .or(named)
 }
 
-/// When the file `path` was last changed, by the computer's clock. None where the Date Modified
-/// column is blank.
+/// By the computer's clock. None where the Date Modified column is blank.
 pub fn changed(path: &Path) -> Option<Date> {
     let at = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
     let secs = Some(crate::listing::unix_secs(at)).filter(|s| *s != 0)?;
@@ -777,9 +756,8 @@ pub fn changed(path: &Path) -> Option<Date> {
     })
 }
 
-/// The date of each of `paths`, each read by `read` ([`date`] or [`changed`]), which holds it to a
-/// deadline. The first that misses it fails them all, as the drive no longer answers. None once
-/// `stop` is set.
+/// `read` ([`date`] or [`changed`]) holds each path to a deadline. The first that misses it fails
+/// them all, as the drive no longer answers. None once `stop` is set.
 pub fn read_all(
     paths: Vec<PathBuf>,
     stop: &Arc<AtomicBool>,

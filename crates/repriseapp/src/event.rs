@@ -6,8 +6,7 @@ use zeroize::Zeroize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyInput {
-    /// The X keysym (see `reprisekit::textedit::keysym`); 0 (NoSymbol)
-    /// for an input method's commit (its text in `utf8` too) or delete.
+    /// X keysym (`reprisekit::textedit::keysym`); 0 for an input method's commit or delete.
     pub sym: u32,
     pub utf8: Option<String>,
     pub mods: Mods,
@@ -15,16 +14,14 @@ pub struct KeyInput {
 }
 
 impl KeyInput {
-    /// Delete or keypad Delete with neither Ctrl nor Alt held (Shift may be): the key a program
-    /// deletes, ends or cancels its selection on.
+    /// Delete or keypad Delete without Ctrl or Alt (Shift may be held).
     pub fn is_delete(&self) -> bool {
         use reprisekit::textedit::keysym;
         matches!(self.sym, keysym::DELETE | keysym::KP_DELETE) && !self.mods.ctrl && !self.mods.alt
     }
 }
 
-/// A key may be a password's character, so its text is zeroized once the
-/// program is done with it.
+/// The text may be a password's character.
 impl Drop for KeyInput {
     fn drop(&mut self) {
         self.utf8.zeroize();
@@ -47,7 +44,7 @@ pub struct Mods {
     pub alt: bool,
 }
 
-/// The kit's modifiers for these; `Mods` does not carry Super, so `logo` is up.
+/// `Mods` does not carry Super, so `logo` is up.
 impl From<Mods> for hotkey::Mods {
     fn from(m: Mods) -> hotkey::Mods {
         hotkey::Mods {
@@ -69,8 +66,8 @@ impl FinePoint {
         self.0 = Some(at);
     }
 
-    /// A [`PointerInput`]'s `(x, y)` to the fraction of a px: the last position when it lies in
-    /// that px (an event carries it truncated), else the px's top-left, as for a synthetic event.
+    /// The last position when it lies in px `(x, y)`, else the px's top-left, as for a synthetic
+    /// event.
     pub fn at(&self, x: i32, y: i32) -> (f64, f64) {
         match self.0 {
             Some((fx, fy)) if (fx as i32, fy as i32) == (x, y) => (fx, fy),
@@ -85,7 +82,7 @@ pub enum PointerInput {
         x: i32,
         y: i32,
     },
-    /// `button` is the evdev code (0x110 left, 0x111 right, 0x112 middle).
+    /// `button` is the evdev code (0x110 left).
     Press {
         x: i32,
         y: i32,
@@ -99,9 +96,8 @@ pub enum PointerInput {
         button: u32,
         mods: Mods,
     },
-    /// A mouse wheel's turn in 120ths of a notch (horizontal, vertical; positive is right and
-    /// down), sent before the `ScrollAcross` and `Scroll` it makes; a touchpad sends none. A
-    /// hot-key field records a turn from it.
+    /// A mouse wheel's turn in 120ths of a notch (positive is right and down), sent before the
+    /// `ScrollAcross` and `Scroll` it makes; a touchpad sends none.
     Wheel {
         x: i32,
         y: i32,
@@ -110,15 +106,13 @@ pub enum PointerInput {
         lines: (i32, i32),
         mods: Mods,
     },
-    /// Vertical scroll in rows (positive is down), `reprisekit::pointer::WHEEL_ROWS`
-    /// per wheel notch.
+    /// In rows (positive is down), `reprisekit::pointer::WHEEL_ROWS` per wheel notch.
     Scroll {
         x: i32,
         y: i32,
         rows: i32,
     },
-    /// Horizontal scroll in columns (positive is right), counted as `Scroll` counts rows. A
-    /// diagonal frame sends this first, then `Scroll`.
+    /// In columns (positive is right). A diagonal frame sends this first, then `Scroll`.
     ScrollAcross {
         x: i32,
         y: i32,
@@ -151,66 +145,54 @@ pub enum Event {
     /// A key pressed with Super held that the compositor passed on. It is never text, an access
     /// key or a program's key binding: only a focused hot-key field records it.
     SuperKey(KeyInput),
-    /// A key came back up. A menu bar activates on Alt's release,
-    /// not on the key after it.
+    /// A menu bar activates on Alt's release, not on the key after it.
     KeyUp(KeyInput),
     Pointer(PointerInput),
     Resized,
-    /// The main window is on an output this big, in logical px: sent
-    /// each time it enters one (with several, the last it entered).
+    /// The logical size of the output the main window entered last.
     Output((i32, i32)),
-    /// The caret's blink flipped (`ctx.caret_on`). It goes to the window
-    /// with the keyboard, else the one under the pointer, else nowhere, and
-    /// only while that window's last frame drew a focused field's caret or one
-    /// of its forms waits to show a label tip. The answer's redraw draws the
-    /// caret and the tip alone, so nothing else may change during it.
+    /// The caret's blink flipped (`ctx.caret_on`). It goes to the window with the keyboard, else
+    /// the one under the pointer, and only while that window's last frame drew a focused field's
+    /// caret or a form of it waits to show a label tip. The answer's redraw draws the caret and the
+    /// tip alone, so nothing else may change during it.
     Blink,
     Tick,
     Pasted(String),
-    /// The primary selection's text, asked for with `Reply::paste_primary`.
+    /// Asked for with `Reply::paste_primary`.
     PastedPrimary(String),
-    /// The clipboard's files, with the id of the read when they are a cut.
+    /// With the id of the read when the files are a cut.
     PastedFiles(FileClip, Option<crate::CutId>),
     /// The clipboard's picture in the file format it was offered in, asked for with
     /// `Reply::paste_image`; empty when the clipboard holds no picture.
     PastedImage(Vec<u8>),
     Focus(bool),
     /// Sent just before the press that gave the window the keyboard: its last `Focus(true)` came
-    /// with a click on it, not from the window taking the keyboard on its own
-    /// ([`crate::keys::armed`]).
+    /// with a click on it ([`crate::keys::armed`]).
     FocusClick,
     /// The window menu, a key or a window rule put the main window on top or took it off, for a
     /// program whose [`Extended::on_top`](crate::Extended::on_top) is `Some`.
     OnTop(bool),
-    /// The compositor suspended the window (minimized, on another desktop or under the lock:
-    /// nothing of it shows) or shows it again; sent on each change.
+    /// Nothing of the window shows (minimized, on another desktop or under the lock), or it shows
+    /// again.
     Suspended(bool),
-    /// The main window went full screen or came out of it; sent on each change, whether the program
-    /// asked with [`Reply::fullscreen`](crate::Reply::fullscreen), the user dragged it out or its
-    /// tab was hidden or shown.
+    /// Sent on each change of the main window, also one the program did not ask for with
+    /// [`Reply::fullscreen`](crate::Reply::fullscreen).
     Fullscreen(bool),
-    /// The compositor took its shortcuts back from the window that held
-    /// them ([`Extended::shortcuts_inhibited`](crate::Extended::shortcuts_inhibited)), on the user's
-    /// Super+Shift+Escape. The modifiers held for that chord are no
-    /// longer a hot-key field's to record.
+    /// The user took the compositor's shortcuts back
+    /// ([`Extended::shortcuts_inhibited`](crate::Extended::shortcuts_inhibited)) with
+    /// Super+Shift+Escape. The modifiers held for that chord are not a hot-key field's to record.
     ShortcutsInactive,
-    /// The frame's X, or the window menu's Close. On `MAIN` the program
-    /// answers `Reply::quit`; on a child it drops that `Child`. On a
-    /// flyout, the compositor took it away; the program stops returning
-    /// it from `Extended::flyout`. A window under a modal child gets none
-    /// while the child is up. A child gets one from the host when the
-    /// window it sits over (`Extended::parent`) closes and it stays.
+    /// On `MAIN` the program answers `Reply::quit`; on a child it drops that `Child`; a flyout is
+    /// gone, so the program stops returning it. A window under a modal child gets none while the
+    /// child is up. A child also gets one when the window it sits over (`Extended::parent`) closes.
     CloseRequest,
-    /// Something off the event loop's thread has work for the program (see
-    /// `Waker::wake`). Delivered on `MAIN` even when the main window is
-    /// hidden, so `win` means nothing.
+    /// From `Waker::wake`. Delivered on `MAIN` even when the main window is hidden, so `win` means
+    /// nothing.
     Wake,
-    /// A drag from any program came over this window, at `(x, y)`. The program answers this and
-    /// every `DragMotion` with [`Reply::drag_accept`](crate::Reply::drag_accept); without an answer
-    /// the last one stands, and a new drag starts refused. `source` is what the dragging program
-    /// allows; `action` is what a drop would do as the compositor has it now (None before the first
-    /// answer). `own` is a drag this program started and has not dropped yet, whose files it knows
-    /// already.
+    /// A drag came over this window. The program answers this and every `DragMotion` with
+    /// [`Reply::drag_accept`](crate::Reply::drag_accept); without an answer the last one stands,
+    /// and a new drag starts refused. `source` is what the dragging program allows, `action` what a
+    /// drop would do now (None before the first answer). `own` is this program's running drag.
     DragEnter {
         x: i32,
         y: i32,
@@ -224,10 +206,9 @@ pub enum Event {
         y: i32,
         action: Option<DragAction>,
     },
-    /// The files of another program's drag, read ahead of the drop and sent
-    /// once after `DragEnter` (an `own` drag's are known), so the program can
-    /// pick move or copy, or refuse a folder dropped into itself. Empty for
-    /// web addresses.
+    /// Another program's files, read ahead of the drop and sent once after `DragEnter`, so the
+    /// program can pick move or copy, or refuse a folder dropped into itself. Empty for web
+    /// addresses.
     DragFiles {
         paths: Vec<PathBuf>,
     },
@@ -235,20 +216,17 @@ pub enum Event {
     DragLeave {
         landed: Option<DropId>,
     },
-    /// The drag was dropped here at `(x, y)`; its data follows in the `DragDrop` with the same
-    /// `drop`, or a `DragLeave` naming it. This ends the drag the way `DragLeave` would. The data
-    /// can take minutes and the next drag can come first, so a program picks the drop's target
-    /// now and keeps it under `drop`.
+    /// The drop ends the drag as `DragLeave` would; its data follows in the `DragDrop` with the
+    /// same `drop`, or a `DragLeave` naming it. The data can take minutes and the next drag can
+    /// come first, so a program picks the drop's target now and keeps it under `drop`.
     DragLanded {
         x: i32,
         y: i32,
         drop: DropId,
     },
-    /// The data of drop `drop`, which landed here at `(x, y)`.
-    /// With `DragAction::Ask` the program asks the user, then answers
-    /// with [`Reply::answer_drop`](crate::Reply::answer_drop) (now or later), picking among
-    /// `source`, what the dragging program allows (a drop menu greys the
-    /// rest); any other action is already settled when this arrives.
+    /// With `DragAction::Ask` the program asks the user, then answers with
+    /// [`Reply::answer_drop`](crate::Reply::answer_drop), now or later, picking among `source` (a
+    /// drop menu greys the rest); any other action is already settled.
     DragDrop {
         x: i32,
         y: i32,
@@ -262,15 +240,13 @@ pub enum Event {
     /// name reports `fielddrop::FILE_NAME`, also after a paste or completion moved its Files of
     /// type, so the dialog's drive lists the folder again before it draws.
     FieldDropped(reprisekit::controls::form::Event),
-    /// The `Ask` drop this window was answering is gone: the dragging
-    /// program or the compositor dropped it, or the answer was an action
-    /// the source does not allow. Nothing was finished.
+    /// The `Ask` drop this window was answering is gone, or the answer was an action the source
+    /// does not allow. Nothing was finished.
     DropCancelled,
-    /// The drag this window started with [`Reply::start_drag`](crate::Reply::start_drag) is over.
-    /// `dropped`: released over a target that took it. `action`: what the
-    /// target said it did, None when it never said (refusal, cancel, or a
-    /// target that drops the offer unfinished, as some GTK programs do). The
-    /// target does a move itself; the source deletes nothing.
+    /// The drag of [`Reply::start_drag`](crate::Reply::start_drag) is over. `dropped`: a target
+    /// took it. `action`: what the target said it did, None when it never said (refusal, cancel, or
+    /// a target that drops the offer unfinished, as some GTK programs do). The target does a move
+    /// itself; the source deletes nothing.
     DragEnd {
         dropped: bool,
         action: Option<DragAction>,
@@ -284,13 +260,11 @@ pub enum Event {
         ok: bool,
     },
     /// One token [`Reply::handoffs`](crate::Reply::handoffs) asked for, in the order asked, on
-    /// `MAIN`; tokenless without xdg-activation or a seat, while the program quits, or once the
-    /// token has not come in 35 s.
+    /// `MAIN`; tokenless without xdg-activation or a seat, while the program quits, or after 35 s.
     Handoff(reprisebus::instance::Handoff),
-    /// The trial begun with the newest
-    /// [`HeadRequests::configure_on_trial`](crate::heads::HeadRequests::configure_on_trial) is
-    /// over, on `MAIN`; an older trial's end is not told. A refused trial is not told: its
-    /// configuration fails.
+    /// The newest trial
+    /// ([`HeadRequests::configure_on_trial`](crate::heads::HeadRequests::configure_on_trial)) is
+    /// over, on `MAIN`. A refused trial is not told: its configuration fails.
     TrialEnded(heads::TrialEnd),
     /// A [`Reply::spawn`](crate::Reply::spawn) with a `spawn_dir` did not start, on the window
     /// whose reply asked for it (`MAIN` once it has closed): the error box's title and text.

@@ -1,5 +1,4 @@
-//! A context menu on popups of its own ([`crate::Extended::popup`]): the tree it walks, the
-//! chain reprisekit lays out, and what each row does.
+//! A context menu on popups of its own ([`crate::Extended::popup`]).
 
 use crate::{Ctx, KeyInput};
 use reprisekit::access::Tree;
@@ -24,9 +23,8 @@ impl<A> Chain for Popup<A> {
     }
 }
 
-/// What a press or key on an open menu came to.
 pub enum Step<A> {
-    /// A row was chosen; the menu is closed.
+    /// The menu is closed.
     Chosen(Option<A>),
     Closed,
     Redraw,
@@ -34,8 +32,7 @@ pub enum Step<A> {
 }
 
 impl<A: Clone> Popup<A> {
-    /// The menu of `rows` at `(x, y)`, or `None` with nothing to show.
-    /// `by_keyboard` (Shift+F10, the Menu key) picks its first row and underlines its keys.
+    /// `by_keyboard` (Shift+F10, the Menu key) picks the first row and underlines the keys.
     pub fn open(
         rows: Vec<(MenuItem, Option<A>)>,
         x: i32,

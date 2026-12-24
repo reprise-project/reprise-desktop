@@ -1,8 +1,7 @@
-//! Renaming several items at once: the new names a find and replace, a text put in front, a numbered
-//! base name or the photos' dates give, which of them cannot be taken, and the order of renames that
-//! applies them.
-//! A photo or other file and those that go along with it ([`crate::bydate`]) keep one name:
-//! [`together`] lists them behind it, picked or not, and [`plan`] gives them its new name.
+//! Renaming several items at once: the new names, which of them cannot be taken, and the order of
+//! renames that applies them. A photo or other file and those that go along with it
+//! ([`crate::bydate`]) keep one name: [`together`] lists them behind it, picked or not, and
+//! [`plan`] gives them its new name.
 
 use crate::bydate::{self, Beside, Date, Part, Sides};
 use crate::ops::unfit::{Picky, Unfit, unfit};
@@ -105,12 +104,11 @@ pub struct Items {
 }
 
 /// `picked` in their order, each photo or other file followed by those that go along with it
-/// ([`bydate::kin`]). A file that nobody picked is among them only when it is a photo, a film or a
-/// file of use with another one: a picked one brings those that belong to it, and the photo or film
-/// it belongs to. Without the one it belongs to it is by itself, as `app.log.1` is without
-/// `app.log`. Of the picked photos with one name, or those of them that are `dated`, the one the
-/// camera made takes the files ([`bydate::rank`]), but none that nobody picked while another one
-/// stays that is no export of it.
+/// ([`bydate::kin`]). One nobody picked is among them only when it is a photo, a film or a file of
+/// use with another one, and is by itself without that one, as `app.log.1` is without `app.log`. Of
+/// the picked photos with one name, or the `dated` ones of them, the one the camera made takes the
+/// files ([`bydate::rank`]), but none that nobody picked while another one stays that is no export
+/// of it.
 pub fn together(
     picked: &[(PathBuf, bool)],
     folders: &[Folder],
@@ -250,7 +248,6 @@ pub fn left(items: &Items, rows: &[Row], folders: &[Folder]) -> usize {
     folders.iter().zip(&items.sides).map(of).sum()
 }
 
-/// Names by their folders.
 type Names<'a> = HashSet<(Option<&'a Path>, &'a str)>;
 
 /// The photo or other file item `i` takes its name from, when `with` has one and it has that one's
@@ -277,8 +274,7 @@ fn photo_of<'a>(
     Some((photo, behind))
 }
 
-/// The names of photos in use by folder, in any case of their letters, to keep one photo's files
-/// from another's.
+/// Names of photos by folder, in any case, to keep one photo's files from another's.
 #[derive(Default)]
 struct Shared<'a>(HashMap<(Option<&'a Path>, String), Owners>);
 
@@ -308,7 +304,6 @@ impl From {
         };
     }
 
-    /// Whether one of them had another name than `name`.
     fn other(&self, name: &str) -> bool {
         match self {
             From::None => false,
@@ -319,7 +314,6 @@ impl From {
 }
 
 impl<'a> Shared<'a> {
-    /// Takes in a file named `new` that was `old`.
     fn add(&mut self, folder: Option<&'a Path>, old: &str, new: &str) {
         let Some((name, part)) = bydate::part(new) else {
             return;
@@ -377,7 +371,6 @@ struct Had {
 }
 
 impl<'a> Paired<'a> {
-    /// Takes in a file named `new` that was `old`.
     fn add(&mut self, folder: Option<&'a Path>, old: &str, new: &str) {
         let (side, of) = Self::of(new);
         let part = bydate::part(new).map(|(_, part)| part);
@@ -402,7 +395,6 @@ impl<'a> Paired<'a> {
         }
     }
 
-    /// Takes in a file that is named `old` before the rename.
     fn had(&mut self, folder: Option<&'a Path>, old: &str) {
         let (side, of) = Self::of(old);
         if !side {
@@ -446,12 +438,11 @@ impl<'a> Paired<'a> {
     }
 }
 
-/// The rows for `items` in the order given. `others` are the paths listed beside them that are not
-/// being renamed, each with whether it is a folder. Where a file keeps its name when a text is
-/// replaced, a picked one that goes along with it (`film.en.srt`) has the text replaced in its own.
-/// A name is taken only by another in the same folder, in the `picky` ones
-/// ([`crate::ops::unfit::picky`]) also by one that differs in the case of its letters. What only
-/// some drives of a kind refuse is left to the rename.
+/// The rows for `items` in the order given. `others` are the paths beside them that are not
+/// renamed, each with whether it is a folder. Where a file keeps its name when a text is replaced,
+/// a picked one that goes along with it (`film.en.srt`) has the text replaced in its own. Names
+/// clash only within a folder, in the `picky` ones ([`crate::ops::unfit::picky`]) in any case of
+/// their letters. What only some drives of a kind refuse is left to the rename.
 pub fn plan(
     items: &Items,
     others: &[(&Path, bool)],
@@ -697,16 +688,14 @@ fn dated(
         .collect()
 }
 
-/// Whether `rows` can be applied: no problem, and at least one name changes.
 pub fn ready(rows: &[Row]) -> bool {
     rows.iter().all(|r| r.problem.is_none()) && rows.iter().any(Row::changes)
 }
 
-/// The renames that apply `rows` to `paths` (parallel to them), in order. An item whose new name is
-/// another's old one, or differs from it only in the case of its letters, waits until that one has
-/// its own new name. Only where items wait for each other in a ring does one of them go through a
-/// temporary name, which holds `tag` and as much of its old name as fits. So no rename lands on a
-/// name still in use, and one that is killed halfway leaves no other file under a hidden name.
+/// The renames that apply `rows` to `paths` (parallel to them), in order: an item waits until the
+/// one that has its new name has given it up. In a ring one of them goes through a temporary name,
+/// which holds `tag` and as much of its old name as fits. So no rename lands on a name still in
+/// use, and one killed halfway leaves no other file under a hidden name.
 pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBuf)> {
     let moves: Vec<(&PathBuf, &Row)> = paths
         .iter()
@@ -752,8 +741,7 @@ pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBu
     out
 }
 
-/// One of the items that each of `after` waits for has given up its name: those that wait for no
-/// other go to `free`.
+/// An item that `after` waits for gave up its name: those that wait for no other go to `free`.
 fn release(after: &[usize], waits: &mut [usize], free: &mut VecDeque<usize>) {
     for i in after {
         waits[*i] -= 1;
@@ -772,8 +760,7 @@ fn temporary(mark: &str, old: &str) -> String {
     [mark, &stem[..cut], ext].concat()
 }
 
-/// A rename of [`apply`] that failed: its source, the error, and the renames before it that
-/// could not be reversed, for the undo stack.
+/// With the renames before it that could not be reversed, for the undo stack.
 #[derive(Debug)]
 pub struct Failed {
     pub from: PathBuf,
@@ -781,8 +768,7 @@ pub struct Failed {
     pub left: Vec<(PathBuf, PathBuf)>,
 }
 
-/// Runs `steps` in order, none of them replacing a file. On a failure the renames already done
-/// are reversed.
+/// None of them replaces a file. On a failure the renames already done are reversed.
 pub fn apply(steps: &[(PathBuf, PathBuf)]) -> Result<(), Failed> {
     for (i, (from, to)) in steps.iter().enumerate() {
         if let Err(error) = crate::hidden::rename(from, to) {
@@ -814,7 +800,6 @@ fn reversed(done: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
     left
 }
 
-/// The most bytes a name has.
 const NAME_MOST: usize = 255;
 
 fn valid(name: &str) -> bool {
@@ -1115,7 +1100,6 @@ mod tests {
         }
     }
 
-    /// The options for the items of a rename.
     type OptionsOf<'a> = &'a dyn Fn(&[(PathBuf, bool)]) -> Options;
 
     fn naming(opts: &Options) -> Naming {

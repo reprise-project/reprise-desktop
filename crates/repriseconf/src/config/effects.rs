@@ -104,31 +104,18 @@ pub struct EffectsConfig {
     pub hover_out_ms: u32,
     pub taskbar_slide: bool,
     pub taskbar_hide_ms: u32,
-    /// Task buttons coming and going fade while the others slide, under every interface.
     pub task_button_slide: bool,
-    /// The same under every interface.
     pub menu_animation: MenuAnimation,
-    /// On under every interface, unlike the switches above.
     pub session_fade: bool,
     pub session_fade_in_ms: u32,
     pub session_fade_out_ms: u32,
-    /// The lock screen's transitions and busy ring, on under every interface; Classic has none.
     /// The greeter sets it from `[login] animation`.
     pub logon_animation: bool,
-    /// Windows fade into and out of a peek's form; on under every interface.
     pub peek_fade: bool,
-    /// Tooltips and balloon tips fade in and out; on under every interface.
     pub tooltip_fade: bool,
-    /// The task button's preview panel fades in and out and glides between buttons; on under
-    /// every interface.
     pub preview_fade: bool,
-    /// The Alt+Tab panel fades in as it opens and out as it closes; on under every interface.
     pub switcher_fade: bool,
-    /// The Alt+Tab selection glides between entries and the title cross-fades; on under every
-    /// interface.
     pub switcher_glide: bool,
-    /// Windows shrink into their task button as they minimize and grow back out as they restore;
-    /// on under every interface.
     pub minimize_animation: bool,
     /// Every motion off or instant. `Config::parse` folds it into the keys above, so it is kept
     /// only for the motion no key times ([`EffectsConfig::motion_ms`]) and the settings portal.
@@ -195,7 +182,6 @@ impl EffectsConfig {
         self.window_animation && self.window_close_ms > 0
     }
 
-    /// (in, out): both 0, instant, while `hover_fade` is off.
     pub fn hover_ms(&self) -> (u32, u32) {
         if self.hover_fade {
             (self.hover_in_ms, self.hover_out_ms)
@@ -204,8 +190,6 @@ impl EffectsConfig {
         }
     }
 
-    /// (in, out) of the screen's fade at session start and end: both 0 while
-    /// `session_fade` is off.
     pub fn session_fade_ms(&self) -> (u32, u32) {
         if self.session_fade {
             (self.session_fade_in_ms, self.session_fade_out_ms)

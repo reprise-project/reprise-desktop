@@ -1,6 +1,5 @@
 use super::*;
 
-/// A profile of class `class`, version `major`, holding `tags` in order.
 fn profile(major: u8, class: &[u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut at = HEADER + 4 + tags.len() * 12;
     let mut table = Vec::new();
@@ -186,8 +185,6 @@ fn a_tag_past_the_profiles_end_is_refused() {
     assert!(parse(&b).is_err());
 }
 
-/// Every byte of a valid profile flipped at random, a few thousand times: an Err or a profile whose
-/// curves stay in 0..=1, never a panic.
 #[test]
 fn random_damage_never_panics() {
     let good = profile(

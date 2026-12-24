@@ -4,15 +4,13 @@ use super::Codec;
 use super::probe::Backend;
 use repriseconf::remote::EncoderChoice;
 
-/// The status while bitmaps are sent because no H.264 encoder works.
+/// While no H.264 encoder works.
 pub const BITMAP_LABEL: &str = "RemoteFX (no H.264 encoder)";
-/// The status while bitmaps are sent because `none` is chosen.
+/// While `none` is chosen.
 pub const NONE_LABEL: &str = "RemoteFX";
-/// The status while the probe at start has not yet found what codes.
 pub const PROBING_LABEL: &str = "Finding an H.264 encoder";
 
-/// The backends to try in turn for `choice`: the chosen one if `working`, then the other working
-/// ones in auto's order. Empty (bitmaps only) for `none`.
+/// The chosen one if `working`, then the others in auto's order. Empty (bitmaps only) for `none`.
 pub fn order(choice: EncoderChoice, working: &[Backend]) -> Vec<Backend> {
     if choice == EncoderChoice::None {
         return Vec::new();
@@ -22,8 +20,7 @@ pub fn order(choice: EncoderChoice, working: &[Backend]) -> Vec<Backend> {
     chosen.chain(others).copied().collect()
 }
 
-/// The `Encoder` status for `choice` while `using` codes (None: bitmaps), naming the chosen
-/// encoder another stands in for.
+/// The `Encoder` status while `using` codes, `None` for bitmaps.
 pub fn label(choice: EncoderChoice, using: Option<Backend>) -> String {
     match using {
         None if choice == EncoderChoice::None => NONE_LABEL.into(),
@@ -32,8 +29,7 @@ pub fn label(choice: EncoderChoice, using: Option<Backend>) -> String {
     }
 }
 
-/// The `Encoder` status for `choice` with no client connected: the first of its order among
-/// `working`.
+/// The `Encoder` status with no client connected.
 pub fn configured(choice: EncoderChoice, working: &[Backend]) -> String {
     label(choice, order(choice, working).first().copied())
 }

@@ -1,8 +1,6 @@
-//! The file-system side of the shell, shared by the compositor (desktop icons, Send To, Properties, the
-//! launcher's file search) and Explorer. `std` plus `libc` for system calls `std` lacks, zbus for
-//! UDisks2, png and md5 for the thumbnail cache, and toml_edit for the Recycle Bin's settings in
-//! `config.toml`; nothing here knows about a display, a seat or the compositor. reprisekit's `tr!`
-//! reads the strings in `locale/en.ftl`.
+//! The file-system side of the shell, shared by the compositor (desktop icons, Send To, Properties,
+//! the launcher's file search) and the programs. Nothing here knows about a display, a seat or the
+//! compositor.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -144,8 +142,7 @@ pub(crate) mod testfs {
         drives
     }
 
-    /// Whether a folder's mode keeps this process out, as it does not for root or a process with
-    /// `CAP_DAC_READ_SEARCH`.
+    /// Whether a folder's mode keeps this process out: not for root or with `CAP_DAC_READ_SEARCH`.
     pub fn modes_bind() -> bool {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
@@ -177,12 +174,10 @@ pub(crate) mod testfs {
         Some(String::from_utf8(out).unwrap())
     }
 
-    /// How long the child of [`in_own_namespace`] may run before it counts as hung.
     const HANG: std::time::Duration = std::time::Duration::from_secs(30);
 
-    /// Runs the test `name` again with `env` set, in a process of its own in a new user and mount
-    /// namespace (as root there); [`skipped`] where the host allows none. Kills the child and
-    /// fails after [`HANG`].
+    /// Runs the test `name` again with `env` set, as root in a new user and mount namespace;
+    /// [`skipped`] where the host allows none. Kills the child and fails after [`HANG`].
     pub fn in_own_namespace(name: &str, env: &str) {
         let probe = std::process::Command::new("unshare")
             .args(["--user", "--map-root-user", "--mount", "true"])
@@ -227,17 +222,16 @@ pub(crate) mod testfs {
         let _ = writeln!(std::io::stderr(), "skipped: {why}");
     }
 
-    /// A FUSE file system mounted over a folder that never answers, as a network mount that
-    /// stopped answering: a call under it blocks until the mount is dropped, which unmounts it
-    /// and lets the blocked calls fail with `ENOTCONN`.
+    /// A FUSE mount over a folder that never answers, like a stopped network mount: a call under it
+    /// blocks until the drop unmounts it, which fails the call with `ENOTCONN`.
     pub struct StoppedMount {
         dir: std::ffi::CString,
         device: Option<std::fs::File>,
     }
 
     impl StoppedMount {
-        /// Mounts over `dir`, in the child of [`in_own_namespace`]; None, [`skipped`], where the
-        /// host allows no FUSE mount.
+        /// In the child of [`in_own_namespace`]; None, [`skipped`], where the host allows no FUSE
+        /// mount.
         pub fn over(dir: &Path) -> Option<StoppedMount> {
             use std::os::fd::AsRawFd;
             use std::os::unix::ffi::OsStrExt;
@@ -283,7 +277,7 @@ pub(crate) mod testfs {
         }
     }
 
-    /// `f`'s answer, run on a thread of its own; panics when it takes over five seconds, as a read blocked on a FIFO does.
+    /// `f`'s answer; panics when it takes over five seconds, as a read blocked on a FIFO does.
     pub fn within<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -293,8 +287,7 @@ pub(crate) mod testfs {
             .expect("returns without blocking")
     }
 
-    /// Whether every sender of `rx` is dropped within `bound`: the threads a job's `wake` went
-    /// into have all returned.
+    /// Whether every sender of `rx` is dropped within `bound`: a job's threads have all returned.
     pub fn released(rx: &std::sync::mpsc::Receiver<()>, bound: std::time::Duration) -> bool {
         use std::sync::mpsc::RecvTimeoutError;
         let until = std::time::Instant::now() + bound;
@@ -324,8 +317,7 @@ pub(crate) mod testfs {
             ANSWERED.notify_all();
         }
 
-        /// Waits while resolving `path` reaches a stopped folder: `path` lies in one, or a link on
-        /// its way points into one.
+        /// Waits while `path` lies in a stopped folder, or a link on its way points into one.
         pub fn stall(path: &Path) {
             let mut dead = DEAD.lock().unwrap();
             while reaches(path, &dead) {

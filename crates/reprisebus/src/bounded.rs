@@ -1,5 +1,4 @@
-//! What another session-bus peer sends, decoded within bounds: a body over [`MAX_BODY`] is
-//! refused, other types skipped unread.
+//! What another session-bus peer sends, decoded within bounds.
 
 use serde::de::{self, Deserialize, DeserializeOwned, Deserializer, IgnoredAny, MapAccess};
 use serde::de::{SeqAccess, Visitor};
@@ -8,7 +7,7 @@ use zbus::message::Body;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, Message, Proxy, Signature, Type, Variant, as_variant};
 
-/// The largest body decoded: a menu, a property reply or a signal of a program is far below it.
+/// In bytes, far above any menu, property reply or signal of a program.
 pub const MAX_BODY: usize = 4 << 20;
 /// Bytes kept of a string, cut at a char boundary.
 pub const MAX_STR: usize = 4096;
@@ -21,7 +20,7 @@ pub const MAX_KEY: usize = 255;
 
 #[derive(Debug)]
 pub enum Refused {
-    /// The body's length in bytes, over the cap.
+    /// In bytes.
     TooLarge(usize),
     Bus(zbus::Error),
 }
@@ -51,12 +50,12 @@ pub fn within(body: Body, cap: usize) -> Result<Body, Refused> {
     }
 }
 
-/// `msg`'s body as `T`, when it is at most [`MAX_BODY`] bytes.
+/// Refuses a body over [`MAX_BODY`].
 pub fn decode<T: DeserializeOwned + Type>(msg: &Message) -> Result<T, Refused> {
     Ok(within(msg.body(), MAX_BODY)?.deserialize::<T>()?)
 }
 
-/// A proxy that reads no property on its own; zbus's cache decodes a `GetAll` into `OwnedVariant`s.
+/// Reads no property on its own: zbus's cache decodes a `GetAll` into `OwnedVariant`s.
 pub async fn proxy(
     conn: &Connection,
     destination: &str,
@@ -72,7 +71,7 @@ pub async fn proxy(
         .await
 }
 
-/// The reply body of `Properties.Get` for `name` on `proxy`'s interface, for decoding in place.
+/// The reply body of `Properties.Get`, for decoding in place.
 pub async fn property_body(proxy: &Proxy<'_>, name: &str) -> Result<Body, Refused> {
     let reply = proxy
         .connection()
@@ -87,7 +86,7 @@ pub async fn property_body(proxy: &Proxy<'_>, name: &str) -> Result<Body, Refuse
     within(reply.body(), MAX_BODY)
 }
 
-/// Property `name` as `T`; a value of another type is refused before it is read.
+/// A value of another type is refused before it is read.
 pub async fn property<T: DeserializeOwned + Type>(
     proxy: &Proxy<'_>,
     name: &str,
@@ -96,7 +95,7 @@ pub async fn property<T: DeserializeOwned + Type>(
     Ok(body.deserialize::<as_variant::Deserialize<T>>()?.0)
 }
 
-/// Every property of `proxy`'s interface, through `Properties.GetAll`.
+/// Through `Properties.GetAll`.
 pub async fn properties(proxy: &Proxy<'_>) -> Result<Dict, Refused> {
     let reply = proxy
         .connection()
@@ -111,8 +110,8 @@ pub async fn properties(proxy: &Proxy<'_>) -> Result<Dict, Refused> {
     Ok(within(reply.body(), MAX_BODY)?.deserialize::<Dict>()?)
 }
 
-/// `names` of `proxy`'s interface: one `GetAll`, else a `Get` each when that is over
-/// [`MAX_BODY`], one still over it reading as [`Value::Other`] and one the peer lacks left out.
+/// One `GetAll`, or a `Get` each when that is over [`MAX_BODY`]; one still over it reads as
+/// [`Value::Other`], and one the peer lacks is left out.
 pub async fn properties_of(proxy: &Proxy<'_>, names: &[&str]) -> Result<Dict, Refused> {
     match properties(proxy).await {
         Err(Refused::TooLarge(_)) => {}
@@ -131,8 +130,7 @@ pub async fn properties_of(proxy: &Proxy<'_>, names: &[&str]) -> Result<Dict, Re
     Ok(Dict(out))
 }
 
-/// A variant's value: a number, a string, a string list or an `a{sv}`, each cut; any other type
-/// is `Other`.
+/// A variant's value, cut to the limits; any type but these is `Other`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Bool(bool),
@@ -282,7 +280,7 @@ impl<'de> Deserialize<'de> for Strs {
 pub struct Dict(Vec<(String, Value)>);
 
 impl Dict {
-    /// `key`'s value; of a key sent twice, the later.
+    /// Of a key sent twice, the later.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.0.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
     }
@@ -408,7 +406,7 @@ mod tests {
         );
     }
 
-    /// [`property`] `X` of a peer that answers every call with `value`.
+    /// The peer answers every call with `value`.
     fn read_property<T: DeserializeOwned + Type>(value: Variant<'static>) -> Result<T, Refused> {
         use futures_util::StreamExt;
         zbus::block_on(async {

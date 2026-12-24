@@ -1,5 +1,4 @@
-//! The tree: making nodes, ordering siblings, positions, enable,
-//! reparenting, destroying, and each kind's own setters.
+//! The tree and each node kind's setters.
 
 use std::{
     cell::{Cell, RefCell},
@@ -33,13 +32,13 @@ use crate::{
     output_rect,
 };
 
-/// A canvas copied into a buffer node's pixel memory, on any thread, so that
-/// [`Scene::buffer_set_prepared`] shows it without the copy. Clones share the memory.
+/// A canvas copied on any thread, so [`Scene::buffer_set_prepared`] shows it without the copy.
+/// Clones share the memory.
 #[derive(Clone)]
 pub struct Prepared(MemoryRenderBuffer, Size<i32, BufferCoords>);
 
 impl Prepared {
-    /// `width * height` ARGB8888 premultiplied pixels, as for [`Scene::buffer_set_canvas`].
+    /// `width * height` ARGB8888 premultiplied pixels.
     pub fn new(pixels: &[u32], width: i32, height: i32) -> Prepared {
         let size = Size::<i32, BufferCoords>::from((width.max(0), height.max(0)));
         let mut mem = MemoryBuffer::new(Fourcc::Argb8888, size);
@@ -64,12 +63,8 @@ struct Slot<R: Renderer, D> {
     node: Option<Node<R, D>>,
 }
 
-/// One retained scene: a root tree and everything under it, plus the
-/// outputs it is shown on. A compositor holds several (the desktop, a
-/// capture scene per window, offscreen pictures); a node belongs to one.
-///
-/// `R` is the renderer whose textures buffer nodes show and whose elements
-/// custom nodes make. `D` is the host's tag type for [`Scene::set_data`].
+/// A root tree, everything under it and the outputs it is shown on. A compositor holds several; a
+/// node belongs to one. `D` is the host's tag type for [`Scene::set_data`].
 pub struct Scene<R: Renderer, D = ()> {
     tag: u32,
     slots: Vec<Slot<R, D>>,
@@ -77,11 +72,9 @@ pub struct Scene<R: Renderer, D = ()> {
     root: TreeId,
     pub(crate) outputs: Vec<Output>,
     changes: u64,
-    /// The tree the hoisted nodes draw above and those nodes, bottom
-    /// first (`set_hoist`).
+    /// The tree the hoisted nodes draw above, and those nodes bottom first (`set_hoist`).
     pub(crate) hoist: Option<(NodeId, Vec<NodeId>)>,
     watch: Option<Watch>,
-    /// Per output, its last cover walk ([`Scene::covered_on`]).
     pub(crate) cover: RefCell<Vec<Memo>>,
     pub(crate) cover_walks: Cell<u64>,
 }
@@ -156,9 +149,8 @@ impl<R: Renderer, D> Scene<R, D> {
         slot.node.as_ref()
     }
 
-    /// How many changes the scene's nodes have had: while it stays the
-    /// same, the scene draws as it did. Changes inside a custom node or a
-    /// client surface do not count; their owners ask for frames.
+    /// While it stays the same, the scene draws as it did; changes inside a custom node or a client
+    /// surface do not count.
     pub fn changes(&self) -> u64 {
         self.changes
     }
@@ -169,8 +161,7 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node_untracked(id)
     }
 
-    /// Record where edits land until [`Scene::watched`]; false, and the running watch goes on,
-    /// if one is already on.
+    /// Records edits until [`Scene::watched`]; false when a watch is already on, which goes on.
     pub fn watch(&mut self) -> bool {
         if self.watch.is_some() {
             return false;
@@ -179,11 +170,9 @@ impl<R: Renderer, D> Scene<R, D> {
         true
     }
 
-    /// End the watch: the outputs whose pixels its edits changed, in [`Scene::outputs`] order.
-    /// Those that showed an edited node before the first edit and those showing one now, by the
-    /// cover rule of [`Scene::outputs_drawing`]: a node covered before and after changes no
-    /// pixel. A sibling reorder counts as an edit of the nodes that moved, not of their parent.
-    /// Drawing inside a custom node or a client surface is not an edit.
+    /// Ends the watch: the outputs whose pixels its edits changed, in [`Scene::outputs`] order, by
+    /// the cover rule of [`Scene::outputs_drawing`]. A sibling reorder is an edit of the nodes that
+    /// moved, not of their parent; drawing inside a custom node or a client surface is none.
     pub fn watched(&mut self) -> Vec<Output> {
         let Some(w) = self.watch.take() else {
             return Vec::new();
@@ -217,8 +206,7 @@ impl<R: Renderer, D> Scene<R, D> {
             .collect()
     }
 
-    /// `id` is about to be edited: under a watch, keep the outputs that showed it before the
-    /// watch's first edit.
+    /// `id` is about to be edited: a watch keeps the outputs that showed it before its first edit.
     fn saw(&mut self, id: NodeId) {
         let Some(mut w) = self.watch.take() else {
             return;
@@ -284,8 +272,7 @@ impl<R: Renderer, D> Scene<R, D> {
         out
     }
 
-    /// `node_mut` for bookkeeping that changes nothing drawn (which
-    /// outputs a surface is on): not counted in `changes`.
+    /// For bookkeeping that changes nothing drawn: not counted in `changes`.
     pub(crate) fn node_untracked(&mut self, id: NodeId) -> Option<&mut Node<R, D>> {
         debug_assert_eq!(id.scene, self.tag, "a node of another scene");
         if id.scene != self.tag {
@@ -382,8 +369,7 @@ impl<R: Renderer, D> Scene<R, D> {
         TreeId(self.insert(parent, Content::Tree(Vec::new())))
     }
 
-    /// A rectangle of `size`, logical, filled with `color` (premultiplied
-    /// RGBA), on top of `parent`'s children.
+    /// `size` is logical, `color` premultiplied RGBA. On top of `parent`'s children.
     pub fn rect_create(
         &mut self,
         parent: TreeId,
@@ -409,9 +395,8 @@ impl<R: Renderer, D> Scene<R, D> {
         ))
     }
 
-    /// A client surface and its subsurfaces, the surface's origin at the
-    /// node's position. Popups are separate nodes the host places; an
-    /// xdg toplevel's window geometry offset is the host's to apply.
+    /// The surface's origin is at the node's position: an xdg toplevel's window geometry offset is
+    /// the host's to apply, and popups are separate nodes.
     pub fn surface_create(&mut self, parent: TreeId, surface: WlSurface) -> SurfaceId {
         SurfaceId(self.insert(
             parent,
@@ -450,8 +435,7 @@ impl<R: Renderer, D> Scene<R, D> {
         self.children_of(tree.0)
     }
 
-    /// Edit `id` with `set` unless `has` says it already is so: setting what a node has is no
-    /// edit, here and in every setter that comes through here.
+    /// Setting what a node has already is no edit.
     fn set_if(
         &mut self,
         id: NodeId,
@@ -486,10 +470,8 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node(node.into()).is_some_and(|n| n.enabled)
     }
 
-    /// Draw `node` and everything under it in the backdrop
-    /// ([`Scene::backdrop_elements`]) or leave it out: chrome that lies
-    /// over glass, and popups, stay out of what glass shows. On by
-    /// default.
+    /// Off leaves the subtree out of [`Scene::backdrop_elements`]: chrome over glass, and popups.
+    /// On by default.
     pub fn set_in_backdrop(&mut self, node: impl Into<NodeId>, shown: bool) {
         self.set_if(
             node.into(),
@@ -498,9 +480,8 @@ impl<R: Renderer, D> Scene<R, D> {
         );
     }
 
-    /// Draw `node` and everything under it in a picture of one subtree
-    /// ([`Scene::render_elements_of`]) or leave it out: what only the screen
-    /// shows, such as a dimmed window's shade. On by default.
+    /// Off leaves the subtree out of [`Scene::render_elements_of`]: what only the screen shows,
+    /// such as a dimmed window's shade. On by default.
     pub fn set_in_pictures(&mut self, node: impl Into<NodeId>, shown: bool) {
         self.set_if(
             node.into(),
@@ -513,8 +494,7 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node(node.into()).is_some_and(|n| n.in_backdrop)
     }
 
-    /// Opacity from 0 to 1. A tree's multiplies into every leaf under it,
-    /// each drawn on its own (no group opacity).
+    /// From 0 to 1. A tree's multiplies into each leaf under it (no group opacity).
     pub fn set_opacity(&mut self, node: impl Into<NodeId>, opacity: f32) {
         let opacity = opacity.clamp(0.0, 1.0);
         self.set_if(
@@ -528,9 +508,8 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node(node.into()).map(|n| n.opacity)
     }
 
-    /// Leave `node`'s subtree out of every view lying wholly inside `area`
-    /// (layout), such as one output's, and out of hit tests there; other
-    /// views draw it as usual. None shows it everywhere.
+    /// Leaves the subtree out of every view lying wholly inside `area` (layout), such as one
+    /// output's, and out of hit tests there.
     pub fn set_hidden_in(
         &mut self,
         node: impl Into<NodeId>,
@@ -543,8 +522,7 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node(node.into())?.hidden_in
     }
 
-    /// Draw and hit `tree`'s leaves only inside `clip` (node-local, so it moves with the
-    /// tree); None draws them whole. Nested clips intersect.
+    /// Node-local: `tree`'s leaves draw and hit only inside it. Nested clips intersect.
     pub fn set_clip(&mut self, tree: TreeId, clip: Option<Rectangle<i32, Logical>>) {
         self.set_if(tree.0, |n| n.clip == clip, |n| n.clip = clip);
     }
@@ -553,16 +531,15 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node(tree.0)?.clip
     }
 
-    /// Draw and hit `tree`'s leaves only inside `output` as it lies when drawn, so the cut follows
-    /// the output's moves and mode changes; None draws them whole. Clips intersect. Unlike
-    /// [`Scene::set_clip`], it also cuts [`Scene::extents`] and so the outputs asked.
+    /// `tree`'s leaves draw and hit only inside `output`, wherever it moves. Clips intersect.
+    /// Unlike [`Scene::set_clip`], it also cuts [`Scene::extents`] and so the outputs asked.
     pub fn set_kept_on(&mut self, tree: TreeId, output: Option<&Output>) {
         let output = output.map(Output::downgrade);
         let has = output.clone();
         self.set_if(tree.0, |n| n.kept_on == has, |n| n.kept_on = output);
     }
 
-    /// The intersection of the clips of `node`'s ancestors, layout; None when none clips.
+    /// Its ancestors' clips intersected, layout.
     pub(crate) fn clip_above(&self, node: NodeId) -> Option<Rectangle<i32, Logical>> {
         let mut out = None;
         let mut at = self.node(node).and_then(|n| n.parent);
@@ -582,7 +559,7 @@ impl<R: Renderer, D> Scene<R, D> {
         out
     }
 
-    /// The intersection of `node`'s ancestors' [`Scene::set_kept_on`] outputs; None when none has one.
+    /// Its ancestors' [`Scene::set_kept_on`] outputs intersected.
     pub(crate) fn kept_above(&self, node: NodeId) -> Option<Rectangle<i32, Logical>> {
         let mut out = None;
         let mut at = self.node(node).and_then(|n| n.parent);
@@ -595,8 +572,7 @@ impl<R: Renderer, D> Scene<R, D> {
         out
     }
 
-    /// Draws nothing, so a watch does not see it.
-    /// Counts as a change only when it takes other points.
+    /// Draws nothing, so a watch does not see it; a change only when it takes other points.
     pub fn set_input(&mut self, node: impl Into<NodeId>, input: Input) {
         let id = node.into();
         if self.node(id).is_some_and(|n| n.input.same(&input)) {
@@ -620,8 +596,7 @@ impl<R: Renderer, D> Scene<R, D> {
         self.node(node.into())?.data.as_ref()
     }
 
-    /// The nearest tag at or above `node`, and the node holding it: how a
-    /// hit leaf finds the view that owns it.
+    /// The nearest tag at or above `node`, and the node holding it.
     pub fn find_data(&self, node: impl Into<NodeId>) -> Option<(NodeId, &D)> {
         let mut at = Some(node.into());
         while let Some(id) = at {
@@ -634,8 +609,8 @@ impl<R: Renderer, D> Scene<R, D> {
         None
     }
 
-    /// `node`'s position in layout coordinates, and whether it and every
-    /// ancestor are enabled. A node cut off from the root counts as hidden.
+    /// Its layout position, and whether it and every ancestor are enabled. A node cut off from the
+    /// root counts as hidden.
     pub fn coords(&self, node: impl Into<NodeId>) -> Option<(Point<i32, Logical>, bool)> {
         let mut id = node.into();
         let mut pos = Point::default();
@@ -664,12 +639,9 @@ impl<R: Renderer, D> Scene<R, D> {
         self.children_mut(parent.0)
     }
 
-    /// Draw `nodes` (bottom first) above every child of `into`, as if they
-    /// were its top children; empty `nodes` ends it. Only what
-    /// [`Scene::render_elements`] and [`Scene::backdrop_elements`] give
-    /// moves: parents, siblings order, positions and flags stay, and
-    /// [`Scene::node_at`] and [`Scene::render_elements_of`] see the tree as
-    /// it is. A changed hoist counts as a change.
+    /// The screen and the backdrop draw `nodes` (bottom first) above every child of `into`; empty
+    /// `nodes` ends it. The tree itself stays, so [`Scene::node_at`] and
+    /// [`Scene::render_elements_of`] do not see it.
     pub fn set_hoist(&mut self, into: TreeId, nodes: Vec<NodeId>) {
         let hoist = (!nodes.is_empty()).then_some((into.0, nodes));
         if self.hoist != hoist {
@@ -707,21 +679,18 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Put `node` right above `sibling`. Both must share a parent; else
-    /// nothing moves.
+    /// Nothing moves unless both share a parent.
     pub fn place_above(&mut self, node: impl Into<NodeId>, sibling: impl Into<NodeId>) {
         self.place(node.into(), sibling.into(), 1);
     }
 
-    /// Put `node` right below `sibling`. Both must share a parent; else
-    /// nothing moves.
+    /// Nothing moves unless both share a parent.
     pub fn place_below(&mut self, node: impl Into<NodeId>, sibling: impl Into<NodeId>) {
         self.place(node.into(), sibling.into(), 0);
     }
 
-    /// Refill the sibling slots `nodes` hold with `nodes` in the given
-    /// order, bottom first; every other sibling keeps its index. All must
-    /// share a parent and be distinct; else nothing moves.
+    /// Refills the sibling slots `nodes` hold with `nodes` in the given order, bottom first.
+    /// Nothing moves unless they share a parent and are distinct.
     pub fn reorder_in_place(&mut self, nodes: &[NodeId]) {
         let Some(parent) = nodes.first().and_then(|n| self.node(*n)?.parent) else {
             return;
@@ -766,8 +735,7 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Move `node` under `parent`, on top of its children, keeping its
-    /// relative position. Moving a tree under itself does nothing.
+    /// On top of `parent`'s children, its relative position kept. A tree under itself does nothing.
     pub fn reparent(&mut self, node: impl Into<NodeId>, parent: TreeId) {
         let node = node.into();
         let Some(n) = self.node(node) else {
@@ -795,8 +763,8 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Remove `node` and everything under it. Surfaces under it leave the
-    /// outputs they were on. The root only loses its children.
+    /// Removes everything under `node` too; its surfaces leave their outputs. The root only loses
+    /// its children.
     pub fn destroy(&mut self, node: impl Into<NodeId>) {
         let node = node.into();
         if self.node(node).is_none() {
@@ -833,7 +801,6 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Setting the size a rect has already is no edit.
     pub fn rect_set_size(&mut self, rect: RectId, size: impl Into<Size<i32, Logical>>) {
         let size = size.into();
         if self.rect_size(rect).is_some_and(|s| s != size)
@@ -844,7 +811,6 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Setting the colour a rect has already is no edit.
     pub fn rect_set_color(&mut self, rect: RectId, color: [f32; 4]) {
         let color = Color32F::from(color);
         let differs = matches!(self.node(rect.0).map(|n| &n.content),
@@ -882,10 +848,9 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Show a canvas: `width * height` ARGB8888 premultiplied pixels, row
-    /// by row. The same size as the last canvas keeps the node's element
-    /// and damages the box around the pixels that changed; another size
-    /// makes a new element. Returns the damaged box, buffer pixels.
+    /// `width * height` ARGB8888 premultiplied pixels. The size of the last canvas keeps the
+    /// element and damages the box around what changed; another makes a new element. Returns the
+    /// damaged box, buffer pixels.
     pub fn buffer_set_canvas(
         &mut self,
         buffer: BufferId,
@@ -897,8 +862,7 @@ impl<R: Renderer, D> Scene<R, D> {
         self.buffer_set_canvas_within(buffer, pixels, width, height, whole)
     }
 
-    /// `buffer_set_canvas` for a canvas that differs from the one shown only inside `within`
-    /// (buffer pixels): only the pixels there are compared and copied.
+    /// For a canvas that differs from the one shown only inside `within` (buffer pixels).
     pub fn buffer_set_canvas_within(
         &mut self,
         buffer: BufferId,
@@ -911,8 +875,7 @@ impl<R: Renderer, D> Scene<R, D> {
         changed.first().copied().unwrap_or_default()
     }
 
-    /// `buffer_set_canvas_within` for a canvas that differs from the one shown only inside the
-    /// rects of `within`: each is compared and damaged apart. Returns the boxes damaged.
+    /// Each rect of `within` is compared and damaged apart. Returns the boxes damaged.
     pub fn buffer_set_canvas_in(
         &mut self,
         buffer: BufferId,
@@ -949,10 +912,9 @@ impl<R: Renderer, D> Scene<R, D> {
         self.copy_in_place(buffer, pixels, width, Point::default(), within)
     }
 
-    /// Replace the `width` wide box of pixels at `at` (buffer pixels) in the canvas `buffer` shows
-    /// with `pixels`; what reaches past that canvas is left out. Returns the damaged box round the
-    /// pixels that changed, empty when none did. `buffer` must have a canvas of its own, and
-    /// `pixels` whole rows: else nothing is copied.
+    /// Copies `pixels` (whole rows `width` long) to `at` (buffer pixels) in the canvas `buffer`
+    /// shows, cut to it. Returns the damaged box, empty when nothing changed. `buffer` must have a
+    /// canvas of its own.
     pub fn buffer_patch_canvas(
         &mut self,
         buffer: BufferId,
@@ -978,8 +940,7 @@ impl<R: Renderer, D> Scene<R, D> {
         changed.first().copied().unwrap_or_default()
     }
 
-    /// Copy the pixels that differ inside each of `within` from `pixels` (rows `width` long, the
-    /// first at `origin`) into the canvas `buffer` shows, and damage the boxes round them.
+    /// `pixels` has rows `width` long, the first at `origin` in the canvas.
     fn copy_in_place(
         &mut self,
         buffer: BufferId,
@@ -1016,7 +977,7 @@ impl<R: Renderer, D> Scene<R, D> {
         changed
     }
 
-    /// Whether any of `rect` (buffer pixels) lies inside `buffer`'s source box.
+    /// Whether any of `rect` lies inside its source box.
     fn buffer_shows(&self, buffer: BufferId, rect: Rectangle<i32, BufferCoords>) -> bool {
         (self.buffer_ref(buffer)).is_none_or(|b| b.source.is_none_or(|s| s.overlaps(rect.to_f64())))
     }
@@ -1025,7 +986,6 @@ impl<R: Renderer, D> Scene<R, D> {
         (self.live()).any(|(_, n)| matches!(&n.content, Content::Buffer(b) if b.shared.is_some()))
     }
 
-    /// Show a canvas copied by [`Prepared::new`], damaged whole.
     pub fn buffer_set_prepared(&mut self, buffer: BufferId, prepared: Prepared) {
         if let Some(b) = self.buffer_mut(buffer) {
             b.buffer_size = prepared.1;
@@ -1034,9 +994,8 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Show `from`'s pixels in `buffer` without a copy: both draw the one canvas or texture, and
-    /// a change `from` makes in place shows in both. Anything set on `buffer` after replaces the
-    /// share. Nothing happens when `from` is no buffer.
+    /// Both draw the one canvas or texture, so a change `from` makes in place shows in both.
+    /// Anything set on `buffer` after ends the share.
     pub fn buffer_share(&mut self, buffer: BufferId, from: BufferId)
     where
         R::TextureId: Clone,
@@ -1080,8 +1039,7 @@ impl<R: Renderer, D> Scene<R, D> {
         b.shared = None;
     }
 
-    /// Show a texture of the same size as the one shown, damaged only in
-    /// `damage`, buffer pixels. Another size, or no texture shown yet, damages it whole.
+    /// `damage` is in buffer pixels. Another size than the last texture's damages it whole.
     pub fn buffer_set_texture_with_damage(
         &mut self,
         buffer: BufferId,
@@ -1125,7 +1083,6 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Setting what a buffer has already is no edit, here and in the two setters around.
     pub fn buffer_set_dest_size(&mut self, buffer: BufferId, size: Option<Size<i32, Logical>>) {
         let size = size.filter(|s| s.w > 0 && s.h > 0);
         if self.buffer_ref(buffer).is_some_and(|b| b.dest_size != size)
@@ -1135,8 +1092,7 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Where the buffer is opaque, node-local, logical. Opaque parts let
-    /// the renderer skip what lies beneath.
+    /// Node-local, logical. The renderer skips what lies beneath.
     pub fn buffer_set_opaque_region(
         &mut self,
         buffer: BufferId,
@@ -1164,8 +1120,7 @@ impl<R: Renderer, D> Scene<R, D> {
             .is_some_and(|b| !matches!(b.pixels, Pixels::None))
     }
 
-    /// The canvas `buffer` shows, as [`Scene::buffer_set_canvas`] took it; None for a texture
-    /// or no pixels.
+    /// As [`Scene::buffer_set_canvas`] took it; `None` for a texture or no pixels.
     pub fn buffer_canvas(&self, buffer: BufferId) -> Option<Vec<u32>> {
         let Pixels::Canvas(m) = &self.buffer_ref(buffer)?.pixels else {
             return None;
@@ -1186,8 +1141,7 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// A surface node showing `surface`, if one does; any one of them
-    /// when several do.
+    /// Any one of them when several show it.
     pub fn surface_node(&self, surface: &WlSurface) -> Option<SurfaceId> {
         self.live().find_map(|(id, n)| match &n.content {
             Content::Surface(s) if s.surface == *surface => Some(SurfaceId(id)),
@@ -1210,7 +1164,7 @@ impl<R: Renderer, D> Drop for Scene<R, D> {
     }
 }
 
-/// `clip` narrowed by `r`; an empty result keeps its place so nothing passes it.
+/// An empty result keeps its place, so nothing passes it.
 pub(crate) fn meet(
     clip: Option<Rectangle<i32, Logical>>,
     r: Rectangle<i32, Logical>,
@@ -1223,9 +1177,8 @@ pub(crate) fn meet(
     }
 }
 
-/// Copies `pixels` (rows `width` long, the first pixel at `origin` in `mem`) over `mem` (rows
-/// `mem_width` long), little-endian, writing only the pixels inside `within` that differ; returns
-/// the box around them, or nothing when none did. `within` lies inside both.
+/// Writes the pixels that differ inside `within`, little-endian, and returns the box around them.
+/// `pixels` has rows `width` long, the first at `origin` in `mem`. `within` lies inside both.
 fn copy_changed(
     mem: &mut [u8],
     mem_width: usize,

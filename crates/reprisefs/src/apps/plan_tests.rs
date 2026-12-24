@@ -8,7 +8,6 @@ fn entry(keys: &str) -> AppEntry {
     super::super::parse_desktop_in(&text, &id, &["de".to_string()]).unwrap()
 }
 
-/// An executable file at `path`, its folders made.
 fn program(path: &Path) -> PathBuf {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, "#!/bin/sh\n").unwrap();

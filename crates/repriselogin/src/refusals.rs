@@ -5,8 +5,7 @@ use std::time::Duration;
 
 pub const REPORT_EVERY: Duration = Duration::from_secs(60);
 
-/// The first refusal after each report is logged in full; the ones after it are counted by kind
-/// until the next report.
+/// The first refusal after each report is logged in full, the rest are counted by kind.
 #[derive(Default)]
 pub struct Refusals {
     held_back: bool,
@@ -21,7 +20,6 @@ impl Refusals {
         }
     }
 
-    /// Whether a refusal of `kind` is logged in full; if not, it is counted for the report.
     pub fn log_in_full(&mut self, kind: &'static str) -> bool {
         if !self.held_back {
             self.held_back = true;
@@ -31,7 +29,6 @@ impl Refusals {
         false
     }
 
-    /// The count of refusals held back since the last report, taken every `REPORT_EVERY`.
     pub fn report(&mut self) -> Option<String> {
         self.held_back = false;
         if self.counts.is_empty() {

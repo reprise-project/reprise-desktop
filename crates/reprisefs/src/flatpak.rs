@@ -11,8 +11,7 @@ pub use reprisebus::peer::app_of_flatpak_info as app_of_info;
 
 use std::path::{Path, PathBuf};
 
-/// The Flatpak installations: the system one, the user's, and those `/etc/flatpak/installations.d`
-/// adds.
+/// The system one, the user's, and those `/etc/flatpak/installations.d` adds.
 pub fn installations() -> Vec<PathBuf> {
     let mut out = own_installations(|k| {
         std::env::var_os(k)
@@ -23,8 +22,7 @@ pub fn installations() -> Vec<PathBuf> {
     out
 }
 
-/// An installation an `/etc/flatpak/installations.d` file adds, which `flatpak
-/// --installation=ID` names.
+/// One that `flatpak --installation=ID` names, from `/etc/flatpak/installations.d`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Added {
     pub id: String,
@@ -32,7 +30,6 @@ pub struct Added {
     pub display_name: Option<String>,
 }
 
-/// The installations `/etc/flatpak/installations.d` adds.
 pub fn added_installations() -> Vec<Added> {
     added_in(Path::new("/etc/flatpak/installations.d"))
 }
@@ -96,7 +93,6 @@ fn added(conf: &str) -> Vec<Added> {
     .collect()
 }
 
-/// `key` in `[group]` of key file `text`.
 fn value<'a>(text: &'a str, group: &str, key: &str) -> Option<&'a str> {
     let mut at = "";
     for line in text.lines().map(str::trim) {
@@ -112,8 +108,7 @@ fn value<'a>(text: &'a str, group: &str, key: &str) -> Option<&'a str> {
     None
 }
 
-/// The apps installed under `installations` whose sandbox may open a Wayland connection, by id,
-/// sorted and each once.
+/// Those whose sandbox may open a Wayland connection, by id, sorted and each once.
 pub fn wayland_apps(installations: &[PathBuf]) -> Vec<String> {
     let mut out: Vec<String> = installations
         .iter()

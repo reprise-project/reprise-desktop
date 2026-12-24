@@ -1,5 +1,4 @@
-//! Client bindings for Reprise's private `reprise_tabs_v1` protocol, generated from the same XML
-//! the compositor builds its side from.
+//! Client bindings for Reprise's private `reprise_tabs_v1` protocol.
 #![allow(
     non_upper_case_globals,
     non_camel_case_types,
@@ -8,8 +7,7 @@
     clippy::all
 )]
 
-// The scanner macros open the XML with File::open, which leaves cargo no
-// dependency edge, so this keeps an edit to the protocol rebuilding us.
+// File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-tabs-v1.xml");
 
 pub mod __interfaces {

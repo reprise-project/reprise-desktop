@@ -149,7 +149,6 @@ pub fn encode(pic: Picture, s: Settings, budget: usize, threads: usize) -> Resul
     })
 }
 
-/// A libjxl encoder, destroyed with this.
 struct Encoder(*mut enc::JxlEncoder);
 
 impl Drop for Encoder {

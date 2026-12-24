@@ -13,7 +13,7 @@ use ::ffmpeg::{Dictionary, ffi, frame};
 use repriseconf::remote::Quality;
 use std::path::{Path, PathBuf};
 
-/// Pictures from one IDR to the next when no keyframe is asked for.
+/// In pictures, when no keyframe is asked for.
 const IDR_INTERVAL: u32 = 300;
 /// With AVC444 on one encoder, so each view predicts from its own previous picture; FFmpeg's
 /// VA-API H.264 ignores it.
@@ -23,11 +23,10 @@ const NVENC_SESSIONS: usize = 8;
 /// P pictures a change is still corrected in: at a constant QP an encoder leaves part of a
 /// change, such as a moved window's old edge, to the next pictures, outside their damage.
 const CARRIED: usize = 2;
-/// The bytes of the main view's P pictures since its last I picture from which a refresh of the
-/// aux view codes the main view as an I picture too, as those pictures leave residue there; for
-/// pictures up to [`RESIDUE_AREA`] ([`main_residue_bytes`]).
+/// Past this many bytes of main P pictures since the last I picture, a refresh of the aux view
+/// codes the main view as an I picture too: they leave residue there. For pictures up to
+/// [`RESIDUE_AREA`].
 const MAIN_RESIDUE_BYTES: usize = 64 * 1024;
-/// The picture area [`MAIN_RESIDUE_BYTES`] holds for; a larger picture scales it with its area.
 const RESIDUE_AREA: u64 = 1920 * 1080;
 
 /// [`MAIN_RESIDUE_BYTES`] for pictures coded at `target`.
@@ -44,34 +43,30 @@ pub struct Ffmpeg {
     frame_rate: u32,
     quality: Quality,
     avc444: bool,
-    /// The picture size the AVC444 views failed at, which codes AVC420 from then on.
+    /// The picture size the AVC444 views failed at, coded in AVC420 from then on.
     no_views: Option<(u32, u32)>,
-    /// The size pictures are coded at; None for each frame's own.
+    /// `None` for each frame's own size.
     target: Option<(u32, u32)>,
-    /// AVC444 codes each view on its own encoder and merges them into one stream; None codes
-    /// both views through one encoder, in the v1 layout. One merge lasts as long as this encoder.
+    /// Each AVC444 view on its own encoder, merged into one stream; `None` codes both through one
+    /// encoder, in the v1 layout.
     merge: Option<Merge>,
     /// `[remote_desktop] avc444_split_encoders` and the connection's screen count.
     split: (bool, usize),
-    /// The journal was told how AVC444 codes its views.
     views_logged: bool,
     open: Option<Open>,
 }
 
-/// An encoder opened for one picture size, target size, pixel format and quality.
 struct Open {
     quality: Quality,
     input: Input,
     encoder: ::ffmpeg::encoder::video::Encoder,
     /// The auxiliary view's own encoder when the views merge.
     aux: Option<AuxEncoder>,
-    /// Pictures since the last IDR.
     since_idr: u32,
-    /// The bytes of the main view's P pictures since the last IDR ([`main_residue_bytes`]).
+    /// Of the main view, since the last IDR ([`main_residue_bytes`]).
     p_bytes: usize,
     pts: i64,
-    /// The damage of the last [`CARRIED`] P pictures, oldest first, which the next picture's
-    /// regions cover too.
+    /// The damage of the last [`CARRIED`] P pictures, oldest first; the next picture covers it too.
     carried: Vec<Vec<Rect>>,
 }
 
@@ -100,8 +95,7 @@ impl Input {
     }
 }
 
-/// Why a frame was not coded: the AVC444 views failed, which AVC420 may still code, the two
-/// view encoders or their merge failed, which one encoder may still code, or the encoder did.
+/// AVC420 may still code a frame whose views failed, one encoder a frame whose merge failed.
 enum Failed {
     Views(EncodeError),
     Merge(EncodeError),
@@ -115,7 +109,7 @@ impl From<EncodeError> for Failed {
 }
 
 impl Ffmpeg {
-    /// `backend` on render node `device`; the encoder opens on the first frame.
+    /// The encoder opens on the first frame.
     pub fn new(
         backend: Backend,
         device: &Path,
@@ -146,8 +140,7 @@ impl Ffmpeg {
         })
     }
 
-    /// Whether AVC444 may code each view on its own encoder, `[remote_desktop]
-    /// avc444_split_encoders`, for one of a connection's `screens`; off codes both on one.
+    /// `screens` is how many the connection has.
     pub fn set_split_encoders(&mut self, on: bool, screens: usize) {
         self.split = (on, screens);
         if !split_encoders(self.backend, on, screens) {
@@ -155,7 +148,7 @@ impl Ffmpeg {
         }
     }
 
-    /// The journal line naming whether AVC444 codes its views on two encoders or on one, and why.
+    /// The journal line on how AVC444 codes its views, and why.
     fn views_line(&self) -> String {
         let label = self.backend.label(Codec::H264);
         let (on, screens) = self.split;
@@ -233,8 +226,8 @@ impl Ffmpeg {
         })
     }
 
-    /// An encoder of `coded` pictures in `pixel`, taking them from `frames` on a GPU; with
-    /// `merged`, of one AVC444 view, predicted from its own last picture alone.
+    /// `frames` are a GPU's. With `merged`, it codes one AVC444 view, predicted from its own last
+    /// picture alone.
     fn encoder(
         &self,
         coded: (u32, u32),
@@ -410,13 +403,11 @@ impl Ffmpeg {
     }
 }
 
-/// Whether `backend` codes each AVC444 view of `screens` on its own encoder: NVENC only while
-/// two sessions per screen fit in [`NVENC_SESSIONS`].
+/// NVENC only while two sessions per screen fit in [`NVENC_SESSIONS`].
 fn split_encoders(backend: Backend, on: bool, screens: usize) -> bool {
     on && (backend != Backend::Nvenc || 2 * screens <= NVENC_SESSIONS)
 }
 
-/// `carried` with `damage` after it, trimmed to the last [`CARRIED`].
 fn carry(mut carried: Vec<Vec<Rect>>, damage: Vec<Rect>) -> Vec<Vec<Rect>> {
     carried.push(damage);
     let old = carried.len().saturating_sub(CARRIED);
@@ -427,8 +418,7 @@ fn merge_failed(e: super::h264merge::Error) -> Failed {
     Failed::Merge(EncodeError(e.to_string()))
 }
 
-/// `input` through `encoder` as the next frame, an IDR if `idr`: its access unit and whether
-/// it is an IDR.
+/// The access unit, and whether it is an IDR.
 fn send(
     encoder: &mut ::ffmpeg::encoder::video::Encoder,
     mut input: frame::Video,
@@ -464,8 +454,7 @@ fn send(
     Ok((data, key))
 }
 
-/// The encoder's private options: constant QP and its lowest-latency settings; `merged` for an
-/// AVC444 view on its own encoder.
+/// Constant QP and lowest latency; `merged` for an AVC444 view on its own encoder.
 fn options(backend: Backend, quality: Quality, avc444: bool, merged: bool) -> Dictionary {
     let mut o = Dictionary::new();
     for (k, v) in rate::constant_qp(backend, quality.qp()) {
@@ -520,19 +509,17 @@ fn options(backend: Backend, quality: Quality, avc444: bool, merged: bool) -> Di
 }
 
 impl Encoder for Ffmpeg {
-    /// No backend changes its QP or preset while open, so the next frame reopens the encoder
-    /// with the new quality as an IDR.
+    /// No backend changes its QP or preset while open, so the next frame reopens it, as an IDR.
     fn set_quality(&mut self, quality: Quality) {
         self.quality = quality;
     }
 
-    /// The next frame reopens the encoder in the other mode as an IDR. Vulkan codes AVC420
-    /// only.
+    /// The next frame reopens the encoder, as an IDR. Vulkan codes AVC420 only.
     fn set_avc444(&mut self, on: bool) {
         self.avc444 = on;
     }
 
-    /// A new target reopens the encoder on the next frame, as an IDR.
+    /// The next frame reopens the encoder, as an IDR.
     fn set_target(&mut self, target: Option<(u32, u32)>) {
         self.target = target;
     }
@@ -542,9 +529,8 @@ impl Encoder for Ffmpeg {
         self.recover(frame, coded)
     }
 
-    /// With both views open on their own encoders, the auxiliary view as an I picture, which
-    /// clears what its P pictures left, and the main view one too once its P pictures reach
-    /// [`main_residue_bytes`]; a keyframe otherwise.
+    /// With a view on each encoder, codes the auxiliary one as an I picture, which clears what its
+    /// P pictures left, and the main one too past [`main_residue_bytes`]; else a keyframe.
     fn refresh(&mut self, frame: &Frame) -> Result<Encoded, EncodeError> {
         let avc444 = self.takes_avc444(frame);
         let coded = match self.refresh_aux(frame, avc444) {
@@ -566,8 +552,7 @@ impl Ffmpeg {
             && !(gpu_views && shm)
     }
 
-    /// `frame` with its auxiliary view an I picture on its own encoder; None unless the open
-    /// encoders code `frame` that way.
+    /// `None` unless the open encoders code `frame` with a view each.
     fn refresh_aux(&mut self, frame: &Frame, avc444: bool) -> Option<Result<Encoded, Failed>> {
         let fourcc = match &frame.buffer {
             FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
@@ -655,8 +640,7 @@ impl Failed {
     }
 }
 
-/// `damage` to a picture of `size` as the parts of it scaled to `target` that change: grown by
-/// a pixel on both sides, which the linear sample reaches.
+/// `damage` scaled to `target`, grown by a pixel on both sides, which the linear sample reaches.
 fn scaled(damage: &[Rect], size: (u32, u32), target: (u32, u32)) -> Vec<Rect> {
     if size == target {
         return damage.to_vec();
@@ -683,8 +667,8 @@ fn scaled(damage: &[Rect], size: (u32, u32), target: (u32, u32)) -> Vec<Rect> {
         .collect()
 }
 
-/// What the client updates from picture `n` after an IDR: the whole coded picture on the IDR,
-/// else the damage. Both stay inside the even size the stream codes (see [`hwmap::even`]).
+/// The whole picture on the IDR, else the damage, both inside the even size the stream codes
+/// ([`hwmap::even`]).
 fn regions(size: (u32, u32), n: u32, damage: &[Rect]) -> Vec<Rect> {
     let shown = Rect::full(hwmap::even(size));
     if n == 0 {
@@ -974,7 +958,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// The size of the window [`dragged_desktop`] draws.
     const DRAGGED: (u32, u32) = (120, 90);
 
     /// A smooth gradient with soft light curves, and a window at `at`: a light frame, a blue
@@ -1154,7 +1137,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A decoded 4:2:0 picture as NV12.
     fn nv12(out: &frame::Video) -> avc444::Nv12 {
         let (width, height) = (out.width(), out.height());
         let rows = |plane: usize, w: u32, h: u32| -> Vec<u8> {
@@ -1814,7 +1796,6 @@ pub(crate) mod tests {
         (Frame::unleased(buffer, (w, h)), bo)
     }
 
-    /// Whether Annex B `au` holds an IDR slice.
     fn idr(au: &[u8]) -> bool {
         au.windows(4)
             .any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
@@ -2393,7 +2374,6 @@ pub(crate) mod tests {
         Ok((frame, bo))
     }
 
-    /// `rects` cleared into `frame`'s dma-buf in order.
     fn clear(gl: &Gl, frame: &Frame, rects: &[(Rect, [u8; 3])]) -> Result<(), EncodeError> {
         use glow::HasContext;
         let FrameBuffer::Dmabuf {
@@ -2452,7 +2432,6 @@ pub(crate) mod tests {
         [c(y + 403 * e), c(y - 48 * d - 120 * e), c(y + 475 * d)]
     }
 
-    /// What a client shows from a decoded 4:2:0 picture.
     fn shown_420(picture: &frame::Video) -> impl Fn(u32, u32) -> [u8; 3] + '_ {
         move |x, y| {
             let at = |plane: usize, x: u32, y: u32| {
@@ -2462,7 +2441,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// What a client shows from combined 4:4:4 planes.
     pub(crate) fn shown_444(p: &avc444::Planes444) -> impl Fn(u32, u32) -> [u8; 3] + '_ {
         move |x, y| {
             let at = (y * p.width + x) as usize;
@@ -2560,7 +2538,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// A shared-memory frame of `size`.
     fn frame_of(size: (u32, u32)) -> Frame {
         frame(size, 0, vec![Rect::full(size)])
     }
@@ -2609,8 +2586,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// `encoder` codes the colour picture in a GPU buffer at half its size, in AVC420 and in
-    /// AVC444, with each patch's colour within 3.
+    /// In AVC420 and AVC444, with each patch's colour within 3.
     fn codes_a_half_size_target(mut encoder: Ffmpeg) {
         let gl = gl();
         let (frame, _bo) = colour_frame(&gl, false, &colour_rects()).unwrap();

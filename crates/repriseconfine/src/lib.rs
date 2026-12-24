@@ -1,6 +1,5 @@
-//! Landlock rulesets and seccomp filters for the programs Reprise confines, the steps a helper
-//! takes to confine itself ([`child`]), and the parent's side of running one ([`helper`]). Each layer binds the calling thread and the threads it starts
-//! later, so a program confines itself before it starts any.
+//! Landlock rulesets and seccomp filters for the programs Reprise confines. Each layer binds the
+//! calling thread and those it starts later, so a program confines itself before it starts any.
 
 use std::io;
 

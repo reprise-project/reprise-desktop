@@ -1,5 +1,4 @@
-//! Shell-style globs over whole names: window rules' app ids, the
-//! session's excluded apps, tablet pad names.
+//! Shell-style globs over whole names.
 
 /// `pattern` against the whole of `text`: `*` is any run of characters,
 /// `?` any one character, anything else itself, case included.

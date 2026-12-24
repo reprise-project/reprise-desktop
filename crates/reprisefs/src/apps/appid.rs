@@ -1,6 +1,5 @@
-//! App ids: the name a program goes by, apart from the desktop file it may have
-//! ([`DesktopId`]). Telegram goes by "org.telegram.desktop"; its file is
-//! "org.telegram.desktop.desktop".
+//! App ids: the name a program goes by, apart from its desktop file's ([`DesktopId`]). Telegram's
+//! is "org.telegram.desktop", its file "org.telegram.desktop.desktop".
 
 use super::{AppEntry, DesktopId};
 use std::borrow::Cow;
@@ -25,15 +24,13 @@ pub(super) const fn valid(id: &[u8]) -> bool {
     true
 }
 
-/// The name a program goes by: a Wayland app id, an X11 class, a Flatpak id, the `<id>` of an
-/// `app-reprise-<id>-*.scope`, a notification's `desktop-entry` hint. Kept as stated, with no
-/// `.desktop` taken off. Equality is exact; [`AppId::is_like`] and [`entry_for_app_id`] match a
-/// desktop file case-insensitively.
+/// A Wayland app id, an X11 class, a Flatpak id, the `<id>` of an `app-reprise-<id>-*.scope`, a
+/// notification's `desktop-entry` hint. Kept as stated, with no `.desktop` taken off; equality is
+/// exact, unlike [`AppId::is_like`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AppId(Cow<'static, str>);
 
 impl AppId {
-    /// `id` when it can name a program: not empty, at most 255 bytes, no control character.
     pub fn new(id: &str) -> Option<AppId> {
         valid(id.as_bytes()).then(|| AppId(Cow::Owned(id.to_string())))
     }
@@ -48,16 +45,14 @@ impl AppId {
         &self.0
     }
 
-    /// The files this program may have, best first: `<id>.desktop`, then the id itself when it
-    /// ends in `.desktop` (a program naming its file).
+    /// Best first: `<id>.desktop`, then the id itself when it ends in `.desktop`.
     pub fn desktop_ids(&self) -> Vec<DesktopId> {
         (DesktopId::from_file_name(&format!("{}.desktop", self.0)).into_iter())
             .chain(DesktopId::from_file_name(&self.0))
             .collect()
     }
 
-    /// Whether `other` names the same program, ignoring ASCII case: a window's app id or X11
-    /// class often differs in case from its file's name.
+    /// ASCII case aside: a window's app id or X11 class often differs in case from its file's name.
     pub fn is_like(&self, other: &str) -> bool {
         self.0.eq_ignore_ascii_case(other)
     }
@@ -81,9 +76,8 @@ impl PartialEq<&str> for AppId {
     }
 }
 
-/// The entry of the program going by `app_id`: a file [`AppId::desktop_ids`] names exactly,
-/// else one whose [`DesktopId::app_id`] or `StartupWMClass` is [`AppId::is_like`] it. Only
-/// entries `want` takes count.
+/// A file [`AppId::desktop_ids`] names exactly, else one whose app id or `StartupWMClass`
+/// [`AppId::is_like`] it. Only entries `want` takes count.
 pub fn entry_for_app_id<'a>(
     entries: &'a [AppEntry],
     app_id: &AppId,

@@ -1,5 +1,5 @@
-//! One local day's events in the iCalendar objects a calendar picked for it. A recurring event
-//! comes as its master: its occurrence takes the master's wall time on the day, in its own zone.
+//! One local day's events in iCalendar objects. A recurring event comes as its master; its
+//! occurrence takes the master's wall time on the day, in its own zone.
 
 use std::collections::HashMap;
 
@@ -7,17 +7,17 @@ use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 
-/// One event on the day, its times in seconds since the epoch.
+/// Times are in seconds since the epoch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Occurrence {
     pub summary: String,
-    /// Dated by day, not by time: from local midnight to local midnight.
+    /// From local midnight to local midnight.
     pub all_day: bool,
     pub start: i64,
     pub end: i64,
 }
 
-/// The local day `date` in `local`: its first second and the next day's.
+/// The first second of `date` and of the next day.
 pub fn day_bounds(date: Date, local: &TimeZone) -> Option<(i64, i64)> {
     let start = date
         .to_zoned_datetime(local.clone())
@@ -34,7 +34,7 @@ pub fn day_bounds(date: Date, local: &TimeZone) -> Option<(i64, i64)> {
     Some((start, end))
 }
 
-/// The occurrences on local day `date` in `objects`, in their order.
+/// In the order of `objects`.
 pub fn occurrences(objects: &[String], date: Date, local: &TimeZone) -> Vec<Occurrence> {
     let Some(day) = day_bounds(date, local) else {
         return Vec::new();
@@ -94,8 +94,8 @@ fn overlaps(start: i64, length: i64, (from, to): (i64, i64)) -> bool {
     }
 }
 
-/// A recurring event's start on `day`: `start`'s wall time on the day's date, else the date before
-/// or after, whichever overlaps the day, the one starting on it first; `skip` holds left-out starts.
+/// `start`'s wall time on the day's date, else on the date before or after, whichever overlaps the
+/// day; `skip` holds left-out starts.
 fn recurrence_on(
     zones: &mut Zones,
     start: &Time,
@@ -130,7 +130,7 @@ fn recurrence_on(
     on_day.or_else(|| starts.iter().max()).copied()
 }
 
-/// A DATE or DATE-TIME property: its value and the zone it is written in.
+/// A DATE or DATE-TIME value and the zone it is written in.
 #[derive(Clone, Debug, PartialEq)]
 struct Time {
     value: Value,
@@ -154,7 +154,7 @@ enum Zone {
     Utc,
     /// A TZID parameter.
     Named(String),
-    /// Floating: the same wall time everywhere, read in the local zone. Dates are floating too.
+    /// Floating: read in the local zone. Dates are floating too.
     Local,
 }
 
@@ -205,8 +205,8 @@ impl Zones {
     }
 }
 
-/// The zone a TZID names: an IANA name, or one with a vendor prefix such as
-/// `/freeassociation.sourceforge.net/Europe/Budapest`, read from its last segments.
+/// An IANA name, or the last segments of one with a vendor prefix such as
+/// `/freeassociation.sourceforge.net/Europe/Budapest`.
 fn zone_named(id: &str) -> Option<TimeZone> {
     let id = id.trim_matches('"');
     std::iter::once(id)
@@ -229,7 +229,7 @@ struct Event {
     cancelled: bool,
 }
 
-/// The VEVENTs in one iCalendar object, its lines unfolded; the alarms inside them are skipped.
+/// The VEVENTs, without the alarms inside them.
 fn parse(object: &str) -> Vec<Event> {
     let mut out = Vec::new();
     let mut event: Option<Event> = None;
@@ -268,10 +268,10 @@ fn property(e: &mut Event, name: &str, params: &[(String, String)], value: &str)
     }
 }
 
-/// A content line's parameters: upper-case names, unquoted values.
+/// Upper-case names, unquoted values.
 type Params = Vec<(String, String)>;
 
-/// The logical lines of `text`: a line starting with a space or a tab continues the one before.
+/// A line starting with a space or a tab continues the one before.
 fn unfold(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for raw in text.split('\n') {
@@ -285,7 +285,7 @@ fn unfold(text: &str) -> Vec<String> {
     lines
 }
 
-/// A content line's upper-case name, its parameters and its value.
+/// The upper-case name, the parameters and the value.
 fn content_line(line: &str) -> Option<(String, Params, &str)> {
     let mut quoted = false;
     let colon = line.char_indices().find_map(|(i, c)| match c {
@@ -318,7 +318,7 @@ fn param<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-/// A DATE (`20261113`) or DATE-TIME (`20261113T093000`, `...Z` for UTC) value.
+/// `20261113`, or `20261113T093000` with `Z` for UTC.
 fn time(params: &[(String, String)], value: &str) -> Option<Time> {
     let v = value.trim();
     let num = |r: std::ops::Range<usize>| v.get(r)?.parse::<i32>().ok();
@@ -393,7 +393,7 @@ fn duration(value: &str) -> Option<i64> {
     Some(secs)
 }
 
-/// A TEXT value with its escapes undone; a line break reads as a space.
+/// A line break reads as a space.
 fn unescape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut chars = value.chars();
@@ -427,7 +427,7 @@ mod tests {
         occurrences(objects, date, &budapest())
     }
 
-    /// Seconds of local wall time `h:m` on 2026-11-13 in Budapest (UTC+1).
+    /// Wall time `h:m` on 2026-11-13 in Budapest (UTC+1).
     fn at(h: i64, m: i64) -> i64 {
         let midnight = day_bounds(Date::constant(2026, 11, 13), &budapest())
             .unwrap()

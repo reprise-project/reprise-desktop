@@ -18,7 +18,7 @@ use super::Host;
 
 const MIMES: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"];
 
-/// The seat's primary selection. Without the global every request is a no-op.
+/// Without the global every request is a no-op.
 pub(crate) struct Primary {
     manager: Option<PrimarySelectionManagerState>,
     device: Option<PrimarySelectionDevice>,

@@ -324,7 +324,6 @@ fn crash_dumps_are_never_cleaned() {
     assert!(p.empty(Part::Coredumps).is_err());
 }
 
-/// Program `name` in `dir` running shell `body`.
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(name);
     fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();

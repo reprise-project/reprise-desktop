@@ -1,16 +1,13 @@
-//! The key files of the XDG specs (desktop entries, icon theme indexes, thumbnailers): `[group]`
-//! header lines, `key=value` lines and `#` comments. As in GLib's `GKeyFile`, a repeated header
-//! adds its keys to the group and the last of a repeated key wins. Only ASCII whitespace is
-//! stripped, so a key spelt with other spaces is a key of its own. A value comes with the spec's
-//! escapes decoded.
+//! The XDG specs' key files (desktop entries, icon theme indexes, thumbnailers). As in GLib's
+//! `GKeyFile`, a repeated header adds its keys to the group and the last of a repeated key wins.
+//! Only ASCII whitespace is stripped, so a key spelt with other spaces is a key of its own.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-/// One group's keys.
 pub type Group<'a> = HashMap<&'a str, Cow<'a, str>>;
 
-/// The keys of `text`'s group `header` (its header line, brackets included).
+/// `header` is the group's header line, brackets included.
 pub fn group<'a>(text: &'a str, header: &str) -> Group<'a> {
     let mut kv = Group::new();
     for (_, k, v) in entries(text).filter(|(h, ..)| *h == header) {
@@ -19,7 +16,7 @@ pub fn group<'a>(text: &'a str, header: &str) -> Group<'a> {
     kv
 }
 
-/// [`group`], or None when `header` or a key in its group appears more than once.
+/// `None` when `header` or a key in its group appears more than once.
 pub fn sole_group<'a>(text: &'a str, header: &str) -> Option<Group<'a>> {
     if text
         .lines()
@@ -39,7 +36,7 @@ pub fn sole_group<'a>(text: &'a str, header: &str) -> Option<Group<'a>> {
     Some(kv)
 }
 
-/// Every group of `text`, by its header line.
+/// By header line, brackets included.
 pub fn groups(text: &str) -> HashMap<&str, Group<'_>> {
     let mut out: HashMap<&str, Group> = HashMap::new();
     for (h, k, v) in entries(text) {
@@ -48,8 +45,7 @@ pub fn groups(text: &str) -> HashMap<&str, Group<'_>> {
     out
 }
 
-/// Each key line of `text` as its group's header line ("" before the first), the key and the
-/// value as written, without ASCII whitespace around them.
+/// Each key line's group header ("" before the first), key and value as written.
 fn entries(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     let mut header = "";
     text.lines().filter_map(move |line| {
@@ -66,8 +62,8 @@ fn entries(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     })
 }
 
-/// `line`'s header, brackets included, when GKeyFile reads it as one: `[` after ASCII
-/// whitespace, up to the first `]`, and nothing after it but spaces and tabs.
+/// The header, brackets included, as GKeyFile reads one: `[` after ASCII whitespace, up to the
+/// first `]`, and nothing after it but spaces and tabs.
 fn header_line(line: &str) -> Option<&str> {
     let line = line.trim_start_matches(|c: char| c.is_ascii_whitespace());
     if !line.starts_with('[') {
@@ -84,9 +80,8 @@ fn trim_ascii(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_ascii_whitespace())
 }
 
-/// A string value with the spec's escapes decoded: `\s`, `\n`, `\t`,
-/// `\r` and `\\`. Any other backslash pair stays as written: `\;` is
-/// the list syntax's, and older files put a lone `\"` in `Exec`.
+/// Decodes the spec's escapes. Any other pair stays as written: `\;` is the list syntax's, and
+/// older files put a lone `\"` in `Exec`.
 fn unescape(v: &str) -> Cow<'_, str> {
     if !v.contains('\\') {
         return Cow::Borrowed(v);

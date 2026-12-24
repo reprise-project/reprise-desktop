@@ -1,6 +1,5 @@
-//! The battery charge limit UPower offers where the kernel driver has `charge_control_*_threshold`:
-//! whether it is on, where charging stops, and turning it on or off. UPower holds the thresholds and
-//! asks polkit; Reprise only calls `EnableChargeThreshold`.
+//! The battery charge limit UPower offers where the kernel driver has `charge_control_*_threshold`.
+//! UPower holds the thresholds and asks polkit.
 
 use crate::{Props, prop};
 use std::time::Duration;
@@ -14,7 +13,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// UPower's `Type` for a battery.
+/// UPower's `Type`.
 const BATTERY: u32 = 2;
 
 /// The `ChargeThresholdSettingsSupported` bit saying the end threshold applies.
@@ -22,7 +21,7 @@ const END_SETTING: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChargeLimit {
-    /// The battery's object path, which `EnableChargeThreshold` is called on.
+    /// The battery's object path.
     pub device: String,
     pub enabled: bool,
     /// Percent where charging stops; `None` when the firmware picks.
@@ -30,7 +29,7 @@ pub struct ChargeLimit {
 }
 
 impl ChargeLimit {
-    /// The limit a device's properties describe: a system battery reporting `ChargeThresholdSupported`.
+    /// `None` unless a system battery reports `ChargeThresholdSupported`.
     pub fn from_props(device: &str, props: &Props) -> Option<ChargeLimit> {
         let flag = |k: &str| prop(props, k).unwrap_or(false);
         let num = |k: &str| prop::<u32>(props, k);
@@ -68,8 +67,7 @@ async fn device_props(conn: &Connection, path: &str) -> Option<Props> {
     props.call("GetAll", &(DEVICE,)).await.ok()
 }
 
-/// The first battery UPower lists that supports a charge limit; `None` without UPower, a battery, or
-/// support.
+/// The first battery with a charge limit.
 pub async fn find(conn: &Connection) -> Option<ChargeLimit> {
     let upower = Proxy::new(conn, NAME, PATH, NAME).await.ok()?;
     let devices: Vec<OwnedObjectPath> = match upower.call("EnumerateDevices", &()).await {
@@ -89,7 +87,7 @@ pub async fn find(conn: &Connection) -> Option<ChargeLimit> {
     None
 }
 
-/// Turn the limit on `device` on or off; polkit may ask for a password through the session's agent.
+/// polkit may ask for a password through the session's agent.
 pub async fn enable(conn: &Connection, device: &str, on: bool) -> zbus::Result<()> {
     let battery = Proxy::new(conn, NAME, device.to_string(), DEVICE).await?;
     let body = (on,);
@@ -103,7 +101,7 @@ pub async fn enable(conn: &Connection, device: &str, on: bool) -> zbus::Result<(
         .map(|_| ())
 }
 
-/// [`find`] on a system bus connection of its own, blocking, each call cut off after 5 s.
+/// [`find`], blocking, each call cut off after 5 s.
 pub fn read() -> Option<ChargeLimit> {
     zbus::block_on(async {
         let conn = zbus::connection::Builder::system()
@@ -115,9 +113,8 @@ pub fn read() -> Option<ChargeLimit> {
     })
 }
 
-/// [`enable`] on a system bus connection of its own, blocking until polkit and UPower answer or
-/// [`crate::polkit::PROMPT_TIMEOUT`] passes. The error is what to tell the user; `None` when they
-/// dismissed the password prompt.
+/// [`enable`], blocking until polkit and UPower answer or [`crate::polkit::PROMPT_TIMEOUT`] passes.
+/// The error is what to tell the user; `None` when they dismissed the password prompt.
 pub fn set(device: &str, on: bool) -> Result<(), Option<crate::polkit::Told>> {
     let e = match zbus::block_on(async {
         let conn = Connection::system().await?;

@@ -106,12 +106,11 @@ fn the_picture_stream_inflates_back_to_its_samples() {
     assert_eq!(got, vec![255, 0, 255, 255, 0, 255]);
 }
 
-/// `text` in face 0 of `file` at 10 pt from x 50, y 100, as the print path lays it out.
+/// At 10 pt from x 50, y 100, as the print path lays it out.
 fn run_in(file: &std::path::Path, text: &str) -> TextRun {
     run_at(file, 0, text)
 }
 
-/// `text` in face `index` of `file`, as [`run_in`] lays it out.
 fn run_at(file: &std::path::Path, index: u32, text: &str) -> TextRun {
     let face = reprisekit::text::TextRenderer::from_file(file, index).unwrap();
     let rect = Rect::new(0, 0, 10_000, 60);
@@ -292,7 +291,7 @@ fn a_cff_font_embeds_its_cid_keyed_cff_table() {
     );
 }
 
-/// The first operator of a CFF DICT, past its operands: one byte, or two after 12.
+/// Of a CFF DICT, past the operands: one byte, or two after 12.
 fn first_operator(dict: &[u8]) -> &[u8] {
     let mut i = 0;
     loop {
@@ -314,7 +313,7 @@ fn first_operator(dict: &[u8]) -> &[u8] {
     }
 }
 
-/// The first entry of the CFF INDEX at `at`, and where the INDEX ends.
+/// The first entry, and where the INDEX ends.
 fn cff_index(cff: &[u8], at: usize) -> (std::ops::Range<usize>, usize) {
     let count = usize::from(u16::from_be_bytes([cff[at], cff[at + 1]]));
     let size = usize::from(cff[at + 2]);
@@ -324,7 +323,7 @@ fn cff_index(cff: &[u8], at: usize) -> (std::ops::Range<usize>, usize) {
     (data + offset(0)..data + offset(1), data + offset(count))
 }
 
-/// A copy of Noto Sans whose glyph `gid` has its outline's end past the glyph table.
+/// Noto Sans with the end of `gid`'s outline past the glyph table.
 fn with_broken_glyph(gid: u16) -> tempfile::TempDir {
     let mut data = std::fs::read(noto()).unwrap();
     let offset = |tag: &[u8; 4]| {
@@ -362,8 +361,7 @@ fn a_page_whose_glyph_cannot_subset_is_refused_and_adds_nothing() {
     assert_eq!(runs, vec![vec!["a"], vec!["a"]]);
 }
 
-/// Copies of variable fonts holding only the outlines of "Café ő": Cantarell's (CFF2) and
-/// Adwaita Sans (glyf with gvar), kept with reprisekit's test fixtures.
+/// Only the outlines of "Café ő": Cantarell's are CFF2, Adwaita Sans' glyf with gvar.
 fn variable_font(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../reprisekit/tests/fixtures/fonts")
@@ -374,20 +372,17 @@ fn cantarell() -> std::path::PathBuf {
     variable_font("Cantarell-VF-test.otf")
 }
 
-/// The named instances Bold, as fontconfig numbers the faces.
+/// As fontconfig numbers named instances.
 const CANTARELL_BOLD: u32 = 4 << 16;
 const ADWAITA_SANS_BOLD: u32 = 7 << 16;
 
-/// The widths a Type 3 font's /Widths holds.
 fn widths(font: &str) -> Vec<f64> {
     let w = &font[font.find("/Widths [").unwrap() + 9..];
     let w = &w[..w.find(']').unwrap()];
     w.split(' ').map(|n| n.parse().unwrap()).collect()
 }
 
-/// " Café ő" in the default and Bold instances of `file` prints as Type 3 text, each
-/// instance's glyphs drawn from its own outlines. The space comes first, so the first glyph the
-/// font loads is empty.
+/// The text starts with a space, so the first glyph the font loads is empty.
 fn prints_both_instances(file: &std::path::Path, bold: u32) {
     let text = " Café ő";
     let pdf = write(&[text_page(vec![
@@ -504,7 +499,6 @@ fn a_to_unicode_map_of_more_than_a_hundred_glyphs_reads_back_whole() {
     assert_eq!(doc.runs(doc.pages()[0]), vec![text]);
 }
 
-/// A form object and a stream it draws from, numbered from `first`, as a copier hands them over.
 fn copied(first: usize) -> Copied {
     let form = format!(
         "{first} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 72 36] \
@@ -653,8 +647,6 @@ fn a_jpeg_page_holds_the_file_as_it_is() {
     assert!(text.contains("q 481.89 0 0 160.63 56.69 610.39 cm /Im0 Do Q"));
 }
 
-/// Where each stored pixel of a 3 x 2 picture lands on the page through [`faced`], against
-/// where the picture decoder's Exif facing and then the view's turns put it.
 #[test]
 fn a_faced_jpeg_draws_each_pixel_where_the_decoder_shows_it() {
     let (w, h) = (3u32, 2u32);

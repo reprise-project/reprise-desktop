@@ -1,6 +1,5 @@
-//! The programs that answer the launcher's search over D-Bus: each one's
-//! `gnome-shell/search-providers/*.ini` under the XDG data directories, and the order and on/off
-//! state `[launcher] providers` and `providers_off` give them.
+//! The programs that answer the launcher's search over D-Bus, from their
+//! `gnome-shell/search-providers/*.ini` files.
 
 use std::path::{Path, PathBuf};
 
@@ -8,27 +7,25 @@ use std::path::{Path, PathBuf};
 const VERSION: &str = "2";
 const GROUP: &str = "[Shell Search Provider]";
 
-/// The desktop ids of programs whose provider searches through localsearch and so starts the
-/// file indexer when asked: none is asked while `[launcher] contents` is off.
+/// Their provider searches through localsearch, which starts the file indexer, so none is asked
+/// while `[launcher] contents` is off.
 pub const STARTS_INDEXER: [&str; 1] = ["org.gnome.Nautilus.desktop"];
 
-/// Whether asking `desktop_id`'s provider starts the file indexer ([`STARTS_INDEXER`]).
 pub fn starts_indexer(desktop_id: &str) -> bool {
     STARTS_INDEXER.contains(&desktop_id)
 }
 
-/// One provider file: whose program it is and where on the session bus it answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provider {
-    /// The program's desktop entry, `org.gnome.Calculator.desktop`; the provider's key in config.
+    /// Also the provider's key in config.
     pub desktop_id: String,
     pub bus_name: String,
     pub object_path: String,
-    /// The file asks to stay off until turned on.
+    /// Off until the user turns it on.
     pub default_disabled: bool,
 }
 
-/// The provider `text` describes; None for another version or a file missing a key.
+/// None for another version or a missing key.
 pub fn parse(text: &str) -> Option<Provider> {
     let kv = reprisexdg::keyfile::group(text, GROUP);
     let get = |k: &str| kv.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
@@ -43,8 +40,7 @@ pub fn parse(text: &str) -> Option<Provider> {
     })
 }
 
-/// The provider directories, most important first: the user's data directory, then
-/// `XDG_DATA_DIRS`.
+/// Most important first.
 pub fn default_dirs() -> Vec<PathBuf> {
     (crate::apps::default_dirs().iter())
         .filter_map(|apps| apps.parent())
@@ -52,9 +48,8 @@ pub fn default_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Every provider in `dirs`, one per program: a program's file in an earlier directory hides one
-/// in a later. Within a directory files are read in name order. A file counts only where it
-/// [`speaks_for`] its program. Blocks on the file system.
+/// One per program: an earlier directory wins, then the first file by name. A file counts only
+/// where it [`speaks_for`] its program. Blocks on the file system.
 pub fn scan(dirs: &[PathBuf]) -> Vec<Provider> {
     let mut out: Vec<Provider> = Vec::new();
     for dir in dirs {
@@ -74,9 +69,8 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<Provider> {
     out
 }
 
-/// Whether provider file `ini`, in `<share>/gnome-shell/search-providers`, may name
-/// `desktop_id`: the entry is in `<share>/applications`, and in a Flatpak export, where every
-/// app's entries meet, the file and the entry both resolve into one app's deployment.
+/// Whether `ini` may name `desktop_id`: the entry must lie in the same data directory. A Flatpak
+/// export mixes every app's entries, so there both files must resolve into one app's deployment.
 fn speaks_for(ini: &Path, desktop_id: &str) -> bool {
     let Some(share) = ini.parent().and_then(Path::parent).and_then(Path::parent) else {
         return false;
@@ -92,8 +86,7 @@ fn speaks_for(ini: &Path, desktop_id: &str) -> bool {
     deployed_by(share, ini).is_some_and(|app| deployed_by(share, &entry) == Some(app))
 }
 
-/// The app id of the deployment `<installation>/app/<APPID>/` that `file`, in the installation's
-/// export `share`, resolves into.
+/// The app id when `file` resolves into `<installation>/app/<APPID>/`.
 fn deployed_by(share: &Path, file: &Path) -> Option<String> {
     let apps = share.parent()?.parent()?.join("app").canonicalize().ok()?;
     let real = file.canonicalize().ok()?;
@@ -115,15 +108,12 @@ fn ini_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Whether `p` answers: turned off by `off`, else on unless its file says otherwise and `order`
-/// does not name it.
 pub fn is_on(p: &Provider, order: &[String], off: &[String]) -> bool {
     let id = &p.desktop_id;
     !off.contains(id) && (!p.default_disabled || order.contains(id))
 }
 
-/// `providers` in the order `order` names them, then the rest by `name` (case-folded), each with
-/// whether it is on ([`is_on`]).
+/// In `order`, then the rest by `name` (case-folded), each with [`is_on`].
 pub fn arrange<'a>(
     providers: &'a [Provider],
     order: &[String],

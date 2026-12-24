@@ -1,8 +1,6 @@
-//! A window's layer ([`Extended::layer`](crate::Extended::layer)): a subsurface under the window
-//! at the output's own pixels. At a fractional scale the window's canvas is drawn at the next
-//! whole scale and resampled by the compositor; a picture shown in the layer is not. The layer
-//! sits below the window, whose canvas leaves its rect clear, so the window's own tips and bars
-//! still draw over it.
+//! A window's layer ([`Extended::layer`](crate::Extended::layer)): a subsurface under the window at
+//! the output's own pixels, which the compositor does not resample at a fractional scale. The
+//! window's canvas leaves its rect clear, so the window's own tips and bars still draw over it.
 
 use crate::draw::{copy_pixels, ready_buffer};
 use crate::motion::redraw_in;
@@ -29,14 +27,13 @@ pub(crate) struct Layer {
     pool: Option<SlotPool>,
     /// The buffer size `buffers` and `pool` were made for.
     size: (i32, i32),
-    /// What the program draws the layer into, held only while its draws keep changing it.
+    /// Held only while the program's draws keep changing it.
     canvas: Canvas,
     shown: bool,
     /// What the shown buffer was drawn for; None draws again.
     drawn: Option<Drawn>,
 }
 
-/// A layer's rect, scale and [`Extended::layer_key`](crate::Extended::layer_key).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drawn {
     at: Rect,
@@ -44,19 +41,17 @@ struct Drawn {
     key: u64,
 }
 
-/// Whether a layer keeps the buffer it shows for a draw of `now`: it shows one, drawn for the
-/// same rect, scale and key, and the program keys its layer.
+/// The buffer shown was drawn for the same rect, scale and key.
 fn keeps(shown: bool, drawn: Option<Drawn>, now: Option<Drawn>) -> bool {
     shown && now.is_some() && drawn == now
 }
 
-/// Whether a draw of `now` goes on from the one of `drawn`: the same rect at the same scale.
 fn continues(drawn: Option<Drawn>, now: Option<Drawn>) -> bool {
     let place = |d: Drawn| (d.at, d.fraction_bits);
     drawn.is_some() && drawn.map(place) == now.map(place)
 }
 
-/// The device px of a layer at `at` that show in rect `r` of its window.
+/// In device px of the layer.
 fn part_of(r: Rect, at: Rect, fraction: f64) -> Rect {
     let px = |v: i32| f64::from(v) * fraction;
     let origin = at.scaled_by(fraction);
@@ -65,8 +60,8 @@ fn part_of(r: Rect, at: Rect, fraction: f64) -> Rect {
     Rect::new(x - origin.x, y - origin.y, right - x, bottom - y)
 }
 
-/// Has `draw` paint `c` at `size`: `part` alone over what it holds, or all of it when it holds
-/// no draw of that size. Returns what was painted.
+/// `part` alone over what `c` holds, or all when it holds no draw of `size`. Returns what was
+/// painted.
 fn paint(
     c: &mut Canvas,
     size: (i32, i32),
@@ -88,7 +83,7 @@ fn paint(
 }
 
 impl Layer {
-    /// A layer under `parent`, taking no input: the pointer goes through it to the window.
+    /// Takes no input: the pointer goes through it to the window.
     pub(crate) fn new(
         parent: &wl_surface::WlSurface,
         sub: &SubcompositorState,
@@ -117,11 +112,10 @@ impl Layer {
         }
     }
 
-    /// Show at logical rect `at` of the window, from the parent's next commit on, what `draw`
-    /// puts on a clear canvas of `at`'s [`Rect::scaled_by`] at `fraction`, so the compositor maps
-    /// it pixel for pixel. A `key` the shown buffer was drawn for at the same rect and scale keeps
-    /// it: nothing is drawn or committed. When only rect `changed` of the window did, that part
-    /// alone is drawn over the last draw's pixels.
+    /// Show what `draw` puts on a clear canvas of `at`'s [`Rect::scaled_by`], from the parent's
+    /// next commit on. A `key` the shown buffer was drawn for keeps it: nothing is drawn or
+    /// committed. When only rect `changed` of the window did, that part alone is drawn over the
+    /// last draw's pixels.
     pub(crate) fn show(
         &mut self,
         shm: &Shm,
@@ -174,8 +168,8 @@ impl Layer {
         self.drawn = None;
     }
 
-    /// Take the layer off the window from the parent's next commit on, and let its buffers and
-    /// canvas go: SCTK destroys a `wl_buffer` once the compositor releases it.
+    /// From the parent's next commit on. SCTK destroys a `wl_buffer` once the compositor releases
+    /// it.
     pub(crate) fn hide(&mut self) {
         self.drawn = None;
         if std::mem::take(&mut self.shown) {

@@ -1,5 +1,5 @@
-//! A program's progress on its task button through `com.canonical.Unity.LauncherEntry`'s `Update`
-//! signal, with Reprise's own `progress-paused` key beside the convention's.
+//! A program's progress on its task button through `com.canonical.Unity.LauncherEntry`, with
+//! Reprise's own `progress-paused` key.
 
 use crate::mutex::lock;
 use std::collections::HashMap;
@@ -10,11 +10,10 @@ use zbus::Variant;
 const IFACE: &str = "com.canonical.Unity.LauncherEntry";
 const PATH: &str = "/com/canonical/unity/launcherentry/reprise";
 
-/// An app id and the progress to send for it.
 type Job = (String, Option<(f64, bool)>);
 
-/// Progress for the desktop file `app_id` (without `.desktop`): `Some((fraction, paused))` shows
-/// it, `None` takes it away. Sent from a thread of its own, in order, so the caller never waits.
+/// `app_id` is the desktop file without `.desktop`; `Some((fraction, paused))` shows progress,
+/// `None` takes it away. Never blocks.
 pub fn update(app_id: &str, progress: Option<(f64, bool)>) {
     static WORKER: Mutex<Option<Sender<Job>>> = Mutex::new(None);
     let mut worker = lock(&WORKER);

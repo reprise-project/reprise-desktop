@@ -40,8 +40,8 @@ pub(crate) fn set(held: &File, on: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Gives the file or folder `held`, which `at` leads to, the mode `mode`, and has a note of what
-/// setting took stay good for it, but for the bits of `drop`.
+/// Sets `mode` on `held`, which `at` leads to. A note of what setting Read-only took stays good for
+/// it, but for the bits of `drop`.
 pub(crate) fn change_mode(held: &File, at: &Path, mode: u32, drop: u32) -> io::Result<()> {
     let was = held.metadata()?;
     let now = was.mode() & 0o7777;
@@ -83,9 +83,8 @@ pub(crate) fn gives_back(path: &Path) -> u32 {
     }
 }
 
-/// Notes that setting took `taken` from `held`, or that it took nothing but the owner's bit. A
-/// drive without `user.` attributes keeps no note; an older note that can't be taken away is an
-/// error, as it may give back more.
+/// Notes what setting took from `held`. A drive without `user.` attributes keeps no note; an older
+/// note that can't be taken away is an error, as it may give back more.
 fn note(held: &File, at: &Path, taken: u32, left: (u32, u32)) -> io::Result<()> {
     let value = match taken {
         0 => None,
@@ -103,8 +102,7 @@ fn note(held: &File, at: &Path, taken: u32, left: (u32, u32)) -> io::Result<()> 
     }
 }
 
-/// The bits noted for `held`, if this user noted them and its mode and group (`now`) and its ACL are
-/// what setting left.
+/// The bits this user noted for `held`, while its mode and group (`now`) and ACL are as left.
 fn noted(held: &File, at: &Path, now: (u32, u32)) -> Option<u32> {
     let value = meta::get(at, TAKEN).ok()??;
     let taken = u32::from_str_radix(value.split_once(' ')?.0, 8).ok()?;

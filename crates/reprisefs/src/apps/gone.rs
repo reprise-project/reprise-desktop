@@ -1,5 +1,4 @@
-//! Programs that are gone while a copy of their entry stays: Quick Launch buttons and desktop icons
-//! are files of their own, which outlive the entry they came from.
+//! Quick Launch buttons and desktop icons are copies of an entry, which outlive its program.
 
 use super::{
     AppEntry, DesktopId, EntryFile, document_file, entry_field, exec_argv, find_file,
@@ -9,21 +8,18 @@ use std::ffi::OsString;
 use std::io::ErrorKind::NotFound;
 use std::path::{Path, PathBuf};
 
-/// What an entry starts or opens that is not there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Gone {
     Program,
     /// The file a document shortcut opens.
     File(PathBuf),
-    /// The folder the program starts in, its `Path=`, where the program itself is there or can't
-    /// be told, as for one Wine runs.
+    /// `Path=`, where the program itself is there or can't be told, as for one Wine runs.
     Folder(PathBuf),
 }
 
-/// What `entry`'s command line needs that is gone: the file of a document shortcut
-/// ([`document_file`]), the app of a `flatpak run`, or the program itself, past an `env` and its
-/// settings; else the folder it starts in. None when all is there or this can't tell, as for a program on a drive that is not
-/// mounted or in a snap that is off or being updated. Stats files, so off the event loop.
+/// What `entry` needs that is gone: a shortcut's document, a `flatpak run`'s app, or the program
+/// past an `env` and its settings; else the folder it starts in. None also when this can't tell, as
+/// for an unmounted drive or a snap that is off. Stats files, so off the event loop.
 pub fn gone(entry: &AppEntry) -> Option<Gone> {
     gone_among(entry, &Installed::here())
 }
@@ -41,22 +37,19 @@ fn gone_among(entry: &AppEntry, installed: &Installed) -> Option<Gone> {
     })
 }
 
-/// Whether the installed entry in `file` is the user's own: under their data folder, and not
-/// through a link, below which others may share it.
+/// Under their data folder, and not through a link, below which others may share it.
 pub fn is_users_entry(file: &EntryFile) -> bool {
     is_below(file, "applications")
 }
 
-/// Whether the entry in `file` lies below the folder `dir` of the user's data folder, through no
-/// link.
+/// `dir` is in the user's data folder; false for a file reached through a link.
 pub(crate) fn is_below(file: &EntryFile, dir: &str) -> bool {
     !file.linked
         && reprisexdg::data_home().is_some_and(|data| file.path.starts_with(data.join(dir)))
 }
 
-/// The text of the user's own Start menu entry at `path`, a file in their applications folder. The
-/// menu starts it unasked, so its place says what Allow Launching says of a launcher elsewhere.
-/// None through a link in there, below which others may write.
+/// The text of the user's own Start menu entry at `path`. The menu starts it unasked, so none is
+/// read through a link, below which others may write.
 pub(crate) fn own_entry_text(path: &Path) -> Option<String> {
     let id = DesktopId::from_file_name(path.file_name()?.to_str()?)?;
     let own = reprisexdg::data_home()?.join("applications");
@@ -74,7 +67,6 @@ pub(crate) fn own_entry_text(path: &Path) -> Option<String> {
     super::parse_desktop(&text, &id).map(|_| text)
 }
 
-/// [`gone`] for the command line `argv` run in the folder `dir`.
 pub(crate) fn command_gone(
     argv: &[OsString],
     dir: Option<&Path>,
@@ -123,11 +115,9 @@ fn not_found(p: &Path) -> bool {
 
 /// Where programs live that can be away for a while.
 pub(crate) struct Installed {
-    /// Flatpak's installations.
     flatpaks: Vec<PathBuf>,
     /// The folders drives are mounted under.
     media: Vec<PathBuf>,
-    /// The mount points `/etc/fstab` names.
     fstab: Vec<PathBuf>,
     /// The folders with a folder per snap, and their commands in `bin`.
     snaps: Vec<PathBuf>,
@@ -152,8 +142,7 @@ impl Installed {
                 .any(|p| self.away(&p))
     }
 
-    /// Whether the missing file `p` may only be away: its drive is not mounted, or it is a command
-    /// of a snap that is still installed, which has none while it is off or being updated.
+    /// Its drive is not mounted, or it is a command of a snap that is off or being updated.
     fn away(&self, p: &Path) -> bool {
         use std::os::unix::fs::MetadataExt;
         let device = |p: &Path| std::fs::metadata(p).ok().map(|m| m.dev());
@@ -174,9 +163,8 @@ impl Installed {
     }
 }
 
-/// The paths the missing file `p` stands for, link by link: a link in it, its folders' included,
-/// replaced by its target. Ends at a path with no link, or past as many links as the kernel
-/// follows.
+/// The paths the missing file `p` stands for, each link in it replaced by its target in turn. Ends
+/// at a path with no link, or past as many links as the kernel follows.
 fn targets(p: &Path) -> impl Iterator<Item = PathBuf> {
     const LINKS: usize = 40;
     let next = |p: &PathBuf| {
@@ -200,8 +188,7 @@ fn mount_points(fstab: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The copies Reprise made of an entry for its Quick Launch button and its desktop icon, looked up
-/// while the entry is there ([`Copies::of`]) and removed once its program is uninstalled.
+/// Looked up while the entry is there ([`Copies::of`]), removed once its program is uninstalled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Copies {
     id: DesktopId,
@@ -209,7 +196,6 @@ pub struct Copies {
 }
 
 impl Copies {
-    /// The copies of the entry in `file`.
     pub fn of(file: &Path) -> Option<Copies> {
         let quick = crate::quicklaunch::dir();
         let desktop = crate::places::user_dir("DESKTOP", "Desktop");

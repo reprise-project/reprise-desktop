@@ -1,5 +1,4 @@
-//! Files handed between programs through the document portal's FileTransfer, which is how a
-//! drag of files reaches a sandboxed (Flatpak) program.
+//! Files handed to and from sandboxed programs through the document portal's FileTransfer.
 
 use crate::mutex::lock;
 use std::fs::{File, OpenOptions};
@@ -16,12 +15,10 @@ const NAME: &str = "org.freedesktop.portal.Documents";
 const PATH: &str = "/org/freedesktop/portal/documents";
 const INTERFACE: &str = "org.freedesktop.portal.FileTransfer";
 
-/// Files per `AddFiles` call: a D-Bus message carries a bounded number of
-/// fds. Each call's fds are opened just before it.
+/// A D-Bus message carries a bounded number of fds.
 const FDS_PER_CALL: usize = 16;
 
-/// Transfers one drag may start: a target reads the key each time the
-/// drag enters it, and may read it again at the drop.
+/// A target reads the key each time the drag enters it, and may read it again at the drop.
 const MAX_PER_DRAG: usize = 16;
 
 const MAX_SENDING: usize = 4;
@@ -49,16 +46,14 @@ impl FileTransfer {
         Ok(FileTransfer { conn })
     }
 
-    /// Whether its connection closed, so it carries no transfer any more.
+    /// A closed connection carries no transfer.
     fn closed(&self) -> bool {
         self.conn.is_closed()
     }
 
-    /// Register `paths` read-only in a new transfer that ends at its first
-    /// retrieval, and return its key. A path that cannot be opened (gone,
-    /// a dangling link) or is neither a file nor a folder (a pipe, a
-    /// socket, a device) is left out; an error when none is left, or when
-    /// the portal refuses one, which stops the transfer.
+    /// Registers `paths` read-only in a transfer that ends at its first retrieval, and returns
+    /// its key. Leaves out a path that cannot be opened or is neither a file nor a folder; an
+    /// error when none is left, or when the portal refuses one.
     pub fn send(&self, paths: &[PathBuf]) -> zbus::Result<String> {
         let mut fds = paths.iter().filter_map(|p| {
             open_path(p)
@@ -131,8 +126,7 @@ fn ready() -> Option<FileTransfer> {
     }
 }
 
-/// Whether a connection may be tried now: never tried, the last try
-/// failed more than `RETRY` before `now`, or the one made closed.
+/// Never tried, last failed more than `RETRY` ago, or closed since.
 fn due(link: &Link, now: Instant) -> bool {
     match link {
         Link::Down(failed) => failed.is_none_or(|at| now.duration_since(at) >= RETRY),
@@ -177,9 +171,8 @@ pub fn connect() {
     }
 }
 
-/// The transfers one drag's source started. A drag offers its files as a
-/// key only when made with a connection ([`Transfers::offered`]). Dropping
-/// it, when the drag ends, stops each transfer the target has not traded.
+/// The transfers one drag's source started. Dropping it, when the drag ends, stops each one the
+/// target has not traded.
 pub struct Transfers {
     ft: Option<FileTransfer>,
     sent: Arc<Mutex<Sent>>,
@@ -210,12 +203,10 @@ impl Transfers {
         self.ft.is_some()
     }
 
-    /// Register `paths` in a new transfer on a thread and hand `write` the
-    /// key's bytes, for the pipe of a target that asked for it.
-    /// Each request is a transfer of its own: the portal ends one at its
-    /// first retrieval. Past `MAX_PER_DRAG` requests, with `MAX_SENDING`
-    /// threads busy, or on failure, `write` is dropped uncalled, which
-    /// closes the target's pipe empty.
+    /// Registers `paths` on a thread and hands `write` the key's bytes. Each request is a transfer
+    /// of its own, as the portal ends one at its first retrieval. Past `MAX_PER_DRAG` requests,
+    /// with `MAX_SENDING` threads busy, or on failure, `write` is dropped uncalled, which closes
+    /// the target's pipe empty.
     pub fn send_key(&self, paths: Vec<PathBuf>, write: impl FnOnce(Vec<u8>) + Send + 'static) {
         let Some(ft) = self.ft.clone() else {
             return;
@@ -297,10 +288,8 @@ impl Drop for Sending {
     }
 }
 
-/// Trade the key in a drop's `bytes` for its files on a thread, then call
-/// `done` there with them; None when there is no key, no portal, or the
-/// trade failed or brought no files, and the target reads the drag some
-/// other way.
+/// Trades the key in a drop's `bytes` for its files and calls `done`, both on a thread. None when
+/// the trade failed or brought no files, so the target reads the drag some other way.
 pub fn retrieve_key(bytes: &[u8], done: impl FnOnce(Option<Vec<PathBuf>>) + Send + 'static) {
     let Some(key) = decode_key(bytes) else {
         log::info!("file transfer: a drag sent no key");
@@ -343,8 +332,7 @@ fn options_dict<'a>(
     options.iter().map(|(k, v)| (*k, v)).collect()
 }
 
-/// An `O_PATH` fd for `path`, the form the portal takes: it names the file
-/// or folder without opening its contents. An error for anything but a
+/// `O_PATH` is what the portal takes, and does not open the contents. An error for anything but a
 /// file or a folder, followed through links.
 fn open_path(path: &Path) -> std::io::Result<OwnedFd> {
     let file: File = OpenOptions::new()
@@ -368,8 +356,8 @@ mod tests {
     use std::process::{Child, Command, Stdio};
     use zbus::OwnedVariant;
 
-    /// A bus daemon, its address, and the folder of its config and socket. Drop kills the
-    /// daemon, which then leaves its socket behind, and removes the folder.
+    /// A bus daemon, its address and the folder of its config and socket. Drop removes the folder,
+    /// as the killed daemon leaves its socket behind.
     struct Bus(Child, String, PathBuf);
 
     impl Drop for Bus {
@@ -394,7 +382,7 @@ mod tests {
 </busconfig>
 "#;
 
-    /// A bus daemon, the session's or a bare one, or None after `testbus::skipped`.
+    /// The session's or a bare one, or None after `testbus::skipped`.
     fn bus(session: bool, env: &[(&str, &Path)]) -> Option<Bus> {
         let bus = spawn(session, env);
         if bus.is_none() {

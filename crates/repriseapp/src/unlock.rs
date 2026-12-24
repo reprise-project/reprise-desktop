@@ -1,6 +1,5 @@
-//! Unlock Drive: the passphrase box for a locked drive, raised when it is
-//! plugged in and when it is opened from Computer. Explorer raises it with its own [`Words`]
-//! for an encrypted zip's password, and with a [`Confirm`] field for a password it sets.
+//! Unlock Drive: the passphrase box for a locked drive. Explorer also raises it for an encrypted
+//! zip's password, and with a [`Confirm`] field for a password it sets.
 
 use std::cell::Cell;
 
@@ -32,29 +31,26 @@ const FIELD_Y: i32 = 60;
 const FIELD_W: i32 = 207;
 const FIELD_H: i32 = 20;
 const LABEL_DY: i32 = 3;
-/// The status line, halfway between the field and the button band; with the Caps Lock line over it
-/// the two are centred there ([`status_tops`]).
+/// Halfway between the field and the button band ([`status_tops`]).
 const STATUS_Y: i32 = 90;
 const BTN_Y: i32 = CLIENT.1 - 12 - BUTTON_H;
 /// How far the confirm field sits below the first, and how much it grows the box.
 const CONFIRM_DY: i32 = 28;
-/// The client size of a box with a [`Confirm`] field.
+/// With a [`Confirm`] field.
 pub const CONFIRM_CLIENT: (i32, i32) = (CLIENT.0, CLIENT.1 + CONFIRM_DY);
 const CANCEL_X: i32 = CLIENT.0 - 12 - BUTTON_W;
 const OK_X: i32 = CANCEL_X - 6 - BUTTON_W;
 
-/// Unlock Drive's caption.
 pub fn title() -> String {
     reprisekit::tr!("unlock-title")
 }
 
-/// What Unlock Drive says of a refused passphrase.
+/// For a refused passphrase.
 pub fn wrong() -> String {
     reprisekit::tr!("unlock-wrong")
 }
 const ICON_NAME: &str = "drive-removable-media";
 
-/// What a passphrase box says: its caption, its message and its field's label.
 #[derive(Clone, Debug)]
 pub struct Words {
     pub title: String,
@@ -64,7 +60,6 @@ pub struct Words {
     pub confirm: Option<Confirm>,
 }
 
-/// The words of a passphrase box's second field.
 #[derive(Clone, Debug)]
 pub struct Confirm {
     pub label: String,
@@ -73,7 +68,6 @@ pub struct Confirm {
 }
 
 impl Words {
-    /// Unlock Drive's, for the drive `name`.
     pub fn drive(name: &str) -> Words {
         Words {
             title: title(),
@@ -91,13 +85,13 @@ pub enum Outcome {
     Cancel,
 }
 
-/// The dialog's model: the form and the container it unlocks. Dropping it wipes the field.
+/// Dropping it wipes the field.
 pub struct Unlock {
-    /// What it unlocks: a drive's UDisks2 object, or an archive's path.
+    /// A drive's UDisks2 object, or an archive's path.
     pub volume: String,
     /// Its words; the message is wrapped again at each text size.
     words: Words,
-    /// The theme icons it wears, the first the theme has.
+    /// The first the theme has is worn.
     icons: &'static [&'static str],
     pub form: Form,
     busy: bool,
@@ -123,8 +117,7 @@ fn status_tops(dy: i32, caps_lock: bool) -> [i32; 2] {
     }
 }
 
-/// `message` wrapped to its rect at `forms`' text size, its last line cut with "..." past
-/// the rect's lines.
+/// Lines past the message's rect are cut with "...".
 pub fn wrapped(message: &str, text: &TextRenderer, forms: &Theme) -> Vec<String> {
     let width = forms.text.len(MSG_W);
     let px = forms.fonts.size_px;
@@ -132,14 +125,12 @@ pub fn wrapped(message: &str, text: &TextRenderer, forms: &Theme) -> Vec<String>
     lines.into_iter().map(String::from).collect()
 }
 
-/// The first of `names` the theme has, grown with the text size as the box is; a blank
-/// stand-in noted in `waits` while it decodes.
+/// The first of `names` the theme has; a blank stand-in noted in `waits` while it decodes.
 fn icon(ctx: &mut Ctx, names: &[&str], waits: &mut IconWaits) -> Option<Canvas> {
     let px = ctx.forms().text.len(ICON.width);
     waits.first(&mut ctx.icons, names, px)
 }
 
-/// The status line for an unlock that failed with `e`.
 pub fn failure(e: &Error) -> String {
     // Wrong-passphrase wording varies by cryptsetup version.
     let m = e.message.to_lowercase();
@@ -154,12 +145,11 @@ pub fn failure(e: &Error) -> String {
 }
 
 impl Unlock {
-    /// The box for container `volume`, named `name` in its message.
     pub fn open(volume: String, name: &str, ctx: &mut Ctx) -> Unlock {
         Unlock::open_with(volume, Words::drive(name), &[ICON_NAME], ctx)
     }
 
-    /// The box for `volume` saying `words`, wearing the first of the theme icons `icons`.
+    /// Wears the first of `icons` the theme has.
     pub fn open_with(
         volume: String,
         words: Words,
@@ -175,13 +165,11 @@ impl Unlock {
         u
     }
 
-    /// Its caption.
     pub fn title(&self) -> &str {
         &self.words.title
     }
 
-    /// The drive icon landed: the box wears it, or none where it decodes at no size. True when
-    /// it changed.
+    /// No icon where it decodes at no size. True when the box changed.
     pub fn land_icon(&mut self, ctx: &mut Ctx) -> bool {
         if !self.waits.landed(&mut ctx.icons) {
             return false;
@@ -275,10 +263,8 @@ impl Unlock {
         }
     }
 
-    /// Hold keys and presses back for [`form::CONSENT_ARM`] from now and each time the box gets
-    /// the keyboard, except the click that gives it the keyboard once the box has been up for
-    /// that long ([`Form::set_armed`]): for a box no act of the user opened, such as a drive's
-    /// as it is plugged in, which takes the keyboard from whatever the user is typing in.
+    /// For a box no act of the user opened, which takes the keyboard from whatever the user is
+    /// typing in ([`Form::set_armed`]).
     pub fn armed(mut self) -> Unlock {
         self.form.set_armed();
         self.form.consent_focused(std::time::Instant::now());
@@ -323,7 +309,7 @@ impl Unlock {
         }
     }
 
-    /// An event on the box's window; the close box is Cancel.
+    /// The close box is Cancel.
     pub fn input(&mut self, ev: Event, ctx: &mut Ctx) -> Outcome {
         match ev {
             Event::CloseRequest => {
@@ -372,12 +358,11 @@ impl Unlock {
         crate::oneshot::access_form(&self.form, tree, &ctx.text, px);
     }
 
-    /// The box's client size at the text size.
+    /// At the text size.
     pub fn client(ctx: &Ctx) -> (i32, i32) {
         ctx.forms().text.size(CLIENT)
     }
 
-    /// The box's client size in design units: [`CONFIRM_CLIENT`] with a confirm field.
     pub fn design_size(&self) -> (i32, i32) {
         match self.words.confirm {
             Some(_) => CONFIRM_CLIENT,
@@ -392,7 +377,7 @@ impl Unlock {
         self.sync_ok();
     }
 
-    /// Caps Lock's state, which the host reads as it draws the box ([`crate::caps_lock`]).
+    /// The host reads the state as it draws the box ([`crate::caps_lock`]).
     pub fn set_caps_lock(&mut self, on: bool) {
         if self.caps_lock == on {
             return;
@@ -437,7 +422,6 @@ impl Unlock {
         out
     }
 
-    /// Wipes both fields.
     fn wipe(&mut self) {
         for id in ["passphrase", "confirm"] {
             if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
@@ -475,8 +459,7 @@ mod tests {
         }
     }
 
-    /// The box fits its text, its message wrapped as `open` wraps it and with a failure shown,
-    /// under every interface and text size.
+    /// Under every interface and text size, also with a failure shown.
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
@@ -505,12 +488,10 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// A drive name that wraps the message past its lines at every text size.
+    /// Wraps the message past its lines at every text size.
     const LONG_NAME: &str = "Kingston DataTraveler Elite holding the family photo archive, \
         the scanned letters, the tax returns of every year and the backups of three laptops";
 
-    /// Caps Lock's line and a failure's, however long, are one line each between the last field
-    /// and the rule over the buttons, in every look and at every text size.
     #[test]
     fn caps_lock_and_a_failure_take_a_line_each_between_field_and_buttons() {
         const LONG: &str = "The password prompt was open too long, so nothing was changed. \
@@ -568,7 +549,6 @@ mod tests {
         }
     }
 
-    /// The box with a long drive name draws its message in three lines above the passphrase.
     #[test]
     fn a_box_with_a_long_name_draws_three_message_lines() {
         use reprisekit::interface::Interface;
@@ -599,7 +579,7 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// A context at `text_size` whose icon theme has the drive icon at 32 and 64 px.
+    /// Its icon theme has the drive icon at 32 and 64 px.
     fn ctx_with_drive_icon(themes: &std::path::Path, text_size: u32) -> Ctx {
         let theme = themes.join("flat");
         let mut index =
@@ -617,7 +597,6 @@ mod tests {
         ctx_on(themes, "flat", text_size)
     }
 
-    /// A context at `text_size` on icon theme `name` in `themes`.
     fn ctx_on(themes: &std::path::Path, name: &str, text_size: u32) -> Ctx {
         use reprisekit::icontheme::{IconCache, IconTheme};
         let fonts = Theme::default().fonts;
@@ -671,7 +650,7 @@ mod tests {
         assert_eq!(height(&d), Some(3 * LINE_H), "three lines after it");
     }
 
-    /// A context whose icon theme's drive icon is the scalable `svg`.
+    /// Its icon theme's drive icon is the scalable `svg`.
     fn ctx_with_svg_drive(themes: &std::path::Path, svg: &str) -> Ctx {
         let dir = themes.join("svg/scalable/devices");
         std::fs::create_dir_all(&dir).expect("mkdir");
@@ -690,8 +669,7 @@ mod tests {
         }
     }
 
-    /// A cold SVG drive icon wears a blank stand-in, then the icon once it lands off the loop; one
-    /// that decodes at no size leaves the box without an icon.
+    /// Broken means that it decodes at no size.
     #[test]
     fn a_cold_drive_icon_lands_and_a_broken_one_leaves_none() {
         let themes = tempfile::tempdir().expect("tempdir");
@@ -713,9 +691,7 @@ mod tests {
         assert_eq!(icon_mid(&d), None, "no icon");
     }
 
-    /// Under Glass the box, drawn as its window draws it, holds OK and Cancel on a band under a
-    /// rule, its fields and status line on the window colour above, at 100% and 200% text;
-    /// Classic and Blue keep one face. The confirm box's band moves down with it.
+    /// Classic and Blue keep one face.
     #[test]
     fn under_glass_the_buttons_sit_on_a_band() {
         use reprisekit::glass::{Mode, Settings};
@@ -802,8 +778,6 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// An armed box with a passphrase typed draws its field and OK greyed until its wait passes,
-    /// then as any box does.
     #[test]
     fn an_armed_box_greys_its_field_and_ok_until_its_wait_passes() {
         use reprisekit::interface::Interface;

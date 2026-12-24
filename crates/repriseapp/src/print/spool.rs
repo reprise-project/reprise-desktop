@@ -1,6 +1,5 @@
-//! A print job's PDF written to a file without a name under `$XDG_CACHE_HOME/reprise/print` as
-//! its pages are drawn, so a long job holds no page in memory once it is written. The file is
-//! gone when its handle closes.
+//! A print job's PDF in a file without a name under `$XDG_CACHE_HOME/reprise/print`, so a long job
+//! holds no page in memory. The file is gone when its handle closes.
 
 use super::doc::{Laid, Missed};
 use super::pdf;
@@ -11,8 +10,7 @@ use std::io::{self, BufWriter, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
-/// `laid`'s pages in `range` drawn one at a time into a PDF written to `out`, and what printed
-/// blank or was left out. The first failed write ends the drawing.
+/// The first failed write ends the drawing.
 pub fn spool<W: Write>(laid: &Laid, range: Range, out: W) -> io::Result<(W, Missed)> {
     let mut pdf = pdf::Writer::to(out);
     let copies = laid.copy(range, &mut pdf);
@@ -42,9 +40,8 @@ pub fn to_file(laid: &Laid, range: Range) -> io::Result<(File, Missed)> {
     ))
 }
 
-/// A new file in `dir` (made if missing, and left only this user's) that no name reaches:
-/// unnamed where the file system has `O_TMPFILE`, else made under a fresh name and unlinked at
-/// once.
+/// Uses `O_TMPFILE` where the file system has it, else a fresh name unlinked at once. Makes `dir`
+/// if missing, private to the user.
 fn unnamed_in(dir: &Path) -> io::Result<File> {
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -92,7 +89,6 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
-    /// A sink that keeps nothing and counts the bytes it is given.
     struct Counted(Arc<AtomicUsize>);
 
     impl Write for Counted {
@@ -157,7 +153,6 @@ mod tests {
         assert!(written.load(Ordering::Relaxed) >= before);
     }
 
-    /// A sink that takes `room` bytes and fails every write after.
     struct Full {
         room: usize,
     }

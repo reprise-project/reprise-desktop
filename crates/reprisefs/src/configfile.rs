@@ -12,14 +12,12 @@ pub const ENV: &str = "REPRISE_CONFIG";
 
 static SET: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// Points [`path`] at `path` for the whole process: the compositor's `--config`, or a test's own
-/// file, so a program's tests never read the developer's.
+/// For the compositor's `--config`, and for tests, which never read the developer's file.
 pub fn set_path(path: Option<PathBuf>) {
     *lock(&SET) = path;
 }
 
-/// The config file: the one [`set_path`] set, else [`ENV`]'s when absolute, else
-/// `$XDG_CONFIG_HOME/reprise/config.toml`.
+/// [`set_path`]'s, else [`ENV`]'s when absolute, else `$XDG_CONFIG_HOME/reprise/config.toml`.
 pub fn path() -> PathBuf {
     if let Some(path) = lock(&SET).clone() {
         return path;
@@ -36,8 +34,7 @@ fn path_from(env: Option<OsString>, config_home: PathBuf) -> PathBuf {
         .unwrap_or_else(|| config_home.join("reprise").join("config.toml"))
 }
 
-/// A watch on the config file at `path`, its folders added off the caller's thread
-/// ([`crate::folderwatch::AllAdder::run_then_wake`]); None when inotify fails.
+/// The folders are watched off the caller's thread. None when inotify fails.
 pub fn watch(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Option<Watch> {
     let mut w = Watch::new(wake)
         .map_err(|e| log::warn!("the config file is not watched: {e}"))
@@ -60,9 +57,8 @@ pub fn watch(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Option<Wat
     Some(w)
 }
 
-/// The directories a watch on the config file at `path` covers, each with the entry names that
-/// count: `path`'s own, and, when `path` is a symlink, the file it resolves to (dangling or not,
-/// as [`crate::ops::real_path`] follows it), since an atomic write and editors writing through
+/// The directories to watch, each with the entry names that count: `path`'s own, and for a symlink
+/// that of the file it resolves to, dangling or not, as an atomic write and editors writing through
 /// the link replace that file in its own directory.
 pub fn watch_targets(path: &Path) -> Vec<(PathBuf, Vec<OsString>)> {
     let Some(name) = path.file_name() else {
@@ -79,8 +75,7 @@ pub fn watch_targets(path: &Path) -> Vec<(PathBuf, Vec<OsString>)> {
         && let (Some(real_dir), Some(real_name)) = (real.parent(), real.file_name())
         && real_dir.is_dir()
     {
-        // One inotify watch per directory: a link to a file beside it adds a name, not a second
-        // watch.
+        // One inotify watch per directory: a link to a file beside it only adds a name.
         if std::fs::canonicalize(&dir).is_ok_and(|d| d == real_dir) {
             if real_name != name {
                 targets[0].1.push(real_name.to_os_string());

@@ -1,9 +1,8 @@
-//! Moving parts. A window draws with the host's clock only while it is active, and a part that
-//! moves there (a default button's pulse, a running bar's glint) asks for its next frame
-//! ([`Canvas::ask_frame`]); one timer draws each asking window again when its ask is due. A
-//! kept canvas also damages the rects the parts moved in. A frame for motion alone, for a caret's
-//! blink ([`SlotBlink`]) or for the rects a reply named ([`crate::changed`]) draws only there,
-//! over the last frame's pixels ([`paint`]).
+//! Moving parts. A window draws with the host's clock only while it is active; a part that moves
+//! there (a default button's pulse, a running bar's glint) asks for its next frame
+//! ([`Canvas::ask_frame`]), and one timer draws each asking window when its ask is due. A frame for
+//! motion alone, for a caret's blink ([`SlotBlink`]) or for the rects a reply named
+//! ([`crate::changed`]) draws only there, over the last frame's pixels ([`paint`]).
 
 use std::time::{Duration, Instant};
 
@@ -38,10 +37,9 @@ impl HostMotion {
     }
 }
 
-/// All that changed since a window's last frame, for a frame that keeps to it.
+/// All that changed since the last frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Only<'a> {
-    /// Its moving parts.
     Motion,
     /// The rects a reply named, or the one the caret blinks in ([`Canvas::report_caret`]).
     Rects(&'a [Rect]),
@@ -50,7 +48,7 @@ pub(crate) enum Only<'a> {
 /// What a frame does with the canvas its window drew last.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FrameStart {
-    /// The canvas no longer fits: a new one.
+    /// The canvas no longer fits.
     New,
     /// Cleared, as an app may leave a region alone and expect it transparent.
     Clear,
@@ -70,7 +68,7 @@ impl FrameStart {
         }
     }
 
-    /// Whether pixels of the last frame survive, so the shm copy can keep to the damage.
+    /// The shm copy can then keep to the damage.
     pub(crate) fn keeps_pixels(&self) -> bool {
         matches!(self, FrameStart::Keep | FrameStart::Redraw(_))
     }
@@ -86,21 +84,19 @@ pub(crate) struct SlotMotion {
     waiting: bool,
     /// The frame being drawn answers motion alone.
     only: bool,
-    /// The default button's pulse while the window draws active; the next activation starts
-    /// a new one.
+    /// The default button's, while the window draws active; each activation starts a new one.
     pulse: Option<Pulse>,
     /// Where pulses rested in its last frame, waiting for input ([`Canvas::report_rest`]).
     rests: Vec<Rect>,
 }
 
 impl SlotMotion {
-    /// Whether the frame starting answers motion alone; asked once per frame.
+    /// Asked once per frame: it resets.
     pub(crate) fn only(&mut self) -> bool {
         std::mem::take(&mut self.only)
     }
 
-    /// Takes the ask of the frame just drawn and returns where the parts moved last frame and in
-    /// this one, None when nothing moved.
+    /// Where the parts moved last frame and in this one, None when nothing moved.
     pub(crate) fn drawn(&mut self, ask: Option<FrameAsk>, now: Instant) -> Option<Vec<Rect>> {
         self.waiting = false;
         let (due, rects) = match ask {
@@ -113,8 +109,7 @@ impl SlotMotion {
         (!moved.is_empty()).then_some(moved)
     }
 
-    /// Where pulses rested in the frame just drawn, which kept to `areas` if any: one outside
-    /// them rests on.
+    /// A pulse outside the `areas` the frame kept to rests on.
     pub(crate) fn rested(&mut self, rests: Vec<Rect>, areas: Option<&[Rect]>) {
         let areas = areas.unwrap_or_default();
         let missed = |r: &Rect| !areas.is_empty() && !areas.iter().any(|a| a.intersects(*r));
@@ -122,14 +117,14 @@ impl SlotMotion {
         add_new(&mut self.rests, rests);
     }
 
-    /// The pulse a frame drawn at host clock `clock` shows; none for an inactive window.
+    /// None for an inactive window, which has no `clock`.
     pub(crate) fn pulse(&mut self, clock: Option<Duration>) -> Option<Pulse> {
         self.pulse = clock.map(|t| self.pulse.unwrap_or_else(|| Pulse::new(t)));
         self.pulse
     }
 
-    /// Input reached the window at host clock `clock`: its pulse breathes on ([`Pulse::stir`]).
-    /// A rested one is due a motion frame `now` that redraws where it rested; true then.
+    /// Input reached the window: its pulse breathes on ([`Pulse::stir`]). True when it had rested;
+    /// a motion frame is then due `now`.
     pub(crate) fn stir(&mut self, clock: Duration, now: Instant) -> bool {
         let Some(p) = self.pulse.as_mut() else {
             return false;
@@ -142,9 +137,8 @@ impl SlotMotion {
         true
     }
 
-    /// How a frame begins on the canvas of a window `size` large: `fresh` when it still fits the
-    /// window, `keeps` when the app draws over its last frame, `only` when not all of it changed.
-    /// The moving parts draw in every frame, as it has them ask again.
+    /// `fresh`: the canvas still fits the window. `keeps`: the app draws over its last frame.
+    /// `only`: not all of it changed. The moving parts draw in every frame, so that they ask again.
     pub(crate) fn start(
         &self,
         fresh: bool,
@@ -165,8 +159,7 @@ impl SlotMotion {
         }
     }
 
-    /// Whether a part of the frame just drawn lies outside `areas`, which a redraw kept to them
-    /// missed.
+    /// A moving part lies outside `areas`, so a redraw kept to them missed it.
     pub(crate) fn outside(&self, areas: &[Rect]) -> bool {
         let whole = |r: &Rect| areas.iter().any(|a| r.intersect(a) == *r);
         !self.rects.iter().all(whole)
@@ -202,17 +195,16 @@ impl SlotBlink {
         self.stale = !unchanged || self.before;
     }
 
-    /// Where the last frame drew a caret that blinks.
     pub(crate) fn caret(&self) -> Option<Rect> {
         self.caret
     }
 
-    /// Where a blink draws the window again; `None` for all of it.
+    /// `None` for the whole window.
     pub(crate) fn area(&self) -> Option<Rect> {
         self.caret.filter(|r| !self.stale && !r.is_empty())
     }
 
-    /// A frame reported `caret`, and shows all the program has when `whole`.
+    /// `whole`: the frame shows all the program has.
     pub(crate) fn drawn(&mut self, caret: Option<Rect>, whole: bool) {
         self.caret = caret;
         self.stale &= !whole;
@@ -253,7 +245,7 @@ impl Drawn {
     }
 }
 
-/// The part of [`Drawn`] only the next frame asks about.
+/// Only the next frame asks about these.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Sides {
     pub glass_top: i32,
@@ -274,8 +266,7 @@ pub(crate) struct Moving {
 }
 
 impl Moving {
-    /// Takes the asks and rests of a draw onto `c`, cut to the window; a part that lies outside
-    /// it asks for nothing.
+    /// Cut to the window; a part outside it asks for nothing.
     pub(crate) fn take(c: &mut Canvas) -> Moving {
         let window = c.bounds();
         let cut = |rects: Vec<Rect>| -> Vec<Rect> {
@@ -294,7 +285,7 @@ impl Moving {
         }
     }
 
-    /// Adds what a pass over another area reached; a part in both counts once.
+    /// A part that both passes reached counts once.
     fn join(&mut self, other: Moving) {
         add_new(&mut self.rests, other.rests);
         let Some(more) = other.ask else {
@@ -318,10 +309,9 @@ fn add_new(rects: &mut Vec<Rect>, more: Vec<Rect>) {
     }
 }
 
-/// Has `draw` paint a frame onto `c`, begun as `start` says. A frame kept to some areas draws
-/// the whole window after all when it told something else than the `last` one did ([`Drawn`]) that
-/// lies outside them: a label tip came, the caret left them, the window lost the keyboard. The
-/// start it had in the end comes back too.
+/// Has `draw` paint a frame begun as `start` says, and returns the start it had in the end. A frame
+/// kept to some areas draws the whole window after all when it told something new ([`Drawn`]) that
+/// lies outside them: a label tip came, the caret left them, the window lost the keyboard.
 pub(crate) fn paint(
     c: &mut Canvas,
     start: FrameStart,
@@ -352,8 +342,7 @@ pub(crate) fn paint(
 }
 
 impl Host {
-    /// Input reached window `id`: its default button breathes again, from a motion frame at
-    /// once when it had come to rest.
+    /// The default button breathes again, with a motion frame at once when it had come to rest.
     pub(crate) fn stir_pulse(&mut self, id: WinId) {
         let clock = self.motion.now();
         if self
@@ -399,8 +388,7 @@ impl Host {
         TimeoutAction::Drop
     }
 
-    /// Draws window `id` again for its moving parts: now, as a motion-only frame when nothing
-    /// else waits, or on its frame callback.
+    /// Now, as a motion-only frame when nothing else waits, or on the window's frame callback.
     pub(crate) fn draw_motion(&mut self, id: WinId, qh: &QueueHandle<Host>) {
         let Some(s) = self.slot_mut(id) else {
             return;
@@ -423,8 +411,7 @@ impl Host {
     }
 }
 
-/// Has `draw` paint `area` of a frame onto `c`, which holds the last one: it alone is cleared and
-/// drawn again, the rest keeps its pixels.
+/// `c` holds the last frame: `area` alone is cleared and drawn again.
 pub(crate) fn redraw_in<T>(c: &mut Canvas, area: Rect, draw: impl FnOnce(&mut Canvas) -> T) -> T {
     c.with_clip(area, |c| {
         c.clear_rect(area);
@@ -441,8 +428,7 @@ mod tests {
     use reprisekit::text::TextRenderer;
     use reprisekit::textedit::TextEdit;
 
-    /// What a Glass dialog's default button asks of the host, drawn with the clock an active or
-    /// an inactive window gets.
+    /// What a Glass dialog's default button asks of the host.
     fn asks(active: bool) -> Option<FrameAsk> {
         let mut theme = reprisekit::interfaces::theme_for(Interface::Glass);
         theme.active = active;
@@ -478,7 +464,7 @@ mod tests {
         assert_eq!(asks(false), None, "an inactive window asks for no frame");
     }
 
-    /// A Glass dialog's face with a default and a plain button, drawn at `clock`.
+    /// A default and a plain button on Glass.
     fn dialog(c: &mut Canvas, clock: Duration, pulse: Option<Pulse>) {
         let mut theme = reprisekit::interfaces::theme_for(Interface::Glass);
         theme.active = true;
@@ -646,7 +632,6 @@ mod tests {
     const ROW: Rect = Rect::new(20, 40, 160, 12);
     const TIP: Rect = Rect::new(60, 20, 100, 18);
 
-    /// What a window with a focused field, a list row and a tip shows.
     #[derive(Clone, Copy, Default)]
     struct Scene {
         caret: bool,
@@ -682,7 +667,7 @@ mod tests {
         }
     }
 
-    /// A window's frames, as `Host::draw_frame` paints them.
+    /// As `Host::draw_frame` paints them.
     #[derive(Default)]
     struct Frames {
         canvas: Option<Canvas>,
@@ -771,8 +756,7 @@ mod tests {
         }
     }
 
-    /// Two rows far apart, a button that pulses and a field, drawn as controls that skip what
-    /// the clip leaves out.
+    /// Two rows far apart, a button that pulses and a field, each skipped outside the clip.
     fn skipping(c: &mut Canvas, hot: Option<usize>, forgets: bool) -> (Drawn, Moving) {
         let theme = reprisekit::interfaces::theme_for(Interface::Classic);
         let cs = &theme.colors;

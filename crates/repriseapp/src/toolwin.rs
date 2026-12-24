@@ -1,5 +1,4 @@
-//! Reprise's private `reprise_tool_window_v1` protocol, generated from the same XML the compositor
-//! builds its side from: where a tool window sits over its owner
+//! Reprise's private `reprise_tool_window_v1` protocol: where a tool window sits over its owner
 //! ([`Ctx::child_over`](crate::Ctx::child_over)).
 #![allow(
     non_upper_case_globals,
@@ -9,8 +8,7 @@
     clippy::all
 )]
 
-// The scanner macros open the XML with File::open, which leaves cargo no
-// dependency edge, so this keeps an edit to the protocol rebuilding us.
+// File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-tool-window-v1.xml");
 
 pub mod __interfaces {

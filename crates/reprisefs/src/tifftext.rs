@@ -1,14 +1,13 @@
-//! What a TIFF picture says about itself. Its tags lie among those of its pixels, so what a copy
-//! carries is built into a small TIFF of its own, the form Exif has in other files.
+//! What a TIFF picture says about itself. Its tags lie among those of its pixels, so a copy carries
+//! them in a small TIFF of its own, the form Exif has in other files.
 
 use crate::icc::{Source, bytes_at};
 use crate::imagesize::{tiff_order, u16_in, u32_in};
 use crate::orient::PICTURE_TAGS;
 use std::collections::HashSet;
 
-/// The IFD0 tags that say something about the picture: ImageDescription, Make, Model, Software,
-/// DateTime, Artist, Rating, RatingPercent, Copyright, XPTitle, XPComment, XPAuthor, XPKeywords and
-/// XPSubject.
+/// ImageDescription, Make, Model, Software, DateTime, Artist, Rating, RatingPercent, Copyright,
+/// XPTitle, XPComment, XPAuthor, XPKeywords, XPSubject.
 const TOLD: [u16; 14] = [
     0x10e, 0x10f, 0x110, 0x131, 0x132, 0x13b, 0x4746, 0x4749, 0x8298, 0x9c9b, 0x9c9c, 0x9c9d,
     0x9c9e, 0x9c9f,
@@ -21,7 +20,7 @@ const VALUE_MAX: usize = 64 << 10;
 /// The most bytes of all values of an IFD carried.
 const VALUES_MAX: usize = 1 << 20;
 
-/// A tag, its type, its count and its value's bytes, in the file's byte order.
+/// The value is in the file's byte order.
 struct Entry {
     tag: u16,
     kind: u16,
@@ -29,16 +28,14 @@ struct Entry {
     value: Vec<u8>,
 }
 
-/// The tags of the TIFF `file` that say something about its picture, with those of its Exif and GPS
-/// IFDs, as a TIFF of at most `most` bytes, without those it [`skips`]. None when it has none; Err
-/// when they take more.
+/// The [`TOLD`] tags and the Exif and GPS IFDs as a TIFF of their own, without what [`skips`]
+/// names. None when there are none; Err when they take more than `most` bytes.
 pub(crate) fn exif(file: &(impl Source + ?Sized), most: usize) -> Option<Result<Vec<u8>, ()>> {
     let tiff = gather(file)?.0?;
     Some(Some(tiff).filter(|t| t.len() <= most).ok_or(()))
 }
 
-/// Whether `file` is a TIFF with a tag [`exif`] leaves out as its value is too long or cannot be
-/// read.
+/// Whether [`exif`] leaves out a value that is too long or cannot be read.
 pub(crate) fn skips(file: &(impl Source + ?Sized)) -> bool {
     gather(file).is_some_and(|(_, skipped)| skipped)
 }
@@ -84,8 +81,7 @@ fn gather(file: &(impl Source + ?Sized)) -> Option<(Option<Vec<u8>>, bool)> {
     Some((Some(out), skipped))
 }
 
-/// The value of IFD0's `tag` in the TIFF `file`; Err for one of more than `most` bytes and one that
-/// cannot be read.
+/// Err when the value takes more than `most` bytes or cannot be read.
 pub(crate) fn value(
     file: &(impl Source + ?Sized),
     tag: u16,
@@ -96,7 +92,6 @@ pub(crate) fn value(
     Some(read_value(file, big, entry(&table, big, tag)?, most).ok_or(()))
 }
 
-/// The first entry of `tag` in an IFD's `table`.
 fn entry(table: &[u8], big: bool, tag: u16) -> Option<&[u8; 12]> {
     let mut entries = table.as_chunks::<12>().0.iter();
     entries.find(|e| u16_in(&e[..], 0, big) == Some(tag))
@@ -109,14 +104,14 @@ fn start(file: &(impl Source + ?Sized)) -> Option<(bool, u32)> {
     Some((big, u32_in(&head, 4, big)?))
 }
 
-/// The 12-byte entries of the IFD at `at`.
+/// The raw 12-byte entries.
 fn table(file: &(impl Source + ?Sized), big: bool, at: u32) -> Option<Vec<u8>> {
     let count = u16_in(&bytes_at(file, at.into(), 2)?, 0, big)?;
     bytes_at(file, u64::from(at) + 2, 12 * usize::from(count))
 }
 
-/// The entries of an IFD's `table` whose tag is `wanted`, the first of each, and whether one is left
-/// out: its value cannot be read or passes [`VALUE_MAX`], or all of them [`VALUES_MAX`].
+/// The first entry of each `wanted` tag, and whether one was left out: its value cannot be read or
+/// passes [`VALUE_MAX`], or all of them [`VALUES_MAX`].
 fn entries(
     file: &(impl Source + ?Sized),
     big: bool,
@@ -152,8 +147,8 @@ fn entries(
     (out, skipped)
 }
 
-/// The value of the IFD entry `e`. None for one of an unknown type, one that points to another IFD
-/// by its type, one of more than `most` bytes and one that runs past the end.
+/// None for an unknown type, a type that points to another IFD, and a value past `most` bytes or
+/// past the end.
 fn read_value(file: &(impl Source + ?Sized), big: bool, e: &[u8], most: usize) -> Option<Vec<u8>> {
     let size: usize = match u16_in(e, 2, big)? {
         // 129 is Exif 3.0's UTF-8 text.
@@ -171,7 +166,7 @@ fn read_value(file: &(impl Source + ?Sized), big: bool, e: &[u8], most: usize) -
     }
 }
 
-/// Adds an IFD of `entries` and their values to `out` and gives its offset.
+/// Returns the offset it is put at.
 fn put_ifd(out: &mut Vec<u8>, big: bool, entries: &[Entry]) -> u32 {
     let at = out.len();
     let mut values: Vec<u8> = Vec::new();

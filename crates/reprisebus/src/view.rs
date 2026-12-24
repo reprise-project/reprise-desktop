@@ -1,9 +1,7 @@
-//! The compositor's view of its session on the session bus, under one [`name`] per logind
-//! session: whether someone sees the desktop (the seat's own outputs, or a remote client), and
-//! whether that view's lock is up. logind can't tell: a remote desktop session in the background
-//! is inactive, and lock mode sets `LockedHint` while the remote side works unlocked. The same
-//! object takes reprise-netagent's [`arm_keyring_prompt`], [`disarm_keyring_prompt`] and
-//! [`close_keyring_prompt`].
+//! The compositor's view of its session on the session bus, under one [`name`] per logind session:
+//! whether someone sees the desktop (the seat's outputs or a remote client) and whether that view's
+//! lock is up. logind can't tell: a remote desktop session in the background is inactive, and lock
+//! mode sets `LockedHint` while the remote side works unlocked.
 
 use crate::bounded;
 
@@ -20,7 +18,6 @@ pub struct View {
 }
 
 impl View {
-    /// Whether a person sees the desktop unlocked.
     pub fn seen_unlocked(&self) -> bool {
         self.viewed && !self.locked
     }
@@ -99,7 +96,6 @@ async fn keyring_grant(
     crate::within(CALL_WAIT, call).await.map(drop)
 }
 
-/// The [`View`] the connection `owner` serves, both properties read in one bounded `GetAll`.
 pub async fn read(conn: &zbus::Connection, owner: &str) -> Result<View, String> {
     let proxy = bounded::proxy(conn, owner, PATH, INTERFACE)
         .await

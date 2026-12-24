@@ -1,5 +1,5 @@
 //! Add to Start Menu for any file that starts something: an AppImage ([`crate::appimage`]), a
-//! program file or a shortcut. Adding one never runs it.
+//! program file or a shortcut.
 
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -10,32 +10,30 @@ use reprisekit::tr;
 use crate::appimage::{self, Added};
 use crate::apps::{self, Launch, Shortcut};
 
-/// Starts the id of an entry [`add`] wrote. It is not `reprise-`: the entry runs the user's own files.
+/// Not `reprise-`: the entry runs the user's own files.
 pub(crate) const ID_PREFIX: &str = "start-entry-";
 
 /// Holds the path an entry was added from.
 pub(crate) const ADDED_FROM: &str = "X-Reprise-Added-From";
 
-/// Whether Add to Start Menu takes `it`. A `.desktop` file still to be allowed to launch is no
-/// shortcut, so it is not taken.
+/// A `.desktop` file that may not launch yet is no shortcut, so it is not taken.
 pub fn takes(it: &crate::listing::Item) -> bool {
     appimage::is(it) || it.program.is_some() || it.shortcut.is_some()
 }
 
-/// Whether [`add`] put `file` in the Start menu.
 pub fn present(file: &Path) -> bool {
     appimage::in_start_menu(file) || data().is_ok_and(|d| entry_path(&d, file).exists())
 }
 
-/// [`present`] from the program index `apps`. Reads no file.
+/// [`present`] without reading a file.
 pub fn listed(apps: &[apps::AppEntry], file: &Path) -> bool {
     let image =
         |a: &apps::AppEntry| !a.is_browsed() && appimage::of_entry(a).as_deref() == Some(file);
     (apps.iter()).any(|a| a.added_from.as_deref() == Some(file) || image(a))
 }
 
-/// Puts `file` in the Start menu. A program file's entry opens the file as its own icon does, so it
-/// asks what that asks. A shortcut's is a copy, which outlives it and opens no file type.
+/// Never runs `file`. A program file's entry opens it as its icon does, so it asks the same. A
+/// shortcut's entry is a copy: it outlives the shortcut and opens no file type.
 pub fn add(file: &Path) -> io::Result<Added> {
     match appimage::is_image(file) {
         true => appimage::add(file),
@@ -43,7 +41,6 @@ pub fn add(file: &Path) -> io::Result<Added> {
     }
 }
 
-/// Takes the entry [`add`] made for `file` out of the Start menu.
 pub fn remove(file: &Path) -> io::Result<()> {
     appimage::remove(file)?;
     match std::fs::remove_file(entry_path(&data()?, file)) {
@@ -56,7 +53,7 @@ fn data() -> io::Result<PathBuf> {
     reprisexdg::data_home().ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
-/// The entry is named after the file's path, so a second Add writes the same one.
+/// Named after the file's path, so a second Add writes the same entry.
 fn entry_path(data: &Path, file: &Path) -> PathBuf {
     let path = md5::compute(file.as_os_str().as_bytes());
     data.join(format!("applications/{ID_PREFIX}{path:x}.desktop"))
@@ -90,7 +87,7 @@ fn add_in(data: &Path, file: &Path) -> io::Result<Added> {
     crate::ops::write_atomic(&entry_path(data, file), text.as_bytes())?;
     let categories: Vec<&str> = categories.iter().map(String::as_str).collect();
     Ok(Added {
-        // A box says it, so a line break in it writes no line of its own there.
+        // Shown in a box, so it must not hold a line break.
         name: crate::names::shown_line(&name, appimage::NAME_CHARS),
         folder: apps::folder_for(&categories),
     })

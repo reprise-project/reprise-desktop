@@ -1,7 +1,6 @@
 //! What a file says about itself in `user.` extended attributes, by the freedesktop shared-metadata
-//! convention: backup/index flags (`user.xdg.robots.*`) and a description (`user.dublincore.*`,
-//! `user.xdg.comment`, `user.xdg.tags`). A file system without user attributes (FAT, network
-//! shares) answers `None` to every read.
+//! convention, and a folder's look in its `.directory`. A file system without user attributes (FAT,
+//! network shares) answers `None` to every read.
 
 use std::ffi::CString;
 use std::io;
@@ -64,9 +63,7 @@ pub(crate) fn get_bytes(path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> 
     }
 }
 
-/// Set attribute `name` on `path` to `value`, or remove it for `None`. Writing needs write
-/// permission, so a read-only file of one's own gets its owner's write bit for the write and loses
-/// it after.
+/// A read-only file of one's own gets its owner's write bit for the write and loses it after.
 pub fn set(path: &Path, name: &str, value: Option<&str>) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     match set_once(path, name, value) {
@@ -128,8 +125,8 @@ pub fn set_summary(path: &Path, key: &str, value: &str) -> io::Result<()> {
     set(path, key, (!value.is_empty()).then_some(value))
 }
 
-/// Gives `to`, a copy of `from` coded again, what [`summary`] says of `from`, in place of what a
-/// file replaced by it said: nothing when `from` is on a file system without user attributes.
+/// Gives `to`, a copy of `from` coded again, `from`'s [`summary`]; an empty one when `from` keeps
+/// no user attributes.
 pub fn carry_summary(from: &Path, to: &Path) {
     let values = summary(from).unwrap_or_default();
     for (key, value) in SUMMARY_KEYS.iter().zip(&values) {
@@ -141,9 +138,8 @@ pub fn carry_summary(from: &Path, to: &Path) {
 
 pub const DIRECTORY_FILE: &str = ".directory";
 
-/// The `[Desktop Entry]` key holding a folder's picture, the one Thumbnails view draws on it: a
-/// path, relative to the folder when the picture is inside it. Escaped as desktop entry strings
-/// are (`\s`, `\n`, `\t`, `\r`, `\\`).
+/// The `[Desktop Entry]` key of a folder's picture for Thumbnails view: a path, relative when
+/// inside the folder, escaped as desktop entry strings are.
 pub const PICTURE_KEY: &str = "X-Reprise-Picture";
 
 const ICON_KEY: &str = "Icon";
@@ -311,7 +307,6 @@ pub struct FolderLook<'a> {
     pub picture: Option<Option<&'a Path>>,
 }
 
-/// Give `dir` the icon `icon`, or remove it for None ([`set_folder_look`]).
 pub fn set_folder_icon(dir: &Path, icon: Option<&str>) -> io::Result<()> {
     set_folder_look(
         dir,
@@ -322,12 +317,10 @@ pub fn set_folder_icon(dir: &Path, icon: Option<&str>) -> io::Result<()> {
     )
 }
 
-/// Writes `look` into `dir`'s [`DIRECTORY_FILE`] in one write: the icon as Icon=, the picture as
-/// [`PICTURE_KEY`] (relative when inside `dir`; a path that is not UTF-8 is refused). A file left
-/// with only an empty `[Desktop Entry]` goes. A link, non-regular file or one over 64 KiB is
-/// refused. Written via a temp file with the old mode and renamed over, so a crash or a refused
-/// write (a folder without write access) leaves the old file. A part cleared also clears what
-/// gvfs metadata holds for it, once the file is written.
+/// Into `dir`'s [`DIRECTORY_FILE`] in one write. A picture whose path is not UTF-8 is refused, and
+/// so is a link, a non-regular file or one over 64 KiB. A file left with only an empty `[Desktop
+/// Entry]` goes. A crash or a refused write leaves the old file. A part cleared also clears what
+/// gvfs metadata holds for it.
 pub fn set_folder_look(dir: &Path, look: FolderLook) -> io::Result<()> {
     let picture = match look.picture {
         Some(Some(p)) => Some(Some(picture_value(dir, p)?)),

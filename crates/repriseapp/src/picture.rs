@@ -1,22 +1,19 @@
-//! Picture operations on straight-alpha RGBA: resizing with a choice of filter and the colour
-//! and focus effects. Pure functions with no I/O, for Paint and the Image Viewer.
+//! Picture operations on straight-alpha RGBA, for Paint and the Image Viewer.
 //!
-//! Resampling and blur work on premultiplied colour, so a transparent pixel's hidden colour
-//! never bleeds into its neighbours; the colour effects and sharpen leave alpha as it is.
-//! [`Effect::cost`] and the `*_bytes` estimates let a caller budget the work before it runs.
+//! Resampling and blur work on premultiplied colour, so a transparent pixel's hidden colour never
+//! bleeds into its neighbours.
 
 use image::imageops::{self, FilterType};
 use image::{Rgba32FImage, RgbaImage};
 
-/// How [`resize`] draws each new pixel from the old ones.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
-    /// The old pixel under the new one's centre: hard edges, for pixel art.
+    /// Hard edges, for pixel art.
     #[default]
     Nearest,
-    /// Triangle (linear) weighting of the neighbours.
+    /// Triangle (linear).
     Bilinear,
-    /// Catmull-Rom cubic weighting.
+    /// Catmull-Rom.
     Bicubic,
     Lanczos3,
 }
@@ -39,7 +36,6 @@ impl Filter {
     }
 }
 
-/// One effect with its settings, for a caller that picks the effect at run time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     Invert,
@@ -66,8 +62,7 @@ pub enum Effect {
 }
 
 impl Effect {
-    /// Rough work for a picture of `pixels`, in channel taps: a caller's budget for running the
-    /// effect at once against later or on a worker.
+    /// Rough work in channel taps, to decide between running at once and on a worker.
     pub fn cost(self, pixels: u64) -> u64 {
         let per_pixel = match self {
             Effect::Blur { radius } | Effect::Sharpen { radius, .. } => blur_taps(radius),
@@ -76,7 +71,7 @@ impl Effect {
         pixels.saturating_mul(per_pixel)
     }
 
-    /// The memory the effect works in beyond its input, for a picture of `pixels`.
+    /// The memory it works in beyond its input.
     pub fn bytes(self, pixels: u64) -> u64 {
         let per_pixel = match self {
             Effect::Blur { radius } => blur_bytes(radius),
@@ -143,12 +138,10 @@ pub fn resize(img: &RgbaImage, w: u32, h: u32, filter: Filter) -> RgbaImage {
 /// The most memory a resize or effect works in, beside the picture it starts from.
 pub const WORK_CAP: u64 = 3 << 30;
 
-/// [`WORK_CAP`], or half of `mem_total` bytes when that is less.
 pub fn work_cap(mem_total: Option<u64>) -> u64 {
     mem_total.map_or(WORK_CAP, |m| (m / 2).min(WORK_CAP))
 }
 
-/// The memory [`resize`] works in, for a `from` picture stretched to `to`.
 pub fn resize_bytes(from: (u32, u32), to: (u32, u32), filter: Filter) -> u64 {
     let px = |(w, h): (u32, u32)| u64::from(w) * u64::from(h);
     if filter == Filter::Nearest {
@@ -182,9 +175,7 @@ pub fn sepia(img: &mut RgbaImage) {
     });
 }
 
-/// `brightness` above 0 moves each channel that share of the way to white, below 0 towards black;
-/// `contrast` then tilts the channels about the middle grey, from flat grey at -100 to a hard
-/// threshold at 100. Both are clamped to -100..=100.
+/// Both clamp to -100..=100. `contrast` runs from flat grey to a hard threshold.
 pub fn brightness_contrast(img: &mut RgbaImage, brightness: i32, contrast: i32) {
     let b = brightness.clamp(-100, 100) as f32 / 100.0;
     let angle = (contrast.clamp(-100, 100) + 100) as f32 * 0.45;
@@ -201,7 +192,7 @@ pub fn brightness_contrast(img: &mut RgbaImage, brightness: i32, contrast: i32) 
     map_rgb(img, |p| p.map(|c| lut[usize::from(c)]));
 }
 
-/// Every colour turned `degrees` round the hue circle, keeping its saturation and value.
+/// Keeps saturation and value.
 pub fn hue_shift(img: &mut RgbaImage, degrees: i32) {
     let turn = degrees.rem_euclid(360) as f32 / 60.0;
     map_rgb(img, |p| {
@@ -232,8 +223,6 @@ pub fn hue_shift(img: &mut RgbaImage, degrees: i32) {
     });
 }
 
-/// A Gaussian blur reaching `radius` pixels, approximated by box passes past a few pixels; 0
-/// returns a copy.
 pub fn blur(img: &RgbaImage, radius: u32) -> RgbaImage {
     if radius == 0 {
         return img.clone();
@@ -241,8 +230,7 @@ pub fn blur(img: &RgbaImage, radius: u32) -> RgbaImage {
     straight(&blurred(&premultiplied(img), radius))
 }
 
-/// An unsharp mask: each colour pushed away from a [`blur`] of `radius` by `amount` percent of
-/// the difference. Alpha stays as it is; an `amount` or `radius` of 0 returns a copy.
+/// An unsharp mask; leaves alpha as it is.
 pub fn sharpen(img: &RgbaImage, radius: u32, amount: u32) -> RgbaImage {
     if radius == 0 || amount == 0 {
         return img.clone();
@@ -311,7 +299,6 @@ fn box_radii(sigma: f32) -> [usize; 3] {
     })
 }
 
-/// A box of radius `r` along each row of a `w` pixels wide RGBA picture.
 fn box_rows(src: &[f32], dst: &mut [f32], w: usize, r: usize) {
     let norm = 1.0 / (2 * r + 1) as f32;
     for (src, dst) in src.chunks_exact(4 * w).zip(dst.chunks_exact_mut(4 * w)) {
@@ -329,8 +316,7 @@ fn box_rows(src: &[f32], dst: &mut [f32], w: usize, r: usize) {
     }
 }
 
-/// A box of radius `r` down each column of a `w` x `h` RGBA picture, swept a row at a time with
-/// a running sum per column so each step reads whole rows.
+/// Swept a row at a time with a running sum per column, so each step reads whole rows.
 fn box_columns(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize) {
     let norm = 1.0 / (2 * r + 1) as f32;
     let row = |y: usize| &src[4 * w * y.min(h - 1)..][..4 * w];
@@ -374,7 +360,6 @@ fn premultiplied(img: &RgbaImage) -> Rgba32FImage {
     out
 }
 
-/// Back from [`premultiplied`]; a pixel with no alpha left is transparent black.
 fn straight(img: &Rgba32FImage) -> RgbaImage {
     let mut out = RgbaImage::new(img.width(), img.height());
     for (o, p) in out.pixels_mut().zip(img.pixels()) {
@@ -405,7 +390,6 @@ mod tests {
         img.pixels().map(|p| p.0).collect()
     }
 
-    /// Colours with each alpha, including a transparent pixel that keeps a colour.
     fn sample() -> RgbaImage {
         pic(
             3,

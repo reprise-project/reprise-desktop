@@ -5,7 +5,6 @@ use std::path::Path;
 
 const SIZE: usize = 32;
 
-/// A filled area in pointer pixels.
 enum Shape {
     Poly(Vec<(f32, f32)>),
     /// Centre, outer and inner radius.
@@ -221,7 +220,6 @@ fn xcursor((xhot, yhot): (u32, u32), shapes: &[Shape]) -> Vec<u8> {
         .collect()
 }
 
-/// Writes every role's pointer into `dir`.
 pub(super) fn write(dir: &Path) {
     let _ = std::fs::create_dir_all(dir);
     for (name, hot, shapes) in roles() {

@@ -1,6 +1,5 @@
-//! A toolbar under a program's menu bar whose buttons run menu rows: the button a left press
-//! holds until its release, the hot button, and the tip naming a button once the pointer has
-//! rested on it. The program lays the buttons out and says which one is under the pointer.
+//! A toolbar under a program's menu bar whose buttons run menu rows. The program lays the buttons
+//! out and says which one is under the pointer.
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +15,6 @@ use crate::{Ctx, Reply};
 
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
-/// The toolbar with the button a left press holds and the pointer's rest for a tip.
 pub struct Tools {
     pub bar: ToolBar,
     pub held: Option<usize>,
@@ -48,8 +46,8 @@ impl Tools {
         }
     }
 
-    /// The pointer moved to `at`, over button `on`: the hot button and the tip's rest follow
-    /// it. Whether the toolbar changed and whether a tip waits on ticks.
+    /// `on` is the button under the pointer. Returns whether the toolbar changed and whether a tip
+    /// waits on ticks.
     pub fn motion(&mut self, on: Option<usize>, at: (i32, i32)) -> (bool, bool) {
         let lit = std::mem::replace(&mut self.bar.hot, on) != on;
         let (was, up) = (self.rest, self.tip_up);
@@ -62,8 +60,7 @@ impl Tools {
         )
     }
 
-    /// [`Tools::motion`] on a strip [`toolbar::fold`] may have folded, `on` from
-    /// [`toolbar::hit_folded`]: the » lights while the pointer is on it.
+    /// [`Tools::motion`] on a strip that may be folded: the » lights too.
     pub fn motion_folded(&mut self, on: Option<toolbar::Hit>, at: (i32, i32)) -> (bool, bool) {
         let more = on == Some(toolbar::Hit::More);
         let relit = std::mem::replace(&mut self.bar.more_hot, more) != more;
@@ -71,8 +68,7 @@ impl Tools {
         (changed || relit, tick)
     }
 
-    /// A left press on the chrome over button `hit`, held until its release; `tip_was_up` from
-    /// the [`Tools::hide_tip`] the press made first.
+    /// Held until its release; `tip_was_up` is what [`Tools::hide_tip`] said first.
     pub fn press(&mut self, hit: Option<usize>, tip_was_up: bool) -> Reply {
         if hit.is_none() {
             return if tip_was_up {
@@ -92,21 +88,20 @@ impl Tools {
         self.held.take()
     }
 
-    /// The pointer left the window or the window lost focus: no hot button and no tip. Whether
-    /// the toolbar changed.
+    /// Also when the window lost focus. Whether the toolbar changed.
     pub fn leave(&mut self) -> bool {
         let hot = self.bar.hot.take().is_some();
         let more = std::mem::take(&mut self.bar.more_hot);
         self.hide_tip() || hot || more
     }
 
-    /// Drops the tip and its rest; `true` when it was up.
+    /// `true` when a tip was up.
     pub fn hide_tip(&mut self) -> bool {
         self.rest = None;
         std::mem::take(&mut self.tip_up)
     }
 
-    /// A tick while the pointer rests on a button: the tip comes up once the rest is long enough.
+    /// The tip comes up once the pointer has rested long enough.
     pub fn tick(&mut self) -> Reply {
         let Some(rest) = self.rest.filter(|_| !self.tip_up) else {
             return Reply::none();
@@ -121,7 +116,7 @@ impl Tools {
         }
     }
 
-    /// Draws the tip that is up, `text` naming its button, inside `client`.
+    /// `text` names the tip's button.
     pub fn draw_tip(
         &self,
         c: &mut Canvas,
@@ -142,7 +137,7 @@ impl Tools {
     }
 }
 
-/// The rebar behind the toolbar: one band of big buttons.
+/// One band of big buttons.
 pub fn rebar_of(cm: &ControlMetrics) -> Rebar {
     Rebar {
         bands: vec![Band {
@@ -151,7 +146,7 @@ pub fn rebar_of(cm: &ControlMetrics) -> Rebar {
     }
 }
 
-/// A button's tip: its row's name, and its key when the row has one.
+/// The row's name, and its key when it has one.
 pub fn tip_text(name: &str, key: Option<&str>) -> String {
     match key {
         Some(key) => tr!("button-tip", name = name.to_string(), key = key.to_string()),

@@ -1,4 +1,4 @@
-//! What the file Properties sheet's General tab shows, read from the file system and formatted for display, plus the writes the sheet and the Open With chooser make.
+//! The data behind Properties' General tab, and the writes the sheet and Open With make.
 
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
@@ -32,10 +32,9 @@ pub struct FileInfo {
     pub contains: Option<(u64, u64)>,
     /// The folder walk stopped short ([`FolderTotals::partial`]): sizes and counts are floors.
     pub partial: bool,
-    /// This user may not open the folder ([`FolderTotals::denied`]): its sizes and counts are not known.
+    /// The folder cannot be opened ([`FolderTotals::denied`]): its sizes and counts are unknown.
     pub denied: bool,
-    /// Seconds since the epoch; None when the file system gives none or 0 (gvfs for a camera's
-    /// or phone's folders).
+    /// Seconds since the epoch; None for none or 0 (gvfs's camera and phone folders).
     pub created: Option<i64>,
     pub modified: Option<i64>,
     pub accessed: Option<i64>,
@@ -52,15 +51,16 @@ pub struct FileInfo {
     pub is_shortcut: bool,
     /// A symlink whose target is gone.
     pub broken_link: bool,
-    /// Whether backups and search indexers take it ([`crate::meta::BACKUP`], [`crate::meta::INDEX`]); `None` on a file system without user attributes.
+    /// Whether backups and indexers take it ([`crate::meta::BACKUP`], [`crate::meta::INDEX`]); None
+    /// on a file system without user attributes.
     pub robots: Option<[bool; 2]>,
     pub summary: Option<[String; 6]>,
     pub own_icon: Option<String>,
     /// A folder's picture ([`crate::meta::folder_picture`]).
     pub own_picture: Option<std::path::PathBuf>,
-    /// A shortcut's own keys, shown on its Shortcut tab (launcher, symlink) or Web Document tab (web link); None for anything else.
+    /// A shortcut's keys, for its Shortcut tab (launcher, symlink) or Web Document tab (web link).
     pub launcher: Option<crate::launcher::Launcher>,
-    /// A shortcut's "Description": its name, or what a symlink points at; a symlink to a file some program opens shows that program instead.
+    /// A shortcut's name, or what a symlink points at: for a file, the program that opens it.
     pub description: Option<String>,
     /// The type only home's mime database could describe: the Type line, or a shortcut's Target
     /// type, is blank until the host reads it ([`MimeDb::description`]).
@@ -119,13 +119,14 @@ pub struct SetInfo {
     pub hidden: Option<bool>,
     /// What this user can change on none of the items.
     pub fixed: Fixed,
-    /// The robots flags every item agrees on (`None` inside where they differ), or `None` when an item's file system has no user attributes.
+    /// What every item agrees on, None inside where they differ; None where one has no user
+    /// attributes.
     pub robots: Option<[Option<bool>; 2]>,
     pub has_shortcut: bool,
     /// A launcher or a link to a program is among them.
     pub has_program: bool,
     pub has_document: bool,
-    /// A folder of the set has not been walked: the totals hold only what [`glance_set`] was handed until [`SetInfo::add_totals`].
+    /// A folder has not been walked yet: the totals lack it until [`SetInfo::add_totals`].
     pub walking: bool,
     /// A folder walk stopped short: the totals are floors.
     pub partial: bool,
@@ -224,7 +225,8 @@ pub fn inspect(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<Fi
     Ok(info)
 }
 
-/// `inspect` without the folder walk: a folder's sizes read 0 and its `contains` stays `None` until [`FileInfo::add_totals`].
+/// `inspect` without the folder walk: a folder's sizes are 0 and `contains` None until
+/// [`FileInfo::add_totals`].
 pub fn glance(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<FileInfo> {
     let db = apps::mime_globs();
     if let Some(mime) = apps::mime_of_in(&db, path) {
@@ -383,7 +385,7 @@ pub fn glance_in(
     })
 }
 
-/// Write the Read-only attribute of `path`, or of what it links to, as [`crate::readonly::set`] does.
+/// Writes the Read-only attribute of what `path` leads to ([`crate::readonly::set`]).
 pub fn set_read_only(path: &Path, on: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = std::fs::OpenOptions::new()
@@ -393,9 +395,8 @@ pub fn set_read_only(path: &Path, on: bool) -> std::io::Result<()> {
     crate::readonly::set(&held, on)
 }
 
-/// Write the Executable attribute: setting gives the owner execute, and group and other execute
-/// where they can read; clearing takes every execute bit. A file system that keeps no execute
-/// bit can report success and change nothing, so the mode is read back.
+/// Setting gives the owner execute, and group and other where they can read; clearing takes every
+/// execute bit. Some file systems report success and change nothing, so the mode is read back.
 pub fn set_executable(path: &Path, on: bool) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(path)?.permissions().mode();
@@ -435,8 +436,7 @@ pub(crate) const FUSE: libc::__fsword_t = 0x6573_5546;
 pub struct Mount {
     pub read_only: bool,
     pub noexec: bool,
-    /// FAT, exFAT or NTFS, or a `fuseblk` mount whose driver was not asked to keep modes: modes
-    /// are fixed by the mount options.
+    /// FAT, exFAT or NTFS, or a `fuseblk` mount whose driver was not asked to keep modes.
     pub fixed_modes: bool,
     /// A server's files or a FUSE program's ([`crate::rights::REMOTE`]), whose owner numbers do not
     /// tell whether this user may change them.
@@ -444,8 +444,7 @@ pub struct Mount {
 }
 
 impl Mount {
-    /// `path`'s mount, or the default (everything allowed) where it cannot be read; a write then
-    /// reports what went wrong.
+    /// Everything allowed where it cannot be read; a write then reports what went wrong.
     pub fn of(path: &Path) -> Mount {
         use std::os::unix::ffi::OsStrExt;
         let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
@@ -474,9 +473,8 @@ impl Mount {
     }
 }
 
-/// Whether `path` is on a `fuseblk` mount (ntfs-3g, exfat-fuse) whose driver keeps no modes. Only
-/// ntfs-3g's `permissions` or `acl` keeps them; mountinfo does not show either, so the driver's
-/// command line is read from /proc.
+/// Only ntfs-3g's `permissions` or `acl` keeps modes on a `fuseblk` mount; mountinfo does not show
+/// either, so the driver's command line is read from /proc.
 fn fuseblk_fixed_modes(path: &Path) -> bool {
     let Some((source, target)) = fuseblk(path) else {
         return false;
@@ -503,8 +501,7 @@ pub(crate) fn fuseblk(path: &Path) -> Option<(String, String)> {
     fuseblk_mount(&info, libc::major(dev), libc::minor(dev))
 }
 
-/// The source and mount point `mountinfo` (`/proc/self/mountinfo`) lists for device
-/// `major:minor`, when it is a `fuseblk` mount.
+/// The source and mount point of the `fuseblk` mount of device `major:minor` in `mountinfo`.
 fn fuseblk_mount(mountinfo: &str, major: u32, minor: u32) -> Option<(String, String)> {
     let dev = format!("{major}:{minor}");
     mountinfo.lines().find_map(|line| {
@@ -521,8 +518,7 @@ fn fuseblk_mount(mountinfo: &str, major: u32, minor: u32) -> Option<(String, Str
     })
 }
 
-/// Whether `args`, a process's command line, is an ntfs-3g mounting `source` on `target` with
-/// `permissions` or `acl` among its `-o` options.
+/// Whether `args` is an ntfs-3g mounting `source` on `target` with `permissions` or `acl`.
 fn keeps_modes(args: &[&str], source: &str, target: &str) -> bool {
     if !(args.contains(&source) && args.contains(&target)) {
         return false;
@@ -541,14 +537,12 @@ fn keeps_modes(args: &[&str], source: &str, target: &str) -> bool {
         .any(|o| o == "permissions" || o == "acl")
 }
 
-/// Whether the Executable box takes a click on a file owned by `owner` (a uid) on `mount`: the user
-/// may change its mode ([`can_set_mode`]), and the mount runs programs and keeps modes.
+/// The user may change the file's mode, and the mount runs programs and keeps modes.
 pub fn can_set_executable(owner: u32, mount: Mount) -> bool {
     can_set_mode(owner, mount) && !mount.noexec && !mount.fixed_modes
 }
 
-/// Whether a file owned by `owner` (a uid) on `mount` takes a mode from this user: its owner or
-/// root, or anyone on a [`Mount::remote`] one, where a write tells.
+/// Its owner or root may, or anyone on a [`Mount::remote`] one, where a write tells.
 fn can_set_mode(owner: u32, mount: Mount) -> bool {
     !mount.read_only && (mount.remote || owns(owner))
 }
@@ -560,9 +554,8 @@ fn owns(owner: u32) -> bool {
     owner == me || me == 0
 }
 
-/// Whether the Hidden box can change `path`, owned by `owner`: it renames the item, which a sticky
-/// folder that is not [`Mount::remote`] allows only the owner of either, or, on a `listed` one,
-/// edits the folder's `.hidden`.
+/// Hiding renames the item, which a sticky folder that is not [`Mount::remote`] allows only the
+/// owner of either, or on a `listed` one edits the folder's `.hidden`.
 fn can_set_hidden(path: &Path, owner: u32, listed: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Some(dir) = path.parent().filter(|d| crate::ops::can_write(d)) else {
@@ -604,7 +597,7 @@ pub fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
     first.map_or(Ok(()), Err)
 }
 
-/// An `O_DIRECTORY | O_NOFOLLOW` open's refusal of a file or a symlink: Linux answers a symlink with `ENOTDIR` or `ELOOP`.
+/// `O_DIRECTORY | O_NOFOLLOW` answers a symlink with `ENOTDIR` or `ELOOP`.
 fn not_a_dir(e: &std::io::Error) -> bool {
     matches!(e.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP))
 }
@@ -675,8 +668,7 @@ fn device_of(file: &std::fs::File) -> std::io::Result<u64> {
     Ok(file.metadata()?.dev())
 }
 
-/// Folder `name` in `dir` for a tree walk that stays on device `dev`; None (logged) when it cannot
-/// be opened or is on another device.
+/// None (logged) when it cannot be opened or is not on device `dev`.
 fn open_sub_dir(dir: &TreeDir, name: &std::ffi::CStr, dev: u64) -> Option<TreeDir> {
     use std::os::unix::ffi::OsStrExt;
     let sub = open_dir_at(&dir.fd, name)
@@ -701,8 +693,7 @@ fn open_sub_dir(dir: &TreeDir, name: &std::ffi::CStr, dev: u64) -> Option<TreeDi
 fn open_dir_at(dir: &std::fs::File, name: &std::ffi::CStr) -> std::io::Result<std::fs::File> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: `dir` is an open fd and `name` a NUL-terminated string that
-    // outlives the call.
+    // SAFETY: `dir` is an open fd and `name` is NUL-terminated.
     let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
     if fd < 0 {
         return Err(std::io::Error::last_os_error());
@@ -714,8 +705,7 @@ fn open_dir_at(dir: &std::fs::File, name: &std::ffi::CStr) -> std::io::Result<st
 fn mode_at(dir: &std::fs::File, name: &std::ffi::CStr) -> std::io::Result<u32> {
     use std::os::fd::AsRawFd;
     let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
-    // SAFETY: `dir` is an open fd, `name` NUL-terminated, and `st` points
-    // at room for one `stat`.
+    // SAFETY: `dir` is an open fd, `name` NUL-terminated, and `st` has room for one `stat`.
     let rc = unsafe {
         libc::fstatat(
             dir.as_raw_fd(),
@@ -742,7 +732,9 @@ fn set_read_only_at(dir: &std::fs::File, name: &std::ffi::CStr, on: bool) -> std
     }
 }
 
-/// Hide down a whole tree through `.hidden` lists, never a rename. Dotfiles are left alone and dotted folders not entered, so `.git` keeps what it had; `path` itself keeps its own rename. The walk goes by directory fd, never enters a link (`path` included) and stays on `path`'s device.
+/// Hides down a whole tree through `.hidden` lists, never a rename: dotfiles are left alone and
+/// dotted folders not entered, so `.git` keeps what it had. Goes by directory fd, never through a
+/// link or off `path`'s device.
 pub fn set_hidden_tree(path: &Path, hide: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let top = match std::fs::OpenOptions::new()
@@ -800,7 +792,7 @@ pub fn attr_verbs(read_only: Option<bool>, hidden: Option<bool>) -> String {
     .verbs(hidden)
 }
 
-/// The attribute changes besides Hidden (which renames and lists, see [`write_hidden`]); `None` leaves an attribute as it is.
+/// The attribute changes besides Hidden ([`write_hidden`]); None leaves one as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttrMoves {
     pub read_only: Option<bool>,
@@ -808,9 +800,8 @@ pub struct AttrMoves {
     pub executable: Option<bool>,
     pub backup: Option<bool>,
     pub index: Option<bool>,
-    /// The choices of who can open or change it. They have their own "everything inside", which
-    /// the `tree` of [`write_attrs`] leaves alone; with it, [`write_attrs`] writes them to files
-    /// alone.
+    /// Who can open or change it. They have their own "everything inside", so [`write_attrs`]'s
+    /// `tree` leaves them alone; with it, [`write_attrs`] writes them to files alone.
     pub allow: Option<Picked>,
 }
 
@@ -840,8 +831,7 @@ impl AttrMoves {
         self.allow.is_some() && self.alone(path).is_none()
     }
 
-    /// An error where the item at `path` is not one the choices were picked for: none of these go
-    /// to it then.
+    /// An error where `path` is not an item the choices were picked for: none of these go to it.
     pub fn check(&self, path: &Path) -> std::io::Result<()> {
         self.allow.as_ref().map_or(Ok(()), |p| p.check(path))
     }
@@ -861,7 +851,8 @@ impl AttrMoves {
     }
 }
 
-/// Write `moves` to `path`, and with `tree` to everything under it on its device (symlinks and mounted drives left alone). Every write is tried; the first failure is returned.
+/// Writes `moves` to `path`, and with `tree` to everything under it on its device, links not
+/// followed. Every write is tried; the first failure is returned.
 pub fn write_attrs(path: &Path, moves: &AttrMoves, tree: bool) -> std::io::Result<()> {
     let mut first = None;
     let mut note = |r: std::io::Result<()>| {
@@ -927,8 +918,8 @@ pub fn attr_verb(read_only: bool) -> String {
     }
 }
 
-/// What [`write_set`] did: where each item is now, the renames Hidden made (old path first, then the
-/// new one and the [`crate::undo::file_id`] of the item there), and the first failure.
+/// Where each item is now, the renames Hidden made (old path, new path, the item's
+/// [`crate::undo::file_id`]), and the first failure.
 #[derive(Clone, Debug, Default)]
 pub struct SetWrite {
     pub now: Vec<PathBuf>,
@@ -942,7 +933,8 @@ pub struct SetWrite {
     pub kept: Vec<(PathBuf, crate::rights::Kept)>,
 }
 
-/// A set's Properties OK or Apply: `moves` and Hidden's lists on every item. A failed write is logged and noted in [`SetWrite::failed`] and the rest go ahead. Blocks on the file system, so run it off the event loop.
+/// A set's OK or Apply: `moves` and Hidden's lists on every item. A failed write is logged, noted
+/// in [`SetWrite::failed`] and the rest go ahead. Blocks on the file system.
 pub fn write_set(
     paths: Vec<PathBuf>,
     moves: AttrMoves,
@@ -1004,7 +996,8 @@ pub fn write_set(
     out
 }
 
-/// Hidden's writes besides the item's own rename: a shown item leaves its folder's `.hidden`, and with `tree` the names under a folder go on or off its lists ([`set_hidden_tree`]).
+/// Hidden's writes besides the item's own rename: a shown item leaves its folder's `.hidden`, and
+/// `tree` lists the names under a folder ([`set_hidden_tree`]).
 pub fn write_hidden(path: &Path, hide: bool, tree: bool) -> std::io::Result<()> {
     let mut first = None;
     if !hide && let Err(e) = crate::hidden::unlist(path) {
@@ -1018,7 +1011,7 @@ pub fn write_hidden(path: &Path, hide: bool, tree: bool) -> std::io::Result<()> 
     first.map_or(Ok(()), Err)
 }
 
-/// One item's attribute and Hidden writes; `tree` reaches under a real folder only, never through a symlink.
+/// `tree` reaches under a real folder only, never through a symlink.
 pub fn write_item(
     path: &Path,
     moves: &AttrMoves,
@@ -1049,10 +1042,10 @@ pub fn write_item(
     first.map_or(Ok(()), Err)
 }
 
-/// The name a Properties sheet's OK gives `path`, its Name field at `typed` (the name shown, `ext`
-/// left off) and Hidden at `hidden`; `listed` when the folder's `.hidden` lists it. Left as shown,
-/// the name keeps every byte and only gains or loses its leading dot; a retyped one goes through
-/// [`crate::names::verdict`], whose refusal text is the error. `None` renames nothing.
+/// The name OK gives `path`: its Name field at `typed` (`ext` left off), Hidden at `hidden`,
+/// `listed` in the folder's `.hidden`. Left as shown, the name keeps every byte but its leading
+/// dot; a retyped one goes through [`crate::names::verdict`], whose refusal is the error. None
+/// renames nothing.
 pub fn rename_for(
     path: &Path,
     typed: &str,
@@ -1099,7 +1092,8 @@ pub fn hidden_name(name: &std::ffi::OsStr, dot: bool) -> std::ffi::OsString {
     out
 }
 
-/// Files, folders, bytes and bytes on disk under `dir`, stopping with [`FolderTotals::partial`] set at `WALK_LIMIT` entries. Slow on a big tree with a cold cache; run it off the event loop.
+/// What is under `dir`, up to `WALK_LIMIT` entries ([`FolderTotals::partial`]). Slow on a big tree:
+/// run it off the event loop.
 pub fn folder_totals(dir: &Path) -> FolderTotals {
     folder_totals_unless(dir, &AtomicBool::new(false)).unwrap_or_default()
 }
@@ -1166,8 +1160,7 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
     })
 }
 
-/// The totals of the folders among `paths` together, a floor where one of them may not be opened;
-/// None as soon as `stop` is set.
+/// The folders among `paths` together, a floor where one may not be opened; None once stopped.
 pub fn set_totals_unless(paths: &[PathBuf], stop: &AtomicBool) -> Option<FolderTotals> {
     let mut dirs = paths.iter().filter(|p| is_real_dir(p));
     dirs.try_fold(FolderTotals::default(), |sum, dir| {
@@ -1183,15 +1176,13 @@ pub fn set_totals_unless(paths: &[PathBuf], stop: &AtomicBool) -> Option<FolderT
     })
 }
 
-/// The MIME type's description from shared-mime-info (the untranslated `<comment>`), from the
-/// first database folder ([`crate::apps::mime_dirs_home_last`]) that has it: a listing asks for
-/// each type it shows. A zip is a compressed folder.
+/// shared-mime-info's untranslated `<comment>`, from the first database folder
+/// ([`crate::apps::mime_dirs_home_last`]) that has it. A zip is a compressed folder.
 pub(crate) fn mime_description(mime: &str) -> std::io::Result<Option<String>> {
     mime_description_in(mime, &crate::apps::mime_dirs_home_last())
 }
 
-/// [`mime_description`] from the database folders `dirs`; a folder on a mount that failed the
-/// read is the error when no folder has the description.
+/// [`mime_description`] in `dirs`; a broken mount is the error when no folder has it.
 pub(crate) fn mime_description_in(mime: &str, dirs: &[PathBuf]) -> std::io::Result<Option<String>> {
     if mime == "application/zip" {
         return Ok(Some(tr!("compressed-folder")));
@@ -1234,13 +1225,12 @@ pub fn generic_type_name(path: &Path) -> String {
     }
 }
 
-/// The program registered as the default for `mime` in the mime-apps lists, in the spec's order (user config, applications dir; `<desktop>-mimeapps.list` before `mimeapps.list`). A type without its own program takes its nearest parent's default ([`default_in_lists`]).
+/// The default for `mime` in the mime-apps lists, else its nearest parent's ([`default_in_lists`]).
 pub fn default_app_entry<'a>(mime: &str, apps: &'a [AppEntry]) -> Option<&'a AppEntry> {
     default_app(mime, apps).map(|i| &apps[i])
 }
 
-/// The program that opens the file at `path` of type `mime` ([`Defaults::opener`]). Reads the lists
-/// and the file.
+/// [`Defaults::opener`]. Reads the lists and the file.
 pub fn opener<'a>(path: &Path, mime: Option<&str>, apps: &'a [AppEntry]) -> Option<&'a AppEntry> {
     Defaults::read().opener(path, mime, apps)
 }
@@ -1269,8 +1259,7 @@ pub fn open_document(
     Ok(Opening::of(app, argv))
 }
 
-/// A command that opens a path, and the desktop entry id it runs as (its app scope): the default
-/// program's, None for Explorer.
+/// A command that opens a path, and the desktop entry id of its app scope, None for Explorer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opening {
     pub argv: Vec<std::ffi::OsString>,
@@ -1312,9 +1301,8 @@ pub fn open_in(
         .transpose()
 }
 
-/// What a file's Open runs, given `found`, what [`open_in`] picked for `path`: that program,
-/// else Explorer on the file's folder with the file selected, for a type no program opens or a
-/// program whose `Exec=` is refused.
+/// What a file's Open runs: the program `found`, else Explorer with the file selected, for a type
+/// with no program or a refused `Exec=`.
 pub fn open_command(path: &Path, found: Result<Option<Opening>, apps::ExecRefused>) -> Opening {
     match found {
         Ok(Some(open)) => open,
@@ -1339,9 +1327,8 @@ pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
     Defaults::read().default_app(mime, apps)
 }
 
-/// What a type's default program is looked up in: the mime-apps lists, and at lookup the type
-/// tree ([`MimeTree::shared`]). A host reads the lists off its loop, as the user's lie under home,
-/// and looks up on it; the read starts the tree's own, so a lookup does not wait on it.
+/// The mime-apps lists, and at lookup the type tree ([`MimeTree::shared`]). A host reads the lists
+/// off its loop, as the user's lie under home; the read starts the tree's own too.
 #[derive(Clone, Debug, Default)]
 pub struct Defaults {
     lists: Vec<MimeList>,
@@ -1364,8 +1351,7 @@ impl Defaults {
         Defaults { lists, own }
     }
 
-    /// Defaults over `lists`, each a text and its file; those in the folder `config` are the
-    /// user's own.
+    /// Each of `lists` is a text and its file; those in the folder `config` are the user's own.
     fn of(lists: Vec<(String, PathBuf)>, config: Option<&Path>) -> Defaults {
         let own = |(_, p): &&(String, PathBuf)| p.parent() == config;
         let parse = |(text, p): &(String, PathBuf)| MimeList {
@@ -1378,24 +1364,21 @@ impl Defaults {
         }
     }
 
-    /// [`Defaults::read`], or None when a list lies on a broken mount, for a host to keep its last
-    /// read in place of one missing the user's choices.
+    /// None when a list lies on a broken mount, for a host to keep its last read.
     pub fn try_read() -> Option<Defaults> {
         MimeTree::shared();
         let lists = lists_unless_broken(&mimeapps_paths(), |p| std::fs::read_to_string(p))?;
         Some(Defaults::of(lists, reprisexdg::config_home().as_deref()))
     }
 
-    /// [`default_app`] in these lists and tree.
     pub fn default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
         default_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
-    /// The program that opens the file at `path` of type `mime`: for one of no type the one kept for
-    /// its ending ([`apps::ending_type`]); for a script that opens as text
-    /// ([`crate::program::is_script_to_read`]) the one for its type ([`script_app`]), else the text
-    /// editor the user's own lists name, else Notepad; for any other file
-    /// [`Defaults::default_app`]. Reads the file's first bytes.
+    /// The program that opens `path`: for no type the one kept for its ending
+    /// ([`apps::ending_type`]); for a script that opens as text
+    /// ([`crate::program::is_script_to_read`]) its type's ([`script_app`]), else the user's text
+    /// editor, else Notepad; else [`Defaults::default_app`]. Reads the file.
     pub fn opener<'a>(
         &self,
         path: &Path,
@@ -1430,7 +1413,6 @@ impl Defaults {
         own_default_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
-    /// [`chosen_default`] in these lists and tree.
     pub fn chosen_default(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
         chosen_in_lists(&self.lists, &self.tree(), mime, apps)
     }
@@ -1439,20 +1421,17 @@ impl Defaults {
         MimeTree::shared()
     }
 
-    /// [`default_type_in_lists`] in these lists and tree.
     pub fn default_type(&self, mime: &str, apps: &[AppEntry]) -> String {
         default_type_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
-    /// [`removed_in_lists`] in these lists and tree.
     pub fn removed(&self, mime: &str, id: &apps::DesktopId) -> bool {
         removed_in_lists(&self.lists, &self.tree(), mime, id)
     }
 }
 
-/// Whether `lists` take `id` off `mime` (or an alias of it) under `[Removed Associations]`, no
-/// list at or above naming it back ([`default_in_lists`]'s rule). A twin standing in for a default
-/// asks this of [`default_type_in_lists`].
+/// Whether `lists` take `id` off `mime`, by [`default_in_lists`]'s rule. A twin standing in for a
+/// default asks this of [`default_type_in_lists`].
 pub fn removed_in_lists(
     lists: &[MimeList],
     tree: &MimeTree,
@@ -1462,8 +1441,7 @@ pub fn removed_in_lists(
     removed_in(&refs(lists), &tree.names(mime), id.as_str())
 }
 
-/// Every mime-apps list a default is looked up in, in the spec's order, then each applications
-/// folder's `mimeinfo.cache`, whether it exists or not.
+/// In the spec's order, then each applications folder's `mimeinfo.cache`, there or not.
 pub fn mimeapps_paths() -> Vec<PathBuf> {
     let names: Vec<String> = std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
@@ -1485,9 +1463,8 @@ pub fn mimeapps_paths() -> Vec<PathBuf> {
         .collect()
 }
 
-/// The text of each of `paths` that `read` reads, with its path, or None when one fails as a broken network mount
-/// does (`ENOTCONN`, `EIO`, `ESTALE`, `ETIMEDOUT`, and CIFS's `EHOSTDOWN` and `ECONNABORTED`). Any
-/// other error counts as no list there.
+/// Each of `paths` that `read` reads, with its text; None when one fails as a broken network mount
+/// does. Any other error counts as no list there.
 fn lists_unless_broken(
     paths: &[PathBuf],
     read: impl Fn(&Path) -> std::io::Result<String>,
@@ -1555,14 +1532,17 @@ impl MimeList {
         }
     }
 
-    /// The ids `group`'s line for `mime` names, in its order.
     pub fn ids(&self, group: &str, mime: &str) -> &[String] {
         let key = (group.to_string(), mime.to_ascii_lowercase());
         self.ids.get(&key).map_or(&[], Vec::as_slice)
     }
 }
 
-/// [`default_app`] over `lists` (in precedence order) for a file of type `mime`. Walks the type's [`MimeTree::lineage`]: per type, first the `[Default Applications]` ids, then `[Added Associations]`, then the programs in `mimeinfo.cache`'s `[MIME Cache]` order, NoDisplay ones too, as GIO picks, then the first by name of those whose `MimeType=` names it. Every step skips a program a list's `[Removed Associations]` takes off the type, unless that list or one above it names it as added or default. Only a type with none goes on to its parent.
+/// [`default_app`] over `lists`, in precedence order. Walks the type's [`MimeTree::lineage`]; per
+/// type: the `[Default Applications]` ids, then `[Added Associations]`, then `mimeinfo.cache`'s,
+/// NoDisplay ones too, as GIO picks, then the first by name that declares it. Every step skips a
+/// program that a list's `[Removed Associations]` takes off the type, unless that list or one above
+/// names it.
 pub fn default_in_lists(
     lists: &[MimeList],
     tree: &MimeTree,
@@ -1572,8 +1552,7 @@ pub fn default_in_lists(
     default_step(lists, tree, mime, apps).map(|(i, _)| i)
 }
 
-/// The type of `mime`'s lineage that [`default_in_lists`] finds the default on, `mime` itself when
-/// none has one: a twin standing in for the default is one the lists keep for that type.
+/// The type of `mime`'s lineage that [`default_in_lists`] finds the default on, else `mime`.
 pub fn default_type_in_lists(
     lists: &[MimeList],
     tree: &MimeTree,
@@ -1613,10 +1592,9 @@ fn is_notepad(app: &AppEntry) -> bool {
     app.id.stem() == "reprise-notepad"
 }
 
-/// The program for a script of type `mime` that opens as text, for `mime` and then each script type
-/// above it: the default a list names, else the first program with a window that declares it. One
-/// that runs in a terminal opens a script only as a default. None for plain text, whose program is
-/// the text editor.
+/// The program for a script of type `mime` that opens as text, for it and then each script type
+/// above: the default a list names, else the first program with a window that declares it. None for
+/// plain text, whose program is the text editor.
 fn script_app(
     lists: &[&MimeList],
     tree: &MimeTree,
@@ -1635,9 +1613,8 @@ fn script_app(
         })
 }
 
-/// The program the lists name for one of `names` (a type and its aliases), else the first one a
-/// `mimeinfo.cache` lists, else the first by name of the offered programs declaring one, of those
-/// that `takes` lets through.
+/// What a list names for one of `names` (a type and its aliases), else the first in a
+/// `mimeinfo.cache`, else the first by name that declares one, of those `takes` lets through.
 fn default_of_names(
     lists: &[&MimeList],
     names: &[String],
@@ -1673,10 +1650,8 @@ fn default_of_names(
         .or_else(declared)
 }
 
-/// Whether a list takes `id` off one of `names` under `[Removed Associations]` with no list at or
-/// above it naming it back under `[Added Associations]` or `[Default Applications]`. A removal
-/// reaches every program, whichever data dir holds its desktop file: a simpler reach than the
-/// spec's per-directory one.
+/// Whether a list takes `id` off one of `names` with none at or above it naming it back. A removal
+/// reaches every program, whichever data dir holds it: simpler than the spec's per-directory one.
 fn removed_in(lists: &[&MimeList], names: &[String], id: &str) -> bool {
     let names_it = |l: &MimeList, group| {
         names
@@ -1691,8 +1666,7 @@ fn removed_in(lists: &[&MimeList], names: &[String], id: &str) -> bool {
     })
 }
 
-/// The first installed program a list's `group` names for one of `names`, in list order, that
-/// `takes` lets through and [`removed_in`] does not take off.
+/// The first installed program `group` names that `takes` lets through and is not removed.
 fn listed_in(
     lists: &[&MimeList],
     group: &str,
@@ -1716,8 +1690,7 @@ pub fn own_default_in_lists(
     default_of_names(&refs(lists), &tree.names(mime), apps, |_| true)
 }
 
-/// The program a mimeapps.list `[Default Applications]` line names for `mime` or an alias: a
-/// default the user chose, where [`default_app`] also takes any program declaring the type.
+/// The default the user chose, where [`default_app`] also takes any program declaring the type.
 pub fn chosen_default(mime: &str, apps: &[AppEntry]) -> Option<usize> {
     // None can be named, and the lists lie under home.
     if apps.is_empty() {
@@ -1749,10 +1722,8 @@ pub fn prints(mime: Option<&str>, has_lp: bool) -> bool {
     }) && has_lp
 }
 
-/// The program Edit opens a file in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Editor {
-    /// Paint, through [`crate::program::paint_argv`].
     Paint,
     /// The default program for plain text.
     Text,
@@ -1761,8 +1732,7 @@ pub enum Editor {
 /// The photo types Paint opens but saves only under a new name.
 const PHOTO_EXTS: [&str; 4] = ["heic", "heif", "tif", "tiff"];
 
-/// Edit's program for the file at `path` of type `mime`: Paint for a picture of a type it saves
-/// ([`StillKind::of_name`]) or a photo, the text editor for text; None when the file gets no Edit.
+/// Paint for a picture it saves ([`StillKind::of_name`]) or a photo, the text editor for text.
 pub fn editor(path: &Path, mime: Option<&str>) -> Option<Editor> {
     let photo = (path.extension().and_then(|e| e.to_str()))
         .is_some_and(|e| PHOTO_EXTS.iter().any(|p| p.eq_ignore_ascii_case(e)));
@@ -1785,7 +1755,6 @@ pub fn set_default_app(mime: &str, id: &crate::apps::DesktopId) -> std::io::Resu
     edit_defaults(&[(mime.to_string(), Some(id.to_string()))])
 }
 
-/// Make `edits` in the user's `mimeapps.list` ([`edit_defaults_in`]).
 pub fn edit_defaults(edits: &[(String, Option<String>)]) -> std::io::Result<()> {
     edit_defaults_in(&user_mimeapps()?, edits)
 }
@@ -1799,7 +1768,7 @@ fn edit_defaults_in(path: &Path, edits: &[(String, Option<String>)]) -> std::io:
     .map(|_| ())
 }
 
-/// `text` with `edits` made in turn: `(mime, Some(id))` sets the default ([`with_default`]), `(mime, None)` drops the user's default ([`without_default`]).
+/// `Some(id)` sets the type's default ([`with_default`]), None drops it ([`without_default`]).
 pub fn with_edits(text: &str, edits: &[(String, Option<String>)]) -> String {
     edits
         .iter()
@@ -1830,7 +1799,7 @@ pub fn without_default(text: &str, mime: &str) -> String {
     s
 }
 
-/// `text` with `mime=id` set under `[Default Applications]`: replaced where it exists, else added, the section created when missing.
+/// Sets `mime=id` under `[Default Applications]`, which is made when missing.
 pub fn with_default(text: &str, mime: &str, id: &str) -> String {
     let line = format!("{mime}={id}");
     let mut out: Vec<String> = Vec::new();
@@ -1875,7 +1844,7 @@ pub fn default_in_list(text: &str, mime: &str) -> Option<String> {
     list.ids("Default Applications", mime).first().cloned()
 }
 
-/// The size text: "0 bytes" under a kilobyte, else three significant digits of KB / MB / GB, rounded up, then the byte count: "1.24 KB (1,260 bytes)".
+/// Three significant digits, rounded up, then the count: "1.24 KB (1,260 bytes)".
 pub fn format_size(bytes: u64) -> String {
     if bytes < 1024 {
         return short_size(bytes);
@@ -1911,7 +1880,6 @@ pub fn format_contains(files: u64, folders: u64, partial: bool) -> String {
     )
 }
 
-/// A formatted `size` worded as a floor when its walk stopped short ([`FolderTotals::partial`]).
 pub fn at_least_size(size: String, partial: bool) -> String {
     if partial {
         tr!("props-size-at-least", size = size)
@@ -1930,7 +1898,7 @@ pub fn format_pane_time(secs: i64, is_12h: bool) -> String {
     long_date(secs, is_12h, false)
 }
 
-/// A local date's day number from 1970-01-01, so subtracting two gives the days between across month and year boundaries.
+/// Days from 1970-01-01, so subtracting two gives the days between.
 fn civil_day(t: &libc::tm) -> i64 {
     let (y, m, d) = (
         t.tm_year as i64 + 1900,
@@ -1952,14 +1920,13 @@ fn long_date(secs: i64, is_12h: bool, seconds: bool) -> String {
     long_date_in(secs, now_secs(), is_12h, seconds, locale)
 }
 
-/// The long date ([`crate::locale::long_date`]) with "Today" or "Yesterday" for the weekday where
-/// they apply at `now` and the UI words them in the language of `locale`, the LC_TIME locale,
-/// then the clock. `seconds` adds `:%S`.
+/// [`crate::locale::long_date`] and the clock, with "Today" or "Yesterday" for the weekday where
+/// the UI words them in the language of `locale` (LC_TIME). `seconds` adds `:%S`.
 fn long_date_in(secs: i64, now: i64, is_12h: bool, seconds: bool, locale: &str) -> String {
     let then = crate::locale::localtime(secs);
     let today = crate::locale::localtime(now);
     let words = |id| crate::i18n::STRINGS.words_in(id, locale);
-    // Days apart on the civil calendar rather than by seconds, so a DST shift cannot move a date across midnight.
+    // Calendar days, not seconds, so a DST shift cannot move a date across midnight.
     let named_day = match civil_day(&today) - civil_day(&then) {
         0 if words("date-today") => Some(tr!("date-today")),
         1 if words("date-yesterday") => Some(tr!("date-yesterday")),

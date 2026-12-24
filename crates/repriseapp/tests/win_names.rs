@@ -1,5 +1,4 @@
-//! Every `WinId::named` literal in the workspace hashes to its own id, so no program routes one
-//! window's events to another.
+//! No two `WinId::named` literals in the workspace hash to one id.
 
 use repriseapp::WinId;
 use std::collections::BTreeMap;

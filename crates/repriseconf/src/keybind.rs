@@ -1,7 +1,6 @@
 //! `[[keybinds]]` as the settings sheet, portal and compositor agree on: the defaults a file's list
-//! layers over, chord comparison, and the `keys` check (a key xkb does not know fails the whole
-//! config in the compositor, so the sheet refuses it first). A chord ends in a key or a mouse
-//! trigger ([`Mouse`]); a mouse chord needs a modifier and never ends in the left or right button.
+//! layers over, chord comparison, and the `keys` check. A chord ends in a key or a mouse trigger
+//! ([`Mouse`]); a mouse chord needs a modifier and never ends in the left or right button.
 
 pub use reprisekit::controls::hotkey::Refused;
 pub use reprisekit::keycap::{Mouse, key_known, key_name, key_text, keysym};
@@ -290,9 +289,8 @@ const CARET_KEYS: &[&str] = &[
     "KP_Page_Down",
 ];
 
-/// Whether `keys` types or edits text in a focused field: no Ctrl, Alt or
-/// Super, and a key that types a character (Return, Tab, BackSpace, Delete
-/// and Escape included) or moves the caret.
+/// Whether `keys` types or edits text in a focused field: no Ctrl, Alt or Super, and a key that
+/// types a character (Return, Tab, BackSpace, Delete, Escape too) or moves the caret.
 pub fn types_text(keys: &str) -> bool {
     let Some((mods, key)) = split(keys) else {
         return false;
@@ -333,7 +331,6 @@ pub const TASKBAR_ITEMS: [&str; 10] = [
     "taskbar-item-10",
 ];
 
-/// `desktop-N`: switch to desktop N.
 pub const DESKTOP_ITEMS: [&str; 9] = [
     "desktop-1",
     "desktop-2",
@@ -346,7 +343,6 @@ pub const DESKTOP_ITEMS: [&str; 9] = [
     "desktop-9",
 ];
 
-/// `desktop-carry-N`: switch to desktop N, taking the focused window along.
 pub const DESKTOP_CARRY_ITEMS: [&str; 9] = [
     "desktop-carry-1",
     "desktop-carry-2",

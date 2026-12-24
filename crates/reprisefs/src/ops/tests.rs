@@ -152,8 +152,6 @@ fn a_link_landing_refuses_a_taken_name_and_moves_onto_a_free_one() {
     assert!(!tmp.exists(), "the temp name is gone");
 }
 
-/// A dot followed by a space does not start an extension, on disk as
-/// in a listing: "Mr. Smith" numbers as a whole.
 #[test]
 fn unique_path_numbers_a_name_whose_last_dot_is_not_an_extension() {
     let t = tempfile::tempdir().unwrap();
@@ -269,8 +267,6 @@ fn zip_members_keep_a_name_that_is_not_utf8() {
     assert_eq!(names, [OsStr::from_bytes(b"a\xff.txt")]);
 }
 
-/// A moved item leaves its old folder's `.hidden`, and the new
-/// folder's list gains nothing; a copy leaves the list alone.
 #[test]
 fn a_move_takes_a_listed_name_off_the_old_list_only() {
     let t = tempfile::tempdir().unwrap();
@@ -315,8 +311,6 @@ fn put_in_moves_copies_and_names_a_copy_in_the_same_folder() {
     assert!(b.join("Copy of x.txt").exists());
 }
 
-/// A name that is not UTF-8 keeps its bytes through a move and a
-/// copy, and `put_in` returns them, so an undo finds the file.
 #[test]
 fn put_in_keeps_a_non_utf8_name() {
     use std::os::unix::ffi::OsStrExt;
@@ -353,7 +347,6 @@ fn put_in_keeps_a_non_utf8_name() {
     assert_eq!(copied.unwrap(), name);
     assert!(c.join(name).is_file());
 
-    // Taken in the destination: replaced when told to, bytes kept.
     fs::write(b.join(name), "again").unwrap();
     let again = put_in_with(
         &b.join(name),
@@ -390,8 +383,6 @@ fn put_in_shortcut_writes_the_callers_text() {
     );
 }
 
-/// Pasting a folder into itself, into a folder under it, or through
-/// a path with `..` in it: all refused, and nothing is written.
 #[test]
 fn put_in_refuses_a_destination_inside_the_source() {
     let t = tempfile::tempdir().unwrap();
@@ -427,7 +418,6 @@ fn put_in_refuses_a_destination_inside_the_source() {
         "Reports"
     );
     assert!(away.join("Reports").join("x.txt").exists());
-    // And a shortcut inside the folder itself is still allowed.
     assert!(
         put_in(&src, "Reports", false, &src, DropOp::Shortcut, &[], &|n| {
             Some(format!("[Desktop Entry]\nName={n}\n"))
@@ -436,8 +426,6 @@ fn put_in_refuses_a_destination_inside_the_source() {
     );
 }
 
-/// A link is the link, so it may go into the folder it points at; moving a folder into itself
-/// through a link is refused.
 #[test]
 fn a_link_to_a_folder_goes_into_its_target_but_the_folder_does_not() {
     let t = tempfile::tempdir().unwrap();
@@ -467,8 +455,6 @@ fn a_link_to_a_folder_goes_into_its_target_but_the_folder_does_not() {
     assert!(fs::symlink_metadata(&link).is_err());
 }
 
-/// A move into the folder that already holds the file is refused and
-/// makes no copy.
 #[test]
 fn put_in_refuses_a_move_into_the_same_folder() {
     let t = tempfile::tempdir().unwrap();
@@ -488,9 +474,6 @@ fn put_in_refuses_a_move_into_the_same_folder() {
     assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
 }
 
-/// A move or a copy onto a name the destination folder already holds
-/// lands numbered unless told to replace, and the file already there
-/// is left alone.
 #[test]
 fn put_in_numbers_past_an_existing_name() {
     let t = tempfile::tempdir().unwrap();
@@ -510,8 +493,6 @@ fn put_in_numbers_past_an_existing_name() {
     assert!(!a.join("x.txt").exists(), "the move took its source");
 }
 
-/// Told to replace, a copy overwrites the file of the same name and a
-/// move takes its place, leaving no temporary file behind.
 #[test]
 fn put_in_with_replace_overwrites_a_file_by_copy_and_by_move() {
     let t = tempfile::tempdir().unwrap();
@@ -545,9 +526,6 @@ fn put_in_with_replace_overwrites_a_file_by_copy_and_by_move() {
     assert_eq!(fs::read_dir(&b).unwrap().count(), 1, "no .part file left");
 }
 
-/// Told to replace, a folder merges into the folder of the same name:
-/// its files replace theirs, the others on both sides stay, and a
-/// moved folder is gone afterwards.
 #[test]
 fn put_in_with_replace_merges_a_folder() {
     let t = tempfile::tempdir().unwrap();
@@ -589,8 +567,6 @@ fn put_in_with_replace_merges_a_folder() {
     assert!(!src.exists(), "a moved folder is removed once merged");
 }
 
-/// A file inside a merge answered Keep both lands beside the file there, numbered past its name
-/// and past a numbered name already taken, and the file there keeps its contents.
 #[test]
 fn a_merge_puts_a_file_answered_keep_both_beside_the_one_there() {
     for op in [DropOp::Copy, DropOp::Move] {
@@ -626,10 +602,7 @@ fn a_merge_puts_a_file_answered_keep_both_beside_the_one_there() {
     }
 }
 
-/// A merge puts a file over one inside only when the prompt's Yes covered it and it is still
-/// what the prompt saw: a file answered No, one changed since and one that came after the prompt
-/// keep their contents, and a move leaves the incoming one in its folder, which it reports as
-/// staying. All but the one answered No are named with the reason.
+/// A file that changed or came after the prompt counts as not answered.
 #[test]
 fn a_merge_replaces_only_the_files_answered_yes() {
     let t = tempfile::tempdir().unwrap();
@@ -708,8 +681,6 @@ fn a_merge_replaces_only_the_files_answered_yes() {
     }
 }
 
-/// A file onto a folder, or a folder onto a file, never replaces it,
-/// even when told to: it lands numbered and the other stays.
 #[test]
 fn put_in_with_replace_numbers_a_file_onto_a_folder() {
     let t = tempfile::tempdir().unwrap();
@@ -737,8 +708,6 @@ fn put_in_with_replace_numbers_a_file_onto_a_folder() {
     assert!(b.join("Reports (2)").is_dir() && !a.join("Reports").exists());
 }
 
-/// A folder kept beside one of its name is numbered after its whole name, dots and all; a file
-/// before its extension.
 #[test]
 fn a_folder_kept_beside_another_numbers_its_whole_name() {
     let t = tempfile::tempdir().unwrap();
@@ -754,8 +723,6 @@ fn a_folder_kept_beside_another_numbers_its_whole_name() {
     assert_eq!(put("x.txt", DropOp::Copy).unwrap(), "x (2).txt");
 }
 
-/// A merge that would put a file onto a folder, or a link onto a
-/// folder, anywhere in the tree is refused before anything changes.
 #[test]
 fn a_merge_with_a_kind_mismatch_inside_changes_nothing() {
     let t = tempfile::tempdir().unwrap();
@@ -804,8 +771,6 @@ fn a_merge_with_a_kind_mismatch_inside_changes_nothing() {
     );
 }
 
-/// A merge deeper than the copy's depth limit is refused before it
-/// changes anything.
 #[test]
 fn a_merge_past_the_depth_limit_is_refused() {
     let t = tempfile::tempdir().unwrap();
@@ -830,9 +795,7 @@ fn a_merge_past_the_depth_limit_is_refused() {
     assert!(!dest.join("R/top.txt").exists());
 }
 
-/// A link inside a merged folder that points at the file it would
-/// replace is refused before anything changes: replacing would leave
-/// a link to itself and lose the file.
+/// Replacing would leave a link to itself and lose the file.
 #[test]
 fn a_merge_never_replaces_a_file_with_a_link_to_it() {
     let t = tempfile::tempdir().unwrap();
@@ -853,8 +816,6 @@ fn a_merge_never_replaces_a_file_with_a_link_to_it() {
     }
 }
 
-/// A Yes replaces only what the prompt saw: a file put at the name
-/// since (by another batch) stays, and the put lands numbered.
 #[test]
 fn a_stale_answer_numbers_instead_of_replacing() {
     let t = tempfile::tempdir().unwrap();
@@ -890,8 +851,6 @@ fn a_stale_answer_numbers_instead_of_replacing() {
     );
 }
 
-/// A folder under the source that cannot be read refuses the merge
-/// before anything changes, rather than stopping it halfway.
 #[test]
 fn a_merge_with_an_unreadable_folder_changes_nothing() {
     use std::os::unix::fs::PermissionsExt;
@@ -923,8 +882,6 @@ fn a_merge_with_an_unreadable_folder_changes_nothing() {
     assert!(!dest.join("R/a.txt").exists(), "nothing was merged");
 }
 
-/// A dangling link where the temporary file or a numbered name would
-/// go is passed over, not retried until the put fails.
 #[test]
 fn dangling_links_at_the_next_names_are_passed_over() {
     let t = tempfile::tempdir().unwrap();
@@ -953,10 +910,6 @@ fn dangling_links_at_the_next_names_are_passed_over() {
     assert_eq!(name, "x (3).txt");
 }
 
-/// A merge moving to another drive copies, and a copy cannot carry a
-/// FIFO: the preflight refuses it, even deep in a folder the other
-/// side does not have, before anything moves. On the same drive the
-/// move renames it like anything else.
 #[test]
 fn a_move_to_another_drive_refuses_a_fifo_up_front() {
     let t = tempfile::tempdir().unwrap();
@@ -970,9 +923,6 @@ fn a_move_to_another_drive_refuses_a_fifo_up_front() {
     assert!(preflight_merge(&src, Some(&dest), true, false, &AtomicBool::new(false), 0).is_ok());
 }
 
-/// A file that took the name after the last check (another job's) is
-/// swapped back out and kept: the put lands numbered beside it, for a
-/// copy and for a move, and no temporary file is left.
 #[test]
 fn a_changed_target_is_swapped_back_and_numbered() {
     let t = tempfile::tempdir().unwrap();
@@ -1011,9 +961,6 @@ fn a_changed_target_is_swapped_back_and_numbered() {
     assert_eq!(names.len(), 3, "no temporary file left: {names:?}");
 }
 
-/// A swap that finds another job's file and cannot swap it back
-/// keeps both: the new file holds the name, the other is moved aside,
-/// and no temporary file is left.
 #[test]
 fn a_failed_swap_back_keeps_both_files() {
     let t = tempfile::tempdir().unwrap();
@@ -1202,9 +1149,8 @@ fn a_replace_by_move_whose_rename_crosses_mounts_refuses_a_stuck_original_before
     assert_eq!(names_in(&b), ["x.txt"], "no part stays");
 }
 
-/// Copies or moves `a/x.txt` ("new") over `b/x.txt` ("old") on a file system without
-/// `RENAME_EXCHANGE`, and with hard links when `link`. The plain rename is held until `meanwhile`
-/// ran, and the job stopped then when `stop_it`.
+/// Copies or moves `a/x.txt` ("new") over `b/x.txt` ("old") without `RENAME_EXCHANGE`, hard links
+/// only when `link`. The plain rename waits for `meanwhile`; `stop_it` stops the job then.
 fn plain_replace(
     t: &Path,
     moving: bool,
@@ -1616,8 +1562,7 @@ fn a_moved_plain_replace_whose_source_name_another_file_took_before_the_link_bac
     assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
 }
 
-/// What another client does to the put back's names under a test folder (`b/x.txt` landed from
-/// `a/x.txt`) while [`other_client`] holds it at a step.
+/// What another client does while [`other_client`] holds the put back at a step.
 #[derive(Clone, Copy, Debug)]
 enum Other {
     /// Removes `b/x.txt`.
@@ -1798,7 +1743,6 @@ fn a_plain_replace_whose_landing_another_client_replaced_before_the_put_back_sto
     }
 }
 
-/// Which put a row of [`every_way_through_a_put_back_is_told_and_leaves_each_file_a_name`] drives.
 #[derive(Clone, Copy, Debug)]
 enum Put {
     Copy,
@@ -1808,11 +1752,8 @@ enum Put {
     Far,
 }
 
-/// How the drive answers in a row of
-/// [`every_way_through_a_put_back_is_told_and_leaves_each_file_a_name`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Seam {
-    /// The rename of the replaced file back to its name fails.
     RenameBackFails,
     /// The look at `dest` once it is no longer the file placed fails with `EIO`.
     LookFails,
@@ -1824,9 +1765,8 @@ enum Seam {
     Reborn,
 }
 
-/// Each way through a put back, by its report and every name left. The replaced file always has one;
-/// any other file goes only when another client removed or saved over the one name that held it. A file left under a part name, which the next copy
-/// sweeps, is a name no row lists.
+/// The replaced file always has a name; any other goes only when another client removed or saved
+/// over its one name. A part name, which the next copy sweeps, is in no row.
 #[test]
 fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
     use Other::*;
@@ -2064,8 +2004,6 @@ fn without_hard_links_a_plain_replace_that_returned_after_the_give_up_stays_done
     assert_eq!(fs::read_to_string(t.path().join("b/x.txt")).unwrap(), "new");
 }
 
-/// The file asked about is swapped out and removed, the new one in its
-/// place.
 #[test]
 fn the_target_asked_about_is_swapped_out() {
     use std::os::unix::fs::MetadataExt;
@@ -2091,8 +2029,6 @@ fn the_target_asked_about_is_swapped_out() {
     assert_eq!(fs::read_dir(&b).unwrap().count(), 1);
 }
 
-/// A move to another drive whose original sits in a read-only folder
-/// is refused before the copy: the original could not be removed.
 #[test]
 fn a_stuck_original_refuses_the_move_to_another_drive() {
     use std::os::unix::fs::PermissionsExt;
@@ -2119,8 +2055,7 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
     assert!(refuse_stuck_original(&src.join("R")).is_ok());
 }
 
-/// The read-only check stirs its job once per folder, so a slow drive does not read as stuck,
-/// and a cancel ends it before it lists another folder.
+/// Steps keep a slow drive from reading as stuck.
 #[test]
 fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
     use std::os::unix::fs::PermissionsExt;
@@ -2143,8 +2078,7 @@ fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
     );
 }
 
-/// A move to another drive of a folder holding a read-only one is refused before anything is
-/// copied, naming that folder; one it cannot even read is left to the copy, which asks about it.
+/// One it cannot even read is left to the copy, which asks about it.
 #[test]
 fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -2194,8 +2128,7 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
     }
 }
 
-/// The check runs wherever a move's rename fails with `EXDEV`, also between two mounts of one file
-/// system (a bind mount), and for each entry of a merge.
+/// `EXDEV` also comes between two mounts of one file system (a bind mount).
 #[test]
 fn a_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_before_the_copy() {
     use std::os::unix::fs::PermissionsExt;
@@ -2387,7 +2320,6 @@ fn the_into_itself_check_passes_a_sibling_and_the_folder_above() {
     );
 }
 
-/// A numbered copy passes over a name a dangling link holds.
 #[test]
 fn a_numbered_copy_passes_over_a_dangling_link() {
     let t = tempfile::tempdir().unwrap();
@@ -2402,7 +2334,6 @@ fn a_numbered_copy_passes_over_a_dangling_link() {
     assert_eq!(name, "x (3).txt");
 }
 
-/// A copied merge skips a FIFO as a plain folder copy does.
 #[test]
 fn a_copied_merge_skips_a_fifo() {
     let t = tempfile::tempdir().unwrap();
@@ -2453,8 +2384,6 @@ fn a_copied_link_replaces_as_a_link_and_leaves_its_target_alone() {
     assert_eq!(fs::read_to_string(target).unwrap(), "target");
 }
 
-/// Replacing a file with another link to the same file is refused,
-/// and the source stays where it is.
 #[test]
 fn replacing_a_hard_link_to_itself_is_refused() {
     let t = tempfile::tempdir().unwrap();
@@ -2483,8 +2412,6 @@ fn replacing_a_hard_link_to_itself_is_refused() {
     assert!(a.join("x.txt").exists() && b.join("x.txt").exists());
 }
 
-/// The temporary file beside the one being replaced has a short name
-/// of its own, so a name near the file system's limit still works.
 #[test]
 fn a_long_name_is_replaced_without_running_past_the_limit() {
     let t = tempfile::tempdir().unwrap();
@@ -2510,8 +2437,6 @@ fn a_long_name_is_replaced_without_running_past_the_limit() {
     assert_eq!(fs::read_dir(&b).unwrap().count(), 1);
 }
 
-/// A copy into the folder it is in, reached through a link or `..`,
-/// is still a copy beside itself: "Copy of x".
 #[test]
 fn a_copy_into_its_own_folder_through_a_link_is_a_copy_of() {
     let t = tempfile::tempdir().unwrap();
@@ -2535,8 +2460,6 @@ fn a_copy_into_its_own_folder_through_a_link_is_a_copy_of() {
     assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "x");
 }
 
-/// A copy never lands on a file that appeared after the name was
-/// picked: the open itself refuses.
 #[test]
 fn copy_new_refuses_an_existing_destination() {
     let t = tempfile::tempdir().unwrap();
@@ -2552,7 +2475,6 @@ fn copy_new_refuses_an_existing_destination() {
     assert_eq!(fs::read_to_string(&to).unwrap(), "new");
 }
 
-/// A read that fails part way leaves no partial destination.
 /// `/proc/self/mem` is a regular file whose read at offset 0 is `EIO`.
 #[test]
 fn copy_new_removes_the_destination_when_the_read_fails() {
@@ -2562,8 +2484,6 @@ fn copy_new_removes_the_destination_when_the_read_fails() {
     assert!(!to.exists(), "partial copy left behind");
 }
 
-/// A FIFO handed over directly is refused at once instead of blocking
-/// the open, and nothing lands in the destination folder.
 #[test]
 fn put_in_refuses_a_fifo_as_the_source() {
     let t = tempfile::tempdir().unwrap();
@@ -2579,8 +2499,6 @@ fn put_in_refuses_a_fifo_as_the_source() {
     assert!(fs::read_dir(&dest).unwrap().next().is_none());
 }
 
-/// A symlink is copied as a symlink, so a link pointing back up the
-/// tree is one entry rather than a walk that never ends.
 #[test]
 fn copy_dir_all_copies_a_link_as_a_link_instead_of_following_it() {
     let t = tempfile::tempdir().unwrap();
@@ -2604,8 +2522,6 @@ fn copy_dir_all_copies_a_link_as_a_link_instead_of_following_it() {
     assert_eq!(fs::read_to_string(dest.join("x.txt")).unwrap(), "1");
 }
 
-/// A copy that fails leaves no half-folder behind, and a FIFO in the
-/// tree is skipped rather than opened.
 #[test]
 fn a_failed_copy_removes_what_it_made() {
     use std::os::unix::fs::PermissionsExt;
@@ -2751,8 +2667,6 @@ fn a_stopped_put_moves_copies_and_links_nothing() {
     assert_eq!(fs::read_dir(&dest).unwrap().count(), 0, "nothing lands");
 }
 
-/// A move to another drive stopped while its copy flushes keeps the source and lands nothing,
-/// on a free name and over a file alike.
 #[test]
 fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
     use std::os::unix::fs::MetadataExt;
@@ -2804,8 +2718,6 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
     assert_eq!(fs::read_to_string(taken.join("x.txt")).unwrap(), "old");
 }
 
-/// A Replace move to another drive keeps a file saved during its copy, on its own and inside a
-/// merged folder, and names it; the replaced file holds the content the copy read.
 #[test]
 fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
     use std::os::unix::fs::MetadataExt;
@@ -2875,8 +2787,6 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
     );
 }
 
-/// What a merge back left is named with the reason the merge gave each entry, or none for a name
-/// the other folder holds.
 #[test]
 fn what_a_merge_back_left_carries_the_reason_of_each_entry() {
     let t = tempfile::tempdir().unwrap();
@@ -2952,8 +2862,6 @@ fn a_merge_back_puts_a_link_back_as_a_link() {
     }
 }
 
-/// A merge back that an error stops after part of it went back reports that part, not a failure;
-/// one stopped before anything moved fails.
 #[test]
 fn a_merge_back_stopped_part_way_reports_what_went_back() {
     use std::os::unix::fs::PermissionsExt;
@@ -3152,7 +3060,6 @@ fn a_folder_copy_is_not_at_its_name_until_it_is_whole() {
     assert_eq!(fs::read_dir(t.path()).unwrap().count(), 2, "no part left");
 }
 
-/// A move to another drive whose name is taken while its copy flushes lands numbered.
 #[test]
 fn a_move_to_another_drive_whose_name_is_taken_during_the_flush_lands_numbered() {
     use std::os::unix::fs::MetadataExt;
@@ -3401,7 +3308,6 @@ fn a_copied_read_only_folder_keeps_its_mode() {
     }
 }
 
-/// A destination that already exists is refused and left as it was.
 #[test]
 fn copy_dir_all_leaves_an_existing_destination_alone() {
     let t = tempfile::tempdir().unwrap();
@@ -3419,8 +3325,7 @@ fn copy_dir_all_leaves_an_existing_destination_alone() {
     assert!(!dest.join("new.txt").exists());
 }
 
-/// A name that looks like an option or an archive to include is an
-/// operand: bsdtar reads `-C` and `@` even past the double dash.
+/// bsdtar reads `-C` and `@` even past the double dash.
 #[test]
 fn zip_members_take_a_name_like_an_option_as_a_name() {
     let paths: [PathBuf; 4] = [
@@ -3509,8 +3414,7 @@ fn the_search_for_a_mount_steps_per_folder() {
     assert_eq!((found, m.stirring().0), (None, 4), "the root, a, a/b and c");
 }
 
-/// A bind mount on the same drive shows only in the mount table: a table entry at or under the
-/// folder is found with no device walk, and one beside it is not.
+/// A bind mount on the same drive shows only in the mount table.
 #[test]
 fn mount_under_finds_a_mount_table_entry_at_or_under_the_folder() {
     let t = tempfile::tempdir().unwrap();
@@ -3571,8 +3475,6 @@ fn trash_in_keeps_a_record_and_takes_a_gone_path_as_done() {
     trash_in(&root, &file).expect("a gone path is already deleted");
 }
 
-/// A name that is not UTF-8 is erased by its own bytes; the name it
-/// would read as with U+FFFD in place of the byte stays.
 #[test]
 fn delete_erases_a_name_that_is_not_utf8() {
     use std::os::unix::ffi::OsStrExt;
@@ -4068,8 +3970,6 @@ fn write_atomic_through_a_link_into_a_missing_folder_refuses_and_makes_none() {
     );
 }
 
-/// A save through a symlink renames a new file over the link's target, so the link stays and a
-/// failed write never truncates the target.
 #[test]
 fn write_document_replaces_a_symlink_target_and_writes_hard_links_in_place() {
     use std::os::unix::fs::MetadataExt;
@@ -4148,8 +4048,6 @@ fn write_document_keeps_xattrs_but_drops_the_trust_marker() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// A symlink planted at a temp-file name beside the document is never followed: the file it
-/// points at keeps its bytes.
 #[test]
 fn write_document_leaves_a_planted_temp_symlink_alone() {
     let dir = std::env::temp_dir().join(format!("reprisefs-document-plant-{}", std::process::id()));
@@ -4303,7 +4201,6 @@ fn old_doc(mode: u32) -> (tempfile::TempDir, PathBuf) {
     (tmp, doc)
 }
 
-/// The text of each file in `dir`, by name.
 fn texts(dir: &Path) -> BTreeMap<String, String> {
     (std::fs::read_dir(dir).expect("list"))
         .map(|e| e.expect("entry"))
@@ -4986,7 +4883,6 @@ fn copied_tree(t: &Path) -> (PathBuf, super::copy::Made) {
     (src, made)
 }
 
-/// The paths and reasons `left` names, as text.
 fn named(left: &LeftOut) -> Vec<(String, Why)> {
     (left.named.iter())
         .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
@@ -5281,7 +5177,6 @@ fn erasing_what_was_made_keeps_a_file_appended_to_since_the_copy() {
     assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "a, more");
 }
 
-/// The paths under `dir`, links not followed.
 fn walkdir(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for e in fs::read_dir(dir).unwrap() {
@@ -6229,7 +6124,6 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
     assert_eq!(fs::read(drive.join("big.bin")).unwrap().len(), 3 << 20);
 }
 
-/// A temp folder with `src` and `dest` in it and a bin of its own.
 struct Binned {
     t: tempfile::TempDir,
     bins: crate::trash::Bins,
@@ -6276,7 +6170,6 @@ impl Binned {
         self.put_over(name, op, &over, stop)
     }
 
-    /// Puts `src/NAME` into `dest` as `over` says.
     fn put_over(
         &self,
         name: &str,
@@ -6435,8 +6328,7 @@ fn undo_of_a_merge_puts_both_folders_back_as_they_were() {
     }
 }
 
-/// How a file system puts one file over another: by a swap, with a second name for the old one, or
-/// with neither.
+/// Runs with swaps, with hard links only, and with neither.
 fn each_way(run: impl Fn(&str)) {
     for (way, swaps, links) in [
         ("swap", true, true),
@@ -6778,7 +6670,6 @@ fn a_file_the_bin_refuses_is_replaced_only_when_its_question_said_so() {
     });
 }
 
-/// While the new file cannot go back the old one waits in the bin with it, and both go once it can.
 #[test]
 fn an_undo_that_cannot_move_the_new_file_back_keeps_the_old_ones_step_too() {
     let b = Binned::new();

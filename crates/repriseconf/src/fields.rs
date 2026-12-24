@@ -140,7 +140,6 @@ impl<S> Field<S> {
     }
 }
 
-/// Read into `s` each of `fields` that `doc` holds.
 pub fn load<S>(doc: &DocumentMut, fields: &[Field<S>], s: &mut S) {
     for f in fields {
         if let Some(item) = get(doc, f.key()) {
@@ -149,10 +148,9 @@ pub fn load<S>(doc: &DocumentMut, fields: &[Field<S>], s: &mut S) {
     }
 }
 
-/// Write into `doc` each of `fields` that `want` moved from `base`, unless the file (`have`, with
-/// the defaults standing in for the keys it leaves out) already holds it. A value moved back to
-/// its default `def`, or left out, is removed, and so is a table that leaves empty (unless a
-/// comment sits on or under its header).
+/// Writes into `doc` each of `fields` that `want` moved from `base`, unless the file (`have`)
+/// already holds it. A value back at its default `def`, or left out, is removed, and so is a table
+/// that leaves empty, unless a comment sits on or under its header.
 pub fn save<S>(
     doc: &mut DocumentMut,
     fields: &[Field<S>],

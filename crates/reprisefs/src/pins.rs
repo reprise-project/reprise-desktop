@@ -1,7 +1,6 @@
 //! Pinned folders and Favorites: GTK's bookmarks file, `$XDG_CONFIG_HOME/gtk-3.0/bookmarks`, one
-//! `URI[ label]` per line, so a bookmark shows in GTK sidebars and portal dialogs too. Places bars
-//! and panes show its folders, those on a server too, Explorer's Favorites every bookmark. [`Pins`] watches the
-//! file and reads it off the caller's loop.
+//! `URI[ label]` per line. Places bars and panes show its folders, Explorer's Favorites every
+//! bookmark. [`Pins`] watches the file and reads it off the caller's loop.
 
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
@@ -16,7 +15,6 @@ use reprisebus::mutex::lock;
 /// The folders a places bar or a pane lists at most; the file may hold more.
 pub const MAX_SHOWN: usize = 20;
 
-/// The bookmarks Favorites lists at most.
 pub const MAX_FAVORITES: usize = 100;
 
 /// The longest name, in characters, a pin or favorite shows; the line keeps the whole label.
@@ -31,18 +29,15 @@ pub fn bookmarks_file() -> PathBuf {
         .join("gtk-3.0/bookmarks")
 }
 
-/// A pinned folder as a places bar or a pane shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pin {
     pub target: Target,
     /// The bookmark's label, else the folder's name or a server address's ([`shown_name`]).
     pub label: String,
-    /// False for a folder that is not there (an unplugged drive's): shown greyed. True for one on
-    /// a server, connected or not.
+    /// False greys it: a folder not there (an unplugged drive's). Always true on a server.
     pub present: bool,
 }
 
-/// What a bookmark points at.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     /// A local folder, from a `file://` URI with no host or `localhost`.
@@ -117,8 +112,7 @@ impl Target {
         }
     }
 
-    /// The name shown for a bookmark without a label: the folder's name, or the address with
-    /// any password left out and its escapes decoded.
+    /// The folder's name, or the address without its password and its escapes decoded.
     pub fn default_name(&self) -> String {
         match self {
             Target::Folder(path) => crate::places::dialog_label(path),
@@ -131,8 +125,7 @@ impl Target {
     }
 }
 
-/// The name a pin or favorite shows: its label, else the target's own name, cut at
-/// [`MAX_LABEL`] characters.
+/// The label, else the target's own name, cut at [`MAX_LABEL`].
 fn shown_label(target: &Target, label: Option<&str>) -> String {
     let name = label.map_or_else(|| target.default_name(), str::to_string);
     match name.char_indices().nth(MAX_LABEL) {
@@ -141,8 +134,7 @@ fn shown_label(target: &Target, label: Option<&str>) -> String {
     }
 }
 
-/// The name a pin or favorite of `target` shows for its `label`: a server address without one of
-/// its own is named as a share is, "user on host".
+/// The name shown for `label`; a server address without one of its own is "user on host".
 pub fn shown_name(target: &Target, label: &str) -> String {
     use crate::netshare::Address;
     let Target::Uri(uri) = target else {
@@ -154,7 +146,6 @@ pub fn shown_name(target: &Target, label: &str) -> String {
     }
 }
 
-/// A bookmark as Favorites shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Favorite {
     pub target: Target,
@@ -166,9 +157,8 @@ pub struct Favorite {
     pub line: LineKey,
 }
 
-/// A bookmark's line: its URI as written, its label and how many lines before it carry both, so
-/// two spellings of one folder (`file:///a`, `file://localhost/a`) or two labels on one URI stay
-/// apart; two copies of a whole line are interchangeable.
+/// A bookmark's line: its URI as written, its label and how many lines before it carry both, so two
+/// spellings of one folder or two labels on one URI stay apart.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LineKey {
     uri: String,
@@ -191,7 +181,6 @@ struct Line {
     /// The line as read, without its ending, written back byte for byte but for what [`mended`]
     /// puts right; None once edited.
     raw: Option<Vec<u8>>,
-    /// The line ends in CR LF rather than LF.
     crlf: bool,
 }
 
@@ -209,7 +198,6 @@ impl Line {
     }
 }
 
-/// The bookmarks file's lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bookmarks {
     lines: Vec<Line>,
@@ -239,8 +227,7 @@ impl Bookmarks {
         Bookmarks { lines }
     }
 
-    /// The file's bytes: lines not edited exactly as read, each ending as it did (a last line
-    /// with no ending gets a LF).
+    /// Lines not edited stay exactly as read; a last line with no ending gets a LF.
     pub fn bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for line in &self.lines {
@@ -260,7 +247,6 @@ impl Bookmarks {
         out
     }
 
-    /// Every bookmark, in file order, with its label.
     pub fn entries(&self) -> impl Iterator<Item = (&Target, Option<&str>)> {
         self.lines
             .iter()
@@ -268,7 +254,6 @@ impl Bookmarks {
             .map(|e| (&e.target, e.label.as_deref()))
     }
 
-    /// Every bookmark, in file order, with the key of its line.
     fn keyed(&self) -> impl Iterator<Item = (LineKey, &Entry)> {
         let mut seen = std::collections::HashMap::<(&str, Option<&str>), usize>::new();
         self.lines
@@ -286,7 +271,6 @@ impl Bookmarks {
             })
     }
 
-    /// The index of `key`'s line.
     fn find(&self, key: &LineKey) -> Option<usize> {
         let mut seen = 0;
         self.lines.iter().position(|l| {
@@ -310,7 +294,6 @@ impl Bookmarks {
         });
     }
 
-    /// The local folders, in file order, with their labels.
     pub fn folders(&self) -> impl Iterator<Item = (&Path, Option<&str>)> {
         self.entries().filter_map(|(t, label)| match t {
             Target::Folder(path) => Some((path.as_path(), label)),
@@ -328,8 +311,7 @@ impl Bookmarks {
             .or_else(|| self.lines.iter().position(|l| l.is(target)))
     }
 
-    /// Pins `dir` last; false when it was pinned already. A folder on a share goes by its own name
-    /// rather than its address.
+    /// False when it was pinned already. A folder on a share goes by its own name, not its address.
     pub fn pin(&mut self, dir: impl Into<Target>) -> bool {
         use crate::netshare::Address;
         let target = dir.into();
@@ -376,8 +358,7 @@ impl Bookmarks {
         true
     }
 
-    /// Names the bookmark on `key`'s line `name`, its URI kept as written; false when the line is
-    /// gone or the name stays.
+    /// The URI is kept as written. False when the line is gone or the name stays.
     pub fn rename(&mut self, key: &LineKey, name: &str) -> bool {
         self.find(key).is_some_and(|at| self.rename_at(at, name))
     }
@@ -396,13 +377,11 @@ impl Bookmarks {
         true
     }
 
-    /// Drops `key`'s line; false when it is gone.
     pub fn remove(&mut self, key: &LineKey) -> bool {
         self.find(key).map(|at| self.lines.remove(at)).is_some()
     }
 
-    /// Moves `key`'s line past the bookmark before it (`up`) or after it, the other lines staying
-    /// where they are; false at either end.
+    /// Moves `key`'s line past the bookmark before (`up`) or after it; false at either end.
     pub fn move_entry(&mut self, key: &LineKey, up: bool) -> bool {
         match self.find(key) {
             Some(at) => self.swap_with(at, up, |l| l.entry.is_some()),
@@ -425,9 +404,8 @@ impl Bookmarks {
     }
 }
 
-/// The label a line keeps for `name`: `None` for a blank name or the target's own name, so GTK
-/// goes on showing a renamed folder's new name. A line break or other control character in the
-/// name, which would end or garble the line, becomes a space.
+/// None for a blank name or the target's own, so GTK goes on showing a renamed folder's new name. A
+/// control character, which would end or garble the line, becomes a space.
 pub fn label_for(target: &Target, name: &str) -> Option<String> {
     let clean: String = name
         .chars()
@@ -457,9 +435,8 @@ fn mended(line: &[u8]) -> Cow<'_, [u8]> {
     }
 }
 
-/// A bookmark line's target and label, a folder on a share by its address ([`Target::of`]); None for a blank line, a `#` comment or a line with no
-/// URI (or one that is not UTF-8). The URI ends at the first space; the rest of the line is the
-/// label, its bytes that are not UTF-8 shown as U+FFFD.
+/// A folder on a share goes by its address ([`Target::of`]). None for a blank line, a `#` comment
+/// or no URI. The URI ends at the first space; the rest is the label, read lossily.
 fn parse_line(line: &[u8]) -> Option<Entry> {
     if line.starts_with(b"#") {
         return None;
@@ -493,8 +470,7 @@ fn parse_line(line: &[u8]) -> Option<Entry> {
     })
 }
 
-/// The bookmarks file at `file`, empty when it is missing. Any other failure (too large, not a
-/// regular file, unreadable) is an error, and a FIFO there is never opened.
+/// Empty when it is missing; any other failure is an error, and a FIFO is never opened.
 fn read(file: &Path) -> io::Result<Bookmarks> {
     match crate::ops::read_regular(file, MAX_BYTES) {
         Ok(bytes) => Ok(Bookmarks::parse(bytes)),
@@ -514,10 +490,9 @@ pub fn load(file: &Path) -> Bookmarks {
     })
 }
 
-/// Reads `file`, lets `f` edit it and writes it back in one rename when `f` says it changed;
-/// the bookmarks as they now stand. A file that cannot be read is an error and never written
-/// over. GTK takes no lock either, so a line another program writes between the read and the
-/// rename is lost.
+/// Reads `file`, lets `f` edit it and writes it back in one rename when `f` says it changed. One
+/// that cannot be read is never written over. GTK takes no lock either, so a line another program
+/// writes meanwhile is lost.
 pub fn edit_at(file: &Path, f: impl FnOnce(&mut Bookmarks) -> bool) -> io::Result<Bookmarks> {
     let mut b = read(file)?;
     if f(&mut b) {
@@ -527,12 +502,10 @@ pub fn edit_at(file: &Path, f: impl FnOnce(&mut Bookmarks) -> bool) -> io::Resul
     Ok(b)
 }
 
-/// How old a temp file beside the bookmarks is before a write takes it for one a killed writer
-/// left, rather than another writer's mid-write.
+/// A younger temp file may be another writer's mid-write.
 const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Removes the temp files of this user's writes to `file` (`.NAME.<16 hex>.tmp` beside where it
-/// leads) older than [`STALE_TEMP`].
+/// Removes this user's temp files of writes to `file` older than [`STALE_TEMP`].
 fn clear_stale_temps(file: &Path) {
     use std::os::unix::fs::MetadataExt;
     let Ok(real) = crate::ops::real_path(file) else {
@@ -566,8 +539,7 @@ fn clear_stale_temps(file: &Path) {
     }
 }
 
-/// Whether `path` is a folder, counting one on any of the `network` mounts as there: a look
-/// there could hang on a dead server.
+/// A folder on a `network` mount counts as there: a look could hang on a dead server.
 fn present(path: &Path, network: &std::collections::HashSet<PathBuf>) -> bool {
     network.iter().any(|m| path.starts_with(m)) || path.is_dir()
 }
@@ -604,9 +576,8 @@ pub fn favorites(b: &Bookmarks, network: &std::collections::HashSet<PathBuf>) ->
         .collect()
 }
 
-/// What to watch so `file` is seen changing, arriving or leaving: its folder for its name, or,
-/// while that folder is missing, the nearest folder above that is there for the next name down.
-/// A symlinked file (a dotfiles checkout) is watched where its link ends too.
+/// What to watch so `file` is seen changing, arriving or leaving: its folder, or while that is
+/// missing the nearest one above; a symlinked file (a dotfiles checkout) where its link ends too.
 fn watches(file: &Path) -> Vec<(PathBuf, Option<OsString>)> {
     let mut out: Vec<_> = nearest_watch(file).into_iter().collect();
     if std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink())
@@ -646,15 +617,13 @@ struct Shared {
 
 type Edit = Box<dyn FnOnce(&mut Bookmarks) -> bool + Send>;
 
-/// What the thread is asked: read the file again, or edit it first.
 enum Job {
     Read,
     Edit(Edit),
 }
 
-/// The pins and Favorites of the bookmarks file, kept current by a thread that watches it: the
-/// thread reads and writes it and looks for each folder, so a dead mount or a slow sync stalls the
-/// thread and not its owner's loop.
+/// The bookmarks file, kept current by a thread that watches, reads and writes it and looks for
+/// each folder, so a dead mount or a slow sync does not stall its owner's loop.
 pub struct Pins {
     shared: Arc<Mutex<Shared>>,
     file: PathBuf,
@@ -763,7 +732,6 @@ impl Pins {
         }
     }
 
-    /// The bookmarks file this reads, where a pin from its owner goes.
     pub fn file(&self) -> &Path {
         &self.file
     }
@@ -789,8 +757,7 @@ impl Pins {
         let _ = self.poke.send(Job::Read);
     }
 
-    /// Edits the file on the thread as [`edit_at`] does, then reads it again; a failure comes
-    /// back from [`Pins::take_failed`] after a wake.
+    /// Runs [`edit_at`] on the thread; [`Pins::take_failed`] has a failure after a wake.
     pub fn edit(&self, f: impl FnOnce(&mut Bookmarks) -> bool + Send + 'static) {
         lock(&self.shared).pending += 1;
         if self.poke.send(Job::Edit(Box::new(f))).is_err() {
@@ -812,8 +779,7 @@ impl Pins {
         lock(&self.shared).failed.take()
     }
 
-    /// Whether a failure waits for [`Pins::take_failed`]; asked after [`Pins::busy`], an edit
-    /// ending between the two is seen by one of them.
+    /// Ask it after [`Pins::busy`], so an edit ending between the two is seen by one of them.
     pub fn has_failed(&self) -> bool {
         lock(&self.shared).failed.is_some()
     }
@@ -827,8 +793,7 @@ impl Pins {
     }
 }
 
-/// How long a dropped [`Pins`] waits for its edits to be written, so a program quitting right
-/// after an edit (a one-shot file dialog) keeps it.
+/// So a program quitting right after an edit (a one-shot file dialog) keeps it.
 const DROP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl Drop for Pins {
@@ -842,20 +807,17 @@ impl Drop for Pins {
     }
 }
 
-/// `true` when `dir` is pinned in `pins`.
 pub fn is_pinned(pins: &[Pin], dir: impl Into<Target>) -> bool {
     let target = dir.into();
     pins.iter().any(|p| p.target.leads_to(&target))
 }
 
-/// [`edit_at`], logging a failure.
 fn edit_logged(file: &Path, f: impl FnOnce(&mut Bookmarks) -> bool) {
     if let Err(e) = edit_at(file, f) {
         log::warn!("bookmarks: cannot write {}: {e}", file.display());
     }
 }
 
-/// Pins `dir` in the bookmarks file `file`, or unpins it with `pin` false.
 pub fn set_pinned(file: &Path, dir: &Path, pin: bool) {
     edit_logged(file, |b| if pin { b.pin(dir) } else { b.unpin(dir) });
 }
@@ -997,7 +959,6 @@ smb://nas/My%20Files\n";
         Target::Folder(PathBuf::from(p))
     }
 
-    /// The line of `b`'s bookmark `i`.
     fn key(b: &Bookmarks, i: usize) -> LineKey {
         favorites(b, &HashSet::new()).swap_remove(i).line
     }
@@ -1131,8 +1092,7 @@ smb://nas/My%20Files\n";
         );
     }
 
-    /// A share's folder is kept by its address, which outlives the mount and which GTK reads; a pin
-    /// by the mount's own folder reads as the address, its line kept as written.
+    /// The address outlives the mount, and GTK reads it.
     #[test]
     fn a_folder_on_a_share_is_pinned_by_its_address() {
         let share = Path::new("/run/user/1000/gvfs/smb-share:server=nas,share=public");

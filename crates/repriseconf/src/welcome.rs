@@ -60,7 +60,6 @@ pub fn take(state: &Path) -> Result<bool, String> {
     }
 }
 
-/// Write the flag into `state`, leaving every other key as it is.
 pub fn set(state: &Path, on: bool) -> Result<(), String> {
     let written = crate::edit_or_reset(state, |text| {
         let mut doc = text.parse::<DocumentMut>().unwrap_or_default();

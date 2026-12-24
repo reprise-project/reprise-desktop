@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 pub const ACCOUNT_SOCKET: &str = "/run/reprise-login/account.sock";
-/// Characters a Remote Desktop password has at least.
+/// In characters.
 pub const MIN_REMOTE_PASSWORD: usize = 12;
 
 /// The 300 most common passwords of 12 or more characters, lowercased, from the
@@ -64,7 +64,7 @@ pub enum AccountReply {
     },
 }
 
-/// Whether the caller may set a Remote Desktop password, as the login manager decides it.
+/// As the login manager decides it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteAccess {
@@ -79,7 +79,6 @@ pub enum RemoteAccess {
     Root,
 }
 
-/// Whether the caller has a Remote Desktop password.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RemotePassword {
@@ -101,8 +100,7 @@ pub enum AccountRefusal {
     Failed,
 }
 
-/// Why `remote` can't be the Remote Desktop password of an account whose login password is
-/// `login`, if it can't.
+/// `login` is the account's login password; `None` when `remote` will do.
 pub fn refusal(login: &str, remote: &str) -> Option<AccountRefusal> {
     if remote.chars().count() < MIN_REMOTE_PASSWORD {
         return Some(AccountRefusal::TooShort);

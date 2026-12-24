@@ -1,7 +1,7 @@
-//! A window's opaque region: the tiles of its buffer whose every pixel is opaque, rechecked where
-//! a frame drew, so the compositor skips drawing what lies beneath them.
+//! A window's opaque region, rechecked where a frame drew, so the compositor skips drawing what
+//! lies beneath.
 
-/// Buffer pixels on a tile's side.
+/// Buffer pixels.
 const TILE: i32 = 32;
 
 /// Past this many rects the window claims no opaque region: the compositor only skips less.
@@ -12,17 +12,15 @@ pub(crate) type Px = (i32, i32, i32, i32);
 
 #[derive(Debug, Default)]
 pub(crate) struct Opaque {
-    /// The buffer size the tiles cover.
     buffer: (i32, i32),
-    /// Row-major, a tile per [`TILE`] buffer pixels, the last row and column cut short.
+    /// Row-major; the last row and column are cut short.
     tiles: Vec<bool>,
-    /// The region last given to the surface, surface-local; None before the first.
+    /// Surface-local, as last given to the surface.
     set: Option<Vec<Px>>,
 }
 
 impl Opaque {
-    /// Recheck the tiles that `drawn` (buffer pixels) reaches in `pixels` (premultiplied ARGB,
-    /// `buffer.0` wide); a new buffer size checks every tile.
+    /// `pixels` are premultiplied ARGB; a new buffer size checks every tile.
     pub(crate) fn update(&mut self, pixels: &[u32], buffer: (i32, i32), drawn: &[Px]) {
         let (cols, rows) = tiles_of(buffer);
         let all = [(0, 0, buffer.0, buffer.1)];
@@ -47,8 +45,7 @@ impl Opaque {
         }
     }
 
-    /// The [`region`](Opaque::region) for a surface `size` when it differs from the one last
-    /// given to the surface, now taken as given.
+    /// The [`region`](Opaque::region) when it differs from the one last returned here.
     pub(crate) fn changed(&mut self, size: (i32, i32)) -> Option<&[Px]> {
         let region = self.region(size);
         if self.set.as_ref() == Some(&region) {
@@ -57,8 +54,7 @@ impl Opaque {
         Some(self.set.insert(region))
     }
 
-    /// The opaque tiles as surface-local rects for a surface `size` showing the whole buffer,
-    /// rounded in; none when they take more than [`MAX_RECTS`] rects.
+    /// Surface-local rects, rounded in; none when it takes more than [`MAX_RECTS`].
     fn region(&self, size: (i32, i32)) -> Vec<Px> {
         let (cols, rows) = tiles_of(self.buffer);
         let (bw, bh) = self.buffer;

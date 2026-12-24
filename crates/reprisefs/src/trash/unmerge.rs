@@ -1,17 +1,15 @@
-//! The Undo of a Restore that merged a bin folder into the folder holding its name, one entry at
-//! a time ([`crate::undo::Undoable::Merged`]).
+//! The Undo of a Restore that merged a bin folder into the folder holding its name, one entry at a
+//! time ([`crate::undo::Undoable::Merged`]).
 //!
-//! Nothing moves until every check holds: the entry under the folder is the one that landed there,
-//! reached through no link from the folder's parent (from the drive's top for a drive's trash); the
-//! file it replaced is still listed in the bin as it went there; the bin opens as a trash. The
-//! entry then goes into the bin folder (made again under its record with the modes the merge saw,
-//! or numbered beside an unrelated item), and the replaced file into its place, both by
+//! Nothing moves until every check holds: the entry is the one that landed there, reached through
+//! no link from the folder's parent (from the drive's top for a drive's trash), and the file it
+//! replaced is still listed in the bin as it went there. Both then move by
 //! `renameat2(RENAME_NOREPLACE)` between open folders. A replaced file that cannot follow takes the
-//! entry back out again, so a step ends as it was before the Restore or as after it. A check that
-//! fails for good leaves the step where it is and says why ([`Stays`]); any other failure is an
-//! error, and the step stays on the history to try again, as it does while the drive of a drive's
-//! trash is not mounted. A bin folder made read-only since takes the entry with owner write for the
-//! moment it moves.
+//! entry back out again, so a step ends as before the Restore or as after it.
+//!
+//! A check that fails for good leaves the step where it is and says why ([`Stays`]). Any other
+//! failure is an error and the step stays on the history to try again, as while its drive is not
+//! mounted.
 
 use reprisekit::tr;
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -32,16 +30,15 @@ thread_local! {
     /// Tests: runs with the merge's folder once a step's checks held, before anything moves.
     pub(crate) static CHECKED: std::cell::Cell<Option<fn(&Path)>> =
         const { std::cell::Cell::new(None) };
-    /// Tests: the entry's move into the bin fails as crossing drives (`EXDEV`).
+    /// Makes the entry's move into the bin fail with `EXDEV`.
     pub(crate) static ENTRY_CROSSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The most entries one Restore's merge records for its Undo. Past it the merge records none, so
-/// that one merge never pushes older entries out of the history's size cap.
+/// A larger merge records no Undo, so that one merge never pushes older entries out of the
+/// history's size cap.
 pub const MERGE_UNDO_MAX: usize = 1024;
 
-/// The Undo steps of `t`'s merge, which did `did`, sharing one [`MergedFrom`]; `None` past
-/// [`MERGE_UNDO_MAX`].
+/// The steps share one [`MergedFrom`]; `None` past [`MERGE_UNDO_MAX`].
 pub(super) fn steps(t: &Trashed, did: crate::ops::Restored) -> Option<Vec<Undoable>> {
     if did.steps.len() > MERGE_UNDO_MAX {
         log::warn!(
@@ -74,13 +71,13 @@ pub(super) fn steps(t: &Trashed, did: crate::ops::Restored) -> Option<Vec<Undoab
     Some(steps)
 }
 
-/// Why an Undo of a merge left an entry where it found it for good.
+/// Why an Undo left a merged entry where it is for good.
 #[derive(Debug)]
 pub(crate) enum Stays {
     /// It changed since it landed, or could not be read then ([`Changed`]).
     Changed(io::Error),
     Gone,
-    /// A folder on the way to it was moved or deleted since.
+    /// A folder on the way to it.
     FolderGone,
     /// The folder named, on the way to it, is a link or a file now.
     NotAFolder(String),
@@ -88,10 +85,10 @@ pub(crate) enum Stays {
     HeldGone,
     /// An item holds the name the replaced file goes back to.
     Taken,
-    /// An item holds its name in the folder in the Recycle Bin.
+    /// Another item has its name in the bin's folder.
     BinTaken,
     OtherDrive,
-    /// The Recycle Bin is gone, or on a drive no longer this user's.
+    /// Gone, or on a drive no longer this user's.
     BinGone,
     /// A move back failed and so did taking the entry out again: both stay in the bin.
     Failed,
@@ -114,19 +111,19 @@ impl std::fmt::Display for Stays {
     }
 }
 
-/// How the Undo of one merged entry ended.
 #[derive(Debug)]
 pub(crate) enum Unmerged {
-    /// The entry is back in the bin folder and the file it replaced in its place.
     Back,
     /// Nothing moved; `held` when the file it replaced stays in the bin too.
-    Stays { why: Stays, held: bool },
+    Stays {
+        why: Stays,
+        held: bool,
+    },
     /// The entry is back in the bin folder, but the file it replaced stays there as well.
     HeldStays(Stays),
 }
 
-/// Reverse the step `step` of the merge `from` at `rel` under its folder (see the module). An
-/// error leaves everything as it found it.
+/// `rel` is the entry's path under the merge's folder. An error leaves everything as it was.
 pub(crate) fn unmerge(
     from: &MergedFrom,
     rel: &Path,
@@ -281,10 +278,8 @@ fn stays(why: Stays, held: bool) -> io::Result<Unmerged> {
     Ok(Unmerged::Stays { why, held })
 }
 
-/// Whether `root` is a drive's trash whose drive is not mounted now: the trash cannot be reached,
-/// and the mount table `table` returns holds no drive at its top (no line, or an idle automount's
-/// autofs). By the table, since a bind mount's top has its parent's device and an autofs point has
-/// a device of its own.
+/// Whether `root` is a drive's trash and its drive is not mounted. Asks the mount table: a bind
+/// mount's top has its parent's device, and an idle automount's top one of its own.
 pub(super) fn drive_away(root: &Path, table: impl FnOnce() -> Vec<u8>) -> bool {
     topdir_of(root).is_some_and(|top| {
         // The table is read after the trash is reached, which brings an automount's drive up.
@@ -292,27 +287,25 @@ pub(super) fn drive_away(root: &Path, table: impl FnOnce() -> Vec<u8>) -> bool {
     })
 }
 
-/// The trash at `root` with its `files` and `info` ([`BinDir::open_made`]); [`Stays::BinGone`]
-/// when the trash is gone, a link or a file, or not this user's.
+/// [`Stays::BinGone`] when the trash is gone, a link or a file, or not this user's.
 fn open_bin(root: &Path) -> io::Result<Result<BinDir, Stays>> {
     match BinDir::open_made(root) {
         Ok(bin) if bin.whole() => Ok(Ok(bin)),
         Ok(_) => Ok(Err(Stays::BinGone)),
         Err(e) => match (e.raw_os_error(), e.kind()) {
             (Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP), _) => Ok(Err(Stays::BinGone)),
-            // A drive's trash refused as not this user's, or a link or a file.
+            // Not this user's, or a link or a file.
             (None, io::ErrorKind::PermissionDenied) => Ok(Err(Stays::BinGone)),
             _ => Err(e),
         },
     }
 }
 
-/// `rel`'s first `i + 1` folders.
 fn prefix(rel: &Path, i: usize) -> PathBuf {
     rel.components().take(i + 1).collect()
 }
 
-/// Whether `h` is still in the bin, listed as it went there.
+/// Listed as it went there.
 fn still_binned(h: &Trashed) -> io::Result<bool> {
     if std::fs::symlink_metadata(&h.files).is_err() {
         return Ok(false);
@@ -331,9 +324,8 @@ fn still_binned(h: &Trashed) -> io::Result<bool> {
     }
 }
 
-/// The folder `parts` under the folder `dir`, through no link from `dir`'s parent, which is reached
-/// as any path is, or from the drive's `top` through no link on a drive's trash; why not, when it
-/// is gone or a link or a file now.
+/// Opens `parts` under `dir` through no link from `dir`'s parent, or from the drive's `top` for a
+/// drive's trash. The inner error says why it cannot for good.
 fn open_folder(
     dir: &Path,
     top: Option<&Path>,
@@ -380,9 +372,9 @@ fn open_folder(
     Ok(Ok(at))
 }
 
-/// The bin folder's entry in `bin` at `root`, and whether this made it: the one listed by its
-/// record, its folder made again when the record lost it, or a new one under the first free name
-/// listed as it was, with its mode. None when the record is ours but its name holds no folder.
+/// The folder in the bin the entry goes into, and whether this made it: the one its record lists,
+/// made again when gone, or a new one beside an unrelated item. None when the record is ours but
+/// its name holds no folder.
 fn bin_folder(
     bin: &BinDir,
     root: &Path,
@@ -433,7 +425,7 @@ fn bin_folder(
     unreachable!("numbered never ends")
 }
 
-/// Remove the folders made for a step that did not move, then the bin folder when it made that.
+/// For a step that did not move: removes `dirs`, then the bin folder when `made`.
 fn undo_made(bin: &BinDir, name: &OsStr, made: bool, dirs: &[(OwnedFd, CString)]) {
     for (parent, part) in dirs.iter().rev() {
         let _ = crate::bindir::with_owner_write(parent.as_fd(), || {
@@ -445,8 +437,8 @@ fn undo_made(bin: &BinDir, name: &OsStr, made: bool, dirs: &[(OwnedFd, CString)]
     }
 }
 
-/// Move `h` from its bin to `leaf` in `folder`, then drop its record; why not, when it cannot go
-/// for good.
+/// Moves `h` to `leaf` in `folder` and drops its record. The inner error says why it cannot for
+/// good.
 pub(super) fn put_back(
     h: &Trashed,
     folder: BorrowedFd,
@@ -479,7 +471,7 @@ fn rename(from_dir: BorrowedFd, from: &CStr, to_dir: BorrowedFd, to: &CStr) -> i
     rename_free(from_dir, from, to_dir, to)
 }
 
-/// [`rename`] of the entry into the bin, which tests make cross drives with [`ENTRY_CROSSES`].
+/// [`rename`] that tests fail with [`ENTRY_CROSSES`].
 fn move_in(
     from_dir: BorrowedFd,
     from: &CString,
@@ -493,8 +485,7 @@ fn move_in(
     rename(from_dir, from, to_dir, to)
 }
 
-/// [`rename`] of a file out of the bin, which tests make cross drives with
-/// [`super::CROSS_MOUNTS`].
+/// [`rename`] that tests fail with [`super::CROSS_MOUNTS`].
 fn put_rename(from_dir: BorrowedFd, from: &CStr, to_dir: BorrowedFd, to: &CStr) -> io::Result<()> {
     #[cfg(test)]
     if super::CROSS_MOUNTS.get() {

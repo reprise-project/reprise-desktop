@@ -9,9 +9,8 @@ use crate::apps::{
     strip_field_codes,
 };
 
-/// The app ids Reprise's own windowless helpers run under: the tray applets and the password and
-/// network agents it starts at login. Ending one would take its tray icon or prompts away, so Task
-/// Manager's End Task spares them and the compositor starts one again that ended unasked.
+/// The windowless helpers Reprise starts at login: tray applets, password and network agents. Task
+/// Manager's End Task spares them, and the compositor starts one again that ended unasked.
 pub const HELPERS: [&str; 10] = [
     "reprise-bluetooth",
     "reprise-drives",
@@ -30,9 +29,8 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub exec: String,
-    /// The `Exec=` value with escapes decoded and field codes kept, written
-    /// back by `override_text` (re-serialising `exec` would turn `%%` into a
-    /// field code and lose spacing inside quoted arguments).
+    /// `Exec=` unescaped, its field codes kept, for [`override_text`]: re-serialising `exec` would
+    /// turn `%%` into a field code and lose spacing inside quoted arguments.
     pub exec_line: String,
     /// Turned off, by `Hidden=true` or by GNOME's `X-GNOME-Autostart-enabled=false`.
     pub hidden: bool,
@@ -41,8 +39,7 @@ pub struct Entry {
     pub try_exec: Option<String>,
     pub path: Option<PathBuf>,
     pub terminal: bool,
-    /// `X-systemd-skip` or `X-GNOME-HiddenUnderSystemd` is true: the package ships a systemd user
-    /// unit for the program, which may or may not start with this session ([`left_to_systemd`]).
+    /// The package ships a systemd user unit, which may not start here ([`left_to_systemd`]).
     pub under_systemd: bool,
     pub user: bool,
     /// Listed from a user file that only stands in for the system entry of its id: a bare
@@ -51,8 +48,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// Whether the program it starts is gone ([`crate::apps::gone`]). Stats files, so off the event
-    /// loop.
+    /// Whether its program is gone. Stats files, so off the event loop.
     pub fn gone(&self) -> bool {
         use crate::apps::{Installed, command_gone, split_exec};
         let argv = split_exec(&self.exec_line, |code| match code {
@@ -63,8 +59,8 @@ impl Entry {
     }
 }
 
-/// Whether a unit of the session starts `e`'s program, so autostart leaves it out: `e` is marked
-/// [`Entry::under_systemd`] and its program, as `find` resolves it, is one of `unit_programs`.
+/// Whether a unit of the session starts `e`'s program, so autostart leaves it out. `unit_programs`
+/// are the programs those units start, as canonical paths.
 pub fn left_to_systemd(
     e: &Entry,
     unit_programs: &HashSet<PathBuf>,
@@ -77,8 +73,7 @@ pub fn left_to_systemd(
             .is_some_and(|p| unit_programs.contains(&p))
 }
 
-/// `program` as an executable file: an absolute path, or a bare name looked up in `PATH`'s
-/// directories. Symlinks are resolved, so it compares with a unit's canonical `ExecStart`.
+/// Symlinks are resolved, so it compares with a unit's canonical `ExecStart`.
 pub fn find_program(program: &str) -> Option<PathBuf> {
     let is_executable = |p: &Path| {
         std::fs::metadata(p).is_ok_and(|m| {
@@ -111,8 +106,7 @@ pub fn desktop_names(xdg_current_desktop: Option<&str>) -> Vec<String> {
     }
 }
 
-/// Whether a desktop entry with these `OnlyShowIn` and `NotShowIn` lists (empty: no such key)
-/// belongs on a desktop announcing `desktops` ([`desktop_names`]).
+/// An empty list stands for no such key. `desktops` come from [`desktop_names`].
 pub fn shown_on(only_show_in: &[String], not_show_in: &[String], desktops: &[String]) -> bool {
     let named = |list: &[String]| list.iter().any(|d| desktops.contains(d));
     if !only_show_in.is_empty() {
@@ -122,8 +116,6 @@ pub fn shown_on(only_show_in: &[String], not_show_in: &[String], desktops: &[Str
 }
 
 impl Entry {
-    /// Whether this entry would start on a desktop announcing `desktops`:
-    /// never when hidden, else `OnlyShowIn` / `NotShowIn` against any name.
     pub fn runs_on(&self, desktops: &[String]) -> bool {
         !self.hidden && shown_on(&self.only_show_in, &self.not_show_in, desktops)
     }
@@ -146,10 +138,9 @@ impl Entry {
         e
     }
 
-    /// The argv that starts this entry, with no shell: `exec_line` split by
-    /// [`exec_argv`], under `terminal -e` when the entry asks for one, refused as
+    /// With no shell, in `terminal` when the entry asks for one; refused as
     /// [`crate::apps::in_terminal`] and [`Entry::document`] refuse. A document shortcut runs
-    /// outside it.
+    /// outside the terminal.
     pub fn argv(&self, terminal: &str) -> Result<Vec<OsString>, crate::apps::Refusal> {
         match self.document()? {
             None if self.terminal => crate::apps::in_terminal(terminal, self.command()),
@@ -163,17 +154,15 @@ impl Entry {
             .collect()
     }
 
-    /// What it opens when it is a document shortcut ([`crate::apps::document_file`]).
     pub fn document(&self) -> Result<Option<crate::apps::Document>, crate::apps::Refusal> {
         crate::apps::document_file(&self.command(), self.path.as_deref())
     }
 }
 
 /// How a login, where nobody is there to answer a question, opens `doc`: a folder in Explorer, a
-/// document in its type's default program, looked up from `globs` and `apps`, and a file the
-/// system installed by `xdg-open`. None for a file whose own icon does anything else: starts a
-/// program or launcher, asks first, mounts an image or offers Open With. Reads the file, so a host
-/// asks it off its event loop.
+/// document in its type's default program, a file the system installed by `xdg-open`. None for a
+/// file whose own icon does anything else: starts a program, asks first, mounts an image or offers
+/// Open With. Reads the file, so a host asks it off its event loop.
 pub fn opens_at_login(
     doc: &crate::apps::Document,
     globs: &crate::apps::MimeDb,
@@ -211,14 +200,12 @@ pub fn opens_at_login(
     crate::props::open_document(doc, Some(&mime), app, terminal).ok()
 }
 
-/// `Hidden` and the `ShowIn` lists are kept so a settings page can toggle a
-/// hidden entry. A `Hidden=true` file with no `Exec` is kept with an empty
-/// command: it only deletes the system entry of its id (`merge`).
+/// Keeps a hidden entry, so a settings page can toggle it. A `Hidden=true` file with no `Exec` only
+/// deletes the system entry of its id ([`merge`]).
 pub fn parse(id: &str, text: &str, user: bool) -> Option<Entry> {
     parse_in(id, text, user, reprisekit::i18n::ui_locales())
 }
 
-/// [`parse`] with the name in `locales` ([`crate::apps::localized`]).
 fn parse_in(id: &str, text: &str, user: bool, locales: &[String]) -> Option<Entry> {
     let kv = desktop_entry_kv(text);
     let get = |k: &str| kv.get(k).map(|v| v.as_ref());
@@ -274,10 +261,8 @@ fn read_dir(dir: &Path, user: bool) -> Vec<Entry> {
         .collect()
 }
 
-/// Every entry visible from `config_dirs` and `config_home`, each with
-/// `autostart` appended, merged by id and sorted by name. Among the system
-/// directories the first with an id wins; a user file shadows the system
-/// file of the same id.
+/// Sorted by name. Among the system directories the first with an id wins; a user file shadows the
+/// system file of the same id ([`merge`]).
 pub fn scan(config_dirs: &[PathBuf], config_home: &Path) -> Vec<Entry> {
     let mut system: Vec<Entry> = Vec::new();
     for dir in config_dirs {
@@ -290,11 +275,9 @@ pub fn scan(config_dirs: &[PathBuf], config_home: &Path) -> Vec<Entry> {
     merge(system, read_dir(&config_home.join("autostart"), true))
 }
 
-/// Merge a system and a user entry list by id, the user copy winning,
-/// sorted by name case-insensitively. A user file that only says
-/// `Hidden=true` (no command) hides the system entry it shadows; with none
-/// behind it, it lists nothing. A marked override with no system entry
-/// behind it is the user's own.
+/// The user copy of an id wins. One that only says `Hidden=true` hides the system entry it shadows,
+/// and lists nothing without one. A marked override with no system entry behind it is the user's
+/// own.
 pub fn merge(system: Vec<Entry>, user: Vec<Entry>) -> Vec<Entry> {
     let mut by_id: HashMap<String, Entry> = HashMap::new();
     for e in system {
@@ -319,9 +302,8 @@ pub fn merge(system: Vec<Entry>, user: Vec<Entry>) -> Vec<Entry> {
     entries
 }
 
-/// The text of a user autostart entry named `label` running command line `cmd`; None when `cmd`
-/// holds a control character. [`Entry::argv`] splits `cmd` without the launch plan, so any other
-/// whitespace stays as written.
+/// None when `cmd` holds a control character. [`Entry::argv`] splits `cmd` without the launch plan,
+/// so any other whitespace stays as written.
 pub fn launcher_text(label: &str, cmd: &str) -> Option<String> {
     Some(format!(
         "[Desktop Entry]\nType=Application\nName={}\nExec={}\n",
@@ -370,11 +352,9 @@ pub fn is_override(text: &str) -> bool {
 /// The key GNOME's startup settings turn an entry off with, `false` for off.
 const GNOME_ENABLED: &str = "X-GNOME-Autostart-enabled";
 
-/// Rewrite `text`'s `[Desktop Entry]` `Hidden` line to `hidden`, or
-/// insert one right after the header when absent. Showing also sets a
-/// [`GNOME_ENABLED`] line that is there to `true`, so both desktops start the
-/// entry. Idempotent, and leaves every other line (other groups, comments,
-/// key order) untouched.
+/// Rewrites the `[Desktop Entry]` group's `Hidden` line, or inserts one after its header. Showing
+/// also sets a [`GNOME_ENABLED`] line that is there to `true`, so both desktops start the entry.
+/// Every other line stays as it is.
 pub fn set_hidden(text: &str, hidden: bool) -> String {
     let text = set_key(text, "Hidden", Some(if hidden { "true" } else { "false" }));
     if hidden || !desktop_entry_kv(&text).contains_key(GNOME_ENABLED) {
@@ -383,7 +363,7 @@ pub fn set_hidden(text: &str, hidden: bool) -> String {
     set_key(&text, GNOME_ENABLED, Some("true"))
 }
 
-/// [`set_hidden`] for the `OnlyShowIn` / `NotShowIn` lines, written from `e`'s lists; an empty list drops its line.
+/// Writes `e`'s `OnlyShowIn` / `NotShowIn` lines; an empty list drops its line.
 pub fn set_show_in(text: &str, e: &Entry) -> String {
     let value = |list: &[String]| (!list.is_empty()).then(|| format!("{};", list.join(";")));
     let text = set_key(text, "OnlyShowIn", value(&e.only_show_in).as_deref());

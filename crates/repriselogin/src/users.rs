@@ -22,13 +22,12 @@ pub struct PasswdEntry {
 }
 
 impl PasswdEntry {
-    /// The first comma field of the GECOS field; empty when the account has no full name.
+    /// Empty when the account has no full name.
     pub fn full_name(&self) -> &str {
         self.gecos.split(',').next().unwrap_or_default().trim()
     }
 }
 
-/// `UID_MIN..=UID_MAX` from login.defs text, each `1000` and `60000` when unset.
 pub fn uid_range(login_defs: &str) -> RangeInclusive<u32> {
     let (mut min, mut max) = (1000, 60000);
     for line in login_defs.lines() {
@@ -46,7 +45,6 @@ pub fn uid_range(login_defs: &str) -> RangeInclusive<u32> {
     min..=max
 }
 
-/// The accounts the login screen lists, sorted by user name.
 pub fn listed(
     entries: Vec<PasswdEntry>,
     shells: &[String],
@@ -65,7 +63,6 @@ pub fn listed(
     listed
 }
 
-/// The login shells in `/etc/shells` text: every line but blank and `#` lines, kept exactly.
 pub fn shells(text: &str) -> Vec<String> {
     text.lines()
         .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
@@ -73,8 +70,7 @@ pub fn shells(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Passwd entries as the login screen reads them: an empty shell is `/bin/sh`, NIS `+`/`-`
-/// lines go, and only the first entry of a name stays.
+/// Drops NIS `+`/`-` lines and repeats of a name; an empty shell is `/bin/sh`.
 pub fn normalize(entries: Vec<PasswdEntry>) -> Vec<PasswdEntry> {
     let mut seen = HashSet::new();
     entries
@@ -90,8 +86,7 @@ pub fn normalize(entries: Vec<PasswdEntry>) -> Vec<PasswdEntry> {
         .collect()
 }
 
-/// What the listed accounts are picked from: passwd entries and the text of [`SHELLS`] and
-/// [`LOGIN_DEFS`].
+/// The passwd entries and the text of [`SHELLS`] and [`LOGIN_DEFS`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Source {
     pub entries: Vec<PasswdEntry>,
@@ -100,7 +95,7 @@ pub struct Source {
 }
 
 impl Source {
-    /// This machine's: the entries NSS lists and the two files, an unreadable one as empty.
+    /// An unreadable file counts as empty.
     pub fn read() -> Source {
         let text = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
         Source {
@@ -110,7 +105,7 @@ impl Source {
         }
     }
 
-    /// The accounts the login screen lists, sorted by user name.
+    /// Sorted by user name.
     pub fn listed(self) -> Vec<PasswdEntry> {
         listed(
             normalize(self.entries),
@@ -151,8 +146,7 @@ pub fn sample() -> Source {
     }
 }
 
-/// Every passwd entry NSS lists. getpwent's position is process-wide: a process calls this
-/// from one thread at a time.
+/// getpwent's position is process-wide: a process calls this from one thread at a time.
 pub fn all() -> Vec<PasswdEntry> {
     let mut entries = Vec::new();
     // SAFETY: each entry is copied out before the next getpwent call reuses its storage.
@@ -170,8 +164,6 @@ pub fn all() -> Vec<PasswdEntry> {
     entries
 }
 
-/// Copies a C passwd entry out.
-///
 /// # Safety
 /// Each non-null field of `pwd` is a live NUL-terminated string.
 unsafe fn entry_of(pwd: &libc::passwd) -> PasswdEntry {
@@ -191,7 +183,6 @@ unsafe fn entry_of(pwd: &libc::passwd) -> PasswdEntry {
     }
 }
 
-/// The passwd entry for `name` through NSS, or `None` when there is none.
 pub fn lookup(name: &str) -> io::Result<Option<PasswdEntry>> {
     let Ok(cname) = CString::new(name) else {
         return Ok(None);
@@ -202,13 +193,11 @@ pub fn lookup(name: &str) -> io::Result<Option<PasswdEntry>> {
     })
 }
 
-/// The passwd entry for `uid` through NSS, or `None` when there is none.
 pub fn by_uid(uid: u32) -> io::Result<Option<PasswdEntry>> {
     // SAFETY: getpwuid_r writes only through the pointers passed, which point at live locals.
     passwd(|pwd, buf, len, result| unsafe { libc::getpwuid_r(uid, pwd, buf, len, result) })
 }
 
-/// Runs a `getpw*_r` call, growing its buffer while it reports `ERANGE`.
 fn passwd(
     call: impl Fn(*mut libc::passwd, *mut libc::c_char, usize, *mut *mut libc::passwd) -> i32,
 ) -> io::Result<Option<PasswdEntry>> {

@@ -1,6 +1,5 @@
-//! The host side of a fixed form window that scrolls when its client is cut short
-//! ([`FormScroll`]): the bars take their input before the form, and the scroll follows the
-//! pointer, the wheel, a held arrow and the keyboard's focus after it.
+//! The host side of a fixed form window that scrolls when its client is cut short ([`FormScroll`]):
+//! the bars take their input before the form, and the scroll follows after it.
 
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::formscroll::FormScroll;
@@ -9,8 +8,7 @@ use reprisekit::look::Paint;
 
 use crate::{BTN_LEFT, Ctx, Event, PointerInput, Reader, Reply};
 
-/// Where a form's keyboard is: the focused control and, in a tree, its selected row. Neither
-/// moves when only the scroll does.
+/// The focused control and, in a tree, its selected row. Neither moves when only the scroll does.
 pub type Focus = (Option<usize>, Option<Path>);
 
 pub fn focus(form: &Form) -> Focus {
@@ -22,7 +20,6 @@ pub fn focus(form: &Form) -> Focus {
     (at, row)
 }
 
-/// Lays `form` out for the window's client in `ctx` at its text size and look.
 pub fn refit(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) {
     let forms = ctx.forms();
     form.drawn_with(&Paint {
@@ -35,9 +32,8 @@ pub fn refit(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) {
     }
 }
 
-/// [`refit`] when the form was last fitted to another client, text size or look, or never was:
-/// a host calls it before each event and draw, so a new page fits on its first. True when it
-/// refit.
+/// [`refit`] when the client, text size or look changed. A host calls it before each event and
+/// draw, so a new page fits on its first. True when it refit.
 pub fn follow(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) -> bool {
     let stale = !fit.fitted_for(ctx.size, &ctx.forms().paint());
     if stale {
@@ -46,8 +42,7 @@ pub fn follow(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) -> bool {
     stale
 }
 
-/// What the scrolling form's bars take before the form: a press on one and the pointer while
-/// one holds it.
+/// A press on a bar, and the pointer while one holds it.
 pub fn bar_input(fit: &mut FormScroll, form: &mut Form, ev: &Event) -> Option<Reply> {
     if !fit.scrolls(form) {
         return None;
@@ -72,9 +67,9 @@ pub fn bar_input(fit: &mut FormScroll, form: &mut Form, ev: &Event) -> Option<Re
     })
 }
 
-/// The scrolling form after the form took `ev`, its focus `before` at ([`focus`]): a bar lights
-/// under the pointer, the wheel the form's controls left scrolls it, a held arrow steps on the
-/// tick, and a key that moved the focus scrolls it into view, as a click does once released.
+/// After the form took `ev`; `before` is what [`focus`] gave before that. The wheel the form's
+/// controls left scrolls it, and a key that moved the focus scrolls it into view, as a click
+/// does once released.
 pub fn after_input(
     fit: &mut FormScroll,
     form: &mut Form,
@@ -169,7 +164,7 @@ mod tests {
         })
     }
 
-    /// Runs `ev` through [`after_input`] with the focus moved to `to` as the form took it.
+    /// The focus moves to `to` as the form takes `ev`.
     fn take(fit: &mut FormScroll, form: &mut Form, ev: Event, to: Option<&str>) -> bool {
         let before = focus(form);
         if let Some(id) = to {

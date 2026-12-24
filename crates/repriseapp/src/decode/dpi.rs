@@ -1,13 +1,12 @@
-//! The resolution a picture file states for itself: a PNG's pHYs chunk, a JPEG's JFIF density or
-//! its EXIF XResolution, a TIFF's XResolution. Only the across resolution is read; pictures with unequal ones are rare
-//! and print with square pixels.
+//! The resolution a picture file states for itself. Only the across resolution is read; pictures
+//! with unequal ones are rare and print with square pixels.
 
-/// Resolutions outside this range are taken as no resolution: a file that says 1 dpi means none.
+/// A file that says 1 dpi means none.
 const PLAUSIBLE: std::ops::RangeInclusive<u32> = 24..=9600;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// The dots per inch `bytes` says it was made at; `None` when it says nothing usable.
+/// `None` when `bytes` says nothing usable.
 pub fn dpi(bytes: &[u8]) -> Option<u32> {
     if bytes.starts_with(PNG_SIGNATURE) {
         png(&bytes[PNG_SIGNATURE.len()..]).filter(plausible)
@@ -47,8 +46,7 @@ fn png(mut b: &[u8]) -> Option<u32> {
     }
 }
 
-/// The first of JFIF and EXIF, in file order, that states a plausible resolution, before the
-/// scan.
+/// The first of JFIF and EXIF, in file order, that states a plausible resolution.
 fn jpeg(mut b: &[u8]) -> Option<u32> {
     loop {
         if b.first() != Some(&0xFF) {
@@ -195,7 +193,7 @@ mod tests {
         d
     }
 
-    /// A big-endian EXIF block whose IFD0 holds XResolution `num/den` and ResolutionUnit `unit`.
+    /// A big-endian EXIF block.
     fn exif_res(num: u32, den: u32, unit: u16) -> Vec<u8> {
         let mut t = b"MM\0*".to_vec();
         t.extend(8u32.to_be_bytes());

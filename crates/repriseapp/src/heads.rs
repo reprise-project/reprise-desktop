@@ -1,28 +1,19 @@
-//! Output heads as wlr-output-management describes them, and the pure
-//! state machine behind the protocol: its events come in as [`In`], and
-//! [`Model`] answers with [`Out`]: the heads to announce, a configuration
-//! to send, the answer to a program's request. `outputmgmt.rs` puts it on
-//! the wire; nothing here holds a Wayland object.
+//! Output heads as wlr-output-management describes them, and the pure state machine behind the
+//! protocol: events come in as [`In`], [`Model`] answers with [`Out`]. `outputmgmt.rs` puts it on
+//! the wire.
 //!
-//! The protocol says whether a head's adaptive sync is on, not whether it
-//! can be. The model asks per enabled head with a test-only configuration
-//! turning it on, which a head without it fails, and announces the heads
-//! after the answers. A test cancelled [`TRIES`] times leaves the answer
-//! unknown; the next `done` asks that head again.
+//! The protocol says whether a head's adaptive sync is on, not whether it can be. The model asks
+//! per enabled head with a test-only configuration turning it on, and announces the heads after the
+//! answers. A test cancelled [`TRIES`] times leaves the answer unknown; the next `done` asks again.
 //!
-//! One configuration is in flight at a time, built against the last
-//! `done` serial and naming every head: a disabled one stays disabled, an
-//! enabled one keeps what it runs except what the request sets. A request
-//! may set several heads at once (an arrangement moves them together). One
-//! cancelled because the outputs changed under it goes again with the new
-//! serial, [`TRIES`] sends at most.
+//! One configuration is in flight at a time, built against the last `done` serial and naming every
+//! head: a disabled one stays disabled, an enabled one keeps what the request does not set. One
+//! cancelled because the outputs changed under it goes again with the new serial, [`TRIES`] sends
+//! at most.
 //!
-//! A configuration on trial (`reprise_output_trial_v1`) waits its turn like
-//! any other; then the model asks for the trial ([`Out::BeginTrial`]) and
-//! sends the configuration, covered by the trial ([`Configure::cover`]), only
-//! once the trial is held. A refused trial fails it unsent. One cancelled goes
-//! again, covered, only while its trial is held; it is never sent plain, so it
-//! cannot land outside its trial.
+//! A configuration on trial (`reprise_output_trial_v1`) is sent, covered ([`Configure::cover`]),
+//! only once its trial is held. A refused trial fails it unsent. One cancelled goes again only
+//! while its trial is held, so it cannot land outside its trial.
 
 use std::collections::VecDeque;
 
@@ -74,13 +65,12 @@ pub struct Head {
 }
 
 impl Head {
-    /// The mode it runs; None when `current` is unset or not in `modes`.
+    /// None when `current` is unset or not in `modes`.
     pub fn current_mode(&self) -> Option<HeadMode> {
         self.current.and_then(|i| self.modes.get(i)).copied()
     }
 
-    /// What it runs as a configuration that puts it back: on or off, its
-    /// mode, transform, scale and place.
+    /// What it runs as a configuration that puts it back.
     pub fn state(&self) -> HeadConfig {
         HeadConfig {
             enabled: Some(self.enabled),
@@ -96,21 +86,20 @@ impl Head {
 /// What to set on a head; a None keeps what it runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HeadConfig {
-    /// Some(false) turns the head off and the rest is ignored; Some(true) turns an off head on.
+    /// Some(false) turns the head off and the rest is ignored.
     pub enabled: Option<bool>,
     pub mode: Option<HeadMode>,
     pub transform: Option<Transform>,
     pub scale: Option<f64>,
     pub adaptive_sync: Option<bool>,
-    /// The head's top-left in the layout.
+    /// Top-left in the layout.
     pub position: Option<(i32, i32)>,
 }
 
 pub type HeadSet = Vec<(String, HeadConfig)>;
 
-/// The configurations a program asked for during one event
-/// (`Ctx::configure_head`), each with the number its answer carries, and what it asked of its
-/// trial.
+/// What a program asked for during one event (`Ctx::configure_head`), each configuration with the
+/// number its answer carries.
 #[derive(Debug, Default)]
 pub struct HeadRequests {
     next: u32,
@@ -118,10 +107,10 @@ pub struct HeadRequests {
     trial: Vec<TrialAsk>,
 }
 
-/// What a program asks of `reprise_output_trial_v1`.
+/// Through `reprise_output_trial_v1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrialAsk {
-    /// Begin a trial of `seconds`, then send configuration `serial` once it is held.
+    /// Configuration `serial` is sent once the trial is held.
     Begin {
         serial: u32,
         seconds: u32,
@@ -130,11 +119,11 @@ pub enum TrialAsk {
     Revert,
 }
 
-/// How a trial the program began ended, as `Event::TrialEnded`.
+/// For `Event::TrialEnded`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrialEnd {
     Kept,
-    /// The compositor put the outputs back: on revert, or when the seconds ran out.
+    /// On revert, or when the seconds ran out.
     Reverted,
     /// The outputs could not be put back.
     Failed,
@@ -145,18 +134,16 @@ impl HeadRequests {
         self.configure_all(vec![(name.to_string(), cfg)])
     }
 
-    /// Queue one configuration setting every head in `heads`; returns
-    /// its number.
+    /// One configuration for every head in `heads`; returns its number.
     pub fn configure_all(&mut self, heads: HeadSet) -> u32 {
         self.next = self.next.wrapping_add(1);
         self.asked.push((self.next, heads));
         self.next
     }
 
-    /// Queue one configuration as [`configure_all`](Self::configure_all) does, sent once a trial
-    /// of `seconds` is held: the compositor puts the outputs back unless
-    /// [`keep_trial`](Self::keep_trial) comes first. A trial the compositor refuses, or one it
-    /// does not offer, fails the configuration unsent.
+    /// [`configure_all`](Self::configure_all), sent once a trial of `seconds` is held: the
+    /// compositor puts the outputs back unless [`keep_trial`](Self::keep_trial) comes first. A
+    /// refused trial, or none offered, fails the configuration unsent.
     pub fn configure_on_trial(&mut self, heads: HeadSet, seconds: u32) -> u32 {
         let serial = self.configure_all(heads);
         self.trial.push(TrialAsk::Begin { serial, seconds });
@@ -167,7 +154,7 @@ impl HeadRequests {
         self.trial.push(TrialAsk::Keep);
     }
 
-    /// Have the compositor put the outputs back as they ran when the trial began.
+    /// The outputs go back as they ran when the trial began.
     pub fn revert_trial(&mut self) {
         self.trial.push(TrialAsk::Revert);
     }
@@ -183,7 +170,7 @@ impl HeadRequests {
 
 pub type ObjId = u32;
 
-/// A wlr-output-management event, its objects by id.
+/// A protocol event, its objects by id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum In {
     Head(ObjId),
@@ -211,7 +198,7 @@ pub enum In {
     Succeeded(u32),
     Failed(u32),
     Cancelled(u32),
-    /// The trial [`Out::BeginTrial`] asked for is held.
+    /// The answer to [`Out::BeginTrial`].
     TrialStarted,
     /// It was refused: another trial is held, or the compositor offers none.
     TrialRefused,
@@ -222,7 +209,7 @@ pub enum In {
     },
 }
 
-/// One head's part of a configuration: `enable_head`, with these set.
+/// `enable_head`, with these set.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ConfigHead {
     pub mode: Option<ObjId>,
@@ -232,16 +219,15 @@ pub struct ConfigHead {
     pub position: Option<(i32, i32)>,
 }
 
-/// A configuration to create, fill and send.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Configure {
-    /// Its answer comes back as `In::Succeeded(id)` and the like.
+    /// [`In::Succeeded`] and the like carry it.
     pub id: u32,
     /// The `done` serial it is built against.
     pub serial: u32,
     /// `test` rather than `apply`.
     pub test: bool,
-    /// Covered by the trial last begun before its apply: applied only while that trial is held.
+    /// Applied only while the trial last begun is held.
     pub cover: bool,
     /// Every head, `None` to disable it.
     pub heads: Vec<(ObjId, Option<ConfigHead>)>,
@@ -255,8 +241,7 @@ pub enum Out {
         ok: bool,
     },
     Configure(Configure),
-    /// Begin a trial of `seconds` for configuration `serial`; its answer comes back as
-    /// `In::TrialStarted` or `In::TrialRefused`.
+    /// For configuration `serial`; answered by `In::TrialStarted` or `In::TrialRefused`.
     BeginTrial {
         serial: u32,
         seconds: u32,
@@ -270,9 +255,9 @@ const TRIES: u8 = 3;
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum OnTrial {
     No,
-    /// A trial of these seconds is begun before it is sent.
+    /// Begin a trial of these seconds first.
     Begin(u32),
-    /// Its trial began: sent covered.
+    /// Its trial began.
     Covered,
 }
 
@@ -299,8 +284,7 @@ enum Answer {
 
 #[derive(Clone, Debug, Default)]
 struct Draft {
-    /// Everything but `modes`, `current` and `adaptive_sync`, which
-    /// [`Model::snapshot`] fills in.
+    /// [`Model::snapshot`] fills in `modes`, `current` and `adaptive_sync`.
     head: Head,
     modes: Vec<ObjId>,
     current: Option<ObjId>,
@@ -317,10 +301,9 @@ pub struct Model {
     serial: Option<u32>,
     queue: VecDeque<Job>,
     flight: Option<(u32, Job)>,
-    /// The configuration waiting for the trial [`Out::BeginTrial`] asked for.
+    /// Waits for the trial [`Out::BeginTrial`] asked for.
     begun: Option<Job>,
-    /// The configuration serial of the newest trial the program asked for: only its end
-    /// reaches the program.
+    /// A configuration serial: only this trial's end reaches the program.
     newest_trial: Option<u32>,
     /// The configuration serial of the trial held, from `started` to its end.
     held_trial: Option<u32>,
@@ -498,13 +481,12 @@ impl Model {
         out
     }
 
-    /// Queue `cfg` for the head called `name`, answered as `serial`.
+    /// Answered as `serial`.
     pub fn configure(&mut self, serial: u32, name: &str, cfg: HeadConfig) -> Vec<Out> {
         self.configure_all(serial, vec![(name.to_string(), cfg)])
     }
 
-    /// Queue one configuration setting every head in `heads`, answered
-    /// as `serial`.
+    /// One configuration for every head in `heads`, answered as `serial`.
     pub fn configure_all(&mut self, serial: u32, heads: HeadSet) -> Vec<Out> {
         self.queue_apply(serial, heads, OnTrial::No)
     }
@@ -521,16 +503,14 @@ impl Model {
         out
     }
 
-    /// Queue `heads` as [`configure_all`](Self::configure_all) does, sent only once a trial of
-    /// `seconds` is held.
+    /// Sent only once a trial of `seconds` is held.
     pub fn configure_on_trial(&mut self, serial: u32, heads: HeadSet, seconds: u32) -> Vec<Out> {
         self.newest_trial = Some(serial);
         self.queue_apply(serial, heads, OnTrial::Begin(seconds))
     }
 
-    /// The manager is gone: fail the request in flight and every queued
-    /// one, oldest first, end the trial held as failed (no end comes for it), and announce no
-    /// heads. Leaves the model empty.
+    /// The manager is gone: fails every request, oldest first, ends the trial held as failed (no
+    /// end comes for it), and announces no heads. Leaves the model empty.
     pub fn finish(&mut self) -> Vec<Out> {
         let jobs = self.flight.take().map(|(_, j)| j).into_iter();
         let mut out: Vec<Out> = jobs
@@ -618,8 +598,7 @@ impl Model {
         }
     }
 
-    /// The configuration `job` needs; None when one of its heads or modes
-    /// is gone.
+    /// None when a head or mode of `job` is gone.
     fn build(&mut self, job: &Job, serial: u32) -> Option<Configure> {
         let sets: Vec<(ObjId, Option<ConfigHead>)> = match job {
             Job::Apply { heads, .. } => heads
@@ -722,8 +701,7 @@ impl Model {
                     tries: tries + 1,
                 })
             }
-            // Cancelled every time: still unknown, asked again after the
-            // next done.
+            // Still unknown: asked again after the next done.
             (Job::Probe { .. }, Answer::Cancelled) => {}
             (Job::Probe { head, .. }, a) => {
                 if let Some(d) = self.draft(head) {
@@ -781,8 +759,7 @@ mod tests {
         evs.into_iter().flat_map(|e| m.event(e)).collect()
     }
 
-    /// Head 10, "DP-1", enabled on mode 11 (1920x1080@60, preferred) of
-    /// 11 and 12 (1280x720@60), adaptive sync off.
+    /// Head 10, "DP-1", on mode 11 (1920x1080@60) of 11 and 12 (1280x720@60).
     fn dp1() -> Vec<In> {
         vec![
             In::Head(10),
@@ -848,8 +825,6 @@ mod tests {
         );
     }
 
-    /// The first done asks each enabled head once, with a test turning
-    /// adaptive sync on; the heads go out when the answers are in.
     #[test]
     fn adaptive_sync_support_is_asked_once_with_a_test() {
         let mut m = Model::new(4);
@@ -899,8 +874,6 @@ mod tests {
         assert_eq!(h[0].adaptive_sync, AdaptiveSync::On, "on is proof enough");
     }
 
-    /// Three cancels leave the answer unknown: the head shows no adaptive
-    /// sync, and the next done asks again.
     #[test]
     fn adaptive_sync_cancelled_three_times_is_asked_again() {
         let mut m = Model::new(4);
@@ -1002,8 +975,7 @@ mod tests {
         );
     }
 
-    /// An arrangement places two heads in one configuration; a head it
-    /// names that is gone fails the whole request.
+    /// A head it names that is gone fails the whole request.
     #[test]
     fn one_configuration_places_several_heads() {
         let mut m = Model::new(3);
@@ -1275,8 +1247,7 @@ mod tests {
         assert_eq!(m.event(ended(2)), vec![Out::TrialEnded(TrialEnd::Reverted)]);
     }
 
-    /// A configure on trial goes out covered (`reprise_output_trial_v1.cover`): the compositor
-    /// applies it only while the trial is held.
+    /// A configure on trial goes out covered: applied only while the trial is held.
     fn covered(out: &[Out]) -> Option<u32> {
         match out {
             [Out::Configure(c)] if c.cover && !c.test => Some(c.id),
@@ -1312,8 +1283,7 @@ mod tests {
         );
     }
 
-    /// The program stalls between `started` and its configure: the configure goes out after the
-    /// trial ended, and the compositor cancels it.
+    /// The program stalls between `started` and its configure: the compositor cancels it.
     #[test]
     fn a_trial_configuration_sent_after_its_trial_ended_fails() {
         let mut m = Model::new(3);

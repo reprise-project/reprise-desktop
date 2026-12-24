@@ -48,8 +48,8 @@ fn program(name: &OsStr) -> Option<&'static str> {
     PROGRAMS.into_iter().find(|p| name == *p)
 }
 
-/// The program a command line of [`BINARY`] runs and the arguments it gets: argv[0]'s file name
-/// when that is a program, else the first argument.
+/// The program of a [`BINARY`] command line, by argv[0] or else the first argument, and its
+/// arguments.
 pub fn split(args: &[OsString]) -> Option<(&'static str, &[OsString])> {
     let first = Path::new(args.first()?).file_name().and_then(program);
     match first {
@@ -58,7 +58,7 @@ pub fn split(args: &[OsString]) -> Option<(&'static str, &[OsString])> {
     }
 }
 
-/// The program `pid` runs when its executable is [`BINARY`], from its command line.
+/// None when `pid`'s executable is not [`BINARY`].
 pub fn program_of(pid: i32) -> Option<&'static str> {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
     let exe = exe.as_os_str().as_bytes();
@@ -70,7 +70,6 @@ pub fn program_of(pid: i32) -> Option<&'static str> {
     split(&cmdline_args(&cmdline)).map(|(p, _)| p)
 }
 
-/// The arguments of a `/proc/<pid>/cmdline`, each ended by a NUL.
 fn cmdline_args(cmdline: &[u8]) -> Vec<OsString> {
     let cmdline = cmdline.strip_suffix(b"\0").unwrap_or(cmdline);
     cmdline

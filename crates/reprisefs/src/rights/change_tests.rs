@@ -21,7 +21,7 @@ fn both(access: Access) -> Change {
     }
 }
 
-/// `change` picked for the item now at `path`, and everything inside, outside of any home folder.
+/// With everything inside, outside of any home folder.
 fn pick(path: &Path, change: Change) -> Picked {
     Picked {
         change,
@@ -58,8 +58,7 @@ fn folder(p: &Path, mode: u32) {
     chmod(p, mode);
 }
 
-/// An ACL that gives account 12345 `named` under `mask`, and the group r; false, said, where the
-/// drive has none.
+/// False, with a line on stderr, where the drive keeps no ACLs.
 fn give_list(p: &Path, named: u8, mask: u8) -> bool {
     let mut acl = 2u32.to_le_bytes().to_vec();
     for (tag, rights, id) in [
@@ -734,7 +733,6 @@ fn everything_inside_changes_but_for_what_is_not_the_folders_and_undo_gives_it_b
     let redone = undone(&redo.inverses[0]);
     modes(given);
 
-    // One of them changed since keeps what it has.
     chmod(&at("top/in/run"), 0o705);
     let out = undone(&redone.inverses[0]);
     assert_eq!(out.unmerged.len(), 1);
@@ -874,7 +872,6 @@ fn passed(group: u8, others: u8) -> Option<Passed> {
     Some(Passed { group, others })
 }
 
-/// Whether the drive of `p` keeps default ACLs; said where not.
 fn passes_on(p: &Path) -> bool {
     let can = ForNew::read(p) != ForNew::NoDrive;
     if !can {
@@ -1040,7 +1037,6 @@ fn everything_inside_passes_the_choice_on_and_undo_and_redo_carry_it() {
     undone(&redo.inverses[0]);
     assert_eq!(["top", "top/in"].map(of), all);
 
-    // What it passes on moved since, so an Undo leaves it.
     let done = allow_inside(&at("top"), others(Access::None), &Meter::default()).unwrap();
     passing::write(&at("top/in"), passed(0, 5)).unwrap();
     undone(&done.undo.expect("an Undo"));

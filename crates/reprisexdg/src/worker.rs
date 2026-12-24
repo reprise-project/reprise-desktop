@@ -1,10 +1,8 @@
-//! Reads and writes of files under a home that may lie on a network mount that stopped answering.
-//! A [`Worker`] runs them one at a time, in order, on a thread of its own, so a dead mount holds
-//! that thread and never the caller's loop. The caller waits a deadline for an answer and goes on
-//! with the last good value; while a job it gave up on has not finished, later asks return at once
-//! and queue nothing but the latest [`Worker::ask_or_leave`] per key, so a dead mount costs one
-//! thread, one wait and one job per key behind it.
-//! The thread is a [`Queue`]'s, which ends after [`IDLE`] without a job.
+//! Reads and writes files under a home that may lie on a dead network mount. A [`Worker`] runs them
+//! in order on a thread of its own, never on the caller's loop. The caller waits a deadline and
+//! goes on with the last good value; while a job it gave up on has not finished, later asks return
+//! at once and queue nothing but the latest [`Worker::ask_or_leave`] per key, so a dead mount costs
+//! one thread, one wait and one job per key.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
@@ -19,8 +17,8 @@ pub const IDLE: Duration = Duration::from_secs(10);
 
 type Job = Box<dyn FnOnce() + Send>;
 
-/// Jobs run one at a time, in the order they came, on a thread that starts at a job and ends
-/// after [`IDLE`] without one. A job that panics leaves the ones behind it running.
+/// Runs jobs in order on a thread that starts at a job and ends after [`IDLE`] without one. A job
+/// that panics leaves the ones behind it running.
 pub struct Queue<J> {
     thread: String,
     idle: Duration,
@@ -40,7 +38,7 @@ impl<J: Send + 'static> Queue<J> {
         }
     }
 
-    /// Queues `job` behind the jobs before it; hands it back if no thread starts.
+    /// Hands `job` back if no thread starts.
     pub fn send(&self, job: J) -> Result<(), J> {
         let mut jobs = lock(&self.jobs);
         let started = match &*jobs {
@@ -92,9 +90,9 @@ impl<J: Send + 'static> Queue<J> {
     }
 }
 
-/// The job sent since the thread behind `jobs` stopped waiting, else None and the next
-/// [`Queue::send`] starts another thread. `jobs` is the locked queue: no send comes between the
-/// look and the end.
+/// The job sent since the thread behind `jobs` stopped waiting; else `None`, and the next
+/// [`Queue::send`] starts another thread. `jobs` is locked, so no send comes between the look and
+/// the end.
 fn last_look<J>(jobs: &mut Option<Sender<J>>, rx: &Receiver<J>) -> Option<J> {
     let job = rx.try_recv().ok();
     if job.is_none() {
@@ -129,7 +127,6 @@ struct State {
     wake: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
-/// A job's answer, once the worker gets to it.
 pub struct Answer<T> {
     rx: Receiver<T>,
     seq: u64,
@@ -141,7 +138,7 @@ impl Worker {
         Worker::with_state(name, State::default())
     }
 
-    /// A worker that calls `wake` on its thread after each job, for a loop to take a late answer.
+    /// Calls `wake` on its thread after each job, for a loop to take a late answer.
     pub fn waking(name: &'static str, wake: impl Fn() + Send + Sync + 'static) -> Worker {
         let state = State {
             wake: Some(Box::new(wake)),
@@ -169,7 +166,6 @@ impl Worker {
         }
     }
 
-    /// Queues `job` behind the jobs before it.
     pub fn send<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
         let (tx, rx) = channel();
         let mut sent = lock(&self.state.sent);
@@ -198,8 +194,7 @@ impl Worker {
         }
     }
 
-    /// `job`'s answer if it comes within `wait`; None past it, and None at once, queuing nothing,
-    /// while the worker is [`Worker::stuck`].
+    /// `None` past `wait`, and at once, queuing nothing, while the worker is [`Worker::stuck`].
     pub fn ask<T: Send + 'static>(
         &self,
         wait: Duration,
@@ -211,8 +206,8 @@ impl Worker {
         self.send(job).wait(wait)
     }
 
-    /// Queues `job`, a write that must happen, and waits up to `wait` for its answer; while the
-    /// worker is [`Worker::stuck`] it waits for nothing and the answer is dropped.
+    /// Queues a write that must happen and waits up to `wait` for its answer, or not at all while
+    /// the worker is [`Worker::stuck`].
     pub fn run<T: Send + 'static>(
         &self,
         wait: Duration,
@@ -223,10 +218,9 @@ impl Worker {
         if stuck { None } else { answer.wait(wait) }
     }
 
-    /// `job`'s answer if it comes within `wait`; past it None, and the worker hands the answer to
-    /// `late` when the job ends. A job that panics answers neither. While the worker is
-    /// [`Worker::stuck`] nothing waits, and the job takes `key`'s place behind the stuck one: a
-    /// later ask_or_leave with that key replaces it, dropping it and its `late` unrun.
+    /// Past `wait`, `None`, and the worker hands the answer to `late` when the job ends; a panicked
+    /// job answers neither. While the worker is [`Worker::stuck`] nothing waits, and the job takes
+    /// `key`'s place behind the stuck one, dropping the job and `late` that were there unrun.
     pub fn ask_or_leave<T: Send + 'static>(
         &self,
         key: &str,
@@ -262,7 +256,7 @@ impl Worker {
         }
     }
 
-    /// Puts `job` in `key`'s place behind the stuck job, dropping the one there.
+    /// Drops the job in `key`'s place.
     fn leave_behind(&self, key: &str, job: Job) {
         let mut next = lock(&self.state.next);
         let queued = !next.is_empty();
@@ -311,8 +305,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<T> Answer<T> {
-    /// The answer, if it comes within `wait`; past it the worker counts as stuck until this job
-    /// finishes.
+    /// Past `wait` the worker counts as stuck until this job finishes.
     pub fn wait(&self, wait: Duration) -> Option<T> {
         match self.rx.recv_timeout(wait) {
             Ok(answer) => Some(answer),
@@ -324,13 +317,12 @@ impl<T> Answer<T> {
         }
     }
 
-    /// Whether the job has finished, or was dropped unrun. Unlike [`Answer::take`] it can be
-    /// asked again after the answer was taken.
+    /// Also when dropped unrun. Unlike [`Answer::take`] it can be asked again after the answer was
+    /// taken.
     pub fn finished(&self) -> bool {
         self.state.done.load(Ordering::Acquire) >= self.seq
     }
 
-    /// The answer, if it has come.
     pub fn take(&self) -> Option<T> {
         self.rx.try_recv().ok()
     }
@@ -340,7 +332,7 @@ impl<T> Answer<T> {
         self.rx.try_recv()
     }
 
-    /// The answer, however long it takes; None if the job panicked.
+    /// However long it takes; `None` if the job panicked.
     pub fn recv(&self) -> Option<T> {
         self.rx.recv().ok()
     }

@@ -1,8 +1,7 @@
-//! The Secret Service (`org.freedesktop.secrets`): search, store and delete passwords by
-//! attributes. Each call gives up after [`CALL`]. A locked collection is unlocked, or a missing
-//! one made, through the service's own prompt, and only for a caller that passes an [`Until`]:
-//! the prompt's wait ends with the person's answer, when the service leaves the bus, or when the
-//! `Until` ends first, which dismisses the prompt.
+//! The Secret Service: search, store and delete passwords by attributes. The service's own prompt
+//! unlocks a locked collection or makes a missing one, only for a caller that passes an [`Until`].
+//! It ends with the person's answer, when the service leaves the bus, or when the `Until` ends,
+//! which dismisses it.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -28,7 +27,6 @@ pub const CALL: Duration = Duration::from_secs(5);
 /// How long the blocking [`Secrets::lookup`] and [`Secrets::store`] wait on the keyring's
 /// prompt: time to type a keyring password, after which a prompt nobody answers frees the thread.
 pub const PROMPT_WAIT: Duration = Duration::from_secs(120);
-/// How often [`Secrets::appears`] searches again.
 pub const APPEAR_POLL: Duration = Duration::from_millis(100);
 
 /// The compositor view that gives each keyring prompt the keyboard, and the turn its prompts take
@@ -58,7 +56,6 @@ pub type Until<'a> = Pin<&'a mut (dyn Future<Output = ()> + Send)>;
 /// `(session, parameters, value, content type)`, the spec's Secret struct.
 type Secret = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
 
-/// Why a call to the service did nothing.
 #[derive(Debug)]
 pub enum Error {
     /// A call failed or took longer than [`CALL`].
@@ -85,13 +82,11 @@ impl From<zbus::Error> for Error {
     }
 }
 
-/// A found item: its attributes and its secret as text.
 pub struct Found {
     pub attributes: HashMap<String, String>,
     pub secret: Zeroizing<String>,
 }
 
-/// An item [`Secrets::search`] found.
 #[derive(Clone, Debug)]
 pub struct Item {
     pub path: OwnedObjectPath,
@@ -133,9 +128,8 @@ pub fn available() -> bool {
     })
 }
 
-/// Whether the service on `conn` has a default collection that is unlocked, so a store into it
-/// needs no prompt. False without a service, without a default collection, while it is locked,
-/// or when a call fails or takes longer than [`CALL`].
+/// Whether the default collection exists and is unlocked, so a store needs no prompt. False too
+/// when a call fails or takes longer than [`CALL`].
 pub async fn default_unlocked(conn: &Connection) -> bool {
     let alias = async {
         let call = conn.call_method(Some(NAME), PATH, Some(SERVICE), "ReadAlias", &("default",));
@@ -175,8 +169,7 @@ impl Secrets {
             .ok()
     }
 
-    /// A session with the service on `conn`, started if it is not running. An error when the
-    /// bus has none or it can't be started.
+    /// A session with the service on `conn`, started if it is not running.
     pub async fn connect(conn: Connection) -> zbus::Result<Secrets> {
         let body = ("plain", Variant::from(""));
         let call = conn.call_method(Some(NAME), PATH, Some(SERVICE), "OpenSession", &body);
@@ -198,7 +191,6 @@ impl Secrets {
         }
     }
 
-    /// Ends the session.
     pub async fn close(self) {
         if let Err(e) = self
             .call(self.session.as_str(), SESSION, "Close", &())
@@ -244,10 +236,7 @@ impl Secrets {
         })
     }
 
-    /// Stores `secret` labelled `label` under `attributes` in the default collection,
-    /// replacing an item with the same attributes. The collection is made when there is none,
-    /// and unlocked when the service refuses a locked one; either prompt ends after
-    /// [`PROMPT_WAIT`].
+    /// [`Self::write`], blocking; the service's prompt ends after [`PROMPT_WAIT`].
     pub fn store(
         &self,
         label: &str,
@@ -335,10 +324,9 @@ impl Secrets {
         Err(Error::Locked)
     }
 
-    /// Stores `secret` labelled `label` under `attributes` in the default collection, replacing
-    /// an item with the same attributes; the collection is made when there is none, and
-    /// unlocked first when the service refuses a locked one. A locked or missing collection
-    /// needs `prompt`, else [`Error::Locked`]. The new item's path, when the service names it.
+    /// Stores `secret` in the default collection, replacing an item with the same `attributes`. The
+    /// service's `prompt` unlocks a locked collection or makes a missing one; without it that is
+    /// [`Error::Locked`]. The new item's path, when the service names it.
     pub async fn write(
         &self,
         label: &str,
@@ -385,10 +373,9 @@ impl Secrets {
         Ok(OwnedObjectPath::try_from(result).ok())
     }
 
-    /// Whether an unlocked item with every one of `attributes`, whose `Modified` is at or after
-    /// `since` (Unix seconds), turns up within `wait`, searched every [`APPEAR_POLL`]: a store
-    /// another process makes, such as a secret agent's SaveSecrets, lands after the call that
-    /// caused it returns. An older or locked item is one that store didn't write.
+    /// Whether an unlocked item with `attributes`, `Modified` at or after `since` (Unix seconds),
+    /// turns up within `wait`: a store by another process, such as a secret agent's SaveSecrets,
+    /// lands after the call that caused it returns.
     pub async fn appears(
         &self,
         attributes: &HashMap<&str, &str>,
@@ -490,10 +477,9 @@ impl Secrets {
         self.prompt(&shown, Some(until)).await.map(drop)
     }
 
-    /// Runs the service's prompt at `shown` ("/" is none) and waits for the person's answer, its
-    /// result, once no other prompt armed the same way holds the turn ([`Arming`]). [`Error::Locked`] without `until`;
-    /// [`Error::Dismissed`] when the person dismissed it, `until` ended first, or the service left
-    /// the bus meanwhile.
+    /// Runs the service's prompt at `shown` ("/" is none) once it holds [`Arming`]'s turn, and
+    /// waits for the person's answer. [`Error::Locked`] without `until`; [`Error::Dismissed`] when
+    /// dismissed, when `until` ended first, or when the service left the bus.
     async fn prompt(
         &self,
         shown: &OwnedObjectPath,
@@ -673,7 +659,6 @@ mod tests {
             self.tell(what);
         }
 
-        /// Tells `what` without logging it.
         fn tell(&self, what: &'static str) {
             let _ = self.tell.try_send(what);
         }
@@ -742,7 +727,6 @@ mod tests {
         (service, secrets, seen)
     }
 
-    /// [`serving`], its prompt reporting to `shown`.
     fn serving_to(bus: &crate::testbus::Bus, fails: bool, shown: Seen) -> (Connection, Secrets) {
         let connect = |a: &str| crate::wait(crate::testbus::connect(a));
         let service = connect(&bus.1);
@@ -1027,7 +1011,6 @@ mod tests {
 
     const VIEW: &str = "reprise.view.session1";
 
-    /// [`arming`], the view holding each arm for `hold`.
     fn arming_held(bus: &crate::testbus::Bus, fails: bool, hold: Hold) -> Armed {
         arming_by(bus, fails, hold, false, std::process::id())
     }
@@ -1103,8 +1086,7 @@ mod tests {
 
     const ONE: [&str; 5] = ["armed", "shown", "dismissed", "closed", "disarmed"];
 
-    /// What a compositor's view and a prompt whose `Prompt` call `fails` saw of one armed prompt
-    /// withdrawn once it is shown, `n` of them awaited ([`next`]).
+    /// The first `n` reports of a prompt armed, shown and withdrawn, whose `Prompt` call may fail.
     fn armed_prompt(bus: &crate::testbus::Bus, fails: bool, n: usize) -> Vec<&'static str> {
         let (_service, _view, secrets, seen, tell) = arming(bus, fails);
         let mut until: Until<'_> = pin!(told(&tell, "shown"));

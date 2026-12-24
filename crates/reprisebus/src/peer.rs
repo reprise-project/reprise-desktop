@@ -1,14 +1,12 @@
-//! Which process a session bus peer is, whether it runs in a Flatpak sandbox, which may own any
-//! name under its app id, and which app it is ([`app_identity`]).
+//! Which process and which app a session bus peer is ([`app_identity`]), and whether it runs in a
+//! Flatpak sandbox, which may own any name under its app id.
 //!
-//! A file a Flatpak peer names opens inside its sandbox's root ([`Identities::files`]). The peer
-//! is often the app's `xdg-dbus-proxy`, whose root shows the host's folders, so the root comes
-//! from the sandbox Flatpak recorded for the instance the peer's `.flatpak-info` names:
-//! `$XDG_RUNTIME_DIR/.flatpak/<instance>/bwrapinfo.json`, which only programs outside the
-//! sandbox can write. Its `child-pid` counts only while that process shows the same app and
-//! instance in the recorded mount namespace, not the host's, and still runs once its root is
-//! open. That namespace must also be the peer's own, unless the peer's `.flatpak-info` says it
-//! is the proxy, which runs outside it.
+//! A file a Flatpak peer names opens inside its sandbox's root ([`Identities::files`]). The peer is
+//! often the app's `xdg-dbus-proxy`, whose root shows the host's folders, so the root comes from
+//! `$XDG_RUNTIME_DIR/.flatpak/<instance>/bwrapinfo.json`, which only programs outside the sandbox
+//! can write. Its `child-pid` counts only while that process shows the same app and instance in the
+//! recorded mount namespace, not the host's, and still runs once its root is open. That namespace
+//! must also be the peer's own, unless the peer is the proxy, which runs outside it.
 
 use crate::mutex::lock;
 use std::collections::HashMap;
@@ -21,7 +19,6 @@ use zbus::Connection;
 use zbus::fdo::ConnectionCredentials;
 use zbus::message::Header;
 
-/// Which app a bus peer is, as its process shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppIdentity {
     /// A Flatpak app by its app id, or a strictly confined snap by `<snap>_<app>`, the id of the
@@ -86,8 +83,7 @@ impl From<Placement> for AppIdentity {
     }
 }
 
-/// Where a process runs, by the rules of docs/security.md, "Sandboxed programs". The compositor's
-/// sandbox filter and [`app_identity`] both read it.
+/// Where a process runs, by the rules of docs/security.md, "Sandboxed programs".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placement {
     /// Outside any sandbox; `desktop_id` names the Reprise app scope it runs in (no `.desktop`).
@@ -103,9 +99,8 @@ pub enum Placement {
     Unknown,
 }
 
-/// Where the process `pidfd` names, `pid` here, runs, read from `proc` (`/proc` outside tests).
-/// The reads count only if it still runs after them: its pidfd unreaped (so `pid` was not
-/// reused), no zombie.
+/// Where the process `pidfd` names, `pid` here, runs, read from `proc`. The reads count only if it
+/// still runs after them, so `pid` was not reused.
 pub fn placement(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Placement {
     seen_live(pidfd, pid, proc).map_or(Placement::Unknown, |s| s.placement())
 }
@@ -139,7 +134,6 @@ fn seen_live(pidfd: BorrowedFd<'_>, pid: i32, proc: &Path) -> Option<Seen> {
     })
 }
 
-/// What `proc` shows of the process, its [`Seen::flatpak_info`] read by `info` from its folder.
 fn seen(
     pidfd: BorrowedFd<'_>,
     pid: i32,
@@ -284,8 +278,7 @@ fn flatpak_info_at(root: &OwnedFd) -> Option<Option<String>> {
     ))
 }
 
-/// The text of regular file `name` in `dir`, at most `max` bytes, its last step no link and
-/// opened without blocking on a FIFO.
+/// At most `max` bytes of regular file `name` in `dir`; `O_NONBLOCK` so a FIFO can't hold it.
 fn read_small_at(dir: &impl AsRawFd, name: &std::ffi::CStr, max: u64) -> Option<String> {
     let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
     let file = std::fs::File::from(open_at(dir, name, flags)?);
@@ -330,12 +323,10 @@ fn alive(pidfd: BorrowedFd<'_>) -> bool {
     r == 0
 }
 
-/// `name` in the `[Application]` group of a `.flatpak-info` or instance `info` key file.
 pub fn app_of_flatpak_info(info: &str) -> Option<String> {
     key_of_flatpak_info(info, "Application", "name")
 }
 
-/// `key` in group `wanted` of a `.flatpak-info`, when it is set.
 fn key_of_flatpak_info(info: &str, wanted: &str, key: &str) -> Option<String> {
     let mut group = "";
     for line in info.lines().map(str::trim) {
@@ -404,9 +395,8 @@ fn snap_app(snap_dot_app: &str) -> Option<String> {
     (!snap.is_empty() && !app.is_empty()).then(|| format!("{snap}_{app}"))
 }
 
-/// The desktop entry id (no `.desktop`) in a Reprise app scope unit,
-/// `app-reprise-<id>-<suffix>.scope`, unescaped; None for any other unit. The id is unit-escaped
-/// and the suffix is fields joined by `x`, so the id ends at the last dash.
+/// The desktop entry id in a Reprise app scope unit, `app-reprise-<id>-<suffix>.scope`, unescaped.
+/// The id is unit-escaped and the suffix joined by `x`, so the id ends at the last dash.
 pub fn scope_app(unit: &str) -> Option<String> {
     let rest = unit.strip_prefix("app-reprise-")?.strip_suffix(".scope")?;
     let (id, suffix) = rest.rsplit_once('-')?;
@@ -458,8 +448,7 @@ impl Identities {
         }
     }
 
-    /// These identities with Flatpak's records read from `runtime` in place of
-    /// `$XDG_RUNTIME_DIR`.
+    /// Reads Flatpak's records from `runtime` in place of `$XDG_RUNTIME_DIR`.
     pub fn with_runtime_dir(self, runtime: impl Into<PathBuf>) -> Self {
         Identities {
             runtime: Some(runtime.into()),
@@ -499,8 +488,7 @@ impl Identities {
         lock(&self.known).clear();
     }
 
-    /// Where the files `peer` on `conn` names are, read afresh on each call; a Flatpak root
-    /// lives as long as its holder keeps it.
+    /// Where the files `peer` names are; a Flatpak root lives as long as its holder keeps it.
     pub async fn files(&self, conn: &Connection, peer: &str) -> Files {
         if conn.unique_name().is_none() {
             return Files::Unknown;
@@ -581,16 +569,14 @@ impl Identities {
     }
 }
 
-/// The unique name owning `name`, when it has an owner.
 pub(crate) async fn owner(conn: &Connection, name: &str) -> Option<String> {
     let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
     let name = zbus::names::BusName::try_from(name).ok()?;
     Some(dbus.get_name_owner(name).await.ok()?.to_string())
 }
 
-/// Whether `peer` on `conn` runs in a Flatpak sandbox or a strict or devmode snap, as
-/// [`placement`] tells them. A peer the bus gives no process fd for (dbus-broker and dbus-daemon
-/// 1.15+ do), that is gone, or whose root can't be read counts as sandboxed.
+/// Whether `peer` runs in a sandbox, as [`placement`] tells it. A peer the bus gives no process fd
+/// for, that is gone, or whose root can't be read counts as sandboxed.
 pub async fn sandboxed(conn: &Connection, peer: &str) -> bool {
     sandboxed_under(conn, peer, Path::new("/proc")).await
 }
@@ -621,10 +607,9 @@ pub(crate) async fn on_host(conn: &Connection, peer: &str, proc: &Path) -> bool 
     matches!(placement(fd.as_fd(), pid, proc), Placement::Host { .. })
 }
 
-/// Refuses method calls from sandboxed peers ([`sandboxed`]) with AccessDenied. Flatpak lets an
-/// app own and call any name under its app id, and a snap's AppArmor profile is all that keeps it
-/// off a name, so a service on an `org.reprise.*` name checks each caller. A Flatpak caller's
-/// process, as the bus reports it, is its bus proxy, which runs in the sandbox.
+/// Refuses method calls from sandboxed peers with AccessDenied. Flatpak lets an app own and call
+/// any name under its app id, and only its AppArmor profile keeps a snap off a name, so a service
+/// on an `org.reprise.*` name checks each caller.
 #[derive(Clone, Debug)]
 pub struct HostOnly {
     proc: PathBuf,
@@ -644,12 +629,10 @@ impl HostOnly {
         }
     }
 
-    /// Whether `peer` on `conn` runs in a sandbox, as [`sandboxed`] judges it.
     pub async fn sandboxed(&self, conn: &Connection, peer: &str) -> bool {
         sandboxed_under(conn, peer, &self.proc).await
     }
 
-    /// Ok when the call `header` carries came from outside a sandbox, as [`sandboxed`] judges it.
     pub async fn check(&self, conn: &Connection, header: &Header<'_>) -> zbus::fdo::Result<()> {
         let refused = || zbus::fdo::Error::AccessDenied("not from a sandbox".into());
         let sender = header.sender().ok_or_else(refused)?;
@@ -671,14 +654,12 @@ pub async fn is_process(conn: &Connection, peer: &str, pid: u32) -> zbus::Result
     Ok(fd.is_some_and(|fd| pid_of(&fd) == Some(pid)))
 }
 
-/// The pid of `peer`'s process, read through the pidfd the bus gives for it; None without one, or
-/// once the process is gone.
+/// `peer`'s pid, read through the pidfd the bus gives; None without one or once it is gone.
 pub async fn pid(conn: &Connection, peer: &str) -> Option<u32> {
     pid_of(&process_fd(conn, peer).await.ok()??)
 }
 
-/// `peer`'s pid and [`placement`], read through one pidfd; None without one, or once the process
-/// is gone.
+/// `peer`'s [`pid`] and [`placement`], read through one pidfd.
 pub async fn placed_pid(conn: &Connection, peer: &str) -> Option<(u32, Placement)> {
     let fd = process_fd(conn, peer).await.ok()??;
     let pid = pid_of(&fd)?;
@@ -686,7 +667,6 @@ pub async fn placed_pid(conn: &Connection, peer: &str) -> Option<(u32, Placement
     Some((pid, placed))
 }
 
-/// The pidfd of `peer`'s process, as the bus reports it.
 async fn process_fd(conn: &Connection, peer: &str) -> zbus::Result<Option<zbus::OwnedFd>> {
     let reply = conn
         .call_method(
@@ -723,7 +703,6 @@ pub(crate) mod tests {
 
     pub(crate) use crate::testbus::{Bus, bus};
 
-    /// A `proc` folder in which this process shows a `/.flatpak-info`.
     pub(crate) fn sandboxed_proc() -> tempfile::TempDir {
         let proc = tempfile::tempdir().unwrap();
         let root = proc
@@ -737,8 +716,7 @@ pub(crate) mod tests {
 
     const USER: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
 
-    /// A `proc` folder in which this process shows `files`, paths under `/proc/<pid>` and their
-    /// texts, and runs.
+    /// A `proc` folder where this process runs and shows `files`: paths under `/proc/<pid>`, texts.
     pub(crate) fn proc_showing(files: &[(&str, &str)]) -> tempfile::TempDir {
         let proc = tempfile::tempdir().unwrap();
         let dir = proc.path().join(std::process::id().to_string());

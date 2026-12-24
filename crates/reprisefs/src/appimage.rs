@@ -33,7 +33,6 @@ pub const ADD_FLAG: &str = "--appimage-add";
 /// The most an icon inside an AppImage may hold, in bytes.
 const FILE_MAX: u64 = 8 << 20;
 
-/// The most read of an image's listing, in bytes.
 const LISTING_MAX: u64 = 64 << 10;
 
 const READ_CPU_SECS: u64 = 8;
@@ -43,7 +42,6 @@ const ENTRY_ICON: u32 = 256;
 
 pub(crate) const NAME_CHARS: usize = 80;
 
-/// Whether the listed `it` is an AppImage.
 pub fn is(it: &crate::listing::Item) -> bool {
     !it.is_dir && it.shortcut.is_none() && it.mime.as_deref() == Some(MIME)
 }
@@ -104,7 +102,6 @@ fn listed(listing: &[u8]) -> impl Iterator<Item = &[u8]> {
         })
 }
 
-/// An AppImage's squashfs image.
 struct Image<'a> {
     file: &'a Path,
     offset: u64,
@@ -205,7 +202,6 @@ pub fn icon_file(path: &Path) -> Option<PathBuf> {
     Thumbnails::at(Thumbnails::default_dir()?, "reprise", 0).file_of(path, &meta)
 }
 
-/// What [`look_inside`] found in an AppImage.
 #[derive(Debug, Default)]
 struct Inside {
     entry: String,
@@ -299,7 +295,6 @@ pub fn of_entry(entry: &apps::AppEntry) -> Option<PathBuf> {
     (entry.id.stem() == entry_stem(Path::new(file))).then(|| file.into())
 }
 
-/// What opening documents in an AppImage comes to ([`open_in`]).
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenIn {
     /// It asks first, as opening the AppImage itself does.
@@ -331,17 +326,14 @@ pub fn allow_and_open_in(image: &Path, docs: &[PathBuf], shown: Shown) -> io::Re
     open_in(image, docs, Confirm::Answered(allowed))
 }
 
-/// The Start menu entry [`add`] writes for the AppImage `file`.
 pub fn entry_path(file: &Path) -> Option<PathBuf> {
     Some(files(&reprisexdg::data_home()?, file).0)
 }
 
-/// Where [`add`] keeps the icon of the AppImage `file`.
 pub fn entry_icon(file: &Path) -> Option<PathBuf> {
     Some(files(&reprisexdg::data_home()?, file).1)
 }
 
-/// Whether [`add`] put the AppImage `file` in the Start menu.
 pub fn in_start_menu(file: &Path) -> bool {
     entry_path(file).is_some_and(|e| e.exists())
 }
@@ -352,8 +344,7 @@ pub fn gone_from_its_entry(file: &Path) -> bool {
     apps::file_gone(file) && in_start_menu(file)
 }
 
-/// The question on opening the entry of the AppImage `file` that is gone: its text, and the
-/// buttons, Remove first.
+/// The question on opening the entry of a gone AppImage: its text, and the buttons, Remove first.
 pub fn gone_question(file: &Path) -> (String, [String; 2]) {
     (
         tr!("appimage-gone-text", name = shown_name(file)),
@@ -378,7 +369,6 @@ fn shown_name(file: &Path) -> String {
     crate::names::shown_line(&name, usize::MAX)
 }
 
-/// The entry [`add`] made: its name and the Start menu folder it is filed in.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Added {
     pub name: String,

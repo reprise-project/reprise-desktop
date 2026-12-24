@@ -11,16 +11,12 @@ pub struct SnapConfig {
     pub distance: i32,
 }
 
-/// `[window_snapping] distance`'s default: how far in from the usable area's edges a
-/// title-bar drag snaps.
 pub const SNAP_DISTANCE_DEFAULT: i32 = 30;
 
 pub const SNAP_DISTANCE_MAX: i32 = 100;
 
-/// The most `[windows] dim_inactive` darkens, in percent.
 pub const DIM_INACTIVE_MAX: u8 = 40;
 
-/// The most frames a second `[windows] hidden_frame_rate` takes.
 pub const HIDDEN_FRAME_RATE_MAX: u32 = 240;
 
 impl Default for SnapConfig {
@@ -66,7 +62,6 @@ impl FromStr for ShotFormat {
     }
 }
 
-/// `[screenshot] png_compression`: how hard a saved PNG is squeezed; every level is lossless.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PngCompression {
     Fast,
@@ -105,7 +100,6 @@ impl FromStr for PngCompression {
 /// `[screenshot] screen`: what `PrtSc` takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ShotScreen {
-    /// Every screen in one picture.
     #[default]
     All,
     /// The screen under the pointer.
@@ -135,9 +129,7 @@ impl FromStr for ShotScreen {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScreenshotConfig {
     pub save: bool,
-    /// Screen recordings carry what plays on the default output.
     pub record_sound: bool,
-    /// The sound `record_sound` records has the default source mixed in.
     pub record_microphone: bool,
     pub format: ShotFormat,
     pub png_compression: PngCompression,
@@ -154,7 +146,6 @@ pub struct ScreenshotConfig {
 }
 
 impl ScreenshotConfig {
-    /// The saved file's format with its settings, for [`reprisefs::stillfile::encode`].
     pub fn still(&self) -> reprisefs::stillfile::Still {
         use reprisefs::stillfile::{PngLevel, Still};
         match self.format {
@@ -219,17 +210,12 @@ impl Default for OsdConfig {
     }
 }
 
-/// `[folders]`: how Explorer and the desktop open and list files (Explorer's Folder Options).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoldersConfig {
-    /// A folder opened from Explorer's view gets a window of its own.
     pub new_window: bool,
-    /// Pointing at an item selects it and a click opens it.
     pub single_click: bool,
     pub show_hidden: bool,
-    /// Explorer and the desktop hide a known file type's extension.
     pub hide_extensions: bool,
-    /// Explorer shows an item's infotip when the pointer rests on it.
     pub tips: bool,
 }
 
@@ -251,7 +237,6 @@ pub struct PreviewsConfig {
     pub fps: u32,
 }
 
-/// `[switcher] size` by name.
 pub fn switcher_size(name: &str) -> Option<reprisekit::switcher::Size> {
     use reprisekit::switcher::Size;
     Some(match name {
@@ -364,7 +349,6 @@ pub struct SwitcherConfig {
 }
 
 impl SwitcherConfig {
-    /// `interface`'s switcher defaults, kept in sync with `Settings::for_interface` in reprise-settings.
     pub fn default_for(interface: Interface) -> SwitcherConfig {
         let glass = interface == Interface::Glass;
         SwitcherConfig {
@@ -386,8 +370,6 @@ impl SwitcherConfig {
 pub struct SessionConfig {
     pub restore: bool,
     pub exclude: Vec<String>,
-    /// Log Off ends every app scope Reprise started and every process left in the login session,
-    /// windowless ones too.
     pub end_processes: bool,
 }
 
@@ -405,8 +387,7 @@ impl Default for SessionConfig {
 pub struct ClipboardConfig {
     pub history: bool,
     pub terminal_apps: Vec<String>,
-    /// Sandboxed (Flatpak) app ids that may use the clipboard managers'
-    /// data control protocols, which read the clipboard at any time.
+    /// Sandboxed (Flatpak) app ids that may read the clipboard at any time through data control.
     pub trusted_apps: Vec<String>,
 }
 
@@ -451,10 +432,9 @@ impl Default for FocusConfig {
     }
 }
 
-/// Whether `[focus] prompts` entry `entry` names the program file `exe` (a `/proc/PID/exe`
-/// target). An absolute path names that file. A bare name names a file of that name a package
-/// installed: under `/usr`, outside `/usr/local`. This keeps a copy in the user's home from
-/// matching by accident; docs/security.md "Focus" says what it cannot stop.
+/// Whether `[focus] prompts` entry `entry` names the program file `exe` (a `/proc/PID/exe` target):
+/// an absolute path that file, a bare name one under `/usr` but not `/usr/local`, so a copy in the
+/// user's home can't match by accident (docs/security.md "Focus").
 pub fn prompt_matches(entry: &str, exe: &[u8]) -> bool {
     // The kernel appends " (deleted)" once an upgrade replaces the file.
     let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
@@ -477,17 +457,13 @@ pub struct NotificationsConfig {
     pub sound: bool,
     /// (from, to) in minutes after local midnight; `to` before `from` runs past midnight.
     pub quiet_hours: Option<(u32, u32)>,
-    /// Do Not Disturb turns itself on while a window is full screen, on any screen, and while the
-    /// screen is shared.
     pub auto_dnd: bool,
     /// Programs whose balloons stay in the history only, by desktop entry id or app name.
     pub no_balloons: Vec<String>,
-    /// Programs whose balloons play no sound.
     pub no_sounds: Vec<String>,
 }
 
 impl NotificationsConfig {
-    /// Whether `minute` (after local midnight) falls in the quiet hours.
     pub fn quiet_at(&self, minute: u32) -> bool {
         match self.quiet_hours {
             Some((from, to)) if from <= to => (from..to).contains(&minute),
@@ -496,7 +472,6 @@ impl NotificationsConfig {
         }
     }
 
-    /// Whether `program` (a desktop entry id or app name) raises balloons.
     pub fn shows_balloons(&self, program: &str) -> bool {
         !program_listed(&self.no_balloons, program)
     }
@@ -506,14 +481,12 @@ impl NotificationsConfig {
     }
 }
 
-/// Whether `list` names `program`, ignoring ASCII case.
 pub fn program_listed(list: &[String], program: &str) -> bool {
     list.iter().any(|p| same_program(p, program))
 }
 
-/// Whether `listed`, a key from a `[notifications]` list, names `program`, ignoring ASCII case:
-/// `program` itself or the app id of a file it may have, so a key may lack the `.desktop` its
-/// program's `desktop-entry` hint ends in.
+/// Whether `listed`, a key from a `[notifications]` list, names `program`, ignoring ASCII case. The
+/// key may lack the `.desktop` its program's `desktop-entry` hint ends in.
 pub fn same_program(listed: &str, program: &str) -> bool {
     let files = reprisefs::apps::AppId::new(program).map(|p| p.desktop_ids());
     listed.eq_ignore_ascii_case(program)
@@ -545,11 +518,7 @@ impl Default for NotificationsConfig {
     }
 }
 
-/// `[sounds]`: the theme notifications and the bell play from, whether the bell sounds, and
-/// whether playback volumes may go past 100 %.
-/// `[bluetooth]`: reprise-bluetooth warns once when a connected device's battery drops to
-/// `battery_warning` percent (0 turns it off, clamped to 0..=[`crate::BT_BATTERY_MAX`]), and
-/// `receive_files` lets a paired device offer files.
+/// `battery_warning` is a percentage, 0 for off, clamped to 0..=[`crate::BT_BATTERY_MAX`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BluetoothConfig {
     pub battery_warning: u8,
@@ -570,7 +539,6 @@ pub struct SoundsConfig {
     /// An XDG sound theme name.
     pub theme: String,
     pub bell: bool,
-    /// Log on and off, error and warning boxes, devices, the Recycle Bin, screenshots, the charger.
     pub events: bool,
     pub allow_boost: bool,
     pub on_connect: OnConnect,
@@ -605,7 +573,6 @@ impl OnConnect {
         OnConnect::Keep,
     ];
 
-    /// The value the config file spells it as.
     pub fn key(self) -> &'static str {
         match self {
             OnConnect::Playback => "playback",

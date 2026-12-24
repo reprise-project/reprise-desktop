@@ -1,5 +1,4 @@
-//! Test support: avahi-daemon's Server on a [`crate::testbus`] bus, whose browsers announce a set
-//! list of services and then say AllForNow.
+//! Test support: avahi-daemon's Server on a [`crate::testbus`] bus.
 
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -7,8 +6,8 @@ use zbus::{Connection, OwnedObjectPath};
 
 use super::{BROWSER, DEST, IPV4, Resolved};
 
-/// A service the fake announces, and the IPv4 address and port it resolves to; `None` for one
-/// whose resolve never answers. A resolve not asked for IPv4 gives a link-local IPv6 address.
+/// The IPv4 address and port are `None` for a resolve that never answers. A resolve not asked for
+/// IPv4 gives a link-local IPv6 address.
 pub struct Announced {
     pub kind: &'static str,
     pub name: String,
@@ -21,7 +20,7 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Serves on `conn` as avahi-daemon, announcing `services` in their order.
+    /// Announces `services` in their order, then says AllForNow.
     pub async fn serve(conn: &Connection, services: Vec<Announced>) {
         let made = AtomicUsize::new(0);
         crate::testbus::serve(conn, "/", Daemon { services, made }).await;

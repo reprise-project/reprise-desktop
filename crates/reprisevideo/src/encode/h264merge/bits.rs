@@ -20,7 +20,7 @@ pub fn nal_units(au: &[u8]) -> Vec<&[u8]> {
         .collect()
 }
 
-/// The RBSP of an escaped NAL unit payload: each 0x03 after two zero bytes dropped.
+/// Drops each 0x03 after two zero bytes.
 pub fn unescape(escaped: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(escaped.len());
     let mut zeros = 0;
@@ -35,8 +35,7 @@ pub fn unescape(escaped: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `rbsp` with an 0x03 before each byte up to 0x03 that follows two zero bytes, and after two
-/// final zero bytes.
+/// Puts an 0x03 before each byte up to 0x03 that follows two zero bytes, and after two final ones.
 pub fn escape(rbsp: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rbsp.len() + rbsp.len() / 64);
     let mut zeros = 0;
@@ -54,7 +53,7 @@ pub fn escape(rbsp: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Reads fixed-width and Exp-Golomb fields from an RBSP, most significant bit first.
+/// Fixed-width and Exp-Golomb fields, most significant bit first.
 pub struct Reader<'a> {
     data: &'a [u8],
     bit: usize,
@@ -108,14 +107,13 @@ impl<'a> Reader<'a> {
         self.bit.is_multiple_of(8)
     }
 
-    /// The bytes from the current position on, which must be byte-aligned.
+    /// From the current position on, which must be byte-aligned.
     pub fn rest(&self) -> &'a [u8] {
         debug_assert!(self.aligned());
         &self.data[self.bit / 8..]
     }
 }
 
-/// Writes fields the way [`Reader`] reads them.
 #[derive(Default)]
 pub struct Writer {
     bytes: Vec<u8>,
@@ -159,7 +157,7 @@ impl Writer {
         self.bits.is_multiple_of(8)
     }
 
-    /// The bytes written, the last one padded with zero bits.
+    /// The last byte is padded with zero bits.
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }

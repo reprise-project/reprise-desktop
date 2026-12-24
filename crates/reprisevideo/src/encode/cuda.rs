@@ -146,7 +146,6 @@ impl Drop for Pushed<'_> {
 }
 
 impl Textures {
-    /// `textures` of `gl`, registered with CUDA device `cuda` for reading.
     pub fn register(
         gl: &Rc<Gl>,
         cuda: &Ref,

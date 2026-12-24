@@ -21,21 +21,19 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub node: NodeId,
-    /// The point from `origin`, logical. On the pixels a surface's layout box adds past what it
-    /// draws, this reaches past the surface's size.
+    /// From `origin`, logical. Past the surface's size on the pixels its layout box adds.
     pub local: Point<f64, Logical>,
     /// The leaf's top-left, layout; for a surface tree, the device origin of the (sub)surface hit
-    /// on the output under the point (see `grid`), where a client's surface-local points start.
+    /// (see `grid`), where a client's surface-local points start.
     pub origin: Point<f64, Logical>,
-    /// For a surface tree, the (sub)surface whose input region took the point.
+    /// The (sub)surface whose input region took the point.
     pub surface: Option<WlSurface>,
     /// The point, layout; for a leaf other than a surface tree, moved into the leaf's box where
     /// the device pixel under it reaches past that box.
     pub at: Point<f64, Logical>,
 }
 
-/// An output's box in layout coordinates: position and mode, transformed and divided by scale, or
-/// the box it copies ([`set_copied`]). `None` without a mode.
+/// In layout, or the box it copies ([`set_copied`]). `None` without a mode.
 pub fn output_rect(output: &Output) -> Option<Rectangle<i32, Logical>> {
     let mode = output.current_mode()?;
     if let Some(r) = copied(output) {
@@ -50,7 +48,6 @@ pub fn output_rect(output: &Output) -> Option<Rectangle<i32, Logical>> {
     Some(Rectangle::new(output.current_location(), size))
 }
 
-/// `p` moved into `r`, by less than a pixel when it lies in a device pixel `r` draws.
 fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, Logical> {
     let end = |a: i32, len: i32| f64::from(a) + f64::from(len) - 1e-3;
     Point::from((
@@ -68,18 +65,18 @@ fn copied_cell(output: &Output) -> &Copied {
     output.user_data().get::<Copied>().expect("inserted above")
 }
 
-/// The box `output` copies: another output's, which it shows in place of its own.
+/// Another output's box, which it shows in place of its own.
 pub fn copied(output: &Output) -> Option<Rectangle<i32, Logical>> {
     copied_cell(output).0.get()
 }
 
-/// Make `output` copy the output whose box is `area` (its own box becomes `area`), or stop.
+/// `None` stops the copy.
 pub fn set_copied(output: &Output, area: Option<Rectangle<i32, Logical>>) {
     copied_cell(output).0.set(area);
 }
 
 impl<R: Renderer, D> Scene<R, D> {
-    /// A leaf's box in layout coordinates, `pos` being its layout position. Trees have none.
+    /// In layout, as `pos` is. Trees have none.
     pub(crate) fn leaf_rect(
         n: &Node<R, D>,
         pos: Point<i32, Logical>,
@@ -94,8 +91,7 @@ impl<R: Renderer, D> Scene<R, D> {
         (!r.is_empty()).then_some(r)
     }
 
-    /// The device pixels a leaf other than a surface tree draws at layout position `pos` in
-    /// `view`, as its element covers them.
+    /// The device pixels its element covers; not for surface trees.
     fn leaf_pixels(
         n: &Node<R, D>,
         pos: Point<i32, Logical>,
@@ -110,8 +106,7 @@ impl<R: Renderer, D> Scene<R, D> {
         (!r.is_empty()).then_some(r)
     }
 
-    /// The box around everything `node` shows, cut to [`Scene::set_kept_on`] outputs; `None` when it
-    /// shows nothing or is hidden (itself or an ancestor disabled).
+    /// Cut to [`Scene::set_kept_on`] outputs. `None` when `node` shows nothing or is hidden.
     pub fn extents(&self, node: impl Into<NodeId>) -> Option<Rectangle<i32, Logical>> {
         let node = node.into();
         let (pos, visible) = self.coords(node)?;
@@ -124,9 +119,9 @@ impl<R: Renderer, D> Scene<R, D> {
         out
     }
 
-    /// The client surfaces under `node`, if it shows, each with an output it entered. A surface's
-    /// extents come from its client's state, which the client can drop (a null buffer, a
-    /// destroyed surface) before the scene hears of it; what it entered is the scene's own.
+    /// Each shown client surface under `node` with an output it entered. Its extents come from
+    /// client state that can go (a null buffer) before the scene hears of it; these are the scene's
+    /// own.
     pub(crate) fn entered(&self, node: NodeId) -> Vec<(NodeId, Output)> {
         let mut out = Vec::new();
         if self.coords(node).is_some_and(|(_, visible)| visible) {
@@ -180,12 +175,9 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// The topmost leaf at or under `from` that takes the pointer at `point`
-    /// (layout coordinates). Disabled nodes, nodes hidden at `point` ([`Scene::set_hidden_in`])
-    /// and [`Input::Passthrough`](crate::Input::Passthrough) nodes are skipped; a surface tree
-    /// takes the point where one of its surfaces draws the device pixel under it, on the output
-    /// there, and its input region takes that pixel.
-    /// `from`'s ancestors are not checked for enabled; their clips apply.
+    /// The topmost leaf at or under `from` that takes the pointer at `point` (layout). A surface
+    /// tree takes it where a surface draws the device pixel under it and its input region holds
+    /// that pixel. `from`'s ancestors are not checked for enabled; their clips apply.
     pub fn node_at(&self, from: impl Into<NodeId>, point: Point<f64, Logical>) -> Option<Hit> {
         let from = from.into();
         let grid = self.grid_at(point);
@@ -261,9 +253,8 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// The box, layout, of the device pixels `surface`, a surface of a tree a node shows, takes
-    /// on the output under `near`. Its top-left is the surface's device origin, the point
-    /// [`Scene::node_at`] counts its local points from.
+    /// In layout, the device pixels `surface` takes on the output under `near`. The top-left is the
+    /// point [`Scene::node_at`] counts its local points from.
     pub fn surface_box(
         &self,
         surface: &WlSurface,
@@ -282,8 +273,7 @@ impl<R: Renderer, D> Scene<R, D> {
         ))
     }
 
-    /// The pixel grid client surfaces stand on at `point`: the view of the first output whose
-    /// box holds it, else the layout at scale 1.
+    /// The view of the first output whose box holds `point`, else the layout at scale 1.
     pub(crate) fn grid_at(&self, point: Point<f64, Logical>) -> View {
         let cell = point.to_i32_floor();
         (self.outputs.iter())
@@ -292,8 +282,8 @@ impl<R: Renderer, D> Scene<R, D> {
             .unwrap_or(View::new(Rectangle::default(), 1.0))
     }
 
-    /// Show the scene on `output`, after earlier outputs (the order breaks ties for
-    /// [`Scene::primary_output`]). Position, mode, scale and transform are read when needed.
+    /// The order of adding breaks ties for [`Scene::primary_output`]. Position, mode, scale and
+    /// transform are read when needed.
     pub fn add_output(&mut self, output: &Output) {
         if !self.outputs.contains(output) {
             self.outputs.push(output.clone());
@@ -310,8 +300,7 @@ impl<R: Renderer, D> Scene<R, D> {
         &self.outputs
     }
 
-    /// The outputs drawing `node`: those its extents overlap, less those it or an ancestor is
-    /// hidden in ([`Scene::set_hidden_in`]).
+    /// The outputs its extents overlap, less those it is hidden in ([`Scene::set_hidden_in`]).
     pub fn outputs_of(&self, node: impl Into<NodeId>) -> Vec<Output> {
         let node = node.into();
         let Some(e) = self.extents(node) else {
@@ -325,7 +314,6 @@ impl<R: Renderer, D> Scene<R, D> {
             .collect()
     }
 
-    /// Whether `node` or an ancestor is hidden in `output`'s view ([`Scene::set_hidden_in`]).
     pub(crate) fn hidden_on(&self, node: NodeId, output: &Output) -> bool {
         let Some(area) = output_rect(output) else {
             return false;
@@ -340,8 +328,7 @@ impl<R: Renderer, D> Scene<R, D> {
         false
     }
 
-    /// Move `node` to (`x`, `y`): the outputs it overlapped before or overlaps after, the ones
-    /// the move changes.
+    /// Returns the outputs `node` overlapped before or overlaps after.
     pub fn move_on_outputs(&mut self, node: impl Into<NodeId>, x: i32, y: i32) -> Vec<Output> {
         let node = node.into();
         let mut out = self.outputs_of(node);
@@ -354,14 +341,14 @@ impl<R: Renderer, D> Scene<R, D> {
         out
     }
 
-    /// The output showing the largest part of `node`, ties to the first added; `None` if none shows it.
+    /// The one showing the largest part of `node`, ties to the first added.
     pub fn primary_output(&self, node: impl Into<NodeId>) -> Option<Output> {
         let node = node.into();
         self.primary_in(node, self.extents(node)?, &self.covered())
     }
 
-    /// The output showing the largest part of `e` (layout), ties to the first added, among
-    /// those `node` is neither hidden on nor `covered` on.
+    /// By the largest part of `e` (layout), ties to the first added, less the outputs `node` is
+    /// hidden or `covered` on.
     pub(crate) fn primary_in(
         &self,
         node: NodeId,
@@ -384,8 +371,8 @@ impl<R: Renderer, D> Scene<R, D> {
         best.map(|(_, o)| o.clone())
     }
 
-    /// The highest scale among the outputs `e` (layout) meets, covered or hidden there or not,
-    /// so only moving or resizing `e` changes it: a buffer drawn at it shows sharp on each.
+    /// The highest among the outputs `e` (layout) meets, so a buffer drawn at it is sharp on each.
+    /// Covered outputs count, so only moving or resizing `e` changes it.
     pub(crate) fn scale_in(&self, e: Rectangle<i32, Logical>) -> Option<Scale> {
         (self.outputs.iter())
             .filter(|o| output_rect(o).is_some_and(|r| r.overlaps(e)))

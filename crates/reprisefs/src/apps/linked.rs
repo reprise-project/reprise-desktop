@@ -1,17 +1,14 @@
-//! Folders and `.desktop` files an applications directory reaches through a link or a mount
-//! point, which may lie on a mount that stops answering or answers slowly. The walking thread
-//! never reads through one: each walk lists the folder, its subfolders and their `.desktop` texts
-//! (or reads a linked `.desktop` file) on a thread of its own and waits up to [`WAIT`]. A link or
-//! mount point below it gets a thread of its own from that listing, so it holds neither: the
-//! listing waits for it only while it has no answer yet, up to [`BELOW_FIRST`] and [`BELOW_WAIT`]
-//! in all, and runs at most [`BELOW_THREADS`] such threads at once. Past the wait, and at once
-//! while an earlier listing of the link is out, the walk takes the link's last answer, so a link
-//! holds at most one thread. No watch goes below a link, as adding one through a mount that
-//! stopped answering blocks: each folder is listed again every [`POLL`] instead, less often while
-//! its answer stays the same. A linked file is not: the watch on its own folder tells of the link
-//! coming, going or pointing elsewhere. An answer no walk took that differs from the last calls
-//! the [`when_linked_folder_answers`] hooks so the host scans again; one that came before any hook
-//! calls the first hook added.
+//! Folders and `.desktop` files an applications directory reaches through a link or a mount point,
+//! which may stop answering. The walking thread never reads through one: each is listed on a thread
+//! of its own and waited for up to [`WAIT`]. Past the wait, and at once while an earlier listing of
+//! the link is out, the walk takes the link's last answer, so a link holds at most one thread. A
+//! link below the link gets a thread of its own, within [`BELOW_FIRST`], [`BELOW_WAIT`] and
+//! [`BELOW_THREADS`].
+//!
+//! No watch goes below a link, as adding one through a mount that stopped answering blocks:
+//! [`poll`] lists each folder again instead. A linked file needs no poll: the watch on its own
+//! folder tells of the link. An answer no walk took that differs from the last calls the
+//! [`when_linked_folder_answers`] hooks, so the host scans again.
 use reprisebus::mutex::lock;
 use reprisexdg::worker::WAIT;
 use std::any::Any;
@@ -24,8 +21,7 @@ use std::time::{Duration, Instant};
 
 /// How often a folder below a link is listed again.
 const POLL: Duration = Duration::from_secs(10);
-/// Unchanged answers in a row past which [`poll`] lists a folder least often: every [`POLL`] times
-/// two to this power.
+/// The gap between lists of an unchanged folder grows to [`POLL`] times two to this power.
 const QUIET_MAX: u32 = 2;
 /// How long a listing waits for the first answer of a link below it.
 const BELOW_FIRST: Duration = Duration::from_millis(250);
@@ -85,7 +81,6 @@ thread_local! {
     /// Set while this thread runs a listing, whose links below are listed on threads of their own.
     static BELOW: RefCell<Option<Below>> = const { RefCell::new(None) };
 }
-/// Notified as a listing ends.
 static ENDED: Condvar = Condvar::new();
 static HOOKS: Mutex<Hooks> = Mutex::new(Hooks {
     hooks: Vec::new(),
@@ -115,9 +110,8 @@ impl Hooks {
     }
 }
 
-/// Calls `hook` with the folder, on another thread, each time a linked folder answers with what
-/// no walk took, and once for such an answer that came before any hook.
-/// The folders below links are listed again every [`POLL`] from then on, while there are any.
+/// Calls `hook` on another thread each time a linked folder answers with what no walk took, and
+/// once for such an answer that came before any hook. Starts the polling.
 pub fn when_linked_folder_answers(hook: impl Fn(&Path) + Send + Sync + 'static) {
     let hook: Hook = Arc::new(hook);
     if let Some(path) = lock(&HOOKS).add(hook.clone()) {
@@ -131,9 +125,8 @@ pub fn when_linked_folder_answers(hook: impl Fn(&Path) + Send + Sync + 'static) 
     poll_while_any(&lock(&HELD));
 }
 
-/// `job`, the listing of link `path`, if it answers within [`WAIT`]; else, and at once while an
-/// earlier listing of `path` is out, its last answer. Called from another link's listing, it
-/// waits only for a first answer, within that listing's [`Below`]; the hooks tell of a later one.
+/// `job`, the listing of link `path`, if it answers within [`WAIT`], else its last answer. Called
+/// from another link's listing, it waits only for a first answer, within that listing's [`Below`].
 /// The link's own folder is read on the calling thread.
 pub(super) fn list<T>(path: &Path, job: impl Fn() -> T + Send + Sync + 'static) -> Option<T>
 where
@@ -231,7 +224,6 @@ fn below_links<T>(job: impl FnOnce() -> T) -> T {
     found
 }
 
-/// The wait the listing this thread runs has left for the links below it.
 fn below_left() -> Duration {
     BELOW.with_borrow(|b| b.as_ref().map_or(Duration::ZERO, |b| b.left))
 }
@@ -254,8 +246,7 @@ fn wait_ended<'a>(
     held
 }
 
-/// Whether a walk listed `path` through [`list`] or [`read_file`], and whether [`poll`] lists it
-/// again; None if not listed.
+/// Whether [`poll`] lists `path` again; None if no walk listed it.
 #[cfg(test)]
 pub(super) fn listed(path: &Path) -> Option<bool> {
     (lock(&HELD).iter()).find_map(|((p, _), h)| (p == path).then_some(h.polled))
@@ -347,8 +338,7 @@ fn ended<T: PartialEq + Send + 'static>(key: &Key, n: u64, found: Option<T>) {
     }
 }
 
-/// Lists again each folder `listed` picks with no listing out, skipping more polls the longer its
-/// answer stays the same.
+/// Skips more polls the longer an answer stays the same.
 fn poll(held: &mut BTreeMap<Key, Held>, listed: impl Fn(&Path) -> bool) {
     for (key, entry) in held.iter_mut().filter(|(key, _)| listed(&key.0)) {
         if !entry.polled || entry.out.is_some() {
@@ -362,8 +352,7 @@ fn poll(held: &mut BTreeMap<Key, Held>, listed: impl Fn(&Path) -> bool) {
     }
 }
 
-/// Starts the thread that polls `held` every [`POLL`] if a hook hears of an answer and none runs;
-/// it ends once no folder is polled.
+/// Starts the poll thread if there is a hook and none runs; it ends once no folder is polled.
 fn poll_while_any(held: &BTreeMap<Key, Held>) {
     // Tests call poll themselves.
     if cfg!(test) || !starts(held, !lock(&HOOKS).hooks.is_empty(), &POLLING) {
@@ -401,7 +390,6 @@ fn ends(held: &BTreeMap<Key, Held>, polling: &AtomicBool) -> bool {
     none
 }
 
-/// Waits for the listing of link `path` out to end.
 #[cfg(test)]
 pub(super) fn settled(path: &Path) {
     use std::time::Instant;
@@ -422,7 +410,6 @@ mod tests {
         poll(&mut lock(&HELD), listed);
     }
 
-    /// Counts the hooks' calls for `path`.
     fn hooked(path: &'static Path) -> Arc<AtomicUsize> {
         let calls = Arc::new(AtomicUsize::new(0));
         let counted = calls.clone();

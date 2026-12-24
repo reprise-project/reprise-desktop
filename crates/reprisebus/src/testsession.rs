@@ -1,17 +1,13 @@
 //! A test binary's own session: `#[cfg(test)] reprisebus::test_session!();` at its crate root
-//! points HOME, the XDG folders (the system ones too, else they fall back to `/etc/xdg` and
-//! `/usr/share`), the runtime folder and TMPDIR at empty folders of the process's own and drops
-//! the buses and displays, before `main`, so no test reads or writes the user's session or reads
-//! the machine's, and whatever a test leaves in the temp folder goes with the session folder.
-//! The system data folder holds a link to the machine's [`MIME`], the one machine folder a test
-//! sees, and the [`ICONS`] theme: links to the tree's fixture icons and pointers drawn afresh.
+//! points HOME, the XDG folders, the runtime folder and TMPDIR at empty folders of the process's
+//! own and drops the buses and displays, before `main`, so no test reads or writes the user's
+//! session. The system data folder links the machine's [`MIME`] and holds the [`ICONS`] theme.
 
 mod cursors;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Makes the crate's test binary [`enter`] its own session before `main`.
 #[macro_export]
 macro_rules! test_session {
     () => {
@@ -26,7 +22,6 @@ macro_rules! test_session {
     };
 }
 
-/// The XDG base folder variables and where each lies under HOME.
 const HOMES: [(&str, &str); 4] = [
     ("XDG_CONFIG_HOME", ".config"),
     ("XDG_DATA_HOME", ".local/share"),
@@ -34,7 +29,7 @@ const HOMES: [(&str, &str); 4] = [
     ("XDG_STATE_HOME", ".local/state"),
 ];
 
-/// The XDG system folder lists and the session folder each names.
+/// Unset, they fall back to `/etc/xdg` and `/usr/share`.
 const SYSTEM: [(&str, &str); 2] = [("XDG_CONFIG_DIRS", "etc-xdg"), ("XDG_DATA_DIRS", "share")];
 
 /// Where CI's shared-mime-info package installs the database the file type tests read.
@@ -43,7 +38,6 @@ const MIME: &str = "/usr/share/mime";
 /// The icon and cursor theme the session's data folder holds, for preview tests to draw.
 pub const ICONS: &str = "reprise-fixture";
 
-/// Where the [`ICONS`] theme's index and icons lie in the tree.
 const FIXTURE: &str = "crates/reprisebus/tests/fixtures/icons/reprise-fixture";
 
 /// The checkout's [`FIXTURE`]: above the crate cargo names to the running test, as cargo reuses
@@ -58,8 +52,6 @@ fn fixture() -> Option<PathBuf> {
         .find(|d| d.is_dir())
 }
 
-/// Builds the [`ICONS`] theme in `theme`: a link to each of the fixture's entries, and the
-/// pointers.
 fn fixture_theme(theme: &Path) {
     let _ = std::fs::create_dir_all(theme);
     let entries = fixture().and_then(|d| std::fs::read_dir(d).ok());
@@ -69,7 +61,6 @@ fn fixture_theme(theme: &Path) {
     cursors::write(&theme.join("cursors"));
 }
 
-/// Variables that lead to the user's own files, buses or displays.
 const DROPPED: [&str; 8] = [
     "REPRISE_CONFIG",
     "XCURSOR_PATH",

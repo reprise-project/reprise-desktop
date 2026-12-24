@@ -1,7 +1,5 @@
-//! Two windows: a main one with a button that opens a fixed 300x150
-//! dialog with OK and Cancel, for checking the compositor's dialog frame:
-//! the close box alone, centred on its owner, no taskbar button, no
-//! resize band.
+//! A main window and a fixed dialog, for checking the compositor's dialog frame. `--modal` makes
+//! the dialog gate the main window's input.
 //!
 //! `cargo run -p repriseapp --example twowin`
 
@@ -19,12 +17,10 @@ struct TwoWin {
     modal: bool,
 }
 
-/// The main window's "Dialog..." button.
 fn open_button() -> Rect {
     Rect::new(20, 20, BUTTON_W, BUTTON_H)
 }
 
-/// OK and Cancel along the dialog's bottom right.
 fn dialog_buttons() -> (Rect, Rect) {
     let y = 150 - 10 - BUTTON_H;
     let cancel = Rect::new(300 - 10 - BUTTON_W, y, BUTTON_W, BUTTON_H);
@@ -158,7 +154,6 @@ impl repriseapp::Extended for TwoWin {}
 
 fn main() {
     env_logger::init();
-    // `--modal` makes the dialog gate the main window's input.
     let modal = std::env::args().any(|a| a == "--modal");
     repriseapp::run(Box::new(TwoWin { open: false, modal })).unwrap_or_else(|e| e.exit());
 }

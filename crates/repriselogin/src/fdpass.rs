@@ -17,8 +17,8 @@ const SPACE: usize = unsafe { libc::CMSG_SPACE(mem::size_of::<c_int>() as u32) }
 const SPACE_WORDS: usize = SPACE.div_ceil(mem::size_of::<u64>());
 const READ_BUF: usize = 16384;
 
-/// Sends `frame` with `pass` attached in one `sendmsg`, returning the bytes sent; the caller
-/// sends any rest without an fd. A non-blocking socket gives `WouldBlock` when it is full.
+/// In one `sendmsg`, returning the bytes sent; the caller sends any rest without an fd. A
+/// non-blocking socket gives `WouldBlock` when it is full.
 pub fn send(sock: BorrowedFd<'_>, frame: &[u8], pass: Option<BorrowedFd<'_>>) -> io::Result<usize> {
     let mut iov = libc::iovec {
         iov_base: frame.as_ptr() as *mut libc::c_void,
@@ -57,11 +57,9 @@ pub fn send(sock: BorrowedFd<'_>, frame: &[u8], pass: Option<BorrowedFd<'_>>) ->
     }
 }
 
-/// A frame body and the fd sent with it.
 pub type Received = (Zeroizing<Vec<u8>>, Option<OwnedFd>);
 
-/// Splits a stream into frames and the fds sent with them. After an error every `next` fails:
-/// drop the peer.
+/// After an error every `next` fails: drop the peer.
 pub struct FdFrameReader {
     frames: FrameReader,
     buf: Zeroizing<Vec<u8>>,
@@ -201,7 +199,6 @@ mod tests {
         frames
     }
 
-    /// A `sendmsg` carrying every fd of `fds` in one SCM_RIGHTS message.
     fn send_raw(sock: &UnixStream, data: &[u8], fds: &[RawFd]) {
         let payload = mem::size_of_val(fds) as u32;
         let mut control = [0u64; 8];
@@ -275,7 +272,7 @@ mod tests {
         assert_eq!(text, "through the pipe");
     }
 
-    /// A pipe's read end to send, and its write end, which sees EPIPE once every read end closes.
+    /// The write end sees EPIPE once every read end closes.
     fn watched_pipe() -> (OwnedFd, io::PipeWriter) {
         let (r, w) = io::pipe().unwrap();
         (r.into(), w)

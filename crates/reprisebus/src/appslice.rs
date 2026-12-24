@@ -4,20 +4,20 @@ use std::path::{Path, PathBuf};
 
 use crate::peer::{flatpak_scope_app, scope_app, snap_of_scope};
 
-/// The desktop entry id a Reprise or snap app scope `unit` was started from; None for any other
-/// unit. snapd moves a snap's app from the scope it was launched in to one of its own.
+/// The desktop entry id a Reprise or snap app scope `unit` was started from. snapd moves a snap's
+/// app from the scope it was launched in to one of its own.
 pub fn app_of(unit: &str) -> Option<String> {
     scope_app(unit).or_else(|| snap_of_scope(unit))
 }
 
-/// The snap, by its instance name, whose app snapd runs in the scope `unit`.
+/// The snap's instance name.
 pub fn snap_of(unit: &str) -> Option<&str> {
     snap_of_scope(unit)?;
     Some(unit.strip_prefix("snap.")?.split_once('.')?.0)
 }
 
-/// What `known` makes of the units under `slice` that hold a process. It gets a unit's name and
-/// the desktop entry id (no `.desktop`) of the program Reprise, snapd or Flatpak runs in it.
+/// `known` gets the name of each unit that holds a process, and the desktop entry id (no
+/// `.desktop`) of the program Reprise, snapd or Flatpak runs in it.
 pub fn running<T>(slice: &Path, known: impl Fn(&str, &str) -> Option<T>) -> Vec<T> {
     let units = std::fs::read_dir(slice).into_iter().flatten().flatten();
     let holds_a_process = |unit: &Path| {
@@ -34,8 +34,8 @@ pub fn running<T>(slice: &Path, known: impl Fn(&str, &str) -> Option<T>) -> Vec<
         .collect()
 }
 
-/// The cgroup directory of the user manager's `app.slice`, from a `/proc/<pid>/cgroup` text of
-/// a process under that manager (`0::/user.slice/.../user@1000.service/...`).
+/// From a `/proc/<pid>/cgroup` text of a process under a user manager
+/// (`0::/user.slice/.../user@1000.service/...`).
 pub fn app_slice(cgroup: &str, root: &Path) -> Option<PathBuf> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
     let mut parts: Vec<&str> = Vec::new();
@@ -48,8 +48,6 @@ pub fn app_slice(cgroup: &str, root: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The `app.slice` this process reads its app scopes from, through [`user_slice`] with its own
-/// cgroup and uid under the cgroup2 mount.
 pub fn own_slice() -> PathBuf {
     let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
     // SAFETY: getuid has no failure case and touches no memory.
@@ -57,9 +55,8 @@ pub fn own_slice() -> PathBuf {
     user_slice(&cgroup, uid, Path::new("/sys/fs/cgroup"))
 }
 
-/// The `app.slice` a process with `cgroup` running as `uid` reads its app scopes from under
-/// `root`: its own user manager's, else, for a process in a login session's scope or outside
-/// the user's tree, the one logind starts for `uid`, which may come only with a later login.
+/// The `app.slice` under `root` of the process's own user manager, else (a login session's scope,
+/// or outside the user's tree) of the one logind starts for `uid`, which may come only later.
 pub fn user_slice(cgroup: &str, uid: u32, root: &Path) -> PathBuf {
     app_slice(cgroup, root).unwrap_or_else(|| {
         root.join(format!(

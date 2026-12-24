@@ -142,8 +142,6 @@ fn a_reply_names_what_changed_beside_the_answers_joined_to_it() {
     assert!(!same().and(Reply::redraw()).names());
 }
 
-/// A kept canvas damages what it reported and where moving parts moved; one reporting nothing
-/// changed whole.
 #[test]
 fn a_kept_canvas_damages_its_report_and_the_moved_parts() {
     let (line, meter) = (Rect::new(1, 2, 80, 13), Rect::new(10, 20, 75, 23));
@@ -163,7 +161,7 @@ fn only_a_kept_canvas_damages_what_it_reported() {
     assert_eq!(damage(None, true), changed);
 }
 
-/// A 40x60 frame, and the same after a letter at 8,4, a caret at 12,4 and a digit at 30,50.
+/// The frame gets a letter at 8,4, a caret at 12,4 and a digit at 30,50.
 #[test]
 fn a_redrawn_frame_damages_the_bands_that_changed() {
     let last = vec![0xffff_ffffu32; 40 * 60];
@@ -617,7 +615,6 @@ impl crate::Extended for Kept {
     }
 }
 
-/// Kept's window, laid out at 100% and grown by its forms' own units.
 struct AtHundred(Kept);
 
 impl App for AtHundred {
@@ -695,8 +692,6 @@ fn the_draw_scale_rounds_the_fraction_up_and_fits_max_side() {
     assert_eq!(draw_scale(None, 4, (MAX_SIDE, 10)), 1);
 }
 
-/// A program at the text size has its forms theme as its own theme, the text grown once;
-/// any other program grows its 100% theme for its forms.
 #[test]
 fn forms_grow_the_text_once() {
     let theme = Theme::default();
@@ -802,8 +797,7 @@ fn a_moved_tool_window_frame_redraws_every_window() {
     assert_eq!(dirty, [true; 3], "a moved frame");
 }
 
-/// A fixed window held smaller than it asked draws its forms at the largest text that fits,
-/// never above the text size nor below 100%.
+/// Never above the text size nor below 100%.
 #[test]
 fn forms_within_take_the_largest_text_that_fits() {
     let theme = Theme::default();
@@ -824,8 +818,6 @@ fn forms_within_take_the_largest_text_that_fits() {
     assert_eq!(ctx.forms_within(size, (50, 50)).fonts.size_px, 11);
 }
 
-/// A text-sized program's theme is already at 150%: its form units, and the px a form drawn
-/// at them hit-tests with, grow the 100% font once.
 #[test]
 fn a_text_sized_theme_grows_form_units_once() {
     let theme = Theme::default();
@@ -1443,9 +1435,6 @@ fn a_size_the_program_picked_outlasts_a_repeated_configure() {
     );
 }
 
-/// A text size change refits an open window: a fixed one to the size its program asks
-/// for; a resizable one at its program's pick to the size the program picks now, larger
-/// or smaller; one the user sized keeps its size, held to at least its new minimum.
 #[test]
 fn an_open_window_takes_what_its_program_asks() {
     assert_eq!(
@@ -1472,8 +1461,7 @@ fn an_open_window_takes_what_its_program_asks() {
     );
 }
 
-/// Settings on a 1920x1080 screen, sized by hand to 996x576. It picks 948x532 at 100% and
-/// 1088x1056 at 200%, where the taller taskbar lowers its bounds to 976.
+/// Settings on a 1920x1080 screen, sized by hand. At 200% the taller taskbar lowers its bounds.
 #[test]
 fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     let (min100, min150, min200) = ((544, 528), (816, 764), (1088, 1002));
@@ -1525,8 +1513,7 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     assert_eq!(dragged.refitted(min100, None, None, 100).size, (1200, 990));
 }
 
-/// Network Connections opens at 784x458, the frame the compositor kept, where it picks 792x470
-/// at 100% and 1584x940 at 200%.
+/// The compositor kept 784x458 for a program that picks 792x470.
 #[test]
 fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
     let opened = Fit {
@@ -1563,8 +1550,7 @@ fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
     );
 }
 
-/// Notepad, sized by hand to 953x639, picks 568x328 at 100% and 852x492 at 150%: larger than both
-/// picks, it keeps its size at 150%.
+/// The hand-made size is larger than the picks at 100% and at 150%.
 #[test]
 fn a_size_another_text_size_left_alone_is_still_the_one_given_at_the_first() {
     let given = Fit {
@@ -1587,8 +1573,7 @@ fn a_size_another_text_size_left_alone_is_still_the_one_given_at_the_first() {
     assert_eq!(at200.size, (1136, 656), "scaled from 100%, not from 150%");
 }
 
-/// Settings opened at the 834x765 it kept and sized by hand to 559x562. At 150% it comes to
-/// 834x765 again, held inside the bounds.
+/// A size made by hand scales to 834x765, which is also the pick.
 #[test]
 fn a_given_size_that_scales_onto_the_pick_still_comes_back() {
     let given = Fit {
@@ -1612,8 +1597,7 @@ fn a_given_size_that_scales_onto_the_pick_still_comes_back() {
     assert_eq!(back.size, (559, 562));
 }
 
-/// Notepad, made taller by hand, at its 568 pick across. At 150% the taller taskbar changes the
-/// bounds.
+/// Made taller by hand, at its pick across; at 150% the taller taskbar changes the bounds.
 #[test]
 fn a_side_left_at_its_pick_keeps_its_scaled_length_under_new_bounds() {
     let given = Fit {
@@ -1636,8 +1620,6 @@ fn a_side_left_at_its_pick_keeps_its_scaled_length_under_new_bounds() {
     assert_eq!((back.size, back.held), ((568, 639), (true, false)));
 }
 
-/// A window is at its program's pick until the user or the compositor gives a side another
-/// length.
 #[test]
 fn a_window_is_at_its_pick_until_sized_otherwise() {
     let opened = explorer_opened();
@@ -1653,7 +1635,7 @@ fn a_window_is_at_its_pick_until_sized_otherwise() {
 const SCALE1: Option<(i32, i32)> = Some((1904, 1002));
 const SCALE2: Option<(i32, i32)> = Some((944, 462));
 
-/// An Explorer window that picks 1912x1016 and has heard no configure yet.
+/// Before any configure.
 fn explorer_opened() -> Fit {
     Fit {
         size: (1912, 1016),
@@ -1669,8 +1651,7 @@ fn explorer_opened() -> Fit {
     }
 }
 
-/// Explorer opens at the 944x462 the compositor remembers. At output scale 2 its bounds are
-/// 944x462 too, which it fits exactly; back at scale 1 it stays 944x462.
+/// The remembered 944x462 is also what the bounds hold at output scale 2.
 #[test]
 fn a_size_the_bounds_only_came_to_meet_stays_when_they_grow_back() {
     let ask = (Some(944), Some(462));
@@ -1683,8 +1664,8 @@ fn a_size_the_bounds_only_came_to_meet_stays_when_they_grow_back() {
     assert_eq!(back.size, (944, 462));
 }
 
-/// The user sized Explorer to 1000x600. At output scale 2 the compositor asks the 944x462 its
-/// bounds hold, which a text size change there leaves; back at scale 1 it asks 1000x600 again.
+/// At output scale 2 the compositor asks the 944x462 its bounds hold; back at scale 1 it asks the
+/// user's size again.
 #[test]
 fn a_size_the_bounds_cut_stays_the_users() {
     let ask = |w, h| (Some(w), Some(h));
@@ -1708,8 +1689,6 @@ fn a_size_the_bounds_cut_stays_the_users() {
     );
 }
 
-/// Explorer opened at output scale 2 is cut to the 944x462 bounds at its pick, and grows to the
-/// 1904x1002 the scale 1 bounds hold once they come.
 #[test]
 fn a_window_cut_at_its_pick_follows_the_bounds_back() {
     let ask = (Some(944), Some(462));
@@ -1721,8 +1700,7 @@ fn a_window_cut_at_its_pick_follows_the_bounds_back() {
     assert_eq!(again.size, (944, 462));
 }
 
-/// `fit` follows its pick: Classic's larger bounds grow it to the whole 1912x1016 pick, and a
-/// text size change gives it the program's new pick held inside the bounds.
+/// Larger bounds grow it to the whole pick, and a new pick is held inside the bounds.
 fn assert_follows_its_pick(fit: Fit) {
     assert!(fit.at_pick());
     let grown = fit.configured(fit.asked, Some((1912, 1016)), false, false);
@@ -1731,8 +1709,7 @@ fn assert_follows_its_pick(fit: Fit) {
     assert_eq!(refit.size, (1088, 1002));
 }
 
-/// Explorer held at its pick by the 1904x1002 bounds is maximized, then restored to the size
-/// it had, or by a 0x0 ask; a window the user sized stays theirs.
+/// Restores to its old size, or by a 0x0 ask. A window the user sized stays theirs.
 #[test]
 fn maximize_and_restore_leave_a_window_at_its_pick() {
     let ask = |w, h| (Some(w), Some(h));
@@ -1759,7 +1736,6 @@ fn maximize_and_restore_leave_a_window_at_its_pick() {
     assert_eq!(grown.size, (1000, 600));
 }
 
-/// Explorer held at its pick is snapped to the left half and back.
 #[test]
 fn snap_and_unsnap_leave_a_window_at_its_pick() {
     let ask = |w, h| (Some(w), Some(h));
@@ -1771,8 +1747,6 @@ fn snap_and_unsnap_leave_a_window_at_its_pick() {
     assert_follows_its_pick(unsnapped);
 }
 
-/// Explorer snapped to the left half hears new bounds while its zone stays: it keeps the
-/// zone's size, and still follows its pick once unsnapped.
 #[test]
 fn a_snapped_window_keeps_its_zone_size_when_the_bounds_change() {
     let ask = |w, h| (Some(w), Some(h));
@@ -1785,7 +1759,6 @@ fn a_snapped_window_keeps_its_zone_size_when_the_bounds_change() {
     assert_follows_its_pick(unsnapped);
 }
 
-/// A program asks for another minimum while its window is snapped or full screen, and then not.
 #[test]
 fn a_snapped_window_keeps_its_zone_size_when_its_minimum_changes() {
     let ask = |w, h| (Some(w), Some(h));
@@ -1799,8 +1772,7 @@ fn a_snapped_window_keeps_its_zone_size_when_its_minimum_changes() {
     assert_follows_its_pick(unsnapped);
 }
 
-/// A fixed 800x680 window was asked 600x400 inside its 680x465 bounds. Its new 817x700 pick
-/// is cut to the bounds and held there, so larger bounds give it all.
+/// A fixed window, so larger bounds give it all of the new pick.
 #[test]
 fn a_new_pick_cut_by_the_bounds_is_held() {
     let ask = |w, h| (Some(w), Some(h));
@@ -1826,8 +1798,6 @@ fn a_new_pick_cut_by_the_bounds_is_held() {
     assert_eq!(grown.size, (817, 700));
 }
 
-/// Settings sized by the compositor at 952x528 grows to its 200% minimum under the old
-/// bounds, then hears the smaller ones the taller caption and taskbar leave.
 #[test]
 fn a_window_grown_past_new_bounds_is_held_inside_them() {
     let (pick, now) = ((760, 680), Some((1912, 990)));
@@ -1837,8 +1807,7 @@ fn a_window_grown_past_new_bounds_is_held_inside_them() {
     );
 }
 
-/// Settings under Glass at output scale 2 has the width the compositor asked and the height
-/// its bounds hold at its pick; Classic's taller bounds grow the height alone.
+/// The width is the compositor's; the height is the pick, cut by the bounds.
 #[test]
 fn a_side_at_its_pick_follows_new_bounds_while_the_other_keeps_its_length() {
     let glass = settings_opened(GLASS);
@@ -1850,7 +1819,7 @@ fn a_side_at_its_pick_follows_new_bounds_while_the_other_keeps_its_length() {
 }
 
 /// The compositor composes a configure from the size it last saw, so one sent before it sees the
-/// window size itself for a new text size asks for the size the window left: that is no ask.
+/// window's own resize asks for the size the window left.
 #[test]
 fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
     let grown = Fit {
@@ -1892,9 +1861,7 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
     assert_eq!(dragged.size, (1912, 1000), "so does a resize drag's");
 }
 
-/// The Sound sheet cut short at 100% grows for 150% while the taller caption shrinks its
-/// bounds: the compositor's configure asks the width it left, held inside the new bounds, and
-/// the sheet keeps its grown width.
+/// The taller caption shrinks the bounds while the sheet grows for 150%.
 #[test]
 fn a_configure_asking_the_size_the_window_left_inside_new_bounds_keeps_its_new_size() {
     let grown = Fit {
@@ -1942,14 +1909,12 @@ fn a_maximize_same_bounds_or_a_later_configure_asking_the_size_the_window_left_t
     assert_eq!(later.size, (378, 478), "a configure after the first");
 }
 
-// Settings' bounds at output scale 2 on a 1920x1080 screen. It picks 552x532 and the
-// compositor asks the 568 px width its remembered frame gives.
+// Settings' bounds at output scale 2 on a 1920x1080 screen.
 const CLASSIC: (i32, i32) = (952, 486);
 const BLUE: (i32, i32) = (952, 476);
 const GLASS: (i32, i32) = (944, 462);
 
-/// A Settings window opened under the interface whose bounds are `bounds`: the compositor
-/// asks the remembered width and as much height as the bounds hold.
+/// The compositor asks the remembered width and as much height as the bounds hold.
 fn settings_opened(bounds: (i32, i32)) -> Fit {
     let pick = (552, 532);
     let fit = Fit {
@@ -1967,8 +1932,8 @@ fn settings_opened(bounds: (i32, i32)) -> Fit {
     fit.configured((Some(568), Some(bounds.1)), Some(bounds), false, false)
 }
 
-/// After a switch the compositor sends the new bounds, asking a height inside them when the
-/// window no longer fits and repeating its last ask otherwise.
+/// The compositor asks a height inside the new bounds when the window no longer fits, else repeats
+/// its last ask.
 fn switched(fit: Fit, bounds: (i32, i32)) -> Fit {
     let last = fit.asked.1.expect("asked a height");
     let asked = (
@@ -2001,7 +1966,6 @@ fn an_interface_switch_leaves_a_window_held_by_its_bounds_at_the_size_a_fresh_op
     assert_eq!(there_and_back.size, (568, 486), "Glass back to Classic");
 }
 
-/// At 100% the 552x532 sheet fits under every interface and keeps its size.
 #[test]
 fn an_interface_switch_leaves_a_window_inside_its_bounds_at_its_size() {
     let (classic, glass) = ((1912, 1016), (1904, 992));
@@ -2024,9 +1988,7 @@ fn an_interface_switch_leaves_a_window_inside_its_bounds_at_its_size() {
     );
 }
 
-/// A window that picks its own size stays inside the compositor's bounds: a Settings sheet
-/// grown past a 1080-line screen opens as tall as the work area. A side the compositor asks
-/// for (maximized, fullscreen) is its own.
+/// A side the compositor asks for (maximized, fullscreen) is its own.
 #[test]
 fn a_size_the_window_picks_stays_inside_the_bounds() {
     let bounds = Some((1914, 1026));
@@ -2417,9 +2379,8 @@ fn only_a_window_without_a_caption_asks_for_no_frame() {
     assert_eq!(decoration_mode(Caption::None), DecorationMode::Client);
 }
 
-/// Terminal Options (a fixed 800x680 child) opens on a 683x512 screen cut to its 680x465
-/// bounds, and its sheet asks for its bar beside the cut page. A larger screen's bounds give
-/// back what the sheet asks, no more; a resizable window the user sized keeps its size.
+/// A larger screen's bounds give back what the sheet asks, no more; a resizable window the user
+/// sized keeps its size.
 #[test]
 fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
     let ask = |w, h| (Some(w), Some(h));
@@ -2491,7 +2452,7 @@ fn a_toplevel_the_keyboard_left_draws_inactive_until_the_keyboard_or_a_new_activ
     assert!(a.shows());
 }
 
-/// An icon cache over a theme with one icon, `name`, a solid 0xff20_8040 square at 16 to 64 px.
+/// A theme whose one icon is a solid 0xff20_8040 square at 16 to 64 px.
 pub(crate) fn one_icon_theme(root: &std::path::Path, name: &str) -> IconCache {
     let theme = root.join("flat");
     let dirs = [

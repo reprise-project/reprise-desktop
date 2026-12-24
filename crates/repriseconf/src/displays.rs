@@ -1,11 +1,8 @@
-//! Saved monitor arrangements in `$XDG_STATE_HOME/reprise/displays.toml`, one per set of
-//! connected monitors (`monitor_ids`): which are on, their modes, places, scales, rotations and
-//! the primary. The compositor saves the connected set's layout each time `[[outputs]]` takes
-//! effect or the display switcher or output management changes the monitors, and puts it back
-//! over `[[outputs]]` when that set connects again. A set saved copying or with a monitor off also
-//! keeps its last side-by-side arrangement, which Extend goes back to. The file carries the `[[outputs]]` fingerprint
-//! it was saved under: a different one (an edit while Reprise was not running) hides every
-//! layout, and the next save drops them.
+//! Saved monitor arrangements in `$XDG_STATE_HOME/reprise/displays.toml`, one per set of connected
+//! monitors ([`monitor_ids`]). The compositor saves the set's layout when `[[outputs]]` takes
+//! effect or the monitors change, and puts it back over `[[outputs]]` when that set connects again.
+//! The file carries the `[[outputs]]` fingerprint it was saved under: another one (an edit while
+//! Reprise was not running) hides every layout, and the next save drops them.
 
 use std::path::PathBuf;
 
@@ -21,7 +18,6 @@ pub fn path() -> PathBuf {
         .join("displays.toml")
 }
 
-/// Whether `connector` drives a laptop's or tablet's own panel.
 pub fn is_built_in(connector: &str) -> bool {
     ["eDP-", "LVDS-", "DSI-"]
         .iter()
@@ -58,7 +54,6 @@ pub fn default_scale(mode: (i32, i32), mm: (i32, i32)) -> f32 {
     }
 }
 
-/// One connected monitor as its EDID and connector name it.
 #[derive(Clone, Copy, Debug)]
 pub struct Monitor<'a> {
     pub connector: &'a str,
@@ -156,10 +151,9 @@ pub fn saved_id(id: &str, connector: &str) -> String {
     }
 }
 
-/// Which of the connected monitors, `(id, connector)` with ids from [`monitor_ids`] or
-/// [`saved_id`], a saved id names: the same id; else the same monitor on the connector the saved
-/// id carries; else the only connected monitor that is the same monitor. Two monitors of one
-/// model change ids as the other comes and goes, so an exact match alone loses them.
+/// Which of the connected monitors, `(id, connector)`, a saved id names: the same id, else the same
+/// monitor on the connector the saved id carries, else the only connected one of that model. An
+/// exact match alone loses two monitors of one model, whose ids change as the other comes and goes.
 pub fn find_saved(saved: &str, connected: &[(&str, &str)]) -> Option<usize> {
     if let Some(i) = connected.iter().position(|(id, _)| *id == saved) {
         return Some(i);
@@ -180,7 +174,6 @@ pub fn find_saved(saved: &str, connected: &[(&str, &str)]) -> Option<usize> {
         .or_else(|| (same.len() == 1).then(|| same[0]))
 }
 
-/// What one monitor of a saved arrangement runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MonitorLayout {
     pub enabled: bool,
@@ -236,7 +229,6 @@ impl Layout {
     }
 }
 
-/// The file: the saved arrangements, and the `[[outputs]]` fingerprint they were saved under.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layouts {
     pub outputs_seen: String,

@@ -24,8 +24,7 @@ impl MimeTree {
         MimeTree::load_from(&crate::apps::mime_dirs())
     }
 
-    /// [`MimeTree::load`], shared by the process and read again, at most every 5 s, when its
-    /// files change.
+    /// Shared by the process and read again, at most every 5 s, when its files change.
     pub fn shared() -> Arc<MimeTree> {
         static LIVE: LazyLock<Live> =
             LazyLock::new(|| Live::new(crate::apps::mime_dirs(), RECHECK));
@@ -134,10 +133,9 @@ impl MimeTree {
         false
     }
 
-    /// `mime` and its kinds, nearest first: as named, its alias target, parents
-    /// breadth-first, then `text/plain` for `text/*`. The default program is
-    /// looked up along it. `application/octet-stream` is left out so a default for
-    /// an unknown file doesn't open every type with no default of its own.
+    /// `mime` and its kinds, nearest first: as named, its alias target, parents breadth-first, then
+    /// `text/plain` for `text/*`. `application/octet-stream` is left out, so a default for an
+    /// unknown file doesn't open every type without one.
     pub fn lineage(&self, mime: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let push = |out: &mut Vec<String>, m: String| {
@@ -164,7 +162,6 @@ impl MimeTree {
 /// The generic icon of an archive or a compressed file.
 pub const PACKAGE_ICON: &str = "package-x-generic";
 
-/// How long [`MimeTree::shared`] keeps a tree before it looks for a changed database.
 const RECHECK: Duration = Duration::from_secs(5);
 
 /// Each of the [`FILES`]' mtime and length, None for a missing one.

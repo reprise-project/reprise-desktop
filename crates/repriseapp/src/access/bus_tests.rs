@@ -42,7 +42,7 @@ impl Registry {
     }
 }
 
-/// A reader on the bus at `address`, which is the session's and the accessibility bus in one.
+/// `address` is the session's and the accessibility bus in one.
 struct Reader {
     conn: zbus::Connection,
     events: Receiver<String>,
@@ -128,7 +128,6 @@ fn event(m: &zbus::Message) -> Option<String> {
     (member == "StateChanged" && state == "focused" && on == 1).then_some(state)
 }
 
-/// The next message of the adapter to its host.
 fn next(rx: &Channel<Msg>) -> Msg {
     let mut msg = None;
     until("the adapter's message", || {
@@ -146,7 +145,6 @@ fn notepad() -> Tree {
     tree
 }
 
-/// Runs the test named `name` in a child whose session bus is `bus`, and fails it as the child does.
 fn in_child(name: &str, bus: &Bus) {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--nocapture"])
@@ -161,8 +159,7 @@ fn in_child(name: &str, bus: &Bus) {
     );
 }
 
-/// Makes the bus at `address` this process's session bus, which the test session leaves at the
-/// runtime folder's empty `bus`.
+/// The test session leaves its bus at the runtime folder's empty `bus`.
 fn join_session(address: &str) {
     let socket = address.split(',').next().unwrap();
     let socket = socket.strip_prefix("unix:path=").expect("a socket path");

@@ -43,7 +43,6 @@ pub struct Source {
     pub kde_cut: bool,
 }
 
-/// None when the selection offering `offered` holds no files.
 pub fn source<S: AsRef<str>>(offered: &[S]) -> Option<Source> {
     let has = |mime| offered.iter().any(|m| m.as_ref() == mime);
     if has(GNOME_FILES) {
@@ -72,9 +71,8 @@ pub fn decode(mime: &str, bytes: &[u8]) -> FileClip {
     FileClip { paths, cut }
 }
 
-/// Whether the clip of a sandboxed program the document portal knows as `app` is taken: a copy of
-/// files the portal lends it below `root` ([`dropdata::lent_unlinked`]). The portal lends them
-/// read-only, so a cut of them is refused. The check can wait on the portal's mount.
+/// Only a copy of files the portal lends `app` below `root`: it lends them read-only, so a cut is
+/// refused. The check can wait on the portal's mount.
 pub fn sandboxed_list_taken(root: &Path, app: Option<&str>, clip: &FileClip) -> bool {
     !clip.cut
         && !clip.paths.is_empty()

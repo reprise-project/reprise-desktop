@@ -1,9 +1,10 @@
 //! What takes a folder's space: [`Scan`] counts it on a pool of threads into a [`Tree`] of on-disk
-//! sizes. A mount point of another device is never looked at, so a dead mount under the folder
-//! holds nothing up. The folder's own file system is counted whole: mounts of its device's root
-//! or of a subvolume, and on btrfs subvolumes of the same file system, are entered, each once. A
-//! bind mount of a folder inside the file system and a read-only subvolume (a snapshot) are left
-//! as another drive, so nothing is counted twice.
+//! sizes.
+//!
+//! Another device's mount point is never looked at, so a dead mount holds nothing up. The folder's
+//! own file system is counted whole: mounts of its root or of a subvolume, and btrfs subvolumes,
+//! are entered once each. A bind mount of a folder inside it and a read-only subvolume (a snapshot)
+//! are left out, so nothing is counted twice.
 
 use reprisebus::mutex::lock;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -27,8 +28,7 @@ pub enum Kind {
     Dir,
     File,
     Link,
-    /// Another file system mounted here, or a folder counted elsewhere already: not entered,
-    /// counted as nothing.
+    /// Another file system, or a folder counted elsewhere: not entered, counted as nothing.
     Mount,
     /// A device, socket or pipe.
     Other,
@@ -39,19 +39,18 @@ pub struct Node {
     pub name: OsString,
     pub parent: Option<NodeId>,
     pub kind: Kind,
-    /// Bytes on disk of the entry and, for a folder, of everything found under it so far.
+    /// Bytes on disk, for a folder with everything found under it so far.
     pub size: u64,
     /// Files and links found under a folder, or 1 for one.
     pub files: u64,
     pub children: Vec<NodeId>,
-    /// Listings still to come under a folder: its own and each unfinished subfolder's.
+    /// Listings still to come: its own and each unfinished subfolder's.
     open: u32,
-    /// A folder whose listing failed (no permission).
+    /// Its listing failed (no permission).
     pub unreadable: bool,
-    /// Unreadable folders at any depth under a folder, itself left out: its size misses what
-    /// they hold.
+    /// Unreadable folders under it at any depth: its size misses what they hold.
     pub missed: u64,
-    /// Taken out of its folder ([`Tree::remove`]): what is still found under it counts nowhere.
+    /// By [`Tree::remove`]: what is still found under it counts nowhere.
     removed: bool,
 }
 
@@ -71,13 +70,12 @@ impl Node {
         }
     }
 
-    /// The folder and everything under it is counted.
+    /// Everything under it is counted.
     pub fn done(&self) -> bool {
         self.open == 0
     }
 }
 
-/// How [`Tree::sorted`] orders a folder's entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sort {
     Name,
@@ -116,7 +114,7 @@ impl Tree {
         p
     }
 
-    /// The node at `path`, a folder at or under the root.
+    /// For a folder at or under the root.
     pub fn find(&self, path: &Path) -> Option<NodeId> {
         let rest = path.strip_prefix(&self.root).ok()?;
         rest.iter().try_fold(ROOT, |at, name| {
@@ -124,8 +122,7 @@ impl Tree {
         })
     }
 
-    /// `id`'s entries by `by`, largest (or A) first and ties by name; the other way round
-    /// when `flipped`.
+    /// Largest (or A) first, ties by name; the other way round when `flipped`.
     pub fn sorted(&self, id: NodeId, by: Sort, flipped: bool) -> Vec<NodeId> {
         let mut out = self.nodes[id].children.clone();
         let name = |c: NodeId| self.nodes[c].name.to_string_lossy().to_lowercase();
@@ -184,13 +181,13 @@ impl Tree {
         id
     }
 
-    /// Folder `id` cannot be listed: the folders above it miss what it holds.
+    /// The folders above it miss what it holds.
     fn unreadable(&mut self, id: NodeId) {
         self.nodes[id].unreadable = true;
         self.over(id, |n| n.missed += 1);
     }
 
-    /// `id`'s own listing is in, `subdirs` of its entries still to list.
+    /// `subdirs` of its entries are still to list.
     fn listed(&mut self, id: NodeId, subdirs: u32) {
         self.nodes[id].open += subdirs;
         let mut at = Some(id);
@@ -248,7 +245,7 @@ struct Queue {
     busy: usize,
 }
 
-/// The mount points under a scan, by whether they hold the folder's own device.
+/// `own` points hold the scanned folder's device.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Mounts {
     other: HashSet<PathBuf>,
@@ -257,8 +254,8 @@ struct Mounts {
 }
 
 impl Mounts {
-    /// Groups `mountinfo`'s (`/proc/self/mountinfo`) points by source: those of the block device
-    /// `root` lies on are `own`. A source that is no device path (`tmpfs`, `proc`) is never shared.
+    /// Reads `/proc/self/mountinfo`: points of the block device `root` lies on are `own`. A source
+    /// that is no device path (`tmpfs`, `proc`) is never shared.
     fn grouped(mountinfo: &[u8], root: &Path) -> Mounts {
         let mounts: HashMap<PathBuf, (Vec<u8>, bool)> = (mountinfo.split(|&b| b == b'\n'))
             .filter_map(|line| {
@@ -295,25 +292,23 @@ struct Subvolume {
     read_only: bool,
 }
 
-/// The subvolume whose root folder a path is: None for any other folder, an error when the
-/// folder cannot be opened. [`subvolume`] asks btrfs; tests pass their own.
+/// None for a folder that is no subvolume's root, an error when it cannot be opened.
 type Probe = fn(&Path) -> std::io::Result<Option<Subvolume>>;
 
 #[derive(Clone, Copy)]
 struct Root {
     dev: u64,
-    /// The btrfs file system's uuid, when the folder is on btrfs.
+    /// The btrfs file system's uuid.
     fsid: Option<[u8; 16]>,
 }
 
-/// A running scan, cancelled when dropped.
+/// Cancelled when dropped.
 pub struct Scan {
     work: Arc<Work>,
 }
 
 impl Scan {
-    /// Starts counting `root` on `threads` threads (mount points of other devices left out),
-    /// calling `notify` from them as sizes come in and once when the scan ends.
+    /// `notify` is called from the scan's threads as sizes come in and once when the scan ends.
     pub fn start(root: &Path, threads: usize, notify: impl Fn() + Send + Sync + 'static) -> Scan {
         let table = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
         let mounts = Mounts::grouped(&table, root);
@@ -349,7 +344,7 @@ impl Scan {
         self.tree().node(ROOT).done()
     }
 
-    /// Whether the folder itself has been looked at: false while it does not answer.
+    /// False while the folder itself does not answer.
     pub fn answered(&self) -> bool {
         lock(&self.work.root).is_some() || self.done()
     }
@@ -363,8 +358,7 @@ impl Drop for Scan {
     }
 }
 
-/// The pool's threads: each takes a folder, lists it and queues its subfolders, until no
-/// folder is queued or being listed.
+/// One thread of the pool: lists folders until none is queued or being listed.
 fn run(w: &Work) {
     loop {
         let (id, path, dev) = {
@@ -400,7 +394,7 @@ fn run(w: &Work) {
     }
 }
 
-/// Lists folder `id` at `path` on device `dev` into the tree, returning its subfolders to list.
+/// Returns the subfolders to list.
 fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
     if id == ROOT {
         match std::fs::metadata(path) {
@@ -432,7 +426,7 @@ fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
                 match entry(w, &e.path(), name.clone(), dev) {
                     Ok(e) => found.push(e),
                     Err(e) if e.kind() == ErrorKind::NotFound => {}
-                    // A folder that may be listed but not searched names its entries and no more.
+                    // A folder that may be listed but not searched gives names alone.
                     Err(e) => {
                         unreadable |= e.kind() == ErrorKind::PermissionDenied;
                         found.push((name, Kind::Other, 0, None));
@@ -510,7 +504,7 @@ fn open_dir(path: &Path) -> std::io::Result<std::fs::File> {
         .open(path)
 }
 
-/// The uuid of the btrfs file system `dir` is on; None on another file system.
+/// The btrfs file system's uuid; None on another file system.
 pub(crate) fn fs_info(dir: &std::fs::File) -> Option<[u8; 16]> {
     use std::os::unix::io::AsRawFd;
     /// `_IOR(0x94, 31, struct btrfs_ioctl_fs_info_args)`, a 1024-byte struct with `fsid` at 16.
@@ -541,8 +535,7 @@ fn subvolume(path: &Path) -> std::io::Result<Option<Subvolume>> {
     }))
 }
 
-/// The uuid of the btrfs file system folder `path` is on; None on another file system, an error
-/// when the folder cannot be opened.
+/// None on another file system, an error when `path` cannot be opened.
 fn btrfs_fsid(path: &Path) -> std::io::Result<Option<[u8; 16]>> {
     Ok(fs_info(&open_dir(path)?))
 }

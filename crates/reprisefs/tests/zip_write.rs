@@ -31,7 +31,6 @@ fn fresh(files: &[(&str, &[u8])]) -> PathBuf {
     dir
 }
 
-/// `dir/a.zip` made by bsdtar from `names` under `dir/src`, in that order.
 fn zip_of(dir: &Path, names: &[&str]) -> PathBuf {
     let zip = dir.join("a.zip");
     let st = Command::new("bsdtar")
@@ -46,7 +45,6 @@ fn zip_of(dir: &Path, names: &[&str]) -> PathBuf {
     zip
 }
 
-/// The zip's entries as (path, kind, size), in listing order.
 fn listing(zip: &Path) -> Vec<(String, Kind, u64)> {
     let entries = archive::list(zip, &Meter::default()).expect("the zip lists");
     (entries.iter())
@@ -59,7 +57,6 @@ fn sorted(mut v: Vec<(String, Kind, u64)>) -> Vec<(String, Kind, u64)> {
     v
 }
 
-/// The bytes of the first entry `inner` of `zip`.
 fn read_entry(zip: &Path, inner: &str) -> Vec<u8> {
     let argv = archive::open_argv(zip, Path::new(inner));
     let out = Command::new(&argv[0])
@@ -70,7 +67,6 @@ fn read_entry(zip: &Path, inner: &str) -> Vec<u8> {
     out.stdout
 }
 
-/// The temp files a rewrite left beside `zip`.
 fn temps(zip: &Path) -> Vec<PathBuf> {
     let name = zip
         .file_name()
@@ -106,7 +102,6 @@ fn shown(zip: &Path) -> Arc<Vec<Entry>> {
     Arc::new(archive::list(zip, &Meter::default()).expect("it lists"))
 }
 
-/// The events of `job` until it finishes, for up to a minute.
 fn wait(job: &mut ArchiveJob) -> Vec<ArchiveEvent> {
     let until = Instant::now() + Duration::from_secs(60);
     let mut events = Vec::new();
@@ -594,7 +589,7 @@ fn an_encrypted_zip_is_refused() {
     assert_eq!(why, "Cannot update locked.zip: it is password-protected.");
 }
 
-/// A zip holding `mb` MiB that does not compress, so rewriting it takes a while.
+/// Noise that does not compress, so rewriting it takes a while.
 fn big_zip(mb: usize) -> (PathBuf, PathBuf) {
     let mut bytes = vec![0u8; mb << 20];
     let mut x = 0x9e37_79b9_7f4a_7c15u64;
@@ -609,7 +604,6 @@ fn big_zip(mb: usize) -> (PathBuf, PathBuf) {
     (dir, zip)
 }
 
-/// Polls for a temp file beside `zip` for up to a minute.
 fn wait_for_temp(zip: &Path) -> bool {
     let until = Instant::now() + Duration::from_secs(60);
     while Instant::now() < until {
@@ -621,7 +615,6 @@ fn wait_for_temp(zip: &Path) -> bool {
     false
 }
 
-/// A file alone and one in a folder, each new in the zip or another one than was asked about.
 #[test]
 fn a_file_the_zip_got_after_the_question_is_not_replaced() {
     for later in ["a.txt", "docs/a.txt"] {
@@ -801,7 +794,6 @@ fn an_entry_stored_without_owner_read_still_saves() {
     assert_eq!(read_entry(&zip, "locked.txt"), b"new");
 }
 
-/// `zip` with every central directory entry's external attributes giving unix `mode`.
 fn patch_modes(mut zip: Vec<u8>, mode: u32) -> Vec<u8> {
     let mut at = 0;
     while let Some(i) = zip[at..].windows(4).position(|w| w == b"PK\x01\x02") {
@@ -850,12 +842,10 @@ fn key(typed: &str) -> archive::Key {
     archive::Key::new(zeroize::Zeroizing::new(typed.into())).expect("a key")
 }
 
-/// An add of a password to `zip` on its job: the error box's text when it failed.
 fn add_password(zip: &Path, typed: &str) -> Result<(), String> {
     rekey(zip, Password::Add(key(typed)))
 }
 
-/// A password job on `zip`: the error box's text when it failed.
 fn rekey(zip: &Path, password: Password) -> Result<(), String> {
     let mut job = ArchiveJob::password(zip.into(), password, || {});
     match wait(&mut job).as_slice() {
@@ -865,7 +855,6 @@ fn rekey(zip: &Path, password: Password) -> Result<(), String> {
     }
 }
 
-/// The compression method of each local header of `zip`, by its entry's name.
 fn methods(zip: &[u8]) -> Vec<(String, u16)> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -879,7 +868,6 @@ fn methods(zip: &[u8]) -> Vec<(String, u16)> {
     out
 }
 
-/// The bytes of `inner` in the encrypted `zip`, opened with `typed`.
 fn read_locked(zip: &Path, inner: &str, typed: &str) -> Option<Vec<u8>> {
     let out = Command::new("bsdtar")
         .args(["-x", "-O", "--passphrase", typed, "-f"])
@@ -1080,7 +1068,6 @@ fn a_zip_holding_an_entry_for_its_top_folder_takes_and_changes_a_password() {
     );
 }
 
-/// `zip` with every name `from` replaced by `to`, of the same length.
 fn rename_entry(mut zip: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
     assert_eq!(from.len(), to.len());
     let mut at = 0;
@@ -1091,8 +1078,7 @@ fn rename_entry(mut zip: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
     zip
 }
 
-/// The `/proc` folder of a child bsdtar of this process once one is stopped, waiting up to a
-/// minute for it.
+/// The `/proc` folder of a child bsdtar once one is stopped.
 fn stopped_bsdtar() -> PathBuf {
     let until = Instant::now() + Duration::from_secs(60);
     loop {
@@ -1113,7 +1099,6 @@ fn stopped_bsdtar() -> PathBuf {
     }
 }
 
-/// The children of this process.
 fn children() -> Vec<String> {
     let tasks = std::fs::read_dir("/proc/self/task").expect("tasks");
     (tasks.flatten())
@@ -1122,7 +1107,6 @@ fn children() -> Vec<String> {
         .collect()
 }
 
-/// The entries of the encrypted `zip`, listed with the password `typed`.
 fn listing_keyed(zip: &Path, typed: &str) -> Vec<(String, Kind, u64)> {
     let window = archive::Listings::default();
     let opened = window.check_key(zip, key(typed)).expect("checked");
@@ -1133,8 +1117,6 @@ fn listing_keyed(zip: &Path, typed: &str) -> Vec<(String, Kind, u64)> {
         .collect()
 }
 
-/// `names` of `dir/src` zipped as `dir/a.zip`, every file with bytes encrypted with AES by
-/// `typed`.
 fn locked_zip_of(dir: &Path, names: &[&str], typed: &str) -> PathBuf {
     let zip = dir.join("a.zip");
     let status = Command::new("bsdtar")
@@ -1348,7 +1330,6 @@ fn a_stored_file_whose_authentication_fails_is_refused_before_anything_is_writte
     }
 }
 
-/// `zip` with the entry `name` flagged as encrypted in its local header and central directory.
 fn flag_encrypted(mut zip: Vec<u8>, name: &str) -> Vec<u8> {
     for (sig, flags, name_at) in [(b"PK\x03\x04", 6, 30), (b"PK\x01\x02", 8, 46)] {
         let mut at = 0;
@@ -1412,7 +1393,6 @@ fn only_an_encrypted_file_with_bytes_vouches_for_a_password() {
     assert!(archive::try_key(&zip, &key("pw"), &m).expect("checked"));
 }
 
-/// Where the data of the entry `name` starts in `zip`, past its local header.
 fn local_data(zip: &[u8], name: &str) -> usize {
     let mut at = 0;
     while let Some(i) = zip[at..].windows(4).position(|w| w == b"PK\x03\x04") {

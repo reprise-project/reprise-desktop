@@ -1,15 +1,14 @@
-//! The tokens [`Reply::handoffs`](crate::Reply::handoffs) asks for, given to the program as
-//! `Event::Handoff` in the order asked: a tokenless one waits behind those still pending, and one
-//! pending for [`LIFE`] goes tokenless, so a start the program holds for it never waits forever.
+//! Gives the program the tokens [`Reply::handoffs`](crate::Reply::handoffs) asks for, in the order
+//! asked. One pending for [`LIFE`] goes tokenless, so a start held for it never waits forever.
 
 use reprisebus::instance::Handoff;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// How long a handoff waits for its token: past the compositor's 30 s token life.
+/// Past the compositor's 30 s token life.
 pub(crate) const LIFE: Duration = Duration::from_secs(35);
 
-/// Handoffs in the order asked.
+/// In the order asked.
 #[derive(Default)]
 pub(crate) struct Hands {
     next: u64,
@@ -25,7 +24,7 @@ struct Hand {
 }
 
 impl Hands {
-    /// Queues a handoff whose token is asked for at `now`, under the id [`Hands::answer`] takes.
+    /// Returns the id [`Hands::answer`] takes.
     pub(crate) fn ask(&mut self, by_key: bool, now: Instant) -> u64 {
         let id = self.next;
         self.next += 1;
@@ -38,13 +37,13 @@ impl Hands {
         id
     }
 
-    /// Queues a handoff with no token, behind those pending.
+    /// Waits behind those pending.
     pub(crate) fn tokenless(&mut self, by_key: bool, now: Instant) {
         let id = self.ask(by_key, now);
         self.answer_with(id, None);
     }
 
-    /// Fills handoff `id` with `token`; nothing once it went tokenless.
+    /// Does nothing once handoff `id` went tokenless.
     pub(crate) fn answer(&mut self, id: u64, token: String) {
         self.answer_with(id, Some(token));
     }
@@ -59,7 +58,7 @@ impl Hands {
         }
     }
 
-    /// Makes every handoff pending since [`LIFE`] before `now` tokenless.
+    /// Those pending since [`LIFE`] go tokenless.
     pub(crate) fn expire(&mut self, now: Instant) {
         for h in &mut self.queue {
             if h.token.is_none() && now.saturating_duration_since(h.asked) >= LIFE {

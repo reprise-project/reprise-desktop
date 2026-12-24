@@ -8,8 +8,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-/// Where a sandboxed program's named files open from. Paths are absolute, as the program
-/// names them.
+/// Paths are absolute, as the program names them.
 #[derive(Debug)]
 pub enum Confined {
     /// A Flatpak sandbox's root (`/proc/<pid>/root`), held open: absolute links and `..`
@@ -21,8 +20,7 @@ pub enum Confined {
 }
 
 impl Confined {
-    /// Snap instance `snap`'s own folders: `/snap/<snap>`, `~/snap/<snap>` and
-    /// `$XDG_RUNTIME_DIR/snap.<snap>`, those that exist.
+    /// `/snap/<snap>`, `~/snap/<snap>` and `$XDG_RUNTIME_DIR/snap.<snap>`, those that exist.
     pub fn snap(snap: &str) -> Confined {
         let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("snap"));
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);

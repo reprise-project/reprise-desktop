@@ -13,9 +13,7 @@ use smithay::{
     utils::{Buffer as BufferCoords, Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
-/// A node in one [`Scene`](crate::Scene): which scene, which slot, which
-/// occupant of the slot. A handle outlives its node; verbs on a destroyed
-/// node do nothing and queries return `None`.
+/// A handle outlives its node; verbs on a destroyed node do nothing and queries return `None`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeId {
     pub(crate) scene: u32,
@@ -55,7 +53,6 @@ handle!(
 handle!(SurfaceId);
 handle!(CustomId);
 
-/// What a node is, for a host that found a [`NodeId`] by hit testing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NodeType {
     Tree,
@@ -65,19 +62,16 @@ pub enum NodeType {
     Custom,
 }
 
-/// Which pointer positions a leaf takes. Trees take none of their own, but a tree set to
-/// `Passthrough` lets the pointer through everything below it.
+/// Which points a leaf takes. A `Passthrough` tree lets the pointer through all below it.
 #[derive(Default)]
 pub enum Input {
     /// The whole node; for a surface tree, its surfaces' input regions.
     #[default]
     All,
-    /// None: the pointer reaches whatever lies beneath (a shadow, a still,
-    /// a glass backdrop).
     Passthrough,
-    /// Only this node-local rectangle, logical (a panel inside its shadow).
+    /// Node-local, logical.
     Rect(Rectangle<i32, Logical>),
-    /// The node-local point is in when the test says so.
+    /// Given the node-local point.
     Test(Box<dyn Fn(Point<f64, Logical>) -> bool>),
 }
 
@@ -112,15 +106,12 @@ impl std::fmt::Debug for Input {
     }
 }
 
-/// A host-made node: the Glass backdrop, or anything else the scene's own
-/// leaves cannot draw. It reports its size for hit tests and output
-/// overlap, and makes its render elements per output.
+/// A host-made node for what the scene's own leaves cannot draw, such as the Glass backdrop.
 pub trait CustomNode<R: Renderer> {
     fn size(&self) -> Size<i32, Logical>;
 
-    /// Whether glass shows this node through it, like the scene's own
-    /// leaves: true for a node that stands for the wallpaper. Glass itself
-    /// is never in its own backdrop, so the default is false.
+    /// Whether glass shows this node through it: true for one that stands for the wallpaper. Glass
+    /// is never in its own backdrop.
     fn in_backdrop(&self) -> bool {
         false
     }
@@ -131,23 +122,21 @@ pub trait CustomNode<R: Renderer> {
         self.in_backdrop()
     }
 
-    /// Whether the node draws anything in `area` (logical, from its top-left):
-    /// [`Scene::left_out_below`](crate::Scene::left_out_below) passes over a
-    /// node whose size reaches the area but whose drawing does not.
+    /// Whether it draws anything in `area` (logical, from its top-left): its size may reach further
+    /// than its drawing.
     fn draws_in(&self, _area: Rectangle<i32, Logical>) -> bool {
         true
     }
 
-    /// Where, node-local and logical, the pixels beneath it that its drawing at `scale` depends
-    /// on lie: glass reads its shapes grown by its blur. None for anywhere beneath (the default).
-    /// A node drawing only its own textures blends like any leaf and reads nothing: `Some(vec![])`.
+    /// Node-local, logical: the pixels beneath that its drawing at `scale` depends on, such as
+    /// glass's shapes grown by its blur. `None` for anywhere beneath; `Some(vec![])` for a node
+    /// that only blends its own textures.
     fn reads_beneath(&self, _scale: f64) -> Option<Vec<Rectangle<i32, Logical>>> {
         None
     }
 
-    /// The node's elements, front to back, for a view at `scale` where the
-    /// node's top-left lands at `location`, physical, from the view's
-    /// top-left. `alpha` is the node's opacity times its ancestors'.
+    /// Front to back, the node's top-left at `location` from the view's. `alpha` counts in its
+    /// ancestors' opacity.
     fn elements(
         &self,
         renderer: &mut R,
@@ -177,9 +166,8 @@ impl<R: Renderer> std::fmt::Debug for CustomElement<R> {
 
 pub(crate) enum Pixels<R: Renderer> {
     None,
-    /// A CPU canvas, ARGB8888 premultiplied, uploaded on first render and
-    /// again after each change. Kept for the node's life so its element Id
-    /// stays the same across replacements.
+    /// ARGB8888 premultiplied, uploaded again after each change. Kept for the node's life so its
+    /// element Id stays the same.
     Canvas(MemoryRenderBuffer),
     Texture(TextureRenderBuffer<R::TextureId>),
 }
@@ -189,7 +177,7 @@ pub(crate) struct BufferNode<R: Renderer> {
     pub(crate) buffer_size: Size<i32, BufferCoords>,
     pub(crate) source: Option<Rectangle<f64, BufferCoords>>,
     pub(crate) dest_size: Option<Size<i32, Logical>>,
-    /// Node-local, logical: what the buffer covers with opaque pixels.
+    /// Node-local, logical.
     pub(crate) opaque: Vec<Rectangle<i32, Logical>>,
     /// The element Id while `pixels` are shared with another node's (`Scene::buffer_share`): one
     /// output may show both, and its damage tracker tells elements apart by Id.
@@ -197,8 +185,6 @@ pub(crate) struct BufferNode<R: Renderer> {
 }
 
 impl<R: Renderer> BufferNode<R> {
-    /// The size drawn and hit-tested: the dest size, else the source box's,
-    /// else the pixels'. Nothing shown and no dest size is empty.
     pub(crate) fn size(&self) -> Size<i32, Logical> {
         if let Some(s) = self.dest_size {
             return s;
@@ -215,8 +201,7 @@ impl<R: Renderer> BufferNode<R> {
 
 pub(crate) struct SurfaceNode {
     pub(crate) surface: WlSurface,
-    /// Outputs this tree's surfaces were sent `enter` for, so a destroyed
-    /// or removed node can send `leave`.
+    /// Outputs these surfaces were sent `enter` for, so a removed node can send `leave`.
     pub(crate) entered: Vec<WeakOutput>,
 }
 
@@ -250,19 +235,15 @@ pub(crate) struct Node<R: Renderer, D> {
     pub(crate) parent: Option<TreeId>,
     pub(crate) position: Point<i32, Logical>,
     pub(crate) enabled: bool,
-    /// Drawn by [`crate::Scene::backdrop_elements`]; false leaves the node
-    /// and everything under it out of the backdrop.
+    /// False leaves the subtree out of [`crate::Scene::backdrop_elements`].
     pub(crate) in_backdrop: bool,
-    /// Drawn by [`crate::Scene::render_elements_of`]; false leaves the node
-    /// and everything under it out of a picture of one subtree.
+    /// False leaves the subtree out of [`crate::Scene::render_elements_of`].
     pub(crate) in_pictures: bool,
     pub(crate) opacity: f32,
-    /// A tree's clip, node-local: its leaves draw and hit only inside it.
+    /// Node-local.
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
-    /// A tree's output: its leaves draw and hit only inside that output's current layout rect.
     pub(crate) kept_on: Option<WeakOutput>,
-    /// Layout: the node and everything under it are left out of any view
-    /// lying wholly inside it, and out of hit tests at points in it.
+    /// Layout.
     pub(crate) hidden_in: Option<Rectangle<i32, Logical>>,
     pub(crate) input: Input,
     pub(crate) data: Option<D>,
@@ -270,12 +251,10 @@ pub(crate) struct Node<R: Renderer, D> {
 }
 
 impl<R: Renderer, D> Node<R, D> {
-    /// The layout rect of the output the tree is kept on, read now; None when it has none.
     pub(crate) fn kept_rect(&self) -> Option<Rectangle<i32, Logical>> {
         crate::output_rect(&self.kept_on.as_ref()?.upgrade()?)
     }
 
-    /// Whether `area` (layout) lies inside the node's `hidden_in`.
     pub(crate) fn hidden_over(&self, area: Rectangle<i32, Logical>) -> bool {
         self.hidden_in.is_some_and(|h| h.contains_rect(area))
     }

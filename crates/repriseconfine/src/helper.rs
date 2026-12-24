@@ -1,7 +1,6 @@
-//! The parent's side of a confined helper program: found beside the running program or installed
-//! in /usr/bin, started with an empty environment, fed its request on stdin, its reply read from
-//! stdout up to a cap, killed at a deadline that runs from the start or once its caller stops
-//! it, and reaped by pid. A [`Resident`] helper instead answers request after request.
+//! The parent's side of a confined helper program: found beside the running program or in /usr/bin,
+//! started with an empty environment, fed its request on stdin, its reply read up to a cap, killed
+//! at a deadline and reaped by pid. A [`Resident`] helper answers request after request.
 
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
@@ -14,9 +13,8 @@ use std::time::{Duration, Instant};
 /// The most of a helper's reply text, or of its stderr, that reaches a log line or a notice.
 pub const TEXT_MAX: usize = 1024;
 
-/// The start of `bytes` as one line of at most [`TEXT_MAX`] bytes: invalid UTF-8 replaced, and
-/// control and format characters (newlines, bidi overrides, line and paragraph separators)
-/// turned into spaces.
+/// The start of `bytes` as one line of at most [`TEXT_MAX`] bytes: invalid UTF-8 replaced, control
+/// and format characters (newlines, bidi overrides) turned into spaces.
 pub fn printable(bytes: &[u8]) -> String {
     let mut line = String::new();
     for c in String::from_utf8_lossy(bytes).chars().map(blank) {
@@ -40,8 +38,7 @@ fn printable_end(bytes: &[u8]) -> String {
     all[from..].iter().collect()
 }
 
-/// A space for `c` when it is a control (Cc), format (Cf), line (Zl) or paragraph (Zp)
-/// separator character, else `c`.
+/// A space for a control (Cc), format (Cf), line (Zl) or paragraph (Zp) separator character.
 fn blank(c: char) -> char {
     let format = matches!(
         c,
@@ -123,7 +120,6 @@ impl ReplyCap {
 /// The longest color profile a decoder passes on with a picture and an encoder takes for one.
 pub const PROFILE_MAX: usize = 4 << 20;
 
-/// How a [`run`] helper ended.
 #[derive(Debug)]
 pub struct Ran {
     pub status: io::Result<ExitStatus>,
@@ -139,10 +135,8 @@ pub struct Ran {
     pub said: String,
 }
 
-/// Runs `c` as a helper: `input` to its stdin, its stdout read under `cap`. A helper still
-/// running `deadline` after it started, or writing past `cap`, is killed. It dies with the
-/// calling thread, and starts with every fd above 2 closed and no signal blocked. The error is
-/// the spawn's.
+/// Runs `c` as a helper ([`spawn`]): `input` to its stdin, its stdout read under `cap`. One still
+/// running `deadline` after it started, or writing past `cap`, is killed. The error is the spawn's.
 pub fn run(c: Command, input: impl Read, cap: ReplyCap, deadline: Duration) -> io::Result<Ran> {
     run_until(c, input, cap, deadline, &|| false)
 }
@@ -171,7 +165,6 @@ pub fn spawn(mut c: Command) -> io::Result<Child> {
     c.spawn()
 }
 
-/// How often [`run_until`] asks whether its helper is still wanted.
 const STOP_POLL: Duration = Duration::from_millis(50);
 
 /// [`run`], also killing the helper once `stop` returns true.
@@ -315,16 +308,13 @@ fn cpu_used(pid: libc::pid_t) -> Option<Duration> {
     Some(Duration::from_millis(ticks.checked_mul(1000)? / hz.max(1)))
 }
 
-/// A helper that answers request after request ([`Resident::request`]), one at a time. It
-/// starts on the first request, from a thread of its own that it dies with. A request that
-/// fails or runs past its deadline kills it, and the next request starts another; so does a
-/// helper found dead between requests, or one that has used its CPU time. Once no request has
-/// come for the idle time, it is killed and reaped. After [`FAILED_STARTS`] helpers in a row end
-/// in their first request, none is started for [`HOLD`], doubled for each further one up to
-/// [`HOLD_MAX`]; a reply ends the run.
+/// A helper that answers request after request ([`Resident::request`]), one at a time. It starts on
+/// the first request, from a thread of its own that it dies with, and is killed once idle. One that
+/// fails a request, runs past its deadline, died or used up its CPU time is replaced at the next
+/// request. After [`FAILED_STARTS`] helpers in a row end in their first request, none is started
+/// for [`HOLD`], doubled for each further one up to [`HOLD_MAX`]; a reply ends the run.
 pub struct Resident {
     start: Box<dyn Fn() -> Command + Send + Sync>,
-    /// The helper's program, for log lines.
     program: String,
     idle: Duration,
     cpu: Duration,
@@ -377,26 +367,25 @@ enum Watch {
     Free,
 }
 
-/// How a resident helper ended.
 #[derive(Debug)]
 pub struct Ended {
     pub status: io::Result<ExitStatus>,
-    /// It ran past a request's deadline and was killed.
     pub late: bool,
     /// The last [`TEXT_MAX`] bytes of its stderr over its life, [`printable`].
     pub said: String,
 }
 
-/// Why a [`Resident::request`] got no reply.
 #[derive(Debug)]
 pub enum Lost {
-    /// The helper could not be started.
     Start(io::Error),
     /// No helper is started for this long yet: [`FAILED_STARTS`] or more in a row ended in their
     /// first request.
     Held(Duration),
     /// The request failed with `error`; its helper was killed and ended as `ended` says.
-    Ended { error: io::Error, ended: Ended },
+    Ended {
+        error: io::Error,
+        ended: Ended,
+    },
 }
 
 /// The most a keeper waits for its reaped helper's stderr to close; only a process the helper
@@ -422,10 +411,9 @@ impl Resident {
         }
     }
 
-    /// Runs `talk` on the helper's stdin and stdout, starting a helper when none runs. The
-    /// helper is killed when `talk` is still running `deadline` after it began ([`START_TIME`]
-    /// more for a new helper), or returns an error; the error then comes back with how the
-    /// helper ended.
+    /// Runs `talk` on the helper's stdin and stdout, starting a helper when none runs. When `talk`
+    /// fails, or still runs `deadline` after it began ([`START_TIME`] more for a new helper), the
+    /// helper is killed and the error tells how it ended.
     pub fn request<T>(
         &self,
         deadline: Duration,
@@ -479,7 +467,6 @@ impl Resident {
         None
     }
 
-    /// A new helper, unless starts are held back.
     fn start(&self) -> Result<Live, Lost> {
         let mut starts = self.starts();
         if let Some(until) = starts.held_until {
@@ -545,7 +532,6 @@ impl Resident {
 }
 
 impl Live {
-    /// Kills and reaps the helper, and tells how it ended.
     fn retire(self) -> Ended {
         let Live {
             stdin,
@@ -568,9 +554,8 @@ impl Live {
 
 type Pipes = (ChildStdin, ChildStdout, libc::pid_t);
 
-/// Starts `c` and keeps it until its [`Live`] is dropped, then kills and reaps it. It is killed
-/// at a request's deadline, and its [`Live`] taken from `slot` and dropped once no request has
-/// come for `idle`.
+/// Starts `c` and keeps it until its [`Live`] is dropped, then kills and reaps it: at a request's
+/// deadline, or once no request has come for `idle`.
 fn keep(
     c: Command,
     idle: Duration,
@@ -658,7 +643,6 @@ pub fn tail_of(mut r: impl Read, keep: usize) -> String {
     printable_end(&tail)
 }
 
-/// `signal`'s name, as a failure's log line gives it.
 pub fn signal_name(signal: i32) -> String {
     let name = match signal {
         libc::SIGSYS => "SIGSYS",

@@ -1,12 +1,7 @@
 //! Turns and flips: the eight ways a picture can face, as pixels moved and as a JPEG's Exif
-//! orientation. A JPEG turns by its orientation alone, its coded picture and every other segment
-//! left as they were. The first Exif segment, which other programs read, states the facing: its
-//! IFD0 Orientation is rewritten, or added in a copy of IFD0 when it has none. A JPEG without
-//! Exif gets a new segment after its JFIF header. Later Exif segments and an XMP
-//! `tiff:Orientation` are set to match. The file is left as it is when its first Exif segment
-//! does not parse or has no room for the entry, or when its last Exif segment, which decoders
-//! read, does not parse, states another facing or has no Orientation entry. A copy coded again
-//! upright carries its source's Exif, set to upright ([`upright_exif`]).
+//! orientation, which is all a turned JPEG changes. The first Exif segment, which other programs
+//! read, states the facing; later ones and an XMP `tiff:Orientation` are set to match. A file whose
+//! last Exif segment, which decoders read, disagrees with the first is left as it is ([`Stuck`]).
 
 use reprisekit::controls::imageview::source_of;
 use std::collections::HashSet;
@@ -194,8 +189,7 @@ impl Tiff<'_> {
             .find(|&at| self.u16_at(at) == Some(tag))
     }
 
-    /// The bytes of the ASCII (2) value of `tag` in the IFD at `ifd`, stored in its entry when it
-    /// is 4 bytes or fewer.
+    /// The ASCII (2) value of `tag`, stored in its entry when it is 4 bytes or fewer.
     fn ascii(&self, ifd: usize, count: usize, tag: u16) -> Option<&[u8]> {
         let at = self.find(ifd, count, tag)?;
         if self.u16_at(at + 2)? != 2 {
@@ -245,8 +239,7 @@ impl Tiff<'_> {
         Some((sub, self.count_at(sub)?))
     }
 
-    /// The IFDs a copy keeps: IFD0 and the Exif, GPS and interoperability IFDs, each once, as its
-    /// offset and entry count.
+    /// IFD0 and the Exif, GPS and interoperability IFDs, each once: offset and entry count.
     fn kept_ifds(&self) -> Vec<(usize, usize)> {
         let exif = self.sub_ifd(self.ifd, self.count, 0x8769);
         let subs = [
@@ -263,8 +256,7 @@ impl Tiff<'_> {
         out
     }
 
-    /// Where the value of the entry at `at` lies when it is too long for the entry itself. Err
-    /// when the entry's type is unknown.
+    /// Where the value of the entry at `at` lies when not in the entry. Err for an unknown type.
     fn value_outside(&self, at: usize) -> Result<Option<Range<usize>>, ()> {
         let size: usize = match self.u16_at(at + 2) {
             // 129 is Exif 3.0's UTF-8 text.
@@ -286,8 +278,7 @@ impl Tiff<'_> {
         std::iter::once(ifd..ifd + 2 + 12 * count + 4).chain(values)
     }
 
-    /// The SHORT or LONG values of the entry tagged `tag` in the IFD at `ifd` of `count` entries,
-    /// up to the first past the end.
+    /// The SHORT or LONG values of the entry tagged `tag`, up to the first past the end.
     fn numbers(&self, ifd: usize, count: usize, tag: u16) -> impl Iterator<Item = usize> {
         let at = self.find(ifd, count, tag);
         let short = at.is_some_and(|at| self.u16_at(at + 2) == Some(3));
@@ -322,8 +313,7 @@ impl Tiff<'_> {
         out
     }
 
-    /// Writes `v` as a SHORT (3) or LONG at `at` in `out`, a copy of the TIFF; false when it does
-    /// not fit a SHORT.
+    /// Writes `v` as a SHORT (3) or LONG at `at`; false when it does not fit a SHORT.
     fn put(&self, out: &mut [u8], at: usize, kind: u16, v: u32) -> bool {
         let b = match (kind, self.big) {
             (3, big) => match u16::try_from(v) {
@@ -338,9 +328,8 @@ impl Tiff<'_> {
         true
     }
 
-    /// Takes the entries whose tag `gone` picks out of the IFD at `ifd` of `count` entries in
-    /// `out`, a copy of the TIFF: later entries and the next-IFD offset move up, and the bytes
-    /// freed at the end are zeroed. Every offset into the TIFF stays valid.
+    /// Drops the entries whose tag `gone` picks: later ones and the next-IFD offset move up, and
+    /// the bytes freed are zeroed, so every offset into the TIFF stays valid.
     fn drop_entries(&self, out: &mut [u8], ifd: usize, count: usize, gone: impl Fn(u16) -> bool) {
         let mut n = count;
         for i in (0..count).rev() {
@@ -361,8 +350,7 @@ impl Tiff<'_> {
         out[ifd..ifd + 2].copy_from_slice(&b);
     }
 
-    /// IFD0's Orientation value's offset: Ok(None) when it has no Orientation entry, Err for one
-    /// that is not a single SHORT.
+    /// The value's offset: Ok(None) without an entry, Err for one that is no single SHORT.
     fn orientation(&self) -> Result<Option<usize>, ()> {
         for i in 0..self.count {
             let at = self.entry(i);
@@ -427,11 +415,10 @@ fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     out
 }
 
-/// Zeroes the bytes of `out`, a TIFF whose IFD1 is unlinked, that no kept IFD reaches, and cuts
-/// them off at the end; no offset moves. A MakerNote, SubIFDs, an entry of an unknown type and a
-/// kept IFD that does not parse may use bytes anywhere, so beside one only `thumbnails` is zeroed.
-/// With `private`, so may an entry that points to an IFD not kept, such as a camera maker's own;
-/// without, what it points to goes.
+/// Zeroes the bytes of `out` that no kept IFD reaches, and cuts them off at the end; no offset
+/// moves. A MakerNote, SubIFDs, an unknown type and a kept IFD that does not parse may use bytes
+/// anywhere, so beside one only `thumbnails` goes; with `private`, also beside an entry that points
+/// to an IFD not kept, such as a camera maker's own.
 fn clear_unreached(out: &mut Vec<u8>, thumbnails: Vec<Range<usize>>, private: bool) {
     let Some(t) = Tiff::of(out) else {
         return;
@@ -488,8 +475,7 @@ fn clear_unreached(out: &mut Vec<u8>, thumbnails: Vec<Range<usize>>, private: bo
 struct Plan {
     /// The facing the first Exif segment states, which other programs read.
     was: Orient,
-    /// Orientation values to set, each a SHORT at this offset, big-endian when true: the first
-    /// Exif segment's and any later one's, so readers taking either agree.
+    /// Offsets of the Orientation SHORTs to set, in every Exif segment; big-endian when true.
     tags: Vec<(usize, bool)>,
     /// The digit of an XMP `tiff:Orientation`.
     xmp: Option<usize>,
@@ -500,9 +486,8 @@ enum Grow {
     None,
     /// No Exif segment: a new one goes in at this offset, after a JFIF header.
     Segment(usize),
-    /// The first Exif segment, its length field at `len_at` and its TIFF at `tiff`, has no
-    /// Orientation entry: a copy of IFD0 with one is appended at the segment's end and the header
-    /// pointed at it. Every other offset is from the TIFF's start, so nothing else moves.
+    /// The first Exif segment has no Orientation entry: a copy of IFD0 with one goes at its end and
+    /// the header points there. Offsets count from the TIFF's start, so nothing else moves.
     Ifd {
         len_at: usize,
         tiff: usize,
@@ -517,8 +502,7 @@ pub enum Stuck {
     Unreadable,
     /// Its first Exif segment has no room for an Orientation entry.
     Full,
-    /// Its last Exif segment, which decoders read, states another facing than its first, or
-    /// has no Orientation entry to set.
+    /// Its last Exif segment, which decoders read, disagrees with its first or has no Orientation.
     Conflict,
 }
 
@@ -618,8 +602,7 @@ pub fn jpeg_turn(jpeg: &[u8]) -> Result<(), Stuck> {
     plan(jpeg).map(|_| ())
 }
 
-/// `jpeg` shown `by` more than it was, its coded picture and every other segment kept. Err
-/// unless the new bytes parse again and state the new facing.
+/// `jpeg` turned `by` more, its coded picture kept. Err unless the result parses and says so.
 pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
     let plan = plan(jpeg)?;
     let v = plan.was.then(by).exif();
@@ -667,13 +650,11 @@ pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
     }
 }
 
-/// Where a new segment goes: after a JFIF header.
 fn after_jfif(segs: &[Segment], scan: usize) -> usize {
     (segs.iter().find(|s| s.marker != 0xe0)).map_or(scan, |s| s.start)
 }
 
-/// The facing Exif `tiff` states; None when its IFD0 does not parse or its Orientation is not a
-/// single SHORT.
+/// None when IFD0 does not parse or its Orientation is no single SHORT.
 pub fn exif_facing(tiff: &[u8]) -> Option<Orient> {
     facing(&Tiff::of(tiff)?).ok()
 }
@@ -725,7 +706,6 @@ impl Taken {
         86_400 * days + i64::from(time)
     }
 
-    /// The computer's clock.
     pub fn now() -> Option<Taken> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -741,8 +721,7 @@ impl Taken {
     }
 }
 
-/// When Exif `tiff` says its picture was taken (DateTimeOriginal). None for a date that is
-/// missing, blank or no calendar date.
+/// DateTimeOriginal; None when it is missing, blank or no calendar date.
 pub fn exif_taken_at(tiff: &[u8]) -> Option<Taken> {
     let t = Tiff::of(tiff)?;
     let (ifd, count) = t.sub_ifd(t.ifd, t.count, 0x8769)?;
@@ -765,8 +744,7 @@ pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
     (secs != -1).then_some(secs)
 }
 
-/// The camera Exif `tiff` names: its Model, led by its Make unless the model starts with the same
-/// word. None when it names neither; control characters are left out.
+/// The camera's Model, led by its Make unless it starts with that word, no control characters.
 pub fn exif_camera(tiff: &[u8]) -> Option<String> {
     let t = Tiff::of(tiff)?;
     let text = |tag| {
@@ -830,8 +808,7 @@ const EXIF_SIZE: [u16; 2] = [0xa002, 0xa003];
 /// Exif IFD tags placed on the source's pixel grid: SubjectArea, SubjectLocation and the focal
 /// plane resolution with its unit. A turn or resize moves the grid, so a copy drops them.
 const ON_GRID: [u16; 5] = [0x9214, 0xa214, 0xa20e, 0xa20f, 0xa210];
-/// Tags that place a picture's data, each with the one that gives its length: a JPEG thumbnail,
-/// strips and tiles.
+/// Where a picture's data lies, and its length: a JPEG thumbnail, strips and tiles.
 const PICTURE_DATA: [[u16; 2]; 3] = [[0x201, 0x202], [0x111, 0x117], [0x144, 0x145]];
 /// Tags whose value can hold a preview: JpgFromRaw, SubIFDs, XMP, IPTC, Photoshop's resources and
 /// layers, the MakerNote and DNG's private data.
@@ -842,11 +819,9 @@ const MOST_LINKED: usize = 16;
 /// The most strips or tiles of a thumbnail read, where a photo's has a few.
 const MOST_PARTS: usize = 1 << 16;
 
-/// Exif `tiff` for a copy of its picture coded again upright at `size`: IFD0's Orientation set to
-/// upright (dropped when it is not a single SHORT), each pixel size set to `size` (a SHORT that
-/// cannot hold it made a LONG, one that is neither dropped), [`ON_GRID`] tags dropped, and IFD1,
-/// whose thumbnail shows the picture as it was, unlinked and its bytes gone ([`clear_unreached`]).
-/// None when IFD0 does not parse.
+/// Exif `tiff` for a copy coded again upright at `size`: Orientation and pixel sizes set,
+/// [`ON_GRID`] tags dropped, and IFD1, whose thumbnail shows the picture as it was, unlinked and
+/// its bytes gone ([`clear_unreached`]). None when IFD0 does not parse.
 pub fn upright_exif(tiff: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
     let t = Tiff::of(tiff)?;
     let mut out = tiff.to_vec();
@@ -888,10 +863,9 @@ pub fn upright_exif(tiff: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Exif `tiff` without the tags that can hold a picture of their own ([`PICTURE_TAGS`], or a value
-/// a JPEG lies in) and without IFD1, their bytes gone too: for a picture that is edited, so nothing
-/// cropped or painted out stays in its Exif. An entry of an unknown type or pointing to an IFD that
-/// does not parse goes as well, as no one can tell what it holds. None when IFD0 does not parse.
+/// Exif `tiff` without what can hold a picture ([`PICTURE_TAGS`], a value a JPEG lies in, IFD1), so
+/// nothing cropped or painted out of an edited picture stays in it. An entry of an unknown type, or
+/// to an IFD that does not parse, goes too. None when IFD0 does not parse.
 pub fn without_pictures(tiff: &[u8]) -> Option<Vec<u8>> {
     let t = Tiff::of(tiff)?;
     let mut out = tiff.to_vec();
@@ -931,8 +905,7 @@ pub fn exif_app1(tiff: &[u8]) -> Option<Vec<u8>> {
     segment(0xe1, EXIF, tiff)
 }
 
-/// A segment `marker` of `body`, told from others of its marker by `id`; None when it passes a
-/// segment's 64 KiB.
+/// `id` tells it from others of its marker. None when it passes a segment's 64 KiB.
 pub(crate) fn segment(marker: u8, id: &[u8], body: &[u8]) -> Option<Vec<u8>> {
     let len = u16::try_from(2 + id.len() + body.len()).ok()?;
     Some([&[0xff, marker][..], &len.to_be_bytes(), id, body].concat())

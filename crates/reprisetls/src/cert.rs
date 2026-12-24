@@ -24,10 +24,9 @@ const STRONG: [&rcgen::SignatureAlgorithm; 2] = [
 ];
 
 pub struct Identity {
-    /// SHA-256 of the certificate's DER, as uppercase hex pairs joined by `:`.
+    /// SHA-256 of the DER, as uppercase hex pairs joined by `:`.
     pub fingerprint: String,
-    /// SHA-1 of the certificate's DER, 40 lowercase hex digits: the thumbprint certificate
-    /// viewers show.
+    /// SHA-1 of the DER in 40 lowercase hex digits, the thumbprint certificate viewers show.
     pub thumbprint: String,
     strong: Arc<ServerConfig>,
     with_256_bit: Arc<ServerConfig>,
@@ -35,13 +34,12 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// The acceptor for a connection; `allow_256_bit` also offers X25519 and P-256 key exchange.
+    /// `allow_256_bit` also offers X25519 and P-256 key exchange.
     pub fn acceptor(&self, allow_256_bit: bool) -> TlsAcceptor {
         TlsAcceptor::from(self.config(allow_256_bit).clone())
     }
 
-    /// A copy of the TLS configuration for one connection, with secret extraction on when
-    /// `extract` and the connection's secrets going to `key_log`.
+    /// For one connection: `extract` turns secret extraction on, `key_log` gets its secrets.
     pub fn server_config(
         &self,
         allow_256_bit: bool,
@@ -63,14 +61,13 @@ impl Identity {
         }
     }
 
-    /// The subjectPublicKey bits of the certificate's SubjectPublicKeyInfo, which CredSSP binds to.
+    /// The subjectPublicKey bits, which CredSSP binds to.
     pub fn public_key(&self) -> Vec<u8> {
         self.public_key.clone()
     }
 }
 
-/// The key exchange groups a server offers, in order of preference: the post-quantum hybrid and
-/// P-384, then X25519 and P-256 when `allow_256_bit`.
+/// In order of preference.
 fn kx_groups(allow_256_bit: bool) -> Vec<&'static dyn SupportedKxGroup> {
     let mut groups = vec![kx_group::X25519MLKEM768, kx_group::SECP384R1];
     if allow_256_bit {
@@ -79,9 +76,8 @@ fn kx_groups(allow_256_bit: bool) -> Vec<&'static dyn SupportedKxGroup> {
     groups
 }
 
-/// The certificate in `dir`, or a new one when it is missing, invalid or its key is weaker than
-/// P-384; any other error (a read that may pass next time) is returned, so clients never see the
-/// fingerprint change for it.
+/// A new one when `dir` holds none, an invalid one or a key weaker than P-384. Any other error (a
+/// read that may pass next time) is returned, so clients never see the fingerprint change for it.
 pub fn load_or_create(dir: &Path) -> io::Result<Identity> {
     load_or_create_with(dir, regenerate)
 }
@@ -120,13 +116,11 @@ fn load_or_create_with(
     }
 }
 
-/// Replace the certificate in `dir` with a new one.
 pub fn regenerate(dir: &Path) -> io::Result<Identity> {
     regenerate_for(dir, hostname())
 }
 
-/// [`regenerate`] for the computer `host`. A DNS name in a certificate is ASCII, so any other
-/// `host` is only its subject name.
+/// A DNS name in a certificate is ASCII, so any other `host` is only its subject name.
 fn regenerate_for(dir: &Path, host: String) -> io::Result<Identity> {
     let key =
         rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).map_err(io::Error::other)?;
@@ -217,14 +211,12 @@ fn fingerprint(der: &[u8]) -> String {
         .join(":")
 }
 
-/// Replaces `path` with `contents` through a temporary file of `mode`, whatever the umask, so it
-/// never holds half of them.
+/// Through a temporary file of `mode`, whatever the umask, so `path` never holds half of it.
 pub fn replace(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
     replace_all(&[(path, contents)], mode)
 }
 
-/// [`replace`] for several files: every temporary file is written before any is renamed into
-/// place, so a failed write leaves all of them as they were, and no temporary file is left.
+/// Writes every temporary file before renaming any, so a failure leaves all as they were.
 fn replace_all(files: &[(&Path, &[u8])], mode: u32) -> io::Result<()> {
     let mut staged = Vec::new();
     let replaced = (files.iter())
@@ -259,8 +251,7 @@ fn stage(tmp: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
     f.sync_all()
 }
 
-/// A temporary name beside `path` that no other writer, in this process or another, uses at
-/// the same time.
+/// No other writer, in this process or another, uses it at the same time.
 fn temporary(path: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut tmp = path.as_os_str().to_owned();

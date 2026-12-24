@@ -1,6 +1,5 @@
 //! A Details list as a program's window uses it: the `ListView` and what the pointer and keys do to
-//! it (selection, scrollbars, their lit parts, the wheel, a column title, a divider drag, a title
-//! dragged to move its column), so each window keeps only what its rows mean.
+//! it, so each window keeps only what its rows mean.
 
 use crate::keys::{self, BoxPaste};
 use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput, Reply};
@@ -21,7 +20,7 @@ pub struct List<R: Rows = Vec<Row>> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     Row(usize),
-    /// A left double click on the row (Enter's twin).
+    /// A left double click.
     Activate(usize),
     Background,
     /// A left press on column `n`'s title, which holds it; the release on it is the click.
@@ -30,7 +29,6 @@ pub enum Press {
     None,
 }
 
-/// What a left release did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Released {
     pub redraw: bool,
@@ -41,8 +39,7 @@ pub struct Released {
     pub moved: Option<(usize, usize)>,
 }
 
-/// The character `k` adds to the name `typed` on a list, None for a key with Ctrl or Alt or any
-/// other.
+/// The character `k` adds to `typed`, None for a key with Ctrl or Alt or any other.
 pub fn typed_char(k: &KeyInput, typed: &TypeAhead) -> Option<char> {
     let mut chars = k.utf8.as_deref()?.chars();
     match (chars.next(), chars.next()) {
@@ -63,22 +60,19 @@ impl<R: Rows + Default> List<R> {
         }
     }
 
-    /// Opens the name box on row `i` holding `name`, all selected.
     pub fn begin_rename(&mut self, i: usize, name: &str) {
         self.view.edit = Some((i, TextEdit::new(name, true)));
         self.box_paste.opened();
     }
 
-    /// The clipboard half of a key while the name box is open: Ctrl+C and Ctrl+X copy its
-    /// selection, Ctrl+V asks for the clipboard's text ([`List::rename_paste`] puts it in).
-    /// `None` with no box open.
+    /// The clipboard half of a key; `None` with no name box open. [`List::rename_paste`] puts the
+    /// text of a Ctrl+V in.
     pub fn rename_clipboard(&mut self, k: &KeyInput) -> Option<Reply> {
         let (_, ed) = self.view.edit.as_ref()?;
         Some(self.box_paste.key(ed, k))
     }
 
-    /// A middle press at (`x`, `y`) in list rect `r` while the name box is open: when it is on the
-    /// box, the caret moves there and the primary selection's text is asked for
+    /// A press on the name box moves the caret there and asks for the primary selection's text
     /// ([`List::rename_paste`] puts it in). True when the box took the press.
     pub fn rename_middle_press(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> bool {
         let lay = self.layout(r, ctx);
@@ -94,8 +88,7 @@ impl<R: Rows + Default> List<R> {
         }
     }
 
-    /// The answer to [`List::rename_clipboard`] or [`List::rename_middle_press`]: `None` when no
-    /// open box asked for it, else whether the box changed.
+    /// `None` when no open box asked for the text, else whether the box changed.
     pub fn rename_paste(&mut self, text: &str, banned: &[char]) -> Option<bool> {
         let ed = self.view.edit.as_mut().map(|(_, ed)| ed);
         self.box_paste.put(ed, text, banned)
@@ -123,7 +116,7 @@ impl<R: Rows + Default> List<R> {
         listview::layout(&self.view, r, &ctx.theme.controls())
     }
 
-    /// A reader asked to see row `row`: it scrolls in and nothing is picked. True when it moved.
+    /// For a reader: nothing is picked. True when it scrolled.
     pub fn reveal(&mut self, row: usize, r: Rect, ctx: &Ctx) -> bool {
         let lay = self.layout(r, ctx);
         self.view.reveal(row, &lay)
@@ -133,8 +126,8 @@ impl<R: Rows + Default> List<R> {
         self.view.selection.single()
     }
 
-    /// Where Shift+F10 or the Menu key opens a menu in `lay`: 20 px into the body, under the
-    /// selected row as drawn, or under the first row shown when none is selected.
+    /// Where Shift+F10 or the Menu key opens a menu: under the selected row, or under the first row
+    /// shown when none is selected.
     pub fn menu_anchor(&self, lay: &listview::Layout) -> (i32, i32) {
         let row = self.selected().unwrap_or_else(|| self.view.top_in(lay));
         (lay.body.x + 20, self.view.row_rect(lay, row).bottom())
@@ -178,7 +171,7 @@ impl<R: Rows + Default> List<R> {
         self.view.hit(&self.layout(r, ctx), x, y).column()
     }
 
-    /// A press `at` inside `r`: any button selects the row under it; the left one also works the scrollbars.
+    /// Any button selects the row under it; the left one also works the scrollbars.
     pub fn press(&mut self, at: Click, button: u32, r: Rect, ctx: &Ctx) -> Press {
         let (x, y) = (at.x, at.y);
         // Every look draws a held title; only a styled one draws a lit bar part.
@@ -190,7 +183,7 @@ impl<R: Rows + Default> List<R> {
         let lay = self.layout(r, ctx);
         let moved = |b: bool| if b || lit { Press::Redraw } else { Press::None };
         let hit = self.view.hit(&lay, x, y);
-        // Only a left press pairs, so a right click between two left ones does not break the pair.
+        // A right click between two left ones does not break the pair.
         let activated = button == BTN_LEFT && self.view.activated(hit, at).is_some();
         match hit {
             listview::Hit::Row(i) => {
@@ -219,9 +212,7 @@ impl<R: Rows + Default> List<R> {
         }
     }
 
-    /// Pointer motion: a held thumb drags, and the part under the pointer lights, a row too under
-    /// a look that boxes its items. True when something moved or lit. The column arrow shows over
-    /// a divider and through its drag.
+    /// True when something moved or lit.
     pub fn motion(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> bool {
         if r.contains(x, y) || self.view.resizing.is_some() {
             keys::note_pointer(self.view.shape(&self.layout(r, ctx), x, y));
@@ -254,7 +245,6 @@ impl<R: Rows + Default> List<R> {
         self.view.pointer(drag, &lay, r, false) == Some(listview::Took::Moved) || lit
     }
 
-    /// The left release: everything held lets go where it is, and a title dragged away drops.
     pub fn release(&mut self, ctx: &Ctx) -> Released {
         let held = self.view.header.holding() || self.view.moving.is_some_and(|m| m.live);
         let column = self.view.header.release();
@@ -267,9 +257,7 @@ impl<R: Rows + Default> List<R> {
         }
     }
 
-    /// The release without its pointer, for a window that will not see it: the thumb, a divider
-    /// drag, the held column title and bar part let go where they are, and a moving title goes
-    /// back. True when a lit part did.
+    /// For a window that will not see the release. True when a lit part let go.
     pub fn let_go(&mut self) -> bool {
         self.view.thumb.release();
         self.view.resizing = None;
@@ -284,7 +272,6 @@ impl<R: Rows + Default> List<R> {
         self.view.cancel_resize()
     }
 
-    /// The pointer left the window: lit parts and the row go cold and a moving title goes back.
     pub fn leave(&mut self, ctx: &Ctx) -> bool {
         let moving = self.view.cancel_move();
         let row = self.view.unhover();
@@ -292,8 +279,7 @@ impl<R: Rows + Default> List<R> {
         ((self.view.bars.leave() | self.view.header.leave()) && ctx.styled()) || moving || row
     }
 
-    /// A motion, left release or leave that the window's form sees too: the list follows it
-    /// wherever the pointer is. A left release reports the column title it clicked.
+    /// A motion, left release or leave that the window's form sees too, wherever the pointer is.
     pub fn follow_pointer(&mut self, ev: &PointerInput, r: Rect, ctx: &Ctx) -> Released {
         let redraw = match *ev {
             PointerInput::Motion { x, y } => self.motion(x, y, r, ctx),
@@ -321,9 +307,7 @@ impl<R: Rows + Default> List<R> {
         self.view.hscroll(by, &lay)
     }
 
-    /// Esc drops a title held to move where it was and puts a dragged divider's column back. The
-    /// arrows, Home, End and the page keys move the selection, and a character typed without Ctrl
-    /// or Alt jumps ([`ListView::jump`]); `None` for any other key.
+    /// `None` for a key the list does not take.
     pub fn key(&mut self, k: &KeyInput, r: Rect, ctx: &Ctx) -> Option<bool> {
         if k.sym == keysym::ESCAPE && (self.view.cancel_move() || self.view.cancel_resize()) {
             return Some(true);
@@ -346,8 +330,7 @@ impl<R: Rows + Default> List<R> {
         Some(self.view.step(step, &lay, Mods::default()))
     }
 
-    /// The column whose title or right divider is at `(x, y)` inside `r`: where a right click
-    /// opens the header menu.
+    /// The column whose title or right divider is there: a right click on it opens the header menu.
     pub fn header_at(&self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> Option<usize> {
         if !r.contains(x, y) {
             return None;
@@ -358,20 +341,19 @@ impl<R: Rows + Default> List<R> {
         }
     }
 
-    /// Size Column to Fit on column `i`. True when its width changed.
+    /// True when the width changed.
     pub fn fit_column(&mut self, i: usize, ctx: &Ctx) -> bool {
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         (self.view).fit_column(i, &ctx.text, &p, px, ctx.theme.controls().text)
     }
 
-    /// Give the last column what the body has left, so the columns fill it.
     pub fn fit_last(&mut self, r: Rect, ctx: &Ctx) {
         if let Some(last) = self.view.columns.len().checked_sub(1) {
             self.fill(last, r, ctx);
         }
     }
 
-    /// Give column `i` what the others leave of the body, so the columns fill it.
+    /// Column `i` takes what the others leave of the body.
     pub fn fill(&mut self, i: usize, r: Rect, ctx: &Ctx) {
         let lay = self.layout(r, ctx);
         self.view.fill_column(i, lay.body.width, lay.text);
@@ -509,8 +491,7 @@ mod tests {
         assert_eq!(l.view.top, end - lay.rows);
     }
 
-    /// Name, Size and Type 60, 40 and 50 wide, moves on, laid out with their edges at 60, 100 and
-    /// 150 px.
+    /// Three columns with their edges at 60, 100 and 150 px.
     fn movable() -> List {
         let mut l: List = List::new(vec![
             Column::new("Name", 60),
@@ -521,7 +502,6 @@ mod tests {
         l
     }
 
-    /// Press Size's title, move to `to` and let go.
     fn drag(l: &mut List, to: i32, r: Rect, ctx: &Ctx) -> Released {
         let y = 5;
         let at = ctx.theme.metrics.click(80, y, 0);

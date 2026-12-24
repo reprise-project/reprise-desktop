@@ -1,5 +1,4 @@
-//! A path completion's folder read on a listing thread ([`crate::listjob`]), so a mount that
-//! stopped answering holds that thread and not the loop.
+//! A path completion's folder read on a thread, so a dead mount cannot hold the loop.
 
 use reprisekit::controls::pathcomplete::{Entry, PathComplete, Want};
 use reprisekit::textedit::TextEdit;
@@ -8,13 +7,11 @@ use std::path::Path;
 use crate::Waker;
 use crate::listjob::Job;
 
-/// The read a [`PathComplete`] asked for, while it runs.
 #[derive(Default)]
 pub struct PathJob(Option<(Want, Job<Vec<Entry>>)>);
 
 impl PathJob {
-    /// Starts the read `pc` wants, if any, waking `wake` once it answers. `base` is the folder a
-    /// relative folder part names from.
+    /// `base` is the folder a relative folder part names from.
     pub fn start(&mut self, pc: &mut PathComplete, base: Option<&Path>, wake: &Waker) {
         let Some(want) = pc.take_want() else {
             return;
@@ -34,8 +31,7 @@ impl PathJob {
         self.0 = Some((want, job));
     }
 
-    /// Hands a read that answered to `pc` and starts the next it wants; true when `edit` or the
-    /// list changed.
+    /// True when `edit` or the list changed.
     pub fn land(
         &mut self,
         pc: &mut PathComplete,

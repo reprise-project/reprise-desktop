@@ -1,5 +1,4 @@
-//! The Open With chooser's input as every host reads it: keys, clicks, motion
-//! and the wheel; keys bring out the keyboard cues.
+//! The Open With chooser's input, for every host.
 
 use std::path::Path;
 
@@ -33,8 +32,7 @@ impl ChooserInput {
         self.cues
     }
 
-    /// A reader's Focus at `at`: the control there takes the keyboard and the focus rectangles
-    /// come out, as a key brings them. At least `Event::Redraw` when they came out.
+    /// A reader's Focus at `at`: like a key, it brings the focus rectangles out.
     pub fn reader_focus(
         &mut self,
         ow: &mut OpenWith,
@@ -48,8 +46,7 @@ impl ChooserInput {
         }
     }
 
-    /// Feed `ev` to `ow`, laid out as `lay`. A key that brings out a cue is at
-    /// least `Event::Redraw`.
+    /// A key that brings out a cue is at least `Event::Redraw`.
     pub fn event(
         &mut self,
         ow: &mut OpenWith,
@@ -118,10 +115,8 @@ impl ChooserInput {
     }
 }
 
-/// Where the chooser's Browse... opens its file dialog.
 pub const PROGRAMS_DIR: &str = "/usr/bin";
 
-/// The file dialog the chooser's Browse... opens at [`PROGRAMS_DIR`].
 pub fn browse_fields() -> Fields {
     Fields {
         title: tr!("browse-programs-title"),
@@ -135,17 +130,14 @@ pub fn browse_fields() -> Fields {
     }
 }
 
-/// The Browse... dialog's listing filter: its first filter keeps executables
-/// only. Folders stay regardless, through `Host::list`'s own `is_dir` check.
+/// The first filter keeps executables only; `Host::list` keeps folders regardless.
 pub fn programs_keep(
     filter: usize,
 ) -> impl Fn(&reprisefs::listing::Item) -> bool + Clone + Send + 'static {
     move |i| filter != 0 || i.exec
 }
 
-/// A picked program file as a chooser row: its path is its id, its file
-/// name its label. `None` for a path that is not UTF-8, which cannot be
-/// run as a command line.
+/// `None` for a path that is not UTF-8, which cannot be run as a command line.
 pub fn program_pick(path: &Path) -> Option<Program> {
     let id = path.to_str()?.to_string();
     let name = path

@@ -1,9 +1,8 @@
 //! Letting the group and everyone else open or change an item, for its Properties: what the page
-//! offers ([`Choices`]), the change itself ([`Change`]), of one item or of everything inside a
-//! folder, and its Undo.
+//! offers ([`Choices`]), the change ([`Change`]) and its Undo.
 //!
 //! Each write goes to a descriptor whose owner, kind and mount were read from that descriptor, so a
-//! name another person swaps in the meantime leads nowhere else.
+//! name swapped in the meantime leads nowhere else.
 
 use super::passing::{self, ForNew, Passed, Stand};
 use super::{Account, Names, file_words, folder_words, shown};
@@ -27,8 +26,7 @@ use std::sync::{Arc, OnceLock};
 
 pub(super) const MODE: u32 = 0o7777;
 
-/// What the group or everyone else may do. In a folder, Open lists and enters it and Change also
-/// adds and deletes items.
+/// In a folder, Open lists and enters it and Change also adds and deletes items.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     None,
@@ -60,9 +58,9 @@ impl Change {
         *self == Change::default()
     }
 
-    /// The mode bits of an item of mode `mode` with it. Nobody gets to change what the owner can't
-    /// (a read-only item) or to run what the owner can't, and a set-user or set-group program is
-    /// run by no one who couldn't before: it runs with its owner's or group's rights.
+    /// `mode` with the change. Nobody gets to change or run what the owner can't, and a set-user or
+    /// set-group program is run by no one who couldn't before, as it runs with its owner's or
+    /// group's rights.
     fn applied(self, mode: u32) -> u32 {
         let is_dir = mode & libc::S_IFMT == libc::S_IFDIR;
         let sets_id = mode & (libc::S_ISUID | libc::S_ISGID) != 0;
@@ -84,9 +82,9 @@ impl Change {
         new
     }
 
-    /// What a folder is to pass on with it: `mode` is the folder's with it, `now` what it passes on
-    /// and `umask` what settles the rights of new items without that. A picked choice goes to new
-    /// items as the folder has it, and the other's keep what they get today. None where the umask
+    /// What a folder is to pass on: `mode` is the folder's with the change already in it, `now`
+    /// what it passes on and `umask` what settles new items without that. A picked choice goes to
+    /// new items as the folder has it, the other's keep what they get today. None where the umask
     /// gives as much.
     fn passes(self, mode: u32, now: Option<Passed>, umask: u32) -> Option<Passed> {
         let by_umask = Passed::by_umask(umask);
@@ -119,8 +117,7 @@ impl Change {
     }
 }
 
-/// The choices to write, and the items a person picked them for: what has taken the name of one
-/// since the page read it gets nothing.
+/// The choices, and the items they were picked for: what took the name of one since gets nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picked {
     pub change: Change,
@@ -185,8 +182,7 @@ struct Stays {
     /// The account's home folder, by its entry and by `$HOME`: the hidden items directly in it and
     /// its [`SNAP_DATA`] stay.
     homes: HashSet<FileId>,
-    /// What the links among them, and those directly in the folders among them, lead to, wherever
-    /// it lies.
+    /// What the links among them, and directly in the folders among them, lead to.
     targets: HashSet<FileId>,
 }
 
@@ -234,7 +230,6 @@ impl Stays {
     }
 }
 
-/// The links directly in the folder `dir`.
 fn links_in(dir: &Path) -> Vec<PathBuf> {
     let items = std::fs::read_dir(dir).into_iter().flatten().flatten();
     items
@@ -259,7 +254,6 @@ enum Fixed {
     Link,
 }
 
-/// What a choice shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shown {
     Is(Access),
@@ -321,8 +315,7 @@ pub struct Choices {
 }
 
 impl Choices {
-    /// Those of the item at `path`, whose `meta` is no link's and whose drive keeps modes, with its
-    /// `acl`.
+    /// `meta` is no link's, and its drive keeps modes.
     pub(super) fn read(path: &Path, meta: &std::fs::Metadata, acl: Option<&[u8]>) -> Choices {
         let mode = meta.mode();
         let fixed = if meta.uid() != euid() {
@@ -374,7 +367,6 @@ impl Choices {
         self
     }
 
-    /// `change`, picked for the items these were read from.
     pub fn picked(&self, change: Change, inside: bool) -> Picked {
         Picked {
             change,
@@ -385,7 +377,6 @@ impl Choices {
         }
     }
 
-    /// Whether a folder is among the items.
     pub fn has_folder(&self) -> bool {
         (self.items.iter()).any(|i| i.mode & libc::S_IFMT == libc::S_IFDIR)
     }
@@ -455,8 +446,7 @@ impl Choices {
         change.passes(folder, None, self.umask).is_some()
     }
 
-    /// Whether [`Choices::home`] may say more once a choice offered here is picked, for the room it
-    /// takes: that the folders inside pass it on.
+    /// Whether [`Choices::home`] may say more once a choice is picked, for the room it takes.
     pub fn home_may_pass(&self) -> bool {
         self.offered().iter().any(|a| {
             self.passed_inside(Change {
@@ -531,8 +521,7 @@ impl Choices {
         Some(text)
     }
 
-    /// The lines under the choices, with their kept bytes ([`super::Rights::owner`]): why one is
-    /// greyed, and which folders keep people out anyway.
+    /// With their kept bytes: why a choice is greyed, and which folders keep people out anyway.
     pub fn notes(&self) -> Vec<(String, usize)> {
         let why = match self.fixed {
             Some(Fixed::NotYours) => Some(tr!("rights-fixed-owner")),
@@ -683,7 +672,6 @@ struct Held {
     for_new: ForNew,
 }
 
-/// What a change makes of an item.
 #[derive(Clone, Copy)]
 struct Wanted {
     stand: Stand,
@@ -816,8 +804,7 @@ pub fn allow(path: &Path, picked: &Picked) -> io::Result<()> {
     }
 }
 
-/// A mode written: of the item `rel` under the changed folder, empty for that folder itself, or for
-/// the one item changed.
+/// A mode written: of the item `rel` under the changed folder, or empty for the item itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moded {
     pub(crate) rel: PathBuf,
@@ -853,8 +840,7 @@ impl Before {
     }
 }
 
-/// The undo history's room for a change of everything inside the folders of one job, which are all
-/// counted before the first of them is written.
+/// The undo history's room for one job's changes, all counted before the first is written.
 #[derive(Clone, Debug)]
 pub struct Room {
     taken: Arc<AtomicU64>,
@@ -898,8 +884,7 @@ pub struct Allowed {
     pub kept: Vec<(PathBuf, Kept)>,
 }
 
-/// The box naming the items a change left alone, each reason once, with one line for the home
-/// folder's hidden items.
+/// Names the items a change left alone, each reason once, home's hidden items in one line.
 pub fn kept_box(kept: &[(PathBuf, Kept)]) -> Option<(String, Message)> {
     let mut items = ByReason::default();
     let mut count = 0;
@@ -1074,8 +1059,7 @@ impl Walk<'_> {
         Ok(())
     }
 
-    /// Opens the folder `held` for the walk; None for another person's, which they can fill while
-    /// the walk is in it.
+    /// None for another person's folder, which they can fill while the walk is in it.
     fn enter(&mut self, mut held: Held, rel: PathBuf, at_home: bool) -> Option<Level> {
         let (was, shared) = (held.stand(), held.mode() & 0o022 != 0);
         let then = match held.wanted(self.picked) {
@@ -1118,8 +1102,7 @@ impl Walk<'_> {
         })
     }
 
-    /// Gives the folder `done`, walked through, what the change gives it, and opens the one `above`
-    /// again where the walk let go of it.
+    /// Gives the walked folder `done` its rights, and opens `above` again where it was let go.
     fn leave(&mut self, mut done: Level, above: Option<&mut Level>, mount: Mount) {
         if let Some(held) = &mut done.held {
             self.write(held, &done.rel, done.then);
@@ -1171,9 +1154,8 @@ pub(crate) fn allow_inside(
     })
 }
 
-/// Gives each of `items` under `path` the mode it had, the last written first, and returns the
-/// reversal of that and a message naming those that changed since. One that has its mode back
-/// already, from an Undo cancelled halfway, counts as given back.
+/// Gives each of `items` its mode back, the last written first; returns the reversal, and a message
+/// naming those that changed since. One that has its mode already, from a cancelled Undo, counts.
 pub(crate) fn take_back(path: &Path, items: &[Moded]) -> io::Result<(Vec<Moded>, Option<Message>)> {
     let top = Held::top(path)?;
     let name = Path::new(path.file_name().unwrap_or(path.as_os_str()));

@@ -29,8 +29,7 @@ use crate::{
     scene::meet,
 };
 
-/// What to render: a layout rectangle at a scale. An output's view is its
-/// layout box at its scale; an offscreen picture picks its own.
+/// An output's view is its layout box at its scale; an offscreen picture picks its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub area: Rectangle<i32, Logical>,
@@ -48,7 +47,7 @@ impl View {
         }
     }
 
-    /// `output`'s layout box at its scale; `None` without a mode.
+    /// `None` without a mode.
     pub fn of(output: &Output) -> Option<View> {
         Some(View::new(
             output_rect(output)?,
@@ -66,12 +65,10 @@ impl View {
         self.to_physical(pos).to_i32_round()
     }
 
-    /// The device pixels a box at `r`, layout, covers: a buffer's or a clip's.
     pub fn pixels(&self, r: Rectangle<i32, Logical>) -> Rectangle<i32, Physical> {
         Rectangle::from_extremities(self.snap(r.loc), self.snap(r.loc + r.size.to_point()))
     }
 
-    /// The device pixel under `point`, layout.
     pub fn pixel(&self, point: Point<f64, Logical>) -> Point<i32, Physical> {
         (point - self.area.loc.to_f64())
             .to_physical(self.scale)
@@ -79,8 +76,6 @@ impl View {
     }
 }
 
-/// How one walk of the scene goes: the view, which nodes it keeps and
-/// whether the hoist applies.
 #[derive(Clone, Copy)]
 pub(crate) struct Pass<'a> {
     pub(crate) view: &'a View,
@@ -90,21 +85,17 @@ pub(crate) struct Pass<'a> {
     pub(crate) stop: Option<&'a Cell<bool>>,
 }
 
-/// Which nodes a walk keeps.
 #[derive(Clone, Copy)]
 pub(crate) enum Mode<'a> {
-    /// Everything shown: the screen.
     Screen,
-    /// The screen without the subtrees [`Scene::set_in_pictures`] left
-    /// out: a picture of one subtree.
+    /// A picture of one subtree, without the subtrees [`Scene::set_in_pictures`] left out.
     Picture,
     /// What glass shows through: no subtree left out of the backdrop
     /// and no custom node but those [`CustomNode::in_backdrop`] keeps.
     Backdrop,
-    /// What lies under `anchor`'s subtree as the screen draws it: the
-    /// subtree and everything above it skipped, the subtrees left out of
-    /// the backdrop kept, the custom nodes [`crate::CustomNode::in_backdrop_below`]
-    /// keeps. `passed` turns true once the walk is past the anchor.
+    /// What the screen draws under `anchor`'s subtree, including the subtrees left out of the
+    /// backdrop and the custom nodes [`crate::CustomNode::in_backdrop_below`] keeps. `passed` turns
+    /// true once the walk is past the anchor.
     Below {
         anchor: NodeId,
         passed: &'a Cell<bool>,
@@ -112,14 +103,11 @@ pub(crate) enum Mode<'a> {
 }
 
 impl Mode<'_> {
-    /// Whether this walk offers its surfaces to the display's planes: only the screen's own
-    /// render of a view that asks for it.
     pub(crate) fn offers_planes(&self, view: &View) -> bool {
         view.scanout && matches!(self, Mode::Screen)
     }
 }
 
-/// The kind of a surface leaf's elements: a scanout candidate only when offered at full opacity.
 pub(crate) fn surface_kind(offered: bool, alpha: f32) -> Kind {
     match offered && alpha == 1.0 {
         true => Kind::ScanoutCandidate,
@@ -144,8 +132,7 @@ type Visit<'v, R, D> =
 
 type Clip = Option<Rectangle<i32, Logical>>;
 
-/// A buffer's element with the node's opaque region, physical, from the
-/// element's top-left.
+/// `opaque` is physical, from the element's top-left.
 #[derive(Debug)]
 pub struct BufferElement<E> {
     inner: E,
@@ -215,14 +202,13 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for BufferElement<E> {
     }
 }
 
-/// One element of a scene, as [`Scene::render_elements`] makes them.
 pub enum SceneElement<R: Renderer> {
     Solid(SolidColorRenderElement),
     Canvas(BufferElement<MemoryRenderBufferRenderElement<R>>),
     Texture(BufferElement<TextureRenderElement<R::TextureId>>),
     Surface(WaylandSurfaceRenderElement<R>),
     Custom(CustomElement<R>),
-    /// A leaf element cut to a clipped tree's bounds.
+    /// Cut to a clipped tree's bounds.
     Cropped(Box<CropRenderElement<SceneElement<R>>>),
 }
 
@@ -336,9 +322,8 @@ where
     }
 }
 
-/// The part of `region` (node-local, logical) a node of `size` drawn at
-/// `location` covers in whole physical pixels, from the element's
-/// rounded top-left.
+/// The whole physical pixels `region` (node-local, logical) covers of a node of `size` drawn at
+/// `location`, from the element's rounded top-left.
 fn opaque_physical(
     region: &[Rectangle<i32, Logical>],
     size: Size<i32, Logical>,
@@ -364,32 +349,24 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Texture + Clone + Send + 'static,
 {
-    /// The elements `view` shows, front to back as Smithay's damage
-    /// tracker takes them: the root's top child first, a tree's children
-    /// from the top, a surface tree's surfaces as Smithay orders them.
-    /// Disabled subtrees, fully transparent leaves and leaves outside the
-    /// view make none. Each leaf's element keeps its Id from frame to
-    /// frame, so the tracker damages a moved, hidden, restacked or
-    /// changed node in its old and new places.
+    /// Front to back, as Smithay's damage tracker takes them. Disabled subtrees, fully transparent
+    /// leaves and leaves outside the view make none. Each leaf's element keeps its Id from frame to
+    /// frame, so a moved, hidden, restacked or changed node is damaged in its old and new places.
     pub fn render_elements(&self, renderer: &mut R, view: &View) -> Vec<SceneElement<R>> {
         self.elements(renderer, view, Mode::Screen)
     }
 
-    /// What glass shows through, for `view`: [`Scene::render_elements`]
-    /// without the subtrees [`Scene::set_in_backdrop`] left out and
-    /// without custom nodes (the glass itself) other than those
-    /// [`CustomNode::in_backdrop`] keeps. Its Ids are the same as
-    /// the full render's, so a damage tracker of its own sees only what
-    /// changed in the backdrop.
+    /// What glass shows through: [`Scene::render_elements`] without the subtrees
+    /// [`Scene::set_in_backdrop`] left out and without custom nodes but those
+    /// [`CustomNode::in_backdrop`] keeps. The Ids are the full render's, so a damage tracker of its
+    /// own sees only what changed in the backdrop.
     pub fn backdrop_elements(&self, renderer: &mut R, view: &View) -> Vec<SceneElement<R>> {
         self.elements(renderer, view, Mode::Backdrop)
     }
 
-    /// What the screen draws under `node`'s subtree, for `view`: the
-    /// subtree and everything above it left out, the subtrees
-    /// [`Scene::set_in_backdrop`] left out kept (another window's frame
-    /// beneath glass), the custom nodes [`crate::CustomNode::in_backdrop_below`]
-    /// keeps. Its Ids are the full render's.
+    /// What the screen draws under `node`'s subtree, including the subtrees
+    /// [`Scene::set_in_backdrop`] left out (another window's frame beneath glass) and the custom
+    /// nodes [`crate::CustomNode::in_backdrop_below`] keeps. The Ids are the full render's.
     pub fn elements_below(
         &self,
         renderer: &mut R,
@@ -404,11 +381,9 @@ where
         self.elements(renderer, view, mode)
     }
 
-    /// Whether a leaf the screen draws under `node`'s subtree, in a
-    /// subtree [`Scene::set_in_backdrop`] left out, meets `area` (layout),
-    /// a custom node only where it [`draws_in`](crate::CustomNode::draws_in) it: whether
-    /// [`Scene::elements_below`] there differs from the backdrop. Makes no
-    /// elements.
+    /// Whether [`Scene::elements_below`] in `area` (layout) differs from the backdrop: a leaf the
+    /// backdrop leaves out meets it, a custom node only where it
+    /// [`draws_in`](crate::CustomNode::draws_in) it.
     pub fn left_out_below(&self, node: impl Into<NodeId>, area: Rectangle<i32, Logical>) -> bool {
         let passed = Cell::new(false);
         let pass = Pass {
@@ -439,9 +414,7 @@ where
         hit
     }
 
-    /// The leaves the screen shows meeting `area` (layout), front to back
-    /// as [`Scene::render_elements`] orders their elements. Makes no
-    /// elements.
+    /// The leaves the screen shows in `area` (layout), front to back.
     pub fn leaves_in(&self, area: Rectangle<i32, Logical>) -> Vec<NodeId> {
         let pass = Pass {
             view: &View::new(area, 1.0),
@@ -462,15 +435,13 @@ where
         out
     }
 
-    /// [`Scene::render_elements`] for `output`'s view; none without a mode.
+    /// Empty without a mode.
     pub fn render_elements_for(&self, renderer: &mut R, output: &Output) -> Vec<SceneElement<R>> {
         View::of(output).map_or_else(Vec::new, |v| self.render_elements(renderer, &v))
     }
 
-    /// The elements of `node`'s subtree alone, where it stands in the
-    /// layout, as if nothing else were in the scene: for a picture of one
-    /// window. The node is drawn whatever its own and its ancestors'
-    /// enabled flags and opacity say; the nodes under it keep theirs.
+    /// `node`'s subtree alone, where it stands in the layout, for a picture of one window. `node`
+    /// is drawn whatever its own and its ancestors' enabled flags and opacity say.
     pub fn render_elements_of(
         &self,
         renderer: &mut R,
@@ -480,7 +451,6 @@ where
         self.render_elements_of_without(renderer, node, view, &[])
     }
 
-    /// [`Scene::render_elements_of`] with the leaves `left_out` not drawn.
     pub fn render_elements_of_without(
         &self,
         renderer: &mut R,
@@ -545,10 +515,8 @@ where
 }
 
 impl<R: Renderer, D> Scene<R, D> {
-    /// Visit the leaves `pass` keeps under `id` front to back (the top
-    /// child first), `origin` being its parent's layout position, `alpha`
-    /// the opacity above it and `left_out` whether an ancestor is left out
-    /// of the backdrop. `clip` is the ancestors' clip, layout.
+    /// Visits the leaves `pass` keeps under `id` front to back. `origin` is its parent's layout
+    /// position; `alpha`, `left_out` (of the backdrop) and `clip` (layout) are its ancestors'.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn walk(
         &self,
@@ -607,11 +575,8 @@ impl<R: Renderer, D> Scene<R, D> {
         self.walk_node(id, n, pos, alpha, left_out, pass, clip, visit);
     }
 
-    /// The opacity `id` draws at with every ancestor's, and whether it or
-    /// one of them is left out of the backdrop, if it and they are all
-    /// enabled (and in the backdrop, for the backdrop's walk) and not
-    /// hidden in `view` up to the
-    /// root; None if any hides it.
+    /// The opacity `id` draws at, its ancestors' counted in, and whether it or one of them is left
+    /// out of the backdrop. `None` when any of them hides it in `view`.
     fn shown(&self, id: NodeId, mode: Mode, view: &View) -> Option<(f32, bool)> {
         let mut id = id;
         let mut alpha = 1.0;
@@ -632,8 +597,7 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// `walk` for `n` at layout position `pos` and opacity `alpha`, its
-    /// own flags already applied.
+    /// `pos` (layout) and `alpha` are `n`'s own, its flags already applied.
     #[allow(clippy::too_many_arguments)]
     fn walk_node(
         &self,
@@ -686,9 +650,8 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Texture + Clone + Send + 'static,
 {
-    /// The elements of leaf `n` at layout position `pos` and opacity
-    /// `alpha` in `view`, cut to `clip` (layout). With `scanout`, a surface
-    /// leaf at full opacity offers its scannable surfaces to the planes.
+    /// Cut to `clip` (layout). With `scanout`, a surface leaf at full opacity offers its scannable
+    /// surfaces to the planes.
     fn leaf_element(
         renderer: &mut R,
         n: &crate::node::Node<R, D>,

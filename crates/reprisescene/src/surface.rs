@@ -1,5 +1,4 @@
-//! After an output renders: output enter/leave, primary output, preferred scale, frame callbacks,
-//! presentation and dma-buf feedback for client surfaces, via Smithay's surface-tree helpers.
+//! What client surfaces are told after an output renders, through Smithay's surface-tree helpers.
 
 use std::time::Duration;
 
@@ -65,7 +64,6 @@ fn prefer(
     move |current, _, next, _| if primary == Some(next) { next } else { current }
 }
 
-/// The client surfaces one frame of an output serves ([`Scene::surface_pass`]).
 pub struct SurfacePass {
     output: Output,
     surfaces: Vec<PassSurface>,
@@ -84,12 +82,10 @@ struct PassSurface {
 }
 
 impl SurfacePass {
-    /// The surfaces the frame draws, which take its frame callbacks and presentation feedback.
     fn shown(&self) -> impl Iterator<Item = &PassSurface> {
         self.surfaces.iter().filter(|p| p.drawn)
     }
 
-    /// Whether the frame draws the tree under `root`.
     pub fn draws(&self, root: &WlSurface) -> bool {
         self.shown().any(|p| p.surface == *root)
     }
@@ -105,16 +101,15 @@ impl<R: Renderer, D> Scene<R, D> {
             .collect()
     }
 
-    /// The outputs a commit of `surface` can change: those drawing its nodes now
-    /// ([`Scene::outputs_of`]) and those that showed it in their last frame, less any it is now
-    /// hidden on or covered on (lying wholly under opaque leaves). `None` when no node shows it.
+    /// The outputs a commit of `surface` can change: those drawing its nodes and those that showed
+    /// it in their last frame, less any it is hidden or covered on. `None` when no node shows it.
     pub fn outputs_showing(&self, surface: &WlSurface) -> Option<Vec<Output>> {
         self.outputs_damaged(surface, None).map(|(out, _)| out)
     }
 
-    /// [`Scene::outputs_showing`] for a commit that changed only the pixels under `damage`, from
-    /// the surface's origin: an output that draws the surface only where glass reads it from under
-    /// opaque leaves, and away from `damage`, is left out. The flag: an output was left out so.
+    /// [`Scene::outputs_showing`] for a commit that changed only `damage`, from the surface's
+    /// origin: an output where glass alone reads the surface, away from `damage`, is left out. The
+    /// flag: one was left out so.
     pub fn outputs_damaged(
         &self,
         surface: &WlSurface,
@@ -159,8 +154,7 @@ impl<R: Renderer, D> Scene<R, D> {
         found.then_some((out, missed))
     }
 
-    /// `surface`'s primary output as [`Scene::surface_pass`] picks it; `None` when no output
-    /// shows it.
+    /// As [`Scene::surface_pass`] picks it; `None` when no output shows it.
     pub fn surface_primary_output(&self, surface: &WlSurface) -> Option<Output> {
         self.live().find_map(|(id, n)| {
             let Content::Surface(s) = &n.content else {
@@ -177,7 +171,6 @@ impl<R: Renderer, D> Scene<R, D> {
         })
     }
 
-    /// The box around everything the nodes showing `surface` show; `None` when none is shown.
     pub fn surface_extents(&self, surface: &WlSurface) -> Option<Rectangle<i32, Logical>> {
         (self.live())
             .filter(|(_, n)| matches!(&n.content, Content::Surface(s) if s.surface == *surface))
@@ -185,9 +178,8 @@ impl<R: Renderer, D> Scene<R, D> {
             .reduce(|a, b| a.merge(b))
     }
 
-    /// The client surfaces a frame of `output` serves, worked out once for
-    /// [`Scene::update_surfaces`], [`Scene::take_presentation_feedback`] and
-    /// [`Scene::send_frames`]. A surface away from the output that never entered it is left out.
+    /// Worked out once for [`Scene::update_surfaces`], [`Scene::take_presentation_feedback`] and
+    /// [`Scene::send_frames`]. Leaves out a surface away from the output that never entered it.
     pub fn surface_pass(&self, output: &Output) -> SurfacePass {
         let area = output_rect(output);
         let covered = self.covered();
@@ -261,9 +253,8 @@ impl<R: Renderer, D> Scene<R, D> {
         }
     }
 
-    /// Sends each surface whose primary output this is its `scanout` feedback when the frame put
-    /// it on a plane or could not for its buffer, else `default`. A surface already told it
-    /// hears nothing.
+    /// Each surface whose primary output this is gets its `scanout` feedback when the frame put it
+    /// on a plane or could not for its buffer, else `default`. One already told it hears nothing.
     pub fn send_dmabuf_feedback<'a>(
         &self,
         pass: &SurfacePass,

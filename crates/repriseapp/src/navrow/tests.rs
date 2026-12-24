@@ -270,7 +270,6 @@ fn f4_in_the_address_opens_its_history_and_a_history_press_keeps_the_edit() {
     assert!(n.row.crumbs.editing(), "the press's own edit stays");
 }
 
-/// A theme with `name` as a flat square at 16, 24, 32 and 48 px.
 #[test]
 fn the_place_icon_grows_with_the_text_and_the_scale() {
     let root = tempfile::tempdir().expect("a temp dir");

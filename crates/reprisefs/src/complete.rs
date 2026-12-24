@@ -10,9 +10,8 @@ pub struct Entry {
     pub dir: bool,
 }
 
-/// Where `typed`, a folder part as typed (`~/`, `/usr/`, `sub/`, empty for `base` itself),
-/// points: `~/` is `home`, a relative part sits under `base`. None for a relative part without
-/// a base, or `~` without a home.
+/// Where `typed`, a folder part as typed, points: `~/` is `home`, a relative or empty one is under
+/// `base`. None when it needs a `home` or `base` that is not there.
 pub fn folder(typed: &str, base: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     let raw = if typed == "~" || typed.starts_with("~/") {
         home?.join(typed.trim_start_matches('~').trim_start_matches('/'))

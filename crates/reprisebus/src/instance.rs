@@ -1,20 +1,14 @@
-//! One running copy of a program. The first start owns a well-known name
-//! on the session bus and serves `org.freedesktop.Application` under it;
-//! a later start hands its request to that copy ([`claim`]) and exits.
-//! The later start's xdg-activation token and its by-key mark ride along as
-//! platform data ([`Handoff`]), so the running copy can raise its window with
-//! them. A start without a token (typed in a terminal) gets the compositor's for it.
-//! A copy that claimed with [`claim_live`] answers only once its event loop has taken the
-//! request ([`Requests::next`]), so a later start whose request a hung copy never takes runs
-//! alone. Both sides time that wait from the owner's `Checked` signal, sent once the caller is
-//! admitted, so a slow admission check cannot have the owner answer after the caller gave up.
-//! Until the owner's program calls [`Requests::wake_with`], for at most [`STARTING`] after the
-//! claim, it is still starting, and answers at once: the request waits in the queue for its first
-//! window.
-//! A program whose copies each show one of many things claims one name per thing instead
-//! ([`claim_shown`]): a start of a thing a copy shows hands its request to that copy. One the
-//! copy answered while starting is dropped if its window has left that thing by the time it is
-//! taken.
+//! One running copy of a program. The first start owns a well-known name on the session bus and
+//! serves `org.freedesktop.Application`; a later start hands it its request and [`Handoff`]
+//! ([`claim`]) and exits.
+//!
+//! A [`claim_live`] copy answers only once its event loop took the request ([`Requests::next`]), so
+//! a start whose request a hung copy never takes runs alone. Both sides time that wait from the
+//! owner's `Checked` signal, so a slow admission check cannot have the owner answer after the
+//! caller gave up. Until [`Requests::wake_with`], for at most [`STARTING`], the copy answers at
+//! once and queues the request for its first window.
+//!
+//! A program whose copies each show one of many things claims one name per thing ([`claim_shown`]).
 
 use crate::mutex::lock;
 use crate::peer::HostOnly;
@@ -29,13 +23,12 @@ use zbus::message::{Header, Type};
 use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant};
 
 const INTERFACE: &str = "org.freedesktop.Application";
-/// The signal a [`claim_live`] owner sends a caller it admitted, on the object it serves.
+/// A [`claim_live`] owner sends it to a caller it admitted.
 const CHECKED: (&str, &str) = ("org.reprise.Instance", "Checked");
 const TOKEN: &str = "activation-token";
 const BY_KEY: &str = "reprise-keyboard-launch";
 
-/// Set to `1` on a program the desktop started from the keyboard: its first window opens
-/// with cues showing.
+/// `1` on a program started from the keyboard: its first window opens with cues showing.
 pub const KEYBOARD_LAUNCH_ENV: &str = "REPRISE_KEYBOARD_LAUNCH";
 
 /// What a start hands the running copy: its xdg-activation token, and whether
@@ -47,7 +40,7 @@ pub struct Handoff {
 }
 
 impl Handoff {
-    /// This process's own start, from `XDG_ACTIVATION_TOKEN` and [`KEYBOARD_LAUNCH_ENV`].
+    /// This process's own start.
     pub fn from_env() -> Handoff {
         Handoff {
             token: std::env::var("XDG_ACTIVATION_TOKEN")
@@ -57,8 +50,7 @@ impl Handoff {
         }
     }
 
-    /// As `org.freedesktop.Application` platform data: `activation-token`
-    /// and `reprise-keyboard-launch`.
+    /// As `org.freedesktop.Application` platform data.
     pub fn platform_data(&self) -> HashMap<&'static str, Variant<'static>> {
         let mut data = HashMap::new();
         if let Some(token) = &self.token {
@@ -70,9 +62,8 @@ impl Handoff {
         data
     }
 
-    /// Hand this start to child `c`: the token as `XDG_ACTIVATION_TOKEN`, and as
-    /// `DESKTOP_STARTUP_ID`, which an X11 program gives back on its window; by key as
-    /// [`KEYBOARD_LAUNCH_ENV`]. Unset ones are removed so ours never leak.
+    /// Puts this start in the environment of child `c`. An X11 program gives `DESKTOP_STARTUP_ID`
+    /// back on its window. Unset ones are removed so ours never leak.
     pub fn apply(&self, c: &mut std::process::Command) {
         for var in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
             match &self.token {
@@ -101,7 +92,7 @@ impl Handoff {
     }
 }
 
-/// The longest activation token a start hands on; it must fit one 4096-byte Wayland request.
+/// Must fit one 4096-byte Wayland request.
 const TOKEN_MAX: usize = 1024;
 
 pub(crate) fn usable_token(token: String) -> Option<String> {
@@ -110,26 +101,23 @@ pub(crate) fn usable_token(token: String) -> Option<String> {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Request {
-    /// An action and its string parameters (`ActivateAction`), None for a
-    /// plain `Activate`.
+    /// `ActivateAction`'s, None for a plain `Activate`.
     pub action: Option<(String, Vec<String>)>,
     pub handoff: Handoff,
 }
 
-/// What [`claim`] found.
 pub enum Claim {
     First(Requests),
     /// Another copy runs and took the request: exit.
     Handed,
-    /// No session bus, or no answer from the copy that owns the name: run
-    /// as if alone.
+    /// No session bus, or no answer from the copy that owns the name: run as if alone.
     Alone,
 }
 
 type Wake = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 
-/// Settled once by whichever side comes first: the event loop taking or refusing a
-/// [`claim_live`] request, or the owner giving up on it.
+/// Settled once, by the event loop taking or refusing a [`claim_live`] request or by the owner
+/// giving up on it.
 #[derive(Clone, Default)]
 struct Settled(Arc<AtomicU8>);
 
@@ -150,7 +138,6 @@ impl Settled {
     }
 }
 
-/// A request as the owner queued it.
 struct Queued {
     request: Request,
     settled: Option<Settled>,
@@ -164,8 +151,7 @@ pub struct Requests {
     answers: Option<Answers>,
 }
 
-/// What a [`claim_shown`] copy answers for: the object path of the name it asked for last, until
-/// [`Requests::gone`].
+/// The object path of the name a [`claim_shown`] copy asked for last, until [`Requests::gone`].
 #[derive(Default)]
 struct Answering {
     path: Option<String>,
@@ -175,31 +161,29 @@ struct Answering {
 type Answers = Arc<Mutex<Answering>>;
 
 impl Requests {
-    /// Call `wake` after each request from now on. One that came before
-    /// waits in [`Requests::next`] without a call. A [`claim_live`] owner answers at once until
-    /// this is called or [`STARTING`] passes, and waits for its loop from then on.
+    /// Calls `wake` after each request from now on; earlier ones wait in [`Requests::next`]. A
+    /// [`claim_live`] owner waits for its loop from here on.
     pub fn wake_with(&self, wake: impl Fn() + Send + 'static) {
         *lock(&self.wake) = Some(Box::new(wake));
     }
 
-    /// A [`claim_shown`] copy whose window is going, though the program still runs: every later
-    /// start is refused, and opens a window of its own.
+    /// The window of a [`claim_shown`] copy is going, though the program still runs: every later
+    /// start opens a window of its own.
     pub fn gone(&self) {
         if let Some(answers) = &self.answers {
             lock(answers).gone = true;
         }
     }
 
-    /// The next request, taken: a [`claim_live`] owner answers its caller now. One its owner gave
-    /// up on is skipped, as its caller runs alone.
+    /// A [`claim_live`] owner answers its caller now. A request the owner gave up on is skipped, as
+    /// its caller runs alone.
     pub fn next(&self) -> Option<Request> {
         self.take(|_| true)
     }
 
-    /// [`Requests::next`] for a [`claim_shown`] copy whose window answers for `shows` now: a
-    /// request checked under another name, which the window has left since, is refused, and its
-    /// start opens a window of its own. One answered while the copy was starting, whose caller
-    /// has exited, is dropped.
+    /// [`Requests::next`] for a [`claim_shown`] copy whose window shows `shows` now. A request
+    /// for something else is refused, and its start opens a window of its own; one already
+    /// answered while the copy was starting is dropped.
     pub fn next_for(&self, shows: Option<&str>) -> Option<Request> {
         let shows = shows.map(path);
         self.take(|q| q.under.is_none() || q.under == shows)
@@ -224,18 +208,16 @@ impl Requests {
     }
 }
 
-/// Own `name`, or hand `action` (None: just raise the window) and this
-/// start's [`Handoff`] to the copy that owns it. An owner in a sandbox gets nothing, and this
-/// copy runs alone. The first copy owns the name again on each session bus connection made after
-/// its own closes.
+/// Owns `name`, or hands `action` (None: just raise the window) and this start's [`Handoff`] to the
+/// copy that does. An owner in a sandbox gets nothing, and this copy runs alone. The name is owned
+/// again on each new session bus connection.
 pub fn claim(name: &str, action: Option<(String, Vec<String>)>) -> Claim {
     claim_on(name, action, None, crate::session)
 }
 
-/// [`claim`] for a program whose window must come up even while its running copy hangs: the
-/// owner answers a later start once its event loop takes the request, and a start with no
-/// answer within `within` of the owner admitting it runs alone. An owner that never admits it
-/// fails the call at [`crate::METHOD_TIMEOUT`].
+/// [`claim`] for a program whose window must come up even while its running copy hangs: without an
+/// answer within `within` of the owner admitting it, a start runs alone. An owner that never admits
+/// it fails the call at [`crate::METHOD_TIMEOUT`].
 pub fn claim_live(name: &str, action: Option<(String, Vec<String>)>, within: Duration) -> Claim {
     claim_on(name, action, Some(within), crate::session)
 }
@@ -249,7 +231,7 @@ fn claim_on(
     claim_in(name, action, live, connect, Path::new("/proc"))
 }
 
-/// [`claim_on`] judging the owner by its process under `proc`.
+/// Judges the owner by its process under `proc`.
 fn claim_in(
     name: &str,
     action: Option<(String, Vec<String>)>,
@@ -278,7 +260,6 @@ fn claim_in(
     }
 }
 
-/// An owner's object and the requests it takes.
 fn owner(live: Option<Duration>, answers: Option<Answers>) -> (Application, Requests) {
     let (tx, rx) = channel();
     let wake = Wake::default();
@@ -293,7 +274,7 @@ fn owner(live: Option<Duration>, answers: Option<Answers>) -> (Application, Requ
     (app, Requests { rx, wake, answers })
 }
 
-/// Hands `action` to the copy that owns `name`, unless it runs in a sandbox under `proc`.
+/// Fails when the owner runs in a sandbox under `proc`.
 fn hand_over(
     conn: &Connection,
     name: &str,
@@ -318,7 +299,6 @@ fn hand_over(
     }
 }
 
-/// What [`claim_shown`] found.
 pub enum Shown {
     First(Requests, Showing),
     /// A copy showing the same thing took the request: exit.
@@ -327,16 +307,15 @@ pub enum Shown {
     Alone,
 }
 
-/// For a program each of whose copies shows one of many things at a time, one name per thing:
-/// a copy answers for the name of what it shows ([`Showing::show`]). With `hand`, a start of a
-/// thing a copy shows already hands that copy its request as [`claim_live`] does, and exits;
-/// without, or when that copy does not answer, this copy queues for the name and takes it over
-/// once the owner lets it go. A copy refuses a start for a name it no longer answers for.
+/// For a program whose copies each show one of many things, one name per thing ([`Showing::show`]).
+/// With `hand`, a start hands its request to the copy that shows its thing, as [`claim_live`] does.
+/// Without, or when that copy does not answer, this copy queues for the name and takes it over once
+/// the owner lets it go.
 pub fn claim_shown(name: Option<&str>, hand: bool, within: Duration) -> Shown {
     claim_shown_on(name, hand, within, crate::session)
 }
 
-/// [`claim_shown`] on the connections `connect` makes: one now, another once that one closes.
+/// `connect` makes one connection now, and another once that one closes.
 fn claim_shown_on(
     name: Option<&str>,
     hand: bool,
@@ -376,7 +355,7 @@ fn claim_shown_on(
     Shown::First(requests, showing)
 }
 
-/// The name a [`claim_shown`] copy answers for, moved as what it shows changes.
+/// The name a [`claim_shown`] copy answers for.
 pub struct Showing {
     conn: Connection,
     connect: Box<dyn Fn() -> zbus::Result<Connection> + Send>,
@@ -386,8 +365,8 @@ pub struct Showing {
 }
 
 impl Showing {
-    /// Answers for `name` from now on, queued behind a copy that owns it already, and no longer
-    /// for the name before; None answers for none. Blocks on the bus.
+    /// Answers for `name` only, queued behind a copy that owns it already; None answers for none.
+    /// Blocks on the bus.
     pub fn show(&mut self, name: Option<&str>) {
         if self.conn.is_closed() {
             match (self.connect)() {
@@ -417,7 +396,7 @@ impl Showing {
         }
     }
 
-    /// Answers for `name` and asks the bus for it with `flags`: whether this copy owns it.
+    /// Whether this copy owns the name.
     fn ask(&mut self, name: &str, flags: RequestNameFlags) -> zbus::Result<bool> {
         lock(&self.answers).path = Some(path(name));
         let asked = own(&self.conn, name, self.app.clone(), flags);
@@ -429,10 +408,9 @@ impl Showing {
     }
 }
 
-/// Sends `action` (None: Activate) and this start's [`Handoff`] to `name`'s object at the
-/// checked unique name `owner`, as the well-known name may change hands meanwhile. Without `live`
-/// the call fails at [`crate::METHOD_TIMEOUT`]; with it, when the owner has not sent `Checked`
-/// by then, or not answered `live` after it did.
+/// Sends `action` (None: Activate) to `name`'s object at the checked unique name `owner`, as the
+/// well-known name may change hands meanwhile. With `live`, fails when the owner has not sent
+/// `Checked` by [`crate::METHOD_TIMEOUT`] or not answered `live` after it did.
 fn hand(
     conn: &Connection,
     owner: &str,
@@ -499,15 +477,13 @@ fn hand(
     })
 }
 
-/// How long a [`claim_live`] owner waits for its event loop to take a request: short of its
-/// caller's `within`, so the caller hears the refusal before it gives up on its own.
+/// Short of the caller's `within`, so the caller hears the refusal before it gives up on its own.
 fn owner_wait(within: Duration) -> Duration {
     within.saturating_sub(Duration::from_millis(300))
 }
 
-/// Serves `app` on `conn`, then asks for `name` with `flags`: whether this copy owns it. Served
-/// first, so no caller finds the name without it, and taken off again unless this copy owns the
-/// name or waits in its queue.
+/// Whether this copy owns `name`. Served before the name is asked for, so no caller finds the name
+/// without `app`, and taken off again unless this copy owns the name or waits in its queue.
 fn own(
     conn: &Connection,
     name: &str,
@@ -527,8 +503,8 @@ fn own(
     }
 }
 
-/// Each time `conn` closes, owns `name` again serving `app` on the connection `connect` makes
-/// next, with [`crate::reconnect_pause`] between tries; stops once another copy owns the name.
+/// Each time `conn` closes, owns `name` again on the connection `connect` makes next; stops once
+/// another copy owns the name.
 fn keep(
     name: String,
     conn: Connection,
@@ -567,18 +543,17 @@ fn keep(
     }
 }
 
-/// The object path `org.freedesktop.Application` names for a bus name:
 /// `/org/reprise/Settings` for `org.reprise.Settings`.
 fn path(name: &str) -> String {
     format!("/{}", name.replace('.', "/"))
 }
 
-/// How long after its claim a [`claim_live`] owner that has not called [`Requests::wake_with`]
-/// counts as starting. One stuck past it refuses later starts as a hung loop does, so they run.
+/// How long a [`claim_live`] owner that has not called [`Requests::wake_with`] counts as starting.
+/// One stuck past it refuses later starts, so they run.
 const STARTING: Duration = Duration::from_secs(5);
 
-/// How long a hand-off waits for the compositor's token: well under the second start's
-/// [`crate::METHOD_TIMEOUT`], so its `Activate` never times out into a second running copy.
+/// For the compositor's token: well under [`crate::METHOD_TIMEOUT`], so the second start's
+/// `Activate` never times out into a second running copy.
 const MINT_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
@@ -586,21 +561,18 @@ struct Application {
     tx: Sender<Queued>,
     wake: Wake,
     host_only: HostOnly,
-    /// For a [`claim_live`] owner, how long a call waits for the event loop to take its request.
+    /// How long a call to a [`claim_live`] owner waits for its event loop.
     live: Option<Duration>,
-    /// Until when an owner with no [`Requests::wake_with`] yet counts as starting.
+    /// While there is no [`Requests::wake_with`] yet.
     starting_until: Instant,
     /// For a [`claim_shown`] owner, what it answers for: a call for anything else is refused.
     answers: Option<Answers>,
 }
 
 impl Application {
-    /// Refuses a caller in a sandbox. Else hands the request on with the compositor's token for
-    /// its caller, given while the caller's process holds the keyboard
-    /// ([`crate::tray::activation_for`]), else the one it brought (which may be spent: a shell can
-    /// inherit its terminal's). A [`claim_live`] owner tells the caller `Checked` first, and once
-    /// running waits for its event loop to take the request, refusing the call when the loop does
-    /// not in time.
+    /// Refuses a sandboxed caller. The request goes on with the compositor's token for its caller
+    /// ([`crate::tray::activation_for`]), else with the one it brought, which may be spent: a
+    /// shell can inherit its terminal's.
     async fn send(
         &self,
         conn: &Connection,
@@ -708,8 +680,7 @@ impl Application {
         self.send(conn, &header, None, &platform_data).await
     }
 
-    /// Files are not something a Reprise program opens this way; the
-    /// window is raised.
+    /// Raises the window; Reprise programs open no files this way.
     async fn open(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -825,8 +796,8 @@ mod tests {
             .map(drop)
     }
 
-    /// What a call of `member` from another peer on `bus` leaves: its reply and the requests an
-    /// [`Application`] reading processes under `proc` received.
+    /// The reply to another peer's call, and the requests an [`Application`] reading processes
+    /// under `proc` received.
     fn activated(
         bus: &crate::peer::tests::Bus,
         proc: &std::path::Path,
@@ -861,8 +832,6 @@ mod tests {
         (reply, rx.try_iter().map(|q: Queued| q.request).collect())
     }
 
-    /// A first copy whose bus went away owns its name on the bus that replaced it, where a later
-    /// start hands it its request.
     #[test]
     fn the_first_copy_owns_its_name_again_on_a_restarted_bus() {
         let Some(first) = crate::testbus::bus() else {
@@ -894,9 +863,6 @@ mod tests {
         assert_eq!(requests.next(), Some(Request::default()));
     }
 
-    /// A [`claim_live`] owner whose event loop never takes a request refuses it in time, so the
-    /// later start runs alone and the loop passes the request by; one whose loop takes it
-    /// answers, and the later start exits.
     #[test]
     fn a_live_owner_answers_once_its_loop_takes_the_request() {
         let Some(bus) = crate::testbus::bus() else {
@@ -929,8 +895,8 @@ mod tests {
         assert_eq!(taker.join().unwrap(), Some(Request::default()));
     }
 
-    /// A thread that starts taking `requests` after `after`, as an event loop busy until then,
-    /// and gives the first one it takes within 10 s.
+    /// Starts taking after `after`, as a busy event loop does, and gives the first request it takes
+    /// within 10 s.
     fn take_after(requests: Requests, after: Duration) -> std::thread::JoinHandle<Option<Request>> {
         std::thread::spawn(move || {
             std::thread::sleep(after);
@@ -945,8 +911,6 @@ mod tests {
         })
     }
 
-    /// A [`claim_live`] owner whose program has not called [`Requests::wake_with`] yet answers a
-    /// later start at once and keeps its request for the window it is about to open.
     #[test]
     fn a_live_owner_still_starting_answers_at_once_and_keeps_the_request() {
         let Some(bus) = crate::testbus::bus() else {
@@ -972,8 +936,6 @@ mod tests {
         assert_eq!(requests.next(), Some(Request::default()));
     }
 
-    /// A [`claim_live`] owner stuck starting past [`STARTING`] (it never calls
-    /// [`Requests::wake_with`]) refuses a later start, which then runs alone.
     #[test]
     fn an_owner_stuck_starting_past_the_bound_refuses_and_the_start_runs_alone() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1029,8 +991,6 @@ mod tests {
         }
     }
 
-    /// A later start waits `within` from the owner's check, not from its call: an owner slow to
-    /// check whose loop takes the request in time is handed it, and no second copy runs.
     #[test]
     fn a_start_waits_from_the_owner_s_check_not_from_its_call() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1069,7 +1029,7 @@ mod tests {
         assert_eq!(taker.join().unwrap(), Some(Request::default()));
     }
 
-    /// Two later starts at once are both refused after one owner wait, not one after the other.
+    /// Both are refused after one owner wait, not one after the other.
     #[test]
     fn a_live_owner_waits_for_two_starts_at_once() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1100,8 +1060,8 @@ mod tests {
         assert_eq!(requests.next(), None, "both requests are passed by");
     }
 
-    /// A start of what a copy shows hands that copy its request. A copy started without handing
-    /// queues for the name and takes it over once the first copy shows something else.
+    /// A copy started without handing queues for the name and takes it over once the first copy
+    /// shows something else.
     #[test]
     fn a_start_hands_its_request_to_the_copy_showing_the_same_thing() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1133,8 +1093,6 @@ mod tests {
         assert_eq!(first.next(), Some(Request::default()));
     }
 
-    /// A copy whose window went refuses a start of what it showed at once, and the start opens a
-    /// window of its own, which answers for the name once the first copy lets it go.
     #[test]
     fn a_start_runs_when_the_copy_showing_its_thing_has_gone() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1160,7 +1118,6 @@ mod tests {
         assert_eq!(second.next(), Some(Request::default()));
     }
 
-    /// A call sent for a name the copy has let go of since, or after its window went, is refused.
     #[test]
     fn a_shown_owner_refuses_a_call_for_what_it_no_longer_shows() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1190,8 +1147,7 @@ mod tests {
         assert_eq!(requests.next(), None);
     }
 
-    /// A start is queued while the copy's name is held, so a move cannot let the name go between
-    /// the check and the queuing.
+    /// The name is held meanwhile, so a move cannot let it go between the check and the queuing.
     #[test]
     fn a_shown_owner_queues_a_start_under_the_name_it_checked() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1217,8 +1173,6 @@ mod tests {
         assert_eq!(held, [true], "queued while the name was held");
     }
 
-    /// A start queued for the place a window showed, taken after the window moved on, is refused
-    /// at once, so the start opens a window of its own; one for the place it shows is taken.
     #[test]
     fn a_start_queued_before_a_move_is_refused_once_taken() {
         let Some(bus) = crate::testbus::bus() else {
@@ -1319,8 +1273,8 @@ mod tests {
         assert_eq!(heard_later.try_iter().count(), 0, "the name's next owner");
     }
 
-    /// The compositor's `org.reprise.Tray`: after `delay`, a token named for the caller it is
-    /// asked for, or none (an empty string) unless `mints`.
+    /// The compositor's `org.reprise.Tray`: after `delay`, a token named for the caller, or an
+    /// empty string unless `mints`.
     struct Minter {
         mints: bool,
         delay: Duration,
@@ -1338,8 +1292,8 @@ mod tests {
         }
     }
 
-    /// The tokens an Application hands on for `starts` sent to it in turn, with `minter` serving
-    /// as the compositor, and the caller's name.
+    /// The tokens an Application hands on for `starts` sent in turn, and the caller's name;
+    /// `minter` is the compositor.
     fn handed(
         bus: &crate::testbus::Bus,
         minter: Minter,

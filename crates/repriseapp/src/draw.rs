@@ -108,8 +108,7 @@ impl Host {
         }
     }
 
-    /// Keeps [`Ctx::output_size`](crate::Ctx::output_size) on the largest output but `gone`, which
-    /// the output state still lists while it is being destroyed.
+    /// The output state still lists `gone` while it is being destroyed.
     fn outputs_changed(&mut self, gone: Option<&wl_output::WlOutput>) {
         let infos: Vec<_> = (self.output_state.outputs())
             .filter(|o| Some(o) != gone)
@@ -121,15 +120,14 @@ impl Host {
         self.ctx.screens = infos.into_iter().filter_map(|i| i.name).collect();
     }
 
-    /// Keeps [`Ctx::screen`](crate::Ctx::screen) on the main window's first output.
+    /// The main window's first output.
     fn follow_screen(&mut self) {
         let on = (self.slots.iter().find(|s| s.id == MAIN)).and_then(|s| s.outputs.first());
         let name = on.and_then(|o| self.output_state.info(o)?.name);
         self.ctx.screen = name;
     }
 
-    /// Set slot `i`'s blur region to `rects` (logical px) for the commit that follows; none when
-    /// empty. True when that changed them.
+    /// For the commit that follows, in logical px; none when empty. True when the region changed.
     fn set_glass(&mut self, i: usize, rects: Vec<Rect>, qh: &QueueHandle<Host>) -> bool {
         let Some(effects) = &self.effects else {
             return false;
@@ -159,8 +157,8 @@ impl Host {
         true
     }
 
-    /// The blur region of slot `i` after a draw that reported `glass_top`: a toplevel's top rows
-    /// under its frame's glass, or the border of the flyout's panel over a blurred backdrop.
+    /// A toplevel's top rows under its frame's glass, or the border of a flyout's panel over a
+    /// blurred backdrop.
     fn blur_region(&self, i: usize, glass_top: i32) -> Vec<Rect> {
         let s = &self.slots[i];
         let (w, h) = s.size;
@@ -293,13 +291,12 @@ impl Host {
             self.draw_app(i, &mut c, scale, fraction, kept_motion, at);
             whole = Some(c);
         }
-        // The one area a frame for named rects keeps to is all of the layer that changed.
+        // A frame for one named rect keeps the layer's change to it.
         let part = match start.areas() {
             Some(&[area]) if !motion_only => Some(area),
             _ => None,
         };
-        // A layer that cannot show falls back at once: the window draws again without one, and
-        // `draw_layer` has hidden it.
+        // A layer that cannot show falls back at once: the window draws again without one.
         if let Err(e) = self.draw_layer(i, fraction, part, qh) {
             log::warn!("layer: {e}");
             self.slots[i].layer_failed = Some((w, h));
@@ -319,8 +316,7 @@ impl Host {
         if canvas.take_reread() {
             self.slots[i].access.state.dirty = true;
         }
-        // The window's draw follows its model; so do its menu's popups. Motion alone leaves the
-        // model, and so the popups, as they were.
+        // The menu's popups follow the model, which motion alone leaves as it was.
         if !motion_only {
             self.menu_changed(id);
         }
@@ -340,7 +336,6 @@ impl Host {
             Some(areas) => (!glass_moved).then(|| areas.to_vec()),
             None => frame_damage(told, moved),
         };
-        // A frame for moving parts alone leaves out what the program changed and did not say.
         let all = areas.is_none() || !motion_only;
         self.slots[i].blink.drawn(caret, all);
         if all {
@@ -350,7 +345,7 @@ impl Host {
         if (self.text_input.as_mut()).is_some_and(|t| t.sync(id, spot)) {
             self.slots[i].dirty = true;
         }
-        // After the draw: the tree reads layout the draw cached.
+        // The tree reads layout the draw cached.
         let mapped = self.slots[i].mapped;
         self.slots[i].access.state.after_draw(mapped);
         self.publish(id);
@@ -376,8 +371,7 @@ impl Host {
         let s = &mut self.slots[i];
         s.attached = k;
         s.canvas = canvas;
-        // The layer lies below the window's surface and shows only through non-opaque pixels,
-        // whose tiles stay out of the region.
+        // The layer lies below the window's surface and shows only through non-opaque pixels.
         s.opaque.update(&s.canvas.pixels, (bw, bh), &rects);
         if let Some(region) = s.opaque.changed((w, h)) {
             set_opaque(s.window.wl_surface(), &self.compositor, region);
@@ -405,9 +399,9 @@ impl Host {
 }
 
 impl Host {
-    /// Has the program draw slot `i` into `canvas` at `scale`, laid out for a layer at `fraction`
-    /// ([`Extended::follow_fraction`](crate::Extended::follow_fraction)), with the edit menu and
-    /// a form's or a list cell's tip over it, its moving parts as they are at host clock `at`.
+    /// The program's draw, with the edit menu and a form's or a list cell's tip over it. `fraction`
+    /// is a layer's scale ([`Extended::follow_fraction`](crate::Extended::follow_fraction)), `at`
+    /// the host clock.
     fn draw_app(
         &mut self,
         i: usize,
@@ -418,9 +412,7 @@ impl Host {
         at: Duration,
     ) -> (Drawn, Moving) {
         let id = self.slots[i].id;
-        // Only the active window draws as active (a dialog's default
-        // button): a toplevel as the compositor
-        // says while the keys reach it, a flyout while it has the keyboard.
+        // Only the active window draws as active (a dialog's default button).
         self.ctx.theme.active = match self.slots[i].window {
             Shell::Toplevel(_) => self.slots[i].activation.shows(),
             Shell::Layer(_) => self.focus == Some(id),
@@ -495,9 +487,8 @@ impl Host {
         (drawn, Moving::take(canvas))
     }
 
-    /// Slot `i`'s [`Extended::layer`](crate::Extended::layer) at `fraction`, for the window's
-    /// commit that follows; hidden while it has none, or after an error. With `part` nothing
-    /// outside that rect of the window changed since the last frame.
+    /// For the window's commit that follows; the layer is hidden while there is none, or after an
+    /// error. With `part` nothing outside that rect of the window changed.
     fn draw_layer(
         &mut self,
         i: usize,
@@ -556,13 +547,12 @@ impl Host {
     }
 }
 
-/// The wait before a frame that found no shm buffer tries again.
 const SHM_RETRY: Duration = Duration::from_millis(100);
 
-/// Failed tries in a row after which the program hears that its windows cannot draw: 5 s.
+/// 5 s of failed tries in a row.
 pub(crate) const SHM_TELL_AFTER: u32 = 50;
 
-/// A run of frames that found no shm buffer (out of memory or file descriptors).
+/// A run of frames that found no shm buffer.
 #[derive(Debug, Default)]
 pub(crate) struct ShmTrouble {
     failures: u32,
@@ -582,7 +572,7 @@ impl ShmTrouble {
     }
 }
 
-/// Set `surface`'s opaque region to `rects` (surface-local) from the next commit; none unsets it.
+/// Surface-local, from the next commit; no rects unset it.
 fn set_opaque(
     surface: &wl_surface::WlSurface,
     compositor: &CompositorState,
@@ -603,7 +593,7 @@ fn set_opaque(
     }
 }
 
-/// Whether the caret went to another field between two draws, into the first one or out of the last.
+/// To another field, into the first one or out of the last.
 fn caret_moved(was: Option<&TextSpot>, now: Option<&TextSpot>) -> bool {
     match (was, now) {
         (Some(was), Some(now)) => !was.same_field(now),
@@ -611,8 +601,7 @@ fn caret_moved(was: Option<&TextSpot>, now: Option<&TextSpot>) -> bool {
     }
 }
 
-/// Which of `buffers` the next `bw` x `bh` frame goes into, made in `pool` (made too) when needed,
-/// and whether it was made.
+/// The index of the buffer the next frame goes into, and whether it was made.
 pub(crate) fn ready_buffer(
     pool: &mut Option<SlotPool>,
     buffers: &mut [Option<Buffer>; 2],
@@ -644,9 +633,8 @@ pub(crate) type Stale = Option<Vec<(i32, i32, i32, i32)>>;
 /// Past this many rects a buffer's stale list becomes their bounding box.
 const STALE_RECTS: usize = 32;
 
-/// The rects a frame copies into buffer `k`: what `k` lags (all of it when `made`) and the
-/// frame's damage (`None`: drawn whole). `k` then matches the canvas, and the other buffer
-/// lags it by the frame's damage too.
+/// The rects a frame copies into buffer `k`: what `k` lags and the frame's damage (`None`: drawn
+/// whole). `k` then matches the canvas; the other buffer lags it by the damage too.
 pub(crate) fn stale_copy(stale: &mut [Stale; 2], k: usize, made: bool, frame: Stale) -> Stale {
     let lagged = if made { None } else { stale[k].take() };
     stale[k] = Some(Vec::new());
@@ -655,7 +643,7 @@ pub(crate) fn stale_copy(stale: &mut [Stale; 2], k: usize, made: bool, frame: St
     joined(lagged, frame)
 }
 
-/// `a` and `b` together, leaving out a rect that another one holds.
+/// Leaves out a rect that another one holds.
 fn joined(a: Stale, b: Stale) -> Stale {
     let mut rects = a?;
     for r in b? {
@@ -688,8 +676,7 @@ fn holds((x, y, w, h): (i32, i32, i32, i32), (rx, ry, rw, rh): (i32, i32, i32, i
         && ry.saturating_add(rh) <= y.saturating_add(h)
 }
 
-/// Copies the buffer-px `rects` of `pixels`, `width` px a row, into `target`; `None`, or rects
-/// whose parts inside the buffer add up to its area, copy all.
+/// `None`, or rects whose parts inside the buffer add up to its area, copy all.
 pub(crate) fn copy_rects(
     target: &mut [u8],
     pixels: &[u32],
@@ -725,10 +712,9 @@ pub(crate) fn copy_rects(
     }
 }
 
-/// Which of a slot's two buffers the next frame goes into, and whether to
-/// make it. `free[k]` is `None` for a buffer not made yet, else whether the
-/// compositor released it. Reuse a released one, else make a missing one,
-/// else replace the one not attached last.
+/// The buffer to use, and whether to make it. `free[k]` is `None` for one not made yet, else
+/// whether the compositor released it. A released one first, then a missing one, else the one not
+/// attached last is replaced.
 pub(crate) fn next_buffer(free: [Option<bool>; 2], attached: usize) -> (usize, bool) {
     if let Some(k) = free.iter().position(|f| *f == Some(true)) {
         (k, false)
@@ -739,7 +725,6 @@ pub(crate) fn next_buffer(free: [Option<bool>; 2], attached: usize) -> (usize, b
     }
 }
 
-/// Reported logical rects as buffer-px `(x, y, width, height)` at `scale`.
 pub(crate) fn buffer_damage(rects: &[Rect], scale: i32) -> Vec<(i32, i32, i32, i32)> {
     rects
         .iter()
@@ -747,8 +732,7 @@ pub(crate) fn buffer_damage(rects: &[Rect], scale: i32) -> Vec<(i32, i32, i32, i
         .collect()
 }
 
-/// The damage of a frame drawn whole or over a kept canvas: what the canvas reported (None: all
-/// of it) and where moving parts moved.
+/// What the canvas reported (None: all of it) and where moving parts moved.
 pub(crate) fn frame_damage(
     canvas: Option<Vec<Rect>>,
     moved: Option<Vec<Rect>>,
@@ -758,16 +742,14 @@ pub(crate) fn frame_damage(
     Some(rects)
 }
 
-/// Whether `REPRISE_CHECK_FRAMES` is set: each frame that draws less than its window is drawn a
-/// second time whole, and one that differs is logged.
+/// Each frame that draws less than its window is drawn again whole, and one that differs is logged.
 fn frame_checks() -> bool {
     static ON: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var_os("REPRISE_CHECK_FRAMES").is_some());
     *ON
 }
 
-/// Where a buffer's bytes `shown` differ from the canvas `whole`, in logical px; empty when they
-/// do not.
+/// In logical px; empty when `shown` holds the same picture.
 pub(crate) fn differs_in(shown: &[u8], whole: &Canvas) -> Rect {
     let mut c = Canvas::with_target(whole.width, whole.height, whole.target());
     for (px, b) in c.pixels.iter_mut().zip(shown.as_chunks::<4>().0) {
@@ -785,9 +767,8 @@ struct FrameCount {
     whole: u32,
 }
 
-/// Counts a frame of window `id` begun for a part of it that drew `areas` alone, or all of it when
-/// `None`: `off` is where its buffer differs from a whole frame, if that was compared, and `missed`
-/// says that a whole frame follows. Logs one that differs, and the count every 50 frames.
+/// `areas` is what the frame drew, `None` for all; `off` is where its buffer differs from a whole
+/// frame, if compared; `missed`: a whole frame follows. Logs the count every 50 frames.
 fn count_frame(id: WinId, areas: Option<&[Rect]>, off: Option<Rect>, missed: bool) {
     static COUNT: Mutex<FrameCount> = Mutex::new(FrameCount {
         all: 0,
@@ -826,9 +807,8 @@ pub(crate) fn surface_damage(
     }
 }
 
-/// The buffer to compare a frame going into buffer `k` with: the `attached` one, which holds the
-/// last frame unless `k` was `made` in its place. `None` when the frame counts as changed whole:
-/// the window's first, and one whose glass region moved.
+/// What a frame going into buffer `k` is compared with: the `attached` one, unless `k` was `made`
+/// in its place. `None` for the window's first frame and one whose glass region moved.
 pub(crate) fn last_frame(
     attached: usize,
     (k, made): (usize, bool),
@@ -839,14 +819,12 @@ pub(crate) fn last_frame(
     (mapped && !glass_moved && !replaced).then_some(attached)
 }
 
-/// Unchanged rows between two changed ones that [`changed_rects`] still puts in one rect: the gaps
-/// inside a line of text.
+/// Unchanged rows [`changed_rects`] still joins over: the gaps inside a line of text.
 const ROW_GAP: usize = 16;
 
-/// Where `pixels`, `width` px a row, differ from `shown`, the bytes of the last frame's buffer: a
-/// rect per band of rows. A frame like the last one damages its first pixel, as the compositor
-/// takes a new buffer under no damage for changed whole. `None`, all of it, when the bands
-/// take up half the rows (the rest is not compared) or the two cannot be compared.
+/// A rect per band of rows that differ. A frame like the last one damages its first pixel, as the
+/// compositor takes a new buffer under no damage for changed whole. `None`, all of it, when the
+/// bands take up half the rows or the two cannot be compared.
 pub(crate) fn changed_rects(shown: &[u8], pixels: &[u32], width: usize) -> Stale {
     let shown = shown.get(..pixels.len() * 4)?.as_chunks::<4>().0;
     if width == 0 || pixels.is_empty() {
@@ -1006,7 +984,7 @@ impl OutputHandler for Host {
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.outputs_changed(None);
         self.follow_screen();
-        // A turn may lay the panel's subpixels another way across the windows on it.
+        // A turn may lay the panel's subpixels another way.
         for i in 0..self.slots.len() {
             if self.slots[i].outputs.contains(&o) {
                 self.retarget(i);
@@ -1048,16 +1026,14 @@ impl Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, Host> for SurfaceOf 
     }
 }
 
-/// `panel`'s border, `border` px wide, as four rects that do not overlap; all of `panel` when the
-/// border leaves nothing inside.
+/// `border` px wide, as rects that do not overlap; all of `panel` when nothing is left inside.
 pub(crate) fn ring(panel: Rect, border: i32) -> Vec<Rect> {
     let mut rects = panel.around(&panel.inset(border)).to_vec();
     rects.retain(|r| !r.is_empty());
     rects
 }
 
-/// The target every one of `targets` agrees on at `scale`, else grey text at `scale`; `None` is an
-/// output not described yet.
+/// What every target agrees on at `scale`, else grey text; `None` is an output not described yet.
 fn shared(targets: impl IntoIterator<Item = Option<Target>>, scale: i32) -> Target {
     let mut targets = targets.into_iter();
     let first = targets.next().flatten();
@@ -1066,7 +1042,6 @@ fn shared(targets: impl IntoIterator<Item = Option<Target>>, scale: i32) -> Targ
         .unwrap_or(Target::plain(scale))
 }
 
-/// wl_output's subpixel order as the kit names it.
 fn order(s: wl_output::Subpixel) -> Order {
     match s {
         wl_output::Subpixel::None => Order::None,
@@ -1078,7 +1053,6 @@ fn order(s: wl_output::Subpixel) -> Order {
     }
 }
 
-/// wl_output's transform as the kit names it.
 fn turn(t: wl_output::Transform) -> Turn {
     match t {
         wl_output::Transform::_90 => Turn::R90,

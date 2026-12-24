@@ -19,9 +19,9 @@ pub fn icon_for_file(path: &Path) -> &'static str {
     }
 }
 
-/// [`icon_for_file`] for an icon Reprise draws itself: a text file wears `text-plain`, which
-/// Reprise's icon cache always draws. A file other programs read (`Icon=`) keeps
-/// [`icon_for_file`]'s names, which every theme carries.
+/// For an icon Reprise draws itself: a text file wears `text-plain`, which its icon cache always
+/// draws. An `Icon=` other programs read keeps [`icon_for_file`]'s names, which every theme
+/// carries.
 pub fn drawn_icon_for_file(path: &Path) -> &'static str {
     match icon_for_file(path) {
         "text-x-generic"
@@ -104,13 +104,13 @@ pub fn pick_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> String {
     chain.swap_remove(at.unwrap_or(chain.len() - 1))
 }
 
-/// The names a program file ([`crate::program::is_program`]) wears, best first: it runs when opened.
+/// Best first.
 const PROGRAM_ICONS: [&str; 2] = [
     "application-x-executable",
     "gnome-mime-application-x-executable",
 ];
 
-/// [`pick_icon`] for a program file: the first of [`PROGRAM_ICONS`] the theme carries, else its type's icon.
+/// The first of [`PROGRAM_ICONS`] the theme carries, else [`pick_icon`]'s.
 pub fn pick_program_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> String {
     match PROGRAM_ICONS.iter().find(|n| has(n)) {
         Some(n) => n.to_string(),
@@ -146,8 +146,7 @@ fn appimage_icon(it: &Item) -> Option<String> {
     file.into_os_string().into_string().ok()
 }
 
-/// A folder row's own icon and picture ([`crate::meta::folder_look`]) or an AppImage's icon, read
-/// as [`own_icon`] is.
+/// The item's own icon and a folder's picture, read as [`own_icon`] is.
 pub fn own_look(it: &Item) -> (Option<String>, Option<PathBuf>) {
     if crate::appimage::is(it) {
         return (appimage_icon(it), None);
@@ -162,8 +161,7 @@ fn reads_own_look(it: &Item) -> bool {
     it.is_dir && it.shortcut.is_none() && it.drive.is_none() && !it.mount_root
 }
 
-/// [`item_icon`] with the item's own icon ([`own_look`]) read beforehand, so a host that
-/// must not touch the file system can read it with the listing.
+/// [`item_icon`] for a host that must not touch the file system: `own` is read with the listing.
 pub fn item_icon_with(
     it: &Item,
     own: Option<&str>,
@@ -195,16 +193,13 @@ pub fn item_icon_with(
     pick_icon(it.mime.as_deref(), has)
 }
 
-/// Whether a folder's own icon `name` can be drawn: an image's path, or a name the theme carries
-/// (`has`). Another file manager may have written one the current theme lacks.
+/// Another file manager may have written a name the current theme lacks.
 pub fn can_wear(name: &str, has: &dyn Fn(&str) -> bool) -> bool {
     name.starts_with('/') || has(name)
 }
 
-/// The name an icon theme's `index.theme` text gives it in `locales` (`Name[xx]`, else `Name`,
-/// else `id`), for a theme that holds icons: its `[Icon Theme]` lists `Directories` or
-/// `ScaledDirectories`, as the icon loader reads them. None for one listing neither, such as a
-/// cursor theme's.
+/// An icon theme's name from its `index.theme` text: `Name[xx]` in `locales`, else `Name`, else
+/// `id`. None for a theme that lists no icon folders, such as a cursor theme.
 pub fn icon_theme_name(index: &str, id: &str, locales: &[String]) -> Option<String> {
     let kv = reprisexdg::keyfile::group(index, "[Icon Theme]");
     let lists = |k: &str| {

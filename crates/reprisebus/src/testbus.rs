@@ -1,6 +1,4 @@
-//! Test support: a private bus daemon, connections to it whose calls give up ([`connect`]) and
-//! that take calls once served ([`serve`]), [`until`] for work on other threads, and [`skipped`],
-//! which every test that needs something this machine may lack reports through.
+//! Test support: a private bus daemon and connections to it.
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -11,7 +9,6 @@ use zbus::ObjectPath;
 use zbus::names::OwnedUniqueName;
 use zbus::object_server::Interface;
 
-/// How long [`until`] waits before it fails the test.
 pub const CEILING: Duration = Duration::from_secs(60);
 
 /// Polls `done` every 5 ms until it holds; fails the test naming `what` after [`CEILING`].
@@ -75,11 +72,9 @@ pub fn logged() -> Vec<String> {
     crate::mutex::lock(&LINES).clone()
 }
 
-/// How long a call on a [`connect`] connection waits for its reply, so a call nobody answers
-/// fails the test in seconds.
+/// The reply timeout on a [`connect`] connection, so an unanswered call fails its test soon.
 pub const REPLY: Duration = Duration::from_secs(10);
 
-/// A connection to the bus at `address` whose method calls give up after [`REPLY`].
 pub async fn connect(address: &str) -> zbus::Connection {
     (zbus::connection::Builder::address(address).method_timeout(REPLY))
         .build()
@@ -87,10 +82,9 @@ pub async fn connect(address: &str) -> zbus::Connection {
         .unwrap()
 }
 
-/// Serves `iface` at `path` on `conn`, a bus connection, and returns once `conn` answers calls
-/// to it. The one way tests serve on a built connection: zbus starts its object server's task on
-/// first use, and a call that arrives before the task has subscribed is dropped without a reply.
-/// `tests/served.rs` keeps `ObjectServer::at` out of every other test.
+/// Serves `iface` at `path` and returns once `conn` answers calls to it: zbus drops a call that
+/// arrives before its object server's task, started on first use, has subscribed. `tests/served.rs`
+/// keeps tests off `ObjectServer::at`.
 pub async fn serve<'p, P, I>(conn: &zbus::Connection, path: P, iface: I)
 where
     P: TryInto<ObjectPath<'p>>,
@@ -173,7 +167,6 @@ pub fn bus_with_services_in(dir: &Path) -> Option<Bus> {
     bus
 }
 
-/// The session bus configuration without its service folders.
 const NO_SERVICES: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>

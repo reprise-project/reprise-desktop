@@ -57,7 +57,6 @@ pub fn met(path: &Path, e: io::Error) -> io::Error {
     }
 }
 
-/// Whether `e` is [`met`]'s, of a server that does not answer.
 pub(crate) fn is_silent(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|inner| inner.is::<Silent>())
 }

@@ -23,7 +23,7 @@ const PLANE_ATTRIBS: [[egl::Attrib; 5]; 4] = [
     [0x3440, 0x3441, 0x3442, 0x3449, 0x344A],
 ];
 
-/// A vertex shader covering the viewport with one triangle, for passes of a fragment shader.
+/// One triangle over the viewport, for passes of a fragment shader.
 const VERTEX: &str = "#version 300 es
 void main() {
     vec2 p = vec2(float((gl_VertexID & 1) << 2), float((gl_VertexID & 2) << 1)) - 1.0;
@@ -50,7 +50,6 @@ pub struct Gl {
 }
 
 impl Gl {
-    /// A context on render node `node`.
     pub fn new(node: &Path) -> Result<Gl, EncodeError> {
         let file = File::options()
             .read(true)
@@ -119,15 +118,12 @@ impl Gl {
         })
     }
 
-    /// Makes the context current on this thread.
     pub fn current(&self) -> Result<(), EncodeError> {
         (self.egl)
             .make_current(self.display, None, None, Some(self.context))
             .map_err(egl_err("GL context"))
     }
 
-    /// Binds `image` to `texture` as its storage.
-    ///
     /// # Safety
     /// The context is current and `texture` is one of its textures.
     pub unsafe fn bind_image(&self, texture: glow::Texture, image: egl::Image) {
@@ -138,7 +134,6 @@ impl Gl {
         }
     }
 
-    /// A dma-buf as an EGL image.
     pub fn import(
         &self,
         objects: &[Arc<OwnedFd>],

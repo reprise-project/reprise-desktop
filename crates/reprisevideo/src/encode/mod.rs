@@ -32,13 +32,13 @@ pub trait Encoder {
         self.encode(frame, true)
     }
 
-    /// The quality to code at from now on, for an encoder coded at constant QP.
+    /// From now on, for an encoder coded at constant QP.
     fn set_quality(&mut self, _quality: Quality) {}
 
-    /// Code both AVC444 views from the next frame on, or AVC420 only.
+    /// From the next frame on.
     fn set_avc444(&mut self, _on: bool) {}
 
-    /// Code pictures scaled to `target` from the next frame on; None codes them at their own size.
+    /// From the next frame on; `None` codes pictures at their own size.
     fn set_target(&mut self, _target: Option<(u32, u32)>) {}
 }
 
@@ -48,8 +48,7 @@ pub enum Encoded {
         data: Vec<u8>,
         regions: Vec<Rect>,
     },
-    /// One picture's AVC444 views in Annex-B, and the parts of the picture they change. The
-    /// auxiliary view is left out where the main view's chroma is already the picture's.
+    /// Annex-B. `aux` is left out where the main view's chroma is already the picture's.
     Avc444 {
         main: Vec<u8>,
         aux: Option<Vec<u8>>,
@@ -79,7 +78,6 @@ pub fn cpu_threads() -> usize {
     *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(8)))
 }
 
-/// The threads a `size` picture's CPU conversion or scaling is split across.
 pub fn cpu_threads_for(size: (u32, u32)) -> usize {
     threads_for(cpu_threads(), size)
 }

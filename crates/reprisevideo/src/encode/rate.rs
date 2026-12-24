@@ -19,8 +19,7 @@ pub enum RateControl {
 
 pub use repriseconf::recording::DEFAULT_QUALITY;
 
-/// What [`rate`] sets on an encoder: rates in bit/s and the context's quality, 0 when unset,
-/// and its private options.
+/// Rates in bit/s and the context's quality, 0 when unset, and its private options.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rate {
     pub bit_rate: usize,
@@ -91,13 +90,12 @@ fn software_preset(codec: Codec) -> (&'static str, String) {
     ("preset", preset.into())
 }
 
-/// `rate` as `backend`'s settings for `codec`. A constant rate on an SVT-AV1 whose CBR can
-/// deadlock runs as an average one at the same bitrate.
+/// A constant rate on an SVT-AV1 whose CBR can deadlock runs as an average one, same bitrate.
 pub fn rate(backend: Backend, codec: Codec, rate: RateControl) -> Rate {
     settings(backend, codec, rate, svt_cbr_holds)
 }
 
-/// [`rate`], asking `svt_cbr` only for a constant rate on SVT-AV1.
+/// Asks `svt_cbr` only for a constant rate on SVT-AV1.
 fn settings(
     backend: Backend,
     codec: Codec,
@@ -235,7 +233,7 @@ fn svt_version() -> Option<String> {
     }
 }
 
-/// Set `rate`'s bit rate, maximum rate, buffer size and quality on an encoder not yet opened.
+/// On an encoder not yet opened.
 pub fn apply(rate: &Rate, ctx: &mut ffmpeg::encoder::video::Video) {
     if rate.bit_rate > 0 {
         ctx.set_bit_rate(rate.bit_rate);

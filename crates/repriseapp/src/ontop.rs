@@ -1,7 +1,5 @@
-//! Reprise's private `reprise_on_top_v1` protocol, generated from the same XML the compositor
-//! builds its side from: the main window kept above the others as the program asks
-//! ([`Extended::on_top`](crate::Extended::on_top)), and each change made elsewhere as
-//! [`Event::OnTop`](crate::Event::OnTop).
+//! Reprise's private `reprise_on_top_v1` protocol, for
+//! [`Extended::on_top`](crate::Extended::on_top) and [`Event::OnTop`](crate::Event::OnTop).
 #![allow(
     non_upper_case_globals,
     non_camel_case_types,
@@ -10,8 +8,7 @@
     clippy::all
 )]
 
-// The scanner macros open the XML with File::open, which leaves cargo no
-// dependency edge, so this keeps an edit to the protocol rebuilding us.
+// File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-on-top-v1.xml");
 
 pub mod __interfaces {

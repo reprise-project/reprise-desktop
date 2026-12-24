@@ -24,7 +24,6 @@ impl ColorDialog {
         }
     }
 
-    /// The dialog's window, modal over its program's, at text size `units`.
     pub fn child(&self, id: WinId, units: TextUnits) -> Child {
         Child {
             id,
@@ -70,8 +69,7 @@ impl ColorDialog {
         }
     }
 
-    /// Let go of the pointer outright, for a host whose window will not see the release: a drag
-    /// on the field or bar ends where it is, and the form's held control lets go.
+    /// For a host whose window will not see the release.
     pub fn cancel_pointer(&mut self) {
         self.dlg.release();
         self.form.cancel_pointer();

@@ -1,6 +1,5 @@
-//! Recovery files: unsaved work a program leaves in its folder under `$XDG_STATE_HOME/reprise`,
-//! as it ends ([`write`]) or while it runs ([`keep`]), named `recovery-<number>-<stem>.<ext>`, for
-//! its next start to offer.
+//! Unsaved work a program leaves under `$XDG_STATE_HOME/reprise` as it ends ([`write`]) or runs
+//! ([`keep`]), named `recovery-<number>-<stem>.<ext>`, for its next start to offer.
 
 use std::path::{Path, PathBuf};
 
@@ -10,13 +9,11 @@ const ORIGIN: &str = "user.reprise.recovery";
 /// How long the temp file of a write no process finished stays: far longer than any write takes.
 const TEMP_LEFT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-/// `$XDG_STATE_HOME/reprise/<program>`.
 pub fn dir(program: &str) -> Option<PathBuf> {
     Some(reprisexdg::state_home()?.join("reprise").join(program))
 }
 
-/// Writes `bytes` to `recovery-<pid>-<stem>.<ext>` in `dir`, made 0700 if missing, `stem` cut so
-/// the name fits `NAME_MAX`.
+/// Makes `dir` 0700 if missing, and cuts `stem` so the name fits `NAME_MAX`.
 pub fn write(
     dir: &Path,
     pid: u32,
@@ -30,10 +27,9 @@ pub fn write(
     Ok(path)
 }
 
-/// Writes `bytes`, for the user alone to read, over the recovery file `held` claims, else to a new
-/// one, and claims it before it has its name, so no other instance is ever offered it. `origin`
-/// says in the program's own words what document the work belongs to, and [`origin`] gives it
-/// back; a drive that keeps no xattrs loses it.
+/// Writes `bytes`, for the user alone to read, over the file `held` claims or to a new one, claimed
+/// before it has its name, so no other instance is ever offered it. `origin` says in the program's
+/// own words what document the work belongs to; a drive without xattrs loses it.
 pub fn keep(
     dir: &Path,
     pid: u32,
@@ -146,8 +142,7 @@ pub fn stem(path: &Path) -> Option<&str> {
     Some(rest.rsplit_once('.').map_or(rest, |(stem, _)| stem))
 }
 
-/// The recovery files in `dir` ending in `.<ext>`, by name. A link a crash left beside one
-/// mid-decline ([`trash_named`]) is removed.
+/// By name. Removes a link a crash left beside one mid-decline ([`trash_named`]).
 pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let found = listed(dir, ext);
     for file in &found {
@@ -156,9 +151,8 @@ pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
     found
 }
 
-/// The recovery files in `dir` ending in `.<ext>` that no other running instance holds, by name,
-/// each claimed ([`claim`]); a link a crash left beside one mid-decline is removed, and so is the
-/// temp file of a write cut short.
+/// [`found`], less the files another running instance holds, each claimed ([`claim`]). Also removes
+/// the temp files of writes cut short.
 pub fn claim_found(dir: &Path, ext: &str) -> Vec<Claim> {
     drop_temps(dir);
     let claims: Vec<Claim> = listed(dir, ext).iter().filter_map(|f| claim(f)).collect();
@@ -244,9 +238,8 @@ pub fn remove(file: &Path) -> std::io::Result<()> {
     std::fs::File::open(file.parent().unwrap_or(file))?.sync_all()
 }
 
-/// Claims recovery file `file`, never through a link; None while another claim holds it or once
-/// it is gone. A file that takes no lock (a filesystem without `flock`) is claimed unlocked, so
-/// it is still offered.
+/// Never through a link; None while another claim holds it or once it is gone. On a filesystem
+/// without `flock` it is claimed unlocked, so it is still offered.
 pub fn claim(file: &Path) -> Option<Claim> {
     use std::os::unix::fs::MetadataExt;
     // On a network mount an exclusive lock asks for a file open for writing.
@@ -271,10 +264,9 @@ pub fn claim(file: &Path) -> Option<Claim> {
     })
 }
 
-/// Removes the names in `dir` other than recovery files that are hard links to `file`: only
-/// [`trash_named`] makes those in a program's private folder. Links are never followed. Without
-/// a [`Claim`], a second instance starting mid-decline can remove the link first; that decline
-/// then fails and the file is offered again.
+/// Removes hard links to `file` in `dir` that are no recovery files: only [`trash_named`] makes
+/// those. Without a [`Claim`], a second instance starting mid-decline can remove the link first;
+/// that decline then fails and the file is offered again.
 fn drop_strays(dir: &Path, file: &Path) {
     use std::os::unix::fs::MetadataExt;
     let Ok(meta) = file.symlink_metadata() else {
@@ -302,8 +294,7 @@ fn drop_strays(dir: &Path, file: &Path) {
     }
 }
 
-/// When the work in `file` was kept, `2026-11-26 14.05` in local time: what tells one Untitled
-/// recovery file from another.
+/// When the work was kept, `2026-11-26 14.05` in local time, to tell one Untitled from another.
 pub fn kept_at(file: &Path) -> String {
     let kept = (file.symlink_metadata().and_then(|m| m.modified()).ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -311,9 +302,8 @@ pub fn kept_at(file: &Path) -> String {
     crate::locale::strftime(&crate::locale::localtime(kept), c"%Y-%m-%d %H.%M")
 }
 
-/// The name a declined recovery file takes in the Recycle Bin before its program's "(recovered)":
-/// its document's, and for one named `untitled` that word and when its work was kept
-/// ([`kept_at`]).
+/// Its name in the Recycle Bin before the program's "(recovered)": its document's, or `untitled`
+/// and when its work was kept ([`kept_at`]).
 pub fn binned_name(file: &Path, untitled: &str) -> String {
     match stem(file) {
         Some(stem) if stem != untitled => stem.to_string(),
@@ -321,11 +311,10 @@ pub fn binned_name(file: &Path, untitled: &str) -> String {
     }
 }
 
-/// Sends a declined recovery file to the Recycle Bin as `name` with its extension, or deletes it
-/// on a drive set to remove files immediately; one already gone counts as declined. One that can
-/// go neither way stays under its recovery name, for the next start to offer again, and the error
-/// says why. One the bin took but whose recovery name could not be removed stays too, sharing the
-/// binned file's inode, and counts as recycled.
+/// Sends a declined file to the Recycle Bin as `name`, or deletes it on a drive set to remove files
+/// immediately; one already gone counts as declined. One that can go neither way stays to be
+/// offered again, and the error says why. One the bin took whose recovery name stays too counts as
+/// recycled.
 pub fn recycle(file: &Path, name: &str) -> std::io::Result<()> {
     let binned = || {
         let bins = crate::trash::Bins::system().ok_or_else(crate::trash::NoTrash::error)?;
@@ -350,9 +339,9 @@ fn gone(file: &Path, e: std::io::Error) -> std::io::Result<()> {
     }
 }
 
-/// Trashed through a hard link named `name` beside it, so the Recycle Bin shows that name; the
-/// recovery name goes only once the bin holds the file, so a refused trash or a crash between
-/// the two leaves it to be offered again. A link a crash left from an earlier try is replaced.
+/// Through a hard link named `name`, which the Recycle Bin then shows; the recovery name goes only
+/// once the bin holds the file, so a refused trash or a crash between the two leaves it to be
+/// offered again.
 fn trash_named(bins: &crate::trash::Bins, file: &Path, name: &str) -> std::io::Result<()> {
     let named = match file.extension() {
         Some(ext) => file.with_file_name(format!("{name}.{}", ext.to_string_lossy())),

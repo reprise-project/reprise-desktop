@@ -1,12 +1,8 @@
-//! Thumbnails for Thumbnails and Tiles, made off the event loop by one worker thread through the
-//! freedesktop thumbnail cache: pictures by the built-in decoders, a JPEG XL or AVIF by
-//! [`serve_decode`] and other types by an installed thumbnailer, both in
-//! [`reprisefs::thumbnailers`]' jail. Explorer and
-//! the file dialog host share it; Explorer's [`serve_stdio`] decodes the desktop's folder pictures
-//! in a process of its own. Navigation bumps a generation counter and the worker drops
-//! requests older than the newest it has seen. A file that does not answer within [`WITHIN`] keeps
-//! its icon, and the worker moves on; past [`MAX_STUCK_PER_MOUNT`] such reads still blocked on one
-//! mount, files there keep their icons untried until one returns, while other mounts read on.
+//! Thumbnails made by one worker thread through the freedesktop thumbnail cache: pictures by the
+//! built-in decoders, JPEG XL, AVIF and other types in [`reprisefs::thumbnailers`]' jail.
+//!
+//! A file that does not answer within [`WITHIN`] keeps its icon and the worker moves on; past
+//! [`MAX_STUCK_PER_MOUNT`] such reads on one mount, files there are not tried until one returns.
 
 use crate::Waker;
 use crate::decode::Decoders;
@@ -25,29 +21,27 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// How long a picture's open or read may take before the picture keeps its icon: well past a
-/// large photo's read on a slow network mount, short enough that a dead mount holds the rest of
-/// the folder back only briefly.
+/// Well past a large photo's read on a slow network mount, short enough that a dead mount holds the
+/// rest of the folder back only briefly.
 pub const WITHIN: Duration = Duration::from_secs(3);
 
-/// Calls still blocked on one mount past which files there keep their icons until one returns.
+/// Blocked calls on one mount past which files there keep their icons.
 const MAX_STUCK_PER_MOUNT: usize = 4;
 
-/// The same over every mount in the process: each call holds a thread, so four dead mounts' worth.
+/// Over every mount: each call holds a thread, so four dead mounts' worth.
 const MAX_STUCK: usize = 16;
 
-/// The calls running in this process, which every [`Deadlines`] counts against.
+/// The calls running in this process.
 static STUCK: std::sync::LazyLock<Arc<Stuck>> = std::sync::LazyLock::new(Arc::default);
 
-/// The reads of [`picture_in`], which may name a file on a mount that never answers.
+/// For [`picture_in`], whose file may be on a mount that never answers.
 static NAMED_READS: std::sync::LazyLock<Deadlines> =
     std::sync::LazyLock::new(|| Deadlines::new(WITHIN));
 
-/// The largest picture inside a compressed folder a thumbnail is made of, in bytes.
+/// In bytes, for a picture inside a compressed folder.
 pub const HELD_MAX: u64 = 32 << 20;
 
-/// A picture inside a compressed folder: its archive, its path there, the window's listings, which
-/// hold an encrypted zip's key, and its size as the archive lists it.
+/// A picture inside a compressed folder. The window's listings hold an encrypted zip's key.
 #[derive(Clone)]
 pub struct Held {
     pub archive: PathBuf,
@@ -61,9 +55,7 @@ struct Request {
     /// Where the picture is when `path` is no file.
     held: Option<Held>,
     generation: u64,
-    /// The draw scale the thumbnail is for.
     scale: i32,
-    /// [`Thumbs::set_side`]'s.
     side: u32,
 }
 
@@ -72,15 +64,14 @@ pub struct Done {
     pub thumb: Canvas,
     /// The size `thumb`'s frame fits: the picture's own when `sized`, else the thumbnail's.
     pub dims: (u32, u32),
-    /// `dims` is the file's picture size, which the Tiles line shows.
+    /// The Tiles line shows `dims`.
     pub sized: bool,
     pub generation: u64,
-    /// The draw scale it was asked for.
+    /// As asked for.
     pub scale: i32,
 }
 
-/// The paths, scales and sides asked for whose thumbnails have not arrived, shared with the worker,
-/// which skips a queued request no longer in it.
+/// The requests out. The worker skips a queued one no longer in it.
 type Pending = Arc<std::sync::Mutex<HashSet<Asked>>>;
 type Asked = (PathBuf, i32, u32);
 
@@ -93,11 +84,11 @@ pub struct Thumbs {
     worker: Option<JoinHandle<()>>,
     done_tx: Sender<(u32, Done)>,
     wake: Waker,
-    /// The read of home's thumbnailers [`Thumbs::follow_thumbnailers`] waits for.
+    /// For [`Thumbs::follow_thumbnailers`].
     thumbnailers: Option<reprisefs::thumbnailers::HomeReadWait>,
 }
 
-/// Wakes the loop when dropped: handed to a read under home that ends late.
+/// Handed to a read under home that ends late.
 struct WakeOnDrop(Waker);
 
 impl Drop for WakeOnDrop {
@@ -171,29 +162,27 @@ impl Thumbs {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Hands `done` in as the worker would: tests deliver thumbnails without decoding.
+    /// For tests: hands in a thumbnail without decoding.
     pub fn deliver(&self, done: Done) {
         self.done_tx
             .send((self.side, done))
             .expect("the receiver is ours");
     }
 
-    /// Thumbnails are asked for to fill a square of `side` logical px from here on
-    /// ([`shellview::Mode::thumb_px`]): requests for another side are forgotten and their answers
-    /// dropped.
+    /// In logical px ([`shellview::Mode::thumb_px`]). Requests for another side are forgotten and
+    /// their answers dropped.
     pub fn set_side(&mut self, side: u32) {
         if std::mem::replace(&mut self.side, side) != side {
             self.pending().retain(|asked| asked.2 == side);
         }
     }
 
-    /// Asks for `path`'s thumbnail for a window drawn at `scale`; a path already asked for at
-    /// another scale is asked for again.
+    /// A path already asked for at another scale is asked for again.
     pub fn request(&mut self, path: PathBuf, generation: u64, scale: i32) {
         self.ask(path, None, generation, scale);
     }
 
-    /// [`Thumbs::request`] for the picture `held`, which `path` names in the listing.
+    /// `path` names `held` in the listing.
     pub fn request_held(&mut self, path: PathBuf, held: Held, generation: u64, scale: i32) {
         self.ask(path, Some(held), generation, scale);
     }
@@ -220,19 +209,18 @@ impl Thumbs {
         }
     }
 
-    /// Whether `path`'s thumbnail for `scale` is asked for and has not arrived.
+    /// Whether the thumbnail is asked for and has not arrived.
     pub fn asked(&self, path: &std::path::Path, scale: i32) -> bool {
         self.pending()
             .contains(&(path.to_path_buf(), scale, self.side))
     }
 
-    /// Forgets the requests `keep` turns down: the worker skips those still queued, and one
-    /// asked for again is queued afresh.
+    /// The worker skips forgotten requests still queued; one asked for again is queued afresh.
     pub fn retain(&mut self, keep: impl Fn(&std::path::Path, i32) -> bool) {
         self.pending().retain(|(path, scale, _)| keep(path, *scale));
     }
 
-    /// Forgets every request: only answers asked for at `generation` or later pass [`Thumbs::drain`].
+    /// Only answers asked for at `generation` or later pass [`Thumbs::drain`].
     pub fn cancel_all(&mut self, generation: u64) {
         self.generation = generation;
         self.pending().clear();
@@ -295,11 +283,8 @@ fn work(
             if req.generation < newest || !wanted() {
                 continue;
             }
-            // A file no decoder claims (a truncated JPEG, a `.png` that
-            // is not one) or whose read is given up on answers nothing, so
-            // its path stays in the window's `pending` set and is not asked
-            // for again until the listing or the view lets it go: a retry
-            // costs a read per pass and would not succeed.
+            // A file no decoder claims, or whose read is given up on, answers nothing: its path
+            // stays pending, so it is not read again until the listing or the view lets it go.
             let edge = edge_for(req.side * req.scale.max(1) as u32);
             let made = match req.held {
                 Some(held) => held_thumbnail(&make, edge, held, &fs),
@@ -324,8 +309,7 @@ fn work(
     }
 }
 
-/// The thumbnail helper of [`reprisefs::thumbpipe`]: answers the paths on stdin through the
-/// shared cache as `[thumbnail_cache]` sets it, decoding a miss into it, until stdin closes.
+/// The thumbnail helper of [`reprisefs::thumbpipe`]: answers the paths on stdin until it closes.
 pub fn serve_stdio() -> std::io::Result<()> {
     let setting = repriseconf::current().thumbnail_cache;
     let mut cache = cache_for(setting);
@@ -361,7 +345,7 @@ fn serve(
     Ok(())
 }
 
-/// The shared cache under `$XDG_CACHE_HOME/thumbnails`, capped at `max_bytes`.
+/// `$XDG_CACHE_HOME/thumbnails`.
 pub fn open_cache(max_bytes: u64) -> Option<Thumbnails> {
     Some(Thumbnails::at(
         Thumbnails::default_dir()?,
@@ -373,7 +357,7 @@ pub fn open_cache(max_bytes: u64) -> Option<Thumbnails> {
 /// The cap when `[thumbnail_cache] max_mb` is unset.
 pub const CACHE_BYTES: u64 = repriseconf::ThumbnailCache::DEFAULT.max_bytes();
 
-/// The shared cache as `setting` has it: None when it is off.
+/// None when `setting` has it off.
 pub fn cache_for(setting: repriseconf::ThumbnailCache) -> Option<Thumbnails> {
     setting
         .enabled
@@ -381,8 +365,7 @@ pub fn cache_for(setting: repriseconf::ThumbnailCache) -> Option<Thumbnails> {
         .flatten()
 }
 
-/// Remove what every Reprise version kept in the shared cache, other programs' thumbnails left
-/// in place. Blocks on the file system.
+/// Leaves other programs' thumbnails in place. Blocks on the file system.
 pub fn clear_cache() -> Cleared {
     Thumbnails::default_dir().map_or(Cleared::default(), |root| {
         reprisefs::thumbnails::clear_written_by(&root, PROGRAM_PREFIX)
@@ -392,14 +375,10 @@ pub fn clear_cache() -> Cleared {
 const PROGRAM_PREFIX: &str = "reprise-";
 const PROGRAM: &str = concat!("reprise-", env!("CARGO_PKG_VERSION"));
 
-/// How the worker makes a thumbnail: the built-in decoders in-process, a JPEG XL or AVIF by
-/// [`DECODE_FLAG`] in the thumbnailers' jail, and the installed thumbnailers there unless
-/// `[thumbnail_cache] external_thumbnailers` is off.
 struct Make<'a> {
     decoders: &'a Decoders,
     globs: MimeGlobs,
-    /// None without bubblewrap: then neither a JPEG XL, an AVIF nor a thumbnailer's type gets a
-    /// thumbnail.
+    /// None without bubblewrap: then only the built-in decoders make thumbnails.
     runner: Option<Runner>,
     /// The program run with [`DECODE_FLAG`].
     helper: PathBuf,
@@ -426,8 +405,8 @@ impl<'a> Make<'a> {
     }
 }
 
-/// `helper` run as a thumbnailer: [`DECODE_FLAG`] with this program's reprise-decode, bound into
-/// the jail, then the square, the input and the output.
+/// `helper` run as a thumbnailer with [`DECODE_FLAG`], this program's reprise-decode bound into the
+/// jail.
 fn decode_helper(helper: &std::path::Path) -> Option<Thumbnailer> {
     use reprise_decode_protocol::PROGRAM;
     let decoder = repriseconfine::helper::find(PROGRAM).unwrap_or_else(|why| {
@@ -440,9 +419,8 @@ fn decode_helper(helper: &std::path::Path) -> Option<Thumbnailer> {
     Some(t.with_helper(decoder))
 }
 
-/// The picture file at `path` an app named, fitted inside `max`: a JPEG XL or AVIF by
-/// [`DECODE_FLAG`] in the thumbnailers' jail (none without one), anything else by
-/// [`Decoders::built_in`]. A read that does not answer within [`WITHIN`] gives none.
+/// The picture file at `path` an app named, fitted inside `max`. JPEG XL and AVIF decode in the
+/// thumbnailers' jail (none without one). None past [`WITHIN`].
 pub fn picture(path: &std::path::Path, max: (u32, u32)) -> Option<Canvas> {
     picture_in(
         Runner::jailed().as_ref(),
@@ -452,9 +430,8 @@ pub fn picture(path: &std::path::Path, max: (u32, u32)) -> Option<Canvas> {
     )
 }
 
-/// What `call` on `path` gives, on a thread of its own and given up after [`picture_in`]'s
-/// deadline (`TimedOut`), or at once while earlier calls on `path`'s mount have not returned: a
-/// stat or read of a file on a mount that never answers holds its caller that long at most.
+/// Runs `call` on its own thread and gives up on it with `TimedOut` after [`WITHIN`], or at once
+/// while earlier calls on `path`'s mount have not returned.
 pub fn named_read<T: Send + 'static>(
     path: &std::path::Path,
     call: impl FnOnce() -> io::Result<T> + Send + 'static,
@@ -471,8 +448,8 @@ pub fn named_read_within<T: Send + 'static>(
     Deadlines::new(within).run(path, call)
 }
 
-/// A call refused at once, untried, because earlier calls on its mount or in the process have not
-/// returned: a `TimedOut` that says nothing about the file it was for ([`budget_full`]).
+/// A call refused untried because earlier calls have not returned: a `TimedOut` that says nothing
+/// about its file ([`budget_full`]).
 #[derive(Debug)]
 pub struct BudgetFull(pub PathBuf);
 
@@ -489,12 +466,11 @@ pub fn budget_full(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|inner| inner.is::<BudgetFull>())
 }
 
-/// The mount point `path` lies on, read from the mount table without touching `path`.
+/// Reads the mount table and never touches `path`.
 pub fn mount_point(path: &std::path::Path) -> PathBuf {
     mount_of(path)
 }
 
-/// [`picture`] with `runner` (None: no jail) running `helper`.
 pub fn picture_in(
     runner: Option<&Runner>,
     helper: &std::path::Path,
@@ -525,9 +501,8 @@ pub fn picture_in(
     })
 }
 
-/// The thumbnail helper's mode `--decode-thumbnail DECODER EDGE INPUT OUTPUT`: the JPEG XL or AVIF
-/// at INPUT, streamed to reprise-decode at DECODER, fitted inside an EDGE square, written to OUTPUT
-/// as a PNG carrying the picture's size.
+/// `--decode-thumbnail DECODER EDGE INPUT OUTPUT`: INPUT, a JPEG XL or AVIF, decoded by
+/// reprise-decode at DECODER into a PNG that fits an EDGE square and carries the picture's size.
 pub const DECODE_FLAG: &str = "--decode-thumbnail";
 
 /// [`DECODE_FLAG`] with the arguments after the flag.
@@ -608,8 +583,8 @@ fn thumbnail(
         return None;
     }
     if let Some(cache) = cache.as_deref_mut() {
-        // A picture's entry without its size is a miss, since the Tiles line needs it, and is
-        // written again with it; unless Reprise wrote it from a thumbnailer that gave none.
+        // The Tiles line needs a picture's size, so an entry without one is made again, unless
+        // Reprise wrote it from a thumbnailer that gave none.
         if let Some(hit) = cache.get(path, &meta, edge)
             && (hit.dims.is_some()
                 || !picture
@@ -647,7 +622,7 @@ fn thumbnail(
                 return None;
             }
             Ok(b) if crate::decode::helper_format(&b).is_some() => {
-                // A JPEG XL or AVIF is never decoded here, only in the jail; no jail, no thumbnail.
+                // JPEG XL and AVIF decode only in the jail; no jail, no thumbnail.
                 helper = Some(make.runner.as_ref().and_then(|_| make.decoder())?);
                 None
             }
@@ -712,7 +687,7 @@ fn thumbnail(
     made
 }
 
-/// The picture `bytes` hold fitted to `edge`, None when it does not decode or the decoder panics.
+/// None when it does not decode or the decoder panics.
 fn decoded(
     decoders: &Decoders,
     bytes: &[u8],
@@ -727,9 +702,8 @@ fn decoded(
     })
 }
 
-/// `held`'s thumbnail at `edge`, its bytes alone read out of the archive by bsdtar within `fs`'s
-/// deadline. One past [`HELD_MAX`], or whose bytes are not the size the archive lists, has none;
-/// a JPEG XL or AVIF goes to [`DECODE_FLAG`] as a copy. Nothing goes into the cache.
+/// Reads the picture out of the archive with bsdtar. None past [`HELD_MAX`] or when the size is not
+/// the one the archive lists. Nothing goes into the cache.
 fn held_thumbnail(make: &Make, edge: u32, held: Held, fs: &Deadlines) -> Option<Made> {
     if held.size == 0 || held.size > HELD_MAX {
         return None;
@@ -768,7 +742,7 @@ fn held_thumbnail(make: &Make, edge: u32, held: Held, fs: &Deadlines) -> Option<
     }
 }
 
-/// Log, once per process, that the jail does not start, so only the in-process decoders run.
+/// Logged once per process.
 fn no_jail(why: &str) {
     static LOGGED: std::sync::Once = std::sync::Once::new();
     LOGGED.call_once(|| {
@@ -776,7 +750,7 @@ fn no_jail(why: &str) {
     });
 }
 
-/// A thumbnailer's PNG fitted inside an `edge` square, with the picture size it reported.
+/// A thumbnailer's PNG, with the picture size it reported.
 fn made_from(png: &[u8], edge: u32) -> Option<Made> {
     let full = reprisekit::icontheme::png_to_canvas(png, reprisefs::thumbnailers::MAX_SIDE)
         .map_err(|e| log::debug!("thumbnailer PNG: {e}"))
@@ -796,12 +770,11 @@ fn made_from(png: &[u8], edge: u32) -> Option<Made> {
     })
 }
 
-/// File-system calls on threads of their own, each given up after `within`: a file on a dead
-/// mount holds the worker that long at most.
+/// Runs file-system calls on their own threads and gives up on each after `within`.
 struct Deadlines {
     within: Duration,
     stuck: Arc<Stuck>,
-    /// The mount point a path lies on, read without touching the path.
+    /// Must not touch the path.
     mount_of: fn(&std::path::Path) -> PathBuf,
 }
 
@@ -814,9 +787,8 @@ impl Deadlines {
         }
     }
 
-    /// What `call` on `path` returns, or `TimedOut` when it takes longer than `within`, or at once
-    /// while [`MAX_STUCK_PER_MOUNT`] earlier calls on `path`'s mount, or [`MAX_STUCK`] in all, are
-    /// still blocked.
+    /// `TimedOut` past `within`, or at once while [`MAX_STUCK_PER_MOUNT`] earlier calls on `path`'s
+    /// mount, or [`MAX_STUCK`] in all, are blocked.
     fn run<T: Send + 'static>(
         &self,
         path: &std::path::Path,
@@ -868,7 +840,7 @@ fn mount_of(path: &std::path::Path) -> PathBuf {
 struct Stuck(std::sync::Mutex<std::collections::HashMap<PathBuf, usize>>);
 
 impl Stuck {
-    /// A place for one more call on `mount`, unless its mount or the process is full.
+    /// `None` when the mount or the process is full.
     fn take(stuck: &Arc<Stuck>, mount: &std::path::Path) -> Option<Slot> {
         let mut by = stuck
             .0
@@ -886,7 +858,7 @@ impl Stuck {
     }
 }
 
-/// One call's place in [`Stuck`], given back when its call returns (or never starts).
+/// One call's place in [`Stuck`], given back on drop.
 struct Slot {
     stuck: Arc<Stuck>,
     mount: PathBuf,
@@ -914,7 +886,7 @@ fn straight_rgba(canvas: &Canvas) -> Vec<u8> {
         .collect()
 }
 
-/// Moves the requests waiting in `rx` onto `queue`: false once [`Thumbs`] dropped its sender.
+/// False once [`Thumbs`] dropped its sender.
 fn take_queued(rx: &Receiver<Request>, queue: &mut VecDeque<Request>, newest: &mut u64) -> bool {
     loop {
         match rx.try_recv() {
@@ -952,7 +924,7 @@ mod tests {
         )
     }
 
-    /// [`Deadlines`] counting only its own calls, with each folder a mount.
+    /// Counts only its own calls, with each folder a mount.
     fn fs_within(within: Duration) -> Deadlines {
         Deadlines {
             within,
@@ -1215,7 +1187,7 @@ mod tests {
         assert_eq!((held("normal"), held("large")), (1, 1));
     }
 
-    /// A 1024x512 picture whose red climbs by one every four columns, fitted inside `max`.
+    /// A 1024x512 picture whose red climbs by one every four columns.
     struct Ramp;
 
     impl crate::decode::ImageDecoder for Ramp {
@@ -1240,8 +1212,7 @@ mod tests {
         }
     }
 
-    /// The ramp picture's Thumbnails cell at scale 2, drawn from a thumbnail fetched at `edge`,
-    /// and the frame's device pixels.
+    /// From a thumbnail fetched at `edge`, with the frame's device pixels.
     fn cell_at_scale_2(edge: u32) -> (Canvas, reprisekit::raster::Rect) {
         use reprisekit::controls::shellview::{Entry, Mode, ShellView};
         let dir = tempfile::tempdir().unwrap();
@@ -1447,10 +1418,7 @@ mod tests {
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
-    /// A read that blocks on a named pipe until a writer opens it, as a read on a dead mount
-    /// blocks, is given up after its deadline. Past [`MAX_STUCK_PER_MOUNT`] of them on one mount,
-    /// reads there are refused at once while other mounts still read; past [`MAX_STUCK`] in all,
-    /// every read is, until the blocked reads return.
+    /// A named pipe without a writer stands for a dead mount.
     #[test]
     fn a_read_that_hangs_is_given_up_and_bounded_per_mount() {
         use std::time::Instant;
@@ -1570,8 +1538,7 @@ mod tests {
         assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 
-    /// A Make whose only thumbnailer is a script running `body` for `*.pdf`, counting its runs
-    /// in `dir/runs`.
+    /// Its only thumbnailer is a script running `body` for `*.pdf`; it logs to `dir/runs`.
     fn with_thumbnailer<'a>(decoders: &'a Decoders, dir: &std::path::Path, body: &str) -> Make<'a> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(dir.join("globs2"), "50:application/pdf:*.pdf\n").unwrap();
@@ -1787,8 +1754,8 @@ mod tests {
         assert!(!cache.failed(&doc, &std::fs::metadata(&doc).unwrap()));
     }
 
-    /// [`with_thumbnailer`] whose [`DECODE_FLAG`] helper is a script running `body`, counting its
-    /// runs in `dir/jxl-runs`, beside a decoder that counts every in-process JPEG XL decode.
+    /// [`with_thumbnailer`] whose [`DECODE_FLAG`] helper is a script counting its runs in
+    /// `dir/jxl-runs`, beside a decoder that counts every in-process JPEG XL decode.
     fn with_jxl_helper<'a>(
         decoders: &'a mut Decoders,
         dir: &std::path::Path,
@@ -1827,7 +1794,7 @@ mod tests {
         runs.lines().map(str::to_string).collect()
     }
 
-    /// A codestream signature and nothing a decoder could read.
+    /// Signatures and nothing a decoder could read.
     const JXL_BYTES: &[u8] = &[0xff, 0x0a, 0, 0];
     const AVIF_BYTES: &[u8] = b"\0\0\0\x14ftypavif\0\0\0\0avif\0\0\0\x08mdat";
 
@@ -1926,7 +1893,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("a.jxl");
         std::fs::write(&src, JXL_BYTES).unwrap();
-        // A 40x30 picture.
         let picture = r"printf '\000\050\000\000\000\036\000\000\000'; head -c 4800 /dev/zero";
         let decoder = crate::decode::helper::tests::fake_at(dir.path(), picture);
         let out = dir.path().join("out.png");

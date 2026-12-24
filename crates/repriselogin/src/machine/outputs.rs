@@ -1,19 +1,17 @@
-//! `[[outputs]]` in `MACHINE_CONFIG`: what the login screen runs on each connector, in the keys
-//! and spellings a session's `[[outputs]]` takes.
+//! `[[outputs]]` in `MACHINE_CONFIG`, in the keys and spellings a session's `[[outputs]]` takes.
 
 use serde::{Deserialize, Serialize};
 
-/// Most `[[outputs]]` tables the login screen takes; more are refused whole.
+/// More `[[outputs]]` tables are refused whole.
 pub const MAX_OUTPUTS: usize = 16;
-/// How far from the origin an output may sit, either way on each axis.
+/// From the origin, either way on each axis.
 pub const MAX_POSITION: i32 = 65536;
-/// The widest and tallest mode taken, in pixels.
+/// In pixels.
 pub const MAX_MODE_SIDE: u32 = 16384;
-/// The smallest screen the login screen lays out on, in logical pixels: long side, short side.
+/// In logical pixels: long side, short side.
 pub const LOGIN_SCREEN_MIN: (u32, u32) = (800, 600);
 
-/// Whether a `width` x `height` mode at `quarters` / 4 leaves the login screen at least
-/// [`LOGIN_SCREEN_MIN`], either way round.
+/// At least [`LOGIN_SCREEN_MIN`] at scale `quarters` / 4, either way round.
 pub fn roomy(width: u32, height: u32, quarters: u8) -> bool {
     let logical = |side: u32| side * 4 / u32::from(quarters.max(1));
     let (w, h) = (logical(width), logical(height));
@@ -22,7 +20,7 @@ pub fn roomy(width: u32, height: u32, quarters: u8) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginOutput {
-    /// The connector, "DP-1".
+    /// "DP-1".
     pub name: String,
     pub mode: Option<LoginMode>,
     /// The scale in quarters: 4 is 100%, 16 is 400%.
@@ -34,7 +32,7 @@ pub struct LoginOutput {
 }
 
 impl LoginOutput {
-    /// Connector `name` at its preferred mode and scale 1.
+    /// At its preferred mode and scale 1.
     pub fn named(name: &str) -> LoginOutput {
         LoginOutput {
             name: name.into(),
@@ -50,8 +48,7 @@ impl LoginOutput {
         f32::from(self.quarters) / 4.0
     }
 
-    /// Whether the login screen runs this output at 100% instead of its scale, the mode at that
-    /// scale not being [`roomy`].
+    /// Whether it runs at 100% instead of its scale, its mode at that scale not being [`roomy`].
     pub fn floored(&self) -> bool {
         self.quarters > 4 && (self.mode).is_some_and(|m| !roomy(m.width, m.height, self.quarters))
     }
@@ -63,26 +60,23 @@ impl LoginOutput {
 pub struct ShownOutput {
     pub name: String,
     pub mode: LoginMode,
-    /// The scale in quarters, as [`LoginOutput`]'s.
+    /// As [`LoginOutput`]'s.
     pub quarters: u8,
-    /// The monitor on the connector, as a session's saved layouts name it; empty from a session
-    /// that does not say.
+    /// As a session's saved layouts name it; empty from a session that does not say.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub monitor: String,
 }
 
-/// The longest monitor id taken, in bytes.
+/// In bytes.
 pub const MAX_MONITOR: usize = 256;
 
-/// Whether `id` could be a monitor id: at most [`MAX_MONITOR`] bytes, no control characters.
 pub fn monitor_ok(id: &str) -> bool {
     id.len() <= MAX_MONITOR && !id.chars().any(char::is_control)
 }
 
 impl ShownOutput {
-    /// Whether the login screen takes `outputs`: at most [`MAX_OUTPUTS`] connectors, each named
-    /// once, with a mode and scale an `[[outputs]]` table could hold, the mode [`roomy`] at
-    /// scale 1, and a monitor id [`monitor_ok`] takes.
+    /// At most [`MAX_OUTPUTS`] connectors, each named once, with values an `[[outputs]]` table
+    /// could hold and a mode [`roomy`] at scale 1.
     pub fn layout_ok(outputs: &[ShownOutput]) -> bool {
         outputs.len() <= MAX_OUTPUTS
             && outputs.iter().enumerate().all(|(i, o)| {
@@ -155,7 +149,7 @@ impl LoginMode {
         })
     }
 
-    /// Sides of 1 to [`MAX_MODE_SIDE`] and a refresh of at most 1000 Hz, as `parse` takes.
+    /// The bounds `parse` takes; the refresh is at most 1000 Hz.
     fn fits(&self) -> bool {
         let side = 1..=MAX_MODE_SIDE;
         side.contains(&self.width)
@@ -177,8 +171,8 @@ impl std::fmt::Display for LoginMode {
     }
 }
 
-/// A rotation or flip by its `[[outputs]] transform` name (wlr-randr's); the discriminants are the
-/// `wl_output.transform` values, and rotations are counter-clockwise as the protocol's are.
+/// By `[[outputs]] transform` name. The discriminants are the `wl_output.transform` values;
+/// rotations are counter-clockwise, as the protocol's are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u32)]
 pub enum Transform {
@@ -234,20 +228,19 @@ impl Transform {
         self as u32
     }
 
-    /// The transform for a `wl_output.transform` value; `Normal` past the eight.
+    /// `Normal` past the eight.
     pub fn from_wl(v: u32) -> Transform {
         Transform::ALL.get(v as usize).copied().unwrap_or_default()
     }
 }
 
-/// A connector name: letters, digits, `-`, `_` and `.`, at most 32.
 fn connector(s: &str) -> bool {
     (1..=32).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
-/// A scale of 1 to 4 in quarter steps, in quarters.
+/// 1 to 4 in quarter steps.
 fn quarters(value: &toml::Value) -> Result<u8, String> {
     let s = match *value {
         toml::Value::Float(f) => f,
@@ -276,7 +269,7 @@ fn position(value: &toml::Value) -> Result<(i32, i32), String> {
     Ok((x as i32, y as i32))
 }
 
-/// One `[[outputs]]` table, warning for each value it could not use; `None` without a name.
+/// Warns for each value it could not use; `None` without a name.
 fn output(table: &toml::Table, at: usize, warnings: &mut Vec<String>) -> Option<LoginOutput> {
     let name = match table.get("name").map(|v| v.as_str()) {
         Some(Some(s)) if connector(s) => s,
@@ -325,8 +318,8 @@ fn output(table: &toml::Table, at: usize, warnings: &mut Vec<String>) -> Option<
     Some(o)
 }
 
-/// The `outputs` array of tables: none when it holds more than [`MAX_OUTPUTS`]; a connector
-/// named twice keeps its first table, and only the first primary output stays primary.
+/// None when there are more than [`MAX_OUTPUTS`]. A connector named twice keeps its first table,
+/// and only the first primary output stays primary.
 pub(super) fn parse(value: &toml::Value, warnings: &mut Vec<String>) -> Vec<LoginOutput> {
     let Some(tables) = value.as_array() else {
         warnings.push("outputs: expected [[outputs]] tables".into());
@@ -361,7 +354,7 @@ pub(super) fn parse(value: &toml::Value, warnings: &mut Vec<String>) -> Vec<Logi
     outputs
 }
 
-/// `outputs` as `[[outputs]]` tables, leaving out what is automatic.
+/// Leaves out what is automatic.
 pub(super) fn render(out: &mut String, outputs: &[LoginOutput]) {
     for o in outputs {
         out.push_str("\n[[outputs]]\n");

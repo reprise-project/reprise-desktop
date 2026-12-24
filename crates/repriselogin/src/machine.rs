@@ -19,29 +19,29 @@ pub use outputs::{
 pub use picture::decode_picture;
 
 pub const MACHINE_CONFIG: &str = "/etc/reprise/login.toml";
-/// Where `reprise-login-settings` keeps the login screen's picture: root's, readable by all.
+/// Root's, readable by all; `reprise-login-settings` writes it.
 pub const BACKGROUND_PICTURE: &str = "/var/lib/reprise-login/background";
-/// The largest background picture `reprise-login-settings` takes, in bytes.
+/// In bytes.
 pub const MAX_PICTURE: usize = 32 * 1024 * 1024;
-/// The widest and tallest picture the helper takes, as `reprisekit::wallpaper::MAX_SIDE`.
+/// As `reprisekit::wallpaper::MAX_SIDE`.
 pub const PICTURE_MAX_SIDE: u32 = 16384;
-/// The most pixels the helper takes: a 48 MP phone photo fits, and decoding one this large stays
-/// under 600 MiB, progressive JPEG included.
+/// A 48 MP phone photo fits, and decoding one this large stays under 600 MiB, progressive JPEG
+/// included.
 pub const PICTURE_MAX_PIXELS: u64 = 64_000_000;
 
-/// Whether `head`, a file's first bytes, opens a PNG, JPEG or BMP: the kinds the helper takes.
+/// A PNG, JPEG or BMP by its first bytes, the kinds the helper takes.
 pub fn picture_magic(head: &[u8]) -> bool {
     head.starts_with(b"\x89PNG\r\n\x1a\n")
         || head.starts_with(b"\xff\xd8\xff")
         || head.starts_with(b"BM")
 }
 
-/// The first line of a save request: `expect ` and the [`file_tag`] of the file the settings
-/// were read from, so the helper replaces only that file.
+/// Goes before the [`file_tag`] of the file the settings were read from, so the helper replaces
+/// only that file.
 const EXPECT: &str = "expect ";
 
-/// A tag for the bytes of `MACHINE_CONFIG`, `none` while it is missing: FNV-1a, which tells a
-/// file changed since it was read and stands against no forger.
+/// FNV-1a, `none` for a missing file: it tells a file changed since it was read and stands against
+/// no forger.
 pub fn file_tag(bytes: Option<&[u8]>) -> String {
     let Some(bytes) = bytes else {
         return "none".into();
@@ -52,20 +52,17 @@ pub fn file_tag(bytes: Option<&[u8]>) -> String {
     format!("{hash:016x}")
 }
 
-/// The line before a picture in a save request: `picture ` and its length in bytes.
+/// Goes before a picture's length in bytes.
 const PICTURE: &str = "picture ";
 
-/// A [`save_request`] taken apart.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SaveRequest<'a> {
     pub tag: &'a str,
-    /// A new picture for [`BACKGROUND_PICTURE`].
     pub picture: Option<&'a [u8]>,
     pub toml: &'a str,
 }
 
-/// What Settings sends `reprise-login-settings`: the expected tag, then a new background
-/// picture after its length, then the settings as TOML.
+/// The expected tag, then a new background picture after its length, then the settings as TOML.
 pub fn save_request(tag: &str, toml: &str, picture: Option<&[u8]>) -> Vec<u8> {
     let mut out = format!("{EXPECT}{tag}\n").into_bytes();
     if let Some(p) = picture {
@@ -76,7 +73,7 @@ pub fn save_request(tag: &str, toml: &str, picture: Option<&[u8]>) -> Vec<u8> {
     out
 }
 
-/// The parts of a [`save_request`], or why `input` is none.
+/// `Err` says why `input` is no [`save_request`].
 pub fn parse_save_request(input: &[u8]) -> Result<SaveRequest<'_>, String> {
     let no_tag = || "the settings do not say which file they replace".to_string();
     let (first, mut rest) = first_line(input).ok_or_else(no_tag)?;
@@ -96,7 +93,7 @@ pub fn parse_save_request(input: &[u8]) -> Result<SaveRequest<'_>, String> {
     Ok(SaveRequest { tag, picture, toml })
 }
 
-/// `b`'s first line as text, and what follows its newline.
+/// As text, and what follows its newline.
 fn first_line(b: &[u8]) -> Option<(&str, &[u8])> {
     let at = b.iter().position(|&c| c == b'\n')?;
     Some((std::str::from_utf8(&b[..at]).ok()?, &b[at + 1..]))
@@ -111,7 +108,7 @@ pub struct MachineConfig {
     pub outputs: Vec<LoginOutput>,
 }
 
-/// `[login] background`: what the login screen shows behind it.
+/// `[login] background`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Background {
@@ -150,7 +147,7 @@ impl Background {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginConfig {
-    /// `None` shows the login screen in the last interface used.
+    /// `None` shows the last interface used.
     pub interface: Option<Interface>,
     pub show_users: bool,
     pub autologin_user: Option<String>,
@@ -158,11 +155,9 @@ pub struct LoginConfig {
     pub greeter_socket: bool,
     /// `None` shows the interface's own backdrop.
     pub background: Option<Background>,
-    /// The login screen's transitions and busy ring.
     pub animation: bool,
-    /// A scheme name as the session's `[appearance] color_scheme` holds it; `None` wears the
-    /// interface's default. Only its form is checked here: the greeter knows each interface's
-    /// schemes.
+    /// A scheme name as in `[appearance] color_scheme`; `None` wears the interface's default. Only
+    /// its form is checked here: the greeter knows each interface's schemes.
     pub color_scheme: Option<String>,
 }
 
@@ -180,11 +175,9 @@ impl Default for LoginConfig {
     }
 }
 
-/// The group whose members may log in remotely where `login.toml` names no other; the packages
-/// make it.
+/// The default group; the packages make it.
 pub const REMOTE_GROUP: &str = "reprise-remote";
 
-/// Remote logins to this machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineRemote {
     pub enabled: bool,
@@ -212,20 +205,19 @@ impl Default for MachineRemote {
 }
 
 impl MachineConfig {
-    /// Reads the settings, returning a warning for each value it could not use. Text that
-    /// isn't TOML gives the defaults and its error as the one warning.
+    /// Also returns a warning for each value it could not use. Text that isn't TOML gives the
+    /// defaults and its error as the one warning.
     pub fn parse(text: &str) -> (MachineConfig, Vec<String>) {
         Self::parse_toml(text).unwrap_or_else(|e| (MachineConfig::default(), vec![e]))
     }
 
-    /// [`MachineConfig::parse`], failing with the error when `text` isn't TOML.
+    /// Fails when `text` isn't TOML.
     pub fn parse_toml(text: &str) -> Result<(MachineConfig, Vec<String>), String> {
         Self::read(text, None)
     }
 
-    /// [`MachineConfig::parse_toml`] for a reread while `last` runs: a `[login]` or
-    /// `[remote_desktop]` key whose value can't be used keeps its value in `last` instead of
-    /// taking its default, and so does such a table that isn't a table.
+    /// For a reread while `last` runs: a `[login]` or `[remote_desktop]` key or table that can't be
+    /// used keeps its value in `last` instead of taking its default.
     pub fn parse_over(
         text: &str,
         last: &MachineConfig,
@@ -307,8 +299,7 @@ impl MachineConfig {
     }
 }
 
-/// One read of a file's tables, over `base`, the last settings as [`MachineConfig::to_toml`]
-/// writes them (empty on a first read).
+/// `base` is the last settings as [`MachineConfig::to_toml`] writes them (empty on a first read).
 struct Section<'a> {
     table: &'a toml::Table,
     base: &'a toml::Table,
@@ -363,7 +354,7 @@ fn section<'a>(
     }
 }
 
-/// A TOML parse error's heading and message, without its source snippet.
+/// Its heading and message, without the source snippet.
 fn one_line(error: &str) -> String {
     let snippet = |l: &str| {
         let l = l
@@ -379,7 +370,6 @@ fn line(out: &mut String, key: &str, value: impl Into<toml::Value>) {
     out.push_str(&format!("{key} = {}\n", value.into()));
 }
 
-/// `value` as an integer in `range`.
 fn int<T: TryFrom<i64>>(value: &toml::Value, range: RangeInclusive<i64>) -> Result<T, String> {
     let toml::Value::Integer(n) = *value else {
         return Err("expected a number".into());
@@ -404,11 +394,11 @@ fn string(value: &toml::Value) -> Result<&str, String> {
     value.as_str().ok_or_else(|| "expected a string".into())
 }
 
-/// The longest `[login] color_scheme`, in bytes.
+/// In bytes.
 pub const MAX_SCHEME_NAME: usize = 64;
 
-/// `s` when it has a scheme name's form: 1 to [`MAX_SCHEME_NAME`] bytes of ASCII letters, digits,
-/// spaces and `#,-`, with no space at either end.
+/// 1 to [`MAX_SCHEME_NAME`] bytes of ASCII letters, digits, spaces and `#,-`, with no space at
+/// either end.
 fn scheme_name(s: &str) -> Result<&str, String> {
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b" #,-".contains(&b);
     let ok = (1..=MAX_SCHEME_NAME).contains(&s.len()) && s.bytes().all(allowed) && s.trim() == s;
@@ -418,7 +408,7 @@ fn scheme_name(s: &str) -> Result<&str, String> {
     }
 }
 
-/// The start of `s`, cut at a character boundary, for a warning about it.
+/// Cut at a character boundary, for a warning.
 fn shown(s: &str) -> &str {
     let mut end = s.len().min(MAX_SCHEME_NAME);
     while !s.is_char_boundary(end) {

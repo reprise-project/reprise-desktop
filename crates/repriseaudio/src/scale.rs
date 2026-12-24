@@ -1,10 +1,8 @@
-//! Volume sliders as positions: `per_full` steps up to 100 %, and with `[sounds] allow_boost`
-//! on, the same steps on to [`BOOST_TOP`].
+//! Volume sliders as positions; `[sounds] allow_boost` runs them past 100 % to [`BOOST_TOP`].
 
-/// The loudest a playback volume goes with boost on, linear as [`crate::Device::volume`].
+/// Linear, as [`crate::Device::volume`].
 pub const BOOST_TOP: f64 = 1.5;
 
-/// The loudest a playback volume goes: 1.0, or [`BOOST_TOP`] with boost on.
 pub fn top(boost: bool) -> f64 {
     if boost { BOOST_TOP } else { 1.0 }
 }
@@ -24,7 +22,7 @@ impl Scale {
         }
     }
 
-    /// The last position's index: `per_full`, or as far again as [`BOOST_TOP`] reaches.
+    /// The last position's index.
     pub fn last(self) -> usize {
         (self.per_full as f64 * top(self.boost)).round() as usize
     }
@@ -48,13 +46,11 @@ impl Scale {
         pos.min(self.last()) as f64 / self.per_full as f64
     }
 
-    /// `pos` in whole percent.
     pub fn percent(self, pos: usize) -> usize {
         (pos.min(self.last()) * 100 + self.per_full / 2) / self.per_full
     }
 }
 
-/// `v` stepped by `delta` and kept within 0 and [`top`].
 pub fn stepped(v: f64, delta: f64, boost: bool) -> f64 {
     (v + delta).clamp(0.0, top(boost))
 }

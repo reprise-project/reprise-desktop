@@ -1,5 +1,4 @@
-//! Reprise's private `reprise_caption_v1` protocol, generated from the same XML the compositor
-//! builds its side from: a toplevel's caption without the window icon and the title
+//! Reprise's private `reprise_caption_v1` protocol
 //! ([`Extended::bare_caption`](crate::Extended::bare_caption)).
 #![allow(
     non_upper_case_globals,
@@ -9,8 +8,7 @@
     clippy::all
 )]
 
-// The scanner macros open the XML with File::open, which leaves cargo no
-// dependency edge, so this keeps an edit to the protocol rebuilding us.
+// The scanner macros leave cargo no dependency edge on the XML; this one rebuilds us on an edit.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-caption-v1.xml");
 
 pub mod __interfaces {

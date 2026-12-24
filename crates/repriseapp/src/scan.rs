@@ -1,7 +1,5 @@
-//! Scanning through SANE's `scanimage`, run as a child process: the scanners it finds, the
-//! sources, modes and resolutions a scanner offers, and a scan as PNG bytes read from its stdout.
-//! Every run has a deadline and blocks, so callers run these off the event loop; they word
-//! [`Error`] themselves.
+//! Scanning through SANE's `scanimage`. Every run blocks up to a deadline, so callers run these off
+//! the event loop; they word [`Error`] themselves.
 
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -15,32 +13,31 @@ use reprisekit::tr;
 
 pub const PROGRAM: &str = "scanimage";
 
-/// Listing the scanners and reading one's options; network discovery takes a few seconds.
+/// Network discovery takes a few seconds.
 const ASK_WITHIN: Duration = Duration::from_secs(45);
 /// A scan: a slow scanner at a high resolution takes minutes.
 const SCAN_WITHIN: Duration = Duration::from_secs(10 * 60);
 const POLL: Duration = Duration::from_millis(100);
 /// How long stderr gets to reach its end once the program is gone.
 const DRAIN: Duration = Duration::from_millis(250);
-/// The most scanners listed.
 const MAX_DEVICES: usize = 64;
-/// The longest error line kept from stderr, short enough for a dialog's note.
+/// Fits a dialog's note.
 pub const MAX_ERROR_CHARS: usize = 120;
-/// One device per line: name, vendor, model and type, tab-separated (`scanimage -f`).
+/// One device per line, tab-separated (`scanimage -f`).
 const LIST_FORMAT: &str = "%d\t%v\t%m\t%t%n";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
-    /// SANE's device name, which `--device-name` takes.
+    /// What `--device-name` takes.
     pub name: String,
     pub vendor: String,
     pub model: String,
-    /// SANE's word for the kind of device, such as "flatbed scanner".
+    /// SANE's word, such as "flatbed scanner".
     pub kind: String,
 }
 
 impl Device {
-    /// The vendor, empty for SANE's placeholder "Noname".
+    /// Empty for SANE's placeholder "Noname".
     pub fn maker(&self) -> &str {
         match self.vendor.trim() {
             v if v.eq_ignore_ascii_case("noname") => "",
@@ -58,7 +55,7 @@ impl Device {
     }
 }
 
-/// Each device's [`Device::label`], with the device name after it where two labels are the same.
+/// [`Device::label`]s, with the device name after two that are the same.
 pub fn labels(devices: &[Device]) -> Vec<String> {
     let plain: Vec<String> = devices.iter().map(Device::label).collect();
     (devices.iter().zip(&plain))
@@ -73,7 +70,7 @@ pub fn labels(devices: &[Device]) -> Vec<String> {
         .collect()
 }
 
-/// The scanners in `scanimage -f` output written with [`LIST_FORMAT`]; other lines are skipped.
+/// `scanimage -f` output in [`LIST_FORMAT`]; other lines are skipped.
 pub fn parse_devices(out: &str) -> Vec<Device> {
     let mut devices: Vec<Device> = Vec::new();
     for line in out.lines() {
@@ -97,7 +94,7 @@ pub fn parse_devices(out: &str) -> Vec<Device> {
     devices
 }
 
-/// A colour mode, which each backend spells its own way.
+/// Each backend spells these its own way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
     Colour,
@@ -106,7 +103,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The mode a backend's `--mode` value names; `None` for one such as halftone.
+    /// `None` for a mode such as halftone.
     pub fn of(word: &str) -> Option<Mode> {
         let w = word.to_ascii_lowercase();
         if w.contains("color") || w.contains("colour") {
@@ -123,7 +120,7 @@ impl Mode {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Resolutions {
-    /// The scanner names none; the scan takes its default.
+    /// The scanner names none.
     #[default]
     Unknown,
     List(Vec<u32>),
@@ -132,7 +129,7 @@ pub enum Resolutions {
 }
 
 impl Resolutions {
-    /// The dpi values offered: those of [`COMMON_DPI`] the scanner takes, else its own list.
+    /// Those of [`COMMON_DPI`] the scanner takes, else its own list.
     pub fn offered(&self) -> Vec<u32> {
         match self {
             Resolutions::Unknown => Vec::new(),
@@ -162,24 +159,22 @@ impl Resolutions {
     }
 }
 
-/// The resolutions offered when the scanner takes them.
 pub const COMMON_DPI: [u32; 7] = [75, 100, 150, 200, 300, 600, 1200];
 pub const PREVIEW_DPI: u32 = 50;
-/// The resolution picked first when offered.
 pub const DEFAULT_DPI: u32 = 150;
 
-/// What a scanner offers, read from `scanimage -A`.
+/// Read from `scanimage -A`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Caps {
-    /// The backend's names for its sources ("Flatbed", "ADF"), shown as they are.
+    /// The backend's names, shown as they are.
     pub sources: Vec<String>,
-    /// Each mode offered with the backend's word for it, in the backend's order.
+    /// With the backend's word for each, in its order.
     pub modes: Vec<(Mode, String)>,
     pub resolutions: Resolutions,
 }
 
-/// The `--source`, `--mode` and `--resolution` options in `scanimage -A` output. A line reads
-/// `--name A|B|C [default]`; an option whose default is `[inactive]` is left out.
+/// A line of `scanimage -A` reads `--name A|B|C [default]`; an option whose default is `[inactive]`
+/// is left out.
 pub fn parse_caps(out: &str) -> Caps {
     let mut caps = Caps::default();
     for line in out.lines() {
@@ -257,7 +252,7 @@ fn parse_resolutions(values: &str) -> Resolutions {
     }
 }
 
-/// One scan: the device, the source and mode in the backend's words, and the resolution.
+/// `source` and `mode` are the backend's words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub device: String,
@@ -267,7 +262,7 @@ pub struct Request {
 }
 
 impl Request {
-    /// `scanimage`'s arguments, each option and its value as one argument, writing PNG to stdout.
+    /// Each option and its value is one argument.
     pub fn args(&self) -> Vec<String> {
         let mut a = vec![
             format!("--device-name={}", self.device),
@@ -290,20 +285,17 @@ impl Request {
 pub enum Error {
     /// `scanimage` is not installed.
     Missing,
-    /// It ended with an error: its last line on stderr.
+    /// Its last line on stderr.
     Failed(String),
     Timeout,
     Cancelled,
-    /// It wrote more than the cap.
     TooLarge,
 }
 
-/// The scanners SANE finds.
 pub fn list() -> Result<Vec<Device>, Error> {
     ask(&["--formatted-device-list", LIST_FORMAT]).map(|out| parse_devices(&out))
 }
 
-/// What scanner `device` offers.
 pub fn caps(device: &str) -> Result<Caps, Error> {
     let name = format!("--device-name={device}");
     ask(&[&name, "--all-options"]).map(|out| parse_caps(&out))
@@ -326,15 +318,15 @@ fn ask(args: &[&str]) -> Result<String, Error> {
     }
 }
 
-/// Scans `req`: the PNG bytes, at most `cap` of them. Setting `cancel` ends the scan.
+/// PNG bytes, at most `cap`. Setting `cancel` ends the scan.
 pub fn scan(req: &Request, cap: usize, cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
     let mut cmd = Command::new(PROGRAM);
     cmd.args(req.args());
     run_capped(cmd, cap, SCAN_WITHIN, cancel)
 }
 
-/// Runs `cmd` in a process group of its own, reading its stdout up to `cap` bytes until it ends,
-/// `within` passes or `cancel` is set; then the group is killed, taking what it left running.
+/// Reads stdout up to `cap` bytes until `cmd` ends, `within` passes or `cancel` is set, then kills
+/// its process group with whatever it left running.
 fn run_capped(
     mut cmd: Command,
     cap: usize,
@@ -366,8 +358,8 @@ fn run_capped(
         Some(out) => read_out(out, cap, end, cancel),
         None => Ok(Vec::new()),
     };
-    // Once stdout ends the program gets until the deadline to exit. Unreaped, its pid still
-    // names its group; once someone else reaped it, the group may name another's processes.
+    // The program gets until the deadline to exit. Unreaped, its pid still names its group; once
+    // reaped, the group may be another's.
     let (mut exited, mut ours) = (false, true);
     while read.is_ok() && Instant::now() < end {
         match subprocess::ended(group) {

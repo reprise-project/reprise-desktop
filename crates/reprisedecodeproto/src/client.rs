@@ -16,7 +16,6 @@ use crate::{BadReply, Format, HEVC_ARG, Limits, Picture, Reply, Request};
 /// reply before it is killed.
 pub const SLACK: Duration = Duration::from_secs(5);
 
-/// Why reprise-decode gave no picture, and what to log.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NoPicture {
     /// The picture, or the memory its decode asked for, passes the limits.
@@ -39,8 +38,7 @@ impl NoPicture {
 }
 
 /// `request`'s `len` bytes of `file` decoded by the reprise-decode at `program` under `limits`,
-/// killed `kill_after` from its start (the deadline and [`SLACK`] outside tests) or once `stop`
-/// returns true.
+/// killed after `kill_after` or once `stop` returns true.
 pub fn decode(
     program: &Path,
     request: Request,

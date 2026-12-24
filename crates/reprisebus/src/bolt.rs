@@ -1,5 +1,4 @@
-//! boltd's Thunderbolt and USB4 devices on the system bus: the list and its changes, and
-//! authorizing, enrolling and forgetting a device. boltd asks polkit for each change.
+//! boltd's Thunderbolt and USB4 devices on the system bus. boltd asks polkit for each change.
 
 use crate::{Props, prop};
 use futures_util::FutureExt;
@@ -17,12 +16,11 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// The policy an enrolled device gets: boltd authorizes it on its own whenever it connects.
 const AUTO: &str = "auto";
 
-/// A device's `Status`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Disconnected,
     Connecting,
-    /// Connected and not authorized: it does nothing until it is.
+    /// It does nothing until it is authorized.
     Connected,
     Authorizing,
     AuthError,
@@ -52,15 +50,14 @@ pub struct Device {
     pub name: String,
     pub vendor: String,
     pub status: Status,
-    /// Enrolled: boltd keeps it in its database across connections.
+    /// Enrolled: boltd keeps it in its database.
     pub stored: bool,
-    /// Enrolled with a policy under which boltd authorizes it itself when it connects.
+    /// Enrolled, and boltd authorizes it itself when it connects.
     pub auto: bool,
 }
 
 impl Device {
-    /// The vendor and the name, or the name alone when it already starts with the vendor; `unnamed`
-    /// when it has neither.
+    /// The vendor and the name, or the name alone when it already starts with the vendor.
     pub fn label_or(&self, unnamed: &str) -> String {
         let (vendor, name) = (self.vendor.trim(), self.name.trim());
         match (vendor.is_empty(), name.is_empty()) {
@@ -72,14 +69,13 @@ impl Device {
         }
     }
 
-    /// Connected and waiting for someone to authorize it; boltd authorizes an `auto` one itself.
+    /// For someone to authorize it; boltd authorizes an `auto` one itself.
     pub fn waiting(&self) -> bool {
         self.status == Status::Connected && !self.auto
     }
 }
 
-/// A device in `props`. Under the `iommu` policy boltd authorizes it itself only while the IOMMU
-/// is on, which `iommu` says.
+/// Under the `iommu` policy boltd authorizes a device itself only while the IOMMU is on.
 fn device(path: &str, props: &Props, iommu: bool) -> Option<Device> {
     let text = |k: &str| prop::<String>(props, k).unwrap_or_default();
     // The computer's own controller is listed too and is never authorized.
@@ -114,7 +110,7 @@ async fn props(conn: &Connection, path: &str, iface: &str) -> zbus::Result<Props
     p.call("GetAll", &(iface,)).await
 }
 
-/// Whether every domain reports its IOMMU on; false for one that can't be read.
+/// False when a domain can't be read.
 async fn iommu_on(conn: &Connection, domains: &[OwnedObjectPath]) -> bool {
     for d in domains {
         let on =
@@ -136,15 +132,14 @@ async fn manager(conn: &Connection) -> zbus::Result<Proxy<'static>> {
         .await
 }
 
-/// What boltd knows: how many Thunderbolt or USB4 controllers (domains) it found, and the devices
-/// besides them, by label.
+/// How many Thunderbolt or USB4 controllers (domains) boltd found, and the devices by label.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
     pub domains: usize,
     pub devices: Vec<Device>,
 }
 
-/// Lists boltd's domains and devices; a call starts boltd if it isn't running.
+/// Starts boltd if it isn't running.
 pub async fn found(conn: &Connection) -> zbus::Result<Found> {
     let m = manager(conn).await?;
     let domains: Vec<OwnedObjectPath> = m.call("ListDomains", &()).await?;
@@ -170,8 +165,7 @@ pub async fn found(conn: &Connection) -> zbus::Result<Found> {
     })
 }
 
-/// [`found`] on the system bus, blocking for at most [`crate::METHOD_TIMEOUT`] a call; None
-/// when boltd can't be reached.
+/// [`found`] on the system bus, blocking for at most [`crate::METHOD_TIMEOUT`] a call.
 pub fn read() -> Option<Found> {
     let conn = crate::system().ok()?;
     crate::wait(found(&conn))
@@ -214,9 +208,8 @@ async fn now(conn: &Connection) -> Option<Found> {
     }
 }
 
-/// Calls `seen` with what boltd knows: once at the start, then after each device it adds, removes
-/// or changes. None while boltd is not on the bus; this never starts it. Returns only when the
-/// connection closes; drop the future to stop.
+/// Calls `seen` at the start and after each change; None while boltd is not on the bus, which this
+/// never starts. Returns only when the connection closes; drop the future to stop.
 pub async fn follow(conn: &Connection, mut seen: impl FnMut(Option<Found>)) {
     // Subscribed before the first read, so a change in between is not lost.
     let mut signals = crate::signals(conn, NAME, rules()).await;
@@ -236,18 +229,17 @@ pub async fn follow(conn: &Connection, mut seen: impl FnMut(Option<Found>)) {
     }
 }
 
-/// What a button asks boltd to do with a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// Authorize it for this connection only.
+    /// For this connection only.
     Authorize,
-    /// Enroll it so boltd authorizes it whenever it connects, and authorize it now.
+    /// Enroll it, so boltd authorizes it now and whenever it connects.
     Always,
     /// Take it out of boltd's database: it waits for authorization the next time it connects.
     Forget,
 }
 
-/// Carries out `change` on `d`; polkit may ask for a password through the session's agent.
+/// polkit may ask for a password through the session's agent.
 pub async fn apply(conn: &Connection, d: &Device, change: Change) -> zbus::Result<()> {
     let interactive = MethodFlags::ALLOW_INTERACTIVE_AUTH;
     match change {
@@ -301,9 +293,8 @@ async fn asking<T>(call: impl Future<Output = zbus::Result<T>>) -> zbus::Result<
     crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, call).await
 }
 
-/// [`apply`] on a system bus connection of its own, blocking until polkit and boltd answer or
-/// [`crate::polkit::PROMPT_TIMEOUT`] passes. The error is what to tell the user; None when they
-/// dismissed the password prompt.
+/// [`apply`], blocking until polkit and boltd answer or [`crate::polkit::PROMPT_TIMEOUT`] passes.
+/// The error is what to tell the user; None when they dismissed the password prompt.
 pub fn carry_out(d: &Device, change: Change) -> Result<(), Option<crate::polkit::Told>> {
     let e = match zbus::block_on(async {
         let conn = Connection::system().await?;

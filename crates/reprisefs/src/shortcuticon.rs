@@ -1,7 +1,6 @@
-//! A person's own picture as the icon of a shortcut or a Start menu entry: a small PNG in the data
-//! folder, drawn by Reprise from the file picked, which `Icon=` names. One picture is one file,
-//! however many launchers wear it. A copy of a launcher may be anywhere, so a picture once worn is
-//! never deleted.
+//! A picture the user chose as the icon of a launcher: a PNG in the data folder that `Icon=` names.
+//! One picture is one file, however many launchers use it. A copy of a launcher may be anywhere, so
+//! a picture once used is never deleted.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,10 +8,10 @@ use std::path::{Path, PathBuf};
 use crate::launcher::{self, Key};
 
 const FOLDER: &str = "reprise/shortcut-icons";
-/// The side of the square a picture is drawn in, at most.
+/// The longest side of the PNG.
 pub const SIDE: u32 = 256;
 
-/// A picture for a launcher, on disk once [`write_keys`] put it there.
+/// On disk only once [`write_keys`] put it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     icon: String,
@@ -39,7 +38,7 @@ impl Picture {
         &self.icon
     }
 
-    /// Whether it was put here now: false for one that is there already.
+    /// False when the file is there already.
     fn put(&self) -> io::Result<bool> {
         let file = Path::new(&self.icon);
         if file.exists() {
@@ -50,8 +49,8 @@ impl Picture {
     }
 }
 
-/// [`launcher::write_keys`] with the picture `picked` that `edits` names as the icon. A launcher
-/// that cannot be written leaves no picture behind.
+/// [`launcher::write_keys`] that first stores `picked`, which `edits` names as the icon. A failed
+/// write leaves no new picture behind.
 pub fn write_keys(
     path: &Path,
     edits: &[(Key, String)],
