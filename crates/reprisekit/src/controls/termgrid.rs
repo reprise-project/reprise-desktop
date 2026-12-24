@@ -698,6 +698,16 @@ impl Joined {
     }
 }
 
+/// The most cells tried as one sequence, as a joiner glues emoji without end: the longest listed
+/// sequence, a kiss with two skin tones, takes 6.
+const MOST_PARTS: usize = 8;
+
+#[cfg(test)]
+thread_local! {
+    /// The cells of each sequence shaped.
+    static SHAPED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The emoji sequences the emulator keeps in several cells (a flag, a skin tone, a ZWJ family),
 /// each one colour glyph. The cells keep the widths the emulator gave each char, as programs
 /// counting with wcwidth expect.
@@ -714,7 +724,7 @@ fn joined(text: &TextRenderer, cells: &[&Cell], from: usize, size: u32) -> Vec<J
         if crate::emoji::may_draw_in_colour(lead.ch) {
             let mut s = cell_text(lead);
             let mut parts = 1;
-            while end < cells.len() {
+            while end < cells.len() && parts < MOST_PARTS {
                 let longer = s.clone() + &cell_text(cells[end]);
                 if longer.graphemes(true).nth(1).is_some() {
                     break;
@@ -722,6 +732,8 @@ fn joined(text: &TextRenderer, cells: &[&Cell], from: usize, size: u32) -> Vec<J
                 (s, end, parts) = (longer, next(end), parts + 1);
             }
             let bold = lead.flags.contains(Flags::BOLD);
+            #[cfg(test)]
+            SHAPED.with_borrow_mut(|s| s.push(parts));
             if parts > 1 && text.one_colour_glyph(&s, bold, size) {
                 out.push(Joined {
                     start: i,
@@ -1512,6 +1524,18 @@ mod tests {
             }
         }
         crate::pins::check("termgrid_sequences", &got);
+    }
+
+    #[test]
+    fn an_endless_chain_of_joined_emoji_is_shaped_in_short_pieces() {
+        let mut heart = Cell::blank(FG, BG);
+        (heart.ch, heart.extra) = ('\u{2764}', Some("\u{200d}".into()));
+        let row = vec![&heart; 500];
+        SHAPED.take();
+        joined(&tahoma(), &row, 0, 16);
+        let shaped = SHAPED.take();
+        assert!(shaped.len() <= row.len(), "{}", shaped.len());
+        assert_eq!(shaped.iter().max(), Some(&MOST_PARTS));
     }
 
     /// `parts` from column `col`, soft-wrapped into the second row where they pass the first, then
