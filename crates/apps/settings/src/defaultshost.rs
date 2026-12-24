@@ -170,8 +170,7 @@ impl SettingsApp {
         let page = &self.sheet.pages[Page::DefaultPrograms.index()];
         if id == defaultspage::TERMINAL_ARGS {
             if let Some(form::Control::Edit { edit, .. }) = page.item(id).map(|i| &i.control) {
-                let program = defaultspage::split_command(&self.want.terminal).0;
-                self.want.terminal = defaultspage::join_command(&program, edit.text());
+                self.want.terminal = defaultspage::with_args(&self.want.terminal, edit.text());
             }
             self.sync_apply();
             return Reply::redraw();
@@ -191,9 +190,8 @@ impl SettingsApp {
         }
         let row = page.combo_selected(id).unwrap_or(0);
         if id == defaultspage::TERMINAL {
-            if let Some(t) = d.terminal_pick(row) {
-                let args = defaultspage::split_command(&self.want.terminal).1;
-                self.want.terminal = defaultspage::join_command(t, args);
+            if let Some(command) = d.terminal_pick(row, &self.want.terminal) {
+                self.want.terminal = command;
             }
         } else if let Some(k) = defaultspage::KINDS.iter().find(|k| k.id == id) {
             d.pick(k, row);

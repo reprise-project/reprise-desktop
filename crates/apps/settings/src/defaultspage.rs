@@ -326,12 +326,12 @@ pub fn fit_columns(
     lv.fill_beside_bar(2, rect, cm);
 }
 
-/// A terminal the Terminal combo offers: its name, and the command the
-/// `terminal` key gets (the program its entry runs).
+/// A terminal the Terminal combo offers: its name, and the words its `terminal` key starts with:
+/// the program its entry runs, and through a launcher (`flatpak run ...`) the entry's whole line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Terminal {
     pub name: String,
-    pub command: String,
+    pub words: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -644,7 +644,7 @@ impl Defaults {
         match self.terminal_at(current) {
             Some(i) => (rows, i),
             None => {
-                rows.push(current.to_string());
+                rows.push(split_command(current).0);
                 let n = rows.len() - 1;
                 (rows, n)
             }
@@ -652,20 +652,34 @@ impl Defaults {
     }
 
     /// The terminal the `terminal` key names: the same program, by path
-    /// or by name.
+    /// or by name, and through a launcher the entry's arguments first, the
+    /// entry with the most of them where several fit.
     fn terminal_at(&self, current: &str) -> Option<usize> {
-        let base = |c: &str| {
-            let first = c.split_whitespace().next().unwrap_or("");
-            first.rsplit('/').next().unwrap_or(first).to_string()
-        };
-        (self.terminals.iter())
-            .position(|t| t.command == current || base(&t.command) == base(current))
+        let current = reprisefs::apps::exec_argv(current);
+        let (program, args) = current.split_first()?;
+        (self.terminals.iter().enumerate())
+            .filter(|(_, t)| {
+                file_name(&t.words[0]) == file_name(program) && args.starts_with(&t.words[1..])
+            })
+            .min_by_key(|(_, t)| std::cmp::Reverse(t.words.len()))
+            .map(|(i, _)| i)
     }
 
-    /// The `terminal` value row `row` of the Terminal combo stands for;
-    /// None for the row that is the current value itself.
-    pub fn terminal_pick(&self, row: usize) -> Option<&str> {
-        self.terminals.get(row).map(|t| t.command.as_str())
+    /// The `terminal` key for picking row `row` over `current`: `current`'s
+    /// arguments stay, except to or from a launcher, whose arguments name
+    /// the terminal it runs. None for the row `current` is on.
+    pub fn terminal_pick(&self, row: usize, current: &str) -> Option<String> {
+        let words = &self.terminals.get(row)?.words;
+        if self.terminal_at(current) == Some(row) {
+            return None;
+        }
+        let command: Vec<String> = words.iter().map(|w| command_word(w)).collect();
+        let command = command.join(" ");
+        let (program, args) = split_command(current);
+        if args.is_empty() || is_launcher(&words[0]) || is_launcher(&program) {
+            return Some(command);
+        }
+        Some(format!("{command} {args}"))
     }
 
     /// Show the types whose extension, type, description or program
@@ -702,25 +716,40 @@ impl Defaults {
     }
 }
 
+/// `word` of a program's entry as one word of the `terminal` key, which both `sh -c` and
+/// `terminal_argv` read: nothing in it runs as shell text. The shell keeps a `%` doubled.
+fn command_word(word: &str) -> String {
+    reprisefs::apps::exec_arg(word).replace('%', "%%")
+}
+
+fn file_name(program: &str) -> &str {
+    program.rsplit('/').next().unwrap_or(program)
+}
+
+fn is_launcher(program: &str) -> bool {
+    reprisefs::apps::LAUNCHERS.contains(&file_name(program))
+}
+
 fn terminals(apps: &[AppEntry]) -> Vec<Terminal> {
     let mut out: Vec<Terminal> = apps
         .iter()
         .filter(|a| a.shown && a.in_category("TerminalEmulator"))
         .filter_map(|a| {
-            let command = reprisefs::apps::exec_argv(&a.exec_line)
-                .into_iter()
-                .next()?;
+            let mut words = reprisefs::apps::exec_argv(&a.exec_line);
+            if !is_launcher(words.first()?) {
+                words.truncate(1);
+            }
             Some(Terminal {
                 name: a.name.clone(),
-                command,
+                words,
             })
         })
         .collect();
     out.sort_by_key(|t| t.name.to_lowercase());
     let mut seen = Vec::new();
     out.retain(|t| {
-        let fresh = !seen.contains(&t.command);
-        seen.push(t.command.clone());
+        let fresh = !seen.contains(&t.words);
+        seen.push(t.words.clone());
         fresh
     });
     out
@@ -811,8 +840,8 @@ pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
         let (rows, at) = d.kind_rows(k);
         form.set_combo_rows(k.id, &rows, at, DROP_ROWS);
     }
-    let (program, args) = split_command(terminal);
-    let (rows, at) = d.terminal_rows(&program);
+    let args = split_command(terminal).1;
+    let (rows, at) = d.terminal_rows(terminal);
     form.set_combo_rows(TERMINAL, &rows, at, DROP_ROWS);
     if let Some(Control::Edit { edit, first, .. }) =
         form.item_mut(TERMINAL_ARGS).map(|i| &mut i.control)
@@ -829,9 +858,12 @@ pub fn split_command(command: &str) -> (String, &str) {
     reprisefs::apps::exec_program_and_rest(command)
 }
 
-/// The `terminal` key for `program` run with `args`.
-pub fn join_command(program: &str, args: &str) -> String {
-    format!("{} {}", reprisefs::apps::exec_quote(program), args.trim())
+/// `command` run with `args` in place of its own, its program as it is written there: a quoted one
+/// stays quoted for the shell.
+pub fn with_args(command: &str, args: &str) -> String {
+    let command = command.trim();
+    let program = command.strip_suffix(split_command(command).1);
+    format!("{} {}", program.unwrap_or(command).trim_end(), args.trim())
         .trim()
         .to_string()
 }
@@ -1058,6 +1090,19 @@ pub(crate) mod tests {
         assert_eq!(id_of(&d, "text/html").as_deref(), Some("chromium.desktop"));
     }
 
+    /// The page over `apps`, with `desktop` as the desktop's list and none of the user's.
+    fn with_programs(apps: Vec<AppEntry>, desktop: &str) -> Defaults {
+        let lists = vec![String::new(), String::new(), desktop.into()];
+        Defaults::new(
+            apps,
+            MimeTree::default(),
+            lists,
+            1,
+            &MimeDb::empty(),
+            &|_| None,
+        )
+    }
+
     #[test]
     fn a_photos_pick_sets_jpeg_xl_when_the_program_reads_it() {
         let apps = vec![
@@ -1071,15 +1116,7 @@ pub(crate) mod tests {
             ),
         ];
         let desktop = "[Default Applications]\nimage/jpeg=still.desktop\n";
-        let lists = vec![String::new(), String::new(), desktop.into()];
-        let mut d = Defaults::new(
-            apps,
-            MimeTree::default(),
-            lists,
-            1,
-            &MimeDb::empty(),
-            &|_| None,
-        );
+        let mut d = with_programs(apps, desktop);
         let (rows, _) = d.kind_rows(kind("dp_photos"));
         let viewer = rows.iter().position(|r| r == "Viewer").unwrap();
         assert!(d.pick(kind("dp_photos"), viewer));
@@ -1117,15 +1154,7 @@ pub(crate) mod tests {
             ),
         ];
         let desktop = "[Default Applications]\napplication/pdf=browser.desktop\n";
-        let lists = vec![String::new(), String::new(), desktop.into()];
-        let mut d = Defaults::new(
-            apps,
-            MimeTree::default(),
-            lists,
-            1,
-            &MimeDb::empty(),
-            &|_| None,
-        );
+        let mut d = with_programs(apps, desktop);
         let (rows, at) = d.kind_rows(kind("dp_documents"));
         assert_eq!(rows[at], "Browser", "the combo shows the PDF default");
         let viewer = rows.iter().position(|r| r == "Document Viewer").unwrap();
@@ -1158,15 +1187,7 @@ pub(crate) mod tests {
             app("browser.desktop", "Browser", "browser %u", pdf, &[]),
         ];
         let desktop = "[Default Applications]\napplication/pdf=org.gnome.Papers.desktop\n";
-        let lists = vec![String::new(), String::new(), desktop.into()];
-        let mut d = Defaults::new(
-            apps,
-            MimeTree::default(),
-            lists,
-            1,
-            &MimeDb::empty(),
-            &|_| None,
-        );
+        let mut d = with_programs(apps, desktop);
         let (rows, at) = d.kind_rows(kind("dp_documents"));
         assert_eq!(
             rows,
@@ -1208,15 +1229,7 @@ pub(crate) mod tests {
         ];
         apps[0].shown = false;
         let desktop = "[Default Applications]\nx-scheme-handler/mailto=thunderbird.desktop\n";
-        let lists = vec![String::new(), String::new(), desktop.into()];
-        let mut d = Defaults::new(
-            apps,
-            MimeTree::default(),
-            lists,
-            1,
-            &MimeDb::empty(),
-            &|_| None,
-        );
+        let mut d = with_programs(apps, desktop);
         let (rows, at) = d.kind_rows(kind("dp_mail"));
         assert_eq!(rows, ["Mutt", "Thunderbird Mail"]);
         assert_eq!(at, 1, "the twin's row is picked");
@@ -1276,15 +1289,7 @@ pub(crate) mod tests {
         ];
         apps[1].shown = false;
         let desktop = "[Default Applications]\nx-scheme-handler/mailto=thunderbird.desktop\n";
-        let lists = vec![String::new(), String::new(), desktop.into()];
-        let d = Defaults::new(
-            apps,
-            MimeTree::default(),
-            lists,
-            1,
-            &MimeDb::empty(),
-            &|_| None,
-        );
+        let d = with_programs(apps, desktop);
         let (offer, at) = d.offer(kind("dp_mail"));
         let ids: Vec<&str> = offer.iter().map(|&i| d.apps[i].id.as_str()).collect();
         assert_eq!(
@@ -1375,9 +1380,99 @@ pub(crate) mod tests {
         assert_eq!(d.terminal_rows("kitty"), (names.clone(), 1), "by name");
         assert_eq!(d.terminal_rows("/usr/bin/foot"), (names, 0), "by path");
         let (rows, at) = d.terminal_rows("wezterm start");
-        assert_eq!((rows[2].as_str(), at), ("wezterm start", 2));
-        assert_eq!(d.terminal_pick(1), Some("/usr/bin/kitty"));
-        assert_eq!(d.terminal_pick(2), None, "the key's own value");
+        assert_eq!((rows[2].as_str(), at), ("wezterm", 2));
+        let pick = |row, current| d.terminal_pick(row, current);
+        assert_eq!(pick(1, "foot").as_deref(), Some("/usr/bin/kitty"));
+        assert_eq!(pick(2, "wezterm start"), None, "the key's own value");
+    }
+
+    const PTYXIS: &str =
+        "/usr/bin/flatpak run --branch=stable --command=ptyxis app.devsuite.Ptyxis";
+    const WEZTERM: &str = "/usr/bin/flatpak run --branch=stable org.wezfurlong.wezterm";
+    const GHOSTTY: &str = "env BAMF_DESKTOP_FILE_HINT=/var/lib/ghostty.desktop /snap/bin/ghostty";
+
+    /// Foot, Ghostty (a Snap), Ptyxis and WezTerm (Flatpaks), in the combo's order.
+    fn packaged_terminals() -> Defaults {
+        let term = &["TerminalEmulator"];
+        let apps = vec![
+            app("foot.desktop", "Foot", "foot --hold", &[], term),
+            app(
+                "ghostty_ghostty.desktop",
+                "Ghostty",
+                &format!("{GHOSTTY} %U"),
+                &[],
+                term,
+            ),
+            app("app.devsuite.Ptyxis.desktop", "Ptyxis", PTYXIS, &[], term),
+            app(
+                "org.wezfurlong.wezterm.desktop",
+                "WezTerm",
+                WEZTERM,
+                &[],
+                term,
+            ),
+        ];
+        with_programs(apps, "")
+    }
+
+    #[test]
+    fn each_flatpak_and_snap_terminal_has_its_row_and_a_pick_writes_its_whole_command() {
+        let d = packaged_terminals();
+        for (row, command) in [(1, GHOSTTY), (2, PTYXIS), (3, WEZTERM)] {
+            assert_eq!(d.terminal_pick(row, "foot").as_deref(), Some(command));
+            let (rows, at) = d.terminal_rows(command);
+            assert_eq!(rows, ["Foot", "Ghostty", "Ptyxis", "WezTerm"]);
+            assert_eq!(at, row, "{command}");
+            let more = format!("{command} --maximized");
+            assert_eq!(d.terminal_rows(&more).1, row, "an argument added by hand");
+        }
+        let (rows, at) = d.terminal_rows("/usr/bin/flatpak");
+        assert_eq!((rows[at].as_str(), at), ("/usr/bin/flatpak", 4));
+    }
+
+    #[test]
+    fn a_picked_terminals_words_reach_it_whole_through_the_shell_and_without_it() {
+        let words = [
+            "env",
+            "LS_COLORS=di=1;34",
+            "x';echo ran;'",
+            "$HOME `id` \"q\" a\\b",
+            "a&b|c<d>e(f)*~#",
+            "",
+        ];
+        let entry = |words: &[&str]| {
+            let line: Vec<String> = words
+                .iter()
+                .map(|w| reprisefs::apps::exec_quote(w))
+                .collect();
+            let term = &["TerminalEmulator"];
+            let d = with_programs(vec![app("t.desktop", "T", &line.join(" "), &[], term)], "");
+            d.terminal_pick(0, "foot").unwrap()
+        };
+        let command = entry(&words);
+        assert_eq!(reprisefs::apps::exec_argv(&command), words);
+        let script = command.replacen("env", "printf '%s\\n'", 1);
+        let out = (std::process::Command::new("sh").args(["-c", &script]))
+            .output()
+            .unwrap();
+        let said = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(said, words[1..].join("\n") + "\n", "{script}");
+        let percent = ["env", "A=50%", "%U"];
+        assert_eq!(reprisefs::apps::exec_argv(&entry(&percent)), percent);
+        assert_eq!(entry(&["/opt/a;b/term"]), "\"/opt/a;b/term\"");
+    }
+
+    #[test]
+    fn a_terminal_switch_keeps_arguments_only_between_programs_run_directly() {
+        let d = packaged_terminals();
+        let pick = |row, current: &str| d.terminal_pick(row, current).unwrap();
+        assert_eq!(pick(0, "kitty --hold"), "foot --hold");
+        assert_eq!(pick(2, "foot --hold"), PTYXIS);
+        assert_eq!(pick(0, PTYXIS), "foot", "Flatpak to a plain program");
+        assert_eq!(pick(3, PTYXIS), WEZTERM, "Flatpak to Flatpak");
+        assert_eq!(pick(0, GHOSTTY), "foot");
+        let kept = format!("{PTYXIS} --maximized");
+        assert_eq!(d.terminal_pick(2, &kept), None, "the row it is on");
     }
 
     #[test]
@@ -1387,14 +1482,16 @@ pub(crate) mod tests {
             split_command(" foot  -e tmux new "),
             ("foot".to_string(), "-e tmux new")
         );
-        assert_eq!(join_command("foot", "-e tmux"), "foot -e tmux");
-        assert_eq!(join_command("/usr/bin/kitty", "  "), "/usr/bin/kitty");
+        assert_eq!(with_args("foot", "-e tmux"), "foot -e tmux");
+        assert_eq!(with_args("/usr/bin/kitty -1", "  "), "/usr/bin/kitty");
+        assert_eq!(with_args(" ~/bin/term  a b ", "c"), "~/bin/term c");
+        assert_eq!(with_args("\"/opt/a;b/term\" a", "c"), "\"/opt/a;b/term\" c");
         assert_eq!(
             split_command("\"/opt/My Term/term\" --hold"),
             ("/opt/My Term/term".to_string(), "--hold"),
             "a quoted program is one program"
         );
-        let key = join_command("/home/u/My Apps/x.AppImage", "--hold");
+        let key = with_args("\"/home/u/My Apps/x.AppImage\"", "--hold");
         assert_eq!(key, "\"/home/u/My Apps/x.AppImage\" --hold");
         assert_eq!(
             split_command(&key),
@@ -1418,7 +1515,7 @@ pub(crate) mod tests {
         );
         assert_eq!(form.combo_selected(TERMINAL), Some(1), "kitty");
         assert_eq!(args(&form), "--single-instance -o font_size=9");
-        let (rows, at) = d.terminal_rows("wezterm");
+        let (rows, at) = d.terminal_rows("wezterm start --cwd .");
         fill(&mut form, &d, "wezterm start --cwd .", None);
         assert_eq!(form.combo_selected(TERMINAL), Some(at));
         assert_eq!(
