@@ -5881,6 +5881,42 @@ fn changes_that_come_while_the_system_gives_no_thread_are_read_once_it_does() {
 }
 
 #[test]
+fn escape_ends_a_marquee_and_brings_back_the_selection_the_press_cleared() {
+    use reprisekit::selection::Mods;
+    let (mut h, desk) = desktop_in("desktop-marquee-escape", &["b.txt", "c.txt", "d.txt"]);
+    let set = BTreeSet::from([icon(&h, "b.txt"), icon(&h, "c.txt")]);
+    h.state.desktop.as_mut().unwrap().selection.set = set;
+    h.state.desktop_press(None, (900, 600), 0, Mods::default());
+    h.state.interaction = crate::input::Interaction::Marquee;
+    let cell = h.state.desktop.as_ref().unwrap().cells[icon(&h, "d.txt")];
+    let (x, y) = (cell.x + cell.width / 2, cell.y + cell.height / 4);
+    h.state.drag_marquee(f64::from(x), f64::from(y));
+    assert_eq!(picked_names(&h), ["d.txt"]);
+    land_first(&mut h, &desk, "a.txt");
+    const KEY_ESC: u32 = 1;
+    h.key(KEY_ESC, true);
+    h.key(KEY_ESC, false);
+    assert_eq!(picked_names(&h), ["b.txt", "c.txt"]);
+    h.state.drag_marquee(f64::from(x), f64::from(y));
+    assert_eq!(picked_names(&h), ["b.txt", "c.txt"], "the box is gone");
+}
+
+#[test]
+fn an_arrow_key_after_a_click_on_the_empty_desktop_goes_on_from_the_last_icon() {
+    use reprisekit::selection::Mods;
+    let (mut h, _) = desktop_in("desktop-empty-click", &["a.txt", "b.txt", "c.txt"]);
+    let b = icon(&h, "b.txt");
+    h.state.select_icon(Some(b));
+    h.state.desktop_press(None, (900, 600), 0, Mods::default());
+    h.state.end_marquee();
+    assert_eq!(picked_names(&h), Vec::<String>::new());
+    const KEY_DOWN: u32 = 108;
+    h.key(KEY_DOWN, true);
+    h.key(KEY_DOWN, false);
+    assert_eq!(picked_names(&h), ["c.txt"]);
+}
+
+#[test]
 fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path() {
     if !crate::harness::in_child_with_mounts(
         "desktopview::tests::a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path",

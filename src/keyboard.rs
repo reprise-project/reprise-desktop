@@ -581,6 +581,7 @@ impl State {
             KeyRoute::Captured => self.capture_key(keycode - 8, pressed),
             KeyRoute::InhibitEscape => self.suspend_inhibitors(),
             KeyRoute::BarDragCancel => self.cancel_interaction(),
+            KeyRoute::MarqueeCancel => self.cancel_marquee(),
             KeyRoute::MoveCancel => self.cancel_move(),
             KeyRoute::SwitcherCancel => {
                 // The window under a resting pointer takes it back.
@@ -894,6 +895,7 @@ impl State {
                     | Interaction::BarSize { .. }
                     | Interaction::TrayPress { .. }
             ),
+            marquee: self.interaction == Interaction::Marquee,
             pointer_move: matches!(self.interaction, Interaction::Move { origin: None, .. })
                 && self.buttons_down > 0,
             super_tap_armed: self.key_input.super_tap_armed,

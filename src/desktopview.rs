@@ -230,6 +230,8 @@ pub struct Marquee {
     pub base: BTreeSet<usize>,
     pub ctrl: bool,
     pub band: Option<Rect>,
+    /// The selection as the press found it.
+    before: Selection,
 }
 
 #[derive(Clone, Debug)]
