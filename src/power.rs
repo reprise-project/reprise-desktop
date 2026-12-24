@@ -752,6 +752,7 @@ pub(crate) fn report(state: &mut State, r: Report) {
             if state.power.lid_closed {
                 arm_lid_check(state);
             }
+            crate::lockview::reader_back(state);
         }
         Report::Lock => {
             log::info!("power: logind asks for the lock");

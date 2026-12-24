@@ -51,7 +51,7 @@ pub fn finger(m: &mut Logon, line: crate::lockfinger::Line) -> bool {
     match line {
         Line::Info(t) => m.hint = Some(t),
         Line::Error(t) => m.info(t),
-        Line::Prompt(_) => {}
+        Line::Prompt(_) | Line::NoFinger => {}
         Line::Result(rc) => {
             m.hint = None;
             if rc == ffi::PAM_SUCCESS {

@@ -1,5 +1,5 @@
 //! The lock screen's PAM conversations, each in a child of the compositor binary so no PAM module runs in the compositor and the lock can end one at any time: the fingerprint's (`--fingerprint-conversation USER`) and the password's (`--password-conversation USER`, the password on stdin).
-//! A child writes `I <info>` and `E <error>` lines and `= <pam_authenticate rc>` last; only `= 0` unlocks, and for the password also `= 12` (`PAM_NEW_AUTHTOK_REQD`): the right password, expired.
+//! A child writes `I <info>` and `E <error>` lines and `= <pam_authenticate rc>` last, or the fingerprint's `-` when there is no reader or enrolled finger to ask PAM for; only `= 0` unlocks, and for the password also `= 12` (`PAM_NEW_AUTHTOK_REQD`): the right password, expired.
 //! The password's child asks a further prompt with `? <text>` (blind) or `?? <text>` (echoed) and reads its answer as the next line of stdin, which stays open until the conversation ends.
 //! reprise-rdp and lock mode's remote lock screen run it as `--rdp-password-conversation USER`, under the Remote Desktop PAM service.
 
@@ -56,7 +56,12 @@ pub enum Line {
     Error(String),
     Prompt(lock::Prompt),
     Result(c_int),
+    /// No PAM service, reader or enrolled finger. PAM's `PAM_AUTHINFO_UNAVAIL` says less: it also
+    /// stands for a reader that is busy, asleep or just gone.
+    NoFinger,
 }
+
+const NO_FINGER: &str = "-";
 
 pub fn parse(line: &str) -> Option<Line> {
     let prompt = |text: &str, echo| {
@@ -75,6 +80,8 @@ pub fn parse(line: &str) -> Option<Line> {
         Some(Line::Error(t.to_string()))
     } else if let Some(rc) = line.strip_prefix("= ") {
         rc.parse().ok().map(Line::Result)
+    } else if line == NO_FINGER {
+        Some(Line::NoFinger)
     } else {
         None
     }
@@ -114,7 +121,7 @@ impl PasswordAnswer {
                 add_prompt_lines(&mut self.notices, &t);
                 None
             }
-            Line::Prompt(_) => None,
+            Line::Prompt(_) | Line::NoFinger => None,
             Line::Result(ffi::PAM_SUCCESS) => Some(Ok(lock::Passed::Current)),
             Line::Result(ffi::PAM_NEW_AUTHTOK_REQD) => Some(Ok(lock::Passed::Expired)),
             Line::Result(_) => Some(Err(std::mem::take(&mut self.notices))),
@@ -156,7 +163,7 @@ impl Conversation {
         stdin.write_all(b"\n")
     }
 
-    /// Spawn `c` as the child: stdout piped, stdin piped with `input` or else /dev/null, empty signal mask, SIGINT at its default action (an ignored SIGINT survives exec) and SIGKILL when the compositor dies, so a crash never leaves the reader claimed.
+    /// Spawn `c` as the child: stdout piped, stdin piped with `input` or else /dev/null, empty signal mask, SIGINT at its default action (an ignored SIGINT survives exec) and SIGKILL when the compositor dies. A restart after a panic execs in place, which sends no death signal: `spawn::adopt_orphans` interrupts a fingerprint child then, so it lets go of the reader.
     fn spawn(mut c: Command, input: bool) -> std::io::Result<Conversation> {
         c.stdin(if input { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped());
@@ -412,13 +419,15 @@ pub fn child_main(user: &str) -> i32 {
     let Some(mut out) = lines_out() else {
         return 1;
     };
-    let rc = match out.try_clone() {
-        Ok(lines) if service_installed() && reprisebus::fprint::has_finger(user) => {
-            authenticate(user, lines)
-        }
-        _ => ffi::PAM_AUTHINFO_UNAVAIL,
+    let Ok(lines) = out.try_clone() else {
+        return 1;
     };
-    let _ = writeln!(out, "= {rc}");
+    let last = if service_installed() && reprisebus::fprint::has_finger(user) {
+        format!("= {}", authenticate(user, lines))
+    } else {
+        NO_FINGER.to_string()
+    };
+    let _ = writeln!(out, "{last}");
     let _ = out.flush();
     0
 }
@@ -466,7 +475,7 @@ pub(crate) mod tests {
     use reprisebus::testbus::until;
 
     #[test]
-    fn only_the_three_line_kinds_parse() {
+    fn only_the_known_line_kinds_parse() {
         assert_eq!(
             parse("I Place your finger on the fingerprint reader"),
             Some(Line::Info(
@@ -483,6 +492,8 @@ pub(crate) mod tests {
         assert_eq!(parse("= 0 "), None, "nothing after the code");
         assert_eq!(parse("= ok"), None);
         assert_eq!(parse("OK"), None);
+        assert_eq!(parse("-"), Some(Line::NoFinger));
+        assert_eq!(parse("- "), None);
         assert_eq!(parse("I"), None, "a text line needs its space");
         let prompt = |text: &str, echo| {
             Some(Line::Prompt(lock::Prompt {
