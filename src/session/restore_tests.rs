@@ -132,6 +132,55 @@ fn a_two_tab_group_comes_back_in_its_order_with_its_tab_shown() {
     assert_eq!(h.state.tabs.groups.shown_of(a), a, "the tab that showed");
 }
 
+fn depth(h: &Harness, w: WindowId) -> usize {
+    let tree = h.state.win(w).unwrap().tree;
+    let parent = h.state.scene.parent(tree).unwrap();
+    let siblings = h.state.scene.children(parent);
+    siblings.iter().position(|&n| n == tree.node()).unwrap()
+}
+
+#[test]
+fn the_active_tab_back_after_a_window_over_its_groups_other_tab_stands_in_front() {
+    let (mut h, mut c) = desk();
+    let gamma = foot(&mut h, &mut c, "gamma");
+    foot(&mut h, &mut c, "beta");
+    let delta = foot(&mut h, &mut c, "delta");
+    h.state.join_tabs(delta, gamma, usize::MAX, false);
+    assert_eq!(h.state.focused, Some(delta));
+    let s = saved(&mut h);
+    drop(h);
+
+    let (mut h, mut c) = restoring(s);
+    let gamma = foot(&mut h, &mut c, "gamma");
+    let beta = foot(&mut h, &mut c, "beta");
+    h.state.focus_window(beta);
+    let delta = foot(&mut h, &mut c, "delta");
+    assert_eq!(h.state.tabs.groups.members_of(gamma), [gamma, delta]);
+    assert_eq!(h.state.focused, Some(delta), "active at the save");
+    assert!(depth(&h, delta) > depth(&h, beta), "in front of beta");
+}
+
+#[test]
+fn the_focused_tab_a_new_title_moves_to_its_own_group_stays_in_front() {
+    let (mut h, mut c) = desk();
+    for [one, two] in [["a", "b"], ["c", "d"]] {
+        let one = foot(&mut h, &mut c, one);
+        let two = foot(&mut h, &mut c, two);
+        h.state.join_tabs(two, one, usize::MAX, false);
+    }
+    let (mut h, mut c) = restoring(saved(&mut h));
+    let own = foot(&mut h, &mut c, "c");
+    let guessed = foot(&mut h, &mut c, "a");
+    let d = h.map_titled(&mut c, "foot", "~", (500, 400));
+    h.state.focus_window(d.id);
+    assert_eq!(h.state.tabs.groups.members_of(guessed), [guessed, d.id]);
+    c.side.shells[d.shell].toplevel.set_title("d".into());
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.tabs.groups.members_of(own), [own, d.id]);
+    assert_eq!(h.state.focused, Some(d.id));
+    assert!(depth(&h, d.id) > depth(&h, guessed), "over the tab it left");
+}
+
 #[test]
 fn a_tab_group_whose_other_window_stays_away_is_no_group() {
     let (mut h, mut c) = desk();

@@ -407,8 +407,15 @@ impl State {
         crate::idle::inhibition_changed(self);
     }
 
-    /// Stack `m` where `lead` stands, when they share a layer.
+    /// Stack `m` where `lead` stands, when they share a layer; with the keyboard, in front.
     fn stack_in_place_of(&mut self, m: WindowId, lead: WindowId) {
+        if self.holds_focus(m) {
+            if let Some(tree) = self.win(m).map(|x| x.tree) {
+                self.scene.raise_to_top(tree);
+            }
+            self.raise_children(m);
+            return;
+        }
         let (Some(a), Some(b)) = (self.win(m).map(|x| x.tree), self.win(lead).map(|x| x.tree))
         else {
             return;
