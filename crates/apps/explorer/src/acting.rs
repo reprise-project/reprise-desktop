@@ -458,9 +458,13 @@ mod tests {
         rename(&mut ex, "two.txt", &mut ctx);
         ex.new_item(crate::fileops::New::Folder, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
-        assert_eq!(message(&ex).map(|m| m.0), Some("Rename"));
+        let first = message(&ex).map(|m| m.0.to_owned());
         ex.event(crate::DIALOG, repriseapp::Event::CloseRequest, &mut ctx);
-        assert_eq!(message(&ex).map(|m| m.0), Some("New Folder"));
+        let second = message(&ex).map(|m| m.0.to_owned());
+        // Each has a timer of its own, so either may give up first.
+        let mut both = [first, second];
+        both.sort();
+        assert_eq!(both, ["New Folder", "Rename"].map(|t| Some(t.to_owned())));
     }
 
     #[test]
