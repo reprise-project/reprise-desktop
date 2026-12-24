@@ -6434,6 +6434,32 @@ fn undo_of_a_merge_puts_both_folders_back_as_they_were() {
     }
 }
 
+#[test]
+fn a_merge_waits_for_the_disk_only_where_the_old_file_goes_for_good() {
+    for (gone, flushes) in [(false, 0), (true, 3)] {
+        let b = Binned::new();
+        for name in ["a.txt", "b.txt", "in/c.txt"] {
+            b.write(&format!("src/R/{name}"), "new");
+            b.write(&format!("dest/R/{name}"), "old");
+        }
+        let files = merge_clashes(&b.p("src/R"), &b.p("dest/R"), false);
+        let over = Replacing {
+            seen: Seen::of(&b.p("dest/R")).unwrap(),
+            gone: (files.iter().filter(|_| gone))
+                .map(|(at, _)| at.clone())
+                .collect(),
+            files: files.into_iter().collect(),
+            ..Replacing::default()
+        };
+        super::put::FLUSHES.set(0);
+        let put = b.put_over("R", DropOp::Copy, &over, &AtomicBool::new(false));
+        assert!(put.is_ok(), "{:?}", put.err().map(|e| e.error));
+        assert_eq!(super::put::FLUSHES.get(), flushes, "gone: {gone}");
+        assert_eq!(b.binned().len(), if gone { 0 } else { 3 });
+        assert_eq!(b.read("dest/R/in/c.txt"), "new");
+    }
+}
+
 /// Runs with swaps, with hard links only, and with neither.
 fn each_way(run: impl Fn(&str)) {
     for (way, swaps, links) in [

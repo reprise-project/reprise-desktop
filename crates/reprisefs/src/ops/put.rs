@@ -1168,18 +1168,24 @@ fn keep_beside(aside: &Path, dest: &Path) -> OsString {
 }
 
 /// Flush `path` to the disk, and everything under it when it is a folder
-/// (links are not followed): the step before a move to another drive
-/// removes the original.
-fn sync_tree(path: &Path) -> io::Result<()> {
+/// (links are not followed), each entry a wait of its own for the job's watch.
+fn sync_tree(path: &Path, stop: &AtomicBool) -> io::Result<()> {
+    go_on(stop)?;
+    crate::progress::step();
     let meta = std::fs::symlink_metadata(path)?;
     if meta.is_dir() {
         for entry in std::fs::read_dir(path)? {
-            sync_tree(&entry?.path())?;
+            sync_tree(&entry?.path(), stop)?;
         }
     }
     if meta.is_dir() || meta.is_file() {
         match std::fs::File::open(path) {
-            Ok(f) => sync_file(&f)?,
+            Ok(f) => crate::progress::flushing(|| {
+                #[cfg(test)]
+                crate::testfs::slow::crawl(path);
+                count_flush();
+                f.sync_all()
+            })?,
             // A file this process can write but not read back (mode 0200)
             // is flushed with its folder instead.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
@@ -1194,35 +1200,28 @@ thread_local! {
     /// Tests: run by the next flush, such as a job's watch giving up on a flush that stalls.
     pub(crate) static IN_FLUSH: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::Cell::new(None) };
-    /// Tests: how many files and file systems [`sync_landed`] flushed on this thread.
+    /// Tests: how many files and file systems this thread's puts and moves flushed, but for the
+    /// folder a new name is in.
     pub(crate) static FLUSHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Flush `path` and `dir`, the folder holding it. A folder on a drive is flushed with one `syncfs`
-/// ([`crate::jobs::flushes_at_end`]), anything else file by file. `dir` is opened before `path` is
-/// written: `syncfs` reports only the errors met since its descriptor was opened.
-/// Under a job it runs outside the job's watch: a slow disk takes as long as it takes.
-pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File) -> io::Result<()> {
+/// Flushes what a move built at `path` in `dir`; the caller flushes `dir` after the rename. `dir`
+/// is opened before `path` is written: `syncfs` reports only the errors met since.
+pub(crate) fn sync_landed(path: &Path, dir: &std::fs::File, stop: &AtomicBool) -> io::Result<()> {
     #[cfg(test)]
     if let Some(hook) = IN_FLUSH.take() {
         hook();
     }
-    crate::progress::flushing(|| {
-        if std::fs::symlink_metadata(path)?.is_dir() && crate::jobs::flushes_at_end(dir) {
-            #[cfg(test)]
-            FLUSHES.set(FLUSHES.get() + 1);
-            crate::progress::sync_fs(dir)?;
-        } else {
-            sync_tree(path)?;
-        }
-        sync_file(dir)
-    })
+    if std::fs::symlink_metadata(path)?.is_dir() && crate::jobs::flushes_at_end(dir) {
+        count_flush();
+        return crate::progress::flushing(|| crate::progress::sync_fs(dir));
+    }
+    sync_tree(path, stop)
 }
 
-fn sync_file(f: &std::fs::File) -> io::Result<()> {
+fn count_flush() {
     #[cfg(test)]
     FLUSHES.set(FLUSHES.get() + 1);
-    f.sync_all()
 }
 
 /// Refuse a move to another drive whose original cannot be removed once
@@ -2530,16 +2529,17 @@ pub(super) fn replace_file(
         })?
     };
     let landed = match (&held, from.file_type().is_symlink()) {
-        (Some(held), _) => sync_landed(&part, held),
-        // The swap unlinks the file it replaces, so the copy's data is on the disk first. A copy
-        // its owner cannot read back (mode 0044) is left to writeback, as in `sync_tree`.
-        (None, false) => crate::progress::flushing(|| {
+        (Some(held), _) => sync_landed(&part, held, stop),
+        // An old file that goes for good goes with the swap, so the copy is on the disk first. One
+        // its owner cannot read back (mode 0044) is left to writeback.
+        (None, false) if there.gone => crate::progress::flushing(|| {
+            count_flush();
             match std::fs::File::open(&part).and_then(|f| f.sync_data()) {
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
                 synced => synced,
             }
         }),
-        (None, true) => Ok(()),
+        (None, _) => Ok(()),
     };
     let landed = landed.and_then(|()| match there.most {
         Some(mode) => narrow_part(&part, mode),
@@ -2565,7 +2565,7 @@ pub(super) fn replace_file(
         return Ok((swap, LeftOut::default()));
     };
     // The new name is on the disk before the original goes.
-    let left = match held.sync_all() {
+    let left = match crate::progress::flushing(|| held.sync_all()) {
         Ok(()) => remove_moved(src, read.get()),
         Err(e) => kept_whole(src, e),
     };

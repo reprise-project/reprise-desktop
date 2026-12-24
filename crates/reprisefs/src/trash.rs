@@ -2061,7 +2061,12 @@ fn copy_then_remove(
         }
     };
     let dir = std::fs::File::open(to.parent().unwrap_or(Path::new(".")))?;
-    crate::ops::land_part(to, make, |part| crate::ops::sync_landed(part, &dir), stop)?;
+    crate::ops::land_part(
+        to,
+        make,
+        |part| crate::ops::sync_landed(part, &dir, stop),
+        stop,
+    )?;
     let stuck = |e: io::Error| {
         log::warn!(
             "reprisefs: moved {} to {}, but the original stays: {e}",
@@ -2071,7 +2076,7 @@ fn copy_then_remove(
         Why::Stuck(reprisekit::ioerr::why(&e))
     };
     // The new name is on the disk before the original goes.
-    if let Err(e) = dir.sync_all() {
+    if let Err(e) = crate::progress::flushing(|| dir.sync_all()) {
         return Ok(LeftOut::whole(stuck(e)));
     }
     if let Some(made) = made.into_inner() {
@@ -5996,8 +6001,10 @@ mod tests {
                 flag.store(true, std::sync::atomic::Ordering::Relaxed)
             })));
             let to = t.path().join("moved");
+            crate::ops::FLUSHES.set(0);
             let e = copy_then_remove(from, &to, None, &stop, Stuck::Leave).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::Interrupted);
+            assert_eq!(crate::ops::FLUSHES.get(), 0, "no flush after the stop");
             assert!(
                 std::fs::symlink_metadata(from).is_ok(),
                 "{} stays",
@@ -6016,7 +6023,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_move_to_a_drive_flushes_once() {
+    fn a_folder_move_flushes_a_drive_once_and_waits_on_a_disk_file_by_file() {
         let t = tempfile::tempdir().unwrap();
         let from = t.path().join("proj");
         for d in 0..4 {
@@ -6025,23 +6032,27 @@ mod tests {
                 std::fs::write(from.join(format!("d{d}/f{f}.txt")), "x").unwrap();
             }
         }
-        let flushes = |onto_a_drive: bool, to: &str| {
-            let (from, to) = (t.path().join("proj"), t.path().join(to));
+        let flushes = |onto_a_drive: bool, disk: &str| {
+            let (from, disk) = (t.path().join("proj"), t.path().join(disk));
+            let to = disk.join("proj");
+            std::fs::create_dir(&disk).unwrap();
             crate::jobs::ONTO_A_DRIVE.set(Some(onto_a_drive));
             crate::ops::FLUSHES.set(0);
-            let left = copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave);
+            crate::testfs::slow::set(&disk, std::time::Duration::ZERO);
+            let left = crate::progress::metered(&Default::default(), || {
+                copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave)
+            });
+            let stirs = crate::testfs::slow::clear(&disk);
+            assert_eq!(stirs.len(), if onto_a_drive { 0 } else { 100 + 4 + 1 });
+            assert!(crate::testfs::slow::each_stirred(&stirs), "a wait for each");
             crate::jobs::ONTO_A_DRIVE.set(None);
             assert_eq!(left.unwrap(), crate::ops::LeftOut::default());
             assert_eq!(std::fs::read_to_string(to.join("d3/f24.txt")).unwrap(), "x");
             std::fs::rename(&to, &from).unwrap();
             crate::ops::FLUSHES.get()
         };
-        assert_eq!(flushes(true, "usb"), 2, "the tree, then its folder");
-        assert_eq!(
-            flushes(false, "disk"),
-            100 + 4 + 1 + 1,
-            "each file and folder, then the folder holding them"
-        );
+        assert_eq!(flushes(true, "usb"), 1, "the whole tree at once");
+        assert_eq!(flushes(false, "disk"), 100 + 4 + 1, "each file and folder");
     }
 
     #[test]
