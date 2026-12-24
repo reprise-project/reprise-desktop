@@ -61,6 +61,7 @@ impl State {
         );
         // A snapped, maximized or fullscreen window keeps its rect until the cursor leaves the
         // press, so a click leaves it.
+        self.stays_restored(w);
         self.interaction = Interaction::Move {
             window: w,
             dx: cx - x as f64,
@@ -223,6 +224,7 @@ impl State {
             bottom: start.bottom(),
             from: (start.width, start.height),
         });
+        self.stays_restored(w);
         self.interaction = Interaction::Resize {
             window: w,
             edges,

@@ -420,7 +420,7 @@ impl State {
         resized |= redrawn;
         let took = placeable
             .then(|| {
-                let started = (self.session.restoring).mapped(&restored, &shown, now);
+                let started = (self.session.restoring).took(Some(w), &restored, &shown, now);
                 // A window mapping again keeps the rank its first map took.
                 let first = last.is_none();
                 started.filter(|_| first).or_else(|| {
@@ -864,6 +864,7 @@ impl State {
         if placeable {
             self.tab_on_map(w);
             self.snap_on_map(w);
+            self.restored_stands(w);
         }
         self.sync_toplevel(w);
         self.on_top_changed(w);

@@ -1342,9 +1342,18 @@ impl State {
             return;
         };
         let now = std::time::Instant::now();
-        let Some(r) = self.session.resnapping.claim(&app, mark, w, now) else {
-            return;
-        };
+        if let Some(r) = self.session.resnapping.claim(&app, mark, w, now) {
+            self.snap_back(w, &app, &r);
+        }
+    }
+
+    /// Window `w` of `app` into the zone `r` of its desktop, joining the members back.
+    pub(crate) fn snap_back(
+        &mut self,
+        w: WindowId,
+        app: &str,
+        r: &crate::sessionsnap::Resnap<WindowId>,
+    ) {
         let Some(out) = self.output_of_monitor(&r.monitor) else {
             log::info!(
                 "session: {app} {w:?} not snapped back, monitor {} is gone",
