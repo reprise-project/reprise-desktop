@@ -135,7 +135,7 @@ fn cswap(swap: u64, a: &mut Fe, b: &mut Fe) {
 
 /// The scalar is clamped first.
 pub fn x25519(scalar: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
-    let mut k = *scalar;
+    let mut k = zeroize::Zeroizing::new(*scalar);
     k[0] &= 248;
     k[31] &= 127;
     k[31] |= 64;
