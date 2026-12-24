@@ -269,6 +269,8 @@ filter-all = All Files (*.*)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
 logout-unsaved = The picture has unsaved changes
 logout-unsaved-in = The picture in { $folder } has unsaved changes
+logout-saving = The picture is still being saved
+logout-save-unread = A message about saving the picture has not been read
 # $name is the picture's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
 recovered =
     { $count ->
@@ -326,6 +328,15 @@ update-archive =
     Do you want to update { $archive } with your changes?
 save-failed = Paint cannot save { $path }.
     { $error }
+# save-failed's reason when the program's own save job broke off.
+save-stopped = The picture stopped encoding before it was done.
+# A save while an earlier one of the same file, cancelled too late, has not ended.
+save-still-writing =
+    An earlier save is still writing { $name }.
+    Save again in a moment, or save under another name.
+# The boxes of a slow save and a slow open, each with Cancel. $name is the file's name.
+saving = Saving { $name }...
+opening = Opening { $name }...
 # After a save as a JPEG XL whose encoder refused the picture's color profile.
 saved-without-profile = Paint saved the picture without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.
 # After a save under a new name of a picture whose Exif is broken.

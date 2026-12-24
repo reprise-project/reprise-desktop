@@ -83,7 +83,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
         ErrorKind::NotFound => tr!("read-not-found"),
         ErrorKind::PermissionDenied => tr!("read-denied"),
         ErrorKind::InvalidInput | ErrorKind::IsADirectory => tr!("read-not-a-file"),
-        _ => e.to_string(),
+        _ => reprisekit::ioerr::why(&e),
     })
 }
 
@@ -138,7 +138,8 @@ pub fn encode_with(
 /// Writes an encoded picture to `path` so a failed save leaves the old file whole
 /// ([`reprisefs::ops::write_document`]). The written file's stamp.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<Option<Stamp>, String> {
-    let written = reprisefs::ops::write_document_stat(path, bytes).map_err(|e| e.to_string())?;
+    let written =
+        reprisefs::ops::write_document_stat(path, bytes).map_err(|e| reprisekit::ioerr::why(&e))?;
     Ok(written.map(|m| Stamp::from(Seen::of(&m)).holding(bytes)))
 }
 

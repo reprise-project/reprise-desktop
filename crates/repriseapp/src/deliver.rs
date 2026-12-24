@@ -661,6 +661,22 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
     gated && !flyout && modal.is_some_and(|m| m != win)
 }
 
+/// For a program's tests: whether the host hands `win` this `ev` over the windows `app` shows now.
+#[doc(hidden)]
+pub fn reaches(app: &impl crate::App, win: WinId, ev: &Event) -> bool {
+    let kids = app.children();
+    let prompt = app.device_prompt(win) || app.takes_password(win);
+    let beside =
+        (kids.iter()).any(|c| c.id == win && stands_beside(app.caption(win), c.modal, prompt));
+    let slots = kids.iter().map(|c| (c.id, c.modal));
+    !input_blocked(
+        ev,
+        modal_over(win, beside, slots, |w| app.parent(w)),
+        win,
+        false,
+    )
+}
+
 /// The pointer's window counts because a hover tip ticks on the blink.
 pub(crate) fn blink_target(
     focus: Option<WinId>,

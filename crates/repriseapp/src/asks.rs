@@ -60,6 +60,14 @@ impl<B> Queue<B> {
         self.boxes.push_front((b, false, id));
     }
 
+    /// Up over a box the user may be answering, in the other window; that box comes back after it.
+    pub fn raise_over(&mut self, b: B) {
+        if !self.boxes.is_empty() {
+            self.turn = !self.turn;
+        }
+        self.raise_first(b);
+    }
+
     fn number(&mut self) -> u64 {
         self.next += 1;
         self.next
@@ -204,6 +212,11 @@ impl<K> Asks<K> {
 
     pub fn ask_first_over(&mut self, parent: WinId, b: MsgBox, k: K) {
         self.queue.raise_first((b, k, Some(parent)));
+    }
+
+    /// For news the answer to the box up depends on ([`Queue::raise_over`]).
+    pub fn ask_ahead(&mut self, b: MsgBox, k: K) {
+        self.queue.raise_over((b, k, None));
     }
 
     /// Raises `b` for an owner that blocks on its answer ([`Queue::raise_held`]).
@@ -435,6 +448,21 @@ mod tests {
             third,
             "a waiting box's withdraw leaves the box up where it is"
         );
+    }
+
+    #[test]
+    fn a_box_raised_over_the_one_up_takes_the_other_window_and_gives_it_back() {
+        let mut q = Queue::new();
+        q.raise("asked");
+        let turn = q.turn();
+        q.raise_over("news");
+        assert_eq!(names(&q), ["news", "asked"]);
+        assert_ne!(q.turn(), turn);
+        q.close();
+        assert_eq!(q.turn(), turn);
+        q.close();
+        q.raise_over("late");
+        assert_ne!(q.turn(), turn, "not the window just answered in");
     }
 
     #[test]
