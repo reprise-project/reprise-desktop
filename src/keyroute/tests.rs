@@ -43,6 +43,7 @@ fn press(sym: u32, mods: u32) -> KeyPress {
         mods,
         pressed: true,
         place: None,
+        latin: None,
     }
 }
 
@@ -777,6 +778,7 @@ fn a_menu_skips_a_super_keysym_for_its_own_key() {
         mods: MOD_LOGO,
         pressed: true,
         place: None,
+        latin: None,
     };
     assert_eq!(r(&m, &k), KeyRoute::Menu(KEY_Down));
     assert_eq!(r(&m, &press(KEY_Super_L, MOD_LOGO)), KeyRoute::Swallow);
@@ -2672,6 +2674,32 @@ fn the_place_keysym_binds_only_when_the_layouts_own_is_unbound() {
         KeyRoute::Client,
         "tab-next takes no Shift"
     );
+}
+
+#[test]
+fn a_programs_shortcut_on_the_typed_sign_beats_a_bind_on_the_keys_place() {
+    let bind = |sym, action| Keybind {
+        mods: MOD_LOGO,
+        trigger: Trigger::Key(sym),
+        action,
+    };
+    let zoom = Action::Zoom(crate::magnifier::ZoomStep::In);
+    let binds = [bind(KEY_equal, zoom.clone())];
+    let g = [GlobalBind {
+        mods: MOD_LOGO,
+        keysym: KEY_KP_Add,
+        app: "t".into(),
+        id: "talk".into(),
+    }];
+    let k = KeyPress {
+        place: Some(KEY_equal),
+        ..press(KEY_KP_Add, MOD_LOGO)
+    };
+    let on = |binds: &[Keybind], g: &[GlobalBind]| route(&Modes::default(), &k, binds, g).route;
+    assert_eq!(on(&binds, &g), hit());
+    assert_eq!(on(&binds, &[]), KeyRoute::Binds(vec![zoom]));
+    let own = [bind(KEY_KP_Add, Action::Run)];
+    assert_eq!(on(&own, &g), KeyRoute::Binds(vec![Action::Run]));
 }
 
 #[test]

@@ -58,6 +58,27 @@ pub fn place_key_for(xkb_code: u32) -> Option<u32> {
     (xkb_code == 41 + 8).then_some(KEY_grave)
 }
 
+/// The keysym a Ctrl, Alt or Super chord on a key reads when the layout types another sign there,
+/// so binds on the digits, plus, minus and the period have a key on every layout: the number row
+/// goes by its place, a plus outside it and the keypad's stand for `equal`, a non-Latin letter for
+/// its `latin` one (`latin_for`), and a period typed with Shift alone (`shifted`, the key's keysym
+/// with Shift) for `period`.
+pub fn chord_key_for(
+    xkb_code: u32,
+    typed: &[u32],
+    latin: Option<u32>,
+    shifted: Option<u32>,
+) -> Option<u32> {
+    let types = |sym| typed.contains(&sym);
+    match xkb_code {
+        10..=18 => Some(KEY_1 + (xkb_code - 10)),
+        19 => Some(KEY_0),
+        _ if types(KEY_plus) || types(KEY_KP_Add) => Some(KEY_equal),
+        _ if types(KEY_KP_Subtract) => Some(KEY_minus),
+        _ => latin.or(shifted.filter(|&s| s == KEY_period)),
+    }
+}
+
 /// The Latin keysym a chord on xkb key `code` reads when the active layout gives it `syms`
 /// (`reprisekit::textedit::latin_fallback`).
 pub fn latin_for(

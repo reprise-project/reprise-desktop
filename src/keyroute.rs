@@ -35,9 +35,12 @@ pub struct KeyPress {
     pub mods: u32,
     pub pressed: bool,
     /// The keysym the key stands for whatever the active layout gives it, when not among `lower`:
-    /// a chord's Latin fallback (`keyboard::decode`) or `keys::place_key_for`. Binds match it
+    /// for a chord `keys::chord_key_for`, else `keys::place_key_for`. Binds match it
     /// only when no `lower` keysym is bound.
     pub place: Option<u32>,
+    /// The Latin keysym of a key that types a non-Latin letter (`keys::latin_for`), for a surface
+    /// that takes bare letters as commands.
+    pub latin: Option<u32>,
 }
 
 impl KeyPress {
@@ -212,7 +215,7 @@ pub enum KeyRoute {
     SnapPicker(u32),
     /// The display switcher takes the press (its first keysym).
     Projector(u32),
-    /// The security page takes the press (its first keysym lowercased).
+    /// The security page takes the press (its Latin letter, else its first keysym lowercased).
     Security(u32),
     /// The Glass Start menu takes the press.
     StartPanel,
@@ -224,7 +227,7 @@ pub enum KeyRoute {
     NotifyCenter(u32),
     /// The notification balloon's reply field takes the press.
     NotifyReply,
-    /// The region overlay takes the press (its first keysym).
+    /// The region overlay takes the press (its Latin letter, else its first keysym).
     Region(u32),
     /// The clock's month popup takes the press (its first keysym).
     Calendar(u32),
@@ -389,6 +392,16 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         }
         return plain(KeyRoute::Captured);
     }
+    // A program's shortcut on what the key types beats a bind on its place.
+    let typed = |b: &Keybind| !b.is_chord() && k.lower.iter().any(|&l| b.on_key(k.mods, l));
+    let global = |g: &GlobalBind| g.mods == k.mods && k.lower.contains(&g.keysym);
+    if k.place.is_some() && globals.iter().any(global) && !binds.iter().any(typed) {
+        let typed = KeyPress {
+            place: None,
+            ..k.clone()
+        };
+        return route(modes, &typed, binds, globals);
+    }
     // A press under a Preview saver is no one's, the one that ends it too; a release goes where its press went.
     if modes.saver_preview && k.pressed {
         return Routed {
@@ -398,8 +411,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         };
     }
     if modes.region_open && k.pressed {
-        return plain(match k.syms.first() {
-            Some(&s) => KeyRoute::Region(s),
+        return plain(match k.latin.or(k.syms.first().copied()) {
+            Some(s) => KeyRoute::Region(s),
             None => KeyRoute::Swallow,
         });
     }
@@ -497,7 +510,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         } else if modes.menus_open {
             menu_keys(modes, k)
         } else {
-            KeyRoute::Security(k.lower.first().copied().unwrap_or(0))
+            KeyRoute::Security(k.latin.or(k.lower.first().copied()).unwrap_or(0))
         });
     }
     if modes.menus_open && modes.start_renaming && k.pressed {

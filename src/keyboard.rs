@@ -127,12 +127,14 @@ pub fn key_press(syms: Vec<u32>, mods: u32, pressed: bool) -> KeyPress {
         mods: mods & !(keys::MOD_CAPS | keys::MOD_MOD2),
         pressed,
         place: None,
+        latin: None,
     }
 }
 
 /// Key `code` under `state` before the key updates it, `mods` held: its keysyms plus F13 to F24
-/// for those keys whatever the keymap gives them, and its place, which for a Ctrl, Alt or Super
-/// chord on a non-Latin letter is the Latin keysym another configured layout gives the key.
+/// for those keys whatever the keymap gives them, the Latin keysym another configured layout gives
+/// a non-Latin letter, and its place, which for a Ctrl, Alt or Super chord is
+/// `keys::chord_key_for`.
 pub fn decode(state: &xkb::State, code: Keycode, mods: u32, pressed: bool) -> KeyPress {
     let mut syms: Vec<u32> = state.key_get_syms(code).iter().map(|s| s.raw()).collect();
     if let Some(f) = keys::function_key_for(code.raw())
@@ -141,9 +143,18 @@ pub fn decode(state: &xkb::State, code: Keycode, mods: u32, pressed: bool) -> Ke
         syms.push(f);
     }
     let chord = mods & (keys::MOD_CTRL | keys::MOD_ALT | keys::MOD_LOGO) != 0;
-    let latin = chord.then(|| keys::latin_for(state, code, &syms)).flatten();
+    let latin = keys::latin_for(state, code, &syms);
+    let by_key = chord.then(|| {
+        let layout = state.key_get_layout(code);
+        let keymap = state.get_keymap();
+        let shifted = keymap.key_get_syms_by_level(code, layout, 1).first();
+        keys::chord_key_for(code.raw(), &syms, latin, shifted.map(|s| s.raw()))
+    });
     let mut k = key_press(syms, mods, pressed);
-    k.place = (latin.or_else(|| keys::place_key_for(code.raw()))).filter(|s| !k.lower.contains(s));
+    k.latin = latin;
+    k.place = (by_key.flatten())
+        .or_else(|| keys::place_key_for(code.raw()))
+        .filter(|s| !k.lower.contains(s));
     k
 }
 
@@ -1561,6 +1572,16 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_whose_key_types_a_period_with_shift_stays_that_letter() {
+        // The Urdu B key types beh and, with Shift, a period.
+        let state = on_layout("us,pk(urd-phonetic)", 1);
+        assert_eq!(
+            route_on(&state, 48, keys::MOD_LOGO, &Default::default()),
+            KeyRoute::Binds(vec![crate::config::Action::FocusTray])
+        );
+    }
+
+    #[test]
     fn a_bare_russian_letter_and_a_lone_russian_layout_have_no_latin_place() {
         let state = crate::editkeys::tests::russian();
         let l = Keycode::new(38 + 8);
@@ -1575,6 +1596,107 @@ mod tests {
             .expect("the ru keymap compiles");
         let alone = xkb::State::new(&ru);
         assert_eq!(decode(&alone, l, keys::MOD_LOGO, true).place, None);
+    }
+
+    /// A keymap state on `layout`, its group `group` locked.
+    fn on_layout(layout: &str, group: u32) -> xkb::State {
+        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let keymap = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", layout, "", None, 0)
+            .expect("the keymap compiles");
+        let mut state = xkb::State::new(&keymap);
+        state.update_mask(0, 0, 0, 0, 0, group);
+        state
+    }
+
+    #[test]
+    fn every_default_shortcut_has_a_key_on_each_layout() {
+        let binds = crate::config::Config::default().keybinds;
+        let mut without = Vec::new();
+        for (layout, group) in [
+            ("us", 0),
+            ("fr", 0),
+            ("be", 0),
+            ("cz", 0),
+            ("de", 0),
+            ("es", 0),
+            ("us,ru", 1),
+        ] {
+            let mut state = on_layout(layout, group);
+            for b in binds.iter().filter(|b| b.key().is_some() && !b.is_chord()) {
+                state.update_mask(b.mods, 0, 0, 0, 0, group);
+                let runs = |code: u32| {
+                    let k = decode(&state, Keycode::new(code), b.mods, true);
+                    let route = crate::keyroute::route(&Default::default(), &k, &binds, &[]).route;
+                    route == KeyRoute::Binds(vec![b.action.clone()])
+                };
+                if !(9..=255).any(runs) {
+                    without.push((layout, b.action.clone()));
+                }
+            }
+        }
+        // The French 6 key types minus, which is zoom out.
+        assert_eq!(without, [("fr", crate::config::Action::TaskItem(5))]);
+    }
+
+    #[test]
+    fn super_and_a_number_key_goes_by_the_key_on_every_layout() {
+        use crate::config::Action;
+        use crate::magnifier::ZoomStep;
+        let modes = crate::keyroute::Modes::default();
+        let run = |state: &xkb::State, evdev| route_on(state, evdev, keys::MOD_LOGO, &modes);
+        for layout in ["us", "fr", "be", "cz", "de"] {
+            let state = on_layout(layout, 0);
+            assert_eq!(
+                run(&state, 2),
+                KeyRoute::Binds(vec![Action::TaskItem(0)]),
+                "{layout}"
+            );
+            assert_eq!(
+                run(&state, 11),
+                KeyRoute::Binds(vec![Action::Zoom(ZoomStep::Reset)]),
+                "{layout}"
+            );
+        }
+        let zoom = |step| KeyRoute::Binds(vec![Action::Zoom(step)]);
+        // The plus key of the German layout, then the keypad's plus and minus.
+        assert_eq!(run(&on_layout("de", 0), 27), zoom(ZoomStep::In));
+        assert_eq!(run(&on_layout("us", 0), 78), zoom(ZoomStep::In));
+        assert_eq!(run(&on_layout("us", 0), 74), zoom(ZoomStep::Out));
+        assert_eq!(run(&on_layout("fr", 0), 7), zoom(ZoomStep::Out));
+        assert_eq!(
+            decode(&on_layout("fr", 0), Keycode::new(2 + 8), 0, true).place,
+            None,
+            "a bare key has no place"
+        );
+    }
+
+    #[test]
+    fn the_area_picker_and_the_security_page_read_latin_letters_on_the_russian_layout() {
+        let state = crate::editkeys::tests::russian();
+        let region = crate::keyroute::Modes {
+            region_open: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            route_on(&state, 47, 0, &region),
+            KeyRoute::Region(keys::KEY_v)
+        );
+        assert_eq!(
+            route_on(&state, 31, 0, &region),
+            KeyRoute::Region(keys::KEY_s)
+        );
+        assert_eq!(
+            route_on(&state, KEY_LEFT, 0, &region),
+            KeyRoute::Region(keys::KEY_Left)
+        );
+        let security = crate::keyroute::Modes {
+            security_open: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            route_on(&state, 38, 0, &security),
+            KeyRoute::Security(keys::KEY_l)
+        );
     }
 
     #[test]
