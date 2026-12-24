@@ -873,9 +873,15 @@ fn power_outputs(state: &mut State, outputs: Vec<Output>, on: bool) {
         .into_iter()
         .map(|i| outputs[i].clone())
         .collect();
-    state.idle.powered_off.retain(|o| !outputs.contains(o));
-    if !on {
-        state.idle.powered_off.extend(targets.iter().cloned());
+    if on {
+        state.idle.powered_off.retain(|o| !outputs.contains(o));
+    } else {
+        // `targets` holds only outputs that were on: one switched off earlier stays recorded.
+        for o in &targets {
+            if !state.idle.powered_off.contains(o) {
+                state.idle.powered_off.push(o.clone());
+            }
+        }
     }
     for o in &targets {
         set_output_powered(state, o, on);
@@ -1602,6 +1608,7 @@ mod tests {
 
         use crate::config::Config;
         use crate::harness::Harness;
+        use crate::inputproto::InputSource;
 
         fn locks_after_a_minute(blank_after: u32, screen_off_after: u32) -> Harness {
             let mut config = Config::default();
@@ -1720,6 +1727,31 @@ mod tests {
                 "the output is on"
             );
             assert!(!h.state.idle.steps.is_idle(), "no idle step stays fired");
+        }
+
+        #[test]
+        fn a_screen_off_asked_for_twice_still_ends_with_the_next_input() {
+            let mut h = locks_after_a_minute(0, 90);
+            let out = h.state.scene.outputs()[0].clone();
+            h.state.test_power.push((out.clone(), true));
+            crate::idle::screen_off(&mut h.state);
+            crate::idle::screen_off(&mut h.state);
+            assert_eq!(crate::backend::output_power(&h.state, &out), Some(false));
+            crate::idle::notify_activity(&mut h.state);
+            assert_eq!(crate::backend::output_power(&h.state, &out), Some(true));
+        }
+
+        #[test]
+        fn in_lock_mode_a_screen_off_asked_for_twice_still_ends_with_the_consoles_input() {
+            let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+            let out = h.state.scene.outputs()[0].clone();
+            assert_eq!(out.name(), "eDP-1");
+            h.state.test_power.push((out.clone(), true));
+            crate::idle::console_off(&mut h.state);
+            crate::idle::console_off(&mut h.state);
+            assert_eq!(crate::backend::output_power(&h.state, &out), Some(false));
+            h.from(InputSource::Physical, crate::idle::notify_activity);
+            assert_eq!(crate::backend::output_power(&h.state, &out), Some(true));
         }
     }
 }
