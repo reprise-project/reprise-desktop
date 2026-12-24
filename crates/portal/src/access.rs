@@ -10,7 +10,7 @@ use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
+use reprisekit::text::{TextRenderer, split_mnemonic};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -25,6 +25,8 @@ const MIN_BUTTON_Y: i32 = 97;
 const BUTTON_GAP_Y: i32 = 20;
 /// From a button's edge to its label, where the label makes it wider than `BUTTON_W`.
 const BUTTON_PAD: i32 = 8;
+/// The edges a label must clear in a `BUTTON_W` button.
+const BUTTON_FRAME: i32 = 3;
 /// The ids of [`Input::more`]'s buttons.
 const MORE: [&str; 2] = ["more0", "more1"];
 const MARGIN: i32 = 11;
@@ -168,7 +170,7 @@ pub fn icon_names(icon: Option<&str>) -> Vec<String> {
     names
 }
 
-/// The prompt's form and 100% client size for text set at `px` that grows by `u`: subtitle, the account ([`Person`]) or launcher ([`Launcher`]), body and choices stacked from line 12, Allow and Deny 20 px under the lowest row and never above the permit prompt's row at 97. Subtitle and body are capped at `SUBTITLE_LINES` and `BODY_LINES`. Deny is the default button and has the focus, so Enter never grants by accident, but in a prompt with [`Input::more`] Allow is; a consent form ([`Form::set_consent`]). `cm` is the look the prompt runs in, whose combo lists are kept inside it.
+/// The prompt's form and 100% client size for text set at `px` that grows by `u`: subtitle, the account ([`Person`]) or launcher ([`Launcher`]), body and choices stacked from line 12, Allow and Deny 20 px under the lowest row and never above the permit prompt's row at 97. Subtitle and body are capped at `SUBTITLE_LINES` and `BODY_LINES`. Deny is the default button and has the focus, so Enter never grants by accident, but in a prompt with [`Input::more`] Allow is; a consent form ([`Form::set_consent`]), so every button has an access key ([`dialog::key_row`]). `cm` is the look the prompt runs in, whose combo lists are kept inside it.
 pub fn build_form(
     input: &Input,
     text: &TextRenderer,
@@ -176,14 +178,25 @@ pub fn build_form(
     u: TextUnits,
     cm: &ControlMetrics,
 ) -> (Form, (i32, i32)) {
-    let grant = (input.grant_label.as_deref()).map_or_else(|| tr!("allow"), dialog::mnemonic);
-    let deny = (input.deny_label.as_deref()).map_or_else(|| tr!("deny"), dialog::mnemonic);
-    let more: Vec<_> = (MORE.into_iter())
-        .zip(input.more.iter().map(|l| dialog::mnemonic(l)))
-        .collect();
-    let wide = (!more.is_empty()).then(|| {
-        let row = (more.into_iter()).chain([("allow", grant.clone()), ("deny", deny.clone())]);
-        wide_buttons(row, text, px, u)
+    let mut labels = vec![
+        (input.grant_label.as_deref()).map_or_else(|| tr!("allow"), dialog::mnemonic),
+        (input.deny_label.as_deref()).map_or_else(|| tr!("deny"), dialog::mnemonic),
+    ];
+    labels.extend(
+        input
+            .more
+            .iter()
+            .take(MORE.len())
+            .map(|l| dialog::mnemonic(l)),
+    );
+    dialog::key_row(&mut labels);
+    let more = labels.split_off(2);
+    let default = if more.is_empty() { "deny" } else { "allow" };
+    let fits = |l: &String| label_w(l, text, px, u) <= BUTTON_W - 2 * BUTTON_FRAME;
+    let wide = (!more.is_empty() || !labels.iter().all(fits)).then(|| {
+        let row = MORE.into_iter().zip(more);
+        let row = row.chain(["allow", "deny"].into_iter().zip(labels.iter().cloned()));
+        wide_buttons(row, default, text, px, u)
     });
     let client_w = (wide.as_ref()).map_or(CLIENT_W, |(_, w)| CLIENT_W.max(w + 2 * MARGIN));
     let col = client_w - TEXT_X - MARGIN;
@@ -232,21 +245,19 @@ pub fn build_form(
         bottom = Some(end);
     }
     let button_y = bottom.map_or(MIN_BUTTON_Y, |b| (b + BUTTON_GAP_Y).max(MIN_BUTTON_Y));
-    let default = match wide {
+    match wide {
         Some((row, w)) => {
             let left = client_w - MARGIN - w;
             items.extend(row.into_iter().map(|b| Item {
                 rect: Rect::new(left + b.rect.x, button_y, b.rect.width, BUTTON_H),
                 ..b
             }));
-            "allow"
         }
         None => {
-            let (allow, deny) = (("allow", grant.as_str()), ("deny", deny.as_str()));
+            let (allow, deny) = (("allow", &*labels[0]), ("deny", &*labels[1]));
             items.extend(dialog::buttons(CLIENT_W - MARGIN, button_y, allow, deny));
-            "deny"
         }
-    };
+    }
     let size = (client_w, button_y + BUTTON_H + MARGIN);
     let mut form = Form::new(items);
     choices::fit_lists(&mut form, size.1, cm, u);
@@ -255,9 +266,16 @@ pub fn build_form(
     (form, size)
 }
 
-/// A row of buttons from x 0, each as wide as its label needs, "allow" the default, and its width.
+/// The width a button's `label` draws at, in 100% units.
+fn label_w(label: &str, text: &TextRenderer, px: u32, u: TextUnits) -> i32 {
+    u.design(text.measure(&split_mnemonic(label).0, false, px))
+}
+
+/// A row of buttons from x 0, each as wide as its label needs, `default` the default, and its
+/// width.
 fn wide_buttons(
     row: impl Iterator<Item = (&'static str, String)>,
+    default: &str,
     text: &TextRenderer,
     px: u32,
     u: TextUnits,
@@ -266,13 +284,12 @@ fn wide_buttons(
     let row: Vec<Item> = row
         .map(|(id, label)| {
             let x = if end == 0 { 0 } else { end + BUTTON_GAP };
-            let ink = text.measure(&label.replace('&', ""), false, px);
-            let w = BUTTON_W.max(u.design(ink) + 2 * BUTTON_PAD);
+            let w = BUTTON_W.max(label_w(&label, text, px, u) + 2 * BUTTON_PAD);
             end = x + w;
             let button = Control::Button {
                 label,
                 enabled: true,
-                default: id == "allow",
+                default: id == default,
             };
             Item::new(id, Rect::new(x, 0, w, BUTTON_H), button)
         })
@@ -728,6 +745,58 @@ mod tests {
         assert_eq!(deny, (false, true), "Alt+D");
         let allow = answer_to(key(u32::from(b'a'), "a", true));
         assert_eq!(allow, (true, false), "Alt+A");
+    }
+
+    /// The labels the frontend sends for location, background, and screenshots and wallpaper.
+    const LABELS: [(&str, &str); 3] = [
+        ("Grant Access", "Deny Access"),
+        ("Allow", "Don't allow"),
+        ("Allow", "Deny"),
+    ];
+
+    fn labelled((grant, deny): (&str, &str)) -> Input {
+        Input {
+            grant_label: Some(grant.into()),
+            deny_label: Some(deny.into()),
+            ..base()
+        }
+    }
+
+    #[test]
+    fn labels_without_an_access_key_are_answered_with_alt_and_a_letter_alone() {
+        use reprisekit::controls::form::{Event, Key};
+        for (labels, grant) in LABELS.into_iter().zip(['g', 'a', 'a']) {
+            let input = labelled(labels);
+            assert_eq!(
+                form(&input).0.key(Key::Access(grant)),
+                Event::Pressed("allow")
+            );
+            assert_eq!(form(&input).0.key(Key::Access('d')), Event::Pressed("deny"));
+            for on in ["allow", "deny"] {
+                for key in [Key::Char(grant), Key::Enter, Key::Space] {
+                    let (mut f, _) = form(&input);
+                    f.focus_id(on);
+                    let ev = f.key(key.clone());
+                    assert_ne!(ev, Event::Pressed("allow"), "{key:?} on {on} of {labels:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_label_too_wide_for_its_button_widens_it_and_deny_stays_the_default() {
+        let input = labelled(("Предоставить доступ", "Отказать в доступе"));
+        let over = crate::dialog::overflows(|theme, text| {
+            let (px, u) = (theme.fonts.size_px, theme.text);
+            build_form(&input, text, px, u, &theme.controls()).0
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+        let (f, (w, _)) = form(&input);
+        let (allow, deny) = (f.item("allow").unwrap(), f.item("deny").unwrap());
+        assert!(allow.rect.width > BUTTON_W && deny.rect.right() == w - MARGIN);
+        assert_eq!(f.focus(), f.index_of("deny"));
+        let default = |it: &Item| matches!(it.control, Control::Button { default: true, .. });
+        assert!(default(deny) && !default(allow));
     }
 
     #[test]

@@ -20,7 +20,7 @@ use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::Align;
+use reprisekit::text::{Align, access_key, escape_mnemonic, split_mnemonic};
 use reprisekit::theme::Theme;
 use std::io::{BufRead, Write};
 use std::os::unix::process::CommandExt;
@@ -157,6 +157,51 @@ pub fn mnemonic(label: &str) -> String {
         }
     }
     out
+}
+
+/// A consent prompt is granted from the keyboard only with an access key, so each label of a row
+/// ends up with one no other has: its own, a letter of it, or a Latin one after it, "許可(&A)".
+pub fn key_row(labels: &mut [String]) {
+    let mut taken = Vec::new();
+    let mut bare = Vec::new();
+    for label in labels {
+        match access_key(label).filter(|&k| typed(k) && !taken.contains(&k)) {
+            Some(k) => taken.push(k),
+            None => bare.push(label),
+        }
+    }
+    for label in bare {
+        let free =
+            |c: char| typed(c) && c.to_lowercase().next().is_some_and(|l| !taken.contains(&l));
+        let (plain, _) = split_mnemonic(label);
+        *label = match plain.find(free) {
+            Some(at) => {
+                let (before, from) = plain.split_at(at);
+                format!("{}&{}", escape_mnemonic(before), escape_mnemonic(from))
+            }
+            None => match ('A'..='Z').find(|&c| free(c)) {
+                Some(c) => format!("{}(&{c})", escape_mnemonic(&plain)),
+                None => escape_mnemonic(&plain),
+            },
+        };
+        taken.extend(access_key(label));
+    }
+}
+
+/// Whether a key press types `c`: a letter or digit outside the scripts written through an input
+/// method (Han, kana, Hangul and their full-width forms).
+fn typed(c: char) -> bool {
+    let composed = matches!(
+        c,
+        '\u{1100}'..='\u{11ff}'
+            | '\u{2e80}'..='\u{9fff}'
+            | '\u{a960}'..='\u{a97f}'
+            | '\u{ac00}'..='\u{d7ff}'
+            | '\u{f900}'..='\u{faff}'
+            | '\u{ff00}'..='\u{ffef}'
+            | '\u{20000}'..='\u{3ffff}'
+    );
+    c.is_alphanumeric() && !composed
 }
 
 /// The xdg-foreign handle after `wayland:` in `parent_window`; anything else
@@ -763,6 +808,30 @@ mod tests {
         assert_eq!(mnemonic("x__y"), "x_y");
         assert_eq!(mnemonic("Allow"), "Allow");
         assert_eq!(mnemonic("_Allow\nonce\tnow"), "&Allow once now");
+    }
+
+    #[test]
+    fn each_button_of_a_row_gets_an_access_key_of_its_own() {
+        for (labels, keyed) in [
+            (
+                ["Grant Access", "Deny Access"],
+                ["&Grant Access", "&Deny Access"],
+            ),
+            (["Allow", "Don't allow"], ["&Allow", "&Don't allow"]),
+            (["Allow", "&Abort"], ["A&llow", "&Abort"]),
+            (["&Allow", "&Abort"], ["&Allow", "A&bort"]),
+            (["Allow", "R&&A"], ["&Allow", "&R&&A"]),
+            (["R&&D", "&Run"], ["R&&&D", "&Run"]),
+            (["No", "On"], ["&No", "&On"]),
+            (["No", "N"], ["&No", "N(&A)"]),
+            (["Разрешить", "Запретить"], ["&Разрешить", "&Запретить"]),
+            (["許可", "許可しない"], ["許可(&A)", "許可しない(&B)"]),
+            (["아", "&Deny"], ["아(&A)", "&Deny"]),
+        ] {
+            let mut row = labels.map(String::from);
+            key_row(&mut row);
+            assert_eq!(row, keyed);
+        }
     }
 
     #[test]
