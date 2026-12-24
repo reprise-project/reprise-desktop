@@ -11,8 +11,10 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::draw_disabled_label;
 use crate::classic::widgets::{BarHit, ScrollParts, scrollbar_parts};
 use crate::controls::iconview::wrap_label;
+use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::look::Paint;
 use crate::metrics::{ControlMetrics, PlacesMetrics};
+use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
 use crate::style::State;
 use crate::text::{Align, TextRenderer};
@@ -184,15 +186,16 @@ impl PlacesBar {
     /// A press on part `hit` of the scrollbar: an arrow steps a tile, the track a view.
     pub fn bar_press(&mut self, hit: BarHit, r: Rect, cm: &ControlMetrics) -> bool {
         let (pm, _, _) = fitted(self, r, cm);
-        let page = in_view(&pm, r) as isize;
-        let by = match hit {
-            BarHit::Back => -1,
-            BarHit::Forward => 1,
-            BarHit::PageBack => -page,
-            BarHit::PageForward => page,
-            BarHit::Thumb(_) | BarHit::Track => 0,
-        };
-        self.scroll(by, r, cm)
+        let page = in_view(&pm, r) as i64;
+        self.scroll(Press::of(hit).by(1, page) as isize, r, cm)
+    }
+
+    /// The scrollbar's held `thumb` follows the pointer to `y`; true when the view moved.
+    pub fn drag_bar(&mut self, thumb: &ThumbDrag, y: i32, r: Rect, cm: &ControlMetrics) -> bool {
+        let shown = in_view(&fitted(self, r, cm).0, r);
+        let top = bar_parts(self, r, cm)
+            .and_then(|parts| thumb.pos(Axis::Vertical, &parts, (0, y), shown, self.places.len()));
+        top.is_some_and(|top| self.scroll_to(top as isize, r, cm))
     }
 }
 
