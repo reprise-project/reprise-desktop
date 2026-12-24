@@ -1,6 +1,6 @@
 //! What plays, as AAC, Opus or FLAC: 16-bit stereo samples from the default sink's monitor
-//! gathered into the encoder's frames, stamped by their count from where the sound starts in the
-//! movie and kept to the clock each chunk came by.
+//! gathered into the encoder's frames, stamped by their count from the movie's start, silent until
+//! the first chunk, and kept to the clock each chunk came by.
 //!
 //! With the microphone, each capture lays its chunks on a [`Lane`] of its own. What plays sets
 //! the frames and their times; the microphone's samples for the same times are added in as each
@@ -314,6 +314,11 @@ impl Sound {
         let at = at_ms.max(0) * i64::from(RATE) / 1000;
         match (source, self.mic.as_mut()) {
             (Source::Played, _) => {
+                // A file cut off has nowhere to say that its sound starts later than its pictures.
+                if self.played.pts.is_none() {
+                    self.played.pts = Some(0);
+                    self.played.owed = at;
+                }
                 self.played.add(pcm, at);
                 self.played.lay(FILL_STEP);
             }
@@ -570,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn every_audio_codec_is_stamped_from_where_the_sound_starts() {
+    fn every_audio_codec_is_stamped_from_the_movies_start_and_owes_the_silence_before_it() {
         for codec in AudioCodec::ALL {
             let mut sound = Sound::open(codec, 160, true, 5).unwrap();
             let n = sound.frame_size;
@@ -582,11 +587,12 @@ mod tests {
             let first = out.iter().filter_map(|p| p.pts()).min().unwrap();
             // AAC's priming and Opus's pre-skip move the first packet up to a frame earlier.
             assert!(
-                (24_000 - n as i64..=24_000).contains(&first),
-                "{}: 500 ms in, got {first}",
+                (-(n as i64)..=0).contains(&first),
+                "{}: got {first}",
                 codec.label()
             );
-            assert!(out.len() >= 3, "{}", codec.label());
+            let coded: i64 = out.iter().map(|p| p.duration()).sum();
+            assert!(coded >= 24_000 + 3 * n as i64, "{}: {coded}", codec.label());
         }
     }
 

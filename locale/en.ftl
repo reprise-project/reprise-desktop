@@ -636,10 +636,11 @@ screenshot-cannot-make = Cannot make { $path }: { $error }
 ## Screen recording
 recording-saved = Screen recording saved
 recording-not-finished = Screen recording not finished
-recording-may-not-play = It was stopped while it closed the file and may not play.
+recording-cut-short = It was stopped while it closed the file and may be incomplete.
 recording-failed = Screen recording failed
 recording-stopped-early = Screen recording stopped early
-# { $reason } is a whole sentence: the recorder's last stderr line or recording-screen-changed.
+# { $reason } is a whole sentence: the recorder's last stderr line, or a recording- message like
+# recording-screen-changed.
 recording-stopped-early-body =
     { $reason }
     Saved as { $name }.
@@ -659,7 +660,7 @@ recording-cannot-make = Cannot make { $path }: { $error }
 recording-cannot-write = Cannot write in { $path }: { $error }
 recording-tip-finishing =
     Finishing the recording...
-    Click to stop it now; the file may not play.
+    Click to stop it now. The recording may then be incomplete.
 # { $time } is minutes:seconds or hours:minutes:seconds.
 recording-tip-running =
     Recording the screen, { $time }

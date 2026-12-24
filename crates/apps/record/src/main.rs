@@ -5,12 +5,16 @@
 //! reason; exiting [`MICROPHONE_STOPPED`], the saved notice's line. Its settings are `[recording]`.
 //!
 //! Exits: 0 once the file is closed; [`ENDED_EARLY`] when the recording stopped by itself after
-//! its file was started (the screen changed size or format, the encoder or a write failed, or
-//! frames the encoder cannot read lasted `UNREADABLE_FOR`), the file closed and playable;
-//! [`SOUND_STOPPED`] when a `--sound` recording ran to its end and closed its file but the capture
-//! of what plays stopped before; [`MICROPHONE_STOPPED`] likewise when the microphone's did, or
-//! never opened; [`STOPPED_UNSTARTED`] when a stop came before its file was started, the file left
-//! empty; 1 on any other failure, a file started but not closed included.
+//! its file was started (the screen changed size or format, the encoder or a write failed, the
+//! file could not be closed, or frames the encoder cannot read lasted `UNREADABLE_FOR`), the file
+//! playable up to there; [`SOUND_STOPPED`] when a `--sound` recording ran to its end and closed
+//! its file but the capture of what plays stopped before; [`MICROPHONE_STOPPED`] likewise when the
+//! microphone's did, or never opened; [`STOPPED_UNSTARTED`] when a stop came before its file was
+//! started, the file left empty; 1 on any other failure, before the file was started.
+//!
+//! The file is written as fragments of [`FRAGMENT`] and becomes a plain MP4, its index at the
+//! end, as it closes: one never closed, its recorder killed or its disk full, plays up to its last
+//! whole fragment.
 //!
 //! `--probe` prints what codes here and exits 0, or 1 when FFmpeg fails to start: a `video CODEC
 //! ENCODER` line for each encoder choice that codes a test frame in that codec (`video h265
@@ -40,6 +44,7 @@ use reprisevideo::monitor::{Ended, Tap};
 use reprisevideo::stream::{self, Frame, FrameBuffer};
 use sound::{Sound, Source};
 use std::os::fd::RawFd;
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -153,8 +158,8 @@ enum End {
     StreamEnded,
 }
 
-/// The exit status of a recording that stopped by itself after its file was started; the file is
-/// closed and plays up to there.
+/// The exit status of a recording that stopped by itself after its file was started; the file
+/// plays up to there.
 const ENDED_EARLY: u8 = 3;
 /// The exit status of a recording saved whole whose sound stopped before its end.
 const SOUND_STOPPED: u8 = 4;
@@ -267,7 +272,7 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
 
 /// What a recording comes to: `ended` is how coding ended, `lost` why the sound and why the
 /// microphone stopped when they did, `closed` how the file closed; a file started but not closed
-/// does not play.
+/// plays up to its last whole fragment.
 fn outcome(
     started: bool,
     writing: bool,
@@ -279,8 +284,8 @@ fn outcome(
     match (started, writing, ended, closed) {
         (_, false, Ok(End::Stopped), _) => Ok(Outcome::Stopped),
         (false, ..) | (true, false, Ok(_), _) => Err(none()),
-        (true, false, Err(e), _) | (true, true, _, Err(e)) => Err(e),
-        (true, true, Err(e), Ok(())) => Ok(Outcome::EndedEarly(e)),
+        (true, false, Err(e), _) => Err(e),
+        (true, true, _, Err(e)) | (true, true, Err(e), Ok(())) => Ok(Outcome::EndedEarly(e)),
         (true, true, Ok(End::StreamEnded), Ok(())) => Ok(Outcome::EndedEarly(tr!("screen-gone"))),
         (true, true, Ok(End::Stopped), Ok(())) => Ok(match lost {
             (Some(why), _) => Outcome::SoundStopped(why),
@@ -292,7 +297,7 @@ fn outcome(
 
 /// The path FFmpeg opens to write the movie into `fd`, an inherited regular file. Through
 /// /proc the open reaches the descriptor's own file, so a name swapped in the folder meanwhile
-/// is never followed; the faststart pass reopens it the same way to read it back.
+/// is never followed.
 fn movie_url(fd: RawFd) -> Result<PathBuf, String> {
     // SAFETY: all-zero is a valid stat, and fstat only fills it; a closed `fd` fails.
     let (done, st) = unsafe {
@@ -541,8 +546,10 @@ struct File<'a> {
     output: Option<ffmpeg::format::context::Output>,
     /// When the first frame came: the movie's time 0.
     start: Option<Instant>,
-    /// Files this size and up keep their index at the end, see [`FASTSTART_BELOW`].
-    faststart_below: u64,
+    /// Whether the picture stream and the sound stream have had a packet.
+    begun: [bool; 2],
+    /// The file as the muxer began it, see [`unclose`].
+    header: Vec<u8>,
     /// When the frames the encoder cannot read began, once the file is started.
     unreadable: Option<Instant>,
 }
@@ -554,9 +561,9 @@ const VIDEO: usize = 0;
 const AUDIO: usize = 1;
 /// The MP4 sample entry of H.265 with its parameter sets in the header.
 const HVC1: u32 = u32::from_le_bytes(*b"hvc1");
-/// The size under which the file's index moves to its front as it closes, so it starts playing
-/// before it is all read. The move rewrites the whole file in place.
-const FASTSTART_BELOW: u64 = 256 << 20;
+/// How much of the movie each fragment holds. A recorder that is killed loses the one it gathers
+/// and the pictures its encoder holds.
+const FRAGMENT: Duration = Duration::from_secs(2);
 /// How long frames the encoder cannot read are dropped before the recording ends.
 const UNREADABLE_FOR: Duration = Duration::from_secs(2);
 
@@ -590,7 +597,8 @@ impl<'a> File<'a> {
             movie: None,
             output: None,
             start: None,
-            faststart_below: FASTSTART_BELOW,
+            begun: [false; 2],
+            header: Vec::new(),
             unreadable: None,
         }
     }
@@ -903,9 +911,16 @@ impl<'a> File<'a> {
             audio.set_time_base((1, sound::RATE as i32));
         }
         let mut options = ffmpeg::Dictionary::new();
-        // Set from the header on, so the muxer marks where the index goes; `finish` may unset it.
-        options.set("movflags", "+faststart");
+        // The empty index goes in with the header: the muxer else holds every fragment back until
+        // each stream has a packet, and the sound may never come.
+        options.set("movflags", "+hybrid_fragmented+empty_moov");
+        options.set("frag_duration", FRAGMENT.as_micros().to_string());
+        // A whole fragment else waits in memory until 256 KiB are due.
+        options.set("flush_packets", "1");
+        // Fragments turn it off, and the sound encoder's delay is then not cut from the finished file.
+        options.set("use_editlist", "1");
         output.write_header_with(options).map_err(failed)?;
+        self.header = std::fs::read(self.path).map_err(|e| failed(errno(e)))?;
         self.output = Some(output);
         Ok(())
     }
@@ -929,6 +944,17 @@ impl<'a> File<'a> {
             // `Packet::write_interleaved` refuses as invalid data.
             // SAFETY: an open muxer and a packet of one of its streams, whose data it takes.
             let written = unsafe {
+                // Sound closes a fragment while the encoder holds a picture, which the muxer else
+                // dates from the end of the last one. Not before the first sound is written: AAC's
+                // starts under 0, which the flag makes wrap.
+                if stream == VIDEO && self.begun == [true; 2] {
+                    ffmpeg::ffi::av_opt_set(
+                        (*output.as_mut_ptr()).priv_data,
+                        c"movflags".as_ptr(),
+                        c"+frag_discont".as_ptr(),
+                        0,
+                    );
+                }
                 ffmpeg::ffi::av_interleaved_write_frame(
                     output.as_mut_ptr(),
                     ffmpeg::packet::Mut::as_mut_ptr(&mut p),
@@ -938,13 +964,14 @@ impl<'a> File<'a> {
                 let e = ffmpeg::Error::from(written);
                 return Err(tr!("write-failed", error = e.to_string()));
             }
+            self.begun[stream] = true;
         }
         Ok(())
     }
 
     /// Stop the captures, code what is due and a frame still held at its slot, hold the last
     /// picture to the pacer's end, drain the encoders and close the file. The file is closed even
-    /// when draining fails, so what was written plays; the error is closing's.
+    /// when draining fails; the error is closing's.
     fn finish(&mut self) -> Result<(), String> {
         self.listen = None;
         self.captures.clear();
@@ -970,12 +997,8 @@ impl<'a> File<'a> {
         }
         drained = drained.and(self.write(audio, AUDIO));
         if let Some(output) = self.output.as_mut() {
-            let failed = |e: ffmpeg::Error| tr!("finish-failed", error = e.to_string());
-            let written = std::fs::metadata(self.path).map_or(u64::MAX, |m| m.len());
-            if written >= self.faststart_below {
-                index_at_end(output).map_err(failed)?;
-            }
-            output.write_trailer().map_err(failed)?;
+            close(output, self.path, &self.header)
+                .map_err(|e| tr!("finish-failed", error = e.to_string()))?;
         }
         if let Err(e) = drained {
             log::warn!("finishing the recording: {e}");
@@ -984,20 +1007,48 @@ impl<'a> File<'a> {
     }
 }
 
-/// Leave `output`'s index after its pictures, where the muxer writes it without moving them.
-fn index_at_end(output: &mut ffmpeg::format::context::Output) -> Result<(), ffmpeg::Error> {
-    // SAFETY: the open MP4 muxer's own options, of which `movflags` is one.
-    let set = unsafe {
-        ffmpeg::ffi::av_opt_set(
-            (*output.as_mut_ptr()).priv_data,
-            c"movflags".as_ptr(),
-            c"-faststart".as_ptr(),
-            0,
-        )
+/// Write what the muxer still holds and then the index, each synced. A file whose index fails is
+/// put back to its fragments.
+fn close(
+    output: &mut ffmpeg::format::context::Output,
+    path: &Path,
+    header: &[u8],
+) -> Result<(), ffmpeg::Error> {
+    // SAFETY: an open muxer; without a packet the first call writes its queue and the second its
+    // fragment.
+    let flushed = unsafe {
+        let muxer = output.as_mut_ptr();
+        match ffmpeg::ffi::av_interleaved_write_frame(muxer, std::ptr::null_mut()) {
+            0.. => ffmpeg::ffi::av_write_frame(muxer, std::ptr::null_mut()),
+            e => e,
+        }
     };
-    match set {
-        0.. => Ok(()),
-        e => Err(ffmpeg::Error::from(e)),
+    if flushed < 0 {
+        return Err(ffmpeg::Error::from(flushed));
+    }
+    let file = (std::fs::File::options().write(true).open(path)).map_err(errno)?;
+    file.sync_data().map_err(errno)?;
+    let end = file.metadata().map_err(errno)?.len();
+    let closed = (output.write_trailer()).and_then(|()| file.sync_data().map_err(errno));
+    if closed.is_err()
+        && let Err(e) = unclose(&file, header, end)
+    {
+        log::warn!("putting the recording back to its fragments: {e}");
+    }
+    closed
+}
+
+/// Put `file` back to its fragments, which run up to `end` after `header`: FFmpeg before 8.1 hides
+/// them in the header before it writes the index, so a file whose index failed does not play.
+fn unclose(file: &std::fs::File, header: &[u8], end: u64) -> std::io::Result<()> {
+    file.set_len(end)?;
+    file.write_all_at(header, 0)?;
+    file.sync_data()
+}
+
+fn errno(e: std::io::Error) -> ffmpeg::Error {
+    ffmpeg::Error::Other {
+        errno: e.raw_os_error().unwrap_or(libc::EIO),
     }
 }
 
@@ -1449,8 +1500,8 @@ mod tests {
         let boxes = boxes(&kept);
         assert_eq!(boxes[0], "ftyp");
         assert!(
-            before(&boxes, "moov", "mdat"),
-            "a small file's index first: {boxes:?}"
+            before(&boxes, "mdat", "moov"),
+            "a plain file, its index last: {boxes:?}"
         );
     }
 
@@ -1500,7 +1551,7 @@ mod tests {
         );
         assert_eq!(
             outcome(true, true, stop(), (Some(gone.into()), None), e(full)),
-            fails(full)
+            Ok(Outcome::EndedEarly(full.into()))
         );
         assert_eq!(
             outcome(true, true, e(changed), (None, None), Ok(())),
@@ -1508,12 +1559,12 @@ mod tests {
         );
         assert_eq!(
             outcome(true, true, stop(), (None, None), e(full)),
-            fails(full),
-            "no index"
+            Ok(Outcome::EndedEarly(full.into())),
+            "no index, but its fragments play"
         );
         assert_eq!(
             outcome(true, true, e(changed), (None, None), e(full)),
-            fails(full)
+            Ok(Outcome::EndedEarly(full.into()))
         );
         let refused = "No AV1 encoder could code the screen.";
         assert_eq!(
@@ -1683,7 +1734,7 @@ mod tests {
             .filter(|(s, _)| s.index() == AUDIO)
             .map(|(_, p)| p.duration())
             .sum();
-        assert_eq!(sound, 2 * 960, "both chunks");
+        assert_eq!(sound, 4_800 + 2 * 960, "the silence before both chunks");
     }
 
     #[test]
@@ -1788,7 +1839,7 @@ mod tests {
         for source in [Source::Played, Source::Microphone] {
             let (tx, path) = (tx.clone(), path.clone());
             let capture = capture_until_stopped(move || {
-                let _ = tx.send((source, boxes(&path).iter().any(|b| b == "moov")));
+                let _ = tx.send((source, boxes(&path).iter().any(|b| b == "mdat")));
             });
             file.captures.push((source, capture));
         }
@@ -1797,9 +1848,9 @@ mod tests {
         assert_eq!(
             got,
             [(Source::Played, false), (Source::Microphone, false)],
-            "both stopped before the index was written"
+            "both stopped before the picture was written"
         );
-        assert!(boxes(&path).iter().any(|b| b == "moov"));
+        assert!(boxes(&path).iter().any(|b| b == "mdat"));
     }
 
     #[test]
@@ -1888,25 +1939,274 @@ mod tests {
         assert_eq!(file.microphone_stopped, Some(tr!("microphone-stopped")));
     }
 
+    /// The times in ms of the pictures and of the sound besides silence that decode from the file,
+    /// each list in order.
+    fn played(path: &Path) -> (Vec<i64>, Vec<i64>) {
+        let mut input = ffmpeg::format::input(path).unwrap();
+        let mut decoders: Vec<_> = (input.streams())
+            .map(|s| {
+                let codec = ffmpeg::decoder::find(s.parameters().id()).unwrap();
+                let mut ctx = ffmpeg::codec::Context::new_with_codec(codec);
+                ctx.set_parameters(s.parameters()).unwrap();
+                (ctx.decoder().open().unwrap(), s.time_base(), Vec::new())
+            })
+            .collect();
+        // SAFETY: an empty frame that `receive_frame` fills.
+        let mut frame = unsafe { ffmpeg::Frame::empty() };
+        let mut take = |(decoder, tb, ms): &mut (ffmpeg::decoder::Opened, ffmpeg::Rational, _)| {
+            let ms: &mut Vec<i64> = ms;
+            while decoder.receive_frame(&mut frame).is_ok() {
+                // SAFETY: a decoded frame's first plane is `linesize` bytes at least.
+                let silent = unsafe {
+                    let f = &*frame.as_ptr();
+                    let line = std::slice::from_raw_parts(f.data[0], f.linesize[0] as usize);
+                    f.nb_samples > 0 && line.iter().all(|&b| b == 0)
+                };
+                if silent {
+                    continue;
+                }
+                ms.push(frame.pts().unwrap() * 1000 * i64::from(tb.0) / i64::from(tb.1));
+            }
+        };
+        for (stream, packet) in input.packets().map_while(Result::ok) {
+            let d = &mut decoders[stream.index()];
+            // The last one is cut off where the file could not grow.
+            if d.0.send_packet(&packet).is_err() {
+                break;
+            }
+            take(d);
+        }
+        for d in &mut decoders {
+            d.0.send_eof().unwrap();
+            take(d);
+        }
+        let mut lists = decoders.into_iter().map(|d| d.2);
+        (lists.next().unwrap(), lists.next().unwrap_or_default())
+    }
+
+    /// What [`step`] records, in ms.
+    const STEP: usize = 50;
+
+    /// Record the [`STEP`] from `ms` on: a picture, and with `heard` its sound.
+    fn step(file: &mut File, t0: Instant, ms: u64, heard: bool) -> Result<(), String> {
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut seed = ms as u32 + 1;
+        let noise = std::iter::repeat_with(|| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        });
+        let picture = noise.take(64 * 64 * 4).collect();
+        file.frame(Frame::detached(picture, (64, 64), Vec::new()), at(ms))?;
+        match heard {
+            true => hear(file, t0, ms),
+            false => Ok(()),
+        }
+    }
+
+    /// Record the sound of the [`STEP`] from `ms` on.
+    fn hear(file: &mut File, t0: Instant, ms: u64) -> Result<(), String> {
+        let pcm: Vec<u8> = (0..sound::RATE as usize * STEP / 1000)
+            .flat_map(|n| [n as u8; 4])
+            .collect();
+        let end = t0 + Duration::from_millis(ms + STEP as u64);
+        file.sound(Source::Played, &pcm, end)
+    }
+
+    fn with_sound(codec: Codec, audio_codec: AudioCodec) -> Making {
+        let settings = Recording {
+            codec,
+            audio_codec,
+            ..Recording::default()
+        };
+        let sound = Sound::open(audio_codec, 160, true, 5).unwrap();
+        making(&settings, Some(60), Some(sound))
+    }
+
     #[test]
-    fn a_large_file_keeps_its_index_at_the_end_and_plays() {
+    fn a_recorder_killed_while_it_records_leaves_a_file_that_plays_up_to_its_last_seconds() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let node = PathBuf::from(probe::RENDER_NODE);
+        for (codec, audio) in [
+            (Codec::H264, AudioCodec::Aac),
+            (Codec::H265, AudioCodec::Opus),
+            (Codec::Av1, AudioCodec::Flac),
+        ] {
+            let what = format!("{} with {}", codec.label(), audio.label());
+            let path = dir.path().join("a.mp4");
+            let making = with_sound(codec, audio);
+            let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+            let t0 = Instant::now();
+            for ms in (0..12_000).step_by(STEP) {
+                step(&mut file, t0, ms, true).unwrap();
+            }
+            let cut = dir.path().join("cut.mp4");
+            std::fs::copy(&path, &cut).unwrap();
+            let (pictures, sound) = played(&cut);
+            let whole: Vec<i64> = (0..pictures.len() as i64)
+                .map(|i| i * STEP as i64)
+                .collect();
+            assert_eq!(pictures, whole, "{what}: no picture is missing between");
+            assert!(pictures.last() >= Some(&6_500), "{what}: {pictures:?}");
+            assert!(sound.last() >= Some(&6_500), "{what}: {sound:?}");
+
+            file.finish().unwrap();
+            let boxes = boxes(&path);
+            assert_eq!(boxes[0], "ftyp", "{what}");
+            assert_eq!(boxes[boxes.len() - 2..], ["mdat", "moov"], "{what}");
+            assert!(!boxes.iter().any(|b| b == "moof"), "{what}: {boxes:?}");
+            let (pictures, sound) = played(&path);
+            let whole: Vec<i64> = (0..240).map(|i| i * STEP as i64).collect();
+            assert_eq!(pictures[..240], whole, "{what}");
+            assert!(sound.last() >= Some(&11_900), "{what}: {sound:?}");
+        }
+    }
+
+    #[test]
+    fn pictures_reach_the_file_while_the_sound_asked_for_never_comes() {
         ffmpeg::init().unwrap();
         ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
-        let mut file = File::new(&path, &node, software(), None, (64, 64), h264());
-        file.faststart_below = 0;
+        let making = with_sound(Codec::H264, AudioCodec::Aac);
+        let mut file = File::new(&path, &node, software(), None, (64, 64), making);
         let t0 = Instant::now();
-        for (i, v) in [0x20u8, 0x80, 0xe0].into_iter().enumerate() {
-            file.frame(grey(v), t0 + Duration::from_millis(400 * i as u64))
+        for ms in (0..30_000).step_by(STEP) {
+            step(&mut file, t0, ms, false).unwrap();
+        }
+        let cut = dir.path().join("cut.mp4");
+        std::fs::copy(&path, &cut).unwrap();
+        let (pictures, _) = played(&cut);
+        assert!(pictures.last() >= Some(&17_000), "{pictures:?}");
+    }
+
+    #[test]
+    fn a_picture_the_encoder_held_past_a_fragment_of_sound_keeps_its_time() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        let node = PathBuf::from(probe::RENDER_NODE);
+        let making = with_sound(Codec::H264, AudioCodec::Aac);
+        let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+        let t0 = Instant::now();
+        let given: Vec<i64> = (0..40).map(|i| i * 3_000).collect();
+        for &ms in &given {
+            step(&mut file, t0, ms as u64, false).unwrap();
+            for at in (ms as u64..).step_by(STEP).take(3_000 / STEP) {
+                hear(&mut file, t0, at).unwrap();
+            }
+        }
+        let cut = dir.path().join("cut.mp4");
+        std::fs::copy(&path, &cut).unwrap();
+        let (pictures, _) = played(&cut);
+        assert!(pictures.len() > 10, "{pictures:?}");
+        assert_eq!(pictures, given[..pictures.len()], "cut off");
+        file.finish().unwrap();
+        assert_eq!(played(&path).0[..given.len()], given, "finished");
+    }
+
+    #[test]
+    fn sound_that_starts_late_plays_late_in_a_file_cut_off_and_in_a_finished_one() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        let node = PathBuf::from(probe::RENDER_NODE);
+        for codec in AudioCodec::ALL {
+            let making = with_sound(Codec::H264, codec);
+            let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+            let t0 = Instant::now();
+            for ms in (0..12_000).step_by(STEP) {
+                step(&mut file, t0, ms, ms >= 4_000).unwrap();
+            }
+            let cut = dir.path().join("cut.mp4");
+            std::fs::copy(&path, &cut).unwrap();
+            file.finish().unwrap();
+            for file in [&cut, &path] {
+                let first = played(file).1[0];
+                let what = codec.label();
+                assert!((3_850..=4_050).contains(&first), "{what}: {first} ms");
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_grow_ends_the_recording_early_and_plays_what_fitted() {
+        const CHILD: &str = "REPRISE_TEST_RECORD_FULL";
+        let Some(dir) = std::env::var_os(CHILD).map(PathBuf::from) else {
+            let dir = tempfile::tempdir().unwrap();
+            // The size limit is the process's, so a child of its own runs the test under it.
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "tests::a_file_that_cannot_grow_ends_the_recording_early_and_plays_what_fitted",
+                ])
+                .env(CHILD, dir.path())
+                .output()
                 .unwrap();
+            let printed = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "the child failed:\n{printed}");
+            assert!(printed.contains("1 passed"), "the child ran the test");
+            return;
+        };
+        let full = libc::rlimit {
+            rlim_cur: 200 << 10,
+            rlim_max: 200 << 10,
+        };
+        // SAFETY: a valid limit, and SIGXFSZ ignored so a write past it fails instead.
+        unsafe {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &full), 0);
+        }
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let node = PathBuf::from(probe::RENDER_NODE);
+        let path = dir.join("a.mp4");
+        let making = with_sound(Codec::H264, AudioCodec::Aac);
+        let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+        let t0 = Instant::now();
+        let (end, why) = (0..60_000)
+            .step_by(STEP)
+            .find_map(|ms| Some((ms, step(&mut file, t0, ms, true).err()?)))
+            .expect("the file fills");
+        let closed = file.finish();
+        assert!(closed.is_err(), "no room for the index either");
+        let ended = outcome(true, file.started_writing(), Err(why), (None, None), closed);
+        assert!(matches!(ended, Ok(Outcome::EndedEarly(_))), "{ended:?}");
+        let (pictures, sound) = played(&path);
+        let from = end as i64 - 5_000;
+        assert!(pictures.last() >= Some(&from), "{pictures:?} of {end} ms");
+        assert!(sound.last() >= Some(&from), "{sound:?} of {end} ms");
+    }
+
+    #[test]
+    fn a_file_whose_index_failed_goes_back_to_its_fragments_and_plays_whole() {
+        ffmpeg::init().unwrap();
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        let node = PathBuf::from(probe::RENDER_NODE);
+        let making = with_sound(Codec::H264, AudioCodec::Aac);
+        let mut file = File::new(&path, &node, software(), None, (64, 64), making);
+        let t0 = Instant::now();
+        for ms in (0..5_000).step_by(STEP) {
+            step(&mut file, t0, ms, true).unwrap();
         }
         file.finish().unwrap();
-        let boxes = boxes(&path);
-        assert_eq!(boxes[0], "ftyp");
-        assert!(before(&boxes, "mdat", "moov"), "{boxes:?}");
-        assert_eq!(video_ms(&path), [0, 400, 800, 817]);
+        let bytes = std::fs::read(&path).unwrap();
+        let index = bytes.windows(4).rposition(|w| w == b"moov").unwrap() - 4;
+        // A piece of the index, as one that found no room leaves.
+        let torn = std::fs::File::options().write(true).open(&path).unwrap();
+        torn.set_len(index as u64 + 100).unwrap();
+        unclose(&torn, &file.header, index as u64).unwrap();
+        assert!(boxes(&path).iter().any(|b| b == "moof"));
+        let (pictures, sound) = played(&path);
+        let whole: Vec<i64> = (0..100).map(|i| i * STEP as i64).collect();
+        assert_eq!(pictures[..100], whole);
+        assert!(sound.last() >= Some(&4_900), "{sound:?}");
     }
 
     #[test]

@@ -60,7 +60,7 @@ impl Plain {
             let c = ctx.as_mut_ptr();
             (*c).color_primaries = ffi::AVColorPrimaries::BT709;
             (*c).color_trc = ffi::AVColorTransferCharacteristic::BT709;
-            (*c).thread_count = 0;
+            (*c).thread_count = threads(backend, setup.codec);
             if let Some(frames) = frames {
                 (*c).hw_frames_ctx = ffi::av_buffer_ref(frames);
             }
@@ -114,6 +114,15 @@ impl Plain {
 
     fn error(&self, e: ::ffmpeg::Error) -> EncodeError {
         EncodeError(format!("{}: {e}", self.name))
+    }
+}
+
+/// The threads of the encoder, 0 for its own choice. x264 holds a picture back for each and takes
+/// one and a half for each CPU, where more than 8 code a screen no faster.
+fn threads(backend: Backend, codec: Codec) -> i32 {
+    match (backend, codec) {
+        (Backend::Software, Codec::H264) => 8,
+        _ => 0,
     }
 }
 

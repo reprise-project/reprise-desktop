@@ -91,7 +91,7 @@ Tune savers with `speed` (1 to 10), `stars`, `shapes`, `cycle_colors`, `folder` 
 
 ## Recording
 
-`[recording]` sets screen recording codecs, encoder, rate control, frame rate and keyframe interval (read at the start of each recording). Run `reprise-record --probe` to see supported encoders ([programs.md](programs.md)). Configure `[recording]` and `[screenshot]` together in Settings > Screen Capture.
+`[recording]` sets screen recording codecs, encoder, rate control, frame rate and keyframe interval (read at the start of each recording). Run `reprise-record --probe` to see supported encoders ([programs.md](programs.md)). Configure `[recording]` and `[screenshot]` together in Settings > Screen Capture. A recording cut short by a full disk or a crash is kept. It lacks its last seconds and the newest pictures the encoder still held: a few on a GPU, about 10 (H.265), 20 (H.264) or 25 (AV1, 70 at an average bitrate) on the CPU, so on a screen that hardly changes these can be the changes of the last minutes. After a power cut it plays up to what had reached the disk.
 
 ## Remote Desktop
 
