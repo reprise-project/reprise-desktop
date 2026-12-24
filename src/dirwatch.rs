@@ -505,7 +505,7 @@ impl DirWatch {
 }
 
 impl State {
-    /// Runs each add on a file job of its own, as a folder may sit on a drive that stopped
+    /// Runs each add on a watch job of its own, as a folder may sit on a drive that stopped
     /// answering, then lands it in the watch `at` finds and tells `landed`.
     pub fn spawn_watch_adds(
         &mut self,
@@ -514,7 +514,7 @@ impl State {
         landed: fn(&mut State, Landed),
     ) {
         for (dir, add) in adds {
-            self.spawn_fs_job(move || {
+            self.spawn_watch_job(move || {
                 let added = add.run();
                 Box::new(move |state: &mut State| {
                     if let Some(found) = at(state).map(|w| w.land(&dir, added)) {
