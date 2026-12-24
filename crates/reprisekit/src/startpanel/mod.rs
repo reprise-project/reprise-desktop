@@ -685,15 +685,24 @@ impl StartPanel {
     }
 
     /// [`StartPanel::set_results`] for the same text: the light goes where `follow` maps its row,
-    /// and goes out when that is nowhere or not shown. The pointer's row waits for its next motion.
+    /// and goes out when that is nowhere or not shown. Among other rows the pointer's waits for its
+    /// next motion.
     pub fn relist_results(
         &mut self,
         groups: Vec<ResultGroup>,
         follow: impl Fn(usize, usize) -> Option<(usize, usize)>,
     ) {
-        let lit = self.lit;
+        let (lit, old) = (self.lit, std::mem::take(&mut self.results));
         self.set_results(groups);
-        self.hot = None;
+        let reads = |groups: &[ResultGroup]| -> Vec<Vec<(String, String)>> {
+            let row = |r: &ResultRow| (r.name.clone(), r.detail.clone());
+            (groups.iter())
+                .map(|g| g.rows.iter().map(row).collect())
+                .collect()
+        };
+        if reads(&old) != reads(&self.results) {
+            self.hot = None;
+        }
         if let Some(Spot::Result(g, i)) = lit {
             self.lit = follow(g, i)
                 .map(|(g, i)| Spot::Result(g, i))
@@ -1375,7 +1384,13 @@ pub(crate) mod tests {
             p.set_results(full());
             p.key(Key::Down);
             p.pointer(Some(Spot::Result(0, 0)));
-            p.relist_results(full(), |_, _| to);
+            p.relist_results(full(), |_, _| Some((0, 1)));
+            assert_eq!(p.hot(), Some(Spot::Result(0, 0)), "the same rows");
+            let turned = full().into_iter().map(|mut g| {
+                g.rows.reverse();
+                g
+            });
+            p.relist_results(turned.collect(), |_, _| to);
             assert_eq!(p.hot(), None, "the pointer's row waits for a motion");
             p.lit()
         };

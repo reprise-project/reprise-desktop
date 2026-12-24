@@ -3076,7 +3076,18 @@ fn the_lit_result_stays_lit_while_later_answers_move_it() {
     assert_eq!(lit(&h), "b.txt");
     answer(&mut h, 0, vec![file("zqx.txt"), file("zqxy.txt")]);
     assert_eq!(lit(&h), "b.txt", "a section filled above it");
+    let pointed = Some(Spot::Result(1, 2));
+    let hot = |h: &crate::harness::Harness| h.state.start_panel.as_ref().unwrap().model.hot();
+    let v = h.state.start_panel.as_mut().expect("Start is open");
+    v.model.pointer(pointed);
+    h.state.refill_start_icons(1, true);
+    assert_eq!(
+        hot(&h),
+        pointed,
+        "icon files change no row under the pointer"
+    );
     answer(&mut h, 1, vec![file("c.txt"), file("a.txt"), file("b.txt")]);
+    assert_eq!(hot(&h), None, "other rows wait for a motion");
     assert_eq!(lit(&h), "b.txt", "its own section came in another order");
     answer(&mut h, 1, vec![file("c.txt")]);
     assert_eq!(
