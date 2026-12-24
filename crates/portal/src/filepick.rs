@@ -24,6 +24,7 @@ use reprisekit::tr;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -87,8 +88,8 @@ struct Pick {
     kind: Kind,
     dlg: FileDlg,
     host: Host,
-    text: TextRenderer,
-    /// The theme the message boxes open at.
+    /// The renderer and the theme the message box is laid out and drawn with.
+    text: Rc<TextRenderer>,
     forms: Theme,
     msg: Option<(MsgBox, Option<PathBuf>)>,
     out: Arc<Mutex<Output>>,
@@ -139,6 +140,11 @@ impl Pick {
         }
     }
 
+    fn dress_box(&mut self, ctx: &Ctx) {
+        self.text = ctx.text.clone();
+        self.forms = ctx.forms();
+    }
+
     fn message(
         &mut self,
         text: String,
@@ -163,7 +169,7 @@ impl Pick {
             max_w: repriseapp::dialog_max_w(),
             ..Default::default()
         };
-        self.forms = ctx.forms();
+        self.dress_box(ctx);
         let sound = repriseapp::sound::Event::of_box_icon(icon);
         self.msg = Some((
             MsgBox::new(self.input.title.clone(), fields)
@@ -234,11 +240,12 @@ impl App for Pick {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.dress_box(ctx);
         if win == MSGBOX {
             let Some((m, replace)) = &mut self.msg else {
                 return Reply::none();
             };
-            return match m.event(&ev, &self.text, &ctx.forms()) {
+            return match m.event(&ev, &self.text, &self.forms) {
                 Outcome::None => Reply::none(),
                 Outcome::Redraw => Reply::redraw(),
                 Outcome::Closed(Some(0)) if replace.is_some() => {
@@ -306,9 +313,10 @@ impl App for Pick {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        self.dress_box(ctx);
         if win == MSGBOX {
             if let Some((m, _)) = &self.msg {
-                m.draw(c, &ctx.forms(), &self.text);
+                m.draw(c, &self.forms, &self.text);
             }
             return;
         }
@@ -411,9 +419,7 @@ pub fn run_dialog() {
         return;
     };
     let kind = input.kind.unwrap_or(Kind::Open);
-    let theme = reprisekit::theme::Theme::default();
-    let text = TextRenderer::load(&theme.fonts);
-    let px = theme.fonts.size_px;
+    let text = repriseapp::start_text();
     repriseapp::filedlg::remember_as(&input.app_id);
     let mut host = Host::default();
     host.exec_icon = input.exec_icon;
@@ -435,7 +441,11 @@ pub fn run_dialog() {
     let forms = dialog::start_forms();
     host.set_forms(forms.clone());
     let mut dlg = match input.start.is_empty() {
-        true => host.open_last(crate::filechooser::default_start, fields, forms.text),
+        true => host.open_last(
+            || reprisefs::places::dialog_start("DOCUMENTS", "Documents"),
+            fields,
+            forms.text,
+        ),
         false => host.open(
             Path::new(OsStr::from_bytes(&input.start)),
             fields,
@@ -451,7 +461,7 @@ pub fn run_dialog() {
     }
     dlg.set_type_patterns(input.filters.iter().map(globs).collect());
     dlg.set_filter(input.filter);
-    add_choices(&mut dlg, &input.choices, &text, px);
+    add_choices(&mut dlg, &input.choices, &text, repriseapp::start_px());
     let out = Arc::new(Mutex::new(Output::default()));
     repriseapp::run(Box::new(Pick {
         input,
@@ -602,7 +612,7 @@ mod tests {
             kind: Kind::Save,
             dlg,
             host,
-            text: TextRenderer::load(&forms.fonts),
+            text: TextRenderer::load(&forms.fonts).into(),
             forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
@@ -627,6 +637,47 @@ mod tests {
     }
 
     #[test]
+    fn the_replace_box_takes_the_running_interfaces_font_and_follows_a_change_of_it() {
+        use reprisekit::icontheme::{IconCache, IconTheme};
+        let t = tmp("replace-font");
+        let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+        let mut ctx = repriseapp::Ctx::new(
+            glass.clone(),
+            TextRenderer::load(&glass.fonts).into(),
+            IconCache::new(IconTheme::load("hicolor", &[])),
+            repriseapp::Waker::noop(),
+        );
+        let forms = Theme::default();
+        let mut pick = Pick {
+            input: Input::default(),
+            kind: Kind::Save,
+            dlg: dlg(),
+            host: host(&t),
+            text: TextRenderer::load(&forms.fonts).into(),
+            forms,
+            msg: None,
+            out: Arc::new(Mutex::new(Output::default())),
+            arm: Arm::prompt(Instant::now()),
+        };
+        pick.accept(vec!["a.txt".into()], &mut ctx);
+        assert!(matches!(&pick.msg, Some((_, Some(p))) if *p == t.join("a.txt")));
+        assert!(Rc::ptr_eq(&pick.text, &ctx.text));
+        assert_eq!(pick.forms.fonts, ctx.forms().fonts);
+        ctx.theme = Theme::default();
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let (w, h) = pick.children()[0].size;
+        pick.draw(MSGBOX, &mut Canvas::new(w as u32, h as u32), &ctx);
+        assert!(Rc::ptr_eq(&pick.text, &ctx.text));
+        assert_eq!(pick.forms.fonts, ctx.forms().fonts);
+        ctx.theme = glass.clone();
+        ctx.text = TextRenderer::load(&glass.fonts).into();
+        pick.event(MSGBOX, Event::Tick, &mut ctx);
+        assert!(Rc::ptr_eq(&pick.text, &ctx.text));
+        assert_eq!(pick.forms.fonts, ctx.forms().fonts);
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
     fn the_click_that_gives_the_dialog_the_keyboard_presses_cancel_once_it_has_been_up_for_its_wait()
      {
         use repriseapp::{Extended, Mods, PointerInput};
@@ -646,7 +697,7 @@ mod tests {
             kind: Kind::Open,
             dlg,
             host,
-            text: TextRenderer::load(&forms.fonts),
+            text: TextRenderer::load(&forms.fonts).into(),
             forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
@@ -712,7 +763,7 @@ mod tests {
             kind: Kind::Open,
             dlg,
             host,
-            text: TextRenderer::load(&forms.fonts),
+            text: TextRenderer::load(&forms.fonts).into(),
             forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),

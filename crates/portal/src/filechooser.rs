@@ -63,24 +63,6 @@ fn start_in(asked: Vec<PathBuf>) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// Where a dialog with no asked folder and no last one opens: the first of Documents and home
-/// that is a folder.
-pub fn default_start() -> PathBuf {
-    start_folder(&[
-        reprisefs::places::user_dir("DOCUMENTS", "Documents"),
-        std::env::var_os("HOME").map(PathBuf::from),
-    ])
-}
-
-pub fn start_folder(candidates: &[Option<PathBuf>]) -> PathBuf {
-    candidates
-        .iter()
-        .flatten()
-        .find(|p| p.is_dir())
-        .cloned()
-        .unwrap_or_else(|| PathBuf::from("/"))
-}
-
 /// SaveFiles' answer: each of `files` in `dir`, a name taken on disk or
 /// by an earlier name numbered to the next free one. None when a name is
 /// empty, `.`, `..`, or has a `/` or a NUL: it would leave the folder the
@@ -489,13 +471,6 @@ mod tests {
         let wire = to_bytes(ctxt, &o).unwrap();
         let (back, _): (HashMap<String, Variant<'_>>, _) = wire.deserialize().unwrap();
         assert_eq!(opt_bytes(&back, "current_folder"), Some(b"/tmp\0".to_vec()));
-    }
-
-    #[test]
-    fn the_start_folder_is_the_first_that_exists() {
-        let t = std::env::temp_dir();
-        let missing = t.join("reprise-no-such-folder");
-        assert_eq!(start_folder(&[Some(missing), None, Some(t.clone())]), t);
     }
 
     #[test]
