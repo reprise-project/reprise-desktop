@@ -133,3 +133,8 @@ charge-failed =
     The charge limit could not be changed.
 
     { $error }
+profile-failed =
+    The power scheme could not be changed.
+
+    { $error }
+profile-no-answer = The service power-profiles-daemon does not answer. Try again, or restart the computer.

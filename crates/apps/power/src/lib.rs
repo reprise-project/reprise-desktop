@@ -65,6 +65,8 @@ struct PowerApp {
     power: Power,
     profile_snapshots: Option<std::sync::mpsc::Receiver<profiles::Profiles>>,
     profiles: profiles::Profiles,
+    /// The daemon's last word: `profiles` runs ahead of it while a pick is under way.
+    told: profiles::Profiles,
     setter: Option<profiles::Setter>,
     settings: Settings,
     commands: settings::Commands,
@@ -558,10 +560,11 @@ impl PowerApp {
 
     /// Shows `profile` as on until the daemon says otherwise.
     fn set_profile(&mut self, profile: String) {
-        if let Some(setter) = &self.setter {
-            setter.set(profile.clone());
+        let sent = (self.setter.as_ref()).is_none_or(|s| s.set(profile.clone(), self.told.clone()));
+        match sent {
+            true => self.profiles.active = profile,
+            false => self.fail(tr!("profile-failed", error = tr!("profile-no-answer"))),
         }
-        self.profiles.active = profile;
         if let Some(s) = &mut self.sheet {
             s.refresh_profiles(&self.profiles);
         }
@@ -636,6 +639,10 @@ impl PowerApp {
         if let Some(balloon) = self.hold_overdue(Instant::now()) {
             self.notify(balloon);
         }
+        let refused = (self.setter.as_ref()).map(profiles::Setter::failures);
+        for why in refused.unwrap_or_default() {
+            self.fail(tr!("profile-failed", error = why));
+        }
         let fresh_profiles = self
             .profile_snapshots
             .as_ref()
@@ -645,6 +652,7 @@ impl PowerApp {
             if p.owner != self.profiles.owner {
                 self.daemon_restarted();
             }
+            self.told = p.clone();
             self.profiles = p;
             if let Some(s) = &mut self.sheet {
                 s.refresh_profiles(&self.profiles);
@@ -899,10 +907,7 @@ impl PowerApp {
             return Reply::none();
         };
         let out = match ev {
-            Event::CloseRequest => {
-                self.hidden = true;
-                return Reply::redraw();
-            }
+            Event::CloseRequest => s.event(propsheet::Event::Cancel),
             ev => {
                 let ev = sheet_input(&mut s.sheet, &ev, ctx);
                 s.follow_tab();
@@ -963,10 +968,63 @@ mod tests {
     use reprisekit::controls::form;
     use upower::Battery;
 
+    fn ctx(theme: Theme) -> Ctx {
+        use reprisekit::icontheme::{IconCache, IconTheme};
+        let text = Rc::new(TextRenderer::load(&theme.fonts));
+        let icons = IconCache::new(IconTheme::load("test", &[]));
+        Ctx::new(theme, text, icons, repriseapp::Waker::noop()).with_size((10, 10))
+    }
+
+    #[test]
+    fn closing_the_window_drops_what_was_not_applied() {
+        let mut ctx = ctx(Theme::default());
+        let mut app = PowerApp::default();
+        app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        let s = app.sheet.as_mut().unwrap();
+        s.open_tab(sheet::TAB_ADVANCED);
+        let advanced = s.sheet.tabs.open;
+        s.sheet.pages[advanced].set_check("show_icon", true);
+        let icon = form::Event::Changed("show_icon");
+        s.event(propsheet::Event::Page(advanced, icon));
+        assert!(s.dirty());
+        app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
+        assert!(app.hidden);
+        assert!(!app.sheet.unwrap().dirty());
+    }
+
+    #[test]
+    fn a_pick_no_daemon_takes_shows_the_old_profile_again_and_says_so() {
+        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
+            return;
+        };
+        let me = reprisebus::wait(reprisebus::testbus::connect(&bus.1));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let told = profiles::Profiles {
+            available: vec!["power-saver".into(), "balanced".into()],
+            active: "balanced".into(),
+            ..profiles::Profiles::default()
+        };
+        tx.send(told.clone()).unwrap();
+        let waker = repriseapp::Waker::noop();
+        let setter = profiles::Setter::start(move || Ok(me.clone()), tx, waker);
+        let mut app = PowerApp {
+            profile_snapshots: Some(rx),
+            setter: Some(setter),
+            ..PowerApp::default()
+        };
+        app.wake();
+        app.set_profile("power-saver".into());
+        assert_eq!(app.profiles.active, "power-saver");
+        reprisebus::testbus::until("the answer", || {
+            app.wake();
+            app.error.shown().is_some()
+        });
+        assert_eq!(app.profiles, told);
+    }
+
     #[test]
     fn under_glass_the_plans_page_pins_its_pixels() {
         use reprisekit::glass::{Mode, Settings};
-        use reprisekit::icontheme::{IconCache, IconTheme};
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
@@ -977,14 +1035,7 @@ mod tests {
             };
             let theme =
                 reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
-            let mut ctx = Ctx::new(
-                theme,
-                text,
-                IconCache::new(IconTheme::load("test", &[])),
-                repriseapp::Waker::noop(),
-            )
-            .with_size((10, 10));
+            let mut ctx = ctx(theme);
             let mut app = PowerApp {
                 power: Power {
                     battery: Some(Battery::default()),

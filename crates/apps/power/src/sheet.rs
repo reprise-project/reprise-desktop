@@ -45,6 +45,10 @@ pub const MINUTES: [u32; 16] = [
 const ALARM_STEP: i64 = 5;
 const ALARM_STEPS: usize = 21;
 
+/// Percent: where a slider starts whose alarm the file has off.
+const LOW_LEVEL: i64 = 10;
+const CRITICAL_LEVEL: i64 = 3;
+
 const X: i32 = 20;
 const W: i32 = 358;
 const GX: i32 = X + 12;
@@ -196,8 +200,8 @@ impl Sheet {
             sheet: sheet_for(false, icon.clone(), power.limit.as_ref(), parts),
             applied: settings.clone(),
             pending: settings.clone(),
-            low_level: remembered(settings.battery_low, 10),
-            critical_level: remembered(settings.battery_critical, 3),
+            low_level: remembered(settings.battery_low, LOW_LEVEL),
+            critical_level: remembered(settings.battery_critical, CRITICAL_LEVEL),
             power: power.clone(),
             profiles: profiles.clone(),
             profile: None,
@@ -457,6 +461,8 @@ impl Sheet {
             }
             propsheet::Event::Cancel => {
                 self.pending = self.applied.clone();
+                self.low_level = remembered(self.applied.battery_low, LOW_LEVEL);
+                self.critical_level = remembered(self.applied.battery_critical, CRITICAL_LEVEL);
                 self.profile = None;
                 self.write();
                 Outcome::Close
@@ -1794,9 +1800,21 @@ mod tests {
         s.open_tab(TAB_ADVANCED);
         s.sheet.pages[TAB_ADVANCED].set_check("show_icon", true);
         changed(&mut s, "show_icon");
+        s.open_tab(TAB_ALARMS);
+        let tracks = |s: &Sheet| {
+            let page = &s.sheet.pages[TAB_ALARMS];
+            ["low_track", "crit_track"].map(|id| page.track_pos(id))
+        };
+        let before = tracks(&s);
+        for id in ["low_track", "crit_track"] {
+            s.sheet.pages[TAB_ALARMS].set_track(id, 10);
+            changed(&mut s, id);
+        }
+        assert_eq!(tracks(&s), [Some(10); 2]);
         assert_eq!(s.event(propsheet::Event::Cancel), Outcome::Close);
         assert!(!s.dirty());
         assert!(!s.pending.always_show_icon);
+        assert_eq!(tracks(&s), before);
     }
 
     #[test]
