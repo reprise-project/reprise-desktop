@@ -781,7 +781,9 @@ impl App for Notes {
             .collect();
         for n in &self.notes {
             kids.extend(n.asks.child(&self.dialog_text, &self.forms));
-            kids.extend(n.error.child(&self.dialog_text, &self.forms));
+            // Not modal: the note stays open to typing and to a close, which asks.
+            let told = n.error.child(&self.dialog_text, &self.forms);
+            kids.extend(told.map(|c| Child { modal: false, ..c }));
         }
         kids
     }

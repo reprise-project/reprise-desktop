@@ -970,6 +970,29 @@ fn a_close_that_cannot_save_a_note_asks_and_only_yes_quits() {
 }
 
 #[test]
+fn the_box_that_says_a_note_was_not_saved_holds_back_no_close() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("Buy milk"), &mut ctx);
+    if refuse_writes(dir.path()) {
+        assert!(n.save_due(later()));
+        let shown = n.notes[0].error.win().expect("the box");
+        let kids = n.children();
+        let child = kids.iter().find(|c| c.id == shown).expect("its window");
+        assert!(
+            !child.modal,
+            "a modal box would keep the close from the note"
+        );
+        assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
+        asks_to_close_unsaved(&n);
+    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
 fn a_close_whose_save_fails_past_the_wait_shows_the_notes_again_and_asks() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
