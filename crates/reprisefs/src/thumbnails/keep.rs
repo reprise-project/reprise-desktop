@@ -3,7 +3,9 @@
 
 use crate::places::{mount_by_id, mount_parent_by_id, mount_type_by_id};
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs::Metadata;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
 use std::sync::Mutex;
@@ -91,12 +93,13 @@ fn encrypted(mount: MountOf) -> Option<bool> {
     if let Some(answer) = mount.unique.and_then(held) {
         return Some(answer);
     }
-    let answer = encrypted_in(
-        &mounts()?,
-        mount.id,
-        Path::new("/sys/dev/block"),
-        &device_number,
-    )?;
+    let host = Host {
+        info: &mounts()?,
+        devices: Path::new("/sys/dev/block"),
+        number: &device_number,
+        mount_of: &|path| crate::ops::mount_of(path, true),
+    };
+    let answer = host.mount(mount.id, STACK_MAX)?;
     if let Some(unique) = mount.unique {
         let mut held = reprisebus::mutex::lock(&HELD);
         let held = held.get_or_insert_default();
@@ -113,47 +116,74 @@ fn device_number(source: &str) -> Option<u64> {
     meta.file_type().is_block_device().then(|| meta.rdev())
 }
 
-/// [`encrypted`] for the mount with id `id` in the mount table `info`, with sysfs's block devices by
-/// number in `devices` and `number` giving a device file's.
-fn encrypted_in(
-    info: &[u8],
-    id: u64,
-    devices: &Path,
-    number: &dyn Fn(&str) -> Option<u64>,
-) -> Option<bool> {
-    let (fs, source) = mount_type_by_id(info, id)?;
-    if ENCRYPTED_FS.contains(&fs.as_str()) {
-        return Some(true);
-    }
-    if !source.starts_with('/') {
-        return Some(false);
-    }
-    // The table's own number is the file system's, which on btrfs is no device's.
-    let device = match number(&source) {
-        Some(device) => device,
-        None => mount_by_id(info, id)?.0,
-    };
-    let (major, minor) = (libc::major(device), libc::minor(device));
-    let device = devices.join(format!("{major}:{minor}"));
-    Some(on_crypt(&device, STACK_MAX))
+/// Where [`encrypted`] looks a mount up.
+struct Host<'a> {
+    /// The mount table.
+    info: &'a [u8],
+    /// Sysfs's folder of the block devices by number.
+    devices: &'a Path,
+    /// The number of a device file.
+    number: &'a dyn Fn(&str) -> Option<u64>,
+    /// The mount a disk image is on; None when it is gone.
+    mount_of: &'a dyn Fn(&Path) -> Option<MountOf>,
 }
 
-/// Whether the block device whose sysfs folder is `device` is an unlocked container, or is stacked
-/// on one within `depth` devices (LVM on LUKS).
-fn on_crypt(device: &Path, depth: usize) -> bool {
-    let read = |file| std::fs::read(device.join(file)).unwrap_or_default();
-    // A VeraCrypt volume has no such uuid. With a cipher the kernel lacks it is a loop device on a
-    // file of VeraCrypt's own file system.
-    let vera = b"/.veracrypt_aux_mnt";
-    if read("dm/uuid").starts_with(b"CRYPT-")
-        || read("dm/name").starts_with(b"veracrypt")
-        || (read("loop/backing_file").windows(vera.len())).any(|w| w == vera)
-    {
-        return true;
+impl Host<'_> {
+    /// [`encrypted`] for the mount with id `id`, looking through `depth` devices.
+    fn mount(&self, id: u64, depth: usize) -> Option<bool> {
+        let (fs, source) = mount_type_by_id(self.info, id)?;
+        if ENCRYPTED_FS.contains(&fs.as_str()) {
+            return Some(true);
+        }
+        if !source.starts_with('/') {
+            return Some(false);
+        }
+        // The table's own number is the file system's, which on btrfs is no device's.
+        let device = match (self.number)(&source) {
+            Some(device) => device,
+            None => mount_by_id(self.info, id)?.0,
+        };
+        let (major, minor) = (libc::major(device), libc::minor(device));
+        let device = self.devices.join(format!("{major}:{minor}"));
+        Some(self.on_crypt(&device, depth))
     }
-    let below = std::fs::read_dir(device.join("slaves"));
-    depth > 0
-        && (below.into_iter().flatten().flatten()).any(|slave| on_crypt(&slave.path(), depth - 1))
+
+    /// Whether the block device whose sysfs folder is `device` is an unlocked container, or is
+    /// stacked on one within `depth` devices (LVM on LUKS, a disk image on an encrypted drive).
+    fn on_crypt(&self, device: &Path, depth: usize) -> bool {
+        if device.join("partition").exists() {
+            // The kernel follows the link `device` is before the `..`: the whole disk's folder.
+            return self.on_crypt(&device.join(".."), depth);
+        }
+        let read = |file| std::fs::read(device.join(file)).unwrap_or_default();
+        // A VeraCrypt volume has no such uuid. With a cipher the kernel lacks it is a loop device
+        // on a file of VeraCrypt's own file system.
+        let vera = b"/.veracrypt_aux_mnt";
+        let image = read("loop/backing_file");
+        if read("dm/uuid").starts_with(b"CRYPT-")
+            || read("dm/name").starts_with(b"veracrypt")
+            || image.windows(vera.len()).any(|w| w == vera)
+        {
+            return true;
+        }
+        if depth == 0 {
+            return false;
+        }
+        let image = image.strip_suffix(b"\n").unwrap_or(&image);
+        if !image.is_empty() && self.image_on_crypt(Path::new(OsStr::from_bytes(image)), depth - 1)
+        {
+            return true;
+        }
+        let below = std::fs::read_dir(device.join("slaves"));
+        (below.into_iter().flatten().flatten()).any(|slave| self.on_crypt(&slave.path(), depth - 1))
+    }
+
+    /// Whether the disk image `image` is encrypted or lies on something that is. One that is gone,
+    /// or on a mount nothing is known of, counts as encrypted.
+    fn image_on_crypt(&self, image: &Path, depth: usize) -> bool {
+        (self.mount_of)(image)
+            .is_none_or(|on| on.encrypted || self.mount(on.id, depth).unwrap_or(true))
+    }
 }
 
 #[cfg(test)]
@@ -173,7 +203,14 @@ mod tests {
 32 22 7:1 / /mnt/veracrypt2 rw - vfat /dev/loop1 rw\n\
 33 22 7:2 / /run/media/u/iso ro - iso9660 /dev/loop2 ro\n\
 34 22 0:62 / /home/u/.cache rw - tmpfs tmpfs rw\n\
-35 24 0:63 / /run/media/u/VAULT/.cache rw - tmpfs tmpfs rw\n";
+35 24 0:63 / /run/media/u/VAULT/.cache rw - tmpfs tmpfs rw\n\
+36 22 7:3 / /run/media/u/inluks ro - iso9660 /dev/loop3 ro\n\
+37 22 259:9 / /run/media/u/part rw - ext4 /dev/loop3p1 rw\n\
+38 22 7:4 / /run/media/u/infolder ro - iso9660 /dev/loop4 ro\n\
+39 22 7:5 / /run/media/u/gone ro - iso9660 /dev/loop5 ro\n\
+40 22 7:6 / /run/media/u/fscrypt ro - iso9660 /dev/loop6 ro\n\
+41 22 7:7 / /run/media/u/inimage ro - iso9660 /dev/loop7 ro\n\
+42 22 7:8 / /run/media/u/inplain ro - iso9660 /dev/loop8 ro\n";
 
     /// Whether each mount of [`INFO`] is encrypted. Devices are given with their dm name and uuid.
     fn told(id: u64) -> Option<bool> {
@@ -204,12 +241,38 @@ mod tests {
         for (number, file) in [
             ("7:1", "/tmp/.veracrypt_aux_mnt1/volume"),
             ("7:2", "/home/u/disc.iso"),
+            ("7:3", "/run/media/u/VAULT/disc.iso"),
+            ("7:4", "/home/u/Vault/disc.iso"),
+            ("7:5", "/home/u/disc.iso (deleted)"),
+            ("7:6", "/home/u/private/disc.iso"),
+            ("7:7", "/run/media/u/inluks/inner.iso"),
+            ("7:8", "/run/media/u/iso/inner.iso"),
         ] {
             device(number, None, &[]);
             std::fs::create_dir(sys.path().join(number).join("loop")).unwrap();
             let backing = sys.path().join(number).join("loop/backing_file");
             std::fs::write(backing, format!("{file}\n")).unwrap();
         }
+        let part = sys.path().join("7:3/loop3p1");
+        std::fs::create_dir(&part).unwrap();
+        std::fs::write(part.join("partition"), "1\n").unwrap();
+        std::os::unix::fs::symlink(&part, sys.path().join("259:9")).unwrap();
+        let mount_of = |image: &Path| {
+            let (id, encrypted) = match image.to_str().unwrap() {
+                "/home/u/disc.iso" => (22, false),
+                "/home/u/private/disc.iso" => (22, true),
+                "/home/u/Vault/disc.iso" => (27, false),
+                "/run/media/u/VAULT/disc.iso" => (24, false),
+                "/run/media/u/inluks/inner.iso" => (36, false),
+                "/run/media/u/iso/inner.iso" => (33, false),
+                _ => return None,
+            };
+            Some(MountOf {
+                id,
+                unique: None,
+                encrypted,
+            })
+        };
         let number = |source: &str| {
             let (major, minor) = match source {
                 "/dev/nvme0n1p2" => (259, 2),
@@ -220,11 +283,18 @@ mod tests {
                 "/dev/mapper/veracrypt1" => (253, 4),
                 "/dev/loop1" => (7, 1),
                 "/dev/loop2" => (7, 2),
+                "/dev/loop3p1" => (259, 9),
                 _ => return None,
             };
             Some(libc::makedev(major, minor))
         };
-        encrypted_in(INFO, id, sys.path(), &number)
+        let host = Host {
+            info: INFO,
+            devices: sys.path(),
+            number: &number,
+            mount_of: &mount_of,
+        };
+        host.mount(id, STACK_MAX)
     }
 
     #[test]
@@ -242,7 +312,6 @@ mod tests {
         assert_eq!(told(28), Some(false), "tmpfs");
         assert_eq!(told(29), Some(true), "a device file that is gone");
         assert_eq!(told(30), None, "a mount the table does not list");
-        assert_eq!(told(33), Some(false), "a disc image on a plain disk");
     }
 
     #[test]
@@ -253,6 +322,18 @@ mod tests {
             Some(true),
             "a loop device on the file it decrypts into"
         );
+    }
+
+    #[test]
+    fn a_disk_image_is_as_encrypted_as_what_it_lies_on() {
+        assert_eq!(told(33), Some(false), "on a plain disk");
+        assert_eq!(told(42), Some(false), "in an image on a plain disk");
+        assert_eq!(told(36), Some(true), "on LUKS");
+        assert_eq!(told(37), Some(true), "a partition of an image on LUKS");
+        assert_eq!(told(38), Some(true), "in a gocryptfs folder");
+        assert_eq!(told(40), Some(true), "in a folder its file system encrypts");
+        assert_eq!(told(41), Some(true), "in an image on LUKS");
+        assert_eq!(told(39), Some(true), "one that is gone");
     }
 
     #[test]
