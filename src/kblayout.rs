@@ -81,17 +81,31 @@ impl State {
     }
 
     /// The keymap was just compiled from `[keyboard]`: relabel, read the group back (a new keymap
-    /// starts on the first layout), and forget the windows' layouts, which named the old list.
+    /// starts on the first layout), and forget the windows' layouts, which named the old list. The
+    /// labels go as far as the keymap's layouts: us stands in for a list that did not compile.
     pub fn layouts_configured(&mut self) {
         for w in &mut self.windows {
             w.layout = None;
         }
-        self.key_input.layouts.labels = labels(&self.keyboard_config());
+        let mut labels = labels(&self.keyboard_config());
+        labels.truncate(self.keymap_layouts());
+        if labels.len() < 2 {
+            labels.clear();
+        }
+        self.key_input.layouts.labels = labels;
         self.key_input.layouts.current = self.active_layout();
         self.redraw_taskbars();
         crate::lockview::update(self);
         crate::greeterview::update(self);
         crate::console::keys::keymap_changed(self);
+    }
+
+    /// How many layouts the keymap in force has.
+    fn keymap_layouts(&mut self) -> usize {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return 0;
+        };
+        keyboard.with_xkb_state(self, |ctx| ctx.xkb().lock().unwrap().layouts().count())
     }
 
     pub fn active_layout(&mut self) -> u32 {
@@ -302,6 +316,18 @@ mod tests {
             current: 0,
         };
         assert!(!layouts.switchable());
+    }
+
+    #[test]
+    fn layouts_that_do_not_compile_as_the_session_starts_show_no_badge() {
+        let text = "[keyboard]\nlayout = \"de,nosuch\"\n";
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+        h.output("TEST-1", 1024, 768);
+        h.state.layouts_configured();
+        assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
+        assert_eq!(h.state.layout_badge(), None);
+        assert!(!h.state.key_input.layouts.switchable());
     }
 
     /// Two windows under `[keyboard] layout = "us,hu"`, the second focused, the first on hu.
