@@ -7,7 +7,7 @@ use crate::rename::RenameBox;
 use crate::window::Popup;
 use crate::{BTN_LEFT, BTN_RIGHT, Explorer, Focus};
 use repriseapp::{Ctx, PointerInput, Reply};
-use reprisekit::classic::widgets::{Axis, ScrollHit};
+use reprisekit::classic::widgets::{Axis, FIELD_PAD, ScrollHit};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::explorerbar;
 use reprisekit::controls::menu::{MenuAction, MenuItem};
@@ -959,19 +959,16 @@ impl Explorer {
         if self.thumb.holding() {
             let frame = self.layout(ctx).view;
             let sl = self.view_layout(frame, ctx);
-            let moved = match (
+            let was = self.sv.place(&sl);
+            match (
                 self.thumb.grab(Axis::Vertical),
                 self.thumb.grab(Axis::Horizontal),
             ) {
-                (Some(grab), _) => shellview::drag_thumb(&mut self.sv, y, grab, &sl),
-                (_, Some(grab)) => shellview::drag_hthumb(&mut self.sv, x, grab, &sl),
-                _ => false,
-            };
-            return if moved {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+                (Some(grab), _) => _ = shellview::drag_thumb(&mut self.sv, y, grab, &sl),
+                (_, Some(grab)) => _ = shellview::drag_hthumb(&mut self.sv, x, grab, &sl),
+                _ => {}
+            }
+            return self.view_moved(was, ctx);
         }
         if self.tree_thumb.holding() {
             let Some(frame) = self.layout(ctx).tree else {
@@ -1282,10 +1279,34 @@ impl Explorer {
         }
         if lay.view.contains(x, y) {
             let sl = self.view_layout(lay.view, ctx);
+            let was = self.sv.place(&sl);
             shellview::wheel(&mut self.sv, rows, &sl);
-            return Reply::redraw();
+            return self.view_moved(was, ctx);
         }
         Reply::none()
+    }
+
+    /// What a scroll of the view, and nothing besides, changed in the window since `was`.
+    fn view_moved(&self, was: shellview::Place, ctx: &Ctx) -> Reply {
+        let lay = self.layout(ctx);
+        let sl = self.view_layout(lay.view, ctx);
+        if self.sv.place(&sl) == was {
+            return Reply::none();
+        }
+        // These may lie over the view.
+        let covered = self.popup.is_some()
+            || self.tip.is_some()
+            || self.bar.open.is_some()
+            || self.address.combo.open.is_some()
+            || self.address.combo.completing();
+        match self.sv.scrolled(&sl, &was).filter(|_| !covered) {
+            Some((mut by, rects)) => {
+                // The panes and the frame are painted over the view's ring.
+                by.area = by.area.intersect(&lay.view.inset(FIELD_PAD));
+                Reply::scrolled(by, rects)
+            }
+            None => Reply::redraw(),
+        }
     }
 
     fn scroll_across(&mut self, x: i32, y: i32, cols: i32, ctx: &mut Ctx) -> Reply {
@@ -1294,21 +1315,21 @@ impl Explorer {
         }
         let lay = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
-        let moved = if let Some(frame) = lay.tree
+        if let Some(frame) = lay.tree
             && lay.bar.as_ref().is_some_and(|b| b.body.contains(x, y))
         {
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &ctx.theme.controls());
-            self.tree.hscroll(cols.saturating_mul(COLUMN_PX), &tl)
-        } else if lay.view.contains(x, y) {
-            let sl = self.view_layout(lay.view, ctx);
-            shellview::scroll_across(&mut self.sv, cols, &sl)
-        } else {
-            false
-        };
-        if moved {
-            Reply::redraw()
-        } else {
-            Reply::none()
+            return match self.tree.hscroll(cols.saturating_mul(COLUMN_PX), &tl) {
+                true => Reply::redraw(),
+                false => Reply::none(),
+            };
         }
+        if lay.view.contains(x, y) {
+            let sl = self.view_layout(lay.view, ctx);
+            let was = self.sv.place(&sl);
+            shellview::scroll_across(&mut self.sv, cols, &sl);
+            return self.view_moved(was, ctx);
+        }
+        Reply::none()
     }
 }

@@ -676,6 +676,8 @@ pub struct Explorer {
     panes_drawn: Option<(bool, reprisekit::theme::TextUnits)>,
     /// A marquee drag in the view; its rectangle lives in `sv.marquee`.
     marquee_from: Option<shellview::MarqueeDrag>,
+    /// The view's `top` and `left` when thumbnails and columns were last asked for.
+    asked_at: Option<(usize, i32)>,
     /// A Details column divider drag: the column, the press position and the column's 100% width then.
     resizing: Option<(usize, i32, i32)>,
     thumb: ThumbDrag,
@@ -1661,6 +1663,7 @@ impl Explorer {
             pane: None,
             panes_drawn: None,
             marquee_from: None,
+            asked_at: None,
             resizing: None,
             thumb: ThumbDrag::default(),
             tree_thumb: ThumbDrag::default(),
@@ -5141,7 +5144,8 @@ impl App for Lazy {
                 ex
             }
         };
-        let let_go = win == MAIN && matches!(ev, Event::KeyUp(_));
+        let wheel = |ev: &Event| matches!(ev, Event::Pointer(PointerInput::Wheel { .. }));
+        let says_all = win == MAIN && (matches!(ev, Event::KeyUp(_)) || wheel(&ev));
         let mut reply = opened.and(ex.event(win, ev, ctx));
         if ex.closing || reply.quit {
             shown::gone();
@@ -5157,8 +5161,9 @@ impl App for Lazy {
         }
         let reply = reply.and(ex.closed_out(ctx));
         Reply {
-            // What a key let go changes, the answers above say.
-            unchanged: let_go && !reply.draws(),
+            // What a key let go or a wheel's turn changes, the answers above say. The scroll of
+            // the turn comes on its own.
+            unchanged: says_all && !reply.draws(),
             ..reply
         }
     }
@@ -5217,9 +5222,11 @@ impl App for Lazy {
         ex.status.grip = !ctx.maximized;
         ex.tree.inactive = ex.focus != Focus::Tree || !ex.keyboard;
         ex.sv.inactive = ex.focus != Focus::View || !ex.keyboard;
-        // Thumbnails and columns follow the view's scroll and size, and what changes these draws a
-        // whole frame.
-        if !c.clipped() {
+        // Thumbnails and columns follow the view's scroll and size. A new size draws a whole
+        // frame, a scroll may draw what came into view alone.
+        let at = (ex.sv.top, ex.sv.left);
+        if !c.clipped() || ex.asked_at.is_some_and(|was| was != at) {
+            ex.asked_at = Some(at);
             ex.request_thumbs(ctx);
             ex.read_song_cells(ctx);
         }
