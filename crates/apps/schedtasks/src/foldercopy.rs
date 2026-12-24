@@ -1,7 +1,8 @@
-//! `reprise-schedtasks --copy-folder FROM INTO MOUNT DRIVE`, the program of New Task's ready folder
-//! copy: FROM goes into INTO under its own name, only what is new or changed since the last run
-//! ([`copy_newer`]). MOUNT and DRIVE are the [`Drive`] INTO was on when the task was made: without it
-//! INTO may be an empty folder on the computer's own drive.
+//! `reprise-schedtasks --copy-folder FROM INTO MOUNT DRIVE [MOUNT DRIVE]`, the program of New Task's
+//! ready folder copy: FROM goes into INTO under its own name, only what is new or changed since the
+//! last run ([`copy_newer`]). MOUNT and DRIVE are the [`Drive`] INTO was on when the task was made:
+//! without it INTO may be an empty folder on the computer's own drive. The second two are FROM's own
+//! drive when FROM is where a drive is mounted, which is an empty folder as well without it.
 
 use reprisefs::ops::{CopyNote, Drive, copy_newer};
 use reprisekit::{ioerr, tr};
@@ -16,6 +17,8 @@ pub struct Job {
     pub from: PathBuf,
     pub into: PathBuf,
     pub drive: Drive,
+    /// None when `from` is no mount point, or in a task made before this was kept.
+    pub source: Option<Drive>,
 }
 
 impl Job {
@@ -26,36 +29,43 @@ impl Job {
             at: into.clone(),
             id: String::new(),
         });
+        let mounted = |real: PathBuf| Drive::of(&real).ok().filter(|drive| drive.at == real);
         Job {
             from: from.to_path_buf(),
             into,
             drive,
+            source: from.canonicalize().ok().and_then(mounted),
         }
     }
 
     pub fn wanted<S: AsRef<OsStr>>(args: &[S]) -> Option<Job> {
-        let [flag, from, into, at, id] = args else {
-            return None;
+        let drive = |at: &S, id: &S| Drive {
+            at: at.as_ref().into(),
+            id: id.as_ref().to_string_lossy().into_owned(),
+        };
+        let (flag, from, into, on, source) = match args {
+            [flag, from, into, at, id] => (flag, from, into, drive(at, id), None),
+            [flag, from, into, at, id, from_at, from_id] => {
+                let source = drive(from_at, from_id);
+                (flag, from, into, drive(at, id), Some(source))
+            }
+            _ => return None,
         };
         (flag.as_ref() == COPY).then(|| Job {
             from: from.as_ref().into(),
             into: into.as_ref().into(),
-            drive: Drive {
-                at: at.as_ref().into(),
-                id: id.as_ref().to_string_lossy().into_owned(),
-            },
+            drive: on,
+            source,
         })
     }
 
-    pub fn args(&self) -> [String; 5] {
+    pub fn args(&self) -> Vec<String> {
         let text = |p: &Path| p.to_string_lossy().into_owned();
-        [
-            COPY.to_string(),
-            text(&self.from),
-            text(&self.into),
-            text(&self.drive.at),
-            self.drive.id.clone(),
-        ]
+        let mut args = vec![COPY.to_string(), text(&self.from), text(&self.into)];
+        for drive in std::iter::once(&self.drive).chain(&self.source) {
+            args.extend([text(&drive.at), drive.id.clone()]);
+        }
+        args
     }
 
     pub fn refused(&self) -> Option<String> {
@@ -108,12 +118,20 @@ impl Job {
         let from = (self.from.canonicalize().ok())
             .filter(|p| p.is_dir())
             .ok_or_else(|| missing(&self.from))?;
+        let other = |p: &Path| tr!("copy-other-drive", folder = p.display().to_string());
+        if let Some(source) = &self.source {
+            match Drive::of(&from) {
+                Ok(drive) if drive == *source => {}
+                Ok(_) => return Err(other(&self.from)),
+                Err(e) => {
+                    let (path, why) = (self.from.display().to_string(), ioerr::why(&e));
+                    return Err(tr!("copy-failed", path = path, why = plain(&why)));
+                }
+            }
+        }
         let into = match self.drive.open(&self.into) {
             Ok(Some(into)) => into,
-            Ok(None) => {
-                let folder = self.into.display().to_string();
-                return Err(tr!("copy-other-drive", folder = folder));
-            }
+            Ok(None) => return Err(other(&self.into)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(missing(&self.into)),
             Err(e) => {
                 let why = match e.raw_os_error() {
@@ -428,6 +446,7 @@ mod tests {
     fn a_folder_that_is_not_on_the_tasks_drive_gets_nothing() {
         let (_t, from, disk) = letters();
         let job = Job::new(&from, &disk);
+        let other = |p: &Path| tr!("copy-other-drive", folder = p.display().to_string());
         let not_mounted = Drive {
             at: job.into.clone(),
             ..job.drive.clone()
@@ -437,14 +456,20 @@ mod tests {
             ..job.drive.clone()
         };
         for drive in [not_mounted, another] {
+            let (into, source) = (job.into.clone(), None);
             let job = Job {
                 from: from.clone(),
-                into: job.into.clone(),
-                drive,
+                into,
+                drive: drive.clone(),
+                source,
             };
-            let folder = job.into.display().to_string();
-            let said = tr!("copy-other-drive", folder = folder);
-            assert_eq!(run(&job), (vec![said], true), "{:?}", job.drive);
+            assert_eq!(run(&job), (vec![other(&job.into)], true), "{drive:?}");
+            let source = Some(drive);
+            let job = Job {
+                source,
+                ..Job::new(&from, &disk)
+            };
+            assert_eq!(run(&job), (vec![other(&from)], true), "{:?}", job.source);
         }
         assert_eq!(fs::read_dir(&disk).unwrap().count(), 0);
         assert_eq!(run(&job), copied("2 files"));
@@ -473,7 +498,14 @@ mod tests {
         job.drive.id = String::new();
         let line = crate::units::join_args(&job.args());
         let args = crate::units::split_args(&line).unwrap();
-        assert_eq!(Job::wanted(&args), Some(job));
-        assert_eq!(Job::wanted(&args[..3]), None);
+        assert_eq!(Job::wanted(&args).as_ref(), Some(&job));
+        assert_eq!((args.len(), Job::wanted(&args[..3])), (5, None));
+        // Where a drive is mounted on every computer.
+        let job = Job::new(Path::new("/proc"), &disk);
+        assert_eq!(
+            job.source.as_ref().map(|d| &*d.at),
+            Some(Path::new("/proc"))
+        );
+        assert_eq!(Job::wanted(&job.args()), Some(job));
     }
 }
