@@ -2047,6 +2047,20 @@ mod tests {
         }
 
         #[test]
+        fn opening_the_lid_lights_a_panel_that_went_dark_before_it_shut() {
+            let (mut h, _jobs) = laptop_with(60, |h| {
+                h.state.config.power.lid_close = PowerAction::ScreenOff
+            });
+            let panel = h.state.scene.outputs()[0].clone();
+            h.state.test_power.push((panel.clone(), true));
+            crate::idle::screen_off(&mut h.state);
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            assert_eq!(crate::backend::output_power(&h.state, &panel), Some(false));
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::Off);
+            assert_eq!(crate::backend::output_power(&h.state, &panel), Some(true));
+        }
+
+        #[test]
         fn the_lid_dims_instead_of_sleeping_under_remote_control() {
             let (mut h, jobs) = laptop();
             let _peer = h.ei_remote_session();
