@@ -130,14 +130,13 @@ async fn activate_under(
 
 /// The call reached no handler.
 pub(crate) fn nothing_took(e: &zbus::Error) -> bool {
-    const UNHANDLED: [&str; 5] = [
-        "org.freedesktop.DBus.Error.ServiceUnknown",
-        "org.freedesktop.DBus.Error.NameHasNoOwner",
+    const UNHANDLED: [&str; 3] = [
         "org.freedesktop.DBus.Error.UnknownObject",
         "org.freedesktop.DBus.Error.UnknownInterface",
         "org.freedesktop.DBus.Error.UnknownMethod",
     ];
-    crate::error::name(e).is_some_and(|n| UNHANDLED.contains(&n.as_str()))
+    crate::error::no_service(e)
+        || crate::error::name(e).is_some_and(|n| UNHANDLED.contains(&n.as_str()))
 }
 
 /// The bus's `NoReply` for an `owner` that left: if the call was seen, then by a process that is

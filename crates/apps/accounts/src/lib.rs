@@ -90,6 +90,11 @@ enum Ask {
     /// Log the account off first?, before Delete Account? for a logged-on account.
     LogOff(u32),
     ClearFingers,
+    /// Try to hand over what a deleted account left once more? `text` is why the last try failed.
+    HandOver {
+        text: String,
+        left: Box<acct::Gone>,
+    },
 }
 
 struct AccountsApp {
@@ -717,13 +722,16 @@ impl AccountsApp {
                 let rows = &self.users.rows;
                 self.asking.withdraw(|a| match a {
                     Ask::Remove(uid) | Ask::LogOff(uid) => !rows.iter().any(|u| u.uid == *uid),
-                    Ask::ClearFingers => false,
+                    Ask::ClearFingers | Ask::HandOver { .. } => false,
                 });
                 self.keep_files.take_if(|d| !d.lists(rows));
             }
             Err(e) => {
                 log::error!("AccountsService does not answer: {e}");
-                self.users.fail(tr!("accounts-unreadable"));
+                self.users.fail(match reprisebus::error::no_service(&e) {
+                    true => tr!("accounts-unreadable"),
+                    false => tr!("accounts-unread"),
+                });
             }
         }
         let mine = |sheet| matches!(after, After::Props { sheet: s, .. } if s == sheet);
@@ -777,7 +785,14 @@ impl AccountsApp {
         if let Some(d) = &mut self.add {
             d.set_taken(self.users.rows.iter().map(|u| u.login.clone()).collect());
         }
-        if let Some(why) = done.err().and_then(acct::Failure::text) {
+        let failed = match done.err() {
+            Some(acct::Failure::Open { text, left }) => {
+                self.ask_hand_over(text, left);
+                None
+            }
+            failed => failed.and_then(acct::Failure::text),
+        };
+        if let Some(why) = failed {
             // An Apply from a sheet closed since says whose account it was for.
             let whose = match after {
                 After::Props { uid, .. } if !ours => self.user(uid).map(User::named),
@@ -926,6 +941,22 @@ impl AccountsApp {
         );
         self.asking.ask(b, Ask::Remove(uid));
         true
+    }
+
+    fn ask_hand_over(&mut self, text: String, left: Box<acct::Gone>) {
+        let b = MsgBox::new(
+            title(),
+            Fields {
+                text: text.clone(),
+                icon: self.error_icon.clone(),
+                buttons: vec![tr!("accounts-try-again"), kit_tr!("close")],
+                max_w: repriseapp::dialog_max_w(),
+                shield: [!self.admin, false, false],
+                ..Default::default()
+            },
+        )
+        .sounding(repriseapp::sound::Event::Error);
+        self.asking.ask(b, Ask::HandOver { text, left });
     }
 
     fn close_props(&mut self) {
@@ -1248,6 +1279,13 @@ impl AccountsApp {
                 }
             }
             (Ask::ClearFingers, Some(0)) => self.delete_fingers(None),
+            (Ask::HandOver { text, left }, Some(0)) => {
+                let again = Op::HandOver((*left).clone());
+                if !self.run(vec![again], After::Remove) {
+                    self.ask_hand_over(text, left);
+                    self.fail(tr!("accounts-busy"));
+                }
+            }
             _ => {}
         }
     }
@@ -1443,7 +1481,9 @@ impl App for AccountsApp {
             .restyle(page::inks(&self.forms.paint()).is_some());
         self.sync_row(ctx);
         let mut reply = self.dispatch(win, ev, ctx);
-        reply.quit |= self.ending() && !self.working() && !self.error.is_shown();
+        let handing = (self.asking.iter()).any(|(_, a)| matches!(a, Ask::HandOver { .. }));
+        let told = self.error.is_shown() || handing;
+        reply.quit |= self.ending() && !self.working() && !told;
         let (w, h) = self.forms.text.size(self.users.client());
         let size = (w, h + self.users.row_height());
         if reply.ask_size(&mut self.asked, size) {
@@ -2522,6 +2562,71 @@ mod tests {
             app.asking.close();
             app.ask_remove(1002, &mut test_ctx());
             assert_eq!(shield(&app), Some([!admin, !admin, false]), "Delete, Keep");
+        }
+    }
+
+    #[test]
+    fn files_a_delete_left_open_are_handed_over_on_try_again() {
+        const WHY: &str = "The files are still open.";
+        let mut app = stub_accounts(vec![user(1000, "jo", true, true)], Default::default());
+        app.accounts.apply = |ops, _| match ops {
+            [Op::Delete { uid, .. }] => Err(acct::Failure::Open {
+                text: WHY.into(),
+                left: Box::new(acct::Gone {
+                    uid: *uid,
+                    gid: None,
+                    login: "al".into(),
+                    home: Some("/srv/al".into()),
+                    to: None,
+                }),
+            }),
+            [Op::HandOver(left)] if left.uid == 1001 => Ok(()),
+            ops => panic!("{ops:?}"),
+        };
+        app.delete(Op::Delete {
+            uid: 1001,
+            files: acct::Files::Keep,
+        });
+        app.closing = true;
+        let r = app.event(MAIN, Event::Wake, &mut test_ctx());
+        assert!(!r.quit, "a closed window waits for the answer");
+        let up = |app: &AccountsApp| {
+            let b = app.asking.up().map(|(b, _)| b.fields.clone());
+            b.map(|b| (b.text, b.buttons))
+        };
+        let asked = Some((WHY.into(), vec!["&Try Again".into(), "Close".into()]));
+        assert_eq!(up(&app), asked);
+
+        // Another read is out when the button is pressed.
+        let (_tx, rx) = channel();
+        app.job = Some((rx, After::Read));
+        let ask = app.asking.close().unwrap();
+        app.answered(ask, Some(0));
+        assert_eq!(up(&app), asked, "the question stays");
+        assert_eq!(error_text(&app), Some(tr!("accounts-busy")));
+        app.error.close();
+        app.job = None;
+
+        let ask = app.asking.close().unwrap();
+        app.answered(ask, Some(0));
+        let r = app.event(MAIN, Event::Wake, &mut test_ctx());
+        assert!(r.quit && app.asking.is_empty() && !app.error.is_shown());
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_asks_for_the_package_only_when_the_service_is_missing() {
+        for (name, says) in [
+            ("ServiceUnknown", tr!("accounts-unreadable")),
+            ("NoReply", tr!("accounts-unread")),
+        ] {
+            let mut app = AccountsApp::new();
+            let name = format!("org.freedesktop.DBus.Error.{name}");
+            let (tx, rx) = channel();
+            let failed = Err(reprisebus::error::reply(&name, "no answer"));
+            tx.send((Ok(()), failed)).unwrap();
+            app.job = Some((rx, After::Read));
+            assert!(app.accounts_done());
+            assert_eq!(app.users.blank_text(), Some(says), "{name}");
         }
     }
 

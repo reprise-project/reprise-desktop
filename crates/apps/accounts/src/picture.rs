@@ -7,7 +7,7 @@ use reprisekit::art::userpic::{self, Picture};
 use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::Color;
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 
 use crate::acct::User;
 
@@ -65,12 +65,12 @@ pub fn save(src: &Source) -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
         .join("reprise-accounts");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| ioerr::why(&e))?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let path = dir.join(format!("picture-{}-{stamp}.png", std::process::id()));
-    std::fs::write(&path, reprisekit::raster::to_png(&c)).map_err(|e| e.to_string())?;
+    std::fs::write(&path, reprisekit::raster::to_png(&c)).map_err(|e| ioerr::why(&e))?;
     Ok(path)
 }
 

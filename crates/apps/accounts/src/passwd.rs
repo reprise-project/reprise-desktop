@@ -8,7 +8,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 use zeroize::Zeroizing;
 
 #[link(name = "crypt")]
@@ -88,6 +88,8 @@ pub enum Step {
 pub struct Dialogue {
     asked_current: bool,
     asked_new: u8,
+    /// Up to the end of its line, what follows an answer is that answer where the terminal echoed it.
+    answered: bool,
     pending: Zeroizing<String>,
     said: Zeroizing<Vec<String>>,
 }
@@ -107,6 +109,12 @@ impl Dialogue {
         let mut clean = Zeroizing::new(String::with_capacity(out.len()));
         clean.extend(out.chars().filter(|&c| c != '\r'));
         push_wiped(&mut self.pending, &clean);
+        if self.answered
+            && let Some(end) = self.pending.find('\n')
+        {
+            self.pending.drain(..=end);
+            self.answered = false;
+        }
         let tail = self.pending.trim_end();
         if !tail.ends_with(':') {
             return Step::Wait;
@@ -122,6 +130,7 @@ impl Dialogue {
         let prompt = lines.pop().unwrap_or_default().to_lowercase();
         self.pending.clear();
         let (retype, new) = (prompt.contains("retype"), prompt.contains("new"));
+        self.answered = true;
         if prompt.contains("current") && !self.asked_current && self.asked_new == 0 {
             self.asked_current = true;
             Step::Answer(Ask::Current)
@@ -138,46 +147,38 @@ impl Dialogue {
         }
     }
 
+    /// The last line that says more than that it failed. Without one, how far passwd came tells: it
+    /// asks for a new password only once the current one is right.
     pub fn why(&self) -> String {
-        let all = || {
-            self.said
-                .iter()
-                .map(String::as_str)
-                .chain(self.pending.lines())
+        const FAILED: [&str; 2] = [
+            "Authentication token manipulation",
+            "Authentication failure",
+        ];
+        const GENERIC: [&str; 2] = ["Changing password", "password unchanged"];
+        let holds = |l: &str, any: &[&str]| any.iter().any(|part| l.contains(part));
+        let pending = match self.answered {
+            true => "",
+            false => self.pending.as_str(),
         };
-        if all().any(|l| {
-            l.contains("Authentication token manipulation") || l.contains("Authentication failure")
-        }) {
-            return tr!("passwd-current-incorrect");
-        }
-        let last = self
-            .said
-            .iter()
-            .chain(
-                self.pending
-                    .lines()
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-                    .iter(),
-            )
-            .rfind(|l| !l.trim().is_empty() && !l.starts_with("Changing password"))
-            .cloned()
-            .unwrap_or_default();
+        let lines = || (self.said.iter().map(String::as_str)).chain(pending.lines());
+        let telling = |l: &&str| !l.trim().is_empty() && !holds(l, &FAILED) && !holds(l, &GENERIC);
+        let Some(last) = lines().rev().find(telling) else {
+            return match self.asked_new == 0 && lines().any(|l| holds(l, &FAILED)) {
+                true => tr!("passwd-current-incorrect"),
+                false => tr!("passwd-not-changed"),
+            };
+        };
         let last = last.trim();
         let last = last.strip_prefix("passwd: ").unwrap_or(last);
         let last = last.strip_prefix("BAD PASSWORD: ").unwrap_or(last);
-        if last.is_empty() {
-            tr!("passwd-not-changed")
-        } else {
-            let mut s = last.to_string();
-            if let Some(c) = s.get(0..1) {
-                s.replace_range(0..1, &c.to_uppercase());
-            }
-            if !s.ends_with('.') {
-                s.push('.');
-            }
-            s
+        let mut s = last.to_string();
+        if let Some(c) = s.get(0..1) {
+            s.replace_range(0..1, &c.to_uppercase());
         }
+        if !s.ends_with('.') {
+            s.push('.');
+        }
+        s
     }
 }
 
@@ -217,12 +218,13 @@ pub fn change_own(current: &str, new: &str) -> Result<(), String> {
 }
 
 fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
-    let (master, slave) = open_pty().map_err(|e| tr!("passwd-no-terminal", why = e.to_string()))?;
+    let (master, slave) =
+        open_pty().map_err(|e| tr!("passwd-no-terminal", why = ioerr::why(&e)))?;
     let tty = |fd: &OwnedFd| fd.try_clone().map(Stdio::from);
     cmd.env("LC_ALL", "C")
-        .stdin(tty(&slave).map_err(|e| e.to_string())?)
-        .stdout(tty(&slave).map_err(|e| e.to_string())?)
-        .stderr(tty(&slave).map_err(|e| e.to_string())?);
+        .stdin(tty(&slave).map_err(|e| ioerr::why(&e))?)
+        .stdout(tty(&slave).map_err(|e| ioerr::why(&e))?)
+        .stderr(tty(&slave).map_err(|e| ioerr::why(&e))?);
     // SAFETY: setsid and the ioctl are async-signal-safe; the child makes the pty its
     // controlling terminal, as passwd's PAM conversation expects.
     unsafe {
@@ -235,7 +237,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
     }
     let mut child = cmd
         .spawn()
-        .map_err(|e| tr!("passwd-start-failed", why = e.to_string()))?;
+        .map_err(|e| tr!("passwd-start-failed", why = ioerr::why(&e)))?;
     // The command keeps its copies of the slave until dropped; any left open here
     // stop the master hanging up when passwd exits.
     drop(cmd);
@@ -288,7 +290,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
     if refused.is_some() {
         let _ = child.kill();
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
+    let status = child.wait().map_err(|e| ioerr::why(&e))?;
     match refused {
         Some(why) => Err(why),
         None if status.success() => Ok(()),
@@ -350,16 +352,16 @@ mod tests {
         );
     }
 
-    /// Three prompts, each read with echo off; "old", then the same new one twice, succeeds.
+    /// Prompts read with echo off: "old", then the same new one twice, succeeds.
     fn fake_passwd() -> Command {
         let mut c = Command::new("sh");
         c.arg("-c").arg(
             "ask() { printf '%s' \"$1\"; stty -echo; read -r \"$2\"; stty echo; printf '\\n'; }; \
+             fail() { echo 'passwd: Authentication token manipulation error'; exit 10; }; \
              printf 'Changing password for jo.\\n'; \
-             ask 'Current password: ' a; ask 'New password: ' b; ask 'Retype new password: ' c; \
-             if [ \"$a\" = old ] && [ \"$b\" = \"$c\" ]; then \
-               echo 'passwd: password updated successfully'; \
-             else echo 'passwd: Authentication token manipulation error'; exit 10; fi",
+             ask 'Current password: ' a; [ \"$a\" = old ] || fail; \
+             ask 'New password: ' b; ask 'Retype new password: ' c; \
+             [ \"$b\" = \"$c\" ] || fail; echo 'passwd: password updated successfully'",
         );
         c
     }
@@ -372,10 +374,7 @@ mod tests {
             talk(fake_passwd(), "wrong", "new pw"),
             Err("The current password is not correct.".into())
         );
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "no wait for the quiet timeout"
-        );
+        assert!(start.elapsed() < QUIET, "no wait for the quiet timeout");
     }
 
     #[test]
@@ -409,10 +408,7 @@ mod tests {
     fn each_answer_waits_until_passwd_has_turned_echo_off() {
         let start = Instant::now();
         assert_eq!(talk(slow_echo_passwd(), "old", "new pw"), Ok(()));
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "no wait for the quiet timeout"
-        );
+        assert!(start.elapsed() < QUIET, "no wait for the quiet timeout");
     }
 
     #[test]
@@ -506,10 +502,33 @@ mod tests {
         let mut d = Dialogue::default();
         assert_eq!(d.why(), "The password was not changed.");
         d.feed("Current password: ");
+        d.feed("hunter2");
+        assert_eq!(d.why(), "The password was not changed.", "an echoed answer");
+        d.feed("\r\npasswd: Authentication token manipulation error\r\n");
+        assert_eq!(d.why(), "The current password is not correct.");
+        let mut d = Dialogue::default();
+        d.feed("Current password: ");
         d.feed("\npasswd: Have exhausted maximum number of retries for service\n");
         assert_eq!(
             d.why(),
             "Have exhausted maximum number of retries for service."
         );
+    }
+
+    #[test]
+    fn a_right_current_password_is_never_called_wrong() {
+        const FAILED: &str = "passwd: Authentication token manipulation error\r\n\
+                              passwd: password unchanged\r\n";
+        let mut d = Dialogue::default();
+        d.feed("Changing password for jo.\r\nCurrent password: ");
+        d.feed("\r\nYou must wait longer to change your password.\r\n");
+        d.feed(FAILED);
+        assert_eq!(d.why(), "You must wait longer to change your password.");
+        let mut d = Dialogue::default();
+        d.feed("Current password: ");
+        d.feed("\r\nNew password: ");
+        d.feed("\r\nRetype new password: ");
+        d.feed(&format!("\r\n{FAILED}"));
+        assert_eq!(d.why(), "The password was not changed.");
     }
 }
