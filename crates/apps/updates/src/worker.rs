@@ -2,15 +2,17 @@
 //! checks on a schedule; others check when PackageKit, fwupd or a Flatpak
 //! installation says something changed, and one watches for a restart the system needs.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use futures_util::FutureExt;
-use futures_util::stream::StreamExt;
+use futures_util::future::{Either, select};
+use futures_util::stream::{BoxStream, StreamExt};
+use reprisebus::Signal;
 use reprisekit::tr;
 use zbus::Connection;
 
+use crate::access::Access;
 use crate::flatpakrun::Stop;
 use crate::model::{self, Fetch, Found, Group, Install, Op, Origin, Request, Restart, Update};
 use crate::{flatpak, fwupd, packagekit, snap};
@@ -64,16 +66,49 @@ pub enum Msg {
     /// Nothing was installed: the picked Flatpak updates bring along these operations, or change
     /// what was not told.
     Needs(Vec<Op>),
-    Installed(Result<Restart, Failure>),
+    Installed(Outcome),
     /// The restart the system needs that no install here asked for, at start and on each change.
     RestartDue(Option<crate::restart::Due>),
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// The most a stage that went through asks for, `None` when none did.
+    pub installed: Option<Restart>,
+    /// Why the others failed, each reason once.
+    pub failures: Vec<String>,
+    /// A stage ended at a dismissed password prompt, which is no failure.
+    pub dismissed: bool,
+    /// The name of each program that got access its line did not tell, and that access.
+    pub late: Vec<(String, BTreeSet<Access>)>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
-pub enum Failure {
-    /// Every password prompt was dismissed: nothing was installed and nothing to tell.
+enum Failure {
     Dismissed,
     Text(String),
+}
+
+/// How a stage ended. One Flatpak run can go through in part.
+#[derive(Debug)]
+struct Ended {
+    installed: Option<Restart>,
+    failed: Option<Failure>,
+    late: Vec<(String, BTreeSet<Access>)>,
+}
+
+impl From<Result<Restart, Failure>> for Ended {
+    fn from(ended: Result<Restart, Failure>) -> Ended {
+        let (installed, failed) = match ended {
+            Ok(restart) => (Some(restart), None),
+            Err(why) => (None, Some(why)),
+        };
+        Ended {
+            installed,
+            failed,
+            late: Vec::new(),
+        }
+    }
 }
 
 type Poster = repriseapp::Poster<Msg>;
@@ -268,7 +303,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                         }
                         Err(why) => {
                             log::warn!("planning the Flatpak updates: {why}");
-                            Err(Failure::Text(why))
+                            outcome(vec![Err(Failure::Text(why)).into()])
                         }
                     };
                     poster.post(Msg::Installed(done));
@@ -393,8 +428,16 @@ async fn check(
     let refresh = fetch >= Fetch::Due;
     let mut found = Found::new();
     if let Some(c) = conn {
+        let refreshed = match refresh {
+            true => packagekit::refresh(c).await,
+            false => Ok(()),
+        };
+        // After the refresh, whose own change signal is then no news.
         read.insert(Group::Packages, Instant::now());
-        let found_packagekit = packagekit::updates(c, refresh).await;
+        let found_packagekit = match refreshed {
+            Ok(()) => packagekit::updates(c).await,
+            Err(e) => Err(e),
+        };
         let missing = matches!(found_packagekit, Err(packagekit::Error::Unavailable));
         poster.post(Msg::NoPackageKit(missing));
         match found_packagekit {
@@ -535,6 +578,9 @@ fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<(Vec<Op>, Plans), Stri
     Ok((out, plans))
 }
 
+/// The most of a name in a sentence, in characters: its source picks it.
+const NAME_MOST: usize = 60;
+
 fn ref_name(refs: &[Update], id: &str) -> String {
     refs.iter()
         .find(|u| u.id.split('/').nth(1) == Some(id))
@@ -547,7 +593,7 @@ async fn install(
     plans: &Plans,
     poster: &Poster,
     jobs: &Jobs,
-) -> Result<Restart, Failure> {
+) -> Outcome {
     let stages = stages(updates);
     let n = stages.len().max(1) as f64;
     let mut doing = tr!("install-preparing");
@@ -566,57 +612,66 @@ async fn install(
                 doing: doing.clone(),
             });
         };
-        let done = match (stage, conn) {
+        let done: Ended = match (stage, conn) {
             (Stage::Flatpak(at, refs), _) => {
                 let ids: Vec<String> = refs.iter().map(|u| u.id.clone()).collect();
                 let plan = plans.get(&at).map_or(&[][..], Vec::as_slice);
-                flatpak::install(at, &ids, plan, &mut |id, f| {
+                let ran = flatpak::install(at, &ids, plan, &mut |id, f| {
                     let line = (!id.is_empty())
                         .then(|| tr!("install-updating", name = ref_name(&refs, id)));
                     report(Some(f), line);
-                })
-                .map(|()| Restart::None)
-                .map_err(|e| match e {
+                });
+                let failed = ran.ended.err().map(|e| match e {
                     Stop::Dismissed => Failure::Dismissed,
                     Stop::Changed => Failure::Text(tr!("flatpak-plan-changed")),
                     Stop::Declined | Stop::Access(_) => Failure::Text(tr!("flatpak-plan-unread")),
                     Stop::Failed(why) => Failure::Text(why),
-                })
+                });
+                let name = |id: String| {
+                    let planned = plan.iter().find(|op| op.id == id);
+                    let name = planned.map_or(id, |op| op.name.clone());
+                    reprisefs::names::shown_line(&name, NAME_MOST)
+                };
+                Ended {
+                    installed: ran.some.then_some(Restart::None),
+                    failed,
+                    late: (ran.late.into_iter())
+                        .map(|(id, access)| (name(id), access))
+                        .collect(),
+                }
             }
             (Stage::Snap(snaps), _) => {
                 let jobs = jobs.clone();
                 let ended = move || jobs.send(Job::Changed(Group::Snap, Instant::now()));
-                match snap::install(&snaps, &mut report, ended) {
-                    Ok(()) => Ok(Restart::None),
-                    Err(snap::Error::Dismissed) => Err(Failure::Dismissed),
-                    Err(snap::Error::Failed(e)) => Err(Failure::Text(e)),
-                }
+                (snap::install(&snaps, &mut report, ended).map(|()| Restart::None))
+                    .map_err(|e| match e {
+                        snap::Error::Dismissed => Failure::Dismissed,
+                        snap::Error::Failed(e) => Failure::Text(e),
+                    })
+                    .into()
             }
-            (_, None) => Err(Failure::Text(tr!("install-no-bus"))),
-            (Stage::Packages(ids), Some(c)) => {
-                match packagekit::install(c, ids, &mut report).await {
-                    Ok(r) => Ok(r),
-                    Err(packagekit::Error::Unavailable) => {
-                        Err(Failure::Text(tr!("install-no-packagekit")))
+            (_, None) => Err(Failure::Text(tr!("install-no-bus"))).into(),
+            (Stage::Packages(ids), Some(c)) => (packagekit::install(c, ids, &mut report).await)
+                .map_err(|e| match e {
+                    packagekit::Error::Unavailable => Failure::Text(tr!("install-no-packagekit")),
+                    packagekit::Error::Dismissed => Failure::Dismissed,
+                    packagekit::Error::Failed(e) | packagekit::Error::SystemPackage(e) => {
+                        Failure::Text(e)
                     }
-                    Err(packagekit::Error::Dismissed) => Err(Failure::Dismissed),
-                    Err(packagekit::Error::Failed(e) | packagekit::Error::SystemPackage(e)) => {
-                        Err(Failure::Text(e))
-                    }
-                }
-            }
+                })
+                .into(),
             (Stage::Firmware(u), Some(c)) => {
-                match fwupd::install(c, &u, &mut report, &mut |r| poster.post(Msg::Request(r)))
-                    .await
-                {
-                    Ok(r) => Ok(r),
-                    Err(fwupd::Error::Unavailable) => Err(Failure::Text(tr!("install-no-fwupd"))),
-                    Err(fwupd::Error::Dismissed) => Err(Failure::Dismissed),
-                    Err(fwupd::Error::Failed(e)) => Err(Failure::Text(e)),
-                }
+                let ask = &mut |r| poster.post(Msg::Request(r));
+                (fwupd::install(c, &u, &mut report, ask).await)
+                    .map_err(|e| match e {
+                        fwupd::Error::Unavailable => Failure::Text(tr!("install-no-fwupd")),
+                        fwupd::Error::Dismissed => Failure::Dismissed,
+                        fwupd::Error::Failed(e) => Failure::Text(e),
+                    })
+                    .into()
             }
         };
-        if let Err(Failure::Text(e)) = &done {
+        if let Some(Failure::Text(e)) = &done.failed {
             log::warn!("installing updates: {e}");
         }
         done_stages.push(done);
@@ -624,18 +679,18 @@ async fn install(
     outcome(done_stages)
 }
 
-/// The stages' results as one: the first failure with something to tell, else the
-/// restart the installed stages ask for, else (every prompt dismissed) a dismissal.
-fn outcome(stages: Vec<Result<Restart, Failure>>) -> Result<Restart, Failure> {
-    let mut restart = None;
+fn outcome(stages: Vec<Ended>) -> Outcome {
+    let mut out = Outcome::default();
     for done in stages {
-        match done {
-            Ok(r) => restart = Some(restart.unwrap_or(Restart::None).max(r)),
-            Err(Failure::Dismissed) => {}
-            Err(e) => return Err(e),
+        out.installed = out.installed.max(done.installed);
+        out.late.extend(done.late);
+        match done.failed {
+            Some(Failure::Text(why)) if !out.failures.contains(&why) => out.failures.push(why),
+            Some(Failure::Dismissed) => out.dismissed = true,
+            _ => {}
         }
     }
-    restart.ok_or(Failure::Dismissed)
+    out
 }
 
 async fn watch(jobs: Jobs) {
@@ -655,51 +710,52 @@ async fn watch_packagekit(conn: &Connection, jobs: &Jobs) {
         .member("UpdatesChanged")
         .build()
         .map(Into::into);
-    let mut signals = match rule {
+    let signals = match rule {
         Ok(r) => reprisebus::signals(conn, packagekit::NAME, vec![r]).await,
         Err(e) => {
             log::warn!("no match rule for UpdatesChanged: {e}");
             return;
         }
     };
-    loop {
-        match signals.next().await {
-            None => return,
-            Some(reprisebus::Signal::OwnerChanged) => continue,
-            Some(reprisebus::Signal::Message(_)) => {}
-        }
-        let heard = Instant::now();
-        async_io::Timer::after(SETTLE).await;
-        while let Some(Some(_)) = signals.next().now_or_never() {}
-        jobs.send(Job::Changed(Group::Packages, heard));
-    }
+    bursts(signals, Group::Packages, SETTLE, jobs).await;
 }
 
 async fn watch_fwupd(conn: &Connection, jobs: &Jobs) {
-    let mut signals = match fwupd::change_rules() {
+    let signals = match fwupd::change_rules() {
         Ok(rules) => reprisebus::signals(conn, fwupd::NAME, rules).await,
         Err(e) => {
             log::warn!("no match rules for fwupd changes: {e}");
             return;
         }
     };
+    bursts(signals, Group::Firmware, SETTLE, jobs).await;
+}
+
+/// Once no signal came for `settle`, asks for a check of what the last one of the burst said: a
+/// check that read `group` between two of them missed the later one.
+async fn bursts(
+    mut signals: BoxStream<'static, Signal>,
+    group: Group,
+    settle: Duration,
+    jobs: &Jobs,
+) {
     loop {
         match signals.next().await {
             None => return,
-            Some(reprisebus::Signal::OwnerChanged) => continue,
-            Some(reprisebus::Signal::Message(_)) => {}
+            Some(Signal::OwnerChanged) => continue,
+            Some(Signal::Message(_)) => {}
         }
         let mut last = Instant::now();
         loop {
-            let timer = async_io::Timer::at(last + SETTLE);
+            let timer = async_io::Timer::at(last + settle);
             futures_util::pin_mut!(timer);
-            match futures_util::future::select(signals.next(), timer).await {
-                futures_util::future::Either::Left((None, _)) => return,
-                futures_util::future::Either::Left((Some(_), _)) => last = Instant::now(),
-                futures_util::future::Either::Right(_) => break,
+            match select(signals.next(), timer).await {
+                Either::Left((None, _)) => return,
+                Either::Left((Some(_), _)) => last = Instant::now(),
+                Either::Right(_) => break,
             }
         }
-        jobs.send(Job::Changed(Group::Firmware, last));
+        jobs.send(Job::Changed(group, last));
     }
 }
 
@@ -769,18 +825,83 @@ mod tests {
     }
 
     #[test]
-    fn a_dismissed_stage_is_silent_unless_every_stage_was_dismissed() {
-        let text = || Err(Failure::Text("No network.".into()));
-        assert_eq!(
-            outcome(vec![Err(Failure::Dismissed), Ok(Restart::System)]),
-            Ok(Restart::System)
-        );
-        assert_eq!(outcome(vec![Err(Failure::Dismissed), text()]), text());
-        assert_eq!(outcome(vec![Ok(Restart::None), text()]), text());
-        assert_eq!(
-            outcome(vec![Err(Failure::Dismissed), Err(Failure::Dismissed)]),
-            Err(Failure::Dismissed)
-        );
+    fn an_install_ends_in_what_went_through_and_every_reason_it_failed() {
+        let failed = |why: &str| Err(Failure::Text(why.into()));
+        let dismissed = || Err(Failure::Dismissed);
+        for (stages, installed, dismissed, failures) in [
+            (
+                vec![dismissed(), Ok(Restart::System)],
+                Some(Restart::System),
+                true,
+                &[][..],
+            ),
+            (vec![dismissed(), dismissed()], None, true, &[]),
+            (
+                vec![dismissed(), failed("No network.")],
+                None,
+                true,
+                &["No network."],
+            ),
+            (
+                vec![Ok(Restart::System), Ok(Restart::None), failed("Busy.")],
+                Some(Restart::System),
+                false,
+                &["Busy."],
+            ),
+            (
+                vec![failed("Busy."), failed("Full."), failed("Busy.")],
+                None,
+                false,
+                &["Busy.", "Full."],
+            ),
+        ] {
+            let said = outcome(stages.into_iter().map(Ended::from).collect());
+            assert_eq!(said.installed, installed, "{failures:?}");
+            assert_eq!(said.dismissed, dismissed, "{failures:?}");
+            assert_eq!(said.failures, failures);
+        }
+        let partly = Ended {
+            installed: Some(Restart::None),
+            failed: Some(Failure::Text("Busy.".into())),
+            late: vec![("Pinball".into(), [Access::Files].into())],
+        };
+        let said = outcome(vec![Err(Failure::Dismissed).into(), partly]);
+        assert_eq!(said.installed, Some(Restart::None));
+        assert_eq!((said.failures.len(), said.late.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_burst_of_changes_counts_from_its_last_one() {
+        let signal = || {
+            let m = zbus::Message::signal("/a", "a.b", "Changed");
+            Signal::Message(m.build(&()).unwrap())
+        };
+        let (tx, rx) = channel();
+        let (said, second) = channel();
+        let signals = futures_util::stream::iter([false, true]).then(move |late| {
+            let said = said.clone();
+            async move {
+                if late {
+                    async_io::Timer::after(Duration::from_millis(50)).await;
+                    said.send(Instant::now()).unwrap();
+                }
+                signal()
+            }
+        });
+        let signals = signals.chain(futures_util::stream::pending()).boxed();
+        let jobs = Jobs(tx);
+        std::thread::spawn(move || {
+            zbus::block_on(bursts(
+                signals,
+                Group::Packages,
+                Duration::from_millis(200),
+                &jobs,
+            ))
+        });
+        let Ok(Job::Changed(Group::Packages, at)) = rx.recv_timeout(Duration::from_secs(60)) else {
+            panic!("no change");
+        };
+        assert!(at >= second.recv().unwrap());
     }
 
     #[test]

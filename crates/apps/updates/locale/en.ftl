@@ -102,6 +102,10 @@ balloon-news-body = { $updates } { $count ->
     }.
 check-failed = Reprise could not check for updates. { $why }
 install-failed = The updates could not be installed. { $why }
+install-some-failed = Some updates could not be installed. { $why }
+install-late = The updates were installed. { $why }
+# $access is a sentence for each access (the "access-" messages). Programs... is open-programs.
+install-late-access = { $name } can do more now than Reprise could tell before. { $access } If you do not want that, click Programs... and uninstall it.
 balloon-installed-title = Updates installed
 balloon-installed-restart = Restart your computer to finish installing them.
 balloon-installed-logoff = Log off and back on to finish installing them.
@@ -134,6 +138,8 @@ balloon-restart-now = Restart Now
 balloon-later = Later
 install-preparing = Preparing to install
 install-failed-title = Updates were not installed
+install-some-failed-title = Not all updates were installed
+install-late-title = An update brought wide access
 install-needs-title = More updates are needed
 install-updating = Updating { $name }
 install-no-bus = There is no system bus.

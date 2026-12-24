@@ -98,14 +98,18 @@ fn action(rows: &[Row], bundle: bool) -> &'static str {
     }
 }
 
-/// Flatpak says the same when polkit forbids it outright and when the prompt was dismissed.
+/// Flatpak says the same when polkit forbids it outright and when the prompt was dismissed. What
+/// failed beside a dismissed prompt is told.
 fn stop(stderr: &str, verdict: impl FnOnce() -> Verdict) -> Stop {
-    if !stderr.contains("not allowed for user") {
-        return Stop::Failed(flatpak::complaint(stderr));
+    let mut why = flatpak::reasons(stderr);
+    let all = why.len();
+    why.retain(|line| !line.contains("not allowed for user"));
+    if why.len() < all && verdict() == Verdict::Refused {
+        why.push(reprisekit::kit_tr!("polkit-not-allowed"));
     }
-    match verdict() {
-        Verdict::Refused => Stop::Failed(reprisekit::kit_tr!("polkit-not-allowed")),
-        Verdict::Prompts | Verdict::Allowed => Stop::Dismissed,
+    match why.is_empty() {
+        true => Stop::Dismissed,
+        false => Stop::Failed(why.join(" ")),
     }
 }
 
@@ -670,6 +674,13 @@ mod tests {
         assert_eq!(stop(said, || Verdict::Refused), told);
         assert_eq!(stop(said, || Verdict::Prompts), Stop::Dismissed);
         assert_eq!(stop(said, || Verdict::Allowed), Stop::Dismissed);
+        let both = format!("Error: no network\nError: {}\nerror: errors", &said[7..]);
+        let why = stop(&both, || Verdict::Prompts);
+        assert_eq!(
+            why,
+            Stop::Failed("No network.".into()),
+            "beside a dismissed prompt"
+        );
         let other = stop("error: no space left", || Verdict::Refused);
         assert_eq!(other, Stop::Failed("No space left.".into()));
     }

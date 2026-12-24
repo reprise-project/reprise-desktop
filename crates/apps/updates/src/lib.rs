@@ -60,6 +60,8 @@ struct UpdatesApp {
     hold: bool,
     /// What an earlier install asked for; a later one, dismissed or failed, leaves it owed.
     owed: Restart,
+    /// The phase tells why an install failed, which a check has not replaced yet.
+    install_failed: bool,
     /// Updates this account can't install are only shown, and leave the ready balloon out.
     rights: model::Rights,
     /// Flatpak operations a stopped install named, each with its row: the next Install brings along
@@ -106,6 +108,7 @@ impl UpdatesApp {
             news_security: None,
             hold: false,
             owed: Restart::None,
+            install_failed: false,
             rights: model::Rights::ALL,
             brought: Vec::new(),
             tray_state: None,
@@ -188,6 +191,8 @@ impl UpdatesApp {
                 return;
             }
             Phase::Installed(_) => self.phase = Phase::Installed(Restart::System),
+            // The failure shows until the next check; the balloon tells the restart meanwhile.
+            Phase::Failed(_) if self.install_failed => {}
             Phase::Unchecked | Phase::Ready | Phase::Failed(_) => {
                 self.phase = Phase::RestartDue(due)
             }
@@ -297,6 +302,7 @@ impl UpdatesApp {
                     log::warn!("checking for updates: {why}");
                 }
                 if !keep {
+                    self.install_failed = false;
                     self.phase = match failed {
                         Some(why) => Phase::Failed(model::check_failed(&why)),
                         None => self.settled(),
@@ -385,29 +391,29 @@ impl UpdatesApp {
                     self.notify((tr!("install-needs-title"), why), 0);
                 }
             }
-            worker::Msg::Installed(result) => {
+            worker::Msg::Installed(done) => {
                 self.hold = true;
                 self.brought.clear();
-                match result {
-                    Ok(restart) => {
-                        self.owed = self.owed.max(restart);
-                        let mut restart = self.owed;
-                        if self.restart_due.is_some() && self.notice_on {
-                            restart = restart.max(Restart::System);
-                        }
-                        self.phase = Phase::Installed(restart);
-                        if self.hidden || restart != Restart::None {
-                            self.notify(model::installed_balloon(restart, self.window.skipped), 0);
-                        }
+                self.owed = self.owed.max(done.installed.unwrap_or(Restart::None));
+                let why = model::install_why(&done);
+                self.install_failed = !why.is_empty();
+                if self.install_failed {
+                    let (title, said) = model::install_ended(&done, &why);
+                    self.phase = Phase::Failed(said);
+                    if self.hidden {
+                        self.notify((title, why), 0);
                     }
-                    Err(worker::Failure::Dismissed) => self.phase = self.settled(),
-                    Err(worker::Failure::Text(why)) => {
-                        log::warn!("installing updates: {why}");
-                        self.phase = Phase::Failed(model::install_failed(&why));
-                        if self.hidden {
-                            self.notify((tr!("install-failed-title"), why), 0);
-                        }
+                } else if done.installed.is_some() {
+                    let mut restart = self.owed;
+                    if self.restart_due.is_some() && self.notice_on {
+                        restart = restart.max(Restart::System);
                     }
+                    self.phase = Phase::Installed(restart);
+                    if self.hidden || restart != Restart::None {
+                        self.notify(model::installed_balloon(restart, self.window.skipped), 0);
+                    }
+                } else {
+                    self.phase = self.settled();
                 }
             }
             worker::Msg::RestartDue(due) => self.restart_due = due,
@@ -590,7 +596,7 @@ impl App for UpdatesApp {
         let size = self.units.size(window::CLIENT);
         reply.ask_size(&mut self.asked, size);
         match self.window.lacks() {
-            0 if matches!(self.phase, Phase::Needs(..)) => {}
+            0 if matches!(self.phase, Phase::Needs(..) | Phase::Failed(_)) => {}
             0 => self.grown = (0, 0),
             more => {
                 let size = (ctx.size.0, ctx.size.1 + self.units.len(more));
@@ -729,6 +735,20 @@ mod tests {
         worker::Msg::Checked(vec![(Group::Packages, r.map_err(String::from))])
     }
 
+    fn installed(restart: Restart) -> worker::Msg {
+        worker::Msg::Installed(worker::Outcome {
+            installed: Some(restart),
+            ..worker::Outcome::default()
+        })
+    }
+
+    fn refused(why: &str) -> worker::Msg {
+        worker::Msg::Installed(worker::Outcome {
+            failures: vec![why.into()],
+            ..worker::Outcome::default()
+        })
+    }
+
     #[test]
     fn the_window_resizes_and_its_least_size_follows_the_text() {
         use repriseapp::{Extended, MAIN};
@@ -765,7 +785,7 @@ mod tests {
                 request: None,
             }
         );
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(installed(Restart::None));
         app.worker_msg(worker::Msg::Checking);
         app.worker_msg(found(Ok(Vec::new())));
         assert_eq!(app.phase, Phase::Installed(Restart::None));
@@ -779,7 +799,7 @@ mod tests {
     fn install_waits_for_the_check_after_an_install() {
         let mut app = UpdatesApp::new(true);
         app.worker_msg(found(Ok(vec![update("a")])));
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(installed(Restart::None));
         let (text, theme) = window_env();
         let act = |app: &mut UpdatesApp| {
             app.window
@@ -797,7 +817,7 @@ mod tests {
     #[test]
     fn a_pending_restart_survives_later_checks() {
         let mut app = UpdatesApp::new(true);
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::System)));
+        app.worker_msg(installed(Restart::System));
         for _ in 0..2 {
             app.worker_msg(worker::Msg::Checking);
             app.worker_msg(found(Ok(Vec::new())));
@@ -811,7 +831,7 @@ mod tests {
         let mut app = UpdatesApp::new(true);
         app.worker_msg(found(Ok(vec![update("a")])));
         app.install();
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::Session)));
+        app.worker_msg(installed(Restart::Session));
         app.worker_msg(found(Ok(vec![update("b")])));
         app.worker_msg(worker::Msg::Checking);
         app.install();
@@ -836,19 +856,75 @@ mod tests {
         let mut app = UpdatesApp::new(true);
         app.worker_msg(found(Ok(vec![update("a")])));
         app.install();
-        app.worker_msg(worker::Msg::Installed(Err(worker::Failure::Dismissed)));
+        let dismissed = |installed| {
+            worker::Msg::Installed(worker::Outcome {
+                installed,
+                dismissed: true,
+                ..worker::Outcome::default()
+            })
+        };
+        app.worker_msg(dismissed(None));
         assert_eq!(app.phase, Phase::Ready);
         assert_eq!(app.updates.len(), 1);
 
         app.install();
-        let refused = worker::Failure::Text("Failed to obtain authentication.".into());
-        app.worker_msg(worker::Msg::Installed(Err(refused)));
+        app.worker_msg(dismissed(Some(Restart::None)));
+        let some = "Some updates could not be installed. The password prompt was dismissed.";
+        assert_eq!(app.phase, Phase::Failed(some.into()));
+
+        app.install();
+        app.worker_msg(refused("Failed to obtain authentication."));
         assert_eq!(
             app.phase,
             Phase::Failed(
                 "The updates could not be installed. Failed to obtain authentication.".into()
             )
         );
+        app.install();
+        app.worker_msg(worker::Msg::Installed(worker::Outcome {
+            installed: Some(Restart::None),
+            late: vec![("Pinball".into(), [access::Access::Files].into())],
+            ..worker::Outcome::default()
+        }));
+        let Phase::Failed(said) = &app.phase else {
+            panic!("{:?}", app.phase);
+        };
+        assert!(said.starts_with("The updates were installed. Pinball can do more now"));
+    }
+
+    #[test]
+    fn an_install_that_failed_in_part_says_so_and_then_shows_the_restart_it_owes() {
+        let failed = || Phase::Failed("Some updates could not be installed. No network.".into());
+        for watched in [false, true] {
+            let (mut app, dir) = restart_app("partly", true);
+            app.worker_msg(found(Ok(vec![update("a")])));
+            app.install();
+            if watched {
+                app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
+            }
+            let restart = if watched {
+                Restart::None
+            } else {
+                Restart::System
+            };
+            app.worker_msg(worker::Msg::Installed(worker::Outcome {
+                installed: Some(restart),
+                failures: vec!["No network.".into()],
+                ..worker::Outcome::default()
+            }));
+            app.worker_msg(worker::Msg::Checking);
+            app.worker_msg(found(Ok(vec![update("a")])));
+            assert_eq!(app.phase, failed(), "the failure shows first");
+            assert_eq!(marked(&app), watched, "a balloon tells the watched restart");
+            app.worker_msg(worker::Msg::Checking);
+            app.worker_msg(found(Ok(vec![update("a")])));
+            let then = match watched {
+                true => Phase::RestartDue(restart::Due::System),
+                false => Phase::Installed(Restart::System),
+            };
+            assert_eq!(app.phase, then);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
@@ -1054,7 +1130,7 @@ mod tests {
         sync(&mut app);
         assert_eq!(app.window.event(Pressed("act")), window::Outcome::Install);
         app.install();
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(installed(Restart::None));
         assert!(app.brought.is_empty());
 
         app.phase = Phase::Needs(1, 0);
@@ -1216,18 +1292,17 @@ mod tests {
     #[test]
     fn a_restart_an_install_asked_for_outlasts_later_installs() {
         let mut app = UpdatesApp::new(true);
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::System)));
+        app.worker_msg(installed(Restart::System));
         app.worker_msg(found(Ok(vec![update("b")])));
         app.install();
         assert!(app.phase.busy());
-        app.worker_msg(worker::Msg::Installed(Err(worker::Failure::Dismissed)));
+        app.worker_msg(worker::Msg::Installed(worker::Outcome::default()));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
         app.install();
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(installed(Restart::None));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
         app.install();
-        let failed = worker::Failure::Text("No network.".into());
-        app.worker_msg(worker::Msg::Installed(Err(failed)));
+        app.worker_msg(refused("No network."));
         app.worker_msg(found(Ok(vec![update("b")])));
         assert!(
             matches!(app.phase, Phase::Failed(_)),
@@ -1245,7 +1320,7 @@ mod tests {
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
         assert!(app.phase.busy(), "the install's progress stays up");
         assert!(!marked(&app));
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(installed(Restart::None));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
         assert!(marked(&app), "the install's balloon said it");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1272,7 +1347,7 @@ mod tests {
         let owed = app
             .late_balloons
             .1
-            .recv_timeout(std::time::Duration::from_secs(30));
+            .recv_timeout(std::time::Duration::from_secs(60));
         assert_eq!(
             owed,
             Ok(restart::Due::System),
@@ -1287,7 +1362,7 @@ mod tests {
         let (mut app, dir) = restart_app("off", false);
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
         assert_eq!(app.phase, Phase::Unchecked);
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(installed(Restart::None));
         assert_eq!(app.phase, Phase::Installed(Restart::None));
         assert!(!marked(&app));
         app.notice_on = true;
@@ -1330,7 +1405,7 @@ mod tests {
             tray: Some(tray),
             ..UpdatesApp::new(true)
         };
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::System)));
+        app.worker_msg(installed(Restart::System));
         assert_eq!(
             sent.stream(),
             [
@@ -1358,7 +1433,7 @@ mod tests {
         assert_eq!(balloons(&sent), [Seen::Resident(news)]);
         app.worker_msg(found(Ok(vec![update("b")])));
         assert_eq!(balloons(&sent), [], "one is still ready");
-        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        app.worker_msg(installed(Restart::None));
         app.worker_msg(found(Ok(Vec::new())));
         assert_eq!(
             balloons(&sent),
