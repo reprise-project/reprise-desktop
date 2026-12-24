@@ -265,9 +265,8 @@ pub fn told_row(op: &Op, u: &Update) -> Update {
     }
 }
 
-/// What installing `picked` by the plan `ops` changes unpicked and not `allowed`: what comes along,
-/// and a picked app that goes for another one or gets wide access. None when a picked update is missing from the plan,
-/// which then was not read right.
+/// What the plan `ops` does beyond updating `picked` and what is `allowed`. None when a picked
+/// update is missing from the plan, which then was not read right.
 pub fn unpicked(ops: &[Op], picked: &[Update], allowed: &[Op]) -> Option<Vec<Op>> {
     if !picked.iter().all(|u| ops.iter().any(|op| op.is(u))) {
         return None;

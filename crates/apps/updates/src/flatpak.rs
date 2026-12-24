@@ -308,6 +308,12 @@ impl Row {
         };
         format!("{}/{arch}/{}", self.id, self.branch)
     }
+
+    /// Whether it installs `reference` (`runtime/ID/ARCH/BRANCH`).
+    fn brings(&self, reference: &str) -> bool {
+        let own = reference.split_once('/').map(|(_, own)| own);
+        self.change == Change::Install && own == Some(&self.reference())
+    }
 }
 
 /// Follows a transaction's output: the operation table, then `Updating 2/3… ███▌ 41%  3.9 MB/s`
@@ -915,9 +921,9 @@ pub enum Settled {
     Undo(Vec<String>),
 }
 
-/// A runtime goes again only when it came during the job, no app in `after` runs on it, and it
-/// extends (`ID.Locale`, `ID.GL.default`) no ref that stays.
-pub fn settle(before: &Refs, after: &Refs, installing: bool) -> Settled {
+/// A runtime goes again when one of the job's own `rows` brought it, no app in `after` runs on it,
+/// and it extends (`ID.Locale`, `ID.GL.default`) no ref that stays.
+pub fn settle(before: &Refs, after: &Refs, rows: &[Row], installing: bool) -> Settled {
     let new = |a: &[String], b: &[String]| -> Vec<String> {
         a.iter().filter(|r| !b.contains(r)).cloned().collect()
     };
@@ -935,7 +941,7 @@ pub fn settle(before: &Refs, after: &Refs, installing: bool) -> Settled {
     let id = |r: &str| r.split('/').nth(1).unwrap_or_default().to_string();
     let loose: Vec<String> = new(&after.runtimes, &before.runtimes)
         .into_iter()
-        .filter(|r| !after.used.contains(r))
+        .filter(|r| !after.used.contains(r) && rows.iter().any(|row| row.brings(r)))
         .collect();
     let staying: Vec<String> = (after.apps.iter().chain(&after.runtimes))
         .filter(|r| !loose.contains(r))
@@ -1651,6 +1657,22 @@ mod tests {
         }
     }
 
+    /// The rows of a job that installs all of `refs`' runtimes.
+    fn brings(refs: &Refs) -> Vec<Row> {
+        let row = |r: &String| {
+            let f: Vec<&str> = r.split('/').collect();
+            Row {
+                id: f[1].into(),
+                arch: f[2].into(),
+                branch: f[3].into(),
+                change: Change::Install,
+                remote: "flathub".into(),
+                size: 0,
+            }
+        };
+        refs.runtimes.iter().map(row).collect()
+    }
+
     #[test]
     fn a_cancelled_job_is_done_only_when_its_app_came_or_went() {
         let before = refs_of(&["app/a/x86_64/stable"], &["runtime/p/x86_64/1"], &[]);
@@ -1660,7 +1682,7 @@ mod tests {
             &[],
         );
         assert_eq!(
-            settle(&before, &half, true),
+            settle(&before, &half, &brings(&half), true),
             Settled::Undo(vec!["runtime/q.Locale/x86_64/2".into()])
         );
         let whole = refs_of(
@@ -1668,10 +1690,13 @@ mod tests {
             &["runtime/p/x86_64/1", "runtime/q/x86_64/2"],
             &["runtime/q/x86_64/2"],
         );
-        assert_eq!(settle(&before, &whole, true), Settled::Done);
-        assert_eq!(settle(&before, &before, false), Settled::Undo(Vec::new()));
+        assert_eq!(settle(&before, &whole, &[], true), Settled::Done);
+        assert_eq!(
+            settle(&before, &before, &[], false),
+            Settled::Undo(Vec::new())
+        );
         let gone = refs_of(&[], &["runtime/p/x86_64/1"], &[]);
-        assert_eq!(settle(&before, &gone, false), Settled::Done);
+        assert_eq!(settle(&before, &gone, &[], false), Settled::Done);
     }
 
     #[test]
@@ -1704,21 +1729,24 @@ mod tests {
                 "runtime/org.kde.Platform/x86_64/6.10",
                 "runtime/org.kde.Platform.Locale/x86_64/6.10",
                 "runtime/org.example.New.Locale/x86_64/stable",
+                "runtime/org.example.Another/x86_64/1",
             ],
             &[
                 "runtime/org.freedesktop.Platform/x86_64/25.08",
                 "runtime/org.gnome.Platform/x86_64/49",
             ],
         );
+        let mut rows = brings(&after);
+        rows.retain(|r| r.id != "org.example.Another");
         assert_eq!(
-            settle(&before, &after, true),
+            settle(&before, &after, &rows, true),
             Settled::Undo(vec![
                 "runtime/org.kde.Platform/x86_64/6.10".into(),
                 "runtime/org.kde.Platform.Locale/x86_64/6.10".into(),
                 "runtime/org.example.New.Locale/x86_64/stable".into(),
             ]),
             "the GNOME runtime an app updated alongside now runs on, its Locale and the GL \
-             extension of a runtime already there stay"
+             extension of a runtime already there stay, and so does one that another job brought"
         );
     }
 

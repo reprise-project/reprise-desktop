@@ -551,6 +551,7 @@ fn fake_flatpak(dir: &Path, log: &Path) -> PathBuf {
          'uninstall --unused --user') if [ -e '{seen}' ]; then cat '{later}'; \
          else touch '{seen}'; cat '{first}'; fi ;;\n\
          'uninstall --unused --system') echo 'Nothing unused to uninstall' ;;\n\
+         'uninstall --no-related '*) printf 'Proceed with these changes to the user installation? [Y/n]: '; read a; echo \"answered $a\" >> '{log}' ;;\n\
          'info --show-size --user --arch=x86_64 org.gnome.Platform 47') echo 3000 ;;\n\
          'info --show-size --user '*) echo 200 ;;\n\
          esac\n",
@@ -587,9 +588,9 @@ fn flatpak_lists_without_removing_and_removes_only_confirmed_runtimes_still_unus
     );
     let listed = fs::read_to_string(&log).unwrap();
     assert!(
-        listed.lines().all(|l| !l.contains("noninteractive")
-            && !l.contains("-y")
-            && !l.contains("assumeyes")),
+        listed
+            .lines()
+            .all(|l| !l.contains("noninteractive") && !l.contains("-y") && !l.contains("answered")),
         "measuring answers nothing: {listed}"
     );
     fs::remove_file(&log).unwrap();
@@ -597,7 +598,7 @@ fn flatpak_lists_without_removing_and_removes_only_confirmed_runtimes_still_unus
     assert_eq!(
         fs::read_to_string(&log).unwrap(),
         "--default-arch\nuninstall --unused --user\n\
-         uninstall -y --no-related --user runtime/org.gnome.Platform/x86_64/47\n",
+         uninstall --no-related --user runtime/org.gnome.Platform/x86_64/47\nanswered y\n",
         "the system installation, with nothing confirmed, is not asked"
     );
 }
