@@ -1680,6 +1680,7 @@ fn a_right_click_in_a_read_only_place_opens_the_menu_past_a_stale_drag() {
         started: false,
         items: vec![0],
         paths: vec![PathBuf::from("/stale")],
+        pressed: PathBuf::from("/stale"),
         pending_click: None,
         tab: None,
         image: None,
@@ -2769,6 +2770,131 @@ fn single_click_opens_on_a_release_without_a_drag() {
     press(&mut ex, &mut ctx, at, BTN_LEFT);
     release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
     assert_eq!(ex.place, Place::Folder(dir.path().join("Box")));
+}
+
+/// Lists `name`, a new folder that sorts above the ones shown.
+fn land_above(ex: &mut Explorer, ctx: &mut Ctx, dir: &tempfile::TempDir, name: &str) {
+    std::fs::create_dir(dir.path().join(name)).expect("mkdir");
+    ex.refresh(ctx);
+    assert_eq!(index_of(ex, name), 0);
+}
+
+#[test]
+fn a_second_press_on_another_item_at_the_same_row_opens_nothing() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let here = Place::Folder(dir.path().to_path_buf());
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
+    land_above(&mut ex, &mut ctx, &dir, "Able");
+
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    assert_eq!(ex.place, here, "the first press was on Box");
+    assert_eq!(selected(&ex), ["Able"]);
+    release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    assert_eq!(ex.place, Place::Folder(dir.path().join("Able")));
+}
+
+#[test]
+fn a_single_click_opens_the_item_pressed_after_the_rows_move() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.folders.single_click = true;
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    land_above(&mut ex, &mut ctx, &dir, "Able");
+    release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
+    assert_eq!(ex.place, Place::Folder(dir.path().join("Box")));
+}
+
+#[test]
+fn a_single_click_on_an_item_gone_by_the_release_opens_nothing() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.folders.single_click = true;
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    std::fs::remove_dir(dir.path().join("Box")).expect("rmdir");
+    ex.refresh(&mut ctx);
+    release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
+}
+
+#[test]
+fn a_held_back_click_picks_the_item_pressed_after_the_rows_move() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    select(&mut ex, &["Box", "Crate"]);
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    land_above(&mut ex, &mut ctx, &dir, "Able");
+    release(&mut ex, &mut ctx, at, BTN_LEFT, SeatMods::default());
+    assert_eq!(selected(&ex), ["Box"]);
+
+    select(&mut ex, &["Box", "Crate"]);
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press_with(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
+    std::fs::remove_dir(dir.path().join("Box")).expect("rmdir");
+    ex.refresh(&mut ctx);
+    release(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
+    assert_eq!(selected(&ex), ["Crate"], "Box is gone, and so is its click");
+}
+
+#[test]
+fn a_right_click_opens_the_menu_of_the_item_pressed_after_the_rows_move() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press(&mut ex, &mut ctx, at, BTN_RIGHT);
+    land_above(&mut ex, &mut ctx, &dir, "Able");
+    release(&mut ex, &mut ctx, at, BTN_RIGHT, SeatMods::default());
+    assert!(ex.popup.is_some());
+    assert_eq!(selected(&ex), ["Box"]);
+
+    ex.popup = None;
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press(&mut ex, &mut ctx, at, BTN_RIGHT);
+    std::fs::remove_dir(dir.path().join("Box")).expect("rmdir");
+    ex.refresh(&mut ctx);
+    release(&mut ex, &mut ctx, at, BTN_RIGHT, SeatMods::default());
+    assert!(ex.popup.is_none(), "Box is gone");
+}
+
+#[test]
+fn a_ctrl_marquee_keeps_the_items_the_press_found_after_the_rows_move() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    select(&mut ex, &["Box"]);
+    let at = background(&ex, &ctx);
+    press_with(&mut ex, &mut ctx, at, BTN_LEFT, ctrl());
+    motion(&mut ex, &mut ctx, (at.0 - 10, at.1 - 10));
+    assert_eq!(selected(&ex), ["Box"]);
+    land_above(&mut ex, &mut ctx, &dir, "Able");
+    motion(&mut ex, &mut ctx, (at.0 - 12, at.1 - 12));
+    assert_eq!(selected(&ex), ["Box"]);
+}
+
+#[test]
+fn a_drag_shows_the_item_pressed_after_the_rows_move() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let at = centre(&ex, &ctx, index_of(&ex, "Box"));
+    press(&mut ex, &mut ctx, at, BTN_LEFT);
+    land_above(&mut ex, &mut ctx, &dir, "Able");
+    for name in ["Acorn", "Dune"] {
+        std::fs::create_dir(dir.path().join(name)).expect("mkdir");
+    }
+    ex.refresh(&mut ctx);
+    let rows = |ex: &Explorer| ex.drag.as_ref().expect("armed").items.clone();
+    assert_eq!((rows(&ex), index_of(&ex, "Box")), (vec![2], 2));
+    ex.sv.sort = Some((0, false));
+    ex.resort();
+    assert_eq!((rows(&ex), index_of(&ex, "Box")), (vec![3], 3), "sorted");
+    let r = motion(&mut ex, &mut ctx, (at.0 + THRESHOLD + 1, at.1));
+    let drag = r.start_drag.expect("started");
+    assert_eq!(drag.paths, [dir.path().join("Box")]);
 }
 
 #[test]

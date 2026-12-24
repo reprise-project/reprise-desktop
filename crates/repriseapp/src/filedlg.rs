@@ -2350,6 +2350,8 @@ impl Host {
                 return;
             }
         }
+        // The first press of a pair names a row of the listing before.
+        self.clicks.reset();
         let path = read.path.clone();
         let read_path = path.clone();
         let device = read.device.clone();
@@ -2710,6 +2712,8 @@ impl Host {
         if !dlg.set_found(found.serial, entries) {
             return false;
         }
+        // As in `show_read`: the rows are others now.
+        self.clicks.reset();
         self.aliases.extend(aliases);
         self.list_icons.listed(worn, icons.scale());
         self.follow_view(dlg, icons);

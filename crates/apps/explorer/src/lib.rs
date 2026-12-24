@@ -605,8 +605,8 @@ pub struct Explorer {
     config_watch: Option<repriseconf::ConfigWatch>,
     /// The `config.toml` Folder Options and Hidden Items write; None writes nothing (tests).
     pub(crate) config_file: Option<PathBuf>,
-    /// A single-click press on this entry opens it once the button comes up without a drag.
-    pub(crate) click_open: Option<usize>,
+    /// A single-click press on this item opens it once the button comes up without a drag.
+    pub(crate) click_open: Option<PathBuf>,
     /// The `ScrollAcross` and `Scroll` still due from a Ctrl+wheel turn over the view, which
     /// are dropped.
     wheel_eats: (bool, bool),
@@ -635,7 +635,9 @@ pub struct Explorer {
     /// The forms theme with the dialog font at the text size, which the boxes draw with and
     /// size their windows by ([`Explorer::follow_forms`]).
     forms: Theme,
-    clicks: DoubleClick<usize>,
+    /// For the double click that opens an item, by its path: a listing that lands between the
+    /// presses gives the rows other numbers.
+    clicks: DoubleClick<PathBuf>,
     /// For the double click in the rename box that selects a word.
     rename_clicks: DoubleClick<()>,
     /// A left press in the rename box holds the pointer: motion extends its selection.
@@ -3357,8 +3359,29 @@ impl Explorer {
             }
         };
         self.show_note(shown, act);
+        self.marquee_from = self.marquee_from.take().filter(|_| *place == self.place);
+        if self.marquee_from.is_some() || self.drag.is_some() {
+            let now: HashMap<&Path, usize> = (items.iter().enumerate())
+                .map(|(i, it)| (it.path.as_path(), i))
+                .collect();
+            let now: Vec<Option<usize>> = (self.items.iter())
+                .map(|it| now.get(it.path.as_path()).copied())
+                .collect();
+            self.renumber_held(&now);
+        }
         self.items = items;
         self.looks = read_icons;
+    }
+
+    /// Row `i` is row `now[i]` from here on, or gone: what a held button keeps by row follows.
+    fn renumber_held(&mut self, now: &[Option<usize>]) {
+        let to = |i: usize| now.get(i).copied().flatten();
+        if let Some(m) = &mut self.marquee_from {
+            m.renumber(to);
+        }
+        if let Some(d) = &mut self.drag {
+            d.items = d.items.iter().filter_map(|&i| to(i)).collect();
+        }
     }
 
     /// Search results open in Details, whose In Folder column tells same-named hits apart, and
@@ -4519,6 +4542,13 @@ impl Explorer {
             && let Some(j) = order.iter().position(|&o| o == *i)
         {
             *i = j;
+        }
+        if self.marquee_from.is_some() || self.drag.is_some() {
+            let mut now = vec![None; order.len()];
+            for (j, &i) in order.iter().enumerate() {
+                now[i] = Some(j);
+            }
+            self.renumber_held(&now);
         }
         if !heads.is_empty() {
             self.sv.groups = (heads.into_iter())

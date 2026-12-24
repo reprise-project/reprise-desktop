@@ -185,7 +185,7 @@ impl Explorer {
                     Some(i) => reply.and(self.run(Command::Sort(i), ctx)),
                     None => reply,
                 };
-                match opens {
+                match opens.and_then(|p| self.index_of(&p)) {
                     Some(i) => {
                         self.sv.selection.set_only(Some(i));
                         reply.and(self.open_selected(ctx))

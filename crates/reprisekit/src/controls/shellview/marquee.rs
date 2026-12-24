@@ -85,6 +85,12 @@ impl MarqueeDrag {
         }
     }
 
+    /// The view's entries took new numbers: `to` gives an entry's, or None for one that is gone.
+    pub fn renumber(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        self.base = self.base.iter().filter_map(|&i| to(i)).collect();
+        self.focus = self.focus.and_then(to);
+    }
+
     /// One step of scroll toward the pointer past the edge, for a host's tick. True when the
     /// view scrolled; the host lays it out again and hands the new layout to [`Self::follow`].
     pub fn scroll_step(&self, sv: &mut ShellView, lay: &Layout) -> bool {
