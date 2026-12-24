@@ -337,6 +337,8 @@ fn held(root: &Path) -> Vec<Held> {
     let mut kept = DirSizes::new();
     for name in files {
         crate::progress::step();
+        #[cfg(test)]
+        crate::testfs::slow::crawl(&root.join("files").join(&name));
         let Some(st) = bin.stat(&name) else {
             continue;
         };

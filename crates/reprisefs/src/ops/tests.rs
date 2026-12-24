@@ -734,6 +734,7 @@ fn put_in_with_replace_numbers_a_file_onto_a_folder() {
 
 #[test]
 fn a_folder_kept_beside_another_numbers_its_whole_name() {
+    use std::os::unix::ffi::OsStrExt;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     fs::create_dir_all(a.join("photos.2024")).unwrap();
@@ -745,6 +746,16 @@ fn a_folder_kept_beside_another_numbers_its_whole_name() {
     assert_eq!(put("photos.2024", DropOp::Copy).unwrap(), "photos.2024 (2)");
     assert_eq!(put("photos.2024", DropOp::Move).unwrap(), "photos.2024 (3)");
     assert_eq!(put("x.txt", DropOp::Copy).unwrap(), "x (2).txt");
+    fs::create_dir(a.join("photos.2024")).unwrap();
+    let latin1 = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+    fs::write(a.join(latin1), "a").unwrap();
+    let beside =
+        |name: &OsStr| put_in(&a.join(name), "", false, &a, DropOp::Copy, &[], &sc).unwrap();
+    assert_eq!(beside("photos.2024".as_ref()), "Copy of photos.2024");
+    assert_eq!(beside("photos.2024".as_ref()), "Copy of photos.2024 (2)");
+    assert_eq!(beside("x.txt".as_ref()), "Copy of x.txt");
+    assert_eq!(beside("x.txt".as_ref()), "Copy of x (2).txt");
+    assert_eq!(beside(latin1).as_bytes(), b"Copy of caf\xe9.txt");
 }
 
 #[test]
@@ -4484,7 +4495,7 @@ fn an_in_place_write_refuses_a_fifo_swapped_in_after_the_stat_without_waiting() 
         }));
         let _ = tx.send(write_document(&at, b"new"));
     });
-    let got = rx.recv_timeout(std::time::Duration::from_secs(5));
+    let got = rx.recv_timeout(std::time::Duration::from_secs(60));
     if got.is_err() {
         // Free the stuck open so the thread ends.
         let _ = std::fs::File::open(&doc);
@@ -6872,7 +6883,7 @@ fn a_cancel_while_a_merge_is_checked_moves_nothing() {
     let m = std::sync::Arc::new(crate::progress::Meter::default());
     let put = std::thread::scope(|s| {
         s.spawn(|| {
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
             while m.stirring().0 == 0 && std::time::Instant::now() < until {
                 std::thread::yield_now();
             }

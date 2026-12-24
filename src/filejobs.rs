@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use reprisefs::names::{numbered, numbered_folder, paren};
+use reprisefs::names::numbered_as;
 use reprisefs::ops::DropOp;
 use reprisefs::undo::EntryId;
 use reprisekit::tr;
@@ -99,11 +99,7 @@ pub(crate) fn landing_names(
     let mut taken = existing.to_vec();
     let number = |src: &Path, name: String, taken: &mut Vec<String>| {
         let free = |n: &OsString| taken.iter().all(|t| n != t.as_str());
-        // A restore numbers a folder before its last dot, as it does a file.
-        let first = match !restores && found.folders.contains(src) {
-            true => numbered_folder(name.as_ref(), paren).find(free),
-            false => numbered(name.as_ref(), paren).find(free),
-        };
+        let first = numbered_as(name.as_ref(), found.folders.contains(src)).find(free);
         let name = first.map_or(name, |n| n.to_string_lossy().into_owned());
         taken.push(name.clone());
         name
@@ -116,8 +112,12 @@ pub(crate) fn landing_names(
             true => found.binned[*src].clone(),
             false => landing_name(src, op, same_dir(src), &taken),
         };
+        // A copy beside its source is numbered without a question.
+        let asks = op != DropOp::Copy || !same_dir(src);
         match name {
-            Some(name) if existing.contains(&name) && asked.iter().all(|(_, n)| *n != name) => {
+            Some(name)
+                if asks && existing.contains(&name) && asked.iter().all(|(_, n)| *n != name) =>
+            {
                 asked.push((i, name));
             }
             name => names[i] = name.map(|n| number(src, n, &mut taken)),
@@ -136,7 +136,10 @@ fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> 
             "{}.desktop",
             reprisefs::names::shortcut_name(&file, existing)
         )),
-        DropOp::Copy if same_dir => Some(reprisefs::names::copy_name(&file, existing)),
+        DropOp::Copy if same_dir => {
+            let copy = reprisefs::names::copy_name(file.as_ref());
+            Some(copy.to_string_lossy().into_owned())
+        }
         DropOp::Copy | DropOp::Move => Some(file),
     }
 }
@@ -473,7 +476,6 @@ mod tests {
     #[test]
     fn a_put_predicts_the_name_explorer_lands_the_icon_under() {
         let src = Path::new("/home/u/Documents/a.txt");
-        let taken = ["Copy of a.txt".to_string()];
         assert_eq!(
             landing_name(src, DropOp::Move, false, &[]).as_deref(),
             Some("a.txt")
@@ -482,11 +484,6 @@ mod tests {
             landing_name(src, DropOp::Copy, true, &[]).as_deref(),
             Some("Copy of a.txt"),
             "a copy beside its source"
-        );
-        assert_eq!(
-            landing_name(src, DropOp::Copy, true, &taken).as_deref(),
-            Some("Copy of a (2).txt"),
-            "a copy beside its source numbered past a taken name"
         );
         let link = Path::new("/home/u/Desktop/notes.desktop");
         assert_eq!(
@@ -497,13 +494,17 @@ mod tests {
         let b = Path::new("/home/u/.local/share/Trash/files/b.txt");
         let lost = Path::new("/home/u/.local/share/Trash/files/c.txt");
         let plain = Path::new("/home/u/Documents/d.txt");
+        let folder = Path::new("/home/u/Documents/photos.2024");
+        let old = Path::new("/home/u/.local/share/Trash/files/photos.2024");
         let binned = std::collections::HashMap::from([
             (a2.to_path_buf(), Some("a.txt".to_string())),
             (b.to_path_buf(), Some("b.txt".to_string())),
             (lost.to_path_buf(), None),
+            (old.to_path_buf(), Some("photos.2024".to_string())),
         ]);
         let found = Found {
             binned,
+            folders: [folder, old].map(Path::to_path_buf).into(),
             ..Found::default()
         };
         let names = |sources: &[&Path], op, existing: &[String]| {
@@ -519,6 +520,23 @@ mod tests {
             [Some("a.txt".into()), Some("b (2).txt".into())],
             "a restore onto a taken name lands there with Keep Both"
         );
+        let taken = ["Copy of a.txt", "Copy of photos.2024"].map(String::from);
+        assert_eq!(
+            landing_names(&[src, folder], DropOp::Copy, |_| true, &taken, &found),
+            [
+                Some("Copy of a (2).txt".into()),
+                Some("Copy of photos.2024 (2)".into())
+            ],
+            "a copy beside its source numbers past a taken name, a folder at its end"
+        );
+        for one in [folder, old] {
+            assert_eq!(
+                names(&[one], DropOp::Move, &["photos.2024".into()]),
+                [Some("photos.2024 (2)".into())],
+                "{}",
+                one.display()
+            );
+        }
         let numbered = Path::new("/home/u/Documents/d (2).txt");
         assert_eq!(
             names(&[plain, numbered], DropOp::Copy, &["d.txt".into()]),

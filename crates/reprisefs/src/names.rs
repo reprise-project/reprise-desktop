@@ -68,12 +68,14 @@ pub fn stem(name: &str) -> &str {
     &name[..ext_at(name.as_bytes())]
 }
 
-/// [`numbered`] for a folder, whose name has no extension: `photos.2024` -> `photos.2024 (2)`.
-pub fn numbered_folder(
-    name: &OsStr,
-    mark: impl Fn(u64) -> String,
-) -> impl Iterator<Item = OsString> {
-    numbered_at(name, name.len(), mark, NAME_MAX)
+/// [`numbered`] by [`paren`], or for a `folder`, whose name has no extension, at its end:
+/// `photos.2024` -> `photos.2024 (2)`.
+pub fn numbered_as(name: &OsStr, folder: bool) -> impl Iterator<Item = OsString> {
+    let at = match folder {
+        true => name.len(),
+        false => ext_at(name.as_encoded_bytes()),
+    };
+    numbered_at(name, at, paren, NAME_MAX)
 }
 
 /// `stem`, `stem (2)`... for names that share it, each cut to leave room for the `longest` ending.
@@ -133,8 +135,11 @@ pub fn unique_name(base: &str, existing: &[String]) -> String {
     .into_owned()
 }
 
-pub fn copy_name(name: &str, existing: &[String]) -> String {
-    unique_name(&format!("Copy of {name}"), existing)
+/// Without a number: [`numbered_as`] gives it one where it is taken.
+pub fn copy_name(name: &OsStr) -> OsString {
+    let mut copy = OsString::from("Copy of ");
+    copy.push(name);
+    copy
 }
 
 /// `existing` holds file names, so a label whose `<label>.desktop` is taken counts as taken.
@@ -387,10 +392,6 @@ mod tests {
             ".tar (2).gz",
             "a dot file has no stem to number"
         );
-        assert_eq!(
-            copy_name("s1.tar.gz", &["Copy of s1.tar.gz".into()]),
-            "Copy of s1 (2).tar.gz"
-        );
     }
 
     #[test]
@@ -400,17 +401,17 @@ mod tests {
             ("日".repeat(83) + ".txt", ".txt"),
             ("é".repeat(127), ""),
         ] {
-            let copy = copy_name(&name, &[]);
-            assert!(copy.len() <= 255, "{} bytes", copy.len());
-            assert!(
-                copy.starts_with("Copy of ") && copy.ends_with(ext),
-                "{copy}"
-            );
-            assert!(!copy.contains('\u{fffd}'), "{copy}");
-            let second = copy_name(&name, std::slice::from_ref(&copy));
-            assert!(second.len() <= 255, "{} bytes", second.len());
-            assert!(second.ends_with(&format!(" (2){ext}")), "{second}");
-            assert!(!second.contains('\u{fffd}'), "{second}");
+            let copies: Vec<_> = numbered_as(&copy_name(name.as_ref()), false)
+                .take(2)
+                .map(|n| n.into_string().expect("cut on a character boundary"))
+                .collect();
+            for (copy, end) in copies.iter().zip([ext.into(), format!(" (2){ext}")]) {
+                assert!(copy.len() <= 255, "{} bytes", copy.len());
+                assert!(
+                    copy.starts_with("Copy of ") && copy.ends_with(&end),
+                    "{copy}"
+                );
+            }
             let numbered: Vec<_> = numbered(OsStr::new(&name), paren).take(2).collect();
             assert_eq!(numbered[0], OsStr::new(&name));
             let marked = numbered[1].to_str().expect("UTF-8");
@@ -429,17 +430,8 @@ mod tests {
     }
 
     #[test]
-    fn copy_and_shortcut_names_number_past_existing_ones() {
+    fn shortcut_names_number_past_existing_ones() {
         let none: Vec<String> = vec![];
-        assert_eq!(copy_name("a.txt", &none), "Copy of a.txt");
-        assert_eq!(
-            copy_name("a.txt", &["Copy of a.txt".into()]),
-            "Copy of a (2).txt"
-        );
-        assert_eq!(
-            copy_name("Reports", &["Copy of Reports".into()]),
-            "Copy of Reports (2)"
-        );
         assert_eq!(shortcut_name("Firefox", &none), "Shortcut to Firefox");
         assert_eq!(
             shortcut_name("firefox.desktop", &none),

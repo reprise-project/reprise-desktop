@@ -1566,7 +1566,8 @@ fn land_numbered(
     name: &std::ffi::OsStr,
 ) -> io::Result<(PathBuf, LeftOut)> {
     let never = AtomicBool::new(false);
-    for candidate in crate::names::numbered(name, crate::names::paren) {
+    let folder = std::fs::symlink_metadata(&t.files).is_ok_and(|m| m.is_dir());
+    for candidate in crate::names::numbered_as(name, folder) {
         match move_to_free_until(&t.files, &into.join(&candidate), &never) {
             Ok(left) => {
                 forget_restored(t);
@@ -3713,19 +3714,33 @@ mod tests {
 
     #[test]
     fn restore_free_comes_back_numbered_beside_a_taken_name() {
-        let (t, root) = root();
-        let src = t.path().join("x.txt");
-        fs::write(&src, "old").unwrap();
-        let put = trash_in(&root, &src).unwrap();
-        fs::write(&src, "new").unwrap();
-        fs::write(t.path().join("x (2).txt"), "also taken").unwrap();
+        for (inside, name, second, third) in [
+            ("", "x.txt", "x (2).txt", "x (3).txt"),
+            ("in", "photos.2024", "photos.2024 (2)", "photos.2024 (3)"),
+        ] {
+            let (t, bins, drive) = drives();
+            for dir in [t.path().join("home"), drive] {
+                let at = |name: &str| match inside {
+                    "" => dir.join(name),
+                    inside => dir.join(name).join(inside),
+                };
+                let write = |name: &str, text: &str| {
+                    fs::create_dir_all(at(name).parent().unwrap()).unwrap();
+                    fs::write(at(name), text).unwrap();
+                };
+                write(name, "old");
+                let (put, _) = bins.trash(&dir.join(name)).unwrap();
+                write(name, "new");
+                write(second, "also taken");
 
-        let landed = restore_free(&put).unwrap().0;
+                let landed = restore_free(&put).unwrap().0;
 
-        assert_eq!(landed, t.path().join("x (3).txt"));
-        assert_eq!(fs::read_to_string(&landed).unwrap(), "old");
-        assert_eq!(fs::read_to_string(&src).unwrap(), "new");
-        assert!(!put.info.exists());
+                assert_eq!(landed, dir.join(third));
+                assert_eq!(fs::read_to_string(at(third)).unwrap(), "old");
+                assert_eq!(fs::read_to_string(at(name)).unwrap(), "new");
+                assert!(!put.info.exists());
+            }
+        }
     }
 
     /// `path` deleted to the bin at `root` and a new `body` put in its place, with what a

@@ -465,7 +465,8 @@ pub(crate) fn restore_into(
 ) -> io::Result<PathBuf> {
     let from = c_name(files.file_name().ok_or_else(outside)?)?;
     let src = bin.files_fd()?;
-    for candidate in crate::names::numbered(name, crate::names::paren) {
+    let folder = stat_at(src, &from)?.st_mode & libc::S_IFMT == libc::S_IFDIR;
+    for candidate in crate::names::numbered_as(name, folder) {
         let to = c_name(&candidate)?;
         match rename_free(src, &from, at, &to) {
             Ok(()) => return Ok(held_name(at, dir).join(candidate)),
