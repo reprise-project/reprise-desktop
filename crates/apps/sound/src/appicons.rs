@@ -77,7 +77,7 @@ impl Default for Resolver {
             |pids, title| match reprisebus::tray::window_icon(pids, title) {
                 Ok(icon) => icon,
                 Err(e) => {
-                    log::debug!("sound: no window icon for {title:?}: {e}");
+                    log::debug!("sound: no window icon for pids {pids:?}: {e}");
                     None
                 }
             },

@@ -33,7 +33,7 @@ When clicks or keys stop working, this command logs where input goes now and pri
 
 With `RUST_LOG=reprise=debug`, a press on the taskbar that something else takes also logs what took it.
 
-Logs record app id, window id, pid, and program name. They omit window titles, notification text, clipboard contents, typed text, and what is playing.
+Logs record app id, window id, pid, and program name. They omit window titles, notification text, clipboard contents, typed text, and what is playing. They can hold file paths, network and device names, and the names and addresses of remote clients, so read a log before you post it.
 
 ## Install a package
 

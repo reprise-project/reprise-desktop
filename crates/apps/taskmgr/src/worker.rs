@@ -172,7 +172,7 @@ pub fn new_task() {
 pub fn on_window(w: reprisebus::tray::AppWindow, act: WindowAct) {
     in_order(move || match reprisebus::tray::window_act(w.id, act) {
         Ok(true) => {}
-        Ok(false) => log::info!("{act:?}: {:?} of {} is gone", w.title, w.app_id),
+        Ok(false) => log::info!("{act:?}: window {} of {} is gone", w.id, w.app_id),
         Err(e) => log::warn!("{act:?} {}: {e}", w.app_id),
     });
 }
