@@ -1,9 +1,10 @@
 //! A program's own state between runs: a TOML file in `$XDG_STATE_HOME/reprise`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const DOCVIEW: &str = "docview";
 
@@ -43,6 +44,37 @@ pub fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
     d: D,
 ) -> Result<T, D::Error> {
     Ok(toml::Value::deserialize(d)?.try_into().unwrap_or_default())
+}
+
+/// For `#[serde(serialize_with = "...")]` on a set of names: a table, so [`save_changes`] keeps
+/// each name another process added or removed.
+pub fn keys_as_table<'a, K, S: Serializer>(keys: &'a K, s: S) -> Result<S::Ok, S::Error>
+where
+    &'a K: IntoIterator<Item = &'a String>,
+{
+    s.collect_map(keys.into_iter().map(|k| (k, true)))
+}
+
+/// [`keys_as_table`]'s table, or an older file's list of keys; empty for any other value.
+pub fn table_keys<'de, D, K>(d: D) -> Result<K, D::Error>
+where
+    D: Deserializer<'de>,
+    K: FromIterator<String>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Keys {
+        Table(BTreeMap<String, bool>),
+        Listed(Vec<String>),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Keys::deserialize(d)? {
+        Keys::Table(keys) => (keys.into_iter())
+            .filter_map(|(k, on)| on.then_some(k))
+            .collect(),
+        Keys::Listed(keys) => keys.into_iter().collect(),
+        Keys::Other(_) => K::from_iter([]),
+    })
 }
 
 /// Writes `state` to `path` with [`crate::write_atomic`], warning when it can't.
