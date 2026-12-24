@@ -39,13 +39,36 @@ impl From<Canvas> for IconSource {
 }
 
 impl IconSource {
+    /// `size` square, shape kept.
     pub fn to_canvas(&self, size: i32) -> Canvas {
         let size = size.max(1) as u32;
         let sw = self.width as usize;
-        Canvas::resample_box_from(self.width, self.height, size, size, |x, y| {
+        let (w, h) = fitted(self.width, self.height, size);
+        let scaled = Canvas::resample_box_from(self.width, self.height, w, h, |x, y| {
             self.pixels[y as usize * sw + x as usize]
-        })
+        });
+        centred(scaled, size)
     }
+}
+
+/// `w`x`h` with its longer side at `side`, the other in proportion.
+pub(crate) fn fitted(w: u32, h: u32, side: u32) -> (u32, u32) {
+    if w >= h {
+        (side, ((h * side + w / 2) / w.max(1)).max(1))
+    } else {
+        (((w * side + h / 2) / h).max(1), side)
+    }
+}
+
+/// `c` in the middle of a clear `side` square.
+pub(crate) fn centred(c: Canvas, side: u32) -> Canvas {
+    if (c.width, c.height) == (side, side) {
+        return c;
+    }
+    let mut out = Canvas::new(side, side);
+    let (x, y) = ((side - c.width) / 2, (side - c.height) / 2);
+    out.blit_over(x as i32, y as i32, &c);
+    out
 }
 
 /// Whether edge `w` lies nearer [`PREFERRED_SOURCE`] than the best so far. Ties keep the earlier
@@ -683,6 +706,19 @@ mod tests {
     thread_local! {
         /// How many times [`on_ground`] scanned an icon on this thread.
         pub(super) static SCANS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn an_icon_sent_as_pixels_keeps_its_shape_in_the_middle_of_its_square() {
+        let wide = IconSource {
+            width: 4,
+            height: 2,
+            pixels: vec![0xff20_a040; 8],
+        };
+        let c = wide.to_canvas(8);
+        let rows: Vec<bool> = (0..8).map(|y| (0..8).all(|x| c.get(x, y) != 0)).collect();
+        assert_eq!((c.width, c.height), (8, 8));
+        assert_eq!(rows, [false, false, true, true, true, true, false, false]);
     }
 
     #[test]

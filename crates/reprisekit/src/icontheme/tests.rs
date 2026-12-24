@@ -536,6 +536,16 @@ fn tmp(name: &str) -> PathBuf {
 }
 
 #[test]
+fn a_picture_smaller_than_its_slot_keeps_its_shape_in_the_middle() {
+    let p = tmp("wide.png");
+    write_png(&p, 4, 2, &[0x20, 0xa0, 0x40, 0xff].repeat(8));
+    let c = decode_file(&p, 8, 1).unwrap();
+    let rows: Vec<bool> = (0..8).map(|y| (0..8).all(|x| c.get(x, y) != 0)).collect();
+    assert_eq!((c.width, c.height), (8, 8));
+    assert_eq!(rows, [false, false, true, true, true, true, false, false]);
+}
+
+#[test]
 fn decodes_png_and_premultiplies() {
     let p = tmp("two.png");
     write_png(
