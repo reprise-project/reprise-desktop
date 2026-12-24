@@ -59,6 +59,8 @@ pub enum Outcome {
     Drivers,
     HaveDisk,
     Add {
+        /// [`AddWizard::id`]
+        wizard: u64,
         printer: NewPrinter,
         default: bool,
         test_page: bool,
@@ -74,6 +76,8 @@ enum Network {
 }
 
 pub struct AddWizard {
+    /// Whose add an answer is for: a wizard closed before may have sent the same name.
+    pub id: u64,
     pub step: Step,
     pub page: Wizard,
     icon: Option<Canvas>,
@@ -84,7 +88,10 @@ pub struct AddWizard {
     network: Network,
     /// The rows of the found list: both of the above.
     devices: Vec<Device>,
-    device: Option<usize>,
+    /// The pick itself, as the list goes on changing behind the later pages.
+    device: Option<Device>,
+    /// The pick left the list: no other row takes its place until the person picks one.
+    pick_left: bool,
     typed: bool,
     address: String,
     /// `None` until read.
@@ -102,6 +109,7 @@ pub struct AddWizard {
     location: String,
     make_default: bool,
     test_page: bool,
+    /// An add was sent and not answered yet.
     pub adding: bool,
     error: String,
     /// The Name page's error took new text on the page as it is: the next fit rewraps and shows it.
@@ -212,6 +220,7 @@ fn free_name(base: &str, s: &Snapshot) -> String {
 impl AddWizard {
     pub fn new(s: &Snapshot, icon: Option<Canvas>) -> AddWizard {
         let mut w = AddWizard {
+            id: 0,
             step: Step::Choose,
             icon,
             page: Wizard::new(Header::default(), vec![], true, false),
@@ -219,6 +228,7 @@ impl AddWizard {
             network: Network::Browsing,
             devices: Vec::new(),
             device: None,
+            pick_left: false,
             typed: false,
             address: String::new(),
             ppds: None,
@@ -246,14 +256,20 @@ impl AddWizard {
         if self.typed {
             return address_uri(&self.address);
         }
-        Some(self.devices.get(self.device?)?.uri.clone())
+        Some(self.device.as_ref()?.uri.clone())
     }
 
     fn chosen_device(&self) -> Option<&Device> {
         if self.typed {
             return None;
         }
-        self.devices.get(self.device?)
+        self.device.as_ref()
+    }
+
+    /// The found list's row to light: none while an address is typed.
+    fn picked_row(&self) -> Option<usize> {
+        let picked = self.chosen_device()?;
+        self.devices.iter().position(|d| d.uri == picked.uri)
     }
 
     fn needs_driver(&self) -> bool {
@@ -341,7 +357,7 @@ impl AddWizard {
                 DEVICES,
                 Rect::new(B.x + 18, B.y + 20, B.width - 18, list_h),
                 Control::ListBox {
-                    list: ListBox::new(labels, if self.typed { None } else { self.device }),
+                    list: ListBox::new(labels, self.picked_row()),
                     icons: Vec::new(),
                 },
             )
@@ -593,14 +609,14 @@ impl AddWizard {
     }
 
     fn sync_next(&mut self) {
-        let ok = self.can_next();
+        let (ok, idle) = (self.can_next(), !self.adding);
         self.page.set_next_enabled(ok);
         let shield = self.shield && self.page.last;
         self.page.form.set_shield(wizard::NEXT, shield);
         self.page.form.set_shield(AGAIN, self.shield);
         self.page
-            .set_back_enabled(!matches!(self.step, Step::Choose | Step::Denied) && !self.adding);
-        self.page.set_cancel_enabled(!self.adding);
+            .set_back_enabled(!matches!(self.step, Step::Choose | Step::Denied) && idle);
+        self.page.set_cancel_enabled(idle);
     }
 
     /// What cupsd's backends found. A dismissed password prompt leaves the network list, or
@@ -626,29 +642,20 @@ impl AddWizard {
         self.found_changed()
     }
 
-    /// Rebuild the found list, keeping the pick, which never moves from an encrypted address to
-    /// an unencrypted one. With no avahi-daemon an account cupsd refused
-    /// gets the search through the helper right away, unless that asks for a password: then
-    /// only the shielded Search Again asks.
+    /// With no avahi-daemon an account cupsd refused gets the search through the helper right away,
+    /// unless that asks for a password: then only the shielded Search Again asks.
     fn found_changed(&mut self) -> Outcome {
         let network = match &self.network {
             Network::Found(d) => d.as_slice(),
             _ => &[],
         };
-        let found = match &self.local {
+        self.devices = match &self.local {
             Some(Ok(d)) => cups::merge(d, network),
             _ => cups::merge(&[], network),
         };
-        let had = self.device.and_then(|i| self.devices.get(i));
-        self.device = match had {
-            Some(d) => found.iter().position(|x| x.uri == d.uri).or_else(|| {
-                let kept = |x: &Device| x.encrypted() || !d.encrypted();
-                found.iter().position(|x| kept(x) && cups::same(x, d))
-            }),
-            None if !found.is_empty() && !self.typed => Some(0),
-            None => None,
-        };
-        self.devices = found;
+        if self.step == Step::Choose {
+            self.follow_pick();
+        }
         let fallback = self.local_pending() && self.network == Network::Off && !self.shield;
         if fallback {
             self.local = None;
@@ -661,13 +668,29 @@ impl AddWizard {
         }
     }
 
+    /// The pick stays on its printer in the list as it is, but never moves from an encrypted
+    /// address to an unencrypted one. Only for the first page: the later ones show what was picked.
+    fn follow_pick(&mut self) {
+        let mut found = self.devices.iter();
+        let now = match &self.device {
+            Some(d) => found
+                .clone()
+                .find(|x| x.uri == d.uri)
+                .or_else(|| found.find(|x| (x.encrypted() || !d.encrypted()) && cups::same(x, d))),
+            None if !self.typed && !self.pick_left => found.next(),
+            None => None,
+        };
+        self.pick_left |= self.device.is_some() && now.is_none();
+        self.device = now.cloned();
+    }
+
     /// In place, so a printer coming or going leaves the focus and a typed address alone.
     fn show_found(&mut self) {
         if self.step != Step::Choose {
             return;
         }
         let labels: Vec<String> = self.devices.iter().map(Device::label).collect();
-        let selected = if self.typed { None } else { self.device };
+        let selected = self.picked_row();
         if let Some(Control::ListBox { list, .. }) =
             self.page.form.item_mut(DEVICES).map(|i| &mut i.control)
         {
@@ -726,10 +749,11 @@ impl AddWizard {
         self.typed = typed;
         self.page.form.set_check(FOUND, !typed);
         self.page.form.set_check(TYPED, typed);
+        let row = self.picked_row();
         if let Some(Control::ListBox { list, .. }) =
             self.page.form.item_mut(DEVICES).map(|i| &mut i.control)
         {
-            list.selected = if typed { None } else { self.device };
+            list.selected = row;
         }
     }
 
@@ -737,14 +761,15 @@ impl AddWizard {
         let f = &self.page.form;
         match id {
             FOUND => {
-                if self.device.is_none() && !self.devices.is_empty() {
-                    self.device = Some(0);
+                if self.device.is_none() && !self.pick_left {
+                    self.device = self.devices.first().cloned();
                 }
                 self.set_typed(false);
             }
             TYPED => self.set_typed(true),
             DEVICES => {
-                self.device = list_selected(f, DEVICES);
+                let row = list_selected(f, DEVICES);
+                self.device = row.and_then(|i| self.devices.get(i)).cloned();
                 self.set_typed(false);
             }
             ADDRESS => {
@@ -803,6 +828,7 @@ impl AddWizard {
             None => String::new(),
         };
         Outcome::Add {
+            wizard: self.id,
             printer: NewPrinter {
                 name,
                 device_uri: uri,
@@ -829,6 +855,9 @@ impl AddWizard {
                     _ => Step::Choose,
                 };
                 self.error.clear();
+                if to == Step::Choose {
+                    self.follow_pick();
+                }
                 self.go(to, s);
                 Outcome::Redraw
             }
@@ -1071,7 +1100,7 @@ mod tests {
         let mut w = AddWizard::new(&s, None);
         assert_eq!(w.step, Step::Choose);
         w.devices_in(Ok(found()));
-        assert_eq!(w.device, Some(0), "the first found printer is picked");
+        assert_eq!(w.picked_row(), Some(0), "the first found printer is picked");
         assert_eq!(
             w.event(form::Event::Pressed(wizard::NEXT), &s),
             Outcome::Redraw
@@ -1083,6 +1112,7 @@ mod tests {
                 printer,
                 default,
                 test_page,
+                ..
             } => {
                 assert_eq!(printer.driver, Driver::Everywhere);
                 assert_eq!(printer.device_uri, found()[0].uri);
@@ -1440,7 +1470,7 @@ mod tests {
         assert_eq!(status(&w), "Searching for printers...");
         assert_eq!(w.network_in(Some(vec![network("Lab")])), Outcome::Redraw);
         assert_eq!(status(&w), "1 printer was found on the network.");
-        assert_eq!(w.device, Some(0));
+        assert_eq!(w.picked_row(), Some(0));
         assert_eq!(
             w.event(form::Event::Pressed(wizard::NEXT), &s),
             Outcome::Redraw
@@ -1596,7 +1626,7 @@ mod tests {
         pick_device(&mut w, 1, &s);
         w.network_in(Some(vec![network("Attic"), network("Office Jet")]));
         assert_eq!(w.devices[0].info, "Attic");
-        assert_eq!(w.device, Some(2));
+        assert_eq!(w.picked_row(), Some(2));
         assert_eq!(list_selected(&w.page.form, DEVICES), Some(2));
         assert_eq!(w.uri(), Some(found()[1].uri.clone()));
 
@@ -1624,6 +1654,53 @@ mod tests {
     }
 
     #[test]
+    fn the_printer_picked_is_the_one_added_when_it_leaves_the_network_meanwhile() {
+        let s = snap();
+        let raw = crate::avahi::device(&crate::avahi::announced(
+            "Lab",
+            "_pdl-datastream._tcp",
+            &[],
+            0,
+        ))
+        .expect("a network printer");
+        for (lab, driver) in [
+            (network("Lab"), Driver::Everywhere),
+            (raw, Driver::Ppd(ppds()[1].name.clone())),
+        ] {
+            let mut w = AddWizard::new(&s, None);
+            w.network_in(Some(vec![network("Attic"), lab.clone()]));
+            let row = w.devices.iter().position(|d| d.uri == lab.uri).unwrap();
+            pick_device(&mut w, row, &s);
+            w.event(form::Event::Pressed(wizard::NEXT), &s);
+            if w.step == Step::Driver {
+                w.ppds_in(Ok(ppds()), &s);
+                w.ppd = Some(ppds()[1].name.clone());
+                w.event(form::Event::Pressed(wizard::NEXT), &s);
+            }
+            assert_eq!(w.step, Step::Name);
+            for left in [
+                vec![network("Attic")],
+                vec![network("Attic"), network("Hall")],
+            ] {
+                w.network_in(Some(left));
+            }
+
+            match w.event(form::Event::Pressed(wizard::NEXT), &s) {
+                Outcome::Add { printer, .. } => {
+                    assert_eq!((printer.device_uri, printer.driver), (lab.uri, driver));
+                }
+                other => panic!("{other:?}"),
+            }
+
+            w.add_failed("Refused.", &s);
+            while w.step != Step::Choose {
+                w.event(form::Event::Pressed(wizard::BACK), &s);
+            }
+            assert_eq!(w.uri(), None, "the first page lists what there is");
+        }
+    }
+
+    #[test]
     fn a_pick_never_moves_from_an_encrypted_address_to_an_unencrypted_one() {
         let s = snap();
         let lab = |kind: &str| {
@@ -1636,7 +1713,12 @@ mod tests {
         w.network_in(Some(vec![lab("_ipp._tcp")]));
         assert_eq!(w.devices.len(), 1);
         assert_eq!(w.uri(), None, "the plain address waits to be picked");
-        pick_device(&mut w, 0, &s);
+        w.network_in(Some(vec![lab("_ipp._tcp"), network("Hall")]));
+        w.event(form::Event::Changed(FOUND), &s);
+        assert_eq!(w.uri(), None, "still, as the list goes on changing");
+        let plain = lab("_ipp._tcp").uri;
+        let row = w.devices.iter().position(|d| d.uri == plain).unwrap();
+        pick_device(&mut w, row, &s);
         w.network_in(Some(vec![lab("_ipps._tcp"), lab("_ipp._tcp")]));
         assert_eq!(w.uri(), Some(lab("_ipps._tcp").uri));
     }
