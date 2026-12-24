@@ -204,10 +204,11 @@ impl PolkitApp {
             self.queue.push_back(r);
             return;
         }
-        let at = (self.queue.iter())
-            .take_while(|q| q.follows() == follows)
-            .count();
-        let waits = |a: &Active| a.request.follows() != follows && a.untouched();
+        let unlocks = |r: &Request| r.asked.is_some_and(|a| a.unlock);
+        // The passphrase box stays in front until its unlock is answered, a mount's box under it.
+        let ahead = |q: &Request| q.follows() == follows && (unlocks(q) || !unlocks(&r));
+        let at = self.queue.iter().take_while(|&q| ahead(q)).count();
+        let waits = |a: &Active| !ahead(&a.request) && a.untouched();
         if self.active.as_ref().is_some_and(waits)
             && let Some(waiting) = self.close()
         {
@@ -1752,9 +1753,7 @@ mod tests {
     #[test]
     fn each_request_gets_a_window_of_its_own_that_names_its_asker() {
         let mut app = PolkitApp::default();
-        let mut unlock = following("unlock", 41);
-        unlock.asked.as_mut().unwrap().unlock = true;
-        app.handle(Msg::Begin(unlock));
+        app.handle(Msg::Begin(unlocking("unlock", 41)));
         app.handle(Msg::Begin(following("mount", 41)));
         open(&mut app);
         let first = app.children()[0].id;
@@ -1775,6 +1774,12 @@ mod tests {
             typed: true,
             unlock: false,
         });
+        r
+    }
+
+    fn unlocking(cookie: &str, pid: u32) -> Request {
+        let mut r = following(cookie, pid);
+        r.asked.as_mut().unwrap().unlock = true;
         r
     }
 
@@ -1816,14 +1821,15 @@ mod tests {
         open(&mut app);
         app.event(app.runas(), Event::Focus(true), &mut test_ctx());
         let waiting = app.runas();
-        app.handle(Msg::Begin(following("unlock", 41)));
+        app.handle(Msg::Begin(following("mount", 41)));
         app.handle(Msg::Begin(following("again", 41)));
         open(&mut app);
         assert_ne!(app.runas(), waiting, "in a window of its own");
         assert!(a_rx.is_empty(), "the other request goes on");
         app.handle(Msg::Begin(following("third", 41)));
+        app.handle(Msg::Begin(unlocking("unlock", 41)));
         app.handle(Msg::Begin(following("create", 42)));
-        for next in ["create", "unlock", "again", "third", "a", "b"] {
+        for next in ["create", "unlock", "mount", "again", "third", "a", "b"] {
             open(&mut app);
             let a = app.active.as_ref().expect("a box is open");
             assert_eq!(a.request.cookie, next);
