@@ -17,6 +17,7 @@ use crate::keys;
 use crate::output::upload_scaled;
 use crate::panels::Picker;
 use crate::raster::{Canvas, Rect, Target};
+use crate::textedit::EditKey;
 
 pub struct ClipView {
     pub model: ClipHistory,
@@ -59,6 +60,10 @@ fn key_of(k: &DialogKey) -> Option<Key> {
         keys::KEY_Down | keys::KEY_KP_Down => Some(Key::Down),
         keys::KEY_Page_Up | keys::KEY_KP_Page_Up => Some(Key::PageUp),
         keys::KEY_Page_Down | keys::KEY_KP_Page_Down => Some(Key::PageDown),
+        // Shift+Delete, which cuts in a text field.
+        keys::KEY_Delete | keys::KEY_KP_Delete if k.edit == Some(EditKey::Cut) => {
+            Some(Key::Char(EditKey::Delete { word: false }))
+        }
         _ => None,
     });
     special.or_else(|| k.edit.clone().map(Key::Char))
@@ -390,6 +395,21 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shift_delete_removes_a_copy_and_ctrl_x_cuts() {
+        let of = |sym| {
+            let key = DialogKey {
+                syms: vec![sym],
+                mods: 0,
+                edit: Some(EditKey::Cut),
+            };
+            key_of(&key)
+        };
+        let delete = Some(Key::Char(EditKey::Delete { word: false }));
+        assert_eq!(of(keys::KEY_Delete), delete);
+        assert_eq!(of(keys::KEY_x), Some(Key::Char(EditKey::Cut)));
+    }
 
     #[test]
     fn an_image_entry_gets_a_tall_row_with_its_picture_fitted_to_it() {

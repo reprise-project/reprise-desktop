@@ -429,7 +429,7 @@ impl SettingsApp {
                 {
                     return r;
                 }
-                if key == form::Key::Edit(EditKey::Delete { word: false }) {
+                if k.is_delete() {
                     match crate::registry::open(&self.sheet) {
                         Page::Shortcuts => return self.remove_shortcut(),
                         Page::Startup => return self.remove_picked(),
