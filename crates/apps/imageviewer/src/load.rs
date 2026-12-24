@@ -22,6 +22,8 @@ use std::time::Instant;
 /// A decoded picture: its frames (one for a still), the file's size in bytes and the
 /// resolution it states.
 pub struct Picture {
+    /// The file it was read from.
+    pub path: PathBuf,
     pub frames: Vec<(Arc<Canvas>, u32)>,
     pub bytes: u64,
     pub dpi: Option<u32>,
@@ -191,6 +193,7 @@ fn open(path: &std::path::Path) -> Result<Picture, String> {
     let stamp = file.metadata().ok().as_ref().map(stamp);
     let bytes = read_capped_from(file, budget.file).map_err(|e| read_error(path, e))?;
     let mut p = picture(&bytes, budget)?;
+    p.path = path.to_path_buf();
     p.stamp = stamp;
     p.title = reprisefs::meta::get(path, reprisefs::meta::TITLE)
         .ok()
@@ -215,6 +218,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             .collect();
         let profile = profile(bytes);
         return Ok(Picture {
+            path: PathBuf::new(),
             animated_file: frames.len() > 1,
             frames,
             bytes: len,
@@ -238,6 +242,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             Unread::NoDecoder => tr!("no-heic-decoder"),
         })?;
     Ok(Picture {
+        path: PathBuf::new(),
         rewrite: Rewrite::of(bytes),
         over,
         exif: crate::save::ExifFate::of(bytes),

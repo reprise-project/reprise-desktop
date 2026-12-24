@@ -67,11 +67,27 @@ const SLIDE: Duration = Duration::from_secs(3);
 /// How long a slideshow holds on a picture it cannot show, at most its pace.
 const SLIDE_FAILED: Duration = Duration::from_secs(1);
 
+/// How long the picture before stays in the box while the next one opens.
+const LINGER: Duration = Duration::from_millis(500);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Blank {
     Nothing,
-    Loading,
+    /// `refused`: a key asked for the picture before it opened.
+    Loading {
+        refused: bool,
+    },
     Failed(String),
+}
+
+/// The picture before, in the box until the next one opens or [`LINGER`] passes.
+struct Lingering {
+    path: PathBuf,
+    canvas: Arc<Canvas>,
+    /// `canvas` is the worker's copy at this size; `None` for the picture's own frame.
+    scaled: Option<(i32, i32)>,
+    title: Option<String>,
+    until: Instant,
 }
 
 struct Viewer {
@@ -84,6 +100,9 @@ struct Viewer {
     /// The compressed folder's pictures, when the viewer was opened on a copy out of one.
     walk: Option<walk::Walk>,
     picture: Option<Picture>,
+    lingering: Option<Lingering>,
+    /// The last draw had the picture at 100% or more, where no scaled copy is made.
+    whole: bool,
     blank: Blank,
     /// None for a compressed folder's picture.
     watch: Option<reprisefs::folderwatch::Watch>,
@@ -208,6 +227,8 @@ impl Viewer {
             order: folder::BY_NAME,
             found: false,
             picture: None,
+            lingering: None,
+            whole: false,
             blank: Blank::Nothing,
             watch: None,
             stale: false,
@@ -297,9 +318,29 @@ impl Viewer {
         }
     }
 
+    /// The frame of a picture under 100% does not linger: it can be far larger than the box, and
+    /// the next picture's decode runs beside it.
+    fn linger(&mut self, p: Picture) {
+        let copy = self.rendered.take();
+        let (canvas, scaled) = match (self.whole, copy) {
+            (true, _) => (p.frames[self.frame.min(p.frames.len() - 1)].0.clone(), None),
+            (false, Some((key, copy))) => (Arc::new(copy), Some(key.size)),
+            (false, None) => return,
+        };
+        self.lingering = Some(Lingering {
+            path: p.path,
+            canvas,
+            scaled,
+            title: p.title,
+            until: self.now() + LINGER,
+        });
+    }
+
     fn load_current(&mut self) {
         self.generation += 1;
-        self.picture = None;
+        if let Some(p) = self.picture.take() {
+            self.linger(p);
+        }
         self.crop = None;
         self.stale = false;
         self.read = None;
@@ -312,10 +353,12 @@ impl Viewer {
         }
         let Some(path) = self.folder.current().map(Path::to_path_buf) else {
             self.blank = Blank::Nothing;
+            self.lingering = None;
             self.arm();
             return;
         };
-        self.blank = Blank::Loading;
+        self.blank = Blank::Loading { refused: false };
+        self.arm();
         let generation = self.generation;
         match self
             .walk
@@ -391,7 +434,27 @@ impl Viewer {
     }
 
     fn blank_loading(&self) -> bool {
-        self.picture.is_none() && self.blank == Blank::Loading
+        self.picture.is_none() && matches!(self.blank, Blank::Loading { .. })
+    }
+
+    /// The current picture's file, once that picture or why it cannot be shown is in the box.
+    fn on_screen(&self) -> Option<&Path> {
+        let path = self.folder.current()?;
+        let there = match (&self.picture, &self.lingering) {
+            (Some(p), _) => p.path == path,
+            (None, Some(before)) => before.path == path,
+            (None, None) => !self.blank_loading(),
+        };
+        there.then_some(path)
+    }
+
+    /// The status bar says that the picture is not open yet, until it is.
+    fn too_early(&mut self) -> Reply {
+        if !self.blank_loading() {
+            return Reply::none();
+        }
+        self.blank = Blank::Loading { refused: true };
+        Reply::redraw()
     }
 
     /// Keeps the zoom.
@@ -447,6 +510,7 @@ impl Viewer {
                 if generation != self.generation {
                     return false;
                 }
+                self.lingering = None;
                 if let (Some(w), Some(copied)) = (&mut self.walk, copied) {
                     w.shown(&mut self.folder.pictures, self.folder.at, copied);
                 }
@@ -565,6 +629,7 @@ impl Viewer {
     /// of a round without Loop.
     fn due(&mut self) {
         let now = self.now();
+        self.lingering.take_if(|k| k.until <= now);
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + self.slides.kept.pace.every());
             if !self.blank_loading() && !self.asking() && !self.turn_unsaved() {
@@ -593,11 +658,9 @@ impl Viewer {
 
     fn arm(&self) {
         if let Some(t) = &self.timer {
-            let next = match (self.slide_due, self.frame_due) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            t.set(next);
+            let lingers = self.lingering.as_ref().map(|k| k.until);
+            let dues = [self.slide_due, self.frame_due, lingers];
+            t.set(dues.into_iter().flatten().min());
         }
     }
 
@@ -670,9 +733,9 @@ impl Viewer {
         }
     }
 
-    /// None for a compressed folder's picture until it is copied out.
+    /// The file on screen; None for a compressed folder's picture until it is copied out.
     fn file(&self) -> Option<&Path> {
-        let path = self.folder.current()?;
+        let path = self.on_screen()?;
         let inside = (self.walk.as_ref()).is_some_and(|w| w.address(path) == path);
         (!inside).then_some(path)
     }
@@ -686,13 +749,13 @@ impl Viewer {
         Some(path)
     }
 
-    fn copy(&self) -> Reply {
-        let Some(path) = self.given() else {
-            return Reply::none();
+    fn copy(&mut self) -> Reply {
+        let Some(path) = self.given().map(Path::to_path_buf) else {
+            return self.too_early();
         };
         Reply {
             copy_files: Some(reprisefs::fileclip::FileClip {
-                paths: vec![path.to_path_buf()],
+                paths: vec![path],
                 cut: false,
             }),
             ..Reply::none()

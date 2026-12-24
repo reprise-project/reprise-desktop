@@ -150,6 +150,8 @@ zoom = { $percent }%
 titled = { $name } - { $title }
 # In the status bar while a picture is written.
 saving = Saving the picture...
+# Delete or Copy was pressed before the next picture opened, so nothing was done.
+still-opening = The picture is still opening. Try again when it shows.
 # In the status bar after a crop or a resized copy was saved under another name.
 saved-as = Saved as { $name }.
 # In the status bar after a rotate that turned the view and left the file as it is.

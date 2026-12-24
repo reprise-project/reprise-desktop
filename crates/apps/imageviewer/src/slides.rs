@@ -280,7 +280,11 @@ impl Viewer {
 
     pub(crate) fn caption(&self) -> Option<&str> {
         let shown = self.slides.on && self.full && self.slides.kept.slide_titles;
-        self.picture.as_ref()?.title.as_deref().filter(|_| shown)
+        let title = match &self.picture {
+            Some(p) => &p.title,
+            None => &self.lingering.as_ref()?.title,
+        };
+        title.as_deref().filter(|_| shown)
     }
 
     /// The caption over the picture on `c`'s device px, whose (0, 0) is device px `origin`.

@@ -144,9 +144,17 @@ impl Viewer {
         (picturebar::ground(&ctx.theme.paint())).unwrap_or(ctx.theme.colors.window)
     }
 
-    /// With the worker's scaled copy when it is for this picture, turn and size.
+    /// With the worker's scaled copy when it is for this picture, turn and size. The picture
+    /// before stands in while the next one opens.
     fn source(&self, lay: &Layout) -> Option<Source<'_>> {
-        let p = self.picture.as_ref()?;
+        let Some(p) = &self.picture else {
+            let old = self.lingering.as_ref()?;
+            let fits = old.scaled.is_none_or(|size| size == lay.content);
+            return fits.then_some(Source {
+                picture: &old.canvas,
+                rendered: old.scaled.map(|_| &*old.canvas),
+            });
+        };
         let key = RenderKey {
             generation: self.generation,
             turns: self.view.turns,
@@ -185,6 +193,7 @@ impl Viewer {
         let mut h = std::hash::DefaultHasher::new();
         (
             self.generation,
+            self.picture.is_some(),
             self.frame,
             src.map(|s| s.rendered.is_some()),
         )
@@ -217,7 +226,8 @@ impl Viewer {
         let ground = self.ground(ctx);
         let px = ctx.theme.fonts.size_px;
         let client = self.client(ctx);
-        self.layer_at = (self.fraction.is_some() && self.picture.is_some())
+        self.whole = lay.scale >= 1.0;
+        self.layer_at = (self.fraction.is_some() && self.source(&lay).is_some())
             .then(|| lay.view.inset(-1).intersect(&client));
         match self.source(&lay) {
             Some(_) if self.layer_at.is_some() => imageview::draw_bars(c, &paint, &self.view, &lay),
@@ -264,15 +274,17 @@ impl Viewer {
     pub(crate) fn blank_text(&self) -> String {
         match &self.blank {
             Blank::Nothing => tr!("no-picture"),
-            Blank::Loading => String::new(),
+            Blank::Loading { .. } => String::new(),
             Blank::Failed(e) => e.clone(),
         }
     }
 
     /// The file's name, or what there is to say instead.
     fn status_name(&self) -> String {
+        let refused = self.picture.is_none() && self.blank == Blank::Loading { refused: true };
         match (&self.saving, &self.note) {
             (Some(_), _) => tr!("saving"),
+            _ if refused => tr!("still-opening"),
             (None, Some(note)) => note.clone(),
             (None, None) => (self.folder.current())
                 .and_then(Path::file_name)
