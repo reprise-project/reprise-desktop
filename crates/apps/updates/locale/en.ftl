@@ -277,6 +277,11 @@ installer-note-ref-same-source = { $who ->
     [me] It is installed only for you, with the runtime it needs from the same source, which stays added for later installs and updates.
    *[other] It is installed for every user of this computer, with the runtime it needs from the same source, which stays added for later installs and updates.
 }
+# The file does not say where its runtime comes from, and Flatpak does not look in the file's source.
+installer-note-ref-runtime-unnamed = { $who ->
+    [me] It is installed only for you, with the runtime it needs from a source that is already added. Its own source stays added for updates.
+   *[other] It is installed for every user of this computer, with the runtime it needs from a source that is already added. Its own source stays added for updates.
+}
 installer-note-ref-runtime = { $who ->
     [me] It is installed only for you, with its runtime from { $runtime }. Both sources stay added.
    *[other] It is installed for every user of this computer, with its runtime from { $runtime }. Both sources stay added.
