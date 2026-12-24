@@ -1161,8 +1161,16 @@ pub(crate) struct FakeCupsd {
 }
 
 impl FakeCupsd {
-    /// `None` from `answer` closes the connection without a reply.
+    /// `None` from `answer` closes the connection without a reply. No queue has a PPD.
     pub(crate) fn start<R: Into<Option<Request>>>(
+        answer: impl Fn(&Response) -> R + Send + 'static,
+    ) -> FakeCupsd {
+        FakeCupsd::with_ppd(|| Some("HTTP/1.1 404 Not Found\r\n\r\n"), answer)
+    }
+
+    /// `ppd` answers each GET with a whole HTTP reply; `None` closes the connection without one.
+    pub(crate) fn with_ppd<R: Into<Option<Request>>>(
+        ppd: impl Fn() -> Option<&'static str> + Send + 'static,
         answer: impl Fn(&Response) -> R + Send + 'static,
     ) -> FakeCupsd {
         use std::io::{Read, Write};
@@ -1200,6 +1208,10 @@ impl FakeCupsd {
                 let line = String::from_utf8_lossy(&raw[..raw.len().min(256)]).into_owned();
                 let resource = line.split_whitespace().nth(1).unwrap_or("").to_string();
                 posted.lock().unwrap().push(resource);
+                if line.starts_with("GET ") {
+                    s.write_all(ppd().unwrap_or_default().as_bytes()).ok();
+                    continue;
+                }
                 let req = ipp::parse(&body).expect("an IPP request");
                 let reply = answer(&req).into();
                 log.lock().unwrap().push(req);
@@ -1665,6 +1677,68 @@ fn a_queue_holding_a_failed_document_is_not_renamed() {
         ))
     );
     assert_eq!(cupsd.requests(), ["aborted jobs of Laser"]);
+}
+
+#[test]
+fn a_rename_changes_nothing_when_the_driver_file_the_defaults_or_lpoptions_do_not_read() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    const NO_PPD: Option<&str> = Some("HTTP/1.1 404 Not Found\r\n\r\n");
+    const FAILS: Option<&str> = Some("HTTP/1.1 500 Internal Server Error\r\n\r\n");
+    const OWN: &[u8] = b"Default Inkjet\n";
+    const LATIN1: &[u8] = b"Default Laser note=\xe9\n";
+    let s = laser_with_jobs(PrinterState::Idle, true);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lpoptions");
+    for (ppd, unread_defaults, lpoptions, adds) in [
+        (None, false, OWN, false),
+        (FAILS, false, OWN, false),
+        (NO_PPD, true, OWN, false),
+        (NO_PPD, false, LATIN1, false),
+        (NO_PPD, false, OWN, true),
+    ] {
+        std::fs::write(&path, lpoptions).unwrap();
+        // The defaults are the first read of Laser.
+        let unread = AtomicBool::new(unread_defaults);
+        let cupsd = FakeCupsd::with_ppd(
+            move || ppd,
+            move |r| match request_line(r).as_str() {
+                "add Office" => refused(0x0400),
+                "read Laser" if unread.swap(false, Ordering::SeqCst) => refused(0x0500),
+                _ => ok(),
+            },
+        );
+        let case = format!("{ppd:?}, defaults unread: {unread_defaults}, {lpoptions:?}");
+        assert!(rename_in(&cupsd.client(), "Laser", "Office", None, &s, &path).is_err());
+        let requests = cupsd.requests();
+        assert_eq!(requests.contains(&"add Office".into()), adds, "{case}");
+        assert!(!requests.contains(&"delete Laser".into()), "{case}");
+        assert_eq!(std::fs::read(&path).unwrap(), lpoptions, "{case}");
+    }
+}
+
+#[test]
+fn setting_the_default_keeps_an_lpoptions_it_cannot_read_and_a_link_to_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lpoptions");
+    let cupsd = FakeCupsd::start(|_| refused(FORBIDDEN));
+    let set = || set_default_in(&cupsd.client(), "Laser", &path);
+
+    let latin1 = b"Dest Laser note=\xe9\n";
+    std::fs::write(&path, latin1).unwrap();
+    assert!(matches!(set(), Err(Error::Refused(_))));
+    assert_eq!(std::fs::read(&path).unwrap(), latin1);
+    assert!(cupsd.requests().is_empty(), "cupsd keeps its default too");
+    std::fs::remove_file(&path).unwrap();
+
+    let real = dir.path().join("dotfiles-lpoptions");
+    std::fs::write(&real, "Dest Other media=a4\n").unwrap();
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    assert_eq!(set(), Ok(()));
+    assert!(path.is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(&real).unwrap(),
+        "Default Laser\nDest Other media=a4\n"
+    );
 }
 
 #[test]

@@ -192,16 +192,17 @@ fn value_text(v: &Value) -> Option<String> {
     }
 }
 
-/// `None` for a queue without one.
+/// `None` for a queue without one: cupsd answers 404. Any other failure is an error, as a rename
+/// deletes the old queue and its driver after this read.
 fn ppd_of(c: &Client, name: &str) -> Result<Option<Vec<u8>>> {
     match http::get(
         &c.server,
         &format!("/printers/{}.ppd", escape(name)),
         &c.user,
     ) {
-        Ok(r) if !r.body.is_empty() => Ok(Some(r.body)),
-        Err(e @ http::Error::Unreachable(_)) => Err(e.into()),
-        Ok(_) | Err(_) => Ok(None),
+        Ok(r) => Ok(Some(r.body).filter(|b| !b.is_empty())),
+        Err(http::Error::Status(404)) => Ok(None),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -395,21 +396,28 @@ pub fn rename(
     device_uri: Option<&DeviceUri>,
     s: &Snapshot,
 ) -> Result<()> {
+    rename_in(c, old, new, device_uri, s, &own_lpoptions()?)
+}
+
+pub(super) fn rename_in(
+    c: &Client,
+    old: &str,
+    new: &str,
+    device_uri: Option<&DeviceUri>,
+    s: &Snapshot,
+    lpoptions: &std::path::Path,
+) -> Result<()> {
     if let Some(why) = name_clash(old, new, s) {
         return Err(Error::Refused(why));
     }
+    // Once `old` is gone, a file that does not read could not take the new name.
+    read_lpoptions(lpoptions)?;
     // cupsd moves no job past stopped, so a kept failed document would go with the old queue.
     if !kept_failed(c, Some(old))?.is_empty() {
         return Err(Error::Refused(tr!("cups-rename-kept", old = old)));
     }
     let ppd = ppd_of(c, old)?;
-    let defaults = match options(c, old) {
-        Ok(o) => carried_defaults(&o, ppd.is_some()),
-        Err(e) => {
-            log::warn!("reading {old}'s defaults: {e:?}");
-            Vec::new()
-        }
-    };
+    let defaults = carried_defaults(&options(c, old)?, ppd.is_some());
     let peer = rename_by_peer(c, old, new, device_uri, s, ppd.clone(), &defaults);
     let by_root = c.helper.installed() || c.pkexec;
     if matches!(peer, Err(Error::Denied))
@@ -442,8 +450,9 @@ pub fn rename(
             helper_rename_calls(old, new, device_uri, &defaults)
         })?,
     }
-    if let Some(text) = renamed_default(&lpoptions_text(), &system_lpoptions_text(), old, new) {
-        write_lpoptions(&text)?;
+    let own = read_lpoptions(lpoptions)?;
+    if renamed_default(&own, &system_lpoptions_text(), old, new).is_some() {
+        edit_lpoptions(lpoptions, |text| with_user_default(text, new))?;
     }
     Ok(())
 }

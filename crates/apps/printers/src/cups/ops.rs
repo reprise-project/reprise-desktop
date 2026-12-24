@@ -67,16 +67,19 @@ pub(super) fn cancel_calls(jobs: &[Job]) -> Vec<Call> {
 }
 
 /// Sets the server's default, and the user's own when an lpoptions names one, which would hide it.
-/// An account that may not set the server's and has no cups-pk-helper sets its own.
+/// Only the account's own without the right to set the server's and without cups-pk-helper.
 pub fn set_default(c: &Client, name: &str) -> Result<()> {
-    let text = lpoptions_text();
+    set_default_in(c, name, &own_lpoptions()?)
+}
+
+pub(super) fn set_default_in(c: &Client, name: &str, lpoptions: &std::path::Path) -> Result<()> {
+    let text = read_lpoptions(lpoptions)?;
     let server = c.admin(printer_op(c, CUPS_SET_DEFAULT, name), || {
         vec![Call::PrinterSetDefault(name.into())]
     });
-    let has_own = own_default().is_some();
+    let has_own = own_default_in(&text, &system_lpoptions_text()).is_some();
     if has_own || server == Err(Error::NeedsHelper) {
-        write_lpoptions(&with_user_default(&text, name))?;
-        return Ok(());
+        return edit_lpoptions(lpoptions, |text| with_user_default(text, name));
     }
     server
 }
