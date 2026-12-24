@@ -2181,13 +2181,15 @@ pub fn draw(
             let e = expanded_col(line, at(col), m.tab_cols).min(shown.len());
             rt.caret_x(&shown, e, xt, m.bold, m.font_px, c.scale())
         };
+        // The rows start an inset down, so the last one may end below the box.
+        let bar_h = line_h.min(inner.bottom() - y).max(0);
         let row_caret = (ri == caret_row).then(|| {
             let (col, bar_on) = match (&composed, &preedit) {
                 (Some((_, _, at)), Some(p)) => (*at, p.cursor.is_some()),
                 _ => (edit.caret.col - row.start, true),
             };
             let cx = col_x(col);
-            let bar = Rect::new(cx, y, s, line_h);
+            let bar = Rect::new(cx, y, s, bar_h);
             let drawn = cx >= clip.x && cx < clip.right();
             let hl = highlight_by(&row_hl, bar);
             let placed = drawn.then(|| CaretBar::ground_at(c, bar, dev_x(col), hl, ink_clip));
@@ -2201,7 +2203,7 @@ pub fn draw(
                     Some(_) => col_x(col),
                     None => x0 + x_of(text, m, edit, lay, at),
                 };
-                (Rect::new(x, y, s, line_h), dev_x(col))
+                (Rect::new(x, y, s, bar_h), dev_x(col))
             })
             .filter(|(bar, _)| bar.x >= clip.x && bar.x < clip.right())
             .map(|(bar, x)| CaretBar::ground_at(c, bar, x, highlight_by(&row_hl, bar), ink_clip));
@@ -2236,7 +2238,10 @@ pub fn draw(
             c.fill_rect(ul.intersect(&clip), cs.button_text);
         }
         if let Some((bar, bar_on, placed)) = row_caret {
-            let spot = Rect::new(bar.x.min(clip.right() - s).max(clip.x), y, s, line_h);
+            let spot = Rect {
+                x: bar.x.min(clip.right() - s).max(clip.x),
+                ..bar
+            };
             caret_bar = Some((spot, placed.as_ref().map(CaretBar::reach)));
             if let Some(placed) = &placed
                 && caret.shown()

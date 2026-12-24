@@ -326,6 +326,43 @@ fn typing_and_selecting_draw_the_lines_they_change() {
 
 /// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
 #[test]
+fn typing_on_the_last_row_in_view_draws_it_alone() {
+    use repriseapp::{Frame, FrameCheck};
+    use reprisekit::interface::Interface;
+    use reprisekit::raster::Target;
+    for (look, pct, wrap, over) in [Interface::Classic, Interface::Blue]
+        .into_iter()
+        .flat_map(|look| [100, 200].map(|pct| (look, pct)))
+        .flat_map(|(look, pct)| [false, true].map(|wrap| (look, pct, wrap)))
+        .flat_map(|(look, pct, wrap)| [0, 1, 7].map(|over| (look, pct, wrap, over)))
+    {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(pct);
+        ctx.text_size = pct;
+        let mut np = at_the_end(&mut ctx);
+        np.metrics.wrap = wrap;
+        np.event(MAIN, Event::Focus(true), &mut ctx);
+        // The box holds whole rows and `over` px more.
+        ctx.size.1 -= np.edit_layout(&ctx).inner.height % np.metrics.line_h - over;
+        np.event(MAIN, Event::Resized, &mut ctx);
+        let lay = np.edit_layout(&ctx);
+        assert_eq!(lay.inner.height % np.metrics.line_h, over);
+        assert_eq!(np.view.top + lay.rows, lay.total, "the caret's row is last");
+        for scale in [1, 2] {
+            let mut w = FrameCheck::new(&mut np, MAIN, Target::plain(scale), &mut ctx);
+            for c in ['g', 'j'] {
+                let frame = w.event(&mut np, insert(c), &mut ctx);
+                assert!(
+                    matches!(frame, Frame::Parts(..)),
+                    "{look:?}, {pct}%, wrap {wrap}, {over} px over, x{scale}: {frame:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Every frame here equals the window drawn whole ([`repriseapp::FrameCheck`]).
+#[test]
 fn typing_in_find_draws_its_field() {
     use repriseapp::{Frame, FrameCheck};
     use reprisekit::interface::Interface;

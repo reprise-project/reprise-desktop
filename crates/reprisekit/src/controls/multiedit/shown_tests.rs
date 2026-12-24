@@ -45,6 +45,7 @@ enum Step {
 struct Window<'a> {
     theme: &'a Theme,
     text: &'a TextRenderer,
+    at: Rect,
     m: Metrics,
     edit: MultiEdit,
     view: View,
@@ -56,7 +57,7 @@ type Told = (Option<TextSpot>, Option<Rect>);
 
 impl Window<'_> {
     fn lay(&self) -> Layout {
-        layout(self.text, &self.m, &self.edit, BOX, 1)
+        layout(self.text, &self.m, &self.edit, self.at, 1)
     }
 
     fn caret(&self) -> Caret {
@@ -144,6 +145,12 @@ fn run(what: &str, w: &mut Window, steps: &[Step], scale: i32) -> usize {
         let rects = w.shown().changed(&was, w.text);
         let mut whole = canvas();
         let told = w.draw(&mut whole);
+        for caret in [told.0.as_ref().map(|spot| spot.caret), told.1] {
+            assert!(
+                caret.is_none_or(|c| rects.iter().any(|r| r.intersect(&c) == c)),
+                "{what}, step {n} {step:?}: the caret {caret:?} is outside {rects:?}"
+            );
+        }
         for &r in &rects {
             let drawn = frame.with_clip(r, |c| {
                 c.clear_rect(r);
@@ -328,6 +335,7 @@ fn scripts(look: Interface, settings: &Settings) {
                 let mut w = Window {
                     theme: &theme,
                     text: &text,
+                    at: BOX,
                     m,
                     edit: MultiEdit::new(&page()),
                     view: View::default(),
@@ -362,6 +370,7 @@ fn ink_past_the_next_row_stays_when_the_row_after_it_changes() {
     let mut w = Window {
         theme,
         text: &text,
+        at: BOX,
         m,
         edit: MultiEdit::new(&"\u{C9}\n".repeat(9)),
         view: View::default(),
@@ -384,6 +393,44 @@ fn ink_past_the_next_row_stays_when_the_row_after_it_changes() {
     ];
     for scale in [1, 2] {
         run("tight rows", &mut w, &typing, scale);
+    }
+}
+
+#[test]
+fn the_caret_on_the_last_row_stays_in_a_box_of_any_height() {
+    for look in [Interface::Classic, Interface::Blue] {
+        for (name, theme) in themes(look, &Settings::default()) {
+            let text = TextRenderer::load(&theme.fonts);
+            let mut m = Metrics {
+                bars_always: false,
+                ..Metrics::for_font(&text, theme.fonts.size_px)
+            };
+            m.follow_look(&theme.controls());
+            for (flat, over) in [false, true]
+                .into_iter()
+                .flat_map(|flat| (-1..=2).map(move |over| (flat, over)))
+            {
+                let edges = if flat { 0 } else { 4 };
+                let mut w = Window {
+                    theme: &theme,
+                    text: &text,
+                    at: Rect {
+                        height: 3 * m.line_h + over + edges,
+                        ..BOX
+                    },
+                    m: Metrics { flat, ..m },
+                    edit: MultiEdit::new("one\ntwo\nthree\nfour"),
+                    view: View::default(),
+                    caret_on: true,
+                    focused: true,
+                };
+                let what = format!("{name}, flat {flat}, {over} px over three rows");
+                let steps = [DOWN, DOWN, DOWN, DOWN, G, A, Step::Blink, SHIFT_LEFT, BACK];
+                for scale in [1, 2] {
+                    run(&what, &mut w, &steps, scale);
+                }
+            }
+        }
     }
 }
 
