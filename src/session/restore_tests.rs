@@ -5,10 +5,10 @@ use crate::raster::Rect;
 use crate::snap::ZoneLayout;
 use crate::window::WindowId;
 
-use super::{SavedApp, SavedTabs};
+use super::{SavedApp, SavedTabs, TitleSalt};
 use crate::sessionsnap::SavedSnap;
 
-type Saved = (Vec<SavedApp>, Vec<SavedTabs>, Vec<SavedSnap>);
+type Saved = (Vec<SavedApp>, Vec<SavedTabs>, Vec<SavedSnap>, TitleSalt);
 
 fn desk() -> (Harness, TestClient) {
     let mut h = Harness::new();
@@ -28,14 +28,14 @@ fn desk() -> (Harness, TestClient) {
 fn saved(h: &mut Harness) -> Saved {
     super::save(&mut h.state);
     let s = &h.state.session;
-    (s.apps.clone(), s.tabs.clone(), s.snaps.clone())
+    (s.apps.clone(), s.tabs.clone(), s.snaps.clone(), s.salt)
 }
 
 /// A fresh desktop restoring `saved`, as if restore had just started its apps.
-fn restoring((apps, tabs, snaps): Saved) -> (Harness, TestClient) {
+fn restoring((apps, tabs, snaps, salt): Saved) -> (Harness, TestClient) {
     let (mut h, c) = desk();
     let s = &mut h.state.session;
-    (s.apps, s.tabs, s.snaps) = (apps.clone(), tabs, snaps);
+    (s.apps, s.tabs, s.snaps, s.salt) = (apps.clone(), tabs, snaps, salt);
     super::await_windows(&mut h.state, &apps, &[], Instant::now());
     (h, c)
 }
@@ -73,6 +73,41 @@ fn snapped_pair_and(loose: Option<&str>) -> (Saved, [Rect; 2]) {
 
 fn snapped_pair() -> (Saved, [Rect; 2]) {
     snapped_pair_and(None)
+}
+
+#[test]
+fn the_state_file_holds_no_window_title_and_still_tells_the_windows_apart() {
+    let path = crate::harness::scratch().join("title-marks.toml");
+    crate::state::OWN_PATH.set(Some(path.clone()));
+    let (mut h, mut c) = desk();
+    let one = foot(&mut h, &mut c, "secret page one");
+    let two = foot(&mut h, &mut c, "secret page two");
+    let left = foot(&mut h, &mut c, "secret page left");
+    let tabs = ["a", "b"].map(|t| foot(&mut h, &mut c, &format!("secret page {t}")));
+    h.state.join_tabs(tabs[1], tabs[0], usize::MAX, false);
+    let out = h.state.scene.outputs()[0].clone();
+    h.state.apply_layout(&out, halves(), false, left, 0);
+    h.state.move_to(one, 100, 100);
+    h.state.move_to(two, 700, 300);
+    h.roundtrip(&mut c);
+    let places = [one, two, left].map(|w| frame(&h, w));
+    saved(&mut h);
+    crate::state::flush();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("[[session_tabs]]") && text.contains("[[session_snaps]]"));
+    assert!(!text.contains("secret"), "{text}");
+
+    let p = crate::state::load_from(&path);
+    let salt = p.session_salt.expect("the file keeps its salt");
+    let (mut h, mut c) = restoring((p.session, p.session_tabs, p.session_snaps, salt));
+    let b = foot(&mut h, &mut c, "secret page b");
+    let left = foot(&mut h, &mut c, "secret page left");
+    let two = foot(&mut h, &mut c, "secret page two");
+    let one = foot(&mut h, &mut c, "secret page one");
+    let a = foot(&mut h, &mut c, "secret page a");
+    h.roundtrip(&mut c);
+    assert_eq!([one, two, left].map(|w| frame(&h, w)), places);
+    assert_eq!(h.state.tabs.groups.members_of(a), [a, b]);
 }
 
 #[test]
@@ -307,11 +342,11 @@ fn a_window_left_out_keeps_no_zone_in_its_snap_group() {
     h.roundtrip(&mut c);
     h.roundtrip(&mut other);
     assert!(h.state.wm.snap.shares_group(left, right.id));
-    let (.., snaps) = saved(&mut h);
-    let titles: Vec<_> = (snaps.iter())
-        .flat_map(|g| g.members.iter().map(|m| m.title.as_str()))
+    let (.., snaps, salt) = saved(&mut h);
+    let marks: Vec<_> = (snaps.iter())
+        .flat_map(|g| g.members.iter().map(|m| m.mark))
         .collect();
-    assert_eq!(titles, ["left"]);
+    assert_eq!(marks, [super::TitleMark::of("left", salt)]);
 }
 
 #[test]
@@ -439,12 +474,12 @@ fn a_snapped_window_maximized_at_the_end_comes_back_maximized() {
     h.state.set_maximized(left, true);
     h.roundtrip(&mut c);
     let s = saved(&mut h);
-    let members: Vec<&str> = (s.2.iter().flat_map(|g| &g.members))
-        .map(|m| m.title.as_str())
+    let members: Vec<_> = (s.2.iter().flat_map(|g| &g.members))
+        .map(|m| m.mark)
         .collect();
     assert_eq!(
         members,
-        ["right"],
+        [super::TitleMark::of("right", s.3)],
         "the maximized window left the snap group"
     );
     let (mut h, mut c) = restoring(s);
@@ -764,12 +799,12 @@ fn restoring_apps(
         .map(|a| h.map_titled(&mut c, a, a, (500, 400)).id)
         .collect();
     h.state.focus_window(open[active]);
-    let (apps, tabs, snaps) = saved(&mut h);
+    let (apps, tabs, snaps, salt) = saved(&mut h);
     drop(h);
     let (mut h, c) = desk();
     index(&mut h, &[ids, &["foot"]].concat());
     let s = &mut h.state.session;
-    (s.apps, s.tabs, s.snaps) = (apps.clone(), tabs, snaps);
+    (s.apps, s.tabs, s.snaps, s.salt) = (apps.clone(), tabs, snaps, salt);
     let pick = |keep: &dyn Fn(&str) -> bool| -> Vec<SavedApp> {
         apps.iter().filter(|a| keep(&a.app_id)).cloned().collect()
     };

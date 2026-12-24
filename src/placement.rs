@@ -220,7 +220,8 @@ impl State {
             .and_then(|w| self.win(w))
             .and_then(|x| x.reopen.as_deref());
         let app = restored.unwrap_or_else(|| crate::session::restored_app(self, w, app_id, now));
-        let shown = self.restore_shown(w, reopen, app, title, now);
+        let mark = self.session.mark(title);
+        let shown = self.restore_shown(w, reopen, app, mark, now);
         let restored = (self.session.restoring).place(app, &shown, first, now);
         if !fixed
             && framed
@@ -233,7 +234,7 @@ impl State {
                 base.state = None;
             }
         }
-        if !fixed && let Some(f) = self.session.regrouping.frame(app, title, now) {
+        if !fixed && let Some(f) = self.session.regrouping.frame(app, mark, now) {
             base = self.regroup_want(f);
         }
         if let Some(p) = restored
@@ -241,7 +242,7 @@ impl State {
         {
             base.desktop = Some(p.desktop);
         }
-        if let Some((d, monitor)) = (self.session.resnapping).place(app, title, now) {
+        if let Some((d, monitor)) = (self.session.resnapping).place(app, mark, now) {
             if d < self.desktops.count {
                 base.desktop = Some(d);
             }
@@ -249,7 +250,7 @@ impl State {
                 base.output = Some(out.name());
             }
         }
-        if let Some(d) = self.session.regrouping.desktop(app, title, now)
+        if let Some(d) = self.session.regrouping.desktop(app, mark, now)
             && d < self.desktops.count
         {
             base.desktop = Some(d);
@@ -283,21 +284,21 @@ impl State {
         })
     }
 
-    /// What window `w` of `app_id` naming `reopen`, titled `title`, shows a restoring session
-    /// at `now`, to match it to a saved window.
+    /// What window `w` of `app_id` naming `reopen`, with title mark `mark`, shows a restoring
+    /// session at `now`, to match it to a saved window.
     pub(crate) fn restore_shown<'a>(
         &self,
         w: Option<WindowId>,
         reopen: Option<&'a str>,
         app_id: &str,
-        title: &'a str,
+        mark: crate::session::TitleMark,
         now: std::time::Instant,
     ) -> crate::session::Shown<'a> {
         crate::session::Shown {
             reopen,
-            title,
-            tabbed: self.session.regrouping.slotted(app_id, title, now),
-            snapped: self.session.resnapping.place(app_id, title, now).is_some(),
+            mark,
+            tabbed: self.session.regrouping.slotted(app_id, mark, now),
+            snapped: self.session.resnapping.place(app_id, mark, now).is_some(),
             maximized: w
                 .and_then(|w| self.win(w))
                 .is_some_and(|x| x.asked_maximized),
