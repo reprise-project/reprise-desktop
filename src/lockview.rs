@@ -139,6 +139,9 @@ impl Default for Helpers {
 const FINGER_RETRY_MAX: Duration = Duration::from_secs(30);
 /// Fingerprint conversations in a row that end without a PAM result before retrying stops.
 const FINGER_LOST_MAX: u32 = 5;
+/// The tries a missing reader gets after a resume or a conversation that had one, a minute in all:
+/// a USB reader leaves the bus for a moment.
+const FINGER_ABSENT_TRIES: u32 = 5;
 
 pub struct Lock {
     /// The login screen in its locked state, with its covers and compose sequence, apart from
@@ -153,6 +156,8 @@ pub struct Lock {
     pub finger_delay: Duration,
     /// Fingerprint conversations in a row that ended without a PAM result.
     pub finger_lost: u32,
+    /// The tries left for a missing reader, [`FINGER_ABSENT_TRIES`] while one may be coming back.
+    pub finger_absent: u32,
     /// The window focused when the lock engaged; refocused on unlock if it still exists and is mapped.
     pub prev_focus: Option<WindowId>,
     /// The layer surface holding the keyboard when the lock engaged; restored in preference to
@@ -298,8 +303,8 @@ fn start_finger(state: &State, user: &str) -> Option<Helper> {
 }
 
 /// What the fingerprint conversation said since the last wake. Its PAM success unlocks; any other end
-/// drops it and starts it again later, unless PAM said there is no reader or finger to verify, or
-/// `FINGER_LOST_MAX` ends in a row came without a result.
+/// drops it and starts it again later, unless there is no reader or finger to verify and none may be
+/// coming back, or `FINGER_LOST_MAX` ends in a row came without a result.
 fn on_finger(state: &mut State) -> PostAction {
     let Some(l) = state.lock.console.as_mut() else {
         return PostAction::Remove;
@@ -308,14 +313,21 @@ fn on_finger(state: &mut State) -> PostAction {
         return PostAction::Remove;
     };
     let (lines, eof) = f.conversation.read();
-    let mut result = None;
+    let (mut result, mut absent) = (false, false);
     for line in &lines {
-        if let lockfinger::Line::Result(rc) = line {
-            log::info!("lock: the fingerprint conversation ended with PAM code {rc}");
-            result = Some(*rc);
+        match line {
+            lockfinger::Line::Result(rc) => {
+                log::info!("lock: the fingerprint conversation ended with PAM code {rc}");
+                result = true;
+            }
+            lockfinger::Line::NoFinger => {
+                log::info!("lock: no fingerprint reader or enrolled finger");
+                absent = true;
+            }
+            _ => {}
         }
     }
-    let ended = eof || result.is_some();
+    let ended = eof || result || absent;
     let accepted = lines
         .into_iter()
         .any(|line| lock::finger(&mut l.view.model, line));
@@ -332,16 +344,23 @@ fn on_finger(state: &mut State) -> PostAction {
     }
     if ended {
         l.view.model.hint = None;
-        l.finger_lost = if result.is_some() {
-            0
-        } else {
-            l.finger_lost + 1
+        l.finger_lost = match result || absent {
+            true => 0,
+            false => l.finger_lost + 1,
         };
-        if l.finger_lost >= FINGER_LOST_MAX {
+        if result {
+            l.finger_absent = FINGER_ABSENT_TRIES;
+        }
+        if absent {
+            if let Some(left) = l.finger_absent.checked_sub(1) {
+                l.finger_absent = left;
+                arm_finger_retry(state);
+            }
+        } else if l.finger_lost >= FINGER_LOST_MAX {
             log::warn!(
                 "lock: the fingerprint conversation keeps ending without a result; not starting it again"
             );
-        } else if result != Some(reprisepam::ffi::PAM_AUTHINFO_UNAVAIL) {
+        } else {
             arm_finger_retry(state);
         }
     }
@@ -585,6 +604,20 @@ pub fn start_screen_finger(state: &mut State) {
     }
 }
 
+/// The computer woke: the reader, which the sleep stopped, is tried at once and with short waits
+/// again, also when it is still coming back.
+pub fn reader_back(state: &mut State) {
+    let delay = state.lock.helpers.finger_retry;
+    let Some(l) = state.lock.console.as_mut() else {
+        return;
+    };
+    l.finger_retry = None;
+    l.finger_delay = delay;
+    l.finger_lost = 0;
+    l.finger_absent = FINGER_ABSENT_TRIES;
+    start_screen_finger(state);
+}
+
 /// Engage the lock unless locked or in the greeter: cover every Console output, clear client focus,
 /// route input to the screen. A locker's own lock comes here, so it starts no other locker.
 pub fn engage(state: &mut State) {
@@ -702,6 +735,7 @@ fn raise(state: &mut State, side: Side) {
         finger_retry: None,
         finger_delay: state.lock.helpers.finger_retry,
         finger_lost: 0,
+        finger_absent: 0,
         prev_focus,
         prev_focused_layer,
         prev_desktop,
@@ -723,7 +757,7 @@ fn teardown(state: &mut State, side: Side, fade: bool) -> Option<Refocus> {
     let mut l = state.lock.slot(side).take()?;
     l.pending = None;
     // The fingerprint child is interrupted and frees the reader as it ends. A new lock's conversation
-    // that finds the reader still claimed fails, which `on_finger` logs.
+    // that finds the reader still claimed fails, and `on_finger` tries again.
     l.finger = None;
     // The compositor ends the lock: a locker still holding it hears `finished`.
     if let Some(c) = l.client.take() {
@@ -2031,9 +2065,26 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_or_sleeping_reader_is_tried_again() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static STARTS: AtomicU32 = AtomicU32::new(0);
+        let mut h = locked(|_, _| sh("exit 0"));
+        h.state.lock.helpers.finger = |_| {
+            STARTS.fetch_add(1, Ordering::SeqCst);
+            Some(sh("echo '= 9'"))
+        };
+        h.state.lock.console.as_mut().unwrap().finger_delay = Duration::from_millis(1);
+        start_screen_finger(&mut h.state);
+        h.until("the conversation starts again", |_| {
+            STARTS.load(Ordering::SeqCst) > FINGER_LOST_MAX + 1
+        });
+        unlock(&mut h.state);
+    }
+
+    #[test]
     fn a_fingerprint_conversation_without_a_reader_is_not_started_again() {
         let mut h = locked(|_, _| sh("exit 0"));
-        h.state.lock.helpers.finger = |_| Some(sh("echo '= 9'"));
+        h.state.lock.helpers.finger = |_| Some(sh("echo '-'"));
         start_screen_finger(&mut h.state);
         turn_until(&mut h, "the conversation ends", |l| l.finger.is_none());
         assert!(
@@ -2045,6 +2096,41 @@ mod tests {
                 .finger_retry
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_resume_tries_a_reader_that_is_still_coming_back_a_few_times() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static STARTS: AtomicU32 = AtomicU32::new(0);
+        let mut h = locked(|_, _| sh("exit 0"));
+        h.state.lock.helpers.finger_retry = Duration::from_millis(1);
+        h.state.lock.helpers.finger = |_| {
+            STARTS.fetch_add(1, Ordering::SeqCst);
+            Some(sh("echo '-'"))
+        };
+        {
+            let l = h.state.lock.console.as_mut().unwrap();
+            l.finger_delay = FINGER_RETRY_MAX;
+            l.finger_lost = FINGER_LOST_MAX;
+        }
+        crate::power::report(&mut h.state, crate::power::Report::Resumed);
+        h.until("the tries end", |s| {
+            let l = s.lock.console.as_ref().unwrap();
+            STARTS.load(Ordering::SeqCst) > 1 && l.finger.is_none() && l.finger_retry.is_none()
+        });
+        h.wait_out(200);
+        assert_eq!(STARTS.load(Ordering::SeqCst), 1 + FINGER_ABSENT_TRIES);
+    }
+
+    #[test]
+    fn a_resume_with_no_conversation_running_starts_one() {
+        let mut h = locked(|_, _| sh("exit 0"));
+        h.state.lock.helpers.finger = |_| Some(sh("echo 'I ready'; exec sleep 60"));
+        crate::power::report(&mut h.state, crate::power::Report::Resumed);
+        assert!(h.state.lock.console.as_ref().unwrap().finger.is_some());
+        unlock(&mut h.state);
+        crate::power::report(&mut h.state, crate::power::Report::Resumed);
+        assert!(h.state.lock.console.is_none(), "nothing to do unlocked");
     }
 
     /// Under reprise-login, with the lock's Switch User offered.

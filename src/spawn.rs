@@ -2755,13 +2755,25 @@ pub fn adopt(pid: libc::pid_t, what: &str) {
 
 /// Leave the children the crashed image of this process started, still ours after the restart's
 /// exec, to `reap_children`, and reap the ones already gone: their `SIGCHLD` went before the exec.
+/// A fingerprint conversation is interrupted, since it holds the reader against the new lock's.
 pub fn adopt_orphans() {
     let path = format!("/proc/self/task/{}/children", std::process::id());
     let children = std::fs::read_to_string(&path).unwrap_or_default();
     for pid in children.split_whitespace().filter_map(|p| p.parse().ok()) {
+        interrupt_finger(pid);
         adopt(pid, "started before the crash");
     }
     reap_children();
+}
+
+/// SIGINT to the child `pid` if it is a fingerprint conversation, which then lets go of the reader.
+fn interrupt_finger(pid: libc::pid_t) {
+    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    let flag = crate::lockfinger::FLAG.as_bytes();
+    if cmdline.split(|&b| b == 0).any(|arg| arg.starts_with(flag)) {
+        // SAFETY: `pid` is our unreaped child, so it cannot be reused.
+        unsafe { libc::kill(pid, libc::SIGINT) };
+    }
 }
 
 impl crate::compositor::State {
@@ -2955,6 +2967,30 @@ mod tests {
         let mut sleep = std::process::Command::new("sleep");
         sleep.arg("30");
         assert!(!clean(sleep, true));
+    }
+
+    #[test]
+    fn a_crashed_locks_fingerprint_conversation_is_interrupted_and_no_other_child() {
+        use crate::lockfinger::{Conversation, tests::ended};
+        let child = |arg: &str| {
+            let mut c = std::process::Command::new("sh");
+            let script = "trap 'exit 0' INT; while :; do sleep 0.01; done";
+            c.args(["-c", script, "sh", arg]);
+            Conversation::start(c).unwrap()
+        };
+        let finger = child("--fingerprint-conversation=anna");
+        let password = child("--password-conversation=anna");
+        // The exec that `start` waits for ends before the kernel shows the new command line.
+        for c in [&password, &finger] {
+            let cmdline = format!("/proc/{}/cmdline", c.pid());
+            reprisebus::testbus::until("the command line shows", || {
+                std::fs::read(&cmdline).is_ok_and(|line| !line.is_empty())
+            });
+        }
+        super::interrupt_finger(password.pid());
+        super::interrupt_finger(finger.pid());
+        reprisebus::testbus::until("the fingerprint's ends", || ended(finger.pid()));
+        assert!(!ended(password.pid()));
     }
 
     #[test]
