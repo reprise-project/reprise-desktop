@@ -289,9 +289,9 @@ impl VirtualKeyboardHandler for State {
         };
         match event {
             InputEvent::Keyboard { event } => {
-                crate::idle::notify_activity(self);
                 let device = event.device();
                 let (code, key_state) = (event.key_code(), event.state());
+                crate::idle::key_activity(self, code, key_state == KeyState::Pressed);
                 let (serial, time) = (SERIAL_COUNTER.next_serial(), Event::time(&event));
                 let echo = (device.clone(), code);
                 let held = keyboard.pressed_keys().contains(&code);

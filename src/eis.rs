@@ -847,7 +847,15 @@ impl State {
             return;
         }
         self.with_session(source, Some(AppSession::Eis(id)), |s| {
-            crate::idle::notify_activity(s);
+            match &r {
+                EisRequest::KeyboardKey(k) => {
+                    let pressed = k.state == eis::keyboard::KeyState::Press;
+                    crate::idle::key_activity(s, evdev_key(k.key), pressed);
+                }
+                // It follows each input, a release that is no activity too.
+                EisRequest::Frame(_) => {}
+                _ => crate::idle::notify_activity(s),
+            }
             s.eis_inject_inner(id, r);
         });
     }
@@ -1931,6 +1939,40 @@ mod tests {
             h.state.active_dialog_id().is_some(),
             "the remote desktop server's keys ask"
         );
+    }
+
+    #[test]
+    fn a_remote_senders_power_key_turns_the_screens_off_until_its_next_press() {
+        use reis::ei::{Keyboard, keyboard::KeyState};
+        const POWER: u32 = 116;
+        let mut config = crate::config::Config::default();
+        config.power.power_button = crate::config::PowerAction::ScreenOff;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut peer = h.ei_remote_session();
+        h.ei_hear(&mut peer);
+        let device = (peer.heard.iter())
+            .find_map(|e| {
+                match e {
+                    reis::event::EiEvent::DeviceResumed(r) => Some(r.device.clone()),
+                    _ => None,
+                }
+                .filter(|d| d.interface::<Keyboard>().is_some())
+            })
+            .expect("the keyboard is resumed");
+        device.device().start_emulating(0, 0);
+        for (state, off) in [
+            (KeyState::Press, true),
+            (KeyState::Released, true),
+            (KeyState::Press, false),
+            (KeyState::Released, false),
+        ] {
+            device.interface::<Keyboard>().unwrap().key(POWER, state);
+            device.device().frame(0, 0);
+            let _ = peer.context.flush();
+            h.run_for(5);
+            assert_eq!(h.state.idle.steps.screen_off, off, "{state:?}");
+        }
     }
 
     #[test]

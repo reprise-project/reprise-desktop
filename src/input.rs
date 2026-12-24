@@ -6,7 +6,7 @@
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, Device as _, Event, InputBackend, InputEvent,
-        PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     input::pointer::AxisFrame,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -434,7 +434,10 @@ impl State {
             self.settle_pointer();
             self.flush_motion();
         }
-        if crate::idle::is_activity(&event) {
+        if let InputEvent::Keyboard { event } = &event {
+            let pressed = event.state() == KeyState::Pressed;
+            crate::idle::key_activity(self, event.key_code(), pressed);
+        } else if crate::idle::is_activity(&event) {
             crate::idle::notify_activity(self);
         }
         // Buttons spoil it in `handle_button`, which other sources reach too.

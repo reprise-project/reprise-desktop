@@ -8,7 +8,7 @@ use std::time::Duration;
 use reprisebus::login::LOGIN_MANAGER_WHO;
 use reprisekit::controls::osd::Level;
 use smithay::{
-    backend::input::{Switch, SwitchState},
+    backend::input::{Keycode, Switch, SwitchState},
     output::Output,
     reexports::calloop::{
         RegistrationToken,
@@ -1051,6 +1051,14 @@ async fn run_greeter(reports: Sender<Report>, calls: async_channel::Receiver<Cal
             }
             Err(e) => log::warn!("power: no lid inhibitor for the login screen: {e}"),
         }
+    }
+}
+
+/// Run `a` for the press of the power or sleep key `code`.
+pub fn run_key_action(state: &mut State, a: PowerAction, origin: Origin, code: Keycode) {
+    match a {
+        PowerAction::ScreenOff => crate::idle::key_screen_off(state, origin, code),
+        _ => run_action(state, a, origin),
     }
 }
 

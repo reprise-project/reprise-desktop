@@ -307,7 +307,7 @@ impl State {
     /// as a libei sender's keys go.
     fn keys_inject(&mut self, source: InputSource, id: KeysId, code: u32, pressed: bool) {
         self.with_session(source, Some(AppSession::Keys(id)), |s| {
-            crate::idle::notify_activity(s);
+            crate::idle::key_activity(s, evdev_key(code), pressed);
             s.handle_key(evdev_key(code), pressed, InputTime::now());
         });
     }
