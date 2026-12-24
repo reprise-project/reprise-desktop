@@ -1226,15 +1226,21 @@ autostart-already-an-entry = { $path } is already an autostart entry
 ## backup.rs
 backup-settings-and-keyboard-shortcuts-config-toml = Settings and keyboard shortcuts (config.toml)
 backup-terminal-options = Terminal options
+backup-notepad-options = Notepad options
 backup-quick-launch-buttons = Quick Launch buttons
 backup-where-each-programs-windows-open = Where each program's windows open
 backup-display-arrangements = Display arrangements
 backup-file-dialog-folders-views-and-sizes = File dialog folders, views and sizes
 backup-explorer-view-settings = Explorer view settings
+backup-image-viewer-slide-show-options = Image Viewer slide show options
 backup-cannot-read-settings = Cannot read the settings: { $why }.
 backup-cannot-write = Cannot write { $path }: { $why }.
 backup-cannot-read = Cannot read { $path }: { $why }.
 backup-cannot-import = The settings could not be imported: { $why }.
+# The reason in backup-cannot-import; $why is an error or backup-not-text.
+backup-cannot-keep = no copy of { $path } can be kept ({ $why })
+backup-not-text = it is not UTF-8 text
+backup-import-stopped = The import stopped part way: { $why }. The files as they were before it are kept in { $kept }. Import that file to go back.
 
 ## backuphost.rs
 backuphost-it-replaces = It replaces:
