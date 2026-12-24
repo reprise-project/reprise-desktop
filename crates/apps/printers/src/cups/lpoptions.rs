@@ -1,15 +1,16 @@
+use std::io;
+use std::path::{Path, PathBuf};
+
 use super::*;
 
 use repriseapp::print::cups::{SYSTEM_LPOPTIONS, lpoptions_path};
-pub(super) use repriseapp::print::cups::{
-    lpoptions_text, own_default, own_default_in, system_lpoptions_text,
-};
+pub(super) use repriseapp::print::cups::{own_default_in, system_lpoptions_text};
 
 /// The folders whose lpoptions name a default: the user's, then the system's.
-pub fn lpoptions_folders() -> Vec<std::path::PathBuf> {
+pub fn lpoptions_folders() -> Vec<PathBuf> {
     let user = lpoptions_path().and_then(|p| p.parent().map(|d| d.to_path_buf()));
     user.into_iter()
-        .chain([std::path::PathBuf::from(SYSTEM_LPOPTIONS)])
+        .chain([PathBuf::from(SYSTEM_LPOPTIONS)])
         .collect()
 }
 
@@ -37,17 +38,33 @@ pub fn with_user_default(text: &str, name: &str) -> String {
     format!("Default {name}\n{out}")
 }
 
-pub(super) fn write_lpoptions(text: &str) -> Result<()> {
-    let Some(path) = lpoptions_path() else {
-        return Err(Error::Refused(tr!("cups-no-home")));
-    };
-    let write = || -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("reprise-tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, &path)
-    };
-    write().map_err(|e| Error::Refused(tr!("cups-default-not-saved", why = e.to_string())))
+pub(super) fn own_lpoptions() -> Result<PathBuf> {
+    lpoptions_path().ok_or_else(|| Error::Refused(tr!("cups-no-home")))
+}
+
+/// An absent file reads as empty; one that does not read is an error.
+pub(super) fn read_lpoptions(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        r => r.map_err(|e| not_saved(&e)),
+    }
+}
+
+/// A file that does not read is an error and stays as it is.
+pub(super) fn edit_lpoptions(path: &Path, edit: impl FnOnce(&str) -> String) -> Result<()> {
+    let edited = reprisefs::ops::locked_edit(path, false, |text| {
+        Ok::<_, std::convert::Infallible>(edit(text))
+    });
+    match edited {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(never)) => match never {},
+        Err(e) => Err(not_saved(&e)),
+    }
+}
+
+fn not_saved(e: &io::Error) -> Error {
+    Error::Refused(tr!(
+        "cups-default-not-saved",
+        why = reprisekit::ioerr::why(e)
+    ))
 }
