@@ -207,6 +207,29 @@ impl Address {
         self.scheme == "smb" && self.share().is_none()
     }
 
+    /// The ports it can mean by naming none, its scheme's own first.
+    fn usual_ports(&self) -> &'static [u16] {
+        match self.scheme.as_str() {
+            "smb" => &[445, 139],
+            "sftp" => &[22],
+            "ftp" | "ftps" => &[21],
+            "dav" => &[80],
+            "davs" => &[443],
+            "afp" => &[548],
+            "nfs" => &[2049],
+            _ => &[],
+        }
+    }
+
+    /// Whether the login with the attributes `kept` is for its port, no port being the scheme's
+    /// own, and is no passphrase of an SSH key, which gvfs keeps under the server's name too.
+    fn takes_login(&self, kept: &HashMap<String, String>) -> bool {
+        let own = self.usual_ports().first().copied();
+        let port = kept.get("port").map_or(own, |p| p.parse().ok());
+        let password = kept.get("authtype").is_none_or(|t| t == "password");
+        password && port.is_some() && port == self.port.or(own)
+    }
+
     /// The attributes its password is kept under, in the schema other desktops use, the server's
     /// name in small letters as gvfs writes it in the address of a mounted share.
     fn secret_attributes(&self) -> HashMap<&'static str, String> {
@@ -218,7 +241,8 @@ impl Address {
             ("protocol", self.scheme.clone()),
             ("server", self.host.to_ascii_lowercase()),
         ]);
-        if let Some(port) = self.port {
+        let own = self.usual_ports().first();
+        if let Some(port) = self.port.filter(|p| own != Some(p)) {
             a.insert("port", port.to_string());
         }
         let (domain, user) = self.login().unwrap_or_default();
@@ -1073,8 +1097,10 @@ mod tests {
         assert_eq!(attrs["server"], "host.local");
         assert_eq!(attrs["port"], "2222");
         assert_eq!(attrs["user"], "bob");
-        let attrs = at("smb://nas/public").secret_attributes();
-        assert!(!attrs.contains_key("user") && !attrs.contains_key("port"));
+        for own_port in ["smb://nas/public", "smb://nas:445/public"] {
+            let attrs = at(own_port).secret_attributes();
+            assert!(!attrs.contains_key("user") && !attrs.contains_key("port"));
+        }
         let login = |text| {
             let mut a = at(text).secret_attributes();
             (a.remove("domain"), a.remove("user"))
@@ -1090,6 +1116,27 @@ mod tests {
             (None, some("a;b")),
             "SMB's alone"
         );
+    }
+
+    #[test]
+    fn a_login_kept_for_another_port_or_for_a_key_is_not_taken() {
+        for (address, kept, taken) in [
+            ("sftp://nas/", ("port", "2222"), false),
+            ("sftp://nas/", ("port", "22"), true),
+            ("sftp://nas/", ("port", "many"), false),
+            ("sftp://nas:2222/", ("port", "2222"), true),
+            ("sftp://nas:2222/", ("user", "ann"), false),
+            ("sftp://nas:22/", ("user", "ann"), true),
+            ("sftp://nas/", ("authtype", "password"), true),
+            ("sftp://nas/", ("authtype", "publickey"), false),
+        ] {
+            let attributes = HashMap::from([(kept.0.to_string(), kept.1.to_string())]);
+            assert_eq!(
+                at(address).takes_login(&attributes),
+                taken,
+                "{address} {kept:?}"
+            );
+        }
     }
 
     #[test]
