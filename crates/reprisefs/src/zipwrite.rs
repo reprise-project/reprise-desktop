@@ -1725,7 +1725,7 @@ fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
 struct Held {
     file: std::fs::File,
     meta: std::fs::Metadata,
-    lock: Option<Locked>,
+    lock: Locked,
 }
 
 /// The zip at `zip` as [`open_zip`] opens it, held by the exclusive `flock` every rewrite takes on
@@ -1765,43 +1765,23 @@ fn open_held(zip: &Path, m: &Meter, stay: bool) -> Result<Held, String> {
 }
 
 /// `lock` once this process holds the exclusive `flock` on it, waiting (as [`Phase::Waiting`])
-/// while another rewrite holds it; None where the file system refuses locks, which leaves the
-/// rewrite to the swap's check alone.
-fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<Locked>, String> {
-    use std::os::fd::AsRawFd;
+/// while another rewrite holds it. Where the file system refuses locks, the rewrite goes on by the
+/// swap's check alone.
+fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Locked, String> {
     let mut waited = false;
-    loop {
-        #[cfg(test)]
-        let refused = tests::lock_refused(zip);
-        #[cfg(not(test))]
-        let refused: Option<i32> = None;
-        let e = match refused {
-            Some(errno) => std::io::Error::from_raw_os_error(errno),
-            None => {
-                // SAFETY: flock on a descriptor `lock` holds open.
-                if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-                    break;
-                }
-                std::io::Error::last_os_error()
-            }
-        };
-        match e.raw_os_error() {
-            Some(libc::EINTR) => continue,
-            Some(libc::ENOLCK | libc::EOPNOTSUPP | libc::EBADF) => {
-                log::warn!(
-                    "reprisefs: {} takes no lock ({e}); rewriting unheld",
-                    zip.display()
-                );
-                return Ok(None);
-            }
-            Some(libc::EWOULDBLOCK) => {}
-            _ => return Err(io(e)),
+    let held = loop {
+        let again = lock.try_clone().map_err(io)?;
+        match Locked::try_or_unheld(again, libc::LOCK_EX) {
+            Ok(held) => break held,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(e) => return Err(io(e)),
         }
         if m.cancelled() {
             return Err(Failure::Cancelled.why());
         }
         if !waited {
             waited = true;
+            log::info!("reprisefs: a change to {} waits for another", zip.display());
             m.set_phase(Phase::Waiting);
         }
         // A refused try is headway for the job's watch; a flock stuck in the kernel is none.
@@ -1809,11 +1789,11 @@ fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<Locked
         #[cfg(test)]
         tests::reached(zip, tests::Hook::Waiting);
         std::thread::sleep(HELD_EVERY);
-    }
+    };
     if waited {
         m.set_phase(Phase::Preparing);
     }
-    Ok(Some(Locked::new(lock)))
+    Ok(held)
 }
 
 /// The temp file a rewrite of `zip` (as `before`) writes, locked while it lives: the zip's
@@ -1826,7 +1806,7 @@ fn temp_beside(zip: &Path, before: &std::fs::Metadata) -> std::io::Result<(Locke
     let (out, tmp) =
         crate::ops::create_temp_ending(zip, Some(Permissions::from_mode(0o600)), TEMP_SUFFIX)?;
     let made = (|| {
-        let out = Locked::try_new(out, libc::LOCK_EX)?;
+        let out = Locked::try_or_unheld(out, libc::LOCK_EX)?;
         // Copied while the temp file is still the owner's to write, before its mode.
         crate::ops::copy_xattrs(zip, &out);
         if std::os::unix::fs::fchown(&*out, None, Some(before.gid())).is_err()
@@ -1876,8 +1856,10 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
         if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
             continue;
         }
+        // NFS gives an exclusive lock only on a file open for writing.
         let Ok(f) = std::fs::OpenOptions::new()
             .read(true)
+            .write(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(&path)
         else {
@@ -2323,6 +2305,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flock::tests::refuse;
     use crate::progress::Decision;
 
     /// Where a rewrite calls the hook a test set for its zip.
@@ -2339,19 +2322,10 @@ mod tests {
 
     static HOOKS: Mutex<Hooks> = Mutex::new(Vec::new());
 
-    static REFUSED: Mutex<Vec<(PathBuf, i32)>> = Mutex::new(Vec::new());
-
     static DEADLINES: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
 
     thread_local! {
         pub(super) static NO_SWAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-
-    /// The error a test makes `flock` give on `zip`.
-    pub(super) fn lock_refused(zip: &Path) -> Option<i32> {
-        (REFUSED.lock().unwrap().iter())
-            .find(|(z, _)| z == zip)
-            .map(|(_, e)| *e)
     }
 
     /// The seconds a test gives a rewrite of `zip`.
@@ -2909,18 +2883,22 @@ mod tests {
 
     #[test]
     fn a_file_system_that_refuses_the_lock_still_takes_the_rewrite() {
-        for errno in [libc::ENOLCK, libc::EOPNOTSUPP, libc::EBADF] {
-            let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
-            REFUSED.lock().unwrap().push((zip.clone(), errno));
+        for errno in [libc::ENOLCK, libc::EOPNOTSUPP, libc::EBADF, 524] {
+            let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+            let keep = t.path().join("keep");
+            std::fs::create_dir(&keep).expect("mkdir");
+            let _refused = [t.path(), keep.as_path()].map(|dir| refuse(dir, Some(errno)));
             let out = paste(&zip, &["b.txt"]);
-            REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
             assert!(out.is_ok(), "errno {errno}: {out:?}");
+            let gone = kept(&zip, &["a.txt"], &keep);
+            assert_eq!(held(&zip), ["b.txt"], "errno {errno}");
+            put_back(&zip, &gone, &meter()).expect("Undo puts it back");
             assert_eq!(held(&zip), ["a.txt", "b.txt"], "errno {errno}");
         }
-        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
-        REFUSED.lock().unwrap().push((zip.clone(), libc::EIO));
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let refused = refuse(t.path(), Some(libc::EIO));
         let out = paste(&zip, &["b.txt"]);
-        REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
+        drop(refused);
         assert!(out.is_err(), "another error fails the rewrite");
         assert_eq!(held(&zip), ["a.txt"]);
     }
@@ -3047,6 +3025,7 @@ mod tests {
     #[test]
     fn a_half_zip_a_rewrite_left_is_removed_though_its_zip_is_gone() {
         let (t, zip) = zip_of(&[("a.txt", "a")], &[]);
+        let _as_on_nfs = refuse(t.path(), None);
         let whole = std::fs::read(&zip).unwrap();
         for gone in [false, true] {
             if gone {
@@ -3062,7 +3041,7 @@ mod tests {
     #[test]
     fn a_wait_on_a_held_lock_is_no_stall() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-        let (_t, zip) = zip_of(&[("a.txt", "a")], &[]);
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[]);
         let m = meter();
         let ended = Arc::new(AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
@@ -3081,15 +3060,12 @@ mod tests {
                 }
             }
         });
-        REFUSED
-            .lock()
-            .unwrap()
-            .push((zip.clone(), libc::EWOULDBLOCK));
+        let refused = refuse(t.path(), Some(libc::EWOULDBLOCK));
         let waiter = std::thread::spawn({
             let (zip, m) = (zip.clone(), m.clone());
             move || {
                 let lock = std::fs::File::open(&zip).unwrap();
-                take_lock(lock, &zip, &m).map(|l| l.is_some())
+                take_lock(lock, &zip, &m).map(|_| true)
             }
         });
         let until = Instant::now() + Duration::from_secs(30);
@@ -3100,7 +3076,7 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
-        REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
+        drop(refused);
         let got = waiter.join().unwrap();
         ended.store(true, Ordering::Release);
         assert_eq!(got, Ok(true), "the lock is taken once it is free");
