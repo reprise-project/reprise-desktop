@@ -602,3 +602,93 @@ fn the_boxes_over_the_dialog_are_drawn_as_pinned() {
 }
 
 pub(super) use crate::pins::fnv;
+
+const BACKGROUND: Option<Hit> = Some(Hit::Shell(shellview::Hit::Background));
+
+fn relist(d: &mut FileDlg, entries: Vec<shellview::Entry>) {
+    d.set_listing(folder(1, None, entries));
+}
+
+/// Home, then the pinned `folders` in this order.
+fn pin(d: &mut FileDlg, folders: &[Option<FolderId>]) {
+    let tile = |pinned| Place {
+        enabled: true,
+        pinned,
+        ..Place::default()
+    };
+    let tiles = [false].into_iter().chain(folders.iter().map(|_| true));
+    let ids = [Some(10)].into_iter().chain(folders.iter().copied());
+    d.set_places(tiles.map(tile).collect(), ids.collect());
+}
+
+#[test]
+fn a_relist_keeps_the_menu_open_while_its_rows_do_the_same() {
+    let mut d = multi(DlgMode::Open, true);
+    d.right_click(&text(), 11, R, entry_hit(1), (300, 100));
+    let at = d.context.as_ref().map(|c| c.at);
+    let more = || vec![dir("sub"), file("0.txt"), file("a.txt"), file("b.txt")];
+    relist(&mut d, more());
+    assert_eq!(d.context.as_ref().map(|c| c.at), at, "a file joined");
+    match menu_key(&mut d, form::Key::Char('d')) {
+        Event::Delete { names, .. } => assert_eq!(names, ["a.txt"], "the file it opened on"),
+        other => panic!("Delete deletes, got {other:?}"),
+    }
+
+    d.right_click(&text(), 11, R, BACKGROUND, (300, 200));
+    menu_key(&mut d, form::Key::Down);
+    menu_key(&mut d, form::Key::Right);
+    assert!(d.context.as_ref().is_some_and(|c| c.sub.is_some()));
+    let open = d.context.clone();
+    relist(&mut d, vec![file("a.txt")]);
+    assert_eq!(d.context, open, "the background's menu and its submenu");
+
+    pin(&mut d, &[Some(20), Some(21)]);
+    d.right_click(&text(), 11, R, Some(Hit::Places(1)), (20, 100));
+    let open = d.context.clone();
+    assert!(open.is_some());
+    pin(&mut d, &[Some(20), Some(21), Some(22)]);
+    assert_eq!(d.context, open, "a folder pinned below");
+}
+
+type Pins<'a> = &'a [Option<FolderId>];
+
+#[test]
+fn a_relist_closes_the_menu_of_an_entry_that_left_or_changed() {
+    let mut d = multi(DlgMode::Open, true);
+    d.click(R, entry_hit(1), Mods::default());
+    d.click(R, entry_hit(2), CTRL);
+    d.right_click(&text(), 11, R, entry_hit(2), (300, 120));
+    relist(&mut d, vec![dir("sub"), file("b.txt"), file("c.txt")]);
+    assert!(d.context.is_none(), "one of the two files left");
+
+    d.right_click(&text(), 11, R, entry_hit(0), (300, 100));
+    assert_eq!(labels(&d, 0)[2], "Pin to Places");
+    relist(&mut d, vec![file("sub"), file("b.txt")]);
+    assert!(d.context.is_none(), "a file took the folder's name");
+
+    d.right_click(&text(), 11, R, entry_hit(0), (300, 100));
+    d.expect("new.txt", true);
+    relist(&mut d, vec![file("b.txt"), file("new.txt"), file("sub")]);
+    assert!(d.context.is_none(), "the rename box took its place");
+    assert!(d.shell.edit.is_some());
+
+    d.shell.edit = None;
+    d.right_click(&text(), 11, R, BACKGROUND, (300, 200));
+    assert!(d.context.is_some());
+    d.set_listing(folder(2, None, vec![file("b.txt")]));
+    assert!(d.context.is_none(), "another folder");
+
+    let changes: [(&str, Pins, Pins); 4] = [
+        ("moved down", &[Some(20), Some(21)], &[Some(21), Some(20)]),
+        ("unpinned", &[Some(20), Some(21)], &[Some(21)]),
+        ("the last pin", &[Some(20), None], &[]),
+        ("not there, as its neighbour", &[None, None], &[None]),
+    ];
+    for (what, before, after) in changes {
+        pin(&mut d, before);
+        d.right_click(&text(), 11, R, Some(Hit::Places(1)), (20, 100));
+        assert!(d.context.is_some(), "{what}: the menu opens");
+        pin(&mut d, after);
+        assert!(d.context.is_none(), "{what}");
+    }
+}
