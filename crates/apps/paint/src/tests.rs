@@ -3234,6 +3234,7 @@ fn the_edit_keys_stay_with_an_open_text_box() {
     assert_eq!(copied.copy.as_deref(), Some("Hi"), "Ctrl+A, Ctrl+C");
     let (cut, left) = press(0x78, false);
     assert_eq!((cut.copy.as_deref(), &*left), (Some("Hi"), ""), "Ctrl+X");
+    assert_eq!(press(0x78, false).0.copy, None, "nothing is selected");
     assert_eq!(press(0x7a, false).1, "Hi", "Ctrl+Z");
     assert_eq!(press(0x79, false).1, "", "Ctrl+Y");
     assert_eq!(press(0x7a, false).1, "Hi", "Ctrl+Z");

@@ -120,7 +120,11 @@ fn the_delete_key_on_the_shortcut_list_deletes_the_picked_row() {
     press_side_row(&mut a, &mut ctx, 1, 1000);
     plain_key(&mut a, &ctx, keysym::DELETE);
     assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Nothing"]);
-    plain_key(&mut a, &ctx, keysym::DELETE);
+    let mods = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    press_key(&mut a, &ctx, keysym::DELETE, mods);
     assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Close the window"]);
 }
 

@@ -260,7 +260,7 @@ impl Paint {
         let mut reply = Reply::redraw();
         match &key {
             MultiKey::Edit(EditKey::Copy | EditKey::Cut) => {
-                reply.copy = Some(self.text.edit.selected_text());
+                reply.copy = Some(self.text.edit.selected_text()).filter(|s| !s.is_empty());
             }
             MultiKey::Edit(EditKey::Paste) => reply.paste = true,
             _ => {}

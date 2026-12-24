@@ -25,7 +25,7 @@ pub enum Shortcut {
     PageDown,
 }
 
-/// A full-screen program (alternate screen) takes Shift+PgUp/PgDn and Shift+F10 itself.
+/// A full-screen program (alternate screen) takes Shift+PgUp/PgDn, Shift+F10 and Ctrl+Insert itself.
 pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
     use Shortcut::*;
     let m = k.mods;
@@ -37,6 +37,8 @@ pub fn shortcut(k: &KeyInput, mode: TermMode) -> Option<Shortcut> {
         (false, true, PAGE_DOWN) if !mode.contains(TermMode::ALT_SCREEN) => PageDown,
         (false, true, F10) if !mode.contains(TermMode::ALT_SCREEN) => ContextMenu,
         (false, false, MENU) => ContextMenu,
+        (false, true, INSERT | KP_INSERT) => Paste,
+        (true, false, INSERT | KP_INSERT) if !mode.contains(TermMode::ALT_SCREEN) => Copy,
         (true, true, 0x74) => NewTab,
         (true, true, 0x77) => CloseTab,
         (true, true, 0x6e) => NewWindow,
@@ -146,6 +148,8 @@ const TAB: u32 = 0xff09;
 const RETURN: u32 = 0xff0d;
 const ESCAPE: u32 = 0xff1b;
 const ISO_LEFT_TAB: u32 = 0xfe20;
+const INSERT: u32 = 0xff63;
+const KP_INSERT: u32 = 0xff9e;
 const PAGE_UP: u32 = 0xff55;
 const PAGE_DOWN: u32 = 0xff56;
 const KP_ADD: u32 = 0xffab;
@@ -211,7 +215,7 @@ fn sequence(sym: u32, param: u8, mode: TermMode) -> Option<Vec<u8>> {
         15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34,
     ];
     let tilde = match sym {
-        0xff63 | 0xff9e => Some(2),
+        INSERT | KP_INSERT => Some(2),
         0xffff | 0xff9f => Some(3),
         0xff55 | 0xff9a => Some(5),
         0xff56 | 0xff9b => Some(6),
@@ -470,6 +474,25 @@ mod tests {
             None,
             "F10 goes to the program"
         );
+    }
+
+    #[test]
+    fn shift_insert_pastes_and_ctrl_insert_copies_unless_a_full_screen_program_takes_it() {
+        use Shortcut::{Copy, Paste};
+        let alt = TermMode::ALT_SCREEN;
+        for sym in [INSERT, KP_INSERT] {
+            for (ctrl, shift, mode, want) in [
+                (false, true, none(), Some(Paste)),
+                (false, true, alt, Some(Paste)),
+                (true, false, none(), Some(Copy)),
+                (true, false, alt, None),
+                (false, false, none(), None),
+                (true, true, none(), None),
+            ] {
+                let k = key(sym, None, ctrl, shift, false);
+                assert_eq!(shortcut(&k, mode), want, "{ctrl} {shift} {mode:?}");
+            }
+        }
     }
 
     #[test]

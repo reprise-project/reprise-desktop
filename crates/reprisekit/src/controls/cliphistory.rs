@@ -537,6 +537,7 @@ mod tests {
     }
 
     const DEL: Key = Key::Char(EditKey::Delete { word: false });
+    const CUT: Key = Key::Char(EditKey::Cut);
 
     #[test]
     fn opens_on_the_newest_row_and_enter_picks_the_highlight() {
@@ -584,6 +585,7 @@ mod tests {
         assert_eq!(m.key(DEL), Event::Remove(101));
         assert_eq!(m.list.items, vec!["a", "c"]);
         assert_eq!(m.selected(), Some(102));
+        assert_eq!(m.key(CUT), Event::None, "Ctrl+X removes no copy");
         assert_eq!(m.key(DEL), Event::Remove(102));
         assert_eq!(m.selected(), Some(100));
         assert_eq!(m.key(DEL), Event::Remove(100));
@@ -601,6 +603,9 @@ mod tests {
         assert_eq!(m.key(DEL), Event::Remove(102));
         assert!(m.list.items.is_empty());
         assert_eq!(m.edit().text(), "gam");
+        m.key(Key::Char(EditKey::SelectAll));
+        assert_eq!(m.key(CUT), Event::None);
+        assert_eq!(m.edit().text(), "", "the cut takes the filter");
         assert_eq!(m.rows().len(), 2);
     }
 

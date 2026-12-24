@@ -180,12 +180,16 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
     );
 
     ex.focus = crate::Focus::View;
-    press(&mut ex, &mut ctx, keysym::DELETE, false, false, false);
-    assert_eq!(
-        asked(&mut ex, &mut ctx).0,
-        [dir.join("a.txt")],
-        "in the list"
-    );
+    for (sym, shift) in [
+        (keysym::DELETE, false),
+        (keysym::DELETE, true),
+        (keysym::KP_DELETE, true),
+    ] {
+        let reply = press(&mut ex, &mut ctx, sym, false, shift, false);
+        assert!(reply.copy.is_none() && reply.copy_files.is_none());
+        let want = (vec![dir.join("a.txt")], shift);
+        assert_eq!(asked(&mut ex, &mut ctx), want, "in the list");
+    }
     assert!(dir.join("a.txt").exists());
 }
 

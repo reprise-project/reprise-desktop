@@ -1306,7 +1306,9 @@ pub mod keysym {
     pub const TAB: u32 = 0xff09;
     pub const RETURN: u32 = 0xff0d;
     pub const ESCAPE: u32 = 0xff1b;
+    pub const INSERT: u32 = 0xff63;
     pub const DELETE: u32 = 0xffff;
+    pub const KP_INSERT: u32 = 0xff9e;
     pub const KP_DELETE: u32 = 0xff9f;
     pub const KP_ENTER: u32 = 0xff8d;
     pub const LEFT: u32 = 0xff51;
@@ -1352,7 +1354,8 @@ pub mod keysym {
     pub const ISO_LEFT_TAB: u32 = 0xfe20;
 }
 
-/// The editing key a press stands for, modifiers folded in. Ctrl+A / C / X / V / Y / Z (Shift+Z redoes) are commands, Shift extends, Ctrl steps words, other printable input is an insert. None for keys an edit has no use for.
+/// The editing key a press stands for, modifiers folded in; printable input is an insert. None for
+/// keys an edit has no use for.
 pub fn key_for(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Option<EditKey> {
     use keysym::*;
     let (select, word) = (shift, ctrl);
@@ -1363,6 +1366,12 @@ pub fn key_for(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Option<
     };
     let special = match sym {
         BACKSPACE => Some(EditKey::Backspace { word }),
+        INSERT | KP_INSERT => match (ctrl, shift) {
+            (false, true) => Some(EditKey::Paste),
+            (true, false) => Some(EditKey::Copy),
+            _ => None,
+        },
+        DELETE | KP_DELETE if shift && !ctrl => Some(EditKey::Cut),
         DELETE | KP_DELETE => Some(EditKey::Delete { word }),
         LEFT | KP_LEFT => Some(EditKey::Left { select, word }),
         RIGHT | KP_RIGHT => Some(EditKey::Right { select, word }),
@@ -2008,12 +2017,17 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_ignores_cut() {
+    fn shift_delete_takes_nothing_out_of_a_secret_or_without_a_selection() {
+        let shift_delete = || key_for(keysym::DELETE, false, true, None).expect("an edit key");
         let mut t = TextEdit::secret();
         t.paste("hunter2", &[]);
         t.key(EditKey::SelectAll);
-        assert!(!t.key(EditKey::Cut).changed());
+        assert!(!t.key(shift_delete()).changed());
         assert_eq!(t.text.as_str(), "hunter2", "the text stays");
+        let mut t = e("ab");
+        t.place(0, false);
+        assert!(!t.key(shift_delete()).changed());
+        assert_eq!(t.text, "ab");
     }
 
     #[test]
@@ -2449,6 +2463,19 @@ mod tests {
             "Ctrl+B is nothing"
         );
         assert_eq!(key_for(F10, false, false, None), None);
+        for sym in [INSERT, KP_INSERT] {
+            assert_eq!(key_for(sym, false, true, None), Some(EditKey::Paste));
+            assert_eq!(key_for(sym, true, false, None), Some(EditKey::Copy));
+            assert_eq!(key_for(sym, false, false, None), None);
+            assert_eq!(key_for(sym, true, true, None), None);
+        }
+        for sym in [DELETE, KP_DELETE] {
+            assert_eq!(key_for(sym, false, true, None), Some(EditKey::Cut));
+            for shift in [false, true] {
+                let word = Some(EditKey::Delete { word: true });
+                assert_eq!(key_for(sym, true, shift, None), word);
+            }
+        }
     }
 
     #[test]
