@@ -4889,6 +4889,126 @@ fn the_save_box_of_a_hidden_tab_closed_from_outside_brings_the_tab_up() {
 }
 
 #[test]
+fn a_hidden_tab_closed_on_the_strip_comes_up_when_its_save_box_maps() {
+    use crate::harness::LEFT;
+    use crate::input::BTN_MIDDLE;
+    for (button, on_close_box) in [(LEFT, true), (BTN_MIDDLE, false)] {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 500, 300);
+        let b = h.map_toplevel(&mut c, "test.b", 500, 300);
+        h.state.join_tabs(b.id, a.id, usize::MAX, false);
+        h.state.select_tab(a.id);
+        h.state.focus_window(a.id);
+        h.roundtrip(&mut c);
+        let shown = h.state.win(a.id).expect("the shown tab");
+        let (r, caption) = (shown.frame_rect(), shown.geom.caption);
+        let (x, y) = (r.x..r.right())
+            .flat_map(|x| (r.y..r.y + caption.y + caption.height).map(move |y| (x, y)))
+            .map(|(x, y)| (f64::from(x), f64::from(y)))
+            .find(|&(x, y)| {
+                (h.state.tab_at(a.id, x, y))
+                    .is_some_and(|(hit, w)| w == b.id && hit.close == on_close_box)
+            })
+            .expect("the hidden tab");
+        h.pointer_to(x, y);
+        h.button(button, true);
+        h.button(button, false);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes, [b.shell], "{button}: asked to close");
+        assert!(
+            h.state.win(b.id).expect("the tab").tab_hidden,
+            "{button}: it stays hidden until its program answers"
+        );
+        let save = h.map_modal(&mut c, "test.b", b, (200, 100));
+        assert!(
+            !h.state.win(b.id).expect("the tab").tab_hidden,
+            "{button}: its tab is picked"
+        );
+        let tree = h.state.win(save.id).expect("the box").tree;
+        assert!(h.state.scene.enabled(tree), "{button}: the save box shows");
+        assert_eq!(
+            h.state.focused,
+            Some(save.id),
+            "{button}: the save box has the keys"
+        );
+    }
+}
+
+/// Snap assist beside a snapped `test.kept`, offering `test.editor`, whose card's close button is clicked.
+/// The editor's client runs as `pid`.
+fn card_closed(
+    pid: i32,
+    minimized: bool,
+) -> (
+    crate::harness::Harness,
+    [crate::harness::TestClient; 2],
+    crate::harness::Toplevel,
+) {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut editor = h.connect_as(pid);
+    let mut other = h.connect_as(pid - 1);
+    let main = h.map_toplevel(&mut editor, "test.editor", 300, 200);
+    let kept = h.map_toplevel(&mut other, "test.kept", 300, 200);
+    h.state.set_minimized(main.id, minimized);
+    h.state.focus_window(kept.id);
+    h.state.key_snap(crate::snap::Dir::Left);
+    h.roundtrip(&mut other);
+    let [card, close] = h.state.assist_card(main.id).expect("the editor's card");
+    h.pointer_to(card.0, card.1);
+    h.click(close.0, close.1);
+    h.roundtrip(&mut editor);
+    assert_eq!(editor.side.closes, [main.shell], "asked to close");
+    assert!(h.state.snap_assist_open(), "the cards wait on the close");
+    (h, [editor, other], main)
+}
+
+#[test]
+fn a_minimized_window_closed_on_its_snap_assist_card_comes_up_when_its_save_box_maps() {
+    let (mut h, [mut editor, _other], main) = card_closed(i32::MAX - 4_310, true);
+    assert!(
+        h.state.win(main.id).expect("the editor").minimized,
+        "it stays down until its program answers"
+    );
+    let save = h.map_modal(&mut editor, "test.editor", main, (200, 100));
+    assert!(
+        !h.state.win(main.id).expect("the editor").minimized,
+        "it comes up"
+    );
+    assert_eq!(h.state.focused, Some(save.id), "the save box has the keys");
+    assert_eq!(stacking(&h).last(), Some(&save.id), "and is on top");
+    assert!(!h.state.snap_assist_open(), "the cards go");
+}
+
+#[test]
+fn snap_assist_goes_for_what_a_closed_cards_program_opens_and_for_nothing_else() {
+    const PID: i32 = i32::MAX - 4_320;
+    let (mut h, [mut editor, mut other], _main) = card_closed(PID, false);
+    h.map_toplevel(&mut other, "test.kept", 200, 100);
+    assert!(
+        h.state.snap_assist_open(),
+        "another program's window leaves the cards up"
+    );
+    h.map_modal_of(&mut editor, "test.editor", None, (200, 100));
+    assert!(
+        !h.state.snap_assist_open(),
+        "a question with no owner takes them down"
+    );
+
+    let (mut h, _clients, main) = card_closed(PID, false);
+    h.button(crate::harness::LEFT, true);
+    h.button(crate::harness::LEFT, false);
+    h.state.ping_runs_out(main.id);
+    assert!(
+        (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(PID)),
+        "End Program for the window that did not close"
+    );
+    assert!(!h.state.snap_assist_open(), "End Program takes them down");
+}
+
+#[test]
 fn a_tab_typed_in_keeps_the_keyboard_when_a_script_closes_its_hidden_tab_over_the_bus() {
     use reprisebus::tray::WindowAct;
     const KEY_A: u32 = 30;

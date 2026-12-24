@@ -101,6 +101,8 @@ pub struct OverviewView {
     /// Snap assist: the window the picker snapped, and the zones still
     /// empty as (zone, rect), the first being the grid's.
     assist: Option<(WindowId, Vec<(usize, Rect)>)>,
+    /// The windows snap assist's close buttons asked to close.
+    closing: Vec<WindowId>,
     /// Snap assist's outlines of the empty zones after the grid's, on the overlay layer.
     outlines: Vec<TreeId>,
     /// The dim over every output (none under snap assist) and each grid's `cells`.
@@ -515,12 +517,35 @@ impl State {
             .is_some_and(|v| v.assist.is_some())
     }
 
+    /// A managed window `w` maps, or End Program opens over it: snap assist waiting on a card it
+    /// asked to close of `w`'s program goes, so the program's question gets the keyboard.
+    pub(crate) fn snap_assist_answered(&mut self, w: WindowId) {
+        let answered = self.overview.view.as_ref().is_some_and(|v| {
+            (v.windows.iter()).any(|&c| v.closing.contains(&c) && self.same_program_as(w, c))
+        });
+        if answered {
+            self.close_overview();
+        }
+    }
+
     /// The zones snap assist offers, or None while it is closed.
     #[cfg(test)]
     pub(crate) fn assist_zones(&self) -> Option<Vec<usize>> {
         let v = self.overview.view.as_ref()?;
         let (_, zones) = v.assist.as_ref()?;
         Some(zones.iter().map(|z| z.0).collect())
+    }
+
+    /// The middle of the cell of `w`'s card in snap assist, and of the card's close button.
+    #[cfg(test)]
+    pub(crate) fn assist_card(&self, w: WindowId) -> Option<[(f64, f64); 2]> {
+        let v = self.overview.view.as_ref().filter(|v| v.assist.is_some())?;
+        let i = v.windows.iter().position(|&x| x == w)?;
+        let l = &v.layouts[0];
+        Some([*l.cells.get(i)?, l.assist_close(i)?].map(|r| {
+            let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+            (f64::from(l.area.x + x), f64::from(l.area.y + y))
+        }))
     }
 
     /// Snap assist after `snapped` filled a zone from the snap layout
@@ -646,6 +671,7 @@ impl State {
             walls: Vec::new(),
             sources: Vec::new(),
             assist,
+            closing: Vec::new(),
             outlines,
             tree,
             shade,
@@ -1146,7 +1172,10 @@ impl State {
             if let Some(i) = overview::assist_close_hit(l, card, x, y)
                 && let Some(&w) = v.windows.get(i)
             {
-                self.close(w);
+                if let Some(v) = self.overview.view.as_mut() {
+                    v.closing.push(w);
+                }
+                self.close_from_outside(&[w]);
                 return;
             }
         }

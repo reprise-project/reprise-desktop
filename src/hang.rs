@@ -889,6 +889,7 @@ impl State {
             proc.pid
         );
         crate::taskpreview::end_program_opened(self, w);
+        self.snap_assist_answered(w);
         if let Some(name) = app_name(&self.app_index, &app_id) {
             self.open_dialog(Dialog::end_program(&name, proc));
             return;
