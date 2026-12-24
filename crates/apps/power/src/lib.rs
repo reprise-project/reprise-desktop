@@ -73,6 +73,8 @@ struct PowerApp {
     commands: settings::Commands,
     /// The file last read does not parse, which the log says once.
     unparsed: bool,
+    /// The file was read once, whole or in part.
+    known: bool,
     path: PathBuf,
     reader: Reader,
     alarms: alarms::Alarms,
@@ -459,6 +461,7 @@ impl PowerApp {
             Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Some(Err(e)) => {
                 log::warn!("{}: {e}; the last settings stay", self.path.display());
+                self.no_guess();
                 return;
             }
             None => {
@@ -466,19 +469,35 @@ impl PowerApp {
                     "{} does not answer; the last settings stay",
                     self.path.display()
                 );
+                self.no_guess();
                 return;
             }
         };
         let read = settings::read(&text);
         let told = std::mem::replace(&mut self.unparsed, read.is_err());
+        let known = std::mem::replace(&mut self.known, true);
         match read {
             Ok((s, c)) if s != self.settings || c != self.commands => self.take_settings(s, c),
             Ok(_) => {}
+            Err(e) if !known => {
+                let path = self.path.display();
+                log::warn!("{path} does not parse ({e}); its other lines count");
+                let (s, c) = settings::read_in_part(&text);
+                self.take_settings(s, c);
+            }
             Err(_) if told => {}
             Err(e) => {
                 let path = self.path.display();
                 log::warn!("{path} does not parse ({e}); the settings in force stay");
             }
+        }
+    }
+
+    /// Before the first read nobody knows what the file asks for, so no critical battery turns the
+    /// computer off.
+    fn no_guess(&mut self) {
+        if !self.known {
+            self.settings.critical_action = "nothing".into();
         }
     }
 
@@ -1294,7 +1313,7 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_file_that_does_not_read_keeps_the_critical_action_in_force() {
+    fn a_settings_file_that_does_not_read_keeps_the_critical_action_in_force_or_takes_none() {
         let dir = std::env::temp_dir().join(format!("reprise-power-dead-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let hangs = dir.join("hangs.toml");
@@ -1302,20 +1321,25 @@ mod tests {
         assert!(made.is_ok_and(|s| s.success()), "mkfifo");
         let half = dir.join("half.toml");
         std::fs::write(&half, "[power]\ncritical_action = \"stan").unwrap();
-        for path in [&hangs, &dir, &half] {
+        for (path, known) in [&hangs, &dir, &half]
+            .iter()
+            .flat_map(|&p| [(p, true), (p, false)])
+        {
             let (mut app, sent) = low_on_battery();
             app.path = path.clone();
+            app.known = known;
             app.settings.critical_action = "standby".into();
             app.commands.standby = "nap".into();
             app.power.battery.as_mut().unwrap().percent = 2;
             // Before the alarm: the default action would reach the session the tests run in.
             app.reload_settings();
-            assert_eq!(app.settings.critical_action, "standby", "{path:?}");
+            let action = if known { "standby" } else { "nothing" };
+            assert_eq!(app.settings.critical_action, action, "{path:?}");
             let (tx, rx) = std::sync::mpsc::channel();
             tx.send(app.power.clone()).unwrap();
             app.snapshots = Some(rx);
-            let reply = app.wake();
-            assert_eq!(reply.spawn, [["sh", "-c", "nap"].map(OsString::from)]);
+            let naps = vec![["sh", "-c", "nap"].map(OsString::from).to_vec(); known.into()];
+            assert_eq!(app.wake().spawn, naps, "{path:?}");
             assert_eq!(sent.urgencies(), [("Critical battery".to_string(), true)]);
         }
         std::fs::remove_dir_all(&dir).unwrap();
