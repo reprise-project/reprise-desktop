@@ -5,6 +5,8 @@ title = Terminal
 options-title = Terminal Options
 profile-title = Profile
 tab-name = Terminal
+# What a screen reader calls the part of the window that shows the shell and the programs in it.
+output = Output
 
 ## Toolbar and menus
 new-tab = New Tab

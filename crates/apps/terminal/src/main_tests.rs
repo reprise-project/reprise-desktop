@@ -704,6 +704,10 @@ fn the_new_tab_menu_has_menu_item_nodes_and_focus_follows_the_highlight() {
         None,
         "a closed menu leaves no nodes"
     );
+    assert_eq!(
+        tree.get(tree.focus()).map(|n| n.role()),
+        Some(Role::Terminal)
+    );
 }
 
 #[test]

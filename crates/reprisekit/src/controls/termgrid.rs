@@ -2,13 +2,12 @@
 //! device-pixel cells so it stays crisp at every scale. The scrollback's bar is always there,
 //! greyed while there is none, so the grid keeps its columns when the first row scrolls off.
 
-use std::hash::Hash;
+mod access;
+
 use std::ops::{BitOr, BitOrAssign};
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::access::accesskit::{NodeId, Orientation, Role};
-use crate::access::{self, Tree};
 use crate::classic::widgets::{BarHit, ScrollHit};
 use crate::controls::scrollbar::RowScroll;
 use crate::look::Paint;
@@ -17,6 +16,8 @@ use crate::pointer::Lit;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Color;
+
+pub use access::{ABOVE, Rows, TextRow, Transcript, access};
 
 pub type Rgb = Color;
 
@@ -788,36 +789,9 @@ pub fn hit(m: &Metrics, area: Rect, scale: i32, x: i32, y: i32) -> Option<Hit> {
     Some(Hit { col, row, side })
 }
 
-/// One text node per row; the bar's value is the view's first row, 0 at the oldest.
-pub fn access(
-    snap: &Snapshot,
-    area: Rect,
-    bar: Rect,
-    tree: &mut Tree,
-    parent: NodeId,
-    key: impl Hash + Copy,
-) {
-    let grid = tree.push(parent, key, access::node(Role::Terminal, area));
-    let rows = snap.rows.max(1) as i32;
-    for r in 0..snap.rows {
-        let y0 = area.y + area.height * r as i32 / rows;
-        let y1 = area.y + area.height * (r as i32 + 1) / rows;
-        let mut n = access::node(Role::Label, Rect::new(area.x, y0, area.width, y1 - y0));
-        n.set_value(snap.row_text(r));
-        tree.push(grid, r, n);
-    }
-    let mut n = access::node(Role::ScrollBar, bar);
-    n.set_orientation(Orientation::Vertical);
-    n.set_numeric_value(snap.scrollback.at().top as f64);
-    n.set_min_numeric_value(0.0);
-    n.set_max_numeric_value(snap.scrollback.history as f64);
-    tree.push(parent, (key, "bar"), n);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::access::accesskit::Node;
     use crate::interface::Interface;
     use crate::theme::FontConfig;
 
@@ -1148,54 +1122,6 @@ mod tests {
             }),
             "device 16 of 15"
         );
-    }
-
-    #[test]
-    fn access_row_text() {
-        let mut snap = Snapshot::new(4, 2, FG, BG);
-        snap.cells[0].ch = 'e';
-        snap.cells[0].extra = Some("\u{301}".into());
-        snap.cells[1].ch = '日';
-        snap.cells[1].flags = Flags::WIDE;
-        snap.cells[2].flags = Flags::WIDE_SPACER;
-        snap.cells[3].ch = '!';
-        let mut tree = Tree::new(Node::new(Role::Window));
-        snap.scrollback = Scrollback {
-            history: 30,
-            offset: 10,
-            rows: 2,
-        };
-        access(
-            &snap,
-            Rect::new(0, 0, 32, 32),
-            Rect::new(32, 0, 16, 32),
-            &mut tree,
-            access::ROOT,
-            "grid",
-        );
-        let bar = tree
-            .get(Tree::id_of(access::ROOT, ("grid", "bar")))
-            .unwrap();
-        assert_eq!(bar.role(), Role::ScrollBar);
-        assert_eq!(
-            (bar.numeric_value(), bar.max_numeric_value()),
-            (Some(20.0), Some(30.0)),
-            "the view's first row of the 30 kept above the screen"
-        );
-        let grid = tree.get(Tree::id_of(access::ROOT, "grid")).unwrap();
-        assert_eq!(grid.role(), Role::Terminal);
-        let rows: Vec<String> = grid
-            .children()
-            .iter()
-            .map(|&id| {
-                tree.get(id)
-                    .unwrap()
-                    .value()
-                    .unwrap_or_default()
-                    .to_string()
-            })
-            .collect();
-        assert_eq!(rows, vec!["e\u{301}日!".to_string(), String::new()]);
     }
 
     #[test]
