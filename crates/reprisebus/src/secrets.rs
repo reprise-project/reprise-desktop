@@ -297,13 +297,17 @@ impl Secrets {
 
     /// The secret of `item`, which must be unlocked, as text.
     pub async fn secret(&self, item: &Item) -> Result<Zeroizing<String>, Error> {
-        let body = (vec![&item.path], &self.session);
+        self.secret_at(&item.path).await
+    }
+
+    async fn secret_at(&self, item: &OwnedObjectPath) -> Result<Zeroizing<String>, Error> {
+        let body = (vec![item], &self.session);
         let reply = self.call(PATH, SERVICE, "GetSecrets", &body).await?;
         let secrets: HashMap<OwnedObjectPath, Secret> = reply.body().deserialize()?;
         let mut text = None;
         for (path, (_, _, value, _)) in secrets {
             let value = Zeroizing::new(value);
-            if path == item.path {
+            if path == *item {
                 text = std::str::from_utf8(&value)
                     .ok()
                     .map(|t| Zeroizing::new(t.to_owned()));
@@ -373,33 +377,64 @@ impl Secrets {
         Ok(OwnedObjectPath::try_from(result).ok())
     }
 
-    /// Whether an unlocked item with `attributes`, `Modified` at or after `since` (Unix seconds),
-    /// turns up within `wait`: a store by another process, such as a secret agent's SaveSecrets,
-    /// lands after the call that caused it returns.
-    pub async fn appears(
+    /// Whether an unlocked item with `attributes` holds `secret` within `wait`: a store by another
+    /// process, such as a secret agent's SaveSecrets, lands after the call that caused it returns.
+    pub async fn holds(
         &self,
         attributes: &HashMap<&str, &str>,
+        secret: &str,
         since: u64,
         wait: Duration,
     ) -> bool {
         let end = std::time::Instant::now() + wait;
+        // Read when first seen and at the end only: a read leaves the secret in the reply's buffer,
+        // and a service may tell the person of each one.
+        let mut read = Vec::new();
         loop {
+            let last = std::time::Instant::now() >= end;
             match self.paths(attributes).await {
                 Ok((unlocked, _)) => {
-                    for item in &unlocked {
-                        match self.modified(item).await {
-                            Ok(at) if at >= since => return true,
-                            Ok(_) => {}
-                            Err(e) => log::info!("no Modified of {} ({e})", item.as_str()),
+                    for item in unlocked {
+                        if self.written(&item, since).await {
+                            return true;
                         }
+                        if !last && read.contains(&item) {
+                            continue;
+                        }
+                        if self.equals(&item, secret).await {
+                            return true;
+                        }
+                        read.push(item);
                     }
                 }
                 Err(e) => log::info!("no search of the keyring ({e})"),
             }
-            if std::time::Instant::now() >= end {
+            if last {
                 return false;
             }
             async_io::Timer::after(APPEAR_POLL).await;
+        }
+    }
+
+    /// `Modified` at or after `since` (Unix seconds) is a yes unread, as what stored the secret may
+    /// have rewritten it. An older one says nothing: gnome-keyring keeps it for an equal secret.
+    async fn written(&self, item: &OwnedObjectPath, since: u64) -> bool {
+        match self.modified(item).await {
+            Ok(at) => at >= since,
+            Err(e) => {
+                log::info!("no Modified of {} ({e})", item.as_str());
+                false
+            }
+        }
+    }
+
+    async fn equals(&self, item: &OwnedObjectPath, secret: &str) -> bool {
+        match self.secret_at(item).await {
+            Ok(held) => same(&held, secret),
+            Err(e) => {
+                log::info!("no secret of {} ({e})", item.as_str());
+                false
+            }
         }
     }
 
@@ -621,6 +656,12 @@ fn may_show(e: &zbus::Error) -> bool {
     !matches!(e, zbus::Error::MethodError(..) | zbus::Error::FDO(_))
 }
 
+/// Reads both to the end, so the time tells nothing of where they differ.
+fn same(a: &str, b: &str) -> bool {
+    let differ = (a.bytes().zip(b.bytes())).fold(0, |d, (a, b)| d | (a ^ b));
+    a.len() == b.len() && differ == 0
+}
+
 /// Ends after [`PROMPT_WAIT`]: an [`Until`] for a prompt nothing else ends.
 pub async fn prompt_wait() {
     async_io::Timer::after(PROMPT_WAIT).await;
@@ -764,11 +805,25 @@ mod tests {
     const FOUND: &str = "/org/freedesktop/secrets/collection/login/1";
 
     /// A service whose search finds [`FOUND`] from its `from`th call on (never with `None`),
-    /// `locked` or not.
+    /// `locked` or not. It gives no secret when `secret` is None.
     struct Search {
         calls: std::sync::atomic::AtomicU32,
         from: Option<u32>,
         locked: bool,
+        secret: Option<&'static str>,
+        reads: std::sync::Arc<AtomicU64>,
+    }
+
+    impl Search {
+        fn new(from: Option<u32>, locked: bool, secret: Option<&'static str>) -> Search {
+            Search {
+                calls: Default::default(),
+                from,
+                locked,
+                secret,
+                reads: Default::default(),
+            }
+        }
     }
 
     #[zbus::interface(name = "org.freedesktop.Secret.Service")]
@@ -785,59 +840,74 @@ mod tests {
                 false => (item.into_iter().collect(), Vec::new()),
             }
         }
-    }
 
-    struct Stamped(u64);
-
-    #[zbus::interface(name = "org.freedesktop.Secret.Item")]
-    impl Stamped {
-        #[zbus(property)]
-        fn modified(&self) -> u64 {
-            self.0
+        fn get_secrets(
+            &self,
+            items: Vec<OwnedObjectPath>,
+            session: OwnedObjectPath,
+        ) -> HashMap<OwnedObjectPath, Secret> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            let value = |s: &str| (session.clone(), Vec::new(), s.into(), "text/plain".into());
+            (items.into_iter())
+                .filter_map(|i| Some((i, value(self.secret.filter(|_| !self.locked)?))))
+                .collect()
         }
     }
 
+    struct Stored {
+        modified: u64,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Item")]
+    impl Stored {
+        #[zbus(property)]
+        fn modified(&self) -> u64 {
+            self.modified
+        }
+    }
+
+    fn holding(bus: &crate::testbus::Bus, search: Search, item: Stored) -> (Connection, Secrets) {
+        let connect = |a: &str| crate::wait(crate::testbus::connect(a));
+        let service = connect(&bus.1);
+        crate::wait(crate::testbus::serve(&service, PATH, search));
+        crate::wait(crate::testbus::serve(&service, FOUND, item));
+        crate::wait(service.request_name(NAME)).unwrap();
+        let secrets = Secrets {
+            conn: connect(&bus.1),
+            session: OwnedObjectPath::try_from("/").unwrap(),
+            arm: None,
+        };
+        (service, secrets)
+    }
+
     #[test]
-    fn only_an_unlocked_item_written_since_the_call_appears() {
+    fn only_an_unlocked_item_with_the_secret_or_written_since_the_call_holds_it() {
         const SINCE: u64 = 1_800_000_000;
-        let cases = [
-            (Some(1), false, SINCE, true, "stored at once"),
-            (
-                Some(4),
-                false,
-                SINCE + 1,
-                true,
-                "stored after three searches",
-            ),
-            (None, false, SINCE, false, "never stored"),
-            (Some(1), true, SINCE, false, "a locked item"),
+        const OLD: u64 = SINCE - 60;
+        let (new, other) = (Some("new key"), Some("new kez"));
+        for (from, locked, modified, secret, want, what) in [
+            (Some(1), false, SINCE, None, true, "stored at once, unread"),
+            (Some(4), false, OLD, new, true, "found by the fourth search"),
             (
                 Some(1),
                 false,
-                SINCE - 60,
-                false,
-                "an item older than the call",
+                OLD,
+                new,
+                true,
+                "an equal secret, not stamped",
             ),
-        ];
-        for (from, locked, modified, want, what) in cases {
+            (Some(1), false, OLD, other, false, "another secret"),
+            (Some(1), false, OLD, Some("new"), false, "its beginning"),
+            (Some(1), false, OLD, None, false, "an old secret not given"),
+            (None, false, SINCE, new, false, "never stored"),
+            (Some(1), true, SINCE, new, false, "a locked item"),
+        ] {
             let Some(bus) = crate::testbus::bus_with_no_services() else {
                 return;
             };
-            let connect = |a: &str| crate::wait(crate::testbus::connect(a));
-            let service = connect(&bus.1);
-            let search = Search {
-                calls: std::sync::atomic::AtomicU32::new(0),
-                from,
-                locked,
-            };
-            crate::wait(crate::testbus::serve(&service, PATH, search));
-            crate::wait(crate::testbus::serve(&service, FOUND, Stamped(modified)));
-            crate::wait(service.request_name(NAME)).unwrap();
-            let secrets = Secrets {
-                conn: connect(&bus.1),
-                session: OwnedObjectPath::try_from("/").unwrap(),
-                arm: None,
-            };
+            let search = Search::new(from, locked, secret);
+            let reads = search.reads.clone();
+            let (_service, secrets) = holding(&bus, search, Stored { modified });
             let attributes = HashMap::from([("connection-uuid", "u-1")]);
             // A miss waits out its whole wait; a find returns at once, however slow the searches.
             let wait = match want {
@@ -845,10 +915,12 @@ mod tests {
                 false => Duration::from_millis(600),
             };
             assert_eq!(
-                crate::wait(secrets.appears(&attributes, SINCE, wait)),
+                crate::wait(secrets.holds(&attributes, "new key", SINCE, wait)),
                 want,
                 "{what}"
             );
+            let reads = reads.load(Ordering::Relaxed);
+            assert!(reads <= 2, "{what}: read {reads} times");
         }
     }
 
