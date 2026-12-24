@@ -494,7 +494,7 @@ fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
     let (x, y, part) = (view.y..view.bottom())
         .flat_map(|y| (view.x..view.right()).map(move |x| (x, y)))
         .find_map(|(x, y)| {
-            let bar = shellview::hit(&ex.sv, &sl, x, y).bar()?;
+            let bar = shellview::cell_hit(&ex.sv, &sl, x, y).bar()?;
             (bar.1 != reprisekit::classic::widgets::ScrollHit::Thumb).then_some((x, y, bar))
         })
         .expect("200 files overflow the view");
@@ -542,7 +542,7 @@ fn the_views_thumb_drags_and_its_track_pages() {
         let sl = ex.view_layout(view, ctx);
         (view.y..view.bottom())
             .flat_map(|y| (view.x..view.right()).map(move |x| (x, y)))
-            .find(|&(x, y)| want(shellview::hit(&ex.sv, &sl, x, y)))
+            .find(|&(x, y)| want(shellview::cell_hit(&ex.sv, &sl, x, y)))
             .expect("200 files overflow the view")
     };
     let press = |x, y| PointerInput::Press {
@@ -595,7 +595,7 @@ fn a_details_column_lights_under_the_pointer() {
     let sl = ex.view_layout(view, &ctx);
     let (x, y) = (view.y..view.bottom())
         .flat_map(|y| (view.x..view.right()).map(move |x| (x, y)))
-        .find(|&(x, y)| shellview::hit(&ex.sv, &sl, x, y) == shellview::Hit::Header(1))
+        .find(|&(x, y)| shellview::cell_hit(&ex.sv, &sl, x, y) == shellview::Hit::Header(1))
         .expect("a second column");
     assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.sv.header.of(1), Interaction::Hot);
@@ -658,7 +658,7 @@ fn details_point(ex: &Explorer, ctx: &Ctx, want: shellview::Hit) -> (i32, i32) {
     let sl = ex.view_layout(view, ctx);
     (view.y..view.bottom())
         .flat_map(|y| (view.x..view.right()).map(move |x| (x, y)))
-        .find(|&(x, y)| shellview::hit(&ex.sv, &sl, x, y) == want)
+        .find(|&(x, y)| shellview::cell_hit(&ex.sv, &sl, x, y) == want)
         .expect("the point in Details")
 }
 
@@ -898,7 +898,7 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
     let sl = ex.view_layout(view, &ctx);
     let (x, y) = (view.y..view.bottom())
         .flat_map(|y| (view.x..view.right()).map(move |x| (x, y)))
-        .find(|&(x, y)| shellview::hit(&ex.sv, &sl, x, y) == shellview::Hit::Divider(0))
+        .find(|&(x, y)| shellview::cell_hit(&ex.sv, &sl, x, y) == shellview::Hit::Divider(0))
         .expect("the first column's divider");
     let width = ex.sv.columns[0].width;
     ex.pointer(press(x, y), &mut ctx);

@@ -27,6 +27,7 @@ use crate::look::widgets::item::Mark;
 use crate::pointer::{Lit, Pointer, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::selection::Selection;
+use crate::text::TextRenderer;
 use crate::textedit::TextEdit;
 use crate::theme::{Color, TextUnits};
 use std::collections::HashMap;
@@ -55,7 +56,7 @@ pub use details::{
 };
 pub use drag::{DragRow, drag_image};
 pub use draw::draw;
-pub use hit::{hit, name_hit};
+pub use hit::{cell_hit, hit, name_hit};
 pub use keys::{step, type_ahead};
 #[cfg(test)]
 pub(crate) use layout::{LAYOUTS, MEASURED, layout_titled, layout_with};
@@ -331,8 +332,8 @@ impl ShellView {
 
     /// The pointer moved to (`x`, `y`): the entry under it turns hot. True when
     /// that changed what a look that boxes its items draws.
-    pub fn hover(&mut self, lay: &Layout, x: i32, y: i32) -> bool {
-        let hot = match hit(self, lay, x, y) {
+    pub fn hover(&mut self, lay: &Layout, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
+        let hot = match hit(self, lay, x, y, text, px) {
             Hit::Entry(i) => Some(i),
             _ => None,
         };

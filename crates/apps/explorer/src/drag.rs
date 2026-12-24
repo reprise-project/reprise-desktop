@@ -691,7 +691,7 @@ impl Explorer {
         self.sync_undo();
         let lay = self.layout(ctx);
         let sl = self.view_layout(lay.view, ctx);
-        match shellview::hit(&self.sv, &sl, x, y) {
+        match shellview::hit(&self.sv, &sl, x, y, &ctx.text, ctx.theme.fonts.size_px) {
             shellview::Hit::Entry(i) => self.entry_menu_at(i, (x, y), ctx, false),
             shellview::Hit::Background => {
                 // The menu is the folder's: none of its rows may find a selection to act on. The
@@ -1568,7 +1568,7 @@ impl Explorer {
             // through `writable_dir`.
             let here = self.drop_dir()?;
             let sl = self.view_layout(lay.view, ctx);
-            let shellview::Hit::Entry(i) = shellview::hit(&self.sv, &sl, x, y) else {
+            let shellview::Hit::Entry(i) = shellview::cell_hit(&self.sv, &sl, x, y) else {
                 return self.takes_drop(paths, &here).then_some(Target::Background);
             };
             if self.file_launcher(i).is_some() {

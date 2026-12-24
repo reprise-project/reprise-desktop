@@ -153,7 +153,7 @@ impl Host {
             return;
         }
         filedlg::thumbs_on(&mut *self.app, win, &self.ctx.wake);
-        if ev == Event::Tick && filedlg::marquee_tick(&mut *self.app, win) {
+        if ev == Event::Tick && filedlg::marquee_tick(&mut *self.app, win, &self.ctx) {
             let tick = filedlg::marquee_scrolls(&mut *self.app, win);
             let reply = Reply {
                 redraw: true,

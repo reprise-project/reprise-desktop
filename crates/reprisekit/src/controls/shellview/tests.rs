@@ -1161,11 +1161,11 @@ fn details_hit_and_step_delegate_to_listview() {
     let r = Rect::new(0, 0, 400, 200);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert_eq!(
-        hit(&sv, &lay, lay.cells[1].x + 5, lay.cells[1].y + 5),
+        cell_hit(&sv, &lay, lay.cells[1].x + 5, lay.cells[1].y + 5),
         Hit::Entry(1)
     );
     assert_eq!(
-        hit(&sv, &lay, 5, lay.body.y + 2),
+        cell_hit(&sv, &lay, 5, lay.body.y + 2),
         Hit::Header(0),
         "the header, not a row"
     );
@@ -1216,27 +1216,42 @@ fn hit_maps_cells_headers_background_and_the_scrollbar() {
     let r = Rect::new(0, 0, 400, 200);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let cell = lay.cells[1];
-    assert_eq!(hit(&sv, &lay, cell.x + 2, cell.y + 2), Hit::Entry(1));
+    let (text, px) = rend();
+    let icon = cell.x + cell.width / 2;
+    assert_eq!(hit(&sv, &lay, icon, cell.y + 10, &text, px), Hit::Entry(1));
+    assert_eq!(
+        hit(&sv, &lay, cell.x + 2, cell.y + 2, &text, px),
+        Hit::Background,
+        "beside the icon"
+    );
+    assert_eq!(
+        cell_hit(&sv, &lay, cell.x + 2, cell.y + 2),
+        Hit::Entry(1),
+        "a drop takes the whole cell"
+    );
     let header = lay.headers[0];
     assert_eq!(
-        hit(&sv, &lay, header.x + 2, header.y + 2),
+        cell_hit(&sv, &lay, header.x + 2, header.y + 2),
         Hit::Background,
         "a group header is not an entry"
     );
     let vb = lay.vscroll.expect("60 icons overrun a 200 px body");
-    assert_eq!(hit(&sv, &lay, vb.x + 2, vb.y + 2), Hit::VBar(BarHit::Back));
     assert_eq!(
-        hit(&sv, &lay, vb.x + 2, vb.bottom() - 2),
+        cell_hit(&sv, &lay, vb.x + 2, vb.y + 2),
+        Hit::VBar(BarHit::Back)
+    );
+    assert_eq!(
+        cell_hit(&sv, &lay, vb.x + 2, vb.bottom() - 2),
         Hit::VBar(BarHit::Forward)
     );
     // At the top the thumb sits under the up arrow: the track's middle is a
     // page down, the thumb reports its grab, and a drag to the track's end scrolls to the last page.
     assert_eq!(
-        hit(&sv, &lay, vb.x + 2, vb.y + vb.height / 2),
+        cell_hit(&sv, &lay, vb.x + 2, vb.y + vb.height / 2),
         Hit::VBar(BarHit::PageForward)
     );
     assert_eq!(
-        hit(
+        cell_hit(
             &sv,
             &lay,
             vb.x + 2,
@@ -1247,7 +1262,7 @@ fn hit_maps_cells_headers_background_and_the_scrollbar() {
     assert!(drag_thumb(&mut sv, vb.bottom(), 2, &lay));
     assert_eq!(sv.top, (lay.content.1 - lay.body.height) as usize);
     assert_eq!(
-        hit(
+        cell_hit(
             &sv,
             &lay,
             vb.x + 2,
@@ -1257,7 +1272,7 @@ fn hit_maps_cells_headers_background_and_the_scrollbar() {
         "scrolled down, the track's top is a page up"
     );
     assert!(!drag_thumb(&mut sv, vb.bottom(), 2, &lay), "already there");
-    assert_eq!(hit(&sv, &lay, 0, 0), Hit::Nothing, "the frame itself");
+    assert_eq!(cell_hit(&sv, &lay, 0, 0), Hit::Nothing, "the frame itself");
 }
 
 /// List's range is the columns its body holds once the bar has taken its
@@ -1346,13 +1361,16 @@ fn the_horizontal_bar_steps_pages_and_drags() {
     let hb = lay.hscroll.expect("60 names overrun 300 px");
     let max = lay.content.0 - lay.body.width;
     assert!(max > 0);
-    assert_eq!(hit(&sv, &lay, hb.x + 2, hb.y + 2), Hit::HBar(BarHit::Back));
     assert_eq!(
-        hit(&sv, &lay, hb.right() - 2, hb.y + 2),
+        cell_hit(&sv, &lay, hb.x + 2, hb.y + 2),
+        Hit::HBar(BarHit::Back)
+    );
+    assert_eq!(
+        cell_hit(&sv, &lay, hb.right() - 2, hb.y + 2),
         Hit::HBar(BarHit::Forward)
     );
     assert_eq!(
-        hit(
+        cell_hit(
             &sv,
             &lay,
             hb.x + ControlMetrics::CLASSIC.scroll + 2,
@@ -1361,7 +1379,7 @@ fn the_horizontal_bar_steps_pages_and_drags() {
         Hit::HBar(BarHit::Thumb(2))
     );
     assert_eq!(
-        hit(
+        cell_hit(
             &sv,
             &lay,
             hb.right() - ControlMetrics::CLASSIC.scroll - 2,
@@ -1377,7 +1395,7 @@ fn the_horizontal_bar_steps_pages_and_drags() {
     assert_eq!(sv.left, max, "the last page");
     assert!(!hstep(&mut sv, 1, &lay), "clamped");
     assert_eq!(
-        hit(
+        cell_hit(
             &sv,
             &lay,
             hb.x + ControlMetrics::CLASSIC.scroll + 2,
@@ -1393,7 +1411,7 @@ fn the_horizontal_bar_steps_pages_and_drags() {
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let hb = lay.hscroll.expect("a 400 px column overruns 300 px");
     assert_eq!(
-        hit(
+        cell_hit(
             &sv,
             &lay,
             hb.x + ControlMetrics::CLASSIC.scroll + 2,
@@ -1423,7 +1441,7 @@ fn details_columns_draw_grown_by_the_text_size() {
         assert_eq!(lay.content.0, k * saved, "{pct}%: the columns' width");
         let edge = FIELD_PAD + k * 178;
         assert_eq!(
-            hit(&sv, &lay, edge, FIELD_PAD + 2),
+            cell_hit(&sv, &lay, edge, FIELD_PAD + 2),
             Hit::Divider(0),
             "{pct}%"
         );
@@ -1467,9 +1485,12 @@ fn details_hits_a_17_px_bar_at_17_px() {
     let lay = layout(&sv, Rect::new(0, 0, 300, 100), &cm);
     let vb = lay.vscroll.expect("40 rows overrun the body");
     assert_eq!(vb.width, 17);
-    assert_eq!(hit(&sv, &lay, vb.x + 2, vb.y + 16), Hit::VBar(BarHit::Back));
     assert_eq!(
-        hit(&sv, &lay, vb.x + 2, vb.y + 17),
+        cell_hit(&sv, &lay, vb.x + 2, vb.y + 16),
+        Hit::VBar(BarHit::Back)
+    );
+    assert_eq!(
+        cell_hit(&sv, &lay, vb.x + 2, vb.y + 17),
         Hit::VBar(BarHit::Thumb(0))
     );
 }
@@ -1704,9 +1725,97 @@ fn renaming_in_details_delegates_to_listview() {
     assert_eq!(c.get(b.x + 1, b.y + 2), cs.window.argb(), "white inside");
 }
 
-/// An entry is named by its icon and label in List and Details, by its whole cell in the icon modes.
+const ICON_MODES: [Mode; 4] = [
+    Mode::Icons,
+    Mode::Tiles,
+    Mode::Thumbnails,
+    Mode::LargeThumbnails,
+];
+
+/// `iconed` entries of short names in `mode`, laid out at `pct` % text, and the font px there.
+fn short_named(n: usize, mode: Mode, pct: u32) -> (ShellView, Layout, u32) {
+    let mut sv = iconed(n, mode);
+    for (i, e) in sv.entries.iter_mut().enumerate() {
+        e.name = format!("{i}");
+    }
+    let theme = Theme::default().with_text_size(pct);
+    let lay = layout(&sv, Rect::new(0, 0, 1400, 900), &theme.controls());
+    (sv, lay, theme.fonts.size_px)
+}
+
 #[test]
-fn a_name_hit_needs_the_icon_or_the_label_in_list_and_details() {
+fn an_icon_view_entry_is_hit_on_its_picture_and_name_only() {
+    let (text, _) = rend();
+    for (mode, pct) in ICON_MODES.into_iter().flat_map(|m| [(m, 100), (m, 200)]) {
+        let (sv, lay, px) = short_named(3, mode, pct);
+        let (cell, label) = (lay.cells[1], label_rect(&sv, &lay, 1, &text, px));
+        let at = |x, y| hit(&sv, &lay, x, y, &text, px);
+        let what = format!("{mode:?} at {pct}%");
+        let middle = (label.x + label.width / 2, label.y + label.height / 2);
+        assert_eq!(at(middle.0, middle.1), Hit::Entry(1), "{what}: the name");
+        let icon_x = match mode {
+            Mode::Tiles => cell.x + 20,
+            _ => cell.x + cell.width / 2,
+        };
+        let top = match mode {
+            Mode::Tiles => middle.1,
+            _ => cell.y + 12,
+        };
+        for y in top..label.y.max(top + 1) {
+            assert_eq!(at(icon_x, y), Hit::Entry(1), "{what}: the picture, {y}");
+        }
+        for (x, y) in [
+            (label.right() + 2, middle.1),
+            (cell.right() - 1, cell.y),
+            (cell.x + cell.width / 2, cell.bottom() - 1),
+        ] {
+            assert_eq!(at(x, y), Hit::Background, "{what}: blank at {x}, {y}");
+            assert_eq!(cell_hit(&sv, &lay, x, y), Hit::Entry(1), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_band_takes_an_icon_view_entry_by_its_picture_or_name_not_its_cell() {
+    let (text, _) = rend();
+    for mode in ICON_MODES {
+        let (mut sv, lay, px) = short_named(3, mode, 100);
+        let (cell, label) = (lay.cells[1], label_rect(&sv, &lay, 1, &text, px));
+        let from = (cell.right() - 1, cell.bottom() - 1);
+        let mut m = MarqueeDrag::press(&sv, &lay, from, false);
+        assert!(m.motion(&mut sv, &lay, (label.right() + 1, label.y), &text, px));
+        assert!(sv.marquee.is_some());
+        assert!(sv.selection.is_empty(), "{mode:?}: over blank space");
+        m.motion(&mut sv, &lay, (label.right() - 2, label.y), &text, px);
+        assert_eq!(sv.selection.single(), Some(1), "{mode:?}: over the name");
+    }
+}
+
+#[test]
+fn the_middle_of_an_entrys_published_bounds_hits_it() {
+    let (text, _) = rend();
+    for (mode, pct) in ICON_MODES.into_iter().flat_map(|m| [(m, 100), (m, 200)]) {
+        let (mut sv, lay, px) = short_named(3, mode, pct);
+        sv.entries[1].id = 1;
+        let mut tree = crate::access::Tree::window("w", (1400, 900));
+        let root = crate::access::ROOT;
+        access(&sv, &lay, &text, px, &mut tree, root, "v", "Folder");
+        let (_, node) = (tree.nodes())
+            .find(|(_, n)| n.label() == Some("1"))
+            .expect("the entry");
+        let b = node.bounds().expect("its bounds");
+        let (x, y) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
+        assert_eq!(
+            hit(&sv, &lay, x as i32, y as i32, &text, px),
+            Hit::Entry(1),
+            "{mode:?} at {pct}%"
+        );
+    }
+}
+
+/// An entry is named by its icon and label.
+#[test]
+fn a_name_hit_needs_the_icon_or_the_label() {
     let (text, px) = rend();
     let r = Rect::new(0, 0, 500, 200);
     for mode in [Mode::List, Mode::Details] {
@@ -1721,7 +1830,7 @@ fn a_name_hit_needs_the_icon_or_the_label_in_list_and_details() {
             _ => label.right() + 80,
         };
         assert!(past >= label.right());
-        assert_eq!(hit(&sv, &lay, past, y), Hit::Entry(1), "{mode:?}");
+        assert_eq!(cell_hit(&sv, &lay, past, y), Hit::Entry(1), "{mode:?}");
         assert_eq!(name_hit(&sv, &lay, label.x + 2, y, &text, px), Some(1));
         assert_eq!(name_hit(&sv, &lay, label.x - 8, y, &text, px), Some(1));
         assert_eq!(
@@ -1739,7 +1848,7 @@ fn a_name_hit_needs_the_icon_or_the_label_in_list_and_details() {
     let label = label_rect(&sv, &lay, 1, &text, px);
     let y = label.y + label.height / 2;
     let size = lay.body.x + 80 + 10;
-    assert_eq!(hit(&sv, &lay, size, y), Hit::Entry(1));
+    assert_eq!(cell_hit(&sv, &lay, size, y), Hit::Entry(1));
     assert_eq!(
         name_hit(&sv, &lay, size, y, &text, px),
         None,
@@ -1751,10 +1860,9 @@ fn a_name_hit_needs_the_icon_or_the_label_in_list_and_details() {
     sv.mode = Mode::Icons;
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     let cell = lay.cells[1];
-    assert_eq!(
-        name_hit(&sv, &lay, cell.x + 1, cell.y + 1, &text, px),
-        Some(1)
-    );
+    let icon = cell.x + cell.width / 2;
+    assert_eq!(name_hit(&sv, &lay, icon, cell.y + 10, &text, px), Some(1));
+    assert_eq!(name_hit(&sv, &lay, cell.x + 1, cell.y + 1, &text, px), None);
 }
 
 /// `scroll` moves by a cell's height in the icon modes and whole rows in
@@ -1948,7 +2056,7 @@ fn a_blue_details_view_lights_its_bar_part() {
     let sb = listview::layout(&lv, r, &cm)
         .scrollbar
         .expect("80 rows overflow");
-    let up = hit(&sv, &lay, sb.x + 8, sb.y + 2).bar();
+    let up = cell_hit(&sv, &lay, sb.x + 8, sb.y + 2).bar();
     assert_eq!(up, Some((Axis::Vertical, ScrollHit::Back)));
     sv.bars.motion(up);
     let mut c = Canvas::new(300, 160);
@@ -3474,7 +3582,7 @@ fn grouped_details_heads_each_group_and_steps_across_them() {
         "the second group's header"
     );
     let header_y = lay.cells[1].bottom() + 3;
-    assert_eq!(hit(&sv, &lay, area.x + 30, header_y), Hit::Background);
+    assert_eq!(cell_hit(&sv, &lay, area.x + 30, header_y), Hit::Background);
     assert_eq!(
         lay.content.1,
         2 * listview::GROUP_H + 6 * listview::ROW_H,
@@ -3554,7 +3662,7 @@ fn grouped_list_starts_each_group_in_a_new_column_under_its_heading() {
         "B starts a new column at the top"
     );
     assert_eq!(b.right(), lay.cells[19].right(), "and heads all of its own");
-    assert_eq!(hit(&sv, &lay, a.x + 20, a.y + 5), Hit::Background);
+    assert_eq!(cell_hit(&sv, &lay, a.x + 20, a.y + 5), Hit::Background);
 
     sv.selection.set_only(Some(0));
     assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
@@ -3643,7 +3751,8 @@ fn a_band_in_grouped_list_picks_across_groups() {
     let (from, to) = (lay.cells[6], lay.cells[7]);
     assert!(to.right() < lay.body.right(), "B's first column shows");
     let mut m = MarqueeDrag::press(&sv, &lay, (from.x + 2, lay.body.y + 2), false);
-    m.motion(&mut sv, &lay, (to.x + 4, from.y + 4));
+    let (text, px) = rend();
+    m.motion(&mut sv, &lay, (to.x + 4, from.y + 4), &text, px);
     m.release(&mut sv);
     assert!(
         sv.selection.is(6) && sv.selection.is(7) && !sv.selection.is(0),
@@ -3690,7 +3799,10 @@ fn a_scrolled_list_keeps_a_group_title_at_the_left_edge() {
         lay.headers[0].is_empty(),
         "Folders' heading leaves with its column"
     );
-    assert_eq!(hit(&sv, &lay, body.x + 20, files.y + 5), Hit::Background);
+    assert_eq!(
+        cell_hit(&sv, &lay, body.x + 20, files.y + 5),
+        Hit::Background
+    );
 
     let (text, px) = rend();
     let cs = ColorScheme::default();

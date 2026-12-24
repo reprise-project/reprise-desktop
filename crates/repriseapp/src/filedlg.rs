@@ -602,10 +602,11 @@ pub(crate) fn marquee_scrolls(app: &mut dyn crate::App, win: crate::WinId) -> bo
 
 /// A tick on window `win` while its file dialog's marquee is past the list's edge: the list
 /// scrolls a step. True when the dialog took the tick.
-pub(crate) fn marquee_tick(app: &mut dyn crate::App, win: crate::WinId) -> bool {
+pub(crate) fn marquee_tick(app: &mut dyn crate::App, win: crate::WinId, ctx: &crate::Ctx) -> bool {
     app.drop_file_dialog(win).is_some_and(|f| {
         let (w, h) = f.dlg.client();
-        f.dlg.marquee_tick(Rect::new(0, 0, w, h))
+        let px = ctx.forms().fonts.size_px;
+        f.dlg.marquee_tick(&ctx.text, px, Rect::new(0, 0, w, h))
     })
 }
 

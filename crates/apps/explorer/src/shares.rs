@@ -1122,7 +1122,7 @@ pub(crate) mod tests {
             ..Default::default()
         }];
         let cell = ex.view_layout(ex.layout(&ctx).view, &ctx).cells[0];
-        ex.middle_press(cell.x + 4, cell.y + 4, &mut ctx);
+        ex.middle_press(cell.x + 24, cell.y + 10, &mut ctx);
         assert!(matches!(ex.dialog(), Some(Dialog::Connect(_))));
         assert_eq!(ex.tabs.list.len(), 1);
     }

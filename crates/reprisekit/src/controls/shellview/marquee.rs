@@ -1,14 +1,17 @@
 //! A marquee drag over the view, armed by a press on its background.
 
+use super::layout::cell_parts;
 use super::{Layout, Mode, ShellView, cells_area, hstep, scroll};
+use crate::raster::Rect;
 use crate::selection;
+use crate::text::TextRenderer;
 use std::collections::BTreeSet;
 
 /// How far the pointer moves from the press before the band shows.
 pub const MARQUEE_SLOP: i32 = 4;
 
 /// Once the pointer has moved [`MARQUEE_SLOP`] px from the press, the band from the press to the
-/// pointer selects the entries it touches; with Ctrl it toggles them against the selection the
+/// pointer selects the entries whose picture or name it touches; with Ctrl it toggles them against the selection the
 /// press found. The press's corner stays on the content while the view scrolls.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MarqueeDrag {
@@ -46,7 +49,14 @@ impl MarqueeDrag {
 
     /// The pointer moved to `at`: the band follows it once past the slop. True when the view
     /// draws differently.
-    pub fn motion(&mut self, sv: &mut ShellView, lay: &Layout, at: (i32, i32)) -> bool {
+    pub fn motion(
+        &mut self,
+        sv: &mut ShellView,
+        lay: &Layout,
+        at: (i32, i32),
+        text: &TextRenderer,
+        px: u32,
+    ) -> bool {
         self.to = at;
         let o = origin(lay);
         let from = (self.from.0 + o.0, self.from.1 + o.1);
@@ -59,8 +69,16 @@ impl MarqueeDrag {
         self.shown = true;
         let band = selection::band(from, at);
         let before = (sv.selection.set.clone(), sv.marquee);
-        sv.selection
-            .marquee(&lay.cells, band, &self.base, self.ctrl);
+        let touches = |r: &Rect| !r.intersect(&band).is_empty();
+        let touched = (lay.cells.iter().enumerate())
+            .filter(|(_, cell)| touches(cell))
+            .filter(|&(i, cell)| {
+                cell.intersect(&band) == *cell
+                    || cell_parts(sv, lay, i, text, px).iter().any(touches)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        sv.selection.band_select(touched, &self.base, self.ctrl);
         sv.selection.focus = sv.selection.focus.or(self.focus);
         sv.marquee = Some(band);
         before != (sv.selection.set.clone(), sv.marquee)
@@ -102,8 +120,14 @@ impl MarqueeDrag {
     }
 
     /// The band again over `lay`, the view's layout after a scroll.
-    pub fn follow(&mut self, sv: &mut ShellView, lay: &Layout) -> bool {
-        self.motion(sv, lay, self.to)
+    pub fn follow(
+        &mut self,
+        sv: &mut ShellView,
+        lay: &Layout,
+        text: &TextRenderer,
+        px: u32,
+    ) -> bool {
+        self.motion(sv, lay, self.to, text, px)
     }
 
     /// The release: the band goes, the selection stays.
@@ -150,15 +174,19 @@ mod tests {
         layout(sv, BODY, &ControlMetrics::default())
     }
 
+    fn motion(m: &mut MarqueeDrag, sv: &mut ShellView, l: &Layout, at: (i32, i32)) -> bool {
+        m.motion(sv, l, at, &TextRenderer::stub(11, |_| 6), 11)
+    }
+
     #[test]
-    fn the_band_shows_past_the_slop_and_selects_the_cells_it_touches() {
+    fn the_band_shows_past_the_slop_and_selects_the_entries_it_touches() {
         let mut sv = view(30, Mode::Icons);
         let l = lay(&sv);
         let mut m = MarqueeDrag::press(&sv, &l, (1, 1), false);
-        assert!(!m.motion(&mut sv, &l, (2, 2)), "within the slop");
+        assert!(!motion(&mut m, &mut sv, &l, (2, 2)), "within the slop");
         assert!(sv.marquee.is_none());
-        let past = (l.cells[1].x + 2, l.cells[0].y + 5);
-        assert!(m.motion(&mut sv, &l, past));
+        let past = (l.cells[1].x + 30, l.cells[0].y + 10);
+        assert!(motion(&mut m, &mut sv, &l, past));
         assert_eq!(sv.selection.set, BTreeSet::from([0, 1]));
         m.release(&mut sv);
         assert!(sv.marquee.is_none());
@@ -170,13 +198,27 @@ mod tests {
     }
 
     #[test]
+    fn a_band_lays_out_the_names_of_the_cells_its_edge_crosses_alone() {
+        use crate::controls::shellview::layout::PARTED;
+        let mut sv = view(300, Mode::Icons);
+        let l = lay(&sv);
+        let last = *l.cells.last().unwrap();
+        let mut m = MarqueeDrag::press(&sv, &l, (l.cells[0].x, l.cells[0].y), false);
+        let before = PARTED.get();
+        motion(&mut m, &mut sv, &l, (last.right(), last.y + 10));
+        let row = l.cells.iter().filter(|c| c.y == last.y).count();
+        assert_eq!(PARTED.get() - before, row, "the last row, cut by the band");
+        assert_eq!(sv.selection.set.len(), 300);
+    }
+
+    #[test]
     fn ctrl_toggles_against_the_selection_the_press_found_and_escape_puts_it_back() {
         let mut sv = view(30, Mode::Icons);
         sv.selection.set = BTreeSet::from([0, 5]);
         let l = lay(&sv);
         let mut m = MarqueeDrag::press(&sv, &l, (1, 1), true);
         let c1 = l.cells[1];
-        m.motion(&mut sv, &l, (c1.x + 2, c1.y + 2));
+        motion(&mut m, &mut sv, &l, (c1.x + 30, c1.y + 10));
         assert_eq!(
             sv.selection.set,
             BTreeSet::from([1, 5]),
@@ -200,15 +242,15 @@ mod tests {
         for (pressed, kept) in [(Some(1), Some(1)), (None, None)] {
             sv.selection.focus = pressed;
             let mut m = MarqueeDrag::press(&sv, &l, press, false);
-            m.motion(&mut sv, &l, over);
+            motion(&mut m, &mut sv, &l, over);
             assert_eq!(sv.selection.focus, Some(2), "the band's last entry");
-            m.motion(&mut sv, &l, off);
+            motion(&mut m, &mut sv, &l, off);
             assert!(sv.selection.set.is_empty(), "the band let go of it");
             assert_eq!(sv.selection.focus, kept, "back where the press found it");
             m.release(&mut sv);
 
             let mut m = MarqueeDrag::press(&sv, &l, press, false);
-            m.motion(&mut sv, &l, over);
+            motion(&mut m, &mut sv, &l, over);
             m.cancel(&mut sv);
             assert!(sv.selection.set.is_empty());
             assert_eq!(sv.selection.focus, kept, "Escape keeps it too");
@@ -227,7 +269,7 @@ mod tests {
         let below = l.cells.iter().map(|c| c.bottom()).max().unwrap() + 10;
         let c0 = l.cells[0];
         let mut m = MarqueeDrag::press(&sv, &l, (2, below), false);
-        m.motion(&mut sv, &l, (c0.x + 2, c0.y + 2));
+        motion(&mut m, &mut sv, &l, (c0.x + 2, c0.y + 2));
         m.cancel(&mut sv);
         assert_eq!((sv.selection.focus, sv.selection.picked()), (Some(0), None));
         assert!(step(
@@ -246,12 +288,12 @@ mod tests {
         let first = l.cells[0];
         let mut m = MarqueeDrag::press(&sv, &l, (first.x + 1, first.y + 1), false);
         assert_eq!(m.edge(&sv, &l), None, "no band yet");
-        m.motion(&mut sv, &l, (BODY.right() - 1, BODY.bottom() + 10));
+        motion(&mut m, &mut sv, &l, (BODY.right() - 1, BODY.bottom() + 10));
         assert_eq!(m.edge(&sv, &l), Some(1));
         let before = sv.selection.set.len();
         assert!(m.scroll_step(&mut sv, &l));
         let l = lay(&sv);
-        m.follow(&mut sv, &l);
+        m.follow(&mut sv, &l, &TextRenderer::stub(11, |_| 6), 11);
         assert!(
             sv.selection.set.contains(&0),
             "the press's entry stays in the band"
@@ -275,7 +317,7 @@ mod tests {
         let l = lay(&sv);
         let below = l.cells[12];
         let mut m = MarqueeDrag::press(&sv, &l, (below.x + 1, below.y + 1), false);
-        m.motion(&mut sv, &l, (below.x + 20, l.body.y + 2));
+        motion(&mut m, &mut sv, &l, (below.x + 20, l.body.y + 2));
         assert_eq!(m.edge(&sv, &l), Some(-1));
     }
 
@@ -284,7 +326,7 @@ mod tests {
         let mut sv = view(60, Mode::List);
         let l = lay(&sv);
         let mut m = MarqueeDrag::press(&sv, &l, (1, 1), false);
-        m.motion(&mut sv, &l, (BODY.right() + 10, 40));
+        motion(&mut m, &mut sv, &l, (BODY.right() + 10, 40));
         assert_eq!(m.edge(&sv, &l), Some(1));
         assert!(m.scroll_step(&mut sv, &l));
         assert!(sv.left > 0);

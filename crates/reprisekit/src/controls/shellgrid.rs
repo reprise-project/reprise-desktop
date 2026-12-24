@@ -215,6 +215,12 @@ pub(crate) fn thumb_frame(cell: Rect, frame: i32) -> Rect {
     )
 }
 
+/// A tile's 48 px icon in its logical `cell`, centred in the height a grown cell gains.
+pub(crate) fn tile_icon(cell: Rect) -> Rect {
+    let dy = TILE_ICON_OFF.1 + (cell.height - TILE_CELL.1) / 2;
+    Rect::new(cell.x + TILE_ICON_OFF.0, cell.y + dy, TILE_ICON, TILE_ICON)
+}
+
 /// The logical px a `mode` cell `cell_w` wide wraps its label in: a thumbnail's under its frame, a
 /// tile's right of its icon.
 pub(crate) fn label_room(mode: Mode, cell_w: i32, u: TextUnits) -> i32 {
@@ -284,8 +290,8 @@ pub(crate) fn draw_tile(
     let (lit, ring) = sel;
     if let Some(icon) = icon {
         let icon = &*crate::icon::on_ground(icon, cs.window, cs.window_text, s);
-        let dy = TILE_ICON_OFF.1 + (cell.height / s - TILE_CELL.1) / 2;
-        let (ix, iy) = (cell.x + TILE_ICON_OFF.0 * s, cell.y + dy * s);
+        let at = tile_icon(Rect::new(0, 0, cell.width / s, cell.height / s));
+        let (ix, iy) = (cell.x + at.x * s, cell.y + at.y * s);
         c.blit_over(ix, iy, icon);
         if e.link {
             iconview::draw_shortcut_arrow(c, ix, iy + TILE_ICON * s, s);
@@ -1570,7 +1576,7 @@ mod tests {
     /// Arrow keys, hits and the wheel follow the grown grid: at 200% a row holds half as many icons.
     #[test]
     fn arrow_keys_and_the_wheel_follow_the_grown_rows() {
-        use crate::controls::shellview::{Hit, hit, scroll, step};
+        use crate::controls::shellview::{Hit, cell_hit, scroll, step};
         use crate::selection::Mods;
         // Room for 200%'s 32 px scrollbar past three grown columns.
         let r = Rect::new(0, 0, 3 * 150 + 2 * FIELD_PAD + 36, 200);
@@ -1595,7 +1601,7 @@ mod tests {
             assert_eq!(sv.selection.focus, Some(per_row + 1), "{pct}%");
             let c = lay.cells[per_row + 1];
             assert_eq!(
-                hit(&sv, &lay, c.right() - 1, c.y + 1),
+                cell_hit(&sv, &lay, c.right() - 1, c.y + 1),
                 Hit::Entry(per_row + 1)
             );
             sv.top = 0;

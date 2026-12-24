@@ -139,6 +139,39 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
     }
 }
 
+/// What of entry `i` a press or a marquee band takes it by: its picture down to its name, and its
+/// name; one rect around both in Tiles, the whole row in List and Details. Measured on demand, as
+/// [`label_rect`] is.
+pub(super) fn cell_parts(
+    sv: &ShellView,
+    lay: &Layout,
+    i: usize,
+    text: &TextRenderer,
+    px: u32,
+) -> [Rect; 2] {
+    #[cfg(test)]
+    PARTED.set(PARTED.get() + 1);
+    let (Some(&cell), Some(e)) = (lay.cells.get(i), sv.entries.get(i)) else {
+        return [Rect::default(); 2];
+    };
+    let u = lay.controls.text;
+    match sv.mode {
+        Mode::List | Mode::Details => [cell, Rect::default()],
+        Mode::Icons => {
+            iconview::hit_rects(text, &e.name, px, shellgrid::icons_cell(cell, u), u, cell)
+        }
+        Mode::Tiles => {
+            let label = label_rect(sv, lay, i, text, px);
+            [shellgrid::tile_icon(cell).join(&label), Rect::default()]
+        }
+        mode => {
+            let label = label_rect(sv, lay, i, text, px);
+            let f = shellgrid::thumb_frame(cell, mode.frame());
+            [Rect::new(f.x, f.y, f.width, label.y - f.y), label]
+        }
+    }
+}
+
 /// Whether entry `i`'s name is drawn cut short: ellipsized, or past an icon label's two lines.
 pub fn name_cut(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, px: u32) -> bool {
     if matches!(sv.mode, Mode::Details) {
@@ -338,6 +371,8 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
+    /// Calls to [`cell_parts`] on this thread.
+    pub(crate) static PARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Names [`LayoutCache::measure`] measured on this thread.
     pub(crate) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

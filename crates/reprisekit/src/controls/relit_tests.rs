@@ -64,14 +64,14 @@ impl Lit for shellview::ShellView {
 
     fn point(&mut self, theme: &Theme, text: &TextRenderer, x: i32, y: i32) {
         let lay = shellview::layout(self, VIEW, &theme.controls());
-        let hit = shellview::hit(self, &lay, x, y);
+        let hit = shellview::cell_hit(self, &lay, x, y);
         self.bars.motion(hit.bar());
         self.header.motion(match hit {
             shellview::Hit::Header(i) => Some(i),
             _ => None,
         });
         if item::boxed(&theme.paint()) {
-            self.hover(&lay, x, y);
+            self.hover(&lay, x, y, text, theme.fonts.size_px);
         }
         let on = shellview::on_note_button(self, &lay, text, theme.fonts.size_px, x, y);
         if let Some(n) = &mut self.note {

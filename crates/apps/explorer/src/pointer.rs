@@ -461,7 +461,7 @@ impl Explorer {
                 return Reply::redraw();
             }
             let sl = self.view_layout(lay.view, ctx);
-            let hit = shellview::hit(&self.sv, &sl, x, y);
+            let hit = shellview::hit(&self.sv, &sl, x, y, &ctx.text, px);
             // An in-place rename commits on a click anywhere but the box itself.
             if let Some((i, _)) = self.sv.edit.clone() {
                 if shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
@@ -688,7 +688,7 @@ impl Explorer {
         if lay.view.contains(x, y) {
             self.focus = Focus::View;
             let sl = self.view_layout(lay.view, ctx);
-            let hit = shellview::hit(&self.sv, &sl, x, y);
+            let hit = shellview::hit(&self.sv, &sl, x, y, &ctx.text, px);
             if let shellview::Hit::Header(col) | shellview::Hit::Divider(col) = hit {
                 let menu =
                     crate::menus::header_menu(&self.header_rows(), col, self.folder_columns());
@@ -851,7 +851,7 @@ impl Explorer {
             return Shape::Default;
         }
         let sl = self.view_layout(lay.view, ctx);
-        shellview::hit(&self.sv, &sl, x, y).shape()
+        shellview::cell_hit(&self.sv, &sl, x, y).shape()
     }
 
     fn motion_off_strip(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
@@ -942,7 +942,7 @@ impl Explorer {
         }
         let frame = self.layout(ctx).view;
         let sl = self.view_layout(frame, ctx);
-        self.sv.hover(&sl, x, y)
+        self.sv.hover(&sl, x, y, &ctx.text, ctx.theme.fonts.size_px)
     }
 
     /// The scrollbar parts at window point (`x`, `y`): the folder tree's
@@ -965,7 +965,7 @@ impl Explorer {
         let view = lay.view.contains(x, y).then(|| {
             let sl = self.view_layout(lay.view, ctx);
             (on(sl.vscroll) || on(sl.hscroll))
-                .then(|| shellview::hit(&self.sv, &sl, x, y).bar())
+                .then(|| shellview::cell_hit(&self.sv, &sl, x, y).bar())
                 .flatten()
         });
         (tree, view.flatten())
@@ -982,7 +982,7 @@ impl Explorer {
             return None;
         }
         let sl = self.view_layout(lay.view, ctx);
-        match shellview::hit(&self.sv, &sl, x, y) {
+        match shellview::cell_hit(&self.sv, &sl, x, y) {
             shellview::Hit::Header(i) => Some(i),
             _ => None,
         }
@@ -1050,7 +1050,13 @@ impl Explorer {
             let frame = self.layout(ctx).view;
             let sl = self.view_layout(frame, ctx);
             let before = self.sv.selection.set.clone();
-            let changed = m.motion(&mut self.sv, &sl, (x, y));
+            let changed = m.motion(
+                &mut self.sv,
+                &sl,
+                (x, y),
+                &ctx.text,
+                ctx.theme.fonts.size_px,
+            );
             self.marquee_from = Some(m);
             if self.sv.selection.set != before {
                 self.refresh_chrome(ctx);
