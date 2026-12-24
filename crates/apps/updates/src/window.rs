@@ -5,7 +5,7 @@
 //! The [`ListView`] is hosted beside the form; focus runs from the list
 //! through the form's tab stops and back.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use reprisefs::sysinfo::Family;
 use reprisekit::access::{ROOT, Tree};
@@ -167,8 +167,11 @@ pub struct Window {
     pub form: Form,
     list: ListView<UpdateRows>,
     rows: Vec<Update>,
-    /// The keys of the updates left out, each with its origin.
-    unchecked: BTreeMap<String, Origin>,
+    /// The keys of the updates left out one by one.
+    unchecked: BTreeSet<String>,
+    /// The updates that install [together](Window::together) are left out, a new version of one or
+    /// a package found later too.
+    together_out: bool,
     family: Family,
     list_focus: bool,
     act: Outcome,
@@ -229,7 +232,8 @@ impl Window {
                 ..ListView::default()
             },
             rows: Vec::new(),
-            unchecked: BTreeMap::new(),
+            unchecked: BTreeSet::new(),
+            together_out: false,
             family,
             brought: BTreeSet::new(),
             list_focus: true,
@@ -381,9 +385,11 @@ impl Window {
     }
 
     pub fn wanted(&self, u: &Update) -> bool {
-        self.rights.covers(u)
-            && !self.unchecked.contains_key(&u.key())
-            && !(self.together(u.origin) && self.unchecked.values().any(|o| *o == u.origin))
+        let out = match self.together(u.origin) {
+            true => self.together_out,
+            false => self.unchecked.contains(&u.key()),
+        };
+        self.rights.covers(u) && !out
     }
 
     /// Whether the updates of `origin` install all or none: Arch supports no partial upgrade, and
@@ -398,8 +404,9 @@ impl Window {
 
     /// Check the updates with these keys.
     pub fn pick(&mut self, keys: &[String]) {
-        for k in keys {
-            self.unchecked.remove(k);
+        self.unchecked.retain(|k| !keys.contains(k));
+        if (self.rows.iter()).any(|u| self.together(u.origin) && keys.contains(&u.key())) {
+            self.together_out = false;
         }
         self.recheck();
     }
@@ -418,7 +425,7 @@ impl Window {
         let keep = self.selected().map(Update::key);
         self.rows = updates.to_vec();
         let keys: BTreeSet<String> = self.rows.iter().map(Update::key).collect();
-        self.unchecked.retain(|k, _| keys.contains(k));
+        self.unchecked.retain(|k| keys.contains(k));
         self.list.rows = UpdateRows {
             rows: (self.rows.iter())
                 .map(|u| Row {
@@ -550,19 +557,15 @@ impl Window {
             .and_then(|c| c.get(i))
             .copied()
             .unwrap_or(true);
-        let Some(origin) = self.rows.get(i).map(|u| u.origin) else {
+        let Some(u) = self.rows.get(i) else {
             return;
         };
-        let together = self.together(origin);
-        for (at, u) in self.rows.iter().enumerate() {
-            if at != i && !(together && u.origin == origin) {
-                continue;
-            }
-            if on {
-                self.unchecked.remove(&u.key());
-            } else {
-                self.unchecked.insert(u.key(), u.origin);
-            }
+        if self.together(u.origin) {
+            self.together_out = !on;
+        } else if on {
+            self.unchecked.remove(&u.key());
+        } else {
+            self.unchecked.insert(u.key());
         }
         self.recheck();
     }
@@ -1110,6 +1113,15 @@ mod tests {
         model::sort(&mut more);
         env.sync(&mut w, &Phase::Ready, &more);
         assert_eq!(names(&w), others, "a package found later stays out too");
+        let mut renewed: Vec<Update> = (more.iter())
+            .filter(|u| u.origin != Origin::Package)
+            .cloned()
+            .collect();
+        renewed.push(update("linux"));
+        model::sort(&mut renewed);
+        env.sync(&mut w, &Phase::Ready, &renewed);
+        assert_eq!(names(&w), others, "so do they once the first ones are gone");
+        env.sync(&mut w, &Phase::Ready, &more);
         w.list_key(&form::Key::Down, &cm);
         w.list_key(&form::Key::Space, &cm);
         assert_eq!(names(&w).len(), more.len(), "any of them checks them all");
