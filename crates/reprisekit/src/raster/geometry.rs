@@ -107,6 +107,33 @@ impl Rect {
     }
 }
 
+/// A picture whose `area` shows moved by (`dx`, `dy`), logical px. The px that came from outside
+/// `area` are to be drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scrolled {
+    pub area: Rect,
+    pub dx: i32,
+    pub dy: i32,
+}
+
+impl Scrolled {
+    /// Where the px of `r` went; empty when none stayed in `area`.
+    pub fn carry(&self, r: Rect) -> Rect {
+        let r = r.intersect(&self.area);
+        let to = Rect::new(r.x + self.dx, r.y + self.dy, r.width, r.height);
+        to.intersect(&self.area)
+    }
+
+    /// This move with `next` after it; `None` when that one moves another area.
+    pub fn then(&self, next: Scrolled) -> Option<Scrolled> {
+        (self.area == next.area).then_some(Scrolled {
+            dx: self.dx + next.dx,
+            dy: self.dy + next.dy,
+            ..next
+        })
+    }
+}
+
 /// A nine-grid's fixed border: corners keep their size, edges stretch along one axis, the centre
 /// along both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

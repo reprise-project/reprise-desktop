@@ -21,7 +21,7 @@ use crate::windows::{
 };
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Rect, Scrolled};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use smithay_client_toolkit::data_device_manager::ReadPipe;
@@ -133,6 +133,23 @@ fn a_reply_names_what_changed_beside_the_answers_joined_to_it() {
         "a reader reads it again"
     );
     assert!(both.and(Reply::redraw()).redraw);
+
+    let (row, foot) = (Rect::new(0, 40, 80, 9), Rect::new(0, 50, 80, 10));
+    let by = Scrolled {
+        area: Rect::new(0, 0, 80, 60),
+        dx: 0,
+        dy: -10,
+    };
+    let turn = || Reply::scrolled(by, vec![foot]);
+    let both = turn().and(Reply::changed(vec![row]));
+    assert_eq!((both.scrolled, &both.changed), (Some(by), &vec![foot, row]));
+    assert!(both.names() && both.draws());
+    for before in [turn(), Reply::changed(vec![row])] {
+        assert!(
+            before.and(turn()).redraw,
+            "named in px from before the move"
+        );
+    }
 
     let same = || Reply {
         unchanged: true,

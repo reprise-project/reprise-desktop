@@ -391,6 +391,31 @@ fn with_clip_limits_drawing_and_lifts_after() {
 }
 
 #[test]
+fn a_scroll_moves_its_area_and_leaves_what_came_from_outside() {
+    let area = Rect::new(1, 1, 5, 6);
+    for (dx, dy) in [(0, 2), (0, -2), (3, 0), (-3, 0), (1, -1), (0, 9)] {
+        for area in [area, Rect::new(1, 1, 5, 60)] {
+            let by = Scrolled { area, dx, dy };
+            let mut c = Canvas::with_scale(8, 9, 2);
+            (c.pixels.iter_mut().enumerate()).for_each(|(i, px)| *px = i as u32);
+            let was = c.clone();
+            c.with_clip(Rect::new(0, 0, 1, 1), |c| c.scroll(by));
+            let seen = area.intersect(&c.bounds()).scaled(2);
+            for (y, x) in (0..18).flat_map(|y| (0..16).map(move |x| (y, x))) {
+                let from = (x - dx * 2, y - dy * 2);
+                let (fx, fy) = match seen.contains(x, y) && seen.contains(from.0, from.1) {
+                    true => from,
+                    false => (x, y),
+                };
+                let at = |x: i32, y: i32| (y * 16 + x) as usize;
+                let want = was.pixels[at(fx, fy)];
+                assert_eq!(c.pixels[at(x, y)], want, "{by:?}: device px {x},{y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn copy_from_replaces_only_the_pixels_inside_the_clip() {
     let mut src = Canvas::with_scale(6, 4, 2);
     src.fill_rect(src.bounds(), Color::rgb(255, 0, 0));

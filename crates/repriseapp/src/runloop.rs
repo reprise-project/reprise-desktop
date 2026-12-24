@@ -4,6 +4,7 @@ use crate::caption::reprise_caption_v1;
 use crate::deliver::blink_target;
 use crate::fielddrop::FILE_NAME;
 use crate::look::{Look, publish_look, publish_theme, sized, text_for};
+use crate::motion::Only;
 use crate::reopen::reprise_reopen_v1;
 use crate::reply::BY_REPRISE;
 use crate::sizing::opening_size;
@@ -102,7 +103,7 @@ impl Host {
             if let Some(caret) = caret
                 && self.slot_mut(win).is_some_and(alone)
             {
-                self.draw_frame(win, &qh, Some(&[caret]));
+                self.draw_frame(win, &qh, Some(Only::Rects(&[caret])));
             }
         }
         TimeoutAction::ToDuration(Duration::from_millis(BLINK_MS))

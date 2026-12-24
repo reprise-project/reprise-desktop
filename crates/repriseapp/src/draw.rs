@@ -190,24 +190,25 @@ impl Host {
     pub(crate) fn draw_due(&mut self, id: WinId, qh: &QueueHandle<Host>, due: Due) {
         match due {
             Due::Whole => self.draw_frame(id, qh, None),
-            Due::Rects(rects) => self.draw_frame(id, qh, Some(&rects)),
+            Due::Rects(rects) => self.draw_frame(id, qh, Some(Only::Rects(&rects))),
+            Due::Scrolled(by, rects) => self.draw_frame(id, qh, Some(Only::Scrolled(by, &rects))),
         }
     }
 
-    /// Draws window `id`; with `changed` nothing outside those rects differs from the last frame.
-    pub(crate) fn draw_frame(
-        &mut self,
-        id: WinId,
-        qh: &QueueHandle<Host>,
-        changed: Option<&[Rect]>,
-    ) {
+    /// Draws window `id`; with `only` nothing else of it differs from the last frame.
+    pub(crate) fn draw_frame(&mut self, id: WinId, qh: &QueueHandle<Host>, only: Option<Only>) {
         let Some(i) = self.slots.iter().position(|s| s.id == id) else {
             return;
         };
         if self.slots[i].frame_pending {
-            match changed {
-                Some(rects) => self.slots[i].changed.add(rects.iter().copied()),
-                None => self.slots[i].dirty = true,
+            let s = &mut self.slots[i];
+            match only {
+                Some(Only::Rects(rects)) => s.changed.add(rects.iter().copied()),
+                Some(Only::Scrolled(by, rects)) => {
+                    s.changed.scroll(by);
+                    s.changed.add(rects.iter().copied());
+                }
+                Some(Only::Motion) | None => s.dirty = true,
             }
             return;
         }
@@ -241,15 +242,16 @@ impl Host {
         let mut canvas = std::mem::replace(&mut self.slots[i].canvas, Canvas::new(0, 0));
         let mut fresh =
             (canvas.width, canvas.height, canvas.target()) == (w as u32, h as u32, target);
+        let last = self.slots[i].last_drawn();
         let only = match motion_only {
             true => Some(Only::Motion),
-            false => changed.map(Only::Rects),
+            false => only,
         };
-        let start = (self.slots[i].motion).start(fresh, keeps, only, (w, h));
+        let start = (self.slots[i].motion).start(fresh, keeps, only, &last, (w, h));
         match start {
             FrameStart::New => canvas = Canvas::with_target(w as u32, h as u32, target),
             FrameStart::Clear => canvas.pixels.fill(0),
-            FrameStart::Keep | FrameStart::Redraw(_) => {}
+            FrameStart::Keep | FrameStart::Redraw(_) | FrameStart::Scroll(..) => {}
         }
         self.ctx.size = (w, h);
         self.ctx.maximized = self.slots[i].maximized;
@@ -274,7 +276,6 @@ impl Host {
         let kept_motion = motion_only && fresh && keeps;
         // One time for each pass over the window, so its moving parts stay in step.
         let at = self.motion.now();
-        let last = self.slots[i].last_drawn();
         let part_only = start.areas().is_some();
         let (mut drawn, mut moving, start) = motion::paint(&mut canvas, start, &last, |c| {
             self.draw_app(i, c, scale, fraction, kept_motion, at)
@@ -333,7 +334,7 @@ impl Host {
         self.arm_motion();
         let told = canvas.take_damage();
         let damage = match areas {
-            Some(areas) => (!glass_moved).then(|| areas.to_vec()),
+            Some(_) => start.damage().filter(|_| !glass_moved),
             None => frame_damage(told, moved),
         };
         let all = areas.is_none() || !motion_only;
@@ -365,7 +366,7 @@ impl Host {
         copy_rects(target, &canvas.pixels, bw as usize, copy.as_deref());
         if part_only && frame_checks() {
             let off = whole.map(|whole| differs_in(target, &whole));
-            count_frame(id, areas, off, missed);
+            count_frame(id, &start, areas, off, missed);
         }
         let rects = damage.unwrap_or_else(|| vec![(0, 0, bw, bh)]);
         let s = &mut self.slots[i];
@@ -769,7 +770,13 @@ struct FrameCount {
 
 /// `areas` is what the frame drew, `None` for all; `off` is where its buffer differs from a whole
 /// frame, if compared; `missed`: a whole frame follows. Logs the count every 50 frames.
-fn count_frame(id: WinId, areas: Option<&[Rect]>, off: Option<Rect>, missed: bool) {
+fn count_frame(
+    id: WinId,
+    start: &FrameStart,
+    areas: Option<&[Rect]>,
+    off: Option<Rect>,
+    missed: bool,
+) {
     static COUNT: Mutex<FrameCount> = Mutex::new(FrameCount {
         all: 0,
         wrong: 0,
@@ -784,7 +791,7 @@ fn count_frame(id: WinId, areas: Option<&[Rect]>, off: Option<Rect>, missed: boo
         *count
     };
     if let Some(off) = off {
-        log::error!("frame check: window {id:?} drew {areas:?} and is wrong in {off:?}");
+        log::error!("frame check: window {id:?} drew {start:?} and is wrong in {off:?}");
     }
     if all % 50 == 0 {
         log::info!(

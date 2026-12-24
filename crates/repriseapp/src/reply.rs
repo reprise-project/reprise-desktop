@@ -5,7 +5,7 @@ use reprisebus::instance::Handoff;
 use reprisefs::apps::AppId;
 use reprisefs::deadline::ACTION_DEADLINE;
 use reprisekit::pointer::Shape;
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Rect, Scrolled};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -235,6 +235,9 @@ pub struct Reply {
     /// that scrolls in the draw: name them too. `redraw` from this reply or another one before that
     /// frame draws the whole window.
     pub changed: Vec<Rect>,
+    /// This part of the window shows moved; `changed`, in px after the move, names all that a whole
+    /// draw would show otherwise. Two areas in one frame draw the window whole.
+    pub scrolled: Option<Scrolled>,
     /// The window still shows as in its last frame, or as the replies since then named. Without
     /// it an answer that asks for nothing leaves the next frame whole, but one to pointer motion
     /// or a tick.
@@ -328,6 +331,12 @@ impl Reply {
             ..Default::default()
         }
     }
+    pub fn scrolled(by: Scrolled, rects: Vec<Rect>) -> Reply {
+        Reply {
+            scrolled: Some(by),
+            ..Reply::changed(rects)
+        }
+    }
     /// Whether this says all that the event changed in the window ([`Reply::changed`],
     /// [`Reply::unchanged`]).
     pub(crate) fn names(&self) -> bool {
@@ -335,7 +344,7 @@ impl Reply {
     }
     /// All of the window or parts.
     pub fn draws(&self) -> bool {
-        self.redraw || !self.changed.is_empty()
+        self.redraw || !self.changed.is_empty() || self.scrolled.is_some()
     }
     pub fn redraw_all() -> Reply {
         Reply {
@@ -403,6 +412,7 @@ impl Reply {
         let Reply {
             redraw,
             changed: then_changed,
+            scrolled: then_scrolled,
             unchanged,
             redraw_all,
             quit,
@@ -438,6 +448,8 @@ impl Reply {
             pointer,
         } = then;
         let mut changed = self.changed;
+        // What was named before a move is in px from before it.
+        let mixed = then_scrolled.is_some() && (self.scrolled.is_some() || !changed.is_empty());
         changed.extend(then_changed);
         let mut spawn_each = self.spawn_each;
         spawn_each.extend(then_each);
@@ -457,8 +469,9 @@ impl Reply {
             (Vec::new(), None, None)
         };
         Reply {
-            redraw: self.redraw || redraw,
+            redraw: self.redraw || redraw || mixed,
             changed,
+            scrolled: self.scrolled.or(then_scrolled),
             unchanged: self.unchanged && unchanged,
             redraw_all: self.redraw_all || redraw_all,
             quit: self.quit || quit,
