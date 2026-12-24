@@ -659,7 +659,8 @@ mod tests {
     }
 
     fn key(h: &mut Harness, code: u32, down: bool) {
-        input(h, |s| {
+        h.from(InputSource::Physical, |s| {
+            crate::idle::key_activity(s, (code + 8).into(), down);
             s.handle_key((code + 8).into(), down, InputTime::now())
         });
     }

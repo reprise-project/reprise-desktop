@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::input::{InputBackend, InputEvent},
+    backend::input::{InputBackend, InputEvent, Keycode},
     output::Output,
     reexports::{
         calloop::{
@@ -170,6 +170,10 @@ pub struct IdleState {
     dim: Vec<RectId>,
     dim_since: Instant,
     powered_off: Vec<Output>,
+    /// The key whose press turned the screens off, until its next event.
+    off_key: Option<Keycode>,
+    /// Set while the last key event is a press that lifted the dark.
+    lit_by: Option<Keycode>,
     /// The Console side's own clock in lock mode, which only the computer's input restarts.
     console: ConsoleIdle,
 }
@@ -221,6 +225,8 @@ impl IdleState {
             dim: Vec::new(),
             dim_since: Instant::now(),
             powered_off: Vec::new(),
+            off_key: None,
+            lit_by: None,
             console: ConsoleIdle::default(),
         }
     }
@@ -397,6 +403,32 @@ pub fn notify_activity(state: &mut State) {
     notify_clients(state);
     crate::notifyview::input(state);
     restart(state);
+}
+
+/// [`notify_activity`] for the key `code`, before it is handled. The release of the key that turned
+/// the screens off is no activity; every press is.
+pub fn key_activity(state: &mut State, code: Keycode, pressed: bool) {
+    let turned_off = state.idle.off_key.take_if(|k| *k == code).is_some();
+    if turned_off && !pressed {
+        return;
+    }
+    let off = match crate::console::physical(state) {
+        true => state.idle.console.off,
+        false => dark(state),
+    };
+    state.idle.lit_by = (pressed && off).then_some(code);
+    notify_activity(state);
+}
+
+/// Nothing when the press of `code` just lifted the dark: under the lock, where `wake` swallows no
+/// press, the key would darken the screens it lit.
+pub fn key_screen_off(state: &mut State, origin: crate::lockview::Origin, code: Keycode) {
+    if state.idle.lit_by == Some(code) {
+        return;
+    }
+    log::info!("power: screens off by key");
+    state.idle.off_key = Some(code);
+    screen_off_by(state, origin);
 }
 
 /// The desktop's lock came down with no input (a fingerprint, logind, a locker's own check): the
@@ -1638,6 +1670,8 @@ mod tests {
     mod unlock {
         use std::time::Duration;
 
+        use smithay::backend::input::InputTime;
+
         use crate::compositor::State;
         use crate::config::Config;
         use crate::harness::Harness;
@@ -1760,6 +1794,88 @@ mod tests {
                 "the output is on"
             );
             assert!(!h.state.idle.steps.is_idle(), "no idle step stays fired");
+        }
+
+        const POWER: u32 = 116 + 8;
+        const SLEEP: u32 = 142 + 8;
+
+        fn key(h: &mut Harness, code: u32, pressed: bool) {
+            h.from(InputSource::Physical, |s| {
+                crate::idle::key_activity(s, code.into(), pressed);
+                s.handle_key(code.into(), pressed, InputTime::now());
+            });
+        }
+
+        fn key_toggles(h: &mut Harness, code: u32, out: &smithay::output::Output) {
+            let on = |h: &Harness| crate::backend::output_power(&h.state, out).unwrap();
+            assert!(on(h));
+            for lit in [false, true, false] {
+                for pressed in [true, false] {
+                    key(h, code, pressed);
+                    assert_eq!(on(h), lit, "pressed: {pressed}");
+                }
+            }
+            h.from(InputSource::Physical, crate::idle::notify_activity);
+            assert!(on(h), "the pointer lights it");
+            key(h, code, true);
+            h.from(InputSource::Physical, |s| {
+                crate::idle::key_activity(s, 38u32.into(), true);
+            });
+            assert!(on(h), "another key lights it with the button held");
+            key(h, code, false);
+            assert!(on(h));
+        }
+
+        fn screen_off_keys() -> Config {
+            let mut config = Config::default();
+            config.power.power_button = crate::config::PowerAction::ScreenOff;
+            config.power.sleep_button = crate::config::PowerAction::ScreenOff;
+            config
+        }
+
+        #[test]
+        fn the_power_or_sleep_key_turns_the_screens_off_until_its_next_press() {
+            for (code, locked, saver) in [
+                (POWER, false, false),
+                (POWER, false, true),
+                (POWER, true, false),
+                (POWER, true, true),
+                (SLEEP, true, true),
+            ] {
+                let mut h = Harness::with_config(screen_off_keys());
+                let out = h.output("eDP-1", 800, 600);
+                h.state.test_power.push((out.clone(), true));
+                if locked {
+                    crate::lockview::lock(&mut h.state);
+                }
+                if saver {
+                    crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank);
+                    key(&mut h, code, true);
+                    key(&mut h, code, false);
+                    assert!(!crate::saverview::running(&h.state));
+                }
+                key_toggles(&mut h, code, &out);
+            }
+        }
+
+        #[test]
+        fn in_lock_mode_the_power_key_turns_the_computers_screen_off_until_its_next_press() {
+            let (mut h, _portal, _lock) =
+                crate::console::tests::in_lock_mode_with(screen_off_keys());
+            let out = h.state.scene.outputs()[0].clone();
+            assert_eq!(out.name(), "eDP-1");
+            h.state.test_power.push((out.clone(), true));
+            key_toggles(&mut h, POWER, &out);
+        }
+
+        #[test]
+        fn a_remote_power_keys_release_leaves_the_screens_off() {
+            let mut h = Harness::with_config(screen_off_keys());
+            h.output("eDP-1", 800, 600);
+            let keys = h.state.keys_create(None);
+            h.state.keys_key(keys, 116, true);
+            h.state.keys_key(keys, 116, false);
+            assert!(h.state.idle.steps.screen_off);
         }
 
         #[test]

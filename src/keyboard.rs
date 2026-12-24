@@ -559,11 +559,11 @@ impl State {
         match routed.route {
             KeyRoute::PowerKey => {
                 let a = self.config.power.power_button;
-                crate::power::run_action(self, a, origin);
+                crate::power::run_key_action(self, a, origin, code);
             }
             KeyRoute::SleepKey => {
                 let a = self.config.power.sleep_button;
-                crate::power::run_action(self, a, origin);
+                crate::power::run_key_action(self, a, origin, code);
             }
             KeyRoute::Media(a) => self.media_key_down(&a, keycode),
             KeyRoute::VtSwitch(n) => {

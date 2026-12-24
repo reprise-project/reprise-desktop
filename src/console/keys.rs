@@ -175,11 +175,11 @@ pub fn key(state: &mut State, code: Keycode, pressed: bool) {
         match route {
             KeyRoute::PowerKey => {
                 let a = st.config.power.power_button;
-                crate::power::run_action(st, a, Origin::Console);
+                crate::power::run_key_action(st, a, Origin::Console, code);
             }
             KeyRoute::SleepKey => {
                 let a = st.config.power.sleep_button;
-                crate::power::run_action(st, a, Origin::Console);
+                crate::power::run_key_action(st, a, Origin::Console, code);
             }
             // The player is the remote user's; the computer's keys keep volume and brightness.
             KeyRoute::Media(Action::PlayPause | Action::Next | Action::Prev | Action::Stop) => {}
