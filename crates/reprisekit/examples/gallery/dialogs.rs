@@ -1211,7 +1211,8 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
         if mode == reprisekit::glass::Mode::Dark {
             let at = (60, filedlg_command_y(&theme));
             let hit = d.hit(&text, theme.fonts.size_px, r, at.0, at.1);
-            d.press_with(&text, theme.fonts.size_px, r, hit, at);
+            let click = theme.metrics.click(at.0, at.1, 0);
+            d.press_with(&text, theme.fonts.size_px, r, hit, click, false);
             d.draw(&mut dc, &text, &theme.paint(), r, theme.fonts.size_px);
         }
         c.blit_over(10 + i as i32 * (w + 10), 10, &dc);

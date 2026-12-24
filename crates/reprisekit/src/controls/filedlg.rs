@@ -30,7 +30,7 @@ use crate::pointer::Nav;
 use crate::raster::{Canvas, Rect};
 use crate::selection::Mods;
 use crate::text::{access_key, split_mnemonic};
-use crate::textedit::TextEdit;
+use crate::textedit::{FieldPress, TextEdit};
 use crate::theme::TextUnits;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -579,6 +579,10 @@ pub struct FileDlg {
     marquee: Option<shellview::MarqueeDrag>,
     /// A Details divider held: its column, the press's x and the column's width at the press.
     resizing: Option<(usize, i32, i32)>,
+    /// The left button in File name.
+    name_press: FieldPress,
+    /// The left button in the rename box.
+    rename_press: FieldPress,
     /// An entry to select once a listing has it, and whether to rename it ([`FileDlg::expect`]).
     expected: Option<(String, bool)>,
     /// The look's control sizes of the last `draw`, which `hit`, `access`,
@@ -780,6 +784,8 @@ impl FileDlg {
             context: None,
             marquee: None,
             resizing: None,
+            name_press: FieldPress::default(),
+            rename_press: FieldPress::default(),
             expected: None,
             drawn: Drawn::default(),
             text: TextUnits::ONE,

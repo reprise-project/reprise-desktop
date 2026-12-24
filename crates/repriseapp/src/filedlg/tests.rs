@@ -4107,3 +4107,35 @@ fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
         }
     }
 }
+
+#[test]
+fn a_click_behind_the_suggested_name_lets_a_key_add_to_it() {
+    use reprisekit::controls::filedlg::Hit;
+    let mut h = Host::default();
+    let mut dlg = open_dlg(&mut h);
+    dlg.set_file_name("report.pdf");
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+    let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+    let theme = Theme::default();
+    let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+    dlg.draw(&mut c, &text, &theme.paint(), r, theme.fonts.size_px);
+    let (x, y) = (0..CLIENT.1)
+        .rev()
+        .flat_map(|y| (0..CLIENT.0).rev().map(move |x| (x, y)))
+        .find(|&(x, y)| dlg.hit(&text, 11, r, x, y) == Some(Hit::FileName))
+        .expect("File name");
+    let left = Event::Pointer(PointerInput::Press {
+        x,
+        y,
+        button: crate::BTN_LEFT,
+        time: 0,
+        mods: crate::Mods::default(),
+    });
+    send(&mut h, &mut dlg, &left);
+    send(
+        &mut h,
+        &mut dlg,
+        &press('x' as u32, false, false, Some("x")),
+    );
+    assert_eq!(dlg.file_name(), "report.pdfx");
+}

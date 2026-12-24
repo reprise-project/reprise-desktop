@@ -1,5 +1,6 @@
 //! A single-line edit field's state and keys (text, caret, selection anchor), plus what edits share with an input method: [`Caret`], [`Preedit`], [`TextSpot`].
 
+use crate::pointer::{Click, DoubleClick};
 use zeroize::Zeroize;
 pub(crate) mod mask;
 
@@ -1386,6 +1387,41 @@ pub fn key_for(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Option<
     Some(EditKey::Insert(s.to_string()))
 }
 
+/// The left button in a text field: a press places the caret, with Shift extends the selection to
+/// it, a double click takes the word, and a drag from a single press sweeps a selection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FieldPress {
+    clicks: DoubleClick<()>,
+    sweeping: bool,
+}
+
+impl FieldPress {
+    /// A left press on byte `at` of `edit`.
+    pub fn press(&mut self, edit: &mut TextEdit, at: usize, click: Click, shift: bool) {
+        let double = self.clicks.press((), click);
+        if double {
+            edit.select_word_at(at);
+        } else {
+            edit.place(at, shift);
+        }
+        self.sweeping = !double;
+    }
+
+    /// The pointer moved to byte `at` of `edit`; `true` when a sweep moved the selection.
+    pub fn motion(&self, edit: &mut TextEdit, at: usize) -> bool {
+        self.sweeping && edit.place(at, true)
+    }
+
+    pub fn release(&mut self) {
+        self.sweeping = false;
+    }
+
+    /// The button is down on a sweep.
+    pub fn holding(&self) -> bool {
+        self.sweeping
+    }
+}
+
 /// Byte index of the leftmost visible character so the caret stays inside a field `inner_w` px wide: [`first_visible_at`] the caret.
 pub fn edit_first_visible(
     text: &crate::text::TextRenderer,
@@ -1627,6 +1663,38 @@ mod tests {
         assert_eq!(e.selection(), 6..10);
         assert!(e.press_for_menu(2));
         assert_eq!((e.caret(), e.has_selection()), (2, false));
+    }
+
+    #[test]
+    fn a_field_press_places_extends_sweeps_and_takes_a_word() {
+        let click = |time| Click {
+            x: 10,
+            y: 10,
+            time,
+            double_ms: 500,
+        };
+        let mut e = TextEdit::new("alpha beta", true);
+        let mut p = FieldPress::default();
+        assert!(!p.motion(&mut e, 3), "nothing is held");
+        assert!(e.all_selected());
+
+        p.press(&mut e, 2, click(0), false);
+        assert_eq!((e.selection(), p.holding()), (2..2, true));
+        assert!(p.motion(&mut e, 4));
+        assert!(!p.motion(&mut e, 4), "the same byte moves nothing");
+        assert_eq!(e.selection(), 2..4);
+        p.release();
+        assert!(!p.motion(&mut e, 9));
+
+        p.press(&mut e, 8, click(1000), true);
+        assert_eq!(e.selection(), 2..8, "Shift extends from the anchor");
+        p.release();
+
+        p.press(&mut e, 7, click(1100), false);
+        assert_eq!(e.selected_text(), "beta");
+        assert!(!p.holding(), "a word taken is not swept");
+        p.press(&mut e, 7, click(1200), false);
+        assert_eq!(e.selection(), 7..7, "a third press starts over");
     }
 
     #[test]

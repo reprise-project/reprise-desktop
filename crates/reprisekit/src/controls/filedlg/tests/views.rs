@@ -141,7 +141,7 @@ fn the_glass_views_menu_is_drawn_as_pinned() {
             hit,
             Some(Hit::Commands(crate::controls::commandbar::Hit::ViewsDrop))
         );
-        d.press_with(&text, theme.fonts.size_px, r, hit, at);
+        d.press_with(&text, theme.fonts.size_px, r, hit, press_at(at), false);
         assert_eq!(
             d.context.as_ref().and_then(|c| c.menu),
             Some(chrome::Menu::Views)

@@ -138,7 +138,9 @@ impl FileDlg {
         );
         let first = match self.name_drop {
             Some((_, first)) => first.min(self.filename.text().len()),
-            None if focused => edit_first_visible(text, &self.filename, inner.width, px, 0),
+            None if focused => {
+                edit_first_visible(text, &self.filename, inner.width, px, self.name_first())
+            }
             None => 0,
         };
         self.drawn.8.set(first);
