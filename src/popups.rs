@@ -595,4 +595,47 @@ mod tests {
             assert_eq!(open_now(&h), [left], "after {action}");
         }
     }
+
+    #[test]
+    fn the_overview_opens_alone_and_one_escape_closes_it() {
+        const KEY_ESC: u32 = 1;
+        let kept = [Popup::Switcher, Popup::Overview, Popup::Security];
+        for p in Popup::ALL.into_iter().filter(|p| !kept.contains(p)) {
+            let (mut h, _c, two, _tray) = two_windows_on_two("");
+            open_on(&mut h, p, &two);
+            assert!(
+                p.is_open(&h.state) || p.output(&h.state).is_some(),
+                "{p:?} opened"
+            );
+            h.state.open_overview();
+            h.dispatch();
+            assert_eq!(open_now(&h), [Popup::Overview], "over {p:?}");
+            tap(&mut h, KEY_ESC);
+            assert_eq!(open_now(&h), [], "Escape after {p:?}");
+        }
+    }
+
+    #[test]
+    fn a_letter_over_the_overview_reaches_it_with_a_menu_open_before() {
+        const KEY_A: u32 = 30;
+        let (mut h, _c, two, _tray) = two_windows_on_two("");
+        open_on(&mut h, Popup::Menu, &two);
+        h.state.open_overview();
+        h.dispatch();
+        tap(&mut h, KEY_A);
+        assert_eq!(
+            open_now(&h),
+            [Popup::Launcher],
+            "the overview hands the letter to the launcher"
+        );
+    }
+
+    #[test]
+    fn no_overview_opens_over_the_security_page() {
+        let (mut h, _c, two, _tray) = two_windows_on_two("");
+        open_on(&mut h, Popup::Security, &two);
+        h.state.open_overview();
+        h.dispatch();
+        assert_eq!(open_now(&h), [Popup::Security]);
+    }
 }

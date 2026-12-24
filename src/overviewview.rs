@@ -55,6 +55,7 @@ use crate::input::BTN_LEFT;
 use crate::keys;
 use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
+use crate::popups::Popup;
 use crate::raster::{Canvas, Rect, Target};
 use crate::snapview::Snapping;
 use crate::wallpaper::{Cut, Position};
@@ -486,9 +487,13 @@ impl State {
     }
 
     /// Open the overview, the most recently focused window selected. No-op
-    /// while locked, while a switcher is up or already open.
+    /// while locked, while a switcher or the security page is up or already open.
     pub fn open_overview(&mut self) {
-        if self.overview.view.is_some() || self.desktop_locked() || self.switcher.is_open() {
+        if self.overview.view.is_some()
+            || self.desktop_locked()
+            || self.switcher.is_open()
+            || self.security.is_open()
+        {
             return;
         }
         let outputs = self.overview_outputs();
@@ -608,12 +613,13 @@ impl State {
         assist: Option<(WindowId, Vec<(usize, Rect)>)>,
     ) {
         self.cancel_interaction();
-        self.close_menus_above(0);
-        self.close_launcher();
         // A window the preview panel shows stays awake until its cell shows it.
         crate::taskpreview::hold(self);
-        crate::taskpreview::hide(self);
-        crate::snappickerview::hide(self);
+        for p in Popup::ALL {
+            if !matches!(p, Popup::Overview | Popup::Security) {
+                p.close(self);
+            }
+        }
         let tree = self.scene.tree_create(self.layers.menu);
         self.scene.set_data(tree, Some(SceneOwner::Overview));
         crate::glass::leave_out(&mut self.scene, tree);
