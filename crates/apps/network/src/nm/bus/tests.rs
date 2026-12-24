@@ -1841,6 +1841,8 @@ struct FakeProfile {
     /// `stale` from the first write that goes through.
     then_stale: u32,
     edited: bool,
+    /// `GetSecrets` is answered with NoSecrets.
+    no_secrets: bool,
 }
 
 /// The name a [`FakeProfile`] changed under a write takes.
@@ -1861,6 +1863,7 @@ impl FakeProfile {
             stale: 0,
             then_stale: 0,
             edited: false,
+            no_secrets: false,
         }
     }
 
@@ -1887,6 +1890,7 @@ impl FakeProfile {
 #[zbus(prefix = "org.freedesktop.NetworkManager.Settings")]
 enum Refused {
     VersionIdMismatch(String),
+    NoSecrets(String),
 }
 
 fn home() -> HashMap<String, Props> {
@@ -1934,12 +1938,15 @@ impl FakeProfile {
     }
 
     /// Moves the `VersionId`, as NetworkManager does.
-    fn get_secrets(&mut self, setting: &str) -> HashMap<String, Props> {
+    fn get_secrets(&mut self, setting: &str) -> Result<HashMap<String, Props>, Refused> {
         self.version += 1;
+        if self.no_secrets {
+            return Err(Refused::NoSecrets("No agents were available.".into()));
+        }
         let mut s = (self.settings)();
         let mut kept = s.remove(setting).unwrap_or_default();
         kept.retain(|k, _| crate::nm::WEP_KEYS.contains(&k.as_str()));
-        HashMap::from([(setting.to_string(), kept)])
+        Ok(HashMap::from([(setting.to_string(), kept)]))
     }
 
     fn update(
@@ -3228,6 +3235,18 @@ fn a_preshared_key_the_keyring_did_not_keep_goes_back_to_its_own_peer() {
     let psk = |p: &Props| (text(p, "preshared-key"), uint(p, "preshared-key-flags"));
     assert_eq!(psk(&peers[0]), (String::new(), AGENT_OWNED), "the agent's");
     assert_eq!(psk(&peers[1]), ("typed psk".into(), 0));
+}
+
+#[test]
+fn a_vpn_password_is_not_saved_while_the_others_the_profile_keeps_are_unread() {
+    let served = FakeProfile {
+        no_secrets: true,
+        ..FakeProfile::new(Calls::default(), HOME, home_of_alice)
+    };
+    let (result, calls) = saves_to(served, &plugin_typed(), (true, true));
+    let why = Failure::Text(reprisekit::tr!("nm-vpn-secrets-unread"));
+    assert_eq!(result, Err(why));
+    assert!(calls.lock().unwrap().is_empty(), "no Update");
 }
 
 #[test]
