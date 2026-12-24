@@ -247,7 +247,7 @@ Permission prompts, share pickers, Access prompts and location prompts prevent a
 
 - Access keys require `Alt` (bare letters do nothing).
 - Input is ignored for 500 ms after gaining focus, and after the picture comes back from a display wake. A key held down before a prompt took the keyboard does not repeat into it.
-- `Enter` triggers Deny/Cancel regardless of focus, and `Space` cannot trigger Allow.
+- `Enter` triggers Deny/Cancel regardless of focus, and `Space` cannot trigger Allow. In a permission prompt, `Enter`, and `Space` on Deny, close the prompt as `Esc` does: no answer is kept, so a new request asks again and a background program goes on this once. A Deny that is kept takes a click, a touch, `Alt+D` or a screen reader's press.
 - Prompts stack above always-on-top windows, mini views and X11 override-redirect windows, and accept only Wayland windows from the installed portal.
 - App RemoteDesktop sessions cannot send input to consent prompts (Reprise's own RDP viewer can), unless you let the program answer them (below). A refused press or key shows a balloon beside the prompt that names the program and says to use this computer's own mouse or keyboard.
 - The remote control prompt offers "Let it also answer permission prompts", off each time. A program you let can press Allow for others, so an app it works with could share your screen, use your camera or run in the background without you having agreed. A program that types for you can already open a terminal and run commands as you, so what you give up is mainly the hold these prompts have on sandboxed apps. A program without an app ID is not offered the choice. The rest of this list holds for its input too, and so do the waits after a wake.
