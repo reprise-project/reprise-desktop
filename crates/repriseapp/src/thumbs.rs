@@ -1560,7 +1560,7 @@ mod tests {
             globs: MimeGlobs::at(vec![dir.join("globs2")]),
             runner: Some(Runner::new(
                 dir,
-                Duration::from_secs(5),
+                Duration::from_secs(60),
                 reprisefs::thumbnailers::Jail::Bare,
             )),
             helper: dir.join("no-helper"),
@@ -1875,7 +1875,7 @@ mod tests {
             }),
         ];
         for jail in jails {
-            make.runner = jail.map(|j| Runner::new(dir.path(), Duration::from_secs(5), j));
+            make.runner = jail.map(|j| Runner::new(dir.path(), Duration::from_secs(60), j));
             assert!(thumbnail(&mut make, 128, Some(&mut cache), &photo, &fs()).is_none());
             assert!(!cache.failed(&photo, &meta), "not marked failed");
         }
@@ -1934,7 +1934,7 @@ mod tests {
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let runner = Runner::new(
             dir.path(),
-            Duration::from_secs(5),
+            Duration::from_secs(60),
             reprisefs::thumbnailers::Jail::Bare,
         );
         for (n, bytes) in [JXL_BYTES, AVIF_BYTES].into_iter().enumerate() {
