@@ -1,4 +1,4 @@
-use crate::icon::premultiply;
+use crate::icon::{centred, fitted, premultiply};
 use crate::raster::Canvas;
 use std::borrow::Cow;
 use std::path::Path;
@@ -241,7 +241,7 @@ fn jpeg_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
     canvas_from_rgba(w, h, &rgba).ok_or_else(|| "jpeg data shorter than its header".into())
 }
 
-/// `c` at `px` square: cropped to its ink when bigger, stretched when smaller.
+/// `c` at `px` square, shape kept: cropped to its ink when bigger, grown when smaller.
 fn fit_raster(c: Canvas, px: u32) -> Canvas {
     let (w, h) = (c.width, c.height);
     if (w, h) == (px, px) {
@@ -249,7 +249,8 @@ fn fit_raster(c: Canvas, px: u32) -> Canvas {
     } else if w > px || h > px {
         shrink_to_ink(&c, px)
     } else {
-        c.resample_box(px, px)
+        let (tw, th) = fitted(w, h, px);
+        centred(c.resample_box(tw, th), px)
     }
 }
 
@@ -280,16 +281,8 @@ fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
             ink.pixels[(y * bw + x) as usize] = c.get((x0 + x) as i32, (y0 + y) as i32);
         }
     }
-    // Longer side to `px`, the other in proportion.
-    let (tw, th) = if bw >= bh {
-        (px, ((bh * px + bw / 2) / bw).max(1))
-    } else {
-        (((bw * px + bh / 2) / bh).max(1), px)
-    };
-    let scaled = ink.resample_box(tw, th);
-    let mut out = Canvas::new(px, px);
-    out.blit_over(((px - tw) / 2) as i32, ((px - th) / 2) as i32, &scaled);
-    out
+    let (tw, th) = fitted(bw, bh, px);
+    centred(ink.resample_box(tw, th), px)
 }
 
 /// Per size asked, premultiplied ARGB words, or why there are none. `Err` when the decoder drew
