@@ -1,13 +1,14 @@
 //! What a package file holds, read with the system's own tools in the C locale (`pacman -Qip`,
 //! `dpkg-deb --field`), and an Arch package installed through `pkexec pacman -U`.
 
-use reprisefs::pkexec;
+use reprisefs::{pkexec, subprocess};
 use reprisekit::{kit_tr, tr};
 use std::ffi::OsStr;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -356,7 +357,7 @@ fn parse_deb(out: &str) -> Facts {
             "Package" => f.name = v.into(),
             "Architecture" => f.arch = v.into(),
             "Version" => f.version = v.into(),
-            "Installed-Size" => f.size = v.parse::<u64>().ok().map(|k| k * 1024),
+            "Installed-Size" => f.size = v.parse::<u64>().ok().and_then(|k| k.checked_mul(1024)),
             "Maintainer" => f.packager = v.into(),
             _ => {}
         }
@@ -364,13 +365,42 @@ fn parse_deb(out: &str) -> Facts {
     f
 }
 
+fn tool(program: &str, args: &[&OsStr]) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.args(args).env("LC_ALL", "C").stdin(Stdio::null());
+    cmd
+}
+
 pub(crate) fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
-    let out = Command::new(program)
-        .args(args)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|_| tr!("pkgfile-no-tool", program = program))?;
+    let out = tool(program, args).output();
+    printed(&out.map_err(|_| tr!("pkgfile-no-tool", program = program))?)
+}
+
+/// For a tool that opens a package file, which nobody agreed to yet and which can unpack to far
+/// more than its size.
+const READ_WAIT: Duration = Duration::from_secs(30);
+const READ_MOST: u64 = 1 << 20;
+
+/// [`output`] that ends at `within` and once `stop` says so.
+fn opened(
+    program: &str,
+    args: &[&OsStr],
+    within: Duration,
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    let mut cmd = tool(program, args);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    match subprocess::run_until(&mut cmd, within, READ_MOST, stop) {
+        Ok(out) => printed(&out),
+        Err(subprocess::Error::Spawn(_)) => Err(tr!("pkgfile-no-tool", program = program)),
+        Err(e) => {
+            log::warn!("{program}: {e}");
+            Err(tr!("pkgfile-unreadable"))
+        }
+    }
+}
+
+fn printed(out: &Output) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -380,8 +410,9 @@ pub(crate) fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
     }
 }
 
-/// Only for `Pacman` and `Deb`.
-pub fn read(path: &Path, kind: Kind) -> Result<Facts, String> {
+/// Only for `Pacman` and `Deb`. `stop` ends it early.
+pub fn read(path: &Path, kind: Kind, stop: &dyn Fn() -> bool) -> Result<Facts, String> {
+    let output = |program, args: &[&OsStr]| opened(program, args, READ_WAIT, stop);
     let p = path.as_os_str();
     let os = OsStr::new;
     let facts = match kind {
@@ -431,9 +462,9 @@ pub(crate) fn sigs_checked(level: &str) -> bool {
 }
 
 /// By name: the file's and those it pulls in.
-pub fn pacman_targets(path: &Path) -> Result<Vec<String>, String> {
+pub fn pacman_targets(path: &Path, stop: &dyn Fn() -> bool) -> Result<Vec<String>, String> {
     let os = OsStr::new;
-    let out = output(
+    let out = opened(
         "pacman",
         &[
             os("-Up"),
@@ -442,6 +473,8 @@ pub fn pacman_targets(path: &Path) -> Result<Vec<String>, String> {
             os("--"),
             path.as_os_str(),
         ],
+        READ_WAIT,
+        stop,
     )?;
     Ok(out
         .lines()
@@ -968,6 +1001,45 @@ mod tests {
     }
 
     #[test]
+    fn a_package_that_does_not_open_in_time_is_unreadable_and_its_tool_ends() {
+        let name = format!("reprise-opened-{}", std::process::id());
+        let pid = std::env::temp_dir().join(name);
+        let script = format!("echo $$ >{}; exec sleep 60", pid.display());
+        let args = ["-c", &script].map(OsStr::new);
+        let unread = Err(tr!("pkgfile-unreadable"));
+        assert_eq!(
+            opened("sh", &args, Duration::from_secs(1), &|| false),
+            unread
+        );
+        let sleeps = std::fs::read_to_string(&pid).unwrap();
+        std::fs::remove_file(&pid).unwrap();
+        let there = || {
+            Path::new("/proc")
+                .join(sleeps.trim())
+                .join("exe")
+                .read_link()
+        };
+        let started = std::time::Instant::now();
+        while there().is_ok() {
+            assert!(started.elapsed() < Duration::from_secs(60), "it runs on");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let forever = Duration::from_secs(600);
+        assert_eq!(
+            opened("sh", &args, forever, &|| true),
+            unread,
+            "told to stop"
+        );
+        let latin = ["-c", "printf 'Name : a\\377\\n'"].map(OsStr::new);
+        let odd = opened("sh", &latin, forever, &|| false);
+        assert_eq!(
+            odd,
+            Ok("Name : a\u{fffd}\n".into()),
+            "an odd byte loses no text"
+        );
+    }
+
+    #[test]
     fn sizes_read_in_either_units() {
         assert_eq!(size_bytes("812.18 KiB"), Some(831_672));
         assert_eq!(size_bytes("34.2\u{a0}MB"), Some(34_200_000));
@@ -1006,6 +1078,8 @@ mod tests {
                 ..Facts::default()
             }
         );
+        let huge = parse_deb("Package: a\nInstalled-Size: 18446744073709551615\n");
+        assert_eq!((huge.name.as_str(), huge.size), ("a", None));
     }
 
     #[test]

@@ -398,6 +398,8 @@ snap-prompt-unanswered = The password prompt went unanswered. If it is still ope
 fwupd-unfinished = fwupd stopped answering before the firmware install finished.
 fwupd-curl-failed = curl could not be started: { $why }.
 fwupd-download-failed = Could not download { $url }: { $why }
+# { $why } is a whole reason with no full stop, as in fwupd-open-failed.
+fwupd-no-cache = Reprise found no place for the firmware download: { $why }.
 fwupd-open-failed = Could not open { $path }: { $why }.
 fwupd-step-decompress = Preparing the firmware for { $name }
 fwupd-step-write = Writing the firmware to { $name }

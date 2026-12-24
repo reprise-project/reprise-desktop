@@ -951,8 +951,13 @@ fn shown_name(name: Option<&std::ffi::OsStr>) -> String {
         .unwrap_or_default()
 }
 
-/// `path` is the sheet's private copy.
-fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Plan) {
+/// `path` is the sheet's private copy. `stop` ends the reading of a package early.
+fn read_file(
+    path: &Path,
+    signed: bool,
+    conn: Option<&Connection>,
+    stop: &dyn Fn() -> bool,
+) -> (Found, Plan) {
     let file_name = shown_name(path.file_name());
     let mut found = Found {
         name: file_name.clone(),
@@ -1009,7 +1014,7 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
             }
         }
         Some(kind @ (pkgfile::Kind::Pacman | pkgfile::Kind::Deb)) => {
-            match (pkgfile::read(path, kind), conn) {
+            match (pkgfile::read(path, kind, stop), conn) {
                 (Err(e), _) => {
                     found.note = e;
                     Plan::Nothing
@@ -1042,7 +1047,7 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                     ];
                     match conn {
                         _ if kind == pkgfile::Kind::Pacman => {
-                            pacman_plan(path, &facts.name, &conflicts, &mut found)
+                            pacman_plan(path, &facts.name, &conflicts, &mut found, stop)
                         }
                         Some(c) if zbus::block_on(packagekit_takes_debs(c)) => {
                             zbus::block_on(simulate_file(c, &arg, &name, &mut found))
@@ -1074,7 +1079,13 @@ async fn packagekit_takes_debs(c: &Connection) -> bool {
 
 /// Refused when it `conflicts` with installed packages: `pacman -U --noconfirm` declines to remove
 /// them. The note is the guard's when one of them is kept.
-fn pacman_plan(path: &Path, name: &str, conflicts: &[String], found: &mut Found) -> Plan {
+fn pacman_plan(
+    path: &Path,
+    name: &str,
+    conflicts: &[String],
+    found: &mut Found,
+    stop: &dyn Fn() -> bool,
+) -> Plan {
     if !conflicts.is_empty() {
         let names: Vec<&str> = conflicts.iter().map(String::as_str).collect();
         let blocks = guard::blocks(&names, &guard::essential(&names, guard::native_arch()));
@@ -1086,7 +1097,7 @@ fn pacman_plan(path: &Path, name: &str, conflicts: &[String], found: &mut Found)
         found.refused = true;
         return Plan::Nothing;
     }
-    match pkgfile::pacman_targets(path) {
+    match pkgfile::pacman_targets(path, stop) {
         Ok(targets) => {
             let others: Vec<String> = targets.into_iter().filter(|t| t != name).collect();
             found.note = also(&others, Verb::Install);
@@ -1535,7 +1546,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         Target::Install(file) => match pkgfile::private_copy(file, &copy_parent(file)) {
             Ok(c) => {
                 lock(&stop).copy = Some(c.dir().to_path_buf());
-                let (f, p) = read_file(&c.file, c.signed, conn.as_ref());
+                let (f, p) = read_file(&c.file, c.signed, conn.as_ref(), &|| lock(&stop).cancelled);
                 (f, p, Verb::Install, Some(c))
             }
             Err(e) => {
@@ -2380,6 +2391,9 @@ impl Drop for Installer {
     fn drop(&mut self) {
         // Without `go` the worker's wait ends, and it drops the copy as it returns.
         self.go = None;
+        if self.sheet.stage == Stage::Reading {
+            lock(&self.stop).cancelled = true;
+        }
         if let Some(h) = self.thread.take() {
             let _ = h.join();
         }
@@ -3476,6 +3490,22 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_sheet_that_reads_a_package_ends_the_reading() {
+        let mut app = Installer::new(Target::Install("/d/x.deb".into()));
+        let stop = app.stop.clone();
+        let (tx, ended) = channel();
+        app.thread = Some(std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(60);
+            while !lock(&stop).cancelled && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let _ = tx.send(lock(&stop).cancelled);
+        }));
+        drop(app);
+        assert_eq!(ended.try_recv(), Ok(true));
+    }
+
+    #[test]
     fn the_sheet_closes_while_a_wine_programs_uninstaller_runs() {
         let running = || Msg::Progress {
             fraction: None,
@@ -3855,7 +3885,7 @@ mod tests {
     fn an_arch_package_that_conflicts_with_an_installed_one_is_refused_up_front() {
         let path = Path::new("/home/u/Downloads/x-1-1-any.pkg.tar.zst");
         let mut found = Found::default();
-        let plan = pacman_plan(path, "x", &["less".into()], &mut found);
+        let plan = pacman_plan(path, "x", &["less".into()], &mut found, &|| false);
         assert_eq!(plan, Plan::Nothing);
         assert!(found.refused && !found.ready);
         assert_eq!(
@@ -3863,7 +3893,13 @@ mod tests {
             "It conflicts with 1 installed package: less. Uninstall it first."
         );
         let mut found = Found::default();
-        let plan = pacman_plan(path, "x", &["less".into(), "reprise".into()], &mut found);
+        let plan = pacman_plan(
+            path,
+            "x",
+            &["less".into(), "reprise".into()],
+            &mut found,
+            &|| false,
+        );
         assert_eq!(plan, Plan::Nothing);
         assert!(found.refused);
         assert_eq!(
