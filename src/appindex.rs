@@ -4,16 +4,15 @@
 //! install touches many files, and run on file jobs like the watch syncs.
 
 use crate::compositor::State;
-use crate::dirwatch::{DirWatch, JobWatch, Want};
+use crate::dirwatch::{DirWatch, JobWatch, Want, coming};
 use inotify::WatchMask;
 use smithay::reexports::calloop::ping::make_ping;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, generic::Generic,
 };
-use std::ffi::OsString;
 use std::os::fd::BorrowedFd;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 const SETTLE: Duration = Duration::from_millis(500);
@@ -94,36 +93,8 @@ fn wants(dirs: &[PathBuf]) -> Vec<Want> {
             });
         }
     }
-    for dir in dirs {
-        let Some((parent, child)) = next_missing(dir) else {
-            continue;
-        };
-        match want.iter_mut().find(|w| w.dir == parent) {
-            // An empty `only` already counts every entry.
-            Some(w) if !w.only.is_empty() && !w.only.contains(&child) => w.only.push(child),
-            Some(_) => {}
-            None => want.push(Want {
-                dir: parent,
-                mask: WatchMask::CREATE | WatchMask::MOVED_TO,
-                only: vec![child],
-            }),
-        }
-    }
+    want.extend(dirs.iter().filter_map(|d| coming(d)));
     want
-}
-
-fn next_missing(dir: &Path) -> Option<(PathBuf, OsString)> {
-    if dir.is_dir() {
-        return None;
-    }
-    let mut child = dir;
-    loop {
-        let parent = child.parent()?;
-        if parent.is_dir() {
-            return Some((parent.to_path_buf(), child.file_name()?.to_os_string()));
-        }
-        child = parent;
-    }
 }
 
 pub fn setup(state: &mut State) {

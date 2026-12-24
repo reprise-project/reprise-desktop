@@ -2,7 +2,7 @@
 //! folders again when one goes or `user-dirs.dirs` changes, so open lists follow.
 
 use crate::compositor::State;
-use crate::dirwatch::{DirWatch, Landed, Want};
+use crate::dirwatch::{DirWatch, Landed, Want, coming};
 use crate::menuview::MenuKind;
 use crate::taskbar::JumpRow;
 use inotify::WatchMask;
@@ -190,8 +190,11 @@ fn sync_xbel(state: &mut State, xbel: PathBuf) {
     };
     let hit = job.hit;
     state.spawn_fs_job(move || {
-        let want = wants(&xbel);
-        let added = job.adder.run(&want);
+        let (want, added) = job.adder.run_tree(|| {
+            let mut want = wants(&xbel);
+            want.extend(xbel.parent().and_then(coming));
+            want
+        });
         Box::new(move |state: &mut State| {
             if state.recent.xbel_watch.landed(&want, added) {
                 sync_xbel(state, xbel);

@@ -13,7 +13,7 @@ use smithay::reexports::calloop::{Interest, Mode, PostAction, generic::Generic};
 
 use crate::compositor::State;
 use crate::config::{Config, Notice, StartMenuStyle, keeps_settings};
-use crate::dirwatch::{DirWatch, Want};
+use crate::dirwatch::{DirWatch, Want, coming};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
@@ -155,9 +155,13 @@ pub fn output_change(old: &Config, new: &Config, name: &str) -> OutputChange {
 /// CLOSE_WRITE a write in place. Not CREATE, which fires on an empty new file.
 fn wants(path: &Path) -> Vec<Want> {
     let mask = WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO;
-    repriseconf::watch_targets(path)
-        .into_iter()
+    let targets = repriseconf::watch_targets(path);
+    let missing: Vec<Want> = (targets.iter())
+        .filter_map(|(dir, _)| coming(dir))
+        .collect();
+    (targets.into_iter())
         .map(|(dir, only)| Want { dir, mask, only })
+        .chain(missing)
         .collect()
 }
 
@@ -225,7 +229,7 @@ fn sync(state: &mut State) {
 /// holds the job, never the loop.
 fn sync_with<F>(state: &mut State, find: F, since: Option<Stamp>)
 where
-    F: FnOnce() -> Vec<Want> + Send + 'static,
+    F: Fn() -> Vec<Want> + Send + 'static,
 {
     let Some(job) = state.config_watch.start() else {
         return;
@@ -233,9 +237,8 @@ where
     let path = state.config_path.clone();
     let base = state.config_file.clone();
     state.spawn_fs_job(move || {
-        let want = find();
         // Before the read, so a write between the two is not missed.
-        let added = job.adder.run(&want);
+        let (want, added) = job.adder.run_tree(find);
         let cfg =
             (job.hit || since.is_some_and(|s| stamp(&path) != s)).then(|| self::read(&path, &base));
         Box::new(move |state: &mut State| {
@@ -860,6 +863,45 @@ mod tests {
             h.run_for(10);
         }
         assert_eq!(h.state.config.window_snapping.distance, 15, "reloaded");
+    }
+
+    #[test]
+    fn a_config_folder_deleted_or_replaced_is_followed_once_it_is_back() {
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let folder = crate::harness::scratch().join("configwatch-back/reprise");
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("config.toml");
+        h.state.config_path = path.clone();
+        setup(&mut h.state, stamp(&path));
+        let snap = |n: i32| format!("[window_snapping]\ndistance = {n}\n");
+        let idle = |s: &State| !s.config_watch.syncing();
+        h.until("the first sync", idle);
+
+        std::fs::remove_dir_all(&folder).unwrap();
+        h.until("the folder is waited for", |s| {
+            idle(s) && s.config_watch.watches(folder.parent().unwrap())
+        });
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&path, snap(15)).unwrap();
+        h.until("the new folder's config", |s| {
+            s.config.window_snapping.distance == 15
+        });
+
+        let other = folder.with_file_name("backup");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("config.toml"), snap(16)).unwrap();
+        h.until("the last sync", idle);
+        std::fs::rename(&folder, folder.with_file_name("old")).unwrap();
+        std::fs::rename(&other, &folder).unwrap();
+        h.until("the config of the folder put in its place", |s| {
+            s.config.window_snapping.distance == 16
+        });
+        std::fs::write(&path, snap(17)).unwrap();
+        h.until("a later write there", |s| {
+            s.config.window_snapping.distance == 17
+        });
     }
 
     #[test]

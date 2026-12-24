@@ -18,6 +18,31 @@ pub struct Want {
     pub only: Vec<OsString>,
 }
 
+/// Waits for the missing folder `dir`: wants its nearest existing ancestor, for the entry that
+/// leads to it. None while `dir` is there. Stats: call it off the loop.
+pub fn coming(dir: &Path) -> Option<Want> {
+    let (parent, child) = next_missing(dir)?;
+    Some(Want {
+        dir: parent,
+        mask: WatchMask::CREATE | WatchMask::MOVED_TO,
+        only: vec![child],
+    })
+}
+
+fn next_missing(dir: &Path) -> Option<(PathBuf, OsString)> {
+    if dir.is_dir() {
+        return None;
+    }
+    let mut child = dir;
+    loop {
+        let parent = child.parent()?;
+        if parent.is_dir() {
+            return Some((parent.to_path_buf(), child.file_name()?.to_os_string()));
+        }
+        child = parent;
+    }
+}
+
 struct Watched {
     dir: PathBuf,
     wd: WatchDescriptor,
@@ -185,6 +210,11 @@ impl JobWatch {
         self.syncing = true;
         let hit = std::mem::take(&mut self.hit);
         Some(JobSync { adder, hit })
+    }
+
+    #[cfg(test)]
+    pub fn watches(&self, dir: &Path) -> bool {
+        (self.watch.iter().flat_map(|w| &w.watched)).any(|x| x.dir == dir)
     }
 
     pub fn syncing(&self) -> bool {
