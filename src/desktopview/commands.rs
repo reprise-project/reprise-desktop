@@ -475,20 +475,19 @@ impl State {
     pub(crate) fn mount_image(&mut self, path: &Path) {
         let path = path.to_path_buf();
         self.spawn_job(move || {
-            let mounted = match reprisefs::udisks::Udisks::system() {
-                Some(udisks) => udisks.mount_image(&path).map_err(|e| (e.kind, e.message)),
-                None => Err((
-                    reprisefs::udisks::ErrorKind::Other,
-                    tr!("desk-udisks-not-running"),
-                )),
+            let mounted = match udisks::Udisks::system() {
+                Some(udisks) => udisks.mount_image(&path),
+                None => Err(udisks::Error::no_service()),
             };
             Box::new(move |state: &mut State| match mounted {
                 Ok(at) => state.spawn_argv_activated(&apps::open_folder_argv(&at)),
-                Err((reprisefs::udisks::ErrorKind::Cancelled, _)) => {}
-                Err((_, text)) => {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let title = tr!("desk-mount-failed-title", name = name.as_ref());
-                    state.open_dialog(Dialog::error(&title, text));
+                Err(e) => {
+                    if let Some(why) = udisks::mount_failed_text(udisks::Mounting::Image, &e) {
+                        log::info!("mounting a disk image: {e}");
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        let title = tr!("desk-mount-failed-title", name = name.as_ref());
+                        state.open_dialog(Dialog::error(&title, why));
+                    }
                 }
             }) as crate::fsjobs::OnLoop
         });

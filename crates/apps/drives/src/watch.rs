@@ -173,7 +173,7 @@ impl Calls {
 fn not_run(e: &std::io::Error) -> Error {
     Error {
         kind: udisks::ErrorKind::Other,
-        message: e.to_string(),
+        message: reprisekit::ioerr::why(e),
         came_off: Vec::new(),
         stuck: None,
     }

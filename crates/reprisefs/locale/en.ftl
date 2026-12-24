@@ -976,8 +976,40 @@ place-tip-recycle-bin = Holds what you have deleted until you empty it.
 # Unlock Drive's status line, one short line: the prompt is the administrator's, not the drive's.
 unlock-late = The prompt was open too long. The drive is still locked.
 unlock-unsure = No answer came. Check the drive.
-mount-late = The password prompt was open too long, so the drive was not opened. Try again.
-mount-unsure = No answer came, so the drive may not be open. Check it and try again.
+# Why a drive ($what is drive) or a disk image ($what is image) did not open.
+mount-late =
+    { $what ->
+        [image] The password prompt was open too long, so the disk image was not opened. Try again.
+       *[drive] The password prompt was open too long, so the drive was not opened. Try again.
+    }
+mount-unsure =
+    { $what ->
+        [image] No answer came, so the disk image may not be open. Check it and try again.
+       *[drive] No answer came, so the drive may not be open. Check it and try again.
+    }
+mount-denied =
+    { $what ->
+        [image] You do not have permission to open this disk image.
+       *[drive] You do not have permission to open this drive.
+    }
+mount-damaged =
+    { $what ->
+        [image] The file system on this disk image is damaged, or of a kind this computer cannot read.
+       *[drive] The file system on this drive is damaged, or of a kind this computer cannot read.
+    }
+mount-failed =
+    { $what ->
+        [image] The disk image could not be opened.
+       *[drive] The drive could not be opened.
+    }
+# $why is the drive service's or the system's reason, without its last full stop.
+mount-failed-why =
+    { $what ->
+        [image] The disk image could not be opened: { $why }.
+       *[drive] The drive could not be opened: { $why }.
+    }
+mount-image-empty = { $name } holds no file system that can be opened.
+udisks-missing = UDisks2, which opens drives and disk images, is not installed. Install the udisks2 package, then try again.
 no-answer = No answer came, so the change may not have been made. Check it and try again.
 
 ## Ejecting a drive
