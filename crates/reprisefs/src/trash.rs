@@ -2098,17 +2098,8 @@ fn copy_then_remove(
     Ok(crate::ops::remove_moved(from, read.get()))
 }
 
-/// `renameat2(RENAME_NOREPLACE)` makes the refusal atomic; a file system
-/// without it (`EINVAL`) gets test-then-rename. `EXDEV` comes before the
-/// kernel looks at `to`, so a taken `to` is checked before the copy, and
-/// the copy's final rename fails on a name taken in between.
-///
-/// A `to` that is `from` under another case on a case-insensitive file
-/// system (FAT, exFAT) is a case-only rename, done through a free name. A
-/// `from` that [is a mount point](crate::ops::is_mount_point) is refused
-/// with `ResourceBusy` before anything moves. A move to another drive that left anything at
-/// `from` fails, naming it ([`LeftOut::text`]). A rename within one folder of a phone or camera
-/// goes through gvfs ([`on_gadget`]).
+/// Never onto a taken name, which is `AlreadyExists`. A move to another drive copies, and fails
+/// naming what it left at `from` ([`LeftOut::text`]).
 pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
     let left = move_to_free_until(from, to, &AtomicBool::new(false))?;
     match left.is_empty() {
@@ -2177,7 +2168,9 @@ fn move_free(
     copy: Option<&AtomicBool>,
     stuck: Stuck,
 ) -> io::Result<LeftOut> {
-    refuse_mount_point(from)?;
+    if crate::ops::mounted_at(from) {
+        return Err(crate::ops::mount_root_error(from));
+    }
     if let Some(stop) = copy {
         crate::ops::go_on(stop)?;
     }
@@ -2235,6 +2228,7 @@ fn move_free(
     let e = io::Error::last_os_error();
     match e.raw_os_error() {
         Some(libc::EEXIST) => Err(taken()),
+        // The kernel says so before it looks at `to`.
         Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken()),
         Some(libc::EXDEV) => match copy {
             Some(stop) => copy_then_remove(from, to, None, stop, stuck),
@@ -4637,30 +4631,34 @@ mod tests {
     /// name before it could go back.
     #[test]
     fn undoing_a_restore_merge_never_puts_a_replaced_file_over_one_that_took_its_name() {
-        let (t, bins, _drive, _cap) = capped();
-        let (dir, put, over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
-        crate::ops::AFTER_BINNING.set(Some(|to, stop| {
-            stop_after_binning(to, stop);
-            fs::write(to, "taken again").unwrap();
-        }));
-        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
-        crate::ops::AFTER_BINNING.set(None);
+        for no_replace in [true, false] {
+            let (t, bins, _drive, _cap) = capped();
+            let (dir, put, over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
+            crate::ops::AFTER_BINNING.set(Some(|to, stop| {
+                stop_after_binning(to, stop);
+                fs::write(to, "taken again").unwrap();
+            }));
+            let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+            crate::ops::AFTER_BINNING.set(None);
 
-        let (error, reversed) = undo_merge(back.unwrap(), &bins);
+            crate::ops::at::NO_NOREPLACE.set(no_replace);
+            let (error, reversed) = undo_merge(back.unwrap(), &bins);
+            crate::ops::at::NO_NOREPLACE.set(false);
 
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(
-            kept(&reversed),
-            "The file the Restore replaced at D/r.txt stays in the Recycle Bin: an item of that \
+            assert!(error.is_none(), "{error:?}");
+            assert_eq!(
+                kept(&reversed),
+                "The file the Restore replaced at D/r.txt stays in the Recycle Bin: an item of that \
              name is there now"
-        );
-        assert_eq!(read(&dir.join("r.txt")), "taken again");
-        assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
-        let binned: Vec<String> = (fs::read_dir(bins.home.join("files")).unwrap().flatten())
-            .filter(|e| e.path() != put.files)
-            .map(|e| read(&e.path()))
-            .collect();
-        assert_eq!(binned, ["new r"], "it stays in the bin");
+            );
+            assert_eq!(read(&dir.join("r.txt")), "taken again");
+            assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+            let binned: Vec<String> = (fs::read_dir(bins.home.join("files")).unwrap().flatten())
+                .filter(|e| e.path() != put.files)
+                .map(|e| read(&e.path()))
+                .collect();
+            assert_eq!(binned, ["new r"], "it stays in the bin");
+        }
     }
 
     /// Every file the merge would have replaced took its name again, so it only sent files to
