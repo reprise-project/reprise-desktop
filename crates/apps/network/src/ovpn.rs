@@ -66,8 +66,8 @@ impl Auth {
     }
 }
 
-/// `static-key-direction`: none, 0 or 1.
-pub const DIRECTIONS: [&str; 3] = ["None", "0", "1"];
+/// The values of `static-key-direction`, which may also be left out.
+pub const DIRECTIONS: [&str; 2] = ["0", "1"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {
@@ -83,7 +83,7 @@ pub struct Config {
     /// A new password for the private key; empty keeps the saved one.
     pub cert_pass: Psk,
     pub static_key: String,
-    /// An index into [`DIRECTIONS`].
+    /// 0 for none, else one past an index into [`DIRECTIONS`].
     pub direction: usize,
     pub local_ip: String,
     pub remote_ip: String,
@@ -125,7 +125,6 @@ pub fn from_data(name: &str, data: &[(String, String)]) -> Config {
         static_key: get("static-key"),
         direction: DIRECTIONS
             .iter()
-            .skip(1)
             .position(|d| *d == get("static-key-direction"))
             .map_or(0, |i| i + 1),
         local_ip: get("local-ip"),
@@ -153,7 +152,7 @@ pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
         .filter(|(k, _)| !stores(k))
         .cloned()
         .collect();
-    let direction = DIRECTIONS[cfg.direction.min(DIRECTIONS.len() - 1)];
+    let direction = (cfg.direction.checked_sub(1)).and_then(|i| DIRECTIONS.get(i));
     let fields = [
         ("connection-type", cfg.auth.key()),
         ("remote", cfg.gateway.trim()),
@@ -164,7 +163,7 @@ pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
         ("static-key", cfg.static_key.trim()),
         (
             "static-key-direction",
-            if cfg.direction == 0 { "" } else { direction },
+            direction.copied().unwrap_or_default(),
         ),
         ("local-ip", cfg.local_ip.trim()),
         ("remote-ip", cfg.remote_ip.trim()),

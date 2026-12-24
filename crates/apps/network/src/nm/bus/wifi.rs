@@ -304,14 +304,20 @@ fn cert_path(path: &std::path::Path) -> Vec<u8> {
     out
 }
 
-/// The `key-mgmt` for a passphrase profile: "sae" when the AP offers SAE and no PSK (NM will not
-/// put wpa-psk on a WPA3-only network), else "wpa-psk".
+/// The `key-mgmt` for a passphrase profile: "sae" when the AP offers SAE and no PSK, so that the
+/// profile never falls back to WPA2, else "wpa-psk".
 pub(super) fn key_mgmt_for(wpa: u32, rsn: u32) -> &'static str {
     if rsn & 0x400 != 0 && (wpa | rsn) & 0x100 == 0 {
         "sae"
     } else {
         "wpa-psk"
     }
+}
+
+/// Whether an AP with these flags takes no "sae" profile but a WPA2 one. The profile isn't changed
+/// to fit: an AP that copies the name could ask for that.
+pub(super) fn wpa3_gone((wpa, rsn): (u32, u32)) -> bool {
+    rsn & 0x400 == 0 && (wpa | rsn) & 0x100 != 0
 }
 
 const SUITE_B: &str = "wpa-eap-suite-b-192";

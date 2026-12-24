@@ -36,7 +36,7 @@ pub(super) fn failure_title(device: Option<&str>, snapshot: &Snapshot) -> String
     device
         .and_then(|p| snapshot.devices.iter().find(|d| d.path == p))
         .map(|d| d.name().to_string())
-        .unwrap_or_else(|| "Network Connections".into())
+        .unwrap_or_else(|| tr!("network-title"))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -188,5 +188,5 @@ pub(super) async fn activate(
     )
     .await?
     .map(|p| p.as_str().to_string())
-    .ok_or_else(|| "NetworkManager answered with no active connection.".into())
+    .ok_or_else(|| tr!("nm-no-active-connection").into())
 }
