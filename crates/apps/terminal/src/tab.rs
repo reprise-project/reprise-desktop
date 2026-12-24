@@ -128,7 +128,7 @@ fn shown_title(t: &str) -> String {
 }
 
 /// By its file name.
-fn is_shell(program: &str, shells: &str) -> bool {
+pub fn is_shell(program: &str, shells: &str) -> bool {
     let name = |p: &str| Path::new(p).file_name().map(|n| n.to_owned());
     let Some(program) = name(program) else {
         return false;
@@ -170,7 +170,7 @@ static RUNNING: Mutex<Vec<Leader>> = Mutex::new(Vec::new());
 /// [`Tab::busy`] of any tab of this process, for use off the main thread.
 pub fn any_busy() -> bool {
     let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
-    running.iter().any(|leader| leader.front().is_some())
+    running.iter().any(|leader| leader.busy())
 }
 
 fn forget(leader: Leader) {
@@ -245,7 +245,7 @@ impl Tab {
         let pty = tty::new(&options, window, 0)?;
         let leader = Leader {
             pid: pty.child().id(),
-            wrapped: launch.wrapped,
+            runs: launch.runs,
         };
         let osc7 = Arc::new(Mutex::new(None));
         let reader = cwd::Reader::new(
@@ -312,7 +312,15 @@ impl Tab {
     }
 
     pub fn busy(&self) -> bool {
-        self.exit.is_none() && self.leader.front().is_some()
+        self.exit.is_none() && self.leader.busy()
+    }
+
+    /// The program counts as the tab's shell, for a test that has `cat` in its place.
+    #[cfg(test)]
+    pub fn stand_in_for_shell(&mut self) {
+        forget(self.leader);
+        self.leader.runs = crate::newtab::Runs::Shell;
+        RUNNING.lock().unwrap().push(self.leader);
     }
 
     /// (cols, rows).

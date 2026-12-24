@@ -59,7 +59,7 @@ use reprisekit::tr;
 
 use crate::chrome::Chrome;
 use crate::keys::Shortcut;
-use crate::newtab::{Choice, Launch};
+use crate::newtab::{Choice, Launch, Runs};
 use crate::options::{Options, Outcome};
 use crate::schemes::Scheme;
 use crate::settings::{Change, Settings, State, TabPosition};
@@ -1409,6 +1409,7 @@ impl App for Terminal {
         let launch = match cmd {
             Some(_) => Launch {
                 argv: cmd,
+                runs: Runs::Command,
                 ..Launch::default()
             },
             None => newtab::launch(&Choice::Shell, &self.settings),
