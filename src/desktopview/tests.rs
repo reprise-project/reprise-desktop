@@ -1741,6 +1741,7 @@ fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_select
         mods: 0,
         pressed: true,
         place: None,
+        latin: None,
     };
     let globals = h.state.global_binds();
     let modes = h.state.key_modes();
@@ -1767,6 +1768,7 @@ fn a_band_over_an_icon_and_back_off_leaves_no_icon_for_the_keys() {
             mods: 0,
             pressed: true,
             place: None,
+            latin: None,
         };
         let globals = h.state.global_binds();
         crate::keyroute::route(

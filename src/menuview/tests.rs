@@ -836,6 +836,7 @@ fn escape_in_a_start_panel_popup_closes_the_popup_only() {
         mods: 0,
         pressed: true,
         place: None,
+        latin: None,
     };
     assert_eq!(
         route(&modes, &escape, &[], &[]).route,

@@ -223,7 +223,7 @@ pub fn press(state: &mut State, part: Option<Part>, button: u32) {
     act(state, e);
 }
 
-/// A press the page took (`KeyRoute::Security`): its first keysym lowercased, and the modifiers.
+/// A press the page took (`KeyRoute::Security`): its keysym and the modifiers.
 pub fn key(state: &mut State, sym: u32, mods: u32) {
     // Alt alone (Meta_L once Shift is down) or held with a key brings out the underlines.
     if crate::keyroute::alt_press(&[sym], mods) {
