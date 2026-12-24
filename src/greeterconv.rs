@@ -61,7 +61,8 @@ const NOTES_SHOWN: usize = 2;
 #[derive(Default)]
 pub struct Conversation {
     phase: Phase,
-    /// Answers the first secret prompt, then is gone.
+    /// Answers the first secret prompt, then is gone. None for an empty field: an account without a
+    /// password is asked nothing, and any other's question goes to the screen unanswered.
     password: Option<Zeroizing<String>>,
     /// A `CreateSession` or `PostAuthResponse` went out and its reply has not come.
     asked: bool,
@@ -94,7 +95,7 @@ impl Conversation {
         password: Zeroizing<String>,
     ) -> GreeterRequest {
         self.phase = Phase::Authenticating;
-        self.password = Some(password);
+        self.password = Some(password).filter(|p| !p.is_empty());
         self.asked = true;
         self.notes.clear();
         self.recent.clear();
@@ -115,9 +116,11 @@ impl Conversation {
     }
 
     /// The screen's submit for `user`: the waiting prompt's answer, else a new login or power
-    /// request. The password field is wiped and the screen busy once a request goes out.
+    /// request. The password field is wiped and the screen busy once a request goes out; a new
+    /// login's also takes the last one's message down.
     pub fn on_submit(&mut self, m: &mut Logon, user: String) -> Option<GreeterRequest> {
         let text = Zeroizing::new(m.password.text().to_string());
+        let fresh = m.prompt.is_none();
         let req = if m.prompt.is_some() {
             self.answer(text)
         } else if self.idle() {
@@ -126,6 +129,9 @@ impl Conversation {
             None
         }?;
         m.sent();
+        if fresh {
+            m.message = None;
+        }
         Some(req)
     }
 
@@ -907,5 +913,66 @@ mod tests {
             "an empty form has no conversation to cancel"
         );
         assert_eq!(s.m.purpose, Purpose::Login);
+    }
+
+    #[test]
+    fn an_empty_enter_asks_for_the_password_and_answers_nothing() {
+        let mut s = Screen::new();
+        assert_eq!(
+            s.key(LogonKey::Enter),
+            Some(GreeterRequest::CreateSession { user: "bob".into() })
+        );
+        assert_eq!(s.reply(prompt(AuthKind::Secret, "Password:")), vec![]);
+        assert!(!s.m.busy, "the field waits for the password");
+        assert!(s.m.prompt.is_some());
+        assert_eq!(s.m.message, None);
+        s.typed("hunter2");
+        assert_eq!(
+            s.key(LogonKey::Enter),
+            Some(GreeterRequest::PostAuthResponse {
+                response: Some(Zeroizing::new("hunter2".into()))
+            })
+        );
+    }
+
+    #[test]
+    fn an_empty_enter_logs_an_account_without_a_password_on() {
+        let mut s = Screen::new();
+        s.key(LogonKey::Enter);
+        assert_eq!(
+            s.reply(GreeterReply::Success),
+            vec![GreeterRequest::StartSession]
+        );
+    }
+
+    #[test]
+    fn a_new_login_drops_the_last_ones_failure() {
+        let mut s = Screen::new();
+        s.typed("typo");
+        s.key(LogonKey::Enter);
+        s.reply(prompt(AuthKind::Secret, "Password:"));
+        s.reply(error(ErrorKind::Auth, "Authentication failure"));
+        assert_eq!(s.m.message, Some(logon::text::incorrect()));
+        s.typed("hunter2");
+        s.key(LogonKey::Enter);
+        s.reply(prompt(AuthKind::Secret, "Password:"));
+        s.reply(prompt(AuthKind::Secret, "Verification code:"));
+        assert!(s.m.prompt.is_some());
+        assert_eq!(s.m.message, None);
+    }
+
+    #[test]
+    fn an_answer_keeps_the_note_beside_the_next_question() {
+        const WHY: &str = "You are required to change your password immediately.";
+        let mut s = Screen::new();
+        s.typed("hunter2");
+        s.key(LogonKey::Enter);
+        s.reply(prompt(AuthKind::Secret, "Password:"));
+        s.reply(prompt(AuthKind::Error, WHY));
+        s.reply(prompt(AuthKind::Secret, "Current password: "));
+        s.typed("hunter2");
+        s.key(LogonKey::Enter);
+        s.reply(prompt(AuthKind::Secret, "New password: "));
+        assert_eq!(s.m.message.as_deref(), Some(WHY));
     }
 }
