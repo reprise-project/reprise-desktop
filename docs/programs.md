@@ -234,7 +234,7 @@ Settings without a Reprise equivalent (12/24-hour clock, input methods, GTK/icon
 
 - **Safely Remove Hardware.** Ejects drives, mounted disk images, phones and cameras. While a drive is still written to its row reads `Removing...` and a notice says not to unplug it; another says when it can be unplugged, also after `Eject` in Explorer. `[drives] on_insert` sets plug-in action (`"ask"`, `"mount"`, `"open"`, `"nothing"`). A plugged-in phone or camera gets a balloon that opens it, except with `"nothing"`.
 - **Phone.** KDE Connect tray battery, ring and file send.
-- **Low disk space.** Warns once for each disk below `[storage] low_space_percent` (default 5%) or 1 GiB, until it has room again, with Open, Clean Up... (Disk Usage's Clean Up on that disk) and, while the Recycle Bin holds something, Empty Recycle Bin.
+- **Low disk space.** Warns once for each disk of your home folder and `/` below `[storage] low_space_percent` (default 5%) or 1 GiB, until it has room again (a read-only one is left out), with Open, Clean Up... (Disk Usage's Clean Up on that disk) and, while the Recycle Bin holds something, Empty Recycle Bin.
 - **Thunderbolt devices.** Prompts to Authorize Once, Always Authorize or Ignore (manage in Settings > Thunderbolt).
 - **Password Prompt.** Polkit password and fingerprint prompt; titled Run As when `pkexec` runs a program as another user.
 - **Remote Desktop server.** `reprise-rdp` (`app-org.reprise.RemoteDesktop`) serves RDP sessions ([remote-desktop.md](remote-desktop.md), [security.md](security.md#remote-desktop)).
