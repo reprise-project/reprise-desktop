@@ -93,10 +93,10 @@ fn app(name: &str, id: &str, mimes: &[&str]) -> AppEntry {
 /// Points `$XDG_DATA_HOME` at `dir` and `$XDG_CONFIG_HOME` at `dir/config` (the test's Recycle Bin
 /// settings), with no drives (only the home trash is listed), and puts back the scratch home on drop
 /// so a test cannot leave the process pointing at a deleted tempdir. Held under [`TRASH_ENV`].
-struct DataHome(Vec<(&'static str, Option<std::ffi::OsString>)>);
+pub(crate) struct DataHome(Vec<(&'static str, Option<std::ffi::OsString>)>);
 
 impl DataHome {
-    fn set(dir: &Path) -> Self {
+    pub(crate) fn set(dir: &Path) -> Self {
         crate::tests::test_env();
         let vars = [
             ("XDG_DATA_HOME", dir.to_path_buf()),

@@ -3981,7 +3981,7 @@ impl ReadSide {
 
 #[cfg(test)]
 #[path = "fileops_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// The title and text of the box an Undo, or a Redo when `redoing`, that `e` stopped shows.
 pub(crate) fn undo_failure(e: &std::io::Error, redoing: bool) -> (String, String) {

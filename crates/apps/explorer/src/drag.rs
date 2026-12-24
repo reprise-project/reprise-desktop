@@ -14,6 +14,7 @@ use repriseapp::{Reply, fielddrop};
 use reprisefs::deadline::Gate;
 use reprisefs::extract::ArchiveEvent;
 use reprisefs::ops::DropOp;
+use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
 use reprisekit::controls::iconview::{self, Ghost};
@@ -256,10 +257,13 @@ pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<Uri>) {
     }
 }
 
+/// The files [`write_links`] made, each with its id, and the first error.
+type Written = (Vec<(PathBuf, Option<FileId>)>, Result<(), String>);
+
 /// Writes a link file for each web link of `links` and a file for each picture into `dir`, none
-/// over a file there; the error is the first that failed.
-pub fn write_links(links: &[Uri], dir: &Path) -> Result<(), String> {
-    let mut failed = None;
+/// over a file there. A failure leaves the rest to be written.
+pub fn write_links(links: &[Uri], dir: &Path) -> Written {
+    let (mut files, mut failed) = (Vec::new(), None);
     for link in links {
         let (name, made) = match link {
             Uri::File(_) => continue,
@@ -277,7 +281,10 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Result<(), String> {
             }
         };
         match made {
-            Ok(_) => {}
+            Ok(path) => {
+                let id = file_id(&path);
+                files.push((path, id));
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 failed.get_or_insert(tr!(
                     "drag-write-links-cannot-create-name-every-name-is",
@@ -296,7 +303,23 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Result<(), String> {
             }
         }
     }
-    failed.map_or(Ok(()), Err)
+    (files, failed.map_or(Ok(()), Err))
+}
+
+/// [`write_links`], with the files in `undos` as one entry; recorded here, since the answer of a
+/// drop past its deadline is dropped. The files' paths.
+fn write_links_undoably(
+    links: &[Uri],
+    dir: &Path,
+    undos: &reprisefs::undo::SharedUndo,
+) -> (Vec<PathBuf>, Result<(), String>) {
+    let (files, result) = write_links(links, dir);
+    let made = files.iter().map(|(path, _)| path.clone()).collect();
+    if !files.is_empty() {
+        let news = files.into_iter().map(|(path, id)| Undoable::New(path, id));
+        undos.push_all(news.collect());
+    }
+    (made, result)
 }
 
 /// The most bytes a drag out of a compressed folder copies out; more takes Copy To Folder... or
@@ -1395,17 +1418,21 @@ impl Explorer {
         let dir = dir.to_path_buf();
         let at = dir.clone();
         let title = reprisefs::dropdata::made_by(&links).failure_title();
+        let undos = self.undos.clone();
         let work = move |gate: &Gate| match gate.change(&at) {
-            true => write_links(&links, &at),
-            false => Ok(()),
+            true => write_links_undoably(&links, &at, &undos),
+            false => (Vec::new(), Ok(())),
         };
         let acted = self.act(
             ctx,
             crate::acting::Action::changes(&title),
             work,
-            move |ex, result, ctx| {
+            move |ex, (made, result), ctx| {
+                ex.sync_undo();
                 let reply = if ex.place.path().as_deref() == Some(&*dir) {
-                    ex.refresh(ctx)
+                    let reply = ex.refresh(ctx);
+                    ex.select_once_listed(ex.place.clone(), made, ctx);
+                    reply
                 } else {
                     Reply::redraw()
                 };

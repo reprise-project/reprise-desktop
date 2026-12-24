@@ -685,13 +685,12 @@ impl Explorer {
         if typed.is_empty() || typed == it.label() {
             return Reply::none();
         }
-        let (path, typed) = (it.path.clone(), typed.to_string());
+        let (path, typed, undos) = (it.path.clone(), typed.to_string(), self.undos.clone());
         let work = move |gate: &Gate| {
             if !gate.change(&path) {
                 return Ok(());
             }
-            reprisefs::apps::set_launcher_name(&path, &typed)
-                .map_err(|e| reprisefs::netshare::met(&path, e))
+            label_shortcut(&path, &typed, &undos)
         };
         let label = it.label().to_string();
         let path = it.path.clone();
@@ -708,10 +707,24 @@ impl Explorer {
                         ctx,
                     );
                 }
+                ex.sync_undo();
                 ex.refresh(ctx)
             },
         )
     }
+}
+
+/// Labels the shortcut at `path` `typed`, which has no undo and so ends the history `undos`: here,
+/// since the answer of a rename past its deadline is dropped.
+fn label_shortcut(
+    path: &Path,
+    typed: &str,
+    undos: &reprisefs::undo::SharedUndo,
+) -> std::io::Result<()> {
+    reprisefs::apps::set_launcher_name(path, typed)
+        .map_err(|e| reprisefs::netshare::met(path, e))?;
+    undos.clear();
+    Ok(())
 }
 
 /// The Rename dialog for several items: the form, and the items picked in view order with the
@@ -1457,6 +1470,53 @@ pub(crate) mod tests {
             (ex.undo, ex.redo),
             (Some(reprisefs::undo::Label::Rename), None)
         );
+    }
+
+    /// The label a shortcut's rename writes has no undo, so nothing older may be undone past it.
+    #[test]
+    fn a_renamed_shortcut_leaves_nothing_to_undo() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let link = dir.path().join("calc.desktop");
+        let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
+        if let Err(e) = reprisefs::apps::write_launcher(&link, text) {
+            eprintln!("SKIPPED: {} takes no user xattrs ({e})", link.display());
+            return;
+        }
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.undos.push(reprisefs::undo::Undoable::Rename {
+            from: dir.path().join("a.txt"),
+            to: dir.path().join("b.txt"),
+            id: None,
+        });
+        ex.sync_undo();
+        assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
+        ex.sv.selection.set_only(Some(0));
+        ex.run(Command::Rename, &mut ctx);
+        let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
+        *edit = TextEdit::new("Sums".to_string(), false);
+        ex.commit_rename(&mut ctx);
+        ex.finish_puts(&mut ctx);
+        let text = std::fs::read_to_string(&link).expect("the shortcut");
+        assert!(text.contains("Name=Sums"), "{text}");
+        assert_eq!(ex.undo, None, "Undo is greyed");
+    }
+
+    #[test]
+    fn a_shortcut_s_rename_ends_the_history_before_the_window_takes_its_answer() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let link = dir.path().join("calc.desktop");
+        let text = "[Desktop Entry]\nType=Application\nName=Calculator\nExec=calc\n";
+        if let Err(e) = reprisefs::apps::write_launcher(&link, text) {
+            eprintln!("SKIPPED: {} takes no user xattrs ({e})", link.display());
+            return;
+        }
+        let undos = reprisefs::undo::SharedUndo::default();
+        undos.push(reprisefs::undo::Undoable::New(link.clone(), None));
+        label_shortcut(&dir.path().join("gone.desktop"), "Sums", &undos).expect_err("no file");
+        assert!(undos.label().is_some(), "nothing was renamed");
+        label_shortcut(&link, "Sums", &undos).expect("renamed");
+        assert_eq!(undos.label(), None);
     }
 
     #[test]

@@ -1127,6 +1127,49 @@ fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
 }
 
 #[test]
+fn undo_after_a_dropped_picture_and_link_takes_them_and_not_the_move_before() {
+    let _guard = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = crate::fileops::tests::DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let moved = dir.path().join("Box/a.txt");
+    std::fs::rename(dir.path().join("a.txt"), &moved).expect("move");
+    ex.undos.push(Undoable::Rename {
+        from: dir.path().join("a.txt"),
+        to: moved.clone(),
+        id: file_id(&moved),
+    });
+    let bg = background(&ex, &ctx);
+    ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
+    let data = Dropped::Uris(vec![
+        Uri::Picture {
+            name: "cat.png".into(),
+            bytes: b"theirs"[..].into(),
+        },
+        Uri::Url {
+            url: "https://a.org/".into(),
+            title: None,
+        },
+    ]);
+    let (copy, source) = (DragAction::Copy, Actions::ALL);
+    ex.drag_drop(bg, data, copy, source, DropId(0), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let made = [dir.path().join("a.org.desktop"), dir.path().join("cat.png")];
+    assert!(made.iter().all(|p| p.is_file()));
+    let mut chosen = ex.selected_paths();
+    chosen.sort();
+    assert_eq!(chosen, made);
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(made.iter().all(|p| !p.exists()), "one undo takes both");
+    assert!(moved.is_file(), "the move stays");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
+}
+
+#[test]
 fn a_failed_drag_out_of_another_windows_compressed_folder_raises_no_second_box() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = explorer(&mut ctx);
@@ -1191,8 +1234,10 @@ fn a_dropped_web_link_is_a_trusted_link() {
         url: "https://example.org/page".into(),
         title: Some("Example Page".into()),
     }];
-    assert_eq!(write_links(&links, dir.path()), Ok(()));
     let file = dir.path().join("Example Page.desktop");
+    let (made, result) = write_links(&links, dir.path());
+    assert_eq!(result, Ok(()));
+    assert_eq!(made, [(file.clone(), file_id(&file))]);
     let meta = std::fs::metadata(&file).expect("written");
     match reprisefs::apps::shortcut_at(&file, &meta) {
         Some(reprisefs::apps::Shortcut::Link(l)) => assert_eq!(l.url, "https://example.org/page"),
@@ -1213,7 +1258,8 @@ fn write_links_keeps_going_past_a_failure() {
             title: None,
         },
     ];
-    assert_eq!(write_links(&links, dir.path()), Ok(()));
+    let (made, result) = write_links(&links, dir.path());
+    assert_eq!((made.len(), result), (2, Ok(())));
     assert!(dir.path().join("hidden.desktop").is_file());
     assert!(dir.path().join("b.org.desktop").is_file());
     let gone = dir.path().join("gone");
@@ -1221,9 +1267,11 @@ fn write_links_keeps_going_past_a_failure() {
         name: "cat.png".into(),
         bytes: b"x"[..].into(),
     };
-    let err = write_links(&[picture], &gone).expect_err("no folder");
+    let (made, result) = write_links(&[picture], &gone);
+    assert!(made.is_empty());
+    let err = result.expect_err("no folder");
     assert!(err.starts_with("Cannot copy 'cat.png': "), "{err}");
-    let err = write_links(&links, &gone).expect_err("no folder");
+    let err = write_links(&links, &gone).1.expect_err("no folder");
     assert!(err.starts_with("Cannot create hidden.desktop"), "{err}");
 }
 
@@ -2153,6 +2201,20 @@ fn a_link_drop_past_its_deadline_writes_nothing() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     ex.wake(&mut ctx);
     assert!(!dir.path().join("Example Page.desktop").exists());
+}
+
+#[test]
+fn a_link_drop_is_in_the_history_before_the_window_takes_its_answer() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let undos = reprisefs::undo::SharedUndo::default();
+    let link = Uri::Url {
+        url: "https://example.org/page".into(),
+        title: Some("Example Page".into()),
+    };
+    let (made, result) = write_links_undoably(&[link], dir.path(), &undos);
+    assert_eq!(result, Ok(()));
+    assert_eq!(made, [dir.path().join("Example Page.desktop")]);
+    assert_eq!(undos.label(), Some(reprisefs::undo::Label::New));
 }
 
 #[test]
