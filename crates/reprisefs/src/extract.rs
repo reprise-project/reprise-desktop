@@ -966,7 +966,7 @@ fn extract(
             }
         }
         let mut sampled: Option<std::time::Instant> = None;
-        let tick = || {
+        let tick = |_: &[u8]| {
             let due = sampled.is_none_or(|s| s.elapsed() >= WRITES_EVERY);
             if !due || past.get() {
                 return;
@@ -1705,25 +1705,26 @@ pub(crate) fn lines(
     m: &Meter,
     each: impl FnMut(&[u8]) -> bool,
 ) -> std::io::Result<bool> {
-    lines_ticking(child, out, m, each, || {})
+    lines_ticking(child, out, m, each, |_| {})
 }
 
-/// [`lines`], calling `tick` at least every [`SLICE_MS`] while the child is unreaped. A line past
-/// [`MAX_LINE`] is an error.
+/// [`lines`], calling `tick` with the start of the next line at least every [`SLICE_MS`] while the
+/// child is unreaped. A line past [`MAX_LINE`] is an error.
 pub(crate) fn lines_ticking(
     child: &mut Child,
     out: impl Read + AsRawFd,
     m: &Meter,
     mut each: impl FnMut(&[u8]) -> bool,
-    tick: impl FnMut(),
+    mut tick: impl FnMut(&[u8]),
 ) -> std::io::Result<bool> {
-    let mut pending: Vec<u8> = Vec::new();
+    let pending = std::cell::RefCell::new(Vec::new());
     let mut long = false;
     let read = chunks(
         child,
         out,
         m,
         |chunk| {
+            let mut pending = pending.borrow_mut();
             pending.extend_from_slice(chunk);
             let mut start = 0;
             while let Some(nl) = pending[start..].iter().position(|&b| b == b'\n') {
@@ -1736,12 +1737,134 @@ pub(crate) fn lines_ticking(
             long = pending.len() > MAX_LINE;
             !long
         },
-        tick,
+        || tick(&pending.borrow()),
     )?;
     if long {
         return Err(std::io::Error::other(tr!("archive-line-too-long")));
     }
-    Ok(read && (pending.is_empty() || each(&pending)))
+    let last = pending.into_inner();
+    Ok(read && (last.is_empty() || each(&last)))
+}
+
+/// How often [`writing`] looks at what a child has read; tests look at every tick.
+const READS_EVERY: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 100 });
+
+/// What bsdtar says when it cannot write its zip, whatever the reason.
+const WRITE_ERROR: &str = "Write error";
+
+/// The bar of a bsdtar that writes a zip.
+#[derive(Clone, Copy)]
+pub(crate) struct Written {
+    /// The bytes counted before it starts.
+    pub from: u64,
+    pub total: Totals,
+    /// It reads the packed zip, so what it has read falls short of the total.
+    pub packed: bool,
+}
+
+/// Follows `child`, a bsdtar writing a zip with `-v`, by its stderr `err`, and gives the first error
+/// it said. It writes an entry's name before the entry's data and ends that line after it, with the
+/// error when it fails there, so the bar follows the bytes it has read. A look that finds no more
+/// read moves nothing: a child stuck on a dead mount is a stall.
+pub(crate) fn writing(
+    child: &mut Child,
+    err: std::process::ChildStderr,
+    m: &Meter,
+    Written {
+        from,
+        total,
+        packed,
+    }: Written,
+) -> (std::io::Result<bool>, Vec<u8>) {
+    let pid = child.id();
+    let items = std::cell::Cell::new(0u64);
+    let read = std::cell::Cell::new(io_count(pid, "rchar"));
+    let settle = || {
+        let done = u128::from(total.bytes) * u128::from(items.get());
+        let share = (done / u128::from(total.items.max(1))) as u64;
+        let bytes = match read.get() {
+            Some(read) if packed => read.max(share),
+            Some(read) => read,
+            None => share,
+        };
+        m.settle(Totals {
+            items: items.get(),
+            bytes: from + bytes.min(total.bytes),
+        });
+    };
+    let look = || {
+        let now = io_count(pid, "rchar");
+        let more = now > read.get();
+        if more {
+            read.set(now);
+            settle();
+        }
+        #[cfg(test)]
+        tests::looked(more);
+    };
+    let name = |line: &[u8]| {
+        let entry = line.strip_prefix(b"a ")?;
+        m.set_current(OsStr::from_bytes(without_asks(entry)));
+        Some(())
+    };
+    let mut first = None;
+    let mut named = Vec::new();
+    let mut looked = Instant::now();
+    let ended = lines_ticking(
+        child,
+        err,
+        m,
+        |line| {
+            let (line, said) = match line.windows(8).rposition(|w| w == b"bsdtar: ") {
+                Some(at) if at > 0 => line.split_at(at),
+                _ => (line, &b""[..]),
+            };
+            if !said.is_empty() {
+                first.get_or_insert_with(|| said.to_vec());
+            }
+            if name(line).is_some() {
+                items.set((items.get() + 1).min(total.items));
+                settle();
+            } else if !String::from_utf8_lossy(line).contains(DELAYED) {
+                first.get_or_insert_with(|| line.to_vec());
+            }
+            true
+        },
+        |started| {
+            if looked.elapsed() < READS_EVERY {
+                return;
+            }
+            looked = Instant::now();
+            if named != started {
+                named = started.to_vec();
+                name(started);
+            }
+            look();
+        },
+    );
+    // Unreaped, it still has its count.
+    look();
+    (ended, first.unwrap_or_default())
+}
+
+/// `why`, what a bsdtar said that could not write a zip of up to `size` bytes in `dir`, or that
+/// there is no room for it. Asked while what it wrote is still there.
+pub(crate) fn unwritten(why: String, dir: &Path, size: u64) -> String {
+    unwritten_with(why, Limits::of(dir).bytes, size)
+}
+
+fn unwritten_with(why: String, room: u64, size: u64) -> String {
+    // A full drive can have some blocks left that no write gets.
+    match why.contains(WRITE_ERROR) && room < 1 << 20 {
+        true => tr!("archive-no-room", size = crate::props::short_size(size)),
+        false => why,
+    }
+}
+
+/// Whether a child that failed as `status`, saying `stderr`, only lost the one it wrote to.
+pub(crate) fn cut_off(status: &std::process::ExitStatus, stderr: &[u8]) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal() == Some(libc::SIGPIPE) || said(stderr, "").contains(WRITE_ERROR)
 }
 
 /// Ends with `out` (`Ok(true)`), or when `each` says stop or `m` is cancelled (`Ok(false)`). Calls
@@ -1983,8 +2106,69 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    type Look = Box<dyn FnMut(bool)>;
+
+    thread_local! {
+        /// Hears each look of this thread's [`writing`], and whether it stepped the meter.
+        pub(crate) static LOOKED: std::cell::RefCell<Option<Look>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn looked(more: bool) {
+        LOOKED.with_borrow_mut(|l| {
+            if let Some(l) = l {
+                l(more);
+            }
+        });
+    }
+
+    #[test]
+    fn a_packing_bsdtar_names_the_entry_under_way_and_gives_its_first_error() {
+        let script = "printf 'a x\\na big.bin' >&2; read go; \
+             printf 'bsdtar: Write error\\nbsdtar: Error exit delayed from previous errors.\\n' >&2";
+        let argv = ["sh", "-c", script].map(OsString::from);
+        let mut child = spawn_io(&argv, (Stdio::piped(), Stdio::null()), |_| {}).unwrap();
+        let (err, go) = (child.stderr.take().unwrap(), child.stdin.take());
+        let m = Arc::new(Meter::default());
+        let waits = {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(60);
+                while m.snapshot().current != "big.bin" && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                drop(go);
+                m.snapshot()
+            })
+        };
+        let bar = Written {
+            from: 0,
+            total: Totals { bytes: 0, items: 9 },
+            packed: false,
+        };
+        let (read, first) = writing(&mut child, err, &m, bar);
+        assert!(finish(child, &read).is_ok());
+        let at = waits.join().unwrap();
+        assert_eq!((at.current.as_str(), at.items), ("big.bin", 1));
+        assert_eq!(first, b"bsdtar: Write error");
+        assert_eq!(m.snapshot().items, 2);
+    }
+
+    #[test]
+    fn a_write_error_on_a_full_drive_is_said_as_no_room() {
+        let size = crate::props::short_size(5 << 30);
+        let no_room = format!("it takes {size}, and there is not that much room here.");
+        for (said, room, want) in [
+            (WRITE_ERROR, 0, no_room.as_str()),
+            (WRITE_ERROR, 1 << 30, WRITE_ERROR),
+            ("ZIP bad CRC", 0, "ZIP bad CRC"),
+        ] {
+            assert_eq!(unwritten_with(said.into(), room, 5 << 30), want);
+        }
+    }
 
     #[test]
     fn a_file_bsdtar_knows_no_archive_in_is_said_so_in_plain_words() {

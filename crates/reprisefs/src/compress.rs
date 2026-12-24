@@ -8,15 +8,12 @@ use crate::progress::{Cause, Decision, Meter, Phase, Totals};
 use crate::zipwrite::leaving_out;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
-use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs::Metadata;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 /// The box naming what a compression left out, as its title and text.
 pub fn left_out(left: &LeftOut) -> (String, Message) {
@@ -30,7 +27,6 @@ pub fn left_out(left: &LeftOut) -> (String, Message) {
 pub fn failure_title() -> String {
     tr!("compress-failed-title")
 }
-const SAMPLE_EVERY: Duration = Duration::from_millis(100);
 
 /// Items of one folder going into the zip `zip`, numbered past a name taken by the time it lands.
 #[derive(Clone, Debug)]
@@ -315,58 +311,16 @@ fn zip(
     let err = (child.stderr.take())
         .ok_or_else(extract::no_pipe)
         .map_err(undo)?;
-    let pid = child.id();
-    let done = Cell::new(Totals::default());
-    let settle = |t: Totals| {
-        done.set(t);
-        m.settle(t);
+    let bar = extract::Written {
+        from: 0,
+        total,
+        packed: false,
     };
-    let mut first = None;
-    let each = |line: &[u8]| {
-        // An entry bsdtar fails to write ends its `a name` line with the error.
-        let (line, said) = match line.windows(8).rposition(|w| w == b"bsdtar: ") {
-            Some(at) if at > 0 => line.split_at(at),
-            _ => (line, &b""[..]),
-        };
-        if !said.is_empty() {
-            first.get_or_insert_with(|| said.to_vec());
-        }
-        match line.strip_prefix(b"a ") {
-            Some(entry) => {
-                m.set_current(OsStr::from_bytes(entry));
-                let d = done.get();
-                settle(Totals {
-                    items: (d.items + 1).min(total.items),
-                    ..d
-                });
-            }
-            None if !String::from_utf8_lossy(line).contains(extract::DELAYED) => {
-                first.get_or_insert_with(|| line.to_vec());
-            }
-            None => {}
-        }
-        true
-    };
-    // bsdtar ends an entry's line only once its data is written, so the bar follows the bytes it
-    // has read instead.
-    let mut sampled = Instant::now();
-    let tick = || {
-        if sampled.elapsed() < SAMPLE_EVERY {
-            return;
-        }
-        sampled = Instant::now();
-        if let Some(read) = extract::io_count(pid, "rchar") {
-            let d = done.get();
-            settle(Totals {
-                bytes: read.min(total.bytes),
-                ..d
-            });
-        }
-    };
-    let read = extract::lines_ticking(&mut child, err, m, each, tick);
+    let (read, first) = extract::writing(&mut child, err, m, bar);
     let ok = extract::finish(child, &read).map_err(undo)?;
     if !ok {
-        let said = extract::said(&first.unwrap_or_default(), "bsdtar stopped.");
+        let said = extract::said(&first, "bsdtar stopped.");
+        let said = extract::unwritten(said, folder, total.bytes);
         return Err(undo(Failure::Tool(locate(said, &zipped))));
     }
     crate::archive::unflag_bad_names(&file).map_err(|e| undo(io_err(e)))?;
@@ -517,8 +471,10 @@ fn entries(dir: &Path, m: &Meter) -> Result<Vec<(PathBuf, Metadata)>, Shut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
+    use std::time::Duration;
 
     fn events(c: &Compress, m: &Meter, path: Option<&OsStr>) -> Vec<ArchiveEvent> {
         let (tx, rx) = mpsc::channel();
