@@ -194,17 +194,16 @@ impl Explorer {
             );
         };
         let dir = w.dir;
-        let work = move |gate: &Gate| {
+        let make = move |gate: &Gate| {
             if !gate.change(&dir) {
                 return Err(std::io::ErrorKind::Interrupted.into());
             }
-            let path = newshortcut::write(&dir, &name, &text)?;
-            Ok((reprisefs::undo::file_id(&path), path))
+            newshortcut::write(&dir, &name, &text)
         };
-        self.act(
+        self.act_undoably(
             ctx,
             Action::changes(tr!("new-shortcut-write-shortcut-new-shortcut")),
-            work,
+            move |gate| crate::fileops::new_undoably(|| make(gate)),
             move |ex, made, ctx| {
                 ex.item_made(
                     &tr!("new-shortcut-write-shortcut-the-shortcut"),

@@ -15,6 +15,7 @@ use reprisefs::deadline::Gate;
 use reprisefs::media::Probe;
 use reprisefs::props::{AttrMoves, Defaults, FileInfo, SetInfo};
 use reprisefs::rights::Rights;
+use reprisefs::undo::Undoable;
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{filesheet, iconview};
@@ -1430,11 +1431,16 @@ impl Explorer {
         let picked = attrs.allow.clone();
         let work = move |gate: &Gate| {
             if !paths.first().is_some_and(|p| gate.change(p)) {
-                return None;
+                return (None, Vec::new());
             }
-            Some(reprisefs::props::write_set(paths, attrs, hidden, tree))
+            let mut w = reprisefs::props::write_set(paths, attrs, hidden, tree);
+            let mut undos: Vec<_> = (w.renames.iter().cloned())
+                .map(|(from, to, id)| vec![Undoable::Rename { from, to, id }])
+                .collect();
+            undos.extend(Some(std::mem::take(&mut w.allowed)).filter(|a| !a.is_empty()));
+            (Some(w), undos)
         };
-        self.act(
+        self.act_undoably(
             ctx,
             Action::changes(tr!("props-write-set-props-properties")).of(sheet),
             work,
@@ -1443,12 +1449,8 @@ impl Explorer {
                     return Reply::none();
                 };
                 let moved = (w.renames.iter())
-                    .filter_map(|(from, to, id)| ex.after_rename(from, to, *id, ctx))
+                    .filter_map(|(from, to, _)| ex.follow_rename(from, to, ctx))
                     .fold(Reply::none(), Reply::and);
-                let undos = w.allowed;
-                if !undos.is_empty() {
-                    ex.record_undos(ctx, move |all| all.push_all(undos));
-                }
                 ex.allow_inside(w.whole, picked, ctx);
                 let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
                 let kept = reprisefs::rights::kept_box(&w.kept);
@@ -1542,33 +1544,41 @@ impl Explorer {
         let to = new_name.map(|name| info.path.with_file_name(name));
         let from = info.path.clone();
         let picked = attrs.allow.clone();
-        let work = move |gate: &Gate| -> Option<Result<_, String>> {
+        let work = move |gate: &Gate| -> (Option<Result<_, String>>, crate::acting::Entries) {
             if !gate.change(&from) {
-                return None;
+                return (None, Vec::new());
             }
             if let Err(e) = attrs.check(&from) {
-                return Some(Ok((None, from, Err(e), (None, false))));
+                return (Some(Ok((None, from, Err(e), false))), Vec::new());
             }
             // Carries the item's `.hidden` line over to the new name.
             if let Some(to) = &to
                 && let Err(e) = reprisefs::hidden::rename(&from, to)
             {
-                return Some(Err(reprisefs::names::failed_text(&old, &e)));
+                return (
+                    Some(Err(reprisefs::names::failed_text(&old, &e))),
+                    Vec::new(),
+                );
             }
-            let id = to.as_deref().and_then(reprisefs::undo::file_id);
+            let renamed = to.clone().map(|to| {
+                let id = reprisefs::undo::file_id(&to);
+                let from = from.clone();
+                Undoable::Rename { from, to, id }
+            });
             let path = to.clone().unwrap_or(from);
             let before = attrs.before(&path);
             let write = reprisefs::props::write_item(&path, &attrs, hidden, tree);
             let undo = before.and_then(|b| b.undo(&path));
             let whole = attrs.whole(&path);
-            Some(Ok((to.map(|to| (to, id)), path, write, (undo, whole))))
+            let undos = [renamed, undo].into_iter().flatten().map(|u| vec![u]);
+            (Some(Ok((to, path, write, whole))), undos.collect())
         };
-        self.act(
+        self.act_undoably(
             ctx,
             Action::changes(tr!("props-write-props-properties")).of(sheet),
             work,
             move |ex, done, ctx| {
-                let (renamed, path, write, (undo, whole)) = match done {
+                let (renamed, path, write, whole) = match done {
                     None => return Reply::none(),
                     Some(Err(text)) => {
                         return ex.message_over(
@@ -1580,16 +1590,12 @@ impl Explorer {
                     }
                     Some(Ok(done)) => done,
                 };
-                let moved = (renamed.as_ref())
-                    .and_then(|(to, id)| ex.after_rename(&info.path, to, *id, ctx));
-                if let Some(undo) = undo {
-                    ex.record_undos(ctx, move |undos| undos.push(undo));
-                }
+                let moved = (renamed.as_ref()).and_then(|to| ex.follow_rename(&info.path, to, ctx));
                 if whole && write.is_ok() {
                     ex.allow_inside(vec![path.clone()], picked, ctx);
                 }
                 let written = ex.attrs_written(write, &path, &info.path, close, sheet, ctx);
-                if let Some((to, _)) = renamed.filter(|_| selected) {
+                if let Some(to) = renamed.filter(|_| selected) {
                     ex.select_renamed(to, ctx);
                 }
                 moved.unwrap_or_default().and(written)
