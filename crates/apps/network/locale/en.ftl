@@ -560,6 +560,7 @@ nm-key-not-kept = The key was not changed: the keyring is locked or no secret ag
 nm-vpn-secret-not-kept = The connection was not saved: the keyring is locked or no secret agent is running, and only the keyring may keep the password or key typed for it.
 nm-key-in-keyfile = The keyring is locked or no secret agent is running, so the key is kept in the network's settings file under /etc/NetworkManager, which only administrators can read.
 nm-vpn-secret-in-memory = The connection was saved, but the keyring did not keep the password or key typed for it. It is used until a restart, and asked again after that.
+nm-wifi-key-in-memory = The settings were saved, but the keyring did not keep the key typed for this network. It is used until a restart, and asked again after that.
 nm-key-in-memory = The key was not saved: the keyring did not keep it, and it could not be written to the network's settings file. The network connects now, and its key is asked again after a restart.
 nm-save-no-bus = The settings were not saved: NetworkManager is not running.
 nm-settings-changed = The network's settings changed meanwhile. Try again.

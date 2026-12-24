@@ -105,6 +105,19 @@ fn set_cue(f: &mut Form, id: &str, cue: &str) {
     }
 }
 
+/// What an empty preshared key field stands for. One shown here and cleared is dropped, not asked.
+fn psk_cue(peer: &wg::Peer) -> String {
+    if !peer.held_psk.is_empty() {
+        String::new()
+    } else if peer.psk_flags != 0 {
+        asked_cue()
+    } else if peer.keeps_psk() {
+        keep_cue()
+    } else {
+        String::new()
+    }
+}
+
 fn row_y(i: i32) -> i32 {
     ROW_Y + i * PITCH
 }
@@ -182,7 +195,9 @@ fn iface_page(cfg: &wg::Config) -> Form {
         ),
     ]);
     if cfg.key_flags != 0 {
-        set_cue(&mut f, "key", &asked_cue());
+        if cfg.agent_key.is_empty() {
+            set_cue(&mut f, "key", &asked_cue());
+        }
         f.set_enabled("key", wg::typed(cfg.key_flags));
         f.set_enabled("generate", wg::typed(cfg.key_flags));
     } else if cfg.stored_key {
@@ -374,14 +389,7 @@ impl WgSheet {
         let f = self.peers_form();
         set_field(f, "pk", &peer.public_key);
         set_field(f, "psk", &peer.preshared_key);
-        let cue = if peer.psk_flags != 0 {
-            asked_cue()
-        } else if peer.stored_psk {
-            keep_cue()
-        } else {
-            String::new()
-        };
-        set_cue(f, "psk", &cue);
+        set_cue(f, "psk", &psk_cue(&peer));
         set_field(f, "endpoint", &peer.endpoint);
         set_field(f, "allowed", &wg::join(&peer.allowed_ips));
         set_field(
@@ -419,28 +427,17 @@ impl WgSheet {
         };
         let f = &self.sheet.pages[TAB_PEERS];
         let keepalive = f.edit_text("keepalive").trim();
-        let public_key = f.edit_text("pk").trim().to_string();
-        // A stored or agent-held preshared key belongs to the public key it was saved with.
-        let same = self.peers[i].public_key == public_key;
-        let stored_psk = self.peers[i].stored_psk && same;
         let peer = wg::Peer {
-            public_key,
-            stored_psk,
-            psk_flags: self.peers[i].psk_flags,
-            agent_psk: if same {
-                self.peers[i].agent_psk.clone()
-            } else {
-                Psk::default()
-            },
+            public_key: f.edit_text("pk").trim().to_string(),
             preshared_key: Psk::new(f.edit_text("psk").trim()),
             endpoint: f.edit_text("endpoint").trim().to_string(),
             allowed_ips: wg::split(f.edit_text("allowed")),
             keepalive: keepalive.parse::<u16>().ok().filter(|&k| k != 0),
+            ..self.peers[i].clone()
         };
+        let cue = psk_cue(&peer);
         self.peers[i] = peer;
-        if !stored_psk && self.peers[i].psk_flags == 0 {
-            set_cue(self.peers_form(), "psk", "");
-        }
+        set_cue(self.peers_form(), "psk", &cue);
     }
 
     pub fn config(&self) -> wg::Config {
@@ -1052,6 +1049,7 @@ mod tests {
         c.private_key = Psk::new("");
         c.stored_key = true;
         c.peers[0].stored_psk = true;
+        c.peers[0].saved_key = KEY_B.into();
         c
     }
 
@@ -1113,16 +1111,20 @@ mod tests {
         assert_eq!(f.focus(), f.index_of("key"));
     }
 
+    fn edit_peer(s: &mut WgSheet, id: &'static str, text: &str) {
+        set_field(&mut s.sheet.pages[TAB_PEERS], id, text);
+        let changed = form::Event::Changed(id);
+        s.event(propsheet::Event::Page(TAB_PEERS, changed));
+    }
+
     #[test]
-    fn a_new_public_key_drops_the_stored_preshared_key() {
+    fn a_stored_preshared_key_is_kept_with_its_own_public_key_alone() {
         let mut s = WgSheet::new(&kept(), Some("/Settings/4".into()));
-        set_field(&mut s.sheet.pages[TAB_PEERS], "pk", KEY_A);
-        s.event(propsheet::Event::Page(
-            TAB_PEERS,
-            form::Event::Changed("pk"),
-        ));
-        assert!(!s.config().peers[0].stored_psk);
-        assert_eq!(cue_of(&s.sheet.pages[TAB_PEERS], "psk"), "");
+        for (public_key, keeps, cue) in [(KEY_A, false, String::new()), (KEY_B, true, keep_cue())] {
+            edit_peer(&mut s, "pk", public_key);
+            assert_eq!(s.config().peers[0].keeps_psk(), keeps, "{public_key}");
+            assert_eq!(cue_of(&s.sheet.pages[TAB_PEERS], "psk"), cue);
+        }
     }
 
     fn type_into(f: &mut Form, id: &str, s: &str) -> form::Event {
@@ -1590,19 +1592,47 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_held_preshared_key_stays_with_the_public_key_it_was_saved_for() {
+    fn an_agent_held_preshared_key_that_is_cleared_goes_whatever_became_of_the_public_key() {
         let mut c = cfg();
         c.key_flags = 1;
         c.agent_key = Psk::new(KEY_A);
         c.peers[0].psk_flags = 1;
-        c.peers[0].agent_psk = Psk::new(KEY_A);
-        let mut s = WgSheet::new(&c, Some("/Settings/4".into()));
-        s.take_peer_fields();
-        let out = s.config();
-        assert_eq!((&*out.agent_key, &*out.peers[0].agent_psk), (KEY_A, KEY_A));
-        set_field(&mut s.sheet.pages[TAB_PEERS], "pk", KEY_A);
-        s.take_peer_fields();
-        assert_eq!(&*s.config().peers[0].agent_psk, "");
+        c.peers[0].preshared_key = Psk::new(KEY_A);
+        c.peers[0].held_psk = Psk::new(KEY_A);
+        c.peers[0].saved_key = KEY_B.into();
+        let sent = |s: &WgSheet| {
+            let text = |v: &zbus::Variant| String::try_from(v.clone()).unwrap();
+            let wireguard = &wg::settings(&s.config(), None)["wireguard"];
+            let peers = Vec::<std::collections::HashMap<String, zbus::Variant>>::try_from(
+                wireguard["peers"].clone(),
+            )
+            .unwrap();
+            (
+                peers[0].get("preshared-key").map(text),
+                u32::try_from(peers[0]["preshared-key-flags"].clone()).unwrap(),
+                wireguard.get("private-key").map(text),
+            )
+        };
+        let key = || Some(KEY_A.to_string());
+        for (public_key, untouched) in [(KEY_B, (None, 1, None)), (KEY_A, (key(), 1, None))] {
+            let mut s = WgSheet::new(&c, Some("/Settings/4".into()));
+            for (page, id) in [(TAB_IFACE, "key"), (TAB_PEERS, "psk")] {
+                let cue = cue_of(&s.sheet.pages[page], id);
+                assert_eq!(
+                    cue, "",
+                    "{id}: clearing it drops the key, nothing asks for it"
+                );
+            }
+            edit_peer(&mut s, "pk", KEY_A);
+            edit_peer(&mut s, "pk", public_key);
+            assert_eq!(sent(&s), untouched, "{public_key}");
+            edit_peer(&mut s, "psk", "");
+            assert_eq!(
+                sent(&s),
+                (None, crate::rules::NOT_REQUIRED, key()),
+                "{public_key}: not asked at a connect, and the update carries a secret"
+            );
+        }
     }
 
     #[test]
