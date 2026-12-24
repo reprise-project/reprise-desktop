@@ -306,14 +306,6 @@ impl Window {
                 Rect::new(MARGIN, PROGRESS_Y - c.progress_up(), wide, LINE_H),
             ),
             ("check", Rect::new(MARGIN, btn_y, CHECK_W, BUTTON_H)),
-            (
-                "programs",
-                Rect::new(PROGRAMS_X, btn_y, PROGRAMS_W, BUTTON_H),
-            ),
-            (
-                "restart",
-                Rect::new(RESTART_X - c.width, btn_y, ACT_W, BUTTON_H),
-            ),
             ("act", Rect::new(ACT_X - c.width, btn_y, ACT_W, BUTTON_H)),
             (
                 "close",
@@ -536,21 +528,32 @@ impl Window {
             item.control = button(&label, enabled, true);
         }
         self.restart_beside = restart && install;
-        let beside = if self.restart_beside {
-            button(&tr!("restart-now"), true, false)
-        } else {
-            Control::Blank
-        };
-        if let Some(item) = self.form.item_mut("restart") {
-            item.control = beside;
-        }
-        let room = RESTART_X - self.cut.width - BUTTON_GAP - (PROGRAMS_X + PROGRAMS_W);
-        let programs = match self.restart_beside && room < 0 {
-            true => Control::Blank,
-            false => button(&tr!("open-programs"), true, false),
-        };
-        if let Some(item) = self.form.item_mut("programs") {
-            item.control = programs;
+        let (restart_x, y) = (RESTART_X - self.cut.width, BTN_Y - self.cut.under());
+        let programs = !self.restart_beside || PROGRAMS_X + PROGRAMS_W + BUTTON_GAP <= restart_x;
+        for (id, there, label, x, w) in [
+            (
+                "programs",
+                programs,
+                tr!("open-programs"),
+                PROGRAMS_X,
+                PROGRAMS_W,
+            ),
+            (
+                "restart",
+                self.restart_beside,
+                tr!("restart-now"),
+                restart_x,
+                ACT_W,
+            ),
+        ] {
+            let Some(item) = self.form.item_mut(id) else {
+                continue;
+            };
+            // A blank item paints the band over what it covers, and these two can share a place.
+            (item.control, item.rect) = match there {
+                true => (button(&label, true, false), Rect::new(x, y, w, BUTTON_H)),
+                false => (Control::Blank, Rect::default()),
+            };
         }
         let blank = |id: &str| {
             let item = self.form.item(id);
@@ -1379,6 +1382,11 @@ mod tests {
                 });
                 let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
                 assert!(!short.iter().any(|s| told.contains(s)), "{at}: {short:?}");
+                let programs = forms.text.rect(w.form.item("programs").unwrap().rect);
+                let y = programs.y + programs.height / 2;
+                let across = (programs.x..programs.right()).map(|x| c.get(x, y));
+                let label = across.collect::<BTreeSet<_>>().len() > 2;
+                assert!(label, "{at}: the text says to click Programs...");
                 w.sync(
                     &Phase::Ready,
                     std::slice::from_ref(&row),
@@ -1437,14 +1445,13 @@ mod tests {
                 let mut c = Canvas::new(width as u32, height as u32);
                 w.draw(&mut c, &env.text, &forms, &forms, &Phase::Ready);
                 let rect = |id: &str| w.form.rect(id).unwrap();
-                for id in ["message", "progress", "check", "restart", "act", "close"] {
+                for id in ["message", "progress", "check", "programs", "act", "close"] {
                     let r = rect(id);
                     assert!(
                         r.right() <= width && r.bottom() <= height,
                         "{at}: {id} is {r:?}"
                     );
                 }
-                assert!(rect("check").right() < rect("restart").x, "{at}");
                 assert!(rect("check").right() < rect("programs").x, "{at}");
                 assert!(rect("programs").right() < rect("act").x, "{at}");
                 let mut due = Window::new(None, Family::Debian);
@@ -1456,8 +1463,10 @@ mod tests {
                     Control::Blank => "check",
                     _ => "programs",
                 };
+                let beside = due.form.rect("restart").unwrap();
+                assert!(beside.right() <= width && beside.bottom() <= height, "{at}");
                 assert!(
-                    due.form.rect(end).unwrap().right() < due.form.rect("restart").unwrap().x,
+                    due.form.rect(end).unwrap().right() < beside.x,
                     "{at}: Restart Now covers {end}"
                 );
                 let list = w.list_rect();
