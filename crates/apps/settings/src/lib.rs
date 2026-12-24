@@ -1325,32 +1325,6 @@ impl SettingsApp {
             }
         }
     }
-
-    /// Remove drops a user entry's file at once; a system entry only unchecks.
-    fn remove_selected(&mut self) -> Reply {
-        let Some(e) = self
-            .list
-            .selection
-            .picked()
-            .and_then(|i| self.entries.get(i))
-            .cloned()
-        else {
-            return Reply::none();
-        };
-        match autostart::remove(&self.user_autostart(), &e) {
-            Ok(()) => self.rescan(),
-            Err(err) => {
-                log::warn!("remove {}: {err}", e.id);
-                self.fail(&tr!(
-                    "lib-cannot-remove",
-                    name = e.name.to_string(),
-                    why = err.to_string()
-                ));
-            }
-        }
-        self.sync_apply();
-        Reply::redraw()
-    }
 }
 
 impl App for SettingsApp {

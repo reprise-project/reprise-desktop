@@ -1,5 +1,5 @@
 //! The Backup page's Export... and Import..., and the question box that confirms a step (these,
-//! Restore Defaults and turning off Password Prompt) before it writes.
+//! Restore Defaults, turning off Password Prompt and Remove on the Startup page) before it writes.
 
 use crate::backup::{self, Bundle, Roots};
 use crate::filepick::Pick;
@@ -12,7 +12,7 @@ use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-/// What OK in a question box goes on to do.
+/// What the first button of a question box goes on to do.
 pub(crate) enum Then {
     Export(PathBuf),
     Import(PathBuf, Bundle),
@@ -20,6 +20,8 @@ pub(crate) enum Then {
     NewCertificate,
     /// Uncheck this Startup row.
     StopAutostart(usize),
+    /// Delete the file of the Startup entry with this id.
+    RemoveStartup(String),
 }
 
 /// The text Import asks with: the file, what it replaces and where the current files go.
@@ -59,6 +61,19 @@ pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Me
 impl SettingsApp {
     /// Asks `said` with OK and Cancel, once the questions before it are answered.
     pub(crate) fn ask(&mut self, said: Message, then: Then) {
+        self.question(said, tr!("backuphost-ok"), 0, then);
+    }
+
+    /// Asks whether to remove the Startup entry `id`, called `name`: Remove and Cancel, which is
+    /// the default.
+    pub(crate) fn ask_remove_startup(&mut self, id: String, name: &str) {
+        let said = tr!("backuphost-remove-startup-question", name = name);
+        let yes = tr!("backuphost-remove");
+        self.question(said.into(), yes, 1, Then::RemoveStartup(id));
+    }
+
+    /// `yes` and Cancel under `said`, with the button at `default` as the default.
+    fn question(&mut self, said: Message, yes: String, default: usize, then: Then) {
         let Message { text, lists, .. } = said;
         let msg = MsgBox::new(
             tr!("backuphost-reprise-settings"),
@@ -66,8 +81,8 @@ impl SettingsApp {
                 text,
                 lists,
                 icon: self.display.icon.clone(),
-                buttons: vec![tr!("backuphost-ok"), tr!("backuphost-cancel")],
-                default: 0,
+                buttons: vec![yes, tr!("backuphost-cancel")],
+                default,
                 max_w: repriseapp::dialog_max_w(),
                 ..Default::default()
             },
@@ -101,6 +116,7 @@ impl SettingsApp {
                 }
                 self.sync_apply();
             }
+            Then::RemoveStartup(id) => self.remove_startup(&id),
         }
     }
 

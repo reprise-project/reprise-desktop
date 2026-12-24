@@ -270,7 +270,7 @@ impl SettingsApp {
                     self.open_add(pick);
                     Reply::redraw_all()
                 }
-                pages::REMOVE => self.remove_selected(),
+                pages::REMOVE => self.remove_picked(),
                 defaultspage::CHANGE => self.open_chooser(),
                 defaultspage::RESTORE => self.restore_default(),
                 pages::FORGET => self.forget_permission(),
@@ -432,7 +432,7 @@ impl SettingsApp {
                 if key == form::Key::Edit(EditKey::Delete { word: false }) {
                     match crate::registry::open(&self.sheet) {
                         Page::Shortcuts => return self.remove_shortcut(),
-                        Page::Startup => return self.delete_startup(),
+                        Page::Startup => return self.remove_picked(),
                         _ => {}
                     }
                 }
