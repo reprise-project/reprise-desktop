@@ -1,8 +1,8 @@
 //! Delete and Rename inside a zip, and their Undo: what a rewrite leaves out, renames or puts
 //! back, checked on the listing and central directory it reads. A Delete that Undo can take back
 //! first copies what it takes out into a zip of its own in its history's folder
-//! ([`crate::undo::SharedUndo::kept_dir`]), by one bsdtar child whose `-s` rules keep those
-//! entries and drop every other, and runs only once that copy holds exactly them; Undo adds the
+//! ([`crate::undo::SharedUndo::kept_dir`]), by one bsdtar child that includes those entries alone,
+//! and runs only once that copy holds exactly them; Undo adds the
 //! copy's entries back once nothing in the zip took their place, and removes it. The history entry
 //! naming a copy owns it: the copy goes when the entry leaves the history or its Undo lands, and
 //! nothing else removes it but a new session's [`crate::undo::SharedUndo::forget`]. A copy no
@@ -468,21 +468,6 @@ fn drops_escapes() -> bool {
     })
 }
 
-/// Rules keeping the entries at or below `roots`, with or without a leading `./` run, as they
-/// are and dropping every other: a rule matching a whole name writes it back (`~`), and the last
-/// empties what no rule matched, which leaves the entry out. A name a root's rule matched is left
-/// empty for the rules after it.
-fn keep_rules(roots: &[PathBuf]) -> Result<Vec<OsString>, String> {
-    let mut all = Vec::new();
-    for root in roots {
-        let r = regex(root.as_os_str().as_bytes());
-        all.push(rule(&[DOTS, &r[..], b"$"].concat(), b"~"));
-        all.push(rule(&[DOTS, &r[..], b"/.*$"].concat(), b"~"));
-    }
-    all.push(rule(b".*", b""));
-    rules(all.into_iter().collect())
-}
-
 /// A Delete's copy until a history entry owns it: removed when dropped unless [`KeptFile::keep`]
 /// was called, and held locked meanwhile so no [`crate::undo::SharedUndo::forget`] takes it.
 #[derive(Debug)]
@@ -530,16 +515,20 @@ impl Drop for KeptFile {
 }
 
 /// The argument list of the child copying the entries at or below `roots` out of the zip on its
-/// stdin into a zip on its stdout.
-pub(super) fn keep_argv(roots: &[PathBuf]) -> Result<Vec<OsString>, String> {
+/// stdin into a zip on its stdout. A pattern bsdtar includes by starts at the entry's name, past
+/// its leading `./` run, and takes what is below it too.
+pub(super) fn keep_argv(roots: &[PathBuf]) -> Vec<OsString> {
     let os = |s: &str| OsString::from(s);
     let mut argv: Vec<OsString> = ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"]
         .map(os)
         .into();
     argv.push(os("zip"));
-    argv.extend(keep_rules(roots)?);
+    for root in roots {
+        let below = archive::escaped(root.as_os_str().as_bytes());
+        argv.extend([os("--include"), OsString::from_vec(below)]);
+    }
     argv.push(os("@/proc/self/fd/0"));
-    Ok(argv)
+    argv
 }
 
 /// Whether the copy `copy` holds exactly the entries `taken` fingerprints and the listing

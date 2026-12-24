@@ -253,7 +253,6 @@ fn zip(
     m.add_totals(total);
     m.set_phase(Phase::Copying);
     let (file, tmp) = ops::create_temp_beside(&c.zip, None).map_err(io_err)?;
-    drop(file);
     let undo = |e: Failure| {
         if let Err(err) = std::fs::remove_file(&tmp) {
             log::warn!("reprisefs: cannot remove {}: {err}", tmp.display());
@@ -332,6 +331,8 @@ fn zip(
         let said = extract::said(&first.unwrap_or_default(), "bsdtar stopped.");
         return Err(undo(Failure::Tool(locate(said, &zipped))));
     }
+    crate::archive::unflag_bad_names(&file).map_err(|e| undo(io_err(e)))?;
+    drop(file);
     let made = ops::rename_numbered(&tmp, &c.zip).map_err(|e| undo(io_err(e)))?;
     Ok((Some(made), left))
 }
@@ -664,6 +665,22 @@ mod tests {
         let listed = crate::archive::list(&c.zip, &Meter::default()).unwrap();
         let listed: Vec<_> = (listed.iter()).map(|e| (e.path.clone(), e.size)).collect();
         assert_eq!(listed, [(PathBuf::from("@x"), 2)], "the zip holds @x alone");
+    }
+
+    #[test]
+    fn a_file_whose_name_is_not_utf8_goes_into_a_zip_that_lists_it() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("d");
+        let file = d.join(OsStr::from_bytes(b"caf\xe9.txt"));
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(&file, "a").unwrap();
+        let c = Compress {
+            paths: vec![d],
+            zip: t.path().join("d.zip"),
+        };
+        events(&c, &Meter::default(), None);
+        let listed = crate::archive::list(&c.zip, &Meter::default()).unwrap();
+        assert_eq!(listed[1].path, file.strip_prefix(t.path()).unwrap());
     }
 
     #[test]
