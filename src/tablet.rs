@@ -445,15 +445,15 @@ impl State {
             }
             return;
         }
-        if down && self.consent_refuses_button(BTN_TOUCH, true, pos) {
-            return;
-        }
         let serial = SERIAL_COUNTER.next_serial();
         if !down {
             handle.up(self, &UpEvent { serial, time });
             return;
         }
         self.tool_pressed(desc);
+        if self.consent_refuses_button(BTN_TOUCH, true, pos) {
+            return;
+        }
         if let Hit::Surface {
             window, surface, ..
         } = self.scene_hit(pos)
@@ -497,11 +497,11 @@ impl State {
         } else if !pressed && self.consent_refuses_button(button, false, pos) {
             // A refused press's release stays away with it, wherever the tool went since.
         } else if focused {
-            if pressed && self.consent_refuses_button(button, true, pos) {
-                return;
-            }
             if pressed {
                 self.tool_pressed(desc);
+                if self.consent_refuses_button(button, true, pos) {
+                    return;
+                }
             }
             let state = match pressed {
                 true => ButtonState::Pressed,

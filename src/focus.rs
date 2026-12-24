@@ -272,6 +272,7 @@ impl State {
         if client.is_some() {
             self.desktop_pressed = false;
         }
+        self.turns.pressed();
         self.turns.input_to(client);
         crate::sessionend::used(self, client);
         self.pressed_for_inhibitors();

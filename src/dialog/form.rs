@@ -153,6 +153,8 @@ impl Measured {
             Measured::Consent(f) => {
                 let mut form = msgbox::form(f, text, px, u);
                 form.set_consent();
+                // It opens on the user's own act, so the click that gives it the keyboard counts.
+                form.set_armed();
                 (msgbox::client(f, text, px, u), form)
             }
         }

@@ -255,6 +255,8 @@ pub struct Turns {
     client_input: Option<Instant>,
     /// When the last press or key went anywhere.
     input: Option<Instant>,
+    /// When the last two presses, touches or taps came, the older first.
+    presses: [Option<Instant>; 2],
     /// The count when the act whose job answer runs now queued it ([`State::as_of`]).
     act: Option<u64>,
     /// Every input but a key into a client, turn or not: presses, touches, taps and input to
@@ -304,6 +306,16 @@ impl Turns {
     /// counts before Reprise acts on it, so what is minted on it counts from it.
     pub fn input_to(&mut self, client: Option<&Client>) {
         self.heard(client, false);
+    }
+
+    /// A press, touch or tap comes, once for each and before anything acts on it.
+    pub fn pressed(&mut self) {
+        self.presses = [self.presses[1], Some(Instant::now())];
+    }
+
+    /// Whether another press came within `within` before `now`, not counting the newest.
+    pub fn press_follows(&self, within: Duration, now: Instant) -> bool {
+        self.presses[0].is_some_and(|at| now.saturating_duration_since(at) < within)
     }
 
     /// The user's key goes to `client`, or to Reprise for None.
@@ -427,11 +439,12 @@ impl Turns {
         }
     }
 
-    /// Moves the last press or key into a client `by` into the past.
+    /// Moves the last presses and keys `by` into the past.
     #[cfg(test)]
     pub fn age_client_input(&mut self, by: Duration) {
         self.client_input = self.client_input.map(|at| at - by);
         self.input = self.input.map(|at| at - by);
+        self.presses = self.presses.map(|p| p.map(|at| at - by));
     }
 
     /// Whether the user pressed or typed into a client within `within` before `now`.

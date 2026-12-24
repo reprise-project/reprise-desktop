@@ -833,6 +833,37 @@ pub(crate) fn calc_launcher() -> reprisefs::program::LauncherAsk {
 }
 
 #[test]
+fn the_first_click_on_a_box_counts_while_a_window_has_the_keyboard() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let app = h.map_toplevel(&mut c, "app", 100, 100);
+    for (name, d) in every_dialog(&h) {
+        h.state.open_dialog(d);
+        // The location prompt grants something to a program: its first click only raises it.
+        if name == "location_prompt" || h.state.dialog_is_modal() {
+            h.state.close_all_dialogs();
+            continue;
+        }
+        let form = h.state.dialogs.views[0].dialog.form();
+        if form.is_some_and(|f| f.open_page().is_consent()) {
+            std::thread::sleep(reprisekit::controls::form::CONSENT_ARM);
+            h.state.focus_window(app.id);
+            h.state.pressed_into(None);
+            h.click_dialog_close(0);
+            assert!(h.state.dialog_has_keyboard(), "{name}: a double click");
+            let ms = h.state.config.theme.metrics.double_click_ms as u64;
+            let double = std::time::Duration::from_millis(ms);
+            h.state.turns.age_client_input(double);
+        }
+        h.state.focus_window(app.id);
+        assert!(!h.state.dialog_has_keyboard(), "{name}");
+        h.click_dialog_close(0);
+        assert!(h.state.dialogs.views.is_empty(), "{name}");
+    }
+}
+
+#[test]
 fn every_dialog_holds_one_box_per_constructor() {
     let source = include_str!("../dialog/build.rs");
     let constructor = |f: &&str| {
