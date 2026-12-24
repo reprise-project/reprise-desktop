@@ -1,10 +1,11 @@
 //! Each note as two files in the notes folder: `<id>.txt`, its text, and `<id>.note`, its colour
 //! and size as `key = value` lines. Ids are the creation time in milliseconds, so they sort by age.
 
+use reprisefs::notes::is_text;
 use reprisekit::controls::stickynote::Colour;
 use std::collections::HashSet;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,11 +15,6 @@ pub struct Saved {
     pub colour: Colour,
     /// Of the client area, logical px.
     pub size: Option<(i32, i32)>,
-}
-
-/// `$XDG_DATA_HOME/reprise/notes`.
-pub fn dir() -> Option<PathBuf> {
-    Some(reprisexdg::data_home()?.join("reprise").join("notes"))
 }
 
 /// Oldest first. A `.note` without its text is left out; a text without its `.note` is a yellow
@@ -32,7 +28,7 @@ pub fn load(dir: &Path) -> Vec<Saved> {
         .filter_map(|e| {
             let path = e.path();
             let id = path.file_stem()?.to_str()?.to_string();
-            if path.extension()? != "txt" {
+            if !is_text(&path) {
                 return None;
             }
             let text = std::fs::read_to_string(&path).ok()?;
@@ -58,7 +54,8 @@ pub fn ids(dir: &Path) -> HashSet<String> {
     (entries.flatten())
         .filter_map(|e| {
             let path = e.path();
-            (path.extension()? == "txt").then_some(path.file_stem()?.to_str()?.to_string())
+            let id = path.file_stem()?.to_str()?;
+            is_text(&path).then(|| id.to_string())
         })
         .collect()
 }

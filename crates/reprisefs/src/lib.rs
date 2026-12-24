@@ -68,6 +68,7 @@ pub mod names;
 pub mod netshare;
 pub mod netspeed;
 pub mod newshortcut;
+pub mod notes;
 pub mod opened;
 pub mod ops;
 pub mod orient;

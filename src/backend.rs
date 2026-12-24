@@ -27,6 +27,7 @@ mod steps;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use commit::join_until;
 #[cfg(test)]
 pub(crate) use session::{activate as activate_session, pause as pause_session};
 
