@@ -696,6 +696,30 @@ fn the_new_tab_menu_has_menu_item_nodes_and_focus_follows_the_highlight() {
 }
 
 #[test]
+fn the_new_tab_menu_opens_while_home_does_not_answer() {
+    use reprisekit::access::accesskit::Role;
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    t.settings.profiles = vec![settings::Profile {
+        name: "Work".into(),
+        command: "htop".into(),
+    }];
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("config"), "Host box\n").unwrap();
+    assert_eq!(t.home.ssh_hosts(dir.path().into()), ["box"]);
+    let _go = t.home.stop();
+    let asked = std::time::Instant::now();
+    assert!(t.home.ssh_hosts(dir.path().into()).is_empty());
+    t.event(MAIN, key(u32::from(b' '), true, true), &mut ctx);
+    assert!(asked.elapsed() < home::WAIT, "it waited on home");
+    let mut tree = Tree::window("Terminal", ctx.size);
+    t.access(MAIN, &mut tree, &ctx);
+    for row in ["sh", "Work"] {
+        assert!(tree.find(Role::MenuItem, row).is_some(), "{row}");
+    }
+}
+
+#[test]
 fn closing_a_tab_mid_press_drops_the_press() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);

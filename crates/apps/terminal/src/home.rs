@@ -2,6 +2,7 @@
 //! mount that stopped answering. The loop waits [`WAIT`] at most.
 
 use crate::settings::{self, Settings, State};
+use crate::sshhosts;
 use reprisexdg::worker::Worker;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -125,6 +126,15 @@ impl Home {
     pub(crate) fn save_state(&self, path: &Path, state: State) {
         let path = path.to_path_buf();
         self.worker.run(WAIT, move || state.save(&path));
+    }
+
+    /// The hosts of the `config` in `dir`, none past [`WAIT`].
+    pub(crate) fn ssh_hosts(&self, dir: PathBuf) -> Vec<String> {
+        let hosts = self.worker.ask(WAIT, move || sshhosts::read(&dir));
+        hosts.unwrap_or_else(|| {
+            log::warn!("home does not answer; the New Tab menu lists no ssh hosts");
+            Vec::new()
+        })
     }
 
     /// True past [`WAIT`] too: a shell that then does not start leaves the login shell.
