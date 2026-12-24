@@ -684,6 +684,22 @@ pub fn mount_went(shown: &Path, left: &Path, mounted: bool, gvfs: &Path) -> bool
     holder.is_some_and(|h| h.starts_with(left) && (h != left || h == gvfs || !mounted))
 }
 
+/// The mount point of the udisks drive that `dir` is on. Outermost first, so that no look walks
+/// through a mount that may not answer.
+pub fn drive_root(dir: &Path) -> Option<PathBuf> {
+    let mut at = drive_folders(dir);
+    at.reverse();
+    (at.into_iter().find(|d| crate::listing::is_mount_root(d))).map(Path::to_path_buf)
+}
+
+/// The folders at and above `dir` that udisks may have mounted a drive on, innermost first.
+fn drive_folders(dir: &Path) -> Vec<&Path> {
+    let media = |d: &Path| d == Path::new("/run/media") || d == Path::new("/media");
+    (dir.ancestors())
+        .filter(|d| d.ancestors().skip(1).take(2).any(media))
+        .collect()
+}
+
 /// Whether `mount_point` is under `/run/media` or `/media`, where udisks mounts the drives a user
 /// plugs in or opens.
 pub(crate) fn drive_mount(mount_point: &Path) -> bool {
@@ -1272,6 +1288,18 @@ fn root_of(mounts: &[u8]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drive_is_mounted_one_or_two_folders_below_the_media_folder() {
+        let of = |dir: &'static str| drive_folders(Path::new(dir));
+        let stick = Path::new("/run/media/ann/STICK");
+        let ann = Path::new("/run/media/ann");
+        assert_eq!(of("/run/media/ann/STICK/a/b"), [stick, ann]);
+        assert_eq!(of("/run/media/ann/STICK"), [stick, ann]);
+        assert_eq!(of("/media/nas"), [Path::new("/media/nas")]);
+        assert!(of("/run/media").is_empty());
+        assert!(of("/home/ann/media/STICK").is_empty());
+    }
 
     #[test]
     fn a_drive_or_share_went_when_nothing_is_left_below_the_folder_it_was_mounted_in() {

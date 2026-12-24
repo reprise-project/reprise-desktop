@@ -624,6 +624,9 @@ impl Explorer {
     /// its whole drive or share went. Which folders still exist is asked on a listing thread; a later answer (a dead mount) lands on a wake
     /// ([`Explorer::take_gone`]), dropped if the window has moved on by then.
     pub(crate) fn follow_gone(&mut self, from: &Path, ctx: &mut Ctx) -> Reply {
+        if let Some(reply) = self.leave_drive(ctx) {
+            return reply;
+        }
         let from = from.to_path_buf();
         let old = self.place.path();
         let read = move || {
@@ -654,6 +657,19 @@ impl Explorer {
         let gone = self.going.as_ref()?.1.take()?;
         let (from, _) = self.going.take()?;
         (from == self.place).then(|| self.follow_gone_to(gone, ctx))
+    }
+
+    /// Shows Computer once the drive of the shown folder is unmounted; None while it is mounted or
+    /// the window is on its way to another place.
+    pub(crate) fn leave_drive(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let root = self.on_drive.as_deref()?;
+        let going_on = (self.reading.as_ref()).is_some_and(|r| r.key.0 != self.place);
+        if going_on || reprisefs::listing::is_mount_root(root) {
+            return None;
+        }
+        self.on_drive = None;
+        self.history.replace(Place::Computer);
+        Some(self.show(Place::Computer, ctx))
     }
 
     fn follow_gone_to(&mut self, gone: Gone, ctx: &mut Ctx) -> Reply {

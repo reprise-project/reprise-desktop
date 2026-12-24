@@ -69,6 +69,9 @@ impl Explorer {
         }
         // Computer's node lists the unmounted drives too, which come and go without a mount.
         self.refill_tree_node(&Place::Computer, ctx);
+        if let Some(r) = self.leave_drive(ctx) {
+            return closed.and(r);
+        }
         if self.place == Place::Computer || (moved && self.place == Place::RecycleBin) {
             return closed.and(self.refresh(ctx));
         }
