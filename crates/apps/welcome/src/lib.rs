@@ -1752,7 +1752,7 @@ mod tests {
             !repriseapp::Extended::hidden(app)
         });
         assert!(
-            !repriseconf::welcome::pending(&state),
+            !repriseconf::welcome::pending(&state).unwrap(),
             "the flag is cleared"
         );
     }

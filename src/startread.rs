@@ -313,6 +313,13 @@ pub fn migrate(config: &Path, first_login: bool) -> bool {
     marked == Some(true)
 }
 
+/// Whether Welcome has to show at this login, asked behind [`migrate`]'s mark; also when `state`
+/// does not read or answer within [`WAIT`], as Welcome looks itself.
+pub fn welcome_due(state: PathBuf) -> bool {
+    let due = READS.ask(WAIT, move || repriseconf::welcome::pending(&state));
+    due.is_none_or(|due| due.unwrap_or(true))
+}
+
 /// False when home does not answer within [`WAIT`].
 pub fn absent_within(path: PathBuf) -> bool {
     let absent = READS.ask(WAIT, move || {

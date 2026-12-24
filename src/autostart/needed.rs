@@ -2,12 +2,15 @@
 //! battery (or `[power] always_show_icon`), Printers a printer. The login leaves the others in
 //! [`Helpers::waiting`], and udev, a change in cupsd's folder or a config reload starts them; from
 //! then on they are helpers like any other. cupsd is never asked, since its socket would start it.
+//!
+//! Welcome and Sticky Notes start only at a login that has something for them ([`with_work`]).
 
 use super::{Helpers, restart};
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, Want};
 use inotify::WatchMask;
 use reprisefs::autostart::Entry;
+use reprisexdg::worker::{WAIT, Worker};
 use smithay::reexports::{
     calloop::{Interest, Mode, PostAction, generic::Generic},
     udev::{EventType, MonitorBuilder},
@@ -15,7 +18,7 @@ use smithay::reexports::{
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::os::fd::BorrowedFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Need {
@@ -98,6 +101,33 @@ fn names(dir: &Path) -> Vec<String> {
     entries
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect()
+}
+
+/// What starts, and what this login has nothing for. An entry whose need cannot be read starts, as
+/// does one the user wrote in its place.
+pub(super) fn with_work(
+    run: Vec<Entry>,
+    state: &Path,
+    notes: Option<PathBuf>,
+) -> (Vec<Entry>, Vec<Entry>) {
+    run.into_iter().partition(|e| {
+        let work = match e.id.as_str() {
+            _ if e.user && !e.stand_in => true,
+            "reprise-welcome" => crate::startread::welcome_due(state.to_path_buf()),
+            "reprise-notes" => notes.clone().is_none_or(notes_there),
+            _ => true,
+        };
+        if !work {
+            log::info!("autostart: {} has nothing to do at this login", e.id);
+        }
+        work
+    })
+}
+
+/// Whether `dir` holds a note, or does not say so within [`WAIT`].
+fn notes_there(dir: PathBuf) -> bool {
+    let any = Worker::new("notes folder").ask(WAIT, move || reprisefs::notes::any(&dir));
+    any.is_none_or(|any| any.unwrap_or(true))
 }
 
 /// What starts at login, and the helpers with nothing to do yet.
