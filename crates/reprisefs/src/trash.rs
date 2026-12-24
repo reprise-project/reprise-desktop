@@ -1630,13 +1630,10 @@ pub fn restore_over(
     let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
     if is_dir(&t.files) && is_dir(&t.original) {
         let drive = topdir_of(root).map(|top| (root, top));
-        let io = |e| match e {
-            crate::ops::PutError::Io(e) => e,
-            other => io::Error::other(other),
-        };
+        let io = crate::ops::PutError::into_io;
         let paths = (t.files.as_path(), t.original.as_path());
         let (merged, did) = match crate::ops::merge_restoring(paths, over, bins, drive, stop) {
-            Err(crate::ops::PutError::Occupied { .. }) => return freely(t),
+            Err(e) if e.is_occupied() => return freely(t),
             refused => refused.map_err(io)?,
         };
         // The merge took entries out of `t` and left its record as it was.
@@ -1750,8 +1747,7 @@ fn restore_replacing(
             left.add(PathBuf::new(), Why::Failed(e.to_string()));
             (None, left)
         }
-        Err(crate::ops::PutError::Io(e)) => return Err(e),
-        Err(e) => return Err(io::Error::other(e)),
+        Err(e) => return Err(e.into_io()),
     };
     forget_restored(t);
     Ok(RestoredOver {

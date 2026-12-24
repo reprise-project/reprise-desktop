@@ -189,6 +189,9 @@ shortcut-failed-title = Error Creating Shortcut
 move-failed = Cannot move '{ $name }': { $why }.
 copy-failed = Cannot copy '{ $name }': { $why }.
 shortcut-failed = Cannot create a shortcut to '{ $name }': { $why }.
+# The same of the folder $name, no part of which is moved or copied because of $item, the path of one item in it.
+move-failed-whole = Cannot move '{ $name }'. The whole folder stays where it is, because of '{ $item }' in it: { $why }.
+copy-failed-whole = Cannot copy '{ $name }'. The whole folder has to be left out, because of '{ $item }' in it: { $why }.
 # Each is the line over the names of the $count items that failed for one reason.
 move-failed-many =
     { $count ->

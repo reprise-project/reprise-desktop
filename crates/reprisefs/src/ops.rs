@@ -400,6 +400,23 @@ impl DropOp {
         (self.failure_title(), text)
     }
 
+    /// [`DropOp::failure`] of an item that did nothing, which stays out whole for the entry `error`
+    /// names.
+    pub fn whole_failure(self, name: &str, error: &PutError) -> (String, String) {
+        let Some((under, why)) = error.met_in_tree() else {
+            return self.failure(name, error);
+        };
+        let (name, item) = (on_a_line(name), on_a_line(&under.to_string_lossy()));
+        let why = unstopped(&why);
+        let text = match self {
+            DropOp::Move => tr!("move-failed-whole", name = name, item = item, why = why),
+            DropOp::Copy | DropOp::Shortcut => {
+                tr!("copy-failed-whole", name = name, item = item, why = why)
+            }
+        };
+        (self.failure_title(), text)
+    }
+
     /// The error box's title and text when the drive this op wrote to reports `error` after the
     /// items landed ([`crate::jobs::PutEvent::Unflushed`]).
     pub fn unflushed(self, error: &dyn std::fmt::Display) -> (String, String) {
