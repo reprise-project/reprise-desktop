@@ -161,6 +161,13 @@ impl Update {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Change {
+    Install,
+    Update,
+    Uninstall,
+}
+
 /// By the ref's id and branch, with its installed name (else the id).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Op {
@@ -168,6 +175,9 @@ pub struct Op {
     pub id: String,
     pub branch: String,
     pub name: String,
+    pub change: Change,
+    /// The name of the app this one replaces, or of the one that replaces it.
+    pub other: Option<String>,
 }
 
 impl Op {
@@ -209,26 +219,44 @@ pub fn needs_names(ops: &[Op]) -> Vec<String> {
 
 /// `op`'s branch stands for a version; [`Op::is`] knows the row by its id.
 pub fn brought_row(op: &Op, name: String) -> Update {
+    let (kind, origin, summary) = match &op.other {
+        Some(old) => {
+            let summary = tr!("update-replaces", name = old.as_str());
+            ("app", Origin::App(op.install), summary)
+        }
+        None => ("runtime", Origin::Runtime(op.install), String::new()),
+    };
     Update {
-        id: format!("runtime/{}//{}", op.id, op.branch),
+        id: format!("{kind}/{}//{}", op.id, op.branch),
         name,
         current: String::new(),
         version: op.branch.clone(),
-        summary: String::new(),
+        summary,
         kind: Kind::Normal,
-        origin: Origin::Runtime(op.install),
+        origin,
     }
 }
 
-/// What installing `picked` by the plan `ops` brings along unpicked and not `allowed`. None when a
-/// picked update is missing from the plan, which then was not read right.
+/// The row of `u`, which `op` uninstalls for another app.
+pub fn replaced_row(op: &Op, u: &Update) -> Update {
+    let new = op.other.as_deref().unwrap_or_default();
+    Update {
+        summary: tr!("update-replaced", name = new),
+        ..u.clone()
+    }
+}
+
+/// What installing `picked` by the plan `ops` changes unpicked and not `allowed`: what comes along,
+/// and a picked app that goes for another one. None when a picked update is missing from the plan,
+/// which then was not read right.
 pub fn unpicked(ops: &[Op], picked: &[Update], allowed: &[Op]) -> Option<Vec<Op>> {
     if !picked.iter().all(|u| ops.iter().any(|op| op.is(u))) {
         return None;
     }
+    let expected = |op: &Op| op.change != Change::Uninstall && picked.iter().any(|u| op.is(u));
     Some(
-        ops.iter()
-            .filter(|op| !picked.iter().any(|u| op.is(u)) && !allowed.contains(op))
+        (ops.iter())
+            .filter(|op| !expected(op) && !allowed.contains(op))
             .cloned()
             .collect(),
     )
@@ -906,6 +934,8 @@ mod tests {
             id: id.into(),
             branch: branch.into(),
             name: name.into(),
+            change: Change::Update,
+            other: None,
         }
     }
 

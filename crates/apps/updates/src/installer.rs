@@ -22,7 +22,7 @@ use reprisekit::theme::{FontConfig, TextUnits};
 use reprisekit::tr;
 use zbus::Connection;
 
-use crate::flatpakrun::{self, RefInstall, Unready};
+use crate::flatpakrun::{self, Job, RefInstall, Unready};
 use crate::leftover::Unneeded;
 use crate::model::{Install, split_package_id};
 use crate::ownsettings::Settings;
@@ -1310,7 +1310,7 @@ fn run_flatpak(
     flatpak::adopt_orphans();
     let ran = flatpakrun::run(
         &args,
-        source,
+        Job::Sheet { source },
         flatpakrun::Watch {
             step: &mut |id, f| {
                 let line = (!id.is_empty()).then(|| match verb {
@@ -1325,17 +1325,17 @@ fn run_flatpak(
     );
     lock(stop).pidfd = None;
     flatpak::sweep_orphans();
-    match (ran, before) {
+    match (ran.ended, before) {
         (Err(e), Some(before)) if lock(stop).cancelled => {
             poster.post(Msg::Cancellable(false));
             let why = match e {
                 flatpakrun::Stop::Failed(why) => why,
-                flatpakrun::Stop::Dismissed => String::new(),
+                flatpakrun::Stop::Dismissed | flatpakrun::Stop::Declined => String::new(),
             };
             settle_cancel(at, &before, verb, report).map_err(|()| Failure::Text(why))
         }
         (ran, _) => ran.map_err(|e| match e {
-            flatpakrun::Stop::Dismissed => Failure::Dismissed,
+            flatpakrun::Stop::Dismissed | flatpakrun::Stop::Declined => Failure::Dismissed,
             flatpakrun::Stop::Failed(why) => Failure::Text(why),
         }),
     }
@@ -1366,7 +1366,7 @@ fn settle_cancel(
                 started: &mut |_| {},
                 sized: &mut |_| {},
             };
-            let undone = flatpakrun::run(&args, None, watch);
+            let undone = flatpakrun::run(&args, Job::Sheet { source: None }, watch).ended;
             flatpak::sweep_orphans();
             if let Err(e) = undone {
                 log::warn!("removing {refs:?} after a cancel: {e:?}");

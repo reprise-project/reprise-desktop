@@ -11,6 +11,7 @@ use futures_util::stream::StreamExt;
 use reprisekit::tr;
 use zbus::Connection;
 
+use crate::flatpakrun::Stop;
 use crate::model::{self, Fetch, Found, Group, Install, Op, Origin, Request, Restart, Update};
 use crate::{flatpak, fwupd, packagekit, snap};
 
@@ -567,7 +568,11 @@ async fn install(
                     report(Some(f), line);
                 })
                 .map(|()| Restart::None)
-                .map_err(Failure::Text)
+                .map_err(|e| match e {
+                    Stop::Dismissed => Failure::Dismissed,
+                    Stop::Declined => Failure::Text(tr!("flatpak-plan-unread")),
+                    Stop::Failed(why) => Failure::Text(why),
+                })
             }
             (Stage::Snap(snaps), _) => {
                 let jobs = jobs.clone();

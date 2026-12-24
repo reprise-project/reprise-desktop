@@ -346,6 +346,10 @@ pkgfile-pacman-failed = pacman did not install the package.
 flatpak-start-failed = Flatpak could not be started: { $why }.
 flatpak-failed = Flatpak failed.
 flatpak-plan-unread = Flatpak did not say what installing them would change.
+# The line of an app that its maker replaced by another one, $name.
+update-replaced = its maker replaced it by { $name }, so Install uninstalls it
+# The line of the other app.
+update-replaces = replaces { $name }
 update-from = from { $origin }
 update-from-size = from { $origin }, { $size } to download
 

@@ -5,7 +5,7 @@ use reprisefs::software::Installation;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::io::{self, BufRead, BufReader};
+use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 
-use crate::model::{Fetch, Install, Kind, Op, Origin, Update};
+use crate::flatpakrun::{self, Job, Ran, Stop};
+use crate::model::{Change, Fetch, Install, Kind, Op, Origin, Update};
 
 const FLATPAK: &str = "flatpak";
 
@@ -283,12 +284,25 @@ fn gather(
     Ok(out)
 }
 
-/// Follows `flatpak update -y` output: the operation table, then `Updating 2/3… ███▌ 41%  3.9 MB/s`
+/// One operation of Flatpak's table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub id: String,
+    /// Empty where the table leaves the computer's own out.
+    pub arch: String,
+    pub branch: String,
+    pub change: Change,
+    /// The most it downloads, in bytes; 0 when not shown.
+    size: u64,
+}
+
+/// Follows a transaction's output: the operation table, then `Updating 2/3… ███▌ 41%  3.9 MB/s`
 /// lines. (`--noninteractive` prints no percentages.)
-#[derive(Default)]
-pub(crate) struct Follow {
-    /// Id and download size in bytes (0 when not shown), in the table's order.
-    ops: Vec<(String, u64)>,
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Follow {
+    pub rows: Vec<Row>,
+    /// Refs at the end of their life, each `(id, the id its maker put in its place)`.
+    pub replaced: Vec<(String, String)>,
     pub(crate) last: Option<(usize, u32)>,
 }
 
@@ -296,50 +310,80 @@ impl Follow {
     /// Operations weigh by download size where the table gave every one a size.
     pub(crate) fn line(&mut self, line: &str) -> Option<(&str, f64)> {
         let line = line.trim();
-        if let Some(op) = table_row(line) {
-            self.ops.push(op);
+        if let Some((n, row)) = table_row(line) {
+            // Flatpak prints the table again when it asked something in between.
+            if n == 1 {
+                self.rows.clear();
+            }
+            self.rows.push(row);
             return None;
         }
+        self.replaced.extend(replaced(line));
         let (k, n, percent) = op_progress(line)?;
         if self.last == Some((k, percent)) {
             return None;
         }
         self.last = Some((k, percent));
         let here = percent.min(100) as f64 / 100.0;
-        let sized = self.ops.len() >= n && self.ops.iter().all(|o| o.1 > 0);
+        let sized = self.rows.len() >= n && self.rows.iter().all(|o| o.size > 0);
         let fraction = if sized {
-            let total: u64 = self.ops.iter().map(|o| o.1).sum();
-            let before: u64 = self.ops[..k - 1].iter().map(|o| o.1).sum();
-            (before as f64 + here * self.ops[k - 1].1 as f64) / total as f64
+            let total: u64 = self.rows.iter().map(|o| o.size).sum();
+            let before: u64 = self.rows[..k - 1].iter().map(|o| o.size).sum();
+            (before as f64 + here * self.rows[k - 1].size as f64) / total as f64
         } else {
             ((k - 1) as f64 + here) / n as f64
         };
-        let id = self.ops.get(k - 1).map_or("", |o| o.0.as_str());
+        let id = self.rows.get(k - 1).map_or("", |o| o.id.as_str());
         Some((id, fraction))
     }
 
     /// The most the transaction downloads, in bytes, once the table gave every operation a size.
     pub(crate) fn download(&self) -> Option<u64> {
-        (!self.ops.is_empty() && self.ops.iter().all(|o| o.1 > 0))
-            .then(|| self.ops.iter().map(|o| o.1).sum())
+        (!self.rows.is_empty() && self.rows.iter().all(|o| o.size > 0))
+            .then(|| self.rows.iter().map(|o| o.size).sum())
     }
 }
 
-/// ` 1.\t   \torg.example.App\tstable\tu\tflathub\t< 1.2 MB` as id and download size.
-fn table_row(line: &str) -> Option<(String, u64)> {
+/// ` 1.\t   \torg.example.App\tstable\tu\tflathub\t< 1.2 MB` with its number.
+fn table_row(line: &str) -> Option<(usize, Row)> {
     let (num, rest) = line.split_once('.')?;
-    num.parse::<usize>().ok()?;
+    let num = num.parse().ok()?;
     if !rest.starts_with(char::is_whitespace) {
         return None;
     }
     let words: Vec<&str> = rest.split_whitespace().collect();
-    let id = words.first()?;
-    let size = words
+    let (at, change) = (2..words.len()).find_map(|i| {
+        let change = match words[i] {
+            "i" => Change::Install,
+            "u" => Change::Update,
+            "r" => Change::Uninstall,
+            _ => return None,
+        };
+        Some((i, change))
+    })?;
+    let size = words[at..]
         .windows(2)
         .rev()
         .find_map(|w| Some(w[0].parse::<f64>().ok()? * unit(w[1])? as f64))
         .unwrap_or(0.0);
-    Some((id.to_string(), size as u64))
+    let row = Row {
+        id: words[0].into(),
+        arch: words[1..at - 1].first().copied().unwrap_or_default().into(),
+        branch: words[at - 1].into(),
+        change,
+        size: size as u64,
+    };
+    Some((num, row))
+}
+
+/// `Info: app OLD branch B is end-of-life, in favor of NEW branch B`.
+fn replaced(line: &str) -> Option<(String, String)> {
+    let (old, new) = line
+        .strip_prefix("Info: ")?
+        .split_once(" is end-of-life, in favor of ")?;
+    let (old, _) = old.split_once(" branch ")?;
+    let (new, _) = new.split_once(" branch ")?;
+    Some((old.rsplit(' ').next()?.into(), new.into()))
 }
 
 /// GLib's size units, as `g_format_size` writes them.
@@ -352,15 +396,6 @@ fn unit(s: &str) -> Option<u64> {
         "TB" => 1_000_000_000_000,
         _ => return None,
     })
-}
-
-/// The ref's id and branch: the branch is the word before the operation (`i`, `u` or `r`).
-fn table_ref(line: &str) -> Option<(String, String)> {
-    let (num, rest) = line.trim().split_once('.')?;
-    num.parse::<usize>().ok()?;
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let at = (2..words.len()).find(|&i| matches!(words[i], "i" | "u" | "r"))?;
-    Some((words[0].to_string(), words[at - 1].to_string()))
 }
 
 fn known_name<'a>(
@@ -380,19 +415,26 @@ fn known_name<'a>(
 
 /// A ref `installed` does not name gets an empty name, which [`name_rest`] fills.
 fn parse_plan(
-    out: &str,
+    said: &Follow,
     install: Install,
     installed: &HashMap<String, (String, String)>,
 ) -> Vec<Op> {
-    out.lines()
-        .filter_map(table_ref)
-        .map(|(id, branch)| Op {
+    let other = |row: &Row| {
+        (said.replaced.iter()).find_map(|(old, new)| match row.change {
+            Change::Uninstall => (*old == row.id).then(|| new.clone()),
+            _ => (*new == row.id).then(|| old.clone()),
+        })
+    };
+    (said.rows.iter())
+        .map(|row| Op {
             install,
-            name: known_name(installed, &id, &branch)
+            id: row.id.clone(),
+            branch: row.branch.clone(),
+            name: known_name(installed, &row.id, &row.branch)
                 .unwrap_or_default()
-                .to_string(),
-            id,
-            branch,
+                .into(),
+            change: row.change,
+            other: other(row),
         })
         .collect()
 }
@@ -414,16 +456,8 @@ fn name_rest(ops: &mut [Op], remote: &HashMap<String, (String, String)>) {
 /// Runtimes and extensions included: `flatpak update` prints its table and is told no.
 pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
     let installed = installed(install)?;
-    let out = plan_command(install, refs)
-        .output()
-        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))?;
-    let mut ops = read_plan(
-        &String::from_utf8_lossy(&out.stdout),
-        &String::from_utf8_lossy(&out.stderr),
-        out.status.success(),
-        install,
-        &installed,
-    )?;
+    let ran = update(install, refs, Job::Plan, &mut |_, _| {});
+    let mut ops = read_plan(ran, install, &installed)?;
     if ops.iter().any(|o| o.name.is_empty()) {
         let flag = flag(install);
         let listed = run(&["remote-ls", &flag, "--cached", "--columns=ref,name"]);
@@ -433,36 +467,30 @@ pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
         });
         name_rest(&mut ops, &remote);
     }
+    let names: HashMap<_, _> = (ops.iter())
+        .map(|o| (o.id.clone(), o.name.clone()))
+        .collect();
+    for other in ops.iter_mut().filter_map(|o| o.other.as_mut()) {
+        if let Some(name) = names.get(other) {
+            other.clone_from(name);
+        }
+    }
     Ok(ops)
-}
-
-/// With stdin closed, Flatpak's prompt reads no answer and declines the transaction.
-fn plan_command(install: Install, refs: &[String]) -> Command {
-    let mut cmd = Command::new(FLATPAK);
-    cmd.args(["update", &flag(install)])
-        .args(refs)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null());
-    cmd
 }
 
 /// A prompt with no row read means the table's format is not the one parsed here.
 fn read_plan(
-    stdout: &str,
-    stderr: &str,
-    success: bool,
+    ran: Ran,
     install: Install,
     installed: &HashMap<String, (String, String)>,
 ) -> Result<Vec<Op>, String> {
-    let ops = parse_plan(stdout, install, installed);
-    if !ops.is_empty() {
-        Ok(ops)
-    } else if stdout.contains("Proceed with") {
-        Err(tr!("flatpak-plan-unread"))
-    } else if success {
-        Ok(ops)
-    } else {
-        Err(complaint(stderr))
+    let ops = parse_plan(&ran.said, install, installed);
+    match ran.ended {
+        _ if !ops.is_empty() => Ok(ops),
+        Ok(()) => Ok(ops),
+        Err(Stop::Declined) => Err(tr!("flatpak-plan-unread")),
+        Err(Stop::Dismissed) => Err(tr!("installer-password-dismissed")),
+        Err(Stop::Failed(why)) => Err(why),
     }
 }
 
@@ -496,27 +524,28 @@ pub fn install(
     install: Install,
     refs: &[String],
     step: &mut dyn FnMut(&str, f64),
-) -> Result<(), String> {
+) -> Result<(), Stop> {
     if refs.is_empty() {
         return Ok(());
     }
-    let flag = flag(install);
-    let mut args = vec!["update", &flag, "-y"];
-    args.extend(refs.iter().map(String::as_str));
-    follow(&args, step, &mut |_| {}, &mut |_| {})
+    update(install, refs, Job::Update, step).ended
 }
 
-/// Answers yes to every question. `step` is as in [`install`]; `sized` gets the most it downloads,
-/// in bytes, once its first operation starts.
-pub fn follow(
-    args: &[&str],
-    step: &mut dyn FnMut(&str, f64),
-    started: &mut dyn FnMut(Pidfd),
-    sized: &mut dyn FnMut(u64),
-) -> Result<(), String> {
-    let mut cmd = Command::new(FLATPAK);
-    cmd.args(args).env("LC_ALL", "C");
-    follow_command(cmd, step, started, sized)
+fn update(install: Install, refs: &[String], job: Job, step: &mut dyn FnMut(&str, f64)) -> Ran {
+    let flag = flag(install);
+    let watch = flatpakrun::Watch {
+        step,
+        started: &mut |_| {},
+        sized: &mut |_| {},
+    };
+    flatpakrun::run(&update_args(&flag, refs), job, watch)
+}
+
+/// The plan and the run take the same, so that they can not differ.
+fn update_args<'a>(flag: &'a str, refs: &'a [String]) -> Vec<&'a str> {
+    let mut args = vec!["update", flag];
+    args.extend(refs.iter().map(String::as_str));
+    args
 }
 
 /// Opened before the child is reaped, so a signal sent after it is gone fails instead of reaching a
@@ -550,53 +579,6 @@ impl Pidfd {
         } else {
             Err(io::Error::last_os_error())
         }
-    }
-}
-
-fn follow_command(
-    mut cmd: Command,
-    step: &mut dyn FnMut(&str, f64),
-    started: &mut dyn FnMut(Pidfd),
-    sized: &mut dyn FnMut(u64),
-) -> Result<(), String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))?;
-    if let Some(fd) = Pidfd::open(child.id()) {
-        started(fd);
-    }
-    // A thread drains stderr, so a chatty one never fills its pipe.
-    let err = child.stderr.take().map(|mut e| {
-        std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = std::io::Read::read_to_string(&mut e, &mut s);
-            s
-        })
-    });
-    if let Some(out) = child.stdout.take() {
-        let mut follow = Follow::default();
-        let mut told = false;
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            if let Some((id, fraction)) = follow.line(&line) {
-                step(id, fraction);
-            }
-            if !told && follow.last.is_some() {
-                told = true;
-                if let Some(bytes) = follow.download() {
-                    sized(bytes);
-                }
-            }
-        }
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
-    if status.success() {
-        Ok(())
-    } else {
-        Err(complaint(&stderr))
     }
 }
 
@@ -1042,22 +1024,6 @@ mod tests {
         assert_eq!(fetch_in(Install::User, Fetch::Due, false), Fetch::Due);
     }
 
-    #[test]
-    fn a_signal_after_the_process_is_reaped_reaches_no_process() {
-        let mut cmd = Command::new("sh");
-        cmd.args(["-c", "exit 0"]);
-        let mut fd = None;
-        let ran = follow_command(cmd, &mut |_, _| {}, &mut |f| fd = Some(f), &mut |_| {});
-        assert_eq!(ran, Ok(()));
-        let fd = fd.expect("a pidfd for the started process");
-        let sent = fd.interrupt().map_err(|e| e.raw_os_error());
-        assert_eq!(
-            sent,
-            Err(Some(libc::ESRCH)),
-            "the reaped process is not signalled"
-        );
-    }
-
     const LIST: &str = "org.example.Editor/x86_64/stable\tEditor\t2.1.0\n\
         org.freedesktop.Platform.GL.default/x86_64/26.08-extra\tMesa (Extra)\t26.1.8\n\
         org.freedesktop.Platform/x86_64/26.08\tFreedesktop Platform\tfreedesktop-sdk-26.08.0\n";
@@ -1099,7 +1065,7 @@ mod tests {
         assert_eq!(u[0].summary, "from test");
     }
 
-    /// `flatpak update -y` output, piped, for two operations.
+    /// `flatpak update` output for two operations.
     const UPDATE_OUT: &str = "Looking for updates…\n\n\n \
          1.\t   \torg.example.Platform\tstable\tu\ttest\t< 300.0 MB\n \
          2.\t   \torg.example.Editor\tstable\tu\ttest\t< 100.0 MB (partial)\n\n\n\
@@ -1111,7 +1077,7 @@ mod tests {
         Updating 2/2… ██████████ 100%  4.0 MB/s\n\
         Changes complete.\n";
 
-    /// `flatpak update REF` output, piped and told no, for an app whose runtime has an update.
+    /// `flatpak update REF` output, told no, for an app whose runtime has an update.
     const PLAN_OUT: &str = "Looking for updates…\n\n\
         New org.telegram.desktop permissions:\n    system dbus access [1]\n\n    \
         [1] org.freedesktop.login1\n\n\n \
@@ -1122,13 +1088,54 @@ mod tests {
         4.\t   \torg.telegram.desktop\tstable\tu\tflathub\t< 118.7\u{a0}MB\n\n\
         Proceed with these changes to the system installation? [Y/n]: n\n";
 
+    /// The same for an app whose maker replaced it.
+    const REPLACED_OUT: &str = "Looking for updates…\n\n\
+        Info: app org.example.Old branch stable is end-of-life, in favor of org.example.New branch stable\n\
+        Replace? [Y/n]: \n\n \
+        1.\t   \torg.example.New\tstable\ti\tflathub\t< 4.0\u{a0}MB\n \
+        2.\t   \torg.example.Old\tstable\tr\n\n";
+
+    fn said(out: &str) -> Follow {
+        let mut follow = Follow::default();
+        for line in out.lines() {
+            follow.line(line);
+        }
+        follow
+    }
+
+    #[test]
+    fn a_plan_names_the_app_that_takes_the_place_of_another() {
+        let ops = parse_plan(&said(REPLACED_OUT), Install::System, &HashMap::new());
+        let got: Vec<_> = (ops.iter())
+            .map(|o| (o.id.as_str(), o.change, o.other.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("org.example.New", Change::Install, Some("org.example.Old")),
+                (
+                    "org.example.Old",
+                    Change::Uninstall,
+                    Some("org.example.New")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_table_printed_again_counts_once() {
+        assert_eq!(said(&PLAN_OUT.repeat(2)).rows, said(PLAN_OUT).rows);
+        let gl = &said(PLAN_OUT).rows[2];
+        assert_eq!((gl.arch.as_str(), gl.branch.as_str()), ("i386", "26.08"));
+    }
+
     #[test]
     fn a_plan_lists_every_operation_by_id_and_branch_with_its_installed_name() {
         let installed = parse_list(
             "org.gnome.Platform/x86_64/51\tGNOME Application Platform version 51\t\n\
              org.telegram.desktop/x86_64/stable\tTelegram\t7.3\n",
         );
-        let ops = parse_plan(PLAN_OUT, Install::System, &installed);
+        let ops = parse_plan(&said(PLAN_OUT), Install::System, &installed);
         let got: Vec<(&str, &str, &str)> = ops
             .iter()
             .map(|o| (o.id.as_str(), o.branch.as_str(), o.name.as_str()))
@@ -1149,7 +1156,7 @@ mod tests {
         assert!(ops.iter().all(|o| o.install == Install::System));
         assert!(
             parse_plan(
-                "Looking for updates…\nNothing to do.\n",
+                &said("Looking for updates…\nNothing to do.\n"),
                 Install::User,
                 &installed
             )
@@ -1159,7 +1166,7 @@ mod tests {
 
     #[test]
     fn what_a_plan_brings_along_is_named_by_the_remote_else_by_its_id() {
-        let mut ops = parse_plan(PLAN_OUT, Install::System, &HashMap::new());
+        let mut ops = parse_plan(&said(PLAN_OUT), Install::System, &HashMap::new());
         let remote = parse_list(
             "runtime/org.freedesktop.Platform.GL32.default/x86_64/26.08\tMesa (32-bit)\n\
              runtime/org.freedesktop.Platform.GL32.default/x86_64/25.08\tOld Mesa\n",
@@ -1182,44 +1189,36 @@ mod tests {
     #[test]
     fn a_plan_that_cannot_be_read_installs_nothing() {
         let none = HashMap::new();
-        let read = |out: &str, err: &str, ok: bool| read_plan(out, err, ok, Install::System, &none);
-        assert_eq!(read(PLAN_OUT, "", false).map(|o| o.len()), Ok(4));
-        let drifted = PLAN_OUT
-            .replace("1.\t", "1)\t")
-            .replace("2.\t", "2)\t")
-            .replace("3.\t", "3)\t")
-            .replace("4.\t", "4)\t");
+        let read = |out: &str, ended| {
+            let said = said(out);
+            read_plan(Ran { said, ended }, Install::System, &none)
+        };
+        let declined = || Err(Stop::Declined);
+        assert_eq!(read(PLAN_OUT, declined()).map(|o| o.len()), Ok(4));
+        let drifted = PLAN_OUT.replace(".\t", ")\t");
         assert_eq!(
-            read(&drifted, "", false),
+            read(&drifted, declined()),
             Err("Flatpak did not say what installing them would change.".into()),
             "a prompt over rows not read"
         );
+        let why = || "Unable to load summary from remote flathub.".to_string();
         assert_eq!(
-            read(
-                "Looking for updates…\n",
-                "error: Unable to load summary from remote flathub\n",
-                false
-            ),
-            Err("Unable to load summary from remote flathub.".into())
+            read("Looking for updates…\n", Err(Stop::Failed(why()))),
+            Err(why())
         );
         assert_eq!(
-            read("Looking for updates…\nNothing to do.\n", "", true),
+            read("Looking for updates…\nNothing to do.\n", Ok(())),
             Ok(Vec::new())
         );
     }
 
     #[test]
-    fn a_plan_runs_flatpak_update_in_the_c_locale() {
-        let cmd = plan_command(Install::User, &["app/org.example.App/x86_64/stable".into()]);
-        let lc = cmd
-            .get_envs()
-            .find(|(k, _)| *k == "LC_ALL")
-            .and_then(|(_, v)| v);
-        assert_eq!(lc, Some(std::ffi::OsStr::new("C")));
-        let args: Vec<_> = cmd.get_args().collect();
+    fn an_update_leaves_polkit_free_to_ask() {
+        let refs = ["app/org.example.App/x86_64/stable".to_string()];
         assert_eq!(
-            args,
-            ["update", "--user", "app/org.example.App/x86_64/stable"]
+            update_args("--user", &refs),
+            ["update", "--user", refs[0].as_str()],
+            "with -y or --noninteractive no password box opens"
         );
     }
 
@@ -1254,7 +1253,7 @@ mod tests {
     }
 
     #[test]
-    fn an_added_installation_is_read_and_planned_by_its_id() {
+    fn an_added_installation_is_read_and_updated_by_its_id() {
         let extra = Install::added(reprisefs::flatpak::Added {
             id: "extra".into(),
             path: "/srv/extra".into(),
@@ -1266,16 +1265,7 @@ mod tests {
                 .all(|u| matches!(u.origin, Origin::App(at) | Origin::Runtime(at) if at == extra)),
             "{u:?}"
         );
-        let cmd = plan_command(extra, &["app/org.example.App/x86_64/stable".into()]);
-        let args: Vec<_> = cmd.get_args().collect();
-        assert_eq!(
-            args,
-            [
-                "update",
-                "--installation=extra",
-                "app/org.example.App/x86_64/stable"
-            ]
-        );
+        assert_eq!(flag(extra), "--installation=extra");
     }
 
     fn followed(out: &str) -> Vec<(String, f64)> {
