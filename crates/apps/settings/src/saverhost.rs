@@ -8,7 +8,6 @@ use std::sync::mpsc::Receiver;
 
 use reprisekit::tr;
 
-/// The Photos folder's pictures: being listed, or as listed.
 pub(crate) enum Photos {
     Listing(Receiver<Vec<PathBuf>>),
     Listed(Vec<PathBuf>),
@@ -35,7 +34,6 @@ impl SettingsApp {
         self.saver_outcome(out)
     }
 
-    /// What the screen saver settings box asked for.
     pub(crate) fn saver_outcome(&mut self, out: saverdlg::Outcome) -> Reply {
         match out {
             saverdlg::Outcome::None => Reply::none(),
@@ -63,8 +61,7 @@ impl SettingsApp {
         }
     }
 
-    /// Step the Screen Saver and Lock page's monitor saver and put the frame up. Whether it
-    /// wants the next tick.
+    /// Whether the preview wants the next tick.
     pub(crate) fn saver_tick(&mut self, ctx: &Ctx) -> bool {
         if self.sheet.tabs.open != Page::ScreenSaverLock.index() {
             self.saver_preview = None;
@@ -144,8 +141,7 @@ impl SettingsApp {
         true
     }
 
-    /// List the paired devices when the Screen Saver and Lock page comes up. Whether the page
-    /// changed.
+    /// Whether the page changed.
     pub(crate) fn ensure_away_devices(&mut self) -> bool {
         if crate::registry::open(&self.sheet) != Page::ScreenSaverLock {
             self.away_fresh = false;
@@ -162,7 +158,6 @@ impl SettingsApp {
         false
     }
 
-    /// BlueZ listed the paired devices: offer them on the page.
     pub(crate) fn away_done(&mut self) -> bool {
         let Some(rx) = &self.away_reading else {
             return false;

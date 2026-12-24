@@ -5,7 +5,7 @@ use reprisekit::tr;
 
 use crate::nm::Psk;
 
-/// `connection-type`: how the client proves who it is.
+/// The plugin's `connection-type`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Auth {
     #[default]
@@ -89,8 +89,8 @@ pub struct Config {
     pub remote_ip: String,
     /// Every other `vpn.data` key, kept as loaded.
     pub rest: Vec<(String, String)>,
-    /// The `vpn.secrets` names NetworkManager gave out for the saved profile; `None` when it
-    /// gave none out (the caller may not read them) or the profile is new.
+    /// The `vpn.secrets` names NetworkManager gave out; None when the caller may not read them or
+    /// the profile is new.
     pub held: Option<Vec<String>>,
 }
 
@@ -139,8 +139,7 @@ pub fn from_data(name: &str, data: &[(String, String)]) -> Config {
     }
 }
 
-/// `vpn.data` for `cfg`: the kept keys, the form's non-empty fields, and a typed secret's flags
-/// set to 0 so NetworkManager stores it. Flags that leave a secret to an agent stay as they are.
+/// A typed secret's flags become 0, so NetworkManager stores it, unless they leave it to an agent.
 pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
     let mut stored = secrets(cfg);
     stored.retain(|(k, _)| !cfg.asked(&format!("{k}-flags")));
@@ -182,9 +181,8 @@ pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
     out
 }
 
-/// The secrets typed into the sheet that go to NetworkManager, by their `vpn.secrets` names. One
-/// the profile leaves to an agent goes only when the agent keeps it (AGENT_OWNED): NetworkManager
-/// hands it to the agent's SaveSecrets.
+/// The typed secrets by their `vpn.secrets` names. One the profile leaves to an agent goes only
+/// when the agent keeps it (AGENT_OWNED): NetworkManager hands it to SaveSecrets.
 pub fn secrets(cfg: &Config) -> Vec<(String, Psk)> {
     [("password", &cfg.password), ("cert-pass", &cfg.cert_pass)]
         .into_iter()
@@ -200,22 +198,19 @@ impl Config {
             .and_then(|(_, v)| v.trim().parse::<u32>().ok())
     }
 
-    /// Whether the profile leaves the secret whose flags are `flags_key` to a secret agent
-    /// ([`crate::nm::AGENT_FLAGS`]).
+    /// Whether an agent is asked for the secret ([`crate::nm::AGENT_FLAGS`]).
     pub fn asked(&self, flags_key: &str) -> bool {
         self.flags(flags_key)
             .is_some_and(|f| crate::nm::agent_flags(f) != 0)
     }
 
-    /// Whether the sheet can't take the secret whose flags are `flags_key`: an agent asks for it
-    /// at each connect. One the agent keeps (AGENT_OWNED) can be typed anew.
+    /// An agent asks for the secret at each connect; one it keeps (AGENT_OWNED) can be typed anew.
     pub fn greyed(&self, flags_key: &str) -> bool {
         self.asked(flags_key) && self.flags(flags_key) != Some(crate::rules::AGENT_OWNED)
     }
 
-    /// Whether a secret is saved for `flags_key`: the profile's agent keeps it (AGENT_OWNED),
-    /// or NetworkManager gave one out. Unread, one counts as saved when its flags are set to 0, as
-    /// the sheet writes them when it stores a typed secret.
+    /// With `held` unread, a secret counts as saved when its flags are 0, as the sheet writes them
+    /// for one it stores.
     pub fn saved(&self, flags_key: &str) -> bool {
         let secret = flags_key.strip_suffix("-flags").unwrap_or(flags_key);
         let flags = self.flags(flags_key);

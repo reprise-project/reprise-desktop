@@ -1,10 +1,6 @@
-//! User Accounts main window: every account in a list (yours under its own
-//! heading) with picture, name and administrator status, over Add...,
-//! Remove and Properties. Under a look with page inks ([`Users::restyle`]) it is a settings page:
-//! the three are task links in a side pane, a heading tops the list and Close sits on the
-//! button band. Under a look whose frame's glass runs under the client ([`Users::set_row`]) the
-//! nav row tops it all, its crumbs Control Panel ▸ System ▸ User Accounts. It reads no bus; the
-//! host feeds it accounts and acts on the [`Outcome`]s it returns.
+//! User Accounts' main window. Under a look with page inks ([`Users::restyle`]) it is a settings
+//! page, with task links in a side pane and Close on a button band; under one with client glass
+//! ([`Users::set_row`]) the nav row tops it.
 
 use repriseapp::Ctx;
 use repriseapp::navrow::Nav;
@@ -40,17 +36,14 @@ const CLOSE_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 /// The window as a settings page: the side pane, then the content as wide as [`CLIENT`]'s.
 pub const PANE_CLIENT: (i32, i32) = (CLIENT.0 + PANE_W, CLIENT.1);
 const PANE_W: i32 = 150;
-/// The task links in the pane: their left edge, the first one's top and their pitch.
 const TASK_X: i32 = 12;
 const TASK_Y: i32 = 16;
 const TASK_PITCH: i32 = 22;
 const HEADING: Rect = Rect::new(PANE_W + MARGIN, 10, LIST.width, 21);
 const PANE_LIST: Rect = Rect::new(PANE_W + MARGIN, 56, LIST.width, BAND_Y - MARGIN - 56);
-/// The button band's top row.
 const BAND_Y: i32 = CLOSE_Y - form::BAND_ABOVE;
 /// The narrowest the list gets in a client cut narrow ([`Users::fit`]).
 const MIN_LIST_W: i32 = 220;
-/// The space between Add and Remove in the plain window.
 const ROW_GAP: i32 = 6;
 /// The narrowest the plain window's list gets: as wide as Add, Remove and Properties in a row.
 const MIN_ROW_W: i32 = 3 * BUTTON_W + 2 * ROW_GAP;
@@ -73,28 +66,22 @@ pub struct Users {
     pub list_focus: bool,
     pub failed: Option<String>,
     pub loaded: bool,
-    /// A change is under way: Remove greys until it lands.
     pub busy: bool,
     /// What a long change is doing, shown in place of the intro while it runs.
     status: Option<String>,
     /// Laid out as a settings page with a side pane ([`Users::restyle`]).
     pane: bool,
-    /// Add and Remove wear the administrator shield ([`Users::shield_tasks`]).
     shield: bool,
-    /// The nav row across the top, while [`Users::row_height`] is not 0.
     pub nav: Nav,
     /// The nav row's height on the surface; 0 while it is off.
     top: i32,
-    /// How much shorter than its design the list is laid out at 100%, so the buttons under it
-    /// stay in a client cut short ([`Users::fit`]).
+    /// Taken off the list's height at 100%, so the buttons under it stay in a client cut short.
     short: i32,
-    /// How much narrower than its design the list is laid out at 100%, so the buttons at its
-    /// right stay in a client cut narrow ([`Users::fit`]).
+    /// Taken off the list's width at 100%, so the buttons at its right stay in a client cut narrow.
     narrow: i32,
 }
 
-/// The list's entries: your account under one heading, the rest under another, each name holding
-/// `query` (any case) shown.
+/// Names holding `query`, in any case: your account under one heading, the rest under another.
 pub fn entries(rows: &[User], query: &str) -> Vec<Entry> {
     let query = query.trim().to_lowercase();
     let mut out = Vec::new();
@@ -114,8 +101,6 @@ pub fn entries(rows: &[User], query: &str) -> Vec<Entry> {
     out
 }
 
-/// The window as a settings page: Add, Properties and Remove as task links in the pane, the
-/// intro under the heading, Close on the band.
 fn pane_form() -> Form {
     let x = PANE_W + MARGIN;
     let task_w = PANE_W - 2 * TASK_X;
@@ -207,11 +192,8 @@ impl Users {
         u
     }
 
-    /// Lay the window out for a client `(w, h)` at text size `u`: in one cut short the list
-    /// gives up height, down to a tile and a half, and the buttons under it move up with its
-    /// bottom; in one cut narrow it gives up width, down to [`MIN_LIST_W`] ([`MIN_ROW_W`] plain),
-    /// and the buttons at its right move left with its right edge and the lines across it
-    /// narrow.
+    /// In a client cut short or narrow the list shrinks, down to a tile and a half and
+    /// [`MIN_LIST_W`] ([`MIN_ROW_W`] plain); the buttons under and beside it move with its edges.
     pub fn fit(&mut self, (w, h): (i32, i32), u: TextUnits) {
         let full = self.design_list();
         let room = (u.within(w), u.within(h - self.top));
@@ -243,7 +225,6 @@ impl Users {
         if self.pane { PANE_LIST } else { LIST }
     }
 
-    /// Lay the window out as a settings page with a side pane (`pane`), or plain.
     pub fn restyle(&mut self, pane: bool) {
         if self.pane == pane {
             return;
@@ -257,7 +238,6 @@ impl Users {
         self.show_status();
     }
 
-    /// Show `status` in place of the intro until it is set back to None.
     pub fn set_status(&mut self, status: Option<String>) {
         self.status = status;
         self.show_status();
@@ -269,8 +249,7 @@ impl Users {
             .set_text("intro", self.status.as_deref().unwrap_or(&intro));
     }
 
-    /// Add and Remove wear the administrator shield while `on`: for a Standard account, adding
-    /// and removing an account ask for an administrator.
+    /// For a Standard account: adding and removing an account ask for an administrator.
     pub fn shield_tasks(&mut self, on: bool) {
         self.shield = on;
         self.form.set_shield(ADD, on);
@@ -282,8 +261,7 @@ impl Users {
         if self.pane { PANE_CLIENT } else { CLIENT }
     }
 
-    /// Lay the nav row `h` tall across the top of a settings page, the rest moved down under
-    /// it; 0 takes it away. The row's search filters the list only while it shows.
+    /// 0 takes the row away. Its search filters the list only while it shows.
     pub fn set_row(&mut self, h: i32) {
         let top = if self.pane { h } else { 0 };
         let toggled = (top > 0) != (self.top > 0);
@@ -294,7 +272,6 @@ impl Users {
         }
     }
 
-    /// The text the list is filtered by: the row's search while the row shows.
     fn query(&self) -> &str {
         match self.top > 0 {
             true => self.nav.row.search.text(),
@@ -302,7 +279,6 @@ impl Users {
         }
     }
 
-    /// The nav row's height on the surface; 0 while it is off.
     pub fn row_height(&self) -> i32 {
         self.top
     }
@@ -313,7 +289,6 @@ impl Users {
         Rect::new(r.x, r.y + self.top, r.width, r.height)
     }
 
-    /// The pane's heading, as narrow as the list, at the text size the form was last drawn at.
     fn heading(&self) -> Rect {
         let r = HEADING;
         self.at(Rect::new(r.x, r.y, r.width - self.narrow, r.height))
@@ -338,8 +313,8 @@ impl Users {
         self.selected().map(|u| u.uid)
     }
 
-    /// The accounts as read, with pictures. The selection follows its account; with none, yours is
-    /// picked. The first read hands the keyboard to the list, the window's first stop.
+    /// The selection follows its account; with none, yours is picked. The first read gives the
+    /// list the keyboard.
     pub fn refresh(&mut self, rows: Vec<User>, pictures: Vec<Canvas>) {
         let first = !self.loaded;
         let keep = self.selected_uid();
@@ -363,8 +338,7 @@ impl Users {
         }
     }
 
-    /// The nav row's search changed: the list shows the accounts whose names hold it. A
-    /// selected account the search hides stays unselected after the query clears.
+    /// A selected account the search hides stays unselected after the query clears.
     pub fn filter(&mut self) {
         let keep = self.list.selected_row();
         self.list.entries = entries(&self.rows, self.query());
@@ -428,7 +402,7 @@ impl Users {
         }
     }
 
-    /// A left press inside [`Users::list_rect`]: the list takes the keyboard and picks a row; a double click opens Properties.
+    /// A double click opens Properties.
     pub fn list_press(&mut self, at: Click, cm: &ControlMetrics) -> Outcome {
         if self.blank_text().is_some() {
             return Outcome::None;
@@ -448,7 +422,7 @@ impl Users {
         }
     }
 
-    /// A key while the list holds the keyboard; None leaves it to the form.
+    /// None leaves the key to the form.
     pub fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Outcome> {
         if self.blank_text().is_some() {
             return None;
@@ -463,9 +437,8 @@ impl Users {
         None
     }
 
-    /// Tab (`back` for Shift+Tab): the list is the stop before the form's first and after its
-    /// last, while the accounts have loaded. Arriving from outside the window's stops, Tab
-    /// takes the first and Shift+Tab the last.
+    /// The list is the stop before the form's first and after its last. Arriving from outside the
+    /// window's stops, Tab takes the first and Shift+Tab the last.
     pub fn tab(&mut self, back: bool) {
         if self.list_focus {
             self.list_focus = false;
@@ -554,7 +527,6 @@ impl Users {
         }
     }
 
-    /// The window: the form, then the list over its rect, both at the text size.
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
@@ -614,8 +586,7 @@ impl Users {
 }
 
 impl Users {
-    /// The settings page under the form: white content over the band, the side pane down to the
-    /// band and the heading. Returns the paint the form draws with.
+    /// Returns the paint the form draws with.
     fn draw_page<'a>(
         &self,
         c: &mut Canvas,
@@ -656,7 +627,6 @@ pub fn caption(u: &User) -> String {
 pub(crate) mod tests {
     use super::*;
 
-    /// `n` list pictures: the silhouette at the list's 32 px.
     pub fn faces(n: usize) -> Vec<Canvas> {
         vec![reprisekit::art::userpic::silhouette(32); n]
     }
@@ -684,7 +654,6 @@ pub(crate) mod tests {
         ]
     }
 
-    /// The window fits its text, Add and Remove shielded, under every interface and text size.
     #[test]
     fn the_window_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
@@ -734,8 +703,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// At 200% a list cut short under "Other accounts" still shows the start of the next
-    /// account, so the group does not read as empty.
+    /// Else the group would read as empty.
     #[test]
     fn at_200_percent_a_list_cut_short_shows_part_of_the_next_account() {
         let theme = reprisekit::theme::Theme::default().with_text_size(200);
@@ -826,8 +794,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// As a settings page Add, Properties and Remove are task links in the pane, live as the
-    /// buttons are; the list moves right of the pane and the window widens by it.
     #[test]
     fn a_settings_page_turns_the_buttons_into_task_links() {
         let mut u = Users::new();
@@ -873,9 +839,6 @@ pub(crate) mod tests {
         assert!(shielded(&u, ADD), "kept through a restyle");
     }
 
-    /// Glass's settings page, light and dark at scale 1 and 2: the nav row over the glass, the
-    /// pane under it down to the band, the heading in the heading ink and the list beside the
-    /// pane.
     #[test]
     fn the_settings_page_pins_its_pixels() {
         use reprisekit::glass::{Mode, Settings};
@@ -965,7 +928,6 @@ pub(crate) mod tests {
         u.filter();
     }
 
-    /// Users under Glass's settings page with the row on, the accounts read.
     fn with_row() -> Users {
         let mut u = Users::new();
         u.restyle(true);
@@ -989,8 +951,6 @@ pub(crate) mod tests {
         assert!(!enabled(&u, PROPS) && !enabled(&u, REMOVE));
     }
 
-    /// A live switch to Blue takes the row away and the filter with it; back under Glass the
-    /// kept text filters again.
     #[test]
     fn a_search_filters_the_list_only_while_the_row_shows() {
         let mut u = with_row();
@@ -1116,8 +1076,6 @@ pub(crate) mod tests {
         assert_eq!(u.selected().map(|s| s.uid), Some(1000));
     }
 
-    /// At 200% the list's frame and its tiles and headings grow together: a press on the third
-    /// grown tile picks it.
     #[test]
     fn at_200_percent_the_tiles_grow_with_the_list() {
         let theme = reprisekit::theme::Theme::default().with_text_size(200);

@@ -1,11 +1,7 @@
-//! Where a HEIF file's AV1 (AVIF) or HEVC (HEIC) pictures lie and how they are shown, read from its ISOBMFF boxes (HEIF,
-//! ISO/IEC 23008-12, with MIAF's rules): the primary item, or the first sample of an image
-//! sequence when there is none; a grid of tiles; the alpha auxiliary image and whether the colour
-//! is premultiplied by it; `colr`, `clli`, `mdcv`, `irot` and `imir`. Item data is borrowed from
-//! the file in at most [`MAX_EXTENTS`] extents an item, and an extent running to the end of the
-//! file must be its item's only one. Items are looked up by id in maps built once, so a file of
-//! many items parses in time linear in its length. `clap`, `pasp` and any other property are not
-//! applied.
+//! A HEIF file's AV1 (AVIF) or HEVC (HEIC) pictures, read from its ISOBMFF boxes (ISO/IEC 23008-12
+//! with MIAF's rules): the primary item, or an image sequence's first sample when there is none.
+//! Items are looked up by id in maps built once, so a file of many items parses in time linear in
+//! its length. `clap`, `pasp` and any property not read here are not applied.
 
 use std::collections::BTreeMap;
 
@@ -26,7 +22,6 @@ impl Codec {
     }
 }
 
-/// A file's first picture and how to show it.
 pub struct Avif<'a> {
     /// The picture's size before any turn: the primary item's `ispe` (which a grid's output size
     /// must equal), or a sequence's sample entry.
@@ -56,7 +51,6 @@ pub enum Image<'a> {
     },
 }
 
-/// One coded picture.
 pub struct Coded<'a> {
     /// Its bytes: its extents in order.
     pub data: Vec<&'a [u8]>,
@@ -83,7 +77,6 @@ pub enum Transform {
     FlipLeftRight,
 }
 
-/// The most extents an item's data may lie in.
 pub const MAX_EXTENTS: u16 = 16;
 
 /// An `auxC` type naming an alpha plane.
@@ -92,8 +85,8 @@ const ALPHA: [&[u8]; 2] = [
     b"urn:mpeg:hevc:2015:auxid:1",
 ];
 
-/// The first picture of `file`, coded by `codec`, None for a file this cannot read: not ISOBMFF, cut short,
-/// a picture of another codec, or extents outside the file.
+/// None for a file this cannot read: not ISOBMFF, cut short, of another codec, or with extents
+/// outside the file.
 pub fn parse(file: &[u8], codec: Codec) -> Option<Avif<'_>> {
     let top = children(file)?;
     if top.first()?.0 != *b"ftyp" {
@@ -108,7 +101,7 @@ pub fn parse(file: &[u8], codec: Codec) -> Option<Avif<'_>> {
     sequence(file, found(b"moov")?, codec)
 }
 
-/// The boxes in `b`, end to end: each one's type and body. None when one runs past `b`.
+/// Each box's type and body. None when one runs past `b`.
 fn children(b: &[u8]) -> Option<Vec<([u8; 4], &[u8])>> {
     let mut out = Vec::new();
     let mut r = Bytes { b, at: 0 };
@@ -350,7 +343,6 @@ fn item_picture<'a>(
     Some(avif)
 }
 
-/// Reads a `colr` body into `avif`: CICP code points, or an ICC profile.
 fn colr<'a>(avif: &mut Avif<'a>, body: &'a [u8]) {
     let mut r = Bytes { b: body, at: 0 };
     match r.take(4) {
@@ -370,8 +362,7 @@ fn colr<'a>(avif: &mut Avif<'a>, body: &'a [u8]) {
     }
 }
 
-/// `iinf`'s item types by id, the first `infe` of an id kept; items of `infe` versions before 2
-/// have no type and are left out.
+/// The first `infe` of an id counts; one of a version before 2 has no type and is left out.
 fn item_types(iinf: &[u8]) -> Option<BTreeMap<u32, [u8; 4]>> {
     let mut r = Bytes { b: iinf, at: 0 };
     let v = r.version()?;
@@ -397,9 +388,8 @@ fn item_types(iinf: &[u8]) -> Option<BTreeMap<u32, [u8; 4]>> {
     Some(out)
 }
 
-/// `iloc`'s items by id, each one's extents in `file` (construction method 0) or `idat` (1), the
-/// first entry of an id kept. None past [`MAX_EXTENTS`], or for an extent running to the end
-/// beside others.
+/// Extents in `file` (construction method 0) or `idat` (1); the first entry of an id counts. None
+/// past [`MAX_EXTENTS`], or for an extent running to the end beside others.
 fn locations<'a>(
     file: &'a [u8],
     idat: Option<&'a [u8]>,
@@ -466,8 +456,7 @@ fn references(iref: &[u8]) -> Option<Vec<Reference>> {
     Some(out)
 }
 
-/// The properties of an `iprp` body (`ipco`'s boxes, numbered from 1) and each item's property
-/// numbers by id (`ipma`), in the order they are listed.
+/// `ipco`'s boxes, numbered from 1, and each item's property numbers by id (`ipma`), in order.
 #[allow(clippy::type_complexity)]
 fn properties(iprp: &[u8]) -> Option<(Vec<([u8; 4], &[u8])>, BTreeMap<u32, Vec<u16>>)> {
     let boxes = children(iprp)?;
@@ -495,8 +484,7 @@ fn properties(iprp: &[u8]) -> Option<(Vec<([u8; 4], &[u8])>, BTreeMap<u32, Vec<u
     Some((ipco, assoc))
 }
 
-/// The first sample of a sequence's first AV1 picture track, with the first sample of its alpha
-/// track (an `auxv` track whose `auxl` reference names it).
+/// With the first sample of its alpha track, an `auxv` track whose `auxl` reference names it.
 fn sequence<'a>(file: &'a [u8], moov: &'a [u8], codec: Codec) -> Option<Avif<'a>> {
     let tracks = children(moov)?
         .into_iter()
@@ -543,7 +531,6 @@ struct Track<'a> {
     /// The first sample, when the first sample entry is of the codec asked for.
     sample: Option<&'a [u8]>,
     size: (u32, u32),
-    /// The boxes inside the sample entry.
     entry_boxes: Vec<([u8; 4], &'a [u8])>,
 }
 
@@ -651,8 +638,7 @@ mod tests {
         single(vec![0x12, 0, 0x0a, 0x0a], vec![ispe(16, 16)])
     }
 
-    /// An `iloc` of one item, item 1, with `extents` extents of `offset` and `length` fields
-    /// `sizes` bytes wide (0 or 4), each at offset 0 and one byte long.
+    /// Item 1's extents, each at offset 0 and one byte long; `sizes` is the fields' width (0 or 4).
     fn iloc(sizes: u8, extents: u16) -> Vec<u8> {
         let mut b = vec![sizes << 4 | sizes, 0];
         b.extend(1u16.to_be_bytes());

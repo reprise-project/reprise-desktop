@@ -1,6 +1,5 @@
-//! Your Remote Desktop password through the login manager's account socket: what the Password
-//! page's section reads of it, and the create, change and remove requests its dialogs send, each
-//! off the loop. The same read tells whether General can set who may log on remotely.
+//! Your Remote Desktop password through the login manager's account socket, each call off the loop.
+//! The same read tells whether General can set who may log on remotely.
 
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -16,12 +15,10 @@ use repriselogin::account::{
 use repriselogin::frame::{read_msg, write_msg};
 use repriselogin::machine::{MACHINE_CONFIG, MachineConfig};
 
-/// How long a create, change or remove may take: past the login manager's own bound, its 5 s
-/// group look-up and 25 s password check, with room for storing the password.
+/// Past the login manager's own bound, a 5 s group look-up and a 25 s password check.
 pub const TIMEOUT: Duration = Duration::from_secs(40);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// `req` sent over one connection to the socket at `path`, and the one reply read back.
 pub fn ask(path: &Path, req: &AccountRequest, timeout: Duration) -> Result<AccountReply, String> {
     let at = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let mut s = UnixStream::connect(path).map_err(|e| at(&e))?;
@@ -31,12 +28,11 @@ pub fn ask(path: &Path, req: &AccountRequest, timeout: Duration) -> Result<Accou
     read_msg(&mut s).map_err(|e| at(&e))
 }
 
-/// Where a read looks; tests give their own.
 #[derive(Clone)]
 pub struct Sources {
     pub socket: PathBuf,
     pub manager: fn() -> login::Manager,
-    /// Whether this computer has [`REMOTE_GROUP`]; a failed read counts as having it.
+    /// A failed read counts as having [`REMOTE_GROUP`].
     pub has_group: fn() -> bool,
     /// The login manager's settings.
     pub config: PathBuf,
@@ -45,7 +41,7 @@ pub struct Sources {
 }
 
 impl Default for Sources {
-    /// This computer's; under test no login manager, so nothing reaches the bus.
+    /// No login manager under test, so nothing reaches the bus.
     fn default() -> Sources {
         Sources {
             socket: ACCOUNT_SOCKET.into(),
@@ -76,7 +72,6 @@ pub enum LogOn {
 }
 
 impl LogOn {
-    /// The settings can set who may log on.
     pub fn settable(&self) -> bool {
         matches!(self, LogOn::Ready | LogOn::Off | LogOn::Stopped)
     }
@@ -104,11 +99,10 @@ impl LogOn {
     }
 }
 
-/// What one read found: everything [`Facts`] holds but whose account is shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub manager: Manager,
-    /// What the login manager answered; `Allowed` until it answers.
+    /// `Allowed` until the login manager answers.
     pub access: Access,
     pub log_on: LogOn,
 }
@@ -119,7 +113,6 @@ impl Found {
     }
 }
 
-/// The login manager's state and, while it runs, its answer on your Remote Desktop password.
 /// A failed ask logs at `failed`.
 pub fn read(src: &Sources, failed: log::Level) -> Found {
     let silent = |why: String| {
@@ -180,7 +173,6 @@ pub struct Change {
     pub rx: Asked,
 }
 
-/// What is known of your Remote Desktop password, and the read and change under way.
 #[derive(Default)]
 pub struct Remote {
     pub found: Option<Found>,
@@ -190,7 +182,6 @@ pub struct Remote {
     pub opened: u64,
 }
 
-/// What a finished change did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Ended {
     Done,
@@ -198,7 +189,7 @@ pub enum Ended {
 }
 
 impl Remote {
-    /// The section's facts for an account that is `yours`; `None` until the first read lands.
+    /// `None` until the first read lands.
     pub fn facts(&self, yours: bool) -> Option<Facts> {
         let f = self.found.as_ref()?;
         Some(Facts {
@@ -209,7 +200,6 @@ impl Remote {
         })
     }
 
-    /// The read, once it is in.
     pub fn read_landed(&mut self) -> Option<&Found> {
         let got = match self.reading.as_ref()?.try_recv() {
             Ok(found) => found,
@@ -224,8 +214,7 @@ impl Remote {
         self.found.as_ref()
     }
 
-    /// The change, once its reply is in, with the dialog generation that sent it. A `Done`
-    /// shows at once, a remove leaving you none and a create or change one, and outdates a read
+    /// With the generation of the dialog that sent it. A `Done` shows at once and outdates a read
     /// still under way.
     pub fn change_landed(&mut self) -> Option<(u64, Ended)> {
         let c = self.change.as_ref()?;

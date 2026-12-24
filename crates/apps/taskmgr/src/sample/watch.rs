@@ -1,16 +1,12 @@
 //! The threads that read the processes whose details sheets are open, one per process, so a read
-//! stuck on a process's memory lock or on a stopped mount holds up only that process's sheet,
-//! never the sampler or the other sheets. Each sample asks every thread for a reading and waits
-//! for the answers up to [`WAIT`]; a thread still on an earlier read is not waited for.
+//! stuck on a process's memory lock or on a stopped mount holds up only that process's sheet.
 //!
-//! A thread whose process is no longer watched ends once its read returns. One stuck for good
-//! stays, so at most [`MAX_THREADS`] threads live at once, stuck ones included: a process past
-//! that is read once one ends, and a process watched again while its old thread is stuck waits
-//! for that thread rather than starting another.
+//! A thread whose process is no longer watched ends once its read returns. One stuck for good stays
+//! and counts towards [`MAX_THREADS`]; its process, watched again, waits for it rather than
+//! starting another.
 //!
-//! The machine's socket list, which a sheet's Files and network tab names sockets from, is read
-//! on these threads too: once per sample by the first that needs it, for every sheet asking and
-//! for the sampler's own socket reading.
+//! The machine's socket list is read on these threads too, once per sample by the first that needs
+//! it.
 
 use std::collections::HashMap;
 use std::io;
@@ -23,12 +19,9 @@ use super::Key;
 use crate::details::read::Reading;
 use crate::sockets::Socket;
 
-/// How long a sample waits for the readings it asked for.
 pub const WAIT: Duration = Duration::from_millis(200);
-/// The most reading threads alive at once.
 pub const MAX_THREADS: usize = 16;
 
-/// What a sample hands each thread with its ask.
 #[derive(Clone, Debug, Default)]
 pub struct Tick {
     /// Seconds since boot.
@@ -61,8 +54,7 @@ impl Sockets {
         }
     }
 
-    /// The first call lists the sockets, and a call made while another thread lists them waits
-    /// for that list.
+    /// A call made while another thread lists the sockets waits for that list.
     fn listed(&self) -> &Listed {
         self.listed.get_or_init(|| {
             let all = (self.list)().unwrap_or_else(|e| {
@@ -77,12 +69,10 @@ impl Sockets {
         })
     }
 
-    /// Every listed socket.
     pub fn all(&self) -> &[Socket] {
         &self.listed().all
     }
 
-    /// The listed socket with inode `inode`.
     pub fn get(&self, inode: u64) -> Option<&Socket> {
         let l = self.listed();
         l.by_inode.get(&inode).map(|&i| &l.all[i])
@@ -98,7 +88,6 @@ struct Thread {
     handle: JoinHandle<()>,
 }
 
-/// Starts a reading thread.
 type Start = fn(Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>;
 
 fn start_thread(f: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>> {
@@ -130,8 +119,7 @@ impl Watcher {
         }
     }
 
-    /// Asks the threads of the processes in `asks` for a reading, each with its tick, starting
-    /// those missing; the keys asked, which [`Self::collect`] waits for.
+    /// Starts the missing threads; returns the keys asked, which [`Self::collect`] waits for.
     pub fn ask(&mut self, asks: Vec<(Key, Tick)>) -> Vec<Key> {
         self.threads.retain(|_, t| !t.handle.is_finished());
         self.watched = asks.iter().map(|(k, _)| *k).collect();
@@ -159,7 +147,7 @@ impl Watcher {
         asked
     }
 
-    /// `key`'s thread; None where the system refuses one, so the next sample tries again.
+    /// None where the system refuses a thread, so the next sample tries again.
     fn spawn(&mut self, key: Key) -> Option<Thread> {
         let (ask, asks) = sync_channel::<Tick>(1);
         let read = Arc::clone(&self.read);
@@ -190,8 +178,8 @@ impl Watcher {
         }
     }
 
-    /// The readings in by `until` of the processes still watched, the newest per process: those
-    /// `asked`, waited for until then, and any that came late since the last call.
+    /// The newest reading per process still watched: those `asked`, waited for until `until`, and
+    /// any that came late since the last call.
     pub fn collect(&mut self, asked: &[Key], until: Instant) -> HashMap<Key, Option<Reading>> {
         let mut waiting = asked.to_vec();
         let mut got = HashMap::new();

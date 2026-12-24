@@ -1,4 +1,4 @@
-//! "Create Hotspot": turns a Wi-Fi radio into an access point sharing this computer's connection. Asks for the network's name, its password, WPA2 or WPA3, and the band.
+//! "Create Hotspot": turns a Wi-Fi radio into an access point sharing this computer's connection.
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -22,7 +22,7 @@ const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const START_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// A wrapped warning line's length, which fits the dialog's width at every text size.
+/// Fits the dialog's width at every text size.
 const WARNING_COLS: usize = 60;
 const WARNING_GAP: i32 = 8;
 
@@ -51,25 +51,23 @@ pub enum Outcome {
     Cancel,
 }
 
-/// Whether `ssid` and `password` make a network: a name of 1 to 32 bytes and a passphrase of 8 to 63, which both WPA2 and WPA3 clients take.
+/// 8 to 63 characters is what both WPA2 and WPA3 clients take.
 pub fn valid(ssid: &str, password: &str) -> bool {
     (1..=32).contains(&ssid.len()) && (8..=63).contains(&password.len())
 }
 
-/// The dialog's model; the host owns the window. `device` is the radio it was opened for.
+/// `device` is the radio it was opened for.
 pub struct HotspotDialog {
     pub device: String,
     pub form: Form,
-    /// The client size: taller by the warning a joined radio gets.
+    /// Taller by the warning a joined radio gets.
     pub client: (i32, i32),
-    /// What the fields held when it opened.
     opened: Values,
 }
 
 /// The name, the password, and the security and band picked.
 type Values = (String, String, Option<usize>, Option<usize>);
 
-/// The lines saying that starting the hotspot takes the radio off `joined`.
 fn warning(joined: &str) -> Vec<String> {
     reprisekit::text::wrap_chars(&tr!("hotspot-warning", joined = joined), WARNING_COLS)
 }
@@ -185,7 +183,6 @@ impl HotspotDialog {
         (ssid, password, combo("security"), combo("band"))
     }
 
-    /// Whether a field holds something it did not open with.
     pub fn edited(&self) -> bool {
         self.values() != self.opened
     }
@@ -252,7 +249,6 @@ mod tests {
     use super::*;
     use reprisekit::raster::Canvas;
 
-    /// The dialog fits its text under every interface and text size.
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

@@ -24,19 +24,16 @@ const HELPER: &str = "/usr/lib/reprise/reprise-login-settings";
 const PKEXEC: &str = "/usr/bin/pkexec";
 /// How often the open page reads the front's fingerprint again.
 const POLL: Duration = Duration::from_secs(2);
-/// How often a save looks whether pkexec has exited.
 const EXIT_POLL: Duration = Duration::from_millis(50);
 /// Where systemd keeps the units an admin enables, `display-manager.service` among them.
 const UNITS: &str = "/etc/systemd/system";
-/// Reprise's login manager's unit, less `.service`.
 const LOGIN_UNIT: &str = "reprise-login";
 
-/// The files the page reads.
 #[derive(Clone, Debug)]
 pub(crate) struct Files {
     pub(crate) config: PathBuf,
     pub(crate) fingerprint: PathBuf,
-    /// systemd's folder of enabled units, which names the display manager; none under test.
+    /// systemd's folder of enabled units; none under test.
     pub(crate) units: Option<PathBuf>,
 }
 
@@ -50,9 +47,8 @@ impl Default for Files {
     }
 }
 
-/// The display manager `units` enables when it is not Reprise's login: the unit the
-/// `display-manager.service` alias links to, less `.service`. None when none is enabled, the alias
-/// is masked (linked to /dev/null) or links to a unit file of its own name, which names nothing.
+/// The unit the `display-manager.service` alias links to, less `.service`, when it is not
+/// Reprise's. None when the alias is missing, masked or links to a unit file of its own name.
 pub(crate) fn other_manager(units: &Path) -> Option<String> {
     let target = std::fs::read_link(units.join("display-manager.service")).ok()?;
     let unit = target.file_name()?.to_str()?;
@@ -63,21 +59,19 @@ pub(crate) fn other_manager(units: &Path) -> Option<String> {
     (name != LOGIN_UNIT).then(|| name.to_string())
 }
 
-/// The machine settings as read and as the page has them; `users` are those it offers for
-/// automatic logon.
+/// `users` are the accounts it offers for automatic logon.
 pub(crate) struct Login {
     pub(crate) loaded: MachineConfig,
     pub(crate) want: MachineConfig,
     users: Vec<pages::AutoUser>,
     fingerprint: Option<pages::Prints>,
-    /// The display manager in use when it is not Reprise's login.
     other_manager: Option<String>,
-    /// A picture browsed for the background, sent with the next save.
+    /// Browsed for the background, sent with the next save.
     pub(crate) picked: Option<PathBuf>,
 }
 
 impl Login {
-    /// The pictures the background combo offers, `picked` naming the browsed one.
+    /// `picked` names the browsed one.
     fn picture<'a>(&self, picked: Option<&'a str>) -> pages::LoginPicture<'a> {
         pages::LoginPicture {
             picked,
@@ -96,7 +90,7 @@ impl Login {
     }
 }
 
-/// How a save ended; each but `Failed` and `Dismissed` carries the file as it reads after.
+/// Each but `Failed` and `Dismissed` carries the file as it reads after.
 enum Ended {
     Saved(Read),
     Failed(String),
@@ -108,7 +102,6 @@ enum Ended {
 
 type Read = Result<MachineConfig, Message>;
 
-/// A save under way and the settings it sent.
 pub(crate) struct Saving {
     sent: MachineConfig,
     sent_picture: Option<PathBuf>,
@@ -116,13 +109,13 @@ pub(crate) struct Saving {
     withdraw: Withdraw,
     /// An OK, Cancel or close waits on it.
     pub(crate) quit: bool,
-    /// Cancel or a close: the sheet closes when it ends, saved or not, and nothing follows it.
+    /// The sheet closes when it ends, saved or not, and nothing follows it.
     discard: bool,
     /// Apply or OK was pressed while it ran: the edits made since are saved after it.
     again: bool,
 }
 
-/// The pkexec a save runs, which Cancel or a close stops while its password prompt is up.
+/// Cancel or a close stops the pkexec a save runs while its password prompt is up.
 #[derive(Clone, Default)]
 pub(crate) struct Withdraw(Arc<Mutex<Pkexec>>);
 
@@ -133,8 +126,8 @@ struct Pkexec {
 }
 
 impl Withdraw {
-    /// Kills the save's pkexec, or keeps it from starting. pkexec keeps the user's real uid
-    /// until polkit lets it in, so the kill lands while the prompt is up; later the save lands.
+    /// pkexec keeps the user's real uid until polkit lets it in, so the kill lands while the prompt
+    /// is up; later the save lands.
     pub(crate) fn stop(&self) {
         let mut p = self.lock();
         p.stopped = true;
@@ -148,7 +141,6 @@ impl Withdraw {
     }
 }
 
-/// Runs the helper with a save request on its stdin, as [`pkexec`] does.
 pub(crate) type Run = fn(&[u8], &Withdraw) -> io::Result<Output>;
 
 fn not_saved() -> String {
@@ -161,19 +153,14 @@ fn changed() -> String {
     tr!("loginhost-changed")
 }
 
-/// Why [`apply`] saved nothing.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unsaved {
-    /// The file is no longer the one tagged `tag`.
     Changed,
-    /// The password prompt was dismissed.
     Dismissed,
-    /// The message to show.
     Failed(String),
 }
 
-/// Save `cfg` and a new background `picture` through `run`, which hands the save request to the
-/// helper's stdin and returns how it exited. The helper replaces only a file that still has `tag`.
+/// `run` hands the save request to the helper, which replaces only a file that still has `tag`.
 pub(crate) fn apply(
     cfg: &MachineConfig,
     picture: Option<&[u8]>,
@@ -201,13 +188,11 @@ pub(crate) fn apply(
     Err(Unsaved::Failed(why))
 }
 
-/// `pkexec` running [`HELPER`] with `input` on its stdin.
 pub(crate) fn pkexec(input: &[u8], withdraw: &Withdraw) -> io::Result<Output> {
     run_helper(Path::new(PKEXEC), Path::new(HELPER), input, withdraw)
 }
 
-/// `pkexec` running `helper`, which `withdraw` can stop; a missing helper is named without
-/// asking for a password.
+/// `withdraw` can stop it; a missing helper is named without asking for a password.
 pub(crate) fn run_helper(
     pkexec: &Path,
     helper: &Path,
@@ -271,8 +256,8 @@ pub(crate) fn run_helper(
     }
 }
 
-/// The machine settings in `path`, the defaults when it is missing; the message to show when
-/// it could not be read or holds anything the page would not save back.
+/// The defaults when `path` is missing. Err is the message to show when it cannot be read or holds
+/// anything the page would not save back.
 fn read(path: &Path) -> Read {
     read_tagged(path).map(|(config, _)| config)
 }
@@ -312,8 +297,8 @@ fn read_tagged(path: &Path) -> Result<(MachineConfig, String), Message> {
     }))
 }
 
-/// The picture at `path`, read as the user so the helper never opens a path of theirs, and
-/// decoded as the helper will, so one it refuses is named before the password is asked.
+/// Read as the user so the helper never opens a path of theirs, and decoded as the helper will, so
+/// one it refuses is named before the password is asked.
 fn read_picture(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let read = std::fs::File::open(path)
@@ -335,8 +320,7 @@ fn read_picture(path: &Path) -> Result<Vec<u8>, String> {
     }
 }
 
-/// `heads` as the login screen's outputs, `primary` the name of the primary one: each runs the
-/// mode, scale, transform and place it runs now.
+/// Each runs the mode, scale, transform and place it runs now; `primary` names the primary one.
 pub(crate) fn login_outputs(heads: &[Head], primary: Option<&str>) -> Vec<LoginOutput> {
     (heads.iter().take(MAX_OUTPUTS))
         .map(|h| LoginOutput {
@@ -354,12 +338,12 @@ pub(crate) fn login_outputs(heads: &[Head], primary: Option<&str>) -> Vec<LoginO
         .collect()
 }
 
-/// The Remote Desktop front's certificate prints; `None` while it is not running.
+/// None while the front is not running.
 pub(crate) fn machine_fingerprint() -> Option<pages::Prints> {
     fingerprint(Path::new(FINGERPRINT))
 }
 
-/// The machine settings' remote logins; `None` while they cannot be read or are not TOML.
+/// None while they cannot be read or are not TOML.
 pub(crate) fn machine_remote() -> Option<MachineRemote> {
     remote_in(Path::new(MACHINE_CONFIG))
 }
@@ -378,7 +362,7 @@ fn fingerprint(path: &Path) -> Option<pages::Prints> {
     pages::Prints::parse(&std::fs::read_to_string(path).ok()?)
 }
 
-/// The accounts the login screen lists, read through NSS; none under test.
+/// Read through NSS; none under test.
 pub(crate) fn machine_users() -> Source {
     match cfg!(test) {
         true => Source::default(),
@@ -387,14 +371,13 @@ pub(crate) fn machine_users() -> Source {
 }
 
 impl SettingsApp {
-    /// Apply on the page carries the administrator shield unless the user is an `admin`: saving
-    /// asks polkit for an administrator's password.
+    /// Unless the user is an `admin`: saving asks polkit for an administrator's password.
     pub(crate) fn shield_login_apply(&mut self, admin: bool) {
         let page = &mut self.sheet.pages[Page::LoginManager.index()];
         page.set_shield(reprisekit::controls::propsheet::APPLY, !admin);
     }
 
-    /// Read the machine settings the first time the page opens, and the accounts off the loop.
+    /// The first time the page opens; the accounts come off the loop.
     pub(crate) fn ensure_login(&mut self) {
         if registry::open(&self.sheet) != Page::LoginManager {
             return;
@@ -423,8 +406,7 @@ impl SettingsApp {
         self.poll_fingerprint();
     }
 
-    /// Read the front's fingerprint again in [`POLL`] unless a read is under way or the page
-    /// is closed. Tests read it at once.
+    /// In [`POLL`], unless a read is under way or the page is closed. Tests read it at once.
     fn poll_fingerprint(&mut self) {
         if self.login_poll.is_some() || registry::open(&self.sheet) != Page::LoginManager {
             return;
@@ -438,8 +420,7 @@ impl SettingsApp {
         }));
     }
 
-    /// A poll read the fingerprint: show it if it changed, and poll again. True when the page
-    /// changed.
+    /// Polls again. True when the page changed.
     pub(crate) fn login_poll_done(&mut self) -> bool {
         let Some(rx) = &self.login_poll else {
             return false;
@@ -463,7 +444,7 @@ impl SettingsApp {
         changed
     }
 
-    /// The accounts are in: offer them for automatic logon. True when the page changed.
+    /// True when the page changed.
     pub(crate) fn login_users_done(&mut self) -> bool {
         let Some(rx) = &self.login_users else {
             return false;
@@ -501,8 +482,7 @@ impl SettingsApp {
         (self.login.as_ref()).is_some_and(|l| l.want != l.loaded || l.picked.is_some())
     }
 
-    /// Control `id` on the page moved; the background and colour scheme combos' rows follow their
-    /// pick, and the colour scheme combo's the interface.
+    /// The background and colour scheme combos' rows follow their pick, the latter's the interface.
     pub(crate) fn login_changed(&mut self, id: &str) {
         let page = &mut self.sheet.pages[Page::LoginManager.index()];
         if let Some(l) = &mut self.login {
@@ -535,7 +515,7 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// Use My Display Settings: the login screen is to run each output as the session runs it now.
+    /// Each output is to run on the login screen as the session runs it now.
     pub(crate) fn login_use_displays(&mut self) {
         if !self.reread_layouts() {
             self.display.login_due = Some(self.display.layouts_marks);
@@ -553,7 +533,7 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// Reset: each output back to its preferred mode at 100% on the login screen.
+    /// Each output goes back to its preferred mode at 100% on the login screen.
     pub(crate) fn login_reset_displays(&mut self) {
         if let Some(l) = &mut self.login {
             l.want.outputs.clear();
@@ -562,7 +542,6 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// Browse... picked `path` for the login screen's background, sent with the next save.
     pub(crate) fn login_picture(&mut self, path: PathBuf) {
         let name = path
             .file_name()
@@ -605,9 +584,9 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// Save the page's changes off the loop unless a save is under way. The save rereads the
-    /// file first and sends nothing when it no longer reads as the page loaded it; the helper
-    /// refuses a file changed after that reread. False when the page holds settings it refuses.
+    /// Off the loop, unless a save is under way. It rereads the file first and sends nothing when
+    /// that changed since the page loaded; the helper refuses one changed after that. False when
+    /// the page holds settings it refuses.
     pub(crate) fn apply_login(&mut self) -> bool {
         if !self.login_dirty() {
             return true;
@@ -663,7 +642,7 @@ impl SettingsApp {
         true
     }
 
-    /// Drop the page's unsaved changes, and a save under way while its prompt is up.
+    /// Also stops a save under way while its prompt is up.
     pub(crate) fn revert_login(&mut self) {
         if let Some(l) = &mut self.login {
             l.picked = None;
@@ -679,8 +658,7 @@ impl SettingsApp {
         self.show_login();
     }
 
-    /// The sheet is closing without OK: a save under way is stopped while its prompt is up, and
-    /// ends it saved or not.
+    /// A save under way is stopped while its prompt is up, and ends the sheet saved or not.
     pub(crate) fn close_login(&mut self) {
         if let Some(s) = &mut self.login_job {
             s.discard = true;
@@ -688,9 +666,8 @@ impl SettingsApp {
         }
     }
 
-    /// A save ended: show the file as it now reads, or why nothing was saved. Edits made while it
-    /// ran are saved after it when Apply or OK was pressed meanwhile, else left for Apply; a file
-    /// changed since the page loaded it replaces them.
+    /// Edits made while the save ran are saved after it when Apply or OK was pressed meanwhile,
+    /// else left for Apply; a file changed since the page loaded it replaces them.
     pub(crate) fn login_done(&mut self) -> Option<bool> {
         let done = match take(&self.login_job.as_ref()?.rx) {
             Ok(None) => return None,
@@ -728,8 +705,8 @@ impl SettingsApp {
         Some(s.quit && self.login_job.is_none() && (saved || s.discard))
     }
 
-    /// Take the file as it now reads as the page's loaded settings, and as its edits too when
-    /// `replace`; an unreadable file leaves both.
+    /// `now` becomes the loaded settings, and with `replace` the page's edits too; an unreadable
+    /// file leaves both.
     fn login_reread(&mut self, now: Read, replace: bool) {
         if let Some(l) = &mut self.login {
             if let Ok(now) = now {
@@ -744,7 +721,7 @@ impl SettingsApp {
         self.show_login();
     }
 
-    /// Run `job` off the loop; tests run it at once.
+    /// Tests run it at once.
     pub(crate) fn login_spawn<T: Send + 'static>(
         &self,
         job: impl FnOnce() -> T + Send + 'static,

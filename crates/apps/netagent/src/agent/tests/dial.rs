@@ -1,5 +1,3 @@
-//! Requests for PPPoE and mobile broadband secrets.
-
 use super::*;
 
 const PPPOE: &str = "pppoe";
@@ -9,7 +7,6 @@ fn text(s: &str) -> OwnedVariant {
     OwnedVariant::try_from(Variant::from(s)).unwrap()
 }
 
-/// A profile "Dial" (uuid u-1) of connection type `kind` whose `setting` holds `keys`.
 fn dial(kind: &str, setting: &str, keys: Vec<(&str, OwnedVariant)>) -> Dict {
     let connection = HashMap::from([
         ("id".into(), text("Dial")),
@@ -22,7 +19,6 @@ fn dial(kind: &str, setting: &str, keys: Vec<(&str, OwnedVariant)>) -> Dict {
 
 const SIM: &str = "8944500102198304826";
 
-/// A GSM profile for SIM [`SIM`] whose PIN has `pin_flags` and whose password the profile keeps.
 fn sim(pin_flags: u32) -> Dict {
     dial(
         GSM,
@@ -37,7 +33,6 @@ fn sim(pin_flags: u32) -> Dict {
     )
 }
 
-/// A GSM profile whose SIM PIN the agent keeps.
 fn sim_kept() -> Dict {
     sim(1)
 }
@@ -63,7 +58,6 @@ fn kept_pin(value: &str) -> Option<World> {
     world_with(Some(State::with(&[stored_pin(value, Some(SIM))], false)))
 }
 
-/// Each key of `setting` in `reply` with its text.
 fn texts(reply: Result<Dict, String>, setting: &str) -> HashMap<String, String> {
     let secrets = reply.expect("the secrets");
     (secrets[setting].iter())
@@ -79,7 +73,7 @@ fn ask_pin(w: &World, profile: Dict, flags: u32) -> Receiver<Result<Dict, String
     get_setting(w, &w.nm, profile, GSM, &["pin"], flags)
 }
 
-/// The box `w` opens next, answered with `value` and its own Remember row.
+/// Leaves the box's own Remember row.
 fn type_pin(w: &World, value: &str) -> Ask {
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -90,7 +84,6 @@ fn type_pin(w: &World, value: &str) -> Ask {
     ask
 }
 
-/// Cancels the box `w` opens next.
 fn cancel_pin(w: &World) -> Ask {
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");

@@ -1,5 +1,4 @@
-//! A printer's Properties: General, Sharing, Ports and Device Settings tabs. Apply sends what
-//! changed; a new name goes last, as a rename.
+//! Apply sends what changed; a new name goes last, as a rename.
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -52,8 +51,7 @@ struct Fields {
     comment: String,
     shared: bool,
     uri: String,
-    /// Device Settings: the picked keyword of each, `None` until the
-    /// printer's choices are read (or when it offers none).
+    /// `None` until the printer's choices are read, or when it offers none.
     media: Option<String>,
     sides: Option<String>,
     color: Option<String>,
@@ -195,7 +193,6 @@ fn general(icon: Option<Canvas>) -> Form {
     Form::new(items)
 }
 
-/// A two-row note the form wraps to its width.
 fn paragraph(id: &'static str, x: i32, y: i32, w: i32, text: &str) -> Item {
     Item::lines(id, Rect::new(x, y, w, 2 * LINE_H), &[text])
 }
@@ -312,16 +309,13 @@ impl PropsSheet {
         self.sheet.open_tab(i);
     }
 
-    /// Apply wears the administrator shield while `on`: cupsd takes the change only after an
-    /// administrator's password.
     pub fn shield_apply(&mut self, on: bool) {
         for page in &mut self.sheet.pages {
             page.set_shield(propsheet::APPLY, on);
         }
     }
 
-    /// A new reading of the printer. Each field that has no edit pending
-    /// takes the new value; one being edited keeps the edit.
+    /// A field with an edit pending keeps it; the others take the new value.
     pub fn refresh(&mut self, p: &Printer, first: bool) {
         let now = Fields {
             name: p.name.clone(),
@@ -610,8 +604,6 @@ mod tests {
         p.read(id);
     }
 
-    /// Every page fits its text under every interface and text size, Device Settings while
-    /// reading, filled in and failed.
     #[test]
     fn every_page_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

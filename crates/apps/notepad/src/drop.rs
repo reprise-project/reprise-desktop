@@ -1,5 +1,5 @@
-//! Text lands where dropped; of a file manager's drag the files win; a web link drops its text. Nothing is taken while a modal box is up.
-//! Where text goes in is picked when the drop lands, as the view can scroll before the text arrives.
+//! Text lands where dropped; a file manager's files win over text. Nothing is taken while a modal
+//! box is up. The place is picked at the drop, as the view can scroll before the text arrives.
 
 use crate::Notepad;
 use crate::pending::PendingAction;
@@ -89,7 +89,7 @@ impl Notepad {
                 }
                 None => Reply::none(),
             },
-            // Web addresses only: their text, or nothing.
+            // Web addresses only.
             Event::DragFiles { paths } if paths.is_empty() => {
                 if let Some(h) = &mut self.hover {
                     if !h.text || self.edit.is_read_only() {

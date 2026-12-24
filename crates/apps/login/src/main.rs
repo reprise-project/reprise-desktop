@@ -52,26 +52,21 @@ Usage: reprise-login
 Reprise's login manager. It runs as root from reprise-login.service.
 ";
 
-/// The worker socket the daemon passes to `--worker`.
 const WORKER_FD: i32 = 3;
-/// A worker's argv[0] and comm, which the kernel cuts to 15 bytes; Task Manager shows the whole
-/// name from argv[0], where re-executing `/proc/self/exe` alone would leave "exe".
+/// Also argv[0], which Task Manager shows whole; the kernel cuts comm to 15 bytes.
 const WORKER_NAME: &std::ffi::CStr = c"reprise-login-session";
 /// How long a worker's socket may stay open after the worker exited, held by a child of it.
 const EOF_GRACE: Duration = Duration::from_secs(1);
 /// How long remembered state waits before it is written, so a burst of changes is one write.
 const REMEMBER_DELAY: Duration = Duration::from_millis(500);
-/// How often, and how many times, a recovered session whose leader exited is checked for
-/// logind marking it closing.
+/// Polls for logind marking a recovered session closing once its leader exited.
 const LEADER_POLL: Duration = Duration::from_millis(500);
 const LEADER_POLLS: u32 = 10;
 /// How long an account look-up may take before the account counts as no member.
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
-/// How long the uid of a name the login screen entered may take before the name counts as
-/// unknown.
+/// After this wait the uid of a name the login screen entered counts as unknown.
 const RESOLVE_WAIT: Duration = Duration::from_secs(2);
-/// Threads for account look-ups and the account list. One stuck in NSS keeps its thread for
-/// good, so the pool is capped; a look-up waiting for a thread counts against its own wait.
+/// A look-up stuck in NSS keeps its thread for good, so the pool is capped.
 const LOOKUP_THREADS: usize = 8;
 /// How long the login screen's account list may take before the last one read stands in.
 const USERS_WAIT: Duration = Duration::from_secs(1);
@@ -132,7 +127,7 @@ fn worker(mode: &str) -> i32 {
     worker_main(mode, sock)
 }
 
-/// Sets the calling thread's comm to [`WORKER_NAME`]; on the main thread it is the process's.
+/// On the main thread the comm is the process's.
 fn name_worker() {
     // SAFETY: PR_SET_NAME reads a NUL-terminated string and changes only this thread's name.
     unsafe { libc::prctl(libc::PR_SET_NAME, WORKER_NAME.as_ptr()) };
@@ -165,12 +160,10 @@ fn daemon() -> ExitCode {
     code
 }
 
-/// What the loop reacts to, in the order it happened.
 enum Event {
     Input(Input),
     /// The worker's socket closed; every frame it sent came before this.
     WorkerEof(WorkerId),
-    /// A SIGCHLD: some worker may have exited.
     Reap,
     /// The worker exited `EOF_GRACE` ago and its socket is still open.
     EofLate(WorkerId),
@@ -178,7 +171,6 @@ enum Event {
     Exited(Exited),
     /// `REMEMBER_DELAY` passed since remembered state changed.
     Save,
-    /// A SIGHUP: the machine settings are read again.
     Reload,
     Stop,
     /// The daemon can no longer follow logind; it exits so systemd restarts it.
@@ -353,8 +345,6 @@ async fn run() -> Result<(), String> {
     }
 }
 
-/// Binds `FRONT_SOCKET` for the front's account and serves it; without the account or the
-/// socket the daemon runs on with no remote logins.
 fn serve_front(input: mpsc::Sender<Input>, front: Rc<RefCell<Front>>) {
     let account = match users::lookup(FRONT_USER) {
         Ok(Some(account)) => account,
@@ -368,8 +358,6 @@ fn serve_front(input: mpsc::Sender<Input>, front: Rc<RefCell<Front>>) {
     }
 }
 
-/// Binds `ACCOUNT_SOCKET` for every local user and serves it; without it nobody can change
-/// their Remote Desktop password.
 fn serve_account(input: mpsc::Sender<Input>) -> Replies {
     let served =
         ipc::bind_open(Path::new(ACCOUNT_SOCKET)).and_then(|l| accountipc::serve(l, input));
@@ -379,8 +367,7 @@ fn serve_account(input: mpsc::Sender<Input>) -> Replies {
     })
 }
 
-/// logind's sessions, closing ones left out, and those it still could not describe after
-/// `BOOT_TRIES` listings.
+/// The second list holds those logind still could not describe after `BOOT_TRIES`.
 async fn boot_sessions(logind: &Logind) -> Result<(Vec<LogindSession>, Vec<Unread>), String> {
     let mut tries = 1;
     loop {
@@ -394,8 +381,7 @@ async fn boot_sessions(logind: &Logind) -> Result<(Vec<LogindSession>, Vec<Unrea
     }
 }
 
-/// Rebuilds the table from logind's sessions and starts the login screen or autologin, with
-/// no event in between: a removal handled before `start` could leave VT 1 empty.
+/// No event may come in between: a removal handled before `start` could leave VT 1 empty.
 fn boot(
     daemon: &mut Daemon,
     found: Vec<LogindSession>,
@@ -408,7 +394,6 @@ fn boot(
     effects
 }
 
-/// Reads `unread` every `UNREAD_RETRY` until each reads, feeding it as `SessionRead`, or is gone.
 async fn read_unread(mut unread: Vec<Unread>, logind: Logind, events: Events) {
     while !unread.is_empty() {
         tokio::time::sleep(UNREAD_RETRY).await;
@@ -458,15 +443,12 @@ async fn follow_removals(mut removed: BoxStream<'static, String>, logind: Logind
     ));
 }
 
-/// Queues removal `id` behind those already queued, once.
 fn queue_removal(later: &mut VecDeque<String>, id: &str) {
     if !later.iter().any(|queued| queued == id) {
         later.push_back(id.to_owned());
     }
 }
 
-/// Feeds `LockedHint` for each session, so the login screen can say which are locked; without
-/// it the tiles say Logged on.
 async fn follow_locked_hints(logind: Logind, events: Events) {
     let send = |id, locked| {
         let hint = Input::LockedHint { id, locked };
@@ -477,7 +459,6 @@ async fn follow_locked_hints(logind: Logind, events: Events) {
     }
 }
 
-/// seat0's active session, `SeatUnread` when logind fails to say.
 async fn seat_read(logind: &Logind) -> Result<Option<String>, SeatUnread> {
     logind.seat_active().await.map_err(|e| {
         log::warn!("seat0's active session: {e}");
@@ -494,8 +475,7 @@ async fn follow_leader(id: String, logind: Logind, events: Events) {
     }
 }
 
-/// Whether session `id`'s leader exited and logind then reported it gone or closing; false
-/// when its leader could not be watched or logind kept it open for `LEADER_POLLS`.
+/// False also when the leader can't be watched or logind keeps the session open.
 async fn leader_gone(id: &str, logind: &Logind) -> bool {
     let Some(pid) = logind.leader(id).await else {
         return false;
@@ -525,22 +505,18 @@ async fn leader_gone(id: &str, logind: &Logind) -> bool {
     false
 }
 
-/// What [`follow_seat`] does with a read showing a session.
 #[derive(Debug, PartialEq)]
 enum SeatStep {
     /// Nothing: a closing session followed already, or one that was closing before it showed.
     Leave,
     /// `SeatShows` for the session followed already.
     Show,
-    /// `SeatShows`, then follow the session: watch its leader, or when `closed`, send
-    /// `SessionClosed` at once.
+    /// `SeatShows`, then watch the leader, or when `closed`, send `SessionClosed` at once.
     Follow { closed: bool },
 }
 
-/// The step for a read showing session `id`, `closing` or not, while `watched` is followed.
-/// A closing session is followed only on the follower's `first_read`: logind makes a closing
-/// session active again when its VT is switched to, which may be long after its close was
-/// handled.
+/// Only the `first_read` follows a closing session: logind makes one active again when its VT is
+/// switched to, which may be long after its close was handled.
 fn seat_step(watched: Option<&str>, first_read: bool, id: &str, closing: bool) -> SeatStep {
     match (watched == Some(id), closing) {
         (true, false) => SeatStep::Show,
@@ -551,9 +527,7 @@ fn seat_step(watched: Option<&str>, first_read: bool, id: &str, closing: bool) -
     }
 }
 
-/// Feeds `SeatShows` at the start and on each change of seat0's active session, and
-/// `SessionClosed` once that session's leader exits, which sends no removal while it lingers. A
-/// session already closing at the first read is reported closed right after it shows.
+/// The leader's exit ends a session here: logind sends no removal while it lingers.
 async fn follow_seat(logind: Logind, events: Events) {
     let mut changes = match logind.seat_changes().await {
         Ok(changes) => changes,
@@ -615,8 +589,7 @@ async fn follow_seat(logind: Logind, events: Events) {
     }
 }
 
-/// Feeds `ConsoleOnGreeterVt` or `ConsoleOnVt` each time the console moves, from a thread:
-/// the kernel wakes a `poll` on a sysfs attribute, which tokio's reactor does not wait on.
+/// On a thread: tokio's reactor cannot wait for the `poll` wake of a sysfs attribute.
 fn follow_console(events: Events) {
     let spawned = std::thread::Builder::new()
         .name("console".into())
@@ -634,8 +607,6 @@ fn follow_console(events: Events) {
     }
 }
 
-/// Feeds `AccountsChanged` after each write of `/etc/group` or `/etc/passwd`; without it, the
-/// front's list follows group changes only at a link, a reload, a set or a disagreeing check.
 fn follow_accounts(events: Events) {
     let written = move || events.send(Event::Input(Input::AccountsChanged)).is_ok();
     if let Err(e) = accountwatch::follow(Path::new("/etc"), accountwatch::FILES, written) {
@@ -643,8 +614,6 @@ fn follow_accounts(events: Events) {
     }
 }
 
-/// SIGCHLD reaps workers; SIGHUP reloads the machine settings; SIGTERM and SIGINT stop the
-/// daemon.
 fn follow_signals(events: Events) -> io::Result<()> {
     let mut child = signal(SignalKind::child())?;
     let mut hup = signal(SignalKind::hangup())?;
@@ -682,14 +651,11 @@ struct Runtime {
     accounts: Replies,
     links: Links,
     timers: Timers,
-    /// The background sessions' ids last written to `BACKGROUNDS`.
     backgrounds: backgrounds::Saved,
-    /// The ids of the sessions with a client last written to `VIEWED`.
     viewed: backgrounds::Saved,
     inhibitor: Inhibitor,
 }
 
-/// The world the state machine last saw, read again for each input [`reads_world`] names.
 #[derive(Default)]
 struct WorldCache(Option<World>);
 
@@ -707,12 +673,8 @@ impl WorldCache {
     }
 }
 
-/// Whether handling `input` reads the world fresh: a start, power request, hand-over, disconnect
-/// end or the console session's outputs reads `active_vt`, which a cached world could hold for
-/// another VT, a `Started` checks logind's sessions, which a cached world lacks the new one
-/// of, and a write to the account files may change the login screen's list. A removal of a
-/// session the daemon does not act on, and another session's outputs, which only go on its
-/// entry, read nothing.
+/// A cached world may hold another VT's `active_vt`, lacks the session a `Started` names, and
+/// misses a write to the account files.
 fn reads_world(input: &Input, daemon: &Daemon) -> bool {
     match input {
         Input::SessionRemoved { id, .. } | Input::SessionClosed { id, .. } => {
@@ -762,8 +724,6 @@ impl Runtime {
         }
     }
 
-    /// Hands the state machine a worker's exit: the console leaves a timed-out worker's VT, and a
-    /// session worker's session is removed once logind lists it closing, else reported orphaned.
     async fn exited(&mut self, exit: Exited) {
         self.gate.borrow_mut().greeter_exited(exit.id);
         let stalled = self.daemon.stalled_vt(exit.id);
@@ -785,8 +745,6 @@ impl Runtime {
         }
     }
 
-    /// Reports session `id` orphaned while logind lists it open as `uid`'s, or removed once
-    /// logind lists it closing or not at all. A failed read ends nothing.
     async fn report_orphan(&mut self, id: String, uid: u32) {
         let listing = match self.logind.listing().await {
             Ok(listing) => Some(listing),
@@ -807,8 +765,7 @@ impl Runtime {
         }
     }
 
-    /// Writes the lists of background and viewed sessions when they changed; /run is tmpfs, so
-    /// on the loop.
+    /// On the loop, as /run is tmpfs.
     fn save_session_lists(&mut self) {
         let ids = self.daemon.background_ids();
         self.backgrounds.sync(Path::new(BACKGROUNDS), ids);
@@ -1031,8 +988,7 @@ impl Runtime {
     }
 }
 
-/// The armed timers' tasks. A session's `Disconnected` timer stales the one before it, so a
-/// re-arm aborts that one's task rather than leave it to sleep and wake the loop for nothing.
+/// Re-arming aborts the session's stale timer, which would only wake the loop for nothing.
 #[derive(Default)]
 struct Timers {
     disconnected: HashMap<String, AbortHandle>,
@@ -1058,7 +1014,6 @@ impl Timers {
     }
 }
 
-/// What the backend reads fresh for each input [`reads_world`] names.
 async fn read_world(logind: &Logind, users: &mut UserList) -> World {
     let (user_sessions, login_sessions) = match logind.listing().await {
         Ok(listing) => (user_sessions(&listing), listing.found),
@@ -1082,15 +1037,13 @@ async fn read_world(logind: &Logind, users: &mut UserList) -> World {
     }
 }
 
-/// Sessions holding someone's work (`repriselogin::holds_work`), and those logind could not
-/// describe, which may.
+/// Those logind could not describe count too, as they may hold someone's work.
 fn user_sessions(listing: &Listing) -> u32 {
     let open = (listing.found.iter()).filter(|s| repriselogin::holds_work(&s.class, s.closing));
     (open.count() + listing.unread.len()) as u32
 }
 
-/// The login screen's accounts, enumerated off the loop with at most one enumeration running:
-/// `getpwent` keeps one cursor per process.
+/// At most one enumeration runs: `getpwent` keeps one cursor per process.
 struct UserList {
     last: Vec<UserEntry>,
     reading: Option<(Instant, JoinHandle<Vec<UserEntry>>)>,
@@ -1110,8 +1063,7 @@ impl Default for UserList {
 }
 
 impl UserList {
-    /// A fresh list, or the last one when the read runs past its wait from its start. A read
-    /// that ran past its wait is waited on by later calls, and once done, replaced by a new one.
+    /// The last list when the read runs past its wait; later calls wait on that same read.
     async fn read(&mut self) -> Vec<UserEntry> {
         self.read_with(users::read_listed).await
     }
@@ -1136,7 +1088,6 @@ impl UserList {
         self.last.clone()
     }
 
-    /// [`BOOT_USERS_WAIT`] until a read has finished, then [`USERS_WAIT`].
     fn wait(&self) -> Duration {
         self.waits[usize::from(self.read_once)]
     }
@@ -1150,13 +1101,11 @@ impl UserList {
     }
 }
 
-/// Uids whose look-up for the front's list runs, past its wait too, so NSS that hangs holds
-/// at most one such job per stored user.
+/// Uids with a look-up running, past its wait too, so a hanging NSS holds one job per user.
 #[derive(Clone, Default)]
 struct ListingJobs(Arc<Mutex<HashSet<u32>>>);
 
 impl ListingJobs {
-    /// Holds `uid` until the hold drops with its job, or `None` while its last job runs.
     fn hold(&self, uid: u32) -> Option<ListingHold> {
         let added = self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(uid);
         added.then(|| ListingHold(self.clone(), uid))
@@ -1176,7 +1125,6 @@ impl Drop for ListingHold {
 struct OneJob(Arc<AtomicBool>);
 
 impl OneJob {
-    /// Holds the job until the hold drops with it, or `None` while the last one runs.
     fn hold(&self) -> Option<OneJobHold> {
         let free = self
             .0
@@ -1193,8 +1141,6 @@ impl Drop for OneJobHold {
     }
 }
 
-/// The answer to `Effect::ResolveName` `id` from `job`, run off the loop, marked failed when it
-/// fails or runs past `wait`.
 async fn resolve(
     id: u32,
     wait: Duration,
@@ -1220,8 +1166,6 @@ async fn resolve(
     }
 }
 
-/// The answer to `Effect::LookUp` from `job`, run off the loop. One that fails or takes past
-/// `wait` counts as no member and is marked failed.
 async fn look_up(
     key: LookUpKey,
     wait: Duration,
@@ -1250,20 +1194,16 @@ async fn look_up(
     }
 }
 
-/// Whether the console still shows the VT of a worker whose start timed out. The login
-/// screen's own VT never counts.
+/// The console still shows the VT of a worker whose start timed out.
 fn on_dead_vt(stalled_vt: u16, active: io::Result<u16>) -> bool {
     stalled_vt != GREETER_VT && active.is_ok_and(|a| a == stalled_vt)
 }
 
-/// Whether a worker's exit may have left its session open without a PAM handle. The worker leads its
-/// session, so logind most often reports it closing already, after a logout or a crash alike.
+/// The worker leads its session, so logind mostly reports it closing already.
 fn orphaned(mode: Mode, ended: Ended) -> bool {
     mode != Mode::Greeter && ended != Ended::Yes
 }
 
-/// `Kill` and `SessionOf` as the loop runs them on the worker table and the login screen's
-/// gate; any other effect is left alone.
 fn worker_effect(workers: &mut Workers, gate: &mut Gate, effect: Effect) {
     match effect {
         Effect::Kill(worker) => workers.kill(worker),
@@ -1287,8 +1227,7 @@ enum OrphanReport {
     Nothing,
 }
 
-/// The report for session `id` of a worker whose session logind confirmed as `uid`'s; one that
-/// logind now lists open as another uid's is not that worker's to end.
+/// A session logind now lists open as another uid's is not the exited worker's to end.
 fn orphan_report(id: &str, uid: u32, listing: Option<&Listing>) -> OrphanReport {
     let Some(listing) = listing else {
         return OrphanReport::Nothing;
@@ -1301,7 +1240,6 @@ fn orphan_report(id: &str, uid: u32, listing: Option<&Listing>) -> OrphanReport 
     }
 }
 
-/// Writes remembered state `REMEMBER_DELAY` after it changes, the latest value winning.
 struct Saver {
     path: PathBuf,
     events: Events,
@@ -1330,7 +1268,6 @@ impl Saver {
         }
     }
 
-    /// Writes what is pending, if anything.
     fn save(&mut self) {
         self.armed = false;
         let Some(remembered) = self.pending.take() else {
@@ -1342,11 +1279,10 @@ impl Saver {
     }
 }
 
-/// A worker process and the daemon's end of its socket.
 struct Worker {
     child: Child,
     mode: Mode,
-    /// The outbound queue; `None` once the socket is closed.
+    /// `None` once the socket is closed.
     tx: Option<mpsc::UnboundedSender<Zeroizing<Vec<u8>>>>,
     reader: Option<JoinHandle<()>>,
     eof: bool,
@@ -1354,14 +1290,12 @@ struct Worker {
     session: Option<WorkerSession>,
 }
 
-/// The session a worker opened, as the daemon accepted it.
 #[derive(Debug, PartialEq)]
 struct WorkerSession {
     id: String,
     uid: u32,
 }
 
-/// A worker that exited, its socket drained.
 #[derive(Debug, PartialEq)]
 struct Exited {
     id: WorkerId,
@@ -1384,8 +1318,7 @@ impl Workers {
         }
     }
 
-    /// Runs `program --worker <mode>` with a socket on fd 3 whose first frame is `Begin`. A
-    /// worker that cannot start is reported as exited.
+    /// A worker that cannot start is reported as exited.
     fn spawn(&mut self, id: WorkerId, job: &Job) {
         let started = start(&self.program, job).and_then(|(child, stream)| {
             stream.set_nonblocking(true)?;
@@ -1441,7 +1374,6 @@ impl Workers {
         }
     }
 
-    /// Closes the worker's socket and sends it SIGTERM.
     fn kill(&mut self, id: WorkerId) {
         let Some(w) = self.running.get_mut(&id) else {
             return;
@@ -1530,8 +1462,7 @@ impl Workers {
     }
 }
 
-/// Forks `program --worker <mode>` with the child's end of a socket pair on fd 3 and the
-/// daemon's stderr on `LOG_FD`.
+/// The child has its socket on `WORKER_FD` and the daemon's stderr on `LOG_FD`.
 fn start(program: &Path, job: &Job) -> io::Result<(Child, UnixStream)> {
     let (ours, theirs) = UnixStream::pair()?;
     let log_stream = io::stderr().as_fd().try_clone_to_owned()?;
@@ -1568,8 +1499,7 @@ fn start(program: &Path, job: &Job) -> io::Result<(Child, UnixStream)> {
     Ok((child, ours))
 }
 
-/// Sets FD_CLOEXEC on every fd from `first` up; false with errno set when it can't. Kernels
-/// before 5.11 lack close_range's CLOEXEC flag, so there each fd below the fd limit gets fcntl.
+/// False with errno set when it can't. Kernels before 5.11 lack close_range's CLOEXEC flag.
 fn cloexec_from(first: libc::c_int) -> bool {
     let flags = libc::CLOSE_RANGE_CLOEXEC as libc::c_long;
     // SAFETY: close_range takes plain integers.
@@ -1670,7 +1600,6 @@ mod tests {
         }
     }
 
-    /// Runs the loop's worker half until `id` has exited, returning what it heard first.
     async fn until_exited(
         w: &mut Workers,
         rx: &mut UnboundedReceiver<Event>,
@@ -2111,8 +2040,6 @@ mod tests {
         );
     }
 
-    /// A real `Workers` table and `Daemon`, wired through `worker_effect` as `Runtime::run` is;
-    /// a worker that reports another uid's session leaves none on its exit.
     #[tokio::test]
     async fn a_refused_workers_exit_ends_no_session() {
         use repriselogin::machine::MachineConfig;

@@ -4,15 +4,14 @@ use super::*;
 use std::time::Instant;
 
 impl Notepad {
-    /// Writes the document over its file, on the save job; a file another program wrote since it
-    /// was opened or saved asks first. False when there is nowhere to write yet (the caller opens
-    /// Save As), when it did not write, or while the write is out.
+    /// False when there is nowhere to write yet (the caller opens Save As), when it did not write,
+    /// or while the write is out. A file another program wrote since it was opened or saved asks
+    /// first.
     pub(crate) fn save(&mut self) -> bool {
         self.save_in(self.format, Some(self.stamp))
     }
 
-    /// The box over a save whose file another program wrote, with [`SHOW_OTHER`] unless it is
-    /// `gone`.
+    /// [`SHOW_OTHER`] is offered unless the file is `gone`.
     fn changed_box(&self, path: &Path, gone: bool) -> MsgBox {
         let name = file_label(path);
         let mut buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
@@ -33,10 +32,9 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes writes over the other program's change, the file as `seen` when the box came up, and runs
-    /// the action waiting on the save; one that changed again asks again. No keeps the file and
-    /// drops the action. [`SHOW_OTHER`] does as No and opens the file in a
-    /// Notepad of its own, so both texts can be read and edited before the next save asks again.
+    /// Yes writes over the file as `seen` when the box came up; one that changed again asks again.
+    /// No and [`SHOW_OTHER`], which opens the file in a Notepad of its own, drop the action
+    /// waiting.
     pub(crate) fn changed_answered(&mut self, seen: Option<Seen>, answer: Option<usize>) -> Reply {
         if answer != Some(0) {
             self.pending.cancelled();
@@ -53,8 +51,8 @@ impl Notepad {
         self.after_save(ok)
     }
 
-    /// What follows a save that `ok` says wrote or not: nothing while a box or job it raised
-    /// waits; else the action waiting on it runs, or is dropped when it did not write.
+    /// Nothing while a box or job of the save waits; else the action waiting on it runs, or is
+    /// dropped when it did not write.
     pub(crate) fn after_save(&mut self, ok: bool) -> Reply {
         if self.save_waits() {
             return Reply::redraw_all();
@@ -65,9 +63,8 @@ impl Notepad {
         }
     }
 
-    /// Writes the document over its file in `format` and adopts it; a file that is no longer as
-    /// `unchanged` stamps it, None for one that was not there, asks first. A format that cannot hold the text writes nothing
-    /// and asks whether to save in UTF-8.
+    /// Asks first when the file is no longer as `unchanged` stamps it (inner None: it was not
+    /// there), or when `format` cannot hold the text.
     fn save_in(&mut self, format: Format, unchanged: Option<Option<Stamp>>) -> bool {
         let Some(p) = self.path.clone() else {
             return false;
@@ -96,7 +93,7 @@ impl Notepad {
         }
     }
 
-    /// What a save's job found at `p`: a box, the loop's own checks, or the write adopted.
+    /// What a save's job found at `p`.
     pub(crate) fn save_found(&mut self, p: PathBuf, format: Format, found: saving::Found) -> bool {
         use saving::Found;
         match found {
@@ -130,8 +127,7 @@ impl Notepad {
         }
     }
 
-    /// The loop's checks that held a save's write: the zip the copy came out of is still read,
-    /// `format` cannot hold the text, or the copy goes back into its zip.
+    /// The checks that need the document, after the job's.
     fn save_held(&mut self, p: &Path, format: Format) -> bool {
         self.origin_known();
         if let Some((zip, _)) = &self.origin_read {
@@ -158,8 +154,7 @@ impl Notepad {
         self.save_in(format, None)
     }
 
-    /// Whether a save is waiting on a box (the file changed on disk, takes no writes, or its
-    /// encoding cannot hold the text), on its job, or on its write into a zip.
+    /// Whether a save is waiting on a box, on its job, or on its write into a zip.
     fn save_waits(&self) -> bool {
         self.saving()
             || self.zip_save.running()
@@ -194,9 +189,8 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes starts writing the document into its zip, and the action waiting on the save waits on
-    /// that; No opens Save As as a read-only file's OK does; Cancel, Escape and the close box
-    /// drop the action.
+    /// The action waiting on the save waits on the zip's write after Yes, or on Save As after No;
+    /// Cancel, Escape and the close box drop it.
     pub(crate) fn update_answered(&mut self, answer: Option<usize>) -> Reply {
         match answer {
             Some(0) if self.zip_save.running() => return Reply::redraw_all(),
@@ -213,15 +207,14 @@ impl Notepad {
         Reply::redraw_all()
     }
 
-    /// Notes a Yes to updating the zip the document came out of, so its saves stop asking.
     fn agree_to_zip(&mut self) {
         if let Some(z) = &mut self.zip_entry {
             z.2 = true;
         }
     }
 
-    /// Starts the job writing the document into the zip it came out of, and then over its copy.
-    /// Its windows take no input until it ends ([`Notepad::zip_saved`]); refused while one runs.
+    /// Writes the document into its zip, then over its copy. The windows take no input until the
+    /// job ends ([`Notepad::zip_saved`]); refused while one runs.
     pub(crate) fn update_zip(&mut self) -> bool {
         let (Some(p), Some((zip, inner, _))) = (self.path.clone(), self.zip_entry.clone()) else {
             return false;
@@ -254,8 +247,7 @@ impl Notepad {
         self.zip_save.start(job, kind, names, self.waker.as_ref())
     }
 
-    /// The save into a zip ended: once it landed the document is saved and the action waiting
-    /// on the save runs; a failure raises its box, and it and a Cancel drop the action.
+    /// A failure raises its box; it and a Cancel drop the action waiting on the save.
     pub(crate) fn zip_saved(&mut self, ended: repriseapp::jobbox::Ended) -> Reply {
         use repriseapp::jobbox::Ended;
         match ended {
@@ -290,7 +282,7 @@ impl Notepad {
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// The read-only box of a copy out of the password-protected zip `zip`.
+    /// `zip` is password-protected.
     fn locked_box(&self, path: &Path, zip: &Path) -> MsgBox {
         let text = tr!(
             "locked-archive",
@@ -310,7 +302,7 @@ impl Notepad {
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// OK opens Save As on the file's name; Escape and the close box drop the action waiting.
+    /// Escape and the close box drop the action waiting.
     pub(crate) fn read_only_answered(&mut self, answer: Option<usize>) -> Reply {
         if answer != Some(0) {
             self.pending.cancelled();
@@ -337,9 +329,9 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes saves in UTF-8 instead, to `save_as` (Save As's pick) or else over the document's
-    /// file. No writes nothing: Save As stays up, and a Save says the file was not saved and drops
-    /// the action waiting on it.
+    /// Yes saves in UTF-8, to `save_as` (Save As's pick) or else over the document's file. After
+    /// No, Save As stays up, and a Save says the file was not saved and drops the action waiting on
+    /// it.
     pub(crate) fn unheld_answered(
         &mut self,
         save_as: Option<PathBuf>,
@@ -385,8 +377,8 @@ impl Notepad {
         });
     }
 
-    /// Says why the open of `path` failed. `no` is the No answered before it, which the
-    /// undecodable file's question and the Open dialog carry on.
+    /// `no` is the No answered before the open; the undecodable file's question and the Open dialog
+    /// carry it on.
     pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error, no: Option<Discard>) {
         log::warn!("open {}: {e}", path.display());
         if let Some(bad) = e
@@ -408,7 +400,6 @@ impl Notepad {
         self.fail(&open_failed_text(path, e));
     }
 
-    /// Asks whether to open a lossy copy, `text` saying of what.
     fn lossy_box(&self, text: String) -> MsgBox {
         MsgBox::new(
             tr!("name"),
@@ -424,8 +415,7 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// The lossy copy's Yes: shown as Untitled, so a save cannot write the replaced characters
-    /// over the file.
+    /// Shown as Untitled, so a save cannot write the replaced characters over the file.
     pub(crate) fn show_lossy(&mut self, text: &str) {
         let line_end = document::LineEnd::of(text);
         let format = Format {
@@ -435,8 +425,8 @@ impl Notepad {
         self.show_document(text, format, None, None);
     }
 
-    /// Reads the settings file on [`Notepad::home`], waiting [`START_WAIT`]; past it this run keeps
-    /// the defaults and never writes the file, which holds settings it did not read.
+    /// Past [`START_WAIT`] this run keeps the defaults and never writes the file, which holds
+    /// settings it did not read.
     pub(crate) fn load_settings(&mut self) {
         let Some(path) = self.settings_path.clone() else {
             return;
@@ -450,7 +440,7 @@ impl Notepad {
         }
     }
 
-    /// Writes the settings on [`Notepad::home`]; a close waits for it.
+    /// A close waits for the write.
     pub(crate) fn save_settings(&mut self) {
         if let Some(path) = self.settings_path.clone() {
             let s = self.settings.clone();
@@ -463,9 +453,8 @@ impl Notepad {
         !self.recycling.is_empty() || (self.writes.as_ref()).is_some_and(|w| !w.finished())
     }
 
-    /// Offers the recovery files no other Notepad holds, one prompt at a time, each claimed while
-    /// its prompt waits; one without text is removed instead. The dir is listed on
-    /// [`Notepad::home`] for [`START_WAIT`], and past it they are offered at the next start.
+    /// One prompt at a time for each file no other Notepad holds, claimed while its prompt waits;
+    /// one without text is removed. Past [`START_WAIT`] they are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
@@ -494,10 +483,9 @@ impl Notepad {
         }
     }
 
-    /// Whom `ev`, for window `win` at `now`, is for. The recovery box has its keys, but who types as
-    /// the first one comes up may not have seen it: a letter it has no button for, or any within
-    /// [`TYPING_REST`], starts typing in the text, and then only a click, Escape, Alt with a letter
-    /// or losing the keyboard ends that.
+    /// Someone typing as the first recovery box comes up may not have seen it: a letter it has no
+    /// button for, or any within [`TYPING_REST`], types in the text, until a click, Escape, Alt
+    /// with a letter or losing the keyboard ends that.
     pub(crate) fn meant_for(&mut self, win: WinId, ev: &Event, now: Instant) -> MeantFor {
         if !self.offers_in(win) {
             return MeantFor::Box;
@@ -521,7 +509,7 @@ impl Notepad {
                 }
                 MeantFor::Nobody
             }
-            // The box asks for no paste, so this is the one a Ctrl+V in the text asked for.
+            // The box asks for no paste: a Ctrl+V in the text did.
             Event::Pasted(_) => MeantFor::Text,
             Event::Focus(true) if keys == Keys::New => {
                 self.typing.keys = Keys::Rest(now);
@@ -535,12 +523,11 @@ impl Notepad {
         }
     }
 
-    /// Whether `k` is the underlined letter of a button of the box up.
     fn answers(&self, k: &KeyInput) -> bool {
         let Some(EditKey::Insert(typed)) = &k.edit else {
             return false;
         };
-        // The box takes no longer text, as an input method commits it, for a letter.
+        // Longer text, as an input method commits it, is no letter.
         let mut chars = typed.chars();
         let (Some(letter), None) = (chars.next(), chars.next()) else {
             return false;
@@ -550,7 +537,6 @@ impl Notepad {
         buttons.is_some_and(|b| b.iter().any(|label| access_key(label) == letter))
     }
 
-    /// Whether the recovery box is up in `win`.
     fn offers_in(&self, win: WinId) -> bool {
         self.asks.win() == Some(win) && matches!(self.asks.up(), Some((_, Ask::Recovered(..))))
     }
@@ -570,11 +556,9 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes opens the text of the file `claim` holds as an unsaved document of the file it belongs
-    /// to ([`document::Origin`]), else as an Untitled one: here over an untouched Untitled, else in
-    /// a Notepad of its own ([`Notepad::open_accepted`]), so the document open stays. No sends the
-    /// file to the Recycle Bin, or says it stays when the bin refuses it. After either the next
-    /// file is offered. Closing the prompt keeps the files not answered for the next start.
+    /// Yes opens the text here over an untouched Untitled, else in a Notepad of its own. No sends
+    /// the file to the Recycle Bin. Closing the prompt keeps the files not answered for the next
+    /// start.
     pub(crate) fn recovered_answered(
         &mut self,
         claim: Claim,
@@ -603,9 +587,9 @@ impl Notepad {
         Reply::redraw_all()
     }
 
-    /// Opens the texts answered Yes that this window has no room for, each in a Notepad of its own,
-    /// which claims its file in turn. They wait for the last box: a window that came up before
-    /// would cover the next question and take the keys meant for it.
+    /// Opens each accepted text in a Notepad of its own, which claims its file in turn. They wait
+    /// for the last box: a window that came up before would cover the next question and take the
+    /// keys meant for it.
     pub(crate) fn open_accepted(&mut self) -> Reply {
         if !self.asks.is_empty() {
             return Reply::none();
@@ -617,8 +601,7 @@ impl Notepad {
         }
     }
 
-    /// The worker that reads and writes Notepad's files under home, waking the loop after each
-    /// job once the loop runs.
+    /// Reads and writes Notepad's files under home, waking the loop after each job.
     pub(crate) fn home(&mut self) -> &reprisexdg::worker::Worker {
         let wake = self.home_wake.clone();
         self.home.get_or_insert_with(|| {
@@ -630,8 +613,7 @@ impl Notepad {
         })
     }
 
-    /// Sends the file `claim` holds, offered as `name`, to the Recycle Bin, waiting
-    /// [`RECOVERY_WAIT`] for it; a refusal that comes later is told on a wake
+    /// Waits [`RECOVERY_WAIT`]; a refusal that comes later is told on a wake
     /// ([`Notepad::take_recycled`]).
     fn recycle(&mut self, claim: Claim, name: String) {
         let home = self.home();
@@ -647,8 +629,7 @@ impl Notepad {
         }
     }
 
-    /// Tells each refusal of the Recycle Bin that came since, a recycle that panicked as one;
-    /// whether one did.
+    /// Tells each refusal of the Recycle Bin that came since; whether one did.
     pub(crate) fn take_recycled(&mut self) -> bool {
         use std::sync::mpsc::TryRecvError;
         let mut refused = Vec::new();
@@ -668,9 +649,8 @@ impl Notepad {
         !refused.is_empty()
     }
 
-    /// Opens recovery file `file`, directly in the recovery dir and not a link, as unsaved text,
-    /// read on [`Notepad::home`] and claimed there unless `claim` holds it already; past
-    /// [`RECOVERY_WAIT`], [`Notepad::take_recovering`] opens it.
+    /// `file` must be directly in the recovery dir and not a link. Past [`RECOVERY_WAIT`],
+    /// [`Notepad::take_recovering`] opens it.
     pub(crate) fn open_recovered(&mut self, file: PathBuf, claim: Option<Claim>) {
         let (dir, at) = (self.rescue_dir.clone(), file.clone());
         let home = self.home();
@@ -689,8 +669,8 @@ impl Notepad {
         }
     }
 
-    /// A recovery file's read that came after [`RECOVERY_WAIT`]: its text opens over an untouched
-    /// Untitled with no open out, else in a Notepad of its own, so the document open stays.
+    /// A read that came after [`RECOVERY_WAIT`] opens over an untouched Untitled with no open out,
+    /// else in a Notepad of its own.
     pub(crate) fn take_recovering(&mut self) -> Option<Reply> {
         use std::sync::mpsc::TryRecvError;
         let (claim, read) = match self.recovering.as_ref()?.1.try_take() {
@@ -711,9 +691,8 @@ impl Notepad {
         Some(Reply::redraw_all())
     }
 
-    /// Shows what the read of the recovery file `claim` holds found, keeping the claim while the
-    /// text is open; None is a file that is no recovery file. A damaged file's question comes
-    /// before the next offer when the read is `at_once`, while that offer has not shown.
+    /// The claim is kept while the text is open. A damaged file's question comes before the next
+    /// offer when the read is `at_once`, while that offer has not shown.
     fn recovered_read(&mut self, claim: Claim, read: RecoveredRead, at_once: bool) {
         let file = claim.path().to_path_buf();
         let Some(read) = read else {
@@ -739,8 +718,7 @@ impl Notepad {
         }
     }
 
-    /// A damaged file offers its lossy copy; any other failure leaves the file for the next
-    /// start.
+    /// A damaged file offers its lossy copy; any other failure leaves it for the next start.
     fn recovery_failed(&mut self, claim: Claim, e: &std::io::Error, at_once: bool) {
         use std::io::ErrorKind;
         log::warn!("recover {}: {e}", claim.path().display());
@@ -767,7 +745,6 @@ impl Notepad {
         }
     }
 
-    /// Whether `path` names the recovery file of the document shown, through a link or not.
     pub(crate) fn rescued_is(&self, path: &Path) -> bool {
         (self.rescued.as_ref()).is_some_and(|r| document::same_file(r.path(), path))
     }
@@ -806,9 +783,8 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Runs `action` on a clean document; on a dirty one it waits on Save changes, which is
-    /// asked once however often the action is. Open closes first, since the prompt's Yes may
-    /// open Save As.
+    /// Save changes is asked once however often the action is. Open closes first, since the
+    /// prompt's Yes may open Save As.
     pub(crate) fn confirm_then(&mut self, action: PendingAction) -> Reply {
         let Some(action) = self.pending.ask(action, self.dirty()) else {
             self.open = None;
@@ -821,7 +797,7 @@ impl Notepad {
         self.run_pending(action)
     }
 
-    /// Raises Save changes over the text as it is now: its No discards only that text.
+    /// Its No discards only the text as it is now.
     fn ask_savechanges(&mut self) {
         self.origin_known();
         let b = self.savechanges_box();
@@ -830,8 +806,7 @@ impl Notepad {
 
     pub(crate) fn run_pending(&mut self, action: PendingAction) -> Reply {
         match action {
-            // The window hides and the wake that lands the last write quits, or the one at
-            // CLOSE_WAIT.
+            // The window hides; the wake that lands the last write quits, or the one at CLOSE_WAIT.
             PendingAction::Quit if self.writing() || self.still_writing() => {
                 if let Some(path) = self.still_writing_to() {
                     log::warn!("notepad: quit waits for the write to {}", path.display());
@@ -890,9 +865,8 @@ impl Notepad {
         self.after_save(ok)
     }
 
-    /// Yes saves, No discards the changes, and either runs the action waiting; Cancel, Escape and
-    /// the close box drop it. A No after the text changed under the box (`asked`), such as by a
-    /// late paste, asks again rather than discard what was never asked about.
+    /// A No after the text changed under the box (`asked`), such as by a late paste, asks again
+    /// rather than discard what was never asked about.
     pub(crate) fn savechanges_answered(&mut self, asked: Discard, button: Option<usize>) -> Reply {
         match button {
             Some(0) => self.savechanges_yes(),
@@ -930,16 +904,16 @@ impl Notepad {
     }
 }
 
-/// The button of [`Notepad::changed_box`] that opens the file as it is on disk.
+/// [`Notepad::changed_box`]'s third button.
 const SHOW_OTHER: usize = 2;
 
-/// The command line of a Notepad that opens the text of recovery file `file` ([`RECOVERED`]).
+/// The command line of a Notepad that opens `file` ([`RECOVERED`]).
 pub(crate) fn recovered_argv(file: &Path) -> Vec<std::ffi::OsString> {
     vec!["reprise-notepad".into(), RECOVERED.into(), file.into()]
 }
 
-/// How a recovery prompt names `file`: its document's name, and an Untitled one's first line,
-/// read from the file, so only jobs on [`Notepad::home`] call it.
+/// The document's name, or an Untitled one's first line. It reads the file, so only jobs on
+/// [`Notepad::home`] call it.
 fn recovered_name(file: &Path) -> String {
     const LINE_CHARS: usize = 40;
     let untitled = tr!("untitled");
@@ -956,8 +930,7 @@ fn recovered_name(file: &Path) -> String {
     }
 }
 
-/// The first of `lines` that is not blank, cut to `max` characters: how a text with no file is
-/// told from another.
+/// The first line that is not blank, cut to `max` characters.
 pub(crate) fn first_words(
     lines: impl IntoIterator<Item = impl AsRef<str>>,
     max: usize,
@@ -971,7 +944,7 @@ pub(crate) fn first_words(
     })
 }
 
-/// [`recovered_name`] without a read: an Untitled document is named so.
+/// [`recovered_name`] without a read.
 fn unread_name(file: &Path) -> String {
     let untitled = tr!("untitled");
     reprisefs::recovery::stem(file)
@@ -983,8 +956,7 @@ fn recycle_failed(name: &str, e: &std::io::Error) -> String {
     tr!("recycle-failed", name = name, error = e.to_string())
 }
 
-/// Whether `file` is a recovery file directly in `dir`, and not a link; a file gone meanwhile
-/// passes, so its read says it is gone.
+/// A file gone meanwhile passes, so its read says it is gone.
 fn is_recovery_file(dir: &Path, file: &Path) -> bool {
     file.parent() == Some(dir)
         && reprisefs::recovery::stem(file).is_some()
@@ -994,21 +966,17 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
         }
 }
 
-/// A recovery file's read: None for a file that is no recovery file.
+/// None for a file that is no recovery file.
 pub(crate) type RecoveredRead = Option<std::io::Result<Recovered>>;
 
-/// What [`Notepad::open_recovered`]'s job answers: the claim on the file, unlocked when another
-/// holds it, and its read.
+/// The claim is unlocked when another Notepad holds the file.
 pub(crate) type Rescue = (Claim, RecoveredRead);
 
-/// A recovery file's text, or one too large to read whole opened a page at a time.
 pub(crate) enum Recovered {
-    /// With the file it belongs to.
     Whole(String, Format, Option<document::Origin>),
     Paged(Box<crate::paged::Opened>),
 }
 
-/// Reads recovery file `file` whole, or opens it a page at a time when it is too large to.
 fn read_or_page_recovered(file: &Path) -> std::io::Result<Recovered> {
     match read_recovered(file, MAX_RECOVERED_BYTES) {
         Ok((text, format)) => Ok(Recovered::Whole(text, format, document::Origin::of(file))),
@@ -1019,23 +987,22 @@ fn read_or_page_recovered(file: &Path) -> std::io::Result<Recovered> {
     }
 }
 
-/// How long the start waits for the settings file and the recovery dir's listing before it goes
-/// on without them. Tests wait as long as it takes.
+/// Before the start goes on without the settings file and the recovery offers. Tests wait as long
+/// as it takes.
 const START_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
     reprisexdg::worker::WAIT
 };
 
-/// How long a change to the recovery dir is waited for before the loop goes on. Tests wait as
-/// long as it takes.
+/// How long the loop waits for a job on the recovery dir. Tests wait as long as it takes.
 pub(crate) const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
     repriseapp::listjob::WAIT
 };
 
-/// Where the keys go while a recovery box is up ([`Notepad::meant_for`]).
+/// Where the keys go while a recovery box is up.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Typing {
     /// A box was answered, so whoever did it knows of the next: no key starts typing under it.
@@ -1054,7 +1021,6 @@ pub(crate) enum Keys {
     Box,
 }
 
-/// Whom an event for a box's window is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MeantFor {
     Box,
@@ -1078,7 +1044,7 @@ fn types(k: &KeyInput) -> bool {
     !k.mods.alt && (entered || edits)
 }
 
-/// Whether `k` types a character or pastes; a Space alone is no typing yet.
+/// A Space alone is no typing yet.
 fn starts_typing(k: &KeyInput) -> bool {
     let starts = match &k.edit {
         Some(EditKey::Insert(s)) => s != " ",
@@ -1088,14 +1054,13 @@ fn starts_typing(k: &KeyInput) -> bool {
     !k.mods.alt && starts
 }
 
-/// The name a declined recovery file takes in the Recycle Bin: its document's, and for an
-/// Untitled one the time its text was kept.
+/// Its document's name, and for an Untitled one the time its text was kept.
 fn recycled_name(file: &Path) -> String {
     let name = reprisefs::recovery::binned_name(file, &tr!("untitled"));
     tr!("recycled-name", name = name)
 }
 
-/// `p`'s file name as the boxes show it; empty for a path with none.
+/// Empty for a path with no file name.
 fn file_label(p: &Path) -> String {
     (p.file_name())
         .map(|n| n.to_string_lossy().into_owned())

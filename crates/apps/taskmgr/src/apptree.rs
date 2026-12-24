@@ -1,9 +1,7 @@
 //! The Applications page's tree. A program is an app scope, or the windows of one app id whose
-//! clients run in no scope; it holds the scope's processes, or those clients and their children.
-//! An app scope showing no window is a background program, listed after the programs. Reprise's
-//! own follow: the background programs whose top processes run Reprise's binaries, then the
-//! user's processes in no program that run one. The user's other processes come last. Within
-//! each, a process sits under its parent when the parent is in the same set.
+//! clients run in no scope; it holds the scope's processes, or those clients and their children. An
+//! app scope showing no window is a background program. Processes in no program that run Reprise's
+//! binaries come after those, and the user's others last.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -18,17 +16,14 @@ use crate::scopes::Scope;
 use crate::sockets::ProcNet;
 use crate::{is_client_of, is_program_window};
 
-/// What names a program across samples.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ProgramKey {
     Scope(String),
-    /// Windows in no scope, by their app id.
     App(String),
     /// A window in no scope without an app id.
     Window(u64),
 }
 
-/// What names a row across samples.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum NodeKey {
     Program(ProgramKey),
@@ -39,39 +34,36 @@ pub enum NodeKey {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
     pub key: ProgramKey,
-    /// Its app scope; None for windows in none.
+    /// None for windows in no scope.
     pub unit: Option<String>,
     pub app: Option<AppId>,
     /// From its desktop entry, else its app id or its first client's process name.
     pub name: String,
     pub icon: Option<String>,
-    /// Its windows with a task button, in the order they opened.
+    /// Those with a task button, in the order they opened.
     pub windows: Vec<AppWindow>,
-    /// A window of it stopped answering pings.
+    /// A window stopped answering pings.
     pub hung: bool,
     /// An app scope showing no window, while the compositor lists them.
     pub background: bool,
-    /// A background program whose top processes run Reprise's binaries ([`ProcRow::reprise`]).
+    /// Its top processes run Reprise's binaries ([`ProcRow::reprise`]).
     pub reprise: bool,
-    /// An app scope of Reprise's own helpers ([`reprisefs::autostart::HELPERS`]): End Task only closes
-    /// its windows.
+    /// One of [`reprisefs::autostart::HELPERS`]: End Task only closes its windows.
     pub helper: bool,
     pub procs: Vec<Proc>,
 }
 
 impl Program {
-    /// Whether Switch To is offered: it shows a window to raise.
     pub fn may_switch_to(&self) -> bool {
         !self.windows.is_empty()
     }
 
-    /// Whether End Task is offered: it shows a window, or it is an app scope and no helper.
     pub fn may_end_task(&self) -> bool {
         !self.windows.is_empty() || (self.unit.is_some() && !self.helper)
     }
 }
 
-/// A process in the tree: its index in the snapshot's processes and its children.
+/// `at` indexes the snapshot's processes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Proc {
     pub at: usize,
@@ -81,13 +73,12 @@ pub struct Proc {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Forest {
     pub programs: Vec<Program>,
-    /// The user's processes in no program that run Reprise's binaries.
+    /// In no program.
     pub reprise: Vec<Proc>,
-    /// The user's other processes in no program.
+    /// In no program.
     pub others: Vec<Proc>,
 }
 
-/// What a sample says of the session, for [`build`].
 pub struct Session<'a> {
     pub procs: &'a [ProcRow],
     pub uid: u32,
@@ -181,8 +172,7 @@ pub fn build(s: &Session) -> Forest {
     }
 }
 
-/// The clients of `windows` that run in no scope and no program yet, with every process under
-/// them that runs in no scope either.
+/// The clients of `windows` and the processes under them, less any in a scope or a program already.
 fn outside(
     windows: &[AppWindow],
     scoped: &HashSet<i32>,
@@ -209,8 +199,8 @@ fn outside(
     out
 }
 
-/// A program for windows in no scope, named and drawn from the entry their app id names, else
-/// named by the app id, the first client's process name or as untitled.
+/// Named after the entry their app id names, else the app id, the first client's process name or as
+/// untitled.
 fn lone_program(
     key: ProgramKey,
     windows: Vec<AppWindow>,
@@ -246,8 +236,8 @@ fn lone_program(
     }
 }
 
-/// `pids` as a forest: each under its parent when the parent is among them. The service manager
-/// adopts nothing, or the user's every service would fold under one row.
+/// Each process under its parent when that is among `pids`. The service manager adopts nothing, or
+/// the user's every service would fold under one row.
 fn forest(pids: &[i32], at: &HashMap<i32, usize>, procs: &[ProcRow]) -> Vec<Proc> {
     let set: HashSet<i32> = pids
         .iter()
@@ -279,8 +269,7 @@ fn forest(pids: &[i32], at: &HashMap<i32, usize>, procs: &[ProcRow]) -> Vec<Proc
     roots.into_iter().map(|pid| grow(pid, at, &kids)).collect()
 }
 
-/// A row's figures: a process's own, or the sum of a program's. A closed process branch's CPU
-/// is its subtree's.
+/// A closed process branch's CPU is its subtree's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sums {
     pub cpu: f64,
@@ -346,7 +335,7 @@ pub enum Col {
 }
 
 impl Col {
-    /// In table order, the ones shown by default first.
+    /// The ones shown by default come first.
     pub const ALL: [Col; 12] = [
         Col::Name,
         Col::Pid,
@@ -362,12 +351,11 @@ impl Col {
         Col::CommandLine,
     ];
 
-    /// A first click on its title sorts it ascending.
     pub fn ascending(self) -> bool {
         matches!(self, Col::Name | Col::Pid | Col::CommandLine)
     }
 
-    /// Its name in the state file.
+    /// In the state file.
     pub fn key(self) -> &'static str {
         match self {
             Col::Name => "name",
@@ -396,12 +384,11 @@ impl Col {
             .collect()
     }
 
-    /// Its value needs the socket reading.
     pub fn reads_net(self) -> bool {
         matches!(self, Col::Connections | Col::TcpIn | Col::TcpOut)
     }
 
-    /// `picked` in its order, each column once, Name first whether picked or not.
+    /// In `picked`'s order, each once, Name first whether picked or not.
     pub fn shown(picked: impl IntoIterator<Item = Col>) -> Vec<Col> {
         crate::selectcols::first_then(Col::Name, picked)
     }
@@ -411,11 +398,11 @@ impl Col {
 pub struct Line {
     pub key: NodeKey,
     pub depth: usize,
-    /// Some(open) for a row with children.
+    /// None for a row without children.
     pub open: Option<bool>,
     pub name: String,
     pub pid: Option<i32>,
-    /// A process's command line; empty for a program.
+    /// Empty for a program.
     pub command: String,
     pub icon: Option<String>,
     pub sums: Sums,
@@ -453,7 +440,6 @@ impl Line {
     }
 }
 
-/// Where each section of [`lines`] starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sections {
     pub background: usize,
@@ -461,12 +447,10 @@ pub struct Sections {
     pub others: usize,
 }
 
-/// The rows as shown: the programs, the background programs, Reprise's background programs and
-/// processes, then the other processes, each level sorted by `sort` (equal rows by name, then
-/// pid, ascending) and a branch's rows under it while it is in `open`. A process's command line
-/// is filled in only with `commands`. `hinted` holds the processes that showed a hint, which keep
-/// it while they run ([`shown_names`]). A program is named as [`program_name`] says, and a
-/// process with a window in the program shows that window's title in place of its role or hint.
+/// Each level is sorted by `sort`, equal rows by name, then pid, and a branch shows its rows while
+/// it is in `open`. `commands` fills in the command lines. `hinted` holds the processes that showed
+/// a hint, which keep it while they run ([`shown_names`]). A process with a window in the program
+/// shows that window's title in place of its role or hint.
 pub fn lines(
     f: &Forest,
     procs: &[ProcRow],
@@ -553,13 +537,11 @@ fn total(r: &Proc, procs: &[ProcRow], into: &mut Sums) {
     }
 }
 
-/// The CPU of `r` and every process under it, which a closed branch shows so a busy child
-/// stays visible.
+/// A closed branch shows this, so a busy child stays visible.
 fn subtree_cpu(r: &Proc, procs: &[ProcRow]) -> f64 {
     procs[r.at].cpu + r.kids.iter().map(|k| subtree_cpu(k, procs)).sum::<f64>()
 }
 
-/// What [`lines`] carries down the tree.
 struct Walk<'a> {
     procs: &'a [ProcRow],
     programs: &'a [Program],
@@ -613,8 +595,7 @@ impl Walk<'_> {
     }
 }
 
-/// Program `i`'s name, or its first window's title, as its task button shows, while another
-/// program with a window shares its name.
+/// Its first window's title instead while another program with a window shares its name.
 pub fn program_name(f: &Forest, i: usize) -> String {
     let p = &f.programs[i];
     let windowed = |q: &&Program| !q.windows.is_empty() && q.name == p.name;
@@ -625,7 +606,7 @@ pub fn program_name(f: &Forest, i: usize) -> String {
     }
 }
 
-/// `name` with `w`'s title after it; None for no window or a title that is empty or `name`.
+/// None for no window or a title that is empty or `name`.
 fn titled(name: &str, w: Option<&AppWindow>) -> Option<String> {
     let w = w.filter(|w| !w.title.is_empty() && w.title != name)?;
     Some(tr!(
@@ -635,12 +616,11 @@ fn titled(name: &str, w: Option<&AppWindow>) -> Option<String> {
     ))
 }
 
-/// `p`'s name with `role` after it: "brave: renderer".
+/// "brave: renderer".
 fn with_role(p: &ProcRow, role: &str) -> String {
     tr!("process-role", name = p.name.as_str(), role = role)
 }
 
-/// `p`'s name with its role after it where its arguments name one, as the tree shows a child.
 pub(crate) fn role_name(p: &ProcRow) -> String {
     match &p.role {
         Some(role) => with_role(p, &role.text()),
@@ -648,10 +628,9 @@ pub(crate) fn role_name(p: &ProcRow) -> String {
     }
 }
 
-/// The names sibling `rows` show: each process's name with its role after it, or with its
-/// [`reprisefs::cmdline::hint`] where siblings without a role share its name and differ in their
-/// hints. A process that showed its hint is added to `hinted` and keeps it while it runs, so a
-/// row neither renames nor moves when its twin ends.
+/// A process's name with its role, or with its [`reprisefs::cmdline::hint`] where siblings without
+/// a role share its name and differ in their hints. A process that showed its hint joins `hinted`
+/// and keeps it, so a row neither renames nor moves when its twin ends.
 fn shown_names(rows: &[Proc], procs: &[ProcRow], hinted: &mut HashSet<NodeKey>) -> Vec<String> {
     let procs = || rows.iter().map(|r| &procs[r.at]);
     // By name, the first hint and whether another differs from it.
@@ -703,12 +682,11 @@ fn order(a: &Line, b: &Line, (col, ascending): (Col, bool)) -> Ordering {
     o.then(names).then(a.pid.cmp(&b.pid))
 }
 
-/// The number of programs, background ones left out.
+/// Background programs left out.
 pub fn programs(f: &Forest) -> usize {
     f.programs.iter().filter(|p| !p.background).count()
 }
 
-/// The number of processes under the programs, among Reprise's and among the others.
 pub fn count(f: &Forest) -> usize {
     fn n(rows: &[Proc]) -> usize {
         rows.iter().map(|r| 1 + n(&r.kids)).sum()
@@ -716,7 +694,7 @@ pub fn count(f: &Forest) -> usize {
     f.programs.iter().map(|p| n(&p.procs)).sum::<usize>() + n(&f.reprise) + n(&f.others)
 }
 
-/// The processes of `rows` and every one under them, as indexes into the snapshot's processes.
+/// As indexes into the snapshot's processes.
 pub fn subtree(rows: &[Proc], out: &mut Vec<usize>) {
     for r in rows {
         out.push(r.at);
@@ -724,7 +702,6 @@ pub fn subtree(rows: &[Proc], out: &mut Vec<usize>) {
     }
 }
 
-/// The node `key` names in `f`, with its children.
 pub fn find<'a>(f: &'a Forest, procs: &[ProcRow], key: &NodeKey) -> Option<&'a [Proc]> {
     fn walk<'a>(rows: &'a [Proc], procs: &[ProcRow], pid: i32, start: u64) -> Option<&'a [Proc]> {
         for (i, r) in rows.iter().enumerate() {

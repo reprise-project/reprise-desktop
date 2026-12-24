@@ -174,12 +174,10 @@ impl Layout {
         ))
     }
 
-    /// The stream size of `screen`.
     pub fn pixels(&self, screen: usize) -> Option<(u32, u32)> {
         self.pixels.get(screen).copied()
     }
 
-    /// Where `screen` is drawn on the client desktop.
     pub fn target(&self, screen: usize) -> Option<Rect16> {
         let placed = self.placed.iter().find(|p| p.screen == screen)?;
         Some(placed.target)
@@ -571,7 +569,7 @@ fn even(v: u32) -> u32 {
     v & !1
 }
 
-/// `v * num / den`, rounded down; 0 when `den` is 0.
+/// Rounded down; 0 when `den` is 0.
 fn muldiv(v: u32, num: u32, den: u32) -> u32 {
     if den == 0 {
         return 0;

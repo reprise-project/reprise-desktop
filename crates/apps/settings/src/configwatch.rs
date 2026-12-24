@@ -1,7 +1,5 @@
-//! `config.toml`, the compositor's state file and saved layouts, and the slideshow folder under
-//! inotify, so the sheet rereads what the compositor (a key aid's shortcut, the slideshow's next
-//! picture, a layout saved after a display change) or an editor wrote while it was open, and
-//! relists the folder.
+//! inotify on `config.toml`, the compositor's state file, the saved layouts and the slideshow
+//! folder, so the sheet rereads what others wrote while it was open.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -12,9 +10,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 
-/// Watch `path` on a thread named `name`: each write or rename onto it sets `changed` and calls
-/// `wake`. The folder is made and watched on that thread, then `changed` is set once, so a write
-/// made before the watch is read too.
+/// The folder is made and watched on the new thread, then `changed` is set once, so a write made
+/// before the watch is read too.
 pub fn spawn(name: &str, path: &Path, changed: Arc<AtomicBool>, wake: impl Fn() + Send + 'static) {
     let path = path.to_path_buf();
     let run = move || {
@@ -66,10 +63,8 @@ fn follow(
     }
 }
 
-/// One folder at a time under inotify on a thread: a file in it written, moved or removed sets
-/// `changed` and calls `wake`. A second thread adds each folder's watch, since the folder may lie
-/// on a mount that stopped answering, then sets `changed` once, so a file written before the
-/// watch is seen too.
+/// One folder at a time. A second thread adds each folder's watch, as it may lie on a mount that
+/// stopped answering, then sets `changed` once, so a file written before the watch is seen too.
 pub struct FolderWatch {
     folders: Sender<PathBuf>,
     asked: Option<PathBuf>,
@@ -114,7 +109,6 @@ impl FolderWatch {
         })
     }
 
-    /// Watch `folder` in place of the one watched before.
     pub fn follow(&mut self, folder: &Path) {
         if self.asked.as_deref() == Some(folder) {
             return;
@@ -126,8 +120,7 @@ impl FolderWatch {
     }
 }
 
-/// Moves the watch to each folder `asked` names, the last of those waiting, until the
-/// [`FolderWatch`] goes.
+/// Takes only the last folder waiting; ends with the [`FolderWatch`].
 fn follow_folders(
     mut watches: Watches,
     asked: &Receiver<PathBuf>,

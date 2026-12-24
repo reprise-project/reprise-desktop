@@ -1,5 +1,5 @@
-//! What BlueZ reports, folded into the model the windows draw, and the messages to and from the bus thread.
-//! Nothing here touches the bus: [`fold`] reads the maps `GetManagedObjects` returns.
+//! What BlueZ reports as the model the windows draw. Nothing here touches the bus: [`fold`] reads
+//! the maps `GetManagedObjects` returns.
 
 mod agent;
 mod bus;
@@ -21,8 +21,7 @@ pub const BATTERY_IFACE: &str = "org.bluez.Battery1";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
-    /// The first powered adapter in path order, else the first; None without bluetoothd or a
-    /// radio.
+    /// None without bluetoothd or a radio.
     pub adapter: Option<Adapter>,
     pub devices: Vec<Device>,
     /// None on a machine with no radio switch.
@@ -45,8 +44,7 @@ pub struct Device {
     pub path: String,
     pub address: String,
     pub name: Option<String>,
-    /// What the lists show: the user's rename, else the name, else the
-    /// address.
+    /// The user's rename, else the name, else the address.
     pub alias: String,
     pub kind: Kind,
     pub paired: bool,
@@ -93,8 +91,7 @@ impl Group {
 }
 
 impl Kind {
-    /// BlueZ's `Icon`, a freedesktop device icon name it derives from the
-    /// class of device or the LE appearance.
+    /// BlueZ's `Icon`, a freedesktop device icon name.
     pub fn from_icon(icon: &str) -> Option<Kind> {
         Some(match icon {
             "audio-headphones" => Kind::Headphones,
@@ -158,7 +155,6 @@ impl Kind {
         }
     }
 
-    /// The freedesktop device icon name a balloon about the device carries.
     pub fn icon_name(self) -> &'static str {
         match self {
             Kind::Headphones => "audio-headphones",
@@ -188,7 +184,7 @@ impl Kind {
     }
 }
 
-/// The properties [`fold`] reads of each interface; RSSI only for whether BlueZ reports one.
+/// What [`fold`] reads; RSSI only for whether BlueZ reports one.
 const ADAPTER_KEYS: &[&str] = &["Powered", "PowerState", "Discoverable", "Discovering"];
 const DEVICE_KEYS: &[&str] = &[
     "Address",
@@ -203,8 +199,7 @@ const DEVICE_KEYS: &[&str] = &[
 const BATTERY_KEYS: &[&str] = &["Percentage"];
 const RSSI: &str = "RSSI";
 
-/// A `PropertiesChanged` BlueZ sent for an object's interface: the names of the properties
-/// changed and of those invalidated (gone).
+/// A `PropertiesChanged`: the names of the properties changed and of those invalidated (gone).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub path: String,
@@ -324,8 +319,7 @@ pub fn fold(objects: &Objects) -> Snapshot {
     }
 }
 
-/// The device at `address` under the adapter at `adapter` (both Bluetooth addresses, as obexd
-/// names a session's two ends); None when no adapter has that address.
+/// Both are Bluetooth addresses, as obexd names a session's two ends.
 pub fn device_at(objects: &Objects, adapter: &str, address: &str) -> Option<Device> {
     let same = |p: &Props, want: &str| {
         prop::<String>(p, "Address").is_some_and(|a| a.eq_ignore_ascii_case(want))
@@ -342,8 +336,7 @@ pub fn device_at(objects: &Objects, adapter: &str, address: &str) -> Option<Devi
     })
 }
 
-/// How the prompts and balloons name a device: its alias on one line, with the address when they
-/// differ. The alias is the device's own name, so line breaks and bidi marks become spaces.
+/// The alias on one line, since the device chose it, with the address when they differ.
 pub fn label(alias: &str, address: &str) -> String {
     let alias = one_line(alias);
     if alias.is_empty() || alias == address {
@@ -353,7 +346,7 @@ pub fn label(alias: &str, address: &str) -> String {
     }
 }
 
-/// A device-chosen name with control characters and bidi marks as spaces, trimmed.
+/// Control characters and bidi marks become spaces.
 pub fn one_line(name: &str) -> String {
     let clean: String = (name.chars())
         .map(|c| match c.is_control() || reprisefs::names::invisible(c) {
@@ -385,7 +378,6 @@ pub fn status_line(d: &Device) -> String {
     }
 }
 
-/// A device as the tray names it: its alias, then its battery when BlueZ reports one.
 pub fn battery_row(d: &Device) -> String {
     match d.battery {
         Some(b) => tr!(
@@ -397,8 +389,7 @@ pub fn battery_row(d: &Device) -> String {
     }
 }
 
-/// What the windows ask the bus thread to do. Adapter and device fields
-/// are object paths.
+/// Adapter and device fields are object paths.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cmd {
     SetPowered {
@@ -411,8 +402,7 @@ pub enum Cmd {
     },
     StartDiscovery(String),
     StopDiscovery(String),
-    /// Pair, trust, then connect; answered by `BzMsg::Paired` or
-    /// `BzMsg::PairFailed`.
+    /// Answered by `BzMsg::Paired` or `BzMsg::PairFailed`.
     Pair(String),
     CancelPair(String),
     Connect(String),
@@ -433,7 +423,6 @@ pub enum Cmd {
     },
     /// Take files from paired devices (register the OBEX agent), or stop.
     Receive(bool),
-    /// Turn airplane mode on or off.
     Airplane(bool),
     Quit,
 }
@@ -452,20 +441,17 @@ pub enum BzMsg {
         cmd: Cmd,
         answer: u64,
     },
-    /// `cmd` failed for the reason in `body`.
     Failed {
         cmd: Cmd,
         body: String,
     },
-    /// A `Cmd::Connect` finished, which it does detached, so this can
-    /// land after the user has moved on from that device. `error` is why
-    /// it failed, if it did.
+    /// Runs detached, so it can land after the user moved on from that device. `error` is why it
+    /// failed, if it did.
     Connected {
         device: String,
         error: Option<String>,
     },
-    /// `Cmd::Pair` went through. `connect_error` is why the connect
-    /// after it failed, if it did.
+    /// `connect_error` is why the connect after the pairing failed, if it did.
     Paired {
         device: String,
         connect_error: Option<String>,
@@ -476,12 +462,11 @@ pub enum BzMsg {
     },
     Agent(AgentRequest),
     AgentCancel,
-    /// Whether obexd is installed, so files can be received at all.
+    /// Whether obexd is installed.
     Obex(bool),
     Offer(Offer),
     /// The offer for this transfer was answered without the user or given up on.
     OfferGone(String),
-    /// An accepted file arrived complete at `path`.
     Received {
         path: std::path::PathBuf,
         sender: String,
@@ -493,7 +478,7 @@ pub enum BzMsg {
     },
 }
 
-/// A file a paired device offers, waiting on Accept or Decline. Dropping it unanswered declines.
+/// Dropping it unanswered declines.
 #[derive(Debug)]
 pub struct Offer {
     /// obexd's transfer object path.
@@ -532,9 +517,8 @@ pub enum Answer {
     Reject,
 }
 
-/// One agent call waiting on the user. `done` is None for the display
-/// calls, which BlueZ does not wait on. Dropping the request unanswered
-/// closes the channel, which the agent reads as Canceled.
+/// `done` is None for the display calls, which BlueZ does not wait on. Dropping the request
+/// unanswered cancels it.
 #[derive(Debug)]
 pub struct AgentRequest {
     pub device: String,
@@ -573,10 +557,7 @@ pub fn failure_title(cmd: &Cmd) -> String {
     }
 }
 
-/// A BlueZ error in plain words: the pairing failures by name, a
-/// timed-out or refused connection and a lost pairing key by their
-/// detail, the other common ones by name, the rest as BlueZ's own detail,
-/// or the name when there is none.
+/// A BlueZ error in plain words, else BlueZ's own `detail`, or the name when there is none.
 pub fn plain_error(name: &str, detail: &str) -> String {
     let short = name.rsplit('.').next().unwrap_or(name);
     let unreachable = ["timeout", "refused"].iter().any(|d| detail.contains(d))
@@ -888,7 +869,6 @@ mod tests {
         );
     }
 
-    /// An adapter, a device and its battery with every property BlueZ reports for them.
     fn everything() -> Objects {
         let u32v = OwnedVariant::from;
         let strs = || OwnedVariant::try_from(zbus::Variant::from(vec!["x"])).unwrap();

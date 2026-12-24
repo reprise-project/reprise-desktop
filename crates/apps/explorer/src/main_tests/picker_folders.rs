@@ -1,6 +1,5 @@
 use super::*;
 
-/// Typed text as the seat delivers it, one key per character.
 fn type_in(ex: &mut Explorer, s: &str, ctx: &mut Ctx) {
     for ch in s.chars() {
         let utf8 = ch.to_string();
@@ -103,8 +102,7 @@ fn the_pickers_new_folder_is_named_in_place() {
     );
 }
 
-/// Make New Folder and its rename in the picker read the folder's other opened node again (as
-/// Home has one under the Desktop and one under Computer).
+/// Home has a node under the Desktop and one under Computer.
 #[test]
 fn the_pickers_new_folder_and_rename_refill_the_folders_other_node() {
     let mut ctx = test_ctx();
@@ -145,8 +143,6 @@ fn picker_making(ex: &Explorer) -> bool {
     matches!(ex.dialog(), Some(Dialog::Browse(b)) if b.making.is_some())
 }
 
-/// The picker's Make New Folder and its rename run on a listing thread: on a folder that does not
-/// answer (a dead mount) the picker stays live, and each lands on the wake after it does.
 #[test]
 fn the_pickers_new_folder_and_rename_on_a_folder_that_answers_late_land_on_a_later_wake() {
     let mut ctx = test_ctx();
@@ -192,8 +188,6 @@ fn the_pickers_new_folder_and_rename_on_a_folder_that_answers_late_land_on_a_lat
     );
 }
 
-/// The picker cancelled while its Make New Folder or rename is still on disk: the change lands
-/// anyway, so its undo entry is kept.
 #[test]
 fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     let mut ctx = test_ctx();
@@ -231,8 +225,6 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     assert!(dir.path().join("Photos").is_dir() && !second.exists());
 }
 
-/// The picker closed by its close box while its Make New Folder is still on disk leaves the
-/// write as Cancel does: the folder lands with its undo entry.
 #[test]
 fn a_pickers_new_folder_landing_after_its_close_box_keeps_its_undo() {
     let mut ctx = test_ctx();
@@ -251,8 +243,6 @@ fn a_pickers_new_folder_landing_after_its_close_box_keeps_its_undo() {
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::New));
 }
 
-/// A window closed while a picker's rename left by Cancel is still on disk waits for it and
-/// keeps its undo until it quits.
 #[test]
 fn closing_waits_for_a_pickers_rename_left_by_cancel() {
     let mut ctx = test_ctx();
@@ -285,7 +275,6 @@ fn closing_waits_for_a_pickers_rename_left_by_cancel() {
     panic!("the window quits once the rename lands");
 }
 
-/// A rename refused after the wait shows its error box over the picker, and OK reopens the box.
 #[test]
 fn a_pickers_rename_refused_late_shows_the_error_box() {
     let mut ctx = test_ctx();
@@ -310,7 +299,6 @@ fn a_pickers_rename_refused_late_shows_the_error_box() {
     assert_eq!(picker_pick(&ex).1.as_deref(), Some("New Folder"));
 }
 
-/// The error box over the picker closes on the release over OK, not on the press.
 #[test]
 fn the_pickers_error_box_closes_on_the_release_over_ok() {
     let mut ctx = test_ctx();
@@ -572,7 +560,6 @@ fn a_double_click_on_a_picker_plus_box_turns_it_once() {
     assert!(open(&ex), "two clicks turn it twice");
 }
 
-/// Make New Folder that fails leaves the picker up, with the reason in its error box over it.
 #[test]
 fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
     let mut ctx = test_ctx();
@@ -594,7 +581,6 @@ fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
     assert_eq!(picker_pick(&ex).1, None, "no rename box opens");
 }
 
-/// A key with `edit` as the seat delivers it, holding Ctrl or Shift.
 fn edit_key(sym: u32, edit: reprisekit::textedit::EditKey, ctrl: bool, shift: bool) -> Event {
     Event::Key(repriseapp::KeyInput {
         sym,

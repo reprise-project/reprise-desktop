@@ -1,6 +1,3 @@
-//! `--inspect`'s loop: one fixed-size request in, one reply out, until stdin ends. A request out
-//! of place ends the loop with [`Malformed`]. `--end-process` has no loop: [`end_all`].
-
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::Duration;
@@ -15,7 +12,7 @@ pub enum Stop {
     Io(io::Error),
 }
 
-/// Reads one request; None at the end of input between requests.
+/// None at the end of input between requests.
 fn next(input: &mut impl Read) -> Result<Option<[u8; REQUEST_LEN]>, Stop> {
     let mut b = [0u8; REQUEST_LEN];
     let mut got = 0;
@@ -31,13 +28,13 @@ fn next(input: &mut impl Read) -> Result<Option<[u8; REQUEST_LEN]>, Stop> {
     Ok(Some(b))
 }
 
-/// How long the helper may spend on one request before its watchdog ends it. A request reads at
-/// most a few thousand small `/proc` files, well under a second; past this, a read is stalled in
-/// the kernel on a lock its target holds. SIGALRM ends only a killable wait.
+/// How long one request may take before the watchdog ends the helper: twice
+/// [`READ_TIME`](crate::procread::READ_TIME), which bounds its walks. Past it, a read is stalled in
+/// the kernel on a lock its target holds.
 pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 
-/// Answers requests from `input` on `output` from `/proc` at `root` until `input` ends.
-/// `watch(true)` runs once a request is in and `watch(false)` once its reply is written.
+/// `watch(true)` runs once a request is in and `watch(false)` once its reply is written. `root` is
+/// `/proc`.
 pub fn serve(
     root: &Path,
     input: &mut impl Read,
@@ -56,9 +53,8 @@ pub fn serve(
     Ok(())
 }
 
-/// Ends each of `ends`' targets in turn and writes what happened to it as its reply, in the
-/// command line's order, one reply per target. It takes no input, so nothing written to the
-/// helper can turn it on another process.
+/// One reply per target, in order. Takes no input, so nothing written to the helper can turn it on
+/// another process.
 pub fn end_all(ends: &Ends, root: &Path, output: &mut impl Write) -> io::Result<()> {
     for t in &ends.targets {
         let ended = end::end(root, t.pid, t.start, ends.signal);

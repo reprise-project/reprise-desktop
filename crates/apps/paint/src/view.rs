@@ -1,6 +1,4 @@
-//! The main window: menu bar, tool box, the picture in its scrolled view, the colour box and the
-//! status bar, or the ribbon over the view in place of the bars and boxes; where each sits, how
-//! they are drawn, and the access tree.
+//! The main window: where its parts sit, how they are drawn, and the access tree.
 
 use super::*;
 use crate::art;
@@ -24,7 +22,7 @@ use reprisekit::trackbar::TrackBar;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 
-/// The first window's size at 100% text; it grows with the text size.
+/// At 100% text; it grows with the text size.
 pub const INITIAL_SIZE: (i32, i32) = (640, 480);
 pub const MIN_SIZE: (i32, i32) = (240, 320);
 
@@ -51,9 +49,9 @@ pub const ZOOMS: [Zoom; 10] = [
     Zoom::times(8),
 ];
 pub const ACTUAL: Zoom = Zoom::times(1);
-/// The most picture px a device px takes a side, however large the picture Fit to Window shows.
+/// The most picture px a device px takes a side at Fit to Window.
 pub(crate) const MOST_OVER: i32 = 100;
-/// The most picture px averaged a side for a device px below 100%, spread evenly over it.
+/// Picture px averaged a side, at most, for a device px below 100%.
 const SAMPLES: i32 = 3;
 
 /// The step of [`ZOOMS`] at `zoom` or the first past it.
@@ -64,15 +62,13 @@ pub(crate) fn zoom_step(zoom: Zoom) -> usize {
         .unwrap_or(ZOOMS.len() - 1)
 }
 
-/// The zooms the magnifier offers.
 pub const MAGNIFY: [i32; 5] = [1, 2, 4, 6, 8];
 
 /// Grid lines between pixels from this zoom up.
 pub const GRID_FROM: i32 = 4;
 
 const GRID_INK: u32 = 0xFF80_8080;
-/// The checkerboard behind a picture's transparent pixels: its two colours and its cell's side in
-/// logical px.
+/// Behind a picture's transparent pixels. The cell's side is in logical px.
 pub(crate) const CHECK: [u32; 2] = [0xFFFF_FFFF, 0xFFCC_CCCC];
 const CHECK_CELL: i32 = 8;
 pub(crate) const PALETTE_ROWS: usize = 2;
@@ -96,7 +92,7 @@ pub const TIPS: [(Tip, i32); 12] = [
 ];
 pub const FILLS: [FillStyle; 3] = [FillStyle::Outline, FillStyle::Both, FillStyle::Fill];
 
-/// Where everything in the main window sits, logical px.
+/// Logical px.
 #[derive(Clone, Copy, Debug)]
 pub struct Lay {
     /// The ribbon, when the look shows it; the tool box and colour box are then empty.
@@ -110,11 +106,10 @@ pub struct Lay {
     pub status: Option<Rect>,
     /// The picture's top-left corner on the window.
     pub origin: (i32, i32),
-    /// The picture px on the window, at the device scale events map at.
     pub map: Map,
 }
 
-/// The tool and option glyphs drawn at one scale, kept until the scale changes.
+/// At one scale, kept until the scale changes.
 #[derive(Default)]
 pub struct Glyphs(RefCell<Option<(i32, Vec<Canvas>)>>);
 
@@ -182,12 +177,12 @@ fn tool_hint(t: Tool) -> String {
     }
 }
 
-/// The options well's rows for `tool`: what the window draws, and which one is picked.
+/// The options well's rows for a tool, and which one is picked.
 pub enum Options {
     None,
     /// What a moved selection covers.
     Opaque,
-    /// What the Text tool's text lies on.
+    /// For the Text tool.
     TextOpaque,
     Eraser,
     Zoom,
@@ -275,8 +270,7 @@ impl Paint {
         }
     }
 
-    /// `area` less the rows the open Fonts bar covers when it lies across its top edge, so the
-    /// picture and a text box being typed stay clear of it.
+    /// `area` less the rows the open Fonts bar covers along its top edge.
     fn below_fonts(&self, area: Rect, ctx: &Ctx) -> Rect {
         let Some(bar) = self.fonts.as_ref().and(ctx.child_over(crate::FONTS)) else {
             return area;
@@ -293,9 +287,8 @@ impl Paint {
         self.fraction.unwrap_or(f64::from(self.scale))
     }
 
-    /// After the device scale moved from `before`: a picture px's logical size changed with it,
-    /// so the scroll offsets follow to keep the picture px at the view's top-left. A sizing drag,
-    /// counted in the old device px, is dropped.
+    /// The device scale moved from `before`: the scroll offsets follow to keep the picture px at
+    /// the view's top-left. A sizing drag, counted in the old device px, is dropped.
     pub(crate) fn rescaled(&mut self, before: f64) {
         if self.d() != before {
             self.sizing = None;
@@ -310,8 +303,8 @@ impl Paint {
         self.vscroll.top = keep(self.vscroll.top);
     }
 
-    /// The scrolled extent: the zoomed picture, or the size a sizing drag would give it where that
-    /// is larger, with its margin on each side.
+    /// The zoomed picture, or the size a sizing drag would give it where that is larger, with its
+    /// margins.
     pub(crate) fn extent(&self) -> (i32, i32) {
         let (w, h) = self.sizing.map_or((self.doc.img.w, self.doc.img.h), |d| {
             (d.size.0.max(self.doc.img.w), d.size.1.max(self.doc.img.h))
@@ -321,18 +314,16 @@ impl Paint {
         (len(w), len(h))
     }
 
-    /// The picture pixel under window point `(x, y)`, off the picture too; the pointer's last
-    /// position refines it ([`repriseapp::FinePoint`]).
+    /// Off the picture too; the pointer's last position refines it ([`repriseapp::FinePoint`]).
     pub(crate) fn to_picture(&self, l: &Lay, x: i32, y: i32) -> (i32, i32) {
         l.map.picture_at(self.fine.at(x, y))
     }
 
-    /// The device px under window point `(x, y)`, refined as [`Paint::to_picture`] is.
+    /// Refined as [`Paint::to_picture`] is.
     pub(crate) fn to_device(&self, l: &Lay, x: i32, y: i32) -> (i32, i32) {
         l.map.device(self.fine.at(x, y))
     }
 
-    /// Picture rect `r` on the window.
     pub(crate) fn on_window(&self, l: &Lay, r: Rect) -> Rect {
         l.map.logical_rect(r)
     }
@@ -349,7 +340,7 @@ impl Paint {
             .parts(bar, l.view.height, self.extent().1, cm.thumb_min)
     }
 
-    /// The scrollbar part under `(x, y)`; `true` for the horizontal bar.
+    /// True for the horizontal bar.
     pub(crate) fn bar_at(&self, l: &Lay, x: i32, y: i32, ctx: &Ctx) -> Option<(bool, BarHit)> {
         if let Some(b) = l.hbar.filter(|b| b.contains(x, y)) {
             return Some((true, bar_hit(&self.hbar_parts(b, l, ctx), x, y, true)));
@@ -360,20 +351,19 @@ impl Paint {
         None
     }
 
-    /// The sizing handles around the picture in logical px, for the access tree.
+    /// In logical px, for the access tree.
     pub(crate) fn handles(&self, l: &Lay) -> sizehandles::Layout {
         sizehandles::layout(self.on_window(l, self.doc.img.bounds()))
     }
 
-    /// The sizing handles on the picture's device edges as `m` places it, and the device px a
-    /// handle px takes.
+    /// On the picture's device edges, with the device px a handle px takes.
     fn device_handles(&self, m: &Map) -> (sizehandles::Layout, i32) {
         let k = mapping::chrome_scale(m.d);
         let sheet = m.device_rect(self.doc.img.bounds());
         (sizehandles::device_layout(sheet, k), k)
     }
 
-    /// The sizing handle under window point `(x, y)`, where the window or the layer draws it.
+    /// Where the window or the layer draws it.
     pub(crate) fn handle_at(&self, l: &Lay, x: i32, y: i32) -> Option<sizehandles::Handle> {
         let (lay, k) = self.device_handles(&l.map);
         let (dx, dy) = self.to_device(l, x, y);
@@ -388,8 +378,8 @@ impl Paint {
         self.vscroll.top = scrollbar::held(self.vscroll.top, l.view.height, ph);
     }
 
-    /// The whole step the tool box and colour box grow by: the text's, less while the window is
-    /// too short to show the whole tool box or too narrow for every swatch at it.
+    /// The text's whole step, less while the window is too short for the whole tool box or too
+    /// narrow for every swatch at it.
     pub(crate) fn box_unit(&self, ctx: &Ctx) -> i32 {
         let cm = ctx.theme.controls();
         let status_h = if self.status_bar {
@@ -407,7 +397,7 @@ impl Paint {
             .unwrap_or(1)
     }
 
-    /// The tool box with its glyphs drawn at scale `s`, grown with the text by whole steps.
+    /// Glyphs at scale `s`, grown with the text by whole steps.
     pub(crate) fn toolbox(&self, s: i32, ctx: &Ctx) -> ToolBox {
         let unit = self.box_unit(ctx);
         let tools = self.glyphs.tools(s * unit);
@@ -433,7 +423,7 @@ impl Paint {
         }
     }
 
-    /// The options well's choices for the current tool, the picked one, and its columns.
+    /// The current tool's choices, the picked one, and the columns.
     pub(crate) fn choices(&self, s: i32, ctx: &Ctx) -> (Vec<Choice>, Option<usize>, usize) {
         let o = &self.doc.opts;
         let ch = |name: String, glyph: Canvas| Choice {
@@ -676,7 +666,7 @@ impl Paint {
         Some(self.text.fit(b).intersect(&self.doc.img.bounds()))
     }
 
-    /// The open text box's [`Paint::text_ink_box`] and its caret, which may lie below that.
+    /// The caret may lie below [`Paint::text_ink_box`].
     fn box_and_caret(&self) -> Option<(Rect, Rect)> {
         let b = self.text_ink_box()?;
         let k = self.text.caret(b.width);
@@ -684,15 +674,15 @@ impl Paint {
         Some((b, k))
     }
 
-    /// The open text box's caret on the picture, empty when it lies off it.
+    /// Empty when it lies off the picture.
     fn text_caret(&self) -> Option<Rect> {
         let (b, k) = self.box_and_caret()?;
         Some(k.intersect(&b))
     }
 
-    /// What an input method gets of the open text box, the caret held in the view so that the
-    /// candidates stay by it. The field is the view, not the box: a box that grows with the text
-    /// being composed would count as another field, which ends the composing.
+    /// The caret is held in the view so that the candidates stay by it. The field is the view, not
+    /// the box: a box that grows with the text being composed would count as another field, which
+    /// ends the composing.
     fn text_spot(&self, l: &Lay) -> Option<TextSpot> {
         let (v, k) = (l.view, l.map.logical_rect(self.box_and_caret()?.1));
         let (w, h) = (k.width.max(1), k.height.clamp(1, v.height.max(1)));
@@ -701,7 +691,7 @@ impl Paint {
         Some(self.text.edit.spot(v, Rect::new(x, y, w, h)))
     }
 
-    /// The window's px the text box's caret blinks in; `None` while none of it shows.
+    /// In window px; None while none of it shows.
     fn caret_shown(&self, l: &Lay) -> Option<Rect> {
         let k = l.map.device_rect(self.text_caret()?);
         let from = |v: i32| (f64::from(v) / l.map.d).floor() as i32;
@@ -711,8 +701,7 @@ impl Paint {
         (!k.is_empty() && !r.is_empty()).then_some(r)
     }
 
-    /// The picture over `r` as shown: a moved selection laid on it, the text box's text and
-    /// caret, which inverts what it covers.
+    /// With a moved selection, the text box's text and its caret, which inverts what it covers.
     pub(crate) fn shown(&self, r: Rect, caret_on: bool) -> Bitmap {
         let mut out = self.doc.composite(r);
         if let Some(b) = self.text_ink_box() {
@@ -748,8 +737,7 @@ impl Paint {
         h.finish()
     }
 
-    /// The window's layer: the ground, the picture and its sizing handles at the output's own
-    /// device px, over `l.view`.
+    /// The ground, the picture and its handles at the output's own device px, over `l.view`.
     pub(crate) fn draw_layer_picture(&self, c: &mut Canvas, ctx: &Ctx) {
         let Some(d) = self.fraction else {
             return;
@@ -775,8 +763,7 @@ impl Paint {
         }
     }
 
-    /// The picture with its grid, selection rings and lasso into `c`'s device px, `m` placing it
-    /// and `view` (device px) bounding it.
+    /// With its grid, selection rings and lasso; `view` is in device px.
     fn draw_picture(&self, c: &mut Canvas, m: &Map, view: Rect, ctx: &Ctx) {
         let vis = m.device_rect(self.doc.img.bounds()).intersect(&view);
         if vis.is_empty() {
@@ -816,7 +803,7 @@ impl Paint {
         }
     }
 
-    /// The picture px over `vis` at 100% and up, with the grid.
+    /// At 100% and up, with the grid.
     fn draw_px(&self, c: &mut Canvas, m: &Map, vis: Rect, ctx: &Ctx) {
         let (x0, y0) = m.picture_of((vis.x, vis.y));
         let (x1, y1) = m.picture_of((vis.right() - 1, vis.bottom() - 1));
@@ -846,8 +833,7 @@ impl Paint {
         }
     }
 
-    /// The picture over `vis` below 100%: each device px the mean of up to [`SAMPLES`] picture px a
-    /// side.
+    /// Below 100%: each device px is the mean of up to [`SAMPLES`] picture px a side.
     pub(crate) fn draw_px_smaller(&self, c: &mut Canvas, m: &Map, vis: Rect, ctx: &Ctx) {
         let text = (self.text_ink_box()).map(|b| (b, self.shown(b, ctx.caret_on)));
         let at = |x: i32, y: i32| match &text {
@@ -881,7 +867,6 @@ impl Paint {
         }
     }
 
-    /// The sizing handles and outline on the window, unless the layer draws them.
     fn draw_handles(&self, c: &mut Canvas, l: &Lay, ctx: &Ctx) {
         if self.fraction.is_some() {
             return;
@@ -929,7 +914,7 @@ impl Paint {
     }
 }
 
-/// The checkerboard's colour under a clear picture px at device px `(dx, dy)`.
+/// Under a clear picture px at device px `(dx, dy)`.
 fn check(m: &Map, dx: i32, dy: i32) -> u32 {
     let cell = CHECK_CELL * mapping::chrome_scale(m.d);
     let (cx, cy) = (
@@ -939,8 +924,8 @@ fn check(m: &Map, dx: i32, dy: i32) -> u32 {
     CHECK[(cx + cy).rem_euclid(2) as usize]
 }
 
-/// A zoom option's label as a mask in a 32x12 cell at scale `s`, at the 100% font: the tool box
-/// grows it with the text by whole steps through `s`, as it grows its cells.
+/// A mask in a 32x12 cell at scale `s`, in the 100% font: the tool box grows it with the text
+/// through `s`.
 pub(crate) fn zoom_glyph(label: &str, s: i32, ctx: &Ctx) -> Canvas {
     let mut c = Canvas::with_scale(32, 12, s);
     let px = ctx.base_px();

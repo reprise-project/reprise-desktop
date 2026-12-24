@@ -1,4 +1,4 @@
-//! The updates icon in the notification area: shown on reprise-updates' `reprisetray` item only while there are updates to install, one is installing, or one waits on a restart. A left click opens Software Updates.
+//! The updates tray icon: shown only while there are updates, one installs or a restart waits.
 
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
@@ -11,11 +11,9 @@ pub const BUS_NAME: &str = "reprise.updates";
 /// The title the tray item is registered under; `reprisetray` takes a static string.
 pub const TITLE: &str = "Software Updates";
 
-/// The window title.
 pub fn title() -> String {
     tr!("updates-title")
 }
-/// The tag of the restart balloon, whose buttons are Restart Now and Later.
 pub const RESTART_BALLOON: u32 = 1;
 /// The tag of the balloon saying updates are ready, withdrawn once none are left.
 pub const NEWS_BALLOON: u32 = 2;
@@ -68,7 +66,6 @@ pub fn shown(look: &TrayLook) -> Shown {
     }
 }
 
-/// Bring the tray item up (see `reprisetray::start`); passive until a check finds something.
 pub fn start(waker: repriseapp::Waker, first: &TrayLook) -> reprisetray::Started {
     reprisetray::start(
         Config {

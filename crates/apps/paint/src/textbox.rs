@@ -1,7 +1,6 @@
-//! The text tool's box: the text typed into it, its font, and the coverage it lays on the
-//! picture. The box sits on the picture at `Doc::text_box`; its lines wrap at the box's width and
-//! it grows down as rows are added. A box a click opened also widens with its widest line, up to
-//! the picture's right edge.
+//! The text tool's box, at `Doc::text_box` on the picture. Its lines wrap at its width and it grows
+//! down as rows are added; a box a click opened also widens with its widest line, up to the
+//! picture's right edge.
 
 use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, Pos};
 use reprisekit::raster::{Canvas, Rect};
@@ -25,8 +24,7 @@ pub struct Font {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
-    /// The secondary colour fills the box behind the text; else the picture shows between its
-    /// letters.
+    /// The secondary colour fills the box behind the text.
     pub opaque: bool,
 }
 
@@ -43,19 +41,19 @@ impl Default for Font {
     }
 }
 
-/// How far short of its width the kit's edit wraps a row: the caret's room.
+/// The kit's edit wraps a row this far short of its width.
 const CARET_ROOM: i32 = 3;
 
-/// A clicked box's width at first, in ems of its font.
+/// A clicked box's first width.
 const CLICKED_EMS: i32 = 4;
 
 /// The bytes at each end of a line read for the ink its end glyphs lean past its advances.
 const INK_ENDS: usize = 256;
 
-/// An underline's thickness at a font size: one px per this many px of size, at least one.
+/// Px of font size for each px of thickness, at least one.
 const UNDERLINE_PER_PX: u32 = 16;
 
-/// The text with what an input method is composing put in at the caret.
+/// The text with the input method's put in at the caret.
 struct Composed {
     preedit: Preedit,
     edit: MultiEdit,
@@ -69,7 +67,7 @@ pub struct TextBox {
     /// What the box shows in place of `edit` until the input method commits its text.
     composed: Option<Composed>,
     pub font: Font,
-    /// Set while the box was opened by a click: the widest it may grow, in picture px.
+    /// The widest a clicked box may grow, in picture px.
     grow: Option<i32>,
     renderer: RefCell<Option<(String, TextRenderer)>>,
 }
@@ -87,7 +85,7 @@ impl Default for TextBox {
 }
 
 impl TextBox {
-    /// The renderer for the font's family, slanted when the font is italic.
+    /// Slanted when the font is italic.
     fn with_renderer<T>(&self, f: impl FnOnce(&TextRenderer) -> T) -> T {
         self.load_renderer();
         let slot = self.renderer.borrow();
@@ -102,7 +100,7 @@ impl TextBox {
         }
     }
 
-    /// Drops the renderer, so the next draw loads the family again.
+    /// The next draw loads the family again.
     pub fn reload_font(&self) {
         self.renderer.take();
     }
@@ -142,12 +140,11 @@ impl TextBox {
         }
     }
 
-    /// The text as the box shows it.
     fn shown(&self) -> &MultiEdit {
         self.composed.as_ref().map_or(&self.edit, |c| &c.edit)
     }
 
-    /// Shows `preedit` in the text, or the text alone. True when that changes what the box shows.
+    /// True when that changes what the box shows.
     pub fn compose(&mut self, preedit: Option<&Preedit>) -> bool {
         if self.composed.as_ref().map(|c| &c.preedit) == preedit {
             return false;
@@ -168,13 +165,12 @@ impl TextBox {
         self.composed.is_some()
     }
 
-    /// Whether the caret shows: an input method may hide it in the text it composes.
+    /// An input method may hide the caret in the text it composes.
     pub fn caret_shows(&self) -> bool {
         self.composed.as_ref().is_none_or(|c| c.caret_shows)
     }
 
-    /// The kit's layout of `edit` in a box `w` px wide: the width its rows wrap at and how many
-    /// there are. Laying it out is also what Up, Down, Home and End move by.
+    /// The rows of `edit` in a box `w` px wide, which Up, Down, Home and End also move by.
     fn laid(r: &TextRenderer, m: &Metrics, edit: &MultiEdit, w: i32) -> multiedit::Layout {
         let tall = Rect::new(0, 0, w.max(1), 1 << 20);
         multiedit::layout(r, m, edit, tall, 1)
@@ -186,8 +182,8 @@ impl TextBox {
         self.grow = None;
     }
 
-    /// The box a drag over `r` opens. A click, a 1x1 `r`, opens one a line tall and a few
-    /// characters wide that widens as text is typed, up to `room` px.
+    /// A click, a 1x1 `r`, opens a box a line tall and a few characters wide that widens as text is
+    /// typed, up to `room` px.
     pub fn opened(&mut self, r: Rect, room: i32) -> Rect {
         let clicked = r.width == 1 && r.height == 1;
         self.grow = clicked.then_some(room);
@@ -210,9 +206,8 @@ impl TextBox {
         self.edit.key(key, r, &m)
     }
 
-    /// Pastes `text` into a box `w` px wide, keeping at most `max_lines` lines in the box and
-    /// `max_lines` times the widest the box can get in chars: each char moves the pen at least a
-    /// px, so text past that wraps below the picture's bottom and would never land.
+    /// Keeps at most `max_lines` lines, and `max_lines` times the box's widest in chars: each char
+    /// moves the pen at least a px, so text past that would wrap below the picture's bottom.
     pub fn paste(&mut self, text: &str, max_lines: usize, w: i32) -> bool {
         self.composed = None;
         let (from, to) = self.edit.selection();
@@ -230,8 +225,7 @@ impl TextBox {
         self.edit.paste(text)
     }
 
-    /// `r` grown down to hold every row, and for a clicked box right to hold its widest line. The
-    /// rows are the kit's, wrapped once per edit.
+    /// `r` grown down to hold every row, and for a clicked box right to hold its widest line.
     pub fn fit(&self, r: Rect) -> Rect {
         let m = self.metrics();
         let (w, rows) = self.with_renderer(|t| {
@@ -247,9 +241,8 @@ impl TextBox {
         Rect::new(r.x, r.y, w, r.height.max(h))
     }
 
-    /// How wide the widest line reaches, its ink included: a slanted last glyph leans past its
-    /// advance, a slanted descender left of the pen. A line's width is the kit's, kept until the
-    /// line changes; only its ends are read again.
+    /// Ink included: a slanted last glyph leans past its advance, a slanted descender left of the
+    /// pen. A line's width is kept until the line changes.
     fn widest_ink(&self, t: &TextRenderer, m: &Metrics) -> i32 {
         let (px, bold) = (self.font.px, self.font.bold);
         let edit = self.shown();
@@ -263,9 +256,9 @@ impl TextBox {
         ink.max().unwrap_or(0)
     }
 
-    /// One byte of coverage per pixel of a `w`x`h` box, the text's anti-aliased coverage, read from the red channel of white ink as `Canvas::ink_coverage` does.
-    /// An underline runs one px under the baseline, as wide as the row's text; text being composed
-    /// has one of its own. Only the rows the box shows are read.
+    /// One byte of coverage per pixel of a `w`x`h` box, read from the red channel of white ink. An
+    /// underline runs one px under the baseline, as wide as the row's text; text being composed has
+    /// its own.
     pub fn cover(&self, w: i32, h: i32) -> Vec<u8> {
         let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
         let lh = self.line_h();
@@ -310,8 +303,7 @@ impl TextBox {
         c.pixels.iter().map(|&p| (p >> 16) as u8).collect()
     }
 
-    /// The caret's rect in a box `w` px wide, one pixel wide and a line tall. At a soft break
-    /// it starts the next row.
+    /// One px wide and a line tall. At a soft break it starts the next row.
     pub fn caret(&self, w: i32) -> Rect {
         let edit = self.shown();
         let pos = edit.caret();

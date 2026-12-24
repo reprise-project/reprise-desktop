@@ -1,14 +1,8 @@
-//! Power Options: the Reprise battery icon and power settings.
+//! Power Options: one process for the tray battery, its alarms and the Properties sheet. `--tray`
+//! starts with the sheet hidden; closing the sheet hides it, and only Exit in the tray menu quits.
 //!
-//! One process: a tray icon that follows UPower's display device, the low and critical battery alarms,
-//! and the Power Options Properties sheet behind it, which edits `config.toml`'s `[idle]`,
-//! `[idle.battery]` and `[power]` keys, and the battery charge limit, which acts at once. The sheet and
-//! the tray menu also switch power-profiles-daemon's profile, when the daemon is there, and the low battery
-//! saver holds its power saver profile while the charge is low. Keep Awake, a check on the menu and on
-//! the sheet, holds an idle inhibitor. `--tray` starts
-//! with the sheet hidden (the autostart entry); plain `reprise-power` shows it. Closing the sheet hides
-//! it; only Exit in the tray menu quits. The compositor does the acting: the timeouts, lid and buttons
-//! are its, read from the same file.
+//! The sheet edits `[idle]`, `[idle.battery]` and `[power]` in `config.toml`; the compositor reads
+//! the same file and does the timeouts, lid and buttons.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -51,7 +45,6 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use settings::Settings;
 use upower::{Power, State};
 
-/// Power Options' desktop entry id, which its crumbs name.
 const ME: &str = "reprise-power.desktop";
 const NAV_ICON: &str = "preferences-system-power-management";
 
@@ -79,25 +72,21 @@ struct PowerApp {
     alarms: alarms::Alarms,
     saver: alarms::Saver,
     hold: Option<profiles::Hold>,
-    /// The balloon waiting for the hold's answer.
     waiting: Option<Waiting>,
     tray_state: Option<reprisetray::Shown>,
     sheet: Option<sheet::Sheet>,
-    /// A menu the nav row opened; it shows on popups of its own.
     menu: Option<Popup<Pick>>,
-    /// The nav row asked for this menu; it opens once the event has a context.
+    /// Opens once an event has a context.
     asked_menu: Option<(propsheet::RowMenu, Rect)>,
-    /// The nav row's place icon.
     nav_icon: PlaceIcon,
-    /// The icon of the box an unknown address gets.
     error_icon: PlaceIcon,
-    /// The sheet was built before an event gave us a `&mut Ctx` to read the icon from, so it draws the mains plug and wants rebuilding.
+    /// The sheet was built before any event had a `Ctx` to read the icon from; it wants rebuilding.
     iconless: bool,
     hidden: bool,
     tray_only: bool,
     error: NoticeBox,
-    /// The renderer and forms theme the box and window are sized with: `children` and
-    /// `initial_size` have no `Ctx`, so they are kept from `start` and the last event.
+    /// `children` and `initial_size` have no `Ctx`, so these are kept from `start` and the last
+    /// event.
     dialog_text: Option<Rc<TextRenderer>>,
     forms: Theme,
     /// The client size last asked for the main window.
@@ -109,8 +98,7 @@ struct PowerApp {
     awake: Option<u32>,
 }
 
-/// A charge limit toggle's result: the limit as UPower tells it afterwards, and the toggle's
-/// failure, `None` inside when the password prompt was dismissed.
+/// `failed` is `Some(None)` when the password prompt was dismissed.
 struct Charged {
     limit: Option<ChargeLimit>,
     failed: Option<Option<String>>,
@@ -126,8 +114,7 @@ fn toggle(device: &str, on: bool) -> Charged {
     }
 }
 
-/// How long a balloon waits for the power saver hold's answer; past it the low balloon goes out
-/// without power saver.
+/// Past it the low balloon goes out without power saver.
 const HOLD_WAIT: Duration = Duration::from_secs(3);
 
 struct Waiting {
@@ -136,7 +123,7 @@ struct Waiting {
     until: Instant,
 }
 
-/// A balloon about the battery. An `alarm` is critical: it shows over a full-screen window too.
+/// An `alarm` is critical: it shows over a full-screen window too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct News {
     title: String,
@@ -144,7 +131,6 @@ struct News {
     alarm: bool,
 }
 
-/// The low battery balloon; `saving` adds that power saver is on.
 fn low_balloon(pct: u8, saving: bool) -> News {
     let pct = pct.to_string();
     let body = if saving {
@@ -159,7 +145,7 @@ fn low_balloon(pct: u8, saving: bool) -> News {
     }
 }
 
-/// The icon for a snapshot under these alarm thresholds, for the tray and the Power Meter alike; an alarm at 0 is off, never "low".
+/// For the tray and the Power Meter alike; an alarm at 0 is off, never "low".
 pub fn icon_for(p: &Power, s: &Settings) -> Source {
     match &p.battery {
         None => Source::Ac,
@@ -190,12 +176,10 @@ impl PowerApp {
         self.tray_state = Some(next);
     }
 
-    /// Feed the alarms; a balloon goes out at once, and the critical action comes back as the command
-    /// for the caller's `Reply::spawn`. A critical sleep logind cannot do shuts down instead. A shutdown
-    /// goes to the compositor, which closes the programs first; the command runs here only when it does not answer.
-    /// An alarm's balloon comes down once the battery no longer discharges.
-    /// `saving` says this snapshot asked for the power saver hold; the low balloon, or a balloon of
-    /// its own, then waits for the answer ([`PowerApp::hold_answered`]).
+    /// Returns the critical action as a command for `Reply::spawn`. A shutdown goes through the
+    /// compositor, which closes the programs first; the command runs only when it does not answer.
+    /// With `saving` the low balloon, or one of its own, waits for the power saver hold
+    /// ([`PowerApp::hold_answered`]).
     fn check_alarms(&mut self, saving: bool) -> Option<String> {
         let low = self.settings.battery_low.max(0) as u32;
         let critical = self.settings.battery_critical.max(0) as u32;
@@ -288,7 +272,6 @@ impl PowerApp {
         }
     }
 
-    /// Hold a balloon for the hold's answer, waking the app when [`HOLD_WAIT`] ends.
     fn wait_for_hold(&mut self, low: Option<u8>) {
         self.waiting = Some(Waiting {
             low,
@@ -307,15 +290,13 @@ impl PowerApp {
         }
     }
 
-    /// The hold did not answer by `now`: the low balloon goes out without power saver, and the
-    /// late answer shows nothing.
+    /// The low balloon goes out without power saver, and the late answer shows nothing.
     fn hold_overdue(&mut self, now: Instant) -> Option<News> {
         let low = self.waiting.as_ref().filter(|w| now >= w.until)?.low;
         self.waiting = None;
         low.map(|pct| low_balloon(pct, false))
     }
 
-    /// Shows `n` with the tray's picture of the battery, an alarm in place of the one before.
     fn notify(&self, n: News) {
         if let Some(t) = &self.tray {
             let art = TrayArt::Power(icon_for(&self.power, &self.settings)).id();
@@ -364,8 +345,6 @@ impl PowerApp {
         self.build(Some(icon));
     }
 
-    /// Fetches the nav row's place icon at the crumbs' size, again once the text size or the
-    /// scale moved it.
     fn follow_nav_icon(&mut self, ctx: &mut Ctx) {
         use repriseapp::navrow::{ERROR_ICON, ERROR_ICON_PX};
         (self.error_icon).follow_px(&[ERROR_ICON], ERROR_ICON_PX, &mut ctx.icons);
@@ -377,8 +356,6 @@ impl PowerApp {
         }
     }
 
-    /// Lay the sheet out for the look: a settings page with a side pane under a look with page
-    /// inks, else tabs.
     fn restyle(&mut self, ctx: &Ctx) {
         let Some(s) = &mut self.sheet else {
             return;
@@ -402,7 +379,6 @@ impl PowerApp {
         }
     }
 
-    /// The rows of the menu the nav row asked for.
     fn nav_rows(&self, m: propsheet::RowMenu, ctx: &Ctx) -> Vec<(MenuItem, Option<Pick>)> {
         let Some(s) = &self.sheet else {
             return Vec::new();
@@ -426,8 +402,8 @@ impl PowerApp {
         }
     }
 
-    /// What a menu row (`row` false), a crumb or the typed address opens, from this window
-    /// ([`panel::row_target`] for a crumb and typed text).
+    /// `row` is false for a menu row's target, true for a crumb or typed text
+    /// ([`panel::row_target`]).
     fn nav_go(text: &str, row: bool) -> Reply {
         let target = match row {
             true => panel::row_target(text),
@@ -478,9 +454,8 @@ impl PowerApp {
         }
     }
 
-    /// Write the keys `want` moved off `self.settings` (the sheet's baseline) into the file, keeping
-    /// everything else. On success the written file is the next baseline, other writers' keys included.
-    /// On a parse or write failure the file is untouched and the sheet gets its baseline back, so it shows the values as unapplied.
+    /// Writes only the keys `want` moved off the sheet's baseline. The written file, other writers'
+    /// keys included, is the next baseline; on failure the sheet keeps its values as unapplied.
     fn save(&mut self, want: &Settings) -> bool {
         let base = &self.settings;
         let written = match repriseconf::edit(&self.path, |text| settings::save(text, want, base)) {
@@ -508,7 +483,6 @@ impl PowerApp {
         ok
     }
 
-    /// Keep Awake on or off, from the tray menu or the sheet.
     fn set_awake(&mut self, on: bool) {
         match reprisebus::session() {
             Ok(conn) => self.switch_awake(&conn, on),
@@ -519,8 +493,7 @@ impl PowerApp {
         }
     }
 
-    /// Take or give back Keep Awake's cookie over `conn`; a cookie the compositor will not give is
-    /// told in a box. Both checks then show the cookie held.
+    /// A cookie the compositor will not give is told in a box, and both checks show off.
     fn switch_awake(&mut self, conn: &zbus::Connection, on: bool) {
         match (on, self.awake.take()) {
             (false, Some(cookie)) => awake::release(conn, cookie),
@@ -545,7 +518,7 @@ impl PowerApp {
         self.error.show(&tr!("error-title"), text, icon);
     }
 
-    /// Turn the charge limit on or off on a thread; a change while one runs shows the known limit again.
+    /// On a thread; a change while one runs shows the known limit again.
     fn charge(&mut self, device: String, on: bool) {
         if self.charging.is_some() {
             if let Some(s) = &mut self.sheet {
@@ -564,7 +537,6 @@ impl PowerApp {
         self.charging = Some(rx);
     }
 
-    /// A finished toggle: show the limit UPower reports and say why a refusal failed.
     fn charged(&mut self) {
         let done = match self.charging.as_ref().map(Receiver::try_recv) {
             None | Some(Err(TryRecvError::Empty)) => return,
@@ -584,7 +556,7 @@ impl PowerApp {
         }
     }
 
-    /// Ask the daemon for `profile` and show it as on until the daemon says otherwise.
+    /// Shows `profile` as on until the daemon says otherwise.
     fn set_profile(&mut self, profile: String) {
         if let Some(setter) = &self.setter {
             setter.set(profile.clone());
@@ -596,7 +568,7 @@ impl PowerApp {
         self.push_state();
     }
 
-    /// Write `want` when it moved, then switch to `profile` if one was picked. False when the write failed.
+    /// False when the write failed.
     fn apply(&mut self, want: &Settings, profile: Option<String>) -> bool {
         let saved = *want == self.settings || self.save(want);
         if let Some(p) = profile {
@@ -648,7 +620,7 @@ impl PowerApp {
         }
     }
 
-    /// Drain the UPower, profile, charge limit and tray channels. Quits only on the tray's Exit.
+    /// Quits only on the tray's Exit.
     fn wake(&mut self) -> Reply {
         self.charged();
         for held in self
@@ -955,7 +927,6 @@ impl PowerApp {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::applet_main(&args, |tray_only| PowerApp {
         hidden: tray_only,
@@ -992,8 +963,6 @@ mod tests {
     use reprisekit::controls::form;
     use upower::Battery;
 
-    /// Under Glass light and dark at scale 1 and 2, the Plans page under the nav row, its crumbs
-    /// Control Panel ▸ System ▸ Power Options.
     #[test]
     fn under_glass_the_plans_page_pins_its_pixels() {
         use reprisekit::glass::{Mode, Settings};
@@ -1047,7 +1016,6 @@ mod tests {
         reprisekit::pins::check_file(&path, &got);
     }
 
-    /// An edit another writer made while the sheet stayed hidden reaches the alarms with the next battery snapshot.
     #[test]
     fn a_snapshot_takes_the_thresholds_the_file_has_now() {
         let path = std::env::temp_dir().join(format!("reprise-power-{}.toml", std::process::id()));
@@ -1317,7 +1285,6 @@ mod tests {
         }
     }
 
-    /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
         let handoff = reprisebus::instance::Handoff {

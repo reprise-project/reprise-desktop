@@ -1,17 +1,11 @@
-//! reprise-netagent: NetworkManager's secret agent for one logind session. When a connection
-//! needs a key NetworkManager doesn't keep, it asks the agents of the user; this one answers from
-//! the keyring, else asks in a box, and hands every request it may not box on to the next agent.
-//! It keeps the agent-owned keys in the keyring: those typed in a box, and those NetworkManager
-//! saves.
+//! reprise-netagent: NetworkManager's secret agent for one logind session. It answers from the
+//! keyring, else asks in a box, and hands every request it may not box on to the next agent.
 //!
-//! No main window: the process lives for the session, and each request that gets a box opens a
-//! modal one, one at a time; the rest queue. Each box is a new window, so the next one never takes
-//! over the focus a closed one had. A box takes the focus as it maps (`device-prompt`) only while
-//! this session's network program still expects its connection and the request has just come
-//! ([`model::TAG_WITHIN`]); any other maps behind the focused window. A slow activation can map
-//! a box while the user types elsewhere, so every box is armed ([`form::Form::set_armed`]). An
-//! autoconnect that needs a box gets a balloon instead, whose click starts the connection as the
-//! user's ([`balloon`]).
+//! No main window: the process lives for the session, and each box is a new window, one at a time,
+//! so the next one never takes over the focus a closed one had. A box takes the focus as it maps
+//! (`device-prompt`) only while this session's network program still expects its connection and the
+//! request has just come ([`model::TAG_WITHIN`]). A slow activation can map a box while the user
+//! types elsewhere, so every box is armed ([`form::Form::set_armed`]).
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -60,9 +54,8 @@ use vpnbox::VpnBox;
 use wgbox::WgBox;
 use wifi::WifiBox;
 
-/// `s` as plain text of at most `max` characters, the last kept "..." when cut, its control
-/// characters spaces except a newline where `lines` keeps them, and the characters text never
-/// draws ([`reprisekit::text::invisible`]) dropped.
+/// Plain text of at most `max` characters, ending in "..." when cut. Control characters become
+/// spaces, except newlines with `lines`, and invisible ones are dropped.
 pub(crate) fn shown(s: &str, max: usize, lines: bool) -> String {
     let plain: String = s
         .chars()
@@ -83,22 +76,18 @@ pub(crate) fn shown(s: &str, max: usize, lines: bool) -> String {
     }
 }
 
-/// The most lines a box's intro or note wraps to.
 const INTRO_LINES: usize = 6;
 
-/// The window of request `id`'s box.
 fn box_win(id: Id) -> WinId {
     repriseapp::window_id(id as usize)
 }
 
-/// The open box.
 enum Prompt {
     Wifi(WifiBox),
     WireGuard(WgBox),
     Vpn(VpnBox),
 }
 
-/// What a box made of a form event.
 enum Step {
     None,
     Redraw,
@@ -146,8 +135,7 @@ impl Prompt {
         }
     }
 
-    /// Clears the box's secrets and says why: the Enter or Connect click came after keys the
-    /// arm dropped ([`form::Form::take_retype`]).
+    /// The Enter or Connect click came after keys the arm dropped ([`form::Form::take_retype`]).
     fn retyped(&mut self) {
         match self {
             Prompt::Wifi(b) => b.retyped(),
@@ -195,11 +183,8 @@ impl Prompt {
 struct NetAgent {
     msgs: Option<Receiver<Msg>>,
     requests: Requests,
-    /// Each pending request's reply channel, by id.
     waiting: HashMap<Id, async_channel::Sender<Answer>>,
-    /// The box and the request it shows.
     shown: Option<(Id, Prompt)>,
-    /// The connections this session expects, shared with the agent's bus threads.
     expected: agent::Shared,
     /// The shown box takes the focus as it maps.
     tagged: bool,
@@ -207,7 +192,7 @@ struct NetAgent {
     units: TextUnits,
     /// A box closed since the last reply: the pastes it asked for must not reach the next one.
     ended: bool,
-    /// The system bus closed: the program ends.
+    /// The system bus closed.
     closed: bool,
 }
 
@@ -241,7 +226,6 @@ impl NetAgent {
         }
     }
 
-    /// Closes the box whose request ended, and opens one for the request now open.
     fn sync_box(&mut self, ctx: &mut Ctx) {
         let open = self.requests.open().map(|a| a.id);
         if self.shown.as_ref().map(|(id, _)| *id) == open {
@@ -497,7 +481,6 @@ fn no_core_dumps() {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
     repriseapp::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
@@ -529,7 +512,6 @@ mod tests {
         .with_size((wifi::CLIENT_W, 160))
     }
 
-    /// An expected request `id` for connection `uuid`'s Wi-Fi key, come at `at`.
     fn get(app: &mut NetAgent, id: Id, uuid: &str, at: Instant) {
         get_asked(app, id, uuid, at, Asked::One(need::Secret::Psk));
     }
@@ -556,7 +538,7 @@ mod tests {
         app.handle(Msg::Get { ask, done });
     }
 
-    /// `ev` to the open box as the host hands it on: past its arm first.
+    /// Past the box's arm first.
     fn deliver(app: &mut NetAgent, ctx: &mut Ctx, ev: Event) {
         let win = box_win(app.shown.as_ref().expect("a box is open").0);
         if !app.holds_back(win, &ev) {
@@ -617,7 +599,6 @@ mod tests {
         }
     }
 
-    /// A session someone sees, in front of its seat.
     fn seen(app: &mut NetAgent) {
         let facts = Facts {
             locked: false,
@@ -628,7 +609,6 @@ mod tests {
         app.handle(Msg::Facts(Some(facts)));
     }
 
-    /// A Wi-Fi box open for a connect just started, focused as it maps.
     fn focused_box() -> (Ctx, NetAgent) {
         let (mut ctx, mut app) = (ctx(), NetAgent::default());
         seen(&mut app);
@@ -712,9 +692,8 @@ mod tests {
         assert!(app.shown.is_none(), "the next Enter answers");
     }
 
-    /// Each box kind open and still waiting, and after an Enter that followed dropped keys (the
-    /// Wi-Fi box under Caps Lock, the VPN box keeping its user name), in Classic, Blue and Glass at
-    /// scale 1 and 2.
+    /// Still waiting, and after an Enter that followed dropped keys: the Wi-Fi box under Caps Lock,
+    /// the VPN box keeping its user name.
     #[test]
     fn the_armed_boxes_pin_their_pixels_in_every_look() {
         use reprisekit::interface::Interface;

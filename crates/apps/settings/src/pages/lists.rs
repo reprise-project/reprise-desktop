@@ -1,5 +1,3 @@
-//! The Startup, Shortcuts and App Permissions lists.
-
 use super::{COLUMNS, PERMISSION_COLUMNS, SHORTCUT_COLUMNS};
 use crate::model::{Label, Settings, Shortcut};
 use reprisefs::autostart::Entry;
@@ -18,7 +16,6 @@ fn columns(cols: &[(Label, i32)]) -> Vec<Column> {
         .collect()
 }
 
-/// Drop a selection the refilled rows no longer have and pull `top` back inside them.
 fn keep_in_rows<R: Rows>(lv: &mut ListView<R>) {
     if lv.selection.focus.is_some_and(|i| i >= lv.rows.len()) {
         lv.selection.set_only(None);
@@ -43,8 +40,7 @@ pub fn fit_list_columns(
     lv.fill_beside_bar(1, rect, cm);
 }
 
-/// Refill the Startup list `lv` with `entries`; one with its id in `gone` says that its program is
-/// not found, which stays whole when its name is cut.
+/// An entry whose id is in `gone` says that its program is not found.
 pub fn fill_list(
     lv: &mut ListView<IconRows>,
     entries: &[Entry],
@@ -76,7 +72,7 @@ pub fn new_shortcut_list() -> ListView<IconRows> {
     }
 }
 
-/// Give Action what is left beside the look's scrollbar, so the list that scrolls grows no horizontal bar.
+/// The list that scrolls grows no horizontal bar.
 pub fn fit_shortcut_columns(
     lv: &mut ListView<IconRows>,
     cm: &reprisekit::controls::metrics::ControlMetrics,
@@ -85,10 +81,8 @@ pub fn fit_shortcut_columns(
     lv.fill_beside_bar(1, rect, cm);
 }
 
-/// Refill `lv` from `s` in [`crate::model::row`]'s order, keys by [`crate::model::chord_text`]:
-/// the desktop's binds by [`crate::model::action_text`], each program shortcut as
-/// "Program: description", then each program refused one. A row on a chord in `held`, which
-/// the desktop takes first, says what takes it. `name` gives a program's name for its app id.
+/// In [`crate::model::row`]'s order. A row on a chord in `held`, which the desktop takes first,
+/// says what takes it. `name` gives a program's name for its app id.
 pub fn fill_shortcuts(
     lv: &mut ListView<IconRows>,
     s: &Settings,
@@ -154,7 +148,6 @@ pub fn fit_permission_columns(
     lv.fill_beside_bar(0, rect, cm);
 }
 
-/// One row per answer: the program's name, the permission and whether it was allowed.
 pub fn fill_permissions(lv: &mut ListView<IconRows>, answers: &[(String, String, bool)]) {
     lv.rows = answers
         .iter()
@@ -174,7 +167,6 @@ pub fn fill_permissions(lv: &mut ListView<IconRows>, answers: &[(String, String,
     keep_in_rows(lv);
 }
 
-/// The permission list while it is read: one row saying so, nothing picked.
 pub fn show_permissions_loading(lv: &mut ListView<IconRows>) {
     lv.rows = vec![Row {
         icon: None,
@@ -185,9 +177,7 @@ pub fn show_permissions_loading(lv: &mut ListView<IconRows>) {
     lv.top = 0;
 }
 
-/// Draw a side list (Startup, Shortcuts, the file types or the Privacy page's App Permissions)
-/// over the page the sheet already drew; `rect` is its [`list`](super::list),
-/// [`shortcuts`](super::shortcuts) or [`permissions`](super::permissions) where the page sits now.
+/// `rect` is the list's, where the page sits now; the list goes over what the sheet already drew.
 pub fn draw_list<R: Rows>(
     c: &mut Canvas,
     text: &TextRenderer,

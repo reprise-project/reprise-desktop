@@ -1,16 +1,12 @@
-//! The password box of a protected document, raised when a file asks for a password as it opens
-//! and again from the page left blank. A wrong password asks again; Cancel leaves the window as
-//! it was. The password goes to the renderer over its stdin and stays with the document while it
-//! is open ([`Doc::password`]); nothing writes it down.
+//! The password box of a protected document. The password goes to the renderer over its stdin and
+//! stays with the document while it is open ([`Doc::password`]); nothing writes it down.
 
 use super::*;
 use repriseapp::unlock::{self, Outcome, Unlock, Words};
 use zeroize::Zeroizing;
 
-/// The theme icons the box wears.
 const ICONS: &[&str] = &["application-pdf", "x-office-document"];
 
-/// Where asking for a password stands.
 #[derive(Default)]
 pub(crate) struct Lock {
     unlock: Option<Box<Unlock>>,
@@ -60,8 +56,7 @@ fn words(path: &Path) -> Words {
 }
 
 impl Viewer {
-    /// The file opening in place of `replacing`'s document, or on the blank page, wants a
-    /// password, or another one than the box gave.
+    /// The file opening over `replacing`'s document, or on the blank page, wants a password.
     pub(crate) fn locked(&mut self, replacing: Option<PathBuf>, dialog: bool) {
         self.lock.tried = Password::default();
         match replacing.is_some() {
@@ -77,8 +72,7 @@ impl Viewer {
         self.sync_menus();
     }
 
-    /// Enter or a click on the page area: asks again for the document the blank page is locked
-    /// on. Whether it is.
+    /// Asks for the document the blank page is locked on; false when it is not locked.
     pub(crate) fn ask_again(&mut self) -> bool {
         let locked = self.doc.is_none() && self.blank == Blank::Locked;
         self.lock.wanted |= locked;
@@ -89,8 +83,7 @@ impl Viewer {
         self.lock.entered = true;
     }
 
-    /// Puts up the box once one is wanted, and its icon once that has decoded. Whether the box
-    /// changed.
+    /// The box's icon follows once it has decoded. True when the box changed.
     pub(crate) fn raise_password(&mut self, ctx: &mut Ctx) -> bool {
         if let Some(u) = &mut self.lock.unlock {
             self.lock.wanted = false;
@@ -135,7 +128,7 @@ impl Viewer {
         reply.with_clipboard(clip)
     }
 
-    /// Opens the document again with the password typed; the box stays up until it answers.
+    /// The box stays up until the renderer answers.
     fn try_password(&mut self, typed: Zeroizing<String>) {
         let Some(path) = self.opening.clone().or_else(|| self.path.clone()) else {
             return;
@@ -148,8 +141,7 @@ impl Viewer {
         }
     }
 
-    /// Cancel gives up a try under way and leaves the document shown, or the blank page that
-    /// says the file is protected. A try that has opened the document by then shows it.
+    /// Gives up a try under way; one that has opened the document by then shows it.
     fn password_cancelled(&mut self) -> Reply {
         let stays = (self.worker.as_ref()).is_none_or(|w| w.stay(self.generation + 1));
         if !stays {

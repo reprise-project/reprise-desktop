@@ -42,7 +42,6 @@ impl From<zbus::Error> for Error {
     }
 }
 
-/// An accepted transfer, until obexd reports it complete or failed.
 #[derive(Clone, Debug)]
 struct Accepted {
     /// Where obexd writes it.
@@ -55,8 +54,7 @@ struct Accepted {
 #[derive(Default)]
 struct Shared {
     accepted: Mutex<HashMap<String, Accepted>>,
-    /// The transfer obexd waits on the user for; its `Cancel` names none. obexd asks about one
-    /// at a time, but may ask again before a cancelled offer's prompt has closed.
+    /// obexd's `Cancel` names no transfer, and it may ask again before a cancelled prompt closed.
     waiting: Mutex<Option<String>>,
     receiving: AtomicBool,
     /// A `RegisterAgent` is out; the obexd it starts is not a restarted one.
@@ -94,8 +92,7 @@ async fn check_caller(conn: &Connection, hdr: &Header<'_>) -> Result<(), Error> 
 }
 
 impl Agent {
-    /// The paired device at the far end of obexd's `session`, by its label, and obexd's root
-    /// folder; None when BlueZ doesn't list the device as paired.
+    /// The sender's label and obexd's root folder; None when BlueZ doesn't list it as paired.
     async fn paired_sender(
         &self,
         conn: &Connection,
@@ -126,7 +123,7 @@ impl Agent {
             .map(|d| (label(&d.alias, &d.address), PathBuf::from(root))))
     }
 
-    /// The user's answer to `offer`, false when the offer is dropped or [`ANSWER_WITHIN`] passes.
+    /// False when the offer is dropped or [`ANSWER_WITHIN`] passes.
     async fn ask(&self, mut offer: Offer) -> bool {
         let (done, wait) = async_channel::bounded(1);
         offer.done = Some(done);
@@ -223,15 +220,13 @@ impl Agent {
     }
 }
 
-/// The agent on the session bus, and whether obexd is there to call it.
 #[derive(Clone)]
 pub struct Obex {
     conn: Connection,
     shared: Arc<Shared>,
 }
 
-/// Serves the agent on the session bus, with BlueZ read off `bluez`, and posts whether obexd is
-/// installed. None without a session bus.
+/// Reads BlueZ off `bluez` and posts whether obexd is installed. None without a session bus.
 pub(super) async fn start(bluez: &Connection, poster: Poster) -> Option<Obex> {
     match zbus::connection::Builder::session().build().await {
         Ok(c) => serve(c, bluez.clone(), poster).await,
@@ -310,7 +305,6 @@ async fn sweep(conn: &Connection, root: &Path) {
 }
 
 impl Obex {
-    /// Registers the agent with obexd, starting it, or unregisters it.
     pub async fn receive(&self, on: bool) {
         self.shared.receiving.store(on, Ordering::Relaxed);
         if on {
@@ -356,8 +350,8 @@ impl Obex {
         self.shared.registering.store(false, Ordering::Relaxed);
     }
 
-    /// Follows the accepted transfers to their end, and a restarted obexd, which forgets them
-    /// and the agent. A transfer that never started is removed with no status of its own.
+    /// A restarted obexd forgets the transfers and the agent. A transfer that never started is
+    /// removed with no status of its own.
     async fn follow(&self, poster: Poster) {
         let status = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -446,9 +440,8 @@ impl Obex {
     }
 }
 
-/// Moves a complete transfer into Downloads and posts it, on a thread of its own: across file
-/// systems the move copies the whole file, and the agent keeps answering meanwhile. A failed
-/// transfer's partial file goes.
+/// On a thread of its own: across file systems the move into Downloads copies the whole file, and
+/// the agent keeps answering meanwhile.
 fn finish(a: Accepted, complete: bool, poster: &Poster) {
     if complete {
         let poster = poster.clone();
@@ -566,7 +559,6 @@ pub(super) mod tests {
         }
     }
 
-    /// The fake obexd's root folder for a transfer of `name`, one per test.
     fn root_for(name: &str) -> PathBuf {
         let home = crate::receive::downloads().unwrap();
         home.parent()
@@ -609,8 +601,7 @@ pub(super) mod tests {
         }
     }
 
-    /// BlueZ with one adapter, a paired device and an unpaired one, and an obexd whose one
-    /// transfer of `name` comes from `from`.
+    /// One paired and one unpaired device, and an obexd whose transfer of `name` comes from `from`.
     async fn fakes(
         address: &str,
         name: &str,
@@ -699,7 +690,6 @@ pub(super) mod tests {
         reprisebus::error::name(&r.unwrap_err()).as_deref() == Some("org.bluez.obex.Error.Rejected")
     }
 
-    /// Runs `body` against the fakes and an agent receiving files; the user answers `accept`.
     /// The bus comes back too: the agent still reads signals after `body` returns.
     fn with_agent<T>(
         name: &str,

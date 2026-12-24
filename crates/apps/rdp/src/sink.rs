@@ -325,7 +325,6 @@ fn left_behind(now: &Snapshot, recorded: &str) -> Option<String> {
     listed(now, recorded)
 }
 
-/// `name`, while a sink of that `node.name` is up.
 fn listed(now: &Snapshot, name: &str) -> Option<String> {
     (now.sinks.iter().any(|d| d.name == name)).then(|| name.to_string())
 }
@@ -476,7 +475,6 @@ fn recover_at(path: &Path, now: fn() -> Snapshot, put: fn(&[Write]) -> bool) -> 
     owed(&now, &record)
 }
 
-/// One PipeWire write.
 #[derive(Clone, Debug, PartialEq)]
 enum Write {
     /// Make the sink with this `node.name` the default.
@@ -636,7 +634,7 @@ fn start_mending(owed: Owed) {
     }
 }
 
-/// Stops the mending; what was still owed.
+/// Returns what was still owed.
 fn stop_mending() -> Owed {
     let mending = MENDING
         .lock()

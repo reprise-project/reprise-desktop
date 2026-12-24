@@ -12,7 +12,7 @@ use reprisekit::controls::multiedit::{self, FindOpts};
 use reprisekit::raster::Canvas;
 use reprisekit::textedit::{EditKey, keysym};
 
-/// `n` lines "line 000" to "line {n-1}", each ending in a break.
+/// "line 000" to "line {n-1}".
 fn numbered(n: usize) -> String {
     (0..n).map(|i| format!("line {i:03}\n")).collect()
 }
@@ -285,8 +285,6 @@ fn may_hold_never_misses_what_find_matches() {
     assert!(!may_hold("abc", "x", false));
 }
 
-// The window.
-
 fn key(sym: u32) -> Event {
     Event::Key(KeyInput {
         sym,
@@ -487,7 +485,6 @@ fn save_as_keeps_the_caret_when_the_copy_shows_after_the_wait() {
     assert_eq!(np.bar_text(), bar);
 }
 
-/// The look at whether the name is the file shown, and the copy's reopen, run on the walk.
 #[test]
 fn save_as_onto_the_file_shown_looks_at_it_on_the_walk() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -646,7 +643,6 @@ fn a_text_drag_is_refused_over_a_paged_file_and_a_file_drag_taken() {
     assert!(np.hover.is_some());
 }
 
-/// With the test fonts only.
 #[test]
 fn a_paged_file_sits_on_its_pixels_in_every_look() {
     use reprisekit::interface::Interface;

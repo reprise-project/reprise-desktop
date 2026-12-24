@@ -66,7 +66,6 @@ impl Picture {
     }
 }
 
-/// What a scaled copy is of: the open picture, its turn and its size on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderKey {
     pub generation: u64,
@@ -92,7 +91,6 @@ pub enum Job {
         was: Option<Stamp>,
     },
     List(PathBuf, crate::folder::Order),
-    /// List the pictures of the folder `inner_dir` of the archive `zip`.
     ListArchive {
         zip: PathBuf,
         inner_dir: PathBuf,
@@ -160,23 +158,19 @@ pub enum Msg {
     Due,
 }
 
-/// The message a picture that does not open shows instead.
 pub fn cannot_open() -> String {
     tr!("cannot-open")
 }
 
-/// The message a path with no file at it shows instead of a picture.
 pub fn not_found() -> String {
     tr!("not-found")
 }
 
-/// The message a picture past the viewer's [`Budget`] shows instead.
 pub fn too_large() -> String {
     tr!("too-large")
 }
 
-/// The message an error opening or reading a picture's file shows; the error itself goes to
-/// the log.
+/// The error itself goes to the log.
 fn read_error(path: &std::path::Path, e: std::io::Error) -> String {
     log::warn!("open {}: {e}", path.display());
     match e.kind() {
@@ -335,7 +329,6 @@ fn replaces(later: &Job, job: &Job) -> bool {
     )
 }
 
-/// Do `job` and say how it went.
 pub fn run(job: Job) -> Msg {
     match job {
         Job::Open { generation, path } => Msg::Opened {
@@ -441,7 +434,7 @@ impl Timer {
         Timer(tx)
     }
 
-    /// Post [`Msg::Due`] at `at`, replacing the deadline before; `None` clears it.
+    /// Replaces the deadline before; `None` clears it.
     pub fn set(&self, at: Option<Instant>) {
         let _ = self.0.send(at);
     }
@@ -541,8 +534,6 @@ mod tests {
         );
     }
 
-    /// A PAM one row past the thumbnail budget (25 megapixels of RGBA) opens in the viewer; a
-    /// header claiming 16 GiB of pixels says it is too large.
     #[test]
     fn a_picture_past_the_thumbnail_budget_opens_and_one_past_the_viewer_budget_is_too_large() {
         let (w, h) = (4096, (Budget::THUMBNAIL.pixels / 4 / 4096) as u32 + 1);

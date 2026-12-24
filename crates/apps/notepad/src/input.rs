@@ -84,8 +84,7 @@ impl Notepad {
         reply
     }
 
-    /// Alt released with nothing typed since it went down: activate the menu bar and underline the
-    /// access keys.
+    /// Alt released with nothing typed since it went down activates the menu bar.
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
         if keysym::is_shift(k.sym) {
             self.alt_arm.interrupt();
@@ -94,9 +93,8 @@ impl Notepad {
                 ..Reply::none()
             };
         }
-        // A release for a key whose press never arrived is a key the
-        // compositor grabbed (Alt+space opens its window menu): it took
-        // the keyboard, so the Alt that follows means nothing here.
+        // A release whose press never arrived is a key the compositor grabbed (Alt+space opens its
+        // window menu): the Alt that follows means nothing here.
         if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
             self.alt_arm.interrupt();
             return Reply::none();
@@ -116,8 +114,7 @@ impl Notepad {
     }
 
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
-        // A button takes the keyboard away from a half-finished Alt:
-        // its release must not activate the menu bar afterwards.
+        // A half-finished Alt must not activate the menu bar when it is released.
         if matches!(p, PointerInput::Press { .. }) {
             self.alt_arm.interrupt();
         }

@@ -10,7 +10,6 @@ fn task() -> NewTask {
     }
 }
 
-/// `dir` as the own folder, with no other folder searched.
 fn own(dir: &Path) -> Folders {
     Folders {
         own: dir.into(),
@@ -441,7 +440,6 @@ fn the_files_carry_the_marker_name_command_and_schedule() {
     assert_eq!(texts(&broken, None), Err(Problem::Control));
 }
 
-/// Every name in `dir`.
 fn names(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .unwrap()

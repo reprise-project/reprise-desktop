@@ -1,6 +1,5 @@
-//! New, Open, Save, Save As, Copy To, Paste From and Set as Desktop Background, the save prompt
-//! before a picture with changes is let go, and the Open and Save As dialogs as this host runs
-//! them.
+//! The File menu, Copy To and Paste From, the save prompt before a picture with changes is let go,
+//! and the Open and Save As dialogs as Paint runs them.
 
 use super::*;
 use crate::file::Said;
@@ -12,10 +11,10 @@ use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use std::path::Path;
 
-/// The type an unsaved picture is kept in for recovery: quick to write when Paint is ending.
+/// Quick to write when Paint is ending.
 pub(crate) const RECOVERY: Still = Still::Png(PngLevel::Fast);
 
-/// A JPEG XL encode on its worker, and where its bytes go once it ends.
+/// A JPEG XL encode on its worker.
 pub(crate) struct Encoding {
     job: Worker<Coded>,
     how: Still,
@@ -27,10 +26,8 @@ pub(crate) struct Encoding {
 /// What a worker encodes a picture with.
 pub(crate) type Encoder = fn(&Bitmap, &Still, Option<&[u8]>) -> Result<Coded, String>;
 
-/// Where an encoded picture goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Dest {
-    /// Its file, then [`After`].
     File(PathBuf, After),
     /// Copy To's file, written with this selection instead of the picture.
     Copy(PathBuf, Bitmap),
@@ -46,8 +43,8 @@ pub(crate) enum After {
     SaveAs,
 }
 
-/// How many times its size a picture must grow to cover the screen before Paint asks whether to
-/// center it as the background: from here its pixels show as blocks.
+/// How many times its size a picture must grow to cover the screen before Paint asks to center it:
+/// from here its pixels show as blocks.
 const ENLARGED: i32 = 2;
 
 fn default_dir() -> PathBuf {
@@ -71,14 +68,13 @@ impl Paint {
         self.paste_from = false;
     }
 
-    /// File > Open's dialog, in `dir`.
     pub(crate) fn open_dialog_in(&mut self, dir: &Path) {
         let fields = self.picture_fields(tr!("title-open"));
         self.open = Some(self.dialog_in(Some(dir), fields));
         self.paste_from = false;
     }
 
-    /// Edit > Paste From: Open's dialog, whose pick floats on the picture as a paste does.
+    /// The pick floats on the picture as a paste does.
     pub(crate) fn paste_from_dialog(&mut self) {
         let fields = self.picture_fields(tr!("title-paste-from"));
         self.open = Some(self.dialog_at(fields));
@@ -119,8 +115,7 @@ impl Paint {
         self.copy_to = None;
     }
 
-    /// Edit > Copy To: Save As for the selection as it is now; the picture keeps its name and
-    /// its changes.
+    /// Save As for the selection as it is now; the picture keeps its name and its changes.
     pub(crate) fn copy_to_dialog(&mut self) {
         let Some(pic) = self.doc.selected() else {
             return;
@@ -137,13 +132,12 @@ impl Paint {
         self.copy_to = Some(pic);
     }
 
-    /// `confirm` would ask to save: an edit made, one still open, or text in the Text tool's box.
+    /// Edits, an open step, or text in the Text tool's box.
     pub(crate) fn unsaved_now(&self) -> bool {
         self.doc.dirty || self.doc.in_step() || !self.text.is_empty()
     }
 
-    /// Why Paint holds off a log off: the picture has unsaved changes, told from another of its
-    /// name by its folder.
+    /// The folder tells the picture from another of its name.
     pub(crate) fn holds_log_off(&self) -> Option<String> {
         self.unsaved_now().then(|| {
             let folder = self.path.as_ref().and_then(|p| p.parent()?.file_name());
@@ -154,8 +148,8 @@ impl Paint {
         })
     }
 
-    /// Runs `then` once the changes are saved or let go; asks first when there are changes. Open
-    /// closes when it asks, since the prompt's Yes may open Save As.
+    /// Runs `then` once the changes are saved or let go. Open closes when it asks, since the
+    /// prompt's Yes may open Save As.
     pub(crate) fn confirm(&mut self, then: Then) -> Reply {
         self.discarding = None;
         self.commit_text();
@@ -168,8 +162,8 @@ impl Paint {
         let doc = (self.path.as_deref())
             .and_then(name)
             .unwrap_or_else(|| tr!("untitled"));
-        // For a copy out of a zip that Paint saves (a GIF, WebP or TIFF goes through Save As),
-        // the Yes also updates the zip, so the save asks nothing more.
+        // For a copy out of a zip that Paint saves, the Yes also updates the zip, so the save asks
+        // nothing more.
         let into_zip = self
             .zip_entry
             .as_ref()
@@ -288,8 +282,7 @@ impl Paint {
         }
     }
 
-    /// Save: to the picture's file, or through Save As for an untitled one or one whose type
-    /// Paint does not save.
+    /// Through Save As for an untitled picture or a type Paint does not save.
     pub(crate) fn save(&mut self) -> Reply {
         self.commit_text();
         self.doc.finish();
@@ -303,9 +296,8 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// Whether `path` takes no writes, in which case a box says so and its OK opens Save As,
-    /// with `then` waiting on that. A copy out of a zip asks to update the zip instead, or once
-    /// agreed to updates it.
+    /// Whether `path` takes no writes: a box says so and its OK opens Save As, with `then` waiting
+    /// on that. A copy out of a zip asks to update the zip instead, or once agreed to updates it.
     fn refuses(&mut self, path: &Path, then: Option<Then>) -> bool {
         if self.zip_entry.is_none() && !reprisefs::ops::is_read_only(path) {
             return false;
@@ -351,22 +343,19 @@ impl Paint {
         true
     }
 
-    /// The picture's file and its type, when it is one Paint saves; a GIF, WebP or TIFF it
-    /// opened goes through Save As.
+    /// None for a GIF, WebP or TIFF, which goes through Save As.
     fn writable(&self) -> Option<(PathBuf, Still)> {
         let path = self.path.clone()?;
         saveas::still_of(&path, self.quality).map(|how| (path, how))
     }
 
-    /// Notes a Yes to updating the zip the picture came out of, so its saves stop asking.
     fn agree_to_zip(&mut self) {
         if let Some(z) = &mut self.zip_entry {
             z.2 = true;
         }
     }
 
-    /// Encodes the picture for the zip it came out of, then [`Paint::update_zip`] writes it
-    /// there and `then` runs once it lands.
+    /// `then` runs once the zip's write lands.
     fn update_then(&mut self, then: Option<Then>) {
         let Some((_, how)) = self.writable() else {
             return;
@@ -375,9 +364,8 @@ impl Paint {
         self.encode_to(how, Dest::Zip(then));
     }
 
-    /// Starts the job writing `bytes` into the zip the picture came out of, and then over its
-    /// copy. Its windows take no input until it ends ([`Paint::zip_saved`]). A picture that did
-    /// not encode raises a box.
+    /// Writes `bytes` into the picture's zip, then over its copy. The windows take no input until
+    /// the job ends ([`Paint::zip_saved`]).
     fn update_zip(&mut self, bytes: Result<Vec<u8>, String>, then: Option<Then>) {
         let (Some((path, _)), Some((zip, inner, _))) = (self.writable(), self.zip_entry.clone())
         else {
@@ -420,8 +408,7 @@ impl Paint {
         }
     }
 
-    /// The save into a zip ended: once it landed the picture is saved and what waited on the save
-    /// runs; a failure raises its box, and it and a Cancel drop what waited.
+    /// A failure raises its box; it and a Cancel drop what waited on the save.
     pub(crate) fn zip_saved(&mut self, ended: repriseapp::jobbox::Ended) -> Reply {
         use repriseapp::jobbox::Ended;
         let then = self.zip_then.take();
@@ -442,8 +429,7 @@ impl Paint {
         }
     }
 
-    /// Writes the picture as shown to `path`, then `after` runs: a paste that landed under the
-    /// box that asked is laid down first.
+    /// A paste that landed under the box that asked is laid down first.
     fn write(&mut self, path: PathBuf, how: Still, after: After) -> Reply {
         self.doc.finish();
         if self.refused(&path) {
@@ -624,9 +610,8 @@ impl Paint {
         self.saved(then)
     }
 
-    /// The picture landed in its file or zip: `then` runs. When the encoder refused its color
-    /// profile, or its Exif could not be read, a box says so first, and Paint does not quit under
-    /// it.
+    /// Runs `then`. When the encoder refused the color profile, or the Exif could not be read, a
+    /// box says so first, and Paint does not quit under it.
     fn saved(&mut self, then: Option<Then>) -> Reply {
         let refused = std::mem::take(&mut self.profile_refused);
         let unread = std::mem::take(&mut self.exif_unread);
@@ -646,7 +631,7 @@ impl Paint {
         }
     }
 
-    /// Closes Save As once its file is written, keeping its JPEG quality for the next save.
+    /// Its JPEG quality is kept for the next save.
     fn close_saveas(&mut self) {
         if let Some(q) = self.saveas.as_ref().and_then(saveas::quality) {
             self.quality = q;
@@ -655,9 +640,9 @@ impl Paint {
         self.copy_to = None;
     }
 
-    /// The picture's file as the desktop background, saved first when it has changes or is of a
-    /// type the background cannot show; a copy out of a compressed folder is kept elsewhere first.
-    /// One the background's position would enlarge to [`ENLARGED`] times or more asks first.
+    /// The picture's file is saved first when it has changes or is of a type the background cannot
+    /// show; a copy out of a compressed folder is kept elsewhere first. One the background's
+    /// position would enlarge to [`ENLARGED`] times or more asks first.
     pub(crate) fn set_background(&mut self) -> Reply {
         self.commit_text();
         self.doc.finish();
@@ -698,8 +683,7 @@ impl Paint {
         self.background_on(&path, false)
     }
 
-    /// Writes `path` as the desktop background, `centered` at its own size or placed as the
-    /// background is.
+    /// `centered` at its own size, else placed as the background is.
     fn background_on(&mut self, path: &Path, centered: bool) -> Reply {
         use repriseconf::wallpaper::{Screens, center_background, set_background};
         let (config, gate) = (&self.config, Default::default());
@@ -714,8 +698,7 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// Leaves an unsaved picture in the recovery folder as a PNG, in place of the recovery file
-    /// it came from.
+    /// As a PNG, in place of the recovery file the picture came from.
     pub(crate) fn rescue(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
@@ -747,11 +730,9 @@ impl Paint {
         }
     }
 
-    /// Offers the recovery files left in the recovery folder that no other Paint holds, one
-    /// question at a time, each naming its picture and its place in the run, and claims them
-    /// while they are asked about. The folder is listed on [`Paint::home`] for
-    /// [`state::START_WAIT`]; past it, or while the custom colours' read holds the worker, its
-    /// files are offered at the next start.
+    /// One question at a time for each file no other Paint holds, claimed while it is asked about.
+    /// Past [`state::START_WAIT`], or while the custom colours' read holds the worker, they are
+    /// offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
@@ -780,9 +761,9 @@ impl Paint {
         }
     }
 
-    /// Yes opens the picture in `file` as an unsaved Untitled one, keeping its claim, and offers
-    /// no more files; No sends the file to the Recycle Bin, or says it stays when the bin refuses
-    /// it, and the next is offered. Closing the question keeps the files for the next start.
+    /// Yes opens the picture as an unsaved Untitled one and offers no more files; No sends the file
+    /// to the Recycle Bin and offers the next. Closing the question keeps the files for the next
+    /// start.
     pub(crate) fn recovered_answered(&mut self, file: PathBuf, answer: Option<usize>) -> Reply {
         match answer {
             Some(0) => {
@@ -817,7 +798,7 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// Shows `doc` as an unsaved Untitled picture whose recovery file is `file`.
+    /// As an unsaved Untitled picture.
     fn show_rescued(&mut self, doc: Doc, file: PathBuf) {
         self.doc = doc;
         self.doc.dirty = true;
@@ -829,7 +810,6 @@ impl Paint {
         self.vscroll.top = 0;
     }
 
-    /// The recovered picture was saved or let go: its recovery file goes.
     pub(crate) fn forget_rescued(&mut self) {
         if let Some(file) = self.rescued.take() {
             if let Err(e) = std::fs::remove_file(&file) {
@@ -888,9 +868,9 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// Shows the picture in `path`, letting go of the one shown and its recovery file when a No
-    /// stands; a failure keeps the No only while Open stays up for another pick. The recovery
-    /// file itself opens as the unsaved Untitled picture it holds, still backed by that file.
+    /// The picture shown and its recovery file go when a No stands; a failure keeps the No only
+    /// while Open stays up. The recovery file itself opens as the unsaved Untitled picture it
+    /// holds, still backed by that file.
     fn open_picked(&mut self, path: PathBuf) -> Reply {
         match file::open(&path) {
             Ok((doc, stamp)) => {
@@ -962,7 +942,7 @@ impl Paint {
         self.saveas_write(path, how)
     }
 
-    /// Writes Save As's pick: the picture, or for Copy To its selection.
+    /// The picture, or for Copy To its selection.
     fn saveas_write(&mut self, path: PathBuf, how: Still) -> Reply {
         let Some(pic) = self.copy_to.clone() else {
             return self.write(path, how, After::SaveAs);
@@ -974,15 +954,14 @@ impl Paint {
     }
 }
 
-/// Whether `a` and `b` name one file, through a link or not; false when either is missing.
+/// Through a link or not; false when either is missing.
 fn same_file(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
     id(a).is_some_and(|a| Some(a) == id(b))
 }
 
-/// How the recovery question names the picture kept in `file`: its name, and for an Untitled one
-/// when it was kept.
+/// Its name, and for an Untitled one when it was kept.
 fn recovered_name(file: &Path) -> String {
     let untitled = tr!("untitled");
     match reprisefs::recovery::stem(file) {

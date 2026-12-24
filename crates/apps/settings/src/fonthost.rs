@@ -1,5 +1,5 @@
-//! A font box's Browse...: the Font dialog on the installed families, family only. OK puts the
-//! pick first in the Family list, or sets the second dialog font.
+//! A font box's Browse...: OK puts the pick first in the Family list, or sets the second dialog
+//! font.
 
 use crate::SettingsApp;
 use crate::pages::{FONT_BROWSE, SHELL_DLG_BROWSE};
@@ -16,10 +16,9 @@ use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::text_px;
 
-/// The size the sample is drawn at, in points.
+/// In points.
 const SAMPLE_PT: u32 = 10;
 
-/// Which font setting a Browse... button picks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Family,
@@ -27,7 +26,6 @@ pub(crate) enum Target {
 }
 
 impl Target {
-    /// The setting the Browse... button `id` picks for.
     pub(crate) fn of_button(id: &str) -> Option<Target> {
         match id {
             FONT_BROWSE => Some(Target::Family),
@@ -36,7 +34,6 @@ impl Target {
         }
     }
 
-    /// The edit that holds the setting.
     fn edit(self) -> &'static str {
         match self {
             Target::Family => "font_family",
@@ -51,7 +48,7 @@ pub(crate) struct FontDialog {
     sample: Sample,
 }
 
-/// `listed` with `first` put first, whatever else names it (in any case) dropped.
+/// Drops what else names `first`, in any case.
 fn put_first(listed: &str, first: &str) -> String {
     let others = (listed.split(',').map(str::trim)).filter(|f| !f.is_empty());
     std::iter::once(first)
@@ -60,8 +57,7 @@ fn put_first(listed: &str, first: &str) -> String {
         .join(", ")
 }
 
-/// The family the dialog opens on: the first of the comma list that `families` has, else the
-/// first name written.
+/// The first of the comma list that `families` has, else the first name written.
 fn opening_family(listed: &str, families: &[String]) -> String {
     let names: Vec<&str> = listed.split(',').map(str::trim).collect();
     let has = |n: &str| families.iter().any(|f| f.eq_ignore_ascii_case(n));
@@ -142,7 +138,7 @@ impl SettingsApp {
         }
     }
 
-    /// Writes the pick into its edit and lets the page follow as a typed edit would.
+    /// The page follows as after a typed edit.
     fn font_picked(&mut self, target: Target, family: &str) {
         match target {
             Target::Family => self.want.font_family = put_first(&self.want.font_family, family),

@@ -1,5 +1,4 @@
-//! The Performance page's devices past the CPU and memory: disks, network adapters, GPUs and
-//! sensors. [`Sampler`] looks for them every [`RESCAN`] and reads them on every sample.
+//! The Performance page's devices past the CPU and memory.
 
 pub mod cpu;
 pub mod disk;
@@ -19,20 +18,18 @@ use std::time::{Duration, Instant};
 
 use reprisefs::netspeed::{self, Counters, Rate};
 
-/// How often the devices are looked for again: a disk or adapter that comes or goes shows by
-/// then.
+/// A disk or adapter that comes or goes shows by then.
 pub const RESCAN: Duration = Duration::from_secs(10);
 
-/// The longest wait before an automount whose usage could not be read is read again.
+/// For [`AutoUsage`]'s failed reads.
 const AUTO_RETRY_MAX: Duration = Duration::from_secs(600);
 
-/// An automount's usage, read once when it shows up mounted, since each read keeps it from
-/// idling out. A failed read is tried again at rescans twice as far apart each time, up to
-/// [`AUTO_RETRY_MAX`].
+/// Read once when the automount shows up mounted, since each read keeps it from idling out. A
+/// failed read is tried again at rescans twice as far apart each time, up to [`AUTO_RETRY_MAX`].
 #[derive(Clone, Copy, Debug)]
 struct AutoUsage {
     usage: Option<(u64, u64)>,
-    /// When a failed read is tried again, and the wait it came after.
+    /// When, and the wait it came after.
     retry: (Instant, Duration),
 }
 
@@ -45,7 +42,6 @@ impl AutoUsage {
     }
 }
 
-/// The sensor chips that measure the CPU package.
 const CPU_CHIPS: [&str; 4] = ["k10temp", "coretemp", "zenpower", "cpu_thermal"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -55,7 +51,7 @@ pub struct DiskRates {
     /// Bytes per second.
     pub read: u64,
     pub write: u64,
-    /// The mean time a request took, None without requests.
+    /// The mean time a request took.
     pub response_ms: Option<f64>,
 }
 
@@ -81,7 +77,6 @@ pub struct DiskReading {
 }
 
 impl DiskReading {
-    /// The bytes of its mounted file systems together.
     pub fn formatted(&self) -> Option<u64> {
         let sizes = self.parts.iter().filter_map(|p| p.usage.map(|(_, t)| t));
         sizes.reduce(|a, b| a + b)
@@ -102,12 +97,11 @@ pub struct NetReading {
     pub addresses: net::Addresses,
 }
 
-/// Where a GPU's usage comes from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The driver's own counter for the whole device (amdgpu, NVML).
+    /// The driver's own counter (amdgpu, NVML).
     Device,
-    /// The busy time of the DRM clients of the processes we can read.
+    /// The DRM clients of the processes we can read.
     OwnProcesses,
     #[default]
     None,
@@ -118,10 +112,10 @@ pub struct GpuReading {
     pub card: gpu::Card,
     pub busy: Option<f64>,
     pub source: Source,
-    /// Video memory in use and in all, in bytes.
+    /// In use and in all, in bytes.
     pub vram: Option<(u64, u64)>,
     pub temp: Option<f64>,
-    /// The fan as its chip gives it: "1,200 RPM", or NVML's "40%".
+    /// "1,200 RPM", or NVML's "40%".
     pub fan: Option<String>,
     /// Runtime suspended: nothing is read, so it stays asleep.
     pub asleep: bool,
@@ -140,13 +134,12 @@ pub struct Readings {
     pub nets: Vec<NetReading>,
     pub gpus: Vec<GpuReading>,
     pub sensors: Vec<hwmon::Chip>,
-    /// Each process's share of its busiest GPU engine, 0 to 1, when asked for.
+    /// Of its busiest GPU engine, 0 to 1, when asked for.
     pub proc_gpu: HashMap<i32, f64>,
-    /// Each process's GPU memory in bytes, read along with [`Self::proc_gpu`].
+    /// In bytes, read along with [`Self::proc_gpu`].
     pub proc_gpu_mem: HashMap<i32, u64>,
 }
 
-/// The CPU's name in `/proc/cpuinfo` text.
 pub fn cpu_name(s: &str) -> Option<String> {
     s.lines()
         .filter_map(|l| l.split_once(':'))
@@ -155,7 +148,7 @@ pub fn cpu_name(s: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// The sampler's device side, on the sampling thread.
+/// Lives on the sampling thread.
 pub struct Sampler {
     root: PathBuf,
     cpu_name: String,
@@ -163,15 +156,15 @@ pub struct Sampler {
     cpu_meter: cpu::Meter,
     modules: mem::Modules,
     parts: HashMap<String, Vec<(parts::Partition, Vec<parts::Mount>)>>,
-    /// Each automount's usage by mount point.
+    /// By mount point.
     auto_usage: HashMap<String, AutoUsage>,
     scanned: Option<Instant>,
     cpus: Vec<PathBuf>,
-    /// Each disk with its device, resolved, to find its sensor chip.
+    /// With its device, resolved, to find its sensor chip.
     disks: Vec<(disk::Disk, Option<PathBuf>)>,
-    /// Each adapter with its hardware address.
+    /// With its hardware address.
     nets: Vec<(net::Adapter, Option<String>)>,
-    /// Each card with its PCIe link, unread while the card slept.
+    /// With its PCIe link, unread while the card slept.
     cards: Vec<(gpu::Card, Option<pcie::Link>)>,
     chips: Vec<hwmon::ChipLayout>,
     names: gpu::Names,
@@ -182,16 +175,16 @@ pub struct Sampler {
     /// Wi-Fi link speeds; None off the live system, whose NetworkManager knows other adapters.
     wifi: Option<wifi::Bitrates>,
     gpu_meter: fdinfo::Meter,
-    /// Each process's DRM fds, by pid and start time.
+    /// By pid and start time.
     drm_fds: HashMap<(i32, u64), Vec<u32>>,
-    /// Whether every process's GPU share is wanted (the Processes page's GPU column).
+    /// Wanted by the Processes page's GPU column.
     pub proc_gpu: bool,
     /// Running in a nested pid namespace, where NVML's pids would name other processes.
     nested_pids: bool,
 }
 
 impl Sampler {
-    /// Reads devices under `root`: `/` on a live system.
+    /// `root` is `/` on a live system.
     pub fn new(root: &Path) -> Sampler {
         let cpu_name = std::fs::read_to_string(root.join("proc/cpuinfo"))
             .ok()
@@ -276,8 +269,8 @@ impl Sampler {
         true
     }
 
-    /// Reads every device at `now`; `procs` are the processes running (pid, start time), whose
-    /// DRM clients give the GPUs without a counter of their own.
+    /// `procs` (pid, start time) are the processes whose DRM clients give the GPUs without a
+    /// counter of their own.
     pub fn sample(&mut self, now: Instant, procs: &[(i32, u64)]) -> Readings {
         let rescanned = self.rescan(now);
         let sensors = hwmon::read(&self.chips);
@@ -449,9 +442,8 @@ impl Sampler {
         g
     }
 
-    /// Every visible DRM client's usage since the last call, with NVML's process memory on the
-    /// cards at `nvml_cards`. A process's DRM fds are looked for when it is first seen and again
-    /// at each rescan.
+    /// A process's DRM fds are looked for when it is first seen and again at each rescan. NVML
+    /// gives the process memory on the cards at `nvml_cards`.
     fn clients(
         &mut self,
         now: Instant,
@@ -489,8 +481,8 @@ impl Sampler {
     }
 }
 
-/// The PCI addresses of the NVIDIA cards whose process lists NVML is asked for: none unless
-/// per-process figures are `wanted`, and never a sleeping card, which the query would wake.
+/// None unless per-process figures are `wanted`, and never a sleeping card, which the query would
+/// wake.
 fn nvml_cards(gpus: &[GpuReading], wanted: bool) -> Vec<String> {
     if !wanted {
         return Vec::new();
@@ -501,15 +493,14 @@ fn nvml_cards(gpus: &[GpuReading], wanted: bool) -> Vec<String> {
         .collect()
 }
 
-/// Whether a `/proc/<pid>/status` puts its process in a nested pid namespace: `NSpid` lists a
-/// pid per namespace level.
+/// `NSpid` lists a pid per namespace level.
 fn nested_pids(status: &str) -> bool {
     (status.lines())
         .find_map(|l| l.strip_prefix("NSpid:"))
         .is_some_and(|v| v.split_whitespace().count() > 1)
 }
 
-/// A disk's rates between two readings `secs` apart.
+/// `prev` and `now` are `secs` apart.
 pub fn disk_rates(prev: disk::Stat, now: disk::Stat, secs: f64) -> DiskRates {
     let per =
         |a: u64, b: u64| (b.saturating_sub(a) as f64 * disk::SECTOR as f64 / secs).round() as u64;
@@ -522,7 +513,6 @@ pub fn disk_rates(prev: disk::Stat, now: disk::Stat, secs: f64) -> DiskRates {
     }
 }
 
-/// The text of sysfs or procfs file `p`, trimmed.
 pub(crate) fn read_trim(p: &Path) -> Option<String> {
     Some(std::fs::read_to_string(p).ok()?.trim().to_string())
 }

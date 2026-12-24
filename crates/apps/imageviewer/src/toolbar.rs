@@ -1,7 +1,6 @@
-//! The toolbar under the menu bar: each button runs a menu row, greys with it and names it in
-//! its tip and to a screen reader. A look with a picture strip shows the buttons there instead
-//! (`strip`), through the same press, release and tip code. Buttons a narrow window has no room
-//! for fold into a » menu of their rows at the strip's right end.
+//! The toolbar under the menu bar: each button runs a menu row, greys with it and names it in its
+//! tip and to a screen reader. A look with a picture strip shows the buttons there instead
+//! (`strip`).
 
 use super::*;
 use menu::{row, title};
@@ -50,10 +49,8 @@ const BUTTONS: [Option<Button>; 14] = [
 ];
 
 pub(crate) struct Chrome {
-    /// The rebar behind the toolbar, under the menu bar, and its band.
     pub(crate) rebar: Rect,
     pub(crate) band: Rect,
-    /// The buttons shown, left to right, and the » the rest fold into.
     pub(crate) fit: toolbar::Fit,
     /// Where the line closing the rebar off runs.
     pub(crate) etch_y: i32,
@@ -62,7 +59,6 @@ pub(crate) struct Chrome {
 }
 
 impl Viewer {
-    /// The buttons with their icons from `ctx.icons`, greyed as their rows are.
     pub(crate) fn build_toolbar(&mut self, ctx: &mut Ctx) {
         let px = toolbar::big_icon(ctx.theme.text);
         self.tools.bar.items = BUTTONS
@@ -83,7 +79,6 @@ impl Viewer {
         matches!(self.bar.menus[t][r], MenuItem::Entry { enabled: true, .. })
     }
 
-    /// Grey the buttons whose rows are greyed.
     pub(crate) fn sync_toolbar(&mut self) {
         let live: Vec<bool> = BUTTONS
             .iter()
@@ -96,8 +91,7 @@ impl Viewer {
         }
     }
 
-    /// The toolbar's place under the menu bar; none full screen or where the command bar and the
-    /// strip stand in for it.
+    /// None in full screen, or where the command bar and the strip stand in for the toolbar.
     pub(crate) fn chrome(&self, ctx: &Ctx) -> Option<Chrome> {
         if self.full || self.glass(ctx) {
             return None;
@@ -146,20 +140,17 @@ impl Viewer {
         }
     }
 
-    /// The tip of button `i`: its row's name and key.
     pub(crate) fn tip_text(&self, i: usize) -> Option<String> {
         let (name, key) = self.row_of(i)?;
         Some(menutools::tip_text(name, key))
     }
 
-    /// The button whose id is `id`.
     pub(crate) fn button_index(id: &str) -> Option<usize> {
         BUTTONS
             .iter()
             .position(|b| b.is_some_and(|(b, ..)| b == id))
     }
 
-    /// The menu row button `i` runs.
     pub(crate) fn button_row(i: usize) -> Option<(usize, usize)> {
         BUTTONS.get(i).copied().flatten().map(|(_, row, _)| row)
     }
@@ -190,8 +181,7 @@ impl Viewer {
         );
     }
 
-    /// The pointer moved to `(x, y)`: the hot button and the tip's rest follow it. Whether the
-    /// toolbar changed and whether a tip waits on ticks.
+    /// Whether the toolbar changed, and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
         if let Some(l) = self.strip_layout(ctx) {
             let on = self.strip_at(&l, x, y);
@@ -201,8 +191,7 @@ impl Viewer {
         self.tools.motion_folded(on, (x, y))
     }
 
-    /// A left press on the toolbar: a button held until its release. `None` when the press is not
-    /// on the chrome.
+    /// `None` when the press is not on the chrome.
     pub(crate) fn toolbar_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         if !self.tools_area(ctx)?.contains(x, y) {
             return None;
@@ -221,7 +210,6 @@ impl Viewer {
         Some(self.tools.press(hit, up))
     }
 
-    /// The » menu's rows: those of the buttons `fit` folded, greyed as the menu bar's.
     pub(crate) fn more_rows(&self, fit: &toolbar::Fit) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         (fit.folded(&self.tools.bar))
             .filter_map(Viewer::button_row)
@@ -229,7 +217,6 @@ impl Viewer {
             .collect()
     }
 
-    /// Where the buttons lie: the rebar under the menu bar, or the strip.
     fn tools_area(&self, ctx: &Ctx) -> Option<Rect> {
         if let Some(l) = self.strip_layout(ctx) {
             return Some(l.strip);
@@ -243,7 +230,6 @@ impl Viewer {
         ))
     }
 
-    /// The button under (`x`, `y`), on the toolbar or the strip.
     fn tool_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
         if let Some(l) = self.strip_layout(ctx) {
             return self.strip_at(&l, x, y);
@@ -251,7 +237,6 @@ impl Viewer {
         (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.fit.rects, x, y))
     }
 
-    /// The left button let go: a held button runs its row when the pointer is still on it.
     pub(crate) fn toolbar_release(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let held = self.tools.release()?;
         let on = self.tool_at(x, y, ctx);
@@ -264,18 +249,16 @@ impl Viewer {
         }
     }
 
-    /// The pointer left the window or the window lost focus: no hot button and no tip. Whether the
-    /// toolbar changed.
+    /// The pointer left the window, or the window lost focus. Whether the toolbar changed.
     pub(crate) fn toolbar_leave(&mut self) -> bool {
         self.tools.leave()
     }
 
-    /// Drops the tip and its rest; `true` when it was up.
+    /// `true` when it was up.
     pub(crate) fn hide_tip(&mut self) -> bool {
         self.tools.hide_tip()
     }
 
-    /// A tick while the pointer rests on a button: the tip comes up once the rest is long enough.
     pub(crate) fn toolbar_tick(&mut self) -> Reply {
         self.tools.tick()
     }

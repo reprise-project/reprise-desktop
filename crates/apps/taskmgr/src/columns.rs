@@ -1,6 +1,4 @@
-//! The Processes page's columns. [`SPECS`] is the table View > Select Columns... picks from: a
-//! column is one row there, an arm in [`text`] and one in [`sort`]. The shown ones keep the order
-//! the dialog or a dragged title gave them.
+//! The Processes page's columns: one is a row in [`SPECS`], an arm in [`text`] and one in [`sort`].
 
 use std::cmp::Ordering;
 
@@ -31,12 +29,10 @@ pub enum Column {
 }
 
 impl Column {
-    /// Its value needs the per-process GPU reading.
     pub fn reads_drm(self) -> bool {
         matches!(self, Column::Gpu | Column::GpuMemory)
     }
 
-    /// Its value needs the socket reading.
     pub fn reads_net(self) -> bool {
         matches!(self, Column::Connections | Column::TcpIn | Column::TcpOut)
     }
@@ -56,7 +52,7 @@ impl Column {
 
 pub struct Spec {
     pub col: Column,
-    /// Its name in the state file.
+    /// In the state file.
     pub key: &'static str,
     pub title: fn() -> String,
     /// Its check box in Select Columns.
@@ -69,8 +65,7 @@ pub struct Spec {
     pub ascending: bool,
 }
 
-/// Every column in the order they show by default and Select Columns lists the hidden ones in.
-/// Image Name always shows, first.
+/// In the order they show by default. Image Name always shows, first.
 pub const SPECS: [Spec; 17] = [
     Spec {
         col: Column::Name,
@@ -259,13 +254,12 @@ pub fn defaults() -> Vec<Column> {
     SPECS.iter().filter(|s| s.shown).map(|s| s.col).collect()
 }
 
-/// `picked` in its order, each column once, Image Name first whether picked or not.
+/// In `picked`'s order, each once, Image Name first whether picked or not.
 pub fn shown(picked: impl IntoIterator<Item = Column>) -> Vec<Column> {
     crate::selectcols::first_then(Column::Name, picked)
 }
 
-/// What a process with no arguments (a kernel thread, a zombie) shows for its command line: its
-/// name in brackets.
+/// The name in brackets for a process with no arguments (a kernel thread, a zombie).
 pub fn command_line(p: &ProcRow) -> String {
     if p.cmdline.is_empty() {
         format!("[{}]", p.name)
@@ -274,12 +268,11 @@ pub fn command_line(p: &ProcRow) -> String {
     }
 }
 
-/// A rate in bytes per second as the Disk column writes it.
 pub fn rate_text(bytes: u64) -> String {
     tr!("rate-kbs", kb = bytes / 1024)
 }
 
-/// `col`'s figure out of a process's reads and writes, for the four split disk columns.
+/// For the four split disk columns.
 fn io_figure(col: Column, io: Io) -> u64 {
     match col {
         Column::DiskRead => io.read_rate,
@@ -358,7 +351,7 @@ fn order(col: Column, a: &ProcRow, b: &ProcRow) -> Ordering {
     }
 }
 
-/// `rows` by `col`, ascending or not; equal rows by pid.
+/// Equal rows sort by pid.
 pub fn sort(rows: &mut [ProcRow], col: Column, ascending: bool) {
     rows.sort_by(|a, b| {
         let o = order(col, a, b);

@@ -69,7 +69,6 @@ fn a_greeter_worker_runs_only_for_the_greeter_account() {
     }
 }
 
-/// The index of the first `auth` line of `stack` running `module`.
 fn auth_line(stack: &str, module: &str) -> Option<usize> {
     (stack.lines()).position(|l| l.starts_with("auth") && l.contains(module))
 }
@@ -486,7 +485,6 @@ fn sigterm_ends_a_blocked_socket_read() {
     drop(daemon);
 }
 
-/// The worker's groups as `setgroups` leaves them; `pam_setcred` adds `added`.
 #[derive(Default)]
 struct FakeCreds {
     groups: Vec<libc::gid_t>,
@@ -543,7 +541,6 @@ fn a_getgroups_failure_after_setcred_deletes_the_credentials() {
     assert!(creds.deleted, "pam_setcred's credentials are deleted again");
 }
 
-/// The handler `sig` has in this process.
 fn disposition(sig: c_int) -> libc::sighandler_t {
     // SAFETY: a query of the disposition into a zeroed local.
     unsafe {
@@ -612,8 +609,6 @@ fn the_check_stack_refuses_root_before_its_password() {
 
 type Calls = Rc<std::cell::RefCell<Vec<String>>>;
 
-/// A PAM transaction that records its calls; `authenticate` asks `prompt` first if set, and the
-/// account step finds the password `expired` if set.
 struct FakePam {
     calls: Calls,
     conv: Box<dyn Converse>,
@@ -735,7 +730,6 @@ impl Vts for FakeVts {
     }
 }
 
-/// What a `login` against the fakes did.
 struct Ran {
     /// The exit status, or `None` when a session was opened.
     status: Option<i32>,
@@ -745,13 +739,11 @@ struct Ran {
     sent: Vec<FromWorker>,
 }
 
-/// Runs `login` in `mode` against the fakes, with `queued` waiting for the worker and the
-/// daemon's side closed after them.
+/// The daemon's side closes after the `queued` messages.
 fn run_login(mode: Mode, queued: Vec<ToWorker>, prompt: Option<(AuthKind, &'static str)>) -> Ran {
     run_login_with(mode, queued, prompt, false)
 }
 
-/// `run_login` with `vt::own` failing when `own_fails`.
 fn run_login_with(
     mode: Mode,
     queued: Vec<ToWorker>,
@@ -761,7 +753,6 @@ fn run_login_with(
     run_login_as(mode, queued, prompt, own_fails, false)
 }
 
-/// `run_login_with`, the account step finding the password expired when `expired`.
 fn run_login_as(
     mode: Mode,
     queued: Vec<ToWorker>,
@@ -1006,7 +997,6 @@ fn a_check_worker_ends_after_authenticated_and_opens_nothing() {
     );
 }
 
-/// A new pty: its master, held for the test, and its slave's path.
 fn pty_slave() -> (std::os::fd::OwnedFd, CString) {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     // SAFETY: posix_openpt returns a new fd or -1, which the check below catches.
@@ -1064,7 +1054,6 @@ fn a_session_gets_no_controlling_terminal() {
     );
 }
 
-/// Runs `body` in a forked child and returns its exit code.
 fn in_child(body: impl FnOnce() -> c_int) -> c_int {
     // SAFETY: the child makes only async-signal-safe calls before `_exit`.
     let child = unsafe { libc::fork() };

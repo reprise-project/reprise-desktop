@@ -11,7 +11,6 @@ use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
-/// What an [`Intake`] yields.
 pub enum Arrival {
     /// A new connection and its peer, with an IPv4-mapped address given as IPv4.
     Connection {
@@ -37,7 +36,6 @@ pub enum Admission {
     HandedOver { user: String },
 }
 
-/// A source of connections.
 pub trait Intake {
     fn next(&mut self) -> impl Future<Output = Arrival>;
 }
@@ -122,7 +120,6 @@ fn report(listener: &TcpListener, status: &watch::Sender<Status>) {
     });
 }
 
-/// Bind `ip`:`port` and report it, or the error, as `listening`.
 fn listen_on(ip: IpAddr, port: u16, status: &watch::Sender<Status>) -> Option<TcpListener> {
     let bound = tcp::bind(SocketAddr::new(ip, port));
     let (listener, listening) = match bound.and_then(|l| Ok((l.local_addr()?, l))) {

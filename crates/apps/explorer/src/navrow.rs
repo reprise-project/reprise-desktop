@@ -1,8 +1,5 @@
-//! The shell layout's nav row and command bar under the pointer: Back, Forward and the recent
-//! places, the breadcrumb address (the Address field's edit while it holds the keyboard), the
-//! splitter that sizes the search field, the search field with its clear button, and the
-//! command bar's commands. Every branch ends in a [`Command`] and [`Explorer::run`], or in
-//! the Address field's own events.
+//! The shell layout's nav row and command bar under the pointer. Every branch ends in a [`Command`]
+//! and [`Explorer::run`], or in the Address field's own events.
 
 use crate::commands::{Command, Menu};
 use crate::window::{self, Popup};
@@ -15,8 +12,6 @@ use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::{navbuttons, navrow, searchfield, toolbar};
 use reprisekit::pointer::Shape;
 
-/// A chrome button whose tip names it: on the Standard Buttons toolbar, the nav row or the
-/// command bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChromeTip {
     Tool(usize),
@@ -26,7 +21,6 @@ pub enum ChromeTip {
 }
 
 impl Explorer {
-    /// The nav row's state for a new place: Back and Forward, the crumbs and the search cue.
     pub(crate) fn sync_nav_place(&mut self, text: &str, icon: Option<reprisekit::raster::Canvas>) {
         let (crumbs, places) =
             crate::chrome::crumbs_for(&self.place, &self.drives, &self.shares.shares);
@@ -39,8 +33,7 @@ impl Explorer {
     }
 
     /// While a search runs or shows results the crumbs are one segment naming it
-    /// ([`crate::chrome::search_crumb`]) behind the magnifier, and the folder's crumbs come back
-    /// after it; true when they changed.
+    /// ([`crate::chrome::search_crumb`]). True when they changed.
     pub(crate) fn sync_search_crumb(&mut self) -> bool {
         let want = self.search.asked().map(|a| &a.place);
         if want == self.search_crumb.as_ref() {
@@ -65,7 +58,6 @@ impl Explorer {
         true
     }
 
-    /// The chrome button at `(x, y)` that has a tip.
     pub(crate) fn chrome_tip_at(
         &self,
         x: i32,
@@ -94,7 +86,6 @@ impl Explorer {
         }
     }
 
-    /// The tip of the chrome button `on`; Back and Forward name the place they go to.
     pub(crate) fn chrome_tip(&self, on: ChromeTip) -> Option<String> {
         match on {
             ChromeTip::Tool(i) => toolbar::name(&self.toolbar, i, &[]),
@@ -170,8 +161,7 @@ impl Explorer {
         })
     }
 
-    /// The button came up: Back or Forward fire over the one they went down on, a crumb over
-    /// its own segment, the clear button over itself. `None` when the nav row held nothing.
+    /// `None` when the nav row held nothing.
     pub(crate) fn nav_row_release(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Option<Reply> {
         let sl = self.shell_layout(ctx)?;
         let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.navrow());
@@ -191,8 +181,7 @@ impl Explorer {
         })
     }
 
-    /// The pointer moved over the window: the nav row's parts light under it. True when one
-    /// changed.
+    /// True when a part's light changed.
     pub(crate) fn nav_row_hover(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         let Some(sl) = self.shell_layout(ctx) else {
             return false;
@@ -206,8 +195,8 @@ impl Explorer {
         lit
     }
 
-    /// The held splitter follows the pointer to `x`, the search field taking the width it
-    /// leaves, at most what the state file keeps; `None` while it is not held.
+    /// The search field is at most as wide as the state file keeps; `None` while the splitter is
+    /// not held.
     pub(crate) fn nav_splitter_drag(&mut self, x: i32, ctx: &Ctx) -> Option<Reply> {
         let row = self.shell_layout(ctx)?.navrow();
         let width = self.navrow.splitter_drag(&row, x, &ctx.theme.controls())?;
@@ -230,13 +219,12 @@ impl Explorer {
         }
     }
 
-    /// The pointer left the window.
     pub(crate) fn nav_row_leave(&mut self) {
         self.navrow.leave();
         self.cmdbar.hot = None;
     }
 
-    /// The pointer's shape over the nav row; `None` off it.
+    /// `None` off the nav row.
     pub(crate) fn nav_row_shape(&self, x: i32, y: i32, ctx: &Ctx) -> Option<Shape> {
         let sl = self.shell_layout(ctx)?;
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());

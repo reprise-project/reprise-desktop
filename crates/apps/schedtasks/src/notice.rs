@@ -1,15 +1,11 @@
-//! The end of a run and the notice of a failed one. A task New Task writes runs
-//! `reprise-schedtasks --failed NAME` after each run (its `ExecStopPost=`), and systemd hands it how
-//! the run ended in `$SERVICE_RESULT`, `$EXIT_CODE` and `$EXIT_STATUS`. That stays in a file for the
-//! window ([`runs::keep`]); a run that did not succeed raises a notification, unless someone
-//! stopped it ([`ended`]).
+//! The end of a run and the notice of a failed one. A task New Task writes runs `reprise-schedtasks
+//! --failed NAME` after each run (its `ExecStopPost=`), with how it ended in `$SERVICE_RESULT`,
+//! `$EXIT_CODE` and `$EXIT_STATUS`.
 //!
-//! The manager waits for that process and kills what it leaves in the unit, so the balloon
-//! belongs to the follower: one process for every failure, in an app scope of its own, which
-//! owns [`NAME`], opens a run's output on a click and ends once its last balloon's row in the
-//! notification history is gone ([`follow`]). It answers `Show` once the server has the balloon.
-//! With no such answer the first process shows the notice itself, with nothing to open
-//! ([`hand`], [`tell`]).
+//! The manager kills what that process leaves in the unit, so the balloon belongs to the follower:
+//! one process in an app scope of its own, which owns [`NAME`], opens a run's output on a click and
+//! ends once its last balloon's row in the notification history is gone. When it does not answer,
+//! the first process shows the notice itself, with nothing to open.
 
 use crate::model::Run;
 use crate::output::Source;
@@ -33,28 +29,22 @@ use zbus::message::Header;
 use zbus::names::BusName;
 use zbus::{Connection, OwnedObjectPath};
 
-/// The argument that has `reprise-schedtasks` show the balloons of failed runs ([`follow`]).
 pub const FOLLOW: &str = "--follow-failures";
-/// The argument that opens the window on a run's output, before its service and invocation ID.
+/// Opens the window on a run's output; its service and invocation ID follow.
 pub const OUTPUT: &str = "--output";
 
 const PROGRAM: &str = "reprise-schedtasks";
 const VIEW: &str = "output";
 
-/// The follower's bus name, and its interface.
 const NAME: &str = "org.reprise.FailedTasks";
 const PATH: &str = "/org/reprise/FailedTasks";
 /// How long the follower stays with no balloon up.
 const LINGER: Duration = Duration::from_secs(5);
-/// How long after a call for a balloon the follower may still show it: short of
-/// [`reprisebus::METHOD_TIMEOUT`], when the caller gives up and shows the notice itself.
+/// Short of [`reprisebus::METHOD_TIMEOUT`], when the caller gives up and shows the notice itself.
 const FRESH: Duration = Duration::from_secs(4);
-/// How long a follower just started has to answer.
 const STARTING: Duration = Duration::from_secs(5);
 
-/// The notification's body for task `name`'s run that ended as `result` (`$SERVICE_RESULT`),
-/// `code` and `status`; None for a run that succeeded. A run its conditions skip never starts,
-/// so it is never told.
+/// None for a run that succeeded. A run its conditions skip never starts, so it is never told.
 pub fn text(name: &str, result: &str, code: &str, status: &str) -> Option<String> {
     Some(match (result, code) {
         ("success" | "", _) => return None,
@@ -66,20 +56,18 @@ pub fn text(name: &str, result: &str, code: &str, status: &str) -> Option<String
     })
 }
 
-/// The run this process follows, as the manager has it.
 #[derive(Debug, PartialEq, Eq)]
 struct Ended {
     service: String,
     /// The service's file: gone, and the path with it as a rule, once the task was deleted.
     file: PathBuf,
-    /// When it started, in wall-clock µs.
+    /// In wall-clock µs.
     at: u64,
     /// A stop or restart of the unit was asked for and is still under way: the Stop button,
     /// `systemctl`, or the session's end. A signal from anywhere else leaves no such job.
     asked: bool,
 }
 
-/// The manager's word on the unit whose process asks.
 async fn ended(conn: &Connection) -> zbus::Result<Ended> {
     // PID 0 is the caller's own.
     let path: OwnedObjectPath = systemd::call(conn, "GetUnitByPID", &(0u32,))
@@ -105,7 +93,6 @@ async fn ended(conn: &Connection) -> zbus::Result<Ended> {
     })
 }
 
-/// A failed run and the notice of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Failure {
     run: Source,
@@ -113,7 +100,7 @@ struct Failure {
 }
 
 impl Failure {
-    /// Shows its balloon on `conn`; the server's id for it.
+    /// The server's id for the balloon.
     async fn send(&self, conn: &Connection, opens: bool) -> zbus::Result<u32> {
         let (app, summary, view) = (tr!("name"), tr!("failed-title"), tr!("failed-view"));
         // The default action's label stays empty, so a list of the actions shows it once.
@@ -129,8 +116,6 @@ impl Failure {
     }
 }
 
-/// Keeps the run of task `name` that the environment says has ended, and raises the notice of it
-/// when it failed and nobody stopped it.
 pub fn tell(name: &str) {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let (result, code, status) = (var("SERVICE_RESULT"), var("EXIT_CODE"), var("EXIT_STATUS"));
@@ -154,9 +139,8 @@ pub fn tell(name: &str) {
     }
 }
 
-/// [`runs::keep`]s `run`, but not for a task deleted while it ran. Delete drops the task's files
-/// first and its last run after, so looking for the file once the run is written leaves neither
-/// order a last run without a task.
+/// Delete drops the task's files first and its last run after, so looking for the file once the run
+/// is written never leaves a last run without a task.
 fn keep(dir: &Path, ended: &Ended, run: &Run) -> io::Result<()> {
     runs::keep(dir, &ended.service, run)?;
     if !ended.file.exists() {
@@ -165,8 +149,7 @@ fn keep(dir: &Path, ended: &Ended, run: &Run) -> io::Result<()> {
     Ok(())
 }
 
-/// Raises the notice `body` of run `id`, the one `ended`, through the follower (`start` starts one)
-/// or, whatever goes wrong there, from this process.
+/// Raises the notice through the follower or, if anything goes wrong there, from this process.
 fn tell_on(
     conn: &Connection,
     ended: zbus::Result<Ended>,
@@ -193,8 +176,7 @@ fn tell_on(
     reprisebus::wait(failure.send(conn, false)).map(drop)
 }
 
-/// Has the follower show `failure`, starting one with `start` when none takes it. One that ends
-/// as it is asked leaves the call unanswered, so that starts another too.
+/// A follower that ends as it is asked leaves the call unanswered, so that starts another too.
 fn hand(
     conn: &Connection,
     failure: &Failure,
@@ -214,8 +196,8 @@ fn hand(
     Ok(())
 }
 
-/// Asks the follower to show `failure`: whether it did, false when there is none or it left the
-/// bus without an answer. A sandboxed program holding its name gets nothing.
+/// False when there is no follower or it left the bus without an answer. A sandboxed program
+/// holding its name gets nothing.
 async fn ask(conn: &Connection, failure: &Failure) -> zbus::Result<bool> {
     let name = BusName::try_from(NAME)?;
     let owner = match fdo::DBusProxy::new(conn).await?.get_name_owner(name).await {
@@ -239,7 +221,6 @@ async fn ask(conn: &Connection, failure: &Failure) -> zbus::Result<bool> {
     }
 }
 
-/// Whether `e` is the bus saying the peer called is gone.
 fn left(e: &zbus::Error) -> bool {
     reprisebus::error::name(e).is_some_and(|n| {
         [
@@ -256,17 +237,14 @@ fn monotonic() -> u64 {
     systemd::clock(libc::CLOCK_MONOTONIC)
 }
 
-/// A call for a balloon.
 struct Asked {
     failure: Failure,
     /// When the caller made it ([`monotonic`]): a follower that hung reads it late.
     at: u64,
-    /// Told whether the server took the balloon.
     shown: async_channel::Sender<zbus::Result<()>>,
 }
 
 impl Asked {
-    /// The caller still waits for the answer.
     fn fresh(&self) -> bool {
         monotonic().saturating_sub(self.at) < FRESH.as_micros() as u64
     }
@@ -279,8 +257,7 @@ struct Follower {
 
 #[zbus::interface(name = "org.reprise.FailedTasks")]
 impl Follower {
-    /// Shows the balloon `body` of `service`'s failed run `run`, asked for at `at`
-    /// ([`monotonic`]); answers once the server has it.
+    /// Answers once the server has the balloon, asked for at `at` ([`monotonic`]).
     async fn show(
         &self,
         service: String,
@@ -308,7 +285,7 @@ impl Follower {
     }
 }
 
-/// Runs the follower until its last balloon is gone; returns at once beside another.
+/// Returns once its last balloon is gone, or at once beside another follower.
 pub fn follow() {
     let done = reprisebus::session().and_then(|c| reprisebus::wait(following(&c, LINGER, open)));
     if let Err(e) = done {
@@ -316,8 +293,8 @@ pub fn follow() {
     }
 }
 
-/// [`follow`] on `conn`: `open` gets each run whose balloon or history row is clicked, and it
-/// returns once `linger` passes with no balloon up.
+/// `open` gets each run whose balloon or history row is clicked; returns once `linger` passes with
+/// no balloon up.
 async fn following(
     conn: &Connection,
     linger: Duration,
@@ -382,20 +359,18 @@ async fn following(
     }
 }
 
-/// Opens the window on `run`'s output, raised with `handoff`.
 fn open(run: &Source, handoff: &Handoff) {
     if let Err(e) = start_handed(&output_args(run), handoff) {
         log::warn!("{}: its output did not open: {e}", run.service);
     }
 }
 
-/// The arguments that open the window on `run`'s output, as [`wanted`] reads them.
 fn output_args(run: &Source) -> [OsString; 3] {
     let id = run.run.clone().unwrap_or_default();
     [OUTPUT.into(), run.service.clone().into(), id.into()]
 }
 
-/// The output the arguments `args` ask for ([`OUTPUT`]): of a run, or a service's latest.
+/// The output `args` ask for: of a run, or a service's latest.
 pub fn wanted(args: &[OsString]) -> Option<Source> {
     let (service, run) = match args {
         [flag, service] if flag == OUTPUT => (service, None),
@@ -410,8 +385,8 @@ fn start(args: &[OsString]) -> io::Result<()> {
     start_handed(args, &Handoff::default())
 }
 
-/// Starts this program with `args` in an app scope of its own, by the path it was started by:
-/// the user manager's `PATH` may lack its folder, or find another copy first.
+/// By the path this program was started by: the user manager's `PATH` may lack its folder, or find
+/// another copy first.
 fn start_handed(args: &[OsString], handoff: &Handoff) -> io::Result<()> {
     let me = std::env::args_os().next().unwrap_or_else(|| PROGRAM.into());
     let argv: Vec<OsString> = std::iter::once(me).chain(args.iter().cloned()).collect();
@@ -569,7 +544,7 @@ mod tests {
         fake
     }
 
-    /// The balloons a server was sent: each body and its actions. The first gets id 1.
+    /// Each body and its actions. The first gets id 1.
     type Sent = Arc<Mutex<Vec<(String, Vec<String>)>>>;
 
     struct Server(Sent);
@@ -613,7 +588,6 @@ mod tests {
 
     type Opened = Arc<Mutex<Vec<(Source, Handoff)>>>;
 
-    /// A follower on a connection of its own, and its bus name; the thread ends with it.
     fn follower(bus: &Bus, linger: Duration, opened: &Opened) -> (JoinHandle<()>, String) {
         let conn = zbus::block_on(connect(&bus.1));
         let name = conn.unique_name().unwrap().to_string();
@@ -628,7 +602,6 @@ mod tests {
     const RUN: &str = "8ad5d81b5f154701a47dc7732deb907d";
     const LONG: Duration = Duration::from_secs(60);
 
-    /// The manager's word on this process's unit.
     fn word(conn: &Connection) -> zbus::Result<Ended> {
         reprisebus::wait(ended(conn))
     }

@@ -1,5 +1,3 @@
-//! Tests for `menus.rs`, kept apart so that file stays under 800 lines.
-
 use super::*;
 fn enabled(items: &[MenuItem], i: usize) -> bool {
     matches!(items[i], MenuItem::Entry { enabled: true, .. })
@@ -298,8 +296,6 @@ fn files_item_rows_grey_with_no_selection() {
     for i in [2, 3, 4] {
         assert!(!enabled(&none, i), "file row {i}");
     }
-    // Properties opens the folder's own sheet; it greys only where no folder
-    // is behind the place (Computer, the Recycle Bin).
     assert!(enabled(&none, 5), "Properties is the folder's own sheet");
     let nowhere = bar_rows(
         &MenuState {
@@ -634,7 +630,6 @@ fn the_tree_menus_first_row_follows_the_node() {
     }
 }
 
-/// Every live row of a menu with its command.
 fn live(m: &Menu) -> Vec<(String, Command)> {
     (0..m.items().len())
         .filter(|&i| enabled(m.items(), i))
@@ -642,8 +637,6 @@ fn live(m: &Menu) -> Vec<(String, Command)> {
         .collect()
 }
 
-/// The tree menu of a node that is not a plain folder greys the file rows; the Recycle Bin's
-/// opens its own sheet.
 #[test]
 fn the_tree_menu_of_a_place_greys_its_file_rows() {
     let open = [
@@ -687,8 +680,6 @@ fn a_drives_tree_menu_offers_disk_usage_eject_and_its_sheet() {
     );
 }
 
-/// A plain folder's tree menu is the file list's menu for that folder, each row acting on the
-/// node, never on the view's selection.
 #[test]
 fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
     let s = MenuState {
@@ -1243,7 +1234,6 @@ fn an_ampersand_in_a_program_or_target_name_shows_and_is_no_access_key() {
     assert_eq!(row.access_key(), Some('a'), "Extract to's own key");
 }
 
-/// Eject sits alone between Sharing and Security... and Copy, on access key j.
 #[test]
 fn only_a_removable_drives_menu_has_eject() {
     let fixed = MenuState {
@@ -1278,7 +1268,6 @@ fn only_a_removable_drives_menu_has_eject() {
     assert_eq!(label(rows, at + 3), "Copy", "Cut then Copy follow Eject");
 }
 
-/// File's Eject is its own group under New, there only for a removable drive.
 #[test]
 fn the_file_menu_ejects_a_removable_drive() {
     let fixed = MenuState {
@@ -1308,8 +1297,6 @@ fn the_file_menu_ejects_a_removable_drive() {
     assert_eq!(label(&bar_rows(&share, 0), 2), "Disconnect");
 }
 
-/// A Recycle Bin item's menu: Restore, greyed Cut and Copy as Path, Delete (for good), then
-/// Properties as the bold default.
 #[test]
 fn a_recycle_bin_items_menu_is_restore_cut_delete_properties() {
     let s = MenuState {
@@ -1357,7 +1344,6 @@ fn a_recycle_bin_items_menu_is_restore_cut_delete_properties() {
     }
 }
 
-/// Copy as Path sits under a file's Copy (under Paste for a folder), live only when the selection has local paths.
 #[test]
 fn copy_as_path_follows_copy_and_greys_without_local_paths() {
     for local in [true, false] {
@@ -1377,7 +1363,6 @@ fn copy_as_path_follows_copy_and_greys_without_local_paths() {
     }
 }
 
-/// File leads with Restore over a selection, else Empty Recycle Bin (greyed when empty).
 #[test]
 fn files_first_row_in_the_recycle_bin_is_restore_or_empty() {
     let bin = |selection, n| MenuState {
@@ -1878,7 +1863,6 @@ fn a_compressed_folder_of_a_zip_that_takes_files_pastes_and_makes_new_items() {
     ));
 }
 
-/// The rows `m` gives an icon, by label, submenu rows included.
 fn worn(m: &Menu) -> Vec<String> {
     let tree = m.tree();
     let mut out = Vec::new();
@@ -2067,7 +2051,6 @@ fn a_picture_folders_arrange_icons_by_ends_in_date_taken_and_dimensions() {
     );
 }
 
-/// Every row of `m` and its submenus that shows a shortcut, as (label, shortcut).
 fn keyed_rows(m: &Menu) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (i, item) in m.items().iter().enumerate() {

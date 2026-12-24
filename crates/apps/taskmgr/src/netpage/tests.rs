@@ -33,8 +33,7 @@ const ARK: Key = (41, 141);
 const NOTEPAD: Key = (40, 140);
 const HELPER: Key = (42, 142);
 
-/// The sockets [`crate::tests::snapshot`]'s processes hold: Ark's download, Notepad's UDP
-/// socket, the helper's loopback connection, and root's SSH listener and session.
+/// The sockets [`crate::tests::snapshot`]'s processes hold.
 pub(crate) fn net() -> Net {
     let mut download = conn(
         Some(ARK),

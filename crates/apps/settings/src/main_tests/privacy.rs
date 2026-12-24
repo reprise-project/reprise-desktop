@@ -153,7 +153,6 @@ fn a_row_names_its_program_by_desktop_entry_then_app_id() {
     assert_eq!(program_name("", None), "Unidentified programs");
 }
 
-/// Show the Privacy page and wait for the permission read it starts.
 fn read_permissions_on_privacy(app: &mut SettingsApp) {
     app.sheet.tabs.open = Page::Privacy.index();
     app.ensure_permissions();

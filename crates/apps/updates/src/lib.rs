@@ -1,8 +1,7 @@
 //! reprise-updates: Software Updates.
 //!
-//! One process for the session (autostarted with `--tray`, the window hidden); plain
-//! `reprise-updates` shows the window and checks at once. Closing the window hides it; an install
-//! carries on behind it. `--install` and `--uninstall` run the install sheet (`installer`).
+//! One process for the session, autostarted hidden with `--tray`. Closing the window hides it; an
+//! install carries on behind it.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -56,17 +55,14 @@ struct UpdatesApp {
     announced: Announced,
     /// The ready balloon still in the tray's list: whether its headline names security updates.
     news_security: Option<bool>,
-    /// An install just ended: its result stays up, and Install greyed, through the check that
-    /// follows it.
+    /// An install just ended: its result stays up through the check that follows it.
     hold: bool,
-    /// The restart or log off an earlier install asked for: a later install, dismissed or failed,
-    /// leaves it owed.
+    /// What an earlier install asked for; a later one, dismissed or failed, leaves it owed.
     owed: Restart,
-    /// What this account installs: the others' updates are only shown, and leave the ready
-    /// balloon out.
+    /// Updates this account can't install are only shown, and leave the ready balloon out.
     rights: model::Rights,
-    /// Flatpak operations a stopped install named that no check listed, each with its row: the
-    /// next Install brings along the ones still checked.
+    /// Flatpak operations a stopped install named, each with its row: the next Install brings along
+    /// the ones still checked.
     brought: Vec<(model::Op, Update)>,
     tray_state: Option<model::TrayLook>,
     /// What the restart watch last said, and `[updates] restart_notice`, reread on each config change.
@@ -128,9 +124,8 @@ impl UpdatesApp {
         }
     }
 
-    /// A clickable balloon about the current phase, sent with `tag`; the tray shows that phase
-    /// first, so the balloon wears its picture. The ready balloon is resident, so a withdraw
-    /// still finds it after a click.
+    /// The tray shows the phase first, so the balloon wears its picture. The ready balloon is
+    /// resident, so a withdraw still finds it after a click.
     fn notify(&mut self, (summary, body): (String, String), tag: u32) {
         self.push_state();
         if let Some(t) = &self.tray {
@@ -161,7 +156,6 @@ impl UpdatesApp {
         )
     }
 
-    /// The phase with nothing running: the restart or log off still owed, else ready.
     fn settled(&self) -> Phase {
         match self.owed {
             Restart::None => Phase::Ready,
@@ -169,9 +163,9 @@ impl UpdatesApp {
         }
     }
 
-    /// A restart the system needs shows in the window and tray until it happens, and in a balloon
-    /// once a boot. An install's result says it instead, and one running, or one stopped to name
-    /// what it brings along, holds it.
+    /// A restart the system needs shows until it happens, and balloons once a boot. An install's
+    /// result says it instead; a running install, or one stopped to name what it brings along,
+    /// holds it.
     fn settle_restart(&mut self) {
         let Some(due) = self.restart_due.filter(|_| self.notice_on) else {
             if matches!(self.phase, Phase::RestartDue(_)) {
@@ -197,9 +191,8 @@ impl UpdatesApp {
         self.mark_boot(Some(due));
     }
 
-    /// Marks this boot as having had the restart balloon, on [`UpdatesApp::marks`], and shows
-    /// `balloon` when it had not. Past the worker's wait the balloon goes up on the wake the
-    /// mark lands on.
+    /// Shows `balloon` when this boot had none yet; past the worker's wait it goes up on the wake
+    /// the mark lands on.
     fn mark_boot(&mut self, balloon: Option<restart::Due>) {
         let (mark, boot) = (self.mark.clone(), self.boot.clone());
         let first = move || restart::first_this_boot(&mark, &boot);
@@ -242,8 +235,7 @@ impl UpdatesApp {
         }
     }
 
-    /// What Install sends: the checked updates, and the checked rows they bring along, which
-    /// Flatpak installs with them.
+    /// The checked updates, and the checked rows Flatpak installs along with them.
     fn picked(&self) -> (Vec<Update>, Vec<model::Op>) {
         let picked = (self.updates.iter())
             .filter(|u| self.window.wanted(u))
@@ -465,7 +457,6 @@ impl UpdatesApp {
         self.brought.iter().map(|(_, row)| row.key()).collect()
     }
 
-    /// The list's rows: the updates a check found and the ones they bring along.
     fn rows(&self) -> Vec<Update> {
         if self.brought.is_empty() {
             return self.updates.clone();
@@ -665,13 +656,11 @@ impl UpdatesApp {
     }
 }
 
-/// Opens the list of what is installed ([`programlist`]).
 const PROGRAM_LIST: [&str; 2] = ["reprise-updates", "--uninstall"];
 
-/// Runs the program; `args` are the command line after the program's name. `--install FILE` and
-/// `--uninstall FILE` open the install sheet instead (`installer`), `--uninstall` alone the list of
-/// what can be uninstalled (`programlist`). `--install` without a file (a session restoring the
-/// sheet) does nothing.
+/// `--install FILE` and `--uninstall FILE` open the install sheet, `--uninstall` alone the list of
+/// what can be uninstalled. `--install` without a file (a session restoring the sheet) does
+/// nothing.
 pub fn main(args: Vec<std::ffi::OsString>) {
     if args.len() == 1 && args[0] == "--uninstall" {
         return programlist::main();
@@ -1309,7 +1298,6 @@ mod tests {
         assert_eq!(balloons(&sent), [Seen::Resident(tr!("balloon-news"))]);
     }
 
-    /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
         let handoff = reprisebus::instance::Handoff {

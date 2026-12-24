@@ -16,22 +16,18 @@ use repriseconf::recording::AudioCodec;
 pub const RATE: u32 = 48_000;
 /// Bytes in one stereo frame of 16-bit samples.
 const FRAME_BYTES: usize = 4;
-/// How far, in samples, the sound may run from the clock before it is put back on it: a gap in
-/// the capture is filled with silence, sound running ahead is trimmed.
+/// How far, in samples, the sound may run from the clock before a gap is filled or a lead cut.
 const SLACK: i64 = RATE as i64 * 40 / 1000;
 /// The most silence, in samples, one chunk codes; a longer gap is filled a step per chunk.
 const FILL_STEP: i64 = RATE as i64;
 
-/// How long, in samples, coding waits for the microphone to reach the end of a frame of what
-/// plays before it codes the frame with what the microphone has.
+/// How long, in samples, a frame waits for the microphone to cover it.
 const HOLD: i64 = RATE as i64 / 4;
-/// The most microphone sound, in samples, kept for frames not coded yet, as while what plays
-/// stalls; older sound is dropped.
+/// The most microphone sound, in samples, kept while what plays stalls; older is dropped.
 const MIC_LEAD: i64 = RATE as i64 * 10;
 /// The share of full scale above which the mix bends its peaks under full scale.
 const KNEE: f32 = 0.9;
 
-/// Which capture a chunk came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Played,
@@ -43,27 +39,22 @@ pub struct Sound {
     encoder: ffmpeg::encoder::audio::Encoder,
     /// Samples per channel in each frame the encoder takes.
     frame_size: usize,
-    /// What plays: its samples are the frames coded, at its times.
     played: Lane,
-    /// What the microphone hears, added into each frame at the frame's times; None records none.
     mic: Option<Lane>,
 }
 
-/// One capture's chunks laid end to end on the movie's clock while they keep within [`SLACK`] of
-/// their times: a gap is filled with silence, sound running ahead is trimmed.
+/// One capture's chunks laid end to end on the movie's clock, within [`SLACK`] of their times.
 #[derive(Default)]
 struct Lane {
     /// Samples not yet coded, left and right in turn.
     samples: Vec<i16>,
     /// The time, in samples, of the first one in `samples`; None until the first chunk.
     pts: Option<i64>,
-    /// A chunk that came later than the sound so far ends, and when it plays: held until the next
-    /// tells a gap before it from a late delivery.
+    /// A late chunk and when it plays, held until the next tells a gap from a late delivery.
     late: Option<(Vec<u8>, i64)>,
     /// Silence, in samples, still to lay before `waiting`.
     owed: i64,
-    /// Chunks behind the owed silence, when they play, and whether each is a held chunk already
-    /// placed, which is put at its time rather than placed again.
+    /// Chunks behind the owed silence, when they play, and whether each is already placed.
     waiting: VecDeque<(Vec<u8>, i64, bool)>,
 }
 
@@ -112,8 +103,7 @@ impl Lane {
         false
     }
 
-    /// Put `pcm`, which plays at `at`, after the sound so far: a chunk later than that is held
-    /// until the next tells a gap, which is owed as silence, and sound running ahead is trimmed.
+    /// A chunk later than the sound so far is held until the next tells a gap from a late delivery.
     fn place(&mut self, pcm: Vec<u8>, at: i64) {
         if let Some((held, held_at)) = self.late.take() {
             let after = self.end() + (held.len() / FRAME_BYTES) as i64;
@@ -132,8 +122,7 @@ impl Lane {
         }
     }
 
-    /// Push `pcm`, which plays at `at`, trimming as much from the front as the lane runs past
-    /// `at`, so a chunk for a time already coded loses that part.
+    /// Trims as much from the front as the lane has run past `at`.
     fn put(&mut self, pcm: &[u8], at: i64) {
         let behind = self.end() - at;
         self.push(pcm);
@@ -160,15 +149,15 @@ impl Lane {
         }
     }
 
-    /// The first `n` samples a channel, which play at the lane's time, and the time after them.
+    /// The first `n` samples a channel and the time the first plays at.
     fn take(&mut self, n: usize) -> (Vec<i16>, i64) {
         let at = self.pts.unwrap_or(0);
         self.pts = Some(at + n as i64);
         (self.samples.drain(..2 * n).collect(), at)
     }
 
-    /// Add the samples the lane has for the times `buf` (left and right in turn, from `at`) plays
-    /// into it, and drop what the lane has before its end.
+    /// `buf` holds left and right in turn from time `at`; what the lane has before its end is
+    /// dropped.
     fn mix_into(&mut self, at: i64, buf: &mut [i16]) {
         let n = (buf.len() / 2) as i64;
         let Some(pts) = self.pts else {
@@ -182,8 +171,8 @@ impl Lane {
         self.skip_to(at + n);
     }
 
-    /// Drop the samples and owed silence before time `to`; a lane with nothing up to there goes on
-    /// from `to`, so a chunk for a time already coded is trimmed as sound running behind.
+    /// A lane with nothing up to `to` goes on from there, so a chunk for a time already coded is
+    /// cut.
     fn skip_to(&mut self, to: i64) {
         let Some(pts) = self.pts else {
             return;
@@ -196,9 +185,8 @@ impl Lane {
     }
 }
 
-/// The sum of `a` and `b`, its peaks above [`KNEE`] of full scale, or above `a` where that is
-/// louder, bent smoothly under full scale, so sound and microphone loud together neither wrap
-/// round nor clip flat. A silent `b` leaves `a` as it is and a quiet one moves it as little.
+/// Peaks above [`KNEE`] of full scale, or above `a` where that is louder, bend smoothly under it,
+/// so loud sounds neither wrap nor clip and a silent `b` leaves `a` as it is.
 fn mix(a: i16, b: i16) -> i16 {
     let sum = (f32::from(a) + f32::from(b)) / 32768.0;
     let knee = KNEE.max(f32::from(a).abs() / 32768.0);
@@ -210,7 +198,6 @@ fn mix(a: i16, b: i16) -> i16 {
     (bent * 32768.0).round() as i16
 }
 
-/// The FFmpeg encoder of `codec`.
 fn encoder_name(codec: AudioCodec) -> &'static str {
     match codec {
         AudioCodec::Aac => "aac",
@@ -227,7 +214,6 @@ fn sample_format(codec: AudioCodec) -> Sample {
     }
 }
 
-/// Whether `codec` records here: FFmpeg has its encoder, it opens, and the MP4 muxer takes it.
 pub fn accepted(codec: AudioCodec) -> bool {
     let Ok(sound) = Sound::open(codec, 160, true, 5) else {
         return false;
@@ -286,13 +272,11 @@ impl Sound {
         })
     }
 
-    /// Mix what the microphone hears into the sound.
     pub fn with_microphone(mut self) -> Sound {
         self.mic = Some(Lane::default());
         self
     }
 
-    /// Whether any of the microphone's sound came.
     pub fn heard_microphone(&self) -> bool {
         self.mic.as_ref().is_some_and(|m| m.pts.is_some())
     }
@@ -301,9 +285,7 @@ impl Sound {
         &self.encoder
     }
 
-    /// `pcm` (S16LE stereo) from `source`, whose first sample plays `at_ms` into the movie.
-    /// Chunks follow on while they keep within [`SLACK`] of their times. Packets ready go to
-    /// `out`.
+    /// `pcm` is S16LE stereo whose first sample plays `at_ms` into the movie.
     pub fn code(
         &mut self,
         source: Source,
@@ -335,8 +317,7 @@ impl Sound {
         self.cut(HOLD, out)
     }
 
-    /// Code each whole frame of what plays once the microphone covers it, or once what plays runs
-    /// `hold` samples past its end.
+    /// Codes each frame once the microphone covers it or what plays runs `hold` samples past it.
     fn cut(&mut self, hold: i64, out: &mut Vec<Packet>) -> Result<(), String> {
         let n = self.frame_size;
         while self.played.samples.len() >= 2 * n {
@@ -351,9 +332,8 @@ impl Sound {
         Ok(())
     }
 
-    /// Code what is left as a last, shorter frame and drain the encoder. Both lanes lay their
-    /// owed silence a step at a time in turn, coded as it is covered, and the microphone's stops
-    /// at the end of what plays, so a long gap is never laid at once.
+    /// Both lanes lay their owed silence a step at a time in turn, coded as it is covered, so a
+    /// long gap is never laid at once.
     pub fn finish(&mut self, out: &mut Vec<Packet>) -> Result<(), String> {
         loop {
             let played = self.played.settle(FILL_STEP);
@@ -373,7 +353,6 @@ impl Sound {
         self.receive(out)
     }
 
-    /// The first `n` samples a channel of what plays, the microphone's added in, as a frame.
     fn send(&mut self, n: usize, out: &mut Vec<Packet>) -> Result<(), String> {
         let (mut samples, pts) = self.played.take(n);
         if let Some(mic) = self.mic.as_mut() {
@@ -437,14 +416,12 @@ mod tests {
             .collect()
     }
 
-    /// `samples` stereo frames of `v` in both channels.
     fn flat(samples: usize, v: i16) -> Vec<u8> {
         (0..samples)
             .flat_map(|_| [v.to_le_bytes(), v.to_le_bytes()].concat())
             .collect()
     }
 
-    /// The left channel of FLAC `packets` from `sound`.
     fn decoded(sound: &Sound, packets: &[Packet]) -> Vec<i16> {
         let codec = ffmpeg::decoder::find(ffmpeg::codec::Id::FLAC).unwrap();
         let mut ctx = ffmpeg::codec::Context::new_with_codec(codec);

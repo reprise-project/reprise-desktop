@@ -10,19 +10,16 @@ use reprisekit::controls::openwith::{self, OpenWith, Program};
 use reprisekit::tr;
 use std::sync::mpsc::TryRecvError;
 
-/// The type-to-program changes an Apply writes, in order: a program id, or None to drop the
-/// user's choice.
+/// (type, program id), in order; None drops the user's choice.
 type Edits = Vec<(String, Option<String>)>;
 
-/// A Default Programs Apply's write of `mimeapps.list`, and the file as it left it.
 pub(crate) struct DefaultsWrite {
     edits: Edits,
     written: reprisexdg::worker::Answer<std::io::Result<String>>,
 }
 
 impl SettingsApp {
-    /// Reads the Default Programs page's programs and lists on [`SettingsApp::home`] once the
-    /// page opens, waiting [`HOME_WAIT`]; past it the page fills on the wake the read lands on.
+    /// Past [`HOME_WAIT`] the page fills on the wake the read lands on.
     pub(crate) fn ensure_defaults(&mut self) {
         if registry::open(&self.sheet) != Page::DefaultPrograms {
             self.defaults_panicked = false;
@@ -43,8 +40,7 @@ impl SettingsApp {
         }
     }
 
-    /// Fills the page from a read that landed late; one that panicked lets the page read again
-    /// once it is opened again. Whether the page changed.
+    /// A read that panicked runs again when the page is next opened. Whether the page changed.
     pub(crate) fn take_defaults(&mut self) -> bool {
         let Some(read) = &self.defaults_read else {
             return false;
@@ -65,8 +61,8 @@ impl SettingsApp {
         true
     }
 
-    /// Writes the page's changes on [`SettingsApp::home`]; false when it failed within
-    /// [`HOME_WAIT`]. Past it a close waits for the write, and a failure is told when it lands.
+    /// False when it failed within [`HOME_WAIT`]; past that a close waits for the write, and a
+    /// failure is told when it lands.
     pub(crate) fn apply_defaults(&mut self) -> bool {
         let Some(d) = self.defaults.as_ref().filter(|d| d.dirty()) else {
             return true;
@@ -82,8 +78,7 @@ impl SettingsApp {
         self.write_defaults(edits)
     }
 
-    /// Writes `edits` into `mimeapps.list` on [`SettingsApp::home`], as [`Self::apply_defaults`]
-    /// does; the edits not among them stay waiting.
+    /// The page's edits not among `edits` stay waiting.
     pub(crate) fn write_defaults(&mut self, edits: Edits) -> bool {
         let sent = edits.clone();
         let home = self.home();
@@ -99,7 +94,7 @@ impl SettingsApp {
         true
     }
 
-    /// The Default Programs writes that landed since, in order. Whether one did.
+    /// In order. Whether one landed.
     pub(crate) fn take_defaults_written(&mut self) -> bool {
         let mut landed = false;
         while let Some(w) = self.defaults_writes.first() {
@@ -214,7 +209,7 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// Change...: the Open With chooser over the picked type, "Always use" ticked and fixed.
+    /// The Open With chooser over the picked type, "Always use" ticked and fixed.
     pub(crate) fn open_chooser(&mut self) -> Reply {
         let Some(d) = &self.defaults else {
             return Reply::none();
@@ -268,7 +263,7 @@ impl SettingsApp {
         Reply::redraw_all()
     }
 
-    /// The chooser fits its window's client, which the work area may hold shorter than the box.
+    /// The work area may hold the client shorter than the box.
     pub(crate) fn fit_chooser(&mut self, ctx: &Ctx) {
         if let Some(c) = self.chooser.as_mut() {
             c.ow.room = Some(ctx.size.1);
@@ -349,7 +344,6 @@ impl SettingsApp {
         }
     }
 
-    /// The chooser closes, and its Browse... file dialog with it.
     fn close_chooser(&mut self) {
         self.chooser = None;
         if matches!(self.add_for, Pick::Program | Pick::Autostart) {
@@ -357,7 +351,6 @@ impl SettingsApp {
         }
     }
 
-    /// Browse... picked `path`: it joins the chooser's list, selected.
     pub(crate) fn browsed_program(&mut self, path: &std::path::Path) {
         let Some(c) = self.chooser.as_mut() else {
             return;

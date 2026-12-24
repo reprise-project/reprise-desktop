@@ -1,5 +1,5 @@
-//! NVIDIA GPU use through NVML, which ships with the driver as `libnvidia-ml.so.1`. The library
-//! is opened at run time; without it a card shows what sysfs and fdinfo give.
+//! NVIDIA GPU use through NVML, opened at run time, as it ships with the driver. Without it a card
+//! shows what sysfs and fdinfo give.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_ulonglong, c_void};
@@ -22,8 +22,7 @@ struct Memory {
     used: c_ulonglong,
 }
 
-/// `nvmlProcessInfo_t` (`nvmlProcessInfo_v2_t`), which the `_v3` and `_v2` running-process calls
-/// both fill.
+/// `nvmlProcessInfo_v2_t`, which the `_v3` and `_v2` running-process calls both fill.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct ProcessInfo {
@@ -33,8 +32,8 @@ struct ProcessInfo {
     compute_instance_id: c_uint,
 }
 
-/// `nvmlDeviceGet{Graphics,Compute}RunningProcesses`: the device, the array's length in and the
-/// count out, the array.
+/// `nvmlDeviceGet{Graphics,Compute}RunningProcesses`; the count holds the array's length in and the
+/// processes out.
 type Processes = unsafe extern "C" fn(Device, *mut c_uint, *mut ProcessInfo) -> Ret;
 
 /// `NVML_ERROR_INSUFFICIENT_SIZE`: the count out is the length needed.
@@ -49,7 +48,7 @@ struct Fns {
     temperature: unsafe extern "C" fn(Device, c_int, *mut c_uint) -> Ret,
     fan: unsafe extern "C" fn(Device, *mut c_uint) -> Ret,
     name: unsafe extern "C" fn(Device, *mut c_char, c_uint) -> Ret,
-    /// Absent from older drivers, like the three after it.
+    /// Each `Option` is absent from older drivers.
     clock: Option<unsafe extern "C" fn(Device, c_int, *mut c_uint) -> Ret>,
     power: Option<unsafe extern "C" fn(Device, *mut c_uint) -> Ret>,
     encoder: Option<unsafe extern "C" fn(Device, *mut c_uint, *mut c_uint) -> Ret>,
@@ -58,11 +57,11 @@ struct Fns {
     compute_procs: Option<Processes>,
 }
 
-/// `nvmlClockType_t`'s graphics and memory clocks.
+/// `nvmlClockType_t`.
 const CLOCK_GRAPHICS: c_int = 0;
 const CLOCK_MEM: c_int = 2;
 
-/// An initialised NVML, open until the program ends. Only the sampling thread holds it.
+/// Open until the program ends. Only the sampling thread holds it.
 pub struct Nvml {
     fns: Fns,
 }
@@ -70,16 +69,14 @@ pub struct Nvml {
 // SAFETY: NVML is thread-safe, and the handle moves to the sampling thread once and stays there.
 unsafe impl Send for Nvml {}
 
-/// What NVML reports for one card.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Card {
     pub name: Option<String>,
     pub busy: Option<f64>,
     pub vram: Option<(u64, u64)>,
     pub temp: Option<f64>,
-    /// The fan's speed in percent of its maximum.
+    /// In percent of its maximum.
     pub fan: Option<u32>,
-    /// Graphics and memory clocks in MHz.
     pub core_mhz: Option<u64>,
     pub mem_mhz: Option<u64>,
     pub watts: Option<f64>,
@@ -102,7 +99,7 @@ unsafe fn sym<F: Copy>(lib: *mut c_void, name: &CStr) -> Option<F> {
 }
 
 impl Nvml {
-    /// Opens and initialises NVML; None without the library or a driver to talk to.
+    /// None without the library or a driver to talk to.
     pub fn open() -> Option<Nvml> {
         let path = c"libnvidia-ml.so.1";
         // SAFETY: the path is a valid C string; dlopen returns null on failure.
@@ -152,8 +149,8 @@ impl Nvml {
         (unsafe { (self.fns.by_pci)(id.as_ptr(), &mut dev) } == 0).then_some(dev)
     }
 
-    /// Each process's memory in bytes on the card at PCI address `pci`, every user's processes
-    /// included ([`by_pid`]). None when NVML does not know the card or gives no process a value.
+    /// In bytes, every user's processes included. None when NVML does not know the card or gives no
+    /// process a value.
     pub fn process_memory(&self, pci: &str) -> Option<HashMap<i32, u64>> {
         let dev = self.device(pci)?;
         let lists: Vec<Vec<ProcessInfo>> = [self.fns.graphics_procs, self.fns.compute_procs]
@@ -164,7 +161,7 @@ impl Nvml {
         by_pid(&lists)
     }
 
-    /// The card at PCI address `pci` (`0000:01:00.0`), or None when NVML does not know it.
+    /// `pci` is `0000:01:00.0`; None when NVML does not know it.
     pub fn card(&self, pci: &str) -> Option<Card> {
         let dev = self.device(pci)?;
         let mut util = Utilization::default();
@@ -220,8 +217,7 @@ impl Nvml {
     }
 }
 
-/// What running-process call `f` lists for `dev`, the array grown while NVML asks for more room
-/// (a process can start between two calls).
+/// The array grows while NVML asks for more room, as a process can start between two calls.
 fn running(f: Processes, dev: Device) -> Option<Vec<ProcessInfo>> {
     let mut buf = vec![ProcessInfo::default(); 64];
     for _ in 0..4 {
@@ -239,9 +235,8 @@ fn running(f: Processes, dev: Device) -> Option<Vec<ProcessInfo>> {
     None
 }
 
-/// Each process's bytes out of the graphics and compute lists: summed over its entries in one
-/// list (one per MIG instance), the larger of the two lists, which each count the whole use.
-/// None when no entry has a value.
+/// In bytes: summed over a process's entries in one list (one per MIG instance), then the larger of
+/// the two lists, which each count the whole use. None when no entry has a value.
 fn by_pid(lists: &[Vec<ProcessInfo>]) -> Option<HashMap<i32, u64>> {
     let mut out: HashMap<i32, u64> = HashMap::new();
     for list in lists {

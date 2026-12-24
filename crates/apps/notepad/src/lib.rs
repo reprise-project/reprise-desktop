@@ -88,49 +88,45 @@ const FONT: WinId = WinId::named("font");
 struct Notepad {
     edit: MultiEdit,
     view: View,
-    /// The text area's shape when the main window last showed it, and whether the caret's row
-    /// was in view then ([`Notepad::hold_caret`]).
+    /// The text area's shape at the last draw, and whether the caret's row was in view
+    /// ([`Notepad::hold_caret`]).
     caret_seen: Option<(window::Shape, bool)>,
     metrics: Metrics,
     mono: EditFont,
-    /// What Notepad keeps between runs: the font, Word Wrap and the status bar.
     settings: Settings,
-    /// Where `settings` is kept; None keeps them for this run only.
+    /// None keeps `settings` for this run only.
     settings_path: Option<PathBuf>,
     bar: Bar,
     path: Option<std::path::PathBuf>,
-    /// The zip and the path inside it the document was copied out of, which a save of the
-    /// copy offers to write into, and whether a Yes to updating the zip was given for this
-    /// document, after which its saves update the zip without asking.
+    /// The zip the document was copied out of, the path inside it, and whether a Yes to updating
+    /// the zip was given, after which saves update it without asking.
     zip_entry: Option<(PathBuf, PathBuf, bool)>,
-    /// The password-protected zip the document was copied out of, which its saves cannot
-    /// update: they offer Save As, saying why.
+    /// The password-protected zip the document came out of: saves cannot update it and offer Save
+    /// As.
     locked_zip: Option<PathBuf>,
-    /// The zip the document came out of and the read of `zip_entry` and `locked_zip` while it
-    /// runs ([`read_origin`]).
+    /// The read of `zip_entry` and `locked_zip` while it runs ([`read_origin`]).
     origin_read: Option<OriginRead>,
     /// The save into `zip_entry`'s zip while it runs, with its progress box.
     zip_save: JobBox,
     waker: Option<Waker>,
     /// `path` as it was opened or last saved; a save asks first when the file no longer matches.
     stamp: Option<Stamp>,
-    /// The encoding, BOM and line end the file was opened or last saved with; a save writes them.
+    /// What the file was opened or last saved with; a save writes it.
     format: Format,
     /// Where the held selection drag's pointer last was; ticks scroll from there.
     dragging: Option<(i32, i32)>,
     thumb: ThumbDrag,
     /// Left presses in the text, paired into the double click that selects a word.
     text_clicks: DoubleClick<()>,
-    /// Alt went down and nothing else since; Alt's release activates the menu bar unless anything
-    /// took the keyboard in between.
+    /// Alt's release activates the menu bar unless anything came in between.
     alt_arm: AltArm,
     status_bar: bool,
-    /// The text's size in percent of its own (View > Zoom).
+    /// Percent (View > Zoom).
     zoom: u32,
     goto: Option<Form>,
     find: Option<Form>,
     replace: Option<Form>,
-    /// Format > Font while it is open, and its sample's face with the family it was loaded for.
+    /// Format > Font while it is open.
     font: Option<Form>,
     font_sample: Option<repriseapp::fontdlg::Sample>,
     last_query: Option<(String, multiedit::FindOpts)>,
@@ -138,82 +134,75 @@ struct Notepad {
     last_with: String,
     info_icon: Option<Canvas>,
     about: AboutBox,
-    /// The window holds the keyboard, so it draws the caret.
+    /// The window holds the keyboard.
     focused: bool,
     /// The Find or Replace window holds the keyboard, so the edit keeps showing a found match.
     find_focused: Option<WinId>,
-    /// The dialog whose event is being handled, else `MAIN`: a box raised during it covers that
-    /// dialog, so the keyboard goes back there when the box closes. A box raised by another box's
-    /// answer covers what that box covered.
+    /// The dialog whose event is being handled, else `MAIN`: a box raised meanwhile covers it, and
+    /// gives the keyboard back to it. A box raised by another box's answer covers what that box
+    /// covered.
     event_win: WinId,
     /// The window `Ctx` is aimed at in the event or draw being handled.
     aimed: WinId,
-    /// The main window's client size as of its last event or draw: a dialog's event lays the text
-    /// out in it, as its `Ctx` holds the dialog's size.
+    /// The main window's client size: a dialog's event lays the text out in it, as its `Ctx` holds
+    /// the dialog's size.
     main_size: Option<(i32, i32)>,
     app_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
     /// The icon scale `info_icon`, `app_icon` and `warn_icon` were fetched at.
     icons_scale: i32,
     pending: Pending,
-    /// The message boxes, in turn: questions, Not found and errors.
     asks: Asks<Ask>,
-    /// Where unsaved text is kept and the next start finds it.
     rescue_dir: Option<PathBuf>,
-    /// The recovery file of the document shown: the one it came from, or the one its unsaved text
-    /// is kept in ([`keeping`]). Deleted once it is saved or discarded, and claimed so no other
-    /// Notepad offers it meanwhile.
+    /// The recovery file of the document shown, claimed so no other Notepad offers it, and deleted
+    /// once the document is saved or discarded ([`keeping`]).
     rescued: Option<Claim>,
     keeping: keeping::Keeping,
-    /// Reads and writes the settings file and the recovery dir, in order, off the loop: both are
-    /// under home ([`Notepad::home`]).
+    /// Runs the jobs on the settings file and the recovery dir in order, off the loop.
     home: Option<reprisexdg::worker::Worker>,
     /// The waker `home`, `saves` and an open's job wake the loop with once the loop starts.
     home_wake: std::sync::Arc<std::sync::OnceLock<Waker>>,
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
-    /// A recovery file Yes opens whose read has not answered: it opens on the wake it lands on.
+    /// A recovery file answered Yes, opened on the wake its read lands on.
     recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::Rescue>)>,
     /// Recovery files answered Yes that open in windows of their own once no box is up
     /// ([`Notepad::open_accepted`]). A Notepad that ends before leaves them for the next start.
     accepted: Vec<Claim>,
     typing: file::Typing,
-    /// The open of a file whose read has not answered: its box holds the windows' input back.
+    /// Its box holds the windows' input back until the read answers.
     opening: Option<opening::Opening>,
-    /// No on Save changes before an open, held while the Open dialog it opened is up: the text
-    /// goes once a file shows, and stays through a Cancel or a failure.
+    /// No on Save changes, held while the Open dialog is up: the text goes once a file shows, and
+    /// stays through a Cancel or a failure.
     discarding: Option<Discard>,
-    /// Holds the next open's read until a test sends, as a disk that does not answer would.
+    /// Holds the next open's read until a test sends.
     #[cfg(test)]
     open_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// Looks at and writes the files saves name, in order, off the loop ([`saving`]).
     saves: Option<reprisexdg::worker::Worker>,
-    /// The save whose job has not answered: its box holds the windows' input back.
+    /// Its box holds the windows' input back until the job answers.
     saving: Option<saving::Saving>,
     wrote: saving::Wrote,
-    /// The step and file of a save whose write was under way when Cancel came
-    /// ([`Notepad::still_writing`]).
+    /// A save whose write was under way when Cancel came ([`Notepad::still_writing`]).
     unstopped: Option<(saving::Step, PathBuf)>,
-    /// Holds the next save's job until a test sends, as a disk that does not answer would.
+    /// Holds the next save's job until a test sends.
     #[cfg(test)]
     save_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// The last write queued on `home`; a close waits for it, and so for every write before it.
     writes: Option<reprisexdg::worker::Answer<()>>,
-    /// Quit waits, hidden, for the writes still out on `home`, until this deadline.
+    /// Quit waits, hidden, for the writes on `home` until then.
     closing: Option<std::time::Instant>,
-    /// Holds the rescue's write until a test sends, as a recovery dir that does not answer would.
+    /// Holds the rescue's write until a test sends.
     #[cfg(test)]
     rescue_gate: Option<std::sync::mpsc::Receiver<()>>,
-    /// Takes each file opened or saved.
     recent: Recent,
-    /// The File menu's recent files.
     menu_files: MenuFiles,
     /// Kept here because `children(&self)` has no `Ctx`.
     dialog_text: Rc<TextRenderer>,
-    /// The dialog font's px at 100%; file dialogs stay at it.
+    /// At 100%; file dialogs stay at it.
     dialog_px: u32,
-    /// The forms theme with the dialog font at the text size: Find, Replace, Go To, About and the
-    /// message boxes draw and size their windows with it; the main window opens at its text size.
+    /// The dialog font at the text size: Find, Replace, Go To, About and the message boxes size
+    /// their windows with it.
     forms: Theme,
     open: Option<FileDlg>,
     saveas: Option<FileDlg>,
@@ -221,16 +210,13 @@ struct Notepad {
     hover: Option<Hover>,
     /// Text drops waiting for their data, by where each landed.
     landed: std::collections::HashMap<repriseapp::DropId, reprisekit::controls::multiedit::Pos>,
-    /// The text box's right-click menu while it is open.
     context: Option<editmenu::Menu>,
-    /// File > Page Setup and Print, and the job last sent.
     printing: Printing,
-    /// The file over the open limit shown read-only a page at a time, the page shown in `edit`.
+    /// A file over the open limit, shown read-only; `edit` holds the page shown.
     paged: Option<paged::Paged>,
-    /// The walk across the pages of `paged` under way: its windows take no input meanwhile.
+    /// The windows take no input while a walk across the pages runs.
     walking: Option<paged::Walking>,
-    /// Holds the next walk before its work until a test sends, as a disk that does not answer
-    /// would.
+    /// Holds the next walk until a test sends.
     #[cfg(test)]
     walk_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// [`Notepad::holds_log_off`] after the last event, read by the log off question off the main
@@ -239,9 +225,8 @@ struct Notepad {
 }
 
 impl Notepad {
-    /// Whether the text differs from the file's: closing asks to save it, and a kill leaves a
-    /// recovery file. A file shown a page at a time never differs, unless it is recovered text
-    /// not saved anywhere yet.
+    /// A file shown a page at a time never differs, unless it is recovered text not saved anywhere
+    /// yet.
     pub(crate) fn dirty(&self) -> bool {
         match self.paged {
             Some(_) => self.rescued.is_some(),
@@ -253,8 +238,8 @@ impl Notepad {
         *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
     }
 
-    /// Why Notepad holds off a log off: whether its recovery file has the unsaved text, and which
-    /// text it is, by its file's folder or, with no file, its first words.
+    /// Whether the recovery file has the unsaved text, and which text it is: its file's folder or,
+    /// with no file, its first words.
     fn holds_log_off(&self) -> Option<String> {
         const WORDS_CHARS: usize = 28;
         const LINES: usize = 100;
@@ -401,8 +386,7 @@ impl Notepad {
         self.metrics.line_h = Metrics::for_font(self.mono.get(), px).line_h;
     }
 
-    /// Whether the edit draws as focused: its window, or its open Find or Replace window, holds
-    /// the keyboard.
+    /// The edit's own window, or its Find or Replace window, holds the keyboard.
     fn edit_focused(&self) -> bool {
         self.focused
             || self
@@ -410,7 +394,6 @@ impl Notepad {
                 .is_some_and(|w| self.find_form(w).is_some())
     }
 
-    /// The Find or Replace form behind `win`.
     fn find_form(&self, win: WinId) -> Option<&Form> {
         match win {
             FIND => self.find.as_ref(),
@@ -427,7 +410,6 @@ impl Notepad {
         }
     }
 
-    /// The Open or Save As dialog behind `win`.
     fn file_dlg(&self, win: WinId) -> Option<&FileDlg> {
         match win {
             OPEN => self.open.as_ref(),
@@ -436,8 +418,7 @@ impl Notepad {
         }
     }
 
-    /// `IconCache::get` needs `&mut` and `App::draw` gets `&Ctx`, so icons are fetched here, during
-    /// an event, and kept.
+    /// `App::draw` gets `&Ctx` but `IconCache::get` needs `&mut`, so icons are fetched on events.
     fn prime(&mut self, ctx: &mut Ctx) {
         self.follow(ctx);
         if ctx.icon_scale_moved(&mut self.icons_scale) {
@@ -562,7 +543,7 @@ impl App for Notepad {
         {
             return Reply::none();
         }
-        // A walk across the pages shows a page when it ends: no window changes one meanwhile.
+        // The walk shows a page when it ends: no window changes one meanwhile.
         if self.walk_holds(&ev) && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
             return Reply::none();
         }
@@ -652,8 +633,7 @@ impl App for Notepad {
         if win == MAIN {
             self.hold_caret(ctx);
         }
-        // Selection and text change in many places (the pointer, Find, Replace), so the rows
-        // are greyed after every event, before the next draw or menu choice.
+        // Selection and text change in many places, so the rows are greyed after every event.
         self.sync_menus();
         self.keep_text(std::time::Instant::now());
         self.tell_unsaved();
@@ -739,7 +719,7 @@ impl Extended for Notepad {
         self.reload_fonts(ctx);
     }
 
-    /// The file the window shows; an Untitled one starts again empty.
+    /// An Untitled window starts again empty.
     fn reopen(&self, win: WinId) -> Option<String> {
         let path = std::path::absolute(self.path.as_ref().filter(|_| win == MAIN)?).ok()?;
         path.to_str().map(String::from)
@@ -749,7 +729,7 @@ impl Extended for Notepad {
         self.rescue();
     }
 
-    /// Quit waits, with no window, for the writes still out.
+    /// Quit waits for the writes still out.
     fn hidden(&self) -> bool {
         self.closing.is_some()
     }
@@ -759,7 +739,6 @@ impl Extended for Notepad {
         Reply::redraw()
     }
 
-    /// A box covers the window it was raised over while that window is open, else `MAIN`.
     fn parent(&self, win: WinId) -> Option<WinId> {
         if self.printing.owns(win) {
             return self.printing.parent(win);
@@ -845,11 +824,10 @@ impl Extended for Notepad {
 }
 
 const DESKTOP: &str = "reprise-notepad.desktop";
-/// The flag before a recovery file whose text Notepad opens in place of offering the files kept.
+/// Opens the recovery file that follows, in place of offering the files kept.
 const RECOVERED: &str = "--recovered";
 
-/// Runs the program; `args` are the command line after the program's name: a file to open, or
-/// [`RECOVERED`] and a recovery file.
+/// `args`: a file to open, or [`RECOVERED`] and a recovery file.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let mut args = args.into_iter().map(std::path::PathBuf::from);
@@ -875,9 +853,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::run(Box::new(notepad)).unwrap_or_else(|e| e.exit());
 }
 
-/// Reads on a thread what the zip the archive copy `path` came out of lets its saves do
-/// ([`reprisefs::archivecopy::zip_origin`]), as its central directory may be large or on a slow
-/// mount. None for a file that is no archive copy.
+/// What the zip that `path` was copied out of lets its saves do. Read on a thread: its central
+/// directory may be large or on a slow mount.
 fn read_origin(path: Option<&Path>) -> Option<OriginRead> {
     let path = path?;
     let zip = reprisefs::archivecopy::origin(path)?;
@@ -887,16 +864,15 @@ fn read_origin(path: Option<&Path>) -> Option<OriginRead> {
     Some((zip, rx))
 }
 
-/// The zip an archive copy came out of, and what [`read_origin`]'s thread reads of it.
+/// The zip, and what [`read_origin`]'s thread reads of it.
 type OriginRead = (PathBuf, std::sync::mpsc::Receiver<Option<ZipOrigin>>);
 
-/// How long a save or close waits for [`read_origin`] before it goes on without it.
+/// How long a save or close waits for [`read_origin`].
 const ORIGIN_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 impl Notepad {
-    /// Takes in what [`read_origin`] read, waiting up to [`ORIGIN_WAIT`] for it: a save asks it,
-    /// and so does closing. A read still under way is kept for the next ask, and until then a
-    /// save says the zip is still being read.
+    /// Waits up to [`ORIGIN_WAIT`]. A read still under way is kept for the next ask, and until then
+    /// a save says the zip is still being read.
     fn origin_known(&mut self) {
         let Some((zip, rx)) = self.origin_read.take() else {
             return;

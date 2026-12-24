@@ -1,8 +1,6 @@
-//! reprise-printers: the CUPS Printers folder, queues, Properties, Add Printer Wizard and balloons,
-//! with a tray icon while documents wait (`--tray` starts with the folder hidden). cupsd is asked
-//! over IPP on its local socket; an account in cupsd's SystemGroup changes printers on its peer
-//! credentials, any other through cups-pk-helper and polkit. Everything here is glue between the
-//! worker thread and the window modules.
+//! reprise-printers: the CUPS Printers folder, queues, Properties, Add Printer Wizard, balloons and
+//! tray icon; `--tray` starts with the folder hidden. Everything here is glue between the worker
+//! thread and the window modules.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -59,7 +57,6 @@ const BROWSE: WinId = WinId::named("browse");
 
 const PRINTER_ICON: &str = "printer";
 
-/// The printer's icon name in `theme`'s look: Glass has its own.
 fn printer_icon(theme: &Theme) -> &'static str {
     match theme.glass() {
         Some(_) => reprisekit::icontheme::GLASS_PRINTER_ICON,
@@ -93,7 +90,6 @@ enum Balloon {
     },
 }
 
-/// The text of the balloon for document `name` a cups-pdf queue `printer` wrote.
 fn pdf_body(name: &str, printer: &str, w: &pdfout::Written) -> String {
     match &w.file {
         Some(file) => tr!(
@@ -173,7 +169,6 @@ struct PrintersApp {
     waker: Option<repriseapp::Waker>,
     /// The scanners SANE finds, while `scanimage` looks for them.
     scanners: Option<Receiver<Result<Vec<repriseapp::scan::Device>, repriseapp::scan::Error>>>,
-    /// Which changes ask for an administrator's password ([`worker::Msg::AdminPrompts`]).
     admin_prompts: cups::Prompts,
     /// The folder looked for scanners since it last showed; Refresh looks again.
     scanners_asked: bool,
@@ -231,7 +226,6 @@ impl PrintersApp {
         t.notify_clickable(summary, body, tag);
     }
 
-    /// The balloon for a document a cups-pdf queue wrote, whose buttons open the PDF or its folder.
     fn pdf_balloon(&mut self, name: &str, printer: &str, written: pdfout::Written) {
         let Some(t) = &self.tray else {
             return;
@@ -247,7 +241,6 @@ impl PrintersApp {
         t.notify_buttons(&tr!("balloon-printed-title"), &body, tag, &labels);
     }
 
-    /// Runs what button `i` of the PDF balloon `tag` opens.
     fn pdf_button(&mut self, tag: u32, i: usize) {
         let Some(Balloon::Pdf { written, .. }) = self.balloons.get(tag as usize) else {
             return;
@@ -257,8 +250,7 @@ impl PrintersApp {
         }
     }
 
-    /// Runs what `button` opens for `written` on a thread, as its folder may sit on a mount that
-    /// stops answering, with the tray's activation token.
+    /// On a thread, as the folder may sit on a mount that stops answering.
     fn open_written(&self, written: pdfout::Written, button: pdfout::Button) {
         let handoff = (self.tray.as_ref())
             .and_then(|t| t.take_handoff())
@@ -289,8 +281,6 @@ impl PrintersApp {
         over.unwrap_or(MAIN)
     }
 
-    /// Closes the sheets over a queue window that closed, then takes the notices over a sheet or
-    /// queue window that closed.
     fn withdraw_orphans(&mut self) {
         let (queues, props) = (&self.queues, &self.props);
         let mut orphans = Vec::new();
@@ -405,12 +395,11 @@ impl PrintersApp {
         }
     }
 
-    /// The folder shows and has not looked for scanners since it last showed.
     fn scanners_due(&self) -> bool {
         !self.hidden && !self.scanners_asked
     }
 
-    /// Looks for scanners off the loop, unless a look is out already.
+    /// Off the loop, unless a look is out already.
     fn list_scanners(&mut self) {
         self.scanners_asked = true;
         if self.scanners.is_some() {
@@ -427,8 +416,7 @@ impl PrintersApp {
         self.scanners = Some(rx);
     }
 
-    /// The scanners found, once they land; none without `scanimage` or when it fails. True when
-    /// they landed.
+    /// True when the scanners landed; none without `scanimage` or when it fails.
     fn scanners_in(&mut self) -> bool {
         let Some(found) = self.scanners.as_ref().and_then(|rx| rx.try_recv().ok()) else {
             return false;
@@ -643,9 +631,8 @@ impl PrintersApp {
         }
     }
 
-    /// Rename `old` to `new`, at `device_uri` when one was typed in the same Apply. Without one,
-    /// an address that may hold a password is asked about first, over window `from`: the new
-    /// queue cannot copy it.
+    /// `device_uri` was typed in the same Apply. Without one, an address that may hold a password
+    /// is asked about first, over window `from`: the new queue cannot copy it.
     fn start_rename(
         &mut self,
         old: String,
@@ -704,9 +691,8 @@ impl PrintersApp {
         self.renaming.insert(new);
     }
 
-    /// The folder's tasks, commands and menus, each queue's menus, the wizard's Finish and Search
-    /// Again, every sheet's Apply and the Yes of a question already asked wear the administrator
-    /// shield where `on` says they ask.
+    /// Puts the administrator shield wherever `on` says a change asks, an open question's Yes
+    /// included.
     fn shield(&mut self, on: cups::Prompts) {
         self.admin_prompts = on;
         self.folder.shield(on, &self.snapshot);
@@ -724,7 +710,6 @@ impl PrintersApp {
         }
     }
 
-    /// Asks whether to delete `printer`, unless its question is already up or waiting.
     fn ask_delete(&mut self, printer: String) {
         if (self.confirm.iter()).any(|(_, k)| matches!(k, Ask::Delete(p) if *p == printer)) {
             return;
@@ -876,8 +861,8 @@ impl PrintersApp {
         }
     }
 
-    /// Opens or raises `printer`'s sheet from window `from`. A sheet opened from a queue window
-    /// stays that window's while it is open, wherever it is raised from later.
+    /// A sheet opened from a queue window stays that window's while it is open, wherever it is
+    /// raised from later.
     fn props_opened(&mut self, printer: &str, tab: usize, from: WinId) -> Reply {
         let opened = self.open_props(printer, tab);
         if let Some(Opened::New(sheet)) = opened
@@ -1075,8 +1060,6 @@ impl PrintersApp {
         }
     }
 
-    /// The wizard's page takes `ev`; in a client cut short its body scrolls
-    /// ([`formscroll`]).
     fn wizard_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(w) = self.wizard.as_mut() else {
             return Reply::none();
@@ -1215,8 +1198,7 @@ impl PrintersApp {
     }
 }
 
-/// Lays the wizard's page out for its window ([`formscroll::follow`]). A page on its first fit
-/// and an error with new text show the error; any other refit keeps the scroll.
+/// A first fit and an error with new text scroll to the error; any other refit keeps the scroll.
 fn follow_wizard(w: &mut addwiz::AddWizard, ctx: &Ctx) {
     let first = !w.page.fit.fitted();
     let refit = formscroll::follow(&mut w.page.fit, &mut w.page.form, ctx);
@@ -1511,7 +1493,6 @@ impl repriseapp::Extended for PrintersApp {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::applet_main(&args, PrintersApp::new);
 }
@@ -1720,8 +1701,6 @@ mod tests {
         assert_eq!(queue.map(|c| c.size), Some(twice(queue::CLIENT)));
     }
 
-    /// The folder's and the queue's column titles fit their header items under every interface
-    /// and text size.
     #[test]
     fn every_column_title_fits_its_header() {
         fn header_over<R: listview::Rows>(
@@ -1853,7 +1832,6 @@ mod tests {
         );
     }
 
-    /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
         let handoff = reprisebus::instance::Handoff {
@@ -2126,7 +2104,6 @@ mod tests {
         assert_eq!(app.queues.of("Inkjet"), Some(inkjet));
     }
 
-    /// The question up and its window.
     fn question(app: &PrintersApp) -> Option<(&Ask, WinId)> {
         Some((app.confirm.up()?.1, app.confirm.win()?))
     }
@@ -2326,7 +2303,6 @@ mod tests {
         assert_eq!(asked, ["Laser", "Inkjet"]);
     }
 
-    /// Hands the program the worker's `msgs` in one wake.
     fn worker_says(app: &mut PrintersApp, msgs: impl IntoIterator<Item = Msg>) {
         let (tx, rx) = std::sync::mpsc::channel();
         for m in msgs {
@@ -2336,7 +2312,6 @@ mod tests {
         app.wake();
     }
 
-    /// The window the notice up covers.
     fn notice_over(app: &PrintersApp) -> Option<WinId> {
         app.parent(app.note.win()?)
     }

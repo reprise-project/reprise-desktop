@@ -1,9 +1,7 @@
-//! File > Save As, Resize's Save As, Rotate and Flip written to a JPEG's orientation, and a
-//! PNG's turn written over its file on leaving it when nothing is lost (docs/programs.md has what
-//! each type gets). Each write runs on a worker while the windows
-//! take no input, and acts on the picture as it was when it was asked for. A file that changed
-//! since it opened is read again: Save As writes it as it is now, and a turn writes nothing and
-//! shows it as it is now.
+//! Writes of the picture: Save As, a JPEG's turned orientation and a PNG's turn over its file
+//! (docs/programs.md has what each type gets). Each runs on a worker while the windows take no
+//! input. When the file changed since it opened, Save As writes it as it is now; a turn writes
+//! nothing and shows it.
 
 use super::*;
 use crate::resize::Resize;
@@ -58,7 +56,6 @@ pub enum Rewrite {
     ScreenOnly(Why),
 }
 
-/// Why a turn shows on screen only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     /// Not a JPEG: no other type turns without coding its picture again.
@@ -96,7 +93,7 @@ impl Rewrite {
     }
 }
 
-/// The picture a write acts on, taken when it was asked for.
+/// What a write acts on, taken when it was asked for.
 #[derive(Clone)]
 pub(crate) struct Shown {
     path: PathBuf,
@@ -105,7 +102,6 @@ pub(crate) struct Shown {
     animated: bool,
     exif: ExifFate,
     text: Arc<PhotoText>,
-    /// The color profile `frame` is in.
     profile: Embedded,
     profile_lost: bool,
     /// The view's turns.
@@ -117,7 +113,6 @@ pub(crate) struct Shown {
 }
 
 impl Shown {
-    /// The frame's size as it faces on screen.
     pub(crate) fn faced_size(&self) -> (u32, u32) {
         faced_size(&self.frame, self.by)
     }
@@ -136,7 +131,6 @@ impl Shown {
         }
     }
 
-    /// Whether Save As writes other pixels than the picture shown.
     fn edited(&self) -> bool {
         self.resize.is_some() || self.crop.is_some()
     }
@@ -169,7 +163,6 @@ pub(crate) fn answered_screens(this_screen: bool, ctx: &Ctx) -> Screens {
     }
 }
 
-/// Save As's dialog and the picture it was opened on.
 pub(crate) struct SaveAs {
     pub(crate) dlg: FileDlg,
     from: Shown,
@@ -181,7 +174,7 @@ pub(crate) struct SaveAs {
 pub(crate) struct Saving {
     job: Worker<Saved>,
     path: PathBuf,
-    /// The main window's close box was pressed meanwhile: the viewer quits once the write ends.
+    /// The close box was pressed meanwhile: the viewer quits once the write ends.
     pub(crate) close: bool,
     /// Where the viewer goes once a turn written over its file on leaving it lands.
     then: Option<Leave>,
@@ -249,13 +242,11 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
     reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
 }
 
-/// Writes `from`'s picture, turned as shown and resized as asked, to `to` encoded `how`. When the
-/// file changed after it opened, its picture as it is now is written, or nothing when it is to be
-/// cropped: the frame was put on another picture. A crop also writes nothing when the file cannot
-/// be read, as it may go over it and its Exif would be gone. The color profile the pixels are in
-/// goes along, and the file's Exif, set to upright, and its words ([`PhotoText`]) where `how` can
-/// hold them; a cropped picture's Exif without what can hold a picture of what was cut off. So does
-/// what the file's Properties say about it.
+/// When the file changed after it opened, its picture as it is now is written. A crop then writes
+/// nothing, as its frame was put on another picture; nor does it when the file cannot be read, as
+/// its Exif would be gone. The color profile, the Exif (set to upright), the words ([`PhotoText`])
+/// and what Properties says go along where `how` can hold them; a crop's Exif loses what can hold a
+/// picture of what was cut off.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
     let file = match read(&from.path) {
         Ok(bytes) => Some(bytes),
@@ -330,7 +321,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     })
 }
 
-/// Writes `from`'s JPEG facing `by` more, unless the file changed after it opened.
+/// Writes nothing when the file changed after it opened.
 fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
     let file = read(&from.path)?;
     if fingerprint(&file) != from.fingerprint {
@@ -346,9 +337,8 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
     })
 }
 
-/// Writes `from`'s PNG turned as shown over its file, decoded again from the file so no pixel
-/// passes through the screen's copy ([`pngturn::turned_png`]). Writes nothing when the file changed
-/// after it opened.
+/// Decoded again from the file, so no pixel passes through the screen's copy
+/// ([`pngturn::turned_png`]). Writes nothing when the file changed after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
     let file = read(&from.path)?;
     if fingerprint(&file) != from.fingerprint {
@@ -369,7 +359,6 @@ fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
 }
 
 impl Viewer {
-    /// The picture shown and the frame on screen, as a write would act on it.
     pub(crate) fn shown(&self) -> Option<Shown> {
         let p = self.picture.as_ref()?;
         Some(Shown {
@@ -387,15 +376,13 @@ impl Viewer {
         })
     }
 
-    /// File > Save As, in the shown picture's folder on its name: its own type when Save As
-    /// writes it, else a PNG.
+    /// In the shown picture's folder on its name: its own type when Save As writes it, else a PNG.
     pub(crate) fn saveas_dialog(&mut self) {
         if let Some(from) = self.shown() {
             self.saveas_of(from);
         }
     }
 
-    /// [`Viewer::saveas_dialog`] writing `from`.
     pub(crate) fn saveas_of(&mut self, from: Shown) {
         let path = &from.path;
         let fields = Fields {
@@ -511,7 +498,6 @@ impl Viewer {
         }
     }
 
-    /// What a turn does to the shown picture's file; None with no picture shown.
     pub(crate) fn rewrite(&self) -> Option<Rewrite> {
         let p = self.picture.as_ref()?;
         Some(match self.walk {
@@ -569,13 +555,10 @@ impl Viewer {
         self.note = Some(tr!("saved-as", name = reprisefs::bincap::label(path)));
     }
 
-    /// On `Event::Wake`: a write that ended lands. Save As's file shows with its folder's
-    /// pictures, unless it is a crop or a resized copy ([`Viewer::saved_beside`]) or Save As was
-    /// opened on leaving a turn, which then goes where it was headed; a turned file's picture
-    /// shows turned, and a changed one as it is now. A close box pressed meanwhile quits, unless
-    /// the write failed with a turn on screen only: then Save As stays and quits once a later save
-    /// lands. A copy that lost the color profile or the Exif says so in a box, which keeps the
-    /// viewer from quitting.
+    /// Save As's file shows with its folder's pictures, unless it is a crop or a resized copy
+    /// ([`Viewer::saved_beside`]) or Save As was opened on leaving a turn. A close box pressed
+    /// meanwhile quits, unless the write failed with a turn on screen only or a box says what the
+    /// copy lost.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
@@ -673,7 +656,7 @@ impl Viewer {
         })
     }
 
-    /// `path` was written turned: its picture shows as it now is, at the zoom it had.
+    /// Keeps the zoom.
     fn turned(&mut self, path: &Path, canvas: Canvas, bytes: u64, fingerprint: u64) {
         if self.folder.current() != Some(path) {
             return;
@@ -699,7 +682,6 @@ impl Viewer {
             || self.error.is_shown()
     }
 
-    /// Asks over Save As whether `path` is replaced.
     fn ask_replace(&mut self, text: String, path: PathBuf, how: Still) {
         let fields = msgbox::Fields {
             text,
@@ -713,12 +695,10 @@ impl Viewer {
             .ask_over(SAVE_AS, b, Question::Replace(path, how));
     }
 
-    /// Whether the picture shown is turned on screen only, a turn no file holds.
     pub(crate) fn turn_unsaved(&self) -> bool {
         self.view.turns != 0 && matches!(self.rewrite(), Some(Rewrite::ScreenOnly(_)))
     }
 
-    /// Whether the shown picture's turn on screen may be written over its file.
     fn over(&self) -> Over {
         match (self.rewrite(), &self.picture) {
             (Some(Rewrite::ScreenOnly(Why::Type)), Some(p)) => p.over,
@@ -726,11 +706,9 @@ impl Viewer {
         }
     }
 
-    /// Goes `to`, asking first while the picture is turned on screen only. Yes writes the turn
-    /// over the file when [`Over::Whole`], else opens Save As, naming what a save over the file
-    /// would lose; either goes on once the picture is saved (to the saved copy when the step
-    /// goes nowhere). No goes and drops the turn, Cancel stays. With Save As already up, a close
-    /// waits for its save and a step does nothing.
+    /// Asks first while the picture is turned on screen only. Yes writes the turn over the file
+    /// when [`Over::Whole`], else opens Save As, and goes on once it is saved; No drops the turn.
+    /// With Save As already up, a close waits for its save and a step does nothing.
     pub(crate) fn leave(&mut self, to: Leave) -> Reply {
         if !self.turn_unsaved() {
             return self.go_to(to);

@@ -1,5 +1,5 @@
-//! Undo and redo: a step keeps the changed rectangle before and after (the whole picture when its
-//! size changed); past [`DEPTH`] steps or [`BUDGET`] bytes the oldest go, the newest stays.
+//! Undo and redo: a step keeps the changed rectangle before and after. Past [`DEPTH`] steps or
+//! [`BUDGET`] bytes the oldest go; the newest stays.
 
 use crate::bitmap::Bitmap;
 
@@ -46,7 +46,7 @@ impl Default for History {
 }
 
 impl History {
-    /// Records the change from `before` to `after`; false when they are the same.
+    /// False when `before` and `after` are the same.
     pub fn record(&mut self, before: &Bitmap, after: &Bitmap) -> bool {
         let step = if (before.w, before.h) != (after.w, after.h) {
             Step::Whole {
@@ -118,7 +118,6 @@ fn apply(img: &mut Bitmap, step: &Step, forward: bool) {
 #[cfg(test)]
 use reprisekit::raster::Rect;
 
-/// The rectangle a patch step covers, for tests.
 #[cfg(test)]
 fn patch_rect(h: &History) -> Option<Rect> {
     match h.undo.last()? {

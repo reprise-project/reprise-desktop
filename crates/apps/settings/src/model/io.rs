@@ -1,5 +1,3 @@
-//! Reading `config.toml` into [`Settings`] and writing it back.
-
 use super::fields::{GLASS_STYLE, INTERFACE, fields};
 use super::shortcuts::{
     DENIED, GLOBALS, KEYBINDS, keybind_entries, merge_denied, merge_programs, place_moved,
@@ -25,8 +23,7 @@ const WALLPAPER: Key = k("wallpaper", "image");
 const HIGH_CONTRAST_RESTORE: Key = k("accessibility", "high_contrast_restore");
 const HIGH_CONTRAST_RESTORE_SCHEME: Key = k("accessibility", "high_contrast_restore_scheme");
 
-/// `[glass] transmission` and `inactive_lift`, read for the Appearance sample and never written:
-/// no page sets them. A value the compositor would refuse leaves the default.
+/// Read for the Appearance sample and never written: no page sets them.
 fn read_glass_optics(doc: &DocumentMut, s: &mut Settings) {
     let int = |v: &Value| v.as_integer().and_then(|i| u8::try_from(i).ok());
     if let Some(t) = get(doc, &k("glass", "transmission"))
@@ -62,9 +59,7 @@ fn lies_on_scheme(interface: &str, scheme: &str) -> bool {
         && reprisekit::glass::contrast::Contrast::named(scheme).is_some()
 }
 
-/// Read every key the sheet knows out of `text`, leaving the rest of the
-/// defaults of its interface in place. A file that does not parse gives
-/// the defaults whole, as the compositor's own `Config::load` does.
+/// A file that does not parse gives the defaults whole, as the compositor's `Config::load` does.
 pub fn load(text: &str) -> Settings {
     let Ok(mut doc) = text.parse::<DocumentMut>() else {
         log::warn!("config.toml does not parse; showing defaults");
@@ -127,9 +122,8 @@ pub fn load(text: &str) -> Settings {
     s
 }
 
-/// Settle `[glass]`'s `mode`, `dark_from` and `dark_to` as the compositor reads `doc`: under
-/// Glass they move into `[appearance]` where it leaves them out, under another interface they
-/// apply to nothing and go.
+/// As the compositor reads `doc`: under Glass, `[glass]`'s `mode`, `dark_from` and `dark_to` stand
+/// in for the `[appearance]` keys it leaves out; under another interface they apply to nothing.
 fn settle_mode_keys(doc: &mut DocumentMut) {
     let glass = get(doc, &INTERFACE).and_then(Item::as_str) == Some("glass");
     let has = |doc: &DocumentMut, names: &[&'static str]| {
@@ -154,16 +148,15 @@ fn settle_mode_keys(doc: &mut DocumentMut) {
     remove_table_if_empty(doc, "glass");
 }
 
-/// Write into `text` the fields the sheet moved, `want` against `base`, touching as little as possible: keys the sheet did not move are left alone even if the file changed under it, keys moved back to the interface's default are removed (and tables left empty, unless a comment sits on or under the header), tables are created only when a key needs one.
+/// Writes the fields that differ between `want` and `base` into `text`. Every other key stays as
+/// the file has it now, even when it changed under the sheet. A key back at its default is removed,
+/// and so is a table left empty unless it carries a comment.
 ///
 /// `Err` when `text` does not parse; the caller must not write then.
 pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, String> {
     let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
-    // What the file says today, with the defaults standing in for the
-    // keys it leaves out.
     let have = load(text);
-    // The defaults of the interface and style the file names once this save
-    // lands: the sheet's when it moved them, else the ones on disk.
+    // The look the file names once this save lands.
     let moved = |of: fn(&Settings) -> &String| of(want) != of(base) && of(want) != of(&have);
     let pick = |of: fn(&Settings) -> &String| if moved(of) { of(want) } else { of(&have) };
     let mut def = Settings::for_look(pick(|s| &s.interface), pick(|s| &s.glass_style));
@@ -242,7 +235,8 @@ pub fn save(text: &str, want: &Settings, base: &Settings) -> Result<String, Stri
     Ok(doc.to_string())
 }
 
-/// `config.toml` changed under the sheet: every value `want` still holds as `base` (what the sheet loaded or last saved) takes `fresh`'s, the file as it reads now; a value the user moved stays pending. The window rules merge, so the rules added or removed outside join the pending edits.
+/// Takes `fresh`, the file as it reads now, for every value `want` still holds as in `base`; a
+/// value the user moved stays pending. The window rules merge.
 pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) {
     fn keep<T: PartialEq + Clone>(out: &mut T, want: &T, base: &T) {
         if want != base {
@@ -275,7 +269,6 @@ pub fn rebase(want: &mut Settings, base: &Settings, fresh: &Settings) {
     *want = out;
 }
 
-/// The keys whose values `a` and `b` hold apart, in the field table's order.
 pub fn keys_apart(a: &Settings, b: &Settings) -> Vec<Key> {
     (fields().iter())
         .filter(|f| !f.same(a, b))
@@ -283,7 +276,6 @@ pub fn keys_apart(a: &Settings, b: &Settings) -> Vec<Key> {
         .collect()
 }
 
-/// The keys the sheet edits that `text` sets, whatever their values.
 pub fn keys_in(text: &str) -> Vec<Key> {
     let Ok(doc) = text.parse::<DocumentMut>() else {
         return Vec::new();
@@ -299,7 +291,7 @@ pub fn keys_in(text: &str) -> Vec<Key> {
         .collect()
 }
 
-/// `text` with `keys` taken out, and the tables they leave empty.
+/// Tables left empty go too.
 pub fn without_keys(text: &str, keys: &[Key]) -> Result<String, String> {
     let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
     for k in keys {
@@ -317,14 +309,14 @@ pub fn keys() -> Vec<Key> {
     fields().iter().map(|f| *f.key()).collect()
 }
 
-/// Copy the fields of `keys` from `from` into `to`.
 pub fn copy_keys(keys: &[Key], from: &Settings, to: &mut Settings) {
     for f in fields().iter().filter(|f| keys.contains(f.key())) {
         f.copy(from, to);
     }
 }
 
-/// The sheet's interface moved from `from` to `s.interface`: the scheme goes back to the new interface's own, and every field `text` leaves unset that held `from`'s default takes the new one's. Moved back to `loaded`'s interface, the scheme and glass colour are `loaded`'s again.
+/// Every field `text` leaves unset that held `from`'s default takes the new interface's. Back on
+/// `loaded`'s interface, the scheme and glass colour are `loaded`'s again.
 pub fn switch_interface(s: &mut Settings, from: &str, text: &str, loaded: &Settings) {
     let old = Settings::for_look(from, &s.glass_style);
     follow_defaults(s, &old, text);
@@ -343,14 +335,12 @@ pub fn switch_interface(s: &mut Settings, from: &str, text: &str, loaded: &Setti
     }
 }
 
-/// The Style combo moved off `from`: every field `text` leaves unset that held `from`'s default
-/// takes the new style's.
+/// Every field `text` leaves unset that held `from`'s default takes the new style's.
 pub fn switch_style(s: &mut Settings, from: &str, text: &str) {
     let old = Settings::for_look(&s.interface, from);
     follow_defaults(s, &old, text);
 }
 
-/// Each field `text` leaves unset that holds `old`'s default takes `s`'s look's.
 fn follow_defaults(s: &mut Settings, old: &Settings, text: &str) {
     let doc = text
         .parse::<DocumentMut>()
@@ -363,8 +353,7 @@ fn follow_defaults(s: &mut Settings, old: &Settings, text: &str) {
     }
 }
 
-/// What keeps the compositor from taking the snap layouts `text` names, worded: too many, or the
-/// first entry that does not parse and why. None when it takes them.
+/// Why the compositor would refuse the layouts `text` names; None when it takes them.
 pub fn snap_layouts_problem(text: &str) -> Option<String> {
     use reprisekit::snaplayouts::{SpecFault, ZONE_MAX, ZoneLayout};
     let specs: Vec<&str> = words(text).collect();
@@ -393,7 +382,8 @@ pub fn snap_layouts_problem(text: &str) -> Option<String> {
     ))
 }
 
-/// What Apply refuses before writing: a bind's key that will not bind, or a program key changed from `base` that fails `check_program_keys`.
+/// Why Apply refuses `s`. Quiet hours, window rules and program keys count only where they differ
+/// from `base`.
 pub fn validate(s: &Settings, base: &Settings) -> Result<(), String> {
     if s.nl_from == s.nl_to {
         return Err(tr!("model-io-the-night-lights-from-and-to"));

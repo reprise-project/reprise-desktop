@@ -123,7 +123,6 @@ fn the_bar_reads_the_caret_as_line_and_column() {
     assert_eq!(np.bar_text(), "Ln 2, Col 4");
 }
 
-/// Showing the bar takes its height off the edit, so the two never overlap.
 #[test]
 fn showing_the_bar_shortens_the_edit() {
     let mut np = Notepad::new(None);
@@ -152,7 +151,7 @@ fn caret_row_shown(np: &Notepad, ctx: &Ctx) -> bool {
     (np.view.top..np.view.top + rows).contains(&np.edit.caret().line)
 }
 
-/// Notepad on 200 lines with the caret on the last, empty line at the bottom of the view.
+/// 200 lines, the caret on the last, empty one at the bottom of the view.
 fn at_the_end(ctx: &mut Ctx) -> Notepad {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new(&"line\n".repeat(200));
@@ -640,7 +639,6 @@ fn the_wheel_scrolls_the_font_dialogs_size_list() {
     assert_eq!(top(&np).0, was + 3);
 }
 
-/// Opening Go To declares the child window; closing it withdraws it.
 #[test]
 fn go_to_opens_and_closes_as_a_child() {
     let mut np = Notepad::new(None);
@@ -655,7 +653,6 @@ fn go_to_opens_and_closes_as_a_child() {
     assert!(np.children().is_empty());
 }
 
-/// A line number past the last line leaves the caret and says so in a box.
 #[test]
 fn go_to_past_the_last_line_says_it_is_out_of_range() {
     let mut np = Notepad::new(None);
@@ -845,7 +842,7 @@ fn typed(sym: u32, utf8: Option<&str>, shift: bool) -> Event {
     })
 }
 
-/// Where a press lands on the gap before `col` on the first line.
+/// The gap before `col` on the first line.
 fn at_col(np: &Notepad, ctx: &Ctx, col: usize) -> (i32, i32) {
     let el = np.edit_layout(ctx);
     let x = multiedit::x_of(
@@ -1101,8 +1098,6 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
     assert!(np.context.is_some(), "the Menu key opens it too");
 }
 
-/// Find's Cancel lights under the pointer and goes cold when the pointer leaves; held and
-/// dragged off, it draws at rest and does not act on the release.
 #[test]
 fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     use reprisekit::controls::form::Light;
@@ -1388,8 +1383,7 @@ fn replace_swaps_the_match_then_advances() {
     np.replace_once("a", "b", true);
     assert_eq!(np.edit.text(), "b a a");
 
-    // Select "a" directly and ask to replace "z": the selection does
-    // not match the query, so the guard must refuse to swap it.
+    // The selection does not match the query.
     np.edit.place(multiedit::Pos { line: 0, col: 2 }, false);
     np.edit.place(multiedit::Pos { line: 0, col: 3 }, true);
     assert_eq!(np.edit.selected_text(), "a");
@@ -1401,8 +1395,6 @@ fn replace_swaps_the_match_then_advances() {
     );
 }
 
-/// With Match Case off, the search can select text differing in case from the query; Replace
-/// must still recognise it as the match rather than silently skipping past it.
 #[test]
 fn replace_once_ignores_case_when_match_case_is_off() {
     let mut np = Notepad::new(None);
@@ -1420,8 +1412,6 @@ fn replace_once_ignores_case_when_match_case_is_off() {
     assert_eq!(np.edit.text(), "dog cat");
 }
 
-/// Replace All rewrites the document and counts, and never opens the not-found box for a query
-/// it did replace.
 #[test]
 fn replace_all_rewrites_the_document() {
     let mut np = Notepad::new(None);
@@ -1496,8 +1486,7 @@ fn dialogs_grow_with_the_text_size() {
     assert_eq!(size(GOTO), (414, 147));
 }
 
-/// Rows are as tall as the edit font's line, so an accent over a capital clears the row above:
-/// DejaVu Sans Mono's line at 13 px is 15 px.
+/// An accent over a capital clears the row above: DejaVu Sans Mono's line at 13 px is 15 px.
 #[test]
 fn rows_are_as_tall_as_the_edit_fonts_line() {
     reprisekit::pins::fonts();
@@ -1517,8 +1506,6 @@ fn the_window_opens_at_the_text_size() {
     assert_eq!(np.initial_size(), (1136, 656));
 }
 
-/// At 200% text the window's theme is at the text size: the menu bar and the status bar
-/// grow, the text box takes what is left, and Open opens at its grown size.
 #[test]
 fn the_bars_and_the_file_dialog_grow_with_the_text_size() {
     let mut np = Notepad::new(None);
@@ -1846,7 +1833,7 @@ fn test_icons() -> IconCache {
     IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]))
 }
 
-/// The dialogs' hosts past `FileDlg`'s own step, driven with what the dialog gave out.
+/// Drives the dialogs' hosts with what a `FileDlg` gave out.
 impl Notepad {
     fn open_outcome(&mut self, out: FileEvent, icons: &mut IconCache) -> Reply {
         let Some(dlg) = self.open.as_mut() else {
@@ -1873,13 +1860,12 @@ impl Notepad {
     }
 }
 
-/// A `FileDlg` in the state `open_outcome` expects to find one in mid-flow: unlisted (no test
-/// here needs a listing) but otherwise exactly what `open_dialog` builds.
+/// As `open_dialog` builds it, but unlisted.
 fn sample_filedlg() -> FileDlg {
     sample_dlg("Open", "Open", DlgMode::Open)
 }
 
-/// [`sample_filedlg`] for `saveas_outcome`, in Save mode as `saveas_dialog` builds it.
+/// As `saveas_dialog` builds it, but unlisted.
 fn sample_savedlg() -> FileDlg {
     sample_dlg("Save As", "Save", DlgMode::Save)
 }
@@ -2191,8 +2177,6 @@ fn save_as_cp1252_that_cannot_hold_the_text_asks_over_save_as() {
     assert_eq!(np.format.encoding, Encoding::Utf8);
 }
 
-/// Yes on the save prompt with a path that cannot be written raises the error box and forgets
-/// the action, so Exit does not sit armed.
 #[test]
 fn failed_save_on_the_prompt_raises_the_box_and_drops_the_action() {
     let mut np = Notepad::new(None);
@@ -2243,8 +2227,6 @@ fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
     assert_eq!(np.path, Some(missing));
 }
 
-/// A paste is answered whenever the clipboard's owner writes it, so it can land while the box
-/// over the main window is up.
 #[test]
 fn a_paste_landing_under_the_open_dialog_asks_to_save_before_the_pick_replaces_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2266,9 +2248,8 @@ fn a_paste_landing_under_the_open_dialog_asks_to_save_before_the_pick_replaces_i
     assert_eq!(np.path.as_deref(), Some(picked.as_path()));
 }
 
-/// Unsaved "mine" with Save changes up: a paste lands under the box and No is answered. The No
-/// covers only the text the box was asked over, so the pasted text stays unsaved and the box asks
-/// again. Returns the No's reply.
+/// The No covers only the text the box was asked over, so the pasted text stays unsaved and the box
+/// asks again. Returns the No's reply.
 pub(crate) fn paste_under_savechanges_then_no(np: &mut Notepad) -> Reply {
     assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
     np.event(MAIN, Event::Pasted("pasted".into()), &mut test_ctx());
@@ -2283,7 +2264,6 @@ pub(crate) fn paste_under_savechanges_then_no(np: &mut Notepad) -> Reply {
     reply
 }
 
-/// A Notepad holding "mine", not saved.
 pub(crate) fn unsaved_mine() -> Notepad {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("mine");
@@ -2364,7 +2344,6 @@ fn a_log_off_is_told_which_text_is_unsaved_and_whether_notepad_keeps_it() {
     assert_eq!(saved.holds_log_off(), None, "nothing unsaved holds nothing");
 }
 
-/// A session end closes the window, and the text a No leaves unsaved is what a kill rescues.
 #[test]
 fn a_paste_under_save_changes_at_a_session_end_survives_no_into_the_recovery_file() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2388,7 +2367,7 @@ fn a_paste_under_save_changes_at_a_session_end_survives_no_into_the_recovery_fil
     assert!(text.contains("pasted"), "it holds the paste: {text:?}");
 }
 
-/// A Notepad showing "old", recovered into `dir/recovery` and not saved.
+/// "old", recovered into `dir/recovery` and not saved.
 fn recovered_old(dir: &Path) -> (Notepad, PathBuf) {
     let kept =
         write_recovery(&dir.join("recovery"), 1, "a", &["old"], Format::default()).expect("write");
@@ -2400,7 +2379,7 @@ fn recovered_old(dir: &Path) -> (Notepad, PathBuf) {
     (np, kept)
 }
 
-/// [`recovered_old`] with Open asked for and No answered: the Open dialog is up on `dir`.
+/// The Open dialog is up on `dir`.
 fn no_then_open(dir: &Path) -> (Notepad, PathBuf) {
     let (mut np, kept) = recovered_old(dir);
     np.confirm_then(PendingAction::Open);
@@ -2411,7 +2390,7 @@ fn no_then_open(dir: &Path) -> (Notepad, PathBuf) {
     (np, kept)
 }
 
-/// The text No gave up for Open is still unsaved, with its recovery file.
+/// The text is still unsaved, with its recovery file.
 fn kept_unsaved(np: &Notepad, kept: &Path) {
     assert_eq!(np.edit.text(), "old");
     assert!(np.dirty(), "the text stays unsaved");
@@ -2449,7 +2428,6 @@ fn a_pick_in_open_after_no_opens_without_asking_unless_a_paste_came_after() {
     assert!(np.edit.text().contains("pasted"));
 }
 
-/// A pick that fails leaves Open up with the No still standing for the next pick.
 #[test]
 fn a_pick_after_no_that_fails_keeps_the_text_and_the_next_pick_asks_nothing() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2501,8 +2479,6 @@ fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_copy_asks_no
     assert!(!kept.exists());
 }
 
-/// The recovery file stays out of the way of an open after No until a file shows, so it can be
-/// the file picked.
 #[test]
 fn picking_the_recovery_file_after_no_keeps_it_on_disk() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2613,7 +2589,6 @@ fn a_draw_failure_raises_the_box_with_the_systems_error() {
     );
 }
 
-/// Types `name` into the dialog `win`'s File name field and presses Enter.
 fn accept_typed(np: &mut Notepad, win: WinId, name: &str, ctx: &mut Ctx) {
     for ch in name.chars() {
         let utf8 = ch.to_string();
@@ -2628,9 +2603,6 @@ fn accept_typed(np: &mut Notepad, win: WinId, name: &str, ctx: &mut Ctx) {
     np.event(win, key(keysym::RETURN), ctx);
 }
 
-/// A name the Open dialog finds missing gets the dialog's own box; one Notepad then fails to
-/// read raises Notepad's box over the dialog, which stays up with the document untouched and
-/// has the keyboard back once the box closes.
 #[test]
 fn a_failed_open_from_the_dialog_raises_the_box_over_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2648,7 +2620,7 @@ fn a_failed_open_from_the_dialog_raises_the_box_over_it() {
 
     let mut np = Notepad::new(None);
     np.open_dialog();
-    // Past NAME_MAX, so the dialog cannot tell whether it is there and Notepad says why.
+    // Past NAME_MAX, so the dialog cannot tell whether it is there.
     let long = tmp.path().join(format!("{}.txt", "n".repeat(300)));
     accept_typed(&mut np, OPEN, &long.display().to_string(), &mut ctx);
     assert!(np.open.is_some(), "the dialog stays up");
@@ -2661,8 +2633,6 @@ fn a_failed_open_from_the_dialog_raises_the_box_over_it() {
     assert!(np.open.is_some(), "OK goes back to Open");
 }
 
-/// A Save As write that fails raises its box over Save As, also when it follows Yes on the
-/// overwrite question.
 #[test]
 fn a_failed_save_from_save_as_raises_the_box_over_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2712,7 +2682,6 @@ fn a_listed_subdirectory_carries_a_resolvable_id() {
     );
 }
 
-/// File > Save on a never-saved document opens Save As.
 #[test]
 fn save_on_an_untitled_document_opens_save_as() {
     let ctx = test_ctx();
@@ -2796,7 +2765,6 @@ fn the_handle_table_resolves_folder_ids() {
     );
 }
 
-/// Opening the dialog declares the child window.
 #[test]
 fn open_declares_its_child_window() {
     let mut np = Notepad::new(None);
@@ -3252,7 +3220,7 @@ fn ctrl_plus_minus_and_zero_zoom_the_text_and_the_status_bar_shows_it() {
     assert_eq!(np.zoom, 100, "View > Zoom > Restore Default Zoom");
 }
 
-/// Format > Font through its menu row, `edit` done to the dialog's form, then OK.
+/// Through the menu row and OK; `edit` changes the dialog's form.
 fn pick_font(np: &mut Notepad, ctx: &mut Ctx, edit: impl FnOnce(&mut Form)) {
     np.command(title::FORMAT, row::FONT, ctx);
     assert!(np.children().iter().any(|c| c.id == FONT && c.modal));
@@ -3634,8 +3602,6 @@ fn a_recovery_file_without_text_is_not_offered_and_goes() {
     );
 }
 
-/// Yes over an open file starts a Notepad of its own on the recovered text and leaves the file
-/// open; over typed Untitled text it does the same.
 #[test]
 fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -3704,7 +3670,6 @@ fn offering(tmp: &Path) -> (Notepad, WinId, PathBuf) {
     offering_over(tmp, None)
 }
 
-/// [`offering`] by a Notepad showing the file `open`.
 fn offering_over(tmp: &Path, open: Option<PathBuf>) -> (Notepad, WinId, PathBuf) {
     let mut np = Notepad::new(open);
     np.rescue_dir = Some(tmp.join("recovery"));
@@ -4058,8 +4023,6 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
     assert_eq!(dated.len(), "2026-11-26 14.05".len(), "{dated}");
 }
 
-/// No while the recovery dir sits on a mount that stopped answering waits for nothing; the Recycle
-/// Bin's refusal is told once it comes, on a wake.
 #[test]
 fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothing() {
     use std::time::{Duration, Instant};
@@ -4104,7 +4067,6 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
     assert!(np.recycling.is_empty());
 }
 
-/// A recycle that panicked on the recovery worker is told as a refusal, and no longer waited for.
 #[test]
 fn a_recycle_that_panicked_is_told_as_a_refusal() {
     use std::time::{Duration, Instant};
@@ -4126,14 +4088,12 @@ fn a_recycle_that_panicked_is_told_as_a_refusal() {
         && b.fields.text.contains("could not go to the Recycle Bin")));
 }
 
-/// Waits for the writes `np` queued on its home worker.
 fn written(np: &Notepad) {
     if let Some(w) = &np.writes {
         w.recv();
     }
 }
 
-/// A Notepad whose recovery dir is in `tmp`.
 fn recovering(tmp: &Path) -> Notepad {
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(tmp.join("recovery"));
@@ -4632,8 +4592,6 @@ fn only_the_window_with_the_keyboard_draws_and_blinks_its_caret() {
     assert_eq!(draw(&mut np, &ctx).pixels, unfocused.pixels);
 }
 
-/// The selection shows while the window or its Find window holds the keyboard, so a found
-/// match stays lit, and hides once the keyboard leaves both.
 #[test]
 fn the_selection_shows_while_notepad_or_its_find_window_has_the_keyboard() {
     let mut ctx = test_ctx();
@@ -4680,14 +4638,13 @@ fn time_date_writes_the_time_then_the_locales_short_date() {
     assert_eq!(time, Some(want), "{stamp:?}");
 }
 
-/// The window of the box up, which is the last child.
+/// The last child.
 fn box_win(np: &Notepad) -> WinId {
     let win = np.asks.win().expect("a box is up");
     assert_eq!(np.children().last().map(|c| c.id), Some(win));
     win
 }
 
-/// The button the box up has the focus on.
 fn focus(np: &Notepad) -> usize {
     np.asks.up().expect("a box is up").0.fields.default
 }
@@ -4707,7 +4664,7 @@ fn recovered_file(np: &Notepad) -> Option<PathBuf> {
 }
 
 impl Notepad {
-    /// Answers the box up with `button`, `None` for Escape and the close box.
+    /// `button` is None for Escape and the close box.
     pub(crate) fn answer_box(&mut self, button: Option<usize>) -> Reply {
         let ask = self.asks.close().expect("a box is up");
         self.answered(ask, button).and(self.open_accepted())
@@ -4883,8 +4840,6 @@ fn an_icon_that_decodes_late_reaches_a_waiting_box() {
     );
 }
 
-/// Ctrl+V, Ctrl+S, a file name and Enter typed while the paste is out: once it lands, Save As
-/// opens and saves under that name.
 #[test]
 fn a_name_typed_ahead_of_save_as_during_a_paste_saves_under_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -5129,8 +5084,7 @@ fn a_bad_page_value_drops_only_that_value_and_keeps_the_other_settings() {
     );
 }
 
-/// `notes.txt` holding "old", read-only, in a fresh folder; None under root, which writes
-/// through any mode.
+/// `notes.txt` holding "old", read-only; None under root, which writes through any mode.
 fn read_only_notes() -> Option<(tempfile::TempDir, PathBuf)> {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -5375,7 +5329,6 @@ fn cancel_on_saving_a_copy_out_of_a_zip_drops_the_quit_and_writes_nothing() {
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "old");
 }
 
-/// Waits for the save into a zip to end, as its wakes do.
 fn finish_zip_save(np: &mut Notepad) -> Reply {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
@@ -5402,7 +5355,6 @@ fn zip_of(dir: &std::path::Path) -> PathBuf {
     zip
 }
 
-/// What the file `notes.txt` of `zip` holds.
 fn held(zip: &std::path::Path) -> Vec<u8> {
     let argv = reprisefs::archive::open_argv(zip, std::path::Path::new("notes.txt"));
     let out = std::process::Command::new(&argv[0])
@@ -5497,14 +5449,12 @@ fn every_control_in_the_window_has_a_name() {
 /// Set in the child [`rerun`] runs a test in.
 pub(crate) const CHILD: &str = "NOTEPAD_DEAD_HOME_CHILD";
 
-/// A child process gets a test run here: in the child, true; in the parent, reruns test `name` in
-/// a child, fails it if the child is still running after [`HANG`], and returns false.
+/// True in the child; the parent reruns test `name` in one, failing it after [`HANG`].
 fn in_child(name: &str) -> bool {
     rerun(&format!("tests::{name}"), &[])
 }
 
-/// [`in_child`] for the test at `test`, its path in the crate, with the child's command line
-/// after `wrap`.
+/// `test` is the test's path in the crate; the child's command line goes after `wrap`.
 pub(crate) fn rerun(test: &str, wrap: &[&str]) -> bool {
     use std::io::Write;
     use std::time::{Duration, Instant};
@@ -5551,8 +5501,7 @@ pub(crate) fn rerun(test: &str, wrap: &[&str]) -> bool {
     false
 }
 
-/// Holds `np`'s home worker on a job it gave up on, as a home whose mount stopped answering
-/// does; the returned sender lets it go.
+/// Holds the home worker as a mount that stopped answering does, until the returned sender sends.
 pub(crate) fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     let held = np.home().send(move || {
@@ -5562,8 +5511,7 @@ pub(crate) fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
     go
 }
 
-/// The settings file blocks its reader (a FIFO) and the home worker is stuck: the start reads
-/// nothing on the loop, keeps the defaults and never writes the file it did not read.
+/// The FIFO blocks the settings file's reader.
 #[test]
 fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
     if !in_child("a_start_on_a_home_that_does_not_answer_waits_for_nothing") {
@@ -5585,8 +5533,6 @@ fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
     assert!(np.asks.is_empty(), "the files wait for the next start");
 }
 
-/// Yes on recovered text while the home does not answer: the text opens on the wake its read
-/// lands on, not before.
 #[test]
 fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
     use std::time::{Duration, Instant};
@@ -5610,8 +5556,7 @@ fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
     assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
 }
 
-/// A recovery file too large to read whole is opened and its first page read in the job that
-/// read it, never on the loop: one gone once the job ended still opens.
+/// The file is gone once the job ended, and still opens.
 #[test]
 fn yes_on_a_recovery_file_too_large_to_read_whole_pages_it_off_the_loop() {
     use std::time::{Duration, Instant};
@@ -5645,7 +5590,7 @@ fn yes_on_a_recovery_file_too_large_to_read_whole_pages_it_off_the_loop() {
     assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
 }
 
-/// A dirty Notepad rescuing into `dir`, its write held until the sender sends.
+/// Its write is held until the sender sends.
 fn rescuing(dir: &Path) -> (Notepad, std::sync::mpsc::Sender<()>) {
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.to_path_buf());
@@ -5656,7 +5601,6 @@ fn rescuing(dir: &Path) -> (Notepad, std::sync::mpsc::Sender<()>) {
     (np, go)
 }
 
-/// The rescue waits for a recovery dir that answers late, past a job held on the home worker.
 #[test]
 fn a_rescue_waits_for_a_slow_recovery_dir_past_a_held_home_job() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -5676,8 +5620,6 @@ fn a_rescue_waits_for_a_slow_recovery_dir_past_a_held_home_job() {
     );
 }
 
-/// A recovery dir that does not answer holds the dying process no longer than its wait; the
-/// text lands once the dir answers, if the process still runs.
 #[test]
 fn a_rescue_on_a_recovery_dir_that_does_not_answer_ends_within_its_wait() {
     use std::time::{Duration, Instant};
@@ -5700,7 +5642,6 @@ fn a_rescue_on_a_recovery_dir_that_does_not_answer_ends_within_its_wait() {
     }
 }
 
-/// Quit while a settings write is out hides the window, and the wake that lands it quits.
 #[test]
 fn quit_waits_hidden_for_a_settings_write_still_out() {
     use std::time::{Duration, Instant};
@@ -5725,9 +5666,8 @@ fn quit_waits_hidden_for_a_settings_write_still_out() {
     assert!(settings::load(&path).word_wrap, "the write landed");
 }
 
-/// No on an Untitled document's recovered text reads nothing on the loop: the refusal names it by
-/// the first line the prompt quoted, though the file holds other text by then. A FIFO cannot
-/// stand in for the stopped home here, as a recovery file is read only when it is a regular file.
+/// The file holds other text by then. A FIFO cannot stand in for the stopped home, as only a
+/// regular recovery file is read.
 #[test]
 fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
     use std::time::{Duration, Instant};
@@ -5869,7 +5809,6 @@ fn find_next_from_the_find_window_scrolls_the_match_to_the_main_windows_bottom_r
     );
 }
 
-/// A Notepad with its status bar shown and the CP1250 file `path` read as CP1252.
 fn misread(path: &Path) -> Notepad {
     std::fs::write(path, b"\xb3").expect("write");
     let mut np = Notepad::new(None);

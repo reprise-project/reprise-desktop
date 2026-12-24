@@ -1,6 +1,4 @@
-//! The dialogs that create, change and remove your Remote Desktop password. Create and Change
-//! ask for your login password and the new password twice; Remove asks for the login password
-//! alone.
+//! The dialogs that create, change and remove your Remote Desktop password.
 
 use std::cell::Cell;
 use std::fmt;
@@ -20,7 +18,6 @@ const LABEL_W: i32 = 170;
 const FIELD_X: i32 = MARGIN + LABEL_W + 4;
 const FIELD_W: i32 = W - MARGIN - FIELD_X;
 const ROW_H: i32 = 28;
-/// A 13 px label sits 4 px into its 20 px field.
 const LABEL_DY: i32 = 4;
 const CANCEL_X: i32 = W - MARGIN - BUTTON_W;
 const OK_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
@@ -45,7 +42,6 @@ pub struct RdPasswordDialog {
     pub action: Action,
     /// Tells this dialog's replies from those of a dialog closed before it.
     pub generation: u64,
-    /// A request is out: OK stays greyed until its reply.
     waiting: bool,
 }
 
@@ -59,7 +55,6 @@ impl fmt::Debug for RdPasswordDialog {
     }
 }
 
-/// What the dialog says for a refusal.
 pub fn refusal_text(r: AccountRefusal) -> String {
     match r {
         AccountRefusal::WrongPassword => tr!("rdpassword-wrong-password"),
@@ -176,7 +171,7 @@ impl RdPasswordDialog {
         }
     }
 
-    /// The daemon refused the request: say why, and empty the fields it was about.
+    /// Says why, and empties the fields it was about.
     pub fn refused(&mut self, r: AccountRefusal) {
         self.waiting = false;
         self.form.set_text(WHY, &refusal_text(r));
@@ -206,8 +201,6 @@ impl RdPasswordDialog {
         }
     }
 
-    /// OK is lit while no request is out, the login password is typed and, to set, the new
-    /// password is long enough and typed the same twice.
     fn follow(&mut self) {
         let ready = !self.waiting && self.complete();
         self.form.set_enabled(OK, ready);
@@ -431,7 +424,6 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// A hash of `d` drawn in each of Classic, Blue and Glass, with the test fonts.
     fn pins(d: &RdPasswordDialog) -> [u64; 3] {
         use reprisekit::interface::Interface;
         use reprisekit::raster::Canvas;
@@ -464,7 +456,6 @@ mod tests {
         got
     }
 
-    /// Create then Remove: empty, typed into, then refused.
     #[test]
     fn the_dialogs_pin_their_pixels_in_every_look() {
         let mut got = Vec::new();

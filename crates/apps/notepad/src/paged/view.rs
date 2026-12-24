@@ -1,5 +1,4 @@
-//! The window over a [`Paged`] file: showing it, turning pages, Find, Go To and Save As, and the
-//! box a long walk shows with its Cancel.
+//! The window over a [`Paged`] file, and the box a long walk shows with its Cancel.
 
 use super::walk::{Found, Outcome, Task, Walk};
 use super::{Change, PAGE_BYTES, Page, Paged};
@@ -13,10 +12,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// How long a cancelled walk may take to stop before the window says its read is stuck.
+/// After a Cancel, before the window says the read is stuck.
 const STUCK_AFTER: Duration = Duration::from_secs(2);
 
-/// Where [`Notepad::turn_to`] puts the caret on the page it shows.
+/// Where a page turn puts the caret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum At {
     Top,
@@ -24,7 +23,7 @@ pub(crate) enum At {
     Bottom,
     End,
     Line(usize),
-    /// `Pos` on the page, or as near as the page has.
+    /// Or as near as the page has.
     Pos(Pos),
 }
 
@@ -32,13 +31,13 @@ pub(crate) enum At {
 pub(crate) struct Walking {
     walk: Walk,
     then: Then,
-    /// The box's text without the percent: what the walk does.
+    /// The box's text, without the percent.
     doing: String,
     cancelled_at: Option<Instant>,
 }
 
 enum Then {
-    /// Show page `k` with the caret `at`, select a found match, and with `goto` close Go To.
+    /// Select a found match; `goto` closes Go To.
     Turn {
         k: usize,
         at: At,
@@ -53,8 +52,7 @@ enum Then {
 /// A recovery file opened a page at a time, with its first page read.
 pub(crate) type Opened = io::Result<(Paged, io::Result<Page>)>;
 
-/// Opens recovery file `file` a page at a time and reads its first page, never through a link.
-/// Off the loop: the file lies under home.
+/// Never through a link. Off the loop: the file lies under home.
 pub(crate) fn page_recovered(file: &Path) -> Opened {
     let mut p = Paged::from_file(
         reprisefs::ops::open_regular_nofollow(file)?,
@@ -67,10 +65,8 @@ pub(crate) fn page_recovered(file: &Path) -> Opened {
 }
 
 impl Notepad {
-    /// Opens recovery file `file`, too large to read whole, read-only a page at a time as an
-    /// Untitled document it owns, from its first page as [`page_recovered`] read it: its Save As
-    /// copies the text out and then lets the file go. A failure leaves the file for the next
-    /// start.
+    /// Shown as an Untitled document that owns the file: Save As copies the text out and then lets
+    /// the file go. A failure leaves the file for the next start.
     pub(crate) fn open_paged_recovered(&mut self, claim: Claim, name: &str, opened: Opened) {
         match opened {
             Ok((p, first)) => {
@@ -86,8 +82,7 @@ impl Notepad {
         }
     }
 
-    /// Opens `path` read-only a page at a time on the loop, with pages of `page_bytes`, a
-    /// multiple of 4, and no size check.
+    /// On the loop and without a size check; `page_bytes` is a multiple of 4.
     #[cfg(test)]
     pub(crate) fn open_paged_with(
         &mut self,
@@ -104,8 +99,7 @@ impl Notepad {
         }
     }
 
-    /// Shows `paged`, the file `path` (`None` for Untitled) with `stamp`, from its first page
-    /// read as `first`. Whether it did; a failed read says why.
+    /// `path` is None for Untitled, `first` the first page. False, saying why, for a failed read.
     pub(crate) fn show_paged_from(
         &mut self,
         paged: Paged,
@@ -173,10 +167,9 @@ impl Notepad {
         self.sync_menus();
     }
 
-    /// Shows page `k` with the caret `at`, read on a walk that first counts the pages before it
-    /// when they are not counted. A counted page is waited for up to [`WAIT`], so a turn on a
-    /// disk that answers shows at once. Whether it shows the page or reads toward it; a failed
-    /// read keeps the page shown and says why.
+    /// Reads page `k` on a walk that first counts the pages before it. A counted page is waited for
+    /// up to [`WAIT`], so a turn on a disk that answers shows at once. False when the read failed:
+    /// the page shown stays.
     pub(crate) fn turn_to(&mut self, k: usize, at: At) -> bool {
         self.turn_selecting(k, at, None)
     }
@@ -185,8 +178,7 @@ impl Notepad {
         self.turn(k, at, select, false, Instant::now() + WAIT)
     }
 
-    /// [`Notepad::turn_selecting`] waiting for a counted page until `until`, closing Go To once
-    /// the page shows with `goto`.
+    /// Waits for a counted page until `until`; `goto` closes Go To once the page shows.
     fn turn(
         &mut self,
         k: usize,
@@ -214,7 +206,6 @@ impl Notepad {
         started
     }
 
-    /// The walk box's text for a read of a page, `counted` or not.
     fn walk_doing(&self, counted: bool) -> String {
         match counted {
             true => tr!("paged-reading", name = self.paged_name()),
@@ -222,8 +213,8 @@ impl Notepad {
         }
     }
 
-    /// Gives the walk under way until `until` to end, and takes its end if it did. A walk
-    /// started by that end shares the same wait.
+    /// Waits until `until` for the walk under way to end. A walk that its end starts shares the
+    /// wait.
     fn settle_walk(&mut self, until: Instant) {
         let wait = until.saturating_duration_since(Instant::now());
         let ended = (self.walking.as_mut()).and_then(|w| w.walk.wait_for(wait));
@@ -232,8 +223,7 @@ impl Notepad {
         }
     }
 
-    /// Ctrl+Home and Ctrl+End over a file shown a page at a time show its first and last page.
-    /// Whether the key was taken.
+    /// Ctrl+Home and Ctrl+End. Whether the key was taken.
     pub(crate) fn paged_jump(&mut self, key: &MultiKey) -> bool {
         let Some((page, count)) = self.paged.as_ref().map(|p| (p.page, p.count())) else {
             return false;
@@ -246,8 +236,8 @@ impl Notepad {
         to != page && self.turn_to(to, at)
     }
 
-    /// A move that left the caret where it was, at an edge of a page of a file shown a page at
-    /// a time, shows the next page that way. Whether it did.
+    /// A move that left the caret in place at an edge of the page shows the next page that way.
+    /// Whether it did.
     pub(crate) fn paged_edge(&mut self, key: &MultiKey) -> bool {
         let Some((page, count)) = self.paged.as_ref().map(|p| (p.page, p.count())) else {
             return false;
@@ -282,7 +272,7 @@ impl Notepad {
         self.fail(&text);
     }
 
-    /// Raises the note the first time a walk saw the file changed.
+    /// Once, for a change a walk saw.
     fn note_change(&mut self) {
         let Some(change) = self.paged.as_mut().and_then(Paged::take_change) else {
             return;
@@ -295,9 +285,9 @@ impl Notepad {
         self.fail(&text);
     }
 
-    /// Find Next over a file shown a page at a time: the page shown from the selection on, then
-    /// on a walk each other page in the search's direction, then the page shown from its other
-    /// end. Whether a match is selected now; a walk selects one when it ends.
+    /// The page shown from the selection on, then on a walk the other pages in the search's
+    /// direction, then the page shown from its other end. Whether a match is selected now; a walk
+    /// selects one when it ends.
     pub(crate) fn find_paged(&mut self, query: &str, opts: &FindOpts) -> Option<bool> {
         let shown = self.paged.as_ref()?.page;
         let (start, end) = self.edit.selection();
@@ -316,7 +306,7 @@ impl Notepad {
         Some(false)
     }
 
-    /// The end of a Find walk that found nothing elsewhere: the page shown from its other end.
+    /// The other pages had no match: the page shown from its other end.
     fn find_around(&mut self, query: &str, opts: &FindOpts) -> bool {
         let lines = self.edit.lines();
         let around = match opts.down {
@@ -335,9 +325,8 @@ impl Notepad {
         false
     }
 
-    /// Go To over a file shown a page at a time: `line` (1-based) counts from the file's start.
-    /// The line is found on a walk, waited for up to [`WAIT`] when its page is counted, and the
-    /// walk's end closes Go To once the line shows. Whether Go To closed now.
+    /// `line` is 1-based from the file's start. Whether Go To closed now; else the walk's end
+    /// closes it.
     pub(crate) fn go_to_paged(&mut self, line: u64) -> Option<bool> {
         let counted = self.paged.as_ref()?.counted_page_of(line - 1).is_some();
         let doing = self.walk_doing(counted);
@@ -347,7 +336,7 @@ impl Notepad {
         Some(self.goto.is_none())
     }
 
-    /// The caret's 0-based line in the whole file.
+    /// 0-based, in the whole file.
     pub(crate) fn file_line(&self) -> u64 {
         let first = (self.paged.as_ref())
             .and_then(|p| p.first_line(p.page))
@@ -355,8 +344,7 @@ impl Notepad {
         first + self.edit.caret().line as u64
     }
 
-    /// The characters before the caret's line on the pages before the one shown: a line longer
-    /// than a page starts on an earlier one.
+    /// A line longer than a page starts on an earlier page: its characters there.
     pub(crate) fn file_col_before(&self) -> u64 {
         match self.edit.caret().line {
             0 => (self.paged.as_ref())
@@ -366,9 +354,8 @@ impl Notepad {
         }
     }
 
-    /// Save As of a file shown a page at a time: a walk copying its bytes as they are on disk,
-    /// up to its size when opened, and opening the copy; no copy when `path` is that very file.
-    /// A file that changed since it opened raises the note when the copy ends.
+    /// Copies the bytes on disk, up to the size when opened, on a walk and opens the copy; no copy
+    /// when `path` is that very file.
     pub(crate) fn saveas_paged(&mut self, path: PathBuf) -> Option<Reply> {
         self.paged.as_ref()?;
         let doing = tr!(
@@ -380,8 +367,8 @@ impl Notepad {
         Some(Reply::redraw_all())
     }
 
-    /// The copy at `path` landed, `opened` as the walk opened it: the view goes on from it, on
-    /// the same page. A recovery file goes only once its text is in another file.
+    /// The view goes on from the copy, on the same page. A recovery file goes only once its text is
+    /// in another file.
     fn copied(&mut self, path: PathBuf, opened: io::Result<(Paged, Option<Stamp>)>) -> Reply {
         self.recent.record(&path);
         if !self.rescued_is(&path) {
@@ -422,8 +409,7 @@ impl Notepad {
         }
     }
 
-    /// Starts `task` on a walk whose end does `then`; its box, saying `doing`, comes up once it
-    /// runs past [`SHOW_AFTER`]. Whether it started.
+    /// The box comes up once the walk runs past [`SHOW_AFTER`]. Whether the walk started.
     fn walk(&mut self, task: Task, then: Then, doing: String) -> bool {
         let Some(p) = self.paged.as_ref() else {
             return false;
@@ -458,23 +444,20 @@ impl Notepad {
         }
     }
 
-    /// Whether a walk is under way.
     #[cfg(test)]
     pub(crate) fn walking(&self) -> bool {
         self.walking.is_some()
     }
 
-    /// Whether a walk under way holds `ev` back from the windows but the boxes': all input, but
-    /// the close box once the walk was cancelled, so a read stuck on a hung disk cannot keep
-    /// the window open.
+    /// All input, but the close box once the walk was cancelled, so a read stuck on a hung disk
+    /// cannot keep the window open.
     pub(crate) fn walk_holds(&self, ev: &repriseapp::Event) -> bool {
         self.walking.as_ref().is_some_and(|w| {
             w.cancelled_at.is_none() || !matches!(ev, repriseapp::Event::CloseRequest)
         })
     }
 
-    /// On a wake: ends a walk that ended, else brings its box up on time and shows how far it
-    /// got, or says a cancelled one is stuck.
+    /// On a wake: ends a walk that ended, else brings up or updates its box.
     pub(crate) fn walk_woke(&mut self) -> bool {
         self.walk_woke_at(Instant::now())
     }
@@ -517,7 +500,7 @@ impl Notepad {
         true
     }
 
-    /// The walk's box closed: Cancel, Escape or its close box.
+    /// By Cancel, Escape or its close box.
     pub(crate) fn walk_cancelled(&mut self) {
         if let Some(w) = &mut self.walking {
             w.walk.cancel();
@@ -525,8 +508,8 @@ impl Notepad {
         }
     }
 
-    /// Takes the end of the walk under way. `settling` is the wait a page turn it starts shares:
-    /// the one its end was waited for, else a [`WAIT`] of its own.
+    /// `settling` is the wait a page turn it starts shares: the one its end was waited for, else a
+    /// [`WAIT`] of its own.
     fn walk_ended(&mut self, counted: Option<Paged>, outcome: Outcome, settling: Option<Instant>) {
         let Some(w) = self.walking.take() else {
             return;
@@ -607,7 +590,7 @@ impl Notepad {
         }
     }
 
-    /// Runs `walk` as the walk under way, one that counts toward nothing.
+    /// It counts toward nothing.
     #[cfg(test)]
     pub(crate) fn walk_on(&mut self, walk: Walk) {
         self.walking = Some(Walking {
@@ -618,7 +601,6 @@ impl Notepad {
         });
     }
 
-    /// Waits for the walk under way and takes its end.
     #[cfg(test)]
     pub(crate) fn finish_walk(&mut self) {
         if let Some(w) = self.walking.as_mut() {

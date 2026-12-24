@@ -21,7 +21,6 @@ use reprisekit::textedit::keysym;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-/// What the picker's Accept does with its items.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     Move,
@@ -599,9 +598,8 @@ impl Explorer {
         self.record_undos(ctx, move |undos| undos.push(made));
     }
 
-    /// Lands the picker writes its Cancel or Accept left on disk ([`Explorer::browse_left`]): their
-    /// undo entries and the Folders pane. Some when one did, with what a view moved by a rename
-    /// replies.
+    /// Lands the writes the picker's Cancel or Accept left on disk ([`Explorer::browse_left`]).
+    /// Some when one did, with what a view moved by a rename replies.
     fn take_browse_left(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut landed = false;
         let mut reply = Reply::none();
@@ -714,7 +712,6 @@ impl Explorer {
         Some(moved.unwrap_or_default())
     }
 
-    /// Judges the picker's buttons for a new pick on a listing thread ([`Browse::judge`]).
     pub(crate) fn sync_browse_buttons(&self, b: &mut Browse, ctx: &Ctx) {
         let Some(read) = b.judge() else {
             return;
@@ -728,9 +725,7 @@ impl Explorer {
         }
     }
 
-    /// Reads the picker's node standing for `place` again when it was opened, as
-    /// [`Explorer::refill_tree_node`] does for the Folders tree. True when the node was filled
-    /// at once; a late read lands through [`Explorer::take_browse`].
+    /// True when the node was filled at once; a late read lands through [`Explorer::take_browse`].
     pub(crate) fn refill_browse_node(&mut self, place: &Place, ctx: &mut Ctx) -> bool {
         let Some(Dialog::Browse(mut b)) = self.take_up_if(|d| matches!(d, Dialog::Browse(_)))
         else {
@@ -765,8 +760,8 @@ impl Explorer {
         filled
     }
 
-    /// Reads the children of the picker's node at `path`, standing for `place`: true when they
-    /// filled it at once, else they land through [`Explorer::take_browse`].
+    /// True when the children filled the node at once, else they land through
+    /// [`Explorer::take_browse`].
     fn fill_browse_node(
         &self,
         b: &mut Browse,
@@ -806,9 +801,8 @@ impl Explorer {
         }
     }
 
-    /// Takes the picker's reads that landed after their wait: the walk to the items' folder,
-    /// opened nodes, the pick's judging and a Make New Folder or rename, a closed picker's too.
-    /// Some when one did, with what a view moved by a rename replies.
+    /// Takes the picker's reads that landed after their wait, a closed picker's too. Some when one
+    /// did, with what a view moved by a rename replies.
     pub(crate) fn take_browse(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let left = self.take_browse_left(ctx);
         let Some(Dialog::Browse(mut b)) = self.take_up_if(|d| matches!(d, Dialog::Browse(_)))

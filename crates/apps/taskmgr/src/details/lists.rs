@@ -1,6 +1,5 @@
-//! The Threads and the Files and network tabs: a sortable list filling each page, refilled from
-//! the newest reading while its tab shows, with the selected row and the caret kept. The list is
-//! a Tab stop between the tab strip and Close, and takes the keyboard on a press.
+//! The Threads and the Files and network tabs: a sortable list filling each page, refilled from the
+//! newest reading while its tab shows. The list is a Tab stop between the tab strip and Close.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -22,24 +21,23 @@ use super::{Sheet, Tab, percent, state_text};
 use crate::sample::share;
 use crate::sockets::{Proto, socket_inode};
 
-/// Where a list sits on its page, in the page's 100% coordinates.
+/// In the page's 100% coordinates.
 pub(super) const LIST: Rect = Rect::new(15, 40, 331, 364);
 
-/// A row of a list tab.
 pub trait Line: Clone {
-    /// The number that breaks ties: a thread's TID, a descriptor's number.
+    /// Breaks ties: a thread's TID, a descriptor's number.
     fn id(&self) -> i32;
-    /// Whether `other` is this row in another reading. A descriptor's number is reused once it
-    /// is closed, so a descriptor is also its target.
+    /// Whether `other` is this row in another reading. A closed descriptor's number is reused, so a
+    /// descriptor is also its target.
     fn same(&self, other: &Self) -> bool {
         self.id() == other.id()
     }
     fn cells(&self, words: &Words) -> Vec<String>;
-    /// How column `col` orders two rows; the id breaks ties.
+    /// The caller breaks ties by [`Self::id`].
     fn order(&self, other: &Self, col: usize) -> Ordering;
 }
 
-/// The cell words, looked up once per sheet rather than once per row and reading.
+/// Looked up once per sheet rather than once per row and reading.
 pub struct Words {
     /// "0%" to "100%".
     percents: Vec<String>,
@@ -88,10 +86,10 @@ impl Words {
 pub struct ThreadLine {
     pub tid: i32,
     pub name: String,
-    /// The name lowercased, which the Name column sorts by.
+    /// What the Name column sorts by.
     folded: String,
     pub state: char,
-    /// Its share of the machine since the last reading, in percent.
+    /// Of the machine since the last reading, in percent.
     pub cpu: f64,
 }
 
@@ -122,12 +120,10 @@ impl Line for ThreadLine {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileLine {
     pub file: OpenFile,
-    /// What the third column says of it ([`file_text`]).
     pub text: String,
 }
 
-/// What the Files and network tab says a descriptor refers to: a TCP or UDP socket's protocol,
-/// local and remote address and state, another socket's inode, else its link.
+/// A TCP or UDP socket's protocol, addresses and state, another socket's inode, else its link.
 pub fn file_text(f: &OpenFile) -> String {
     let Some(s) = &f.socket else {
         return match socket_inode(f.target.as_bytes()) {
@@ -181,18 +177,16 @@ impl Line for FileLine {
     }
 }
 
-/// A list tab's list and the rows it shows, in the order it shows them.
 pub struct Table<T> {
     pub list: List,
     pub rows: Vec<T>,
-    /// The column sorted by, and whether ascending.
+    /// The column, and whether ascending.
     sort: (usize, bool),
-    /// A reading's rows while the tab is hidden, shown once it opens.
+    /// Read while the tab was hidden, shown once it opens.
     pending: Option<Got<Vec<T>>>,
 }
 
 impl<T: Line> Table<T> {
-    /// An empty list sorted up by column `col`.
     fn new(columns: Vec<Column>, col: usize) -> Table<T> {
         let mut list = List::new(columns);
         list.view.frame = true;
@@ -209,8 +203,8 @@ impl<T: Line> Table<T> {
         }
     }
 
-    /// Shows the rows [`Self::put`] left, sorted, with the selected row kept selected and the
-    /// caret on its row; where `/proc` refused them the empty list says Access denied.
+    /// Shows the rows [`Self::put`] left, keeping the selected row and the caret's; where `/proc`
+    /// refused them the empty list says Access denied.
     fn show(&mut self, words: &Words) {
         let Some(rows) = self.pending.take() else {
             return;
@@ -224,12 +218,11 @@ impl<T: Line> Table<T> {
         self.refill(keep, words);
     }
 
-    /// A reading's rows, shown by the next [`Self::show`].
+    /// Shown by the next [`Self::show`].
     fn put(&mut self, rows: Got<Vec<T>>) {
         self.pending = Some(rows);
     }
 
-    /// The selected row, and the caret's row with its index.
     fn kept(&self) -> (Option<T>, Option<(usize, T)>) {
         let sel = &self.list.view.selection;
         let picked = self.list.selected().and_then(|i| self.rows.get(i)).cloned();
@@ -251,7 +244,7 @@ impl<T: Line> Table<T> {
             .collect();
         let find = |row: &T| self.rows.iter().position(|r| r.same(row));
         let at = picked.as_ref().and_then(find);
-        // A caret whose row went stays where it was, on the row that took its place.
+        // A caret whose row went stays on the row that took its place.
         let last = self.rows.len().checked_sub(1);
         let focus = caret.and_then(|(i, row)| find(&row).or(last.map(|l| i.min(l))));
         let sel = &mut self.list.view.selection;
@@ -261,7 +254,7 @@ impl<T: Line> Table<T> {
         view.top = view.top.min(self.rows.len().saturating_sub(1));
     }
 
-    /// A click on column `col`'s title: it sorts by it, a second click the other way.
+    /// A second click on the same title sorts the other way.
     pub(super) fn sort_by(&mut self, col: usize, words: &Words) {
         let ascending = match self.sort {
             (old, asc) if old == col => !asc,
@@ -274,13 +267,11 @@ impl<T: Line> Table<T> {
     }
 }
 
-/// The list tabs' state on a sheet.
 pub struct Lists {
     pub threads: Table<ThreadLine>,
     pub files: Table<FileLine>,
-    /// Whether the open page's list holds the keyboard.
     pub focused: bool,
-    /// Each thread's clock ticks and every core's at the last reading, for its CPU share.
+    /// At the last reading, for each thread's CPU share.
     ticks: HashMap<i32, u64>,
     cpu_total: Option<u64>,
     words: Words,
@@ -322,9 +313,8 @@ impl Lists {
         }
     }
 
-    /// The threads and descriptors of one reading, shown on `open`'s list now and on the other
-    /// once its tab opens. A thread's CPU is its share of what every core counted since the last
-    /// reading (`cpu_total` now), as the Processes page's.
+    /// Shown on `open`'s list now and on the other once its tab opens. A thread's CPU is its share
+    /// of what every core counted since the last reading.
     pub fn put(
         &mut self,
         threads: &Got<Vec<Thread>>,
@@ -384,7 +374,6 @@ impl Lists {
         self.show(open);
     }
 
-    /// Shows the newest reading on `open`'s list, when it has one not shown yet.
     pub fn show(&mut self, open: Option<Tab>) {
         match open {
             Some(Tab::Threads) => self.threads.show(&self.words),
@@ -415,38 +404,37 @@ impl Lists {
     }
 }
 
-/// What the open page's list made of an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Took {
-    /// The list took it; the sheet does not see it.
-    Taken { redraw: bool },
-    /// The sheet sees it too; `redraw` when the list moved or lit.
-    Pass { redraw: bool },
+    Taken {
+        redraw: bool,
+    },
+    /// The sheet sees it too.
+    Pass {
+        redraw: bool,
+    },
 }
 
 const PASS: Took = Took::Pass { redraw: false };
 
 impl Sheet {
-    /// The open tab, when it is a list's.
+    /// None on a tab without a list.
     pub(super) fn list_tab(&self) -> Option<Tab> {
         let tab = Tab::ALL.get(self.sheet.tabs.open).copied()?;
         matches!(tab, Tab::Threads | Tab::Files).then_some(tab)
     }
 
-    /// Shows the newest reading on the open tab's list; the host calls it after each event, which
-    /// may have opened another tab.
+    /// Called after each event, which may have opened another tab.
     pub fn sync_lists(&mut self) {
         let tab = self.list_tab();
         self.lists.show(tab);
     }
 
-    /// The open page's list's rect on the surface.
     fn list_rect(&self) -> Rect {
         self.sheet.on_page(LIST)
     }
 
-    /// Give the lists the keyboard or take it away; given it, the list lands on its first row
-    /// with nothing picked.
+    /// With `on` the list lands on its first row with nothing picked.
     fn focus_list(&mut self, on: bool) {
         let tab = self.list_tab();
         let l = &mut self.lists;
@@ -463,7 +451,7 @@ impl Sheet {
         }
     }
 
-    /// An event on the sheet's window, as the open page's list sees it first.
+    /// The open page's list sees the event before the sheet.
     pub fn list_input(&mut self, ev: &Event, ctx: &Ctx) -> Took {
         let Some(tab) = self.list_tab() else {
             if self.lists.focused {
@@ -534,7 +522,7 @@ impl Sheet {
         }
     }
 
-    /// Tab on a list page: the list is the stop between the tab strip and Close.
+    /// The list is the stop between the tab strip and Close.
     fn list_tab_key(&mut self, back: bool) -> Took {
         if self.lists.focused {
             self.focus_list(false);
@@ -554,7 +542,7 @@ impl Sheet {
         Took::Taken { redraw: true }
     }
 
-    /// Draws the open page's list, when it has one, over the page `p` drew.
+    /// Over the page `p` drew.
     pub fn draw_list(&self, c: &mut Canvas, ctx: &Ctx, p: &Paint, px: u32) {
         let Some(tab) = self.list_tab() else {
             return;
@@ -567,8 +555,7 @@ impl Sheet {
         listview::draw(c, &ctx.text, &p, &list.view, &lay, lit, px);
     }
 
-    /// Adds the open page's list's nodes under `panel`, named after its tab, and gives it the
-    /// reader's focus while it holds the keyboard.
+    /// Under `panel`, named after its tab; has the reader's focus while it holds the keyboard.
     pub fn access_list(&self, tree: &mut Tree, panel: NodeId, ctx: &Ctx) {
         let Some(tab) = self.list_tab() else {
             return;

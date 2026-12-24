@@ -1,6 +1,5 @@
-//! The control strip a look with one draws across the window's foot in place of the toolbar: the
-//! toolbar's buttons as the kit's picture strip, each running its toolbar button's row, so the
-//! toolbar's press, release and tip code serves both.
+//! The control strip across the window's foot, in place of the toolbar in a look that has one. Each
+//! button runs its toolbar button's row, so the toolbar's press, release and tip code serves both.
 
 use super::*;
 use repriseapp::KeyInput;
@@ -9,7 +8,6 @@ use reprisekit::controls::imageview::Zoom;
 use reprisekit::controls::picturebar::{self, Button, Key, PictureBar};
 use reprisekit::textedit::keysym;
 
-/// Which part of the window has the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Pane {
     #[default]
@@ -18,8 +16,7 @@ pub(crate) enum Pane {
     Strip,
 }
 
-/// The toolbar button a strip button stands for; the size button is Actual Size while the
-/// picture is fitted, Fit to Window otherwise.
+/// The size button is Actual Size while the picture is fitted, Fit to Window otherwise.
 fn button_id(b: Button, fitted: bool) -> &'static str {
     match b {
         Button::ZoomIn => "zoomin",
@@ -50,7 +47,6 @@ impl Viewer {
         self.view.zoom == Zoom::Fit
     }
 
-    /// The toolbar button strip button `b` runs.
     pub(crate) fn strip_index(&self, b: Button) -> Option<usize> {
         Viewer::button_index(button_id(b, self.fitted()))
     }
@@ -61,7 +57,6 @@ impl Viewer {
             .find(|&b| self.strip_index(b) == Some(i))
     }
 
-    /// The strip as it shows: live as the rows its buttons run, hot and held as the toolbar's.
     pub(crate) fn strip_model(&self) -> PictureBar {
         let mut bar = PictureBar {
             fitted: self.fitted(),
@@ -79,7 +74,7 @@ impl Viewer {
         bar
     }
 
-    /// The toolbar button under (`x`, `y`) on the strip; a greyed one takes no pointer.
+    /// A greyed button takes no pointer.
     pub(crate) fn strip_at(&self, l: &picturebar::Layout, x: i32, y: i32) -> Option<usize> {
         let b = picturebar::hit(l, x, y)?;
         self.strip_model()
@@ -92,8 +87,7 @@ impl Viewer {
         picturebar::draw(c, paint, &self.strip_model(), l);
     }
 
-    /// Hands the keyboard to `pane`: the command bar and the strip start on their first live part,
-    /// or their last when `back`.
+    /// The command bar and the strip start on their first live part, or their last when `back`.
     pub(crate) fn focus_pane(&mut self, pane: Pane, back: bool, ctx: &Ctx) {
         self.pane = pane;
         self.commands.blur();
@@ -114,8 +108,7 @@ impl Viewer {
         }
     }
 
-    /// Tab and Shift+Tab: the picture, the command bar, the strip, round again. Out of a look
-    /// with the bars, the picture keeps the keyboard.
+    /// The picture, the command bar, the strip, round again.
     pub(crate) fn tab(&mut self, back: bool, ctx: &Ctx) -> Reply {
         if !self.glass(ctx) {
             return Reply::none();
@@ -130,8 +123,6 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// A key while the strip has the keyboard: the arrows, Home and End walk it, Enter or Space
-    /// runs the button on, Escape hands the keyboard back to the picture.
     pub(crate) fn strip_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let l = self.strip_layout(ctx)?;
         if k.mods.ctrl || k.mods.alt {
@@ -164,8 +155,7 @@ impl Viewer {
         })
     }
 
-    /// The strip's toolbar under the window, named by the rows its buttons run, and the button
-    /// the keyboard is on while it has it.
+    /// Returns the button the keyboard is on, while the strip has it.
     pub(crate) fn access_strip(&self, tree: &mut Tree, ctx: &Ctx) -> Option<NodeId> {
         let l = self.strip_layout(ctx)?;
         let bar = self.strip_model();

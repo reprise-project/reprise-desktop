@@ -139,13 +139,11 @@ impl ConnectionHandler for Handler {
     }
 }
 
-/// A layout whose client connected with `monitors`.
 #[cfg(test)]
 pub fn connected(monitors: Vec<Monitor>) -> ClientLayout {
     scaled(monitors, Vec::new(), None)
 }
 
-/// A layout whose client connected with `monitors`, their extended data and a desktop scale.
 #[cfg(test)]
 pub fn scaled(
     monitors: Vec<Monitor>,
@@ -166,7 +164,6 @@ pub fn scaled(
     layout
 }
 
-/// Extended data giving a monitor `scale` percent.
 #[cfg(test)]
 pub fn at_scale(scale: u32) -> ExtendedMonitorInfo {
     ExtendedMonitorInfo {
@@ -178,7 +175,6 @@ pub fn at_scale(scale: u32) -> ExtendedMonitorInfo {
     }
 }
 
-/// A primary 2560x1440 monitor with a 1920x1080 one to its right.
 #[cfg(test)]
 pub fn two_monitors() -> Vec<Monitor> {
     use ironrdp_pdu::gcc::MonitorFlags;

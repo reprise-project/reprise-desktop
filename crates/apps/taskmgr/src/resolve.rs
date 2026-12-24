@@ -1,8 +1,6 @@
-//! Host names for the Networking page's Remote Host column, by reverse DNS. One thread looks up
-//! the addresses asked, through a bounded queue, off the event loop and the sampler, and wakes
-//! the loop once a burst of answers is in. An answer, a failed lookup too, is kept for a while;
-//! loopback, link-local, multicast and broadcast addresses are never looked up, and nothing
-//! asked is looked up once the column stops showing.
+//! Host names for the Networking page's Remote Host column, by reverse DNS on one thread, which
+//! wakes the loop once a burst of answers is in. Nothing asked is looked up once the column stops
+//! showing.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::CStr;
@@ -12,9 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::time::{Duration, Instant};
 
-/// How long a found name is kept before it is looked up again.
 const FOUND_TTL: Duration = Duration::from_secs(600);
-/// How long an address with no name waits before it is looked up again.
 const FAILED_TTL: Duration = Duration::from_secs(120);
 /// Addresses waiting for the thread; one asked past it is asked again at the next reading.
 const QUEUE: usize = 64;
@@ -28,14 +24,12 @@ type Answer = (IpAddr, Option<String>);
 pub struct Hosts {
     /// Each address's name (None where it has none) and when it goes stale.
     known: HashMap<IpAddr, (Option<String>, Instant)>,
-    /// Addresses sent to the thread and not answered yet.
     asked: HashSet<IpAddr>,
     queue: Option<SyncSender<(u64, IpAddr)>>,
     /// Bumped by [`Hosts::stop`]; the thread skips addresses asked before it.
     round: Arc<AtomicU64>,
     answers: (Sender<Answer>, Receiver<Answer>),
     lookup: fn(IpAddr) -> Option<String>,
-    /// Runs once a burst of answers is posted.
     pub wake: Option<repriseapp::Waker>,
 }
 
@@ -65,7 +59,6 @@ impl Hosts {
         self.known.get(&ip)?.0.as_deref()
     }
 
-    /// Drops the addresses asked and not looked up yet, as the column stops showing.
     pub fn stop(&mut self) {
         if !self.asked.is_empty() {
             self.round.fetch_add(1, Ordering::Relaxed);
@@ -91,14 +84,13 @@ impl Hosts {
         }
     }
 
-    /// Keeps `name` for `ip` as if the thread had just answered.
     #[cfg(test)]
     pub fn know(&mut self, ip: IpAddr, name: &str, now: Instant) {
         self.known.insert(ip, (Some(name.into()), now + FOUND_TTL));
     }
 
-    /// Takes the answers the thread posted; true when any came. Past [`KEEP`] the names going
-    /// stale first are dropped, never one just answered, which would be asked again at once.
+    /// True when any answer came. Past [`KEEP`] a name just answered is never dropped, as it would
+    /// be asked again at once.
     pub fn take(&mut self, now: Instant) -> bool {
         let mut fresh = HashSet::new();
         for (ip, name) in self.answers.1.try_iter() {
@@ -127,8 +119,7 @@ impl Hosts {
     }
 }
 
-/// The lookup thread: answers each address asked in the current round, waking the loop when
-/// the queue runs dry, and every [`WAKE_EVERY`] through a long burst.
+/// Wakes the loop when the queue runs dry, and every [`WAKE_EVERY`] through a long burst.
 fn resolver(
     rx: &Receiver<(u64, IpAddr)>,
     out: &Sender<Answer>,
@@ -159,8 +150,6 @@ fn resolver(
     }
 }
 
-/// Whether `ip` is worth a lookup: not loopback, link-local, multicast, broadcast or
-/// unspecified.
 fn looked_up(ip: IpAddr) -> bool {
     let local = match ip {
         IpAddr::V4(a) => a.is_link_local() || a.is_broadcast(),
@@ -169,7 +158,6 @@ fn looked_up(ip: IpAddr) -> bool {
     !(ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || local)
 }
 
-/// `ip`'s name by reverse DNS through the system resolver; None where it has none.
 pub fn reverse(ip: IpAddr) -> Option<String> {
     // SAFETY: an all-zero sockaddr_storage is a valid, empty address.
     let mut sa: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
@@ -222,7 +210,6 @@ mod tests {
         }
     }
 
-    /// Takes the thread's next answer.
     fn answered(h: &mut Hosts, now: Instant) {
         let got = h.answers.1.recv_timeout(Duration::from_secs(5)).unwrap();
         h.answers.0.send(got).unwrap();

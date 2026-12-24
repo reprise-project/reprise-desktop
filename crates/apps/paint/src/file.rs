@@ -1,5 +1,4 @@
-//! Reading and writing pictures. Anything `repriseapp::decode` reads opens; PNG, JPEG, JPEG XL
-//! and BMP save through `reprisefs::stillfile`.
+//! Reading and writing pictures, through `repriseapp::decode` and `reprisefs::stillfile`.
 
 use crate::bitmap::Bitmap;
 use crate::doc::{Doc, Untold};
@@ -15,17 +14,15 @@ use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::path::Path;
 
-/// `bytes` as a picture, turned upright by its Exif orientation.
+/// Upright by its Exif orientation.
 pub fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
     decode_with(&Decoders::viewer_set(), bytes)
 }
 
-/// [`decode`] by `decoders`.
 pub fn decode_with(decoders: &Decoders, bytes: &[u8]) -> Result<Bitmap, String> {
     decode_canvas(decoders, bytes).map(|c| Bitmap::from_canvas(&c))
 }
 
-/// [`decode_with`]'s picture as the canvas it was decoded to.
 pub fn decode_canvas(decoders: &Decoders, bytes: &[u8]) -> Result<Canvas, String> {
     decoders
         .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
@@ -48,7 +45,6 @@ pub fn open(path: &Path) -> Result<(Doc, Option<Stamp>), String> {
     open_with(&Decoders::viewer_set(), path)
 }
 
-/// [`open`] by `decoders`.
 pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>), String> {
     let stamp = Stamp::of(path);
     let bytes = read(path)?;
@@ -66,12 +62,12 @@ pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>
     Ok((doc, stamp.map(|s| s.holding(&bytes))))
 }
 
-/// The picture in the regular file `path`, without its Exif and color profile.
+/// Without its Exif and color profile.
 pub fn load(path: &Path) -> Result<Bitmap, String> {
     decode(&read(path)?)
 }
 
-/// The regular file `path`; a FIFO or device is refused, never opened to read.
+/// A FIFO or device is refused, never opened to read.
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::ErrorKind;
     let cap = Budget::viewer().file;
@@ -84,8 +80,8 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     })
 }
 
-/// `img` in the color `profile` encoded `how`: PNG and JPEG XL keep its transparency, JPEG and BMP
-/// draw it on white. Blocking: a JPEG XL takes seconds.
+/// PNG and JPEG XL keep the transparency, JPEG and BMP draw it on white. Blocking: a JPEG XL takes
+/// seconds.
 pub fn encode(img: &Bitmap, how: &Still, profile: Option<&[u8]>) -> Result<Coded, String> {
     let (w, h) = (img.w as u32, img.h as u32);
     let encoded = match img.opaque() {
@@ -95,7 +91,7 @@ pub fn encode(img: &Bitmap, how: &Still, profile: Option<&[u8]>) -> Result<Coded
     encoded.map_err(|e| e.to_string())
 }
 
-/// What a picture's file says about it, for a save to carry.
+/// What a picture's file says about it.
 #[derive(Clone, Debug, Default)]
 pub struct Said {
     exif: Option<Vec<u8>>,
@@ -113,8 +109,7 @@ impl Said {
     }
 }
 
-/// `img` encoded `how` by `encode`, carrying what was `said` of it where that type can hold it, the
-/// Exif set to say the picture is upright at its size as it is.
+/// Carries what was `said` where the type can hold it, the Exif set to upright at `img`'s size.
 pub fn encode_with(
     img: &Bitmap,
     how: &Still,
@@ -140,7 +135,6 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<Option<Stamp>, String> {
     Ok(written.map(|m| Stamp::from(Seen::of(&m)).holding(bytes)))
 }
 
-/// [`encode`], then [`write`].
 #[cfg(test)]
 pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
     write(path, &encode(img, how, None)?.bytes).map(drop)
@@ -253,8 +247,7 @@ mod tests {
         assert_eq!(mode(&path), mode(&probe));
     }
 
-    /// An 8x4 JPEG, left half red and right half blue, tagged Exif orientation 6: shown turned a
-    /// quarter clockwise, 4x8 with red on top.
+    /// 8x4, left half red and right half blue, orientation 6: shown 4x8 with red on top.
     #[test]
     fn a_jpeg_tagged_to_turn_opens_upright() {
         let img = image::RgbImage::from_fn(8, 4, |x, _| {

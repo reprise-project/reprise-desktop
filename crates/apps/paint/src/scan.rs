@@ -1,7 +1,6 @@
-//! File > From Scanner or Camera...: the scan dialog. Listing the scanners, reading a scanner's
-//! choices, the preview and the scan each run `scanimage` on a thread ([`repriseapp::scan`]); the
-//! scan opens as a new, unsaved picture. The cameras gvfs lists follow the scanners; Open...
-//! mounts the picked one as Explorer does and shows Open's dialog in its folder.
+//! From Scanner or Camera: the scan dialog. Each `scanimage` run is a job on a thread
+//! ([`repriseapp::scan`]), and the scan opens as a new, unsaved picture. Open... mounts the picked
+//! camera and shows Open's dialog in its folder.
 
 use super::*;
 use repriseapp::decode::Budget;
@@ -33,14 +32,14 @@ const COMBO_X: i32 = 92;
 const COMBO_W: i32 = 170;
 const DROP_ROWS: usize = 8;
 
-/// What runs `scanimage` and reaches the cameras; tests put their own in.
+/// Tests put their own in.
 #[derive(Clone, Copy)]
 pub(crate) struct Backend {
     pub list: fn() -> Result<Vec<Device>, Error>,
     pub caps: fn(&str) -> Result<Caps, Error>,
     pub scan: fn(&Request, usize, &AtomicBool) -> Result<Vec<u8>, Error>,
     pub cameras: fn() -> Vec<Camera>,
-    /// Mounts the camera at a `gphoto2://` URI and gives its folder.
+    /// `gphoto2://` URI to folder.
     pub mount: fn(&str) -> Result<PathBuf, Problem>,
 }
 
@@ -61,11 +60,9 @@ pub(crate) enum Phase {
     Ready,
     Previewing,
     Scanning,
-    /// Mounting the picked camera.
     Opening,
 }
 
-/// What a job sends back.
 enum Landed {
     Devices(Result<Vec<Device>, Error>, Vec<Camera>),
     Caps(Result<Caps, Error>),
@@ -74,16 +71,14 @@ enum Landed {
     Mounted(Result<PathBuf, String>),
 }
 
-/// What the dialog ends with.
 pub(crate) enum Got {
-    /// The scanned picture.
     Picture(Bitmap),
     /// The picked camera's folder, for Open's dialog.
     Folder(PathBuf),
 }
 
-/// A job's end of the channel. Each send wakes the loop, so what lands shows before the job
-/// ends; the job's end wakes it again once the channel is closed.
+/// Each send wakes the loop, so what lands shows before the job ends; its end wakes it again once
+/// the channel is closed.
 struct Out {
     tx: Sender<Landed>,
     waker: Option<Waker>,
@@ -98,8 +93,8 @@ impl Out {
     }
 }
 
-/// The job running: dropping it sets `cancel`, which ends a scan and leaves the rest to land
-/// on a channel no one reads.
+/// Dropping it sets `cancel`, which ends a scan and leaves the rest to land on a channel no one
+/// reads.
 struct Job {
     rx: Receiver<Landed>,
     cancel: Arc<AtomicBool>,
@@ -111,15 +106,14 @@ impl Drop for Job {
     }
 }
 
-/// The dialog's state beside its form: the scanners and cameras found, the picked scanner's
-/// choices, and the job running.
+/// The dialog's state beside its form.
 pub(crate) struct Scan {
     pub devices: Vec<Device>,
     /// Listed after the scanners.
     pub cameras: Vec<Camera>,
     pub caps: Caps,
     pub phase: Phase,
-    /// Why the last job came back empty-handed, shown until the next one.
+    /// Shown until the next job.
     pub error: Option<String>,
     pub preview: Option<Canvas>,
     job: Option<Job>,
@@ -128,7 +122,7 @@ pub(crate) struct Scan {
 }
 
 impl Scan {
-    /// The dialog's state as it opens, looking for scanners.
+    /// Starts looking for scanners.
     pub fn open(backend: Backend, waker: Option<Waker>) -> Scan {
         let mut s = Scan {
             devices: Vec::new(),
@@ -181,7 +175,7 @@ impl Scan {
         self.error = None;
     }
 
-    /// The request the form's picks make, at `dpi` when given, else the picked resolution.
+    /// `dpi` None takes the picked resolution.
     pub fn request(&self, f: &Form, dpi: Option<u32>) -> Option<Request> {
         let device = self.devices.get(f.combo_selected(DEVICE)?)?;
         let pick = |id| f.combo_selected(id).unwrap_or(0);
@@ -199,7 +193,7 @@ impl Scan {
         self.cameras.get(row.checked_sub(self.devices.len())?)
     }
 
-    /// Reads scanner `device`'s choices; a camera has none to read.
+    /// A camera has no choices to read.
     pub fn pick_device(&mut self, device: usize) {
         self.caps = Caps::default();
         self.preview = None;
@@ -214,7 +208,6 @@ impl Scan {
         });
     }
 
-    /// Scans `req` for the preview, or for the picture when `preview` is false.
     pub fn run(&mut self, req: Request, preview: bool) {
         let phase = if preview {
             Phase::Previewing
@@ -233,7 +226,6 @@ impl Scan {
         });
     }
 
-    /// Mounts the picked camera.
     pub fn open_camera(&mut self, f: &Form) {
         let Some(uri) = self.camera(f).map(|c| c.uri.clone()) else {
             return;
@@ -244,8 +236,7 @@ impl Scan {
         });
     }
 
-    /// Takes what the job sent, filling the form's lists as they land; the scanned picture or
-    /// the camera's folder once it lands.
+    /// Fills the form's lists as they land; the picture or the folder once it lands.
     pub fn land(&mut self, f: &mut Form) -> Option<Got> {
         let mut got = None;
         while let Some(job) = &self.job {
@@ -296,7 +287,6 @@ impl Scan {
         got
     }
 
-    /// The source, mode and resolution lists for the picked scanner's choices.
     fn fill(&self, f: &mut Form) {
         let sources = self.caps.sources.clone();
         f.set_combo_rows(SOURCE, &sources, 0, DROP_ROWS);
@@ -314,8 +304,7 @@ impl Scan {
         );
     }
 
-    /// Greys what cannot act in this phase, and puts the note and the preview in. A camera
-    /// picked greys the scanner's choices and turns Scan into Open....
+    /// A picked camera greys the scanner's choices and turns Scan into Open....
     pub fn sync(&self, f: &mut Form) {
         let camera = self.camera(f).map(|c| c.name.clone());
         let ready = self.phase == Phase::Ready;
@@ -383,7 +372,7 @@ fn camera_problem(p: &Problem) -> String {
     }
 }
 
-/// The preview's inside, white until a preview lands.
+/// White until a preview lands.
 fn blank() -> Canvas {
     let mut c = Canvas::new(
         (PICTURE_AT.width - 2 * FRAME) as u32,
@@ -406,8 +395,6 @@ fn fitted(pic: &Canvas) -> Canvas {
     out
 }
 
-/// The dialog: scanner, source, colour and resolution down the left with the note under them,
-/// the preview on the right, and Preview, Scan and Cancel along the bottom.
 pub fn form() -> Form {
     let combo = |id, y| {
         let mut c = Combo::new(&[], 0, DROP_ROWS);
@@ -457,7 +444,6 @@ pub fn form() -> Form {
 }
 
 impl Paint {
-    /// Opens the scan dialog, which starts looking for scanners.
     pub(crate) fn open_scan(&mut self) {
         let mut f = form();
         let scan = Scan::open(self.scan_backend, self.waker.clone());
@@ -466,7 +452,6 @@ impl Paint {
         self.scan = Some(scan);
     }
 
-    /// Takes what the scan dialog's job sent on a wake.
     pub(crate) fn scan_woke(&mut self) -> Option<Reply> {
         let (scan, Some((dialogs::Kind::Scan, f))) = (self.scan.as_mut()?, self.dialog.as_mut())
         else {
@@ -527,16 +512,15 @@ impl Paint {
         out
     }
 
-    /// The camera's folder opens in Open's dialog in place of the scan dialog. A No to saving the
-    /// picture shown stands for the pick there, as after File > Open.
+    /// A No to saving the picture shown stands for the pick in Open's dialog, as after File >
+    /// Open.
     fn camera_opened(&mut self, at: &std::path::Path) {
         self.dialog = None;
         self.scan = None;
         self.open_dialog_in(at);
     }
 
-    /// The scan lands as a new, unsaved picture, letting go of the one shown, which the save
-    /// prompt before the dialog already settled.
+    /// The save prompt before the dialog already settled the picture shown.
     fn scanned(&mut self, pic: Bitmap) {
         self.dialog = None;
         self.scan = None;

@@ -1,6 +1,5 @@
-//! Each note as two files in the notes folder: `<id>.txt`, its text as typed, and `<id>.note`,
-//! its colour and size as `key = value` lines. Ids are the creation time in milliseconds, so the
-//! folder lists the notes in the order they were made.
+//! Each note as two files in the notes folder: `<id>.txt`, its text, and `<id>.note`, its colour
+//! and size as `key = value` lines. Ids are the creation time in milliseconds, so they sort by age.
 
 use reprisekit::controls::stickynote::Colour;
 use std::collections::HashSet;
@@ -13,7 +12,7 @@ pub struct Saved {
     pub id: String,
     pub text: String,
     pub colour: Colour,
-    /// The client size it was last left at, logical px.
+    /// Of the client area, logical px.
     pub size: Option<(i32, i32)>,
 }
 
@@ -22,8 +21,8 @@ pub fn dir() -> Option<PathBuf> {
     Some(reprisexdg::data_home()?.join("reprise").join("notes"))
 }
 
-/// Every note in `dir`, oldest first. A `.note` without its text is left out; a text without its
-/// `.note` is a yellow note at the default size.
+/// Oldest first. A `.note` without its text is left out; a text without its `.note` is a yellow
+/// note at the default size.
 pub fn load(dir: &Path) -> Vec<Saved> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -51,7 +50,7 @@ pub fn load(dir: &Path) -> Vec<Saved> {
     out
 }
 
-/// The id of every note text in `dir`, readable or not.
+/// Of every note text, readable or not.
 pub fn ids(dir: &Path) -> HashSet<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return HashSet::new();
@@ -86,7 +85,7 @@ pub fn remove(dir: &Path, id: &str) {
     }
 }
 
-/// A fresh id at `now_ms` (milliseconds since the epoch), one later for each `taken` one.
+/// Milliseconds since the epoch, one later for each `taken` one.
 pub fn new_id(now_ms: u128, taken: impl Fn(&str) -> bool) -> String {
     (now_ms..)
         .map(|n| format!("{n:016}"))
@@ -120,7 +119,7 @@ fn parse_meta(text: &str) -> (Colour, Option<(i32, i32)>) {
     (colour, w.zip(h))
 }
 
-/// When a changed note is written: [`Autosave::DELAY`] after the last of a run of changes.
+/// Writes [`Autosave::DELAY`] after the last of a run of changes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Autosave {
     since: Option<Instant>,
@@ -137,7 +136,7 @@ impl Autosave {
         self.since.is_some()
     }
 
-    /// Whether the write is due at `now`; true once per run of changes.
+    /// True once per run of changes.
     pub fn due(&mut self, now: Instant) -> bool {
         match self.since {
             Some(t) if now.duration_since(t) >= Autosave::DELAY => {

@@ -1,5 +1,5 @@
-//! The processor's figures: its layout and caches from sysfs topology, its speeds and policy
-//! from cpufreq, its package power from powercap's RAPL counters, which only root can read.
+//! The processor's figures. Its package power comes from powercap's RAPL counters, which only root
+//! can read.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -7,16 +7,16 @@ use std::time::Instant;
 
 use super::read_trim;
 
-/// What the processor is, read once per rescan.
+/// Read once per rescan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
     pub sockets: usize,
     pub cores: usize,
     pub logical: usize,
-    /// The hardware's virtualization extension: "VT-x" or "AMD-V".
+    /// "VT-x" or "AMD-V".
     pub virtualization: Option<&'static str>,
     pub guest: bool,
-    /// Each level's size in bytes over the whole machine, L1 data and instruction together.
+    /// In bytes over the whole machine, L1 data and instruction together.
     pub caches: [Option<u64>; 3],
     /// In kHz.
     pub base_khz: Option<u64>,
@@ -25,11 +25,11 @@ pub struct Layout {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Live {
-    /// The mean of every logical processor's current speed, in kHz.
+    /// The mean of every logical processor's.
     pub khz: Option<u64>,
     pub governor: Option<String>,
     pub energy_preference: Option<String>,
-    /// The package's draw in watts: RAPL's where it is readable, else the CPU sensor chip's.
+    /// The package's draw: RAPL's where it is readable, else the CPU sensor chip's.
     pub watts: Option<f64>,
     pub uptime_secs: Option<u64>,
 }
@@ -54,8 +54,7 @@ pub fn cpus(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// The core a logical processor with topology directory `t` in package `pkg` belongs to, as
-/// the list of its threads. `core_id` alone repeats across an arm cluster or an older kernel's
+/// The core's list of threads. `core_id` alone repeats across an arm cluster or an older kernel's
 /// dies, so it is the last resort.
 fn core(t: &Path, pkg: &str) -> String {
     (["core_cpus_list", "thread_siblings_list"].iter())
@@ -66,7 +65,7 @@ fn core(t: &Path, pkg: &str) -> String {
         })
 }
 
-/// `size` as sysfs writes a cache's: "48K", "2048K", "32M".
+/// As sysfs writes it: "48K", "2048K", "32M".
 fn cache_bytes(s: &str) -> Option<u64> {
     let (n, mul) = match s.as_bytes().last()? {
         b'K' => (&s[..s.len() - 1], 1 << 10),
@@ -77,8 +76,7 @@ fn cache_bytes(s: &str) -> Option<u64> {
     Some(n.parse::<u64>().ok()? * mul)
 }
 
-/// The processor under `root` (`/` on a live system) with logical processors `cpus`; `cpuinfo`
-/// is `/proc/cpuinfo`'s text.
+/// `root` is `/` on a live system; `cpuinfo` is `/proc/cpuinfo`'s text.
 pub fn layout(root: &Path, cpus: &[PathBuf], cpuinfo: &str) -> Layout {
     let mut packages = BTreeSet::new();
     let mut cores = BTreeSet::new();
@@ -143,8 +141,8 @@ pub fn layout(root: &Path, cpus: &[PathBuf], cpuinfo: &str) -> Layout {
     }
 }
 
-/// The packages' energy counters together, from powercap's RAPL zones; None where `energy_uj`
-/// is root's alone. The MMIO zones repeat the MSR ones and are left out.
+/// The packages' counters together; None where `energy_uj` is root's alone. The MMIO zones repeat
+/// the MSR ones and are left out.
 fn energy_uj(root: &Path) -> Option<u64> {
     let dir = std::fs::read_dir(root.join("sys/class/powercap")).ok()?;
     let mut total = None;
@@ -168,8 +166,7 @@ fn mean(v: &[u64]) -> Option<u64> {
     (!v.is_empty()).then(|| v.iter().sum::<u64>() / v.len() as u64)
 }
 
-/// Each processor's `cpu MHz` in `/proc/cpuinfo` text, in kHz: the speed where cpufreq is
-/// missing, as in a virtual machine.
+/// The speed where cpufreq is missing, as in a virtual machine.
 fn cpuinfo_khz(s: &str) -> Vec<u64> {
     (s.lines())
         .filter_map(|l| l.split_once(':').filter(|(k, _)| k.trim() == "cpu MHz"))
@@ -178,7 +175,7 @@ fn cpuinfo_khz(s: &str) -> Vec<u64> {
         .collect()
 }
 
-/// Reads [`Live`], keeping the last energy reading to make watts of the next.
+/// Keeps the last energy reading to make watts of the next.
 #[derive(Debug, Default)]
 pub struct Meter {
     energy: Option<(Instant, u64)>,

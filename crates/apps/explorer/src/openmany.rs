@@ -26,8 +26,7 @@ pub(crate) struct Pick {
 }
 
 impl Explorer {
-    /// Opens every picked item as [`Explorer::open_items`] does, after a question when they are
-    /// more than [`UNASKED`]; `only_folders` leaves the files out.
+    /// After a question when they are more than [`UNASKED`]; `only_folders` leaves the files out.
     pub(crate) fn open_picked(&mut self, to: Follow, only_folders: bool, ctx: &mut Ctx) -> Reply {
         // A server connects in this tab, so several have nowhere to go.
         if matches!(self.place, Place::Network(_)) {
@@ -47,9 +46,9 @@ impl Explorer {
         self.ask_yes_no(tr!("open-many-title"), text, about, ctx)
     }
 
-    /// Opens `items`: a file as a double click does, a folder `to` a tab or window of its own and an
-    /// archive that opens as one in a tab. This tab stays where it is, as the paths of a compressed
-    /// folder's items name them only from there. A box names the drives left out.
+    /// A folder opens `to` a tab or window of its own, an archive that opens as one in a tab. This
+    /// tab stays where it is, as the paths of a compressed folder's items name them only from
+    /// there. A box names the drives left out.
     pub(crate) fn open_items(&mut self, items: Vec<Item>, to: Follow, ctx: &mut Ctx) -> Reply {
         let open = repriseconf::current().script_open;
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
@@ -109,8 +108,7 @@ impl Explorer {
         })
     }
 
-    /// Opens folder item `it` `to` a tab or window: a Desktop row with no folder, such as Computer,
-    /// gets its window too.
+    /// A Desktop row with no folder, such as Computer, gets its tab or window too.
     pub(crate) fn open_beside(&mut self, it: &Item, to: Follow, ctx: &mut Ctx) -> Reply {
         match Place::of_row(&it.path) {
             Some(place) if matches!(to, Follow::OwnWindow | Follow::NewWindow) => {

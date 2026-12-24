@@ -7,7 +7,6 @@ use repriselogin::machine::ShownOutput;
 
 const DRM_CLASS: &str = "/sys/class/drm";
 
-/// The sizes a connector offers.
 pub type Modes = fn(&str) -> Vec<(u32, u32)>;
 
 /// Whether every output of `outputs` is a connector whose monitor lists its mode's size.

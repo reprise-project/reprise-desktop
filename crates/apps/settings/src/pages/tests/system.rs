@@ -4,9 +4,8 @@ use crate::permissions::{Kind, PermissionAnswer};
 use repriseaudio::sounds::Event;
 use reprisebus::airplane;
 
-/// The Audio Devices button keeps to the column's left under its note, so a page scrolled
-/// sideways still shows it; the groups follow it down. The theme group holds two rows for the
-/// note a page without a sound theme shows, which gives back the rows it does not draw.
+/// The button sits at the column's left so a page scrolled sideways still shows it. The theme group
+/// holds two rows for the note a page without a sound theme shows.
 #[test]
 fn the_sound_page_geometry() {
     let s = built();
@@ -41,9 +40,6 @@ fn the_sound_page_geometry() {
     inside_page(&s, p);
 }
 
-/// With no sound theme installed the list greys on its one "(None installed)" row, adds no
-/// row for the configured theme, and the note names the package; once themes are read the list
-/// lights with the configured theme picked, the note empties and the groups under it move up.
 #[test]
 fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -101,8 +97,7 @@ fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
     );
 }
 
-/// A theme with two sounds under a temp root: `service-login` and `dialog-warning` light Log on,
-/// Error box and Warning box. `tag` keeps each test's root its own.
+/// `service-login` and `dialog-warning` light Log on, Error box and Warning box.
 fn two_sound_theme(tag: &str) -> repriseaudio::sounds::EventSounds {
     let root = std::env::temp_dir().join(format!(
         "reprise-settings-event-sounds-{tag}-{}",
@@ -174,7 +169,6 @@ fn the_sound_page_lists_every_desktop_event_in_order() {
     }
 }
 
-/// An event the picked theme plays nothing for greys, and Play lights only on a lit event.
 #[test]
 fn an_event_the_picked_theme_lacks_is_greyed() {
     let have = two_sound_theme("greyed");
@@ -205,7 +199,6 @@ fn an_event_the_picked_theme_lacks_is_greyed() {
     assert!(!play_lit(&page));
 }
 
-/// With no sound theme installed the events and Play are greyed until a theme is read.
 #[test]
 fn a_sound_page_without_a_sound_theme_greys_its_events() {
     let page = sound(Area::MIN, &[]);
@@ -227,7 +220,6 @@ fn the_sound_events_grey_with_the_theme_list_while_no_theme_is_installed() {
     assert!(page.can_focus(SOUND_EVENT_LIST));
 }
 
-/// The theme group: its combo, the event list with a lit and a greyed row, and Play.
 #[test]
 fn the_sound_theme_group_pins() {
     let have = two_sound_theme("pins");
@@ -266,7 +258,6 @@ fn sound_opens_sounds_and_audio_devices() {
     assert_eq!(program_for(EDIT_FILE), None);
 }
 
-/// The note runs the column's width and holds two lines; its button follows under it.
 #[test]
 fn the_sound_header_is_the_note_and_its_button() {
     reprisekit::pins::fonts();
@@ -475,8 +466,7 @@ fn the_program_switches_pin_their_pixels_in_every_look() {
     );
 }
 
-/// The theme combo keeps a configured theme that is missing and stays lit with the bell off:
-/// notifications play from it too.
+/// Notifications play from the theme too, so it stays lit with the bell off.
 #[test]
 fn the_bell_and_the_sound_theme_write_their_keys() {
     let root = std::env::temp_dir().join(format!("reprise-settings-sounds-{}", std::process::id()));
@@ -748,8 +738,6 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
     inside_page(&s, p);
 }
 
-/// The Password Prompts dialog on the default list, and on a list of its own with a row picked,
-/// at scale 1 and 2.
 #[test]
 fn the_password_prompts_dialog_pins_its_pixels_in_every_look_at_both_scales() {
     use crate::promptsdlg::{CLIENT, PROGRAMS, PromptsDialog};
@@ -945,7 +933,6 @@ fn clear_greys_while_it_runs_then_says_what_went() {
     assert_eq!(line(page), "Couldn't clear the thumbnails.");
 }
 
-/// The Clear row idle, clearing and done, Classic at 100%; every result line fits.
 #[test]
 fn the_clear_row_pixels() {
     reprisekit::pins::fonts();
@@ -1212,8 +1199,6 @@ fn the_backup_page_geometry() {
     inside_page(&s, p);
 }
 
-/// Every line of the Backup page fits its rect in the dialog font; a note wraps within its rect's
-/// rows.
 #[test]
 fn the_backup_page_lines_fit() {
     reprisekit::pins::fonts();
@@ -1264,7 +1249,6 @@ fn client() -> reprisebus::remote::Client {
     }
 }
 
-/// Everything under the check box that greys with it.
 const REMOTE_GREYED: [&str; 23] = [
     "status",
     "encoder",
@@ -1505,8 +1489,6 @@ fn the_remote_switch_says_it_acts_at_once() {
     );
 }
 
-/// The line naming the encoder in use keeps clear of the sound check box's whole label at every
-/// text size, in each look and face, with the server running and under the login manager.
 #[test]
 fn the_encoder_in_use_keeps_clear_of_the_sound_check_box() {
     use crate::pages::system::{ENCODER, REMOTE_SOUND};
@@ -1542,7 +1524,6 @@ fn the_encoder_in_use_keeps_clear_of_the_sound_check_box() {
     assert!(close.is_empty(), "{}", close.join("\n"));
 }
 
-/// The encoder rows lit, top to bottom.
 fn encoders_lit(page: &Form) -> Vec<bool> {
     match &page.item("video_encoder").unwrap().control {
         Control::Combo(c) => c.items.iter().map(|i| !i.greyed).collect(),
@@ -1580,8 +1561,8 @@ fn unavailable_encoders_are_greyed() {
     );
 }
 
-/// Alt+A stays Apply's: an access key takes the page's first match, and the sheet's buttons
-/// come after the page's controls.
+/// An access key takes the page's first match, and the sheet's buttons come after the page's
+/// controls.
 #[test]
 fn no_remote_desktop_control_shares_an_access_key_with_the_sheet_buttons() {
     let s = built();
@@ -2259,7 +2240,6 @@ fn a_blank_locker_leaves_the_lock_radio_lit() {
     assert_eq!(lines(&s, p, "remote_screen_note"), [""], "no note then");
 }
 
-/// The page with one client, selected, and the defaults in its settings, Classic at 100%.
 #[test]
 fn the_remote_desktop_page_pixels() {
     reprisekit::pins::fonts();
@@ -2299,8 +2279,6 @@ fn variable_refresh_rate_words_find_display() {
     }
 }
 
-/// The Display page's Variable refresh rate row under each policy, and greyed on an output
-/// without VRR.
 #[test]
 fn the_variable_refresh_rate_row_pins_its_pixels_in_every_look_at_both_scales() {
     use crate::displaypage::{Display, VRR, VRR_ROWS, page, test_head};
@@ -2342,7 +2320,6 @@ fn the_variable_refresh_rate_row_pins_its_pixels_in_every_look_at_both_scales() 
     );
 }
 
-/// The Remote Logins group: off with the front not running, then on with its fingerprint.
 #[test]
 fn the_remote_logins_group_pins_its_pixels_in_every_look() {
     let mut f = login_manager(Area::MIN);
@@ -2355,8 +2332,6 @@ fn the_remote_logins_group_pins_its_pixels_in_every_look() {
     check_rows("remote_logins_group", &["off", "on"], &[off, on]);
 }
 
-/// The Login Screen group with the defaults, then Blue in Olive Green, no user list, no
-/// animation, an automatic logon, a built-in background and two screens.
 #[test]
 fn the_login_screen_group_pins_its_pixels_in_every_look() {
     let mut f = login_manager(Area::MIN);
@@ -2418,8 +2393,6 @@ fn the_screens_line_names_an_output_the_login_screen_runs_at_100_percent() {
     assert_eq!(screens(4), "Screens: 1, from your display settings");
 }
 
-/// The Remote Desktop page while the login manager runs remote logins, with its fingerprint
-/// and the row that sends you to User Accounts for your Remote Desktop password.
 #[test]
 fn the_remote_desktop_page_under_the_login_manager_pins_its_pixels_in_every_look() {
     let machine = prints();
@@ -2695,7 +2668,6 @@ fn session_exclude_greys_with_restore_off_and_terminal_apps_with_the_history_off
     }
 }
 
-/// Each row filled and greyed (attention flash at 30 and 0 s), at scale 1 and 2.
 #[test]
 fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels() {
     let s = Settings {
@@ -2761,7 +2733,6 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
     );
 }
 
-/// The Turn Off group, each label 16 px over its half-width field.
 #[test]
 fn the_turn_off_group_pins_its_pixels_in_every_look() {
     let pins = [group_pins(&built(), Page::Advanced, "turnoff_group")];

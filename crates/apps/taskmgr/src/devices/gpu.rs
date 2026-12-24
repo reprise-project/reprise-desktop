@@ -1,5 +1,4 @@
-//! GPUs: one per DRM card, named from the PCI ID list as About Reprise names them, with AMD's
-//! own usage counters.
+//! GPUs: one per DRM card, named as About Reprise names them.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -11,15 +10,15 @@ use super::read_trim;
 pub struct Card {
     /// `card1`.
     pub card: String,
-    /// The device directory, resolved.
+    /// Resolved.
     pub dev: PathBuf,
-    /// Its PCI address (`0000:07:00.0`), None off the PCI bus.
+    /// `0000:07:00.0`; None off the PCI bus.
     pub pci: Option<String>,
     pub driver: String,
     pub name: String,
 }
 
-/// Names cards from the PCI ID list, read once and kept per id.
+/// The PCI ID list is read once.
 #[derive(Debug, Default)]
 pub struct Names {
     ids: Option<String>,
@@ -55,8 +54,8 @@ fn pci_of(dev: &Path) -> Option<&Path> {
     })
 }
 
-/// The cards under `root` (`/` on a live system), by number; the firmware's framebuffer, which
-/// gives way to the real driver, is left out.
+/// By number. The firmware's framebuffer, which gives way to the real driver, is left out. `root`
+/// is `/` on a live system.
 pub fn scan(root: &Path, names: &mut Names) -> Vec<Card> {
     let class = root.join("sys/class/drm");
     let Ok(dir) = std::fs::read_dir(&class) else {
@@ -98,13 +97,13 @@ pub fn scan(root: &Path, names: &mut Names) -> Vec<Card> {
     cards.into_iter().map(|(_, c)| c).collect()
 }
 
-/// AMD's busy share of the whole device, 0 to 1.
+/// 0 to 1.
 pub fn amd_busy(dev: &Path) -> Option<f64> {
     let pct: f64 = read_trim(&dev.join("gpu_busy_percent"))?.parse().ok()?;
     Some((pct / 100.0).clamp(0.0, 1.0))
 }
 
-/// AMD's video memory in use and in all, in bytes.
+/// In use and in all, in bytes.
 pub fn amd_vram(dev: &Path) -> Option<(u64, u64)> {
     let n = |f: &str| read_trim(&dev.join(f))?.parse::<u64>().ok();
     Some((n("mem_info_vram_used")?, n("mem_info_vram_total")?)).filter(|&(_, t)| t > 0)
@@ -112,11 +111,10 @@ pub fn amd_vram(dev: &Path) -> Option<(u64, u64)> {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extra {
-    /// Core and memory clocks in MHz.
     pub core_mhz: Option<u64>,
     pub mem_mhz: Option<u64>,
     pub watts: Option<f64>,
-    /// Shared (GTT) memory in use and in all, in bytes.
+    /// GTT memory in use and in all, in bytes.
     pub shared: Option<(u64, u64)>,
     /// The video engine's busy share, 0 to 1.
     pub video: Option<f64>,
@@ -124,7 +122,7 @@ pub struct Extra {
     pub link: Option<(u8, u32)>,
 }
 
-/// The current level's clock in an amdgpu `pp_dpm_*` table: the line marked `*`, "1: 800Mhz *".
+/// The line marked `*` of an amdgpu `pp_dpm_*` table: "1: 800Mhz *".
 pub fn dpm_current(s: &str) -> Option<u64> {
     let l = s.lines().find(|l| l.trim_end().ends_with('*'))?;
     let mhz = l.split_whitespace().nth(1)?;
@@ -133,13 +131,11 @@ pub fn dpm_current(s: &str) -> Option<u64> {
         .ok()
 }
 
-/// Card `c`'s PCIe link: its generation and lane count.
 pub fn link(c: &Card) -> Option<pcie::Link> {
     pcie::current(pci_of(&c.dev).unwrap_or(&c.dev))
 }
 
-/// The clocks and AMD's shared memory of card `c` under `root`; the link comes from [`link`],
-/// power and the video engine from the hwmon chip and NVML.
+/// The link comes from [`link`], power and the video engine from the hwmon chip and NVML.
 pub fn extra(root: &Path, c: &Card) -> Extra {
     let n = |p: PathBuf| read_trim(&p)?.parse::<u64>().ok();
     let class = root.join("sys/class/drm").join(&c.card);
@@ -169,8 +165,7 @@ mod tests {
         \t\t17aa 5081  ThinkPad\n1af4  Red Hat, Inc.\n\t1050  Virtio 1.0 GPU\n\
         8086  Intel Corporation\n\t46d4  Alder Lake-N [UHD Graphics]\n";
 
-    /// A card on device `path` (`0000:07:00.0`, or `0000:00:01.0/virtio0` for a device on a PCI
-    /// transport) bound to `driver`, the PCI device holding `ids`.
+    /// `path` is `0000:07:00.0`, or `0000:00:01.0/virtio0` for a device on a PCI transport.
     fn card(root: &Path, n: u32, path: &str, driver: &str, ids: Option<(&str, &str)>) -> PathBuf {
         let dev = root.join("sys/devices/pci0000:00").join(path);
         std::fs::create_dir_all(&dev).unwrap();

@@ -23,10 +23,6 @@ use reprisekit::raster::Rect;
 use reprisekit::tr;
 use reprisekit::trackbar::TrackBar;
 
-/// The task manager, the switches with no page of their own, the Turn Off commands, the low
-/// disk space warning, the thumbnail cache, the debug overlay, GPU copies of windows, X11
-/// programs at the screen's scale and the config file itself. The terminal is picked on Default
-/// Programs. Nothing on the page grows with its height.
 pub fn advanced(a: Area) -> Form {
     let gw = a.gw();
     let mut items = Vec::new();
@@ -209,12 +205,9 @@ pub fn advanced(a: Area) -> Form {
 }
 
 pub(super) const CLIPBOARD_HISTORY: &str = "clipboard_history";
-/// The label and edit of `[clipboard] terminal_apps`, greyed with the history off.
 pub(super) const TERMINAL_APPS: [&str; 2] = ["terminal_apps_label", "clipboard_terminal_apps"];
-/// The label and edit of `[session] exclude`, greyed with session restore off.
 pub(super) const SESSION_EXCLUDE: [&str; 2] = ["session_exclude_label", "session_exclude"];
 
-/// The clipboard history check's label, naming the keys that open the history.
 pub(super) fn clipboard_label(binds: &[Shortcut]) -> String {
     match keys_for(binds, "clipboard-history") {
         Some(k) => tr!(
@@ -225,12 +218,8 @@ pub(super) fn clipboard_label(binds: &[Shortcut]) -> String {
     }
 }
 
-/// The width of the Privacy page's Password Prompts....
 const PROMPTS_W: i32 = 132;
 
-/// The App Permissions group (the location check with Forget across from it, the answers list
-/// the host draws at [`permissions`] and Password Prompts... under it), the Clipboard Access
-/// list, the histories and the shared-screen border. The lists share `dh`.
 pub fn privacy(a: Area) -> Form {
     let prompts_y = permissions(a).bottom() + PROMPTS_ROW - BUTTON_H;
     let permissions_end = prompts_y + BUTTON_H + 10;
@@ -323,9 +312,6 @@ pub fn privacy(a: Area) -> Form {
     ])
 }
 
-/// What Export and Import carry, one line per [`ENTRIES`](crate::backup::ENTRIES) row, what they
-/// leave out, the two buttons, the row opening an import from another desktop, and the line
-/// saying what the last Export or Import did.
 pub fn backup(a: Area) -> Form {
     let entries = crate::backup::ENTRIES;
     let list_h = LINE_H * entries.len() as i32;
@@ -387,12 +373,8 @@ pub fn backup(a: Area) -> Form {
 
 const FROM_DESKTOP_W: i32 = 150;
 
-/// The button that opens Sounds and Audio Devices under the note that leads to it, the sound
-/// theme picked from `sound_themes` with its events and Play, the bell, event sounds and the
-/// volume's reach. The button sits at the column's left, so it shows wherever the page does,
-/// scrolled sideways or not; a note rewrapped to more lines moves it and the rest down. With no
-/// theme installed the list is greyed on a "(None installed)" row over a note naming the
-/// package that brings one.
+/// The button sits at the column's left, so it shows wherever the page does, scrolled sideways or
+/// not. With no theme installed the list is greyed over a note naming the package that brings one.
 pub fn sound(a: Area, sound_themes: &[String]) -> Form {
     let button_y = 44 + 2 * LINE_H + 6;
     let dy = button_y + BUTTON_H + 10 - 80;
@@ -513,7 +495,6 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
     page
 }
 
-/// An event's row on the Sound page.
 fn event_name(e: Event) -> String {
     match e {
         Event::Login => tr!("pages-system-sound-event-login"),
@@ -531,8 +512,7 @@ fn event_name(e: Event) -> String {
     }
 }
 
-/// Grey each event the picked theme plays nothing for (`have`: None when that theme is not
-/// installed, which greys every row), and Play unless the selected event has a sound.
+/// `have` is None when the picked theme is not installed, which greys every row.
 pub fn show_sound_events(page: &mut Form, have: Option<&EventSounds>) {
     let mut playable = false;
     if let Some(Control::ListBox { list, .. }) =
@@ -549,7 +529,6 @@ pub fn show_sound_events(page: &mut Form, have: Option<&EventSounds>) {
     page.set_enabled(SOUND_PLAY, playable);
 }
 
-/// The event selected in the Sound page's list.
 pub fn selected_sound_event(page: &Form) -> Option<Event> {
     let Control::ListBox { list, .. } = &page.item(SOUND_EVENT_LIST)?.control else {
         return None;
@@ -557,8 +536,6 @@ pub fn selected_sound_event(page: &Form) -> Option<Event> {
     Event::ALL.get(list.selected?).copied()
 }
 
-/// The sound theme list and the events live when a theme is `installed`, else greyed, the theme
-/// list on its one row with the note naming the package that brings a theme.
 pub fn show_sound_themes(page: &mut Form, installed: bool) {
     for id in SOUND_CONTROLS.into_iter().chain(SOUND_EVENTS_CONTROLS) {
         page.set_enabled(id, installed);
@@ -578,8 +555,6 @@ pub fn show_sound_themes(page: &mut Form, installed: bool) {
     page.set_lines(SOUND_THEME_NOTE, &missing);
 }
 
-/// The notification sound and balloon style, Do Not Disturb's triggers, then each program's
-/// switches ([`notifypage`]). The program list takes the page's extra height.
 pub fn notifications(a: Area) -> Form {
     let mut items = vec![
         group(a, "balloons_group", 44, 92, &tr!("pages-system-balloons")),
@@ -694,18 +669,13 @@ pub(super) const BELL: &str = "bell";
 pub(super) const SOUND_EVENTS: &str = "sound_events";
 pub(super) const ALLOW_BOOST: &str = "allow_boost";
 
-/// The sound theme's label and combo.
 pub(super) const SOUND_CONTROLS: [&str; 2] = ["sound_theme_label", "sound_theme"];
-/// The events' label and list.
 const SOUND_EVENTS_CONTROLS: [&str; 2] = ["sound_events_label", SOUND_EVENT_LIST];
 pub(super) const SOUND_THEME_NOTE: &str = "sound_theme_note";
 pub const SOUND_EVENT_LIST: &str = "sound_event_list";
 pub const SOUND_PLAY: &str = "sound_play";
 
-/// The Startup page: the autostart list (a [`ListView`](reprisekit::controls::listview::ListView) the host draws over
-/// the page and routes the pointer to, see `main.rs`), its two buttons, and
-/// the Session group: what the next login gets back of this one, and what Log
-/// Off ends. The list takes the page's extra height.
+/// The host draws the autostart list over the page and routes the pointer to it.
 pub fn startup(a: Area) -> Form {
     let list = list(a);
     let (y, dh) = (list.bottom() + 8, a.dh);
@@ -753,7 +723,7 @@ pub fn startup(a: Area) -> Form {
     ])
 }
 
-/// The Remote Desktop page's switch, acted on at once rather than through Apply.
+/// Acted on at once rather than through Apply.
 pub const REMOTE_ALLOW: &str = "allow";
 const REMOTE_NOTE: &str = "allow_note";
 const REMOTE_STATUS: &str = "status";
@@ -768,7 +738,6 @@ pub(super) const REMOTE_ENCODER: &str = "video_encoder";
 pub(super) const REMOTE_SOUND: &str = "remote_sound";
 pub(super) const REMOTE_LOCK_ON_LEAVE: &str = "remote_lock";
 pub(super) const REMOTE_LOCK_GRACE: &str = "lock_grace";
-/// What greys with the lock check box off.
 const LOCK_GRACE_CONTROLS: [&str; 2] = ["lock_grace_label", REMOTE_LOCK_GRACE];
 pub(super) const REMOTE_BORDER: &str = "remote_border";
 pub(super) const REMOTE_SCREEN_SHOW: &str = "remote_screen_show";
@@ -779,18 +748,15 @@ pub(super) const REMOTE_SECOND_JOIN: &str = "second_client_join";
 pub(super) const REMOTE_SECOND_REPLACE: &str = "second_client_replace";
 /// Stands in for [`REMOTE_ALLOW`] while the login manager runs remote logins: the link to its page.
 pub const MANAGED_NOTE: &str = "managed_note";
-/// Over [`MANAGED_NOTE`], whether remote logins are on and where a client connects
-/// ([`show_logins`]).
+/// Whether remote logins are on and where a client connects ([`show_logins`]).
 const MANAGED_STATE: &str = "managed_state";
 pub(super) fn locker_note() -> String {
     tr!("pages-system-lock-mode-is-off-while-an")
 }
-/// Which print of the certificate [`REMOTE_FINGERPRINT`] shows, a row of [`PRINTS`].
 pub const REMOTE_PRINT: &str = "print";
-/// The certificate's print [`REMOTE_PRINT`] picks, beside it: a read-only block of
-/// [`PRINT_ROWS`] rows ([`print_rows`]), so it reads whole and can be selected and copied.
+/// The print [`REMOTE_PRINT`] picks, in a read-only block, so it can be selected and copied.
 const REMOTE_FINGERPRINT: &str = "fingerprint";
-/// [`REMOTE_PRINT`]'s rows, each also the print's access name.
+/// Each is also the print's access name.
 const PRINTS: [(u8, Label); 2] = [
     (0, || tr!("pages-system-sha-256-fingerprint")),
     (1, || tr!("pages-system-sha-1-thumbprint")),
@@ -799,19 +765,18 @@ const PRINT_W: i32 = 120;
 /// A SHA-256 print's 32 pairs fill three rows of [`PRINT_PAIRS`].
 const PRINT_ROWS: i32 = 3;
 const PRINT_PAIRS: usize = 11;
-/// The print block's height: its rows, the sunken edge, and slack for the line pitch rounding
-/// up at larger text. New Certificate stands under the combo, its bottom on the block's.
+/// The rows, the sunken edge, and slack for the line pitch rounding up at larger text.
 const PRINT_H: i32 = PRINT_ROWS * LINE_H + 6;
 pub const REMOTE_REGENERATE: &str = "regenerate";
 const CLIENTS: &str = "clients";
 pub const REMOTE_DISCONNECT: &str = "disconnect";
 /// Opens User Accounts on your Remote Desktop password, on a [`managed`] page.
 pub const RD_PASSWORD_ACCOUNTS: &str = "rd_password_accounts";
-/// Top of the Remote Desktop password row on a [`managed`] page.
 const RD_PASSWORD_Y: i32 = 70;
 const ACCOUNTS_W: i32 = 110;
 
-/// What greys with the switch off; New Certificate and Disconnect also need the server answering.
+/// What greys with the switch off. New Certificate and Disconnect, set apart from these, also need
+/// the server answering.
 const REMOTE_CONTROLS: [&str; 24] = [
     REMOTE_STATUS,
     ENCODER,
@@ -842,19 +807,15 @@ const REMOTE_CONTROLS: [&str; 24] = [
 /// What greys while the login manager's port is used.
 const PORT_CONTROLS: [&str; 2] = ["port_label", REMOTE_PORT];
 
-/// How much higher the rows from the fingerprint's down sit on a [`managed`] page, whose rows over
-/// them are shorter than the Allow rows.
+/// The rows over the fingerprint's are shorter on a [`managed`] page.
 const MANAGED_DY: i32 = -3;
-/// Where the second client's radios start, right of their label.
 const SECOND_CLIENT_X: i32 = X + 182;
 const LOCK_GRACE_W: i32 = 96;
-/// Where the encoder's column starts, right of the frame rate's: its label and combo, and on the
-/// row of the Connected computers label, the line naming the encoder in use.
 const ENCODER_X: i32 = X + 224;
 const ENCODER_W: i32 = Area::MIN.w - (ENCODER_X - X);
 
-/// The Remote Desktop page as `status` and `enabled` (the server's unit) leave it, laid out for
-/// the login manager when `machine` is given; the host follows the server with [`show_remote`].
+/// Laid out for the login manager when `machine` is given; the host follows the server with
+/// [`show_remote`].
 pub fn remote_desktop(
     a: Area,
     status: Option<&Status>,
@@ -1099,8 +1060,7 @@ pub fn remote_desktop(
     page
 }
 
-/// The combo picking which print of a certificate shows, at `at`, and beside it the block that
-/// shows it, reaching `right`; filled with [`show_print`].
+/// The block reaches `right`; [`show_print`] fills it.
 pub(super) fn print_items(
     combo: &'static str,
     block: &'static str,
@@ -1119,7 +1079,6 @@ pub(super) fn print_items(
     ]
 }
 
-/// Show in `block` the one of `prints` that `combo` picks.
 pub(super) fn show_print(page: &mut Form, combo: &str, block: &str, prints: &super::Prints) {
     let sha1 = page.combo_selected(combo) == Some(1);
     let print = match sha1 {
@@ -1134,22 +1093,20 @@ pub(super) fn show_print(page: &mut Form, combo: &str, block: &str, prints: &sup
     }
 }
 
-/// The read-only block the print shows in, its rows copied as one line.
+/// Its rows copy as one line.
 fn print_block() -> Memo {
     let mut m = Memo::block("");
     m.edit.set_soft_breaks(true);
     m
 }
 
-/// `print`'s pairs in rows of [`PRINT_PAIRS`], each row but the last ending on its colon, so the
-/// rows joined read the print again.
+/// Each row but the last ends on its colon, so the rows joined read the print again.
 fn print_rows(print: &str) -> String {
     let pairs: Vec<&str> = print.split(':').collect();
     let rows: Vec<String> = pairs.chunks(PRINT_PAIRS).map(|r| r.join(":")).collect();
     rows.join(":\n")
 }
 
-/// The text of the Remote Desktop page's print block, its rows joined by line breaks.
 #[cfg(test)]
 pub fn shown_print(page: &Form) -> String {
     print_text(page, REMOTE_FINGERPRINT)
@@ -1168,8 +1125,8 @@ pub fn managed(page: &Form) -> bool {
     page.item(MANAGED_NOTE).is_some()
 }
 
-/// Put the server's state on the page in place, so an open drop-down survives an unchanged poll;
-/// `machine` (on a [`managed`] page) lights it whatever the unit says. Clients keep `keep` picked.
+/// In place, so an open drop-down survives an unchanged poll. `machine` (on a [`managed`] page)
+/// lights it whatever the unit says. Clients keep `keep` picked.
 pub fn show_remote(
     page: &mut Form,
     status: Option<&Status>,
@@ -1245,8 +1202,8 @@ pub fn show_remote(
     follow_lock(page);
 }
 
-/// Grey the lock check box in lock mode, where the session is locked from the start, and the
-/// lock's wait unless the check box is ticked and lit. Reads the radios [`follow_screen`] set.
+/// In lock mode the session is locked from the start, so the check box greys. Reads the radios
+/// [`follow_screen`] set.
 pub(super) fn follow_lock(page: &mut Form) {
     let radio = |id| match page.item(id).map(|i| &i.control) {
         Some(Control::Radio {
@@ -1270,8 +1227,6 @@ pub(super) fn follow_lock(page: &mut Form) {
     }
 }
 
-/// Grey the Lock radio while the Stays on radio is greyed or [`REMOTE_SCREEN_NOTE`] shows
-/// [`locker_note()`].
 pub(super) fn follow_screen(page: &mut Form) {
     let lit = matches!(
         page.item(REMOTE_SCREEN_SHOW).map(|i| &i.control),
@@ -1284,7 +1239,6 @@ pub(super) fn follow_screen(page: &mut Form) {
     page.set_enabled(REMOTE_SCREEN_LOCK, lit && !held);
 }
 
-/// The address of the client selected on the page, as `status` lists it.
 pub fn selected_client<'a>(page: &Form, status: Option<&'a Status>) -> Option<&'a str> {
     let Control::ListBox { list, .. } = &page.item(CLIENTS)?.control else {
         return None;
@@ -1293,17 +1247,14 @@ pub fn selected_client<'a>(page: &Form, status: Option<&'a Status>) -> Option<&'
     Some(client.address.as_str())
 }
 
-/// The login manager's remote logins, for a [`managed`] page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Logins {
     pub enabled: bool,
     pub port: u16,
-    /// Whether its server runs.
     pub running: bool,
 }
 
-/// Say on a [`managed`] page whether remote logins are on and where a client connects; nothing
-/// while the machine settings cannot be read.
+/// Nothing while the machine settings cannot be read.
 pub fn show_logins(page: &mut Form, logins: Option<Logins>, address: Option<&str>) {
     let line = match (logins, address) {
         (None, _) => String::new(),
@@ -1321,7 +1272,7 @@ pub fn show_logins(page: &mut Form, logins: Option<Logins>, address: Option<&str
     page.set_text(MANAGED_STATE, &line);
 }
 
-/// The status line of a server whose unit failed, `why` it stopped, in place of "Not answering".
+/// For a unit that failed, in place of "Not answering".
 pub fn show_remote_stopped(page: &mut Form, why: &str) {
     page.set_text(
         REMOTE_STATUS,
@@ -1329,7 +1280,6 @@ pub fn show_remote_stopped(page: &mut Form, why: &str) {
     );
 }
 
-/// The status line: off, not answering, listening on its port at `address`, or why it cannot listen.
 pub(super) fn remote_status(
     status: Option<&Status>,
     enabled: bool,
@@ -1367,7 +1317,7 @@ fn refused_text(r: &Refused) -> String {
     )
 }
 
-/// A client's address, without its port unless another of `clients` has the same IP.
+/// Without its port unless another of `clients` has the same IP.
 fn client_address(address: &str, clients: &[Client]) -> String {
     let ip = |a: &str| a.parse::<std::net::SocketAddr>().ok().map(|a| a.ip());
     let Some(own) = ip(address) else {

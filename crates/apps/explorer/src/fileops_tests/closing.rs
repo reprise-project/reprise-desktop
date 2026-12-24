@@ -1,6 +1,5 @@
 use super::*;
 
-/// Close during a copy hides the window and quits once the copy has landed and recorded its undo.
 #[test]
 fn close_waits_for_a_copy_in_flight() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -126,8 +125,6 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     );
 }
 
-/// A failure that lands after the folder window closed comes up on its own, with a task button,
-/// and the process ends only once it is answered.
 #[test]
 fn a_failure_landing_after_the_window_closed_comes_up_and_the_process_waits_for_it() {
     use repriseapp::{App, Caption, Extended};
@@ -191,8 +188,6 @@ fn closed_with_sheet(
     app
 }
 
-/// Closing the folder window leaves its Properties sheet up, ownerless, with its unapplied
-/// Read-only box; Apply still writes it, and Cancel on the last sheet ends the process.
 #[test]
 fn a_properties_sheet_outlives_its_folder_window() {
     use crate::props_dialog::PROPS;
@@ -231,8 +226,6 @@ fn a_properties_sheet_outlives_its_folder_window() {
     );
 }
 
-/// A folder's sheet left by its closed window still asks whether Read-only goes down the tree,
-/// and its OK writes the answer.
 #[test]
 fn a_closed_windows_folder_sheet_still_asks_about_its_subfolders() {
     use repriseapp::App;

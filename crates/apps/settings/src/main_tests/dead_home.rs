@@ -1,7 +1,6 @@
-//! The Default Programs page on a home whose network mount stopped answering. Each test reruns
-//! itself in a child process with a config home of its own, whose `mimeapps.list` is a FIFO: it
-//! blocks its reader as a file on a stopped mount does. A child still running after [`HANG`] is
-//! killed and fails its test.
+//! Settings on a home whose network mount stopped answering. Each test reruns itself in a child
+//! process whose files under home are FIFOs, which block their reader as such a mount does. A child
+//! still running after [`HANG`] is killed and fails its test.
 
 use super::*;
 use std::time::{Duration, Instant};
@@ -9,8 +8,7 @@ use std::time::{Duration, Instant};
 const CHILD: &str = "SETTINGS_DEAD_HOME_CHILD";
 const HANG: Duration = Duration::from_secs(30);
 
-/// In the child, its `mimeapps.list`, made a FIFO; in the parent, runs test `name` in a child,
-/// checks it passed in time, and returns None.
+/// In the child, its `mimeapps.list`, made a FIFO; None in the parent, once the child passed.
 fn dead_home(name: &str) -> Option<PathBuf> {
     in_child(name)?;
     let list = reprisefs::props::user_mimeapps().expect("a config home");
@@ -18,13 +16,11 @@ fn dead_home(name: &str) -> Option<PathBuf> {
     Some(list)
 }
 
-/// Some in the child; in the parent, runs test `name` in a child, checks it passed in time, and
-/// returns None.
+/// Some in the child; None in the parent, once `name` passed in a child in time.
 fn in_child(name: &str) -> Option<()> {
     in_child_with(name, &[])
 }
 
-/// [`in_child`] with `env` set in the child too.
 fn in_child_with(name: &str, env: &[(&str, &str)]) -> Option<()> {
     if std::env::var_os(CHILD).is_some() {
         return Some(());
@@ -59,7 +55,6 @@ fn in_child_with(name: &str, env: &[(&str, &str)]) -> Option<()> {
     None
 }
 
-/// Makes `path` a FIFO in place of any file there.
 fn fifo(path: &Path) {
     std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
     let _ = std::fs::remove_file(path);
@@ -67,7 +62,7 @@ fn fifo(path: &Path) {
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
 }
 
-/// Holds the home worker on a job it gave up on; the returned sender lets it go.
+/// On a job it gave up on; the returned sender lets it go.
 pub(super) fn stop_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     let held = a.home().send(move || {
@@ -77,13 +72,12 @@ pub(super) fn stop_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
     go
 }
 
-/// Lets a reader blocked on the FIFO `file` go: it reads `text`.
 fn answer_with(file: &Path, text: &str) {
     let mut w = (std::fs::OpenOptions::new().write(true).open(file)).expect("open the FIFO");
     std::io::Write::write_all(&mut w, text.as_bytes()).expect("answer");
 }
 
-/// Lets a reader blocked on the FIFO `list` go: it reads it empty.
+/// The reader blocked on it reads it empty.
 fn answer(list: &Path) {
     drop(std::fs::OpenOptions::new().write(true).open(list));
 }
@@ -97,7 +91,6 @@ fn wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bo
     }
 }
 
-/// The close held for writes on home is past its wait.
 fn close_wait_passed(a: &mut SettingsApp) {
     a.close_by = Some(Instant::now());
 }
@@ -153,8 +146,7 @@ fn apply_on_default_programs_while_the_list_does_not_answer_lands_before_the_clo
     assert!(a.defaults.as_ref().is_some_and(|d| !d.dirty()));
 }
 
-/// A, B, then A again for one type while the list does not answer: the third Apply queues behind
-/// B, though it equals the first, so A stays.
+/// The third Apply queues behind B, though it equals the first, so A stays.
 #[test]
 fn apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice() {
     let Some(list) = dead_home("apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice")
@@ -183,7 +175,6 @@ fn apply_a_b_then_a_again_on_a_slow_list_keeps_the_last_choice() {
     assert!(text.contains("text/plain=zed.desktop"), "{text}");
 }
 
-/// OK with a Default Programs write held past the close's wait quits without it, once.
 #[test]
 fn a_close_held_for_a_write_quits_once_its_wait_passed() {
     let Some(_) = dead_home("a_close_held_for_a_write_quits_once_its_wait_passed") else {
@@ -208,8 +199,7 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
     assert!(!a.defaults_writes.is_empty(), "the write is still out");
 }
 
-/// The Pictures folder is looked up in the start scan's read of `user-dirs.dirs`, never read on
-/// the loop: home's Pictures until that read lands, then the folder it names.
+/// Home's Pictures until the start scan's read of `user-dirs.dirs` lands.
 #[test]
 fn the_pictures_folder_is_never_read_on_the_loop() {
     if in_child("the_pictures_folder_is_never_read_on_the_loop").is_none() {
@@ -336,8 +326,6 @@ fn a_startup_program_on_a_mount_that_does_not_answer_holds_no_save_and_its_mark_
     });
 }
 
-/// The app with its autostart folder in a temp dir, and Start the screen reader when I log on
-/// ticked on a home that does not answer.
 fn reader_logon_ticked_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Sender<()>) {
     let mut a = app("dead-home-reader-logon");
     a.autostart_home = home.to_path_buf();
@@ -384,8 +372,7 @@ fn start_the_reader_at_logon_writes_its_entry_on_home_and_lists_it_once_home_ans
     assert!(!a.error.is_shown());
 }
 
-/// The untick runs while the tick's write has landed on home but not on the sheet, which still
-/// lists no entry.
+/// The tick's write has landed on home but not on the sheet, which still lists no entry.
 #[test]
 fn start_the_reader_at_logon_unticked_before_its_late_write_is_taken_in_ends_unticked() {
     let home = tempfile::tempdir().expect("a temp dir");
@@ -571,7 +558,7 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
     }
 }
 
-/// Holds `home` on a job it gave up on; the returned sender lets it go.
+/// On a job it gave up on; the returned sender lets it go.
 fn hold(home: &reprisexdg::worker::Worker) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     let held = home.send(move || {
@@ -687,7 +674,6 @@ fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
     assert!(a.display.model.layouts_saved, "the older read is dropped");
 }
 
-/// Waits until the late layouts read landed in its slot.
 fn layouts_landed(a: &SettingsApp) {
     let until = Instant::now() + HANG;
     while a.late.layouts.lock().expect("the slot").is_none() {
@@ -768,7 +754,6 @@ fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     assert_eq!(crate::winstate::read_all(&state).custom_colors, want);
 }
 
-/// Whether control `id` on `page` takes input.
 fn lit(a: &SettingsApp, page: Page, id: &str) -> bool {
     match a.sheet.pages[page.index()].item(id).map(|i| &i.control) {
         Some(form::Control::Radio { enabled, .. } | form::Control::Button { enabled, .. }) => {
@@ -992,7 +977,7 @@ fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
     assert!(!state.exists());
 }
 
-/// Holds the home worker on a job no wait gave up on; the returned sender lets it go.
+/// On a job no wait gave up on; the returned sender lets it go.
 fn busy_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     drop(a.home().send(move || {
@@ -1080,7 +1065,7 @@ fn ok_while_home_is_stuck_keeps_the_sheet_open_and_the_given_up_writes_leave_the
     );
 }
 
-/// config.toml's edit, holding after the job committed until the returned sender lets it go.
+/// Holds after the job committed until the returned sender lets it go.
 fn held_edit(
     edit: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
 ) -> (std::sync::mpsc::Sender<()>, crate::applyjob::ConfigEdit) {
@@ -1281,8 +1266,7 @@ fn says_still_saving_at_close(a: &SettingsApp) -> bool {
     a.error.boxes().any(|b| b.fields.text == told)
 }
 
-/// The app with its autostart folder under `home`, and Startup's Add... of a file there sent to
-/// a home that does not answer; the sender lets home go.
+/// Add... of a file there is sent to a home that does not answer; the sender lets home go.
 fn startup_add_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Sender<()>) {
     let mut a = app("dead-home-startup-add");
     a.autostart_home = home.to_path_buf();
@@ -1292,8 +1276,6 @@ fn startup_add_on_a_stuck_home(home: &Path) -> (SettingsApp, std::sync::mpsc::Se
     (a, go)
 }
 
-/// A close held for `a`'s write still out passes its wait: the sheet shows again with a box, and
-/// a second close quits once its own wait passed.
 fn close_past_its_wait_says_so_and_a_second_close_quits(a: &mut SettingsApp) {
     assert!(!a.quit_now(true), "the close waits for the write");
     close_wait_passed(a);
@@ -1325,7 +1307,6 @@ fn a_close_past_its_wait_on_a_reader_at_logon_write_out_shows_the_sheet_and_a_se
     close_past_its_wait_says_so_and_a_second_close_quits(&mut a);
 }
 
-/// A failure landing while a close waits for it brings the sheet back under its box.
 fn failure_during_a_held_close_shows_the_sheet(
     a: &mut SettingsApp,
     go: std::sync::mpsc::Sender<()>,

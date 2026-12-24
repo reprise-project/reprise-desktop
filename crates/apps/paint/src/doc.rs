@@ -1,5 +1,5 @@
-//! The picture and what each tool does to it under the pointer, in picture pixels. A stroke,
-//! shape or selection move is one undo step, from [`Doc::begin`] to [`Doc::commit`].
+//! The picture and what each tool does to it, in picture pixels. A stroke, shape or selection move
+//! is one undo step, from [`Doc::begin`] to [`Doc::commit`].
 
 use crate::bitmap::{Bitmap, TRANSPARENT, over};
 use crate::history::History;
@@ -72,7 +72,7 @@ pub enum FillStyle {
     Fill,
 }
 
-/// The tool options the options well sets.
+/// Set in the options well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     /// Line, curve and shape outline width.
@@ -101,7 +101,6 @@ impl Default for Options {
     }
 }
 
-/// What goes with a pointer position beside the tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mods {
     pub shift: bool,
@@ -134,7 +133,7 @@ impl Selection {
     }
 }
 
-/// What a press, move or release asks of the window.
+/// Asked of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     None,
@@ -154,7 +153,7 @@ enum Drag {
     TextBox { from: P, to: P, cell: i32 },
 }
 
-/// The box dragged out from `from` to `to`, its far corner's `cell` whole; one px for a click.
+/// The far corner's `cell` is included whole; one px for a click.
 fn boxed(from: P, to: P, cell: i32) -> Rect {
     let r = shapes::span(from, to);
     let more = if from == to { 0 } else { cell - 1 };
@@ -169,8 +168,7 @@ struct Curve {
     ink: Ink,
 }
 
-/// What the file a picture was opened from says about it that a save may lose, besides
-/// [`Doc::text`].
+/// What the opened file says about the picture, besides [`Doc::text`], that a save may lose.
 #[derive(Clone, Copy, Debug)]
 pub struct Untold {
     pub exif: Fate,
@@ -181,14 +179,13 @@ pub struct Untold {
 #[derive(Debug)]
 pub struct Doc {
     pub img: Bitmap,
-    /// The Exif TIFF of the file the picture was opened from, without what can hold a picture.
+    /// The opened file's Exif TIFF, without what can hold a picture.
     pub exif: Option<Vec<u8>>,
-    /// What that file says about the picture in words.
+    /// What that file says in words.
     pub text: PhotoText,
-    /// What a save over that file loses, until the person was told; None from then on.
+    /// What a save over that file loses; None once the person was told.
     pub untold: Option<Untold>,
-    /// The color profile of the file the picture was opened from, which what is drawn or pasted
-    /// takes on.
+    /// The opened file's color profile, which what is drawn or pasted takes on.
     pub profile: Embedded,
     pub hist: History,
     pub primary: u32,
@@ -199,14 +196,13 @@ pub struct Doc {
     pub text_box: Option<Rect>,
     /// Some edit was made since the picture was opened or saved.
     pub dirty: bool,
-    /// Counts the edits, undos and redos, so a caller can tell the picture changed since it looked.
+    /// Counts edits, undos and redos, so a caller can tell that the picture changed.
     edits: u64,
     base: Option<Bitmap>,
-    /// Outside this rect the picture equals `base`, as the last shape, curve or polygon preview
-    /// left it; None when unknown.
+    /// Outside this rect the picture equals `base`, as the last preview left it; None when unknown.
     preview: Option<Rect>,
-    /// Where the open step's floating selection was picked up and the secondary colour then;
-    /// while both still hold, laying it down changes nothing.
+    /// Where the floating selection was picked up and the secondary colour then; while both hold,
+    /// laying it down changes nothing.
     lifted_from: Option<(Rect, u32)>,
     drag: Option<Drag>,
     poly: Vec<P>,
@@ -219,8 +215,7 @@ pub struct Doc {
 const CLOSE_PX: i32 = 3;
 
 impl Doc {
-    /// What a save coded `how` over the file the picture was opened from loses of what it says
-    /// about the picture, while the person was not told.
+    /// What a save coded `how` over the opened file loses, until the person was told.
     pub fn untold_loss(&self, how: &Still) -> Option<Lost> {
         let untold = self.untold?;
         let lost = Lost {
@@ -280,8 +275,7 @@ impl Doc {
         }
     }
 
-    /// Opens a shape, curve or polygon step, whose picture changes only through
-    /// `plot_preview`.
+    /// The step's picture changes only through `plot_preview`.
     fn begin_preview(&mut self) {
         let fresh = self.base.is_none();
         self.begin();
@@ -316,8 +310,7 @@ impl Doc {
         }
     }
 
-    /// Takes back the last preview: only the rows of its rect when that is known, else the
-    /// whole picture.
+    /// Copies back only the preview's rect when that is known, else the whole picture.
     fn unpreview(&mut self) {
         match (self.preview.take(), &self.base) {
             (Some(r), Some(b)) if (b.w, b.h) == (self.img.w, self.img.h) => {
@@ -333,7 +326,7 @@ impl Doc {
         self.preview = Some(Rect::default());
     }
 
-    /// Plots part of a preview, growing the preview's rect to hold it.
+    /// Grows the preview's rect.
     fn plot_preview(&mut self, pts: &[P], c: u32) {
         self.img.plot(pts, c);
         let Some(r) = self.preview else {
@@ -350,7 +343,7 @@ impl Doc {
         self.preview = Some(r.join(&Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1)));
     }
 
-    /// The whole picture replaced by `img` as one step, the selection dropped first.
+    /// One step; the selection is dropped first.
     pub fn replace(&mut self, img: Bitmap) {
         self.finish();
         self.begin();
@@ -358,7 +351,7 @@ impl Doc {
         self.commit();
     }
 
-    /// A pointer press at `at` with `tool`; `double` when it pairs with the press before it.
+    /// `double`: it pairs with the press before it.
     pub fn press(&mut self, tool: Tool, at: P, ink: Ink, m: Mods, double: bool) -> Effect {
         if !tool.selects() {
             self.drop_selection();
@@ -592,7 +585,7 @@ impl Doc {
         matches!(self.drag, Some(Drag::Spray { .. }))
     }
 
-    /// The marquee or text box being dragged out, for the window to outline.
+    /// The marquee or text box being dragged out.
     pub fn dragged_box(&self) -> Option<Rect> {
         match &self.drag {
             Some(Drag::Marquee { from, to, cell } | Drag::TextBox { from, to, cell }) => {
@@ -602,7 +595,6 @@ impl Doc {
         }
     }
 
-    /// The free-form outline being drawn.
     pub fn lasso_path(&self) -> Option<&[P]> {
         match &self.drag {
             Some(Drag::Lasso { pts }) => Some(pts),
@@ -610,14 +602,13 @@ impl Doc {
         }
     }
 
-    /// A step is open whose change is not recorded yet: a floating selection away from where it
-    /// was picked up, or a shape, curve or polygon being drawn.
+    /// An unrecorded step is open: a selection moved from where it was picked up, or a shape, curve
+    /// or polygon being drawn.
     pub fn in_step(&self) -> bool {
         self.base.is_some() && !self.unmoved()
     }
 
-    /// The open step's floating selection lies where it was picked up, under the same
-    /// secondary colour.
+    /// The floating selection lies where it was picked up, under the same secondary colour.
     fn unmoved(&self) -> bool {
         self.lifted_from.is_some()
             && self.lifted_from == self.sel.as_ref().map(|s| (s.rect, self.secondary))
@@ -628,8 +619,7 @@ impl Doc {
         self.curve.is_some() || !self.poly.is_empty()
     }
 
-    /// Ends whatever is in progress: closes a polygon, keeps a curve as drawn, drops the
-    /// selection.
+    /// Closes a polygon, keeps a curve as drawn, drops the selection.
     pub fn finish(&mut self) {
         if !self.poly.is_empty() {
             self.close_polygon();
@@ -641,7 +631,7 @@ impl Doc {
         self.drop_selection();
     }
 
-    /// Escape: a shape or curve in progress is taken back, a selection is dropped where it is.
+    /// Takes back a shape or curve in progress; drops a selection where it is.
     pub fn cancel(&mut self) {
         if self.drag.is_some() || self.pending() {
             self.drag = None;
@@ -798,9 +788,8 @@ impl Doc {
         });
     }
 
-    /// Picks the selection's pixels up to move them; `keep` leaves a copy where they were (a
-    /// Ctrl drag), else the place they leave takes the secondary colour, or turns clear when any
-    /// of them is not opaque.
+    /// Picks the selection's pixels up; `keep` leaves a copy. Else the place takes the secondary
+    /// colour, or turns clear when any of them is not opaque.
     fn lift(&mut self, keep: bool) {
         let secondary = self.secondary;
         let opaque = self.opts.opaque;
@@ -833,8 +822,7 @@ impl Doc {
         s.float = Some(float);
     }
 
-    /// Lays a moved selection down where it is and ends its step; one not moved since its
-    /// pick-up puts the picture back as it was.
+    /// Ends its step; one not moved since its pick-up puts the picture back as it was.
     pub fn drop_selection(&mut self) {
         let unmoved = self.unmoved();
         if let Some(s) = self.sel.take()
@@ -849,12 +837,12 @@ impl Doc {
         }
     }
 
-    /// The selection's pixels, for Copy To and the clipboard; masked-out ones are clear.
+    /// For Copy To and the clipboard; masked-out pixels are clear.
     pub fn selected(&self) -> Option<Bitmap> {
         self.selected_on(TRANSPARENT)
     }
 
-    /// The selection's pixels with `outside` for the masked-out ones.
+    /// `outside` fills the masked-out pixels.
     fn selected_on(&self, outside: u32) -> Option<Bitmap> {
         let s = self.sel.as_ref()?;
         let mut out = match &s.float {
@@ -869,8 +857,7 @@ impl Doc {
         Some(out)
     }
 
-    /// Ends whatever is in progress as [`Doc::finish`] does, but keeps the selection where it
-    /// lies, laid down, for an effect to work on.
+    /// As [`Doc::finish`], but the selection stays, laid down, for an effect to work on.
     pub fn settle(&mut self) {
         let kept = self.sel.as_ref().map(|s| Selection {
             rect: s.rect,
@@ -881,8 +868,8 @@ impl Doc {
         self.sel = kept;
     }
 
-    /// Opens a step if none is open, and returns what an effect works on: the selection's bounds
-    /// on the picture, else the whole picture, with the pixels as the step began.
+    /// Opens a step if none is open. The selection's bounds, else the whole picture, with the
+    /// pixels as the step began.
     pub fn effect_source(&mut self) -> (Rect, Bitmap) {
         self.settle();
         self.begin();
@@ -920,7 +907,7 @@ impl Doc {
         self.base = None;
     }
 
-    /// Clears the selection to the secondary colour, as one step.
+    /// To the secondary colour, as one step.
     pub fn delete_selection(&mut self) {
         let Some(s) = self.sel.take() else {
             return;
@@ -938,8 +925,7 @@ impl Doc {
         self.commit();
     }
 
-    /// `pic` laid on the picture as a selection at `at`, ready to move; the picture grows to
-    /// hold it.
+    /// As a selection at `at`, ready to move; the picture grows to hold it.
     pub fn paste(&mut self, pic: Bitmap, at: P) {
         self.finish();
         self.begin();
@@ -963,7 +949,6 @@ impl Doc {
         });
     }
 
-    /// The picture cut down to the selection, as one step.
     pub fn crop(&mut self) {
         let Some(pic) = self.selected_on(self.secondary) else {
             return;
@@ -971,9 +956,8 @@ impl Doc {
         self.replace(pic);
     }
 
-    /// Takes back the last step. A step still in progress (a pasted or moved selection, an open
-    /// curve or polygon) is recorded first, so it is the one taken back and Redo brings it back;
-    /// one that changed nothing just ends, leaving the step before it alone.
+    /// A step still in progress is recorded first, so it is the one taken back and Redo brings it
+    /// back; one that changed nothing just ends, leaving the step before it alone.
     pub fn undo(&mut self) -> bool {
         let open = self.base.is_some() || self.pending();
         let edits = self.edits;
@@ -994,7 +978,7 @@ impl Doc {
         done
     }
 
-    /// The picture px at `(x, y)` as [`Doc::composite`] shows it; `(x, y)` is on the picture.
+    /// As [`Doc::composite`] shows it; `(x, y)` is on the picture.
     pub fn shown_px(&self, x: i32, y: i32) -> u32 {
         let px = self.img.px[(y * self.img.w + x) as usize];
         let Some((s, f)) = (self.sel.as_ref()).and_then(|s| Some((s, s.float.as_ref()?))) else {
@@ -1026,8 +1010,8 @@ impl Doc {
         out
     }
 
-    /// Lays text coverage `cover` (one byte per pixel of `r`) on the picture in the primary colour,
-    /// over the secondary colour when `opaque`, as one step.
+    /// `cover` is one byte per pixel of `r`. In the primary colour, over the secondary one when
+    /// `opaque`, as one step.
     pub fn ink_text(&mut self, r: Rect, cover: &[u8], opaque: bool) {
         self.begin();
         if opaque {
@@ -1039,7 +1023,7 @@ impl Doc {
     }
 }
 
-/// `cover` (one byte per pixel of `r`) laid onto `img` in `ink`, as `ink`'s alpha.
+/// `cover`, one byte per pixel of `r`, is `ink`'s alpha.
 pub fn blend_cover(img: &mut Bitmap, r: Rect, cover: &[u8], ink: u32) {
     for y in 0..r.height {
         for x in 0..r.width {
@@ -1049,8 +1033,7 @@ pub fn blend_cover(img: &mut Bitmap, r: Rect, cover: &[u8], ink: u32) {
     }
 }
 
-/// Lays `f` over the picture at `s.rect`; a transparent one also leaves out its
-/// secondary-coloured pixels.
+/// A transparent selection also leaves out its secondary-coloured pixels.
 fn stamp_float(img: &mut Bitmap, s: &Selection, f: &Bitmap, secondary: u32, opaque: bool) {
     img.lay_over(s.rect.x, s.rect.y, f, |i, c| {
         floats_out(s, i, c, secondary, opaque)

@@ -1,5 +1,5 @@
-//! NetworkManager's rules on keys and secret flags, the attributes of the keyring items holding
-//! them, and how a Wi-Fi network is named, shared with reprise-netagent.
+//! NetworkManager's rules on keys and secret flags, and the keyring items' attributes, shared with
+//! reprise-netagent.
 
 /// A secret's `*-flags` bit: a secret agent keeps it.
 pub const AGENT_OWNED: u32 = 0x1;
@@ -10,8 +10,7 @@ pub const NOT_REQUIRED: u32 = 0x4;
 /// Either bit leaves the secret to a secret agent.
 pub const AGENT_FLAGS: u32 = AGENT_OWNED | NOT_SAVED;
 
-/// The keyring items that hold a profile's agent-owned secrets: their `xdg:schema`, and the
-/// attributes naming the profile's uuid and each secret's setting and key.
+/// The attributes of the keyring items that hold agent-owned secrets.
 pub const KEYRING_SCHEMA: &str = "org.freedesktop.NetworkManager.Connection";
 pub const KEYRING_XDG_SCHEMA: &str = "xdg:schema";
 pub const KEYRING_UUID: &str = "connection-uuid";
@@ -45,9 +44,8 @@ pub const WEP_KEY: u32 = 1;
 /// `wep-key-type` of a WEP passphrase, which NetworkManager hashes into the key.
 pub const WEP_PASSPHRASE: u32 = 2;
 
-/// Whether NetworkManager takes `key` as a WEP key of `wep-key-type` `kind`: [`WEP_KEY`] is 5 or
-/// 13 printable ASCII characters or 10 or 26 hex digits, [`WEP_PASSPHRASE`] 1 to 64 bytes, and
-/// any other kind (0, unset) either.
+/// `kind` 0 (unset) takes a key or a passphrase. A key is 5 or 13 printable ASCII characters or 10
+/// or 26 hex digits, a passphrase 1 to 64 bytes.
 pub fn wep_valid(key: &str, kind: u32) -> bool {
     let as_key = match key.len() {
         5 | 13 => key.bytes().all(|c| c.is_ascii_graphic() || c == b' '),
@@ -62,13 +60,11 @@ pub fn wep_valid(key: &str, kind: u32) -> bool {
     }
 }
 
-/// Whether NetworkManager takes `key` as an `sae` password.
 pub fn sae_valid(key: &str) -> bool {
     !key.is_empty()
 }
 
-/// Whether `permissions` hold one entry, and it names `user`. NetworkManager reads `user:<name>`
-/// back as `user:<name>:`.
+/// NetworkManager reads `user:<name>` back as `user:<name>:`.
 pub fn owned_by(permissions: &[String], user: &str) -> bool {
     let [only] = permissions else {
         return false;
@@ -81,8 +77,7 @@ pub fn owned_by(permissions: &[String], user: &str) -> bool {
 
 pub use crate::wg::decode_key as wireguard_key;
 
-/// How a Wi-Fi network is named to the user: its SSID, and the profile `id` with it when the
-/// two differ.
+/// The SSID, with the profile `id` when the two differ.
 pub fn network_name(ssid: &str, id: &str) -> String {
     if id.is_empty() || id == ssid {
         ssid.to_owned()

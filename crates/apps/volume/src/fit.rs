@@ -9,12 +9,12 @@ use reprisekit::controls::statusbar;
 use reprisekit::frame::Chrome;
 use reprisekit::theme::Theme;
 
-/// The status line's height: the look's status bar.
+/// One px less than the look's status bar, whose last row falls below the window.
 pub fn status_h(theme: &Theme) -> i32 {
     statusbar::height(&theme.controls()) - 1
 }
 
-/// The mixer body's size for `m` under `theme` on an output `room` wide (unknown: as wide as the columns want).
+/// The mixer body's size on an output `room` wide; None takes the width the columns want.
 pub fn body(m: &Mixer, theme: &Theme, room: Option<i32>) -> (i32, i32) {
     let (w, h) = m.size(theme);
     let frame = 2 * theme.metrics.dialog_frame_width;
@@ -87,7 +87,6 @@ mod tests {
         );
     }
 
-    /// At 200% the menu bar, the mixer and the status line all grow with the text.
     #[test]
     fn at_200_percent_the_window_fits_the_grown_bars_and_columns() {
         let theme = Theme::default().with_text_size(200);

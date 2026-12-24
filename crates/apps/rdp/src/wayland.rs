@@ -120,7 +120,6 @@ pub fn display_pending() -> bool {
     HAND_OVER.load(Ordering::Relaxed) && FOUND.get().is_none()
 }
 
-/// The pid of the process at the other end of `conn`, from its socket's peer credentials.
 fn peer_pid(conn: &Connection) -> Result<u32, String> {
     reprisebus::pidfd::peer_pid(&conn.backend().poll_fd())
         .map_err(|e| format!("the compositor's credentials: {e}"))

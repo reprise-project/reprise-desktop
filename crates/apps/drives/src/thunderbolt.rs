@@ -1,6 +1,5 @@
-//! Thunderbolt and USB4 devices waiting for authorization: boltd is followed on a thread of its own
-//! (never started from here), each device that connects unauthorized gets one balloon, and its
-//! buttons authorize it once, enroll it, or leave it.
+//! Thunderbolt and USB4 devices waiting for authorization. boltd is followed on a thread of its
+//! own, never started from here.
 
 use std::collections::HashSet;
 use std::sync::mpsc::Receiver;
@@ -110,7 +109,6 @@ pub fn change_for(i: usize) -> Option<Change> {
     }
 }
 
-/// The balloon asking about `d`.
 pub fn balloon(d: &Device) -> (String, String) {
     (
         tr!(
@@ -121,7 +119,6 @@ pub fn balloon(d: &Device) -> (String, String) {
     )
 }
 
-/// The balloon telling why authorizing the device `label` failed.
 pub fn failed_balloon(label: &str, why: &str) -> (String, String) {
     (tr!("authorize-failed", device = label), why.to_string())
 }

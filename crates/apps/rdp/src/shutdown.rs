@@ -79,7 +79,6 @@ async fn watch(conn: &Connection, requests: &UnboundedSender<Request>) -> zbus::
     Err(zbus::Error::Failure("logind's signals ended".into()))
 }
 
-/// A shutdown delay lock, or None when logind refuses one.
 async fn take_delay(conn: &Connection) -> Option<OwnedFd> {
     let what = (
         "shutdown",

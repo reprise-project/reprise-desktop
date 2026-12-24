@@ -44,7 +44,6 @@ pub fn prefixes<'a>(
     out
 }
 
-/// The programs of `prefix`.
 pub fn installed(prefix: &Path) -> Vec<Program> {
     let mut out: Vec<Program> = Vec::new();
     for (file, root) in [("system.reg", "HKLM"), ("user.reg", "HKCU")] {
@@ -59,7 +58,6 @@ pub fn installed(prefix: &Path) -> Vec<Program> {
     out
 }
 
-/// A string of a registry file with its escapes read.
 fn unescaped(s: &str) -> String {
     let mut out = String::new();
     let mut chars = s.chars().peekable();

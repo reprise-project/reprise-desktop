@@ -1,5 +1,5 @@
-//! The pixels each drawing tool covers, as point lists in picture coordinates. A shape's pixel is
-//! in when its centre is inside the shape.
+//! The pixels each drawing tool covers, in picture coordinates. A shape's pixel is in when its
+//! centre is inside the shape.
 
 use reprisekit::raster::Rect;
 
@@ -30,7 +30,7 @@ impl Brush {
         }
     }
 
-    /// The pixels the tip covers around `(0, 0)`.
+    /// Around `(0, 0)`.
     pub fn offsets(self) -> Pts {
         let n = self.size.max(1);
         let lo = -(n - 1) / 2;
@@ -56,7 +56,7 @@ impl Brush {
     }
 }
 
-/// Every pixel of the straight line from `a` to `b`, both ends in.
+/// Both ends in.
 pub fn line(a: (i32, i32), b: (i32, i32)) -> Pts {
     let (dx, dy) = ((b.0 - a.0).abs(), -(b.1 - a.1).abs());
     let (sx, sy) = ((b.0 - a.0).signum(), (b.1 - a.1).signum());
@@ -79,7 +79,7 @@ pub fn line(a: (i32, i32), b: (i32, i32)) -> Pts {
     }
 }
 
-/// The joined lines through `pts`.
+/// Joined lines.
 pub fn polyline(pts: &[(i32, i32)]) -> Pts {
     match pts {
         [] => Vec::new(),
@@ -100,7 +100,7 @@ pub fn stamp(path: &[(i32, i32)], brush: Brush) -> Pts {
     out
 }
 
-/// The pixels with centres inside the shape `inside` tests, over `r`.
+/// The pixels of `r` whose centres are `inside`.
 fn covered(r: Rect, inside: impl Fn(f64, f64) -> bool) -> Pts {
     (r.y..r.bottom())
         .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -108,7 +108,7 @@ fn covered(r: Rect, inside: impl Fn(f64, f64) -> bool) -> Pts {
         .collect()
 }
 
-/// The rectangle with corners `a` and `b`, both in.
+/// Both corners in.
 pub fn span(a: (i32, i32), b: (i32, i32)) -> Rect {
     let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
     let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
@@ -144,7 +144,7 @@ fn in_ellipse(r: Rect, t: f64) -> impl Fn(f64, f64) -> bool {
     move |x, y| a > 0.0 && b > 0.0 && ((x - cx) / a).powi(2) + ((y - cy) / b).powi(2) <= 1.0
 }
 
-/// A rounded rectangle's corner radius for a box this size.
+/// For a box this size.
 pub fn round_radius(r: Rect) -> f64 {
     (r.width.min(r.height) as f64 / 2.0).min(8.0)
 }
@@ -180,7 +180,7 @@ pub enum BoxShape {
     RoundRect,
 }
 
-/// The shape's outline `width` pixels thick, inside `r`.
+/// Inside `r`.
 pub fn outline(shape: BoxShape, r: Rect, width: i32) -> Pts {
     let t = width.max(1) as f64;
     match shape {
@@ -199,7 +199,7 @@ pub fn outline(shape: BoxShape, r: Rect, width: i32) -> Pts {
     }
 }
 
-/// The shape's whole area; with `inset`, only what lies inside a `inset` px outline.
+/// With `inset`, only what lies inside an outline that thick.
 pub fn interior(shape: BoxShape, r: Rect, inset: i32) -> Pts {
     let t = inset as f64;
     match shape {
@@ -209,7 +209,7 @@ pub fn interior(shape: BoxShape, r: Rect, inset: i32) -> Pts {
     }
 }
 
-/// The pixels inside the closed polygon through `pts`, by the even-odd rule.
+/// By the even-odd rule.
 pub fn polygon_fill(pts: &[(i32, i32)]) -> Pts {
     if pts.len() < 3 {
         return Vec::new();
@@ -238,7 +238,6 @@ pub fn polygon_fill(pts: &[(i32, i32)]) -> Pts {
     out
 }
 
-/// The closed outline through `pts`.
 pub fn polygon_outline(pts: &[(i32, i32)], width: i32) -> Pts {
     let mut ring = pts.to_vec();
     if let Some(&first) = pts.first() {
@@ -247,7 +246,7 @@ pub fn polygon_outline(pts: &[(i32, i32)], width: i32) -> Pts {
     stamp(&polyline(&ring), Brush::square(width))
 }
 
-/// The cubic curve from `a` to `b` pulled toward `c1` and `c2`, as joined lines.
+/// Pulled toward `c1` and `c2`, as joined lines.
 pub fn curve(a: (i32, i32), c1: (i32, i32), c2: (i32, i32), b: (i32, i32)) -> Pts {
     let f = |p: (i32, i32)| (p.0 as f64, p.1 as f64);
     let (p0, p1, p2, p3) = (f(a), f(c1), f(c2), f(b));
@@ -269,7 +268,7 @@ pub fn curve(a: (i32, i32), c1: (i32, i32), c2: (i32, i32), b: (i32, i32)) -> Pt
     polyline(&pts)
 }
 
-/// A small xorshift generator, so a spray is the same on every run.
+/// Xorshift, so a spray is the same on every run.
 #[derive(Clone, Copy, Debug)]
 pub struct Spray(pub u32);
 
@@ -283,7 +282,7 @@ impl Spray {
         x
     }
 
-    /// `n` pixels scattered inside the disc of `radius` around `at`.
+    /// `n` pixels inside the disc around `at`.
     pub fn burst(&mut self, at: (i32, i32), radius: i32, n: usize) -> Pts {
         let r = radius.max(1);
         let mut out = Vec::with_capacity(n);

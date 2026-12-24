@@ -9,13 +9,12 @@ use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// The order [`list`] puts a folder in: a Details field and whether ascending.
+/// A Details field and whether ascending.
 pub type Order = (Field, bool);
 
 /// Natural name order, unless a launch named another ([`Field::from_sort_arg`]).
 pub const BY_NAME: Order = (Field::Name, true);
 
-/// Where a step goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Previous,
@@ -43,8 +42,7 @@ impl Folder {
         self.pictures.get(self.at).map(PathBuf::as_path)
     }
 
-    /// The folder listed as `pictures`, still on the picture that shows; one the listing missed
-    /// (renamed, or not a picture by name) keeps its place in name order.
+    /// A shown picture the listing missed (renamed, or no picture by name) keeps its place by name.
     pub fn listed(&mut self, mut pictures: Vec<PathBuf>) {
         let Some(current) = self.current().map(Path::to_path_buf) else {
             self.pictures = pictures;
@@ -63,8 +61,8 @@ impl Folder {
         self.at = at;
     }
 
-    /// `path`, a picture just written, joins the list in name order when it sits in the folder
-    /// being browsed and [`list`] would list it; the current picture stays current.
+    /// A picture just written joins in name order when [`list`] would list it; the current one
+    /// stays.
     pub fn add(&mut self, path: &Path) {
         let Some(current) = self.current().map(Path::to_path_buf) else {
             return;
@@ -82,8 +80,7 @@ impl Folder {
         }
     }
 
-    /// Move along the folder; wraps from the last to the first and back, as a slideshow does.
-    /// True when another picture is current.
+    /// Wraps at either end, as a slideshow does. True when another picture is current.
     pub fn step(&mut self, step: Step) -> bool {
         let n = self.pictures.len();
         if n == 0 {
@@ -98,7 +95,7 @@ impl Folder {
         std::mem::replace(&mut self.at, to) != to
     }
 
-    /// The current picture is gone: the next one shows, or the one before when it was the last.
+    /// The next picture shows, or the one before when it was the last.
     pub fn remove_current(&mut self) {
         if self.at < self.pictures.len() {
             self.pictures.remove(self.at);
@@ -144,17 +141,14 @@ pub fn reads_pictures(field: Field) -> bool {
     matches!(field, Field::Taken | Field::Dimensions)
 }
 
-/// The date taken and size the picture `path` states, given up on as Explorer's columns do
-/// ([`named_read`]).
+/// Given up on as Explorer's columns do ([`named_read`]).
 fn facts(path: &Path) -> Option<Media> {
     let p = path.to_path_buf();
     named_read(path, move || Ok(reprisefs::media::picture(&p))).ok()?
 }
 
-/// The pictures straight inside `dir` that the viewer decodes, hidden files left out; none when
-/// it cannot be read. They go by `order`'s field as Explorer sorts it, then in natural name order
-/// ("img9" before "img10", case ignored), all of it reversed for a descending order. A picture that
-/// states no date taken or size goes before those that do.
+/// The pictures straight inside `dir` that the viewer decodes, hidden files left out; none when it
+/// cannot be read. A picture that states no date taken or size goes before those that do.
 pub fn list(dir: &Path, order: Order) -> Vec<PathBuf> {
     list_reading(dir, order, facts)
 }

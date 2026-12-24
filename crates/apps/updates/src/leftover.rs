@@ -11,12 +11,10 @@ use reprisekit::tr;
 
 use crate::pkgfile::output;
 
-/// What nothing installed needs now.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unneeded {
     /// Runtimes and their size in bytes.
     Runtimes(Vec<Runtime>, u64),
-    /// Names of the system's packages.
     Packages(BTreeSet<String>),
 }
 
@@ -33,7 +31,6 @@ impl Unneeded {
         })
     }
 
-    /// It read again.
     pub fn again(&self) -> Unneeded {
         match self {
             Unneeded::Runtimes(..) => Unneeded::runtimes(),
@@ -41,7 +38,7 @@ impl Unneeded {
         }
     }
 
-    /// What the sheet says of what `now` has past this, on a system of `family`; None for nothing.
+    /// Counts what `now` has past this; None for nothing.
     pub fn note(&self, now: &Unneeded, family: Family) -> Option<String> {
         match (self, now) {
             (Unneeded::Runtimes(old, before), Unneeded::Runtimes(new, size)) => {
@@ -68,7 +65,7 @@ impl Unneeded {
     }
 }
 
-/// What `program` prints; nothing when it fails, as `pacman -Qdtq` does with none to list.
+/// Empty when it fails, as `pacman -Qdtq` does with none to list.
 fn tool(program: &str, args: &[&str]) -> String {
     let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
     output(program, &args).unwrap_or_default()

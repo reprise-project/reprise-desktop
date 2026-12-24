@@ -1,13 +1,11 @@
-//! Samples in another colour space turned to 8-bit sRGB, for the colour spaces jxl-rs writes an
-//! XYB picture in (Display P3, BT.2100 PQ, ...) and the ones an AVIF states (CICP code points or
-//! an RGB matrix/TRC ICC profile). Colour outside sRGB is clipped, and PQ is read with
+//! Samples in another colour space turned to 8-bit sRGB: the spaces jxl-rs writes an XYB picture in
+//! and the ones an AVIF states. Colour outside sRGB is clipped, and PQ is read with
 //! `intensity_target` nits as sRGB's white.
 
 use jxl::api::{JxlColorEncoding, JxlPrimaries, JxlTransferFunction, JxlWhitePoint};
 
 use crate::Refused;
 
-/// A transfer curve: a named one, or an ICC profile's.
 #[derive(Clone)]
 enum Curve {
     Named(JxlTransferFunction),
@@ -52,15 +50,13 @@ impl IccCurve {
     }
 }
 
-/// Encoded samples, each up to `max`, turned to 8-bit sRGB through linear light.
 pub struct ToSrgb {
     curve: Curve,
     /// The largest sample: 255 for 8-bit samples, more for deeper ones.
     pub max: u16,
     /// Each sample's linear value.
     linear: Vec<f32>,
-    /// HLG's OOTF from scene to display light: the luminance weights of linear RGB, and the
-    /// exponent of luminance each sample is multiplied by.
+    /// HLG's OOTF: linear RGB's luminance weights, and the power of luminance scaling each sample.
     ootf: Option<([f32; 3], f32)>,
     /// From the picture's linear RGB to linear sRGB; None for grey.
     matrix: Option<[[f32; 3]; 3]>,
@@ -115,8 +111,7 @@ impl ToSrgb {
         ToSrgb::with(Curve::Named(tf.clone()), matrix, ootf, intensity_target)
     }
 
-    /// Samples under the RGB matrix/TRC ICC `profile`. None for a profile that is about sRGB,
-    /// and for one this cannot read: another kind of profile, or a curve per channel.
+    /// None for a profile about sRGB and for one this cannot read, as with a curve per channel.
     pub fn icc(profile: &[u8]) -> Result<Option<ToSrgb>, Refused> {
         let Some((colorants, curve)) = icc_rgb(profile) else {
             return Ok(None);
@@ -172,7 +167,6 @@ impl ToSrgb {
         matches!(&self.curve, Curve::Named(PQ | HLG | Linear))
     }
 
-    /// The same turn for samples up to `max`.
     pub fn at_max(self, max: u16, intensity_target: f32) -> Result<ToSrgb, Refused> {
         Ok(ToSrgb {
             max,
@@ -181,7 +175,6 @@ impl ToSrgb {
         })
     }
 
-    /// The 8-bit sRGB RGBA of samples `rgb` at alpha `a`, each up to `max`.
     pub fn pixel(&self, rgb: [u16; 3], a: u16) -> [u8; 4] {
         let mut l = rgb.map(|v| self.linear[usize::from(v.min(self.max))]);
         if let Some((luma, exponent)) = self.ootf {
@@ -220,8 +213,7 @@ fn hlg_system_gamma(intensity: f32) -> f32 {
     (1.2 * 1.111f64.powf((f64::from(intensity) / 1000.0).log2())) as f32
 }
 
-/// The linear value of sample `v` (0 to 1) under `tf`: for PQ 1 is `intensity_target` nits, for
-/// HLG scene light with 1 its peak, before the OOTF.
+/// 1 is `intensity_target` nits for PQ, and for HLG the peak of scene light, before the OOTF.
 fn to_linear(tf: &JxlTransferFunction, v: f32, intensity_target: f32) -> f32 {
     let v = f64::from(v);
     let l = match tf {
@@ -256,8 +248,7 @@ fn to_linear(tf: &JxlTransferFunction, v: f32, intensity_target: f32) -> f32 {
 /// ICC's PCS white, D50.
 const D50: (f32, f32) = (0.3457, 0.3585);
 
-/// The matrix from linear RGB under `primaries` and `white` to linear sRGB, the white point
-/// adapted to D65 by Bradford; None for degenerate primaries.
+/// White is adapted to D65 by Bradford; None for degenerate primaries.
 fn to_srgb_matrix(primaries: &JxlPrimaries, white: &JxlWhitePoint) -> Option<[[f32; 3]; 3]> {
     let src = rgb_to_xyz(primaries.to_xy_coords(), white.to_xy_coords())?;
     to_srgb(&src, white.to_xy_coords())
@@ -399,8 +390,7 @@ fn be32(b: &[u8], at: usize) -> Option<u32> {
 pub(crate) mod tests {
     use super::*;
 
-    /// An RGB matrix/TRC profile with `colorants` (columns) and `curve`, a `curv` or `para` tag
-    /// shared by the three channels.
+    /// `curve` is a `curv` or `para` tag shared by the three channels.
     pub fn profile(colorants: [[f64; 3]; 3], curve: &[u8]) -> Vec<u8> {
         let mut tags: Vec<(&[u8; 4], Vec<u8>)> = Vec::new();
         for (sig, i) in [(b"rXYZ", 0), (b"gXYZ", 1), (b"bXYZ", 2)] {
@@ -439,7 +429,6 @@ pub(crate) mod tests {
         c
     }
 
-    /// ICC colorants of `primaries` and `white`: their XYZ adapted to D50.
     pub fn colorants_of(primaries: &JxlPrimaries, white: &JxlWhitePoint) -> [[f64; 3]; 3] {
         let w = white.to_xy_coords();
         let m = rgb_to_xyz(primaries.to_xy_coords(), w).unwrap();

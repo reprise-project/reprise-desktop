@@ -1,9 +1,7 @@
 //! VPN secrets, asked through the plugin's own auth dialog in its external UI mode: the dialog
-//! reads the profile on stdin and answers with a key file, `[VPN Plugin UI]` (`Version=2`,
-//! `Title`, `Description`) and one group per secret (`Value`, `Label`, `IsSecret`, `ShouldAsk`).
-//! A secret it says to ask gets a row in the box, its value filled in; one it doesn't is given
-//! as it is, unless empty. The reply carries them all as `vpn.secrets`. Each secret's flags are
-//! `vpn.data["<key>-flags"]`. A plugin without the external UI mode asks in a window of its own
+//! reads the profile on stdin and answers with a key file, `[VPN Plugin UI]` and one group per
+//! secret. A secret it says to ask gets a row in the box, its value filled in; one it doesn't is
+//! given as it is, unless empty. A plugin without the mode asks in a window of its own
 //! ([`oldstyle`]).
 
 pub mod dialog;
@@ -24,20 +22,15 @@ use reprise_network::keyfile::{self, KeyFile};
 
 pub const SETTING: &str = "vpn";
 const UI: &str = "VPN Plugin UI";
-/// The most secrets one box asks.
 pub const ROWS_MAX: usize = 8;
-/// The longest secret name taken from a dialog.
 const KEY_MAX: usize = 256;
-// The most characters kept of the dialog's title, a label and its description, which may come
-// from the VPN server (`x-vpn-message`).
+// In characters. The dialog's texts may come from the VPN server (`x-vpn-message`), so each is cut.
 const TITLE_MAX: usize = 100;
 const LABEL_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 1000;
 
-/// A secret the box asks for, as the dialog describes it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Row {
-    /// The secret's name in `vpn.secrets`.
     pub key: String,
     pub label: String,
     /// What the dialog filled in.
@@ -56,8 +49,7 @@ impl fmt::Debug for Row {
     }
 }
 
-/// What a VPN box shows: the dialog's title and description, either of which may be empty,
-/// and the rows it asks.
+/// `title` and `description` may be empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Asked {
     pub title: String,
@@ -65,7 +57,6 @@ pub struct Asked {
     pub rows: Vec<Row>,
 }
 
-/// A dialog's answer: the secrets it gave and what the box asks.
 #[derive(Debug, Default)]
 pub struct Answer {
     pub given: Secrets,
@@ -103,8 +94,7 @@ fn text(k: &KeyFile, group: &str, key: &str) -> Result<Option<String>, Bad> {
     Ok(k.string(group, key)?.map(|v| v.as_str().to_owned()))
 }
 
-/// Reads the dialog's answer `out`. An empty one asks and gives nothing: the dialog found every
-/// secret it needs stored.
+/// An empty answer asks and gives nothing: the dialog found every secret it needs stored.
 pub fn read(out: &[u8]) -> Result<Answer, Bad> {
     let mut answer = Answer::default();
     if out.is_empty() {
@@ -147,14 +137,14 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
     Ok(answer)
 }
 
-/// The flags of secret `key` in `vpn.data`; 0, NetworkManager's default, when not given.
+/// 0, NetworkManager's default, when not given.
 pub fn flags(data: &HashMap<String, Zeroizing<String>>, key: &str) -> u32 {
     data.get(&format!("{key}-flags"))
         .and_then(|f| f.trim().parse().ok())
         .unwrap_or(0)
 }
 
-/// The secrets `vpn.data`'s flags leave to the agent to keep, sorted.
+/// Agent-owned by `vpn.data`'s flags, sorted.
 pub fn kept(data: &HashMap<String, Zeroizing<String>>) -> Vec<String> {
     let mut out: Vec<String> = data
         .keys()
@@ -166,8 +156,7 @@ pub fn kept(data: &HashMap<String, Zeroizing<String>>) -> Vec<String> {
     out
 }
 
-/// The secrets the plugin's `hints` name: a hint is a secret's name, or `x-dynamic-challenge*:`
-/// and the challenge's name.
+/// A hint is a secret's name, or `x-dynamic-challenge*:` and the challenge's name.
 pub fn named(hints: &[String]) -> Vec<&str> {
     (hints.iter())
         .filter_map(|h| match h.strip_prefix("x-") {
@@ -192,8 +181,8 @@ pub fn refusable<'a>(kept: &'a [String], hints: &[String]) -> Vec<&'a str> {
         .collect()
 }
 
-/// The secrets a request says were refused, by the rule in `agent/vpn_secrets.rs`'s header.
-/// `answered`: whether the agent answered a secret within its window.
+/// By the rule in `agent/vpn_secrets.rs`'s header; `answered` is whether the agent answered a
+/// secret within its window.
 pub fn refused(
     kept: &[String],
     given: &[String],
@@ -228,14 +217,13 @@ pub fn refused(
         .collect()
 }
 
-/// Whether a secret of `vpn.data` is never saved, so it is asked at each connect.
 pub fn never_saved(data: &HashMap<String, Zeroizing<String>>) -> bool {
     data.iter().any(|(k, _)| {
         k.ends_with("-flags") && flags(data, &k[..k.len() - 6]) & rules::NOT_SAVED != 0
     })
 }
 
-/// VPN secrets by name, and the `GetSecrets` reply that carries them: `vpn.secrets`, an `a{ss}`.
+/// `vpn.secrets`, an `a{ss}`.
 #[derive(Default, PartialEq, Eq)]
 pub struct Secrets(pub Vec<(String, Zeroizing<String>)>);
 
@@ -248,7 +236,6 @@ impl fmt::Debug for Secrets {
 }
 
 impl Secrets {
-    /// Sets `key` to `value`, in place of an earlier value.
     pub fn set(&mut self, key: &str, value: Zeroizing<String>) {
         match self.0.iter_mut().find(|(k, _)| k == key) {
             Some((_, v)) => *v = value,

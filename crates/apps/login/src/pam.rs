@@ -1,5 +1,3 @@
-//! The account step on reprisepam's handle.
-
 use std::ffi::c_int;
 
 use reprisepam::ffi;
@@ -14,8 +12,7 @@ pub trait PamOps {
     fn chauthtok(&mut self, flags: c_int) -> Result<(), PamError>;
 }
 
-/// `pam_acct_mgmt`, then on `PAM_NEW_AUTHTOK_REQD` with `change`, called first, `pam_chauthtok`
-/// for the expired password; without, that error is the answer.
+/// `change` runs before the password change; without it an expired password is the error.
 pub fn account_steps(
     ops: &mut impl PamOps,
     change: Option<&mut dyn FnMut()>,

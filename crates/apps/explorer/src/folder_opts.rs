@@ -37,7 +37,6 @@ impl FolderOpts {
     }
 }
 
-/// The sheet's boxes for `f`.
 pub(crate) fn settings_of(f: &Folders) -> Settings {
     Settings {
         new_window: f.new_window,
@@ -49,7 +48,6 @@ pub(crate) fn settings_of(f: &Folders) -> Settings {
     }
 }
 
-/// The folder settings as the boxes `s` leave them.
 fn folders_of(s: &Settings) -> Folders {
     Folders {
         new_window: s.new_window,

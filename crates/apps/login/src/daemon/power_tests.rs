@@ -19,7 +19,6 @@ fn power_as(action: PowerAction, user: &str) -> GreeterRequest {
     }
 }
 
-/// The check worker's spawn with its `AUTH_WAIT`.
 fn check_spawn(user: &str) -> Vec<Effect> {
     let mut effects = spawn(CHECK.0, Mode::Check, user);
     effects.push(Effect::Arm {

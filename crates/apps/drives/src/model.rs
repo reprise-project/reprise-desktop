@@ -1,6 +1,4 @@
-//! What the applet decides from UDisks2 snapshots, with no bus: which new
-//! volumes arrived and what `[drives] on_insert` does with them, the rows of
-//! the Safely Remove Hardware menu, and the words of its balloons.
+//! What the applet decides from UDisks2 snapshots, with no bus.
 
 use std::path::{Path, PathBuf};
 
@@ -45,10 +43,8 @@ impl OnInsert {
     }
 }
 
-/// What the applet does with an arrival.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
-    /// The balloon with its two buttons ([`ask_balloon`]).
     Ask(Arrival),
     /// Mount (a locked container: the passphrase box, then mount), then
     /// open a window on it when `open`, else the "Mounted at" balloon.
@@ -74,20 +70,17 @@ pub fn act(arrival: Arrival, mode: OnInsert) -> Act {
     }
 }
 
-/// Whether `v` is the user's own removable volume and fine to act on
-/// without being asked. A cleartext volume carries its container's hints.
-/// `HintAuto` is ignored: e2fsprogs and xfsprogs clear it on every volume of
-/// their kind, and arrivals under a lock are already left alone (watch.rs).
-/// A disk image is Explorer's to mount, which set it up to.
+/// Whether `v` is the user's own removable volume and fine to act on without being asked. A
+/// cleartext volume carries its container's hints. `HintAuto` is ignored: e2fsprogs and xfsprogs
+/// clear it on every volume of their kind, and arrivals under a lock are already left alone
+/// (watch.rs). A disk image is Explorer's to mount.
 fn auto(snap: &Snapshot, v: &Volume) -> bool {
     snap.removable(v) && v.image.is_none()
 }
 
-/// What appeared between `prev` and `next` that the applet mounts or
-/// unlocks on its own: a file system or a locked container that is new,
-/// or whose file system or container side is new (a card put into a
-/// reader already plugged in). With no `prev`, nothing: the drives
-/// already there when the session starts are left as they are.
+/// What is new in `next` that the applet mounts or unlocks on its own: a volume, or one whose
+/// file system or container side is new (a card put into a reader already plugged in). With no
+/// `prev`, nothing: the drives there when the session starts are left as they are.
 ///
 /// A cleartext volume is not one of them: the applet mounts it once its
 /// own unlock returns. UDisks2 notes who unlocked it only then, and a
@@ -209,7 +202,6 @@ fn with_volumes(drive: &str, names: &[String]) -> String {
     )
 }
 
-/// The mounted volumes of the disk image on loop device `loop_path`.
 pub fn mounted_in<'a>(snap: &'a Snapshot, loop_path: &str) -> Vec<&'a Volume> {
     (snap.volumes.iter())
         .filter(|v| v.image.as_ref().is_some_and(|i| i.loop_path == loop_path))
@@ -282,8 +274,7 @@ pub fn arrival_name(snap: &Snapshot, volume: &str) -> String {
     )
 }
 
-/// The ask balloon's title, body and buttons; button 0 opens a window
-/// once the drive is mounted.
+/// Button 0 opens a window once the drive is mounted.
 pub struct AskBalloon {
     pub summary: String,
     pub body: String,
@@ -332,12 +323,10 @@ pub fn device_arrivals(prev: Option<&[Device]>, next: &[Device]) -> Vec<Device> 
         .collect()
 }
 
-/// The clickable balloon for a phone or camera `name` plugged in.
 pub fn device_balloon(name: &str) -> (String, String) {
     (tr!("new-device", name = name), tr!("open-device-body"))
 }
 
-/// The balloon for a phone or camera `disk` that gio could not mount to open.
 pub fn open_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
     let failed = || tr!("open-problem-failed", disk = disk);
     (
@@ -346,7 +335,6 @@ pub fn open_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
     )
 }
 
-/// The balloon for a phone or camera `disk` that gio could not unmount.
 pub fn eject_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
     let failed = || tr!("eject-problem-failed", disk = disk);
     (

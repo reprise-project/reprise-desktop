@@ -1,16 +1,12 @@
-//! A resize rewraps a tab's long lines, and the grid keeps the cursor's distance from the bottom:
-//! narrowing pushes the screen's first rows into the scrollback, and widening or growing pulls
-//! scrollback rows down over them. [`resize`] holds the screen's first row instead, found again
-//! from the cursor, and puts that row back on top after each resize when it can: rows pushed above
-//! come back while blank rows below the cursor can take them, and rows pulled down from the
-//! scrollback go back up on any widening or while the output left blank rows. A full screen still
-//! narrows and grows as the grid does, and a taller full screen shows scrollback.
+//! The grid rewraps a tab's long lines keeping the cursor's distance from the bottom: narrowing
+//! pushes the screen's first rows into the scrollback, widening or growing pulls scrollback rows
+//! down. [`resize`] puts the screen's first row back on top instead, as far as blank rows below the
+//! cursor or a widening allow. A full screen narrows and grows as the grid does.
 //!
-//! The held row lasts across resizes until the text above the cursor's line, the scrollback's
-//! length, the cursor's row or the view's scroll moves, so a shell redrawing its prompt after each
-//! resize keeps it, and a drag through many widths comes back to the screen it started from.
-//! While the alternate screen is up, the primary screen behind it rewraps the same way, and the
-//! alternate screen resizes as the grid does.
+//! The held row lasts until the text above the cursor's line, the scrollback's length, the cursor's
+//! row or the view's scroll moves, so a shell redrawing its prompt keeps it, and a drag through
+//! many widths comes back to the screen it started from. The alternate screen resizes as the grid
+//! does.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem;
@@ -28,8 +24,8 @@ pub struct Held {
     left: u64,
 }
 
-/// Resize `term` to `size`, the primary screen keeping the row `held` from an earlier resize on
-/// top, or its first row when the grid moved since. Returns what to pass to the next call.
+/// Keeps `held`'s row on top, or the screen's first when the grid moved since. Returns what to pass
+/// to the next call.
 pub fn resize<T>(term: &mut Term<T>, size: TermSize, held: Option<Held>) -> Option<Held> {
     if (size.columns(), size.screen_lines()) == (term.columns(), term.screen_lines()) {
         return held;
@@ -48,7 +44,6 @@ pub fn resize<T>(term: &mut Term<T>, size: TermSize, held: Option<Held>) -> Opti
     held
 }
 
-/// [`resize`] with the primary screen up.
 fn resize_primary<T>(term: &mut Term<T>, size: TermSize, held: Option<Held>) -> Option<Held> {
     let grid = term.grid();
     let anchor = held
@@ -88,15 +83,13 @@ fn resize_primary<T>(term: &mut Term<T>, size: TermSize, held: Option<Held>) -> 
     Some(Held { anchor, left })
 }
 
-/// Move the selection up by `up` rows, with the text under it.
 fn move_selection<T>(term: &mut Term<T>, up: i32) {
     let all = Line(0)..Line(term.screen_lines() as i32);
     term.selection = term.selection.take().and_then(|s| s.rotate(term, &all, up));
 }
 
-/// A row found again from the cursor, which a resize carries with its text: the logical lines
-/// that start after it up to the cursor's row, and the cell its row starts at in its own logical
-/// line.
+/// A row found again from the cursor: `below` logical lines start after it up to the cursor's row,
+/// and it starts at cell `into` of its own logical line.
 #[derive(Clone, Copy)]
 struct Anchor {
     below: usize,
@@ -116,8 +109,7 @@ impl Anchor {
         }
     }
 
-    /// The row the anchored row sits on in `grid`, negative in the scrollback: the row holding
-    /// its cell at `into`.
+    /// Negative in the scrollback; None once the row is gone.
     fn row_in(&self, grid: &Grid<Cell>) -> Option<i32> {
         let mut seen = 0;
         let mut line = grid.cursor.point.line;
@@ -145,9 +137,8 @@ impl Anchor {
     }
 }
 
-/// The grid's state that `anchor` depends on: the text from its row to the cursor's logical line,
-/// the cursor's row, the scrollback's length and the view's scroll. The cursor's own line is left
-/// out, so a prompt redrawn in place keeps the anchor.
+/// What `anchor` depends on. The cursor's own line is left out, so a prompt redrawn in place keeps
+/// it.
 fn mark(grid: &Grid<Cell>, anchor: &Anchor) -> Option<u64> {
     let top = anchor.row_in(grid)?.min(0);
     let cursor = grid.cursor.point.line;
@@ -167,8 +158,8 @@ fn mark(grid: &Grid<Cell>, anchor: &Anchor) -> Option<u64> {
     Some(h.finish())
 }
 
-/// The cells of its logical line that `line` holds: all but a last column left empty for a wide
-/// character that wrapped to the next row.
+/// How many cells of its logical line `line` holds: a last column left empty for a wide character
+/// that wrapped does not count.
 fn cells(grid: &Grid<Cell>, line: Line) -> usize {
     let last = &grid[line][grid.last_column()];
     grid.columns() - usize::from(last.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER))
@@ -182,7 +173,6 @@ fn starts(grid: &Grid<Cell>, line: Line) -> bool {
             .contains(Flags::WRAPLINE)
 }
 
-/// The first row of the logical line `line` is on.
 fn start_of(grid: &Grid<Cell>, mut line: Line) -> Line {
     while !starts(grid, line) {
         line -= 1i32;
@@ -190,7 +180,6 @@ fn start_of(grid: &Grid<Cell>, mut line: Line) -> Line {
     line
 }
 
-/// The blank rows at the bottom of the screen, below the cursor's row.
 fn blank_below_cursor(grid: &Grid<Cell>) -> usize {
     let cursor = grid.cursor.point.line.0;
     (cursor + 1..grid.screen_lines() as i32)
@@ -208,7 +197,6 @@ mod tests {
     use alacritty_terminal::term::Config;
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 
-    /// A tab's terminal and the row its resizes hold.
     struct Tab {
         t: Term<VoidListener>,
         held: Option<Held>,
@@ -228,7 +216,6 @@ mod tests {
             s.trim_end().to_owned()
         }
 
-        /// The screen's rows, the cursor and the scrollback's length.
         fn screen(&self) -> (Vec<String>, Line, usize) {
             let rows = (0..self.t.screen_lines() as i32)
                 .map(|r| self.row(r))
@@ -303,8 +290,7 @@ mod tests {
         }
     }
 
-    /// Resize `t` one column at a time from its width to `narrowest` and back, the shell redrawing
-    /// its prompt after each step.
+    /// One column at a time to `narrowest` and back, the shell redrawing its prompt each step.
     fn drag(t: &mut Tab, narrowest: usize) {
         let (cols, lines) = (t.t.columns(), t.t.screen_lines());
         for w in (narrowest..cols).rev().chain(narrowest + 1..=cols) {

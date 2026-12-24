@@ -1,5 +1,4 @@
-//! An activation NetworkManager accepted, followed until it settles: a join or VPN that fails
-//! after the call returned still says why.
+//! A join or VPN that fails after NetworkManager accepted it still says why.
 
 use super::snapshot::get_all;
 use super::*;
@@ -19,16 +18,14 @@ const VPN_CONNECT: u32 = 3;
 const VPN_ACTIVATED: u32 = 5;
 const VPN_IFACE: &str = "org.freedesktop.NetworkManager.VPN.Connection";
 
-/// What an activation was for. A Wi-Fi join is named by [`crate::rules::network_name`], a
-/// VPN by its active connection's `Id`. `asked`: the key is the secret agent's to ask (for a VPN,
-/// also any secret this session's agent may box), so a missing one says nothing of the key.
+/// `asked`: the key is the secret agent's to ask (for a VPN, also any secret this session's agent
+/// may box), so a missing one says nothing of the key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Joining {
     Wifi { ssid: Ssid, asked: bool },
     Vpn { asked: bool },
 }
 
-/// Why an activation ended without connecting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Why {
     /// The saved key or password was refused, or none was there to send.
@@ -39,8 +36,7 @@ pub(super) enum Why {
     Other,
 }
 
-/// One `StateChanged`: the active connection's `(state, reason)`, the device's new state and
-/// reason, or a VPN's new `VpnStateChanged` state.
+/// The states and reasons of one `StateChanged` or `VpnStateChanged`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Seen {
     Active(u32, u32),
@@ -48,8 +44,8 @@ pub(super) enum Seen {
     Vpn(u32),
 }
 
-/// One activation's signals folded in order. A Wi-Fi failure shows on the device (`FAILED` with
-/// its reason) just before the active connection deactivates as "device disconnected".
+/// A Wi-Fi failure shows on the device (`FAILED` with its reason) just before the active connection
+/// deactivates as "device disconnected".
 #[derive(Debug, Default)]
 pub(super) struct Settle {
     /// A plugin VPN: NetworkManager ends one whose plugin failed by itself with reason UNKNOWN.
@@ -96,15 +92,13 @@ impl Settle {
     }
 }
 
-/// What one signal does to [`settle`]: go on, end with how the activation settled, or end
-/// because NetworkManager's owner changed or the stream ended.
 enum Step {
     Go,
     Done(Option<Why>),
     Stop,
 }
 
-/// An `NMDeviceStateReason` the device failed with.
+/// `reason` is an `NMDeviceStateReason`.
 fn device_why(reason: u32) -> Why {
     match reason {
         7 => Why::Secrets,
@@ -126,7 +120,6 @@ fn active_why(reason: u32) -> Option<Why> {
     }
 }
 
-/// The balloon text for a failed activation of `name`.
 pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     match (why, joining) {
         (Why::Secrets, Joining::Wifi { asked: true, .. }) => tr!("nm-key-not-given", name = name),
@@ -140,9 +133,8 @@ pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     }
 }
 
-/// Follow the active connection at `active` and its device on a task of its own: `device` for a
-/// join, the active connection's own for a WireGuard VPN, whose failures show only there. A
-/// failure comes back as a [`Wake::Ran`] carrying the balloon text, and a refused saved Wi-Fi
+/// `device` is given for a join; a WireGuard VPN's failures show only on its active connection's
+/// own. A failure comes back as a [`Wake::Ran`] with the balloon text, and a refused saved Wi-Fi
 /// key also as [`NmMsg::KeyRefused`].
 pub(super) fn follow(
     conn: &Connection,
@@ -178,8 +170,7 @@ pub(super) fn follow(
     .detach();
 }
 
-/// How the activation at `active` failed and its `Id`; None once it joined, was ended without
-/// failing, or was gone before it could be read.
+/// None once it joined, was ended without failing, or was gone before it could be read.
 async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option<(Why, String)> {
     let watch = |path: Option<&str>, iface: &'static str, member: &'static str| {
         let rule = zbus::MatchRule::builder()

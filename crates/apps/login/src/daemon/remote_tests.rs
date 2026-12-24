@@ -95,7 +95,6 @@ fn nla_from(conn: u64, from: u8, user: &str, password: &str) -> Input {
     )
 }
 
-/// The timers every `Authenticate` arms.
 fn armed(conn: u64) -> Vec<Effect> {
     vec![
         Effect::Arm {
@@ -204,7 +203,6 @@ pub(super) fn ready(conn: u64, user: &str) -> Input {
     ready_from(conn, 1, user)
 }
 
-/// Conn's `Ready` with its socket connected to `peer(from)`.
 fn ready_from(conn: u64, from: u8, user: &str) -> Input {
     Input::FrontReady {
         conn,

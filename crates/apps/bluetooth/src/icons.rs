@@ -25,7 +25,6 @@ impl Icons {
         &self.0[&kind.icon()]
     }
 
-    /// `kind`'s icon for a tile list row grown by `u`: 64 px at 200%.
     pub fn tile(&self, kind: Kind, u: TextUnits) -> Cow<'_, Canvas> {
         let icon = self.get(kind);
         let side = u.len(devicon::SIZE as i32) as u32;
@@ -40,7 +39,6 @@ impl Icons {
 mod tests {
     use super::*;
 
-    /// A tile's icon is the 32 px one at 100% and doubles block for block at 200%.
     #[test]
     fn a_tile_icon_grows_with_the_text() {
         let icons = Icons::new();

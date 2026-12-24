@@ -17,7 +17,7 @@ use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::trackbar;
 use std::time::Instant;
 
-/// The most a sizing drag past the view's edge scrolls it a tick, in window px.
+/// Window px a tick, past the view's edge.
 const SIZING_STEP: i32 = 32;
 const SHIFT_L: u32 = 0xffe1;
 const SHIFT_R: u32 = 0xffe2;
@@ -189,10 +189,9 @@ impl Paint {
         }
     }
 
-    /// Tab between the tool box and the colour box, the arrows, Home and End over the one the
-    /// keyboard is in. Space or Enter picks the tool, or sets the primary colour; Shift+Space or
-    /// Ctrl+Enter sets the secondary. Enter on the current tool, or in the colour box while a
-    /// polygon or curve waits for points, is left to finish the shape.
+    /// Tab moves between the tool box and the colour box. Space or Enter picks the tool or the
+    /// primary colour, Shift+Space or Ctrl+Enter the secondary. Enter on the current tool, or in
+    /// the colour box while a polygon or curve waits for points, is left to finish the shape.
     fn box_key(&mut self, k: &KeyInput) -> Option<Reply> {
         let m = k.mods;
         if matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) {
@@ -236,7 +235,7 @@ impl Paint {
         Some(Reply::redraw())
     }
 
-    /// A key in the open text box; `None` when the box has no use for it.
+    /// None when the text box has no use for the key.
     fn text_key(&mut self, k: &KeyInput) -> Option<Reply> {
         if k.sym == keysym::ESCAPE {
             // It belongs to the text being composed, even when the input method passes it on.
@@ -287,7 +286,7 @@ impl Paint {
         Reply::redraw()
     }
 
-    /// Switches tools: what the old one had going is finished and the text box set.
+    /// Finishes what the old tool had going and sets the text box.
     pub(crate) fn pick_tool(&mut self, tool: Tool) {
         if tool == self.tool {
             return;
@@ -308,7 +307,7 @@ impl Paint {
         }
     }
 
-    /// Lays the text box's text on the picture, without what an input method is still composing.
+    /// Leaves out what an input method is still composing.
     pub(crate) fn commit_text(&mut self) {
         self.text.compose(None);
         let Some(b) = self.text_ink_box() else {
@@ -382,8 +381,7 @@ impl Paint {
         }
     }
 
-    /// Ends the toolbox button's press, a held scrollbar part and the zoom slider's drag; true
-    /// when a bar or the slider let go.
+    /// True when a scrollbar part or the zoom slider let go.
     fn release_bars(&mut self) -> bool {
         self.tool_pressed = None;
         let slider = self.zoom_thumb == Interaction::Pressed;
@@ -399,7 +397,7 @@ impl Paint {
         statusbar::slider_layout(&bar, r, ctx.theme.text)
     }
 
-    /// Ends the drag on the picture at `at`, committed as its button's release commits it.
+    /// Commits the drag on the picture at `at` as its button's release would.
     fn release_held(&mut self, at: (i32, i32), m: Mods) -> Effect {
         self.held = None;
         let had_box = self.doc.text_box.is_some();
@@ -413,7 +411,7 @@ impl Paint {
     }
 
     /// A modal child covers the window, which will not see the release: the drag on the picture
-    /// ends where the pointer last took it, the bars let go and a sizing drag is dropped.
+    /// ends where the pointer last took it, and a sizing drag is dropped.
     pub(crate) fn let_go(&mut self) {
         self.release_bars();
         self.sizing = None;
@@ -423,8 +421,7 @@ impl Paint {
         }
     }
 
-    /// Gives the picture the size the handle's drag reached, as one step Undo takes back; the
-    /// new area takes the background colour.
+    /// One undo step; the new area takes the background colour.
     fn finish_sizing(&mut self, ctx: &Ctx) {
         let Some(d) = self.sizing.take() else {
             return;
@@ -456,7 +453,7 @@ impl Paint {
         }
     }
 
-    /// The pointer's shape at (`x`, `y`): a sizing handle's arrow over it and through its drag.
+    /// A sizing handle's arrow shows over it and through its drag.
     fn shape_at(&self, x: i32, y: i32, ctx: &Ctx) -> Shape {
         if let Some(d) = self.sizing {
             return d.handle.shape();
@@ -472,9 +469,8 @@ impl Paint {
             .map_or(Shape::Default, |h| h.shape())
     }
 
-    /// A sizing drag's motion to (`x`, `y`): the size and the pointer's place follow, and past the
-    /// view's edge the view starts following it ([`Paint::sizing_tick`]). The drag runs in device
-    /// px, where a picture px is whole.
+    /// Past the view's edge the view starts following ([`Paint::sizing_tick`]). The drag runs in
+    /// device px, where a picture px is whole.
     fn sizing_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let l = self.lay(ctx);
         let at = Some(self.to_picture(&l, x, y));
@@ -491,8 +487,8 @@ impl Paint {
         }
     }
 
-    /// While a sizing drag rests past the view's edge the view scrolls toward it, at most
-    /// [`SIZING_STEP`] px a tick, and the size grows with what scrolled under the pointer.
+    /// While a sizing drag rests past the view's edge the view scrolls toward it, and the size
+    /// grows with what scrolled under the pointer.
     fn sizing_tick(&mut self, ctx: &Ctx) -> Reply {
         let l = self.lay(ctx);
         let Some(d) = self.sizing else {

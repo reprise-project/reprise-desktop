@@ -16,8 +16,7 @@ pub const LIST: &str = "clipboard_apps";
 /// The list's rows at [`Area::MIN`](crate::pages::Area::MIN).
 pub const ROWS: usize = 2;
 
-/// An installed Flatpak app that may open Wayland connections, with the name and icon of its
-/// desktop entry when it exports one.
+/// An installed Flatpak app that may open Wayland connections.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
     pub id: String,
@@ -32,8 +31,7 @@ pub struct Row {
     pub installed: bool,
 }
 
-/// The apps in `installs` and the entries in `app_dirs` and the installations' exports that name
-/// them.
+/// Named by the entries in `app_dirs` and the installations' exports.
 pub fn read_installed(installs: &[PathBuf], app_dirs: &[PathBuf]) -> Vec<Installed> {
     let ids = reprisefs::flatpak::wayland_apps(installs);
     let entries = if ids.is_empty() {
@@ -55,8 +53,7 @@ pub fn read_installed(installs: &[PathBuf], app_dirs: &[PathBuf]) -> Vec<Install
         .collect()
 }
 
-/// The rows: each installed app with a desktop entry, by name; then each id in `listed` that isn't
-/// among them, by id.
+/// Installed apps with a desktop entry by name, then the other ids in `listed` by id.
 pub fn rows(installed: &[Installed], listed: &[String]) -> Vec<Row> {
     let mut out: Vec<Row> = installed
         .iter()
@@ -92,8 +89,7 @@ fn list_mut(form: &mut Form) -> Option<(&mut ListBox, &mut Vec<Option<Rc<Canvas>
     }
 }
 
-/// Show `rows`, ticked as `trusted` lists them, or a greyed Loading... while they are read (None).
-/// True when the rows' names changed, which drops their icons.
+/// None shows a greyed Loading.... True when the rows' names changed, which drops their icons.
 pub fn fill(form: &mut Form, rows: Option<&[Row]>, trusted: &[String]) -> bool {
     let Some((list, icons)) = list_mut(form) else {
         return false;
@@ -126,8 +122,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, trusted: &[String]) -> bool {
     renamed
 }
 
-/// The ticks into `trusted`: a ticked row's id is added, an unticked one's removed. True when
-/// `trusted` changed.
+/// True when `trusted` changed.
 pub fn read(form: &Form, rows: &[Row], trusted: &mut Vec<String>) -> bool {
     let Some(Control::ListBox { list, .. }) = form.item(LIST).map(|i| &i.control) else {
         return false;
@@ -147,8 +142,7 @@ pub fn read(form: &Form, rows: &[Row], trusted: &mut Vec<String>) -> bool {
 }
 
 impl SettingsApp {
-    /// Read the installed apps off the loop the first time the Privacy page shows, and keep the
-    /// list in step with the pending settings. True when the list changed.
+    /// Reads the apps once, when the Privacy page first shows. True when the list changed.
     pub(crate) fn ensure_clip_apps(&mut self) -> bool {
         if registry::open(&self.sheet) != Page::Privacy {
             return false;
@@ -192,7 +186,6 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// Each row's icon: its entry's, else the generic program icon.
     pub(crate) fn set_clip_icons(&mut self, get: &mut dyn FnMut(&str) -> Option<Canvas>) {
         let loaded = self
             .clip_rows

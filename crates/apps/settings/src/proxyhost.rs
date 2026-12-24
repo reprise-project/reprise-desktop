@@ -1,6 +1,5 @@
-//! The Network page's proxy: read from its `environment.d` file on the home worker when Settings
-//! opens; Apply writes the file and, off the loop, hands the variables to the systemd user
-//! manager, so programs started afterwards use them.
+//! The Network page's proxy. Apply writes its `environment.d` file and hands the variables to the
+//! systemd user manager, so programs started afterwards use them.
 
 use crate::registry::Page;
 use crate::{SettingsApp, pages, take};
@@ -16,17 +15,15 @@ pub(crate) struct Proxy {
     pub(crate) file: PathBuf,
     /// The file's variables as last read or written.
     pub(crate) vars: Vec<(String, String)>,
-    /// The variables the manager last took: what the next change unsets when it stops setting
-    /// them.
+    /// What the manager last took; the next change unsets those it stops setting.
     pub(crate) sent: Vec<(String, String)>,
-    /// The variables the call under way hands over, `sent` once the manager takes them.
+    /// Become `sent` once the manager takes them.
     sending: Vec<(String, String)>,
     pub(crate) loaded: proxy::Proxy,
     pub(crate) want: proxy::Proxy,
     pub(crate) publish: Publish,
-    /// The manager call under way.
     pub(crate) job: Option<Receiver<Result<(), String>>>,
-    /// An Apply came while the call ran: hand the manager the file again when it ends.
+    /// An Apply came while the call ran, so the file goes to the manager again.
     pub(crate) again: bool,
     /// The sheet closes once the call ends.
     pub(crate) quit: bool,
@@ -35,7 +32,6 @@ pub(crate) struct Proxy {
 }
 
 impl Proxy {
-    /// The proxy `vars` set, as `file` holds them.
     pub(crate) fn with(file: PathBuf, publish: Publish, vars: Vec<(String, String)>) -> Proxy {
         let loaded = proxy::Proxy::from_vars(&vars);
         Proxy {
@@ -53,15 +49,13 @@ impl Proxy {
         }
     }
 
-    /// The proxy `file` holds, read on the caller's thread.
     #[cfg(test)]
     pub(crate) fn open(file: PathBuf, publish: Publish) -> Proxy {
         let vars = proxy::read(&file);
         Proxy::with(file, publish, vars)
     }
 
-    /// The user's file and manager, before the file is read; tests get a file that is never
-    /// there and a manager that takes nothing.
+    /// Tests get a file that is never there and a manager that takes nothing.
     pub(crate) fn session() -> Proxy {
         if cfg!(test) {
             let file = PathBuf::from("/nonexistent/reprise-proxy.conf");
@@ -87,9 +81,8 @@ pub(crate) fn refused(c: &proxy::Change, why: &str) -> String {
 }
 
 impl SettingsApp {
-    /// Reads the proxy file on the home worker. Past [`crate::homeread::HOME_WAIT`] every proxy
-    /// row stays greyed until the read lands in [`SettingsApp::proxy_read`], so Apply never
-    /// writes a proxy built from the defaults over the file.
+    /// Past [`crate::homeread::HOME_WAIT`] every proxy row stays greyed until the read lands in
+    /// [`SettingsApp::proxy_read`], so Apply never writes the defaults over the file.
     pub(crate) fn read_proxy(&mut self) {
         let file = self.proxy.file.clone();
         match self.ask_home("proxy", |l| &l.proxy, move || proxy::read(&file)) {
@@ -102,8 +95,7 @@ impl SettingsApp {
         }
     }
 
-    /// Takes `vars`, the proxy file as read, as what the file holds and the manager has, and
-    /// shows it. The rows were greyed until now, so no edit is lost.
+    /// The rows were greyed until now, so no edit is lost.
     pub(crate) fn proxy_read(&mut self, vars: Vec<(String, String)>) {
         self.proxy.unread = false;
         let read = Proxy::with(self.proxy.file.clone(), self.proxy.publish, vars);
@@ -117,7 +109,6 @@ impl SettingsApp {
         );
     }
 
-    /// Take `p` as the proxy the file holds and show it.
     #[cfg(test)]
     pub(crate) fn take_proxy(&mut self, p: Proxy) {
         self.proxy = p;
@@ -125,7 +116,6 @@ impl SettingsApp {
         pages::show_proxy(page, &self.proxy.want);
     }
 
-    /// A proxy row moved: read the rows back, and grey those of the other modes.
     pub(crate) fn proxy_changed(&mut self) {
         let page = &mut self.sheet.pages[Page::Network.index()];
         self.proxy.want = pages::read_proxy(page);
@@ -145,8 +135,8 @@ impl SettingsApp {
         }
     }
 
-    /// The variables an Apply writes to the proxy file: None when the rows have not moved,
-    /// the box's text when a field is wrong, which keeps the sheet dirty.
+    /// None when the rows have not moved; the box's text when a field is wrong, which keeps the
+    /// sheet dirty.
     pub(crate) fn proxy_write(&self) -> Option<Result<Vec<(&'static str, String)>, String>> {
         if !self.proxy_dirty() {
             return None;
@@ -154,8 +144,7 @@ impl SettingsApp {
         Some(self.proxy.want.vars())
     }
 
-    /// The proxy file's write for `want` as `vars` ended with `r`: on success start setting the
-    /// manager's variables. Whether it was written.
+    /// On success starts handing the manager the variables. Whether the file was written.
     pub(crate) fn proxy_written(
         &mut self,
         r: std::io::Result<()>,
@@ -173,7 +162,6 @@ impl SettingsApp {
         true
     }
 
-    /// Hand the manager what changed since it last heard, unless a call is still under way.
     fn publish_proxy(&mut self) {
         if self.proxy.job.is_some() {
             self.proxy.again = true;
@@ -211,8 +199,7 @@ impl SettingsApp {
         rx
     }
 
-    /// The manager call ended: say when it failed, and send what changed meanwhile. Some(true)
-    /// when the sheet waited on it to close.
+    /// Some(true) when the sheet waited on the call to close.
     pub(crate) fn proxy_done(&mut self) -> Option<bool> {
         let done = match take(self.proxy.job.as_ref()?) {
             Ok(None) => return None,

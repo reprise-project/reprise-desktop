@@ -8,15 +8,15 @@ use std::path::Path;
 pub struct Modules {
     /// In MT/s: the configured speed of the first module that has one, else its rated speed.
     pub speed: Option<u64>,
-    /// Slots holding a module, and slots in all.
+    /// Filled, and in all.
     pub slots: Option<(usize, usize)>,
     pub form_factor: Option<String>,
     pub kind: Option<String>,
 }
 
-/// The modules in udev's DMI record `s` (its `E:KEY=value` lines). Device numbers run across
-/// every memory array while `MEMORY_ARRAY_NUM_DEVICES` counts one array's, so the slots are
-/// the devices listed, or that count where more.
+/// `s` holds `E:KEY=value` lines. Device numbers run across every memory array while
+/// `MEMORY_ARRAY_NUM_DEVICES` counts one array's, so the slots are the devices listed, or that
+/// count where more.
 pub fn parse(s: &str) -> Modules {
     let props: Vec<(&str, &str)> = (s.lines())
         .filter_map(|l| l.strip_prefix("E:")?.split_once('='))

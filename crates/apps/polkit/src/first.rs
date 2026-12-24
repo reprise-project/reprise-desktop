@@ -1,9 +1,7 @@
 //! The first prompt each user's last conversation reported, so the next box opens on it and a
-//! one-time code asked ahead of the password is typed where it is asked. Kept for the agent's
-//! lifetime and in `$XDG_STATE_HOME/reprise/polkit.toml` (0600): prompt text only, never an
-//! answer. Only a prompt other than the box's own Password field is stored; an unreadable or
-//! broken file remembers nothing. The file is read on a worker: until a home that stopped
-//! answering lets the read land, every box opens on the password and nothing is learnt.
+//! one-time code asked ahead of the password is typed where it is asked. Kept in
+//! `$XDG_STATE_HOME/reprise/polkit.toml` (0600): prompt text only, never an answer. Until the
+//! file's read lands, every box opens on the password and nothing is learnt.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -26,8 +24,8 @@ pub fn path() -> PathBuf {
 pub struct FirstPrompts {
     path: Option<PathBuf>,
     users: Users,
-    /// The file's read that missed its [`WAIT`], until it lands. A write before it would drop
-    /// the users the file holds.
+    /// The read that missed its [`WAIT`]. A write before it lands would drop the users the file
+    /// holds.
     unread: Option<Arc<Mutex<Option<Users>>>>,
     writing: Option<std::thread::JoinHandle<()>>,
 }
@@ -71,8 +69,7 @@ impl FirstPrompts {
         (landed.or_else(|| self.users.get(user).cloned())).unwrap_or_else(Prompt::password)
     }
 
-    /// `user`'s conversation reported `prompt` first. Nothing is learnt before the file's read
-    /// lands.
+    /// Nothing is learnt before the file's read lands.
     pub fn learn(&mut self, user: &str, prompt: &Prompt) {
         if let Some(slot) = &self.unread {
             match slot.lock().unwrap_or_else(PoisonError::into_inner).take() {

@@ -9,10 +9,8 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The argument that has `reprise-schedtasks` copy a folder.
 pub const COPY: &str = "--copy-folder";
 
-/// A folder to copy, where to, and the drive that is on.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Job {
     pub from: PathBuf,
@@ -21,7 +19,6 @@ pub struct Job {
 }
 
 impl Job {
-    /// The job that copies `from` into the folder `into`, as that is now.
     pub fn new(from: &Path, into: &Path) -> Job {
         let into = into.canonicalize().unwrap_or_else(|_| into.to_path_buf());
         // One that cannot be told runs only when `into` is a mount itself.
@@ -36,7 +33,6 @@ impl Job {
         }
     }
 
-    /// The job `args` ask for with [`COPY`].
     pub fn wanted<S: AsRef<OsStr>>(args: &[S]) -> Option<Job> {
         let [flag, from, into, at, id] = args else {
             return None;
@@ -51,7 +47,6 @@ impl Job {
         })
     }
 
-    /// The arguments [`Job::wanted`] reads it from.
     pub fn args(&self) -> [String; 5] {
         let text = |p: &Path| p.to_string_lossy().into_owned();
         [
@@ -63,12 +58,10 @@ impl Job {
         ]
     }
 
-    /// Why the folder cannot go there, when it cannot.
     pub fn refused(&self) -> Option<String> {
         self.refused_from(&self.from)
     }
 
-    /// [`Job::refused`] for the folder when it is at `from`.
     fn refused_from(&self, from: &Path) -> Option<String> {
         let to = self.from.file_name().map(|name| self.into.join(name));
         match to {
@@ -78,14 +71,12 @@ impl Job {
         }
     }
 
-    /// Runs it, prints what it did and what it left out, and ends the program: with 1 when a file or
-    /// folder could not be copied.
+    /// Exits with 1 when a file or folder could not be copied.
     pub fn run(&self) -> ! {
         let failed = self.copy(&mut |line| println!("{line}"));
         std::process::exit(i32::from(failed));
     }
 
-    /// Runs it, `say` getting each line as it is known, and returns whether anything failed.
     fn copy(&self, say: &mut dyn FnMut(String)) -> bool {
         let shown = |p: &Path| p.display().to_string();
         let (from, into) = match self.ready() {
@@ -112,7 +103,6 @@ impl Job {
         left.end(copied, say)
     }
 
-    /// The folder's own path and the open place it goes to, or why the copy cannot start.
     fn ready(&self) -> Result<(PathBuf, std::fs::File), String> {
         let missing = |p: &Path| tr!("copy-no-folder", folder = p.display().to_string());
         let from = (self.from.canonicalize().ok())
@@ -141,11 +131,9 @@ impl Job {
     }
 }
 
-/// How many of a sort a run names. View Output shows the last [`crate::output::LINES`] lines, which
-/// have to hold some of each sort.
+/// How many of a sort a run names, so the last [`crate::output::LINES`] lines hold some of each.
 const NAMED: i64 = 10;
 
-/// Paths a run names together: the first [`NAMED`], and how many there are.
 #[derive(Default)]
 struct Paths {
     named: Vec<String>,
@@ -161,8 +149,7 @@ impl Paths {
     }
 }
 
-/// What a run did not copy as it is. The links and what failed are told at its end, what failed last,
-/// where View Output opens.
+/// The links and what failed are told at the end, what failed last, where View Output opens.
 #[derive(Default)]
 struct Left {
     newer: i64,
@@ -203,7 +190,6 @@ impl Left {
         }
     }
 
-    /// Tells the rest after a run that `copied` so many, and returns whether anything failed.
     fn end(self, copied: u64, say: &mut dyn FnMut(String)) -> bool {
         let over = |count: i64| Some(count - NAMED).filter(|&more| more > 0);
         let more = [
@@ -248,7 +234,6 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::time::{Duration, SystemTime};
 
-    /// `Letters` with `a.txt` and `Old/b.txt`, a day old, beside an empty `disk`.
     fn letters() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let t = tempfile::tempdir().expect("a temp dir");
         let (from, disk) = (t.path().join("Letters"), t.path().join("disk"));
@@ -269,7 +254,6 @@ mod tests {
         f.set_modified(at).unwrap();
     }
 
-    /// What one run says, less its first line, and whether it failed.
     fn run(job: &Job) -> (Vec<String>, bool) {
         let mut lines = Vec::new();
         let failed = job.copy(&mut |line| lines.push(line));

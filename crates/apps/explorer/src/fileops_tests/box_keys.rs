@@ -1,5 +1,4 @@
-//! The keys of the message and question boxes: Tab, Shift+Tab and the arrows move the focus
-//! between the buttons, and the focus stays there for Space and Enter until the box goes.
+//! The keys of the message and question boxes.
 
 use super::*;
 use reprisefs::netshare::mount::{self, Step};
@@ -42,7 +41,6 @@ fn left() -> repriseapp::Event {
     )
 }
 
-/// The box up's window.
 fn win(ex: &Explorer) -> repriseapp::WinId {
     (ex.children().into_iter())
         .map(|c| c.id)
@@ -70,8 +68,6 @@ fn host_key_question(choices: &[&str]) -> Step {
     })
 }
 
-/// The server's host-key question opens on Cancel Login; Tab moves to Log In Anyway, and Space
-/// or Enter presses it: the connection goes on.
 #[test]
 fn tab_to_log_in_anyway_and_space_or_enter_presses_it() {
     for press in [space(), enter()] {
@@ -99,8 +95,6 @@ fn tab_to_log_in_anyway_and_space_or_enter_presses_it() {
     }
 }
 
-/// A three-choice question: Shift+Tab and Left walk back from the default, the focus stays
-/// between the keys, and Escape still cancels.
 #[test]
 fn a_three_button_question_keeps_the_focus_its_keys_move_and_escape_cancels() {
     let mut ctx = test_ctx();
@@ -122,7 +116,6 @@ fn a_three_button_question_keeps_the_focus_its_keys_move_and_escape_cancels() {
     );
 }
 
-/// A question that takes the place of another, answered or not, opens on its own default.
 #[test]
 fn a_new_question_opens_on_its_default_whatever_the_last_was_left_on() {
     let mut ctx = test_ctx();
@@ -153,7 +146,6 @@ fn a_new_question_opens_on_its_default_whatever_the_last_was_left_on() {
     );
 }
 
-/// A message box's one button keeps the focus through Tab, and Space presses it.
 #[test]
 fn a_message_box_keeps_its_one_button_through_tab_and_space_closes_it() {
     let mut ctx = test_ctx();
@@ -171,8 +163,6 @@ fn a_message_box_keeps_its_one_button_through_tab_and_space_closes_it() {
     assert_eq!(focused(&ex), Some(msgbox::OK));
 }
 
-/// The replace prompt: Tab to Skip and Space keeps the file; the next clash opens on Yes, and Enter
-/// on the button an arrow moved to presses it.
 #[test]
 fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
     use reprisekit::controls::replacebox;
@@ -208,7 +198,6 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
     }
 }
 
-/// A job's Skip/Skip All/Retry/Cancel box opens on Skip; the arrows move the focus and it stays there.
 #[test]
 fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
@@ -231,8 +220,6 @@ fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     assert!(!ex.holds_a_job(), "Cancel answers the box");
 }
 
-/// A button held in a box stays with it: Escape closes the box under the press, and the release
-/// over the same spot leaves the box that came up next alone.
 #[test]
 fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
     let mut ctx = test_ctx();

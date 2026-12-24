@@ -1,22 +1,13 @@
-//! An AVIF's first picture through rav1d, refused past a pixel budget, a heap budget or a
-//! deadline.
+//! An AVIF's first picture through rav1d. It takes no allocator and cannot be stopped inside a
+//! picture: [`crate::heapcap`] holds its heap, its frame size limit is the pixel budget, and the
+//! deadline is checked between pictures and calls; past that the CPU time limit and the program's
+//! kill stop it. Its API is `extern "C"`, so a panic inside it aborts. A HEIC takes the same way
+//! through [`crate::hevc`], another [`Decoder`].
 //!
-//! A HEIC takes the same way through [`crate::hevc`], another [`Decoder`].
-//!
-//! The container is read by [`crate::heif`]; each AV1 picture (a still, a sequence's first
-//! sample, each tile of a grid, and the alpha plane) is decoded by rav1d's dav1d API on the
-//! calling thread: one thread and a frame delay of one, so it starts no worker. rav1d takes no
-//! allocator, so its heap is held by [`crate::heapcap`] as jxl-rs's is, and its frame size limit is
-//! the pixel budget. rav1d cannot be stopped inside a picture, so the deadline is checked after
-//! the container is read, between pictures and between its calls; past that the CPU time limit
-//! and the program's kill stop it. rav1d's API is `extern "C"`, so a panic inside it aborts.
-//!
-//! YUV becomes RGB under `colr`'s CICP matrix and range (the AV1 sequence header's when there is
-//! no `colr`), chroma upsampled bilinearly, samples of 10 and 12 bits kept until the 8-bit sRGB
-//! is written. Primaries other than BT.709, PQ, HLG, linear and gamma transfers, and an RGB
-//! matrix/TRC ICC profile, are turned to sRGB through [`ToSrgb`]; the SDR video transfers (BT.709,
-//! BT.601, BT.2020) are shown as sRGB, as is a profile this cannot read. PQ's white is `clli`'s
-//! brightest pixel, else `mdcv`'s peak, else 1000 nits.
+//! Primaries other than BT.709, PQ, HLG, linear and gamma transfers and an RGB matrix/TRC ICC
+//! profile are turned to sRGB through [`ToSrgb`]; the SDR video transfers are shown as sRGB, as is
+//! a profile this cannot read. PQ's white is `clli`'s brightest pixel, else `mdcv`'s peak, else
+//! 1000 nits.
 
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
@@ -44,27 +35,23 @@ use crate::{Refused, Rgba, heapcap};
 const PQ_WHITE: f32 = 1000.0;
 /// The display HLG is shown on, in nits.
 const HLG_DISPLAY: f32 = 1000.0;
-/// What a decode may hold at once, per byte of the pixel budget: the RGBA, rav1d's picture (up to
-/// 1.5 times the RGBA at 10 and 12 bits 4:4:4) and its film grain copy, or the RGBA and its
-/// turned copy.
+/// Per byte of the pixel budget: the RGBA, rav1d's picture (up to 1.5 times the RGBA at 10 and 12
+/// bits 4:4:4) and its film grain copy, or the RGBA and its turned copy.
 const HEAP_PER_PIXEL_BYTE: u64 = 4;
 /// rav1d's own state beside its pictures, whatever their size, in bytes.
 const DECODER_STATE: u64 = 4 << 20;
 /// The largest sample of the RGB turned to sRGB through [`ToSrgb`].
 const DEEP: u16 = 4095;
 
-/// The heap a decode may hold under a pixel budget of `pixel_bytes`.
 pub fn heap_budget(pixel_bytes: u64) -> u64 {
     (pixel_bytes.saturating_mul(HEAP_PER_PIXEL_BYTE)).saturating_add(DECODER_STATE)
 }
 
-/// The first picture of `bytes`, refused when it states more RGBA bytes than `pixel_bytes`, the
-/// decode holds more than [`heap_budget`], or it takes longer than `time_limit`.
+/// Refused past `pixel_bytes` of RGBA, [`heap_budget`] or `time_limit`.
 pub fn first_frame(bytes: &[u8], pixel_bytes: u64, time_limit: Duration) -> Result<Rgba, Refused> {
     first_frame_by(Codec::Av1, Dav1d::open, bytes, pixel_bytes, time_limit)
 }
 
-/// What decodes a file's pictures, one after another.
 pub(crate) trait Decoder {
     type Frame<'d>: Frame
     where
@@ -73,7 +60,6 @@ pub(crate) trait Decoder {
     -> Result<Self::Frame<'_>, Refused>;
 }
 
-/// A decoded picture.
 pub(crate) trait Frame {
     fn size(&self) -> (u32, u32);
     /// Bits a sample, 8 to 16.
@@ -86,8 +72,7 @@ pub(crate) trait Frame {
     fn planes(&self) -> Vec<Plane<'_>>;
 }
 
-/// [`first_frame`] of a file coded by `codec`, its decoder made by `open` for frames of at most so
-/// many pixels.
+/// `open` makes the decoder, for frames of at most so many pixels.
 pub(crate) fn first_frame_by<D: Decoder>(
     codec: Codec,
     open: fn(u32) -> Result<D, Refused>,
@@ -172,9 +157,8 @@ fn decode<D: Decoder>(
     Ok(rgba)
 }
 
-/// Decodes each picture of `image` in turn, by the decoder `open` makes, and hands it to `put` with where its top left goes: a single picture and a grid must be `size`, and a
-/// grid's tiles must cover it exactly. Its decoder, and the pictures it keeps for reuse, are gone
-/// when it returns.
+/// `put` gets each picture with where its top left goes. A single picture and a grid must be
+/// `size`, a grid's tiles covering it exactly. The decoder and its pictures are gone on return.
 fn each_picture<D: Decoder>(
     image: &Image<'_>,
     open: impl FnOnce() -> Result<D, Refused>,
@@ -220,14 +204,12 @@ fn each_picture<D: Decoder>(
     }
 }
 
-/// The RGBA being written: `width` x `height` pixels.
 struct Out<'a> {
     px: &'a mut [u8],
     width: usize,
     height: usize,
 }
 
-/// How a picture's samples become RGB: its matrix and range, and the turn to sRGB.
 struct Turn {
     matrix: Matrix,
     full_range: bool,
@@ -301,7 +283,7 @@ impl Turn {
     }
 }
 
-/// CICP colour primaries and white; None for BT.709 (sRGB's), unspecified and ones not named.
+/// None for BT.709 (sRGB's), unspecified and ones not named.
 fn primaries(code: u16) -> Option<(JxlPrimaries, JxlWhitePoint)> {
     let c = |rx, ry, gx, gy, bx, by| JxlPrimaries::Chromaticities {
         rx,
@@ -334,7 +316,6 @@ fn primaries(code: u16) -> Option<(JxlPrimaries, JxlWhitePoint)> {
     })
 }
 
-/// A sample plane of a picture.
 pub(crate) struct Plane<'p> {
     pub(crate) b: &'p [u8],
     /// Bytes from one row to the next.
@@ -480,7 +461,6 @@ fn write_alpha(
     Ok(())
 }
 
-/// `rgba` with `t` applied.
 fn transform(rgba: Rgba, t: Transform) -> Result<Rgba, Refused> {
     let (w, h) = (rgba.width as usize, rgba.height as usize);
     let mut px = rgba.px;
@@ -530,7 +510,6 @@ fn transform(rgba: Rgba, t: Transform) -> Result<Rgba, Refused> {
     })
 }
 
-/// `n` zero bytes, or [`Refused::Memory`] when the heap budget refuses them.
 fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| Refused::Memory)?;
@@ -538,7 +517,7 @@ fn zeroed(n: usize) -> Result<Vec<u8>, Refused> {
     Ok(v)
 }
 
-/// A rav1d decoder: one thread and a frame delay of one. It logs to stderr.
+/// One thread and a frame delay of one, so it starts no worker. It logs to stderr.
 pub(crate) struct Dav1d(Option<Dav1dContext>);
 
 /// Leaves the bytes with their owner; rav1d is flushed of them before they go.
@@ -653,7 +632,6 @@ fn refusal(e: i32) -> Refused {
     }
 }
 
-/// Wrapped bytes given to rav1d, unreferenced when dropped.
 struct Data(Dav1dData);
 
 impl Drop for Data {
@@ -663,7 +641,6 @@ impl Drop for Data {
     }
 }
 
-/// A decoded picture, unreferenced when dropped.
 pub(crate) struct Picture(MaybeUninit<Dav1dPicture>);
 
 impl Picture {
@@ -691,7 +668,6 @@ impl Frame for Picture {
         }
     }
 
-    /// The sequence header's colour description.
     fn nclx(&self) -> Nclx {
         let p = self.get();
         // SAFETY: a decoded picture's sequence header lives as long as the picture.
@@ -761,7 +737,6 @@ mod tests {
             .collect()
     }
 
-    /// The largest difference between two RGBA buffers' samples.
     fn off(a: &[u8], b: &[u8]) -> u8 {
         assert_eq!(a.len(), b.len());
         a.iter()
@@ -771,8 +746,7 @@ mod tests {
             .unwrap_or(0)
     }
 
-    /// The largest difference between two `w`-pixel-wide RGBA buffers' samples away from the
-    /// edges of [`blocks`], where upsampled chroma mixes two blocks.
+    /// Away from the edges of [`blocks`], where upsampled chroma mixes two blocks.
     fn off_inside(a: &[u8], b: &[u8], w: usize) -> u8 {
         let inside =
             |i: &usize| (2..6).contains(&(i / 4 % w % 8)) && (2..6).contains(&(i / 4 / w % 8));
@@ -1203,8 +1177,7 @@ mod tests {
         }
     }
 
-    /// first_frame holds each decode to its own heap budget; the outer unlimited one only
-    /// measures it.
+    /// The outer unlimited budget only measures; first_frame holds each decode to its own.
     #[test]
     fn a_picture_at_nine_tenths_of_the_pixel_budget_decodes_within_its_heap_budget() {
         let w = 2048;
@@ -1227,8 +1200,7 @@ mod tests {
     const SWEEP_BUDGET: u64 = 1 << 22;
     const SWEEP_TEST: &str =
         "avif::tests::a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts";
-    /// Set in the sweep's child processes to the file to decode and the large allocation to
-    /// refuse.
+    /// Names to a child process the file to decode and the large allocation to refuse.
     const SWEEP_REFUSE: &str = "REPRISE_DECODE_AVIF_SWEEP";
 
     fn hash(px: &[u8]) -> u64 {
@@ -1238,9 +1210,7 @@ mod tests {
         h.finish()
     }
 
-    /// Each heavy picture decoded once for every large allocation it makes, that one refused, in
-    /// a child process of its own: each gives the picture, [`Refused::Memory`], or an abort
-    /// (where rav1d allocates infallibly), which reprise-decode's caller reads as too large.
+    /// An abort, where rav1d allocates infallibly, reads as too large to reprise-decode's caller.
     #[test]
     fn a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts() {
         use std::os::unix::process::{CommandExt, ExitStatusExt};

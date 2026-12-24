@@ -16,7 +16,7 @@ pub enum Encoding {
 }
 
 impl Encoding {
-    /// The code page of an encoding with one byte a character.
+    /// None for UTF-8 and UTF-16.
     pub(crate) fn code_page(self) -> Option<&'static crate::codepage::CodePage> {
         match self {
             Encoding::Utf8 | Encoding::Utf16Le | Encoding::Utf16Be => None,
@@ -26,7 +26,7 @@ impl Encoding {
         }
     }
 
-    /// The code page of a text that is not Unicode, by the language of the system.
+    /// For a text that is not Unicode.
     pub(crate) fn of_system() -> Encoding {
         let set = |k: &&str| std::env::var(k).ok().filter(|v| !v.is_empty());
         Encoding::of_locale(
@@ -36,7 +36,6 @@ impl Encoding {
         )
     }
 
-    /// CP1250 for the languages it is the code page of, else CP1252.
     fn of_locale(locale: &str) -> Encoding {
         const CENTRAL_EUROPEAN: [&str; 10] =
             ["bs", "cs", "hr", "hu", "pl", "ro", "sk", "sl", "sq", "tk"];
@@ -93,7 +92,7 @@ impl LineEnd {
         all.into_iter().find(|e| e.key() == key)
     }
 
-    /// `text` with its breaks as the edit splits them: CR ones become LF.
+    /// The edit splits at LF, so CR breaks become LF.
     pub(crate) fn to_edit(self, text: &str) -> std::borrow::Cow<'_, str> {
         match self {
             LineEnd::Cr => text.replace('\r', "\n").into(),
@@ -102,7 +101,7 @@ impl LineEnd {
     }
 }
 
-/// Whether `a` and `b` name one file, through a link or not; false when either is missing.
+/// Through a link or not; false when either is missing.
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
@@ -118,7 +117,7 @@ pub(crate) struct Format {
     pub(crate) line_end: LineEnd,
 }
 
-/// The Save As encoding rows, in the combo's order, each with its `encoding-name` key.
+/// The Save As rows in order: `encoding-name` key, encoding, BOM.
 pub(crate) const ENCODINGS: [(&str, Encoding, bool); 7] = [
     ("utf-8", Encoding::Utf8, false),
     ("utf-8-bom", Encoding::Utf8, true),
@@ -129,8 +128,7 @@ pub(crate) const ENCODINGS: [(&str, Encoding, bool); 7] = [
     ("iso-8859-2", Encoding::Iso8859_2, false),
 ];
 
-/// The Open encoding rows under Auto-Detect, in the combo's order, each with its `encoding-name`
-/// key.
+/// The Open rows under Auto-Detect, in order.
 pub(crate) const READ_AS: [(&str, Encoding); 6] = [
     ("utf-8", Encoding::Utf8),
     ("utf-16-le", Encoding::Utf16Le),
@@ -140,13 +138,11 @@ pub(crate) const READ_AS: [(&str, Encoding); 6] = [
     ("iso-8859-2", Encoding::Iso8859_2),
 ];
 
-/// The name `encoding-name` gives the encoding `key` names.
 pub(crate) fn shown_encoding(key: &str) -> String {
     tr!("encoding-name", encoding = key)
 }
 
 impl Format {
-    /// This format's row in `ENCODINGS`.
     pub(crate) fn encoding_row(self) -> usize {
         ENCODINGS
             .iter()
@@ -154,7 +150,6 @@ impl Format {
             .unwrap_or(0)
     }
 
-    /// This format with the encoding of `ENCODINGS[row]`.
     pub(crate) fn with_encoding_row(self, row: usize) -> Format {
         let (_, encoding, bom) = ENCODINGS.get(row).copied().unwrap_or(ENCODINGS[0]);
         Format {
@@ -171,7 +166,7 @@ impl Format {
         })
     }
 
-    /// This format in UTF-8 without a BOM, which holds any text.
+    /// UTF-8 without a BOM holds any text.
     pub(crate) fn utf8(self) -> Format {
         Format {
             encoding: Encoding::Utf8,
@@ -185,11 +180,10 @@ const BOM_UTF8: &[u8] = b"\xEF\xBB\xBF";
 const BOM_UTF16LE: &[u8] = b"\xFF\xFE";
 const BOM_UTF16BE: &[u8] = b"\xFE\xFF";
 
-/// A file whose bytes do not decode in the encoding it was read as.
 #[derive(Debug)]
 pub(crate) struct Undecodable {
     pub(crate) encoding: Encoding,
-    /// The text with each bad sequence replaced by U+FFFD.
+    /// Each bad sequence is U+FFFD.
     pub(crate) lossy: String,
 }
 
@@ -201,12 +195,12 @@ impl std::fmt::Display for Undecodable {
 
 impl std::error::Error for Undecodable {}
 
-/// The name of `e` without its byte order, as a sentence names it.
+/// Without the byte order.
 pub(crate) fn encoding_name(e: Encoding) -> String {
     shown_encoding(encoding_id(e))
 }
 
-/// `e`'s stable id without its byte order: the `encoding-name` selector, and its name in logs.
+/// The `encoding-name` selector and the name in logs, without the byte order.
 fn encoding_id(e: Encoding) -> &'static str {
     match e {
         Encoding::Utf8 => "utf-8",
@@ -226,12 +220,12 @@ pub(crate) fn bom_of(e: Encoding) -> &'static [u8] {
     }
 }
 
-/// How many leading bytes [`sniff`] weighs for UTF-16 without a BOM.
+/// Weighed for UTF-16 without a BOM.
 const SNIFF_BYTES: usize = 4096;
 
-/// The encoding `bytes` start with a BOM of, else UTF-16 LE or BE when most of the first
-/// [`SNIFF_BYTES`] hold a 00 in the high byte of each unit and few in the low one, and at most
-/// one unit in 20 is a control other than TAB, LF and CR, so 16-bit binary stays out.
+/// The BOM's encoding, else UTF-16 LE or BE when most units hold a 00 in the high byte and few in
+/// the low one. At most one unit in 20 may be a control but TAB, LF and CR: 16-bit binary stays
+/// out.
 pub(crate) fn sniff(bytes: &[u8]) -> Option<Encoding> {
     let bom = [Encoding::Utf8, Encoding::Utf16Le, Encoding::Utf16Be]
         .into_iter()
@@ -255,11 +249,9 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<Encoding> {
     })
 }
 
-/// A file's text and format, read as `read_as`, or with `None` as [`sniff`] guesses, else as
-/// UTF-8 when it is valid UTF-8, else in the system's code page ([`Encoding::of_system`]). A UTF-16
-/// guess without a BOM that doesn't decode falls back to those two. A BOM of the encoding read is
-/// not part of the text. A code page gives every byte a character, so a file read in one always
-/// decodes.
+/// With `read_as` None: [`sniff`]'s guess, else UTF-8, else the system's code page, which decodes
+/// anything. A UTF-16 guess without a BOM that doesn't decode falls back too. The text leaves out a
+/// BOM of the encoding read.
 pub(crate) fn decode(
     bytes: &[u8],
     read_as: Option<Encoding>,
@@ -307,8 +299,7 @@ pub(crate) fn decode(
     Ok((text, format))
 }
 
-/// `bytes` in `encoding` with each bad sequence replaced by U+FFFD: the text of a page of a file
-/// too large to open, which is never written back.
+/// Bad sequences become U+FFFD: for a page of a file too large to open, never written back.
 pub(crate) fn decode_lossy(bytes: &[u8], encoding: Encoding) -> String {
     if let Some(page) = encoding.code_page() {
         return bytes.iter().map(|&b| page.char(b)).collect();
@@ -331,8 +322,7 @@ pub(crate) fn decode_lossy(bytes: &[u8], encoding: Encoding) -> String {
     }
 }
 
-/// `lines` joined by `format`'s line end, in its encoding, after its BOM; `None` when the
-/// encoding cannot hold a character of them.
+/// None when the encoding cannot hold a character.
 pub(crate) fn encode(lines: &[impl AsRef<str>], format: Format) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     if format.bom {
@@ -361,7 +351,6 @@ pub(crate) fn encode(lines: &[impl AsRef<str>], format: Format) -> Option<Vec<u8
     Some(out)
 }
 
-/// The error of a write `encode` refused.
 pub(crate) fn unheld(format: Format) -> std::io::Error {
     let id = encoding_id(format.encoding);
     std::io::Error::new(
@@ -370,11 +359,11 @@ pub(crate) fn unheld(format: Format) -> std::io::Error {
     )
 }
 
-/// Largest file Notepad opens to edit, as the whole text lives in one edit buffer; a larger one
-/// opens read-only a page at a time ([`crate::paged`]).
+/// The whole text lives in one edit buffer; a larger file opens read-only a page at a time
+/// ([`crate::paged`]).
 pub(crate) const MAX_OPEN_BYTES: u64 = 32 << 20;
 
-/// Largest recovery file Notepad reads back: editing can grow a document past [`MAX_OPEN_BYTES`].
+/// Editing can grow a document past [`MAX_OPEN_BYTES`].
 pub(crate) const MAX_RECOVERED_BYTES: u64 = 256 << 20;
 
 /// Only a regular file up to `MAX_OPEN_BYTES` that `decode` reads, which an [`Undecodable`] inside
@@ -390,15 +379,13 @@ pub(crate) fn read_text_as(
     Ok((text, format, stamp.map(|s| s.holding(&bytes))))
 }
 
-/// A recovery file's text, read up to `max` bytes without following a link, in the encoding it
-/// was kept in.
+/// Does not follow a link; `max` is in bytes.
 pub(crate) fn read_recovered(path: &Path, max: u64) -> std::io::Result<(String, Format)> {
     let bytes = reprisefs::ops::read_regular_nofollow(path, max)?;
     decode(&bytes, None).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
-/// Whether the recovery file at `path` holds no text: it is empty or only a byte-order mark,
-/// whose longest is UTF-8's 3 bytes.
+/// Empty, or only a byte-order mark: UTF-8's is the longest at 3 bytes.
 pub(crate) fn recovered_nothing(path: &Path) -> bool {
     read_recovered(path, 3).is_ok_and(|(text, _)| text.is_empty())
 }
@@ -419,14 +406,13 @@ pub(crate) fn open_failed_text(path: &Path, e: &std::io::Error) -> String {
     }
 }
 
-/// Where unsaved text is kept: `$XDG_STATE_HOME/reprise/notepad`.
+/// `$XDG_STATE_HOME/reprise/notepad`.
 pub(crate) fn recovery_dir() -> Option<PathBuf> {
     reprisefs::recovery::dir("notepad")
 }
 
-/// The file unsaved text belongs to: where a save of the text goes once it is recovered, in which
-/// format, and what tells whether another program changed the file since the text was read from it.
-/// Kept with the recovery file as [`Origin::to_bytes`] writes it.
+/// The file unsaved text belongs to, kept with its recovery file: where a save goes once it is
+/// recovered, in which format, and whether another program changed the file since.
 #[derive(Clone, Debug)]
 pub(crate) struct Origin {
     pub(crate) path: PathBuf,
@@ -490,8 +476,7 @@ impl Origin {
         })
     }
 
-    /// The file the text in recovery file `file` belongs to. None for an Untitled text's, and for a
-    /// copy out of an archive that is gone, which nothing could be saved to.
+    /// None for an Untitled text, and for a copy out of an archive that is gone.
     pub(crate) fn of(file: &Path) -> Option<Origin> {
         let origin = Origin::from_bytes(&reprisefs::recovery::origin(file)?)?;
         let gone = reprisefs::archive::is_copy(&origin.path) && !origin.path.exists();
@@ -499,8 +484,7 @@ impl Origin {
     }
 }
 
-/// Keeps `text`, its lines broken by `\n`, in the recovery file `held` claims or in a new one in
-/// `dir` for `stem`, with the file it belongs to ([`reprisefs::recovery::keep`]).
+/// Writes the recovery file `held` claims, or a new one in `dir` for `stem`.
 pub(crate) fn keep_recovery(
     dir: &Path,
     stem: &str,
@@ -516,8 +500,8 @@ pub(crate) fn keep_recovery(
     reprisefs::recovery::keep(dir, pid, stem, "txt", &bytes, origin.as_deref(), held)
 }
 
-/// `lines` in `format`, or in UTF-8 for a code page: UTF-8 holds whatever was typed, and nothing
-/// in the file would say which code page it is in.
+/// UTF-8 for a code page: it holds whatever was typed, and nothing in the file would say which code
+/// page it is in.
 fn recovery_bytes(lines: &[impl AsRef<str>], format: Format) -> std::io::Result<Vec<u8>> {
     let format = match format.encoding.code_page() {
         Some(_) => format.utf8(),
@@ -526,7 +510,7 @@ fn recovery_bytes(lines: &[impl AsRef<str>], format: Format) -> std::io::Result<
     encode(lines, format).ok_or_else(|| unheld(format))
 }
 
-/// Writes `lines` to `recovery-<pid>-<stem>.txt` in `dir`, as an ended Notepad left them.
+/// `recovery-<pid>-<stem>.txt`, as an ended Notepad left it.
 #[cfg(test)]
 pub(crate) fn write_recovery(
     dir: &Path,
@@ -539,7 +523,7 @@ pub(crate) fn write_recovery(
     reprisefs::recovery::write(dir, pid, stem, "txt", &bytes)
 }
 
-/// The recovery files in `dir`, by name.
+/// By name.
 #[cfg(test)]
 pub(crate) fn recovered_in(dir: &Path) -> Vec<PathBuf> {
     reprisefs::recovery::found(dir, "txt")

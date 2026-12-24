@@ -1,10 +1,7 @@
 //! The balloon an autoconnect gets when it needs a box. NetworkManager's request is handed on at
-//! once, as every request the user didn't start is; the balloon says the connection needs a
-//! password, and a click on it expects the connection in this session and activates it from this
-//! agent. That activation is the user's, so its request boxes here, and the box takes the focus.
-//! A connection gets one balloon per [`QUIET`], however often NetworkManager tries it again, and
-//! only in the session in front of its seat that someone sees unlocked. A click on one whose
-//! connection is up or coming up does nothing.
+//! once; a click on the balloon expects the connection in this session and activates it, so the
+//! request that follows is the user's and its box takes the focus. A connection gets one balloon
+//! per [`QUIET`], and only in the session in front of its seat that someone sees unlocked.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -18,19 +15,15 @@ use zbus::OwnedObjectPath;
 use crate::agent::Shared;
 use crate::model::{Facts, Refusal};
 
-/// How long after a connection's balloon its next request goes without one.
 pub const QUIET: Duration = Duration::from_secs(10 * 60);
 /// The most balloons followed at once; past it the oldest is forgotten.
 const UP_MAX: usize = 32;
-/// The balloon's button, beside a click on the balloon itself.
 const CONNECT: &str = "connect";
-/// How many offers wait for the balloons' task.
 const OFFERS_MAX: usize = 8;
 
 const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 
-/// A connection a balloon is offered for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub uuid: String,
@@ -43,15 +36,14 @@ pub struct Offer {
     pub secret: &'static str,
 }
 
-/// Whether a request refused for `refusal` gets a balloon: an autoconnect NetworkManager lets the
-/// agent ask for, in a session someone sees unlocked in front of its seat (`facts`).
+/// Only an autoconnect NetworkManager lets the agent ask for, in a session someone sees unlocked in
+/// front of its seat.
 pub fn wanted(refusal: Refusal, flags: u32, facts: Option<Facts>) -> bool {
     refusal == Refusal::NotUserRequested
         && flags & rules::ALLOW_INTERACTION != 0
         && facts.is_some_and(|f| f.allow(false).is_ok())
 }
 
-/// The balloons shown, and those still up.
 #[derive(Debug, Default)]
 pub struct Balloons {
     /// When each connection's balloon was last shown, by uuid.
@@ -61,7 +53,7 @@ pub struct Balloons {
 }
 
 impl Balloons {
-    /// Whether `uuid` gets a balloon at `now`; if so, it counts as shown.
+    /// When true, it counts as shown.
     pub fn offer(&mut self, uuid: &str, now: Instant) -> bool {
         self.shown
             .retain(|_, at| now.saturating_duration_since(*at) < QUIET);
@@ -72,7 +64,6 @@ impl Balloons {
         true
     }
 
-    /// The server showed `offer`'s balloon as `id` at `now`.
     pub fn sent(&mut self, id: u32, offer: Offer, now: Instant) {
         if self.up.len() >= UP_MAX
             && let Some(oldest) = self
@@ -86,7 +77,7 @@ impl Balloons {
         self.up.insert(id, (offer, now));
     }
 
-    /// What the server's `event` asks of the agent: the connection a click on a balloon is for.
+    /// The connection a click on a balloon is for.
     pub fn event(&mut self, event: Event) -> Option<Offer> {
         match event {
             Event::Invoked { id, key } if key == DEFAULT_ACTION || key == CONNECT => {
@@ -105,7 +96,6 @@ impl Balloons {
     }
 }
 
-/// Where request handlers offer balloons to [`run`].
 #[derive(Clone)]
 pub struct Offers(async_channel::Sender<Offer>);
 
@@ -121,9 +111,7 @@ impl Offers {
     }
 }
 
-/// Shows the balloons offered on `session` and, on a click, expects the connection and asks
-/// NetworkManager on `system` to activate it. Runs while both the offers and the server's events
-/// last.
+/// Runs while both the offers and the server's events last.
 pub async fn run(
     session: &zbus::Connection,
     system: &zbus::Connection,
@@ -184,8 +172,7 @@ async fn show(session: &zbus::Connection, o: &Offer) -> zbus::Result<u32> {
     notify::send(session, &b).await
 }
 
-/// Expects `o`'s connection here and activates it, on any device it fits, unless it is up or
-/// coming up.
+/// On any device it fits, unless it is up or coming up.
 async fn activate(
     system: &zbus::Connection,
     expected: &Shared,
@@ -381,7 +368,6 @@ mod tests {
 
     const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
 
-    /// "u-2", connected.
     struct Up;
 
     #[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]

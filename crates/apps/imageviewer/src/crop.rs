@@ -1,8 +1,6 @@
 //! Image > Crop: a frame on the picture shown and a bar over it with Crop, Cancel and the shapes
-//! the frame can keep. Crop, or Enter, opens Save As for what the frame holds, as a new file or
-//! over the shown one; the frame stays until that is saved, Esc or Cancel takes it off, or another
-//! picture shows. The picture it was cut from stays shown, and the next frame starts in the shape
-//! last picked.
+//! the frame can keep. Crop opens Save As for what the frame holds; the frame stays until that is
+//! saved, Esc or Cancel takes it off, or another picture shows.
 
 use super::*;
 use crate::save::Shown;
@@ -90,7 +88,6 @@ impl Needs {
     }
 }
 
-/// The bar with `shape` picked and what its parts need.
 fn bar(shape: Aspect, ctx: &Ctx) -> (Form, Needs) {
     let u = ctx.theme.text;
     let px = ctx.theme.fonts.size_px;
@@ -136,7 +133,6 @@ fn bar(shape: Aspect, ctx: &Ctx) -> (Form, Needs) {
 }
 
 impl Crop {
-    /// Places the size and the shapes for a bar `w` 100% px wide.
     fn place(&mut self, w: i32) {
         for (id, (row, x)) in self.needs.spots(w) {
             if let Some(it) = self.bar.item_mut(id) {
@@ -146,7 +142,7 @@ impl Crop {
         }
     }
 
-    /// The height of a bar `w` 100% px wide, 100% px.
+    /// In 100% px, as `w` is.
     fn bar_h(&self, w: i32) -> i32 {
         let rows = self.needs.spots(w).iter().map(|s| s.1.0).max();
         BAR_H + rows.unwrap_or(0) * ROW_H
@@ -187,7 +183,7 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// Save As for what the frame holds; the whole picture while it holds all of it.
+    /// The whole picture while the frame holds all of it.
     pub(crate) fn save_crop(&mut self) {
         let Some(k) = &self.crop else {
             return;
@@ -202,7 +198,7 @@ impl Viewer {
         }
     }
 
-    /// Crop's button or Enter; nothing while the frame holds the whole picture.
+    /// Nothing while the frame holds the whole picture.
     fn apply_crop(&mut self) -> Reply {
         match &self.crop {
             Some(k) if !k.frame.whole() && !k.frame.dragging() => {
@@ -220,7 +216,7 @@ impl Viewer {
         Some(cropframe::layout(&k.frame, view, origin, lay.scale, lay.d))
     }
 
-    /// The bar's height over the picture's box, 0 without a crop.
+    /// 0 without a crop.
     pub(crate) fn crop_bar_h(&self, ctx: &Ctx) -> i32 {
         let u = ctx.theme.text;
         match &self.crop {
@@ -234,8 +230,6 @@ impl Viewer {
         Rect::new(r.x, r.y - h, r.width, h)
     }
 
-    /// The bar at its place in the window, saying the frame's size; Crop greys while the frame
-    /// holds the whole picture.
     fn sync_crop_bar(&mut self, ctx: &Ctx) {
         let r = self.crop_bar_rect(ctx);
         let Some(k) = &mut self.crop else {
@@ -253,7 +247,6 @@ impl Viewer {
         k.bar.set_text(SIZE, &size);
     }
 
-    /// `ev` for the bar's buttons; what it asks to redraw or run.
     pub(crate) fn crop_bar_event(&mut self, ev: &Event, ctx: &Ctx) -> Reply {
         self.sync_crop_bar(ctx);
         let Some(k) = &mut self.crop else {
@@ -274,8 +267,7 @@ impl Viewer {
         }
     }
 
-    /// Enter, Esc, the arrows and the bar's access keys while the frame is up; None for any other
-    /// key.
+    /// `None` for a key the frame does not take.
     pub(crate) fn crop_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         self.crop.as_ref()?;
         match k.sym {
@@ -316,8 +308,7 @@ impl Viewer {
         Some(Reply::none())
     }
 
-    /// The pointer at `(x, y)` during a drag of the frame, which scrolls the picture while it is
-    /// past the box; None without one.
+    /// Scrolls the picture while the pointer is past the box; `None` without a drag.
     pub(crate) fn crop_drag(&mut self, (x, y): (i32, i32), lay: &Layout) -> Option<Reply> {
         let at = self.crop_layout(lay)?;
         let k = self.crop.as_mut().filter(|k| k.frame.dragging())?;
@@ -358,7 +349,6 @@ impl Viewer {
         }
     }
 
-    /// The left button's release while the frame is up.
     pub(crate) fn crop_release(&mut self, p: PointerInput, ctx: &Ctx) -> Option<Reply> {
         let k = self.crop.as_mut()?;
         if k.frame.release() {
@@ -369,7 +359,7 @@ impl Viewer {
         Some(self.lit(lit, ctx).and(bar))
     }
 
-    /// The pointer's shape over the frame, and whether the bar's buttons light or put out.
+    /// The pointer's shape, and whether the bar's buttons relit.
     pub(crate) fn crop_hover(&mut self, p: PointerInput, lay: &Layout, ctx: &Ctx) -> (Shape, bool) {
         let PointerInput::Motion { x, y } = p else {
             return Default::default();
@@ -406,7 +396,7 @@ impl Viewer {
         }
     }
 
-    /// The bar's buttons and the frame, which has the keyboard.
+    /// Returns the frame's node, which has the keyboard.
     pub(crate) fn access_crop(&self, tree: &mut Tree, lay: &Layout, ctx: &Ctx) -> Option<NodeId> {
         let k = self.crop.as_ref()?;
         k.bar.access(tree, ROOT, &ctx.text, ctx.theme.fonts.size_px);

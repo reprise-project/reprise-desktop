@@ -1,10 +1,8 @@
-//! reprise-decode turns a picture file (JPEG XL, AVIF, HEIC, TIFF, WebP or GIF) or an SVG icon into
-//! its pixels in a process of its own, so a decoder's crash, abort or runaway allocation costs that
-//! process and never the program that asked. The program starts it as
-//! `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS` for one picture, or
-//! `reprise-decode --serve` for SVG icons until it closes stdin ([`svg`]), and speaks
-//! [`reprise_decode_protocol`] to it. `--hevc` after one picture's limits loads libde265 for a HEIC
-//! before the confinement, which opens no file ([`hevc`]).
+//! Turns a picture file or an SVG icon into pixels in a process of its own, so a decoder's crash,
+//! abort or runaway allocation never costs the program that asked. It speaks
+//! [`reprise_decode_protocol`]: `--file BYTES --pixels BYTES --deadline SECONDS` for one picture,
+//! or `--serve` for SVG icons ([`svg`]). `--hevc` loads libde265 for a HEIC before the
+//! confinement, which can open no file ([`hevc`]).
 
 pub mod avif;
 #[cfg(test)]
@@ -28,12 +26,10 @@ use reprise_decode_protocol::{Format, Limits, PROTOCOL, REQUEST_LEN, Reply, Requ
 #[global_allocator]
 static HEAP: heapcap::Capped = heapcap::Capped;
 
-/// The most heap a decode of any format may hold under a pixel budget of `pixel_bytes`.
 pub fn heap_budget(pixel_bytes: u64) -> u64 {
     jxl::heap_budget(pixel_bytes).max(avif::heap_budget(pixel_bytes))
 }
 
-/// Why a file gave no picture.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
     /// The picture, or one of its frames, states more than the pixel budget.
@@ -41,7 +37,6 @@ pub enum Refused {
     /// The decode asked for more than its heap budget, the file passes the decoder's own limits,
     /// or the heap budget cannot be held because [`heapcap::Capped`] is not the global allocator.
     Memory,
-    /// The decode ran past its time limit.
     Time,
     /// The library that decodes its format is not installed.
     NoDecoder,
@@ -59,7 +54,7 @@ pub struct Rgba {
     pub profile: Option<Vec<u8>>,
 }
 
-/// Answers the request on `input` on `output`. A file longer than `limits.file` is refused unread.
+/// A file longer than `limits.file` is refused unread.
 pub fn serve(input: &mut impl Read, output: &mut impl Write, limits: Limits) -> io::Result<()> {
     let mut head = [0; REQUEST_LEN];
     input.read_exact(&mut head)?;

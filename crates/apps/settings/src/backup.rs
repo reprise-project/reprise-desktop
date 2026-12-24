@@ -1,5 +1,4 @@
-//! Export and Import: the files in [`ENTRIES`] in one TOML bundle, each file's text under its
-//! name, so a bundle carries Reprise's settings and remembered places to another account or machine.
+//! Export and Import: the files in [`ENTRIES`] in one TOML bundle, each file's text under its name.
 
 use reprisefs::names::first_free;
 use reprisefs::ops::{create_temp_beside, locked_with, read_regular, rename_numbered};
@@ -17,7 +16,6 @@ const FILES: &str = "files";
 /// The keys of entries that had no file when the bundle was made, which Import removes.
 const ABSENT: &str = "absent";
 
-/// Which XDG directory a file lives under, in its `reprise` folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {
     Config,
@@ -31,7 +29,7 @@ pub enum Kind {
     Folder,
 }
 
-/// One file or folder a bundle carries; `what` is the line the Backup page and Import show for it.
+/// `what` is the line the Backup page and Import show for it.
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
     pub root: Root,
@@ -118,7 +116,6 @@ pub const ENTRIES: &[Entry] = &[
 /// The first name an import keeps the replaced files under; later ones are numbered.
 const BEFORE_IMPORT: &str = "reprise-settings-before-import.toml";
 
-/// The `reprise` folders under `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Roots {
     pub config: PathBuf,
@@ -146,7 +143,6 @@ impl Roots {
         self.dir(e.root).join(e.name)
     }
 
-    /// `e` has no file: the file is not there, or the folder holds none.
     fn missing(&self, e: &Entry) -> std::io::Result<bool> {
         let path = self.path(e);
         match e.kind {
@@ -169,13 +165,12 @@ impl Roots {
     }
 }
 
-/// The name Export suggests: `reprise-settings-YYYY-MM-DD.toml`, today's local date.
+/// `reprise-settings-YYYY-MM-DD.toml`.
 pub fn suggested_name(today: (i32, u32, u32)) -> String {
     let (y, m, d) = today;
     format!("reprise-settings-{y:04}-{m:02}-{d:02}.toml")
 }
 
-/// Today's local date, for [`suggested_name`].
 pub fn today() -> (i32, u32, u32) {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -184,7 +179,7 @@ pub fn today() -> (i32, u32, u32) {
     (tm.tm_year + 1900, tm.tm_mon as u32 + 1, tm.tm_mday as u32)
 }
 
-/// A file's key in a bundle: `config/config.toml`, `config/quicklaunch/x.desktop`.
+/// `config/config.toml`, `config/quicklaunch/x.desktop`.
 fn key(e: &Entry, child: Option<&str>) -> String {
     let root = match e.root {
         Root::Config => "config",
@@ -196,7 +191,7 @@ fn key(e: &Entry, child: Option<&str>) -> String {
     }
 }
 
-/// The key [`ABSENT`] names an entry by: the file's key, or a folder's with a trailing `/`.
+/// The file's key, or a folder's with a trailing `/`.
 fn absent_key(e: &Entry) -> String {
     match e.kind {
         Kind::File => key(e, None),
@@ -204,8 +199,7 @@ fn absent_key(e: &Entry) -> String {
     }
 }
 
-/// The entry and, inside a folder, the file name that `key` stands for; `None` for any key no
-/// entry gives, so a bundle never names a path outside [`ENTRIES`].
+/// None for any key no entry gives, so a bundle never names a path outside [`ENTRIES`].
 fn entry_of(key_: &str) -> Option<(&'static Entry, Option<&str>)> {
     ENTRIES.iter().find_map(|e| {
         if key_ == key(e, None) && e.kind == Kind::File {
@@ -217,7 +211,6 @@ fn entry_of(key_: &str) -> Option<(&'static Entry, Option<&str>)> {
     })
 }
 
-/// Why a file was not taken as a bundle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     NotToml(String),
@@ -244,7 +237,6 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// The files of one export, by key, and the entries that had none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bundle {
     files: BTreeMap<String, String>,
@@ -252,8 +244,7 @@ pub struct Bundle {
 }
 
 impl Bundle {
-    /// Read every entry under `roots`; a missing file or folder is left out, a file that is not
-    /// UTF-8 text is skipped with a warning.
+    /// A missing file or folder is left out; one that is not UTF-8 is skipped with a warning.
     pub fn gather(roots: &Roots) -> std::io::Result<Bundle> {
         let mut files = BTreeMap::new();
         let mut take = |path: &Path, k: String| -> std::io::Result<()> {
@@ -352,12 +343,11 @@ impl Bundle {
         (self.files.keys()).any(|k| entry_of(k).is_some_and(|(o, _)| o == e))
     }
 
-    /// The entries this bundle writes files for, in [`ENTRIES`]' order.
     pub fn replaces(&self) -> Vec<&'static Entry> {
         ENTRIES.iter().filter(|e| self.holds(e)).collect()
     }
 
-    /// The entries whose files this bundle removes: they had none when it was made.
+    /// They had no file when the bundle was made.
     pub fn removes(&self) -> Vec<&'static Entry> {
         (ENTRIES.iter())
             .filter(|e| !self.holds(e) && self.absent.contains(&absent_key(e)))
@@ -505,7 +495,7 @@ fn write_numbered(path: &Path, text: &str) -> std::io::Result<PathBuf> {
     Ok(to)
 }
 
-/// The plain files directly in `dir`, by name; none when it is missing.
+/// Plain files only; none when `dir` is missing.
 fn folder_files(dir: &Path) -> std::io::Result<Vec<String>> {
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
@@ -525,9 +515,8 @@ fn folder_files(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// `reprise-settings --export FILE`: writes the bundle as a document save does, so a link on the
-/// path is checked as Notepad checks it, also where a missing folder is made; an error line on
-/// failure.
+/// `reprise-settings --export FILE`, written as a document save is, so a link on the path is
+/// checked.
 pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     let bundle = Bundle::gather(roots)
         .map_err(|e| tr!("backup-cannot-read-settings", why = e.to_string()))?;
@@ -540,7 +529,6 @@ pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     })
 }
 
-/// Read and check the bundle at `path`.
 pub fn read(path: &Path) -> Result<Bundle, String> {
     let text = std::fs::read_to_string(path).map_err(|e| {
         tr!(
@@ -552,8 +540,8 @@ pub fn read(path: &Path) -> Result<Bundle, String> {
     Bundle::parse(&text).map_err(|e| e.to_string())
 }
 
-/// Write `bundle`'s files under `roots` and ask the compositor to reread the remembered places;
-/// the compositor rereads `config.toml` on its own. Returns where the replaced files went.
+/// Asks the compositor to reread the remembered places; it rereads `config.toml` on its own.
+/// Returns where the replaced files went.
 pub fn import(bundle: &Bundle, roots: &Roots) -> Result<PathBuf, String> {
     let backup = bundle.import(roots).map_err(|e| match e.kept {
         Some(kept) => tr!(

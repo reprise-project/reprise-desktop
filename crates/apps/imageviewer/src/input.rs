@@ -11,7 +11,7 @@ use reprisekit::controls::statusbar;
 use reprisekit::pointer::{Nav, nav_button};
 use reprisekit::textedit::keysym;
 
-/// The menu row key `sym` stands for with `held` down. Home and End take any modifiers.
+/// The menu row key `sym` stands for. Home and End take any modifiers.
 pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
     match sym {
         keysym::HOME | keysym::KP_HOME => return Some((title::VIEW, row::FIRST)),
@@ -122,7 +122,6 @@ impl Viewer {
         }
     }
 
-    /// The menu bar's keys: F10, Escape and the arrows while it is active, Alt+letter.
     fn bar_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt)?;
         let lay = self.bar_layout(ctx);
@@ -134,7 +133,7 @@ impl Viewer {
         }
     }
 
-    /// A menu bar row picked: the bar redraws with its menu closed, whatever the command asks.
+    /// The bar redraws with its menu closed, whatever the command asks.
     fn chosen(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
         Reply {
             redraw: true,
@@ -302,8 +301,6 @@ impl Viewer {
         }
     }
 
-    /// The wheel steps through the folder a notch at a time; with Ctrl held it zooms at the
-    /// pointer, and under a crop's frame it pans.
     fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
         let notches = self.wheel_rows.notches(rows);
         if notches == 0 {

@@ -1,7 +1,5 @@
-//! The command bar a look with one draws under the menu bar in place of the toolbar: File opens a
-//! menu of the File and Edit rows and Menu Bar, Print prints with Print Preview and Page Setup on its drop,
-//! Edit opens the picture in Paint. Each runs a menu bar row and greys with it; the help mark is
-//! inert.
+//! The command bar that stands in for the toolbar in a look that has one. Each command runs a menu
+//! bar row and greys with it; the help mark is inert.
 
 use super::*;
 use menu::{row, title};
@@ -10,7 +8,8 @@ use repriseapp::{KeyInput, PointerInput};
 use reprisekit::controls::commandbar::{self, Drop, Item, RightItem};
 use reprisekit::textedit::keysym;
 
-/// Each command, its id its place here: its label, the row its press runs (none for a menu) and the rows of its menu.
+/// Its label, the row its press runs (none for a menu) and the rows of its menu. A command's id is
+/// its place in [`COMMANDS`].
 type Command = (
     fn() -> String,
     Option<(usize, usize)>,
@@ -68,7 +67,6 @@ pub(crate) fn new_bar() -> Bar {
 }
 
 impl Viewer {
-    /// The bar's place under the menu bar, in a look that draws one and out of full screen.
     pub(crate) fn cmdbar_layout(&self, ctx: &Ctx) -> Option<commandbar::Layout> {
         if !self.glass(ctx) {
             return None;
@@ -78,7 +76,6 @@ impl Viewer {
         Some(self.commands.layout(r, &ctx.theme, &ctx.text))
     }
 
-    /// The commands, each live while the row its press runs is.
     pub(crate) fn sync_commands(&mut self) {
         let items = (COMMANDS.iter().enumerate())
             .map(|(i, &(label, runs, rows))| {
@@ -94,7 +91,6 @@ impl Viewer {
         self.commands.set_items(items);
     }
 
-    /// The menu `command`'s press or drop opens: its rows, greyed as the menu bar's are.
     fn command_rows(&self, command: u32) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         let rows = COMMANDS.get(command as usize).map_or(&[][..], |c| c.2);
         rows.iter()
@@ -109,8 +105,7 @@ impl Viewer {
             .collect()
     }
 
-    /// The » menu: the folded commands' rows in bar order, as [`cmdbar::more_menu`] sets them
-    /// apart, with File's Exit last.
+    /// In bar order, as [`cmdbar::more_menu`] sets them apart, with File's Exit last.
     pub(crate) fn folded_rows(&self, l: &commandbar::Layout) -> Vec<MenuRow<(usize, usize)>> {
         let mut exit = Vec::new();
         let parts: Vec<_> = (self.commands.bar.folded(l))
@@ -129,8 +124,7 @@ impl Viewer {
         cmdbar::more_menu(parts, exit)
     }
 
-    /// What the bar asked for: a command runs its row, a menu opens under its box with the part
-    /// that opened it held until the menu closes.
+    /// The part that opened a menu shows held until the menu closes.
     fn command_out(&mut self, out: Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
         let (rows, under) = match out {
             Out::None => return Reply::none(),
@@ -157,8 +151,8 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// The pointer in the window: Some for a press on the bar and the release ending a hold,
-    /// which are the bar's alone; None with whether the bar relit for the rest.
+    /// `Some` for a press on the bar and the release ending a hold, which are the bar's alone;
+    /// `None` with whether the bar relit for the rest.
     pub(crate) fn command_pointer(&mut self, p: &PointerInput, ctx: &Ctx) -> (Option<Reply>, bool) {
         let Some(l) = self.cmdbar_layout(ctx) else {
             return (None, false);
@@ -171,14 +165,13 @@ impl Viewer {
         self.commands.bar.hot.take().is_some()
     }
 
-    /// The menu a command or the toolbar's » opened closed: what opened it stops showing held.
     pub(crate) fn command_menu_closed(&mut self) {
         self.commands.menu_closed();
         self.tools.bar.more_held = false;
     }
 
-    /// A key while the bar has the keyboard: the bar's own keys, and Escape hands the keyboard
-    /// back to the picture. `None` for the keys it leaves to the window.
+    /// `None` for the keys the bar leaves to the window. Escape gives the picture the keyboard
+    /// back.
     pub(crate) fn command_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let l = self.cmdbar_layout(ctx)?;
         if k.sym == keysym::ESCAPE && !k.mods.ctrl && !k.mods.alt {

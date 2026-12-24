@@ -1,9 +1,5 @@
-//! The Clean Up box: a drive header, [`reprisefs::cleanup`]'s parts in a checked list with an
-//! icon per row and their sizes in a right column, the confirm box naming what goes, and the
-//! removal on a thread.
-//!
-//! Program caches, the last part, gets a row per cache under it once it is counted. Its own check
-//! sets theirs, and is set while all of theirs are.
+//! The Clean Up box over [`reprisefs::cleanup`]'s parts. Program caches, the last one, gets a row
+//! per cache once it is counted: its check sets theirs, and is set while all of theirs are.
 
 use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places};
 use reprisefs::props::short_size;
@@ -37,14 +33,12 @@ const LIST: &str = "parts";
 const TOTAL: &str = "total";
 const ABOUT: &str = "about";
 
-/// What the Clean Up thread posts: a part's count, tagged with the box that asked for it, or what
-/// a removal left.
+/// A count is tagged with the box that asked for it.
 pub enum Msg {
     Found(u64, Part, Found),
     Cleaned(Vec<Cleaned>),
 }
 
-/// One part's removal.
 pub struct Cleaned {
     pub part: Part,
     /// Bytes gone: the confirmed size, or for a part that failed what a count afterwards misses;
@@ -108,7 +102,6 @@ fn taken(p: Part, places: &Places) -> Option<String> {
 /// The rows for caches in view under the parts; the list scrolls to the rest.
 const CACHES_SHOWN: usize = 3;
 
-/// The height of the list over `parts` parts.
 fn list_h(parts: usize) -> i32 {
     listbox::ROW_H * (parts + CACHES_SHOWN) as i32 + LIST_EXTRA
 }
@@ -133,8 +126,7 @@ fn cache_row(c: &Cache) -> String {
     }
 }
 
-/// The box's client size for `parts` parts, at 100% text; a `banded` box (under a look with a
-/// button band) holds its buttons [`BAND_ABOVE`] lower, under the band's rule.
+/// At 100% text. A `banded` box holds its buttons [`BAND_ABOVE`] lower, under the band's rule.
 pub fn client(parts: usize, banded: bool) -> (i32, i32) {
     let about_y = LIST_Y + list_h(parts) + 30;
     let room = if banded { BAND_ABOVE } else { 0 };
@@ -154,12 +146,10 @@ pub struct Cleanup {
     pub admin: bool,
     /// Tags this box's counts, so one posted for an earlier box is dropped.
     pub generation: u64,
-    /// The part the description is of: the row last picked or pointed at, a cache's row being
-    /// Program caches'.
+    /// The row last picked or pointed at; a cache's row counts as Program caches'.
     described: Part,
     /// The row [`Cleanup::sync`] last saw picked, so a new pick takes the description.
     seen_row: Option<usize>,
-    /// The rows' icon size the icons were fetched at.
     icon_px: i32,
     /// Set when the box goes, so its count stops.
     pub stop: Arc<AtomicBool>,
@@ -309,7 +299,6 @@ impl Cleanup {
         (i < self.list().items.len()).then(|| self.parts[i.min(last)].0)
     }
 
-    /// Program caches' row and its caches' rows, once they are counted.
     fn cache_rows(&self) -> Option<(usize, std::ops::Range<usize>)> {
         let i = (self.parts.iter()).position(|(p, f)| *p == Part::Caches && f.is_some())?;
         Some((i, self.parts.len()..self.list().items.len()))
@@ -332,7 +321,6 @@ impl Cleanup {
         self.list().greyed[self.row(part)]
     }
 
-    /// Fetches the drive's and the rows' icons, the rows' at `px`, when they are not in yet.
     pub fn load_icons(&mut self, cache: &mut IconCache, px: i32) {
         if self.icon_px == px {
             return;
@@ -350,8 +338,7 @@ impl Cleanup {
             .collect();
     }
 
-    /// Takes `part`'s count: its row shows the size, or unchecks and greys when there is nothing
-    /// it can remove. Program caches' count adds a row per cache, checked as its own row is.
+    /// Program caches' count adds a row per cache, checked as its own row is.
     pub fn found(&mut self, part: Part, found: Found) {
         let some = found.removable && (found.size > 0 || !found.items.is_empty());
         let i = self.row(part);
@@ -372,8 +359,7 @@ impl Cleanup {
         self.sync();
     }
 
-    /// The parts checked, each with its count, Program caches with only the caches checked; empty
-    /// while a checked part is still counting.
+    /// Program caches come with only the caches checked. Empty while a checked part is counting.
     pub fn picked(&self) -> Vec<(Part, Found)> {
         let checks = &self.list().checks;
         let checked = |i: usize| checks[i];
@@ -394,8 +380,8 @@ impl Cleanup {
             .collect()
     }
 
-    /// Program caches' check and its caches' in step: a change of its own sets theirs, else it
-    /// tells whether all that take space are checked.
+    /// A change of Program caches' check sets its caches'; else it is set while all that take space
+    /// are.
     fn sync_caches(&mut self) {
         let Some((i, rows)) = self.cache_rows().filter(|(_, rows)| !rows.is_empty()) else {
             return;
@@ -427,7 +413,6 @@ impl Cleanup {
         self.form.set_lines(ABOUT, &[text]);
     }
 
-    /// The greyed rows' checks, the total, the OK button and the description, after any change.
     pub fn sync(&mut self) {
         let (list, _) = self.list_mut();
         for (c, &g) in list.checks.iter_mut().zip(&list.greyed) {
@@ -458,7 +443,7 @@ impl Cleanup {
         self.describe();
     }
 
-    /// The description follows the pointer onto a row, a greyed one too; true when it changed.
+    /// Takes a greyed row too; true when the description changed.
     pub fn point(&mut self, x: i32, y: i32, u: TextUnits) -> bool {
         let (top, row_h) = (u.len(LIST_Y) + 2, u.len(listbox::ROW_H));
         let foot = top + u.len(list_h(self.parts.len())) - 4;
@@ -475,9 +460,6 @@ impl Cleanup {
         }
     }
 
-    /// The confirm box's text: what goes, part by part, a folder part with its folder, the Recycle
-    /// Bin with the drives it leaves out, Program caches with each cache and Flatpak's runtimes by
-    /// ref.
     pub fn confirm_text(&self) -> Message {
         let mut lines = Vec::new();
         for (p, f) in self.picked() {
@@ -513,7 +495,7 @@ impl Cleanup {
     }
 }
 
-/// Counts each of `places`' parts in turn, posting each count as it is in, until `stop` is set.
+/// Posts each count as it is in, until `stop` is set.
 pub fn count(
     places: Places,
     generation: u64,
@@ -530,8 +512,7 @@ pub fn count(
     });
 }
 
-/// Removes `parts` in turn, each as far as the count the confirm box named, posting what each
-/// freed and left.
+/// Removes only as far as the count the confirm box named.
 pub fn clean(places: Places, parts: Vec<(Part, Found)>, post: impl FnOnce(Msg) + Send + 'static) {
     std::thread::spawn(move || {
         let done = (parts.into_iter())

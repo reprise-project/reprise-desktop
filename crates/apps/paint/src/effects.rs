@@ -1,8 +1,7 @@
-//! Effects worked out on a worker thread, one job at a time. Each request bumps a generation, so
-//! a newer request supersedes the running one, whose pixels are dropped when they land. A
-//! dialog's preview waits until its fields hold still; OK and the menu rows keep their effect as
-//! one step and hold Paint's input (and a close) until it lands. Resize/Skew's OK runs on the
-//! same worker and holds input the same way.
+//! Effects and Resize/Skew on a worker thread, one job at a time. Each request bumps a generation:
+//! a newer one supersedes the running one, whose pixels are dropped when they land. A dialog's
+//! preview waits until its fields hold still; an effect being kept holds Paint's input (and a
+//! close) until it lands.
 
 use super::*;
 use repriseapp::picture::{Effect, Filter};
@@ -12,8 +11,7 @@ use std::time::{Duration, Instant};
 /// How long a dialog's fields hold still before their preview runs.
 pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 
-/// The most work, in [`Effect::cost`] units, a preview runs; past it the dialog says the preview
-/// is off.
+/// In [`Effect::cost`] units; past it the dialog says the preview is off.
 const PREVIEW_COST: u64 = 64_000_000;
 
 /// The most memory an effect or a resize may work in, beyond the picture and its undo copy.
@@ -37,13 +35,12 @@ pub(crate) struct Effects {
     pub(crate) close: bool,
 }
 
-/// What a job works out from its source pixels.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Work {
-    /// On the selection, or the whole picture with none selected.
+    /// On the selection, else the whole picture.
     Effect(Effect),
-    /// The whole picture resized to `size` through `filter`, then skewed by `skew` degrees with
-    /// `bg` in the corners it opens.
+    /// Resizes the whole picture to `size`, then skews it by `skew` degrees, with `bg` in the
+    /// corners.
     Stretch {
         size: (i32, i32),
         filter: Filter,
@@ -52,7 +49,7 @@ pub(crate) enum Work {
     },
 }
 
-/// What a worker runs a job with; tests put their own in.
+/// Tests put their own in.
 pub(crate) type Run = fn(&Bitmap, Work) -> Bitmap;
 
 pub(crate) fn run(src: &Bitmap, work: Work) -> Bitmap {
@@ -103,15 +100,15 @@ pub(crate) fn fits(e: Effect, px: u64) -> bool {
 }
 
 impl Paint {
-    /// The pixels an effect works on now: the selection's, else the whole picture's.
+    /// The selection's pixels, else the whole picture's.
     fn effect_pixels(&self) -> u64 {
         let b = self.doc.img.bounds();
         let r = self.doc.sel.as_ref().map_or(b, |s| s.rect.intersect(&b));
         (r.width.max(0) as u64) * (r.height.max(0) as u64)
     }
 
-    /// `e` on the selection, or the whole picture with none selected, kept as one step once its
-    /// worker lands; an effect too large for memory is refused with a message.
+    /// Kept as one step once the worker lands; an effect too large for memory is refused with a
+    /// message.
     pub(crate) fn keep_effect(&mut self, e: Effect) {
         if !fits(e, self.effect_pixels()) {
             self.error(tr!("effect-too-large"));
@@ -139,15 +136,14 @@ impl Paint {
         });
     }
 
-    /// The whole picture resized and skewed as `work` says, kept as one step once its worker
-    /// lands.
+    /// Kept as one step once the worker lands.
     pub(crate) fn keep_stretch(&mut self, work: Work) {
         self.fx.applying = true;
         self.request(Want { work, keep: true });
     }
 
-    /// A dialog's fields changed to `e` (`None` while one does not hold a value): the preview
-    /// follows once they hold still, if it is cheap enough. True when a tick should come.
+    /// `e` is None while a field holds no value. The preview follows once the fields hold still, if
+    /// it is cheap enough. True when a tick should come.
     pub(crate) fn effect_changed(&mut self, e: Option<Effect>, now: Instant) -> bool {
         if !e.is_some_and(|e| self.previews(e)) {
             self.take_back_effect();
@@ -157,8 +153,8 @@ impl Paint {
         true
     }
 
-    /// Whether `e` previews on this picture: the dialog's Preview box is on and the picture is
-    /// small enough. The dialog says so when it is too large.
+    /// The Preview box is on and the picture is small enough; the dialog says so when it is too
+    /// large.
     pub(crate) fn previews(&mut self, e: Effect) -> bool {
         let px = self.effect_pixels();
         let small = e.cost(px) <= PREVIEW_COST && fits(e, px);
@@ -182,7 +178,7 @@ impl Paint {
         });
     }
 
-    /// A dialog tick at `now`: the settled fields' preview starts. True while one is still due.
+    /// Starts the settled fields' preview. True while one is still due.
     pub(crate) fn effect_tick(&mut self, e: Option<Effect>, now: Instant) -> bool {
         match (self.fx.due, e) {
             (Some(due), Some(e)) if due <= now => {
@@ -197,7 +193,7 @@ impl Paint {
         }
     }
 
-    /// Drops the preview and any job for it; the picture shows as it was.
+    /// Drops the preview and any job for it.
     pub(crate) fn take_back_effect(&mut self) {
         self.fx.generation += 1;
         self.fx.queued = None;
@@ -206,7 +202,7 @@ impl Paint {
         self.doc.take_back();
     }
 
-    /// Runs or queues `want`. Called on input, so no close is held yet.
+    /// Called on input, so no close is held yet.
     fn request(&mut self, want: Want) {
         self.fx.generation += 1;
         if self.fx.running.is_some() {
@@ -216,7 +212,7 @@ impl Paint {
         }
     }
 
-    /// Starts `want`'s job; the reply of a held close when no worker starts.
+    /// A held close's reply when no worker starts.
     fn start(&mut self, want: Want) -> Option<Reply> {
         let (rect, src) = match want.work {
             Work::Effect(_) => self.doc.effect_source(),
@@ -244,8 +240,8 @@ impl Paint {
         None
     }
 
-    /// A job gave no picture. A kept effect is taken back with a message, and a close pressed
-    /// while it ran goes ahead: its reply.
+    /// A kept effect is taken back with a message, and a close pressed while it ran goes ahead: its
+    /// reply.
     fn effect_failed(&mut self, want: Want) -> Option<Reply> {
         if !want.keep {
             return None;
@@ -259,8 +255,7 @@ impl Paint {
         std::mem::take(&mut self.fx.close).then(|| self.confirm(Then::Quit))
     }
 
-    /// On `Event::Wake`: a job that landed lays its pixels down if it is still the latest, then
-    /// the queued one starts.
+    /// Lays a landed job's pixels down if it is still the latest, then starts the queued one.
     pub(crate) fn effect_woke(&mut self) -> Option<Reply> {
         let got = match self.fx.running.as_ref()?.answer.try_recv() {
             Ok(got) => got,

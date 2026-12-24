@@ -11,9 +11,7 @@ fn pick_row(a: &mut SettingsApp, i: usize) {
     a.pick_wallpaper();
 }
 
-/// Under Blue the list starts on Blue's own built-in; a built-in
-/// picked is written as `reprise:design/variant`, and "(None)" as an
-/// empty image, which stands for none rather than Blue's default.
+/// Under Blue "(None)" is an empty image, which stands for none rather than Blue's default.
 #[test]
 fn the_background_list_picks_and_writes_a_builtin() {
     let dir = tmp("builtin");
@@ -46,8 +44,6 @@ fn the_background_list_picks_and_writes_a_builtin() {
     assert!(text.contains("image = \"\""), "{text}");
 }
 
-/// Use for picks desktop 2: the list shows its picture, a pick is written to its entry alone,
-/// and picking the picture for all desktops again drops the entry.
 #[test]
 fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     let dir = tmp("per-desktop");
@@ -187,8 +183,7 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
     );
 }
 
-/// While the applied slideshow runs, the monitor shows the picture the desktop shows now and
-/// follows it; a folder picked shows its first picture until the compositor picks from it.
+/// A folder picked shows its first picture until the compositor picks from it.
 #[test]
 fn the_monitor_follows_the_running_slideshows_picture() {
     let dir = tmp("slide-live");
@@ -243,9 +238,6 @@ fn the_monitor_follows_the_running_slideshows_picture() {
     assert_eq!(settle(&mut a), name(&walks.join("moor.jpg")));
 }
 
-/// Two monitors listed: Use for offers them by their Display page names, a picture and a
-/// position picked for the second are written to its `[[outputs]]` entry, the monitor shows its
-/// own picture, and a pick for all monitors takes the entry's wallpaper keys out again.
 #[test]
 fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     let dir = tmp("per-monitor");
@@ -389,9 +381,6 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
     }
 }
 
-/// Under a slideshow, a desktop without a picture of its own shows the slideshow: the monitor
-/// shows its first picture, no picture row is picked, and the picture for all picked for the
-/// desktop becomes its own.
 #[test]
 fn a_desktop_without_its_own_picture_shows_the_slideshow() {
     let dir = tmp("desktop-slides");
@@ -442,8 +431,6 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
     assert_eq!(settle(&mut a), name(&wall));
 }
 
-/// With a slideshow running, a folder picked for all monitors takes the connected monitors' own
-/// pictures away, as a picture does; a monitor not connected keeps its own.
 #[test]
 fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
     let dir = tmp("per-monitor-slides");
@@ -468,9 +455,7 @@ fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
     assert_eq!(kept, ["DP-9"]);
 }
 
-/// Restore Defaults on Background lists the connected monitors' own wallpaper keys and takes
-/// them out of their `[[outputs]]` entries, dropping an entry left with its name alone; a monitor
-/// not connected keeps its own.
+/// An entry left with its name alone goes; a monitor not connected keeps its own.
 #[test]
 fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     let dir = tmp("restore-monitors");
@@ -516,8 +501,6 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     assert!(!lit(&a), "greyed once the connected monitors have none");
 }
 
-/// Restore Defaults on Background lists and takes out a key the file sets at its default (fill),
-/// so the page's keys leave the file whatever their values.
 #[test]
 fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     let dir = tmp("restore-position");
@@ -555,7 +538,7 @@ fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     );
 }
 
-/// A key written or taken out at its default reads the same, but Restore Defaults follows it.
+/// A key at its default reads the same as one left out, but Restore Defaults follows it.
 #[test]
 fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
     let dir = tmp("restore-external");
@@ -581,7 +564,6 @@ fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
     assert!(!lit(&a), "greyed once the file drops it");
 }
 
-/// Folder Options writes `[folders] hide_extensions`; the open Background page's combo follows.
 #[test]
 fn the_extensions_combo_follows_folder_options() {
     let path = tmp("extensions-external").join("config.toml");
@@ -596,8 +578,7 @@ fn the_extensions_combo_follows_folder_options() {
     assert_eq!(shown(&a), Some(1), "Hide");
 }
 
-/// Under Blue a picture file named without a position (as Set as Desktop Background writes it)
-/// shows Fill, the way the desktop places it, and Stretch picked for it is written.
+/// Set as Desktop Background names a picture without a position, which shows as Fill.
 #[test]
 fn a_picture_files_position_reads_and_writes_as_the_desktop_places_it() {
     use reprisekit::wallpaper::Position;
@@ -629,8 +610,6 @@ fn a_picture_files_position_reads_and_writes_as_the_desktop_places_it() {
     assert_eq!(model::load(&text).wallpaper_position, "stretch");
 }
 
-/// Under Blue's built-in a slideshow with no `image` of its own shows Fill, the way the desktop
-/// places its slides.
 #[test]
 fn a_slideshow_under_the_default_builtin_fills_as_the_page_says() {
     let dir = tmp("slideshow-position");
@@ -650,8 +629,6 @@ fn a_slideshow_under_the_default_builtin_fills_as_the_page_says() {
     assert_eq!(a.loaded.wallpaper_position, "fill");
 }
 
-/// Under Blue's built-in a monitor with a picture of its own and Fill picked keeps no position of
-/// its own, and the desktop fills it.
 #[test]
 fn fill_picked_for_one_monitor_under_the_default_builtin_fills_it() {
     let dir = tmp("monitor-fill");
@@ -703,9 +680,7 @@ fn restore_defaults_names_each_setting_as_the_page_labels_it() {
     );
 }
 
-/// A picture of the user's in the list gets a row icon made from its thumbnail once its row is in
-/// view on the open Background page: a green picture shows a green square where the picture icon
-/// was. Nothing is asked while another page is open or the row is scrolled away.
+/// Nothing is asked while another page is open or the row is scrolled away.
 #[test]
 fn a_users_picture_in_view_shows_its_thumbnail() {
     let dir = tmp("picture-thumbs");
@@ -771,7 +746,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     assert!(a.picture_icons.is_empty(), "a picture gone from the list");
 }
 
-/// Glass's own picture leaves the monitor once another program picks Classic, which has none.
+/// Classic has no picture of its own.
 #[test]
 fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
     use reprisekit::controls::form::Screen;

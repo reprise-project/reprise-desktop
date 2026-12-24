@@ -1,6 +1,5 @@
-//! Where a pointer event goes: the chrome from the top layer down (popup, menu
-//! bar, toolbar, address bar, Explorer bar, task pane, view). Every branch ends
-//! in a [`Command`] and [`Explorer::run`]; nothing changes the model directly.
+//! Where a pointer event goes: the chrome from the top layer down (popup, menu bar, toolbar,
+//! address bar, Explorer bar, task pane, view).
 
 use crate::commands::{Command, Menu, next_mode, step_mode};
 use crate::menus;
@@ -33,8 +32,6 @@ type BarPart = (Axis, ScrollHit);
 const HSCROLL_STEP: i32 = 16;
 
 impl Explorer {
-    /// A button holds a marquee, an item drag, a splitter, a column's width or place, or a
-    /// scrollbar's thumb or part.
     pub(crate) fn holds_pointer(&self) -> bool {
         self.thumb.holding()
             || self.tree_thumb.holding()
@@ -49,9 +46,7 @@ impl Explorer {
             || self.sv.header.holding()
     }
 
-    /// Abandon a drag in progress, putting back what the press found (drag image
-    /// and drop highlight, the selection under a marquee, or the column's width).
-    /// `true` when there was one.
+    /// Abandons a drag in progress, putting back what the press found. `true` when there was one.
     pub(crate) fn cancel_drag(&mut self) -> bool {
         if shellview::cancel_move(&mut self.sv) {
             return true;
@@ -72,8 +67,8 @@ impl Explorer {
         false
     }
 
-    /// The release's end of every hold but an item drag's, each where the pointer left it; the
-    /// Explorer bar's splitter, the search field's splitter and a column resize keep their widths.
+    /// Ends every hold but an item drag's where the pointer left it; the splitters and a column
+    /// resize keep their widths.
     fn let_go(&mut self) {
         self.pane_release();
         self.navrow.splitting = None;
@@ -240,8 +235,7 @@ impl Explorer {
         }
     }
 
-    /// A thumb button: Back or Forward, as Alt+Left and Alt+Right. An open menu
-    /// closes first and an in-place rename commits instead; a drag ignores it.
+    /// An open menu closes first and an in-place rename commits instead; a drag ignores it.
     fn nav_press(&mut self, nav: Nav, ctx: &mut Ctx) -> Reply {
         if self.drag.is_some() {
             return Reply::none();
@@ -304,8 +298,7 @@ impl Explorer {
         if let Some(reply) = self.tab_strip_press(x, y, BTN_LEFT, ctx) {
             return reply;
         }
-        // A click outside the view commits an in-place rename; inside
-        // it, the view branch below decides.
+        // Inside the view, the view branch below decides.
         if self.sv.edit.is_some() && !lay.view.contains(x, y) {
             return self.commit_rename(ctx);
         }
@@ -405,8 +398,6 @@ impl Explorer {
                                 self.fill_node(p, ctx);
                             }
                         }
-                        // A click opens the row as it picks it, and the
-                        // view goes there.
                         treeview::Hit::Row(i) => {
                             if let Some(p) = self.tree.click_row(i, &tl) {
                                 self.fill_node(p, ctx);
@@ -424,8 +415,6 @@ impl Explorer {
                                 press => self.tree.scroll(press.by(1, tl.rows as i64), &tl),
                             };
                         }
-                        // A deep chain overflows the bar; the tree grows
-                        // its own horizontal bar for it.
                         treeview::Hit::HBar(bar) => {
                             let page = tl.body.width as i64;
                             match self.tree_thumb.press(Axis::Horizontal, bar) {
@@ -475,8 +464,6 @@ impl Explorer {
                 return reply;
             }
             match hit {
-                // The double-click, the selection and the drag this
-                // press arms are all `drag::press_entry`'s.
                 shellview::Hit::Entry(i) => {
                     return self.press_entry(i, (x, y), time, mods, sl.cells.get(i).copied(), ctx);
                 }
@@ -513,8 +500,6 @@ impl Explorer {
                     self.resizing = Some((i, x, width));
                     return Reply::none();
                 }
-                // The view's own steps: a line or a page of whatever
-                // the mode scrolls by.
                 shellview::Hit::VBar(bar) => match self.thumb.press(Axis::Vertical, bar) {
                     Press::Lines(n) => _ = shellview::scroll(&mut self.sv, n as i32, &sl),
                     Press::Pages(n) => _ = shellview::page(&mut self.sv, n as i32, &sl),
@@ -576,7 +561,6 @@ impl Explorer {
         reply
     }
 
-    /// What a click on the toolbar button `id` runs.
     fn button_command(&self, id: &str) -> Command {
         match id {
             toolbar::BACK => Command::Back,
@@ -588,8 +572,6 @@ impl Explorer {
         }
     }
 
-    /// A press on the toolbar's » at `more`: it drops [`Explorer::toolbar_more_menu`] under it
-    /// and shows held while the menu is open ([`Explorer::more_held`]).
     fn toolbar_more(&mut self, fit: &toolbar::Fit, more: Rect, ctx: &mut Ctx) -> Reply {
         let menu = self.toolbar_more_menu(fit);
         let popup = Popup::new((more.x, more.bottom()), menu, ctx, false);
@@ -611,8 +593,7 @@ impl Explorer {
         }
     }
 
-    /// The » drop: a row for each button `fit` folded, live as the button is, Folders checked
-    /// while its pane is open and Views the modes' submenu.
+    /// A row for each button `fit` folded, live as the button is.
     pub(crate) fn toolbar_more_menu(&self, fit: &toolbar::Fit) -> Menu {
         let tb = &self.toolbar;
         let mut m = Menu::default();
@@ -632,8 +613,6 @@ impl Explorer {
         m
     }
 
-    /// A click in the task pane: a chevron collapses its section (remembered by
-    /// title), a live row runs its [`crate::pane`] command.
     pub(crate) fn taskpane_event(&mut self, ev: taskpane::Event, ctx: &mut Ctx) -> Reply {
         match ev {
             taskpane::Event::Toggle(i) => {
@@ -727,8 +706,6 @@ impl Explorer {
         Reply::none()
     }
 
-    /// A left press in the rename box: the caret goes to the byte under it (Shift extends) and
-    /// the held pointer drag-selects, or a double click selects the word there.
     fn rename_press(
         &mut self,
         sl: &shellview::Layout,
@@ -745,7 +722,6 @@ impl Explorer {
         }
     }
 
-    /// [`Explorer::rename_press`] at byte `at` of the open rename box, the list's or the tree's.
     fn press_rename_at(
         &mut self,
         at: usize,
@@ -769,8 +745,6 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// The pointer, held since a press in the rename box, extends its selection to the byte
-    /// under it.
     fn drag_rename(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         // The list's box takes the byte nearest the pointer, off the box too.
         let at = match self.rename_box() {
@@ -813,8 +787,7 @@ impl Explorer {
         }
     }
 
-    /// The pointer's shape at (`x`, `y`), from the control under it as `press` finds it; a held
-    /// splitter or column edge keeps its arrow through the drag.
+    /// A held splitter or column edge keeps its arrow through the drag.
     pub(crate) fn shape_at(&self, x: i32, y: i32, ctx: &Ctx) -> Shape {
         if self.dragging.is_some()
             || self.navrow.splitting.is_some()
@@ -861,9 +834,8 @@ impl Explorer {
         if self.rename_drag {
             return self.drag_rename(x, y, ctx);
         }
-        // While something holds the pointer (a thumb, a marquee, a
-        // column or the bar's splitter), only a held bar part follows it:
-        // no other surface lights under a grab.
+        // While something holds the pointer only a held bar part follows it: no other surface
+        // lights under a grab.
         let grab = self.thumb.holding()
             || self.tree_thumb.holding()
             || self.marquee_from.is_some()
@@ -910,8 +882,7 @@ impl Explorer {
         (self.tree.expanders.level() != was, fading)
     }
 
-    /// The Folders pane's row under the pointer turns hot while nothing is held and
-    /// no menu is open. True when that changed what draws.
+    /// True when what draws changed.
     fn tree_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
         let frame = self.layout(ctx).tree;
         match frame {
@@ -925,17 +896,14 @@ impl Explorer {
         }
     }
 
-    /// The view's note button and entry under the pointer turn hot. True when that changed what
-    /// draws.
+    /// True when what draws changed.
     fn view_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
         let on = self.on_note_button(x, y, ctx);
         let note = (self.sv.note.as_mut()).is_some_and(|n| n.button.motion(on));
         note | self.entry_hover(free, x, y, ctx)
     }
 
-    /// The view's entry under the pointer turns hot while nothing is held and no
-    /// menu is open, under a look that boxes its items. True when that changed what
-    /// draws.
+    /// Only under a look that boxes its items. True when what draws changed.
     fn entry_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
         if !free || self.popup.is_some() || !item::boxed(&ctx.theme.paint()) {
             return self.sv.unhover();
@@ -945,8 +913,7 @@ impl Explorer {
         self.sv.hover(&sl, x, y, &ctx.text, ctx.theme.fonts.size_px)
     }
 
-    /// The scrollbar parts at window point (`x`, `y`): the folder tree's
-    /// and the view's, each `None` off its bars, under an open menu, or
+    /// The folder tree's and the view's part, each `None` off its bars, under an open menu, or
     /// under a look that draws no part lit (which skips the layouts).
     fn bars_at(&self, x: i32, y: i32, ctx: &Ctx) -> (Option<BarPart>, Option<BarPart>) {
         if self.popup.is_some() || !ctx.styled() {
@@ -988,7 +955,6 @@ impl Explorer {
         }
     }
 
-    /// A motion: thumbs, the view's and the bars' hover.
     fn hover_motion(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         if self.thumb.holding() {
             let frame = self.layout(ctx).view;
@@ -1198,9 +1164,8 @@ impl Explorer {
         (pc.is_open() && l.list.contains(x, y)).then_some(l)
     }
 
-    /// A press at (`x`, `y`) while the address field's drop or completion list is up: a press on
-    /// a completion row takes the row, anywhere else as [`addressbar::AddressBar::press_outside`]
-    /// takes it. `Some` when the press goes no further.
+    /// A press on a completion row takes the row, anywhere else is
+    /// [`addressbar::AddressBar::press_outside`]'s. `Some` when the press goes no further.
     pub(crate) fn address_press_outside(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Option<Reply> {
         if self.address.combo.open.is_none() && !self.address.combo.completing() {
             self.address.combo.close_completion();
@@ -1223,8 +1188,7 @@ impl Explorer {
         self.address.press_outside(hit).then(Reply::redraw)
     }
 
-    /// Light the task pane's title band or enabled link under `(x, y)`; whether
-    /// anything changed.
+    /// Whether anything changed.
     fn hover_tasks(&mut self, x: i32, y: i32, lay: &crate::window::Layout, ctx: &Ctx) -> bool {
         let hit = lay.tasks.filter(|r| r.contains(x, y)).map(|r| {
             let px = ctx.theme.fonts.size_px;
@@ -1245,9 +1209,9 @@ impl Explorer {
         changed
     }
 
-    /// Ctrl+wheel over the view steps it through the View menu's modes, a notch at a time: down
-    /// toward Details, up toward Thumbnails, and the scrolls of its `lines` are dropped. Under a
-    /// held marquee, drag, column or scrollbar, or with a menu open, it scrolls.
+    /// Ctrl+wheel steps the view through the View menu's modes, a notch at a time, and the scrolls
+    /// of its `lines` are dropped. While the pointer holds something, or with a menu open, it
+    /// scrolls.
     fn wheel(
         &mut self,
         (x, y): (i32, i32),
@@ -1276,9 +1240,7 @@ impl Explorer {
         self.run(Command::Mode(mode), ctx)
     }
 
-    /// The wheel: the address bar's open list takes it wherever the
-    /// pointer is, else the tree, task pane or view under the pointer
-    /// scrolls.
+    /// The address bar's open list takes the wheel wherever the pointer is.
     fn scroll(&mut self, x: i32, y: i32, rows: i32, ctx: &mut Ctx) -> Reply {
         // The open list lies over the view. It shows every place, so it
         // has nothing to scroll, and nothing beneath it moves either.
@@ -1326,7 +1288,6 @@ impl Explorer {
         Reply::none()
     }
 
-    /// A sideways scroll: the folder tree or the view under the pointer moves `cols` columns.
     fn scroll_across(&mut self, x: i32, y: i32, cols: i32, ctx: &mut Ctx) -> Reply {
         if self.address.combo.open.is_some() || self.completion_under(x, y, ctx).is_some() {
             return Reply::none();

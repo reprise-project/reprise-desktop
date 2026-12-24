@@ -1,5 +1,4 @@
-//! Asking an account for a new password at its next log on; it keeps the one it has until then.
-//! AccountsService has no call that does this without setting a password.
+//! A new password at the next log on: AccountsService asks for one only when it sets one.
 
 use std::ffi::OsString;
 use std::io;
@@ -8,10 +7,8 @@ use crate::add::{Run, expire};
 use crate::remote::{Account, takes};
 use crate::{plain_login, why};
 
-/// The first argument of an [`Expire`] run.
 pub const SWITCH: &str = "--expire";
 
-/// Has PAM ask the account `login` for a new password once the one it has was typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expire {
     pub login: String,
@@ -22,7 +19,6 @@ impl Expire {
         [SWITCH.into(), self.login.as_str().into()]
     }
 
-    /// The account `args` (the command line after the switch) gives, else why it is refused.
     pub(crate) fn parse(args: &[OsString]) -> Result<Expire, String> {
         let [login] = args else {
             return Err(crate::usage());

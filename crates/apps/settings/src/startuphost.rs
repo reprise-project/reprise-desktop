@@ -1,5 +1,5 @@
-//! Startup's Add...: the program chooser over the installed programs, by name. Its Browse...
-//! opens the file dialog for a desktop entry or a program file that no menu lists.
+//! Startup's Add...: the program chooser, whose Browse... takes a desktop entry or a program file
+//! that no menu lists.
 
 use crate::homeread::Then;
 use crate::registry::{self, Page};
@@ -10,8 +10,7 @@ use reprisekit::controls::openwith::{OpenWith, Program, Target};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-/// The programs the chooser lists, by name, each with its desktop entry's file: the shown entries
-/// under `dirs`, as the Start menu lists them.
+/// The entries the Start menu shows, each with its desktop entry's file.
 pub(crate) fn installed_in(dirs: &[PathBuf]) -> Vec<(Program, PathBuf)> {
     let (apps, files) = reprisefs::apps::scan_files(dirs);
     let (_, others, _) = reprisefs::apps::chooser_groups(&apps, None, None, &|_| false);
@@ -29,9 +28,7 @@ pub(crate) fn installed_in(dirs: &[PathBuf]) -> Vec<(Program, PathBuf)> {
         .collect()
 }
 
-/// The programs Add... offers: those [`installed_in`] `dirs` lists, less those autostart has a file
-/// for in the user's folder `user` or a system folder under `config_dirs`
-/// ([`autostart::existing`]).
+/// What [`installed_in`] lists, less what autostart has a file for already.
 pub(crate) fn startable(
     dirs: &[PathBuf],
     user: &Path,
@@ -45,8 +42,7 @@ pub(crate) fn startable(
     programs
 }
 
-/// The desktop id `path` has under one of the applications folders `dirs`: `games/foo.desktop`
-/// is `games-foo.desktop`.
+/// `games/foo.desktop` is `games-foo.desktop`.
 pub(crate) fn id_under(dirs: &[PathBuf], path: &Path) -> Option<DesktopId> {
     dirs.iter().find_map(|d| {
         let parts: Option<Vec<&str>> = (path.strip_prefix(d).ok()?.components())
@@ -57,8 +53,7 @@ pub(crate) fn id_under(dirs: &[PathBuf], path: &Path) -> Option<DesktopId> {
 }
 
 impl SettingsApp {
-    /// Add...: reads the installed programs on [`SettingsApp::home`] and offers them; a read
-    /// past its wait greys Add... and offers them when it lands.
+    /// A read past its wait greys Add... and offers the programs when it lands.
     pub(crate) fn open_startup_chooser(&mut self) {
         let dirs = self.app_dirs.clone();
         let user = self.user_autostart();
@@ -73,8 +68,7 @@ impl SettingsApp {
         }
     }
 
-    /// A late read of the programs landed: Add... is live again, and the chooser opens if the
-    /// Startup page still shows and no dialog covers it.
+    /// The chooser opens only while the Startup page still shows and no dialog covers it.
     pub(crate) fn startup_programs_landed(&mut self, programs: Vec<(Program, PathBuf)>) {
         self.startup_reading = false;
         self.sync_startup_buttons();
@@ -83,7 +77,6 @@ impl SettingsApp {
         }
     }
 
-    /// The chooser over `programs`, none picked until the user picks one.
     pub(crate) fn offer_startup(&mut self, programs: Vec<(Program, PathBuf)>) {
         let files = (programs.iter())
             .map(|(p, path)| (p.id.clone(), path.clone()))
@@ -102,15 +95,14 @@ impl SettingsApp {
         });
     }
 
-    /// Browse... picked `path`: an entry from an applications folder keeps its desktop id.
+    /// An entry from an applications folder keeps its desktop id.
     pub(crate) fn browsed_startup(&mut self, path: &Path) {
         let id = id_under(&self.app_dirs, path);
         self.add_startup(path, id.as_ref());
     }
 
-    /// `path`, a desktop entry or a program file, joins the user's autostart folder under `id`,
-    /// else its file's stem, on [`SettingsApp::home`]; an add past its wait is a write a close
-    /// holds, taken in by [`SettingsApp::startup_added`] when it lands.
+    /// Added under `id`, else the file's stem. A close holds an add past its wait;
+    /// [`SettingsApp::startup_added`] takes it when it lands.
     pub(crate) fn add_startup(&mut self, path: &Path, id: Option<&DesktopId>) {
         let user = self.user_autostart();
         let config_dirs = self.autostart_config_dirs.clone();
@@ -124,7 +116,7 @@ impl SettingsApp {
         }
     }
 
-    /// The add of `path` landed: a failure says why, and the list is read again.
+    /// A failure says why; the list is read again.
     pub(crate) fn startup_added(&mut self, path: &Path, added: std::io::Result<()>) {
         if let Err(e) = added {
             log::warn!("add {}: {e}", path.display());

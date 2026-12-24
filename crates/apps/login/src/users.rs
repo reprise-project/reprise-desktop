@@ -9,8 +9,7 @@ pub use repriselogin::users::{PasswdEntry, Source, by_uid, lookup};
 
 use crate::atomic;
 
-/// The login screen's entries for `listed`, each with its picture when `pictures` holds one,
-/// in the order of the names they show (as User Accounts lists them), case ignored.
+/// Sorted by the name shown, as User Accounts lists them.
 pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntry> {
     let mut entries: Vec<UserEntry> = listed
         .into_iter()
@@ -29,8 +28,7 @@ pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntr
     entries
 }
 
-/// Stores a stock picture in `store` for each account of `listed` it lacks, and drops those of
-/// accounts that are gone. `pictures` holds the accounts' own ones.
+/// Also drops those of accounts that are gone. `pictures` holds the accounts' own pictures.
 fn store_stock(listed: &[PasswdEntry], store: &Path, pictures: &Path) -> io::Result<()> {
     // With no account at all NSS did not answer.
     if listed.is_empty() {
@@ -45,8 +43,7 @@ fn store_stock(listed: &[PasswdEntry], store: &Path, pictures: &Path) -> io::Res
     atomic::replace(store, text.as_bytes(), 0o711, 0o644)
 }
 
-/// The accounts the login screen lists, read now from NSS, the shells and login.defs, and
-/// `PICTURES`, without those User Accounts switched off. Each gets its stock picture stored.
+/// Without the accounts User Accounts switched off; stores each one's stock picture.
 pub fn read_listed() -> Vec<UserEntry> {
     let mut listed = Source::read().listed();
     if let Err(e) = store_stock(&listed, Path::new(STORE), Path::new(PICTURES)) {
@@ -57,14 +54,12 @@ pub fn read_listed() -> Vec<UserEntry> {
     screen_entries(listed, Path::new(PICTURES))
 }
 
-/// Whether nobody can log on with an account as User Accounts leaves one it switched off. An
-/// entry that cannot be read, or an account that only expired, stays listed: PAM says why it
-/// refuses it.
+/// Locked and expired, as User Accounts leaves one it switched off. One that only expired or cannot
+/// be read stays listed: PAM says why it refuses it.
 fn switched_off(entry: io::Result<Option<Shadow>>, today: i64) -> bool {
     matches!(entry, Ok(Some(e)) if e.locked && e.expired(today))
 }
 
-/// The full name, or the account name when there is none.
 pub fn real_name(e: &PasswdEntry) -> String {
     let full = e.full_name();
     if full.is_empty() { &e.name } else { full }.to_string()
@@ -88,7 +83,6 @@ pub fn member_of_any(user: &str, groups: &[String]) -> io::Result<Option<(u32, b
     Ok(Some((account.uid, gids.iter().any(|g| theirs.contains(g)))))
 }
 
-/// The gid of group `name` through NSS.
 fn group_id(name: &str) -> io::Result<Option<u32>> {
     let Ok(cname) = CString::new(name) else {
         return Ok(None);
@@ -119,7 +113,6 @@ fn group_id(name: &str) -> io::Result<Option<u32>> {
     }
 }
 
-/// Every group of `user`, whose primary group is `gid`.
 pub(crate) fn group_list(user: &CStr, gid: u32) -> io::Result<Vec<u32>> {
     let mut groups: Vec<libc::gid_t> = vec![0; 64];
     loop {

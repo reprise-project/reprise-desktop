@@ -91,7 +91,6 @@ impl Default for Link {
 }
 
 impl Gfx {
-    /// What the connection's server opens the channel with.
     pub fn factory(&self) -> Box<dyn GfxServerFactory> {
         Box::new(Factory(self.clone()))
     }
@@ -626,9 +625,9 @@ impl GraphicsPipelineHandler for Defaults {
     fn on_ready(&mut self, _: &CapabilitySet) {}
 }
 
-/// Whether a client with the set `caps` decodes AVC420, the only codec sent on the pipeline.
-/// A client that does not gets bitmap updates, and some clients drop a confirmed pipeline that
-/// carries none of its frames, so it is not confirmed (MS-RDPEGFX has no decline PDU).
+/// Whether a client with the set `caps` decodes H.264; every such client takes AVC420. One that
+/// does not gets bitmap updates, and some clients drop a confirmed pipeline that carries none of
+/// its frames, so it is not confirmed (MS-RDPEGFX has no decline PDU).
 fn decodes_h264(caps: &CapabilitySet) -> bool {
     match caps {
         CapabilitySet::V8 { .. } => false,
@@ -674,7 +673,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// A pipeline the client opened with `caps`, and the events its PDUs go out on.
     fn opened_with(caps: CapabilitySet) -> (Gfx, GfxServerHandle, UnboundedReceiver<ServerEvent>) {
         advertised(&[caps])
     }
@@ -785,7 +783,6 @@ pub(crate) mod tests {
         pdus
     }
 
-    /// The ids of the frames in `pdus`.
     pub(crate) fn frame_ids(pdus: &[GfxPdu]) -> Vec<u32> {
         (pdus.iter())
             .filter_map(|pdu| match pdu {
@@ -1244,7 +1241,6 @@ pub(crate) mod tests {
         assert!(!gfx.send(1, Video::Avc420(AU), &[Rect::full((8, 8))], 22));
     }
 
-    /// The WireToSurface1 of the frame `pdus` end with.
     fn last_frame(pdus: &[GfxPdu]) -> &WireToSurface1Pdu {
         let [
             ..,

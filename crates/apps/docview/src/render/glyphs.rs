@@ -1,14 +1,11 @@
-//! A page's text as the glyphs it shows: each glyph's text and its box on the page, in the
-//! order the page's content draws them. Nothing is drawn; the page is read through a device
-//! that keeps only its glyph runs, invisible text included.
+//! A page's text as the glyphs it shows, in the order its content draws them, invisible text
+//! included.
 //!
-//! hayro hands every glyph in a glyph space of 1000 units to the em, its font's matrix already
-//! applied. A box spans the glyph's advance and, up the page, the descent and ascent the font
-//! program gives, else [`BELOW`] to [`ABOVE`]. A Type3 font's em says nothing of its glyphs'
-//! size, so a Type3 run's boxes span the ink its glyphs draw, from the baseline up or down,
-//! leaving out a glyph's ink taller than [`STRAY_INK`] advances; a run with no ink left (spaces)
-//! takes the band of the last Type3 run that had some. A glyph written down the page fills its
-//! cell in the column ([`DOWN_WIDTH`], [`DOWN_BELOW`], [`DOWN_ABOVE`]).
+//! hayro hands every glyph in 1000 units to the em, its font's matrix applied. A box spans the
+//! glyph's advance and the font program's descent and ascent, else [`BELOW`] to [`ABOVE`]. A Type3
+//! font's em says nothing of its glyphs' size, so a Type3 run's boxes span the ink its glyphs draw,
+//! less ink taller than [`STRAY_INK`] advances; a run with no ink left (spaces) takes the band of
+//! the last Type3 run that had some.
 
 use std::collections::HashMap;
 
@@ -28,13 +25,12 @@ use skrifa::instance::{LocationRef, Size};
 
 use crate::proto::{Glyph, MAX_GLYPH_TEXT, MAX_GLYPHS};
 
-/// A glyph's box from the baseline when its font gives none, glyph space units: most fonts'
-/// descent and ascent.
+/// Glyph space units, for a font that gives none: most fonts' descent and ascent.
 const BELOW: f64 = -200.0;
 const ABOVE: f64 = 800.0;
-/// A glyph's box in a font written down the page, glyph space units: the cell of the default
-/// vertical metrics, one em wide about the pen and one em tall below it, so each glyph's box
-/// ends where the next one's starts. hayro gives such a glyph no horizontal advance.
+/// Glyph space units, for a font written down the page: the default vertical metrics' cell, one em
+/// about the pen and one below it, so a box ends where the next starts. hayro gives such a glyph no
+/// horizontal advance.
 const DOWN_BELOW: f64 = -120.0;
 const DOWN_ABOVE: f64 = 880.0;
 const DOWN_WIDTH: f64 = 1000.0;
@@ -44,7 +40,7 @@ const ADVANCE: f64 = 500.0;
 /// background, a far-off path).
 const STRAY_INK: f64 = 10.0;
 
-/// `page`'s glyphs, their boxes in points on the page as it shows, at most [`MAX_GLYPHS`].
+/// Boxes in points on the page as it shows; at most [`MAX_GLYPHS`].
 pub fn glyphs(page: &Page<'_>, settings: &InterpreterSettings) -> Vec<Glyph> {
     let cache = InterpreterCache::new();
     let shown = page.initial_transform(true).to_kurbo();
@@ -72,9 +68,7 @@ struct Collect {
 }
 
 impl Collect {
-    /// The band `run`'s glyphs stand in up the page from the baseline, glyph space units: the
-    /// font program's descent and ascent, a Type3 run's ink with the baseline (see the module
-    /// doc), else [`BELOW`] to [`ABOVE`].
+    /// Up the page from the baseline, in glyph space units, as the module header says.
     fn band<'a>(&mut self, run: &GlyphRun<'_, 'a>, paint: &Paint<'a>) -> (f64, f64) {
         let mut inks = Vec::new();
         let mut widest = 0.0f64;
@@ -169,7 +163,7 @@ fn font_band(data: &[u8]) -> Option<(f64, f64)> {
     (below <= 0.0 && above > 0.0 && (300.0..=3000.0).contains(&height)).then_some((below, above))
 }
 
-/// The box of the ink Type3 glyph `t` draws, glyph space units, or None when it draws nothing.
+/// Glyph space units; None when it draws nothing.
 fn ink_of<'a>(t: &Type3Glyph<'a>, paint: &Paint<'a>) -> Option<Rect> {
     let mut ink = Ink(None);
     t.interpret(&mut ink, Affine::IDENTITY, Affine::IDENTITY, paint);
@@ -177,7 +171,6 @@ fn ink_of<'a>(t: &Type3Glyph<'a>, paint: &Paint<'a>) -> Option<Rect> {
         .filter(|r| [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()))
 }
 
-/// A device that keeps the box of what is drawn into it.
 struct Ink(Option<Rect>);
 
 impl Ink {
@@ -214,7 +207,6 @@ impl<'a> Device<'a> for Ink {
     fn pop_transparency_group(&mut self) {}
 }
 
-/// A glyph's text: what its font maps it to, with control characters left out.
 fn text_of(u: Option<BfString>) -> String {
     let mut s: String = match u {
         Some(BfString::Char(c)) => c.to_string(),

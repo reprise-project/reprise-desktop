@@ -1,5 +1,4 @@
-//! Task Manager's side of the details sheets: one window per process, each sample fed to the
-//! sheets open, and the sheets' events, drawing and access nodes.
+//! Task Manager's side of the details sheets, one window per process.
 
 use std::time::Instant;
 
@@ -14,8 +13,8 @@ use crate::sample::{ProcRow, Watch};
 use crate::{Page, TaskMgr, worker};
 
 impl TaskMgr {
-    /// Details... on the selected process, the selected program's process (the one Go To Process
-    /// selects), or the process holding the selected socket.
+    /// On the selected process, the selected program's process (the one Go To Process selects), or
+    /// the process holding the selected socket.
     pub(crate) fn open_details(&mut self) -> Reply {
         if self.page() == Page::Networking {
             return match self.conn_process().cloned() {
@@ -33,7 +32,7 @@ impl TaskMgr {
         }
     }
 
-    /// `row`'s sheet, raised where it is already open, else opened and read at once.
+    /// Raises the sheet where it is already open.
     fn open_details_of(&mut self, row: &ProcRow) -> Reply {
         let key = (row.pid, row.start);
         if let Some(s) = self.details.iter().find(|s| s.key == key && !s.ended) {
@@ -52,7 +51,6 @@ impl TaskMgr {
         Reply::redraw_all()
     }
 
-    /// Tells the sampler which processes the open sheets show, and which show their sockets.
     fn watch_details(&self) {
         let watch = (self.details.iter())
             .filter(|s| !s.ended)
@@ -65,8 +63,8 @@ impl TaskMgr {
         self.want_readings();
     }
 
-    /// Feeds the last sample to the open sheets. One with no reading follows its list row and
-    /// ends once the row goes, unless the whole list came out empty, as a failed `/proc` read gives.
+    /// A sheet without a reading ends once its list row goes, unless the whole list came out empty,
+    /// as a failed `/proc` read gives.
     pub(crate) fn feed_details(&mut self, now: Instant) {
         let mut ended = false;
         let snap = &self.snap;
@@ -156,7 +154,7 @@ impl TaskMgr {
         }
     }
 
-    /// Draws sheet window `win`; false when it is none of theirs.
+    /// False when `win` is no sheet's.
     pub(crate) fn draw_details(&self, win: WinId, c: &mut Canvas, ctx: &Ctx) -> bool {
         let Some(s) = self.details.iter().find(|s| s.win == win) else {
             return false;
@@ -172,7 +170,7 @@ impl TaskMgr {
         true
     }
 
-    /// Adds sheet window `win`'s nodes; false when it is none of theirs.
+    /// False when `win` is no sheet's.
     pub(crate) fn access_details(&self, win: WinId, tree: &mut Tree, ctx: &Ctx) -> bool {
         let Some(s) = self.details.iter().find(|s| s.win == win) else {
             return false;

@@ -1,5 +1,4 @@
-//! The Display page's host side in `SettingsApp`: heads, the OK/Apply/Cancel requests and the Display Settings
-//! countdown. Glue only; the decisions are `displaypage`'s and `displayflow`'s.
+//! The Display page's host glue; the decisions are `displaypage`'s and `displayflow`'s.
 
 use std::time::Instant;
 
@@ -22,7 +21,7 @@ fn no_answer() -> String {
     tr!("displayhost-the-desktop-did-not-answer-the")
 }
 
-/// SetPrimary `name`; Err is the error box's text. Blocking.
+/// Blocking. Err is the error box's text.
 #[cfg(not(test))]
 fn send_primary(name: &str) -> Result<(), String> {
     match reprisebus::tray::set_primary(name) {
@@ -48,33 +47,29 @@ pub enum Press {
 #[derive(Default)]
 pub struct DisplayHost {
     pub model: Display,
-    /// Every head the compositor lists, disabled ones too: the set a saved layout is kept for.
+    /// Disabled ones too: the set a saved layout is kept for.
     pub connected: Vec<Head>,
     /// `repriseconf::displays::path()`; a scratch file in tests.
     pub layouts: std::path::PathBuf,
     /// The saved layouts' text as last read; empty for none.
     pub layouts_text: String,
-    /// The times the sheet set `model.layouts_saved` itself: a read of the layouts asked before
-    /// the last one is older than what the sheet knows.
+    /// Counts the sheet's own sets of `model.layouts_saved`: a read asked before the last is stale.
     pub layouts_marks: u64,
-    /// Use My Display Settings waits for the saved layouts' read asked at these
-    /// `layouts_marks` to land.
+    /// The `layouts_marks` of the read Use My Display Settings waits for.
     pub login_due: Option<u64>,
     pub flow: Flow,
-    /// The button pressed; the flow starts once the event is back in
-    /// `App::event`, which has the `Ctx`.
+    /// The flow starts once the event is back in `App::event`, which has the `Ctx`.
     pub pending: Option<Press>,
     pub icon: Option<Canvas>,
-    /// The accelerometer read off the loop, once the page first opens.
+    /// Off the loop, once the page first opens.
     pub sensor_job: Option<std::sync::mpsc::Receiver<bool>>,
-    /// The display profile listing, off the loop since colord may be asked.
+    /// Off the loop since colord may be asked.
     pub profile_scan: Option<std::sync::mpsc::Receiver<ProfileScan>>,
-    /// The SetPrimary call, off the loop since the compositor answers once it wrote the layout.
-    /// Apply stays greyed while it runs.
+    /// Off the loop since the compositor answers once it wrote the layout; Apply is greyed
+    /// meanwhile.
     pub primary_job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// OK was pressed while `primary_job` ran: the sheet closes once it succeeds.
     pub quit_after_primary: bool,
-    /// The last primary `start_primary` was asked for.
     #[cfg(test)]
     pub sent_primary: Option<String>,
     /// Answers the job `start_primary` left pending.
@@ -82,7 +77,7 @@ pub struct DisplayHost {
     pub primary_answer: Option<std::sync::mpsc::Sender<Result<(), String>>>,
 }
 
-/// Whether the saved layouts file at `path` is there, and its text; empty when it does not read.
+/// Whether the file is there, and its text; empty when it does not read.
 fn read_layouts(path: &std::path::Path) -> (bool, String) {
     match std::fs::read_to_string(path) {
         Ok(text) => (true, text),
@@ -95,15 +90,14 @@ fn read_layouts(path: &std::path::Path) -> (bool, String) {
 }
 
 impl SettingsApp {
-    /// The primary the session runs with `heads` connected, from the saved layouts and config
-    /// as last read.
+    /// From the saved layouts and config as last read.
     pub(crate) fn session_primary(&self, heads: &[Head]) -> Option<String> {
         outputwrite::session_primary(heads, &self.display.layouts_text, &self.config_text)
     }
 
-    /// The page takes the session's primary for the connected heads, unless it holds one and the
-    /// saved layouts are behind config.toml ([`outputwrite::layouts_behind`]): it keeps that one
-    /// until the compositor saves them again, which the layouts watch rereads.
+    /// Keeps a held one while the saved layouts are behind config.toml
+    /// ([`outputwrite::layouts_behind`]), until the compositor saves them again, which the layouts
+    /// watch rereads.
     fn take_session_primary(&mut self) {
         if self.display.model.holds_primary()
             && outputwrite::layouts_behind(&self.display.layouts_text, &self.config_text)
@@ -114,13 +108,11 @@ impl SettingsApp {
         self.display.model.set_primary_saved(primary);
     }
 
-    /// Each of `heads`' home, from the saved layouts and config as last read.
     fn display_homes(&self, heads: &[Head]) -> Vec<(String, repriseconf::projection::Home)> {
         outputwrite::homes(heads, &self.display.layouts_text, &self.config_text)
     }
 
-    /// Reads the saved layouts on [`SettingsApp::home`]; whether they were taken within the
-    /// wait. A read past it is taken on a wake ([`SettingsApp::layouts_landed`]).
+    /// Whether they were taken within the wait; a later read is taken on a wake.
     pub(crate) fn reread_layouts(&mut self) -> bool {
         let (path, marks) = (self.display.layouts.clone(), self.display.layouts_marks);
         let read = move || (marks, read_layouts(&path));
@@ -128,8 +120,8 @@ impl SettingsApp {
         answer.is_some_and(|read| self.layouts_read(read))
     }
 
-    /// Takes in the saved layouts as [`SettingsApp::reread_layouts`] read them, unless the
-    /// sheet set whether they are saved since it asked. Whether it took them.
+    /// Takes the layouts in unless the sheet set whether they are saved since the read was asked.
+    /// Returns whether it took them.
     pub(crate) fn layouts_read(&mut self, (marks, (saved, text)): (u64, (bool, String))) -> bool {
         if marks != self.display.layouts_marks {
             return false;
@@ -139,21 +131,18 @@ impl SettingsApp {
         true
     }
 
-    /// The saved layouts landed past their wait: the primary and homes follow them.
     pub(crate) fn layouts_landed(&mut self) {
         self.take_session_primary();
         self.display.model.homes = self.display_homes(&self.display.connected);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
     }
 
-    /// The sheet knows whether layouts are saved: `saved`.
     pub(crate) fn mark_layouts(&mut self, saved: bool) {
         self.display.model.layouts_saved = saved;
         self.display.layouts_marks += 1;
     }
 
-    /// Take the saved layouts, primary and profiles afresh from displays.toml and config.toml,
-    /// after an Import replaced them.
+    /// After an Import replaced displays.toml and config.toml.
     pub(crate) fn reread_display_files(&mut self) {
         self.saved_display_from_config();
         self.reread_layouts();
@@ -177,8 +166,6 @@ impl SettingsApp {
         r
     }
 
-    /// List the display profiles on a thread, and look for the saved ones' files; `profiles_done`
-    /// takes them in.
     pub(crate) fn scan_profiles(&mut self) {
         let saved = self.display.model.saved_profile_files();
         self.display.profile_scan = Some(self.spawn(move || {
@@ -224,8 +211,7 @@ impl SettingsApp {
         }
     }
 
-    /// The accelerometer read finished: grey or offer Rotate automatically. True when the page
-    /// changed.
+    /// True when the page changed.
     pub(crate) fn sensor_done(&mut self) -> bool {
         let Some(rx) = &self.display.sensor_job else {
             return false;
@@ -253,7 +239,6 @@ impl SettingsApp {
     #[cfg(test)]
     fn start_sensor(&mut self) {}
 
-    /// Identify: the compositor numbers the screens as the well does.
     /// Off the loop, since the call waits on the compositor.
     pub(crate) fn identify(&self) -> Reply {
         let names = self.display.model.connected_names();
@@ -265,9 +250,9 @@ impl SettingsApp {
         Reply::none()
     }
 
-    /// Forget saved layouts: the compositor places the next set of monitors from `[[outputs]]`.
-    /// Removes the saved layouts on [`SettingsApp::home`]; past its wait the page shows them gone,
-    /// and the file goes once home answers.
+    /// The compositor places the next set of monitors from `[[outputs]]`. Past
+    /// [`SettingsApp::home`]'s wait the page shows the layouts gone, and the file goes once home
+    /// answers.
     pub(crate) fn forget_layouts(&mut self) -> Reply {
         let path = self.display.layouts.clone();
         let home = self.home();
@@ -327,8 +312,6 @@ impl SettingsApp {
         r
     }
 
-    /// The trial ended: a kept one writes the keys Yes chose, one the compositor put back
-    /// answers the question No.
     pub(crate) fn trial_ended(&mut self, end: TrialEnd) -> Reply {
         let effects = self.display.flow.trial_ended(end);
         let mut r = self.display_effects(effects);
@@ -354,8 +337,7 @@ impl SettingsApp {
         r
     }
 
-    /// An event on the question's window. Its close box, like Escape,
-    /// is No: the old settings go back and the sheet stays open.
+    /// Its close box, like Escape, is No: the old settings go back and the sheet stays open.
     pub(crate) fn monitor_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(q) = self.display.flow.question.as_mut() else {
             return Reply::none();
@@ -382,8 +364,6 @@ impl SettingsApp {
         }
     }
 
-    /// Have the compositor make `name` the primary output, saved in the connected monitors'
-    /// layout; `primary_done` takes the answer.
     #[cfg(not(test))]
     fn start_primary(&mut self, name: String) {
         self.display.primary_job = Some(self.spawn(move || send_primary(&name)));
@@ -398,9 +378,8 @@ impl SettingsApp {
         self.display.primary_job = Some(rx);
     }
 
-    /// The SetPrimary call ended: an error box for a failure, with the primary back to the one
-    /// held before the pick, else the layouts read as saved.
-    /// Some(close) once done, close when OK waited for it.
+    /// After a failure the primary goes back to the one held before the pick, else the layouts read
+    /// as saved. Some(close) once done, close when OK waited for it.
     pub(crate) fn primary_done(&mut self) -> Option<bool> {
         let done = match take(self.display.primary_job.as_ref()?) {
             Ok(None) => return None,
@@ -427,9 +406,8 @@ impl SettingsApp {
         Some(close)
     }
 
-    /// Carry out what the flow decided. A `Quit` after an error box went
-    /// up (a `Fail`, or a `Save` that could not be written) is dropped,
-    /// so the box stays on screen over the open sheet.
+    /// A `Quit` after an error box went up is dropped, so the box stays on screen over the open
+    /// sheet.
     pub(crate) fn display_effects(&mut self, effects: Vec<Effect>) -> Reply {
         let mut r = Reply::none();
         let mut failed = false;

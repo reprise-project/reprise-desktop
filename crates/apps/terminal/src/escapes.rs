@@ -1,6 +1,5 @@
-//! The PTY's output on its way to vte 0.15's parser, whose states it follows as far as needed:
-//! overlong OSCs and title pushes past [`DEPTH_MAX`] are dropped, OSC 7 is picked out, and an
-//! OSC 8 link past [`links::URI_MAX`] or [`links::LINKS_MAX`] turns into the link's end.
+//! Filters the PTY's output for vte 0.15's parser, whose states it follows: drops overlong OSCs and
+//! title pushes past [`DEPTH_MAX`], ends OSC 8 links past their caps and picks out OSC 7.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,10 +19,9 @@ const CSI_HELD_MAX: usize = 64;
 const CSI_PARAMS: usize = 32;
 
 const ESC: u8 = 0x1b;
-/// What a dropped escape is replaced with: its ESC ends any string the parser is in (DCS, APC)
-/// as the dropped one would have, and ST does nothing else.
+/// Replaces a dropped escape: ends any string the parser is in, as that would have.
 const ST: &[u8] = b"\x1b\\";
-/// What a dropped OSC 8 is replaced with: the end of any link, as ST does to other strings.
+/// Replaces a dropped OSC 8: the end of any link.
 const LINK_END: &[u8] = b"\x1b]8;;\x1b\\";
 
 #[derive(Default)]
@@ -35,8 +33,7 @@ enum State {
     Esc,
     /// An OSC, held whole until it ends.
     Osc,
-    /// An OSC 52 past [`OSC_MAX`], passed on as it comes up to [`OSC52_MAX`] and its end; its
-    /// payload bytes so far.
+    /// An OSC 52 past [`OSC_MAX`], streamed up to [`OSC52_MAX`]; its payload bytes so far.
     Osc52(usize),
     /// An OSC past its cap, replaced by [`ST`] and dropped up to its end.
     OscDrop,
@@ -95,7 +92,6 @@ impl Csi {
     }
 }
 
-/// The filter one tab's PTY output passes through.
 #[derive(Default)]
 pub struct Filter {
     state: State,
@@ -116,8 +112,7 @@ impl Filter {
         self.links.clone()
     }
 
-    /// Pass `input` on into `out`, which grows by at most `input.len()` and the bytes held
-    /// before. Returns the URI of the last OSC 7 that `input` ends.
+    /// `out` grows by at most `input.len()` and the held bytes. Returns the last OSC 7's URI.
     pub fn feed(&mut self, input: &[u8], out: &mut Vec<u8>) -> Option<String> {
         let mut found = None;
         let mut i = 0;
@@ -150,8 +145,8 @@ impl Filter {
         found
     }
 
-    /// How much of `input`, from Ground, [`Self::byte`] passes on unchanged: text, whole CSIs and
-    /// two-byte escapes while the stack has room. Counts their stack changes; stops at other ESCs.
+    /// How much of `input`, from Ground, passes on unchanged: text, whole CSIs and two-byte escapes
+    /// while the stack has room.
     fn pass(&mut self, input: &[u8]) -> usize {
         let mut i = 0;
         loop {
@@ -334,7 +329,7 @@ impl Filter {
         None
     }
 
-    /// Count the OSC 8 open held whole, or make it the link's end when it is past a cap.
+    /// Counts the held OSC 8 open, or makes it the link's end past a cap.
     fn link(&mut self) {
         let end = match links::osc8(&self.held[2..]) {
             Osc8::Open => {
@@ -354,15 +349,13 @@ impl Filter {
         }
     }
 
-    /// Hold an ESC.
     fn escape(&mut self, out: &mut Vec<u8>) {
         out.append(&mut self.held);
         self.held.push(ESC);
         self.state = State::Esc;
     }
 
-    /// End an OSC with `b`: BEL is its terminator, CAN and SUB are also run, ESC starts the next
-    /// escape.
+    /// BEL is the terminator, CAN and SUB are also run, ESC starts the next escape.
     fn end_osc(&mut self, b: u8, out: &mut Vec<u8>) {
         match b {
             ESC => self.escape(out),
@@ -374,12 +367,11 @@ impl Filter {
     }
 }
 
-/// A C0 control vte runs inside an escape or CSI without leaving it: all but CAN, SUB and ESC.
+/// C0 controls vte runs inside an escape or CSI without leaving it.
 fn runs_inside(b: u8) -> bool {
     matches!(b, 0x00..=0x17 | 0x19 | 0x1c..=0x1f)
 }
 
-/// A C0 control vte skips inside an OSC.
 fn osc_skips(b: u8) -> bool {
     runs_inside(b) && b != 0x07
 }
@@ -410,7 +402,6 @@ mod tests {
         }
     }
 
-    /// A `Term` that parsed `bytes` through a [`Filter`], and the events it sent.
     fn parsed(bytes: &[u8]) -> (Term<Sink>, Vec<Event>) {
         let sink = Sink::default();
         let mut term = Term::new(Config::default(), &TermSize::new(80, 24), sink.clone());
@@ -429,7 +420,6 @@ mod tests {
         parsed(bytes).1
     }
 
-    /// The text on the first line after `bytes`.
     fn first_line(bytes: &[u8]) -> String {
         use alacritty_terminal::grid::Dimensions;
         use alacritty_terminal::index::{Column, Line};
@@ -675,7 +665,6 @@ mod tests {
         }
     }
 
-    /// Bytes built from the pieces the filter's states turn on, runs past the caps included.
     fn noise(rng: &mut Rng, pieces: usize) -> Vec<u8> {
         const TOKENS: &[&[u8]] = &[
             b"\x1b",
@@ -763,8 +752,7 @@ mod tests {
         out
     }
 
-    /// Feeds `input` in reads of the lengths `reads` gives to a filter taking runs and to one
-    /// taking every escape byte by byte; returns where their output, OSC 7 or state first differs.
+    /// Where a filter taking runs and one going byte by byte first differ on `input`.
     fn diverges(input: &[u8], mut reads: impl Iterator<Item = usize>) -> Option<String> {
         let mut runs = Filter::default();
         let mut bytes = Filter {

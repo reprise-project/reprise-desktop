@@ -1,6 +1,5 @@
 use super::*;
 
-/// A divider dragged 40 px at 200% saves the column 20 px wider: widths are kept at 100%.
 #[test]
 fn a_column_drag_at_200_percent_saves_half_the_px() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -22,7 +21,6 @@ fn a_column_drag_at_200_percent_saves_half_the_px() {
     assert_eq!(ex.settings.width(Field::Kind), Some(138));
 }
 
-/// The splitter dragged to 300 px at 200% saves the Folders bar 150 wide: kept at 100%.
 #[test]
 fn a_splitter_drag_at_200_percent_saves_half_the_px() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -120,8 +118,8 @@ fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
     assert_eq!(ex.settings_due, None);
 }
 
-/// The host tells a text size change as a resize at the old size, then regrows a window still at
-/// its opening size to the size `initial_size` gives; a window the user sized keeps its size.
+/// The host tells a text size change as a resize at the old size, then regrows a window still
+/// at its opening size.
 #[test]
 fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -167,7 +165,6 @@ fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
     );
 }
 
-/// A maximized window's size is not saved; a hand size pending when it was maximized is.
 #[test]
 fn a_maximized_size_is_not_saved() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -206,8 +203,6 @@ fn a_maximized_size_is_not_saved() {
     assert_eq!(saved(&mut app, &ctx), (700, 500));
 }
 
-/// A size the window takes at its pick, held inside a 1080-line work area at 200% or not, keeps
-/// the saved size, so the next open at 100% is the size before; a size the user gives it is saved.
 #[test]
 fn a_held_opening_size_keeps_the_saved_size_and_a_users_size_is_saved() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -392,8 +387,6 @@ fn the_dialogs_take_the_renderer_a_font_change_loads() {
     assert!(Rc::ptr_eq(&ex.dialog_text, &ctx.text));
 }
 
-/// The bar's ring columns left of the splitter take it too, and the drag moves it from where
-/// it was pressed.
 #[test]
 fn a_press_beside_the_splitter_grabs_it_where_it_lies() {
     use reprisekit::interface::Interface;
@@ -427,7 +420,6 @@ fn a_press_beside_the_splitter_grabs_it_where_it_lies() {
     }
 }
 
-/// Glass, light or dark, at `pct` text.
 fn glass_at(dark: bool, pct: u32) -> Ctx {
     let mut ctx = test_ctx();
     let g = reprisekit::glass::Settings {
@@ -449,8 +441,6 @@ fn glass_at(dark: bool, pct: u32) -> Ctx {
     ctx
 }
 
-/// At 200% the nav row's Back, Forward and drop, the search field's magnifier and clear button,
-/// and the command bar's icons and drop arrows are twice their size, as the text is.
 #[test]
 fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
     use reprisekit::controls::searchfield;
@@ -491,9 +481,8 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
     reprisekit::pins::check_file(&path, &got);
 }
 
-/// A dependency's numbers take English separators in a test build, even when it formats the
-/// process's first number under a comma-decimal locale. The check reruns this test in a fresh
-/// process with LC_NUMERIC=hu_HU.UTF-8.
+/// The check reruns this test in a fresh process with LC_NUMERIC=hu_HU.UTF-8, where a dependency
+/// formats the first number.
 #[test]
 fn a_test_build_writes_a_dependencys_numbers_in_english_whatever_lc_numeric() {
     if std::env::var_os("EXPLORER_NUMBERS_CHILD").is_some() {
@@ -579,8 +568,6 @@ fn a_narrowing_window_takes_the_folders_bar_down_before_the_list() {
     }
 }
 
-/// A press on a splitter the window has narrowed takes the bar from where it shows, and the
-/// width saved is the one shown.
 #[test]
 fn a_narrowed_folders_bar_follows_the_splitter_drag_from_where_it_shows() {
     use reprisekit::controls::explorerbar::SPLITTER_W;

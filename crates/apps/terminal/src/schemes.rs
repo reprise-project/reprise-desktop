@@ -38,7 +38,6 @@ const DARK: [u32; 16] = [
     0xEF2929, 0x8AE234, 0xFCE94F, 0x729FCF, 0xAD7FA8, 0x34E2E2, 0xEEEEEC,
 ];
 
-/// The names the Options sheet lists, with their labels. "reprise" follows the interface.
 pub type Label = fn() -> String;
 
 pub const NAMES: [(&str, Label); 3] = [
@@ -98,7 +97,6 @@ mod tests {
         assert_eq!(scheme("no such scheme", Interface::Classic), classic);
     }
 
-    /// WCAG contrast of `a` on `b`.
     fn contrast(a: Rgb, b: Rgb) -> f64 {
         let lum = |c: Rgb| {
             let lin = |v: u8| {

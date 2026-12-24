@@ -1,7 +1,6 @@
-//! What reprise-printers asks cupsd, as plain functions over a [`Client`], and the model types the windows read.
-//! An admin operation goes over the peer credentials first; if cupsd says no, it goes to cups-pk-helper
-//! (pkhelper.rs), else through pkexec and reprise-printers-helper (pkexec.rs) when it can make it,
-//! else [`Error::NeedsHelper`].
+//! An admin operation goes over the peer credentials first; if cupsd says no, to cups-pk-helper
+//! (pkhelper.rs), else through pkexec and reprise-printers-helper (pkexec.rs), else it is
+//! [`Error::NeedsHelper`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -64,13 +63,11 @@ pub use setup::*;
 pub enum Error {
     NotRunning,
     Denied,
-    /// cupsd said no to an admin operation, cups-pk-helper, which could
-    /// ask for a password instead, is not installed, and pkexec cannot make it.
+    /// cupsd said no, cups-pk-helper is not installed, and pkexec cannot make the change.
     NeedsHelper,
-    /// cups-pk-helper was asked and polkit refused the password.
+    /// polkit refused the password, asked for by cups-pk-helper or pkexec.
     NotAuthorized,
-    /// cups-pk-helper was asked and the password prompt was dismissed:
-    /// nothing to tell.
+    /// The password prompt was dismissed: nothing to tell.
     Dismissed,
     Refused(String),
 }
@@ -112,8 +109,6 @@ impl From<http::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// cupsd's address, the login name requests go out under, the way
-/// to cups-pk-helper, and whether pkexec is there when it is not.
 #[derive(Clone, Debug)]
 pub struct Client {
     pub server: Server,
@@ -133,15 +128,13 @@ impl Client {
         }
     }
 
-    /// Looks for cupsd again: its socket may have come up after this client.
+    /// cupsd's socket may have come up after this client.
     pub fn find_server(&mut self) {
         self.server = Server::find();
         self.pkexec = pkexec::available(&self.server);
     }
 
-    /// An admin operation: `peer` is how it went over the peer
-    /// credentials. When cupsd said no, `calls` go to cups-pk-helper if
-    /// it is installed, else through pkexec.
+    /// `peer` is how the operation went over the peer credentials.
     fn admin(&self, peer: Result<()>, calls: impl FnOnce() -> Vec<Call>) -> Result<()> {
         match peer {
             Err(Error::Denied) if self.helper.installed() => {
@@ -153,13 +146,11 @@ impl Client {
         }
     }
 
-    /// Send `req` to `resource` and read the answer; an IPP error status
-    /// is an [`Error`].
+    /// An IPP error status is an [`Error`].
     pub(crate) fn call(&self, resource: &str, req: Request) -> Result<Response> {
         self.call_within(resource, req, http::TIMEOUT)
     }
 
-    /// [`Client::call`], given up after `timeout`.
     fn call_within(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
         let resp = self.send(resource, req, timeout)?;
         if resp.ok() {
@@ -175,7 +166,7 @@ impl Client {
         })
     }
 
-    /// Send `req` to `resource` and read the answer, whatever its IPP status.
+    /// Returns the answer whatever its IPP status.
     fn send(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
         let req = req.op_attr("requesting-user-name", Value::name(&self.user));
         let head = req.encode_head();

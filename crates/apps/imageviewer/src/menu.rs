@@ -203,7 +203,6 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// The program `argv` makes for the picture shown, started.
     fn spawn_on_current(&self, argv: fn(&Path) -> Vec<OsString>) -> Reply {
         let Some(path) = self.folder.current() else {
             return Reply::none();
@@ -217,7 +216,6 @@ impl Viewer {
         }
     }
 
-    /// The context menu's rows: the menu bar's, greyed alike.
     pub(crate) fn context_rows(&self) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         let rows = [
             Some((title::FILE, row::EDIT_PICTURE)),
@@ -242,7 +240,6 @@ impl Viewer {
             .collect()
     }
 
-    /// Grey the rows that cannot act on what shows.
     pub(crate) fn sync_menus(&mut self) {
         let file = self.folder.current().is_some();
         let shown = self.picture.is_some();

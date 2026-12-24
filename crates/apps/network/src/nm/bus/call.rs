@@ -1,5 +1,3 @@
-//! Proxies and calls into NetworkManager, and the failures they end in.
-
 use super::*;
 use reprisekit::tr;
 use zbus::{ObjectPath, Proxy};
@@ -41,10 +39,9 @@ pub(super) fn failure_title(device: Option<&str>, snapshot: &Snapshot) -> String
         .unwrap_or_else(|| "Network Connections".into())
 }
 
-/// Why a command stopped.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Failure {
-    /// The admin password prompt was dismissed: nothing to tell.
+    /// The admin password prompt was dismissed.
     Dismissed,
     Text(String),
 }
@@ -70,8 +67,7 @@ impl std::fmt::Display for Failure {
     }
 }
 
-/// A D-Bus error as the balloon shows it: a sentence for a common NetworkManager error, logged
-/// raw, else the text without NM's bus-name prefix.
+/// A sentence for a common NetworkManager error, logged raw, else the text without its bus name.
 pub(super) fn clean(e: impl std::fmt::Display) -> Failure {
     let raw = e.to_string();
     match plain(&raw) {
@@ -83,7 +79,7 @@ pub(super) fn clean(e: impl std::fmt::Display) -> Failure {
     }
 }
 
-/// The sentence for a zbus error text (`name: message`) NetworkManager commonly answers.
+/// `raw` is a zbus error's `name: message`.
 fn plain(raw: &str) -> Option<String> {
     let (name, msg) = raw.split_once(": ").unwrap_or((raw, ""));
     let short = name.rsplit('.').next().unwrap_or(name);
@@ -101,8 +97,7 @@ fn plain(raw: &str) -> Option<String> {
     }
 }
 
-/// NetworkManager answers a `PermissionDenied` for a dismissed prompt and a
-/// refused password alike; `dismissed` tells them apart.
+/// NetworkManager answers `PermissionDenied` for a dismissed prompt and a refused password alike.
 pub(super) fn auth_failure(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Failure {
     let refused = |n: &str| n.ends_with(".PermissionDenied");
     match reprisebus::polkit::refusal(&e, refused, dismissed) {
@@ -126,8 +121,7 @@ pub(super) async fn proxy<'a>(
     proxy_on(conn, NAME, path, iface).await
 }
 
-/// A proxy with single `Get`/`Set` calls: a command touches a property once, so caching would only
-/// add a match rule and a `GetAll`.
+/// A command touches a property once, so caching would only add a match rule and a `GetAll`.
 pub(super) async fn proxy_on<'a>(
     conn: &Connection,
     dest: &'a str,
@@ -145,9 +139,8 @@ pub(super) async fn proxy_on<'a>(
         .map_err(clean)
 }
 
-/// A call that may raise the admin password prompt: carries allow-interactive-authorization,
-/// without which polkit refuses outright, and gives up after
-/// [`reprisebus::polkit::PROMPT_TIMEOUT`].
+/// Carries allow-interactive-authorization, without which polkit refuses outright, and gives up
+/// after [`reprisebus::polkit::PROMPT_TIMEOUT`].
 pub(super) async fn call_auth<B, R>(
     p: &Proxy<'_>,
     method: &str,
@@ -180,8 +173,7 @@ where
     reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, true, call).await
 }
 
-/// `ActivateConnection(connection, device, specific)`; "/" means "any". Answers the active
-/// connection's path.
+/// "/" means "any". Answers the active connection's path.
 pub(super) async fn activate(
     conn: &Connection,
     connection: &str,

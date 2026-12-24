@@ -4,7 +4,6 @@ use super::*;
 use reprisefs::progress::{Asked, Meter};
 use std::sync::Arc;
 
-/// What a box's exit leaves behind.
 #[derive(Debug, PartialEq)]
 struct Left {
     up: Option<String>,

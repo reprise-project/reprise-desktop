@@ -1,6 +1,5 @@
-//! A page's turn: the quarter turns clockwise the viewer shows every page of a document at. The
-//! renderer draws the page turned ([`Turn::affine`]); a page's text stays in the upright page's
-//! points, and [`Turn::point`] and [`Turn::back`] carry a point between the two.
+//! The quarter turns clockwise a document's pages show at. A page's text stays in the upright
+//! page's points; [`Turn::point`] and [`Turn::back`] convert.
 
 /// Quarter turns clockwise, 0 to 3.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -9,7 +8,6 @@ pub struct Turn(u8);
 impl Turn {
     pub const UP: Turn = Turn(0);
 
-    /// `quarters` quarter turns clockwise, whole turns dropped.
     pub fn new(quarters: u8) -> Turn {
         Turn(quarters % 4)
     }
@@ -18,12 +16,10 @@ impl Turn {
         self.0
     }
 
-    /// A quarter turn more clockwise.
     pub fn right(self) -> Turn {
         Turn::new(self.0 + 1)
     }
 
-    /// A quarter turn more counterclockwise.
     pub fn left(self) -> Turn {
         Turn::new(self.0 + 3)
     }
@@ -51,15 +47,13 @@ impl Turn {
         Turn::new(4 - self.0).point(self.size(size), p)
     }
 
-    /// Box `b` (left, top, right, bottom) of an upright page of `size` points, on the page
-    /// turned.
+    /// [`Turn::point`] for box `b` (left, top, right, bottom).
     pub fn boxed(self, size: (f32, f32), b: [f32; 4]) -> [f32; 4] {
         let (x0, y0) = self.point(size, (b[0], b[1]));
         let (x1, y1) = self.point(size, (b[2], b[3]));
         [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
     }
 
-    /// Box `b` of the turned page, on an upright page of `size` points.
     pub fn boxed_back(self, size: (f32, f32), b: [f32; 4]) -> [f32; 4] {
         Turn::new(4 - self.0).boxed(self.size(size), b)
     }

@@ -1,8 +1,5 @@
-//! The box that asks for a VPN's secrets: the icon and the plugin's description (or Reprise's
-//! intro), a labelled field per secret the plugin's auth dialog asks, filled with what it gave,
-//! Show characters while one is a password, a status line for Caps Lock or the note that keys came
-//! too early, Connect, greyed until every field holds something, and Cancel. The plugin's title,
-//! description and labels are drawn as plain text, the description at most [`INTRO_LINES`] lines.
+//! The box that asks for a VPN's secrets, a labelled field for each the plugin's auth dialog asks.
+//! The plugin's title, description and labels are drawn as plain text.
 
 use std::cell::Cell;
 
@@ -22,13 +19,10 @@ use crate::wifi::{
 
 pub const ICON_NAME: &str = "network-vpn";
 
-/// The most lines of the intro shown.
 pub const INTRO_LINES: usize = 6;
-/// The longest secret a field takes, in bytes.
+/// Bytes.
 const VALUE_MAX: usize = 1024;
-/// A label's top above its field.
 const LABEL_H: i32 = LINE_H + 2;
-/// From one row's label to the next.
 const ROW_PITCH: i32 = LABEL_H + FIELD_H + 8;
 
 const FIELDS: [&str; ROWS_MAX] = [
@@ -38,7 +32,6 @@ const LABELS: [&str; ROWS_MAX] = [
     "row0_l", "row1_l", "row2_l", "row3_l", "row4_l", "row5_l", "row6_l", "row7_l",
 ];
 
-/// The box's title: the plugin's, else Reprise's for `network`.
 pub fn title(asked: &Asked, network: &str) -> String {
     match asked.title.trim() {
         "" => tr!("netagent-vpn-title", network = network),
@@ -46,8 +39,7 @@ pub fn title(asked: &Asked, network: &str) -> String {
     }
 }
 
-/// The intro: the plugin's description, else Reprise's for `network`. A box asked `again` after
-/// the secrets were refused says so above the plugin's description.
+/// The plugin's description, else Reprise's. A refusal (`again`) is said above it.
 pub fn intro(asked: &Asked, network: &str, again: bool) -> String {
     match (asked.description.trim(), again) {
         ("", false) => tr!("netagent-vpn-intro", network = network),
@@ -57,7 +49,6 @@ pub fn intro(asked: &Asked, network: &str, again: bool) -> String {
     }
 }
 
-/// [`intro`] wrapped to `width` at `px`, cut to [`INTRO_LINES`].
 pub fn intro_lines(
     text: &TextRenderer,
     asked: &Asked,
@@ -74,7 +65,6 @@ pub fn intro_lines(
 pub enum Outcome {
     None,
     Redraw,
-    /// Each row's value, in order.
     Connect(Vec<Zeroizing<String>>),
     Cancel,
 }
@@ -101,7 +91,6 @@ pub struct VpnBox {
 }
 
 impl VpnBox {
-    /// `intro` is [`intro_lines`]; `asked` holds at most [`ROWS_MAX`] rows.
     pub fn new(title: String, intro: &[String], icon: Option<Canvas>, asked: &Asked) -> VpnBox {
         let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
         let intro_h = LINE_H * refs.len() as i32;
@@ -187,7 +176,7 @@ impl VpnBox {
         (0..self.rows).all(|i| !self.value(i).is_empty())
     }
 
-    /// A key or a click the host has already given the form, as an `Outcome`.
+    /// `ev` has already been through the form.
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed("show") => {
@@ -218,7 +207,7 @@ impl VpnBox {
         }
     }
 
-    /// Caps Lock's state, read as the box draws.
+    /// Read as the box draws.
     pub fn set_caps_lock(&mut self, on: bool) {
         if self.caps_lock != on {
             self.caps_lock = on;
@@ -226,7 +215,7 @@ impl VpnBox {
         }
     }
 
-    /// Connect and the status line, after a field or Caps Lock changed.
+    /// After a field or Caps Lock changed.
     fn sync(&mut self) {
         let valid = self.valid();
         let focused = self.form.focus() == self.form.index_of("connect");
@@ -251,7 +240,7 @@ impl VpnBox {
         self.form.set_lines("status", &lines);
     }
 
-    /// The masked fields' edits, which Enter after dropped keys clears.
+    /// The masked fields.
     fn secrets(&mut self) -> impl Iterator<Item = &mut TextEdit> {
         (self.form.items.iter_mut())
             .filter(|it| FIELDS[..self.rows].contains(&it.id))
@@ -261,15 +250,14 @@ impl VpnBox {
             })
     }
 
-    /// Enter came after keys the box dropped ([`Form::take_retype`]): every secret is cleared,
-    /// and the rest, drawn as typed, stays for the user to check.
+    /// After keys the box dropped ([`Form::take_retype`]): the rest, drawn as typed, stays for the
+    /// user to check.
     pub fn retyped(&mut self) {
         self.secrets().for_each(TextEdit::wipe);
         self.retyped = true;
         self.sync();
     }
 
-    /// Wipes every field in place.
     pub fn wipe(&mut self) {
         for id in &FIELDS[..self.rows] {
             if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
@@ -518,8 +506,6 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// The box asking one password, typed into and shown, two secrets, with Caps Lock, and with
-    /// Reprise's own intro, in Classic, Blue and Glass at scale 1 and 2.
     fn drawn() -> Vec<(String, Canvas)> {
         let one = asked(vec![row("password", "Password", "", true)]);
         let two = asked(vec![

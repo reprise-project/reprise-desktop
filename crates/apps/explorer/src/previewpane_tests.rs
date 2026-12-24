@@ -469,8 +469,6 @@ fn a_look_or_text_size_switch_keeps_the_one_read_out() {
     assert_eq!(ex.pane.as_ref().map(|p| p.started), Some(1));
 }
 
-/// A compressed folder's text entry reads through the pane's reader, and its long line wraps
-/// at the pane's width with no horizontal scrollbar.
 #[test]
 fn a_compressed_folders_text_entry_shows_wrapped() {
     let dir = tempfile::tempdir().expect("a temp dir");

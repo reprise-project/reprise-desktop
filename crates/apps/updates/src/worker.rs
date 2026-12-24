@@ -67,7 +67,6 @@ pub enum Msg {
     RestartDue(Option<crate::restart::Due>),
 }
 
-/// Why an install stopped.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
     /// Every password prompt was dismissed: nothing was installed and nothing to tell.
@@ -86,7 +85,7 @@ impl Jobs {
     }
 }
 
-/// Start both threads; `check_now` runs the first check at once.
+/// `check_now` runs the first check at once.
 pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs) {
     let (jobs_tx, jobs_rx) = channel();
     let (poster, rx) = Poster::channel(waker);
@@ -286,10 +285,8 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
     }
 }
 
-/// What a check job does.
 #[derive(Debug, PartialEq, Eq)]
 struct Step {
-    /// The check to run, if any.
     run: Option<Fetch>,
     /// Whether the scheduled check was skipped as metered: it is then due again in
     /// [`LOOK_EVERY`], so it runs soon after the connection stops being metered.
@@ -308,7 +305,6 @@ fn plan(asked: Asked, checked: bool, metered: impl FnOnce() -> bool) -> Step {
     Step { run, skipped }
 }
 
-/// What a re-read fetches: on a metered connection, nothing.
 fn reread(metered: bool) -> Fetch {
     if metered { Fetch::Nothing } else { Fetch::Read }
 }
@@ -456,8 +452,7 @@ async fn check(
     found
 }
 
-/// A snap install changes snapd's refresh list, so the next check asks for it again; an install
-/// without snaps keeps it.
+/// A snap install changes snapd's refresh list, so the next check asks for it again.
 fn forget_snaps(installed: &[Update], snaps: &mut Option<Vec<Update>>) {
     if installed.iter().any(|u| u.origin == Origin::Snap) {
         *snaps = None;
@@ -533,7 +528,6 @@ fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<Vec<Op>, String> {
     Ok(out)
 }
 
-/// The name of the update whose ref has flatpak id `id`, else the id.
 fn ref_name(refs: &[Update], id: &str) -> String {
     refs.iter()
         .find(|u| u.id.split('/').nth(1) == Some(id))

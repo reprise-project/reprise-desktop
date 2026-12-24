@@ -133,8 +133,7 @@ pub(crate) fn mgr() -> TaskMgr {
 }
 
 thread_local! {
-    /// The windows a test's compositor has mapped when End Task's close goes out; None, as
-    /// [`snapshot`] lists no windows, until a test sets them.
+    /// What a test's compositor has mapped when End Task's close goes out.
     static MAPPED: std::cell::RefCell<Option<Vec<u64>>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -224,12 +223,10 @@ fn row_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
     (x, ys[ys.len() / 2])
 }
 
-/// The Applications rows' names, as shown.
 fn app_names(t: &TaskMgr) -> Vec<&str> {
     t.lines.iter().map(|l| l.name.as_str()).collect()
 }
 
-/// Clicks the Applications row named `name`.
 fn select_app(t: &mut TaskMgr, ctx: &mut Ctx, name: &str) {
     let i = app_names(t)
         .iter()
@@ -238,7 +235,6 @@ fn select_app(t: &mut TaskMgr, ctx: &mut Ctx, name: &str) {
     click_row(t, ctx, i);
 }
 
-/// The program named `name` on Applications.
 fn program<'a>(t: &'a TaskMgr, name: &str) -> &'a apptree::Program {
     (t.forest.programs.iter())
         .find(|p| p.name == name)
@@ -788,7 +784,6 @@ fn the_view_menu_marks_the_speed_and_graph_picked() {
     assert_eq!(marked(&t, &[3]), [false, true]);
 }
 
-/// The right edge of each Processes column.
 fn edges(t: &TaskMgr, l: &listview::Layout) -> Vec<i32> {
     let mut x = l.header.x;
     (t.procs.view.columns.iter())
@@ -816,7 +811,6 @@ fn set_proc_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: Vec<ProcColumn>) {
     );
 }
 
-/// Ticks `keys` in Select Columns and presses OK.
 pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
     let cols: Vec<PickCol> = (keys.iter())
         .map(|k| PickCol::Proc(columns::by_key(k).expect("a column key")))
@@ -824,7 +818,6 @@ pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
     tick_columns(t, ctx, &cols);
 }
 
-/// Ticks `cols` in Select Columns for the open page and presses OK.
 pub(crate) fn tick_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: &[PickCol]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
     let p = t.pick.as_mut().expect("Select Columns opens");
@@ -1218,8 +1211,6 @@ fn a_sorted_last_column_past_the_lists_width_shows_its_title_whole_beside_the_ar
     );
 }
 
-/// A seven-digit PID shows whole on Applications and Processes, and the sorted Memory column's
-/// title with its figure fits beside the arrow on Applications.
 #[test]
 fn a_seven_digit_pid_and_a_sorted_title_show_whole() {
     reprisekit::pins::fonts();
@@ -1321,8 +1312,7 @@ fn a_kept_image_name_width_is_dropped_so_image_name_fills() {
     assert_eq!(t.widths.get(&ProcColumn::Pid), Some(&78));
 }
 
-/// Drags Processes title `from`, on the list as a draw lays it out, to the right edge of column
-/// `edge`, holding it at the end when `drop` is false.
+/// Drags title `from` to column `edge`'s right edge, dropping it there when `drop`.
 fn drag_title(t: &mut TaskMgr, ctx: &mut Ctx, from: usize, edge: usize, drop: bool) {
     pages::follow_form(t, ctx);
     let r = pages::layout(t, ctx).list.unwrap();
@@ -1489,7 +1479,6 @@ fn every_scope_is_a_program_and_a_window_outside_them_is_one_of_its_own() {
 /// A pid past the kernel's largest, so no process on the machine running the tests has it.
 const LONE_PID: u32 = 4_194_400;
 
-/// The user's process `LONE_PID` started at `start`, beside the scoped ones, showing `windows`.
 fn lone_snapshot(start: u64, windows: Vec<AppWindow>) -> Snapshot {
     let mut s = snapshot();
     s.procs.push(ProcRow {
@@ -1563,8 +1552,7 @@ fn record_open(pid: i32, start: u64) -> std::io::Result<OwnedFd> {
     Err(std::io::Error::from_raw_os_error(libc::ESRCH))
 }
 
-/// End Task on `calculator`, which closes its window with `act`, then End Now offered once the
-/// wait is up, with the client sampled as started at `first` and then at `then`.
+/// The client is sampled as started at `first`, then at `then`.
 fn end_now_on_calculator(
     t: &mut TaskMgr,
     ctx: &mut Ctx,
@@ -1941,7 +1929,6 @@ fn a_hung_file_chooser_from_another_client_never_offers_end_now_for_the_program_
 }
 
 thread_local! {
-    /// The answer [`late_read`] holds back.
     static LATE_READ: std::cell::RefCell<Option<worker::GotWindows>> =
         const { std::cell::RefCell::new(None) };
 }
@@ -2100,8 +2087,7 @@ fn end_task_on_two_windows_judges_both_against_the_windows_up_before_the_first_c
     );
 }
 
-/// Task Manager offers End Now for the windows it may end, so the compositor opens no End Program
-/// for them; any other is closed as its X button does, leaving End Program to the compositor.
+/// Offering End Now keeps the compositor from opening End Program for the same window.
 #[test]
 fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_outside_services() {
     let ask = |pid: u32, uid: u32, service: bool| {
@@ -2150,7 +2136,6 @@ fn titled(id: u64, app_id: &str, pid: u32, title: &str) -> AppWindow {
     }
 }
 
-/// Two Notepad windows and its Save As box, and an untitled Ark window.
 fn notepads() -> Snapshot {
     let save = AppWindow {
         button: false,
@@ -2167,8 +2152,6 @@ fn notepads() -> Snapshot {
     }
 }
 
-/// `s` with Ark's helper under its main process, and a shell of the user's with an editor under
-/// it in no program.
 fn with_others(mut s: Snapshot) -> Snapshot {
     s.procs[3].ppid = 41;
     s.procs.push(proc(60, "bash", UID, 1.0, 5_120));
@@ -2179,7 +2162,6 @@ fn with_others(mut s: Snapshot) -> Snapshot {
     s
 }
 
-/// Ark's branch opened, its first process selected and its own branch opened.
 fn open_ark(t: &mut TaskMgr, ctx: &mut Ctx) {
     select_app(t, ctx, "Ark");
     t.event(MAIN, key(keysym::RIGHT), ctx);
@@ -2233,7 +2215,6 @@ fn switch_to_minimize_and_maximize_act_on_the_programs_first_window() {
     }
 }
 
-/// Delete under Ctrl+Alt, Ctrl and Alt, each with and without Shift.
 fn held_deletes() -> impl Iterator<Item = Event> {
     let chords = [(true, true), (true, false), (false, true)];
     chords.into_iter().flat_map(|(ctrl, alt)| {
@@ -2705,8 +2686,7 @@ fn a_services_list_whose_rows_came_after_the_window_sized_has_no_horizontal_bar(
     assert!(lay.hscroll.is_none(), "the columns fit beside the bar");
 }
 
-/// Services with one unit whose name runs past Name's own width, and Name's width that shows it
-/// whole.
+/// One unit's name runs past Name's own width; also the width that shows it whole.
 fn long_unit_mgr(ctx: &mut Ctx) -> (TaskMgr, i32) {
     let mut t = loaded(ctx);
     open(&mut t, ctx, Page::Services);
@@ -2795,7 +2775,6 @@ fn services_status_startup_and_group_show_every_value_whole_in_every_interface_a
     }
 }
 
-/// Titles twice as long stand in for a longer translation.
 #[test]
 fn services_titles_of_a_longer_language_show_whole_sorted_or_not_in_every_interface() {
     reprisekit::pins::fonts();
@@ -2859,7 +2838,6 @@ fn the_services_filter_label_holds_its_text_and_the_field_follows_it_in_every_in
     }
 }
 
-/// Check box labels two and three times as long stand in for a longer translation.
 #[test]
 fn the_services_filter_row_stays_inside_the_page_at_the_least_size_in_every_interface() {
     reprisekit::pins::fonts();
@@ -3007,8 +2985,6 @@ fn the_system_services_check_box_takes_a_line_above_the_buttons_when_they_would_
     }
 }
 
-/// Status texts lengthened a letter at a time stand in for a longer translation, up to the
-/// first that no longer fits beside the count and CPU panels' widest widths.
 #[test]
 fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
     use reprisekit::controls::statusbar;
@@ -3065,7 +3041,6 @@ fn the_status_panels_hold_their_text_at_the_least_size_in_every_interface() {
     }
 }
 
-/// Labels five letters longer stand in for a longer translation.
 #[test]
 fn the_page_buttons_widen_for_their_labels_along_the_right_at_the_least_size_in_every_interface() {
     reprisekit::pins::fonts();
@@ -3247,7 +3222,6 @@ fn the_networking_check_boxes_take_lines_above_the_buttons_when_their_labels_do_
     }
 }
 
-/// Tab labels twice as long stand in for a longer translation.
 #[test]
 fn tabs_that_wrap_to_two_rows_push_the_page_under_their_lower_row_in_every_interface() {
     reprisekit::pins::fonts();
@@ -3372,7 +3346,6 @@ fn a_maximized_window_keeps_short_cells_beside_their_figures_on_every_list() {
     }
 }
 
-/// [`service_rows`] and a unit whose description says "Disk Manager" `times` times.
 fn long_description_rows(times: usize) -> Vec<services::Service> {
     let mut rows = service_rows();
     let mut long = service(
@@ -3386,8 +3359,7 @@ fn long_description_rows(times: usize) -> Vec<services::Service> {
     rows
 }
 
-/// Services listing [`long_description_rows`], and Description's width that shows the long one
-/// whole.
+/// Also the width that shows [`long_description_rows`]' long description whole.
 fn long_description_mgr(ctx: &mut Ctx, times: usize) -> (TaskMgr, i32) {
     let mut t = loaded(ctx);
     open(&mut t, ctx, Page::Services);
@@ -3451,7 +3423,6 @@ fn per_core_graphs_wrap_past_eight() {
 
 pub(crate) use reprisekit::pins::fnv;
 
-/// [`reprisekit::pins::check_file`] on `tests/pins/<name>.txt`.
 #[track_caller]
 pub(crate) fn pins(name: &str, got: &[(String, u64)]) {
     let path = reprisekit::crate_dir!()
@@ -3863,7 +3834,7 @@ fn ark_file(pid: i32) -> Option<PathBuf> {
     (pid == 41).then(|| PathBuf::from("/usr/bin/ark"))
 }
 
-/// What the selected process's menu rows do, None for a greyed one.
+/// None for a greyed row.
 fn live_rows(t: &TaskMgr) -> Vec<Option<Act>> {
     (t.proc_menu().expect("a menu").into_iter())
         .filter(|(i, _)| !matches!(i, MenuItem::Separator))
@@ -3930,8 +3901,7 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
     );
 }
 
-/// Task Manager on the Processes page with more rows than fit, the point on its thumb and the
-/// scrollbar's rect.
+/// More rows than fit, with the point on the thumb and the scrollbar's rect.
 fn overflowing_processes(ctx: &mut Ctx) -> (TaskMgr, (i32, i32), reprisekit::raster::Rect) {
     use reprisekit::classic::widgets::scrollbar_parts;
     let mut t = mgr();
@@ -4192,8 +4162,6 @@ fn service(
     }
 }
 
-/// A user service running and enabled, a stopped user service that installs, and a stopped
-/// system service.
 fn service_rows() -> Vec<services::Service> {
     use services::{Startup, Status};
     vec![
@@ -4218,7 +4186,6 @@ fn service_rows() -> Vec<services::Service> {
     ]
 }
 
-/// Posts `rows` as the reader thread does and wakes the window.
 fn list_services(t: &mut TaskMgr, ctx: &mut Ctx, rows: Vec<services::Service>, manage: bool) {
     t.svc
         .tx
@@ -4726,7 +4693,6 @@ pub(crate) fn shift_tab() -> Event {
     })
 }
 
-/// The access node holding the focus: its role and name.
 pub(crate) fn focused(
     t: &mut TaskMgr,
     ctx: &Ctx,
@@ -5057,9 +5023,8 @@ fn an_application_menu_offers_what_its_row_supports() {
     );
 }
 
-/// Notepad shows a window; Ark, mystery and the sound applet show none. The compositor and the
-/// portal run Reprise's binaries outside any scope, the compositor's Xwayland and a program that
-/// calls itself reprise-sound do not.
+/// The compositor and the portal run Reprise's binaries outside any scope; Xwayland and a program
+/// that calls itself reprise-sound do not.
 fn with_background() -> Snapshot {
     let mut s = snapshot();
     s.procs[1].reprise = true;
@@ -5196,7 +5161,6 @@ fn go_to_process_selects_the_window_client_on_processes() {
     );
 }
 
-/// The point on Applications row `i`'s expander.
 fn expander_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
     let r = pages::layout(t, ctx).list.unwrap();
     let l = t.apps.layout(r, ctx);
@@ -5467,7 +5431,7 @@ fn key_up(sym: u32) -> Event {
     Event::KeyUp(k)
 }
 
-/// Esc pressed and released on the main window; true when that closed it.
+/// True when that closed the main window.
 fn esc(t: &mut TaskMgr, ctx: &mut Ctx) -> bool {
     let down = t.event(MAIN, key(keysym::ESCAPE), ctx).quit;
     assert!(!down, "Esc closes on its release");
@@ -5650,7 +5614,7 @@ fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_
     assert!(t.errors.shown().is_some(), "a refusal is said");
 }
 
-/// The processes, each a pid and start time, and the signal sent through the helper.
+/// The pids and start times, and the signal.
 type Elevated = Vec<(Vec<(i32, u64)>, i32)>;
 
 thread_local! {

@@ -1,5 +1,4 @@
-//! The slideshow: its pace, Shuffle, Loop and Titles, kept between runs, how it steps along the
-//! folder, and the menu a right-click opens while it runs.
+//! The slideshow: its settings, kept between runs, how it steps along the folder, and its menu.
 
 use super::*;
 use crate::menu::title;
@@ -7,7 +6,6 @@ use crate::walk::Walk;
 use reprisekit::controls::imageview;
 use serde::{Deserialize, Serialize};
 
-/// How long each picture shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Pace {
@@ -50,7 +48,6 @@ pub(crate) mod row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Kept {
-    /// The slideshow shows each picture's Title over it.
     pub(crate) slide_titles: bool,
     pub(crate) pace: Pace,
     pub(crate) shuffle: bool,
@@ -70,7 +67,6 @@ impl Default for Kept {
     }
 }
 
-/// The slideshow's settings and where a running one stands.
 #[derive(Default)]
 pub(crate) struct Slides {
     /// A slideshow runs, playing or paused; it plays while [`Viewer::slide_due`] is set.
@@ -85,7 +81,6 @@ pub(crate) struct Slides {
 }
 
 impl Slides {
-    /// Takes what is kept in `state`.
     pub(crate) fn restore(&mut self, state: PathBuf) {
         self.kept = repriseconf::statefile::load(&state);
         self.state = Some(state);
@@ -96,7 +91,6 @@ impl Slides {
         self.shown.clear();
     }
 
-    /// The pictures a shuffled step may land on.
     fn unshown<'a>(&'a self, folder: &'a Folder) -> impl Iterator<Item = usize> + 'a {
         let current = folder.current();
         (folder.pictures.iter().enumerate())
@@ -104,7 +98,6 @@ impl Slides {
             .map(|(i, _)| i)
     }
 
-    /// Whether the round has shown every picture, so only Loop steps on.
     pub(crate) fn at_end(&self, folder: &Folder) -> bool {
         match self.kept.shuffle {
             true => self.unshown(folder).next().is_none(),
@@ -112,7 +105,6 @@ impl Slides {
         }
     }
 
-    /// Whether [`Slides::advance`] moves on, or with `back` back.
     pub(crate) fn can_step(&self, folder: &Folder, back: bool) -> bool {
         folder.pictures.len() > 1
             && match (self.kept.shuffle, back) {
@@ -122,9 +114,8 @@ impl Slides {
             }
     }
 
-    /// Moves `folder` to the show's next picture, or with `back` the one before it; false where
-    /// the round ends without Loop, or with one picture. A shuffled round records each picture
-    /// by its address in `walk`, as the folder holds it once another shows.
+    /// False where the round ends without Loop, or with one picture. A shuffled round records each
+    /// picture by its address in `walk`, as the folder holds it once another shows.
     pub(crate) fn advance(&mut self, folder: &mut Folder, walk: Option<&Walk>, back: bool) -> bool {
         if folder.pictures.len() < 2 {
             return false;
@@ -166,7 +157,6 @@ impl Slides {
 }
 
 impl Viewer {
-    /// The menu a right-click or the Menu key opens while a slideshow runs.
     pub(crate) fn slide_rows(&self) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         let s = &self.slides;
         let can = |back| s.can_step(&self.folder, back);
@@ -230,7 +220,6 @@ impl Viewer {
             .collect()
     }
 
-    /// A row of the slideshow menu.
     pub(crate) fn slide_command(&mut self, r: usize) -> Reply {
         match r {
             row::PLAY => return self.play(self.slide_due.is_none()),
@@ -262,8 +251,7 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// Plays the slideshow, starting over at the end of a round without Loop (asking first about
-    /// an unsaved turn), or pauses it.
+    /// Starts over at the end of a round without Loop, asking first about an unsaved turn.
     pub(crate) fn play(&mut self, on: bool) -> Reply {
         self.slide_due = on.then(|| self.now() + self.slides.kept.pace.every());
         self.arm();
@@ -276,7 +264,6 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// Shows or hides the pictures' Titles, now and in later runs.
     fn toggle_titles(&mut self) -> Reply {
         self.keep(|k| k.slide_titles = !k.slide_titles);
         Reply::redraw()
@@ -291,7 +278,6 @@ impl Viewer {
         }
     }
 
-    /// The Title over the picture a slideshow shows; None without one or with Titles off.
     pub(crate) fn caption(&self) -> Option<&str> {
         let shown = self.slides.on && self.full && self.slides.kept.slide_titles;
         self.picture.as_ref()?.title.as_deref().filter(|_| shown)
@@ -314,7 +300,6 @@ impl Viewer {
         }
     }
 
-    /// The slideshow's own keys: Space plays and pauses, the arrows step, T shows the Titles.
     pub(crate) fn slide_key(&mut self, sym: u32) -> Option<Reply> {
         use reprisekit::textedit::keysym;
         if !self.slides.on {
@@ -331,7 +316,7 @@ impl Viewer {
         })
     }
 
-    /// Next, or with `back` Back; a step that would not move asks nothing about an unsaved turn.
+    /// A step that would not move asks nothing about an unsaved turn.
     fn slide_step(&mut self, back: bool) -> Reply {
         if !self.slides.can_step(&self.folder, back) {
             return Reply::none();

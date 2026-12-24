@@ -33,7 +33,7 @@ fn align4(n: usize) -> usize {
     (n + 3) & !3
 }
 
-/// One netlink message: the header, a generic netlink header and `attrs` (type, payload).
+/// `attrs` are (type, payload).
 fn message(
     kind: u16,
     flags: u16,
@@ -59,7 +59,7 @@ fn message(
     m
 }
 
-/// The netlink messages in a datagram: (type, body after the netlink header).
+/// (type, body after the netlink header).
 fn messages(buf: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     let mut at = 0;
     std::iter::from_fn(move || {
@@ -72,7 +72,7 @@ fn messages(buf: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     })
 }
 
-/// The attributes in `buf`: (type without its flags, payload).
+/// (type without its flags, payload).
 fn attrs(buf: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     let mut at = 0;
     std::iter::from_fn(move || {
@@ -105,7 +105,7 @@ struct Family {
     mlme: Option<u32>,
 }
 
-/// nl80211's family id and its `mlme` group from a `CTRL_CMD_GETFAMILY` reply's generic body.
+/// `genl` is a `CTRL_CMD_GETFAMILY` reply's generic body.
 fn parse_family(genl: &[u8]) -> Option<Family> {
     let mut f = Family::default();
     for (t, v) in attrs(genl.get(GENL_HDR..)?) {
@@ -303,8 +303,8 @@ fn joins_or_leaves(genl: &[u8]) -> bool {
     )
 }
 
-/// Call `wake` from a thread of its own whenever a station joins or leaves any access point.
-/// Without the events the count follows NetworkManager's own changes only.
+/// Calls `wake` when a station joins or leaves any access point. Without the events the count
+/// follows NetworkManager's own changes only.
 pub fn watch(wake: impl Fn() + Send + 'static) {
     if let Err(e) = listen(wake) {
         log::info!("station events are not watched: {e}");

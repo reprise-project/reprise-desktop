@@ -1,10 +1,8 @@
-//! Saving a file: a job on the save worker looks at the file (changed on disk, the recovery file,
-//! takes no writes, another file's name), then writes the document and takes its stamp, so a file
-//! on a mount that stopped answering never holds the window. A save still out after
-//! [`SAVE_WAIT`] shows a box whose Cancel stops the job before it writes and drops the action
-//! waiting on it; until it lands the windows take no input, so the text and its modified flag stay
-//! as written. A write already under way when Cancel came runs to its end, and a quit waits for
-//! it with no window.
+//! Saving a file on a job of its own, so a mount that stopped answering never holds the window. The
+//! windows take no input until the save lands, so the text and its modified flag stay as written.
+//! A slow save shows a box, whose Cancel stops a job that has not begun to write and drops the
+//! action waiting on it; a write already under way runs to its end, and a quit waits for it with
+//! no window.
 
 use crate::document::{Format, same_file};
 use crate::{Ask, Notepad, WinId, ok_box};
@@ -19,19 +17,19 @@ use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-/// How long the loop waits for a save before its box comes up. Tests wait as long as it takes.
+/// Before the save's box comes up. Tests wait as long as it takes.
 const SAVE_WAIT: Duration = if cfg!(test) {
     Duration::from_secs(60)
 } else {
     SHOW_AFTER
 };
 
-/// The file a save wrote last and the stamp the write left, which a later look at that file takes
-/// as unchanged: a save cancelled while it wrote lands after its window stopped waiting. None once
-/// the window took the file's text or stamp anew ([`Notepad::stamped_anew`]).
+/// The last file a save wrote and the stamp the write left, taken as unchanged by a later look: a
+/// save cancelled while it wrote lands after its window stopped waiting. None once the window took
+/// the file anew ([`Notepad::stamped_anew`]).
 pub(crate) type Wrote = Arc<Mutex<Option<(PathBuf, Stamp)>>>;
 
-/// Where a save's job is, one of the steps below; Cancel moves it from [`WAITING`] only.
+/// One of the steps below; Cancel moves it from [`WAITING`] only.
 pub(crate) type Step = Arc<AtomicU8>;
 /// Looking at the file, or not started.
 const WAITING: u8 = 0;
@@ -53,7 +51,7 @@ pub(crate) struct Look {
     pub(crate) bytes: Option<Vec<u8>>,
 }
 
-/// What a save's job found: the first look that stopped it, or its write.
+/// The first look that stopped the save, or its write.
 pub(crate) enum Found {
     /// Another program wrote the file, which is now as seen here, or removed it.
     Changed(Option<Seen>),
@@ -63,19 +61,17 @@ pub(crate) enum Found {
     Taken,
     /// No look stopped it and it had nothing to write.
     Clear,
-    /// Cancel stopped it before it wrote.
+    /// Before it wrote.
     Cancelled,
     Written(io::Result<()>, Option<Stamp>),
 }
 
-/// A Save over the document's file or a Save As, writing in its format.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     Save(Format),
     SaveAs(Format),
 }
 
-/// A save whose job has not landed.
 pub(crate) struct Saving {
     path: PathBuf,
     kind: Kind,
@@ -85,7 +81,7 @@ pub(crate) struct Saving {
     step: Step,
 }
 
-/// Runs `l` on the save worker, as far as `step` lets it.
+/// As far as `step` lets it.
 fn look(l: Look, wrote: &Wrote, step: &Step) -> Found {
     let found = look_in(l, wrote, step);
     step.store(ENDED, Ordering::Release);
@@ -147,14 +143,14 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
 }
 
 impl Notepad {
-    /// The document is now what `stamp` stamps, read or written by other means than a save, so what a
-    /// save wrote before is a change like any other.
+    /// The document was read or written by other means than a save, so what a save wrote before is
+    /// a change like any other.
     pub(crate) fn stamped_anew(&mut self, stamp: Option<Stamp>) {
         self.stamp = stamp;
         *self.wrote.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    /// The worker saves run on, in the order they came, waking the loop after each.
+    /// Runs the saves in order, waking the loop after each.
     fn saves(&mut self) -> &Worker {
         let wake = self.home_wake.clone();
         self.saves.get_or_insert_with(|| {
@@ -166,9 +162,8 @@ impl Notepad {
         })
     }
 
-    /// Runs `l` for a save of `kind`, waiting up to [`SAVE_WAIT`] for what it found; past it a box
-    /// with Cancel comes up over `over`, and the save lands on the wake its job ends on
-    /// ([`Notepad::take_saving`]).
+    /// Past [`SAVE_WAIT`] a box with Cancel comes up over `over`, and the save lands on the wake
+    /// its job ends on ([`Notepad::take_saving`]).
     pub(crate) fn start_save(&mut self, kind: Kind, l: Look, over: WinId) -> Option<Found> {
         let path = l.path.clone();
         let wrote = self.wrote.clone();
@@ -176,7 +171,6 @@ impl Notepad {
         let job_step = step.clone();
         #[cfg(test)]
         let gate = self.save_gate.take();
-        // A held save is past the wait at once.
         #[cfg(test)]
         let wait = if gate.is_some() {
             Duration::ZERO
@@ -219,7 +213,7 @@ impl Notepad {
         None
     }
 
-    /// On a wake: lands the save that ended, its box gone. None while it is still out.
+    /// None while the save is still out.
     pub(crate) fn take_saving(&mut self) -> Option<repriseapp::Reply> {
         let found = match self.saving.as_ref()?.answer.try_take() {
             Ok(found) => found,
@@ -240,8 +234,7 @@ impl Notepad {
         Some(reply)
     }
 
-    /// The save's box closed: Cancel, Escape or its close box. The job writes nothing unless it
-    /// already writes, the action waiting on the save is dropped and the document stays unsaved.
+    /// The job writes nothing unless it already writes; the action waiting on the save is dropped.
     pub(crate) fn saving_cancelled(&mut self) {
         if let Some(s) = self.saving.take() {
             let stopped =
@@ -254,7 +247,7 @@ impl Notepad {
         self.pending.cancelled();
     }
 
-    /// Whether a write Cancel could not stop is still under way: a quit waits for it.
+    /// A write that Cancel could not stop: a quit waits for it.
     pub(crate) fn still_writing(&self) -> bool {
         self.still_writing_to().is_some()
     }
@@ -266,7 +259,7 @@ impl Notepad {
             .map(|(_, path)| path.as_path())
     }
 
-    /// Whether a save is out: its box holds the windows' input back.
+    /// Its box holds the windows' input back.
     pub(crate) fn saving(&self) -> bool {
         self.saving.is_some()
     }

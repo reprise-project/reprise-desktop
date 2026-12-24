@@ -204,19 +204,19 @@ impl Joint {
             .store(usize::from(size.max(1)), Ordering::Relaxed);
     }
 
-    /// The client asked for its picture again: every screen sends its last frame again, whole.
+    /// Every screen sends its last frame again, whole.
     pub(super) fn redraw(&self) {
         self.redraws.send_modify(|n| *n += 1);
     }
 
-    /// The client's monitors are `client` now; the screens lay out again when that moved them.
+    /// The screens lay out again when the client's monitors moved them.
     pub(super) fn set_client(&self, client: &[ironrdp_pdu::gcc::Monitor]) {
         if self.desk.lock().unwrap().set_client(client) {
             self.relaid.send_modify(|n| *n += 1);
         }
     }
 
-    /// The client owns the screens from now on; the screens lay out again when that moved them.
+    /// The client owns the screens now; they lay out again when that moved them.
     pub(super) fn unfix(&self) {
         if self
             .desk
@@ -361,7 +361,6 @@ mod tests {
         }
     }
 
-    /// A primary 800x400 client monitor with a 400x200 one to its right.
     fn two_monitors() -> Vec<ironrdp_pdu::gcc::Monitor> {
         use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
         vec![
@@ -395,7 +394,6 @@ mod tests {
         frame
     }
 
-    /// The surface of each frame `pdus` carry, in order.
     fn surfaces_drawn(pdus: &[ironrdp_egfx::pdu::GfxPdu]) -> Vec<u16> {
         use ironrdp_egfx::pdu::GfxPdu;
         (pdus.iter())
@@ -790,7 +788,6 @@ mod tests {
         ));
     }
 
-    /// Fails every frame.
     struct Lost;
 
     impl Encoder for Lost {

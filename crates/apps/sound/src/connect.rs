@@ -1,18 +1,16 @@
 //! Which audio devices count as connecting, and the defaults `[sounds] on_connect` gives them.
 //!
-//! A device is a card (`Audio/Device`). It connects when a card appears that the last snapshot
-//! did not have, by `object.serial`, so one that drops and comes back connects again; setting
-//! the same default twice changes nothing, so there is no debounce. A card whose profile was
-//! `off` connects when it turns on by itself (a monitor plugged into an HDMI port), not when
-//! the sheet's Enable turned it on. A profile switch between two live profiles (a headset
-//! moving to its headset profile) is not a connect, and nodes without a card (null sinks,
-//! filters, loopbacks) never are. During the first [`SETTLING`] of a `pw-dump` run every card
-//! counts as already there: the session is starting or PipeWire restarted.
+//! A device is a card (`Audio/Device`), told apart by `object.serial`, so one that drops and comes
+//! back connects again; setting the same default twice changes nothing, so there is no debounce. A
+//! card whose profile was `off` connects when it turns on by itself (a monitor plugged into an HDMI
+//! port), not when the sheet's Enable turned it on. A switch between two live profiles is no
+//! connect, and nodes without a card never are. During the first [`SETTLING`] of a `pw-dump` run
+//! every card counts as already there: the session is starting or PipeWire restarted.
 //!
-//! A connected card's first sink becomes the default output once it appears, within [`WAIT`];
-//! with `PlaybackAndRecording` its first source becomes the default input. With `Playback`, a
-//! default input WirePlumber moves onto the card's source by priority is put back, so nothing
-//! records from a Bluetooth headset and it stays on its playback profile.
+//! A connected card's first sink becomes the default output once it appears, within [`WAIT`]; with
+//! `PlaybackAndRecording` its first source becomes the default input. With `Playback`, a default
+//! input WirePlumber moves onto the connected card's source is put back, so nothing records from a
+//! Bluetooth headset and it stays on its playback profile.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -37,13 +35,13 @@ struct Arrival {
     card: u32,
     serial: Option<u64>,
     at: Instant,
-    /// The default input before the card came, which `Playback` keeps.
+    /// Before the card came, which `Playback` keeps.
     input: Option<String>,
     output_set: bool,
     input_set: bool,
 }
 
-/// A default to set: node `name` (its `node.name`) as the default of `direction`.
+/// `name` is a `node.name`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetDefault {
     pub direction: Direction,
@@ -52,7 +50,7 @@ pub struct SetDefault {
 
 #[derive(Debug, Default)]
 pub struct Arrivals {
-    /// The `pw-dump` run the snapshots come from and when its first one came.
+    /// The `pw-dump` run and when its first snapshot came.
     run: Option<(u32, Instant)>,
     cards: BTreeMap<u32, Seen>,
     input: Option<String>,
@@ -62,12 +60,11 @@ pub struct Arrivals {
 }
 
 impl Arrivals {
-    /// Card `id` is being switched on from here, which is no connect.
     pub fn asked(&mut self, id: u32) {
         self.asked.insert(id);
     }
 
-    /// Take the next snapshot of `pw-dump` run `run`: the defaults to set for `choice`.
+    /// Returns the defaults to set for `choice`.
     pub fn update(
         &mut self,
         snap: &Snapshot,
@@ -196,7 +193,6 @@ mod tests {
         }
     }
 
-    /// The built-in card 40 with its speaker and mic, both defaults, and a null sink.
     fn start() -> Snapshot {
         Snapshot {
             sinks: vec![dev(50, "null", None), dev(51, "speaker", Some(40))],
@@ -210,7 +206,6 @@ mod tests {
         }
     }
 
-    /// `start` with headset card 41 (serial `serial`): its sink and, with `mic`, its source.
     fn headset(serial: u64, mic: bool) -> Snapshot {
         let mut s = start();
         s.cards.push(card(41, serial, false));
@@ -225,7 +220,6 @@ mod tests {
         sets.iter().map(|s| s.name.as_str()).collect()
     }
 
-    /// A tracker that has seen `start` and settled.
     fn settled(t0: Instant) -> Arrivals {
         let mut a = Arrivals::default();
         assert!(a.update(&start(), 1, OnConnect::Playback, t0).is_empty());

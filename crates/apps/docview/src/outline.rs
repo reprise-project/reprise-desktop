@@ -1,8 +1,5 @@
-//! The outline (bookmarks) read from the document catalog: `/Outlines`, each entry's `/First`
-//! child and `/Next` sibling, its `/Title`, and the page its `/Dest` or `/GoTo` action names,
-//! directly, by number or through the named destinations (`/Dests` or the `/Names` tree).
-//! Only the page is kept, not the place on it. Loops, depth and counts are capped, since the
-//! file is untrusted.
+//! The outline (bookmarks) from the document catalog. Only the page an entry goes to is kept, not
+//! the place on it. Loops, depth and counts are capped, since the file is untrusted.
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,10 +13,8 @@ use hayro::hayro_interpret::hayro_syntax::object::{
 
 use crate::proto::{Entry, MAX_DEPTH, MAX_OUTLINE, MAX_TITLE};
 
-/// The most named destinations read.
 const MAX_NAMES: usize = 200_000;
 
-/// The document's outline, empty when it has none.
 pub fn outline(pdf: &Pdf) -> Vec<Entry> {
     let xref = pdf.xref();
     let Some(root) = xref.get::<Dict>(xref.root_id()) else {
@@ -225,7 +220,6 @@ fn pdf_doc(c: u8) -> char {
     }
 }
 
-/// `s` without control chars, at most [`MAX_TITLE`] bytes.
 fn cut(s: String) -> String {
     let mut out = String::new();
     for c in s.chars().map(|c| if c.is_control() { ' ' } else { c }) {

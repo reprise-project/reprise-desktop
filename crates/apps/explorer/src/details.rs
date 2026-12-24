@@ -1,6 +1,5 @@
-//! The details pane's facts for what the view shows: the folder with nothing selected, one
-//! item's own, or a count and size for several. Everything comes from the listing and the reads
-//! already landed (a drive's space, an image's size); nothing here touches the file system.
+//! The details pane's facts. Everything comes from the listing and the reads already landed (a
+//! drive's space, an image's size); nothing here touches the file system.
 
 use crate::Explorer;
 use crate::place::Place;
@@ -13,8 +12,7 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 impl Explorer {
-    /// The details pane shows the selection's facts, under the shell layout, and asks for a
-    /// lone picture's thumbnail.
+    /// Also asks for a lone picture's thumbnail.
     pub(crate) fn sync_details(&mut self, ctx: &mut repriseapp::Ctx) {
         if self.shell_on {
             self.request_selected_thumb(ctx.icons.scale());
@@ -26,8 +24,7 @@ impl Explorer {
         }
     }
 
-    /// The details pane's facts for the selection, or the folder with none, its picture fitted
-    /// to the pane at text size `u`.
+    /// The folder's facts with nothing selected; the picture fits the pane at text size `u`.
     pub fn facts_for(&self, icons: &mut IconCache, u: TextUnits) -> Facts {
         let chosen: Vec<usize> = (self.sv.selection.set.iter().copied())
             .filter(|&i| i < self.items.len())
@@ -48,8 +45,7 @@ impl Explorer {
         }
     }
 
-    /// Several items: the span of their modified dates, and the size of the files among them
-    /// (a folder's own contents are not walked) and of the Recycle Bin's folders.
+    /// The size leaves out what folders hold, but for the Recycle Bin's.
     fn several_facts(&self, many: &[usize], is_12h: bool) -> Vec<(String, String)> {
         let chosen = || many.iter().map(|&i| &self.items[i]);
         let mut rows = Vec::new();
@@ -71,8 +67,7 @@ impl Explorer {
         rows
     }
 
-    /// Nothing selected: the folder's icon ([`Explorer::place_icon_names`]) and name and how many items it
-    /// lists (nothing for one that did not list), and its free space once read.
+    /// No item count for a folder that did not list; its free space once read.
     fn folder_facts(&self, icons: &mut IconCache) -> Facts {
         let px = detailspane::ICON;
         // None while the best name still decodes.
@@ -99,7 +94,6 @@ impl Explorer {
         }
     }
 
-    /// One item's facts: its name and type, then what the listing knows of it.
     fn item_facts(&self, it: &Item, is_12h: bool) -> Facts {
         let mut rows = Vec::new();
         let when = |secs| reprisefs::props::format_pane_time(secs, is_12h);
@@ -168,7 +162,6 @@ impl Explorer {
         }
     }
 
-    /// The listed file's thumbnail fitted to the pane, once one has arrived.
     fn entry_picture(&self, i: usize, u: TextUnits) -> Option<Canvas> {
         let thumb = self.sv.entries.get(i)?.thumb.as_ref()?;
         (!self.items[i].is_folder()).then(|| detailspane::fit_picture(thumb, u))
@@ -589,8 +582,6 @@ mod tests {
         (dir, i16, ex)
     }
 
-    /// A folder pinned from another window joins the Favorites: a pane scrolled past them keeps
-    /// the row it showed at its top, and drops its hover and drop highlight.
     #[test]
     fn a_favorites_refill_keeps_the_nav_pane_on_the_rows_it_showed() {
         use reprisekit::controls::treeview;
@@ -621,8 +612,6 @@ mod tests {
         assert_eq!((ex.tree.hot, ex.tree.drop_hilight), (None, None));
     }
 
-    /// The tree menu opened on a folder under Computer keeps to that node once the selection
-    /// moved, not to the folder's Favorites row, which renames nothing.
     #[test]
     fn a_tree_menu_on_a_pinned_folder_keeps_to_its_node_over_its_favorites_row() {
         let mut ctx = glass_ctx();
@@ -682,7 +671,6 @@ mod tests {
         assert_eq!(ex.chasing, Some((there, None)), "chased once");
     }
 
-    /// Wakes `ex` until its listing and its Folders node reads are in.
     fn settle(ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx) {
         crate::tests::wake_until(ex, ctx, |ex| ex.reading.is_none() && ex.filling.is_empty());
     }

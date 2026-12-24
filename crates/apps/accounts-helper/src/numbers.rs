@@ -1,9 +1,5 @@
-//! The account numbers given out so far: the highest uid or gid of a person's account or group
-//! this computer has had. A new account gets a higher one, so no file a deleted account left
-//! anywhere becomes the next account's.
-//!
-//! useradd and adduser look only at the accounts there are, and give the number of the last
-//! deleted one out again.
+//! The highest uid or gid a person's account or group ever had here. useradd and adduser give the
+//! last deleted account's number out again, and with it whatever files that account left.
 
 use std::ffi::CStr;
 use std::fs::File;
@@ -14,19 +10,16 @@ use std::path::{Path, PathBuf};
 
 use crate::{IDS, c_name, cvt, open_at, why};
 
-/// The helper's own folder, root's with mode 0700: another user who could open it could hold its
-/// lock.
+/// Root's with mode 0700: another user who could open it could hold its lock.
 pub const FOLDER: &str = "/var/lib/reprise-accounts";
 
 const FILE: &CStr = c"last-id";
 const NEW: &CStr = c"last-id.new";
 
-/// The user databases, and the copies shadow keeps of them from before its last change: an account
-/// userdel just removed is in those.
+/// The `-` files are shadow's copies from before its last change: a deleted account is in them.
 const DATABASES: [&str; 4] = ["passwd", "group", "passwd-", "group-"];
 
-/// The open folder, locked against another run of the helper until dropped, and the path of the
-/// number in it.
+/// The folder, locked until dropped, and the path of the number in it.
 pub struct Numbers(OwnedFd, PathBuf);
 
 impl Numbers {
@@ -47,7 +40,6 @@ impl Numbers {
         Ok(Numbers(file.into(), folder.join("last-id")))
     }
 
-    /// The number kept, `None` before the first.
     fn kept(&self, owner: u32) -> Result<Option<u32>, String> {
         let told = |e: io::Error| self.told(&why(&e));
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
@@ -75,8 +67,7 @@ impl Numbers {
             })
     }
 
-    /// `why` after the file's name, a sentence of its own: whoever reads it has to repair the file by
-    /// hand.
+    /// Names the file: whoever reads this has to repair it by hand.
     fn told(&self, why: &str) -> String {
         format!("The last account number, {:?}: {why}", self.1)
     }
@@ -121,9 +112,8 @@ impl Numbers {
         Ok(highest)
     }
 
-    /// A number no account or group had, kept as given out before it is told: a run that stops
-    /// after this loses the number and never repeats it. `free` asks passwd and group, which may
-    /// hold more than their files.
+    /// Kept as given out before it is told: a run that stops after this loses the number and never
+    /// repeats it. `free` asks passwd and group, which may hold more than their files.
     pub fn next(
         &self,
         etc: &Path,
@@ -148,8 +138,7 @@ impl Numbers {
     }
 }
 
-/// The highest id of a person's account or group in the passwd or group file `text`, else the
-/// number before the first.
+/// The number before the first when `text` has no person's account or group.
 fn highest_in(text: &str) -> u32 {
     text.lines()
         .filter_map(|l| l.split(':').nth(2)?.parse().ok())
@@ -181,7 +170,6 @@ mod tests {
     struct Computer(tempfile::TempDir);
 
     impl Computer {
-        /// passwd with accounts of `uids` and group with the same ids.
         fn new(uids: &[u32]) -> Computer {
             let c = Computer(tempfile::tempdir().unwrap());
             c.write("passwd", uids);

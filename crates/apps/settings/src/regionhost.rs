@@ -1,6 +1,5 @@
-//! The Region and Language page's host: reads the locales, this account's locale.conf and the
-//! system's locale off the loop when the page first opens; Apply writes locale.conf and tells
-//! AccountsService, Apply to the System sets localed's locale at once.
+//! The Region and Language page's host. Apply writes this account's locale.conf and tells
+//! AccountsService; Apply to the System sets localed's locale at once.
 
 use crate::regionpage::{self, System};
 use crate::registry::{self, Page};
@@ -10,16 +9,15 @@ use reprisefs::region::{self, Choice};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-/// The page's locales and choices once read.
 pub(crate) struct Region {
-    /// (locale, name) sorted by name ([`regionpage::named`]).
+    /// (locale, name), sorted by name.
     pub(crate) locales: Vec<(String, String)>,
     pub(crate) loaded: Choice,
     pub(crate) want: Choice,
     pub(crate) system: System,
     /// An Apply to the System waits for localed.
     pub(crate) setting: bool,
-    /// localed read again: the page opened while the last read had no answer.
+    /// The page opened while localed's last read had no answer.
     pub(crate) reread: Option<std::sync::mpsc::Receiver<System>>,
     /// Apply wrote locale.conf in this run.
     pub(crate) written: bool,
@@ -31,18 +29,16 @@ impl Region {
     }
 }
 
-/// What the page's first read found.
 pub(crate) struct Reading {
     pub(crate) locales: Vec<(String, String)>,
     pub(crate) user: Choice,
     pub(crate) system: System,
 }
 
-/// How an Apply to the System ended: the system's locale after, or what to tell (None for a
-/// dismissed prompt).
+/// The system's locale after, or what to tell; None for a dismissed prompt.
 pub(crate) type Set = Result<Vec<(String, String)>, Option<String>>;
 
-/// The account's choice: its locale.conf at `conf`, else the environment this program started in.
+/// The account's locale.conf at `conf`, else the environment this program started in.
 pub(crate) fn user_choice(conf: &Path, env: impl Fn(&str) -> Option<String>) -> Choice {
     let file = std::fs::read_to_string(conf).unwrap_or_default();
     let mut pairs = region::parse(&file);
@@ -61,8 +57,8 @@ pub(crate) fn user_choice(conf: &Path, env: impl Fn(&str) -> Option<String>) -> 
     })
 }
 
-/// `installed` with each locale's name, the account's and the system's locales added where
-/// missing, named as not installed when they do not load, which is why their samples are blank.
+/// Adds the `also` locales that `installed` lacks. One that does not load is named as not
+/// installed, which is why its samples are blank.
 pub(crate) fn with_names(installed: Vec<String>, also: &[&str]) -> Vec<(String, String)> {
     let mut named: Vec<(String, String)> = (installed.into_iter())
         .map(|c| {
@@ -146,8 +142,8 @@ fn set_language(language: String) {
     }
 }
 
-/// What localed takes to make `want` the system's `locale`. localed keeps a variable left out and
-/// drops one equal to `LANG`, so formats that follow the language go as the language's locale.
+/// localed keeps a variable left out and drops one equal to `LANG`, so formats that follow the
+/// language go as the language's locale.
 pub(crate) fn localed_pairs(want: &Choice, locale: &[(String, String)]) -> Vec<(String, String)> {
     let every = Choice {
         formats: Some(want.formats_locale().to_string()),
@@ -163,8 +159,7 @@ fn now() -> i64 {
 }
 
 impl SettingsApp {
-    /// Read the page's locales off the loop the first time it opens, and localed again at a
-    /// later opening while it has not answered.
+    /// Reads localed again at a later opening while it has not answered.
     pub(crate) fn ensure_region(&mut self) {
         let open = registry::open(&self.sheet) == Page::RegionLanguage;
         let was = std::mem::replace(&mut self.region_open, open);
@@ -182,7 +177,7 @@ impl SettingsApp {
         }
     }
 
-    /// The first read or an Apply to the System ended. True when the page changed.
+    /// True when the page changed.
     pub(crate) fn region_done(&mut self) -> bool {
         let mut changed = false;
         if let Some(rx) = &self.region_read {
@@ -256,7 +251,7 @@ impl SettingsApp {
         changed
     }
 
-    /// Put the read state on the page; `choice` refills the combos and the sample too.
+    /// `choice` refills the combos and the sample too.
     pub(crate) fn show_region(&mut self, choice: bool) {
         let Some(r) = &self.region else {
             return;
@@ -270,7 +265,6 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// A combo moved: take the choice and show its sample.
     pub(crate) fn region_changed(&mut self) {
         let Some(r) = &mut self.region else {
             return;
@@ -282,7 +276,6 @@ impl SettingsApp {
         self.show_region(true);
     }
 
-    /// Apply to the System: localed takes the page's choice, polkit asking for a password.
     pub(crate) fn region_to_system(&mut self) {
         let Some(r) = &mut self.region else {
             return;
@@ -299,8 +292,7 @@ impl SettingsApp {
         self.show_region(false);
     }
 
-    /// locale.conf's write of `choice` ended with `r`: on success hand the language to
-    /// AccountsService. Whether it was written.
+    /// On success the language goes to AccountsService. Whether the file was written.
     pub(crate) fn region_written(&mut self, r: std::io::Result<()>, choice: Choice) -> bool {
         if let Err(e) = r {
             log::warn!("{}: {e}", self.region_conf.display());
@@ -347,7 +339,7 @@ impl SettingsApp {
         self.language_set = Some(self.spawn(job));
     }
 
-    /// AccountsService's call ended. Some(true) when the sheet waited on it to close.
+    /// Some(true) when the sheet waited on the call to close.
     pub(crate) fn language_done(&mut self) -> Option<bool> {
         if take(self.language_set.as_ref()?) == Ok(None) {
             return None;

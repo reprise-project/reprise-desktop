@@ -37,7 +37,7 @@ fn helper_beside(server: &Path) -> PathBuf {
     }
 }
 
-/// The helper's environment: what PAM modules and their messages read. Everything else is dropped.
+/// What PAM modules and their messages read; everything else is dropped.
 const KEPT_ENV: [&str; 5] = ["PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES"];
 
 /// How long the helper has to give its verdict before it is killed and the check fails.
@@ -65,7 +65,7 @@ impl Throttle {
         self.0.succeeded(peer, attempt, now())
     }
 
-    /// Whether every login is paused. Logs the start of each pause once.
+    /// Logs the start of each pause once.
     pub fn paused(&mut self) -> bool {
         match self.0.paused(now()) {
             Pause::Off => false,
@@ -94,7 +94,6 @@ impl Throttle {
         }
     }
 
-    /// The refusals counted since the last report.
     pub fn refusals_report(&mut self) -> Option<String> {
         self.1.report()
     }
@@ -149,9 +148,8 @@ pub fn helper_verdict(lines: &str) -> Verdict {
 pub trait Login: CredentialValidator + Send + Sync + 'static {
     /// Resolves once this connection has logged in.
     fn logged_in(&self) -> impl Future<Output = ()>;
-    /// Whether this connection has logged in.
     fn accepted(&self) -> bool;
-    /// Whether this connection has logged in, once no check is in flight.
+    /// [`Login::accepted`], once no check is in flight.
     fn settled(&self) -> impl Future<Output = bool>;
     /// Logs a refusal of `peer` before its login, as [`Throttle::refused`] does.
     fn refused(&self, level: Level, peer: SocketAddr, _kind: &'static str, why: impl Display) {
@@ -160,20 +158,16 @@ pub trait Login: CredentialValidator + Send + Sync + 'static {
     /// The connection's login time ran out; a throttled login whose password was never checked
     /// counts it as a failure.
     fn expired(&self) {}
-    /// Why the last login this connection tried was refused.
     fn refusal(&self) -> Option<Refusal> {
         None
     }
 }
 
-/// Makes the login of each new connection.
 pub trait Logins {
     type Check: Login;
-    /// `peer`'s login as `admission` asks.
     fn check(&self, peer: SocketAddr, admission: Admission) -> Arc<Self::Check>;
     /// How long connections from `peer` are still refused after failed logins.
     fn backoff(&self, peer: IpAddr) -> Duration;
-    /// Whether every login is paused, so new connections are refused.
     fn paused(&self) -> bool {
         false
     }
@@ -738,7 +732,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// Resolves once `slow_helper` in `dir` has started.
     pub(crate) async fn started(dir: &Path) {
         while !dir.join("started").exists() {
             tokio::task::yield_now().await;
@@ -1109,7 +1102,7 @@ pub(crate) mod tests {
         assert_eq!(throttle.lock().unwrap().failures(A), FREE_FAILURES + 1);
     }
 
-    /// `PAUSE_AFTER` failures, each from its own address.
+    /// `n` failures, each from its own address.
     fn spread_failures(throttle: &Arc<Mutex<Throttle>>, n: usize) {
         let mut t = throttle.lock().unwrap();
         for i in 0..n {

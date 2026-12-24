@@ -5,11 +5,8 @@ use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
 use zbus::Variant;
 
-/// A fresh Wi-Fi profile `uuid` for `ssid`, secured by `key` when one was typed under `key_mgmt`
-/// ([`new_key_mgmt`]), its secrets at `flags` ([`new_flags`]). With no key, a `key_mgmt` of "owe"
-/// ([`keyless_mgmt`]) is the only security setting. A `hidden` network is probed for by name, as
-/// it beacons none. With an `owner` it is that login's own profile (`settings.modify.own`), else
-/// system-wide.
+/// With no `key`, "owe" is the only `key_mgmt` written. A `hidden` network is probed for by
+/// name. With an `owner` the profile is that login's alone, else every user's.
 pub(super) fn wifi_settings<'a>(
     uuid: &str,
     ssid: &Ssid,
@@ -52,8 +49,7 @@ pub(super) fn wifi_settings<'a>(
 }
 
 /// A saved profile's secret flags that leave a secret to an agent ([`agent_flags`]); 0 where
-/// NetworkManager keeps the secret, for a new profile, and for a secret the profile's `key-mgmt`
-/// and EAP methods don't use, whose flags [`keep_left_out`] may have kept.
+/// NetworkManager keeps the secret or the profile doesn't use it.
 #[derive(Clone, Copy, Default)]
 struct Held {
     psk: u32,
@@ -98,7 +94,6 @@ impl Held {
         held
     }
 
-    /// The agent flags of `key`'s secret.
     fn of_key(self, key: &Key) -> u32 {
         match key {
             Key::Psk(_) | Key::Sae(_) => self.psk,
@@ -111,7 +106,7 @@ impl Held {
         }
     }
 
-    /// Whether `key` would join with a secret an agent holds: typing it here can't connect.
+    /// Whether an agent holds the secret `key` joins with.
     fn leaves(self, key: &Key) -> bool {
         self.of_key(key) != 0
     }
@@ -132,10 +127,8 @@ pub(super) fn new_flags(unsaved: bool, keyring: bool) -> u32 {
     }
 }
 
-/// The flags a key retyped in a saved network's Properties is written at, from the kept key's
-/// `kept` flags: one asked at each connect, or one the profile keeps of a profile this user's
-/// alone (`mine`), takes a new profile's flags ([`new_flags`]), so it moves into the keyring;
-/// any other keeps its flags.
+/// A key asked at each connect, or kept in a profile this user's alone (`mine`), takes a new
+/// profile's flags, so it moves into the keyring; any other keeps its flags.
 pub(super) fn retyped_flags(kept: u32, mine: bool) -> u32 {
     match kept {
         f if f & NOT_SAVED != 0 || (f == 0 && mine) => new_flags(false, mine),
@@ -143,24 +136,21 @@ pub(super) fn retyped_flags(kept: u32, mine: bool) -> u32 {
     }
 }
 
-/// How [`secure`] writes a key's secrets.
 #[derive(Clone, Copy)]
 enum Keep {
-    /// A saved profile's flags: a secret an agent holds goes in as its flags alone, any other
-    /// as the profile's own (flags 0), or AGENT_OWNED with its value `to_agent`. `unsaved`
-    /// (Remember off) makes it NOT_SAVED with no value.
+    /// A secret an agent holds goes in as its flags alone, any other at flags 0, or AGENT_OWNED
+    /// with its value `to_agent`. `unsaved` makes it NOT_SAVED with no value.
     Saved {
         held: Held,
         unsaved: bool,
         to_agent: bool,
     },
-    /// A new profile's flags ([`new_flags`]): the value goes in beside them unless NOT_SAVED.
+    /// The value goes in beside these flags unless NOT_SAVED.
     New(u32),
 }
 
 impl Keep {
-    /// A secret's flags, and whether its value goes in. `held` reads a saved profile's flags
-    /// for it.
+    /// A secret's flags, and whether its value goes in.
     fn secret(self, held: impl Fn(Held) -> u32) -> (u32, bool) {
         match self {
             Keep::Saved { unsaved: true, .. } | Keep::New(NOT_SAVED) => (NOT_SAVED, false),
@@ -175,10 +165,7 @@ impl Keep {
     }
 }
 
-/// Put `key` into `settings`' security groups: a passphrase under `key_mgmt`, a WEP key under
-/// "none" into the slot `wep-tx-keyidx` names, its `wep-key-type` kept unless unset, or an
-/// 802.1X login as `wpa-eap` (`wpa-eap-suite-b-192` when `key_mgmt` is) with its own `802-1x`
-/// group, its secrets as `keep` says.
+/// A WEP key goes into the slot `wep-tx-keyidx` names and keeps a `wep-key-type` that is set.
 fn secure<'a>(
     settings: &mut HashMap<String, HashMap<String, Variant<'a>>>,
     key: &'a Key,
@@ -238,8 +225,8 @@ fn secure<'a>(
     }
 }
 
-/// The `802-1x` group for `e`, its secrets as `keep` says; an empty private-key password is
-/// marked not required whatever `keep` says, as an unencrypted key needs none.
+/// An empty private-key password is marked not required whatever `keep` says: an unencrypted key
+/// needs none.
 fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
     let mut g = HashMap::from([
         (
@@ -327,11 +314,9 @@ pub(super) fn key_mgmt_for(wpa: u32, rsn: u32) -> &'static str {
     }
 }
 
-/// The `key-mgmt` of 802.1X in Suite-B 192 mode.
 const SUITE_B: &str = "wpa-eap-suite-b-192";
 
-/// The `key-mgmt` for an 802.1X login: [`SUITE_B`] when the AP's RSN offers 802.1X only in that
-/// mode, as NetworkManager won't join it with plain "wpa-eap", else "wpa-eap".
+/// NetworkManager won't join an AP that offers 802.1X only in Suite-B 192 mode with "wpa-eap".
 pub(super) fn eap_mgmt_for(rsn: u32) -> &'static str {
     match rsn & (0x200 | 0x2000) {
         0x2000 => SUITE_B,
@@ -354,15 +339,13 @@ pub(super) async fn ap_flags(conn: &Connection, ap: &str) -> Option<(u32, u32)> 
     Some((uint(&p, "WpaFlags"), uint(&p, "RsnFlags")))
 }
 
-/// The `key-mgmt` a new profile for `ap` takes with `key` ([`mgmt_for`]).
 pub(super) async fn new_key_mgmt(conn: &Connection, ap: &str, key: Option<&Key>) -> &'static str {
     let (wpa, rsn) = ap_flags(conn, ap).await.unwrap_or_default();
     mgmt_for(key, wpa, rsn)
 }
 
-/// The `key-mgmt` a rekey with `key` offers a profile under `current`, on an AP offering `ap`
-/// ([`ap_flags`]): [`mgmt_for`], but a Suite-B 192 profile keeps that mode for a login unless the
-/// AP is known to offer none.
+/// [`mgmt_for`], but a Suite-B 192 profile keeps that mode for a login unless the AP (`ap`:
+/// [`ap_flags`]) is known to offer none.
 pub(super) fn rekey_offered(key: &Key, current: &str, ap: Option<(u32, u32)>) -> &'static str {
     let (wpa, rsn) = ap.unwrap_or_default();
     let suite_b = ap.is_none_or(|(_, rsn)| rsn & 0x2000 != 0);
@@ -372,8 +355,7 @@ pub(super) fn rekey_offered(key: &Key, current: &str, ap: Option<(u32, u32)>) ->
     }
 }
 
-/// The `key-mgmt` for `key` on an AP offering `wpa` and `rsn`: [`eap_mgmt_for`] for an 802.1X
-/// login, [`key_mgmt_for`] for a passphrase, else [`keyless_mgmt`], "" for none.
+/// "" for a profile without security.
 pub(super) fn mgmt_for(key: Option<&Key>, wpa: u32, rsn: u32) -> &'static str {
     match key {
         Some(Key::Enterprise(_)) => eap_mgmt_for(rsn),
@@ -390,8 +372,7 @@ pub(super) fn rekey_mgmt<'a>(current: &'a str, offered: &'a str) -> &'a str {
     }
 }
 
-/// The login a new hotspot, WireGuard or imported VPN profile belongs to (`user:<login>`), as a
-/// joined network does; refused without one.
+/// `user:<login>`: a new hotspot, WireGuard or VPN profile is this user's alone.
 pub(super) async fn new_owner(conn: &Connection) -> Result<String, Failure> {
     login_name(conn).await.ok_or_else(|| {
         log::warn!("logind has no name for this user; the profile is not saved");
@@ -399,7 +380,6 @@ pub(super) async fn new_owner(conn: &Connection) -> Result<String, Failure> {
     })
 }
 
-/// This user's login name, from logind.
 pub(super) async fn login_name(conn: &Connection) -> Option<String> {
     match proxy_on(
         conn,
@@ -414,12 +394,10 @@ pub(super) async fn login_name(conn: &Connection) -> Option<String> {
     }
 }
 
-/// The saved profile a join of `ssid` on radio `device` activates ([`client_profile`]).
 pub(super) async fn connection_for(conn: &Connection, device: &str, ssid: &Ssid) -> Option<String> {
     client_profile(&saved(conn).await, &radio_of(conn, device).await, ssid)
 }
 
-/// Every saved profile for a client join of `ssid` on radio `device`.
 pub(super) async fn connections_for(conn: &Connection, device: &str, ssid: &Ssid) -> Vec<String> {
     client_profiles(&saved(conn).await, &radio_of(conn, device).await, ssid)
 }
@@ -432,15 +410,10 @@ async fn radio_of(conn: &Connection, device: &str) -> Radio {
     Radio::of(&props.unwrap_or_default(), &wireless.unwrap_or_default())
 }
 
-/// Write a new key into a saved connection ([`rekeyed`]); its uuid, whether the agent asks for
-/// the key (one an agent holds, or any secret under `unsaved`: Remember off), and whether a key
-/// the profile of this user's alone kept moved to the agent, which `keyring` allows (the agent
-/// runs and the keyring is unlocked). Remember off on a profile not this user's alone is refused
-/// ([`forgets`]), and so is an empty secret the profile would keep itself, as the agent no longer
-/// asks for it. The write is at the profile's `VersionId`, read again once when it changed; its
-/// `key-mgmt` follows the AP's flags `ap` ([`rekey_offered`]). Last comes the WEP key slot the
-/// profile sends with ([`crate::nm::wep_index`]); a WEP key on another kind of profile is
-/// refused.
+/// The profile's uuid, whether the agent asks for the key, whether a kept key moved to the agent,
+/// and the WEP key slot. Refuses Remember off on a shared profile ([`forgets`]), and an empty
+/// secret the profile would keep itself: the agent no longer asks for it. `keyring`: the agent runs
+/// and the keyring is unlocked, so a kept key may move there.
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
@@ -507,12 +480,10 @@ async fn rekey_once(
     Ok((uuid, held || unsaved, moved, wep_index))
 }
 
-/// The WEP keys a static WEP profile's keyfile keeps (`wep-key-flags` 0), read with
-/// `GetSecrets`; none for another profile or when unreadable. NetworkManager folds its own
-/// copies only into an `Update` that carries no secret, so one carrying a retyped key passes
-/// these back ([`with_wep_keys`]). Read before the profile's `VersionId`, as `GetSecrets` moves
-/// it, so another client's write landing between the two reads is overwritten with these copies.
-/// An unreadable or refused read fails the save, rather than dropping the other keys.
+/// NetworkManager folds its own WEP keys only into an `Update` that carries no secret, so one with
+/// a retyped key passes these back ([`with_wep_keys`]). `GetSecrets` moves the `VersionId`, so
+/// these are read before it, and another client's write between the two reads is overwritten. A
+/// refused read fails the save rather than dropping the other keys.
 pub(super) async fn kept_wep_keys(conn: &Connection, conn_path: &str) -> Result<Props, Failure> {
     const WIFI: &str = "802-11-wireless-security";
     let (_, current) = read_versioned(conn, conn_path).await?;
@@ -534,13 +505,10 @@ pub(super) fn other_wep_keys(keys: &Props, wep_index: usize) -> bool {
     keys.keys().any(|k| k != crate::nm::WEP_KEYS[wep_index & 3])
 }
 
-/// A static WEP profile whose keyfile keeps its keys.
 fn static_wep_kept(security: &Props) -> bool {
     text(security, "key-mgmt") == "none" && uint(security, "wep-key-flags") == 0
 }
 
-/// `current` with `keys` ([`kept_wep_keys`]) in, while it is still a static WEP profile whose
-/// keyfile keeps them.
 pub(super) fn with_wep_keys(
     mut current: HashMap<String, Props>,
     keys: Props,
@@ -553,10 +521,8 @@ pub(super) fn with_wep_keys(
     current
 }
 
-/// Whether a retyped key's Remember off (`unsaved`) makes its `secret` NOT_SAVED, where one isn't
-/// NOT_SAVED already. A profile not
-/// this user's alone (`mine`) keeps its flags, as they are every user's, so Remember off on its
-/// secret is refused (None) rather than writing the secret it was asked not to keep.
+/// None refuses: a profile not this user's alone (`mine`) keeps its flags, so Remember off would
+/// still write the secret.
 pub(super) fn forgets(unsaved: bool, secret: bool, mine: bool) -> Option<bool> {
     match (unsaved && secret, mine) {
         (true, false) => None,
@@ -564,7 +530,6 @@ pub(super) fn forgets(unsaved: bool, secret: bool, mine: bool) -> Option<bool> {
     }
 }
 
-/// `connection.uuid` of a profile's settings.
 pub(super) fn uuid_of(settings: &HashMap<String, Props>) -> String {
     settings
         .get("connection")
@@ -590,18 +555,14 @@ pub(super) fn new_uuid() -> Result<String, Failure> {
     ))
 }
 
-/// A saved profile's flags of its passphrase or WEP key ([`crate::nm::key_flags`]), 0 for one
-/// with neither.
 pub(super) fn key_flags(current: &HashMap<String, Props>) -> u32 {
     current
         .get("802-11-wireless-security")
         .map_or(0, crate::nm::key_flags)
 }
 
-/// A saved network's Properties written into its settings `current` for `Update`:
-/// `connection.autoconnect`, and the passphrase or WEP keys. Not `remember`ed, they go NOT_SAVED
-/// with no value; else a typed `key` replaces its slot at `flags`, which NetworkManager hands on
-/// to the agent when AGENT_OWNED. No key keeps the kept ones.
+/// Not `remember`ed, the secrets go NOT_SAVED with no value; else a typed `key` replaces its slot
+/// at `flags`. No key keeps the kept ones.
 pub(super) fn with_props<'a>(
     current: HashMap<String, Props>,
     autoconnect: bool,
@@ -640,11 +601,8 @@ pub(super) fn with_props<'a>(
     settings
 }
 
-/// `current` with `key` in place of its key. A passphrase keeps a PSK profile's own
-/// `key-mgmt`, else takes `offered`; an 802.1X login replaces the whole `802-1x` group. Secret
-/// flags that leave a secret to an agent stay, and that secret is left out; `unsaved` makes it
-/// NOT_SAVED. `to_agent` makes a secret the profile keeps itself AGENT_OWNED, its value going to
-/// the agent. A write with no secret keeps the flags of those it leaves out ([`keep_left_out`]).
+/// A passphrase keeps a PSK profile's own `key-mgmt`, else takes `offered`; an 802.1X login
+/// replaces the whole `802-1x` group. `unsaved` and `to_agent` as in [`Keep::Saved`].
 pub(super) fn rekeyed<'a>(
     current: HashMap<String, Props>,
     key: &'a Key,
@@ -723,7 +681,6 @@ const SECRET_FLAGS: [(&str, &str, &[&str]); 12] = [
     ),
 ];
 
-/// A profile's flags of each secret in [`SECRET_FLAGS`].
 fn secret_flags(current: &HashMap<String, Props>) -> [u32; SECRET_FLAGS.len()] {
     SECRET_FLAGS.map(|(group, flags, _)| current.get(group).map_or(0, |g| uint(g, flags)))
 }

@@ -112,7 +112,6 @@ pub fn refuse(kind: Kind, from: &str) {
     );
 }
 
-/// The session's clipboard as [`Clipboard`] drives it.
 pub trait Desktop {
     /// A pasting program's end of the transfer; dropping it ends the paste.
     type Sink;
@@ -181,7 +180,6 @@ impl ClientFormats {
     }
 }
 
-/// The formats the client is offered for a desktop copy of `mimes`.
 fn formats_for(mimes: &[String]) -> Vec<ClipboardFormat> {
     let mut formats = Vec::new();
     if text_mime(mimes).is_some() {
@@ -271,9 +269,8 @@ impl<S> Clipboard<S> {
         let _ = self.rdp.send(ServerEvent::Clipboard(message));
     }
 
-    /// The desktop's clipboard changed to a copy offering `mimes` (none when it was cleared). A
-    /// password-marked copy reaches the client as a cleared clipboard: a client may keep any copy
-    /// in a history of its own.
+    /// `mimes` is empty when the desktop's clipboard was cleared. A password-marked copy reaches
+    /// the client as a cleared clipboard: a client may keep any copy in a history of its own.
     pub fn desktop_copied(&mut self, mut mimes: Vec<String>) {
         if marked(&mimes) {
             log::debug!("clipboard: a password-marked copy is not offered to the client");
@@ -288,7 +285,6 @@ impl<S> Clipboard<S> {
         self.desktop = mimes;
     }
 
-    /// The client copied something offered as `formats`.
     pub fn client_copied(&mut self, formats: &[ClipboardFormat], d: &mut impl Desktop<Sink = S>) {
         log::debug!("clipboard: the client offers {formats:?}");
         if let Some(held) = &mut self.locked {
@@ -309,7 +305,6 @@ impl<S> Clipboard<S> {
         }
     }
 
-    /// The client pastes `format`.
     pub fn client_asks(&mut self, format: ClipboardFormatId, d: &mut impl Desktop<Sink = S>) {
         let has_png = self.desktop.iter().any(|m| m == PNG_MIME);
         let read = |mime: Option<&str>, kind| mime.map_or(Ask::Fail, |m| Ask::Read(m.into(), kind));
@@ -359,7 +354,6 @@ impl<S> Clipboard<S> {
         }
     }
 
-    /// A program pastes the client's copy as `mime` into `sink`.
     pub fn desktop_pastes(&mut self, mime: &str, sink: S, d: &mut impl Desktop<Sink = S>) {
         if mime == HINT_MIME && self.client.secret {
             let secret = self.locked.is_none().then(|| SECRET.to_vec());
@@ -513,7 +507,6 @@ impl<S> Clipboard<S> {
     }
 }
 
-/// CF_UNICODETEXT for UTF-8 `text`.
 fn utf16_text(text: &[u8]) -> Vec<u8> {
     let text = String::from_utf8_lossy(text)
         .replace("\r\n", "\n")
@@ -561,9 +554,8 @@ fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// A 48 or 64 bpp DIB, which the BMP decoder refuses, as 8-bit RGB; `None` for any other depth.
-/// Each pixel is B, G, R (and a fourth channel, ignored like a 32 bpp DIB's) at 16 bits, kept as
-/// its high byte. The 16-bit channels are big-endian, as FreeRDP writes them: it copies a 16-bit
-/// PNG's samples into the DIB unswapped.
+/// Each pixel is B, G, R (and an ignored fourth channel) at 16 bits, big-endian as FreeRDP writes
+/// them: it copies a 16-bit PNG's samples unswapped.
 fn deep_dib(dib: &[u8]) -> Result<Option<DynamicImage>, String> {
     let bpp = match dib.get(14..16).map(|b| u16::from_le_bytes([b[0], b[1]])) {
         Some(bpp @ (48 | 64)) => usize::from(bpp),
@@ -638,7 +630,7 @@ fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, String> {
     Ok(dib)
 }
 
-/// The client's answer's bytes when it carries some within `limit`; checked before copying.
+/// `None` for an error or more than `limit` bytes, checked before copying.
 fn take_answer(response: &FormatDataResponse<'_>, limit: usize) -> Option<Vec<u8>> {
     if response.is_error() {
         return None;

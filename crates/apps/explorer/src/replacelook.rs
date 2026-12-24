@@ -1,11 +1,6 @@
-//! What Confirm File Replace learns of its two files while it is up, none of which it waits
-//! for: their pictures, made as the view's thumbnails are, a picture's width and height, read as
-//! the Dimensions column reads them, and whether both hold the same bytes
-//! ([`reprisefs::replace::same_contents`]). The prompt closing stops the comparison at its next
-//! read and drops the pictures not started.
-//!
-//! An answer that also skips the later files with the same contents waits behind the prompt until
-//! those are compared ([`Explorer::compare_later`]).
+//! What Confirm File Replace learns of its two files while it is up, without waiting for it: their
+//! pictures, a picture's dimensions and whether both hold the same bytes. An answer that skips the
+//! later files with the same contents waits until those are compared ([`Explorer::compare_later`]).
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -23,10 +18,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// A picture's width and height.
 type Dims = Option<(u32, u32)>;
 
-/// The files of the prompt up, the one there first, and the comparison under way.
+/// `paths` starts with the file already there.
 pub(crate) struct Look {
     paths: [PathBuf; 2],
     same: Option<Job<bool>>,
@@ -41,7 +35,6 @@ pub(crate) type Sames = BTreeMap<FileAt, Same>;
 pub(crate) struct Comparing {
     choice: replacebox::Choice,
     job: Job<Sames>,
-    /// How many are done, and of how many.
     done: Arc<AtomicUsize>,
     of: usize,
     stop: Arc<AtomicBool>,
@@ -63,8 +56,7 @@ impl Drop for Look {
 }
 
 impl Explorer {
-    /// Starts reading what the prompt on `sides` shows later, and whether either may have a
-    /// picture.
+    /// The bool says whether either side may have a picture.
     pub(crate) fn look_at(&mut self, sides: &[ReadSide; 2], ctx: &Ctx) -> (Option<Look>, bool) {
         let wanted: Vec<&ReadSide> = sides.iter().filter(|s| self.pictured(s)).collect();
         self.look_generation += 1;
@@ -127,14 +119,12 @@ impl Explorer {
         (Some(look), !wanted.is_empty())
     }
 
-    /// Drops the pictures not started, as the prompt they are for closes.
     pub(crate) fn end_look(&mut self) {
         if let Some(thumbs) = &mut self.look_thumbs {
             thumbs.cancel_all(self.look_generation);
         }
     }
 
-    /// The type the file's name gives it; none for a folder.
     fn mime_of_side(&self, side: &ReadSide) -> Option<String> {
         let name = side.path.file_name().unwrap_or_default().to_string_lossy();
         self.globs.mime_of_name(&name).filter(|_| !side.is_dir)
@@ -145,7 +135,6 @@ impl Explorer {
             .is_some_and(|m| m.starts_with("image/"))
     }
 
-    /// Whether the view would show a thumbnail of the file.
     fn pictured(&self, side: &ReadSide) -> bool {
         let Some(mime) = self.mime_of_side(side) else {
             return false;
@@ -157,8 +146,7 @@ impl Explorer {
         }
     }
 
-    /// Puts what [`Explorer::look_at`] started and has come into the prompt up; whether anything
-    /// did.
+    /// Whether anything [`Explorer::look_at`] started has come into the prompt.
     pub(crate) fn land_look(&mut self) -> bool {
         let done = (self.look_thumbs.as_mut()).map_or_else(Vec::new, Thumbs::drain);
         let mut asks = self.dialogs.iter_mut().filter_map(|d| match d {
@@ -196,11 +184,9 @@ impl Explorer {
     }
 }
 
-/// How long a read waits for its turn ([`read_in_turn`]).
 const TURN_WITHIN: Duration = Duration::from_secs(2);
 
-/// [`thumbs::named_read`], but where that refuses `call` because as many reads as may run are
-/// running, as while the view's thumbnails are made, it tries again for `within` or until `stop`.
+/// [`thumbs::named_read`], tried again for `within` or until `stop` while its budget is full.
 fn read_in_turn<T: Send + 'static>(
     path: &Path,
     stop: &AtomicBool,
@@ -229,9 +215,8 @@ fn read_in_turn<T: Send + 'static>(
 }
 
 impl Explorer {
-    /// Compares the files the later questions are about, then carries out the prompt's answer `c`,
-    /// which leaves out those with the same contents. The prompt stays up meanwhile unless they are
-    /// compared at once.
+    /// Carries out the answer `c` once the later files are compared, without those with the same
+    /// contents.
     pub(crate) fn compare_later(&mut self, c: replacebox::Choice, ctx: &mut Ctx) -> Reply {
         let Some(Dialog::Replace(r)) = self.dialogs.up_mut() else {
             return Reply::none();
@@ -293,8 +278,7 @@ impl Explorer {
         }
     }
 
-    /// Shows how far [`Explorer::compare_later`] is, and carries out its answer at the end. A
-    /// comparison that broke off asks about every file.
+    /// A comparison that broke off asks about every file.
     pub(crate) fn take_compared(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let reply = self.compared_landed(ctx);
         self.answer_ends();
@@ -332,7 +316,6 @@ impl Explorer {
     }
 }
 
-/// Reads both files on a thread of its own until `stop`.
 fn compare([a, b]: [PathBuf; 2], stop: Arc<AtomicBool>, ctx: &Ctx) -> Option<Job<bool>> {
     let (tx, job) = Job::pair();
     let wake = ctx.wake.clone();

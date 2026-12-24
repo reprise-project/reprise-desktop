@@ -1,6 +1,5 @@
-//! `--install FILE` (a package, `.flatpakref` or `.flatpak`) and `--uninstall` with a desktop file or
-//! what the list ([`crate::programs`]) names: the install sheet asks first, then PackageKit, Flatpak,
-//! snapd or, for one under Wine, its own uninstaller does the work. A launcher an app installed is
+//! The install sheet of `--install FILE` and `--uninstall`: it asks first, then PackageKit,
+//! Flatpak, snapd or a Wine program's own uninstaller does the work. A launcher an app installed is
 //! deleted here, and an AppImage goes to the Recycle Bin.
 
 use std::collections::BTreeSet;
@@ -38,14 +37,13 @@ const DESKTOP_ID: &str = "reprise-install";
 /// Disk Usage with its Clean Up box open and only the unused Flatpak runtimes checked.
 const CLEAN_UP: [&str; 2] = ["reprise-diskusage", "--cleanup=runtimes"];
 
-/// How long Run waits to hear whether the program is gone.
+/// How long Run waits for [`is_gone`].
 const GONE_WAIT: Duration = Duration::from_millis(300);
 
 /// How often the sheet looks whether the open program it names is still open.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-/// Whether `app` is known to be gone, asked on a thread nothing joins: a folder on `PATH` may be on
-/// a dead mount.
+/// Asked on a thread nothing joins: a folder on `PATH` may be on a dead mount.
 fn is_gone(app: &AppEntry) -> bool {
     let (tx, rx) = channel();
     let app = app.clone();
@@ -76,7 +74,6 @@ pub enum Target {
     Package(String),
     /// The app of this ref (`ID/ARCH/BRANCH`) in this installation.
     Flatpak(Installation, String),
-    /// The snap of this name.
     Snap(String),
     /// The program with this key in this Wine prefix.
     Wine(PathBuf, String),
@@ -102,14 +99,12 @@ impl Target {
     }
 }
 
-/// Whether `args` (after the program's name) start with `--install` or `--uninstall`.
 pub fn asks_for_sheet(args: &[std::ffi::OsString]) -> bool {
     args.first()
         .is_some_and(|a| a == "--install" || a == "--uninstall")
 }
 
-/// The target `args` name, if they ask for the sheet with one file. A relative path is made
-/// absolute, so no tool it reaches can read it as an option.
+/// The path is made absolute, so no tool it reaches can read it as an option.
 pub fn target(args: &[std::ffi::OsString]) -> Option<Target> {
     let path = |p| std::path::absolute(PathBuf::from(p)).ok();
     let text = |p: &std::ffi::OsString| p.to_str().map(String::from);
@@ -130,7 +125,6 @@ pub fn target(args: &[std::ffi::OsString]) -> Option<Target> {
     }
 }
 
-/// What reading the target found.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
     pub name: String,
@@ -144,27 +138,29 @@ pub struct Found {
     pub ready: bool,
     /// It may never go ahead: the note says why.
     pub refused: bool,
-    /// What is installed of the package a file holds.
     pub installed: Installed,
     /// Going ahead asks for an administrator's password.
     pub shield: bool,
     /// The hosts it installs from, which the sheet must show whole.
     pub hosts: Vec<String>,
-    /// The programs an uninstall takes away.
     pub programs: Programs,
     /// The settings that can go with it, which the sheet then offers.
     pub settings: Option<Settings>,
 }
 
-/// What Install or Uninstall runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Plan {
     #[default]
     Nothing,
-    /// `flatpak` with these arguments, on the installation `at`.
-    Flatpak { at: Installation, args: Vec<String> },
+    Flatpak {
+        at: Installation,
+        args: Vec<String>,
+    },
     /// Install a `.flatpakref`'s app into the installation `at`.
-    FlatpakRef { at: Installation, job: RefInstall },
+    FlatpakRef {
+        at: Installation,
+        job: RefInstall,
+    },
     /// Remove this snap.
     Snap(String),
     /// Remove this package id and what needs it.
@@ -176,18 +172,23 @@ enum Plan {
         replace: bool,
     },
     /// Install the Arch package in `file`, named `name`, with `pkexec pacman -U`.
-    Pacman { file: PathBuf, name: String },
+    Pacman {
+        file: PathBuf,
+        name: String,
+    },
     /// Delete the portal-installed launcher with this desktop file.
     Launcher(PathBuf),
     /// Move this AppImage to the Recycle Bin and take its entry out of Start.
     AppImage(PathBuf),
-    /// Run the own uninstaller of the program `key` in the Wine `prefix`.
-    Wine { prefix: PathBuf, key: String },
+    Wine {
+        prefix: PathBuf,
+        key: String,
+    },
 }
 
 impl Plan {
-    /// Whether polkit asks a Standard account for an administrator to run it: everything on the
-    /// system's packages or its Flatpak installation, not the user's own files.
+    /// Whether it changes the system's packages or Flatpak installation, which takes an
+    /// administrator, not only the user's own files.
     fn system(&self) -> bool {
         match self {
             Plan::Pacman { .. } | Plan::Snap(_) | Plan::Remove(_) | Plan::InstallFile { .. } => {
@@ -198,7 +199,6 @@ impl Plan {
         }
     }
 
-    /// The Flatpak installation a run of `verb` may add software sources to.
     fn adds_sources(&self, verb: Verb) -> Option<Installation> {
         match self {
             Plan::FlatpakRef { at, .. } => Some(*at),
@@ -207,8 +207,7 @@ impl Plan {
         }
     }
 
-    /// What nothing installed needs before this uninstall, of the kind it may leave; None for one
-    /// that leaves nothing.
+    /// What nothing installed needs before this uninstall; None for one that leaves nothing.
     fn unneeded(&self) -> Option<Unneeded> {
         match self {
             Plan::Flatpak { .. } => Some(Unneeded::runtimes()),
@@ -217,7 +216,7 @@ impl Plan {
         }
     }
 
-    /// The desktop entries the installation of a Flatpak bundle, which names no app, exports.
+    /// What a bundle's installation exports, as a Flatpak bundle names no app.
     fn exported(&self) -> Entries {
         match self {
             Plan::Flatpak { at, .. } => startplace::exported(*at),
@@ -225,8 +224,7 @@ impl Plan {
         }
     }
 
-    /// The desktop entries this install, which went through, brought; `had` is what
-    /// [`Plan::exported`] gave before it.
+    /// `had` is what [`Plan::exported`] gave before the install.
     fn brought(&self, had: &Entries) -> Entries {
         use reprisefs::sysinfo::Family;
         match self {
@@ -240,7 +238,6 @@ impl Plan {
         }
     }
 
-    /// Has the install of a Flatpak go into the user's own installation (`only_me`) or the system's.
     fn install_into(&mut self, only_me: bool) {
         let into = match only_me {
             true => Installation::User,
@@ -301,7 +298,6 @@ struct Stopper {
 }
 
 impl Stopper {
-    /// Forget the last run's job, keeping the private copy's folder.
     fn new_run(&mut self) {
         self.tid = None;
         self.pidfd = None;
@@ -311,7 +307,6 @@ impl Stopper {
 
 type Poster = repriseapp::Poster<Msg>;
 
-/// What the sheet starts a run with.
 #[derive(Debug, Default)]
 struct Go {
     /// Its box is checked: an install only for this user, an uninstall with the settings.
@@ -337,8 +332,7 @@ fn os_name() -> String {
     reprisefs::sysinfo::os_release(&text).name
 }
 
-/// The names of the packages PackageKit `ids` name, with apt's `:arch` on a foreign architecture
-/// given the `native` one.
+/// With apt's `:arch` on a foreign architecture.
 fn names(ids: &[String], native: &str) -> Vec<String> {
     ids.iter()
         .map(|id| guard::package_name(id, native))
@@ -350,7 +344,6 @@ fn named(names: &[String]) -> (usize, String) {
     named_to(6, names)
 }
 
-/// [`named`] with at most `most` of the names.
 fn named_to(most: usize, names: &[String]) -> (usize, String) {
     let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
     names.sort_unstable();
@@ -363,8 +356,7 @@ fn named_to(most: usize, names: &[String]) -> (usize, String) {
     (n, list)
 }
 
-/// "Uninstalling it also removes 2 packages that need it: a, b." for the other packages a change
-/// touches, by `names`; empty when there are none.
+/// "Uninstalling it also removes 2 packages that need it: a, b.", or nothing without `names`.
 fn also(names: &[String], verb: Verb) -> String {
     if names.is_empty() {
         return String::new();
@@ -376,8 +368,7 @@ fn also(names: &[String], verb: Verb) -> String {
     }
 }
 
-/// A package file's note for the other packages its dry run touches: [`also`]'s install sentence,
-/// then "Installing it removes 1 package: foo." (or "It removes ..." after the first).
+/// [`also`]'s install sentence, then "Installing it removes 1 package: foo."
 fn install_note(t: &packagekit::Touched, native: &str) -> String {
     let added = also(&names(&t.added, native), Verb::Install);
     if t.removed.is_empty() {
@@ -418,7 +409,6 @@ fn install_of(i: Installation) -> Install {
     }
 }
 
-/// The program with desktop file `file`: what removes it and what it is.
 fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
     let text = reprisefs::apps::read_desktop_file(file).unwrap_or_default();
     let id = file
@@ -482,7 +472,6 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
     (found, plan)
 }
 
-/// Reads the Flatpak app `app` in `at`, by its `reference` where one is known.
 fn read_flatpak(app: String, reference: Option<&str>, at: Installation, found: &mut Found) -> Plan {
     match flatpak::info(install_of(at), reference.unwrap_or(&app)) {
         Ok(info) => {
@@ -498,7 +487,6 @@ fn read_flatpak(app: String, reference: Option<&str>, at: Installation, found: &
     }
 }
 
-/// The program `target` names other than by a file, which is one the list offers.
 fn read_named(target: &Target, conn: Option<&Connection>) -> (Found, Plan) {
     let name = target.first_name();
     let mut found = Found {
@@ -566,7 +554,6 @@ fn read_named(target: &Target, conn: Option<&Connection>) -> (Found, Plan) {
     (found, plan)
 }
 
-/// Reads the package `name`, which is `named` in the list, for its commands to go.
 fn command_plan(name: &str, named: Named, conn: Option<&Connection>, found: &mut Found) -> Plan {
     let (commands, unread) = match named {
         Named::Command(commands, unread) => (commands, unread),
@@ -597,7 +584,7 @@ fn command_plan(name: &str, named: Named, conn: Option<&Connection>, found: &mut
     plan
 }
 
-/// The one of `all` that `is` it; without one the note says that it is gone, or why it can't be told.
+/// Without one the note says that it is gone, or why it can't be told.
 fn known<T>(all: Result<Vec<T>, String>, is: impl Fn(&T) -> bool, found: &mut Found) -> Option<T> {
     match all {
         Ok(all) => {
@@ -620,8 +607,7 @@ fn not_there(found: &mut Found) -> Plan {
     Plan::Nothing
 }
 
-/// What stops working with a package that holds the `commands`, beside the note `kept`. The settings
-/// of the system that could not be read for them come first, as a long note is cut at its end.
+/// The settings that could not be read come first, as a long note is cut at its end.
 fn command_note(commands: &[String], unread: &[String], kept: &str) -> String {
     let (count, list) = named(commands);
     let stops = tr!("installer-note-commands", count = count, list = list);
@@ -632,8 +618,7 @@ fn command_note(commands: &[String], unread: &[String], kept: &str) -> String {
     format!("{unchecked} {stops} {kept}")
 }
 
-/// Moves the AppImage `image` to the Recycle Bin, or takes away its entry alone where it is gone.
-/// One whose drive is away keeps both.
+/// Only the entry goes where the file is gone. One whose drive is away keeps both.
 fn appimage_plan(image: PathBuf, found: &mut Found) -> Plan {
     let size = image.metadata().ok().map(|m| m.len());
     let path = reprisefs::names::shown_line(&image.to_string_lossy(), usize::MAX);
@@ -656,8 +641,7 @@ fn appimage_plan(image: PathBuf, found: &mut Found) -> Plan {
     Plan::AppImage(image)
 }
 
-/// Has `trash` take `image`, then `leave_start` its entry: a file that can't go, or may only be
-/// away, leaves both.
+/// A file that can't go, or may only be away, keeps its entry.
 fn remove_appimage(
     image: &Path,
     trash: impl FnOnce(&Path) -> std::io::Result<()>,
@@ -674,14 +658,12 @@ fn to_recycle_bin(path: &Path) -> std::io::Result<()> {
     reprisefs::trash::trash(path, None).map(|_| ())
 }
 
-/// The settings that can go with the Flatpak `app`.
 fn own_settings(app: &str) -> Option<Settings> {
     let installs = reprisefs::flatpak::installations();
     Settings::of(app, &std::env::home_dir()?, &installs)
 }
 
-/// Uninstalls the Flatpak app `app` from `at`. Without `info`, which Flatpak could not tell, the
-/// note says so and it goes by its `reference`, or by its id where none is known.
+/// Without `info` the note says so, and it goes by its `reference`, or its id without one.
 fn flatpak_plan(
     app: String,
     reference: Option<&str>,
@@ -725,7 +707,7 @@ fn flatpak_plan(
     Plan::Flatpak { at, args }
 }
 
-/// Reads snap `name`, whose programs snapd wrote entries of beside `file`.
+/// snapd wrote the entries of its programs beside `file`.
 fn read_snap(name: String, file: &Path, found: &mut Found) -> Plan {
     found.programs.snap = Some(name.clone());
     found.programs.add(&startplace::of_snap(file, &name));
@@ -754,7 +736,6 @@ fn read_snap(name: String, file: &Path, found: &mut Found) -> Plan {
     }
 }
 
-/// What goes with the snap `name`.
 fn snap_note(name: &str, runs_by_itself: bool) -> String {
     let files = tr!("installer-note-snap-files", name = name);
     match runs_by_itself {
@@ -763,8 +744,7 @@ fn snap_note(name: &str, runs_by_itself: bool) -> String {
     }
 }
 
-/// The sheet's rows for a launcher with desktop entry `text`: the Flatpak app that installed it,
-/// named by `name_of` where it can.
+/// `name_of` names the Flatpak app that installed it, where it can.
 fn launcher_facts(text: &str, name_of: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     let kv = reprisefs::apps::desktop_entry_kv(text);
     match kv
@@ -795,7 +775,6 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
     package_plan(c, id, found).await
 }
 
-/// Reads the installed package `id` and what its dry run removes.
 async fn package_plan(c: &Connection, id: String, found: &mut Found) -> Plan {
     let native = guard::native_arch();
     let name = guard::package_name(&id, native);
@@ -838,10 +817,8 @@ async fn package_plan(c: &Connection, id: String, found: &mut Found) -> Plan {
     }
 }
 
-/// Removes package `id` unless its successful dry run, which also removes `others`, takes a
-/// package the guard keeps given the set `essential` marks (asked with the same `native`); the
-/// note says which. Packages of a foreign architecture go by `name:arch` (see
-/// [`guard::package_name`]).
+/// Refused when the dry run, which also removes `others`, takes a package the guard keeps. Packages
+/// of a foreign architecture go by `name:arch` ([`guard::package_name`]).
 fn remove_plan(
     id: String,
     others: &[String],
@@ -875,9 +852,8 @@ fn remove_plan(
     Plan::Remove(id)
 }
 
-/// `plan` for a package with the files of `list`, one a line, refused when a command of it is among
-/// the `shells` that accounts sign in with. The note names what goes with it before the settings
-/// that call it, as a long note is cut at its end.
+/// Refused when a command in `list` is among the `shells` accounts sign in with. The note names
+/// what goes before the settings that call it, as a long note is cut at its end.
 fn used_plan(
     plan: Plan,
     list: &str,
@@ -911,8 +887,7 @@ fn used_plan(
 /// Who a Flatpak is installed for, as the notes' `$who` spells it: every user, then this one.
 const FOR: [&str; 2] = ["all", "me"];
 
-/// A `.flatpakref`'s facts. Its repository and the runtime's are added as remotes that stay, so the
-/// note says where the runtime comes from.
+/// Both repositories stay as remotes, so the note says where the runtime comes from.
 fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
     let host = |url| reprisefs::software::source_host(url).unwrap_or_default();
     let source = host(&r.url);
@@ -953,8 +928,8 @@ fn bad_ref(why: BadRef) -> String {
     }
 }
 
-/// Who built a package. `checked`: pacman will check a `.sig` beside the file as it installs it;
-/// that proves a key pacman trusts signed it, not that the named packager did.
+/// `checked`: pacman checks a `.sig` as it installs, which proves a key it trusts signed the file,
+/// not that the named packager did.
 fn packager(name: String, checked: bool) -> String {
     match (name.is_empty(), checked) {
         (true, _) => String::new(),
@@ -963,13 +938,13 @@ fn packager(name: String, checked: bool) -> String {
     }
 }
 
-/// A file's `name` on one line, without format characters.
+/// On one line, without format characters.
 fn shown_name(name: Option<&std::ffi::OsStr>) -> String {
     name.map(|n| reprisefs::names::shown_line(&n.to_string_lossy(), usize::MAX))
         .unwrap_or_default()
 }
 
-/// Package file `path`, the sheet's private copy: what it is and what installs it.
+/// `path` is the sheet's private copy.
 fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Plan) {
     let file_name = shown_name(path.file_name());
     let mut found = Found {
@@ -1081,8 +1056,8 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
     (found, plan)
 }
 
-/// Whether PackageKit's backend installs Debian packages. An Arch package goes through pacman
-/// itself: PackageKit's pacman backend takes no zstd packages and wants every file signed.
+/// An Arch package goes through pacman itself: PackageKit's pacman backend takes no zstd packages
+/// and wants every file signed.
 async fn packagekit_takes_debs(c: &Connection) -> bool {
     let wanted = ["application/vnd.debian.binary-package", "application/x-deb"];
     packagekit::file_types(c)
@@ -1090,9 +1065,8 @@ async fn packagekit_takes_debs(c: &Connection) -> bool {
         .is_ok_and(|t| t.iter().any(|t| wanted.contains(&t.as_str())))
 }
 
-/// An Arch package: pacman lists what it pulls in, and installs it unless it `conflicts` with
-/// installed packages. `pacman -U --noconfirm` declines to remove those, so the sheet refuses up
-/// front, worded as the guard words it when one of them is kept.
+/// Refused when it `conflicts` with installed packages: `pacman -U --noconfirm` declines to remove
+/// them. The note is the guard's when one of them is kept.
 fn pacman_plan(path: &Path, name: &str, conflicts: &[String], found: &mut Found) -> Plan {
     if !conflicts.is_empty() {
         let names: Vec<&str> = conflicts.iter().map(String::as_str).collect();
@@ -1128,7 +1102,7 @@ fn conflict_note(names: &[String]) -> String {
     tr!("installer-conflicts", count = n, list = list)
 }
 
-/// How version `file` of a package stands to its `installed` version, as `order` ranks the two.
+/// `order` ranks the two versions.
 fn standing(
     installed: Option<String>,
     file: &str,
@@ -1148,7 +1122,6 @@ fn standing(
     }
 }
 
-/// Whether installing over `installed` needs PackageKit's leave to reinstall or downgrade.
 fn replaces(installed: &Installed) -> bool {
     matches!(installed, Installed::Same(_) | Installed::Downgrade { .. })
 }
@@ -1166,8 +1139,7 @@ async fn simulate_file(c: &Connection, file: &str, name: &str, found: &mut Found
     }
 }
 
-/// Installs package file `file` (package `name`) unless its dry run, which `touched`, removes a
-/// package the guard keeps; the note says which. `native` is dpkg's architecture.
+/// Refused when the dry run removes a package the guard keeps.
 fn file_plan(
     touched: &packagekit::Touched,
     native: &str,
@@ -1196,7 +1168,7 @@ fn lock(s: &Mutex<Stopper>) -> std::sync::MutexGuard<'_, Stopper> {
     s.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Run `plan`, posting its progress. `handoff` is for a program that asks on in its own window.
+/// `handoff` is for a program that asks on in its own window.
 fn run(
     plan: &Plan,
     verb: Verb,
@@ -1324,7 +1296,6 @@ fn stoppable(fd: flatpak::Pidfd, poster: &Poster, stop: &Mutex<Stopper>) {
     poster.post(Msg::Cancellable(true));
 }
 
-/// Run `flatpak ARGS` on `at`, letting it add the runtime's `source`.
 fn run_flatpak(
     at: Install,
     args: &[String],
@@ -1370,8 +1341,8 @@ fn run_flatpak(
     }
 }
 
-/// After a cancelled Flatpak job, once the installation holds still: Ok when its app came or
-/// went anyway, else Err(()) once the runtimes that came for it alone are uninstalled again.
+/// After a cancelled job, once the installation holds still: Ok when its app came or went anyway,
+/// else the runtimes that came for it alone are uninstalled again.
 fn settle_cancel(
     at: Install,
     before: &flatpak::Refs,
@@ -1405,8 +1376,7 @@ fn settle_cancel(
     }
 }
 
-/// Where `file`'s private copy goes: `$XDG_RUNTIME_DIR` (else the temp folder) when it has the
-/// room, else `/var/tmp` on disk, which root's installers read as well.
+/// On tmpfs when it has the room, else in `/var/tmp`, which root's installers read as well.
 fn copy_parent(file: &Path) -> PathBuf {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -1416,8 +1386,8 @@ fn copy_parent(file: &Path) -> PathBuf {
     pkgfile::copy_parent(&runtime, Path::new("/var/tmp"), size, pkgfile::free_bytes)
 }
 
-/// Read `target`, post what it is, then run it each time `go` says so, until it ends other than by a
-/// dismissed password prompt or a source to name first.
+/// Runs `target` each time `go` says so, until it ends other than by a dismissed password prompt or
+/// a source to name first.
 fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
     let conn = zbus::block_on(Connection::system()).ok();
     let removes = match &target {
@@ -1545,8 +1515,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
     }
 }
 
-/// What the last page of `plan` says in place of the note it asked with, None to keep that; `gone`
-/// is [`Found::gone`].
+/// None keeps the note it asked with; `gone` is [`Found::gone`].
 fn last_note(plan: &Plan, gone: &str) -> Option<String> {
     match plan {
         Plan::AppImage(_) => Some(tr!("installer-done-appimage")),
@@ -1556,8 +1525,8 @@ fn last_note(plan: &Plan, gone: &str) -> Option<String> {
     }
 }
 
-/// Has the last page of an install say where in Start the entries it `brought` are, after `left`
-/// ([`left_note`]), and offer to run a lone one.
+/// Says where in Start the entries are, after `left` ([`left_note`]), and offers to run a lone
+/// one.
 fn tell_start(brought: &Entries, left: Option<String>, poster: &Poster) {
     let (listed, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
     let found = InStart::of(brought, &listed, &files);
@@ -1573,8 +1542,7 @@ fn tell_start(brought: &Entries, left: Option<String>, poster: &Poster) {
     }
 }
 
-/// Moves the settings `own` of the uninstalled `programs` to the Recycle Bin; what the last page
-/// says of them.
+/// Returns what the last page says of them.
 fn take_settings(own: &Settings, programs: &Programs, poster: &Poster) -> String {
     poster.post(Msg::Progress {
         fraction: None,
@@ -1588,9 +1556,8 @@ fn take_settings(own: &Settings, programs: &Programs, poster: &Poster) -> String
 /// How long the Flatpak installations hold still before the last page looks again.
 const CLEANED_SETTLE: Duration = Duration::from_secs(1);
 
-/// Has the last page of an uninstall say, after what it `kept`, what it left that nothing needs,
-/// past what nothing needed before it (`old`), and follow the runtimes among that until they are
-/// gone.
+/// Adds to the last page, after what it `kept`, what the uninstall left that nothing needs, past
+/// what nothing needed before it (`old`), and follows those runtimes until they are gone.
 fn tell_unneeded(old: Option<Unneeded>, kept: &str, poster: &Poster) {
     let Some(old) = old else {
         return;
@@ -1620,8 +1587,7 @@ fn tell_unneeded(old: Option<Unneeded>, kept: &str, poster: &Poster) {
     }
 }
 
-/// The hosts of the sources in `now` that `before` lacks. One without an address holds a bundle
-/// and adds nothing to install from.
+/// A source without an address holds a bundle and adds nothing to install from.
 fn added_hosts(before: &[(String, String)], now: &[(String, String)]) -> Vec<String> {
     (now.iter()
         .filter(|s| !s.1.is_empty() && !before.contains(s)))
@@ -1638,15 +1604,14 @@ fn with_added(added: &[String], why: String) -> String {
     tr!("installer-sources-stay", count = n, list = list, why = why)
 }
 
-/// What the page of an install that went through says of the sources `added` to `at`, another
-/// installation, by an earlier try; None without any.
+/// Names the sources an earlier try `added` to `at`, another installation.
 fn left_note(at: Installation, added: &[String]) -> Option<String> {
     let who = FOR[usize::from(at == Installation::User)];
     let (n, list) = named(added);
     (n > 0).then(|| tr!("installer-sources-left", who = who, count = n, list = list))
 }
 
-/// Ask the running job to stop: SIGINT to `flatpak`, `Cancel` to the PackageKit transaction.
+/// SIGINT to `flatpak`, `Cancel` to the PackageKit transaction.
 fn cancel(stop: &Arc<Mutex<Stopper>>) {
     let mut s = lock(stop);
     s.cancelled = true;
@@ -1673,30 +1638,24 @@ struct Installer {
     form: Option<Form>,
     /// The sheet changed since the form was built.
     stale: bool,
-    /// The programs it uninstalls, and the settings that can go with them.
     programs: Programs,
     settings: Option<Settings>,
-    /// Wakes the sheet for its next look at them.
+    /// Wakes the sheet to look again whether a program it uninstalls is open.
     waker: Option<repriseapp::Waker>,
-    /// When that look is due, while one of them is open.
+    /// When it looks again, while one is open.
     look_at: Option<Instant>,
-    /// What the form asks ([`Sheet::question`]).
     question: Option<(String, Option<String>)>,
-    /// The fonts the form was laid out in.
     fonts: Option<FontConfig>,
     worker: Option<Receiver<Msg>>,
     go: Option<Sender<Go>>,
-    /// The notes for every user and only for this one, and whether the first asks for an
-    /// administrator, while the sheet offers both.
+    /// The notes for every user and only for this one, and whether the first takes an
+    /// administrator.
     scopes: Option<([String; 2], bool)>,
     /// The worker, joined when the program ends so the file's private copy is deleted.
     thread: Option<std::thread::JoinHandle<()>>,
     stop: Arc<Mutex<Stopper>>,
-    /// The hosts it installs from, which the sheet must show whole.
     hosts: Vec<String>,
-    /// The hosts of the sources its runs added.
     added: Vec<String>,
-    /// What Run starts.
     runs: Option<Box<AppEntry>>,
     icon: Option<String>,
     icon_loaded: bool,
@@ -1812,8 +1771,7 @@ impl Installer {
         }
     }
 
-    /// Take what the worker posted. A worker gone before it ended the job (it panicked) ends it
-    /// as failed, so Close works again.
+    /// A worker gone before it ended the job (it panicked) ends it as failed, so Close works again.
     fn drain(&mut self) {
         while let Some(rx) = &self.worker {
             match rx.try_recv() {
@@ -1945,7 +1903,7 @@ impl Installer {
         }
     }
 
-    /// Looks which program to uninstall is open, which the question says; true when that changed.
+    /// True when that changed.
     fn look_if_open(&mut self) -> bool {
         let open = self.programs.open(&reprisebus::appslice::own_slice());
         let changed = open != self.sheet.open.as_deref();
@@ -1957,8 +1915,8 @@ impl Installer {
         changed
     }
 
-    /// Asks for another look while the question names an open program: the window it closes with
-    /// goes, and gives the sheet the focus, before its last process does.
+    /// The window an open program closes with goes, and gives the sheet the focus, before its last
+    /// process does.
     fn look_again(&mut self) {
         let names_one =
             matches!(self.sheet.stage, Stage::Asking { .. }) && self.sheet.open.is_some();
@@ -1972,8 +1930,7 @@ impl Installer {
         }
     }
 
-    /// The note and the shield say what the sheet's box picks. The settings of an open program
-    /// stay.
+    /// The settings of an open program stay.
     fn follow_box(&mut self) {
         if let Some(own) = &self.settings {
             let open = self.sheet.open.is_some();
@@ -2064,7 +2021,7 @@ impl Installer {
         }
     }
 
-    /// Starts the installed program with the command line, app scope and folder Start gives it.
+    /// With the command line, app scope and folder Start gives it.
     fn run_installed(&mut self) -> Reply {
         let Some(app) = &self.runs else {
             return Reply::none();
@@ -2085,7 +2042,6 @@ impl Installer {
         }
     }
 
-    /// The note says `why` the program did not start.
     fn not_run(&mut self, why: String) -> Reply {
         log::warn!("run: {why}");
         self.sheet.note = why;
@@ -2245,7 +2201,6 @@ impl Drop for Installer {
     }
 }
 
-/// Runs the sheet for `target`.
 pub fn main(target: Target) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     repriseapp::run(Box::new(Installer::new(target))).unwrap_or_else(|e| e.exit());
@@ -3367,8 +3322,7 @@ mod tests {
         }
     }
 
-    /// [`used_plan`] with `note` for a package with the files of `list` and "/usr/bin/fish" as a
-    /// login shell, on a computer with the settings `files`.
+    /// On a computer with the settings `files`, where "/usr/bin/fish" is a login shell.
     fn used(name: &str, list: &str, note: &str, files: &[(&str, &str)]) -> (Plan, Found) {
         let dir = root(name, files);
         let called = Called::read(&dir);

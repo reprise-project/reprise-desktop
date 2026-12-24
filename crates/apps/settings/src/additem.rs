@@ -12,7 +12,6 @@ use reprisekit::tr;
 
 pub const CLIENT: (i32, i32) = (340, 319);
 
-/// The icon of a listed program that names none.
 const GENERIC_ICON: &str = "application-x-executable";
 
 const ROWS: Rows = Rows {
@@ -51,33 +50,30 @@ pub struct AddItemDialog {
     pub icons_due: bool,
 }
 
-/// `app`'s command line, empty for an entry Reprise refuses to run.
+/// Empty for an entry Reprise refuses to run.
 pub fn command_for(app: &AppEntry, terminal: &str) -> String {
     apps::command_line(&launch_args(app, terminal))
 }
 
-/// The arguments that run `app`, none for an entry Reprise refuses to run.
 fn launch_args(app: &AppEntry, terminal: &str) -> Vec<String> {
     (apps::typed_argv(app, terminal).unwrap_or_default().iter())
         .map(|a| a.to_string_lossy().into_owned())
         .collect()
 }
 
-/// `arg` without its folder.
 fn base(arg: &str) -> &str {
     arg.rsplit('/').next().unwrap_or_default()
 }
 
-/// The executable `command` starts, without its folder.
+/// Without its folder.
 fn program(command: &str) -> String {
     let (program, _) = apps::exec_program_and_rest(command);
     base(&program).to_string()
 }
 
-/// The listed program `command` runs, for its icon. The program whose command line (field
-/// codes dropped, or as its terminal runs it) starts the most of `command`'s arguments wins;
-/// a launcher alone ([`apps::wraps`], a terminal) matches only itself. With none, the one program
-/// starting the same executable, unless that is a launcher. A tie matches none.
+/// The program whose command line starts the most of `command`'s arguments, else the only one with
+/// the same executable. A launcher alone ([`apps::wraps`], a terminal) matches only itself, and a
+/// tie matches none.
 fn program_for<'a>(apps: &'a [AppEntry], command: &str, terminal: &str) -> Option<&'a AppEntry> {
     let typed = apps::exec_argv(command);
     let first = base(typed.first()?);
@@ -129,9 +125,7 @@ fn program_for<'a>(apps: &'a [AppEntry], command: &str, terminal: &str) -> Optio
 }
 
 impl AddItemDialog {
-    /// nothing picked and both fields empty. Only the shown ones are
-    /// listed: the app index also holds NoDisplay entries, which open
-    /// files but are not started on their own.
+    /// Lists the shown ones only: the app index also holds NoDisplay entries.
     pub fn new(mut apps: Vec<AppEntry>, terminal: &str) -> AddItemDialog {
         apps.retain(|a| a.shown);
         let rows = apps::shown_names(&apps, &(0..apps.len()).collect::<Vec<_>>());

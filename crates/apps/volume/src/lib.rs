@@ -1,18 +1,6 @@
-//! Volume Control: the mixer window. A menu bar over one column per line
-//! (the output device and each program playing sound, or each recording
-//! device) with balance, volume and Mute or Select (and a program's output
-//! combo with two outputs or more), and a status bar naming the device.
-//! Options opens Properties and turns Advanced Controls on, which
-//! puts an Advanced button under the first column.
-//!
-//! The window takes the size its columns want ([`fit`]). `--record` opens
-//! the Recording view. Writes go out at once through `repriseaudio`; a volume
-//! or balance write sets each channel, so balance survives a volume change.
-//! Hidden columns and Advanced Controls persist ([`state`]). Under Glass the
-//! columns wear their programs' icons (looked up as the tray's volume popup
-//! does), a title cut to fit shows whole in a tip, and in the Playback view
-//! a peak meter beside each volume trackbar follows what the line plays while
-//! the window shows.
+//! Volume Control: one column per output device and playing program, or per recording device
+//! (docs/programs.md). A volume or balance write sets each channel, so balance survives a volume
+//! change. Hidden columns and Advanced Controls persist ([`state`]).
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -92,10 +80,8 @@ enum Level {
     Levels(Vec<f64>),
 }
 
-/// The write a moved slider makes on a node with channels `ch`. Only the
-/// moved slider is read: a volume keeps the node's balance and vice versa,
-/// so neither snaps to the other's steps. A node with no left and right
-/// takes no balance.
+/// Reads only the moved slider, so a volume and a balance never snap to each other's steps. A
+/// node with no left and right takes no balance.
 fn level_write(
     ch: &repriseaudio::Channels,
     slid: Slid,
@@ -310,7 +296,6 @@ impl Volume {
         (up && !kept, rest.is_some() && !kept)
     }
 
-    /// A tick while a tip waits: it comes up once the rest lasted [`TIP_DELAY`].
     fn tip_tick(&mut self) -> Reply {
         match &mut self.tip {
             Some((r, up)) if !*up => match r.due(Instant::now(), TIP_DELAY) {
@@ -1121,7 +1106,7 @@ impl repriseapp::Extended for Volume {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
+/// `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let view = if args.iter().any(|a| a == "--record") {
@@ -1347,7 +1332,6 @@ mod tests {
         assert_eq!(v.bar.hot, None);
     }
 
-    /// Writes target/volume-window.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_window() {
@@ -1391,9 +1375,6 @@ mod tests {
         assert_eq!(v.initial_size().0, fit, "one column widens to the title");
     }
 
-    /// At 200% in a window cut shorter than the columns at their shortest, the window asks for
-    /// the bar's width more, the body scrolls down, Tab brings each control into view, and a
-    /// column under the status line takes no press there.
     #[test]
     fn a_window_too_short_for_its_columns_scrolls_the_body() {
         let snap = Snapshot {
@@ -1461,8 +1442,6 @@ mod tests {
         assert_eq!(v.down.offset().1, 0);
     }
 
-    /// The body cut short at 200% under each interface: the columns beside the bar, scrolled to
-    /// the top and to the bottom.
     #[test]
     fn at_200_percent_the_body_cut_short_pins() {
         use reprisekit::interface::Interface;

@@ -68,7 +68,6 @@ pub fn cells(j: &Job, is_12h: bool) -> Vec<String> {
     ]
 }
 
-/// Document `j`'s menu, greyed without one, every row shielded when changing it `asks`.
 fn document_rows(j: Option<&Job>, asks: bool) -> Vec<(MenuItem, Option<Outcome>)> {
     let state = j.map(|j| j.state);
     let id = j.map_or(0, |j| j.id);
@@ -110,7 +109,6 @@ pub struct Queue {
     pub alt_arm: AltArm,
     status: String,
     is_12h: bool,
-    /// Which menu rows ask for an administrator ([`Queue::shield`]).
     prompts: cups::Prompts,
     /// The menu bar's rows waited for its open menu to close ([`Queue::freshen`]).
     stale: bool,
@@ -119,7 +117,6 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// The open menu (the bar's or the context menu), for the host's popups.
     pub fn popup(&mut self) -> Box<dyn Hosted + '_> {
         match self.bar.open {
             Some(_) => Box::new(&mut self.bar),
@@ -188,12 +185,10 @@ impl Queue {
         self.set_menus(s);
     }
 
-    /// The rows of document `j`'s menu.
     fn rows_of(&self, j: Option<&Job>) -> Vec<(MenuItem, Option<Outcome>)> {
         document_rows(j, j.is_some_and(|j| self.prompts.for_job(j, &self.user)))
     }
 
-    /// Shields the menu rows that `prompts` says ask for an administrator.
     pub fn shield(&mut self, prompts: cups::Prompts, s: &Snapshot) {
         self.prompts = prompts;
         self.set_menus(s);
@@ -385,7 +380,6 @@ impl Queue {
         redraw(self.list.release(ctx).redraw)
     }
 
-    /// The window lost the keyboard: the menu bar leaves keyboard mode.
     pub fn blur(&mut self) -> Outcome {
         let lit = self.bar.is_active();
         self.bar.close();
@@ -446,7 +440,6 @@ impl Queue {
         }
     }
 
-    /// Shift+F10 or the Menu key: the selected document's menu under its row, its first row picked.
     fn keyboard_menu(&mut self, ctx: &Ctx) -> Outcome {
         let (x, y) = self
             .list

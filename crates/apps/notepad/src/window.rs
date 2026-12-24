@@ -3,13 +3,12 @@
 use super::*;
 
 pub(crate) const EDIT_PX: u32 = 13;
-/// The status bar's fixed panels at 100% text: the caret's line and column (its least width,
-/// see [`fit_panel_w`]), the line ends ("CRLF"), the encoding (its least width) and the zoom
-/// ("500%" clear of the grip).
+/// The status bar's fixed panels at 100% text. The position's and the encoding's are least widths
+/// ([`fit_panel_w`]); the zoom's holds "500%" clear of the grip.
 const POSITION_PANEL_W: i32 = 140;
 const LINE_END_PANEL_W: i32 = 56;
 const ENCODING_PANEL_W: i32 = 130;
-/// The encoding's place among [`Notepad::status`]'s panels.
+/// Among [`Notepad::status`]'s panels.
 pub(crate) const ENCODING_PANEL: usize = 3;
 const ZOOM_PANEL_W: i32 = 76;
 
@@ -17,14 +16,14 @@ const ZOOM_PANEL_W: i32 = 76;
 /// width they wrap at.
 pub(crate) type Shape = (usize, i32, Option<i32>);
 
-/// A field at 100% text that holds `widest`, at least `least` wide.
+/// A field at 100% text that holds `widest`.
 fn fit_panel_w(ctx: &Ctx, widest: &str, least: i32) -> i32 {
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
     let fit = statusbar::fit_width(&ctx.text, widest, px, statusbar::TEXT_PAD, u);
     fit.max(least)
 }
 
-/// The text box's font, set in its italic face for an italic pick.
+/// Drawn in `text`'s italic face for an italic pick.
 pub(crate) struct EditFont {
     text: TextRenderer,
     italic: bool,
@@ -39,7 +38,7 @@ impl EditFont {
     }
 }
 
-/// The font `s` names; with no family named, the fixed-pitch face plain text is set in.
+/// With no family named, the fixed-pitch face plain text is set in.
 pub(crate) fn edit_font(s: &Settings) -> EditFont {
     use reprisekit::theme::FontConfig;
     let text = match s.font.is_empty() {
@@ -57,16 +56,14 @@ pub(crate) fn edit_font(s: &Settings) -> EditFont {
     }
 }
 
-/// The family a font with no family named is set in: the first of
-/// [`reprisekit::text::MONOSPACE`] installed.
+/// The first installed of [`reprisekit::text::MONOSPACE`].
 pub(crate) fn default_family(families: &[String]) -> Option<&str> {
     reprisekit::text::MONOSPACE
         .into_iter()
         .find(|f| families.iter().any(|g| g == f))
 }
 
-/// Time/Date's stamp: the time as the LC_TIME locale writes it (12- or 24-hour), then its
-/// short date.
+/// The time as the LC_TIME locale writes it (12- or 24-hour), then its short date.
 pub(crate) fn local_stamp(secs: i64) -> String {
     use reprisefs::locale;
     let tm = locale::localtime(secs);
@@ -88,7 +85,6 @@ pub(crate) struct MainShown {
 }
 
 impl Notepad {
-    /// Notes that `ctx` is aimed at `win`, and the main window's size when it is the main one.
     pub(crate) fn aim(&mut self, win: WinId, ctx: &Ctx) {
         self.aimed = win;
         if win == MAIN {
@@ -96,7 +92,7 @@ impl Notepad {
         }
     }
 
-    /// The main window's client area, also while `ctx` is aimed at a dialog.
+    /// Also while `ctx` is aimed at a dialog.
     fn client(&self, ctx: &Ctx) -> Rect {
         let (w, h) = match self.main_size {
             Some(size) if self.aimed != MAIN => size,
@@ -116,8 +112,7 @@ impl Notepad {
             .reaching(ctx.menu_within())
     }
 
-    /// The status bar reserves no space of its own, so the edit gives up its height here, under
-    /// a `menu_h` menu bar.
+    /// The edit gives up its height for the bars.
     pub(crate) fn edit_height(&self, h: i32, menu_h: i32, bar_h: i32) -> i32 {
         let bar = if self.status_bar { bar_h } else { 0 };
         h - menu_h - bar
@@ -168,9 +163,9 @@ impl Notepad {
             .follow(self.mono.get(), &self.metrics, &self.edit, &lay, 1);
     }
 
-    /// After the text area's rows or width change (the status bar, a resize, the text size),
-    /// scrolls the caret's row back into view if it was in view before, and the text's end back to
-    /// the end of an area that has room for more. Main window only: `ctx` must hold its size.
+    /// After the text area changes size, scrolls the caret's row back into view if it was in view
+    /// before, and the text's end back to the end of an area with room for more. `ctx` must hold
+    /// the main window's size.
     pub(crate) fn hold_caret(&mut self, ctx: &Ctx) {
         let lay = self.edit_layout(ctx);
         let shape = (lay.rows, lay.inner.width, lay.wrap);
@@ -211,8 +206,8 @@ impl Notepad {
         self.scroll_to_caret(ctx);
     }
 
-    /// Scrolls the text `by` rows; past either end of a page of a file shown a page at a time
-    /// the next page in that direction shows from its near end.
+    /// Past either end of a page of a file shown a page at a time, the next page that way shows
+    /// from its near end.
     pub(crate) fn scroll(&mut self, by: i64, ctx: &Ctx) -> bool {
         let lay = self.edit_layout(ctx);
         if self.view.scroll_lines(by, &lay) {

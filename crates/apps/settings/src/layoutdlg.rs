@@ -1,5 +1,4 @@
-//! The Add Layout dialog the Keyboard page's Add... opens: a layout and one of
-//! its variants from the xkb registry. Laid out like the Shortcut dialog.
+//! The Add Layout dialog: a layout and one of its variants from the xkb registry.
 
 use reprisefs::xkb::Layout;
 use reprisekit::controls::combo::{Combo, ListItem};
@@ -13,7 +12,6 @@ const ROWS: Rows = Rows {
     client: CLIENT,
     label_w: 64,
 };
-/// The two rows' combo tops.
 const ROW_Y: [i32; 2] = [MARGIN, MARGIN + 28];
 const DROP_ROWS: usize = 12;
 
@@ -28,14 +26,14 @@ const FIRST: &str = "us";
 pub enum Outcome {
     None,
     Redraw,
-    /// OK: the (layout, variant) codes, the variant empty for none.
+    /// The (layout, variant) codes, the variant empty for none.
     Accept(String, String),
     Cancel,
 }
 
 pub struct LayoutDialog {
     pub form: Form,
-    /// The registry's layouts in the Layout combo's order, by description.
+    /// In the Layout combo's order, by description.
     layouts: Vec<Layout>,
 }
 
@@ -47,7 +45,6 @@ fn combo(id: &'static str, y: i32, items: Vec<ListItem>, selected: usize) -> Ite
     )
 }
 
-/// The Variant combo's rows for `l`: "None", then its variants.
 fn variant_items(l: Option<&Layout>) -> Vec<ListItem> {
     std::iter::once(ListItem::new(tr!("layoutdlg-none")))
         .chain(
@@ -79,8 +76,7 @@ impl LayoutDialog {
         LayoutDialog { form, layouts }
     }
 
-    /// A key or a click the host has already given the form, as what it
-    /// should do about it.
+    /// `ev` has already gone through the form.
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed(LAYOUT) => {
@@ -101,7 +97,7 @@ impl LayoutDialog {
         }
     }
 
-    /// The picked layout and variant codes; None with an empty registry.
+    /// None with an empty registry.
     pub fn value(&self) -> Option<(String, String)> {
         let l = self.layouts.get(self.picked(LAYOUT))?;
         let v = match self.picked(VARIANT) {

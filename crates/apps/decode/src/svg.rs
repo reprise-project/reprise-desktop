@@ -1,12 +1,10 @@
-//! `reprise-decode --serve`: SVG icons drawn by [`reprisesvg`] at each size asked, request after
-//! request, until stdin closes. A request this build cannot read is answered
-//! [`Drawn::Failed`] and ends the loop, since what follows it on stdin can no longer be framed.
+//! `reprise-decode --serve`: SVG icons drawn until stdin closes. A request this build cannot read
+//! is answered [`Drawn::Failed`] and ends the loop: what follows it can no longer be framed.
 
 use std::io::{self, Read, Write};
 
 use reprise_decode_protocol::serve::{Drawn, FILE_MAX, SvgRequest};
 
-/// Answers the SVG requests on `input` on `output` until `input` closes.
 pub fn serve(input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     while let Some(request) = SvgRequest::read_from(input)? {
         match request {
@@ -21,8 +19,7 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     Ok(())
 }
 
-/// Reads `r`'s file from `input` and writes one reply per size; a file past [`FILE_MAX`] is read
-/// past unkept.
+/// One reply per size. A file past [`FILE_MAX`] is read past unkept.
 fn answer(r: &SvgRequest, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     if r.len > FILE_MAX {
         let skipped = io::copy(&mut input.take(r.len), &mut io::sink())?;

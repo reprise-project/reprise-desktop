@@ -1,7 +1,5 @@
-//! The Start Menu page's Quick Launch group: whether the taskbar pins the
-//! folder's programs, then its buttons in order with Add..., Remove, Move Up
-//! and Move Down. Each button acts on the folder at once, as the Startup page
-//! does; the compositor watches the folder.
+//! The Start Menu page's Quick Launch group. Each button acts on the folder at once, as the Startup
+//! page does; the compositor watches the folder.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -24,7 +22,6 @@ pub const REMOVE: &str = "ql_remove";
 pub const UP: &str = "ql_up";
 pub const DOWN: &str = "ql_down";
 
-/// The group, under the Start menu's tree; it moves down with the page's extra height.
 fn group_rect(a: Area) -> Rect {
     Rect::new(X, 284 + a.dh, a.w, 156)
 }
@@ -45,7 +42,6 @@ pub struct Launcher {
     pub icon: Option<String>,
 }
 
-/// The group's items in `a`, for the Start Menu page to carry under its own.
 pub fn items(a: Area) -> Vec<Item> {
     let list_rect = list_rect(a);
     let mut items = vec![
@@ -84,7 +80,7 @@ pub fn items(a: Area) -> Vec<Item> {
     items
 }
 
-/// The folder's buttons in taskbar order: files the taskbar takes (a program's entry or a Reprise action).
+/// In taskbar order, only files the taskbar takes: a program's entry or a Reprise action.
 pub fn load(dir: &Path) -> Vec<Launcher> {
     let mut v: Vec<Launcher> = ql::files(dir)
         .into_iter()
@@ -111,9 +107,8 @@ pub fn store(dir: &Path, list: &[Launcher]) -> std::io::Result<()> {
     ql::write_order(dir, &files)
 }
 
-/// Write a button for `item` into `dir` and return its file. A picked program's
-/// `.desktop` is copied under its own name (renamed if changed) so the taskbar
-/// matches its windows; a typed command becomes a launcher of its own, wearing `item`'s icon.
+/// A picked program's `.desktop` is copied under its own name (renamed if changed) so the taskbar
+/// matches its windows; a typed command becomes a launcher of its own.
 pub fn add(dir: &Path, item: &NewItem) -> std::io::Result<String> {
     std::fs::create_dir_all(dir)?;
     let copied = item.app.as_ref().and_then(|a| {
@@ -166,7 +161,6 @@ pub fn selected(form: &Form) -> Option<usize> {
     }
 }
 
-/// Show `list` with row `pick` scrolled into view, then grey buttons with nothing to act on.
 pub fn fill(form: &mut Form, list: &[Launcher], pick: Option<usize>) {
     let visible = ((list_rect(Area::MIN).height - 4) / listbox::ROW_H) as usize;
 
@@ -245,7 +239,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A file naming an action the compositor has no button for is left out, as the taskbar does.
     #[test]
     fn a_file_with_an_unknown_action_is_no_button() {
         let dir = tmp("bogus");

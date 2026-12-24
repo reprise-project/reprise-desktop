@@ -1,6 +1,4 @@
-//! What reprise-updates knows and says, with no bus: the updates a check
-//! found (packages, Flatpak apps and runtimes, snaps, firmware), the app's phase,
-//! the lines the window and tray show, and when a balloon is worth sending.
+//! What reprise-updates knows and says, with no bus.
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
@@ -11,9 +9,8 @@ use reprisekit::tr;
 
 use crate::restart::Due;
 
-/// How much an update matters, as PackageKit rates it (firmware maps its
-/// urgency onto it, Flatpak and snaps are `Normal`). Most to least urgent, which is the
-/// order inside a group.
+/// As PackageKit rates it (firmware maps its urgency onto it, Flatpak and snaps are `Normal`). Most
+/// to least urgent, the order inside a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     Security,
@@ -46,8 +43,7 @@ pub enum Install {
 }
 
 impl Install {
-    /// The installation `a`, each kept once for the life of the process so [`Install`] stays
-    /// `Copy`.
+    /// Kept once for the life of the process, so [`Install`] stays `Copy`.
     pub fn added(a: Added) -> Install {
         static KEPT: Mutex<Vec<&'static Added>> = Mutex::new(Vec::new());
         let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -68,7 +64,7 @@ impl Install {
     }
 }
 
-/// Where an update comes from, in list order: packages, Flatpak apps, runtimes, snaps, firmware.
+/// In list order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
     Package,
@@ -89,7 +85,7 @@ impl Origin {
     }
 }
 
-/// A source of updates: a list heading. A source that is not installed sends nothing.
+/// A list heading. A source that is not installed sends nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
     Packages,
@@ -119,8 +115,7 @@ pub struct Update {
     pub name: String,
     pub current: String,
     pub version: String,
-    /// The line under the list: package summary, Flatpak origin or snap publisher, or firmware
-    /// notes.
+    /// A package's summary, a Flatpak's origin, a snap's publisher or firmware notes.
     pub summary: String,
     pub kind: Kind,
     pub origin: Origin,
@@ -132,8 +127,7 @@ impl Update {
         format!("{:?}:{}", self.origin, self.id)
     }
 
-    /// "1.2.2 → 1.2.4" when the installed version is known and differs, else the new one; a
-    /// Flatpak ref built again under its version says so.
+    /// "1.2.2 → 1.2.4"; a Flatpak ref built again under its version says so.
     pub fn version_cell(&self) -> String {
         let flatpak = matches!(self.origin, Origin::App(_) | Origin::Runtime(_));
         if self.current.is_empty() || (self.current == self.version && !flatpak) {
@@ -167,8 +161,7 @@ impl Update {
     }
 }
 
-/// An operation a Flatpak update would run, by the ref's id and branch, with its installed name
-/// (else the id).
+/// By the ref's id and branch, with its installed name (else the id).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Op {
     pub install: Install,
@@ -178,7 +171,6 @@ pub struct Op {
 }
 
 impl Op {
-    /// The update `u` is this operation's ref.
     pub fn is(&self, u: &Update) -> bool {
         let at = match u.origin {
             Origin::App(i) | Origin::Runtime(i) => i,
@@ -191,8 +183,7 @@ impl Op {
     }
 }
 
-/// What the list calls each of `ops`: its name, with its branch when another of `ops` has its id,
-/// and with its installation too when that one has its branch as well.
+/// With the branch when another of `ops` has its id, and the installation when that has both.
 pub fn needs_names(ops: &[Op]) -> Vec<String> {
     let alike =
         |op: &Op, same: fn(&Op, &Op) -> bool| ops.iter().filter(|o| same(o, op)).count() > 1;
@@ -216,8 +207,7 @@ pub fn needs_names(ops: &[Op]) -> Vec<String> {
         .collect()
 }
 
-/// The row for `op`, which a picked update brings along and no check listed, called `name`, with
-/// its branch for a version: [`Op::is`] knows it as `op`'s.
+/// `op`'s branch stands for a version; [`Op::is`] knows the row by its id.
 pub fn brought_row(op: &Op, name: String) -> Update {
     Update {
         id: format!("runtime/{}//{}", op.id, op.branch),
@@ -230,9 +220,8 @@ pub fn brought_row(op: &Op, name: String) -> Update {
     }
 }
 
-/// The operations in `ops`, the plan for `picked`, that are none of `picked` and not in `allowed`:
-/// what installing `picked` would bring along unpicked. None when a picked update is missing from
-/// the plan, which then was not read right.
+/// What installing `picked` by the plan `ops` brings along unpicked and not `allowed`. None when a
+/// picked update is missing from the plan, which then was not read right.
 pub fn unpicked(ops: &[Op], picked: &[Update], allowed: &[Op]) -> Option<Vec<Op>> {
     if !picked.iter().all(|u| ops.iter().any(|op| op.is(u))) {
         return None;
@@ -290,16 +279,14 @@ pub enum Phase {
     Unchecked,
     Checking,
     Ready,
-    /// An install is running: progress 0 to 1 (None while unknown), the current step, and what a
-    /// device being updated asks the user to do before it carries on.
+    /// `fraction` is 0 to 1; `request` is what a device needs of the user before it carries on.
     Installing {
         fraction: Option<f64>,
         doing: String,
         request: Option<String>,
     },
     Installed(Restart),
-    /// Install stopped before it began: the picked updates bring along this many more, now
-    /// checked in the list.
+    /// Stopped before it began: the picked updates bring along this many more, now checked.
     Needs(usize),
     /// The system was updated outside an install here and needs a restart (see `restart`).
     RestartDue(crate::restart::Due),
@@ -384,9 +371,8 @@ pub struct Skipped {
     pub packages: bool,
 }
 
-/// The sources whose updates this account installs with no other person's password: polkit lets
-/// it, or it is an administrator, whom polkit asks for their own. Firmware is left to fwupd, which
-/// installs signed firmware for anyone.
+/// The sources this account installs from with no other person's password. Firmware is left to
+/// fwupd, which installs signed firmware for anyone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rights {
     pub packages: bool,
@@ -401,7 +387,7 @@ impl Rights {
         snaps: true,
     };
 
-    /// Whether this account installs `u`. The user's own Flatpak installation asks nobody.
+    /// The user's own Flatpak installation asks nobody.
     pub fn covers(self, u: &Update) -> bool {
         match u.origin {
             Origin::Package => self.packages,
@@ -412,7 +398,6 @@ impl Rights {
         }
     }
 
-    /// The ones of `updates` this account installs.
     pub fn mine(self, updates: &[Update]) -> Vec<Update> {
         updates.iter().filter(|u| self.covers(u)).cloned().collect()
     }
@@ -427,7 +412,6 @@ pub fn admin_headline(updates: &[Update]) -> String {
     )
 }
 
-/// The line under the list: an install's progress, else what the last check `skipped`.
 pub fn progress_line(phase: &Phase, skipped: Skipped) -> String {
     match phase {
         Phase::Installing {
@@ -454,8 +438,7 @@ pub struct TrayLook {
     pub active: bool,
 }
 
-/// `skipped` words an empty list: no claim of being up to date while system packages were not
-/// checked.
+/// An empty list does not read as up to date while system packages were not checked.
 pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLook {
     let urgent = has_security(updates);
     let available = if urgent {
@@ -520,8 +503,7 @@ pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLoo
 pub struct Announced(BTreeSet<String>);
 
 impl Announced {
-    /// Whether `updates` holds one not announced yet; all are announced afterwards.
-    /// An update that went away is forgotten, so it is news again if it returns.
+    /// Announces them all; true when one is new. One that went away is news again if it returns.
     pub fn news(&mut self, updates: &[Update]) -> bool {
         let now: BTreeSet<String> = updates.iter().map(Update::key).collect();
         let news = now.difference(&self.0).next().is_some();
@@ -575,8 +557,7 @@ pub fn restart_balloon(due: Due) -> (String, String) {
     }
 }
 
-/// Something a device asks for while its firmware installs: `now` holds the install until it is
-/// done, otherwise it finishes the update afterwards.
+/// `now` holds the install until it is done, else it finishes the update afterwards.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub message: String,
@@ -592,7 +573,7 @@ pub fn request_balloon(r: &Request) -> (String, String) {
     (summary, r.message.clone())
 }
 
-/// The balloon closing the window sends: a request to do now, which only the headline showed.
+/// A request to do now, which only the headline showed.
 pub fn closed_balloon(phase: &Phase) -> Option<(String, String)> {
     match phase {
         Phase::Installing {

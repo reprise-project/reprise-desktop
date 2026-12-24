@@ -1,9 +1,5 @@
-//! The pairing agent: `org.bluez.Agent1` served at [`PATH`] and made
-//! BlueZ's default agent. A call that needs the user becomes an
-//! [`AgentRequest`] for the windows and waits for the answer; zbus runs
-//! each call on its own task, so `Cancel` gets through while one waits.
-//! The display calls (a passkey to type on the device) return at once.
-//! Only bluetoothd may call it.
+//! BlueZ's default pairing agent. A call that needs the user waits for the windows' answer; zbus
+//! runs each call on its own task, so `Cancel` gets through meanwhile.
 
 use super::bus::{NAME, Poster};
 use super::{AgentRequest, Answer, Ask, BzMsg};
@@ -29,9 +25,7 @@ struct Agent {
     poster: Poster,
 }
 
-/// The windows' answer as the agent's reply: Reject refuses, and a
-/// request dropped unanswered (its window closed, or BlueZ's `Cancel`
-/// closed it) is Canceled.
+/// A request dropped unanswered (its window or BlueZ's `Cancel` closed it) is Canceled.
 fn reply(got: Result<Answer, async_channel::RecvError>) -> Result<Answer, Error> {
     match got {
         Ok(Answer::Reject) => Err(Error::Rejected("refused by the user".into())),
@@ -60,8 +54,7 @@ impl Agent {
     }
 }
 
-/// Refuse a call that bluetoothd did not send. The owner is looked up per
-/// call, which follows a restart.
+/// The owner is looked up for each call, which follows a restart of bluetoothd.
 async fn check_caller(conn: &zbus::Connection, hdr: &Header<'_>) -> Result<(), Error> {
     let owner = reprisebus::name_owner(conn, NAME).await;
     let sender = hdr.sender().map(|s| s.as_str());
@@ -122,8 +115,7 @@ impl Agent {
         }
     }
 
-    /// Called again as each digit is typed on the device; only the first
-    /// call opens the prompt.
+    /// Called again as each digit is typed on the device; only the first call opens the prompt.
     async fn display_passkey(
         &self,
         device: OwnedObjectPath,
@@ -166,7 +158,7 @@ impl Agent {
         }
     }
 
-    /// BlueZ calls this only for an untrusted device, which may not connect a service on its own: the user connects it from the Devices window or ticks "Connect to this device automatically".
+    /// BlueZ asks only for an untrusted device, which may not connect a service on its own.
     async fn authorize_service(
         &self,
         device: OwnedObjectPath,
@@ -197,8 +189,7 @@ pub(super) async fn serve(conn: &zbus::Connection, poster: Poster) -> zbus::Resu
         .map(drop)
 }
 
-/// Register with BlueZ and ask to be the default agent, so a pairing a
-/// device starts reaches this one too.
+/// Asks to be the default agent, so a pairing a device starts reaches this one too.
 pub(super) async fn register(conn: &zbus::Connection) -> zbus::Result<()> {
     let path = ObjectPath::try_from(PATH)?;
     conn.call_method(

@@ -1,14 +1,11 @@
-//! The kept secrets the agent answered for a request that may box, and for a VPN those typed in
-//! its box or window too, by profile uuid and slot.
-//! NetworkManager asks again for a secret it couldn't use without always setting REQUEST_NEW (a
-//! private key's password, a VPN secret), so such a request for a slot answered within its window
-//! counts as the refusal: it skips the keyring and the box says the secret was not accepted
-//! (DESIGN §4). The window outlasts the profile's `802-1x.auth-timeout`, the wait for an
-//! association that fails on the secret: that timeout plus [`MARGIN`], at least [`REPEAT_WITHIN`];
-//! a SIM PIN's is [`PIN_WITHIN`], and a VPN's outlasts its connect timeout ([`vpn_window`]). A box
-//! cancelled or timed out leaves the mark, so the retry still skips the keyring; an activation
-//! that took the answer drops it, and so does the repeat of a connection that may come up
-//! whatever the key (WireGuard, WEP).
+//! The secrets the agent answered, by profile uuid and slot. NetworkManager asks again for a secret
+//! it couldn't use without always setting REQUEST_NEW (a private key's password, a VPN secret), so
+//! a request that may box for a slot answered within its window counts as the refusal: it skips the
+//! keyring and the box says the secret was not accepted.
+//!
+//! A box cancelled or timed out leaves the mark, so the retry still skips the keyring. An
+//! activation that took the answer drops it, and so does the repeat of a connection that may come
+//! up whatever the key (WireGuard, WEP).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -23,8 +20,7 @@ use crate::need::{Asked, Secret};
 pub const REPEAT_WITHIN: Duration = Duration::from_secs(30);
 /// How long after the authentication timeout NetworkManager's request comes.
 const MARGIN: Duration = Duration::from_secs(10);
-/// A SIM PIN's window: the modem stays unlocked once it took a PIN, so an ask this soon follows a
-/// refused one.
+/// The modem stays unlocked once it took a PIN, so an ask this soon follows a refused one.
 pub const PIN_WITHIN: Duration = Duration::from_secs(600);
 
 /// The window for answers to profile `s`.
@@ -36,8 +32,7 @@ pub fn window(s: &Settings) -> Duration {
 /// NetworkManager's VPN connect timeout when `vpn.timeout` is 0 or unset.
 const VPN_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The window for answers to VPN profile `s`: its `vpn.timeout` plus [`MARGIN`], during which the
-/// plugin may come back for a refused secret.
+/// The plugin may come back for a refused secret until the connect times out.
 pub fn vpn_window(s: &Settings) -> Duration {
     let timeout = match s.uint("vpn", "timeout") {
         0 => VPN_TIMEOUT,
@@ -46,8 +41,6 @@ pub fn vpn_window(s: &Settings) -> Duration {
     timeout + MARGIN
 }
 
-/// The window for answers to `asked` of profile `s`: [`PIN_WITHIN`] for a SIM PIN, else
-/// [`window`].
 pub fn window_for(s: &Settings, asked: &Asked) -> Duration {
     match asked {
         Asked::One(Secret::SimPin) => PIN_WITHIN,
@@ -55,26 +48,23 @@ pub fn window_for(s: &Settings, asked: &Asked) -> Duration {
     }
 }
 
-/// Each answered slot with the end of its window, shared by the agent's tasks.
+/// Each answered slot with the end of its window.
 #[derive(Clone, Default)]
 pub struct Answered(Arc<Mutex<HashMap<(String, Slot), Instant>>>);
 
 impl Answered {
-    /// Notes the answer for `slot` of profile `uuid` at `now`, a repeat until `now + window`.
     pub fn note(&self, uuid: &str, slot: &Slot, now: Instant, window: Duration) {
         let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
         all.retain(|_, until| *until >= now);
         all.insert((uuid.to_owned(), slot.clone()), now + window);
     }
 
-    /// Whether `now` falls in the window of an answer for `slot` of `uuid`.
     pub fn repeated(&self, uuid: &str, slot: &Slot, now: Instant) -> bool {
         let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
         all.get(&(uuid.to_owned(), slot.clone()))
             .is_some_and(|until| now <= *until)
     }
 
-    /// Drops the mark of `slot` of `uuid`: its activation took the answer.
     pub fn clear(&self, uuid: &str, slot: &Slot) {
         let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
         all.remove(&(uuid.to_owned(), slot.clone()));

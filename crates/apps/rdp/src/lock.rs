@@ -201,8 +201,7 @@ async fn locked(lock: &impl AsyncFn() -> Result<(), String>, quiet: bool) -> boo
     }
 }
 
-/// `$XDG_RUNTIME_DIR/reprise/rdp/logged-in`: there from a client being shown the session until
-/// it locked after, so a server stopped or killed in between locks on its way out or next start.
+/// `$XDG_RUNTIME_DIR/reprise/rdp/logged-in`, the module doc's marker.
 pub fn marker_path() -> Option<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -244,8 +243,6 @@ async fn on_thread<T: Send + 'static>(
     }
 }
 
-/// Locks once the last client shown the session ([`Leave`]) has left and the portal sessions are
-/// closed, by the module doc's rules.
 pub struct LockOnLeave<F> {
     marker: Option<PathBuf>,
     present: Rc<Cell<usize>>,
@@ -898,7 +895,6 @@ mod tests {
         tokio::task::spawn_local(async move { leave.left(why).await })
     }
 
-    /// A [`LockOnLeave`] with a counted lock and `[remote_desktop]` from `config`.
     fn configured(
         marker: &Path,
         locks: &Rc<Cell<usize>>,

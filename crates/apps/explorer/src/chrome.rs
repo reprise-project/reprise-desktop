@@ -1,5 +1,4 @@
-//! The window's chrome: the toolbar and the address drop as built once, and the panels, tasks, latches
-//! and greyed menu rows that every navigation and selection change move.
+//! The window's chrome, built once, and the parts every navigation and selection change moves.
 
 use crate::commands::{Command, Menu};
 use crate::foldertree;
@@ -103,7 +102,6 @@ impl Explorer {
         chrome_icon_unread(&mut self.chrome_waits, &mut ctx.icons, names, px)
     }
 
-    /// The address drop's places: the shell tree, one row a place, the Desktop's places in the Folders tree's order with the drives under Computer.
     /// The field names `self.place`, which a window still reading its first folder already holds.
     /// With `keep_typed` (the drives or shares changed under it), an edit made while the field has
     /// the keyboard stays ([`Explorer::address_edited`]).
@@ -210,8 +208,6 @@ impl Explorer {
         (rows, places, here)
     }
 
-    /// The toolbar, address bar, Folders tree, status bar and task pane fetch their icons again
-    /// from `ctx.icons`, now at another scale; what they show and their states stay.
     pub(crate) fn rescale_chrome(&mut self, ctx: &mut Ctx) {
         self.rewear_chrome(ctx);
         let world = self.tree_world();
@@ -240,8 +236,7 @@ impl Explorer {
             .collect();
     }
 
-    /// The toolbar, address bar, status bar and task pane fetch their icons again: the names
-    /// their stand-ins waited on landed.
+    /// Fetches the chrome's icons again once the names their stand-ins waited on landed.
     pub(crate) fn rewear_chrome(&mut self, ctx: &mut Ctx) {
         self.chrome_waits = IconWaits::default();
         self.build_toolbar(ctx);
@@ -353,8 +348,6 @@ impl Explorer {
         if chosen.is_empty() && self.search.running() {
             self.status.panels[0].text = tr!("search-running");
         }
-        // One item picked in the Recycle Bin says where it came from, a search hit the folder it is
-        // in, one shortcut elsewhere where it points.
         if let [i] = chosen[..]
             && let Some(it) = self.items.get(i)
         {
@@ -407,7 +400,6 @@ impl Explorer {
         self.cmdbar_acts = acts;
     }
 
-    /// What the command bar offers commands for: the place and the selection.
     pub(crate) fn bar_facts(&self) -> BarFacts {
         let place = match &self.place {
             Place::Computer => BarPlace::Computer,
@@ -448,9 +440,8 @@ impl Explorer {
         }
     }
 
-    /// A press on the command bar's `part`, or Enter or Down on it (`by_keyboard`), the bar lying
-    /// over `bar`: a command runs, a drop or Organize opens its menu under it, » opens the folded
-    /// commands, Views cycles or lists the modes. The help mark does nothing.
+    /// A press on the command bar's `part`, or Enter or Down on it (`by_keyboard`); `bar` is the
+    /// rect it lies over.
     pub fn command_bar_press(
         &mut self,
         part: commandbar::Hit,
@@ -521,7 +512,6 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// `which` menu, and the row icons it waits on.
     fn bar_menu(&mut self, which: BarMenu, ctx: &mut Ctx) -> (Menu, IconWaits) {
         let mut waits = IconWaits::default();
         let menu = match which {
@@ -539,7 +529,6 @@ impl Explorer {
         (menu, waits)
     }
 
-    /// The command bar laid out over `rect`, as it is drawn.
     pub fn cmdbar_layout(&self, rect: Rect, ctx: &Ctx) -> commandbar::Layout {
         let t = &ctx.theme;
         commandbar::layout(
@@ -551,7 +540,6 @@ impl Explorer {
         )
     }
 
-    /// Whether the toolbar's » shows held: while its menu is open.
     pub fn more_held(&self) -> bool {
         self.popup.as_ref().and_then(|p| p.from_tool) == Some(toolbar::Hit::More)
     }
@@ -596,7 +584,7 @@ impl Explorer {
         text
     }
 
-    /// A shortcut's status read that answered late puts its text up; true when it did.
+    /// True when a late read put its text up.
     pub(crate) fn take_link_status(&mut self, ctx: &mut Ctx) -> bool {
         let Some((at, Err(job))) = &self.link_status else {
             return false;
@@ -728,7 +716,6 @@ impl Worn {
 }
 
 impl Explorer {
-    /// [`place_icons`] by the drives and special folders read.
     pub(crate) fn place_icon_names(&self, place: &Place) -> Vec<&'static str> {
         place_icons(place, &self.drives, &self.specials)
     }
@@ -744,8 +731,7 @@ impl Explorer {
         self.chrome_waits.first(&mut ctx.icons, &names, px)
     }
 
-    /// The chevron menu: a row per subfolder wearing its own icon, `current` bold; one greyed row
-    /// when there are none.
+    /// A row per subfolder, `current` bold; one greyed row when there are none.
     fn crumb_menu(
         &self,
         rows: &[(String, Place, foldertree::Own)],
@@ -781,9 +767,8 @@ impl Explorer {
         m
     }
 
-    /// The « menu: the crumbs folded into it, nearest first, then the navigation pane's places
-    /// (Home, Computer, Network, the Recycle Bin), the one the location lies under bold; each row
-    /// going to its place and wearing its icon.
+    /// The « menu: the crumbs folded into it, nearest first, then the navigation pane's places, the
+    /// one the location lies under bold.
     pub(crate) fn folded_crumbs_menu(
         &self,
         folded: usize,
@@ -827,9 +812,8 @@ impl Explorer {
     }
 
     /// Opens the menu of crumb `i`'s subfolders at `at`; a search's one crumb lists the searched
-    /// folder's. The listing thread reads them with their own icons, as it reads the view; the
-    /// menu opens with them when the read answers within [`crate::LIST_WAIT`], else empty, taking
-    /// them when it answers ([`Explorer::land_crumb_menu`]).
+    /// folder's. When the listing thread does not answer within [`crate::LIST_WAIT`] it opens empty
+    /// and takes its rows later ([`Explorer::land_crumb_menu`]).
     pub(crate) fn open_crumb_menu(&mut self, i: usize, at: (i32, i32), ctx: &mut Ctx) -> Reply {
         let (place, current) = match &self.search_crumb {
             Some(searched) => (searched.clone(), None),
@@ -865,8 +849,7 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// A chevron menu's late read answered: the menu takes its rows if it is still the one open.
-    /// True when it did.
+    /// True when the menu was still the one open and took its rows.
     pub(crate) fn land_crumb_menu(&mut self, ctx: &mut Ctx) -> bool {
         let Some(rows) = self.crumb_menu.as_ref().and_then(|m| m.job.take()) else {
             return false;
@@ -883,13 +866,11 @@ impl Explorer {
     }
 }
 
-/// A command's glyph at the menus' icon size and the window's scale.
 pub(crate) fn menu_glyph(ctx: &Ctx) -> impl Fn(CmdGlyph) -> Option<Canvas> + use<> {
     let (px, scale) = (crate::fileops::menu_icon_px(&ctx.theme), ctx.icons.scale());
     move |g| Some(cmdglyph::canvas(g, px, scale))
 }
 
-/// Where `part` lies in `l`.
 fn part_rect(l: &commandbar::Layout, part: commandbar::Hit) -> Option<Rect> {
     use commandbar::Hit;
     match part {
@@ -949,8 +930,7 @@ pub(crate) struct BarFacts {
     pub can_extract: bool,
     /// A pictures folder holding a picture ([`crate::pane::Pictures::any`]): Slide show.
     pub slide_show: bool,
-    /// A music or videos folder holding a file to play ([`crate::pane::PlayTasks::any`]): Play
-    /// all.
+    /// A music or videos folder holding a file to play ([`crate::pane::PlayTasks::any`]).
     pub play_all: bool,
     /// Two or more of them picked ([`crate::pane::PlayTasks::picked`]): Play selection.
     pub play_selection: bool,
@@ -976,8 +956,7 @@ fn plain(label: String, run: Command) -> Row {
     (label, run, Drop::None, None)
 }
 
-/// The command bar's commands for `f`, Organize first, each with what it does. A writable folder
-/// ends on New folder, whose drop holds the File menu's New rows.
+/// Organize first; a writable folder ends on New folder, whose drop holds the New rows.
 pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
     let mut rows: Vec<Row> = vec![(
         tr!("commandbar-organize"),

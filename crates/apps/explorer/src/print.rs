@@ -1,7 +1,7 @@
 //! Print on a file's menu. Pictures open the Print dialog for one job, a sheet each
-//! ([`Doc::Files`]). Other files each go to the default printer, else the only printer there is
-//! ([`cups::target`]), as their own job through repriseapp's CUPS client. A folder, a FIFO or a
-//! device among them is skipped, and the box that names it says what went to the printer.
+//! ([`Doc::Files`]). Other files each go to the default printer, else the only one
+//! ([`cups::target`]), as their own job. A folder, a FIFO or a device among them is skipped and
+//! named in the box.
 
 use std::path::{Path, PathBuf};
 
@@ -12,8 +12,7 @@ use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 
 impl Explorer {
-    /// The Print dialog for `paths`, all pictures, titled in the print queue by the one picture's
-    /// name or the folder of several.
+    /// Titled in the print queue by the one picture's name or the folder of several.
     pub(crate) fn print_pictures(&mut self, paths: Vec<PathBuf>, ctx: &Ctx) {
         let first = paths.first().map(PathBuf::as_path);
         let file = first.and_then(Path::file_name);
@@ -29,8 +28,8 @@ impl Explorer {
         self.printing.print(Doc::Files(paths), &title, ctx);
     }
 
-    /// An event on one of Print's windows. A Print asks for a token Save as PDF's file dialog
-    /// may take the focus with ([`Explorer::launch`]).
+    /// A Print asks for a token Save as PDF's file dialog may take the focus with
+    /// ([`Explorer::launch`]).
     pub(crate) fn print_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         match self.printing.event(win, &ev, ctx) {
             Step::Reply(r) => {
@@ -42,7 +41,6 @@ impl Explorer {
     }
 }
 
-/// Why the files of a Print did not all print.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Failed {
     /// There is no printer to print on, or cupsd could not be asked for one; nothing was sent.
@@ -73,7 +71,7 @@ pub(crate) struct Sent {
     pub files: Vec<PathBuf>,
 }
 
-/// Prints `paths` on the default printer, else the only one. Blocks on cupsd.
+/// Blocks on cupsd.
 pub(crate) fn print(paths: &[PathBuf]) -> Result<(), Failed> {
     let (server, user) = (Server::find(), login_name());
     print_with(
@@ -83,8 +81,7 @@ pub(crate) fn print(paths: &[PathBuf]) -> Result<(), Failed> {
     )
 }
 
-/// [`print`] with `queue` naming the printer and `send` sending one file to it. cupsd is asked
-/// for the printer only when a file is left to send.
+/// cupsd is asked for the printer only when a file is left to send.
 fn print_with(
     paths: &[PathBuf],
     queue: impl FnOnce() -> Result<Result<String, cups::NoTarget>, cups::Error>,

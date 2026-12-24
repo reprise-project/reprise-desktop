@@ -1,17 +1,15 @@
-//! Where a face stands with the installed fonts; Install, a copy into the user's fonts folder
-//! (`$XDG_DATA_HOME/fonts`, which fontconfig reads); and Remove, which moves the user's own files
-//! of a face to the Recycle Bin. Both run `fc-cache` over the folder they changed.
+//! Where a face stands with the installed fonts; Install, a copy into the user's fonts folder; and
+//! Remove, which moves the user's own files of a face to the Recycle Bin. Both run `fc-cache` over
+//! the folder they changed.
 
 use reprisekit::controls::fontview::Install;
 use reprisekit::text::fontfile::{self, FaceNames};
 use std::path::{Path, PathBuf};
 
-/// `$XDG_DATA_HOME/fonts`, else `~/.local/share/fonts`.
 pub fn user_dir() -> Option<PathBuf> {
     Some(reprisexdg::data_home()?.join("fonts"))
 }
 
-/// One of the person's font folders.
 pub struct Folder {
     /// Where it lies, no link left in the path.
     real: PathBuf,
@@ -21,8 +19,7 @@ pub struct Folder {
 }
 
 impl Folder {
-    /// `dir`, which `home` may hold; None when it is not there. A link to the home folder as a
-    /// whole does not count.
+    /// A link to the home folder as a whole does not count as linked.
     fn at(dir: &Path, home: Option<&Path>) -> Option<Folder> {
         let real = std::fs::canonicalize(dir).ok()?;
         let unlinked = home
@@ -39,7 +36,6 @@ impl Folder {
     }
 }
 
-/// The person's font folders that are there: [`user_dir`] and the old `~/.fonts`.
 pub fn user_folders() -> Vec<Folder> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let legacy = home.as_ref().map(|h| h.join(".fonts"));
@@ -48,9 +44,8 @@ pub fn user_folders() -> Vec<Folder> {
         .collect()
 }
 
-/// The files `face` is installed as, by its PostScript name (its family and style), a link by the
-/// file it leads to, with `added`, one this window installed, which the fonts loaded at its start
-/// miss. One removed since is left out.
+/// By PostScript name, a link by the file it leads to. `added` is one this window installed, which
+/// the fonts loaded at its start miss; one removed since is left out.
 pub fn files(face: &FaceNames, added: Option<&PathBuf>) -> Vec<PathBuf> {
     let mut files = fontfile::installed(&face.postscript);
     files.extend(added.cloned());
@@ -60,9 +55,8 @@ pub fn files(face: &FaceNames, added: Option<&PathBuf>) -> Vec<PathBuf> {
     files
 }
 
-/// What Remove takes for `files`: each one that lies in one of `folders` itself, and the link
-/// there to one that lies elsewhere. A file reached through a linked folder is another folder's
-/// and is left out.
+/// Each of `files` that lies in one of `folders` itself, and the link there to one that lies
+/// elsewhere. A file reached through a linked folder is another folder's and is left out.
 pub fn mine(files: &[PathBuf], folders: &[Folder]) -> Vec<PathBuf> {
     let own = |f: &PathBuf| {
         let at = std::fs::canonicalize(f.parent()?)
@@ -93,7 +87,6 @@ fn link(dir: &Path, leads: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     })
 }
 
-/// Whether `file` is in one of `folders` through a linked folder.
 fn through_a_link(file: &Path, folders: &[Folder]) -> bool {
     let file = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
     let over = |target: &Path| target.is_dir() && file.starts_with(target);
@@ -159,15 +152,13 @@ pub fn target(file: &Path, dir: &Path) -> std::io::Result<(PathBuf, Vec<u8>)> {
     unreachable!()
 }
 
-/// Copy `file` into `dir` (made if missing), then have fontconfig cache `dir`.
 pub fn install(file: &Path, dir: &Path) -> Result<PathBuf, String> {
     let at = copy_in(file, dir).map_err(|e| e.to_string())?;
     fc_cache(dir);
     Ok(at)
 }
 
-/// Moves `files` to the Recycle Bin, then has fontconfig cache their folders. The error is the
-/// first that stayed; the rest still go.
+/// The error is the first that stayed; the rest still go.
 pub fn remove(files: &[PathBuf]) -> Result<(), String> {
     let mut first = None;
     let mut trashing = reprisefs::trash::Trashing::begin();
@@ -186,8 +177,7 @@ pub fn remove(files: &[PathBuf]) -> Result<(), String> {
     first.map_or(Ok(()), Err)
 }
 
-/// `file` copied into `dir` at its [`target`], `dir` made if missing. The copy goes through a
-/// hidden temp file renamed into place, so fontconfig never indexes half a font.
+/// Through a hidden temp file renamed into place, so fontconfig never indexes half a font.
 pub fn copy_in(file: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let (at, bytes) = target(file, dir)?;

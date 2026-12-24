@@ -22,8 +22,8 @@ const LIMITS: Limits = Limits {
     cpu_seconds: 60,
 };
 
-/// The built `reprise-docview-render` program: cargo's run-time value, else beside the test binary's `deps`. The compile-time
-/// path of a test unit reused from another checkout names that checkout.
+/// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
+/// unit reused from another checkout names that checkout.
 fn bin_path() -> std::path::PathBuf {
     std::env::var_os("CARGO_BIN_EXE_reprise-docview-render")
         .map(Into::into)
@@ -63,7 +63,6 @@ const WHOLE: Ask = Ask {
     turn: Turn::UP,
 };
 
-/// An ask the renderer's `trip` answers instead of drawing.
 #[cfg(debug_assertions)]
 fn tripping(scale: f32) -> Ask {
     Ask {

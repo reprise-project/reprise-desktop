@@ -1,5 +1,4 @@
-//! The box behind New Task's Calendar...: a month and a year over the month grid, for a once
-//! task's date.
+//! The box behind New Task's Calendar...: a month grid for a once task's date.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::calendar::{self, Calendar, DateNames};
@@ -36,7 +35,7 @@ pub struct DatePick {
 }
 
 impl DatePick {
-    /// The box on `date`, with `today` marked and weeks starting on `first_weekday` (0 Sunday).
+    /// `first_weekday` is 0 for Sunday.
     pub fn new(
         (y, mo, d): Date,
         today: Date,

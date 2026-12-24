@@ -1,8 +1,6 @@
 //! The folder tree shared by every `TreeView` over a `Place` chain (the Folders pane and the
-//! Move/Copy picker): building it, filling a node lazily, and walking it down to the place it
-//! should show. The caller hands over its own `TreeView` and place table plus an [`Inputs`] borrow;
-//! `window::draw` hands the Explorer's tree to `reprisekit::controls::treeview`, and `place`
-//! decides what a place is.
+//! Move/Copy picker): building it, filling a node lazily, and walking it down to a place. The
+//! caller hands over its own `TreeView` and place table plus an [`Inputs`] borrow.
 
 use crate::place::{self, Place, list};
 use repriseapp::listjob::Job;
@@ -63,7 +61,6 @@ impl From<Vec<Place>> for Places {
 }
 
 impl Places {
-    /// Whether `place`'s node is a mount point, as its parent's read found.
     pub fn is_mount(&self, place: &Place) -> bool {
         self.mounts.contains(place)
     }
@@ -75,8 +72,7 @@ impl std::ops::DerefMut for Places {
     }
 }
 
-/// What building or filling a tree needs to know about the world, borrowed from whichever host owns
-/// the places (they differ per host only in tests; Explorer and the folder picker share one scan).
+/// What building or filling a tree needs to know about the world, borrowed from the host.
 pub struct Inputs<'a> {
     pub show_hidden: bool,
     pub drives: &'a [reprisefs::places::Drive],
@@ -302,8 +298,7 @@ pub fn refetch_icons(
     land_heading(tree, places, icons, true);
 }
 
-/// The Favorites heading takes its icon once it decoded, or afresh with `again`: true when it
-/// changed.
+/// Takes the icon once it decoded, or afresh with `again`; true when it changed.
 fn land_heading(
     tree: &mut TreeView,
     places: &mut Places,
@@ -391,13 +386,11 @@ pub fn build(tree: &mut TreeView, places: &mut Places, icons: &mut IconCache) {
 /// Places with the labels they show under.
 pub type Named = Vec<(String, Place)>;
 
-/// The theme icon the navigation pane's Favorites heading wears.
 const FAVORITES_ICON: &str = "user-bookmarks";
 
 /// Build the navigation pane ([`treeview::Style::Nav`]): a Favorites heading, open, holding
-/// `favorites` (none of them opens; a special folder among `specials` wears [`special_read`]'s
-/// icon, files decoded at `art`), then a root per place of `groups` (Computer and the like),
-/// each closed and read when opened. The heading stands for no place: a click on it picks it
+/// `favorites` (none of them opens; one among `specials` wears [`special_read`]'s icon), then a
+/// closed root per place of `groups`. The heading stands for no place: a click on it picks it
 /// and goes nowhere.
 #[allow(clippy::too_many_arguments)]
 pub fn build_nav(
@@ -485,9 +478,8 @@ fn heading_icon(n: &mut Node, places: &mut Places, icons: &mut IconCache) -> boo
     changed
 }
 
-/// Read a tree node's children. The Desktop holds the rows its view lists for the shell places
-/// ([`place::desktop_places`]), then its own subfolders; Computer holds the rows its view lists. A
-/// child that was there before keeps its node (open or not, with what it holds), and a selection
+/// The Desktop holds its shell-place rows ([`place::desktop_places`]), then its own subfolders;
+/// Computer the rows its view lists. A child that was there before keeps its node, and a selection
 /// below the node follows its child to the new row, or lands on the node when that child is gone.
 pub fn fill(
     tree: &mut TreeView,
@@ -514,7 +506,6 @@ pub fn fill(
 /// What a node shows of a child it holds, for [`read_kids`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Held {
-    /// Its children were read.
     Read,
     /// It shows a + unread.
     Plus,
@@ -546,12 +537,10 @@ pub type Chain = Vec<(Place, Kids)>;
 /// and its own icon.
 pub type Kids = Vec<(String, Place, Option<bool>, Own)>;
 
-/// The file system half of [`fill`]: `place`'s children with their own icons (icon files decoded
-/// at `art`, logical px and scale), their icons among `specials` or a drive's kind's, and whether
-/// each child holds a folder. Of the children the node holds (`held`, from [`held_children`]), a
-/// read one keeps its +, a local drive is read for one, so it gains and loses its + with its
-/// folders, and any other mount point without one stays bare unread ([`opens`]). A host reads
-/// them off its loop for [`follow_with`].
+/// The file system half of [`fill`], which a host runs off its loop for [`follow_with`]. Icon
+/// files are decoded at `art` (logical px, scale). Of the children the node holds (`held`, from
+/// [`held_children`]), a read one keeps its +, a local drive is read for one, and any other mount
+/// point without one stays bare unread ([`opens`]).
 pub fn read_kids(
     place: &Place,
     inp: &Inputs,
@@ -1096,8 +1085,7 @@ pub(crate) fn subfolders_worn(place: &Place, world: &World) -> Vec<(String, Plac
         .collect()
 }
 
-/// Whether `dir` holds a child the tree would show under it ([`tree_child`]). The read stops at
-/// the first.
+/// Stops at the first child the tree would show ([`tree_child`]).
 fn has_subfolder(dir: &std::path::Path, inp: &Inputs) -> bool {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return false;
@@ -1156,8 +1144,7 @@ fn start(tree: &TreeView, places: &[Place], chain: &[Place]) -> Option<(Vec<usiz
     })
 }
 
-/// The index under `path` (among the roots for an empty one) of the node standing for `want`;
-/// `None` if no node does.
+/// Among the roots for an empty `path`.
 fn child_index(tree: &TreeView, places: &[Place], path: &[usize], want: &Place) -> Option<usize> {
     let level = if path.is_empty() {
         &tree.roots
@@ -1217,13 +1204,11 @@ pub fn to_fill(tree: &TreeView, places: &[Place], place: &Place, mounts: &[PathB
     Vec::new()
 }
 
-/// Walk the tree down to `place`, expanding and filling what it takes, and select it; with no node
-/// to start from, nothing is selected. A selected node standing for `place`, or its ancestor that
-/// does, is opened and selected instead.
-/// The [`chain`] is over the cached mounts, so a folder is reached through Computer and the drive
-/// whose mount owns it. The caller scrolls the selection into view.
-/// A node whose place `read` holds ([`read_kids`] of it) fills from there; any other is read here.
-/// Gives the places filled, each with [`fill_with`]'s answer.
+/// Walk the tree down to `place`, expanding and filling what it takes, and select it; with no
+/// node to start from, nothing is selected. A selected node standing for `place`, or its ancestor
+/// that does, is opened instead. A node whose place `read` holds ([`read_kids`] of it) fills from
+/// there; any other is read here. Gives the places filled, each with [`fill_with`]'s answer. The
+/// caller scrolls the selection into view.
 pub fn follow_with(
     tree: &mut TreeView,
     places: &mut Places,
@@ -1435,9 +1420,6 @@ mod tests {
         }
     }
 
-    /// A late read of Desktop > Home begun at [0, 1] after a Desktop row came in above Home: of
-    /// the Desktop's Home at [0, 2] and Computer's at [0, 1, 0], it lands on the Desktop's, at
-    /// its own depth.
     #[test]
     fn a_late_read_lands_on_the_twin_at_its_own_depth() {
         let node = |id: u64, children: Vec<Node>| Node {
@@ -1766,8 +1748,6 @@ mod tests {
         }
     }
 
-    /// Re-reading an open folder keeps what was open below it and the selection on its node, when a
-    /// new sibling sorts ahead of both.
     #[test]
     fn a_refill_keeps_open_subfolders_and_the_selection() {
         let home = tempfile::tempdir().expect("a temp home");
@@ -1884,9 +1864,6 @@ mod tests {
         );
     }
 
-    /// A folder shows a + box only when it holds a subfolder the tree would list: not an empty one,
-    /// one holding only files, or (while hidden files are hidden) one whose only subfolder is
-    /// hidden.
     #[test]
     fn only_a_folder_with_a_subfolder_has_a_plus_box() {
         let home = tempfile::tempdir().expect("a temp home");
@@ -1937,8 +1914,6 @@ mod tests {
         assert_eq!(boxes(true), want(true), "hidden files shown");
     }
 
-    /// The walk fills its nodes from children read beforehand (on a listing's thread) without
-    /// reading the folders again: it reaches the folder though the folders are gone by then.
     #[test]
     fn follow_with_fills_from_children_read_beforehand() {
         let home = tempfile::tempdir().expect("a temp home");
@@ -1990,8 +1965,6 @@ mod tests {
         );
     }
 
-    /// `follow_with` walks Desktop, Computer and the "/" drive down to a deep folder, expanding and
-    /// selecting it, so the same walk works for the Move/Copy picker's tree.
     #[test]
     fn follow_opens_and_picks_a_nested_folder() {
         let home = tempfile::tempdir().expect("a temp home");
@@ -2055,8 +2028,6 @@ mod tests {
         );
     }
 
-    /// A place the tree lists twice (Documents under the Desktop and under Home) wears its icon
-    /// in both nodes once the icon lands.
     #[test]
     fn a_place_listed_twice_wears_its_landed_icon_in_both_nodes() {
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));

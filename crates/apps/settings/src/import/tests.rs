@@ -1,8 +1,7 @@
 use super::*;
 use std::collections::HashMap;
 
-/// A `dconf dump /` of a GNOME account whose owner changed a few things, with the noise programs
-/// leave beside them.
+/// With the noise programs leave beside what the account's owner changed.
 const DUMP: &str = r#"[org/gnome/desktop/background]
 color-shading-type='solid'
 picture-options='zoom'
@@ -469,7 +468,6 @@ fn kconfig_reads_nested_groups_escapes_and_expanded_values() {
     assert_eq!(k.get(&["A", "B"], "Key"), None);
 }
 
-/// A Plasma 6 account's files, as Plasma writes them after a few changes.
 fn plasma_config(dir: &Path) {
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write(

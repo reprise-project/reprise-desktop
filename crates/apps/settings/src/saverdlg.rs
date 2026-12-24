@@ -28,7 +28,6 @@ pub enum Outcome {
     Redraw,
     Accept,
     Cancel,
-    /// Browse...: pick the Photos folder.
     Browse,
 }
 
@@ -186,7 +185,7 @@ impl SaverDialog {
         }
     }
 
-    /// The Photos folder as typed, trimmed; empty for Pictures.
+    /// Empty for Pictures.
     pub fn folder(&self) -> Option<String> {
         match self.form.item(FOLDER).map(|i| &i.control) {
             Some(Control::Edit { edit, .. }) => Some(edit.text().trim().to_string()),
@@ -194,7 +193,6 @@ impl SaverDialog {
         }
     }
 
-    /// Browse... picked `path`: the folder box takes it.
     pub fn set_folder(&mut self, path: &str) {
         if let Some(Control::Edit { edit, .. }) = self.form.item_mut(FOLDER).map(|i| &mut i.control)
         {
@@ -202,15 +200,14 @@ impl SaverDialog {
         }
     }
 
-    /// A typed Photos folder that is not a folder, which OK refuses. One that does not answer
-    /// in time passes: the saver lists it on a thread of its own.
+    /// A folder that does not answer in time passes: the saver lists it on a thread of its own.
     pub fn missing_folder(&self) -> Option<String> {
         let typed = self.folder().filter(|f| !f.is_empty())?;
         let dir = crate::wallpapers::expand(&typed)?;
         (crate::wallpapers::is_folder(dir) == Some(false)).then_some(typed)
     }
 
-    /// Put the dialog's values into `s`: only the keys this saver has.
+    /// Only the keys this saver has.
     pub fn apply(&self, s: &mut Settings) {
         let f = &self.form;
         if let Some(pos) = f.track_pos(SPEED) {

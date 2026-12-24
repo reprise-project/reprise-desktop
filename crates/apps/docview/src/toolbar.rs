@@ -1,9 +1,7 @@
-//! The toolbar under the menu bar: the sidebar button, Previous and Next with the page number
-//! field after them, the zoom buttons and the rotate buttons. Each button but the sidebar's
-//! runs a menu row, greys with it and names it in its tip and to a screen reader. Buttons a
-//! narrow window has no room for fold into a » menu of their rows at the strip's right end.
-//! Where the look draws a command bar ([`crate::cmdbar`]) there is no toolbar and the page
-//! field sits in the command bar.
+//! The toolbar under the menu bar. Each button but the sidebar's runs a menu row, greys with it
+//! and is named by it; those a narrow window has no room for fold into a » menu of their rows.
+//! Where the look draws a command bar ([`crate::cmdbar`]) there is no toolbar and the page field
+//! sits there.
 
 use super::*;
 use menu::{row, title};
@@ -20,7 +18,6 @@ use reprisekit::text::Align;
 
 pub(crate) use repriseapp::menutools::Tools;
 
-/// What a button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Row(usize, usize),
@@ -35,10 +32,9 @@ enum Pic {
     Own(CmdGlyph),
 }
 
-/// A button: its id, what it does, and its picture.
 type Button = (&'static str, Action, Pic);
 
-/// The buttons left to right; `None` is a separator.
+/// `None` is a separator.
 const BUTTONS: [Option<Button>; 13] = [
     Some((
         "sidebar",
@@ -95,7 +91,6 @@ const BUTTONS: [Option<Button>; 13] = [
     )),
 ];
 
-/// The button the page field follows.
 const FIELD_AFTER: usize = 3;
 const SIDEBAR: usize = 0;
 /// Logical px round the page field and its label.
@@ -107,9 +102,8 @@ const COUNT_ROOM: &str = "999";
 pub(crate) struct Chrome {
     pub(crate) rebar: Rect,
     pub(crate) band: Rect,
-    /// The buttons shown, left to right, and the » the rest fold into.
     pub(crate) fit: toolbar::Fit,
-    /// The page field, and the "of N" label right of it; none when the » has taken their room.
+    /// The field and its "of N" label; none when the » has taken their room.
     pub(crate) field: Option<(updown::Layout, Rect)>,
     pub(crate) etch_y: i32,
     /// The first row under the chrome.
@@ -117,7 +111,6 @@ pub(crate) struct Chrome {
 }
 
 impl Viewer {
-    /// The buttons with their pictures, greyed as their rows are.
     pub(crate) fn build_toolbar(&mut self, ctx: &mut Ctx) {
         let px = toolbar::big_icon(ctx.theme.text);
         self.tools.bar.items = BUTTONS
@@ -150,8 +143,6 @@ impl Viewer {
         }
     }
 
-    /// Grey the buttons whose rows are greyed, hold the sidebar's down while it is open, and
-    /// grey and empty the page field without a document.
     pub(crate) fn sync_toolbar(&mut self) {
         let live: Vec<bool> = BUTTONS
             .iter()
@@ -168,7 +159,6 @@ impl Viewer {
         self.field.blank = self.doc.is_none();
     }
 
-    /// The "of N" text right of the page field, none without a document.
     pub(crate) fn count_text(&self) -> String {
         match self.doc {
             Some(_) => tr!("page-count", count = self.page_count().max(1).to_string()),
@@ -176,8 +166,7 @@ impl Viewer {
         }
     }
 
-    /// The toolbar's place under the menu bar, the page field among its buttons; none where the
-    /// command bar stands in for it.
+    /// `None` where the command bar stands in for the toolbar.
     pub(crate) fn chrome(&self, ctx: &Ctx) -> Option<Chrome> {
         if self.full || repriseapp::cmdbar::shown(&ctx.theme) {
             return None;
@@ -207,7 +196,6 @@ impl Viewer {
         })
     }
 
-    /// The page field from `x` on and its "of N" label after it, both centred down `band`.
     fn place_field(&self, x: i32, band: Rect, ctx: &Ctx) -> (updown::Layout, Rect) {
         let cm = ctx.theme.controls();
         let px = ctx.theme.fonts.size_px;
@@ -306,8 +294,7 @@ impl Viewer {
         (self.tools).draw_tip(c, ctx, self.client(ctx), |i| self.tip_text(i));
     }
 
-    /// The toolbar's buttons, or the command bar, and the page field; returns the bar's focused
-    /// command and the field's node.
+    /// Returns the bar's focused command and the field's node.
     pub(crate) fn access_toolbar(
         &self,
         tree: &mut Tree,
@@ -343,15 +330,13 @@ impl Viewer {
         (command, field)
     }
 
-    /// The pointer moved to `(x, y)`: the hot button and the tip's rest follow it. Whether the
-    /// toolbar changed and whether a tip waits on ticks.
+    /// Whether the toolbar changed and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
         let on = (self.chrome(ctx)).and_then(|ch| ch.fit.hit(&self.tools.bar, x, y));
         self.tools.motion_folded(on, (x, y))
     }
 
-    /// The » menu's rows: those of the buttons `fit` folded, greyed and checked as the menu
-    /// bar's.
+    /// The rows of the buttons `fit` folded, greyed and checked as the menu bar's.
     pub(crate) fn more_rows(&self, fit: &toolbar::Fit) -> Vec<(MenuItem, Option<(usize, usize)>)> {
         (fit.folded(&self.tools.bar))
             .filter_map(|i| match BUTTONS[i]?.1 {
@@ -361,7 +346,6 @@ impl Viewer {
             .collect()
     }
 
-    /// The » menu under `more`, of [`Viewer::more_rows`].
     fn open_more(&mut self, more: Rect, fit: &toolbar::Fit, ctx: &Ctx) -> Reply {
         let rows = self.more_rows(fit);
         self.command_menu = Popup::open(rows, more.x, more.bottom(), ctx, false);
@@ -401,7 +385,6 @@ impl Viewer {
         }
     }
 
-    /// The left button let go: a held button acts when the pointer is still on it.
     pub(crate) fn toolbar_release(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let held = self.tools.release()?;
         let on =
@@ -421,7 +404,6 @@ impl Viewer {
         })
     }
 
-    /// The page field's arrows: the next or the previous page, at once.
     fn field_step(&mut self, delta: i32, ctx: &Ctx) -> Reply {
         self.field.step(delta);
         let page = self.field.value().max(1) as usize - 1;
@@ -438,7 +420,6 @@ impl Viewer {
         }
     }
 
-    /// The field lets go of the keyboard and puts the current page back.
     fn drop_field(&mut self) {
         self.field.leave();
         self.field
@@ -446,16 +427,12 @@ impl Viewer {
         self.focus = Focus::Pages;
     }
 
-    /// View > Go to Page: the field takes the keyboard with its number selected.
     pub(crate) fn focus_field(&mut self) {
         self.focus = Focus::Field;
         self.field.enter();
     }
 
-    /// A key while the page field has the keyboard: digits edit it, Home and End (with Ctrl or
-    /// not) move its caret, Enter goes to the page, Escape puts the current page back, Up and
-    /// Down step, Ctrl+A and Ctrl+C select and copy its digits. `None` for a key it leaves to
-    /// the window.
+    /// `None` for a key it leaves to the window.
     pub(crate) fn field_key(&mut self, k: &repriseapp::KeyInput, ctx: &Ctx) -> Option<Reply> {
         use reprisekit::textedit::{EditKey, keysym};
         match k.sym {
@@ -496,17 +473,15 @@ impl Viewer {
         self.field.key(edit).map(|_| Reply::redraw())
     }
 
-    /// The pointer left the window or the window lost focus: no hot button and no tip.
     pub(crate) fn toolbar_leave(&mut self) -> bool {
         self.tools.leave()
     }
 
-    /// Drops the tip and its rest; `true` when it was up.
+    /// `true` when it was up.
     pub(crate) fn hide_tip(&mut self) -> bool {
         self.tools.hide_tip()
     }
 
-    /// A tick while the pointer rests on a button: the tip comes up once the rest is long enough.
     pub(crate) fn toolbar_tick(&mut self) -> Reply {
         self.tools.tick()
     }

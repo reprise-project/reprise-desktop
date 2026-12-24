@@ -18,13 +18,11 @@ pub(crate) enum Then {
     Import(PathBuf, Bundle),
     RestoreDefaults(Page),
     NewCertificate,
-    /// Uncheck this Startup row.
     StopAutostart(usize),
     /// Delete the file of the Startup entry with this id.
     RemoveStartup(String),
 }
 
-/// The text Import asks with: the file, what it replaces and where the current files go.
 pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Message {
     let name = file.file_name().map_or_else(
         || file.display().to_string(),
@@ -59,7 +57,7 @@ pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Me
 }
 
 impl SettingsApp {
-    /// Asks `said` with OK and Cancel, once the questions before it are answered.
+    /// The box comes up once the questions before it are answered.
     pub(crate) fn ask(&mut self, said: Message, then: Then) {
         self.question(said, tr!("backuphost-ok"), 0, then);
     }
@@ -120,7 +118,6 @@ impl SettingsApp {
         }
     }
 
-    /// The file dialog picked `path` for Export or Import.
     pub(crate) fn backup_picked(&mut self, pick: Pick, path: PathBuf) {
         match pick {
             Pick::Export if path.exists() => {

@@ -1,6 +1,5 @@
-//! `--uninstall` alone: the list of the programs that can be uninstalled ([`crate::programs`]). It
-//! removes nothing: Uninstall... opens the install sheet, which asks, and the list reads again once
-//! it has the focus back.
+//! `--uninstall` alone: the list of the programs that can be uninstalled. Uninstall... opens the
+//! install sheet, and the list reads again once it has the focus back.
 
 use std::ffi::OsString;
 use std::rc::Rc;
@@ -58,7 +57,6 @@ fn row(p: &Program, icon: Option<Rc<Canvas>>) -> Row {
     }
 }
 
-/// Puts `all`, which is by name, in the order of `column`.
 fn sort(all: &mut [Program], (column, ascending): (usize, bool)) {
     all.sort_by_cached_key(|p| (p.name.to_lowercase(), p.target.clone()));
     match column {
@@ -133,7 +131,7 @@ impl ProgramList {
         }
     }
 
-    /// Reads the programs on a thread nothing joins: the package manager may take long to answer.
+    /// On a thread nothing joins: the package manager may take long to answer.
     fn read(&mut self) {
         let Some(waker) = self.waker.clone().filter(|_| self.found.is_none()) else {
             return;
@@ -151,8 +149,8 @@ impl ProgramList {
         self.all.get(self.list.selection.single()?)
     }
 
-    /// Shows `all`, with the program that was selected selected still. Where that went none is, as
-    /// nobody chose the one in its place; only the first list opens on its first program.
+    /// Keeps the selected program; where that went none is selected, as nobody chose the one in its
+    /// place. Only the first list opens on its first program.
     fn fill(&mut self, mut all: Vec<Program>, ctx: &mut Ctx) {
         let keep = self.selected().map(|p| p.target.clone());
         let first = self.all.is_empty() && !self.opened && !all.is_empty();
@@ -202,7 +200,6 @@ impl ProgramList {
         self.list.key(key, &lay, false)
     }
 
-    /// What the list does with `ev`, if it takes it.
     fn list_input(&mut self, ev: &Event, ctx: &mut Ctx) -> Option<Took> {
         let cm = ctx.theme.controls();
         let input = match *ev {
@@ -240,7 +237,6 @@ impl ProgramList {
         Some(took)
     }
 
-    /// Opens the sheet that asks about the selected program.
     fn uninstall(&mut self) -> Reply {
         let Some(p) = self.selected() else {
             return Reply::none();
@@ -292,8 +288,7 @@ impl ProgramList {
         }
     }
 
-    /// Uninstall... follows whether a program is selected, and the names get what the other
-    /// columns leave beside the scroll bar.
+    /// The names get the room the other columns leave beside the scroll bar.
     fn sync(&mut self, ctx: &Ctx) {
         let cm = ctx.theme.controls();
         let room = (self.list_rect(), cm.scroll, cm.text);
@@ -445,7 +440,6 @@ mod tests {
             .with_text_size(pct)
     }
 
-    /// The worker's list `all` comes in, as after a read.
     fn came(app: &mut ProgramList, all: Vec<Program>, ctx: &mut Ctx) {
         let (poster, found) = repriseapp::Poster::channel(repriseapp::Waker::noop());
         poster.post(all);
@@ -464,7 +458,6 @@ mod tests {
         app.event(repriseapp::MAIN, Event::Pointer(press), ctx);
     }
 
-    /// The middle of column `i`'s title.
     fn title(app: &ProgramList, i: usize, ctx: &Ctx) -> (i32, i32) {
         let lay = listview::layout(&app.list, app.list_rect(), &ctx.theme.controls());
         let left: i32 = app.list.columns[..i].iter().map(|c| lay.col_w(c)).sum();

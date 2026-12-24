@@ -1,9 +1,7 @@
-//! The profiles seen shared with another user ([`crate::model::Expected::shared`]), kept in the
-//! state folder ([`statefile`]) as `netagent-shared-<machine id>`, one uuid per line, so an agent
-//! that starts after a change made such a profile the user's alone still keeps only typed values
-//! in its saves. Each session of the user on this computer shares the file. A mark costs only "a
-//! key edited outside Network Connections isn't kept", so a uuid goes only once NetworkManager no
-//! longer has its profile.
+//! The profiles seen shared with another user, one uuid per line, so an agent that starts after a
+//! change made such a profile the user's alone still keeps only typed values in its saves. A mark
+//! costs only "a key edited outside Network Connections isn't kept", so a uuid goes only once
+//! NetworkManager no longer has its profile.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,18 +9,16 @@ use std::time::Duration;
 
 use crate::statefile::{Folder, StateFile};
 
-/// This computer's marks in `folder`, for its id `machine`.
 pub fn file(folder: &Arc<Folder>, machine: &str) -> StateFile {
     folder.file(&format!("netagent-shared-{machine}"))
 }
 
-/// The marks file without a machine id, which agents on every computer sharing the home wrote:
-/// read at start, never written.
+/// Written by agents on every computer sharing the home; read at start, never written.
 pub fn unkeyed(folder: &Arc<Folder>) -> StateFile {
     folder.file("netagent-shared")
 }
 
-/// A uuid that can be written as a line.
+/// As one line.
 fn writable(uuid: &str) -> bool {
     !uuid.is_empty()
         && uuid.len() <= crate::model::UUID_MAX
@@ -35,13 +31,13 @@ fn parse(text: &str) -> Vec<&str> {
     text.lines().filter(|l| writable(l)).collect()
 }
 
-/// Every mark in `file`. Lines that aren't a uuid are skipped.
+/// Lines that aren't a uuid are skipped.
 pub fn load(file: &StateFile) -> std::io::Result<Vec<String>> {
     let text = file.read().known()?;
     Ok(parse(&text).into_iter().map(str::to_owned).collect())
 }
 
-/// Marks `add` and drops the marks of `gone` in `file`, in one write.
+/// In one write.
 pub fn write(file: &StateFile, add: &[String], gone: &[String]) -> std::io::Result<()> {
     let (add, unwritable): (Vec<&String>, Vec<&String>) = add.iter().partition(|u| writable(u));
     for uuid in unwritable {
@@ -59,19 +55,17 @@ pub fn write(file: &StateFile, add: &[String], gone: &[String]) -> std::io::Resu
     })
 }
 
-/// How long the [`Writer`] waits before it tries a failed write again, doubling up to
-/// [`RETRY_MAX`].
+/// Before a failed write is tried again, doubling up to [`RETRY_MAX`].
 const RETRY_FIRST: Duration = Duration::from_millis(500);
 const RETRY_MAX: Duration = Duration::from_secs(30);
 
-/// Writes marks to a file on a thread of its own, one write at a time: the changes queued while
-/// a write runs go into the next one together, and a write that failed is tried again with them.
+/// Writes on a thread of its own, one write at a time: changes queued while one runs go into the
+/// next together, with those of a write that failed.
 #[derive(Clone)]
 pub struct Writer {
     queue: Arc<Mutex<Queue>>,
 }
 
-/// Where a [`Writer`] writes.
 enum Target {
     /// Not known yet ([`Writer::open`]): changes wait.
     Pending,
@@ -95,13 +89,12 @@ impl Queue {
     }
 }
 
-/// A receiver that is already closed.
 fn closed() -> async_channel::Receiver<()> {
     async_channel::bounded(1).1
 }
 
 impl Writer {
-    /// A writer whose file comes later ([`Writer::open`]).
+    /// Its file comes later ([`Writer::open`]).
     pub fn pending() -> Writer {
         Writer {
             queue: Arc::new(Mutex::new(Queue {
@@ -114,7 +107,6 @@ impl Writer {
         }
     }
 
-    /// A writer to `file`.
     #[cfg(test)]
     pub fn new(file: StateFile) -> Writer {
         let w = Writer::pending();
@@ -122,12 +114,10 @@ impl Writer {
         w
     }
 
-    /// Whether this writes to a file now ([`Writer::open`]).
     pub fn has_file(&self) -> bool {
         matches!(self.lock().target, Target::File(_))
     }
 
-    /// The file this writes to.
     #[cfg(test)]
     pub fn file(&self) -> StateFile {
         match &self.lock().target {
@@ -140,8 +130,7 @@ impl Writer {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Writes to `file` from now on, the changes queued so far first; None drops them and every
-    /// later one.
+    /// The changes queued so far go first; None drops them and every later one.
     pub fn open(&self, file: Option<StateFile>) {
         let mut q = self.lock();
         q.target = match file {
@@ -151,7 +140,7 @@ impl Writer {
         self.start(&mut q);
     }
 
-    /// Queues `uuids` to be marked; the receiver closes once they are written.
+    /// The receiver closes once the marks are written.
     pub fn queue(&self, uuids: impl IntoIterator<Item = String>) -> async_channel::Receiver<()> {
         self.change(|q| {
             for uuid in uuids {
@@ -161,7 +150,7 @@ impl Writer {
         })
     }
 
-    /// Queues the marks of `gone` to be dropped; the receiver closes once that is written.
+    /// The receiver closes once the removals are written.
     pub fn remove(&self, gone: &[String]) -> async_channel::Receiver<()> {
         self.change(|q| {
             for uuid in gone {

@@ -1,6 +1,5 @@
-//! The Performance page: a list of devices (the CPU, memory, each disk, network adapter and GPU,
-//! and the sensors), each with a sparkline and its current figure, beside the picked device's
-//! graphs and figures.
+//! The Performance page: a list of devices, each with a sparkline and its current figure, beside
+//! the picked one's graphs and figures.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -31,7 +30,6 @@ use crate::focus::{PanePart, Stop};
 use crate::sample::Snapshot;
 use crate::{HISTORY, TaskMgr, count_text};
 
-/// The device list's width at most, and at least while the window is narrow.
 pub const LIST_W: i32 = 250;
 const LIST_MIN_W: i32 = 180;
 /// A device row's height at 100% text: its sparkline, or its three lines of text.
@@ -39,8 +37,7 @@ const ROW_H: i32 = 58;
 /// A row's sparkline, in the tile's icon slot.
 const SPARK: (i32, i32) = (64, 46);
 const PAD: i32 = 7;
-/// The heading's line to the first group box: room for the box's caption, which stands 5 px
-/// above its top edge, and a gap.
+/// Room for the first group box's caption, which stands 5 px above its top edge.
 const HEADING_GAP: i32 = 12;
 /// Room over a group box's rect for its caption at the top of the figures column.
 const CAPTION_ROOM: i32 = 6;
@@ -48,21 +45,15 @@ const CAPTION_ROOM: i32 = 6;
 const GROUP_TOP: i32 = 16;
 const GROUP_EDGE: i32 = 8;
 const METER_GROUP_W: i32 = 84;
-/// A figure row's top to the next one's.
 const FIGURE_STEP: i32 = LINE_H + 2;
-/// The least gap between a figure's label and its value on one line, and how far a value on
-/// lines of its own stands in from its label.
+/// Between a figure's label and value on one line; the indent of a value on lines of its own.
 const VALUE_GAP: i32 = 8;
 const VALUE_INDENT: i32 = 12;
-/// The warning icon under a figure, square, and its gap to the warning's text.
 const WARN_ICON: i32 = 16;
 const WARN_GAP: i32 = 4;
-/// The figures column right of the graphs, and the least the graphs keep beside it.
 const FIG_W: i32 = 250;
 const GRAPHS_MIN_W: i32 = 300;
-/// The least a graph row keeps of the height.
 const GRAPH_MIN_H: i32 = 60;
-/// Per-core graphs in a row before they wrap.
 const CORES_PER_ROW: usize = 8;
 /// The temperature a sensors sparkline tops out at.
 const HOT: f64 = 100.0;
@@ -70,7 +61,6 @@ const HOT: f64 = 100.0;
 const DISK_FLOOR: f64 = 1_000_000.0;
 const NET_FLOOR: f64 = 100_000.0;
 
-/// A device on the list, as it is told apart from the others across samples.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
     Cpu,
@@ -84,7 +74,6 @@ pub enum Key {
     Sensors,
 }
 
-/// What a device's pane holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Pane {
     Cpu,
@@ -108,7 +97,6 @@ impl Key {
     }
 }
 
-/// A row of the device list: its title, the model under it, and its reading.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
     pub key: Key,
@@ -149,8 +137,6 @@ pub struct Perf {
     pub measured: RefCell<Measured>,
 }
 
-/// What the page was last laid out for: the snapshot, device, page inside, text, font, scroll bar
-/// width and scroll.
 #[derive(Clone, Debug, PartialEq)]
 struct MeasuredFor {
     taken: u64,
@@ -163,16 +149,14 @@ struct MeasuredFor {
 }
 
 impl MeasuredFor {
-    /// Whether `other` shows the same device at the same size, text and look.
     fn same_view(&self, other: &MeasuredFor) -> bool {
         (self.key == other.key && self.inner == other.inner)
             && (self.u == other.u && self.fonts == other.fonts && self.bar == other.bar)
     }
 }
 
-/// The page's last layout, and the widest each figure's value has been since the device, size,
-/// text or look changed. A figure wraps on its widest value, so one at the fit width does not flip
-/// between one and two lines from sample to sample.
+/// A figure wraps on its `widest` value since the device, size, text or look changed, so one at the
+/// fit width does not flip between one and two lines from sample to sample.
 #[derive(Default)]
 pub struct Measured {
     at: Option<MeasuredFor>,
@@ -204,7 +188,6 @@ impl Perf {
         p
     }
 
-    /// The device picked, the CPU before any is.
     pub fn selected(&self) -> &Key {
         (self.list.selected_row())
             .and_then(|i| self.devices.get(i))
@@ -220,7 +203,6 @@ impl Perf {
         self.devices = devices;
     }
 
-    /// Takes in a snapshot: each device's histories, the rows, and the sensors list.
     pub fn take(&mut self, s: &Snapshot) {
         self.taken += 1;
         let d = &s.devices;
@@ -364,7 +346,6 @@ pub fn nice_scale(v: f64, floor: f64) -> f64 {
         .unwrap_or(10.0 * e)
 }
 
-/// The device list for snapshot `s`, CPU and memory first and the sensors last.
 pub fn devices(s: &Snapshot) -> Vec<Device> {
     let d = &s.devices;
     let mut out = Vec::new();
@@ -769,14 +750,12 @@ fn spec(p: Pane) -> &'static Spec {
     }
 }
 
-/// A group box and the rect inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Boxed {
     pub group: Rect,
     pub inside: Rect,
 }
 
-/// `group`'s box and what it holds, its title band grown by `u`.
 fn boxed(group: Rect, u: TextUnits) -> Boxed {
     let top = u.len(GROUP_TOP);
     Boxed {
@@ -796,11 +775,9 @@ pub struct GraphRow {
     pub graphs: Vec<Boxed>,
 }
 
-/// A figure's label and value: on one line, or with the value on lines of its own under the
-/// label (`wrapped`) when it is too wide for the label's line.
+/// `wrapped` puts the value on lines of its own when it is too wide for the label's line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FigureAt {
-    /// Its value's id in the pane's [`Spec`].
     pub id: &'static str,
     pub label: Rect,
     pub value: Rect,
@@ -809,8 +786,7 @@ pub struct FigureAt {
     pub warn: Option<(Rect, Rect)>,
 }
 
-/// A figure group placed: its index in the pane's figures (one past them is the partitions
-/// group), its box and its figures.
+/// `index` is into the pane's figures; one past them is the partitions group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Placed {
     pub index: usize,
@@ -829,24 +805,20 @@ pub struct FigureColumn {
 pub struct Layout {
     pub list: Rect,
     pub pane: Pane,
-    /// How the rows that hold text grew.
     pub text: TextUnits,
     pub heading: Rect,
     pub rows: Vec<GraphRow>,
     /// The figure groups down the column, moved up by its scroll.
     pub figures: Vec<Placed>,
     pub column: Option<FigureColumn>,
-    /// The column stands right of the graphs.
     pub beside: bool,
     /// The partitions, in the last group on the Disk pane.
     pub parts: Vec<RowAt>,
     pub note: Option<Rect>,
-    /// The sensors list, on the Sensors pane.
     pub sensors: Option<Rect>,
 }
 
-/// What the figures column measures: the picked device's figures and partitions as `text` draws
-/// them at `px`, and the scroll bar's width in px.
+/// The picked device's figures and partitions as `text` draws them at `px`.
 pub struct Content<'a> {
     pub values: Vec<(&'static str, String)>,
     pub parts: Vec<Row>,
@@ -880,7 +852,6 @@ impl Content<'_> {
         self.text.measure(s, false, self.px)
     }
 
-    /// The width figure `id`'s value wraps on: its own, or the widest it has been.
     fn value_width(&self, id: &str, value: &str) -> i32 {
         let widest = self.widest.get(id).copied().unwrap_or(0);
         self.width(value).max(widest)
@@ -897,7 +868,6 @@ impl Content<'_> {
     }
 }
 
-/// What `t` shows on the Performance page, measured with `ctx`'s text.
 pub fn content<'a>(t: &TaskMgr, ctx: &'a Ctx) -> Content<'a> {
     Content {
         values: shown(t).values,
@@ -906,8 +876,7 @@ pub fn content<'a>(t: &TaskMgr, ctx: &'a Ctx) -> Content<'a> {
     }
 }
 
-/// The page laid out for `t`'s picked device in `inner`: [`layout`] on [`content`], measured
-/// again only once the snapshot, device, size, text, look or scroll changed.
+/// Laid out again only once the snapshot, device, size, text, look or scroll changed.
 pub fn measured(t: &TaskMgr, ctx: &Ctx, inner: Rect) -> Layout {
     let key = t.perf.selected().clone();
     let at = MeasuredFor {
@@ -941,21 +910,17 @@ pub fn measured(t: &TaskMgr, ctx: &Ctx, inner: Rect) -> Layout {
     lay
 }
 
-/// The pane's figure groups stacked down a column, and how tall they are.
 struct Stack {
     groups: Vec<Placed>,
     parts: Vec<RowAt>,
     height: i32,
 }
 
-/// The ids of the warning icon and text figure `id` may show under it.
 fn warning(id: &str) -> Option<(&'static str, &'static str)> {
     (id == "disk_link").then_some(("disk_link_warn_icon", "disk_link_warn"))
 }
 
-/// Stacks the groups at (`x`, `y`), `w` wide. A figure takes one line while its value fits
-/// right of its label, else its label's lines and then its value's, indented. A figure without
-/// a value is left out, and one with a warning has it under it, indented.
+/// A figure without a value is left out.
 fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> Stack {
     let sp = spec(pane);
     let (line_h, step) = (u.len(LINE_H), u.len(FIGURE_STEP));
@@ -1034,12 +999,9 @@ fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> S
     s
 }
 
-/// The page laid out in `inner` (the tab sheet's inside) for `pane`, its figures column showing
-/// `c` scrolled down `scroll` (at 100%), its text rows grown by `u`.
-///
-/// The figures stand in a column right of the graphs once the pane is wide enough for both,
-/// else under them, as tall as they are as far as the graphs keep [`GRAPH_MIN_H`] a row. The
-/// column scrolls when they don't fit.
+/// The pane in `inner`, its figures column scrolled down `scroll` (at 100%). The column stands
+/// right of the graphs when there is room for both, else under them, as tall as the graphs'
+/// [`GRAPH_MIN_H`] a row allows, and scrolls when the figures don't fit.
 pub fn layout(inner: Rect, pane: Pane, c: &Content, scroll: i32, u: TextUnits) -> Layout {
     let list_w = (inner.width * 2 / 5).clamp(u.len(LIST_MIN_W), u.len(LIST_W));
     let list = Rect::new(inner.x, inner.y, list_w.min(inner.width / 2), inner.height);
@@ -1138,8 +1100,7 @@ pub fn layout(inner: Rect, pane: Pane, c: &Content, scroll: i32, u: TextUnits) -
     }
 }
 
-/// The ids of the items the figures column leaves in place: the heading, the note and every
-/// pane's meters and graphs.
+/// The form items outside the figures column's scroll.
 pub const FIXED: &[&str] = &[
     "heading",
     "note",
@@ -1158,8 +1119,7 @@ pub const FIXED: &[&str] = &[
     "vram_history",
 ];
 
-/// The form items of `lay`'s pane: heading, group boxes, figure labels and values, note. The
-/// form is at 100% and grows by `u`, onto the rects of `lay`, which are at the text size.
+/// The form is at 100% and grows by `u` onto `lay`'s rects, which are at the text size.
 pub fn form_items(lay: &Layout, u: TextUnits) -> Vec<Item> {
     let sp = spec(lay.pane);
     let at_100 = |r: Rect| u.within_rect(r);
@@ -1205,8 +1165,7 @@ pub fn form_items(lay: &Layout, u: TextUnits) -> Vec<Item> {
     items
 }
 
-/// `form` scrolled as `lay`'s figures column shows it: everything but [`FIXED`] draws inside
-/// the column.
+/// Everything but [`FIXED`] draws inside the scrolled column.
 pub fn set_view(form: &mut Form, lay: &Layout) {
     form.view = (lay.column).map(|c| View {
         rect: c.frame.clip(),
@@ -1229,7 +1188,6 @@ fn scaled_title(title: &str, scale: f64) -> String {
     )
 }
 
-/// The figures, titles and graphs of the device `t` has picked.
 pub struct Shown {
     pub values: Vec<(&'static str, String)>,
     pub art: Vec<Art>,
@@ -1239,7 +1197,7 @@ fn or_dash(v: Option<String>) -> String {
     v.unwrap_or_else(|| "-".into())
 }
 
-/// Memory in use as a meter writes it: MB under a gigabyte, else GB to one place.
+/// MB under a gigabyte, else GB to one place.
 fn mem_text(kb: u64) -> String {
     if kb < 1024 * 1024 {
         tr!("unit-mb", mb = kb / 1024)
@@ -1299,7 +1257,6 @@ fn disk_link_text(l: disk::Link) -> String {
     }
 }
 
-/// Why a disk's link holds it back.
 fn bottleneck_text(b: disk::Bottleneck) -> String {
     match b {
         disk::Bottleneck::Lanes { now, of } => {
@@ -1637,7 +1594,6 @@ pub fn shown(t: &TaskMgr) -> Shown {
     Shown { values, art }
 }
 
-/// Graph rects for `n` per-core graphs inside `r`, in rows of up to [`CORES_PER_ROW`].
 pub fn core_rects(r: Rect, n: usize) -> Vec<Rect> {
     if n == 0 {
         return Vec::new();
@@ -1659,7 +1615,6 @@ pub fn core_rects(r: Rect, n: usize) -> Vec<Rect> {
         .collect()
 }
 
-/// The rect the CPU history graph fills, where its menu opens.
 pub fn cpu_graph(lay: &Layout) -> Option<Rect> {
     (lay.pane == Pane::Cpu)
         .then(|| lay.rows.first()?.graphs.first().map(|g| g.group))
@@ -1690,8 +1645,6 @@ fn spark(t: &TaskMgr, i: usize, p: &Paint, scale: i32) -> Canvas {
     c
 }
 
-/// The picked disk's partitions as usage rows: the name and file system, the mount points and
-/// share in use, and the used and whole sizes.
 fn parts_shown(t: &TaskMgr) -> Vec<Row> {
     match t.perf.selected() {
         Key::Disk(name) => (t.snap.devices.disks.iter())
@@ -1776,10 +1729,8 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
     }
 }
 
-/// The figures column's scroll view node, while it scrolls: the form's figures and the
-/// partitions go under it. It is named, and focusable whenever it is the pane's keyboard stop
-/// (no sensors list shows), whether or not the keys are there. It offers Focus alone: the tree
-/// drops an action aimed at a scroll view, so a reader's click would do nothing.
+/// Focusable whenever it is the pane's keyboard stop (no sensors list shows). It offers Focus
+/// alone: the tree drops an action aimed at a scroll view, so a reader's click would do nothing.
 pub fn column_access(t: &TaskMgr, tree: &mut Tree, lay: &Layout) -> Option<NodeId> {
     let col = lay.column.filter(|c| c.view.bar.is_some())?;
     let id = (t.perf.figs).access(&col.frame, &col.view, tree, ROOT, "figures");
@@ -1792,8 +1743,7 @@ pub fn column_access(t: &TaskMgr, tree: &mut Tree, lay: &Layout) -> Option<NodeI
     Some(id)
 }
 
-/// The page's access nodes; returns the sidebar's focused node and the sensors list's, when it
-/// shows.
+/// Returns the sidebar's focused node, and the sensors list's when it shows.
 pub fn access(
     t: &TaskMgr,
     tree: &mut Tree,
@@ -1876,7 +1826,7 @@ pub fn access(
 }
 
 impl TaskMgr {
-    /// A press on the Performance page's list, sensors or CPU graph; None leaves it to the form.
+    /// None leaves the press to the form.
     pub(crate) fn perf_press(
         &mut self,
         at: Click,
@@ -1940,10 +1890,8 @@ impl TaskMgr {
         drag || bar || sensors || figs
     }
 
-    /// A key on the Performance page: on the sidebar the arrows and type-ahead by title pick a
-    /// device, on the pane they move the sensors list or scroll the figures; the Menu key or
-    /// Shift+F10 opens the CPU history graph's menu while its pane shows and the sidebar or the pane
-    /// holds the keyboard.
+    /// The sidebar picks a device by arrows and type-ahead, the pane moves the sensors list or
+    /// scrolls the figures; the Menu key or Shift+F10 opens the CPU history graph's menu.
     pub(crate) fn perf_key(
         &mut self,
         k: &KeyInput,

@@ -6,7 +6,6 @@ use repriseapp::print::Step;
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 
 impl Viewer {
-    /// Shows `text` in the error box.
     pub(crate) fn fail(&mut self, text: &str) {
         let icon = self.warn_icon.clone();
         self.error.show(&tr!("name"), text.into(), icon);
@@ -45,8 +44,7 @@ impl Viewer {
         }
     }
 
-    /// Opens `path`, picked in the Open dialog or dropped on the window, in place of the
-    /// document shown; a failure shows in the error box.
+    /// Picked in the Open dialog or dropped on the window.
     pub(crate) fn open_picked(&mut self, path: PathBuf) -> Reply {
         self.show(path);
         self.from_dialog = true;
@@ -68,7 +66,7 @@ impl Viewer {
         }
     }
 
-    /// The document's pages, each drawn for the sheet by a renderer of the drawing thread's own.
+    /// Each page is drawn by a renderer of the drawing thread's own.
     pub(crate) fn print_doc(&self) -> Option<(repriseapp::print::Doc, String)> {
         let doc = self.doc.as_ref()?;
         let pages = print::doc(

@@ -1,5 +1,4 @@
-//! The Properties sheet's Checksums tab: hashing on a thread of its own, its progress and result
-//! landing at a wake, Copy, and the Compare field.
+//! The Properties sheet's Checksums tab, hashing on a thread of its own.
 
 use crate::Explorer;
 use crate::props_dialog::PROPS;
@@ -44,7 +43,7 @@ fn percent(done: u64, total: u64) -> u8 {
 }
 
 impl Explorer {
-    /// The Checksums page's buttons and Compare field; `None` for any other control.
+    /// `None` for a control of another page.
     pub(crate) fn checksums_event(&mut self, ev: form::Event, ctx: &mut Ctx) -> Option<Reply> {
         let p = self.props.as_mut()?;
         match ev {
@@ -133,7 +132,6 @@ impl Explorer {
         }
     }
 
-    /// At a wake: the hashing's progress, or its answer, onto the page.
     pub(crate) fn take_checksums(&mut self) -> Option<Reply> {
         let p = self.props.as_mut()?;
         let c = &mut p.checksums;
@@ -276,8 +274,6 @@ mod tests {
         wait_for_sums(&mut ex);
     }
 
-    /// A read that never answers, as on a dead mount: the sheet still closes at once, and the
-    /// read is told to stop.
     #[test]
     fn closing_the_sheet_cancels_a_read_that_hangs() {
         let dir = tempfile::tempdir().unwrap();

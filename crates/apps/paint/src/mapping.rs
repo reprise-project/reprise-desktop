@@ -1,18 +1,17 @@
-//! Where the picture sits on the window: picture px, device px and logical px.
+//! Where the picture sits on the window, in picture, device and logical px.
 //!
-//! From 100% up a picture px is the zoom in device px, so 100% is one device px at every scale; the
-//! picture's top-left sits on a whole device px, so every picture px edge does, and the pointer's
-//! device px picks the picture px. Below 100% a device px is a whole number of picture px a side.
+//! From 100% up a picture px is the zoom in device px, so 100% is one device px at every scale. The
+//! picture's top-left sits on a whole device px, so every picture px edge does. Below 100% a device
+//! px is a whole number of picture px a side.
 
 use reprisekit::raster::Rect;
 
-/// The whole number of device px nearest a logical px at `d` (at least 1): the scale of the
-/// handles, rings and checkerboard drawn on the picture's device px.
+/// The scale of the handles, rings and checkerboard: `d` rounded, at least 1.
 pub fn chrome_scale(d: f64) -> i32 {
     (d.round() as i32).max(1)
 }
 
-/// How large the picture shows: `p` device px for each `q` picture px, one of the two being 1.
+/// `p` device px for each `q` picture px, one of the two being 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Zoom {
     pub p: i32,
@@ -30,7 +29,7 @@ impl Zoom {
         Zoom { p: 1, q: n }
     }
 
-    /// To the nearest whole percent.
+    /// Rounded.
     pub fn percent(self) -> i32 {
         (100 * self.p + self.q / 2) / self.q
     }
@@ -73,13 +72,12 @@ impl Map {
         f64::from(self.zoom.p) / (f64::from(self.zoom.q) * self.d)
     }
 
-    /// The device px under logical point `at`.
+    /// `at` is in logical px.
     pub fn device(&self, (x, y): (f64, f64)) -> (i32, i32) {
         ((x * self.d).floor() as i32, (y * self.d).floor() as i32)
     }
 
-    /// The picture px holding device px `(x, y)`, or the first one in it below 100%; off the
-    /// picture too.
+    /// The picture px at device px `(x, y)`, below 100% the first one in it; off the picture too.
     pub fn picture_of(&self, (x, y): (i32, i32)) -> (i32, i32) {
         let Zoom { p, q } = self.zoom;
         (
@@ -88,7 +86,7 @@ impl Map {
         )
     }
 
-    /// The picture px under logical point `at`, off the picture too.
+    /// `at` is in logical px, off the picture too.
     pub fn picture_at(&self, at: (f64, f64)) -> (i32, i32) {
         self.picture_of(self.device(at))
     }
@@ -107,7 +105,7 @@ impl Map {
         )
     }
 
-    /// Picture rect `r` in logical px, its edges rounded to the nearest.
+    /// The edges are rounded to the nearest logical px.
     pub fn logical_rect(&self, r: Rect) -> Rect {
         let dr = self.device_rect(r);
         let at = |v: i32| (f64::from(v) / self.d).round() as i32;
@@ -131,8 +129,6 @@ mod tests {
         }
     }
 
-    /// Each picture px, from a pointer anywhere inside its device px, maps back to itself; its
-    /// edges land on whole device px; the device px between two pointer positions hold no gap.
     #[test]
     fn every_picture_px_is_reached_from_inside_it_at_every_scale_and_zoom() {
         for d in SCALES {
@@ -143,7 +139,6 @@ mod tests {
                         let r = m.device_rect(Rect::new(px, px, 1, 1));
                         assert_eq!(r.width, m.zoom.p, "d {d} zoom {zoom}");
                         for dev in [r.x, r.x + r.width / 2, r.right() - 1] {
-                            // The middle of the device px, in logical px.
                             let fine = (f64::from(dev) + 0.5) / d;
                             assert_eq!(
                                 m.picture_at((fine, fine)),

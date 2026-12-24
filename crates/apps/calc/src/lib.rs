@@ -1,6 +1,4 @@
-//! Calculator: the window around `reprisekit::controls::calculator`, with its menu bar and
-//! the clipboard. The view picked and the History pane are kept between runs in
-//! `$XDG_STATE_HOME/reprise/calc.toml`.
+//! Calculator. The view and the History pane are kept in `$XDG_STATE_HOME/reprise/calc.toml`.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -66,7 +64,6 @@ fn menus() -> Vec<(String, Vec<MenuItem>)> {
     ]
 }
 
-/// What Calculator keeps between runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct Kept {
@@ -86,7 +83,6 @@ struct Calculator {
     app_icon: Option<Canvas>,
     /// The forms theme of the last event, which the About box's window is sized for.
     forms: Theme,
-    /// The client size last asked for.
     asked: (i32, i32),
 }
 
@@ -109,7 +105,6 @@ impl Calculator {
         c
     }
 
-    /// Takes the view and the History pane kept at `path`.
     fn restore(&mut self, path: PathBuf) {
         let k: Kept = repriseconf::statefile::load(&path);
         let mode = if k.scientific {
@@ -123,8 +118,7 @@ impl Calculator {
         self.kept = Some((path, k));
     }
 
-    /// Writes the view and the History pane when they changed since they were last kept: only
-    /// the one that changed, so another Calculator's change to the other stands.
+    /// Writes only what changed, so another Calculator's change to the other stands.
     fn persist(&mut self) {
         let now = Kept {
             scientific: self.calc.mode == Mode::Scientific,
@@ -149,7 +143,6 @@ impl Calculator {
         set(&mut view[row::HISTORY], self.history);
     }
 
-    /// The client size for the mode and history at `ctx`'s text size, under the menu bar.
     fn size(&self, ctx: &Ctx) -> (i32, i32) {
         let (w, h) = ctx
             .forms()
@@ -158,9 +151,8 @@ impl Calculator {
         (w, h + menubar::bar_h(&ctx.theme.controls()))
     }
 
-    /// The pad's theme and origin: the forms at the largest text size that fits the window under
-    /// the menu bar (the compositor may hold it smaller than [`Calculator::size`]), the pad
-    /// centred across it.
+    /// At the largest text size that fits the window, which the compositor may hold smaller than
+    /// [`Calculator::size`].
     fn pad(&self, ctx: &Ctx) -> (Theme, (i32, i32)) {
         let bar = menubar::bar_h(&ctx.theme.controls());
         let client = calculator::client(self.calc.mode, self.history);
@@ -181,7 +173,6 @@ impl Calculator {
             .reaching(ctx.menu_within())
     }
 
-    /// Rebuilds the pad for a new mode or history panel.
     fn relayout(&mut self) {
         let origin = self.form.origin;
         self.form = calculator::form(&self.calc, self.history);
@@ -471,7 +462,6 @@ impl Extended for Calculator {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let mut calc = Calculator::new();

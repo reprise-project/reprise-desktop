@@ -1,4 +1,5 @@
-//! The Network Connections folder: a task pane beside a Details list of the adapters and saved VPNs, or under Glass the shell layout ([`shell`]). The client is the folder alone, and all coordinates are in it.
+//! The Network Connections folder: a task pane beside a Details list, or under Glass the shell
+//! layout ([`shell`]).
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::detailslist::{List, Press};
@@ -24,11 +25,10 @@ pub use shell::{ME, Part};
 
 pub const CLIENT: (i32, i32) = (792, 470);
 
-/// The folder's own icon, which the crumbs and the details pane show.
 pub const PLACE_ICON: &str = "preferences-system-network";
 
 const PANE_W: i32 = 200;
-/// The list is borderless: y 1 puts the header's face on y 2 and the body on y 18.
+/// The list is borderless.
 const LIST_X: i32 = 210;
 const LIST_Y: i32 = 1;
 
@@ -50,7 +50,7 @@ const TASKS: usize = 0;
 const OTHER: usize = 1;
 const DETAILS: usize = 2;
 
-/// Other Places' links in order: each one's icon, and the program and argument it opens.
+/// In order, each with its icon.
 const OTHER_PLACES: [(&str, Opens); 4] = [
     ("preferences-system", Opens::Settings),
     ("user-home", Opens::Home),
@@ -90,7 +90,7 @@ impl Opens {
     }
 }
 
-/// One line of the list: a device or a saved VPN, by the object path it came from so a refresh can find it again.
+/// A device or a saved VPN, by its object path, so a refresh can find it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     Device(String),
@@ -121,16 +121,12 @@ pub enum Outcome {
     Import,
     CreateHotspot(String),
     StopHotspot(String),
-    /// Saved Network Keys.
     SavedKeys,
-    /// Another program to start, from Other Places or the crumbs.
     Spawn(Vec<OsString>),
     /// Text typed into the address that names nothing ([`panel::unknown`](repriseapp::navrow::panel::unknown)).
     NotFound(String),
-    /// Read NetworkManager afresh.
     Refresh,
-    /// The menus' Rename on a device row: the folder opens the name's edit and never hands this
-    /// to the host.
+    /// The folder opens the name's edit itself and never hands this to the host.
     Rename(String),
     /// Set the `connection.id` of the profile `conn_path` that names `device`'s row.
     RenameProfile {
@@ -140,13 +136,12 @@ pub enum Outcome {
     },
 }
 
-/// The edge (logical px) of the art a row draws at icon edge `icon_px`: the 16 px art grows to
-/// 32 once the row has room for it.
+/// The 16 px art grows to 32 once the row has room for it.
 pub fn art_px(icon_px: i32) -> i32 {
     if icon_px >= 32 { 32 } else { 16 }
 }
 
-/// The list's rows, cells and groups from a snapshot: adapters first, saved VPNs under their own heading; empty without NetworkManager. Icons are left to [`Folder::refresh`], which has the icon theme.
+/// Without icons, which [`Folder::refresh`] sets from the icon theme.
 pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>, Vec<listview::Group>) {
     let mut rows = Vec::new();
     let mut cells = Vec::new();
@@ -209,7 +204,7 @@ fn vpn_status(v: &nm::Vpn) -> String {
     }
 }
 
-/// The row's context menu and what each row does. A device carries Disable / Status / Repair, then Rename and Properties (its Status sheet), a radio the wireless chooser under a separator; a disabled device offers Enable and greys the rest.
+/// A disabled device offers Enable and greys the rest.
 pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<Outcome>>) {
     match row {
         Row::Device(path) => {
@@ -292,8 +287,7 @@ fn item(label: &str, enabled: bool) -> MenuItem {
     MenuItem::item(label).enabled(enabled)
 }
 
-/// The Tasks section: the folder's own tasks, then the selected row's, each with what it does. A
-/// task without an outcome greys.
+/// The folder's own tasks, then the selected row's. One without an outcome greys.
 fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> {
     let on = |live: bool, o: Outcome| live.then_some(o);
     let mut t = vec![
@@ -376,7 +370,7 @@ fn task_links(row: Option<&Row>, s: &nm::Snapshot) -> Vec<taskpane::Row> {
         .collect()
 }
 
-/// The pane's three sections. Other Places' rows get their icons from [`Folder::wear_icons`].
+/// Other Places' rows get their icons from [`Folder::wear_icons`].
 fn pane_sections() -> Vec<Section> {
     let other = (OTHER_PLACES.iter())
         .map(|(_, o)| taskpane::Row::new(o.label(), None))
@@ -423,31 +417,26 @@ fn folder_lines() -> Vec<(String, bool)> {
     ]
 }
 
-/// The window's model: task pane and list. Nothing here reads the bus; the host owns the snapshot and acts on the [`Outcome`]s.
+/// Nothing here reads the bus: the host owns the snapshot and acts on the [`Outcome`]s.
 pub struct Folder {
     pub pane: TaskPane,
     pub list: List<IconRows>,
-    /// The rows' icon edge ([`listview::icon_px`] at the text size), which picks their art.
+    /// [`listview::icon_px`] at the text size, which picks the rows' art.
     pub icon_px: i32,
-    /// The output scale, which picks the rows' art.
     pub icon_scale: i32,
-    /// The interface the rows' art is drawn for ([`status::net_picture`]).
     pub interface: Interface,
     /// The rows shown: under the shell layout, those the search keeps of `all_rows`.
     rows: Vec<Row>,
     all_rows: Vec<Row>,
     all_cells: Vec<listview::Row>,
-    /// The open context menu; it shows on popups of its own ([`repriseapp::Extended::popup`]).
     pub popup: Option<Popup<Outcome>>,
     /// The row an open menu acts on, by key: a refresh that drops the row closes the menu.
     popup_for: Option<String>,
     pub shell: shell::Shell,
-    /// The folder's own icon at 48 px, for the details pane with nothing selected.
     folder_icon: Option<Canvas>,
-    /// [`shell::BIG_ICONS`] at 48 px, for the details pane's selected row.
+    /// [`shell::BIG_ICONS`] at 48 px.
     big_icons: [Option<Canvas>; 3],
-    /// The device and the profile an open name edit renames, as they were when it opened, and the
-    /// name it opened on.
+    /// The device, the profile and the name, as they were when an open name edit opened.
     renaming: Option<(String, nm::Profile, String)>,
 }
 
@@ -487,8 +476,7 @@ impl Folder {
         }
     }
 
-    /// Other Places' icons at `pane_px` ([`taskpane::icon_px`] at the text size) and the
-    /// details pane's icons, each the `icon` it names at its size.
+    /// `pane_px` is [`taskpane::icon_px`] at the text size.
     pub fn wear_icons(&mut self, pane_px: i32, mut icon: impl FnMut(&str, i32) -> Option<Canvas>) {
         if let Some(Body::Links(rows)) = self.pane.sections.get_mut(OTHER).map(|s| &mut s.body) {
             for (row, (name, _)) in rows.iter_mut().zip(OTHER_PLACES) {
@@ -500,7 +488,8 @@ impl Folder {
         self.big_icons = shell::BIG_ICONS.map(|name| icon(name, big));
     }
 
-    /// A new snapshot: rows, icons and Details lines. The selection follows its row's path. `vpn_icon` is the theme's "network-vpn" at [`art_px`]; without it a VPN row gets the wired icon's VPN badge.
+    /// The selection follows its row's path. `vpn_icon` is the theme's "network-vpn" at [`art_px`];
+    /// without it a VPN row gets the wired icon's VPN badge.
     pub fn refresh(&mut self, s: &nm::Snapshot, vpn_icon: Option<Canvas>) {
         let (rows, mut cells, _) = rows_for(s);
         let slot = art_px(self.icon_px);
@@ -532,13 +521,13 @@ impl Folder {
         self.filter(s);
     }
 
-    /// Scroll the kept selection into view; the host calls it after [`Folder::refresh`], which has no [`Ctx`].
+    /// The host calls it after [`Folder::refresh`], which has no [`Ctx`].
     pub fn follow(&mut self, ctx: &Ctx) {
         let (_, list_r) = self.layout(ctx);
         self.list.follow(list_r, ctx);
     }
 
-    /// Give Device Name what the body has left, so the last column takes the rest. The host calls it on resize.
+    /// Device Name gets what the body has left. The host calls it on resize.
     pub fn fit_columns(&mut self, ctx: &Ctx) {
         let (_, list_r) = self.layout(ctx);
         self.list.fit_last(list_r, ctx);
@@ -557,7 +546,7 @@ impl Folder {
         self.sync_shell(s);
     }
 
-    /// The task pane and the list, the pane widening with the text.
+    /// The pane widens with the text.
     pub fn layout(&self, ctx: &Ctx) -> (Rect, Rect) {
         if let Some(sl) = self.shell_layout(ctx) {
             return (Rect::new(0, 0, 0, 0), sl.list);
@@ -585,7 +574,7 @@ impl Folder {
         redraw(self.list.wheel_across(cols, list_r, ctx))
     }
 
-    /// A pointer press. An open menu takes every press; one outside closes it and is eaten. Otherwise the right button selects and opens the row's menu, a double click opens a device's Status window or toggles a VPN, a single click selects.
+    /// An open menu takes every press; one outside closes it and is eaten.
     pub fn press(&mut self, at: Click, button: u32, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
         let (x, y) = (at.x, at.y);
         if let Some(p) = self.popup.as_mut() {
@@ -643,7 +632,6 @@ impl Folder {
         Outcome::None
     }
 
-    /// What a task pane link or header does, clicked or pressed.
     fn pane_event(&mut self, ev: taskpane::Event, s: &nm::Snapshot) -> Outcome {
         match ev {
             taskpane::Event::Row(OTHER, i) => OTHER_PLACES
@@ -661,9 +649,7 @@ impl Folder {
         }
     }
 
-    /// Outside the shell layout, Tab and F6 trade the keyboard between the list and the task
-    /// pane ([`TaskPane::tab_key`]), and the pane takes its keys while it holds it. `None` for the
-    /// list's keys.
+    /// `None` for the list's keys.
     fn pane_key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Option<Outcome> {
         if k.mods.ctrl || k.mods.alt || self.shell_layout(ctx).is_some() {
             return None;
@@ -682,7 +668,7 @@ impl Folder {
         Some(self.pane_event(ev, s))
     }
 
-    /// Pointer motion: an open menu lights its rows; otherwise the list's held thumb or divider drags and its parts light. Device Name keeps filling the body as a divider moves.
+    /// Device Name keeps filling the body as a divider moves.
     pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
         if let Some(p) = self.popup.as_mut() {
             return redraw(p.motion(x, y, ctx));
@@ -704,9 +690,6 @@ impl Folder {
         redraw(self.list.release(ctx).redraw)
     }
 
-    /// A key. An open menu takes the menu keys, and Tab and F6 move between the list and the task
-    /// pane; on the list the arrows, Home, End and the page keys step it, Enter acts as a double
-    /// click, and Shift+F10 or the Menu key opens the row's menu.
     pub fn key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
         if let Some(p) = self.popup.as_mut() {
             let step = p.key(k, ctx);
@@ -763,7 +746,6 @@ impl Folder {
         }
     }
 
-    /// Shift+F10 or the Menu key: the selected row's menu under its name, its first row picked.
     fn keyboard_menu(&mut self, list_r: Rect, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
         let Some(i) = self.list.selected() else {
             return Outcome::None;
@@ -880,8 +862,7 @@ impl Folder {
         }
     }
 
-    /// The selected device's name opens for editing, holding the name the row shows; a row with no
-    /// profile has nothing to rename.
+    /// A row with no profile has nothing to rename.
     fn begin_rename(&mut self, s: &nm::Snapshot) -> Outcome {
         let Some(i) = self.list.selected() else {
             return Outcome::None;
@@ -899,8 +880,7 @@ impl Folder {
         Outcome::Redraw
     }
 
-    /// The edit closes; a name typed other than the one it opened on, not blank, goes to the host
-    /// for the profile the edit opened on.
+    /// A changed, non-blank name goes to the host for the profile the edit opened on.
     pub(super) fn commit_rename(&mut self) -> Outcome {
         let Some((_, ed)) = self.list.view.edit.take() else {
             return Outcome::None;
@@ -949,7 +929,6 @@ impl Folder {
         }
     }
 
-    /// Alt+Enter: what the row's menu's Properties does, nothing while it greys.
     fn properties(&self, i: usize, s: &nm::Snapshot) -> Outcome {
         match self.rows.get(i) {
             Some(Row::Device(path)) => match s.devices.iter().any(|d| &d.path == path && d.managed)
@@ -985,10 +964,8 @@ mod tests {
     const TASK_IMPORT: usize = 1;
     const TASK_HOTSPOT: usize = 2;
     const TASK_KEYS: usize = 3;
-    /// The folder's own tasks, before the selected row's.
     const OWN: usize = 4;
 
-    /// A press that never completes a double click.
     fn one(x: i32, y: i32) -> Click {
         Click {
             x,
@@ -1008,7 +985,6 @@ mod tests {
         }
     }
 
-    /// In client coordinates: the pane's first section border and header top, the list header's face top, the body's left edge, the column dividers, the group rule and the first row's top.
     const SECTION_X: i32 = 12;
     const SECTION_RIGHT: i32 = 198;
     const PANE_HEADER_Y: i32 = 13;
@@ -1920,8 +1896,6 @@ mod tests {
         reprisekit::pins::check_file(&pins, &got);
     }
 
-    /// At 200% Classic's and Blue's Other Places wear icons as tall as their grown links, beside
-    /// rows that wear the 32 px art.
     #[test]
     fn at_200_percent_the_classic_and_blue_folders_pin_their_grown_icons() {
         use reprisekit::interface::Interface;
@@ -2013,8 +1987,6 @@ mod tests {
         assert!(lay.hscroll.is_none());
     }
 
-    /// Writes target/netconn-folder.png, for eyeballing the geometry
-    /// above: the same three connections, nothing selected.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_folder() {

@@ -154,7 +154,6 @@ fn lock(playing: &Mutex<Option<Playing>>) -> std::sync::MutexGuard<'_, Option<Pl
     playing.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Code `format` and send what plays in the session to the client through `events`.
 fn play(format: &AudioFormat, events: UnboundedSender<ServerEvent>) -> Result<Playing, String> {
     let mut coder = Coder::new(format)?;
     let rate = format.n_samples_per_sec;

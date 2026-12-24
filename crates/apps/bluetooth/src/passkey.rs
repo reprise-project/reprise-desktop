@@ -1,5 +1,4 @@
-//! A pairing prompt's content per request kind, as form items, and the answer read back. Used by
-//! the Add wizard's pairing page and the Pairing Request box.
+//! A pairing prompt's form items for each request kind, and the answer read back.
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Form, Item};
@@ -44,8 +43,7 @@ fn radio(id: &'static str, x: i32, y: i32, label: &str, checked: bool) -> Item {
     Item::radio(id, x, y, label, GROUP).checked(checked)
 }
 
-/// The prompt's items in `body`. A Confirm or Authorize starts on its Yes radio when `accept`,
-/// else on its No radio.
+/// A Confirm or Authorize starts on its Yes radio when `accept`, else on No.
 pub fn items(
     ask: &Ask,
     name: &str,

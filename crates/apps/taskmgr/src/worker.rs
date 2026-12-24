@@ -1,5 +1,4 @@
-//! The thread that samples: a [`Snapshot`] every interval while one is set, posted to the event
-//! loop, and what End Task and End Process send: window closes and signals.
+//! The thread that samples, and the one that sends window closes and signals in order.
 
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::OnceLock;
@@ -13,18 +12,15 @@ use reprisebus::tray::WindowAct;
 pub enum Cmd {
     /// Sample every this long, or (None) not at all.
     Every(Option<Duration>),
-    /// Sample at once.
     Now,
-    /// Read each process's storage I/O, for the Disk column.
+    /// Read each process's storage I/O.
     Disk(bool),
-    /// Read each process's GPU clients, for the GPU column.
     Gpu(bool),
     /// Read the user's processes' swap, for the Applications page.
     Programs(bool),
     /// Read these processes for their details sheets.
     Watch(Vec<crate::sample::Watch>),
-    /// Read the sockets, for the Networking page and the socket columns; turning it on samples
-    /// at once, also while paused.
+    /// Turning it on samples at once, also while paused.
     Net(bool),
     /// Read through this details helper, or (None) let the running one go.
     Helper(Option<crate::elevated::Helper>),
@@ -35,7 +31,7 @@ pub struct Handle {
     pub rx: Receiver<Snapshot>,
 }
 
-/// Starts the sampler, paused until the first [`Cmd::Every`]. `wake` runs after each snapshot.
+/// Paused until the first [`Cmd::Every`]. `wake` runs after each snapshot.
 pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
     let (tx, cmds) = channel::<Cmd>();
     let (out, rx) = channel();
@@ -95,7 +91,6 @@ pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
     Handle { tx, rx }
 }
 
-/// Sends `sig` to every process of scope `unit` through the user manager, off the event loop.
 pub fn kill_scope(unit: String, sig: i32) {
     std::thread::spawn(move || {
         if let Err(e) = signal_scope(&unit, sig) {
@@ -117,8 +112,7 @@ fn signal_scope(unit: &str, sig: i32) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// Runs `act` on the one thread that sends window acts, after every act sent before it, so the
-/// compositor gets them in the order they were clicked.
+/// Runs `act` on one thread, so the compositor gets the acts in the order they were clicked.
 fn in_order(act: impl FnOnce() + Send + 'static) {
     type Act = Box<dyn FnOnce() + Send>;
     static ACTS: OnceLock<Sender<Act>> = OnceLock::new();
@@ -173,8 +167,6 @@ pub fn end_task(unit: String, signal: bool, unheard: Unheard) {
     });
 }
 
-/// New Task... off the event loop, in order with the window acts: the compositor's Create New
-/// Task box.
 pub fn new_task() {
     in_order(|| {
         if let Err(e) = reprisebus::tray::show_run() {
@@ -183,8 +175,7 @@ pub fn new_task() {
     });
 }
 
-/// Switch To, Minimize, Maximize or End Task on one window off the event loop, in the order they
-/// were clicked, by the compositor's id for it, since two windows may share an app id and a title.
+/// By the compositor's window id, since two windows may share an app id and a title.
 pub fn on_window(w: reprisebus::tray::AppWindow, act: WindowAct) {
     in_order(move || match reprisebus::tray::window_act(w.id, act) {
         Ok(true) => {}
@@ -193,11 +184,10 @@ pub fn on_window(w: reprisebus::tray::AppWindow, act: WindowAct) {
     });
 }
 
-/// Takes the mapped windows' ids, or None when the compositor cannot say.
+/// The windows' ids, or None when the compositor cannot say.
 pub type GotWindows = Box<dyn FnOnce(Option<Vec<u64>>) + Send>;
 
-/// Reads the mapped windows' ids off the event loop, after every window act sent before it and
-/// before any sent after, and hands them to `got`.
+/// Reads the ids after every window act sent before it and before any sent after.
 pub fn mapped_windows(got: GotWindows) {
     in_order(move || {
         let ids = reprisebus::tray::windows_by_app()
@@ -223,7 +213,6 @@ pub fn end_gently(
     }
 }
 
-/// Asks `tx`'s sampler for a snapshot once `delay` is up, whatever its interval.
 pub fn sample_after(tx: Sender<Cmd>, delay: Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(delay);
@@ -231,7 +220,7 @@ pub fn sample_after(tx: Sender<Cmd>, delay: Duration) {
     });
 }
 
-/// A pidfd for `pid` while `/proc` still shows it started at `start`; a pid reused since is refused.
+/// Refuses a pid reused since: `/proc` must still show it started at `start`.
 pub fn open_process(pid: i32, start: u64) -> std::io::Result<OwnedFd> {
     let gone = || std::io::Error::from_raw_os_error(libc::ESRCH);
     let fd = reprisebus::pidfd::open(u32::try_from(pid).map_err(|_| gone())?)?;
@@ -247,14 +236,12 @@ pub fn in_service(pid: i32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|cg| scopes::is_service(&cg))
 }
 
-/// The program file process `pid` runs ([`crate::procfs::program_file`]): None for another user's
-/// process or one whose file was deleted.
+/// None for another user's process or one whose file was deleted.
 pub fn exe_of(pid: i32) -> Option<std::path::PathBuf> {
     crate::procfs::program_file(std::fs::read_link(format!("/proc/{pid}/exe")).ok()?)
 }
 
-/// Sends `sig` to each of `procs` (a pid and its pidfd) off the event loop, after every window act
-/// and window read sent before it.
+/// Runs after every window act and window read sent before it.
 pub fn signal_in_order(procs: Vec<(i32, OwnedFd)>, sig: i32) {
     in_order(move || {
         for (pid, fd) in &procs {

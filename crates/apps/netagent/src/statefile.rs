@@ -1,13 +1,10 @@
-//! The agent's small text files in its state folder, `$XDG_STATE_HOME/reprise`, which each session
-//! of the user shares: read without a lock (a write replaces the whole file), changed under a lock
-//! ([`StateFile::lock`]), and written as a 0600 file in a 0700 folder. The folder is opened once
-//! ([`Folder::open`]) and every file is reached through that fd, never by path, so a link planted
-//! or swapped in for the folder later is never followed.
+//! The agent's small text files in `$XDG_STATE_HOME/reprise`, shared by the user's sessions: read
+//! without a lock, as a write replaces the whole file, and changed under one ([`StateFile::lock`]).
+//! The folder is opened once and every file is reached through that fd, never by path, so a link
+//! planted or swapped in for the folder later is never followed.
 //!
-//! The folder and each file give one of three states ([`Found`]): known, read from this user's
-//! own folder or regular file; empty, none there yet, so the agent makes it; unknown, anything
-//! else: an I/O error, a link, a FIFO, a folder, or a file or folder another user owns. Nothing
-//! unknown is read, replaced or removed, and the agent's caller fails closed on it.
+//! What isn't this user's own folder or regular file, or can't be read, is [`Found::Unknown`]: it
+//! is never read, replaced or removed, and the callers fail closed on it.
 
 use std::collections::HashSet;
 use std::ffi::CString;
@@ -17,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Instant;
 
-/// What a state folder or file gave (see the module header).
 #[derive(Debug)]
 pub enum Found<T> {
     Known(T),
@@ -27,7 +23,6 @@ pub enum Found<T> {
 }
 
 impl<T> Found<T> {
-    /// The value when known or empty, else the error.
     pub fn known(self) -> std::io::Result<T> {
         match self {
             Found::Known(t) | Found::Empty(t) => Ok(t),
@@ -36,7 +31,6 @@ impl<T> Found<T> {
     }
 }
 
-/// The error for something at a state name that isn't this user's own folder or regular file.
 fn not_mine(what: &str) -> std::io::Error {
     std::io::Error::new(
         ErrorKind::PermissionDenied,
@@ -44,12 +38,11 @@ fn not_mine(what: &str) -> std::io::Error {
     )
 }
 
-/// The agent's state folder in `state_home`.
 pub fn dir(state_home: &Path) -> PathBuf {
     state_home.join("reprise")
 }
 
-/// This computer's id, `/etc/machine-id`, which names its files in a home other computers share.
+/// Names this computer's files in a home other computers share.
 pub fn machine_id() -> Option<String> {
     let text = std::fs::read_to_string("/etc/machine-id").ok()?;
     let id = text.trim();
@@ -59,13 +52,10 @@ pub fn machine_id() -> Option<String> {
 /// The files are far smaller: a line per profile.
 const READ_MAX: u64 = 1 << 20;
 
-/// How long taking a lock waits, so a holder that keeps it can't stall the agent's start or a
-/// reply.
+/// So a holder that keeps the lock can't stall the agent's start or a reply.
 pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-/// How often that wait tries the lock again.
 const LOCK_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// The state folder, held open.
 pub struct Folder {
     fd: OwnedFd,
     /// The files whose lock a thread of this process holds: on NFS an flock is a POSIX lock,
@@ -77,9 +67,8 @@ pub struct Folder {
 }
 
 impl Folder {
-    /// The folder `dir`, made when missing, with group and other access taken off it, so no other
-    /// user can rename, delete or plant a file in it. A link there, or a folder another user
-    /// owns, is unknown.
+    /// Made when missing. Group and other access is taken off it, so no other user can rename,
+    /// delete or plant a file in it.
     pub fn open(dir: &Path) -> Found<Arc<Folder>> {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
         let opened = (|| {
@@ -120,7 +109,6 @@ impl Folder {
         }
     }
 
-    /// The file `name` in this folder.
     pub fn file(self: &Arc<Self>, name: &str) -> StateFile {
         StateFile {
             folder: self.clone(),
@@ -128,7 +116,7 @@ impl Folder {
         }
     }
 
-    /// Takes `name` for this thread, waiting until `until` for another thread of this process.
+    /// Waits until `until` for another thread of this process.
     fn take(self: &Arc<Self>, name: &str, until: Instant) -> std::io::Result<Taken> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         while held.contains(name) {
@@ -148,7 +136,7 @@ impl Folder {
     }
 }
 
-/// A file's lock taken within this process ([`Folder::take`]).
+/// Taken within this process ([`Folder::take`]).
 struct Taken {
     folder: Arc<Folder>,
     name: String,
@@ -169,7 +157,6 @@ pub struct Held {
     _taken: Taken,
 }
 
-/// A file in the state folder.
 #[derive(Clone)]
 pub struct StateFile {
     folder: Arc<Folder>,
@@ -182,7 +169,7 @@ impl std::fmt::Display for StateFile {
     }
 }
 
-/// `name` opened in the folder `dir` with `flags`, never through a link.
+/// Never through a link.
 fn open_at(
     dir: BorrowedFd,
     name: &str,
@@ -231,8 +218,7 @@ impl StateFile {
         self.folder.fd.as_fd()
     }
 
-    /// Takes the file's lock, waiting up to [`LOCK_WAIT`] for another holder, in this process or
-    /// another.
+    /// Waits up to [`LOCK_WAIT`] for another holder, in this process or another.
     pub fn lock(&self) -> std::io::Result<Held> {
         let until = Instant::now() + LOCK_WAIT;
         let taken = self.folder.take(&self.name, until)?;
@@ -257,8 +243,7 @@ impl StateFile {
         }
     }
 
-    /// The lock file, `.{name}.lock`, made when missing; anything there but this user's regular
-    /// file is unknown.
+    /// Made when missing; anything there but this user's regular file is an error.
     fn open_lock(&self) -> std::io::Result<std::fs::File> {
         let flags = libc::O_WRONLY | libc::O_NONBLOCK | libc::O_CREAT;
         let lock = open_at(self.dir(), &self.lock_name(), flags, 0o600)?;
@@ -272,12 +257,12 @@ impl StateFile {
         format!(".{}.lock", self.name)
     }
 
-    /// Checks the lock file is this user's own ([`StateFile::open_lock`]), without taking it.
+    /// Opens the lock file without taking it.
     pub fn check_lock(&self) -> std::io::Result<()> {
         self.open_lock().map(drop)
     }
 
-    /// Whether `name` in the folder is still the file `held` (the same device and inode).
+    /// By device and inode.
     fn still_named(&self, name: &str, held: &std::fs::File) -> std::io::Result<bool> {
         use std::os::unix::fs::MetadataExt;
         let c = CString::new(name).map_err(|_| ErrorKind::InvalidInput)?;
@@ -294,8 +279,7 @@ impl StateFile {
         Ok(st.st_dev == meta.dev() && st.st_ino == meta.ino())
     }
 
-    /// Removes this file's temp files that a writer left over a minute ago (it stopped between
-    /// creating one and renaming it), under the file's lock.
+    /// Temp files a writer left over a minute ago, as it stopped between creating and renaming one.
     pub fn sweep(&self) -> std::io::Result<()> {
         let _held = self.lock()?;
         let prefix = format!(".{}.", self.name);
@@ -323,7 +307,6 @@ impl StateFile {
         Ok(())
     }
 
-    /// The file's text: known, empty when there is none, or unknown (see the module header).
     pub fn read(&self) -> Found<String> {
         let read = || {
             let flags = libc::O_RDONLY | libc::O_NONBLOCK;
@@ -351,8 +334,7 @@ impl StateFile {
         }
     }
 
-    /// Rewrites the file's text with `change`, under its lock. The new text goes into a fresh
-    /// file that replaces the old one whole; a file that is unknown is left as it is.
+    /// The new text goes into a fresh file that replaces the old one whole.
     pub fn rewrite(&self, change: impl FnOnce(&str) -> String) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let _held = self.lock()?;
@@ -382,14 +364,13 @@ impl StateFile {
         retried(|| unsafe { libc::fsync(self.dir().as_raw_fd()) })
     }
 
-    /// How many rewrites changed a file in this folder.
     #[cfg(test)]
     pub fn writes(&self) -> usize {
         (self.folder.writes).load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// A new 0600 file beside this one, `.{name}.{random}.tmp`, and its name; `O_EXCL`, so a file
-    /// or link planted at that name is never opened.
+    /// `.{name}.{random}.tmp`, opened `O_EXCL`, so a file or link planted at that name is never
+    /// opened.
     fn create_temp(&self) -> std::io::Result<(std::fs::File, CString)> {
         use std::hash::{BuildHasher, Hasher};
         let mut tries = 0;
@@ -407,7 +388,6 @@ impl StateFile {
     }
 }
 
-/// A file named `name` in a fresh scratch folder named after `test`.
 #[cfg(test)]
 pub fn scratch(test: &str, name: &str) -> StateFile {
     let dir = std::env::temp_dir().join(format!("netagent-{}-{test}", std::process::id()));
@@ -486,7 +466,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Whether the tests run as root, which reads past modes and owners.
+    /// Root reads past modes and owners.
     fn root() -> bool {
         // SAFETY: geteuid has no preconditions and cannot fail.
         unsafe { libc::geteuid() == 0 }

@@ -1,5 +1,4 @@
-//! The Login Manager page: the login screen and remote logins, held in the machine settings
-//! (`repriselogin::machine`) rather than in `config.toml`.
+//! The Login Manager page; its settings live in `repriselogin::machine`, not in `config.toml`.
 
 use super::system::{print_items, show_print};
 use super::{Area, GX, X, combo_of, group, spin};
@@ -36,12 +35,10 @@ pub const LOGIN_USE_DISPLAYS: &str = "login_use_displays";
 pub const LOGIN_RESET_DISPLAYS: &str = "login_reset_displays";
 pub const LOGIN_OTHER_MANAGER: &str = "login_other_manager";
 
-/// What the fingerprint field shows while the Remote Desktop front has none to give.
 pub fn not_running() -> String {
     tr!("pages-login-not-running")
 }
 
-/// A certificate's SHA-256 fingerprint and SHA-1 thumbprint.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prints {
     pub fingerprint: String,
@@ -49,8 +46,8 @@ pub struct Prints {
 }
 
 impl Prints {
-    /// The front's file: the fingerprint's line, then the thumbprint's, which a front that
-    /// writes only the fingerprint leaves empty. None for a file without a fingerprint.
+    /// The file holds the fingerprint's line, then the thumbprint's, which some fronts leave out.
+    /// None without a fingerprint.
     pub fn parse(text: &str) -> Option<Prints> {
         let mut lines = text.lines().map(str::trim);
         let fingerprint = lines.next().filter(|l| !l.is_empty())?.to_string();
@@ -61,7 +58,6 @@ impl Prints {
         })
     }
 
-    /// What the fields show while the front has no certificate to give.
     pub fn not_running() -> Prints {
         Prints {
             fingerprint: not_running(),
@@ -70,7 +66,7 @@ impl Prints {
     }
 }
 
-/// The interface combo's rows; `None` shows the login screen in the last one used.
+/// `None` shows the login screen in the last interface used.
 const INTERFACES: [(Option<Interface>, Label); 4] = [
     (Some(Interface::Classic), || {
         tr!("choices-interfaces-classic")
@@ -80,21 +76,18 @@ const INTERFACES: [(Option<Interface>, Label); 4] = [
     (None, || tr!("pages-login-the-last-one-used")),
 ];
 
-/// The first row of the automatic logon combo; the listed users follow it.
 fn nobody() -> String {
     tr!("pages-login-nobody")
 }
-/// The first row of the background and colour scheme combos: the interface's own.
 fn default_row() -> String {
     tr!("pages-login-default")
 }
-/// The background row of a picture already copied for the login screen.
 fn picture_row() -> String {
     tr!("pages-login-picture")
 }
 const DROP_ROWS: usize = 8;
 
-/// The end disconnected sessions combo's rows, in minutes; `None` never ends them.
+/// In minutes; `None` never ends them.
 const END_AFTER: [(Option<u32>, Label); 5] = [
     (None, || tr!("pages-login-never")),
     (Some(15), || tr!("pages-login-15-minutes")),
@@ -103,7 +96,6 @@ const END_AFTER: [(Option<u32>, Label); 5] = [
     (Some(1440), || tr!("pages-login-1-day")),
 ];
 
-/// What greys with remote logins off, [`LOGIN_GROUP_NOTE`] too.
 const REMOTE_CONTROLS: [&str; 8] = [
     "login_port_label",
     LOGIN_PORT,
@@ -115,12 +107,9 @@ const REMOTE_CONTROLS: [&str; 8] = [
     LOGIN_FINGERPRINT,
 ];
 
-/// How far the Remote Logins group sits below where it would without the colour scheme,
-/// background and screen rows.
 const REMOTE_DY: i32 = 138;
 
-/// The row over the Login Screen group the note naming another display manager takes: the page
-/// is built with it, and the note gives it back while it draws nothing.
+/// The row over the Login Screen group for [`show_other_manager`]'s note.
 const NOTE_H: i32 = LINE_H;
 
 const LABEL_W: i32 = 130;
@@ -307,8 +296,7 @@ pub fn login_manager(a: Area) -> Form {
     page
 }
 
-/// The background combo's rows: the interface's own, each built-in by name, then a built-in
-/// `c` names that they lack, and the picture `picked` names, else the one `c` or the file shows.
+/// The built-ins, then what `c` or `picked` names beside them.
 fn background_rows(c: &MachineConfig, picture: Picture<'_>) -> Vec<(Option<Background>, String)> {
     let mut rows = vec![(None, default_row().to_string())];
     rows.extend(Design::ALL.iter().flat_map(|&d| {
@@ -334,18 +322,16 @@ fn background_rows(c: &MachineConfig, picture: Picture<'_>) -> Vec<(Option<Backg
     rows
 }
 
-/// The pictures the background combo offers beside the built-ins.
 #[derive(Clone, Copy, Default)]
 pub struct Picture<'a> {
-    /// A picture browsed and not saved yet, by name.
+    /// Browsed and not saved yet, by name.
     pub picked: Option<&'a str>,
-    /// The file shows the picture already copied for the login screen.
+    /// Already copied for the login screen.
     pub saved: bool,
 }
 
-/// The colour scheme combo's rows: the default, then the schemes of `c`'s interface (the High
-/// Contrast ones, which Classic and Glass share, while the last one used is picked), then a name
-/// `c` holds that they lack. The page shows them again after every pick, as the rows follow `c`.
+/// The default, the schemes of `c`'s interface, then a name `c` holds that they lack. The last one
+/// used can be any interface, so it offers the High Contrast ones, which Classic and Glass share.
 fn scheme_rows(c: &MachineConfig) -> Vec<(Option<String>, String)> {
     let mut rows = offered_schemes(c);
     if let Some(name) = &c.login.color_scheme
@@ -356,7 +342,6 @@ fn scheme_rows(c: &MachineConfig) -> Vec<(Option<String>, String)> {
     rows
 }
 
-/// The default and the schemes `c`'s login interface has.
 fn offered_schemes(c: &MachineConfig) -> Vec<(Option<String>, String)> {
     let same = |n: &str| (Some(n.to_string()), n.to_string());
     let mut rows = vec![(None, default_row())];
@@ -371,8 +356,7 @@ fn offered_schemes(c: &MachineConfig) -> Vec<(Option<String>, String)> {
     rows
 }
 
-/// What the Screens line says of `c`'s outputs: the first the login screen runs at 100% instead
-/// of its scale and how many more do, else how many there are.
+/// Names the first output the login screen runs at 100% instead of its scale.
 fn screens_note(c: &MachineConfig) -> String {
     let mut floored = c.outputs.iter().filter(|o| o.floored());
     if let Some(first) = floored.next() {
@@ -390,7 +374,6 @@ fn screens_note(c: &MachineConfig) -> String {
     }
 }
 
-/// An account the automatic logon combo offers, by its full and user names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutoUser {
     pub login: String,
@@ -404,8 +387,7 @@ impl AutoUser {
     }
 }
 
-/// The automatic logon combo's rows: `users`, then the one `c` names when they lack it, by its
-/// user name.
+/// An account `c` names that `users` lacks shows by its user name.
 fn autologin_rows(c: &MachineConfig, users: &[AutoUser]) -> Vec<String> {
     let mut rows = vec![nobody()];
     rows.extend(users.iter().map(|u| u.shown.text.clone()));
@@ -417,7 +399,7 @@ fn autologin_rows(c: &MachineConfig, users: &[AutoUser]) -> Vec<String> {
     rows
 }
 
-/// The end disconnected sessions rows, with a row for a time `c` holds that they lack.
+/// A time `c` holds that no row has gets one.
 fn end_rows(c: &MachineConfig) -> Vec<(Option<u32>, String)> {
     let mut rows: Vec<(Option<u32>, String)> = END_AFTER.iter().map(|&(m, l)| (m, l())).collect();
     let min = c.remote.end_disconnected_after_min;
@@ -435,8 +417,7 @@ fn set_updown(page: &mut Form, id: &str, v: u32) {
     }
 }
 
-/// Put `c` on the page, offering `users` for automatic logon and `picture` as a background;
-/// `prints` are the Remote Desktop front's certificate's, `None` while it is not running.
+/// `prints` is `None` while the Remote Desktop front is not running.
 pub fn show_login(
     page: &mut Form,
     c: &MachineConfig,
@@ -497,8 +478,7 @@ pub fn show_login(
     follow_login(page, c.login.show_users);
 }
 
-/// Grey the remote login controls unless the box is ticked, and Show users, unticked, while the
-/// Classic login screen (always a typed name) is picked; else it shows the saved `show_users`.
+/// The Classic login screen always asks for a typed name, so it greys and unticks Show users.
 pub fn follow_login(page: &mut Form, show_users: bool) {
     let classic = page
         .combo_selected(LOGIN_INTERFACE)
@@ -516,8 +496,6 @@ pub fn follow_login(page: &mut Form, show_users: bool) {
     }
 }
 
-/// The note over the page while `manager`, another display manager than Reprise's login, shows
-/// the login screen; none while Reprise's does.
 pub fn show_other_manager(page: &mut Form, manager: Option<&str>) {
     match manager {
         Some(m) => page.set_note(
@@ -529,7 +507,6 @@ pub fn show_other_manager(page: &mut Form, manager: Option<&str>) {
     }
 }
 
-/// Read the background combo back into `c`, which the page shows with `picture`.
 pub fn read_login_background(page: &Form, c: &mut MachineConfig, picture: Picture<'_>) {
     let rows = background_rows(c, picture);
     if let Some(row) = page.combo_selected(LOGIN_BACKGROUND)
@@ -539,9 +516,8 @@ pub fn read_login_background(page: &Form, c: &mut MachineConfig, picture: Pictur
     }
 }
 
-/// Read control `id` back into `c`, which the page shows; false when `id` is none of the page's
-/// settings. `users` are those it offers for automatic logon. Only the control that moved is read, so a value no row stands for is kept, except a
-/// colour scheme the newly picked interface lacks, which goes back to the default.
+/// Reads the control that moved, so a value no row stands for is kept, except a colour scheme the
+/// newly picked interface lacks. False when `id` is none of the page's settings.
 pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig, users: &[AutoUser]) -> bool {
     let combo = |id| match page.item(id).map(|i| &i.control) {
         Some(Control::Combo(c)) => Some((c.selected, c.items.get(c.selected)?.text.clone())),

@@ -1,7 +1,5 @@
-//! The Services page's rows: each service of the user manager and, while they show, the system
-//! manager's, with its status and how it starts. They are read on a thread of their own
-//! ([`spawn`]); a job ([`run`]) and a log read ([`read_log`]) each get a thread, since a system
-//! job may wait minutes on a password prompt.
+//! The Services page's rows, read on a thread of their own ([`spawn`]). A job ([`run`]) and a log
+//! read ([`read_log`]) each get a thread, since a system job may wait minutes on a password prompt.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
@@ -13,11 +11,8 @@ use std::time::{Duration, Instant};
 use reprisebus::services::{Failed, Loaded, Manager, Reread, UnitFile, Verb, is_service_name};
 use reprisekit::tr;
 
-/// The lines asked of the journal for a service's log.
 pub const LOG_LINES: u32 = 200;
-/// The most of journalctl's output a log shows.
 const LOG_BYTES: u64 = 1 << 20;
-/// How long journalctl may take before it is killed.
 const LOG_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +36,6 @@ impl Status {
         Status::Failed,
     ];
 
-    /// The status of a unit in systemd's `active` and `sub` states.
     pub fn of(active: &str, sub: &str) -> Status {
         match active {
             "active" | "reloading" | "refreshing" if sub == "exited" => Status::Finished,
@@ -73,8 +67,7 @@ pub enum Startup {
     Manual,
     /// Masked: it cannot start.
     Disabled,
-    /// No install section, or a generated or transient unit: it starts when another unit or a
-    /// socket asks for it.
+    /// No install section, or generated or transient: it starts when another unit or a socket asks.
     OnDemand,
 }
 
@@ -86,7 +79,6 @@ impl Startup {
         Startup::OnDemand,
     ];
 
-    /// How a unit file in systemd's unit file `state` starts.
     pub fn of(state: &str) -> Startup {
         match state {
             "enabled" => Startup::Automatic,
@@ -120,8 +112,6 @@ impl Service {
         (self.manager, &self.name)
     }
 
-    /// Whether its state lets `verb` run: Start when stopped and not masked, Stop while it runs or
-    /// starts, Restart while it runs, Start at Login on a user service whose file installs.
     pub fn takes(&self, verb: Verb) -> bool {
         use Status::*;
         let installs = self.manager == Manager::User;
@@ -145,7 +135,6 @@ impl Service {
     }
 }
 
-/// The Group a service of `manager` shows.
 pub fn group(manager: Manager) -> String {
     match manager {
         Manager::User => tr!("group-user"),
@@ -153,14 +142,12 @@ pub fn group(manager: Manager) -> String {
     }
 }
 
-/// Service `name` as the page shows it: unescaped and without `.service`, an instance as
-/// `getty@tty1`.
+/// Unescaped and without `.service`.
 pub fn shown_name(name: &str) -> String {
     reprisebus::services::unescape(name.strip_suffix(".service").unwrap_or(name))
 }
 
-/// Whether `s` shows under the Services page's filter: `text`, case aside, in its shown name or
-/// its description, and failed when `failed_only`.
+/// `text` is looked for in the shown name and the description, case aside.
 pub fn shows(s: &Service, text: &str, failed_only: bool) -> bool {
     if failed_only && s.status != Status::Failed {
         return false;
@@ -171,16 +158,14 @@ pub fn shows(s: &Service, text: &str, failed_only: bool) -> bool {
         || s.description.to_lowercase().contains(&text)
 }
 
-/// Whether `name` is a unit systemd's XDG autostart generator writes (`app-<id>@autostart.service`).
-/// Reprise starts autostart entries itself, in app scopes, and never starts the target that
-/// pulls these in, so they would always read stopped.
+/// Units of systemd's XDG autostart generator (`app-<id>@autostart.service`): Reprise starts
+/// autostart entries itself, so these would always read stopped.
 fn from_autostart(name: &str) -> bool {
     name.starts_with("app-") && name.ends_with("@autostart.service")
 }
 
-/// Manager `m`'s rows by name: its loaded services and, as stopped, each file not loaded, which
-/// `describe` reads. Templates, aliases, units whose file is missing and the autostart
-/// generator's units are left out.
+/// The loaded services and, as stopped, each file not loaded, which `describe` reads. Templates,
+/// aliases, units whose file is missing and the autostart generator's units are left out.
 pub fn rows(
     m: Manager,
     loaded: &[Loaded],
@@ -225,7 +210,7 @@ pub fn rows(
     out
 }
 
-/// The `Description=` of a unit file's `[Unit]` section, the last one set.
+/// The last one set in `[Unit]`.
 pub fn description(unit_file: &str) -> Option<String> {
     let mut section = "";
     let mut found = None;
@@ -242,9 +227,8 @@ pub fn description(unit_file: &str) -> Option<String> {
     found.filter(|d| !d.is_empty())
 }
 
-/// The description in the unit file at `path`, or nothing for a file that does not read: a
-/// masked unit's link to `/dev/null`, or anything but a plain file. Opened without blocking, so a
-/// FIFO in its place never holds the reader.
+/// Empty for a masked unit's link to `/dev/null` and anything but a plain file. Opened without
+/// blocking, so a FIFO in its place never holds the reader.
 fn describe_file(path: &str) -> String {
     use std::os::unix::fs::OpenOptionsExt as _;
     let read = || {
@@ -262,7 +246,6 @@ fn describe_file(path: &str) -> String {
     read().unwrap_or_default()
 }
 
-/// A job on one service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub manager: Manager,
@@ -271,8 +254,8 @@ pub struct Job {
 }
 
 pub enum Msg {
-    /// The rows, read with the system manager's when `system`, and whether polkit may let this
-    /// user manage system services.
+    /// `system`: the system manager's rows are in; `manage_system`: polkit may let the user manage
+    /// them.
     Listed {
         rows: Vec<Service>,
         system: bool,
@@ -288,7 +271,7 @@ pub enum Msg {
     Reread(Reread),
 }
 
-/// Where the threads send what they got: the event loop's channel, which they wake.
+/// The event loop's channel, which a send wakes.
 #[derive(Clone)]
 pub struct Post {
     pub tx: Sender<Msg>,
@@ -296,7 +279,7 @@ pub struct Post {
 }
 
 impl Post {
-    /// Sends `m` and wakes the loop; false once the receiver is gone.
+    /// False once the receiver is gone.
     pub fn send(&self, m: Msg) -> bool {
         let sent = self.tx.send(m).is_ok();
         if sent {
@@ -306,16 +289,14 @@ impl Post {
     }
 }
 
-/// Asks [`spawn`]'s thread for the rows: the system manager's too when `system`, its unit files
-/// read again when `files` (they are read once otherwise, as that walks the unit folders).
+/// `files` reads the unit files again, else they are read once, as that walks the unit folders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Read {
     pub system: bool,
     pub files: bool,
 }
 
-/// Starts the thread that reads the rows on each [`Read`], posting [`Msg::Listed`]. Reads asked
-/// while one runs are taken together.
+/// Posts [`Msg::Listed`] on each [`Read`]; reads asked while one runs are taken together.
 pub fn spawn(post: Post) -> Sender<Read> {
     let (tx, rx) = channel::<Read>();
     std::thread::spawn(move || reader(&rx, &post));
@@ -376,15 +357,13 @@ fn read(
     Ok(rows(m, &loaded, &files[&m], describe))
 }
 
-/// Follows the user manager's signals on a thread of its own, posting a [`Msg::Reread`] for each
-/// change to its services, until the window is gone.
+/// Posts a [`Msg::Reread`] for each change to the user manager's services.
 pub fn follow(post: Post) {
     std::thread::spawn(move || {
         reprisebus::services::follow_rereads(|r| post.send(Msg::Reread(r)));
     });
 }
 
-/// Runs `job` off the event loop, posting [`Msg::Done`].
 pub fn run(job: Job, post: Post) {
     std::thread::spawn(move || {
         let r = reprisebus::services::carry_out(job.manager, &job.name, job.verb);
@@ -392,7 +371,6 @@ pub fn run(job: Job, post: Post) {
     });
 }
 
-/// Reads service `name`'s log off the event loop, posting [`Msg::Log`].
 pub fn read_log(manager: Manager, name: String, post: Post) {
     std::thread::spawn(move || {
         let read = journal(manager, &name);
@@ -404,9 +382,7 @@ pub fn read_log(manager: Manager, name: String, post: Post) {
     });
 }
 
-/// `journalctl`'s arguments for the last [`LOG_LINES`] entries of service `name` as
-/// [`reprisefs::journal::lines`] reads them: the one unit, as one `--unit=` or `--user-unit=`
-/// argument.
+/// The last [`LOG_LINES`] entries as [`reprisefs::journal::lines`] reads them.
 pub fn journal_args(m: Manager, name: &str) -> Vec<String> {
     let unit = match m {
         Manager::User => format!("--user-unit={name}"),
@@ -418,23 +394,20 @@ pub fn journal_args(m: Manager, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Why a service's log did not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogError {
     NotAService,
-    /// journalctl did not start.
     NotStarted,
     /// journalctl ended with this code and wrote this on stderr.
     Exited(i32, String),
     /// A signal ended journalctl; it wrote this on stderr.
     Killed(String),
-    /// journalctl ran past [`LOG_DEADLINE`] and was killed.
     TookTooLong,
     /// Its end could not be waited for; it was killed.
     Unwatched,
 }
 
-/// The entries of service `name` the journals this user may read hold, as JSON lines.
+/// As JSON lines, from the journals this user may read.
 fn journal(m: Manager, name: &str) -> Result<String, LogError> {
     if !is_service_name(name) {
         return Err(LogError::NotAService);
@@ -445,8 +418,7 @@ fn journal(m: Manager, name: &str) -> Result<String, LogError> {
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// Runs `cmd` for the last `cap` bytes of its stdout, from the start of a line; past `deadline`
-/// it is killed.
+/// The last `cap` bytes of `cmd`'s stdout, from the start of a line.
 fn capped(mut cmd: Command, cap: u64, deadline: Duration) -> Result<Vec<u8>, LogError> {
     let mut child = (cmd.stdin(Stdio::null()))
         .stdout(Stdio::piped())
@@ -491,8 +463,7 @@ fn capped(mut cmd: Command, cap: u64, deadline: Duration) -> Result<Vec<u8>, Log
     }
 }
 
-/// All of `pipe` but the last `cap` bytes, which are kept from the first line that starts in
-/// them.
+/// Reads all of `pipe` and keeps its last `cap` bytes, from the first line that starts in them.
 fn tail(mut pipe: impl std::io::Read, cap: usize) -> Vec<u8> {
     let mut buf = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];

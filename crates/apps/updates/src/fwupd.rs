@@ -1,5 +1,5 @@
-//! fwupd on the system bus. Metadata and cabinets go to the daemon as file descriptors;
-//! the files are fetched here with `curl`, as the daemon downloads nothing itself.
+//! fwupd on the system bus. It downloads nothing itself: `curl` fetches the files here, and the
+//! daemon gets them as file descriptors.
 
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -78,8 +78,7 @@ fn failed(e: zbus::Error) -> Error {
     Error::Failed(reprisebus::error::message(&e).map_or_else(|| e.to_string(), sentence))
 }
 
-/// fwupd answers `AuthFailed` for a prompt [`install`] has `withdrawn`, a dismissed one and a
-/// refused password alike; `dismissed` tells the last two apart.
+/// fwupd answers `AuthFailed` for a withdrawn prompt, a dismissed one and a refused password.
 fn install_failed(e: zbus::Error, withdrawn: bool, dismissed: impl FnOnce() -> bool) -> Error {
     use reprisebus::polkit::Refusal;
     let refused = |n: &str| n == "org.freedesktop.fwupd.AuthFailed";
@@ -93,26 +92,21 @@ fn install_failed(e: zbus::Error, withdrawn: bool, dismissed: impl FnOnce() -> b
     }
 }
 
-/// How long an Install may take in all: a firmware write runs for many minutes,
-/// and a device may ask to be replugged or restarted on the way.
+/// A firmware write runs for many minutes, and a device may ask to be replugged on the way.
 const INSTALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// What ended a wait in [`install`]'s loop.
 enum Next {
     Done(zbus::Result<Option<()>>),
     Signal(Option<Signal>),
-    /// The password prompt was up for [`reprisebus::polkit::PROMPT_TIMEOUT`].
     PromptOver,
 }
 
-/// An install's password prompt, over at [`reprisebus::polkit::PROMPT_TIMEOUT`] unless fwupd
-/// shows the install past it first. Status is the daemon's: loading the cabinet, which comes
+/// An install's password prompt. fwupd's status is the daemon's: loading the cabinet, which comes
 /// before the prompt, and another client's download set it too.
 struct Prompt {
     timer: Option<async_io::Timer>,
-    /// How often more it is waited for as long again.
+    /// How many more times it is waited for.
     rounds: u32,
-    /// [`install`] withdrew it.
     withdrawn: bool,
     /// fwupd said it waits for authentication, which it sets just before its polkit check
     /// (deferred 250 ms, so a check that needs no prompt may never show it).
@@ -147,8 +141,7 @@ impl Prompt {
     }
 
     /// The wait is over, and a withdrawal took `up` prompts (None: reprise-polkit did not answer).
-    /// It starts again for fwupd's answer to the withdrawal, for a password typed just now and for
-    /// a prompt yet to come, as the cabinet still loads; past [`Prompt::ROUNDS`] the install fails.
+    /// It starts again, for fwupd's answer or a prompt yet to come, up to [`Prompt::ROUNDS`] times.
     fn over(&mut self, up: Option<u32>) -> Result<(), Error> {
         let Some(up) = up else {
             return Err(Error::Failed(reprisekit::kit_tr!("polkit-gave-up")));
@@ -305,7 +298,7 @@ fn update(device: &Dict, release: &Dict) -> Update {
     }
 }
 
-/// Signals after which the firmware updates may differ: new metadata, a device plugged in or out.
+/// New metadata, a device plugged in or out.
 pub fn change_rules() -> zbus::Result<Vec<zbus::OwnedMatchRule>> {
     ["Changed", "DeviceAdded", "DeviceRemoved"]
         .into_iter()
@@ -345,8 +338,7 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Whether a remote's metadata is due: never fetched (the daemon says
-/// `u64::MAX`), or older than its refresh interval.
+/// Never fetched (the daemon says `u64::MAX`), or older than its refresh interval.
 fn due(modified: u64, interval: u64, now: u64) -> bool {
     modified == u64::MAX || now.saturating_sub(modified) >= interval.max(1)
 }
@@ -368,8 +360,7 @@ impl Drop for Scratch {
     }
 }
 
-/// Fetches `url` into `to`. A connection that stalls for a minute fails, so a dead server does
-/// not hold the worker; a slow but moving download of a large capsule still completes.
+/// Fails after a minute's stall, so a dead server does not hold the worker; slow is fine.
 fn download(url: &str, to: &Path) -> Result<(), String> {
     let out = Command::new("curl")
         .args([
@@ -425,9 +416,9 @@ fn fetch(location: &str, scratch: &Scratch) -> Result<File, String> {
 /// fwupd's polkit action for `UpdateMetadata`.
 const REFRESH_REMOTE: &str = "org.freedesktop.fwupd.refresh-remote";
 
-/// Hand the daemon fresh metadata for each due download remote (all with `force`, which is the
-/// user's Check Now); fetch failures are logged and skipped. fwupd lets polkit prompt for any
-/// call, so without `force` nothing is handed over when that would take a password.
+/// Hands over fresh metadata for each due remote, all with `force` (Check Now); fetch failures are
+/// logged and skipped. fwupd lets polkit prompt for any call, so without `force` nothing is handed
+/// over that would take a password.
 pub async fn refresh(conn: &Connection, force: bool) -> Result<(), Error> {
     let remotes: Vec<Dict> = call(conn, "GetRemotes", &())
         .await
@@ -502,8 +493,7 @@ fn status_line(status: u32, name: &str) -> Option<String> {
     })
 }
 
-/// What a `DeviceRequest` asks of the user, said in Reprise's words unless only the device's own
-/// message will do.
+/// In Reprise's words unless only the device's own message will do.
 fn request(r: &Dict, name: &str) -> Request {
     let own = text(r, "UpdateMessage");
     let generic = match text(r, "AppstreamId").as_str() {
@@ -621,8 +611,7 @@ pub async fn install(
         .await
         .map_err(failed)?;
     let options: HashMap<&str, Variant> = HashMap::new();
-    // The daemon asks polkit, which may prompt through the session's
-    // agent: the call allows it.
+    // The daemon asks polkit, which may prompt: the call allows it.
     let body = (device.id.as_str(), Fd::from(&cab), options);
     let call =
         proxy.call_with_flags::<_, _, ()>("Install", MethodFlags::ALLOW_INTERACTIVE_AUTH, &body);
@@ -1003,8 +992,7 @@ mod tests {
             }
         }
 
-        /// fwupd prompts whatever the call's flags, so the six-hourly refresh asks polkit first
-        /// and leaves the metadata alone when it would take a password; Check Now hands it over.
+        /// fwupd prompts whatever the call's flags, so the six-hourly refresh asks polkit first.
         #[test]
         fn a_background_refresh_hands_over_no_metadata_that_needs_a_password() {
             let Some(bus) = bus() else {

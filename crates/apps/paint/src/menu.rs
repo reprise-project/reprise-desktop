@@ -22,7 +22,7 @@ fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
     MenuItem::item(label).shortcut(shortcut.map(str::to_string))
 }
 
-/// The Ctrl keys that run a row without the menu, and the shortcut text of those rows.
+/// The rows with a Ctrl key, which also gives their shortcut text.
 const KEYS: &[(Accel, (usize, usize))] = &[
     (Accel::ctrl(0x6e), (title::FILE, row::NEW)),
     (Accel::ctrl(0x6f), (title::FILE, row::OPEN)),
@@ -193,7 +193,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
 }
 
 impl Paint {
-    /// A menu row or its key. A greyed row refuses its key too.
+    /// A greyed row refuses its key too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
         if !matches!(
             self.bar.menus[title][row],
@@ -293,7 +293,6 @@ impl Paint {
         reply
     }
 
-    /// Greys the rows that cannot act and ticks the ones that are on.
     pub(crate) fn sync_menus(&mut self) {
         self.menu_files
             .show(&mut self.bar.menus[title::FILE], self.recent.files());
@@ -352,12 +351,11 @@ impl Paint {
         self.doc.sel.as_ref().is_some_and(|s| s.float.is_some())
     }
 
-    /// Paste reads a copied file as a picture when the clipboard holds files and no picture.
+    /// The clipboard holds files and no picture.
     fn pastes_a_file() -> bool {
         repriseapp::clipboard_has_files() && !repriseapp::clipboard_has_image()
     }
 
-    /// The keys that reach a row without the menu.
     pub(crate) fn accel(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let (t, r) = if let Some(at) = accel::find(KEYS, k.mods.into(), k.sym) {
             at
@@ -379,7 +377,6 @@ impl Paint {
         Some(self.command(t, r, ctx))
     }
 
-    /// The selection as PNG bytes for the clipboard.
     fn selection_png(&self) -> Option<std::sync::Arc<Vec<u8>>> {
         let pic = self.doc.selected()?;
         match file::encode(&pic, &Still::Png(PngLevel::Fast), None) {
@@ -403,7 +400,7 @@ impl Paint {
         }
     }
 
-    /// The largest zoom up to 100% at which the whole picture shows without scrollbars.
+    /// The largest zoom up to 100% without scrollbars.
     fn zoom_to_fit(&mut self, ctx: &Ctx) {
         for q in 1..=view::MOST_OVER {
             self.zoom = Zoom::over(q);
@@ -415,7 +412,7 @@ impl Paint {
         self.hold_scroll(ctx);
     }
 
-    /// Zooms to `z`, keeping picture point `at` (else the view's middle) where it shows.
+    /// Keeps picture point `at` (else the view's middle) where it shows.
     pub(crate) fn zoom_to(&mut self, z: Zoom, at: Option<(i32, i32)>, ctx: &Ctx) {
         let l = self.lay(ctx);
         let mid = (l.view.x + l.view.width / 2, l.view.y + l.view.height / 2);

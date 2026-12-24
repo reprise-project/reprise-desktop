@@ -1,9 +1,6 @@
-//! Software Updates window: a checked list of updates grouped by source
-//! (absent sources have no group), install progress, and Check Now /
-//! Install / Close, with Restart Now beside Install or in its place while a restart waits. Unchecked updates stay unchecked across later checks.
-//!
-//! The [`ListView`] is hosted beside the form; focus runs from the list
-//! through the form's tab stops and back.
+//! The Software Updates window. Unchecked updates stay unchecked across later checks. The
+//! [`ListView`] is hosted beside the form; focus runs from the list through the form's tab stops
+//! and back.
 
 use std::collections::BTreeSet;
 
@@ -48,7 +45,6 @@ fn column_widths(version: i32, cut: i32) -> [i32; 3] {
     let more = (version - shown).clamp(0, -cut);
     [name - cut - more, shown + more, kind]
 }
-/// The widths in a [`LIST`] wide list for a Version column whose widest cell is `version` px.
 fn full_widths(version: i32) -> [i32; 3] {
     let [name, floor, kind] = COLUMN_W;
     let v = version.clamp(floor, name + floor - NAME_MIN);
@@ -83,9 +79,8 @@ const CLOSE_ABOVE: i32 = 6;
 const CLOSE: i32 = CLOSE_ABOVE + 4;
 
 /// The 100% px [`Window::fit`] takes off the layout for a client smaller than [`CLIENT`]; `list`
-/// and `width` below 0 are what a larger one adds to the list. A short client takes height off the list down to its header and three rows, then the about
-/// line, the message's last line and the gaps around the progress line; a narrow one narrows the
-/// list, its columns and the lines.
+/// and `width` below 0 are what a larger one adds. Height goes off the list first, down to three
+/// rows, then off the message lines and the gaps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Cut {
     list: i32,
@@ -96,7 +91,6 @@ struct Cut {
 }
 
 impl Cut {
-    /// The cut for a `w` x `h` client at `units`, the list's header and rows `cm` tall.
     fn of((w, h): (i32, i32), units: TextUnits, cm: &ControlMetrics) -> Cut {
         // One px over, as the list's rect rounds each edge on its own.
         let least = units.design(4 + cm.list_header + 3 * cm.list_row) + 1;
@@ -134,7 +128,6 @@ pub enum Outcome {
     None,
     Redraw,
     Check,
-    /// Open the list of installed programs.
     Programs,
     Install,
     Restart,
@@ -268,7 +261,6 @@ impl Window {
         }
     }
 
-    /// Put the items and the band where the cut leaves them.
     fn place(&mut self) {
         let c = self.cut;
         let (under, wide) = (c.under(), LIST.width - c.width);
@@ -402,7 +394,6 @@ impl Window {
         self.list.checks = Some(self.rows.iter().map(|u| self.wanted(u)).collect());
     }
 
-    /// Check the updates with these keys.
     pub fn pick(&mut self, keys: &[String]) {
         self.unchecked.retain(|k| !keys.contains(k));
         if (self.rows.iter()).any(|u| self.together(u.origin) && keys.contains(&u.key())) {
@@ -454,8 +445,7 @@ impl Window {
         self.list.select(at, &lay);
     }
 
-    /// Refresh from `phase` and `updates`, wrapping the message as `forms` draws it. While
-    /// `held`, the list predates the install that just ended, so Install stays greyed.
+    /// While `held`, `updates` predates the install that just ended, so Install stays greyed.
     pub fn sync(
         &mut self,
         phase: &Phase,
@@ -578,7 +568,6 @@ impl Window {
         }
     }
 
-    /// A pointer event, if the list takes it.
     pub fn list_pointer(&mut self, ev: listview::Input, cm: &ControlMetrics) -> Option<Outcome> {
         let list = self.list_rect();
         let lay = listview::layout(&self.list, list, cm);
@@ -594,15 +583,13 @@ impl Window {
         self.list.cancel_pointer();
     }
 
-    /// The pointer's shape at (`x`, `y`) over the list.
     pub fn list_shape(&self, x: i32, y: i32, cm: &ControlMetrics) -> Shape {
         let list = self.list_rect();
         self.list
             .shape(&listview::layout(&self.list, list, cm), x, y)
     }
 
-    /// The pointer moved to (`x`, `y`): a cut cell under it tips its whole text. Whether to draw
-    /// again.
+    /// A cut cell under the pointer tips its whole text. Whether to draw again.
     pub fn list_rest(&mut self, x: i32, y: i32, text: &TextRenderer, theme: &Theme) -> bool {
         let lay = listview::layout(&self.list, self.list_rect(), &theme.controls());
         self.list.rest_at(&lay, x, y, text, theme.fonts.size_px)
@@ -613,7 +600,6 @@ impl Window {
         self.list.tip = None;
     }
 
-    /// A key, if the list takes it.
     pub fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Outcome> {
         if let form::Key::Tab { back } = *key {
             if self.list_focus {
@@ -788,7 +774,6 @@ mod tests {
         }
     }
 
-    /// Two packages, a Flatpak app and runtime, a snap, a device's firmware.
     fn mixed() -> Vec<Update> {
         let mut ups = vec![
             update("bash"),
@@ -833,7 +818,6 @@ mod tests {
         ups
     }
 
-    /// The window fits its text in every phase under every interface and text size.
     #[test]
     fn the_window_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {

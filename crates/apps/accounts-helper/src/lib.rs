@@ -37,21 +37,16 @@ pub mod switch;
 
 pub use command::run;
 
-/// Where the packages install the helper; every polkit action names this path, and each its
-/// task's switch.
+/// Every polkit action names this path, and each its task's switch.
 pub const PATH: &str = "/usr/lib/reprise/reprise-accounts-helper";
 
-/// The first argument of an [`Order`] run.
 pub const HAND_OVER: &str = "--hand-over";
 
-/// The first argument of a [`Give`] run.
 pub const GIVE: &str = "--give-files";
 
-/// How a [`Give`] ends that handed the home over whole and left something outside it, or stopped
-/// there: an exit code of its own, so nobody is sent looking for files the home lacks.
+/// The exit code when the home was given over whole and only something outside it was left.
 pub const HOME_WHOLE: u8 = 4;
 
-/// What one run of the helper does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Task {
     HandOver(Order),
@@ -63,7 +58,6 @@ pub enum Task {
 }
 
 impl Task {
-    /// The task `args` (the command line after the program) gives, else why it is refused.
     pub fn parse(args: &[OsString]) -> Result<Task, String> {
         let (switch, rest) = args.split_first().ok_or_else(usage)?;
         match switch.to_str() {
@@ -103,8 +97,7 @@ pub enum Rule {
     Give,
 }
 
-/// The shared folders a person leaves files in without owning the folder: temporary files,
-/// shared memory, the mail spool, and the cron and at spools.
+/// Folders a person leaves files in without owning the folder.
 pub const SHARED: &[(&str, Rule)] = &[
     ("/tmp", Rule::Hand),
     ("/var/tmp", Rule::Hand),
@@ -119,20 +112,16 @@ pub const SHARED: &[(&str, Rule)] = &[
 /// The ids of people's accounts and their own groups; nothing of any other id is handed over.
 pub const IDS: std::ops::RangeInclusive<u32> = 1000..=59999;
 
-/// How long the walk of one shared folder may take.
 pub const FOLDER_LIMIT: Duration = Duration::from_secs(120);
 
-/// How long the walk of a home that is given to another account may take.
 pub const HOME_LIMIT: Duration = Duration::from_secs(3000);
 
-/// Folders this deep under a shared folder are not walked, and are told as left open.
 const MAX_DEPTH: usize = 256;
 
 /// How long a look at passwd and group stays good for before the next owner change.
 const RECHECK: Duration = Duration::from_secs(1);
 
-/// What one run hands over: the files of `uid`, those of group `gid` too, the kept `home`, and
-/// the crontabs named `login`.
+/// What a deleted account left: files of `uid` and `gid`, the kept `home`, crontabs named `login`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Order {
     pub uid: u32,
@@ -143,8 +132,6 @@ pub struct Order {
 }
 
 impl Order {
-    /// The helper's command line for this order: the switch, uid, gid or `-`, home or `-`,
-    /// login or `-`.
     pub fn args(&self) -> [OsString; 5] {
         let id = |i: Option<u32>| i.map_or_else(|| "-".into(), |i| i.to_string().into());
         [
@@ -158,7 +145,6 @@ impl Order {
         ]
     }
 
-    /// The order `args` (the command line after the switch) gives, else why it is refused.
     fn parse(args: &[OsString]) -> Result<Order, String> {
         let [uid, gid, home, login] = args else {
             return Err(usage());
@@ -205,8 +191,7 @@ impl Order {
     }
 }
 
-/// An [`Order`] whose kept home goes to the account `to` instead of root; the files in the shared
-/// folders still go to root.
+/// Only the home goes to the account `to`; the files in the shared folders still go to root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Give {
     /// Its home is there.
@@ -240,8 +225,7 @@ impl Give {
     }
 }
 
-/// Whether `name` is a POSIX user name a crontab may be named after: letters, digits, `.`, `_`
-/// and `-`, not starting with `-`, not `.` or `..`, at most 32 bytes.
+/// A POSIX user name, which a crontab may be named after.
 pub fn plain_login(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 32
@@ -253,14 +237,12 @@ pub fn plain_login(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-/// Whether passwd gives no account named `name`; an error when it cannot be read.
 pub fn name_free(name: &str) -> io::Result<bool> {
     Ok(remote::account(name)?.is_none())
 }
 
-/// Removes the crontabs named `login` in the cron spool `spool` and its `crontabs` folder,
-/// whoever owns them: cronie runs one root wrote with `crontab -u` as the next account given the
-/// name. What could not be removed is told, a line each.
+/// Whoever owns them: cronie runs one root wrote with `crontab -u` as the next account given the
+/// name. Returns a line for each that could not be removed.
 pub fn remove_crontabs(spool: &Path, login: &str) -> Vec<String> {
     let mut left = Vec::new();
     let Ok(name) = c_name(OsStr::new(login)) else {
@@ -360,14 +342,12 @@ fn plain_path(p: &Path) -> Option<PathBuf> {
         .then(|| p.to_path_buf())
 }
 
-/// The user database a [`free`] looks in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Db {
     Passwd,
     Group,
 }
 
-/// Whether `db` gives no account or group `id`; an error when it cannot be read.
 pub fn free(db: Db, id: u32) -> io::Result<bool> {
     let mut buf = vec![0u8; 1024];
     loop {
@@ -418,7 +398,6 @@ pub fn free(db: Db, id: u32) -> io::Result<bool> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Taken(pub String);
 
-/// `Ok` while passwd gives no account `uid` and group no group `gid`.
 pub fn still_free(uid: u32, gid: Option<u32>) -> Result<(), Taken> {
     let check = |db, id, what| match free(db, id) {
         Ok(true) => Ok(()),
@@ -429,8 +408,7 @@ pub fn still_free(uid: u32, gid: Option<u32>) -> Result<(), Taken> {
     gid.map_or(Ok(()), |g| check(Db::Group, g, "gid"))
 }
 
-/// The uid and gid of the account `to`, when it is a person's and not `uid`'s; else why it gets
-/// no files.
+/// The uid and gid of the account `to`, which must be another person's.
 pub fn receiver(to: &str, uid: u32) -> Result<(u32, u32), String> {
     match remote::account(to) {
         Ok(Some(a)) if a.name == to && a.uid != uid && remote::takes(a.uid, to) => {
@@ -458,7 +436,6 @@ fn cvt(rc: libc::c_int) -> io::Result<libc::c_int> {
     }
 }
 
-/// `name` opened with `flags` relative to `dir`.
 fn open_at(dir: RawFd, name: &CStr, flags: libc::c_int) -> io::Result<OwnedFd> {
     // SAFETY: `name` is NUL-terminated; a non-negative return is a new descriptor we own.
     let fd = cvt(unsafe { libc::openat(dir, name.as_ptr(), flags | libc::O_CLOEXEC) })?;
@@ -470,7 +447,6 @@ fn c_name(n: &OsStr) -> io::Result<std::ffi::CString> {
     std::ffi::CString::new(n.as_bytes()).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))
 }
 
-/// What a walk reads of an entry.
 struct Stat {
     uid: u32,
     gid: u32,
@@ -479,14 +455,12 @@ struct Stat {
     mount_root: bool,
 }
 
-/// The entry `fd` holds, as `mask` asks.
 fn stat(fd: &OwnedFd, mask: u32) -> io::Result<Stat> {
     statx(fd, mask, 0)
 }
 
-/// Whether `fd` holds a mount point or an entry of another device than `dev`. It asks for
-/// nothing but the device and takes cached values, so a FUSE mount, even another user's, which
-/// answers only that, is told without waiting on its server.
+/// Whether `fd` is a mount point or on another device than `dev`. Asks for the cached device alone,
+/// so another user's FUSE mount answers without waiting on its server.
 fn mounted(fd: &OwnedFd, dev: (u32, u32)) -> io::Result<bool> {
     let st = statx(fd, 0, libc::AT_STATX_DONT_SYNC)?;
     Ok(st.mount_root || st.dev != dev)
@@ -515,17 +489,14 @@ fn statx(fd: &OwnedFd, mask: u32, flags: libc::c_int) -> io::Result<Stat> {
     })
 }
 
-/// The walk of the shared folders for one deleted account.
 pub struct Walk {
     uid: u32,
     gid: Option<u32>,
-    /// The owner and group a handed file gets: root's, in tests the test's own.
+    /// Owner and group a handed file gets.
     to: (u32, u32),
     still_free: Box<dyn FnMut() -> Result<(), Taken>>,
     checked: Option<Instant>,
-    /// Entries handed to root.
     pub handed: usize,
-    /// Entries removed.
     pub removed: usize,
     /// What could not be handed over or walked, a line each.
     pub left: Vec<String>,
@@ -542,8 +513,7 @@ enum Done {
 }
 
 impl Walk {
-    /// A walk giving `to` the files of `uid` (and group `gid`), asking `still_free` again at
-    /// most every [`RECHECK`] before it changes one.
+    /// `still_free` is asked again before a change, at most every [`RECHECK`].
     pub fn new(
         uid: u32,
         gid: Option<u32>,
@@ -562,7 +532,6 @@ impl Walk {
         }
     }
 
-    /// Hands over what `folder` holds as `rule` says, staying on its mount, for at most `limit`.
     /// A folder that is missing, a link or no folder is skipped.
     pub fn folder(&mut self, folder: &Path, rule: Rule, limit: Duration) -> Result<(), Taken> {
         let fd = match c_name(folder.as_os_str()).and_then(|p| {
@@ -602,7 +571,6 @@ impl Walk {
         Ok(())
     }
 
-    /// Walks the open folder `fd` at `path`.
     fn dir(
         &mut self,
         fd: OwnedFd,
@@ -653,7 +621,6 @@ impl Walk {
     ) -> Result<Flow, Taken> {
         let fd = match open_at(dir.as_raw_fd(), name, libc::O_PATH | libc::O_NOFOLLOW) {
             Ok(fd) => fd,
-            // Gone since the folder was listed.
             Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return Ok(Flow::On),
             Err(e) => {
                 self.left.push(format!("{path:?}: {}", why(&e)));
@@ -713,8 +680,7 @@ impl Walk {
         }
     }
 
-    /// Removes or hands over the entry `fd`, named `name` in `dir`, whose owner is the uid when
-    /// `owner` and whose group is the gid when `group`.
+    /// `owner`: the uid owns the entry. `group`: the gid is its group.
     #[allow(clippy::too_many_arguments)]
     fn change(
         &self,
@@ -780,8 +746,7 @@ impl Walk {
     }
 }
 
-/// Sets the mode of the regular file or folder `fd`, an `O_PATH` descriptor, without reaching it
-/// by name again.
+/// `fd` is an `O_PATH` descriptor, which plain fchmod refuses.
 fn chmod(fd: &OwnedFd, mode: u32) -> io::Result<()> {
     // SAFETY: the path is an empty NUL-terminated literal; `fd` is open.
     let rc = unsafe {
@@ -804,8 +769,7 @@ fn chmod(fd: &OwnedFd, mode: u32) -> io::Result<()> {
     }
 }
 
-/// [`chmod`] through a descriptor reopened from `/proc/self/fd`, whose link leads to the very
-/// file `fd` holds: `O_NOFOLLOW` would refuse that link itself.
+/// `O_NOFOLLOW` would refuse the `/proc/self/fd` link, which leads to the very file `fd` holds.
 fn chmod_reopened(fd: &OwnedFd, mode: u32) -> io::Result<()> {
     let link = std::ffi::CString::new(format!("/proc/self/fd/{}", fd.as_raw_fd()))
         .map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
@@ -818,7 +782,6 @@ fn chmod_reopened(fd: &OwnedFd, mode: u32) -> io::Result<()> {
     cvt(unsafe { libc::fchmod(open.as_raw_fd(), mode) }).map(drop)
 }
 
-/// The names in an open folder, `.` and `..` left out.
 struct Entries(*mut libc::DIR);
 
 impl Entries {
@@ -866,8 +829,7 @@ impl Drop for Entries {
     }
 }
 
-/// Makes the kept `home` owner and group `to` with mode 0700. It is reached as [`home_at`] says,
-/// and it must be `uid`'s; one already `to`'s with mode 0700 is left as it is.
+/// `home` must be `uid`'s; one already `to`'s with mode 0700 is left as it is.
 pub fn lock_home(home: &Path, uid: u32, to: (u32, u32)) -> Result<(), String> {
     let told = |e: io::Error| format!("{home:?}: {}", why(&e));
     let (fd, st) = home_at(home)?;
@@ -892,11 +854,10 @@ fn owned_by(home: &Path, st: &Stat, uid: u32) -> Result<(), String> {
     ))
 }
 
-/// Gives the kept `home`, which must be `walk`'s uid's, and what the uid and gid own in it to the
-/// account the walk hands to. It is reached as [`home_at`] says. The folder is closed to all with
-/// mode 0700 while it is walked, and changes hands last, so nobody else can be in it before.
-/// Stopped before its end, by a [`Taken`] or after `limit`, the folder goes to `root` as
-/// [`lock_home`] does. Tells what was left as it was, a line each, and first why it stopped.
+/// Gives `home`, which must be `walk`'s uid's, and what the uid and gid own in it to the account
+/// `walk` hands to. The folder stays closed with mode 0700 and changes hands last, so nobody else
+/// is in it before. A walk cut short gives it to `root` instead. Returns why it stopped, then a
+/// line for each thing left.
 pub fn give_home(home: &Path, walk: &mut Walk, root: (u32, u32), limit: Duration) -> Vec<String> {
     let mut told = home_at(home).map_or_else(
         |why| vec![why],
@@ -906,7 +867,6 @@ pub fn give_home(home: &Path, walk: &mut Walk, root: (u32, u32), limit: Duration
     told
 }
 
-/// [`give_home`] of the open folder `fd`.
 fn give_open(
     home: &Path,
     fd: OwnedFd,
@@ -987,7 +947,6 @@ fn home_at(home: &Path) -> Result<(OwnedFd, Stat), String> {
     Ok((fd, st))
 }
 
-/// `Ok` when the folder `dir` is root's and only root can write it.
 fn root_held(dir: &OwnedFd) -> Result<(), String> {
     let st = stat(dir, libc::STATX_UID | libc::STATX_MODE).map_err(|e| why(&e))?;
     if st.uid == 0 && st.mode & 0o022 == 0 {

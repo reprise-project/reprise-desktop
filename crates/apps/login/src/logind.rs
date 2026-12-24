@@ -30,18 +30,13 @@ const SEAT0: &str = "/org/freedesktop/login1/seat/seat0";
 const SESSIONS: &str = "/org/freedesktop/login1/session";
 /// A session logind keeps after its leader is gone, until its last process exits.
 const CLOSING: &str = "closing";
-/// logind's error for a session id it does not know.
 const NO_SUCH_SESSION: &str = "org.freedesktop.login1.NoSuchSession";
-/// logind's error for a process in no session.
 const NO_SESSION_FOR_PID: &str = "org.freedesktop.login1.NoSessionForPID";
 const SYSTEMD1: &str = "org.freedesktop.systemd1";
 const SYSTEMD1_PATH: &str = "/org/freedesktop/systemd1";
 const SYSTEMD1_MANAGER: &str = "org.freedesktop.systemd1.Manager";
-/// systemd's error for a unit or unit file that isn't installed.
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
-/// systemd's error for a second `Subscribe()` from one connection.
 const ALREADY_SUBSCRIBED: &str = "org.freedesktop.systemd1.AlreadySubscribed";
-/// How long a method call on the system bus waits for its reply.
 const METHOD_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long systemd's `Reload()` may take; it replies only once the reload is done.
 const RELOAD_TIMEOUT: Duration = Duration::from_secs(25);
@@ -157,12 +152,11 @@ pub trait Systemd {
 /// Heads a drop-in whose port the socket failed to take, so the next write of that port differs.
 const UNTAKEN: &str = "# The socket failed to take this port; reprise-login tries it again.\n";
 
-/// The socket drop-in that listens on `port` alone.
 fn port_drop_in(port: u16) -> String {
     format!("[Socket]\nListenStream=\nListenStream={port}\n")
 }
 
-/// Writes the socket drop-in at `path` that listens on `port`; true when it changed.
+/// True when it changed.
 fn write_port(path: &Path, port: u16) -> io::Result<bool> {
     write_drop_in(path, &port_drop_in(port))
 }
@@ -175,7 +169,6 @@ fn write_drop_in(path: &Path, text: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-/// A systemd job on a unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UnitJob {
     Start,
@@ -183,7 +176,6 @@ pub(crate) enum UnitJob {
     Stop,
 }
 
-/// What systemd says of a unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct UnitState {
     pub active: bool,
@@ -207,10 +199,9 @@ pub(crate) trait Units {
     async fn run(&self, job: UnitJob, unit: &str) -> zbus::Result<()>;
 }
 
-/// Applies the front changes sent on the returned queue one at a time, in order, so a Stop
-/// never runs between the calls of a Start. After each daemon-reload sent on `reloads` while
-/// remote logins are on, a socket the reload left without its port is restarted with the front.
-/// The task ends when the queue closes.
+/// One change at a time, in order, so a Stop never runs between the calls of a Start. After each
+/// daemon-reload sent on `reloads` while remote logins are on, a socket the reload left without its
+/// port is restarted with the front. The task ends when the queue closes.
 pub(crate) fn apply_front_units<U: Units + 'static>(
     units: U,
     drop_in: PathBuf,
@@ -242,7 +233,6 @@ pub(crate) fn apply_front_units<U: Units + 'static>(
     (tx, task)
 }
 
-/// Starts [`FRONT_UNIT`] on `port` held by [`FRONT_SOCKET`], or stops both and frees the port.
 async fn apply(units: &impl Units, drop_in: &Path, unit: FrontUnit) -> Result<(), String> {
     match unit {
         FrontUnit::Start { port } => {
@@ -335,7 +325,6 @@ async fn unheld(units: &impl Units, port: u16) -> bool {
     }
 }
 
-/// Whether [`FRONT_SOCKET`] is active while systemd holds no socket on `port`.
 async fn socket_unheld(units: &impl Units, port: u16) -> bool {
     (units.state(FRONT_SOCKET).await).is_ok_and(|s| s.active) && unheld(units, port).await
 }
@@ -353,12 +342,10 @@ fn listening_inodes(table: &str, port: u16) -> Vec<u64> {
         .collect()
 }
 
-/// Whether `e` is systemd's answer for a unit that isn't installed.
 fn no_such_unit(e: &zbus::Error) -> bool {
     reprisebus::error::name(e).is_some_and(|n| n == NO_SUCH_UNIT)
 }
 
-/// `Subscribe()`'s result, with a connection that was already subscribed counted as success.
 fn subscribed(r: zbus::Result<()>) -> zbus::Result<()> {
     match r {
         Err(e) if reprisebus::error::name(&e).is_some_and(|n| n == ALREADY_SUBSCRIBED) => Ok(()),
@@ -395,20 +382,16 @@ pub fn session_gone(e: &zbus::Error) -> bool {
 pub struct Listing {
     /// Those whose properties could be read, closing ones included.
     pub found: Vec<LogindSession>,
-    /// Those whose properties could not be read.
     pub unread: Vec<Unread>,
 }
 
-/// Whether a session is gone or closing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     Yes,
     No,
-    /// logind could not be read.
     Unknown,
 }
 
-/// What a read of whether a session is closing says of its end.
 fn ended_by(closing: zbus::Result<bool>) -> Ended {
     match closing {
         Ok(true) => Ended::Yes,
@@ -418,7 +401,6 @@ fn ended_by(closing: zbus::Result<bool>) -> Ended {
     }
 }
 
-/// The daemon's system bus connection with logind's manager on it.
 #[derive(Clone)]
 pub struct Logind {
     conn: Connection,
@@ -479,7 +461,6 @@ impl Logind {
         Ok(listing)
     }
 
-    /// Describes session `u` again.
     pub async fn read(&self, u: &Unread) -> zbus::Result<LogindSession> {
         let path = self.manager.get_session(&u.id).await?;
         let (vt, class, service, closing) = self.describe(path).await?;
@@ -503,8 +484,7 @@ impl Logind {
         Ok((vt, s.class().await?, s.service().await?, closing))
     }
 
-    /// Stops session `id`'s scope, which `TerminateSession` leaves running once the session
-    /// is closing.
+    /// Stops its scope, which `TerminateSession` leaves running once the session is closing.
     pub async fn stop_session(&self, id: &str) -> zbus::Result<()> {
         let path = self.manager.get_session(id).await?;
         let scope = self.session(path).await?.scope().await?;
@@ -519,7 +499,6 @@ impl Logind {
             .await
     }
 
-    /// systemd's broadcasts of the manager signal `member`.
     async fn systemd_signals(
         &self,
         member: &'static str,
@@ -549,8 +528,7 @@ impl Logind {
             .boxed())
     }
 
-    /// The queue the daemon's front changes go through, applied in order by
-    /// [`apply_front_units`].
+    /// Applied in order by [`apply_front_units`].
     pub fn front_units(&self) -> mpsc::UnboundedSender<FrontUnit> {
         let (reloaded, reloads) = mpsc::unbounded_channel();
         tokio::task::spawn_local(self.clone().send_reloads(reloaded));
@@ -585,7 +563,7 @@ impl Logind {
         }
     }
 
-    /// A block inhibitor of `what`, held until the fd is dropped.
+    /// Held until the fd is dropped.
     pub async fn inhibit(&self, what: &str, why: &str) -> zbus::Result<OwnedFd> {
         let fd = self
             .manager
@@ -594,13 +572,11 @@ impl Logind {
         Ok(cloexec(fd.into())?)
     }
 
-    /// The pid of session `id`'s leader.
     pub async fn leader(&self, id: &str) -> Option<u32> {
         let path = self.manager.get_session(id).await.ok()?;
         self.session(path).await.ok()?.leader().await.ok()
     }
 
-    /// The open logind session of process `pid`.
     pub async fn session_of(&self, pid: u32) -> Option<String> {
         let path = self.manager.get_session_by_pid(pid).await.ok()?;
         let s = self.session(path).await.ok()?;
@@ -610,7 +586,7 @@ impl Logind {
         }
     }
 
-    /// Whether process `pid` is in session `id`; true when logind fails to say.
+    /// True when logind fails to say.
     pub async fn in_session(&self, pid: u32, id: &str) -> bool {
         let path = match self.manager.get_session_by_pid(pid).await {
             Ok(path) => path,
@@ -622,7 +598,6 @@ impl Logind {
         }
     }
 
-    /// Whether session `id` is gone or closing; `Unknown` when logind fails to say.
     pub async fn ended(&self, id: &str) -> Ended {
         let state = match self.manager.get_session(id).await {
             Ok(path) => match self.session(path).await {
@@ -645,7 +620,6 @@ impl Logind {
             .await
     }
 
-    /// seat0's active session, `None` when it has none.
     pub async fn seat_active(&self) -> zbus::Result<Option<String>> {
         let (id, _) = self.seat0().await?.active_session().await?;
         Ok((!id.is_empty()).then_some(id))
@@ -799,7 +773,7 @@ impl Logind {
         Ok(())
     }
 
-    /// Every session's `LockedHint`, leaving out those that fail to read.
+    /// Sessions that fail to read are left out.
     async fn locked_hints(&self) -> zbus::Result<Vec<(String, bool)>> {
         let mut hints = Vec::new();
         for (id, _, _, _, path) in self.manager.list_sessions().await? {
@@ -810,7 +784,6 @@ impl Logind {
         Ok(hints)
     }
 
-    /// The console keyboard from localed, `us` when it names none.
     pub async fn keyboard(&self) -> Keyboard {
         let read = reprisebus::locale::keyboard(&self.conn).await;
         keyboard_from(read.unwrap_or_else(|e| {
@@ -863,7 +836,6 @@ fn keep_hint(seen: &mut Option<Option<bool>>, sig: &reprisebus::Signal) -> bool 
     false
 }
 
-/// The session object `sig` names as changing its `LockedHint`.
 fn locked_hint_path(sig: &reprisebus::Signal) -> Option<OwnedObjectPath> {
     let reprisebus::Signal::Message(msg) = sig else {
         return None;
@@ -873,7 +845,6 @@ fn locked_hint_path(sig: &reprisebus::Signal) -> Option<OwnedObjectPath> {
     Some(OwnedObjectPath::from(path))
 }
 
-/// The session id of a `SessionRemoved` signal.
 fn removed_id(sig: &reprisebus::Signal) -> Option<String> {
     let reprisebus::Signal::Message(msg) = sig else {
         return None;
@@ -890,7 +861,6 @@ fn reload_done(sig: &reprisebus::Signal) -> bool {
     msg.body().deserialize::<bool>().is_ok_and(|active| !active)
 }
 
-/// The job, unit and result of a `JobRemoved` signal.
 fn job_removed(sig: &reprisebus::Signal) -> Option<(OwnedObjectPath, String, String)> {
     let reprisebus::Signal::Message(msg) = sig else {
         return None;
@@ -920,8 +890,8 @@ fn seat0_rule() -> zbus::Result<zbus::OwnedMatchRule> {
     Ok(rule.into())
 }
 
-/// `fd` with `FD_CLOEXEC` set. zbus receives fds without it, and a worker spawned while one
-/// is open would keep it, and with it the inhibitor.
+/// zbus receives fds without `FD_CLOEXEC`: a worker spawned while one is open would keep it, and
+/// with it the inhibitor.
 fn cloexec(fd: OwnedFd) -> std::io::Result<OwnedFd> {
     use std::os::fd::AsRawFd;
     // SAFETY: F_SETFD on an fd this function owns has no other preconditions.
@@ -931,7 +901,6 @@ fn cloexec(fd: OwnedFd) -> std::io::Result<OwnedFd> {
     Ok(fd)
 }
 
-/// logind's `what` and `why` for an inhibitor; `None` for none.
 fn inhibit_args(inhibit: Inhibit) -> Option<(&'static str, &'static str)> {
     match inhibit {
         Inhibit::Nothing => None,
@@ -1072,7 +1041,6 @@ pub struct Inhibitor {
 
 #[derive(Default)]
 struct Held {
-    /// Each change's number.
     change: u64,
     fd: Option<OwnedFd>,
     taking: bool,
@@ -1088,7 +1056,7 @@ impl Inhibitor {
         }
     }
 
-    /// Holds `want` from now on, in a task of the current `LocalSet`.
+    /// In a task of the current `LocalSet`.
     pub fn set(&self, want: Inhibit) {
         let mut st = self.state.borrow_mut();
         st.change += 1;
@@ -1163,7 +1131,6 @@ mod tests {
 
     #[derive(Default)]
     struct Fake {
-        /// Neither unit is installed.
         missing: bool,
         enabled: bool,
         active: std::collections::BTreeSet<&'static str>,
@@ -1768,7 +1735,6 @@ mod tests {
         );
     }
 
-    /// Lets every ready task of the `LocalSet` run.
     async fn settle() {
         for _ in 0..8 {
             tokio::task::yield_now().await;

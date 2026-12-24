@@ -106,7 +106,6 @@ impl Explorer {
         })
     }
 
-    /// Starts a tab read for each drive the scan found that has neither a tab nor a read out.
     fn read_bin_tabs(&mut self, ctx: &Ctx) {
         let Some(b) = self.bin_props.as_ref() else {
             return;
@@ -161,7 +160,6 @@ impl Explorer {
         shown.then(Reply::redraw_all)
     }
 
-    /// The mounted drives changed: an open sheet scans them again.
     pub(crate) fn bin_drives_changed(&mut self, ctx: &mut Ctx) {
         if self.bin_props.is_some() {
             self.rescan_send_drives(ctx);
@@ -228,8 +226,7 @@ impl Explorer {
         reply
     }
 
-    /// Writes `settings` into `[recycle_bin]`; OK closes the sheet first. A write that fails says
-    /// so in a box.
+    /// OK closes the sheet first; a write that fails says so in a box.
     fn save_bin_settings(&mut self, settings: &Settings, close: bool, ctx: &mut Ctx) -> Reply {
         let Some((path, sheet)) = self.bin_props.as_ref().map(|b| (b.config.clone(), b.id()))
         else {
@@ -424,8 +421,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&config).unwrap(), "[recycle_bin\n");
     }
 
-    /// Apply's failed write says so over the sheet, which takes the box when it closes; OK's
-    /// says so over the folder window, since OK closed the sheet first.
     #[test]
     fn an_apply_that_cannot_be_written_says_so_over_the_sheet_and_leaves_with_it() {
         let dir = tempfile::tempdir().expect("a temp dir");
@@ -452,8 +447,6 @@ mod tests {
         assert_eq!(ex.parent_of(ex.dialog_win()), repriseapp::MAIN);
     }
 
-    /// Apply's failed write landing after the sheet closed and opened again says so over the
-    /// folder window, and stays up when the new sheet closes.
     #[test]
     fn an_apply_failing_after_its_sheet_was_opened_again_covers_the_folder_window() {
         let dir = tempfile::tempdir().expect("a temp dir");
@@ -476,7 +469,6 @@ mod tests {
         assert!(ex.dialog().is_some(), "the failure stays up");
     }
 
-    /// OK pressed while Apply's write is still out: config.toml ends up with OK's settings.
     #[test]
     fn ok_pressed_while_applys_write_is_out_leaves_oks_settings() {
         let dir = tempfile::tempdir().expect("a temp dir");
@@ -498,8 +490,6 @@ mod tests {
         assert!(ex.dialog().is_none());
     }
 
-    /// Two openings in flight put up one sheet: the second, landing while the first is up,
-    /// leaves it and the boxes it raised.
     #[test]
     fn a_second_opening_landing_while_the_sheet_is_up_leaves_it() {
         use std::sync::{Arc, RwLock};

@@ -1,10 +1,6 @@
-//! The menus: the six on the menu bar, the item, background and tree context
-//! menus, their submenus and the Views button's drop. Rows with no Linux
-//! counterpart are drawn greyed.
-//!
-//! Every menu is a [`Menu`]: the rows and each row's [`Command`], built together
-//! so they cannot drift. A row's address is an index path: `[9]` for a row of
-//! the menu, `[9, 2]` for the third row of its submenu.
+//! Every menu is a [`Menu`]: the rows and each row's [`Command`], built together so they cannot
+//! drift. A row's address is an index path: `[9]` for a row of the menu, `[9, 2]` for the third row
+//! of its submenu.
 
 use crate::commands::{Command, KEYS, LayoutPart, Menu};
 use crate::favorites::RowIcon;
@@ -52,14 +48,13 @@ pub struct MenuState {
     pub can_paste: bool,
     /// It holds a picture alone, which Paste saves as a file and Paste Shortcut cannot link.
     pub can_paste_image: bool,
-    /// What Edit's first row undoes; `None` greys it.
+    /// `None` greys Edit's first row.
     pub can_undo: Option<Label>,
-    /// What Redo would redo; `None` greys Edit's and Organize's Redo row and leaves the
-    /// background menu's out.
+    /// `None` greys Edit's and Organize's Redo row and leaves the background menu's out.
     pub can_redo: Option<Label>,
     pub folders: bool,
     pub status_bar: bool,
-    /// Organize > Layout's checks under Glass: menu bar, details pane, navigation pane.
+    /// Layout's checks: menu bar, details, preview and navigation pane.
     pub layout: [bool; 4],
     /// The window takes the shell layout: View offers Layout's panes in place of the toolbars,
     /// status bar and Explorer bar.
@@ -78,20 +73,16 @@ pub struct MenuState {
     /// The place is a compressed folder: the item menu holds only Open, Copy, Extract and
     /// Extract All, and Delete and Rename with `into_zip`.
     pub archive: bool,
-    /// The folder a compressed folder's item menu names, where its Extract puts the selection:
-    /// the one holding the archive, when it is known and takes writes.
+    /// Where a compressed folder's Extract puts the selection: the folder holding the archive, when
+    /// it is known and takes writes.
     pub extract_entries: Option<String>,
     /// The place is a folder whose sheet has a Customize page: not a drive's top.
     pub customize: bool,
-    /// Every selected item has a local path, for Copy as Path.
     pub local_paths: bool,
     /// The zip the item menu's Compress to row makes; `None` hides the row.
     pub compress: Option<String>,
-    /// `bsdtar` is not installed: the item menu's Compress to greys.
     pub no_bsdtar: bool,
-    /// A program that extracts the selection is not installed: the item menu's Extract rows grey.
     pub cannot_extract: bool,
-    /// The selection is one disk image: the item menu's default row mounts it.
     pub disk_image: bool,
     /// The selection plays ([`Explorer::picked_plays`]), or is a folder in Music: the menu has Play.
     pub play: bool,
@@ -116,8 +107,6 @@ pub struct MenuState {
     /// The item is a lone local picture the desktop shows: the menu has Set as Desktop
     /// Background.
     pub background: bool,
-    /// The item is an application launcher not allowed to launch yet: the menu has Allow
-    /// Launching.
     pub allow_launching: bool,
     /// The item is a lone AppImage, and whether it is in the Start menu.
     pub start_menu: Option<bool>,
@@ -143,15 +132,11 @@ pub struct MenuState {
     pub share: bool,
     /// gio is there to connect with: File's Connect to Server... is live.
     pub can_connect: bool,
-    /// The Templates folder's files, New's rows under Text Document.
     pub templates: Vec<reprisefs::templates::Template>,
-    /// The place shown is a folder: Add to Favorites... is live.
     pub can_add_favorite: bool,
-    /// The Favorites menu's rows under its separator.
     pub favorites: Vec<crate::favorites::MenuRow>,
     /// The icons of a folder favorite and a server one.
     pub favorite_icons: [Option<Canvas>; 2],
-    /// The special folders' own icons by name ([`crate::favorites::RowIcon::Special`]).
     pub special_icons: Vec<(&'static str, Option<Canvas>)>,
     /// New's rows' icons, row by row ([`reprisefs::templates::new_menu_icons`]).
     pub new_icons: Vec<Option<Canvas>>,
@@ -162,13 +147,10 @@ pub struct MenuState {
     pub node: Option<NodeRows>,
 }
 
-/// Which file rows act on a Folders tree node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NodeRows {
-    /// It is a plain folder ([`crate::Explorer::folder_at`]).
     pub folder: bool,
     pub renames: bool,
-    /// Properties has a sheet for it.
     pub sheet: bool,
     /// It is the view's folder.
     pub on_view: bool,
@@ -209,8 +191,7 @@ impl FileRows {
         let files = state.selection > state.shell_rows;
         let writable = files && !state.read_only;
         let changes = writable || files && state.into_zip;
-        // An item in the Recycle Bin is not copied out; Restore or a Cut and
-        // Paste brings it back.
+        // Restore, or a Cut and Paste, brings an item in the Recycle Bin back.
         let copy = files && state.bin.is_none() && !state.no_copy;
         FileRows {
             cut: writable || files && state.bin.is_some(),
@@ -232,7 +213,6 @@ impl FileRows {
         }
     }
 
-    /// `cmd` on the selection, or on the focused node.
     fn run(&self, cmd: Command) -> Command {
         match self.node {
             Some(node) => crate::commands::on_node(cmd, node.on_view),
@@ -376,8 +356,6 @@ fn with(mut item: MenuItem, f: impl FnOnce(&mut MenuItem)) -> MenuItem {
     item
 }
 
-/// Edit's and the background menu's first row: "Undo Delete" when there
-/// is something to undo, a greyed "Undo" when there is not.
 fn undo_row(state: &MenuState) -> MenuItem {
     match state.can_undo {
         Some(kind) => keyed(
@@ -400,7 +378,6 @@ fn redo_row(state: &MenuState) -> MenuItem {
     }
 }
 
-/// The view modes in order, with their access keys.
 fn modes() -> [(String, Mode); 6] {
     [
         (tr!("menu-modes-large-thumbnails"), Mode::LargeThumbnails),
@@ -412,8 +389,6 @@ fn modes() -> [(String, Mode); 6] {
     ]
 }
 
-/// The Details columns the Arrange Icons By submenu sorts on, and the
-/// Recycle Bin's.
 fn sort_columns() -> Vec<String> {
     vec![
         tr!("menu-sort-columns-name"),
@@ -586,8 +561,7 @@ fn explorer_bar_menu(state: &MenuState) -> Menu {
     m
 }
 
-/// View's and the background menu's Arrange Icons By: the sort columns
-/// as one radio group, then Show in Groups and the two grid rows, drawn greyed.
+/// The two grid rows are drawn greyed.
 fn arrange_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     let mut labels = if state.bin.is_some() {
@@ -655,8 +629,6 @@ fn go_to_menu(state: &MenuState) -> Menu {
     m
 }
 
-/// The modes as one radio group: the View menu's own rows are flat,
-/// the background menu's View submenu and the Views drop are this.
 fn modes_menu(mode: Mode) -> Menu {
     let mut m = Menu::default();
     for (label, want) in modes() {
@@ -665,8 +637,6 @@ fn modes_menu(mode: Mode) -> Menu {
     m
 }
 
-/// The item menu's Open With: the programs registered for the file, then
-/// the chooser.
 fn open_with_menu(open_with: &[(String, Option<Canvas>)]) -> Menu {
     let mut m = Menu::default();
     for (i, (name, icon)) in open_with.iter().enumerate() {
@@ -685,8 +655,8 @@ fn open_with_menu(open_with: &[(String, Option<Canvas>)]) -> Menu {
     m
 }
 
-/// Send To: one row per target with its icon, greyed where nothing is
-/// behind it (Desktop without a desktop folder), row `i` running `cmd(i)`.
+/// Greyed where nothing is behind a target (Desktop without a desktop folder); row `i` runs
+/// `cmd(i)`.
 fn send_to_menu(send_to: &[(String, bool, Option<Canvas>)], cmd: fn(usize) -> Command) -> Menu {
     let mut m = Menu::default();
     for (i, (name, enabled, icon)) in send_to.iter().enumerate() {
@@ -714,8 +684,7 @@ fn sort_photos_row(m: &mut Menu, state: &MenuState) {
     );
 }
 
-/// The six menus of the bar with their commands, greyed and checked for
-/// `state`. [`menu_bar`] draws them and [`command_for`] resolves a row.
+/// [`menu_bar`] draws them and [`command_for`] resolves a row.
 pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     let sel = state.selection > 0;
     let files = state.selection > state.shell_rows;
@@ -897,7 +866,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     );
 
     let mut help = Menu::default();
-    // There is no help viewer: the row is drawn and does nothing.
+    // There is no help viewer.
     help.row(
         row(tr!("menu-bar-help-and-support"), true),
         Command::Nothing,
@@ -933,9 +902,7 @@ pub fn command_for(title: usize, path: &[usize], state: &MenuState) -> Command {
     }
 }
 
-/// The command bar's Organize: the Edit and File rows a selection takes, Layout's three panes and
-/// the folder options, greyed for `state` as the menu bar's are. Cut, Copy, Paste, Layout and
-/// Delete wear their glyphs.
+/// Greyed for `state` as the menu bar's rows are.
 pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     let rows = FileRows::of(state);
     let pasteable = state.pasteable();
@@ -999,13 +966,11 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     m
 }
 
-/// The command bar's Open drop: the item menu's Open With rows.
 pub fn open_with_items(open_with: &[(String, Option<Canvas>)]) -> Menu {
     open_with_menu(open_with)
 }
 
-/// The Views drop: the modes as one radio group, each row wearing its mode's glyph, the current
-/// one's in the check's box.
+/// Each row wears its mode's glyph, the current one's in the check's box.
 pub fn views_menu(mode: Mode, glyph: Glyphs) -> Menu {
     let mut m = modes_menu(mode);
     m.wear_icons(&mut |cmd| match cmd {
@@ -1026,7 +991,6 @@ fn mode_glyph(mode: Mode) -> CmdGlyph {
     }
 }
 
-/// What an entry in the view is, for its right-click menu.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ItemKind {
     Folder,
@@ -1046,8 +1010,7 @@ impl ItemKind {
     }
 }
 
-/// The right-click menu of an entry in the view: the shared rows of [`itemmenu`], from what
-/// `state` and `kind` say of the item, each row's verb turned into its [`Command`].
+/// The shared rows of [`itemmenu`], each row's verb turned into its [`Command`].
 pub fn item_menu(
     state: &MenuState,
     kind: ItemKind,
@@ -1106,7 +1069,6 @@ fn push_item_rows(
     }
 }
 
-/// What the item menu needs of `state` for an item of `kind`.
 fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
     let writable = !state.read_only;
     let paste = match kind {
@@ -1153,7 +1115,6 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
     }
 }
 
-/// The Explorer command an item menu row's `verb` runs.
 fn item_command(verb: Verb) -> Command {
     use reprisefs::extract::ExtractAt;
     match verb {
@@ -1194,13 +1155,10 @@ fn item_command(verb: Verb) -> Command {
     }
 }
 
-/// Whether Properties on a Desktop row for `place` shows a sheet: Computer and Network have none.
 pub fn row_has_sheet(place: &Place) -> bool {
     matches!(place, Place::Documents | Place::Home | Place::RecycleBin)
 }
 
-/// The right-click menu of a Desktop row standing for `place`: it opens, and Properties shows the
-/// place's own sheet where it has one, as the Folders tree's menu does.
 pub fn shell_row_menu(place: &Place) -> Menu {
     let sheet = row_has_sheet(place);
     let mut m = Menu::default();
@@ -1222,9 +1180,8 @@ pub fn shell_row_menu(place: &Place) -> Menu {
     m
 }
 
-/// An entry of a compressed folder opens (a file as a read-only copy) or copies out, the
-/// selection extracts to the folder `extracts` names (greyed without one), or the whole archive
-/// extracts; in a zip that takes files (`writes`) it is also deleted or renamed.
+/// A file opens as a read-only copy. `extracts` names the folder the selection extracts to (greyed
+/// without one); `writes`: a zip that takes files.
 fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
     let mut m = Menu::default();
     m.row(bold(tr!("menu-item-open"), true), Command::Open);
@@ -1248,8 +1205,6 @@ fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
     m
 }
 
-/// The right-click menu of an item in the Recycle Bin: Restore, Cut, Copy as Path (greyed),
-/// Delete for good, then Properties as the default row, greyed without a `sheet`.
 fn bin_item_menu(sheet: bool) -> Menu {
     let mut m = Menu::default();
     m.row(row(tr!("menu-bin-item-restore"), true), Command::Restore);
@@ -1272,8 +1227,7 @@ fn bin_item_menu(sheet: bool) -> Menu {
     m
 }
 
-/// A Details column title's menu ([`headermenu::header_menu`]), More... live with `choose` (a
-/// folder's columns).
+/// More... is live with `choose` (a folder's columns).
 pub fn header_menu(rows: &[HeaderRow<Field>], col: usize, choose: bool) -> Menu {
     let mut m = Menu::default();
     for (item, act) in headermenu::header_menu(rows, col, choose) {
@@ -1355,8 +1309,7 @@ pub fn background_menu(state: &MenuState) -> Menu {
     m
 }
 
-/// Pin to Places, or Unpin from Places when `pinned`, each running `cmd` with whether it pins;
-/// no row with `pinned` None.
+/// `cmd` takes whether it pins; no row with `pinned` None.
 fn pin_row(m: &mut Menu, pinned: Option<bool>, cmd: fn(bool) -> Command) {
     if let Some(pinned) = pinned {
         let label = reprisefs::itemmenu::pin_label(!pinned);
@@ -1364,7 +1317,6 @@ fn pin_row(m: &mut Menu, pinned: Option<bool>, cmd: fn(bool) -> Command) {
     }
 }
 
-/// The rows a drive's tree node has beyond a place's.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DriveRows {
     pub disk_usage: bool,
@@ -1423,8 +1375,7 @@ pub fn tree_menu(
     m
 }
 
-/// A plain folder's tree menu: Expand or Collapse, then the file list's rows for it acting on the
-/// node. Rename greys unless the node `renames`.
+/// The file list's rows for a folder, acting on the node. Rename greys unless the node `renames`.
 pub fn tree_folder_menu(
     expanded: bool,
     has_children: bool,
@@ -1470,7 +1421,6 @@ fn expand_label(expanded: bool) -> String {
     }
 }
 
-/// The command a tree folder menu row's `verb` runs on the node.
 fn node_command(verb: Verb) -> Command {
     match verb {
         Verb::Open | Verb::Explore => Command::OpenNode,
@@ -1492,10 +1442,7 @@ fn node_command(verb: Verb) -> Command {
     }
 }
 
-/// The menu a drop that asks opens (the right button, or a shortcut drag) over
-/// the folder it landed on: Copy Here, Move Here, Create Shortcuts Here, a
-/// separator and Cancel. `default` is drawn bold; a row the dragging program's
-/// `source` actions cannot settle is greyed.
+/// `default` is drawn bold; a row the dragging program's `source` actions cannot settle is greyed.
 pub fn drop_menu(default: DropOp, source: repriseapp::Actions) -> Menu {
     let item = |label: &str, op: DropOp, enabled: bool| {
         if op == default {

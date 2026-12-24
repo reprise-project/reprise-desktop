@@ -39,16 +39,16 @@ const RESTORE_ACTION: &str = "restore";
 /// A new note's client size at 100% text, logical px.
 const NOTE_SIZE: (i32, i32) = (200, 180);
 const MIN_NOTE: (i32, i32) = (120, 80);
-/// How long the loop waits on the notes folder, which may lie on a network mount that stopped
-/// answering, before it goes on without it. Tests wait as long as it takes.
+/// How long the loop waits on the notes folder, which may lie on a mount that stopped answering.
+/// Tests wait as long as it takes.
 const HOME_WAIT: Duration = if cfg!(test) {
     Duration::from_secs(60)
 } else {
     reprisexdg::worker::WAIT
 };
-/// The note text's px at 100% text size.
+/// At 100% text size.
 const TEXT_PX: u32 = 13;
-/// The most chars of a note's window title, its "..." included.
+/// The "..." included.
 const TITLE_CHARS: usize = 40;
 
 struct Note {
@@ -63,7 +63,7 @@ struct Note {
     dragging: Option<(i32, i32)>,
     thumb: ThumbDrag,
     clicks: DoubleClick<()>,
-    /// The window has the keyboard: its caret shows.
+    /// The window has the keyboard.
     focused: bool,
     save: Autosave,
     /// The questions over this note.
@@ -95,7 +95,6 @@ struct NoteShown {
     menu: bool,
 }
 
-/// Whether the start's read found note `id`.
 fn is_kept(kept_ids: &Mutex<HashSet<String>>, id: &str) -> bool {
     (kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).contains(id)
 }
@@ -129,24 +128,23 @@ impl Note {
 }
 
 struct Notes {
-    /// Where the notes are kept; None (no home) keeps them for this run only.
+    /// None (no home) keeps the notes for this run only.
     dir: Option<PathBuf>,
     notes: Vec<Note>,
-    /// The number the next note's window takes ([`repriseapp::window_id`]).
+    /// For [`repriseapp::window_id`].
     next_win: usize,
     metrics: Metrics,
-    /// The right-click menu, open on note `menu_win`.
+    /// Open on note `menu_win`.
     menu: Option<editmenu::Menu>,
     menu_win: WinId,
-    /// The last save failed: a note's error box shows once until a save goes through.
+    /// The error box shows once until a save goes through.
     failing: bool,
     requests: Option<instance::Requests>,
-    /// The colours of notes the user made whose token has not come: each shows on its
-    /// `Event::Handoff`.
+    /// The colours of new notes whose token has not come: each shows on its `Event::Handoff`.
     asked: std::collections::VecDeque<Colour>,
     /// Started by autostart: with no notes kept, end at once.
     restoring: bool,
-    /// The theme and font message boxes size their windows with, as of the last event.
+    /// Message boxes size their windows with it, as of the last event.
     forms: Theme,
     dialog_text: Rc<TextRenderer>,
     warn_icon: Option<Canvas>,
@@ -156,34 +154,31 @@ struct Notes {
     home: Worker,
     /// The loop's waker for `home`'s jobs, once the loop runs.
     home_wake: Arc<OnceLock<repriseapp::Waker>>,
-    /// What `home` answered past its wait, taken on a wake.
+    /// What `home` answered past its wait.
     late: Arc<Mutex<Late>>,
-    /// The start's read of the notes folder has not landed.
+    /// The start's read has not landed.
     loading: bool,
     /// The ids of the note files the start's read found, readable or not, set on `home` before
     /// any later job runs there.
     kept_ids: Arc<Mutex<HashSet<String>>>,
-    /// Quit came while writes were still out: the notes are hidden and the program ends once
-    /// `home` wrote them.
+    /// Quit waits, with the notes hidden, for the writes still out.
     closing: bool,
     /// Yes to closing although a note cannot be saved: the end asks no more.
     let_go: bool,
-    /// The look a note draws in on a dark Blue or Glass, so its scroll bar is as pale as the note.
+    /// A note stays light on a dark Blue or Glass, so its scroll bar does too.
     light_theme: fn() -> Option<Theme>,
 }
 
-/// What the notes folder answered past the loop's wait.
 #[derive(Default)]
 struct Late {
-    /// The kept notes, once the start's read of the folder lands.
+    /// Once the start's read lands.
     loaded: Option<Vec<Saved>>,
-    /// The notes written past the wait, by id, with why for a write that failed.
+    /// By id, with why for a write that failed.
     written: Vec<(String, Result<(), String>)>,
 }
 
 impl Notes {
-    /// The program over the notes kept in `dir`, read for [`HOME_WAIT`]; past it they come on
-    /// the wake the read lands on.
+    /// The kept notes are read for [`HOME_WAIT`]; past it they come on a wake.
     fn new(dir: Option<PathBuf>, restoring: bool) -> Notes {
         let mut n = Notes::bare(dir, restoring);
         n.load();
@@ -233,7 +228,7 @@ impl Notes {
         self.late.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Reads the kept notes on `home`; past [`HOME_WAIT`] they come through [`Notes::take_late`].
+    /// Past [`HOME_WAIT`] the kept notes come through [`Notes::take_late`].
     fn load(&mut self) {
         let Some(dir) = self.dir.clone() else {
             return;
@@ -256,9 +251,8 @@ impl Notes {
         }
     }
 
-    /// Adds the kept notes `saved`; with none to show, a login start ends. A note made before
-    /// the read whose id a note file has, readable or not (the clock stepped back), takes a
-    /// fresh id and is written under it.
+    /// With no notes, a login start ends. A note made before the read whose id a note file has (the
+    /// clock stepped back) takes a fresh id and is written under it.
     fn loaded(&mut self, saved: Vec<Saved>) -> Reply {
         let mut kept = (self.kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).clone();
         kept.extend(saved.iter().map(|s| s.id.clone()));
@@ -286,7 +280,7 @@ impl Notes {
         }
     }
 
-    /// On a wake: the notes read and the writes done past the loop's wait.
+    /// Takes what landed past the loop's wait.
     fn take_late(&mut self) -> Reply {
         let (loaded, written) = {
             let mut late = self.late();
@@ -334,7 +328,7 @@ impl Notes {
         win
     }
 
-    /// The note whose question or error box is in window `win`.
+    /// `win` is a note's question or error box.
     fn asking(&self, win: WinId) -> Option<&Note> {
         (self.notes.iter()).find(|n| n.asks.owns(win) || n.error.owns(win))
     }
@@ -347,8 +341,8 @@ impl Notes {
         self.notes.iter_mut().find(|n| n.win == win)
     }
 
-    /// [`Notes::new_note`] at the user's act (its +, Ctrl+N or New): asks for a token on that
-    /// input first, as a note maps with the keyboard only with one ([`Notes::handed`]).
+    /// For the user's act (its +, Ctrl+N or New): asks for a token on that input first, as a note
+    /// maps with the keyboard only with one ([`Notes::handed`]).
     fn new_note_raised(&mut self, colour: Colour) -> Reply {
         self.asked.push_back(colour);
         Reply {
@@ -357,7 +351,7 @@ impl Notes {
         }
     }
 
-    /// The token for the oldest note asked for came: the note shows with it.
+    /// The token is for the oldest note asked for.
     fn handed(&mut self, handoff: instance::Handoff) -> Reply {
         let Some(colour) = self.asked.pop_front() else {
             return Reply::none();
@@ -369,7 +363,7 @@ impl Notes {
         }
     }
 
-    /// A new empty note in `colour`, written at once so it is kept even if nothing is typed.
+    /// Written at once, so it is kept even if nothing is typed.
     fn new_note(&mut self, colour: Colour) -> WinId {
         // An id is the clock's milliseconds, so one kept but not shown is older than now, unless
         // the clock stepped back while the kept notes are unread.
@@ -396,10 +390,8 @@ impl Notes {
         store::new_id(now, |id| taken(id) || self.notes.iter().any(|n| n.id == id))
     }
 
-    /// Saves note `win` on `home`. A failed save stays pending, so it is tried again after the
-    /// next pause, and the first failure since a save went through shows the error box. A save
-    /// past [`HOME_WAIT`] tells its failure on a wake; while home is stuck only the note's last
-    /// save waits behind it.
+    /// Saves on `home`; past [`HOME_WAIT`] a failure is told on a wake. While home is stuck only
+    /// the note's last save waits behind it.
     fn write(&mut self, win: WinId) {
         let (Some(dir), Some(n)) = (self.dir.clone(), self.note(win)) else {
             return;
@@ -450,7 +442,7 @@ impl Notes {
         }
     }
 
-    /// Note `win` changed: its write waits for a pause.
+    /// The write waits for a pause.
     fn changed(&mut self, win: WinId) {
         if let Some(n) = self.note_mut(win) {
             n.save.changed(Instant::now());
@@ -478,7 +470,7 @@ impl Notes {
         }
     }
 
-    /// The x on `win`: an empty note goes at once, one with text asks first.
+    /// An empty note goes at once, one with text asks first.
     fn ask_delete(&mut self, win: WinId) -> Reply {
         let Some(n) = self.note(win) else {
             return Reply::none();
@@ -511,7 +503,7 @@ impl Notes {
         n.asks.ask(b, ask);
     }
 
-    /// Note `win` and its files go; the program ends with the last note.
+    /// The program ends with the last note.
     fn delete(&mut self, win: WinId) -> Reply {
         let Some(i) = self.notes.iter().position(|n| n.win == win) else {
             return Reply::none();
@@ -581,8 +573,7 @@ impl Notes {
         self.end()
     }
 
-    /// Another start asked for a window: a new note, raised with its token. An autostart's
-    /// start asks for nothing.
+    /// Another start: a new note, raised with its token. An autostart's asks for nothing.
     fn requests(&mut self) -> Reply {
         let mut reply = Reply::none();
         while let Some(req) = self.requests.as_ref().and_then(instance::Requests::next) {
@@ -937,8 +928,7 @@ impl Extended for Notes {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name. `--restore` is the
-/// login's start: it shows the kept notes, or ends at once when there are none.
+/// `--restore` is the login's start: it shows the kept notes, or ends when there are none.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let restoring = args.iter().any(|a| a == "--restore");

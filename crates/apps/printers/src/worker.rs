@@ -82,7 +82,7 @@ pub enum Cmd {
         op: JobOp,
     },
     Options(String),
-    /// Ask cupsd's backends; `prompt` lets cups-pk-helper ask for the admin password.
+    /// `prompt` lets a search cupsd refuses ask for an administrator's password.
     Devices {
         prompt: bool,
     },
@@ -417,8 +417,7 @@ impl State {
         self.schedule().1
     }
 
-    /// Renew the subscription when its lease is half gone, or make one while there is none
-    /// and the bus is there to hear it. True when a new one was made.
+    /// True when a new subscription was made: none while the bus is not there to hear it.
     fn keep_subscribed(&mut self) -> bool {
         if !self.listening {
             return false;
@@ -498,9 +497,8 @@ impl State {
         }
     }
 
-    /// Read everything; post the jobs that ended since the last read, and the snapshot and the
-    /// prompts when they changed. The snapshot goes before cupsd is asked about the prompts:
-    /// that answer may take seconds.
+    /// The snapshot is posted before cupsd is asked about the prompts: that answer may take
+    /// seconds.
     fn refresh(&mut self) {
         let snap = cups::snapshot(&self.client);
         self.unreachable = matches!(snap, Err(cups::Error::NotRunning));
@@ -564,7 +562,7 @@ impl State {
         self.post_prompts();
     }
 
-    /// Run one command. True when it may have changed what a read shows.
+    /// True when it may have changed what a read shows.
     fn handle(&mut self, cmd: Cmd) -> bool {
         let c = &self.client;
         let result = match &cmd {
@@ -732,8 +730,7 @@ impl State {
 }
 
 impl State {
-    /// Makes `printer` the default after another change asked for it; a refusal gets the box Set
-    /// as Default would show.
+    /// A refusal gets the box Set as Default would show.
     fn hand_default(&self, printer: &str) {
         if let Err(e) = cups::set_default(&self.client, printer) {
             log::warn!("setting {printer} as the default: {e:?}");
@@ -743,8 +740,8 @@ impl State {
         }
     }
 
-    /// Prints each of `paths` on `printer` as [`print::document`] reads it. A file cupsd refuses
-    /// gets a box of its own; the files that do not read share one ([`Msg::DropRefused`]).
+    /// A file cupsd refuses gets a box of its own; those that do not read share one
+    /// ([`Msg::DropRefused`]).
     fn print_files(&self, printer: &str, paths: &[PathBuf]) {
         let mut refused = Vec::new();
         let mut sent = Vec::new();
@@ -794,13 +791,11 @@ fn heir<'a>(after: &'a Snapshot, deleted: &str) -> Option<&'a str> {
     }
 }
 
-/// The box for `printer` refusing to become the default in [`State::hand_default`].
 fn handoff_failed(printer: &str, e: &cups::Error) -> Option<Msg> {
     failed(&Cmd::SetDefault(printer.to_owned()), Some(printer), e)
 }
 
-/// The message box for a failed request about printer `about`; a dismissed password prompt has
-/// none.
+/// A dismissed password prompt has no box.
 fn failed(cmd: &Cmd, about: Option<&str>, e: &cups::Error) -> Option<Msg> {
     if *e == cups::Error::NeedsHelper {
         cups::log_needs_helper();
@@ -826,7 +821,7 @@ fn body(cmd: &Cmd, e: &cups::Error) -> String {
     }
 }
 
-/// The printer a request is about; `last` names a job's printer.
+/// `last` names a job's printer.
 fn printer<'a>(cmd: &'a Cmd, last: Option<&'a Snapshot>) -> Option<&'a str> {
     match cmd {
         Cmd::Pause(p)
@@ -854,9 +849,8 @@ struct Jobs {
 }
 
 impl Jobs {
-    /// One read: `snap`'s queue (`last` the read before) and `finished`, cupsd's finished jobs numbered after
-    /// `newest`. Returns the jobs that ended since the last read: those that left the queue,
-    /// ended as `read_back` gives them, and those that came and went in between. Nothing
+    /// `last` is the read before `snap`, `finished` cupsd's finished jobs numbered after `newest`.
+    /// Returns the jobs that ended since, those that came and went in between included; nothing
     /// before a first read has set the marks.
     fn read(
         &mut self,
@@ -891,10 +885,9 @@ impl Jobs {
     }
 }
 
-/// How job `was`, gone from the queue, ended: as CUPS reads it back (`read`), keeping its printer
-/// when the read has none. A job CUPS no longer has printed and was dropped from the history,
-/// unless its printer was in `last` and is gone from `snap`: then it went with the printer,
-/// cancelled. A class is in neither, so its jobs count as printed.
+/// How `was`, gone from the queue, ended. One CUPS no longer has was printed and dropped from the
+/// history, unless its printer went between `last` and `snap`: then it was cancelled. A class is in
+/// neither, so its jobs count as printed.
 fn ended(was: &Job, read: Option<Job>, last: Option<&Snapshot>, snap: &Snapshot) -> Job {
     let Some(read) = read else {
         let deleted = last.is_some_and(|l| l.printer(&was.printer).is_some())

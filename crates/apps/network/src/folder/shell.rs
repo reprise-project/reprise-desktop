@@ -1,10 +1,5 @@
-//! The folder under a look whose frame's glass runs under the client's top: the nav row with
-//! the Control Panel crumbs and the search, the command bar with the selection's commands, the
-//! list, and the details pane at the foot. The task pane is left out.
-//!
-//! The search keeps the rows whose name holds its text, without case, as it is typed. The
-//! command bar holds Organize (Rename, Delete and Properties), then the selected row's commands
-//! in its menu's order, or with nothing selected the folder's own tasks.
+//! The folder under a look whose frame's glass runs under the client's top: the nav row, the
+//! command bar, the list, and the details pane at the foot, without the task pane.
 
 use super::*;
 use repriseapp::PointerInput;
@@ -15,13 +10,11 @@ use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
 use reprisekit::controls::shellview;
 
-/// The desktop entry the crumbs name.
 pub const ME: &str = "reprise-network.desktop";
 
-/// The details pane's icons for a wired device, a wireless one and a VPN.
+/// For a wired device, a wireless one and a VPN.
 pub const BIG_ICONS: [&str; 3] = ["network-wired", "network-wireless", "network-vpn"];
 
-/// The part of the window with the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Part {
     Nav,
@@ -30,7 +23,7 @@ pub enum Part {
     List,
 }
 
-/// The command bar's commands, each id its index here; Organize is always the first.
+/// A command's id is its index; Organize is always the first.
 const ORGANIZE: u32 = 0;
 
 pub fn is_shell(theme: &reprisekit::theme::Theme) -> bool {
@@ -45,7 +38,6 @@ pub struct ShellLayout {
     pub details: Rect,
 }
 
-/// What the shell layout adds to the folder.
 #[derive(Default)]
 pub struct Shell {
     pub nav: Nav,
@@ -53,8 +45,7 @@ pub struct Shell {
     /// What each command does, by id.
     acts: Vec<Option<Outcome>>,
     pub details: DetailsPane,
-    /// The command bar or the list: the part with the keyboard while the nav row has none
-    /// ([`Folder::part`]).
+    /// Never the nav row: the part with the keyboard while that has none ([`Folder::part`]).
     pub focus: Part,
     /// The look took the shell layout at the last event or draw.
     on: bool,
@@ -64,7 +55,6 @@ fn cmd(label: String, out: Option<Outcome>) -> (String, bool, Option<Outcome>) {
     (label, out.is_some(), out)
 }
 
-/// The selection's commands in its menu's order, or the folder's tasks with none selected.
 fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Outcome>)> {
     let on = |live: bool, o: Outcome| live.then_some(o);
     match row {
@@ -127,9 +117,7 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
     }
 }
 
-/// Organize's rows: Rename, live for a device with a profile; Delete and Properties, live for a
-/// saved VPN, then Saved Network Keys. Properties on a managed device opens its Status sheet,
-/// which holds its addresses.
+/// Properties on a managed device opens its Status sheet, which holds its addresses.
 fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
     let (rename, delete, properties) = match row {
         Some(Row::Vpn(c)) => (
@@ -159,7 +147,6 @@ fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcom
     ]
 }
 
-/// The details pane's facts for the selection, or for the folder.
 fn facts(row: Option<&Row>, s: &nm::Snapshot, shown: usize, icon: Option<&Canvas>) -> Facts {
     let icon = icon.cloned();
     let fact = |name: String, value: String| (name, value);
@@ -234,9 +221,8 @@ impl Folder {
         self.shell.cmdbar.layout(r, &ctx.theme, &ctx.text)
     }
 
-    /// The look changed whether it takes the shell layout: menus close, the edits end and the task
-    /// pane lets go, the search's filter goes, and the keyboard stays where the new layout has its
-    /// part. True on a change.
+    /// The look may have changed whether it takes the shell layout: menus close, edits end and the
+    /// search's filter goes. True on a change.
     pub fn follow_look(&mut self, s: &nm::Snapshot, ctx: &Ctx) -> bool {
         let on = is_shell(&ctx.theme);
         if on == self.shell.on {
@@ -262,17 +248,15 @@ impl Folder {
         true
     }
 
-    /// The window's caption leaves out its icon and title.
     pub fn bare_caption(theme: &reprisekit::theme::Theme) -> bool {
         is_shell(theme)
     }
 
-    /// The narrowest client the nav row stays whole in, under the shell layout.
+    /// None outside the shell layout.
     pub fn min_width(ctx: &Ctx) -> Option<i32> {
         is_shell(&ctx.theme).then(|| navrow::min_width(&ctx.theme.controls()))
     }
 
-    /// The command bar and the details pane follow the selection.
     pub(super) fn sync_shell(&mut self, s: &nm::Snapshot) {
         let row = self.list.selected().and_then(|i| self.rows.get(i)).cloned();
         let big = match &row {
@@ -412,9 +396,8 @@ impl Folder {
         }
     }
 
-    /// The pointer under the shell layout, ahead of the list: the nav row's and the command
-    /// bar's presses and the releases ending a hold there are theirs. `None` with whether they
-    /// relit for the rest, which go on to the list.
+    /// Ahead of the list: takes the nav row's and the command bar's presses, and the releases
+    /// ending a hold there. `None` with whether they relit for the rest.
     pub fn shell_pointer(
         &mut self,
         p: &PointerInput,
@@ -458,9 +441,7 @@ impl Folder {
         (None, lit || relit)
     }
 
-    /// A key under the shell layout ahead of the list's: the nav row's anywhere, the command
-    /// bar's while it has the keyboard, and Tab across the nav row, the command bar and the
-    /// list. `None` for the list's keys.
+    /// `None` for the list's keys.
     pub fn shell_key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Option<Outcome> {
         let sl = self.shell_layout(ctx)?;
         let cl = self.cmdbar_layout(sl.command, ctx);
@@ -495,8 +476,7 @@ impl Folder {
         None
     }
 
-    /// Tab from `from`, the part that had the keyboard before the nav row saw the key: the nav
-    /// row, the command bar, the list, around.
+    /// `from` had the keyboard before the nav row saw the key.
     fn tab(&mut self, from: Part, back: bool, cl: &reprisekit::controls::commandbar::Layout) {
         let sh = &mut self.shell;
         let next = match (from, back) {
@@ -520,8 +500,6 @@ impl Folder {
         };
     }
 
-    /// The part with the keyboard: the nav row while one of its fields has it, else the command
-    /// bar or the list.
     pub fn part(&self) -> Part {
         match self.shell.nav.focus() {
             Some(_) => Part::Nav,
@@ -529,8 +507,7 @@ impl Folder {
         }
     }
 
-    /// The clipboard half of a key: the open name edit's, else the nav row field's under the
-    /// shell layout with no menu open.
+    /// The open name edit's, else the nav row field's under the shell layout with no menu open.
     pub fn clipboard(&mut self, k: &KeyInput, ctx: &Ctx) -> repriseapp::Reply {
         if let Some(clip) = self.list.rename_clipboard(k) {
             return clip;
@@ -547,8 +524,7 @@ impl Folder {
         self.list.rename_key_up(k);
     }
 
-    /// The clipboard's or primary selection's text for the name edit or the nav row's field its
-    /// Ctrl+V or middle press asked for.
+    /// For the name edit or the nav row's field, whichever asked.
     pub fn paste(&mut self, text: &str, s: &nm::Snapshot) -> Outcome {
         if let Some(changed) = self.list.rename_paste(text, &[]) {
             return if changed {
@@ -567,7 +543,7 @@ impl Folder {
         }
     }
 
-    /// The window took or lost the keyboard; the caret blinks while the nav row has it.
+    /// The caret blinks while the nav row has the keyboard.
     pub fn keyboard(&mut self, on: bool) {
         self.shell.nav.keyboard(on);
     }
@@ -576,8 +552,7 @@ impl Folder {
         self.editing() || (self.shell.on && self.shell.nav.blinks())
     }
 
-    /// Keeps the rows whose name holds the search's text, the selection and a rename box on
-    /// their row while it stays.
+    /// The selection and a rename box stay on their row while it stays.
     pub(super) fn filter(&mut self, s: &nm::Snapshot) {
         let key_at = |i: usize| self.rows.get(i).map(|r| r.key().to_string());
         let keep = self.list.selected().and_then(key_at);

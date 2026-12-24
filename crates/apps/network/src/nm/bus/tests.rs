@@ -94,7 +94,7 @@ fn common_network_manager_errors_read_as_sentences() {
     );
 }
 
-/// Folds `seen` in order and says how the activation settled, None if it is still running.
+/// None if it is still running.
 fn settled(seen: &[Seen]) -> Option<Option<Why>> {
     let mut s = Settle::default();
     seen.iter().find_map(|&x| s.feed(x))
@@ -1395,7 +1395,7 @@ fn a_rekey_that_leaves_a_secret_out_keeps_its_flags() {
     );
 }
 
-/// `settings` as `GetSettings` would read them back.
+/// As `GetSettings` would read them back.
 fn read_back(settings: HashMap<String, HashMap<String, Variant<'_>>>) -> HashMap<String, Props> {
     (settings.into_iter())
         .map(|(g, e)| {
@@ -1713,7 +1713,6 @@ fn quit_returns_at_once_with_no_thread() {
     assert!(start.elapsed() < QUIT_WAIT, "quit waited for the timeout");
 }
 
-/// The calls a fake NetworkManager took, each with whether it may prompt, and every write.
 #[derive(Clone, Default)]
 struct Calls(
     std::sync::Arc<std::sync::Mutex<Vec<(&'static str, bool)>>>,
@@ -1730,7 +1729,7 @@ impl Calls {
     }
 }
 
-/// A write to a fake profile: its path, the `version-id` an `Update2` gave, and its settings.
+/// The path, the `version-id` an `Update2` gave, and the settings.
 #[derive(Clone, Debug)]
 struct Written {
     path: &'static str,
@@ -1744,7 +1743,7 @@ fn interactive(hdr: &zbus::message::Header<'_>) -> bool {
         .contains(zbus::message::Flags::ALLOW_INTERACTIVE_AUTH)
 }
 
-/// NetworkManager with one saved Wi-Fi profile, "Home", recording which calls may prompt.
+/// One saved Wi-Fi profile, "Home"; records which calls may prompt.
 struct FakeNm(Calls);
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager")]
@@ -1806,9 +1805,8 @@ impl FakeSettings {
     }
 }
 
-/// A saved profile at `path`, its settings made by `settings`, at `VersionId` 7 plus each write.
-/// Records every write in `calls`; the first `stale` writes are refused as changed meanwhile,
-/// and the profile then reads back renamed ([`EDITED`]). An `Update` leaves it with the settings
+/// At `VersionId` 7 plus each write. The first `stale` writes are refused as changed meanwhile, and
+/// the profile then reads back renamed ([`EDITED`]). An `Update` leaves it with the settings
 /// `later` makes, when set.
 struct FakeProfile {
     calls: Calls,
@@ -1864,7 +1862,6 @@ fn home() -> HashMap<String, Props> {
     )])
 }
 
-/// "Home" as an 802.1X profile whose password an agent keeps.
 fn home_eap_agent_held() -> HashMap<String, Props> {
     let mut s = home();
     s.insert(
@@ -1902,8 +1899,7 @@ impl FakeProfile {
         self.version
     }
 
-    /// The WEP keys the profile keeps, which [`FakeProfile::get_settings`] leaves out. Moves the
-    /// `VersionId`, as NetworkManager does.
+    /// Moves the `VersionId`, as NetworkManager does.
     fn get_secrets(&mut self, setting: &str) -> HashMap<String, Props> {
         self.version += 1;
         let mut s = (self.settings)();
@@ -1954,14 +1950,12 @@ impl FakeProfile {
 
 const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const HOME_UUID: &str = "0b6c4d2e-9a41-4f3b-8c55-1d2e3f405162";
-/// The profile an `AddAndActivateConnection` adds.
+/// Added by `AddAndActivateConnection`.
 const NEW: &str = "/org/freedesktop/NetworkManager/Settings/2";
 
-/// A [`join_wifi`]'s result.
 type Joined = Result<(String, bool, Option<Failure>), Failure>;
 
-/// Joins each `(ssid, key)` against NetworkManager with the saved profile "Home" made by
-/// `profile`, logind naming the user alice: each join's result and the calls made.
+/// logind names the user alice. Gives each join's result and the calls made.
 fn joins(
     profile: fn() -> HashMap<String, Props>,
     each: Vec<(&'static str, Option<Key>)>,
@@ -1969,13 +1963,12 @@ fn joins(
     joins_as(Bus::default(), profile, each)
 }
 
-/// How [`joins_as`] differs from [`joins`].
 struct Bus {
     /// logind names the user.
     named: bool,
     /// Remember is off.
     unsaved: bool,
-    /// The profile an `AddAndActivateConnection` adds can be read and written.
+    /// The added profile can be read and written.
     new_served: bool,
     /// How many writes to "Home" find it changed meanwhile.
     stale: u32,
@@ -1992,7 +1985,6 @@ impl Default for Bus {
     }
 }
 
-/// [`joins`] on `bus`.
 fn joins_as(
     bus: Bus,
     profile: fn() -> HashMap<String, Props>,
@@ -2107,8 +2099,7 @@ fn a_first_join_puts_the_key_into_the_profile_when_the_keyring_did_not_keep_it()
     }
 }
 
-/// "Home" after a passphrase profile whose key the agent kept was rejoined with a TLS key that
-/// has no password, which keeps the passphrase's flags.
+/// Rejoined with a passwordless TLS key, which keeps the agent-kept passphrase's flags.
 fn home_after_unencrypted_tls() -> HashMap<String, Props> {
     let tls = Key::Enterprise(Box::new(Enterprise {
         eap: Eap::Tls,
@@ -2145,8 +2136,7 @@ fn a_passphrase_typed_after_a_secret_less_8021x_rekey_rewrites_the_profile_as_wp
     );
 }
 
-/// "Home" as a static WEP profile sending with its third key, a passphrase, which its keyfile
-/// keeps beside a first key.
+/// Sends with its third key, a passphrase, which its keyfile keeps beside a first key.
 fn home_wep() -> HashMap<String, Props> {
     let mut s = home();
     s.insert(
@@ -2175,8 +2165,7 @@ fn a_retyped_wep_passphrase_keeps_its_slot_its_type_and_the_other_keys() {
     assert_eq!(text(w, "wep-key0"), "abcde", "read back with GetSecrets");
 }
 
-/// [`home_wep`] limited to alice, its keyfile keeping only the key it sends with, or also a
-/// first key (`others`).
+/// Its keyfile keeps the key it sends with, and with `others` a first key too.
 fn wep_of_alice(others: bool) -> HashMap<String, Props> {
     let mut s = home_wep();
     s.extend(
@@ -2237,7 +2226,6 @@ fn a_wep_profile_keeping_other_keys_stays_in_its_keyfile() {
     assert_eq!(text(w, "wep-key0"), "abcde");
 }
 
-/// "Home" as a LEAP profile.
 fn home_leap() -> HashMap<String, Props> {
     let mut s = home();
     s.insert(
@@ -2251,7 +2239,7 @@ fn home_leap() -> HashMap<String, Props> {
     s
 }
 
-/// "Home" as a dynamic WEP profile, an 802.1X login.
+/// An 802.1X login.
 fn home_dynamic_wep() -> HashMap<String, Props> {
     let mut s = home();
     s.insert(
@@ -2326,8 +2314,7 @@ fn a_rekey_writes_at_the_profiles_version_and_reads_a_changed_one_once_more() {
     );
 }
 
-/// Runs `f` against NetworkManager with the saved profile "Home" made by `profile`, logind naming
-/// the user alice: its result and the calls made.
+/// logind names the user alice. Gives `f`'s result and the calls made.
 fn on_bus<T>(
     profile: fn() -> HashMap<String, Props>,
     f: impl AsyncFnOnce(&zbus::Connection) -> T,
@@ -2353,7 +2340,7 @@ fn on_bus<T>(
     (out, calls)
 }
 
-/// "Home" with its WPA key at `psk_flags`, shared with every user.
+/// Shared with every user.
 fn home_psk(psk_flags: u32) -> HashMap<String, Props> {
     let mut s = home();
     s.insert(
@@ -2563,7 +2550,6 @@ fn unsaved() -> Bus {
     }
 }
 
-/// "Home" limited to alice.
 fn home_of_alice() -> HashMap<String, Props> {
     let mut s = home();
     s.insert(
@@ -2750,8 +2736,7 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
     assert_eq!(*calls.lock().unwrap(), vec![("Update", true)]);
 }
 
-/// Saves `cmd` against the profile "Home" made by `profile`, logind naming the user alice and the
-/// keyring answering `keyring` ([`super::act::KEYRING`]): the result and the calls made.
+/// logind names the user alice, and the keyring answers `keyring` ([`super::act::KEYRING`]).
 fn saves_vpn(
     profile: fn() -> HashMap<String, Props>,
     cmd: &Cmd,
@@ -2764,7 +2749,7 @@ fn saves_vpn(
     )
 }
 
-/// [`saves_vpn`] against `served`, which records into its own calls.
+/// `served` records into its own calls.
 fn saves_vpn_to(
     served: FakeProfile,
     cmd: &Cmd,
@@ -2792,7 +2777,7 @@ fn saves_vpn_to(
     (result, calls)
 }
 
-/// A WireGuard save of "Home" whose private key is typed for the keyring.
+/// The private key is typed for the keyring.
 fn wireguard_typed() -> Cmd {
     Cmd::SaveWireGuard {
         conn_path: Some(HOME.into()),
@@ -2805,7 +2790,7 @@ fn wireguard_typed() -> Cmd {
     }
 }
 
-/// A plugin VPN save of "Home" whose password is typed for the keyring.
+/// The password is typed for the keyring.
 fn plugin_typed() -> Cmd {
     Cmd::SavePluginVpn {
         conn_path: HOME.into(),
@@ -2822,7 +2807,7 @@ fn vpn_saved(name: &str, note: String) -> Option<NmMsg> {
     })
 }
 
-/// The typed secret and its flags in a write of [`wireguard_typed`] or [`plugin_typed`].
+/// The secret and its flags.
 fn typed_secret(w: &Written) -> (String, String) {
     match w.settings.get("vpn") {
         Some(vpn) => {

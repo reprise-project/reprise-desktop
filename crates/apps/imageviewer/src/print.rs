@@ -1,7 +1,7 @@
-//! File > Page Setup..., Print Preview... and Print...: the picture shown, turned as it shows, placed on the page
-//! as Page Setup's scaling says at the resolution its file states. The sheet starts the way
-//! Explorer's Print lays a picture's: turned as the picture is, and filled between the margins. A
-//! JPEG goes into the job as its file is, when the file still holds the picture shown.
+//! File > Page Setup..., Print Preview... and Print...: the picture as it shows, placed by Page
+//! Setup's scaling. The sheet starts turned as the picture is and filled between the margins, as in
+//! Explorer's Print. A JPEG goes into the job as its file is, when the file still holds the picture
+//! shown.
 
 use super::*;
 use crate::save::{Rewrite, Why, fingerprint};
@@ -26,14 +26,13 @@ impl Viewer {
         w > h
     }
 
-    /// Turns the sheet as the picture is, unless Page Setup has it the other way.
     fn turn_sheet(&mut self) {
         if !self.sheet_picked {
             self.printing.setup.landscape = self.lying();
         }
     }
 
-    /// Open Print for the picture shown; its first frame for an animation.
+    /// An animation prints its first frame.
     pub(crate) fn open_print(&mut self, ctx: &Ctx) {
         if let Some((doc, title)) = self.print_doc() {
             self.turn_sheet();
@@ -67,8 +66,7 @@ impl Viewer {
         Some((doc, title))
     }
 
-    /// The open file, which a job holds as it is when it is a JPEG that has not changed since
-    /// `p` was read from it.
+    /// `None` unless the open file is a JPEG that has not changed since `p` was read from it.
     fn print_jpeg(&self, p: &Picture) -> Option<JpegFile> {
         if p.animated_file || p.rewrite == Rewrite::ScreenOnly(Why::Type) {
             return None;

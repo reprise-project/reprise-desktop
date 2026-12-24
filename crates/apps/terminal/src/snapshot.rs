@@ -13,16 +13,15 @@ use unicode_width::UnicodeWidthChar;
 use crate::find::Marks;
 use crate::schemes::Scheme;
 
-/// Bring `out` up to `term`'s viewport and cursor in `scheme`'s colours, marking each changed row
-/// dirty (every row on a new size or default colours) and the row after a changed one that soft
-/// wraps or did ([`Snapshot::dirty`]); [`move_cursor`] dirties the cursor's rows.
+/// [`fill_marked`] without marks or a hovered link.
 #[cfg(test)]
 pub fn fill<T: EventListener>(term: &Term<T>, scheme: &Scheme, out: &mut Snapshot) {
     fill_marked(term, scheme, &Marks::default(), None, out);
 }
 
-/// [`fill`] with Find's `marks` flagged on the cells they cover, and the cells of link `hover`
-/// underlined over their dots.
+/// Dirties each changed row (every row on a new size or default colours) and the row after one that
+/// soft wraps or did; [`move_cursor`] dirties the cursor's. Link `hover` is underlined over its
+/// dots.
 pub fn fill_marked<T: EventListener>(
     term: &Term<T>,
     scheme: &Scheme,
@@ -100,7 +99,7 @@ fn wraps(snap: &Snapshot, r: usize) -> bool {
         .is_some_and(|c| c.flags.contains(Flags::WRAP))
 }
 
-/// Where `term`'s view stands in its scrollback; the alternate screen keeps none.
+/// The alternate screen keeps none.
 pub fn scrollback<T>(term: &Term<T>) -> Scrollback {
     Scrollback {
         history: term.history_size(),
@@ -109,7 +108,7 @@ pub fn scrollback<T>(term: &Term<T>) -> Scrollback {
     }
 }
 
-/// Show `to` as `out`'s cursor where `from` was drawn, dirtying the rows of both when they differ.
+/// Dirties the rows of both when they differ.
 pub fn move_cursor(
     out: &mut Snapshot,
     from: (usize, usize, CursorShape),
@@ -125,8 +124,7 @@ pub fn move_cursor(
     out.cursor = to;
 }
 
-/// Lay an input method's `text` over the cells from the cursor, underlined, and dirty its row.
-/// Text past the row's end is cut.
+/// Underlined, from the cursor; text past the row's end is cut.
 pub fn overlay_preedit(out: &mut Snapshot, text: &str) {
     let (row, mut col, _) = out.cursor;
     if row >= out.rows {

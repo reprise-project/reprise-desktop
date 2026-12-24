@@ -10,8 +10,7 @@ use reprisefs::appimage;
 use reprisekit::icontheme::decode_file;
 
 impl Explorer {
-    /// [`appimage::ADD_FLAG`] on the file at `path`: a box says where the Start menu has it, or why
-    /// not.
+    /// [`appimage::ADD_FLAG`]: a box says where the Start menu has it, or why not.
     pub(crate) fn add_appimage(&mut self, path: PathBuf, ctx: &mut Ctx) -> Reply {
         self.spawn_job(ctx, move || {
             let done = match appimage::is_own_image(&path) {

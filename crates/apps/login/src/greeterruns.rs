@@ -1,7 +1,6 @@
 /// Unclean greeter ends in a row before the text login takes over.
 pub const MAX_FAILURES: u8 = 3;
 
-/// Counts greeter runs that ended uncleanly in a row.
 #[derive(Debug, Default)]
 pub struct GreeterRuns {
     failures: u8,
@@ -14,7 +13,6 @@ pub enum AfterGreeter {
 }
 
 impl GreeterRuns {
-    /// Records a greeter's end; the third unclean end in a row gives `TextLogin`.
     pub fn ended(&mut self, clean: bool) -> AfterGreeter {
         if clean {
             self.failures = 0;

@@ -1,7 +1,6 @@
-//! Sort into Folders by Date: the picked photos, or the photos in a folder, move into a folder per
-//! year or month beside them, with the files that belong to them ([`bydate`]); by the date they were
-//! changed, any files do. A dialog says which folders and how many files before anything moves; the
-//! move is a paste's ([`Explorer::ask_replace`]), with its progress, replace questions and one Undo.
+//! Sort into Folders by Date: the picked photos, or a folder's, move into a folder per year or
+//! month beside them, with the files that belong to them ([`bydate`]). The dialog says what will
+//! move before it does; the move is a paste's ([`Explorer::ask_replace`]).
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -30,7 +29,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// The dialog, and the files it was opened on once their dates are read.
 pub struct SortPhotos {
     pub form: Form,
     /// The folder the files are in and move into folders of.
@@ -39,7 +37,7 @@ pub struct SortPhotos {
     picked: Option<Vec<(PathBuf, bool)>>,
     /// Whether there may be photos among them, to sort by the date they were taken.
     photos: bool,
-    /// The files by the date taken and by the date changed, each read once it is chosen.
+    /// By the date taken and by the date changed, each read once it is chosen.
     read: [Read; 2],
     /// Ends the reads once the dialog goes.
     stop: Arc<AtomicBool>,
@@ -95,15 +93,13 @@ impl SortPhotos {
     }
 }
 
-/// Which files a sort is for.
 pub(crate) enum Files {
-    /// These of a folder, each with whether it is a photo or film.
+    /// Each with whether it is a photo or film.
     Picked(PathBuf, Vec<(PathBuf, bool)>),
-    /// All of a folder.
     In(PathBuf),
 }
 
-/// Whether the file `name` of type `mime` is a picture's, or a film's, which have a date.
+/// Whether it is a picture, and whether it is a film.
 fn pictured(name: &Path, mime: Option<&str>) -> [bool; 2] {
     [
         bydate::is_raw(name) || mime.is_some_and(|m| m.starts_with("image/")),
@@ -111,7 +107,7 @@ fn pictured(name: &Path, mime: Option<&str>) -> [bool; 2] {
     ]
 }
 
-/// Whether the name `path` ends with is a launcher's. A sort leaves one where its folder has it.
+/// A sort leaves a launcher where its folder has it.
 fn is_launcher(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "desktop")
 }
@@ -382,7 +378,6 @@ fn read(
     Some(Ok((photos, beside)))
 }
 
-/// What each of `moves` would put over in its folder of `dir`.
 fn clashes(dir: &Path, moves: &[Move]) -> Vec<Option<Found>> {
     let mut out = vec![None; moves.len()];
     let subs: BTreeSet<&str> = moves.iter().map(|m| m.folder.as_str()).collect();
@@ -409,8 +404,6 @@ fn title() -> String {
 }
 
 impl Explorer {
-    /// Whether several items of the folder shown are picked with a picture among them, or one
-    /// folder of pictures.
     pub(crate) fn offers_sort_photos(&self) -> bool {
         match self.files_picked() {
             Some(Files::Picked(_, files)) => files.iter().any(|(_, photo)| *photo),
@@ -418,25 +411,21 @@ impl Explorer {
         }
     }
 
-    /// Whether the folder shown holds a picture to sort. Not while the Search field narrows it: a
-    /// sort of the folder takes the photos out of view too.
+    /// Not while the Search field narrows the folder: a sort would move the photos it hides too.
     pub(crate) fn offers_sort_photos_here(&self) -> bool {
         self.narrow.applied.is_empty() && self.holds(dated)
     }
 
-    /// Whether the folder shown holds any file to sort, under the same rule.
     pub(crate) fn offers_sort_files_here(&self) -> bool {
         self.narrow.applied.is_empty() && self.holds(|_| true)
     }
 
-    /// Whether the folder shown holds a file to sort that is `which`.
     fn holds(&self, which: impl Fn(&Item) -> bool) -> bool {
         (self.sorted_folder())
             .is_some_and(|dir| self.items.iter().any(|it| sorts(it, &dir) && which(it)))
     }
 
-    /// The folder shown. None under a search's results: a sort would leave out those of its
-    /// subfolders.
+    /// None under a search's results: a sort would leave out those of its subfolders.
     fn sorted_folder(&self) -> Option<PathBuf> {
         match &self.place {
             _ if self.search.shown().is_some() => None,
@@ -464,7 +453,6 @@ impl Explorer {
         }
     }
 
-    /// What Sort into Folders in the item's own menu sorts.
     pub(crate) fn files_of_menu(&self) -> Option<Files> {
         self.files_picked().filter(|_| self.offers_sort_photos())
     }
@@ -479,7 +467,6 @@ impl Explorer {
         picked.or_else(|| self.narrow.applied.is_empty().then(all))
     }
 
-    /// Opens the dialog on `files` and starts reading their dates.
     pub(crate) fn begin_sort_photos(&mut self, files: Option<Files>, ctx: &mut Ctx) -> Reply {
         let Some(files) = files else {
             return Reply::none();
@@ -517,7 +504,6 @@ impl Explorer {
         reply
     }
 
-    /// Starts reading the dates the dialog is set to, unless they are read or being read.
     fn read_sort_dates(&mut self, ctx: &Ctx) {
         let Some(Dialog::SortPhotos(s)) = self.dialogs.up_mut() else {
             return;
@@ -566,7 +552,6 @@ impl Explorer {
         }
     }
 
-    /// What the dialog's form answered.
     pub(crate) fn sort_photos_answered(&mut self, out: form::Event, ctx: &mut Ctx) -> Reply {
         let Some(Dialog::SortPhotos(s)) = self.dialogs.up_mut() else {
             return Reply::none();
@@ -645,15 +630,13 @@ impl Explorer {
     }
 }
 
-/// Whether `it` is a file of `dir` that a sort by some date moves: links, launchers, trusted or not,
-/// and hidden files stay.
+/// Links, launchers (trusted or not) and hidden files stay.
 fn sorts(it: &Item, dir: &Path) -> bool {
     let launcher = it.shortcut.is_some() || is_launcher(&it.path);
     let stays = it.is_dir || it.is_link || it.hidden || launcher;
     !stays && it.path.parent() == Some(dir)
 }
 
-/// Whether `it` is a photo or film, whose date is read.
 pub(crate) fn dated(it: &Item) -> bool {
     !it.is_dir && pictured(&it.path, it.mime.as_deref()).contains(&true)
 }
@@ -707,7 +690,6 @@ pub(crate) mod tests {
         (t, ex)
     }
 
-    /// Dates the file at `path` in the middle of `year`.
     fn changed_in(path: &Path, year: u64) {
         let when =
             std::time::UNIX_EPOCH + Duration::from_secs((year - 1970) * 31_557_600 + 15_000_000);
@@ -772,7 +754,6 @@ pub(crate) mod tests {
         Some(rows.map(|(n, d)| format!("{n}: {d}")).collect())
     }
 
-    /// Whether a label of the dialog reads `text`.
     fn says(ex: &Explorer, text: &str) -> bool {
         let Some(Dialog::SortPhotos(s)) = ex.dialog() else {
             return false;
@@ -1278,7 +1259,6 @@ pub(crate) mod tests {
         (t, ex)
     }
 
-    /// What each file of `dir` and of its `2024` holds.
     fn held(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         let mut out = BTreeMap::new();
         for (at, prefix) in [(dir.to_path_buf(), ""), (dir.join("2024"), "2024/")] {
@@ -1411,8 +1391,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// `2024` holds a file of each name of `b`, and those of `same` with the same contents. Asked
-    /// with and without the check for the same contents, which finds that not all of them are.
     #[test]
     fn a_photo_there_already_is_asked_about_by_the_file_that_differs() {
         let files = ["a.jpg", "b.jpg", "b.nef", "b.xmp"];
@@ -1483,8 +1461,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// The files of a photo that are not there go beside the same photo, and the box at the end
-    /// names what stays. A photo that is there with each of its files stays without a word.
     #[test]
     fn a_photo_skipped_as_the_same_has_its_missing_files_put_beside_the_one_there() {
         let files = [
@@ -1612,7 +1588,6 @@ pub(crate) mod tests {
         undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
     }
 
-    /// Files that a job, or a late end of it, left without their photo are named with the reason.
     #[test]
     fn the_box_at_the_end_names_the_files_that_are_not_with_their_photo() {
         let apart = |index, how| PutEvent::Apart { index, how };
@@ -1727,8 +1702,6 @@ pub(crate) mod tests {
         assert_eq!(listed(&t.path().join("2024")), ["a.jpg", "b.jpg"]);
     }
 
-    /// A drive that answered after its job was given up: the folder made for the photo is in the
-    /// Undo beside its move.
     #[test]
     fn a_photo_that_lands_late_brings_its_folder_into_the_undo() {
         let mut ctx = test_ctx();

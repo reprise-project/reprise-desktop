@@ -39,8 +39,7 @@ fn hint() -> [String; 2] {
     ]
 }
 
-/// The action list's ids: the compositor's actions, then "none", which
-/// unbinds a default's chord. The combo shows each by [`action_text`].
+/// The compositor's actions, then "none", which unbinds a default's chord.
 fn choices() -> Vec<&'static str> {
     ACTIONS.iter().copied().chain([NONE]).collect()
 }
@@ -196,8 +195,6 @@ impl ShortcutDialog {
             && (v.action != NONE || default_chord(&v.keys))
     }
 
-    /// The note's two lines: why the field refused a mouse trigger, the taken keys' owner, keys
-    /// the compositor would refuse (or, for a program, never give it), or the hint.
     fn note(&self) -> [String; 2] {
         if let Some(r) = self.hotkey().and_then(|h| h.refused) {
             return [repriseconf::keybind::refusal(r), String::new()];
@@ -264,7 +261,7 @@ impl ShortcutDialog {
         }
     }
 
-    /// The picked action's id; empty for a program, whose combo lists no actions.
+    /// Empty for a program, whose combo lists no actions.
     fn action(&self) -> String {
         match self.form.item("action").map(|i| &i.control) {
             Some(Control::Combo(c)) if !self.program => choices()
@@ -295,8 +292,7 @@ mod tests {
         d.event(ev)
     }
 
-    /// Keys pressed in the keys field, in order, then let go in reverse:
-    /// `(keysym, name)`, the modifiers first.
+    /// Presses `keys` in order and lets them go in reverse: `(keysym, name)`, modifiers first.
     fn chord(d: &mut ShortcutDialog, keys: &[(u32, &str)]) -> Outcome {
         d.form.focus_id(KEYS);
         let mut out = Outcome::None;
@@ -527,8 +523,7 @@ mod tests {
         assert!(!d.valid());
     }
 
-    /// A program never gets a chord of modifiers alone or keys the desktop
-    /// keeps: the compositor would leave either unassigned.
+    /// The compositor would leave either unassigned.
     #[test]
     fn a_program_shortcut_refuses_modifiers_alone_and_kept_keys() {
         const CTRL_L: u32 = 0xffe3;

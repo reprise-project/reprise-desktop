@@ -19,7 +19,6 @@ pub enum Kind {
     Deb,
 }
 
-/// What `path`'s name says it is.
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let name = path.file_name()?.to_str()?.to_ascii_lowercase();
     Some(if name.ends_with(".flatpakref") {
@@ -35,9 +34,8 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
     })
 }
 
-/// A package file copied into a fresh folder only this user can open, which is deleted when the
-/// copy drops. The sheet reads and installs the copy, so a file swapped after it opened changes
-/// nothing.
+/// A copy in a folder only this user can open, deleted on drop. The sheet reads and installs the
+/// copy, so a file swapped after it opened changes nothing.
 #[derive(Debug)]
 pub struct Copy {
     dir: PathBuf,
@@ -48,7 +46,6 @@ pub struct Copy {
 }
 
 impl Copy {
-    /// The folder holding the copy.
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -60,12 +57,10 @@ impl Drop for Copy {
     }
 }
 
-/// The room a copy leaves free on `$XDG_RUNTIME_DIR`, a tmpfs in RAM that every session service
-/// writes to.
+/// Left free on `$XDG_RUNTIME_DIR`, a tmpfs in RAM that every session service writes to.
 const RUNTIME_MARGIN: u64 = 64 << 20;
 
-/// Where a private copy of a `size`-byte file goes: `runtime` when it fits with
-/// [`RUNTIME_MARGIN`] to spare by `free`, else `disk`.
+/// `runtime` when it fits with [`RUNTIME_MARGIN`] to spare by `free`, else `disk`.
 pub fn copy_parent(
     runtime: &Path,
     disk: &Path,
@@ -89,8 +84,7 @@ pub fn free_bytes(dir: &Path) -> Option<u64> {
     Some(st.f_bavail.saturating_mul(st.f_frsize))
 }
 
-/// Copy the regular file `path`, and its `.sig` if there is one, into a new 0700 folder in
-/// `parent`.
+/// Copies the regular file `path`, and its `.sig`, into a new 0700 folder in `parent`.
 pub fn private_copy(path: &Path, parent: &Path) -> io::Result<Copy> {
     let name = path
         .file_name()
@@ -126,7 +120,7 @@ fn fresh_dir(parent: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// Copy `from` into the new file `to`; a FIFO or device is refused before it is read.
+/// A FIFO or device is refused before it is read.
 fn copy_regular(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut src = std::fs::OpenOptions::new()
@@ -200,7 +194,7 @@ fn parse_pacman(out: &str) -> Facts {
     f
 }
 
-/// A `pacman -Qi` list: words two spaces apart, or `None`.
+/// Words two spaces apart, or `None`.
 fn listed(v: &str) -> Vec<String> {
     match v {
         "None" => Vec::new(),
@@ -208,15 +202,13 @@ fn listed(v: &str) -> Vec<String> {
     }
 }
 
-/// The installed packages `pacman -U` of the package `new` describes would have to remove: those
-/// it conflicts with and those conflicting with it. `pacman -Up --print` skips this check.
+/// What `pacman -U` would have to remove; `pacman -Up --print` skips this check.
 pub fn pacman_conflicts(new: &Facts) -> Vec<String> {
     let installed = crate::guard::pacman_installed().map(|t| crate::guard::desc(&t));
     conflicting(new, installed, &vercmp)
 }
 
-/// [`pacman_conflicts`] over `installed`, comparing versions with `cmp`, sorted. Like libalpm, a
-/// package of `new`'s own name is the one it upgrades, never a conflict.
+/// Sorted. As in libalpm, a package of `new`'s own name is the one it upgrades, no conflict.
 fn conflicting(
     new: &Facts,
     installed: impl IntoIterator<Item = crate::guard::Desc>,
@@ -237,9 +229,8 @@ fn conflicting(
     out
 }
 
-/// Whether dependency `dep` (`foo`, `foo>=2`) names the package `name` at `version` or one of its
-/// `provides` (`foo`, `foo=2`). An unversioned provision meets only an unversioned dep, and a
-/// version `cmp` cannot order counts as met.
+/// Whether the package or one of its `provides` (`foo`, `foo=2`) meets `dep` (`foo`, `foo>=2`). An
+/// unversioned provision meets only an unversioned dep; a version `cmp` cannot order counts as met.
 fn satisfies(
     dep: &str,
     name: &str,
@@ -280,8 +271,7 @@ fn vercmp(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(n.cmp(&0))
 }
 
-/// The installed version of package `name` built for `arch`; None when it is not installed or
-/// the tool cannot say.
+/// None when it is not installed or the tool cannot say.
 pub fn installed_version(kind: Kind, name: &str, arch: &str) -> Option<String> {
     let os = OsStr::new;
     match kind {
@@ -305,8 +295,7 @@ pub fn installed_version(kind: Kind, name: &str, arch: &str) -> Option<String> {
     }
 }
 
-/// `name:arch` for dpkg, so a plain name never matches another architecture's instance of a
-/// Multi-Arch: same package.
+/// `name:arch`, as a plain name also matches other architectures of a Multi-Arch: same package.
 fn dpkg_spec(name: &str, arch: &str) -> String {
     if arch.is_empty() || arch == "all" {
         name.to_string()
@@ -321,14 +310,13 @@ fn parse_pacman_q(out: &str, name: &str) -> Option<String> {
     (n == name && !version.trim().is_empty()).then(|| version.trim().to_string())
 }
 
-/// `dpkg-query -W`'s `status<TAB>version`: the version only of a package that is installed,
-/// not of one removed with its configuration kept.
+/// `status<TAB>version`; None for a package removed with its configuration kept.
 fn parse_dpkg_query(out: &str) -> Option<String> {
     let (status, version) = out.lines().next()?.split_once('\t')?;
     (status == "installed" && !version.is_empty()).then(|| version.to_string())
 }
 
-/// How version `a` orders against `b` in `kind`'s package manager; None when it cannot say.
+/// None when `kind`'s package manager cannot say.
 pub fn version_order(kind: Kind, a: &str, b: &str) -> Option<std::cmp::Ordering> {
     use std::cmp::Ordering::{Equal, Greater, Less};
     match kind {
@@ -391,7 +379,7 @@ pub(crate) fn output(program: &str, args: &[&OsStr]) -> Result<String, String> {
     }
 }
 
-/// Read package file `path` of `kind` (`Pacman` or `Deb`).
+/// Only for `Pacman` and `Deb`.
 pub fn read(path: &Path, kind: Kind) -> Result<Facts, String> {
     let p = path.as_os_str();
     let os = OsStr::new;
@@ -417,16 +405,14 @@ pub fn read(path: &Path, kind: Kind) -> Result<Facts, String> {
     Ok(facts)
 }
 
-/// Whether `pacman -U` checks a package file's `.sig`: false under `LocalFileSigLevel = Never`,
-/// or `SigLevel = Never` with that unset, or when `pacman-conf` cannot say.
+/// False under `LocalFileSigLevel = Never`, or `SigLevel = Never` with that unset, or when
+/// `pacman-conf` cannot say.
 pub fn local_sigs_checked() -> bool {
     let level = |key| output("pacman-conf", &[OsStr::new(key)]).ok();
     local_level(level("LocalFileSigLevel"), || level("SigLevel")).is_some_and(|l| sigs_checked(&l))
 }
 
-/// The level `pacman -U` checks a file by: `local`, else `sig` when `LocalFileSigLevel` is unset,
-/// which `pacman-conf` prints as nothing (pacman then uses `SigLevel`, itself defaulting to
-/// `Required`).
+/// `pacman-conf` prints an unset `LocalFileSigLevel` as nothing; pacman then uses `SigLevel`.
 pub(crate) fn local_level(
     local: Option<String>,
     sig: impl FnOnce() -> Option<String>,
@@ -437,13 +423,13 @@ pub(crate) fn local_level(
     }
 }
 
-/// `pacman-conf LocalFileSigLevel`'s output names a level that checks package signatures.
+/// Whether `pacman-conf`'s `level` checks package signatures.
 pub(crate) fn sigs_checked(level: &str) -> bool {
     let mut words = level.split_whitespace().peekable();
     words.peek().is_some() && !words.any(|w| matches!(w, "Never" | "PackageNever"))
 }
 
-/// The packages `pacman -U path` would install, by name: the file's and those it pulls in.
+/// By name: the file's and those it pulls in.
 pub fn pacman_targets(path: &Path) -> Result<Vec<String>, String> {
     let os = OsStr::new;
     let out = output(
@@ -464,10 +450,8 @@ pub fn pacman_targets(path: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Why `pkexec pacman -U` did not install.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PacmanError {
-    /// pkexec's password prompt was dismissed.
     Dismissed,
     Failed(String),
 }
@@ -507,7 +491,6 @@ fn plain(line: &str) -> String {
     out
 }
 
-/// "checking package integrity" as "Checking package integrity".
 fn sentence(text: &str) -> String {
     let mut s = text.trim().to_string();
     if let Some(first) = s.get(..1) {
@@ -668,9 +651,8 @@ pub(crate) fn open_pty(cols: u16) -> io::Result<(OwnedFd, OwnedFd)> {
     Ok(fds)
 }
 
-/// Install `path` with `pkexec pacman -U`, as root once polkit allows it, calling `step` with the
-/// bar's fraction and each step pacman reports. pacman writes to a pseudo-terminal so it draws its
-/// progress bars, or to a pipe, with steps only, where none opens.
+/// `step` gets the bar's fraction and each step pacman reports. pacman writes to a pseudo-terminal
+/// so it draws its progress bars, or to a pipe, with steps only, where none opens.
 pub fn pacman_install(
     path: &Path,
     step: &mut dyn FnMut(f64, Option<String>),
@@ -852,7 +834,6 @@ mod tests {
         assert!(free_bytes(&std::env::temp_dir()).is_some());
     }
 
-    /// What following `out` reports: the bar's fraction and each new step.
     fn followed(out: &[u8]) -> Vec<(f64, Option<String>)> {
         let mut seen = Vec::new();
         let mut pending = out.to_vec();
@@ -864,7 +845,6 @@ mod tests {
         seen.iter().filter_map(|(_, s)| s.as_deref()).collect()
     }
 
-    /// The bar's fraction when `step` was first shown.
     fn at(seen: &[(f64, Option<String>)], step: &str) -> f64 {
         let i = seen.iter().position(|(_, s)| s.as_deref() == Some(step));
         seen[i.unwrap_or_else(|| panic!("{step} is shown"))].0

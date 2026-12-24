@@ -10,35 +10,31 @@ use crate::proto::Signal;
 pub const CAP_KILL: u32 = 5;
 pub const CAP_SYS_PTRACE: u32 = 19;
 
-/// What the helper was started for; each is its own polkit action.
+/// Each mode is its own polkit action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// `--inspect`: facts and sockets of any process.
     Inspect,
-    /// `--end-process`: End Process on the processes its command line lists.
     End,
 }
 
-/// The most processes one `--end-process` ends. The password box names every one on a row of
-/// its own, so a request can hide none of them below the fold.
+/// The password box names every one on a row of its own, so a request can hide none of them below
+/// the fold.
 pub const MAX_TARGETS: usize = 16;
 
-/// A process `--end-process` ends: `pid` while it is the one that started `start` ticks after
-/// boot.
+/// `start` is in ticks after boot, so a reused `pid` is told apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
     pub pid: u32,
     pub start: u64,
 }
 
-/// What `--end-process` ends: one to [`MAX_TARGETS`] processes, no pid twice, each with `signal`.
+/// One to [`MAX_TARGETS`] processes, no pid twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ends {
     pub signal: Signal,
     pub targets: Vec<Target>,
 }
 
-/// The helper's command line: `--inspect`, or `--end-process TERM|KILL PID START [PID START]...`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Run {
     Inspect,
@@ -46,8 +42,8 @@ pub enum Run {
 }
 
 impl Run {
-    /// The command line `args` (without the program); None for anything out of place. One pair
-    /// out of place refuses the whole list.
+    /// `args` leave out the program; None for anything out of place. One bad pair refuses the whole
+    /// list.
     pub fn from_args(args: &[OsString]) -> Option<Run> {
         let args: Vec<&str> = args.iter().map(|a| a.to_str()).collect::<Option<_>>()?;
         match args[..] {
@@ -93,8 +89,7 @@ impl Run {
     }
 }
 
-/// A number written as the kernel and `to_string` write it: ASCII digits, no sign, no leading
-/// zero but "0" itself.
+/// Canonical alone: ASCII digits, no sign, no leading zero but "0" itself.
 fn decimal(s: &str) -> Option<u64> {
     let canonical =
         !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'));
@@ -102,7 +97,7 @@ fn decimal(s: &str) -> Option<u64> {
 }
 
 impl Mode {
-    /// The capability the mode keeps, as a mask.
+    /// As a mask.
     pub fn kept(self) -> u64 {
         match self {
             Mode::Inspect => 1 << CAP_SYS_PTRACE,
@@ -131,7 +126,7 @@ const CAPABILITY_VERSION_3: u32 = 0x2008_0522;
 /// lock, and `SECBIT_KEEP_CAPS` off and locked.
 const SECUREBITS: libc::c_ulong = 0b1110_1111;
 
-/// The two 32-bit words `capset` takes for effective and permitted `kept`, nothing inheritable.
+/// Two 32-bit words for `capset`, nothing inheritable.
 fn sets(kept: u64) -> [Data; 2] {
     let word = |w: u64| Data {
         effective: w as u32,
@@ -155,7 +150,7 @@ fn prctl(op: libc::c_int, a: libc::c_ulong, b: libc::c_ulong) -> io::Result<libc
     check(r).map(|()| r)
 }
 
-/// The calling process's effective, permitted and inheritable sets, as masks.
+/// Effective, permitted and inheritable, as masks.
 pub fn current() -> io::Result<[u64; 3]> {
     let mut h = Header {
         version: CAPABILITY_VERSION_3,
@@ -172,8 +167,7 @@ pub fn current() -> io::Result<[u64; 3]> {
     ])
 }
 
-/// Drops every capability but `kept` from the bounding, ambient, inheritable, permitted and
-/// effective sets, sets [`SECUREBITS`], and checks the sets and bits read back so.
+/// Also empties the inheritable and ambient sets, sets [`SECUREBITS`], and reads it all back.
 pub fn drop_all_but(kept: u64) -> io::Result<()> {
     // Bounding and securebits first: both need CAP_SETPCAP, which capset takes away.
     for cap in 0..64 {
@@ -209,8 +203,7 @@ pub fn drop_all_but(kept: u64) -> io::Result<()> {
     Ok(())
 }
 
-/// No new privileges, not dumpable, and every descriptor above stderr closed, so nothing but the
-/// stdin and stdout pkexec was given reaches the helper.
+/// Nothing but the stdin and stdout pkexec was given reaches the helper.
 pub fn lock_down() -> io::Result<()> {
     // SAFETY: closes descriptors this process owns; nothing holds one above 2 past this point.
     check(unsafe { libc::close_range(3, libc::c_uint::MAX, 0) }.into())?;
@@ -218,9 +211,8 @@ pub fn lock_down() -> io::Result<()> {
     repriseconfine::no_new_privs()
 }
 
-/// Whether `/proc/self/status` text shows exactly `mode`'s capability in the effective, permitted
-/// and bounding sets, none inheritable or ambient, no new privileges and a seccomp filter, and
-/// for inspecting, SIGALRM neither ignored nor blocked, so the watchdog ends the process.
+/// For inspecting, SIGALRM must also be neither ignored nor blocked, so the watchdog ends the
+/// process.
 pub fn confined(status: &str, mode: Mode) -> bool {
     let kept = mode.kept();
     let field = |key: &str| {
@@ -242,10 +234,9 @@ pub fn confined(status: &str, mode: Mode) -> bool {
                 .all(|key| caps(key).is_some_and(|m| m & SIGALRM_BIT == 0)))
 }
 
-/// SIGALRM's bit in `/proc/<pid>/status` signal masks.
 const SIGALRM_BIT: u64 = 1 << (libc::SIGALRM - 1);
 
-/// Reads the confinement back from `/proc/self/status` once every step ran; see [`confined`].
+/// Run once every step ran.
 pub fn confirm(mode: Mode) -> io::Result<()> {
     let status = std::fs::read_to_string("/proc/self/status")?;
     if !confined(&status, mode) {
@@ -268,8 +259,8 @@ mod tests {
         Run::from_args(&a.iter().map(OsString::from).collect::<Vec<_>>())
     }
 
-    /// Each line of `tests/end-args.txt`, which the polkit agent's tests read too: whether both
-    /// take it, and the arguments after `--end-process`.
+    /// The polkit agent's tests read the same file: whether both take the line, and the arguments
+    /// after `--end-process`.
     fn end_args() -> Vec<(bool, Vec<&'static str>)> {
         let text = include_str!("../tests/end-args.txt");
         (text.lines())

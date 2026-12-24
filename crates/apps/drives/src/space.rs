@@ -16,7 +16,6 @@ pub const FLOOR: u64 = 1 << 30;
 /// system of its own.
 pub const PATHS_ENV: &str = "REPRISE_LOW_SPACE_PATHS";
 
-/// One disk as last read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
     /// Its file system's device number ([`reprisefs::ops::file_system_of`]).
@@ -38,10 +37,8 @@ pub fn limit(total: u64, percent: u8) -> Option<u64> {
 #[derive(Default)]
 pub struct Warned(HashSet<u64>);
 
-/// What a round of readings changes.
 #[derive(Debug, Default, PartialEq)]
 pub struct Round<'a> {
-    /// The disks to warn about now.
     pub warn: Vec<&'a Reading>,
     /// The disks (by [`Reading::dev`]) whose warning no longer holds.
     pub over: Vec<u64>,
@@ -70,7 +67,6 @@ impl Warned {
     }
 }
 
-/// The warning's text for `r`.
 pub fn balloon(r: &Reading) -> (String, String) {
     (
         tr!("low-space-title"),
@@ -87,7 +83,6 @@ pub const OPEN: usize = 0;
 pub const CLEAN_UP: usize = 1;
 pub const EMPTY_BIN: usize = 2;
 
-/// The warning's buttons: Open, Clean Up..., then Empty Recycle Bin while the bin holds something.
 pub fn buttons(r: &Reading) -> Vec<String> {
     let mut b = vec![tr!("low-space-open"), tr!("low-space-clean-up")];
     if r.bin {
@@ -153,7 +148,6 @@ fn read() -> Vec<Reading> {
         .collect()
 }
 
-/// Read the disks now and every [`INTERVAL`], posting each round.
 pub fn watch(poster: repriseapp::Poster<Vec<Reading>>) {
     let run = move || {
         loop {

@@ -2,7 +2,6 @@
 
 use super::*;
 
-/// Find Next and the Replace buttons act only on a non-empty query.
 fn sync_actions(f: &mut Form) {
     let live = !Notepad::field(f, finddlg::QUERY).is_empty();
     for id in [finddlg::FIND_NEXT, finddlg::REPLACE, finddlg::REPLACE_ALL] {
@@ -18,7 +17,7 @@ fn checked(f: &Form, id: &str) -> bool {
     f.checked(id).expect("a check box or radio")
 }
 
-/// Replace has no direction: it always searches down.
+/// Replace always searches down.
 fn replace_query(f: &Form) -> (String, multiedit::FindOpts) {
     let match_case = checked(f, finddlg::MATCH_CASE);
     let query = Notepad::field(f, finddlg::QUERY);
@@ -36,15 +35,13 @@ impl Notepad {
         let Some((query, opts)) = self.last_query.clone() else {
             return false;
         };
-        // Search onward from the selection's far end, so a repeat does
-        // not keep finding the match already selected.
+        // From the selection's far end, so a repeat does not find the match already selected.
         if let Some(found) = self.find_paged(&query, &opts) {
             return found;
         }
         let (start, end) = self.edit.selection();
         let from = if opts.down { end } else { start };
         let lines = self.edit.lines();
-        // Past the last match the search goes on from the other end of the text.
         let around = match opts.down {
             true => multiedit::Pos { line: 0, col: 0 },
             false => multiedit::Pos {
@@ -90,9 +87,8 @@ impl Notepad {
         self.edit.replace_all(query, with, o)
     }
 
-    /// Opens Replace in Find's place with the last Find what and Replace with; an open Replace
-    /// keeps what was typed in it, takes the keyboard in Find what with it selected, and is
-    /// returned for the host to bring forward.
+    /// Opens Replace in Find's place with the last strings. An open Replace keeps what was typed in
+    /// it and is returned for the host to bring forward.
     pub(crate) fn open_replace(&mut self) -> Option<WinId> {
         if let Some(f) = &mut self.replace {
             finddlg::focus_query(f);
@@ -113,8 +109,8 @@ impl Notepad {
         None
     }
 
-    /// Opens Find in Replace's place; an open Find keeps what was typed in it, takes the
-    /// keyboard in Find what with it selected, and is returned for the host to bring forward.
+    /// Opens Find in Replace's place. An open Find keeps what was typed in it and is returned for
+    /// the host to bring forward.
     pub(crate) fn open_find(&mut self) -> Option<WinId> {
         if let Some(f) = &mut self.find {
             finddlg::focus_query(f);

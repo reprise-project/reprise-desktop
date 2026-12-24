@@ -22,8 +22,7 @@ pub struct Launch {
     pub name: Option<String>,
 }
 
-/// The menu's rows (the shell, each profile, then the ssh hosts after a separator) and what each
-/// row opens, `None` for the separator.
+/// The rows and what each opens, `None` for the separator.
 pub fn menu(s: &Settings, hosts: &[String]) -> (Vec<MenuItem>, Vec<Option<Choice>>) {
     let shell = match s.shell.is_empty() {
         true => tr!("login-shell"),

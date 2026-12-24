@@ -16,12 +16,9 @@ pub struct Capped;
 /// The smallest request refused past the budget.
 pub const LARGE: usize = 64 << 10;
 
-/// What [`within`] saw its closure allocate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Spent {
-    /// The most the closure held at once.
     pub peak: usize,
-    /// Whether a request was refused.
     pub refused: bool,
     /// Requests of [`LARGE`] bytes or more.
     pub large: usize,
@@ -31,14 +28,12 @@ pub struct Spent {
 #[derive(Debug, PartialEq, Eq)]
 pub struct NotInstalled;
 
-/// Runs `f` with this thread's allocations held to `limit` bytes. A nested call is held to the
-/// room the outer one has left too, and what it spends counts toward the outer.
+/// A nested call is held to the room the outer one has left too, and counts toward the outer.
 pub fn within<R>(limit: usize, f: impl FnOnce() -> R) -> Result<(R, Spent), NotInstalled> {
     within_refusing(limit, usize::MAX, f)
 }
 
-/// [`within`], also refusing the request numbered `nth` (from 0) among the large ones, for tests
-/// that check a decoder survives each refusal.
+/// Also refuses the `nth` large request (from 0), to test that a decoder survives each refusal.
 pub fn within_refusing<R>(
     limit: usize,
     nth: usize,
@@ -127,8 +122,7 @@ impl Drop for Disarm {
     }
 }
 
-/// Whether a request for a block of `size` bytes, growing the thread's heap by `grow`, may go
-/// ahead, counting it when it may. True when not armed; a shrinking `realloc` is never refused.
+/// True when not armed; a shrinking `realloc` is never refused.
 fn admit(size: usize, grow: usize) -> bool {
     ARM.try_with(|a| {
         let mut s = a.get();
@@ -153,7 +147,6 @@ fn admit(size: usize, grow: usize) -> bool {
     .unwrap_or(true)
 }
 
-/// Uncounts `size` bytes freed, or given back by a failed request.
 fn release(size: usize) {
     let _ = ARM.try_with(|a| {
         let mut s = a.get();

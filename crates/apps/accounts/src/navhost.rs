@@ -1,6 +1,4 @@
-//! User Accounts' nav row: Control Panel ▸ System ▸ User Accounts, Back and Forward greyed (the
-//! window has one page). Control Panel and System start Settings and leave the window open;
-//! their chevrons list the headings and System's rows.
+//! User Accounts' nav row. Control Panel and System start Settings and leave the window open.
 
 use crate::AccountsApp;
 use repriseapp::ctxmenu::{Popup, Step};
@@ -9,15 +7,13 @@ use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::navrow;
 use std::ffi::OsString;
 
-/// User Accounts' desktop entry id, which its crumbs name.
 pub(crate) const ME: &str = "reprise-accounts.desktop";
-/// The theme icon the crumbs show.
 const PLACE_ICON: &str = "system-users";
 
-/// A menu the nav row opened, each row the command line it starts.
+/// Each row is the command line it starts.
 pub(crate) type NavMenu = Option<Popup<Vec<OsString>>>;
 
-/// Whether the nav row shows under `ctx`'s look: where the frame's glass runs under the client.
+/// The nav row shows where the frame's glass runs under the client.
 pub(crate) fn glass(theme: &reprisekit::theme::Theme) -> bool {
     reprisekit::look::client_glass(theme, true).is_some()
 }
@@ -32,13 +28,11 @@ fn spawn(argv: Option<Vec<OsString>>) -> Reply {
     }
 }
 
-/// A crumb's target or the typed address ([`panel::row_target`]).
 fn row_go(text: &str) -> Reply {
     spawn(panel::row_target(text).and_then(|t| t.argv(ME)))
 }
 
 impl AccountsApp {
-    /// The row follows the look: on over the glass, with its crumbs, else off.
     pub(crate) fn sync_row(&mut self, ctx: &mut Ctx) {
         let h = match glass(&ctx.theme) {
             true => navrow::height(&ctx.theme.controls()),
@@ -58,8 +52,7 @@ impl AccountsApp {
         }
     }
 
-    /// An event on the main window, the nav row's first: `Some` for what the row or its open
-    /// menu took, else whether the row relit.
+    /// `Some` for what the row or its open menu took, else whether the row relit.
     pub(crate) fn nav_event(&mut self, ev: &Event, ctx: &Ctx) -> (Option<Reply>, bool) {
         if self.users.row_height() == 0 {
             return (None, false);

@@ -1,5 +1,4 @@
-//! The Notifications page's program list: this session's senders and the programs `[notifications]
-//! no_balloons` and `no_sounds` name, with Show balloons and Play sounds for the picked one.
+//! The Notifications page's program list: this session's senders and the programs the config names.
 
 use crate::model::Settings;
 use repriseconf::config::{program_listed, same_program, set_program_listed};
@@ -18,11 +17,10 @@ pub const QUIET_TIMES: [&str; 4] = [
     "quiet_to_label",
     "quiet_to",
 ];
-/// The From and To times the quiet hours tick on with while `[notifications] quiet_hours` is empty.
+/// The times shown while `[notifications] quiet_hours` is empty.
 pub const QUIET_DEFAULT: [&str; 2] = ["22:00", "07:00"];
 pub const STYLE_NOTE: &str = "notify_style_note";
 
-/// The list's rows at [`Area::MIN`](crate::pages::Area::MIN).
 pub const ROWS: usize = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,8 +30,7 @@ pub struct Program {
     pub name: String,
 }
 
-/// The rows: `seen` (key, name) in the order they came, then each key `s` lists that is not among
-/// them, named by `name_of` or else by its key.
+/// `seen` (key, name) in the order they came, then the keys `s` lists that are not among them.
 pub fn programs(
     seen: &[(String, String)],
     s: &Settings,
@@ -75,13 +72,11 @@ fn list(form: &Form) -> Option<&ListBox> {
     }
 }
 
-/// The program picked in the list.
 pub fn picked<'a>(form: &Form, programs: &'a [Program]) -> Option<&'a Program> {
     programs.get(list(form)?.selected?)
 }
 
-/// Show `programs` under `s`: the pick stays on its program, each row says what is off, and the check
-/// boxes show the picked program's switches, greyed while none is picked.
+/// The pick stays on its program.
 pub fn fill(form: &mut Form, programs: &[Program], s: &Settings) {
     let Some(Control::ListBox { list, icons }) = form.item_mut(PROGRAMS).map(|i| &mut i.control)
     else {
@@ -110,7 +105,7 @@ pub fn fill(form: &mut Form, programs: &[Program], s: &Settings) {
     }
 }
 
-/// Check box `id` moved: its state goes into `s` for the picked program. True when `s` changed.
+/// True when `s` changed.
 pub fn read(form: &Form, programs: &[Program], id: &str, s: &mut Settings) -> bool {
     let Some(p) = picked(form, programs) else {
         return false;

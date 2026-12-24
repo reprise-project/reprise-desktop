@@ -41,8 +41,6 @@ fn the_text_and_keys_page_geometry() {
     inside_page(&s, p);
 }
 
-/// The Shortcuts group, its note wrapping to the group's width, the High Contrast shortcut's
-/// check box under it.
 #[test]
 fn the_shortcuts_group_pins_its_pixels_in_every_look() {
     let pins = [
@@ -86,7 +84,6 @@ fn the_pointer_and_alerts_page_geometry() {
     inside_page(&s, p);
 }
 
-/// The MouseKeys group, Num Lock's check box under the switch, on and off.
 #[test]
 fn the_mouse_keys_group_pins_its_pixels_in_every_look() {
     let pins = [
@@ -333,8 +330,6 @@ fn the_magnifier_filters_page_geometry() {
     assert!(w <= 334 - 18, "{check:?} is {w} px, past the group");
 }
 
-/// The filter combo stands for its name, the trackbar for the percent, the
-/// magnifier's check box for "pointer+focus"; the intensity greys with no correction.
 #[test]
 fn color_filter_values_go_in_and_come_back_out() {
     let want = Settings {
@@ -914,7 +909,6 @@ fn the_touchpad_page_geometry() {
     inside_page(&s, p);
 }
 
-/// The Touchpad group with gestures on, with them off, and with the touchpad off.
 #[test]
 fn the_touchpad_group_pins_its_pixels_in_every_look() {
     let pins = [

@@ -1,8 +1,5 @@
-//! Show in Groups: a folder's items under headings by the sort column. Name groups by first
-//! letter in ranges, Type by type, Size in bands with the folders apart, the dates by age from
-//! today and by year before this one, Artist and Album by the tag, Length in spans, Date Taken by age and Dimensions by
-//! the size, the folders apart and the files not read yet after the rest. Groups come in the sort's direction, and within each the items keep
-//! the sort's order.
+//! Show in Groups: a folder's items under headings by the sort column. Groups come in the sort's
+//! direction, and within each the items keep the sort's order.
 
 use crate::mediaprobe::MediaProbes;
 use crate::place::{folder_of, row_rank, sized, sort_order};
@@ -49,8 +46,7 @@ pub enum SongGroup {
     Unread,
 }
 
-/// A length's span, shortest first; Unknown for a file with none (not a sound or video file, or
-/// read without one).
+/// Shortest first; Unknown is a file that is no sound or video, or was read without a length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Span {
     Unknown,
@@ -62,7 +58,7 @@ pub enum Span {
     Longer,
 }
 
-/// The upper bound, exclusive, of each span from Under a minute to Under an hour in seconds.
+/// Exclusive upper bounds, seconds.
 const SPANS: [(u64, Span); 5] = [
     (60, Span::UnderAMinute),
     (5 * 60, Span::UnderFive),
@@ -91,7 +87,7 @@ pub enum Band {
     Huge,
 }
 
-/// The upper bound, exclusive, of each band from Tiny to Large in bytes; Huge is the rest.
+/// Exclusive upper bounds, bytes; Huge is the rest.
 const BANDS: [(u64, Band); 4] = [
     (16 << 10, Band::Tiny),
     (1 << 20, Band::Small),
@@ -122,7 +118,7 @@ pub enum Age {
 pub struct Ages([(i64, Age); 8]);
 
 impl Ages {
-    /// The ages at `now`, the week starting on `first_weekday` (0 for Sunday).
+    /// `first_weekday` is 0 for Sunday.
     pub fn at(now: i64, first_weekday: u32) -> Ages {
         let tm = locale::localtime(now);
         let (y, mo, d) = (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
@@ -140,7 +136,6 @@ impl Ages {
         ])
     }
 
-    /// The ages now, in the locale's week.
     pub fn now() -> Ages {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -213,7 +208,6 @@ pub(crate) fn heading(
     })
 }
 
-/// A song's artist or album as `field` asks.
 fn song_tag(field: Field, media: Option<&reprisefs::media::Media>) -> Option<&str> {
     let m = media?;
     match field {
@@ -354,10 +348,9 @@ fn title(heading: &Heading, members: &[&Item], field: Field, media: &MediaProbes
 /// An order of the items and each group's title and first index in it.
 pub type Grouped = (Vec<usize>, Vec<(String, usize)>);
 
-/// `items` in groups by `field`: their order ([`sort_order`] within each group, the groups in
-/// the sort's direction) and each group's title and first index in that order. The Desktop's
-/// shell rows ([`row_rank`]) lead in their own order, ahead of the first group. None when
-/// `field` doesn't group.
+/// `items` in groups by `field`, the groups in the sort's direction, [`sort_order`] within each.
+/// The Desktop's shell rows ([`row_rank`]) lead in their own order, ahead of the first group. None
+/// when `field` doesn't group.
 pub(crate) fn grouped(
     items: &[Item],
     field: Field,

@@ -48,8 +48,6 @@ fn key(sym: u32, utf8: Option<&str>, alt: bool) -> KeyInput {
     }
 }
 
-/// The arrows pass a pinned share or server that is not connected as they pass an unmounted drive; Enter
-/// connects to it.
 #[test]
 fn a_disconnected_share_in_the_navigation_pane_connects_on_enter_and_not_on_an_arrow() {
     let mut ctx = glass(false);
@@ -84,7 +82,6 @@ fn a_disconnected_share_in_the_navigation_pane_connects_on_enter_and_not_on_an_a
     assert!(ex.connection.is_some());
 }
 
-/// Alt pressed and released on its own.
 fn alt_tap(ex: &mut Explorer, ctx: &mut Ctx) {
     ex.key(key(keysym::ALT_L, None, false), ctx);
     route(ex, MAIN, Event::KeyUp(key(keysym::ALT_L, None, false)), ctx);
@@ -312,7 +309,6 @@ fn every_control_in_the_window_has_a_name() {
     }
 }
 
-/// A reader hears the item list by its folder and each tool bar by its name, in every look.
 #[test]
 fn the_item_list_and_the_tool_bars_carry_names() {
     use reprisekit::access::accesskit::Role;
@@ -380,7 +376,6 @@ fn tab_walks_the_address_search_command_bar_and_navigation_pane_and_enter_opens_
     assert!(ex.popup.is_some(), "a click opens Organize");
 }
 
-/// A reader hears the command bar button the arrows light, not the bar.
 #[test]
 fn the_lit_command_bar_button_is_the_focused_node() {
     use reprisekit::access::accesskit::Role;
@@ -627,7 +622,6 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
     reprisekit::pins::check_file(&path, &got);
 }
 
-/// The note a search that finds nothing puts over the view, in Classic and Glass.
 #[test]
 fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
     reprisekit::pins::fonts();
@@ -728,8 +722,6 @@ fn a_crumb_click_goes_to_its_folder() {
     assert_eq!(ex.place, Place::Folder(a));
 }
 
-/// A drag over a crumb lights its segment and answers as the navigation pane does; the drop
-/// moves the file into that crumb's folder.
 #[test]
 fn a_drop_on_a_crumb_moves_into_its_folder() {
     use repriseapp::{Actions, DragAction, Dropped, Offered};
@@ -787,8 +779,6 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     assert_eq!(ex.navrow.crumbs.hot, None, "the segment goes dark");
 }
 
-/// Inside a tar, which takes no writes, the archive's crumb and its folders' refuse a drop, while
-/// the folder holding the tar still takes one.
 #[test]
 fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
     use repriseapp::Offered;
@@ -1090,9 +1080,6 @@ fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard(
     }
 }
 
-/// Opened with nothing selected, the file list takes the keyboard on its first item, unselected;
-/// its focus rectangle shows there once a key comes, in every look, Up selects it and Ctrl+Space
-/// drops it again.
 #[test]
 fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
     let blue = || {
@@ -1171,8 +1158,6 @@ fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
     }
 }
 
-/// Space on a focused item that is not selected selects it and opens no preview; a second Space
-/// previews it. Shift+Space extends the selection to the focused item.
 #[test]
 fn space_selects_the_focused_item_before_it_previews_it() {
     let mut ctx = test_ctx();
@@ -1202,9 +1187,6 @@ fn space_selects_the_focused_item_before_it_previews_it() {
     );
 }
 
-/// While the Folders tree holds the keyboard its selection shows in the highlight colour, with a
-/// focus rectangle where the look draws one; once the file list takes the keyboard it greys, in
-/// every look.
 #[test]
 fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
     let blue = || {
@@ -1333,7 +1315,6 @@ fn a_classic_file_list_greys_its_selection_while_the_folders_tree_holds_the_keyb
     );
 }
 
-/// With the whole window inactive the file list greys its selection, as the Folders tree does.
 #[test]
 fn a_classic_file_list_greys_its_selection_while_its_window_is_inactive() {
     let mut ctx = test_ctx();
@@ -1380,8 +1361,6 @@ fn a_classic_file_list_greys_its_selection_while_its_window_is_inactive() {
     );
 }
 
-/// Opened from the keyboard, the file list rings its first item at once; either way the first
-/// arrow selects that item.
 #[test]
 fn a_file_list_opened_from_the_keyboard_rings_its_first_item_at_once() {
     let mut ctx = test_ctx();
@@ -1421,7 +1400,6 @@ fn a_file_list_opened_from_the_keyboard_rings_its_first_item_at_once() {
     repriseapp::fake_focus_cues(false);
 }
 
-/// A letter typed in a folder just opened finds the first entry starting with it.
 #[test]
 fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
     let mut ctx = test_ctx();
@@ -1489,9 +1467,8 @@ fn page_down_and_page_up_move_the_views_selection() {
     assert_eq!(ex.sv.selection.single(), Some(0));
 }
 
-/// Moves the pointer over the entries' view and then the folders beside it, a few px at a time,
-/// comparing each frame with a whole one ([`repriseapp::FrameCheck`]). A row or cell the pointer
-/// went to draws alone, on less than half of the window. How many did.
+/// Moves the pointer over the view and then the folders beside it, checking each frame against a
+/// whole one ([`repriseapp::FrameCheck`]). How many frames drew less than half of the window.
 fn sweep(mut ctx: Ctx, mode: reprisekit::controls::shellview::Mode, pct: u32) -> i32 {
     use repriseapp::{Frame, FrameCheck, PointerInput};
     let dir = tempfile::tempdir().expect("a temp dir");

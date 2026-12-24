@@ -1,9 +1,6 @@
-//! Small PDFs the tests write from scratch: pages with a filled box and a line of text in a
-//! standard font, a Type3 font, an embedded TrueType font, an outline of each kind of
-//! destination, a looped outline, an encrypted file, one with a known password.
+//! Small PDFs the tests write from scratch.
 
-/// A PDF of `objects` (object N is `objects[N - 1]`), its catalog object `root`, with `trailer`
-/// added to the trailer dict.
+/// Object N is `objects[N - 1]`, `root` the catalog's; `trailer` is added to the trailer dict.
 pub fn file(objects: &[Vec<u8>], root: usize, trailer: &str) -> Vec<u8> {
     let mut b = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut at = Vec::new();
@@ -67,19 +64,16 @@ fn document(sizes: &[(u32, u32)], catalog_extra: &str) -> Vec<Vec<u8>> {
     o
 }
 
-/// Pages of `sizes` points, no outline.
 pub fn pages(sizes: &[(u32, u32)]) -> Vec<u8> {
     file(&document(sizes, ""), 1, "")
 }
 
-/// Pages of `sizes` points, page `blank` drawing nothing.
 pub fn with_blank(sizes: &[(u32, u32)], blank: usize) -> Vec<u8> {
     let mut o = document(sizes, "");
     o[4 + 2 * blank] = stream("");
     file(&o, 1, "")
 }
 
-/// Pages of `sizes` points, page `shown` with an annotation whose appearance shows.
 pub fn annotated(sizes: &[(u32, u32)], shown: usize) -> Vec<u8> {
     let mut o = document(sizes, "");
     o.push(stream("0 0 10 10 re f"));
@@ -93,7 +87,7 @@ pub fn annotated(sizes: &[(u32, u32)], shown: usize) -> Vec<u8> {
     file(&o, 1, "")
 }
 
-/// Pages of `sizes` points under a catalog with an optional content group that starts off.
+/// The catalog has an optional content group that starts off.
 pub fn layered(sizes: &[(u32, u32)]) -> Vec<u8> {
     let ocg = 4 + 2 * sizes.len();
     let mut o = document(
@@ -104,8 +98,7 @@ pub fn layered(sizes: &[(u32, u32)]) -> Vec<u8> {
     file(&o, 1, "")
 }
 
-/// `pdf` cut before its cross-reference table, so a reader rebuilds it and finds the catalog by
-/// its type.
+/// `pdf` cut before its cross-reference table, which a reader then rebuilds.
 pub fn untrailed(pdf: &[u8]) -> Vec<u8> {
     let at = pdf.windows(5).position(|w| w == b"xref\n").unwrap();
     pdf[..at].to_vec()
@@ -118,8 +111,7 @@ pub fn drawing(content: &str) -> Vec<u8> {
     file(&o, 1, "")
 }
 
-/// One letter page that draws `content`, its font /F3 a Type3 font of `matrix` whose glyphs,
-/// `a`, `b`, ... in turn, each take their Widths entry and program from `glyphs`.
+/// Font /F3's glyphs `a`, `b`, ... each take their Widths entry and program from `glyphs`.
 pub fn type3(matrix: &str, glyphs: &[(u32, &str)], content: &str) -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");
     o[3] = obj(
@@ -142,8 +134,7 @@ pub fn type3(matrix: &str, glyphs: &[(u32, &str)], content: &str) -> Vec<u8> {
     file(&o, 1, "")
 }
 
-/// One letter page that draws `content`, its font /F2 TrueType font file `font` embedded:
-/// with `vertical`, a CID font of identity codes written down the page.
+/// Font /F2 is `font` embedded; `vertical` makes it a CID font written down the page.
 pub fn truetype(font: &[u8], vertical: bool, content: &str) -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");
     o[3] = obj(
@@ -168,9 +159,7 @@ pub fn truetype(font: &[u8], vertical: bool, content: &str) -> Vec<u8> {
     file(&o, 1, "")
 }
 
-/// Three letter pages and an outline: by reference, by number, by name in `/Dests`, by name in
-/// the `/Names` tree, UTF-16 and PDFDocEncoding titles, a `/GoTo` action and a link that goes
-/// nowhere in the document.
+/// Three letter pages and an outline with a destination of each kind, one of them nowhere.
 pub fn with_outline() -> Vec<u8> {
     let letter = (612, 792);
     // Objects 1-9 are the document; the outline starts at 10.
@@ -231,11 +220,9 @@ pub fn encrypted() -> Vec<u8> {
     )
 }
 
-/// The user password of [`protected`].
 pub const PASSWORD: &str = "olive-42";
 
-/// The one page of `pages(&[(612, 792)])` under the standard security handler with
-/// [`PASSWORD`]: 40-bit RC4, the page's contents encrypted.
+/// The one page of `pages(&[(612, 792)])`, its contents encrypted with [`PASSWORD`], 40-bit RC4.
 pub fn protected() -> Vec<u8> {
     let contents = concat!(
         "5AB9420BE2ABCA553AB910C4046079E39E370091D859C90B97DC6BC13163DCE2",

@@ -1,11 +1,7 @@
-//! What Document Viewer and its renderer say to each other over the renderer's stdin and stdout.
-//!
-//! The viewer starts the renderer ([`crate::render`]), writes [`PROTOCOL`], the file's length
-//! (a little-endian u64), the document's password and the file, and reads an [`Opened`] reply or
-//! why the file did not open. Then each [`Ask`] gets a picture of exactly the size asked, each
-//! text ask a page's [`Glyph`]s, and each copy ask the pages copied for a print job, or why the
-//! page was not drawn, read or copied. Every reply is read under the caps here, and a reply past
-//! one is a [`Bad`] reply: the viewer kills the renderer rather than trust the rest of its stdout.
+//! What the viewer and its renderer say over the renderer's stdin and stdout. The viewer writes
+//! [`PROTOCOL`], the file's length (a little-endian u64), the password and the file, and reads an
+//! [`Opened`] reply or why the file did not open; then each ask gets one reply. A reply past the
+//! caps here is a [`Bad`] one: the viewer kills the renderer rather than trust what follows.
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
@@ -17,13 +13,11 @@ use zeroize::Zeroizing;
 /// The first byte the viewer writes; a renderer of another build refuses it.
 pub const PROTOCOL: u8 = 6;
 
-/// The most pages a document may have.
 pub const MAX_PAGES: u32 = 100_000;
-/// The most outline entries read.
 pub const MAX_OUTLINE: u32 = 20_000;
 /// The deepest an outline entry nests; deeper entries are left out.
 pub const MAX_DEPTH: u8 = 16;
-/// The longest outline title, in bytes of UTF-8.
+/// In bytes of UTF-8.
 pub const MAX_TITLE: usize = 512;
 /// The longest reason text.
 pub const MAX_TEXT: usize = 1024;
@@ -35,11 +29,11 @@ pub const MAX_AREA: u64 = 64 << 20;
 pub const MAX_POINTS: f32 = 14_400.0;
 /// The most glyphs a page's text holds; the rest of a page past it is left out.
 pub const MAX_GLYPHS: usize = 200_000;
-/// The longest text one glyph stands for, in bytes of UTF-8.
+/// In bytes of UTF-8.
 pub const MAX_GLYPH_TEXT: usize = 32;
 /// The most bytes of objects the pages of one copy ask take.
 pub const MAX_COPY: u64 = 512 << 20;
-/// The longest password sent, in bytes of UTF-8; a PDF's counts its first 127 at most.
+/// In bytes of UTF-8; a PDF's counts its first 127 at most.
 pub const MAX_PASSWORD: usize = 1024;
 /// The fewest bytes an object takes: `1 0 obj\n` and `\nendobj\n`.
 const MIN_OBJECT: usize = 16;
@@ -58,7 +52,6 @@ const ASK_LEN: usize = 26;
 const ASK_TEXT: u8 = b'T';
 const ASK_COPY: u8 = b'C';
 
-/// A document the renderer opened.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Opened {
     /// Each page's size in points, turned as it shows.
@@ -66,18 +59,16 @@ pub struct Opened {
     pub outline: Vec<Entry>,
 }
 
-/// One row of the outline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// 0 for a top-level entry.
     pub depth: u8,
     pub title: String,
-    /// The page it goes to, from 0; none for an entry that goes nowhere this viewer follows.
+    /// From 0; none for an entry that goes nowhere this viewer follows.
     pub page: Option<u32>,
 }
 
-/// A document's password, empty for none: shared by what opens the document again, never
-/// printed, and wiped once the last of them lets it go.
+/// Empty for none. Shared by what opens the document again, never printed, wiped with the last.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Password(Arc<Zeroizing<String>>);
 
@@ -97,7 +88,6 @@ impl std::fmt::Debug for Password {
     }
 }
 
-/// Why a file did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotOpened {
     /// The file needs a password, or another one than was sent.
@@ -108,9 +98,8 @@ pub enum NotOpened {
     Unreadable(String),
 }
 
-/// One glyph of a page's text: what it stands for (empty when its font does not say), its box,
-/// left, top, right and bottom in points on the page as it shows, and whether its font writes
-/// down the page.
+/// `text` is empty when its font does not say; `rect` is left, top, right and bottom in points on
+/// the page as it shows; `vertical`: its font writes down the page.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Glyph {
     pub text: String,
@@ -118,11 +107,9 @@ pub struct Glyph {
     pub vertical: bool,
 }
 
-/// What the viewer asks of an open document.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
     Draw(Ask),
-    /// The glyphs of a page.
     Text(u32),
     /// Pages `from..to` copied into a print job, their objects numbered from `first`.
     Copy {
@@ -151,7 +138,7 @@ impl Request {
         }
     }
 
-    /// The next request on `r`, None at the end of its input.
+    /// None at the end of the input.
     pub fn read(r: &mut impl Read) -> io::Result<Option<Request>> {
         let mut tag = [0];
         match r.read_exact(&mut tag) {
@@ -176,8 +163,7 @@ impl Request {
     }
 }
 
-/// The part `rect` (x, y, width, height in px) of page `page` turned by `turn`, drawn at
-/// `scale` px per point.
+/// `rect` is x, y, width and height in px on the page turned by `turn`, `scale` px per point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ask {
     pub page: u32,
@@ -199,7 +185,7 @@ impl Ask {
         b
     }
 
-    /// The next ask on `r`, None at the end of its input.
+    /// None at the end of the input.
     pub fn read(r: &mut impl Read) -> io::Result<Option<Ask>> {
         let mut b = [0; ASK_LEN];
         match r.read_exact(&mut b[..1]) {
@@ -222,14 +208,11 @@ impl Ask {
         }))
     }
 
-    /// The pixels the picture holds.
     pub fn area(&self) -> u64 {
         u64::from(self.rect[2]) * u64::from(self.rect[3])
     }
 
-    /// Whether the renderer draws it: a finite positive scale, a non-empty rect no larger than
-    /// [`MAX_SIDE`] a side and [`MAX_AREA`] in all, inside an upright page of `size` points
-    /// turned.
+    /// Whether the renderer draws it, for a page of upright `size` points.
     pub fn fits(&self, size: (f32, f32)) -> bool {
         let [x, y, w, h] = self.rect;
         let (pw, ph) = page_px(self.turn.size(size), self.scale);
@@ -245,13 +228,12 @@ impl Ask {
     }
 }
 
-/// A page of `size` points at `scale` px per point, in whole px (at least 1).
+/// `size` is in points; whole px, at least 1.
 pub fn page_px(size: (f32, f32), scale: f32) -> (u32, u32) {
     let px = |v: f32| ((v * scale).round() as u32).max(1);
     (px(size.0), px(size.1))
 }
 
-/// A reply the viewer does not take.
 #[derive(Debug)]
 pub enum Bad {
     Io(io::Error),
@@ -277,7 +259,7 @@ impl std::fmt::Display for Bad {
     }
 }
 
-/// The bytes ahead of the file: the protocol, the file's length and the password.
+/// The bytes ahead of the file.
 pub fn hello(file_len: u64, password: &Password) -> Zeroizing<Vec<u8>> {
     let password = cut(password.as_str(), MAX_PASSWORD);
     // Sized whole, so no growth leaves an unwiped copy.
@@ -289,7 +271,7 @@ pub fn hello(file_len: u64, password: &Password) -> Zeroizing<Vec<u8>> {
     b
 }
 
-/// The file's length and the password the viewer sent, or the protocol byte of another build.
+/// The file's length and the password, or the protocol byte of another build.
 pub fn read_hello(r: &mut impl Read) -> io::Result<Result<(u64, Password), u8>> {
     let mut b = [0; 9];
     r.read_exact(&mut b)?;
@@ -341,7 +323,6 @@ pub fn write_not_opened(out: &mut impl Write, why: &NotOpened) -> io::Result<()>
     out.flush()
 }
 
-/// The reply to the hello: the document, or why it did not open.
 pub fn read_opened(r: &mut impl Read) -> Result<Result<Opened, NotOpened>, Bad> {
     match byte(r)? {
         REPLY_OPENED => {}
@@ -389,8 +370,7 @@ pub fn read_opened(r: &mut impl Read) -> Result<Result<Opened, NotOpened>, Bad> 
     Ok(Ok(Opened { pages, outline }))
 }
 
-/// Writes the picture reply: the width and height, then the rows of premultiplied ARGB words,
-/// a slice at a time so no copy of the whole picture is held.
+/// A slice at a time, so no copy of the whole picture is held.
 pub fn write_picture(
     out: &mut impl Write,
     w: u32,
@@ -413,7 +393,6 @@ pub fn write_picture(
     out.flush()
 }
 
-/// Writes a page's glyphs, at most [`MAX_GLYPHS`], each text cut to [`MAX_GLYPH_TEXT`].
 pub fn write_glyphs(out: &mut impl Write, glyphs: &[Glyph]) -> io::Result<()> {
     let glyphs = &glyphs[..glyphs.len().min(MAX_GLYPHS)];
     let mut b = vec![REPLY_GLYPHS];
@@ -431,9 +410,8 @@ pub fn write_glyphs(out: &mut impl Write, glyphs: &[Glyph]) -> io::Result<()> {
     out.flush()
 }
 
-/// The reply to a text ask for a page of `size` points: its glyphs, boxes held to the page and
-/// texts without control characters or the format characters [`is_format`] names, or why the
-/// page was not read.
+/// Boxes are held to the page of `size` points; texts lose control characters and those
+/// [`is_format`] names.
 pub fn read_glyphs(r: &mut impl Read, size: (f32, f32)) -> Result<Result<Vec<Glyph>, String>, Bad> {
     match byte(r)? {
         REPLY_GLYPHS => {}
@@ -478,8 +456,7 @@ pub fn read_glyphs(r: &mut impl Read, size: (f32, f32)) -> Result<Result<Vec<Gly
     Ok(Ok(glyphs))
 }
 
-/// The format characters (Unicode Cf) a page's text drops: bidi controls, the zero-width
-/// space, U+FEFF, the soft hyphen. The joiners stay: they shape the text.
+/// The format characters (Unicode Cf) a page's text drops. The joiners stay: they shape the text.
 fn is_format(c: char) -> bool {
     matches!(
         c,
@@ -518,9 +495,8 @@ pub fn write_copied(out: &mut impl Write, copied: &Copied) -> io::Result<()> {
     out.flush()
 }
 
-/// The reply to a copy ask of `pages` pages: the objects under [`MAX_COPY`] with an offset each
-/// inside them, and a form or none for each page, or why nothing was copied. Whether the
-/// objects sit where they say is for the job's writer to check.
+/// The objects are held to [`MAX_COPY`], each offset inside them. Whether they sit where they say
+/// is for the job's writer to check.
 pub fn read_copied(r: &mut impl Read, pages: usize) -> Result<Result<Copied, String>, Bad> {
     match byte(r)? {
         REPLY_COPIED => {}
@@ -577,8 +553,7 @@ pub fn write_failed(out: &mut impl Write, why: &str) -> io::Result<()> {
     out.flush()
 }
 
-/// The reply to `ask`: its picture's ARGB words, exactly as many as it asked for, or why the
-/// page was not drawn.
+/// Exactly as many ARGB words as `ask` asked for, or why the page was not drawn.
 pub fn read_picture(r: &mut impl Read, ask: &Ask) -> Result<Result<Vec<u32>, String>, Bad> {
     match byte(r)? {
         REPLY_PICTURE => {}
@@ -618,7 +593,6 @@ fn read_text(r: &mut impl Read) -> Result<String, Bad> {
     Ok(repriseconfine::helper::printable(&text))
 }
 
-/// The start of `s`, at most `max` bytes, cut on a char boundary.
 fn cut(s: &str, max: usize) -> &str {
     let mut end = s.len().min(max);
     while !s.is_char_boundary(end) {

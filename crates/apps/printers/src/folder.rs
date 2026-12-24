@@ -198,7 +198,6 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
     rows
 }
 
-/// Whether `act` asks for an administrator's password under `prompts`.
 fn asks_admin(act: &Option<Act>, prompts: cups::Prompts) -> bool {
     match act {
         Some(Act::Out(
@@ -211,7 +210,6 @@ fn asks_admin(act: &Option<Act>, prompts: cups::Prompts) -> bool {
     }
 }
 
-/// A scanner's row: its label, its kind under Comments and its model.
 fn scanner_cells(d: &Device, label: &str) -> Vec<String> {
     vec![
         label.to_string(),
@@ -223,7 +221,6 @@ fn scanner_cells(d: &Device, label: &str) -> Vec<String> {
     ]
 }
 
-/// A fact about a scanner, as SANE gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScannerFact {
     Maker,
@@ -232,7 +229,7 @@ pub(crate) enum ScannerFact {
     Device,
 }
 
-/// The facts SANE gives for `d`, empty ones left out.
+/// Empty ones are left out.
 pub(crate) fn scanner_facts(d: &Device) -> Vec<(ScannerFact, &str)> {
     [
         (ScannerFact::Maker, d.maker()),
@@ -245,7 +242,6 @@ pub(crate) fn scanner_facts(d: &Device) -> Vec<(ScannerFact, &str)> {
     .collect()
 }
 
-/// The details pane's lines and the Properties box's text for a scanner.
 pub fn scanner_details(d: &Device) -> Vec<String> {
     (scanner_facts(d).into_iter())
         .map(|(f, value)| match f {
@@ -303,9 +299,8 @@ fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
     }
 }
 
-/// A name a printer can take: spaces turn into underscores (cupsd takes
-/// none), and the characters it refuses are refused. `Ok(None)` for an
-/// empty or unchanged name, which renames nothing.
+/// Spaces turn into underscores, as cupsd takes none. `Ok(None)` for an empty or unchanged name,
+/// which renames nothing.
 pub fn check_name(old: &str, typed: &str, s: &Snapshot) -> Result<Option<String>, String> {
     let name = typed.trim().replace(' ', "_");
     if name.is_empty() || name == old {
@@ -341,7 +336,6 @@ pub struct Folder {
     /// The printer an open menu acts on: a refresh that drops it closes the menu.
     popup_for: Option<String>,
     running: bool,
-    /// Which tasks ask for an administrator's password, and wear the shield.
     prompts: cups::Prompts,
     /// The login name, whose own documents cancel without a password.
     user: String,
@@ -353,7 +347,6 @@ pub struct Folder {
     shown_scanners: Vec<Device>,
     /// Each of `scanners`' [`repriseapp::scan::labels`].
     scanner_labels: Vec<String>,
-    /// The scanners' row icon, at the printers' size.
     pub scanner_icon: Option<Canvas>,
     /// A scanner at [`reprisekit::controls::detailspane::ICON`] px, for the details pane.
     pub scanner_pane_icon: Option<Canvas>,
@@ -366,7 +359,6 @@ impl Default for Folder {
 }
 
 impl Folder {
-    /// The open context menu, for the host's popups.
     pub fn popup(&mut self) -> Box<dyn Hosted + '_> {
         Box::new(&mut self.popup)
     }
@@ -446,7 +438,6 @@ impl Folder {
         s.printer(self.selected_name()?)
     }
 
-    /// The scanners SANE found, listed after the printers.
     pub fn set_scanners(&mut self, scanners: Vec<Device>, s: &Snapshot) {
         self.scanner_labels = repriseapp::scan::labels(&scanners);
         self.scanners = scanners;
@@ -457,7 +448,6 @@ impl Folder {
         self.scanners.iter().find(|d| d.name == name)
     }
 
-    /// The name scanner `d` is listed under, told apart from another of its model.
     pub fn scanner_label(&self, d: &Device) -> String {
         (self.scanners.iter().position(|o| o.name == d.name))
             .and_then(|i| self.scanner_labels.get(i).cloned())
@@ -480,13 +470,11 @@ impl Folder {
         self.set_pane(s);
     }
 
-    /// Shields the tasks, commands and menu rows that `prompts` says ask for an administrator.
     pub fn shield(&mut self, prompts: cups::Prompts, s: &Snapshot) {
         self.prompts = prompts;
         self.set_pane(s);
     }
 
-    /// The prompts of printer `name`, whose documents say whether cancelling them all asks.
     fn prompts_for(&self, name: &str, s: &Snapshot) -> cups::Prompts {
         self.prompts.for_queue(s.documents_of(name), &self.user)
     }
@@ -536,7 +524,6 @@ impl Folder {
         self.sync_shell(s);
     }
 
-    /// The task pane and the list, the pane widening with the text.
     pub fn layout(&self, ctx: &Ctx) -> (Rect, Rect) {
         if let Some(sl) = self.shell_layout(ctx) {
             return (Rect::new(0, 0, 0, 0), sl.list);
@@ -680,7 +667,6 @@ impl Folder {
         Outcome::None
     }
 
-    /// What a task pane link or header does, clicked or pressed.
     fn pane_event(&mut self, ev: taskpane::Event) -> Outcome {
         match ev {
             taskpane::Event::Row(TASKS, j) => {
@@ -692,9 +678,8 @@ impl Folder {
         }
     }
 
-    /// Outside the shell layout, Tab and F6 trade the keyboard between the list and the task
-    /// pane ([`TaskPane::tab_key`]), and the pane takes its keys while it holds it. `None` for the
-    /// list's keys.
+    /// Outside the shell layout, Tab and F6 trade the keyboard between the list and the task pane
+    /// ([`TaskPane::tab_key`]). `None` for the list's keys.
     fn pane_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Outcome> {
         if k.mods.ctrl || k.mods.alt || self.shell_layout(ctx).is_some() {
             return None;
@@ -870,11 +855,10 @@ impl Folder {
         Outcome::Redraw
     }
 
-    /// Lights the row a drop at (`x`, `y`) prints on, or none; true when that changed. A row takes
-    /// its own printer; the list's empty space and a point left of or above the window take the
-    /// default printer, else the only one ([`target`]), and with neither
-    /// [`Folder::drop_nowhere`] says why. The compositor hands a drop on the taskbar button over
-    /// at [`reprisefs::dropdata::TASK_BUTTON_POINT`].
+    /// Lights the row a drop at (`x`, `y`) prints on; true when that changed. The list's empty
+    /// space and a point left of or above the window ([`reprisefs::dropdata::TASK_BUTTON_POINT`])
+    /// take the default printer, else the only one ([`target`]); with neither
+    /// [`Folder::drop_nowhere`] says why.
     pub fn drop_target(&mut self, at: Option<(i32, i32)>, ctx: &Ctx) -> bool {
         let mut nowhere = None;
         let row = at.and_then(|(x, y)| {
@@ -916,7 +900,6 @@ impl Folder {
             .map(String::as_str)
     }
 
-    /// A point inside printer `name`'s row.
     #[cfg(test)]
     pub fn row_point(&self, name: &str, ctx: &Ctx) -> Option<(i32, i32)> {
         let i = self.names.iter().position(|n| n == name)?;

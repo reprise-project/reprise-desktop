@@ -9,7 +9,6 @@ use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox;
 
-/// The Open dialog's Files of type rows: the pictures the viewer decodes, then everything.
 /// Where Open and Save As start with no picture's folder and no last one.
 pub(crate) fn pictures() -> PathBuf {
     reprisefs::places::dialog_start("PICTURES", "Pictures")
@@ -27,21 +26,18 @@ fn filters() -> Vec<String> {
 }
 
 impl Viewer {
-    /// Shows `text` in the error box.
     pub(crate) fn fail(&mut self, text: &str) {
         let icon = self.warn_icon.clone();
         self.error.show(&tr!("name"), text.into(), icon);
     }
 
-    /// [`Viewer::fail`] over the dialog `parent`.
     pub(crate) fn fail_over(&mut self, parent: WinId, text: &str) {
         let icon = self.warn_icon.clone();
         self.error
             .show_over(parent, &tr!("name"), text.into(), icon);
     }
 
-    /// Asks whether every screen takes `path` as its background or only the window's; Enter
-    /// keeps every screen.
+    /// Enter keeps every screen.
     pub(crate) fn ask_screens(&mut self, path: PathBuf) -> Reply {
         let fields = msgbox::Fields {
             text: tr!("background-which-screens"),
@@ -59,8 +55,7 @@ impl Viewer {
         Reply::redraw_all()
     }
 
-    /// Delete, or Shift+Delete (`erase`): the drive and the Recycle Bin settings say whether it
-    /// asks first and whether the file can be recycled, read on the worker.
+    /// Shift+Delete erases. The drive and the Recycle Bin settings are read on the worker.
     pub(crate) fn ask_delete(&mut self, erase: bool) -> Reply {
         let Some(path) = self.folder.current().map(Path::to_path_buf) else {
             return Reply::none();
@@ -72,7 +67,7 @@ impl Viewer {
         Reply::redraw_all()
     }
 
-    /// The worker's answer to [`Viewer::ask_delete`]: the prompt, or the delete at once.
+    /// The worker's answer to [`Viewer::ask_delete`].
     pub(crate) fn fated(&mut self, path: PathBuf, mode: DeleteMode, others: &Others) -> bool {
         if self.folder.current() != Some(path.as_path())
             || self.delete.iter().any(|(_, (p, _))| *p == path)
@@ -117,7 +112,6 @@ impl Viewer {
         }
     }
 
-    /// The file is in the Recycle Bin or gone: the next picture shows. A failure says why.
     pub(crate) fn deleted(&mut self, path: &Path, result: Result<(), String>) {
         match result {
             Ok(()) => {
@@ -136,7 +130,7 @@ impl Viewer {
         }
     }
 
-    /// File > Open, on the shown picture's folder or where the last Open was confirmed.
+    /// On the shown picture's folder, or where the last Open was confirmed.
     pub(crate) fn open_dialog(&mut self) {
         let fields = Fields {
             title: tr!("title-open"),

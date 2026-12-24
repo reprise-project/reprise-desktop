@@ -1,9 +1,7 @@
-//! What the helper reads from `/proc`: the files it opens are [`IO`] and [`MEMORY`], the links
-//! it reads are [`EXE`] (with the device and inode of the file it leads to), [`CWD`] and the
-//! entries of [`FD`] (with the type of what a path among them leads to), and of each file it
-//! keeps only the fields [`proto::Io`] and [`proto::Memory`] name. Nothing else under
-//! `/proc/<pid>` is touched, so no environment, memory, command output or file contents can reach
-//! a reply.
+//! What the helper reads from `/proc/<pid>`: the files [`IO`] and [`MEMORY`], the links [`EXE`] and
+//! [`CWD`], and the entries of [`FD`]. It keeps only the fields [`proto::Io`] and [`proto::Memory`]
+//! name and touches nothing else there, so no environment, memory or file contents can reach a
+//! reply.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -27,21 +25,20 @@ pub const FD: &str = "fd";
 const MAX_FILE: u64 = 64 << 10;
 
 /// What reading a link costs a bounded walk, in path components: the kernel builds a target one
-/// component at a time, and the read itself (with the `fd` entry listed) weighs about this many.
+/// component at a time, and the read itself weighs about this many.
 const LINK: usize = 64;
-/// The most components in a target the kernel returns, which fits PATH_MAX.
+/// In components, as PATH_MAX bounds a target.
 const DEEPEST: usize = libc::PATH_MAX as usize / 2;
 
 /// The most one process's open files may cost to read ([`cost`]): [`MAX_FILES`] links of up to
 /// [`LINK`] components.
 const FILES_WORK: usize = 2 * LINK * MAX_FILES;
 
-/// How long a socket list, or a process's open files, reads before it stops, whatever work is
-/// left: half [`crate::serve::REQUEST_LIMIT`]. The work charge does not price everything the
-/// kernel does, such as stepping through an `fd` table of many empty slots.
+/// Half [`crate::serve::REQUEST_LIMIT`]: the work charge does not price everything the kernel does,
+/// such as stepping through an `fd` table of many empty slots.
 pub const READ_TIME: Duration = crate::serve::REQUEST_LIMIT.checked_div(2).unwrap();
 
-/// A check of whether [`READ_TIME`] has passed since it was made.
+/// True once [`READ_TIME`] has passed since it was made.
 fn timer() -> impl FnMut() -> bool {
     let until = Instant::now() + READ_TIME;
     move || Instant::now() >= until
@@ -51,8 +48,8 @@ fn dir(root: &Path, pid: u32) -> PathBuf {
     root.join(pid.to_string())
 }
 
-/// A file's text, up to [`MAX_FILE`] bytes. A process names itself in raw bytes, so a byte
-/// outside UTF-8 reads as U+FFFD.
+/// Up to [`MAX_FILE`] bytes. A process names itself in raw bytes, so a byte outside UTF-8 reads as
+/// U+FFFD.
 pub(crate) fn small_file(path: &Path) -> Option<String> {
     let mut b = Vec::new();
     std::fs::File::open(path)
@@ -67,9 +64,9 @@ fn link(path: &Path) -> Option<Vec<u8>> {
     costed_link(path).0
 }
 
-/// A link's target in one read. `std::fs::read_link` reads a long target again into a larger
-/// buffer, and the kernel builds the whole target for each read. A target that fills the buffer
-/// may be cut short, so it fails as ENAMETOOLONG.
+/// One read: `std::fs::read_link` reads a long target again into a larger buffer, and the kernel
+/// builds the whole target each time. A target that fills the buffer may be cut short, so it fails
+/// as ENAMETOOLONG.
 fn read_link(path: &Path) -> io::Result<Vec<u8>> {
     let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
     let mut buf = [0u8; libc::PATH_MAX as usize];
@@ -82,9 +79,8 @@ fn read_link(path: &Path) -> io::Result<Vec<u8>> {
     Ok(buf[..n].to_vec())
 }
 
-/// What a link read costs a bounded walk: [`LINK`], and a component per `/` of the target. A read
-/// that fails is charged [`LINK`], except one whose target outgrew PATH_MAX, which the kernel
-/// built as far as [`DEEPEST`] components.
+/// [`LINK`], and a component per `/` of the target. A target that outgrew PATH_MAX is charged
+/// [`DEEPEST`], as far as the kernel built it.
 fn cost(read: &io::Result<Vec<u8>>) -> usize {
     match read {
         Ok(t) => LINK + t.iter().filter(|&&b| b == b'/').count(),
@@ -93,15 +89,14 @@ fn cost(read: &io::Result<Vec<u8>>) -> usize {
     }
 }
 
-/// [`link`], and what reading it cost.
 fn costed_link(path: &Path) -> (Option<Vec<u8>>, usize) {
     let read = read_link(path);
     let cost = cost(&read);
     (read.ok().filter(|t| t.len() <= MAX_PATH), cost)
 }
 
-/// `statx` of `path` under `dir` (the working directory for `AT_FDCWD`) with `flags`, from the
-/// kernel's cache, so a stopped network or FUSE mount is never asked; None unless it gave `mask`.
+/// From the kernel's cache, so a stopped network or FUSE mount is never asked; None unless it gave
+/// `mask`. `dir` is `AT_FDCWD` for the working directory.
 fn statx_cached(dir: i32, path: &std::ffi::CStr, flags: i32, mask: u32) -> Option<libc::statx> {
     // SAFETY: an all-zero statx is a valid value for statx to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };
@@ -118,7 +113,7 @@ fn statx_cached(dir: i32, path: &std::ffi::CStr, flags: i32, mask: u32) -> Optio
     (r == 0 && st.stx_mask & mask == mask).then_some(st)
 }
 
-/// The `S_IFMT` bits of what link `path` leads to ([`statx_cached`]); 0 where it does not say.
+/// The `S_IFMT` bits; 0 where the cache does not say.
 fn file_type(path: &Path) -> u32 {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return 0;
@@ -129,12 +124,12 @@ fn file_type(path: &Path) -> u32 {
 
 #[cfg(test)]
 thread_local! {
-    /// The names under `/proc/<pid>` that [`Pinned`] read on this thread.
+    /// What [`Pinned`] read on this thread.
     static READ: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// A process's directory held open. Its files are read through `/proc/self/fd/<fd>`, which
-/// stays on the process the directory was opened for, so a pid reused mid-read reads nothing.
+/// A process's directory held open. Reads through `/proc/self/fd/<fd>` stay on the process it was
+/// opened for, so a pid reused mid-read reads nothing.
 struct Pinned {
     dir: File,
     path: PathBuf,
@@ -163,11 +158,9 @@ impl Pinned {
         link(&self.path.join(name))
     }
 
-    /// The program file: the file [`EXE`] leads to, opened as a path only (no file is opened,
-    /// though a network file system may revalidate its attributes), its name read from that
-    /// descriptor's link and its device and inode from the descriptor ([`statx_cached`]), so all
-    /// three are of the one file though the process execs meanwhile. None for a target that is no
-    /// absolute path.
+    /// The name, device and inode come from one descriptor, opened as a path only, so all three are
+    /// of the one file though the process execs meanwhile. None for a target that is no absolute
+    /// path.
     fn exe(&self) -> Option<Exe> {
         self.note(EXE);
         let file = std::fs::OpenOptions::new()
@@ -187,20 +180,17 @@ impl Pinned {
         })
     }
 
-    /// The type of what link `name` leads to ([`file_type`]).
     fn file_type(&self, name: &str) -> u32 {
         self.note(name);
         file_type(&self.path.join(name))
     }
 
-    /// The open descriptors and their links' targets, up to [`MAX_FILES`] of them,
-    /// [`FILES_WORK`] of reading and [`READ_TIME`].
+    /// Up to [`MAX_FILES`] descriptors, [`FILES_WORK`] of reading and [`READ_TIME`].
     fn files(&self) -> Option<Vec<Open>> {
         self.files_within(FILES_WORK, timer())
     }
 
-    /// [`Self::files`] reading links until they cost `budget` ([`cost`]) or `late` says the
-    /// time is up.
+    /// Stops at `budget` ([`cost`]) or once `late` says the time is up.
     fn files_within(&self, budget: usize, mut late: impl FnMut() -> bool) -> Option<Vec<Open>> {
         self.note(FD);
         let mut work = 0;
@@ -231,7 +221,7 @@ impl Pinned {
         Some(open)
     }
 
-    /// Whether `/proc/<pid>` is still the directory held: not gone, nor another process's.
+    /// False once the process is gone or its pid is another's.
     fn still(&self, root: &Path, pid: u32) -> bool {
         let (Ok(held), Ok(now)) = (self.dir.metadata(), std::fs::metadata(dir(root, pid))) else {
             return false;
@@ -240,7 +230,7 @@ impl Pinned {
     }
 }
 
-/// `key: value` lines, the value's first word as a number.
+/// The value's first word as a number.
 fn values<'a>(text: &'a str) -> impl Iterator<Item = (&'a str, u64)> + 'a {
     text.lines().filter_map(|l| {
         let (k, v) = l.split_once(':')?;
@@ -268,7 +258,7 @@ pub fn parse_io(text: &str) -> Option<Io> {
     (seen > 0).then_some(io)
 }
 
-/// `smaps_rollup`'s sizes; None for a kernel thread, whose file holds no lines.
+/// None for a kernel thread, whose file holds no lines.
 pub fn parse_memory(text: &str) -> Option<Memory> {
     let mut m = Memory::default();
     let mut seen = 0;
@@ -320,28 +310,25 @@ pub fn socket_inode(target: &[u8]) -> Option<u64> {
     std::str::from_utf8(n).ok()?.parse().ok()
 }
 
-/// The most one socket list spends reading one process's links ([`cost`]).
+/// The most one socket list spends on one process's links, in [`cost`]'s units.
 pub const PROCESS_WORK: usize = LINK << 16;
-/// The most one socket list spends in all, a process's descriptor count and its `fd` folder
-/// costing [`LINK`] each. [`READ_TIME`] bounds how long it takes.
+/// The most one socket list spends in all; a process's descriptor count and its `fd` folder cost
+/// [`LINK`] each.
 pub const ALL_WORK: usize = LINK << 18;
 
-/// Every process's sockets under `root`, up to [`MAX_SOCKETS`], [`PROCESS_WORK`],
-/// [`ALL_WORK`] and [`READ_TIME`].
+/// Up to [`MAX_SOCKETS`], [`PROCESS_WORK`], [`ALL_WORK`] and [`READ_TIME`].
 pub fn sockets(root: &Path) -> Vec<SocketOwner> {
     sockets_within(root, PROCESS_WORK, ALL_WORK, fd_count, timer())
 }
 
-/// The descriptors an `fd` folder holds, which its `stat` gives as its size since Linux 6.2;
-/// 0 before.
+/// The folder's `stat` size, which counts descriptors since Linux 6.2; 0 before.
 fn fd_count(fd: &Path) -> u64 {
     std::fs::metadata(fd).map_or(0, |m| m.size())
 }
 
-/// [`sockets`] spending at most `per_process` in a process and `all` in all, until `late` says
-/// the time is up, processes whose `fd` folder holds the fewest descriptors (`count`) first, then
-/// lowest pids: a process holding millions of them is cut, rather than running the request into
-/// its watchdog or hiding every process after it.
+/// Reads the processes holding the fewest descriptors (`count`) first, then lowest pids, until the
+/// work runs out or `late` says the time is up: a process holding millions of them is cut, rather
+/// than hiding every process after it.
 fn sockets_within(
     root: &Path,
     per_process: usize,
@@ -398,8 +385,7 @@ mod tests {
 
     const SECRET: &str = "hunter2-secret";
 
-    /// A process 42 whose every file under its directory, allowed or not, holds [`SECRET`]
-    /// beside the fields the helper reads.
+    /// Every file, allowed or not, holds [`SECRET`] beside the fields the helper reads.
     fn root() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         let d = root.path().join("42");
@@ -554,12 +540,12 @@ mod tests {
         }
     }
 
-    /// The `fd` count a kernel since Linux 6.2 gives as the folder's size.
+    /// As a kernel since Linux 6.2 gives it as the folder's size.
     fn entries(fd: &Path) -> u64 {
         std::fs::read_dir(fd).map_or(0, |d| d.count() as u64)
     }
 
-    /// A clock whose time is up from its check after the `n`th on.
+    /// True from the check after the `n`th on.
     fn after(n: usize) -> impl FnMut() -> bool {
         let mut checks = 0;
         move || {
@@ -568,7 +554,6 @@ mod tests {
         }
     }
 
-    /// Process 10 holding six sockets and process 20 two.
     fn six_and_two() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         for (pid, n) in [(10, 6), (20, 2)] {
@@ -585,7 +570,6 @@ mod tests {
         root
     }
 
-    /// How many sockets of processes 10 and 20 `got` names.
     fn of_10_and_20(got: &[SocketOwner]) -> (usize, usize) {
         let of = |pid| got.iter().filter(|o| o.pid == pid).count();
         (of(10), of(20))

@@ -56,9 +56,7 @@ const MARGIN: i32 = 8;
 const PATH_Y: i32 = 40;
 const STATUS_Y: i32 = 58;
 const DISK_Y: i32 = 76;
-/// The lines of text over the list.
 const LINES: [(&str, i32); 3] = [("path", PATH_Y), ("status", STATUS_Y), ("disk", DISK_Y)];
-/// Where the list starts and how much room it leaves under it, at 100% text.
 const LIST_Y: i32 = 96;
 fn columns() -> [(String, i32, bool); 4] {
     [
@@ -88,7 +86,6 @@ const CLEANUP: WinId = WinId::named("cleanup");
 const CLEAN_CONFIRM: WinId = WinId::named("clean-confirm");
 const CLEANED: WinId = WinId::named("cleaned");
 
-/// The rows the list draws: the folder's entries and the icons of each kind.
 #[derive(Default)]
 struct Lines {
     lines: Vec<Line>,
@@ -109,7 +106,6 @@ struct Lines {
 }
 
 impl Lines {
-    /// Names the type icon of each file `lines` holds, fetching the pictures not held yet.
     fn name_types(&mut self, icons: &mut IconCache) {
         if !std::mem::take(&mut self.unnamed) {
             return;
@@ -183,7 +179,6 @@ enum Trashed {
 
 struct DiskUsage {
     scan: Option<Scan>,
-    /// The folder counted, and when its count started.
     root: PathBuf,
     started: Instant,
     /// The `(total, free)` bytes of the disk `root` is on, once a thread has read them.
@@ -194,7 +189,6 @@ struct DiskUsage {
     sort: (Sort, bool),
     list: List<Lines>,
     form: Form,
-    /// The command bar standing in for the buttons where the look draws one ([`DiskUsage::adopt`]).
     cmdbar: Bar,
     glass: bool,
     popup: Option<Popup<Act>>,
@@ -205,7 +199,6 @@ struct DiskUsage {
     looking: Vec<PathBuf>,
     waker: Option<repriseapp::Waker>,
     trash_icon: Option<Canvas>,
-    /// Browse...'s folder dialog while it is up.
     pick: Option<FileDlg>,
     host: Host,
     warning_icon: Option<Canvas>,
@@ -218,18 +211,15 @@ struct DiskUsage {
     /// The confirm box over Clean Up, with the parts it would remove.
     clean_ask: Asks<Vec<(Part, Found)>>,
     cleaned: Option<(Poster<Msg>, Receiver<Msg>)>,
-    /// The box saying what a removal freed and what it could not remove.
     cleaned_box: Asks<()>,
     /// Clean Up opens as the window does (`--cleanup`), with these checked.
     cleanup_at_start: Option<First>,
     /// Counts the Clean Up boxes opened, so a count posted for a closed one is dropped.
     cleanups: u64,
-    /// A removal is running: Clean Up stays grey until it ends.
     cleaning: bool,
 }
 
-/// The window's form: the buttons, unless a command bar stands in for them, then the path, the
-/// status and the disk's space.
+/// No buttons where a command bar stands in for them.
 fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
@@ -300,7 +290,7 @@ impl DiskUsage {
         }
     }
 
-    /// Counts `root` afresh, showing it; the last count stops.
+    /// The last count stops.
     fn rescan(&mut self, root: PathBuf) {
         self.scan = None;
         // Their ids are the last count's.
@@ -348,7 +338,6 @@ impl DiskUsage {
         self.list.view.selection = Default::default();
     }
 
-    /// Browse...: a folder dialog on the folder shown, which shows the folder picked.
     fn browse(&mut self, ctx: &Ctx) {
         let fields = filedlg::Fields {
             title: tr!("title-browse"),
@@ -448,8 +437,7 @@ impl DiskUsage {
         self.cmdbar.set(commands);
     }
 
-    /// Takes the buttons or the command bar, as `forms`'s look has it; a look switch rebuilds the
-    /// form.
+    /// The look has buttons or a command bar: a switch between the two rebuilds the form.
     fn adopt(&mut self, forms: &reprisekit::theme::Theme) {
         let glass = cmdbar::shown(forms);
         if glass == self.glass {
@@ -462,8 +450,7 @@ impl DiskUsage {
         self.sync();
     }
 
-    /// Stretches the [`LINES`] across the client area, inside the margins, and
-    /// widens the Size column to show its words whole once per font and text size.
+    /// Widens the Size column once per font and text size, to show its words whole.
     fn flow(&mut self, ctx: &Ctx) {
         let w = (ctx.forms().text.within(ctx.size.0) - 2 * MARGIN).max(0);
         for (id, _) in LINES {
@@ -494,7 +481,6 @@ impl DiskUsage {
             .layout(self.bar_rect(ctx), &ctx.forms(), &ctx.text)
     }
 
-    /// What the command bar asked for.
     fn bar_out(&mut self, out: cmdbar::Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
         match out {
             cmdbar::Out::None | cmdbar::Out::Menu(..) => Reply::none(),
@@ -560,8 +546,8 @@ impl DiskUsage {
         }
     }
 
-    /// Move to Recycle Bin on `path`, asked first ([`Self::ask_binning`]) once a thread looked at
-    /// whose files go: unless `[recycle_bin] confirm` is off and all are the user's.
+    /// A thread first looks at whose files go; then it asks, unless `[recycle_bin] confirm` is off
+    /// and all are the user's.
     fn ask_trash(&mut self, path: PathBuf) -> Reply {
         let Some((poster, _)) = &self.trashed else {
             return Reply::none();
@@ -603,7 +589,6 @@ impl DiskUsage {
         self.confirm.ask(msg, path);
     }
 
-    /// Moves `path` to its Recycle Bin on a thread of its own.
     fn trash(&mut self, path: PathBuf) {
         let Some((poster, _)) = &self.trashed else {
             return;
@@ -667,7 +652,6 @@ impl DiskUsage {
         }
     }
 
-    /// Opens Clean Up on `places` with `first` checked, counting its parts on a thread.
     fn open_cleanup(&mut self, places: Places, first: First) -> Reply {
         let Some((poster, _)) = &self.cleaned else {
             return Reply::none();
@@ -684,8 +668,7 @@ impl DiskUsage {
         Reply::redraw_all()
     }
 
-    /// Takes Clean Up's counts, and a removal's end: the folder is counted again and a box says
-    /// what was freed and names what could not go. True when one came.
+    /// After a removal the folder is counted again. True when a message came.
     fn wake_cleanup(&mut self) -> bool {
         let msgs: Vec<Msg> = match &self.cleaned {
             Some((_, rx)) => rx.try_iter().collect(),
@@ -712,7 +695,6 @@ impl DiskUsage {
         came
     }
 
-    /// The box after a removal: what it freed, then each part that failed with the reason.
     fn show_cleaned(&mut self, done: &[cleanup::Cleaned]) {
         let freed = done.iter().map(|c| c.freed).sum();
         let failed: Vec<String> = (done.iter())
@@ -747,7 +729,6 @@ impl DiskUsage {
         self.cleaned_box.ask(msg, ());
     }
 
-    /// The confirm box naming what Clean Up's OK removes.
     fn ask_clean(&mut self) -> Reply {
         let Some(c) = &self.cleanup else {
             return Reply::none();
@@ -807,8 +788,7 @@ impl DiskUsage {
         }
     }
 
-    /// The confirm box's answer: Yes closes Clean Up and removes `parts`; anything else goes back
-    /// to Clean Up.
+    /// Anything but Yes goes back to Clean Up.
     fn clean_answered(&mut self, parts: Vec<(Part, Found)>, answer: Option<usize>) -> Reply {
         if answer == Some(0)
             && let (Some(c), Some((poster, _))) = (self.cleanup.take(), &self.cleaned)
@@ -948,8 +928,7 @@ impl DiskUsage {
         Reply::redraw()
     }
 
-    /// A press or wheel turn over the list, or the release that clicks a column title; None for
-    /// the rest, which the form sees too.
+    /// None for what the form sees too.
     fn list_pointer(&mut self, ev: &PointerInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
         let redraw = |b: bool| if b { Reply::redraw() } else { Reply::none() };

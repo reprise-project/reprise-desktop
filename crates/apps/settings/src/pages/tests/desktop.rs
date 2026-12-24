@@ -326,7 +326,6 @@ fn desktop_names_go_in_apart_by_commas_and_come_back_entry_for_entry() {
     assert!(!enabled_on(&one, p, DESKTOP_NAMES));
 }
 
-/// The names row and its note, filled, empty and greyed.
 #[test]
 fn the_desktop_names_rows_pin_their_pixels_in_every_look() {
     let row = Rect::new(46, 236, 332, 42);
@@ -368,9 +367,6 @@ fn the_wheel_on_desktop_row_pins_its_pixels_in_every_look() {
     );
 }
 
-/// One desktop unticks "Use virtual desktops" and greys the count, animation
-/// and duration; the count shows the default so a tick starts from it.
-/// Ticking writes the count back, unticking writes 1.
 #[test]
 fn use_virtual_desktops_sets_one_and_greys_the_rest() {
     let one = Settings {
@@ -459,7 +455,6 @@ fn the_refresh_rate_follows_what_shows_a_live_picture() {
     assert!(enabled_on(&s, p, "previews_fps"));
 }
 
-/// The combos show words, and the config's values go in and come back out through them.
 #[test]
 fn named_combos_show_labels_and_carry_values() {
     let want = Settings {
@@ -807,7 +802,6 @@ fn glass_small_icons_grey_the_height_box_at_the_small_bars_height() {
     );
 }
 
-/// The Taskbar page's note, the height line under it and the first check box, at 100% and 150% text.
 #[test]
 fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
     let row = Rect::new(20, 100, 358, 42);
@@ -1067,8 +1061,6 @@ fn the_search_page_geometry() {
     inside_page(&s, p);
 }
 
-/// Every line of the Search page fits its rect in the dialog font, the list's empty note too; a
-/// note wraps within its rect's rows.
 #[test]
 fn the_search_page_lines_fit() {
     reprisekit::pins::fonts();
@@ -1336,8 +1328,6 @@ fn the_program_results_list_pins_its_pixels_in_every_look() {
     );
 }
 
-/// The Window Rules page empty and listing two rules with the second picked, and the rule dialog
-/// adding one and editing one with the open windows offered, at scale 1 and 2.
 #[test]
 fn the_window_rules_page_and_dialog_pin_their_pixels_in_every_look_at_both_scales() {
     use crate::ruledlg::{CLIENT, RuleDialog};
@@ -1397,8 +1387,6 @@ fn the_window_rules_page_and_dialog_pin_their_pixels_in_every_look_at_both_scale
     );
 }
 
-/// Background's Tab runs down the left column (the Desktop icons group under the monitor), then
-/// down the right (Position greyed with no picture), then the rows under both.
 #[test]
 fn background_tabs_down_the_left_column_then_the_right() {
     use crate::backgroundpage::{BROWSE, EXTENSIONS, MODE, USE_FOR, WALLPAPER};
@@ -1424,7 +1412,6 @@ fn background_tabs_down_the_left_column_then_the_right() {
     );
 }
 
-/// Background opens on the Background combo, built or turned to, though Tab starts on the left.
 #[test]
 fn background_opens_on_the_background_combo() {
     use crate::backgroundpage::MODE;

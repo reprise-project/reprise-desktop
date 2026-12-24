@@ -10,7 +10,6 @@ use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 use crate::model::{Entry, Target};
 
 pub const BUS_NAME: &str = "reprise.drives";
-/// The tooltip, which is also the program's title.
 pub fn tip() -> &'static str {
     static TIP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TIP.get_or_init(|| reprisekit::tr!("tip"))
@@ -45,7 +44,6 @@ pub fn rows(entries: &[Entry]) -> Rows<TrayMsg> {
     rows
 }
 
-/// What `msg` means while the menu shows `entries`.
 pub fn translate(msg: Msg, entries: &[Entry]) -> Option<TrayMsg> {
     Some(match msg {
         Msg::Activate(x, y) => TrayMsg::Open(x, y),
@@ -60,7 +58,6 @@ pub fn translate(msg: Msg, entries: &[Entry]) -> Option<TrayMsg> {
     })
 }
 
-/// The greyed row the menu shows while there is nothing to remove.
 pub fn nothing_to_remove() -> String {
     reprisekit::tr!("nothing-to-remove")
 }
@@ -77,7 +74,6 @@ pub fn shown(entries: &[Entry]) -> Shown {
     }
 }
 
-/// Bring the tray item up; see `reprisetray::start`.
 pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     reprisetray::start(
         Config {

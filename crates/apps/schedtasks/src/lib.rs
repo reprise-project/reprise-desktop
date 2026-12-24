@@ -1,7 +1,4 @@
-//! reprise-schedtasks: the systemd user manager's timers with their schedule, next and last run
-//! and status; Run Now, Stop, Enable or Disable, Properties and View Output on the one picked;
-//! New Task writes a timer of its own, and Edit and Delete change or remove one it wrote
-//! ([`units`]).
+//! reprise-schedtasks: the systemd user manager's timers, and those New Task writes ([`units`]).
 //! docs/programs.md covers what the window does.
 
 #[cfg(test)]
@@ -62,7 +59,6 @@ const NEW_TASK: WinId = WinId::named("new");
 const BROWSE: WinId = WinId::named("browse");
 const DATE: WinId = WinId::named("date");
 
-/// What the file box over New Task is open for.
 #[derive(Debug, PartialEq, Eq)]
 enum Picks {
     Program,
@@ -101,7 +97,6 @@ fn columns() -> [(String, i32); 5] {
     ]
 }
 
-/// The rows the list draws: each task's cells, worked out when the tasks change.
 #[derive(Default)]
 struct Lines {
     cells: Vec<[String; 5]>,
@@ -131,7 +126,6 @@ fn cells(t: &Task, is_12h: bool) -> [String; 5] {
     ]
 }
 
-/// What a column sorts by: its time, or its text with case ignored.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum SortKey {
     Time(Option<u64>),
@@ -158,7 +152,7 @@ enum Act {
     Delete,
 }
 
-/// The command bar's commands, a command's id its index; New Task leads, as it is always there.
+/// A command's id is its index.
 const BAR: [Act; 8] = [
     Act::New,
     Act::Run,
@@ -170,7 +164,6 @@ const BAR: [Act; 8] = [
     Act::Delete,
 ];
 
-/// What a question box asks: whether to delete this timer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DeleteAsk(String);
 
@@ -179,13 +172,12 @@ struct SchedTasks {
     tasks: Vec<Task>,
     /// The manager has listed the timers, once at least.
     listed: bool,
-    /// Why the manager could not list the timers.
     unanswered: Option<String>,
     list: List<Lines>,
     /// The column a title click sorts by and whether it ascends; None keeps the manager's order.
     sort: Option<(usize, bool)>,
     form: Form,
-    /// The command bar standing in for the buttons where the look draws one ([`SchedTasks::adopt`]).
+    /// Stands in for the buttons where the look draws one ([`SchedTasks::adopt`]).
     cmdbar: Bar,
     glass: bool,
     popup: Option<Popup<Act>>,
@@ -194,7 +186,6 @@ struct SchedTasks {
     output: Option<output::Output>,
     new_task: Option<newtask::NewTaskBox>,
     browse: Option<FileDlg>,
-    /// What [`SchedTasks::browse`] picks.
     picks: Picks,
     date: Option<datepick::DatePick>,
     browse_host: Host,
@@ -208,7 +199,6 @@ struct SchedTasks {
     /// The icon scale the rows' icon, `big_icon` and `warn_icon` were fetched at.
     icons_scale: i32,
     is_12h: bool,
-    /// The main window had its first configure ([`SchedTasks::widened`]).
     configured: bool,
     /// How far the wrapped buttons push the status line and the list down, 100% px.
     drop: i32,
@@ -226,7 +216,6 @@ const BUTTON_IDS: [&str; 8] = [
     DELETE,
 ];
 
-/// The window's form: the buttons, unless a command bar stands in for them, then the status line.
 fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
@@ -306,7 +295,6 @@ impl SchedTasks {
         self.list.selected().and_then(|i| self.tasks.get(i))
     }
 
-    /// Shows `tasks`, keeping the timer picked, the open sheet's, and the latest run seen of each.
     /// A run the manager forgot is unread until the worker's answer ([`Update::LastRun`]).
     fn show(&mut self, mut tasks: Vec<Task>) {
         for t in &mut tasks {
@@ -365,7 +353,6 @@ impl SchedTasks {
         self.tasks = keyed.into_iter().map(|(_, t)| t).collect();
     }
 
-    /// A click on column `col`'s title sorts by it, a second flips it; the pick stays on its task.
     fn sort_by(&mut self, col: usize) {
         let asc = !matches!(self.sort, Some((c, true)) if c == col);
         self.sort = Some((col, asc));
@@ -378,7 +365,6 @@ impl SchedTasks {
         self.sync();
     }
 
-    /// Fills the rows, the status line and the buttons from the tasks and the pick.
     fn sync(&mut self) {
         let is_12h = self.is_12h;
         self.list.view.rows.cells = self.tasks.iter().map(|t| cells(t, is_12h)).collect();
@@ -439,8 +425,7 @@ impl SchedTasks {
         }
     }
 
-    /// Takes the buttons or the command bar, as `forms`'s look has it; a look switch rebuilds the
-    /// form.
+    /// A look switch rebuilds the form.
     fn adopt(&mut self, forms: &reprisekit::theme::Theme) {
         let glass = cmdbar::shown(forms);
         if glass == self.glass {
@@ -459,7 +444,6 @@ impl SchedTasks {
         self.cmdbar.layout(r, &forms, &ctx.text)
     }
 
-    /// What the command bar asked for.
     fn bar_out(&mut self, out: cmdbar::Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
         match out {
             cmdbar::Out::None | cmdbar::Out::Menu(..) => Reply::none(),
@@ -478,8 +462,7 @@ impl SchedTasks {
         }
     }
 
-    /// At the first configure, a size kept from an earlier session that is too narrow for every
-    /// column at this text size grows to the width that fits them; a wider one stays.
+    /// At the first configure, a size kept from an earlier session grows to fit every column.
     fn widened(&mut self, ctx: &Ctx) -> Option<(i32, i32)> {
         if std::mem::replace(&mut self.configured, true) || ctx.maximized {
             return None;
@@ -488,8 +471,7 @@ impl SchedTasks {
         (ctx.size.0 < fit).then_some((fit, ctx.size.1))
     }
 
-    /// Wraps the buttons onto as many rows as the main window's width needs, and moves the
-    /// status line and the list down under the last row.
+    /// The status line and the list move down under the last row of buttons.
     fn flow(&mut self, ctx: &Ctx) {
         let right = ctx.forms().text.within(ctx.size.0) - MARGIN;
         let (mut x, mut y) = (MARGIN, MARGIN);
@@ -579,7 +561,7 @@ impl SchedTasks {
         }
     }
 
-    /// The task `t`'s files hold; None once a box says they no longer read as New Task wrote them.
+    /// None once a box says the files no longer read as New Task wrote them.
     fn read_task(&mut self, t: &Task) -> Option<units::NewTask> {
         let task = std::path::Path::new(&t.file)
             .parent()
@@ -598,7 +580,6 @@ impl SchedTasks {
         }
     }
 
-    /// The names of the tasks listed, but for timer `own`'s.
     fn names_but(&self, own: &str) -> Vec<String> {
         (self.tasks.iter())
             .filter(|t| t.timer != own)
@@ -726,8 +707,7 @@ impl SchedTasks {
         })
     }
 
-    /// The keyboard is on the list. A button greyed under its own press parks the focus, which
-    /// stays with the buttons.
+    /// A button greyed under its own press parks the focus, which stays with the buttons.
     fn on_list(&self) -> bool {
         self.form.focus().is_none() && !self.form.parked() && !self.cmdbar.focused()
     }
@@ -764,7 +744,6 @@ impl SchedTasks {
         })
     }
 
-    /// A press or wheel turn over the list; None for the rest, which the form sees too.
     fn list_pointer(&mut self, ev: &PointerInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
         let redraw = |b: bool| if b { Reply::redraw() } else { Reply::none() };
@@ -996,7 +975,6 @@ impl SchedTasks {
         Reply::redraw_all()
     }
 
-    /// Opens the file box over New Task for `picks`, in the place of one that is up.
     fn browse_for(
         &mut self,
         picks: Picks,
@@ -1178,7 +1156,6 @@ impl SchedTasks {
     }
 }
 
-/// The rows' and the sheet's icon, and the desktop entry's.
 const ICON: &str = "appointment-soon";
 
 impl App for SchedTasks {

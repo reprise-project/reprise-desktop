@@ -1,9 +1,6 @@
 //! Settings' worker for the files under home, which may lie on a network mount that stopped
-//! answering, the reads it hands the loop late (config.toml, the theme folders, the autostart
-//! folders, the Cursor page's pointers, the proxy file, the Quick Launch folder and the programs'
-//! desktop entries, for their names and for Startup's Add...), and the writes past their wait
-//! (the state file, Forget's removal, Startup's Add..., Start the screen reader when I log on),
-//! each taken in as it lands and held by a close for up to its wait.
+//! answering: the reads that land late and the writes past their wait, each taken in as it lands. A
+//! close waits for the writes for up to its own wait.
 
 use crate::SettingsApp;
 use crate::cursors::Pointers;
@@ -20,16 +17,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-/// How long the loop waits for a read under home before it goes on without it. Tests wait as
-/// long as it takes.
+/// How long the loop waits for a read under home. Tests wait as long as it takes.
 pub(crate) const HOME_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
     repriseapp::listjob::WAIT
 };
 
-/// How long the loop waits for the Startup marks: not at all, as the list is there without them.
-/// Tests see a list with its marks.
+/// Not at all, as the Startup list is there without its marks. Tests see it with them.
 pub(crate) const GONE_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
@@ -46,30 +41,26 @@ pub(crate) struct LateReads {
     pub(crate) config: Late<(u64, std::io::Result<String>)>,
     /// The write jobs sent to home so far, which stamp each config.toml read.
     pub(crate) writes_sent: u64,
-    /// The number of the last write job taken in: a read stamped before it ran before that
-    /// write on the worker and is older than what the sheet holds.
+    /// The last write job taken in: a config.toml read stamped before it is older than the sheet.
     pub(crate) written: u64,
     pub(crate) startup: Late<Vec<reprisefs::autostart::Entry>>,
-    /// The ids of the Startup entries whose program is gone
-    /// ([`reprisefs::autostart::Entry::gone`]).
+    /// By id ([`reprisefs::autostart::Entry::gone`]).
     pub(crate) startup_gone: Late<HashSet<String>>,
     pub(crate) pointers: Late<(Pointers, Vec<Option<Canvas>>)>,
     pub(crate) themes: Late<Themes>,
     /// The picture the compositor's state file says its slideshow shows.
     pub(crate) slide: Late<Option<std::path::PathBuf>>,
-    /// displays.toml: whether it is there and its text, read after `DisplayHost::layouts_marks`
-    /// marks.
+    /// Whether displays.toml is there and its text, read after `DisplayHost::layouts_marks` marks.
     pub(crate) layouts: Late<(u64, (bool, String))>,
     /// The sheet's state file and the compositor's slideshow picture, read at start.
     pub(crate) state: Late<(winstate::Saved, Option<std::path::PathBuf>)>,
-    /// The proxy file's variables.
     pub(crate) proxy: Late<Vec<(String, String)>>,
     /// The Quick Launch folder's buttons, and the file whose button to pick.
     pub(crate) quick: Late<(Option<String>, Vec<quickpage::Launcher>)>,
     pub(crate) links: Late<Links>,
-    /// The names of the programs the sheet binds, by app id.
+    /// By app id.
     pub(crate) app_names: Late<HashMap<String, String>>,
-    /// The programs Startup's Add... offers, each with its desktop entry.
+    /// Each with its desktop entry.
     pub(crate) startup_programs: Late<Vec<(Program, PathBuf)>>,
 }
 
@@ -77,37 +68,34 @@ pub(crate) struct LateReads {
 #[derive(Default)]
 pub(crate) struct HomeWrites {
     out: Vec<Out>,
-    /// State file keys set while its write was out; they go in the next one, so one write of it
-    /// at a time queues behind a home that does not answer.
+    /// Keys set while its write was out go in the next one, so one write at a time queues behind a
+    /// home that does not answer.
     state_due: winstate::Edits,
 }
 
 struct Out {
-    /// What it writes, for the log.
+    /// For the log.
     what: String,
     then: Then,
     answer: Answer<std::io::Result<()>>,
 }
 
-/// What the loop does with a write's result once it lands.
 pub(crate) enum Then {
-    /// Logs a failure.
     Log,
-    /// A write of the state file: logs a failure, and the keys set meanwhile go out next.
+    /// Logs a failure; the keys set meanwhile go out next.
     State,
     /// [`SettingsApp::startup_added`] for the file Startup's Add... added.
     StartupAdded(PathBuf),
-    /// [`SettingsApp::reader_logon_set`].
     ReaderLogon,
 }
 
 impl HomeWrites {
-    /// Whether a write has not landed or not been sent.
+    /// Not landed or not sent.
     pub(crate) fn pending(&self) -> bool {
         !self.out.is_empty() || !self.state_due.is_empty()
     }
 
-    /// What the writes not landed would have written, for the log.
+    /// For the log.
     pub(crate) fn pending_names(&self) -> String {
         let mut names: Vec<String> = self.out.iter().map(|o| o.what.clone()).collect();
         if !self.state_due.is_empty() {
@@ -120,15 +108,13 @@ impl HomeWrites {
         self.out.iter().any(|o| matches!(o.then, Then::State))
     }
 
-    /// The Start the screen reader when I log on writes not taken in.
     pub(crate) fn reader_logon_out(&self) -> usize {
         (self.out.iter())
             .filter(|o| matches!(o.then, Then::ReaderLogon))
             .count()
     }
 
-    /// Whether a Startup Add... or Start the screen reader when I log on write is out, which a
-    /// close past its wait says it drops.
+    /// One that a close past its wait says it drops.
     pub(crate) fn asked_out(&self) -> bool {
         (self.out.iter()).any(|o| matches!(o.then, Then::StartupAdded(_) | Then::ReaderLogon))
     }
@@ -147,14 +133,12 @@ fn state_names(edits: &winstate::Edits) -> String {
 /// What the sheet changed in its state file before the start's read of it landed.
 #[derive(Default)]
 pub(crate) struct StateEdits {
-    /// The custom-colour slots edited.
     pub(crate) colors: [bool; reprisekit::controls::colordlg::CUSTOM],
-    /// A slideshow folder was kept.
     pub(crate) slideshow: bool,
 }
 
-/// The installed themes the Fonts and Icons, Cursor and Sound pages offer, from folders under
-/// home among others, and whether a Qt tool and squeekboard are on `PATH`.
+/// What the pages offer from the theme folders, and whether a Qt tool and squeekboard are on
+/// `PATH`.
 #[derive(Default)]
 pub(crate) struct Themes {
     pub(crate) icons: Vec<ThemeRow>,
@@ -163,7 +147,6 @@ pub(crate) struct Themes {
     pub(crate) squeekboard: bool,
     pub(crate) cursors: Vec<String>,
     pub(crate) sounds: Vec<String>,
-    /// What each event plays from each of `sounds`.
     pub(crate) sound_events: HashMap<String, EventSounds>,
 }
 
@@ -179,7 +162,6 @@ impl Themes {
         }
     }
 
-    /// The sound themes under `dirs` and what each event plays from each.
     pub(crate) fn sounds_in(dirs: &[std::path::PathBuf]) -> Themes {
         let sounds = repriseaudio::sounds::themes(dirs);
         let sound_events = (sounds.iter())
@@ -193,8 +175,7 @@ impl Themes {
     }
 }
 
-/// A worker for the files under home that wakes the loop through `wake` after each job, once
-/// the loop set it.
+/// Wakes the loop through `wake` after each job, once the loop set it.
 pub(crate) fn worker(wake: &Arc<OnceLock<Waker>>) -> Worker {
     waking("settings-home", wake)
 }
@@ -208,7 +189,7 @@ fn waking(name: &'static str, wake: &Arc<OnceLock<Waker>>) -> Worker {
     })
 }
 
-/// `job`'s answer from `worker` within `wait`; past it None, and the answer lands in `slot`.
+/// Past `wait` None, and the answer lands in `slot`.
 pub(crate) fn ask<T: Send + 'static>(
     worker: &Worker,
     key: &'static str,
@@ -230,9 +211,8 @@ fn take<T>(late: &Late<T>) -> Option<T> {
 }
 
 impl SettingsApp {
-    /// The sheet's state file at `state` and the compositor's slideshow picture in `compositor`.
-    /// Past [`HOME_WAIT`] the sheet opens at its default size on its first page, and the file
-    /// lands through [`SettingsApp::state_read`].
+    /// And the compositor's slideshow picture. Past [`HOME_WAIT`] the sheet opens at its default
+    /// size on its first page, and the file lands through [`SettingsApp::state_read`].
     pub(crate) fn read_state(
         &mut self,
         state: std::path::PathBuf,
@@ -256,8 +236,7 @@ impl SettingsApp {
         (first, None)
     }
 
-    /// The state file's read landed past the start's wait: its custom colours, with the slots
-    /// edited since written onto them, and its slideshow folder unless one was kept since.
+    /// After the start's wait: the slots edited since stay, as does a slideshow folder kept since.
     pub(crate) fn state_read(&mut self, saved: winstate::Saved) {
         let Some(edits) = self.state_unread.take() else {
             return;
@@ -278,8 +257,7 @@ impl SettingsApp {
         }
     }
 
-    /// Sets keys in the state file on [`SettingsApp::home`] without waiting. While a write of it
-    /// is out they wait for it and go in the next one.
+    /// Without waiting. While a write is out the keys wait for it and go in the next one.
     pub(crate) fn keep_state(&mut self, edit: impl FnOnce(&mut winstate::Edits)) {
         edit(&mut self.writes.state_due);
         self.write_state();
@@ -299,16 +277,15 @@ impl SettingsApp {
         self.writes.out.push(Out { what, then, answer });
     }
 
-    /// Holds `answer`, a write on [`SettingsApp::home`] that missed its wait, until it lands;
-    /// `what` names it for the log.
+    /// For a write that missed its wait; `what` names it for the log.
     pub(crate) fn write_landing(&mut self, what: String, answer: Answer<std::io::Result<()>>) {
         let then = Then::Log;
         self.writes.out.push(Out { what, then, answer });
     }
 
-    /// `job`, a write on [`SettingsApp::home`]: its result if it lands within [`HOME_WAIT`]. Past
-    /// it, or at once while home is stuck, None, and [`SettingsApp::take_writes`] hands the
-    /// result to `then` once it lands; `what` names it for the log.
+    /// The result if it lands within [`HOME_WAIT`]; past it, or at once while home is stuck, None,
+    /// and [`SettingsApp::take_writes`] hands it to `then` once it lands. `what` names it for the
+    /// log.
     pub(crate) fn write_on_home(
         &mut self,
         what: String,
@@ -325,7 +302,7 @@ impl SettingsApp {
         None
     }
 
-    /// Takes the writes that landed out of those out; a job that panicked lands failed.
+    /// A job that panicked lands failed.
     fn landed_writes(&mut self) -> Vec<(Out, std::io::Result<()>)> {
         let mut landed = Vec::new();
         let mut i = 0;
@@ -362,8 +339,8 @@ impl SettingsApp {
         any
     }
 
-    /// For a quit with no loop left to wake: waits for the writes out until `by`, and logs the
-    /// ones that fail and the ones it drops. Nothing is shown, so a landing is only logged.
+    /// For a quit with no loop left to wake: waits until `by`, and only logs what fails or is
+    /// dropped.
     pub(crate) fn flush_writes(&mut self, by: std::time::Instant) {
         loop {
             for (o, written) in self.landed_writes() {
@@ -390,23 +367,21 @@ impl SettingsApp {
         }
     }
 
-    /// The worker that reads and writes files under home, waking the loop after each job once
-    /// the loop runs.
+    /// Wakes the loop after each job once the loop runs.
     pub(crate) fn home(&mut self) -> &Worker {
         let wake = self.home_wake.clone();
         self.home.get_or_insert_with(|| worker(&wake))
     }
 
-    /// The worker that looks for the Startup entries' programs. No write and no close waits on it.
+    /// No write and no close waits on it.
     pub(crate) fn programs(&mut self) -> &Worker {
         let wake = self.home_wake.clone();
         (self.programs).get_or_insert_with(|| waking("settings-programs", &wake))
     }
 
-    /// `job`'s answer if it comes within [`HOME_WAIT`]; past it None, and the answer lands in
-    /// `late` for [`SettingsApp::take_late_reads`]. An answer in time drops one that landed late
-    /// before it. `key` names the read, one per `late`: while home is stuck a later ask with the
-    /// same key replaces the one left behind.
+    /// Past [`HOME_WAIT`] None, and the answer lands in `late` for
+    /// [`SettingsApp::take_late_reads`]; one in time drops one that landed late before it. While
+    /// home is stuck a later ask with the same `key`, one per `late`, replaces the one left behind.
     pub(crate) fn ask_home<T: Send + 'static>(
         &mut self,
         key: &'static str,
@@ -417,7 +392,7 @@ impl SettingsApp {
         ask(self.home(), key, HOME_WAIT, &slot, job)
     }
 
-    /// On a wake: takes in the reads that landed late. Whether the sheet changed.
+    /// On a wake. Whether the sheet changed.
     pub(crate) fn take_late_reads(&mut self) -> bool {
         let mut changed = false;
         if let Some((sent, text)) = take(&self.late.config)
@@ -491,9 +466,7 @@ impl SettingsApp {
         changed
     }
 
-    /// Fills the theme lists of the pages offering installed themes from `themes`, in place, so
-    /// the focus, a caret, an open list and the page's scroll stay, with the values the sheet
-    /// holds.
+    /// In place, so the focus, a caret, an open list and the page's scroll stay.
     pub(crate) fn themes_read(&mut self, themes: &Themes) {
         self.osk_installed = themes.squeekboard;
         self.show_osk_note();

@@ -10,8 +10,8 @@ use crate::proto::{Ended, Refusal, Signal};
 /// `PF_KTHREAD` in `/proc/<pid>/stat`'s flags.
 const KERNEL_THREAD: u64 = 0x0020_0000;
 
-/// The flags and start time of a `/proc/<pid>/stat` line, whose name in parentheses may hold
-/// spaces and parentheses itself, so the fields count from its last `)`.
+/// The flags and start time. The name in parentheses may hold spaces and parentheses itself, so
+/// the fields count from the last `)`.
 pub fn parse_stat(s: &str) -> Option<(u64, u64)> {
     let f: Vec<&str> = s[s.rfind(')')? + 1..].split_whitespace().collect();
     Some((f.get(6)?.parse().ok()?, f.get(19)?.parse().ok()?))
@@ -67,7 +67,7 @@ fn failed(e: io::Error) -> Ended {
     }
 }
 
-/// Sends `signal` to process `pid` under `root` (`/proc`) while it started at `start`.
+/// Only while the process is the one that started at `start`. `root` is `/proc`.
 pub fn end(root: &Path, pid: u32, start: u64, signal: Signal) -> Ended {
     if pid == 1 {
         return Ended::Refused(Refusal::Init);

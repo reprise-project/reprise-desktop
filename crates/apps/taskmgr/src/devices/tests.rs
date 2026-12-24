@@ -46,8 +46,6 @@ fn a_disk_is_active_for_the_share_of_the_time_it_had_io_in_flight() {
     );
 }
 
-/// A machine with an NVMe disk, an Ethernet adapter, an AMD and an Intel GPU, a virtio GPU and
-/// the AMD card's sensor chip.
 fn machine(root: &Path) {
     write(root, "proc/cpuinfo", "model name\t: Test CPU 9000\n");
     write(root, "sys/block/nvme0n1/size", "1000\n");
@@ -245,8 +243,7 @@ fn an_up_wifi_adapter_without_a_sysfs_speed_shows_its_bitrate() {
     assert_eq!(speed("enp4s0"), None, "not Wi-Fi");
 }
 
-/// Prints what the sampler reads on this machine over a second:
-/// `cargo test -p reprise-taskmgr -- --ignored --nocapture this_machine`.
+/// `cargo test -p reprise-taskmgr -- --ignored --nocapture this_machine`
 #[test]
 #[ignore = "prints this machine's devices, run by hand"]
 fn this_machine() {
@@ -470,8 +467,7 @@ fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system(
     assert_eq!(disks[0].wwn.as_deref(), Some("eui.ace42e0001"));
 }
 
-/// Logical processor `cpu`'s topology under `root`: its package, `core_id` and the threads of
-/// its core.
+/// `threads` lists the threads of its core.
 fn topology(root: &Path, cpu: usize, package: usize, core_id: usize, threads: &str) {
     let at = format!("sys/devices/system/cpu/cpu{cpu}/topology");
     write(

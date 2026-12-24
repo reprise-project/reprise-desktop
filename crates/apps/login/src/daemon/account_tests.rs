@@ -61,7 +61,6 @@ impl Run {
     }
 }
 
-/// `effects` without their logs.
 fn acts(effects: Vec<Effect>) -> Vec<Effect> {
     (effects.into_iter())
         .filter(|e| !matches!(e, Effect::Log(..)))
@@ -93,7 +92,6 @@ fn member(link: u64, uid: Option<u32>, member: bool) -> Input {
     }
 }
 
-/// Check worker `w`'s spawn for `user`, with its deadline.
 fn check_spawn(w: u32, user: &str) -> Vec<Effect> {
     let mut effects = spawn(w, Mode::Check, user);
     effects.push(Effect::Arm {

@@ -16,8 +16,8 @@ const LIMITS: Limits = Limits {
     deadline: Duration::from_secs(120),
 };
 
-/// The built `reprise-encode` program: cargo's run-time value, else beside the test binary's `deps`. The compile-time
-/// path of a test unit reused from another checkout names that checkout.
+/// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
+/// unit reused from another checkout names that checkout.
 fn bin_path() -> std::path::PathBuf {
     std::env::var_os("CARGO_BIN_EXE_reprise-encode")
         .map(Into::into)

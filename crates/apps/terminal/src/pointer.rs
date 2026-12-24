@@ -1,5 +1,4 @@
-//! The pointer over the grid: selection, mouse reports, the wheel, primary paste, URL clicks,
-//! the hovered link and its tip; and over the scrollback bar.
+//! The pointer over the grid and the scrollback bar.
 //! Report encoding ported from alacritty (Apache-2.0, Copyright The Alacritty Project).
 
 use alacritty_terminal::grid::Scroll;
@@ -23,15 +22,13 @@ use crate::{cwd, links, urls};
 /// A cell, (col, row) in the viewport.
 type CellAt = (usize, usize);
 
-/// The pointer's state over the grid.
 #[derive(Default)]
 pub struct Mouse {
     /// The pid of the tab the held gesture belongs to; another open tab ends the gesture.
     tab: u32,
     /// A selection whose end follows the pointer.
     selecting: bool,
-    /// Presses reported to the program and not yet released: evdev button, report code with
-    /// modifiers. Motion reports carry the last.
+    /// Presses reported and not yet released: evdev button, report code. Motion carries the last.
     reports: Vec<(u32, u8)>,
     clicks: ClickCount,
     /// The cell last reported to the program: motion within one cell reports nothing.
@@ -50,12 +47,10 @@ pub struct Tip {
     pub shown: bool,
 }
 
-/// What a tip names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TipOn {
     /// The hovered link, by its count in [`Mouse::hovers`].
     Link(u32),
-    /// The toolbar button at this index.
     Button(usize),
     /// The tab strip's + button.
     Add,
@@ -68,7 +63,7 @@ impl Mouse {
         self.selecting || !self.reports.is_empty()
     }
 
-    /// Start holding for the tab `pid`, ending a gesture held for another.
+    /// Ends a gesture held for another tab.
     fn hold(&mut self, pid: u32) {
         if self.tab != pid {
             self.end();
@@ -82,7 +77,6 @@ impl Mouse {
     }
 }
 
-/// The selection a press of `clicks` starts.
 fn kind(clicks: u8) -> SelectionType {
     match clicks {
         2 => SelectionType::Semantic,
@@ -103,12 +97,10 @@ fn side(s: Side) -> TermSide {
     }
 }
 
-/// Start a selection of `ty` at `cell`, replacing any other.
 pub fn select<T>(term: &mut Term<T>, ty: SelectionType, cell: CellAt, s: Side) {
     term.selection = Some(Selection::new(ty, point(term, cell), side(s)));
 }
 
-/// Select the whole scrollback and screen.
 pub fn select_all<T>(term: &mut Term<T>) {
     use alacritty_terminal::grid::Dimensions;
     let start = Point::new(term.topmost_line(), Column(0));
@@ -118,7 +110,6 @@ pub fn select_all<T>(term: &mut Term<T>) {
     term.selection = Some(sel);
 }
 
-/// Move the selection's end to `cell`.
 pub fn extend<T>(term: &mut Term<T>, cell: CellAt, s: Side) {
     let p = point(term, cell);
     if let Some(sel) = &mut term.selection {
@@ -145,8 +136,8 @@ const MOTION: u8 = 32;
 const WHEEL_UP: u8 = 64;
 const WHEEL_DOWN: u8 = 65;
 
-/// The bytes reporting button `code` pressed or released over `cell`: SGR when the program asked
-/// for it, else the normal encoding, which cannot reach cells past 223 (2015 in UTF-8 mode).
+/// SGR when the program asked for it, else the normal encoding, which cannot reach cells past 223
+/// (2015 in UTF-8 mode).
 pub fn report(code: u8, pressed: bool, (col, row): CellAt, mode: TermMode) -> Option<Vec<u8>> {
     if mode.contains(TermMode::SGR_MOUSE) {
         let end = if pressed { 'M' } else { 'm' };
@@ -170,17 +161,15 @@ pub fn report(code: u8, pressed: bool, (col, row): CellAt, mode: TermMode) -> Op
     Some(out)
 }
 
-/// What a wheel turn does.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Wheel {
     /// Scroll the view this many lines back (negative: forward).
     Scroll(i32),
-    /// Write these bytes to the program.
     Write(Vec<u8>),
 }
 
-/// A wheel turn of `rows` (positive is down) over `cell`: reports when the program takes the
-/// mouse, arrow keys on the alternate screen, else the scrollback moves.
+/// `rows` is positive down. A report when the program takes the mouse, arrow keys on the alternate
+/// screen, else the scrollback moves.
 pub fn wheel(rows: i32, cell: CellAt, mode: TermMode) -> Wheel {
     let n = rows.unsigned_abs() as usize;
     if mode.intersects(TermMode::MOUSE_MODE) {
@@ -201,7 +190,7 @@ pub fn wheel(rows: i32, cell: CellAt, mode: TermMode) -> Wheel {
 }
 
 impl Terminal {
-    /// Route a pointer event: a gesture begun on the grid keeps it until the release.
+    /// A gesture begun on the grid keeps the pointer until the release.
     pub(crate) fn pointer(&mut self, p: PointerInput, ctx: &mut Ctx) -> Reply {
         if matches!(p, PointerInput::Press { .. }) {
             self.drop_tip();
@@ -280,8 +269,6 @@ impl Terminal {
         Some((sb, bar, ctx.theme.controls().thumb_min))
     }
 
-    /// A left press on the scrollback bar: an arrow steps a row and repeats while held, the
-    /// track pages a screen, the thumb is grabbed.
     fn bar_press(&mut self, x: i32, y: i32, button: u32, ctx: &Ctx) -> Reply {
         let Some((sb, bar, thumb_min)) = self.bar_at(ctx).filter(|_| button == BTN_LEFT) else {
             return Reply::none();
@@ -299,7 +286,6 @@ impl Terminal {
         }
     }
 
-    /// The pointer at (`x`, `y`) with the bar held: a grabbed thumb follows it wherever it goes.
     fn bar_drag(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let Some((sb, bar, thumb_min)) = self.bar_at(ctx) else {
             return Reply::none();
@@ -323,7 +309,6 @@ impl Terminal {
         }
     }
 
-    /// The pointer moved with no button held: the bar part under it lights.
     fn bar_hover(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let on = chrome::bar_rect(ctx, self.w.caption).contains(x, y);
         let hit = self
@@ -336,7 +321,6 @@ impl Terminal {
         }
     }
 
-    /// A host tick: a held arrow steps once it repeats, while the pointer is on it.
     pub(crate) fn bar_tick(&mut self) -> Reply {
         let rows = self.w.bar.tick(std::time::Instant::now());
         if let Some(tab) = self.w.tabs.current().filter(|_| rows != 0) {
@@ -349,7 +333,7 @@ impl Terminal {
         }
     }
 
-    /// The cell under (`x`, `y`), the point first pulled inside the grid's cells.
+    /// Pulls the point inside the grid's cells first.
     fn cell_at(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Hit> {
         let ((cols, rows), _) = self.w.fitted?;
         let m = self.metrics(self.w.scale);
@@ -424,7 +408,7 @@ impl Terminal {
         }
     }
 
-    /// Select everything in the tab, offered as the primary selection.
+    /// Also offers it as the primary selection.
     pub(crate) fn select_all(&mut self) -> Reply {
         let Some(tab) = self.w.tabs.current() else {
             return Reply::none();
@@ -485,8 +469,7 @@ impl Terminal {
         self.hover(link, None, (x, y))
     }
 
-    /// The pointer at `at` over `link`, or off the grid over `button` with a tip: another link
-    /// underlines, and a rest on either brings up its tip, which goes once the pointer moves off.
+    /// Underlines `link`; a rest on it or on `button` brings up a tip.
     fn hover(&mut self, link: Option<Hyperlink>, button: Option<TipOn>, at: (i32, i32)) -> Reply {
         let m = &mut self.w.mouse;
         let changed = m.link != link;
@@ -520,7 +503,6 @@ impl Terminal {
         }
     }
 
-    /// A host tick: the tip comes up once the pointer rested [`tooltip::SHOW_MS`].
     pub(crate) fn tip_tick(&mut self) -> Reply {
         let Some(t) = &mut self.w.mouse.tip else {
             return Reply::none();
@@ -539,15 +521,14 @@ impl Terminal {
         }
     }
 
-    /// Take down the tip, up or waiting; the next motion over its link or button waits afresh.
+    /// The next motion over its link or button waits afresh.
     pub(crate) fn drop_tip(&mut self) {
         if self.w.mouse.tip.take().is_some_and(|t| t.shown) {
             self.w.full = true;
         }
     }
 
-    /// The tip's text when it is up (the hovered link's URI, a button's name and key), and
-    /// where the pointer rested.
+    /// The text of the tip while it is up, and where the pointer rested.
     pub(crate) fn tip(&self) -> Option<(String, (i32, i32))> {
         let tip = self.w.mouse.tip.filter(|t| t.shown)?;
         let text = match tip.rest.on {
@@ -562,9 +543,9 @@ impl Terminal {
         self.release_button(button, cell)
     }
 
-    /// A modal child covers the window, which will not see the release: each button reported to
-    /// the program is reported released on the last cell, a sweep ends and offers its text as the
-    /// primary selection with the next reply, and a chrome press ends.
+    /// A modal child covers the window, which will not see the release: reported buttons, a sweep
+    /// and a chrome press end here, the sweep's text offered as the primary selection with the next
+    /// reply.
     pub(crate) fn let_go(&mut self) {
         if self.w.tabs.current().map(Tab::pid) == Some(self.w.mouse.tab) {
             let cell = self.w.mouse.reported;
@@ -583,8 +564,8 @@ impl Terminal {
         }
     }
 
-    /// Button `button` let go over `cell`: a press reported to the program is reported released
-    /// there, and the left button's selection sweep ends.
+    /// A press reported to the program is reported released at `cell`; the left button's sweep
+    /// ends.
     fn release_button(&mut self, button: u32, cell: Option<CellAt>) -> Reply {
         let Some(tab) = self.w.tabs.current() else {
             self.w.mouse.end();
@@ -629,14 +610,13 @@ impl Terminal {
         }
     }
 
-    /// Open the link or the URL drawn at `cell`; None when there is neither. A link
-    /// [`links::target`] refuses takes the click and opens nothing.
+    /// None when no link or URL is drawn at `cell`. A link [`links::target`] refuses takes the
+    /// click and opens nothing.
     fn open_url(&mut self, cell: CellAt) -> Option<Reply> {
         let target = self.address_at(cell)?.target;
         Some(target.map_or_else(Reply::none, |t| self.open_target(t)))
     }
 
-    /// The link or the URL drawn at the cell (`col`, `row`).
     pub(crate) fn address_at(&self, (col, row): CellAt) -> Option<links::Found> {
         if row >= self.w.snap.rows {
             return None;
@@ -656,8 +636,7 @@ impl Terminal {
         Some(links::Found { uri, target })
     }
 
-    /// Open `target`: a URI with xdg-open, a file with the token the reply asks for
-    /// ([`Terminal::open_file`]).
+    /// A file waits for the token the reply asks for ([`Terminal::open_file`]).
     pub(crate) fn open_target(&mut self, target: links::Target) -> Reply {
         match target {
             links::Target::Uri(uri) => Reply {
@@ -674,8 +653,7 @@ impl Terminal {
         }
     }
 
-    /// Start the oldest file link waiting, handed `handoff`, on a thread: [`links::opening`]
-    /// reads the file, the MIME globs and the application folders.
+    /// On a thread: [`links::opening`] reads the file, the MIME globs and the application folders.
     pub(crate) fn open_file(&mut self, handoff: Handoff) -> Reply {
         if let Some(path) = self.files.pop_front() {
             let terminal = repriseconf::current().terminal.clone();

@@ -250,7 +250,6 @@ async fn pass_on(
     }
 }
 
-/// Reports `Took` for each hand-over of `taking` the server has taken.
 async fn report_taken(stream: &UnixStream, taking: Taking) -> io::Result<()> {
     for (conn, mut taken) in taking {
         if taken.try_recv().is_ok() {

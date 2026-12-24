@@ -58,8 +58,7 @@ impl JxlCodec {
         JxlCodec(f)
     }
 
-    /// `px`, the pixels of JPEG XL request `r` in its color `profile` (empty for sRGB), as a JPEG
-    /// XL.
+    /// `px` are in request `r`'s color `profile` (empty for sRGB).
     pub fn encode(
         &self,
         r: Request,

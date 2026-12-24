@@ -1,23 +1,20 @@
-//! A disk's partitions: their file systems, where they are mounted (through any LUKS or LVM
-//! device on top) and how full each is.
+//! A disk's partitions, with what is mounted through any LUKS or LVM device on top.
 
 use std::path::{Path, PathBuf};
 
 use super::read_trim;
 
-/// A mounted file system: the block device it is on (`nvme0n1p2`, `dm-0`), where, and its type.
+/// `block` is the device's name (`nvme0n1p2`, `dm-0`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mount {
     pub block: String,
     pub target: String,
     pub fs: String,
-    /// The block device's number, "259:2", which `target` reports while the mount stands. None
-    /// for btrfs, whose files report an anonymous one.
+    /// "259:2", which `target` reports while the mount stands. None for btrfs, whose files report
+    /// an anonymous one.
     pub dev: Option<String>,
-    /// Mounted on demand through an autofs mount at the same place or above it (an ESP or `/boot`
-    /// behind a systemd automount, a stick under an indirect map), which every path walk through
-    /// it keeps from idling out. Its usage is read when it shows up mounted, and again only after
-    /// a failed read (`AutoUsage`).
+    /// Behind an autofs mount, which every path walk keeps from idling out, so its usage is read
+    /// once (`AutoUsage`).
     pub automount: bool,
 }
 
@@ -27,11 +24,11 @@ pub struct Partition {
     pub bytes: u64,
     /// The file system mounted from it, else the one udev found on it.
     pub fs: Option<String>,
-    /// Every mount point of it or of a device on top of it, in mount order.
+    /// Of it or of a device on top of it, in mount order.
     pub mounts: Vec<String>,
 }
 
-/// A mount table's escapes undone: `\040` is a space.
+/// `\040` is a space.
 fn unescape(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -55,7 +52,6 @@ fn unescape(s: &str) -> String {
     out
 }
 
-/// `M:m`, as sysfs writes a device number.
 fn dev_text(dev: u64) -> String {
     format!("{}:{}", libc::major(dev), libc::minor(dev))
 }
@@ -66,16 +62,14 @@ fn dev_of(p: &Path) -> Option<u64> {
     ))
 }
 
-/// The block device numbered `dev` under `root`, by name.
 fn block_of_dev(root: &Path, dev: &str) -> Option<String> {
     let to = std::fs::read_link(root.join("sys/dev/block").join(dev)).ok()?;
     Some(to.file_name()?.to_str()?.to_string())
 }
 
-/// The mounts in `/proc/self/mounts` text whose source is a block device under `root`'s `/dev`.
-/// A source that is a link (`/dev/mapper/root`, `/dev/disk/by-uuid/...`) is named by its target.
-/// One with no block device of its name (`/dev/root` without an initramfs) is named by the
-/// device number its mount point reports.
+/// The mounts whose source is a block device under `root`'s `/dev`. A source that is a link
+/// (`/dev/mapper/root`) is named by its target, and one with no block device of its name
+/// (`/dev/root` without an initramfs) by the device number its mount point reports.
 pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
     let fields = |l: &str| {
         let mut f = l.split_whitespace();
@@ -122,14 +116,14 @@ pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
         .collect()
 }
 
-/// The mounts `root`'s `/proc/self/mounts` lists; a mount point named outside UTF-8 holds U+FFFD.
+/// A mount point named outside UTF-8 holds U+FFFD.
 pub fn read_mounts(root: &Path) -> Vec<Mount> {
     std::fs::read(root.join("proc/self/mounts"))
         .map(|b| parse_mounts(root, &String::from_utf8_lossy(&b)))
         .unwrap_or_default()
 }
 
-/// A udev property of block device `at` (its sysfs directory), from its database entry.
+/// `at` is the block device's sysfs directory.
 pub fn udev_prop(root: &Path, at: &Path, key: &str) -> Option<String> {
     let dev = read_trim(&at.join("dev"))?;
     let db = std::fs::read_to_string(root.join(format!("run/udev/data/b{dev}"))).ok()?;
@@ -173,7 +167,7 @@ fn partitions(at: &Path) -> Vec<(String, PathBuf)> {
     found
 }
 
-/// The mounts of block device `name` at `at`, or of anything stacked on it.
+/// Also of anything stacked on it.
 fn mounts_of(root: &Path, at: &Path, name: &str, mounts: &[Mount]) -> Vec<Mount> {
     let mut names = Vec::new();
     stack(root, at, name, &mut names);
@@ -183,8 +177,8 @@ fn mounts_of(root: &Path, at: &Path, name: &str, mounts: &[Mount]) -> Vec<Mount>
         .collect()
 }
 
-/// Disk `disk`'s partitions under `root`, by name, each with the mounts of `mounts` on it. A
-/// disk with a file system and no partition table is its own one partition.
+/// By name, each with its mounts. A disk with a file system and no partition table is its own one
+/// partition.
 pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<(Partition, Vec<Mount>)> {
     let at = root.join("sys/block").join(disk);
     let mut found = partitions(&at);
@@ -210,9 +204,8 @@ pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<(Partition, Vec<Mo
         .collect()
 }
 
-/// The used and whole bytes of the file systems in `on` together, through `stat`: once per
-/// block device, at its first mount that answers (btrfs subvolumes share one file system). FUSE
-/// is left out, as `statvfs` waits on its daemon.
+/// Used and whole bytes, through `stat` once per block device, at its first mount that answers
+/// (btrfs subvolumes share one file system). FUSE is left out, as `statvfs` waits on its daemon.
 pub fn usage_of(on: &[Mount], stat: impl Fn(&Mount) -> Option<(u64, u64)>) -> Option<(u64, u64)> {
     let mut seen: Vec<&str> = Vec::new();
     let mut sum = None;
@@ -229,9 +222,8 @@ pub fn usage_of(on: &[Mount], stat: impl Fn(&Mount) -> Option<(u64, u64)>) -> Op
     sum
 }
 
-/// The used and whole bytes of the file system of `m` under `root`, None once its mount point
-/// reports another device, or for btrfs the device of the directory it is in (unmounted since
-/// the mount table was read).
+/// Used and whole bytes. None once the mount point reports another device (unmounted since the
+/// mount table was read), or for btrfs the device of the directory it is in.
 pub fn usage(root: &Path, m: &Mount) -> Option<(u64, u64)> {
     let p = root.join(m.target.trim_start_matches('/'));
     match &m.dev {

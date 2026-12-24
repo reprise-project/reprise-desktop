@@ -1,5 +1,4 @@
-//! Making an account: under a number never given out before ([`numbers`](crate::numbers)), which
-//! AccountsService's own call has no way to ask for.
+//! Makes accounts itself: AccountsService cannot be asked for a number never given out before.
 
 use std::ffi::OsString;
 use std::io;
@@ -8,7 +7,6 @@ use std::path::Path;
 use crate::plain_login;
 use crate::remote::Account;
 
-/// The first argument of an [`Add`] run.
 pub const SWITCH: &str = "--add";
 
 const USERADD: &str = "/usr/sbin/useradd";
@@ -23,11 +21,10 @@ const CHAGE: &str = "/usr/bin/chage";
 const BUSCTL: &str = "/usr/bin/busctl";
 
 const NAME_MAX: usize = 256;
-/// The longest password hash taken, in bytes; crypt(3) gives at most 384.
+/// In bytes; crypt(3) gives at most 384.
 const HASH_MAX: usize = 384;
 
-/// Makes the account `login`. Its password's hash comes on stdin: every user can read a command
-/// line.
+/// The password's hash comes on stdin, not here: every user can read a command line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Add {
     pub login: String,
@@ -40,7 +37,6 @@ pub struct Add {
 /// How far an [`Add`] got before it failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reached {
-    /// No account was made.
     Nothing,
     /// No account was made, because something is at the path of its home already.
     HomeThere,
@@ -50,8 +46,7 @@ pub enum Reached {
     Password,
     /// All but its type: it is a standard account.
     Standard,
-    /// The account has no password and must have none: it has no home of its own, and could not be
-    /// removed again.
+    /// It has no home of its own and could not be removed again; it must get no password.
     NoHome,
 }
 
@@ -82,7 +77,7 @@ impl Reached {
     }
 }
 
-/// Runs a program with these arguments and this standard input.
+/// Program, arguments, standard input.
 pub type Run<'a> = dyn Fn(&str, &[&str], Option<&str>) -> Result<(), String> + 'a;
 
 /// What is at a path, no link followed.
@@ -92,7 +87,6 @@ pub struct There {
     pub uid: u32,
 }
 
-/// What is at `path`; None when nothing is.
 pub fn there(path: &Path) -> io::Result<Option<There>> {
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(path) {
@@ -105,14 +99,11 @@ pub fn there(path: &Path) -> io::Result<Option<There>> {
     }
 }
 
-/// What a run looks things up in and changes them through.
 pub struct System<'a> {
     pub account: &'a dyn Fn(&str) -> io::Result<Option<Account>>,
-    /// [`there`].
     pub there: &'a dyn Fn(&Path) -> io::Result<Option<There>>,
     /// [`PRINTS`](crate::PRINTS).
     pub prints: &'a Path,
-    /// The new account's number.
     pub number: &'a dyn Fn() -> Result<u32, String>,
     pub run: &'a Run<'a>,
     pub debian: bool,
@@ -120,12 +111,11 @@ pub struct System<'a> {
     pub base: String,
 }
 
-/// Whether accounts are made by Debian's adduser here.
 pub fn debian() -> bool {
     Path::new(ADDUSER_CONF).is_file()
 }
 
-/// The folder new homes go in, which the settings of the program that makes the account name.
+/// The folder new homes go in, from adduser's or useradd's settings.
 pub fn base(debian: bool) -> Result<String, String> {
     let (conf, key) = match debian {
         true => (ADDUSER_CONF, "DHOME"),
@@ -162,7 +152,6 @@ impl Add {
         ]
     }
 
-    /// The account `args` (the command line after the switch) gives, else why it is refused.
     pub(crate) fn parse(args: &[OsString]) -> Result<Add, String> {
         let [login, kind, password, full_name] = args else {
             return Err(crate::usage());
@@ -189,11 +178,10 @@ impl Add {
         })
     }
 
-    /// Makes the account, gives it the password `hash` hashes, and makes it an administrator
-    /// last, so none has a password it was asked to change first. Both programs take a home that is
-    /// there already as it is, and its owner could write what the account runs: the path is looked
-    /// at before, and again after for one made in between by who may write the folder of homes. A
-    /// program that ended well but left no home met one that was taken away again.
+    /// useradd and adduser accept a home that is already there, whose owner could plant what the
+    /// account runs: the path is checked before, and after for one made or removed in between.
+    /// The administrator right comes last: a run that stops early leaves no administrator without
+    /// the password change it was to be asked for.
     pub fn run(&self, hash: &str, sys: &System) -> Result<(), (Reached, String)> {
         let nothing = |why| (Reached::Nothing, why);
         if !plain_hash(hash) {
@@ -279,8 +267,7 @@ impl Add {
     }
 }
 
-/// Gives the account the password `hash` hashes, which [`plain_hash`] takes, and takes a lock off
-/// it.
+/// `hash` must pass [`plain_hash`]; setting it also unlocks the account.
 pub(crate) fn set_password(login: &str, hash: &str, run: &Run) -> Result<(), String> {
     run(CHPASSWD, &["-e"], Some(&format!("{login}:{hash}\n")))
 }
@@ -290,8 +277,7 @@ pub(crate) fn expire(login: &str, run: &Run) -> Result<(), String> {
     run(CHAGE, &["-d", "0", "--", login], None)
 }
 
-/// Has AccountsService make the account an administrator: which groups that takes is set when it
-/// is built. It lets root ask.
+/// Which groups make an administrator is AccountsService's choice, set when it is built.
 fn make_admin(login: &str, uid: u32, run: &Run) -> Result<(), String> {
     const ACCOUNTS: &str = "org.freedesktop.Accounts";
     const PATH: &str = "/org/freedesktop/Accounts";
@@ -352,8 +338,7 @@ mod tests {
 
     const NO_BASE: &str = "/no-such-folder-of-homes";
 
-    /// Runs `add` where the number is 1007 and passwd has "mia" when `there`, or once the account
-    /// is made; `fails` is the program that fails. Gives the outcome and what ran.
+    /// `there`: passwd has "mia" before the run. `fails`: the program that fails.
     fn run(
         add: &Add,
         hash: &str,
@@ -363,8 +348,7 @@ mod tests {
         run_in(NO_BASE, add, hash, (there, debian), (fails, false))
     }
 
-    /// [`run`] with the homes in `base`, where the program that fails has made the account before
-    /// when `made_it`.
+    /// `made_it`: the failing program makes the account before it fails.
     fn run_in(
         base: &str,
         add: &Add,

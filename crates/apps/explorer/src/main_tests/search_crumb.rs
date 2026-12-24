@@ -22,7 +22,6 @@ fn click(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
     ex.event(MAIN, Event::Pointer(release), ctx);
 }
 
-/// The centre of crumb `i`'s button.
 fn crumb_at(ex: &Explorer, i: usize, ctx: &Ctx) -> (i32, i32) {
     let sl = shell(ex, ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
@@ -118,8 +117,6 @@ fn alt_up_and_a_subfolder_leave_the_search() {
     assert_eq!(labels(&ex).last(), Some(&"Old"));
 }
 
-/// One Escape in the Search box leaves the search and gives the keyboard back to the file list,
-/// where a typed letter finds a file.
 #[test]
 fn escape_in_the_search_box_leaves_the_search_for_the_file_list() {
     let (_dir, mut ex, mut ctx) = searching_docs();
@@ -145,8 +142,6 @@ fn escape_in_the_search_box_leaves_the_search_for_the_file_list() {
     assert_eq!(picked, Some("report.txt"));
 }
 
-/// Escape in a Search box holding text that only narrows the folder empties it and gives the
-/// keyboard back to the file list.
 #[test]
 fn escape_on_narrowing_text_returns_to_the_file_list() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -162,7 +157,6 @@ fn escape_on_narrowing_text_returns_to_the_file_list() {
     assert_eq!(ex.focus, Focus::View);
 }
 
-/// Open on the Folders node of the folder searched (Enter in the tree) leaves the search shown.
 #[test]
 fn open_on_the_searched_folders_tree_node_keeps_the_search() {
     let (_dir, mut ex, mut ctx) = searching_docs();

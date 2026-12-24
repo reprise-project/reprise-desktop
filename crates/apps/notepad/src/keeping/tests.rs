@@ -2,7 +2,6 @@ use super::*;
 use crate::document::recovered_in;
 use crate::tests::{stop_home, test_ctx};
 
-/// A Notepad that keeps its text in `dir`.
 fn keeper(dir: &Path) -> Notepad {
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(dir.to_path_buf());
@@ -25,7 +24,7 @@ fn kept(dir: &Path) -> Vec<String> {
     recovered_in(dir).iter().map(read).collect()
 }
 
-/// The text the next Notepad's boxes offer from `dir`.
+/// What the next Notepad's boxes offer.
 fn offered(dir: &Path) -> Vec<String> {
     let mut next = keeper(dir);
     next.offer_recovered();

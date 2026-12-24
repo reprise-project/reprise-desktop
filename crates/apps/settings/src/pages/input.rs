@@ -23,12 +23,8 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
 
-/// The Layouts list: a 17 px row per layout it can hold inside its 2 px frame, between the label
-/// column and the button column.
 const LAYOUTS_Y: i32 = 62;
 
-/// One button and the 4 px under it in the column beside the Layouts list. The rows under the
-/// list start below its fourth button, Move Down.
 const BUTTON_ROW: i32 = BUTTON_H + 4;
 
 fn layouts(a: Area) -> Rect {
@@ -40,9 +36,6 @@ fn layouts(a: Area) -> Rect {
     )
 }
 
-/// The Keyboard page: the layouts, the Compose and Caps Lock drop-downs, the keyboard model
-/// picked from `models`, the other xkb options typed with a hint under them, the repeat rate and
-/// delay, the on-screen display, then the on-screen keyboard that works here.
 pub fn keyboard(a: Area, models: &[Model]) -> Form {
     let mut items = vec![group(
         a,
@@ -51,7 +44,6 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         210 + HINT_ROW + BUTTON_ROW,
         &tr!("pages-input-keyboard"),
     )];
-    // The layouts in switching order, an empty list showing the system default greyed; each button 4 px under the last, beside the list.
     items.push(Item::label_at(
         "layouts_label",
         GX,
@@ -101,8 +93,6 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         146 + BUTTON_ROW,
         &tr!("pages-input-remember-a-layout-for-each-window"),
     ));
-    // Two columns, sharing the extra width: the Compose and Caps Lock drop-downs over the model and
-    // the other options.
     let (x1, x2) = (GX + 84, GX + 182 + a.dw() / 2);
     items.push(Item::label_at(
         "compose_label",
@@ -239,7 +229,6 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
     Form::new(items)
 }
 
-/// The bindings list with Add..., Edit... and Delete under it, and the Super-hold overlay above.
 pub fn shortcuts_page(a: Area) -> Form {
     // The Shortcuts list is a `ListView` the host draws over the page; the page carries its buttons only.
     let mut items = vec![group(
@@ -290,10 +279,8 @@ pub fn shortcuts_page(a: Area) -> Form {
     Form::new(items)
 }
 
-/// A pointer speed: a "Select a pointer speed:" label at `y`, Slow and Fast around a trackbar
-/// under it, the speed at the label's right, and "Enhance pointer precision" under them; the
-/// items span 62 px. `ids` are the label, Slow, the trackbar, Fast, the speed and the check, and
-/// the trackbar is `name` to a reader.
+/// The items span 62 px from `y`. `ids` are the label, Slow, the trackbar, Fast, the speed and the
+/// check; `name` is the trackbar's to a reader.
 fn motion(a: Area, y: i32, ids: [&'static str; 6], name: &str) -> Vec<Item> {
     let [label_id, slow_id, track_id, fast_id, value_id, check_id] = ids;
     let mut items = vec![Item::label_at(
@@ -322,8 +309,7 @@ fn motion(a: Area, y: i32, ids: [&'static str; 6], name: &str) -> Vec<Item> {
     items
 }
 
-/// A scroll speed: its label at `y`, Slow and Fast around a trackbar under it, the percent at the
-/// label's right. `ids` are the label, Slow, the trackbar, Fast and the percent.
+/// `ids` are the label, Slow, the trackbar, Fast and the percent.
 fn scroll_speed(a: Area, y: i32, ids: [&'static str; 5]) -> Vec<Item> {
     let [label_id, slow_id, track_id, fast_id, value_id] = ids;
     let mut items = vec![Item::label_at(
@@ -346,41 +332,36 @@ fn scroll_speed(a: Area, y: i32, ids: [&'static str; 5]) -> Vec<Item> {
     items
 }
 
-/// The Mouse page's test folder.
 pub const CLICK_TEST: &str = "click_test";
 const CLICK_TEST_Y: i32 = 120;
-/// The test folder's side at 100% text; it grows with the text.
+/// At 100% text; it grows with the text.
 pub const CLICK_TEST_PX: i32 = 32;
-/// How far the rows under the test folder sit below where they would without it.
 const TEST_DY: i32 = 38;
 
-/// The test folder's state: a double click at the speed the slider shows opens or closes it.
+/// A double click at the speed the slider shows opens or closes the folder.
 #[derive(Debug, Default)]
 pub struct ClickTest {
-    /// Paired by whether the press was on the folder.
+    /// Keyed by whether the press was on the folder.
     pairs: DoubleClick<bool>,
     open: bool,
-    /// The side, scale and state of the folder the page holds.
+    /// The side, scale and state of the folder on the page.
     shown: Option<(i32, i32, bool)>,
 }
 
 impl ClickTest {
-    /// A left press on the page, `on_folder` or elsewhere; true when it completes a double click
-    /// on the folder and the folder turned.
+    /// True when the press completes a double click on the folder.
     pub fn press(&mut self, on_folder: bool, at: Click) -> bool {
         let double = self.pairs.press(on_folder, at) && on_folder;
         self.open ^= double;
         double
     }
 
-    /// Whether `page` holds another folder than the one wanted at `px` and `scale`.
     pub fn due(&self, px: i32, scale: i32) -> bool {
         self.shown != Some((px, scale, self.open))
     }
 
-    /// The folder on `page` at `px`, from the theme through `get` (a name at `px`) when it has a
-    /// folder, else Reprise's own pair at `scale`. Open, a theme without a distinct open folder
-    /// shows its folder holding a page.
+    /// `get` gives a theme icon by name at `px`; a theme without the folder shows Reprise's own.
+    /// One without a distinct open folder shows its folder holding a page.
     pub fn show(
         &mut self,
         page: &mut Form,
@@ -405,7 +386,6 @@ impl ClickTest {
     }
 }
 
-/// `folder` with a page half its size standing in it, its top at the folder's top.
 fn holding_a_page(folder: Canvas) -> Canvas {
     let s = folder.scale();
     let (w, h) = folder.device_size();
@@ -421,7 +401,6 @@ fn click_test_name(open: bool) -> String {
     tr!("pages-input-test-folder", state = state)
 }
 
-/// Reprise's own test folder, `px` square at `scale`, for a theme without the folder.
 pub fn click_test_standin(open: bool, px: i32, scale: i32) -> Canvas {
     let s = scale.max(1);
     let icon: &'static Icon = match open {
@@ -530,7 +509,6 @@ pub fn mouse(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The Touchpad page's controls that grey while "Use the touchpad" is unticked.
 pub(super) const TOUCHPAD_CONTROLS: [&str; 22] = [
     "gestures_enabled",
     "gesture_fingers",
@@ -663,8 +641,7 @@ pub fn touchpad(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The pointer theme and size, and a preview of the theme's pointers the host
-/// draws into `CURSOR_PREVIEW` (inside is [`preview_size`]), which takes the page's extra width and height.
+/// The host draws the pointers into `CURSOR_PREVIEW`.
 pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
     let mut themes = vec![cursor_default_row()];
     themes.extend(cursor_themes.iter().cloned());
@@ -701,21 +678,20 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
     ])
 }
 
-/// What the Preview group adds to its picture's height: its title above, its margin below.
 const PREVIEW_GROUP_PAD: i32 = 34;
 
 fn preview(a: Area) -> Rect {
     Rect::new(GX, 160, a.gw(), 208 + a.dh)
 }
 
-/// The inside of the Cursor preview's frame at its tallest, grown with the text by `u`.
+/// Grown with the text by `u`.
 pub fn preview_size(a: Area, u: TextUnits) -> (u32, u32) {
     let r = preview(a);
     (u.len(r.width - 4) as u32, u.len(r.height - 4) as u32)
 }
 
-/// Cut the Cursor page's preview, and its group, to the pointers' rows `rows` px tall inside it
-/// at `u`, never past [`preview_size`]. Returns the inside's new size.
+/// Cuts the preview and its group to rows `rows` px tall, never past [`preview_size`]. Returns the
+/// inside's new size.
 pub fn fit_preview(page: &mut Form, a: Area, u: TextUnits, rows: u32) -> (u32, u32) {
     const FRAME: i32 = 4;
     let full = preview(a);
@@ -729,12 +705,9 @@ pub fn fit_preview(page: &mut Form, a: Area, u: TextUnits, rows: u32) -> (u32, u
     (u.len(full.width - FRAME) as u32, u.len(h - FRAME) as u32)
 }
 
-/// How far the hint under the Options box pushes the rows below it down.
 const HINT_ROW: i32 = 18;
 
-/// The model combo's rows: Default standing for an empty `[keyboard] model`, then `models` by
-/// description (the code when it has none) ignoring case, each standing for its code. A
-/// description two models share, in any case, names the code too.
+/// A description two models share, in any case, names the code too.
 fn model_rows(models: &[Model]) -> Vec<ListItem> {
     let shown = |m: &Model| match m.description.is_empty() {
         true => m.name.clone(),
@@ -771,10 +744,8 @@ fn model_rows(models: &[Model]) -> Vec<ListItem> {
         .collect()
 }
 
-/// The Pointer and Alerts link that opens the Cursor page at its Size box.
 pub const POINTER_SIZE_NOTE: &str = "pointer_size_note";
 
-/// The StickyKeys controls that grey with its check box, the SlowKeys, BounceKeys and MouseKeys ones.
 pub(super) const STICKY_CONTROLS: [&str; 2] = ["sticky_lock", "sticky_two_keys_off"];
 
 pub(super) const MOUSE_KEYS_CONTROLS: [&str; 9] = [
@@ -805,8 +776,6 @@ pub(super) const BOUNCE_CONTROLS: [&str; 5] = [
     "bounce_long",
 ];
 
-/// The Text and Keys page: the text size on top, then StickyKeys, SlowKeys, BounceKeys and the
-/// shortcuts that turn the aids and High Contrast on and off, each in its group.
 pub fn text_and_keys(a: Area) -> Form {
     let gw = a.gw();
     let note = |id, y, text: &str| Item::label_at(id, GX, y, gw, text);
@@ -924,10 +893,8 @@ pub fn text_and_keys(a: Area) -> Form {
     Form::new(items)
 }
 
-/// A group at `y` for a key aid with a delay: its note (id and text) if any, its check box, the
-/// delay's label and a Shorter-Longer trackbar that label names; 89 px tall, 110 with a note.
-/// `ids` and `texts` are the group, check box and label; `track` are the trackbar row's ids as
-/// [`ends_track`] takes them.
+/// 89 px tall, 110 with a note. `ids` and `texts` are the group, check box and label; `track` are
+/// the row's ids as [`ends_track`] takes them.
 fn delay_group(
     a: Area,
     y: i32,
@@ -960,12 +927,8 @@ fn delay_group(
     items
 }
 
-/// The Pointer and Alerts page: MouseKeys, the Ctrl tap that shows where the pointer is, what
-/// flashes when a program rings the bell, and how long a button asking for attention flashes.
 pub fn pointer_and_alerts(a: Area) -> Form {
     let gw = a.gw();
-    // The keypad moves the pointer: the switch, Num Lock's under it, then the speed and
-    // acceleration a row each, Slow and Fast around the trackbar.
     let mut items = vec![
         group(
             a,
@@ -1097,8 +1060,7 @@ pub fn pointer_and_alerts(a: Area) -> Form {
     Form::new(items)
 }
 
-/// A MouseKeys trackbar row at text row `y`: its label, then Slow, the trackbar `name` to a
-/// reader, and Fast. `ids` are the label, Slow, the trackbar and Fast.
+/// `ids` are the label, Slow, the trackbar and Fast; `name` is the trackbar's to a reader.
 fn mouse_keys_track(
     a: Area,
     y: i32,

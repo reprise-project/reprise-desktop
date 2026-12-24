@@ -1,6 +1,5 @@
-//! Send To's reads, each on a listing thread since any can sit on a mount that never answers: the
-//! mount points, the submenu's own folders and a stat per drive. A send to a drive waits on a
-//! fresh stat of it and gives up after the action deadline.
+//! Send To's reads, each on a listing thread since any can sit on a mount that never answers. A
+//! send to a drive waits on a fresh stat of it and gives up after the action deadline.
 
 use crate::Explorer;
 use crate::acting::Deadline;
@@ -18,7 +17,6 @@ pub(crate) struct SendReads {
     dirs: Dirs,
     scan: Option<Out<(MountedDrives, Vec<PathBuf>)>>,
     dirs_read: Option<Out<Dirs>>,
-    /// Each drive's stat still out.
     stats: Vec<(PathBuf, Out<bool>)>,
     /// Copies waiting on a fresh stat of their drive.
     pub(crate) sends: Vec<Sending>,
@@ -72,23 +70,20 @@ impl Default for SendReads {
 }
 
 impl SendReads {
-    /// The desktop folder as the last read of the submenu's folders found it.
     pub(crate) fn desktop(&self) -> Option<&Path> {
         self.dirs.desktop()
     }
 }
 
 impl Explorer {
-    /// The Send To rows for a menu about to open: the mount points and folders read again, each
-    /// drive stated again, and what answers within the listing wait shown. A drive whose stat is
+    /// Reads everything again and waits for it as long as for a listing. A drive whose stat is
     /// still out has a greyed row.
     pub(crate) fn send_rows(&mut self, ctx: &mut Ctx) -> Vec<SendToRow> {
         let folder = self.picked().any(|(_, it)| it.is_folder());
         self.send_rows_for(folder, ctx)
     }
 
-    /// [`Explorer::send_rows`] for items among which a folder is, as `folder` says: Mail
-    /// Recipient greys.
+    /// `folder`: the items hold a folder, which greys Mail Recipient.
     pub(crate) fn send_rows_for(&mut self, folder: bool, ctx: &mut Ctx) -> Vec<SendToRow> {
         self.start_send_reads(ctx);
         let until = Instant::now() + self.list_wait();
@@ -96,8 +91,7 @@ impl Explorer {
         self.send_rows_now(folder)
     }
 
-    /// Reads the mount points, each listed drive and the submenu's folders again on threads;
-    /// what answers lands on a wake ([`Explorer::take_send_reads`]).
+    /// What answers lands on a wake ([`Explorer::take_send_reads`]).
     pub(crate) fn start_send_reads(&mut self, ctx: &Ctx) {
         self.rescan_send_drives(ctx);
         if self.send.dirs_read.is_none() {
@@ -112,7 +106,6 @@ impl Explorer {
         }
     }
 
-    /// The Send To rows as the reads landed so far have them.
     pub(crate) fn send_rows_now(&self, folder: bool) -> Vec<SendToRow> {
         let mut rows = self.send.drives.send_to_rows(
             &self.send.dirs,
@@ -123,8 +116,6 @@ impl Explorer {
         rows
     }
 
-    /// Reads the mount points again and stats each listed drive again; what answers lands on a
-    /// wake ([`Explorer::take_send_reads`]).
     pub(crate) fn rescan_send_drives(&mut self, ctx: &Ctx) {
         self.scan_send_drives(ctx);
         for top in self.send.drives.restat() {
@@ -149,8 +140,7 @@ impl Explorer {
         self.send.stats.push((top, Out::new(job)));
     }
 
-    /// A send of `paths` to `dir`, one of the submenu's folders: a listed drive is stated first,
-    /// and one whose stat is out sends nothing.
+    /// A listed drive gets a fresh stat first; one whose stat is still out sends nothing.
     pub(crate) fn send_to_folder(
         &mut self,
         paths: Vec<PathBuf>,
@@ -181,13 +171,11 @@ impl Explorer {
         self.message_box(&tr!("send-to-send-not-responding-send-to"), text, ctx)
     }
 
-    /// Takes Send To's reads that answered since the last wake.
     pub(crate) fn take_send_reads(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         self.land_send_reads(None, ctx)
     }
 
-    /// Lands the reads that have answered, waiting for them until `until` if given; a stat that
-    /// lands sends what waited on it, and a send past its deadline gives up.
+    /// A stat that lands sends what waited on it; a send past its deadline gives up.
     fn land_send_reads(&mut self, until: Option<Instant>, ctx: &mut Ctx) -> Option<Reply> {
         let fresh = self.list_wait();
         if let Some((scanner, listed)) = self.send.scan.as_ref().and_then(|o| o.take(until, fresh))

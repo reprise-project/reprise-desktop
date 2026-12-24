@@ -1,27 +1,20 @@
 //! A page's text layer, built from the glyphs the renderer reads off it ([`proto::Glyph`]).
 //!
-//! Lines are grouped in the order the page draws its glyphs. A glyph across the page joins the
-//! line so far when its middle falls inside the line's height and it does not step back left
-//! past the line's last glyph, or steps left right next to the line's left edge or its last
-//! glyph where either is right-to-left (text drawn in reading order); a glyph starting a
-//! left-to-right run there also joins by the run's right end, a shorter step ([`RUN_GAP`]).
-//! A glyph that writes down the page joins the column so far when its middle falls inside the
-//! column's width and it does not step back up. A gap wider than [`WORD_GAP`] ems between two
-//! glyphs of a line is a space.
+//! Lines are grouped in drawing order. A glyph across the page joins the line so far when its
+//! middle falls inside the line's height and it does not step back left past the last glyph.
+//! Where either is right-to-left it may also step left next to the line's left edge or its last
+//! glyph (text drawn in reading order), a left-to-right run there by the run's right end
+//! ([`RUN_GAP`]). A glyph that writes down the page joins the column so far when its middle falls
+//! inside the column's width and it does not step back up.
 //!
-//! The text is kept in reading order. A line holding right-to-left letters drawn left to right
-//! (visual order) is turned around. A right-to-left line, one whose letters at both ends read
-//! right to left (or, when the ends differ, most of its letters), reads from its right end,
-//! left-to-right runs in it (Latin words, numbers) from their left, numbers with no Latin
-//! letter among them, each on its own unless one separator (`-`, `,`, `.`, ...) joins them,
-//! with the signs next to it (`%`, `$`, `°`, ...) unless it is Arabic (Arabic-Indic digits, or
-//! after an Arabic letter); any other line reads from its left, each right-to-left run from
-//! its right. Columns that follow one another over the same height read right to left.
-//! Mirrored brackets and runs nested deeper than one level stay in the order this gives.
-//!
-//! The layer maps a point on the page to a caret between glyphs or to the word or line under it,
-//! the glyphs between two carets to their text and their boxes, and finds a query in the text.
-//! [`Texts`] holds the layers read within a budget.
+//! The text is kept in reading order, so a line of right-to-left letters drawn left to right is
+//! turned around. A line whose letters at both ends read right to left (when the ends differ, most
+//! of its letters) reads from its right end, the left-to-right runs in it from their left; any
+//! other line reads from its left, each right-to-left run from its right. In a right-to-left line
+//! the numbers of a run with no Latin letter are units of their own unless one separator (`-`, `,`,
+//! `.`, ...) joins two, each with the signs next to it (`%`, `$`, `°`, ...) unless it is Arabic.
+//! Columns that follow one another over the same height read right to left. Mirrored brackets and
+//! runs nested deeper than one level stay in the order this gives.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -70,7 +63,6 @@ struct Line {
     down: bool,
 }
 
-/// Which way a glyph's letters read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Dir {
     Ltr,
@@ -95,16 +87,14 @@ fn dir(s: &str) -> Dir {
         .unwrap_or(Dir::Neutral)
 }
 
-/// A line's glyphs in drawing order, each with whether a gap that reads as a space comes before
-/// it; its box and whether it is a column.
+/// Glyphs in drawing order, each with whether a gap that reads as a space comes before it.
 struct Drawn {
     glyphs: Vec<(usize, bool)>,
     rect: [f32; 4],
     down: bool,
 }
 
-/// `glyphs` grouped into lines and columns in drawing order (see the module doc), columns that
-/// follow one another over the same height ordered right to left.
+/// Lines and columns, grouped and ordered as the module doc says.
 fn group(glyphs: &[Glyph]) -> Vec<Drawn> {
     let mut lines: Vec<Drawn> = Vec::new();
     for (i, g) in glyphs.iter().enumerate() {
@@ -199,15 +189,13 @@ fn run_end(glyphs: &[Glyph], l: [f32; 4], em: f32) -> f32 {
     end
 }
 
-/// One place on a line: a glyph, or a space its gap reads as.
 #[derive(Clone, Copy)]
 enum Item {
     Glyph(usize),
     Space,
 }
 
-/// The glyphs of `line`, a line across the page, in reading order, each with whether a space
-/// comes before it (see the module doc).
+/// `line` in reading order (see the module doc), each glyph with whether a space comes before it.
 fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
     let text_of = |item: &Item| match item {
         Item::Glyph(i) => glyphs[*i].text.as_str(),
@@ -369,7 +357,7 @@ fn number_sign(c: char) -> bool {
     )
 }
 
-/// Whether `s` holds an Arabic letter: a number after one is an Arabic number.
+/// A number after an Arabic letter is an Arabic number.
 fn arabic(s: &str) -> bool {
     s.chars().any(|c| {
         matches!(c, '\u{600}'..='\u{7bf}' | '\u{860}'..='\u{8ff}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
@@ -436,7 +424,6 @@ impl PageText {
             + self.lines.capacity() * size_of::<Line>()
     }
 
-    /// The text of a page the renderer could not read.
     pub fn unread() -> PageText {
         PageText {
             lost: true,
@@ -458,7 +445,6 @@ impl PageText {
             .sum()
     }
 
-    /// Whether glyph `i` reads right to left.
     fn rtl(&self, i: usize) -> bool {
         let at = self.at[i];
         dir(&self.text[at..at + usize::from(self.lens[i])]) == Dir::Rtl
@@ -511,8 +497,7 @@ impl PageText {
         if before { i } else { i + 1 }
     }
 
-    /// The caret nearest point `(x, y)` (points): on the nearest line, at the nearer side of the
-    /// glyph under the point or nearest it.
+    /// The caret nearest point `(x, y)` (points).
     pub fn caret_at(&self, x: f32, y: f32) -> usize {
         self.line_near(x, y)
             .map_or(0, |line| self.caret_on(line, x, y))
@@ -529,7 +514,6 @@ impl PageText {
         w.start.max(line.glyphs.start)..w.end.min(line.glyphs.end)
     }
 
-    /// The glyphs of the line nearest point `(x, y)`.
     pub fn line_at(&self, x: f32, y: f32) -> Range<usize> {
         self.line_near(x, y)
             .map_or(0..0, |line| line.glyphs.clone())
@@ -551,8 +535,7 @@ impl PageText {
         })
     }
 
-    /// Caret `c` moved a glyph, or with `word` a word ([`words::word_left`] and
-    /// [`words::word_right`]), on or back in reading order; None past the page's start or end.
+    /// Caret `c` moved a glyph or a word in reading order; None past the page's start or end.
     pub fn step(&self, c: usize, right: bool, word: bool) -> Option<usize> {
         let c = c.min(self.len());
         if (right && c == self.len()) || (!right && c == 0) {
@@ -566,8 +549,7 @@ impl PageText {
         })
     }
 
-    /// Caret `c` moved to the next or the previous line, nearest where it stands; None past the
-    /// page's last or first line.
+    /// Caret `c` on the next or previous line, nearest where it stands; None past the last one.
     pub fn line_step(&self, c: usize, down: bool) -> Option<usize> {
         let k = self.line_of(c)?;
         let to = match down {
@@ -618,8 +600,7 @@ impl PageText {
         }
     }
 
-    /// The boxes the glyphs `range` covers fill, one per line: the span of its glyphs along the
-    /// line, the line's height across it.
+    /// One box per line: the span of its glyphs along it, the line's height across it.
     pub fn boxes(&self, range: Range<usize>) -> Vec<[f32; 4]> {
         let first = self.lines.partition_point(|l| l.glyphs.end <= range.start);
         let mut out = Vec::new();
@@ -651,7 +632,6 @@ impl PageText {
         &self.text
     }
 
-    /// Where caret `c` stands in the text, bytes.
     pub fn byte_of(&self, c: usize) -> usize {
         self.at[c.min(self.len())]
     }
@@ -734,8 +714,8 @@ impl PageText {
         }
     }
 
-    /// Every match of `query` in the text, in order, as the glyphs each covers. Text and query
-    /// are compared as [`folded`] leaves them.
+    /// In order. Text and query are compared as [`folded`] leaves them; a match that a mark follows
+    /// is none, so with `match_case` a bare letter does not match its accented one.
     pub fn hits(&self, query: &str, match_case: bool) -> Vec<Range<usize>> {
         let needle: Vec<char> = (folded(query, match_case).into_iter())
             .map(|(_, c)| c)
@@ -772,11 +752,8 @@ impl PageText {
 }
 
 /// `s` as Find compares it, each char with the bytes of `s` it came from: its compatibility
-/// decomposition (a ligature its letters, a no-break space a space, an accented letter the
-/// letter and its marks). Unless `match_case`, lower-cased and without its [`accent`]s, so an
-/// accented letter matches its bare letter; a match that a mark it keeps follows is none
-/// ([`PageText::hits`]). A line break is a space, and the zero-width joiner and non-joiner
-/// are passed over.
+/// decomposition, lower-cased and without its [`accent`]s unless `match_case`, so an accented
+/// letter matches its bare letter. A line break is a space; zero-width joiners are dropped.
 fn folded(s: &str, match_case: bool) -> Vec<(Range<usize>, char)> {
     let nfkd = DecomposingNormalizerBorrowed::new_nfkd();
     let mut out = Vec::with_capacity(s.len());
@@ -836,7 +813,6 @@ impl Texts {
         self.cap
     }
 
-    /// The bytes page `page`'s text takes; 0 when it is not held.
     pub fn bytes_of(&self, page: u32) -> usize {
         self.get(page).map_or(0, PageText::bytes)
     }
@@ -846,7 +822,6 @@ impl Texts {
         self.bytes = 0;
     }
 
-    /// The pages held whose text could not be read.
     pub fn lost(&self) -> Vec<u32> {
         (self.pages.iter())
             .filter(|(_, (t, _))| t.lost)

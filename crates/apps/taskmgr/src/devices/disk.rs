@@ -1,12 +1,11 @@
-//! Whole disks: which block devices are disks (`/sys/block`) and their counters
-//! (`/proc/diskstats`).
+//! Whole disks (`/sys/block`) and their counters (`/proc/diskstats`).
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use super::{pcie, read_trim};
 
-/// Bytes per sector in `diskstats` and `size`, whatever the disk's own sector size.
+/// In `diskstats` and `size`, whatever the disk's own sector size.
 pub const SECTOR: u64 = 512;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,26 +33,24 @@ pub struct Disk {
     pub bottleneck: Option<Bottleneck>,
 }
 
-/// The bus link a disk runs at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
-    /// An NVMe drive's PCIe link now, and the most the drive supports.
     Pcie {
         now: pcie::Link,
         max: Option<pcie::Link>,
     },
-    /// A SATA port's rate in Mb/s.
+    /// In Mb/s.
     Sata(u32),
-    /// A USB device's speed in Mb/s.
+    /// In Mb/s.
     Usb(u32),
 }
 
 /// How the bus holds a drive back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bottleneck {
-    /// The PCIe link trained to fewer lanes than both the drive and its slot support.
+    /// Trained to fewer lanes than both the drive and its slot support.
     Lanes { now: u32, of: u32 },
-    /// The slot's PCIe link supports less than the drive's.
+    /// The slot supports less than the drive.
     Slot { slot: pcie::Link, drive: pcie::Link },
     /// A USB 3 drive running at USB 2 speed or slower.
     Usb2,
@@ -63,16 +60,15 @@ pub enum Bottleneck {
 pub struct Stat {
     pub read_sectors: u64,
     pub written_sectors: u64,
-    /// Milliseconds with I/O in flight.
+    /// With I/O in flight.
     pub busy_ms: u64,
     /// Reads and writes completed, and the milliseconds they took together.
     pub ios: u64,
     pub io_ms: u64,
 }
 
-/// Whether block device `name` is a whole disk: backed by a device (not a partition, mapper or
-/// software RAM disk), holding something, and neither an optical drive nor an eMMC's boot or
-/// replay-protected area.
+/// Backed by a device (not a partition, mapper or software RAM disk), holding something, and
+/// neither an optical drive nor an eMMC's boot or replay-protected area.
 pub fn whole(name: &str, has_device: bool, sectors: u64) -> bool {
     let emmc_area = name.starts_with("mmcblk") && (name.contains("boot") || name.ends_with("rpmb"));
     has_device
@@ -83,8 +79,7 @@ pub fn whole(name: &str, has_device: bool, sectors: u64) -> bool {
             .any(|p| name.starts_with(p))
 }
 
-/// The whole disks under `root` (`/` on a live system), by name; `guest` when it is a virtual
-/// machine.
+/// By name. `root` is `/` on a live system; `guest` marks a virtual machine.
 pub fn scan(root: &Path, guest: bool) -> Vec<Disk> {
     let block = root.join("sys/block");
     let Ok(dir) = std::fs::read_dir(&block) else {
@@ -137,9 +132,8 @@ pub fn scan(root: &Path, guest: bool) -> Vec<Disk> {
     out
 }
 
-/// The link block device `at` runs at: its NVMe controller's PCIe link, its SATA port's rate,
-/// or its USB device's speed; none on other buses (virtio, SD, eMMC, NVMe over a network). A
-/// `guest`'s PCIe links are its hypervisor's virtual ones, so they warn of nothing.
+/// No link on other buses than NVMe, SATA and USB. A `guest`'s PCIe links are its hypervisor's
+/// virtual ones, so they warn of nothing.
 fn bus_link(root: &Path, at: &Path, guest: bool) -> (Option<Link>, Option<Bottleneck>) {
     if let Some(ctrl) = nvme_controller(at) {
         if read_trim(&ctrl.join("transport")).as_deref() != Some("pcie") {
@@ -189,8 +183,8 @@ fn bus_link(root: &Path, at: &Path, guest: bool) -> (Option<Link>, Option<Bottle
     (Some(Link::Usb(mbps)), slow.then_some(Bottleneck::Usb2))
 }
 
-/// The rate in Mb/s of SATA port `ataN`'s link, `below` being the path from `ataN` down: the
-/// drive's own link `linkN.P` behind a port multiplier, the SCSI channel `P` in `H:C:T:L`.
+/// In Mb/s. `below` is the path from `ataN` down: the drive's own link is `linkN.P` behind a port
+/// multiplier, the SCSI channel `P` in `H:C:T:L`.
 fn sata_link(root: &Path, n: &str, below: &[&str]) -> Option<u32> {
     let class = root.join("sys/class/ata_link");
     let channel = (below.iter())
@@ -207,8 +201,8 @@ fn sata_link(root: &Path, n: &str, below: &[&str]) -> Option<u32> {
     Some((gbps * 1000.0).round() as u32)
 }
 
-/// Whether a BOS descriptor set, as `bos_descriptors` holds it, lists the SuperSpeed USB device
-/// capability: a USB 3 device on a USB 2 link reports version 2.10 and keeps that capability.
+/// Whether the BOS descriptor set lists the SuperSpeed USB capability: a USB 3 device on a USB 2
+/// link reports version 2.10 and keeps that capability.
 fn superspeed_capable(bos: &[u8]) -> bool {
     const BOS: u8 = 0x0f;
     const DEVICE_CAPABILITY: u8 = 0x10;
@@ -231,8 +225,8 @@ fn superspeed_capable(bos: &[u8]) -> bool {
     false
 }
 
-/// The NVMe controller behind block device `at`: its `device`, or under native multipath, where
-/// `device` is the subsystem, the lowest-numbered controller in it.
+/// The block device's `device`, or under native multipath, where that is the subsystem, the
+/// lowest-numbered controller in it.
 fn nvme_controller(at: &Path) -> Option<std::path::PathBuf> {
     let dev = at.join("device");
     if dev.join("transport").is_file() {
@@ -253,8 +247,7 @@ fn nvme_controller(at: &Path) -> Option<std::path::PathBuf> {
         .map(|(_, p)| p)
 }
 
-/// How a PCIe link running at `now` holds back a drive supporting `drive` in the slot it sits in
-/// supporting `slot` (the slot alone, not the links above it). A link running slower on every
+/// `slot` is the slot's own limit, not that of the links above it. A link running slower on every
 /// lane it should have is left alone: a drive may drop its link speed while idle.
 fn pcie_bottleneck(
     now: pcie::Link,
@@ -270,7 +263,6 @@ fn pcie_bottleneck(
     (slot.0 < drive.0 || slot.1 < drive.1).then_some(Bottleneck::Slot { slot, drive })
 }
 
-/// Every device's counters in `diskstats` text, by name.
 pub fn parse_diskstats(s: &str) -> HashMap<String, Stat> {
     s.lines()
         .filter_map(|l| {
@@ -393,8 +385,7 @@ mod tests {
         );
     }
 
-    /// A block device at `block` on device `dev` (both under `sys/devices`), linked from
-    /// `sys/block` as the kernel links it.
+    /// Both paths are under `sys/devices`, linked from `sys/block` as the kernel links them.
     fn block(r: &Path, block: &str, dev: &str) {
         let (block, dev) = (
             r.join("sys/devices").join(block),
@@ -417,7 +408,7 @@ mod tests {
         }
     }
 
-    /// An NVMe drive `n` in the slot at bridge `port`, its link now and at most and the slot's.
+    /// `port` is the slot's bridge.
     fn nvme(r: &Path, n: u32, port: &str, now: (&str, u32), max: (&str, u32), slot: (&str, u32)) {
         let bridge = format!("pci0000:00/{port}");
         let pci = format!("{bridge}/0000:0{n}:00.0");
@@ -517,8 +508,7 @@ mod tests {
         );
     }
 
-    /// A BOS descriptor set: the header, a USB 2.0 extension and, if `superspeed`, the
-    /// SuperSpeed device capability.
+    /// The header, a USB 2.0 extension and, if `superspeed`, the SuperSpeed device capability.
     fn bos(superspeed: bool) -> Vec<u8> {
         let mut caps = vec![7, 0x10, 0x02, 0x06, 0, 0, 0];
         if superspeed {

@@ -1,12 +1,9 @@
 //! A file over the open limit, shown read-only a page at a time from the one fd held open.
 //!
-//! Page `k` (past the first) starts after the first line break ending in the `page` bytes from
-//! `k * page`, else at a character boundary there, so a page holds at most `2 * page` bytes and
-//! no line runs across two pages unless it is longer than a page. Only the page shown is held,
-//! with the start, line breaks before and line's characters before each page counted so far:
-//! every read is bounded however large the file. Every read past the first page (a page turn, a
-//! count, Go To, Find, a copy) runs on a walk on a thread of its own ([`walk`]), so a disk that
-//! stops answering never holds the window.
+//! Page `k` (past the first) starts after the first line break ending in the `page` bytes from `k *
+//! page`, else at a character boundary there: a page holds at most `2 * page` bytes, and only a
+//! line longer than a page runs across two. Every read past the first page runs on a thread
+//! ([`walk`]), so a disk that stops answering never holds the window.
 
 mod view;
 pub(crate) mod walk;
@@ -24,7 +21,7 @@ pub(crate) const PAGE_BYTES: u64 = 1 << 20;
 /// What the search for a page's first line break reads at a time.
 const PROBE: usize = 64 << 10;
 
-/// What a change to the file is told by: its identity, size and modification time.
+/// What a change to the file is told by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Seen {
     dev: u64,
@@ -44,7 +41,6 @@ impl Seen {
     }
 }
 
-/// How the file differs from the one opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
     /// Text was added past its end: every page shown still matches it.
@@ -67,9 +63,9 @@ pub(crate) struct Paged {
     opened: Seen,
     page_bytes: u64,
     encoding: Encoding,
-    /// LF (a CRLF break ends in one) or CR: whichever the first page breaks its lines with.
+    /// Of the first page: LF (a CRLF break ends in one) or CR.
     line_end: LineEnd,
-    /// Where the text starts, past a BOM.
+    /// Past a BOM.
     start: u64,
     count: usize,
     /// Where each page counted so far starts, how many line breaks come before it, and how many
@@ -79,17 +75,16 @@ pub(crate) struct Paged {
     cols_before: Vec<u64>,
     /// The last page start found past the counted ones, so a jump probes it once.
     probed: Option<(usize, u64)>,
-    /// The page shown.
     pub(crate) page: usize,
-    /// The change note was raised; it is raised once.
+    /// The change note is raised once.
     noted: bool,
     /// A change a walk saw, for the window to note.
     change: Option<Change>,
 }
 
 impl Paged {
-    /// Opens `path` read as `read_as`, or detecting the encoding from its BOM, else from whether
-    /// its first page is UTF-8. A FIFO or device fails without blocking.
+    /// With `read_as` None, the BOM tells the encoding, else whether the first page is UTF-8. A
+    /// FIFO or device fails without blocking.
     pub(crate) fn open(
         path: &Path,
         read_as: Option<Encoding>,
@@ -118,7 +113,7 @@ impl Paged {
             Some(e) => e,
             None => match std::str::from_utf8(&head) {
                 Ok(_) => Encoding::Utf8,
-                // A character cut by the end of the page is still UTF-8.
+                // A character cut by the end of the page.
                 Err(e) if e.error_len().is_none() => Encoding::Utf8,
                 Err(_) => Encoding::of_system(),
             },
@@ -153,8 +148,7 @@ impl Paged {
         Ok(paged)
     }
 
-    /// A second view of the same file through its own fd, with the counts made so far, for a
-    /// walk on another thread.
+    /// Has its own fd and the counts made so far, for a walk on another thread.
     pub(crate) fn try_clone(&self) -> io::Result<Paged> {
         Ok(Paged {
             file: self.file.try_clone()?,
@@ -166,8 +160,8 @@ impl Paged {
         })
     }
 
-    /// Takes the counts `other`, a clone of this view, made past this one's. Whether `other` is
-    /// a view of the same file read the same way; nothing is taken from another.
+    /// Takes the counts a clone made past this view's. False, with nothing taken, when `other` is
+    /// not a view of the same file read the same way.
     pub(crate) fn absorb(&mut self, other: Paged) -> bool {
         let view = |p: &Paged| (p.opened, p.encoding, p.page_bytes, p.start);
         if view(&other) != view(self) {
@@ -207,7 +201,7 @@ impl Paged {
         self.opened.len
     }
 
-    /// The format the file is read in, which Save As shows.
+    /// For Save As.
     pub(crate) fn format(&self) -> Format {
         Format {
             encoding: self.encoding,
@@ -231,7 +225,7 @@ impl Paged {
         }
     }
 
-    /// `c`, `\n` or `\r`, as one unit of the encoding.
+    /// `c` is `\n` or `\r`.
     fn ascii(&self, c: u8) -> &'static [u8] {
         const LF: [&[u8]; 3] = [b"\n", b"\n\0", b"\0\n"];
         const CR: [&[u8]; 3] = [b"\r", b"\r\0", b"\0\r"];
@@ -243,7 +237,6 @@ impl Paged {
         }
     }
 
-    /// The unit lines break on.
     fn newline(&self) -> &'static [u8] {
         match self.line_end {
             LineEnd::Cr => self.ascii(b'\r'),
@@ -256,7 +249,7 @@ impl Paged {
         bytes[..bytes.len() - bytes.len() % unit].chunks_exact(unit)
     }
 
-    /// The line breaks in `bytes`, which start on a character.
+    /// `bytes` start on a character.
     fn breaks_in(&self, bytes: &[u8]) -> u64 {
         match self.unit() {
             1 => {
@@ -267,7 +260,7 @@ impl Paged {
         }
     }
 
-    /// The characters in `bytes`, which start on one: what Col counts.
+    /// What Col counts. `bytes` start on a character.
     fn chars_in(&self, bytes: &[u8]) -> u64 {
         match self.encoding {
             Encoding::Utf8 => bytes.iter().filter(|&&b| b & 0xC0 != 0x80).count() as u64,
@@ -286,7 +279,7 @@ impl Paged {
         }
     }
 
-    /// Where page `k` starts: from the counts, else probed once and kept.
+    /// From the counts, else probed once and kept.
     fn boundary(&mut self, k: usize) -> io::Result<u64> {
         if let Some(&at) = self.starts.get(k) {
             return Ok(at);
@@ -367,7 +360,7 @@ impl Paged {
         Ok(Page { text, cut })
     }
 
-    /// Page `k`'s bytes, at most `2 * page_bytes` of them; fewer when the file shrank.
+    /// At most `2 * page_bytes`; fewer when the file shrank.
     fn bytes(&mut self, k: usize) -> io::Result<Vec<u8>> {
         let last = k + 1 == self.count;
         let from = self.boundary(k)?;
@@ -392,7 +385,7 @@ impl Paged {
         Ok(bytes)
     }
 
-    /// How many pages are counted: each of them has its start and the lines before it.
+    /// Pages with a known start and line number.
     pub(crate) fn counted(&self) -> usize {
         self.starts.len()
     }
@@ -411,8 +404,7 @@ impl Paged {
         Some((*self.breaks_before.get(k)?, *self.cols_before.get(k)?))
     }
 
-    /// The page that may hold 0-based line `line` once the pages are counted that far; `None`
-    /// while that takes another page counted.
+    /// The page that may hold 0-based line `line`; None while that takes another page counted.
     pub(crate) fn counted_page_of(&self, line: u64) -> Option<usize> {
         let k = (self.breaks_before)
             .partition_point(|&b| b <= line)
@@ -441,8 +433,7 @@ impl Paged {
         Ok(Some(Some((k, (line - self.breaks_before[k]) as usize))))
     }
 
-    /// How the file changed, shrank, grew, or another file took its name since it opened, the
-    /// first time that is seen.
+    /// The first change seen since the file was opened.
     pub(crate) fn changed(&mut self) -> Option<Change> {
         if self.noted {
             return None;
@@ -460,19 +451,18 @@ impl Paged {
         Some(change)
     }
 
-    /// Keeps the first change [`Paged::changed`] sees for [`Paged::take_change`].
     pub(crate) fn look_for_change(&mut self) {
         if let Some(change) = self.changed() {
             self.change = Some(change);
         }
     }
 
-    /// The change a walk saw, once.
+    /// Once.
     pub(crate) fn take_change(&mut self) -> Option<Change> {
         self.change.take()
     }
 
-    /// Whether `path` names the file this view holds.
+    /// Whether `path` names this file.
     pub(crate) fn is(&self, path: &Path) -> bool {
         std::fs::metadata(path)
             .is_ok_and(|m| (m.dev(), m.ino()) == (self.opened.dev, self.opened.ino))
@@ -489,7 +479,7 @@ impl Paged {
     }
 }
 
-/// Reads into `buf` from `at` until it is full or the file ends, giving the bytes read.
+/// Until `buf` is full or the file ends; returns the bytes read.
 fn read_full_at(file: &File, buf: &mut [u8], at: u64) -> io::Result<usize> {
     let mut got = 0;
     while got < buf.len() {

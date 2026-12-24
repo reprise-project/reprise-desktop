@@ -35,8 +35,6 @@ fn scope(unit: &str, app: &str, pids: &[i32]) -> Scope {
     }
 }
 
-/// The user's manager, an editor in a scope with a helper under it, a terminal outside every
-/// scope with a shell under it, two services and root's daemon.
 fn procs() -> Vec<ProcRow> {
     vec![
         p(1, 0, "systemd", 0, 0.0),
@@ -463,7 +461,6 @@ fn a_helper_with_a_window_is_a_program_that_end_task_may_close() {
     assert!(!sound.background && sound.helper && sound.may_end_task());
 }
 
-/// A process of the user's started as `line`, its arguments split at spaces.
 fn run(pid: i32, ppid: i32, line: &str) -> ProcRow {
     let name = line.split(' ').next().unwrap().rsplit('/').next().unwrap();
     let c = crate::procfs::parse_cmdline(line.replace(' ', "\0").as_bytes(), name);

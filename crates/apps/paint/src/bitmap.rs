@@ -1,6 +1,5 @@
-//! The picture: 0xAARRGGBB pixels with straight alpha in rows, and the whole-picture operations
-//! of the Image menu. Tools paint opaque; transparency comes in with an opened or pasted picture,
-//! and every fully transparent pixel is [`TRANSPARENT`], so a fill takes them as one colour.
+//! The picture: 0xAARRGGBB pixels with straight alpha. Every fully transparent pixel is
+//! [`TRANSPARENT`], so a fill takes them as one colour.
 
 use image::RgbaImage;
 use repriseapp::picture::{self, Effect, Filter};
@@ -17,8 +16,7 @@ pub const WHITE: u32 = 0xFFFF_FFFF;
 pub const BLACK: u32 = 0xFF00_0000;
 pub const TRANSPARENT: u32 = 0x00FF_FFFF;
 
-/// Straight-alpha `p` drawn over straight-alpha `under`; every pixel Paint lays on the picture
-/// goes through here.
+/// Straight alpha over straight alpha.
 pub fn over(p: u32, under: u32) -> u32 {
     let a = p >> 24;
     match a {
@@ -38,7 +36,7 @@ fn normal(p: u32) -> u32 {
     if p >> 24 == 0 { TRANSPARENT } else { p }
 }
 
-/// The size [`Bitmap::skewed`] grows a `w` x `h` picture to, in `i64` so a steep angle cannot wrap.
+/// In `i64`, so a steep angle cannot wrap.
 pub fn skewed_size(w: i32, h: i32, h_deg: i32, v_deg: i32) -> (i64, i64) {
     let grow = |side: i32, deg: i32| {
         (f64::from(side) * f64::from(deg).to_radians().tan().abs()).round() as i64
@@ -68,7 +66,7 @@ impl Bitmap {
         self.at(x, y).map(|i| self.px[i])
     }
 
-    /// Sets one pixel; points off the picture are dropped.
+    /// Points off the picture are dropped.
     pub fn set(&mut self, x: i32, y: i32, c: u32) {
         if let Some(i) = self.at(x, y) {
             self.px[i] = c;
@@ -92,7 +90,7 @@ impl Bitmap {
         }
     }
 
-    /// The pixels under `r`, with `outside` where `r` leaves the picture.
+    /// `outside` fills where `r` leaves the picture.
     pub fn copy(&self, r: Rect, outside: u32) -> Bitmap {
         let mut out = Bitmap::new(r.width, r.height, outside);
         for y in 0..out.h {
@@ -105,15 +103,14 @@ impl Bitmap {
         out
     }
 
-    /// Lays `c` over the pixel at `(x, y)` with [`over`].
+    /// With [`over`].
     pub fn blend(&mut self, x: i32, y: i32, c: u32) {
         if let Some(d) = self.get(x, y) {
             self.set(x, y, over(c, d));
         }
     }
 
-    /// Lays `src` over the picture with its top-left at `(x, y)`, leaving out the pixels `skip`
-    /// names by index and colour.
+    /// `(x, y)` is the top-left; `skip` takes a pixel's index and colour.
     pub fn lay_over(&mut self, x: i32, y: i32, src: &Bitmap, skip: impl Fn(usize, u32) -> bool) {
         for sy in 0..src.h {
             for sx in 0..src.w {
@@ -134,8 +131,7 @@ impl Bitmap {
         }
     }
 
-    /// Fills the 4-connected run of pixels the colour of `(x, y)` with `c`; the changed bounds,
-    /// or None when nothing changed.
+    /// 4-connected; returns the changed bounds, None when nothing changed.
     pub fn flood(&mut self, x: i32, y: i32, c: u32) -> Option<Rect> {
         let target = self.get(x, y)?;
         if target == c {
@@ -207,8 +203,8 @@ impl Bitmap {
         ))
     }
 
-    /// Slanted by `h_deg` (rows shift right going down) and `v_deg` (columns shift down going
-    /// right), grown to hold the result; uncovered pixels are `bg`.
+    /// Slants rows right by `h_deg` and columns down by `v_deg`, grown to hold the result;
+    /// uncovered pixels are `bg`.
     pub fn skewed(&self, h_deg: i32, v_deg: i32, bg: u32) -> Bitmap {
         let (th, tv) = (
             (h_deg as f64).to_radians().tan(),
@@ -242,7 +238,7 @@ impl Bitmap {
         Bitmap::from_rgba(&rgba)
     }
 
-    /// Inverts the colours under `r`, opaque so it shows on clear pixels too.
+    /// Opaque, so it shows on clear pixels too.
     pub fn invert_rect(&mut self, r: Rect) {
         let r = r.intersect(&self.bounds());
         if r.is_empty() {
@@ -256,7 +252,7 @@ impl Bitmap {
         }
     }
 
-    /// The picture on a `w`x`h` sheet, kept at the top-left, new area `bg`.
+    /// Kept at the top-left; new area is `bg`.
     pub fn with_size(&self, w: i32, h: i32, bg: u32) -> Bitmap {
         self.copy(Rect::new(0, 0, w.max(1), h.max(1)), bg)
     }
@@ -332,7 +328,7 @@ impl Bitmap {
             .collect()
     }
 
-    /// The picture drawn over `under`, as premultiplied canvas pixels.
+    /// Over `under`, as premultiplied canvas pixels.
     pub fn on(&self, under: u32) -> Vec<u32> {
         self.px.iter().map(|&p| over(p, under)).collect()
     }

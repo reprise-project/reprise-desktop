@@ -1,14 +1,8 @@
-//! A sound or video file's length and a song's tags, for the details panes, a Music folder's
-//! Track, Title, Artist, Album and Length columns and a Videos folder's Length, and a picture's date taken and
-//! size, read off its first bytes, for a picture folder's Date Taken and Dimensions. One batch at a
-//! time reads the selection once it has rested on it for [`SETTLE`] and a pane shows the answer,
-//! then, while Details shows a song or picture column, the files on and near the view, and while the
-//! view sorts by one, in any mode, the listing's others in order: up to [`BATCH`] a batch, or as
-//! many pictures as fit in [`PICTURES_FOR`]. A new listing or selection stops a column batch; the
-//! files it did not reach go first in the next.
-//! Answers outlive the listing, so going back to a folder reads none of its songs again; F5 reads
-//! them anew. What `ffprobe` read is also kept on disk ([`MediaCache`]) and taken from there before
-//! the first batch in a folder.
+//! A sound or video file's length and a song's tags, read by `ffprobe`, and a picture's date taken
+//! and size, read off its first bytes, for the details panes and a media folder's columns. One
+//! batch at a time reads the selection once it has rested for [`SETTLE`], then the files a shown
+//! column lacks near the view, then those a sort by one lacks. Answers outlive the listing until
+//! F5; what `ffprobe` read is also kept on disk ([`MediaCache`]).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -29,8 +23,7 @@ use reprisekit::tr;
 use crate::Explorer;
 use crate::settings::{PICTURE_FIELDS, SONG_FIELDS};
 
-/// How long the selection rests on a file before it is probed, so holding an arrow key down a
-/// folder probes only the row it stops on.
+/// So holding an arrow key down a folder probes only the row it stops on.
 const SETTLE: Duration = Duration::from_millis(300);
 
 /// How long a probe that found the thumbnailers' slots busy, or ran out of time, waits before it
@@ -53,7 +46,6 @@ fn stamp(it: &Item) -> Stamp {
     (it.size, it.modified, it.changed)
 }
 
-/// What a [`Want`] reads its file as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum As {
     Sound,
@@ -75,10 +67,8 @@ pub(crate) struct MediaProbes {
     stale: HashSet<PathBuf>,
     /// The file the selection last asked for.
     wanted: Option<Want>,
-    /// Bumped as `wanted` changes: a probe that wakes from [`SETTLE`] to another number skips
-    /// `ffprobe`.
+    /// A probe that wakes from [`SETTLE`] to another number skips `ffprobe`.
     generation: Arc<AtomicU64>,
-    /// A probe job is out.
     running: bool,
     /// Stops the column batch that is out, so a new listing or selection need not wait for it.
     halt: Option<Arc<AtomicBool>>,
@@ -116,7 +106,6 @@ pub(crate) struct MediaProbes {
     resorts: usize,
 }
 
-/// Which columns' facts are wanted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Columns {
     songs: bool,
@@ -140,7 +129,6 @@ impl Columns {
     }
 }
 
-/// Reads files' details: [`reprisefs::media::probe`], or a stand-in under test.
 type ProbeFn = dyn Fn(&[(&Path, bool)], &AtomicBool) -> Vec<Probe> + Send + Sync;
 
 impl Default for MediaProbes {
@@ -215,7 +203,6 @@ impl MediaProbes {
         want_of(it).is_some_and(|w| self.outstanding(&w))
     }
 
-    /// [`MediaProbes::unread`] of a picture.
     pub(crate) fn unread_picture(&self, it: &Item) -> bool {
         picture_of(it).is_some_and(|w| self.outstanding(&w))
     }
@@ -283,15 +270,13 @@ impl MediaProbes {
         (self.later).retain(|path, n| *n > 1 || Some(path) == wanted);
     }
 
-    /// The listing's rows changed or moved.
     pub(crate) fn rows_moved(&mut self) {
         self.rows += 1;
     }
 
-    /// A listing of `items` replaces the last. Past [`KEEP`] answers, every answer for a file
-    /// outside it is dropped at once, and its folder's are taken from the disk again when wanted. A listing of another place stops the running batch; one of
-    /// the same place lets it finish, as a folder being written to relists every second and its
-    /// answers are checked against the files' stamps as they land.
+    /// Past [`KEEP`] answers, those for files outside `items` are dropped. A listing of another
+    /// place stops the running batch; one of the same place lets it finish, as a folder being
+    /// written to relists every second.
     pub(crate) fn relisted(&mut self, items: &[Item], same_place: bool) {
         self.listing += 1;
         if !same_place {
@@ -313,7 +298,7 @@ impl MediaProbes {
         }
     }
 
-    /// Stops the column batch that is out; it lands with the answers it has.
+    /// It lands with the answers it has.
     fn stop_batch(&self) {
         if let Some(halt) = &self.halt {
             halt.store(true, Ordering::Relaxed);
@@ -333,8 +318,6 @@ impl Drop for MediaProbes {
 }
 
 impl Explorer {
-    /// Whether a details pane shows the selection's details: the task pane's Details, or the
-    /// shell's details pane.
     fn details_shown(&self, ctx: &Ctx) -> bool {
         match self.shell_on {
             true => self.settings.details_pane,
@@ -342,9 +325,8 @@ impl Explorer {
         }
     }
 
-    /// Asks for the details of item `sel`, the single selection, when it is a sound or video
-    /// file not read yet; None stops asking. Then queues the files a column lacks. An answer
-    /// fills the item's song cells and rebuilds the panes when it is the selection's.
+    /// Asks for the details of item `sel`, the single selection (None stops asking), then queues
+    /// the files a column lacks.
     pub(crate) fn read_media(&mut self, sel: Option<usize>, ctx: &Ctx) {
         let want = (sel.and_then(|i| self.items.get(i)))
             .and_then(want_of)
@@ -368,9 +350,8 @@ impl Explorer {
         self.read_song_cells(ctx);
     }
 
-    /// Reads, a batch at a time, the files a song or picture column lacks near the view, which
-    /// every frame follows, and all of them for a sort by the column; the column hidden, or the
-    /// view leaving Details and that sort, stops it.
+    /// Reads, a batch at a time, the files a song or picture column lacks near the view, and all of
+    /// them for a sort by the column.
     pub(crate) fn read_song_cells(&mut self, ctx: &Ctx) {
         if self.closing {
             return;
@@ -379,7 +360,6 @@ impl Explorer {
         self.next_column_probe(ctx);
     }
 
-    /// The columns Details shows or the view sorts by.
     fn columns_wanted(&self) -> Columns {
         let shown = |of: &[Field]| {
             self.sorted_by(of)
@@ -396,8 +376,7 @@ impl Explorer {
         sorted.is_some_and(|f| of.contains(f))
     }
 
-    /// Queues the files on and near the view that [`Self::columns_wanted`] lack, anew as the rows,
-    /// the view or the columns change, and the others while the view sorts by one of these.
+    /// Anew as the rows, the view or the columns change.
     fn queue_song_cells(&mut self, ctx: &Ctx) {
         let columns = self.columns_wanted();
         if columns == Columns::default() {
@@ -488,8 +467,7 @@ impl Explorer {
         self.show_answers(rows, ctx)
     }
 
-    /// Starts the next batch while nothing runs: up to [`BATCH`] queued files, or [`PICTURES`],
-    /// still listed and unread, after the answers on disk for their folders.
+    /// Only while nothing runs, and after the answers on disk for the files' folders.
     fn next_column_probe(&mut self, ctx: &Ctx) {
         if self.media.running || self.load_kept(ctx) {
             return;
@@ -559,10 +537,9 @@ impl Explorer {
     }
 
     /// The answers for `wants`, in order and maybe fewer: None when the selection moved on before
-    /// it was probed. The files a column batch did not reach are queued again. An answer for a file
-    /// since changed or gone is dropped; then the probe the selection wants now starts. A busy
-    /// slot or a timeout asks once more, the selection's after [`RETRY`] and a column's after the
-    /// rest of the queue; a second one gives the file up until the next listing.
+    /// it was probed. An answer for a file since changed or gone is dropped. A busy slot or a
+    /// timeout asks once more, the selection's after [`RETRY`] and a column's after the rest of the
+    /// queue; a second one gives the file up until the next listing.
     fn media_landed(&mut self, wants: Vec<Want>, got: Option<Vec<Probe>>, ctx: &mut Ctx) -> Reply {
         self.media.running = false;
         let column = self.media.halt.take().is_some();
@@ -711,7 +688,6 @@ fn keep(cache: Arc<MediaCache>, wants: &[Want], got: &[Probe]) {
     }
 }
 
-/// What reading `it` asks for, when it is a sound or video file.
 fn want_of(it: &Item) -> Option<Want> {
     let mime = it.mime.as_deref().filter(|_| !it.is_dir)?;
     let audio = reprisefs::media::is_audio(mime);
@@ -722,7 +698,6 @@ fn want_of(it: &Item) -> Option<Want> {
     })
 }
 
-/// What reading `it` for a picture column asks for, when it is a picture.
 fn picture_of(it: &Item) -> Option<Want> {
     it.is_image().then(|| Want {
         path: it.path.clone(),
@@ -749,7 +724,6 @@ pub(crate) fn read_picture(path: &Path) -> Probe {
     }
 }
 
-/// Fills `e`'s Track, Title, Artist, Album and Length cells from `media`, blank where it has none.
 pub(crate) fn song_cells(e: &mut Entry, media: Option<&Media>) {
     let tag = |t: Option<&String>| t.cloned().unwrap_or_default();
     e.track = (media.and_then(|m| m.track))
@@ -763,7 +737,6 @@ pub(crate) fn song_cells(e: &mut Entry, media: Option<&Media>) {
         .unwrap_or_default();
 }
 
-/// Fills `e`'s Date Taken and Dimensions cells from `media`, blank where it has none.
 pub(crate) fn picture_cells(e: &mut Entry, media: Option<&Media>, is_12h: bool) {
     e.taken = (media.and_then(|m| m.taken))
         .map(|t| reprisefs::listing::date_text(t, is_12h))
@@ -786,9 +759,8 @@ pub(crate) fn picture_key(field: Field, media: Option<&Media>) -> SongKey {
     }
 }
 
-/// `field`'s sort key for a probed file: a song's track, its title, artist or album as names sort
-/// ([`folded_key`], so case and accent twins tie and fall to the track, then the name), the
-/// album then by track, its length; files not read sort as blank. None for any other field.
+/// Text sorts as names do ([`folded_key`]), so case and accent twins tie; an album then sorts by
+/// track. Files not read sort as blank. None for a field that is no song's.
 pub(crate) fn song_key(field: Field, media: Option<&Media>) -> Option<SongKey> {
     let text = |t: Option<&String>| folded_key(t.map_or("", String::as_str));
     Some(match field {
@@ -831,7 +803,6 @@ mod tests {
         }
     }
 
-    /// A batch stand-in answering each file with `f`.
     fn each(f: impl Fn(&Path, bool) -> Probe + Send + Sync + 'static) -> Arc<ProbeFn> {
         Arc::new(move |files: &[(&Path, bool)], _: &AtomicBool| {
             files.iter().map(|(p, a)| f(p, *a)).collect()
@@ -982,7 +953,6 @@ mod tests {
         assert_eq!(*probed.lock().unwrap(), ["a.mp3", "b.mp3", "b.mp3"]);
     }
 
-    /// Track `n` of album `album` by The Band, `secs` long.
     fn track(album: &str, n: u32, secs: u64) -> Media {
         Media {
             length: Some(Duration::from_secs(secs)),
@@ -1249,7 +1219,6 @@ mod tests {
         batches
     }
 
-    /// Shows Details and waits for its first column batch to be out.
     fn first_batch(ex: &mut Explorer, ctx: &mut Ctx) {
         ex.run(Command::Mode(Mode::Details), ctx);
         crate::tests::wake_until(ex, ctx, |ex| ex.media.halt.is_some());

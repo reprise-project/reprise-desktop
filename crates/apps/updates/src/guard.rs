@@ -1,6 +1,5 @@
 //! The packages an uninstall, or a package file's install, may not remove: Reprise's own, and those
-//! the system marks essential (pacman's HoldPkg and the `base` package with its members, dpkg's
-//! essential, protected and required ones).
+//! the system marks essential.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -9,8 +8,7 @@ use std::sync::OnceLock;
 use reprisekit::controls::installsheet::Verb;
 use reprisekit::tr;
 
-/// The names Reprise's packages install as: packaging/arch's pkgname and provides, the .deb's
-/// Package.
+/// packaging/arch's pkgname and provides, and the .deb's Package.
 pub const OWN: [&str; 2] = ["reprise", "reprise-git"];
 
 /// What pacman.conf ships as HoldPkg, assumed when it sets none.
@@ -21,14 +19,11 @@ const BASE: &str = "base";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Why {
-    /// The system marks it essential.
     System,
-    /// One of [`OWN`].
     Reprise,
 }
 
-/// The packages in `set` (the target and every package that goes with it) a removal may not take,
-/// given the names the system marks `essential`: sorted by why, then by name.
+/// `set` is the target and every package that goes with it. Sorted by why, then by name.
 pub fn blocks(set: &[&str], essential: &BTreeSet<String>) -> Vec<(Why, String)> {
     let mut out: Vec<(Why, String)> = set
         .iter()
@@ -57,8 +52,7 @@ pub fn spelled(verb: Verb) -> &'static str {
     }
 }
 
-/// The sheet's note when `verb` would remove non-empty `blocks`: "Uninstalling it would remove
-/// glibc (needed by the system) and reprise (part of Reprise)."
+/// "Uninstalling it would remove glibc (needed by the system) and reprise (part of Reprise)."
 pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
     const LISTED: usize = 6;
     let group = |why: Why, reason: &str| {
@@ -89,7 +83,7 @@ pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
     tr!("guard-refusal", verb = spelled(verb), parts = parts)
 }
 
-/// `names` as one list in the locale's way: "a, b, c".
+/// In the locale's way: "a, b, c".
 pub fn listed(names: &[&str]) -> String {
     let mut names = names.iter();
     let first = names.next().map(|n| n.to_string()).unwrap_or_default();
@@ -98,8 +92,8 @@ pub fn listed(names: &[&str]) -> String {
     })
 }
 
-/// The note for an uninstall's dry run PackageKit refused because it would remove packages the
-/// system holds: [`refusal`] listing the packages its `details` name, else the details.
+/// The note for a dry run PackageKit refused over packages the system holds: [`refusal`] with those
+/// `details` names, else the details.
 pub fn held(details: &str) -> String {
     match held_names(details) {
         Some(names) => named(&names),
@@ -125,10 +119,9 @@ fn held_names(details: &str) -> Option<Vec<&str>> {
     (!names.is_empty() && names.iter().all(|n| is_package(n))).then_some(names)
 }
 
-/// The packages a dry run that failed on unmet dependencies says would lose one, from apt's lines
-/// "  dpkg: PreDepends: libc6 (>= 2.38) but it is not going to be installed". apt translates the
-/// dependency type, so a line is known by its shape: indented, a package name and its colon, the
-/// type and its colon, then the package depended on.
+/// Packages that would lose a dependency, from apt's lines such as "  dpkg: PreDepends: libc6 (>=
+/// 2.38) but it is not going to be installed". apt translates the type, so a line is known by its
+/// shape: indented, a name, a type, the package depended on.
 pub fn unmet(details: &str) -> Vec<&str> {
     details
         .lines()
@@ -142,9 +135,8 @@ pub fn unmet(details: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The sheet's note for an uninstall of `target` whose dry run failed with `details`, and whether
-/// it refuses: [`refusal`] when the target or a package `details` names as losing a dependency is
-/// one `essential` (given that set) marks or Reprise's own, else the details as they are.
+/// The note for a dry run that failed with `details`, and whether it refuses: when the target or a
+/// package that would lose a dependency is essential or Reprise's own.
 pub fn dry_run_failed(
     target: &str,
     details: &str,
@@ -176,8 +168,7 @@ fn is_package(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "+-._@:".contains(c))
 }
 
-/// HoldPkg's names and patterns in pacman.conf `text`: every HoldPkg line under `[options]`, `#`
-/// starting a comment, or pacman's shipped default when there is none.
+/// Every HoldPkg name and pattern under `[options]`, or pacman's shipped default without one.
 pub fn hold_pkg(text: &str) -> Vec<String> {
     let mut section = "";
     let mut names = Vec::new();
@@ -202,8 +193,8 @@ pub fn hold_pkg(text: &str) -> Vec<String> {
     names
 }
 
-/// A package from its pacman local db `desc` file. `depends` holds bare names; `provides` and
-/// `conflicts` keep their versions (`libfoo.so=1-64`, `foo<2`).
+/// From pacman's local db `desc` file. `depends` holds bare names; `provides` and `conflicts` keep
+/// their versions (`libfoo.so=1-64`, `foo<2`).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Desc {
     pub name: String,
@@ -213,7 +204,7 @@ pub(crate) struct Desc {
     pub optional: Vec<String>,
     /// Somebody asked for it: it did not come for another package.
     pub asked: bool,
-    /// Its installed size in bytes.
+    /// In bytes.
     pub size: Option<u64>,
     groups: Vec<String>,
     pub provides: Vec<String>,
@@ -314,7 +305,7 @@ fn set(pattern: &[u8], c: u8) -> Option<(bool, &[u8])> {
     }
 }
 
-/// The `desc` files of the packages pacman's local db holds; none without one.
+/// The packages' `desc` files as text; none without a pacman db.
 pub(crate) fn pacman_installed() -> impl Iterator<Item = String> {
     std::fs::read_dir(PACMAN_LOCAL)
         .into_iter()
@@ -323,9 +314,8 @@ pub(crate) fn pacman_installed() -> impl Iterator<Item = String> {
         .filter_map(|e| std::fs::read_to_string(e.path().join("desc")).ok())
 }
 
-/// What pacman marks essential, from pacman.conf `conf` and the local db's `desc` files: HoldPkg's
-/// names and the installed packages its patterns match, the `base` package, what it depends on,
-/// and the members of the `base` group.
+/// HoldPkg's names and the installed packages its patterns match, the `base` package, what it
+/// depends on, and the members of the `base` group.
 fn pacman_essential(conf: &str, descs: impl IntoIterator<Item = String>) -> BTreeSet<String> {
     let hold = hold_pkg(conf);
     let mut out: BTreeSet<String> = hold.iter().cloned().collect();
@@ -342,13 +332,11 @@ fn pacman_essential(conf: &str, descs: impl IntoIterator<Item = String>) -> BTre
     out
 }
 
-/// The dpkg format [`dpkg_essential`] reads.
 const DPKG_FORMAT: &str = "${Package}\t${Architecture}\t${Essential}\t${Priority}\t${Protected}\n";
 
-/// The packages `dpkg-query -W -f DPKG_FORMAT` lists as `Essential: yes`, `Protected: yes` or
-/// `Priority: required`, as apt names them: `name:arch`, and the plain name too for the `native`
-/// architecture and `all`, or for every one when `native` is unknown (empty), so the guard
-/// refuses rather than misses. A dpkg older than `Protected` leaves that field empty.
+/// The packages marked `Essential: yes`, `Protected: yes` or `Priority: required`, as apt names
+/// them: `name:arch`, and the plain name for the `native` architecture and `all`, or for every one
+/// when `native` is unknown (empty), so the guard refuses rather than misses.
 pub(crate) fn dpkg_essential(out: &str, native: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for l in out.lines() {
@@ -369,8 +357,7 @@ pub(crate) fn dpkg_essential(out: &str, native: &str) -> BTreeSet<String> {
     names
 }
 
-/// The packages among `set` this system marks essential: pacman's where its database is, else
-/// dpkg's given its `native` architecture (the one `set` was named with), else none.
+/// Pacman's where its database is, else dpkg's; `native` is the one `set` was named with.
 pub fn essential(set: &[&str], native: &str) -> BTreeSet<String> {
     if Path::new(PACMAN_LOCAL).is_dir() {
         let conf = std::fs::read_to_string(PACMAN_CONF).unwrap_or_default();
@@ -393,8 +380,7 @@ fn run(cmd: &str, args: &[&str]) -> std::io::Result<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// dpkg's native architecture, kept once read: empty on a pacman system or when dpkg names none,
-/// and read again on the next call then.
+/// Kept once read. Empty on a pacman system or when dpkg names none, and asked again then.
 pub fn native_arch() -> &'static str {
     static NATIVE: OnceLock<String> = OnceLock::new();
     if let Some(native) = NATIVE.get() {
@@ -410,9 +396,8 @@ pub fn native_arch() -> &'static str {
     }
 }
 
-/// Package `name` of architecture `arch` as apt writes it on a system whose native architecture is
-/// `native`: `name:arch` for another architecture than `native` and `all`, else the plain name. An
-/// empty `native` keeps every name plain, which [`dpkg_essential`] matches.
+/// As apt writes it: `name:arch` for a foreign architecture, else the plain name. An empty `native`
+/// keeps every name plain, which [`dpkg_essential`] matches.
 pub fn arch_name(name: &str, arch: &str, native: &str) -> String {
     if native.is_empty() || arch.is_empty() || arch == native || arch == "all" {
         name.to_string()
@@ -525,9 +510,8 @@ mod tests {
         assert!(unmet("Failed to download: http://archive.ubuntu.com/ubuntu").is_empty());
     }
 
-    /// German apt output, every line from apt's de.po msgstrs (the header, Depends, PreDepends,
-    /// "but it is not going to be installed"): one package has a second dependency on an indented
-    /// line, and apt-get's "name :" also parses.
+    /// From apt's de.po msgstrs. One package has a second dependency on an indented line, and
+    /// apt-get's "name :" also parses.
     #[test]
     fn translated_unmet_dependencies_are_known_by_their_shape() {
         let details = "Die folgenden Pakete haben unerfüllte Abhängigkeiten:\n  \

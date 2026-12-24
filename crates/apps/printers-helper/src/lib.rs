@@ -1,7 +1,6 @@
 //! reprise-printers-helper: the printer changes Printers makes as root for an account cupsd
-//! refuses, when cups-pk-helper is not installed. Its command line is a list of [`Verb`]s, each a
-//! word and a fixed number of arguments; each verb runs one of CUPS's own tools against cupsd's
-//! socket. `main.rs` states what it takes and refuses.
+//! refuses, when cups-pk-helper is not installed. Each [`Verb`] runs one of CUPS's own tools
+//! against cupsd's socket.
 
 use std::fs::File;
 use std::io::{Seek, Write};
@@ -20,9 +19,8 @@ pub const MAX_NAME: usize = 127;
 const MAX_VALUE: usize = 1023;
 /// The longest device search, in seconds.
 const MAX_SECS: u32 = 600;
-/// The most verbs one run takes.
 pub const MAX_VERBS: usize = 4096;
-/// The queue settings `queue-setting` sets: those a renamed queue carries over.
+/// What `queue-setting` sets: the settings a renamed queue carries over.
 pub const SETTINGS: &[&str] = &[
     "printer-error-policy",
     "printer-op-policy",
@@ -46,7 +44,6 @@ const QUEUE_PREFIXES: &[&str] = &[
     "member-",
 ];
 
-/// Where a new queue's driver comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Driver {
     /// IPP Everywhere: lpadmin asks the printer.
@@ -59,7 +56,6 @@ pub enum Driver {
     Raw,
 }
 
-/// One change, as the helper's command line spells it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verb {
     /// A queue made unshared, enabled and accepting.
@@ -104,7 +100,6 @@ pub enum Verb {
     },
 }
 
-/// Why a verb is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// A printer name cupsd would not take or a tool would misread.
@@ -127,7 +122,6 @@ pub enum Refused {
 }
 
 impl Verb {
-    /// The verb's word and arguments.
     pub fn args(&self) -> Vec<String> {
         let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         match self {
@@ -172,7 +166,6 @@ impl Verb {
         }
     }
 
-    /// Whether the verb reads a PPD file from stdin.
     pub fn reads_stdin(&self) -> bool {
         matches!(
             self,
@@ -183,7 +176,6 @@ impl Verb {
         )
     }
 
-    /// `Ok` when every argument passes its check.
     pub fn check(&self) -> Result<(), Refused> {
         match self {
             Verb::Add {
@@ -446,8 +438,8 @@ fn check_text(t: &str) -> Result<(), Refused> {
     }
 }
 
-/// An address: a scheme other than `file`, which would have cupsd write a file as root, then no
-/// control character, and no user name or password.
+/// Refuses the `file` scheme, which would have cupsd write a file as root, and a user name or
+/// password, which would show on a command line.
 fn check_uri(u: &str) -> Result<(), Refused> {
     check_text(u).map_err(|_| Refused::Uri)?;
     let scheme = u.split_once(':').map(|(s, _)| s).unwrap_or_default();
@@ -465,8 +457,7 @@ fn check_uri(u: &str) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Whether `uri`'s authority, up to the first `/`, `?` or `#`, holds an `@`: a user name and
-/// maybe a password.
+/// Whether `uri`'s authority, up to the first `/`, `?` or `#`, holds an `@`.
 pub fn holds_userinfo(uri: &str) -> bool {
     let rest = match uri.split_once("://") {
         Some((_, rest)) => rest,

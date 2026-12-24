@@ -1,21 +1,14 @@
-//! NetworkManager's agent-owned secrets in the Secret Service. Each secret is one item whose
-//! attributes are `xdg:schema` [`SCHEMA`] and the profile's uuid, setting and key. A search names
-//! only the uuid, and the setting for a lookup, so items stored without `xdg:schema` are found
-//! too.
+//! NetworkManager's agent-owned secrets in the Secret Service, one item each, with the attributes
+//! `xdg:schema` [`SCHEMA`] and the profile's uuid, setting and key. A search leaves the schema out,
+//! so items stored without it are found too.
 //!
-//! An item of a profile not limited to this user also names what the secret is for: the SSID and
-//! key management, the 802.1X settings, the VPN plugin and its settings ([`binding`]). Someone
-//! else may repoint such a profile, so a lookup reads only items whose binding still matches, and
-//! the box asks again. A save doesn't write such a profile a key another binding's item holds
-//! ([`apply`]).
+//! Someone else may repoint a profile not limited to this user, so its items also name what the
+//! secret is for ([`binding`]): a lookup reads only items whose binding still matches.
 //!
-//! A save follows the new profile's flags key by key, since NetworkManager sends with it only the
-//! agent-owned secrets its update held ([`diff`]): a key no longer exactly AGENT_OWNED, or gone
-//! from the profile, loses its item; an AGENT_OWNED key with a value is written; one without
-//! keeps its item; an item for a key the agent doesn't know stays. A save shows the keyring's
-//! prompt only for a connection the session is starting, so otherwise a locked keyring fails it.
-//! A write deletes the key's older unlocked items, so a lookup reads the new one. Writes and
-//! deletes of one uuid run one at a time, in the order their [`Turns`] were taken.
+//! A save follows the new profile's flags key by key ([`diff`]), since NetworkManager sends with it
+//! only the agent-owned secrets its update held: a key no longer exactly AGENT_OWNED, or gone from
+//! the profile, loses its item; an AGENT_OWNED key with a value is written; one without keeps its
+//! item; an item for a key the agent doesn't know stays.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -77,10 +70,8 @@ const EAP: &str = "802-1x";
 const WIREGUARD: &str = "wireguard";
 const VPN: &str = "vpn";
 
-/// An item attribute of a shared profile's binding ([`binding`]) and its value.
 pub type Attribute = (&'static str, String);
 
-/// What an item of a shared profile is bound to ([`binding`]).
 const SSID: &str = "ssid";
 const KEY_MGMT: &str = "key-mgmt";
 const EAP_SETTINGS: &str = "802-1x";
@@ -89,12 +80,9 @@ const MACSEC_SETTINGS: &str = "macsec";
 const PPPOE_SETTINGS: &str = "pppoe";
 const ADSL_SETTINGS: &str = "adsl";
 
-/// The attributes an item of profile `s` carries beside its slot's when the profile isn't limited
-/// to this user: the SSID in hex and the Wi-Fi key management; a digest of every 802.1X setting
-/// but the secrets and their flags, and one of every MACsec setting but its key; a digest of the
-/// PPPoE or ADSL settings but the password, the interface, the card and match rules and PPP's
-/// authentication choices; a digest of the VPN plugin, the VPN user name and the plugin's data
-/// but its flags. Empty for a profile only this user may change.
+/// What the secret is for, as attributes beside its slot's: the SSID and key management, and
+/// digests of the other methods' settings but their secrets and flags. Empty for a profile only
+/// this user may change.
 pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     if owned {
         return Vec::new();
@@ -143,9 +131,8 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     out
 }
 
-/// A digest of dial-up group `g` of `s`, named `setting`, but its secrets and their flags, with
-/// the interface it dials on, the card (`802-3-ethernet.mac-address`) and `match` rules that pick
-/// the devices it may use, and the `ppp` settings, which say how the password may go out.
+/// With the interface, the card and `match` rules that pick the devices it may use, and the `ppp`
+/// settings, which say how the password may go out.
 fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
     let secret = |k: &str| {
         let key = k.strip_suffix("-flags").unwrap_or(k);
@@ -176,8 +163,7 @@ fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
     digest(parts)
 }
 
-/// A digest of group `g`'s keys but those `skip` names, in key order, each value tagged with its
-/// type and length so no two groups share a serialisation.
+/// Each value is tagged with its type and length, so no two groups share a serialisation.
 fn group_digest(g: &Group, skip: impl Fn(&str) -> bool) -> String {
     let mut keys: Vec<&String> = g.keys().filter(|k| !skip(k)).collect();
     keys.sort();
@@ -208,7 +194,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The SHA-256 of `parts` one after another, in hex.
 fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
@@ -218,13 +203,12 @@ fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
     hex(&h.finalize())
 }
 
-/// Where a secret is kept: the setting and key its item names, and for a SIM PIN the SIM.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Slot {
     pub setting: String,
     pub key: String,
-    /// The SIM a SIM PIN is for; None for every other secret, and for a PIN of a profile that
-    /// names no SIM, which is never kept.
+    /// None for any secret but a SIM PIN, and for a PIN of a profile that names no SIM, which is
+    /// never kept.
     pub sim: Option<String>,
 }
 
@@ -237,7 +221,6 @@ impl Slot {
         }
     }
 
-    /// The slot of `key` of `setting` in profile `s`: a SIM PIN's names `gsm.sim-id`.
     pub fn of(s: &Settings, setting: &str, key: &str) -> Slot {
         let sim = (setting == GSM && key == "pin")
             .then(|| s.text(GSM, "sim-id"))
@@ -252,22 +235,18 @@ impl Slot {
         self.setting == GSM && self.key == "pin"
     }
 
-    /// Whether the keyring may keep this slot: a SIM PIN only for the SIM it names, so another
-    /// SIM never gets it.
+    /// A SIM PIN is kept only for the SIM it names, so another SIM never gets it.
     pub fn keepable(&self) -> bool {
         !self.is_sim_pin() || self.sim.is_some()
     }
 }
 
-/// One secret key a profile defines: where it is kept, its flags, and the value the dict
-/// carried, if any.
 struct Held<'a> {
     slot: Slot,
     flags: u32,
     value: Option<&'a str>,
 }
 
-/// What a save does to the keyring.
 #[derive(PartialEq, Eq)]
 pub enum Change<'a> {
     Write(Slot, &'a str),
@@ -283,7 +262,6 @@ impl fmt::Debug for Change<'_> {
     }
 }
 
-/// Whether a save of a connection of type `kind` is this agent's to keep.
 pub fn kept_type(kind: &str) -> bool {
     KEPT_TYPES.contains(&kind)
 }
@@ -313,7 +291,7 @@ fn map_in<'a>(g: &'a Group, key: &str) -> Option<&'a HashMap<String, Zeroizing<S
     }
 }
 
-/// Every secret key `s` defines, by the groups it holds, sorted by group name.
+/// Sorted by group name.
 fn held(s: &Settings) -> Vec<Held<'_>> {
     let mut groups: Vec<(&String, &Group)> = s.0.iter().collect();
     groups.sort_by_key(|(name, _)| *name);
@@ -414,7 +392,7 @@ fn modeled(slot: &Slot) -> bool {
     }
 }
 
-/// The changes a save of `s` makes to a keyring holding `stored` for its uuid.
+/// `stored` is what the keyring holds for the profile's uuid.
 pub fn diff<'a>(s: &'a Settings, stored: &BTreeSet<Slot>) -> Vec<Change<'a>> {
     let held = held(s);
     let owned = |slot: &Slot| {
@@ -436,7 +414,7 @@ pub fn diff<'a>(s: &'a Settings, stored: &BTreeSet<Slot>) -> Vec<Change<'a>> {
     out
 }
 
-/// The label of `slot`'s item for the profile named `id`, of VPN plugin `service` for a VPN.
+/// `id` is the profile's name, `service` the VPN plugin of a VPN.
 pub fn label(id: &str, service: &str, slot: &Slot) -> String {
     let key = slot.key.as_str();
     match slot.setting.as_str() {
@@ -451,8 +429,6 @@ pub fn label(id: &str, service: &str, slot: &Slot) -> String {
     }
 }
 
-/// The attributes `slot`'s item of profile `uuid` is stored under, with its `bound` ones
-/// ([`binding`]).
 pub fn attributes<'a>(
     uuid: &'a str,
     slot: &'a Slot,
@@ -471,7 +447,6 @@ pub fn attributes<'a>(
     a
 }
 
-/// A search for the items of profile `uuid`, of `setting` when given, bound as `bound` is.
 fn query<'a>(
     uuid: &'a str,
     setting: Option<&'a str>,
@@ -491,7 +466,6 @@ fn slot_of(item: &secrets::Item) -> Option<Slot> {
     })
 }
 
-/// Whether a Secret Service answers on `conn`.
 pub async fn available(conn: &zbus::Connection) -> bool {
     match open(conn).await {
         Some(s) => {
@@ -515,16 +489,13 @@ pub async fn unlock(conn: &zbus::Connection, stop: impl Future<Output = ()> + Se
     found.is_ok_and(|items| items.iter().all(|i| !i.locked))
 }
 
-/// The session's compositor view, asked to give each keyring prompt the keyboard.
 static VIEW: OnceLock<secrets::Arming> = OnceLock::new();
 
-/// Lets the keyring's prompts take the keyboard through the compositor, process `compositor`, at
-/// view name `view` ([`Secrets::arming`]).
+/// The compositor, process `compositor`, gives the prompts the keyboard ([`Secrets::arming`]).
 pub fn arm_prompts_at(view: String, compositor: u32) {
     let _ = VIEW.set(secrets::Arming::new(view, compositor));
 }
 
-/// A session with the Secret Service on `conn`; None, logged, when there is none.
 async fn open(conn: &zbus::Connection) -> Option<Secrets> {
     let s = Secrets::connect(conn.clone())
         .await
@@ -536,7 +507,6 @@ async fn open(conn: &zbus::Connection) -> Option<Secrets> {
     })
 }
 
-/// What a [`lookup`] found.
 pub struct Lookup {
     /// A Secret Service answered.
     pub service: bool,
@@ -544,10 +514,9 @@ pub struct Lookup {
     pub values: Vec<Option<Zeroizing<String>>>,
 }
 
-/// The stored secrets of profile `uuid` at `slots`, which name one setting, in their order, from
-/// items `bound` as the profile now is ([`binding`]). Only unlocked items are read, unless
-/// `unlock` is given: then a keyring holding only locked ones shows its prompt, which `unlock`
-/// ends early. No values once `due` passes; the session is then closed in the background.
+/// `slots` name one setting. Only unlocked items are read, unless `unlock` is given: then a keyring
+/// holding only locked ones shows its prompt, which `unlock` ends early. No values once `due`
+/// passes; the session is then closed in the background.
 pub async fn lookup(
     conn: &zbus::Connection,
     (uuid, bound): (&str, &[Attribute]),
@@ -607,9 +576,7 @@ async fn read(
         .ok()
 }
 
-/// Stores `value` at `slot` for profile `uuid` named `id`, of VPN plugin `service` for a VPN,
-/// `bound` as [`binding`] gives. A locked or missing keyring shows its prompt only with `prompt`,
-/// which ends it early.
+/// A locked or missing keyring shows its prompt only with `prompt`, which ends it early.
 pub async fn store(
     conn: &zbus::Connection,
     (uuid, id, service): (&str, &str, &str),
@@ -624,9 +591,8 @@ pub async fn store(
     out.map_err(|e| e.to_string())
 }
 
-/// Writes `value` at `slot` for profile `uuid`, then deletes the slot's other unlocked items,
-/// which `CreateItem` replaces only when their attributes are the same: one without
-/// `xdg:schema`, in another collection, or with more attributes.
+/// Then deletes the slot's other unlocked items: `CreateItem` replaces one only when its attributes
+/// are the same, so one without `xdg:schema` or in another collection would stay.
 async fn put(
     sec: &Secrets,
     (uuid, bound): (&str, &[Attribute]),
@@ -692,9 +658,8 @@ fn typed_digest(uuid: &str, slot: &Slot, value: &str) -> String {
     reprisebus::netagent::typed_digest(uuid, &slot.setting, &slot.key, value)
 }
 
-/// Makes the keyring follow a save of `s` ([`diff`]), only this user's when `owned`. With
-/// `typed`, a profile seen shared with others, it writes only the values whose digests `typed`
-/// holds ([`written_digests`]). A locked keyring shows its prompt only with `prompt`, which ends
+/// With `typed`, a profile seen shared with others, only the values whose digests it holds are
+/// written ([`written_digests`]). A locked keyring shows its prompt only with `prompt`, which ends
 /// it early.
 pub async fn save(
     conn: &zbus::Connection,
@@ -714,11 +679,10 @@ pub async fn save(
     out
 }
 
-/// [`save`]'s changes. NetworkManager folds the key it holds from the last connect into a save
-/// whose update carried none, which on a profile shared with others may be another user's key,
-/// one for another target than the profile's now, or one Saved Network Keys removed. So on such
-/// a profile, even once a change made it this user's alone, only a value the user typed for it in
-/// Network Connections (`typed`) is written; the box asks for the rest.
+/// NetworkManager folds the key it holds from the last connect into a save whose update carried
+/// none. On a profile seen shared that may be another user's key, one for another target, or one
+/// Saved Network Keys removed, so only a value `typed` for it is written; the box asks for the
+/// rest.
 async fn apply(
     sec: &Secrets,
     s: &Settings,
@@ -765,7 +729,7 @@ async fn apply(
     failed.map_or(Ok(()), |e| Err(e.to_string()))
 }
 
-/// Deletes every item of profile `uuid`; a locked one stays.
+/// A locked item stays.
 pub async fn forget(conn: &zbus::Connection, uuid: &str) -> Result<(), String> {
     let Some(sec) = open(conn).await else {
         return Ok(());
@@ -787,7 +751,7 @@ pub async fn forget(conn: &zbus::Connection, uuid: &str) -> Result<(), String> {
     out.map_err(|e| e.to_string())
 }
 
-/// Deletes the items of profile `uuid` at `slot`; a locked one stays.
+/// A locked item stays.
 pub async fn delete(conn: &zbus::Connection, uuid: &str, slot: &Slot) -> Result<(), String> {
     let sec = open(conn).await.ok_or("no Secret Service")?;
     let out = async {
@@ -812,9 +776,8 @@ pub async fn delete(conn: &zbus::Connection, uuid: &str, slot: &Slot) -> Result<
 #[derive(Clone, Default)]
 pub struct Turns(Arc<Mutex<HashMap<String, Vec<async_channel::Receiver<()>>>>>);
 
-/// A place in a uuid's line: [`Turn::wait`] returns once every turn taken before it has been
-/// dropped. It waits on each of them, so one dropped before its own wait returned lets no later
-/// turn overtake those ahead of it.
+/// [`Turn::wait`] waits on every turn taken before it, not only the last, so one dropped before its
+/// own wait returned lets no later turn overtake those ahead of it.
 pub struct Turn {
     before: Vec<async_channel::Receiver<()>>,
     mine: async_channel::Receiver<()>,
@@ -824,7 +787,7 @@ pub struct Turn {
 }
 
 impl Turns {
-    /// The next turn for `uuid`. Taken before the first await, turns follow arrival order.
+    /// Taken before the first await, turns follow arrival order.
     pub fn take(&self, uuid: &str) -> Turn {
         let (held, mine) = async_channel::bounded(1);
         let mut lines = self.0.lock().unwrap_or_else(|e| e.into_inner());

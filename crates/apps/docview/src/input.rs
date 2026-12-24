@@ -89,7 +89,6 @@ impl Viewer {
         }
     }
 
-    /// The arrows, Page Up and Down and Space scroll the pages.
     fn scroll_key(&mut self, sym: u32, shift: bool, ctx: &Ctx) -> Option<Reply> {
         let f = self.frame(ctx)?;
         let line = imageview::device(LINE, self.d());
@@ -142,7 +141,6 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// The menu bar's keys: F10, Escape and the arrows while it is active, Alt+letter.
     fn bar_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt)?;
         let lay = self.bar_layout(ctx);
@@ -184,9 +182,7 @@ impl Viewer {
         }
     }
 
-    /// A left press: the menu bar, the toolbar and the page field, the command bar, the sidebar,
-    /// the grip, then the pages, which take the keyboard. A toolbar or page arrow press hands the
-    /// command bar's keyboard to the pages.
+    /// A toolbar or page arrow press hands the command bar's keyboard to the pages.
     fn press(&mut self, p: PointerInput, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let (blay, px) = (self.bar_layout(ctx), ctx.theme.fonts.size_px);
         let on_menus =
@@ -346,8 +342,7 @@ impl Viewer {
         Reply { tick, ..reply }
     }
 
-    /// Ends a drag on the pages, by a release, the pointer leaving or the focus going: its pick
-    /// is offered as the primary selection.
+    /// The drag's pick is offered as the primary selection.
     fn drag_ended(&mut self) -> Reply {
         match self.selecting.take() {
             Some(_) => self.offer_primary(),
@@ -355,8 +350,7 @@ impl Viewer {
         }
     }
 
-    /// The wheel scrolls what is under the pointer; with Ctrl held it zooms at the pointer a
-    /// notch at a time.
+    /// Scrolls what is under the pointer; with Ctrl held, zooms at the pointer a notch at a time.
     fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
         if self.ctrl {
             let notches = self.wheel_rows.notches(rows);

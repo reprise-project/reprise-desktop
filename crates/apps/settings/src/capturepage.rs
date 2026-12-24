@@ -1,5 +1,5 @@
-//! The Screen Capture page. The row under the format, rate mode and audio codec swaps with the
-//! one picked ([`follow`]); [`show_probe`] greys what `reprise-record --probe` did not list.
+//! The Screen Capture page. The row under the format, rate mode and audio codec swaps with the one
+//! picked ([`follow`]).
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
@@ -30,8 +30,7 @@ pub const JXL_QUALITY: &str = "screenshot_jxl_quality";
 pub const JXL_EFFORT: &str = "screenshot_jxl_effort";
 pub const CODEC: &str = "recording_codec";
 pub const ENCODER: &str = "recording_encoder";
-/// What the probe found: under way, failed, no encoder for the codec, an audio codec that can't
-/// be recorded, or the encoder that stands in for the one picked.
+/// What the probe found ([`status`]).
 pub const STATUS: &str = "capture_status";
 pub const RATE: &str = "recording_rate";
 pub const QUALITY: &str = "recording_quality";
@@ -44,19 +43,14 @@ pub const AUDIO_CODEC: &str = "recording_audio_codec";
 pub const AUDIO_BITRATE: &str = "recording_audio_bitrate";
 pub const AUDIO_VBR: &str = "recording_audio_vbr";
 pub const FLAC_COMPRESSION: &str = "recording_flac_compression";
-/// The note under the groups saying how a recording starts ([`record_note`]). It stands in the
-/// page's foot, so a window too short to show all of it leaves it out.
+/// It stands in the page's foot, so a window too short to show all of it leaves it out.
 pub const RECORD_NOTE: &str = "record_note";
-/// The most rows the record note takes.
 const NOTE_LINES: usize = 2;
-/// The gap between the Audio group and the note.
 const NOTE_GAP: i32 = 8;
-/// The Audio group's top and height.
 const AUDIO_Y: i32 = 364;
 const AUDIO_H: i32 = 92;
 
-/// Each quality trackbar's label (JPEG XL's Lossless check box stands in), trackbar and the
-/// number right of it.
+/// Label (or JPEG XL's Lossless check box), trackbar and number.
 const JPG_LEVEL: [&str; 3] = ["jpg_quality_label", JPG_QUALITY, "jpg_quality_value"];
 const JXL_LEVEL: [&str; 3] = [JXL_LOSSLESS, JXL_QUALITY, "jxl_quality_value"];
 const VIDEO_LEVEL: [&str; 3] = [
@@ -77,22 +71,18 @@ const AUDIO_CONTROLS: [&str; 8] = [
     FLAC_COMPRESSION,
 ];
 
-/// The width of the label column; each row's control starts at [`CONTROL_X`].
 const LABEL_W: i32 = 100;
 const CONTROL_X: i32 = GX + LABEL_W + 4;
 const VALUE_W: i32 = 30;
-/// The Video and Audio groups' drop-downs at [`Area::MIN`], so they end on one edge. Format and
-/// Compression stay narrower to leave JPEG XL's Effort room beside Format.
+/// The Video and Audio groups' drop-downs at [`Area::MIN`], so they end on one edge; Format and
+/// Compression are narrower to leave Effort room.
 const VIDEO_COMBO_W: i32 = 160;
 /// Where a row's second control starts, right of a spin and its unit.
 const RIGHT_X: i32 = X + 224;
-/// The Delay up-down's left, right of the Save check box, its unit ending at the group's inside
-/// at [`Area::MIN`].
+/// Its unit ends at the group's inside at [`Area::MIN`].
 const DELAY_X: i32 = X + 252;
-/// The Delay up-down's width: narrower than a spin's, since its value has two digits at most, so
-/// the Save check box's label keeps its room in a column narrowed for the page's scrollbar.
+/// Two digits suffice, and the Save check box's label keeps its room in a narrowed column.
 const DELAY_W: i32 = 40;
-/// The microphone check box's left, beside Record what plays.
 const MICROPHONE_X: i32 = X + 160;
 
 /// The screen rate row's text under Constant bitrate, which codes the screen at most this often.
@@ -100,7 +90,6 @@ fn constant_screen_rate() -> String {
     tr!("capturepage-screen-rate-60-at-most")
 }
 
-/// The 1..100 trackbar `track` on row `y` from [`CONTROL_X`], its value `value` right of it.
 fn bar(a: Area, track: &'static str, value: &'static str, name: &str, y: i32) -> [Item; 2] {
     let w = a.track(Area::MIN.gright() - CONTROL_X - VALUE_W - 6);
     let r = Rect::new(CONTROL_X, y - 6, w, trackbar::HEIGHT);
@@ -116,14 +105,13 @@ fn bar(a: Area, track: &'static str, value: &'static str, name: &str, y: i32) ->
     ]
 }
 
-/// A label and the [`bar`] it names.
 fn level(a: Area, ids: [&'static str; 3], name: &str, y: i32, text: &str) -> [Item; 3] {
     let [label, track, value] = ids;
     let [t, v] = bar(a, track, value, name, y);
     [Item::label_at(label, GX, y, LABEL_W, text), t, v]
 }
 
-/// A label and the combo of `choices` it names on row `y`, `w` wide at [`Area::MIN`].
+/// `w` wide at [`Area::MIN`].
 fn row(
     a: Area,
     label: &'static str,
@@ -139,17 +127,15 @@ fn row(
     ]
 }
 
-/// A [`row`] or [`spin`] whose control a reader calls `name`, its label shown in another group too.
+/// For a label shown in another group too.
 fn naming([label, control]: [Item; 2], name: &str) -> [Item; 2] {
     [label, control.named(name)]
 }
 
-/// A spin's unit, right of the up-down [`spin`] puts on row `y`.
 fn units(id: &'static str, y: i32, text: &str) -> Item {
     Item::label_at(id, CONTROL_X + updown::WIDTH + 4, y, 50, text)
 }
 
-/// The page for `s`'s format, rate mode and audio codec in `a`, before any value is pushed in.
 pub fn page(s: &Settings, a: Area) -> Form {
     let delay_x = DELAY_X - a.under_min();
     let mut items = vec![
@@ -407,8 +393,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     Form::new(items)
 }
 
-/// Add or drop the record note so `page` holds it exactly when `template`, the page built for the
-/// window's new area, does: a window that cuts the foot loses it, one that shows the foot has it.
+/// Adds or drops the note as `template`, the page built for the window's new area, has it.
 pub fn follow_foot(page: &mut Form, template: &Form) {
     let at = page.items.iter().position(|i| i.id == RECORD_NOTE);
     match (template.item(RECORD_NOTE), at) {
@@ -418,8 +403,7 @@ pub fn follow_foot(page: &mut Form, template: &Form) {
     }
 }
 
-/// The record note and its shorter wording: the keys bound to record-screen, if any, and the
-/// Screen Recorder.
+/// The note and its shorter wording, when it has one.
 pub fn record_note(binds: &[Shortcut]) -> (String, Option<String>) {
     let chords: Vec<String> = (binds.iter())
         .filter(|b| b.action == "record-screen")
@@ -435,7 +419,6 @@ pub fn record_note(binds: &[Shortcut]) -> (String, Option<String>) {
     )
 }
 
-/// Whether `page` has the rows `s`'s format, rate mode and audio codec show.
 fn shows(page: &Form, s: &Settings) -> bool {
     let format = match s.screenshot_format.as_str() {
         "jpg" => JPG_QUALITY,
@@ -455,8 +438,7 @@ fn shows(page: &Form, s: &Settings) -> bool {
         .all(|id| page.item(id).is_some())
 }
 
-/// Rebuild the page when its rows are another format's, rate mode's or audio codec's than `s`'s,
-/// keeping the focus; then grey and fill what follows the other controls.
+/// Rebuilds the page when it shows another choice's rows, keeping the focus.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::ScreenCapture.index();
     if !shows(&sheet.pages[at], s) {
@@ -503,7 +485,6 @@ fn set_row(form: &mut Form, id: &str, row: usize, text: &str) {
     }
 }
 
-/// Where `reprise-record --probe` is: not run yet, running, done, or hung, crashed or missing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProbeState {
     Unknown,
@@ -512,13 +493,13 @@ pub enum ProbeState {
     Failed,
 }
 
-/// The codec `s` names; one the recorder does not know reads as its default, H.264.
+/// One the recorder does not know reads as its default, H.264.
 fn codec(s: &Settings) -> Codec {
     Codec::from_name(&s.recording_codec).unwrap_or(Codec::H264)
 }
 
-/// Grey the Codec rows no encoder codes, the Encoder rows (Automatic aside) that do not code the
-/// codec `s` picks, and the audio Codec rows the MP4 muxer refuses; `None` greys nothing.
+/// Greys the rows `probed` lacks, Automatic aside, the Encoder's for `s`'s codec; None greys
+/// nothing.
 pub fn grey(page: &mut Form, s: &Settings, probed: Option<&Probed>) {
     let all = |choices: &Choices| choices.iter().map(|c| c.0).collect::<Vec<_>>();
     let Some(p) = probed else {
@@ -543,7 +524,6 @@ pub fn grey(page: &mut Form, s: &Settings, probed: Option<&Probed>) {
     grey_choices(page, AUDIO_CODEC, AUDIO_CODECS, &audio, &[]);
 }
 
-/// [`grey`] by what the probe found, and the status line saying where it is.
 pub fn show_probe(page: &mut Form, s: &Settings, probe: &ProbeState) {
     let probed = match probe {
         ProbeState::Done(p) => Some(p),
@@ -553,8 +533,8 @@ pub fn show_probe(page: &mut Form, s: &Settings, probe: &ProbeState) {
     page.set_text(STATUS, &status(s, probe));
 }
 
-/// What stops a recording first, then the encoder standing in for the one picked, as the
-/// recorder picks it: the first that works for the codec, in the probe's order.
+/// What stops a recording first, then the encoder standing in for the one picked: the first that
+/// works, as the recorder picks it.
 fn status(s: &Settings, probe: &ProbeState) -> String {
     let p = match probe {
         ProbeState::Unknown => return String::new(),

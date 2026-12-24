@@ -1,9 +1,6 @@
-//! The system faces that stand in for a font a document names but does not carry. The viewer
-//! asks fontconfig for one face per [`SLOTS`] entry and hands the files to the renderer on its
-//! command line; the renderer maps them before it confines itself, and its font resolver picks
-//! a slot from what the document says of the font: a CID font of a Japanese, Chinese or Korean
-//! collection gets that script's face, any other the Latin face of its kind. The 14 standard
-//! fonts stay hayro's own.
+//! System faces that stand in for fonts a document names but does not carry. The viewer asks
+//! fontconfig for one per [`SLOTS`] entry and passes the files on the renderer's command line,
+//! which maps them before it confines itself. The 14 standard fonts stay hayro's own.
 
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
@@ -12,7 +9,6 @@ use std::sync::{Arc, OnceLock};
 use hayro::hayro_interpret::font::{FallbackFontQuery, FontData, FontQuery};
 use hayro::hayro_interpret::hayro_cmap::CidFamily;
 
-/// A face fontconfig is asked for.
 struct Slot {
     family: &'static CStr,
     lang: Option<&'static CStr>,
@@ -41,9 +37,7 @@ const fn cjk(family: &'static CStr, lang: &'static CStr, ch: char) -> Slot {
     }
 }
 
-/// Sans, serif and fixed-pitch, each regular, bold, italic and bold italic ([`latin_slot`]),
-/// then the Japanese, simplified Chinese, traditional Chinese and Korean faces, sans and serif
-/// ([`cjk_slot`]).
+/// In the order [`latin_slot`] and [`cjk_slot`] count in.
 const SLOTS: [Slot; 20] = [
     latin(c"sans-serif", false, false),
     latin(c"sans-serif", true, false),
@@ -67,10 +61,8 @@ const SLOTS: [Slot; 20] = [
     cjk(c"serif", c"ko", '\u{AC00}'),
 ];
 
-/// The largest font file mapped.
 const MAX_FILE: u64 = 64 << 20;
 
-/// A slot's face: its file and the face's index in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Face {
     pub slot: usize,
@@ -134,12 +126,10 @@ fn cjk_slot(q: &FallbackFontQuery) -> Option<usize> {
     Some(12 + script * 2 + usize::from(q.is_serif))
 }
 
-/// The slot a fallback query takes.
 fn slot_of(q: &FallbackFontQuery) -> usize {
     cjk_slot(q).unwrap_or_else(|| latin_slot(q))
 }
 
-/// The renderer's faces, each slot's file mapped.
 #[derive(Default)]
 pub struct Mapped {
     slots: Vec<Option<(FontData, u32)>>,

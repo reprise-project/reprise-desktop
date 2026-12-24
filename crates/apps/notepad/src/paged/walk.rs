@@ -1,6 +1,5 @@
-//! A walk over a [`Paged`] file (a page turn, a count, Go To, Find, a copy) on a thread of its
-//! own, through its own fd, with how far it got and a cancel. The window takes back the counts
-//! the walk made, and a change to the file it saw, when it ends.
+//! A walk over a [`Paged`] file on a thread of its own, through its own fd, with progress and a
+//! cancel. The window takes back the counts it made when it ends.
 
 use super::{Page, Paged};
 use crate::Stamp;
@@ -12,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
-/// How often a walk wakes the window to show how far it got, a walk stuck in a read included.
+/// Also while a walk is stuck in a read.
 const WAKE_EVERY: Duration = Duration::from_millis(100);
 /// How long a program quitting mid-walk waits for a copy to remove its temp file.
 const QUIT_WAIT: Duration = Duration::from_secs(3);
@@ -22,7 +21,7 @@ const COPY_STEP: u64 = 16 << 20;
 pub(crate) enum Task {
     /// Count the pages up to page `k` and read it.
     Turn(usize),
-    /// Find the page of 0-based line `line`.
+    /// 0-based.
     GoTo(u64),
     /// Find `query` in every page but `shown`, in the search's order from it.
     Find {
@@ -30,12 +29,11 @@ pub(crate) enum Task {
         opts: FindOpts,
         shown: usize,
     },
-    /// Copy the file's bytes, up to its size when opened, to the file at `to`, unless `to` is
-    /// that file, and open the copy as the view goes on from it.
+    /// Copy the bytes up to the file's size when opened, unless the target is that file, and open
+    /// the copy.
     Copy(PathBuf),
 }
 
-/// What a Find walk found.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Found {
     /// A match on page `k`.
@@ -46,7 +44,6 @@ pub(crate) enum Found {
 }
 
 pub(crate) enum Outcome {
-    /// The page a turn read.
     Page(Page),
     /// The page and line of a Go To; `None` past the last line.
     Located(Option<(usize, usize)>),
@@ -70,7 +67,7 @@ pub(crate) struct Walk {
     total: u64,
     ended: Receiver<(Paged, Outcome)>,
     started: Instant,
-    /// Given up as stuck: dropping it does not wait for it.
+    /// Stuck: dropping it does not wait.
     abandoned: bool,
 }
 
@@ -86,8 +83,7 @@ impl Walk {
         Walk::spawn(p, total, move |p, ctl| run(p, task, ctl), wake)
     }
 
-    /// [`Walk::start`] whose work waits for a send on `gate` first, as a disk that does not
-    /// answer would.
+    /// The work waits for a send on `gate` first.
     #[cfg(test)]
     pub(crate) fn gated(
         paged: &Paged,
@@ -104,8 +100,7 @@ impl Walk {
         Walk::spawn(p, total, work, wake)
     }
 
-    /// Runs `work` over `p` on a thread of its own, `total` steps long, and wakes the window
-    /// every [`WAKE_EVERY`] until it ends.
+    /// `work` is `total` steps long.
     pub(super) fn spawn(
         mut p: Paged,
         total: u64,
@@ -157,8 +152,7 @@ impl Walk {
         })
     }
 
-    /// The walk's end once it came, with the view it counted in; a walk whose thread died
-    /// ends failed.
+    /// The view has the counts the walk made. A walk whose thread died ends failed.
     pub(crate) fn poll(&mut self) -> Option<(Option<Paged>, Outcome)> {
         match self.ended.try_recv() {
             Ok((p, outcome)) => Some((Some(p), outcome)),
@@ -167,7 +161,6 @@ impl Walk {
         }
     }
 
-    /// The walk's end if it comes within `wait`, as [`Walk::poll`] gives it.
     pub(crate) fn wait_for(&mut self, wait: Duration) -> Option<(Option<Paged>, Outcome)> {
         match self.ended.recv_timeout(wait) {
             Ok((p, outcome)) => Some((Some(p), outcome)),
@@ -176,7 +169,6 @@ impl Walk {
         }
     }
 
-    /// Waits for the walk's end.
     #[cfg(test)]
     pub(crate) fn wait(&mut self) -> (Option<Paged>, Outcome) {
         match self.ended.recv() {
@@ -193,7 +185,6 @@ impl Walk {
         self.abandoned
     }
 
-    /// How far it got, in percent.
     pub(crate) fn percent(&self) -> u64 {
         let done = self.shared.done.load(Ordering::Relaxed);
         (done.saturating_mul(100) / self.total.max(1)).min(100)
@@ -203,14 +194,14 @@ impl Walk {
         self.started
     }
 
-    /// Lets a walk stuck in a read go: dropping it no longer waits, and its end is never taken.
+    /// Stuck in a read: dropping it no longer waits.
     pub(crate) fn abandon(&mut self) {
         self.abandoned = true;
     }
 }
 
-/// A program quitting mid-walk cancels it and waits a moment for a copy to clean up; a walk
-/// given up as stuck goes on alone, and its fd closes when its read returns.
+/// Waits a moment for a copy to clean up. A stuck walk goes on alone, and its fd closes when its
+/// read returns.
 impl Drop for Walk {
     fn drop(&mut self) {
         self.cancel();
@@ -238,8 +229,8 @@ fn lost() -> Outcome {
     Outcome::Failed(io::Error::other("the walk stopped"))
 }
 
-/// How a walk whose work gave `ran` ended: a cancelled walk was cancelled, even one that read
-/// on past the Cancel, but for a copy that finished, whose target is written.
+/// Cancelled even when the work read on past the Cancel, but for a copy that finished: its target
+/// is written.
 pub(super) fn ended_as(ran: io::Result<Outcome>, cancelled: bool) -> Outcome {
     match ran {
         Ok(Outcome::Copied(c)) => Outcome::Copied(c),
@@ -259,7 +250,7 @@ impl Ctl {
         self.shared.cancel.load(Ordering::Relaxed)
     }
 
-    /// `done` of the walk's total is done; fails once the walk is cancelled.
+    /// Fails once the walk is cancelled.
     fn step(&self, done: u64) -> io::Result<()> {
         self.shared.done.store(done, Ordering::Relaxed);
         match self.cancelled() {
@@ -299,8 +290,7 @@ fn run(p: &mut Paged, task: Task, ctl: &Ctl) -> io::Result<Outcome> {
     }
 }
 
-/// Searches every page but `shown` in the search's order from it, and the place where each page
-/// cut inside a line meets the next.
+/// Also searches where a page cut inside a line meets the next one.
 fn find(p: &mut Paged, query: &str, opts: &FindOpts, shown: usize, ctl: &Ctl) -> io::Result<Found> {
     let n = p.count();
     let order: Box<dyn Iterator<Item = usize>> = match opts.down {
@@ -343,8 +333,7 @@ fn find(p: &mut Paged, query: &str, opts: &FindOpts, shown: usize, ctl: &Ctl) ->
     Ok(Found::Miss)
 }
 
-/// A match of `query` that starts on page `k`'s last line and ends on the next page, where page
-/// `k` is cut inside a line: where on page `k` it starts.
+/// Where on page `k`, cut inside its last line, a match starts that ends on the next page.
 fn across(p: &mut Paged, k: usize, query: &str, opts: &FindOpts) -> io::Result<Option<Pos>> {
     let reach = query.chars().count().saturating_sub(1);
     if reach == 0 || k + 1 >= p.count() {
@@ -392,8 +381,7 @@ fn across(p: &mut Paged, k: usize, query: &str, opts: &FindOpts) -> io::Result<O
     Ok(None)
 }
 
-/// Copies the file's bytes up to its size when opened into `out`, in steps that look at the
-/// cancel; a file that shrank since fails the copy.
+/// Up to the size when opened; a file that shrank since fails the copy.
 fn copy(p: &Paged, out: &std::fs::File, ctl: &Ctl) -> io::Result<()> {
     use std::io::{Read, Seek};
     let mut src = &p.file;
@@ -414,8 +402,8 @@ fn copy(p: &Paged, out: &std::fs::File, ctl: &Ctl) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether `text` may hold a match of `query`: never false when [`multiedit::find`] would find
-/// one, as both compare by each character's lowercase.
+/// Never false when [`multiedit::find`] would find a match, as both compare by each character's
+/// lowercase.
 pub(super) fn may_hold(text: &str, query: &str, match_case: bool) -> bool {
     if match_case {
         return text.contains(query);

@@ -1,6 +1,3 @@
-//! Character Map: the window around `reprisekit::controls::charmap`, loading the font picked and
-//! putting characters on the clipboard.
-
 #[cfg(test)]
 reprisebus::test_session!();
 
@@ -22,8 +19,7 @@ use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::theme::FontConfig;
 use reprisekit::tr;
 
-/// The search in all fonts running, with the query and the font it is for, and the font with the
-/// most characters the one shown lacks ([`reprisekit::text::family_with_most`]).
+/// A running look for characters in the other fonts ([`reprisekit::text::family_with_most`]).
 struct Elsewhere {
     query: String,
     font: usize,
@@ -34,15 +30,12 @@ struct CharMapWindow {
     map: CharMap,
     fonts: Vec<String>,
     font: usize,
-    /// The font picked, the grid and the large character drawn in it.
     glyphs: TextRenderer,
     form: Form,
-    /// The grid has the keyboard rather than one of the form's controls.
     grid_focus: bool,
     clicks: DoubleClick<usize>,
     thumb: ThumbDrag,
     elsewhere: Option<Elsewhere>,
-    /// The client size last asked for the main window.
     asked: (i32, i32),
 }
 
@@ -55,7 +48,6 @@ fn load(family: &str) -> TextRenderer {
 }
 
 impl CharMapWindow {
-    /// The window on `fonts`, `font` picked.
     fn new(fonts: Vec<String>, font: usize) -> CharMapWindow {
         let glyphs = fonts.get(font).map_or_else(|| load(""), |f| load(f));
         let map = CharMap::new(glyphs.chars());
@@ -73,8 +65,7 @@ impl CharMapWindow {
         }
     }
 
-    /// Looks for characters answering the search in the other fonts, one look at a time: the look
-    /// running when the search or the font changes is followed by one for the change.
+    /// One look at a time: a change while one runs is followed by another look.
     fn look_elsewhere(&mut self, ctx: &Ctx) {
         // What the last search or font found is no answer to this one.
         self.form.set_text(charmap::OTHERS, "");
@@ -91,7 +82,6 @@ impl CharMapWindow {
         }
     }
 
-    /// Takes the look's answer, once it is in.
     fn looked(&mut self, ctx: &Ctx) -> Reply {
         let Some((found, e)) = (self.elsewhere.as_ref()).and_then(|e| Some((e.found.take()?, e)))
         else {
@@ -116,8 +106,7 @@ impl CharMapWindow {
         charmap::follow(&mut self.form, &self.map);
     }
 
-    /// Fits the grid to the client the compositor gave, which may be shorter than asked; a grid
-    /// that lost rows scrolls the pick back into view.
+    /// The client may be shorter than asked; a grid that lost rows scrolls the pick back into view.
     fn fit(&mut self, ctx: &Ctx) {
         let before = self.rows(ctx);
         charmap::fit_height(&mut self.form, ctx.forms().text, ctx.size.1);
@@ -401,7 +390,6 @@ impl Extended for CharMapWindow {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let fonts = reprisekit::text::families();

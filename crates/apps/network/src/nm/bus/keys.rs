@@ -1,9 +1,8 @@
-//! Saved Network Keys on the bus: the networks whose keys reprise-netagent keeps in this user's
-//! keyring, read from the items' attributes alone, and Remove. On a profile that is this user's
-//! alone, Remove first sets each kept key's flags from AGENT_OWNED to NOT_SAVED, so a refused
-//! update leaves the keyring as it was; on one shared with others the flags are theirs too and
-//! stay. It then deletes the profile's items, and counts it done once a search finds none left.
-//! Each runs on a task of its own, as the keyring's unlock prompt waits on the person.
+//! Saved Network Keys on the bus: the list, read from the keyring items' attributes alone, and
+//! Remove. On a profile that is this user's alone, Remove first sets each kept key's flags to
+//! NOT_SAVED, so a refused update leaves the keyring as it was; on a shared one the flags are the
+//! others' too and stay. Each runs on a task of its own, as the keyring's unlock prompt waits on
+//! the person.
 
 use std::collections::HashMap;
 use std::pin::pin;
@@ -19,11 +18,10 @@ use crate::rules::{
     NOT_SAVED,
 };
 
-/// A kept secret's setting and key, as its item names them.
+/// Setting and key.
 type Slot = (String, String);
 
-/// [`Cmd::LoadKeys`] and [`Cmd::RemoveKeys`] on a task beside the command queue, answered by a
-/// [`NmMsg::Keys`] on `wakes`.
+/// Beside the command queue; answered by a [`NmMsg::Keys`] on `wakes`.
 pub(super) fn run(conn: &Connection, cmd: &Cmd, wakes: async_channel::Sender<Wake>) {
     let (conn, cmd) = (conn.clone(), cmd.clone());
     zruntime::spawn(async move {
@@ -51,7 +49,6 @@ pub(super) fn run(conn: &Connection, cmd: &Cmd, wakes: async_channel::Sender<Wak
     .detach();
 }
 
-/// A session with this user's Secret Service.
 async fn open() -> Result<Secrets, KeysWhy> {
     let session = reprisebus::session().map_err(|e| {
         log::info!("no session bus for the keyring: {e}");
@@ -63,10 +60,9 @@ async fn open() -> Result<Secrets, KeysWhy> {
     })
 }
 
-/// The unlocked items `query` finds, and whether any stayed locked. When every one is locked the
-/// keyring is unlocked first: through reprise-netagent, whose prompt takes the keyboard, or
-/// through a prompt of this program's when the session has no agent. [`KeysWhy::Locked`] when
-/// they all stay locked.
+/// The unlocked items found, and whether any stayed locked. When every one is locked the keyring is
+/// unlocked first, through reprise-netagent, whose prompt takes the keyboard, or without an agent
+/// through a prompt of this program's.
 async fn search(s: &Secrets, query: &HashMap<&str, &str>) -> Result<(Vec<Item>, bool), KeysWhy> {
     let failed = |e: secrets::Error| match e {
         secrets::Error::Bus(e) => KeysWhy::Failed(e.to_string()),
@@ -111,7 +107,7 @@ async fn kept(conn: &Connection) -> Result<KeptList, KeysWhy> {
     })
 }
 
-/// The slot an item names, None for an item that is no connection secret.
+/// None for an item that is no connection secret.
 fn slot(attrs: &HashMap<String, String>) -> Option<(&str, Slot)> {
     let uuid = attrs.get(KEYRING_UUID).filter(|u| !u.is_empty())?;
     let setting = attrs.get(KEYRING_SETTING)?;
@@ -119,7 +115,6 @@ fn slot(attrs: &HashMap<String, String>) -> Option<(&str, Slot)> {
     Some((uuid, (setting.clone(), key.clone())))
 }
 
-/// What the secret in `slot` is to the person who typed it.
 fn what((setting, key): &Slot) -> KeptWhat {
     match (setting.as_str(), key.as_str()) {
         ("wireguard", "private-key") => KeptWhat::PrivateKey,
@@ -130,9 +125,8 @@ fn what((setting, key): &Slot) -> KeptWhat {
     }
 }
 
-/// One row per profile the items in `items` keep keys for, named from the `saved` profiles, in
-/// name order with the rows of gone profiles last. `me` is the login name the profiles' owner is
-/// matched against.
+/// One row per profile, in name order with the rows of gone profiles last. `me` is the login name
+/// the profiles' owner is matched against.
 pub(super) fn listed(
     items: &[HashMap<String, String>],
     saved: &[(String, HashMap<String, Props>)],
@@ -232,8 +226,7 @@ async fn remove_with(conn: &Connection, s: &Secrets, uuid: &str) -> Result<(), F
     }
 }
 
-/// Profile `path`'s flags of `slots` set to NOT_SAVED ([`unsaved`]) when it is `me`'s alone,
-/// written at its VersionId and read again once when it changed meanwhile.
+/// Only when the profile is `me`'s alone; read again once when it changed meanwhile.
 async fn unflag(
     conn: &Connection,
     path: &str,
@@ -263,8 +256,6 @@ const WIFI_FLAGS: [(&str, &str); 6] = [
     ("leap-password", "leap-password-flags"),
 ];
 
-/// The flags key of `setting`'s secret `key`: [`WIFI_FLAGS`]'s in the Wi-Fi security group,
-/// else `<key>-flags`.
 pub(super) fn flags_key(setting: &str, key: &str) -> String {
     match WIFI_FLAGS.iter().find(|(k, _)| *k == key) {
         Some((_, f)) if setting == "802-11-wireless-security" => f.to_string(),
@@ -272,14 +263,13 @@ pub(super) fn flags_key(setting: &str, key: &str) -> String {
     }
 }
 
-/// `flags` asked at each connect instead of kept by an agent; None when no agent keeps it.
+/// None when no agent keeps the secret.
 fn not_saved(flags: u32) -> Option<u32> {
     (flags & AGENT_OWNED != 0).then_some(flags & !AGENT_OWNED | NOT_SAVED)
 }
 
-/// `current` (a profile's `GetSettings`) with the flags of each of `slots` an agent keeps set to
-/// NOT_SAVED; None when none is. A WireGuard peer's key is `peers.<public key>.preshared-key`,
-/// a VPN's flags are text in `vpn.data`.
+/// None when an agent keeps none of `slots`. A VPN's flags are text in `vpn.data`; a peer's key is
+/// named `peers.<public key>.preshared-key`.
 pub(super) fn unsaved(
     current: HashMap<String, Props>,
     slots: &[Slot],
@@ -559,8 +549,8 @@ mod tests {
         VersionIdMismatch(String),
     }
 
-    /// A WPA profile whose key an agent keeps, at VersionId 7 plus each write; refuses the first
-    /// `stale` writes as changed. Records each write's `version-id` and `psk-flags`.
+    /// At VersionId 7 plus each write; refuses the first `stale` writes as changed. Records each
+    /// write's `version-id` and `psk-flags`.
     struct Profile {
         owner: &'static str,
         stale: u32,
@@ -608,8 +598,7 @@ mod tests {
         }
     }
 
-    /// Remove's flag write on a profile owned by `owner` that changes `stale` times under it,
-    /// as alice: its result and each write's `(version-id, psk-flags)`.
+    /// Runs as alice; the profile changes `stale` times under the write.
     fn unflags(owner: &'static str, stale: u32) -> (Result<(), Failure>, Vec<(u64, u32)>) {
         let writes = std::sync::Arc::default();
         let profile = Profile {

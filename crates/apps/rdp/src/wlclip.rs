@@ -34,7 +34,6 @@ pub enum Msg {
     ClientAsks(ClipboardFormatId),
     ClientSent(Option<Vec<u8>>),
     Read(Option<Vec<u8>>),
-    /// The desktop's lock changed.
     LockChanged,
     Stop,
 }
@@ -91,7 +90,6 @@ impl Link {
         Stopper(self.mailbox.clone())
     }
 
-    /// Whether its thread still runs.
     #[cfg(test)]
     pub fn alive(&self) -> bool {
         self.mailbox.send(Msg::Read(None))
@@ -575,7 +573,6 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    /// Whether a paste answer reaches `rdp` within `within`.
     fn answered(
         rdp: &mut tokio::sync::mpsc::UnboundedReceiver<ServerEvent>,
         within: Duration,

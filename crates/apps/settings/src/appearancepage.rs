@@ -21,22 +21,21 @@ use reprisekit::tr;
 pub const SAMPLE: &str = "sample";
 /// The sample's rect at every window size; the rows under it stay put.
 pub const SAMPLE_RECT: Rect = Rect::new(X + 4, 44, Area::MIN.w - 8, 188);
-/// The scheme combo's id under each interface: each lists its own names, and the id says whose.
+/// One per interface, as each lists its own names.
 pub const CLASSIC_SCHEME: &str = "classic_scheme";
 pub const BLUE_SCHEME: &str = "blue_scheme";
 pub const GLASS_COLOR: &str = "glass_color";
-/// The glass colour list's last row: it stands for `Settings::glass_custom`, and choosing it opens
-/// the Color dialog.
+/// Stands for `Settings::glass_custom`; choosing it opens the Color dialog.
 pub fn custom_row() -> String {
     tr!("appearancepage-custom")
 }
 
-/// The colour list's name for Glass swatch `name`; the config keeps `name`.
+/// The config keeps `name`.
 fn glass_color(name: &str) -> String {
     tr!("appearancepage-glass-color", name = name)
 }
 
-/// The colour list's name for Blue variant `v`; the config keeps `v.name()`.
+/// The config keeps `v.name()`.
 pub(crate) fn blue_scheme(v: blue::Variant) -> String {
     tr!("appearancepage-blue-scheme", variant = v.as_str())
 }
@@ -52,27 +51,25 @@ fn columns(a: Area) -> (i32, i32, i32) {
 }
 const INTENSITY_POSITIONS: usize = 101;
 const TIME_W: i32 = 62;
-/// The "hours" mode's times, greyed under any other mode.
 pub const DARK_HOURS: [&str; 4] = ["dark_hours_label", "dark_from", "dark_to_label", "dark_to"];
-/// Classic's dark scheme combo, greyed under Light.
+/// Classic's alone, greyed under Light.
 pub const DARK_SCHEME: &str = "dark_scheme";
 const DARK_SCHEME_LABEL: &str = "dark_scheme_label";
 const BLUR_POSITIONS: usize = glass::BLUR_MAX as usize;
 pub const MODE: &str = "mode";
-/// The radios under the sample picking the face it draws. They preview only: no key holds them.
+/// Preview only: no key holds them.
 pub const FACE_LIGHT: &str = "face_light";
 pub const FACE_DARK: &str = "face_dark";
 const FACE_LABEL: &str = "face_label";
 const FACE: &str = "face";
 const FACE_Y: i32 = 235;
 
-/// The interface `s` names; an unknown one is Classic, as the compositor reads it.
+/// An unknown one is Classic, as the compositor reads it.
 pub fn interface(s: &Settings) -> Interface {
     Interface::parse(&s.interface).unwrap_or_default()
 }
 
-/// `s`'s `[glass]` as reprisekit's settings, dark while `s`'s mode draws dark ([`mode_dark`]); a
-/// colour neither a swatch nor "#RRGGBB" is the default's. Blur, streaks and `blur_rate` show
+/// A colour neither a swatch nor "#RRGGBB" is the default's. Blur, streaks and `blur_rate` show
 /// only in the desktop's backdrop, which the sample has none of, so it takes their defaults.
 pub fn glass(s: &Settings) -> glass::Settings {
     let d = glass::Settings::default();
@@ -101,8 +98,7 @@ pub fn glass(s: &Settings) -> glass::Settings {
     }
 }
 
-/// The Classic scheme `s` wears while dark: its High Contrast scheme, worn in either mode, else
-/// its dark scheme.
+/// A High Contrast scheme is worn in either mode.
 pub fn classic_dark(s: &Settings) -> &str {
     if classic_high_contrast(s) {
         return &s.color_scheme;
@@ -113,18 +109,16 @@ pub fn classic_dark(s: &Settings) -> &str {
     }
 }
 
-/// Whether `s` picks a High Contrast scheme under Classic, which leaves the dark scheme aside.
 fn classic_high_contrast(s: &Settings) -> bool {
     interface(s) == Interface::Classic
         && glass::contrast::Contrast::named(&s.color_scheme).is_some()
 }
 
-/// Whether `s`'s mode is "night" or "hours", whose state now only the compositor knows.
+/// Only the compositor knows whether such a mode is dark now.
 fn scheduled(s: &Settings) -> bool {
     s.mode == AppearanceMode::Night.as_str() || s.mode == AppearanceMode::Hours.as_str()
 }
 
-/// Whether `s`'s mode draws dark: Dark, or a schedule while the session is dark.
 pub fn mode_dark(s: &Settings) -> bool {
     s.mode == AppearanceMode::Dark.as_str() || scheduled(s) && repriseapp::session_dark()
 }
@@ -133,13 +127,11 @@ pub fn theme(s: &Settings) -> Theme {
     face_theme(s, mode_dark(s))
 }
 
-/// `s`'s look in its dark face or its light one, whatever its mode says.
 pub fn face_theme(s: &Settings, dark: bool) -> Theme {
     face_at_100(s, dark).with_text_size_own_bar(text_pct(s))
 }
 
-/// The taskbar's height under `s` at its text size, as the compositor reads it
-/// ([`repriseconf::config::own_taskbar`]).
+/// As the compositor reads it ([`repriseconf::config::own_taskbar`]).
 pub fn bar_height(s: &Settings) -> i32 {
     let mut t = face_at_100(s, false);
     if own_bar(s) {
@@ -155,8 +147,7 @@ fn own_bar(s: &Settings) -> bool {
     repriseconf::config::own_taskbar(Some(s.taskbar_height as i32), look_bar as i32)
 }
 
-/// The height Glass's small icons give the bar while they decide it (the Height left at the
-/// look's own), before the text size grows it; `None` while the Height decides.
+/// Before the text size grows it; None while the Height decides.
 pub fn small_bar_height(s: &Settings) -> Option<i32> {
     (s.interface == "glass" && s.taskbar_small_icons && own_bar(s))
         .then_some(glass::SMALL_TASKBAR_HEIGHT)
@@ -166,7 +157,6 @@ fn text_pct(s: &Settings) -> u32 {
     s.text_size.clamp(100, 200) as u32
 }
 
-/// `s`'s `[glass]` in its dark face or its light one.
 fn face_glass(s: &Settings, dark: bool) -> glass::Settings {
     glass::Settings {
         mode: match dark {
@@ -177,8 +167,7 @@ fn face_glass(s: &Settings, dark: bool) -> glass::Settings {
     }
 }
 
-/// The pending built-in wallpaper as the desktop resolves it in `s`'s `dark` face, for the
-/// sample's desktop under Blue and Glass. None draws the flat desktop colour.
+/// None draws the flat desktop colour.
 pub fn sample_desktop(s: &Settings, dark: bool) -> Option<Builtin> {
     let g = face_glass(s, dark);
     let shown = match interface(s) {
@@ -235,12 +224,10 @@ fn face_at_100(s: &Settings, dark: bool) -> Theme {
     t
 }
 
-/// The Classic scheme an absent `color_scheme` stands for.
 pub fn classic_default() -> &'static str {
     schemes::name_of(&ColorScheme::DEFAULT).expect("the default scheme has a name")
 }
 
-/// The scheme combo's id under `i`.
 pub fn scheme_id(i: Interface) -> &'static str {
     match i {
         Interface::Classic => CLASSIC_SCHEME,
@@ -249,20 +236,16 @@ pub fn scheme_id(i: Interface) -> &'static str {
     }
 }
 
-/// The note under Blue saying where the High Contrast schemes are.
 pub const HIGH_CONTRAST_NOTE: &str = "high_contrast_note";
 
-/// Glass's High Contrast list: None, then each High Contrast scheme.
 pub const CONTRAST: &str = "high_contrast";
 const CONTRAST_W: i32 = 150;
 
-/// The High Contrast list's row for `[appearance] color_scheme` = `name`: None's for any name
-/// but a High Contrast scheme's.
+/// None's for any name but a High Contrast scheme's.
 pub fn contrast_row(name: &str) -> usize {
     glass::contrast::Contrast::named(name).map_or(0, |c| c as usize + 1)
 }
 
-/// Classic's schemes, the High Contrast ones last.
 pub(crate) fn classic_rows() -> impl Iterator<Item = &'static str> {
     let contrast = |n: &&str| n.starts_with("High Contrast");
     (schemes::names().filter(move |n| !contrast(n))).chain(schemes::names().filter(contrast))
@@ -281,15 +264,14 @@ fn scheme_rows(i: Interface) -> Vec<ListItem> {
     }
 }
 
-/// The glass colour list's row for `value`: its swatch's, else the Custom row, the last of `rows`.
+/// The Custom row, the last of `rows`, for a value that is no swatch's.
 pub fn glass_row(value: &str, rows: usize) -> usize {
     crate::model::glass_swatch(value)
         .and_then(|n| glass::swatch_names().position(|m| m == n))
         .unwrap_or(rows.saturating_sub(1))
 }
 
-/// The page for `s`'s interface in `a`, before any value is pushed in. Under Glass the Style list
-/// shares the scheme's row. Items go row by row, left to right: that order is the Tab order.
+/// Items go row by row, left to right: that order is the Tab order.
 pub fn page(s: &Settings, a: Area) -> Form {
     let i = interface(s);
     let glass = i == Interface::Glass;
@@ -506,9 +488,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     Form::new(items)
 }
 
-/// Rebuild the page when it was built for another interface than `s`'s, keeping the focus and the
-/// preview face, grey the backdrop rows while the glass is opaque, put the intensity slider on
-/// `s`'s intensity, and draw the sample in `s`'s look, in the face the preview radios pick.
+/// Rebuilds the page when it was built for another interface, keeping the focus and preview face.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::Appearance.index();
     let id = scheme_id(interface(s));
@@ -571,7 +551,6 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     show_face(form, s, dark);
 }
 
-/// Draw the sample in `s`'s look in its `dark` face, on the desktop that face shows.
 fn show_face(form: &mut Form, s: &Settings, dark: bool) {
     if let Some(Control::Sample { theme, desktop, .. }) =
         form.item_mut(SAMPLE).map(|i| &mut i.control)
@@ -581,7 +560,6 @@ fn show_face(form: &mut Form, s: &Settings, dark: bool) {
     }
 }
 
-/// Whether the sample draws its dark face: the Dark radio is picked.
 pub fn face_dark(form: &Form) -> bool {
     form.checked(FACE_DARK).unwrap_or(false)
 }
@@ -591,15 +569,13 @@ fn pick_face(form: &mut Form, dark: bool) {
     form.set_check(FACE_DARK, dark);
 }
 
-/// Turn the sample and its face radios to the face `s`'s mode draws now.
 pub fn show_mode_face(sheet: &mut PropSheet, s: &Settings) {
     let form = &mut sheet.pages[Page::Appearance.index()];
     pick_face(form, mode_dark(s));
     show_face(form, s, mode_dark(s));
 }
 
-/// Under a schedule, show the face the session wears now ([`show_mode_face`]), which can turn
-/// with no event; runs before each draw while no face is picked.
+/// The session's face can turn with no event, so this runs before each draw while none is picked.
 pub fn follow_session(sheet: &mut PropSheet, s: &Settings) {
     if scheduled(s) {
         show_mode_face(sheet, s);

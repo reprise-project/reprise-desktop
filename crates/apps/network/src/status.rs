@@ -59,18 +59,16 @@ pub enum Outcome {
     Close,
 }
 
-/// The Status window's model: the sheet and the device it watches. Nothing here reads the bus; the
-/// host feeds it [`nm::Device`] snapshots and acts on the [`Outcome`]s.
+/// Reads nothing from the bus: the host feeds it [`nm::Device`] snapshots and acts on the
+/// [`Outcome`]s.
 pub struct Status {
     pub sheet: PropSheet,
     pub device_path: String,
-    /// The pages are cut once for the device the window opened on, so a refresh writes the Wi-Fi
-    /// rows only if it built them.
+    /// Whether the pages were cut with the Wi-Fi rows, which only then are refreshed.
     wifi: bool,
     meter: Meter,
     /// When the device connected, from its last snapshot: each counter tick counts Duration on.
     since: Option<Instant>,
-    /// The interface the pictures are drawn for ([`net_picture`]).
     interface: Interface,
 }
 
@@ -96,7 +94,6 @@ impl Status {
         s
     }
 
-    /// Draws the pictures as `interface` does, from `d`, the device's last snapshot.
     pub fn follow_interface(&mut self, interface: Interface, d: &nm::Device) {
         if self.interface != interface {
             self.interface = interface;
@@ -153,8 +150,7 @@ impl Status {
         p.set_enabled("details", d.managed && d.state == nm::State::Connected);
     }
 
-    /// The device's counters read at `now` fill the Bytes row and bring Duration up to `now`; from
-    /// the second reading on, the Per second row shows how fast they grew.
+    /// The Per second row shows from the second reading on.
     pub fn counters(&mut self, now: Instant, c: Counters) {
         let g = &mut self.sheet.pages[TAB_GENERAL];
         g.set_text("duration", &duration_text(self.since, now));
@@ -188,8 +184,7 @@ impl Status {
     }
 }
 
-/// The profile Properties... edits: a wired device's saved one or the one a radio runs, kept on
-/// disk, with an IPv4 method the TCP/IP sheet knows.
+/// Only a profile kept on disk with an IPv4 method the TCP/IP sheet knows.
 pub fn tcp_ip_profile(d: &nm::Device) -> Option<(&nm::Profile, &nm::ProfileIp4)> {
     let p = match d.kind {
         nm::Kind::Wired => d.renamable(),
@@ -198,8 +193,7 @@ pub fn tcp_ip_profile(d: &nm::Device) -> Option<(&nm::Profile, &nm::ProfileIp4)>
     Some((p, p.ip4.as_ref()?))
 }
 
-/// `icon` (with the padlock when `vpn`) at `px` as interface `i` draws it in the notification
-/// area.
+/// `icon`, with the padlock when `vpn`, as interface `i` draws it in the notification area.
 pub fn net_picture(i: Interface, icon: NetIcon, vpn: bool, px: i32) -> Canvas {
     let art = TrayArt::Net {
         icon,
@@ -209,7 +203,6 @@ pub fn net_picture(i: Interface, icon: NetIcon, vpn: bool, px: i32) -> Canvas {
     interfaces::tray_art(i, art, px)
 }
 
-/// `icon`'s 32 px [`net_picture`] and its drawing for scale 2.
 fn pictures(i: Interface, icon: NetIcon) -> (Canvas, Canvas) {
     (
         net_picture(i, icon, false, 32),
@@ -265,7 +258,7 @@ pub fn status_word(d: &nm::Device) -> String {
     }
 }
 
-/// The Speed row: "Unknown" for a connected link whose driver reports no speed.
+/// "Unknown" for a connected link whose driver reports no speed.
 fn speed_row(d: &nm::Device) -> String {
     if d.speed_mbit == 0 && d.state == nm::State::Connected {
         return tr!("status-speed-unknown");
@@ -489,8 +482,6 @@ mod tests {
         page.item(id).unwrap_or_else(|| panic!("no {id}")).rect
     }
 
-    /// The Status window, its counters at 1.8 GB, without Tahoma fits the text it fits with
-    /// Tahoma: `tests/pins/text_fit_without_tahoma.txt` lists what it does not.
     #[test]
     fn the_status_window_without_tahoma_fits_the_text_it_fits_with_tahoma() {
         let found = reprisekit::interfaces::sheets_unfit_without_tahoma(|_| {
@@ -514,7 +505,6 @@ mod tests {
         reprisekit::pins::check_list(&path, &found, "lines DejaVu Sans cuts and Tahoma does not");
     }
 
-    /// The wired and wireless pages fit their text under every interface and text size.
     #[test]
     fn the_status_pages_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {

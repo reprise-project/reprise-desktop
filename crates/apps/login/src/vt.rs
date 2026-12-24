@@ -39,7 +39,6 @@ fn tty0() -> io::Result<File> {
         .open("/dev/tty0")
 }
 
-/// Runs a VT ioctl whose argument is a VT number, retrying on `EINTR`.
 fn vt_ioctl(tty: &File, request: libc::c_ulong, vt: u16) -> io::Result<()> {
     loop {
         // SAFETY: the fd is open for the call, and these requests take the VT number by value.
@@ -64,7 +63,6 @@ fn state(tty: &File) -> io::Result<VtStat> {
     Ok(stat)
 }
 
-/// The VT the console shows now.
 pub fn active() -> io::Result<u16> {
     Ok(state(&tty0()?)?.v_active)
 }
@@ -78,8 +76,7 @@ pub fn console() -> io::Result<(u16, u16)> {
 const SWITCH_POLL: Duration = Duration::from_millis(20);
 const SWITCH_POLLS: u32 = 500;
 
-/// Switches the console to `vt` and returns once it is the active VT. It gives up with
-/// `Interrupted` once `stop` returns true, and with `TimedOut` after 10 s.
+/// Fails with `Interrupted` once `stop` returns true, and with `TimedOut` after 10 s.
 pub fn activate_and_wait(vt: u16, stop: &dyn Fn() -> bool) -> io::Result<()> {
     let tty = tty0()?;
     vt_ioctl(&tty, VT_ACTIVATE, vt)?;
@@ -92,8 +89,7 @@ pub fn activate_and_wait(vt: u16, stop: &dyn Fn() -> bool) -> io::Result<()> {
     )
 }
 
-/// Polls `active` up to `slices` times, `slice` apart, until it reports `vt`. Polling stands
-/// in for `VT_WAITACTIVE`, which has no timeout and can miss a stop that lands before it blocks.
+/// Polls, as `VT_WAITACTIVE` has no timeout and can miss a stop that lands before it blocks.
 fn wait_active(
     vt: u16,
     mut active: impl FnMut() -> io::Result<u16>,
@@ -113,7 +109,6 @@ fn wait_active(
     Err(io::ErrorKind::TimedOut.into())
 }
 
-/// Frees `vt` once nothing holds it open; a failure is logged.
 pub fn disallocate(vt: u16) {
     if let Err(e) = tty0().and_then(|tty| vt_ioctl(&tty, VT_DISALLOCATE, vt)) {
         log::log!(disallocate_level(&e), "VT {vt}: disallocate: {e}");
@@ -149,16 +144,13 @@ pub fn own(tty: impl AsFd) -> io::Result<()> {
     }
 }
 
-/// The kernel's name of the VT the console shows, `tty7` for VT 7.
 const ACTIVE: &str = "/sys/class/tty/tty0/active";
 
-/// The VT `ACTIVE`'s text names.
 pub fn parse_active(text: &str) -> Option<u16> {
     text.trim().strip_prefix("tty")?.parse().ok()
 }
 
-/// Calls `changed` with the console's VT each time it moves, until `changed` returns false; a
-/// failed follower starts again and reports the VT it finds ([`restart_report`]). Blocks on `poll`.
+/// Runs until `changed` returns false; a failed follower starts again ([`restart_report`]).
 pub fn follow_active(mut changed: impl FnMut(u16) -> bool) {
     let mut pause = Duration::from_secs(1);
     retrying(
@@ -184,8 +176,6 @@ fn restart_report(mut changed: impl FnMut(u16) -> bool) -> impl FnMut(u16) -> bo
     move |vt| (std::mem::take(&mut first) && vt == GREETER_VT) || changed(vt)
 }
 
-/// Runs `follow` until it returns Ok, calling `failed` after each error; `follow` is told
-/// whether it runs again.
 fn retrying(mut follow: impl FnMut(bool) -> io::Result<()>, mut failed: impl FnMut(io::Error)) {
     let mut again = false;
     while let Err(e) = follow(again) {
@@ -222,8 +212,7 @@ fn follow_once(report_start: bool, changed: impl FnMut(u16) -> bool) -> io::Resu
     follow(read, wait, report_start, changed)
 }
 
-/// `follow_active`'s loop: a read arms the next wake, so each wait follows one. The first read
-/// is reported only with `report_start`.
+/// A read arms the next wake, so each wait follows one. `report_start` reports the first.
 fn follow(
     mut read: impl FnMut() -> io::Result<u16>,
     mut wait: impl FnMut() -> io::Result<()>,

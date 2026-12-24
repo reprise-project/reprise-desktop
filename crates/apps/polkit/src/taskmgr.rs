@@ -1,23 +1,15 @@
-//! The box for Task Manager's two helper actions names what the action touches, read by the agent
-//! itself from `/proc`: End Process every process the helper will signal, Show details for all
-//! processes the program asking.
+//! The box for Task Manager's two helper actions names what the action touches, read from `/proc`
+//! by the agent itself.
 //!
-//! What it trusts: polkitd, the only caller `check_caller` lets in, sends the action id and the
-//! caller and subject pids. polkitd does not pass pkexec's `command_line` on, so the agent reads
-//! the arguments from the caller's `/proc/<pid>/cmdline` while the caller runs with euid 0. That
-//! is pkexec or another setuid-root program the user started; neither can be written or traced by
-//! the desktop user. Only pkexec runs the helper, and only for its own request with exactly those
-//! arguments, so a named box over another caller's request runs nothing. Name, owner and start
-//! time come from each target's own `/proc` entry, never from the caller. A request lists up to
-//! [`MAX_TARGETS`] processes and the box shows every pid the helper may signal, a row each: a
-//! process that has ended or that the helper refuses on a row saying so, and when any target
-//! cannot be checked, a could-not-check line above the rows. A request the agent cannot parse
-//! shows polkit's message under that line: pkexec also takes forms [`parse_end`] refuses (its
-//! options, a program found on PATH), and those still end the processes.
+//! polkitd does not pass pkexec's `command_line` on, so the arguments come from the caller's
+//! `/proc/<pid>/cmdline` while it runs with euid 0: a setuid-root program the desktop user can
+//! neither write nor trace. Only pkexec runs the helper, with exactly those arguments, so a box
+//! over another caller's request runs nothing. A request [`parse_end`] refuses shows polkit's
+//! message under a could-not-check line, since pkexec also takes forms it does not parse and still
+//! ends the processes.
 //!
 //! The asking program's name in the inspect box is a speed bump, not a check: any program of the
-//! desktop user can exec a Reprise program after it asks and then reads as that program. Names
-//! come only from desktop entries in the system data directories, which the user cannot write.
+//! desktop user can exec a Reprise program after it asks and then reads as that one.
 
 use std::fs::File;
 use std::io::Read;
@@ -32,13 +24,11 @@ const INSPECT_ACTION: &str = "org.reprise.taskmgr.inspect";
 const HELPER: &str = "/usr/lib/reprise/reprise-taskmgr-helper";
 /// Characters of a name read off `/proc` or a desktop entry that the box shows.
 const NAME_MAX: usize = 40;
-/// Characters of polkit's message shown when the agent cannot parse the request; the message
-/// holds a command line the caller wrote. pkexec still runs the helper for forms the agent
-/// cannot parse (its own options before the helper), so the cap holds the longest message for a
-/// command line the helper takes ([`longest_end_message`]).
+/// Characters shown of polkit's message, which holds a command line the caller wrote. It fits the
+/// longest one the helper takes ([`longest_end_message`]), since pkexec runs some forms the agent
+/// cannot parse.
 pub(crate) const MESSAGE_MAX: usize = 768;
-/// Where the inspect box reads a Reprise program's desktop entry; root-owned, unlike the user's
-/// and `XDG_DATA_DIRS`.
+/// Root-owned, unlike the user's directory and `XDG_DATA_DIRS`.
 const SYSTEM_APPS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,10 +48,9 @@ struct End {
     targets: Vec<(u32, u64)>,
 }
 
-/// A pkexec `/proc/<pid>/cmdline` running exactly
-/// `<helper> --end-process TERM|KILL PID START [PID START]...`, as the helper takes it: one to
-/// [`MAX_TARGETS`] pairs, no pid twice, each pid above 1 and within `pid_t`. None for any other,
-/// pkexec's own options included.
+/// Exactly `<helper> --end-process TERM|KILL PID START [PID START]...` as the helper takes it: up
+/// to [`MAX_TARGETS`] distinct pids above 1. None for any other form, pkexec's own options
+/// included.
 fn parse_end(cmdline: &[u8]) -> Option<End> {
     let args = std::str::from_utf8(cmdline.strip_suffix(b"\0")?).ok()?;
     let args: Vec<&str> = args.split('\0').collect();
@@ -118,11 +107,10 @@ enum Found {
 /// `PF_KTHREAD` in `/proc/<pid>/stat`'s flags.
 const KERNEL_THREAD: u64 = 0x0020_0000;
 
-/// Process `pid` under `proc` checked against `start`, `clock` read before this call, and
-/// `sees_all` whether `proc` hides no process from the agent ([`hides_nothing`]). None when its
-/// entry cannot be read, as for a process `hidepid` hides, or when a process could still start
-/// there at `start`. Both files are read through one open of its directory, so a pid reused
-/// meanwhile cannot mix two processes.
+/// `pid` checked against `start`; `clock` is read before this call, `sees_all` says that `proc`
+/// hides no process from the agent ([`hides_nothing`]). None when its entry cannot be read, as
+/// for a process `hidepid` hides, or a process could still start there at `start`. Both files are
+/// read through one open directory, so a reused pid cannot mix two processes.
 fn seen(proc: &Path, pid: u32, start: u64, clock: Clock, sees_all: bool) -> Option<Found> {
     // A process that takes the pid after `now` was read starts at `now` or later.
     let past = start < clock.now;
@@ -234,8 +222,8 @@ fn read_at(dir: &File, name: &std::ffi::CStr) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The name, flags and start time of a `/proc/<pid>/stat` line. The name sits between the first
-/// `(` and the last `)`, since it may hold either; flags are the 9th field, the start the 22nd.
+/// A name may hold `(` and `)`, so it ends at the last `)`. Flags are the 9th field, the start the
+/// 22nd.
 fn parse_stat(s: &str) -> Option<(&str, u64, u64)> {
     let open = s.find('(')?;
     let close = s.rfind(')')?;
@@ -259,8 +247,8 @@ fn printable(s: &str) -> String {
     person::printable(s, NAME_MAX)
 }
 
-/// The text the box shows for `action_id` in place of polkit's `message`; None keeps `message`.
-/// `caller` and `subject` are the pids polkitd names. Reads `/proc`, NSS and desktop entries.
+/// The text to show in place of polkit's `message`. `caller` and `subject` are the pids polkitd
+/// names. Reads `/proc`, NSS and desktop entries.
 pub fn message(
     action_id: &str,
     message: &str,
@@ -288,10 +276,7 @@ pub fn message(
     }
 }
 
-/// The End Process box's text for the request pkexec `caller` under `proc` makes, `clock` and
-/// `sees_all` as in [`seen`]: a row for every process it lists, under a could-not-check line when
-/// any cannot be checked, one sentence for one process running, or polkit's `message` under that
-/// line when the request cannot be read.
+/// The End Process box's text for pkexec `caller`'s request; `clock` and `sees_all` as in [`seen`].
 fn end_message(
     proc: &Path,
     message: &str,
@@ -312,9 +297,7 @@ fn end_message(
     named(&end, &found)
 }
 
-/// The box's text for `end`'s targets as `found` reads them, in the same order: one sentence for
-/// one process running, else a sentence over a row each, under a could-not-check line when any
-/// is None.
+/// `found` holds `end`'s targets in the same order; a None adds the could-not-check line.
 fn named(end: &End, found: &[Option<Found>]) -> String {
     let signal = match end.signal {
         Signal::Term => "end",
@@ -404,7 +387,6 @@ fn longest_end_args() -> Vec<String> {
     std::iter::once("KILL".to_string()).chain(pairs).collect()
 }
 
-/// Polkit's End message for [`longest_end_args`].
 #[cfg(test)]
 pub(crate) fn longest_end_message() -> String {
     let args = longest_end_args();
@@ -415,7 +397,6 @@ pub(crate) fn longest_end_message() -> String {
 mod tests {
     use super::*;
 
-    /// pkexec's `/proc/<pid>/cmdline` for `args`: each ended by a NUL.
     fn cmdline(args: &[&str]) -> Vec<u8> {
         let mut out = Vec::new();
         for a in args {

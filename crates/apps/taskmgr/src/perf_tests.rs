@@ -42,8 +42,7 @@ fn card(card: &str, driver: &str, name: &str) -> gpu::Card {
     }
 }
 
-/// A machine with one disk, one adapter, an AMD GPU, a virtio GPU and three sensor chips;
-/// `k` moves its rates and loads from sample to sample.
+/// `k` moves the rates and loads from sample to sample.
 fn readings(k: f64) -> devices::Readings {
     use hwmon::Unit::*;
     devices::Readings {
@@ -609,7 +608,6 @@ fn a_disk_without_a_known_link_leaves_the_link_figure_and_its_warning_out() {
     );
 }
 
-/// Calls `f` with each device picked at each size, its form followed.
 fn each_layout(sizes: &[(i32, i32)], f: impl FnMut((i32, i32), &Key, &Layout, &TaskMgr, &Ctx)) {
     each_layout_in(ctx(), sizes, f);
 }

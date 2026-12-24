@@ -1,6 +1,3 @@
-//! About Reprise: the window around `reprisekit::controls::aboutbox`'s system view and `repriseapp::about::SystemFacts`;
-//! it stays unmapped until the compositor's outputs are heard.
-
 #[cfg(test)]
 reprisebus::test_session!();
 
@@ -19,13 +16,11 @@ reprisekit::strings!("about");
 struct AboutBox {
     facts: SystemFacts,
     logo: Option<Canvas>,
-    /// Built with the first outputs, and again when they, the
-    /// interface or the text size change.
     form: Option<Form>,
     /// Until the first `Event::Heads` the window has no surface: the
     /// display lines set its height.
     heard_outputs: bool,
-    /// The client size last asked for, at the text size of the last event.
+    /// At the text size of the last event.
     asked: (i32, i32),
 }
 
@@ -49,8 +44,7 @@ impl AboutBox {
         }
     }
 
-    /// The form for the facts as they are and the interface and text size `ctx` draws in,
-    /// rebuilt only when those are not the ones it shows.
+    /// Rebuilt when the facts, the interface or the text size changed.
     fn form(&mut self, ctx: &Ctx) -> &mut Form {
         let interface = about::interface_name(&ctx.theme);
         if self.facts.interface != interface {
@@ -230,7 +224,6 @@ impl repriseapp::Extended for AboutBox {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     repriseapp::run(Box::new(AboutBox::new(SystemFacts::read()))).unwrap_or_else(|e| e.exit());
@@ -240,8 +233,6 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
 
-    /// The system view fits its text under every interface and text size: "Operating system:"
-    /// in its label column, and long processor and graphics names cut to their grown column.
     #[test]
     fn the_system_view_fits_its_text() {
         let facts = SystemFacts {

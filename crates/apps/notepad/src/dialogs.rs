@@ -5,30 +5,25 @@ use crate::file::MeantFor;
 
 /// What a box in `Notepad::asks` asks, and what its answer acts on.
 pub(crate) enum Ask {
-    /// Save changes over the text as the box opened on it; the action waiting on it is
-    /// `Notepad::pending`.
+    /// Holds the text as the box opened on it.
     SaveChanges(crate::pending::Discard),
-    /// The file changed on disk since it was opened or saved; Yes writes over it, and Show Other
-    /// Text opens it in a second window. Holds the file as the box is about it, None when removed.
+    /// The file changed on disk. Holds it as the box is about it, None when removed.
     Changed(Option<Seen>),
     /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named,
     /// and asks nothing more while the No answered before the open stands.
     Lossy(String, Option<Claim>, Option<crate::pending::Discard>),
-    /// The claim on a recovery file and the name its prompt gave it; Yes opens its text.
+    /// The claim on a recovery file and the name its prompt gave it.
     Recovered(reprisefs::recovery::Claim, String),
     /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, or with
     /// `None` over the document's file.
     Unheld(Option<PathBuf>),
-    /// Save As picked a name another file has; Yes writes over it.
+    /// Save As picked a name another file has.
     Overwrite(PathBuf),
-    /// The file takes no writes; OK opens Save As on its name, and the action waiting on the save
-    /// waits on that.
+    /// The file takes no writes; OK opens Save As on its name.
     ReadOnly,
-    /// The file came out of a zip; Yes writes the document into it, No opens Save As on its
-    /// name, and the action waiting on the save waits on either.
+    /// The file came out of a zip; Yes writes the document into it, No opens Save As on its name.
     Update,
     NotFound,
-    /// How many places Replace All changed.
     Replaced,
     Error,
     /// A walk across the pages of a large file; its Cancel stops it.
@@ -86,7 +81,6 @@ pub(crate) fn goto_form(value: &str) -> Form {
     ])
 }
 
-/// A Notepad box with one OK button.
 pub(crate) fn ok_box(text: String, icon: Option<Canvas>) -> MsgBox {
     MsgBox::new(
         tr!("name"),
@@ -181,13 +175,11 @@ impl Notepad {
         }
     }
 
-    /// Raises `b` over the window whose event raised it (`event_win`).
     pub(crate) fn ask(&mut self, b: MsgBox, k: Ask) {
         self.asks.ask_over(self.event_win, b, k);
     }
 
-    /// Shows `text` in an error box once the boxes before it are answered. An error equal to one
-    /// up or waiting is shown once.
+    /// An error equal to one up or waiting is shown once.
     pub(crate) fn fail(&mut self, text: &str) {
         let shown = |(b, ask): (&MsgBox, &Ask)| matches!(ask, Ask::Error) && b.fields.text == text;
         if !self.asks.iter().any(shown) {
@@ -197,7 +189,7 @@ impl Notepad {
         }
     }
 
-    /// `ev` for the box up in `win`, or for the text when it goes on typing begun before the box.
+    /// `ev` goes to the text when it is typing begun before the box.
     pub(crate) fn ask_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         match self.meant_for(win, &ev, std::time::Instant::now()) {
             MeantFor::Text => return self.main_event(ev, ctx).and(Reply::redraw_all()),
@@ -211,7 +203,7 @@ impl Notepad {
         }
     }
 
-    /// `ask` closed on `button`, `None` for Escape and the close box.
+    /// `button` is None for Escape and the close box.
     pub(crate) fn answered(&mut self, ask: Ask, button: Option<usize>) -> Reply {
         match ask {
             Ask::SaveChanges(asked) => self.savechanges_answered(asked, button),

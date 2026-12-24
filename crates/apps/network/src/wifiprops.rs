@@ -1,8 +1,6 @@
-//! A saved wireless network's Properties, from the chooser's row menu: whether the profile a join
-//! uses (the network's first) joins on its own when in range and, for a WPA or WPA3 passphrase
-//! or a WEP key, its key and whether it is remembered. A typed key replaces the kept one wherever
-//! it is kept, in the profile or the agent's keyring; Remember off leaves it to be asked at each
-//! connect. The title names the profile, and OK waits for NetworkManager before the sheet closes.
+//! A saved wireless network's Properties, for the profile a join uses (the network's first). A
+//! typed key replaces the kept one wherever it is kept; OK waits for NetworkManager before the
+//! sheet closes.
 
 use std::cell::Cell;
 
@@ -36,7 +34,6 @@ const BUTTON_GAP_Y: i32 = 20;
 const CANCEL_X: i32 = W - MARGIN - BUTTON_W;
 const OK_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// A profile's `key-mgmt` as the sheet names it.
 fn security_name(key_mgmt: &str) -> String {
     match key_mgmt {
         "" => tr!("key-security-open"),
@@ -52,8 +49,8 @@ fn security_name(key_mgmt: &str) -> String {
 pub enum Outcome {
     None,
     Redraw,
-    /// OK on a change: `key` is None when the key row was left empty, which keeps the kept key,
-    /// and always when `remember` is off. OK with nothing changed is [`Outcome::Cancel`].
+    /// `key` is None when the key row was left empty, which keeps the kept key, and always when
+    /// `remember` is off. OK with nothing changed is [`Outcome::Cancel`].
     Save {
         autoconnect: bool,
         remember: bool,
@@ -62,20 +59,18 @@ pub enum Outcome {
     Cancel,
 }
 
-/// The sheet's model; the host owns the window. `device` is the radio the chooser listed the
-/// network on, `conn_path` the profile it edits.
+/// `device` is the radio the chooser listed the network on.
 pub struct WifiProps {
     pub device: String,
     pub conn_path: String,
     /// The profile as the chooser names it ([`rules::network_name`]).
     pub name: String,
     key_mgmt: String,
-    /// A WEP profile's `wep-key-type`, which a typed key is checked as.
+    /// `wep-key-type`, which a typed key is checked as.
     wep_kind: u32,
     autoconnect: bool,
-    /// The profile kept its key when the sheet opened (or has none), so an empty key row keeps it.
+    /// The profile kept its key when the sheet opened (or has none).
     remembered: bool,
-    /// OK went out and NetworkManager has not answered yet.
     saving: bool,
     pub form: Form,
     pub client: (i32, i32),
@@ -168,7 +163,7 @@ impl WifiProps {
         Some(p)
     }
 
-    /// OK went out (`true`) or came back refused (`false`): OK greys while NetworkManager answers.
+    /// OK greys while NetworkManager answers.
     pub fn set_saving(&mut self, saving: bool) {
         self.saving = saving;
         self.sync_button();
@@ -321,7 +316,6 @@ mod tests {
         }
     }
 
-    /// Types `text` into the key row and the Confirm row.
     fn keyed(p: &mut WifiProps, text: &str) {
         typed(p, "key", text);
         typed(p, "confirm", text);

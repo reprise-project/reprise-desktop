@@ -28,7 +28,7 @@ const PANE_W: i32 = 180;
 const BODY_X: i32 = PANE_W + 12;
 const HEAD_Y: i32 = 12;
 const INTRO_Y: i32 = 34;
-/// The rows the intro is laid out for; a narrower body wraps it to more and moves the list down.
+/// A narrower body wraps to more and moves the list down.
 const INTRO_ROWS: i32 = 2;
 const LIST_Y: i32 = 70;
 const BTN_W: i32 = 88;
@@ -36,7 +36,7 @@ const BTN_Y: i32 = CLIENT.1 - 12 - BUTTON_H;
 const BTN_X: i32 = CLIENT.0 - 12 - BTN_W;
 const LIST_H: i32 = BTN_Y - 8 - LIST_Y;
 
-/// Connect's rect in the bottom-right corner of a `client` at 100%.
+/// `client` is at 100%.
 const fn button_rect(client: (i32, i32)) -> Rect {
     Rect::new(
         client.0 - (CLIENT.0 - BTN_X),
@@ -46,13 +46,11 @@ const fn button_rect(client: (i32, i32)) -> Rect {
     )
 }
 
-/// The heading's and intro's width in a `client` at 100%.
 const fn body_w(client: (i32, i32)) -> i32 {
     client.0 - BODY_X - 12
 }
 
-/// The list's rect in a `client` at 100%: under the intro's `intro_rows`, down to above Connect
-/// and across to its right edge, keeping one row however short the client.
+/// Keeps one row however short the client is.
 const fn list_rect(client: (i32, i32), intro_rows: i32) -> Rect {
     let b = button_rect(client);
     let y = LIST_Y + (intro_rows - INTRO_ROWS) * LINE_H;
@@ -101,7 +99,6 @@ pub enum Outcome {
     Disconnect,
     /// Delete the saved profile of `ssid`: "Forget this network" in a row's menu.
     Forget(nm::Ssid),
-    /// The Properties of the saved network `ssid`.
     Properties(nm::Ssid),
     Rescan,
     Close,
@@ -128,9 +125,8 @@ pub struct NetRow {
 }
 
 impl NetRow {
-    /// Whether the button and the menu act on it: a WEP network joins only through a saved
-    /// profile of its kind, the one a join activates, since this applet builds none; a joined
-    /// one disconnects.
+    /// Whether the button and the menu act on it. A WEP network joins only through a saved profile
+    /// of its kind, since this applet builds none.
     pub fn joinable(&self) -> bool {
         let saved = |kinds: &[&str]| {
             (self.profiles.first()).is_some_and(|p| kinds.contains(&p.key_mgmt.as_str()))
@@ -184,8 +180,7 @@ pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -
     rows
 }
 
-/// The live network, then the saved ones, then by the bars drawn, so a strength that wavers
-/// inside one bar moves no row.
+/// By the bars drawn last, so a strength that wavers inside one bar moves no row.
 fn sort_rows(rows: &mut [NetRow]) {
     rows.sort_by(|a, b| {
         b.active
@@ -196,9 +191,8 @@ fn sort_rows(rows: &mut [NetRow]) {
     });
 }
 
-/// The network being dialled wins over the one NetworkManager still calls
-/// active: the device is on its way off that one. A connect started elsewhere
-/// (`nmcli`) dials the device's own access point.
+/// The network being dialled wins over the one NetworkManager still calls active, which the device
+/// is leaving. A connect started elsewhere (`nmcli`) dials the device's own access point.
 fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String {
     let dialled = match connecting {
         Some(ssid) => *ssid == row.ssid,
@@ -219,9 +213,8 @@ fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String 
     String::new()
 }
 
-/// The second line of a row: what it says about the network's
-/// security. A WEP network that isn't [`NetRow::joinable`] needs a profile this applet cannot
-/// build, so it sends the user to NetworkManager's own editor.
+/// A WEP network that isn't [`NetRow::joinable`] needs a profile this applet cannot build, so it
+/// sends the user to NetworkManager's own editor.
 pub fn caption(sec: nm::Security, joinable: bool) -> String {
     match sec {
         nm::Security::Open => tr!("chooser-security-open"),
@@ -236,7 +229,7 @@ pub fn caption(sec: nm::Security, joinable: bool) -> String {
 
 pub struct Chooser {
     pub device_path: String,
-    /// The radio's connection name as the folder lists it; the window's title.
+    /// The window's title.
     pub name: String,
     pub pane: TaskPane,
     pub rows: Vec<NetRow>,
@@ -245,23 +238,20 @@ pub struct Chooser {
     /// Saved networks whose last join failed on the key: Connect asks for a new one.
     pub refused: HashSet<nm::Ssid>,
     pub button: Form,
-    /// The intro note under the heading, rewrapped to the body's width when a line is wider.
     intro: Form,
-    /// The text units the window is laid out at: its 100% layout grows by them.
     pub units: TextUnits,
-    /// The client at 100% the list and Connect are laid out in ([`Chooser::fit`]).
+    /// At 100% ([`Chooser::fit`]).
     client: (i32, i32),
-    /// The rows the intro wraps to in that client, at least [`INTRO_ROWS`].
+    /// At least [`INTRO_ROWS`].
     intro_rows: i32,
-    /// The open row menu; it shows on popups of its own ([`repriseapp::Extended::popup`]).
     pub popup: Option<Popup<RowAct>>,
     /// The pointer is over the list: a refresh keeps the rows in place, so a click lands on the
-    /// network it was aimed at. They sort again once it leaves.
+    /// network it was aimed at.
     held: bool,
     /// The network the last press in the list landed on (None: the hidden-network row): a
     /// double-click joins only when its second press lands on the same one.
     pressed: Option<Option<nm::Ssid>>,
-    /// The pointer's last point on the window or its row menu, None once it left the window.
+    /// None once it left the window and its row menu.
     pointer: Option<(i32, i32)>,
     /// The radio's `LastScan` at the last refresh. NetworkManager drops a network it has not
     /// heard from in a while, even with no scan since: its row stays until a scan ends.
@@ -349,8 +339,7 @@ impl Chooser {
         self.set_rows(rows);
     }
 
-    /// The earlier rows `rows` lacks, with no access point named and `w`'s saved state; one
-    /// forgotten since or kept past [`KEEP_MAX`] goes.
+    /// The rows NetworkManager dropped, but those forgotten since or kept past [`KEEP_MAX`].
     fn kept(
         &mut self,
         w: &nm::Wifi,
@@ -386,7 +375,7 @@ impl Chooser {
         out
     }
 
-    /// Shows `rows`, keeping the picked network picked wherever it moved.
+    /// The picked network stays picked wherever it moved.
     fn set_rows(&mut self, rows: Vec<NetRow>) {
         let ssid = self.selected().map(|r| r.ssid.clone());
         let hidden = self.hidden_picked();
@@ -419,9 +408,8 @@ impl Chooser {
         self.units.rect(list_rect(self.client, self.intro_rows))
     }
 
-    /// Lays the intro, the list and Connect out in the window's client `ctx.size`: a window the
-    /// screen holds shorter or narrower than [`CLIENT`] grown gives up list rows and width, so
-    /// Connect stays inside it, and the intro wraps to the narrower body above the list.
+    /// A window the screen holds shorter or narrower than [`CLIENT`] grown gives up list rows and
+    /// width, so Connect stays inside it.
     pub fn fit(&mut self, ctx: &Ctx) {
         let u = self.units;
         let client = (
@@ -448,13 +436,11 @@ impl Chooser {
         self.list.clamp(self.list_r(), u);
     }
 
-    /// The rows the list shows at once, which Page Up and Page Down move by.
     fn page(&self) -> i32 {
         ((self.list_r().height - 4) / self.units.len(ROW_H)).max(1)
     }
 
-    /// A pointer press. An open menu takes every press; otherwise the right button picks a
-    /// network's row and opens its menu.
+    /// An open menu takes every press.
     pub fn press(&mut self, at: Click, button: u32, ctx: &Ctx) -> Outcome {
         let (x, y) = (at.x, at.y);
         self.pointer = Some((x, y));
@@ -534,8 +520,7 @@ impl Chooser {
         Outcome::Redraw
     }
 
-    /// The keys an open menu takes, and Shift+F10 or the Menu key, which open the picked
-    /// network's menu under its name; None for the keys [`Chooser::key`] handles.
+    /// None for the keys [`Chooser::key`] handles.
     pub fn menu_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Outcome> {
         if let Some(p) = self.popup.as_mut() {
             let step = p.key(k, ctx);
@@ -566,9 +551,8 @@ impl Chooser {
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
     }
 
-    /// A chosen row acts on the picked network as it is now, which a refresh may have changed
-    /// since the menu opened.
-    /// A closed menu holds the rows only while the pointer is over the list.
+    /// Acts on the picked network as it is now, which a refresh may have changed since the menu
+    /// opened. A closed menu holds the rows only while the pointer is over the list.
     fn popup_step(&mut self, step: Step<RowAct>) -> Outcome {
         if matches!(step, Step::Chosen(_) | Step::Closed) {
             let over = self
@@ -660,7 +644,7 @@ impl Chooser {
         }
     }
 
-    /// Holds the rows' order while the pointer is over the list; true when letting go moved them.
+    /// True when letting go moved the rows.
     fn hold(&mut self, over: bool) -> bool {
         let was = std::mem::replace(&mut self.held, over);
         if over || !was {
@@ -678,7 +662,7 @@ impl Chooser {
         self.hold(false)
     }
 
-    /// The pointer left the window. A row menu, opened over the list, keeps the rows held.
+    /// A row menu, opened over the list, keeps the rows held.
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
         self.pointer = None;
         let sorted = self.popup.is_none() && self.hold(false);
@@ -726,8 +710,6 @@ impl Chooser {
         }
     }
 
-    /// The button's word and whether it is live: nothing picked, or a
-    /// network needing a profile this applet cannot build ([`NetRow::joinable`]), greys it.
     fn sync_button(&mut self) {
         let row = self.selected();
         let live = self.hidden_picked() || row.is_some_and(NetRow::joinable);
@@ -850,17 +832,14 @@ impl Chooser {
     }
 }
 
-/// What a network row's menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowAct {
-    /// What the button does: Connect, or Disconnect on the joined network.
+    /// Connect, or Disconnect on the joined network.
     Button,
     Forget,
     Properties,
 }
 
-/// A network row's menu: Connect, or Disconnect for the joined one, live when the button is
-/// (`live`), then "Forget this network" and Properties for a saved one.
 fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
     let word = if row.active {
         tr!("chooser-disconnect")
@@ -881,8 +860,8 @@ fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
     ]
 }
 
-/// A network's row in `r`: its two lines sit where a 100% row puts them, grown by the theme's
-/// text; the bars, the padlock and the star grow by whole multiples ([`TextUnits::small`]).
+/// The two lines grow by the theme's text; the bars, the padlock and the star by whole multiples
+/// ([`TextUnits::small`]).
 pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, selected: bool) {
     let px = ctx.theme.fonts.size_px;
     let u = ctx.theme.text;
@@ -948,7 +927,6 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     );
 }
 
-/// The hidden-network row in `r`: one line where a network's name sits.
 fn draw_hidden_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, selected: bool) {
     let u = ctx.theme.text;
     let ink = tilelist::draw_ground(c, p, r, selected, false);
@@ -966,7 +944,6 @@ fn draw_hidden_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, selected: bool
     );
 }
 
-/// `map`'s `#` cells in `ink` from (`x`, `y`), each a `k` px square.
 fn sprite(c: &mut Canvas, x: i32, y: i32, map: &[&str], ink: Color, k: i32) {
     for (dy, row) in map.iter().enumerate() {
         for (dx, ch) in row.chars().enumerate() {
@@ -1007,7 +984,6 @@ fn pane_sections() -> Vec<Section> {
 mod tests {
     use super::*;
 
-    /// A press that never completes a double click.
     fn one(x: i32, y: i32) -> Click {
         Click {
             x,
@@ -1394,8 +1370,6 @@ mod tests {
         }
     }
 
-    /// A saved WEP profile joins as it is, and asks for its key again once refused. A WPA2
-    /// profile for the SSID cannot join the WEP access point.
     #[test]
     fn a_wep_network_joins_only_through_a_saved_wep_profile() {
         let ctx = ctx();
@@ -1430,7 +1404,7 @@ mod tests {
         }
     }
 
-    /// A refused LEAP or dynamic WEP profile joins as it is: the key box builds no login.
+    /// The key box builds no login.
     #[test]
     fn a_refused_8021x_wep_profile_asks_for_no_key() {
         let ctx = ctx();
@@ -1476,7 +1450,6 @@ mod tests {
         );
     }
 
-    /// A WEP row drawn live through its saved profile and greyed without one.
     #[test]
     fn the_wep_rows_are_pinned_at_1_and_2() {
         reprisekit::pins::fonts();
@@ -1589,9 +1562,8 @@ mod tests {
         assert!(rows[0].enabled && !rows[1].enabled);
     }
 
-    /// A profile another desktop's applet made keeps its key in that desktop's wallet; a key typed
-    /// here would be saved into the profile, so the row joins without asking and the secret agent
-    /// asks, even after a refusal.
+    /// Such a profile keeps its key in another desktop's wallet, and a key typed here would go into
+    /// the profile.
     #[test]
     fn a_saved_network_whose_key_an_agent_keeps_joins_and_asks_for_none() {
         let ctx = ctx();
@@ -1622,9 +1594,6 @@ mod tests {
         );
     }
 
-    /// At 200% the window, its pane, list, rows and button grow with the text: the third grown
-    /// row takes a press, Page Down moves by the rows the grown list shows, and the button stays
-    /// inside the grown client.
     #[test]
     fn at_200_percent_the_window_and_its_rows_grow() {
         let u = TextUnits::new(22, 11);
@@ -1650,8 +1619,6 @@ mod tests {
         assert_eq!(c.list.selected_row(), Some(2));
     }
 
-    /// At 125% text on a 960x540 screen the window comes out shorter than it asked for: the list
-    /// gives up rows and Connect stays inside the client, under the list, on its right edge.
     #[test]
     fn a_window_cut_short_keeps_connect_inside() {
         let theme = reprisekit::theme::Theme::default().with_text_size(125);
@@ -1684,8 +1651,6 @@ mod tests {
         assert_eq!(c.page(), tall, "a full window gets them back");
     }
 
-    /// At 200% on a 960x540 screen the window comes out narrower than it asked for: the intro
-    /// wraps to the body it got, inside the client, and the list starts under its last line.
     #[test]
     fn a_window_cut_narrow_wraps_the_intro_above_the_list() {
         use reprisekit::interface::Interface;
@@ -1726,8 +1691,6 @@ mod tests {
         }
     }
 
-    /// At 200% a secured network's caption, too long for its row, ends short of the signal bars:
-    /// the bars' column draws as it does under an open network's shorter caption.
     #[test]
     fn the_security_line_ends_short_of_the_signal_bars() {
         reprisekit::pins::fonts();
@@ -1764,7 +1727,6 @@ mod tests {
         }
     }
 
-    /// The chooser at `pct` text size under interface `i`, its text set in `family`.
     fn themed(i: reprisekit::interface::Interface, pct: u32, family: &str) -> (Ctx, Chooser) {
         let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
         let mut ctx = crate::tests::test_ctx(theme.text.size(CLIENT));
@@ -1778,8 +1740,6 @@ mod tests {
         (ctx, c)
     }
 
-    /// The intro wraps in its two rows above the list in either face the UI font falls back
-    /// through, under every interface and at 100%, 125% and 150%: no line runs past the body.
     #[test]
     fn the_intro_wraps_above_the_list_in_every_face_and_text_size() {
         use reprisekit::interface::Interface;
@@ -1803,8 +1763,6 @@ mod tests {
         }
     }
 
-    /// The network rows' names and captions and the task pane's links and lines keep every
-    /// descender under every interface at 100%, 125% and 150%, at scale 1 and 2.
     #[test]
     fn every_line_keeps_its_descenders_at_every_text_size_and_scale() {
         use reprisekit::interface::Interface;
@@ -1903,7 +1861,6 @@ mod tests {
         }
     }
 
-    /// An unsaved 802.1X network asks for its login; a saved one dials as it is.
     #[test]
     fn an_enterprise_network_asks_for_its_login_until_saved() {
         let ctx = ctx();

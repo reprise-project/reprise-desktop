@@ -55,7 +55,6 @@ fn app(tag: &str) -> SettingsApp {
     SettingsApp::open(tmp(tag).join("config.toml"), "us".into())
 }
 
-/// Takes the writes on home the loop left out until all have landed.
 pub(super) fn writes_landed(a: &mut SettingsApp) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while a.writes.pending() {
@@ -65,7 +64,7 @@ pub(super) fn writes_landed(a: &mut SettingsApp) {
     }
 }
 
-/// Two Startup entries and no keyboard layout registry, whatever the machine has installed.
+/// No keyboard layout registry, whatever the machine has installed.
 fn sample_startup(app: &mut SettingsApp) {
     app.xkb.clear();
     app.layouts_changed(None);
@@ -104,9 +103,9 @@ pub(super) fn test_ctx() -> Ctx {
 
 const MAIN: WinId = repriseapp::MAIN;
 
-/// `fail(reason)` as the host carries it out: the error box maps modal over the windows no modal
-/// child gated, which close their popups and let go of the pointer. Every window here sits over
-/// the main one, so the newest modal child gates all the others.
+/// As the host does: the error box maps modal over the windows no modal child gated, which close
+/// their popups and let go of the pointer. Every window here sits over the main one, so the newest
+/// modal child gates all the others.
 fn fail_under_box(a: &mut SettingsApp, ctx: &Ctx, reason: &str) {
     let kids = a.children();
     let free: Vec<WinId> = match kids.iter().rev().find(|c| c.modal) {
@@ -125,7 +124,6 @@ fn fail_under_box(a: &mut SettingsApp, ctx: &Ctx, reason: &str) {
     }
 }
 
-/// Closes the error box from its frame.
 fn close_box(a: &mut SettingsApp, ctx: &mut Ctx) {
     let win = a.error.win().expect("the error box");
     a.event(win, Event::CloseRequest, ctx);
@@ -139,8 +137,7 @@ fn page_request(name: &str) -> instance::Request {
     }
 }
 
-/// A left press at `time` on side list row `row`, found by walking down the list's body, in a
-/// window that shows the whole sheet.
+/// In a window that shows the whole sheet.
 fn press_side_row(a: &mut SettingsApp, ctx: &mut Ctx, row: usize, time: u32) {
     ctx.size = (1920, 1080);
     let (list, rect, _) = a.side_list().expect("a page with a side list");
@@ -159,7 +156,6 @@ fn press_side_row(a: &mut SettingsApp, ctx: &mut Ctx, row: usize, time: u32) {
     a.event(MAIN, Event::Pointer(press), ctx);
 }
 
-/// A key press of `sym` with `mods`, typing `text` when it types, as the window reads it.
 fn key_input(sym: u32, mods: Mods, text: Option<&str>) -> KeyInput {
     KeyInput {
         sym,
@@ -201,7 +197,7 @@ fn tab(a: &mut SettingsApp, ctx: &Ctx, back: bool) {
     press_key(a, ctx, keysym::TAB, mods);
 }
 
-/// Which of the search field, a side list, the page list and a page control hold the keyboard.
+/// The search field, a side list, the page list, a page control.
 fn holders(a: &SettingsApp) -> [bool; 4] {
     [
         a.sheet.search_focused,
@@ -225,7 +221,7 @@ fn focused_id(a: &SettingsApp) -> Option<&'static str> {
     page.focus().map(|f| page.items[f].id)
 }
 
-/// A left press on `page`'s row of the page list, in a window that shows the whole sheet.
+/// In a window that shows the whole sheet.
 fn press_page_row(a: &mut SettingsApp, ctx: &mut Ctx, page: Page) {
     ctx.size = (1920, 1080);
     a.event(MAIN, Event::Resized, ctx);
@@ -250,15 +246,14 @@ fn press_page_row(a: &mut SettingsApp, ctx: &mut Ctx, page: Page) {
     a.event(MAIN, Event::Pointer(press), ctx);
 }
 
-/// Ctrl+F, then `query` typed into the search field.
 fn find(a: &mut SettingsApp, ctx: &mut Ctx, query: &str) {
     a.event(MAIN, Event::Key(ctrl(b'f')), ctx);
     assert!(a.sheet.search_focused);
     typed(a, ctx, query);
 }
 
-/// Themes list by `Name`, else their folder; a cursor theme's index and a folder without one stay
-/// out, a theme in an earlier root hides the later copy, and two of one name show their folders.
+/// A folder without an index and a cursor theme's stay out, a theme in an earlier root hides the
+/// later copy, and two of one name show their folders.
 #[test]
 fn icon_themes_list_by_name_only_those_holding_icons() {
     let user = tmp("icon-themes-user");

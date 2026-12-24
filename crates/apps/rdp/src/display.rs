@@ -59,7 +59,6 @@ const HOLD: Duration = Duration::from_secs(1);
 /// the first H.264 frame is sent.
 const TRACE: Duration = Duration::from_secs(60);
 
-/// A desktop size shared between the parts of the server that read it.
 pub type ToldSize = Arc<Mutex<DesktopSize>>;
 
 /// The size one connection told its client, and the size last told on any connection, which
@@ -154,8 +153,6 @@ fn sharp_text(quality: Quality) -> bool {
     quality != Quality::Speed
 }
 
-/// The time between two encoded frames at `frame_rate` frames per second, rounded to the
-/// nanosecond.
 pub fn frame_interval(frame_rate: u32) -> Duration {
     let rate = u64::from(frame_rate.max(1));
     Duration::from_nanos((1_000_000_000 + rate / 2) / rate)
@@ -193,8 +190,6 @@ pub struct Display {
     published_to: Arc<Mutex<Option<Joint>>>,
 }
 
-/// What a connection tells its display: how to report the session shown and its screens gone,
-/// the monitors its client sent, and the console its run of viewers is on.
 pub struct Connection {
     pub shown: Shown,
     pub ending: Ending,
@@ -235,9 +230,9 @@ impl Display {
         }
     }
 
-    /// The offer to a client whose monitors span no desktop: the size it asked for in lock mode,
-    /// where its owner's screens are made at that size and another viewer's are fitted into it,
-    /// else the size last told.
+    /// The offer to a client whose monitors span no desktop: in lock mode the size it asked for,
+    /// which its owner's screens are made at and another viewer's are fitted into; else the size
+    /// last told.
     pub fn offer_whole(&self) -> impl Fn(DesktopSize) -> DesktopSize + Send + 'static {
         let (told, console, kept) = (self.told.clone(), self.console.clone(), self.asked.clone());
         move |asked| {
@@ -252,9 +247,7 @@ impl Display {
         }
     }
 
-    /// Joins the console's run once, or keeps the place its login took over. The run's owner
-    /// publishes the client's monitors and Display Control layouts; any viewer's picture follows
-    /// its own layouts, and the screens' size once the run passes to it.
+    /// Joins the console's run once, or keeps the place its login took over.
     fn join(&mut self) -> &Joined {
         let joined = match self.joined.take() {
             Some(joined) => joined,
@@ -348,7 +341,6 @@ impl Drop for Session {
     }
 }
 
-/// What starts a grant's streams for one connection.
 #[derive(Clone)]
 struct Sharing {
     picture: Arc<Picture>,
@@ -424,7 +416,6 @@ impl Sharing {
     }
 }
 
-/// Where each of `screens` lies, as the portal granted it.
 fn screen_rects(screens: &[portal::Screen]) -> Vec<ScreenRect> {
     (screens.iter())
         .map(|s| ScreenRect {
@@ -587,7 +578,6 @@ impl RdpServerDisplay for Display {
     }
 }
 
-/// Each of `grant`'s screens' PipeWire remote, one per screen.
 fn remotes(grant: &mut Grant) -> ServerResult<Vec<std::os::fd::OwnedFd>> {
     let fds = grant.take_pipewire_fds();
     if fds.len() != grant.screens.len() {
@@ -630,7 +620,6 @@ impl RdpServerDisplayUpdates for Updates {
     }
 }
 
-/// The H.264 path of one screen.
 struct H264 {
     gfx: Gfx,
     picture: Arc<Picture>,
@@ -832,7 +821,6 @@ impl Live {
         live
     }
 
-    /// This Live as screen `screen` of the connection's `joint`.
     fn on(mut self, joint: &Joint, screen: usize) -> Live {
         self.screen = screen;
         self.joint = joint.clone();
@@ -866,8 +854,7 @@ impl Live {
         self.note(format_args!("activated, {pending}"));
     }
 
-    /// Log `what` at debug while the screen waits for its first H.264 frame since an activation
-    /// or resize, for at most [`TRACE`].
+    /// Logs `what` at debug while `awaiting` is set, for at most [`TRACE`].
     fn note(&self, what: std::fmt::Arguments<'_>) {
         if self.awaiting.is_some_and(|at| at.elapsed() < TRACE) {
             log::debug!("screen {}: {what}", self.screen);
@@ -1032,8 +1019,7 @@ impl Live {
         }
     }
 
-    /// Change the connection's desk with `change`, telling the other screens when it moved
-    /// them; the desktop it spans now.
+    /// Tells the other screens when `change` moved them. Returns the desktop the desk spans now.
     fn relayout(&mut self, change: impl FnOnce(&mut Desk) -> bool) -> DesktopSize {
         let mut desk = self.joint.desk.lock().unwrap();
         if change(&mut desk) {
@@ -1059,8 +1045,7 @@ impl Live {
         self.joint.desk.lock().unwrap().layout().kind == Kind::Whole
     }
 
-    /// Take the quality, frame rate and encoder the config now has, keeping the client. A new
-    /// frame rate reopens the encoder, so the next frame is a keyframe.
+    /// Keeps the client. A new frame rate reopens the encoder, so the next frame is a keyframe.
     fn follow_config(&mut self) {
         let cfg = *self.config.borrow_and_update();
         let recode = (cfg.quality, cfg.frame_rate) != (self.quality, self.frame_rate);
@@ -1206,7 +1191,6 @@ impl Live {
         });
     }
 
-    /// Hand the pending frame to the worker if it is idle and the frame interval has passed.
     fn start(&mut self, now: Instant) {
         if self.busy || now < self.next_at {
             return;
@@ -1385,7 +1369,6 @@ impl Live {
         self.use_backend(next);
     }
 
-    /// Send what the worker made of a frame.
     fn finish(&mut self, done: Done) {
         self.busy = false;
         let current = done.choice == self.choices;
@@ -1488,10 +1471,9 @@ impl Live {
         self.armed_at = None;
     }
 
-    /// An H.264 frame went to the pipeline, or was refused: the first one sent ends the wait
-    /// [`Self::note`] logs, and `still` cancels, arms or postpones the still refresh: to
-    /// [`STILL_REFRESH`] from now but no later than [`STILL_CAP`] from the arming, and no sooner
-    /// than the last refresh's gap.
+    /// The first frame sent ends the wait [`Self::note`] logs. `still` cancels, arms or postpones
+    /// the still refresh: [`STILL_REFRESH`] from now, but no later than [`STILL_CAP`] from the
+    /// arming and no sooner than the last refresh's gap.
     fn sent(&mut self, sent: bool, still: Still) {
         match sent {
             true => {
@@ -1665,9 +1647,8 @@ fn bounds(rects: &[stream::Rect]) -> stream::Rect {
     }
 }
 
-/// `image` as an RDP pointer: cropped to its visible part (keeping the hotspot inside), scaled
-/// down to at most `max` pixels a side when larger (see [`shrink`]), straight alpha, rows
-/// bottom-up.
+/// `image` cropped to its visible part, the hotspot kept inside, and scaled down to at most `max`
+/// pixels a side ([`shrink`]): straight alpha, rows bottom-up.
 fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
     let (w, h) = (image.width as usize, image.height as usize);
     let pixel = |x: usize, y: usize| &image.bgra[(y * w + x) * 4..][..4];

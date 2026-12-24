@@ -1,17 +1,14 @@
-//! What the window shows of a scan: a folder's entries as rows, each with its share of the
-//! folder, and the lines over the list.
+//! What the window shows of a scan: a folder's rows and the lines over the list.
 
 use reprisefs::props::{short_size, short_size_floor, thousands as count};
 use reprisefs::usage::{Kind, Node, NodeId, Sort, Tree};
 use reprisekit::tr;
 
-/// The columns, by index.
 pub const NAME: usize = 0;
 pub const SIZE: usize = 1;
 pub const SHARE: usize = 2;
 pub const FILES: usize = 3;
 
-/// One entry of the folder shown.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub id: NodeId,
@@ -48,7 +45,6 @@ impl Line {
     }
 }
 
-/// `size` of `total` as a bar's share, 0 for an empty folder.
 pub fn share(size: u64, total: u64) -> f64 {
     match total {
         0 => 0.0,
@@ -56,7 +52,6 @@ pub fn share(size: u64, total: u64) -> f64 {
     }
 }
 
-/// Folder `at`'s entries in `sort` order.
 pub fn lines(t: &Tree, at: NodeId, sort: Sort, flipped: bool) -> Vec<Line> {
     let total = t.node(at).size;
     (t.sorted(at, sort, flipped).into_iter())
@@ -87,8 +82,7 @@ pub fn sort_of(col: usize) -> Option<Sort> {
     }
 }
 
-/// The header's sort arrow for `sort`: its column and whether ascending. Name runs A to Z
-/// unflipped, Size and Files largest first.
+/// The column and whether ascending: Name runs A to Z unflipped, Size and Files largest first.
 pub fn arrow(sort: Sort, flipped: bool) -> (usize, bool) {
     let col = match sort {
         Sort::Name => NAME,
@@ -114,8 +108,7 @@ pub fn status(t: &Tree, at: Option<NodeId>, answered: bool, waited_out: bool) ->
     }
 }
 
-/// The free space and size of a disk of `(total, free)` bytes; empty until they are known, and for
-/// a file system that gives no size.
+/// `space` is `(total, free)` bytes. Empty until known, and for a file system that gives none.
 pub fn disk(space: Option<(u64, u64)>) -> String {
     match space {
         Some((total, free)) if total > 0 => tr!(

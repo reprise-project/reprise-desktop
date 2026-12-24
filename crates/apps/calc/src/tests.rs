@@ -104,8 +104,6 @@ fn a_pad_button_presses_its_input() {
     assert_eq!(app.calc.memory, Some(42.0));
 }
 
-/// Held shorter than it asked at text 200, the window draws its pad at the largest text that
-/// fits under the menu bar, centred across it, and keeps asking for its whole size.
 #[test]
 fn a_window_held_short_draws_every_key_inside_it() {
     use reprisekit::access::accesskit::Role;

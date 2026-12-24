@@ -1,5 +1,5 @@
-//! The Users page's rows, one per logind session a person logged on with, and the threads that
-//! read them, follow logind's changes and run Log Off and Disconnect.
+//! The Users page's rows, one per logind session a person logged on with, and the threads behind
+//! the page.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -8,22 +8,18 @@ use reprisebus::remote::Status as RemoteStatus;
 use reprisebus::sessions::Session;
 use reprisekit::tr;
 
-/// The ID column.
 pub const ID: usize = 2;
 
-/// A session on the page, with its user's full name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub session: Session,
     pub full_name: String,
-    /// The Remote Desktop client viewing the session, as the session's own server reports it;
-    /// known only for the session Task Manager runs in.
+    /// The Remote Desktop client viewing it; known only for the session Task Manager runs in.
     pub viewer: Option<Viewer>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Viewer {
-    /// Where the client connects from.
     pub host: String,
     /// Whether the desktop the client is shown is locked.
     pub locked: bool,
@@ -99,9 +95,8 @@ impl Row {
     }
 }
 
-/// The sessions people logged on with. The row of `own`, the session Task Manager runs in, names
-/// the first client of `remote`, its Remote Desktop server's status, and while a client views it
-/// reads Locked or Active from `remote.locked`.
+/// The sessions people logged on with. Only `own`, the session Task Manager runs in, takes a viewer
+/// from `remote`, its Remote Desktop server's status.
 pub fn rows(
     sessions: Vec<Session>,
     full_name: impl Fn(u32) -> Option<String>,
@@ -124,7 +119,7 @@ pub fn rows(
         .collect()
 }
 
-/// A Remote Desktop client's `address` without its port, IPv4-mapped addresses as IPv4.
+/// Without its port, IPv4-mapped addresses as IPv4.
 fn client_host(address: &str) -> String {
     match address.parse::<std::net::SocketAddr>() {
         Ok(a) => a.ip().to_canonical().to_string(),
@@ -132,7 +127,6 @@ fn client_host(address: &str) -> String {
     }
 }
 
-/// What `row` sorts by in column `col`: its cell's text, logind's ids as numbers.
 pub fn sort_key(row: &Row, col: usize) -> (String, u64) {
     let id = row.session.id.parse().unwrap_or(u64::MAX);
     match col {
@@ -141,7 +135,6 @@ pub fn sort_key(row: &Row, col: usize) -> (String, u64) {
     }
 }
 
-/// What the page's buttons may do on a row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Allowed {
     pub log_off: bool,
@@ -170,21 +163,18 @@ pub enum Verb {
     Disconnect,
 }
 
-/// How Log Off or Disconnect reaches a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     /// The session the compositor runs in: it asks its programs to close before it logs off.
     Compositor,
-    /// logind's `TerminateSession` or `LockSession`: polkit's check for another user's session,
-    /// none for one of this user's own.
+    /// logind: polkit's check for another user's session, none for one of this user's own.
     Logind,
     /// Not offered: logind would end a desktop of this user without asking its programs.
     Refused,
 }
 
-/// How `verb` reaches session `s` from user `uid`, whose desktop runs in session `own`. Another
-/// desktop of `uid` is not logged off, as only its own compositor asks its programs to close;
-/// with `own` unknown, any session of `uid` may be the desktop. Locking loses nothing.
+/// Another desktop of `uid` is not logged off, as only its own compositor asks its programs to
+/// close; with `own` unknown, any session of `uid` may be one. Locking loses nothing.
 pub fn route(s: &Session, verb: Verb, own: Option<&str>, uid: u32) -> Route {
     let another_desktop = own.is_none() || s.is_graphical();
     match own {
@@ -194,10 +184,8 @@ pub fn route(s: &Session, verb: Verb, own: Option<&str>, uid: u32) -> Route {
     }
 }
 
-/// What user `uid`, whose desktop runs in session `own`, may do to `row`. The desktop's session
-/// always logs off, and disconnects when reprise-login opened it (it has a login screen to go
-/// to). logind lets a user end and lock their own other sessions; another user's need `may`. A
-/// locked session has nothing to disconnect from.
+/// The desktop's own session disconnects only when reprise-login opened it, which has a login
+/// screen to go to. logind lets a user end and lock their own other sessions.
 pub fn allowed(row: &Row, own: Option<&str>, uid: u32, may: May) -> Allowed {
     let s = &row.session;
     let mine = s.uid == uid;
@@ -217,28 +205,27 @@ pub fn allowed(row: &Row, own: Option<&str>, uid: u32, may: May) -> Allowed {
     }
 }
 
-/// Log Off or Disconnect on one session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub verb: Verb,
     pub id: String,
-    /// The user named in what is told of it.
     pub user: String,
     pub route: Route,
-    /// The session is one of this user's own.
     pub mine: bool,
 }
 
 pub enum Msg {
-    /// The rows, and what polkit may let this user do to others' sessions.
-    Listed { rows: Vec<Row>, may: May },
+    Listed {
+        rows: Vec<Row>,
+        may: May,
+    },
     /// logind signalled a change to its sessions ([`follow`]).
     Changed,
     /// A job ended; what to tell of a failure, None for a dismissed prompt.
     Done(Job, Result<(), Option<Told>>),
 }
 
-/// Where the threads send what they got: the event loop's channel, which they wake.
+/// The event loop's channel, which a send wakes.
 #[derive(Clone)]
 pub struct Post {
     pub tx: Sender<Msg>,
@@ -246,7 +233,7 @@ pub struct Post {
 }
 
 impl Post {
-    /// Sends `m` and wakes the loop; false once the receiver is gone.
+    /// False once the receiver is gone.
     pub fn send(&self, m: Msg) -> bool {
         let sent = self.tx.send(m).is_ok();
         if sent {
@@ -256,8 +243,7 @@ impl Post {
     }
 }
 
-/// Starts the thread that reads the rows each time it is asked, posting [`Msg::Listed`]. Reads
-/// asked while one runs are taken together.
+/// Posts [`Msg::Listed`] each time it is asked; reads asked while one runs are taken together.
 pub fn spawn(post: Post, own: Option<String>) -> Sender<()> {
     let (tx, rx) = channel::<()>();
     std::thread::spawn(move || reader(&rx, &post, own.as_deref()));
@@ -288,9 +274,8 @@ fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
     }
 }
 
-/// Follows logind's signals, and the Remote Desktop server's as its clients come and go and its
-/// desktop locks or unlocks, each on a thread of its own, posting a [`Msg::Changed`] for each
-/// change until the window is gone.
+/// Posts a [`Msg::Changed`] for each change logind or the Remote Desktop server signals, until the
+/// window is gone.
 pub fn follow(post: Post) {
     let remote = post.clone();
     std::thread::spawn(move || {
@@ -301,7 +286,6 @@ pub fn follow(post: Post) {
     });
 }
 
-/// Runs `job` off the event loop, posting [`Msg::Done`].
 pub fn run(job: Job, post: Post) {
     std::thread::spawn(move || {
         let r = match (job.route, job.verb) {
@@ -319,8 +303,7 @@ pub fn run(job: Job, post: Post) {
     });
 }
 
-/// What to tell of the compositor's answer to `verb`: false when it did not act, as the desktop
-/// is locked or has no login screen to go to, or runs in another session.
+/// False: the desktop is locked, has no login screen to go to, or runs in another session.
 fn compositor(
     answer: Result<bool, impl std::fmt::Display>,
     verb: Verb,

@@ -60,7 +60,6 @@ const BACKGROUND: &[&str] = &["preferences-desktop-wallpaper", "user-desktop"];
 const EDIT_PICTURE: &[&str] = &["image-x-generic"];
 const PLAY_ALL: &[&str] = &["media-playback-start", "audio-x-generic"];
 
-/// What Play all and Play selection play in a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plays {
     Songs,
@@ -92,7 +91,6 @@ impl Plays {
     }
 }
 
-/// What a music or videos folder's Music Tasks or Video Tasks offer ([`play_tasks`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayTasks {
     pub plays: Plays,
@@ -102,7 +100,6 @@ pub struct PlayTasks {
     pub picked: bool,
 }
 
-/// What a pictures folder's Picture Tasks offer ([`picture_tasks`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pictures {
     /// The folder holds a picture the Image Viewer opens: View as a slide show is live.
@@ -205,8 +202,6 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
     }
 }
 
-/// A pictures folder's group: View as a slide show, greyed without a picture, and for one picked
-/// picture the item menu's Set as Desktop Background and Edit.
 pub fn picture_tasks(p: Pictures) -> PaneSection {
     let mut rows = vec![row(
         &tr!("pane-picture-tasks-view-as-a-slide-show"),
@@ -236,8 +231,6 @@ pub fn picture_tasks(p: Pictures) -> PaneSection {
     }
 }
 
-/// A music or videos folder's group: Play all, greyed without a file to play, and Play selection
-/// while two or more are picked.
 pub fn play_tasks(m: PlayTasks) -> PaneSection {
     let mut rows = vec![row(
         &tr!("pane-music-tasks-play-all"),
@@ -262,7 +255,6 @@ pub fn play_tasks(m: PlayTasks) -> PaneSection {
     }
 }
 
-/// The user's Pictures, Music and Videos folders ([`special_roots`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Roots {
     pub pictures: Vec<PathBuf>,
@@ -304,26 +296,22 @@ pub fn special_roots(
     roots
 }
 
-/// Whether `dir` is one of [`special_roots`] or below one.
 pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
     root_depth(roots, dir).is_some()
 }
 
-/// How many path components deep the deepest of `roots` that holds `dir` is.
 fn root_depth(roots: &[PathBuf], dir: &Path) -> Option<usize> {
     (roots.iter().filter(|r| dir.starts_with(r)))
         .map(|r| r.components().count())
         .max()
 }
 
-/// Whether `place` is a folder [`in_roots`] of Pictures.
 pub fn is_pictures(roots: &Roots, place: &Place) -> bool {
     matches!(place, Place::Folder(dir) if in_roots(&roots.pictures, dir))
 }
 
-/// The view a folder of `place`'s kind opens in until one is picked in it: Details for music,
-/// Thumbnails for pictures and videos, by the deepest of those folders that holds it; None for any
-/// other place.
+/// The view of a folder in which none was picked yet, by the deepest of the special folders that
+/// holds it.
 pub fn kind_view(roots: &Roots, place: &Place) -> Option<Mode> {
     let Place::Folder(dir) = place else {
         return None;
@@ -451,7 +439,7 @@ fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
     }
 }
 
-/// The names of the icons a place wears, best first.
+/// Best first.
 pub type PlaceIcons<'a> = &'a dyn Fn(&Place) -> Vec<&'static str>;
 
 pub fn other_places(
@@ -525,8 +513,6 @@ pub fn pinned(pins: &[Pin], shares: &[Share]) -> PaneSection {
     }
 }
 
-/// The pane's link groups: Pinned when anything is pinned, Picture Tasks in a pictures folder,
-/// Music Tasks or Video Tasks in a music or videos folder, the place's tasks, Other Places.
 #[allow(clippy::too_many_arguments)]
 pub fn sections(
     place: &Place,
@@ -639,7 +625,6 @@ impl Explorer {
         self.pane_key = Some(key);
     }
 
-    /// Picture Tasks' rows in a folder [`in_roots`]; None elsewhere.
     pub(crate) fn pane_pictures(&self) -> Option<Pictures> {
         let Place::Folder(dir) = &self.place else {
             return None;
@@ -657,8 +642,6 @@ impl Explorer {
         })
     }
 
-    /// Music Tasks' or Video Tasks' rows in a folder that plays files ([`Plays::of`]); None
-    /// elsewhere.
     pub(crate) fn pane_play(&self) -> Option<PlayTasks> {
         let plays = Plays::of(&self.roots, &self.place)?;
         Some(PlayTasks {
@@ -882,8 +865,6 @@ mod tests {
         );
     }
 
-    /// A folder inside another lists its parent first, by the parent's
-    /// own name, and never lists the folder it is already showing.
     #[test]
     fn other_places_leads_with_the_parent_and_drops_the_current_place() {
         let home = Place::Home.title();

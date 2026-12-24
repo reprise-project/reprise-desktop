@@ -1,6 +1,6 @@
-//! The box for the actions of User Accounts' helper names the account the helper runs for. The
-//! agent reads it from pkexec's command line, trusted as `taskmgr` says, with the helper's own
-//! parser: a line the helper would refuse, or pkexec's options, leaves polkit's message.
+//! The password box for User Accounts' helper names the account the helper runs for, read from
+//! pkexec's command line (trusted as `taskmgr` says) with the helper's own parser. A line the
+//! helper would refuse, or pkexec's options, leaves polkit's message.
 
 use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
@@ -33,16 +33,15 @@ const ACTIONS: [&str; 6] = [
     EXPIRE_ACTION,
 ];
 
-/// The text the box shows for `action_id`, one of [`ACTIONS`], in place of polkit's
-/// `message`, whose command line the caller wrote; None for any other action. `caller` is the pid
-/// polkitd names.
+/// Replaces polkit's `message`, whose command line the caller wrote, for an `action_id` in
+/// [`ACTIONS`]; None for any other. `caller` is the pid polkitd names.
 pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
     message_in(Path::new("/proc"), action_id, message, caller, &|login| {
         named(login).text
     })
 }
 
-/// The account passwd has as `login`, by both of its names. It may ask a server.
+/// May ask a server.
 pub fn named(login: &str) -> Named {
     let entry = repriselogin::users::lookup(login).ok().flatten();
     person::named(entry.as_ref().map_or("", |e| e.full_name()), login)
@@ -141,7 +140,6 @@ fn parse(cmdline: &[u8]) -> Option<Task> {
 mod tests {
     use super::*;
 
-    /// The box's text for `action` when pkexec runs with `args` under `euid`.
     fn shown_for(action: &str, args: &[&str], euid: u32) -> String {
         let proc = std::env::temp_dir().join(format!(
             "reprise-polkit-accounts-{:?}-{}",

@@ -66,7 +66,6 @@ fn ctx_with_anna() -> Ctx {
     ctx
 }
 
-/// The next request the front sent over `daemon`.
 pub(crate) async fn request(daemon: &UnixStream, reader: &mut FdFrameReader) -> FrontRequest {
     loop {
         if let Some((body, _)) = reader.next().unwrap() {
@@ -398,7 +397,6 @@ fn indications(mut bytes: &[u8]) -> Vec<Vec<u8>> {
     pdus
 }
 
-/// What a client announcing Set Error Info support or not hears when its logon is denied.
 async fn told_when_denied(announces_error_info: bool) -> Vec<Vec<u8>> {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -410,7 +408,6 @@ async fn told_when_denied(announces_error_info: bool) -> Vec<Vec<u8>> {
     indications(&client.await.unwrap())
 }
 
-/// The Share Data PDU in `pdu`, from the server channel.
 fn share_data(pdu: &[u8]) -> ShareDataPdu {
     let header = ironrdp_core::decode::<ShareControlHeader>(pdu).unwrap();
     assert_eq!(header.pdu_source, 0x03EA, "sent from the server channel");
@@ -957,7 +954,6 @@ enum Credssp {
     StallsInProof,
 }
 
-/// Where a bare NTLM client stops.
 enum Stop {
     AtChallenge(Held),
     InProof,
@@ -1150,7 +1146,6 @@ where
     Ok(())
 }
 
-/// Sends `request` and reads the server's answer.
 async fn ts_request<S>(
     framed: &mut TokioFramed<S>,
     request: &TsRequest,
@@ -1169,7 +1164,6 @@ where
     }
 }
 
-/// Sends bare NTLM's NEGOTIATE and reads the server's CHALLENGE.
 async fn negotiate_only<S>(framed: &mut TokioFramed<S>) -> ConnectorResult<()>
 where
     S: AsyncRead + AsyncWrite + Send + Sync + Unpin,
@@ -1553,7 +1547,6 @@ async fn a_client_info_user_other_than_the_credssp_user_is_refused() {
     );
 }
 
-/// `ctx_with_anna`, with `bert` listed under `bert-rd-pass`.
 fn ctx_with_anna_and_bert() -> Ctx {
     let ctx = ctx_with_anna();
     ctx.nla_users.borrow_mut().push(NlaUser {
@@ -1734,7 +1727,6 @@ async fn a_bare_ntlm_client_in_another_domain_is_recorded_as_the_account_alone()
     assert_eq!(credssp_done(&pending.steps), Some("anna"));
 }
 
-/// The user the recording's `CredsspDone` step names.
 fn credssp_done(steps: &[Step]) -> Option<&str> {
     steps.iter().find_map(|s| match s {
         Step::CredsspDone { user } => Some(user.as_str()),
@@ -1813,7 +1805,6 @@ fn failing_logon(from: IpAddr, i: u32) -> NlaLogon {
     }
 }
 
-/// Fails `n` NLA logons from `from` at the front.
 async fn fail_logons(ctx: &Ctx, from: IpAddr, n: u32) {
     let (_tell, mut heard) = mpsc::unbounded_channel();
     for i in 0..n {
@@ -1829,7 +1820,6 @@ async fn fail_logons(ctx: &Ctx, from: IpAddr, n: u32) {
     }
 }
 
-/// Logs on as anna with her Remote Desktop password from `from`.
 async fn right_logon(ctx: &Ctx, from: IpAddr) -> Result<Pending, Refused> {
     let (_tell, mut heard) = mpsc::unbounded_channel();
     let logon = NlaLogon {
@@ -1962,7 +1952,6 @@ struct Hold {
     done: oneshot::Receiver<()>,
 }
 
-/// An NLA logon as anna with `password` from `from`, held at NTLM's CHALLENGE.
 fn held_logon(from: IpAddr, password: &'static str) -> ((NlaLogon, oneshot::Sender<()>), Hold) {
     let (at_challenge, reached) = oneshot::channel();
     let (go, wait) = oneshot::channel();
@@ -1984,7 +1973,6 @@ fn held_logon(from: IpAddr, password: &'static str) -> ((NlaLogon, oneshot::Send
     ((logon, done), hold)
 }
 
-/// Runs a held logon's front side, then fires its `done`.
 async fn held_front(
     ctx: &Ctx,
     (logon, done): (NlaLogon, oneshot::Sender<()>),

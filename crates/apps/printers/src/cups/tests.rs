@@ -1152,9 +1152,8 @@ fn a_rename_deletes_the_old_queue_when_making_the_new_one_the_default_fails() {
     );
 }
 
-/// A cupsd on a Unix socket: it records every IPP request in order, its operation in `status`,
-/// and the resource it was posted to, and answers each with the reply `answer` builds (see
-/// [`ok`] and [`refused`]).
+/// Records every IPP request, its operation in `status`, and answers each with what `answer` builds
+/// ([`ok`], [`refused`]).
 pub(crate) struct FakeCupsd {
     path: std::path::PathBuf,
     seen: Arc<std::sync::Mutex<Vec<Response>>>,
@@ -1162,7 +1161,7 @@ pub(crate) struct FakeCupsd {
 }
 
 impl FakeCupsd {
-    /// A cupsd replying what `answer` returns; `None` closes the connection without a reply.
+    /// `None` from `answer` closes the connection without a reply.
     pub(crate) fn start<R: Into<Option<Request>>>(
         answer: impl Fn(&Response) -> R + Send + 'static,
     ) -> FakeCupsd {
@@ -1237,7 +1236,6 @@ impl FakeCupsd {
         self.seen.lock().unwrap().iter().map(request_line).collect()
     }
 
-    /// The resource each request was posted to, in order.
     fn resources(&self) -> Vec<String> {
         self.resources.lock().unwrap().clone()
     }
@@ -1258,7 +1256,6 @@ pub(crate) fn ok() -> Request {
     Request::new(0)
 }
 
-/// A refusal with IPP status `status`, saying "Refused.".
 pub(crate) fn refused(status: u16) -> Request {
     Request::new(status).op_attr("status-message", Value::text("Refused."))
 }

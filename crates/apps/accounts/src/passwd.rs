@@ -1,7 +1,5 @@
-//! Passwords: crypt(3) hashing for AccountsService's `SetPassword`, and
-//! changing your own through `passwd` on a pseudo-terminal (`passwd`
-//! checks the current password itself; AccountsService would want an
-//! administrator's), and asking `passwd -S` whether yours has one.
+//! Hashes for AccountsService's `SetPassword`. Your own password changes through `passwd` on a
+//! pseudo-terminal instead: AccountsService would want an administrator's.
 
 use std::ffi::CStr;
 use std::io::{Read, Write};
@@ -70,7 +68,6 @@ pub fn crypt(password: &str) -> Result<String, String> {
     }
 }
 
-/// Which password a prompt asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     Current,
@@ -81,14 +78,12 @@ pub enum Ask {
 pub enum Step {
     Wait,
     Answer(Ask),
-    /// A prompt out of turn: `passwd` refused the new password, or asked something it is not
-    /// given here; the text is why.
+    /// `passwd` refused the new password or asked something it is not given here; the text is why.
     Refused(String),
 }
 
-/// The talk with `passwd`, each prompt a line ending in a colon and answered by its text: the
-/// current password (skipped when the account has none and PAM allows that), then the new one
-/// twice. Other output between prompts is kept for the error box, in buffers wiped when dropped.
+/// Prompts end in a colon and are told apart by their text; PAM may skip the current password's
+/// when there is none. Other output is kept for the error box, in buffers wiped when dropped.
 #[derive(Default)]
 pub struct Dialogue {
     asked_current: bool,
@@ -191,8 +186,7 @@ const PASSWD: &str = "/usr/bin/passwd";
 /// How long an answer waits for `passwd` to turn echo off after its prompt.
 const ECHO_WAIT: Duration = Duration::from_secs(1);
 
-/// Whether your own account has no password, as `passwd -S` (setuid, so it reads your shadow
-/// entry) says; false when it cannot tell.
+/// From `passwd -S`, which is setuid and so reads your shadow entry; false when it cannot tell.
 pub fn own_has_none() -> bool {
     let out = Command::new(PASSWD)
         .arg("-S")
@@ -356,8 +350,7 @@ mod tests {
         );
     }
 
-    /// A stand-in for passwd: three prompts, each read with echo off, then success when the
-    /// current password is "old" and the new one matches twice.
+    /// Three prompts, each read with echo off; "old", then the same new one twice, succeeds.
     fn fake_passwd() -> Command {
         let mut c = Command::new("sh");
         c.arg("-c").arg(
@@ -398,8 +391,7 @@ mod tests {
         assert_eq!(talk(c, "", "new pw"), Ok(()));
     }
 
-    /// A stand-in for passwd that, like PAM's terminal conversation, throws away input that
-    /// came before it turned echo off after each prompt.
+    /// Like PAM's terminal conversation, throws away input from before it turned echo off.
     fn slow_echo_passwd() -> Command {
         let mut c = Command::new("bash");
         c.arg("-c").arg(

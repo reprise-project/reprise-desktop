@@ -68,14 +68,12 @@ const ROW_PX: u32 = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum After {
     Read,
-    /// Properties' Apply from sheet number `sheet` (see `sheets`), for account `uid`; OK closes
-    /// the sheet when it succeeds.
+    /// Apply or OK of sheet number `sheet` (see `sheets`), for account `uid`.
     Props {
         close: bool,
         sheet: u64,
         uid: u32,
     },
-    /// Add Account's Create from dialog number `dialog` (see `adds`).
     Add {
         dialog: u64,
     },
@@ -86,14 +84,11 @@ enum After {
 
 type Answer = (Result<(), acct::Failure>, zbus::Result<Vec<User>>);
 
-/// What a question box asks about.
 #[derive(Debug, PartialEq, Eq)]
 enum Ask {
-    /// Delete Account? for this account, from the main window.
     Remove(u32),
     /// Log the account off first?, before Delete Account? for a logged-on account.
     LogOff(u32),
-    /// Delete All Fingerprints?, from the Properties sheet.
     ClearFingers,
 }
 
@@ -111,19 +106,16 @@ struct AccountsApp {
     browse_host: Host,
     asking: Asks<Ask>,
     error: NoticeBox,
-    /// The error boxes' icon, fetched in an event at each new icon scale: they are raised
-    /// without a `Ctx`.
+    /// Fetched in an event at each new icon scale: error boxes are raised without a `Ctx`.
     error_icon: Option<Canvas>,
     icons_scale: i32,
     job: Option<(Receiver<Answer>, After)>,
-    /// The steps the job out reached.
     steps: Option<Receiver<acct::Step>>,
     /// A read of the open sheet's password mode, and the Apply or OK waiting on it.
     mode_read: Option<(
         Receiver<zbus::Result<acct::PasswordMode>>,
         Option<propsheet::Event>,
     )>,
-    /// What AccountsService says changed: password modes, accounts added or deleted.
     told: Option<Receiver<acct::Told>>,
     /// An account was added or deleted while a job was out: read the list again after it.
     reread: bool,
@@ -133,7 +125,6 @@ struct AccountsApp {
     text: Option<Rc<TextRenderer>>,
     /// The forms theme at the last event: `children` and `initial_size` have no `Ctx`.
     forms: Theme,
-    /// The client size last asked for the main window.
     asked: (i32, i32),
     remote: remote::Remote,
     sources: remote::Sources,
@@ -145,18 +136,14 @@ struct AccountsApp {
     sheet_only: bool,
     /// Ask Delete Account? for this account at the next event, once its Log Off is done.
     remove_next: Option<u32>,
-    /// The look at whose files are in the home folder of an account to delete; Delete Account?
-    /// follows it.
+    /// The look for other people's files in the home of an account to delete, before the question.
     looking: Option<(u32, Receiver<Others>)>,
     fingers: fingers::Fingers,
     finger_sources: fingers::Sources,
     add_finger: Option<AddFinger>,
-    /// The main window closed while a job was out: it is gone, and Accounts ends once the jobs
-    /// landed and any error they brought is read.
+    /// The window closed while a job was out: Accounts ends once it landed and any error is read.
     closing: bool,
-    /// A menu the nav row opened; it shows on popups of its own.
     nav_menu: navhost::NavMenu,
-    /// The user is an administrator: Create and Apply wear no shield.
     admin: bool,
 }
 
@@ -202,19 +189,16 @@ impl AccountsApp {
         }
     }
 
-    /// Whether Accounts ends once its jobs land: its window closed, or, run as the sheet alone, the
-    /// sheet closed.
+    /// Whether Accounts ends once its jobs land.
     fn ending(&self) -> bool {
         self.closing || (self.sheet_only && !self.open_yours && self.props.is_none())
     }
 
-    /// Whether an AccountsService job (your own password's `passwd` run among them) or a
-    /// fingerprint add or delete is out.
     fn working(&self) -> bool {
         self.job.is_some() || self.fingers.add.is_some() || self.fingers.deleting.is_some()
     }
 
-    /// Run `job` off the loop, waking it when done; tests run it at once.
+    /// Tests run `job` at once.
     fn spawn<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
         let (tx, rx) = channel();
         if cfg!(test) {
@@ -231,8 +215,7 @@ impl AccountsApp {
         rx
     }
 
-    /// Read the login manager and your Remote Desktop password after `wait`, unless a read is
-    /// under way. Only the first of a run of unanswered reads warns.
+    /// `wait` comes first. Only the first of a run of unanswered reads warns.
     fn read_remote(&mut self, wait: Duration) {
         if self.remote.reading.is_some() {
             return;
@@ -248,7 +231,6 @@ impl AccountsApp {
         }));
     }
 
-    /// Put the Remote Desktop password section for the open account on its Password page.
     fn show_remote(&mut self) {
         if let Some(p) = &mut self.props {
             let facts = self.remote.facts(p.user.you);
@@ -259,8 +241,7 @@ impl AccountsApp {
         }
     }
 
-    /// A read or a change came back: show it, and in the dialog that sent the change. A login
-    /// manager that did not answer is asked again while your own sheet is open. True when
+    /// A login manager that did not answer is asked again while your own sheet is open. True when
     /// anything changed.
     fn remote_done(&mut self) -> bool {
         let mut changed = false;
@@ -297,7 +278,6 @@ impl AccountsApp {
         Reply::redraw_all()
     }
 
-    /// Read the reader and your fingers on it, unless a read is under way.
     fn read_fingers(&mut self) {
         if self.fingers.reading.is_some() {
             return;
@@ -306,7 +286,6 @@ impl AccountsApp {
         self.fingers.reading = Some(self.spawn(read));
     }
 
-    /// Put the Fingerprints page for the open account on its tab.
     fn show_fingers(&mut self) {
         if let Some(p) = &mut self.props {
             let facts = self.fingers.facts(p.user.you);
@@ -314,8 +293,7 @@ impl AccountsApp {
         }
     }
 
-    /// A read, a delete or an add's step came back: show it, in the dialog that started an add
-    /// too. A finished delete or add reads your fingers again. True when anything changed.
+    /// A finished delete or add reads your fingers again. True when anything changed.
     fn fingers_done(&mut self) -> bool {
         let mut changed = self.fingers.read_landed();
         let mut reread = false;
@@ -401,7 +379,7 @@ impl AccountsApp {
         Reply::redraw_all()
     }
 
-    /// Delete `finger`, or every finger with `None`, off the loop.
+    /// Every finger with `None`.
     fn delete_fingers(&mut self, finger: Option<fingerprints::Finger>) {
         if self.fingers.deleting.is_some() || self.fingers.add.is_some() {
             return;
@@ -438,8 +416,7 @@ impl AccountsApp {
         }
     }
 
-    /// Close the Add a Fingerprint dialog, stopping its add if one runs: the add's end still
-    /// lands and reads the fingers again.
+    /// Stops its add if one runs: the add's end still lands and reads the fingers again.
     fn close_add_finger(&mut self) {
         self.add_finger = None;
         self.fingers.queued = None;
@@ -448,7 +425,6 @@ impl AccountsApp {
         }
     }
 
-    /// Add `finger` on a thread of its own, which tells each step and wakes the loop.
     fn start_add(&mut self, finger: fingerprints::Finger) {
         let Some(from) = self.add_finger.as_ref().map(|d| d.generation) else {
             return;
@@ -509,8 +485,7 @@ impl AccountsApp {
         self.rd_password_outcome(out)
     }
 
-    /// Carry out what the dialog asked. A request runs off the loop with the dialog open; a
-    /// Cancel drops the dialog and its fields, and a request under way still lands.
+    /// A Cancel drops the dialog and its fields; a request under way still lands.
     fn rd_password_outcome(&mut self, out: rdpassword::Outcome) -> Reply {
         match out {
             rdpassword::Outcome::None => Reply::none(),
@@ -541,8 +516,7 @@ impl AccountsApp {
         self.text.clone().expect("fonts are loaded in start")
     }
 
-    /// Run `ops` (none for a plain read) and reread the accounts, off the
-    /// event loop. One job runs at a time; a second is dropped with its saved pictures.
+    /// No `ops` is a plain read. A second job at a time is dropped with its saved pictures.
     fn run(&mut self, ops: Vec<Op>, after: After) -> bool {
         if self.job.is_some() {
             acct::remove_pictures(&ops);
@@ -577,7 +551,6 @@ impl AccountsApp {
         true
     }
 
-    /// Greys what would start a second job while one runs.
     fn set_busy(&mut self, busy: bool) {
         self.users.set_busy(busy);
         let held = matches!(self.mode_read, Some((_, Some(_))));
@@ -593,8 +566,7 @@ impl AccountsApp {
         self.error.show(&title(), text, self.error_icon.clone());
     }
 
-    /// [`AccountsApp::fail`] raised from the sheet or Add Account (`win`): the box covers that
-    /// window while it is open and leaves with it, else it covers the main window.
+    /// The box covers and leaves with `win` while that is open, else it covers the main window.
     fn fail_over(&mut self, win: WinId, text: String) {
         let open = match win {
             PROPS => self.props.is_some(),
@@ -638,8 +610,7 @@ impl AccountsApp {
         }
     }
 
-    /// Read the open sheet's password mode again, holding `then` (an Apply or OK) until it is
-    /// in. A read already out is dropped.
+    /// Holds `then` (an Apply or OK) until the read is in. A read already out is dropped.
     fn read_mode(&mut self, then: Option<propsheet::Event>) {
         let Some(p) = &self.props else {
             return;
@@ -653,9 +624,8 @@ impl AccountsApp {
         }
     }
 
-    /// AccountsService said what changed. A password mode: the open sheet's account's is read
-    /// again, keeping an Apply or OK that waits on a read. An account added or deleted: the
-    /// list is read again, after the job that is out. True when either read started.
+    /// Reads the open sheet's password mode again, keeping an Apply or OK that waits, or the
+    /// accounts, after the job that is out. True when either read started.
     fn told(&mut self) -> bool {
         let Some(rx) = &self.told else {
             return false;
@@ -683,8 +653,7 @@ impl AccountsApp {
         ours || reread
     }
 
-    /// The open sheet's password mode came back: the sheet takes it, then decides the Apply or
-    /// OK it held. A failed read leaves the mode the sheet had. True when it came.
+    /// Decides the Apply or OK it held. A failed read leaves the mode the sheet had.
     fn mode_done(&mut self) -> bool {
         let read = match &self.mode_read {
             Some((rx, _)) => match rx.try_recv() {
@@ -832,7 +801,6 @@ impl AccountsApp {
         true
     }
 
-    /// Each account's list picture at [`ROW_PX`] grown with the text.
     fn row_pictures(&self, rows: &[User]) -> Vec<Canvas> {
         let px = self.forms.text.px(ROW_PX);
         rows.iter()
@@ -844,8 +812,7 @@ impl AccountsApp {
         reprisekit::interfaces::interface_of(&self.forms)
     }
 
-    /// The text size or the interface changed: the list's pictures and the sheet's are made
-    /// again at their grown sizes.
+    /// For a new text size or interface.
     fn regrow(&mut self) {
         self.users.pictures = self.row_pictures(&self.users.rows);
         self.primed = false;
@@ -880,8 +847,7 @@ impl AccountsApp {
         }
     }
 
-    /// The Delete question once Log Off on `uid` is done. A session still open (a lingering
-    /// account's user manager started again) is told, not offered Log Off again.
+    /// A session still open (a lingering account's) is told, not offered Log Off again.
     fn remove_after_log_off(&mut self, uid: u32, ctx: &mut Ctx) {
         if let Some(u) = self.user(uid).filter(|u| u.online) {
             let why = acct::logged_on_text(u);
@@ -957,7 +923,6 @@ impl AccountsApp {
         true
     }
 
-    /// Close the Properties sheet and the dialogs and question raised from it.
     fn close_props(&mut self) {
         self.props = None;
         self.mode_read = None;
@@ -979,12 +944,10 @@ impl AccountsApp {
         }
     }
 
-    /// Add Account's Create.
     fn create(&mut self, op: Op) {
         self.run(vec![op], After::Add { dialog: self.adds });
     }
 
-    /// Close Add Account and the error raised from it.
     fn close_add(&mut self) {
         self.add = None;
         self.error.withdraw(|w| w == ADD);
@@ -1133,7 +1096,6 @@ impl AccountsApp {
         }
     }
 
-    /// Carry out what Apply, OK or Cancel on the sheet came to.
     fn submitted(&mut self, out: props::Outcome) -> Reply {
         let Some(p) = self.props.as_ref() else {
             return Reply::none();
@@ -1261,7 +1223,7 @@ impl AccountsApp {
         Reply::redraw_all()
     }
 
-    /// `ask`'s box closed on `button`, None when dismissed.
+    /// `button` is None when dismissed.
     fn answered(&mut self, ask: Ask, button: Option<usize>) {
         match (ask, button) {
             (Ask::Remove(uid), Some(0)) => {
@@ -1326,8 +1288,6 @@ impl AccountsApp {
         Reply::redraw_all()
     }
 
-    /// The sheet's Browse picked `path`: the sheet shows it, or an error box says it is no
-    /// picture.
     fn picture_picked(&mut self, path: &Path) {
         let px = self
             .props
@@ -1578,8 +1538,6 @@ impl repriseapp::Extended for AccountsApp {
         self.closing || self.sheet_only
     }
 
-    /// The dialogs raised from the Properties sheet cover it; a box covers the window it was
-    /// raised over ([`AccountsApp::fail_over`], [`Asks::ask_over`]).
     fn parent(&self, win: WinId) -> Option<WinId> {
         if self.error.owns(win) {
             return self.error.parent(win);
@@ -1710,7 +1668,6 @@ impl AccountsApp {
     }
 }
 
-/// What the Delete question says of the files of other people in that home folder.
 fn others_text(others: &Others) -> Option<String> {
     match others.names() {
         Some(people) if others.files > 0 => Some(tr!(
@@ -1723,7 +1680,6 @@ fn others_text(others: &Others) -> Option<String> {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 /// `--remote-password` opens your Properties on Password alone, and Accounts ends with it.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
@@ -2285,7 +2241,6 @@ mod tests {
         assert_eq!(app.parent(question), Some(MAIN));
     }
 
-    /// A failed job for window `after` lands with `rows` read.
     fn job_fails(app: &mut AccountsApp, after: After, rows: Vec<User>) {
         let (tx, rx) = channel();
         let failed = Err(acct::Failure::Text("Not authorized.".into()));
@@ -2294,7 +2249,6 @@ mod tests {
         assert!(app.accounts_done());
     }
 
-    /// The window the error box up covers.
     fn error_over(app: &AccountsApp) -> Option<WinId> {
         use repriseapp::Extended;
         app.parent(app.error.win().expect("an error box is up"))
@@ -2376,7 +2330,6 @@ mod tests {
         );
     }
 
-    /// Add Account's Create for `login`.
     fn create_op(login: &str) -> Op {
         Op::Create {
             login: login.into(),
@@ -2749,8 +2702,7 @@ mod tests {
             const { std::cell::RefCell::new(Vec::new()) };
     }
 
-    /// Accounts whose list is `ROWS` and whose password mode is `MODE` when read; what Apply
-    /// runs lands in `APPLIED`.
+    /// Reads give `ROWS` and `MODE`; what Apply runs lands in `APPLIED`.
     fn stub_accounts(rows: Vec<User>, mode: acct::PasswordMode) -> AccountsApp {
         ROWS.set(rows.clone());
         MODE.set(mode);
@@ -2803,7 +2755,6 @@ mod tests {
         assert_eq!(app.props.as_ref().unwrap().user.password_mode, Empty);
     }
 
-    /// Accounts as `--remote-password` starts it, the accounts read.
     fn password_alone(rows: Vec<User>, ctx: &mut Ctx) -> AccountsApp {
         let mut app = stub_accounts(rows, acct::PasswordMode::Regular);
         app.open_yours = true;

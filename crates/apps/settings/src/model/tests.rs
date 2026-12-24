@@ -127,7 +127,6 @@ fn a_compose_option_the_list_lacks_is_the_compose_keys_and_other_options_are_not
     );
 }
 
-/// A commented file with a default key and a non-default one: what `save` must leave alone.
 const SAMPLE: &str = "\
 # Reprise configuration.
 
@@ -1661,7 +1660,6 @@ fn taskbar_keys_are_written_against_the_interfaces_defaults() {
     let out = save(&out, &want, &base).expect("parses");
     assert!(!out.contains("buttons"), "back to Glass's default: {out}");
 
-    // The same value under Classic is not its default, so it is written.
     let mut classic = load("");
     classic.taskbar_buttons = "combine".into();
     classic.taskbar_peek = true;
@@ -1733,20 +1731,16 @@ fn a_taskbar_pick_equal_to_the_old_looks_default_is_written_after_a_switch() {
     assert_eq!(load(&out).taskbar_buttons, "when_full");
 }
 
-/// Keys are written against the defaults of the interface in the file at Apply, which another writer may have switched.
 #[test]
 fn taskbar_keys_are_written_against_the_interface_on_disk_at_apply() {
     let glass = "[appearance]\ninterface = \"glass\"\n[taskbar]\nbuttons = \"never\"\n";
     let base = load(glass);
     let mut want = base.clone();
     want.taskbar_buttons = "combine".into();
-    // Switched to Classic meanwhile: combine is not Classic's default,
-    // so it is written rather than dropped.
     let classic = "[appearance]\ninterface = \"classic\"\n[taskbar]\nbuttons = \"never\"\n";
     let out = save(classic, &want, &base).expect("parses");
     assert!(out.contains("buttons = \"combine\""), "{out}");
     assert_eq!(load(&out).taskbar_buttons, "combine");
-    // Still Glass: combine is its default, so the key goes.
     let out = save(glass, &want, &base).expect("parses");
     assert!(!out.contains("buttons"), "{out}");
 }

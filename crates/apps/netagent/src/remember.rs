@@ -1,11 +1,7 @@
 //! The box's Remember row. It may change a secret's flags only on a profile this user alone owns
 //! (one `connection.permissions` entry naming them), which NetworkManager lets the user modify
-//! without an administrator. Unchecking makes the secret NOT_SAVED; checking stores the typed
-//! secret and makes it AGENT_OWNED. The profile's update carries no secret, so NetworkManager
-//! keeps every other secret of the profile. Any other profile keeps its flags, and the row is
-//! greyed with the profile's own state. A box asking several keys (WireGuard's) has one row, and
-//! its flip writes every asked key's flags. The VPN box has none: the plugin's auth dialog picks
-//! its rows, and their flags in `vpn.data` stay as the profile has them.
+//! without an administrator. The profile's update carries no secret, so NetworkManager keeps every
+//! other secret of the profile. The VPN box has no row: the plugin's auth dialog picks its rows.
 
 use std::collections::HashMap;
 
@@ -16,10 +12,8 @@ use zbus::{OwnedVariant, Variant};
 use crate::need::Asked;
 use crate::wireguard::{self, Field};
 
-/// Why the row is greyed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Greyed {
-    /// The profile isn't this user's alone, so its flags stay.
     Shared,
     /// The secret would be kept in the keyring, and no Secret Service runs.
     NoKeyring,
@@ -27,32 +21,26 @@ pub enum Greyed {
     NoSim,
 }
 
-/// The row as the box opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub checked: bool,
     pub greyed: Option<Greyed>,
 }
 
-/// What follows a Connect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// The typed secret goes into the keyring.
+    /// In the keyring.
     pub store: bool,
-    /// The flags the profile's update writes.
     pub flags: Option<u32>,
 }
 
 pub use rules::owned_by;
 
-/// Whether the row for a secret with `flags` depends on the keyring: it keeps the secret there,
-/// or checking would.
+/// The row keeps the secret there, or checking it would.
 pub fn in_keyring(flags: u32) -> bool {
     flags == rules::AGENT_OWNED || flags & rules::NOT_SAVED != 0
 }
 
-/// The flags one row stands for, for the box's secrets with `flags`: NOT_SAVED when any is never
-/// saved, else AGENT_OWNED when any is kept, else the first's.
 pub fn shown(flags: &[u32]) -> u32 {
     let find = |p: &dyn Fn(u32) -> bool| flags.iter().copied().find(|f| p(*f));
     find(&|f| f & rules::NOT_SAVED != 0)
@@ -61,8 +49,6 @@ pub fn shown(flags: &[u32]) -> u32 {
         .unwrap_or(0)
 }
 
-/// The row for a secret with `flags` on a profile this user alone owns or not, with a Secret
-/// Service running or not.
 pub fn row(flags: u32, owned: bool, keyring: bool) -> Row {
     let kept = flags & rules::NOT_SAVED == 0;
     let (checked, greyed) = if in_keyring(flags) && !keyring {
@@ -75,7 +61,6 @@ pub fn row(flags: u32, owned: bool, keyring: bool) -> Row {
     Row { checked, greyed }
 }
 
-/// The plan for a secret with `flags` answered with Remember at `remember` in `row`.
 pub fn plan(flags: u32, row: Row, remember: bool) -> Plan {
     let flipped = row.greyed.is_none() && remember != row.checked;
     let new = match (flipped, remember) {
@@ -90,10 +75,8 @@ pub fn plan(flags: u32, row: Row, remember: bool) -> Plan {
     }
 }
 
-/// The plan for a smart card PIN that a profile this user owns keeps itself (flags 0), answered
-/// with Remember at `remember` in `row`: NetworkManager saves such a PIN as it gets it, before the
-/// card took it, so the flags always change: AGENT_OWNED with the PIN stored once its activation
-/// is up when Remember is checked and a keyring runs, else NOT_SAVED.
+/// For a card PIN the profile keeps itself (flags 0): NetworkManager saves it as it gets it, before
+/// the card took it, so the flags always change.
 pub fn unproven(row: Row, remember: bool) -> Plan {
     let keep = remember && row.greyed.is_none();
     Plan {
@@ -106,8 +89,7 @@ pub fn unproven(row: Row, remember: bool) -> Plan {
     }
 }
 
-/// The `$what` of the row's messages in a box asking `fields` keys ([`crate::wifi::what`] in
-/// the Wi-Fi box).
+/// The `$what` of the row's messages in a box asking `fields` keys.
 pub fn keys(fields: usize) -> &'static str {
     if fields == 1 { "key" } else { "keys" }
 }
@@ -136,10 +118,9 @@ fn public_key(peer: &Peer) -> Option<String> {
     String::try_from(peer.get("public-key")?.clone()).ok()
 }
 
-/// `profile` with the flags of each `asked` secret in `setting` set to `flags` and no value for
-/// it. NetworkManager merges the profile's secrets back only into an update that carries none.
-/// A peer's flags sit in its entry of `peers`, found by public key; the update replaces the list
-/// whole, so every other peer goes back as read, and None when the list can't be read.
+/// NetworkManager merges the profile's secrets back only into an update that carries none, so the
+/// values go. The update replaces `peers` whole, so every other peer goes back as read; None when
+/// the list can't be read.
 pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -> Option<Profile> {
     let group = profile.entry(setting.to_owned()).or_default();
     let fields = match asked {
@@ -187,7 +168,7 @@ pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -
     Some(profile)
 }
 
-/// `profile` with `flags` for each of `keys` of `setting`, as `<key>-flags`, and no value for it.
+/// Without the keys' values.
 pub fn flagged(mut profile: Profile, setting: &str, keys: &[String], flags: u32) -> Profile {
     let group = profile.entry(setting.to_owned()).or_default();
     for key in keys {
@@ -197,7 +178,7 @@ pub fn flagged(mut profile: Profile, setting: &str, keys: &[String], flags: u32)
     profile
 }
 
-/// The `<key>-flags` of each of `keys` of `setting` in `profile`, in order; 0 when unset.
+/// 0 when unset.
 pub fn key_flags(profile: &Profile, setting: &str, keys: &[String]) -> Vec<u32> {
     let group = profile.get(setting);
     let flags = |key: &String| {
@@ -208,7 +189,7 @@ pub fn key_flags(profile: &Profile, setting: &str, keys: &[String]) -> Vec<u32> 
     keys.iter().map(flags).collect()
 }
 
-/// The flags of a VPN's secret `key`, from its `vpn.data`; 0 when unset.
+/// From `vpn.data`; 0 when unset.
 pub fn vpn_flags(profile: &Profile, key: &str) -> u32 {
     (profile.get("vpn"))
         .and_then(|g| g.get("data"))
@@ -217,7 +198,7 @@ pub fn vpn_flags(profile: &Profile, key: &str) -> u32 {
         .unwrap_or(0)
 }
 
-/// The flags of each `asked` secret of `setting` in `profile`, in order; 0 when unset.
+/// In the order of `asked`; 0 when unset.
 pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
     let Some(group) = profile.get(setting) else {
         return asked.keys().iter().map(|_| 0).collect();

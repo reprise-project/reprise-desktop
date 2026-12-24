@@ -1,10 +1,8 @@
 //! A VPN plugin's auth dialog run with a window of its own, for a plugin without the external UI
-//! mode. It starts as [`super::dialog`] starts one (stdin only, a cleared environment, a process
-//! group of its own) and reads the same input, with the display's variables kept so it can show its
-//! window, and the accessibility bus's address so a screen reader sees it. It answers with
-//! `key\nvalue\n` pairs, ended by two empty lines, which the agent answers with `QUIT\n\n`. The
-//! answer counts once the dialog exits with 0; any other exit is the user's cancel. Its window is
-//! no prompt of the agent's, so it maps behind the focused one.
+//! mode. It starts and reads its input as in [`super::dialog`], with the display's variables kept.
+//! It answers with a line per key and per value, ended by two empty lines, which the agent answers
+//! with [`QUIT`]; the answer counts once the dialog exits with 0. Its window is no prompt of the
+//! agent's, so it maps behind the focused one.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -19,25 +17,20 @@ use super::dialog::{self, Failed, OUTPUT_MAX, Request};
 use super::{KEY_MAX, Secrets};
 use reprise_network::vpnplugin::Program;
 
-/// The most secrets taken from the dialog.
 pub const PAIRS_MAX: usize = 64;
-/// What tells the dialog its answer was read.
 const QUIT: &[u8] = b"QUIT\n\n";
 /// The display's variables the dialog keeps, so one for X11 only runs on Xwayland too.
 const DISPLAY_ENV: [&str; 3] = ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"];
-/// How long the output left in the pipe is read once the dialog has exited, as what it started
-/// can hold the pipe open.
+/// How long the output left in the pipe is read once the dialog has exited: what it started can
+/// hold the pipe open.
 const DRAIN: Duration = Duration::from_millis(500);
-/// How often the dialog is checked for its exit.
 const EXIT_POLL: Duration = Duration::from_millis(50);
 
-/// The dialog's arguments after its name.
 pub fn argv(r: &Request<'_>, takes_hints: bool) -> Vec<OsString> {
     dialog::args(r, takes_hints, false)
 }
 
-/// The part of `vars` the dialog keeps: [`dialog::env`]'s and [`DISPLAY_ENV`], with the
-/// accessibility bus at `a11y`, which has no keyring, in place of the session bus.
+/// The accessibility bus at `a11y`, which has no keyring, stands in for the session bus.
 pub fn env(
     vars: impl Iterator<Item = (OsString, OsString)>,
     a11y: Option<&str>,
@@ -66,8 +59,7 @@ impl fmt::Display for Bad {
     }
 }
 
-/// Follows the dialog's output line by line into its pairs, up to the two empty lines that end
-/// them.
+/// Splits the dialog's output into pairs, up to the two empty lines that end them.
 #[derive(Debug, Default)]
 pub struct Reader {
     /// Where the next line starts.
@@ -79,8 +71,7 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Reads the lines `out`, all the output so far, completed since the last call; whether the
-    /// answer has ended.
+    /// `out` is all the output so far; true once the answer has ended.
     pub fn feed(&mut self, out: &[u8]) -> bool {
         while !self.ended
             && let Some(n) = out[self.at..].iter().position(|&b| b == b'\n')
@@ -102,8 +93,8 @@ impl Reader {
         }
     }
 
-    /// The secrets in `out`, the whole output; a last line without its newline counts. An empty
-    /// value is no secret, and a key given twice keeps its last value.
+    /// A last line without its newline counts. An empty value is no secret, and a key given twice
+    /// keeps its last value.
     pub fn finish(mut self, out: &[u8]) -> Result<Secrets, Bad> {
         if !self.feed(out) && self.at < out.len() {
             self.line(self.at..out.len());
@@ -128,15 +119,12 @@ impl Reader {
     }
 }
 
-/// The secrets the dialog's output `out` gives.
 pub fn read(out: &[u8]) -> Result<Secrets, Bad> {
     Reader::default().finish(out)
 }
 
-/// Runs `program` with `argv` and `env`, writes `input` to it, answers the end of its pairs with
-/// `QUIT`, and reads what it writes until it closes its stdout, or for [`DRAIN`] after it exits.
 /// The output counts only once the dialog exits with 0. It runs until the user answers its window;
-/// the caller ends the run by dropping it, which kills the dialog's group.
+/// dropping the run kills the dialog's group.
 pub async fn run(
     program: &Program,
     argv: &[OsString],

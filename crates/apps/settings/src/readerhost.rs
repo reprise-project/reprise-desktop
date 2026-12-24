@@ -1,5 +1,5 @@
-//! The Magnifier and Filters page's screen reader check boxes. Whether Orca is installed and running
-//! is read off the loop while the page shows, again every [`POLL`]; both boxes act at once.
+//! The Magnifier and Filters page's screen reader check boxes. Both act at once; whether Orca runs
+//! is polled every [`POLL`] while the page shows.
 
 use crate::homeread::Then;
 use crate::registry::{self, Page};
@@ -16,7 +16,7 @@ pub(crate) struct Reader {
     pub(crate) running: bool,
 }
 
-/// A read or a switch off the loop: the state afterwards, and what to tell when the switch failed.
+/// The state afterwards, and what to tell when the switch failed.
 pub(crate) struct Reading {
     pub(crate) reader: Reader,
     pub(crate) failed: Option<String>,
@@ -48,8 +48,7 @@ fn switch(on: bool) -> Reading {
 }
 
 impl SettingsApp {
-    /// Read the reader off the loop when the page opens; [`SettingsApp::reader_done`] goes on
-    /// polling while it stays open.
+    /// [`SettingsApp::reader_done`] goes on polling while the page stays open.
     pub(crate) fn ensure_reader(&mut self) {
         if registry::open(&self.sheet) == Page::MagnifierFilters && self.reader_job.is_none() {
             self.start_reader(|| Reading {
@@ -59,8 +58,7 @@ impl SettingsApp {
         }
     }
 
-    /// A read or a switch finished: show it, and poll again while the page is open. True when the
-    /// page changed.
+    /// Polls again while the page is open. True when the page changed.
     pub(crate) fn reader_done(&mut self) -> bool {
         let Some(rx) = &self.reader_job else {
             return false;
@@ -92,8 +90,8 @@ impl SettingsApp {
         changed
     }
 
-    /// Use the screen reader moved. A poll under way is dropped, since it may have read the
-    /// state from before; a click while a switch runs is undone, since that switch's read is due.
+    /// A poll under way is dropped, since it may have read the state from before; a click while a
+    /// switch runs is undone.
     pub(crate) fn reader_toggled(&mut self) {
         if self.reader_switching {
             self.show_reader();
@@ -106,8 +104,8 @@ impl SettingsApp {
         self.start_reader(move || switch(on));
     }
 
-    /// Start the screen reader when I log on moved: hide or show its autostart entry on home,
-    /// a write a close holds past its wait, [`SettingsApp::reader_logon_set`] when it lands.
+    /// Hides or shows the reader's autostart entry; [`SettingsApp::reader_logon_set`] takes the
+    /// write when it lands.
     pub(crate) fn reader_logon_toggled(&mut self) {
         let page = &self.sheet.pages[Page::MagnifierFilters.index()];
         let on = page.checked(magnifierpage::READER_LOGON) == Some(true);
@@ -128,8 +126,7 @@ impl SettingsApp {
         }
     }
 
-    /// A write of the reader's autostart entry landed: a failure says so. Once no other is out,
-    /// the list is read again and the page shows it.
+    /// Once no other write is out, the list is read again and the page shows it.
     pub(crate) fn reader_logon_set(&mut self, set: std::io::Result<()>) {
         if let Err(e) = set {
             log::warn!("screen reader autostart: {e}");
@@ -146,8 +143,8 @@ impl SettingsApp {
         self.show_reader();
     }
 
-    /// Put the reader as last read, and its autostart entries or the choice still being written,
-    /// on the page. True when the page changed.
+    /// A choice still being written stands in for the autostart entries. True when the page
+    /// changed.
     pub(crate) fn show_reader(&mut self) -> bool {
         let at_logon = (self.reader_logon_due)
             .unwrap_or_else(|| autostart::reader_at_logon(&self.entries, &self.desktops));

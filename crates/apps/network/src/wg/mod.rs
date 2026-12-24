@@ -1,7 +1,5 @@
-//! A WireGuard connection as the editor holds it: the interface, its
-//! peers, the wg-quick `.conf` reader behind Import..., the checks Save
-//! runs, key generation, and the NetworkManager settings it becomes (and
-//! is read back from). Nothing here touches the bus.
+//! A WireGuard connection as the editor holds it, with the wg-quick `.conf` reader and the
+//! NetworkManager settings it becomes. Nothing here touches the bus.
 
 mod x25519;
 
@@ -17,24 +15,21 @@ use crate::nm::{AGENT_FLAGS, Props, Psk, agent_flags};
 pub struct Peer {
     pub public_key: String,
     pub preshared_key: Psk,
-    /// `host:port`, or empty for a peer that only ever calls in.
+    /// Empty for a peer that only ever calls in.
     pub endpoint: String,
     pub allowed_ips: Vec<String>,
     /// Seconds; `None` sends no keepalives.
     pub keepalive: Option<u16>,
-    /// NetworkManager holds a preshared key it did not give out; an empty
-    /// `preshared_key` keeps it.
+    /// NetworkManager holds a key it did not give out; an empty `preshared_key` keeps it.
     pub stored_psk: bool,
-    /// The preshared key's flags when they leave it to a secret agent, else 0. The flags go back
-    /// as they were; a typed key goes with them only under AGENT_OWNED, for the agent to keep.
+    /// The flags when they leave the key to a secret agent, else 0. They go back as they were; a
+    /// typed key goes with them only under AGENT_OWNED, for the agent to keep.
     pub psk_flags: u32,
-    /// The preshared key a secret agent gave out under `psk_flags`; sent back unchanged it stays
-    /// the agent's and goes out as flags alone.
+    /// The key a secret agent gave out under `psk_flags`; unchanged, it goes out as flags alone.
     pub agent_psk: Psk,
 }
 
-/// One WireGuard connection: the `[Interface]` and every `[Peer]`, plus
-/// the profile's name and interface name, which a `.conf` has no line for.
+/// A `.conf` has no line for the profile's name and interface name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     pub name: String,
@@ -42,23 +37,19 @@ pub struct Config {
     pub private_key: Psk,
     /// `10.0.0.2/24`, `fd00::2/64`; a bare address is a host route.
     pub addresses: Vec<String>,
-    /// Name servers, and search domains among them as wg-quick allows.
+    /// Search domains among them, as wg-quick allows.
     pub dns: Vec<String>,
     pub listen_port: Option<u16>,
     pub mtu: Option<u32>,
     pub peers: Vec<Peer>,
-    /// NetworkManager holds a private key it did not give out; an empty
-    /// `private_key` keeps it.
+    /// As [`Peer::stored_psk`].
     pub stored_key: bool,
-    /// The private key's flags when they leave it to a secret agent, else 0, as
-    /// [`Peer::psk_flags`].
+    /// As [`Peer::psk_flags`].
     pub key_flags: u32,
-    /// The private key a secret agent gave out under `key_flags`, as [`Peer::agent_psk`].
+    /// As [`Peer::agent_psk`].
     pub agent_key: Psk,
 }
 
-/// What a save says about one secret: a new value under its flags, the stored one kept, none, or
-/// one a secret agent keeps under these flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Secret<'a> {
     New(&'a str, u32),
@@ -79,9 +70,8 @@ fn secret<'a>(value: &'a str, stored: bool, agent: u32, held: &str) -> Secret<'a
     }
 }
 
-/// Whether a key under `agent` ([`Config::key_flags`], [`Peer::psk_flags`]) is typed in the
-/// sheet: one NetworkManager keeps, or one reprise-netagent keeps in the keyring, which a typed
-/// value replaces through SaveSecrets.
+/// Whether a key under flags `agent` is typed in the sheet: NetworkManager keeps it, or
+/// reprise-netagent in the keyring, where a typed value replaces it through SaveSecrets.
 pub fn typed(agent: u32) -> bool {
     agent == 0 || agent == crate::rules::AGENT_OWNED
 }
@@ -140,7 +130,6 @@ fn b64_encode(bytes: &[u8; 32]) -> String {
     out
 }
 
-/// A WireGuard key's 32 bytes from its 44-character base64, or None.
 pub fn decode_key(s: &str) -> Option<[u8; 32]> {
     let s = s.trim().as_bytes();
     if s.len() != 44 || s[43] != b'=' || s[42] == b'=' {
@@ -167,7 +156,7 @@ pub fn decode_key(s: &str) -> Option<[u8; 32]> {
     (i == 32 && bits == 0).then_some(out)
 }
 
-/// A fresh private key, clamped as `wg genkey` does.
+/// Clamped as `wg genkey` does.
 pub fn generate_key() -> Option<String> {
     let mut k = [0u8; 32];
     if let Err(e) = getrandom::fill(&mut k) {
@@ -183,10 +172,8 @@ pub fn public_key(private: &str) -> Option<String> {
     decode_key(private).map(|k| b64_encode(&x25519::public_key(&k)))
 }
 
-/// A wg-quick `.conf` as a connection named `name`. wg-quick's own lines
-/// (Table, PreUp, PostDown, SaveConfig, FwMark) have no place in the
-/// profile and are skipped; anything else unknown is an error naming its
-/// line.
+/// wg-quick's own lines (Table, PreUp, PostDown, SaveConfig, FwMark) have no place in the profile
+/// and are skipped; anything else unknown is an error naming its line.
 pub fn parse_conf(text: &str, name: &str) -> Result<Config, String> {
     #[derive(PartialEq)]
     enum Section {
@@ -275,8 +262,7 @@ pub fn parse_conf(text: &str, name: &str) -> Result<Config, String> {
     Ok(cfg)
 }
 
-/// An interface name for a connection called `name`: its letters, digits,
-/// `-` and `_`, cut to the kernel's 15, or `wg0` when nothing is left.
+/// `name`'s letters, digits, `-` and `_`, cut to the kernel's 15, or `wg0` when nothing is left.
 pub fn iface_for(name: &str) -> String {
     let s: String = name
         .chars()
@@ -286,8 +272,7 @@ pub fn iface_for(name: &str) -> String {
     if s.is_empty() { "wg0".into() } else { s }
 }
 
-/// An address with an optional prefix length; a bare address takes the
-/// whole width (/32, /128).
+/// A bare address takes the whole width (/32, /128).
 pub fn parse_cidr(s: &str) -> Option<(IpAddr, u8)> {
     let (ip, prefix) = match s.split_once('/') {
         Some((ip, p)) => (ip.parse::<IpAddr>().ok()?, Some(p.parse::<u8>().ok()?)),
@@ -412,16 +397,12 @@ pub fn check(cfg: &Config) -> Option<Problem> {
 
 pub type Settings = HashMap<String, HashMap<String, Variant<'static>>>;
 
-/// `preshared-key-flags` for a peer with no preshared key: not required,
-/// so NetworkManager asks no secret agent for one. It is also the flags'
-/// value when a peer's settings leave them out.
+/// The flags of a peer with no preshared key, so NetworkManager asks no secret agent for one, and
+/// their value when a peer's settings leave them out.
 const SECRET_NOT_REQUIRED: u32 = crate::rules::NOT_REQUIRED;
 
-/// `cfg` as NetworkManager's setting groups. With an `owner` the profile
-/// is that login's own (`settings.modify.own`), else system-wide. A typed
-/// secret goes in with its flags: under 0 NetworkManager keeps it, under
-/// AGENT_OWNED it hands it to the agent's SaveSecrets. A kept one, or one
-/// asked at each connect, goes in as its flags alone.
+/// With an `owner` the profile is that login's own, else system-wide. A typed secret goes in with
+/// its flags; a kept one, or one asked at each connect, as its flags alone.
 pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
     let mut connection: HashMap<String, Variant<'static>> = HashMap::from([
         ("id".to_string(), Variant::from(cfg.name.trim().to_string())),
@@ -515,8 +496,7 @@ fn secrets(cfg: &Config) -> impl Iterator<Item = (String, Secret<'_>)> {
     std::iter::once(("private-key".to_owned(), cfg.private_secret())).chain(peers)
 }
 
-/// The keys typed into `cfg` that [`settings`] sends under AGENT_OWNED, for an agent to keep,
-/// named as in [`typed_keys`].
+/// The typed keys that go out under AGENT_OWNED, named as in [`typed_keys`].
 pub fn agent_keys(cfg: &Config) -> Vec<String> {
     (secrets(cfg))
         .filter(|(_, s)| matches!(s, Secret::New(_, crate::rules::AGENT_OWNED)))
@@ -524,7 +504,7 @@ pub fn agent_keys(cfg: &Config) -> Vec<String> {
         .collect()
 }
 
-/// `cfg` with each of `keys` ([`agent_keys`]) kept in the profile at flags 0 instead.
+/// `keys` ([`agent_keys`]) are kept in the profile at flags 0 instead.
 pub fn in_profile(mut cfg: Config, keys: &[String]) -> Config {
     if keys.iter().any(|k| k == "private-key") {
         cfg.key_flags = 0;
@@ -537,8 +517,7 @@ pub fn in_profile(mut cfg: Config, keys: &[String]) -> Config {
     cfg
 }
 
-/// The secrets typed into `cfg` that [`settings`] sends, as the secret agent names them: the
-/// setting, the key and the value.
+/// The typed secrets as the secret agent names them: the setting, the key and the value.
 pub fn typed_keys(cfg: &Config) -> Vec<(&'static str, String, &str)> {
     (secrets(cfg))
         .filter_map(|(k, s)| match s {
@@ -548,8 +527,7 @@ pub fn typed_keys(cfg: &Config) -> Vec<(&'static str, String, &str)> {
         .collect()
 }
 
-/// The `ipv4` and `ipv6` groups: each family's addresses as `manual`, or
-/// `disabled` with none; its name servers; the search domains on ipv4.
+/// A family with no addresses is `disabled`; the search domains go on ipv4.
 fn ip_groups(
     cfg: &Config,
 ) -> (
@@ -573,8 +551,7 @@ fn ip_groups(
     let (mut dns4, mut dns6, mut search) = (Vec::<u32>::new(), Vec::<Vec<u8>>::new(), Vec::new());
     for d in &cfg.dns {
         match d.parse::<IpAddr>() {
-            // NetworkManager keeps an IPv4 server as a u32 in network
-            // byte order: the octets as they sit in memory.
+            // A u32 in network byte order: the octets as they sit in memory.
             Ok(IpAddr::V4(ip)) => dns4.push(u32::from_ne_bytes(ip.octets())),
             Ok(IpAddr::V6(ip)) => dns6.push(ip.octets().to_vec()),
             Err(_) => search.push(d.clone()),
@@ -598,11 +575,8 @@ fn ip_groups(
     (ipv4, ipv6)
 }
 
-/// The keys [`settings`] owns in each group. An edit drops these from
-/// the profile as it stands and puts the new ones in, so everything else
-/// (the UUID, routes, another tool's settings) survives. `addresses` is
-/// the old form of `address-data`, which NetworkManager would read in its
-/// place if it were left in.
+/// The keys [`settings`] owns: an edit replaces these, and everything else in the profile stays.
+/// NetworkManager would read `addresses`, the old form of `address-data`, in its place.
 const OWNED: &[(&str, &[&str])] = &[
     (
         "connection",
@@ -635,9 +609,7 @@ const OWNED: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The profile `current` (`GetSettings`) with `new`'s groups written over
-/// it. `connection.autoconnect` and `permissions` keep their current
-/// values: the editor shows neither.
+/// `connection.autoconnect` and `permissions` stay: the editor shows neither.
 pub fn merge(current: HashMap<String, Props>, mut new: Settings) -> Settings {
     let mut out = crate::nm::owned_to_values(current);
     if let Some(c) = new.get_mut("connection") {
@@ -684,10 +656,8 @@ fn strings(props: &Props, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A saved WireGuard profile read back: `settings` is `GetSettings`,
-/// `secrets` the `wireguard` group's `GetSecrets` when NetworkManager gave
-/// them out. Without secrets the key fields come back empty, marked stored
-/// where the flags say NetworkManager keeps one.
+/// `secrets` is the `wireguard` group's `GetSecrets`. Without it the key fields come back empty,
+/// marked stored where the flags say NetworkManager keeps one.
 pub fn from_settings(
     settings: &HashMap<String, Props>,
     secrets: Option<&HashMap<String, Props>>,

@@ -1,5 +1,4 @@
-//! Keep Files: who gets the files of an account that is deleted, an administrator as root or
-//! another account of the computer.
+//! Keep Files: who gets a deleted account's files, an administrator as root or another account.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Control, Form, Hit, Item, Part};
@@ -36,7 +35,6 @@ pub struct KeepFiles {
 }
 
 impl KeepFiles {
-    /// Asks about the files of `gone`, of the accounts `rows`.
     pub fn new(gone: &User, rows: &[User]) -> KeepFiles {
         let others = || rows.iter().filter(|u| u.uid != gone.uid);
         let named = others().map(|u| person::named(&u.real_name, &u.login));
@@ -86,7 +84,6 @@ impl KeepFiles {
         gone.len() == 1 && others.iter().map(|u| &u.login).eq(&self.people)
     }
 
-    /// OK carries the administrator shield unless the user is an `admin`.
     pub fn shield(&mut self, admin: bool) {
         self.form.set_shield(OK, !admin);
     }
@@ -101,7 +98,7 @@ impl KeepFiles {
         }
     }
 
-    /// A left press on `hit` at `at`. A double click on a row chooses it.
+    /// A double click on a row chooses it.
     pub fn press(&mut self, hit: Option<Hit>, at: Click) -> Outcome {
         let ev = match self.clicks.press(hit.map(|h| (h.item, h.part)), at) {
             true => self.form.double_click(hit),

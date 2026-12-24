@@ -19,7 +19,6 @@ pub struct Programs {
 }
 
 impl Programs {
-    /// The program with desktop entry `id`, called `name`.
     pub fn new(id: &str, name: &str) -> Programs {
         Programs {
             named: vec![(id.into(), shown_line(name, NAME_MAX))],
@@ -27,7 +26,6 @@ impl Programs {
         }
     }
 
-    /// Adds those of `entries`.
     pub fn add(&mut self, entries: &Entries) {
         let read = |(id, file): (&apps::DesktopId, &PathBuf)| {
             let text = apps::read_desktop_file(file).ok()?;
@@ -66,7 +64,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// A folder of its own, gone with it.
     struct Folder(PathBuf);
 
     impl Folder {
@@ -85,7 +82,6 @@ mod tests {
         }
     }
 
-    /// The program of `programs` that is open with a process in a scope of each of `units`.
     fn open(programs: &Programs, units: &[&str]) -> Option<String> {
         let slice = Folder::new();
         for unit in units {

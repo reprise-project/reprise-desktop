@@ -7,8 +7,7 @@ use reprisekit::tr;
 /// systemd's `USEC_INFINITY`: no time set.
 pub const NEVER: u64 = u64::MAX;
 
-/// One run of a task's service: when it started, in wall-clock µs, and how it ended, as in
-/// [`Task`].
+/// `at` is in wall-clock µs; the rest is as in [`Task`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Run {
     pub at: u64,
@@ -17,12 +16,11 @@ pub struct Run {
     pub exit_status: i32,
 }
 
-/// One timer unit of the user manager and the unit it starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Task {
-    /// The timer unit, `backup.timer`.
+    /// `backup.timer`.
     pub timer: String,
-    /// The unit the timer starts, `backup.service`.
+    /// `backup.service`.
     pub service: String,
     /// The started unit's `Description`, which systemd sets to its name when the file has none.
     pub description: String,
@@ -46,29 +44,25 @@ pub struct Task {
     pub exit_status: i32,
     /// The service's `ExecStart` command lines, one per line.
     pub command: String,
-    /// The timer's unit file.
     pub file: String,
     /// New Task wrote the timer and its service, so Delete may remove them ([`crate::units::ours`]).
     pub ours: bool,
     /// `Persistent=`: at its start the timer runs what fell due while it was not started.
     pub run_missed: bool,
-    /// The service runs once per boot: its `ExecStartPre` stamps the run
-    /// ([`crate::units::stamp_run`]) and its condition skips the start when the stamp exists.
+    /// Its `ExecStartPre` stamps the run ([`crate::units::stamp_run`]) and its condition skips a
+    /// start once stamped.
     pub once_per_boot: bool,
-    /// The manager forgot the last run and the journal has not told of it yet: the row says nothing
-    /// of it.
+    /// The manager forgot the last run and the journal's answer is still to come.
     pub run_unread: bool,
     /// The service's `ConditionResult`: false when its conditions skipped the last start.
     pub condition_met: bool,
 }
 
-/// Whether a timer in this [`Task::timer_state`] runs its unit when it elapses.
 pub fn is_on(state: &str) -> bool {
     matches!(state, "active" | "activating" | "reloading")
 }
 
 impl Task {
-    /// The service's description, else the timer's name without `.timer`.
     pub fn name(&self) -> &str {
         match self.description.as_str() {
             "" => self.stem(),
@@ -81,7 +75,6 @@ impl Task {
         self.timer.strip_suffix(".timer").unwrap_or(&self.timer)
     }
 
-    /// The timer is started, so it runs its unit when it elapses.
     pub fn on(&self) -> bool {
         is_on(&self.timer_state)
     }
@@ -98,7 +91,6 @@ impl Task {
         !self.file_state.starts_with("masked")
     }
 
-    /// Run Now can start the unit: it is loaded and not running.
     pub fn can_run(&self) -> bool {
         !self.service_state.is_empty() && !self.running()
     }
@@ -125,8 +117,7 @@ impl Task {
         }
     }
 
-    /// The timer's start waits for the desktop after a log on, and a run missed meanwhile starts with
-    /// it. Until then the manager knows no next run.
+    /// The timer's start waits for the desktop after a log on; until then there is no next run.
     fn waiting(&self) -> bool {
         self.run_missed && self.timer_state == "activating"
     }
@@ -151,7 +142,6 @@ impl Task {
         }
     }
 
-    /// The schedule as a sentence per setting, joined by "; ".
     pub fn schedule(&self, is_12h: bool) -> String {
         let calendar = self.calendar.iter().map(|(_, spec)| calendar(spec, is_12h));
         let monotonic = self.monotonic.iter().map(|(base, us)| match base.as_str() {
@@ -188,7 +178,6 @@ impl Task {
         }
     }
 
-    /// The last run, None before the first.
     pub fn run(&self) -> Option<Run> {
         Some(Run {
             at: self.last?,
@@ -198,8 +187,7 @@ impl Task {
         })
     }
 
-    /// Takes the run `known` when the manager reports none as late: it forgets a service's start
-    /// and result once it unloads the service, and at log off.
+    /// The manager forgets a service's start and result once it unloads it, and at log off.
     pub fn keep_run(&mut self, known: &Run) {
         if Some(known.at) > self.last {
             self.last = Some(known.at);
@@ -214,14 +202,12 @@ impl Task {
         !self.running() && self.exit_code == 0 && matches!(self.result.as_str(), "" | "success")
     }
 
-    /// The last run ended with a result that has systemd call the service failed.
     fn failed(&self) -> bool {
         self.service_state == "failed"
             || self.last.is_some()
                 && !matches!(self.result.as_str(), "" | "success" | "exec-condition")
     }
 
-    /// How the last run ended.
     pub fn result_text(&self) -> String {
         match self.result.as_str() {
             _ if self.run_unread => String::new(),
@@ -297,14 +283,12 @@ pub fn after(base: &str, us: u64) -> String {
     }
 }
 
-/// An at-startup task's `OnStartupUSec` setting of `us` in words.
 pub fn once_per_startup(us: u64) -> String {
     tr!("after-startup-once", span = span(us))
 }
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/// The weekday systemd abbreviates as `abbr`, named in the LC_TIME locale.
 pub fn day_name(abbr: &str) -> Option<String> {
     let wday = DAYS.iter().position(|d| *d == abbr)?;
     // SAFETY: `libc::tm` is plain data; strftime's `%A` reads only `tm_wday`.
@@ -346,7 +330,6 @@ fn clock(time: &str, is_12h: bool) -> Option<String> {
     })
 }
 
-/// A normalized `YYYY-MM-DD` as the LC_TIME locale writes the day with its weekday.
 fn long_date(date: &str) -> Option<String> {
     let mut it = date.split('-').map(str::parse::<i32>);
     let (y, mo, d) = (it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?);
@@ -358,9 +341,7 @@ fn long_date(date: &str) -> Option<String> {
     real.then(|| locale::long_date(&tm))
 }
 
-/// A normalized `OnCalendar` spec in words where it has a common shape (every day, given
-/// weekdays or a day of the month at a time, a date at a time; every hour or minute), else the
-/// spec itself.
+/// In words where the spec has a common shape, else the spec itself.
 pub fn calendar(spec: &str, is_12h: bool) -> String {
     calendar_words(spec, is_12h).unwrap_or_else(|| spec.to_string())
 }
@@ -404,16 +385,13 @@ fn calendar_words(spec: &str, is_12h: bool) -> Option<String> {
     }
 }
 
-/// The latest of the timer's `LastTriggerUSec` and its service's `ExecMainStartTimestamp` and
-/// `InactiveExitTimestamp`, wall-clock µs: Run Now starts the service without touching the timer,
-/// and a service the manager unloaded and loaded again has lost its own times.
+/// The latest of the timer's stamp and its service's two: Run Now starts the service without
+/// touching the timer, and a service unloaded and loaded again has lost its own times.
 pub fn last_run(stamps: [u64; 3]) -> Option<u64> {
     stamps.into_iter().filter(|&t| t != 0 && t != NEVER).max()
 }
 
-/// The wall-clock µs a timer elapses next, from its `NextElapseUSecRealtime` and
-/// `NextElapseUSecMonotonic`, the sooner of the two as `systemctl list-timers` takes it. `now`
-/// is the wall clock and `CLOCK_MONOTONIC` in µs.
+/// The sooner of the two. `now` is the wall clock and `CLOCK_MONOTONIC`; all in µs.
 pub fn next_elapse(realtime: u64, monotonic: u64, now: (u64, u64)) -> Option<u64> {
     let set = |t: u64| t != 0 && t != NEVER;
     let mono = set(monotonic).then(|| (now.0 + monotonic).saturating_sub(now.1));

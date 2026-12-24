@@ -1,7 +1,4 @@
-//! Task Manager: the running programs by app scope, every process with its CPU and memory, the
-//! CPU and memory history, sampled by [`worker`] while the window shows, the TCP and UDP
-//! sockets ([`sockets`]), the systemd services ([`services`]) and the users' sessions
-//! ([`users`]).
+//! Task Manager. [`worker`] samples what the open page shows while the window shows.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -116,8 +113,8 @@ mod focus;
 mod headers;
 
 const BUS_NAME: &str = "org.reprise.TaskManager";
-/// How long a later start waits, once this copy has admitted it, for this copy to take its
-/// request before it opens its own window: the running copy may be stuck reading a hung process.
+/// A later start opens its own window after this: the running copy may be stuck reading a hung
+/// process and never take its request.
 const HANDOFF_WAIT: Duration = Duration::from_secs(2);
 const ASK: WinId = WinId::named("ask");
 const PICK: WinId = WinId::named("pick");
@@ -125,18 +122,16 @@ const LOG: WinId = WinId::named("log");
 
 /// How many samples a history graph spans.
 const HISTORY: usize = 100;
-/// How long a program or process has to end after End Task or End Process before End Now is
-/// offered. A program that answers End Task with a box of its own waits for the user instead, and
-/// is offered End Now only once it stops answering pings.
+/// How long after End Task or End Process End Now is offered. A program that answers with a box
+/// waits for the user instead, until it stops answering pings.
 pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
-/// How long a program's box may be gone, with every window it showed still up, before that reads
-/// as Cancel: a Save opens its file chooser a moment after the box closes.
+/// A program's box gone this long, its windows still up, reads as Cancel: a Save opens its file
+/// chooser a moment after the box closes.
 pub(crate) const SETTLE: Duration = Duration::from_secs(2);
 /// How soon to sample again when End Now is due but the window list is older than the wait.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// How long past [`END_WAIT`] End Now waits for a window list asked after it.
 const LIST_LATE: Duration = Duration::from_secs(3);
-/// How long the pointer rests on a process before its command line shows.
 const TIP_DELAY: Duration = Duration::from_millis(600);
 
 const SIGTERM: i32 = 15;
@@ -197,23 +192,20 @@ impl Page {
     ];
 }
 
-/// What End Task or End Process is waiting on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Scope(String),
-    /// A window whose client runs in no app scope, by the compositor's id for it, and that
-    /// client's pid and start time as first sampled with the window up.
+    /// A window whose client runs in no app scope, by the compositor's id for it, and that client.
     Client {
         window: u64,
         pid: i32,
         start: u64,
     },
-    /// End Process's process, or End Process Tree's with every one under it, the root first.
+    /// The root of End Process Tree comes first.
     Processes(Vec<Held>),
 }
 
-/// A process End Process asked about, with the pidfd opened then, so no later signal reaches a
-/// pid reused since. Two are equal when pid and start time are.
+/// The pidfd is opened as End Process asks, so no later signal reaches a reused pid.
 #[derive(Clone, Debug)]
 pub struct Held {
     pub pid: i32,
@@ -259,11 +251,10 @@ struct Ending {
     since: Instant,
     /// End Now was offered already.
     asked: bool,
-    /// Names the answer to [`TaskMgr::mapped_windows`] on [`TaskMgr::marks`]; the endings of one
-    /// End Task share it.
+    /// Names the answer on [`TaskMgr::marks`]; the endings of one End Task share it.
     mark: u64,
-    /// None until [`TaskMgr::mapped_windows`] answers; a window of the program's not among them
-    /// is its box in answer.
+    /// None until the mapped windows are read; a window of the program's not among them is its box
+    /// in answer.
     before: Option<Before>,
     /// When it began: its boxes are read only from a window list asked since.
     began: Instant,
@@ -314,7 +305,6 @@ impl Ask {
     }
 }
 
-/// Whether `t` is still running in the snapshot with these `scopes` and process `starts`.
 fn alive(starts: &HashMap<i32, u64>, scopes: &[Scope], t: &Target) -> bool {
     match t {
         Target::Scope(unit) => scopes.iter().any(|s| &s.unit == unit),
@@ -323,8 +313,7 @@ fn alive(starts: &HashMap<i32, u64>, scopes: &[Scope], t: &Target) -> bool {
     }
 }
 
-/// The windows in `snap` that `t`'s program shows, then those they own from other clients, as a
-/// file chooser a portal opens for it.
+/// `t`'s own windows, then those they own from other clients, as a portal's file chooser.
 fn windows_of<'a>(
     snap: &'a Snapshot,
     entries: &[AppEntry],
@@ -347,9 +336,7 @@ fn windows_of<'a>(
     (own, owned)
 }
 
-/// Whether End Task or End Process still waits on `t`: it runs and, where `snap` knows the
-/// windows, a program still shows one (since End Task spares a tray program that closed them),
-/// or the one window is still up.
+/// A program showing no window is done: End Task spares a tray program that closed them.
 fn waits_on(starts: &HashMap<i32, u64>, snap: &Snapshot, entries: &[AppEntry], t: &Target) -> bool {
     let shows = |unit: &String| {
         let (Some(windows), Some(sc)) = (
@@ -378,29 +365,23 @@ enum Act {
     PerCore(bool),
     SelectColumns,
     OnTop(bool),
-    /// The Applications menu's rows, on the selected row.
     SwitchTo,
     Minimize,
     Maximize,
     EndTask,
     GoToProcess,
-    /// The process menu's rows, on the selected process.
     OpenLocation,
     EndProcess,
     EndProcessTree,
     Details,
     Properties,
-    /// The service menu's rows, on the selected service.
     Service(Verb),
     OpenLog,
-    /// The header menu's rows, on the open page's list.
     Header(HeaderAct<PickCol>),
-    /// File > Show details for all processes, turned on or off.
     AllDetails(bool),
     About,
 }
 
-/// The details helper behind File > Show details for all processes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AllDetails {
     Off,
@@ -409,24 +390,18 @@ enum AllDetails {
     On,
 }
 
-/// What an action reaches, for [`TaskMgr::asks_admin`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reach {
     Service(reprisebus::services::Manager),
-    /// A logind session of user `uid`.
-    Session {
-        uid: u32,
-    },
+    Session { uid: u32 },
 }
 
 type Started = Result<elevated::Helper, elevated::Failure>;
 
-/// Signals other users' processes, each a pid and start time, through the helper
-/// ([`elevated::end_all`]), and tells of each, under the call's number, whether it was signalled.
+/// Signals other users' processes through the helper ([`elevated::end_all`]).
 type EndElevated = fn(u64, Vec<(i32, u64)>, i32, Sender<elevated::Signalled>, repriseapp::Waker);
 
-/// One End Process's processes the helper was asked to end, until it has told of each: those it
-/// signalled are waited on together, with the user's own the End signalled itself.
+/// One End Process's processes the helper was asked to end, until it has told of each.
 struct EndingElevated {
     call: u64,
     name: String,
@@ -436,9 +411,8 @@ struct EndingElevated {
     others: Vec<(Held, Option<bool>)>,
 }
 
-/// The pointer resting on a process row, by pid; `shown` once its command line is up. `pointer`
-/// is where the pointer is now, so a re-sort or scroll that puts another process under it
-/// closes the tip ([`pages::draw`]).
+/// `pointer` is where the pointer is now, so a re-sort or scroll that puts another process under it
+/// closes the tip.
 struct Tip {
     rest: Rest<i32>,
     shown: bool,
@@ -452,29 +426,23 @@ pub struct TaskMgr {
     suspended: bool,
     snap: Snapshot,
     tabs: TabStrip,
-    /// The stop the keyboard rests on ([`focus`]).
     keys: focus::Stop,
     apps: List<Percents<TreeRows>>,
     forest: apptree::Forest,
-    /// The Applications rows as shown.
     lines: Vec<apptree::Line>,
-    /// The Applications branches open.
     open: std::collections::HashSet<NodeKey>,
     app_sort: (TreeCol, bool),
-    /// The Applications columns shown, in order.
     app_cols: Vec<TreeCol>,
     /// The processes that showed a hint after their name ([`apptree::lines`]).
     hinted: HashSet<NodeKey>,
-    /// The windows not answering pings, as the compositor reports them.
     hung: Vec<Hung>,
     hung_rx: Option<Receiver<Vec<Hung>>>,
-    /// Later starts asking for the window: each raises it.
     requests: Option<instance::Requests>,
     procs: List<Percents<Vec<listview::Row>>>,
     proc_rows: Vec<ProcRow>,
     /// Process start times by pid, from the last snapshot.
     starts: HashMap<i32, u64>,
-    /// The Processes columns shown, in order, and the widths a divider drag gave them.
+    /// In order, and the widths a divider drag gave them.
     columns: Vec<ProcColumn>,
     widths: HashMap<ProcColumn, i32>,
     /// The Processes widths the last fit left, so a width that differs came from a divider drag.
@@ -489,28 +457,21 @@ pub struct TaskMgr {
     mem: History,
     swap: History,
     per_core: bool,
-    /// Options > Always On Top.
     on_top: bool,
     perf: perf::Perf,
-    /// The CPU history graph's menu, or a process's.
     popup: Option<Popup<Act>>,
     bar: Bar,
     form: Form,
-    /// The page, Performance pane (and its disk's partition count) and size `form` was built
-    /// for.
     form_for: Option<(Page, (i32, i32))>,
-    /// The Performance layout the form was built on.
     form_perf: Option<perf::Layout>,
     asks: Asks<Ask>,
     /// Select Columns, while open, and the page it is for.
     pick: Option<selectcols::Pick>,
     pick_for: Page,
-    /// While Esc is down after its press reached the main window: whether nothing took it, so its
-    /// release closes the window ([`TaskMgr::key_up`]).
+    /// While Esc is down: whether nothing took its press, so its release closes the window.
     esc_down: Option<bool>,
     /// The Esc being handled is its key's first press, no repeat.
     esc_first: bool,
-    /// A pointer button is down on the main window.
     pressed: bool,
     ending: Vec<Ending>,
     /// End Task on a program that answers ([`worker::end_task`]): its scope, whose
@@ -518,23 +479,17 @@ pub struct TaskMgr {
     end_task: fn(String, bool, worker::Unheard),
     /// The programs showing no window that End Task got no word on.
     unheard: (Sender<UnheardOf>, Receiver<UnheardOf>),
-    /// Switch To, Minimize, Maximize, and End Task on one window ([`worker::on_window`]).
     on_window: fn(AppWindow, WindowAct),
     /// Reads the mapped windows in order with the window acts ([`worker::mapped_windows`]).
     mapped_windows: fn(worker::GotWindows),
     /// What [`TaskMgr::mapped_windows`] read for each [`Ending::mark`].
     marks: (Sender<Mark>, Receiver<Mark>),
     next_mark: u64,
-    /// New Task...: the Run box ([`worker::new_task`]).
     new_task: fn(),
-    /// A pidfd for a process End Process or End Now asks about ([`worker::open_process`]).
     open_process: fn(i32, u64) -> std::io::Result<OwnedFd>,
-    /// Whether a process runs as a service ([`worker::in_service`]).
     in_service: fn(i32) -> bool,
-    /// Each listed window's client pid and start time, as first sampled with the window up;
-    /// None when no live process had that pid then.
+    /// Each window's client as first sampled; None when no live process had its pid.
     clients: HashMap<u64, Option<(i32, u64)>>,
-    /// The program file a process runs ([`worker::exe_of`]).
     exe_of: fn(i32) -> Option<PathBuf>,
     entries: Arc<Vec<AppEntry>>,
     /// The Applications rows' icons by name and logical px ([`listview::icon_px`]).
@@ -544,7 +499,6 @@ pub struct TaskMgr {
     /// The dialog look and text of the last event, for the message box's window.
     forms: Option<reprisekit::theme::Theme>,
     text: Option<Rc<reprisekit::text::TextRenderer>>,
-    /// Where the state is kept, and what it last held.
     state: Option<(PathBuf, State)>,
     svc: svcpage::Svc,
     users: userpage::UsersPage,
@@ -552,26 +506,19 @@ pub struct TaskMgr {
     errors: NoticeBox,
     about: AboutBox,
     app_icon: Option<Canvas>,
-    /// End Now's icon, fetched in an event at each new icon scale: the box is raised without a
-    /// `Ctx`.
+    /// Fetched in an event at each new icon scale: the box is raised without a `Ctx`.
     warn_icon: Option<Canvas>,
-    /// The icon scale `app_icon` and `warn_icon` were fetched at.
     icons_scale: i32,
-    /// The details sheets open, and how many windows have been numbered for them.
     details: Vec<details::Sheet>,
     windows_opened: usize,
-    /// Whether the user is an administrator to polkit ([`reprisebus::polkit::is_admin`]), who is offered
-    /// the details helper and End Process on other users' processes.
+    /// Whether polkit counts the user as an administrator ([`reprisebus::polkit::is_admin`]).
     admin: bool,
     all_details: AllDetails,
-    /// Starts the details helper off the event loop and sends what came of it.
     start_details: fn(Sender<Started>, repriseapp::Waker),
     started: (Sender<Started>, Receiver<Started>),
     end_elevated: EndElevated,
     signalled: (Sender<elevated::Signalled>, Receiver<elevated::Signalled>),
-    /// The End Processes the helper is still ending.
     ending_elevated: Vec<EndingElevated>,
-    /// The number of the next call to `end_elevated`.
     next_call: u64,
     waker: repriseapp::Waker,
 }
@@ -749,7 +696,6 @@ impl TaskMgr {
         (self.bar.active, self.bar.underline, self.bar.hot) = keep;
     }
 
-    /// View > CPU History's items, also the CPU history graph's menu.
     fn history_items(&self) -> [(MenuItem, Act); 2] {
         [
             (
@@ -767,7 +713,6 @@ impl TaskMgr {
         ]
     }
 
-    /// Opens the CPU history graph's menu at `(x, y)`.
     fn open_history_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
         let rows = (self.history_items().into_iter())
             .map(|(item, act)| (item, Some(act)))
@@ -776,13 +721,11 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// The program file process `p` runs: from `/proc`, else as the details helper read it.
     fn file_of(&self, p: &ProcRow) -> Option<PathBuf> {
         (self.exe_of)(p.pid).or_else(|| p.exe.clone())
     }
 
-    /// The selected process's menu; the file rows grey when its program file cannot be read
-    /// (another user's process without the details helper, or one whose file is gone).
+    /// The file rows grey when the program file cannot be read.
     fn proc_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let p = self.selected_proc()?;
         let file = self.file_of(p).is_some();
@@ -804,9 +747,6 @@ impl TaskMgr {
         Some(rows)
     }
 
-    /// The selected Applications row's menu: a process's, or for a program, Switch To, Minimize
-    /// and Maximize grey when it shows no window, End Task for a helper. Go To Process and Details
-    /// grey when its process is not listed.
     fn app_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let Some(r) = self.selected_app() else {
             return self.proc_menu();
@@ -835,8 +775,7 @@ impl TaskMgr {
         ])
     }
 
-    /// The listed process behind program `r`: its first window's client, else the first of its
-    /// app scope's.
+    /// The listed process behind `r`: its first window's client, else the first of its scope's.
     fn process_of(&self, r: &Program) -> Option<i32> {
         let listed = |pid: &i32| self.proc_rows.iter().any(|p| p.pid == *pid);
         let client = (r.windows.first()).and_then(|w| i32::try_from(w.pid).ok());
@@ -854,7 +793,6 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// Go To Process: the Processes page, with the selected row's process selected and shown.
     fn go_to_process(&mut self, ctx: &Ctx) -> Reply {
         let pid = match self.page() {
             Page::Networking => self.conn_process().map(|p| p.pid),
@@ -886,7 +824,6 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// The selected process's program file, to open its folder or its Properties.
     fn proc_file(&self, argv: fn(&std::path::Path) -> Vec<std::ffi::OsString>) -> Reply {
         match self.selected_proc().and_then(|p| self.file_of(p)) {
             Some(exe) => Reply {
@@ -897,7 +834,6 @@ impl TaskMgr {
         }
     }
 
-    /// The handoff of the last later start that asked for the window, to raise it with.
     fn raise_asked(&mut self) -> Option<(WinId, instance::Handoff)> {
         let requests = self.requests.as_ref()?;
         std::iter::from_fn(|| requests.next())
@@ -1014,8 +950,6 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// Takes the state kept at `path`: the Options and View menus' picks, the open tab, the
-    /// columns, their widths, each list's sort and the check boxes.
     pub fn restore(&mut self, path: PathBuf) {
         let s: State = repriseconf::statefile::load(&path);
         self.on_top = s.on_top;
@@ -1100,8 +1034,7 @@ impl TaskMgr {
         }
     }
 
-    /// Writes what changed since the state was last kept over the file, so two Task Managers
-    /// keep each other's changes.
+    /// Writes only what changed, so two Task Managers keep each other's changes.
     fn persist(&mut self) {
         let now = self.kept();
         if let Some((path, saved)) = &mut self.state
@@ -1112,8 +1045,7 @@ impl TaskMgr {
         }
     }
 
-    /// The Processes list's columns from [`Self::columns`]; the sort falls back to Image Name when
-    /// its column goes.
+    /// The sort falls back to Image Name when its column goes.
     fn show_columns(&mut self) {
         if !self.columns.contains(&self.sort.0) {
             self.sort = (ProcColumn::Name, true);
@@ -1142,8 +1074,7 @@ impl TaskMgr {
         self.refit = true;
     }
 
-    /// The Applications list's columns from [`Self::app_cols`], its rows' cells with them; the
-    /// sort falls back to Name when its column goes.
+    /// The sort falls back to Name when its column goes.
     fn show_app_columns(&mut self) {
         if !self.app_cols.contains(&self.app_sort.0) {
             self.app_sort = (TreeCol::Name, true);
@@ -1169,9 +1100,8 @@ impl TaskMgr {
         self.refit = true;
     }
 
-    /// Keeps the widths the user gave the Processes and Services columns, all but the one that
-    /// fills the rest (Image Name, [`svcpage::Svc::filler`]), and refits so that one takes up
-    /// what they gave or took.
+    /// Keeps the widths the user gave the columns, but not the one that fills the rest, and refits
+    /// it.
     fn note_widths(&mut self) {
         let cols = self.columns.iter().zip(&self.procs.view.columns);
         let mut dragged = self.svc.note_widths();
@@ -1187,8 +1117,8 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// Every list lets go, as a page switched from mid-press leaves its list holding the thumb, and
-    /// the Processes and Services widths are kept. True when a part lit under `styled` let go.
+    /// A page switched from mid-press leaves its list holding the thumb, so every list lets go.
+    /// True when a part lit under `styled` did.
     fn let_go_lists(&mut self, styled: bool) -> bool {
         let lit = self.apps.let_go()
             | self.procs.let_go()
@@ -1201,9 +1131,8 @@ impl TaskMgr {
         (lit && styled) || tiles
     }
 
-    /// Fits each list's reading column to the list area. Past [`pages::CLIENT`] the lists fit the
-    /// list area the first size gives, Services' Name and Description widening only as far as
-    /// their widest cells, so every list keeps a name beside its figures.
+    /// Past [`pages::CLIENT`] the lists fit the area the first size gives, so every list keeps a
+    /// name beside its figures.
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout_with(self, ctx, Some(&pages::RowLabels::shown()));
         let (svc_list, net_list) = (lay.svc().list, lay.net().list);
@@ -1222,9 +1151,8 @@ impl TaskMgr {
         self.net.list.view.fill_beside_bar(0, near(net_list), &cm);
         let process = &mut self.net.list.view.columns[0];
         process.width = process.width.max(netpage::Col::Process.width());
-        // A Processes column keeps the width a drag gave it, else its own width but at least its
-        // title (with the arrow while sorted). Image Name then fills beside the bar, the list
-        // nearly always scrolls; past the floors the list scrolls sideways.
+        // A column keeps the width a drag gave it, else is at least its title's. Image Name fills
+        // the rest; past the floors the list scrolls sideways.
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
         let pid = pid_width(ctx);
         let sorted = self.procs.view.sort.map(|(i, _)| i);
@@ -1287,7 +1215,6 @@ impl TaskMgr {
         }
     }
 
-    /// The page just opened: its form, menus and what the sampler reads.
     fn page_shown(&mut self) {
         if self.keys != focus::Stop::Strip {
             self.focus(focus::Stop::List);
@@ -1304,8 +1231,6 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// Reads what the open page shows: the Applications columns, or the Processes columns
-    /// picked.
     fn want_readings(&self) {
         let apps = self.page() == Page::Applications;
         let disk = self.columns.iter().any(|c| c.reads_disk());
@@ -1317,7 +1242,6 @@ impl TaskMgr {
         self.send(worker::Cmd::Net(self.wants_net()));
     }
 
-    /// The open page or a picked column shows sockets.
     fn wants_net(&self) -> bool {
         let apps = self.page() == Page::Applications;
         self.page() == Page::Networking
@@ -1331,7 +1255,6 @@ impl TaskMgr {
         }
     }
 
-    /// Samples at the chosen speed while the window shows, and not at all while it is suspended.
     fn follow_visibility(&self) {
         let every = if self.suspended {
             None
@@ -1349,8 +1272,7 @@ impl TaskMgr {
             .clone()
     }
 
-    /// What came of starting the details helper: a helper started after the item was turned
-    /// off is let go at once, off the event loop.
+    /// A helper started after the item was turned off is let go at once, off the event loop.
     fn details_started(&mut self, started: Started, ctx: &mut Ctx) {
         match (self.all_details, started) {
             (AllDetails::Starting, Ok(h)) => {
@@ -1381,7 +1303,6 @@ impl TaskMgr {
         self.set_menus();
     }
 
-    /// Takes in a new snapshot: the rows, the histories and what End Task waits on.
     fn take(&mut self, s: Snapshot, ctx: &mut Ctx) {
         if s.helper_lost && self.all_details == AllDetails::On {
             self.all_details = AllDetails::Off;
@@ -1434,8 +1355,6 @@ impl TaskMgr {
         }
     }
 
-    /// The Applications tree from the last snapshot ([`apptree::build`]), its rows as
-    /// [`TaskMgr::open`] and the sort show them, and the column titles with their totals.
     fn refresh_apps(&mut self, ctx: &mut Ctx) {
         let keep = self.selected_line().map(|l| l.key.clone());
         let entries = self.entries.clone();
@@ -1451,8 +1370,7 @@ impl TaskMgr {
         self.relines(keep, ctx);
     }
 
-    /// The Applications rows again after the tree, a branch or the sort changed; `keep` stays
-    /// selected while it shows.
+    /// `keep` stays selected while it shows.
     fn relines(&mut self, keep: Option<NodeKey>, ctx: &mut Ctx) {
         let commands = self.app_cols.contains(&TreeCol::CommandLine);
         let (lines, at) = apptree::lines(
@@ -1509,8 +1427,6 @@ impl TaskMgr {
         self.title_apps(ctx);
     }
 
-    /// The Applications column titles, each with the machine's total for it as its figure where
-    /// one is known, and each column widened to its header.
     fn title_apps(&mut self, ctx: &Ctx) {
         let s = &self.snap;
         let pct = |used: u64, total: u64| (total > 0).then(|| used as f64 / total as f64);
@@ -1557,7 +1473,6 @@ impl TaskMgr {
         self.refit |= self.apps.view.columns.iter().map(|c| c.width).ne(before);
     }
 
-    /// Sorts the Applications rows by column `col`, the same column again the other way.
     fn sort_apps(&mut self, col: usize, ctx: &mut Ctx) {
         let Some(&c) = self.app_cols.get(col) else {
             return;
@@ -1573,8 +1488,7 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// Opens or closes the branch on Applications row `row`; a row under it that was selected
-    /// hands the selection to it.
+    /// A selected row under a closed branch hands the selection to it.
     fn toggle(&mut self, row: usize, ctx: &mut Ctx) {
         let Some(l) = self.lines.get(row) else {
             return;
@@ -1594,7 +1508,6 @@ impl TaskMgr {
         self.relines(keep, ctx);
     }
 
-    /// Left or Right on the selected Applications row.
     fn tree_key(&mut self, right: bool, r: Rect, ctx: &mut Ctx) -> Reply {
         let Some(row) = self.apps.selected() else {
             return Reply::none();
@@ -1610,7 +1523,6 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// The summary over the Applications list: how many programs and processes run.
     pub(crate) fn summary(&self) -> String {
         tr!(
             "apps-summary",
@@ -1639,7 +1551,6 @@ impl TaskMgr {
         self.procs.view.top = self.procs.view.top.min(n.saturating_sub(1));
     }
 
-    /// The selected process: on Applications, a process row's, else the Processes list's.
     fn selected_proc(&self) -> Option<&ProcRow> {
         if self.page() != Page::Applications {
             return self.procs.selected().and_then(|i| self.proc_rows.get(i));
@@ -1656,7 +1567,6 @@ impl TaskMgr {
         self.apps.selected().and_then(|i| self.lines.get(i))
     }
 
-    /// The program on the selected Applications row, when that row is a program's.
     fn selected_app(&self) -> Option<&Program> {
         let l = self.selected_line()?;
         let NodeKey::Program(_) = l.key else {
@@ -1665,8 +1575,7 @@ impl TaskMgr {
         self.forest.programs.get(l.program?)
     }
 
-    /// Drops what is done ([`waits_on`]) and offers End Now as docs/programs.md's End Task says:
-    /// a box is a window of the program's, or one they own, not up before the close went out.
+    /// Follows docs/programs.md's End Task. A box is a window not up before the close went out.
     fn check_ending(&mut self) {
         for (mark, before) in self.marks.1.try_iter() {
             for e in self.ending.iter_mut().filter(|e| e.mark == mark) {
@@ -1764,9 +1673,7 @@ impl TaskMgr {
         self.ending.retain(|e| !cancelled.contains(&e.target));
     }
 
-    /// End Task on the selected program, unless a helper: one in an app scope ends as
-    /// [`worker::end_task`] does; windows in none, or a program listed for a window outside its
-    /// scope (a sandbox's), are asked to close one by one ([`TaskMgr::end_lone`]), which never
+    /// Windows in no scope, or outside the program's, are asked to close one by one, which never
     /// signals the scope. One not answering offers End Now at once.
     fn end_task(&mut self) -> Reply {
         let Some(prog) = self.selected_app().filter(|p| p.may_end_task()).cloned() else {
@@ -1819,7 +1726,6 @@ impl TaskMgr {
         })
     }
 
-    /// End Now for `target`, unless it is up already.
     fn offer_end_now(&mut self, target: Target, task: &str) {
         self.ending.retain(|e| e.target != target);
         if !(self.asks.iter()).any(|(_, a)| matches!(a, Ask::EndNow(t) if *t == target)) {
@@ -1828,9 +1734,8 @@ impl TaskMgr {
         }
     }
 
-    /// End Task on `windows`, whose clients run in no app scope: asks each to close, and offers
-    /// End Now (at once, for each client, when the program is not answering) only for clients
-    /// [`TaskMgr::client_of`] names. The compositor's End Program stays the way to end any other.
+    /// Asks each of `windows` to close. End Now is offered only for clients [`TaskMgr::client_of`]
+    /// names; the compositor's End Program stays the way to end any other.
     fn end_lone(&mut self, windows: Vec<AppWindow>, task: String, hung: bool) -> Reply {
         if hung {
             let process = |t: &Target| match t {
@@ -1864,9 +1769,8 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// What End Now may end for window `w`, whose client runs in no app scope: its client as
-    /// first sampled with the window up, when that is still the same process, one of the user's,
-    /// and no service's ([`worker::in_service`]).
+    /// What End Now may end for `w`: its client as first sampled, when that is still the same
+    /// process, one of the user's, and no service's.
     fn client_of(&self, w: &AppWindow) -> Option<Target> {
         let &(pid, start) = self.clients.get(&w.id)?.as_ref()?;
         let p = (self.snap.procs.iter()).find(|p| p.pid == pid && p.start == start)?;
@@ -1879,15 +1783,13 @@ impl TaskMgr {
         )
     }
 
-    /// Waits on `target` with the windows [`TaskMgr::read_mapped`] reads now. Its callers send the
-    /// close or signal after it, so that read predates it.
+    /// Callers send the close or signal after this, so the window read predates it.
     fn wait_for(&mut self, target: Target, name: String) {
         let mark = self.read_mapped();
         self.wait_marked(target, name, mark);
     }
 
-    /// Reads the mapped windows in order with the window acts sent after it, for the endings
-    /// [`TaskMgr::wait_marked`] gives the mark it returns.
+    /// Reads the mapped windows in order with the window acts sent after it.
     fn read_mapped(&mut self) -> u64 {
         let mark = self.next_mark;
         self.next_mark += 1;
@@ -1900,9 +1802,8 @@ impl TaskMgr {
         mark
     }
 
-    /// Waits on `target`, judging its boxes against the windows read for `mark`, and samples
-    /// again once [`END_WAIT`] is up, so End Now is offered with Update Speed paused or the window
-    /// minimized too.
+    /// Samples again once [`END_WAIT`] is up, so End Now is offered with Update Speed paused or the
+    /// window minimized too.
     fn wait_marked(&mut self, target: Target, name: String, mark: u64) {
         if let Some(w) = &self.worker {
             worker::sample_after(w.tx.clone(), END_WAIT);
@@ -1934,8 +1835,6 @@ impl TaskMgr {
         });
     }
 
-    /// A double click or Enter on Applications row `row`: Switch To on a program showing a
-    /// window, else the row's branch opens or closes.
     fn activate(&mut self, row: usize, ctx: &mut Ctx) -> Reply {
         if self.selected_app().is_some_and(Program::may_switch_to) {
             return self.switch_to();
@@ -1951,8 +1850,7 @@ impl TaskMgr {
         self.on_app_window(WindowAct::Activate)
     }
 
-    /// Does `act` to the selected program's first window. A program has none without the
-    /// compositor's window list, and then the act does nothing.
+    /// Does nothing without the compositor's window list, when a program has no windows.
     fn on_app_window(&mut self, act: WindowAct) -> Reply {
         if let Some(w) = self.selected_app().and_then(|r| r.windows.first().cloned()) {
             (self.on_window)(w, act);
@@ -1960,16 +1858,12 @@ impl TaskMgr {
         Reply::none()
     }
 
-    /// Whether End Process may end `p`: the user's own, or for an administrator any but PID 1
-    /// and the kernel's threads, through the helper.
     fn may_end(&self, p: &ProcRow) -> bool {
         let kernel = p.pid == 2 || p.ppid == 2;
         p.uid == self.uid || (self.admin && p.pid != 1 && !kernel)
     }
 
-    /// Whether an action on `reach` asks for an administrator's password, which its button, menu
-    /// row and question show with the shield. An action polkit refuses outright is greyed instead
-    /// ([`TaskMgr::service_may`], [`TaskMgr::session_allowed`]).
+    /// Whether an action on `reach` asks for an administrator's password, so it shows the shield.
     pub(crate) fn asks_admin(&self, reach: Reach) -> bool {
         !self.admin
             && match reach {
@@ -2014,8 +1908,6 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// End Process Tree on the selected Applications process: asks first, as End Process does,
-    /// naming the process and how many under it it holds a pidfd for.
     fn ask_end_tree(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(p) = self.selected_proc().cloned() else {
             return Reply::none();
@@ -2135,7 +2027,7 @@ impl TaskMgr {
         }
     }
 
-    /// Has the helper send `sig` to `procs`; the call's number, which its reports carry.
+    /// Returns the call's number, which the helper's reports carry.
     fn signal_elevated(&mut self, procs: Vec<(i32, u64)>, sig: i32) -> u64 {
         let call = self.next_call;
         self.next_call += 1;
@@ -2144,10 +2036,8 @@ impl TaskMgr {
         call
     }
 
-    /// Takes in what the helper did with the processes End Process gave it. Once it has told of
-    /// every process of one End, those it signalled are waited on with that End's own processes,
-    /// so the End offers one End Now if they outlive the wait; one whose prompt was dismissed or
-    /// that it could not end is let go without a word.
+    /// Once the helper has told of every process of one End, those it signalled are waited on with
+    /// that End's own processes, so it offers one End Now.
     fn take_signalled(&mut self) {
         let told: Vec<elevated::Signalled> = self.signalled.1.try_iter().collect();
         for (call, key, signalled) in told {
@@ -2169,8 +2059,7 @@ impl TaskMgr {
         }
     }
 
-    /// Waits on what `end` signalled: in its own processes' wait while that has offered nothing
-    /// yet, its time starting over, else in a wait of their own.
+    /// Joins its own processes' wait while that has offered nothing yet, the time starting over.
     fn wait_elevated(&mut self, end: EndingElevated) {
         let hit: Vec<Held> = (end.others.into_iter())
             .filter(|(_, s)| *s == Some(true))
@@ -2193,8 +2082,7 @@ impl TaskMgr {
         }
     }
 
-    /// Whether `e` refused a signal to another user's process, which an administrator sends
-    /// through the helper instead.
+    /// An administrator sends a signal refused here through the helper instead.
     fn denied(&self, e: &std::io::Error) -> bool {
         self.admin && e.raw_os_error() == Some(libc::EPERM)
     }
@@ -2531,8 +2419,6 @@ impl TaskMgr {
         self.page_key(k, ctx)
     }
 
-    /// A key no part of the page took: F5, Esc ([`Self::esc_free`]), and Delete and Enter on the
-    /// selected row.
     fn page_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         match (k.sym, self.page()) {
             (keysym::F5, _) => self.act(Act::Refresh),
@@ -2551,15 +2437,12 @@ impl TaskMgr {
         }
     }
 
-    /// Whether the Services page's filter field holds the keyboard; the page's list does
-    /// otherwise.
     pub(crate) fn filter_focused(&self) -> bool {
         self.page() == Page::Services
             && self.form.focus().is_some()
             && self.form.focus() == self.form.index_of(pages::FILTER)
     }
 
-    /// A key in the filter field: Down, Enter and Esc go back to the list, Down onto a picked row.
     fn filter_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         if matches!(
             k.sym,
@@ -2583,9 +2466,8 @@ impl TaskMgr {
         }
     }
 
-    /// An Esc nothing took: a plain one with no pointer button down closes the window on its
-    /// release, so a held Esc whose press closed a menu, or one pressed in a box that then
-    /// closed, never does.
+    /// Closes the window on the key's release, so a held Esc whose press closed a menu, or one
+    /// pressed in a box that then closed, never does.
     fn esc_free(&mut self, k: &KeyInput) -> Reply {
         let plain = !(k.mods.ctrl || k.mods.shift || k.mods.alt);
         if plain && !self.pressed && self.esc_first {
@@ -2806,7 +2688,6 @@ impl TaskMgr {
     }
 }
 
-/// Whether a window of scope `sc`'s program is among `windows` ([`is_program_window`]).
 pub fn has_window(
     sc: &scopes::Scope,
     scopes: &[scopes::Scope],
@@ -2817,7 +2698,6 @@ pub fn has_window(
     (windows.iter()).any(|w| is_program_window(sc, scopes, entries, w, sandboxed))
 }
 
-/// Whether window `w` is scope `sc`'s program's ([`is_client_of`]).
 pub fn is_program_window(
     sc: &scopes::Scope,
     scopes: &[scopes::Scope],
@@ -2828,9 +2708,8 @@ pub fn is_program_window(
     is_client_of(sc, scopes, entries, &w.app_id, w.pid, sandboxed)
 }
 
-/// Whether a window with `app_id` from client `pid` is scope `sc`'s program's: its client runs in
-/// the scope, or in no scope and sandboxed (no pid, or in `sandboxed`; a sandbox leaves its scope)
-/// under the program's app id.
+/// A sandbox leaves its scope, so a client in no scope, with no pid or in `sandboxed`, counts by
+/// the program's app id.
 pub fn is_client_of(
     sc: &scopes::Scope,
     scopes: &[scopes::Scope],
@@ -2846,8 +2725,7 @@ pub fn is_client_of(
             && window_of(&sc.app, entries, app_id))
 }
 
-/// Whether a window reporting app id `window` belongs to the program started as `app`: the same
-/// id, or a window whose own entry is `app`'s.
+/// The same id, or a window whose own entry is `app`'s.
 pub fn window_of(app: &AppId, entries: &[AppEntry], window: &str) -> bool {
     app.is_like(window)
         || AppId::new(window)
@@ -2855,17 +2733,16 @@ pub fn window_of(app: &AppId, entries: &[AppEntry], window: &str) -> bool {
             .is_some_and(|e| e.id.matches_app_id(app))
 }
 
-/// A size in KiB as a task manager writes it: "12,345 K".
+/// "12,345 K".
 pub fn kb_text(kb: u64) -> String {
     tr!("size-kb", kb = kb)
 }
 
-/// A count, its digits grouped: "1,204".
+/// "1,204".
 pub fn count_text(n: u64) -> String {
     tr!("count", n = n)
 }
 
-/// End Process's question, `text` naming what it ends.
 fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
     MsgBox::new(
         tr!("warning-title"),
@@ -2881,12 +2758,9 @@ fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
     .sounding(repriseapp::sound::Event::Warning)
 }
 
-/// The Applications column `c`'s width at 100%; Name takes what the others leave
-/// ([`TaskMgr::fit_lists`]).
 /// The widest PID: systemd sets the kernel's `pid_max` to 4194304.
 const PID_MAX: &str = "4194304";
 
-/// The 100% width a PID column takes to show any PID whole.
 fn pid_width(ctx: &Ctx) -> i32 {
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
     listview::cell_width(PID_MAX, &ctx.text, px, u)
@@ -2925,7 +2799,6 @@ fn tree_title(c: TreeCol) -> String {
     }
 }
 
-/// End Now for `name`, which `asked` to end first, or found not responding.
 fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
     let text = if asked {
         tr!("end-now-asked", name = name)
@@ -2945,8 +2818,7 @@ fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
     )
 }
 
-/// The logind session the compositor runs in, by its cgroup, else this process's
-/// `XDG_SESSION_ID`. Task Manager itself runs in an app scope, outside any session.
+/// By the compositor's cgroup: Task Manager itself runs in an app scope, outside any session.
 pub(crate) fn own_session() -> Option<String> {
     let s = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
     (!s.is_empty()).then_some(s)
@@ -3197,7 +3069,6 @@ impl repriseapp::Extended for TaskMgr {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let requests = match instance::claim_live(BUS_NAME, None, HANDOFF_WAIT) {

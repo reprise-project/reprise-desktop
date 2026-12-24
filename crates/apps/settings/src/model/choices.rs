@@ -1,15 +1,12 @@
 use repriseconf::recording::Codec;
 use reprisekit::tr;
 
-/// A row's text, looked up when the page is built.
 pub type Label = fn() -> String;
 
-/// A combo's items: the value the config takes, then the text the combo
-/// shows for it.
+/// The value the config takes, then the text the combo shows for it.
 pub type Choices = [(&'static str, Label)];
 
-/// The taskbar button modes. Mirrors `TaskbarButtons::parse` in
-/// `repriseconf::config`.
+/// Mirrors `TaskbarButtons::parse` in `repriseconf::config`.
 pub const TASKBAR_BUTTONS: &Choices = &[
     ("combine", || tr!("choices-taskbar-buttons-combine")),
     ("when_full", || tr!("choices-taskbar-buttons-when-full")),
@@ -32,8 +29,7 @@ pub const STARTMENU_STYLES: &Choices = &[
     ("classic", || tr!("choices-startmenu-styles-classic")),
 ];
 
-/// What the Glass Start menu's power button does. Mirrors `PowerButton::from_name` in
-/// `crates/reprisekit/src/startpanel/mod.rs`.
+/// Mirrors `PowerButton::from_name` in `reprisekit::startpanel`.
 pub const STARTMENU_POWERS: &Choices = &[
     ("shut_down", || tr!("choices-startmenu-powers-shut-down")),
     ("log_off", || tr!("choices-startmenu-powers-log-off")),
@@ -41,8 +37,7 @@ pub const STARTMENU_POWERS: &Choices = &[
     ("restart", || tr!("choices-startmenu-powers-restart")),
 ];
 
-/// The edges the taskbar can sit on. Mirrors `Edge::name` in
-/// `crates/reprisekit/src/taskbar.rs`.
+/// Mirrors `Edge::name` in `reprisekit::taskbar`.
 pub const TASKBAR_POSITIONS: &Choices = &[
     ("bottom", || tr!("choices-taskbar-positions-bottom")),
     ("top", || tr!("choices-taskbar-positions-top")),
@@ -57,7 +52,6 @@ pub const CLICK_METHODS: &Choices = &[
     ("clickfinger", || tr!("choices-click-methods-clickfinger")),
 ];
 
-/// `[gestures] fingers`' rows.
 pub const GESTURE_FINGERS: &[(i64, Label)] = &[
     (3, || tr!("choices-gesture-fingers-3")),
     (4, || tr!("choices-gesture-fingers-4")),
@@ -77,7 +71,6 @@ impl XkbPick {
                 || self.family.is_some_and(|f| id.starts_with(f)))
     }
 
-    /// The id of this drop-down `options` holds, "" for none.
     pub fn get<'a>(&self, options: &'a str) -> &'a str {
         (options.split(',').map(str::trim))
             .find(|id| self.owns(id))
@@ -99,7 +92,6 @@ impl XkbPick {
     }
 }
 
-/// Settings > Keyboard's Compose key.
 pub const COMPOSE_KEY: XkbPick = XkbPick {
     rows: &[
         ("", || tr!("choices-compose-key-none")),
@@ -117,7 +109,6 @@ pub const COMPOSE_KEY: XkbPick = XkbPick {
     family: Some("compose:"),
 };
 
-/// Settings > Keyboard's Caps Lock key.
 pub const CAPS_LOCK: XkbPick = XkbPick {
     rows: &[
         ("", || tr!("choices-caps-lock-none")),
@@ -148,8 +139,7 @@ pub const SWITCHER_SIZES: &Choices = &[
     ("huge", || tr!("choices-switcher-sizes-huge")),
 ];
 
-/// The overview's hot corner combo. Mirrors `HotCorner::name` in
-/// `repriseconf::config`.
+/// Mirrors `HotCorner::name` in `repriseconf::config`.
 pub const HOT_CORNERS: &Choices = &[
     ("none", || tr!("choices-hot-corners-none")),
     ("top-left", || tr!("choices-hot-corners-top-left")),
@@ -158,8 +148,7 @@ pub const HOT_CORNERS: &Choices = &[
     ("bottom-right", || tr!("choices-hot-corners-bottom-right")),
 ];
 
-/// The desktop switch animations. Mirrors `SwitchStyle::name` in
-/// `repriseconf::config`.
+/// Mirrors `SwitchStyle::name` in `repriseconf::config`.
 pub const SWITCH_ANIMATIONS: &Choices = &[
     ("none", || tr!("choices-switch-animations-none")),
     ("slide", || tr!("choices-switch-animations-slide")),
@@ -185,15 +174,13 @@ pub const MENU_ANIMATIONS: &Choices = &[
     ("none", || tr!("choices-menu-animations-none")),
 ];
 
-/// How the Glass taskbar marks the current desktop. Mirrors
-/// `PagerMark::name` in `crates/reprisekit/src/taskbar.rs`.
+/// Mirrors `PagerMark::name` in `reprisekit::taskbar`.
 pub const PAGER_MARKS: &Choices = &[
     ("light", || tr!("choices-pager-marks-light")),
     ("tile", || tr!("choices-pager-marks-tile")),
 ];
 
-/// The text sizes `[accessibility] text_size` takes. Mirrors
-/// `TEXT_SIZE` in `repriseconf::config`.
+/// Mirrors `TEXT_SIZE` in `repriseconf::config`.
 pub const TEXT_SIZES: &[(i64, Label)] = &[
     (100, || tr!("choices-text-sizes-100")),
     (125, || tr!("choices-text-sizes-125")),
@@ -217,9 +204,7 @@ pub fn reprise_toolkit_row() -> String {
     tr!("choices-reprise-toolkit-row")
 }
 
-/// `[toolkits] qt_platform_theme`: "auto", "reprise", then the Qt
-/// platform theme plugins a desktop Linux ships. Any other name shows as
-/// itself.
+/// The Qt platform theme plugins a desktop Linux ships; any other name shows as itself.
 pub const QT_PLATFORM_THEMES: &Choices = &[
     (TOOLKIT_AUTO, || {
         tr!("choices-qt-platform-themes-toolkit-auto")
@@ -234,16 +219,15 @@ pub const QT_PLATFORM_THEMES: &Choices = &[
     ("gtk3", || tr!("choices-qt-platform-themes-gtk3")),
 ];
 
-/// `[toolkits] font_smoothing`: how GTK and the browsers smooth their
-/// text. Mirrors `FontSmoothing::parse` in `repriseconf::config`.
+/// How GTK and the browsers smooth their text; [`SUBPIXELS`] is Reprise's own. Mirrors
+/// `FontSmoothing::parse` in `repriseconf::config`.
 pub const FONT_SMOOTHINGS: &Choices = &[
     ("grayscale", || tr!("choices-font-smoothings-grayscale")),
     ("subpixel", || tr!("choices-font-smoothings-subpixel")),
     ("none", || tr!("choices-font-smoothings-none")),
 ];
 
-/// `[fonts] subpixel`: the order Reprise's smoothed text draws its subpixels in. Mirrors
-/// `parse_subpixel` in `repriseconf::config`.
+/// Mirrors `parse_subpixel` in `repriseconf::config`.
 pub const SUBPIXELS: &Choices = &[
     ("off", || tr!("choices-subpixels-off")),
     ("auto", || tr!("choices-subpixels-auto")),
@@ -251,8 +235,7 @@ pub const SUBPIXELS: &Choices = &[
     ("bgr", || tr!("choices-subpixels-bgr")),
 ];
 
-/// `[fonts] contrast`: how much heavier Reprise's smoothed text in dark ink draws. Mirrors
-/// `parse_contrast` in `repriseconf::config`.
+/// Mirrors `parse_contrast` in `repriseconf::config`.
 pub const CONTRASTS: &Choices = &[
     ("off", || tr!("choices-contrasts-off")),
     ("mild", || tr!("choices-contrasts-mild")),
@@ -305,7 +288,6 @@ pub const WALLPAPER_MODES: &Choices = &[
     ("slideshow", || tr!("choices-wallpaper-modes-slideshow")),
 ];
 
-/// The Remote Desktop quality trackbar's stops, left to right, and the name above it.
 pub const REMOTE_QUALITIES: &Choices = &[
     ("speed", || tr!("choices-remote-qualities-speed")),
     ("balanced", || tr!("choices-remote-qualities-balanced")),
@@ -390,7 +372,7 @@ pub const FRAME_RATES: &[(i64, Label)] = &[
     (144, || tr!("choices-frame-rates-144")),
 ];
 
-/// How long the Remote Desktop lock waits when the last viewer's screen went.
+/// Seconds the Remote Desktop lock waits when the last viewer's screen went.
 pub const LOCK_GRACES: &[(i64, Label)] = &[
     (0, || tr!("choices-lock-graces-0")),
     (5, || tr!("choices-lock-graces-5")),
@@ -408,8 +390,7 @@ pub const SLIDE_INTERVALS: &[(i64, Label)] = &[
     (1440, || tr!("choices-slide-intervals-1440")),
 ];
 
-/// The wallpaper Position combo's items. Mirrors `Position::parse` in
-/// reprisekit.
+/// Mirrors `Position::parse` in reprisekit.
 pub const POSITIONS: &Choices = &[
     ("fill", || tr!("choices-positions-fill")),
     ("fit", || tr!("choices-positions-fit")),
@@ -419,8 +400,7 @@ pub const POSITIONS: &Choices = &[
     ("span", || tr!("choices-positions-span")),
 ];
 
-/// Settings > Background's desktop water styles; unchecked is "off".
-/// Mirrors `reprisekit::water::Water::parse`.
+/// Mirrors `reprisekit::water::Water::parse`, less "off".
 pub const WATER_STYLES: &Choices = &[
     ("calm", || tr!("choices-water-styles-calm")),
     ("lively", || tr!("choices-water-styles-lively")),
@@ -431,8 +411,8 @@ pub const WATER_STYLES: &Choices = &[
     ("neon", || tr!("choices-water-styles-neon")),
 ];
 
-/// The Background page's file name extensions combo. Its row order is the contract: the second
-/// row is `[folders] hide_extensions` on, and the values go unread.
+/// The row order is the contract: the second row is `[folders] hide_extensions` on, and the values
+/// go unread.
 pub const EXTENSION_CHOICES: &Choices = &[
     ("show", || tr!("choices-extensions-show")),
     ("hide", || tr!("choices-extensions-hide")),
@@ -458,13 +438,10 @@ pub const SCRIPT_ENDS: &Choices = &[
     ("close", || tr!("choices-script-ends-close")),
 ];
 
-/// The Recycle Bin, which always follows the other system icons.
 pub const RECYCLE_BIN: &str = "recycle-bin";
 
-/// `icons` with `name` ticked or not, in the order the file had: an
-/// untick drops `name`, a tick adds it at the end when it is missing,
-/// and the Recycle Bin is added at the end when it had gone. Every other
-/// name, one the desktop does not know included, keeps its place.
+/// An untick drops `name`, a tick adds it at the end, and the Recycle Bin goes back at the end when
+/// it is missing. Every other name, known or not, keeps its place.
 pub fn system_icons_with(icons: &[String], name: &str, on: bool) -> Vec<String> {
     let mut out: Vec<String> = icons.iter().filter(|i| on || *i != name).cloned().collect();
     if on && !out.iter().any(|i| i == name) {
@@ -476,8 +453,7 @@ pub fn system_icons_with(icons: &[String], name: &str, on: bool) -> Vec<String> 
     out
 }
 
-/// The swatch `[glass] color = v` stands for, by name or by a colour
-/// equal to a swatch's; None for any other colour.
+/// The swatch `v` names or whose colour it spells; None for any other colour.
 pub fn glass_swatch(v: &str) -> Option<&'static str> {
     reprisekit::glass::swatch(v)
         .or_else(|| reprisekit::theme::Color::parse(v))

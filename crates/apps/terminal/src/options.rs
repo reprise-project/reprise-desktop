@@ -1,5 +1,4 @@
-//! The Options property sheet (General, Appearance, Profiles), the form that edits a profile and
-//! the Font box the Appearance page opens.
+//! The Options property sheet, its profile form and its Font box.
 
 use repriseapp::fontdlg::{Outcome as FontOutcome, Sample, outcome};
 use reprisekit::controls::fontdlg;
@@ -37,7 +36,6 @@ const TAB_POSITIONS: [(fn() -> String, TabPosition); 2] = [
 const OPACITY_MIN: usize = 10;
 const OPACITY_STEPS: usize = 91;
 
-/// What the host does after an event.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     None,
@@ -49,9 +47,7 @@ pub enum Outcome {
 
 pub struct Options {
     pub sheet: PropSheet,
-    /// The profile form, open while a profile is added or edited.
     pub editing: Option<ProfileForm>,
-    /// The Font box, open from the Appearance page.
     pub font_box: Option<FontBox>,
     applied: Settings,
     profiles: Vec<Profile>,
@@ -59,7 +55,6 @@ pub struct Options {
     font: String,
     /// Points.
     size: u32,
-    /// The face an empty family draws in.
     default_face: String,
 }
 
@@ -100,7 +95,6 @@ impl Options {
         o
     }
 
-    /// The settings the sheet's fields hold now.
     pub fn settings(&self) -> Settings {
         let general = &self.sheet.pages[GENERAL];
         let look = &self.sheet.pages[APPEARANCE];
@@ -185,7 +179,7 @@ impl Options {
         }
     }
 
-    /// The profile form was acted on; a finished one is closed.
+    /// A finished form closes.
     pub fn profile_event(&mut self, ev: form::Event) {
         let Some(editing) = &mut self.editing else {
             return;
@@ -206,7 +200,6 @@ impl Options {
         }
     }
 
-    /// The family the settings draw in, by name.
     fn face(&self) -> &str {
         match self.font.is_empty() {
             true => &self.default_face,
@@ -229,8 +222,7 @@ impl Options {
         });
     }
 
-    /// The Font box was acted on: OK on a pick takes it, a size it cannot read selects the size
-    /// field for another try. True when the box changed or closed.
+    /// A size it cannot read selects the size field again. True when the box changed or closed.
     pub fn font_event(&mut self, ev: form::Event) -> bool {
         let Some(b) = &mut self.font_box else {
             return false;
@@ -262,7 +254,6 @@ impl Options {
         }
     }
 
-    /// The font line names the family and size the sheet holds.
     fn show_font(&mut self) {
         let line = tr!(
             "font-current",
@@ -282,7 +273,6 @@ impl Options {
         }
     }
 
-    /// The opacity label follows the trackbar; both grey with the check box.
     fn show_opacity(&mut self) {
         let page = &mut self.sheet.pages[APPEARANCE];
         let on = page.checked("see_through").unwrap_or(false);
@@ -293,7 +283,6 @@ impl Options {
         }
     }
 
-    /// The list shows `profiles`; Edit and Remove need a pick.
     fn show_profiles(&mut self) {
         let lines: Vec<String> = self.profiles.iter().map(profile_line).collect();
         let page = &mut self.sheet.pages[PROFILES];

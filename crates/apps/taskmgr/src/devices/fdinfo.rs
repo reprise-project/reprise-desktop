@@ -1,12 +1,11 @@
-//! GPU use from DRM fdinfo (the kernel's drm-usage-stats): each open DRM client's busy time per
-//! engine and the memory it holds, read from the fds of the processes we can see.
+//! GPU use from DRM fdinfo (the kernel's drm-usage-stats), read from the fds of the processes we
+//! can see.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
-/// An engine's busy counter: nanoseconds busy, or (xe) busy GPU cycles against the cycles that
-/// passed.
+/// Nanoseconds busy, or (xe) busy GPU cycles against the cycles that passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Busy {
     Ns(u64),
@@ -22,21 +21,20 @@ pub struct Engine {
     pub capacity: u32,
 }
 
-/// One DRM client (one open of the device, shared by every fd duplicated from it).
+/// One open of the device, shared by every fd duplicated from it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Client {
-    /// The PCI address of the device: `0000:00:02.0`.
+    /// Its PCI address: `0000:00:02.0`.
     pub pdev: String,
     pub id: u64,
     pub engines: Vec<Engine>,
-    /// Bytes over the device's memory regions: resident (`drm-resident-*`), else an older
-    /// driver's `drm-memory-*`, else what the client allocated (`drm-total-*`) for a driver that
-    /// reports only that. The `cpu` region is system memory a client pinned, which a process's
-    /// own memory counts already. None without any of them.
+    /// In bytes: resident (`drm-resident-*`), else an older driver's `drm-memory-*`, else what the
+    /// client allocated (`drm-total-*`). The `cpu` region is left out, as a process's own memory
+    /// counts it already.
     pub memory: Option<u64>,
 }
 
-/// A client in fdinfo text, None unless it is a DRM client with a device and an id.
+/// None unless it is a DRM client with a device and an id.
 pub fn parse(s: &str) -> Option<Client> {
     let mut pdev = None;
     let mut id = None;
@@ -116,7 +114,7 @@ pub fn parse(s: &str) -> Option<Client> {
     })
 }
 
-/// Adds a memory region's amount (`123 KiB`) to `sum`, leaving out the `cpu` region.
+/// `value` is "123 KiB". Leaves out the `cpu` region.
 fn add_bytes(sum: &mut Option<u64>, region: &str, value: &str) {
     if region == "cpu" {
         return;
@@ -134,8 +132,7 @@ fn add_bytes(sum: &mut Option<u64>, region: &str, value: &str) {
     *sum = Some(sum.unwrap_or(0) + n * unit);
 }
 
-/// Each process's GPU memory in bytes from the clients read in one pass, each with the process
-/// it was found in: a client open in two processes counts for the first.
+/// In bytes, by process. A client open in two processes counts for the first.
 pub fn memory<'a>(clients: impl IntoIterator<Item = &'a (i32, Client)>) -> HashMap<i32, u64> {
     let mut seen = std::collections::HashSet::new();
     let mut out = HashMap::new();
@@ -149,8 +146,8 @@ pub fn memory<'a>(clients: impl IntoIterator<Item = &'a (i32, Client)>) -> HashM
     out
 }
 
-/// [`memory`], except on the cards in `nvml` (by PCI address), whose per-process counts stand in
-/// for their clients': NVIDIA's fdinfo seldom gives memory.
+/// [`memory`], except on the cards in `nvml` (by PCI address): NVIDIA's fdinfo seldom gives memory,
+/// so NVML's counts stand in.
 pub fn memory_with(
     clients: &[(i32, Client)],
     nvml: &HashMap<String, HashMap<i32, u64>>,
@@ -162,8 +159,7 @@ pub fn memory_with(
     out
 }
 
-/// The fds of process `pid` under `proc` that are open on a DRM device; empty when they cannot
-/// be read (another user's process).
+/// Empty when they cannot be read (another user's process).
 pub fn drm_fds(proc: &Path, pid: i32) -> Vec<u32> {
     let dir = proc.join(pid.to_string()).join("fd");
     let Ok(rd) = std::fs::read_dir(&dir) else {
@@ -186,28 +182,25 @@ pub fn read_client(proc: &Path, pid: i32, fd: u32) -> Option<Client> {
     parse(&s)
 }
 
-/// What one sample of every visible client came to: each device's busiest engine and each
-/// process's, as fractions 0 to 1, and each process's memory.
+/// Each device's busiest engine and each process's, as fractions 0 to 1.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usage {
     pub devices: HashMap<String, f64>,
     pub procs: HashMap<i32, f64>,
-    /// Each process's GPU memory in bytes ([`memory_with`]), NVML's counts on NVIDIA cards.
+    /// In bytes ([`memory_with`]).
     pub memory: HashMap<i32, u64>,
 }
 
-/// An engine of a client: device, client id and engine name.
+/// Device, client id and engine name.
 type EngineKey = (String, u64, String);
 
-/// Turns successive readings of every client into [`Usage`].
 #[derive(Debug, Default)]
 pub struct Meter {
     last: Option<(Instant, HashMap<EngineKey, Busy>)>,
 }
 
 impl Meter {
-    /// Takes the clients read at `now`, each with the process it was found in (a client open in
-    /// two processes counts for the first); None on the first sample.
+    /// A client open in two processes counts for the first. None on the first sample.
     pub fn sample(&mut self, now: Instant, clients: &[(i32, Client)]) -> Option<Usage> {
         let mut next = HashMap::new();
         let mut owner: Vec<(i32, &Client)> = Vec::new();

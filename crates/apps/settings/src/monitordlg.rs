@@ -24,7 +24,6 @@ pub struct MonitorDialog {
     pub left: u32,
 }
 
-/// "Reverting in 15 seconds"; "1 second" at 1.
 pub fn countdown_text(left: u32) -> String {
     tr!("monitordlg-reverting", left = left)
 }

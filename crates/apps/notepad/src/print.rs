@@ -1,11 +1,10 @@
-//! File > Page Setup..., Print Preview... and Print...: the text printed wrapped between the
-//! margins in the document's font, with Page Setup's header and footer in the margins.
+//! Page Setup, Print Preview and Print: the text in the document's font, wrapped between the
+//! margins.
 
 use super::*;
 use repriseapp::print::{Doc, Step, TextFont};
 
 impl Notepad {
-    /// Open Print for the text in the font Format > Font picked.
     pub(crate) fn open_print(&mut self, ctx: &Ctx) {
         let (doc, title) = self.print_doc();
         self.printing.from_file(self.path.as_deref());

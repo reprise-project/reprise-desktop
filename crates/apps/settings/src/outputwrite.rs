@@ -1,4 +1,5 @@
-//! `[[outputs]]` entries of `config.toml` as Reprise Settings writes them; `toml_edit` leaves the rest of the file as it was. The keys are the ones `repriseconf::config::file::FileOutput` reads.
+//! Writes `[[outputs]]` entries of `config.toml`; `toml_edit` leaves the rest of the file as it
+//! was.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,7 @@ use crate::model::OutputWallpaper;
 use reprisekit::tr;
 use toml_edit::{Array, DocumentMut, Item, TableLike, value};
 
-/// What to record for one output; a None leaves that key as it is.
+/// A None leaves that key as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutputKeys {
     /// Width, height and refresh in mHz; a refresh of 0 is written without its `@`.
@@ -27,7 +28,7 @@ pub struct OutputKeys {
     pub icc_profile: Option<Option<PathBuf>>,
 }
 
-/// How far from 0 the compositor takes a place (`MAX_POSITION` in `src/outputmgmt.rs`).
+/// As `repriseconf::config::MAX_POSITION`.
 const MAX_POSITION: i32 = 1 << 24;
 
 fn mode_text((w, h, mhz): (i32, i32, i32)) -> String {
@@ -75,8 +76,6 @@ fn check_keys(keys: &OutputKeys) -> Result<(), String> {
     Ok(())
 }
 
-/// Each `[[outputs]]` entry's own `wallpaper` and `wallpaper_position`, for the entries that set
-/// either.
 pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
     let text = |t: &dyn TableLike, k: &str| {
         (t.get(k).and_then(Item::as_str))
@@ -96,8 +95,7 @@ pub fn read_wallpapers(doc: &DocumentMut) -> Vec<OutputWallpaper> {
         .collect()
 }
 
-/// Whether `t` sets `wallpaper` or `wallpaper_position`; the desktop takes an output's picture
-/// from the first entry of its name that does.
+/// The desktop takes an output's picture from the first entry of its name that sets one.
 fn sets_wallpaper(t: &dyn TableLike) -> bool {
     ["wallpaper", "wallpaper_position"].iter().any(|k| {
         t.get(k)
@@ -106,10 +104,8 @@ fn sets_wallpaper(t: &dyn TableLike) -> bool {
     })
 }
 
-/// Write the outputs' own wallpaper keys that moved from `base` to `want`, into the entry the
-/// desktop reads them from (else the first entry of the name): an emptied key is removed, an
-/// entry left holding only its name goes, and an output without an entry gets one only for a key
-/// it sets. Err (and `doc` unchanged) when `outputs` is not a list of tables.
+/// Writes the keys that moved from `base` to `want` into the entry the desktop reads them from. An
+/// entry left holding only its name goes. `doc` is unchanged on Err.
 pub fn write_wallpapers(
     doc: &mut DocumentMut,
     want: &[OutputWallpaper],
@@ -171,7 +167,7 @@ pub fn write_wallpapers(
     Ok(())
 }
 
-/// `doc` with the entry called `name` updated (or added at the end) to carry `keys`. Err when `outputs` is not a list of tables or `keys` holds a value the compositor would refuse; `doc` is unchanged on Err.
+/// Updates the entry called `name`, or adds it at the end. `doc` is unchanged on Err.
 pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Result<(), String> {
     check_keys(keys)?;
     check_outputs(doc)?;
@@ -211,7 +207,7 @@ pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Re
     Ok(())
 }
 
-/// Each entry's `icc_profile`, a `~/` one under `home`; empty for a file that does not parse.
+/// A `~/` path is expanded under `home`. Empty for a file that does not parse.
 pub fn read_profiles(text: &str, home: Option<&Path>) -> Vec<(String, PathBuf)> {
     let Ok(doc) = text.parse::<DocumentMut>() else {
         return Vec::new();
@@ -230,7 +226,6 @@ pub fn read_profiles(text: &str, home: Option<&Path>) -> Vec<(String, PathBuf)> 
         .collect()
 }
 
-/// `adaptive_sync` as the file has it: the top-level key, and each `[[outputs]]` entry's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedVrr {
     pub top: VrrPolicy,
@@ -238,14 +233,12 @@ pub struct SavedVrr {
 }
 
 impl SavedVrr {
-    /// What output `name` runs under: its entry's key, else the top-level one.
     pub fn of(&self, name: &str) -> VrrPolicy {
         (self.outputs.iter())
             .find(|(n, _)| n == name)
             .map_or(self.top, |(_, p)| *p)
     }
 
-    /// Output `name`'s key as just written.
     pub fn set(&mut self, name: &str, p: VrrPolicy) {
         self.outputs.retain(|(n, _)| n != name);
         self.outputs.push((name.to_string(), p));
@@ -259,7 +252,7 @@ fn vrr_policy(item: Option<&Item>) -> Option<VrrPolicy> {
         .or_else(|| VrrPolicy::word(v.as_str()?))
 }
 
-/// The `adaptive_sync` keys of `text`; Off for a file that does not parse.
+/// Off for a file that does not parse.
 pub fn read_vrr(text: &str) -> SavedVrr {
     let Ok(doc) = text.parse::<DocumentMut>() else {
         return SavedVrr::default();
@@ -276,7 +269,7 @@ pub fn read_vrr(text: &str) -> SavedVrr {
     }
 }
 
-/// The output the file marks `primary`, the first when several are; None for a file that does not parse or marks none.
+/// The first when several are; None for a file that does not parse.
 pub fn read_primary(text: &str) -> Option<String> {
     let doc: DocumentMut = text.parse().ok()?;
     entries(&doc)
@@ -285,8 +278,7 @@ pub fn read_primary(text: &str) -> Option<String> {
         .and_then(|t| t.get("name")?.as_str().map(str::to_string))
 }
 
-/// Each of `connected`'s home by name (`projection::homes`): its place in the saved side-by-side
-/// arrangement in `layouts` under `config`'s `[[outputs]]`, else its `[[outputs]]` entry.
+/// The saved side-by-side arrangement in `layouts` first, else the `[[outputs]]` entry.
 pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Home)> {
     let monitors: Vec<Monitor<'_>> = (connected.iter())
         .map(|h| Monitor {
@@ -309,8 +301,7 @@ pub fn homes(connected: &[Head], layouts: &str, config: &str) -> Vec<(String, Ho
     names.into_iter().zip(homes).collect()
 }
 
-/// The output the session takes as primary: the one the saved layout in `layouts` marks for the
-/// `connected` monitors under `config`'s `[[outputs]]`, else the one `config` marks.
+/// The one the saved layout for the `connected` monitors marks, else the one `config` marks.
 pub fn session_primary(connected: &[Head], layouts: &str, config: &str) -> Option<String> {
     let monitors: Vec<Monitor<'_>> = (connected.iter())
         .map(|h| Monitor {
@@ -334,8 +325,8 @@ pub fn session_primary(connected: &[Head], layouts: &str, config: &str) -> Optio
     }
 }
 
-/// Whether `layouts` were saved under other `[[outputs]]` than `config` has. The compositor
-/// keeps its primary through the reload and saves them again under the new ones.
+/// The compositor keeps its primary through the reload and saves the layouts again under the new
+/// `[[outputs]]`.
 pub fn layouts_behind(layouts: &str, config: &str) -> bool {
     let outputs = (repriseconf::config::Config::parse_lenient(config))
         .map(|(c, _)| c.outputs)
@@ -344,23 +335,19 @@ pub fn layouts_behind(layouts: &str, config: &str) -> bool {
     !saved.list.is_empty() && saved.outputs_seen != outputs_fingerprint(&outputs)
 }
 
-/// Why [`set_output`] left the text as it was.
 #[derive(Debug, PartialEq)]
 pub enum Unsaved {
-    /// The text is not TOML: a file that does not parse is not one to overwrite.
     Parse(String),
-    /// [`set_output_in`]'s refusal of a value or of the file's `outputs`.
     Refused(String),
 }
 
-/// [`set_output_in`] on `text`.
 pub fn set_output(text: &str, name: &str, keys: &OutputKeys) -> Result<String, Unsaved> {
     let mut doc: DocumentMut = text.parse().map_err(|e| Unsaved::Parse(format!("{e}")))?;
     set_output_in(&mut doc, name, keys).map_err(Unsaved::Refused)?;
     Ok(doc.to_string())
 }
 
-/// [`set_output`] on the file at `path`, under `repriseconf::edit`'s lock. Err is the error box's text.
+/// Runs under `repriseconf::edit`'s lock. Err is the error box's text.
 pub fn save(path: &Path, name: &str, keys: &OutputKeys) -> Result<(), String> {
     match repriseconf::edit(path, |text| set_output(text, name, keys)) {
         Ok(Ok(_)) => Ok(()),

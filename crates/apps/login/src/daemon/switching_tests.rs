@@ -215,7 +215,6 @@ fn the_login_screen_after_a_log_off_runs_the_sessions_outputs() {
     assert_eq!(run.greeting().outputs, want);
 }
 
-/// The layouts `effects` write to `FIRST_LAYOUT`, in order.
 fn first_written(effects: Vec<Effect>) -> Vec<Vec<FirstOutput>> {
     (effects.into_iter())
         .filter_map(|e| match e {

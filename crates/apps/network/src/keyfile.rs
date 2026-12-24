@@ -1,7 +1,6 @@
-//! A reader for the GLib key files VPN plugins write: their `.name` files and the external UI
-//! mode's answer. Groups keep their order; a group named twice gains the later keys, and a key
-//! named twice keeps its last value. Values are unescaped as GLib's `get_string` does. Locale
-//! keys (`Label[de]`) are kept under their full name, so a lookup of `Label` skips them.
+//! A reader for the GLib key files VPN plugins write. As in GLib, a group named twice gains the
+//! later keys, a key named twice keeps its last value, and values are unescaped. Locale keys
+//! (`Label[de]`) are kept under their full name.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -9,10 +8,8 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-/// The most groups a file holds.
 pub const GROUPS_MAX: usize = 64;
 
-/// Why a file can't be read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Bad {
     NotText,
@@ -34,7 +31,7 @@ impl fmt::Display for Bad {
     }
 }
 
-/// One group's keys, in the order they first came.
+/// In the order the keys first came.
 pub type Group = Vec<(String, Zeroizing<String>)>;
 
 /// A read key file. Values may be secrets, so they wipe when dropped and never print.
@@ -102,7 +99,6 @@ impl KeyFile {
         Ok(out)
     }
 
-    /// The group names, in order.
     pub fn groups(&self) -> impl Iterator<Item = &str> {
         self.groups.iter().map(|(name, _)| name.as_str())
     }
@@ -112,7 +108,7 @@ impl KeyFile {
         g.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
 
-    /// `group.key` unescaped; None when missing.
+    /// Unescaped; None when missing.
     pub fn string(&self, group: &str, key: &str) -> Result<Option<Zeroizing<String>>, Bad> {
         let Some(raw) = self.raw(group, key) else {
             return Ok(None);
@@ -122,7 +118,7 @@ impl KeyFile {
             .ok_or_else(|| Bad::Escape(group.to_owned(), key.to_owned()))
     }
 
-    /// `group.key` as GLib reads a boolean (`true`/`1`, `false`/`0`); None when missing or not one.
+    /// `true`/`1` or `false`/`0`, as GLib reads them; None for anything else.
     pub fn boolean(&self, group: &str, key: &str) -> Option<bool> {
         match self.raw(group, key)?.trim_end() {
             "true" | "1" => Some(true),

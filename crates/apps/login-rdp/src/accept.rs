@@ -68,7 +68,6 @@ const DESKTOP: DesktopSize = DesktopSize {
 const FAREWELL: Duration = Duration::from_secs(2);
 /// The MCS channel a server's Share Control PDUs name as their source.
 const SERVER_CHANNEL_ID: u16 = 0x03EA;
-/// The NTSTATUS a wrong user name or password fails a logon with.
 const STATUS_LOGON_FAILURE: u32 = 0xC000_006D;
 const CLIENT_TRAFFIC: &str = "CLIENT_TRAFFIC_SECRET_0";
 const SERVER_TRAFFIC: &str = "SERVER_TRAFFIC_SECRET_0";
@@ -87,8 +86,7 @@ pub struct Ctx {
     pub nla_users: Rc<RefCell<Vec<NlaUser>>>,
     /// `None` while reprise-login is out of reach.
     pub link: RefCell<Option<LinkSender>>,
-    /// The machine's host name. The unit's ProtectHostname= hides later changes, so a new name
-    /// applies when the front restarts.
+    /// ProtectHostname= hides later changes, so a new name applies when the front restarts.
     pub host: String,
     pub nla_throttle: RefCell<NlaThrottle>,
     pub refusals: RefCell<Refusals>,
@@ -186,8 +184,7 @@ impl Refused {
         }
     }
 
-    /// The kind the refusals report counts it as; None for a failed password proof, which is
-    /// always logged in full.
+    /// None for a failed password proof, which is always logged in full.
     pub fn counted_as(&self) -> Option<&'static str> {
         match self {
             Refused::FailedProof(_) | Refused::DelegationMismatch => None,
@@ -195,7 +192,7 @@ impl Refused {
         }
     }
 
-    /// The level it is logged at: warn for a cause the owner can fix in Settings.
+    /// Warn for a cause the owner can fix in Settings.
     pub fn level(&self) -> log::Level {
         match self {
             Refused::NlaRequired(_) => log::Level::Warn,
@@ -392,9 +389,8 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Limited<S> {
     }
 }
 
-/// Runs `tcp` to its TLS ClientHello within `HELLO`, then to its Client Info PDU within
-/// `HANDSHAKE`. Under NLA it sends `Authenticate` after CredSSP; `heard` carries reprise-login's
-/// events for `conn`.
+/// Under NLA it sends `Authenticate` after CredSSP; `heard` carries reprise-login's events for
+/// `conn`.
 pub async fn to_client_info(
     tcp: TcpStream,
     conn: u64,
@@ -426,7 +422,7 @@ pub async fn to_client_info(
     }
 }
 
-/// `peer` with an IPv4-mapped address as plain IPv4, as the dual-stack listener hands it over.
+/// The dual-stack listener hands over IPv4 peers as IPv4-mapped addresses.
 pub fn canonical(peer: SocketAddr) -> SocketAddr {
     SocketAddr::new(peer.ip().to_canonical(), peer.port())
 }
@@ -594,7 +590,7 @@ async fn accept(
     })
 }
 
-/// The account a typed user name names, refused when empty or too long.
+/// Refused when empty or too long.
 fn checked_user(name: &str) -> Result<String, Refused> {
     let user = repriselogin::account_name(name);
     if user.is_empty() {
@@ -606,7 +602,6 @@ fn checked_user(name: &str) -> Result<String, Refused> {
     Ok(user.to_owned())
 }
 
-/// The Client Info PDU, the last step recorded.
 fn recorded_client_info(steps: &[Step]) -> Result<ClientInfoPdu, Refused> {
     let Some(Step::Pdu { input, .. }) = steps.last() else {
         return Err(Refused::Negotiation("no Client Info PDU".into()));
@@ -615,8 +610,7 @@ fn recorded_client_info(steps: &[Step]) -> Result<ClientInfoPdu, Refused> {
     Ok(info)
 }
 
-/// Runs CredSSP against the Remote Desktop passwords and sends reprise-login the delegated
-/// password; HYBRID_EX's result waits for reprise-login to verify it. Returns the user.
+/// HYBRID_EX's result waits for reprise-login to verify the delegated password. Returns the user.
 async fn credssp(
     framed: &mut TokioFramed<ClientTls>,
     acceptor: &mut Acceptor,
@@ -672,8 +666,8 @@ async fn credssp(
 }
 
 impl Link<'_> {
-    /// Sends the password CredSSP delegated to reprise-login. sspi does not say which user NTLM
-    /// authenticated, so the delegated pair must be a listed user and its listed password.
+    /// sspi does not say which user NTLM authenticated, so the delegated pair must be a listed user
+    /// and its listed password.
     fn delegate(&mut self, received: Option<&ReceivedCredentials>) -> Result<String, Refused> {
         let credentials = match received {
             Some(c) if c.origin == CredentialOrigin::CredSspDelegated => &c.credentials,
@@ -699,7 +693,6 @@ impl Link<'_> {
         Ok(user)
     }
 
-    /// Waits for `Verified`, or `Denied`, for `VERDICT_WAIT` after its `Authenticate`.
     async fn verified(&mut self) -> Result<(), Refused> {
         let deadline = Instant::now() + VERDICT_WAIT;
         loop {
@@ -905,7 +898,6 @@ fn invalid(e: &dyn fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }
 
-/// The Client Info PDU `pdu` (X.224 and MCS Send Data Request), with its Send Data Request.
 fn read_client_info(pdu: &[u8]) -> io::Result<(SendDataRequest<'_>, ClientInfoPdu)> {
     let request = ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu)
         .map_err(|e| invalid(&e))?
@@ -928,7 +920,6 @@ pub fn blank_password(pdu: &[u8]) -> io::Result<Vec<u8>> {
     ironrdp_core::encode_vec(&X224(blanked)).map_err(|e| invalid(&e))
 }
 
-/// Tells the client its logon failed, then closes the connection.
 pub async fn deny(mut pending: Pending) {
     let farewell = async {
         match logon_failed(&mut pending.acceptor) {
@@ -1009,7 +1000,6 @@ fn unannounced_logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
     Ok(told)
 }
 
-/// Asks reprise-login to log `user` on with `secret`.
 pub fn authenticate(
     ctx: &Ctx,
     conn: u64,

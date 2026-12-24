@@ -1,5 +1,3 @@
-//! A directory of its own per test, removed when dropped.
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -24,7 +22,6 @@ impl TestDir {
         &self.0
     }
 
-    /// Writes `text` to `name` with `mode`.
     pub fn file(&self, name: &str, text: &str, mode: u32) -> PathBuf {
         let path = self.0.join(name);
         std::fs::write(&path, text).unwrap();
@@ -32,13 +29,12 @@ impl TestDir {
         path
     }
 
-    /// A shell script `name` running `body`.
     pub fn script(&self, name: &str, body: &str) -> PathBuf {
         self.file(name, &format!("#!/bin/sh\n{body}\n"), 0o755)
     }
 }
 
-/// Plugins in `dirs`, the files and directories this test's user holds trusted below `top`.
+/// Trusts files of this test's user below `top`.
 pub fn trusting(dirs: &[&Path], top: &Path) -> Plugins {
     Plugins {
         dirs: dirs.iter().map(|d| d.to_path_buf()).collect(),

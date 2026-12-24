@@ -1,7 +1,6 @@
-//! Details...: a modeless sheet per process with a tab per [`Tab`], filled from each sample's
-//! [`read::Reading`] and the process's row. Once the process exits, as a zombie, the sheet
-//! updates only its State, Run time and CPU; once it is gone, it says so in its title and State
-//! row. Either way it keeps the last values.
+//! Details...: a modeless sheet per process. Once the process exits, as a zombie, only its State,
+//! Run time and CPU update; once it is gone, the title and State row say so. Either way the sheet
+//! keeps the last values.
 
 mod host;
 mod lists;
@@ -42,7 +41,6 @@ const EXE: &str = "exe";
 const CWD: &str = "cwd";
 const CMDLINE: &str = "cmdline";
 
-/// The sheet's tabs, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     General,
@@ -73,13 +71,11 @@ impl Tab {
     }
 }
 
-/// What a sheet's event asks of its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
     Redraw,
     Close,
-    /// The parent link: open the parent's sheet.
     OpenParent(Key),
 }
 
@@ -89,21 +85,20 @@ pub struct Sheet {
     pub name: String,
     pub sheet: PropSheet,
     pub ended: bool,
-    /// A reading showed its memory: one without is of a process that has exited.
+    /// Once set, a reading without memory is of a process that has exited.
     had_memory: bool,
-    /// A reading came in, so one of an exited process keeps the values shown.
+    /// Once set, a reading of an exited process keeps the values shown.
     had_reading: bool,
-    /// The last reading showed the process exited.
     exited: bool,
-    /// The parent as last read, which its link opens.
+    /// Opened by its link.
     parent: Option<Key>,
-    /// The storage bytes at the last reading and when, for the rates.
+    /// At the last reading, for the rates.
     io: Option<(Instant, IoBytes)>,
     lists: lists::Lists,
 }
 
 impl Sheet {
-    /// The sheet for `row`, its values blank until the first reading.
+    /// The values stay blank until the first reading.
     pub fn new(win: WinId, row: &ProcRow) -> Sheet {
         let labels: Vec<String> = Tab::ALL.iter().map(|t| t.label()).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -142,8 +137,6 @@ impl Sheet {
         &mut self.sheet.pages[i]
     }
 
-    /// The process's row in the last sample, and its parent's when listed: name, user, CPU and
-    /// GPU.
     pub fn show_row(&mut self, row: &ProcRow, parent: Option<&ProcRow>) {
         self.name = crate::apptree::role_name(row);
         self.parent = parent.map(|p| (p.pid, p.start));
@@ -179,8 +172,8 @@ impl Sheet {
         p.set_text("gpu_mem", &gpu_mem.unwrap_or_default());
     }
 
-    /// The process's row in a sample that brought no reading: [`Self::show_row`], or only its CPU
-    /// once the last reading showed it exited, as [`Self::update`] keeps an exited process.
+    /// For a sample that brought no reading; an exited process updates only its CPU, as in
+    /// [`Self::update`].
     pub fn follow_row(&mut self, row: &ProcRow, parent: Option<&ProcRow>) {
         if self.exited {
             self.page(Tab::Performance)
@@ -190,7 +183,6 @@ impl Sheet {
         }
     }
 
-    /// A sample's reading taken at `now`, with the process's row and its parent's when listed.
     /// A process that has exited updates only its State, Run time and CPU, past a first reading.
     pub fn update(
         &mut self,
@@ -220,7 +212,6 @@ impl Sheet {
         }
     }
 
-    /// The reading taken at `now`.
     pub fn show(&mut self, now: Instant, r: &Reading) {
         let g = self.page(Tab::General);
         g.set_text("started", &r.started.map(started_text).unwrap_or_default());
@@ -299,7 +290,6 @@ impl Sheet {
         (self.lists).put(&r.threads, &r.files, r.cpu_total, open);
     }
 
-    /// The process ended: the State row and the title say so; the rest keeps its last values.
     pub fn end(&mut self) {
         self.ended = true;
         self.page(Tab::General)
@@ -318,7 +308,7 @@ impl Sheet {
     }
 }
 
-/// `v`'s text, or Access denied where `/proc` refused it; blank where the process has none.
+/// Access denied where `/proc` refused it; blank where the process has none.
 fn got<T>(v: &Got<T>, text: impl FnOnce(&T) -> String) -> String {
     match v {
         Got::Value(v) => text(v),
@@ -327,19 +317,18 @@ fn got<T>(v: &Got<T>, text: impl FnOnce(&T) -> String) -> String {
     }
 }
 
-/// A path through [`read::printable`]: a file's name may hold newlines or bidi marks.
+/// A file's name may hold newlines or bidi marks.
 fn got_path(v: &Got<std::path::PathBuf>) -> String {
     got(v, |p: &std::path::PathBuf| {
         read::printable(&p.to_string_lossy())
     })
 }
 
-/// A share in percent, rounded: "12%".
 fn percent(v: f64) -> String {
     tr!("details-percent", percent = v.round() as u64)
 }
 
-/// `secs` since the epoch in the locale's date and time.
+/// `secs` since the epoch.
 fn started_text(secs: u64) -> String {
     let tm = reprisefs::locale::localtime(secs as i64);
     let is_12h = reprisefs::locale::is_12h();
@@ -352,7 +341,6 @@ fn started_text(secs: u64) -> String {
     )
 }
 
-/// A `stat` state letter as words.
 fn state_text(state: char) -> String {
     let s = match state {
         'R' => "running",
@@ -382,8 +370,8 @@ fn sandbox_text(s: &Sandbox) -> String {
     escape_mnemonic(&tr!("details-sandbox", kind = kind, app = app))
 }
 
-/// `arg` as a POSIX shell reads it back: as is when it holds nothing a shell treats specially,
-/// else in single quotes, or `$'...'` when it holds a control character.
+/// As a POSIX shell reads it back: plain, in single quotes, or as `$'...'` when it holds a control
+/// character.
 fn shell_word(arg: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "_@%+=:,./-".contains(c);
     if !arg.is_empty() && arg.chars().all(plain) {
@@ -412,7 +400,7 @@ fn shell_word(arg: &str) -> String {
     out
 }
 
-/// Puts `text` in read-only field `id`, leaving its caret and selection while it holds it.
+/// Leaves the caret and selection while the field holds `text` already.
 fn set_field(page: &mut Form, id: &str, text: &str) {
     if let Some(Item {
         control: Control::Edit { edit, first, .. },
@@ -426,7 +414,6 @@ fn set_field(page: &mut Form, id: &str, text: &str) {
     }
 }
 
-/// A label (`ids.0`) and its value (`ids.1`) at `y` on the General page.
 fn pair(items: &mut Vec<Item>, y: i32, ids: (&'static str, &'static str), label: String) {
     items.push(Item::label_at(ids.0, LABEL_X, y, VALUE_X - LABEL_X, &label));
     items.push(Item::label_at(ids.1, VALUE_X, y, RIGHT - VALUE_X, ""));
@@ -504,8 +491,8 @@ fn general_page() -> Form {
         VALUE_X - LABEL_X,
         &cmd_l,
     ));
-    // Each argument takes a row of its own, quoted for a shell; the breaks are soft, so a copy
-    // joins them with spaces into a command line that runs.
+    // The breaks are soft, so a copy joins the quoted arguments with spaces into a command line
+    // that runs.
     let mut memo =
         Item::memo(CMDLINE, Rect::new(VALUE_X, cmd_y, w, CMDLINE_H), "", true).read_only();
     if let Control::Memo(m) = &mut memo.control {
@@ -533,8 +520,7 @@ fn general_page() -> Form {
     Form::new(items)
 }
 
-/// A group box `ids.0` titled `title` from `y`, holding a row per `(label id, value id, label)`;
-/// the y under it.
+/// A row per `(label id, value id, label)`; returns the y under the group.
 fn group(
     items: &mut Vec<Item>,
     id: &'static str,

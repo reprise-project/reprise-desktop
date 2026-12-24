@@ -363,7 +363,6 @@ fn the_last_turn_of_a_uuid_leaves_no_line_behind() {
     assert!(turns.0.lock().unwrap().is_empty());
 }
 
-/// A bus with a fake Secret Service in `state`, and a connection to it.
 fn keyring(
     state: State,
 ) -> Option<(
@@ -413,7 +412,6 @@ fn a_written_item_carries_the_schema_and_the_three_attributes() {
     assert_eq!(only[0].secret, "hunter22");
 }
 
-/// The lookup of one slot.
 async fn lookup(
     conn: &zbus::Connection,
     uuid: &str,
@@ -699,7 +697,6 @@ fn bytes(b: &[u8]) -> Value {
     Value::Bytes(Zeroizing::new(b.to_vec()))
 }
 
-/// [`wifi`] of the network with `ssid`, flags 1 with `psk`.
 fn wifi_on(ssid: &[u8], psk: &str) -> Settings {
     let mut s = wifi(AGENT_OWNED, Some(psk));
     s.0.insert(
@@ -730,7 +727,6 @@ fn a_wifi_item_is_bound_to_its_key_management() {
     assert_ne!(binding(&sae, false), binding(&wifi_on(b"Home", "k"), false));
 }
 
-/// A PEAP profile trusting `ca` with `more` 802.1X keys.
 fn peap(more: Vec<(&str, Value)>) -> Settings {
     let mut keys = vec![
         ("eap", Value::List(vec!["peap".into()])),
@@ -897,7 +893,6 @@ fn a_shared_profile_repointed_to_another_network_reads_no_kept_key() {
     );
 }
 
-/// The PSKs the keyring holds for `ssid`.
 fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
     let hex = binding(&wifi_on(ssid, ""), false)[0].1.clone();
     let state = fake.state.lock();
@@ -907,7 +902,7 @@ fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// A save of a profile others may change whose PSK `hunter22` was typed in Network Connections.
+/// The PSK `hunter22` was typed in Network Connections.
 fn shared_typed() -> (bool, Option<&'static [String]>) {
     static PSK: std::sync::LazyLock<[String; 1]> = std::sync::LazyLock::new(|| {
         [reprisebus::netagent::typed_digest(
@@ -988,7 +983,6 @@ fn an_owned_profiles_save_keeps_the_key_whatever_another_binding_holds() {
     );
 }
 
-/// A PPPoE profile on `parent` for `service`, its password kept by the agent.
 fn pppoe(parent: &str, service: &str) -> Settings {
     profile(vec![(
         PPPOE,

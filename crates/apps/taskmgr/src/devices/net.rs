@@ -1,6 +1,6 @@
-//! Network adapters: every interface but loopback, what kind each is, and whether it is up.
-//! Unlike the taskbar's meter ([`reprisefs::netspeed::counts`]), bridge ports, tunnels and
-//! adapters that are down are listed too.
+//! Network adapters: every interface but loopback. Unlike the taskbar's meter
+//! ([`reprisefs::netspeed::counts`]), bridge ports, tunnels and adapters that are down are listed
+//! too.
 
 use std::path::Path;
 
@@ -11,7 +11,7 @@ pub enum Kind {
     Ethernet,
     WiFi,
     Bridge,
-    /// A tunnel or VPN: tun, WireGuard, IP-in-IP, GRE.
+    /// tun, WireGuard, IP-in-IP, GRE.
     Tunnel,
     Other,
 }
@@ -36,13 +36,9 @@ pub struct Adapter {
     pub physical: bool,
 }
 
-/// `ARPHRD_*` types of IP tunnels: none (tun, WireGuard), IP-in-IP, IPv6-in-IPv6, SIT, GRE and
-/// IPv6 GRE.
+/// `ARPHRD_*`: none (tun, WireGuard), IP-in-IP, IPv6-in-IPv6, SIT, GRE and IPv6 GRE.
 const TUNNEL_TYPES: [&str; 6] = ["65534", "768", "769", "776", "778", "823"];
 
-/// What kind interface `name` under `root` is: Wi-Fi with a wireless phy, a bridge with its
-/// `bridge` directory, a tunnel by its type, tun flags or WireGuard device type, Ethernet with
-/// `ARPHRD_ETHER`, else something else (a modem, a CAN bus).
 pub fn kind(root: &Path, name: &str) -> Kind {
     let at = root.join("sys/class/net").join(name);
     if at.join("wireless").exists() || at.join("phy80211").exists() {
@@ -63,14 +59,12 @@ pub fn kind(root: &Path, name: &str) -> Kind {
     }
 }
 
-/// Whether interface `name` under `root` carries traffic: its operstate is up, or unknown as a
-/// tun's is.
+/// An operstate of unknown counts, as a tun's is.
 pub fn up(root: &Path, name: &str) -> bool {
     let state = read_trim(&root.join("sys/class/net").join(name).join("operstate"));
     matches!(state.as_deref(), Some("up" | "unknown"))
 }
 
-/// Where an adapter goes on the list: physical ones first, then bridges, tunnels and the rest.
 pub fn rank(a: &Adapter) -> u8 {
     match a.kind {
         _ if a.physical => 0,
@@ -80,7 +74,7 @@ pub fn rank(a: &Adapter) -> u8 {
     }
 }
 
-/// Every interface under `root` but loopback, by [`rank`] then name.
+/// By [`rank`], then name.
 pub fn scan(root: &Path) -> Vec<Adapter> {
     let net = root.join("sys/class/net");
     let Ok(dir) = std::fs::read_dir(&net) else {
@@ -101,7 +95,7 @@ pub fn scan(root: &Path) -> Vec<Adapter> {
     out
 }
 
-/// Interface `name`'s link speed in Mb/s, while it reports one.
+/// In Mb/s, while the interface reports one.
 pub fn speed(root: &Path, name: &str) -> Option<u64> {
     let v: i64 = read_trim(&root.join("sys/class/net").join(name).join("speed"))?
         .parse()
@@ -109,15 +103,14 @@ pub fn speed(root: &Path, name: &str) -> Option<u64> {
     u64::try_from(v).ok().filter(|v| *v > 0)
 }
 
-/// Interface `name`'s hardware address, None for one without (a tun).
+/// None for an interface without one (a tun).
 pub fn hw_address(root: &Path, name: &str) -> Option<String> {
     let a = read_trim(&root.join("sys/class/net").join(name).join("address"))?;
     (!a.is_empty() && a.bytes().any(|b| b.is_ascii_hexdigit() && b != b'0'))
         .then(|| a.to_uppercase())
 }
 
-/// An interface's addresses: the first IPv4, and the first IPv6 that is not link-local, else
-/// the first link-local one.
+/// The first IPv4, and the first IPv6 that is not link-local, else the first link-local one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Addresses {
     pub v4: Option<std::net::Ipv4Addr>,
@@ -143,7 +136,6 @@ pub fn pick(found: &[(String, std::net::IpAddr)]) -> std::collections::HashMap<S
     out
 }
 
-/// Every interface's IP addresses on this machine, from `getifaddrs`.
 pub fn addresses() -> Vec<(String, std::net::IpAddr)> {
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: head is a valid out pointer; on success the list is freed below.
@@ -187,7 +179,7 @@ pub fn addresses() -> Vec<(String, std::net::IpAddr)> {
 mod tests {
     use super::*;
 
-    /// Interface `name` under `root`: its type, operstate and the files that mark its kind.
+    /// `marks` are the files that mark its kind.
     fn iface(root: &Path, name: &str, ty: &str, state: &str, marks: &[&str]) {
         let d = root.join("sys/class/net").join(name);
         std::fs::create_dir_all(&d).unwrap();

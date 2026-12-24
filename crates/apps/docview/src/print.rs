@@ -1,9 +1,7 @@
-//! Printing: the document's pages handed to the shared print path ([`Doc::Pages`]), copied into
-//! the job as they are, or, for a page that does not copy and in Print Preview, each drawn at
-//! 300 dpi of the place Page Setup gives it. A renderer dies with the thread that started it,
-//! and Print Preview and Print draw on threads of their own, so each thread that draws starts
-//! its own renderer. A renderer lost to its CPU time over its life is started again for the
-//! page, once; one the page itself brought down is not.
+//! Pages are copied into the job as they are, or, for one that does not copy and in Print Preview,
+//! drawn at 300 dpi of the place Page Setup gives it. A renderer dies with the thread that started
+//! it, so each thread that draws starts its own. One lost to its CPU time over its life is started
+//! again for the page, once; one the page itself brought down is not.
 
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
@@ -16,7 +14,6 @@ use crate::client::{Deadlines, PageError, Program, Session};
 use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE, Password};
 use crate::turn::Turn;
 
-/// The document of `bytes`, opened with `password`, its pages `sizes` points, to print.
 pub fn doc(
     program: Program,
     deadlines: Deadlines,
@@ -62,7 +59,7 @@ struct Renderer {
 }
 
 impl Renderer {
-    /// `ask` answered by this thread's renderer; `what` names it in the log.
+    /// `what` names the ask in the log.
     fn run<T>(&self, what: &str, ask: impl Fn(&mut Session) -> Result<T, PageError>) -> Option<T> {
         let mut s = self.session.lock().ok()?;
         let here = std::thread::current().id();
@@ -102,8 +99,7 @@ impl Renderer {
     }
 }
 
-/// The whole of page `page`, `size` points, drawn to fill `px` with its shape kept, held to
-/// the renderer's limits.
+/// All of the page, `size` points, filling `px` with its shape kept, within the renderer's limits.
 pub fn ask_for(page: u32, size: (f32, f32), px: (u32, u32)) -> Ask {
     let (w, h) = (f64::from(size.0), f64::from(size.1));
     let mut scale = (f64::from(px.0) / w).min(f64::from(px.1) / h);

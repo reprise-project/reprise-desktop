@@ -1,5 +1,5 @@
-//! The Services page on [`TaskMgr`]: its list, the row menu, Start, Stop (asked first),
-//! Restart, Start at Login and Open Log, and what the [`services`] threads post back.
+//! The Services page on [`TaskMgr`]: its list and menu, its jobs, and what the [`services`] threads
+//! post back.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -24,34 +24,26 @@ pub struct Svc {
     /// Every row read, sorted; the list shows those at `shown`.
     pub rows: Vec<Service>,
     pub shown: Vec<usize>,
-    /// The filter field's text and Show only failed ([`services::shows`]).
     pub filter: String,
     pub failed_only: bool,
-    /// The columns shown, in order.
     pub cols: Vec<SvcCol>,
-    /// The column sorted by, and whether ascending.
     pub sort: (SvcCol, bool),
-    /// Show system services.
     pub system: bool,
-    /// polkit may let this user start, stop and restart system services.
+    /// polkit may let this user manage system services.
     pub manage_system: bool,
-    /// The services a job is under way on.
     pub busy: HashSet<(Manager, String)>,
     pub reader: Option<Sender<Read>>,
     pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
-    /// A job off the event loop ([`services::run`]).
     pub run_job: fn(Job, Post),
-    /// A log read off the event loop ([`services::read_log`]).
     pub read_log: fn(Manager, String, Post),
-    /// Follows the user manager's changes ([`services::follow`]), from the page's first showing.
+    /// Runs from the page's first showing on.
     pub follow: fn(Post),
     /// Where the threads post, once the window started.
     pub post: Option<Post>,
     pub following: bool,
     pub log: Option<Log>,
-    /// The widths the user gave the columns (a divider drag, Size Column to Fit), but for the
-    /// filler ([`Svc::filler`]).
+    /// The widths the user gave the columns, but for the filler ([`Svc::filler`]).
     pub widths: HashMap<SvcCol, i32>,
     /// The widths [`Svc::fit`] last left, so one that differs is the user's.
     pub fitted: Vec<i32>,
@@ -96,8 +88,8 @@ impl Svc {
         self.cols.iter().map(|c| c.text(s)).collect()
     }
 
-    /// The list's columns from [`Svc::cols`]; the sort falls back to Name when its column goes.
-    /// The rows take their cells at the next [`TaskMgr::show_services`].
+    /// The sort falls back to Name when its column goes. The rows take their cells at the next
+    /// [`TaskMgr::show_services`].
     pub fn show_columns(&mut self) {
         if !self.cols.contains(&self.sort.0) {
             self.sort = (SvcCol::Name, true);
@@ -128,8 +120,8 @@ impl Svc {
         noted
     }
 
-    /// The column that takes the room the others leave, by index, and its own width:
-    /// Description, or Name while Description is hidden.
+    /// The column that takes the room the others leave, by index, and its own width: Description,
+    /// or Name without it.
     pub fn filler(&self) -> (usize, i32) {
         let desc = self.cols.iter().position(|&c| c == SvcCol::Description);
         desc.map_or((0, SvcCol::Name.width()), |i| {
@@ -137,12 +129,10 @@ impl Svc {
         })
     }
 
-    /// Fits the columns to the list in `r`, which a wider window gives `room` past it: every
-    /// column to at least its title (with the arrow while sorted), Status, Startup and Group to
-    /// at least their widest value ([`SvcCol::values`]); Name to its widest cell, up to what
-    /// leaves the filler ([`Svc::filler`]) its own width in `room`, unless the user sized Name;
-    /// the filler then takes the rest of `r`, never under its own width, and widens toward its
-    /// widest cell as far as `room` leaves.
+    /// Every column fits its title, and Status, Startup and Group their widest value. Name fits its
+    /// widest cell as far as the filler ([`Svc::filler`]) keeps its own width in `room`, unless the
+    /// user sized Name. The filler takes the rest of `r`, and widens toward its widest cell as far
+    /// as `room`, what a wider window gives past `r`, leaves.
     pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
         let (i, own) = self.filler();
         self.note_widths();
@@ -180,7 +170,6 @@ impl Svc {
     }
 }
 
-/// A Services column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SvcCol {
     Name,
@@ -225,9 +214,7 @@ impl SvcCol {
         }
     }
 
-    /// 100% px, the least while [`Svc::fit`] widens every column to its title, Name to its cells
-    /// and Status, Startup and Group to their widest value; [`Svc::filler`] fills what the
-    /// others leave.
+    /// 100% px: the least, which [`Svc::fit`] widens.
     pub(crate) fn width(self) -> i32 {
         match self {
             SvcCol::Name => 150,
@@ -270,7 +257,6 @@ impl TaskMgr {
         }
     }
 
-    /// Asks for the rows again, the unit files too when `files`.
     pub(crate) fn read_services(&self, files: bool) {
         if let Some(r) = &self.svc.reader {
             let _ = r.send(Read {
@@ -285,8 +271,6 @@ impl TaskMgr {
         at.and_then(|&i| self.svc.rows.get(i))
     }
 
-    /// Whether `verb` may run on `s` now: its state takes it, no job is under way on it, and for a
-    /// system service polkit may allow it.
     pub(crate) fn service_may(&self, s: &Service, verb: Verb) -> bool {
         let busy = (self.svc.busy).contains(&(s.manager, s.name.clone()));
         let allowed = s.manager == Manager::User || self.svc.manage_system;
@@ -304,7 +288,7 @@ impl TaskMgr {
         (self.selected_service()).map(|s| (s.manager, s.name.clone()))
     }
 
-    /// Sorts the rows and puts those the filter lets through in the list, `keep` selected.
+    /// `keep` stays selected.
     fn show_services(&mut self, keep: Option<(Manager, String)>) {
         let (col, ascending) = self.svc.sort;
         let text = |s: &Service| col.text(s).to_lowercase();
@@ -349,14 +333,12 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// The Services columns after [`Svc::cols`] changed: the list's columns, then the rows' cells.
     pub(crate) fn show_svc_columns(&mut self) {
         self.svc.show_columns();
         let keep = self.selected_key();
         self.show_services(keep);
     }
 
-    /// Shows the rows the filter field's `text` and Show only failed let through.
     pub(crate) fn filter_services(&mut self, text: &str, failed_only: bool) {
         self.svc.filter = text.to_string();
         self.svc.failed_only = failed_only;
@@ -375,7 +357,6 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// The selected service's menu: the jobs, Start at Login for a user service, and Open Log.
     pub(crate) fn service_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let s = self.selected_service()?;
         let asks_admin = self.asks_admin(Reach::Service(s.manager));
@@ -422,7 +403,6 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// `verb` on the selected service: Stop asks first, the rest run at once.
     pub(crate) fn service_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
         let Some(s) = self
             .selected_service()
@@ -462,8 +442,7 @@ impl TaskMgr {
         (self.svc.run_job)(job, self.post(ctx));
     }
 
-    /// Open Log on the selected service; the window shows one service at a time, and one read
-    /// of its log is under way at a time.
+    /// One log window and one read of its log at a time.
     pub(crate) fn open_log(&mut self, ctx: &Ctx) -> Reply {
         let Some(s) = self.selected_service() else {
             return Reply::none();
@@ -479,8 +458,6 @@ impl TaskMgr {
         Reply::redraw_all()
     }
 
-    /// Takes what the threads posted: rows, ended jobs (telling a failure), log lines and the
-    /// manager's changes, which read the rows again while the page shows.
     pub(crate) fn service_msgs(&mut self, ctx: &mut Ctx) {
         let got: Vec<Msg> = self.svc.rx.try_iter().collect();
         let mut reread = None;
@@ -554,8 +531,6 @@ impl TaskMgr {
         }
     }
 
-    /// The Services page opened: its rows are read afresh, and the manager's changes followed
-    /// from now on.
     pub(crate) fn services_shown(&mut self) {
         if self.page() != Page::Services {
             return;
@@ -570,7 +545,7 @@ impl TaskMgr {
     }
 }
 
-/// What a box says when `job` failed; nothing for a dismissed password prompt.
+/// None for a dismissed password prompt.
 fn failed_text(job: &Job, failed: Failed) -> Option<String> {
     let name = services::shown_name(&job.name);
     let name = name.as_str();

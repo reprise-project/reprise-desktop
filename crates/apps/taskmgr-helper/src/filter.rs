@@ -1,7 +1,4 @@
-//! The helper's seccomp filter: read-only opens, reads, link reads and directory listings, writes
-//! to stdout and stderr, memory without new code, for inspecting the watchdog's real-time timer
-//! and the monotonic clock, and, for End Process only, a pidfd and SIGTERM or SIGKILL through it.
-//! Any other system call kills the process.
+//! The helper's seccomp filter: what each mode needs, and any other system call kills the process.
 
 use repriseconfine::seccomp::{self as s, nr};
 
@@ -11,7 +8,6 @@ use crate::privs::Mode;
 const WRITING: libc::c_int =
     libc::O_WRONLY | libc::O_RDWR | libc::O_CREAT | libc::O_TRUNC | libc::O_APPEND;
 
-/// The filter of process `pid` in `mode`.
 pub fn filter(mode: Mode, pid: u32) -> Vec<libc::sock_filter> {
     let mut f = s::native(s::kill());
     f.extend(s::allow_first_in(nr(libc::SYS_write), &[1, 2]));

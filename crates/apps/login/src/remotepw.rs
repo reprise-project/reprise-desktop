@@ -13,8 +13,7 @@ pub const STORE: &str = "/var/lib/reprise-login/remote-passwords";
 /// The minimum of a line that has no MIN, written before the store kept one.
 const UNRECORDED_MIN: usize = 8;
 
-/// The passwords in `path`; none when it is missing, an error when it can't be read. A
-/// malformed line is skipped and logged by its number only, as it may hold a typed password.
+/// A malformed line is logged by its number only, as it may hold a typed password.
 pub fn load(path: &Path) -> io::Result<Vec<StoredPassword>> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => Zeroizing::new(text),
@@ -53,7 +52,6 @@ fn parse(line: &str) -> Option<StoredPassword> {
     })
 }
 
-/// Replaces `path` with `all`, the file 0600; a missing directory is made 0700.
 pub fn save(path: &Path, all: &[StoredPassword]) -> io::Result<()> {
     // Sized for a 10-digit uid up front: a reallocation would free an unzeroed copy of the hashes.
     let len = all

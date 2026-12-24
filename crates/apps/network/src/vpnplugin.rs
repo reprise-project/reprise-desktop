@@ -1,11 +1,10 @@
-//! The VPN plugins NetworkManager has installed, found by service as libnm finds them: the
-//! `.name` files in [`DIRS`], the first directory first, each `[VPN Connection]` naming its
-//! `service` and `aliases`, and `[GNOME]` its `auth-dialog` and what that dialog supports.
+//! The VPN plugins NetworkManager has installed, found by service in the `.name` files of [`DIRS`],
+//! as libnm finds them.
 //!
-//! A plugin's auth dialog runs with the user's secrets on its stdin, so only a `.name` file and
-//! an auth dialog that the owner (root) holds and nobody else may write are taken, the dialog only
-//! below directories that hold to the same rule. The dialog is opened once and run from that
-//! descriptor ([`Program`]), so the file checked is the file run.
+//! A plugin's auth dialog runs with the user's secrets on its stdin. Only a `.name` file and an
+//! auth dialog that root owns and nobody else may write are taken, the dialog only below
+//! directories that hold to the same rule. It runs from the descriptor that was checked
+//! ([`Program`]).
 
 use std::fs::{Metadata, OpenOptions};
 use std::io::Read;
@@ -15,9 +14,8 @@ use std::path::{Path, PathBuf};
 
 use crate::keyfile::KeyFile;
 
-/// Where the `.name` files are, in the order they are searched.
+/// In search order.
 pub const DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkManager/VPN"];
-/// The largest `.name` file read.
 const NAME_MAX: u64 = 64 * 1024;
 /// The most `.name` files read in one directory.
 const FILES_MAX: usize = 256;
@@ -33,27 +31,24 @@ pub struct Program {
 }
 
 impl Program {
-    /// The `O_PATH` descriptor the dialog runs from, close-on-exec.
+    /// `O_PATH`, close-on-exec.
     pub fn fd(&self) -> RawFd {
         self.fd.as_raw_fd()
     }
 }
 
-/// One installed plugin, as its `.name` file describes it.
 #[derive(Debug)]
 pub struct Plugin {
-    /// The `.name` file.
     pub file: PathBuf,
-    /// The program that asks for the plugin's secrets; None when the file names none, or one
-    /// that is not an absolute path to a trusted executable.
+    /// None when the file names none, or one that is not an absolute path to a trusted executable.
     pub auth_dialog: Option<Program>,
-    /// The dialog can answer in the external UI mode, a key file, instead of a window of its own.
+    /// The dialog can answer in a key file instead of a window of its own.
     pub external_ui: bool,
     /// The dialog takes NetworkManager's hints (`-t`).
     pub hints: bool,
 }
 
-/// Where plugins are searched and who must own their files.
+/// `owner` must own the plugins' files.
 #[derive(Clone, Debug)]
 pub struct Plugins {
     pub dirs: Vec<PathBuf>,
@@ -72,7 +67,7 @@ impl Default for Plugins {
     }
 }
 
-/// A key file flag as libnm reads one: `true`, `yes`, `on` or `1`, in any case.
+/// As libnm reads one: `true`, `yes`, `on` or `1`, in any case.
 fn flag(k: &KeyFile, group: &str, key: &str) -> bool {
     k.string(group, key).ok().flatten().is_some_and(|v| {
         let v = v.trim().to_ascii_lowercase();
@@ -81,7 +76,7 @@ fn flag(k: &KeyFile, group: &str, key: &str) -> bool {
 }
 
 impl Plugins {
-    /// The plugin for `service` (`vpn.service-type`); None when none is installed.
+    /// `service` is a profile's `vpn.service-type`.
     pub fn find(&self, service: &str) -> Option<Plugin> {
         self.dirs.iter().find_map(|dir| self.find_in(dir, service))
     }
@@ -103,7 +98,6 @@ impl Plugins {
         })
     }
 
-    /// The key file at `file`, if it is a trusted regular file of a sane size.
     fn read(&self, file: &Path) -> Option<KeyFile> {
         // Non-blocking, so a FIFO named `.name` can't hold the open up.
         let mut f = OpenOptions::new()
@@ -168,8 +162,8 @@ impl Plugins {
         program
     }
 
-    /// Whether each directory above `path`, up to [`Plugins::top`], is the owner's and writable by
-    /// nobody else, as a `.name` file must be.
+    /// Whether each directory above `path`, up to `top`, is the owner's and writable by nobody
+    /// else.
     fn trusted_dirs(&self, path: &Path) -> bool {
         for dir in path.ancestors().skip(1) {
             if !std::fs::metadata(dir).is_ok_and(|m| m.is_dir() && self.trusted(&m)) {

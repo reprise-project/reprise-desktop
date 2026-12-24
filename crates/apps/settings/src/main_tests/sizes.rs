@@ -1,6 +1,5 @@
 use super::*;
 
-/// A resize lays every page out afresh and keeps what the controls hold; the size is kept for the next run unless maximized.
 #[test]
 fn the_window_resizes_and_its_size_is_kept() {
     let mut app = app("resize");
@@ -102,8 +101,7 @@ fn an_end_from_outside_keeps_the_size_and_page_like_a_close() {
     assert_eq!(winstate::page(&state), Some(Page::Startup));
 }
 
-/// At 200% on a 1080-line screen the window opens at its pick held to the work area; that
-/// size is not kept, so the size left at 100% stands. A size the user gives it is kept.
+/// At 200% on a 1080-line screen the window opens at its pick held to the work area.
 #[test]
 fn a_held_opening_size_is_not_kept() {
     let mut app = app("held");
@@ -164,8 +162,7 @@ fn at_150_percent_the_window_holds_the_grown_sheet() {
     assert_eq!(rename.map(|c| c.size), Some(u.size(renamedlg::CLIENT)));
 }
 
-/// A window that opens at the sheet's own size lays nothing out again, and still scrolls the
-/// list to a page low in it, opened before the text size was known.
+/// A window that opens at the sheet's own size lays nothing out again.
 #[test]
 fn a_page_opened_at_start_is_in_view_at_150_percent() {
     let mut app = app("reveal-150");
@@ -180,8 +177,6 @@ fn a_page_opened_at_start_is_in_view_at_150_percent() {
     assert!(!app.sheet.reveal_open(), "Privacy's row is in view");
 }
 
-/// The size Settings opens at follows the text size live: its smallest sheet at 200%, the
-/// opening size again back at 100%, whatever size the window took in between.
 #[test]
 fn the_opening_size_follows_the_text_size() {
     let mut app = app("opening-size");
@@ -199,8 +194,7 @@ fn the_opening_size_follows_the_text_size() {
     assert_eq!(app.initial_size(), winstate::DEFAULT);
 }
 
-/// The client a resizable window gets at 200% on a 1920x1080 output under `i`, its taskbar
-/// along the bottom at the interface's height: the work area less the frame and caption.
+/// On a 1920x1080 output: the work area less the frame and caption.
 fn client_at_200(i: Interface) -> (i32, i32) {
     let m = reprisekit::interfaces::theme_for(i)
         .with_text_size(200)
@@ -208,11 +202,8 @@ fn client_at_200(i: Interface) -> (i32, i32) {
     FrameGeometry::client_size_for_total(&m, 1920, 1080 - m.taskbar_height, false, Chrome::WINDOW)
 }
 
-/// At 200% on a 1080-line screen the work area is shorter than the smallest sheet under every
-/// interface, and every page, the Remote Desktop page under the login manager too, keeps its
-/// buttons inside the window: under Classic and Blue the page ends above the window's bottom,
-/// under Glass a tall page scrolls under the nav row, and the Effects, Advanced, Text and Keys
-/// and Default Programs pages may scroll down.
+/// Shorter than the smallest sheet under every interface: under Classic and Blue the page ends
+/// above the window's bottom, under Glass a tall page scrolls under the nav row.
 #[test]
 fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -256,11 +247,8 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             app.sheet.tabs.open = pg.index();
             app.draw(MAIN, &mut c, &ctx);
             let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-            // Glass's nav row takes the last of the height: a tall page scrolls down instead,
-            // by no more than the row (below). The Effects page's list of motion checks, the
-            // Advanced page's rows under its three groups, Text and Keys' High Contrast
-            // shortcut under its four groups, Login Manager's Remote Logins group, the File
-            // types list's rows, the Taskbar page's Start button rows and Remote Desktop's
+            // Glass's nav row takes the last of the height, so a tall page scrolls instead; those
+            // below do under every interface.
             // sign-in line may scroll down under every interface.
             let scrolls = [
                 Page::Taskbar,
@@ -301,13 +289,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         ));
         fits(&mut app, Page::RemoteDesktop, true);
         if i == Interface::Glass {
-            // Given back the row's height, every page ends above the window's bottom again,
-            // except Glass's Appearance page, whose fourth check box under the backdrop rows
-            // keeps a scrollbar down its right edge here and nothing along its bottom, the
-            // Taskbar, Effects, Advanced, Text and Keys, Login Manager and Default Programs
-            // pages, Fonts and Icons, whose full-width Family row runs it 6 px past the room
-            // under Glass's taller page title, Screen Capture, whose Audio group also runs past
-            // that room, and Privacy, whose list keeps its rows once the page scrolls.
+            // Given back the row's height, only the pages below still run past the window's bottom.
             ctx.size = (w, h + app.sheet.row_height());
             app.event(MAIN, Event::Resized, &mut ctx);
             let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
@@ -343,9 +325,6 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     }
 }
 
-/// At 200% on a 1080-line screen, under every interface, the File types list keeps a header and
-/// three rows, its scrollbar's arrows apart, and the page scrolls down to Change... and Restore
-/// Default under it.
 #[test]
 fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -388,9 +367,8 @@ fn at_200_percent_a_short_window_keeps_three_file_type_rows() {
     }
 }
 
-/// At 200% on a 1440x900 or 1280x720 screen a window maximized, or as wide as it opens and as
-/// tall as the work area, is shorter than the sheet under every interface: a page that scrolls
-/// down, Glass's Appearance page among them, leaves its scrollbar room, so none scrolls sideways.
+/// A page that scrolls down, Glass's Appearance page among them, leaves its scrollbar room, so none
+/// scrolls sideways.
 #[test]
 fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
     let screens = [(1440, 900), (1280, 720)];
@@ -439,9 +417,7 @@ fn at_200_percent_a_page_cut_short_leaves_its_scrollbar_room() {
     }
 }
 
-/// At 200% on a 960x540 work area (a 1920x1080 screen at scale 2) the window is narrower than
-/// the sheet under every interface: Restore Defaults moves left to stay clear of OK, and the
-/// whole button row shows.
+/// On a 960x540 work area, a 1920x1080 screen at scale 2.
 #[test]
 fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_of_ok() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -497,8 +473,6 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
     }
 }
 
-/// `--focus` names a control before the window has a size: once the window comes up shorter
-/// than the sheet at 200%, the page scrolls to show the control.
 #[test]
 fn a_named_control_shows_once_a_short_window_cuts_its_page() {
     let mut app = app("focus-short");
@@ -520,9 +494,8 @@ fn a_named_control_shows_once_a_short_window_cuts_its_page() {
     );
 }
 
-/// The High Contrast box's Settings... opens Text and Keys on its shortcut's check box at 200%
-/// in a window that first holds the whole sheet and is then maximized shorter: the page scrolls
-/// down to the box. A turn of the wheel after that is the user's.
+/// The window first holds the whole sheet and is then maximized shorter. A turn of the wheel after
+/// that is the user's.
 #[test]
 fn a_named_control_shows_when_the_window_turns_shorter_than_its_page() {
     const ID: &str = "high_contrast_shortcut";
@@ -564,8 +537,7 @@ fn a_named_control_shows_when_the_window_turns_shorter_than_its_page() {
     );
 }
 
-/// At 200% on a screen 1000 px wide the smallest sheet is wider than the window: the
-/// buttons keep to the window's corner, and the page scrolls sideways to its right column.
+/// On a screen 1000 px wide.
 #[test]
 fn at_200_percent_a_window_narrower_than_the_sheet_scrolls_its_page_sideways() {
     let mut app = app("narrow-200");
@@ -593,8 +565,7 @@ fn at_200_percent_a_window_narrower_than_the_sheet_scrolls_its_page_sideways() {
     assert!(browse.right() <= bar, "{browse:?} shows");
 }
 
-/// On a page cut narrow and short the Shortcuts page's list runs on under the page's
-/// scrollbar: a press on its arrow there scrolls the page, and the list keeps its selection.
+/// On a page cut narrow and short the list runs on under the page's scrollbar.
 #[test]
 fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
     let mut app = app("bar-over-list");
@@ -870,7 +841,6 @@ fn the_pointer_and_alerts_size_link_opens_cursor_on_the_size() {
     assert_eq!(focused_id(&a), Some("cursor_size"));
 }
 
-/// The smallest width leaves no room past the column for the page's scrollbar.
 #[test]
 fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -916,8 +886,7 @@ fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
     }
 }
 
-/// Blue at 200% in its narrowest window, as tall as [`client_at_200`] gives for Blue: shorter than
-/// the sheet, so every page leaves the page scrollbar room. The window is drawn on page `pg`.
+/// Shorter than the sheet, so every page leaves the page scrollbar room. Drawn on page `pg`.
 fn narrowest_at_200(name: &str, pg: Page) -> (SettingsApp, Ctx) {
     let dir = tmp(name);
     let path = dir.join("config.toml");
@@ -987,8 +956,6 @@ fn at_200_percent_tab_reaches_the_file_types_list_last_and_scrolls_it_into_view(
     assert!(shows(&app).is_some(), "Change... shows in {clip:?}");
 }
 
-/// At 200% in a short window a press on a row of the File types list, partly shown, picks the
-/// row under the pointer and leaves the page where it is.
 #[test]
 fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_it() {
     let (mut app, mut ctx) = narrowest_at_200("types-press-200", Page::DefaultPrograms);
@@ -1037,8 +1004,6 @@ fn at_200_percent_a_press_on_a_partly_shown_file_types_list_picks_the_row_under_
     assert_eq!(app.types_rect(), list, "the page keeps its scroll");
 }
 
-/// At 200% in a short window Enter on a search for a word on a File types row far down the list
-/// picks that row and scrolls the page until it shows, the keyboard on the list.
 #[test]
 fn at_200_percent_a_search_hit_on_a_file_types_row_scrolls_the_page_to_it() {
     let (mut app, mut ctx) = narrowest_at_200("types-search-200", Page::Appearance);
@@ -1088,8 +1053,6 @@ fn at_200_percent_a_search_hit_on_a_file_types_row_scrolls_the_page_to_it() {
     );
 }
 
-/// At 200% a program whose name is wider than the column keeps its combo as wide as the others,
-/// ending where the File types list does, left of the page scrollbar.
 #[test]
 fn at_200_percent_a_long_program_name_keeps_its_combo_in_the_column() {
     let (mut app, ctx) = narrowest_at_200("long-program-200", Page::DefaultPrograms);
@@ -1119,8 +1082,7 @@ fn at_200_percent_a_long_program_name_keeps_its_combo_in_the_column() {
     }
 }
 
-/// At 200% in a window that narrows the page for its scrollbar, the Keyboard page's Compose
-/// key combo keeps 8 px before "Caps Lock:", and each column's combos and field end together.
+/// 8 px stay between the Compose key combo and "Caps Lock:".
 #[test]
 fn at_200_percent_the_keyboard_columns_keep_their_gap() {
     let (app, _) = narrowest_at_200("keyboard-200", Page::Keyboard);
@@ -1152,8 +1114,6 @@ fn at_200_percent_the_on_screen_keyboard_note_fits_its_line() {
     }
 }
 
-/// At 200% the Region and Language page's add-a-language note holds every row it wraps to and
-/// keeps 20 px above the group under it.
 #[test]
 fn at_200_percent_the_region_note_holds_its_rows_above_the_system_group() {
     let (app, ctx) = narrowest_at_200("region-200", Page::RegionLanguage);

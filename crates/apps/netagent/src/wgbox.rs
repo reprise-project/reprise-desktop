@@ -1,8 +1,6 @@
-//! The box that asks for a WireGuard connection's keys: the icon and the intro, a labelled field
-//! per key (the private key, each peer's preshared key named by the start of the peer's public
-//! key), Show characters, Remember for every asked key (with a note when greyed,
-//! [`crate::remember`]), a status line for Caps Lock and the key rule or the note that keys came
-//! too early, Connect, greyed until every field holds a key, and Cancel.
+//! The box that asks for a WireGuard connection's keys: the private key, and each peer's preshared
+//! key named by the start of the peer's public key. One Remember row covers every asked key
+//! ([`crate::remember`]).
 
 use std::cell::Cell;
 
@@ -22,19 +20,15 @@ use crate::wireguard::{FIELDS_MAX, Field};
 
 pub const ICON_NAME: &str = "network-vpn";
 
-/// The gap between a field's label and the field under it.
 const LABEL_GAP: i32 = 3;
-/// The gap between one field and the next key's label.
 const FIELD_GAP: i32 = 8;
-/// The characters of a peer's public key its label shows.
 const PEER_CHARS: usize = 8;
-/// A typed key's cap in bytes: a key is 44, with room for stray spaces.
+/// A key is 44 bytes; the rest is room for stray spaces.
 const KEY_MAX: usize = 64;
 
 const FIELD_IDS: [&str; FIELDS_MAX] = ["key0", "key1", "key2", "key3", "key4", "key5"];
 const LABEL_IDS: [&str; FIELDS_MAX] = ["key0_l", "key1_l", "key2_l", "key3_l", "key4_l", "key5_l"];
 
-/// The intro for `network`'s `fields`; `again` when the last ones were refused.
 pub fn intro(network: &str, fields: &[Field], again: bool) -> String {
     let what = match fields {
         [Field::Private] => "private",
@@ -76,8 +70,7 @@ pub struct WgBox {
 }
 
 impl WgBox {
-    /// `intro` is [`intro`] and `note` the greyed row's [`crate::remember::note`], each already
-    /// wrapped to [`INTRO_W`]; `fields` holds 1 to [`FIELDS_MAX`] keys.
+    /// `intro` and `note` come wrapped to [`INTRO_W`]; `fields` holds 1 to [`FIELDS_MAX`] keys.
     pub fn new(
         title: String,
         intro: &[String],
@@ -171,7 +164,7 @@ impl WgBox {
         &FIELD_IDS[..self.fields]
     }
 
-    /// A key or a click the host has already given the form, as an `Outcome`.
+    /// `ev` has already been through the form.
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed("show") => {
@@ -202,7 +195,7 @@ impl WgBox {
         }
     }
 
-    /// Caps Lock's state, read as the box draws.
+    /// Read as the box draws.
     pub fn set_caps_lock(&mut self, on: bool) {
         if self.caps_lock != on {
             self.caps_lock = on;
@@ -210,7 +203,7 @@ impl WgBox {
         }
     }
 
-    /// Enter came after keys the box dropped ([`Form::take_retype`]): every key is cleared.
+    /// After keys the box dropped ([`Form::take_retype`]).
     pub fn retyped(&mut self) {
         self.retyped = true;
         self.wipe();
@@ -220,7 +213,7 @@ impl WgBox {
         (self.ids().iter()).all(|id| crate::wireguard::valid(self.form.edit_text(id)))
     }
 
-    /// Connect and the status line, after a key or Caps Lock changed.
+    /// After a key or Caps Lock changed.
     fn sync(&mut self) {
         let valid = self.valid();
         let focused = self.form.focus() == self.form.index_of("connect");
@@ -244,7 +237,6 @@ impl WgBox {
         self.form.set_lines("status", &lines);
     }
 
-    /// Wipes every key field in place.
     pub fn wipe(&mut self) {
         for id in self.ids() {
             if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
@@ -495,8 +487,6 @@ mod tests {
         ));
     }
 
-    /// The box fits its text under every interface and text size, its intro wrapped as the host
-    /// wraps it.
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, theme, text| {
@@ -523,9 +513,6 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// The box asking the private key empty, typed and shown, and asking the private key and two
-    /// preshared keys with Caps Lock and a short key on a shared profile, in Classic, Blue and
-    /// Glass at scale 1 and 2.
     fn drawn() -> Vec<(String, Canvas)> {
         /// What is typed into the first field, Show and Caps Lock.
         struct Typed(&'static str, bool, bool);

@@ -4,8 +4,7 @@ use repriseapp::Reply;
 use repriseconf::config::same_program;
 
 impl SettingsApp {
-    /// Ask the compositor which programs sent notifications each time the Notifications page opens, and
-    /// keep the list in step with the pending settings. True when the list was refilled.
+    /// Asks the compositor each time the Notifications page opens. True when the list was refilled.
     pub(crate) fn ensure_notify_programs(&mut self) -> bool {
         if registry::open(&self.sheet) != Page::Notifications {
             self.notify_fresh = false;
@@ -34,7 +33,6 @@ impl SettingsApp {
         changed
     }
 
-    /// The compositor said which programs sent notifications; the next event lists them.
     pub(crate) fn notify_seen_done(&mut self) -> bool {
         let Some(rx) = &self.notify_reading else {
             return false;
@@ -49,7 +47,6 @@ impl SettingsApp {
         true
     }
 
-    /// Name the programs the config lists that this session has not seen.
     fn name_unseen(&mut self) {
         let w = &self.want;
         self.notify_names = (w.notify_no_balloons.iter().chain(&w.notify_no_sounds))
@@ -69,7 +66,6 @@ impl SettingsApp {
     }
 }
 
-/// The name of the desktop entry `key` names, when one is installed.
 fn entry_name(key: &str) -> Option<String> {
     if cfg!(test) {
         return None;

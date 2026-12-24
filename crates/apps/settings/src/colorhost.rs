@@ -1,6 +1,5 @@
-//! A colour button's Other...: the Color dialog on the button's colour, whose OK sets it as a
-//! swatch pick would. The glass colour list's Custom... row opens it on the custom glass colour.
-//! The dialog's custom colours are kept in the state file.
+//! The Color dialog of a colour button's Other... and the glass colour list's Custom... row. Its
+//! custom colours are kept in the state file.
 
 use crate::SettingsApp;
 use crate::appearancepage::{self, GLASS_COLOR};
@@ -13,7 +12,6 @@ use reprisekit::controls::propsheet;
 use reprisekit::theme::Color;
 
 impl SettingsApp {
-    /// Whether item `id` of page `p` is a colour button.
     pub(crate) fn color_button(&self, p: usize, id: &str) -> bool {
         self.sheet
             .pages
@@ -29,9 +27,8 @@ impl SettingsApp {
         self.color_dlg = Some((ColorDialog::new(b.color, self.custom_colors), p, id));
     }
 
-    /// Opens the Color dialog when `ev` leaves the glass colour list on its Custom... row chosen
-    /// from the open list, or stepped onto with no custom colour to stand for: on the custom
-    /// colour, else on the glass colour.
+    /// Opens the Color dialog when `ev` chooses the Custom... row from the open list, or steps
+    /// onto it with no custom colour.
     pub(crate) fn custom_glass(&mut self, ev: &propsheet::Event) -> bool {
         let p = Page::Appearance.index();
         let page = &mut self.sheet.pages[p];
@@ -51,8 +48,8 @@ impl SettingsApp {
         true
     }
 
-    /// Keeps the Color dialog's custom colours `custom`. Before the start's read of the state
-    /// file lands they are not written: the slots edited go onto its palette once it does.
+    /// Before the start's read of the state file lands they are not written: the slots edited go
+    /// onto its palette then.
     pub(crate) fn set_custom_colors(&mut self, custom: [Color; CUSTOM]) {
         if custom == self.custom_colors {
             return;

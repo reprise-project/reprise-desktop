@@ -5,7 +5,6 @@ use std::io::{self, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-/// Makes `dir` in `mode` when it is missing.
 pub fn make_dir(dir: &Path, mode: u32) -> io::Result<()> {
     if !dir.exists() {
         DirBuilder::new().recursive(true).mode(mode).create(dir)?;
@@ -57,7 +56,6 @@ pub fn stage(path: &Path, bytes: &[u8], dir_mode: u32, file_mode: u32) -> io::Re
 }
 
 impl Staged {
-    /// Renames the file over the one it replaces and syncs the directory.
     pub fn commit(mut self) -> io::Result<()> {
         if let Some(tmp) = &self.tmp {
             std::fs::rename(tmp, &self.path)?;

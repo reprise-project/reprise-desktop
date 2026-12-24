@@ -1,5 +1,5 @@
-//! File > Page Setup..., Print Preview... and Print...: the picture placed on the page as Page Setup's scaling
-//! says, at the screen's resolution.
+//! Page Setup, Print Preview and Print: the picture on the page at the screen's resolution, as Page
+//! Setup's scaling says.
 
 use super::*;
 use repriseapp::print::{Doc, Step};

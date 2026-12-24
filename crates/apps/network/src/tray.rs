@@ -1,6 +1,4 @@
-//! The network icon in the notification area: the `reprisetray` item's icon,
-//! tooltip and device-shaped menu, the balloons a link change sends, and what a
-//! click means. It turns a snapshot into those; the D-Bus side is `reprisetray`'s.
+//! What the network icon in the notification area shows, and what its clicks and menu mean.
 
 use reprisebus::airplane::Mode;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
@@ -16,23 +14,22 @@ pub const TAG_PORTAL: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
-    /// A VPN's row, by [`vpn_key`] of its connection path: connect, or disconnect when up.
+    /// By [`vpn_key`]: connect, or disconnect when up.
     Vpn(u64),
     Hotspot,
     SignIn,
-    /// The first row: the app decides from `managed` whether it disables or enables.
+    /// The app decides from `managed` whether it disables or enables.
     Toggle,
     Status,
     Repair,
     Wireless,
     Airplane,
-    /// The greyed row under Airplane Mode while a hardware switch holds every radio off.
+    /// Greyed, while a hardware switch holds every radio off.
     AirplaneNote,
     Folder,
     Exit,
 }
 
-/// What `msg` means while the menu has `shape`.
 pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
     match msg {
         Msg::Activate(..) | Msg::SecondaryActivate => Some(TrayMsg::Status),
@@ -41,8 +38,6 @@ pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
     }
 }
 
-/// What the rows depend on: the first row's wording, whether there is anything
-/// to disable or any radio to list, the hotspot, the saved VPNs and airplane mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuShape {
     /// "Disable" or "Enable". The compositor's menu host strips `_`, not `&`, so
@@ -51,7 +46,7 @@ pub struct MenuShape {
     pub has_wifi: bool,
     pub has_device: bool,
     pub hotspot_on: bool,
-    /// Each saved VPN's [`vpn_key`], name and whether it is up.
+    /// [`vpn_key`], name, whether it is up.
     pub vpns: Vec<(u64, String, bool)>,
     /// None hides the row: the machine has no radio switch.
     pub airplane: Option<Mode>,
@@ -70,9 +65,7 @@ impl Default for MenuShape {
     }
 }
 
-/// The tray menu: Disable, Status, Repair, the wireless list and hotspot, the
-/// saved VPNs as check rows, Airplane Mode, the folder and Exit. Rows and their separators go
-/// together, so two separators never meet.
+/// Rows and their separators go together, so two separators never meet.
 pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     let row = |label: String| move |id| Node::row(id, label).marked();
@@ -116,8 +109,8 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     rows
 }
 
-/// A VPN row's key: a click on a menu opened before VPNs were added, removed or renamed still
-/// toggles the VPN it showed.
+/// A click on a menu opened before VPNs were added, removed or renamed still toggles the VPN it
+/// showed.
 pub fn vpn_key(conn_path: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -129,8 +122,7 @@ pub fn menu_nodes(shape: &MenuShape) -> Vec<Node> {
     menu(shape).into_nodes()
 }
 
-/// The menu a snapshot asks for: the first row reads off the primary device's
-/// `managed`; per-device rows go with the primary, the wireless row with any radio.
+/// The per-device rows go with the primary device, the wireless row with any radio.
 pub fn menu_shape(s: &nm::Snapshot) -> MenuShape {
     let primary = primary(s);
     MenuShape {
@@ -148,8 +140,7 @@ pub fn menu_shape(s: &nm::Snapshot) -> MenuShape {
     }
 }
 
-/// Whether the icon wears the limited badge: a sign-in page or no route past
-/// the local network, or no connectivity while a device says it is connected.
+/// Whether the icon wears the limited badge.
 pub fn limited(s: &nm::Snapshot) -> bool {
     match s.connectivity {
         nm::Connectivity::Portal | nm::Connectivity::Limited => true,
@@ -158,8 +149,8 @@ pub fn limited(s: &nm::Snapshot) -> bool {
     }
 }
 
-/// The device the wireless list opens on: the primary one if it is a radio, else
-/// the first radio. A managed radio wins, since an unmanaged one can list nothing.
+/// The primary device if it is a radio, else the first one. A managed radio wins: an unmanaged one
+/// can list nothing.
 pub fn wifi_device(s: &nm::Snapshot) -> Option<&nm::Device> {
     let radio = |d: &nm::Device| d.kind == nm::Kind::Wifi;
     primary(s)
@@ -169,9 +160,8 @@ pub fn wifi_device(s: &nm::Snapshot) -> Option<&nm::Device> {
         .or_else(|| s.devices.iter().find(|d| radio(d)))
 }
 
-/// The device the icon and tooltip speak for: NM's primary connection, else
-/// anything connected, else a radio, else whatever there is. An unmanaged device
-/// is the last resort of each: its icon would only read "disabled".
+/// The device the icon and tooltip speak for. An unmanaged device is the last resort of each step:
+/// its icon would only read "disabled".
 pub fn primary(s: &nm::Snapshot) -> Option<&nm::Device> {
     s.primary
         .as_ref()
@@ -197,7 +187,7 @@ pub fn signal_word(strength: u8) -> String {
     }
 }
 
-/// A link speed as the tooltip writes it; empty when the driver reports none.
+/// Empty when the driver reports none.
 pub fn speed_text(mbit: u32) -> String {
     match mbit {
         0 => String::new(),
@@ -206,8 +196,6 @@ pub fn speed_text(mbit: u32) -> String {
     }
 }
 
-/// The tooltip lines: the primary device's, then a line on airplane mode or on
-/// connectivity while it is limited.
 pub fn tooltip(s: &nm::Snapshot) -> String {
     let link = link_tip(s);
     match s.airplane {
@@ -282,8 +270,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
     }
 }
 
-/// The icon for the primary device, and whether a padlock goes over it. A wired
-/// device neither connected nor connecting gets the red cross.
+/// The icon for the primary device, and whether a padlock goes over it.
 pub fn icon_for(s: &nm::Snapshot) -> (NetIcon, bool) {
     let vpn = s.vpns.iter().any(nm::Vpn::up);
     let Some(d) = primary(s).filter(|_| s.nm_running) else {
@@ -306,12 +293,10 @@ pub struct Balloon {
     pub summary: String,
     pub body: String,
     pub tag: Option<u32>,
-    /// The tray picture it is about.
     pub art: TrayArt,
 }
 
 impl Balloon {
-    /// A balloon about device `d`, wearing its picture.
     fn about(d: &nm::Device, summary: String, body: String) -> Balloon {
         Balloon {
             summary,
@@ -332,8 +317,7 @@ struct Seen {
     carrier: bool,
 }
 
-/// The link changes worth a balloon, found by comparing the last snapshot with
-/// the new one. Nothing fires on the first snapshot, nor on the one after the
+/// The link changes worth a balloon. Nothing fires on the first snapshot, nor on the one after the
 /// daemon comes back.
 #[derive(Default)]
 pub struct Edges {
@@ -342,9 +326,8 @@ pub struct Edges {
 }
 
 impl Edges {
-    /// [`Edges::links`], and "Sign in to the network" each time the
-    /// connectivity check lands on a sign-in page. That one fires on the
-    /// first snapshot too: a page in the way is news whenever it is found.
+    /// "Sign in to the network" fires on the first snapshot too: a page in the way is news whenever
+    /// it is found.
     pub fn feed(&mut self, s: &nm::Snapshot) -> Vec<Balloon> {
         let was = std::mem::replace(&mut self.connectivity, s.connectivity);
         let mut out = self.links(s);
@@ -377,18 +360,16 @@ impl Edges {
         let Some((was_running, prev)) = self.prev.replace((s.nm_running, seen)) else {
             return vec![];
         };
-        // A NetworkManager restart empties the snapshot and fills it
-        // again; every device would read as freshly connected.
+        // NetworkManager restarted: every device would read as freshly connected.
         if !was_running {
             return vec![];
         }
         let mut out = vec![];
         for d in &s.devices {
             let was = prev.iter().find(|p| p.path == d.path);
-            // A device that only just appeared counts as having been
-            // disconnected, so plugging a dongle in still says so. Its
-            // carrier, though, has no previous value: a dongle arriving
-            // with the cable out is not a cable coming out.
+            // A device that only just appeared counts as disconnected before, so a dongle says so.
+            // Its carrier has no previous value: arriving with the cable out is not a cable coming
+            // out.
             let was_connected = was.is_some_and(|p| p.connected);
             let was_carrier = was.is_some_and(|p| p.carrier);
             if !was_connected && d.state == nm::State::Connected {
@@ -434,7 +415,6 @@ fn icon_name(icon: NetIcon, limited: bool) -> &'static str {
     }
 }
 
-/// The item's icon: the [`TrayArt`] the Reprise compositor draws, over [`icon_name`].
 pub fn icon(icon: NetIcon, vpn: bool, limited: bool) -> Icon {
     let art = TrayArt::Net { icon, vpn, limited };
     Icon::Art(
@@ -452,10 +432,9 @@ pub fn shown(icon: Icon, tip: String, active: bool, menu: &MenuShape) -> Shown {
     }
 }
 
-/// Bring the tray item up; see `reprisetray::start`. Passive until the first
-/// snapshot, so a machine with no adapter never flashes the icon. A second
-/// instance raises the first one's folder through the "Open Network Connections"
-/// row, since SNI `Activate` means the primary connection's Status sheet.
+/// Passive until the first snapshot, so a machine with no adapter never flashes the icon. A second
+/// instance raises the first one's folder through the "Open Network Connections" row, since SNI
+/// `Activate` means the primary connection's Status sheet.
 pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     let config = Config {
         bus_name: BUS_NAME,
@@ -537,7 +516,6 @@ mod tests {
 
     #[test]
     fn the_menu_follows_the_primary_device() {
-        // Nothing at all: no per-device rows, no wireless row.
         assert_eq!(
             menu_shape(&snap(vec![])),
             MenuShape {
@@ -547,7 +525,6 @@ mod tests {
                 ..MenuShape::default()
             }
         );
-        // A wired device on its own: the rows, no wireless.
         let wire = snap(vec![wired(nm::State::Connected, true, 1000)]);
         assert_eq!(
             menu_shape(&wire),
@@ -559,12 +536,9 @@ mod tests {
             }
         );
         assert!(wifi_device(&wire).is_none());
-        // An unmanaged primary reads Enable.
         let mut off = wired(nm::State::Unmanaged, true, 0);
         off.managed = false;
         assert_eq!(menu_shape(&snap(vec![off])).enabled_label, "Ena&ble");
-        // A radio anywhere puts the wireless row up, even when the
-        // primary is the wired device.
         let both = snap(vec![
             wired(nm::State::Connected, true, 1000),
             wifi(nm::State::Disconnected, None, 0),
@@ -575,7 +549,6 @@ mod tests {
             Some("/dev/2"),
             "the first radio when the primary has none"
         );
-        // A Wi-Fi primary is the one the list opens on.
         let mut primary_wifi = snap(vec![
             wifi(nm::State::Connected, Some("Intrepid 5"), 70),
             wired(nm::State::Disconnected, false, 0),
@@ -585,8 +558,7 @@ mod tests {
             wifi_device(&primary_wifi).map(|d| d.path.as_str()),
             Some("/dev/2")
         );
-        // An unmanaged radio still puts the row up, since the list is how
-        // the radio gets turned back on, but a managed one is preferred.
+        // An unmanaged radio still puts the row up: the list is how the radio gets turned back on.
         let mut off_radio = wifi(nm::State::Unmanaged, None, 0);
         off_radio.managed = false;
         assert!(menu_shape(&snap(vec![off_radio.clone()])).has_wifi);
@@ -680,7 +652,6 @@ mod tests {
             .collect()
     }
 
-    /// A menu with every row, VPNs included.
     fn full() -> MenuShape {
         MenuShape {
             has_wifi: true,
@@ -748,8 +719,7 @@ mod tests {
                 row(TrayMsg::Exit, "Exit"),
             ]
         );
-        // No radio: the wireless row and its separator both go, so two
-        // separators never meet. The first row says what it does.
+        // The wireless row's separator goes with it, so two separators never meet.
         assert_eq!(
             rows(MenuShape {
                 enabled_label: "Enable".into(),
@@ -950,12 +920,10 @@ mod tests {
         let mut s = snap(devices.clone());
         s.primary = Some("/dev/1".into());
         assert_eq!(primary(&s).map(|d| d.path.as_str()), Some("/dev/1"));
-        // No primary: the connected one, whichever it is.
         assert_eq!(
             primary(&snap(devices.clone())).map(|d| d.path.as_str()),
             Some("/dev/2")
         );
-        // Nothing connected: the radio before the wire.
         let idle = vec![
             wired(nm::State::Disconnected, true, 0),
             wifi(nm::State::Disconnected, None, 0),
@@ -964,12 +932,10 @@ mod tests {
             primary(&snap(idle)).map(|d| d.path.as_str()),
             Some("/dev/2")
         );
-        // Neither: whatever comes first.
         assert_eq!(
             primary(&snap(vec![wired(nm::State::Unavailable, false, 0)])).map(|d| d.path.as_str()),
             Some("/dev/1")
         );
-        // An unmanaged radio loses to a managed wire, and to nothing else.
         let mut off_radio = wifi(nm::State::Unmanaged, None, 0);
         off_radio.managed = false;
         assert_eq!(
@@ -1054,7 +1020,6 @@ mod tests {
         );
     }
 
-    /// A device's own picture, as a balloon about it wears.
     fn net(icon: NetIcon) -> TrayArt {
         TrayArt::Net {
             icon,
@@ -1160,7 +1125,6 @@ mod tests {
     fn edges_ignore_a_daemon_restart() {
         let mut edges = Edges::default();
         edges.feed(&snap(vec![wired(nm::State::Connected, true, 100)]));
-        // NetworkManager goes away: no devices, and nothing to say.
         let down = nm::Snapshot::default();
         assert_eq!(edges.feed(&down), vec![]);
         // It comes back with everything at once; that is not a link change.
@@ -1175,7 +1139,6 @@ mod tests {
     fn edges_on_a_device_that_just_appeared() {
         let mut edges = Edges::default();
         edges.feed(&snap(vec![]));
-        // A dongle arriving already up says so, with no speed to report.
         assert_eq!(
             edges.feed(&snap(vec![wired(nm::State::Connected, true, 0)])),
             vec![Balloon {
@@ -1187,7 +1150,6 @@ mod tests {
         );
         let mut edges = Edges::default();
         edges.feed(&snap(vec![]));
-        // One arriving with the cable out has no carrier to have lost.
         assert_eq!(
             edges.feed(&snap(vec![wired(nm::State::Disconnected, false, 0)])),
             vec![]

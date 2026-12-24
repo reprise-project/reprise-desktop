@@ -13,8 +13,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Those of the Flatpak `app` in `home`: None without a folder of its own there, and where
-    /// `installs` hold the app more than once, as each one installed uses them.
+    /// None without a folder of its own, or when `installs` hold the app more than once.
     pub fn of(app: &str, home: &Path, installs: &[PathBuf]) -> Option<Settings> {
         let dir = home.join(".var/app").join(app);
         let own = reprisefs::flatpak::valid_app_id(app)
@@ -29,7 +28,7 @@ impl Settings {
         format!(".var/app/{}", self.app)
     }
 
-    /// What the question says of them: whether they go, or the program is `open`, so they can't.
+    /// `open`: the program runs, so they can't go.
     pub fn note(&self, go: bool, open: bool) -> String {
         let folder = self.shown();
         match (go, open) {
@@ -39,8 +38,7 @@ impl Settings {
         }
     }
 
-    /// Has `trash` take them once the uninstall went through, and returns what the last page says:
-    /// they stay while the program is `open` or one of `installs` holds it still.
+    /// They stay while the program is `open` or one of `installs` still holds it.
     pub fn remove(
         &self,
         open: bool,
@@ -72,8 +70,7 @@ fn is_folder(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_dir())
 }
 
-/// How many times `installs` hold `app`, each architecture and branch of it counted; None where one
-/// cannot be read.
+/// Each architecture and branch counts; None where an installation cannot be read.
 fn held(app: &str, installs: &[PathBuf]) -> Option<usize> {
     let folders = |dir: &Path| -> Option<Vec<PathBuf>> {
         match std::fs::read_dir(dir) {

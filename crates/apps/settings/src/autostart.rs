@@ -1,5 +1,4 @@
-//! The settings app's side of XDG autostart: the user files that check and uncheck a row. Parsing,
-//! text edits and the directory scan are [`reprisefs::autostart`]'s.
+//! The settings app's side of XDG autostart; the parsing is [`reprisefs::autostart`]'s.
 
 use reprisefs::apps::{self, DesktopId};
 use reprisefs::autostart::{self, Entry};
@@ -23,8 +22,9 @@ pub fn user_dir(config_home: &Path) -> PathBuf {
     config_home.join("autostart")
 }
 
-/// Unchecking sets `Hidden=true` (a marked override for a system entry). Checking deletes a stand-in for a system
-/// entry that runs on `desktops`, else leaves a user file whose fence admits them ([`Entry::admitted`]).
+/// Unchecking sets `Hidden=true`, in a marked override for a system entry. Checking deletes a
+/// stand-in for one that runs on `desktops`, else leaves a user file whose fence admits them
+/// ([`Entry::admitted`]).
 pub fn set_enabled(
     dir: &Path,
     e: &Entry,
@@ -51,7 +51,7 @@ pub fn set_enabled(
     };
     if e.user {
         let text = std::fs::read_to_string(&path)?;
-        // A marked override, or a bare `Hidden=true` file with no `Exec`, only stands in for the system entry.
+        // A marked override, or a `Hidden=true` file with no `Exec`, stands in for a system entry.
         let stand_in = autostart::is_override(&text)
             || autostart::parse(&e.id, &text, true).is_none_or(|f| f.exec.is_empty());
         if !stand_in {
@@ -75,7 +75,6 @@ pub fn set_enabled(
 /// The id of the entry the screen reader's log-on check box writes when the user has none of their own.
 pub const READER: &str = "reprise-screen-reader";
 
-/// The on-screen keyboard the Keyboard page tells of.
 pub const OSK: &str = "squeekboard";
 
 fn starts(e: &Entry, program: &str) -> bool {
@@ -89,24 +88,21 @@ fn starts_reader(e: &Entry) -> bool {
     starts(e, screenreader::PROGRAM)
 }
 
-/// Whether one of `entries` starts [`OSK`] on `desktops`.
 pub fn osk_at_logon(entries: &[Entry], desktops: &[String]) -> bool {
     entries
         .iter()
         .any(|e| starts(e, OSK) && e.runs_on(desktops))
 }
 
-/// Whether one of `entries` starts the screen reader on `desktops`.
 pub fn reader_at_logon(entries: &[Entry], desktops: &[String]) -> bool {
     entries
         .iter()
         .any(|e| starts_reader(e) && e.runs_on(desktops))
 }
 
-/// Check or uncheck the screen reader at log on, deleting no file of the user's. Unchecking hides
-/// every entry that starts it here. Checking shows the user's own file for it again, else writes
-/// [`READER`] fenced to `desktops`; a system entry is never copied, since its copy would drop the
-/// condition that gates it on other desktops.
+/// Deletes no file of the user's: unchecking hides every entry that starts it here, checking shows
+/// the user's own again, else writes [`READER`]. A system entry is never copied, since its copy
+/// would drop the condition that gates it on other desktops.
 pub fn set_reader_at_logon(
     dir: &Path,
     entries: &[Entry],
@@ -151,7 +147,7 @@ pub fn set_reader_at_logon(
     )
 }
 
-/// Delete a user entry's file. A system entry, or a user file standing in for one, can only be unchecked, so that is an error, not a no-op.
+/// A system entry, or a user file standing in for one, can only be unchecked: an error.
 pub fn remove(dir: &Path, e: &Entry) -> std::io::Result<()> {
     if !e.user || e.stand_in {
         return Err(std::io::Error::new(
@@ -162,10 +158,8 @@ pub fn remove(dir: &Path, e: &Entry) -> std::io::Result<()> {
     std::fs::remove_file(dir.join(format!("{}.desktop", e.id)))
 }
 
-/// The file autostart has for `stem` already: in the user's folder `dir` (a bare `Hidden=true`
-/// stub or a file that does not parse included), else in a system folder under `config_dirs` (an
-/// entry a session unit starts, which Startup does not list, included). A new entry of `stem`
-/// would clash with it or shadow it.
+/// What a new entry of `stem` would clash with or shadow, a bare `Hidden=true` stub, a file that
+/// does not parse and an entry a session unit starts included.
 pub fn existing(dir: &Path, config_dirs: &[PathBuf], stem: &str) -> Option<PathBuf> {
     let name = format!("{stem}.desktop");
     (std::iter::once(dir.to_path_buf()))
@@ -174,7 +168,7 @@ pub fn existing(dir: &Path, config_dirs: &[PathBuf], stem: &str) -> Option<PathB
         .find(|p| p.exists())
 }
 
-/// The id [`add`] lists `path` under: `id`'s stem, else the file's.
+/// `id`'s stem, else the file's.
 pub fn entry_id(path: &Path, id: Option<&DesktopId>) -> std::io::Result<String> {
     let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
     match id {
@@ -189,12 +183,11 @@ pub fn entry_id(path: &Path, id: Option<&DesktopId>) -> std::io::Result<String> 
     }
 }
 
-/// Add `path` to the user autostart directory: a `.desktop` file is copied in as it stands, anything
-/// else is wrapped in a launcher that runs it. Returns the new entry's id
-/// ([`entry_id`]).
+/// Copies a `.desktop` file in as it stands and wraps anything else in a launcher. Returns the new
+/// entry's id.
 ///
-/// Refuses an id autostart has a file for under `dir` or `config_dirs` ([`existing`]) rather than
-/// overwriting or shadowing it, and a name that is not UTF-8, since the id and `Exec=` are text.
+/// Refuses an id autostart has a file for ([`existing`]), and a name that is not UTF-8, since the
+/// id and `Exec=` are text.
 pub fn add(
     dir: &Path,
     path: &Path,
@@ -308,7 +301,7 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Volume\nExec=reprise-sound --tray\nHidden=true\nX-Reprise-Override=true\n"
         );
 
-        // Re-checking deletes the shadow instead of writing Hidden=false, so the system entry stands alone again.
+        // Not `Hidden=false`: the system entry stands alone again.
         let shadow = entry("reprise-sound", &text, true);
         set_enabled(&dir, &shadow, true, &here, &etc).expect("remove");
         assert!(!dir.join("reprise-sound.desktop").exists());
@@ -498,7 +491,7 @@ mod tests {
         assert!(rows().iter().all(|e| e.runs_on(&here)), "after a rescan");
     }
 
-    /// A file name with a line break would write a second key into the launcher; Add refuses it before touching the directory.
+    /// A line break would write a second key into the launcher.
     #[test]
     fn add_refuses_a_name_with_a_line_break() {
         let root = tmp("add-newline");
@@ -602,8 +595,6 @@ mod tests {
         assert!(e.runs_in("reprise"));
     }
 
-    /// Add's launcher runs the path it was given, quoting, `%` and spaces other than a plain one
-    /// included.
     #[test]
     fn an_added_executable_parses_back_to_its_path() {
         let root = tmp("add-quoted");

@@ -1,6 +1,4 @@
-//! What the settings window keeps between runs in `$XDG_STATE_HOME/reprise/settings.toml`: its
-//! client size with the text size it was left at, the page it was left on, the slideshow folder
-//! last picked and the Color dialog's custom colours.
+//! What the settings window keeps between runs in `$XDG_STATE_HOME/reprise/settings.toml`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +7,7 @@ use reprisekit::controls::colordlg::{self, CUSTOM};
 use reprisekit::theme::Color;
 use toml_edit::{Array, DocumentMut, value};
 
-/// The client size the sheet opens at before it was ever resized.
+/// Before the sheet was ever resized.
 pub const DEFAULT: (i32, i32) = (760, 680);
 
 pub fn path() -> PathBuf {
@@ -19,7 +17,6 @@ pub fn path() -> PathBuf {
         .join("settings.toml")
 }
 
-/// A window size the state file keeps and the text size it was left at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub size: (i32, i32),
@@ -27,8 +24,8 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// The size the window opens at `text_size`, no smaller than `min`. A size left at a larger
-    /// text size shrinks by the ratio of the two, down to no less than [`DEFAULT`].
+    /// No smaller than `min`. A size left at a larger text size shrinks by the ratio of the two,
+    /// down to no less than [`DEFAULT`].
     pub fn at(self, text_size: u32, min: (i32, i32)) -> (i32, i32) {
         let size = match self.text_size.filter(|&pct| pct > text_size) {
             Some(pct) => {
@@ -47,7 +44,6 @@ impl Kept {
     }
 }
 
-/// What the file keeps, read at once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Saved {
     pub page: Option<repriseconf::pages::Page>,
@@ -57,7 +53,6 @@ pub struct Saved {
 }
 
 impl Default for Saved {
-    /// What a missing file keeps.
     fn default() -> Saved {
         Saved::of(None)
     }
@@ -74,12 +69,10 @@ impl Saved {
     }
 }
 
-/// What the file at `path` keeps.
 pub fn read_all(path: &Path) -> Saved {
     Saved::of(read(path).as_ref())
 }
 
-/// The window size the file at `path` keeps; [`DEFAULT`] when there is none.
 #[cfg(test)]
 pub fn kept(path: &Path) -> Kept {
     kept_in(read(path).as_ref())
@@ -97,18 +90,16 @@ fn kept_in(doc: Option<&DocumentMut>) -> Kept {
     Kept { size, text_size }
 }
 
-/// The window size the file at `path` keeps, opened at `text_size` ([`Kept::at`]).
 #[cfg(test)]
 pub fn load(path: &Path, min: (i32, i32), text_size: u32) -> (i32, i32) {
     kept(path).at(text_size, min)
 }
 
-/// Keys to set in the file, written together by [`write`]; a key set twice keeps its last value.
+/// Written together by [`write`]; a key set twice keeps its last value.
 #[derive(Clone, Debug, Default)]
 pub struct Edits(BTreeMap<&'static str, toml_edit::Item>);
 
 impl Edits {
-    /// `size`, left at `text_size` percent, as the window size.
     pub fn window(&mut self, size: (i32, i32), text_size: u32) {
         let mut a = Array::new();
         a.push(i64::from(size.0));
@@ -134,13 +125,11 @@ impl Edits {
         self.0.is_empty()
     }
 
-    /// The keys set, for a log.
     pub fn keys(&self) -> String {
         self.0.keys().copied().collect::<Vec<_>>().join(", ")
     }
 }
 
-/// Write `size`, left at `text_size` percent, as the window size into the file at `path`.
 #[cfg(test)]
 pub fn save(path: &Path, size: (i32, i32), text_size: u32) {
     let mut e = Edits::default();
@@ -148,7 +137,7 @@ pub fn save(path: &Path, size: (i32, i32), text_size: u32) {
     write(path, &e).expect("write the state file");
 }
 
-/// The page the file at `path` keeps, by its slug; None for none or one no longer known.
+/// None for no page or one no longer known.
 #[cfg(test)]
 pub fn page(path: &Path) -> Option<repriseconf::pages::Page> {
     page_in(read(path).as_ref())
@@ -165,7 +154,7 @@ pub fn save_page(path: &Path, page: repriseconf::pages::Page) {
     write(path, &e).expect("write the state file");
 }
 
-/// The slideshow folder kept at `path`, as the config spells it; empty for none.
+/// Empty for none.
 #[cfg(test)]
 pub fn slideshow(path: &Path) -> String {
     slideshow_in(read(path).as_ref())
@@ -187,8 +176,7 @@ fn read(path: &Path) -> Option<DocumentMut> {
     std::fs::read_to_string(path).ok()?.parse().ok()
 }
 
-/// The custom colours kept at `path` as `custom_colors = ["#rrggbb", ...]`: white where it keeps
-/// none or one does not read.
+/// White where the file keeps none or one does not read.
 #[cfg(test)]
 pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
     custom_colors_in(read(path).as_ref())
@@ -212,8 +200,7 @@ pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
     write(path, &e).expect("write the state file");
 }
 
-/// Write `edits` into the file at `path`, keeping whatever else it holds. A file that is there
-/// but does not read is left as it is.
+/// Keeps whatever else the file holds. A file that is there but does not read is left as it is.
 pub fn write(path: &Path, edits: &Edits) -> std::io::Result<()> {
     let mut doc = match std::fs::read_to_string(path) {
         Ok(text) => text.parse().unwrap_or_default(),

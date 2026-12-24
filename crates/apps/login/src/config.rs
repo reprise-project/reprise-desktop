@@ -19,7 +19,6 @@ pub fn reload(path: &Path, last: &MachineConfig) -> Option<MachineConfig> {
         .ok()
 }
 
-/// [`load`], the settings' picture at `picture`.
 fn load_with(path: &Path, picture: &Path) -> MachineConfig {
     read_with(path, picture, None).unwrap_or_else(|e| {
         log::warn!("{}: {e}; every setting keeps its default", path.display());

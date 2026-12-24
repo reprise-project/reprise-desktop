@@ -1,6 +1,5 @@
 //! `[[window_rules]]` as the Window Rules page edits them. Apply writes each rule over the table it
-//! came from, so the comments on its lines and keys the page does not know stay with it, and the
-//! comment above the first rule stays on top of the list.
+//! came from, so its comments and the keys the page does not know stay.
 
 use crate::startmenu::{array, in_blocks, keep_head, paired, set_tables, tables};
 use repriseconf::{Key, key as k};
@@ -8,7 +7,7 @@ use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value, value};
 
 pub const KEY: Key = k("", "window_rules");
 
-/// The keys a rule's table holds that the page edits.
+/// The keys the page edits.
 const KEYS: [&str; 11] = [
     "app_id",
     "title",
@@ -23,7 +22,7 @@ const KEYS: [&str; 11] = [
     "from_menu",
 ];
 
-/// One `[[window_rules]]` table; `None` is a key the table leaves out.
+/// `None` is a key the table leaves out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rule {
     pub app_id: String,
@@ -42,7 +41,7 @@ pub struct Rule {
     pub from_menu: bool,
 }
 
-/// The file's rules in file order, a table without an `app_id` as one with an empty one.
+/// A table without an `app_id` reads as one with an empty one.
 pub fn read(doc: &DocumentMut) -> Vec<Rule> {
     (repriseconf::get(doc, &KEY).and_then(tables))
         .map(|ts| ts.into_iter().map(read_rule).collect())
@@ -110,10 +109,10 @@ fn table(r: &Rule) -> Table {
     t
 }
 
-/// `want`, edited from `base`, once the list reads `have`: a rule added or removed outside the
-/// sheet since `base` (Always Open Here, a hand edit) is added or removed, and the edits stay.
-/// An added rule goes where the fewest of the file's rules around it change sides, the latest such
-/// place on a tie, so the later-wins order stays as the file has it and a rule at the end stays last.
+/// `want`, edited from `base`, over what the file reads now (`have`): a rule added or removed
+/// outside the sheet is added or removed, and the edits stay. An added rule goes where the fewest
+/// of the file's rules around it change sides, the latest such place on a tie, so the later-wins
+/// order stays as the file has it.
 pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Vec<Rule> {
     if want == base {
         return have.to_vec();
@@ -130,8 +129,7 @@ pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Vec<Rule> {
             rules.push(w.clone());
         }
     }
-    // Where each of `have`'s rules sits in `rules`: through its base rule's edit, or as a rule
-    // the sheet added or edited to the same.
+    // Where each of `have`'s rules sits in `rules`.
     let mut claimed = vec![false; want.len()];
     let mut pos: Vec<Option<usize>> = (have.iter().zip(&kept))
         .map(|(h, b)| match b {
@@ -167,8 +165,7 @@ pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Vec<Rule> {
     rules
 }
 
-/// Whether file rule `r` is sheet rule `w` in `paired`'s `pass`: 0 reads as it, 1 has its app and
-/// title, 2 its app.
+/// Looser with each `pass` of `paired`: 0 is equal, 1 the same app and title, 2 the same app.
 fn alike(pass: usize, r: &Rule, w: &Rule) -> bool {
     match pass {
         0 => r == w,
@@ -177,8 +174,7 @@ fn alike(pass: usize, r: &Rule, w: &Rule) -> bool {
     }
 }
 
-/// Write `want` over `base` (as loaded or last saved) into `doc`, whose rules read as `have`, as
-/// [`merge`] says; none left drops the key. An inline list goes into `[[window_rules]]` blocks.
+/// None left drops the key. An inline list goes into `[[window_rules]]` blocks.
 pub fn write(doc: &mut DocumentMut, want: &[Rule], base: &[Rule], have: &[Rule]) {
     if want == base || want == have {
         return;
@@ -206,8 +202,8 @@ pub fn write(doc: &mut DocumentMut, want: &[Rule], base: &[Rule], have: &[Rule])
     set_tables(doc, &KEY, out);
 }
 
-/// `new` written over `old`: a key the page edits and `new` lacks goes, any other key stays, and a
-/// changed value keeps the comment beside it.
+/// A key the page edits and `new` lacks goes, any other key stays, and a changed value keeps the
+/// comment beside it.
 fn merged(old: &Table, new: Table) -> Table {
     let mut t = old.clone();
     t.set_position(None);

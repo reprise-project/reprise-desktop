@@ -2,8 +2,7 @@ use super::*;
 use futures_util::future::join_all;
 use zbus::{ObjectPath, Proxy};
 
-/// One object's properties, None when gone or refused; a failed read leaves its part out of the
-/// snapshot and is logged.
+/// None when gone or refused, which leaves that part out of the snapshot and is logged.
 pub(super) async fn get_all(conn: &Connection, path: &str, iface: &str) -> Option<Props> {
     let p = match Proxy::new(conn, NAME, path.to_string(), PROPERTIES).await {
         Ok(p) => p,
@@ -58,8 +57,7 @@ async fn paths(conn: &Connection, path: &str, iface: &str, method: &str) -> Vec<
     }
 }
 
-/// Every saved connection by object path; the `GetSettings` reads go out together so a rebuild
-/// waits one round trip.
+/// The `GetSettings` reads go out together, so a rebuild waits one round trip.
 pub(super) async fn saved(conn: &Connection) -> Vec<(String, HashMap<String, Props>)> {
     let list = paths(conn, SETTINGS_PATH, SETTINGS_IFACE, "ListConnections").await;
     join_all(list.into_iter().map(|path| async move {

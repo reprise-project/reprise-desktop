@@ -2,13 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-/// The names on `text`'s `Host` lines, skipping patterns (`*`, `?`) and negations (`!`).
+/// Skips patterns (`*`, `?`) and negations (`!`).
 pub fn parse(text: &str) -> Vec<String> {
     scan(text).0
 }
 
-/// The hosts of `dir/config` and of the files its `Include` lines name (relative to `dir`, `~/`
-/// from its parent, globs within one directory); included files' `Include` lines are not followed.
+/// Follows `Include` lines one level (relative to `dir`, `~/` from its parent, globs within one
+/// directory).
 pub fn read(dir: &Path) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(dir.join("config")) else {
         return Vec::new();
@@ -24,7 +24,6 @@ pub fn read(dir: &Path) -> Vec<String> {
     hosts
 }
 
-/// `text`'s host names and `Include` arguments.
 fn scan(text: &str) -> (Vec<String>, Vec<String>) {
     let (mut hosts, mut includes) = (Vec::new(), Vec::new());
     for line in text.lines().map(str::trim) {
@@ -51,7 +50,7 @@ fn scan(text: &str) -> (Vec<String>, Vec<String>) {
     (hosts, includes)
 }
 
-/// The files an `Include` argument names, a pattern's in name order.
+/// A pattern's files come in name order.
 fn expand(dir: &Path, pattern: &str) -> Vec<PathBuf> {
     let path = match pattern.strip_prefix("~/") {
         Some(rest) => dir.parent().unwrap_or(dir).join(rest),
@@ -76,7 +75,7 @@ fn expand(dir: &Path, pattern: &str) -> Vec<PathBuf> {
     out
 }
 
-/// Whether `name` matches `pat`, whose `*` stands for any run of characters and `?` for one.
+/// `*` stands for any run of characters, `?` for one.
 fn glob(pat: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pat.chars().collect(), name.chars().collect());
     let (mut pi, mut ni) = (0, 0);

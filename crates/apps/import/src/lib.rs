@@ -42,7 +42,7 @@ impl ImportApp {
         }
     }
 
-    /// The sheet, laid out again first when the text size moved.
+    /// Laid out again first when the text size moved.
     fn sheet(&mut self, ctx: &Ctx) -> &mut Sheet {
         let forms = ctx.forms();
         let (plans, dconf_missing) = (&self.plans, self.dconf_missing);
@@ -115,7 +115,6 @@ impl ImportApp {
         }
     }
 
-    /// Write the checked rows and say what changed.
     fn import(&mut self, ctx: &Ctx) {
         let s = self.sheet(ctx);
         let (source, checked) = (s.source, s.checked());
@@ -211,7 +210,6 @@ impl repriseapp::Extended for ImportApp {
     }
 }
 
-/// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let config = repriseconf::config_path();

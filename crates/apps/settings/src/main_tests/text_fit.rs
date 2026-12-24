@@ -1,9 +1,7 @@
 use super::*;
 
-/// Every page in each interface at its smallest and at 1600x1000, at scale 1 and 2, drawn with
-/// Tahoma and as on a machine without it, lists each line DejaVu Sans cuts or ellipsizes more
-/// often than Tahoma against `tests/pins/text_fit_without_tahoma.txt`, by sheet: the page list
-/// draws on every page.
+/// A line DejaVu Sans cuts more often than Tahoma goes into
+/// `tests/pins/text_fit_without_tahoma.txt`, by sheet: the page list draws on every page.
 #[test]
 fn every_page_without_tahoma_fits_the_text_it_fits_with_tahoma() {
     let found = reprisekit::pins::unfit_without_tahoma(|| {
