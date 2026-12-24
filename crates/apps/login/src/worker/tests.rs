@@ -119,7 +119,7 @@ fn a_secret_prompt_round_trips_over_the_socket() {
         }
         seen
     });
-    let mut conv = SocketConverse::stoppable(worker, &NEVER);
+    let mut conv = SocketConverse::stoppable(worker, &NEVER, || {});
     let answer = conv.prompt(AuthKind::Secret, "Password:");
     assert_eq!(answer.as_deref().map(String::as_str), Some("hunter2"));
     assert_eq!(conv.prompt(AuthKind::Info, "Welcome"), None);
@@ -145,7 +145,7 @@ fn cancel_while_prompting_ends_the_conversation() {
     worker
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
-    let mut conv = SocketConverse::stoppable(worker, &NEVER);
+    let mut conv = SocketConverse::stoppable(worker, &NEVER, || {});
     let ended = conv.ended();
     let daemon = std::thread::spawn(move || {
         let first = read_msg::<FromWorker>(&mut daemon).unwrap();
@@ -165,9 +165,130 @@ fn cancel_while_prompting_ends_the_conversation() {
 fn a_closed_socket_ends_the_conversation() {
     let (worker, daemon) = UnixStream::pair().unwrap();
     drop(daemon);
-    let mut conv = SocketConverse::stoppable(worker, &NEVER);
+    let mut conv = SocketConverse::stoppable(worker, &NEVER, || {});
     assert_eq!(conv.prompt(AuthKind::Visible, "login:"), None);
     assert!(conv.ended().get());
+}
+
+/// How often the worker was told to leave while PAM sent `asked`, the daemon answering with
+/// `sent` and then closing the socket.
+fn left(asked: &[AuthKind], sent: &[ToWorker]) -> u32 {
+    thread_local!(static LEFT: Cell<u32> = const { Cell::new(0) });
+    LEFT.set(0);
+    let (worker, mut daemon) = UnixStream::pair().unwrap();
+    for m in sent {
+        write_msg(&mut daemon, m).unwrap();
+    }
+    daemon.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut conv = SocketConverse::stoppable(worker, &NEVER, || LEFT.set(LEFT.get() + 1));
+    for kind in asked {
+        conv.prompt(*kind, "text");
+    }
+    LEFT.get()
+}
+
+#[test]
+fn a_login_ended_at_its_first_question_leaves_pam_there() {
+    use AuthKind::{Info, Secret, Visible};
+    for (asked, sent) in [
+        (&[Secret][..], &[][..]),
+        (&[Visible], &[]),
+        (&[Secret], &[ToWorker::Cancel]),
+        (&[Info, Secret], &[ToWorker::Answer(None)]),
+        (&[Info, Secret], &[]),
+    ] {
+        assert_eq!(left(asked, sent), 1, "{asked:?} {sent:?}");
+    }
+    assert_eq!(left(&[Info], &[]), 0, "nothing was asked");
+}
+
+#[test]
+fn a_login_that_tried_something_runs_on_to_be_counted() {
+    use AuthKind::{Error, Secret, Visible};
+    for (asked, sent) in [
+        (&[Secret, Secret][..], &[answer("guess")][..]),
+        (&[Secret, Secret], &[answer("guess"), ToWorker::Cancel]),
+        (&[Visible, Secret], &[answer("anna")]),
+        (&[Secret, Secret], &[ToWorker::Answer(None)]),
+        (&[Error, Secret], &[ToWorker::Answer(None)]),
+        (&[Error, Secret], &[]),
+    ] {
+        assert_eq!(left(asked, sent), 0, "{asked:?} {sent:?}");
+    }
+}
+
+/// The exit code of a worker process whose PAM asks in `asks_in` and whose daemon queued `sent`
+/// and hung up; `RAN_ON` when the question returned to PAM.
+fn worker_status(asks_in: &str, sent: &[ToWorker]) -> Option<i32> {
+    let (worker, mut daemon) = UnixStream::pair().unwrap();
+    for m in sent {
+        write_msg(&mut daemon, m).unwrap();
+    }
+    daemon.shutdown(std::net::Shutdown::Write).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "worker::tests::a_worker_leaves_pam_only_at_an_unanswered_login_question",
+        ])
+        .env(ASKS_IN, asks_in)
+        .stdin(std::os::fd::OwnedFd::from(worker))
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    status.code()
+}
+
+const ASKS_IN: &str = "REPRISE_TEST_WORKER_ASKS_IN";
+const RAN_ON: i32 = 42;
+
+fn run_asking_worker(asks_in: &str) -> ! {
+    use std::os::fd::AsFd;
+    let sock = io::stdin().as_fd().try_clone_to_owned().unwrap();
+    let calls = Calls::default();
+    let start = |_: &str, _: &str, conv: Box<dyn Converse>| {
+        Ok(FakePam {
+            calls: calls.clone(),
+            conv,
+            prompt: PASSWORD.filter(|_| asks_in == "authenticate"),
+            session_prompt: PASSWORD.filter(|_| asks_in == "open_session"),
+            expired: false,
+            env: Vec::new(),
+            groups: Vec::new(),
+        })
+    };
+    login(
+        Mode::Login,
+        &mut UnixStream::from(sock),
+        &NEVER,
+        start,
+        |_: &str| Ok(Some(anna())),
+        &mut FakeVts::default(),
+    );
+    let calls = calls.borrow();
+    if asks_in == "open_session" {
+        assert_eq!(calls[calls.len() - 2..], ["open_session", "delete_cred"]);
+    }
+    std::process::exit(RAN_ON)
+}
+
+#[test]
+fn a_worker_leaves_pam_only_at_an_unanswered_login_question() {
+    if let Ok(asks_in) = std::env::var(ASKS_IN) {
+        run_asking_worker(&asks_in);
+    }
+    let start = ToWorker::Start {
+        vt: 7,
+        background: true,
+        interface: None,
+    };
+    for (asks_in, sent, want) in [
+        ("authenticate", vec![begin(None)], 1),
+        ("authenticate", vec![begin(None), answer("guess")], RAN_ON),
+        ("open_session", vec![begin(None), start], RAN_ON),
+    ] {
+        let status = worker_status(asks_in, &sent);
+        assert_eq!(status, Some(want), "{asks_in} {sent:?}");
+    }
 }
 
 #[test]
@@ -455,7 +576,7 @@ fn a_stop_while_prompting_ends_the_conversation() {
     worker
         .set_read_timeout(Some(Duration::from_millis(20)))
         .unwrap();
-    let mut conv = SocketConverse::stoppable(worker, &STOPPED);
+    let mut conv = SocketConverse::stoppable(worker, &STOPPED, || {});
     let daemon = std::thread::spawn(move || {
         let prompt = read_msg::<FromWorker>(&mut daemon).unwrap();
         STOPPED.store(true, Ordering::Relaxed);
@@ -613,6 +734,7 @@ struct FakePam {
     calls: Calls,
     conv: Box<dyn Converse>,
     prompt: Option<(AuthKind, &'static str)>,
+    session_prompt: Option<(AuthKind, &'static str)>,
     expired: bool,
     env: Vec<(String, String)>,
     groups: Vec<libc::gid_t>,
@@ -621,6 +743,18 @@ struct FakePam {
 impl FakePam {
     fn call(&self, call: impl Into<String>) -> Result<(), PamError> {
         self.calls.borrow_mut().push(call.into());
+        Ok(())
+    }
+
+    fn ask(&mut self, prompt: Option<(AuthKind, &str)>) -> Result<(), PamError> {
+        if let Some((kind, text)) = prompt
+            && self.conv.prompt(kind, text).is_none()
+        {
+            return Err(PamError {
+                code: reprisepam::ffi::PAM_CONV_ERR,
+                text: "Conversation error".into(),
+            });
+        }
         Ok(())
     }
 }
@@ -651,15 +785,7 @@ impl LoginPam for FakePam {
 
     fn authenticate(&mut self) -> Result<(), PamError> {
         self.call("authenticate")?;
-        if let Some((kind, text)) = self.prompt
-            && self.conv.prompt(kind, text).is_none()
-        {
-            return Err(PamError {
-                code: reprisepam::ffi::PAM_CONV_ERR,
-                text: "Conversation error".into(),
-            });
-        }
-        Ok(())
+        self.ask(self.prompt)
     }
 
     fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError> {
@@ -692,7 +818,8 @@ impl LoginPam for FakePam {
     }
 
     fn open_session(&mut self) -> Result<(), PamError> {
-        self.call("open_session")
+        self.call("open_session")?;
+        self.ask(self.session_prompt)
     }
 
     fn close_session(&mut self) -> Result<(), PamError> {
@@ -771,6 +898,7 @@ fn run_login_as(
             calls: calls.clone(),
             conv,
             prompt,
+            session_prompt: None,
             expired,
             env: Vec::new(),
             groups: Vec::new(),

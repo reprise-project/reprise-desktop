@@ -184,14 +184,19 @@ pub struct SocketConverse {
     sock: UnixStream,
     ended: Rc<Cell<bool>>,
     stop: &'static AtomicBool,
+    /// Until something was tried or `pam_authenticate` returned: from then on PAM runs to its end.
+    may_leave: Rc<Cell<bool>>,
+    leave: fn(),
 }
 
 impl SocketConverse {
-    fn stoppable(sock: UnixStream, stop: &'static AtomicBool) -> SocketConverse {
+    fn stoppable(sock: UnixStream, stop: &'static AtomicBool, leave: fn()) -> SocketConverse {
         SocketConverse {
             sock,
             ended: Rc::default(),
             stop,
+            may_leave: Rc::new(Cell::new(true)),
+            leave,
         }
     }
 
@@ -199,10 +204,9 @@ impl SocketConverse {
     pub fn ended(&self) -> Rc<Cell<bool>> {
         self.ended.clone()
     }
-}
 
-impl Converse for SocketConverse {
-    fn prompt(&mut self, kind: AuthKind, text: &str) -> Option<Zeroizing<String>> {
+    /// The daemon's answer to one message; None once the conversation has ended.
+    fn ask(&mut self, kind: AuthKind, text: &str) -> Option<Option<Zeroizing<String>>> {
         if self.ended.get() {
             return None;
         }
@@ -215,16 +219,42 @@ impl Converse for SocketConverse {
             Err(e) => Err(e),
         };
         match answer {
-            Ok(ToWorker::Answer(answer)) => match kind {
-                AuthKind::Visible | AuthKind::Secret => answer,
-                AuthKind::Info | AuthKind::Error => None,
-            },
+            Ok(ToWorker::Answer(answer)) => Some(answer),
             _ => {
                 self.ended.set(true);
                 None
             }
         }
     }
+}
+
+impl Converse for SocketConverse {
+    fn prompt(&mut self, kind: AuthKind, text: &str) -> Option<Zeroizing<String>> {
+        let answer = self.ask(kind, text);
+        match kind {
+            AuthKind::Visible | AuthKind::Secret => {
+                // PAM would fail an unanswered question, and pam_faillock count a wrong password.
+                // After an answer it has to: a guess must not be cancelled out of the count.
+                if self.may_leave.replace(false) && answer.is_none() {
+                    (self.leave)();
+                }
+                answer.flatten()
+            }
+            AuthKind::Info => None,
+            // A try that failed without a question, such as a finger that did not match.
+            AuthKind::Error => {
+                self.may_leave.set(false);
+                None
+            }
+        }
+    }
+}
+
+/// Ends the worker at a question. No exit handler runs: libpam and its modules are on the stack.
+fn leave_worker() {
+    log::info!("worker: the login ended before its question was answered");
+    // SAFETY: ends the process and touches nothing in it.
+    unsafe { libc::_exit(1) }
 }
 
 /// For stacks with no prompting module: a prompt is refused and sets `refused`; text is logged.
@@ -412,14 +442,16 @@ fn login<P: LoginPam, V: Vts>(
         return Login::Done(fail(sock, ErrorKind::Refused, &text));
     }
     let mut ended = None;
+    let mut may_leave = Rc::default();
     let refused = Rc::new(Cell::new(false));
     let conv: Box<dyn Converse> = if mode.relays_prompts() {
         let Ok(clone) = sock.try_clone() else {
             log::error!("worker: cannot clone the socket");
             return Login::Done(1);
         };
-        let c = SocketConverse::stoppable(clone, stop);
+        let c = SocketConverse::stoppable(clone, stop, leave_worker);
         ended = Some(c.ended());
+        may_leave = c.may_leave.clone();
         Box::new(c)
     } else {
         Box::new(Unattended {
@@ -437,7 +469,7 @@ fn login<P: LoginPam, V: Vts>(
         let _ = write_msg(sock, &FromWorker::Changing);
     };
     let change = (mode.changes_expired()).then_some(&mut changing as &mut dyn FnMut());
-    let checked = check(&mut pam, rhost.as_deref(), change);
+    let checked = check(&mut pam, rhost.as_deref(), change, &may_leave);
     if cancelled() {
         return Login::Done(1);
     }
@@ -508,6 +540,7 @@ fn check(
     pam: &mut impl LoginPam,
     rhost: Option<&str>,
     change: Option<&mut dyn FnMut()>,
+    may_leave: &Cell<bool>,
 ) -> Result<bool, (PamError, ErrorKind, String)> {
     let change_expired = change.is_some();
     let failed = |e: PamError| {
@@ -519,6 +552,7 @@ fn check(
     }
     let mut expired = false;
     let authenticated = pam.authenticate();
+    may_leave.set(false);
     let account = || match pam.account(change) {
         Err(e) if !change_expired && e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
             expired = true;
