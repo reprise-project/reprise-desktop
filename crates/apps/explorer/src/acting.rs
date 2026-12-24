@@ -1,11 +1,13 @@
 //! Actions asked for by hand (rename, New Folder, Properties, Delete) run on a listing thread under
 //! a [`Gate`]. One that has not answered within [`ACTION_DEADLINE`] gives up with an error box, and
 //! its answer is dropped whenever it comes; one whose change had begun re-lists the folder then.
+//! One that goes through a tree ([`Action::looks`]) has the deadline for each of its steps.
 
 use crate::Explorer;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
 use reprisefs::deadline::{Gate, Landing};
+use reprisefs::progress::Look;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -21,6 +23,8 @@ pub(crate) struct Action {
     pub changes: bool,
     /// The sheet that asked for it, which the error box covers ([`Explorer::message_over`]).
     pub sheet: Option<crate::dialogs::SheetId>,
+    /// The work runs under its [`Look`], which its steps keep going.
+    pub steps: bool,
 }
 
 impl Action {
@@ -29,6 +33,16 @@ impl Action {
             title: title.into(),
             changes: false,
             sheet: None,
+            steps: false,
+        }
+    }
+
+    /// One that reads as it goes through a tree, given up once its steps
+    /// ([`reprisefs::progress::go_on`]) stand still.
+    pub(crate) fn looks(title: impl Into<String>) -> Action {
+        Action {
+            steps: true,
+            ..Action::reads(title)
         }
     }
 
@@ -37,6 +51,7 @@ impl Action {
             title: title.into(),
             changes: true,
             sheet: None,
+            steps: false,
         }
     }
 
@@ -88,7 +103,7 @@ type Take = Box<dyn FnMut(&mut Explorer, &mut Ctx) -> Option<Reply>>;
 pub(crate) struct Acting {
     gate: Gate,
     action: Action,
-    deadline: Deadline,
+    look: Look,
     /// Runs what follows the answer once it has come; None until then.
     take: Take,
 }
@@ -106,13 +121,22 @@ impl Explorer {
     ) -> Reply {
         let gate = Gate::default();
         let g = gate.clone();
+        let look = Look::default();
+        let work = {
+            let g = gate.clone();
+            move || work(&g)
+        };
+        let work: Box<dyn FnOnce() -> Option<T> + Send> = match action.steps {
+            true => Box::new(look.over(work)),
+            false => Box::new(move || Some(work())),
+        };
         let title = action.title.clone();
         let (late, wake) = (self.landed_late.clone(), ctx.wake.clone());
         let read = move || {
             if g.given_up() {
                 return None;
             }
-            let answer = work(&g);
+            let answer = work()?;
             match g.land() {
                 Landing::Landed => Some(answer),
                 Landing::Refresh => {
@@ -132,10 +156,12 @@ impl Explorer {
             Ok(None) => return Reply::none(),
             Err(job) => job,
         };
+        let wake = ctx.wake.clone();
+        look.give_up_after(self.action_deadline, move || wake.wake());
         self.acting.push(Acting {
             gate,
             action,
-            deadline: Deadline::start(self.action_deadline, ctx),
+            look,
             take: taker(job, then),
         });
         Reply::none()
@@ -154,7 +180,7 @@ impl Explorer {
                 reply = Some(and(reply, r));
                 continue;
             }
-            if a.deadline.passed(Instant::now())
+            if a.look.gave_up()
                 && let Some(changing) = a.gate.give_up()
             {
                 log::warn!(
@@ -181,18 +207,15 @@ fn and(reply: Option<Reply>, r: Reply) -> Reply {
     }
 }
 
+/// What takes `job`'s answer to `then`. A None is of an action given up, which its box ends.
 fn taker<T: Send + 'static>(
     job: Job<Option<T>>,
     then: impl FnOnce(&mut Explorer, T, &mut Ctx) -> Reply + 'static,
 ) -> Take {
     let mut then = Some(then);
     Box::new(move |ex, ctx| {
-        let answer = job.take()?;
-        let then = then.take()?;
-        Some(match answer {
-            Some(answer) => then(ex, answer, ctx),
-            None => Reply::none(),
-        })
+        let answer = job.take()??;
+        Some(then.take()?(ex, answer, ctx))
     })
 }
 
@@ -308,6 +331,28 @@ mod tests {
 
         go.send(()).expect("the work waits");
         wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&made).is_some());
+    }
+
+    #[test]
+    fn an_action_that_looks_goes_on_past_its_deadline_while_it_steps() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.action_deadline = Duration::from_millis(800);
+        ex.held = Some(Arc::new(RwLock::new(())));
+        let work = |_: &Gate| {
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(reprisefs::progress::go_on());
+            }
+        };
+        let action = Action::looks("Restore");
+        ex.act(&mut ctx, action, work, |ex, (), ctx| {
+            ex.message_box("Restore", "done", ctx)
+        });
+        assert!(ex.busy());
+        wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
+        assert_eq!(message(&ex), Some(("Restore", "done")));
     }
 
     #[test]

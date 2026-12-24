@@ -1886,3 +1886,65 @@ fn a_put_that_left_an_unfinished_copy_on_a_lost_drive_names_it() {
         "{text}"
     );
 }
+
+#[test]
+fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
+    let mut ctx = test_ctx();
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+    for d in [&src, &dest] {
+        std::fs::create_dir_all(d.join("Photos")).expect("mkdir");
+        std::fs::write(d.join("Photos/a.jpg"), "x").expect("write");
+    }
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    ex.action_deadline = std::time::Duration::from_millis(800);
+    ex.held = Some(Default::default());
+    let (from, into) = (src.join("Photos"), dest.clone());
+    let check = move || -> JobDone {
+        for _ in 0..8 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(reprisefs::progress::go_on());
+        }
+        Box::new(move |ex, ctx| ex.put_all(&[from], &into, &|_| Some(DropOp::Copy), false, ctx))
+    };
+    ex.check_put(&dest, "Paste", check, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    assert!(matches!(ex.dialog(), Some(Dialog::Replace(_))));
+}
+
+#[test]
+fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
+    let mut ctx = test_ctx();
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+    for d in [&src, &dest] {
+        std::fs::create_dir_all(d.join("Photos")).expect("mkdir");
+        std::fs::write(d.join("Photos/a.jpg"), "x").expect("write");
+    }
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    ex.action_deadline = std::time::Duration::from_millis(20);
+    ex.held = Some(Default::default());
+    let (answer, answers) = std::sync::mpsc::channel::<()>();
+    let (tell, found) = std::sync::mpsc::channel();
+    let (from, into) = (src.join("Photos"), dest.clone());
+    let check = move || -> JobDone {
+        answers.recv().expect("the entry answers in the end");
+        let put = (from.as_path(), DropOp::Copy, false);
+        tell.send(reprisefs::replace::clashes([put], &into))
+            .expect("the test waits");
+        Box::new(|_, _| panic!("a look given up lands nothing"))
+    };
+    ex.check_put(&dest, "Paste", check, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    match ex.dialog() {
+        Some(Dialog::Message { text, .. }) => {
+            assert_eq!(&**text, "The location is not responding.")
+        }
+        _ => panic!("the give-up box is up"),
+    }
+    assert!(!ex.busy());
+    answer.send(()).expect("the look waits");
+    let found = found.recv_timeout(std::time::Duration::from_secs(30));
+    assert_eq!(found, Ok(vec![None]), "it looks at nothing more");
+    ex.wake(&mut ctx);
+}

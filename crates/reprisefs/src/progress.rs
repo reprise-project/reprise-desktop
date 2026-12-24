@@ -881,6 +881,57 @@ pub(crate) fn step() {
     });
 }
 
+/// One [`step`] of a [`Look`], and whether it goes on: false once it was given up or dropped.
+pub fn go_on() -> bool {
+    step();
+    !current().is_some_and(|m| m.cancelled())
+}
+
+/// A read on a thread of the host's that goes through a tree, given up once its steps
+/// ([`go_on`]) stand still, as [`watch`] gives up on a job. Dropping it stops the read.
+#[derive(Default)]
+pub struct Look {
+    meter: Arc<Meter>,
+    ended: Arc<AtomicBool>,
+    gave_up: Arc<AtomicBool>,
+}
+
+impl Look {
+    /// `read`, for its thread: None when the look was given up or dropped before it ended, as
+    /// what it read is cut short then.
+    pub fn over<T, F: FnOnce() -> T>(&self, read: F) -> impl FnOnce() -> Option<T> + use<T, F> {
+        let (meter, ended) = (self.meter.clone(), self.ended.clone());
+        move || {
+            if meter.cancelled() {
+                return None;
+            }
+            let out = metered(&meter, read);
+            (!ended.swap(true, Ordering::AcqRel)).then_some(out)
+        }
+    }
+
+    /// Gives it up, then runs `wake`, once it stands still for `deadline` from now on.
+    pub fn give_up_after(&self, deadline: Duration, wake: impl FnOnce() + Send + 'static) {
+        let gave_up = self.gave_up.clone();
+        let (meter, ended) = (&self.meter, &self.ended);
+        watch(meter, ended, deadline, Clock::Real, "look", move |_| {
+            gave_up.store(true, Ordering::Release);
+            wake();
+        });
+    }
+
+    pub fn gave_up(&self) -> bool {
+        self.gave_up.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        self.ended.store(true, Ordering::Release);
+        self.meter.cancel();
+    }
+}
+
 /// Run `f`, a flush, outside this thread's job's [`watch`] ([`Meter::flush_wait`]).
 pub(crate) fn flushing<T>(f: impl FnOnce() -> T) -> T {
     match current() {
@@ -1285,6 +1336,35 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         end(&m);
         done.recv_timeout(Duration::from_secs(2))
+    }
+
+    #[test]
+    fn a_look_goes_on_while_it_steps_and_ends_once_it_is_given_up_or_dropped() {
+        let deadline = Duration::from_millis(400);
+        let look = Look::default();
+        look.give_up_after(deadline, || {});
+        let read = look.over(|| {
+            for _ in 0..10 {
+                std::thread::sleep(deadline / 8);
+                assert!(go_on());
+            }
+            7
+        });
+        assert_eq!((read(), look.gave_up()), (Some(7), false));
+
+        let look = Look::default();
+        let (woke, woken) = std::sync::mpsc::channel();
+        look.give_up_after(Duration::from_millis(20), move || woke.send(()).unwrap());
+        let read = look.over(|| {
+            woken.recv_timeout(Duration::from_secs(30)).unwrap();
+            go_on()
+        });
+        assert_eq!((read(), look.gave_up()), (None, true));
+
+        let look = Look::default();
+        let read = look.over(|| panic!("it never starts"));
+        drop(look);
+        assert_eq!(read(), None::<()>);
     }
 
     /// Polls a [`Headway`] every 25 ms of a made-up clock for 400 ms while `stirring` gives the
