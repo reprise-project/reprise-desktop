@@ -2389,6 +2389,28 @@ mod tests {
         }
 
         #[test]
+        fn a_layout_asked_for_while_the_panel_waits_for_its_display_is_saved_once_it_is_on() {
+            let (mut h, panel) = docked(false);
+            h.state.config.power.lid_close = PowerAction::Nothing;
+            lid(&mut h, SwitchState::On);
+            let dp = h.state.scene.outputs()[0].clone();
+            // Its last commit is still out.
+            h.state.test_retiring.push(panel.clone());
+            h.state.leave_layout(&dp);
+            h.state.update_layout();
+            assert!(
+                h.state.scene.outputs().is_empty(),
+                "the panel is on its way"
+            );
+            h.state.save_layout();
+            assert_eq!(saved_on(&h, &dp), None);
+            crate::backend::fake::retired(&mut h.state, &panel);
+            assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&panel));
+            assert_eq!(saved_on(&h, &panel), Some(true));
+            assert_eq!(saved_on(&h, &dp), Some(false));
+        }
+
+        #[test]
         fn picking_what_a_shut_lid_already_shows_keeps_the_panel_off_only_for_only() {
             use repriseconf::projection::Projection;
             let (mut h, panel) = docked(false);

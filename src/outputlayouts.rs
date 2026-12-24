@@ -37,6 +37,9 @@ pub struct SavedLayouts {
     /// The file did not answer when the connected set was last looked up: the lookup runs again
     /// once the state folder lands, unless a layout was saved meanwhile.
     pub(crate) owed: bool,
+    /// A save came while no monitor was on yet: it runs once a queued enable is through
+    /// ([`State::reenable`]).
+    unsaved: bool,
     /// The login screen's layout, for a first start.
     pub first: std::path::PathBuf,
     /// An account's first session under reprise-login, which has saved no layout and taken none
@@ -55,6 +58,7 @@ impl Default for SavedLayouts {
             refused: Vec::new(),
             path: file(),
             owed: false,
+            unsaved: false,
             first: first_file(),
             may_seed: false,
         }
@@ -267,6 +271,18 @@ impl State {
         self.light_a_monitor();
     }
 
+    /// `output`'s display is free for the enable queued on it, and a layout that waited for it is
+    /// saved. When the device refuses it and no monitor is on, another comes on, which is no layout
+    /// anybody picked.
+    pub(crate) fn reenable(&mut self, output: &Output) {
+        self.set_in_layout(output, true);
+        let on = self.scene.outputs().contains(output);
+        self.light_a_monitor();
+        if on && std::mem::take(&mut self.saved_layouts.unsaved) {
+            self.save_layout();
+        }
+    }
+
     /// With no monitor in the layout or on its way there, put in the built-in panel, else every
     /// monitor.
     fn light_a_monitor(&mut self) {
@@ -302,6 +318,7 @@ impl State {
             return false;
         }
         self.saved_layouts.set = set;
+        self.saved_layouts.unsaved = false;
         let seen = (self.saved_layouts.seen)
             .get_or_insert_with(|| displays::outputs_fingerprint(&self.config.outputs))
             .clone();
@@ -577,8 +594,10 @@ impl State {
         }
         let heads = crate::backend::heads(self);
         if !heads.iter().any(|h| h.enabled) {
+            self.saved_layouts.unsaved = true;
             return;
         }
+        self.saved_layouts.unsaved = false;
         let named = self.primary_name();
         let primary = (heads.iter())
             .map(|h| &h.output)
@@ -1368,6 +1387,27 @@ mod tests {
         h.state.test_enable = vec![(0, Enable::Queued)];
         unplug_scan(&mut h, &b);
         assert_eq!(queued(&h), ["eDP-1"]);
+    }
+
+    #[test]
+    fn a_queued_panel_the_device_then_refuses_lights_the_other_monitor() {
+        let mut h = crate::harness::Harness::new();
+        // Its mode 1, so that refusing mode 0 refuses the panel alone.
+        let a = driven(&mut h, "DP-1", "A");
+        with_hd(&a).change_current_state(Some(hd()), None, None, None);
+        a.set_preferred(hd());
+        let b = driven(&mut h, "DP-2", "B");
+        let panel = driven(&mut h, "eDP-1", "P");
+        show_only(&mut h, 1, &b);
+        h.state.test_enable = vec![(0, Enable::Queued)];
+        unplug_scan(&mut h, &b);
+        assert_eq!(queued(&h), ["eDP-1"]);
+        h.state.test_enable = vec![(0, Enable::Refused)];
+        h.state.save_layout();
+        crate::backend::fake::retired(&mut h.state, &panel);
+        assert_eq!(h.state.scene.outputs(), [a]);
+        let saved = h.state.saved_layout_of(&panel);
+        assert!(saved.is_none(), "the stand-in is not saved as the layout");
     }
 
     #[test]

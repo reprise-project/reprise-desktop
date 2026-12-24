@@ -68,12 +68,12 @@ pub(super) fn disable(state: &mut State, output: &Output) -> bool {
 }
 
 /// `output`'s commit thread ended: an enable queued meanwhile runs, as `Step::Reenable` does.
-fn retired(state: &mut State, output: &Output) {
+pub fn retired(state: &mut State, output: &Output) {
     state.test_retiring.retain(|o| o != output);
     let queued = state.test_reenable.iter().position(|o| o == output);
     if queued.map(|i| state.test_reenable.remove(i)).is_some() && state.test_heads.contains(output)
     {
-        state.set_in_layout(output, true);
+        state.reenable(output);
     }
 }
 
