@@ -13,6 +13,7 @@ use crate::inputlink::Asks;
 use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::{App, Ctx, Event, Reader, Reply, Waker, WinId};
+use reprisebus::asker::Asker;
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -466,6 +467,8 @@ pub struct Prompt {
     /// For a prompt whose accept and `others` open another window: a token is asked for on them,
     /// and the prompt goes once this has it.
     pub on_token: Option<OnToken>,
+    /// The program whose file the box is about ([`repriseapp::Extended::asked_by`]).
+    pub asked_by: Option<Asker>,
     /// Set by the first answer or close; a builder starts it false.
     pub answered: bool,
 }
@@ -671,6 +674,10 @@ impl repriseapp::Extended for Prompt {
         self.parent.clone()
     }
 
+    fn asked_by(&self, _win: WinId) -> Option<Asker> {
+        self.asked_by.clone()
+    }
+
     fn modal(&self) -> bool {
         self.modal
     }
@@ -746,6 +753,7 @@ mod tests {
             job: None,
             fit: None,
             on_token: None,
+            asked_by: None,
             answered: false,
         };
         let mut ctx = test_ctx(175);
@@ -784,6 +792,7 @@ mod tests {
             })),
             fit: None,
             on_token: None,
+            asked_by: None,
             answered: false,
         };
         let mut ctx = test_ctx(100);

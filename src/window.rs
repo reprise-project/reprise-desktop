@@ -58,9 +58,6 @@ pub const HELP_DIALOG_TAG: &str = "help-dialog";
 pub const FIXED_DIALOG_TAG: &str = "fixed-dialog";
 pub const FILE_DIALOG_TAG: &str = "file-dialog";
 pub const DEVICE_PROMPT_TAG: &str = "device-prompt";
-/// Before the pid of the process whose unlock waits for a password box, heard only from
-/// reprise-polkit ([`crate::mapfocus::names_asker`]).
-pub const ASKED_BY_TAG: &str = "asked-by:";
 /// A floating tool window, such as a toolbar for a canvas: it opens beside its owner
 /// ([`beside`]).
 pub const TOOL_WINDOW_TAG: &str = "tool-window";
@@ -406,8 +403,9 @@ pub struct Window {
     pub asks: bool,
     /// Mapped while another prompt had the keyboard, which has not come to its family since.
     pub waits: bool,
-    /// The process whose unlock a password box says it is for ([`ASKED_BY_TAG`]).
-    pub asked_by: Option<i32>,
+    /// The program the window's tag says it is for: whose unlock waits for the password box, or
+    /// who handed over the file the box is about.
+    pub asked_by: Option<reprisebus::asker::Asker>,
     /// The dialog this window stands over: a Browse... file dialog child's
     /// (`dialogview::browse`), stacked over the dialogs and owned by that dialog.
     pub over_dialog: Option<u64>,
@@ -1057,14 +1055,13 @@ impl State {
     }
 
     pub fn set_tag(&mut self, w: WindowId, tag: &str) {
+        let (tag, asked_by) = reprisebus::asker::Asker::split(tag);
         let file_dialog = tag == FILE_DIALOG_TAG;
         let device_prompt = tag == DEVICE_PROMPT_TAG;
         let tool = tag == TOOL_WINDOW_TAG;
-        let asked_by = tag.strip_prefix(ASKED_BY_TAG).map(|p| p.parse().ok());
         let place = (!file_dialog
             && !device_prompt
             && !tool
-            && asked_by.is_none()
             && !tag.is_empty()
             && DialogTag::from_tag(tag) == DialogTag::None)
             .then(|| capped(tag.to_string()));
@@ -1078,7 +1075,7 @@ impl State {
         };
         let retagged = std::mem::replace(&mut win.device_prompt, device_prompt) != device_prompt;
         win.tool = tool;
-        win.asked_by = asked_by.flatten();
+        win.asked_by = asked_by;
         if retagged {
             self.refresh_prompt(w);
         }

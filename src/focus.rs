@@ -42,7 +42,10 @@ impl State {
                     crate::layer::focus_layer(self, &s);
                 }
             }
-            Next::Window(w) => self.focus_window(self.waiting_over(w)),
+            Next::Window(w) => {
+                let to = self.waiting_over(w);
+                self.focus_window(to);
+            }
             Next::Nobody => {
                 self.enter_keyboard(None);
                 self.restack();
@@ -629,7 +632,8 @@ impl State {
             // Once `owner` shows, so a fullscreen window over it counts.
             Keys::LastHolder => self.modal_target(self.last_holder(owner)),
         };
-        let cleared = self.clear_attention(owner) | self.clear_attention(w);
+        let cleared =
+            self.clear_attention(owner) | self.clear_attention(w) | self.clear_attention(home);
         if w != owner || self.owner(w).is_some() {
             if let Some(tree) = self.win(home).map(|x| x.tree) {
                 self.scene.raise_to_top(tree);
@@ -825,8 +829,12 @@ impl State {
 
     /// Who holds the keyboard as `w` maps.
     fn holder_over(&self, w: WindowId) -> Option<mapfocus::Holder> {
-        let window = self
-            .focused
+        self.holder_in(self.focused, w)
+    }
+
+    /// Who holds the keyboard over `w` with `front` in front.
+    fn holder_in(&self, front: Option<WindowId>, w: WindowId) -> Option<mapfocus::Holder> {
+        let window = front
             .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
             .map(|f| mapfocus::Holder {
                 client: self.connection_key(f),
@@ -867,7 +875,14 @@ impl State {
         if self.desktop_locked() || !self.focuses_on_press(w) {
             return false;
         }
-        let (lineage, session) = (self.client_pid(w).map(mapfocus::lineage)).unwrap_or_default();
+        let holder = (self.holder_over(w)).map(|h| mapfocus::Holder { owns: false, ..h });
+        self.process_takes_focus(self.client_pid(w), holder)
+    }
+
+    /// Whether process `pid` takes the keyboard from `holder` with a window it maps now: the
+    /// holder's program started it, or the user did and has not turned since. Its launch stays.
+    fn process_takes_focus(&self, pid: Option<i32>, holder: Option<mapfocus::Holder>) -> bool {
+        let (lineage, session) = pid.map(mapfocus::lineage).unwrap_or_default();
         let launch = mapfocus::peek_launch(&lineage, session, self.turns.count());
         let new = mapfocus::Arrival {
             lineage: &lineage,
@@ -875,9 +890,42 @@ impl State {
             launched: launch.is_some_and(|l| self.launch_counts(&l)),
             ..Default::default()
         };
-        let holder = (self.holder_over(w)).map(|h| mapfocus::Holder { owns: false, ..h });
         mapfocus::takes_focus(&new, holder)
             || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f))
+    }
+
+    /// Whether `w`, coming up over `front`, is reprise-portal's box about a file that another
+    /// program handed over, right after input: it gets no keyboard (docs/security.md).
+    pub(crate) fn handed_over_elsewhere(&self, w: WindowId, front: Option<WindowId>) -> bool {
+        let asker = (self.win(w).filter(|x| x.consent)).and_then(|x| x.asked_by.as_ref());
+        let Some(asker) = asker else {
+            return false;
+        };
+        let now = std::time::Instant::now();
+        if !self.turns.input_within(mapfocus::JUST_TYPED, now) {
+            return false;
+        }
+        let pid = asker.pid.and_then(|p| i32::try_from(p).ok());
+        !(self.process_takes_focus(pid, self.holder_in(front, w))
+            || (asker.app_id.as_deref()).is_some_and(|app| self.shows_app(front, app)))
+    }
+
+    /// Whether `front`, no dialog over it, is of the program xdg-desktop-portal calls `app`: its
+    /// sandbox's app, or outside one the desktop entry its app id names.
+    fn shows_app(&self, front: Option<WindowId>, app: &str) -> bool {
+        if self.reprise_types() || self.desktop_holds() {
+            return false;
+        }
+        let Some(front) = front.and_then(|f| self.win(f)) else {
+            return false;
+        };
+        if let Ok(Some(own)) = crate::sandbox::window_app(front) {
+            return own == app;
+        }
+        (self.desktop_id_of(app)).is_some_and(|id| {
+            self.desktop_id_of(&front.app_id()).as_ref() == Some(&id)
+                && crate::sandbox::may_claim(front, &id)
+        })
     }
 
     /// How `w`, mapping, opens when its program asks that it not be given the keyboard

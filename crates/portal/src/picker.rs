@@ -611,6 +611,7 @@ fn prompt(
         job: None,
         fit: Some(FormScroll::new(&["share", "cancel"], lay).head(&["prompt"])),
         on_token: None,
+        asked_by: None,
         answered: false,
     }
 }

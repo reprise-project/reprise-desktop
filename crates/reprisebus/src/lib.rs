@@ -13,6 +13,7 @@ pub mod airplane;
 pub mod appearance;
 pub mod application;
 pub mod appslice;
+pub mod asker;
 pub mod avahi;
 pub mod bluez;
 pub mod bolt;
