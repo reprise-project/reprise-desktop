@@ -803,7 +803,8 @@ impl KeyringGrant {
     }
 }
 
-fn runs_prompter(pid: i32) -> bool {
+/// Whether process `pid` runs one of [`KEYRING_PROMPTERS`].
+pub fn runs_prompter(pid: i32) -> bool {
     use std::os::unix::ffi::OsStrExt;
     #[cfg(test)]
     if pid == TEST_PROMPTER_PID {

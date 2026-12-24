@@ -750,8 +750,12 @@ pub(crate) fn forward<D: 'static>(
 struct TiState {
     enabled: bool,
     cursor: Option<Rect>,
+    /// The field takes a password or a PIN, or hides what is typed. A client may leave it unsaid
+    /// for the next such field, so turning the text input off and on keeps it.
+    secret: bool,
     pending_enable: Option<bool>,
     pending_cursor: Option<Rect>,
+    pending_secret: Option<bool>,
 }
 
 impl TiState {
@@ -770,17 +774,18 @@ impl TiState {
                     self.pending_cursor = Some(Rect::new(x, y, w, h));
                 }
             }
+            zwp_text_input_v3::REQ_SET_CONTENT_TYPE_OPCODE => {
+                if let [hint, purpose] = *ints {
+                    self.pending_secret = Some(hides_text(hint as u32, purpose as u32));
+                }
+            }
             zwp_text_input_v3::REQ_COMMIT_OPCODE => {
-                match self.pending_enable.take() {
-                    Some(true) => {
-                        self.enabled = true;
-                        self.cursor = None;
-                    }
-                    Some(false) => {
-                        self.enabled = false;
-                        self.cursor = None;
-                    }
-                    None => {}
+                if let Some(on) = self.pending_enable.take() {
+                    self.enabled = on;
+                    self.cursor = None;
+                }
+                if let Some(secret) = self.pending_secret.take() {
+                    self.secret = secret;
                 }
                 if let Some(c) = self.pending_cursor.take() {
                     self.cursor = Some(c);
@@ -792,8 +797,19 @@ impl TiState {
     }
 }
 
-/// A text input Smithay made, wrapped so Reprise sees its enable state and
-/// cursor rectangle: Smithay keeps them to itself and hands the rectangle
+/// Whether a content type is a password field's. `sensitive_data` alone is not: it only asks that
+/// the text is not kept.
+fn hides_text(hint: u32, purpose: u32) -> bool {
+    use zwp_text_input_v3::{ContentHint, ContentPurpose};
+    ContentHint::from_bits_truncate(hint).contains(ContentHint::HiddenText)
+        || matches!(
+            ContentPurpose::try_from(purpose),
+            Ok(ContentPurpose::Password | ContentPurpose::Pin)
+        )
+}
+
+/// A text input Smithay made, wrapped so Reprise sees its enable state, whether it takes a
+/// password, and its cursor rectangle: Smithay keeps them to itself and hands the rectangle
 /// on only to an input method's popup, which an input method makes only
 /// when it has candidates to show. The pickers open at that caret, and a
 /// zoom follows it.
@@ -814,6 +830,7 @@ impl ObjectData<State> for TiPeek {
             .iter()
             .filter_map(|a| match a {
                 Argument::Int(i) => Some(*i),
+                Argument::Uint(u) => Some(*u as i32),
                 _ => None,
             })
             .collect();
@@ -1137,7 +1154,7 @@ impl State {
             return false;
         }
         let mods = keyboard.modifier_state();
-        // A chord neither starts nor ends a sequence.
+        // `compose_chord` has seen to a chord.
         if mods.ctrl || mods.alt || mods.logo {
             return false;
         }
@@ -1158,9 +1175,53 @@ impl State {
         press.took
     }
 
+    /// The press of `code`, whoever it goes to but the lock or the login screen: a shortcut drops
+    /// the sequence begun in the focused client's field and in Reprise's own
+    /// ([`reprisekit::compose::Sequence::chord`]).
+    pub fn compose_chord(&mut self, code: Keycode) {
+        if self.ime.compose.is_none() && self.ime.own_compose.is_none() {
+            return;
+        }
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let mods = keyboard.modifier_state();
+        if !(mods.ctrl || mods.alt || mods.logo) || keyboard.pressed_keys().contains(&code) {
+            return;
+        }
+        let sym = keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            // SAFETY: the state is only read here; no reference to it outlives the lock.
+            unsafe { xkb.state() }.key_get_one_sym(code).raw()
+        });
+        let mut field = None;
+        (self.seat.text_input()).with_active_text_input(|ti, _| field = Some(ti.id()));
+        // The keyring's prompt hides its text and does not say so.
+        let prompter = (self.client_hearing_keys())
+            .and_then(|s| self.surface_pid(&s))
+            .is_some_and(crate::mapfocus::runs_prompter);
+        let ime = &mut self.ime;
+        if let Some(compose) = ime.compose.as_mut() {
+            let ti = field.and_then(|id| ime.cursors.get(&id));
+            compose.chord(sym, prompter || ti.is_some_and(|ti| ti.secret));
+        }
+        if let Some((field, compose)) = ime.own_compose.as_mut() {
+            let drawn = ime.drawn.as_ref().filter(|d| d.editor == field.editor);
+            compose.chord(sym, drawn.is_some_and(|d| d.spot.secret));
+        }
+    }
+
     /// The keyboard went to another field: a sequence begun in the last one ends.
     pub fn end_client_compose(&mut self) {
         self.ime.compose = None;
+    }
+
+    /// The keyboard entered another window, where a client says anew what its field takes.
+    pub fn text_inputs_entered(&mut self) {
+        self.end_client_compose();
+        for ti in self.ime.cursors.values_mut() {
+            ti.secret = false;
+        }
     }
 
     pub fn ime_sync_grab(&mut self) {
@@ -1801,6 +1862,40 @@ mod tests {
             (true, None),
             "enabled again from clean"
         );
+    }
+
+    #[test]
+    fn a_text_input_is_a_password_field_from_the_commit_that_says_so() {
+        use zwp_text_input_v3::{
+            ContentPurpose, REQ_COMMIT_OPCODE as COMMIT, REQ_ENABLE_OPCODE as ENABLE,
+            REQ_SET_CONTENT_TYPE_OPCODE as CONTENT,
+        };
+        let password = [0, u32::from(ContentPurpose::Password) as i32];
+        let mut ti = TiState::default();
+        ti.take(ENABLE, &[]);
+        ti.take(CONTENT, &password);
+        assert!(!ti.secret, "nothing before the commit");
+        ti.take(COMMIT, &[]);
+        ti.take(COMMIT, &[]);
+        assert!(ti.secret, "a bare commit keeps it");
+        ti.take(CONTENT, &[0, 0]);
+        ti.take(COMMIT, &[]);
+        assert!(!ti.secret, "a later commit makes it a plain field");
+    }
+
+    /// Qt sends the kind of a field once for all its fields of that kind.
+    #[test]
+    fn a_text_input_turned_off_and_on_again_stays_a_password_field() {
+        use zwp_text_input_v3::{
+            ContentPurpose, REQ_COMMIT_OPCODE as COMMIT, REQ_DISABLE_OPCODE as DISABLE,
+            REQ_ENABLE_OPCODE as ENABLE, REQ_SET_CONTENT_TYPE_OPCODE as CONTENT,
+        };
+        let mut ti = TiState::default();
+        ti.take(CONTENT, &[0, u32::from(ContentPurpose::Password) as i32]);
+        for op in [COMMIT, DISABLE, COMMIT, ENABLE, COMMIT] {
+            ti.take(op, &[]);
+        }
+        assert!(ti.enabled && ti.secret);
     }
 
     #[test]
@@ -2553,21 +2648,33 @@ mod harness_tests {
 #[cfg(test)]
 mod compose_tests {
     use crate::harness::{Harness, ImHeard, TestClient};
+    use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
+        ContentHint, ContentPurpose,
+    };
 
     const KEY_ENTER: u32 = 28;
     const KEY_LEFTCTRL: u32 = 29;
     const KEY_A: u32 = 30;
     const KEY_LEFTSHIFT: u32 = 42;
+    const KEY_X: u32 = 45;
     const KEY_B: u32 = 48;
+    const KEY_LEFTALT: u32 = 56;
+    const KEY_LEFTMETA: u32 = 125;
 
     /// A focused window whose client made a text input, under a table where a then b is "é".
     fn window() -> (Harness, TestClient) {
+        window_of(Harness::connect)
+    }
+
+    fn window_of(connect: impl FnOnce(&mut Harness) -> TestClient) -> (Harness, TestClient) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.compose = Some(crate::compose::table_of("<a> <b> : \"é\" eacute\n"));
-        let mut c = h.connect();
+        let mut c = connect(&mut h);
         c.text_input();
-        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.focus_window(t.id);
+        h.roundtrip(&mut c);
         (h, c)
     }
 
@@ -2696,6 +2803,108 @@ mod compose_tests {
         h.key(KEY_LEFTCTRL, false);
         h.roundtrip(&mut c);
         assert!(c.side.keys.contains(&(KEY_A, true)), "{:?}", c.side.keys);
+    }
+
+    /// `held` with X.
+    fn chord(h: &mut Harness, c: &mut TestClient, held: u32) {
+        h.key(held, true);
+        tap(h, c, &[KEY_X]);
+        h.key(held, false);
+        h.roundtrip(c);
+    }
+
+    #[test]
+    fn a_shortcut_drops_the_clients_waiting_sequence_and_the_next_letter_is_plain() {
+        for held in [KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA] {
+            let (mut h, mut c) = window();
+            enable(&mut h, &mut c);
+            tap(&mut h, &mut c, &[KEY_A]);
+            c.side.keys.clear();
+            chord(&mut h, &mut c, held);
+            assert!(c.side.keys.contains(&(KEY_X, true)), "{held}: the shortcut");
+            c.side.keys.clear();
+            tap(&mut h, &mut c, &[KEY_B]);
+            assert_eq!(c.side.keys, [(KEY_B, true), (KEY_B, false)], "{held}");
+            assert_eq!(c.side.text_commits, [""; 0], "{held}");
+        }
+    }
+
+    #[test]
+    fn a_modifier_or_a_key_held_since_before_leaves_the_clients_sequence_waiting() {
+        let (mut h, mut c) = window();
+        enable(&mut h, &mut c);
+        h.key(KEY_X, true);
+        tap(&mut h, &mut c, &[KEY_A]);
+        tap(&mut h, &mut c, &[KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTSHIFT]);
+        h.key(KEY_LEFTCTRL, true);
+        tap(&mut h, &mut c, &[KEY_LEFTSHIFT]);
+        h.key(KEY_X, true);
+        h.key(KEY_LEFTCTRL, false);
+        tap(&mut h, &mut c, &[KEY_B]);
+        assert_eq!(c.side.text_commits, ["é"]);
+    }
+
+    #[test]
+    fn a_shortcut_in_a_clients_password_field_leaves_the_sequence_waiting() {
+        let (none, hidden) = (ContentHint::None, ContentHint::HiddenText);
+        for (hint, purpose, waits) in [
+            (none, ContentPurpose::Password, true),
+            (none, ContentPurpose::Pin, true),
+            (hidden, ContentPurpose::Normal, true),
+            (ContentHint::SensitiveData, ContentPurpose::Normal, false),
+        ] {
+            let (mut h, mut c) = window();
+            c.side.text_inputs[0].enable();
+            c.side.text_inputs[0].set_content_type(hint, purpose);
+            c.side.text_inputs[0].commit();
+            h.roundtrip(&mut c);
+            for held in [KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA] {
+                c.side.text_commits.clear();
+                tap(&mut h, &mut c, &[KEY_A]);
+                chord(&mut h, &mut c, held);
+                tap(&mut h, &mut c, &[KEY_B]);
+                let typed = c.side.text_commits == ["é"];
+                assert_eq!(typed, waits, "{hint:?} {purpose:?} {held}");
+            }
+        }
+    }
+
+    /// Whether a sequence begun before Ctrl+X still composes after it.
+    fn waits_through_a_chord(h: &mut Harness, c: &mut TestClient) -> bool {
+        c.side.text_commits.clear();
+        tap(h, c, &[KEY_A]);
+        chord(h, c, KEY_LEFTCTRL);
+        tap(h, c, &[KEY_B]);
+        c.side.text_commits == ["é"]
+    }
+
+    #[test]
+    fn a_second_password_field_whose_kind_goes_unsaid_keeps_the_sequence_waiting() {
+        let (mut h, mut c) = window();
+        c.side.text_inputs[0].set_content_type(ContentHint::HiddenText, ContentPurpose::Password);
+        enable(&mut h, &mut c);
+        let ti = &c.side.text_inputs[0];
+        ti.disable();
+        ti.commit();
+        ti.enable();
+        ti.set_cursor_rectangle(4, 40, 1, 12);
+        ti.commit();
+        h.roundtrip(&mut c);
+        assert!(waits_through_a_chord(&mut h, &mut c));
+
+        let first = h.state.windows[0].id;
+        h.map_toplevel(&mut c, "test.other", 300, 200);
+        h.state.focus_window(first);
+        h.roundtrip(&mut c);
+        enable(&mut h, &mut c);
+        assert!(!waits_through_a_chord(&mut h, &mut c), "entered anew");
+    }
+
+    #[test]
+    fn a_shortcut_in_the_keyrings_prompt_leaves_the_sequence_waiting() {
+        let (mut h, mut c) = window_of(|h| h.connect_as(crate::mapfocus::TEST_PROMPTER_PID));
+        enable(&mut h, &mut c);
+        assert!(waits_through_a_chord(&mut h, &mut c));
     }
 
     #[test]

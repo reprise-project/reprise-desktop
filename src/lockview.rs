@@ -2159,6 +2159,22 @@ mod tests {
     }
 
     #[test]
+    fn a_chord_in_the_lock_screens_password_leaves_a_dead_key_waiting() {
+        const KEY_LEFTCTRL: u32 = 29;
+        const KEY_X: u32 = 45;
+        const KEY_LEFTMETA: u32 = 125;
+        for held in [KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA] {
+            let mut h = german_lock();
+            tap(&mut h, DEAD_CIRCUMFLEX);
+            h.key(held, true);
+            tap(&mut h, KEY_X);
+            h.key(held, false);
+            tap(&mut h, KEY_E);
+            assert_eq!(console(&mut h).input(), "ê", "^, {held} with X, e");
+        }
+    }
+
+    #[test]
     fn a_dead_key_in_a_password_shows_nothing_and_loses_no_key() {
         const KEY_BACKSPACE: u32 = 14;
         const KEY_TAB: u32 = 15;

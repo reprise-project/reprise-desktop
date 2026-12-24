@@ -205,7 +205,7 @@ pub fn spot_logical(mut spot: TextSpot, scale: i32) -> TextSpot {
 /// None until the first draw.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct OwnField {
-    editor: Editor,
+    pub editor: Editor,
     drawn: Option<Rect>,
 }
 

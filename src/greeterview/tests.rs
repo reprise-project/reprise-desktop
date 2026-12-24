@@ -209,6 +209,32 @@ fn alt_on_the_login_screen_underlines_the_labels_and_types_nothing() {
     assert_eq!(model(&h).name.text(), "");
 }
 
+#[test]
+fn a_chord_on_the_login_screen_leaves_a_sequence_waiting() {
+    const KEY_X: u32 = 45;
+    const KEY_B: u32 = 48;
+    let table = crate::compose::table_of("<a> <b> : \"é\" eacute\n");
+    for part in [Part::Name, Part::Password] {
+        for held in [LEFTCTRL, LEFTALT, LEFTMETA] {
+            let (mut h, _d) = login(repriselogin::Interface::Classic);
+            if part == Part::Password {
+                tap(&mut h, &[KEY_N, ENTER]);
+            }
+            assert_eq!(model(&h).focus, part);
+            view(&mut h).compose = Some(crate::compose::Compose::over(&table));
+            tap(&mut h, &[KEY_A]);
+            chord(&mut h, &[held, KEY_X]);
+            tap(&mut h, &[KEY_B]);
+            let m = model(&h);
+            let typed = match part {
+                Part::Password => m.password.text(),
+                _ => m.name.text(),
+            };
+            assert_eq!(typed, "é", "{part:?}: a, {held} with X, b");
+        }
+    }
+}
+
 /// Classic with "anna" and "pw" typed and sent, the password prompt answered.
 fn logged_in() -> (Harness, Daemon) {
     let (mut h, mut d) = login(repriselogin::Interface::Classic);
