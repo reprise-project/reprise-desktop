@@ -884,17 +884,21 @@ impl Explorer {
         let hot = self.tree_hover(free, x, y, ctx);
         let view_hot = self.view_hover(free, x, y, ctx);
         let mut reply = self.hover_motion(x, y, ctx);
-        reply.redraw |= (tree_lit && ctx.styled()) || hot;
-        if (view_bars || view_hot) && !reply.redraw {
-            let frame = self.layout(ctx).view;
-            reply.changed = self.sv.relit(&self.view_layout(frame, ctx), was);
+        if reply.redraw {
+            return reply;
+        }
+        let lay = self.layout(ctx);
+        if (tree_lit && ctx.styled()) || hot {
+            reply.changed.extend(lay.tree);
+        }
+        if view_bars || view_hot {
+            (reply.changed).extend(self.sv.relit(&self.view_layout(lay.view, ctx), was));
         }
         reply
     }
 
     /// The navigation pane's expanders fade in while the pointer is over the pane or the pane
-    /// has the keyboard, and out after: whether they changed (a redraw) and whether they still
-    /// fade (a tick).
+    /// has the keyboard, and out after: whether they changed and whether they still fade (a tick).
     pub(crate) fn nav_fade(&mut self) -> (bool, bool) {
         if self.tree.style != treeview::Style::Nav {
             return (false, false);

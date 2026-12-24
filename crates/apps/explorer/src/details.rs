@@ -545,7 +545,12 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(30));
         ex.event(MAIN, Event::Blink, &mut ctx);
         assert_eq!(ex.tree.expanders.level(), level);
-        assert!(ex.event(MAIN, Event::Tick, &mut ctx).redraw);
+        let ticked = ex.event(MAIN, Event::Tick, &mut ctx);
+        let tree = ex.layout(&ctx).tree.expect("the navigation pane");
+        assert!(
+            !ticked.redraw && ticked.changed.contains(&tree),
+            "it draws the tree alone"
+        );
         assert!(ex.tree.expanders.level() > level);
     }
 

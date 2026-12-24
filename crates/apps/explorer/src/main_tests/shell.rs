@@ -1565,6 +1565,127 @@ fn a_classic_window_draws_nothing_for_a_hover_over_its_entries() {
     assert_eq!(sweep(plain(Interface::Classic), Details, 100), 0);
 }
 
+/// Types in the Address and the Search field, each key let go before the next, comparing every
+/// frame with a whole one; the most of the window, in percent, one draws. With `hosted` the lists
+/// under the fields show on popups, and a letter draws its field alone.
+fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
+    use repriseapp::{Frame, FrameCheck};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("deep")).expect("a folder");
+    for i in 0..30 {
+        std::fs::write(dir.path().join(format!("Report {i} gj.txt")), "x").expect("write");
+    }
+    ctx.theme = ctx.theme.with_text_size(pct);
+    ctx.size = (900, 600);
+    let key = |sym: u32, shift: bool, utf8: Option<&str>| repriseapp::KeyInput {
+        sym,
+        utf8: utf8.map(str::to_string),
+        mods: repriseapp::Mods {
+            shift,
+            ..Default::default()
+        },
+        edit: reprisekit::textedit::key_for(sym, false, shift, utf8),
+    };
+    let mut most = 0;
+    for (field, scale) in [
+        (Focus::Address, 1),
+        (Focus::Search, 1),
+        (Focus::Address, 2),
+        (Focus::Search, 2),
+    ] {
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.focus = field;
+        let complete = ex.address.combo.complete.as_mut();
+        complete.expect("a completion").list.hosted = hosted;
+        ex.terms.list.hosted = hosted;
+        let mut app = window(ex);
+        let _ = app.event(MAIN, Event::Resized, &mut ctx);
+        let _ = app.event(MAIN, Event::Focus(true), &mut ctx);
+        let target = reprisekit::raster::Target::plain(scale);
+        let mut frames = FrameCheck::new(&mut app, MAIN, target, &mut ctx);
+        let letters = |s: &str| -> Vec<_> {
+            (s.chars())
+                .map(|c| key(c as u32, false, Some(&c.to_string())))
+                .collect()
+        };
+        let (shift_left, back) = (
+            key(keysym::LEFT, true, None),
+            key(keysym::BACKSPACE, false, None),
+        );
+        let mut keys = letters("tmp gj");
+        keys.extend([shift_left.clone(), shift_left, back.clone()]);
+        keys.push(key(keysym::HOME, false, None));
+        if field == Focus::Address {
+            // The list of the folder's own folders opens over the files, shortens and closes.
+            let all = [key(keysym::HOME, false, None), key(keysym::END, true, None)];
+            let typed = letters(&format!("{}/", dir.path().display()));
+            for k in all.into_iter().chain(typed) {
+                frames.event(&mut app, Event::Key(k), &mut ctx);
+            }
+            let open = |app: &Lazy| {
+                let ex = app.inner.as_ref().expect("the window");
+                (ex.address.combo.complete.as_ref()).is_some_and(|pc| pc.is_open())
+            };
+            let late = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !open(&app) {
+                assert!(std::time::Instant::now() < late, "no list");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                frames.event(&mut app, Event::Wake, &mut ctx);
+            }
+            frames.event(&mut app, Event::KeyUp(back.clone()), &mut ctx);
+            keys = letters("dex");
+            keys.extend([back.clone(), back.clone(), back.clone(), back]);
+        }
+        // A slow frame can outlast the pause after which the folder narrows to the text.
+        let restart_pause = |app: &mut Lazy| {
+            app.inner.as_mut().expect("the window").narrow = Default::default();
+        };
+        for (n, k) in keys.into_iter().enumerate() {
+            let what = format!("{field:?}, {k:?}");
+            restart_pause(&mut app);
+            match frames.event(&mut app, Event::Key(k.clone()), &mut ctx) {
+                Frame::Parts(areas, _) => {
+                    if hosted {
+                        let ex = app.inner.as_ref().expect("the window");
+                        let rect = match field {
+                            Focus::Address => ex.address_layout(&ctx).map(|l| l.field),
+                            _ => ex.search_rect(&ctx),
+                        };
+                        assert_eq!(areas, [rect.expect("the field")], "{what}");
+                    }
+                    let px: i32 = areas.iter().map(|r| r.width * r.height).sum();
+                    most = most.max(px * 100 / (ctx.size.0 * ctx.size.1));
+                }
+                other => assert!(n == 0, "{what}: {other:?}"),
+            }
+            restart_pause(&mut app);
+            let up = frames.event(&mut app, Event::KeyUp(k), &mut ctx);
+            assert_eq!(up, Frame::None, "{what}");
+        }
+    }
+    most
+}
+
+#[test]
+fn typing_in_a_field_draws_the_field_as_a_whole_frame_does() {
+    use reprisekit::glass::Style;
+    for (ctx, pct) in [
+        (plain(Interface::Classic), 100),
+        (plain(Interface::Blue), 200),
+        (glass_in(Style::Glass, false), 100),
+        (glass_in(Style::Onyx, true), 200),
+    ] {
+        let most = typing(ctx, pct, false);
+        assert!(most < 50, "{most}% of the window");
+    }
+}
+
+#[test]
+fn typing_with_the_list_on_a_popup_draws_the_field_alone() {
+    typing(plain(Interface::Classic), 100, true);
+    typing(glass_in(reprisekit::glass::Style::Glass, false), 200, true);
+}
+
 /// Only a whole frame asks for the thumbnails of what scrolled into view.
 #[test]
 fn a_hover_right_after_a_scroll_leaves_the_frame_whole() {

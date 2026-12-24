@@ -419,7 +419,7 @@ fn a_click_in_the_folders_pane_opens_the_folder() {
     };
 
     let (x, y, i, a_path) = aim(&mut ex, &a, &ctx);
-    assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).redraw);
+    assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.tree.hot, Some(i), "a's label is hot");
     ex.pointer(press(x, y), &mut ctx);
     assert_eq!(ex.place, a, "the view went to a");

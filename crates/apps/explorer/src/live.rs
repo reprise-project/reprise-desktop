@@ -65,7 +65,9 @@ impl Explorer {
             self.address.combo.close_completion();
         }
         self.sync_nav_row();
-        reply.redraw |= tipped || (completing && !self.address.combo.completing());
+        // Typing that closed the list named its place.
+        let closed = completing && !self.address.combo.completing();
+        reply.redraw |= tipped || (closed && reply.changed.is_empty());
         reply
     }
 
