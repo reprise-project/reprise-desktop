@@ -1205,6 +1205,14 @@ impl Logon {
         }
     }
 
+    /// The conversation ended at a prompt nobody answered: the field takes a password again and
+    /// nothing is said.
+    pub fn reset(&mut self) {
+        self.note(Change::Idle);
+        self.forget();
+        self.busy = false;
+    }
+
     /// Text the conversation shows without asking anything.
     pub fn info(&mut self, text: String) {
         self.message = Some(text);
