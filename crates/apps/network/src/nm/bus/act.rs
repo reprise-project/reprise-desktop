@@ -10,8 +10,13 @@ use super::wifi::{
     uuid_of, wifi_settings, with_props, with_wep_keys, wpa3_gone,
 };
 use super::*;
+use crate::rules::{KEYRING_KEY, KEYRING_SETTING, KEYRING_UUID};
+use reprisebus::secrets::Secrets;
 use reprisekit::tr;
 use zbus::Variant;
+
+/// A secret an update sends: its setting, key and value.
+type Sent<'a> = (&'a str, &'a str, &'a str);
 
 /// Disable and Repair only log its error, since a device already down refuses it.
 async fn disconnect(conn: &Connection, device: &str) -> Result<(), Failure> {
@@ -333,7 +338,7 @@ async fn expect(uuid: &str, asked: Asked) -> Result<bool, Failure> {
 /// may change keeps them, and takes them back when the update fails.
 pub(super) async fn typed_update<T, E>(
     uuid: &str,
-    typed: &[(&str, &str, &str)],
+    typed: &[Sent<'_>],
     update: impl Future<Output = Result<T, E>>,
 ) -> Result<T, E> {
     if cfg!(test) || uuid.is_empty() || typed.is_empty() {
@@ -646,7 +651,7 @@ async fn vpn_secrets(
     Ok(vpn_secrets_of(&all))
 }
 
-fn hotspot_slot(psk: &str) -> (&'static str, &'static str, &str) {
+fn hotspot_slot(psk: &str) -> Sent<'_> {
     ("802-11-wireless-security", "psk", psk)
 }
 
@@ -926,25 +931,32 @@ fn now() -> u64 {
 /// How long the agent's SaveSecrets may take to land in the keyring after an update.
 const KEPT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The keyring is searched as NetworkManager doesn't tell whether the agent stored the secret. An
-/// item older than `since` may hold a key the profile no longer has.
-async fn kept_by_agent(uuid: &str, setting: &str, key: &str, since: u64) -> bool {
+async fn keyring() -> Option<Secrets> {
+    let session = reprisebus::session().ok()?;
+    (Secrets::connect(session).await)
+        .inspect_err(|e| log::info!("no Secret Service: {e}"))
+        .ok()
+}
+
+fn item_of<'a>(uuid: &'a str, (setting, key, _): Sent<'a>) -> HashMap<&'a str, &'a str> {
+    HashMap::from([
+        (KEYRING_UUID, uuid),
+        (KEYRING_SETTING, setting),
+        (KEYRING_KEY, key),
+    ])
+}
+
+/// The keyring is searched as NetworkManager doesn't tell whether the agent stored the secret.
+async fn kept_by_agent(uuid: &str, sent: Sent<'_>, since: u64) -> bool {
     #[cfg(test)]
     if let Some((_, kept)) = KEYRING.get() {
         return kept;
     }
-    let Ok(session) = reprisebus::session() else {
+    let Some(secrets) = keyring().await else {
         return false;
     };
-    let Ok(secrets) = reprisebus::secrets::Secrets::connect(session).await else {
-        return false;
-    };
-    let attributes = HashMap::from([
-        ("connection-uuid", uuid),
-        ("setting-name", setting),
-        ("setting-key", key),
-    ]);
-    let kept = secrets.appears(&attributes, since, KEPT_WAIT).await;
+    let item = item_of(uuid, sent);
+    let kept = secrets.holds(&item, sent.2, since, KEPT_WAIT).await;
     secrets.close().await;
     kept
 }
@@ -973,14 +985,18 @@ impl Kept {
     }
 }
 
-/// Puts the secrets `what` names, which the agent did not keep, back at flags 0 while the profile
-/// is still this user's alone. Tried twice, as the write before it just went through.
+/// Puts the `unkept` secrets, which the agent did not keep, back at flags 0 while the profile is
+/// still this user's alone. Tried twice, as the write before it just went through.
 async fn into_keyfile(
     conn: &Connection,
     path: &str,
-    what: &str,
+    unkept: &[Sent<'_>],
     fresh: impl Fn(HashMap<String, Props>) -> crate::wg::Settings,
 ) -> Kept {
+    let names: Vec<String> = (unkept.iter())
+        .map(|(setting, key, _)| format!("{setting}/{key}"))
+        .collect();
+    let what = names.join(", ");
     log::warn!("{what} isn't in the keyring; it goes back to the profile");
     let write = || {
         once_more(|| async {
@@ -1013,7 +1029,7 @@ async fn into_keyfile(
 /// With the secret's flags at 0 ([`into_keyfile`]).
 pub(super) fn back_in_profile(
     current: HashMap<String, Props>,
-    (setting, key, value): (&str, &str, &str),
+    (setting, key, value): Sent<'_>,
 ) -> crate::wg::Settings {
     let mut fresh = owned_to_values(current);
     let group = fresh.entry(setting.into()).or_default();
@@ -1028,23 +1044,29 @@ async fn keyring_or_keyfile(
     conn: &Connection,
     path: &str,
     uuid: &str,
-    slot: (&str, &str, &str),
+    sent: Sent<'_>,
     since: u64,
 ) -> Kept {
-    if kept_by_agent(uuid, slot.0, slot.1, since).await {
+    if kept_by_agent(uuid, sent, since).await {
         return Kept::Keyring;
     }
-    let what = format!("{}/{}", slot.0, slot.1);
-    into_keyfile(conn, path, &what, |c| back_in_profile(c, slot)).await
+    into_keyfile(conn, path, &[sent], |c| back_in_profile(c, sent)).await
 }
 
-/// Those of `keys` whose keyring item did not appear ([`kept_by_agent`]).
-async fn unkept<K: AsRef<str>>(uuid: &str, setting: &str, keys: Vec<K>, since: u64) -> Vec<K> {
-    let kept = (keys.iter()).map(|k| kept_by_agent(uuid, setting, k.as_ref(), since));
+/// Those of `sent` that go to the `agent` and are not in the keyring ([`kept_by_agent`]).
+async fn unkept<'a>(
+    uuid: &str,
+    sent: Vec<Sent<'a>>,
+    agent: &[impl AsRef<str>],
+    since: u64,
+) -> Vec<Sent<'a>> {
+    let to_agent = |(_, key, _): &Sent<'a>| agent.iter().any(|a| a.as_ref() == *key);
+    let sent: Vec<_> = sent.into_iter().filter(to_agent).collect();
+    let kept = (sent.iter()).map(|s| kept_by_agent(uuid, *s, since));
     let kept = futures_util::future::join_all(kept).await;
-    (keys.into_iter().zip(kept))
+    (sent.into_iter().zip(kept))
         .filter(|(_, kept)| !kept)
-        .map(|(k, _)| k)
+        .map(|(s, _)| s)
         .collect()
 }
 
@@ -1089,18 +1111,18 @@ pub(super) async fn save_wireguard(
         crate::wg::merge(current, crate::wg::settings(cfg, None))
     };
     let typed = crate::wg::typed_keys(&cfg);
-    let told: Vec<_> = (typed.iter())
+    let sent: Vec<Sent<'_>> = (typed.iter())
         .map(|(s, k, v)| (*s, k.as_str(), *v))
         .collect();
     let since = now();
-    typed_update(&uuid, &told, update(conn, path, fresh(current, &cfg))).await?;
-    let unkept = unkept(&uuid, "wireguard", crate::wg::agent_keys(&cfg), since).await;
+    typed_update(&uuid, &sent, update(conn, path, fresh(current, &cfg))).await?;
+    let unkept = unkept(&uuid, sent, &crate::wg::agent_keys(&cfg), since).await;
     if unkept.is_empty() {
         return Ok(note);
     }
-    let what = format!("wireguard {unkept:?}");
-    let cfg = crate::wg::in_profile(cfg, &unkept);
-    let kept = into_keyfile(conn, path, &what, |c| fresh(c, &cfg)).await;
+    let names: Vec<String> = unkept.iter().map(|(_, k, _)| k.to_string()).collect();
+    let back = crate::wg::in_profile(cfg.clone(), &names);
+    let kept = into_keyfile(conn, path, &unkept, |c| fresh(c, &back)).await;
     Ok(kept.note(|| tr!("nm-vpn-secret-in-memory")))
 }
 
@@ -1130,7 +1152,7 @@ pub(super) async fn save_plugin_vpn(
         data = crate::nm::vpn_in_profile(data, &keys);
         note = Some(tr!("nm-key-in-keyfile"));
     }
-    let told: Vec<_> = (secrets.iter())
+    let sent: Vec<Sent<'_>> = (secrets.iter())
         .map(|(k, v)| ("vpn", k.as_str(), &**v))
         .collect();
     let all = if secrets.is_empty() {
@@ -1144,20 +1166,15 @@ pub(super) async fn save_plugin_vpn(
         plugin_update(current, name, data, &typed, all.clone())
     };
     let since = now();
-    typed_update(&uuid, &told, update(conn, conn_path, fresh(current, &data))).await?;
-    let unkept = unkept(
-        &uuid,
-        "vpn",
-        crate::nm::vpn_agent_keys(&data, &typed),
-        since,
-    )
-    .await;
+    typed_update(&uuid, &sent, update(conn, conn_path, fresh(current, &data))).await?;
+    let agent = crate::nm::vpn_agent_keys(&data, &typed);
+    let unkept = unkept(&uuid, sent, &agent, since).await;
     if unkept.is_empty() {
         return Ok(note);
     }
-    let what = format!("vpn {unkept:?}");
-    let data = crate::nm::vpn_in_profile(data, &unkept);
-    let kept = into_keyfile(conn, conn_path, &what, |c| fresh(c, &data)).await;
+    let names: Vec<&str> = unkept.iter().map(|(_, k, _)| *k).collect();
+    let data = crate::nm::vpn_in_profile(data, &names);
+    let kept = into_keyfile(conn, conn_path, &unkept, |c| fresh(c, &data)).await;
     Ok(kept.note(|| tr!("nm-vpn-secret-in-memory")))
 }
 
