@@ -340,7 +340,7 @@ impl Explorer {
             return Reply::resize();
         }
 
-        if let Some(reply) = self.nav_row_press(x, y, time, ctx) {
+        if let Some(reply) = self.nav_row_press(x, y, time, mods.shift, ctx) {
             return reply;
         }
         if let Some(reply) = self.pane_press(x, y, mods.shift, ctx) {
@@ -351,7 +351,7 @@ impl Explorer {
             && searchfield::hit(f, x, y)
         {
             self.focus = Focus::Search;
-            self.navrow.search.click(f, x, &ctx.text, px, 1);
+            (self.navrow.search).click(f, x, mods.shift, &ctx.text, px, 1);
             return Reply::redraw();
         }
 
@@ -375,7 +375,7 @@ impl Explorer {
             let hit = addressbar::hit(&self.address, &al, x, y);
             if hit != addressbar::Hit::Nothing {
                 self.focus = Focus::Address;
-                let ev = self.address.click(hit, x, &al, &ctx.text, px, 1);
+                let ev = (self.address).click(hit, x, mods.shift, &al, &ctx.text, px, 1);
                 return self.address_event(ev, ctx);
             }
             if r.contains(x, y) {
@@ -1217,7 +1217,7 @@ impl Explorer {
             self.focus = Focus::Address;
             let ev = self
                 .address
-                .click(hit, x, &al, &ctx.text, ctx.theme.fonts.size_px, 1);
+                .click(hit, x, false, &al, &ctx.text, ctx.theme.fonts.size_px, 1);
             return Some(self.address_event(ev, ctx));
         }
         self.address.press_outside(hit).then(Reply::redraw)

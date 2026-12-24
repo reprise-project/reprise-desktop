@@ -597,9 +597,9 @@ impl SettingsApp {
                 time,
                 mods,
             }) => {
-                let row = self
-                    .sheet
-                    .row_pointer(RowPointer::Press(x, y), &ctx.text, px);
+                let row =
+                    self.sheet
+                        .row_pointer(RowPointer::Press(x, y, mods.shift), &ctx.text, px);
                 if let (Some(ev), _) = row {
                     self.sheet_took_keyboard();
                     return self.sheet_event(ev);

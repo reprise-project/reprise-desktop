@@ -437,3 +437,28 @@ fn a_middle_click_on_the_row_search_pastes_the_primary_selection_at_the_press() 
     a.event(MAIN, Event::PastedPrimary("x".into()), &mut ctx);
     assert_eq!(a.sheet.row.search.text(), "xmouse");
 }
+
+#[test]
+fn a_shift_press_selects_from_the_caret_in_the_rows_search() {
+    let mut a = app("nav-shift-press");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    a.sheet.set_search("mouse");
+    let row = a.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).row;
+    let f = row.expect("the row is on").search;
+    for (x, shift, picked) in [(f.x + 1, false, ""), (f.x + f.width / 2, true, "mouse")] {
+        let press = PointerInput::Press {
+            x,
+            y: f.y + f.height / 2,
+            button: BTN_LEFT,
+            time: 0,
+            mods: Mods {
+                shift,
+                ..Mods::default()
+            },
+        };
+        a.event(MAIN, Event::Pointer(press), &mut ctx);
+        assert!(a.sheet.search_focused, "the search has the keyboard");
+        assert_eq!(a.sheet.row.search.edit.selected_text(), picked);
+    }
+}

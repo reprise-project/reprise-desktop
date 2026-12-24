@@ -113,12 +113,14 @@ impl Explorer {
         }
     }
 
-    /// A left press at `time` on the nav row or the command bar; `None` off them.
+    /// A left press at `time` on the nav row or the command bar, with Shift held or not; `None`
+    /// off them.
     pub(crate) fn nav_row_press(
         &mut self,
         x: i32,
         y: i32,
         time: u32,
+        shift: bool,
         ctx: &mut Ctx,
     ) -> Option<Reply> {
         let sl = self.shell_layout(ctx)?;
@@ -134,7 +136,7 @@ impl Explorer {
         let hit = navrow::hit(&self.navrow, &row, field, &ctx.text, px, &cm, x, y)?;
         if let navrow::Hit::Field(h) = hit {
             let al = addressbar::field_layout(&self.address, sl.address, &cm);
-            let ev = self.address.click(h, x, &al, &ctx.text, px, 1);
+            let ev = self.address.click(h, x, shift, &al, &ctx.text, px, 1);
             return Some(self.address_event(ev, ctx));
         }
         if hit == navrow::Hit::Splitter {
@@ -151,7 +153,8 @@ impl Explorer {
             self.navrow.buttons.can_back = self.can_back();
             self.navrow.buttons.can_forward = self.history.can_forward();
         }
-        Some(match self.navrow.press(hit, x, &row, &ctx.text, px, &cm) {
+        let ev = (self.navrow).press(hit, x, shift, &row, &ctx.text, px, &cm);
+        Some(match ev {
             navrow::Event::Recent(under) => self.open_recent(under, ctx),
             navrow::Event::SearchFocus => {
                 self.focus = Focus::Search;

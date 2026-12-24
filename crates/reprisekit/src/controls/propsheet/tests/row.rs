@@ -183,7 +183,7 @@ fn back_pressed_and_released_over_itself_turns_the_page() {
     let back = row(&s, &text).buttons.back;
     let (x, y) = (back.x + back.width / 2, back.y + back.height / 2);
     assert_eq!(s.hit(x, y, &text, 11), Some(Hit::Row));
-    let (ev, _) = s.row_pointer(RowPointer::Press(x, y), &text, 11);
+    let (ev, _) = s.row_pointer(RowPointer::Press(x, y, false), &text, 11);
     assert_eq!(ev, Some(Event::Redraw));
     assert_eq!(s.row.buttons.pressed, Some(navbuttons::Hit::Back));
     let (ev, _) = s.row_pointer(RowPointer::Release(x, y), &text, 11);
@@ -210,13 +210,13 @@ fn a_crumb_goes_to_its_target_and_a_chevron_asks_for_its_menu() {
         .find(|g| g.crumb == 1)
         .expect("Look shows");
     let (x, y) = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
-    s.row_pointer(RowPointer::Press(x, y), &text, 11);
+    s.row_pointer(RowPointer::Press(x, y, false), &text, 11);
     let (ev, _) = s.row_pointer(RowPointer::Release(x, y), &text, 11);
     assert_eq!(ev, Some(Event::Row));
     assert_eq!(s.take_row(), Some(RowAsk::Go("heading:Look".into())));
     assert_eq!(s.take_row(), None);
     let c = seg.chevron;
-    let (ev, _) = s.row_pointer(RowPointer::Press(c.x + 2, c.y + 4), &text, 11);
+    let (ev, _) = s.row_pointer(RowPointer::Press(c.x + 2, c.y + 4, false), &text, 11);
     assert_eq!(ev, Some(Event::Row));
     assert_eq!(s.take_row(), Some(RowAsk::Menu(RowMenu::Chevron(1), c)));
     s.menu_closed();
@@ -501,4 +501,35 @@ fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
         }
     }
     crate::pins::check("controls/settings_row", &got);
+}
+
+#[test]
+fn a_press_that_extends_selects_in_the_search_and_the_address() {
+    let theme = glass_theme(glass::Mode::Light);
+    let text = TextRenderer::load(&theme.fonts);
+    let mut s = row_sheet(&theme);
+    s.set_search("mouse");
+    let f = row(&s, &text).search;
+    let press = |s: &mut PropSheet, x, y, extend| {
+        let (ev, _) = s.row_pointer(RowPointer::Press(x, y, extend), &text, 11);
+        assert_eq!(ev, Some(Event::Redraw));
+        match s.focused_edit() {
+            Some(form::FocusedEdit::Line(e)) => e.selected_text().to_string(),
+            _ => unreachable!("a field has the keyboard"),
+        }
+    };
+    let y = f.y + f.height / 2;
+    assert_eq!(press(&mut s, f.x + 1, y, false), "");
+    assert_eq!(press(&mut s, f.x + f.width / 2, y, true), "mouse");
+
+    s.edit_address();
+    let edit = &s.row.crumbs.edit;
+    let all = edit.text().to_string();
+    let address = row(&s, &text).address;
+    let t = addressbar::field_layout(edit, address, &theme.controls())
+        .combo
+        .text;
+    let y = t.y + t.height / 2;
+    assert_eq!(press(&mut s, t.x + 1, y, false), "");
+    assert_eq!(press(&mut s, t.right() - 2, y, true), all);
 }

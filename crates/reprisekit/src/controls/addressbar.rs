@@ -137,11 +137,14 @@ impl AddressBar {
     }
 
     /// A click on what [`hit`] returned. `x` is the pointer's, for the
-    /// caret; `px` and `s` are the ones the band was drawn with.
+    /// caret, and `extend` (Shift held) keeps the field's selection's other
+    /// end; `px` and `s` are the ones the band was drawn with.
+    #[expect(clippy::too_many_arguments)]
     pub fn click(
         &mut self,
         hit: Hit,
         x: i32,
+        extend: bool,
         lay: &Layout,
         text: &TextRenderer,
         px: u32,
@@ -151,7 +154,7 @@ impl AddressBar {
             Hit::Combo(combo::Hit::Field) => {
                 let i = combo::index_at(&self.combo, &lay.combo, text, px, s, x);
                 if let Some(edit) = self.combo.edit.as_mut() {
-                    edit.place(i, false);
+                    edit.place(i, extend);
                 }
                 Event::Redraw
             }
@@ -885,7 +888,7 @@ mod tests {
         assert!(ab.combo.completing(), "the list stays open under the press");
         let text = TextRenderer::load(&FontConfig::default());
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        ab.click(Hit::Completion(1), 0, &lay, &text, 11, 1);
+        ab.click(Hit::Completion(1), 0, false, &lay, &text, 11, 1);
         assert_eq!(ab.text(), "~/Documents/");
     }
 
@@ -1139,12 +1142,20 @@ mod tests {
         assert_eq!(ab.enter(), Event::Navigate("/tmp".into()));
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
         assert_eq!(
-            ab.click(Hit::Go, 745, &lay, &text, 11, 1),
+            ab.click(Hit::Go, 745, false, &lay, &text, 11, 1),
             Event::Navigate("/tmp".into())
         );
         ab.combo.toggle();
         assert_eq!(
-            ab.click(Hit::Combo(combo::Hit::Row(4)), 200, &lay, &text, 11, 1),
+            ab.click(
+                Hit::Combo(combo::Hit::Row(4)),
+                200,
+                false,
+                &lay,
+                &text,
+                11,
+                1
+            ),
             Event::Pick(4)
         );
         assert_eq!(ab.text(), "CD Drive (/media)");
@@ -1163,10 +1174,18 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut ab = bar();
         let lay = layout(&ab, &text, 11, BAND, &ControlMetrics::CLASSIC);
-        ab.click(Hit::Combo(combo::Hit::Field), 72, &lay, &text, 11, 1);
+        ab.click(Hit::Combo(combo::Hit::Field), 72, false, &lay, &text, 11, 1);
         assert_eq!(ab.combo.edit.as_ref().unwrap().caret(), 0);
         let w = text.measure("My Documents", false, 11);
-        ab.click(Hit::Combo(combo::Hit::Field), 72 + w, &lay, &text, 11, 1);
+        ab.click(
+            Hit::Combo(combo::Hit::Field),
+            72 + w,
+            false,
+            &lay,
+            &text,
+            11,
+            1,
+        );
         assert_eq!(
             ab.combo.edit.as_ref().unwrap().caret(),
             "My Documents".len()

@@ -121,7 +121,7 @@ fn a_crumb_fires_on_a_release_over_itself_and_the_icon_starts_the_edit() {
     let (x, y) = mid(bl.segments[0].button);
     let h = hit(&nr, &l, None, &text, PX, &cm, x, y).expect("on the row");
     assert_eq!(
-        nr.press(h, x, &l, &text, PX, &cm),
+        nr.press(h, x, false, &l, &text, PX, &cm),
         Event::Crumb(breadcrumb::Event::Redraw)
     );
     assert_eq!(nr.held(), Some(Held::Crumbs));
@@ -130,7 +130,7 @@ fn a_crumb_fires_on_a_release_over_itself_and_the_icon_starts_the_edit() {
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), None, "nothing held");
     let icon = Hit::Crumbs(breadcrumb::Hit::Icon);
     assert_eq!(
-        nr.press(icon, bl.icon.x, &l, &text, PX, &cm),
+        nr.press(icon, bl.icon.x, false, &l, &text, PX, &cm),
         Event::EditAddress
     );
 }
@@ -141,24 +141,24 @@ fn back_is_greyed_with_no_place_behind_and_the_clear_button_empties_the_search()
     let l = lay();
     let (text, cm) = (stub(), cm());
     let back = Hit::Buttons(navbuttons::Hit::Back);
-    assert_eq!(nr.press(back, 0, &l, &text, PX, &cm), Event::Redraw);
+    assert_eq!(nr.press(back, 0, false, &l, &text, PX, &cm), Event::Redraw);
     assert_eq!(nr.held(), None, "a greyed Back holds nothing");
     let recent = Hit::Buttons(navbuttons::Hit::Recent);
     assert_eq!(
-        nr.press(recent, 0, &l, &text, PX, &cm),
+        nr.press(recent, 0, false, &l, &text, PX, &cm),
         Event::Redraw,
         "nothing recent"
     );
     let field = Hit::Search(searchfield::Hit::Field);
     assert_eq!(
-        nr.press(field, l.search.x + 9, &l, &text, PX, &cm),
+        nr.press(field, l.search.x + 9, false, &l, &text, PX, &cm),
         Event::SearchFocus
     );
     nr.search.edit = crate::textedit::TextEdit::new("wire", false);
     let (x, y) = mid(searchfield::clear_rect(l.search, cm.text));
     let clear = hit(&nr, &l, None, &text, PX, &cm, x, y).expect("on the row");
     assert_eq!(clear, Hit::Search(searchfield::Hit::Clear));
-    nr.press(clear, x, &l, &text, PX, &cm);
+    nr.press(clear, x, false, &l, &text, PX, &cm);
     assert_eq!(nr.held(), Some(Held::Clear));
     assert_eq!(
         nr.release(&l, &text, PX, &cm, x, y),

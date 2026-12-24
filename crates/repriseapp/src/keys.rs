@@ -314,7 +314,7 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             time,
             mods,
         }) => {
-            let row = sheet.row_pointer(RowPointer::Press(*x, *y), &ctx.text, px);
+            let row = sheet.row_pointer(RowPointer::Press(*x, *y, mods.shift), &ctx.text, px);
             if let (Some(ev), _) = row {
                 return Some(ev);
             }
