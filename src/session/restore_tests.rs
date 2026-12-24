@@ -1008,6 +1008,18 @@ fn the_saved_active_window_leaves_the_keyboard_where_a_user_turn_put_it() {
 }
 
 #[test]
+fn the_saved_active_window_has_the_keyboard_once_a_box_of_reprises_own_closes() {
+    let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 1, |_| true, |_| false);
+    back(&mut h, &mut c, "alpha");
+    let why = crate::dialog::Dialog::error("Turn Off", "It failed.".into());
+    h.state.open_dialog(why);
+    let bravo = back(&mut h, &mut c, "bravo");
+    assert!(h.state.dialogs.active, "an Enter still closes the box");
+    h.state.close_dialog_at(0);
+    assert_eq!(h.state.focused, Some(bravo));
+}
+
+#[test]
 fn a_window_of_an_app_the_restore_left_out_is_weighed_as_any_window() {
     // bravo is excluded now: neither the restore nor its own autostart brings it back.
     let (mut h, mut c) = restoring_apps(&["alpha", "bravo"], 0, |a| a == "alpha", |_| false);

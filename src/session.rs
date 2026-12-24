@@ -2081,6 +2081,10 @@ pub(crate) fn restored_focus(
     b: Back,
 ) -> Option<RestoredFocus> {
     if b.active {
+        // The box that says why a Turn Off failed keeps the Enter meant for it.
+        if state.dialogs.active {
+            return Some(RestoredFocus::Behind);
+        }
         return (state.turns.count() == state.session.restore_turns)
             .then_some(RestoredFocus::Active);
     }
