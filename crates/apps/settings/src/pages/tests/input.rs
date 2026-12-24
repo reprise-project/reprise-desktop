@@ -1,5 +1,6 @@
 use super::*;
 use crate::model::{COMPOSE_KEY, CURSOR_SIZES};
+use reprisebus::locale::Keyboard;
 
 #[test]
 fn the_text_and_keys_page_geometry() {
@@ -578,12 +579,12 @@ fn the_layouts_list_names_each_layout_and_its_buttons_follow_it() {
     assert!(!enabled(&s, KB_REMOVE), "nothing picked");
     assert!(!enabled(&s, KB_UP));
     assert!(!enabled(&s, KB_DOWN));
-    fill_layouts(&mut s, &two, &reg(), "us", Some(1));
+    fill_layouts(&mut s, &two, &reg(), &system_layout(None, None), Some(1));
     assert!(enabled(&s, KB_REMOVE));
     assert!(enabled(&s, KB_UP));
     assert!(!enabled(&s, KB_DOWN), "the last cannot move down");
     s.pages[Page::Keyboard.index()].focus_id(KB_UP);
-    fill_layouts(&mut s, &two, &reg(), "us", Some(0));
+    fill_layouts(&mut s, &two, &reg(), &system_layout(None, None), Some(0));
     assert!(!enabled(&s, KB_UP), "the first cannot move up");
     assert!(enabled(&s, KB_DOWN));
     assert_eq!(
@@ -595,15 +596,32 @@ fn the_layouts_list_names_each_layout_and_its_buttons_follow_it() {
         kb_layout: "us,hu,de,fr".into(),
         ..Settings::default()
     };
-    fill_layouts(&mut s, &four, &reg(), "us", None);
+    fill_layouts(&mut s, &four, &reg(), &system_layout(None, None), None);
     assert!(!enabled(&s, KB_ADD), "four is the most");
     assert_eq!(rows(&s)[2], "de", "an unknown code shows as itself");
 }
 
+/// What an empty list gives with `layout` and `variant` from localed.
+fn localed(layout: &str, variant: &str) -> Vec<(String, String)> {
+    let k = Keyboard {
+        layout: layout.into(),
+        variant: variant.into(),
+        ..Keyboard::default()
+    };
+    system_layout(None, Some(&k))
+}
+
 #[test]
 fn an_empty_layout_list_shows_the_layout_in_use_greyed() {
-    assert_eq!(system_layout(None), "us");
-    assert_eq!(system_layout(Some("de,us")), "de");
+    let pair = |l: &str, v: &str| (l.to_string(), v.to_string());
+    let hu = localed("hu,us", "qwerty,");
+    assert_eq!(system_layout(None, None), [pair("us", "")]);
+    assert_eq!(hu, [pair("hu", "qwerty"), pair("us", "")]);
+    let k = Keyboard {
+        layout: "hu".into(),
+        ..Keyboard::default()
+    };
+    assert_eq!(system_layout(Some("de,us"), Some(&k)), [pair("de", "")]);
     let mut s = with(&Settings::default());
     let list = |s: &mut PropSheet| match s.pages[Page::Keyboard.index()]
         .item_mut(KB_LAYOUTS)
@@ -634,8 +652,21 @@ fn an_empty_layout_list_shows_the_layout_in_use_greyed() {
     );
     assert!(!enabled_on(&s, Page::Keyboard, KB_UP), "nothing to move");
     assert!(!enabled_on(&s, Page::Keyboard, KB_DOWN), "nothing to move");
-    fill_layouts(&mut s, &Settings::default(), &reg(), "hu", None);
+    fill_layouts(
+        &mut s,
+        &Settings::default(),
+        &reg(),
+        &localed("hu", ""),
+        None,
+    );
     assert_eq!(list(&mut s).items, ["Hungarian (system default)"]);
+    assert!(enabled_on(&s, Page::Keyboard, KB_ADD));
+    let four = localed("hu,us,de,fr", "");
+    fill_layouts(&mut s, &Settings::default(), &reg(), &four, None);
+    assert!(
+        !enabled_on(&s, Page::Keyboard, KB_ADD),
+        "they stay in front of an added one, and four is the most"
+    );
 }
 
 #[test]
@@ -973,7 +1004,7 @@ fn two_finger_tap_follows_tap_to_click() {
         tap_to_click: false,
         ..Settings::default()
     };
-    write(&mut s, &off, &reg(), "us");
+    write(&mut s, &off, &reg(), &system_layout(None, None));
     assert!(!enabled(&s));
 }
 
@@ -990,7 +1021,7 @@ fn a_touchpad_turned_off_greys_the_rest_of_its_page() {
         touchpad_enabled: false,
         ..Settings::default()
     };
-    write(&mut s, &off, &reg(), "us");
+    write(&mut s, &off, &reg(), &system_layout(None, None));
     for id in crate::pages::input::TOUCHPAD_CONTROLS {
         assert!(!lit(&s, id), "{id} greys");
     }

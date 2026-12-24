@@ -272,7 +272,8 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 [keyboard]                   # xkb rules/model/layout/variant/options
 # rules = ""                 # empty means the system default
 # model = ""                 # empty means the system default
-# layout = ""                # empty means the system default; "us,hu" gives
+# layout = ""                # empty means $XKB_DEFAULT_LAYOUT, else the system's layout with
+#                            # its variant and options (localectl), else "us"; "us,hu" gives
 #                            # two layouts (four at most), a tray indicator and
 #                            # the next-layout chord between them
 # variant = ""               # empty means no variant once layout is set; per

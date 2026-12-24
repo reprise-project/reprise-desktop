@@ -67,6 +67,8 @@ pub struct KeyInput {
     pub mouse_keys: crate::mousekeys::MouseKeysHost,
     /// The keyboard layouts.
     pub layouts: crate::kblayout::Layouts,
+    /// What an empty `[keyboard] layout` means.
+    pub system: crate::systemlayout::SystemLayout,
     /// Clients inhibiting the compositor's shortcuts.
     pub inhibit: crate::shortcutinhibit::Inhibit,
     /// The media keys' worker and their repeat.
@@ -106,6 +108,7 @@ impl KeyInput {
             ctrl_tap: Default::default(),
             mouse_keys: Default::default(),
             layouts: Default::default(),
+            system: Default::default(),
             inhibit: crate::shortcutinhibit::Inhibit::new(dh),
             media: Default::default(),
             field_repeat: None,
@@ -853,10 +856,12 @@ impl State {
     }
 
     /// The session starts: take `[accessibility]` and the layouts the
-    /// keyboard was made with, and start the media keys' worker.
+    /// keyboard was made with, and start the media keys' worker and the system layout's reader.
     pub fn keyboard_setup(&mut self) {
         self.aids_configured();
         self.mousekeys_configured();
+        self.key_input.system =
+            crate::systemlayout::SystemLayout::start(&self.handle, &self.config.keyboard);
         self.layouts_configured();
         self.media_setup();
     }

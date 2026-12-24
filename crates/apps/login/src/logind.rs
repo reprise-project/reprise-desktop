@@ -366,32 +366,18 @@ fn subscribed(r: zbus::Result<()>) -> zbus::Result<()> {
     }
 }
 
-#[zbus::proxy(
-    interface = "org.freedesktop.locale1",
-    default_service = "org.freedesktop.locale1",
-    default_path = "/org/freedesktop/locale1"
-)]
-pub trait Locale {
-    #[zbus(property, name = "X11Layout")]
-    fn x11_layout(&self) -> zbus::Result<String>;
-    #[zbus(property, name = "X11Variant")]
-    fn x11_variant(&self) -> zbus::Result<String>;
-    #[zbus(property, name = "X11Options")]
-    fn x11_options(&self) -> zbus::Result<String>;
-}
-
-/// The console keyboard as localed names it; an empty or missing layout is `us`.
-pub fn keyboard_from(
-    layout: Option<String>,
-    variant: Option<String>,
-    options: Option<String>,
-) -> Keyboard {
-    Keyboard {
-        layout: layout
-            .filter(|l| !l.is_empty())
-            .unwrap_or_else(|| "us".into()),
-        variant: variant.unwrap_or_default(),
-        options: options.unwrap_or_default(),
+/// localed's keyboard, `us` when it names none.
+fn keyboard_from(read: Option<reprisebus::locale::Keyboard>) -> Keyboard {
+    match read {
+        Some(k) => Keyboard {
+            layout: k.layout,
+            variant: k.variant,
+            options: k.options,
+        },
+        None => Keyboard {
+            layout: "us".into(),
+            ..Keyboard::default()
+        },
     }
 }
 
@@ -826,18 +812,11 @@ impl Logind {
 
     /// The console keyboard from localed, `us` when it names none.
     pub async fn keyboard(&self) -> Keyboard {
-        let locale = LocaleProxy::builder(&self.conn)
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await;
-        let Ok(locale) = locale else {
-            return keyboard_from(None, None, None);
-        };
-        keyboard_from(
-            locale.x11_layout().await.ok(),
-            locale.x11_variant().await.ok(),
-            locale.x11_options().await.ok(),
-        )
+        let read = reprisebus::locale::keyboard(&self.conn).await;
+        keyboard_from(read.unwrap_or_else(|e| {
+            log::warn!("localed's keyboard: {e}; the login screen types as us");
+            None
+        }))
     }
 }
 
@@ -1744,14 +1723,14 @@ mod tests {
             layout: "us".into(),
             ..Keyboard::default()
         };
-        assert_eq!(keyboard_from(None, None, None), us);
-        assert_eq!(keyboard_from(Some(String::new()), None, None), us);
+        assert_eq!(keyboard_from(None), us);
+        let read = reprisebus::locale::Keyboard {
+            layout: "de,us".into(),
+            variant: "nodeadkeys,".into(),
+            options: "grp:alt_shift_toggle".into(),
+        };
         assert_eq!(
-            keyboard_from(
-                Some("de,us".into()),
-                Some("nodeadkeys,".into()),
-                Some("grp:alt_shift_toggle".into())
-            ),
+            keyboard_from(Some(read)),
             Keyboard {
                 layout: "de,us".into(),
                 variant: "nodeadkeys,".into(),

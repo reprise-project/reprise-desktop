@@ -28,6 +28,7 @@ use super::{
 use crate::capturepage as cap;
 use crate::notifypage::{AUTO_DND, QUIET, QUIET_DEFAULT, QUIET_TIMES};
 use crate::registry::Page;
+use reprisebus::locale::Keyboard;
 use repriseconf::config::ShotScreen;
 use repriseconf::{Key, Lens, lens};
 use reprisefs::xkb::{Layout, MAX_LAYOUTS};
@@ -763,7 +764,7 @@ fn nudged_keys(form: &Form) -> Vec<Key> {
 
 /// Push `s` into every bound control and the Layouts list. An edit whose text already holds its
 /// value keeps its caret; the rest are rebuilt, so never call it on a keystroke.
-pub fn write(sheet: &mut PropSheet, s: &Settings, reg: &[Layout], system: &str) {
+pub fn write(sheet: &mut PropSheet, s: &Settings, reg: &[Layout], system: &[(String, String)]) {
     fill_layouts(sheet, s, reg, system, None);
     crate::menupage::fill(&mut sheet.pages[Page::StartMenu.index()], &s.startmenu);
     crate::rulespage::fill(
@@ -1106,9 +1107,17 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     show_keys(sheet, &s.shortcuts);
     let count = s.layouts().len();
     let picked = layout_selection(sheet);
+    // With no layouts of its own the list shows the system's, which an added one goes after.
+    let listed = match sheet.pages[Page::Keyboard.index()]
+        .item(KB_LAYOUTS)
+        .map(|i| &i.control)
+    {
+        Some(Control::ListBox { list, .. }) => list.items.len(),
+        _ => count,
+    };
     let page = &mut sheet.pages[Page::Keyboard.index()];
     let lit = [
-        (KB_ADD, count < MAX_LAYOUTS),
+        (KB_ADD, listed < MAX_LAYOUTS),
         (KB_REMOVE, picked.is_some_and(|i| i < count)),
         (KB_UP, picked.is_some_and(|i| 0 < i && i < count)),
         (KB_DOWN, picked.is_some_and(|i| i + 1 < count)),
@@ -1178,33 +1187,40 @@ pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     sheet.pages[Page::ScreenCapture.index()].set_note(cap::RECORD_NOTE, note, short);
 }
 
-/// The layout xkbcommon compiles for an empty `[keyboard] layout`: the first of `env`
-/// (`XKB_DEFAULT_LAYOUT`), else "us".
-pub fn system_layout(env: Option<&str>) -> String {
+/// The layouts an empty `[keyboard] layout` gives, as (layout, variant): the first of `env`
+/// (`XKB_DEFAULT_LAYOUT`), else those of localed, else "us".
+pub fn system_layout(env: Option<&str>, localed: Option<&Keyboard>) -> Vec<(String, String)> {
     let first = env.and_then(|e| e.split(',').next()).map(str::trim);
-    first.filter(|l| !l.is_empty()).unwrap_or("us").to_string()
+    match (first.filter(|l| !l.is_empty()), localed) {
+        (Some(l), _) => vec![(l.to_string(), String::new())],
+        (None, Some(k)) => reprisefs::xkb::split(&k.layout, &k.variant),
+        (None, None) => vec![("us".to_string(), String::new())],
+    }
 }
 
-/// The Layouts list from `s`; with no layouts, one greyed row naming `system`, the
+/// The Layouts list from `s`; with no layouts, a greyed row naming each of `system`, the
 /// [`system_layout`] in use.
 pub fn fill_layouts(
     sheet: &mut PropSheet,
     s: &Settings,
     reg: &[Layout],
-    system: &str,
+    system: &[(String, String)],
     select: Option<usize>,
 ) {
     let layouts = s.layouts();
     let list = if layouts.is_empty() {
-        let system = reprisefs::xkb::describe(reg, system, "");
-        let mut list = ListBox::new(
-            vec![tr!(
-                "pages-bind-system-default",
-                name = system.description.to_string()
-            )],
-            None,
-        );
-        list.greyed = vec![true];
+        let rows: Vec<String> = (system.iter())
+            .map(|(l, v)| {
+                let layout = reprisefs::xkb::describe(reg, l, v);
+                tr!(
+                    "pages-bind-system-default",
+                    name = layout.description.to_string()
+                )
+            })
+            .collect();
+        let greyed = vec![true; rows.len()];
+        let mut list = ListBox::new(rows, None);
+        list.greyed = greyed;
         list
     } else {
         let keep = select.or(layout_selection(sheet));

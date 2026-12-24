@@ -114,7 +114,7 @@ A text field can bring up an on-screen keyboard once the program `squeekboard` i
 
 A language that Settings > Region and Language does not list has to be added to the system first, in a terminal. On Ubuntu, run `sudo locale-gen hu_HU.UTF-8` with the language's own name. On Arch, remove the `#` before its line in `/etc/locale.gen`, then run `sudo locale-gen`.
 
-Switch keyboard layouts with `Left Alt+Shift` or the tray icon, optionally per window (`[keyboard] layout_per_window`). The new layout's name shows on screen (`[osd] layout`). Shortcuts use the first Latin layout when a non-Latin layout is active. Hold `Super` for one second to view the active shortcut sheet (`[shortcut_overlay]`).
+Switch keyboard layouts with `Left Alt+Shift` or the tray icon, optionally per window (`[keyboard] layout_per_window`). Without a layout of your own, the session types with the system's (`localectl`), as the login screen does. The new layout's name shows on screen (`[osd] layout`). Shortcuts use the first Latin layout when a non-Latin layout is active. Hold `Super` for one second to view the active shortcut sheet (`[shortcut_overlay]`).
 
 Input methods (`fcitx5` and `ibus start --type wayland`), drag-and-drop text/paths into fields, three- or four-finger touchpad gestures (`[gestures]`), touchscreens, drawing tablets and pad mappings, GlobalShortcuts portal bindings, media keys and Caps/Num Lock and keyboard layout OSDs (`[osd]`) are supported.
 

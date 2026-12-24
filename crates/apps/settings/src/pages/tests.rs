@@ -41,7 +41,7 @@ fn with(s: &Settings) -> PropSheet {
             sound_themes: &sound_themes(),
             layouts: &reg(),
             models: &models(),
-            system_layout: "us",
+            system_layout: &system_layout(None, None),
             heads: &[crate::displaypage::test_head("eDP-1")],
             smooth_w: SMOOTH_W,
         },
@@ -604,7 +604,7 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
         sound_themes: &[],
         layouts: &[],
         models: &[],
-        system_layout: "us",
+        system_layout: &system_layout(None, None),
         heads: &[],
         smooth_w: SMOOTH_W,
     };
@@ -680,7 +680,7 @@ fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
         sound_themes: &[],
         layouts: &[],
         models: &[],
-        system_layout: "us",
+        system_layout: &system_layout(None, None),
         heads: &[],
         smooth_w: SMOOTH_W,
     };
@@ -1176,7 +1176,13 @@ fn render_the_pages() {
         ..Settings::default()
     };
     let mut sheet = with(&two);
-    fill_layouts(&mut sheet, &two, &reg(), "us", Some(1));
+    fill_layouts(
+        &mut sheet,
+        &two,
+        &reg(),
+        &system_layout(None, None),
+        Some(1),
+    );
     let ground = (theme.colors.window, theme.colors.window_text);
     let pic = crate::cursors::preview(
         reprisebus::testsession::ICONS,

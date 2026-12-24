@@ -207,7 +207,7 @@ fn the_probe_greys_what_does_not_work_for_the_codec_shown() {
         recording_codec: "h265".into(),
         ..Settings::default()
     };
-    write(&mut sheet, &s, &[], "us");
+    write(&mut sheet, &s, &[], &system_layout(None, None));
     let page = &mut sheet.pages[Page::ScreenCapture.index()];
     cap::grey(page, &s, Some(&probed()));
     assert_eq!(greyed(page, cap::CODEC), [false, false, true], "no AV1");

@@ -475,6 +475,10 @@ struct SettingsApp {
     /// once off the loop at start (`units_reading`).
     session_units: std::collections::HashSet<PathBuf>,
     units_reading: Option<Receiver<std::collections::HashSet<PathBuf>>>,
+    /// The environment names no layout: localed's keyboard is read off the loop at start
+    /// (`localed_reading`).
+    localed_layout_due: bool,
+    localed_reading: Option<Receiver<Option<reprisebus::locale::Keyboard>>>,
     /// What the compositor filters `OnlyShowIn` / `NotShowIn` against.
     desktops: Vec<String>,
     /// The list's own `checks` are the pending state.
@@ -628,8 +632,8 @@ struct SettingsApp {
     absent: Vec<Page>,
 
     xkb: Vec<reprisefs::xkb::Layout>,
-    /// The layout an empty `[keyboard] layout` gives, read once at start.
-    system_layout: String,
+    /// The layouts an empty `[keyboard] layout` gives, read once at start.
+    system_layout: Vec<(String, String)>,
     /// What [`pages::smooth_w`] last measured.
     smooth_w: i32,
     add_layout: Option<layoutdlg::LayoutDialog>,
@@ -766,8 +770,10 @@ impl SettingsApp {
         page: Option<(Page, Option<String>)>,
         requests: Option<instance::Requests>,
     ) -> SettingsApp {
-        let system = pages::system_layout(std::env::var("XKB_DEFAULT_LAYOUT").ok().as_deref());
-        let mut app = SettingsApp::open(repriseconf::config_path(), system);
+        let env_layout = std::env::var("XKB_DEFAULT_LAYOUT").unwrap_or_default();
+        let localed_due = env_layout.is_empty();
+        let mut app = SettingsApp::open(repriseconf::config_path(), env_layout);
+        app.localed_layout_due = localed_due;
         app.shield_login_apply(reprisebus::polkit::is_admin());
         let state = winstate::path();
         let compositor = repriseconf::state_path();
@@ -960,10 +966,10 @@ impl SettingsApp {
         self.keep_state(|e| e.window(window, text_size));
     }
 
-    /// The app on the config at `path`; `system_layout` is what an empty `[keyboard] layout` gives.
-    fn open(path: PathBuf, system_layout: String) -> SettingsApp {
+    /// The app on the config at `path`; `env_layout` is `XKB_DEFAULT_LAYOUT`.
+    fn open(path: PathBuf, env_layout: String) -> SettingsApp {
         let home_wake = Arc::default();
-        SettingsApp::open_on(homeread::worker(&home_wake), home_wake, path, system_layout)
+        SettingsApp::open_on(homeread::worker(&home_wake), home_wake, path, env_layout)
     }
 
     /// [`SettingsApp::open`] reading the files under home on `home`, which wakes the loop
@@ -974,8 +980,9 @@ impl SettingsApp {
         home: reprisexdg::worker::Worker,
         home_wake: Arc<std::sync::OnceLock<Waker>>,
         path: PathBuf,
-        system_layout: String,
+        env_layout: String,
     ) -> SettingsApp {
+        let system_layout = pages::system_layout(Some(&env_layout), None);
         let late = homeread::LateReads::default();
         let config = {
             let path = path.clone();
@@ -1055,6 +1062,8 @@ impl SettingsApp {
             applied_checks: Vec::new(),
             session_units: Default::default(),
             units_reading: None,
+            localed_layout_due: false,
+            localed_reading: None,
             desktops: reprisefs::autostart::desktop_names(
                 std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
             ),
@@ -1582,6 +1591,9 @@ impl App for SettingsApp {
         }
         self.waker = Some(waker);
         self.units_reading = Some(self.spawn(reprisebus::units::session_programs));
+        if std::mem::take(&mut self.localed_layout_due) {
+            self.localed_reading = Some(self.spawn(keyboardhost::read_localed));
+        }
         let had = self.wallpapers.clone();
         self.scan = Some(self.spawn(move || {
             wallpapers::merge(
