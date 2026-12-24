@@ -856,7 +856,6 @@ impl NetApp {
                     latest = Some(s);
                 }
                 nm::NmMsg::Failed { title, body } => {
-                    log::warn!("{title}: {body}");
                     if let Some(t) = &self.tray {
                         t.notify(&title, &body);
                     }

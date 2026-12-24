@@ -1220,15 +1220,21 @@ fn mac_allows(w: &Props, mac: Option<[u8; 6]>) -> bool {
     (bound.is_empty() || bound == mac) && !denied
 }
 
+/// NetworkManager starts a profile bound to another radio on none but that one.
+fn bound_here(s: &HashMap<String, Props>, radio: &Radio) -> bool {
+    let bound = (s.get("connection"))
+        .map(|c| text(c, "interface-name"))
+        .unwrap_or_default();
+    (bound.is_empty() || bound == radio.iface)
+        && (s.get("802-11-wireless")).is_none_or(|w| mac_allows(w, radio.mac))
+}
+
 /// None for a hotspot, ad-hoc or mesh profile, or one bound to another radio.
 fn client_ssid(s: &HashMap<String, Props>, radio: &Radio) -> Option<Ssid> {
     let w = s.get("802-11-wireless")?;
     let mode = text(w, "mode");
-    let bound = (s.get("connection"))
-        .map(|c| text(c, "interface-name"))
-        .unwrap_or_default();
     let client = mode.is_empty() || mode == "infrastructure";
-    let here = (bound.is_empty() || bound == radio.iface) && mac_allows(w, radio.mac);
+    let here = bound_here(s, radio);
     // A profile for a hidden network can carry no SSID at all; an empty one would match every
     // hidden AP.
     Some(ssid_of(w, "ssid")).filter(|ssid| client && here && !ssid.is_empty())

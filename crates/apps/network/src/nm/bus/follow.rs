@@ -1,4 +1,4 @@
-//! A join or VPN that fails after NetworkManager accepted it still says why.
+//! A join, VPN or hotspot that fails after NetworkManager accepted it still says why.
 
 use super::snapshot::get_all;
 use super::*;
@@ -24,6 +24,7 @@ const VPN_IFACE: &str = "org.freedesktop.NetworkManager.VPN.Connection";
 pub(super) enum Joining {
     Wifi { ssid: Ssid, asked: bool },
     Vpn { asked: bool },
+    Hotspot { ssid: String },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +123,9 @@ fn active_why(reason: u32) -> Option<Why> {
 
 pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     match (why, joining) {
+        // NetworkManager reports a dnsmasq that did not start as a missing address.
+        (Why::NoAddress, Joining::Hotspot { .. }) => tr!("nm-hotspot-not-shared", name = name),
+        (_, Joining::Hotspot { .. }) => tr!("nm-hotspot-failed", name = name),
         (Why::Secrets, Joining::Wifi { asked: true, .. }) => tr!("nm-key-not-given", name = name),
         (Why::Secrets, Joining::Vpn { asked: true }) => tr!("nm-secret-not-given", name = name),
         (Why::Secrets, Joining::Wifi { .. }) => tr!("nm-key-rejected", name = name),
@@ -133,9 +137,8 @@ pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     }
 }
 
-/// `device` is given for a join; a WireGuard VPN's failures show only on its active connection's
-/// own. A failure comes back as a [`Wake::Ran`] with the balloon text, and a refused saved Wi-Fi
-/// key also as [`NmMsg::KeyRefused`].
+/// `device` is given for a join or hotspot. A failure comes back as a [`Wake::Ran`] with the
+/// balloon text, and a refused saved Wi-Fi key also as [`NmMsg::KeyRefused`].
 pub(super) fn follow(
     conn: &Connection,
     active: String,
@@ -151,8 +154,14 @@ pub(super) fn follow(
         let name = match &joining {
             Joining::Wifi { ssid, .. } => crate::rules::network_name(&ssid.to_string(), &id),
             Joining::Vpn { .. } => id,
+            Joining::Hotspot { ssid } => ssid.clone(),
         };
-        log::info!("{name} did not connect: {why:?}");
+        let kind = match &joining {
+            Joining::Wifi { .. } => "a network",
+            Joining::Vpn { .. } => "a VPN",
+            Joining::Hotspot { .. } => "a hotspot",
+        };
+        log::info!("{kind} did not connect: {why:?}");
         let reply = match (&joining, why) {
             (Joining::Wifi { ssid, asked: false }, Why::Secrets) => {
                 Some(Box::new(NmMsg::KeyRefused(ssid.clone())))
