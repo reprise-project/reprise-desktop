@@ -1100,8 +1100,8 @@ fn settling(at: Option<Instant>, now: Instant) -> bool {
     at.is_some_and(|t| now <= t + GUESS_SETTLE)
 }
 
-/// A window a cancelled end asked to close: gone by the time [`bring_back`] looks, its app starts
-/// again.
+/// A window that an end which did not happen asked to close: gone by the time [`bring_back`]
+/// looks, its app starts again.
 #[derive(Clone, Debug)]
 pub struct Returning {
     pub window: crate::window::WindowId,
@@ -1159,7 +1159,7 @@ pub struct Session {
     /// `end` already kept this session, so the loop's own `end` at shutdown
     /// must not take the emptied screen over it.
     pub kept: bool,
-    /// The windows a cancelled end asked to close, until it looks which are gone.
+    /// The windows an end asked to close, until it looks which are gone once cancelled or refused.
     pub returning: Vec<Returning>,
     /// The state file's `screen_locked` at start.
     pub was_locked: bool,
@@ -1558,7 +1558,9 @@ pub(crate) fn taken_over(state: &mut State, which: impl Fn(&Returning) -> bool) 
         return;
     }
     (returning.iter_mut().filter(|r| which(r))).for_each(|r| r.take_over(state));
-    if state.ending.is_none() && returning.iter().all(|r| r.theirs) {
+    // An end that went on leaves the desktop empty, which must not replace the kept list.
+    let ending = state.ending.is_some() || state.powering.went_on;
+    if !ending && returning.iter().all(|r| r.theirs) {
         state.session.kept = false;
         state.session.owe();
         return;
