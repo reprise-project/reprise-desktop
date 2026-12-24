@@ -820,6 +820,38 @@ impl State {
         }
     }
 
+    /// Whether the seat's `selection` is an X11 copy.
+    fn x11_holds(&self, xwm: XwmId, selection: SelectionTarget) -> bool {
+        let held = match selection {
+            SelectionTarget::Clipboard => current_data_device_selection_userdata(&self.seat),
+            SelectionTarget::Primary => current_primary_selection_userdata(&self.seat),
+        };
+        held.is_some_and(|o| o.is_x11(xwm))
+    }
+
+    /// The bridge refused a copy that took X11's `selection` from the X11 copy on the seat. A read
+    /// of that one would bring the refused copy, so the seat's selection empties. What the history
+    /// recorded of it is not offered: the new copy may be a password manager's wipe of it.
+    fn x11_copy_replaced(&mut self, selection: SelectionTarget) {
+        self.xwayland.claims.gone(slot(selection));
+        self.empty_seat_selection(selection);
+    }
+
+    fn empty_seat_selection(&mut self, selection: SelectionTarget) {
+        match selection {
+            SelectionTarget::Clipboard => {
+                self.clip.offered.clear();
+                self.clip.mark = reprisefs::dropdata::Mark::Host;
+                clear_data_device_selection(&self.dh, &self.seat);
+                self.clipboard_changed();
+            }
+            SelectionTarget::Primary => {
+                self.clip.primary_offered.clear();
+                clear_primary_selection(&self.dh, &self.seat);
+            }
+        }
+    }
+
     /// [`bridge::verdict`] on `event` for `selection`, from the focus and the X11 owner now.
     fn bridge_verdict(
         &self,
@@ -827,11 +859,7 @@ impl State {
         event: bridge::Event,
         selection: SelectionTarget,
     ) -> bridge::Verdict {
-        let held = match selection {
-            SelectionTarget::Clipboard => current_data_device_selection_userdata(&self.seat),
-            SelectionTarget::Primary => current_primary_selection_userdata(&self.seat),
-        };
-        let x11_holds = held.is_some_and(|o| o.is_x11(xwm));
+        let x11_holds = self.x11_holds(xwm, selection);
         let owner_app = || {
             let pid = self.xwayland.wm.as_ref()?.selection_owner_pid(selection)?;
             crate::sandbox::x11_owner_app(pid, &self.xwayland.proc)
@@ -1592,6 +1620,9 @@ impl XwmHandler for State {
     /// bridge rules.
     fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
         if self.bridge_verdict(xwm, bridge::Event::Targets, selection) != bridge::Verdict::Allow {
+            if self.x11_holds(xwm, selection) {
+                self.x11_copy_replaced(selection);
+            }
             return;
         }
         self.xwayland.selections[slot(selection)] = None;
@@ -1618,21 +1649,11 @@ impl XwmHandler for State {
             return;
         }
         self.xwayland.claims.gone(slot(selection));
-        match selection {
-            SelectionTarget::Clipboard => {
-                self.clip.offered.clear();
-                self.clip.mark = reprisefs::dropdata::Mark::Host;
-                let kept = reason == SelectionGone::OwnerGone
-                    && (self.clip_live_entry()).is_some_and(|id| self.clip_offer_entry(id));
-                if !kept {
-                    clear_data_device_selection(&self.dh, &self.seat);
-                    self.clipboard_changed();
-                }
-            }
-            SelectionTarget::Primary => {
-                self.clip.primary_offered.clear();
-                clear_primary_selection(&self.dh, &self.seat);
-            }
+        let kept = selection == SelectionTarget::Clipboard
+            && reason == SelectionGone::OwnerGone
+            && (self.clip_live_entry()).is_some_and(|id| self.clip_offer_entry(id));
+        if !kept {
+            self.empty_seat_selection(selection);
         }
     }
 
@@ -2777,6 +2798,68 @@ mod tests {
         done.store(true, std::sync::atomic::Ordering::Release);
         first.join().expect("the first X11 owner");
         second.join().expect("the second X11 owner");
+    }
+
+    /// An X11 program copies "second" while a Wayland window has the focus, or under the lock, with
+    /// an earlier X11 copy, "first", on the seat and in the history: the seat's clipboard empties,
+    /// the offer made of "first" reads nothing, and X11 keeps "second".
+    fn a_refused_copy_empties_the_clipboard(locked: bool) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(window);
+        let from_x11 = |s: &State| {
+            current_data_device_selection_userdata(&s.seat)
+                .is_some_and(|o| matches!(*o, Owner::X11(..)))
+        };
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let first = x11_owner(&mut h, b"first".to_vec(), done.clone());
+        h.until("the first copy is on the seat and recorded", |s| {
+            from_x11(s) && s.clip_live_entry().is_some()
+        });
+
+        let mut app = h.connect_in_flatpak("org.example.App");
+        app.data_device();
+        h.map_toplevel(&mut app, "org.example.App", 300, 200);
+        h.roundtrip(&mut app);
+        assert_eq!(h.paste(&mut app, HELD_AS), b"first");
+        let kept = app.side.selection.clone();
+        if locked {
+            crate::lockview::lock(&mut h.state);
+        }
+        let second = x11_owner(&mut h, b"second".to_vec(), done.clone());
+        h.until("the refused copy ends the first", |s| !from_x11(s));
+        h.roundtrip(&mut app);
+        assert!(h.state.own_offers().is_none(), "Reprise offers no entry");
+        assert_eq!(h.state.clip_offered(), [""; 0]);
+        if !locked {
+            assert_eq!(app.side.selection, None, "the focused app hears it");
+        }
+        app.side.selection = kept;
+        assert_eq!(h.paste(&mut app, HELD_AS), b"");
+        let wm = h.state.xwayland.wm.as_ref().expect("the window manager");
+        assert_eq!(
+            wm.selection_owner_pid(SelectionTarget::Clipboard),
+            Some(std::process::id()),
+            "X11 programs keep the second copy"
+        );
+
+        done.store(true, std::sync::atomic::Ordering::Release);
+        first.join().expect("the first X11 owner");
+        second.join().expect("the second X11 owner");
+    }
+
+    #[test]
+    fn an_x11_copy_refused_beside_a_wayland_window_empties_the_clipboard() {
+        a_refused_copy_empties_the_clipboard(false);
+    }
+
+    #[test]
+    fn an_x11_copy_refused_under_the_lock_empties_the_clipboard() {
+        a_refused_copy_empties_the_clipboard(true);
     }
 
     #[test]

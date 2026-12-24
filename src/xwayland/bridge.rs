@@ -28,7 +28,8 @@ pub enum Focus {
 pub enum Verdict {
     /// The X11 copy becomes the seat's, or the X11 client reads the seat's.
     Allow,
-    /// The seat's selection stays as it is.
+    /// The seat takes nothing from X11 and gives it nothing. An X11 copy it holds when
+    /// [`Event::Targets`] is refused is no longer X11's to read: the host ends it.
     Refuse,
     /// The seat's selection, which an X11 client holds, is emptied.
     Clear,
