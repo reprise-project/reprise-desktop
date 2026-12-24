@@ -1836,6 +1836,28 @@ fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
 }
 
 #[test]
+fn a_close_box_pressed_while_a_copy_of_an_unchanged_picture_fails_leaves_its_box_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let refused: files::Encoder = |_, _, _| Err("the codec refused".into());
+    let coded: files::Encoder = |_, _, _| Ok(b"jxl".to_vec().into());
+    for (encoder, folder) in [(refused, "."), (coded, "missing")] {
+        for copy in [None, Some(Bitmap::new(2, 2, BLACK))] {
+            let mut p = Paint::new(None);
+            p.encoder = encoder;
+            p.saveas_dialog();
+            p.copy_to = copy;
+            p.saveas_driven(Driven::Picked(dir.path().join(folder).join("cat.jxl")));
+            p.event(MAIN, Event::CloseRequest, &mut ctx);
+            assert!(!land_encode(&mut p, &mut ctx).quit, "{folder}");
+            let text = prompt_text(&p).expect("the box is up");
+            assert!(text.starts_with("Paint cannot save "), "{text}");
+            assert!(p.saveas.is_some() && !p.doc.dirty);
+        }
+    }
+}
+
+#[test]
 fn a_quoted_save_as_name_is_written_as_typed() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = Paint::new(None);

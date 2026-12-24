@@ -544,9 +544,8 @@ impl Paint {
         Ok(true)
     }
 
-    /// On `Event::Wake`: a worker's encode that ended goes where it was headed, and a close box
-    /// pressed meanwhile is acted on, after the zip job when the bytes started one, unless the save
-    /// raises [`Paint::saved`]'s box. When the save asks first, its Yes quits.
+    /// On `Event::Wake`. A close box pressed meanwhile follows the save, unless the save raises a
+    /// box: Paint would end before anyone reads it.
     pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
         let bytes = self.encoding.as_ref()?.job.ended()?;
         let Encoding { how, to, close, .. } = self.encoding.take()?;
@@ -557,15 +556,13 @@ impl Paint {
             }
             to => to,
         };
-        let boxed = (bytes.as_ref()).is_ok_and(|coded| coded.profile_refused || self.exif_unread);
+        let boxes = self.prompt.len();
         let landed = self.encoded(how, bytes, to);
-        let asked = (self.prompt.iter()).any(|(_, p)| matches!(p, Prompt::Changed(..)));
-        Some(
-            match close && !boxed && !asked && !self.zip_save.running() {
-                true => landed.and(self.confirm(Then::Quit)),
-                false => landed,
-            },
-        )
+        let boxed = self.prompt.len() > boxes;
+        Some(match close && !boxed && !self.zip_save.running() {
+            true => landed.and(self.confirm(Then::Quit)),
+            false => landed,
+        })
     }
 
     /// Writes the picture encoded `how` where it was headed. One for the picture's own file, changed
