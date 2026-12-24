@@ -1506,14 +1506,16 @@ pub(crate) fn go_on(stop: &AtomicBool) -> io::Result<()> {
     }
 }
 
-/// Whether putting `src` (whose own metadata is `from`) over `dest`
-/// would remove the very file it is: `dest` is `src` under another link,
-/// or `src` is a link that reaches `dest` ([`links::leads_through`]), or
-/// `dest` is a link on the way to `src` ([`links::lies_through`]).
+/// Whether putting `src` (whose own metadata is `from`) over `dest` would remove the very file it
+/// is: `dest` holds it ([`holds_it`]), or is a link on the way to it ([`links::lies_through`]).
 fn is_itself(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> bool {
-    same_inode(from, dest)
-        || (from.is_symlink() && links::leads_through(src, id_of(dest)))
-        || (dest.is_symlink() && links::lies_through(src, id_of(dest)))
+    holds_it(src, from, dest) || (dest.is_symlink() && links::lies_through(src, id_of(dest)))
+}
+
+/// Whether `dest` is `src` under another link, or `src` a link that reaches `dest`: a merge has
+/// nothing to put there and nothing to ask.
+fn holds_it(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> bool {
+    same_inode(from, dest) || (from.is_symlink() && links::leads_through(src, id_of(dest)))
 }
 
 /// Puts `src` over `dest`, as a Yes on the replace prompt asks. What cannot go ahead is refused
@@ -1697,6 +1699,7 @@ pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathB
             };
             match (kind.is_dir(), there.is_dir()) {
                 (true, true) => walk(&entry.path(), &to, &rel, moving, out),
+                (false, false) if holds_it(&entry.path(), &meta, &there) => {}
                 (false, false) => out.extend(Seen::of(&to).map(|seen| (rel, seen))),
                 _ => {}
             }
@@ -1944,7 +1947,11 @@ fn merge_held(
                     let Some(seen) = answered.and_then(|seen| seen.now(&to)) else {
                         log::info!("reprisefs: merge keeps {}", shown_to.display());
                         run.elsewhere.insert(under.clone(), None);
-                        return Ok((run.unreplaced(&under, answered.is_some()), true));
+                        let left = match answered {
+                            None if holds_it(&from, &meta, &there) => LeftOut::default(),
+                            _ => run.unreplaced(&under, answered.is_some()),
+                        };
+                        return Ok((left, true));
                     };
                     // Deleted for good only once the one coming in has landed.
                     let erases = run.gone.contains(&under);
