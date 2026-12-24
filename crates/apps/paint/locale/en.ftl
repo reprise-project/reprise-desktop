@@ -3,6 +3,9 @@
 name = Paint
 untitled = Untitled
 window-title = { $name } - Paint
+# The file's name in the title while the picture has unsaved changes: the mark comes first, where a
+# narrow task button still shows it.
+unsaved-name = *{ $name }
 
 ## The menu bar
 menu-file = &File
