@@ -229,7 +229,7 @@ pub(super) const ACTIONS: &[(&str, &str)] = &[
     ("toggle-tiled-right", "snap-right"),
     ("control-center", "settings"),
     ("home", "explorer"),
-    ("logout", "exit"),
+    ("logout", "logoff"),
     ("magnifier-zoom-in", "zoom-in"),
     ("magnifier-zoom-out", "zoom-out"),
     ("mic-mute", "mic-mute"),

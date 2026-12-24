@@ -274,6 +274,7 @@ minimize=@as []
 [org/gnome/settings-daemon/plugins/media-keys]
 custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom1/']
 home=['<Super>e']
+logout=['<Super><Shift>e']
 max-screencast-length=uint32 30
 
 [org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0]

@@ -1009,8 +1009,8 @@ keys = "Super+Tab"
 action = "flip"
 
 [[keybinds]]
-keys = "Super+Shift+e"
-action = "exit"
+keys = "Super+Shift+e"       # opens the Log Off box; "exit" logs off without asking
+action = "logoff"
 
 [[keybinds]]
 keys = "Super+l"

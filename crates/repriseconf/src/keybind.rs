@@ -62,7 +62,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("Alt+F4", "close"),
     ("Alt+Tab", "cycle"),
     ("Super+Tab", "flip"),
-    ("Super+Shift+e", "exit"),
+    ("Super+Shift+e", "logoff"),
     ("Super+l", "lock"),
     ("Ctrl+Escape", "startmenu"),
     ("Super+r", "run"),
@@ -854,7 +854,10 @@ mod tests {
             describe("toggleframe"),
             Some((WINDOWS, "Hide or show the frame".into()))
         );
-        assert_eq!(describe("exit"), Some((SYSTEM, "Quit Reprise".into())));
+        assert_eq!(
+            describe("exit"),
+            Some((SYSTEM, "Log off without asking".into()))
+        );
         assert_eq!(
             describe("desktop-carry-prev"),
             Some((DESKTOPS, "Take the window to the previous one".into()))
