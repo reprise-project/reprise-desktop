@@ -257,7 +257,7 @@ impl Window<'_> {
                     time: 0,
                     double_ms: 0,
                 };
-                self.form.press(hit, click);
+                self.form.press(hit, click, false);
             }
             Sweep(dx, dy) => {
                 let r = self.form.at(&self.form.items[self.form.focus().unwrap()]);

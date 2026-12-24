@@ -133,7 +133,7 @@ impl Notepad {
                 y,
                 button: BTN_LEFT,
                 time,
-                ..
+                mods,
             } => {
                 match self.bar.press(x, y, &lay, &ctx.text, m, px) {
                     Action::Chosen { title, path, .. } => return self.chosen(title, &path, ctx),
@@ -176,7 +176,7 @@ impl Notepad {
                     if self.text_clicks.press((), m.metrics.click(x, y, time)) {
                         self.edit.select_word_at(pos);
                     } else {
-                        self.edit.place(pos, false);
+                        self.edit.place(pos, mods.shift);
                         self.dragging = Some((x, y));
                     }
                     return Reply::redraw();

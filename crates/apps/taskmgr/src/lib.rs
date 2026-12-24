@@ -2271,7 +2271,7 @@ impl TaskMgr {
         }
     }
 
-    fn press(&mut self, at: Click, button: u32, ctx: &mut Ctx) -> Reply {
+    fn press(&mut self, at: Click, button: u32, shift: bool, ctx: &mut Ctx) -> Reply {
         let (x, y) = (at.x, at.y);
         self.alt_arm.interrupt();
         self.tip = None;
@@ -2289,7 +2289,7 @@ impl TaskMgr {
                 Action::Passed => {
                     return Reply {
                         redraw: true,
-                        ..self.press(at, button, ctx)
+                        ..self.press(at, button, shift, ctx)
                     };
                 }
                 Action::Ignored => {}
@@ -2345,7 +2345,7 @@ impl TaskMgr {
         }
         if button == BTN_LEFT {
             let hit = self.form.hit(x, y, &ctx.text, px);
-            let ev = self.form.click(hit);
+            let ev = self.form.press(hit, at, shift);
             self.form_took_focus();
             return self.form_event(ev, ctx);
         }
@@ -2711,10 +2711,14 @@ impl TaskMgr {
             Event::Key(k) => self.key(&k, ctx),
             Event::KeyUp(k) => self.key_up(&k, ctx),
             Event::Pointer(PointerInput::Press {
-                x, y, button, time, ..
+                x,
+                y,
+                button,
+                time,
+                mods,
             }) => {
                 let at = ctx.theme.metrics.click(x, y, time);
-                self.press(at, button, ctx)
+                self.press(at, button, mods.shift, ctx)
             }
             Event::Pointer(PointerInput::Motion { x, y }) => self.motion(x, y, ctx),
             Event::Pointer(PointerInput::Release { .. }) => {

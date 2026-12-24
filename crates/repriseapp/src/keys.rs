@@ -312,14 +312,15 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             y,
             button: BTN_LEFT,
             time,
-            ..
+            mods,
         }) => {
             let row = sheet.row_pointer(RowPointer::Press(*x, *y), &ctx.text, px);
             if let (Some(ev), _) = row {
                 return Some(ev);
             }
             let hit = sheet.hit(*x, *y, &ctx.text, px);
-            sheet.press(hit, ctx.theme.metrics.click(*x, *y, *time))
+            let at = ctx.theme.metrics.click(*x, *y, *time);
+            sheet.press(hit, at, mods.shift)
         }
         Event::Pointer(PointerInput::Press {
             button: button @ (BTN_SIDE | BTN_EXTRA),
@@ -551,10 +552,11 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             y,
             button: BTN_LEFT,
             time,
-            ..
+            mods,
         }) => {
             let hit = form.hit(*x, *y, &ctx.text, px);
-            form.press(hit, ctx.theme.metrics.click(*x, *y, *time))
+            let at = ctx.theme.metrics.click(*x, *y, *time);
+            form.press(hit, at, mods.shift)
         }
         Event::Pointer(PointerInput::Press {
             x,
@@ -1166,6 +1168,48 @@ mod tests {
             2,
             "two slow presses only place the caret"
         );
+    }
+
+    #[test]
+    fn a_shift_press_selects_from_the_caret_in_a_form_and_on_a_sheet() {
+        use reprisekit::controls::form::{Control, Item};
+        use reprisekit::controls::propsheet::PropSheet;
+        use reprisekit::controls::updown::UpDown;
+        use reprisekit::raster::Rect;
+        let ctx = test_ctx();
+        let press = |x, time, shift| {
+            Event::Pointer(PointerInput::Press {
+                x,
+                y: 60,
+                button: BTN_LEFT,
+                time,
+                mods: Mods {
+                    shift,
+                    ..Mods::default()
+                },
+            })
+        };
+        let picked = |f: &Form| match f.focused_edit() {
+            Some(form::FocusedEdit::Line(e)) => e.selected_text().to_string(),
+            _ => unreachable!("the field has the keyboard"),
+        };
+        let r = Rect::new(20, 50, 100, 20);
+        let name = || Item::edit("name", r, "one two", true);
+        let number = Item::new("copies", r, Control::UpDown(UpDown::new(1234, 1, 9999)));
+        for (item, end, all) in [(name(), 90, "one two"), (number, 100, "1234")] {
+            let mut f = Form::new(vec![item]);
+            form_input(&mut f, &press(23, 1000, false), &ctx);
+            assert_eq!(picked(&f), "", "a plain press puts the caret at the start");
+            form_input(&mut f, &press(end, 3000, true), &ctx);
+            assert_eq!(picked(&f), all, "Shift picks up to the press");
+            form_input(&mut f, &press(end, 5000, false), &ctx);
+            assert_eq!(picked(&f), "", "a plain press drops the pick");
+        }
+
+        let mut sheet = PropSheet::new(&["General"], vec![Form::new(vec![name()])], (200, 100));
+        sheet_input(&mut sheet, &press(23, 1000, false), &ctx);
+        sheet_input(&mut sheet, &press(90, 3000, true), &ctx);
+        assert_eq!(picked(sheet.open()), "one two");
     }
 
     #[test]

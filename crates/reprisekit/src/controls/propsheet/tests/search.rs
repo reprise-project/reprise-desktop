@@ -325,16 +325,34 @@ fn a_press_that_closes_a_dropped_list_starts_no_double_click() {
     s.focus_control("pick");
     s.key(form::Key::Drop, None);
     assert!(s.open().popup_open());
-    s.press(edit, at(1000));
+    s.press(edit, at(1000), false);
     assert!(!s.open().popup_open(), "the first press closes the list");
-    s.press(edit, at(1100));
+    s.press(edit, at(1100), false);
     assert_eq!(selection(&s), 1..1, "the second press places the caret");
-    s.press(edit, at(1200));
+    s.press(edit, at(1200), false);
     assert_eq!(
         selection(&s),
         0..4,
         "a pair after it selects the word and its space"
     );
+}
+
+#[test]
+fn a_press_that_extends_selects_in_the_search_field() {
+    let mut s = list_sheet();
+    s.set_search("mouse");
+    let mut press = |i, extend| {
+        let at = crate::pointer::Click {
+            x: 10,
+            y: 15,
+            time: 1000,
+            double_ms: 500,
+        };
+        s.press(Some(Hit::Search(i)), at, extend);
+        s.row.search.edit.selection()
+    };
+    assert_eq!(press(1, false), 1..1);
+    assert_eq!(press(4, true), 1..4);
 }
 
 #[test]

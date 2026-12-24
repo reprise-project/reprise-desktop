@@ -203,7 +203,8 @@ impl Viewer {
             Action::Ignored => {}
         }
         let was = self.focus;
-        if let Some(r) = self.toolbar_press(x, y, ctx) {
+        let shift = matches!(p, PointerInput::Press { mods, .. } if mods.shift);
+        if let Some(r) = self.toolbar_press(x, y, shift, ctx) {
             self.commands.blur();
             if self.focus == Focus::Commands {
                 self.focus = Focus::Pages;
@@ -229,7 +230,6 @@ impl Viewer {
         if self.ask_again() {
             return Reply::redraw();
         }
-        let shift = matches!(p, PointerInput::Press { mods, .. } if mods.shift);
         let in_view = self.frame(ctx).is_some_and(|f| f.lay.view.contains(x, y));
         let had = self.selection.is_some();
         let clicks = match p {

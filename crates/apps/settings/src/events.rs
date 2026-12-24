@@ -595,7 +595,7 @@ impl SettingsApp {
                 y,
                 button: BTN_LEFT,
                 time,
-                ..
+                mods,
             }) => {
                 let row = self
                     .sheet
@@ -620,7 +620,8 @@ impl SettingsApp {
                 let turned = self.click_test.press(on_folder, at);
                 let page_row = matches!(hit, Some(propsheet::Hit::Tab(_)));
                 let was = self.sheet.tabs.open;
-                let ev = self.sheet.press(hit, ctx.theme.metrics.click(x, y, time));
+                let at = ctx.theme.metrics.click(x, y, time);
+                let ev = self.sheet.press(hit, at, mods.shift);
                 self.sheet_took_keyboard();
                 if self.sheet.tabs.open != was
                     && !self.sheet.tabs.focused

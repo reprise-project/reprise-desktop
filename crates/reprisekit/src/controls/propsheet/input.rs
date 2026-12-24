@@ -689,6 +689,10 @@ impl PropSheet {
     /// A left press on `hit`. A press off the open page's dropped list or colour popup only
     /// closes it ([`Form::click`](form::Form::click)), on the page or on the sheet's own parts.
     pub fn click(&mut self, hit: Option<Hit>) -> Event {
+        self.click_now(hit, false)
+    }
+
+    fn click_now(&mut self, hit: Option<Hit>, extend: bool) -> Event {
         let hit = self.past_popup(hit);
         match hit {
             Some(Hit::Tab(i)) => {
@@ -701,7 +705,7 @@ impl PropSheet {
             Some(Hit::Link(k)) => return self.link_click(k),
             Some(Hit::Search(i)) => {
                 self.take_search();
-                self.row.search.edit.place(i, false);
+                self.row.search.edit.place(i, extend);
                 return Event::Redraw;
             }
             Some(Hit::Row) => return Event::None,
@@ -728,12 +732,13 @@ impl PropSheet {
 
     /// A left press over `hit` at `at`: on the page, [`Form::press`](form::Form::press), which
     /// pairs presses on a field's text into double clicks; anywhere else [`PropSheet::click`].
-    pub fn press(&mut self, hit: Option<Hit>, at: Click) -> Event {
+    /// `extend` (Shift held) extends a field's selection to the press, the search field's too.
+    pub fn press(&mut self, hit: Option<Hit>, at: Click, extend: bool) -> Event {
         let Some(Hit::Control(h)) = hit else {
-            return self.click(hit);
+            return self.click_now(hit, extend);
         };
         let i = self.tabs.open;
-        let ev = self.pages[i].press(Some(h), at);
+        let ev = self.pages[i].press(Some(h), at, extend);
         self.page_clicked();
         self.event(i, ev)
     }

@@ -369,8 +369,14 @@ impl Viewer {
     }
 
     /// A left press on the toolbar or the page field: a button held until its release, or the
-    /// field. `None` when the press is on neither.
-    pub(crate) fn toolbar_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
+    /// field, whose selection `shift` extends. `None` when the press is on neither.
+    pub(crate) fn toolbar_press(
+        &mut self,
+        x: i32,
+        y: i32,
+        shift: bool,
+        ctx: &Ctx,
+    ) -> Option<Reply> {
         let ch = (self.chrome(ctx)).filter(|ch| y >= ch.rebar.y && y < ch.bottom);
         let up = ch.is_some() && self.hide_tip();
         if self.field.enabled
@@ -382,7 +388,7 @@ impl Viewer {
                 Some(updown::Hit::Down) => return Some(self.field_step(-1, ctx)),
                 Some(updown::Hit::Edit(at)) => {
                     self.focus = Focus::Field;
-                    self.field.place(at);
+                    self.field.place(at, shift);
                     return Some(Reply::redraw());
                 }
                 None => {}

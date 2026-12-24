@@ -551,6 +551,95 @@ fn a_double_click_in_the_text_selects_a_word_within_the_configured_time() {
     assert!(!np.edit.has_selection(), "5 px apart is two clicks");
 }
 
+#[test]
+fn a_shift_press_in_the_text_selects_from_the_caret() {
+    let ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new("alpha beta\ngamma");
+    let el = np.edit_layout(&ctx);
+    let (x, y) = (el.inner.x + 1, el.inner.y + 4);
+    let row = np.metrics.line_h;
+    let mut press = |x, y, time, shift| {
+        let mods = repriseapp::Mods {
+            shift,
+            ..Default::default()
+        };
+        let button = BTN_LEFT;
+        np.pointer(
+            PointerInput::Press {
+                x,
+                y,
+                button,
+                time,
+                mods,
+            },
+            &ctx,
+        );
+        np.pointer(PointerInput::Release { x, y, button, mods }, &ctx);
+        np.edit.selected_text()
+    };
+    assert_eq!(press(x, y, 1000, false), "");
+    let end = el.inner.right() - 4;
+    assert_eq!(press(end, y + row, 3000, true), "alpha beta\ngamma");
+    assert_eq!(press(end, y, 5000, true), "alpha beta", "the start stays");
+    assert_eq!(press(x, y, 7000, false), "");
+}
+
+/// A left press and release on `id` of the form up in `win`.
+fn press_on(np: &mut Notepad, win: WinId, id: &str, time: u32, ctx: &mut Ctx) {
+    let form = np.drop_form(win).expect("the dialog is up").form;
+    let r = form.item(id).expect("the control exists").rect;
+    let (x, y, button) = (r.x + 6, r.y + r.height / 2, BTN_LEFT);
+    let mods = repriseapp::Mods::default();
+    let press = PointerInput::Press {
+        x,
+        y,
+        button,
+        time,
+        mods,
+    };
+    np.event(win, Event::Pointer(press), ctx);
+    let release = PointerInput::Release { x, y, button, mods };
+    np.event(win, Event::Pointer(release), ctx);
+}
+
+#[test]
+fn a_double_click_in_find_selects_the_word() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.open_find();
+    let form = np.find.as_mut().unwrap();
+    form.show_edit_text(finddlg::QUERY, "alpha beta");
+    let picked = |np: &Notepad| match np.find.as_ref().unwrap().focused_edit() {
+        Some(form::FocusedEdit::Line(e)) => e.selected_text().to_string(),
+        _ => panic!("the field has no keyboard"),
+    };
+    press_on(&mut np, FIND, finddlg::QUERY, 1000, &mut ctx);
+    assert_eq!(picked(&np), "");
+    press_on(&mut np, FIND, finddlg::QUERY, 1100, &mut ctx);
+    assert_eq!(picked(&np), "alpha ");
+}
+
+#[test]
+fn the_wheel_scrolls_the_font_dialogs_size_list() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.command(title::FORMAT, row::FONT, &ctx);
+    let top = |np: &Notepad| match &np.font.as_ref().unwrap().item(fontdlg::SIZE_LIST) {
+        Some(Item {
+            control: Control::ListBox { list, .. },
+            rect,
+            ..
+        }) => (list.top, *rect),
+        _ => panic!("no size list"),
+    };
+    let (was, r) = top(&np);
+    let (x, y) = (r.x + 6, r.y + 6);
+    let wheel = PointerInput::Scroll { x, y, rows: 3 };
+    np.event(FONT, Event::Pointer(wheel), &mut ctx);
+    assert_eq!(top(&np).0, was + 3);
+}
+
 /// Opening Go To declares the child window; closing it withdraws it.
 #[test]
 fn go_to_opens_and_closes_as_a_child() {
@@ -1018,57 +1107,37 @@ fn shift_f10_opens_the_context_menu_under_the_caret_and_it_draws_over_the_text()
 fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     use reprisekit::controls::form::Light;
     use reprisekit::pointer::Interaction;
-    let mut find = Some(finddlg::find_form(&finddlg::FindFields {
-        query: "zzz".into(),
-        match_case: false,
-        down: true,
-    }));
-    let (text, px) = (tr(), 11);
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.open_find();
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
-    let f = find.as_ref().unwrap();
+    let f = np.find.as_ref().unwrap();
     let mut c = Canvas::new(400, 200);
-    form::draw(&mut c, &text, &blue.paint(), f, false, px);
+    form::draw(&mut c, &ctx.text, &blue.paint(), f, false, 11);
     let cancel = f.index_of(finddlg::CANCEL).unwrap();
     let r = f.items[cancel].rect;
     let (x, y) = (r.x + 5, r.y + 5);
-    let lit = |f: &Option<Form>| f.as_ref().unwrap().lit(cancel, Light::Body);
-    let step = |f: &mut Option<Form>, ev: Event| form_event(f, &ev, &text, px, true);
-    let motion = |x, y| Event::Pointer(PointerInput::Motion { x, y });
-    assert!(matches!(
-        step(&mut find, motion(x, y)),
-        FormStep::Out(form::Event::Redraw)
-    ));
-    assert_eq!(lit(&find), Interaction::Hot);
-    let leave = Event::Pointer(PointerInput::Leave);
-    assert!(matches!(
-        step(&mut find, leave),
-        FormStep::Out(form::Event::Redraw)
-    ));
-    assert_eq!(lit(&find), Interaction::Idle);
-    let press = Event::Pointer(PointerInput::Press {
+    let mut step = |p| {
+        let reply = np.find_event(Event::Pointer(p), &mut ctx);
+        assert!(reply.redraw);
+        let f = np.find.as_ref().expect("Find stays open");
+        f.lit(cancel, Light::Body)
+    };
+    let (button, mods) = (BTN_LEFT, repriseapp::Mods::default());
+    assert_eq!(step(PointerInput::Motion { x, y }), Interaction::Hot);
+    assert_eq!(step(PointerInput::Leave), Interaction::Idle);
+    let press = PointerInput::Press {
         x,
         y,
-        button: BTN_LEFT,
+        button,
         time: 0,
-        mods: repriseapp::Mods::default(),
-    });
-    step(&mut find, press);
-    assert_eq!(lit(&find), Interaction::Pressed);
-    assert!(matches!(
-        step(&mut find, motion(1, 1)),
-        FormStep::Out(form::Event::Redraw)
-    ));
-    assert_eq!(lit(&find), Interaction::Idle, "dragged off, it is at rest");
-    let release = Event::Pointer(PointerInput::Release {
-        x: 1,
-        y: 1,
-        button: BTN_LEFT,
-        mods: repriseapp::Mods::default(),
-    });
-    assert!(matches!(
-        step(&mut find, release),
-        FormStep::Out(form::Event::Redraw)
-    ));
+        mods,
+    };
+    assert_eq!(step(press), Interaction::Pressed);
+    let (x, y) = (1, 1);
+    let off = step(PointerInput::Motion { x, y });
+    assert_eq!(off, Interaction::Idle, "dragged off, it is at rest");
+    step(PointerInput::Release { x, y, button, mods });
 }
 
 #[test]
