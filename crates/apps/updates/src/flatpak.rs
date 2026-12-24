@@ -174,12 +174,10 @@ fn parse_updates(
                 _ => return None,
             };
             let field = |i: usize| f.get(i).copied().unwrap_or("");
-            let (now_name, now_version) = installed
-                .get(bare)
-                .map(|(n, v)| (n.as_str(), v.as_str()))
-                .unwrap_or(("", ""));
+            // A name or a version with a line break in it would write rows of its own.
+            let (now_name, now_version) = installed.get(bare)?;
             let id = bare.split('/').next().unwrap_or(bare);
-            let name = [now_name, field(1), id]
+            let name = [now_name.as_str(), field(1), id]
                 .into_iter()
                 .find(|n| !n.is_empty())
                 .unwrap_or(id);
@@ -268,18 +266,32 @@ fn updates_in(install: Install, fetch: Fetch) -> Result<Vec<Update>, String> {
     {
         log::info!("refreshing the Flatpak appstream data: {e}");
     }
-    let flag = flag(install);
-    let mut args = vec![
-        "remote-ls",
-        "--updates",
-        &flag,
-        "--columns=ref,name,version,branch,origin,download-size",
-    ];
-    if fetch == Fetch::Nothing {
-        args.push("--cached");
-    }
-    let out = run(&args)?;
+    let out = remote_ls(&flag(install), fetch == Fetch::Nothing, run)?;
     Ok(parse_updates(&out, install, &installed))
+}
+
+/// Flatpak hides an app that its maker renamed or gave up, and `--all` lists it. The column that
+/// says so is not asked for: it holds the maker's own words, line breaks and all.
+fn remote_ls(
+    flag: &str,
+    cached: bool,
+    ask: impl Fn(&[&str]) -> Result<String, String>,
+) -> Result<String, String> {
+    let ask = |more: &[&str]| {
+        let columns = "--columns=ref,name,version,branch,origin,download-size";
+        let args = [&["remote-ls", "--updates", flag, columns], more].concat();
+        ask(&(args.into_iter().chain(cached.then_some("--cached"))).collect::<Vec<_>>())
+    };
+    let mut out = ask(&[])?;
+    let of = |row: &str| row.split('\t').next().unwrap_or_default().to_string();
+    let shown: BTreeSet<String> = out.lines().map(of).collect();
+    for row in ask(&["--app", "--all"])?.lines() {
+        if !shown.contains(&of(row)) {
+            out.push_str(row);
+            out.push('\n');
+        }
+    }
+    Ok(out)
 }
 
 /// flatpak-system-helper's polkit action for `update --appstream` outside the user installation.
@@ -1412,15 +1424,47 @@ mod tests {
     }
 
     #[test]
-    fn a_ref_not_listed_as_installed_goes_by_its_id() {
-        let u = parse_updates(
-            "app/org.example.Tool/x86_64/master\t\t\tmaster\ttest\t\n",
-            Install::User,
-            &HashMap::new(),
+    fn an_app_at_the_end_of_its_life_is_listed_beside_the_updates_flatpak_shows() {
+        const COLUMNS: &str = "--columns=ref,name,version,branch,origin,download-size";
+        let ended = "app/org.example.Old/x86_64/stable\tOld\t1.1\tstable\thub\t1.0 MB\n";
+        let asks = |cached: &'static [&str]| {
+            move |args: &[&str]| {
+                assert_eq!(args[..4], ["remote-ls", "--updates", "--user", COLUMNS]);
+                let editor = UPDATES.split_inclusive('\n').next().unwrap();
+                match &args[4..] {
+                    ["--app", "--all", rest @ ..] if rest == cached => {
+                        Ok(format!("{editor}{ended}"))
+                    }
+                    rest if rest == cached => Ok(UPDATES.to_string()),
+                    rest => Err(format!("{rest:?}")),
+                }
+            }
+        };
+        let both = Ok(format!("{UPDATES}{ended}"));
+        assert_eq!(remote_ls("--user", false, asks(&[])), both);
+        assert_eq!(remote_ls("--user", true, asks(&["--cached"])), both);
+        let unread = |args: &[&str]| match args.contains(&"--all") {
+            true => Err("No network.".to_string()),
+            false => Ok(UPDATES.to_string()),
+        };
+        assert_eq!(
+            remote_ls("--user", false, unread),
+            Err("No network.".into())
         );
+    }
+
+    #[test]
+    fn an_update_without_a_name_goes_by_its_id_and_one_of_nothing_installed_is_dropped() {
+        let list = parse_list("org.example.Tool/x86_64/master\t\t\n");
+        let read = |out: &str| parse_updates(out, Install::User, &list);
+        let u = read("app/org.example.Tool/x86_64/master\t\t\tmaster\ttest\t\n");
         assert_eq!(u[0].name, "org.example.Tool");
         assert_eq!(u[0].version, "master");
         assert_eq!(u[0].summary, "from test");
+        // One row, whose version holds a line break and what looks like a second.
+        let two = "app/org.example.Tool/x86_64/master\t\t1\n\
+            app/org.example.Fake/x86_64/stable\tSecurity fix\t9.9\tstable\tflathub\t1 B\n";
+        assert_eq!(read(two).len(), 1);
     }
 
     /// `flatpak update` output for two operations.
@@ -1587,64 +1631,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_goes_on_only_with_the_rows_and_the_access_of_its_plan() {
-        let rows = said(PLAN_OUT).rows;
-        let mut plan = parse_plan(&said(PLAN_OUT), Install::User, &HashMap::new());
-        let mut gains = vec![BTreeSet::new(); rows.len()];
-        assert!(as_planned(&rows, &gains, &plan));
-        gains[3].insert(Access::Files);
-        assert!(!as_planned(&rows, &gains, &plan), "access nobody was told");
-        plan[1].access.insert(Access::Files);
-        assert!(!as_planned(&rows, &gains, &plan), "told of another app");
-        gains[1].insert(Access::Files);
-        plan[3].access.insert(Access::Files);
-        assert!(as_planned(&rows, &gains, &plan));
-        assert!(!as_planned(&rows[..3], &gains[..3], &plan), "one row less");
-        let mut swapped = rows;
-        swapped[3].change = Change::Uninstall;
-        assert!(!as_planned(&swapped, &gains, &plan));
-    }
-
-    #[test]
-    fn a_row_is_read_by_its_columns_and_a_table_with_an_odd_one_is_not_read() {
-        let row = |cells: &str| said(&format!(" 1.\t   \t{cells}\n")).rows.pop();
-        let read = |cells: &str| row(cells).map(|r| (r.arch, r.branch, r.change));
-        let own = |branch: &str, change| Some((String::new(), branch.to_string(), change));
-        assert_eq!(read("a.b.C\tr\ti\thub\t< 1 kB"), own("r", Change::Install));
-        assert_eq!(read("a.b.C\tu\tr"), own("u", Change::Uninstall));
-        assert_eq!(
-            read("a.b.C\tx86_64\tr\ti\thub\t< 1 kB (partial)"),
-            Some(("x86_64".into(), "r".into(), Change::Install))
-        );
-        for odd in [
-            "a.b.C\tstable\ti",
-            "a.b.C\tstable\tq\thub\t0 bytes",
-            "a.b.C",
-        ] {
-            assert_eq!(read(odd), None, "{odd:?}");
-        }
-        let app = " 1.\t   \ta.b.C\tstable\ti\thub\t< 1 kB\n";
-        let second = app.replace("1.\t", "2.\t");
-        let installs = |table: &str, id| said(table).installing(id).map(<[Row]>::len);
-        assert_eq!(installs(app, Some("a.b.C")), Some(1));
-        assert_eq!(installs(app, Some("a.b.D")), None, "another app");
-        assert_eq!(installs(app, None), Some(1));
-        assert_eq!(installs("", None), None);
-        assert_eq!(installs(&format!("{app}{second}"), None), Some(2));
-        assert_eq!(
-            installs(&format!("{app} 3.\t   \tq\n"), None),
-            None,
-            "an odd row"
-        );
-        let late = second.replace("2.\t", "3.\t");
-        assert_eq!(
-            installs(&format!("{app}{late}"), None),
-            None,
-            "a row is missing"
-        );
-    }
-
-    #[test]
     fn a_run_that_ended_well_past_an_operation_flatpak_warned_of_is_done_in_part() {
         let refused = || Verdict::Refused;
         let dismissed = || Verdict::Prompts;
@@ -1703,6 +1689,64 @@ mod tests {
             let done = came_to(ran, Some(before), &reader, &[], |_| verdict());
             assert_eq!((done.ended, done.some), (ended, true), "{is} {stderr}");
         }
+    }
+
+    #[test]
+    fn a_run_goes_on_only_with_the_rows_and_the_access_of_its_plan() {
+        let rows = said(PLAN_OUT).rows;
+        let mut plan = parse_plan(&said(PLAN_OUT), Install::User, &HashMap::new());
+        let mut gains = vec![BTreeSet::new(); rows.len()];
+        assert!(as_planned(&rows, &gains, &plan));
+        gains[3].insert(Access::Files);
+        assert!(!as_planned(&rows, &gains, &plan), "access nobody was told");
+        plan[1].access.insert(Access::Files);
+        assert!(!as_planned(&rows, &gains, &plan), "told of another app");
+        gains[1].insert(Access::Files);
+        plan[3].access.insert(Access::Files);
+        assert!(as_planned(&rows, &gains, &plan));
+        assert!(!as_planned(&rows[..3], &gains[..3], &plan), "one row less");
+        let mut swapped = rows;
+        swapped[3].change = Change::Uninstall;
+        assert!(!as_planned(&swapped, &gains, &plan));
+    }
+
+    #[test]
+    fn a_row_is_read_by_its_columns_and_a_table_with_an_odd_one_is_not_read() {
+        let row = |cells: &str| said(&format!(" 1.\t   \t{cells}\n")).rows.pop();
+        let read = |cells: &str| row(cells).map(|r| (r.arch, r.branch, r.change));
+        let own = |branch: &str, change| Some((String::new(), branch.to_string(), change));
+        assert_eq!(read("a.b.C\tr\ti\thub\t< 1 kB"), own("r", Change::Install));
+        assert_eq!(read("a.b.C\tu\tr"), own("u", Change::Uninstall));
+        assert_eq!(
+            read("a.b.C\tx86_64\tr\ti\thub\t< 1 kB (partial)"),
+            Some(("x86_64".into(), "r".into(), Change::Install))
+        );
+        for odd in [
+            "a.b.C\tstable\ti",
+            "a.b.C\tstable\tq\thub\t0 bytes",
+            "a.b.C",
+        ] {
+            assert_eq!(read(odd), None, "{odd:?}");
+        }
+        let app = " 1.\t   \ta.b.C\tstable\ti\thub\t< 1 kB\n";
+        let second = app.replace("1.\t", "2.\t");
+        let installs = |table: &str, id| said(table).installing(id).map(<[Row]>::len);
+        assert_eq!(installs(app, Some("a.b.C")), Some(1));
+        assert_eq!(installs(app, Some("a.b.D")), None, "another app");
+        assert_eq!(installs(app, None), Some(1));
+        assert_eq!(installs("", None), None);
+        assert_eq!(installs(&format!("{app}{second}"), None), Some(2));
+        assert_eq!(
+            installs(&format!("{app} 3.\t   \tq\n"), None),
+            None,
+            "an odd row"
+        );
+        let late = second.replace("2.\t", "3.\t");
+        assert_eq!(
+            installs(&format!("{app}{late}"), None),
+            None,
+            "a row is missing"
+        );
     }
 
     #[test]
@@ -1832,7 +1876,7 @@ mod tests {
         let found = gather(&installs, read(extra)).unwrap();
         assert_eq!(
             found.len(),
-            2 * parse_updates(UPDATES, extra, &HashMap::new()).len()
+            2 * parse_updates(UPDATES, extra, &parse_list(LIST)).len()
         );
         assert!(
             (found.iter())
