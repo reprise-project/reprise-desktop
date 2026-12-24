@@ -399,8 +399,10 @@ pub struct Window {
     /// set at map and as its tag or parent changes: after a wake it waits for the picture and
     /// hears the keyboard again (`wake`).
     pub prompt: bool,
-    /// A prompt that takes the keyboard as it maps ([`crate::mapfocus::is_prompt_window`]), set
-    /// with `prompt`; one at a time has it ([`crate::promptqueue`]).
+    /// Its tag says that a password is being typed into it ([`reprisebus::passwordbox`]).
+    pub password: bool,
+    /// A prompt, by [`crate::mapfocus::is_prompt_window`] or as a `password` box of a program known
+    /// for them: one at a time has the keyboard ([`crate::promptqueue`]). Set with `prompt`.
     pub asks: bool,
     /// Mapped while another prompt had the keyboard, which has not come to its family since.
     pub waits: bool,
@@ -1059,6 +1061,8 @@ impl State {
     }
 
     pub fn set_tag(&mut self, w: WindowId, tag: &str) {
+        // The mark stands last, behind the asker.
+        let (tag, password) = reprisebus::passwordbox::split(tag);
         let (tag, asked_by) = reprisebus::asker::Asker::split(tag);
         let file_dialog = tag == FILE_DIALOG_TAG;
         let device_prompt = tag == DEVICE_PROMPT_TAG;
@@ -1077,7 +1081,9 @@ impl State {
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        let retagged = std::mem::replace(&mut win.device_prompt, device_prompt) != device_prompt;
+        let retagged = std::mem::replace(&mut win.device_prompt, device_prompt) != device_prompt
+            || win.password != password;
+        win.password = password;
         win.tool = tool;
         win.asked_by = asked_by;
         if retagged {
@@ -1104,12 +1110,25 @@ impl State {
         let pid = self.prompt_pid(w);
         let tagged = self.win(w).is_some_and(|x| x.device_prompt);
         let dialog = (self.win(w)).is_some_and(|x| x.parent_handle().is_some());
-        let asks = pid.is_some_and(|pid| crate::mapfocus::is_prompt_window(pid, tagged));
+        let password = self.win(w).is_some_and(|x| x.password);
+        let asks = pid.is_some_and(|pid| {
+            crate::mapfocus::is_prompt_window(pid, tagged)
+                || password && crate::mapfocus::asks_passwords(pid)
+        });
         let prompt =
             asks || pid.is_some_and(|pid| crate::mapfocus::arms_on_enter(pid, tagged, dialog));
         if let Some(win) = self.win_mut(w) {
             win.prompt = prompt;
-            win.asks = asks;
+            let asked = std::mem::replace(&mut win.asks, asks);
+            // Its password is on its way: a password box that needs may open over it.
+            if asked && !asks {
+                win.waits = false;
+                self.keyring_grant.forget(w);
+                if self.focused == Some(w) {
+                    self.marked_come_after(w);
+                }
+            }
+            self.toplevels.dirty |= asked != asks;
         }
         self.note_prompt_became(w, was);
     }

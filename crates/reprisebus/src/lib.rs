@@ -42,6 +42,7 @@ pub mod mutex;
 pub mod netagent;
 pub mod notify;
 pub mod offline;
+pub mod passwordbox;
 pub mod peer;
 pub mod permissions;
 pub mod pidfd;

@@ -147,6 +147,7 @@ impl State {
             bare_caption: false,
             consent: false,
             prompt: false,
+            password: false,
             asks: false,
             waits: false,
             held: None,

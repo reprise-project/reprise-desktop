@@ -1241,6 +1241,15 @@ impl Explorer {
         }
     }
 
+    pub(crate) fn takes_password(&self, win: WinId) -> bool {
+        win == self.dialog_win()
+            && match self.dialog() {
+                Some(Dialog::Unlock(u, _)) => u.takes_password(),
+                Some(Dialog::Login(b)) => repriseapp::keys::has_password_field(&b.form),
+                _ => false,
+            }
+    }
+
     /// The program Browse is a file dialog and keeps the plain caption, which tags it
     /// `file-dialog`.
     pub fn caption(&self, win: WinId) -> Caption {

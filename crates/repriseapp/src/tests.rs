@@ -15,8 +15,8 @@ use crate::sizing::{
     sane_side,
 };
 use crate::windows::{
-    Placement, asks_token, decoration_mode, decorations, failure_window, flyout_cues,
-    flyout_wanted, main_wanted, modality, placement, reconcile, reparent_to,
+    Placement, Tagged, asks_token, decoration_mode, decorations, failure_window, flyout_cues,
+    flyout_wanted, main_wanted, modality, placement, reconcile, reparent_to, retag,
 };
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
@@ -1021,6 +1021,40 @@ fn a_progress_box_takes_input_beside_a_box_over_its_parent_and_not_under_its_own
         Some(OWN),
         "a box over the progress box gates it"
     );
+}
+
+#[test]
+fn a_window_is_tagged_again_as_its_password_field_comes_and_goes() {
+    let tagged = |caption, password| Tagged { caption, password };
+    let (help, plain) = (Caption::Help, Caption::Window);
+    for (was, now, own, sent) in [
+        (None, tagged(help, true), "help", Some("help password-box")),
+        (None, tagged(plain, false), "", None),
+        (Some((help, true)), tagged(help, true), "help", None),
+        (
+            Some((help, true)),
+            tagged(help, false),
+            "help",
+            Some("help"),
+        ),
+        (Some((plain, true)), tagged(plain, false), "", Some("")),
+        (
+            Some((plain, false)),
+            tagged(plain, true),
+            "",
+            Some("password-box"),
+        ),
+        (
+            Some((plain, false)),
+            tagged(help, false),
+            "help",
+            Some("help"),
+        ),
+    ] {
+        let was = was.map(|(caption, password)| tagged(caption, password));
+        let tag = retag(was, now, || own.to_string());
+        assert_eq!(tag.as_deref(), sent, "{was:?} to {now:?}");
+    }
 }
 
 #[test]

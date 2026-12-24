@@ -31,6 +31,10 @@ impl Lock {
         &self.tried
     }
 
+    pub(crate) fn takes_password(&self) -> bool {
+        self.unlock.as_ref().is_some_and(|u| u.takes_password())
+    }
+
     /// The box goes; the password tried stays for the document it opened.
     fn close(&mut self) {
         self.unlock = None;

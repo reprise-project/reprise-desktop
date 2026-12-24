@@ -39,7 +39,9 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
-use repriseapp::keys::{form_clipboard, form_holds_back, form_input, sheet_input};
+use repriseapp::keys::{
+    form_clipboard, form_holds_back, form_input, has_password_field, sheet_input,
+};
 use repriseapp::listjob::Job;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{
@@ -2337,6 +2339,19 @@ impl repriseapp::Extended for NetApp {
         form.is_some_and(|f| form_holds_back(f, ev))
     }
 
+    fn takes_password(&self, win: WinId) -> bool {
+        match win {
+            KEY => self.key.is_some(),
+            EAP => self.eap.is_some(),
+            PROPS => {
+                (self.props.as_ref()).is_some_and(|p| !p.saving() && has_password_field(&p.form))
+            }
+            VPN => (self.vpn.as_ref()).is_some_and(|w| has_password_field(w.sheet().open())),
+            HOTSPOT => self.hotspot.is_some(),
+            _ => false,
+        }
+    }
+
     fn parent(&self, win: WinId) -> Option<WinId> {
         let over = match win {
             KEY | EAP | PROPS => self.chooser.as_ref().map(|_| CHOOSER),
@@ -3202,6 +3217,7 @@ mod tests {
         };
         assert_eq!(next_cmd(&sent), Ok(save()));
         assert!(app.props.is_some(), "the sheet waits for NetworkManager");
+        assert!(!repriseapp::Extended::takes_password(&app, PROPS));
         typed_in(&mut app, &mut ctx, PROPS, "9");
         assert!(app.drop_form(PROPS).is_none());
         tx.send(nm::NmMsg::WifiSaved {
@@ -3211,6 +3227,7 @@ mod tests {
         })
         .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(repriseapp::Extended::takes_password(&app, PROPS));
         let (text, win) = shown(&app).expect("a refusal is told");
         assert_eq!(text, "Not authorized.");
         assert_eq!(app.parent(win), Some(PROPS));

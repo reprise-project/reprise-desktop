@@ -597,6 +597,20 @@ pub fn is_prompt_window(pid: i32, device_prompt: bool) -> bool {
 /// Bluetooth's pairing box, the network list's key prompt, Explorer's Confirm.
 const PROMPT_DIALOGS: &[&str] = &["reprise-bluetooth", "reprise-network", "reprise-explorer"];
 
+/// The installed programs whose boxes marked by [`reprisebus::passwordbox`] queue with the prompts.
+const PASSWORD_BOXES: &[&str] = &[
+    "reprise-accounts",
+    "reprise-docview",
+    "reprise-explorer",
+    "reprise-netagent",
+    "reprise-network",
+];
+
+/// Whether process `pid` runs one of [`PASSWORD_BOXES`].
+pub fn asks_passwords(pid: i32) -> bool {
+    PASSWORD_BOXES.iter().any(|p| runs_installed(pid, p))
+}
+
 /// The installed program each of whose windows is a box for a key: reprise-netagent, whose box
 /// that maps behind the focused window carries no tag.
 const KEY_BOXES: &str = "reprise-netagent";

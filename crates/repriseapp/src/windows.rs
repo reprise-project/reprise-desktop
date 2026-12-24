@@ -185,22 +185,28 @@ impl Host {
         );
     }
 
-    /// Sends window `id`'s xdg-toplevel-tag and xdg-toplevel-icon, before its first commit.
-    fn send_tag(&mut self, window: &Window, id: WinId, caption: Caption) {
-        let tag = match self.tag_of(id, caption) {
-            "" if matches!(caption, Caption::Window | Caption::None) => {
-                self.app.place_tag(id).unwrap_or_default()
+    /// Sends window `id`'s xdg-toplevel-tag where [`retag`] has one, and before its first commit
+    /// (no `was`) its xdg-toplevel-icon.
+    fn send_tag(&mut self, window: &Window, id: WinId, caption: Caption, was: Option<Tagged>) {
+        let password = self.app.takes_password(id);
+        let own = || {
+            let tag = match self.tag_of(id, caption) {
+                "" if matches!(caption, Caption::Window | Caption::None) => {
+                    self.app.place_tag(id).unwrap_or_default()
+                }
+                tag => tag.to_string(),
+            };
+            match self.app.asked_by(id) {
+                Some(asker) => asker.onto(&tag),
+                None => tag,
             }
-            tag => tag.to_string(),
         };
-        let tag = match self.app.asked_by(id) {
-            Some(asker) => asker.onto(&tag),
-            None => tag,
-        };
-        if !tag.is_empty() {
+        if let Some(tag) = retag(was, Tagged { caption, password }, own) {
             send_tag(self.tag_manager.as_ref(), window, &tag);
         }
-        if let Some(name) = self.app.window_icon(id) {
+        if was.is_none()
+            && let Some(name) = self.app.window_icon(id)
+        {
             send_icon(self.icon_manager.as_ref(), &self.qh, window, Some(name));
         }
     }
@@ -306,6 +312,7 @@ impl Host {
             fixed: false,
             dialog: None,
             caption,
+            password: false,
             access: access::SlotAccess::new(id, self.a11y_bus.then_some(&self.a11y)),
             glass: None,
             blur: Vec::new(),
@@ -344,7 +351,7 @@ impl Host {
         if let Some(handle) = self.app.foreign_parent() {
             self.foreign = self.import_parent(&handle, &window);
         }
-        self.send_tag(&window, MAIN, caption);
+        self.send_tag(&window, MAIN, caption, None);
         let reopen = self.app.reopen(MAIN);
         if reopen.is_some() {
             send_reopen(self.reopen_manager.as_ref(), &window, reopen.as_deref());
@@ -605,7 +612,7 @@ impl Host {
             if wanted.is_none() {
                 self.join_tabs(&window, c.id);
             }
-            self.send_tag(&window, c.id, caption);
+            self.send_tag(&window, c.id, caption, None);
             let reopen = self.app.reopen(c.id);
             if reopen.is_some() {
                 send_reopen(self.reopen_manager.as_ref(), &window, reopen.as_deref());
@@ -626,20 +633,21 @@ impl Host {
             slot.parent = parent_id;
             slot.reopen = reopen;
             slot.bare = bare;
+            slot.password = self.app.takes_password(c.id);
             self.slots.push(slot);
         }
         let mut resized = Vec::new();
         for c in &want {
             self.reparent(c.id);
             let caption = self.caption_of(c.id);
-            let tag = match self
-                .slots
-                .iter()
-                .any(|s| s.id == c.id && s.caption != caption)
-            {
-                true => self.tag_of(c.id, caption),
-                false => "",
-            };
+            let password = self.app.takes_password(c.id);
+            let tagged = (self.slots.iter().find(|s| s.id == c.id)).and_then(|s| {
+                let (caption, password) = (s.caption, s.password);
+                Some((s.window.toplevel()?.clone(), Tagged { caption, password }))
+            });
+            if let Some((w, was)) = tagged {
+                self.send_tag(&w, c.id, caption, Some(was));
+            }
             if let Some(s) = self.slots.iter_mut().find(|s| s.id == c.id) {
                 if let Some(w) = s.window.toplevel() {
                     send_modal(
@@ -671,8 +679,8 @@ impl Host {
                         w.request_decoration_mode(Some(decoration_mode(caption)));
                     }
                     s.caption = caption;
-                    send_tag(self.tag_manager.as_ref(), w, tag);
                 }
+                s.password = password;
             }
         }
         for id in resized {
@@ -1127,6 +1135,31 @@ fn send_bare(
             if bare { Style::Bare } else { Style::Full },
         );
     }
+}
+
+/// What a child's tag was last made from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Tagged {
+    pub caption: Caption,
+    /// Its [`Extended::takes_password`](crate::Extended::takes_password).
+    pub password: bool,
+}
+
+/// The xdg-toplevel-tag to send a window that is `now` and `was` tagged before: its `own`, marked
+/// while it takes a password. An empty one is sent only over another.
+pub(crate) fn retag(
+    was: Option<Tagged>,
+    now: Tagged,
+    own: impl FnOnce() -> String,
+) -> Option<String> {
+    if was == Some(now) {
+        return None;
+    }
+    let tag = match now.password {
+        true => reprisebus::passwordbox::onto(&own()),
+        false => own(),
+    };
+    (was.is_some() || !tag.is_empty()).then_some(tag)
 }
 
 pub(crate) fn send_tag(

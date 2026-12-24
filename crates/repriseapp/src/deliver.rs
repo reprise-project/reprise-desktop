@@ -36,9 +36,9 @@ pub const TICK_MS: u64 = 50;
 impl Host {
     /// The newest over `win`'s own window.
     fn modal(&self, win: WinId) -> Option<WinId> {
-        let prompt = self.app.device_prompt(win);
-        let beside =
-            (self.slots.iter()).any(|s| s.id == win && stands_beside(s.caption, s.modal, prompt));
+        let device = self.app.device_prompt(win);
+        let beside = (self.slots.iter())
+            .any(|s| s.id == win && stands_beside(s.caption, s.modal, device || s.password));
         let slots = self.slots.iter().map(|s| (s.id, s.modal));
         modal_over(win, beside, slots, |w| self.parent_of(w))
     }

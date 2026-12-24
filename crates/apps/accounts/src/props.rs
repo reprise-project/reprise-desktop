@@ -411,6 +411,10 @@ impl Props {
         }
     }
 
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+
     pub fn set_busy(&mut self, busy: bool) {
         self.busy = busy;
         self.sync();
