@@ -489,6 +489,31 @@ fn a_physical_dead_key_never_combines_with_a_remote_key() {
 }
 
 #[test]
+fn the_computers_keys_follow_a_changed_layout_and_keep_their_modifiers() {
+    const Y: u32 = 21;
+    const LEFT_SHIFT: u32 = 42;
+    const CAPS_LOCK: u32 = 58;
+    let mut config = Config::default();
+    config.keyboard.layout = "us".into();
+    let (mut h, _portal, _lock) = in_lock_mode_with(config);
+    let set = |h: &mut Harness, layout: &str| {
+        h.state.config.keyboard.layout = layout.into();
+        h.state.apply_keyboard();
+    };
+    set(&mut h, "de");
+    tap(&mut h, &[Y]);
+    h.key(LEFT_SHIFT, true);
+    set(&mut h, "us");
+    tap(&mut h, &[Y]);
+    h.key(LEFT_SHIFT, false);
+    tap(&mut h, &[Y, CAPS_LOCK]);
+    set(&mut h, "de");
+    assert!(h.state.console.keys.caps_lock, "Caps Lock stays on");
+    tap(&mut h, &[Y]);
+    assert_eq!(field(&h, Side::Console), "zYyZ");
+}
+
+#[test]
 fn the_remote_screen_checks_its_password_under_the_remote_service() {
     let rdp = lockfinger::password_command("alice", PasswordFor::RemoteDesktop);
     let args: Vec<_> = rdp.get_args().collect();

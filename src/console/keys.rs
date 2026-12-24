@@ -14,6 +14,8 @@ use crate::lockview::Origin;
 #[derive(Default)]
 pub struct Keys {
     xkb: Option<xkb::State>,
+    /// The keys down in `xkb`.
+    held: Vec<Keycode>,
     /// Caps Lock in `xkb`, for the screen's notice.
     pub caps_lock: bool,
 }
@@ -25,18 +27,37 @@ pub fn begin(state: &mut State) {
         return;
     };
     let pressed = keyboard.pressed_keys();
+    let (locked, group) = (state.xkb_mask()).map_or((0, 0), |(m, _)| (m.locked, m.layout_locked));
+    take_over(state, locked, group, pressed.into_iter().collect());
+    let_go(state);
+}
+
+/// The seat's keymap changed: in lock mode the private state decodes with the new one, its lock
+/// keys and the keys held on it staying.
+pub fn keymap_changed(state: &mut State) {
+    let Some(old) = &state.console.keys.xkb else {
+        return;
+    };
+    let locked = old.serialize_mods(xkb::STATE_MODS_LOCKED);
+    let held = std::mem::take(&mut state.console.keys.held);
+    let group = state.key_input.layouts.current;
+    take_over(state, locked, group, held);
+}
+
+/// A new private state with `locked` modifiers, on layout `group`, and `held` down.
+fn take_over(state: &mut State, locked: xkb::ModMask, group: u32, held: Vec<Keycode>) {
     let private = private_state(state).map(|mut s| {
-        if let Some((m, _)) = state.xkb_mask() {
-            s.update_mask(0, 0, m.locked, 0, 0, m.layout_locked);
-        }
-        for &code in &pressed {
+        s.update_mask(0, 0, locked, 0, 0, group);
+        for &code in &held {
             s.update_key(code, xkb::KeyDirection::Down);
         }
         s
     });
-    state.console.keys.caps_lock = private.as_ref().is_some_and(caps_on);
-    state.console.keys.xkb = private;
-    let_go(state);
+    state.console.keys = Keys {
+        caps_lock: private.as_ref().is_some_and(caps_on),
+        xkb: private,
+        held,
+    };
 }
 
 /// Lock mode ends: the computer's keys held now come back up unheard, as the seat never had
@@ -138,6 +159,11 @@ pub fn key(state: &mut State, code: Keycode, pressed: bool) {
         xkb::KeyDirection::Up
     };
     s.update_key(code, direction);
+    let held = &mut state.console.keys.held;
+    held.retain(|&c| c != code);
+    if pressed {
+        held.push(code);
+    }
     let caps = caps_on(&s);
     let caps_changed = std::mem::replace(&mut state.console.keys.caps_lock, caps) != caps;
     // What the lock does next (an unlock, lock mode's end) is no input of the computer's and

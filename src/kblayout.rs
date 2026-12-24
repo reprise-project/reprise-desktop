@@ -89,6 +89,7 @@ impl State {
         self.redraw_taskbars();
         crate::lockview::update(self);
         crate::greeterview::update(self);
+        crate::console::keys::keymap_changed(self);
     }
 
     pub fn active_layout(&mut self) -> u32 {
