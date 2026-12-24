@@ -567,8 +567,8 @@ async fn create(
     let folders = folders.ok_or_else(no_folder)?;
     let dir = &folders.own;
     check_name(conn, &task.name, "").await?;
-    let timer = units::write(folders, task, taken, units::notifier().as_deref())
-        .map_err(|e| failed(&e.to_string()))?;
+    let timer =
+        units::write(folders, task, taken, units::notifier().as_deref()).map_err(unwritten)?;
     let units = [timer.as_str()];
     let service = timer.replace(".timer", ".service");
     if let Some(runs) = &folders.runs {
@@ -591,10 +591,12 @@ async fn create(
     let _ = call(conn, "Reload", &()).await;
     match removed {
         Ok(()) => Err(e),
-        Err(left) => Err(failed(&format!(
-            "{}; {timer} and its service stay in {}: {left}",
-            told(&e),
-            dir.display()
+        Err(left) => Err(failed(&tr!(
+            "create-left",
+            why = told(&e),
+            unit = timer,
+            folder = dir.display().to_string(),
+            left = ioerr::why(&left)
         ))),
     }
 }
@@ -611,7 +613,7 @@ async fn check_name(conn: &Connection, name: &str, own: &str) -> zbus::Result<()
 
 /// Fails unless the pair is ours ([`units::ours`]) by the manager's current `FragmentPath`.
 async fn check_ours(conn: &Connection, dir: &Path, timer: &str) -> zbus::Result<()> {
-    let not_ours = || failed("Scheduled Tasks did not make this task");
+    let not_ours = || failed(&tr!("not-ours"));
     if !timer.strip_suffix(".timer").is_some_and(units::is_our_stem) {
         return Err(not_ours());
     }
@@ -647,7 +649,7 @@ async fn edit(
     let dir = &folders.own;
     check_ours(conn, dir, timer).await?;
     if units::read(dir, timer).as_ref() != Some(was) {
-        return Err(failed("its files changed since Edit opened them"));
+        return Err(failed(&tr!("edit-changed")));
     }
     if !units::same_name(&was.name, &task.name) {
         check_name(conn, &task.name, timer).await?;
@@ -672,7 +674,7 @@ async fn edit(
         if let Some(hold) = hold.filter(|_| !left) {
             hold.done();
         }
-        return Err(failed(&e.to_string()));
+        return Err(unwritten(e));
     }
     let loaded = match hold {
         Some(hold) => renew(conn, hold, timer).await,
@@ -690,9 +692,9 @@ fn hold(
     let runtime = folders.runtime().ok_or_else(no_folder)?;
     let hold = units::Hold::take(runtime, timer).map_err(|e| match e.kind() {
         std::io::ErrorKind::WouldBlock => failed(&tr!("edit-busy")),
-        _ => failed(&e.to_string()),
+        _ => unwritten(e),
     })?;
-    hold.on(schedule).map_err(|e| failed(&e.to_string()))?;
+    hold.on(schedule).map_err(unwritten)?;
     Ok(hold)
 }
 
@@ -702,7 +704,7 @@ fn hold(
 /// may have a stamp the new ones do not, and the other way round. After a cut, [`free_held`] does
 /// it again, or the hold goes with the user's runtime folder.
 async fn renew(conn: &Connection, hold: units::Hold, timer: &str) -> zbus::Result<()> {
-    let io = |r: std::io::Result<()>| r.map_err(|e| failed(&e.to_string()));
+    let io = |r: std::io::Result<()>| r.map_err(unwritten);
     call(conn, "StopUnit", &(timer, "replace")).await?;
     settled(conn, timer, |unit| timer_state(unit) == "inactive").await?;
     forget_missed(conn, timer).await;
@@ -777,7 +779,7 @@ async fn delete(
     call(conn, "StopUnit", &(&service, "replace")).await?;
     forget_runs(conn, &service, false).await;
     forget_missed(conn, timer).await;
-    units::remove(dir, timer).map_err(|e| failed(&e.to_string()))?;
+    units::remove(dir, timer).map_err(unwritten)?;
     if let Some(runs) = &folders.runs {
         crate::runs::forget(runs, &service);
     }
@@ -835,7 +837,11 @@ async fn forget_missed(conn: &Connection, timer: &str) {
 }
 
 fn no_folder() -> zbus::Error {
-    failed("the user manager lists no folder for your own unit files")
+    failed(&tr!("no-unit-folder"))
+}
+
+fn unwritten(e: std::io::Error) -> zbus::Error {
+    failed(&ioerr::why(&e))
 }
 
 fn failed(why: &str) -> zbus::Error {

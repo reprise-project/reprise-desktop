@@ -111,8 +111,14 @@ refused-run = { $unit } did not start: { $why }
 refused-stop = { $unit } did not stop: { $why }
 refused-create = The task was not made: { $why }
 refused-edit = { $unit } was not changed: { $why }
-# $why in refused-edit: another window has the same edit under way.
+# The next five are the $why of a refusal above. edit-busy: another window has the same edit under way.
 edit-busy = Another window is changing it.
+# In refused-edit, with the edit box open again. Edit is menu-edit, Cancel new-cancel.
+edit-changed = Its files were changed since Edit opened them. To change the task as it is now, choose Cancel, then Edit again.
+not-ours = Scheduled Tasks did not make this task.
+no-unit-folder = The service manager lists no folder for your own tasks.
+# $why is what the service manager said, $left why the files in $folder could not go again.
+create-left = { $why } ({ $unit } and its service are still in { $folder }: { $left })
 # The files hold the change. $why is edit-held or what the service manager said.
 edit-unloaded = { $unit } was changed, but the service manager has not taken the change: { $why }
 edit-held = The service manager still holds the old schedule.

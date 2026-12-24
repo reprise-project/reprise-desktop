@@ -559,7 +559,7 @@ impl SchedTasks {
         if self.new_task.is_none()
             && let Some(task) = self.read_task(t)
         {
-            let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task);
+            let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task, &task);
             self.new_task = Some(b.with_taken(self.names_but(&t.timer)));
         }
     }
@@ -581,6 +581,44 @@ impl SchedTasks {
             let b = newtask::NewTaskBox::new(newtask::now, self.is_12h);
             self.new_task = Some(b.with_taken(self.names_but("")));
         }
+    }
+
+    fn close_new(&mut self) {
+        self.new_task = None;
+        self.browse = None;
+        self.date = None;
+        self.note.withdraw(|w| w == NEW_TASK);
+    }
+
+    /// Opens the box behind the refused `cmd` again as it was filled. False for a command with
+    /// nothing typed, and while another such box is open.
+    fn reopen(&mut self, cmd: &Cmd) -> bool {
+        if self.new_task.is_some() {
+            return false;
+        }
+        let (now, is_12h) = (newtask::now, self.is_12h);
+        let (b, own) = match cmd {
+            Cmd::Create { task, .. } => (newtask::NewTaskBox::new(now, is_12h).filled(task), ""),
+            Cmd::Edit { timer, was, task } => {
+                let run_missed = task.run_missed;
+                if *task
+                    == (units::NewTask {
+                        run_missed,
+                        ..was.clone()
+                    })
+                {
+                    // The check box of Properties.
+                    return false;
+                }
+                (
+                    newtask::NewTaskBox::edit(now, is_12h, timer, was, task),
+                    &**timer,
+                )
+            }
+            _ => return false,
+        };
+        self.new_task = Some(b.with_taken(self.names_but(own)));
+        true
     }
 
     fn names_but(&self, own: &str) -> Vec<String> {
@@ -623,6 +661,7 @@ impl SchedTasks {
                     }
                 }
                 Update::Refused(cmd, why) => {
+                    let typed = self.reopen(&cmd);
                     let text = match cmd {
                         Cmd::Run(unit) => tr!("refused-run", unit = unit, why = why),
                         Cmd::Stop(unit) => tr!("refused-stop", unit = unit, why = why),
@@ -637,8 +676,11 @@ impl SchedTasks {
                         Cmd::Delete(timer) => tr!("refused-delete", unit = timer, why = why),
                         Cmd::Refresh | Cmd::Output(_) | Cmd::End => continue,
                     };
-                    let icon = self.warn_icon.clone();
-                    self.note.show(&tr!("name"), text, icon);
+                    let (title, icon) = (tr!("name"), self.warn_icon.clone());
+                    match typed {
+                        true => self.note.show_over(NEW_TASK, &title, text, icon),
+                        false => self.note.show(&title, text, icon),
+                    }
                 }
                 Update::Returns(timer) => {
                     let task = self.tasks.iter().find(|t| t.timer == timer);
@@ -942,15 +984,11 @@ impl SchedTasks {
                         self.send(Cmd::Create { task, taken });
                     }
                 }
-                self.new_task = None;
-                self.browse = None;
-                self.date = None;
+                self.close_new();
                 Reply::redraw_all()
             }
             newtask::Outcome::Cancel => {
-                self.new_task = None;
-                self.browse = None;
-                self.date = None;
+                self.close_new();
                 Reply::redraw_all()
             }
         }
