@@ -173,7 +173,7 @@ fn with_nothing_folded_the_lead_arrow_is_the_fields_blank() {
     assert_eq!(hit(&b, &l, x, y), Hit::Empty);
     b.hover(hit(&b, &l, x, y));
     assert_eq!(b.hot, None, "nothing lights");
-    let ev = b.press(hit(&b, &l, x, y), x, &l, &stub(), PX, 1);
+    let ev = b.press(hit(&b, &l, x, y), x, false, &l, &stub(), PX, 1);
     assert_eq!(
         ev,
         Event::Redraw,
@@ -197,10 +197,10 @@ fn a_segment_click_goes_to_its_target() {
     let (x, y) = mid(l.segments[1].button);
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::Segment(1));
-    assert_eq!(b.press(h, x, &l, &stub(), PX, 1), Event::Redraw);
+    assert_eq!(b.press(h, x, false, &l, &stub(), PX, 1), Event::Redraw);
     assert_eq!(lit(&b, Part::Segment(1)), Some(State::Pressed));
     assert_eq!(b.release(h), Event::Go("/home/u/Music".to_string()));
-    b.press(h, x, &l, &stub(), PX, 1);
+    b.press(h, x, false, &l, &stub(), PX, 1);
     assert_eq!(
         b.release(Hit::Empty),
         Event::Redraw,
@@ -215,7 +215,10 @@ fn a_chevron_press_opens_its_menu_and_draws_it_held_until_closed() {
     let (x, y) = mid(l.segments[0].chevron);
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::Chevron(0));
-    assert_eq!(b.press(h, x, &l, &stub(), PX, 1), Event::OpenChevron(0));
+    assert_eq!(
+        b.press(h, x, false, &l, &stub(), PX, 1),
+        Event::OpenChevron(0)
+    );
     assert_eq!(lit(&b, Part::Chevron(0)), Some(State::Pressed));
     assert_eq!(lit(&b, Part::Segment(0)), Some(State::Pressed));
     b.menu_closed();
@@ -257,7 +260,10 @@ fn a_crumb_without_a_target_is_inert_but_keeps_its_chevron() {
     assert_eq!(h, Hit::Chevron(0));
     b.hover(h);
     assert_eq!(lit(&b, Part::Segment(0)), None, "no grey partner");
-    assert_eq!(b.press(h, x, &l, &stub(), PX, 1), Event::OpenChevron(0));
+    assert_eq!(
+        b.press(h, x, false, &l, &stub(), PX, 1),
+        Event::OpenChevron(0)
+    );
     assert_eq!(lit(&b, Part::Segment(0)), None, "not held with its menu");
     let mut tree = Tree::window("Settings", (420, 30));
     access(&b, &l, &stub(), PX, &mut tree, access::ROOT);
@@ -282,7 +288,7 @@ fn a_click_on_empty_field_starts_edit_with_text_selected() {
             _ => (FIELD.x + 4, mid(FIELD).1),
         };
         assert_eq!(hit(&b, &l, x, y), spot);
-        b.press(spot, x, &l, &stub(), PX, 1);
+        b.press(spot, x, false, &l, &stub(), PX, 1);
         assert!(b.editing(), "{spot:?}");
         let edit = b.edit.combo.edit.as_ref().expect("an editable field");
         assert_eq!(edit.text(), "/home/u/Music/Albums");
@@ -338,7 +344,7 @@ fn the_history_drop_opens_the_edit_with_its_list() {
     let (x, y) = mid(l.history);
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::History);
-    assert_eq!(b.press(h, x, &l, &stub(), PX, 1), Event::OpenHistory);
+    assert_eq!(b.press(h, x, false, &l, &stub(), PX, 1), Event::OpenHistory);
     assert!(b.editing());
     assert!(b.edit.combo.open.is_some(), "the list is open");
     assert_eq!(b.list_key(&Key::Escape), Some(Event::Redraw));
@@ -352,7 +358,7 @@ fn refresh_fires_on_release_over_it() {
     let (x, y) = mid(l.refresh);
     let h = hit(&b, &l, x, y);
     assert_eq!(h, Hit::Refresh);
-    b.press(h, x, &l, &stub(), PX, 1);
+    b.press(h, x, false, &l, &stub(), PX, 1);
     assert_eq!(b.release(h), Event::Refresh);
 }
 

@@ -210,6 +210,7 @@ impl Nav {
                 x,
                 y,
                 button: BTN_LEFT,
+                mods,
                 ..
             } => {
                 let Some(hit) = navrow::hit(&self.row, l, self.field(), text, px, &cm, x, y) else {
@@ -217,7 +218,7 @@ impl Nav {
                     self.blur();
                     return (None, had);
                 };
-                (Some(self.press(hit, x, l, ctx)), false)
+                (Some(self.press(hit, x, mods.shift, l, ctx)), false)
             }
             PointerInput::Press {
                 x,
@@ -284,12 +285,12 @@ impl Nav {
         }
     }
 
-    fn press(&mut self, hit: Hit, x: i32, l: &Layout, ctx: &Ctx) -> Out {
+    fn press(&mut self, hit: Hit, x: i32, extend: bool, l: &Layout, ctx: &Ctx) -> Out {
         let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
         if let Hit::Field(h) = hit {
             let edit = &mut self.row.crumbs.edit;
             let al = addressbar::field_layout(edit, l.address, &cm);
-            return match edit.click(h, x, &al, text, px, 1) {
+            return match edit.click(h, x, extend, &al, text, px, 1) {
                 addressbar::Event::Navigate(t) => {
                     self.blur();
                     Out::Go(t)
@@ -298,7 +299,7 @@ impl Nav {
                 _ => Out::Redraw,
             };
         }
-        let ev = self.row.press(hit, x, l, text, px, &cm);
+        let ev = self.row.press(hit, x, extend, l, text, px, &cm);
         match ev {
             navrow::Event::SearchFocus => self.set_focus(Some(Focus::Search)),
             navrow::Event::EditAddress | navrow::Event::Crumb(breadcrumb::Event::OpenHistory) => {

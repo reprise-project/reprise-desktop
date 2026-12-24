@@ -208,10 +208,13 @@ impl NavRow {
 
     /// A press on what [`hit`] returned at `x`; a press on [`Hit::Field`] is the host's and
     /// one on [`Hit::Splitter`] goes to [`NavRow::press_splitter`], both giving [`Event::None`].
+    /// `extend` (Shift held) extends the search field's selection to the press.
+    #[expect(clippy::too_many_arguments)]
     pub fn press(
         &mut self,
         hit: Hit,
         x: i32,
+        extend: bool,
         lay: &Layout,
         text: &TextRenderer,
         px: u32,
@@ -227,13 +230,14 @@ impl NavRow {
                 Event::Redraw
             }
             Hit::Search(searchfield::Hit::Field) => {
-                self.search.nav_click(lay.search, cm.text, x, text, px, 1);
+                self.search
+                    .nav_click(lay.search, cm.text, x, extend, text, px, 1);
                 Event::SearchFocus
             }
             Hit::Crumbs(breadcrumb::Hit::Icon | breadcrumb::Hit::Empty) => Event::EditAddress,
             Hit::Crumbs(h) => {
                 let bl = self.crumbs_layout(lay, text, px, cm);
-                Event::Crumb(self.crumbs.press(h, x, &bl, text, px, 1))
+                Event::Crumb(self.crumbs.press(h, x, extend, &bl, text, px, 1))
             }
             Hit::Field(_) | Hit::Splitter | Hit::Row => Event::None,
         }

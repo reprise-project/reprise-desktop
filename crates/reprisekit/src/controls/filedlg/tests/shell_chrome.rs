@@ -1470,3 +1470,35 @@ fn the_navigation_panes_thumbs_follow_the_pointer() {
     assert_eq!(tree.top, tree.visible().len() - tl.rows);
     assert_eq!(tree.left, tl.content_w - tl.body.width);
 }
+
+#[test]
+fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
+    let (mut d, _, text) = glass(DlgMode::Open);
+    let r = client(&d);
+    let press = |d: &mut FileDlg, x, y, shift| {
+        let hit = d.hit(&text, 12, r, x, y);
+        let ev = d.press_with(&text, 12, r, hit, press_at((x, y)), shift);
+        assert!(ev.is_some(), "the chrome takes the press");
+        let e = d.focused_edit().expect("a field has the keyboard");
+        (e.selected_text().to_string(), e.text().to_string())
+    };
+    let f = parts(&d).nav.search;
+    let y = f.y + f.height / 2;
+    click(&mut d, &text, mid(f));
+    typed(&mut d, "mouse");
+    assert_eq!(press(&mut d, f.x + 1, y, false).0, "");
+    assert_eq!(press(&mut d, f.x + f.width / 2, y, true).0, "mouse");
+
+    d.shortcut(r, u32::from('d'), false, false, true);
+    let cm = d.drawn.0.get();
+    let al = crate::controls::addressbar::field_layout(
+        &d.chrome.nav.crumbs.edit,
+        parts(&d).nav.address,
+        &cm,
+    );
+    let t = al.combo.text;
+    let y = t.y + t.height / 2;
+    assert_eq!(press(&mut d, t.x + 1, y, false).0, "");
+    let (picked, all) = press(&mut d, t.right() - 2, y, true);
+    assert_eq!(picked, all);
+}

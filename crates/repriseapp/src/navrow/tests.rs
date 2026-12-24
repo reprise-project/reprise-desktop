@@ -376,3 +376,41 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
         Some(format!("x{typed_from}"))
     );
 }
+
+#[test]
+fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
+    let ctx = ctx();
+    let mut n = nav();
+    let l = n.layout(&ctx);
+    let press = |n: &mut Nav, (x, y), shift| {
+        let press = PointerInput::Press {
+            x,
+            y,
+            button: BTN_LEFT,
+            time: 0,
+            mods: Mods {
+                shift,
+                ..Mods::default()
+            },
+        };
+        n.pointer(&press, &l, &ctx);
+        let e = n.focused_edit().expect("a field has the keyboard");
+        (e.selected_text().to_string(), e.text().to_string())
+    };
+    n.key(&ctrl('e'));
+    for ch in "wire".chars() {
+        n.key(&typed(ch));
+    }
+    let f = l.search;
+    let (start, end) = ((f.x + 1, f.y + 9), (f.x + f.width / 2, f.y + 9));
+    assert_eq!(press(&mut n, start, false).0, "");
+    assert_eq!(press(&mut n, end, true).0, "wire");
+
+    n.key(&alt('d' as u32));
+    let al = addressbar::field_layout(&n.row.crumbs.edit, l.address, &ctx.theme.controls());
+    let t = al.combo.text;
+    let (start, end) = ((t.x + 1, t.y + 5), (t.right() - 2, t.y + 5));
+    assert_eq!(press(&mut n, start, false).0, "");
+    let (picked, text) = press(&mut n, end, true);
+    assert_eq!(picked, text);
+}

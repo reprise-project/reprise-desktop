@@ -601,3 +601,21 @@ fn the_rename_box_takes_a_drag_a_double_click_and_a_right_press() {
     press(&mut d, b.x + 3, 5100);
     assert_eq!(picked(&d), "a", "the word");
 }
+
+#[test]
+fn a_shift_press_selects_from_the_caret_in_the_rename_box() {
+    let t = text();
+    let mut d = multi(DlgMode::Open, false);
+    d.click(R, entry_hit(1), Mods::default());
+    d.begin_rename();
+    drawn(&d, &t);
+    let lay = d.shell_layout(R, &ControlMetrics::CLASSIC);
+    let b = shellview::rename_rect(&d.shell, &lay, 1, &t, 11).unwrap();
+    let y = b.y + b.height / 2;
+    for (x, shift, picked) in [(b.x + 3, false, ""), (b.right() - 3, true, "a.txt")] {
+        let hit = d.hit(&t, 11, R, x, y);
+        let click = Theme::default().metrics.click(x, y, 0);
+        d.press_with(&t, 11, R, hit, click, shift).expect("taken");
+        assert_eq!(d.focused_edit().unwrap().selected_text(), picked);
+    }
+}

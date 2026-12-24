@@ -1165,7 +1165,7 @@ impl FileDlg {
         let cm = self.drawn.0.get();
         let lay = self.chrome_parts(text, px, r, &cm);
         let ev = match hit {
-            Hit::Nav(h) => self.nav_press(h, click.x, &lay, text, px, &cm),
+            Hit::Nav(h) => self.nav_press(h, click.x, shift, &lay, text, px, &cm),
             Hit::Commands(h) => self.bar_press(h, &lay),
             Hit::NavPane(h) => self.pane_press(h, &lay),
             _ => return None,
@@ -1254,10 +1254,12 @@ impl FileDlg {
         ev
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn nav_press(
         &mut self,
         h: navrow::Hit,
         x: i32,
+        extend: bool,
         lay: &Layout,
         text: &TextRenderer,
         px: u32,
@@ -1266,13 +1268,13 @@ impl FileDlg {
         if let navrow::Hit::Field(fh) = h {
             let edit = &mut self.chrome.nav.crumbs.edit;
             let al = crate::controls::addressbar::field_layout(edit, lay.nav.address, cm);
-            return match edit.click(fh, x, &al, text, px, 1) {
+            return match edit.click(fh, x, extend, &al, text, px, 1) {
                 crate::controls::addressbar::Event::Navigate(t) => self.go_typed(t),
                 crate::controls::addressbar::Event::None => Event::None,
                 _ => Event::Redraw,
             };
         }
-        let ev = self.chrome.nav.press(h, x, &lay.nav, text, px, cm);
+        let ev = self.chrome.nav.press(h, x, extend, &lay.nav, text, px, cm);
         self.chrome.nav.menu_closed();
         if self.chrome.nav.crumbs.editing() {
             self.focus = Focus::Address;

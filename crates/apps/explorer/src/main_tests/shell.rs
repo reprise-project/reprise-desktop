@@ -1713,3 +1713,59 @@ fn a_hover_right_after_a_scroll_leaves_the_frame_whole() {
     frames.hear(&mut app, Event::Pointer(scroll), &mut ctx);
     assert_eq!(frames.event(&mut app, over(x), &mut ctx), Frame::Whole);
 }
+
+#[test]
+fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
+    for i in [Interface::Classic, Interface::Glass] {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(i);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let (_dir, mut ex) = in_folder(&mut ctx);
+        let press = |ex: &mut Explorer, x, y, shift, ctx: &mut Ctx| {
+            let mods = repriseapp::Mods {
+                shift,
+                ..Default::default()
+            };
+            let press = PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                time: 0,
+                mods,
+            };
+            ex.pointer(press, ctx);
+        };
+        ex.run(Command::SearchFocus, &mut ctx);
+        ex.navrow.search.edit.paste("mouse", &[]);
+        let f = match ex.shell_layout(&ctx) {
+            Some(sl) => sl.navrow().search,
+            None => window::search_field(&ex, &ctx).expect("the toolbar's search field"),
+        };
+        let y = f.y + f.height / 2;
+        press(&mut ex, f.x + 1, y, false, &mut ctx);
+        assert_eq!(ex.navrow.search.edit.selected_text(), "", "{i:?}");
+        press(&mut ex, f.x + f.width / 2, y, true, &mut ctx);
+        assert_eq!(ex.navrow.search.edit.selected_text(), "mouse", "{i:?}");
+
+        ex.run(Command::AddressFocus, &mut ctx);
+        ex.address.set_place("/tmp", None);
+        let al = match ex.shell_layout(&ctx) {
+            Some(sl) => reprisekit::controls::addressbar::field_layout(
+                &ex.address,
+                sl.address,
+                &ctx.theme.controls(),
+            ),
+            None => ex.address_layout(&ctx).expect("the Address bar"),
+        };
+        let t = al.combo.text;
+        let y = t.y + t.height / 2;
+        let picked = |ex: &Explorer| {
+            let edit = ex.address.combo.edit.as_ref().expect("the address edits");
+            edit.selected_text().to_string()
+        };
+        press(&mut ex, t.x + 1, y, false, &mut ctx);
+        assert_eq!(picked(&ex), "", "{i:?}");
+        press(&mut ex, t.right() - 2, y, true, &mut ctx);
+        assert_eq!(picked(&ex), "/tmp", "{i:?}");
+    }
+}

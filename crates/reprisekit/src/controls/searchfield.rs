@@ -113,10 +113,19 @@ impl SearchField {
         self.edit.key(EditKey::Delete { word: false });
     }
 
-    /// A press at `x` in `field` (as [`layout`] gave it, drawn at scale `s`) places the caret.
-    pub fn click(&mut self, field: Rect, x: i32, text: &TextRenderer, px: u32, s: i32) {
+    /// A press at `x` in `field` (as [`layout`] gave it, drawn at scale `s`) places the caret;
+    /// `extend` (Shift held) keeps the selection's other end.
+    pub fn click(
+        &mut self,
+        field: Rect,
+        x: i32,
+        extend: bool,
+        text: &TextRenderer,
+        px: u32,
+        s: i32,
+    ) {
         let i = self.caret_at(field, x, text, px, s);
-        self.edit.place(i, false);
+        self.edit.place(i, extend);
     }
 
     /// The byte a press at `x` in `field` puts the caret at, as [`SearchField::click`] reads it.
@@ -181,17 +190,19 @@ pub fn nav_hit(sf: &SearchField, field: Rect, u: TextUnits, x: i32, y: i32) -> O
 
 impl SearchField {
     /// [`SearchField::click`] for the nav field at text `u`.
+    #[expect(clippy::too_many_arguments)]
     pub fn nav_click(
         &mut self,
         field: Rect,
         u: TextUnits,
         x: i32,
+        extend: bool,
         text: &TextRenderer,
         px: u32,
         s: i32,
     ) {
         let i = self.nav_caret_at(field, u, x, text, px, s);
-        self.edit.place(i, false);
+        self.edit.place(i, extend);
     }
 
     /// The byte a press at `x` in the nav field puts the caret at, as [`SearchField::nav_click`]
@@ -462,10 +473,13 @@ mod tests {
         let mut sf = SearchField::default();
         sf.key(EditKey::Insert("report".into()));
         let f = Rect::new(608, 31, 180, 22);
-        sf.click(f, f.x + 2, &text, 11, 1);
+        sf.click(f, f.x + 2, false, &text, 11, 1);
         assert_eq!(sf.edit.caret(), 0);
-        sf.click(f, f.right() - 3, &text, 11, 1);
+        sf.click(f, f.right() - 3, false, &text, 11, 1);
         assert_eq!(sf.edit.caret(), "report".len());
+        assert_eq!(sf.edit.selected_text(), "");
+        sf.click(f, f.x + 2, true, &text, 11, 1);
+        assert_eq!(sf.edit.selected_text(), "report");
     }
 
     #[test]
