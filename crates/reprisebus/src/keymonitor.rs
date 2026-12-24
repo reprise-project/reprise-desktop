@@ -13,8 +13,9 @@
 //! - A grabbed modifier pressed alone is kept from the keyboard's state as well ([`Verdict::Tapped`]):
 //!   Caps Lock as the reader's key toggles nothing. Pressed again within the repeat delay after
 //!   its release, it is a plain key, release included.
-//! - Only the connection owning [`TRUSTED`] is served; others get AccessDenied. A client's watch
-//!   and grabs end when it gives up that name, leaves the bus, or the monitor loses [`NAME`].
+//! - Only the connection owning [`TRUSTED`] is served, and only from outside a sandbox
+//!   ([`HostOnly`]); others get AccessDenied. A client's watch and grabs end when it gives up that
+//!   name, leaves the bus, or the monitor loses [`NAME`].
 //! - A key the compositor keeps private ([`Grabs::withheld`]) is told to no one, and neither is
 //!   its release, even once the keys are no longer private.
 //!
@@ -22,6 +23,7 @@
 //! report queued for a thread of its own, dropped when [`QUEUE`] reports wait already.
 
 use crate::mutex::lock;
+use crate::peer::HostOnly;
 use futures_util::StreamExt;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -260,10 +262,14 @@ pub struct KeyMonitor {
 impl KeyMonitor {
     /// Serves the monitor on the session bus, or the bus at `address`, from threads of its own.
     pub fn spawn(address: Option<String>) -> KeyMonitor {
+        KeyMonitor::judging(address, HostOnly::default())
+    }
+
+    fn judging(address: Option<String>, host_only: HostOnly) -> KeyMonitor {
         let (monitor, reports) = KeyMonitor::unserved();
         let grabs = monitor.grabs.clone();
         let run = move || {
-            serve(address.as_deref(), &grabs, reports);
+            serve(address.as_deref(), &grabs, reports, host_only);
             lock(&grabs).clear();
         };
         if let Err(e) = std::thread::Builder::new()
@@ -322,7 +328,12 @@ impl KeyMonitor {
 }
 
 /// Serves the interface and follows the clients until the bus connection fails.
-fn serve(address: Option<&str>, grabs: &Arc<Mutex<Grabs>>, reports: Receiver<Report>) {
+fn serve(
+    address: Option<&str>,
+    grabs: &Arc<Mutex<Grabs>>,
+    reports: Receiver<Report>,
+    host_only: HostOnly,
+) {
     let builder = match address {
         Some(a) => zbus::connection::Builder::address(a),
         None => zbus::connection::Builder::session(),
@@ -344,6 +355,7 @@ fn serve(address: Option<&str>, grabs: &Arc<Mutex<Grabs>>, reports: Receiver<Rep
     };
     let iface = Monitor {
         grabs: grabs.clone(),
+        host_only,
     };
     if let Err(e) = crate::wait(conn.object_server().at(PATH, iface)) {
         log::warn!("keyboard monitor: {e}");
@@ -447,11 +459,14 @@ async fn departures(
 
 struct Monitor {
     grabs: Arc<Mutex<Grabs>>,
+    host_only: HostOnly,
 }
 
 impl Monitor {
-    /// The caller's unique name when it owns [`TRUSTED`], else AccessDenied.
-    async fn admit(hdr: &Header<'_>, conn: &Connection) -> zbus::fdo::Result<String> {
+    /// The caller's unique name when it runs outside a sandbox and owns [`TRUSTED`], else
+    /// AccessDenied.
+    async fn admit(&self, hdr: &Header<'_>, conn: &Connection) -> zbus::fdo::Result<String> {
+        self.host_only.check(conn, hdr).await?;
         let denied = || zbus::fdo::Error::AccessDenied("Access denied".into());
         let sender = hdr.sender().ok_or_else(denied)?.to_string();
         if crate::name_owner(conn, TRUSTED).await.as_deref() != Some(sender.as_str()) {
@@ -469,7 +484,7 @@ impl Monitor {
         conn: &Connection,
         f: impl FnOnce(&mut Grabs, &str) -> Result<(), Refused>,
     ) -> zbus::fdo::Result<()> {
-        let sender = Monitor::admit(hdr, conn).await?;
+        let sender = self.admit(hdr, conn).await?;
         f(&mut lock(&self.grabs), &sender)
             .map_err(|r| zbus::fdo::Error::LimitsExceeded(format!("{r:?}")))?;
         if crate::name_owner(conn, TRUSTED).await.as_deref() != Some(sender.as_str()) {
@@ -855,6 +870,10 @@ mod tests {
             zbus::block_on(c.call_method(Some(NAME), PATH, Some(IFACE), method, body))
         }
 
+        fn denied(e: &zbus::Error) -> bool {
+            crate::error::name(e).as_deref() == Some("org.freedesktop.DBus.Error.AccessDenied")
+        }
+
         fn chord(pressed: bool, t: u32) -> Key {
             Key {
                 keycode: 39,
@@ -870,7 +889,7 @@ mod tests {
             };
             let refused = call(&stranger, "WatchKeyboard", &()).unwrap_err();
             assert!(
-                matches!(&refused, zbus::Error::FDO(e) if matches!(**e, zbus::fdo::Error::AccessDenied(_))),
+                denied(&refused),
                 "a caller without the reader's name is refused: {refused:?}"
             );
             assert_eq!(monitor.key(chord(true, 0), DELAY), Verdict::Grabbed);
@@ -884,6 +903,29 @@ mod tests {
             zbus::block_on(reader.close()).unwrap();
             until("the reader's grabs end", || !monitor.listening());
             assert_eq!(monitor.key(chord(true, 20), DELAY), Verdict::Pass);
+        }
+
+        #[test]
+        fn a_sandboxed_owner_of_the_readers_name_is_refused() {
+            let Some(bus) = testbus::bus_with_no_services() else {
+                return;
+            };
+            let proc = crate::peer::tests::sandboxed_proc();
+            let monitor = KeyMonitor::judging(Some(bus.1.clone()), HostOnly::under(proc.path()));
+            let app = zbus::block_on(testbus::connect(&bus.1));
+            until("the monitor owns its name", || {
+                zbus::block_on(crate::name_owner(&app, NAME)).is_some()
+            });
+            zbus::block_on(app.request_name(TRUSTED)).unwrap();
+            let grabs = (vec![INSERT], vec![(S, CTRL)]);
+            for refused in [
+                call(&app, "WatchKeyboard", &()),
+                call(&app, "GrabKeyboard", &()),
+                call(&app, "SetKeyGrabs", &grabs),
+            ] {
+                assert!(refused.as_ref().is_err_and(denied), "{refused:?}");
+            }
+            assert!(!monitor.listening());
         }
 
         #[test]
