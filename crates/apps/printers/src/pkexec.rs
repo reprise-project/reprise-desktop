@@ -268,6 +268,8 @@ fn exec(verbs: &[Verb], stdin: Option<File>) -> std::result::Result<String, Fail
     let mut child = Command::new(PKEXEC)
         .arg(helper::PATH)
         .args(&args)
+        // pkexec refuses to run with a SHELL that /etc/shells does not list.
+        .env_remove("SHELL")
         .stdin(stdin.map_or_else(Stdio::null, Stdio::from))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
