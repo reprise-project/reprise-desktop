@@ -883,6 +883,14 @@ fn view_output_shows_the_services_journal_read_only() {
         text(&w),
         "The journal could not be read: No such file or directory (os error 2)"
     );
+    let mut refresh = || {
+        let o = w.app.output.as_mut().unwrap();
+        o.event(form::Event::Pressed(output::REFRESH))
+    };
+    assert!(matches!(refresh(), output::Outcome::Refresh));
+    let again = refresh();
+    assert!(matches!(again, output::Outcome::None), "one read at a time");
+    assert_eq!(text(&w), "Reading the journal...");
     w.app.event(OUTPUT, Event::CloseRequest, &mut ctx);
     assert!(w.app.output.is_none());
 }
@@ -902,6 +910,13 @@ fn a_start_for_a_runs_output_opens_it_once_the_tasks_are_listed() {
     w.app.output = None;
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));
     assert!(w.app.output.is_none(), "only with the first list");
+
+    let mut w = window();
+    w.app.want_output = Some(run.clone());
+    w.tell(Update::Tasks(Ok(vec![backup()])));
+    let o = w.app.output.as_ref().expect("a deleted task's output");
+    let shown = (&o.source, o.title());
+    assert_eq!(shown, (&run, "reprise-task-back-up Output".into()));
 }
 
 #[test]

@@ -127,7 +127,7 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
     let mut first_read = true;
     let mut asked_runs = HashSet::new();
     while let Ok(first) = rx.recv() {
-        if first == Cmd::Refresh {
+        if first == Cmd::Refresh && !first_read {
             std::thread::sleep(SETTLE);
         }
         let batch: Vec<Cmd> = std::iter::once(first).chain(rx.try_iter()).collect();
