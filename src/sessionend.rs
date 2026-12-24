@@ -277,6 +277,10 @@ fn check(
         Goal::LogOff => Updates::Leave,
         Goal::TurnOff | Goal::Restart => updates,
     };
+    if goal != Goal::LogOff && cmd.as_deref().is_some_and(|c| c.trim().is_empty()) {
+        turned_down(state, goal, state.ending.is_some(), &Refused::Unsupported);
+        return;
+    }
     if critical || goal == Goal::LogOff {
         if state.powering.give_up_all() {
             log::info!("session end: {goal:?} gives up the power action under way");
@@ -1389,6 +1393,11 @@ pub fn quit(state: &mut State) {
     crate::crash::ending();
     // The signal that ends the session reaches its programs too, and their windows close.
     keep_session(state);
+    // Its windows closing now would complete an end that still waits for them.
+    if let Some(mut e) = state.ending.take_if(|e| !e.stage.critical()) {
+        log::info!("session end: quitting gives up {:?}", e.goal);
+        stop_poll(state, &mut e);
+    }
     nothing_returns(state);
     if state.powering.give_up_all() {
         log::info!("session end: quitting gives up the power action under way");
@@ -1465,7 +1474,9 @@ fn sleep_with(state: &mut State, act: Act, cmd: String, aim: Aim, how: Run) {
     if cmd.trim().is_empty() {
         return;
     }
-    if state.powering.busy() {
+    // Past a Turn Off the screen is black, and only that one's end brings the desktop back.
+    let p = &state.powering;
+    if p.busy() || p.went_on || p.done.is_some() {
         log::info!("power: {act:?} while a power action is under way; ignored");
         return;
     }
@@ -1513,6 +1524,9 @@ pub struct Powering {
     newest: Arc<AtomicU64>,
     /// The attempt waiting for its answer.
     under_way: Option<u64>,
+    /// The Turn Off or Restart that answered it is done, until [`DOWN_WITHIN`] shows whether the
+    /// computer went down.
+    done: Option<u64>,
     /// Custom Stand By and Hibernate commands still running past [`ANSWER_WITHIN`] ([`late`]).
     lingering: Vec<u64>,
     /// A refusal held back while the session ended ([`turned_down`], [`tell_when_back`]).
@@ -1533,6 +1547,7 @@ impl Powering {
 
     /// Number a new attempt, giving up on the one under way.
     fn begin(&mut self) -> u64 {
+        self.done = None;
         self.give_up();
         let id = self.newest.fetch_add(1, Ordering::SeqCst) + 1;
         self.under_way = Some(id);
@@ -1559,6 +1574,7 @@ impl Powering {
 
     /// [`Powering::give_up`], giving up the lingering commands too.
     fn give_up_all(&mut self) -> bool {
+        self.done = None;
         let lingered = !self.lingering.is_empty();
         self.give_up_lingering();
         self.give_up() || lingered
@@ -1619,6 +1635,67 @@ thread_local! {
 /// How long a power action may take to answer before Reprise gives up on it ([`late`]): logind
 /// stops waiting for a password after 25 s a call, and a Restart Into makes up to three.
 const ANSWER_WITHIN: Duration = Duration::from_secs(120);
+
+/// How long the session waits, its programs closed and the screen black, for a Turn Off or Restart
+/// that answered it is done.
+const DOWN_WITHIN: Duration = match cfg!(test) {
+    true => Duration::from_millis(100),
+    false => ANSWER_WITHIN,
+};
+
+/// Attempt `id` answered that `act` is done: bring the desktop back if the session still runs
+/// after [`DOWN_WITHIN`], as when a command ends well and turns nothing off.
+fn await_down(state: &mut State, id: u64, act: Act, updates: Updates) {
+    state.powering.done = Some(id);
+    let timer = Timer::from_duration(DOWN_WITHIN);
+    let armed = state.handle.insert_source(timer, move |_, _, state| {
+        if state.powering.done == Some(id) {
+            still_up(state, id, act, updates);
+        }
+        TimeoutAction::Drop
+    });
+    if let Err(e) = armed {
+        log::warn!(
+            "session end: no timer for a {act:?} that is done: {}",
+            e.error
+        );
+    }
+}
+
+/// An install's trigger is no longer in `offline.made` once its action answered, so PackageKit is
+/// asked whether it stands.
+fn still_up(state: &mut State, id: u64, act: Act, updates: Updates) {
+    if updates != Updates::Install {
+        return not_down(state, id, act, false);
+    }
+    let bus = Arc::clone(&state.offline.bus);
+    let spawned = state.spawn_job(move || {
+        let stays = bus.status().is_some_and(|s| s.triggered);
+        Box::new(move |state: &mut State| not_down(state, id, act, stays))
+    });
+    if !spawned {
+        not_down(state, id, act, false);
+    }
+}
+
+/// The command has answered, so the session no longer counts as ending; the last list stands until
+/// a window is saved, as the desktop is empty.
+fn not_down(state: &mut State, id: u64, act: Act, update_stays: bool) {
+    if state.powering.done.take_if(|n| *n == id).is_none() {
+        return;
+    }
+    crate::crash::not_ending();
+    state.session.gave_up = true;
+    if state.ending.is_none() {
+        state.session.kept = false;
+        state.session.owe();
+    }
+    let why = match update_stays {
+        true => Refused::Stays(Some(Box::new(Refused::Late))),
+        false => Refused::Late,
+    };
+    refuse(state, act, &why);
+}
 
 /// Run `cmd` off the loop, on logind when it names a logind action, after doing `aim` with
 /// logind's restart target, then [`answered`].
@@ -1887,6 +1964,9 @@ fn answered(
     }
     match failed {
         None => {
+            if matches!(act, Act::TurnOff | Act::Restart) {
+                await_down(state, id, act, again.updates);
+            }
             if let Some(goal) = wind_down_for {
                 wind_down(state, goal, Box::new(|_| {}));
             }
@@ -4235,6 +4315,107 @@ mod tests {
         crate::sessionfade::cut_out(&mut h.state);
         assert!(h.state.session_fade.darkens(), "the screen stays black");
         assert_eq!(ATTEMPTED.with_borrow(Vec::len), 0, "no power command runs");
+    }
+
+    #[test]
+    fn quitting_gives_up_a_turn_off_that_waits_for_its_programs_unless_it_is_critical() {
+        for critical in [false, true] {
+            let mut child = sleeper();
+            let (mut h, mut c, letter) = editor_asked(child.id() as i32);
+            h.state.config.effects.session_fade = false;
+            let e = h.state.ending.as_mut().unwrap();
+            (e.goal, e.cmd) = (Goal::TurnOff, Some("true".into()));
+            e.stage = closing(match critical {
+                true => machine::Mode::Critical { shown: false },
+                false => machine::Mode::Waiting,
+            });
+            ATTEMPTED.with_borrow_mut(Vec::clear);
+            quit(&mut h.state);
+            c.destroy(letter);
+            h.roundtrip(&mut c);
+            tick(&mut h.state);
+            h.run_for(100);
+            let ran = ATTEMPTED.with_borrow(Vec::len);
+            assert_eq!(ran, usize::from(critical), "critical: {critical}");
+            crate::crash::not_ending();
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_turn_off_command_that_turns_nothing_off_brings_the_desktop_back_with_a_box() {
+        let mut h = fading();
+        h.state.session.kept = true;
+        h.state.session.apps = vec![crate::session::SavedApp {
+            app_id: "foot".into(),
+            entry: "foot.desktop".into(),
+            desktop: 0,
+            windows: Vec::new(),
+        }];
+        go_on(
+            &mut h.state,
+            Goal::TurnOff,
+            Some("true".into()),
+            Aim::Clear,
+            Updates::Leave,
+            false,
+            Password::No,
+            false,
+        );
+        let sleeps = |h: &mut crate::harness::Harness| {
+            let ran = ATTEMPTED.with_borrow(Vec::len);
+            sleep(&mut h.state, Act::StandBy, "true".into());
+            ATTEMPTED.with_borrow(Vec::len) > ran
+        };
+        assert!(!sleeps(&mut h), "in the fade");
+        crate::sessionfade::cut_out(&mut h.state);
+        h.until("the answer", |s| s.powering.done.is_some());
+        assert!(h.state.session_fade.darkens());
+        assert!(!sleeps(&mut h), "on the black screen");
+        h.until("the desktop", |s| !s.session_fade.darkens());
+        assert_eq!(dialogs(&h), 1);
+        assert!(!crate::crash::is_ending() && !h.state.session.kept);
+        crate::session::save(&mut h.state);
+        assert_eq!(
+            h.state.session.apps.len(),
+            1,
+            "the empty desktop leaves the list"
+        );
+        assert!(sleeps(&mut h));
+
+        let id = h.state.powering.begin();
+        answered(&mut h.state, id, again(Act::TurnOff), None, None);
+        assert!(h.state.powering.done.is_some());
+        quit(&mut h.state);
+        assert!(
+            h.state.powering.done.is_none(),
+            "the session ends after all"
+        );
+        crate::crash::not_ending();
+    }
+
+    #[test]
+    fn an_empty_power_command_is_refused_with_every_program_open() {
+        for critical in [false, true] {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            h.map_titled(&mut c, "org.example.Writer", "Report", (400, 300));
+            match critical {
+                true => begin_critical(&mut h.state, " ".into()),
+                false => begin(
+                    &mut h.state,
+                    Goal::TurnOff,
+                    Some(String::new()),
+                    Origin::Desktop,
+                ),
+            }
+            h.roundtrip(&mut c);
+            assert!(h.state.ending.is_none());
+            assert!(c.side.closes.is_empty());
+            assert_eq!(dialogs(&h), 1, "the refusal's box");
+        }
     }
 
     #[test]

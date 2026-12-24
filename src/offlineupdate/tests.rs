@@ -448,6 +448,20 @@ fn a_turn_off_that_installs_triggers_at_its_power_action_and_runs_the_poweroff_c
 }
 
 #[test]
+fn a_turn_off_that_turns_nothing_off_says_when_the_update_stays_set() {
+    for stays in [true, false] {
+        let mut h = harness(&Fake::new(stays, Ok(())));
+        let install = Updates::Install;
+        crate::sessionend::begin_updates(&mut h.state, Goal::TurnOff, "true".into(), install);
+        h.until("the box", |s| {
+            (s.dialogs.views.last()).is_some_and(|v| v.dialog.text.contains("2 minutes"))
+        });
+        let text = &h.state.dialogs.views.last().unwrap().dialog.text;
+        assert_eq!(text.contains("Updates will install"), stays, "{text}");
+    }
+}
+
+#[test]
 fn a_power_key_turn_off_leaves_a_trigger_made_elsewhere() {
     let fake = Fake::new(true, Ok(()));
     let mut h = harness(&fake);
