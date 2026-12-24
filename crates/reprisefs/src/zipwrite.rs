@@ -19,8 +19,10 @@
 //! written to for that rewrite's deadline. docs/security.md "Writing into zips" has the rules.
 
 use crate::archive::{self, Entry, Key, Kind, Scratch, Store};
+use crate::compress::{Surveyed, tell_left};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, STDERR_TAIL};
 use crate::flock::Locked;
+use crate::ops::LeftOut;
 use crate::progress::{Meter, Phase, Totals};
 use crate::undo::{Rewrote, ZipFile};
 use reprisekit::tr;
@@ -147,9 +149,11 @@ enum Writes<'a> {
     /// The files picked, each with its own mode, or with `keep_modes` the mode of the zip's file
     /// it replaces. With `shown`, the listing the person was asked about, only while each file it
     /// replaces is as listed there.
+    /// With `asks`, an item that cannot be read asks first.
     Adds {
         keep_modes: bool,
         shown: Option<&'a [Entry]>,
+        asks: Option<Asks<'a>>,
     },
     /// Nothing added: every file written again with the password's keys.
     Key(&'a Password),
@@ -170,6 +174,13 @@ enum Writes<'a> {
         to: &'a Path,
         now: Option<&'a Entries>,
     },
+}
+
+/// How a job asks about an item it cannot read ([`Surveyed::look`]), and what that left out.
+#[derive(Clone, Copy)]
+struct Asks<'a> {
+    send: &'a dyn Fn(ArchiveEvent) -> bool,
+    left: &'a std::cell::RefCell<LeftOut>,
 }
 
 /// What a password job does to a zip's password, before any is typed.
@@ -258,22 +269,31 @@ impl ArchiveJob {
     /// the zip and its undo ([`for_undo`]), or one [`ArchiveEvent::Failed`], a passed deadline
     /// among them. A cancelled job sends neither and leaves the zip as it was. A file that came
     /// into the zip or changed there since `shown`, the listing the replace prompt read, is not
-    /// replaced: the job fails.
+    /// replaced: the job fails. An item that cannot be read asks first, and one a zip cannot hold is
+    /// left out, as [`ArchiveJob::compress`] says; when that leaves nothing, the zip stays as it was.
     pub fn add_to_zip(
         zip: PathBuf,
         adds: Vec<Adding>,
         shown: Arc<Vec<Entry>>,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
-        ArchiveJob::rewriting("reprisefs-add-to-zip", zip, wake, move |zip, m| {
+        let body = move |zip: &Path, m: &Arc<Meter>, send: &dyn Fn(ArchiveEvent) -> bool| {
+            m.ask_on_failure();
+            let left = std::cell::RefCell::default();
             let writes = Writes::Adds {
                 keep_modes: false,
                 shown: Some(&shown),
+                asks: Some(Asks { send, left: &left }),
             };
             let mut pick = |_: &[Entry], _: &HashSet<PathBuf>| Ok(adds.to_vec());
             let wrote = rewrite_keeping(zip, &mut pick, m, Bound::default(), writes)?;
-            Ok(for_undo(zip, wrote, false))
-        })
+            let wrote_zip = wrote.1.read != wrote.1.left;
+            match tell_left(left.into_inner(), wrote_zip, send) && wrote_zip {
+                true => Ok((for_undo(zip, wrote, false), None)),
+                false => Err(Unwritten::Cancelled),
+            }
+        };
+        ArchiveJob::rewriting_as("reprisefs-add-to-zip", (zip, failure), wake, body)
     }
 
     /// New in the folder `under` of the zip `zip` on a thread: `made`, empty and named past what
@@ -333,7 +353,7 @@ impl ArchiveJob {
         keep: Keep,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
-        let body = move |zip: &Path, m: &Arc<Meter>| {
+        let body = move |zip: &Path, m: &Arc<Meter>, _: &dyn Fn(ArchiveEvent) -> bool| {
             let undo = match &keep {
                 Keep::Copy(undo) => Some(undo),
                 Keep::ForGood => None,
@@ -404,7 +424,7 @@ impl ArchiveJob {
                 key_failure(rekey, zip, why)
             }),
             wake,
-            move |zip, m| rekeyed(zip, &password, m).map(|()| (ForUndo::Barrier, None)),
+            move |zip, m, _| rekeyed(zip, &password, m).map(|()| (ForUndo::Barrier, None)),
         )
     }
 
@@ -414,24 +434,30 @@ impl ArchiveJob {
         wake: impl Fn() + Send + 'static,
         body: impl FnOnce(&Path, &Arc<Meter>) -> Result<ForUndo, Unwritten> + Send + 'static,
     ) -> Self {
-        let body = move |zip: &Path, m: &Arc<Meter>| body(zip, m).map(|undo| (undo, None));
+        let body = move |zip: &Path, m: &Arc<Meter>, _: &dyn Fn(ArchiveEvent) -> bool| {
+            body(zip, m).map(|undo| (undo, None))
+        };
         ArchiveJob::rewriting_as(name, (zip, failure), wake, body)
     }
 
     /// [`ArchiveJob::rewriting`], `fail` wording its error box; a body that lands may give a
-    /// sentence for a box after it, sent as an [`ArchiveEvent::Failed`].
+    /// sentence for a box after it, sent as an [`ArchiveEvent::Failed`], and send events before it.
     fn rewriting_as(
         name: &str,
         (zip, fail): (PathBuf, impl Fn(&Path, &str) -> String + Send + 'static),
         wake: impl Fn() + Send + 'static,
-        body: impl FnOnce(&Path, &Arc<Meter>) -> Result<(ForUndo, Option<String>), Unwritten>
+        body: impl FnOnce(
+            &Path,
+            &Arc<Meter>,
+            &dyn Fn(ArchiveEvent) -> bool,
+        ) -> Result<(ForUndo, Option<String>), Unwritten>
         + Send
         + 'static,
     ) -> Self {
         let meter = Arc::new(Meter::default());
         let watched = meter.clone();
         ArchiveJob::on_thread(name, meter, wake, move |_, send| {
-            let (ev, then) = match body(&zip, &watched) {
+            let (ev, then) = match body(&zip, &watched, send) {
                 Ok((undo, note)) => (
                     Some(ArchiveEvent::Landed {
                         index: 0,
@@ -571,6 +597,7 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
     let writes = Writes::Adds {
         keep_modes: true,
         shown: None,
+        asks: None,
     };
     rewrite_keeping(zip, &mut |_, _| Ok(vec![adding.clone()]), m, bound, writes).map(|(_, r)| r)
 }
@@ -891,6 +918,7 @@ pub fn key_failure(rekey: Rekey, zip: &Path, why: &str) -> String {
 const PLAIN: Writes<'static> = Writes::Adds {
     keep_modes: false,
     shown: None,
+    asks: None,
 };
 
 fn too_large(bytes: u64, most: u64) -> String {
@@ -901,7 +929,8 @@ fn too_large(bytes: u64, most: u64) -> String {
     tr!("archive-update-too-large", size = size, most = most)
 }
 
-/// Cancels a meter once it has run, outside its pauses, for its deadline, unless dropped first.
+/// Cancels a meter once it has run, outside its pauses and its questions, for its deadline, unless
+/// dropped first.
 struct Watch {
     state: Arc<(Mutex<Watched>, Condvar)>,
 }
@@ -931,7 +960,7 @@ impl Watch {
             let mut from = Instant::now();
             while !held.done {
                 let now = Instant::now();
-                if !m.paused() {
+                if !m.paused() && !m.asking() {
                     held.left = held.left.saturating_sub(now - from);
                 }
                 from = now;
@@ -1164,7 +1193,32 @@ fn rewrite_watched(
         return Err(archive::refusal(Some(key)));
     }
     let most_new = MAX_ENTRIES.saturating_sub(old.len() as u64);
-    let (walked, links) = walk(&mut adds, (&held, &left_out), m, most_new)?;
+    let mut surveyed = Surveyed::default();
+    if let Writes::Adds {
+        asks: Some(asks), ..
+    } = writes
+    {
+        for a in &adds {
+            let items: Vec<PathBuf> = a.names.iter().map(|n| a.dir.join(n)).collect();
+            let entry = |p: &Path| {
+                let inner = a.under.join(p.strip_prefix(&a.dir).ok()?);
+                let stays = a.over == Over::Keeps && held.get(inner.as_path()) == Some(&Kind::File);
+                (!stays).then_some(inner)
+            };
+            if let Err(e) = surveyed.look(&items, entry, m, asks.send) {
+                if e == Failure::Cancelled {
+                    m.cancel();
+                }
+                return Err(e.why());
+            }
+        }
+        asks.left.replace(std::mem::take(&mut surveyed.left));
+    }
+    let skipped = &surveyed.skipped;
+    let (walked, links) = walk(&mut adds, (&held, &left_out, skipped), m, most_new)?;
+    if !skipped.is_empty() && walked.is_empty() && links.is_empty() {
+        return Ok((Wrote::Nothing, Rewrote { read, left: read }));
+    }
     let adds = adds.as_slice();
     let staged: HashSet<PathBuf> = match keep_modes {
         true => (adds.iter())
@@ -1925,12 +1979,12 @@ fn beneath_portal(
 /// The files and folders under `adds` as the rewritten zip lists them: regular files with their
 /// sizes and folders, by their paths in the zip; and, apart, the paths of the links, which are not
 /// followed and which the listing leaves out. Refused past `most` entries or at a name holding a
-/// `\`, which zip readers take as a folder separator; cancelling `m` stops it. An adding that
-/// keeps the files `held` in the zip, and the links it holds (`left_out`), gets the name of each
-/// item it still adds, down to the last folder's ([`stages`]).
+/// `\`, which zip readers take as a folder separator; cancelling `m` stops it. Each adding gets
+/// the name of each item it adds, down to the last folder's ([`stages`]): none of those `skipped`,
+/// nor, when it keeps the zip's files, of those `held` in the zip and the links there (`left_out`).
 fn walk(
     adds: &mut [Adding],
-    (held, left_out): (&HashMap<&Path, Kind>, &HashSet<PathBuf>),
+    (held, left_out, skipped): (&HashMap<&Path, Kind>, &HashSet<PathBuf>, &HashSet<PathBuf>),
     m: &Meter,
     most: u64,
 ) -> Result<(Vec<Listed>, Vec<PathBuf>), String> {
@@ -1950,15 +2004,22 @@ fn walk(
             if inner.as_os_str().as_bytes().contains(&b'\\') {
                 return Err(tr!("zip-backslash", entry = inner.display().to_string()));
             }
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                return Err(tr!("archive-missing"));
+            if skipped.contains(&inner) {
+                continue;
+            }
+            let meta = match std::fs::symlink_metadata(&path) {
+                Ok(meta) => meta,
+                // One gone from its folder since it was listed.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && !a.names.contains(&name) => {
+                    continue;
+                }
+                Err(_) => return Err(tr!("archive-missing")),
             };
             if a.over == Over::Keeps {
                 let file = !meta.is_dir() && held.get(inner.as_path()) == Some(&Kind::File);
                 if file || meta.is_symlink() && left_out.contains(&inner) {
                     continue;
                 }
-                adding.push(name.clone());
             }
             if meta.is_file() {
                 out.push((inner, Kind::File, meta.len()));
@@ -1970,14 +2031,15 @@ fn walk(
                 out.push((inner, Kind::Folder, 0));
             } else if meta.is_symlink() {
                 links.push(inner);
+            } else {
+                continue;
             }
+            adding.push(name);
             if (out.len() + links.len()) as u64 > most {
                 return Err(tr!("archive-too-many", most = MAX_ENTRIES));
             }
         }
-        if a.over == Over::Keeps {
-            a.names = adding;
-        }
+        a.names = adding;
     }
     Ok((out, links))
 }
@@ -2045,9 +2107,9 @@ pub(crate) fn leaving_out<'a>(
 /// folder of `adds` adding its names, and a last stage writing the zip, with the entries of the
 /// zip `copy` when there are no `adds`. A stage adding into a folder of the zip reads its names through a
 /// link to its folder that it makes at that path in `work`, so they are stored below it.
-/// The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more. An adding that
-/// keeps the zip's files names each item it adds ([`walk`]), so its stage reads no folder: an
-/// `--exclude` there would leave the zip's own file of that path out of the stream too.
+/// The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more. They are each
+/// item it adds ([`walk`]), so its stage reads no folder: an `--exclude` there, for what is left
+/// out, would leave the zip's own file of that path out of the stream too.
 fn stages(
     work: &Scratch,
     excluded: Option<&[&Path]>,
@@ -2081,10 +2143,14 @@ fn stages(
         let mut argv: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", format]
             .map(os)
             .into();
-        if a.over == Over::Keeps {
-            argv.push(os("-n"));
-        }
-        argv.extend([os("-C"), from.into(), os("--null"), os("-T"), list.into()]);
+        argv.extend([
+            os("-n"),
+            os("-C"),
+            from.into(),
+            os("--null"),
+            os("-T"),
+            list.into(),
+        ]);
         if !argvs.is_empty() {
             argv.push(os("@-"));
         }
@@ -2312,6 +2378,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progress::Decision;
 
     /// Where a rewrite calls the hook a test set for its zip.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2753,15 +2820,102 @@ mod tests {
         );
     }
 
-    fn events(mut job: ArchiveJob) -> Vec<ArchiveEvent> {
-        let until = Instant::now() + Duration::from_secs(10);
+    fn events(job: ArchiveJob) -> Vec<ArchiveEvent> {
+        answered(job, Decision::Abort)
+    }
+
+    /// The events of `job` until it ends, each question answered `answer`.
+    fn answered(mut job: ArchiveJob, answer: Decision) -> Vec<ArchiveEvent> {
+        let until = Instant::now() + Duration::from_secs(60);
         let mut events = Vec::new();
         while !job.is_finished() {
             assert!(Instant::now() < until, "the job ends");
-            events.extend(job.poll());
+            for ev in job.poll() {
+                if matches!(ev, ArchiveEvent::Unread { .. }) {
+                    job.meter().decide(answer);
+                }
+                events.push(ev);
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
         events
+    }
+
+    #[test]
+    fn an_item_that_cannot_be_read_asks_once_and_skip_leaves_it_alone_out() {
+        use std::os::unix::fs::PermissionsExt;
+        let outside = [("d/a.txt", "a"), ("d/shut/x.txt", "x")];
+        let (t, zip) = zip_of(&[("d/old.txt", "old"), ("d/shut/x.txt", "own")], &outside);
+        let src = t.path().join("src");
+        let pipe = crate::ops::at::c_path(&src.join("d/pipe")).expect("a path");
+        // SAFETY: the name is NUL-terminated.
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        let chmod = |path: &str, mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(src.join(path), mode).expect("chmod");
+        };
+        let adds = |name: &str| {
+            let shown = Arc::new(archive::list(&zip, &meter()).expect("a listing"));
+            let adds = vec![Adding {
+                dir: src.clone(),
+                names: vec![name.into()],
+                under: PathBuf::new(),
+                over: Over::Replaces,
+            }];
+            ArchiveJob::add_to_zip(zip.clone(), adds, shown, || {})
+        };
+        let before = (std::fs::read(&zip).expect("read"), stored(&zip));
+        for (shut, mode) in [("d/shut/x.txt", 0o644), ("d/shut", 0o755)] {
+            chmod(shut, 0);
+            let cancelled = answered(adds("d"), Decision::Abort);
+            assert!(
+                matches!(
+                    &cancelled[..],
+                    [ArchiveEvent::Unread { text }, ArchiveEvent::Finished]
+                        if text.contains(&format!("'{shut}'"))
+                ),
+                "{cancelled:?}"
+            );
+            assert_eq!(std::fs::read(&zip).expect("read"), before.0);
+
+            let got = answered(adds("d"), Decision::Skip);
+            let [
+                ArchiveEvent::Unread { .. },
+                ArchiveEvent::Left { left, .. },
+                ArchiveEvent::Landed { .. },
+                ArchiveEvent::Finished,
+            ] = &got[..]
+            else {
+                panic!("asked once, told and landed, not {got:?}");
+            };
+            let mut named: Vec<&Path> = left.named.iter().map(|l| l.path.as_path()).collect();
+            named.sort();
+            assert_eq!(named, [Path::new("d/pipe"), Path::new(shut)]);
+            let own = |all: &[(PathBuf, bool, u32, u64)]| {
+                all.iter()
+                    .find(|e| e.0 == Path::new("d/shut/x.txt"))
+                    .cloned()
+            };
+            assert_eq!(
+                own(&stored(&zip)),
+                own(&before.1),
+                "the zip's own file stays"
+            );
+            assert!(held(&zip).contains(&"d/a.txt".to_string()));
+
+            let landed = std::fs::read(&zip).expect("read");
+            let nothing = answered(adds(shut), Decision::Skip);
+            assert!(
+                matches!(
+                    &nothing[..],
+                    [ArchiveEvent::Unread { .. }, ArchiveEvent::Finished]
+                ),
+                "{nothing:?}"
+            );
+            assert_eq!(std::fs::read(&zip).expect("read"), landed);
+            chmod(shut, mode);
+            std::fs::write(&zip, &before.0).expect("write");
+        }
     }
 
     #[test]
@@ -4103,17 +4257,21 @@ mod tests {
     }
 
     #[test]
-    fn the_deadline_counts_running_time_and_not_a_pause() {
+    fn the_deadline_counts_running_time_and_not_a_pause_or_a_question() {
         let m = Arc::new(Meter::default());
+        m.ask_on_failure();
         m.set_paused(true);
         let watch = Watch::start(m.clone(), Duration::from_millis(300));
         std::thread::sleep(Duration::from_millis(900));
+        m.ask(crate::progress::Cause::Item);
+        m.set_paused(false);
+        std::thread::sleep(Duration::from_millis(900));
         assert!(
             !watch.passed() && !m.cancelled(),
-            "a paused rewrite keeps its time"
+            "the rewrite keeps its time"
         );
-        m.set_paused(false);
-        let until = Instant::now() + Duration::from_secs(10);
+        m.decide(Decision::Skip);
+        let until = Instant::now() + Duration::from_secs(60);
         while !watch.passed() {
             assert!(Instant::now() < until, "the deadline passes once it runs");
             std::thread::sleep(Duration::from_millis(10));

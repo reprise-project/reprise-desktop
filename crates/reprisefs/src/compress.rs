@@ -123,12 +123,7 @@ impl ArchiveJob {
 fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent) -> bool) {
     let ev = match zip(c, m, path, send) {
         Ok((into, left)) => {
-            // The person knows about the one item there was to zip once they skipped it.
-            let known = left.named.len() == 1 && left.named[0].why == Why::Skipped;
-            if (into.is_some() || !known)
-                && !left.is_empty()
-                && !send(ArchiveEvent::Left { index: 0, left })
-            {
+            if !tell_left(left, into.is_some(), send) {
                 return;
             }
             into.map(|into| ArchiveEvent::Landed {
@@ -167,6 +162,14 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
     send(ArchiveEvent::Finished);
 }
 
+/// Sends what was `left` out ([`ArchiveEvent::Left`]), if anything. The person knows about the one
+/// item there was once they skipped it, so nothing is sent when nothing went in either. False once
+/// the host dropped the job.
+pub(crate) fn tell_left(left: LeftOut, went_in: bool, send: &dyn Fn(ArchiveEvent) -> bool) -> bool {
+    let known = !went_in && left.named.len() == 1 && left.named[0].why == Why::Skipped;
+    left.is_empty() || known || send(ArchiveEvent::Left { index: 0, left })
+}
+
 /// What [`survey`] found at and under the items.
 #[derive(Default)]
 struct Found {
@@ -193,6 +196,68 @@ impl From<io::Error> for Shut {
     }
 }
 
+/// What bsdtar is to take in and what it can't, looked at first: it can't leave an item out on its
+/// way.
+#[derive(Default)]
+pub(crate) struct Surveyed {
+    /// The entries it writes and their files' bytes.
+    pub total: Totals,
+    /// The entries left out, all of which `left` counts.
+    pub skipped: HashSet<PathBuf>,
+    pub left: LeftOut,
+}
+
+impl Surveyed {
+    /// Looks at `paths` and under them, and asks about each item that can't be read
+    /// ([`ArchiveEvent::Unread`]). `entry` is an item's path in the zip, None for one that stays out
+    /// whether it reads or not. [`Failure::Cancelled`] when the answer is Cancel.
+    pub(crate) fn look(
+        &mut self,
+        paths: &[PathBuf],
+        entry: impl Fn(&Path) -> Option<PathBuf>,
+        m: &Meter,
+        send: &dyn Fn(ArchiveEvent) -> bool,
+    ) -> Result<(), Failure> {
+        let no_slash = |found: &Found| match &found.slashed {
+            Some(p) => {
+                let entry = entry(p).unwrap_or_else(|| p.clone());
+                let entry = entry.display().to_string();
+                Err(Failure::Refused(tr!("zip-backslash", entry = entry)))
+            }
+            None => Ok(()),
+        };
+        let mut found = Found::default();
+        for p in paths {
+            survey(p, m, &mut found).ok_or(Failure::Cancelled)?;
+        }
+        no_slash(&found)?;
+        while let Some((p, e)) = found.shut.pop_front() {
+            let Some(entry) = entry(&p) else {
+                continue;
+            };
+            match unread(&entry, &e, m, send) {
+                Decision::Skip => {
+                    self.left.add(entry.clone(), Why::Skipped);
+                    self.skipped.insert(entry);
+                }
+                Decision::Retry => {
+                    let later = std::mem::take(&mut found.shut);
+                    survey(&p, m, &mut found).ok_or(Failure::Cancelled)?;
+                    found.shut.extend(later);
+                    no_slash(&found)?;
+                }
+                Decision::Pending | Decision::Abort => return Err(Failure::Cancelled),
+            }
+        }
+        for entry in found.special.iter().filter_map(|p| entry(p)) {
+            self.left.add(entry.clone(), Why::Special);
+            self.skipped.insert(entry);
+        }
+        self.total = self.total + found.total;
+        Ok(())
+    }
+}
+
 /// The zip made, None when every item was left out, and the entries left out.
 fn zip(
     c: &Compress,
@@ -208,39 +273,13 @@ fn zip(
     m.set_current(c.zip.file_name().unwrap_or_default());
     let dir = ops::members(&c.paths).0;
     let in_dir = |p: &Path| p.strip_prefix(dir).unwrap_or(p).to_path_buf();
-    let no_slash = |found: &Found| match &found.slashed {
-        Some(p) => {
-            let entry = in_dir(p).display().to_string();
-            Err(Failure::Refused(tr!("zip-backslash", entry = entry)))
-        }
-        None => Ok(()),
-    };
-    let mut found = Found::default();
-    for p in &c.paths {
-        survey(p, m, &mut found).ok_or(Failure::Cancelled)?;
-    }
-    no_slash(&found)?;
-    let (mut skipped, mut left) = (HashSet::new(), LeftOut::default());
-    while let Some((p, e)) = found.shut.pop_front() {
-        let entry = in_dir(&p);
-        match unread(&entry, &e, m, send) {
-            Decision::Skip => {
-                left.add(entry.clone(), Why::Skipped);
-                skipped.insert(entry);
-            }
-            Decision::Retry => {
-                let later = std::mem::take(&mut found.shut);
-                survey(&p, m, &mut found).ok_or(Failure::Cancelled)?;
-                found.shut.extend(later);
-                no_slash(&found)?;
-            }
-            Decision::Pending | Decision::Abort => return Err(Failure::Cancelled),
-        }
-    }
-    for entry in found.special.iter().map(|p| in_dir(p)) {
-        left.add(entry.clone(), Why::Special);
-        skipped.insert(entry);
-    }
+    let mut surveyed = Surveyed::default();
+    surveyed.look(&c.paths, |p| Some(in_dir(p)), m, send)?;
+    let Surveyed {
+        total,
+        skipped,
+        left,
+    } = surveyed;
     // bsdtar stats what it is given before it leaves anything out.
     let zipped: Vec<PathBuf> = (c.paths.iter())
         .filter(|p| !skipped.contains(&in_dir(p)))
@@ -249,7 +288,6 @@ fn zip(
     if zipped.is_empty() {
         return Ok((None, left));
     }
-    let total = found.total;
     m.add_totals(total);
     m.set_phase(Phase::Copying);
     let (file, tmp) = ops::create_temp_beside(&c.zip, None).map_err(io_err)?;
