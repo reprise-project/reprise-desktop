@@ -5090,6 +5090,82 @@ fn single_click_opens_an_icon_on_a_release_without_a_drag() {
     assert_eq!(pending(&h), None, "a Ctrl click only selects");
 }
 
+/// Lists `name` on the desktop at `desk`, a file that sorts before the ones shown.
+fn land_first(h: &mut crate::harness::Harness, desk: &Path, name: &str) {
+    std::fs::write(desk.join(name), "").unwrap();
+    h.state.rescan_desktop();
+    assert_eq!(icon(h, name) + 1, icon(h, "b.txt"));
+}
+
+/// Removes `name` from the desktop at `desk` and lists it again.
+fn take_away(h: &mut crate::harness::Harness, desk: &Path, name: &str) {
+    std::fs::remove_file(desk.join(name)).unwrap();
+    h.state.rescan_desktop();
+}
+
+/// The names of the selected icons.
+fn picked_names(h: &crate::harness::Harness) -> Vec<String> {
+    let view = h.state.desktop.as_ref().unwrap();
+    (view.selection.set.iter())
+        .map(|&i| view.entries[i].name.clone())
+        .collect()
+}
+
+#[test]
+fn a_single_click_opens_the_icon_pressed_after_a_file_lands_before_it() {
+    use reprisekit::selection::Mods;
+    let (mut h, desk) = desktop_in("desktop-press-single", &["b.txt", "c.txt"]);
+    h.state.config.folders.single_click = true;
+    let pending = |h: &crate::harness::Harness| h.state.desktop.as_ref().unwrap().click_open;
+    let b = icon(&h, "b.txt");
+    h.state.desktop_press(Some(b), (10, 10), 0, Mods::default());
+    land_first(&mut h, &desk, "a.txt");
+    assert_eq!(pending(&h), Some(icon(&h, "b.txt")));
+
+    take_away(&mut h, &desk, "b.txt");
+    assert_eq!(pending(&h), None, "an icon that is gone opens nothing");
+}
+
+#[test]
+fn a_held_back_click_selects_the_icon_pressed_after_a_file_lands_before_it() {
+    use reprisekit::selection::Mods;
+    let (mut h, desk) = desktop_in("desktop-press-held", &["b.txt", "c.txt"]);
+    let both = |h: &mut crate::harness::Harness| {
+        let set = BTreeSet::from([icon(h, "b.txt"), icon(h, "c.txt")]);
+        h.state.desktop.as_mut().unwrap().selection.set = set;
+    };
+    both(&mut h);
+    let b = icon(&h, "b.txt");
+    h.state.desktop_press(Some(b), (10, 10), 0, Mods::default());
+    land_first(&mut h, &desk, "a.txt");
+    h.state.settle_click(false);
+    assert_eq!(picked_names(&h), ["b.txt"]);
+
+    both(&mut h);
+    let b = icon(&h, "b.txt");
+    h.state
+        .desktop_press(Some(b), (10, 10), 5000, Mods::default());
+    take_away(&mut h, &desk, "b.txt");
+    h.state.settle_click(false);
+    assert_eq!(picked_names(&h), ["c.txt"], "a gone icon gets no click");
+}
+
+#[test]
+fn a_ctrl_marquee_keeps_the_icons_the_press_found_after_a_file_lands_before_them() {
+    use reprisekit::selection::Mods;
+    let (mut h, desk) = desktop_in("desktop-press-marquee", &["b.txt", "c.txt"]);
+    let b = icon(&h, "b.txt");
+    h.state.select_icon(Some(b));
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    h.state.desktop_press(None, (900, 600), 0, ctrl);
+    land_first(&mut h, &desk, "a.txt");
+    h.state.drag_marquee(940.0, 640.0);
+    assert_eq!(picked_names(&h), ["b.txt"]);
+}
+
 #[test]
 fn single_click_selects_the_icon_the_pointer_rests_on() {
     let mut h = crate::harness::Harness::new();

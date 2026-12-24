@@ -25,6 +25,8 @@ use crate::{
     outputset::MonitorId,
 };
 
+use super::{Marquee, Press};
+
 const SETTLE_MS: u64 = 100;
 
 /// The icons the desktop lists: the system icons in `system_icons` order, then
@@ -608,6 +610,16 @@ impl State {
             placed: view.selection.placed && focus.is_some(),
         };
         view.hot = view.hot.as_ref().and_then(remap);
+        // What was pressed goes on as the same icon, whatever landed before the release.
+        view.click_open = view.click_open.as_ref().and_then(remap);
+        view.press = match view.press.take() {
+            Some(Press::Icon(i)) => remap(&i).map(Press::Icon),
+            Some(Press::Marquee(m)) => Some(Press::Marquee(Marquee {
+                base: m.base.iter().filter_map(remap).collect(),
+                ..m
+            })),
+            None => None,
+        };
         // The rename follows its file; it ends only when the file is gone.
         view.rename = view
             .rename
