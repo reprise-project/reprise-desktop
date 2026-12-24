@@ -26,11 +26,11 @@ pub const LOCAL: u32 = 8;
 /// The service types of printers that take IPP, the secure one first.
 pub const IPP_TYPES: [&str; 2] = ["_ipps._tcp", "_ipp._tcp"];
 
-/// The service types CUPS's dnssd backend reports printers for, the IPP ones first: a printer
-/// announced as several shows as the first.
+/// The service types CUPS's dnssd backend reports printers for, the IPP ones first, as in
+/// [`IPP_TYPES`]: a printer announced as several shows as the first.
 pub const PRINTER_TYPES: [&str; 4] = [
-    "_ipp._tcp",
     "_ipps._tcp",
+    "_ipp._tcp",
     "_pdl-datastream._tcp",
     "_printer._tcp",
 ];
@@ -54,7 +54,33 @@ pub struct Service {
     pub flags: u32,
 }
 
+/// Where an announcement came from: its host, and the TXT `uuid` it carries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    pub host: String,
+    pub uuid: Option<String>,
+}
+
+impl Origin {
+    /// Whether two announcements of one service name are one printer: the same host, and the
+    /// same uuid when both carry one. A uuid alone is no proof, as anyone may announce it.
+    pub fn same_printer(&self, other: &Origin) -> bool {
+        let uuids_agree = match (&self.uuid, &other.uuid) {
+            (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
+            _ => true,
+        };
+        !self.host.is_empty() && self.host.eq_ignore_ascii_case(&other.host) && uuids_agree
+    }
+}
+
 impl Service {
+    pub fn origin(&self) -> Origin {
+        Origin {
+            host: self.host.clone(),
+            uuid: self.get("uuid").map(str::to_string),
+        }
+    }
+
     /// The value of TXT key `k` (lower case), when it has one.
     pub fn get(&self, k: &str) -> Option<&str> {
         self.txt
@@ -114,15 +140,9 @@ fn percent(s: &str) -> String {
 }
 
 /// The DNS-SD service of one of `types` a URI names in its host, as cupsd's dnssd and driverless
-/// backends write it ("ipps://Lab._ipps._tcp.local/"), lower-cased: the same printer under
-/// another type or scheme.
-pub fn service_name(uri: &str, types: &[&str]) -> Option<String> {
-    service_of(uri, types).map(|(name, _)| name)
-}
-
-/// The DNS-SD service a URI names, as [`service_name`], and its type: one announcement,
-/// whatever the URI's scheme, case or percent-encoding, its name escaped as avahi joins it or
-/// not.
+/// backends write it ("ipps://Lab._ipps._tcp.local/"): its name, lower-cased, and its type. One
+/// announcement reads the same whatever the URI's scheme, case or percent-encoding, and whether
+/// or not its name is escaped as avahi joins it.
 pub fn service_of(uri: &str, types: &[&str]) -> Option<(String, String)> {
     let rest = uri.split_once("://")?.1;
     let host = unpercent(rest.split(['/', '?']).next()?).to_lowercase();
@@ -136,7 +156,8 @@ pub fn service_of(uri: &str, types: &[&str]) -> Option<(String, String)> {
     Some((name, kind.to_string()))
 }
 
-fn unpercent(s: &str) -> String {
+/// `s` with its `%XX` read, what is not UTF-8 replaced.
+pub fn unpercent(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -1151,23 +1172,14 @@ mod tests {
 
     #[test]
     fn the_service_a_uri_names_is_read_from_its_host() {
-        assert_eq!(
-            service_name(
-                "ipps://Reprise%20Test%20Printer._ipps._tcp.local/",
-                &IPP_TYPES
-            )
-            .as_deref(),
-            Some("reprise test printer")
-        );
-        assert_eq!(
-            service_name(
-                "dnssd://Lab%20v2%5C.1._ipp._tcp.local/cups?uuid=1",
-                &IPP_TYPES
-            )
-            .as_deref(),
-            Some("lab v2.1")
-        );
-        assert_eq!(service_name("ipp://10.0.0.7/ipp/print", &IPP_TYPES), None);
-        assert_eq!(service_name("usb://HP/LaserJet?serial=1", &IPP_TYPES), None);
+        for uri in [
+            "dnssd://Lab%20v2%5C.1._ipp._tcp.local/cups?uuid=1",
+            "dnssd://Lab%20v2.1._ipp._tcp.local/cups?uuid=1",
+        ] {
+            let lab = Some(("lab v2.1".to_string(), "_ipp._tcp".to_string()));
+            assert_eq!(service_of(uri, &IPP_TYPES), lab, "{uri}");
+        }
+        assert_eq!(service_of("ipp://10.0.0.7/ipp/print", &IPP_TYPES), None);
+        assert_eq!(service_of("usb://HP/LaserJet?serial=1", &IPP_TYPES), None);
     }
 }

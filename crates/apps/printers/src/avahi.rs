@@ -46,6 +46,8 @@ pub fn device(s: &Service) -> Option<Device> {
         make_model,
         class: "network".into(),
         device_id,
+        origin: Some(s.origin()),
+        ..Default::default()
     })
 }
 
@@ -64,9 +66,9 @@ pub fn announced(name: &str, kind: &str, txt: &[&str], flags: u32) -> Service {
     }
 }
 
-/// The DNS-SD service a URI names in its host ([`bus::service_name`]).
-pub fn service_name(uri: &str) -> Option<String> {
-    bus::service_name(uri, &TYPES)
+/// The DNS-SD service a URI names in its host, and its type ([`bus::service_of`]).
+pub fn service_of(uri: &str) -> Option<(String, String)> {
+    bus::service_of(uri, &TYPES)
 }
 
 /// The services browsed so far. One announced on several interfaces or over IPv4 and IPv6 is
@@ -91,10 +93,12 @@ impl Services {
         self.devices() != before
     }
 
+    /// One device per service, by name; a name announced under several types, in the order of
+    /// [`TYPES`].
     pub fn devices(&self) -> Vec<Device> {
         let rank = |k: &Key| TYPES.iter().position(|t| *t == k.3).unwrap_or(TYPES.len());
         let mut keyed: Vec<(&Key, &Device)> = self.found.iter().collect();
-        keyed.sort_by_key(|(k, d)| (d.info.to_lowercase(), rank(k)));
+        keyed.sort_by_cached_key(|(k, d)| (d.info.to_lowercase(), rank(k)));
         let mut seen = HashSet::new();
         keyed
             .into_iter()
@@ -261,15 +265,15 @@ mod tests {
     #[test]
     fn the_service_a_uri_names_is_read_from_its_host() {
         assert_eq!(
-            service_name("ipps://Reprise%20Test%20Printer._ipps._tcp.local/").as_deref(),
-            Some("reprise test printer")
+            service_of("ipps://Reprise%20Test%20Printer._ipps._tcp.local/"),
+            Some(("reprise test printer".into(), "_ipps._tcp".into()))
         );
         assert_eq!(
-            service_name("dnssd://Lab%20v2%5C.1._ipp._tcp.local/cups?uuid=1").as_deref(),
-            Some("lab v2.1")
+            service_of("dnssd://Lab%20v2%5C.1._ipp._tcp.local/cups?uuid=1"),
+            Some(("lab v2.1".into(), "_ipp._tcp".into()))
         );
-        assert_eq!(service_name("ipp://10.0.0.7/ipp/print"), None);
-        assert_eq!(service_name("usb://HP/LaserJet?serial=1"), None);
+        assert_eq!(service_of("ipp://10.0.0.7/ipp/print"), None);
+        assert_eq!(service_of("usb://HP/LaserJet?serial=1"), None);
     }
 
     #[test]
@@ -288,9 +292,10 @@ mod tests {
             uris,
             [
                 "dnssd://Attic._ipp._tcp.local/",
-                "dnssd://Lab._ipp._tcp.local/",
-                "dnssd://Lab._ipps._tcp.local/"
-            ]
+                "dnssd://Lab._ipps._tcp.local/",
+                "dnssd://Lab._ipp._tcp.local/"
+            ],
+            "the encrypted address comes first"
         );
         assert!(!s.remove(&key(2, "Lab", "_ipp._tcp")));
         assert!(s.remove(&key(3, "Lab", "_ipp._tcp")));

@@ -636,7 +636,8 @@ impl AddWizard {
         self.found_changed()
     }
 
-    /// Rebuild the found list, keeping the pick. With no avahi-daemon an account cupsd refused
+    /// Rebuild the found list, keeping the pick, which never moves from an encrypted address to
+    /// an unencrypted one. With no avahi-daemon an account cupsd refused
     /// gets the search through the helper right away, unless that asks for a password: then
     /// only the shielded Search Again asks.
     fn found_changed(&mut self) -> Outcome {
@@ -650,10 +651,10 @@ impl AddWizard {
         };
         let had = self.device.and_then(|i| self.devices.get(i));
         self.device = match had {
-            Some(d) => found
-                .iter()
-                .position(|x| x.uri == d.uri)
-                .or_else(|| found.iter().position(|x| cups::same(x, d))),
+            Some(d) => found.iter().position(|x| x.uri == d.uri).or_else(|| {
+                let kept = |x: &Device| x.encrypted() || !d.encrypted();
+                found.iter().position(|x| kept(x) && cups::same(x, d))
+            }),
             None if !found.is_empty() && !self.typed => Some(0),
             None => None,
         };
@@ -941,6 +942,7 @@ mod tests {
                 make_model: "HP OfficeJet 5200".into(),
                 class: "network".into(),
                 device_id: String::new(),
+                ..Default::default()
             },
             Device {
                 uri: "usb://Brother/HL-1110?serial=9".into(),
@@ -948,6 +950,7 @@ mod tests {
                 make_model: "Generic HL-1110 series".into(),
                 class: "direct".into(),
                 device_id: "MFG:Brother;MDL:HL-1110 series;".into(),
+                ..Default::default()
             },
         ]
     }
@@ -1273,6 +1276,7 @@ mod tests {
             make_model: "Generic CUPS-PDF Printer".into(),
             class: "file".into(),
             device_id: "MFG:Generic;MDL:CUPS-PDF Printer;DES:Generic CUPS-PDF Printer;".into(),
+            ..Default::default()
         };
         assert_eq!(best_driver(&pdf, &ppds, &[0, 1, 2, 3]), Some(2));
         assert_eq!(
@@ -1298,6 +1302,7 @@ mod tests {
             make_model: "Brother HL-L2350DW series".into(),
             class: "direct".into(),
             device_id: "MFG:Brother;MDL:HL-L2350DW series;".into(),
+            ..Default::default()
         };
         let ppds = [
             ppd(
@@ -1336,6 +1341,7 @@ mod tests {
             make_model: "Epson L3150 Series".into(),
             class: "direct".into(),
             device_id: "MFG:EPSON;MDL:L3150 Series;".into(),
+            ..Default::default()
         });
         w.devices_in(Ok(devices));
         pick_device(&mut w, 1, &s);
@@ -1620,6 +1626,24 @@ mod tests {
             Some(lab.uri),
             "the pick moves to cupsd's entry for the same printer"
         );
+    }
+
+    #[test]
+    fn a_pick_never_moves_from_an_encrypted_address_to_an_unencrypted_one() {
+        let s = snap();
+        let lab = |kind: &str| {
+            crate::avahi::device(&crate::avahi::announced("Lab", kind, &[], 0))
+                .expect("a network printer")
+        };
+        let mut w = AddWizard::new(&s, None);
+        w.network_in(Some(vec![lab("_ipps._tcp"), lab("_ipp._tcp")]));
+        pick_device(&mut w, 0, &s);
+        w.network_in(Some(vec![lab("_ipp._tcp")]));
+        assert_eq!(w.devices.len(), 1);
+        assert_eq!(w.uri(), None, "the plain address waits to be picked");
+        pick_device(&mut w, 0, &s);
+        w.network_in(Some(vec![lab("_ipps._tcp"), lab("_ipp._tcp")]));
+        assert_eq!(w.uri(), Some(lab("_ipps._tcp").uri));
     }
 
     #[test]

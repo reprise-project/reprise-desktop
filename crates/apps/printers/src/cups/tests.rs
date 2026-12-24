@@ -412,7 +412,7 @@ fn a_device_scan_without_the_prompt_never_asks_the_helper() {
 }
 
 #[test]
-fn a_network_printer_cupsd_lists_too_shows_once_as_cupsds() {
+fn a_network_printer_cupsd_lists_too_shows_once_as_cupsds_unless_only_avahi_has_it_encrypted() {
     let cups = [
         Device {
             uri: "dnssd://Office%20Jet._ipp._tcp.local/?uuid=1".into(),
@@ -420,6 +420,7 @@ fn a_network_printer_cupsd_lists_too_shows_once_as_cupsds() {
             make_model: "HP OfficeJet 5200".into(),
             class: "network".into(),
             device_id: "MFG:HP;MDL:OfficeJet 5200;".into(),
+            ..Default::default()
         },
         Device {
             uri: "ipps://Lab._ipps._tcp.local/".into(),
@@ -434,21 +435,12 @@ fn a_network_printer_cupsd_lists_too_shows_once_as_cupsds() {
             ..Default::default()
         },
     ];
-    let network = |uri: &str, info: &str| Device {
-        uri: uri.into(),
-        info: info.into(),
-        class: "network".into(),
-        ..Default::default()
-    };
-    let avahi = [
-        network("dnssd://Office%20Jet._ipp._tcp.local/?uuid=1", "Office Jet"),
-        network("dnssd://Lab._ipp._tcp.local/", "Lab"),
-        network("dnssd://Attic._ipp._tcp.local/", "Attic"),
-    ];
+    let mut avahi = seen("Office Jet", "_ipp._tcp", "jet.local");
+    avahi.extend(seen("Lab", "_ipp._tcp", "lab.local"));
+    avahi.extend(seen("Attic", "_ipp._tcp", "attic.local"));
     let merged = merge(&cups, &avahi);
-    let uris: Vec<&str> = merged.iter().map(|d| d.uri.as_str()).collect();
     assert_eq!(
-        uris,
+        uris(&merged),
         [
             "dnssd://Attic._ipp._tcp.local/",
             "ipps://Lab._ipps._tcp.local/",
@@ -458,6 +450,109 @@ fn a_network_printer_cupsd_lists_too_shows_once_as_cupsds() {
     );
     assert_eq!(merged[2].make_model, "HP OfficeJet 5200");
     assert_eq!(merge(&[], &avahi).len(), 3);
+
+    let mut with_ipps = seen("Office Jet", "_ipps._tcp", "jet.local");
+    with_ipps.extend(avahi.clone());
+    assert_eq!(
+        uris(&merge(&cups[..1], &with_ipps))[2],
+        "dnssd://Office%20Jet._ipps._tcp.local/",
+        "the same printer over its encrypted address"
+    );
+    let mut other_host = seen("Office Jet", "_ipps._tcp", "other.local");
+    other_host.extend(seen("Office Jet", "_ipp._tcp", "jet.local"));
+    assert_eq!(
+        uris(&merge(&cups[..1], &other_host)),
+        [
+            "dnssd://Office%20Jet._ipp._tcp.local/?uuid=1",
+            "dnssd://Office%20Jet._ipps._tcp.local/",
+        ],
+        "another computer that takes the name does not stand in for cupsd's printer"
+    );
+}
+
+/// The device avahi-daemon's announcement of `name` as `kind` from `host` gives.
+fn seen(name: &str, kind: &str, host: &str) -> Vec<Device> {
+    let mut s = avahi::announced(name, kind, &[], 0);
+    s.host = host.into();
+    avahi::device(&s).into_iter().collect()
+}
+
+fn uris(devices: &[Device]) -> Vec<&str> {
+    devices.iter().map(|d| d.uri.as_str()).collect()
+}
+
+#[test]
+fn a_network_printer_shows_once_encrypted_and_without_a_driver() {
+    let mut network = Vec::new();
+    for name in ["Attic", "Lab"] {
+        for kind in avahi::TYPES {
+            network.extend(seen(name, kind, &format!("{name}.local")));
+        }
+    }
+    let shown = merge(&[], &network);
+    assert_eq!(
+        uris(&shown),
+        [
+            "dnssd://Attic._ipps._tcp.local/",
+            "dnssd://Lab._ipps._tcp.local/"
+        ]
+    );
+    assert!(shown.iter().all(Device::driverless));
+}
+
+#[test]
+fn an_encrypted_address_wins_over_any_other_cupsd_lists_for_the_printer() {
+    for kind in ["_ipp._tcp", "_pdl-datastream._tcp", "_printer._tcp"] {
+        let mut cups = seen("Lab", kind, "lab.local");
+        cups[0].origin = None;
+        let mut network = seen("Lab", "_ipps._tcp", "lab.local");
+        network.extend(seen("Lab", kind, "lab.local"));
+        assert_eq!(
+            uris(&merge(&cups, &network)),
+            ["dnssd://Lab._ipps._tcp.local/"],
+            "over {kind}"
+        );
+    }
+}
+
+#[test]
+fn one_name_announced_by_two_hosts_is_two_printers() {
+    let mut network = seen("Lab", "_ipps._tcp", "other.local");
+    network.extend(seen("Lab", "_ipp._tcp", "lab.local"));
+    assert_eq!(
+        uris(&merge(&[], &network)),
+        [
+            "dnssd://Lab._ipps._tcp.local/",
+            "dnssd://Lab._ipp._tcp.local/"
+        ]
+    );
+}
+
+#[test]
+fn two_usb_printers_of_one_model_both_show_with_their_serial_numbers() {
+    let usb = |serial: &str| Device {
+        uri: format!("usb://HP/LaserJet?serial={serial}&interface=1"),
+        info: "HP LaserJet".into(),
+        class: "direct".into(),
+        ..Default::default()
+    };
+    let labels = |d: &[Device]| d.iter().map(Device::label).collect::<Vec<_>>();
+    let one = merge(&[usb("A1")], &seen("HP LaserJet", "_ipp._tcp", "hp.local"));
+    assert_eq!(
+        labels(&one),
+        [
+            "HP LaserJet (network, no driver needed)",
+            "HP LaserJet (connected to this computer)"
+        ],
+        "a USB printer and a network one of its name are two"
+    );
+    assert_eq!(
+        labels(&merge(&[usb("A1"), usb("B%202%0A")], &[])),
+        [
+            "HP LaserJet (connected to this computer, serial number A1)",
+            "HP LaserJet (connected to this computer, serial number B 2)"
+        ]
+    );
 }
 
 #[test]
