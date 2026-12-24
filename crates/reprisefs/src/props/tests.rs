@@ -1601,6 +1601,95 @@ fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_
 }
 
 #[test]
+fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let lock = AttrMoves {
+        read_only: Some(true),
+        ..Default::default()
+    };
+    for (shut, said) in [
+        (&["a"][..], "a: Access is denied"),
+        (
+            &["a", "b", "c"],
+            "3 items in it could not be changed, the first of them",
+        ),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let tree = t.path().join("tree");
+        let good = tree.join("good/in.txt");
+        std::fs::create_dir_all(tree.join("good")).unwrap();
+        std::fs::write(&good, "x").unwrap();
+        for name in shut {
+            std::fs::create_dir(tree.join(name)).unwrap();
+            std::fs::set_permissions(tree.join(name), PermissionsExt::from_mode(0o000)).unwrap();
+        }
+        let readable = std::fs::read_dir(tree.join("a")).is_ok();
+        let written = write_item(&tree, &lock, Some(true), true);
+        let done = std::fs::metadata(&good).unwrap().permissions().readonly();
+        let _ = set_read_only_tree(&tree, false);
+        if readable {
+            eprintln!("this user opens a folder of mode 0");
+            return;
+        }
+        assert!(done, "the good file is read-only");
+        let why = reprisekit::ioerr::why(&written.unwrap_err());
+        assert!(why.starts_with(said), "{why}");
+        assert!(why.ends_with(": Access is denied"), "{why}");
+    }
+}
+
+#[test]
+fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let index = AttrMoves {
+        index: Some(false),
+        ..Default::default()
+    };
+    let lock = AttrMoves {
+        read_only: Some(true),
+        ..Default::default()
+    };
+    for (moves, hidden) in [(&index, None), (&lock, None), (&index, Some(true))] {
+        let t = tempfile::tempdir().unwrap();
+        let (tree, outside) = (t.path().join("tree"), t.path().join("outside"));
+        for dir in [&tree.join("sub"), &outside] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("in.txt"), "x").unwrap();
+        }
+        std::fs::write(tree.join("a.txt"), "x").unwrap();
+        if !crate::meta::supported(&outside) {
+            eprintln!("no user attributes in the temp folder");
+            return;
+        }
+        let (at, aside, to) = (tree.join("sub"), t.path().join("aside"), outside.clone());
+        BEFORE_ENTRY.set(Some(Box::new(move |name: &std::ffi::CStr| {
+            if name == c"sub" && !aside.exists() {
+                // Read-only has shut the folder by now.
+                std::fs::set_permissions(at.parent().unwrap(), PermissionsExt::from_mode(0o755))
+                    .unwrap();
+                std::fs::rename(&at, &aside).unwrap();
+                std::os::unix::fs::symlink(&to, &at).unwrap();
+            }
+        })));
+        let written = write_item(&tree, moves, hidden, true);
+        BEFORE_ENTRY.take();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o200;
+        let went = match moves.read_only {
+            Some(_) => mode(&tree.join("a.txt")) == 0,
+            None => crate::meta::robots(&tree.join("a.txt"), crate::meta::INDEX) == Some(false),
+        };
+        set_read_only_tree(&tree, false).unwrap();
+        written.unwrap();
+        assert!(went, "the rest of the folder is written");
+        for theirs in [&outside, &outside.join("in.txt")] {
+            let index = crate::meta::robots(theirs, crate::meta::INDEX);
+            assert_eq!((mode(theirs), index), (0o200, Some(true)), "{theirs:?}");
+        }
+        assert!(!outside.join(".hidden").exists());
+    }
+}
+
+#[test]
 fn read_only_and_hidden_land_together_down_a_tree() {
     let base = tempfile::tempdir().unwrap();
     let tree = base.path().join("tree");
