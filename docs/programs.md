@@ -52,7 +52,7 @@ It opens files up to 32 MB in UTF-8 (with or without BOM), UTF-16 LE/BE (with BO
 
 Sticky Notes opens frameless coloured notes. Click `+` (`Ctrl+N`) to add, `x` to delete, drag the top strip to move, drag edges to resize and right-click for edit commands and six colours. A new note opens at the top right of the screen, clear of the desktop icons.
 
-Notes auto-save in `~/.local/share/reprise/notes/` and reopen at login via `reprise-notes --restore` (toggle in Settings > Startup).
+Notes auto-save in `~/.local/share/reprise/notes/` and reopen at login via `reprise-notes --restore` (toggle in Settings > Startup). When a note cannot be saved as you close Sticky Notes, it stays open and asks whether to close anyway and lose the last changes.
 
 ## Image Viewer
 
