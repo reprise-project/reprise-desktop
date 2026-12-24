@@ -322,6 +322,10 @@ pub(crate) fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool
 /// (earlier heads stay applied), then lay out once.
 pub fn apply_unsaved(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
     let mut ok = true;
+    let on: Vec<String> = (crate::backend::heads(state).iter())
+        .filter(|h| h.enabled)
+        .map(|h| h.output.name())
+        .collect();
     for (name, req) in reqs {
         let output = crate::backend::heads(state)
             .into_iter()
@@ -335,6 +339,11 @@ pub fn apply_unsaved(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> boo
             log::warn!("output management: {name} refused its head");
             ok = false;
             break;
+        }
+        // A monitor turned on before it hands a panel on till now to a closed lid. One the lid held
+        // out already is named as it is, not turned off.
+        if !req.enabled && on.contains(&name) {
+            crate::power::lid_forgets(state, &name);
         }
     }
     state.update_layout();

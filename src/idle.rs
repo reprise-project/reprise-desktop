@@ -1793,6 +1793,7 @@ mod tests {
             let dp = h.head("DP-1", 1920, 1080);
             h.state.test_power.push((dp.clone(), true));
             h.state.set_in_layout(&dp, false);
+            h.dispatch();
             off(&mut h.state);
             h.state.set_in_layout(&dp, true);
             assert!(h.state.scene.outputs().contains(&dp));

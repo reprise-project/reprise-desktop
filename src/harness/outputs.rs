@@ -96,6 +96,21 @@ impl TestClient {
         answer
     }
 
+    /// Turn `name` off in a configuration `trial` covers, as Settings' "Show only on" does.
+    pub fn apply_off_covered(&self, trial: &Trial, name: &str) -> Answer {
+        let o = &self.side.output_mgmt;
+        let manager = o.manager.as_ref().expect("manage_outputs first");
+        let head = (o.heads.iter())
+            .find(|x| x.name == name)
+            .unwrap_or_else(|| panic!("{name} is announced"));
+        let answer = Answer::default();
+        let conf = manager.create_configuration(o.serial, &self.qh(), answer.clone());
+        conf.disable_head(&head.head);
+        trial.object.cover(&conf);
+        conf.apply();
+        answer
+    }
+
     /// A configuration setting `name` to its `w`x`h` mode, not yet applied.
     pub fn mode_configuration(
         &self,
