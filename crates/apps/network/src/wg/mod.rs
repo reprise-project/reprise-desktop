@@ -638,7 +638,7 @@ fn server_ip(entry: &str) -> Option<IpAddr> {
     s.split('%').next()?.parse().ok()
 }
 
-/// A family with no addresses is `disabled`; the search domains go on ipv4.
+/// The search domains go on ipv4.
 fn ip_groups(
     cfg: &Config,
 ) -> (
@@ -683,18 +683,22 @@ fn ip_groups(
         true => ("dns".to_string(), bare),
         false => ("dns-data".to_string(), Variant::from(named)),
     };
-    let group = |addrs: Vec<HashMap<String, Variant<'static>>>| {
+    let group = |addrs: Vec<HashMap<String, Variant<'static>>>, without: &'static str| {
         let mut g: HashMap<String, Variant<'static>> = HashMap::new();
         if addrs.is_empty() {
-            g.insert("method".into(), Variant::from("disabled"));
+            g.insert("method".into(), Variant::from(without));
         } else {
             g.insert("method".into(), Variant::from("manual"));
             g.insert("address-data".into(), Variant::from(addrs));
         }
         g
     };
-    let mut ipv4 = group(v4);
-    let mut ipv6 = group(v6);
+    let routed_v6 = (cfg.peers.iter().flat_map(|p| &p.allowed_ips))
+        .any(|a| parse_cidr(a).is_some_and(|(ip, _)| ip.is_ipv6()));
+    let mut ipv4 = group(v4, "disabled");
+    // With IPv6 disabled on the interface the kernel refuses the peers' IPv6 routes, and that
+    // traffic leaves outside the tunnel. An IPv4 route needs no address there.
+    let mut ipv6 = group(v6, if routed_v6 { "link-local" } else { "disabled" });
     ipv4.extend([servers(Variant::from(dns4), named4)]);
     ipv4.insert("dns-search".into(), Variant::from(search));
     ipv6.extend([servers(Variant::from(dns6), named6)]);
@@ -761,7 +765,7 @@ pub fn merge(current: HashMap<String, Props>, mut new: Settings) -> Settings {
         }
         g.extend(fresh);
         // NetworkManager refuses a gateway without an address.
-        if g.get("method") == Some(&Variant::from("disabled")) {
+        if !g.contains_key("address-data") {
             g.remove("gateway");
         }
     }
@@ -1166,16 +1170,34 @@ AllowedIPs = 0.0.0.0/0
             Vec::<HashMap<String, Variant>>::try_from(s["wireguard"]["peers"].clone()).unwrap();
         assert_eq!(peers[0]["preshared-key-flags"], Variant::from(4u32));
         assert!(!peers[0].contains_key("preshared-key"));
-        assert_eq!(
-            settings(
-                &Config {
-                    addresses: vec![],
-                    ..good()
-                },
-                None
-            )["ipv4"]["method"],
-            Variant::from("disabled")
-        );
+    }
+
+    #[test]
+    fn a_family_without_an_address_keeps_the_routes_of_its_peers_in_the_tunnel() {
+        let (v4, v6) = ("10.0.0.2/32", "fd00::2/128");
+        let (all4, all6) = ("0.0.0.0/0", "::/0");
+        for (addresses, allowed, methods) in [
+            (&[v4][..], &[all4, all6][..], ["manual", "link-local"]),
+            (&[v4], &[all4, "2001:db8::/32"], ["manual", "link-local"]),
+            (&[v4], &[all4], ["manual", "disabled"]),
+            (&[v6], &[all4, all6], ["disabled", "manual"]),
+            (&[v4, v6], &[all4, all6], ["manual", "manual"]),
+        ] {
+            let mut c = good();
+            c.addresses = addresses.iter().map(|a| a.to_string()).collect();
+            c.peers[0].allowed_ips.clear();
+            let allowed_ips = allowed.iter().map(|a| a.to_string()).collect();
+            c.peers.push(Peer {
+                allowed_ips,
+                ..Peer::default()
+            });
+            let s = settings(&c, None);
+            assert_eq!(
+                [&s["ipv4"]["method"], &s["ipv6"]["method"]],
+                methods.map(Variant::from).each_ref(),
+                "{addresses:?} with {allowed:?}"
+            );
+        }
     }
 
     fn kept() -> Config {
@@ -1503,12 +1525,20 @@ AllowedIPs = 0.0.0.0/0
 
         c.dns = vec!["8.8.8.8".into(), "corp".into()];
         c.addresses = vec!["10.0.0.2/24".into()];
-        let m = merge(current, settings(&c, None));
+        let m = merge(current.clone(), settings(&c, None));
         assert_eq!(m["ipv4"]["dns-data"], servers(&["8.8.8.8"]));
         assert_eq!(m["ipv4"]["dns-search"], servers(&["corp"]));
         assert_eq!(m["ipv6"]["dns-data"], servers(&[]));
         assert!(["ipv4", "ipv6"].iter().all(|g| !m[*g].contains_key("dns")));
         assert!(!m["ipv6"].contains_key("gateway"), "no address, no gateway");
+
+        c.peers = vec![Peer {
+            allowed_ips: vec!["::/0".into()],
+            ..Peer::default()
+        }];
+        let m = merge(current, settings(&c, None));
+        assert_eq!(m["ipv6"]["method"], Variant::from("link-local"));
+        assert!(!m["ipv6"].contains_key("gateway"), "nor beside a route");
     }
 
     #[test]
