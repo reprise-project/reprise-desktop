@@ -285,7 +285,7 @@ fn window_rule(f: FileWindowRule, at: &str) -> Result<WindowRule, String> {
     let state = f
         .state
         .map(|s| {
-            WindowState::parse(&s).ok_or_else(|| {
+            WindowState::named(&s).ok_or_else(|| {
                 format!(
                     "{at}: state {s:?} is not one of {}",
                     WindowState::ALL.map(WindowState::name).join(", ")
@@ -333,7 +333,7 @@ pub(crate) fn read_notice(
     if let Some((name, used)) = scheme {
         body.push(tr!(
             "misc-config-scheme-missing",
-            interface = cfg.interface.as_str(),
+            interface = cfg.interface.name(),
             scheme = reprisekit::elide::shorten(
                 reprisefs::names::shown_line(name, usize::MAX),
                 SCHEME_CHARS

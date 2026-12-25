@@ -100,10 +100,6 @@ impl Finger {
         ][self.index()]
     }
 
-    pub fn from_key(key: &str) -> Option<Finger> {
-        Finger::ALL.into_iter().find(|f| f.key() == key)
-    }
-
     pub fn hand(self) -> Hand {
         if self.index() < 5 { Hand::Left } else { Hand::Right }
     }

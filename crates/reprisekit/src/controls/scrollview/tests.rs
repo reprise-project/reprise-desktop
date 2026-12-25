@@ -132,7 +132,7 @@ fn both_bars_pin_at_scale_1_and_2() {
             };
             assert!(inked(lay.bar.unwrap()) && inked(lay.hbar.unwrap()), "{i:?} x{s}");
             assert!(!inked(lay.clip), "{i:?} x{s}: the clip is the host's");
-            got.push((format!("{} {s}", i.as_str()), fnv(&c)));
+            got.push((format!("{} {s}", i.name()), fnv(&c)));
         }
     }
     crate::pins::check("scroll_view", &got);

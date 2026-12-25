@@ -1,39 +1,15 @@
 use reprisekit::interface::Interface;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SwitchStyle {
-    #[default]
-    None,
-    Slide,
-    SlideVertical,
-    Fade,
-    Zoom,
-    Wipe,
-}
-
-impl SwitchStyle {
-    pub const ALL: [SwitchStyle; 6] = [
-        SwitchStyle::None,
-        SwitchStyle::Slide,
-        SwitchStyle::SlideVertical,
-        SwitchStyle::Fade,
-        SwitchStyle::Zoom,
-        SwitchStyle::Wipe,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            SwitchStyle::None => "none",
-            SwitchStyle::Slide => "slide",
-            SwitchStyle::SlideVertical => "slide-vertical",
-            SwitchStyle::Fade => "fade",
-            SwitchStyle::Zoom => "zoom",
-            SwitchStyle::Wipe => "wipe",
-        }
-    }
-
-    pub fn from_name(s: &str) -> Option<SwitchStyle> {
-        SwitchStyle::ALL.into_iter().find(|v| v.name() == s)
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SwitchStyle {
+        #[default]
+        None = "none",
+        Slide = "slide",
+        SlideVertical = "slide-vertical",
+        Fade = "fade",
+        Zoom = "zoom",
+        Wipe = "wipe",
     }
 }
 
@@ -59,31 +35,16 @@ impl SwitchAnimation {
 
 pub const EFFECTS_MS_MAX: u32 = 2000;
 
-/// How a menu or the Start panel opens over `[metrics] menu_fade_ms`. Unless None, they fade out
-/// on close, and the tray flyout fades in and out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MenuAnimation {
-    None,
-    #[default]
-    Fade,
-    /// It unrolls from the side facing what opened it.
-    Slide,
-}
-
-impl MenuAnimation {
-    pub const ALL: [MenuAnimation; 3] =
-        [MenuAnimation::None, MenuAnimation::Fade, MenuAnimation::Slide];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            MenuAnimation::None => "none",
-            MenuAnimation::Fade => "fade",
-            MenuAnimation::Slide => "slide",
-        }
-    }
-
-    pub fn from_name(s: &str) -> Option<MenuAnimation> {
-        MenuAnimation::ALL.into_iter().find(|v| v.name() == s)
+reprisexdg::names! {
+    /// How a menu or the Start panel opens over `[metrics] menu_fade_ms`. Unless None, they fade
+    /// out on close, and the tray flyout fades in and out.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum MenuAnimation {
+        None = "none",
+        #[default]
+        Fade = "fade",
+        /// It unrolls from the side facing what opened it.
+        Slide = "slide",
     }
 }
 

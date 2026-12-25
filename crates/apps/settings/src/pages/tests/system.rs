@@ -271,7 +271,7 @@ fn notifications_gather_on_their_own_page() {
     for k in ["balloons", "do not disturb", "dnd", "quiet hours", "popups"] {
         assert!(Page::Notifications.keywords().contains(&k.to_string()), "{k}");
     }
-    assert_eq!(Page::named("notifications"), Some(Page::Notifications));
+    assert_eq!(Page::opened_by("notifications"), Some(Page::Notifications));
 }
 
 #[test]

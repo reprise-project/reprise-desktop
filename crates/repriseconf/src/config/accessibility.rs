@@ -13,22 +13,11 @@ pub struct NightLightConfig {
     pub location: Option<(f64, f64)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NightSchedule {
-    Sun,
-    Fixed,
-}
-
-impl NightSchedule {
-    pub fn name(self) -> &'static str {
-        match self {
-            NightSchedule::Sun => "sun",
-            NightSchedule::Fixed => "fixed",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<NightSchedule> {
-        [NightSchedule::Sun, NightSchedule::Fixed].into_iter().find(|n| n.name() == s)
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum NightSchedule {
+        Sun = "sun",
+        Fixed = "fixed",
     }
 }
 
@@ -132,52 +121,29 @@ pub fn parse_hhmm(s: &str) -> Option<u32> {
     (h < 24 && m < 60).then_some(h * 60 + m)
 }
 
-/// What the magnifier's view follows: `[accessibility] magnifier_follow`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Follow {
-    Pointer,
-    #[default]
-    PointerAndFocus,
+reprisexdg::names! {
+    /// What the magnifier's view follows: `[accessibility] magnifier_follow`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Follow {
+        Pointer = "pointer",
+        #[default]
+        PointerAndFocus = "pointer+focus",
+    }
 }
 
 impl Follow {
-    pub fn name(self) -> &'static str {
-        match self {
-            Follow::Pointer => "pointer",
-            Follow::PointerAndFocus => "pointer+focus",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Follow> {
-        [Follow::Pointer, Follow::PointerAndFocus].into_iter().find(|f| f.name() == name)
-    }
-
     pub fn focus(self) -> bool {
         self == Follow::PointerAndFocus
     }
 }
 
-/// What flashes when a program rings the bell: `[accessibility] visual_bell`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum VisualBell {
-    #[default]
-    None,
-    Window,
-    Screen,
-}
-
-impl VisualBell {
-    pub const ALL: [VisualBell; 3] = [VisualBell::None, VisualBell::Window, VisualBell::Screen];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            VisualBell::None => "none",
-            VisualBell::Window => "window",
-            VisualBell::Screen => "screen",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<VisualBell> {
-        VisualBell::ALL.into_iter().find(|v| v.name() == name)
+reprisexdg::names! {
+    /// What flashes when a program rings the bell: `[accessibility] visual_bell`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum VisualBell {
+        #[default]
+        None = "none",
+        Window = "window",
+        Screen = "screen",
     }
 }

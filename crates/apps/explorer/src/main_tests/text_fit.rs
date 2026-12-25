@@ -35,7 +35,7 @@ fn the_window_without_tahoma_fits_the_text_it_fits_with_tahoma() {
                 for s in [1, 2] {
                     let mut c = Canvas::with_scale(792, 573, s);
                     ctx.at_scale(s, |ctx| window::draw(&ex, &mut c, ctx));
-                    reprisekit::pins::surface_drawn(&format!("{}@{s} {mode:?}", i.as_str()));
+                    reprisekit::pins::surface_drawn(&format!("{}@{s} {mode:?}", i.name()));
                 }
             }
         }

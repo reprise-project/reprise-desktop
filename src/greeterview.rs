@@ -194,7 +194,7 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     let worn = worn(fresh);
     log::info!(
         "greeter: the login screen wears {} {}",
-        worn.0.as_str(),
+        worn.0.name(),
         worn.1.as_deref().unwrap_or("in its default scheme")
     );
     crate::configwatch::reload(state, crate::greeter::config_from(fresh));

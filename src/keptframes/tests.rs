@@ -988,7 +988,7 @@ fn a_kept_apps_second_window_as_tall_as_the_work_area_opens_inside_it() {
 }
 
 fn switch_to(h: &mut Harness, i: reprisekit::interface::Interface) {
-    let text = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
+    let text = format!("[appearance]\ninterface = \"{}\"\n", i.name());
     crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
 }
 

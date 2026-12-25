@@ -4,23 +4,17 @@
 use crate::recording::Codec;
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Quality {
-    Speed,
-    Balanced,
-    Sharp,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum Quality {
+        Speed = "speed",
+        Balanced = "balanced",
+        Sharp = "sharp",
+    }
 }
 
 impl Quality {
-    pub fn name(self) -> &'static str {
-        match self {
-            Quality::Speed => "speed",
-            Quality::Balanced => "balanced",
-            Quality::Sharp => "sharp",
-        }
-    }
-
     /// The H.264 constant quantizer the encoder runs at.
     pub fn qp(self) -> u8 {
         match self {
@@ -31,45 +25,23 @@ impl Quality {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum EncoderChoice {
-    /// The first H.264 encoder that works: VA-API, NVENC, Vulkan, then x264.
-    Auto,
-    Vaapi,
-    Nvenc,
-    Vulkan,
-    /// x264 on the CPU.
-    Software,
-    /// RemoteFX bitmaps, no H.264.
-    None,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum EncoderChoice {
+        /// The first H.264 encoder that works: VA-API, NVENC, Vulkan, then x264.
+        Auto = "auto",
+        Vaapi = "vaapi",
+        Nvenc = "nvenc",
+        Vulkan = "vulkan",
+        /// x264 on the CPU.
+        Software = "software",
+        /// RemoteFX bitmaps, no H.264.
+        None = "none",
+    }
 }
 
 impl EncoderChoice {
-    pub const ALL: [EncoderChoice; 6] = [
-        EncoderChoice::Auto,
-        EncoderChoice::Vaapi,
-        EncoderChoice::Nvenc,
-        EncoderChoice::Vulkan,
-        EncoderChoice::Software,
-        EncoderChoice::None,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            EncoderChoice::Auto => "auto",
-            EncoderChoice::Vaapi => "vaapi",
-            EncoderChoice::Nvenc => "nvenc",
-            EncoderChoice::Vulkan => "vulkan",
-            EncoderChoice::Software => "software",
-            EncoderChoice::None => "none",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<EncoderChoice> {
-        EncoderChoice::ALL.into_iter().find(|e| e.name() == name)
-    }
-
     /// The encoder coding `codec`, as a status names it; None for `auto` and `none`.
     pub fn label(self, codec: Codec) -> Option<&'static str> {
         use Codec::*;
@@ -105,41 +77,27 @@ impl EncoderChoice {
     }
 }
 
-/// What this computer's own screen does while a computer is connected.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LaptopScreen {
-    /// It goes on showing the session.
-    Show,
-    /// It shows the lock, and the viewer works on screens sized to its window.
-    #[default]
-    Lock,
-}
-
-impl LaptopScreen {
-    pub fn name(self) -> &'static str {
-        match self {
-            LaptopScreen::Show => "show",
-            LaptopScreen::Lock => "lock",
-        }
+reprisexdg::names! {
+    /// What this computer's own screen does while a computer is connected.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum LaptopScreen {
+        /// It goes on showing the session.
+        Show = "show",
+        /// It shows the lock, and the viewer works on screens sized to its window.
+        #[default]
+        Lock = "lock",
     }
 }
 
-/// What a computer logging in does to those already connected.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SecondClient {
-    #[default]
-    Join,
-    Replace,
-}
-
-impl SecondClient {
-    pub fn name(self) -> &'static str {
-        match self {
-            SecondClient::Join => "join",
-            SecondClient::Replace => "replace",
-        }
+reprisexdg::names! {
+    /// What a computer logging in does to those already connected.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum SecondClient {
+        #[default]
+        Join = "join",
+        Replace = "replace",
     }
 }
 
@@ -297,9 +255,6 @@ mod tests {
         assert_eq!(Auto.status(Software, Codec::H265), "Software H.265");
         assert_eq!(Vulkan.status(Vulkan, Codec::H264), "Vulkan H.264");
         assert!(Auto.label(Codec::Av1).is_none());
-        for e in EncoderChoice::ALL {
-            assert_eq!(EncoderChoice::from_name(e.name()), Some(e));
-        }
     }
 
     #[test]

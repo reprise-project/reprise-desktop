@@ -9,7 +9,7 @@ fn every_page_without_tahoma_fits_the_text_it_fits_with_tahoma() {
             for size in [None, Some((1600, 1000))] {
                 // The two passes draw at once, each in its own config dir.
                 let pass = std::thread::current().id();
-                let mut app = app(&format!("text-fit-{}-{pass:?}", i.as_str()));
+                let mut app = app(&format!("text-fit-{}-{pass:?}", i.name()));
                 sample_startup(&mut app);
                 let mut ctx = test_ctx();
                 ctx.theme = reprisekit::interfaces::theme_for(i);
@@ -29,7 +29,7 @@ fn every_page_without_tahoma_fits_the_text_it_fits_with_tahoma() {
                         let mut c = Canvas::with_scale(w as u32, h as u32, s);
                         ctx.at_scale(s, |ctx| app.paint(MAIN, &mut c, ctx));
                     }
-                    reprisekit::pins::surface_drawn(&format!("{}@{s} {at}", i.as_str()));
+                    reprisekit::pins::surface_drawn(&format!("{}@{s} {at}", i.name()));
                 }
             }
         }

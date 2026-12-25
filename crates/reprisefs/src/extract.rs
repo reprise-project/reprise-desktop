@@ -104,26 +104,14 @@ fn can_extract_with<'a>(
     tools.into_iter().all(installed)
 }
 
-/// An archive menu's extract rows, the same in Explorer and on the desktop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExtractAt {
-    All,
-    Here,
-    Folder,
-}
-
-impl ExtractAt {
-    /// Its word on Explorer's `--extract` command line.
-    pub fn arg(self) -> &'static str {
-        match self {
-            ExtractAt::All => "all",
-            ExtractAt::Here => "here",
-            ExtractAt::Folder => "to",
-        }
-    }
-
-    pub fn from_arg(arg: &str) -> Option<ExtractAt> {
-        [ExtractAt::All, ExtractAt::Here, ExtractAt::Folder].into_iter().find(|a| a.arg() == arg)
+reprisexdg::names! {
+    /// An archive menu's extract rows, the same in Explorer and on the desktop, by their words on
+    /// Explorer's `--extract` command line.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ExtractAt {
+        All = "all",
+        Here = "here",
+        Folder = "to",
     }
 }
 

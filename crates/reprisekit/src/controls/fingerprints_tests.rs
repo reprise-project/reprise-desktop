@@ -15,13 +15,9 @@ fn yours(reader: Reader) -> Facts {
 }
 
 #[test]
-fn each_finger_round_trips_through_its_fprintd_name() {
-    for f in Finger::ALL {
-        assert_eq!(Finger::from_key(f.key()), Some(f));
-    }
+fn a_finger_has_the_name_that_fprintd_gives_it() {
     assert_eq!(Finger::RightIndex.key(), "right-index-finger");
     assert_eq!(Finger::LeftThumb.key(), "left-thumb");
-    assert_eq!(Finger::from_key("any"), None);
     assert_eq!(Finger::RightIndex.label(), "Right index finger");
     assert_eq!(Finger::LeftLittle.hand(), Hand::Left);
 }

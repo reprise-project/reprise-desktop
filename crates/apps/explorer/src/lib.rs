@@ -5233,7 +5233,7 @@ fn absolute_paths(args: impl Iterator<Item = std::ffi::OsString>) -> Option<Vec<
 
 /// `--put`'s arguments: the op, the absolute TARGET, `--` and the absolute SOURCES.
 fn put_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Alone> {
-    let op = DropOp::from_arg(args.next()?.to_str()?)?;
+    let op = DropOp::named(args.next()?.to_str()?)?;
     let target = PathBuf::from(args.next()?);
     if !target.is_absolute() || args.next()? != "--" {
         return None;
@@ -5339,7 +5339,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         Some("--zip") => absolute_paths(args.by_ref()).map(Alone::Zip),
         Some("--print") => absolute_paths(args.by_ref()).map(Alone::Print),
         Some("--extract") => (args.next())
-            .and_then(|a| reprisefs::extract::ExtractAt::from_arg(a.to_str()?))
+            .and_then(|a| reprisefs::extract::ExtractAt::named(a.to_str()?))
             .zip(absolute_paths(args.by_ref()))
             .map(|(at, paths)| Alone::Extract(at, paths)),
         Some("--undo") => (args.next()).and_then(|a| a.to_str()?.parse().ok()).map(Alone::Undo),

@@ -265,7 +265,8 @@ impl DrivesApp {
 
     /// `[drives] on_insert` is read at each arrival, so a change applies to the next drive.
     fn arrived(&mut self, a: Arrival) {
-        let mode = model::OnInsert::parse(&repriseconf::current().drives_on_insert);
+        let mode =
+            model::OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
         let volume = a.volume().to_string();
         match model::act(a, mode) {
             Act::Ask(a) => self.ask(a),
@@ -720,7 +721,8 @@ impl DrivesApp {
             !plugged.iter().any(|p| p.uri == d.uri)
         });
         self.entries_changed();
-        let mode = model::OnInsert::parse(&repriseconf::current().drives_on_insert);
+        let mode =
+            model::OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
         if mode == model::OnInsert::Nothing {
             return;
         }

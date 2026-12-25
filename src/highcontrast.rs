@@ -47,11 +47,11 @@ pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
         let scheme = a.high_contrast_scheme.unwrap_or(Contrast::ALL[0]);
         let mut out = vec![
             (LAST, text(scheme.name())),
-            (RESTORE, text(cfg.interface.as_str())),
+            (RESTORE, text(cfg.interface.name())),
             (RESTORE_SCHEME, cfg.color_scheme.as_deref().and_then(text)),
         ];
         if worn_by(cfg.interface) != cfg.interface {
-            out.push((INTERFACE, text(worn_by(cfg.interface).as_str())));
+            out.push((INTERFACE, text(worn_by(cfg.interface).name())));
         }
         out.push((SCHEME, text(scheme.name())));
         return out;
@@ -62,7 +62,7 @@ pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
     match &a.high_contrast_restore {
         Some((interface, scheme)) if still_worn && worn_by(*interface) == cfg.interface => {
             if *interface != cfg.interface {
-                out.push((INTERFACE, text(interface.as_str())));
+                out.push((INTERFACE, text(interface.name())));
             }
             out.push((SCHEME, scheme.as_deref().and_then(text)));
         }

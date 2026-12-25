@@ -76,7 +76,9 @@ impl From<&Adding> for Step {
     fn from(a: &Adding) -> Step {
         match a {
             Adding::Started => Step::Started,
-            Adding::Status { result, .. } => Step::Scanned(Scanned::from_key(result)),
+            Adding::Status { result, .. } => {
+                Step::Scanned(Scanned::named(result).unwrap_or(Scanned::Error))
+            }
         }
     }
 }
@@ -196,11 +198,15 @@ mod tests {
         assert!(f.facts(true).busy);
         assert!(f.add_landed().is_none(), "nothing in yet");
         tx.send(Msg::Step(Adding::Started)).unwrap();
-        tx.send(Msg::Step(Adding::Status { result: "enroll-stage-passed".into(), done: false }))
-            .unwrap();
-        let (from, steps, ended) = f.add_landed().expect("two steps");
+        for result in ["enroll-stage-passed", "enroll-something-new"] {
+            tx.send(Msg::Step(Adding::Status { result: result.into(), done: false })).unwrap();
+        }
+        let (from, steps, ended) = f.add_landed().expect("three steps");
         assert_eq!(from, 3);
-        assert!(matches!(steps[..], [Step::Started, Step::Scanned(Scanned::Passed)]));
+        assert!(matches!(
+            steps[..],
+            [Step::Started, Step::Scanned(Scanned::Passed), Step::Scanned(Scanned::Error)]
+        ));
         assert!(ended.is_none() && f.add.is_some());
         tx.send(Msg::Ended(Err(fprint::Refusal::InUse))).unwrap();
         let (_, _, ended) = f.add_landed().expect("the end");

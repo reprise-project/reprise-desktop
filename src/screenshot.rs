@@ -341,7 +341,7 @@ impl State {
                 let Some(saving) = saving else {
                     return;
                 };
-                let ext = shot.format.extension();
+                let ext = shot.format.name();
                 let wants_png = shot.format == ShotFormat::Png;
                 match crate::shotfile::plan(&shot, state.shots.encodes.count()) {
                     Plan::Clipboard => return save(state, png, now, ext, None, saving, still),
@@ -1100,7 +1100,9 @@ mod tests {
     fn prtsc_over_an_open_start_menu_shoots_and_leaves_it_open() {
         const SHIFT: u32 = 42;
         const SYSRQ: u32 = 99;
-        for style in [crate::config::StartMenuStyle::Classic, crate::config::StartMenuStyle::Blue] {
+        for style in
+            [reprisekit::interface::Interface::Classic, reprisekit::interface::Interface::Blue]
+        {
             let mut h = crate::harness::Harness::new();
             h.state.config.startmenu_style = style;
             h.output("TEST-1", 1024, 768);

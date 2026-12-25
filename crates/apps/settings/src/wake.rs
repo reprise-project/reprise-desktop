@@ -315,7 +315,7 @@ impl SettingsApp {
                     [name, focus] => (name, Some(focus.as_str())),
                     _ => return false,
                 };
-                Page::named(name).is_some_and(|p| self.open_page(p, focus))
+                Page::opened_by(name).is_some_and(|p| self.open_page(p, focus))
             }
             _ => false,
         }

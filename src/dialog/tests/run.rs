@@ -871,7 +871,7 @@ fn run_s_field_with_a_button_focused_is_pinned_in_every_interface_at_1_and_2() {
                 );
                 let at = format!(
                     "{} {} @{s}",
-                    i.as_str(),
+                    i.name(),
                     if focus == form::FIELD { "field" } else { "ok" }
                 );
                 assert_eq!(

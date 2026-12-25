@@ -359,7 +359,7 @@ fn with(mut item: MenuItem, f: impl FnOnce(&mut MenuItem)) -> MenuItem {
 fn undo_row(state: &MenuState) -> MenuItem {
     match state.can_undo {
         Some(kind) => {
-            keyed(reprisekit::kit_tr!("undo-kind", kind = kind.key()), true, Command::Undo)
+            keyed(reprisekit::kit_tr!("undo-kind", kind = kind.name()), true, Command::Undo)
         }
         None => keyed(tr!("menu-undo-row-undo"), false, Command::Undo),
     }
@@ -367,7 +367,9 @@ fn undo_row(state: &MenuState) -> MenuItem {
 
 fn redo_row(state: &MenuState) -> MenuItem {
     match state.can_redo {
-        Some(kind) => keyed(tr!("menu-redo-row-redo-kind", kind = kind.key()), true, Command::Redo),
+        Some(kind) => {
+            keyed(tr!("menu-redo-row-redo-kind", kind = kind.name()), true, Command::Redo)
+        }
         None => keyed(tr!("menu-redo-row-redo"), false, Command::Redo),
     }
 }

@@ -5,28 +5,19 @@ use reprisekit::tr;
 
 use crate::nm::Psk;
 
-/// The plugin's `connection-type`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Auth {
-    #[default]
-    Tls,
-    Password,
-    PasswordTls,
-    StaticKey,
+reprisekit::names! {
+    /// The plugin's `connection-type`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Auth {
+        #[default]
+        Tls = "tls",
+        Password = "password",
+        PasswordTls = "password-tls",
+        StaticKey = "static-key",
+    }
 }
 
 impl Auth {
-    pub const ALL: [Auth; 4] = [Auth::Tls, Auth::Password, Auth::PasswordTls, Auth::StaticKey];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Auth::Tls => "tls",
-            Auth::Password => "password",
-            Auth::PasswordTls => "password-tls",
-            Auth::StaticKey => "static-key",
-        }
-    }
-
     pub fn label(self) -> String {
         match self {
             Auth::Tls => tr!("ovpn-auth-tls"),
@@ -34,11 +25,6 @@ impl Auth {
             Auth::PasswordTls => tr!("ovpn-auth-password-tls"),
             Auth::StaticKey => tr!("ovpn-auth-static-key"),
         }
-    }
-
-    /// The plugin reads a missing or unknown type as TLS.
-    fn from_key(key: &str) -> Auth {
-        Auth::ALL.into_iter().find(|a| a.key() == key).unwrap_or_default()
     }
 
     pub fn index(self) -> usize {
@@ -105,7 +91,7 @@ pub fn from_data(name: &str, data: &[(String, String)]) -> Config {
     Config {
         name: name.to_string(),
         gateway: get("remote"),
-        auth: Auth::from_key(&get("connection-type")),
+        auth: Auth::named(&get("connection-type")).unwrap_or_default(),
         user: get("username"),
         ca: get("ca"),
         cert: get("cert"),
@@ -134,7 +120,7 @@ pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
         cfg.rest.iter().filter(|(k, _)| !stores(k)).cloned().collect();
     let direction = (cfg.direction.checked_sub(1)).and_then(|i| DIRECTIONS.get(i));
     let fields = [
-        ("connection-type", cfg.auth.key()),
+        ("connection-type", cfg.auth.name()),
         ("remote", cfg.gateway.trim()),
         ("username", cfg.user.trim()),
         ("ca", cfg.ca.trim()),

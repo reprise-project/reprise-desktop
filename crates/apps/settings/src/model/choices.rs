@@ -6,7 +6,7 @@ pub type Label = fn() -> String;
 /// The value the config takes, then the text the combo shows for it.
 pub type Choices = [(&'static str, Label)];
 
-/// Mirrors `TaskbarButtons::parse` in `repriseconf::config`.
+/// Mirrors `TaskbarButtons::name` in `repriseconf::config`.
 pub const TASKBAR_BUTTONS: &Choices = &[
     ("combine", || tr!("choices-taskbar-buttons-combine")),
     ("when_full", || tr!("choices-taskbar-buttons-when-full")),
@@ -14,7 +14,7 @@ pub const TASKBAR_BUTTONS: &Choices = &[
     ("group", || tr!("choices-taskbar-buttons-group")),
 ];
 
-/// What a title bar double click does. Mirrors `TitleDoubleClick::parse` in `repriseconf::config`.
+/// What a title bar double click does. Mirrors `TitleDoubleClick::name` in `repriseconf::config`.
 pub const TITLE_DOUBLE_CLICKS: &Choices = &[
     ("maximize", || tr!("choices-title-double-clicks-maximize")),
     ("shade", || tr!("choices-title-double-clicks-shade")),
@@ -22,14 +22,14 @@ pub const TITLE_DOUBLE_CLICKS: &Choices = &[
     ("none", || tr!("choices-title-double-clicks-none")),
 ];
 
-/// The Start menu styles. Mirrors `StartMenuStyle::parse` in `repriseconf::config`.
+/// The Start menu styles. Mirrors `Interface::name` in reprisekit.
 pub const STARTMENU_STYLES: &Choices = &[
     ("glass", || tr!("choices-startmenu-styles-glass")),
     ("blue", || tr!("choices-startmenu-styles-blue")),
     ("classic", || tr!("choices-startmenu-styles-classic")),
 ];
 
-/// Mirrors `PowerButton::from_name` in `reprisekit::startpanel`.
+/// Mirrors `PowerButton::name` in `reprisekit::startpanel`.
 pub const STARTMENU_POWERS: &Choices = &[
     ("shut_down", || tr!("choices-startmenu-powers-shut-down")),
     ("log_off", || tr!("choices-startmenu-powers-log-off")),
@@ -45,7 +45,7 @@ pub const TASKBAR_POSITIONS: &Choices = &[
     ("right", || tr!("choices-taskbar-positions-right")),
 ];
 
-/// What pressing a clickpad clicks. Mirrors `ClickMethod::parse` in `repriseconf::config`.
+/// What pressing a clickpad clicks. Mirrors `ClickMethod::name` in `repriseconf::config`.
 pub const CLICK_METHODS: &Choices = &[
     ("default", || tr!("choices-click-methods-default")),
     ("areas", || tr!("choices-click-methods-areas")),
@@ -116,7 +116,7 @@ pub const CAPS_LOCK: XkbPick = XkbPick {
     family: None,
 };
 
-/// What flashes on the bell. Mirrors `VisualBell::parse` in `repriseconf::config`.
+/// What flashes on the bell. Mirrors `VisualBell::name` in `repriseconf::config`.
 pub const VISUAL_BELLS: &Choices = &[
     ("none", || tr!("choices-visual-bells-none")),
     ("window", || tr!("choices-visual-bells-window")),
@@ -208,14 +208,14 @@ pub const QT_PLATFORM_THEMES: &Choices = &[
 ];
 
 /// How GTK and the browsers smooth their text; [`SUBPIXELS`] is Reprise's own. Mirrors
-/// `FontSmoothing::parse` in `repriseconf::config`.
+/// `FontSmoothing::name` in `repriseconf::config`.
 pub const FONT_SMOOTHINGS: &Choices = &[
     ("grayscale", || tr!("choices-font-smoothings-grayscale")),
     ("subpixel", || tr!("choices-font-smoothings-subpixel")),
     ("none", || tr!("choices-font-smoothings-none")),
 ];
 
-/// Mirrors `parse_subpixel` in `repriseconf::config`.
+/// Mirrors `raster::Subpixel::name` in reprisekit.
 pub const SUBPIXELS: &Choices = &[
     ("off", || tr!("choices-subpixels-off")),
     ("auto", || tr!("choices-subpixels-auto")),
@@ -223,7 +223,7 @@ pub const SUBPIXELS: &Choices = &[
     ("bgr", || tr!("choices-subpixels-bgr")),
 ];
 
-/// Mirrors `parse_contrast` in `repriseconf::config`.
+/// Mirrors `text::Contrast::name` in reprisekit.
 pub const CONTRASTS: &Choices = &[
     ("off", || tr!("choices-contrasts-off")),
     ("mild", || tr!("choices-contrasts-mild")),
@@ -238,7 +238,7 @@ pub const MODES: &Choices = &[
     ("hours", || tr!("choices-modes-hours")),
 ];
 
-/// `[glass] material`. Mirrors `glass::Material::as_str`.
+/// `[glass] material`. Mirrors `glass::Material::name`.
 pub const GLASS_MATERIALS: &Choices = &[
     ("frosted", || tr!("choices-glass-materials-frosted")),
     ("smoked", || tr!("choices-glass-materials-smoked")),
@@ -252,19 +252,19 @@ pub const GLASS_NOTIFY_STYLES: &Choices = &[
     ("droplet", || tr!("choices-glass-notify-styles-droplet")),
 ];
 
-/// `[glass] frame`. Mirrors `glass::Frame::as_str`.
+/// `[glass] frame`. Mirrors `glass::Frame::name`.
 pub const GLASS_FRAMES: &Choices = &[
     ("rounded", || tr!("choices-glass-frames-rounded")),
     ("square", || tr!("choices-glass-frames-square")),
 ];
 
-/// `[glass] style`. Mirrors `glass::Style::as_str`.
+/// `[glass] style`. Mirrors `glass::Style::name`.
 pub const GLASS_STYLES: &Choices = &[
     ("glass", || tr!("choices-glass-styles-glass")),
     ("onyx", || tr!("choices-glass-styles-onyx")),
 ];
 
-/// The Interface combo's items. Mirrors `Interface::parse` in reprisekit.
+/// The Interface combo's items. Mirrors `Interface::name` in reprisekit.
 pub const INTERFACES: &Choices = &[
     ("classic", || tr!("choices-interfaces-classic")),
     ("blue", || tr!("choices-interfaces-blue")),
@@ -305,11 +305,11 @@ pub const ENCODERS: &Choices = REMOTE_ENCODERS.split_at(5).0;
 
 /// The [`ENCODERS`] row for the CPU encoder of `[recording] codec` = `codec`.
 pub fn software_row(codec: &str) -> String {
-    let codec = Codec::from_name(codec).unwrap_or(Codec::H264);
+    let codec = Codec::named(codec).unwrap_or(Codec::H264);
     tr!("choices-software-row", codec = codec.software_name())
 }
 
-/// `[screenshot] format`. Mirrors `ShotFormat::extension` in `repriseconf::config`.
+/// `[screenshot] format`. Mirrors `ShotFormat::name` in `repriseconf::config`.
 pub const SHOT_FORMATS: &Choices = &[
     ("png", || tr!("choices-shot-formats-png")),
     ("jpg", || tr!("choices-shot-formats-jpg")),
@@ -404,7 +404,7 @@ pub const WATER_STYLES: &Choices = &[
 pub const EXTENSION_CHOICES: &Choices =
     &[("show", || tr!("choices-extensions-show")), ("hide", || tr!("choices-extensions-hide"))];
 
-/// Default Programs' plugged-in drive combo. Mirrors `OnInsert::parse` in reprise-drives.
+/// Default Programs' plugged-in drive combo. Mirrors `OnInsert::name` in reprise-drives.
 pub const DRIVE_INSERTS: &Choices = &[
     ("ask", || tr!("choices-drive-inserts-ask")),
     ("mount", || tr!("choices-drive-inserts-mount")),
@@ -412,13 +412,13 @@ pub const DRIVE_INSERTS: &Choices = &[
     ("nothing", || tr!("choices-drive-inserts-nothing")),
 ];
 
-/// Default Programs' script opening combo. Mirrors `ScriptOpen::parse` in `reprisefs::program`.
+/// Default Programs' script opening combo. Mirrors `ScriptOpen::name` in `reprisefs::program`.
 pub const SCRIPT_OPENS: &Choices = &[
     ("run", || tr!("choices-script-opens-run")),
     ("terminal", || tr!("choices-script-opens-terminal")),
 ];
 
-/// Default Programs' script combo. Mirrors `ScriptEnd::parse` in `reprisefs::program`.
+/// Default Programs' script combo. Mirrors `ScriptEnd::name` in `reprisefs::program`.
 pub const SCRIPT_ENDS: &Choices =
     &[("stay", || tr!("choices-script-ends-stay")), ("close", || tr!("choices-script-ends-close"))];
 

@@ -95,57 +95,31 @@ pub fn pager_underline(text: &crate::text::TextRenderer, r: Rect, size_px: u32, 
     Rect::new(r.x + (r.width - w) / 2, y, w, h)
 }
 
-/// A light along the current pager cell's foot, or a glass tile behind its number.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PagerMark {
-    #[default]
-    Light,
-    Tile,
-}
-
-impl PagerMark {
-    pub const ALL: [PagerMark; 2] = [PagerMark::Light, PagerMark::Tile];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            PagerMark::Light => "light",
-            PagerMark::Tile => "tile",
-        }
-    }
-
-    pub fn from_name(s: &str) -> Option<PagerMark> {
-        PagerMark::ALL.into_iter().find(|m| m.name() == s)
+reprisexdg::names! {
+    /// A light along the current pager cell's foot, or a glass tile behind its number.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PagerMark {
+        #[default]
+        Light = "light",
+        Tile = "tile",
     }
 }
 
-/// A side bar is a column. `[taskbar] position` names it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Edge {
-    #[default]
-    Bottom,
-    Top,
-    Left,
-    Right,
+reprisexdg::names! {
+    /// A side bar is a column. `[taskbar] position` names it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Edge {
+        #[default]
+        Bottom = "bottom",
+        Top = "top",
+        Left = "left",
+        Right = "right",
+    }
 }
 
 impl Edge {
-    pub const ALL: [Edge; 4] = [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Edge::Bottom => "bottom",
-            Edge::Top => "top",
-            Edge::Left => "left",
-            Edge::Right => "right",
-        }
-    }
-
     pub fn is_side(self) -> bool {
         matches!(self, Edge::Left | Edge::Right)
-    }
-
-    pub fn from_name(s: &str) -> Option<Edge> {
-        Edge::ALL.into_iter().find(|e| e.name() == s)
     }
 
     /// Turn `r` between along/across form (x along the bar, y across from its inner edge) and the bar's own x/y; turning twice returns `r`.

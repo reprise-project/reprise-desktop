@@ -1329,7 +1329,7 @@ mod tests {
         let mut wrong = Vec::new();
         for (name, open, reopen, text) in boxes {
             let mut config = crate::config::Config::default();
-            config.startmenu_style = crate::config::StartMenuStyle::Glass;
+            config.base.startmenu_style = reprisekit::interface::Interface::Glass;
             let mut h = crate::harness::Harness::with_config(config);
             h.output("TEST-1", 1024, 768);
             let mut c = paste_answered_after(&mut h, open, reopen);
@@ -1541,7 +1541,7 @@ mod tests {
     #[test]
     fn a_middle_press_pastes_only_into_the_field_it_landed_on() {
         let mut config = crate::config::Config::default();
-        config.startmenu_style = crate::config::StartMenuStyle::Glass;
+        config.base.startmenu_style = reprisekit::interface::Interface::Glass;
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));

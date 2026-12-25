@@ -485,7 +485,7 @@ fn onyx_counts_only_under_glass() {
     for i in [Interface::Classic, Interface::Blue] {
         let c = Config::parse(&format!(
             "[appearance]\ninterface = \"{}\"\n[glass]\nstyle = \"onyx\"\n",
-            i.as_str()
+            i.name()
         ))
         .unwrap();
         assert_eq!(c.taskbar, TaskbarConfig::default_for(i), "{i:?}");
@@ -775,8 +775,8 @@ fn fonts_subpixel_defaults_to_off_and_an_unknown_value_is_an_error() {
 fn fonts_contrast_defaults_to_off_and_an_unknown_value_is_an_error() {
     use reprisekit::text::Contrast;
     assert_eq!(Config::default().text_contrast, Contrast::Off);
-    for c in [Contrast::Off, Contrast::Mild, Contrast::Strong] {
-        let name = contrast_name(c);
+    for c in Contrast::ALL {
+        let name = c.name();
         let cfg = Config::parse(&format!("[fonts]\ncontrast = \"{name}\"\n")).unwrap();
         assert_eq!(cfg.text_contrast, c, "{name}");
     }
@@ -813,14 +813,14 @@ fn an_unset_cursor_falls_back_to_the_session_then_to_default_24() {
 #[test]
 fn the_start_menu_style_follows_the_interface_unless_set() {
     let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-    assert_eq!(glass.startmenu_style, StartMenuStyle::Glass);
+    assert_eq!(glass.startmenu_style, Interface::Glass);
     let classic = Config::parse("").unwrap();
-    assert_eq!(classic.startmenu_style, StartMenuStyle::Classic);
+    assert_eq!(classic.startmenu_style, Interface::Classic);
     let blue = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-    assert_eq!(blue.startmenu_style, StartMenuStyle::Blue);
+    assert_eq!(blue.startmenu_style, Interface::Blue);
     let set = Config::parse("startmenu_style = \"classic\"\n[appearance]\ninterface = \"glass\"\n")
         .unwrap();
-    assert_eq!(set.startmenu_style, StartMenuStyle::Classic);
+    assert_eq!(set.startmenu_style, Interface::Classic);
 }
 
 #[test]

@@ -84,39 +84,27 @@ impl Side {
     }
 }
 
-/// What becomes of the files inside a folder asked about that have the name of a file coming in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Inside {
-    /// A question follows for each.
-    #[default]
-    Asked,
-    /// A question follows for each but those found to be the same, which are left out.
-    AskedUnlessSame,
-    /// They get the answer given for all.
-    Answered,
-    /// They get the answer given for all, a Yes that no question about a file deleted for good was
-    /// given: a question follows for each of those.
-    AnsweredUnlessGone,
-    /// [`Inside::Answered`], but those found to be the same are left out.
-    AnsweredUnlessSame,
-    /// [`Inside::AnsweredUnlessGone`], but those found to be the same are left out.
-    AnsweredUnlessSameOrGone,
-    /// They are replaced for good and no question follows: the folder is in a zip.
-    Replaced,
-}
-
-impl Inside {
-    /// The `$files` selector of the folder prompt's text.
-    fn key(self) -> &'static str {
-        match self {
-            Inside::Asked => "asked",
-            Inside::AskedUnlessSame => "asked-unless-same",
-            Inside::Answered => "answered",
-            Inside::AnsweredUnlessGone => "answered-unless-gone",
-            Inside::AnsweredUnlessSame => "answered-unless-same",
-            Inside::AnsweredUnlessSameOrGone => "answered-unless-same-or-gone",
-            Inside::Replaced => "replaced",
-        }
+reprisexdg::names! {
+    /// What becomes of the files inside a folder asked about that have the name of a file coming
+    /// in.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Inside {
+        /// A question follows for each.
+        #[default]
+        Asked = "asked",
+        /// A question follows for each but those found to be the same, which are left out.
+        AskedUnlessSame = "asked-unless-same",
+        /// They get the answer given for all.
+        Answered = "answered",
+        /// They get the answer given for all, a Yes that no question about a file deleted for good
+        /// was given: a question follows for each of those.
+        AnsweredUnlessGone = "answered-unless-gone",
+        /// [`Inside::Answered`], but those found to be the same are left out.
+        AnsweredUnlessSame = "answered-unless-same",
+        /// [`Inside::AnsweredUnlessGone`], but those found to be the same are left out.
+        AnsweredUnlessSameOrGone = "answered-unless-same-or-gone",
+        /// They are replaced for good and no question follows: the folder is in a zip.
+        Replaced = "replaced",
     }
 }
 
@@ -550,7 +538,7 @@ fn plan_of(
             }
         }
         Subject::Folder(inside) => {
-            let merge = tr!("replacebox-merge-text", op = op_key(f.op), files = inside.key());
+            let merge = tr!("replacebox-merge-text", op = op_key(f.op), files = inside.name());
             let para = crate::text::wrap(text, &merge, u.len(FOLDER_WRAP_W), px);
             let button_y = FOLDER_PARA_Y + para.len() as i32 * LINE_H + FOLDER_BUTTON_GAP;
             let (below, below_gives) = foot_rows(foot.len(), button_y, FOLDER_BUTTON_GIVE);

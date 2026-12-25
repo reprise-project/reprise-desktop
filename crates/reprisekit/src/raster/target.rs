@@ -34,14 +34,16 @@ pub enum Turn {
     Flipped270,
 }
 
-/// The `[fonts] subpixel` setting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Subpixel {
-    #[default]
-    Off,
-    Auto,
-    Rgb,
-    Bgr,
+reprisexdg::names! {
+    /// The `[fonts] subpixel` setting.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Subpixel {
+        #[default]
+        Off = "off",
+        Auto = "auto",
+        Rgb = "rgb",
+        Bgr = "bgr",
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

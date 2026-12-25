@@ -96,12 +96,12 @@ fn idle_battery_overrides_fall_back_to_idle() {
 }
 
 #[test]
-fn power_actions_parse_by_name() {
-    for (name, action) in PowerAction::NAMES {
-        assert_eq!(PowerAction::parse(name), Ok(action));
-        assert_eq!(action.name(), name);
-    }
-    assert!(PowerAction::parse("bogus").is_err());
+fn an_unknown_power_action_is_answered_with_the_known_ones() {
+    assert_eq!(
+        PowerAction::parse("bogus").unwrap_err(),
+        "unknown power action \"bogus\"; one of nothing, screen_off, lock, standby, hibernate, \
+         turnoff, ask"
+    );
 }
 
 #[test]
@@ -220,9 +220,6 @@ fn the_hot_corner_is_off_until_a_corner_is_named() {
     let c = Config::parse("[overview]\nhot_corner = \"top-left\"\n").unwrap();
     assert_eq!(c.hot_corner, HotCorner::TopLeft);
     assert!(Config::parse("[overview]\nhot_corner = \"middle\"\n").is_err());
-    for h in HotCorner::ALL {
-        assert_eq!(HotCorner::from_name(h.name()), Some(h));
-    }
 }
 
 #[test]
@@ -322,7 +319,7 @@ fn sounds_play_from_the_freedesktop_theme_and_the_bell_and_events_sound_by_defau
 fn a_connecting_audio_device_takes_playback_by_default() {
     assert_eq!(Config::default().sounds.on_connect, OnConnect::Playback);
     for c in OnConnect::ALL {
-        let text = format!("[sounds]\non_connect = \"{}\"\n", c.key());
+        let text = format!("[sounds]\non_connect = \"{}\"\n", c.name());
         assert_eq!(Config::parse(&text).unwrap().sounds.on_connect, c);
     }
     assert!(Config::parse("[sounds]\non_connect = \"always\"\n").is_err());
@@ -430,7 +427,7 @@ fn the_screenshot_file_format_defaults_to_png_at_default_compression() {
         (c.format, c.png_compression, c.jpg_quality, c.jxl_quality),
         (ShotFormat::Jpg, PngCompression::Best, 75, 1)
     );
-    assert_eq!(ShotFormat::ALL.map(ShotFormat::extension), ["png", "jpg", "jxl"]);
+    assert_eq!(ShotFormat::ALL.map(ShotFormat::name), ["png", "jpg", "jxl"]);
     for bad in [
         "format = \"webp\"",
         "jpg_quality = 0",
@@ -1247,15 +1244,6 @@ fn the_snap_layout_picker_reads_its_switch_and_layouts() {
 }
 
 #[test]
-fn follow_names_round_trip() {
-    for f in [Follow::Pointer, Follow::PointerAndFocus] {
-        assert_eq!(Follow::parse(f.name()), Some(f));
-    }
-    assert_eq!(Follow::parse("caret"), None);
-    assert!(!Follow::Pointer.focus() && Follow::PointerAndFocus.focus());
-}
-
-#[test]
 fn a_bad_key_in_a_table_drops_that_key_alone() {
     let text = "[taskbar]\nposition = \"botom\"\nauto_hide = true\nside_width = 300\n";
     assert!(Config::parse(text).is_err());
@@ -1557,7 +1545,7 @@ fn a_taskbar_height_set_to_the_looks_own_keeps_the_looks_own_bar() {
     };
     for i in [Interface::Blue, Interface::Glass] {
         let own = reprisekit::interfaces::theme_for(i).metrics.taskbar_height;
-        let at = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
+        let at = format!("[appearance]\ninterface = \"{}\"\n", i.name());
         assert_eq!(
             bar(&format!("{at}[metrics]\ntaskbar_height = {own}\n")),
             bar(&at),

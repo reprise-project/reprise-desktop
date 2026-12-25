@@ -77,10 +77,6 @@ fn an_edge_goes_by_its_config_name() {
     assert_eq!(Edge::ALL.map(Edge::name), ["bottom", "top", "left", "right"]);
     assert!(Edge::Left.is_side() && Edge::Right.is_side());
     assert!(!Edge::Bottom.is_side() && !Edge::Top.is_side());
-    for e in Edge::ALL {
-        assert_eq!(Edge::from_name(e.name()), Some(e), "{e:?} reads back");
-    }
-    assert_eq!(Edge::from_name("sideways"), None);
 }
 
 #[test]

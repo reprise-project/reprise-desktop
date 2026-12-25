@@ -6,18 +6,18 @@ use crate::theme::Color;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// The `[fonts] contrast` setting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Contrast {
-    #[default]
-    Off,
-    Mild,
-    Strong,
+reprisexdg::names! {
+    /// The `[fonts] contrast` setting.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Contrast {
+        #[default]
+        Off = "off",
+        Mild = "mild",
+        Strong = "strong",
+    }
 }
 
 impl Contrast {
-    const ALL: [Contrast; 3] = [Contrast::Off, Contrast::Mild, Contrast::Strong];
-
     /// The darkest bucket's exponent.
     fn dark(self) -> f32 {
         match self {

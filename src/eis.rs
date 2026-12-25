@@ -1635,7 +1635,7 @@ mod tests {
     #[test]
     fn remote_text_goes_to_start_search_and_not_the_window_behind() {
         let mut config = crate::config::Config::default();
-        config.startmenu_style = crate::config::StartMenuStyle::Glass;
+        config.base.startmenu_style = reprisekit::interface::Interface::Glass;
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();

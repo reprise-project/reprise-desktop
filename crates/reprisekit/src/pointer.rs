@@ -115,55 +115,37 @@ pub fn nav_button(button: u32) -> Option<Nav> {
     }
 }
 
-/// The pointer's picture over a part: its hit declares it, a host shows it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Shape {
-    #[default]
-    Default,
-    Hand,
-    Text,
-    /// A splitter, a column's edge.
-    ColResize,
-    /// A divider that moves up and down.
-    RowResize,
-    EResize,
-    SResize,
-    SeResize,
-    /// A frame's top or bottom edge.
-    NsResize,
-    /// A frame's left or right edge.
-    EwResize,
-    /// A frame's top-left or bottom-right corner.
-    NwseResize,
-    /// A frame's top-right or bottom-left corner.
-    NeswResize,
-    /// What a drag moves whole.
-    Move,
-    /// What a drag marks an area on.
-    Crosshair,
+reprisexdg::names! {
+    /// The pointer's picture over a part: its hit declares it, a host shows it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Shape {
+        #[default]
+        Default = "default",
+        Hand = "pointer",
+        Text = "text",
+        /// A splitter, a column's edge.
+        ColResize = "col-resize",
+        /// A divider that moves up and down.
+        RowResize = "row-resize",
+        EResize = "e-resize",
+        SResize = "s-resize",
+        SeResize = "se-resize",
+        /// A frame's top or bottom edge.
+        NsResize = "ns-resize",
+        /// A frame's left or right edge.
+        EwResize = "ew-resize",
+        /// A frame's top-left or bottom-right corner.
+        NwseResize = "nwse-resize",
+        /// A frame's top-right or bottom-left corner.
+        NeswResize = "nesw-resize",
+        /// What a drag moves whole.
+        Move = "move",
+        /// What a drag marks an area on.
+        Crosshair = "crosshair",
+    }
 }
 
 impl Shape {
-    /// As cursor-shape-v1 and CSS name it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Shape::Default => "default",
-            Shape::Hand => "pointer",
-            Shape::Text => "text",
-            Shape::ColResize => "col-resize",
-            Shape::RowResize => "row-resize",
-            Shape::EResize => "e-resize",
-            Shape::SResize => "s-resize",
-            Shape::SeResize => "se-resize",
-            Shape::NsResize => "ns-resize",
-            Shape::EwResize => "ew-resize",
-            Shape::NwseResize => "nwse-resize",
-            Shape::NeswResize => "nesw-resize",
-            Shape::Move => "move",
-            Shape::Crosshair => "crosshair",
-        }
-    }
-
     /// The first part that asks for a shape wins.
     pub fn or(self, then: Shape) -> Shape {
         if self == Shape::Default { then } else { self }

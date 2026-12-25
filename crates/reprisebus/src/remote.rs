@@ -67,67 +67,39 @@ pub struct Refused {
     pub why: Refusal,
 }
 
-/// Why the server turned a client away. `LastRefused` carries it by [`Refusal::name`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// It asked for NLA or RDP security; the server takes TLS security only.
-    Nla,
-    WrongPassword,
-    /// It logged in as a user other than the session's.
-    OtherUser,
-    NoPassword,
-    /// PAM refused the account or asked for more than the password.
-    NotAllowed,
-    /// Its address still waits after failed logins.
-    BackedOff,
-    /// Every login waits after many failures.
-    Paused,
-    Full,
-    /// Too many connections from its address were logging in.
-    LoggingIn,
-    TimedOut,
-    /// A name this program does not know, from a newer server.
-    Other,
-}
-
-impl Refusal {
-    pub fn name(self) -> &'static str {
-        match self {
-            Refusal::Nla => "nla",
-            Refusal::WrongPassword => "wrong-password",
-            Refusal::OtherUser => "other-user",
-            Refusal::NoPassword => "no-password",
-            Refusal::NotAllowed => "not-allowed",
-            Refusal::BackedOff => "backed-off",
-            Refusal::Paused => "paused",
-            Refusal::Full => "full",
-            Refusal::LoggingIn => "logging-in",
-            Refusal::TimedOut => "timed-out",
-            Refusal::Other => "other",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Refusal {
-        match name {
-            "nla" => Refusal::Nla,
-            "wrong-password" => Refusal::WrongPassword,
-            "other-user" => Refusal::OtherUser,
-            "no-password" => Refusal::NoPassword,
-            "not-allowed" => Refusal::NotAllowed,
-            "backed-off" => Refusal::BackedOff,
-            "paused" => Refusal::Paused,
-            "full" => Refusal::Full,
-            "logging-in" => Refusal::LoggingIn,
-            "timed-out" => Refusal::TimedOut,
-            _ => Refusal::Other,
-        }
+reprisexdg::names! {
+    /// Why the server turned a client away. `LastRefused` carries it by [`Refusal::name`].
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Refusal {
+        /// It asked for NLA or RDP security; the server takes TLS security only.
+        Nla = "nla",
+        WrongPassword = "wrong-password",
+        /// It logged in as a user other than the session's.
+        OtherUser = "other-user",
+        NoPassword = "no-password",
+        /// PAM refused the account or asked for more than the password.
+        NotAllowed = "not-allowed",
+        /// Its address still waits after failed logins.
+        BackedOff = "backed-off",
+        /// Every login waits after many failures.
+        Paused = "paused",
+        Full = "full",
+        /// Too many connections from its address were logging in.
+        LoggingIn = "logging-in",
+        TimedOut = "timed-out",
+        /// A name this program does not know, from a newer server.
+        Other = "other",
     }
 }
 
 /// `LastRefused`'s `(sts)`: an address that is not an IP address reads as no refusal.
 fn refused_from((address, at, why): (String, u64, String)) -> Option<Refused> {
     let ip = address.parse::<std::net::IpAddr>().ok()?;
-    Some(Refused { address: ip.to_canonical().to_string(), at, why: Refusal::from_name(&why) })
+    Some(Refused {
+        address: ip.to_canonical().to_string(),
+        at,
+        why: Refusal::named(&why).unwrap_or(Refusal::Other),
+    })
 }
 
 /// The status a `GetAll` of [`INTERFACE`] describes; a missing or mistyped property reads empty.
@@ -600,34 +572,6 @@ mod tests {
         );
         assert_eq!(read("", ""), None, "none yet");
         assert_eq!(read("<b>192.0.2.7</b>", "nla"), None, "only an IP address");
-    }
-
-    #[test]
-    fn every_refusal_but_other_round_trips_through_its_name() {
-        use Refusal::*;
-        let known = [
-            Nla,
-            WrongPassword,
-            OtherUser,
-            NoPassword,
-            NotAllowed,
-            BackedOff,
-            Paused,
-            Full,
-            LoggingIn,
-            TimedOut,
-        ];
-        for r in known {
-            // A new variant fails to compile here until it joins `known`.
-            match r {
-                Nla | WrongPassword | OtherUser | NoPassword | NotAllowed | BackedOff | Paused
-                | Full | LoggingIn | TimedOut => {}
-                Other => unreachable!(),
-            }
-            assert_ne!(r.name(), Other.name(), "{r:?} has a name of its own");
-            assert_eq!(Refusal::from_name(r.name()), r);
-        }
-        assert_eq!(Refusal::from_name(Other.name()), Other);
     }
 
     #[test]

@@ -16,29 +16,16 @@ use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
 use accesskit::{NodeId, Role};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Kind {
-    Clock,
-    Calendar,
-    Meter,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum Kind {
+        Clock = "clock",
+        Calendar = "calendar",
+        Meter = "meter",
+    }
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Clock, Kind::Calendar, Kind::Meter];
-
-    /// Its name in `desktop_widgets` and the state file.
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Clock => "clock",
-            Kind::Calendar => "calendar",
-            Kind::Meter => "meter",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.name() == name)
-    }
-
     /// Its row in menus, with the access key marked.
     pub fn label(self) -> String {
         match self {
@@ -49,43 +36,21 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Face {
-    #[default]
-    Analog,
-    Digital,
-}
-
-impl Face {
-    pub fn name(self) -> &'static str {
-        match self {
-            Face::Analog => "analog",
-            Face::Digital => "digital",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Face> {
-        [Face::Analog, Face::Digital].into_iter().find(|f| f.name() == name)
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Face {
+        #[default]
+        Analog = "analog",
+        Digital = "digital",
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MeterStyle {
-    #[default]
-    Bars,
-    Graph,
-}
-
-impl MeterStyle {
-    pub fn name(self) -> &'static str {
-        match self {
-            MeterStyle::Bars => "bars",
-            MeterStyle::Graph => "graph",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<MeterStyle> {
-        [MeterStyle::Bars, MeterStyle::Graph].into_iter().find(|f| f.name() == name)
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum MeterStyle {
+        #[default]
+        Bars = "bars",
+        Graph = "graph",
     }
 }
 

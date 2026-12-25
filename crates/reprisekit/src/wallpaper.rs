@@ -16,32 +16,26 @@ pub const MAX_BYTES: u64 = 512 << 20;
 /// For one JPEG XL or AVIF wallpaper in reprise-decode.
 pub const DECODE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Position {
-    Center,
-    Tile,
-    Stretch,
-    /// Scaled evenly to cover the screen, the overflow cropped on both sides.
-    #[default]
-    Fill,
-    /// Scaled evenly to fit whole, centred on the desktop colour.
-    Fit,
-    /// Fill over the layout box of every screen spanning the picture ([`spanned`]); on one screen
-    /// it is Fill.
-    Span,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+    pub enum Position {
+        Center = "center",
+        Tile = "tile",
+        Stretch = "stretch",
+        /// Scaled evenly to cover the screen, the overflow cropped on both sides.
+        #[default]
+        Fill = "fill",
+        /// Scaled evenly to fit whole, centred on the desktop colour.
+        Fit = "fit",
+        /// Fill over the layout box of every screen spanning the picture ([`spanned`]); on one
+        /// screen it is Fill.
+        Span = "span",
+    }
 }
 
 impl Position {
     pub fn parse(s: &str) -> Option<Position> {
-        match s.to_ascii_lowercase().as_str() {
-            "center" => Some(Position::Center),
-            "tile" => Some(Position::Tile),
-            "stretch" => Some(Position::Stretch),
-            "fill" => Some(Position::Fill),
-            "fit" => Some(Position::Fit),
-            "span" => Some(Position::Span),
-            _ => None,
-        }
+        Position::named(&s.to_ascii_lowercase())
     }
 
     /// In device pixels, so the draw scale does not apply.

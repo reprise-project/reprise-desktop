@@ -7,6 +7,36 @@ pub mod worker;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+/// An enum of words that a file, a key or the bus holds. `named` takes the exact word alone.
+#[macro_export]
+macro_rules! names {
+    ($(#[$meta:meta])* $vis:vis enum $name:ident {
+        $($(#[$of:meta])* $variant:ident = $word:literal,)+
+    }) => {
+        $(#[$meta])*
+        $vis enum $name {
+            $($(#[$of])* $variant,)+
+        }
+
+        impl $name {
+            $vis const ALL: [Self; [$($word),+].len()] = [$(Self::$variant),+];
+
+            $vis const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $word,)+
+                }
+            }
+
+            $vis fn named(word: &str) -> Option<Self> {
+                match word {
+                    $($word => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
 /// `$XDG_DATA_HOME`, else `~/.local/share`; `None` without an absolute `$HOME`.
 pub fn data_home() -> Option<PathBuf> {
     home("XDG_DATA_HOME", ".local/share")

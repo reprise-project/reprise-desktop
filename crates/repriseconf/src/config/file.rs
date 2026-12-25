@@ -526,7 +526,7 @@ impl FileNightLight {
             cfg.temperature = t as u32;
         }
         if let Some(s) = self.schedule {
-            cfg.schedule = NightSchedule::parse(&s)
+            cfg.schedule = NightSchedule::named(&s)
                 .ok_or_else(|| format!("night_light.schedule {s:?} is not \"sun\" or \"fixed\""))?;
         }
         for (key, text, slot) in [("from", self.from, &mut cfg.from), ("to", self.to, &mut cfg.to)]
@@ -587,7 +587,7 @@ pub struct FileAccessibility {
 impl FileAccessibility {
     pub(super) fn apply(self, cfg: &mut AccessibilityConfig) -> Result<(), String> {
         if let Some(name) = &self.color_filter {
-            cfg.color_filter = reprisekit::colorfilter::Filter::parse(name).ok_or_else(|| {
+            cfg.color_filter = reprisekit::colorfilter::Filter::named(name).ok_or_else(|| {
                 let names: Vec<&str> =
                     reprisekit::colorfilter::Filter::ALL.iter().map(|f| f.name()).collect();
                 format!(
@@ -603,7 +603,7 @@ impl FileAccessibility {
                 })?;
         }
         if let Some(name) = &self.magnifier_follow {
-            cfg.magnifier_follow = Follow::parse(name).ok_or_else(|| {
+            cfg.magnifier_follow = Follow::named(name).ok_or_else(|| {
                 format!(
                     "accessibility.magnifier_follow must be \"pointer\" or \"pointer+focus\", got {name:?}"
                 )
@@ -654,7 +654,7 @@ impl FileAccessibility {
             })?);
         }
         if let Some(name) = &self.high_contrast_restore {
-            let i = Interface::parse(name).ok_or_else(|| {
+            let i = Interface::named(name).ok_or_else(|| {
                 format!(
                     "accessibility.high_contrast_restore must be \"classic\", \"blue\" or \"glass\", got {name:?}"
                 )
@@ -662,7 +662,7 @@ impl FileAccessibility {
             cfg.high_contrast_restore = Some((i, self.high_contrast_restore_scheme.clone()));
         }
         if let Some(name) = &self.visual_bell {
-            cfg.visual_bell = VisualBell::parse(name).ok_or_else(|| {
+            cfg.visual_bell = VisualBell::named(name).ok_or_else(|| {
                 format!(
                     "accessibility.visual_bell must be \"none\", \"window\" or \"screen\", got {name:?}"
                 )

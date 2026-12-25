@@ -56,30 +56,15 @@ impl Default for PointerConfig {
     }
 }
 
-/// `[touchpad] click_method`: what a press on a clickpad clicks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ClickMethod {
-    /// The pad's own default.
-    #[default]
-    Default,
-    Areas,
-    Clickfinger,
-}
-
-impl ClickMethod {
-    pub const ALL: [ClickMethod; 3] =
-        [ClickMethod::Default, ClickMethod::Areas, ClickMethod::Clickfinger];
-
-    pub fn parse(s: &str) -> Option<ClickMethod> {
-        ClickMethod::ALL.into_iter().find(|m| m.name() == s)
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            ClickMethod::Default => "default",
-            ClickMethod::Areas => "areas",
-            ClickMethod::Clickfinger => "clickfinger",
-        }
+reprisexdg::names! {
+    /// `[touchpad] click_method`: what a press on a clickpad clicks.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ClickMethod {
+        /// The pad's own default.
+        #[default]
+        Default = "default",
+        Areas = "areas",
+        Clickfinger = "clickfinger",
     }
 }
 

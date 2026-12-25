@@ -5,7 +5,7 @@ use crate::startmenu::KeyStops;
 #[test]
 fn the_edit_menu_over_the_start_panel_unrolls_facing_the_press() {
     let mut config = crate::config::Config::default();
-    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    config.base.startmenu_style = reprisekit::interface::Interface::Glass;
     config.effects.menu_animation = crate::config::MenuAnimation::Slide;
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);

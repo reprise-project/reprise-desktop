@@ -64,75 +64,34 @@ pub fn fit_name(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field {
-    Name,
-    Folder,
-    Size,
-    Kind,
-    Modified,
-    Deleted,
-    Total,
-    Free,
-    Track,
-    Title,
-    Artist,
-    Album,
-    Length,
-    Taken,
-    Dimensions,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Field {
+        Name = "name",
+        Folder = "folder",
+        Size = "size",
+        Kind = "type",
+        Modified = "modified",
+        Deleted = "deleted",
+        Total = "total",
+        Free = "free",
+        Track = "track",
+        Title = "title",
+        Artist = "artist",
+        Album = "album",
+        Length = "length",
+        Taken = "taken",
+        Dimensions = "dimensions",
+    }
 }
 
 impl Field {
-    const ALL: [Field; 15] = [
-        Field::Name,
-        Field::Folder,
-        Field::Size,
-        Field::Kind,
-        Field::Modified,
-        Field::Deleted,
-        Field::Total,
-        Field::Free,
-        Field::Track,
-        Field::Title,
-        Field::Artist,
-        Field::Album,
-        Field::Length,
-        Field::Taken,
-        Field::Dimensions,
-    ];
-
-    /// What a host saves the field under.
-    pub fn key(self) -> &'static str {
-        match self {
-            Field::Name => "name",
-            Field::Folder => "folder",
-            Field::Size => "size",
-            Field::Kind => "type",
-            Field::Modified => "modified",
-            Field::Deleted => "deleted",
-            Field::Total => "total",
-            Field::Free => "free",
-            Field::Track => "track",
-            Field::Title => "title",
-            Field::Artist => "artist",
-            Field::Album => "album",
-            Field::Length => "length",
-            Field::Taken => "taken",
-            Field::Dimensions => "dimensions",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Field> {
-        Field::ALL.into_iter().find(|f| f.key() == key)
-    }
-
     /// `--sort=<key>`, `:desc` after a descending one: how Explorer hands its window's sort to the
     /// program a file opens in.
     pub fn sort_arg(self, asc: bool) -> String {
         match asc {
-            true => format!("--sort={}", self.key()),
-            false => format!("--sort={}:desc", self.key()),
+            true => format!("--sort={}", self.name()),
+            false => format!("--sort={}:desc", self.name()),
         }
     }
 
@@ -142,7 +101,7 @@ impl Field {
             Some(key) => (key, false),
             None => (sort, true),
         };
-        Some((Field::from_key(key)?, asc))
+        Some((Field::named(key)?, asc))
     }
 }
 

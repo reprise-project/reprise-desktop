@@ -52,7 +52,7 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
                         if end > row.right() {
                             wrong.push(format!(
                                 "{} {px} px {m:?}: {label} ends at {end}, row at {}",
-                                i.as_str(),
+                                i.name(),
                                 row.right()
                             ));
                         }
@@ -70,7 +70,7 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
         if (menu.text_x, menu.gutter) != (own.text_x, own.gutter) {
             wrong.push(format!(
                 "{} {px} px: text at {} gutter {}, the look's text at {} gutter {}",
-                i.as_str(),
+                i.name(),
                 menu.text_x,
                 menu.gutter,
                 own.text_x,
@@ -82,7 +82,7 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
             if end > row.right() {
                 wrong.push(format!(
                     "{} {px} px: {label} ends at {end}, row at {}",
-                    i.as_str(),
+                    i.name(),
                     row.right()
                 ));
             }

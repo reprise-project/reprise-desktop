@@ -344,7 +344,7 @@ fn usage_arg(args: &[String]) -> Option<Usage> {
 }
 
 fn usage() -> String {
-    let pages: Vec<String> = Page::all().map(Page::slug).collect();
+    let pages: Vec<&str> = Page::all().map(Page::name).collect();
     tr!("lib-usage", pages = pages.join(", "))
 }
 
@@ -1509,7 +1509,7 @@ impl repriseapp::Extended for SettingsApp {
     /// The page the sheet shows.
     fn reopen(&self, win: WinId) -> Option<String> {
         let page = Page::all().nth(self.sheet.tabs.open).filter(|_| win == repriseapp::MAIN)?;
-        Some(format!("--page={}", page.slug()))
+        Some(format!("--page={}", page.name()))
     }
 
     /// The nav row names the page, so the caption shows neither the icon nor the title.
@@ -1695,7 +1695,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         None => None,
     };
     let action = page.as_ref().map(|(p, focus)| {
-        let params = std::iter::once(p.slug()).chain(focus.clone()).collect();
+        let params = std::iter::once(p.name().to_string()).chain(focus.clone()).collect();
         (PAGE_ACTION.to_string(), params)
     });
     let requests = match instance::claim(BUS_NAME, action) {

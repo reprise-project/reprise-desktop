@@ -21,25 +21,15 @@ impl Arrival {
     }
 }
 
-/// `[drives] on_insert`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OnInsert {
-    #[default]
-    Ask,
-    Mount,
-    Open,
-    Nothing,
-}
-
-impl OnInsert {
-    /// An unknown value is the default.
-    pub fn parse(s: &str) -> OnInsert {
-        match s {
-            "mount" => OnInsert::Mount,
-            "open" => OnInsert::Open,
-            "nothing" => OnInsert::Nothing,
-            _ => OnInsert::Ask,
-        }
+reprisekit::names! {
+    /// `[drives] on_insert`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum OnInsert {
+        #[default]
+        Ask = "ask",
+        Mount = "mount",
+        Open = "open",
+        Nothing = "nothing",
     }
 }
 
@@ -515,16 +505,7 @@ mod tests {
     fn each_mode_decides_what_an_arrival_does() {
         let m = Arrival::Mount("sdb1".into());
         let u = Arrival::Unlock("sdc".into());
-        assert_eq!(OnInsert::parse("bogus"), OnInsert::Ask);
-        assert_eq!(OnInsert::default(), OnInsert::Ask);
-        for (name, mode) in [
-            ("ask", OnInsert::Ask),
-            ("mount", OnInsert::Mount),
-            ("open", OnInsert::Open),
-            ("nothing", OnInsert::Nothing),
-        ] {
-            assert_eq!(OnInsert::parse(name), mode);
-        }
+        assert_eq!(OnInsert::named("bogus").unwrap_or_default(), OnInsert::Ask);
         for a in [m, u] {
             assert_eq!(act(a.clone(), OnInsert::Ask), Act::Ask(a.clone()));
             assert_eq!(

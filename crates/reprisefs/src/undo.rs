@@ -160,57 +160,28 @@ impl MergeStep {
     }
 }
 
-/// What an entry reverses, which its Undo and Redo rows name: hosts word each with a message of
-/// their own, picked by [`Label::key`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Label {
-    Move,
-    Rename,
-    Delete,
-    Copy,
-    Extract,
-    New,
-    Restore,
-    Rotate,
-    Rights,
-    Shortcut,
-    Sort,
+reprisexdg::names! {
+    /// What an entry reverses, which its Undo and Redo rows name: hosts word each with a message of
+    /// their own, picked by [`Label::name`].
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Label {
+        Move = "move",
+        Rename = "rename",
+        Delete = "delete",
+        Copy = "copy",
+        Extract = "extract",
+        New = "new",
+        Restore = "restore",
+        Rotate = "rotate",
+        Rights = "rights",
+        Shortcut = "shortcut",
+        Sort = "sort",
+    }
 }
 
 impl Label {
-    pub const ALL: [Label; 11] = [
-        Label::Move,
-        Label::Rename,
-        Label::Delete,
-        Label::Copy,
-        Label::Extract,
-        Label::New,
-        Label::Restore,
-        Label::Rotate,
-        Label::Rights,
-        Label::Shortcut,
-        Label::Sort,
-    ];
-
-    /// The Fluent selector key a host's Undo or Redo message picks its wording by.
-    pub fn key(self) -> &'static str {
-        match self {
-            Label::Move => "move",
-            Label::Rename => "rename",
-            Label::Delete => "delete",
-            Label::Copy => "copy",
-            Label::Extract => "extract",
-            Label::New => "new",
-            Label::Restore => "restore",
-            Label::Rotate => "rotate",
-            Label::Rights => "rights",
-            Label::Shortcut => "shortcut",
-            Label::Sort => "sort",
-        }
-    }
-
     /// Whether an entry carries it, as its steps do not tell it ([`Undoable::Named`]).
-    fn named(self) -> bool {
+    fn is_named(self) -> bool {
         matches!(self, Label::Shortcut | Label::Sort)
     }
 }
@@ -1292,7 +1263,7 @@ impl Undo {
             return None;
         }
         rest.reverse();
-        match (self.label.filter(|l| l.named()), self.batch) {
+        match (self.label.filter(|l| l.is_named()), self.batch) {
             (Some(label), _) => Some(Undoable::Named(label, rest)),
             (None, true) => Some(Undoable::Batch(rest)),
             (None, false) => rest.pop(),
@@ -2315,7 +2286,7 @@ impl UndoStack {
         if t.redoing {
             let redone = t.inverses.into_iter().map(|u| u.redone_as(t.label));
             let redone: Vec<_> = redone.collect();
-            let redone = match t.label.filter(|l| l.named()) {
+            let redone = match t.label.filter(|l| l.is_named()) {
                 Some(label) if !redone.is_empty() => Some(Undoable::Named(label, redone)),
                 _ => one_entry(redone),
             };

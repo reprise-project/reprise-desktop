@@ -44,14 +44,16 @@ pub struct Grid {
     pub corner: &'static [i32],
 }
 
-/// `[switcher] size`: 1, 1.5, 2 and 3 times the look's grid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Size {
-    #[default]
-    Small,
-    Medium,
-    Large,
-    Huge,
+reprisexdg::names! {
+    /// `[switcher] size`: 1, 1.5, 2 and 3 times the look's grid.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Size {
+        #[default]
+        Small = "small",
+        Medium = "medium",
+        Large = "large",
+        Huge = "huge",
+    }
 }
 
 impl Grid {

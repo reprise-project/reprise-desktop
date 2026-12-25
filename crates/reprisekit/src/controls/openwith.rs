@@ -47,31 +47,22 @@ pub fn title() -> String {
 }
 pub const ICON: &str = "system-run";
 pub const PROGRAM_ICON: &str = "application-x-executable";
-/// The heading names it, and only a file or a link has the "Always use" box.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Target {
-    #[default]
-    File,
-    /// A file no type or ending tells the kind of, so no choice of program can be kept for it.
-    Untyped,
-    Link,
-    /// A program to start at log on.
-    Startup,
-}
-
-impl Target {
-    fn key(self) -> &'static str {
-        match self {
-            Target::File => "file",
-            Target::Untyped => "untyped",
-            Target::Link => "link",
-            Target::Startup => "startup",
-        }
+reprisexdg::names! {
+    /// The heading names it, and only a file or a link has the "Always use" box.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Target {
+        #[default]
+        File = "file",
+        /// A file no type or ending tells the kind of, so no choice of program can be kept for it.
+        Untyped = "untyped",
+        Link = "link",
+        /// A program to start at log on.
+        Startup = "startup",
     }
 }
 
 pub fn prompt(target: Target) -> String {
-    tr!("openwith-prompt", target = target.key())
+    tr!("openwith-prompt", target = target.name())
 }
 pub fn recommended() -> String {
     tr!("openwith-recommended")
@@ -83,7 +74,7 @@ pub fn group() -> String {
     tr!("openwith-group")
 }
 pub fn always(target: Target) -> String {
-    tr!("openwith-always", target = target.key())
+    tr!("openwith-always", target = target.name())
 }
 pub fn browse() -> String {
     tr!("userpicture-browse")
@@ -712,7 +703,7 @@ impl OpenWith {
             text.draw(
                 c,
                 line.scaled(s),
-                &tr!("openwith-file", target = self.target.key()),
+                &tr!("openwith-file", target = self.target.name()),
                 false,
                 cs.button_text,
                 Align::Left,
@@ -811,7 +802,7 @@ impl OpenWith {
             false => (
                 tr!(
                     "openwith-file-line",
-                    target = self.target.key(),
+                    target = self.target.name(),
                     prompt = prompt(self.target).as_str(),
                     file = self.file.as_str()
                 ),
@@ -1042,7 +1033,7 @@ mod tests {
             let l = o.layout(&t, px, (0, 0), &theme.controls());
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             o.draw(&mut c, &t, &theme.paint(), &l, None, &[], Cues::NONE, px);
-            got.push((i.as_str().to_string(), crate::pins::fnv(&c)));
+            got.push((i.name().to_string(), crate::pins::fnv(&c)));
         }
         crate::pins::check("controls/openwith_startup", &got);
     }

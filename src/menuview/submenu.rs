@@ -528,7 +528,7 @@ pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -
             apps.push(AppEntry {
                 name: page.label(),
                 plain_name: None,
-                exec_line: format!("{} --page={}", crate::search::SETTINGS_PROGRAM, page.slug()),
+                exec_line: format!("{} --page={}", crate::search::SETTINGS_PROGRAM, page.name()),
                 icon: Some(icon.into()),
                 actions: Vec::new(),
                 ..settings.clone()

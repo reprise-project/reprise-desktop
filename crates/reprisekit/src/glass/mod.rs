@@ -76,53 +76,26 @@ use crate::style::{
 use crate::taskbar::{ClockBox, LabelledButton, OrbRise, StartMenuDock, TaskbarShape};
 use crate::theme::{CaptionGroup, Color, ColorScheme, FontConfig, GroupPlace, Metrics};
 
-/// `[glass] mode`: the faces of the controls, dialogs and text. The glass keeps its colour, but
-/// opaque glass lies over a dark colour in Dark.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Mode {
-    #[default]
-    Light,
-    Dark,
-}
-
-impl Mode {
-    pub const ALL: [Mode; 2] = [Mode::Light, Mode::Dark];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Mode::Light => "light",
-            Mode::Dark => "dark",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Mode> {
-        Mode::ALL.into_iter().find(|m| m.as_str() == s)
+reprisexdg::names! {
+    /// `[glass] mode`: the faces of the controls, dialogs and text. The glass keeps its colour, but
+    /// opaque glass lies over a dark colour in Dark.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Mode {
+        #[default]
+        Light = "light",
+        Dark = "dark",
     }
 }
 
-/// `[glass] material`: how the glass treats what lies behind it. Smoked takes white titles in
-/// either mode.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Material {
-    #[default]
-    Frosted,
-    Smoked,
-    Molten,
-}
-
-impl Material {
-    pub const ALL: [Material; 3] = [Material::Frosted, Material::Smoked, Material::Molten];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Material::Frosted => "frosted",
-            Material::Smoked => "smoked",
-            Material::Molten => "molten",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Material> {
-        Material::ALL.into_iter().find(|m| m.as_str() == s)
+reprisexdg::names! {
+    /// `[glass] material`: how the glass treats what lies behind it. Smoked takes white titles in
+    /// either mode.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Material {
+        #[default]
+        Frosted = "frosted",
+        Smoked = "smoked",
+        Molten = "molten",
     }
 }
 
@@ -152,50 +125,24 @@ impl NotifyStyle {
     }
 }
 
-/// `[glass] frame`: the window decorations' shape.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Frame {
-    #[default]
-    Rounded,
-    Square,
-}
-
-impl Frame {
-    pub const ALL: [Frame; 2] = [Frame::Rounded, Frame::Square];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Frame::Rounded => "rounded",
-            Frame::Square => "square",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Frame> {
-        Frame::ALL.into_iter().find(|f| f.as_str() == s)
+reprisexdg::names! {
+    /// `[glass] frame`: the window decorations' shape.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Frame {
+        #[default]
+        Rounded = "rounded",
+        Square = "square",
     }
 }
 
-/// `[glass] style`. Onyx sets its own `[taskbar]` defaults (`repriseconf`'s
-/// `TaskbarConfig::default_for_style`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Style {
-    #[default]
-    Glass,
-    Onyx,
-}
-
-impl Style {
-    pub const ALL: [Style; 2] = [Style::Glass, Style::Onyx];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Style::Glass => "glass",
-            Style::Onyx => "onyx",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Style> {
-        Style::ALL.into_iter().find(|v| v.as_str() == s)
+reprisexdg::names! {
+    /// `[glass] style`. Onyx sets its own `[taskbar]` defaults (`repriseconf`'s
+    /// `TaskbarConfig::default_for_style`).
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum Style {
+        #[default]
+        Glass = "glass",
+        Onyx = "onyx",
     }
 }
 
@@ -1508,27 +1455,18 @@ mod tests {
     }
 
     #[test]
-    fn the_mode_reads_and_writes_light_and_dark() {
-        for m in Mode::ALL {
-            assert_eq!(Mode::parse(m.as_str()), Some(m), "{m:?} round-trips");
-        }
+    fn the_mode_is_light_by_default_and_spelled_in_lower_case() {
         assert_eq!(Mode::default(), Mode::Light, "light is the default");
         assert_eq!(Settings::default().mode, Mode::Light, "the default glass is light");
-        assert_eq!(Mode::parse("Dark"), None, "the spelling is lower case");
+        assert_eq!(Mode::named("Dark"), None, "the spelling is lower case");
     }
 
     #[test]
-    fn the_material_and_frame_read_and_write_their_names() {
-        for m in Material::ALL {
-            assert_eq!(Material::parse(m.as_str()), Some(m), "{m:?} round-trips");
-        }
-        for f in Frame::ALL {
-            assert_eq!(Frame::parse(f.as_str()), Some(f), "{f:?} round-trips");
-        }
+    fn the_material_is_frosted_by_default_and_spelled_in_lower_case() {
         let d = Settings::default();
         assert_eq!(d.material, Material::Frosted, "Frosted is the default");
         assert_eq!(d.frame, Frame::Rounded, "Rounded is the default");
-        assert_eq!(Material::parse("Smoked"), None, "the spelling is lower case");
+        assert_eq!(Material::named("Smoked"), None, "the spelling is lower case");
     }
 
     #[test]

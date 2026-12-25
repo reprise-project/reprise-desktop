@@ -317,7 +317,7 @@ impl Notepad {
                     icon: None,
                 },
                 panel(self.bar_text(), fit_panel_w(ctx, &widest, POSITION_PANEL_W)),
-                panel(tr!("status-line-end", end = self.format.line_end.key()), LINE_END_PANEL_W),
+                panel(tr!("status-line-end", end = self.format.line_end.name()), LINE_END_PANEL_W),
                 panel(encoding, encoding_w),
                 panel(reprisekit::kit_tr!("percent", percent = self.zoom), ZOOM_PANEL_W),
             ],

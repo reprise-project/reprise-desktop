@@ -12,7 +12,7 @@ pub fn set_for_delete(entries: &[DesktopEntry], set: &[usize]) -> (Vec<String>, 
     let (mut places, mut files) = (Vec::new(), Vec::new());
     for e in set.iter().filter_map(|&i| entries.get(i)) {
         match e.kind {
-            desktop::Kind::Place(p) => places.push(p.config_name().to_string()),
+            desktop::Kind::Place(p) => places.push(p.name().to_string()),
             desktop::Kind::File => files.push(e.path.clone()),
             desktop::Kind::RecycleBin => {}
         }

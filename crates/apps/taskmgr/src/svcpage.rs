@@ -167,35 +167,18 @@ impl Svc {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SvcCol {
-    Name,
-    Description,
-    Status,
-    Startup,
-    Group,
+reprisekit::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum SvcCol {
+        Name = "name",
+        Description = "description",
+        Status = "status",
+        Startup = "startup",
+        Group = "group",
+    }
 }
 
 impl SvcCol {
-    /// In table order, every one shown by default.
-    pub const ALL: [SvcCol; 5] =
-        [SvcCol::Name, SvcCol::Description, SvcCol::Status, SvcCol::Startup, SvcCol::Group];
-
-    /// Its name in the state file.
-    pub fn key(self) -> &'static str {
-        match self {
-            SvcCol::Name => "name",
-            SvcCol::Description => "description",
-            SvcCol::Status => "status",
-            SvcCol::Startup => "startup",
-            SvcCol::Group => "group",
-        }
-    }
-
-    pub fn by_key(key: &str) -> Option<SvcCol> {
-        SvcCol::ALL.into_iter().find(|c| c.key() == key)
-    }
-
     pub fn title(self) -> String {
         match self {
             SvcCol::Name => tr!("details-col-name"),

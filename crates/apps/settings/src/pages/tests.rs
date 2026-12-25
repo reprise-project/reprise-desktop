@@ -72,7 +72,7 @@ fn every_bind_names_a_control_on_exactly_one_page() {
 #[test]
 fn every_page_fits_its_text_under_every_interface() {
     let pages = |i: reprisekit::interface::Interface| {
-        let sheet = under(i.as_str());
+        let sheet = under(i.name());
         let mut forms: Vec<(String, Form)> =
             Page::all().map(|p| (p.label().to_string(), sheet.pages[p.index()].clone())).collect();
         let mut managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
@@ -80,7 +80,7 @@ fn every_page_fits_its_text_under_every_interface() {
         super::show_logins(&mut managed, Some(logins), Some("192.168.100.200"));
         forms.push(("Remote Desktop, managed".into(), managed));
         let side = with(&Settings {
-            interface: i.as_str().into(),
+            interface: i.name().into(),
             taskbar_position: "right".into(),
             ..Settings::default()
         });
@@ -92,7 +92,7 @@ fn every_page_fits_its_text_under_every_interface() {
         super::login::show_other_manager(&mut login, Some("plasmalogin"));
         forms.push(("Login Manager, another display manager".into(), login));
         let still = with(&Settings {
-            interface: i.as_str().into(),
+            interface: i.name().into(),
             reduce_motion: true,
             ..Settings::default()
         });
@@ -765,7 +765,7 @@ fn every_page_tabs_in_reading_order_in_every_interface() {
     use reprisekit::interface::Interface;
     let mut pairs = 0;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut s = with(&Settings { interface: i.as_str().into(), ..Settings::default() });
+        let mut s = with(&Settings { interface: i.name().into(), ..Settings::default() });
         for pct in [100, 125] {
             s.drawn_with(&reprisekit::interfaces::theme_for(i).with_text_size(pct).paint());
             for page in Page::all().filter(|p| *p != Page::Background) {
@@ -781,7 +781,7 @@ fn every_page_tabs_in_reading_order_in_every_interface() {
                     assert!(
                         reads,
                         "{} {pct}% {}: {} at {a:?} then {} at {b:?} in {order:?}",
-                        i.as_str(),
+                        i.name(),
                         page.label(),
                         pair[0],
                         pair[1]
@@ -839,7 +839,7 @@ fn every_spin_shows_its_unit() {
     ];
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let cm = reprisekit::interfaces::theme_for(i).look.controls_at_100();
-        let s = under(i.as_str());
+        let s = under(i.name());
         let mut missing = Vec::new();
         let mut seen = 0;
         let capture = capture_sheets().map(|c| c.pages[Page::ScreenCapture.index()].clone());
@@ -864,8 +864,8 @@ fn every_spin_shows_its_unit() {
                 }
             }
         }
-        assert!(seen > 0, "{}: the sweep finds the up-downs", i.as_str());
-        assert!(missing.is_empty(), "{}: no unit after {missing:?}", i.as_str());
+        assert!(seen > 0, "{}: the sweep finds the up-downs", i.name());
+        assert!(missing.is_empty(), "{}: no unit after {missing:?}", i.name());
     }
 }
 
@@ -1079,7 +1079,7 @@ fn render_the_pages() {
         if p == Page::Privacy {
             draw_list(&mut c, &text, &theme, &places, sheet.on_page(permissions(Area::MIN)), px, 1);
         }
-        reprisekit::raster::write_preview(&c, &format!("reprise-settings-{}.png", p.slug()));
+        reprisekit::raster::write_preview(&c, &format!("reprise-settings-{}.png", p.name()));
     }
     let mut glass = with(&Settings { interface: "glass".into(), ..two.clone() });
     glass.tabs.open = Page::Appearance.index();
@@ -1096,7 +1096,7 @@ fn a_page_drawn_band_by_band_is_the_page_drawn_whole() {
         if ![100, 200].contains(&theme.text.len(100)) {
             return Vec::new();
         }
-        let mut sheet = under(i.as_str());
+        let mut sheet = under(i.name());
         let glass = i == reprisekit::interface::Interface::Glass;
         sheet.set_row(glass, &theme.controls());
         let (w, h) = (sheet.size.0, sheet.size.1 + sheet.row_height());
@@ -1124,7 +1124,7 @@ fn a_page_drawn_band_by_band_is_the_page_drawn_whole() {
             let pairs = whole.pixels.iter().zip(&bands.pixels);
             let off = pairs.filter(|(a, b)| a != b).count() as i32;
             if off > 0 {
-                differs.push((p.slug().to_string(), "pixels", off));
+                differs.push((p.name().to_string(), "pixels", off));
             }
         }
         differs

@@ -45,22 +45,13 @@ pub struct DateNames {
     pub order: DateOrder,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DateOrder {
-    #[default]
-    Mdy,
-    Dmy,
-    Ymd,
-}
-
-impl DateOrder {
-    /// The `$order` a date message selects on.
-    pub fn key(self) -> &'static str {
-        match self {
-            DateOrder::Mdy => "mdy",
-            DateOrder::Dmy => "dmy",
-            DateOrder::Ymd => "ymd",
-        }
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum DateOrder {
+        #[default]
+        Mdy = "mdy",
+        Dmy = "dmy",
+        Ymd = "ymd",
     }
 }
 
@@ -327,7 +318,7 @@ impl Calendar {
     pub fn date_text(&self, d: u32) -> String {
         tr!(
             "calendar-date",
-            order = self.names.order.key(),
+            order = self.names.order.name(),
             month = self.names.month(self.month),
             day = d as i64,
             year = self.year as i64,

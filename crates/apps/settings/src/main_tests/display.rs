@@ -522,7 +522,7 @@ fn extend_from_a_copy_runs_each_display_in_its_outputs_mode() {
 #[test]
 fn the_display_notes_show_whole_at_the_default_size_in_every_look() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut app = app(&format!("display-notes-{}", i.as_str()));
+        let mut app = app(&format!("display-notes-{}", i.name()));
         let mut ctx = test_ctx();
         ctx.theme = reprisekit::interfaces::theme_for(i);
         ctx.text = TextRenderer::load(&ctx.theme.fonts).into();

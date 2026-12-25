@@ -6,45 +6,23 @@ use repriseapp::Reply;
 use reprisekit::tr;
 use std::sync::mpsc::Receiver;
 
-/// Its portal keeps it in the permission store table [`table`](Self::table): under an id of the
-/// same name, or one id per restore token for screen sharing and remote control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Location,
-    Background,
-    Screenshot,
-    Wallpaper,
-    InputCapture,
-    Usb,
-    ScreenCast,
-    RemoteDesktop,
+reprisexdg::names! {
+    /// Its portal keeps it in the permission store table [`name`](Self::name): under an id of the
+    /// same name, or one id per restore token for screen sharing and remote control.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Kind {
+        Location = "location",
+        Background = "background",
+        Screenshot = "screenshot",
+        Wallpaper = "wallpaper",
+        InputCapture = "input-capture",
+        Usb = "usb-devices",
+        ScreenCast = "screencast",
+        RemoteDesktop = "remote-desktop",
+    }
 }
 
 impl Kind {
-    pub(crate) const ALL: [Kind; 8] = [
-        Kind::Location,
-        Kind::Background,
-        Kind::Screenshot,
-        Kind::Wallpaper,
-        Kind::InputCapture,
-        Kind::Usb,
-        Kind::ScreenCast,
-        Kind::RemoteDesktop,
-    ];
-
-    pub(crate) fn table(self) -> &'static str {
-        match self {
-            Kind::Location => "location",
-            Kind::Background => "background",
-            Kind::Screenshot => "screenshot",
-            Kind::Wallpaper => "wallpaper",
-            Kind::InputCapture => "input-capture",
-            Kind::Usb => "usb-devices",
-            Kind::ScreenCast => "screencast",
-            Kind::RemoteDesktop => "remote-desktop",
-        }
-    }
-
     pub(crate) fn label(self) -> String {
         match self {
             Kind::Location => tr!("permissions-location"),
@@ -86,7 +64,7 @@ pub(crate) struct Held {
 
 /// The values of a table kept under an id named after it, by app id.
 pub(crate) fn by_id(kind: Kind, apps: Vec<(String, Vec<String>)>) -> Vec<Held> {
-    let ids = vec![kind.table().to_string()];
+    let ids = vec![kind.name().to_string()];
     (apps.into_iter())
         .map(|(app, values)| Held { app, values, prompts: false, ids: ids.clone() })
         .collect()
@@ -181,7 +159,7 @@ fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
     use reprisebus::permissions::{answers, entries};
     let mut out = Vec::new();
     for kind in Kind::ALL {
-        let t = kind.table();
+        let t = kind.name();
         let held = match kind.by_restore_token() {
             true => reprisebus::session()
                 .and_then(|conn| reprisebus::wait(entries(&conn, t)))
@@ -206,7 +184,7 @@ fn forget(a: &PermissionAnswer, location_file: &std::path::Path) -> Result<bool,
         let forgot = repriseconf::location::forget_in(location_file, &a.app);
         return forgot.map(|()| false).map_err(|e| e.to_string());
     }
-    let table = a.kind.table();
+    let table = a.kind.name();
     let goes_on = match a.kind.by_restore_token() {
         true => forget_grants(table, &a.app)?,
         false => None,
@@ -432,7 +410,7 @@ impl SettingsApp {
                 }
             }
             Err(e) => {
-                log::warn!("forget the {} answer for {}: {e}", a.kind.table(), a.app);
+                log::warn!("forget the {} answer for {}: {e}", a.kind.name(), a.app);
                 self.fail(&tr!("permissions-the-answer-could-not-be-forgotten"));
                 self.permissions_due = true;
                 self.ensure_permissions();

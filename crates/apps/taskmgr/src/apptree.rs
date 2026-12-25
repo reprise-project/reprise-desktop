@@ -300,63 +300,27 @@ impl Sums {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Col {
-    Name,
-    Pid,
-    Cpu,
-    Memory,
-    Swap,
-    Disk,
-    Gpu,
-    GpuMemory,
-    Connections,
-    TcpIn,
-    TcpOut,
-    CommandLine,
+reprisekit::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Col {
+        Name = "name",
+        Pid = "pid",
+        Cpu = "cpu",
+        Memory = "memory",
+        Swap = "swap",
+        Disk = "disk",
+        Gpu = "gpu",
+        GpuMemory = "gpu_memory",
+        Connections = "connections",
+        TcpIn = "tcp_in",
+        TcpOut = "tcp_out",
+        CommandLine = "command_line",
+    }
 }
 
 impl Col {
-    /// The ones shown by default come first.
-    pub const ALL: [Col; 12] = [
-        Col::Name,
-        Col::Pid,
-        Col::Cpu,
-        Col::Memory,
-        Col::Swap,
-        Col::Disk,
-        Col::Gpu,
-        Col::GpuMemory,
-        Col::Connections,
-        Col::TcpIn,
-        Col::TcpOut,
-        Col::CommandLine,
-    ];
-
     pub fn ascending(self) -> bool {
         matches!(self, Col::Name | Col::Pid | Col::CommandLine)
-    }
-
-    /// In the state file.
-    pub fn key(self) -> &'static str {
-        match self {
-            Col::Name => "name",
-            Col::Pid => "pid",
-            Col::Cpu => "cpu",
-            Col::Memory => "memory",
-            Col::Swap => "swap",
-            Col::Disk => "disk",
-            Col::Gpu => "gpu",
-            Col::GpuMemory => "gpu_memory",
-            Col::Connections => "connections",
-            Col::TcpIn => "tcp_in",
-            Col::TcpOut => "tcp_out",
-            Col::CommandLine => "command_line",
-        }
-    }
-
-    pub fn by_key(key: &str) -> Option<Col> {
-        Col::ALL.into_iter().find(|c| c.key() == key)
     }
 
     pub fn defaults() -> Vec<Col> {

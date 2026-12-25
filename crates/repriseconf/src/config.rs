@@ -42,7 +42,7 @@ pub struct Config {
     /// Includes `[accessibility] text_size`.
     pub theme: Theme,
     pub startmenu_banner: String,
-    pub startmenu_style: StartMenuStyle,
+    pub startmenu_style: Interface,
     pub startmenu_places: Vec<StartPlace>,
     pub startmenu_power: reprisekit::startpanel::PowerButton,
     pub startmenu_programs: u32,
@@ -155,7 +155,7 @@ impl Default for Config {
             retired: Vec::new(),
             theme: Theme::default(),
             startmenu_banner: "Reprise Desktop".into(),
-            startmenu_style: StartMenuStyle::Classic,
+            startmenu_style: Interface::Classic,
             startmenu_places: StartPlace::ALL.to_vec(),
             startmenu_power: reprisekit::startpanel::PowerButton::ShutDown,
             startmenu_programs: STARTMENU_PROGRAMS_MAX,

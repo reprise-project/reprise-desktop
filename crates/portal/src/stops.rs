@@ -12,26 +12,15 @@ use std::sync::{Arc, Mutex};
 /// Serializes the writes, so the last one written holds the newest set.
 static WRITE: Mutex<()> = Mutex::new(());
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Kind {
-    Screen,
-    Control,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum Kind {
+        Screen = "screen",
+        Control = "control",
+    }
 }
 
 impl Kind {
-    pub(crate) const ALL: [Kind; 2] = [Kind::Screen, Kind::Control];
-
-    pub(crate) fn word(self) -> &'static str {
-        match self {
-            Kind::Screen => "screen",
-            Kind::Control => "control",
-        }
-    }
-
-    pub(crate) fn from_word(word: &str) -> Option<Kind> {
-        Kind::ALL.into_iter().find(|k| k.word() == word)
-    }
-
     /// The table of the permission store xdg-desktop-portal keeps its tokens in.
     pub(crate) fn table(self) -> &'static str {
         match self {
@@ -75,7 +64,7 @@ fn read_state(file: &Path) -> std::io::Result<Asking> {
     let entry = |l: &str| {
         let mut parts = l.splitn(3, '\t');
         let (word, app) = (parts.next()?, parts.next()?);
-        let kind = Kind::from_word(word)?;
+        let kind = Kind::named(word)?;
         Some(((kind, app.to_string()), parts.next().map(String::from)))
     };
     let text = String::from_utf8_lossy(&text);
@@ -192,7 +181,7 @@ impl Stops {
                 let b = lock(&book);
                 let line = |((kind, app), grant): (&(Kind, String), &Option<String>)| {
                     let grant = grant.as_ref().map_or(String::new(), |g| format!("\t{g}"));
-                    format!("{}\t{app}{grant}\n", kind.word())
+                    format!("{}\t{app}{grant}\n", kind.name())
                 };
                 (b.file.clone(), b.asking.iter().map(line).collect::<String>())
             };

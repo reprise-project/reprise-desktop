@@ -209,7 +209,7 @@ pub(super) const TASKBAR_HEIGHT_CONTROLS: [&str; 3] =
 
 /// A left or right bar's width, else the bar's height.
 pub(crate) fn follow_bar_size(page: &mut Form, s: &Settings) {
-    let side = Edge::from_name(&s.taskbar_position).is_some_and(Edge::is_side);
+    let side = Edge::named(&s.taskbar_position).is_some_and(Edge::is_side);
     let (from, to, range, value, label) = match side {
         true => (
             "taskbar_height",

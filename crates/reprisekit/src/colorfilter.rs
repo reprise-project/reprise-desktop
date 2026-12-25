@@ -8,45 +8,23 @@
 
 use crate::wallpapers::tone::{to_linear, to_srgb};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Filter {
-    #[default]
-    None,
-    Grayscale,
-    Invert,
-    /// Green cones missing.
-    Deuteranopia,
-    /// Red cones missing.
-    Protanopia,
-    /// Blue cones missing.
-    Tritanopia,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Filter {
+        #[default]
+        None = "none",
+        Grayscale = "grayscale",
+        Invert = "invert",
+        /// Green cones missing.
+        Deuteranopia = "deuteranopia",
+        /// Red cones missing.
+        Protanopia = "protanopia",
+        /// Blue cones missing.
+        Tritanopia = "tritanopia",
+    }
 }
 
 impl Filter {
-    pub const ALL: [Filter; 6] = [
-        Filter::None,
-        Filter::Grayscale,
-        Filter::Invert,
-        Filter::Deuteranopia,
-        Filter::Protanopia,
-        Filter::Tritanopia,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Filter::None => "none",
-            Filter::Grayscale => "grayscale",
-            Filter::Invert => "invert",
-            Filter::Deuteranopia => "deuteranopia",
-            Filter::Protanopia => "protanopia",
-            Filter::Tritanopia => "tritanopia",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Filter> {
-        Filter::ALL.into_iter().find(|f| f.name() == name)
-    }
-
     pub fn label(self) -> String {
         match self {
             Filter::None => tr!("colorfilter-none"),
@@ -197,11 +175,8 @@ mod tests {
     }
 
     #[test]
-    fn names_round_trip_and_none_draws_nothing() {
-        for f in Filter::ALL {
-            assert_eq!(Filter::parse(f.name()), Some(f));
-        }
-        assert_eq!(Filter::parse("sepia"), None);
+    fn none_is_the_default_and_draws_nothing() {
+        assert_eq!(Filter::named("sepia"), None);
         assert_eq!(matrix(Filter::None, 1.0), None);
         assert_eq!(Filter::default(), Filter::None);
     }

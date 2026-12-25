@@ -17,6 +17,8 @@ mod testsession;
 #[macro_use]
 pub mod i18n;
 
+pub use reprisexdg::names;
+
 pub mod access;
 pub mod anim;
 pub mod art;

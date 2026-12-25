@@ -288,45 +288,22 @@ impl TrayArt {
     }
 }
 
-/// What `[taskbar] icons_off` can hide: the clock, a Reprise program's tray item, known by its
-/// art's kind, or a cell the compositor draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum SystemIcon {
-    Clock,
-    Volume,
-    Network,
-    Power,
-    /// The keyboard layout indicator.
-    Layout,
-    Notifications,
+reprisexdg::names! {
+    /// What `[taskbar] icons_off` can hide: the clock, a Reprise program's tray item, known by its
+    /// art's kind, or a cell the compositor draws.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum SystemIcon {
+        Clock = "clock",
+        Volume = "volume",
+        Network = "network",
+        Power = "power",
+        /// The keyboard layout indicator.
+        Layout = "layout",
+        Notifications = "notifications",
+    }
 }
 
 impl SystemIcon {
-    pub const ALL: [SystemIcon; 6] = [
-        SystemIcon::Clock,
-        SystemIcon::Volume,
-        SystemIcon::Network,
-        SystemIcon::Power,
-        SystemIcon::Layout,
-        SystemIcon::Notifications,
-    ];
-
-    /// Its name in `icons_off`.
-    pub fn name(self) -> &'static str {
-        match self {
-            SystemIcon::Clock => "clock",
-            SystemIcon::Volume => "volume",
-            SystemIcon::Network => "network",
-            SystemIcon::Power => "power",
-            SystemIcon::Layout => "layout",
-            SystemIcon::Notifications => "notifications",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<SystemIcon> {
-        SystemIcon::ALL.into_iter().find(|i| i.name() == name)
-    }
-
     pub fn label(self) -> String {
         match self {
             SystemIcon::Clock => tr!("systemicon-clock"),
@@ -440,13 +417,12 @@ mod tests {
     }
 
     #[test]
-    fn each_system_icon_reads_back_and_its_art_is_its_own() {
+    fn the_art_of_each_system_icon_is_its_own() {
         for i in SystemIcon::ALL {
-            assert_eq!(SystemIcon::from_name(i.name()), Some(i));
             let art = i.art().map(SystemIcon::of_art);
             assert!(art.is_none_or(|a| a == Some(i)), "{i:?}");
         }
-        assert_eq!(SystemIcon::from_name("volume-high"), None);
+        assert_eq!(SystemIcon::named("volume-high"), None);
         assert_eq!(SystemIcon::of_art(TrayArt::Phone), None);
     }
 

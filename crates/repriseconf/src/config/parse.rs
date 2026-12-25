@@ -6,9 +6,8 @@ use super::{
     FontSmoothing, HIDDEN_FRAME_RATE_MAX, HotCorner, IdleOverrides, MAX_POSITION, MenuAnimation,
     OnConnect, OutputConfig, OutputMode, PREVIEW_FPS_MAX, PointerConfig, PowerAction,
     REPEAT_RATE_MAX, SNAP_DISTANCE_MAX, STARTMENU_PROGRAMS_MAX, SWITCH_MS_MAX, ShortcutOverlay,
-    StartMenuStyle, StartPlace, SwitchStyle, SwitcherConfig, TabletConfig, TaskbarButtons,
-    TaskbarConfig, TitleDoubleClick, Transform, VrrPolicy, WORKSPACES_MAX, parse_contrast,
-    parse_subpixel, quarter_scale, switcher_size,
+    StartPlace, SwitchStyle, SwitcherConfig, TabletConfig, TaskbarButtons, TaskbarConfig,
+    TitleDoubleClick, Transform, VrrPolicy, WORKSPACES_MAX, quarter_scale,
 };
 use reprisekit::interface::Interface;
 use reprisekit::theme::{Color, FontConfig};
@@ -286,7 +285,7 @@ type TableMode = (Option<super::AppearanceMode>, Option<(u32, u32)>);
 fn read_mode(table: &str, [mode, from, to]: [Option<String>; 3]) -> Result<TableMode, String> {
     let mode = mode
         .map(|m| {
-            super::AppearanceMode::parse(&m)
+            super::AppearanceMode::named(&m)
                 .ok_or_else(|| format!("[{table}] mode = {m:?} is not light, dark, night or hours"))
         })
         .transpose()?;
@@ -402,10 +401,10 @@ impl Config {
     pub fn default_for_style(interface: Interface, style: reprisekit::glass::Style) -> Config {
         Config::from_file(FileConfig {
             appearance: Some(FileAppearance {
-                interface: Some(interface.as_str().into()),
+                interface: Some(interface.name().into()),
                 ..FileAppearance::default()
             }),
-            glass: Some(FileGlass { style: Some(style.as_str().into()), ..FileGlass::default() }),
+            glass: Some(FileGlass { style: Some(style.name().into()), ..FileGlass::default() }),
             ..FileConfig::default()
         })
         .expect("an interface alone is a valid file")
@@ -420,11 +419,11 @@ impl Config {
             cfg.terminal = t;
         }
         if let Some(v) = file.script_terminal {
-            cfg.script_terminal = reprisefs::program::ScriptEnd::parse(&v)
+            cfg.script_terminal = reprisefs::program::ScriptEnd::named(&v)
                 .ok_or_else(|| format!("script_terminal = {v:?} is not stay or close"))?;
         }
         if let Some(v) = file.script_open {
-            cfg.script_open = reprisefs::program::ScriptOpen::parse(&v)
+            cfg.script_open = reprisefs::program::ScriptOpen::named(&v)
                 .ok_or_else(|| format!("script_open = {v:?} is not run or terminal"))?;
         }
         if let Some(v) = file.confirm_scripts {
@@ -436,7 +435,7 @@ impl Config {
         }
         let appearance = file.appearance.unwrap_or_default();
         if let Some(s) = appearance.interface {
-            cfg.interface = Interface::parse(&s).ok_or_else(|| {
+            cfg.interface = Interface::named(&s).ok_or_else(|| {
                 format!("[appearance] interface = {s:?} is not classic, blue or glass")
             })?;
         }
@@ -446,7 +445,7 @@ impl Config {
         if cfg.interface == Interface::Blue
             && let Some(name) = cfg.color_scheme.as_deref()
         {
-            cfg.blue_variant = reprisekit::blue::Variant::from_name(name).ok_or_else(|| {
+            cfg.blue_variant = reprisekit::blue::Variant::named(name).ok_or_else(|| {
                 format!("[appearance] color_scheme = {name:?} is not a Blue scheme")
             })?;
         }
@@ -508,16 +507,16 @@ impl Config {
             }
             glass_mode = [g.mode, g.dark_from, g.dark_to];
             if let Some(m) = g.material {
-                cfg.glass.material = reprisekit::glass::Material::parse(&m).ok_or_else(|| {
+                cfg.glass.material = reprisekit::glass::Material::named(&m).ok_or_else(|| {
                     format!("[glass] material = {m:?} is not frosted, smoked or molten")
                 })?;
             }
             if let Some(f) = g.frame {
-                cfg.glass.frame = reprisekit::glass::Frame::parse(&f)
+                cfg.glass.frame = reprisekit::glass::Frame::named(&f)
                     .ok_or_else(|| format!("[glass] frame = {f:?} is not rounded or square"))?;
             }
             if let Some(v) = g.style {
-                cfg.glass.style = reprisekit::glass::Style::parse(&v)
+                cfg.glass.style = reprisekit::glass::Style::named(&v)
                     .ok_or_else(|| format!("[glass] style = {v:?} is not glass or onyx"))?;
             }
             cfg.glass.opaque_when_maximized = g
@@ -525,7 +524,7 @@ impl Config {
                 .unwrap_or(cfg.glass.style == reprisekit::glass::Style::Onyx);
             if let Some(m) = g.onyx_menu {
                 cfg.glass.onyx_menu =
-                    Some(reprisekit::glass::Mode::parse(&m).ok_or_else(|| {
+                    Some(reprisekit::glass::Mode::named(&m).ok_or_else(|| {
                         format!("[glass] onyx_menu = {m:?} is not light or dark")
                     })?);
             }
@@ -539,9 +538,9 @@ impl Config {
             }
         }
         cfg.taskbar = TaskbarConfig::default_for_style(cfg.interface, cfg.glass.style);
-        cfg.startmenu_style = StartMenuStyle::default_for(cfg.interface);
+        cfg.startmenu_style = cfg.interface;
         if let Some(s) = &file.startmenu_style {
-            cfg.startmenu_style = StartMenuStyle::parse(s)
+            cfg.startmenu_style = Interface::named(s)
                 .ok_or_else(|| format!("startmenu_style = {s:?} is not classic, blue or glass"))?;
         }
         cfg.switcher = SwitcherConfig::default_for(cfg.interface);
@@ -549,13 +548,12 @@ impl Config {
         cfg.effects = EffectsConfig::default_for(cfg.interface);
         if let Some(t) = file.taskbar {
             if let Some(p) = t.position {
-                cfg.taskbar.position =
-                    reprisekit::taskbar::Edge::from_name(&p).ok_or_else(|| {
-                        format!("[taskbar] position = {p:?} is not bottom, top, left or right")
-                    })?;
+                cfg.taskbar.position = reprisekit::taskbar::Edge::named(&p).ok_or_else(|| {
+                    format!("[taskbar] position = {p:?} is not bottom, top, left or right")
+                })?;
             }
             if let Some(b) = t.buttons {
-                cfg.taskbar.buttons = TaskbarButtons::parse(&b).ok_or_else(|| {
+                cfg.taskbar.buttons = TaskbarButtons::named(&b).ok_or_else(|| {
                     format!("[taskbar] buttons = {b:?} is not combine, when_full, never or group")
                 })?;
             }
@@ -607,7 +605,7 @@ impl Config {
                 let off = &mut cfg.taskbar.icons_off;
                 off.clear();
                 for name in v {
-                    let Some(icon) = SystemIcon::from_name(&name) else {
+                    let Some(icon) = SystemIcon::named(&name) else {
                         // Skipped, so a name from a later build leaves the rest of the file
                         // readable; the tray's write keeps it.
                         static WARNED: AtomicBool = AtomicBool::new(false);
@@ -722,12 +720,12 @@ impl Config {
                 cfg.theme.fonts.antialias = a;
             }
             if let Some(s) = f.subpixel {
-                cfg.subpixel = parse_subpixel(&s).ok_or_else(|| {
+                cfg.subpixel = reprisekit::raster::Subpixel::named(&s).ok_or_else(|| {
                     format!("[fonts] subpixel = {s:?} is not off, auto, rgb or bgr")
                 })?;
             }
             if let Some(s) = f.contrast {
-                cfg.text_contrast = parse_contrast(&s).ok_or_else(|| {
+                cfg.text_contrast = reprisekit::text::Contrast::named(&s).ok_or_else(|| {
                     format!("[fonts] contrast = {s:?} is not off, mild or strong")
                 })?;
             }
@@ -739,7 +737,7 @@ impl Config {
         if let Some(v) = file.startmenu_places {
             cfg.startmenu_places = Vec::new();
             for name in v {
-                let place = StartPlace::from_name(&name).ok_or_else(|| {
+                let place = StartPlace::named(&name).ok_or_else(|| {
                     format!(
                         "startmenu_places: {name:?} is not documents, pictures, music, computer, \
                          control-panel, printers or run"
@@ -752,7 +750,7 @@ impl Config {
         }
         if let Some(v) = file.startmenu_power {
             cfg.startmenu_power =
-                reprisekit::startpanel::PowerButton::from_name(&v).ok_or_else(|| {
+                reprisekit::startpanel::PowerButton::named(&v).ok_or_else(|| {
                     format!("startmenu_power = {v:?} is not shut_down, log_off, lock or restart")
                 })?;
         }
@@ -782,7 +780,7 @@ impl Config {
             cfg.desktop_widgets = Vec::new();
             for name in v {
                 use reprisekit::controls::deskwidget::Kind;
-                let kind = Kind::from_name(&name).ok_or_else(|| {
+                let kind = Kind::named(&name).ok_or_else(|| {
                     format!("desktop_widgets: {name:?} is not clock, calendar or meter")
                 })?;
                 if !cfg.desktop_widgets.contains(&kind) {
@@ -909,7 +907,7 @@ impl Config {
                 cfg.toolkits.gtk4_colors = v;
             }
             if let Some(s) = t.font_smoothing {
-                cfg.toolkits.font_smoothing = FontSmoothing::parse(&s).ok_or_else(|| {
+                cfg.toolkits.font_smoothing = FontSmoothing::named(&s).ok_or_else(|| {
                     format!("[toolkits] font_smoothing = {s:?} is not grayscale, subpixel or none")
                 })?;
             }
@@ -1042,7 +1040,7 @@ impl Config {
             // An unknown value reads as off, the least shown, rather than failing back to title.
             if let Some(v) = l.media {
                 cfg.lock.media =
-                    (v.as_str().and_then(super::LockMedia::from_name)).unwrap_or_else(|| {
+                    (v.as_str().and_then(super::LockMedia::named)).unwrap_or_else(|| {
                         log::warn!(
                             "config: lock.media {v} is not title, controls or off; reading off"
                         );
@@ -1093,7 +1091,7 @@ impl Config {
                 cfg.switcher.style = v.parse()?;
             }
             if let Some(v) = s.size {
-                cfg.switcher.size = switcher_size(&v).ok_or_else(|| {
+                cfg.switcher.size = reprisekit::switcher::Size::named(&v).ok_or_else(|| {
                     format!(
                         "switcher.size {v:?} is not \"small\", \"medium\", \"large\" or \"huge\""
                     )
@@ -1112,7 +1110,7 @@ impl Config {
             }
         }
         if let Some(v) = file.overview.and_then(|o| o.hot_corner) {
-            cfg.hot_corner = HotCorner::from_name(&v).ok_or_else(|| {
+            cfg.hot_corner = HotCorner::named(&v).ok_or_else(|| {
                 format!(
                     "overview.hot_corner {v:?} is not \"none\", \"top-left\", \"top-right\", \"bottom-left\" or \"bottom-right\""
                 )
@@ -1219,7 +1217,7 @@ impl Config {
                 cfg.sounds.allow_boost = v;
             }
             if let Some(v) = s.on_connect {
-                cfg.sounds.on_connect = OnConnect::parse(&v).ok_or_else(|| {
+                cfg.sounds.on_connect = OnConnect::named(&v).ok_or_else(|| {
                     format!(
                         "sounds.on_connect {v:?} is not \"playback\", \"playback_and_recording\" or \"keep\""
                     )
@@ -1330,7 +1328,7 @@ impl Config {
                     })?;
             }
             if let Some(a) = w.animation {
-                cfg.workspace_animation.style = SwitchStyle::from_name(&a).ok_or_else(|| {
+                cfg.workspace_animation.style = SwitchStyle::named(&a).ok_or_else(|| {
                     format!(
                         "workspaces.animation {a:?} is not one of {}",
                         SwitchStyle::ALL
@@ -1343,7 +1341,7 @@ impl Config {
             }
             if let Some(p) = w.pager {
                 use reprisekit::taskbar::PagerMark;
-                cfg.pager_mark = PagerMark::from_name(&p).ok_or_else(|| {
+                cfg.pager_mark = PagerMark::named(&p).ok_or_else(|| {
                     format!(
                         "workspaces.pager {p:?} is not one of {}",
                         PagerMark::ALL
@@ -1431,7 +1429,7 @@ impl Config {
                 fx.reduce_motion = v;
             }
             if let Some(name) = &e.menu_animation {
-                fx.menu_animation = MenuAnimation::from_name(name).ok_or_else(|| {
+                fx.menu_animation = MenuAnimation::named(name).ok_or_else(|| {
                     format!(
                         "effects: menu_animation must be \"none\", \"fade\" or \"slide\", got {name:?}"
                     )
@@ -1472,7 +1470,7 @@ impl Config {
                 None => {}
             }
             if let Some(v) = w.title_double_click {
-                cfg.title_double_click = TitleDoubleClick::parse(&v).ok_or_else(|| {
+                cfg.title_double_click = TitleDoubleClick::named(&v).ok_or_else(|| {
                     format!(
                         "[windows] title_double_click = {v:?} is not \"maximize\", \"shade\", \"minimize\" or \"none\""
                     )
@@ -1660,7 +1658,7 @@ impl Config {
                 cfg.touchpad.disable_with_mouse = v;
             }
             if let Some(v) = t.click_method {
-                cfg.touchpad.click_method = ClickMethod::parse(&v).ok_or_else(|| {
+                cfg.touchpad.click_method = ClickMethod::named(&v).ok_or_else(|| {
                     format!(
                         "[touchpad] click_method = {v:?} is not \"default\", \"areas\" or \"clickfinger\""
                     )

@@ -9,30 +9,19 @@ pub const STEP_MS: u64 = 33;
 pub const PHOTO_FADE_MS: u64 = 1000;
 pub const WORDMARK: &str = "Reprise";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Kind {
-    #[default]
-    Blank,
-    Starfield,
-    Mystify,
-    Logo,
-    Photos,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Kind {
+        #[default]
+        Blank = "blank",
+        Starfield = "starfield",
+        Mystify = "mystify",
+        Logo = "logo",
+        Photos = "photos",
+    }
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] =
-        [Kind::Blank, Kind::Starfield, Kind::Mystify, Kind::Logo, Kind::Photos];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Blank => "blank",
-            Kind::Starfield => "starfield",
-            Kind::Mystify => "mystify",
-            Kind::Logo => "logo",
-            Kind::Photos => "photos",
-        }
-    }
-
     pub fn label(self) -> String {
         match self {
             Kind::Blank => tr!("saver-blank"),

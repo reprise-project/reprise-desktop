@@ -1627,7 +1627,7 @@ mod tests {
                 for d in [1, 2] {
                     let mut c = Canvas::with_scale(CLIENT.0 as u32, CLIENT.1 as u32, d);
                     ctx.at_scale(d, |ctx| f.draw(&mut c, ctx));
-                    got.push((format!("{} {name} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
+                    got.push((format!("{} {name} @{d}", i.name()), reprisekit::pins::fnv(&c)));
                 }
             }
         }
@@ -1664,7 +1664,7 @@ mod tests {
             for d in [1, 2] {
                 let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, d);
                 ctx.at_scale(d, |ctx| f.draw(&mut c, ctx));
-                got.push((format!("{} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
+                got.push((format!("{} @{d}", i.name()), reprisekit::pins::fnv(&c)));
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/folder_200.txt");

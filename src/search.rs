@@ -435,8 +435,7 @@ fn page_installed(p: Page) -> bool {
 
 /// `focus` is a control id.
 fn page_argv(page: Page, focus: Option<&str>) -> Vec<String> {
-    let slug = page.slug();
-    let mut argv = vec![SETTINGS_PROGRAM, "--page", &slug];
+    let mut argv = vec![SETTINGS_PROGRAM, "--page", page.name()];
     argv.extend(focus.iter().flat_map(|&id| ["--focus", id]));
     argv.into_iter().map(String::from).collect()
 }

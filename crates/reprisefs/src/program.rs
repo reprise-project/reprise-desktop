@@ -218,23 +218,15 @@ fn first(file: std::fs::File, n: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// What a script's terminal does when the script ends: the `script_terminal` key.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ScriptEnd {
-    /// Waits for Enter after the script, so its output can be read.
-    #[default]
-    Stay,
-    /// Closes when the script succeeds; a failure still waits for Enter.
-    Close,
-}
-
-impl ScriptEnd {
-    pub fn parse(s: &str) -> Option<ScriptEnd> {
-        match s {
-            "stay" => Some(ScriptEnd::Stay),
-            "close" => Some(ScriptEnd::Close),
-            _ => None,
-        }
+reprisexdg::names! {
+    /// What a script's terminal does when the script ends: the `script_terminal` key.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ScriptEnd {
+        /// Waits for Enter after the script, so its output can be read.
+        #[default]
+        Stay = "stay",
+        /// Closes when the script succeeds; a failure still waits for Enter.
+        Close = "close",
     }
 }
 
@@ -354,25 +346,19 @@ pub(crate) fn unheld(mut argv: Vec<OsString>) -> Vec<OsString> {
     argv
 }
 
-/// How opening a script runs it: the `script_open` key.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ScriptOpen {
-    /// As a program of its own, with no window.
-    #[default]
-    Run,
-    /// In `terminal`, which [`ScriptEnd`] keeps open after it.
-    Terminal,
+reprisexdg::names! {
+    /// How opening a script runs it: the `script_open` key.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ScriptOpen {
+        /// As a program of its own, with no window.
+        #[default]
+        Run = "run",
+        /// In `terminal`, which [`ScriptEnd`] keeps open after it.
+        Terminal = "terminal",
+    }
 }
 
 impl ScriptOpen {
-    pub fn parse(s: &str) -> Option<ScriptOpen> {
-        match s {
-            "run" => Some(ScriptOpen::Run),
-            "terminal" => Some(ScriptOpen::Terminal),
-            _ => None,
-        }
-    }
-
     /// Its row in a script's context menu, which stands in for Open.
     pub fn label(self) -> String {
         match self {
@@ -1425,17 +1411,17 @@ mod tests {
         assert_eq!(run_rows(Program::Script, Run), Some([(Run, true), (Terminal, false)]));
         assert_eq!(run_rows(Program::Script, Terminal), Some([(Run, false), (Terminal, true)]));
         assert_eq!(run_rows(Program::Binary, Run), None, "a binary keeps Open");
-        assert_eq!(ScriptOpen::parse("run"), Some(Run));
-        assert_eq!(ScriptOpen::parse("terminal"), Some(Terminal));
-        assert_eq!(ScriptOpen::parse("Run"), None);
+        assert_eq!(ScriptOpen::named("run"), Some(Run));
+        assert_eq!(ScriptOpen::named("terminal"), Some(Terminal));
+        assert_eq!(ScriptOpen::named("Run"), None);
         assert_eq!(ScriptOpen::default(), Run);
     }
 
     #[test]
     fn script_end_reads_stay_and_close() {
-        assert_eq!(ScriptEnd::parse("stay"), Some(ScriptEnd::Stay));
-        assert_eq!(ScriptEnd::parse("close"), Some(ScriptEnd::Close));
-        assert_eq!(ScriptEnd::parse("Close"), None);
+        assert_eq!(ScriptEnd::named("stay"), Some(ScriptEnd::Stay));
+        assert_eq!(ScriptEnd::named("close"), Some(ScriptEnd::Close));
+        assert_eq!(ScriptEnd::named("Close"), None);
         assert_eq!(ScriptEnd::default(), ScriptEnd::Stay);
     }
 

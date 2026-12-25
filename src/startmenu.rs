@@ -4,9 +4,10 @@
 pub use reprisekit::controls::menu::*;
 
 use crate::compositor::State;
-use crate::config::{MenuEntry, StartMenuStyle, StartPlace};
+use crate::config::{MenuEntry, StartPlace};
 use reprisefs::apps::AppEntry;
 use reprisekit::icontheme::{GLASS_PRINTER_ICON, RUN_ICON};
+use reprisekit::interface::Interface;
 use reprisekit::powerpanel::{Choice, Leave};
 use reprisekit::tr;
 use reprisescene::TreeId;
@@ -14,8 +15,8 @@ use reprisescene::TreeId;
 impl State {
     pub fn toggle_start(&mut self, bar: TreeId) {
         match self.config.startmenu_style {
-            StartMenuStyle::Classic => self.classic_toggle_start_menu(bar),
-            StartMenuStyle::Blue | StartMenuStyle::Glass => self.toggle_start_panel(bar),
+            Interface::Classic => self.classic_toggle_start_menu(bar),
+            Interface::Blue | Interface::Glass => self.toggle_start_panel(bar),
         }
     }
 
@@ -30,8 +31,8 @@ impl State {
             crate::autohideview::keys(self, &o, true);
         }
         match self.config.startmenu_style {
-            StartMenuStyle::Classic => self.classic_toggle_start_menu_from_keys(),
-            StartMenuStyle::Blue | StartMenuStyle::Glass => self.toggle_start_panel_from_keys(),
+            Interface::Classic => self.classic_toggle_start_menu_from_keys(),
+            Interface::Blue | Interface::Glass => self.toggle_start_panel_from_keys(),
         }
     }
 
@@ -64,8 +65,8 @@ impl State {
     /// `reload` calls it before the new config is swapped in, so it closes the old style's.
     pub fn close_start(&mut self) {
         match self.config.startmenu_style {
-            StartMenuStyle::Classic => self.close_menu(),
-            StartMenuStyle::Blue | StartMenuStyle::Glass => self.close_start_panel(),
+            Interface::Classic => self.close_menu(),
+            Interface::Blue | Interface::Glass => self.close_start_panel(),
         }
     }
 }
@@ -868,7 +869,6 @@ mod tests {
 
     #[test]
     fn the_program_menu_pins_in_every_look_at_scale_1_and_2() {
-        use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         use reprisekit::pins::fnv;
         let mut got = Vec::new();
@@ -900,7 +900,6 @@ mod tests {
 
     #[test]
     fn the_magnifier_and_screenshot_rows_pin_in_every_look() {
-        use reprisekit::interface::Interface;
         use reprisekit::startpanel::{Mode, Spot, StartPanel, TreeRow};
         reprisekit::pins::fonts();
         let names = ["reprise-magnifier", "reprise-screenshot"].map(|stem| {

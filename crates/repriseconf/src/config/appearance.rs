@@ -1,6 +1,4 @@
 use reprisekit::interface::Interface;
-use reprisekit::raster::Subpixel;
-use reprisekit::text::Contrast;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,24 +33,17 @@ impl Default for ToolkitsConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FontSmoothing {
-    #[default]
-    Grayscale,
-    Subpixel,
-    None,
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum FontSmoothing {
+        #[default]
+        Grayscale = "grayscale",
+        Subpixel = "subpixel",
+        None = "none",
+    }
 }
 
 impl FontSmoothing {
-    pub fn parse(s: &str) -> Option<FontSmoothing> {
-        match s {
-            "grayscale" => Some(FontSmoothing::Grayscale),
-            "subpixel" => Some(FontSmoothing::Subpixel),
-            "none" => Some(FontSmoothing::None),
-            _ => None,
-        }
-    }
-
     /// GNOME's `font-antialiasing` and `font-hinting`.
     pub fn gnome_keys(self) -> (&'static str, &'static str) {
         match self {
@@ -60,42 +51,6 @@ impl FontSmoothing {
             FontSmoothing::Subpixel => ("rgba", "slight"),
             FontSmoothing::None => ("none", "full"),
         }
-    }
-}
-
-pub fn subpixel_name(s: Subpixel) -> &'static str {
-    match s {
-        Subpixel::Off => "off",
-        Subpixel::Auto => "auto",
-        Subpixel::Rgb => "rgb",
-        Subpixel::Bgr => "bgr",
-    }
-}
-
-pub fn parse_subpixel(s: &str) -> Option<Subpixel> {
-    match s {
-        "off" => Some(Subpixel::Off),
-        "auto" => Some(Subpixel::Auto),
-        "rgb" => Some(Subpixel::Rgb),
-        "bgr" => Some(Subpixel::Bgr),
-        _ => None,
-    }
-}
-
-pub fn contrast_name(c: Contrast) -> &'static str {
-    match c {
-        Contrast::Off => "off",
-        Contrast::Mild => "mild",
-        Contrast::Strong => "strong",
-    }
-}
-
-pub fn parse_contrast(s: &str) -> Option<Contrast> {
-    match s {
-        "off" => Some(Contrast::Off),
-        "mild" => Some(Contrast::Mild),
-        "strong" => Some(Contrast::Strong),
-        _ => None,
     }
 }
 
@@ -171,110 +126,39 @@ impl CursorConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TaskbarButtons {
-    Combine,
-    WhenFull,
-    Never,
-    Group,
-}
-
-impl TaskbarButtons {
-    pub fn parse(s: &str) -> Option<TaskbarButtons> {
-        match s {
-            "combine" => Some(TaskbarButtons::Combine),
-            "when_full" => Some(TaskbarButtons::WhenFull),
-            "never" => Some(TaskbarButtons::Never),
-            "group" => Some(TaskbarButtons::Group),
-            _ => None,
-        }
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TaskbarButtons {
+        Combine = "combine",
+        WhenFull = "when_full",
+        Never = "never",
+        Group = "group",
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TitleDoubleClick {
-    #[default]
-    Maximize,
-    /// Rolls the window up to its title bar, or back down.
-    Shade,
-    Minimize,
-    None,
-}
-
-impl TitleDoubleClick {
-    pub fn parse(s: &str) -> Option<TitleDoubleClick> {
-        match s {
-            "maximize" => Some(TitleDoubleClick::Maximize),
-            "shade" => Some(TitleDoubleClick::Shade),
-            "minimize" => Some(TitleDoubleClick::Minimize),
-            "none" => Some(TitleDoubleClick::None),
-            _ => None,
-        }
+reprisexdg::names! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum TitleDoubleClick {
+        #[default]
+        Maximize = "maximize",
+        /// Rolls the window up to its title bar, or back down.
+        Shade = "shade",
+        Minimize = "minimize",
+        None = "none",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartMenuStyle {
-    Classic,
-    Blue,
-    Glass,
-}
-
-impl StartMenuStyle {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "classic" => Some(Self::Classic),
-            "blue" => Some(Self::Blue),
-            "glass" => Some(Self::Glass),
-            _ => None,
-        }
-    }
-    pub fn default_for(i: Interface) -> Self {
-        match i {
-            Interface::Classic => Self::Classic,
-            Interface::Blue => Self::Blue,
-            Interface::Glass => Self::Glass,
-        }
-    }
-}
-
-/// A right-column place the Glass and Blue Start menus show or leave out (`startmenu_places`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartPlace {
-    Documents,
-    Pictures,
-    Music,
-    Computer,
-    ControlPanel,
-    Printers,
-    Run,
-}
-
-impl StartPlace {
-    pub const ALL: [StartPlace; 7] = [
-        StartPlace::Documents,
-        StartPlace::Pictures,
-        StartPlace::Music,
-        StartPlace::Computer,
-        StartPlace::ControlPanel,
-        StartPlace::Printers,
-        StartPlace::Run,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            StartPlace::Documents => "documents",
-            StartPlace::Pictures => "pictures",
-            StartPlace::Music => "music",
-            StartPlace::Computer => "computer",
-            StartPlace::ControlPanel => "control-panel",
-            StartPlace::Printers => "printers",
-            StartPlace::Run => "run",
-        }
-    }
-
-    pub fn from_name(s: &str) -> Option<StartPlace> {
-        StartPlace::ALL.into_iter().find(|p| p.name() == s)
+reprisexdg::names! {
+    /// A right-column place the Glass and Blue Start menus show or leave out (`startmenu_places`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum StartPlace {
+        Documents = "documents",
+        Pictures = "pictures",
+        Music = "music",
+        Computer = "computer",
+        ControlPanel = "control-panel",
+        Printers = "printers",
+        Run = "run",
     }
 }
 
@@ -449,34 +333,20 @@ pub struct ScreensaverConfig {
     pub folder: Option<PathBuf>,
 }
 
-/// "night" runs night light's hours, whether or not it is on; "hours" from `dark_from` to
-/// `dark_to`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AppearanceMode {
-    #[default]
-    Light,
-    Dark,
-    Night,
-    Hours,
+reprisexdg::names! {
+    /// "night" runs night light's hours, whether or not it is on; "hours" from `dark_from` to
+    /// `dark_to`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum AppearanceMode {
+        #[default]
+        Light = "light",
+        Dark = "dark",
+        Night = "night",
+        Hours = "hours",
+    }
 }
 
 impl AppearanceMode {
-    pub const ALL: [AppearanceMode; 4] =
-        [AppearanceMode::Light, AppearanceMode::Dark, AppearanceMode::Night, AppearanceMode::Hours];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AppearanceMode::Light => "light",
-            AppearanceMode::Dark => "dark",
-            AppearanceMode::Night => "night",
-            AppearanceMode::Hours => "hours",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<AppearanceMode> {
-        Self::ALL.into_iter().find(|m| m.as_str() == s)
-    }
-
     pub fn scheduled(self) -> bool {
         matches!(self, AppearanceMode::Night | AppearanceMode::Hours)
     }

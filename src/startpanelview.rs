@@ -17,11 +17,12 @@ use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 
 use crate::compositor::{SceneOwner, State};
-use crate::config::{MenuAnimation, MenuEntry, StartMenuStyle};
+use crate::config::{MenuAnimation, MenuEntry};
 use crate::glass::Backdrop;
 use crate::popupfade::PopupKey;
 use crate::raster::Rect;
 use crate::search::{FileSearch, Setting};
+use reprisekit::interface::Interface;
 
 use draw::{Crossfade, Drawn, Rasters};
 use search::ResultKind;
@@ -87,10 +88,10 @@ impl StartPanelView {
 }
 
 pub(crate) fn start_shape(config: &crate::config::Config) -> Shape {
-    let onyx = config.interface == reprisekit::interface::Interface::Glass
+    let onyx = config.interface == Interface::Glass
         && config.glass.style == reprisekit::glass::Style::Onyx;
     match config.startmenu_style {
-        StartMenuStyle::Blue => Shape::Blue,
+        Interface::Blue => Shape::Blue,
         _ if onyx => Shape::Onyx,
         _ => Shape::Glass,
     }
