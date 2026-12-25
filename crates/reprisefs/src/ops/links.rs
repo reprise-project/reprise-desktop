@@ -467,7 +467,7 @@ mod tests {
                 panic!("{got:?}");
             };
             let mut u = UndoStack::default();
-            u.push(Undoable::Copied(b.join(name), *copied));
+            u.push(Undoable::Landed(b.join(name), *copied, crate::undo::Label::Copy));
             u.undo_in(Some(&bins), false).unwrap().unwrap();
             assert!(fs::symlink_metadata(b.join(name)).is_err(), "{name}");
             assert_eq!(fs::read_link(a.join(name)).unwrap(), Path::new(says));

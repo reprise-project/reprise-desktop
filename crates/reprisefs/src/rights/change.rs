@@ -777,7 +777,8 @@ pub fn allow(path: &Path, picked: &Picked) -> io::Result<()> {
 }
 
 /// A mode written: of the item `rel` under the changed folder, or empty for the item itself.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "crate::undo::format::Row", try_from = "crate::undo::format::Row")]
 pub struct Moded {
     pub(crate) rel: PathBuf,
     pub(crate) id: FileId,

@@ -397,7 +397,7 @@ fn undo_of_a_copy_asks_first_and_the_process_ends_when_the_box_closes() {
     let copy = home.path().join("a.txt");
     std::fs::write(&copy, "1").expect("write");
     let undos = SharedUndo::at(home.path().join("reprise-undo"));
-    undos.push(Undoable::Copied(copy.clone(), landed(&copy)));
+    undos.push(Undoable::Landed(copy.clone(), landed(&copy), reprisefs::undo::Label::Copy));
     let entry = undos.top(|id, _| id).expect("on top").to_string();
     let mut ctx = test_ctx();
     let start = |ctx: &mut repriseapp::Ctx| {

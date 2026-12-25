@@ -828,7 +828,7 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     std::fs::write(dir.join("b.txt"), "b").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.undos.push(Undoable::Copied(copy.clone(), landed(&copy)));
+    ex.undos.push(Undoable::Landed(copy.clone(), landed(&copy), reprisefs::undo::Label::Copy));
     ex.undos.push(Undoable::Rename {
         from: dir.join("a.txt"),
         to: dir.join("b.txt"),
@@ -905,7 +905,11 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     }
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    let batch = || (copies.iter()).map(|c| Undoable::Copied(c.clone(), landed(c))).collect();
+    let batch = || {
+        (copies.iter())
+            .map(|c| Undoable::Landed(c.clone(), landed(c), reprisefs::undo::Label::Copy))
+            .collect()
+    };
     ex.undos.push_all(batch());
     ex.sync_undo();
 
@@ -953,7 +957,11 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     std::fs::write(&copy, "1").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.undos.push(reprisefs::undo::Undoable::Copied(copy.clone(), reprisefs::undo::landed(&copy)));
+    ex.undos.push(reprisefs::undo::Undoable::Landed(
+        copy.clone(),
+        reprisefs::undo::landed(&copy),
+        reprisefs::undo::Label::Copy,
+    ));
     ex.sync_undo();
 
     ex.run(Command::Undo, &mut ctx);
@@ -997,7 +1005,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
     until_undo_runs(&mut ex, &mut ctx);
-    ex.undos.push(Undoable::Copied(during.clone(), None));
+    ex.undos.push(Undoable::Landed(during.clone(), None, reprisefs::undo::Label::Copy));
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert!(c.text.starts_with("'asked.txt'"), "{}", c.text);
@@ -1008,7 +1016,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    ex.undos.push(Undoable::Copied(later.clone(), None));
+    ex.undos.push(Undoable::Landed(later.clone(), None, reprisefs::undo::Label::Copy));
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(during.exists() && later.exists(), "a newer top entry is not erased");
@@ -1055,8 +1063,8 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
         tick("the copy's entry is back");
     }
     ex.undos.push_all(vec![
-        Undoable::Copied(dir.join("x"), None),
-        Undoable::Copied(dir.join("y"), None),
+        Undoable::Landed(dir.join("x"), None, reprisefs::undo::Label::Copy),
+        Undoable::Landed(dir.join("y"), None, reprisefs::undo::Label::Copy),
     ]);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };

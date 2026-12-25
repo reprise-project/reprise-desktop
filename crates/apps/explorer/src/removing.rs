@@ -287,11 +287,7 @@ impl PendingRemoval {
                 zip.file_name().map(|n| n.to_string_lossy().into_owned()),
             ),
             Some(
-                Undoable::Copied(p, _)
-                | Undoable::Extracted(p, _)
-                | Undoable::Restored(p, _)
-                | Undoable::New(p, _)
-                | Undoable::InZip { zip: p, .. },
+                Undoable::Landed(p, ..) | Undoable::New(p, _) | Undoable::InZip { zip: p, .. },
             ) => (if erase { Kind::Erase } else { Kind::Delete }, title(p), None),
             Some(Undoable::FromBin(t, _)) => (Kind::Delete, title(&t.original), None),
             _ => (Kind::Delete, None, None),

@@ -421,7 +421,11 @@ fn copied_earlier(dest: &std::path::Path, ex: &mut Explorer) -> std::path::PathB
     use reprisefs::undo::{Undoable, landed};
     let earlier = dest.join("earlier.txt");
     std::fs::write(&earlier, "earlier").expect("write");
-    ex.undos.push(Undoable::Copied(earlier.clone(), landed(&earlier)));
+    ex.undos.push(Undoable::Landed(
+        earlier.clone(),
+        landed(&earlier),
+        reprisefs::undo::Label::Copy,
+    ));
     ex.sync_undo();
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
     earlier

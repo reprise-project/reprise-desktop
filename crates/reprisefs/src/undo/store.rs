@@ -14,22 +14,17 @@ use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{
-    Dates, EntryId, FileId, ItemId, Label, Landed, Redo, Replaced, Reversed, Rewrote, Undo,
-    UndoStack, Undoable, ZipFile,
-};
+use super::{EntryId, Label, Redo, Replaced, Reversed, Rewrote, Undo, UndoStack, Undoable};
 use crate::bincap::Room;
 use crate::bindir::BinDir;
 use crate::flock::{Locked, hold, hold_shared};
-use crate::rights::Stand;
-use crate::trash::{Bins, Trashed};
-use crate::zipwrite::{Entries, ZipUndo};
+use crate::trash::Bins;
 use reprisekit::tr;
 
 /// For `.lock` at a host's start, and for `.putting`.
@@ -52,35 +47,10 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 50 
 /// For `.putting`, held alone only while a history is read.
 const PUT_PATIENCE: Duration = Duration::from_secs(5);
 
-const MAGIC: &[u8] = b"reprise-undo 12";
+const MAGIC: &[u8] = b"reprise-undo 13";
 
-/// Change these only with [`MAGIC`]: an older or newer process reads the same file.
-fn label_field(label: Label) -> &'static [u8] {
-    match label {
-        Label::Move => b"Undo Move",
-        Label::Rename => b"Undo Rename",
-        Label::Delete => b"Undo Delete",
-        Label::Copy => b"Undo Copy",
-        Label::Extract => b"Undo Extract",
-        Label::New => b"Undo New",
-        Label::Restore => b"Undo Restore",
-        Label::Rotate => b"Undo Rotate",
-        Label::Rights => b"Undo Rights",
-        Label::Shortcut => b"Undo Shortcut",
-        Label::Sort => b"Undo Sort",
-    }
-}
-
-fn label_of(field: &[u8]) -> Option<Label> {
-    Label::ALL.into_iter().find(|l| label_field(*l) == field)
-}
-
-/// Holds [`MAGIC`] and twice the longest [`label_field`] and [`EntryId`], the history's and Redo's.
+/// Holds [`MAGIC`] and twice the longest [`Label::name`] and [`EntryId`], the history's and Redo's.
 const HEAD: u64 = 256;
-
-/// A batch holds single steps, so one level is spare. Anything deeper is not a history Reprise
-/// wrote.
-const MAX_NESTING: usize = 2;
 
 /// Far past what [`super::CAP`] real batches take. A bigger file is unreadable, so [`encode`] drops
 /// the oldest entries to stay within it.
@@ -91,9 +61,7 @@ pub(crate) const LARGEST_ENTRY: u64 = MAX_SIZE - (1 << 20);
 
 /// What `it` takes in the history.
 pub(crate) fn moded_bytes(it: &crate::rights::Moded) -> u64 {
-    let mut out = Out(Vec::new());
-    out.moded(it);
-    out.0.len() as u64
+    json(it).len() as u64 + 1
 }
 
 /// Read again whenever another process rewrote the file. A clone is another handle on the same
@@ -716,7 +684,7 @@ fn head_of(head: &[u8]) -> Heads {
     let mut next = || {
         let label = fields.next()?;
         let id = fields.next()?;
-        let label = label_of(label)?;
+        let label = Label::named(std::str::from_utf8(label).ok()?)?;
         let id = std::str::from_utf8(id).ok()?.parse().ok()?;
         Some((id, label))
     };
@@ -809,45 +777,53 @@ fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
     Ok(stamp(&f.metadata()?))
 }
 
-/// The history as NUL-terminated fields. `stack` keeps just the newest entries, which fit in `max`
-/// bytes: Undo never reaches past one left out.
+fn json(value: &impl serde::Serialize) -> Vec<u8> {
+    serde_json::to_vec(value).expect("no map, whose keys alone can fail")
+}
+
+/// What a line holds: the number of its [`EntryId`], for one of Redo the label, and the entry.
+type Line = (u64, Option<Label>, Undoable);
+
+fn line(id: EntryId, label: Option<Label>, item: &Undoable) -> Vec<u8> {
+    let mut out = json(&(id.n, label, item));
+    out.push(b'\n');
+    out
+}
+
+/// The nonce, epoch, pushed, actions and stuck of a stack.
+type Counts = (u64, u64, u64, u64, Option<u64>);
+
+/// [`head_of`]'s fields and [`Counts`] on a line, then a [`Line`] for each entry, oldest first, and
+/// for each of Redo's. `stack` keeps the newest entries that fit in `max` bytes.
 fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
-    // The fields ahead of the entries take at most two `HEAD`s.
+    // The first line takes at most two `HEAD`s.
     let cap = max.saturating_sub(2 * HEAD);
     let mut room = cap;
-    let kept = newest_that_fit(&mut stack.entries, entry_bytes, cap, &mut room);
-    let redo = newest_that_fit(&mut stack.redo, redo_bytes, cap, &mut room);
-    let mut out = Out(Vec::new());
-    out.field(MAGIC);
-    let undo_head =
-        (stack.entries.last()).map(|(id, u)| (*id, u.label().map_or(&b"-"[..], label_field)));
-    let redo_head = stack.redo_head().map(|(id, label)| (id, label_field(label)));
-    for head in [undo_head, redo_head] {
-        match head {
-            Some((id, label)) => {
-                out.field(label);
-                out.num(id);
-            }
-            None => (0..2).for_each(|_| out.field(b"-")),
-        }
+    let entry = |(id, u): &(EntryId, Undoable)| line(*id, None, u);
+    let kept = newest_that_fit(&mut stack.entries, entry, cap, &mut room);
+    let redone = |r: &Redo| line(r.id, Some(r.label), &r.item);
+    let redo = newest_that_fit(&mut stack.redo, redone, cap, &mut room);
+    let mut out = [MAGIC, b"\0"].concat();
+    let top = stack.entries.last().map(|(id, u)| (*id, u.label()));
+    for head in [top, stack.redo_head().map(|(id, label)| (id, Some(label)))] {
+        let (id, label) = head.unzip();
+        let id = id.map_or("-".into(), |id| id.to_string());
+        let label = label.flatten().map_or("-", Label::name);
+        out.extend(format!("{label}\0{id}\0").as_bytes());
     }
-    out.num(stack.nonce);
-    out.num(stack.epoch);
-    out.num(stack.pushed);
-    out.num(stack.actions);
-    out.opt(stack.stuck.map(|id| id.n));
-    out.num(stack.entries.len());
-    kept.into_iter().rev().for_each(|bytes| out.0.extend(bytes));
-    out.num(stack.redo.len());
-    redo.into_iter().rev().for_each(|bytes| out.0.extend(bytes));
-    out.0
+    let stuck = stack.stuck.map(|id| id.n);
+    let counts: Counts = (stack.nonce, stack.epoch, stack.pushed, stack.actions, stuck);
+    out.extend(json(&counts));
+    out.push(b'\n');
+    kept.into_iter().rev().chain(redo.into_iter().rev()).for_each(|line| out.extend(line));
+    out
 }
 
 /// Encodes the newest items that fit, newest first, and takes them off `room`; `list` keeps just
 /// those. One bigger than `cap` stops it with a warning.
 fn newest_that_fit<T>(
     list: &mut Vec<T>,
-    bytes_of: fn(&T) -> Vec<u8>,
+    bytes_of: impl Fn(&T) -> Vec<u8>,
     cap: u64,
     room: &mut u64,
 ) -> Vec<Vec<u8>> {
@@ -872,464 +848,31 @@ fn newest_that_fit<T>(
     kept
 }
 
-fn redo_bytes(r: &Redo) -> Vec<u8> {
-    let mut out = Out(Vec::new());
-    out.num(r.id.n);
-    out.field(label_field(r.label));
-    out.item(&r.item);
-    out.0
-}
-
-fn entry_bytes((id, u): &(EntryId, Undoable)) -> Vec<u8> {
-    let mut out = Out(Vec::new());
-    out.num(id.n);
-    out.item(u);
-    out.0
-}
-
 /// The history [`encode`] wrote, its copies in `kept`. An entry of an unknown kind makes it all
 /// unreadable, so that an older process starts over and reaches past none.
 fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
     if data.len() as u64 > MAX_SIZE {
         return None;
     }
-    let mut fields = data.strip_suffix(b"\0")?.split(|&b| b == 0);
-    let mut i = In(&mut fields, kept);
-    if i.field()? != MAGIC {
+    let mut lines = data.strip_suffix(b"\n")?.split(|&b| b == b'\n');
+    let mut head = lines.next()?.split(|&b| b == 0);
+    if head.next()? != MAGIC {
         return None;
     }
-    (0..4).try_for_each(|_| i.field().map(drop))?;
-    let (nonce, epoch, pushed, actions) = (i.num()?, i.num()?, i.num()?, i.num()?);
+    let counts: Counts = serde_json::from_slice(head.nth(4)?).ok()?;
+    let (nonce, epoch, pushed, actions, stuck) = counts;
     let id = |n| EntryId { history: nonce, n };
-    let stuck = i.opt()?.map(id);
-    let entries =
-        (0..i.num::<usize>()?).map(|_| Some((id(i.num()?), i.item(0)?))).collect::<Option<_>>()?;
-    let redo = (0..i.num::<usize>()?)
-        .map(|_| {
-            let id = id(i.num()?);
-            let label = i.field()?;
-            let label = label_of(label)?;
-            let item = i.item(0)?;
-            Some(Redo { id, item, label })
-        })
-        .collect::<Option<_>>()?;
-    fields.next().is_none().then_some(UndoStack {
-        entries,
-        nonce,
-        epoch,
-        pushed,
-        redo,
-        actions,
-        stuck,
-    })
-}
-
-struct Out(Vec<u8>);
-
-impl Out {
-    fn field(&mut self, b: &[u8]) {
-        self.0.extend_from_slice(b);
-        self.0.push(0);
-    }
-
-    fn num(&mut self, n: impl std::fmt::Display) {
-        self.field(n.to_string().as_bytes())
-    }
-
-    fn path(&mut self, p: &Path) {
-        self.field(p.as_os_str().as_bytes())
-    }
-
-    fn opt<T: std::fmt::Display>(&mut self, n: Option<T>) {
-        match n {
-            Some(n) => self.num(n),
-            None => self.field(b"-"),
+    let stuck = stuck.map(id);
+    let (mut entries, mut redo) = (Vec::new(), Vec::new());
+    for line in lines {
+        let (n, label, mut item): Line = serde_json::from_slice(line).ok()?;
+        item.place_copies(kept).then_some(())?;
+        match label {
+            Some(label) => redo.push(Redo { id: id(n), item, label }),
+            None => entries.push((id(n), item)),
         }
     }
-
-    fn id(&mut self, id: Option<FileId>) {
-        self.opt(id.map(|(dev, ino)| format!("{dev}:{ino}")))
-    }
-
-    fn item_id(&mut self, id: Option<ItemId>) {
-        self.id(id.map(|id| id.file));
-        self.opt(id.and_then(|id| id.born));
-    }
-
-    fn zip_file(&mut self, z: ZipFile) {
-        let (secs, nsec) = z.mtime;
-        self.field(format!("{}:{}:{}:{secs}:{nsec}", z.dev, z.ino, z.len).as_bytes());
-    }
-
-    fn landed(&mut self, l: Option<Landed>) {
-        self.opt(l.map(|l| {
-            let ((dev, ino), contents) = (l.id, l.contents);
-            format!("{dev}:{ino}:{contents}")
-        }))
-    }
-
-    fn moded(&mut self, it: &crate::rights::Moded) {
-        match it.rel.as_os_str().is_empty() {
-            true => self.field(b"."),
-            false => self.path(&it.rel),
-        }
-        self.id(Some(it.id));
-        self.num(it.group);
-        self.num(it.was.number());
-        self.num(it.left.number());
-    }
-
-    fn trashed(&mut self, t: &Trashed) {
-        self.path(&t.original);
-        self.field(t.name.as_bytes());
-        self.path(&t.files);
-        self.opt(t.deleted);
-    }
-
-    fn entries(&mut self, e: &Entries) {
-        self.num(e.count);
-        self.num(e.digest);
-        self.num(e.roots.len());
-        e.roots.iter().for_each(|r| self.path(r));
-    }
-
-    fn item(&mut self, u: &Undoable) {
-        match u {
-            Undoable::Move { from, to, listed, id, left, link } => {
-                self.field(match (left, link) {
-                    (Some(_), _) => b"move-part".as_slice(),
-                    (None, Some(_)) => b"move-link",
-                    (None, None) => b"move",
-                });
-                self.path(from);
-                self.path(to);
-                self.num(u8::from(*listed));
-                self.item_id(*id);
-                match link {
-                    _ if left.is_some() => self.id(*left),
-                    Some(link) => self.field(link.as_os_str().as_bytes()),
-                    None => {}
-                }
-            }
-            Undoable::Rename { from, to, id } => {
-                self.field(b"rename");
-                self.path(from);
-                self.path(to);
-                self.item_id(*id);
-            }
-            Undoable::Trash(t) => {
-                self.field(b"trash");
-                self.trashed(t);
-            }
-            Undoable::Binned { old, at } => {
-                self.field(b"held");
-                self.trashed(old);
-                self.path(at);
-            }
-            Undoable::FromBin(t, mode) => {
-                self.field(b"from-bin");
-                self.trashed(t);
-                self.num(mode);
-            }
-            Undoable::Copied(p, landed) => {
-                self.field(b"copied");
-                self.path(p);
-                self.landed(*landed);
-            }
-            Undoable::Extracted(p, landed) => {
-                self.field(b"extracted");
-                self.path(p);
-                self.landed(Some(*landed));
-            }
-            Undoable::Restored(p, landed) => {
-                self.field(b"restored");
-                self.path(p);
-                self.landed(*landed);
-            }
-            Undoable::New(p, id) => {
-                self.field(b"new");
-                self.path(p);
-                self.item_id(*id);
-            }
-            Undoable::Folder(p, id) => {
-                self.field(b"folder");
-                self.path(p);
-                self.id(Some(*id));
-            }
-            Undoable::Turned { path, cw, dev, left, dates } => {
-                self.field(b"turned");
-                self.path(path);
-                self.num(u8::from(*cw));
-                self.num(dev);
-                self.num(left);
-                for (secs, nanos) in [dates.was, dates.left] {
-                    self.num(secs);
-                    self.num(nanos);
-                }
-            }
-            Undoable::Allowed { path, items } => {
-                self.field(b"allowed");
-                self.path(path);
-                self.num(items.len());
-                items.iter().for_each(|it| self.moded(it));
-            }
-            Undoable::InZip { zip, rewrote, wrote } => {
-                self.field(match wrote {
-                    ZipUndo::Added { .. } => b"inzip",
-                    ZipUndo::Deleted(_) => b"outzip",
-                    ZipUndo::Renamed { .. } => b"renzip",
-                });
-                self.path(zip);
-                self.zip_file(rewrote.read);
-                self.zip_file(rewrote.left);
-                match wrote {
-                    ZipUndo::Added { added, made } => {
-                        self.num(u8::from(*made));
-                        self.entries(added);
-                    }
-                    ZipUndo::Deleted(kept) => {
-                        self.field(kept.copy.file_name().unwrap_or_default().as_bytes());
-                        self.zip_file(kept.zip);
-                        self.entries(&kept.entries);
-                    }
-                    ZipUndo::Renamed { from, now } => {
-                        self.path(from);
-                        self.entries(now);
-                    }
-                }
-            }
-            Undoable::Emptied(p, mode) => {
-                self.field(b"emptied");
-                self.path(p);
-                self.num(mode);
-            }
-            Undoable::Batch(items) => {
-                self.field(b"batch");
-                self.num(items.len());
-                items.iter().for_each(|i| self.item(i));
-            }
-            Undoable::Named(label, items) => {
-                self.field(b"named");
-                self.field(label_field(*label));
-                self.num(items.len());
-                items.iter().for_each(|i| self.item(i));
-            }
-        }
-    }
-}
-
-/// The fields of a history, and the folder of its copies.
-struct In<'a, 'b>(&'a mut dyn Iterator<Item = &'b [u8]>, Option<&'a Path>);
-
-impl<'b> In<'_, 'b> {
-    fn field(&mut self) -> Option<&'b [u8]> {
-        self.0.next()
-    }
-
-    fn text(&mut self) -> Option<&'b str> {
-        std::str::from_utf8(self.field()?).ok()
-    }
-
-    fn num<T: std::str::FromStr>(&mut self) -> Option<T> {
-        self.text()?.parse().ok()
-    }
-
-    fn path(&mut self) -> Option<PathBuf> {
-        let p = PathBuf::from(OsString::from_vec(self.field()?.to_vec()));
-        p.is_absolute().then_some(p)
-    }
-
-    /// By its name in the folder of copies.
-    fn copy(&mut self) -> Option<PathBuf> {
-        let name = std::ffi::OsStr::from_bytes(self.field()?);
-        crate::zipwrite::is_copy_name(name).then(|| self.1.map(|dir| dir.join(name)))?
-    }
-
-    /// A relative path of plain names.
-    fn inner(&mut self) -> Option<PathBuf> {
-        self.inside().filter(|p| !p.as_os_str().is_empty())
-    }
-
-    /// [`In::inner`], or empty for the folder itself, written as `.`.
-    fn inside(&mut self) -> Option<PathBuf> {
-        let p = match self.field()? {
-            b"." => PathBuf::new(),
-            b"" => return None,
-            p => PathBuf::from(OsString::from_vec(p.to_vec())),
-        };
-        let plain = (p.components()).all(|c| matches!(c, std::path::Component::Normal(_)));
-        plain.then_some(p)
-    }
-
-    /// `Some(None)` for `-`.
-    fn opt<T: std::str::FromStr>(&mut self) -> Option<Option<T>> {
-        match self.text()? {
-            "-" => Some(None),
-            n => n.parse().ok().map(Some),
-        }
-    }
-
-    fn id(&mut self) -> Option<Option<FileId>> {
-        match self.opt::<String>()? {
-            None => Some(None),
-            Some(s) => {
-                let (dev, ino) = s.split_once(':')?;
-                Some(Some((dev.parse().ok()?, ino.parse().ok()?)))
-            }
-        }
-    }
-
-    fn item_id(&mut self) -> Option<Option<ItemId>> {
-        let (id, born) = (self.id()?, self.opt()?);
-        Some(id.map(|file| ItemId { file, born }))
-    }
-
-    fn rewrote(&mut self) -> Option<Rewrote> {
-        Some(Rewrote { read: self.zip_file()?, left: self.zip_file()? })
-    }
-
-    fn zip_file(&mut self) -> Option<ZipFile> {
-        let fields: Vec<&str> = self.text()?.split(':').collect();
-        let [dev, ino, len, secs, nsec] = fields[..] else {
-            return None;
-        };
-        Some(ZipFile {
-            dev: dev.parse().ok()?,
-            ino: ino.parse().ok()?,
-            len: len.parse().ok()?,
-            mtime: (secs.parse().ok()?, nsec.parse().ok()?),
-        })
-    }
-
-    fn entries(&mut self) -> Option<Entries> {
-        Some(Entries {
-            count: self.num()?,
-            digest: self.num()?,
-            roots: (0..self.num::<usize>()?).map(|_| self.inner()).collect::<Option<_>>()?,
-        })
-    }
-
-    fn trashed(&mut self) -> Option<Trashed> {
-        let (original, name, files) = (self.path()?, self.text()?, self.path()?);
-        if files.parent()?.file_name()? != "files" {
-            return None;
-        }
-        Some(Trashed {
-            original,
-            name: name.to_string(),
-            info: crate::trash::info_path(&files).ok()?,
-            files,
-            deleted: self.opt()?,
-        })
-    }
-
-    fn landed(&mut self) -> Option<Option<Landed>> {
-        match self.opt::<String>()? {
-            None => Some(None),
-            Some(s) => {
-                let [dev, ino, contents] = s.split(':').collect::<Vec<_>>()[..] else {
-                    return None;
-                };
-                Some(Some(Landed {
-                    id: (dev.parse().ok()?, ino.parse().ok()?),
-                    contents: contents.parse().ok()?,
-                }))
-            }
-        }
-    }
-
-    fn items(&mut self, depth: usize) -> Option<Vec<Undoable>> {
-        (0..self.num::<usize>()?).map(|_| self.item(depth + 1)).collect()
-    }
-
-    /// One entry, `depth` batches down.
-    fn item(&mut self, depth: usize) -> Option<Undoable> {
-        Some(match self.field()? {
-            b"move" => Undoable::Move {
-                from: self.path()?,
-                to: self.path()?,
-                listed: self.num::<u8>()? == 1,
-                id: self.item_id()?,
-                left: None,
-                link: None,
-            },
-            b"move-link" => Undoable::Move {
-                from: self.path()?,
-                to: self.path()?,
-                listed: self.num::<u8>()? == 1,
-                id: self.item_id()?,
-                left: None,
-                link: Some(OsString::from_vec(self.field()?.to_vec()).into()),
-            },
-            b"move-part" => Undoable::Move {
-                from: self.path()?,
-                to: self.path()?,
-                listed: self.num::<u8>()? == 1,
-                id: self.item_id()?,
-                left: Some(self.id()??),
-                link: None,
-            },
-            b"rename" => {
-                Undoable::Rename { from: self.path()?, to: self.path()?, id: self.item_id()? }
-            }
-            b"trash" => Undoable::Trash(self.trashed()?),
-            b"held" => Undoable::Binned { old: self.trashed()?, at: self.path()? },
-            b"from-bin" => Undoable::FromBin(self.trashed()?, self.num()?),
-            b"copied" => Undoable::Copied(self.path()?, self.landed()?),
-            b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
-            b"restored" => Undoable::Restored(self.path()?, self.landed()?),
-            b"new" => Undoable::New(self.path()?, self.item_id()?),
-            b"folder" => Undoable::Folder(self.path()?, self.id()??),
-            b"turned" => Undoable::Turned {
-                path: self.path()?,
-                cw: self.num::<u8>()? == 1,
-                dev: self.num()?,
-                left: self.num()?,
-                dates: Dates { was: (self.num()?, self.num()?), left: (self.num()?, self.num()?) },
-            },
-            b"allowed" => {
-                let path = self.path()?;
-                let count = self.num::<usize>()?;
-                let item = |_| {
-                    Some(crate::rights::Moded {
-                        rel: self.inside()?,
-                        id: self.id()??,
-                        group: self.num()?,
-                        was: Stand::of(self.num()?)?,
-                        left: Stand::of(self.num()?)?,
-                    })
-                };
-                let items = (0..count).map(item).collect::<Option<Vec<_>>>()?.into();
-                Undoable::Allowed { path, items }
-            }
-            b"inzip" => Undoable::InZip {
-                zip: self.path()?,
-                rewrote: self.rewrote()?,
-                wrote: ZipUndo::Added { made: self.num::<u8>()? == 1, added: self.entries()? },
-            },
-            b"outzip" => Undoable::InZip {
-                zip: self.path()?,
-                rewrote: self.rewrote()?,
-                wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
-                    copy: self.copy()?,
-                    zip: self.zip_file()?,
-                    entries: self.entries()?,
-                }),
-            },
-            b"renzip" => Undoable::InZip {
-                zip: self.path()?,
-                rewrote: self.rewrote()?,
-                wrote: ZipUndo::Renamed { from: self.inner()?, now: self.entries()? },
-            },
-            b"emptied" => Undoable::Emptied(self.path()?, self.num()?),
-            b"batch" if depth < MAX_NESTING => Undoable::Batch(self.items(depth)?),
-            b"named" if depth < MAX_NESTING => {
-                let label = label_of(self.field()?)?;
-                Undoable::Named(label, self.items(depth)?)
-            }
-            _ => return None,
-        })
-    }
+    Some(UndoStack { entries, nonce, epoch, pushed, redo, actions, stuck })
 }
 
 #[cfg(test)]
@@ -1339,6 +882,10 @@ mod clearings;
 mod tests {
     use super::super::CAP;
     use super::*;
+    use crate::rights::Stand;
+    use crate::trash::Trashed;
+    use crate::undo::{Dates, ItemId, Landed, ZipFile};
+    use crate::zipwrite::{Entries, ZipUndo};
     use std::ffi::OsStr;
 
     fn two_windows() -> (tempfile::TempDir, SharedUndo, SharedUndo) {
@@ -1349,7 +896,7 @@ mod tests {
 
     fn path_of(undo: &Undo) -> PathBuf {
         match undo.steps() {
-            [Undoable::Copied(p, _) | Undoable::New(p, _) | Undoable::Rename { to: p, .. }] => {
+            [Undoable::Landed(p, ..) | Undoable::New(p, _) | Undoable::Rename { to: p, .. }] => {
                 p.clone()
             }
             s => panic!("one step: {s:?}"),
@@ -1359,7 +906,7 @@ mod tests {
     #[test]
     fn two_windows_undo_one_history_newest_first() {
         let (_t, a, b) = two_windows();
-        a.push(Undoable::Copied("/a/copy".into(), None));
+        a.push(Undoable::Landed("/a/copy".into(), None, Label::Copy));
         b.push(Undoable::Rename { from: "/b/old".into(), to: "/b/new".into(), id: None });
         a.push(Undoable::New("/a/New Folder".into(), None));
         assert_eq!(b.label(), Some(crate::undo::Label::New), "b sees a's latest");
@@ -1373,8 +920,8 @@ mod tests {
     #[test]
     fn a_second_undo_does_nothing_while_one_runs() {
         let (_t, a, b) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
-        b.push(Undoable::Copied("/y".into(), None));
+        a.push(Undoable::Landed("/x".into(), None, Label::Copy));
+        b.push(Undoable::Landed("/y".into(), None, Label::Copy));
         let (undo, running) = a.take().expect("a takes the newest");
         assert!(b.take().is_none(), "b waits for a's undo");
         assert!(a.take().is_none(), "so does a second Undo in a");
@@ -1387,7 +934,7 @@ mod tests {
     #[test]
     fn what_an_undo_leaves_goes_below_what_another_window_pushed_since() {
         let (_t, a, b) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
+        a.push(Undoable::Landed("/x".into(), None, Label::Copy));
         let (undo, running) = a.take().unwrap();
         b.push(Undoable::New("/newer".into(), None));
         let left =
@@ -1400,7 +947,7 @@ mod tests {
     #[test]
     fn a_new_session_offers_no_undo_from_the_one_before() {
         let (_t, old, new) = two_windows();
-        old.push(Undoable::Copied("/x".into(), None));
+        old.push(Undoable::Landed("/x".into(), None, Label::Copy));
         let (undo, running) = old.take().unwrap();
         old.push(Undoable::New("/y".into(), None));
         assert_eq!(new.label(), Some(crate::undo::Label::New));
@@ -1408,23 +955,22 @@ mod tests {
         assert_eq!(new.label(), None);
         assert!(new.take().is_none(), "nothing to undo");
         assert_eq!(old.put_back(undo, running, 0, None, Reversed::default()), None);
-        new.push(Undoable::Copied("/z".into(), None));
+        new.push(Undoable::Landed("/z".into(), None, Label::Copy));
         assert_eq!(paths(&lock(&new.seen).stack), [PathBuf::from("/z")]);
     }
 
     #[test]
     fn a_clear_in_one_window_drops_an_undo_another_has_under_way() {
         let (_t, a, b) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
+        a.push(Undoable::Landed("/x".into(), None, Label::Copy));
         let (undo, running) = a.take().unwrap();
         b.clear();
         assert_eq!(a.put_back(undo, running, 0, None, Reversed::default()), None);
         assert_eq!(b.label(), None);
     }
 
-    #[test]
-    fn every_kind_of_entry_reads_back_as_written() {
-        let (_t, a, b) = two_windows();
+    /// An entry of each kind, with odd values.
+    fn every_kind(undos: &SharedUndo) -> Vec<Undoable> {
         let odd = PathBuf::from(OsStr::from_bytes(b"/d/caf\xe9\nnew"));
         let folder = Trashed {
             original: "/a/D".into(),
@@ -1433,7 +979,7 @@ mod tests {
             info: "/T/info/D.2.trashinfo".into(),
             deleted: None,
         };
-        let entries = vec![
+        vec![
             Undoable::Move {
                 from: "/a/x".into(),
                 to: odd.clone(),
@@ -1459,79 +1005,105 @@ mod tests {
                 deleted: Some(-5),
             }),
             Undoable::Emptied("/a/Reports".into(), 0o750),
-            Undoable::Named(Label::Sort, vec![Undoable::Emptied("/a/b".into(), 0o700)]),
-            Undoable::Batch(vec![
-                Undoable::FromBin(folder, 0o2755),
-                Undoable::Copied("/a/c".into(), Some(Landed { id: (1, 2), contents: u64::MAX })),
-                Undoable::New("/a/n".into(), None),
-                Undoable::Folder("/a/2024".into(), (1, 2)),
-                Undoable::Turned {
-                    path: "/a/p.jpg".into(),
-                    cw: false,
-                    dev: u64::MAX,
-                    left: u64::MAX,
-                    dates: Dates { was: (-1, 2), left: (i64::MAX, 3) },
-                },
-                Undoable::Allowed {
-                    path: "/a/d".into(),
-                    items: ["", "in/x.txt"]
-                        .map(|rel| crate::rights::Moded {
-                            rel: rel.into(),
-                            id: (1, u64::MAX),
-                            group: 100,
-                            was: Stand { mode: 0o640, passed: None },
-                            left: Stand {
-                                mode: 0o7757,
-                                passed: Some(crate::rights::Passed { group: 5, others: 7 }),
+            Undoable::Batch(Some(Label::Sort), vec![Undoable::Emptied("/a/b".into(), 0o700)]),
+            Undoable::Batch(
+                None,
+                vec![
+                    Undoable::FromBin(folder, 0o2755),
+                    Undoable::Landed(
+                        "/a/c".into(),
+                        Some(Landed { id: (1, 2), contents: u64::MAX }),
+                        Label::Copy,
+                    ),
+                    Undoable::New("/a/n".into(), None),
+                    Undoable::Folder("/a/2024".into(), (1, 2)),
+                    Undoable::Turned {
+                        path: "/a/p.jpg".into(),
+                        cw: false,
+                        dev: u64::MAX,
+                        left: u64::MAX,
+                        dates: Dates { was: (-1, 2), left: (i64::MAX, 3) },
+                    },
+                    Undoable::Allowed {
+                        path: "/a/d".into(),
+                        items: ["", "in/x.txt"]
+                            .map(|rel| crate::rights::Moded {
+                                rel: rel.into(),
+                                id: (1, u64::MAX),
+                                group: 100,
+                                was: Stand { mode: 0o640, passed: None },
+                                left: Stand {
+                                    mode: 0o7757,
+                                    passed: Some(crate::rights::Passed { group: 5, others: 7 }),
+                                },
+                            })
+                            .into(),
+                    },
+                    Undoable::Landed(
+                        "/a/e".into(),
+                        Some(Landed { id: (3, 4), contents: 5 }),
+                        Label::Extract,
+                    ),
+                    Undoable::Landed("/a/r".into(), None, Label::Restore),
+                    Undoable::Landed(
+                        "/a/s".into(),
+                        Some(Landed { id: (6, 7), contents: 8 }),
+                        Label::Restore,
+                    ),
+                    Undoable::InZip {
+                        zip: odd.clone(),
+                        rewrote: Rewrote {
+                            read: ZipFile {
+                                dev: u64::MAX,
+                                ino: 2,
+                                len: 3,
+                                mtime: (-4, 999_999_999),
                             },
-                        })
-                        .into(),
-                },
-                Undoable::Extracted("/a/e".into(), Landed { id: (3, 4), contents: 5 }),
-                Undoable::Restored("/a/r".into(), None),
-                Undoable::Restored("/a/s".into(), Some(Landed { id: (6, 7), contents: 8 })),
-                Undoable::InZip {
-                    zip: odd.clone(),
-                    rewrote: Rewrote {
-                        read: ZipFile { dev: u64::MAX, ino: 2, len: 3, mtime: (-4, 999_999_999) },
-                        left: file(6),
-                    },
-                    wrote: ZipUndo::Added {
-                        added: crate::zipwrite::Entries {
-                            roots: vec!["docs/caf\u{e9}.txt".into(), "docs/sub".into()],
-                            count: 7,
-                            digest: u64::MAX,
+                            left: file(6),
                         },
-                        made: true,
-                    },
-                },
-                Undoable::InZip {
-                    zip: odd.clone(),
-                    rewrote: Rewrote { read: file(2), left: file(6) },
-                    wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
-                        entries: crate::zipwrite::Entries {
-                            roots: vec!["docs".into()],
-                            count: 3,
-                            digest: 9,
-                        },
-                        copy: a.kept_dir().unwrap().join(".deleted.0123456789abcdef.zip"),
-                        zip: file(6),
-                    }),
-                },
-                Undoable::InZip {
-                    zip: odd.clone(),
-                    rewrote: Rewrote { read: file(2), left: file(6) },
-                    wrote: ZipUndo::Renamed {
-                        from: "docs/old name".into(),
-                        now: crate::zipwrite::Entries {
-                            roots: vec!["docs/new name".into()],
-                            count: 1,
-                            digest: 4,
+                        wrote: ZipUndo::Added {
+                            added: crate::zipwrite::Entries {
+                                roots: vec!["docs/caf\u{e9}.txt".into(), "docs/sub".into()],
+                                count: 7,
+                                digest: u64::MAX,
+                            },
+                            made: true,
                         },
                     },
-                },
-            ]),
-        ];
+                    Undoable::InZip {
+                        zip: odd.clone(),
+                        rewrote: Rewrote { read: file(2), left: file(6) },
+                        wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
+                            entries: crate::zipwrite::Entries {
+                                roots: vec!["docs".into()],
+                                count: 3,
+                                digest: 9,
+                            },
+                            copy: undos.kept_dir().unwrap().join(".deleted.0123456789abcdef.zip"),
+                            zip: file(6),
+                        }),
+                    },
+                    Undoable::InZip {
+                        zip: odd.clone(),
+                        rewrote: Rewrote { read: file(2), left: file(6) },
+                        wrote: ZipUndo::Renamed {
+                            from: "docs/old name".into(),
+                            now: crate::zipwrite::Entries {
+                                roots: vec!["docs/new name".into()],
+                                count: 1,
+                                digest: 4,
+                            },
+                        },
+                    },
+                ],
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_kind_of_entry_reads_back_as_written() {
+        let (_t, a, b) = two_windows();
+        let entries = every_kind(&a);
         for u in entries.clone() {
             a.push(u);
         }
@@ -1547,65 +1119,63 @@ mod tests {
     }
 
     #[test]
-    fn a_trash_entry_outside_a_bins_files_folder_is_unreadable() {
+    fn a_history_naming_what_reprise_never_writes_is_unreadable() {
         let (t, a, _) = two_windows();
-        let entry = |files: &str| {
-            let fields = [
-                magic(),
-                "Undo Delete",
-                "0:1",
-                "-",
-                "-",
-                "0",
-                "1",
-                "0",
-                "0",
-                "-",
-                "1",
-                "1",
-                "trash",
-                "/a/x",
-                "x",
-                files,
-                "-",
-                "0",
-            ];
-            fields.map(|f| format!("{f}\0")).concat()
-        };
+        every_kind(&a).into_iter().for_each(|u| a.push(u));
         let file = t.path().join("reprise-undo");
-        std::fs::write(&file, entry("/T/files/x")).unwrap();
-        assert!(readable(&a));
-        std::fs::write(&file, entry("/home/u/.profile")).unwrap();
-        assert!(!readable(&a));
+        let whole = std::fs::read_to_string(&file).unwrap();
+        let reads = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            readable(&a)
+        };
+        assert!(reads(&whole));
+        let absolute: Vec<usize> = whole.match_indices("\"/").map(|(at, _)| at).collect();
+        assert!(absolute.len() > 20, "{whole}");
+        for at in absolute {
+            let relative = format!("{}\"{}", &whole[..at], &whole[at + 2..]);
+            assert!(!reads(&relative), "{}", &whole[at..whole.len().min(at + 60)]);
+        }
+        let copy = "\".deleted.0123456789abcdef.zip\"";
+        for (written, odd) in [
+            ("/T/files/t.txt", "/T/t.txt"),
+            ("/T/files/t.txt", "/home/u/.profile"),
+            ("/T/files/t.txt", "/T/files/.."),
+            ("/T/files/t.txt", "/T/files/t%00.txt"),
+            ("\"docs\"", "\"../docs\""),
+            ("\"docs\"", "\"/docs\""),
+            ("\"docs\"", "\"\""),
+            ("\"docs/old%20name\"", "\"docs/../../x\""),
+            ("\"in/x.txt\"", "\"../x.txt\""),
+            (copy, "\"notes.zip\""),
+            (copy, "\"../.deleted.0123456789abcdef.zip\""),
+        ] {
+            assert!(whole.contains(written), "{written}");
+            assert!(!reads(&whole.replace(written, odd)), "{odd}");
+        }
     }
 
     #[test]
     fn a_history_nested_or_grown_past_what_reprise_writes_is_unreadable() {
         let (t, a, _) = two_windows();
-        let nested = |depth: usize| {
-            let mut fields =
-                [magic(), "Undo New", "0:1", "-", "-", "0", "1", "0", "0", "-", "1", "1"]
-                    .map(String::from)
-                    .to_vec();
-            fields.extend((0..depth).flat_map(|_| ["batch".into(), "1".into()]));
-            fields.extend(["new", "/a/x", "-", "-", "0"].map(String::from));
-            fields.iter().map(|f| format!("{f}\0")).collect::<String>()
-        };
+        a.push(Undoable::New("/a/x".into(), None));
         let file = t.path().join("reprise-undo");
-        std::fs::write(&file, nested(MAX_NESTING)).unwrap();
+        let flat = std::fs::read_to_string(&file).unwrap();
+        let new = flat.find("{\"New\"").unwrap();
+        let item = flat[new..].trim_end().strip_suffix(']').unwrap();
+        let nested = |depth: usize| {
+            let (open, close) = ("{\"Batch\":[null,[".repeat(depth), "]]}".repeat(depth));
+            format!("{}{open}{item}{close}]\n", &flat[..new])
+        };
+        std::fs::write(&file, nested(2)).unwrap();
         assert!(readable(&a));
         std::fs::write(&file, nested(100_000)).unwrap();
         assert!(!readable(&a), "refused without recursing that deep");
 
-        let mut big = nested(0).into_bytes();
-        big.resize(MAX_SIZE as usize + 1, b'\0');
+        let mut big = flat.into_bytes();
+        big.resize(MAX_SIZE as usize + 1, b'\n');
         std::fs::write(&file, big).unwrap();
         assert!(!readable(&a));
-        assert_eq!(a.label(), Some(crate::undo::Label::New), "the label reads the head alone");
-    }
-
-    fn magic() -> &'static str {
-        std::str::from_utf8(MAGIC).unwrap()
+        assert_eq!(a.label(), Some(Label::New), "the label reads the head alone");
     }
 
     fn readable(u: &SharedUndo) -> bool {
@@ -1633,7 +1203,11 @@ mod tests {
             },
             Undoable::Rename { from: "/a/y".into(), to: "/a/z".into(), id: None },
             Undoable::Trash(trashed.clone()),
-            Undoable::Extracted("/a/e".into(), Landed { id: (1, 2), contents: 3 }),
+            Undoable::Landed(
+                "/a/e".into(),
+                Some(Landed { id: (1, 2), contents: 3 }),
+                Label::Extract,
+            ),
             Undoable::InZip {
                 zip: "/a/z.zip".into(),
                 rewrote: Rewrote { read: file(2), left: file(6) },
@@ -1687,7 +1261,7 @@ mod tests {
                 dates: Dates { was: (1, 2), left: (3, 4) },
             },
             Undoable::FromBin(trashed.clone(), 0o700),
-            Undoable::Copied("/a/c".into(), None),
+            Undoable::Landed("/a/c".into(), None, Label::Copy),
             Undoable::New("/a/n".into(), None),
         ];
         assert_eq!(b.label(), None);
@@ -1705,17 +1279,17 @@ mod tests {
     #[test]
     fn an_undo_from_before_the_history_started_over_reaches_nothing_in_it() {
         let (t, a, b) = two_windows();
-        a.push(Undoable::Copied("/old".into(), None));
+        a.push(Undoable::Landed("/old".into(), None, Label::Copy));
         let (undo, running) = a.take().unwrap();
         let asked =
             a.put_back(undo, running, 0, None, Reversed::default()).expect("a cancel keeps it");
         for n in 0..=CAP {
-            a.push(Undoable::Copied(format!("/c{n}").into(), None));
+            a.push(Undoable::Landed(format!("/c{n}").into(), None, Label::Copy));
         }
         let (under_way, running) = a.take().unwrap();
 
         std::fs::write(t.path().join("reprise-undo"), b"garbage").unwrap();
-        b.push(Undoable::Copied("/new".into(), None));
+        b.push(Undoable::Landed("/new".into(), None, Label::Copy));
         assert_eq!(a.put_back(under_way, running, 0, None, Reversed::default()), None);
         assert!(b.take_entry(asked).is_none(), "the old id names no new entry");
         assert_eq!(b.label(), Some(crate::undo::Label::Copy));
@@ -1766,7 +1340,7 @@ mod tests {
     #[test]
     fn an_undo_that_cannot_open_its_hold_does_nothing() {
         let (t, a, _) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
+        a.push(Undoable::Landed("/x".into(), None, Label::Copy));
         std::fs::create_dir(t.path().join("reprise-undo.run")).unwrap();
         assert!(a.take().is_none());
         assert_eq!(a.label(), Some(crate::undo::Label::Copy));
@@ -1777,7 +1351,7 @@ mod tests {
         let (t, a, _) = two_windows();
         std::fs::write(t.path().join("reprise-undo"), b"reprise-undo 5\0-\0-\0x\0").unwrap();
         assert_eq!(a.label(), None);
-        a.push(Undoable::Copied("/x".into(), None));
+        a.push(Undoable::Landed("/x".into(), None, Label::Copy));
         assert_eq!(a.label(), Some(crate::undo::Label::Copy));
     }
 
@@ -1813,7 +1387,7 @@ mod tests {
     fn the_head_names_the_top_entrys_id_beside_its_label() {
         let (_t, a, b) = two_windows();
         assert_eq!(b.head(), None);
-        a.push(Undoable::Copied("/x".into(), None));
+        a.push(Undoable::Landed("/x".into(), None, Label::Copy));
         a.push(Undoable::New("/y".into(), None));
         let top = a.top(|id, _| id);
         assert_eq!(b.head(), top.map(|id| (id, crate::undo::Label::New)));
@@ -1823,13 +1397,13 @@ mod tests {
     }
 
     fn copied(p: &str) -> Undoable {
-        Undoable::Copied(p.into(), None)
+        Undoable::Landed(p.into(), None, Label::Copy)
     }
 
     fn paths(s: &UndoStack) -> Vec<PathBuf> {
         (s.entries.iter())
             .map(|(_, u)| match u {
-                Undoable::Copied(p, _) => p.clone(),
+                Undoable::Landed(p, ..) => p.clone(),
                 u => panic!("a copy: {u:?}"),
             })
             .collect()
@@ -1840,9 +1414,9 @@ mod tests {
         let mut stack = UndoStack::default();
         stack.push(copied("/old"));
         stack.push(copied("/mid"));
-        stack.push(Undoable::Batch((0..100).map(|n| copied(&format!("/big/{n}"))).collect()));
+        stack.push(Undoable::Batch(None, (0..100).map(|n| copied(&format!("/big/{n}"))).collect()));
         stack.push(copied("/new"));
-        let one = entry_bytes(&stack.entries[0]).len() as u64;
+        let one = line(stack.entries[0].0, None, &stack.entries[0].1).len() as u64;
         let max = 2 * HEAD + 2 * one + one / 2;
 
         let data = encode(&mut stack, max);
@@ -1851,28 +1425,6 @@ mod tests {
         assert_eq!(paths(&read), ["/new"].map(PathBuf::from));
         assert_eq!(paths(&stack), paths(&read), "the history keeps what it wrote");
         assert_eq!(head_of(&data).0, Some((stack.entries[0].0, crate::undo::Label::Copy)));
-    }
-
-    #[test]
-    fn each_label_reads_back_from_the_field_the_history_has_always_held() {
-        let fields = Label::ALL.map(label_field);
-        let held: [&[u8]; 11] = [
-            b"Undo Move",
-            b"Undo Rename",
-            b"Undo Delete",
-            b"Undo Copy",
-            b"Undo Extract",
-            b"Undo New",
-            b"Undo Restore",
-            b"Undo Rotate",
-            b"Undo Rights",
-            b"Undo Shortcut",
-            b"Undo Sort",
-        ];
-        assert_eq!(fields, held);
-        for label in Label::ALL {
-            assert_eq!(label_of(label_field(label)), Some(label));
-        }
     }
 
     #[test]
@@ -1985,7 +1537,7 @@ mod tests {
             let (t, a, b) = two_windows();
             let bin = FullBin::new(t.path());
             let copy = bin.file("copy");
-            a.push(Undoable::Copied(copy.clone(), crate::undo::landed(&copy)));
+            a.push(Undoable::Landed(copy.clone(), crate::undo::landed(&copy), Label::Copy));
             let mut put = b.hold_bins();
             let (undo, running) = a.take().unwrap();
             let (done, error, reversed) = undo.reverse(Some(&bin.bins), false);

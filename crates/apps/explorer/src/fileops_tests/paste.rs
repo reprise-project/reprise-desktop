@@ -777,8 +777,8 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
     let history = home.path().join("reprise-undo");
     ex.undos = SharedUndo::at(history.clone());
     let other = SharedUndo::at(history);
-    other.push(Undoable::Copied(home.path().join("x"), None));
-    other.push(Undoable::Copied(home.path().join("y"), None));
+    other.push(Undoable::Landed(home.path().join("x"), None, reprisefs::undo::Label::Copy));
+    other.push(Undoable::Landed(home.path().join("y"), None, reprisefs::undo::Label::Copy));
     let (undo, running) = other.take().expect("the other window's undo");
 
     ex.sync_undo();
@@ -1429,7 +1429,10 @@ fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
     use reprisefs::ops::Stayed;
     let (src, dest) = (PathBuf::from("/a/x.txt"), PathBuf::from("/b/x.txt"));
     let undo = Undoable::landed((&src, true), dest.clone(), false, None, None, Stayed::Whole, None);
-    assert!(matches!(&undo, Undoable::Copied(at, None) if *at == dest), "{undo:?}");
+    assert!(
+        matches!(&undo, Undoable::Landed(at, None, reprisefs::undo::Label::Copy) if *at == dest),
+        "{undo:?}"
+    );
     let was = Some(PathBuf::from("../x"));
     let undo =
         Undoable::landed((&src, true), dest, false, None, None, Stayed::Nothing, was.clone());

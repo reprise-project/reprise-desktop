@@ -17,9 +17,11 @@ use crate::extract::{
 use crate::flock::Locked;
 use crate::ops::LeftOut;
 use crate::progress::{Meter, Phase, Totals};
+use crate::undo::format;
 use crate::undo::{Rewrote, ZipFile};
 use reprisekit::controls::copyprogress::Rekey;
 use reprisekit::tr;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::Permissions;
@@ -605,15 +607,16 @@ const MOST_ROOT_BYTES: usize = 16 << 10;
 /// What a write into a zip added, for its Undo ([`crate::undo::Undoable::InZip`]): the topmost
 /// entries it added (`roots`), none of which the zip held before, so everything at or below them
 /// is new, with the count of those entries and their [`fingerprint`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entries {
+    #[serde(with = "format::roots")]
     pub roots: Vec<PathBuf>,
     pub count: u64,
     pub digest: u64,
 }
 
 /// What a write into a zip did, for its Undo ([`crate::undo::Undoable::InZip`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ZipUndo {
     /// A paste, drop or New (`made`) put `added` in: Undo takes it out ([`take_out`]).
     Added { added: Entries, made: bool },
@@ -621,7 +624,11 @@ pub enum ZipUndo {
     Deleted(Kept),
     /// The entry `from` was renamed to the one `now` fingerprints: Undo renames it back
     /// ([`rename_back`]).
-    Renamed { from: PathBuf, now: Entries },
+    Renamed {
+        #[serde(with = "format::inner")]
+        from: PathBuf,
+        now: Entries,
+    },
 }
 
 /// What a rewrite leaves for Undo.

@@ -5,6 +5,7 @@ use super::*;
 use crate::bindir::{CLEARING, ClearingStep};
 use crate::removal::{Removal, RemoveEvent, RemoveJob};
 use crate::trash;
+use crate::trash::Trashed;
 use std::process::{Child, Command, Stdio};
 
 const STEPS: [ClearingStep; 5] = [
