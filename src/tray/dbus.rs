@@ -84,15 +84,9 @@ impl Events {
 }
 
 struct Shell {
-    events: Events,
-    pads: crate::tabletpad::Shared,
-    programs: Arc<Mutex<Programs>>,
-    ending: Ending,
+    kept: Arc<Kept>,
     host_only: HostOnly,
 }
-
-/// The bus names whose End Task closed windows without End Program.
-type Ending = Arc<Mutex<HashSet<String>>>;
 
 impl Shell {
     /// For a caller outside a sandbox, as each method of the interface is.
@@ -103,7 +97,7 @@ impl Shell {
         ev: TrayEvent,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, hdr).await?;
-        self.events.emit(ev);
+        self.kept.events.emit(ev);
         Ok(())
     }
 
@@ -116,14 +110,14 @@ impl Shell {
     ) -> zbus::fdo::Result<Option<T>> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        self.events.emit(ev(reply));
+        self.kept.events.emit(ev(reply));
         Ok(answer.recv().await.ok())
     }
 
     /// Returns the sender's name, noted so its leaving is told.
     fn ending(&self, hdr: &Header<'_>) -> Option<String> {
         let name = hdr.sender()?.to_string();
-        lock(&self.ending).insert(name.clone());
+        lock(&self.kept.ending).insert(name.clone());
         Some(name)
     }
 
@@ -298,7 +292,7 @@ impl Shell {
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &hdr).await?;
         let saver = saver_preview(saver).map_err(zbus::fdo::Error::InvalidArgs)?;
-        self.events.emit(TrayEvent::PreviewScreenSaver(saver));
+        self.kept.events.emit(TrayEvent::PreviewScreenSaver(saver));
         Ok(())
     }
 
@@ -473,7 +467,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<Vec<reprisebus::tray::PadWire>> {
         self.host_only.check(conn, &hdr).await?;
-        let pads = lock(&self.pads);
+        let pads = lock(&self.kept.pads);
         Ok(pads.iter().map(reprisebus::tray::Pad::wire).collect())
     }
 
@@ -484,7 +478,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<Vec<(String, String)>> {
         self.host_only.check(conn, &hdr).await?;
-        Ok(lock(&self.programs).0.clone())
+        Ok(lock(&self.kept.programs).0.clone())
     }
 }
 
@@ -508,15 +502,6 @@ pub(super) async fn installed_caller(
 
 type Icons = Arc<Mutex<IconCache>>;
 
-/// As [`TrayCommand::Apps`] last sent it: desktop entries are never read on this thread.
-type Apps = Arc<Mutex<Arc<[reprisefs::apps::AppEntry]>>>;
-
-/// The pid of each connection that sent a task button entry.
-type Launchers = Arc<Mutex<HashMap<String, u32>>>;
-
-/// Px, set by [`TrayCommand::IconSizes`].
-type Sizes = Arc<Mutex<Vec<i32>>>;
-
 /// As the compositor runs it: options clamped as config.toml's are, an empty folder the Pictures
 /// folder.
 fn saver_preview(
@@ -534,10 +519,6 @@ fn saver_preview(
     .clamped();
     let folder = (!p.folder.is_empty()).then(|| std::path::PathBuf::from(p.folder));
     Ok(repriseconf::config::ScreensaverConfig { kind, options, folder })
-}
-
-fn sizes_now(sizes: &Sizes) -> Vec<i32> {
-    lock(sizes).clone()
 }
 
 enum Wake {
@@ -618,7 +599,7 @@ type WatcherItems = Arc<Mutex<Vec<Published>>>;
 
 struct Loop {
     conn: Connection,
-    events: Events,
+    kept: Arc<Kept>,
     items: HashMap<String, TrayItem>,
     fetching: HashMap<String, Fetch>,
     next_fetch: u64,
@@ -631,26 +612,14 @@ struct Loop {
     published: Option<WatcherItems>,
     /// While another process holds the watcher's name.
     idle_watcher: Option<(WatcherItems, async_channel::Receiver<Wake>)>,
-    screensaver: screensaver::Shared,
-    view: view::Shared,
     streams: SelectAll<BoxStream<'static, Wake>>,
-    appearance: Arc<Mutex<Appearance>>,
-    icons: Icons,
-    sizes: Sizes,
-    senders: Arc<Mutex<Senders>>,
-    programs: Arc<Mutex<Programs>>,
-    launchers: Launchers,
-    ending: Ending,
-    identities: Arc<Identities>,
-    apps: Apps,
     /// Our names that another connection holds.
     taken: HashSet<&'static str>,
-    keeps_tray: bool,
 }
 
 impl Loop {
     fn emit(&self, ev: TrayEvent) {
-        self.events.emit(ev);
+        self.kept.events.emit(ev);
     }
 
     /// The watch comes first, so a change the item makes while being read is read as well.
@@ -702,7 +671,7 @@ impl Loop {
 
     /// Notification `id`'s signals, addressed to its sender: a typed reply or token is for it alone.
     async fn to_sender(&self, id: u32) -> Option<SignalEmitter<'static>> {
-        let sender = lock(&self.senders).0.get(&id)?.0.clone();
+        let sender = lock(&self.kept.senders).0.get(&id)?.0.clone();
         let name = zbus::names::BusName::try_from(sender).ok()?;
         let iface = self.notifications().await.ok()?;
         Some(iface.signal_emitter().to_owned().set_destination(name))
@@ -729,14 +698,13 @@ impl Loop {
             key.clone(),
             Fetch { id: fetch, reading: reading.clone(), again: false, retry, _stop: stop },
         );
-        let (conn, icons, sizes) = (self.conn.clone(), self.icons.clone(), self.sizes.clone());
-        let (identities, apps) = (self.identities.clone(), self.apps.clone());
+        let (conn, kept) = (self.conn.clone(), self.kept.clone());
         let read = async move {
             if !settle.is_zero() {
                 async_io::Timer::after(settle).await;
             }
             reading.store(true, Ordering::Relaxed);
-            let read = fetch_item(&conn, &icons, &sizes, &identities, &apps, &bus, &path).await;
+            let read = fetch_item(&conn, &kept, &bus, &path).await;
             let decoded = read.as_ref().is_none_or(|r| r.1);
             let item = read.map(|r| Box::new(r.0));
             Wake::Fetched { key, fetch, item, decoded }
@@ -834,12 +802,12 @@ impl Loop {
     /// Items read and notifications sent before the first index named no program: they are named
     /// with it.
     fn take_apps(&mut self, apps: Arc<[reprisefs::apps::AppEntry]>) {
-        let first = !apps.is_empty() && lock(&self.apps).is_empty();
-        *lock(&self.apps) = apps.clone();
+        let first = !apps.is_empty() && lock(&self.kept.apps).is_empty();
+        *lock(&self.kept.apps) = apps.clone();
         if !first {
             return;
         }
-        let named = lock(&self.programs).named(&apps);
+        let named = lock(&self.kept.programs).named(&apps);
         if !named.is_empty() {
             self.emit(TrayEvent::NotifyNames(named));
         }
@@ -890,7 +858,7 @@ impl Loop {
         match cmd {
             TrayCommand::Click { id, x, y, kind, token, by_key } => {
                 if let Some(p) = peer(&id) {
-                    let (conn, events) = (self.conn.clone(), self.events.clone());
+                    let (conn, events) = (self.conn.clone(), self.kept.events.clone());
                     self.spawn(async move {
                         if let Some(token) = &token {
                             provide_token(&conn, &p, token).await;
@@ -922,7 +890,7 @@ impl Loop {
                 // The main loop waits on this: an unreachable item or unreadable menu answers with
                 // an empty list rather than with silence.
                 let p = peer(&id);
-                let (conn, events) = (self.conn.clone(), self.events.clone());
+                let (conn, events) = (self.conn.clone(), self.kept.events.clone());
                 self.spawn(async move {
                     let items = match p {
                         Some(p) => get_layout(&conn, &p, parent).await.unwrap_or_default(),
@@ -944,9 +912,9 @@ impl Loop {
                 if let Some(to) = self.to_sender(id).await {
                     let _ = Notifications::notification_closed(&to, id, reason).await;
                 }
-                lock(&self.senders).0.remove(&id);
+                lock(&self.kept.senders).0.remove(&id);
             }
-            TrayCommand::View(v) => view::set(&self.conn, &self.view, v).await,
+            TrayCommand::View(v) => view::set(&self.conn, &self.kept.view, v).await,
             TrayCommand::Replied { id, text } => {
                 if let Some(to) = self.to_sender(id).await {
                     let _ = Notifications::notification_replied(&to, id, &text).await;
@@ -960,7 +928,9 @@ impl Loop {
                     let _ = Notifications::action_invoked(&to, id, &key).await;
                 }
             }
-            TrayCommand::Appearance(a) => settings::update(&self.conn, &self.appearance, *a).await,
+            TrayCommand::Appearance(a) => {
+                settings::update(&self.conn, &self.kept.appearance, *a).await
+            }
             TrayCommand::IconTheme(theme) => self.retheme(theme),
             TrayCommand::Apps(apps) => self.take_apps(apps),
             TrayCommand::IconSizes(sizes) => self.resize_icons(sizes),
@@ -976,7 +946,7 @@ impl Loop {
         use zbus::fdo::{RequestNameFlags, RequestNameReply};
         let flags = retake_flags();
         let queued = flags.difference(RequestNameFlags::DO_NOT_QUEUE);
-        let tray = match self.keeps_tray {
+        let tray = match self.kept.keeps_tray {
             true => flags.difference(RequestNameFlags::ALLOW_REPLACEMENT),
             false => flags,
         };
@@ -1016,7 +986,7 @@ impl Loop {
 
     /// For `IconPixmap` entries and named icons at `sizes`.
     fn resize_icons(&mut self, sizes: Vec<i32>) {
-        *lock(&self.sizes) = sizes;
+        *lock(&self.kept.sizes) = sizes;
         let keys: Vec<String> = self.items.keys().cloned().collect();
         for key in keys {
             self.refresh_item(&key);
@@ -1025,7 +995,7 @@ impl Loop {
 
     /// For named icons from the new theme.
     fn retheme(&mut self, theme: Arc<IconTheme>) {
-        *lock(&self.icons) = IconCache::sharing(theme);
+        *lock(&self.kept.icons) = IconCache::sharing(theme);
         let keys: Vec<String> = self.items.keys().cloned().collect();
         for key in keys {
             self.refresh_item(&key);
@@ -1037,7 +1007,7 @@ impl Loop {
         let Some((sender, app, props)) = launcherentry::update_of(m) else {
             return;
         };
-        let known = lock(&self.launchers).get(&sender).copied();
+        let known = lock(&self.kept.launchers).get(&sender).copied();
         let pid = match known {
             Some(pid) => pid,
             None => match reprisebus::process_id(&self.conn, &sender).await {
@@ -1045,7 +1015,7 @@ impl Loop {
                 Err(e) => return log::debug!("launcher entries: no pid for {sender}: {e}"),
             },
         };
-        lock(&self.launchers).insert(sender.clone(), pid);
+        lock(&self.kept.launchers).insert(sender.clone(), pid);
         self.emit(TrayEvent::Launcher(launcherentry::Msg::Update { sender, pid, app, props }));
     }
 
@@ -1057,17 +1027,17 @@ impl Loop {
     /// Drops what `name` registered, inhibited, sent or watched.
     async fn left(&mut self, name: &str) {
         self.remove_items_on(name).await;
-        self.identities.forget(name);
-        if lock(&self.senders).sent_by(name) {
+        self.kept.identities.forget(name);
+        if lock(&self.kept.senders).sent_by(name) {
             self.emit(TrayEvent::NotifySenderGone(name.to_string()));
         }
-        if lock(&self.launchers).remove(name).is_some() {
+        if lock(&self.kept.launchers).remove(name).is_some() {
             self.emit(TrayEvent::Launcher(launcherentry::Msg::Gone(name.to_string())));
         }
-        if lock(&self.ending).remove(name) {
+        if lock(&self.kept.ending).remove(name) {
             self.emit(TrayEvent::EndTaskCallerLeft(name.to_string()));
         }
-        let dropped = self.screensaver.update(|h| h.forget(name));
+        let dropped = self.kept.screensaver.update(|h| h.forget(name));
         if dropped > 0 {
             log::info!("screensaver: {name} left the bus; {dropped} cookie(s) dropped");
         }
@@ -1076,11 +1046,11 @@ impl Loop {
     /// On a new connection: the old one never heard peers that left meanwhile go. On another bus
     /// every peer is gone.
     async fn forget_gone(&mut self, same_bus: bool) {
-        self.identities.clear();
-        let mut names: HashSet<String> = self.screensaver.holders().into_iter().collect();
-        names.extend(lock(&self.senders).0.values().map(|s| s.0.clone()));
-        names.extend(lock(&self.launchers).keys().cloned());
-        names.extend(lock(&self.ending).iter().cloned());
+        self.kept.identities.clear();
+        let mut names: HashSet<String> = self.kept.screensaver.holders().into_iter().collect();
+        names.extend(lock(&self.kept.senders).0.values().map(|s| s.0.clone()));
+        names.extend(lock(&self.kept.launchers).keys().cloned());
+        names.extend(lock(&self.kept.ending).iter().cloned());
         for name in names {
             if !same_bus || reprisebus::on_bus(&self.conn, &name).await == Some(false) {
                 self.left(&name).await;
@@ -1210,20 +1180,15 @@ fn screensaver_flags(defers: bool) -> zbus::fdo::RequestNameFlags {
 }
 
 /// On both its paths, then asks for the name.
-async fn host_screensaver(
-    conn: &Connection,
-    shared: &screensaver::Shared,
-    identities: &Arc<Identities>,
-    defers: bool,
-) -> Result<(), String> {
+async fn host_screensaver(conn: &Connection, kept: &Kept) -> Result<(), String> {
     for path in SCREENSAVER_PATHS {
-        let (shared, identities) = (shared.clone(), identities.clone());
+        let (shared, identities) = (kept.screensaver.clone(), kept.identities.clone());
         conn.object_server()
             .at(path, screensaver::ScreenSaver { shared, identities })
             .await
             .map_err(|e| format!("object server (screensaver): {e}"))?;
     }
-    match own(conn, SCREENSAVER_NAME, screensaver_flags(defers)).await {
+    match own(conn, SCREENSAVER_NAME, screensaver_flags(kept.defers)).await {
         Ok(_) => log::info!("screensaver: hosting {SCREENSAVER_NAME}"),
         Err(e) => log::info!("screensaver: {SCREENSAVER_NAME}: {e}; inhibits go to its owner"),
     }
@@ -1244,35 +1209,36 @@ pub(super) async fn own(
 }
 
 /// What outlives a connection to the bus.
-struct Kept {
-    events: Events,
+pub(super) struct Kept {
+    pub(super) events: Events,
     commands: async_channel::Receiver<TrayCommand>,
     appearance: Arc<Mutex<Appearance>>,
     icons: Icons,
-    sizes: Sizes,
+    /// Px, set by [`TrayCommand::IconSizes`].
+    sizes: Mutex<Vec<i32>>,
     pads: crate::tabletpad::Shared,
-    senders: Arc<Mutex<Senders>>,
-    programs: Arc<Mutex<Programs>>,
-    launchers: Launchers,
-    ending: Ending,
+    senders: Mutex<Senders>,
+    programs: Mutex<Programs>,
+    /// The pid of each connection that sent a task button entry.
+    launchers: Mutex<HashMap<String, u32>>,
+    /// The bus names whose End Task closed windows without End Program.
+    ending: Mutex<HashSet<String>>,
     identities: Arc<Identities>,
-    apps: Apps,
+    /// As [`TrayCommand::Apps`] last sent it: desktop entries are never read on this thread.
+    apps: Mutex<Arc<[reprisefs::apps::AppEntry]>>,
     screensaver: screensaver::Shared,
-    view: view::Shared,
+    pub(super) view: view::Shared,
     /// [`reprisebus::view::name`]; None outside a logind session.
     view_name: Option<String>,
     /// So a notification's id is never reused by a later connection.
-    next_id: Arc<AtomicU32>,
+    next_id: AtomicU32,
     defers: bool,
     keeps_tray: bool,
 }
 
 /// `address` None is the session bus.
-async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
-    let events = kept.events.clone();
+async fn setup(kept: &Arc<Kept>, address: Option<&str>) -> Result<Loop, String> {
     let flags = name_flags(kept.defers);
-    let (icons, senders, identities) =
-        (kept.icons.clone(), kept.senders.clone(), kept.identities.clone());
     let builder = match address {
         Some(address) => zbus::connection::Builder::address(address),
         None => zbus::connection::Builder::session(),
@@ -1317,54 +1283,26 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     let host_name = format!("org.kde.StatusNotifierHost-{}", std::process::id());
     let (reg_tx, reg_rx) = async_channel::unbounded::<Wake>();
     let published = Arc::new(Mutex::new(Vec::new()));
-    let watcher =
-        Watcher { items: published.clone(), registrations: reg_tx, identities: identities.clone() };
+    let identities = kept.identities.clone();
+    let watcher = Watcher { items: published.clone(), registrations: reg_tx, identities };
     conn.object_server()
         .at(WATCHER_PATH, watcher)
         .await
         .map_err(|e| format!("object server: {e}"))?;
     conn.object_server()
-        .at(
-            NOTIFY_PATH,
-            Notifications {
-                events: events.clone(),
-                next_id: kept.next_id.clone(),
-                senders: senders.clone(),
-                programs: kept.programs.clone(),
-                icons: icons.clone(),
-                identities: identities.clone(),
-                apps: kept.apps.clone(),
-                turns: Default::default(),
-            },
-        )
+        .at(NOTIFY_PATH, Notifications { kept: kept.clone(), turns: Default::default() })
         .await
         .map_err(|e| format!("object server (notifications): {e}"))?;
-    let screensaver = kept.screensaver.clone();
-    host_screensaver(&conn, &screensaver, &identities, kept.defers).await?;
+    host_screensaver(&conn, kept).await?;
     if let Some(name) = &kept.view_name {
-        let object = view::ViewObject {
-            view: kept.view.clone(),
-            events: events.clone(),
-            host_only: HostOnly::default(),
-        };
-        view::host(&conn, object, name).await?;
+        view::host(&conn, kept.clone(), name).await?;
     }
-    let current = kept.appearance.clone();
     conn.object_server()
-        .at(SETTINGS_PATH, Settings { current: current.clone() })
+        .at(SETTINGS_PATH, Settings { current: kept.appearance.clone() })
         .await
         .map_err(|e| format!("object server (settings): {e}"))?;
     conn.object_server()
-        .at(
-            reprisebus::tray::PATH,
-            Shell {
-                events: events.clone(),
-                pads: kept.pads.clone(),
-                programs: kept.programs.clone(),
-                ending: kept.ending.clone(),
-                host_only: HostOnly::default(),
-            },
-        )
+        .at(reprisebus::tray::PATH, Shell { kept: kept.clone(), host_only: HostOnly::default() })
         .await
         .map_err(|e| format!("object server (tray): {e}"))?;
     let mut taken = HashSet::new();
@@ -1430,7 +1368,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
 
     let serving = Loop {
         conn,
-        events,
+        kept: kept.clone(),
         items: HashMap::new(),
         fetching: HashMap::new(),
         next_fetch: 0,
@@ -1440,20 +1378,8 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         muted_for: MUTED_FOR,
         published,
         idle_watcher,
-        screensaver,
-        view: kept.view.clone(),
         streams,
-        appearance: current,
-        icons,
-        sizes: kept.sizes.clone(),
-        senders,
-        programs: kept.programs.clone(),
-        launchers: kept.launchers.clone(),
-        ending: kept.ending.clone(),
-        identities,
-        apps: kept.apps.clone(),
         taken,
-        keeps_tray: kept.keeps_tray,
     };
     serving.tell_remote_server().await;
     Ok(serving)
@@ -1466,7 +1392,7 @@ fn push_known_item(streams: &mut SelectAll<BoxStream<'static, Wake>>, bus: Strin
 
 /// Connects again whenever the connection is lost, until a shutdown or a first connection that
 /// can't be set up.
-async fn serve(kept: &Kept, address: Option<&str>) {
+async fn serve(kept: &Arc<Kept>, address: Option<&str>) {
     let mut pause = Duration::ZERO;
     let mut bus = None;
     loop {
@@ -1519,26 +1445,26 @@ pub fn start(
         .name("tray-dbus".into())
         .spawn(move || {
             let view = view::unseen();
-            let kept = Kept {
+            let kept = Arc::new(Kept {
                 events: events.clone(),
                 commands: rx,
                 appearance: Arc::new(Mutex::new(appearance)),
                 icons: Arc::new(Mutex::new(IconCache::sharing(icon_theme))),
-                sizes: Arc::new(Mutex::new(icon_sizes)),
+                sizes: Mutex::new(icon_sizes),
                 pads,
-                senders: Arc::default(),
-                programs: Arc::default(),
-                launchers: Arc::default(),
-                ending: Arc::default(),
+                senders: Mutex::default(),
+                programs: Mutex::default(),
+                launchers: Mutex::default(),
+                ending: Mutex::default(),
                 identities: Arc::default(),
-                apps: Arc::new(Mutex::new(Arc::from([]))),
+                apps: Mutex::new(Arc::from([])),
                 screensaver: screensaver::Shared::new(events, view.clone()),
                 view,
                 view_name: names.view,
-                next_id: Arc::new(AtomicU32::new(1)),
+                next_id: AtomicU32::new(1),
                 defers: names.defers,
                 keeps_tray: names.keeps_tray,
-            };
+            });
             zbus::block_on(serve(&kept, None));
         })
         .ok()?;

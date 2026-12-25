@@ -578,17 +578,32 @@ fn test_events() -> (Events, Receiver<TrayEvent>) {
     (tx, events)
 }
 
-fn test_notes(events: Events, senders: Arc<Mutex<Senders>>) -> Notifications {
-    Notifications {
-        events,
-        next_id: Arc::new(AtomicU32::new(1)),
-        senders,
-        programs: Arc::default(),
+fn test_kept(events: Events) -> Kept {
+    let view = view::unseen();
+    Kept {
+        events: events.clone(),
+        commands: async_channel::unbounded().1,
+        appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
         icons: hicolor(),
+        sizes: Mutex::new(vec![16]),
+        pads: Arc::default(),
+        senders: Mutex::default(),
+        programs: Mutex::default(),
+        launchers: Mutex::default(),
+        ending: Mutex::default(),
         identities: Arc::default(),
-        apps: Arc::new(Mutex::new(Arc::from([]))),
-        turns: Default::default(),
+        apps: Mutex::new(Arc::from([])),
+        screensaver: screensaver::Shared::new(events, view.clone()),
+        view,
+        view_name: None,
+        next_id: AtomicU32::new(1),
+        defers: false,
+        keeps_tray: true,
     }
+}
+
+fn test_notes(kept: &Arc<Kept>) -> Notifications {
+    Notifications { kept: kept.clone(), turns: Default::default() }
 }
 
 /// The member and destination of each signal sent for `cmd`, notification 5 being `:1.1`'s.
@@ -596,10 +611,10 @@ fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
     let (tx, _events) = test_events();
     zbus::block_on(async {
         let (ours, theirs) = peers(Duration::from_secs(10)).await;
-        let mut lp = test_loop(ours.clone(), tx.clone());
-        let notes = test_notes(tx, lp.senders.clone());
+        let mut lp = test_loop(ours.clone(), tx);
+        let notes = test_notes(&lp.kept);
         reprisebus::testbus::serve_to(&ours, &theirs, NOTIFY_PATH, notes).await;
-        lock(&lp.senders).0.insert(5, (":1.1".into(), "mail".into(), None));
+        lock(&lp.kept.senders).0.insert(5, (":1.1".into(), "mail".into(), None));
         let mut signals = zbus::MessageStream::from(&theirs);
         lp.handle_command(cmd).await;
         // The end marker follows the command's signals.
@@ -647,15 +662,15 @@ fn a_notifications_signals_go_only_to_its_sender() {
 fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
     let bus = reprisebus::testbus::bus();
     let (tx, events) = test_events();
-    let senders = Arc::<Mutex<Senders>>::default();
-    let notes = test_notes(tx, senders.clone());
+    let kept = Arc::new(test_kept(tx));
+    let notes = test_notes(&kept);
     zbus::block_on(async {
         let server = reprisebus::testbus::connect(&bus.1).await;
         reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
         let client = reprisebus::testbus::connect(&bus.1).await;
         let me = client.unique_name().unwrap().to_string();
         let open = (me.clone(), "drives".to_string(), None);
-        lock(&senders).0.insert(5, open);
+        lock(&kept.senders).0.insert(5, open);
         let mut asked = Vec::new();
         for _ in 0..2 {
             let to = server.unique_name().unwrap().to_owned();
@@ -664,7 +679,7 @@ fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
                 client.call_method(Some(to), NOTIFY_PATH, Some(NOTIFY_NAME), close, &(5u32,));
             call.await.unwrap();
             asked.push(events.try_recv().unwrap());
-            lock(&senders).0.remove(&5);
+            lock(&kept.senders).0.remove(&5);
         }
         assert!(matches!(asked[0], TrayEvent::CloseRequest(5)));
         assert!(matches!(&asked[1], TrayEvent::TakeBack { id: 5, sender } if *sender == me));
@@ -672,10 +687,9 @@ fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
 }
 
 fn test_loop(conn: Connection, events: Events) -> Loop {
-    let view = view::unseen();
     Loop {
         conn,
-        events: events.clone(),
+        kept: Arc::new(test_kept(events)),
         items: HashMap::new(),
         fetching: HashMap::new(),
         next_fetch: 0,
@@ -685,20 +699,8 @@ fn test_loop(conn: Connection, events: Events) -> Loop {
         muted_for: MUTED_FOR,
         published: None,
         idle_watcher: None,
-        screensaver: screensaver::Shared::new(events, view.clone()),
-        view,
         streams: SelectAll::new(),
-        appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
-        icons: Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[])))),
-        sizes: Arc::new(Mutex::new(vec![16])),
-        senders: Arc::default(),
-        programs: Arc::default(),
-        launchers: Arc::default(),
-        ending: Arc::default(),
-        identities: Arc::default(),
-        apps: Arc::new(Mutex::new(Arc::from([]))),
         taken: HashSet::new(),
-        keeps_tray: true,
     }
 }
 
@@ -1281,14 +1283,8 @@ fn an_items_overlay_pixmap_is_read_with_its_other_properties() {
             }
             None
         };
-        let icons: Icons = Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[]))));
-        let sizes: Sizes = Arc::new(Mutex::new(vec![16]));
-        let identities = Identities::default();
-        let fetch = async {
-            let apps: Apps = Arc::new(Mutex::new(Arc::from([])));
-            let read = fetch_item(&ours, &icons, &sizes, &identities, &apps, ":1.1", "/item").await;
-            read.map(|r| r.0)
-        };
+        let kept = test_kept(test_events().0);
+        let fetch = async { fetch_item(&ours, &kept, ":1.1", "/item").await.map(|r| r.0) };
         futures_lite::future::or(fetch, serve).await
     });
     let item = got.expect("the item is read");
@@ -1337,14 +1333,14 @@ fn a_notification_hint_that_came_before_the_first_app_index_is_named_with_it() {
         let (ours, _theirs) = peers(Duration::from_secs(10)).await;
         let mut lp = test_loop(ours, tx);
         {
-            let mut programs = lock(&lp.programs);
+            let mut programs = lock(&lp.kept.programs);
             programs.saw("reprise-updates", "reprise-updates");
             programs.owe("reprise-updates");
             programs.saw("chat", "chat");
         }
         lp.take_apps(apps.clone());
         lp.take_apps(apps.clone());
-        lock(&lp.programs).0.clone()
+        lock(&lp.kept.programs).0.clone()
     });
     let renamed = ("reprise-updates".to_string(), "Software Updates".to_string());
     assert_eq!(named, [renamed.clone(), ("chat".into(), "chat".into())]);
@@ -1370,7 +1366,7 @@ async fn screensaver_on(bus: &str) -> (Loop, Connection) {
     let (tx, _events) = test_events();
     let conn = zbus::connection::Builder::address(bus).build().await.unwrap();
     let lp = test_loop(conn.clone(), tx);
-    host_screensaver(&conn, &lp.screensaver, &lp.identities, false).await.unwrap();
+    host_screensaver(&conn, &lp.kept).await.unwrap();
     (lp, conn)
 }
 
@@ -1475,10 +1471,8 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
     zbus::block_on(async {
         let (tx, events) = test_events();
         let ours = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
-        let mut lp = test_loop(ours.clone(), tx.clone());
-        let object =
-            view::ViewObject { view: lp.view.clone(), events: tx, host_only: HostOnly::default() };
-        view::host(&ours, object, "reprise.view.session7").await.unwrap();
+        let mut lp = test_loop(ours.clone(), tx);
+        view::host(&ours, lp.kept.clone(), "reprise.view.session7").await.unwrap();
         let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         let owner = reprisebus::name_owner(&other, "reprise.view.session7").await;
         assert_eq!(owner.as_deref(), ours.unique_name().map(|n| n.as_str()));
@@ -1566,7 +1560,7 @@ fn a_login_managers_session_taking_its_names_back_leaves_the_tray_to_a_later_one
         let ours = connect().await;
         let (tx, _events) = test_events();
         let mut lp = test_loop(ours.clone(), tx);
-        lp.keeps_tray = false;
+        Arc::get_mut(&mut lp.kept).unwrap().keeps_tray = false;
         lp.retake_names().await;
         let tray = reprisebus::tray::NAME;
         let us = ours.unique_name().map(|n| n.to_string());
@@ -1656,7 +1650,9 @@ fn a_name_held_at_log_on_is_taken_once_free_but_for_the_notifications_or_when_th
             for name in names {
                 own(&holder, name, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE).await.unwrap();
             }
-            let (kept, commands, events) = test_kept(defers);
+            let (tx, events) = test_events();
+            let (commands, rx) = async_channel::unbounded();
+            let kept = Arc::new(Kept { commands: rx, defers, ..test_kept(tx) });
             let tray = setup(&kept, Some(&bus.1)).await.unwrap();
             let ours = tray.conn.unique_name().map(|n| n.to_string());
             let script = async {
@@ -1809,14 +1805,12 @@ fn notified_with_body(
     body: &str,
 ) -> (Notification, Senders) {
     let (tx, events) = test_events();
-    let identities = proc.map_or_else(Identities::default, Identities::under);
-    let senders = Arc::<Mutex<Senders>>::default();
+    let identities = Arc::new(proc.map_or_else(Identities::default, Identities::under));
+    let kept = Arc::new(Kept { identities, ..test_kept(tx) });
     zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
         let client = connect().build().await.unwrap();
-        let notes =
-            Notifications { identities: Arc::new(identities), ..test_notes(tx, senders.clone()) };
-        let serving = connect().serve_at(NOTIFY_PATH, notes);
+        let serving = connect().serve_at(NOTIFY_PATH, test_notes(&kept));
         let server = serving.build().await.unwrap();
         let hints = HashMap::from([("desktop-entry", Variant::from(entry))]);
         let body = (app_name, 0u32, "", "Hi", body, Vec::<&str>::new(), hints, -1i32);
@@ -1825,7 +1819,7 @@ fn notified_with_body(
         call.await.unwrap();
     });
     match events.recv_timeout(Duration::from_secs(5)) {
-        Ok(TrayEvent::Notify(n)) => (n, std::mem::take(&mut lock(&senders))),
+        Ok(TrayEvent::Notify(n)) => (n, std::mem::take(&mut lock(&kept.senders))),
         _ => panic!("no notification shown"),
     }
 }
@@ -1839,7 +1833,7 @@ fn of_two_calls_for_one_notification_sent_at_once_the_later_one_holds() {
     let (tx, events) = test_events();
     let shown = zbus::block_on(async {
         let server = observer(&bus).await;
-        let notes = test_notes(tx, Arc::default());
+        let notes = test_notes(&Arc::new(test_kept(tx)));
         reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
         let client = observer(&bus).await;
         let to = server.unique_name().unwrap().to_string();
@@ -1958,12 +1952,9 @@ fn served_item(
         // Served from the start: an object added once the connection runs may miss a call.
         let theirs = connect().serve_at("/item", item).build().await.unwrap();
         let ours = connect().method_timeout(METHOD_TIMEOUT).build().await.unwrap();
-        let icons: Icons = Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[]))));
-        let sizes: Sizes = Arc::new(Mutex::new(vec![16]));
+        let kept = Kept { identities: Arc::new(identities), ..test_kept(test_events().0) };
         let owner = theirs.unique_name().unwrap().to_string();
-        let apps: Apps = Arc::new(Mutex::new(Arc::from([])));
-        let read = fetch_item(&ours, &icons, &sizes, &identities, &apps, &owner, "/item").await;
-        read.map(|r| r.0)
+        fetch_item(&ours, &kept, &owner, "/item").await.map(|r| r.0)
     })
     .expect("the item is read")
 }
@@ -2570,33 +2561,6 @@ impl Relay {
     }
 }
 
-fn test_kept(defers: bool) -> (Kept, async_channel::Sender<TrayCommand>, Receiver<TrayEvent>) {
-    let (events, heard) = test_events();
-    let (commands, rx) = async_channel::unbounded();
-    let view = view::unseen();
-    let kept = Kept {
-        events: events.clone(),
-        commands: rx,
-        appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
-        icons: hicolor(),
-        sizes: Arc::new(Mutex::new(vec![16])),
-        pads: Arc::default(),
-        senders: Arc::default(),
-        programs: Arc::default(),
-        launchers: Arc::default(),
-        ending: Arc::default(),
-        identities: Arc::default(),
-        apps: Arc::new(Mutex::new(Arc::from([]))),
-        screensaver: screensaver::Shared::new(events, view.clone()),
-        view,
-        view_name: None,
-        next_id: Arc::new(AtomicU32::new(1)),
-        defers,
-        keeps_tray: true,
-    };
-    (kept, commands, heard)
-}
-
 /// A tray serving on `bus` through a [`Relay`], its setup done.
 struct Relayed {
     relay: Relay,
@@ -2608,7 +2572,9 @@ struct Relayed {
 impl Relayed {
     fn on(bus: &reprisebus::testbus::Bus) -> Relayed {
         let relay = Relay::to(&bus.1);
-        let (kept, commands, heard) = test_kept(false);
+        let (tx, heard) = test_events();
+        let (commands, rx) = async_channel::unbounded();
+        let kept = Arc::new(Kept { commands: rx, ..test_kept(tx) });
         let address = relay.address.clone();
         // A cut before setup ends fails the first connection, which serve never retries, and a
         // peer acting on the first name it sees can beat setup to the later ones.
@@ -2802,13 +2768,7 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
 
 /// Reads processes under `proc`.
 fn test_shell(events: Events, proc: &std::path::Path) -> Shell {
-    Shell {
-        events,
-        pads: Arc::default(),
-        programs: Arc::default(),
-        ending: Arc::default(),
-        host_only: HostOnly::under(proc),
-    }
+    Shell { kept: Arc::new(test_kept(events)), host_only: HostOnly::under(proc) }
 }
 
 /// The tray serving `shell` on `bus`, its unique name, and a peer.
