@@ -2213,31 +2213,29 @@ fn hung_icon_reads_keep_their_places_and_the_decodes_past_them_give_up() {
 }
 
 #[test]
-fn one_apps_flood_of_decodes_waits_behind_its_own_share_and_another_apps_runs() {
-    use std::sync::atomic::Ordering::SeqCst;
+fn one_apps_flood_of_decodes_gets_its_own_share_and_another_apps_runs() {
     let decoders = decoders::Decoders::new(decoders::Limits { within: CEILING, ..DECODE_LIMITS });
-    let ran = Arc::new(AtomicUsize::new(0));
+    let (release, gate) = async_channel::bounded::<()>(1);
     let flood = (0..40).map(|_| {
-        let ran = ran.clone();
+        let gate = gate.clone();
         decoders.run("flood", move || {
-            ran.fetch_add(1, SeqCst);
-            std::thread::sleep(Duration::from_millis(100));
+            let _ = gate.recv_blocking();
         })
     });
     let other = async {
-        async_io::Timer::after(Duration::from_millis(20)).await;
-        decoders.run("other", || 7).await
+        let other = decoders.run("other", || 7).await;
+        drop(release);
+        other
     };
     let (flood, other) =
         zbus::block_on(async { futures_util::join!(futures_util::future::join_all(flood), other) });
-    assert_eq!(other, Some(7), "another app's decode runs");
-    assert_eq!(ran.load(SeqCst), 4, "the flooding app's share ran");
-    assert_eq!(flood.iter().filter(|d| d.is_some()).count(), 4);
+    assert_eq!(other, Some(7), "another app's decode runs while the flood's hang");
+    assert_eq!(flood.iter().filter(|d| d.is_some()).count(), 4, "the flooding app's share");
 }
 
 #[test]
 fn a_decode_gets_its_whole_time_once_a_place_is_free() {
-    let within = Duration::from_millis(300);
+    let within = Duration::from_secs(1);
     let decoders =
         decoders::Decoders::new(decoders::Limits { threads: 1, per_app: 4, wait: CEILING, within });
     let (release, gate) = async_channel::bounded::<()>(1);
@@ -2250,7 +2248,7 @@ fn a_decode_gets_its_whole_time_once_a_place_is_free() {
         (decoded, queued.elapsed())
     };
     let free = async {
-        async_io::Timer::after(within * 2).await;
+        async_io::Timer::after(within * 6 / 5).await;
         drop(release);
     };
     let (_, (second, took), ()) = zbus::block_on(async { futures_util::join!(held, second, free) });
