@@ -709,7 +709,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         ending: Arc::default(),
         identities: Arc::default(),
         apps: Arc::new(Mutex::new(Arc::from([]))),
-        taken: HashMap::new(),
+        taken: HashSet::new(),
         keeps_tray: true,
     }
 }
@@ -1688,6 +1688,45 @@ fn names_a_starting_session_took_and_let_go_come_back_to_the_running_tray() {
 }
 
 #[test]
+fn names_another_program_holds_at_log_on_are_taken_once_it_ends_unless_the_session_defers() {
+    for defers in [false, true] {
+        let bus = reprisebus::testbus::bus_with_no_services();
+        zbus::block_on(async {
+            let holder = observer(&bus).await;
+            let watcher = Watcher {
+                items: Arc::default(),
+                registrations: async_channel::unbounded().0,
+                identities: Arc::default(),
+            };
+            reprisebus::testbus::serve(&holder, WATCHER_PATH, watcher).await;
+            let names = [NOTIFY_NAME, WATCHER_NAME];
+            for name in names {
+                own(&holder, name, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE).await.unwrap();
+            }
+            let (kept, commands, events) = test_kept(defers);
+            let tray = setup(&kept, Some(&bus.1)).await.unwrap();
+            let ours = tray.conn.unique_name().map(|n| n.to_string());
+            let script = async {
+                holder.close().await.unwrap();
+                // Its event comes once the loop is past the release.
+                let server = observer(&bus).await;
+                server.request_name(reprisebus::remote::NAME).await.unwrap();
+                until("the loop hears of the later name", || {
+                    events.try_iter().any(|e| matches!(e, TrayEvent::RemoteServer(true)))
+                })
+                .await;
+                for name in names {
+                    let want = if defers { None } else { ours.clone() };
+                    assert_eq!(owner_of(&server, name).await, want, "{name}, defers {defers}");
+                }
+                commands.send(TrayCommand::Shutdown).await.unwrap();
+            };
+            futures_util::join!(script, tray.run());
+        });
+    }
+}
+
+#[test]
 fn a_session_that_joined_another_watcher_hosts_its_own_once_it_takes_the_name_back() {
     let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
@@ -2555,6 +2594,34 @@ impl Relay {
 }
 
 /// A tray serving on `bus` through a [`Relay`], its setup done.
+fn test_kept(defers: bool) -> (Kept, async_channel::Sender<TrayCommand>, Receiver<TrayEvent>) {
+    let (events, heard) = std::sync::mpsc::channel();
+    let (commands, rx) = async_channel::unbounded();
+    let view = view::unseen();
+    let kept = Kept {
+        events: events.clone(),
+        eventfd: -1,
+        commands: rx,
+        appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
+        icons: hicolor(),
+        sizes: Arc::new(Mutex::new(vec![16])),
+        pads: Arc::default(),
+        senders: Arc::default(),
+        programs: Arc::default(),
+        launchers: Arc::default(),
+        ending: Arc::default(),
+        identities: Arc::default(),
+        apps: Arc::new(Mutex::new(Arc::from([]))),
+        screensaver: screensaver::Shared::new(events, -1, view.clone()),
+        view,
+        view_name: None,
+        next_id: Arc::new(AtomicU32::new(1)),
+        defers,
+        keeps_tray: true,
+    };
+    (kept, commands, heard)
+}
+
 struct Relayed {
     relay: Relay,
     commands: async_channel::Sender<TrayCommand>,
@@ -2565,30 +2632,7 @@ struct Relayed {
 impl Relayed {
     fn on(bus: &reprisebus::testbus::Bus) -> Relayed {
         let relay = Relay::to(&bus.1);
-        let (events, heard) = std::sync::mpsc::channel();
-        let (commands, rx) = async_channel::unbounded();
-        let view = view::unseen();
-        let kept = Kept {
-            events: events.clone(),
-            eventfd: -1,
-            commands: rx,
-            appearance: Arc::new(Mutex::new(Appearance::of(&crate::config::Config::default()))),
-            icons: hicolor(),
-            sizes: Arc::new(Mutex::new(vec![16])),
-            pads: Arc::default(),
-            senders: Arc::default(),
-            programs: Arc::default(),
-            launchers: Arc::default(),
-            ending: Arc::default(),
-            identities: Arc::default(),
-            apps: Arc::new(Mutex::new(Arc::from([]))),
-            screensaver: screensaver::Shared::new(events, -1, view.clone()),
-            view,
-            view_name: None,
-            next_id: Arc::new(AtomicU32::new(1)),
-            defers: false,
-            keeps_tray: true,
-        };
+        let (kept, commands, heard) = test_kept(false);
         let address = relay.address.clone();
         // A cut before setup ends fails the first connection, which serve never retries, and a
         // peer acting on the first name it sees can beat setup to the later ones.

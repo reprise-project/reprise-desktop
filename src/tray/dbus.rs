@@ -667,8 +667,8 @@ struct Loop {
     ending: Ending,
     identities: Arc<Identities>,
     apps: Apps,
-    /// Our names another connection took: the connection, by name.
-    taken: HashMap<String, String>,
+    /// Our names that another connection holds.
+    taken: HashSet<&'static str>,
     keeps_tray: bool,
 }
 
@@ -1028,18 +1028,15 @@ impl Loop {
         }
     }
 
-    /// For a [`HOSTED`] name. Once a connection that took one of ours lets it go, every name is
-    /// asked for again.
-    async fn hosted_moved(&mut self, name: &str, old_owner: &str, new_owner: &str) {
-        let ours = self.conn.unique_name().is_some_and(|u| u.as_str() == old_owner);
-        if ours && !new_owner.is_empty() {
-            log::warn!("tray: {new_owner} took {name}; asking again once it lets go");
-            self.taken.insert(name.into(), new_owner.into());
-        } else if self.taken.get(name).is_some_and(|t| t == old_owner) {
-            self.taken.remove(name);
-            if new_owner.is_empty() {
+    /// For a [`HOSTED`] name. Once nobody holds one of ours any more, every name is asked for again.
+    async fn hosted_moved(&mut self, name: &'static str, old_owner: &str, new_owner: &str) {
+        if new_owner.is_empty() {
+            if self.taken.remove(name) {
                 self.retake_names().await;
             }
+        } else if self.conn.unique_name().is_some_and(|u| u.as_str() == old_owner) {
+            log::warn!("tray: {new_owner} took {name}; asking again once it lets go");
+            self.taken.insert(name);
         }
     }
 
@@ -1151,8 +1148,8 @@ impl Loop {
                     if new_owner.is_empty() {
                         self.left(&name).await;
                     }
-                    if HOSTED.contains(&name.as_str()) {
-                        self.hosted_moved(&name, &old_owner, &new_owner).await;
+                    if let Some(hosted) = HOSTED.into_iter().find(|h| *h == name) {
+                        self.hosted_moved(hosted, &old_owner, &new_owner).await;
                     }
                     if name == reprisebus::remote::NAME {
                         self.tell_remote_server().await;
@@ -1351,7 +1348,6 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         .at(WATCHER_PATH, watcher)
         .await
         .map_err(|e| format!("object server: {e}"))?;
-    // If another daemon owns the name we never get Notify calls.
     conn.object_server()
         .at(
             NOTIFY_PATH,
@@ -1368,10 +1364,6 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         )
         .await
         .map_err(|e| format!("object server (notifications): {e}"))?;
-    match own(&conn, NOTIFY_NAME, flags).await {
-        Ok(_) => log::info!("notifications: hosting {NOTIFY_NAME}"),
-        Err(_) => log::info!("notifications: {NOTIFY_NAME} already owned; balloons off"),
-    }
     let screensaver = kept.screensaver.clone();
     host_screensaver(&conn, &screensaver, kept.defers).await?;
     if let Some(name) = &kept.view_name {
@@ -1388,12 +1380,6 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         .at(SETTINGS_PATH, Settings { current: current.clone() })
         .await
         .map_err(|e| format!("object server (settings): {e}"))?;
-    match own(&conn, SETTINGS_NAME, flags).await {
-        Ok(_) => log::info!("settings portal: hosting {SETTINGS_NAME}"),
-        Err(e) => {
-            log::warn!("settings portal: {SETTINGS_NAME}: {e}; dark mode stays unknown to portals")
-        }
-    }
     conn.object_server()
         .at(
             reprisebus::tray::PATH,
@@ -1408,18 +1394,32 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         )
         .await
         .map_err(|e| format!("object server (tray): {e}"))?;
-    if let Err(e) = own(&conn, reprisebus::tray::NAME, flags).await {
-        log::warn!("tray: {}: {e}; Customize... reaches nobody", reprisebus::tray::NAME);
+    let mut taken = HashSet::new();
+    for (name, without) in [
+        (NOTIFY_NAME, "balloons are its holder's"),
+        (SETTINGS_NAME, "dark mode stays unknown to portals"),
+        (reprisebus::tray::NAME, "Customize... reaches nobody"),
+        (WATCHER_NAME, "joining its holder"),
+    ] {
+        match own(&conn, name, flags).await {
+            Ok(()) => log::info!("tray: hosting {name}"),
+            Err(e) => {
+                log::warn!("tray: {name}: {e}; {without}");
+                taken.insert(name);
+            }
+        }
     }
-    let own_watcher = own(&conn, WATCHER_NAME, flags).await.is_ok();
+    let own_watcher = !taken.contains(WATCHER_NAME);
+    if kept.defers {
+        // [`TrayCommand::RetakeNames`] tells when the other session is over.
+        taken.clear();
+    }
     conn.request_name(host_name.as_str()).await.map_err(|e| format!("host name: {e}"))?;
 
     let (published, idle_watcher) = if own_watcher {
-        log::info!("tray: hosting {WATCHER_NAME}");
         streams.push(reg_rx.boxed());
         (Some(published), None)
     } else {
-        log::info!("tray: joining the existing {WATCHER_NAME}");
         let foreign = Proxy::new(&conn, WATCHER_NAME, WATCHER_PATH, WATCHER_IFACE)
             .await
             .map_err(|e| format!("foreign watcher: {e}"))?;
@@ -1478,7 +1478,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         ending: kept.ending.clone(),
         identities,
         apps: kept.apps.clone(),
-        taken: HashMap::new(),
+        taken,
         keeps_tray: kept.keeps_tray,
     };
     serving.tell_remote_server().await;
