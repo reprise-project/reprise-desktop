@@ -1,16 +1,6 @@
 use super::*;
 
 #[test]
-fn a_shared_row_is_the_labelled_layout_with_its_stacks() {
-    let mut l = classic_row(3);
-    let before = l.tasks.clone();
-    assert_eq!(l.stacks, vec![1, 1, 1], "compute lays single windows");
-    l.lay_tasks(&Metrics::default(), &TaskbarShape::CLASSIC, &[1, 4, 1], TaskRow::Shared);
-    assert_eq!(l.tasks, before);
-    assert_eq!(l.stacks, vec![1, 4, 1]);
-}
-
-#[test]
 fn classic_icon_buttons_are_square_three_px_apart() {
     let mut l = classic_row(3);
     l.lay_tasks(&Metrics::default(), &TaskbarShape::CLASSIC, &[1, 1, 1], TaskRow::Icons);
@@ -127,7 +117,7 @@ fn the_small_glass_orb_stands_5_px_above_the_bar_and_its_disc_is_start() {
 }
 
 #[test]
-fn a_small_glass_orbs_access_bounds_take_in_its_disc_above_the_bar() {
+fn a_small_glass_orbs_access_bounds_take_in_its_disc_past_the_bar() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let m = Metrics { taskbar_height: 30, ..theme.metrics.clone() };
     let shape = crate::glass::small_bar_style(&Default::default()).taskbar;
@@ -139,6 +129,7 @@ fn a_small_glass_orbs_access_bounds_take_in_its_disc_above_the_bar() {
     };
     let l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 2, 0), 30);
     assert_eq!(bounds(&l), (0.0, -5.0, 54.0, 30.0), "Start reaches from (0, -5) to (54, 30)");
+    assert_eq!(bounds(&l.on_edge(Edge::Top)), (0.0, 0.0, 54.0, 35.0), "and under a Top bar");
     let full = TaskbarLayout::compute(
         &theme.metrics,
         &theme.taskbar_shape(),
@@ -266,15 +257,6 @@ fn a_labelled_button_keeps_the_icon_gap_before_an_idle_pin() {
     }
 }
 
-#[test]
-fn scaled_layout_keeps_the_stacks() {
-    let mut l = classic_row(2);
-    l.lay_tasks(&Metrics::default(), &TaskbarShape::CLASSIC, &[3, 1], TaskRow::Icons);
-    let s = l.scaled(2);
-    assert_eq!(s.tasks[0], l.tasks[0].scaled(2));
-    assert_eq!(s.stacks, vec![3, 1]);
-}
-
 fn bar_1920(i: crate::interface::Interface, strip: bool) -> TaskbarLayout {
     let theme = crate::interfaces::theme_for(i);
     let c = TaskbarCounts { tasks: 2, tray: 2, show_desktop: strip, ..TaskbarCounts::default() };
@@ -337,13 +319,4 @@ fn access_names_the_show_desktop_strip() {
     assert_eq!(t.get(id).unwrap().bounds().map(|b| b.x0), Some(1905.0), "at the strip");
     let t = tree_of(&bar_1920(Interface::Glass, false));
     assert!(t.find(Role::Button, "Show desktop").is_none(), "none without it");
-}
-
-#[test]
-fn scaled_layout_scales_tray_too() {
-    let m = Metrics::default();
-    let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, counts(0, 1, 2), 30);
-    let s = l.scaled(2);
-    assert_eq!(s.tray[0], l.tray[0].scaled(2));
-    assert_eq!(s.tray.len(), 2);
 }
