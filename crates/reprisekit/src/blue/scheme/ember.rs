@@ -3,7 +3,7 @@ use crate::theme::Color;
 
 pub const EMBER: Scheme = Scheme {
     name: "ember",
-    system: System {
+    system: ColorScheme {
         active_title: Color::rgb(0x34, 0x34, 0x34),
         gradient_active_title: Color::rgb(0x74, 0x74, 0x74),
         inactive_title: Color::rgb(0x74, 0x74, 0x74),
@@ -11,29 +11,22 @@ pub const EMBER: Scheme = Scheme {
         title_text: Color::rgb(0xFF, 0xFF, 0xFF),
         inactive_title_text: Color::rgb(0xF4, 0xF4, 0xF4),
         button_face: Color::rgb(0xE2, 0xE2, 0xE2),
-        button_hilight: Color::rgb(0xFF, 0xFF, 0xFF),
         button_light: Color::rgb(0xE2, 0xE2, 0xE2),
         button_shadow: Color::rgb(0xB4, 0xB4, 0xB4),
         button_dk_shadow: Color::rgb(0x87, 0x87, 0x87),
-        button_text: Color::rgb(0x00, 0x00, 0x00),
         background: Color::rgb(0x1A, 0x1A, 0x1A),
-        window: Color::rgb(0xFF, 0xFF, 0xFF),
-        window_frame: Color::rgb(0x00, 0x00, 0x00),
-        window_text: Color::rgb(0x00, 0x00, 0x00),
         hilight: Color::rgb(0xBE, 0xBE, 0xBE),
         hilight_text: Color::rgb(0x00, 0x00, 0x00),
         gray_text: Color::rgb(0x64, 0x64, 0x64),
         menu: Color::rgb(0xFF, 0xFF, 0xFF),
-        menu_text: Color::rgb(0x00, 0x00, 0x00),
-        desktop_text: Color::rgb(0xFF, 0xFF, 0xFF),
         info_bk: Color::rgb(0xFF, 0xFF, 0xE1),
-        info_text: Color::rgb(0x00, 0x00, 0x00),
         menu_hilight: Color::rgb(0xBE, 0xBE, 0xBE),
         menu_bar: Color::rgb(0xDC, 0xDC, 0xDC),
         hot_light: Color::rgb(0x8A, 0x35, 0x01),
         menu_band: Color::rgb(0x2A, 0x2A, 0x2A),
         gradient_menu_band: Color::rgb(0x74, 0x74, 0x74),
         menu_band_top: Color::rgb(0x00, 0x00, 0x00),
+        ..ColorScheme::DEFAULT
     },
     inks: Inks {
         title: Color::rgb(0xFF, 0xFF, 0xFF),
