@@ -24,12 +24,7 @@ impl Notepad {
             font: TextFont { family: s.font.clone(), bold: s.bold, italic: s.italic, pt: s.size },
             lines: self.edit.lines().to_vec(),
         };
-        let title = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map_or_else(|| tr!("untitled"), |n| n.to_string_lossy().into_owned());
-        (doc, title)
+        (doc, self.doc_name())
     }
 
     pub(crate) fn print_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {

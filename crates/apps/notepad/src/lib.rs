@@ -125,7 +125,6 @@ struct Notepad {
     text_clicks: DoubleClick<()>,
     /// Alt's release activates the menu bar unless anything came in between.
     alt_arm: AltArm,
-    status_bar: bool,
     /// Percent (View > Zoom).
     zoom: u32,
     goto: Option<Form>,
@@ -295,7 +294,6 @@ impl Notepad {
             thumb: ThumbDrag::default(),
             text_clicks: DoubleClick::default(),
             alt_arm: AltArm::default(),
-            status_bar: false,
             zoom: 100,
             goto: None,
             finder: None,
@@ -365,15 +363,9 @@ impl Notepad {
     }
 
     fn title(&self) -> String {
-        let name = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| tr!("untitled"));
         let name = match self.dirty() {
-            true => reprisekit::kit_tr!("unsaved-name", name = name),
-            false => name,
+            true => reprisekit::kit_tr!("unsaved-name", name = self.doc_name()),
+            false => self.doc_name(),
         };
         match self.paged {
             Some(_) => tr!("window-title-read-only", name = name),
@@ -391,6 +383,13 @@ impl Notepad {
         self.metrics.font_px = px;
         self.metrics.bold = self.settings.bold;
         self.metrics.line_h = Metrics::for_font(self.mono.get(), px).line_h;
+    }
+
+    /// The file's, or Untitled.
+    fn doc_name(&self) -> String {
+        (self.path.as_deref())
+            .and_then(Path::file_name)
+            .map_or_else(|| tr!("untitled"), |n| n.to_string_lossy().into_owned())
     }
 
     /// The edit's own window, or its Find or Replace window, holds the keyboard.
@@ -517,21 +516,12 @@ impl App for Notepad {
         );
         let was = (win == MAIN && named).then(|| self.main_shown(ctx));
         let fields = (self.fields_form(win)).and_then(|f| fields_before(f, &ev, ctx));
-        // The save into a zip writes the text as it was: no window edits or saves meanwhile.
-        if self.zip_save.running() && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev)
-        {
-            return Reply::none();
-        }
-        // The walk shows a page when it ends: no window changes one meanwhile.
-        if self.walk_holds(&ev) && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
-            return Reply::none();
-        }
-        // An open replaces the document when it lands: no window changes it meanwhile.
-        if self.opening() && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
-            return Reply::none();
-        }
-        // A save marks the text it wrote saved when it lands: no window changes it meanwhile.
-        if self.saving() && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
+        // A save marks the text it wrote saved, an open replaces it and a walk shows its page when
+        // they land: no window changes it meanwhile but the box of the job.
+        let held = self.walk_holds(&ev) || self.opening() || self.saving();
+        let busy =
+            self.zip_save.running() && !self.zip_save.owns(win) || held && !self.asks.owns(win);
+        if busy && repriseapp::jobbox::is_input(&ev) {
             return Reply::none();
         }
         // The keyboard is in a dialog, so a held Alt will be released there.
@@ -632,24 +622,10 @@ impl App for Notepad {
         self.dialog_text = ctx.text.clone();
         self.follow(ctx);
         let cs = &ctx.theme.colors;
-        let forms = ctx.forms();
         match win {
-            GOTO => {
+            GOTO | FIND | REPLACE_WIN => {
                 c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(f) = &self.goto {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint { s: 1, ..forms.paint() },
-                        f,
-                        true,
-                        forms.fonts.size_px,
-                    );
-                }
-            }
-            FIND | REPLACE_WIN => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(f) = self.finder_form(win) {
+                if let Some(f) = self.fields_form(win) {
                     form::draw(
                         c,
                         &ctx.text,
@@ -769,13 +745,8 @@ impl Extended for Notepad {
         let dt = &self.dialog_text;
         let (forms, fpx) = (&self.forms, self.forms.fonts.size_px);
         match win {
-            GOTO => {
-                if let Some(f) = &self.goto {
-                    oneshot::access_form(f, tree, &ctx.text, ctx.forms().fonts.size_px);
-                }
-            }
-            FIND | REPLACE_WIN => {
-                if let Some(f) = self.finder_form(win) {
+            GOTO | FIND | REPLACE_WIN => {
+                if let Some(f) = self.fields_form(win) {
                     oneshot::access_form(f, tree, &ctx.text, fpx);
                 }
             }

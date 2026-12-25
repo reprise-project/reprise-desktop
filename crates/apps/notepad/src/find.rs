@@ -4,13 +4,9 @@ use super::*;
 use reprisekit::controls::form;
 
 fn sync_actions(f: &mut Form) {
-    let live = !Notepad::field(f, finddlg::QUERY).is_empty();
+    let live = !f.edit_text(finddlg::QUERY).is_empty();
     for id in [finddlg::FIND_NEXT, finddlg::REPLACE, finddlg::REPLACE_ALL] {
-        if let Some(i) = f.index_of(id)
-            && let Control::Button { enabled, .. } = &mut f.items[i].control
-        {
-            *enabled = live;
-        }
+        f.set_enabled(id, live);
     }
 }
 
@@ -60,15 +56,6 @@ impl Notepad {
         }
         self.find_next();
         matches
-    }
-
-    pub(crate) fn replace_every(
-        &mut self,
-        query: &str,
-        with: &str,
-        o: &multiedit::FindOpts,
-    ) -> usize {
-        self.edit.replace_all(query, with, o)
     }
 
     /// Opens [`FIND`] or [`REPLACE_WIN`] with the last strings, in the other's place. One that is
@@ -161,7 +148,7 @@ impl Notepad {
             }
             form::Event::Pressed(finddlg::REPLACE_ALL) => {
                 if let Some((query, opts)) = self.take_query() {
-                    let count = self.replace_every(&query, &self.last_with.clone(), &opts);
+                    let count = self.edit.replace_all(&query, &self.last_with, &opts);
                     if count > 0 {
                         self.scroll_to_caret(ctx);
                         let b = self.info_box(tr!("replaced", count = count));

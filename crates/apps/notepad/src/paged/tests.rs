@@ -564,7 +564,6 @@ fn a_paged_file_sits_on_its_pixels_in_every_look() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = paged_np(tmp.path());
     np.settings.status_bar = true;
-    np.status_bar = true;
     np.metrics.wrap = false;
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -594,10 +593,10 @@ fn replace_all_from_a_replace_left_open_changes_nothing_and_closing_asks_nothing
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = file(tmp.path(), "big.log", numbered(60).as_bytes());
     let mut np = Notepad::new(None);
-    np.open_finder(REPLACE_WIN);
+    np.open_finder(crate::REPLACE_WIN);
     np.open_paged_with(&path, None, 64);
     let mut ctx = test_ctx();
-    if let Some(f) = np.finder_form_mut(REPLACE_WIN) {
+    if let Some(f) = np.finder_form_mut(crate::REPLACE_WIN) {
         f.set_text(finddlg::QUERY, "line");
         f.set_text(finddlg::WITH, "X");
     }

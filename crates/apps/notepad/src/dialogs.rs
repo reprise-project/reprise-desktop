@@ -89,13 +89,6 @@ impl Notepad {
         self.fail(&tr!("go-to-past-end"));
     }
 
-    pub(crate) fn field(form: &Form, id: &str) -> String {
-        match &form.item(id).expect("the field exists").control {
-            Control::Edit { edit, .. } => edit.text().to_string(),
-            other => panic!("{id} is {other:?}, not an edit"),
-        }
-    }
-
     pub(crate) fn goto_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(form) = self.goto.as_mut() else {
             return Reply::none();
@@ -123,9 +116,8 @@ impl Notepad {
                 Reply::redraw_all()
             }
             form::Event::Default | form::Event::Pressed(GOTO_OK) => {
-                let value =
-                    self.goto.as_ref().map(|f| Notepad::field(f, GOTO_LINE)).unwrap_or_default();
-                if self.go_to_line(&value) {
+                let value = self.goto.as_ref().map(|f| f.edit_text(GOTO_LINE).to_owned());
+                if self.go_to_line(&value.unwrap_or_default()) {
                     self.scroll_to_caret(ctx);
                     self.goto = None;
                 }
