@@ -70,7 +70,7 @@ pub fn render_end_session() -> Canvas {
         let (px, u) = (theme.fonts.size_px, TextUnits::ONE);
         let f = endsession::form(&fields, text, px, u);
         vec![dialog(theme, endsession::client(&fields, text, px, u), |c, p, px| {
-            endsession::draw(c, text, p, &f, px)
+            form::draw_on_face(c, text, p, &f, px)
         })]
     })
 }
@@ -143,7 +143,7 @@ pub fn render_install_sheet() -> Canvas {
         let one = |s: &Sheet| {
             dialog(theme, (installsheet::client(s).0, h), |c, p, px| {
                 let f = installsheet::form(s, text, px, TextUnits::ONE);
-                installsheet::draw(c, text, p, &f, px)
+                form::draw_on_face(c, text, p, &f, px)
             })
         };
         stages.iter().map(one).collect()
@@ -248,7 +248,7 @@ pub fn render_location_prompt() -> Canvas {
         let (px, u) = (theme.fonts.size_px, TextUnits::ONE);
         let f = locationprompt::form(&fields, text, px, u);
         vec![dialog(theme, locationprompt::client(&fields, text, px, u), |c, p, px| {
-            locationprompt::draw(c, text, p, &f, px)
+            form::draw_on_face(c, text, p, &f, px)
         })]
     })
 }
@@ -276,7 +276,7 @@ pub fn render_power_box() -> Canvas {
         let (px, u) = (theme.fonts.size_px, TextUnits::ONE);
         let one = |f: &powerbox::Fields| {
             dialog(theme, powerbox::client(f, text, px, u, 1), |c, p, px| {
-                powerbox::draw(c, text, p, &powerbox::form(f, text, px, u, 1), px)
+                form::draw_on_face(c, text, p, &powerbox::form(f, text, px, u, 1), px)
             })
         };
         boxes.iter().map(one).collect()

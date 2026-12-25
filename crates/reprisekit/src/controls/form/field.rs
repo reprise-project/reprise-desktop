@@ -118,7 +118,7 @@ impl Form {
     /// `true`, with a drop caret, over an enabled, unmasked, writable field or editable combo.
     pub fn drag_over(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
         self.drag_leave();
-        let Some(Hit { item, part, .. }) = self.hit(x, y, text, px) else {
+        let Some(Hit { item, part }) = self.hit(x, y, text, px) else {
             return false;
         };
         let cm = self.controls();

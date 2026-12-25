@@ -512,10 +512,6 @@ impl Arrange {
         self.held = Some(Held { tile: k, from: (x, y), start: self.tiles[k].pos, fit: lay.fit });
     }
 
-    pub fn holding(&self) -> bool {
-        self.held.is_some()
-    }
-
     pub fn drag(&mut self, x: i32, y: i32) -> bool {
         let Some(h) = self.held else {
             return false;
@@ -1191,12 +1187,12 @@ mod tests {
         let r2 = a.tile_rect(&lay, 1);
         a.press(&lay, 1, r2.x + 4, r2.y + 4);
         assert_eq!(a.selected, 1);
-        assert!(a.holding());
+        assert!(a.held.is_some());
         assert!(a.drag(r2.x - 60, r2.y + 70));
         assert_eq!(a.tiles[1].pos.1, 1080);
         assert_eq!(layout(lay.frame, &a).fit, lay.fit, "no zoom mid-drag");
         assert!(a.drop_held());
-        assert!(!a.holding() && !a.drop_held());
+        assert!(!a.held.is_some() && !a.drop_held());
         assert!(touches(a.tiles[0].rect(), a.tiles[1].rect()));
     }
 

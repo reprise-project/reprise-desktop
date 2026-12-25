@@ -96,6 +96,12 @@ fn draw_choice_label(
     Rect::new(r.x - s, r.y, r.width + 2 * s, r.height)
 }
 
+/// [`draw`] on the window's face, with its cues.
+pub fn draw_on_face(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
+    c.fill_rect(c.bounds(), p.cs.button_face);
+    draw(c, text, p, form, true, px);
+}
+
 /// `c` already holds the background. Popups draw last. `cues` shows the focus rectangles, hidden
 /// until the keyboard is used.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: bool, px: u32) {

@@ -85,7 +85,7 @@ impl FileDlg {
 
         let ring = self.focus == Focus::Places;
         if !lay.places.is_empty() {
-            placesbar::draw_focused(c, text, p, &self.places, lay.places, ring, px);
+            placesbar::draw(c, text, p, &self.places, lay.places, ring, px);
         }
 
         let shell = item::pane(p, self.focus == Focus::Shell);

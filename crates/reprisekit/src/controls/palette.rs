@@ -33,15 +33,6 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// False when nothing changed.
-    pub fn pick(&mut self, k: usize, secondary: bool) -> bool {
-        let Some(&(c, _)) = self.swatches.get(k) else {
-            return false;
-        };
-        let slot = if secondary { &mut self.secondary } else { &mut self.primary };
-        std::mem::replace(slot, c) != c
-    }
-
     /// `c`'s swatch name, else `#rrggbb`.
     pub fn name_of(&self, c: Color) -> String {
         self.swatches
@@ -301,15 +292,6 @@ mod tests {
         }
         let cur = lay.current;
         assert_eq!(hit(&lay, cur.x + 5, cur.y + 5), None, "the current box");
-    }
-
-    #[test]
-    fn pick_sets_the_primary_or_the_secondary() {
-        let mut pal = sample();
-        assert!(pal.pick(5, false) && pal.primary == RED);
-        assert!(!pal.pick(5, false), "the same colour again");
-        assert!(pal.pick(0, true) && pal.secondary == BLACK);
-        assert!(!pal.pick(99, true));
     }
 
     #[test]

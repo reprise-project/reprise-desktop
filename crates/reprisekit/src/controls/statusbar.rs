@@ -109,7 +109,7 @@ pub fn slider_layout(sb: &StatusBar, r: Rect, u: TextUnits) -> Option<trackbar::
     let (k, w) = (u.small(), u.len(sl.width));
     let x = r.right() - room + GAP;
     let y = r.y + (r.height - k * trackbar::THUMB_H) / 2;
-    let mut lay = trackbar::layout_grown(&sl.track.untick(), x, y, w, k);
+    let mut lay = trackbar::layout(&sl.track.untick(), x, y, w, k);
     lay.bounds = Rect::new(x, r.y, w, r.height);
     Some(lay)
 }

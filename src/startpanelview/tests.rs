@@ -797,6 +797,7 @@ fn the_glass_lies_under_every_pixel_the_panel_draws_and_no_other() {
         let l = layout::layout(&p);
         let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
         reprisekit::interfaces::draw_start_panel(
+            &mut Default::default(),
             &mut c,
             &theme,
             &Settings::default(),

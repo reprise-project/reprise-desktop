@@ -75,50 +75,25 @@ impl OverviewLayout {
         Self::compute_under(count, area, grow, &OverviewLayout::default())
     }
 
-    /// In the part of `area` under the desktops `row`, `GAP` below it.
+    /// [`OverviewLayout::compute`] in the part of `area` under the desktops `row`, `GAP` below it.
     pub fn compute_under(
         count: usize,
         area: Rect,
         grow: i32,
         row: &OverviewLayout,
     ) -> OverviewLayout {
-        let top = (row.cells.iter().map(|c| c.bottom() + GAP - MARGIN).max()).unwrap_or(0);
-        Self::lay_out(
-            count,
-            area,
-            (area.width, area.height),
-            MAX_FIFTHS,
-            TITLE_H + grow,
-            top.max(0),
-        )
-    }
-
-    /// Over `area`, a part of a screen `screen` big: picture boxes of the screen's shape, with no
-    /// cap on their width.
-    pub fn compute_in(count: usize, area: Rect, screen: (i32, i32)) -> OverviewLayout {
-        Self::lay_out(count, area, screen, 5, TITLE_H, 0)
-    }
-
-    /// `top` is left free at `area`'s top; a picture box of `shape` is at most `fifths` fifths of
-    /// the grid's width.
-    fn lay_out(
-        count: usize,
-        area: Rect,
-        shape: (i32, i32),
-        fifths: i32,
-        title_h: i32,
-        top: i32,
-    ) -> OverviewLayout {
+        let top = (row.cells.iter().map(|c| c.bottom() + GAP - MARGIN).max()).unwrap_or(0).max(0);
+        let title_h = TITLE_H + grow;
         let inner = Rect::new(
             MARGIN,
             MARGIN + top,
             (area.width - 2 * MARGIN).max(1),
             (area.height - 2 * MARGIN - top).max(1),
         );
-        let (aw, ah) = (i64::from(shape.0.max(1)), i64::from(shape.1.max(1)));
+        let (aw, ah) = (i64::from(area.width.max(1)), i64::from(area.height.max(1)));
         let chrome = (2 * PAD, PAD + title_h + BOTTOM);
         let (cols, bw, bh) =
-            best_box(count, inner, GAP, chrome, (aw, ah), inner.width * fifths / 5);
+            best_box(count, inner, GAP, chrome, (aw, ah), inner.width * MAX_FIFTHS / 5);
         let (cw, ch) = (bw + 2 * PAD, PAD + bh + title_h + BOTTOM);
         let nrows = count.div_ceil(cols);
         let block_h = nrows as i32 * ch + (nrows as i32 - 1).max(0) * GAP;
@@ -1063,18 +1038,6 @@ mod tests {
         let all = Rect::new(0, 0, 1920, 1032);
         access(&["Notes"], 0, false, &[l], all, &mut t, access::ROOT);
         assert_eq!(t.find(Role::Button, "Close Notes"), None, "the overview has none");
-    }
-
-    #[test]
-    fn a_zone_lays_its_pictures_out_in_the_screens_shape() {
-        let zone = Rect::new(1280, 0, 640, 1050);
-        let l = OverviewLayout::compute_in(2, zone, (1920, 1050));
-        assert_eq!(l.rows, vec![0, 1], "one above the other");
-        let p = l.pictures[0];
-        // 640 - 2 * 48 - 2 * 8 = 528 wide, 288 tall.
-        assert_eq!((p.width, p.height), (528, 288));
-        let tall = OverviewLayout::compute(2, zone, 0);
-        assert!(tall.pictures[0].height > tall.pictures[0].width, "the zone's shape");
     }
 
     #[test]

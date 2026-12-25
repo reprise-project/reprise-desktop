@@ -253,7 +253,7 @@ fn a_press_that_closes_a_dropped_list_starts_no_double_click() {
         check_page("Mouse"),
     ];
     let mut s = PropSheet::with_list(LIST_GROUPS, pages, (398, 424));
-    let edit = Some(Hit::Control(form::Hit { item: 1, part: form::Part::Edit(1), x: 0 }));
+    let edit = Some(Hit::Control(form::Hit { item: 1, part: form::Part::Edit(1) }));
     let at = |time| crate::pointer::Click { x: 30, y: 125, time, double_ms: 500 };
     let selection = |s: &PropSheet| match &s.open().items[1].control {
         Control::Edit { edit, .. } => edit.selection(),
@@ -598,7 +598,7 @@ fn a_middle_press_pastes_into_the_search_field_or_a_page_field_and_a_search_pick
     let page = Form::new(vec![Item::edit("name", Rect::new(10, 10, 100, 14), "ab", true)]);
     let mut s = PropSheet::new(&["General"], vec![page], (398, 424));
     s.tabs.focused = true;
-    let field = form::Hit { item: 0, part: form::Part::Edit(2), x: 0 };
+    let field = form::Hit { item: 0, part: form::Part::Edit(2) };
     assert!(s.middle_press(Some(Hit::Control(field))));
     assert!(!s.tabs.focused, "the strip lets go");
     assert_eq!(s.open().focus(), Some(0));

@@ -1,7 +1,6 @@
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, CANCEL, Control, Event, Form, Item};
 use crate::controls::listbox::{self, ListBox};
-use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
@@ -299,11 +298,6 @@ pub fn set_rows(form: &mut Form, rows: &[Row]) -> Refill {
     if added { Refill::Added } else { Refill::Changed }
 }
 
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
-    c.fill_rect(c.bounds(), p.cs.button_face);
-    form::draw(c, text, p, form, true, px);
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
@@ -582,7 +576,7 @@ mod tests {
             for s in [1, 2] {
                 let theme = base.scaled(s);
                 let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-                draw(&mut c, &text, &theme.paint(), &f, theme.fonts.size_px);
+                form::draw_on_face(&mut c, &text, &theme.paint(), &f, theme.fonts.size_px);
                 got.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
             }
         }

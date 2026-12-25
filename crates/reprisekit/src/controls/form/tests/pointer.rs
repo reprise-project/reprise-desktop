@@ -564,7 +564,7 @@ fn a_press_that_extends_keeps_the_selections_other_end() {
     ] {
         let mut f = Form::new(vec![item]);
         let mut press = |at, time, extend| {
-            let hit = Hit { item: 0, part: part(at), x: 0 };
+            let hit = Hit { item: 0, part: part(at) };
             let click = crate::pointer::Click { x: 20, y: 20, time, double_ms: 500 };
             f.press(Some(hit), click, extend);
             match f.focused_edit() {

@@ -2,7 +2,7 @@
 //! meter. Scrolling is by whole rows, and a box's `visible` counts one-row heights.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{BarHit, ScrollHit, ScrollParts};
+use crate::classic::widgets::{BarHit, ScrollHit};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::peakmeter::{self, PeakMeter};
 use crate::controls::scrollbar::RowScroll;
@@ -421,10 +421,6 @@ fn check_dy(lay: &Layout) -> i32 {
 /// How far down row `i` its one-row parts sit to be centred in it.
 fn centred_dy(lb: &ListBox, lay: &Layout, i: usize) -> i32 {
     (lb.span(i) as i32 - 1) * lay.row_h / 2
-}
-
-pub fn scroll_parts(lb: &ListBox, lay: &Layout) -> Option<ScrollParts> {
-    lay.scrollbar.map(|sb| lb.at(lay.visible).parts(sb, lay.thumb_min))
 }
 
 pub fn hit(lb: &ListBox, lay: &Layout, x: i32, y: i32) -> Option<Hit> {

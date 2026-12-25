@@ -559,11 +559,7 @@ fn combo_layout_and_clicks() {
     assert_eq!(drop, Rect::new(field.right() - 18, field.y + 2, 16, 17));
     assert_eq!(
         at(&d, &l, (l.buttons[0].x + 5, l.buttons[0].y + 5)),
-        Some(DialogHit::Control(Hit {
-            item: field_item(&d) + 1,
-            part: Part::Body,
-            x: l.buttons[0].x + 5,
-        })),
+        Some(DialogHit::Control(Hit { item: field_item(&d) + 1, part: Part::Body })),
         "OK follows the field"
     );
     assert_eq!(click_at(&mut d, &l, mid(drop)), Outcome::Redraw);

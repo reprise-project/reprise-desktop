@@ -365,11 +365,11 @@ fn checkbox_and_field_are_sunken_white() {
     let cs = &theme.colors;
     let mut c = Canvas::new(40, 40);
     let b = Rect::new(2, 2, 13, 13);
-    draw_checkbox(&mut c, &classic_paint(cs, 1), b, true);
+    draw_checkbox_state(&mut c, &classic_paint(cs, 1), b, CheckState::On);
     assert_eq!(c.get(b.x, b.y), cs.button_shadow.argb());
     assert_eq!(c.get(b.x + 6, b.y + 6), cs.button_text.argb(), "the mark");
     let mut d = Canvas::new(40, 40);
-    draw_checkbox(&mut d, &classic_paint(cs, 1), b, false);
+    draw_checkbox_state(&mut d, &classic_paint(cs, 1), b, CheckState::Off);
     assert_eq!(d.get(b.x + 6, b.y + 6), cs.window.argb());
     let f = Rect::new(0, 20, 40, 20);
     let inner = draw_sunken_field(&mut d, &classic_paint(cs, 1), f, cs.window);
@@ -1448,7 +1448,7 @@ fn high_contrast_sheet(cs: &ColorScheme, text: &TextRenderer, s: i32) -> (Canvas
     c.fill_rect(c.bounds(), cs.button_face);
     let at = |x: i32, y: i32, w: i32, h: i32| Rect::new(x * s, y * s, w * s, h * s);
     let check = at(4, 4, 13, 13);
-    draw_checkbox(&mut c, &p, check, false);
+    draw_checkbox_state(&mut c, &p, check, CheckState::Off);
     let greyed = at(24, 4, 13, 13);
     draw_checkbox_disabled(&mut c, &p, greyed, true);
     let radio = at(180 + BUTTON_W, 4, RADIO, RADIO);
@@ -1469,8 +1469,8 @@ fn high_contrast_sheet(cs: &ColorScheme, text: &TextRenderer, s: i32) -> (Canvas
     draw_scrollbar(&mut c, &p, bar, 0, 10, 30);
     let thumb_min = p.small_k() * p.look.controls_at_100().thumb_min;
     let thumb = scrollbar_parts(bar, s, 0, 10, 30, false, thumb_min).thumb.expect("a thumb");
-    let track = crate::trackbar::layout(&crate::trackbar::TrackBar::new(9, 10), 4, 90, 120);
-    super::super::trackbar::draw(&mut c, &p, &track, true);
+    let track = crate::trackbar::layout(&crate::trackbar::TrackBar::new(9, 10), 4, 90, 120, 1);
+    super::super::trackbar::draw(&mut c, &p, &track, true, false);
     let slider = track.thumb.scaled(s);
     let body = Rect::new(slider.x, slider.y, slider.width, 16 * s);
     let parts: Vec<Sides> = vec![

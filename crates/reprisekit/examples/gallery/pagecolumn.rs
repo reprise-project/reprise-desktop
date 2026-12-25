@@ -5,6 +5,7 @@ use crate::interfaces;
 use reprisekit::controls::pagecolumn;
 use reprisekit::controls::treeview::{self, Node, Style, TreeView};
 use reprisekit::interface::Interface;
+use reprisekit::look::widgets::draw_workspace;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, Theme};
@@ -50,7 +51,7 @@ pub fn render(scale: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let x0 = i as i32 * band * s;
-        c.fill_rect(Rect::new(x0, 0, band * s, height * s), pagecolumn::ground(&p));
+        draw_workspace(&mut c, &p, Rect::new(x0, 0, band * s, height * s));
         let dx = x0 + (PAGES_W * s - col.size.0) / 2;
         for (k, r) in col.rects.iter().enumerate() {
             let r = Rect::new(r.x + dx, r.y, r.width, r.height);

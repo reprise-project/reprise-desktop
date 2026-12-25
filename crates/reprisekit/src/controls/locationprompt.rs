@@ -2,8 +2,7 @@
 //! the answer.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{self, Event, Form, Item};
-use crate::look::Paint;
+use crate::controls::form::{Event, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
@@ -118,14 +117,10 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     form
 }
 
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
-    c.fill_rect(c.bounds(), p.cs.button_face);
-    form::draw(c, text, p, form, true, px);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::form;
     use crate::theme::{FontConfig, Theme};
 
     fn rend() -> (TextRenderer, u32) {
@@ -205,7 +200,13 @@ mod tests {
         let fields = fields();
         let (w, h) = client(&fields, &text, px, TextUnits::ONE);
         let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), &form(&fields, &text, px, TextUnits::ONE), px);
+        form::draw_on_face(
+            &mut c,
+            &text,
+            &theme.paint(),
+            &form(&fields, &text, px, TextUnits::ONE),
+            px,
+        );
         crate::raster::write_preview(&c, "locationprompt-preview.png");
     }
 }

@@ -834,10 +834,6 @@ impl PropSheet {
         self.scroll.release()
     }
 
-    pub fn holding_bar(&self) -> bool {
-        self.scroll.holding()
-    }
-
     /// While true the host sends [`PropSheet::tick`].
     pub fn ticking(&self) -> bool {
         self.scroll.ticking() || matches!(&self.nav, Nav::List(list) if list.repeating())

@@ -235,14 +235,6 @@ fn ratio(px: i32, pt: f64) -> Option<f64> {
     (px > 0 && pt > 0.0 && pt.is_finite()).then(|| f64::from(px) / pt)
 }
 
-/// The colour the host fills round the pages.
-pub fn ground(p: &Paint) -> Color {
-    match p.look.style().and_then(|st| st.workspace) {
-        Some([top, foot]) => top.toward(foot, 0x80),
-        None => p.cs.button_shadow,
-    }
-}
-
 fn soft_edge(p: &Paint) -> Option<SoftEdge> {
     let st = p.look.style()?;
     Some(if st.glass.is_some() { GLASS_EDGE } else { BLUE_EDGE })

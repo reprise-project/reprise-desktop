@@ -1164,11 +1164,8 @@ mod tests {
 
     fn click_user(app: &mut PolkitApp, part: reprisekit::controls::combo::Hit) {
         let d = &mut app.active.as_mut().unwrap().dialog;
-        let hit = form::Hit {
-            item: d.form.index_of("user").unwrap(),
-            part: form::Part::Combo(part),
-            x: 0,
-        };
+        let hit =
+            form::Hit { item: d.form.index_of("user").unwrap(), part: form::Part::Combo(part) };
         let ev = d.form.click(Some(hit));
         let out = d.event(ev);
         app.dialog_outcome(out);

@@ -610,10 +610,7 @@ mod tests {
     #[test]
     fn the_panel_sits_centred_above_the_usable_areas_bottom() {
         let usable = Rect::new(0, 0, 1920, 1040);
-        assert_eq!(
-            panel_origin(usable, (osd::W, osd::H)),
-            ((1920 - osd::W) / 2, 1040 - osd::H - GAP)
-        );
+        assert_eq!(panel_origin(usable, (260, 72)), ((1920 - 260) / 2, 1040 - 72 - GAP));
         let (w, h) = osd::lines_size(3, reprisekit::theme::TextUnits::ONE);
         assert_eq!(panel_origin(usable, (w, h)), ((1920 - w) / 2, 1040 - h - GAP));
     }

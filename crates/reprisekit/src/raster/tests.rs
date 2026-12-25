@@ -312,22 +312,6 @@ fn clipped_gradients_match_the_unclipped_columns() {
 }
 
 #[test]
-fn paint_map_scales_cells_and_skips_unlinked_characters() {
-    let mut c = Canvas::new(8, 6);
-    let red = Color::rgb(255, 0, 0);
-    c.paint_map(2, 1, 2, &["X.", ".X"], |ch| (ch == 'X').then_some(red));
-    let r = red.argb();
-    assert_eq!(c.get(2, 1), r);
-    assert_eq!(c.get(3, 2), r); // the cell is 2x2
-    assert_eq!(c.get(4, 1), 0); // '.' is left alone
-    assert_eq!(c.get(4, 3), r);
-    assert_eq!(c.get(5, 4), r);
-    assert_eq!(c.get(2, 3), 0);
-    c.paint_map(7, 5, 3, &["XX"], |_| Some(red));
-    assert_eq!(c.get(7, 5), r);
-}
-
-#[test]
 fn drawing_is_clipped_to_canvas() {
     let mut c = Canvas::new(4, 4);
     c.fill_rect(Rect::new(-2, -2, 10, 10), Color::rgb(1, 1, 1));
@@ -1237,7 +1221,7 @@ fn mix_shifted_lays_the_slice_down_moved_and_leaves_the_rest() {
     let other = numbered_6x4();
     let slice = Rect::new(1, 1, 2, 2);
     let mut m = base.clone();
-    m.mix_shifted(&other, slice, (2, -1), 1.0);
+    m.mix_shifted_at(&other, slice, (2, -1), 1.0, (0, 0));
     assert_eq!(m.get(3, 0), other.get(1, 1), "the slice's corner, moved");
     assert_eq!(m.get(4, 1), other.get(2, 2), "the far corner, moved");
     let touched = |x: i32, y: i32| (3..5).contains(&x) && (0..2).contains(&y);
@@ -1249,10 +1233,10 @@ fn mix_shifted_lays_the_slice_down_moved_and_leaves_the_rest() {
         }
     }
     let mut kept = base.clone();
-    kept.mix_shifted(&other, slice, (2, -1), 0.0);
+    kept.mix_shifted_at(&other, slice, (2, -1), 0.0, (0, 0));
     assert_eq!(kept.pixels, base.pixels, "level 0 keeps these pixels");
     let mut same = base.clone();
-    same.mix_shifted(&other, other.bounds(), (0, 0), 1.0);
+    same.mix_shifted_at(&other, other.bounds(), (0, 0), 1.0, (0, 0));
     assert_eq!(same.pixels, other.pixels, "unmoved at level 1, the other's exactly");
 }
 
@@ -1261,7 +1245,7 @@ fn mix_shifted_cuts_what_the_move_takes_past_the_bounds() {
     let other = numbered_6x4();
     for offset in [(5, 0), (-5, 0), (0, 3), (0, -3), (9, 9)] {
         let mut m = Canvas::new(6, 4);
-        m.mix_shifted(&other, other.bounds(), offset, 1.0);
+        m.mix_shifted_at(&other, other.bounds(), offset, 1.0, (0, 0));
         let (dx, dy) = offset;
         for y in 0..4 {
             for x in 0..6 {
@@ -1282,7 +1266,7 @@ fn mix_shifted_moves_whole_logical_pixels_at_scale_two() {
     other.pixels[..2].fill(0xFF_FF_00_00);
     other.pixels[4..6].fill(0xFF_FF_00_00);
     let mut m = Canvas::with_scale(2, 1, 2);
-    m.mix_shifted(&other, Rect::new(0, 0, 1, 1), (1, 0), 1.0);
+    m.mix_shifted_at(&other, Rect::new(0, 0, 1, 1), (1, 0), 1.0, (0, 0));
     assert_eq!(m.pixels, [0, 0, 0xFF_FF_00_00, 0xFF_FF_00_00, 0, 0, 0xFF_FF_00_00, 0xFF_FF_00_00]);
 }
 

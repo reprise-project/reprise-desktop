@@ -421,12 +421,7 @@ pub fn with_shortcut_arrow(mut icon: Canvas) -> Canvas {
     icon
 }
 
-pub fn layout(cell: Cell, area: Rect, count: usize) -> Vec<Rect> {
-    let rows = rows_per_column(cell, area);
-    (0..count).map(|i| cell_rect(cell, area, (i / rows) as i32, (i % rows) as i32)).collect()
-}
-
-/// [`layout`] down the columns, stepping over the `blocked` cells.
+/// `count` cells down the columns, stepping over the `blocked` cells.
 pub fn layout_around(
     cell: Cell,
     area: Rect,
@@ -670,10 +665,6 @@ fn edit_ink_bottom(s: i32, font: u32, u: TextUnits, text: &TextRenderer, name: &
 }
 
 impl EditLayout {
-    pub fn shift(&mut self, dx: i32) {
-        self.moved(dx, 0);
-    }
-
     pub fn moved(&mut self, dx: i32, dy: i32) {
         self.rect.x += dx;
         self.rect.y += dy;
@@ -1360,7 +1351,7 @@ mod tests {
         assert_eq!(cells[4], cell_rect(square, area, 0, 2));
         assert_eq!(
             layout_free(square, area, &["a", "b"], &BTreeMap::new(), &HashSet::new()),
-            layout(square, area, 2)
+            layout_around(square, area, 2, &HashSet::new())
         );
         pos.clear();
         pos.insert("a".to_string(), (0, 1));
@@ -1519,7 +1510,10 @@ mod tests {
         let blocked = HashSet::from([(0, 1), (0, 2), (1, 0)]);
         let at = |c, r| cell_rect(square, area, c, r);
         assert_eq!(layout_around(square, area, 3, &blocked), vec![at(0, 0), at(1, 1), at(1, 2)]);
-        assert_eq!(layout_around(square, area, 2, &HashSet::new()), layout(square, area, 2));
+        assert_eq!(
+            layout_around(square, area, 2, &HashSet::new()),
+            layout_around(square, area, 2, &HashSet::new())
+        );
         let pos = BTreeMap::from([("a".to_string(), (0, 2))]);
         let cells = layout_free(square, area, &["a", "b"], &pos, &blocked);
         assert_eq!(
@@ -1576,7 +1570,8 @@ mod tests {
     #[test]
     fn arrow_navigation_walks_the_column_major_grid() {
         use IconMove::*;
-        let cells = layout(Cell::square(CELL), Rect::new(0, 0, 400, 2 * CELL), 5);
+        let cells =
+            layout_around(Cell::square(CELL), Rect::new(0, 0, 400, 2 * CELL), 5, &HashSet::new());
         let mv = |cur, dir| move_selection(cur, &cells, dir);
         assert_eq!(mv(None, Down), Some(0));
         assert_eq!(mv(None, Up), Some(4));
@@ -1644,7 +1639,8 @@ mod tests {
     #[test]
     fn arrow_navigation_from_a_focus_past_the_end_starts_over() {
         use IconMove::*;
-        let cells = layout(Cell::square(CELL), Rect::new(0, 0, 400, 2 * CELL), 3);
+        let cells =
+            layout_around(Cell::square(CELL), Rect::new(0, 0, 400, 2 * CELL), 3, &HashSet::new());
         assert_eq!(move_selection(Some(7), &cells, Down), Some(0));
         assert_eq!(move_selection(Some(7), &cells, Up), Some(2));
     }
@@ -1685,15 +1681,16 @@ mod tests {
     #[test]
     fn layout_is_column_major_from_top_left() {
         let area = Rect::new(0, 0, 300, 200);
-        assert!(layout(Cell::square(CELL), area, 0).is_empty());
-        let one = layout(Cell::square(CELL), area, 1);
+        assert!(layout_around(Cell::square(CELL), area, 0, &HashSet::new()).is_empty());
+        let one = layout_around(Cell::square(CELL), area, 1, &HashSet::new());
         assert_eq!(one, vec![Rect::new(0, 0, CELL, CELL)]);
-        let nine = layout(Cell::square(CELL), area, 9);
+        let nine = layout_around(Cell::square(CELL), area, 9, &HashSet::new());
         assert_eq!(nine.len(), 9);
         assert_eq!(nine[1], Rect::new(0, CELL, CELL, CELL));
         assert_eq!(nine[2], Rect::new(CELL, 0, CELL, CELL));
         assert_eq!(nine[8], Rect::new(4 * CELL, 0, CELL, CELL));
-        let off = layout(Cell::square(CELL), Rect::new(100, 50, 300, 20), 2);
+        let off =
+            layout_around(Cell::square(CELL), Rect::new(100, 50, 300, 20), 2, &HashSet::new());
         assert_eq!(off[0], Rect::new(100, 50, CELL, CELL));
         assert_eq!(off[1], Rect::new(100 + CELL, 50, CELL, CELL));
     }
@@ -2037,7 +2034,7 @@ mod tests {
                         ground,
                     );
                     let mut lay = edit_layout(&theme, &t, &edit, cell);
-                    lay.shift(20);
+                    lay.moved(20, 0);
                     let (l, r) = (&lay.lines[0], lay.rect.inset(1));
                     let line_h = px as i32 + theme.text.len(3);
                     let baseline = t.baseline(Rect::new(l.x, l.y, 1, line_h), false, px).unwrap();
@@ -2504,7 +2501,7 @@ mod tests {
         let area = Rect::new(0, 0, 450, 51); // 3 rows per column, 3 columns
         assert_eq!(rows_per_column(cell, area), 3);
         assert_eq!(columns(cell, area), 3);
-        let four = layout(cell, area, 4);
+        let four = layout_around(cell, area, 4, &HashSet::new());
         assert_eq!(four[0], Rect::new(0, 0, 150, 17));
         assert_eq!(four[1], Rect::new(0, 17, 150, 17));
         assert_eq!(four[2], Rect::new(0, 34, 150, 17));

@@ -1,7 +1,7 @@
 //! Explorer's labelled toolbar strip on a rebar, then too narrow for it, and the file dialog's
 //! small strip.
 
-use reprisekit::art::viewsicon;
+use reprisekit::art::{icons, viewsicon};
 use reprisekit::controls::rebar;
 use reprisekit::controls::toolbar::{self, Item, ToolBar};
 use reprisekit::raster::{Canvas, Rect};
@@ -37,7 +37,7 @@ fn big(hot: usize, pressed: Option<usize>) -> ToolBar {
             Item::Separator,
             Item::DropButton {
                 id: toolbar::VIEWS,
-                icon: Some(viewsicon::draw24()),
+                icon: Some(icons::VIEWS_24.canvas()),
                 label: None,
                 enabled: true,
             },

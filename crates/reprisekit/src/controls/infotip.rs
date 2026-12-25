@@ -7,8 +7,6 @@ use crate::theme::Theme;
 
 /// On every side of the text; [`crate::controls::tooltip::draw_info_tip`] has 2.
 pub const PAD: i32 = 5;
-/// One line of the tip at 100% text; [`line_pitch`] grows it.
-pub const LINE_H: i32 = crate::controls::tooltip::INFO_LINE_H;
 /// From the pointer's hotspot.
 pub const BELOW_POINTER: (i32, i32) = (0, 19);
 

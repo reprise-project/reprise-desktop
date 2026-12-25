@@ -765,7 +765,7 @@ fn find_walks_from_the_caret_without_wrapping() {
 fn find_and_replace_all_skip_a_match_inside_a_cluster() {
     let thumb = "\u{1F44D}";
     let toned = format!("{thumb}\u{1F3FD}");
-    let mut lines = vec![format!("{toned} {thumb}")];
+    let lines = vec![format!("{toned} {thumb}")];
     let o = FindOpts { match_case: true, down: true };
     assert_eq!(
         find(&lines, thumb, Pos::default(), &o),
@@ -773,8 +773,9 @@ fn find_and_replace_all_skip_a_match_inside_a_cluster() {
         "only the lone thumb after the space"
     );
     assert_eq!(find(&lines, "\u{1F3FD}", Pos::default(), &o), None);
-    assert_eq!(replace_all(&mut lines, thumb, "x", &o), 1);
-    assert_eq!(lines, vec![format!("{toned} x")]);
+    let mut t = e(&lines[0]);
+    assert_eq!(t.replace_all(thumb, "x", &o), 1);
+    assert_eq!(t.text(), format!("{toned} x"));
 }
 
 #[test]
@@ -786,10 +787,10 @@ fn place_inside_a_zwj_sequence_snaps_to_its_start() {
 
 #[test]
 fn replace_all_does_not_rerun_over_its_own_output() {
-    let mut lines = vec!["a b a".to_string(), "a".to_string()];
+    let mut t = e("a b a\na");
     let o = FindOpts { match_case: true, down: true };
-    assert_eq!(replace_all(&mut lines, "a", "aa", &o), 3);
-    assert_eq!(lines, vec!["aa b aa".to_string(), "aa".to_string()]);
+    assert_eq!(t.replace_all("a", "aa", &o), 3);
+    assert_eq!(t.text(), "aa b aa\naa");
 }
 
 #[test]

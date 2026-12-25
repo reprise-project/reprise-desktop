@@ -1,5 +1,5 @@
 use super::{blue_variants, blurred_stripes};
-use reprisekit::art::viewsicon;
+use reprisekit::art::{icons, viewsicon};
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::menu::{MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
@@ -203,7 +203,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
                 Item::Separator,
                 Item::DropButton {
                     id: toolbar::VIEWS,
-                    icon: Some(viewsicon::draw24()),
+                    icon: Some(icons::VIEWS_24.canvas()),
                     label: None,
                     enabled: true,
                 },
@@ -294,7 +294,8 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     .into_iter()
     .enumerate()
     {
-        let lay = trackbar::layout(&trackbar::TrackBar::new(4, 11), 10 + 180 * i as i32, 50, 160);
+        let lay =
+            trackbar::layout(&trackbar::TrackBar::new(4, 11), 10 + 180 * i as i32, 50, 160, 1);
         draw_trackbar(&mut c, &p, &lay, enabled, focused, ptr);
     }
     let stripes = blurred_stripes(950, 90);
@@ -343,6 +344,8 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
             10 + 60 * i as i32,
             215,
             81,
+            trackbar::VTHUMB,
+            1,
         );
         draw_vertical_trackbar(&mut c, &p, &lay, enabled, focused, ptr);
     }

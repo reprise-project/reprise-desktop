@@ -948,7 +948,15 @@ mod tests {
                 reprisekit::raster::Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
             let (theme, text) = (base.scaled(s), text.for_output(s));
             reprisekit::interfaces::draw_start_panel(
-                &mut c, &theme, &glass, text, &p, &l, None, false,
+                &mut Default::default(),
+                &mut c,
+                &theme,
+                &glass,
+                text,
+                &p,
+                &l,
+                None,
+                false,
             );
             let rows = (0..3).filter_map(|i| l.rect(Spot::Tree(i)));
             let rows = rows.reduce(|a, b| a.union(&b)).expect("the tree's rows");

@@ -145,12 +145,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, lay: &Layout) {
     }
 }
 
-/// The dotted outline just outside `sheet`, the rect a running drag would give the sheet.
-pub fn draw_outline(c: &mut Canvas, p: &Paint, sheet: Rect) {
-    draw_device_outline(c, p, sheet.scaled(p.s));
-}
-
-/// [`draw_outline`] around device rect `sheet`.
+/// The dotted outline just outside device rect `sheet`, which a running drag would give the sheet.
 pub fn draw_device_outline(c: &mut Canvas, p: &Paint, sheet: Rect) {
     draw_focus_ring(c, p, sheet.inset(-p.s), p.cs.window_text);
 }
@@ -183,7 +178,7 @@ mod tests {
         c.fill_rect(SHEET.scaled(s), Color::rgb(0xFF, 0xFF, 0xFF));
         draw(&mut c, &p, &layout(SHEET));
         if let Some(r) = dragging {
-            draw_outline(&mut c, &p, r);
+            draw_device_outline(&mut c, &p, r.scaled(s));
         }
         c
     }

@@ -11,7 +11,6 @@ use crate::theme::{Color, TextUnits, Theme};
 
 /// At 100% text.
 pub const W: i32 = 260;
-pub const H: i32 = 72;
 const PAD: i32 = 12;
 const TEXT_X: i32 = PAD + ICON + PAD;
 const TITLE_Y: i32 = 16;
@@ -56,7 +55,7 @@ pub struct Layout {
     pub bar: Rect,
 }
 
-/// [`W`] x [`H`] at 100%.
+/// [`W`] x 72 at 100% without a device.
 pub fn size(u: TextUnits, device: bool) -> (i32, i32) {
     let bar = layout(u, device).bar;
     let below = if device { DEVICE_PAD } else { BAR_BELOW };
@@ -519,12 +518,13 @@ mod tests {
             &with_device("Microphone muted", None, "Built-in Microphone"),
             None,
         );
-        let rows: Vec<i32> =
-            (0..H).filter(|&y| (TEXT_X..W - PAD).any(|x| c.get(x, y) == ink)).collect();
+        let rows: Vec<i32> = (0..c.height as i32)
+            .filter(|&y| (TEXT_X..W - PAD).any(|x| c.get(x, y) == ink))
+            .collect();
         let (top, bottom) = (rows[0], *rows.last().unwrap());
         assert!(top >= 22 && bottom < 22 + 28, "ink rows {top}..={bottom} in 22..50");
         assert!(
-            (top - (H - 1 - bottom)).abs() <= 3,
+            (top - (c.height as i32 - 1 - bottom)).abs() <= 3,
             "about as much room above as below: {top}, {bottom}"
         );
     }

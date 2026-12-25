@@ -958,7 +958,7 @@ mod tests {
 
         let files = assets(&cs, TextUnits::ONE);
         let tb = crate::trackbar::TrackBar::new(13, 18);
-        let lay = crate::trackbar::layout(&tb, 69, 315, 71);
+        let lay = crate::trackbar::layout(&tb, 69, 315, 71, 1);
         for (name, enabled) in [("scale_thumb.png", true), ("scale_thumb_speckled.png", false)] {
             let mut own = Canvas::new(200, 400);
             own.fill_rect(own.bounds(), cs.button_face);
@@ -967,6 +967,7 @@ mod tests {
                 &crate::paint::classic_paint(&cs, 1),
                 &lay,
                 enabled,
+                false,
             );
             let pic = decoded(&files, name);
             assert_eq!((pic.0, pic.1), (11, 21), "{name}");

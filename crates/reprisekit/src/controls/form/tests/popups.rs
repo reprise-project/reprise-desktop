@@ -203,7 +203,7 @@ fn an_open_combo_highlight_follows_the_pointer() {
 fn only_a_row_picked_from_the_open_list_is_chosen() {
     let mut f = Form::new(vec![Item::combo("c", 10, 10, 120, &["a", "b", "c"], 3)]);
     f.focus_id("c");
-    let row = |r| Some(Hit { item: 0, part: Part::Combo(combo::Hit::Row(r)), x: 20 });
+    let row = |r| Some(Hit { item: 0, part: Part::Combo(combo::Hit::Row(r)) });
     assert_eq!(f.key(Key::Down), Event::Changed("c"));
     assert_eq!(f.key(Key::End), Event::Changed("c"));
     assert_eq!(f.key(Key::Char('a')), Event::Changed("c"));

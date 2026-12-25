@@ -62,11 +62,6 @@ impl FileDlg {
         self.name_drop.take().is_some()
     }
 
-    /// The drag rests on the navigation pane: the host pins the folders it drops.
-    pub fn drops_on_pane(&self) -> bool {
-        self.chrome.pane_drop
-    }
-
     /// The byte at `x` px from the text's left while it shows from byte `first`.
     pub(super) fn name_index_at(
         &self,

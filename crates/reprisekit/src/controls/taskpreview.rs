@@ -119,19 +119,7 @@ pub fn draw_well(canvas: &mut Canvas, theme: &Theme, well: Rect, picture: Option
     }
 }
 
-/// `canvas` is sized to `layout.rect`, in device px at `theme.scale`.
-pub fn draw(
-    canvas: &mut Canvas,
-    theme: &Theme,
-    text: &TextRenderer,
-    layout: &TaskPreviewLayout,
-    cells: &[Cell],
-    hot: Option<usize>,
-) {
-    draw_frame(canvas, theme, layout);
-    draw_cells(canvas, theme, text, layout, cells, hot);
-}
-
+/// `canvas` has the size of `layout.rect` at `theme.scale`.
 pub fn draw_frame(canvas: &mut Canvas, theme: &Theme, layout: &TaskPreviewLayout) {
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, theme.colors.button_face);

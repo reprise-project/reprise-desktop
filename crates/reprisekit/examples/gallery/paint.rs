@@ -144,7 +144,7 @@ pub fn render(scale: i32) -> Canvas {
         unit: 1,
     };
     let pal = colours();
-    let box_h = toolbox::height(&tb);
+    let box_h = toolbox::height_of(tb.tools.len(), tb.unit);
     let cell_w = toolbox::width(1) + GAP + STRIP_W;
     let mut c = Canvas::new(
         ((GAP + looks.len() as i32 * (cell_w + GAP)) * scale) as u32,
@@ -166,7 +166,7 @@ pub fn render(scale: i32) -> Canvas {
         c.fill_rect(sheet.scaled(scale), Color::rgb(0xFF, 0xFF, 0xFF));
         sizehandles::draw(&mut c, &p, &sizehandles::layout(sheet));
         let grown = Rect::new(sheet.x, sheet.y, 160, 66);
-        sizehandles::draw_outline(&mut c, &p, grown);
+        sizehandles::draw_device_outline(&mut c, &p, grown.scaled(scale));
         let night = Rect::new(view.x + 176, view.y + 8, 72, 56);
         c.fill_rect(night.scaled(scale), Color::rgb(0x10, 0x14, 0x30));
         draw_picture_marquee(&mut c, &p, night.inset(12).scaled(scale));

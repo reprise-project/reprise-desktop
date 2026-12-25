@@ -218,20 +218,6 @@ fn backing_rects(l: &Layout) -> (Rect, Rect) {
     (at(l.panel), at(l.pane.inset(-2 * l.scale.max(1))))
 }
 
-pub fn draw(
-    canvas: &mut Canvas,
-    style: &Arc<Style>,
-    text: &TextRenderer,
-    p: &StartPanel,
-    l: &Layout,
-    pressed: Option<Spot>,
-    caret: bool,
-) {
-    let (panel, pane) = backing_rects(l);
-    draw_frame(canvas, style, p.shape, panel, pane, l.scale.max(1));
-    draw_contents(canvas, style, text, p, l, pressed, caret);
-}
-
 fn draw_frame(canvas: &mut Canvas, style: &Style, shape: Shape, panel: Rect, pane: Rect, s: i32) {
     match shape {
         Shape::Onyx if !style.high_contrast => {
@@ -243,9 +229,9 @@ fn draw_frame(canvas: &mut Canvas, style: &Style, shape: Shape, panel: Rect, pan
     style.draw(canvas, pane, Part::StartPane, State::Normal, s);
 }
 
-/// [`draw`] onto a clear `canvas`, reusing `back` when it was drawn for this size and style.
+/// Onto a clear `canvas`, reusing `back` when it was drawn for this size and style.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_backed(
+pub fn draw(
     back: &mut Backing,
     canvas: &mut Canvas,
     style: &Arc<Style>,
@@ -733,7 +719,7 @@ mod tests {
         let text = TextRenderer::load(&font());
         let l = layout(p);
         let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-        draw(&mut c, &style, &text, p, &l, pressed, true);
+        draw(&mut Default::default(), &mut c, &style, &text, p, &l, pressed, true);
         Drawn { c, l }
     }
 
@@ -750,13 +736,13 @@ mod tests {
         let fresh = |style: &Arc<Style>, p: &StartPanel| {
             let l = layout(p);
             let mut c = blank(&l);
-            draw(&mut c, style, &text, p, &l, None, true);
+            draw(&mut Default::default(), &mut c, style, &text, p, &l, None, true);
             c.pixels
         };
         let backed = |back: &mut Backing, style: &Arc<Style>, p: &StartPanel| {
             let l = layout(p);
             let mut c = blank(&l);
-            draw_backed(back, &mut c, style, &text, p, &l, None, true);
+            draw(back, &mut c, style, &text, p, &l, None, true);
             c.pixels
         };
         let (home, search) = (sample(Mode::Home, None), sample(Mode::Search, None));
@@ -964,7 +950,7 @@ mod tests {
         let p = sample(Mode::Home, None);
         let l = layout(&p);
         let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-        draw(&mut c, &style, &text, &p, &l, None, true);
+        draw(&mut Default::default(), &mut c, &style, &text, &p, &l, None, true);
         let d = Drawn { c, l };
         let row = d.l.rect(Spot::Place(1)).unwrap();
         assert!(inks(&d, row, INK_STRONG), "Documents in black");
@@ -1173,7 +1159,7 @@ mod tests {
         let l = layout(p);
         let drawn = |on| {
             let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-            draw(&mut c, &style, &text, p, &l, None, on);
+            draw(&mut Default::default(), &mut c, &style, &text, p, &l, None, on);
             c
         };
         let (on, off) = (drawn(true), drawn(false));
@@ -1229,7 +1215,7 @@ mod tests {
         let text = TextRenderer::load(&font());
         let caret_at = |on: bool| {
             let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-            draw(&mut c, &style, &text, &p, &l, None, on);
+            draw(&mut Default::default(), &mut c, &style, &text, &p, &l, None, on);
             (0..ch)
                 .map(|dy| c.get(field.x + cx, field.y + cy + dy - l.canvas.y))
                 .collect::<Vec<u32>>()
@@ -1283,7 +1269,7 @@ mod tests {
         let text = TextRenderer::load(&font());
         let l = layout(p).scaled(d);
         let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-        draw(&mut c, &style, &text, p, &l, pressed, true);
+        draw(&mut Default::default(), &mut c, &style, &text, p, &l, pressed, true);
         [Spot::Shutdown, Spot::ShutdownArrow].map(|s| {
             let r = l.rect(s).unwrap();
             c.copy_rect(Rect::new(r.x - l.canvas.x, r.y - l.canvas.y, r.width, r.height))
@@ -1393,7 +1379,7 @@ mod tests {
             for (name, p, lit) in &states {
                 let l = layout(p).scaled(d);
                 let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-                draw(&mut c, &style, &text, p, &l, None, true);
+                draw(&mut Default::default(), &mut c, &style, &text, p, &l, None, true);
                 let drawn = Drawn { c, l };
                 let pane = drawn.l.pane;
                 assert!(!inks(&drawn, pane, 0xFF_FFFF), "{name} at {d}: no white on the pane");
@@ -1425,7 +1411,7 @@ mod tests {
                 let style = super::super::style(&Settings::default()).at_scale(d);
                 let l = layout(&p).scaled(d);
                 let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-                draw(&mut c, &style, &text, &p, &l, None, true);
+                draw(&mut Default::default(), &mut c, &style, &text, &p, &l, None, true);
                 let drawn = Drawn { c, l };
                 let (tasks, head) = drawn.l.headers[1];
                 assert_eq!(tasks, 1);
@@ -1487,10 +1473,8 @@ mod tests {
         let draw_at = |back: Option<&mut Backing>, p: &StartPanel| {
             let l = layout(p);
             let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-            match back {
-                Some(b) => draw_backed(b, &mut c, &style, &text, p, &l, None, true),
-                None => draw(&mut c, &style, &text, p, &l, None, true),
-            }
+            let mut fresh = Backing::default();
+            draw(back.unwrap_or(&mut fresh), &mut c, &style, &text, p, &l, None, true);
             c.pixels
         };
         let home = sample(Mode::Home, None);
@@ -1523,7 +1507,17 @@ mod tests {
         let corner = [5, 3, 2, 1, 1];
         for (theme, glass) in looks {
             let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-            interfaces::draw_start_panel(&mut c, &theme, &glass, &text, &p, &l, None, true);
+            interfaces::draw_start_panel(
+                &mut Default::default(),
+                &mut c,
+                &theme,
+                &glass,
+                &text,
+                &p,
+                &l,
+                None,
+                true,
+            );
             for y in 0..l.panel.height {
                 let cut = corner.get(y as usize).copied().unwrap_or(0);
                 for x in cut..l.panel.width - cut {
@@ -1535,7 +1529,17 @@ mod tests {
         let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
         let glass = interfaces::theme_for(Interface::Glass);
         let d = Settings::default();
-        interfaces::draw_start_panel(&mut c, &glass, &d, &text, &p, &l, None, true);
+        interfaces::draw_start_panel(
+            &mut Default::default(),
+            &mut c,
+            &glass,
+            &d,
+            &text,
+            &p,
+            &l,
+            None,
+            true,
+        );
         assert!(c.get(300, 420 - l.canvas.y) >> 24 < 0xFF, "Glass is translucent");
     }
 
@@ -1569,7 +1573,17 @@ mod tests {
                 let draw = |p: &StartPanel| {
                     let l = layout(p).scaled(d);
                     let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-                    interfaces::draw_start_panel(&mut c, &theme, &glass, &text, p, &l, None, true);
+                    interfaces::draw_start_panel(
+                        &mut Default::default(),
+                        &mut c,
+                        &theme,
+                        &glass,
+                        &text,
+                        p,
+                        &l,
+                        None,
+                        true,
+                    );
                     Drawn { c, l }
                 };
                 let (blank, bare, keyed) = (draw(&blank), draw(&bare), draw(&keyed));
@@ -1640,7 +1654,7 @@ mod tests {
             for (name, p, pressed) in &states {
                 let l = layout(p).scaled(d);
                 let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-                draw(&mut c, &style, &text, p, &l, *pressed, true);
+                draw(&mut Default::default(), &mut c, &style, &text, p, &l, *pressed, true);
                 assert_eq!(c.get(0, 0), 0, "{name} at {d}: the top corner is clear");
                 got.push((format!("{name} {d}"), fnv(&c)));
             }
@@ -1659,7 +1673,7 @@ mod tests {
                     let p = onyx_sample(Mode::Home, None);
                     let l = layout(&p).scaled(d);
                     let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-                    draw(&mut c, &style, &text, &p, &l, None, true);
+                    draw(&mut Default::default(), &mut c, &style, &text, &p, &l, None, true);
                     let drawn = Drawn { c, l };
                     let (panel, pane) = (drawn.l.panel, drawn.l.pane);
                     let below_corners = panel.y + 8 * d;
@@ -1779,7 +1793,17 @@ mod tests {
             let theme =
                 interfaces::theme_with(Interface::Glass, crate::blue::Variant::Blue, dark, &glass);
             let mut c = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
-            interfaces::draw_start_panel(&mut c, &theme, &glass, &text, &p, &l, None, true);
+            interfaces::draw_start_panel(
+                &mut Default::default(),
+                &mut c,
+                &theme,
+                &glass,
+                &text,
+                &p,
+                &l,
+                None,
+                true,
+            );
             c.pixels
         };
         assert_eq!(drawn(Dark, Some(Light)), drawn(Light, None), "light in dark mode");

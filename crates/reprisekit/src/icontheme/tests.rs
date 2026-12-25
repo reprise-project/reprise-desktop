@@ -609,7 +609,7 @@ fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
     assert_eq!(cache.get_unread("drawn", 32), None);
     assert_eq!(cache.waits(), waits + 2, "each pending answer counts");
     assert_eq!(cache.take_wanted(), [("drawn".to_string(), 32)]);
-    assert!(cache.is_empty(), "nothing decoded");
+    assert!(cache.cache.is_empty(), "nothing decoded");
     let small = cache.get_unread("small", 32).flatten();
     assert_eq!(small.map(|c| c.get(16, 16)), Some(0xFF00_00FF));
     assert_eq!(cache.waits(), waits + 2, "a ready answer does not count");
@@ -723,7 +723,7 @@ fn a_new_theme_keeps_the_icon_files_and_the_ones_still_wanted() {
     cache.set_theme(IconTheme::load("other", &[]));
     assert_eq!(cache.theme_name(), "other");
     assert!(cache.file_put("/srv/icons/kept.png", 16).is_some());
-    assert_eq!(cache.len(), 1, "the theme lookups go");
+    assert_eq!(cache.cache.len(), 1, "the theme lookups go");
     assert_eq!(cache.take_wanted(), [("/srv/icons/late.png".to_string(), 16)]);
 }
 
@@ -1041,8 +1041,8 @@ fn misses_are_bounded_and_never_evict_hits() {
     for i in 0..(MISS_CAP * 3) {
         assert!(cache.get(&format!("nope-{i}"), 32).is_none());
     }
-    assert!(cache.len() <= MISS_CAP + 1, "{} entries", cache.len());
-    assert_eq!(cache.counts.iter().sum::<usize>(), cache.len());
+    assert!(cache.cache.len() <= MISS_CAP + 1, "{} entries", cache.cache.len());
+    assert_eq!(cache.counts.iter().sum::<usize>(), cache.cache.len());
     assert!(cache.get("app", 32).is_some());
     fs::remove_dir_all(&root).unwrap();
 }
@@ -1195,7 +1195,7 @@ fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
     assert!(blank(&held) && blank(&broken), "blank stand-ins");
     assert_eq!(held.clone().map(|c| c.map(|c| c.width)), [Some(16), Some(32), Some(48), Some(94)]);
     assert!(icons.waits());
-    assert!(cache.is_empty(), "nothing decoded");
+    assert!(cache.cache.is_empty(), "nothing decoded");
     assert_eq!(icons.landed(&mut cache), (Vec::new(), Vec::new()), "nothing landed yet");
 
     let theme = cache.theme();
@@ -1253,7 +1253,7 @@ fn cache_keys_on_the_extra_roots_too() {
 /// As without any `icon-theme.cache`.
 fn listing_only(theme: IconTheme) -> IconTheme {
     for home in &theme.homes {
-        assert!(home.state.set(HomeState::Direct).is_ok());
+        assert!(home.state.set(HomeState::Listed(Mutex::default())).is_ok());
     }
     theme
 }

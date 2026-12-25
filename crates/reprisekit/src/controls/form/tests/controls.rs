@@ -122,7 +122,7 @@ fn tab_walks_the_focusable_items_and_keys_reach_the_focused_one() {
 #[test]
 fn a_spinner_takes_a_right_press_and_the_clipboard_keys() {
     let mut f = form();
-    let at = |at| Some(Hit { item: 3, part: Part::UpDown(updown::Hit::Edit(at)), x: 0 });
+    let at = |at| Some(Hit { item: 3, part: Part::UpDown(updown::Hit::Edit(at)) });
     assert_eq!(f.right_press(at(1)), Event::Redraw);
     assert_eq!(f.focus, Some(3), "the press focuses the spinner");
     assert_eq!(

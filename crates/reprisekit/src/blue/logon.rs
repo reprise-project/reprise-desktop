@@ -301,11 +301,6 @@ fn faded<const N: usize>(c: Color, stops: [(f64, u8); N]) -> [(f64, Px); N] {
     stops.map(|(t, a)| (t, premul(c, a)))
 }
 
-/// The screen without its text and parts, `w` x `h` design px at `d`.
-pub fn backdrop(sc: &Scheme, w: i32, h: i32, d: i32) -> Canvas {
-    drawn_backdrop(sc, w, h, d, true)
-}
-
 /// [`backdrop`], with the field a [`PICTURE_DIM`] black over a picture when `field` is false.
 fn drawn_backdrop(sc: &Scheme, w: i32, h: i32, d: i32, field: bool) -> Canvas {
     let f = frame(Rect::new(0, 0, w, h));

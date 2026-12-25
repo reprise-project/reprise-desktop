@@ -14,10 +14,9 @@ pub(crate) const THUMB_H: i32 = 21;
 pub(crate) const CHANNEL_Y: i32 = 7;
 const CHANNEL_H: i32 = 4;
 const TRACK_INSET: i32 = 5;
-/// With Classic's thumb.
-pub const VERTICAL_WIDTH: i32 = vertical_width(VTHUMB_W);
-const VTHUMB_W: i32 = 21;
-const VTHUMB_H: i32 = 11;
+/// Classic's upright thumb; a look sets its width in
+/// [`ControlMetrics::vtrack_thumb`](crate::metrics::ControlMetrics::vtrack_thumb).
+pub const VTHUMB: (i32, i32) = (21, 11);
 const VTHUMB_X: i32 = 5;
 
 /// At 100% text: the ticks and a gap either side of the thumb.
@@ -116,13 +115,9 @@ fn offsets(tb: &TrackBar, len: i32, floor: bool, inset: i32, k: i32) -> Vec<i32>
     (0..n).map(|i| inset + if n > 1 { (i * track * 2 + half) / (2 * (n - 1)) } else { 0 }).collect()
 }
 
-/// Top-left at (`x`, `y`), the channel `w` wide.
-pub fn layout(tb: &TrackBar, x: i32, y: i32, w: i32) -> Layout {
-    layout_grown(tb, x, y, w, 1)
-}
-
-/// [`layout`] with the thumb, channel, ticks and [`HEIGHT`] `k` times their 100% size.
-pub fn layout_grown(tb: &TrackBar, x: i32, y: i32, w: i32, k: i32) -> Layout {
+/// Top-left at (`x`, `y`), the channel `w` wide; the thumb, channel, ticks and [`HEIGHT`] are `k`
+/// times their 100% size.
+pub fn layout(tb: &TrackBar, x: i32, y: i32, w: i32, k: i32) -> Layout {
     let k = k.max(1);
     let channel = Rect::new(x, y + k * CHANNEL_Y, w, k * CHANNEL_H);
     let ticks: Vec<i32> =
@@ -143,21 +138,9 @@ pub fn layout_grown(tb: &TrackBar, x: i32, y: i32, w: i32, k: i32) -> Layout {
     }
 }
 
-/// Top-left at (`x`, `y`), the channel `h` tall, with Classic's thumb.
-pub fn layout_vertical(tb: &TrackBar, x: i32, y: i32, h: i32) -> Layout {
-    layout_vertical_with(tb, x, y, h, VTHUMB_W, 1)
-}
-
-/// With a thumb `thumb_w` wide (a look's
-/// [`ControlMetrics::vtrack_thumb`](crate::metrics::ControlMetrics::vtrack_thumb)), grown `k`
-/// times.
-pub fn layout_vertical_with(tb: &TrackBar, x: i32, y: i32, h: i32, thumb_w: i32, k: i32) -> Layout {
-    layout_vertical_sized(tb, x, y, h, (thumb_w, VTHUMB_H), k)
-}
-
-/// With a thumb `w` x `h` at 100% text, grown `k` times. The end positions stay far enough in that
-/// the thumb never leaves the channel's ends.
-pub fn layout_vertical_sized(
+/// Top-left at (`x`, `y`), the channel `h` tall, the thumb `w` x `h` at 100% text, grown `k` times.
+/// The end positions stay far enough in that the thumb never leaves the channel's ends.
+pub fn layout_vertical(
     tb: &TrackBar,
     x: i32,
     y: i32,
@@ -313,7 +296,7 @@ mod tests {
     #[test]
     fn ticks_land_on_their_pixels() {
         let tb = TrackBar::new(13, 18);
-        let l = layout(&tb, 69, 315, 71);
+        let l = layout(&tb, 69, 315, 71, 1);
         assert_eq!(l.channel, Rect::new(69, 322, 71, 4));
         assert_eq!(
             l.ticks,
@@ -324,51 +307,54 @@ mod tests {
         assert_eq!(hit(&l, 80, 320), Some(Hit::Left));
         assert_eq!(hit(&l, 130, 330), Some(Hit::Right));
         assert_eq!(position_at(&l, 100), 7);
-        let one = layout(&TrackBar::new(0, 1), 0, 0, 71);
+        let one = layout(&TrackBar::new(0, 1), 0, 0, 71, 1);
         assert_eq!(one.ticks, vec![5]);
     }
 
     #[test]
     fn the_boost_zone_runs_from_the_channel_top_to_the_100_percent_mark() {
         let tb = TrackBar::new(0, 31).boosted(Some(20));
-        let l = layout_vertical(&tb, 10, 10, 140);
+        let l = layout_vertical(&tb, 10, 10, 140, VTHUMB, 1);
         let full = l.ticks[20];
         let (shade, marks) = boost_zone(&l, 4).expect("a boosted vertical trackbar");
         assert_eq!(shade, Rect::new(l.channel.x + 1, 11, 2, full - 10));
         assert_eq!(marks[0], Rect::new(10, full, 4, 1));
         assert_eq!(marks[1], Rect::new(l.bounds.right() - 4, full, 4, 1));
-        assert_eq!(boost_zone(&layout_vertical(&TrackBar::new(0, 21), 10, 10, 140), 4), None);
-        assert_eq!(boost_zone(&layout(&tb, 0, 0, 100), 4), None);
+        assert_eq!(
+            boost_zone(&layout_vertical(&TrackBar::new(0, 21), 10, 10, 140, VTHUMB, 1), 4),
+            None
+        );
+        assert_eq!(boost_zone(&layout(&tb, 0, 0, 100, 1), 4), None);
     }
 
     #[test]
     fn a_horizontal_boost_shade_runs_from_right_of_100_percent_to_the_channel_end() {
         let tb = TrackBar::new(0, 31).boosted(Some(20));
-        let one = layout(&tb, 0, 0, 71);
+        let one = layout(&tb, 0, 0, 71, 1);
         assert_eq!(one.ticks[20], 45);
         assert_eq!(boost_shade(&one), Some(Rect::new(46, 8, 24, 2)));
-        let two = layout_grown(&tb, 0, 0, 142, 2);
+        let two = layout(&tb, 0, 0, 142, 2);
         assert_eq!(boost_shade(&two), Some(Rect::new(92, 16, 48, 4)), "grown, it doubles");
-        assert_eq!(boost_shade(&layout(&TrackBar::new(0, 21), 0, 0, 71)), None);
+        assert_eq!(boost_shade(&layout(&TrackBar::new(0, 21), 0, 0, 71, 1)), None);
     }
 
     #[test]
     fn a_grown_layout_doubles_the_thumb_channel_ticks_and_height() {
         let tb = TrackBar::new(3, 11);
-        let one = layout(&tb, 0, 0, 71);
-        let two = layout_grown(&tb, 0, 0, 142, 2);
+        let one = layout(&tb, 0, 0, 71, 1);
+        let two = layout(&tb, 0, 0, 142, 2);
         assert_eq!(two.thumb, Rect::new(2 * one.thumb.x, 0, 22, 42));
         assert_eq!(two.channel, Rect::new(0, 14, 142, 8));
         assert_eq!(two.bounds.height, 2 * HEIGHT);
         assert_eq!(two.ticks, one.ticks.iter().map(|t| 2 * t).collect::<Vec<_>>());
         let last = at_position(&two, 10).thumb;
-        assert_eq!(last, layout_grown(&TrackBar::new(10, 11), 0, 0, 142, 2).thumb);
+        assert_eq!(last, layout(&TrackBar::new(10, 11), 0, 0, 142, 2).thumb);
         assert_eq!(last.right(), 142, "the last thumb ends on the channel's end");
 
         let up = TrackBar::new(2, 7).boosted(Some(5));
-        let one = layout_vertical_with(&up, 0, 0, 71, 21, 1);
-        let two = layout_vertical_with(&up, 0, 0, 142, 21, 2);
-        assert_eq!(two.bounds, Rect::new(0, 0, 2 * VERTICAL_WIDTH, 142));
+        let one = layout_vertical(&up, 0, 0, 71, (21, VTHUMB.1), 1);
+        let two = layout_vertical(&up, 0, 0, 142, (21, VTHUMB.1), 2);
+        assert_eq!(two.bounds, Rect::new(0, 0, 2 * vertical_width(VTHUMB.0), 142));
         assert_eq!(two.channel, Rect::new(2 * one.channel.x, 0, 8, 142));
         assert_eq!(two.thumb, Rect::new(10, 2 * one.thumb.y, 42, 22));
         assert_eq!(two.ticks, one.ticks.iter().map(|t| 2 * t).collect::<Vec<_>>());
@@ -385,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_vertical_trackbars_ticks_drop_the_fraction_from_the_bottom() {
-        let l = layout_vertical(&TrackBar::new(0, 7), 486, 424, 75);
+        let l = layout_vertical(&TrackBar::new(0, 7), 486, 424, 75, VTHUMB, 1);
         assert_eq!(l.ticks, vec![493, 483, 472, 461, 451, 440, 429]);
         assert_eq!(l.channel, Rect::new(499, 424, 4, 75));
         assert_eq!(l.thumb, Rect::new(491, 488, 21, 11));

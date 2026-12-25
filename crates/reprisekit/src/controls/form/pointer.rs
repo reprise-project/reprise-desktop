@@ -233,20 +233,20 @@ impl Form {
                     match combo::hit(c, &lay, x, y) {
                         Some(combo::Hit::Field | combo::Hit::Drop) if clipped => {}
                         Some(h) => {
-                            return Some(Hit { item: i, part: Part::Combo(h), x });
+                            return Some(Hit { item: i, part: Part::Combo(h) });
                         }
                         None => {}
                     }
                 }
                 Control::Color(b) => match colorbutton::hit_popup(self.at(it), b, x, y) {
                     Some(colorbutton::PopupHit::Swatch(k)) => {
-                        return Some(Hit { item: i, part: Part::Swatch(k), x });
+                        return Some(Hit { item: i, part: Part::Swatch(k) });
                     }
                     Some(colorbutton::PopupHit::Other) => {
-                        return Some(Hit { item: i, part: Part::Other, x });
+                        return Some(Hit { item: i, part: Part::Other });
                     }
                     Some(colorbutton::PopupHit::Face) => {
-                        return Some(Hit { item: i, part: Part::Popup, x });
+                        return Some(Hit { item: i, part: Part::Popup });
                     }
                     None => {}
                 },
@@ -433,7 +433,7 @@ impl Form {
                     }
                 }
             };
-            return Some(Hit { item: i, part, x });
+            return Some(Hit { item: i, part });
         }
         None
     }
@@ -441,7 +441,7 @@ impl Form {
     /// Ahead of the host's edit menu: a live field or spinner under the press takes the focus, its
     /// caret moving there unless the press is inside its selection.
     pub fn right_press(&mut self, hit: Option<Hit>) -> Event {
-        let Some(Hit { item, part, .. }) = hit else {
+        let Some(Hit { item, part }) = hit else {
             return Event::None;
         };
         let at = match (&self.items[item].control, part) {
@@ -471,7 +471,7 @@ impl Form {
     /// A writable field or memo under the press takes the focus and the caret, and the host pastes
     /// the primary selection there ([`Form::paste`]). False anywhere else.
     pub fn middle_press(&mut self, hit: Option<Hit>) -> bool {
-        let Some(Hit { item, part, .. }) = hit.filter(|&h| !self.off_popup(Some(h))) else {
+        let Some(Hit { item, part }) = hit.filter(|&h| !self.off_popup(Some(h))) else {
             return false;
         };
         let takes = match (&self.items[item].control, part) {
@@ -827,7 +827,7 @@ impl Form {
             true if lit == Event::None => Event::Redraw,
             _ => lit,
         };
-        if let Some(Hit { item, part: Part::Combo(combo::Hit::Row(r)), .. }) = over
+        if let Some(Hit { item, part: Part::Combo(combo::Hit::Row(r)) }) = over
             && self.drag.is_none()
             && let Some(Control::Combo(c)) = self.items.get_mut(item).map(|it| &mut it.control)
             && c.hover(r)
@@ -882,7 +882,7 @@ impl Form {
                 }
             }
             (Control::TrackBar(t), Drag::TrackBar(_)) => {
-                let lay = trackbar::layout_grown(t, rect.x, rect.y, rect.width, grow);
+                let lay = trackbar::layout(t, rect.x, rect.y, rect.width, grow);
                 if t.set(trackbar::position_at(&lay, x)) {
                     return Event::Changed(id);
                 }
@@ -934,7 +934,7 @@ impl Form {
     /// On a list box row the default button acts; in an edit field the word under the pointer is
     /// selected, in a number field the whole number. Anywhere else it is a plain press.
     pub fn double_click(&mut self, hit: Option<Hit>) -> Event {
-        if let Some(Hit { item, part: Part::Edit(at), .. }) = hit
+        if let Some(Hit { item, part: Part::Edit(at) }) = hit
             && let Control::Edit { edit, enabled: true, .. } = &mut self.items[item].control
         {
             edit.select_word_at(at);
@@ -942,7 +942,7 @@ impl Form {
             self.drag = None;
             return Event::Redraw;
         }
-        if let Some(Hit { item, part: Part::Edit(at), .. }) = hit
+        if let Some(Hit { item, part: Part::Edit(at) }) = hit
             && let Control::Combo(c) = &mut self.items[item].control
             && let Some(edit) = c.edit.as_mut().filter(|_| c.enabled)
         {
@@ -951,7 +951,7 @@ impl Form {
             self.drag = None;
             return Event::Redraw;
         }
-        if let Some(Hit { item, part: Part::UpDown(updown::Hit::Edit(_)), .. }) = hit
+        if let Some(Hit { item, part: Part::UpDown(updown::Hit::Edit(_)) }) = hit
             && matches!(&self.items[item].control, Control::UpDown(u) if u.enabled)
         {
             self.set_focus(Some(item));
@@ -961,7 +961,7 @@ impl Form {
             self.drag = None;
             return Event::Redraw;
         }
-        if let Some(Hit { item, part: Part::List(listbox::Hit::Row(_)), .. }) = hit
+        if let Some(Hit { item, part: Part::List(listbox::Hit::Row(_)) }) = hit
             && matches!(self.items[item].control, Control::ListBox { .. })
         {
             self.click(hit);

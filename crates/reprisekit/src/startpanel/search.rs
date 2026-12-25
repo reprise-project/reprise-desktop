@@ -88,12 +88,6 @@ impl Grow {
         self.u.px(px) * self.s as u32
     }
 
-    /// The start of a thing `size` design px long that keeps its size, `off` in at 100%: its centre
-    /// moves with the text.
-    pub fn kept(self, off: i32, size: i32) -> i32 {
-        (self.u.len(off + size / 2) - size / 2) * self.s
-    }
-
     /// [`Self::kept`] for a thing that grows by whole steps with the text ([`TextUnits::small`]).
     pub fn stepped(self, off: i32, size: i32) -> i32 {
         (self.u.len(off + size / 2) - size * self.u.small() / 2) * self.s

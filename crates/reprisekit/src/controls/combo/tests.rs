@@ -409,7 +409,7 @@ fn run_box(value: &str) -> (Combo, Layout) {
 }
 
 #[test]
-fn text_dropped_on_an_editable_field_lands_at_the_drop_caret_selected() {
+fn an_editable_field_takes_a_drag_and_its_drop_button_does_not() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let (mut c, lay) = run_box("foot");
@@ -417,11 +417,6 @@ fn text_dropped_on_an_editable_field_lands_at_the_drop_caret_selected() {
     assert!(c.drop_x.is_none());
     let x = lay.text.x + text.measure("fo", false, px);
     assert!(c.drag_over(&lay, x, 10));
-    assert!(c.drop_text(&lay, &crate::textedit::DropLine::Text("X".into()), &text, px));
-    let edit = c.edit.as_ref().unwrap();
-    assert_eq!(edit.text(), "foXot");
-    assert_eq!(edit.selected_text(), "X");
-    assert!(c.drop_x.is_none(), "the drop ends the drag");
 }
 
 #[test]

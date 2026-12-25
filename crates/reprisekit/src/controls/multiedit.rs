@@ -103,19 +103,6 @@ pub fn find(lines: &[String], query: &str, from: Pos, o: &FindOpts) -> Option<(P
     None
 }
 
-/// Replace every match in the whole document and report how many; `o.down` is ignored.
-/// Each line is scanned once, left to right, so a replacement containing the query terminates.
-pub fn replace_all(lines: &mut [String], query: &str, with: &str, o: &FindOpts) -> usize {
-    let mut n = 0;
-    for line in lines.iter_mut() {
-        if let Some((out, k)) = replace_in(line, query, with, o) {
-            *line = out;
-            n += k;
-        }
-    }
-    n
-}
-
 /// `line` with every match replaced and the match count; `None` when nothing matches.
 fn replace_in(line: &str, query: &str, with: &str, o: &FindOpts) -> Option<(String, usize)> {
     if query.is_empty() {
@@ -490,8 +477,8 @@ impl MultiEdit {
         }
     }
 
-    /// Replace every match ([`replace_all`]) as one undo step, returning the count; a read-only
-    /// edit replaces none.
+    /// Replaces every match as one undo step, whatever `o.down` says, and returns the count. A line
+    /// is scanned once, so a replacement holding the query ends; a read-only edit replaces none.
     pub fn replace_all(&mut self, query: &str, with: &str, o: &FindOpts) -> usize {
         if self.read_only {
             return 0;

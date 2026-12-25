@@ -76,19 +76,6 @@ const BASELINE: i32 = 20;
 const TEXT_END: i32 = 189;
 const INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-pub fn draw(
-    canvas: &mut Canvas,
-    style: &Style,
-    text: &TextRenderer,
-    size_px: u32,
-    layout: &TaskPreviewLayout,
-    cells: &[Cell],
-    hot: Option<usize>,
-) {
-    draw_frame(canvas, style, layout);
-    draw_cells(canvas, style, text, size_px, layout, cells, hot);
-}
-
 /// Without the cells.
 pub fn draw_frame(canvas: &mut Canvas, style: &Style, layout: &TaskPreviewLayout) {
     let area = layout.canvas();
@@ -209,19 +196,6 @@ pub fn onyx_grid(picture: Option<(i32, i32)>) -> Grid {
         shadow: ONYX_SHADOW,
         corner: &[3, 1, 1],
     }
-}
-
-/// `layout` is on [`onyx_grid`]. The hot cell is lit when there is more than one; titles are shown
-/// apart.
-pub fn draw_onyx(
-    canvas: &mut Canvas,
-    s: &Settings,
-    layout: &TaskPreviewLayout,
-    cells: &[Cell],
-    hot: Option<usize>,
-) {
-    draw_onyx_frame(canvas, s, layout);
-    draw_onyx_cells(canvas, layout, cells, hot);
 }
 
 /// Without the wells.
@@ -346,7 +320,8 @@ mod tests {
         c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
         let cells: Vec<Cell> =
             (0..n).map(|_| Cell { title: "", icon: None, active: false, picture: None }).collect();
-        draw(&mut c, &style, &text, 12, &l, &cells, hot);
+        draw_frame(&mut c, &style, &l);
+        draw_cells(&mut c, &style, &text, 12, &l, &cells, hot);
         (l, c)
     }
 
@@ -372,7 +347,8 @@ mod tests {
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
             c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
-            draw(&mut c, st, &text, 12, l, &cells, Some(1));
+            draw_frame(&mut c, st, l);
+            draw_cells(&mut c, st, &text, 12, l, &cells, Some(1));
             c
         };
         let l = TaskPreviewLayout::compute(GRID, 2, BUTTON, BOUNDS, Edge::Bottom);
@@ -433,7 +409,8 @@ mod tests {
         let cells: Vec<Cell> = (0..n)
             .map(|_| Cell { title: "Untitled - Notepad", icon: None, active: false, picture: None })
             .collect();
-        draw_onyx(&mut c, &onyx(), &l, &cells, hot);
+        draw_onyx_frame(&mut c, &onyx(), &l);
+        draw_onyx_cells(&mut c, &l, &cells, hot);
         (l, c)
     }
 

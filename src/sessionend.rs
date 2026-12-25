@@ -5546,7 +5546,6 @@ mod tests {
             Some(DialogHit::Control(form::Hit {
                 item,
                 part: form::Part::List(listbox::Hit::Row(r)),
-                x: 20,
             }))
         };
         h.state.dialog_press(i, row(1), 1000);

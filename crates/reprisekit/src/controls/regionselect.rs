@@ -416,48 +416,6 @@ pub fn access(m: &RegionSelect, lay: &Layout, tree: &mut Tree, parent: NodeId) {
     }
 }
 
-pub fn draw(
-    theme: &Theme,
-    text: &TextRenderer,
-    m: &RegionSelect,
-    area: Rect,
-    under: &Canvas,
-) -> Canvas {
-    let mut c = under.clone();
-    let lay = layout(m, text, theme, area, area, 1);
-    let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
-    for r in &lay.dim {
-        dim_rect(&mut c, at(*r));
-    }
-    for r in &lay.border {
-        let r = at(*r).intersect(&c.bounds());
-        for y in r.y..r.bottom() {
-            for x in r.x..r.right() {
-                c.put_raw(x, y, BORDER);
-            }
-        }
-    }
-    if let (Some(r), Some(tip)) = (lay.readout, draw_readout(theme, text, m)) {
-        let r = at(r);
-        c.blit_over(r.x, r.y, &tip);
-    }
-    let r = at(lay.mode);
-    c.blit_over(r.x, r.y, &draw_mode(theme, text, &lay));
-    c
-}
-
-fn dim_rect(c: &mut Canvas, r: Rect) {
-    let r = r.intersect(&c.bounds());
-    let keep = 255 - (DIM >> 24);
-    for y in r.y..r.bottom() {
-        for x in r.x..r.right() {
-            let p = c.get(x, y);
-            let ch = |shift: u32| (((p >> shift) & 0xff) * keep / 255) << shift;
-            c.put_raw(x, y, (DIM & 0xff00_0000) + ch(24) + ch(16) + ch(8) + ch(0));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,25 +522,6 @@ mod tests {
             place_readout((20, 590), (60, 18), Rect::new(0, 0, 70, 600)),
             Rect::new(0, 556, 60, 18)
         );
-    }
-
-    #[test]
-    fn draw_dims_outside_keeps_inside_and_rings_the_selection_in_white() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = Theme::default();
-        let area = Rect::new(0, 0, 400, 300);
-        let under = Canvas::from_pixels(400, 300, vec![0xff64_c8fa; 400 * 300]);
-        let m = dragged((100, 100), (200, 150));
-        let c = draw(&theme, &text, &m, area, &under);
-        assert_eq!(c.get(10, 10), 0xff3c_7896, "dimmed outside");
-        assert_eq!(c.get(150, 120), 0xff64_c8fa, "untouched inside");
-        assert_eq!(c.get(150, 99), BORDER, "border above");
-        assert_eq!(c.get(200, 120), BORDER, "border right");
-        assert_eq!(c.get(99, 150), BORDER, "border bottom-left corner");
-        let lay = layout(&m, &text, &theme, area, area, 1);
-        let tip = lay.readout.unwrap();
-        assert_eq!((tip.x, tip.y), (216, 166));
-        assert_eq!(c.get(tip.x, tip.y) & 0xff_ffff, 0);
     }
 
     #[test]

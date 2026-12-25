@@ -33,10 +33,6 @@ pub const FIELD_X: i32 = 49;
 /// Between the label and the field, at every text size.
 const LABEL_GAP: i32 = 4;
 
-/// Classic's; a look sets its own in
-/// [`AddressMetrics::go_w`](crate::metrics::AddressMetrics::go_w).
-pub const GO_W: i32 = crate::metrics::AddressMetrics::CLASSIC.go_w;
-
 pub const RIGHT_PAD: i32 = 2;
 
 /// At 100% text.
@@ -345,22 +341,6 @@ pub enum Event {
     Pick(usize),
 }
 
-/// The caller draws the open list last ([`draw_list`]), so it covers the view under the band.
-#[allow(clippy::too_many_arguments)]
-pub fn draw(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    ab: &AddressBar,
-    lay: &Layout,
-    focus: bool,
-    caret: Caret,
-    px: u32,
-) {
-    draw_label_and_go(c, text, p, ab, lay, None, px);
-    draw_field(c, text, p, ab, lay, focus, caret, px);
-}
-
 /// Over glass they take `glass_ink` ([`crate::look::ink_on_glass`]): the host lays the label glow
 /// under them, then draws the field ([`draw_field`]), which takes none.
 pub fn draw_label_and_go(
@@ -560,7 +540,8 @@ mod tests {
         let lay = layout(ab, &text, px, BAND, &theme.look.controls_at_100());
         let mut c = Canvas::new(792, 300);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        draw(
+        draw_label_and_go(&mut c, &text, &classic_paint(&theme.colors, 1), ab, &lay, None, px);
+        draw_field(
             &mut c,
             &text,
             &classic_paint(&theme.colors, 1),
@@ -637,7 +618,7 @@ mod tests {
     fn go_widens_for_a_label_longer_than_its_room() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Classic);
         let cm = theme.look.controls_at_100();
-        assert_eq!(go_width(&cm, HEIGHT, 14), GO_W);
+        assert_eq!(go_width(&cm, HEIGHT, 14), cm.address.go_w);
         assert_eq!(go_width(&cm, HEIGHT, 80), GO_ICON_X + GO_ICON + GO_TEXT_GAP + 80 + GO_ICON_X);
     }
 
@@ -653,7 +634,8 @@ mod tests {
             let lay = layout(&ab, &text, 11, BAND, &theme.look.controls_at_100());
             let mut c = Canvas::new(792, 90);
             c.fill_rect(c.bounds(), p.cs.button_face);
-            draw(&mut c, &text, &p, &ab, &lay, false, Caret::Unfocused, 11);
+            draw_label_and_go(&mut c, &text, &p, &ab, &lay, None, 11);
+            draw_field(&mut c, &text, &p, &ab, &lay, false, Caret::Unfocused, 11);
             let label = Rect::new(0, 59, 48, 22);
             let inks: std::collections::HashSet<u32> = (label.y..label.bottom())
                 .flat_map(|y| (label.x..label.right()).map(move |x| (x, y)))
@@ -788,7 +770,8 @@ mod tests {
         assert!(lay.combo.text.x >= field.right(), "the path starts past the icon");
         let mut c = Canvas::new(900, band.height as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        draw(&mut c, &text, &theme.paint(), &ab, &lay, false, Caret::new(false, true), px);
+        draw_label_and_go(&mut c, &text, &theme.paint(), &ab, &lay, None, px);
+        draw_field(&mut c, &text, &theme.paint(), &ab, &lay, false, Caret::new(false, true), px);
         let spans = |colour: Color, r: Rect| {
             let at: Vec<(i32, i32)> = (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -1017,7 +1000,8 @@ mod tests {
             let band = Rect::new(0, 10 + i as i32 * 32, 792, 22);
             let lay = layout(&ab, &text, px, band, &theme.look.controls_at_100());
             c.etched_hline_t(0, 792, band.y - 2, cs, 1);
-            draw(
+            draw_label_and_go(&mut c, &text, &classic_paint(cs, 1), &ab, &lay, None, px);
+            draw_field(
                 &mut c,
                 &text,
                 &classic_paint(cs, 1),
@@ -1034,7 +1018,8 @@ mod tests {
         let band = Rect::new(0, 79, 792, 22);
         let lay = layout(&open, &text, px, band, &theme.look.controls_at_100());
         c.etched_hline_t(0, 792, band.y - 2, cs, 1);
-        draw(&mut c, &text, &classic_paint(cs, 1), &open, &lay, false, Caret::Unfocused, px);
+        draw_label_and_go(&mut c, &text, &classic_paint(cs, 1), &open, &lay, None, px);
+        draw_field(&mut c, &text, &classic_paint(cs, 1), &open, &lay, false, Caret::Unfocused, px);
         draw_list(&mut c, &text, &classic_paint(cs, 1), &open, &lay, px);
         crate::raster::write_preview(&c, "addressbar-preview.png");
     }

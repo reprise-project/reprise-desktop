@@ -557,13 +557,6 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
         .collect()
 }
 
-pub fn draw_frame(c: &mut Canvas, m: &Logon, l: &LogonLayout, theme: &Theme, s: i32, part: Part) {
-    let g = geometry(m, theme, l.output, laid(theme, l));
-    if let Some(f) = frames(&g).into_iter().find(|f| f.part == part) {
-        frame_at(c, m, &f, l.output, contrast(theme), s);
-    }
-}
-
 struct FrameAt {
     part: Part,
     rect: Rect,

@@ -1,4 +1,2 @@
 monitor, light c30c2a520e82b6f3 1968c19dea959d1a
-screen, light 948327c9572452d4
 monitor, dark 6856dc39e8985ebb 0329fb2b5aa9ce5a
-screen, dark f73fd3da2209ccf4

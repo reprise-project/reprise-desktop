@@ -1,5 +1,6 @@
 use super::*;
 use crate::access::accesskit::Role;
+use crate::controls::form;
 use crate::interfaces;
 use crate::theme::{FontConfig, Theme};
 
@@ -279,7 +280,7 @@ fn drawn(s: &Sheet, look: &Theme, scale: i32) -> Canvas {
     let f = form(s, &text, px, TextUnits::ONE);
     let (w, h) = client(s);
     let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-    draw(&mut c, &text, &theme.paint(), &f, px);
+    form::draw_on_face(&mut c, &text, &theme.paint(), &f, px);
     c
 }
 
@@ -475,7 +476,7 @@ fn the_bar_fills_its_share_and_shows_only_while_running() {
         let f = form(&s, &text, px, TextUnits::ONE);
         let (w, h) = client(&s);
         let mut c = Canvas::new(w as u32, h as u32);
-        draw(&mut c, &text, &theme.paint(), &f, px);
+        form::draw_on_face(&mut c, &text, &theme.paint(), &f, px);
         (c, bar_rect(&s))
     };
     let (c, bar) = drawn(running(true));
