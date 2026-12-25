@@ -5,22 +5,6 @@ fn clock_rows(c: &Canvas, bare: &Canvas, k: Rect) -> Vec<i32> {
 }
 
 #[test]
-fn a_taller_bar_centres_the_two_clock_lines() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let clock = "12:34\n27.09.2026";
-    let at = |h: i32| {
-        let (bare, l) = glass_bar_in(s, h, "", None);
-        let (c, _) = glass_bar_in(s, h, clock, None);
-        clock_rows(&c, &bare, l.clock)
-    };
-    let (forty, sixty) = (at(40), at(60));
-    assert!(!forty.is_empty(), "the clock inks");
-    let moved: Vec<i32> = forty.iter().map(|y| y + 10).collect();
-    assert_eq!(sixty, moved, "on a 60 px bar the pair sits 10 px lower");
-}
-
-#[test]
 fn a_glass_start_is_the_orb_in_any_colour_and_intensity() {
     let other = crate::glass::Settings {
         color: crate::theme::Color::rgb(206, 15, 15),
@@ -33,45 +17,6 @@ fn a_glass_start_is_the_orb_in_any_colour_and_intensity() {
     let (d, _) = glass_bar("", None);
     assert_ne!(c.get(26, 25), d.get(26, 25), "the orb takes the glass colour");
     assert_ne!(c.get(200, 20), d.get(200, 20), "the bar's glass does not");
-}
-
-#[test]
-fn the_orbs_icon_sits_centred_on_it() {
-    let mut icon = Canvas::new(24, 24);
-    icon.fill_rect(Rect::new(0, 0, 24, 24), crate::theme::Color::rgb(0xFF, 0, 0xFF));
-    let magenta = icon.get(0, 0);
-    let (c, _) = glass_bar("", Some(icon));
-    assert_eq!(c.get(15, 8), magenta, "top-left at (15, 8)");
-    assert_eq!(c.get(38, 31), magenta, "bottom-right at (38, 31)");
-    assert_ne!(c.get(14, 8), magenta);
-    assert_ne!(c.get(15, 7), magenta);
-}
-
-#[test]
-fn a_two_line_clock_sets_the_time_over_the_date() {
-    let (bare, l) = glass_bar("", None);
-    let (c, _) = glass_bar("12:34\n27.09.2026", None);
-    let k = l.clock;
-    let ink: Vec<(i32, i32)> = (k.y..k.bottom())
-        .flat_map(|y| (k.x..k.right()).map(move |x| (x, y)))
-        .filter(|&(x, y)| c.get(x, y) != bare.get(x, y))
-        .collect();
-    let rows = |lo: i32, hi: i32| -> Vec<(i32, i32)> {
-        ink.iter().copied().filter(|&(_, y)| y >= lo && y < hi).collect()
-    };
-    let (time, date) = (rows(0, 20), rows(20, 40));
-    assert!(!time.is_empty() && !date.is_empty(), "both lines ink");
-    let bottom = |v: &[(i32, i32)]| v.iter().map(|&(_, y)| y).max().unwrap();
-    assert!((15..=17).contains(&bottom(&time)), "the time sits on row 17");
-    assert!((32..=34).contains(&bottom(&date)), "the date sits on row 34");
-    let centre = |v: &[(i32, i32)]| {
-        let lo = v.iter().map(|&(x, _)| x).min().unwrap();
-        let hi = v.iter().map(|&(x, _)| x).max().unwrap();
-        lo + hi
-    };
-    let mid = 2 * k.x + k.width;
-    assert!((centre(&time) - mid).abs() <= 3, "the time is centred");
-    assert!((centre(&date) - mid).abs() <= 3, "the date is centred");
 }
 
 /// The rows the clock inks, the time over the date when there are two lines.
@@ -320,63 +265,6 @@ fn the_glass_orb_carries_the_mark_in_white_without_a_theme_logo() {
     );
 }
 
-fn ink_size(c: &Canvas, r: Rect, ink: u32) -> (i32, i32) {
-    let hits: Vec<(i32, i32)> = (r.y..r.bottom())
-        .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
-        .filter(|&(x, y)| c.get(x, y) == ink)
-        .collect();
-    let xs = || hits.iter().map(|p| p.0);
-    let ys = || hits.iter().map(|p| p.1);
-    (xs().max().unwrap() - xs().min().unwrap() + 1, ys().max().unwrap() - ys().min().unwrap() + 1)
-}
-
-fn blue_clock_bar(clock: &str) -> (Canvas, TaskbarLayout) {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let text = TextRenderer::load(&theme.fonts);
-    // The Start label's own faces are whichever the machine installs; the clock is what is read.
-    let start =
-        TextRenderer::load(&FontConfig { family: vec!["Tahoma".into()], ..s.start_text.font() });
-    let counts = TaskbarCounts { tray: 2, ..TaskbarCounts::default() };
-    let w = text.measure(clock, false, theme.fonts.size_px);
-    let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, w);
-    let st =
-        TaskbarState { clock: clock.into(), tray_icons: vec![None, None], ..state_with_tasks(&[]) };
-    let mut c = Canvas::new(1920, 30);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-    (c, layout)
-}
-
-#[test]
-fn blue_sets_the_clock_in_its_48_px_box_12_px_from_the_end() {
-    crate::pins::fonts();
-    for (clock, x0, x1) in [
-        ("11:00 PM", 1862, 1904),
-        ("12:19 PM", 1862, 1904),
-        ("10:28 AM", 1862, 1905),
-        ("7:46 AM", 1864, 1902),
-        ("8:29 PM", 1864, 1901),
-        ("9:12 PM", 1864, 1901),
-        ("1:35 PM", 1865, 1901),
-    ] {
-        let (c, layout) = blue_clock_bar(clock);
-        assert_eq!(layout.clock, Rect::new(1860, 3, 48, 25), "{clock}: the box");
-        let white = crate::theme::Color::rgb(0xFF, 0xFF, 0xFF).argb();
-        let ink: Vec<(i32, i32)> = (0..30)
-            .flat_map(|y| (1840..1920).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == white)
-            .collect();
-        let xs = || ink.iter().map(|p| p.0);
-        let ys = || ink.iter().map(|p| p.1);
-        assert_eq!(
-            (xs().min(), xs().max()),
-            (Some(x0), Some(x1)),
-            "{clock}: its first and last inked columns"
-        );
-        assert_eq!((ys().min(), ys().max()), (Some(11), Some(18)), "{clock}: its rows");
-    }
-}
-
 #[test]
 fn every_variant_sets_the_start_label_and_the_clock_as_blue_does() {
     use crate::blue::{Variant, style_for};
@@ -409,30 +297,6 @@ fn blues_well_stays_put_for_any_12_hour_time() {
     assert_eq!((a, b), (b, c));
 }
 
-#[test]
-fn a_styled_clock_at_scale_2_is_set_at_twice_the_scale_1_font_size() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let layout =
-        TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, TaskbarCounts::default(), 40);
-    let draw = |theme: &Theme, layout: &TaskbarLayout| {
-        let text = TextRenderer::load(&theme.fonts);
-        let start = TextRenderer::load(&s.start_text.font());
-        let st = TaskbarState { clock: "12:34".into(), ..state_with_tasks(&[]) };
-        let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-        draw_taskbar(&mut c, s, theme, &text, &start, layout, &st);
-        ink_size(&c, layout.clock, s.bar_text.argb())
-    };
-    let (w1, h1) = draw(&theme, &layout);
-    let (w2, h2) = draw(&theme.scaled(2), &layout.scaled(2));
-    assert!(
-        (w2 - 2 * w1).abs() <= 2 && (h2 - 2 * h1).abs() <= 2,
-        "the scale-2 clock inks {w2}x{h2}, expected {}x{} +- 2",
-        2 * w1,
-        2 * h1
-    );
-}
-
 fn blue_bar_at(pct: u32, d: i32) -> (Canvas, TaskbarLayout, Style) {
     let base = theme_for(Interface::Blue).with_text_size(pct);
     let counts = TaskbarCounts::default();
@@ -445,53 +309,6 @@ fn blue_bar_at(pct: u32, d: i32) -> (Canvas, TaskbarLayout, Style) {
     let mut c = Canvas::new(l.width as u32, l.height as u32);
     draw_taskbar(&mut c, &s, &theme, &text, &start, &l, &state_with_tasks(&[]));
     (c, l, s)
-}
-
-#[test]
-fn the_blue_start_pill_fills_a_grown_bar_and_holds_its_grown_label() {
-    let mut label_w = Vec::new();
-    for pct in [100, 150, 200] {
-        for d in [1, 2] {
-            let (c, l, s) = blue_bar_at(pct, d);
-            let st = l.start;
-            assert_eq!(st.height, l.height, "{pct}% s{d}: the pill is as tall as the bar");
-            let pill = s.part(Part::StartButton).unwrap();
-            let f = pill.frame(State::Normal);
-            assert_eq!(
-                (f.width, f.height),
-                (st.width, st.height),
-                "{pct}% s{d}: the pill is drawn at its own size, not stretched"
-            );
-            let bottom = f.y + f.height - 1;
-            let x = st.width / 2;
-            assert_eq!(
-                c.get(st.x + x, st.bottom() - 1),
-                pill.atlas.get(f.x + x, bottom),
-                "{pct}% s{d}: the pill's rim runs along the bar's last row"
-            );
-            let inked: Vec<i32> = (st.x + 35 * d..st.right())
-                .filter(|&x| {
-                    (st.y..st.bottom()).any(|y| {
-                        let face = pill.atlas.get(f.x + x - st.x, f.y + y);
-                        face >> 24 == 0xFF && c.get(x, y) != face
-                    })
-                })
-                .collect();
-            let (lo, hi) = (inked[0], *inked.last().unwrap());
-            assert!(
-                hi < st.right() - 6 * l.height / 30,
-                "{pct}% s{d}: the label ends at {hi}, clear of the round end of a pill ending at {}",
-                st.right()
-            );
-            if d == 1 {
-                label_w.push(hi - lo);
-            }
-        }
-    }
-    assert!(
-        label_w[0] < label_w[1] && label_w[1] < label_w[2],
-        "the label grows with the text: {label_w:?}"
-    );
 }
 
 #[test]

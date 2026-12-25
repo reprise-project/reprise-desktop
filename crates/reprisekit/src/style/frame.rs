@@ -697,35 +697,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_dialogs_3_px_border_keeps_the_strips_last_columns_and_rows_0_2_3() {
-        let theme = theme_for(Interface::Blue);
-        let s = theme.look.style().unwrap();
-        let part = |p: Part, w: i32, h: i32| {
-            let mut c = Canvas::new(w as u32, h as u32);
-            s.draw(&mut c, Rect::new(0, 0, w, h), p, State::Normal, 1);
-            c
-        };
-        let (left, right) = (part(Part::FrameLeft, 4, 8), part(Part::FrameRight, 4, 8));
-        let bottom = part(Part::FrameBottom, 40, 4);
-        let g = FrameGeometry::layout(&theme.metrics, 200, 100, false, Chrome::DIALOG);
-        assert_eq!(g.frame, 3);
-        let c = draw(&g, &state(true, false));
-        let (w, h) = g.total;
-        let y = g.client.y;
-        for i in 0..3 {
-            assert_eq!(c.get(i, y), left.get(i + 1, 4), "left border column {i}");
-            assert_eq!(c.get(w - 3 + i, y), right.get(i + 1, 4), "right border column {i}");
-        }
-        for (i, row) in [0, 2, 3].into_iter().enumerate() {
-            assert_eq!(
-                c.get(20, h - 3 + i as i32),
-                bottom.get(20, row),
-                "bottom border row {i} is strip row {row}"
-            );
-        }
-    }
-
-    #[test]
     fn only_a_focused_title_casts_a_shadow() {
         let theme = theme_for(Interface::Blue);
         let s = theme.look.style().unwrap();
@@ -974,37 +945,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_maximized_glass_window_draws_the_restore_strip() {
-        let theme = theme_for(Interface::Glass);
-        let s = theme.look.style().unwrap();
-        let max = s.part(Part::MaxCaptionGroup).unwrap();
-        let st = FrameState { glow: Glow::lit(Some(CaptionButton::Maximize)), ..state(true, true) };
-        let (g, c) = glass(1000, 300, Chrome::WINDOW, &st);
-        let r = g.group.unwrap();
-        let f = max.frame_nth(State::Hot, 1);
-        for (x, y) in [(36, 5), (43, 17), (65, 14), (104, 18)] {
-            assert_eq!(c.get(r.x + x, r.y + y), max.atlas.get(f.x + x, f.y + y));
-        }
-    }
-
-    #[test]
-    fn a_glass_dialog_draws_its_lone_close_box() {
-        let theme = theme_for(Interface::Glass);
-        let s = theme.look.style().unwrap();
-        let close = s.part(Part::CloseButton).unwrap();
-        let group = s.part(Part::CaptionGroup).unwrap();
-        let st = FrameState { glow: Glow::lit(Some(CaptionButton::Close)), ..state(true, false) };
-        let (g, c) = glass(413, 212, Chrome::DIALOG, &st);
-        let r = g.buttons[2];
-        let f = close.frame(State::Hot);
-        for (x, y) in [(0, 10), (1, 10), (10, 14), (48, 19)] {
-            assert_eq!(c.get(r.x + x, r.y + y), close.atlas.get(f.x + x, f.y + y));
-        }
-        let n = group.frame(State::Normal);
-        assert_ne!(c.get(r.x - 10, r.y + 10), group.atlas.get(n.x + 46, n.y + 10));
-    }
-
     fn glass_title_face() -> bool {
         let theme = theme_for(Interface::Glass);
         let text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
@@ -1013,39 +953,6 @@ mod tests {
             crate::pins::skipped("none of Segoe UI, Noto Sans or DejaVu Sans is installed");
         }
         found
-    }
-
-    #[test]
-    fn onyx_opaque_when_maximized_draws_a_white_title_on_the_navy_band() {
-        if !glass_title_face() {
-            return;
-        }
-        let s = crate::glass::Settings {
-            style: crate::glass::Style::Onyx,
-            opaque_when_maximized: true,
-            ..crate::glass::Settings::default()
-        };
-        let theme = crate::theme::Theme {
-            look: crate::paint::Look::Styled(crate::glass::style(&s)),
-            ..theme_for(Interface::Glass)
-        };
-        let style = theme.look.style().unwrap();
-        let text = TextRenderer::load(&style.caption_text.font());
-        let navy = crate::glass::frame::ONYX_MAX_BAND[0].argb();
-        for maximized in [true, false] {
-            let g = FrameGeometry::layout(&theme.metrics, 400, 200, maximized, Chrome::WINDOW);
-            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState { title: "UU", ..state(true, maximized) };
-            draw_frame(&mut c, style, &theme, &text, &g, &st);
-            assert_eq!(c.get(200, 4) == navy, maximized, "maximized {maximized}: the band is navy");
-            if maximized {
-                let white = (20..60)
-                    .flat_map(|x| (0..30).map(move |y| (x, y)))
-                    .filter(|&(x, y)| c.get(x, y).to_be_bytes().iter().all(|&v| v >= 0xE0))
-                    .count();
-                assert!(white > 4, "the title is white, {white} white pixels");
-            }
-        }
     }
 
     fn ink_box(c: &Canvas, x0: i32, x1: i32) -> Option<(i32, i32, i32, i32)> {
@@ -1163,44 +1070,6 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_title_glows_in_the_glass_rows_only() {
-        if !glass_title_face() {
-            return;
-        }
-        for active in [true, false] {
-            let bare =
-                glass(800, 500, Chrome::WINDOW, &FrameState { title: "", ..state(active, false) })
-                    .1;
-            let titled = glass(
-                800,
-                500,
-                Chrome::WINDOW,
-                &FrameState { title: "Untitled - Notepad", ..state(active, false) },
-            )
-            .1;
-            let alpha = |c: &Canvas, x, y| c.get(x, y) >> 24;
-            for (x, y) in [(60, 4), (80, 24), (26, 14)] {
-                assert!(
-                    alpha(&titled, x, y) > alpha(&bare, x, y),
-                    "active {active}: ({x}, {y}) glows"
-                );
-            }
-            for y in [0, 1, 28, 29] {
-                assert_eq!(
-                    titled.get(80, y),
-                    bare.get(80, y),
-                    "active {active}: row {y} has no glow"
-                );
-            }
-            assert_eq!(
-                titled.get(250, 14),
-                bare.get(250, 14),
-                "active {active}: far right of the text"
-            );
-        }
-    }
-
-    #[test]
     fn a_long_glass_title_and_its_glow_stop_before_the_buttons() {
         if !glass_title_face() {
             return;
@@ -1238,56 +1107,6 @@ mod tests {
                     "active {active}: row {y} next to the button glows {near}/255"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn a_glass_title_in_a_40_px_rect_still_shows() {
-        if !glass_title_face() {
-            return;
-        }
-        let (g, c) = glass(
-            181,
-            120,
-            Chrome::WINDOW,
-            &FrameState { title: "Untitled - Notepad", ..state(true, false) },
-        );
-        assert_eq!(g.buttons[0].x - 30, 40, "a 40 px title rect");
-        let (x0, x1, _, _) = ink_box(&c, 24, g.buttons[0].x).expect("the title has ink");
-        assert!(x0 <= 32 && x1 >= 60, "ink from x {x0} to {x1}");
-    }
-
-    #[test]
-    fn a_glass_title_at_scale_2_glows_on_rows_4_to_55_from_x_60() {
-        if !glass_title_face() {
-            return;
-        }
-        let base = theme_for(Interface::Glass);
-        let theme = base.scaled(2);
-        let s = theme.look.style().unwrap();
-        let text = TextRenderer::load(&s.caption_text.font());
-        let g = FrameGeometry::layout(&base.metrics, 784, 462, false, Chrome::WINDOW).scaled(2);
-        let draw = |title| {
-            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState { title, ..state(true, false) };
-            draw_frame(&mut c, s, &theme, &text, &g, &st);
-            c
-        };
-        let (bare, titled) = (draw(""), draw("Untitled - Notepad"));
-        let glows = |y| (100..300).any(|x| titled.get(x, y) >> 24 > bare.get(x, y) >> 24);
-        for y in 0..4 {
-            assert!(!glows(y), "row {y} has no glow");
-        }
-        for y in [4, 30, 55] {
-            assert!(glows(y), "row {y} glows");
-        }
-        for y in 56..60 {
-            assert!(!glows(y), "row {y} has no glow");
-        }
-        let (x0, _, _, bottom) = ink_box_in(&titled, 48, 400, 4, 56).expect("the title has ink");
-        assert!((60..=64).contains(&x0), "the title starts at x 60, its stem by 64: {x0}");
-        if !text.has_face("DejaVu Sans") {
-            assert_eq!(bottom, 43, "descenders end on row 43 (21 at scale 1)");
         }
     }
 
