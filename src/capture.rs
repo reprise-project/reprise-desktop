@@ -22,7 +22,7 @@
 //! The shm copy follows niri's `render_to_shm` in
 //! `src/render_helpers/mod.rs` (GPL-3.0-or-later).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
@@ -417,9 +417,9 @@ pub fn window_committed(state: &mut State, w: WindowId, drew: bool, applied: boo
     }
     for s in &state.captures.sessions {
         if shown(&s.source()) == on
-            && let Some(c) = window_constraints(state, w, framed(&s.source()))
+            && let Some(size) = window_size(state, w, framed(&s.source()))
         {
-            advertise(s, &c);
+            advertise(state, s, size);
         }
     }
     let (due, unchanged): (Vec<Waiting>, Vec<Waiting>) = take_waiting(state, |x| x.shows() == on)
@@ -1150,21 +1150,27 @@ fn over_colour(
     ))
 }
 
-/// Sends `c` unless its size is the one last sent.
-fn advertise(session: &SessionRef, c: &BufferConstraints) {
-    if session.current_constraints().is_none_or(|old| old.size != c.size) {
-        session.update_constraints(c.clone());
+/// The size a window's session was last sent, as reading it off the session copies every buffer
+/// format.
+struct Told(Cell<Option<Size<i32, smithay::utils::Buffer>>>);
+
+/// Sends `size` unless it is the one last sent.
+fn advertise(state: &State, session: &SessionRef, size: Size<i32, Physical>) {
+    let told = session
+        .user_data()
+        .get_or_insert(|| Told(Cell::new(session.current_constraints().map(|c| c.size))));
+    let c = (size.w, size.h).into();
+    if told.0.replace(Some(c)) != Some(c) {
+        session.update_constraints(constraints(state, size));
     }
 }
 
 fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Frame) {
     let buffer = frame.buffer();
     let framed = framed(&session.source());
-    if window_size(state, w, framed).is_some_and(|size| !fits(&buffer, size)) {
+    if let Some(size) = window_size(state, w, framed).filter(|s| !fits(&buffer, *s)) {
         // A move onto an output of another scale resizes the capture without a commit.
-        if let Some(c) = window_constraints(state, w, framed) {
-            advertise(session, &c);
-        }
+        advertise(state, session, size);
         return frame.fail(CaptureFailureReason::BufferConstraints);
     }
     // A framed source is for single frames, each drawn whole.
@@ -1240,15 +1246,10 @@ fn complete(
     });
 }
 
-fn window_constraints(state: &State, w: WindowId, framed: bool) -> Option<BufferConstraints> {
-    let size = window_size(state, w, framed)?;
-    Some(constraints(state, (size.w, size.h).into()))
-}
-
 /// In shm, or in a dmabuf on the render node once there is one.
-fn constraints(state: &State, size: Size<i32, smithay::utils::Buffer>) -> BufferConstraints {
+fn constraints(state: &State, size: Size<i32, Physical>) -> BufferConstraints {
     BufferConstraints {
-        size,
+        size: (size.w, size.h).into(),
         shm: vec![wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888],
         dma: state.backend.as_ref().map(|b| DmabufConstraints {
             node: b.render_node,
@@ -1980,12 +1981,11 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn capture_constraints(&mut self, source: &ImageCaptureSource) -> Option<BufferConstraints> {
-        let output = match shown(source)? {
-            Shown::Output(o) => o,
-            Shown::Window(w) => return window_constraints(self, w, framed(source)),
+        let size = match shown(source)? {
+            Shown::Output(o) => upright_size(&o)?,
+            Shown::Window(w) => window_size(self, w, framed(source))?,
         };
-        let size = upright_size(&output)?;
-        Some(constraints(self, (size.w, size.h).into()))
+        Some(constraints(self, size))
     }
 
     fn new_session(&mut self, session: Session) {
