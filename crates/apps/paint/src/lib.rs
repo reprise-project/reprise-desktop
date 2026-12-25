@@ -533,9 +533,6 @@ impl App for Paint {
             }
             return Reply::none();
         }
-        if win != MAIN {
-            self.alt_arm.interrupt();
-        }
         let reply = match win {
             _ if self.zip_save.owns(win) => self.zip_save.event(&ev, ctx),
             _ if self.printing.owns(win) => self.print_event(win, ev, ctx),

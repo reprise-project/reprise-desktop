@@ -9,11 +9,8 @@ use reprisekit::textedit::{EditKey, TextEdit, keysym};
 
 use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, Mods, PointerInput, Reply};
 
-/// Alt down arms the menu bar, Alt up fires it, anything in between cancels it.
-///
-/// Hosts call [`AltArm::interrupt`] on a pointer press, any child-window event, focus loss and any
-/// non-Alt key release (a compositor grab like Alt+Space eats the press but not the release);
-/// otherwise a stale arm opens the menu bar, which then swallows letters.
+/// Hosts interrupt it on a pointer press, focus loss and a non-Alt key release (a grab like
+/// Alt+Space eats only the press), or a stale arm opens the menu bar, which swallows letters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AltArm {
     armed: bool,

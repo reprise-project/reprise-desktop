@@ -4415,11 +4415,6 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         r.after.retain(|a| !matches!(a, AfterRead::LeaveAddress));
     }
     ex.focus_cue |= win == MAIN && repriseapp::focus_cues();
-    // An Alt held when a child window came up is released over there; that
-    // release must not come back as a menu-bar activation.
-    if win != MAIN {
-        ex.alt_arm.interrupt();
-    }
     if ex.printing.owns(win) {
         return ex.print_event(win, ev, ctx);
     }

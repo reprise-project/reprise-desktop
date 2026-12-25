@@ -509,10 +509,6 @@ impl App for Notepad {
         if busy && repriseapp::jobbox::is_input(&ev) {
             return Reply::none();
         }
-        // The keyboard is in a dialog, so a held Alt will be released there.
-        if win != MAIN {
-            self.alt_arm.interrupt();
-        }
         // The edit shows its selection while Find or Replace has the keyboard, so their focus
         // redraws it too.
         let find_focus = match (win, &ev) {

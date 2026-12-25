@@ -619,9 +619,6 @@ impl App for Viewer {
         if win == MAIN {
             self.fit_field(ctx);
         }
-        if win != MAIN {
-            self.alt_arm.interrupt();
-        }
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
