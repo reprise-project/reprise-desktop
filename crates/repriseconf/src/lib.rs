@@ -269,7 +269,7 @@ fn with_key(
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     let k = key(table, name);
     match value {
-        Some(v) => set(&mut doc, &k, v).map_err(|e| e.to_string())?,
+        Some(v) => set(&mut doc, &k, v)?,
         None => {
             remove(&mut doc, &k);
             remove_table_if_empty(&mut doc, k.table);
@@ -290,7 +290,7 @@ fn with_auto_time_zone(text: &str, on: bool) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     let k = key("time_zone", "automatic");
     if on {
-        set(&mut doc, &k, Value::from(true)).map_err(|e| e.to_string())?;
+        set(&mut doc, &k, Value::from(true))?;
     } else {
         remove(&mut doc, &k);
         remove_table_if_empty(&mut doc, k.table);
@@ -534,26 +534,9 @@ pub fn remove_table_if_empty(doc: &mut DocumentMut, path: &'static str) {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SetError {
-    NotATable(String),
-    IsATable(String),
-}
-
-impl std::fmt::Display for SetError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SetError::NotATable(path) => write!(f, "{path} is not a table"),
-            SetError::IsATable(path) => write!(f, "{path} is a table"),
-        }
-    }
-}
-
-impl std::error::Error for SetError {}
-
 /// Set `key` to `value`, creating tables on the way; an existing key keeps its decor. `Err` when a
 /// scalar sits where a table is wanted or the reverse; the user wrote that, so it stays.
-pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), SetError> {
+pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), String> {
     let segs: Vec<&str> = segments(key.table).collect();
     let mut made = false;
     let mut t: &mut dyn TableLike = doc.as_table_mut();
@@ -566,7 +549,7 @@ pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), SetErro
                 made |= i + 1 == segs.len();
             }
             Some(item) if !item.is_table_like() => {
-                return Err(SetError::NotATable(segs[..=i].join(".")));
+                return Err(format!("{} is not a table", segs[..=i].join(".")));
             }
             Some(_) => {}
         }
@@ -581,7 +564,7 @@ pub fn set(doc: &mut DocumentMut, key: &Key, value: Value) -> Result<(), SetErro
             *old = value;
             *old.decor_mut() = decor;
         }
-        Some(_) => return Err(SetError::IsATable(format!("{}.{}", key.table, key.name))),
+        Some(_) => return Err(format!("{}.{} is a table", key.table, key.name)),
         None => {
             t.insert(key.name, Item::Value(value));
         }
@@ -1009,7 +992,7 @@ external_thumbnailers = false
         let mut d = doc("idle = 5
 ");
         let err = set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900));
-        assert_eq!(err, Err(SetError::NotATable("idle".into())));
+        assert_eq!(err, Err("idle is not a table".into()));
         assert_eq!(
             d.to_string(),
             "idle = 5
@@ -1024,7 +1007,7 @@ external_thumbnailers = false
 x = 1
 ");
         let err = set(&mut d, &key("idle", "battery"), Value::from(900));
-        assert_eq!(err, Err(SetError::IsATable("idle.battery".into())));
+        assert_eq!(err, Err("idle.battery is a table".into()));
         assert_eq!(
             d.to_string(),
             "[idle.battery]

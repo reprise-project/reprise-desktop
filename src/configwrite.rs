@@ -11,7 +11,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Value, value};
 /// Err when `text` is not TOML or `table` is not a table.
 pub fn set_value(text: &str, key: repriseconf::Key, v: Value) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    repriseconf::set(&mut doc, &key, v).map_err(|e| e.to_string())?;
+    repriseconf::set(&mut doc, &key, v)?;
     Ok(doc.to_string())
 }
 
@@ -55,7 +55,7 @@ pub fn set_values(
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     for (key, v) in edits {
         match v {
-            Some(v) => repriseconf::set(&mut doc, key, v.clone()).map_err(|e| e.to_string())?,
+            Some(v) => repriseconf::set(&mut doc, key, v.clone())?,
             None => repriseconf::remove(&mut doc, key),
         }
     }
