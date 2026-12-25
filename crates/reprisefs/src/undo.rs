@@ -97,12 +97,13 @@ pub enum Undoable {
         rewrote: Rewrote,
         wrote: crate::zipwrite::ZipUndo,
     },
-    /// A picture turned a quarter in its file, clockwise when `cw`, and the fingerprint of the
-    /// bytes that left there ([`crate::turn`]). Undoing it turns it the other way, and refuses a
-    /// file changed since.
+    /// A picture on the drive `dev` turned a quarter in its file, clockwise when `cw`, and the
+    /// fingerprint of the bytes that left there ([`crate::turn`]). Undoing it turns it the other
+    /// way, and refuses a file changed since.
     Turned {
         path: PathBuf,
         cw: bool,
+        dev: u64,
         left: u64,
         dates: Dates,
     },
@@ -573,8 +574,8 @@ impl Undoable {
                 });
                 Ok(())
             }
-            Undoable::Turned { path, cw, left, dates } => {
-                same_item(path, None)?;
+            Undoable::Turned { path, cw, dev, left, dates } => {
+                there(path, Some(*dev))?;
                 let (undo, replaced) = crate::turn::turn_back(path, *cw, *left, *dates)?;
                 out.replaced.push(replaced);
                 out.inverses.push(undo);
@@ -1608,22 +1609,28 @@ fn still_binned(t: &Trashed) -> io::Result<Trashed> {
 /// `path`'s own metadata, unless the item is gone or `id` names another item than the one there
 /// now: it was moved, deleted or replaced since, so reversing it would act on the wrong file.
 fn same_item(path: &Path, id: Option<ItemId>) -> io::Result<std::fs::Metadata> {
-    let meta = std::fs::symlink_metadata(path).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => {
-            let label = crate::bincap::label(path);
-            let gone = io::Error::new(e.kind(), tr!("undo-item-gone", name = label));
-            let there = match id {
-                Some(id) => on_drive(path, id.file.0),
-                None => folder_there(path),
-            };
-            lost_if(gone, there)
-        }
-        _ => e,
-    })?;
+    let meta = there(path, id.map(|id| id.file.0))?;
     if id.is_some_and(|id| !id.still(&ItemId::of(&meta), path)) {
         return Err(replaced(path));
     }
     Ok(meta)
+}
+
+/// `path`'s own metadata; a missing one is [`Lost`] while its drive `dev`, or without one its folder,
+/// is there.
+fn there(path: &Path, dev: Option<u64>) -> io::Result<std::fs::Metadata> {
+    std::fs::symlink_metadata(path).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => {
+            let label = crate::bincap::label(path);
+            let gone = io::Error::new(e.kind(), tr!("undo-item-gone", name = label));
+            let there = match dev {
+                Some(dev) => on_drive(path, dev),
+                None => path.parent().is_some_and(Path::is_dir),
+            };
+            lost_if(gone, there)
+        }
+        _ => e,
+    })
 }
 
 /// Whether the nearest folder above `path` that exists is on the drive `dev`, so an item recorded
@@ -1632,86 +1639,6 @@ fn on_drive(path: &Path, dev: u64) -> bool {
     (path.ancestors().skip(1))
         .find_map(|a| std::fs::metadata(a).ok())
         .is_some_and(|m| m.dev() == dev)
-}
-
-/// Whether the folder holding `path` is there with its drive mounted, so an item recorded with no
-/// [`FileId`] that is not found is gone. A drive that is not mounted leaves no folder (udisks
-/// removes it) or the mount point an fstab line or a systemd mount unit names, matched with links
-/// resolved. A drive mounted by hand on a folder of its own leaves no such record, so an item on it
-/// counts as gone while the drive is away.
-fn folder_there(path: &Path) -> bool {
-    let dir = path.parent().and_then(|dir| std::fs::canonicalize(dir).ok());
-    dir.is_some_and(|dir| {
-        dir.is_dir() && {
-            let fstab = std::fs::read("/etc/fstab").unwrap_or_default();
-            let dirs = MOUNT_UNIT_DIRS.map(Path::new);
-            let points: Vec<PathBuf> = (fstab_points(&fstab).into_iter())
-                .chain(unit_points(&dirs, LOCAL_UNIT_DIRS))
-                .collect();
-            !mount_point_away(&dir, &points, trash::read_mount_table)
-        }
-    })
-}
-
-/// The folders systemd reads system units from, most binding first.
-const MOUNT_UNIT_DIRS: [&str; 4] = [
-    "/etc/systemd/system",
-    "/run/systemd/system",
-    "/usr/local/lib/systemd/system",
-    "/usr/lib/systemd/system",
-];
-
-/// How many of [`MOUNT_UNIT_DIRS`] hold the admin's own units, which count without a link.
-const LOCAL_UNIT_DIRS: usize = 2;
-
-/// The mount points the `.mount` and `.automount` units in `dirs` (most binding first) name.
-/// Only the first copy of a name counts, so an empty or `/dev/null` copy masks the later ones. A
-/// unit past the first `local` folders counts only when a `.wants` or `.requires` folder links it.
-fn unit_points(dirs: &[&Path], local: usize) -> Vec<PathBuf> {
-    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
-    let mut wired = HashSet::new();
-    let mut units = Vec::new();
-    let mut seen = HashSet::new();
-    for (i, dir) in dirs.iter().enumerate() {
-        for e in entries(dir) {
-            let name = e.file_name();
-            let ext = Path::new(&name).extension();
-            if ext.is_some_and(|x| x == "wants" || x == "requires") {
-                wired.extend(entries(&e.path()).map(|w| w.file_name()));
-            } else if ext.is_some_and(|x| x == "mount" || x == "automount")
-                && seen.insert(name.clone())
-            {
-                units.push((i < local, name, e.path()));
-            }
-        }
-    }
-    (units.into_iter())
-        .filter(|(local, name, _)| *local || wired.contains(name))
-        .filter_map(|(_, _, path)| unit_where(&std::fs::read(path).ok()?))
-        .collect()
-}
-
-/// The mount points the lines of `fstab` list, leaving out the commented ones.
-fn fstab_points(fstab: &[u8]) -> Vec<PathBuf> {
-    (fstab.split(|&b| b == b'\n'))
-        .filter(|line| !line.trim_ascii_start().starts_with(b"#"))
-        .flat_map(|line| crate::places::mount_table(line).into_iter().map(|(m, _)| m))
-        .collect()
-}
-
-/// The absolute path a systemd mount or automount unit's `Where=` line names.
-fn unit_where(unit: &[u8]) -> Option<PathBuf> {
-    String::from_utf8_lossy(unit).lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
-        let value = value.trim();
-        (key.trim() == "Where" && value.starts_with('/')).then(|| PathBuf::from(value))
-    })
-}
-
-/// Whether `dir` is one of the mount points `points` with no drive on top of it in the mount
-/// table `table` returns ([`trash::nothing_mounted_at`]).
-fn mount_point_away(dir: &Path, points: &[PathBuf], table: impl FnOnce() -> Vec<u8>) -> bool {
-    points.iter().any(|m| m == dir) && trash::nothing_mounted_at(&table(), dir)
 }
 
 /// `e` as [`Lost`] when it is a NotFound and the place that held the item is `there`.
@@ -3866,7 +3793,15 @@ mod tests {
         let (dev, ino) = file_id(&to).unwrap();
         fs::remove_file(&to).unwrap();
         let rename = |to: PathBuf, id| Undoable::Rename { from: t.path().join("a.txt"), to, id };
+        let dates = Dates { was: (0, 0), left: (0, 0) };
         let steps = [
+            Undoable::Turned {
+                path: to.clone(),
+                cw: true,
+                dev: dev.wrapping_add(1),
+                left: 0,
+                dates,
+            },
             rename(to, Some((dev.wrapping_add(1), ino).into())),
             rename(t.path().join("away/b.txt"), None),
         ];
@@ -3876,99 +3811,6 @@ mod tests {
             assert_eq!(err.kind(), io::ErrorKind::NotFound);
             assert!(!settled(&err), "{err}");
         }
-    }
-
-    #[test]
-    fn a_mount_point_in_fstab_is_away_with_no_drive_on_top() {
-        let dir = Path::new("/mnt/data");
-        let fstab = b"# /dev/sdc1 /mnt/old ext4\n/dev/sdb1 /mnt/data ext4 defaults 0 2\n";
-        let line = |fs: &str| format!("/dev/sdb1 /mnt/data {fs} rw 0 0\n");
-        let points = fstab_points(fstab);
-        let away = |table: &str| mount_point_away(dir, &points, || table.as_bytes().to_vec());
-
-        assert!(away(""), "nothing mounted there");
-        assert!(away(&line("autofs")), "an idle automount");
-        assert!(!away(&line("ext4")), "its drive mounted");
-        assert!(
-            !mount_point_away(Path::new("/mnt/old"), &points, Vec::new),
-            "a line commented out"
-        );
-        assert!(
-            !mount_point_away(Path::new("/home/u"), &points, Vec::new),
-            "a folder fstab does not list"
-        );
-    }
-
-    #[test]
-    fn a_mount_point_a_systemd_unit_names_is_away_with_no_drive_on_top() {
-        let dir = Path::new("/mnt/data");
-        let unit = b"[Unit]\nDescription=Data\n\n[Mount]\nWhat=/dev/sdb1\nWhere = /mnt/data\n";
-        let points: Vec<PathBuf> = unit_where(unit).into_iter().collect();
-        let away = |table: &str| mount_point_away(dir, &points, || table.as_bytes().to_vec());
-
-        assert!(away(""), "nothing mounted there");
-        assert!(!away("/dev/sdb1 /mnt/data ext4 rw 0 0\n"), "its drive mounted");
-        assert!(
-            !mount_point_away(Path::new("/home/u"), &points, Vec::new),
-            "a folder no unit names"
-        );
-    }
-
-    #[test]
-    fn a_unit_with_no_where_line_names_no_mount_point() {
-        assert_eq!(unit_where(b"[Mount]\nWhat=/dev/sdb1\nType=ext4\n"), None);
-        assert_eq!(unit_where(b"[Mount]\n# Where=/mnt/a\n;Where=/mnt/b\n"), None);
-        assert_eq!(unit_where(b"[Mount]\nWhere=\n"), None);
-    }
-
-    /// `etc` and `usr` unit folders under `t`, with `tmp.mount` (`Where=/tmp`) in `usr` that
-    /// `local-fs.target` wants.
-    fn unit_dirs(t: &Path) -> (PathBuf, PathBuf) {
-        let (etc, usr) = (t.join("etc"), t.join("usr"));
-        fs::create_dir_all(&etc).unwrap();
-        fs::create_dir_all(usr.join("local-fs.target.wants")).unwrap();
-        fs::write(usr.join("tmp.mount"), "[Mount]\nWhere=/tmp\n").unwrap();
-        std::os::unix::fs::symlink("../tmp.mount", usr.join("local-fs.target.wants/tmp.mount"))
-            .unwrap();
-        (etc, usr)
-    }
-
-    #[test]
-    fn a_masked_unit_hides_the_copies_after_it() {
-        let t = tempfile::tempdir().unwrap();
-        let (etc, usr) = unit_dirs(t.path());
-        let points = || unit_points(&[&etc, &usr], 1);
-        assert_eq!(points(), [PathBuf::from("/tmp")], "the vendor unit wired");
-
-        std::os::unix::fs::symlink("/dev/null", etc.join("tmp.mount")).unwrap();
-        assert!(points().is_empty(), "masked by a link to /dev/null");
-        fs::remove_file(etc.join("tmp.mount")).unwrap();
-        fs::write(etc.join("tmp.mount"), "").unwrap();
-        assert!(points().is_empty(), "masked by an empty file");
-    }
-
-    #[test]
-    fn a_vendor_unit_counts_only_when_a_target_wants_it() {
-        let t = tempfile::tempdir().unwrap();
-        let (etc, usr) = unit_dirs(t.path());
-        fs::remove_file(usr.join("local-fs.target.wants/tmp.mount")).unwrap();
-        fs::write(etc.join("mnt-data.mount"), "[Mount]\nWhere=/mnt/data\n").unwrap();
-        let points = || unit_points(&[&etc, &usr], 1);
-        assert_eq!(points(), [PathBuf::from("/mnt/data")], "an unwired vendor unit");
-
-        fs::create_dir(etc.join("multi-user.target.requires")).unwrap();
-        std::os::unix::fs::symlink(
-            usr.join("tmp.mount"),
-            etc.join("multi-user.target.requires/tmp.mount"),
-        )
-        .unwrap();
-        let mut got = points();
-        got.sort();
-        assert_eq!(
-            got,
-            [PathBuf::from("/mnt/data"), PathBuf::from("/tmp")],
-            "a vendor unit the admin wired"
-        );
     }
 
     #[test]

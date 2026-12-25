@@ -1233,10 +1233,11 @@ impl Out {
                 self.path(p);
                 self.id(Some(*id));
             }
-            Undoable::Turned { path, cw, left, dates } => {
+            Undoable::Turned { path, cw, dev, left, dates } => {
                 self.field(b"turned");
                 self.path(path);
                 self.num(u8::from(*cw));
+                self.num(dev);
                 self.num(left);
                 for (secs, nanos) in [dates.was, dates.left] {
                     self.num(secs);
@@ -1497,6 +1498,7 @@ impl<'b> In<'_, 'b> {
             b"turned" => Undoable::Turned {
                 path: self.path()?,
                 cw: self.num::<u8>()? == 1,
+                dev: self.num()?,
                 left: self.num()?,
                 dates: Dates { was: (self.num()?, self.num()?), left: (self.num()?, self.num()?) },
             },
@@ -1719,6 +1721,7 @@ mod tests {
                 Undoable::Turned {
                     path: "/a/p.jpg".into(),
                     cw: false,
+                    dev: u64::MAX,
                     left: u64::MAX,
                     dates: Dates { was: (-1, 2), left: (i64::MAX, 3) },
                 },
@@ -1946,6 +1949,7 @@ mod tests {
             Undoable::Turned {
                 path: "/a/p.jpg".into(),
                 cw: true,
+                dev: 8,
                 left: 4,
                 dates: Dates { was: (1, 2), left: (3, 4) },
             },
