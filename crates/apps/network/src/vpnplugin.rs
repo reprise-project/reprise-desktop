@@ -7,7 +7,6 @@
 //! ([`Program`]).
 
 use std::fs::{Metadata, OpenOptions};
-use std::io::Read;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -97,15 +96,13 @@ impl Plugins {
     }
 
     fn read(&self, file: &Path) -> Option<KeyFile> {
-        // Non-blocking, so a FIFO named `.name` can't hold the open up.
-        let mut f = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(file).ok()?;
-        let meta = f.metadata().ok()?;
-        if !meta.is_file() || meta.len() > NAME_MAX || !self.trusted(&meta) {
-            log::info!("{}: not a trusted plugin file", file.display());
-            return None;
-        }
-        let mut bytes = Vec::new();
-        f.by_ref().take(NAME_MAX).read_to_end(&mut bytes).ok()?;
+        let bytes = reprisefs::ops::open_regular(file)
+            .and_then(|f| match self.trusted(&f.metadata()?) {
+                true => reprisefs::ops::read_opened(&f, NAME_MAX),
+                false => Err(std::io::Error::other("not a trusted plugin file")),
+            })
+            .inspect_err(|e| log::info!("{}: {e}", file.display()))
+            .ok()?;
         KeyFile::parse(&bytes).inspect_err(|e| log::info!("{}: {e}", file.display())).ok()
     }
 

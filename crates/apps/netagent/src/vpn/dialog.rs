@@ -207,7 +207,6 @@ impl Drop for Group {
 }
 
 fn spawn(program: &Program, argv: &[OsString], env: &[(OsString, OsString)]) -> io::Result<Child> {
-    let parent = std::process::id() as libc::pid_t;
     let fd = program.fd();
     // Run from the descriptor the checks saw, never the path again.
     let mut cmd = Command::new(format!("/proc/self/fd/{fd}"));
@@ -220,23 +219,9 @@ fn spawn(program: &Program, argv: &[OsString], env: &[(OsString, OsString)]) -> 
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0);
-    // SAFETY: prctl, getppid and fcntl are async-signal-safe, and nothing allocates between fork
-    // and exec. A parent gone before prctl leaves the child reparented, which getppid catches.
-    unsafe {
-        cmd.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            if libc::getppid() != parent {
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            // Kept open across exec, so a `#!` dialog's interpreter can open its script.
-            if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    reprisefs::subprocess::die_with_thread(&mut cmd);
+    // A `#!` dialog's interpreter opens its script through it.
+    reprisefs::subprocess::keep_open(&mut cmd, fd);
     cmd.spawn()
 }
 
