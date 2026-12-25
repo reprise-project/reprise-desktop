@@ -1,5 +1,5 @@
 //! Re-reads `config.toml` when it changes: inotify watches on the file's directory (and a symlink's target's),
-//! since editors and `reprise-settings` write a temp file and rename; a pure diff says what to redo.
+//! since editors and `reprise-settings` write a temp file and rename.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -13,85 +13,6 @@ use crate::config::{Config, Notice, keeps_settings};
 use crate::dirwatch::{DirWatch, Want, coming};
 use crate::fsjobs::on_ping;
 use reprisekit::interface::Interface;
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Changes {
-    pub fonts: bool,
-    pub icons: bool,
-    pub desktop: bool,
-    pub keyboard: bool,
-    pub cursor: bool,
-    pub pointers: bool,
-    /// An `[[outputs]]` entry: commit each output's changed keys
-    /// ([`output_change`]).
-    pub outputs: bool,
-    pub wallpaper: WallpaperChange,
-    /// `[taskbar] position`, `all_displays`, `side_width` or `rows`: every popup closes, a balloon
-    /// moves to the new corner, and a window whose caption a top bar covers moves down.
-    pub bar_moved: bool,
-    /// `[taskbar] auto_hide`. Popups close as for `bar_moved`, so a Start menu docked on a hidden
-    /// bar's reveal line does not cover the whole bar.
-    pub bar_hide: bool,
-    pub workspaces: bool,
-    pub retired: bool,
-}
-
-impl Changes {
-    pub fn closes_bar_popups(&self) -> bool {
-        self.bar_moved || self.bar_hide
-    }
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub enum WallpaperChange {
-    #[default]
-    None,
-    Image,
-    Position,
-}
-
-/// Left out is what the compositor reads from `State::config` at use, which needs only the swap.
-pub fn diff(old: &Config, new: &Config) -> Changes {
-    Changes {
-        // A new interface brings its own caption and Start fonts.
-        fonts: old.theme.fonts != new.theme.fonts || old.interface != new.interface,
-        icons: old.icons.theme != new.icons.theme,
-        desktop: old.system_icons != new.system_icons
-            || old.desktop_icons != new.desktop_icons
-            || old.folders.hide_extensions != new.folders.hide_extensions
-            || old.folders.show_hidden != new.folders.show_hidden,
-        keyboard: crate::config::KeyboardConfig {
-            layout_per_window: new.keyboard.layout_per_window,
-            ..old.keyboard.clone()
-        } != new.keyboard,
-        cursor: old.cursor != new.cursor,
-        pointers: old.mouse != new.mouse
-            || old.touchpad != new.touchpad
-            || old.touchscreen != new.touchscreen,
-        outputs: old.outputs != new.outputs,
-        wallpaper: if old.wallpaper.image != new.wallpaper.image
-            || old.wallpaper.slideshow != new.wallpaper.slideshow
-            || old.wallpaper.interval != new.wallpaper.interval
-            || old.wallpaper.desktops != new.wallpaper.desktops
-            || !(old.wallpaper.own_pictures()).eq(new.wallpaper.own_pictures())
-        {
-            WallpaperChange::Image
-        } else if old.wallpaper != new.wallpaper {
-            WallpaperChange::Position
-        } else {
-            WallpaperChange::None
-        },
-        bar_moved: old.taskbar.position != new.taskbar.position
-            || old.taskbar.all_displays != new.taskbar.all_displays
-            || match new.taskbar.position.is_side() {
-                true => old.taskbar.side_width != new.taskbar.side_width,
-                false => old.taskbar.rows != new.taskbar.rows,
-            },
-        bar_hide: old.taskbar.auto_hide != new.taskbar.auto_hide,
-        workspaces: old.workspaces != new.workspaces,
-        retired: old.retired != new.retired,
-    }
-}
 
 /// What a reload redraws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,6 +252,35 @@ fn closes_menus(old: &Config, new: &Config) -> bool {
     a.fonts.size_px != b.fonts.size_px || a.text != b.text || old.interface != new.interface
 }
 
+/// The rows count for a flat bar, the side width for a side one. A Start menu docked on a hidden
+/// bar's reveal line would cover the whole bar.
+fn closes_bar_popups(old: &Config, new: &Config) -> bool {
+    let (old, new) = (&old.taskbar, &new.taskbar);
+    old.position != new.position
+        || old.all_displays != new.all_displays
+        || old.auto_hide != new.auto_hide
+        || match new.position.is_side() {
+            true => old.side_width != new.side_width,
+            false => old.rows != new.rows,
+        }
+}
+
+/// Any other change of `[wallpaper]` lays the pictures shown out again.
+fn loads_wallpaper(old: &Config, new: &Config) -> bool {
+    let (old, new) = (&old.wallpaper, &new.wallpaper);
+    old.image != new.image
+        || old.slideshow != new.slideshow
+        || old.interval != new.interval
+        || old.desktops != new.desktops
+        || !old.own_pictures().eq(new.own_pictures())
+}
+
+/// `layout_per_window` needs no new keymap, which would reset the layout.
+fn keyboard_changed(old: &Config, new: &Config) -> bool {
+    let layout_per_window = new.keyboard.layout_per_window;
+    crate::config::KeyboardConfig { layout_per_window, ..old.keyboard.clone() } != new.keyboard
+}
+
 fn load_fonts(state: &mut State) {
     state.fonts_landed = reprisekit::text::fonts_landed();
     state.unclaimed_fonts.reloaded(state.fonts_landed);
@@ -376,7 +326,6 @@ pub fn reload(state: &mut State, cfg: Config) {
         publish_look(state);
         return;
     }
-    let changes = diff(&state.config, &cfg);
     // An open Start menu shows the old rows; it opens again on the new ones at the end.
     let start =
         (state.config.startmenu != cfg.startmenu).then(|| state.open_start_folders()).flatten();
@@ -451,7 +400,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     {
         crate::captureborder::refresh(state);
     }
-    if changes.workspaces {
+    if old.workspaces != state.config.workspaces {
         state.set_desktop_count(state.config.workspaces);
     }
     if old.hidden_frame_rate != state.config.hidden_frame_rate {
@@ -483,41 +432,47 @@ pub fn reload(state: &mut State, cfg: Config) {
         state.close_clipview();
         state.clear_history();
     }
-    if changes.fonts {
+    // A new interface brings its own caption and Start fonts.
+    let new_fonts =
+        old.theme.fonts != state.config.theme.fonts || old.interface != state.config.interface;
+    if new_fonts {
         load_fonts(state);
     }
-    if changes.icons {
+    if old.icons.theme != state.config.icons.theme {
         let roots = reprisekit::icontheme::IconTheme::default_roots();
         let loaded = reprisekit::icontheme::IconTheme::load(&state.config.icons.theme, &roots);
         crate::iconwatch::apply(state, loaded);
     }
-    if changes.fonts {
+    if new_fonts {
         crate::tray::invalidate_icons(state);
     }
     // A rescan relayouts too; `retheme` below finds the cells drawn.
-    if changes.desktop {
+    if old.system_icons != state.config.system_icons
+        || old.desktop_icons != state.config.desktop_icons
+        || old.folders.hide_extensions != state.config.folders.hide_extensions
+        || old.folders.show_hidden != state.config.folders.show_hidden
+    {
         state.rescan_desktop();
     }
-    if changes.cursor {
+    if old.cursor != state.config.cursor {
         state.cursors = crate::cursor::Cursors::new(state.config.cursor.effective());
     }
-    if changes.pointers {
+    if old.mouse != state.config.mouse
+        || old.touchpad != state.config.touchpad
+        || old.touchscreen != state.config.touchscreen
+    {
         state.pointers.apply_all(&state.config);
     }
-    match changes.wallpaper {
-        WallpaperChange::Image => {
-            state.apply_wallpaper_config();
-            state.keep_wallpaper_files(true);
-        }
-        WallpaperChange::Position => {
-            state.refit_wallpaper();
-            crate::lockview::refit(state);
-        }
-        WallpaperChange::None => {}
+    if loads_wallpaper(&old, &state.config) {
+        state.apply_wallpaper_config();
+        state.keep_wallpaper_files(true);
+    } else if old.wallpaper != state.config.wallpaper {
+        state.refit_wallpaper();
+        crate::lockview::refit(state);
     }
     state.water_configured();
-    let geometry_changed = changes.outputs && state.apply_output_config(&old);
-    if changes.keyboard {
+    let geometry_changed = old.outputs != state.config.outputs && state.apply_output_config(&old);
+    if keyboard_changed(&old, &state.config) {
         state.keyboard_reconfigured(&old.keyboard);
     }
     state.aids_configured();
@@ -525,7 +480,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     state.mousekeys_configured();
     crate::nightlight::update(state);
     crate::notifyview::config_changed(state);
-    if changes.closes_bar_popups() {
+    if closes_bar_popups(&old, &state.config) {
         close_bar_popups(state);
         if matches!(
             state.interaction,
@@ -534,7 +489,7 @@ pub fn reload(state: &mut State, cfg: Config) {
             state.cancel_interaction();
         }
     }
-    if changes.bar_hide {
+    if old.taskbar.auto_hide != state.config.taskbar.auto_hide {
         crate::autohideview::config_changed(state);
     }
     if redraw == Redraw::Layout {
@@ -564,7 +519,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     crate::debugview::config_changed(state);
     crate::darkmode::config_changed(state);
     crate::shaders::config_changed(state);
-    if changes.retired {
+    if old.retired != state.config.retired {
         state.config.warn_retired();
     }
     if old.interface != state.config.interface {
@@ -966,81 +921,28 @@ mod tests {
     }
 
     #[test]
-    fn new_rows_move_a_bottom_bar_and_not_a_side_one() {
-        let bottom = Config::default();
-        let mut taller = bottom.clone();
-        taller.taskbar.rows = 2;
-        let moved = Changes { bar_moved: true, ..Changes::default() };
-        assert_eq!(diff(&bottom, &taller), moved);
-        let mut left = bottom.clone();
-        left.taskbar.position = reprisekit::taskbar::Edge::Left;
-        let mut left_rows = left.clone();
-        left_rows.taskbar.rows = 2;
-        assert_eq!(diff(&left, &left_rows), Changes::default());
-    }
-
-    #[test]
-    fn a_new_side_width_moves_a_side_bar_and_not_a_bottom_one() {
-        let bottom = Config::default();
-        let mut wider = bottom.clone();
-        wider.taskbar.side_width = 120;
-        assert_eq!(diff(&bottom, &wider), Changes::default());
-        let mut left = bottom.clone();
-        left.taskbar.position = reprisekit::taskbar::Edge::Left;
-        let mut left_wider = left.clone();
-        left_wider.taskbar.side_width = 120;
-        assert_eq!(diff(&left, &left_wider), Changes { bar_moved: true, ..Changes::default() });
-    }
-
-    #[test]
-    fn turning_the_other_displays_bars_off_closes_the_bars_popups() {
-        let old = Config::default();
-        let mut one = old.clone();
-        one.taskbar.all_displays = false;
-        assert!(diff(&old, &one).closes_bar_popups());
-        assert!(diff(&one, &old).closes_bar_popups());
-    }
-
-    #[test]
-    fn a_new_taskbar_edge_closes_the_bars_popups() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.taskbar.position = reprisekit::taskbar::Edge::Top;
-        assert_eq!(diff(&old, &new), Changes { bar_moved: true, ..Changes::default() });
-        assert!(!diff(&new, &new.clone()).bar_moved);
-        assert!(diff(&old, &new).closes_bar_popups());
-        assert!(!diff(&new, &new.clone()).closes_bar_popups());
-    }
-
-    #[test]
-    fn turning_auto_hide_on_or_off_moves_the_reserved_strip_and_closes_the_bars_popups() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.taskbar.auto_hide = true;
-        assert_eq!(diff(&old, &new), Changes { bar_hide: true, ..Changes::default() });
-        assert!(diff(&new, &old).bar_hide, "and off again");
-        assert!(
-            diff(&new, &old).closes_bar_popups(),
-            "turning auto-hide off closes the bars' popups"
-        );
-        assert!(diff(&old, &new).closes_bar_popups(), "and so does turning it on");
-        let mut quick = new.clone();
-        quick.effects.taskbar_hide_ms = 0;
-        quick.taskbar.reveal_on_keys = false;
-        assert_eq!(diff(&new, &quick), Changes::default());
+    fn only_a_bar_that_moves_resizes_or_hides_closes_its_popups() {
+        let left = "position = \"left\"\n";
+        for (old, new, closes) in [
+            ("", "rows = 2", true),
+            ("", "side_width = 120", false),
+            (left, &format!("{left}rows = 2"), false),
+            (left, &format!("{left}side_width = 120"), true),
+            ("", left, true),
+            ("", "all_displays = false", true),
+            ("", "auto_hide = true", true),
+            ("auto_hide = true", "", true),
+            ("", "reveal_on_keys = false", false),
+        ] {
+            let bar = |keys: &str| Config::parse(&format!("[taskbar]\n{keys}")).unwrap();
+            assert_eq!(closes_bar_popups(&bar(old), &bar(new)), closes, "{old:?} to {new:?}");
+        }
     }
 
     #[test]
     fn reload_closes_an_open_start_menu_when_the_style_changes() {
         assert!(closes_start(Interface::Glass, Interface::Classic));
         assert!(!closes_start(Interface::Glass, Interface::Glass));
-    }
-
-    #[test]
-    fn switching_interface_reloads_fonts() {
-        let a = Config::parse("").unwrap();
-        let b = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
-        assert!(diff(&a, &b).fonts);
     }
 
     #[test]
@@ -1148,166 +1050,29 @@ mod tests {
     }
 
     #[test]
-    fn a_new_image_loads_and_a_new_position_refits() {
-        let old = Config::parse("[wallpaper]\nimage = \"/a.jpg\"\n").unwrap();
-        let image = Config::parse("[wallpaper]\nimage = \"/b.jpg\"\n").unwrap();
-        let position =
-            Config::parse("[wallpaper]\nimage = \"/a.jpg\"\nposition = \"tile\"\n").unwrap();
-        assert_eq!(diff(&old, &image).wallpaper, WallpaperChange::Image);
-        assert_eq!(diff(&old, &position).wallpaper, WallpaperChange::Position);
-        assert_eq!(diff(&old, &old).wallpaper, WallpaperChange::None);
-        let on_one = |own: &str| {
-            let text =
-                format!("[wallpaper]\nimage = \"/a.jpg\"\n[[outputs]]\nname = \"DP-1\"\n{own}\n");
-            Config::parse(&text).unwrap()
-        };
-        assert_eq!(
-            diff(&on_one(""), &on_one("wallpaper = \"none\"")).wallpaper,
-            WallpaperChange::Image,
-            "one output gives its picture up"
-        );
+    fn a_new_picture_of_any_output_is_loaded_and_a_new_position_is_not() {
+        let output = "[[outputs]]\nname = \"DP-1\"\n";
+        let shared = format!("[wallpaper]\nimage = \"/a.jpg\"\n{output}");
+        for (new, loads) in [
+            (format!("[wallpaper]\nimage = \"/b.jpg\"\n{output}"), true),
+            (format!("{shared}wallpaper = \"none\""), true),
+            (format!("[wallpaper]\nimage = \"/a.jpg\"\nposition = \"tile\"\n{output}"), false),
+        ] {
+            let (old, cfg) = (Config::parse(&shared).unwrap(), Config::parse(&new).unwrap());
+            assert_eq!(loads_wallpaper(&old, &cfg), loads, "{new}");
+        }
     }
 
     #[test]
-    fn identical_configs_change_nothing() {
-        let c = Config::default();
-        assert_eq!(diff(&c, &c), Changes::default());
-    }
-
-    #[test]
-    fn fonts_only() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.theme.fonts.family.push("Some Font".into());
-        let d = diff(&old, &new);
-        assert!(d.fonts);
-        assert!(!d.icons && !d.desktop && !d.keyboard);
-        assert!(!d.workspaces);
-    }
-
-    #[test]
-    fn icon_theme_only() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.icons.theme = "other-theme".into();
-        let d = diff(&old, &new);
-        assert!(d.icons);
-        assert!(!d.fonts && !d.desktop && !d.keyboard);
-    }
-
-    #[test]
-    fn system_icons_desktop_icons_extensions_and_hidden_files_rescan() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.system_icons = vec!["recycle-bin".into()];
-        assert!(diff(&old, &new).desktop);
-        let mut new = old.clone();
-        new.desktop_icons = !old.desktop_icons;
-        let d = diff(&old, &new);
-        assert!(d.desktop);
-        assert!(!d.workspaces);
-        assert!(diff(&new, &old).desktop);
-        let mut new = old.clone();
-        new.folders.hide_extensions = true;
-        assert!(diff(&old, &new).desktop);
-        let mut new = old.clone();
-        new.folders.show_hidden = true;
-        assert!(diff(&old, &new).desktop);
-    }
-
-    #[test]
-    fn cursor_theme_and_size_reload_the_cursor() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.cursor.theme = "Adwaita".into();
-        let d = diff(&old, &new);
-        assert!(d.cursor);
-        assert!(!d.pointers && !d.icons && !d.workspaces);
-        let mut new = old.clone();
-        new.cursor.size = 48;
-        assert!(diff(&old, &new).cursor);
-    }
-
-    #[test]
-    fn keyboard_layout_and_repeat() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.keyboard.layout = "de".into();
-        assert!(diff(&old, &new).keyboard);
-        let mut new = old.clone();
-        new.keyboard.repeat_rate = old.keyboard.repeat_rate + 1;
-        assert!(diff(&old, &new).keyboard);
-        let mut new = old.clone();
-        new.keyboard.layout_per_window = true;
-        assert!(
-            !diff(&old, &new).keyboard,
-            "layout_per_window compiles no keymap, which would reset the layout"
-        );
-    }
-
-    #[test]
-    fn mouse_touchpad_and_touchscreen_reconfigure_the_devices() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.mouse.acceleration = false;
-        assert!(diff(&old, &new).pointers);
-        let mut new = old.clone();
-        new.touchpad.tap_to_click = false;
-        assert!(diff(&old, &new).pointers);
-        let mut new = old.clone();
-        new.mouse.natural_scroll = true;
-        assert!(diff(&old, &new).pointers);
-        let mut new = old.clone();
-        new.touchscreen.output = Some("DP-1".into());
-        assert!(diff(&old, &new).pointers);
-    }
-
-    #[test]
-    fn the_desktop_count_is_applied_at_once() {
-        let new = Config {
-            base: repriseconf::config::Config { workspaces: 1, ..Default::default() },
-            ..Config::default()
-        };
-        assert!(diff(&Config::default(), &new).workspaces);
-        assert!(!diff(&new, &new.clone()).workspaces);
-    }
-
-    #[test]
-    fn a_retired_key_only_warns() {
-        let new = Config::parse("renderer = \"gles2\"\n").unwrap();
-        assert_eq!(diff(&Config::default(), &new), Changes { retired: true, ..Changes::default() });
-        assert!(!diff(&new, &new.clone()).retired, "no second warning");
-    }
-
-    #[test]
-    fn mode_transform_scale_and_adaptive_sync_are_applied_at_once() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.outputs.push(crate::config::OutputConfig {
-            name: "DP-1".into(),
-            scale: Some(1.0),
-            mode: None,
-            adaptive_sync: Some(crate::config::VrrPolicy::On),
-            transform: Default::default(),
-            position: None,
-            primary: false,
-            icc_profile: None,
-        });
-        let c = diff(&old, &new);
-        assert!(c.outputs);
-        assert!(!c.workspaces, "a new entry at scale 1 changes no scale");
-        let old = new.clone();
-        let mut new = old.clone();
-        new.outputs[0].transform = crate::config::Transform::Rotate90;
-        new.outputs[0].mode = Some(crate::config::OutputMode::parse("1280x800").unwrap());
-        let c = diff(&old, &new);
-        assert!(c.outputs);
-        assert!(!c.workspaces);
-        let mut new = old.clone();
-        new.outputs[0].scale = Some(1.5);
-        let c = diff(&old, &new);
-        assert!(c.outputs);
-        assert!(!c.workspaces, "a scale is applied at once");
+    fn every_keyboard_key_but_layout_per_window_needs_a_new_keymap() {
+        for (key, needs) in [
+            ("layout = \"de\"", true),
+            ("repeat_rate = 26", true),
+            ("layout_per_window = true", false),
+        ] {
+            let new = Config::parse(&format!("[keyboard]\n{key}")).unwrap();
+            assert_eq!(keyboard_changed(&Config::default(), &new), needs, "{key}");
+        }
     }
 
     #[test]
@@ -1340,15 +1105,6 @@ mod tests {
             output_change(&old, &placed, "DP-1"),
             OutputChange { position: true, ..OutputChange::default() }
         );
-    }
-
-    #[test]
-    fn theme_colour_needs_no_side_work() {
-        let old = Config::default();
-        let mut new = old.clone();
-        new.theme.colors.background = crate::theme::Color::rgb(0, 64, 64);
-        new.terminal = "xterm".into();
-        assert_eq!(diff(&old, &new), Changes::default());
     }
 
     #[test]

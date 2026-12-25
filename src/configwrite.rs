@@ -267,10 +267,6 @@ mod tests {
         // The reload the write brings finds what the drag applied.
         let parsed = Config::parse(&out).unwrap();
         assert_eq!(parsed, live);
-        assert_eq!(
-            crate::configwatch::diff(&live, &parsed),
-            crate::configwatch::Changes::default()
-        );
         let again = set_value(&out, position, Value::from("top")).unwrap();
         assert_eq!(again.matches("position").count(), 1, "{again}");
         assert_eq!(Config::parse(&again).unwrap().taskbar.position, reprisekit::taskbar::Edge::Top);
