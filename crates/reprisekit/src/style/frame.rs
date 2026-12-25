@@ -550,33 +550,6 @@ mod tests {
     }
 
     #[test]
-    fn a_grown_blue_caption_draws_its_buttons_as_big_as_their_cells() {
-        for (pct, side) in [(150, 28), (200, 34)] {
-            let theme = theme_for(Interface::Blue).with_text_size(pct);
-            let style = theme.look.style().unwrap();
-            let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
-            let close = g.buttons[2];
-            assert_eq!((close.width, close.height), (side, side), "{pct}%");
-            let text = TextRenderer::load(&style.caption_text.font());
-            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            draw_frame(&mut c, style, &theme, &text, &g, &state(true, false));
-            let grown = style.at_button_side(side).unwrap();
-            let mut want = Canvas::new(side as u32, side as u32);
-            let at = Rect::new(0, 0, side, side);
-            grown.draw(&mut want, at, Part::CloseButton, State::Normal, 1);
-            let mid = side / 2;
-            for (x, y) in [(mid, 1), (1, mid), (mid, mid), (side - 2, mid)] {
-                assert_eq!(
-                    c.get(close.x + x, close.y + y),
-                    want.get(x, y),
-                    "{pct}%: close at ({x}, {y})"
-                );
-            }
-        }
-        assert!(theme_for(Interface::Blue).look.style().unwrap().at_button_side(21).is_none());
-    }
-
-    #[test]
     fn a_grown_blue_caption_has_its_buttons_built_ahead_at_each_scale() {
         use crate::frame::caption_button_sides;
         use crate::paint::Look;
@@ -602,37 +575,37 @@ mod tests {
     }
 
     #[test]
-    fn a_grown_glass_caption_draws_its_strip_as_big_as_its_cells() {
-        use crate::frame::{button_side, caption_button_sides};
-        for (pct, side) in [(150, 27), (200, 34)] {
-            for n in [1, 2] {
-                let theme = theme_for(Interface::Glass).with_text_size(pct).scaled(n);
+    fn a_captions_icon_title_and_buttons_pin_grown_with_the_text() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for look in [Interface::Blue, Interface::Glass] {
+            for (pct, s) in [(100, 1), (100, 2), (150, 1), (150, 2), (200, 1), (200, 2)] {
+                let base = theme_for(look).with_text_size(pct);
+                let theme = base.scaled(s);
                 let style = theme.look.style().unwrap();
-                assert_eq!(button_side(&theme.metrics) / n, side, "{pct}%");
                 let text = TextRenderer::load(&style.caption_text.font());
-                let grown = style.at_button_side(side).unwrap();
-                for (maximized, part) in
-                    [(false, Part::CaptionGroup), (true, Part::MaxCaptionGroup)]
-                {
-                    let g =
-                        FrameGeometry::layout(&theme.metrics, 400, 200, maximized, Chrome::WINDOW);
-                    let strip = g.group.unwrap();
+                let px = (base.icon_size() * s) as u32;
+                let mut icon = Canvas::new(px, px);
+                icon.fill_rect(icon.bounds(), crate::theme::Color::rgb(0xFF, 0, 0xFF));
+                for maximized in [false, true] {
+                    let m = &base.metrics;
+                    let g = FrameGeometry::layout(m, 400, 60, maximized, Chrome::WINDOW).scaled(s);
                     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-                    draw_frame(&mut c, style, &theme, &text, &g, &state(true, maximized));
-                    let mut want = Canvas::new(strip.width as u32, strip.height as u32);
-                    let at = Rect::new(0, 0, strip.width, strip.height);
-                    grown.draw(&mut want, at, part, State::Normal, n);
-                    for y in 0..strip.height {
-                        for x in 0..strip.width {
-                            assert_eq!(
-                                c.get(strip.x + x, strip.y + y),
-                                want.get(x, y),
-                                "{pct}% at {n}, maximized {maximized}: ({x}, {y})"
-                            );
-                        }
-                    }
+                    let st =
+                        FrameState { title: "Hg", icon: Some(&icon), ..state(true, maximized) };
+                    draw_frame(&mut c, style, &theme, &text, &g, &st);
+                    let what = if maximized { "maximized" } else { "window" };
+                    got.push((format!("{look:?} {what} {pct}% {s}"), crate::pins::fnv(&c)));
                 }
             }
+        }
+        crate::pins::check("look/captions_grown", &got);
+    }
+
+    #[test]
+    fn a_grown_glass_strip_is_built_ahead_once_and_never_at_100_percent() {
+        use crate::frame::{button_side, caption_button_sides};
+        for (pct, side) in [(150, 27), (200, 34)] {
             let theme = theme_for(Interface::Glass).with_text_size(pct);
             assert_eq!(caption_button_sides(&theme.metrics), [side]);
             let crate::paint::Look::Styled(style) = &theme.look else { panic!("Glass is styled") };
@@ -736,24 +709,6 @@ mod tests {
                 n >= READABLE_ICON_PIXELS,
                 "{name}: at least {READABLE_ICON_PIXELS} pixels read on the caption, got {n}"
             );
-        }
-    }
-
-    #[test]
-    fn the_caption_icon_sits_2_px_in_and_4_px_down() {
-        let theme = theme_for(Interface::Blue);
-        let mut icon = Canvas::new(16, 16);
-        icon.fill_rect(Rect::new(0, 0, 16, 16), crate::theme::Color::rgb(0xFF, 0, 0xFF));
-        let magenta = icon.get(0, 0);
-        for maximized in [false, true] {
-            let g = FrameGeometry::layout(&theme.metrics, 300, 200, maximized, Chrome::WINDOW);
-            let mut st = state(true, maximized);
-            st.icon = Some(&icon);
-            let c = draw(&g, &st);
-            let (x, y) = (g.caption.x + 2, g.caption.y + 4);
-            assert_eq!(c.get(x, y), magenta, "icon's top-left, maximized {maximized}");
-            assert_ne!(c.get(x, y - 1), magenta, "the row above it, maximized {maximized}");
-            assert_eq!(c.get(x + 15, y + 15), magenta);
         }
     }
 
@@ -953,120 +908,6 @@ mod tests {
             crate::pins::skipped("none of Segoe UI, Noto Sans or DejaVu Sans is installed");
         }
         found
-    }
-
-    fn ink_box(c: &Canvas, x0: i32, x1: i32) -> Option<(i32, i32, i32, i32)> {
-        ink_box_in(c, x0, x1, 2, 28)
-    }
-
-    fn ink_box_in(c: &Canvas, x0: i32, x1: i32, y0: i32, y1: i32) -> Option<(i32, i32, i32, i32)> {
-        let mut grey = Canvas::new(c.width, c.height);
-        grey.fill_rect(grey.bounds(), crate::theme::Color::rgb(128, 128, 128));
-        grey.blit_over(0, 0, c);
-        let dark = |x, y| {
-            let v = grey.get(x, y);
-            ((v >> 16) & 0xFF) + ((v >> 8) & 0xFF) + (v & 0xFF) < 150
-        };
-        let pts: Vec<(i32, i32)> = (y0..y1)
-            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-            .filter(|&(x, y)| dark(x, y))
-            .collect();
-        let xs = pts.iter().map(|p| p.0);
-        let ys = pts.iter().map(|p| p.1);
-        Some((xs.clone().min()?, xs.max()?, ys.clone().min()?, ys.max()?))
-    }
-
-    #[test]
-    fn a_glass_title_starts_at_x_30_on_row_18_and_its_icon_at_8_7() {
-        if !glass_title_face() {
-            return;
-        }
-        let mut icon = Canvas::new(16, 16);
-        icon.fill_rect(icon.bounds(), crate::theme::Color::rgb(0xFF, 0, 0xFF));
-        let magenta = icon.get(0, 0);
-        for (maximized, (ix, iy), baseline_row) in [(false, (8, 7), 18), (true, (0, 3), 14)] {
-            let st = FrameState { title: "UU", icon: Some(&icon), ..state(true, maximized) };
-            let (_, c) = glass(800, 500, Chrome::WINDOW, &st);
-            assert_eq!(c.get(ix, iy), magenta, "the icon's top-left, maximized {maximized}");
-            assert_ne!(c.get(ix, iy - 1), magenta, "the row above it");
-            assert_eq!(c.get(ix + 15, iy + 15), magenta, "its bottom-right");
-            let (x0, _, top, bottom) = ink_box(&c, 24, 200).expect("the title has ink");
-            let left = if maximized { 22 } else { 30 };
-            assert!(
-                (left..=left + 2).contains(&x0),
-                "maximized {maximized}: the title starts at x {left}, its U's stem by {}, got {x0}",
-                left + 2
-            );
-            assert_eq!(bottom, baseline_row, "maximized {maximized}: the U ends on its row");
-            assert!(bottom - top >= 7, "maximized {maximized}: capitals about 9 rows tall");
-        }
-    }
-
-    #[test]
-    fn a_grown_glass_title_keeps_its_whole_height_inside_the_caption() {
-        if !glass_title_face() {
-            return;
-        }
-        let base = theme_for(Interface::Glass);
-        let ink = |pct: u32, maximized: bool, n: i32| {
-            let grown = base.with_text_size(pct);
-            let g = FrameGeometry::layout(&grown.metrics, 800, 400, maximized, Chrome::WINDOW)
-                .scaled(n);
-            let theme = grown.scaled(n);
-            let s = theme.look.style().unwrap();
-            let text = TextRenderer::load(&s.caption_text.font());
-            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState { title: "Hg", ..state(true, maximized) };
-            draw_frame(&mut c, s, &theme, &text, &g, &st);
-            let x0 = if maximized { 20 } else { 28 };
-            let (_, _, top, bottom) = ink_box_in(&c, x0 * n, (x0 + 45) * n, 2 * n, g.client.y)
-                .expect("the title has ink");
-            (g.caption, top, bottom)
-        };
-        for (maximized, n) in [(false, 1), (true, 1), (false, 2)] {
-            let (_, top, bottom) = ink(100, maximized, n);
-            for pct in [150, 200] {
-                let (caption, big_top, big_bottom) = ink(pct, maximized, n);
-                let want = (bottom - top + 1) * pct as i32 / 100;
-                assert!(
-                    (big_bottom - big_top + 1 - want).abs() <= 2 * n,
-                    "maximized {maximized}, scale {n}, {pct}%: the title is {want} rows tall, got {big_top}..={big_bottom}"
-                );
-                assert!(
-                    big_top > caption.y && big_bottom < caption.bottom(),
-                    "maximized {maximized}, scale {n}, {pct}%: rows {big_top}..={big_bottom} sit inside {caption:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_grown_caption_keeps_its_grown_icon_centred_on_the_growth() {
-        let magenta = crate::theme::Color::rgb(0xFF, 0, 0xFF);
-        let top_row = |look: Interface, pct: u32| {
-            let theme = theme_for(look).with_text_size(pct);
-            let px = theme.icon_size();
-            let mut icon = Canvas::new(px as u32, px as u32);
-            icon.fill_rect(icon.bounds(), magenta);
-            let magenta = icon.get(0, 0);
-            let s = theme.look.style().unwrap();
-            let g = FrameGeometry::layout(&theme.metrics, 800, 400, false, Chrome::WINDOW);
-            let text = TextRenderer::load(&s.caption_text.font());
-            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState { icon: Some(&icon), ..state(true, false) };
-            draw_frame(&mut c, s, &theme, &text, &g, &st);
-            let rows: Vec<i32> = (0..g.client.y).filter(|&y| c.get(8, y) == magenta).collect();
-            assert_eq!(rows.len() as i32, px, "{look:?} {pct}%: the whole icon shows");
-            (rows[0], g.caption.height, px)
-        };
-        for look in [Interface::Glass, Interface::Blue] {
-            let (y, h, px) = top_row(look, 100);
-            for pct in [150, 200] {
-                let (big_y, big_h, big_px) = top_row(look, pct);
-                assert!(big_px > px, "{look:?} {pct}%: the icon grows");
-                assert_eq!(big_y - y, (big_h - h - (big_px - px)) / 2, "{look:?} {pct}%");
-            }
-        }
     }
 
     #[test]

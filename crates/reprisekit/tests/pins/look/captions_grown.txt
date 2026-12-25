@@ -1,0 +1,12 @@
+Blue window 100% e37c6fcb82d07b14 6c1f546e35c00b2e
+Blue maximized 100% 450f3fb5a9cad5b1 1e22288e48ef81ce
+Blue window 150% f295f54e4ae1e0b0 36a30066cf4d3171
+Blue maximized 150% e537d85b5c1613fa 4bff020718651c2d
+Blue window 200% db1a8a116a933196 6a173cb5bf5fed88
+Blue maximized 200% 59d2529ab112b578 89da5876917999f7
+Glass window 100% c5ef1eec13172132 17defae4ca86d7bd
+Glass maximized 100% c8875b0df906a8c2 99ce98634fa34fd3
+Glass window 150% 311eccf2aa7fba00 ad77f02ed7ea1742
+Glass maximized 150% 8b9f81d1b9e2f2b3 6e49b4c1dc5531a8
+Glass window 200% c1abf0c91a975d6c 1361e4474965b0d7
+Glass maximized 200% 1d7527b3bf760b9d 9333b5355a31aaf4

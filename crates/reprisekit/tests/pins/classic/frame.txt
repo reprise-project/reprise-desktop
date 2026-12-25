@@ -4,3 +4,6 @@ window, close held 5e1850a7502028b2 8869775c541aa982
 window, maximized 99b358cba7aef1bf c5853aac1dbafbf8
 dialog dd172f3fc6511592 713521cbb72ae97a
 dialog with help 4a6942b1d796d2be c5608594d848bc32
+window with an icon 100% de7725dd628b9992 38df6f9919210fc2
+window with an icon 125% e396eae0eaab9e65 53365919831f50f1
+window with an icon 200% 9c399587f65acb3c eb74f1df39ecc6fc
