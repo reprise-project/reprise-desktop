@@ -455,7 +455,7 @@ impl Explorer {
                         return Reply::redraw_all();
                     }
                 };
-                self.put_all(&b.items, &dir, &|_| Some(op), true, ctx);
+                self.put_all(&b.items, &dir, op, true, ctx);
                 self.browse_left.extend(b.making);
                 return Reply::redraw_all();
             }

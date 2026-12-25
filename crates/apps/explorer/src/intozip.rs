@@ -298,7 +298,8 @@ impl PendingPut {
                 with: None,
             })
             .collect();
-        let mut pending = PendingPut::new(items, folders, zip.to_path_buf(), Some(into));
+        let mut pending =
+            PendingPut::new(DropOp::Copy, items, folders, zip.to_path_buf(), Some(into));
         pending.taken = taken;
         pending
     }

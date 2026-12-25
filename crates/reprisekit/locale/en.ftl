@@ -1415,7 +1415,6 @@ replacebox-comparing = Comparing files: { $done } of { $count }
 ## What the Cancel button leaves undone, whatever was answered before.
 replacebox-cancels = { $work ->
     [move] If you cancel, none of the items is moved.
-    [copy-move] If you cancel, none of the items is copied or moved.
     [zip] If you cancel, nothing is added to the compressed folder.
     [restore] If you cancel, none of the items is restored.
    *[copy] If you cancel, none of the items is copied.

@@ -114,7 +114,7 @@ fn an_entry_this_window_removed_hands_its_selection_on_whichever_report_comes_fi
                     true => {
                         let to = top.path().join("elsewhere");
                         std::fs::create_dir(&to).expect("mkdir");
-                        ex.put_all(&paths, &to, &|_| Some(DropOp::Move), true, &mut ctx);
+                        ex.put_all(&paths, &to, DropOp::Move, true, &mut ctx);
                         wake_until(&mut ex, &mut ctx, |ex| {
                             ex.put.is_some() || !dir.join(gone[1]).exists()
                         });

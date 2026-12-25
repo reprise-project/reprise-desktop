@@ -1562,8 +1562,8 @@ pub(crate) mod tests {
             with: None,
         };
         let pending = PendingPut::sorting(vec![item], t.path().into(), None);
-        let ops = pending.ops();
-        ex.start_put(pending, ops, &ctx);
+        let items = pending.items();
+        ex.start_put(pending, items, &ctx);
         std::fs::create_dir(&sub).unwrap();
         std::fs::write(sub.join("late.jpg"), "late").unwrap();
         let id = |p: &Path| reprisefs::undo::file_id(p);

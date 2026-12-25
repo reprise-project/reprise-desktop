@@ -143,8 +143,6 @@ pub enum Op {
 pub enum Work {
     Copy,
     Move,
-    /// Some items copied and some moved.
-    CopyMove,
     Zip,
     Restore,
 }
@@ -408,7 +406,6 @@ fn cancels_text(work: Work) -> String {
     let work = match work {
         Work::Copy => "copy",
         Work::Move => "move",
-        Work::CopyMove => "copy-move",
         Work::Zip => "zip",
         Work::Restore => "restore",
     };
@@ -1168,7 +1165,6 @@ mod tests {
         for (work, says) in [
             (Work::Copy, "If you cancel, none of the items is copied."),
             (Work::Move, "If you cancel, none of the items is moved."),
-            (Work::CopyMove, "If you cancel, none of the items is copied or moved."),
             (Work::Zip, "If you cancel, nothing is added to the compressed folder."),
             (Work::Restore, "If you cancel, none of the items is restored."),
         ] {

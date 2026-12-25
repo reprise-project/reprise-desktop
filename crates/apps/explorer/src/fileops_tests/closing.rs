@@ -95,10 +95,10 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
         zip: None,
         taken: Default::default(),
         same: Vec::new(),
-        kind: Kind::Copy,
+        op: DropOp::Shortcut,
     };
-    let ops = pending.ops();
-    ex.start_put(pending, ops, &ctx);
+    let items = pending.items();
+    ex.start_put(pending, items, &ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => {

@@ -1,15 +1,13 @@
 use super::*;
 
 #[test]
-fn a_paste_moves_a_cut_copies_a_copy_and_ignores_a_cut_into_its_own_folder() {
+fn a_paste_leaves_out_only_a_file_cut_in_the_folder_it_goes_to() {
     let dir = Path::new("/home/u/Documents");
-    let here = dir.join("x.txt");
-    let away = Path::new("/home/u/Desktop/x.txt");
-    assert_eq!(plan_paste(true, false, away, dir), Some(DropOp::Move));
-    assert_eq!(plan_paste(false, false, away, dir), Some(DropOp::Copy));
-    assert_eq!(plan_paste(false, false, &here, dir), Some(DropOp::Copy));
-    assert_eq!(plan_paste(true, false, &here, dir), None);
-    assert_eq!(plan_paste(true, true, &here, dir), Some(DropOp::Shortcut));
+    let paths = vec![dir.join("x.txt"), "/home/u/Desktop/x.txt".into()];
+    assert_eq!(pasteable(DropOp::Move, paths.clone(), dir), paths[1..]);
+    for op in [DropOp::Copy, DropOp::Shortcut] {
+        assert_eq!(pasteable(op, paths.clone(), dir), paths);
+    }
 }
 
 #[test]
@@ -238,6 +236,20 @@ fn a_paste_into_the_same_folder_lands_as_a_copy() {
     assert!(dir.path().join("Copy of a.txt").exists());
     assert!(ex.items.iter().any(|it| it.name == "Copy of a.txt"));
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
+}
+
+#[test]
+fn a_cut_pasted_as_a_shortcut_stays_where_it_is() {
+    let (from, to) = (tempfile::tempdir().expect("temp"), tempfile::tempdir().expect("temp"));
+    let file = from.path().join("a.txt");
+    std::fs::write(&file, "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(to.path().to_path_buf()), &mut ctx);
+    ex.paste = Some(PasteTo::Place { dir: to.path().to_path_buf(), shortcut: true });
+    ex.pasted(FileClip { cut: true, paths: vec![file.clone()] }, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(file.exists());
+    assert_eq!(std::fs::read_dir(to.path()).expect("list").count(), 1, "one shortcut");
 }
 
 #[test]
@@ -1231,7 +1243,7 @@ fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
     };
     assert!(labels(&ex).is_empty());
 
-    ex.put_all(&[src.path().join("Reports")], dir.path(), &|_| Some(DropOp::Copy), false, &mut ctx);
+    ex.put_all(&[src.path().join("Reports")], dir.path(), DropOp::Copy, false, &mut ctx);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !ex.put.as_ref().expect("a put").job.settled() {
         assert!(std::time::Instant::now() < end, "the folder lands");
@@ -1275,14 +1287,10 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         zip: None,
         taken: Default::default(),
         same: Vec::new(),
-        kind: Kind::Copy,
+        op: DropOp::Copy,
     };
     pending.apply(&[Verdict::Skip, Verdict::Put]);
-    let ops = pending.ops();
-    assert_eq!(ops.len(), 1);
-    assert_eq!((ops[0].0.as_path(), ops[0].3), (Path::new("/srv/b.txt"), false));
-    pending.apply(&[Verdict::Skip]);
-    assert_eq!(pending.kind, Kind::Copy, "still a copy with nothing to put");
+    assert_eq!(pending.items(), [(PathBuf::from("/srv/b.txt"), "b.txt".to_string(), false)]);
 }
 
 /// A failed item and the end of its job read in one wake: the put ends and says why, and no box
@@ -1318,10 +1326,10 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
         zip: None,
         taken: Default::default(),
         same: Vec::new(),
-        kind: Kind::Copy,
+        op: DropOp::Copy,
     };
-    let ops = pending.ops();
-    ex.start_put(pending, ops, &ctx);
+    let items = pending.items();
+    ex.start_put(pending, items, &ctx);
     let meter = ex.put.as_ref().expect("the put").progress.meter.clone();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !meter.asking() {
@@ -1503,10 +1511,10 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
         zip: None,
         taken: Default::default(),
         same: Vec::new(),
-        kind: Kind::Copy,
+        op: DropOp::Copy,
     };
-    let ops = pending.ops();
-    ex.start_put(pending, ops, &ctx);
+    let items = pending.items();
+    ex.start_put(pending, items, &ctx);
     ex.put.as_mut().expect("the put").job = PutJob::replaying(1, events);
     ex.poll_put(&mut ctx);
     assert!(ex.put.is_none(), "the put ended");
@@ -1628,7 +1636,7 @@ fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
             std::thread::sleep(std::time::Duration::from_millis(200));
             assert!(reprisefs::progress::go_on());
         }
-        Box::new(move |ex, ctx| ex.put_all(&[from], &into, &|_| Some(DropOp::Copy), false, ctx))
+        Box::new(move |ex, ctx| ex.put_all(&[from], &into, DropOp::Copy, false, ctx))
     };
     ex.check_put(&dest, "Paste", check, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());

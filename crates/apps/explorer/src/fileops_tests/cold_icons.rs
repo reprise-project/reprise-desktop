@@ -113,8 +113,7 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
     ctx.icons = svg_theme(art.path(), &drawn, &["application-pdf"]);
     let mut ex = explorer_in(&dest, &mut ctx);
     ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/pdf:*.pdf\n"]));
-    let copy = |_: &Path| Some(DropOp::Copy);
-    ex.put_all(&[src.join("a.pdf")], &dest, &copy, false, &mut ctx);
+    ex.put_all(&[src.join("a.pdf")], &dest, DropOp::Copy, false, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let worn = |ex: &Explorer| match ex.dialog() {
         Some(Dialog::Replace(r)) => match &r.fields.subject {
