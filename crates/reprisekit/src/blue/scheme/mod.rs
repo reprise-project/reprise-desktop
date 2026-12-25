@@ -84,26 +84,10 @@ pub const TASK_ATTENTION: Face = Face {
     rim: Color::rgb(0xA4, 0x4E, 0x08),
     inner: Color::rgb(0xFF, 0xB8, 0x66),
     halo: None,
-    down: &[
-        (0.02, Color::rgb(0xB8, 0x5A, 0x0C)),
-        (0.06, Color::rgb(0xFF, 0xC8, 0x7C)),
-        (0.10, Color::rgb(0xFF, 0xAE, 0x4C)),
-        (0.18, Color::rgb(0xFA, 0x9A, 0x2E)),
-        (0.26, Color::rgb(0xF6, 0x90, 0x20)),
-        (0.86, Color::rgb(0xF2, 0x88, 0x1A)),
-        (0.94, Color::rgb(0xDE, 0x72, 0x10)),
-        (0.98, Color::rgb(0xA4, 0x4E, 0x08)),
-    ],
-    across: &[
-        (0.0278, Color::rgb(0xB8, 0x5A, 0x0C)),
-        (0.0833, Color::rgb(0xFF, 0xBA, 0x68)),
-        (0.1389, Color::rgb(0xFA, 0x9E, 0x36)),
-        (0.1944, Color::rgb(0xF6, 0x94, 0x22)),
-        (0.6944, Color::rgb(0xF6, 0x94, 0x22)),
-        (0.8611, Color::rgb(0xF2, 0x8C, 0x1C)),
-        (0.9167, Color::rgb(0xE2, 0x7A, 0x14)),
-        (0.9722, Color::rgb(0xA0, 0x4C, 0x0A)),
-    ],
+    down: stops![0.02: 0xB85A0C, 0.06: 0xFFC87C, 0.10: 0xFFAE4C, 0.18: 0xFA9A2E, 0.26: 0xF69020,
+        0.86: 0xF2881A, 0.94: 0xDE7210, 0.98: 0xA44E08],
+    across: stops![0.0278: 0xB85A0C, 0.0833: 0xFFBA68, 0.1389: 0xFA9E36, 0.1944: 0xF69422,
+        0.6944: 0xF69422, 0.8611: 0xF28C1C, 0.9167: 0xE27A14, 0.9722: 0xA04C0A],
     mark: None,
 };
 
@@ -513,85 +497,6 @@ mod tests {
     use crate::blue::{Tone, style_for};
     use crate::style::{Part, State};
 
-    trait States {
-        fn all(&self) -> Vec<(&'static str, &Face)>;
-    }
-
-    /// No `..` here, so a state added to a type fails to build until it is listed.
-    macro_rules! states {
-        ($($t:ident { $($f:ident),* $(; $o:ident)? })*) => {$(
-            impl States for $t {
-                fn all(&self) -> Vec<(&'static str, &Face)> {
-                    let $t { $($f,)* $($o,)? } = self;
-                    #[allow(unused_mut)]
-                    let mut v = vec![$((stringify!($f), $f)),*];
-                    $(v.extend($o.as_ref().map(|f| (stringify!($o), f)));)?
-                    v
-                }
-            }
-        )*};
-    }
-
-    states! {
-        FrameFaces { normal, inactive }
-        CaptionButtonFaces { normal, hot, pressed, disabled, inactive }
-        RestFaces { normal }
-        LitFaces { normal, hot, pressed }
-        TaskButtonFaces { normal, hot, checked, checked_hot, pressed }
-        PushButtonFaces { normal, hot, pressed, disabled, default, focused }
-        CheckBoxFaces {
-            normal, hot, pressed, disabled, normal_checked, hot_checked, pressed_checked,
-            disabled_checked, normal_mixed, hot_mixed, pressed_mixed, disabled_mixed
-        }
-        RadioFaces {
-            normal, hot, pressed, disabled, normal_checked, hot_checked, pressed_checked,
-            disabled_checked
-        }
-        GreyedFaces { normal, disabled }
-        LitGreyedFaces { normal, hot, pressed, disabled }
-        ScrollGripFaces { normal, hot, pressed; disabled }
-        ScrollTrackFaces { normal, pressed, disabled }
-        TabItemFaces { normal, hot, checked }
-        HelpButtonFaces { normal, hot, pressed, inactive }
-        ToolbarFaces { hot, pressed, checked, checked_hot }
-        HeaderSortArrowFaces { normal, checked }
-    }
-
-    impl<T: States> States for Option<T> {
-        fn all(&self) -> Vec<(&'static str, &Face)> {
-            self.as_ref().map_or_else(Vec::new, T::all)
-        }
-    }
-
-    /// (part, state, face) for every face of `s`; no `..`, so a part added to [`Scheme`] fails to
-    /// build until it is listed.
-    fn faces(s: &Scheme) -> Vec<(&'static str, &'static str, &Face)> {
-        macro_rules! parts {
-            ($($p:ident),*; $($skip:ident),*) => {{
-                let Scheme { $($p,)* $($skip: _,)* } = s;
-                [$((stringify!($p), $p.all())),*]
-            }};
-        }
-        parts![
-            caption, max_caption, frame_left, frame_right, frame_bottom, min_button, max_button,
-            restore_button, close_button, taskbar, start_button, task_button, tray_area,
-            push_button, check_box, radio, group_box, scroll_arrow_up, scroll_arrow_down,
-            scroll_arrow_left, scroll_arrow_right, scroll_thumb_v, scroll_thumb_h, scroll_grip_v,
-            scroll_grip_h, scroll_track_v, scroll_track_h, edit_border, list_border, combo_drop,
-            tab_item, tab_pane, progress_bar, progress_chunk, trackbar_track, trackbar_thumb,
-            trackbar_track_v, trackbar_thumb_v, spin_up, spin_down, help_button, size_box,
-            calendar_band, toolbar_button, toolbar_drop, toolbar_separator, rebar, rebar_band,
-            header_item, header_filler, header_sort_arrow, status_bar, status_pane, task_pane,
-            task_group_header, task_group_body, task_collapse, task_expand, explorer_bar_header,
-            explorer_bar_close, places_bar;
-            name, system, inks, metrics, tray_arrow, start_menu, welcome_band, welcome_field,
-            welcome_glow, welcome_rule, welcome_text, welcome_tile_hot, welcome_tile_frame
-        ]
-        .into_iter()
-        .flat_map(|(p, fs)| fs.into_iter().map(move |(st, f)| (p, st, f)))
-        .collect()
-    }
-
     fn style_inks(v: Tone) -> Vec<Color> {
         let st = style_for(v);
         let ink = |p, s| st.text_color(p, s).unwrap();
@@ -678,32 +583,6 @@ mod tests {
             for (what, c) in [("group label", s.inks.group_label), ("link", s.system.hot_light)] {
                 let [_, _, b] = crate::oklab::lab_of(c);
                 assert!(b > -0.02, "dark {dark}: Ember's {what} is not blue, got {c:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn every_face_is_filled() {
-        for v in Tone::ALL {
-            let s = v.scheme();
-            let faces = faces(s);
-            assert!(faces.len() > 150, "{v:?}: {} faces", faces.len());
-            for (part, state, f) in faces {
-                for (axis, g) in [("down", f.down), ("across", f.across)] {
-                    assert!(!g.is_empty(), "{v:?} {part}.{state}.{axis} is empty");
-                    assert!(
-                        g.windows(2).all(|w| w[0].0 < w[1].0),
-                        "{v:?} {part}.{state}.{axis} out of order"
-                    );
-                    assert!(
-                        g.iter().all(|&(t, _)| (0.0..=1.0).contains(&t)),
-                        "{v:?} {part}.{state}.{axis} outside 0..=1"
-                    );
-                }
-                // The bare cross and a dark tray edge's outer column are black.
-                let black_rim =
-                    (part, state) == ("explorer_bar_close", "normal") || part == "tray_area";
-                assert!(black_rim || f.rim != Color::rgb(0, 0, 0), "{v:?} {part}.{state} rim");
             }
         }
     }

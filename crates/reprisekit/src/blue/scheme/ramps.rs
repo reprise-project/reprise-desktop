@@ -7,6 +7,8 @@ pub const fn grad<const N: usize>(at: [f32; N], rgb: [u32; N]) -> [(f32, Color);
     let mut out = [(0.0, Color::rgb(0, 0, 0)); N];
     let mut i = 0;
     while i < N {
+        assert!(at[i] >= 0.0 && at[i] <= 1.0, "a stop lies in 0..=1");
+        assert!(i == 0 || at[i - 1] < at[i], "stops rise");
         let c = rgb[i];
         out[i] = (at[i], Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
         i += 1;
