@@ -48,7 +48,7 @@ pub async fn begin(
     conn: &zbus::Connection,
     caller: Option<u32>,
     trust: Trust,
-    link: Option<&Link>,
+    link: &Link,
 ) -> Result<Option<Locked>, NotBegun> {
     let read = match caller {
         Some(caller) => console_layout(conn, caller).await,
@@ -68,9 +68,7 @@ pub async fn begin(
     if layout.is_empty() {
         return Ok(None);
     }
-    let Some(lock) = link.map(|l| l.lock_screen(&layout)) else {
-        return Ok(None);
-    };
+    let lock = link.lock_screen(&layout);
     lock.set_clients(&clients);
     let events = lock.events();
     match reprisebus::or_late(SCREENS_WAIT, events.recv()).await.and_then(Result::ok) {
@@ -454,7 +452,7 @@ pub(crate) mod tests {
         let pick = zbus::block_on(async {
             let _server = server(&bus, layout).await;
             let conn = connect(&bus).await;
-            let begun = begin(&conn, Some(caller), trust, Some(&link)).await;
+            let begun = begin(&conn, Some(caller), trust, &link).await;
             begun.map(|locked| pick(locked.as_ref()))
         });
         let _marker = link.create_keys(crate::inputlink::Owner::Server);
@@ -522,7 +520,7 @@ pub(crate) mod tests {
         let link = link_on(ours);
         let unowned = zbus::block_on(async {
             let conn = connect(&bus).await;
-            begin(&conn, Some(me), Trust::HandOver, Some(&link)).await
+            begin(&conn, Some(me), Trust::HandOver, &link).await
         });
         assert!(matches!(unowned, Err(NotBegun)), "nobody owns the name");
         let _marker = link.create_keys(crate::inputlink::Owner::Server);
@@ -578,7 +576,7 @@ pub(crate) mod tests {
         zbus::block_on(async {
             let server = server(&bus, &FIRST).await;
             let conn = connect(&bus).await;
-            let locked = begin(&conn, Some(std::process::id()), Trust::Own, Some(&link))
+            let locked = begin(&conn, Some(std::process::id()), Trust::Own, &link)
                 .await
                 .unwrap()
                 .expect("lock mode");
@@ -623,7 +621,7 @@ pub(crate) mod tests {
                 let first = ["192.0.2.7:50000", "[::ffff:192.0.2.7]:50001", "[2001:db8::1]:3389"];
                 let server = server_listing(&bus, &FIRST, &first).await;
                 let conn = connect(&bus).await;
-                let locked = begin(&conn, Some(std::process::id()), Trust::Own, Some(&link))
+                let locked = begin(&conn, Some(std::process::id()), Trust::Own, &link)
                     .await
                     .unwrap()
                     .expect("lock mode");

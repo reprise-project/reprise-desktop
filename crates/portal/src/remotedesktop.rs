@@ -1,7 +1,7 @@
 //! `org.freedesktop.impl.portal.RemoteDesktop` v2 over libei: input granted by the permit dialog,
 //! or without it to the enabled server (`trusted`); keyboard and pointer Notify use reprise_keys_v1.
 
-use crate::inputlink::{Link, LockScreenHandle, Owner, Pointer, live};
+use crate::inputlink::{Link, LockScreenHandle, Owner, Pointer};
 use crate::inputproto::reprise_input_v1::Device;
 use crate::stops::Kind;
 use crate::wayland::Target;
@@ -47,9 +47,7 @@ pub(crate) struct RemoteSession {
 
 pub struct RemoteDesktop {
     pub sessions: Sessions,
-    /// None when the compositor offered no `reprise_input_v1`; every method then fails rather than
-    /// pretending to grant.
-    pub link: Option<Link>,
+    pub link: Link,
     pub frontend: crate::Frontend,
     pub notices: crate::remotenotice::Notices,
     pub ask: Ask,
@@ -99,9 +97,6 @@ impl RemoteDesktop {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
         crate::check_session(&session_handle)?;
-        if live(&self.link).is_none() {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
-        }
         self.grants.ready().await;
         log::info!("RemoteDesktop.CreateSession {} for {app_id:?}", session_handle.as_str());
         let kind = SessionKind::RemoteDesktop(Box::new(RemoteSession {
@@ -122,9 +117,6 @@ impl RemoteDesktop {
         options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
-        if live(&self.link).is_none() {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
-        }
         let restored = match options.get("restore_data").and_then(|v| our_grant(v, &app_id)) {
             Some(g) if self.grants.claim(Kind::Control, &app_id, &g.id).await => Some(g),
             _ => None,
@@ -330,9 +322,6 @@ impl RemoteDesktop {
         parent_window: String,
         options: &HashMap<String, Variant<'_>>,
     ) -> (u32, StartResults) {
-        if live(&self.link).is_none() {
-            return (RESPONSE_OTHER, StartResults::default());
-        }
         let key = session_handle.to_string();
         let caller = crate::trusted::session_caller(conn, session_handle.as_str()).await;
         let trust = match caller {
@@ -364,11 +353,9 @@ impl RemoteDesktop {
         let restored_clipboard = mask & GRANT_CLIPBOARD != 0;
         let restored_prompts = mask & GRANT_PROMPTS != 0;
         // The server's own session syncs the clipboard itself.
-        let offer_clipboard =
-            asks_clipboard && !trusted && live(&self.link).is_some_and(Link::has_clipboard);
+        let offer_clipboard = asks_clipboard && !trusted && self.link.has_clipboard();
         // An app without an id can't be told from the one a prompt asks for.
-        let offer_prompts =
-            !app_id.is_empty() && !trusted && live(&self.link).is_some_and(Link::has_prompts);
+        let offer_prompts = !app_id.is_empty() && !trusted && self.link.has_prompts();
         if let Some(p) = options.get("persist_mode").and_then(|v| u32::try_from(v).ok()) {
             requested = p;
         }
@@ -388,32 +375,27 @@ impl RemoteDesktop {
         };
         let mut owner = None;
         // The person's Stop leaves the permission remembered, and this start asks for it again.
-        let link = live(&self.link);
-        let mut stops = link.map_or(0, |l| l.stops().count(&app_id));
+        let mut stops = self.link.stops().count(&app_id);
         let restored = remembered.is_some();
-        let asked_again = match link {
-            Some(l) if restored && !trusted => l.asks_again(Kind::Control, &app_id).await,
-            _ => false,
-        };
+        let asked_again =
+            restored && !trusted && self.link.asks_again(Kind::Control, &app_id).await;
         let restored = restored && !asked_again;
         let target = remembered.as_ref().and_then(|g| g.target.as_ref());
         let whole = grant(devices | mask & GRANT_CLIPBOARD, target);
         let mut grant_id = remembered.map(|g| g.id);
         // The frontend dropped the token as this start used it, so a Stop on the way leaves the
         // permission here, without the leave to answer prompts: the next start asks for it anew.
-        let hold_stopped = |link: Option<&Link>| {
-            if let Some(l) = link.filter(|_| restored && !trusted) {
-                (l.stops()).hold(Kind::Control, &app_id, Some(whole.clone()));
+        let hold_stopped = || {
+            if restored && !trusted {
+                (self.link.stops()).hold(Kind::Control, &app_id, Some(whole.clone()));
             }
         };
         // An earlier start asked and was refused: the frontend has the grant no more.
         let mut held = false;
-        if let Some(l) = link.filter(|_| !restored && !trusted) {
-            if asked_again {
-                (l.stops()).hold(Kind::Control, &app_id, Some(whole.clone()));
-            } else {
-                held = l.stops().held(Kind::Control, &app_id).is_some();
-            }
+        if asked_again {
+            (self.link.stops()).hold(Kind::Control, &app_id, Some(whole.clone()));
+        } else if !restored && !trusted {
+            held = self.link.stops().held(Kind::Control, &app_id).is_some();
         }
         let mut clipboard = offer_clipboard && restored && restored_clipboard;
         let mut prompts = offer_prompts && restored && restored_prompts;
@@ -445,7 +427,7 @@ impl RemoteDesktop {
             }
             clipboard = offer_clipboard && answer.clipboard;
             prompts = offer_prompts && answer.prompts;
-            stops = live(&self.link).map_or(0, |l| l.stops().count(&app_id));
+            stops = self.link.stops().count(&app_id);
             match answer.answer {
                 crate::permit::Answer::Allow { remember: r } => {
                     if request.closed() {
@@ -489,7 +471,7 @@ impl RemoteDesktop {
                     if request.closed() {
                         return closed(&app_id);
                     }
-                    match crate::lockmode::begin(conn, caller, trust, live(&self.link)).await {
+                    match crate::lockmode::begin(conn, caller, trust, &self.link).await {
                         Ok(l) => locked = l,
                         Err(crate::lockmode::NotBegun) => {
                             return (RESPONSE_OTHER, StartResults::default());
@@ -512,7 +494,7 @@ impl RemoteDesktop {
                     &app_id,
                     parent,
                     pick,
-                    live(&self.link),
+                    &self.link,
                     &self.screens,
                     None,
                     Kind::Control,
@@ -525,14 +507,14 @@ impl RemoteDesktop {
                         kept = st.remembered;
                     }
                     Err(code) => {
-                        hold_stopped(live(&self.link));
+                        hold_stopped();
                         return (code, StartResults::default());
                     }
                 }
             }
         }
-        if let Some(l) = live(&self.link).filter(|_| !trusted) {
-            l.stops_heard().await;
+        if !trusted {
+            self.link.stops_heard().await;
         }
         // A Forget on the way leaves an unasked start nothing to go on, and one the person allowed
         // nothing to keep.
@@ -545,22 +527,16 @@ impl RemoteDesktop {
             persist = 0;
             prompts = false;
         }
-        let stopped = match live(&self.link) {
-            Some(l) if !trusted => {
-                let allowed = remember && !restored;
-                !request.closed() && !l.stops().begin(Kind::Control, &app_id, stops, allowed)
-            }
-            _ => false,
-        };
-        if (asked_again || held)
-            && !remember
-            && let Some(l) = live(&self.link)
-        {
-            l.stops().hold(Kind::Control, &app_id, None);
+        let allowed = remember && !restored;
+        let stopped = !trusted
+            && !request.closed()
+            && !(self.link.stops()).begin(Kind::Control, &app_id, stops, allowed);
+        if (asked_again || held) && !remember {
+            self.link.stops().hold(Kind::Control, &app_id, None);
         }
         if stopped || forgotten && restored || request.closed() {
             if !forgotten {
-                hold_stopped(live(&self.link));
+                hold_stopped();
             }
             let casts = (self.sessions.lock().unwrap().get_mut(&key))
                 .and_then(SessionData::remote_mut)
@@ -584,19 +560,19 @@ impl RemoteDesktop {
             };
             // Read under the sessions' lock, so a Stop either came first and leaves the session
             // unstarted, or finds it started (`follow_stops`).
-            let count = live(&self.link).map_or(stops, |l| l.stops().count(&app_id));
+            let count = self.link.stops().count(&app_id);
             if !trusted && count != stops {
                 Some(std::mem::take(&mut s.screencast.casts))
             } else {
                 let (lock, follow) = follow.unzip();
                 s.prompts = prompts;
-                s.grant(live(&self.link), lock);
+                s.grant(&self.link, lock);
                 if let Some(follow) = follow {
                     zruntime::spawn(follow).detach();
                 }
-                let granted = (live(&self.link).filter(|_| clipboard)).and_then(|link| {
-                    crate::clipboard::grant(conn, &self.sessions, &key, owner, link)
-                });
+                let granted = clipboard
+                    .then(|| crate::clipboard::grant(conn, &self.sessions, &key, owner, &self.link))
+                    .flatten();
                 clipboard = granted.is_some();
                 s.clipboard = granted.unwrap_or_default();
                 None
@@ -604,7 +580,7 @@ impl RemoteDesktop {
         };
         if let Some(casts) = refused {
             if !forgotten {
-                hold_stopped(live(&self.link));
+                hold_stopped();
             }
             crate::stop_casts(casts).await;
             return closed(&app_id);
@@ -665,11 +641,11 @@ fn closed(app_id: &str) -> (u32, StartResults) {
 impl RemoteSession {
     /// Granted, holding `lock` while it casts lock mode, with a keys object from `link` if the
     /// keyboard or the pointer was granted and lock mode has not already ended.
-    pub(crate) fn grant(&mut self, link: Option<&Link>, lock: Option<Arc<LockScreenHandle>>) {
+    pub(crate) fn grant(&mut self, link: &Link, lock: Option<Arc<LockScreenHandle>>) {
         self.granted = true;
         self.lock = lock;
         if self.devices != 0 && !self.lock_ended() {
-            self.keys = link.map(|l| l.create_keys(self.owner()));
+            self.keys = Some(link.create_keys(self.owner()));
             if let Some(k) = self.keys.as_ref().filter(|_| self.prompts) {
                 k.answer_prompts(true);
             }
@@ -713,9 +689,6 @@ impl RemoteSession {
 impl RemoteDesktop {
     /// ConnectToEIS for `session`: our end goes to the compositor, theirs is returned.
     pub(crate) fn connect_sender(&self, session: &str) -> zbus::fdo::Result<OwnedFd> {
-        let Some(link) = live(&self.link) else {
-            return Err(zbus::fdo::Error::Failed("no input link".into()));
-        };
         let mut sessions = self.sessions.lock().unwrap();
         let Some(s) =
             (sessions.get_mut(session)).and_then(SessionData::remote_mut).filter(|s| s.granted)
@@ -726,7 +699,7 @@ impl RemoteDesktop {
             return Err(zbus::fdo::Error::Failed("lock mode ended".into()));
         }
         let (ours, theirs) = crate::inputlink::socketpair()?;
-        let sender = link.connect_sender(ours, s.devices, s.owner());
+        let sender = self.link.connect_sender(ours, s.devices, s.owner());
         if s.prompts {
             sender.answer_prompts(true);
         }
@@ -765,9 +738,6 @@ impl RemoteDesktop {
         device: u32,
         f: impl FnOnce(&RemoteSession) -> zbus::fdo::Result<()>,
     ) -> zbus::fdo::Result<()> {
-        if live(&self.link).is_none() {
-            return Err(zbus::fdo::Error::Failed("no input link".into()));
-        }
         let mut sessions = self.sessions.lock().unwrap();
         let session = sessions
             .get_mut(session_handle.as_str())
@@ -904,14 +874,14 @@ mod tests {
         let both = DEVICE_KEYBOARD | DEVICE_POINTER;
         for (key, lock) in [("/ended", Some(lock)), ("/shown", None)] {
             let mut session = RemoteSession { devices: both, ..RemoteSession::default() };
-            session.grant(Some(&link), lock);
+            session.grant(&link, lock);
             let data =
                 SessionData::new(":1.7".into(), SessionKind::RemoteDesktop(Box::new(session)));
             sessions.lock().unwrap().insert(key.into(), data);
         }
         let portal = RemoteDesktop {
             sessions: sessions.clone(),
-            link: Some(link),
+            link,
             frontend: crate::Frontend::default(),
             notices: Default::default(),
             ask: never_asked,
@@ -1126,7 +1096,7 @@ mod tests {
             let forget = Forget {
                 grants: grants.clone(),
                 sessions: sessions.clone(),
-                stops: Some(stops.clone()),
+                stops: stops.clone(),
                 host_only: Default::default(),
             };
             let portal = zbus::connection::Builder::address(bus.1.as_str())
@@ -1134,7 +1104,7 @@ mod tests {
                     crate::PATH,
                     RemoteDesktop {
                         sessions: sessions.clone(),
-                        link: Some(link.clone()),
+                        link: link.clone(),
                         frontend: frontend.clone(),
                         notices: notices.clone(),
                         ask,
@@ -1147,7 +1117,7 @@ mod tests {
                     crate::ScreenCast {
                         sessions: sessions.clone(),
                         frontend: frontend.clone(),
-                        link: None,
+                        link: crate::inputlink::tests::idle_link(),
                         screens: Arc::new(crate::LiveScreens),
                         lock: lock.clone(),
                         grants,
@@ -1603,7 +1573,7 @@ mod tests {
                     crate::PATH,
                     RemoteDesktop {
                         sessions: sessions.clone(),
-                        link: Some(link.clone()),
+                        link: link.clone(),
                         frontend: frontend.clone(),
                         notices: Default::default(),
                         ask: never_asked,
@@ -1616,7 +1586,7 @@ mod tests {
                     crate::ScreenCast {
                         sessions,
                         frontend: frontend.clone(),
-                        link: Some(link.clone()),
+                        link: link.clone(),
                         screens: screens.clone(),
                         lock: crate::inhibit::shared(),
                         grants,

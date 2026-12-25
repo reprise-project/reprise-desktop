@@ -13,8 +13,7 @@ const USER_IFACE: &str = "org.freedesktop.Accounts.User";
 
 pub struct Account {
     pub frontend: crate::Frontend,
-    /// Exports an `x11:` parent window (`dialog::Parent`).
-    pub link: Option<crate::inputlink::Link>,
+    pub link: crate::inputlink::Link,
     pub whoami: Whoami,
 }
 
@@ -260,7 +259,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Account {
                 frontend,
-                link: None,
+                link: crate::inputlink::tests::idle_link(),
                 whoami: jane_held_open,
             })
             .await;

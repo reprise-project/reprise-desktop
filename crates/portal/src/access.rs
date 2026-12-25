@@ -45,8 +45,7 @@ const LABEL_GAP: i32 = 3;
 
 pub struct Access {
     pub frontend: crate::Frontend,
-    /// Exports an `x11:` parent window (`dialog::Parent`).
-    pub link: Option<crate::inputlink::Link>,
+    pub link: crate::inputlink::Link,
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
@@ -1233,7 +1232,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Access {
                 frontend,
-                link: Some(link_on(ours)),
+                link: link_on(ours),
             })
             .await;
             let sender = client.unique_name().unwrap().trim_start_matches(':');

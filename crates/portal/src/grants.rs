@@ -546,8 +546,7 @@ fn forbid_prompts(sessions: &Sessions, app: &str) {
 pub(crate) struct Forget {
     pub(crate) grants: Grants,
     pub(crate) sessions: Sessions,
-    /// None without the compositor's input link.
-    pub(crate) stops: Option<Stops>,
+    pub(crate) stops: Stops,
     pub(crate) host_only: reprisebus::peer::HostOnly,
 }
 
@@ -563,9 +562,7 @@ impl Forget {
         if kind == Kind::Control {
             forbid_prompts(&self.sessions, app);
         }
-        if let Some(stops) = &self.stops {
-            stops.hold(kind, app, None);
-        }
+        self.stops.hold(kind, app, None);
         for e in reprisebus::permissions::entries(conn, kind.table()).await? {
             if crate::is_ours(&e.data) && e.apps.contains_key(app) {
                 delete_entry(conn, kind, &e.id).await?;
@@ -745,7 +742,7 @@ pub(crate) mod tests {
             let (grants, keeper) = Grants::kept_in(self.dir.path().join("deep/remembered"));
             let sessions = Sessions::default();
             zruntime::spawn(keeper.run(self.portal.clone(), sessions.clone())).detach();
-            Forget { grants, sessions, stops: None, host_only: Default::default() }
+            Forget { grants, sessions, stops: Stops::default(), host_only: Default::default() }
         }
 
         /// The frontend writes `app`'s token for grant `id`. Called over the portal's own

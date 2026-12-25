@@ -26,8 +26,7 @@ const WRITE: &str = "rw ";
 
 pub struct Usb {
     pub frontend: crate::Frontend,
-    /// Exports an `x11:` parent window (`dialog::Parent`).
-    pub link: Option<crate::inputlink::Link>,
+    pub link: crate::inputlink::Link,
     pub ask: Ask,
     pub stored: crate::permit::Lookup,
 }
@@ -435,7 +434,7 @@ mod tests {
     /// AcquireDevices with `devices` to a portal whose prompt is `ask`: the response code and the
     /// devices replied, each with whether it is writable.
     fn acquire(ask: Ask, devices: Vec<Wire>) -> (u32, Vec<(String, bool)>) {
-        acquire_with(ask, nothing_stored, None, "", devices)
+        acquire_with(ask, nothing_stored, crate::inputlink::tests::idle_link(), "", devices)
     }
 
     /// [`acquire`] from a window `parent_window` exported through `link`, with `stored` as the
@@ -443,7 +442,7 @@ mod tests {
     fn acquire_with(
         ask: Ask,
         stored: crate::permit::Lookup,
-        link: Option<crate::inputlink::Link>,
+        link: crate::inputlink::Link,
         parent_window: &str,
         devices: Vec<Wire>,
     ) -> (u32, Vec<(String, bool)>) {
@@ -521,7 +520,7 @@ mod tests {
         let devices = vec![wire("dev1", Some(false))];
         let prompted = |_: Asked, _: &AtomicBool| panic!("prompted");
         let replied =
-            acquire_with(prompted, the_stick_stored, Some(link.clone()), "x11:3a00007", devices);
+            acquire_with(prompted, the_stick_stored, link.clone(), "x11:3a00007", devices);
         assert_eq!(replied, (crate::RESPONSE_OK, vec![("dev1".into(), false)]));
         let _last = link.export_x11(LAST, std::process::id());
         assert_eq!(
@@ -548,7 +547,7 @@ mod tests {
         other[4] = ("ID_SERIAL", "SanDisk_Cruzer_Blade_9999");
         let mut devices = vec![wire("dev1", Some(false))];
         devices[0].1 = wire_info(&other);
-        let link = Some(link_on(ours));
+        let link = link_on(ours);
         let (code, _) = acquire_with(allow_noted, the_stick_stored, link, "x11:3a00007", devices);
         assert_eq!(code, crate::RESPONSE_OK);
         let asked = NOTED.lock().unwrap().take().expect("the prompt was asked");

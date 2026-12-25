@@ -2,7 +2,7 @@
 //! (the frontend wants failed ids back at once). Sessions start at once, so CreateSession asks first
 //! through the permit prompt, unless the permission store remembers the app's Allow.
 
-use crate::inputlink::{Barrier, CaptureEvent, CaptureHandle, Link, Zone, live};
+use crate::inputlink::{Barrier, CaptureEvent, CaptureHandle, Link, Zone};
 use crate::{RESPONSE_OK, RESPONSE_OTHER, SessionData, SessionKind, Sessions};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -62,9 +62,7 @@ pub(crate) struct CaptureSession {
 
 pub struct InputCapture {
     pub sessions: Sessions,
-    /// None when the compositor offered no `reprise_input_v1`: every method then fails, as it does
-    /// once the link's connection is lost.
-    pub link: Option<Link>,
+    pub link: Link,
     pub frontend: crate::Frontend,
     pub stored: crate::permit::Lookup,
 }
@@ -195,9 +193,6 @@ impl InputCapture {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         crate::check_session(&session_handle)?;
-        let Some(link) = live(&self.link) else {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
-        };
         let wanted = options.get("capabilities").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
         let caps = wanted & (CAP_KEYBOARD | CAP_POINTER);
         if caps == 0 {
@@ -214,7 +209,7 @@ impl InputCapture {
             log::info!("InputCapture.CreateSession for {app_id:?} denied");
             return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
         }
-        let Some(capture) = link.create_capture() else {
+        let Some(capture) = self.link.create_capture() else {
             log::warn!(
                 "InputCapture.CreateSession for {app_id:?}: {} captures are live already",
                 crate::inputlink::MAX_CAPTURES
@@ -246,9 +241,6 @@ impl InputCapture {
         _options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
-        let Some(link) = live(&self.link) else {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
-        };
         // Only a capture session has zones to report: a RemoteDesktop
         // session on the same map is not one.
         if !self
@@ -260,7 +252,7 @@ impl InputCapture {
         {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         }
-        let (zones, set) = link.zones();
+        let (zones, set) = self.link.zones();
         let tuples: Vec<(u32, u32, i32, i32)> =
             zones.iter().map(|z| (z.width, z.height, z.x, z.y)).collect();
         log::info!("InputCapture.GetZones {}: {tuples:?} set {set}", session_handle.as_str());
@@ -282,10 +274,7 @@ impl InputCapture {
         zone_set: u32,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         self.frontend.check(&hdr).await?;
-        let Some(link) = live(&self.link) else {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
-        };
-        let (zones, current) = link.zones();
+        let (zones, current) = self.link.zones();
         let parsed: Vec<Barrier> = barriers
             .iter()
             .filter_map(|b| {
@@ -373,9 +362,6 @@ impl InputCapture {
         _options: HashMap<String, Variant<'_>>,
     ) -> zbus::fdo::Result<zbus::OwnedFd> {
         self.frontend.check(&hdr).await?;
-        if live(&self.link).is_none() {
-            return Err(zbus::fdo::Error::Failed("no input link".into()));
-        }
         let mut sessions = self.sessions.lock().unwrap();
         let Some(s) = sessions.get_mut(session_handle.as_str()) else {
             return Err(zbus::fdo::Error::Failed("no such session".into()));
@@ -421,9 +407,6 @@ impl InputCapture {
         session: &ObjectPath<'_>,
         f: impl FnOnce(&CaptureHandle),
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
-        if live(&self.link).is_none() {
-            return Ok((RESPONSE_OTHER, HashMap::new()));
-        }
         let sessions = self.sessions.lock().unwrap();
         match sessions.get(session.as_str()).and_then(SessionData::capture).map(|s| &s.capture) {
             Some(c) => {
@@ -575,7 +558,7 @@ mod tests {
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| InputCapture {
                 sessions: Default::default(),
-                link: Some(link.clone()),
+                link: link.clone(),
                 frontend,
                 stored: the_pointer_stored,
             })
