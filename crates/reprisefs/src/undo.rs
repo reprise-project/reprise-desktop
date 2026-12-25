@@ -1051,23 +1051,15 @@ impl Step {
         }
         let name = from.file_name()?;
         let folder = std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir());
-        let free = crate::names::numbered_as(name, folder).take(1000);
-        for shown in free.map(|name| from.with_file_name(name)) {
-            match crate::hidden::rename(to, &shown) {
-                Ok(()) => {
-                    let id = file_id(&shown);
-                    // A Redo goes back through the hidden name.
-                    out.inverses.push(Undoable::Rename { from: to.clone(), to: shown.clone(), id });
-                    return Some(Undoable::Rename { from: from.clone(), to: shown, id });
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => {
-                    log::warn!("reprisefs: {} keeps its hidden name: {e}", to.display());
-                    return None;
-                }
-            }
-        }
-        None
+        let dir = from.parent()?;
+        let rename = |shown: &Path| crate::hidden::rename(to, shown);
+        let (_, shown) = crate::ops::try_numbered(dir, name, folder, rename)
+            .inspect_err(|e| log::warn!("reprisefs: {} keeps its hidden name: {e}", to.display()))
+            .ok()?;
+        let id = file_id(&shown);
+        // A Redo goes back through the hidden name.
+        out.inverses.push(Undoable::Rename { from: to.clone(), to: shown.clone(), id });
+        Some(Undoable::Rename { from: from.clone(), to: shown, id })
     }
 }
 

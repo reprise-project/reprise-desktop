@@ -320,18 +320,8 @@ pub(crate) fn set_out(copy: &Path, zip: &Path) -> std::io::Result<PathBuf> {
     };
     let mut name = zip.file_stem().unwrap_or_default().to_owned();
     name.push(" deleted items.zip");
-    for free in crate::names::numbered(&name, crate::names::paren).take(1000) {
-        let to = dir.join(free);
-        if to.symlink_metadata().is_ok() {
-            continue;
-        }
-        match crate::trash::move_to_free(copy, &to) {
-            Ok(()) => return Ok(to),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::ErrorKind::AlreadyExists.into())
+    let put = |to: &Path| crate::trash::move_to_free(copy, to);
+    crate::ops::try_numbered(dir, &name, false, put).map(|(_, path)| path)
 }
 
 /// The most bytes the copies in one history's folder may take together; a Delete past it cannot

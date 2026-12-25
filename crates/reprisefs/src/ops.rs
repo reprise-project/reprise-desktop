@@ -224,16 +224,19 @@ pub fn unique_path(dir: &Path, name: impl AsRef<OsStr>) -> PathBuf {
     dir.join(crate::names::first_free(name.as_ref(), |c| dir.join(c).exists()))
 }
 
-/// Create a new file at the first free name of [`unique_path`]'s
-/// numbering, for a writer whose name another user or a sandboxed app can
-/// predict. `O_EXCL` means a file or symlink already at a name is never
-/// opened or followed: that name counts as taken and the next is tried.
-pub fn create_new_numbered(dir: &Path, name: &str) -> io::Result<(std::fs::File, PathBuf)> {
+/// Runs `put` at `dir/name`, then at "name (2)" and on while it fails with `AlreadyExists`, which
+/// has to mean the name: one that builds a tree goes through [`put::at_free_name`].
+pub fn try_numbered<T>(
+    dir: &Path,
+    name: &OsStr,
+    folder: bool,
+    mut put: impl FnMut(&Path) -> io::Result<T>,
+) -> io::Result<(T, PathBuf)> {
     let mut last = None;
-    for candidate in crate::names::numbered(OsStr::new(name), crate::names::paren).take(1000) {
+    for candidate in crate::names::numbered_as(name, folder).take(1000) {
         let path = dir.join(candidate);
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(f) => return Ok((f, path)),
+        match put(&path) {
+            Ok(made) => return Ok((made, path)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = Some(e),
             Err(e) => return Err(e),
         }
@@ -241,33 +244,50 @@ pub fn create_new_numbered(dir: &Path, name: &str) -> io::Result<(std::fs::File,
     Err(last.expect("the loop ran"))
 }
 
+/// Create a new file at the first free name of [`unique_path`]'s
+/// numbering, for a writer whose name another user or a sandboxed app can
+/// predict. `O_EXCL` means a file or symlink already at a name is never
+/// opened or followed: that name counts as taken and the next is tried.
+pub fn create_new_numbered(dir: &Path, name: &str) -> io::Result<(std::fs::File, PathBuf)> {
+    try_numbered(dir, OsStr::new(name), false, |path| {
+        std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+    })
+}
+
 /// Rename `from` to the first free name of [`unique_path`]'s numbering of `to`, never over a file
 /// that took a name meanwhile.
 pub fn rename_numbered(from: &Path, to: &Path) -> io::Result<PathBuf> {
     let dir = to.parent().unwrap_or(Path::new("."));
-    let name = to.file_name().unwrap_or_default();
-    for candidate in crate::names::numbered(name, crate::names::paren).take(1000) {
-        let to = dir.join(candidate);
-        match rename2(from, &to, libc::RENAME_NOREPLACE) {
-            Ok(()) => return Ok(to),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) if unsupported(&e) => match link_over(from, &to) {
-                Ok(()) => return Ok(to),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                // Neither RENAME_NOREPLACE nor hard links: the check and the rename can race.
-                Err(e) if no_links(&e) => {
-                    if to.symlink_metadata().is_ok() {
-                        continue;
-                    }
-                    std::fs::rename(from, &to)?;
-                    return Ok(to);
-                }
-                Err(e) => return Err(e),
+    let rename = |to: &Path| {
+        let linked = match rename2(from, to, libc::RENAME_NOREPLACE) {
+            Err(e) if unsupported(&e) => link_over(from, to),
+            renamed => return renamed,
+        };
+        match linked {
+            // Neither RENAME_NOREPLACE nor hard links: the check and the rename can race.
+            Err(e) if no_links(&e) => match to.symlink_metadata() {
+                Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+                Err(_) => std::fs::rename(from, to),
             },
-            Err(e) => return Err(e),
+            linked => linked,
         }
-    }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, tr!("numbered-names-taken")))
+    };
+    try_numbered(dir, to.file_name().unwrap_or_default(), false, rename).map(|(_, path)| path)
+}
+
+/// [`rename_numbered`] of a new file that `write` filled, synced first, so no half-written file
+/// ever has the name. A failure leaves nothing.
+pub fn write_numbered(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> io::Result<PathBuf> {
+    let (mut file, tmp) = create_temp_beside(path, None)?;
+    write(&mut file)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| rename_numbered(&tmp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
 }
 
 /// `from` linked to `to`, which link(2) refuses with EEXIST when taken, then `from` unlinked.

@@ -48,14 +48,7 @@ pub fn dropped(mime: &str, bytes: Arc<[u8]>, items: &[Dropped]) -> Option<Droppe
 
 /// As `name`, numbered past a taken one. A failed write leaves nothing.
 pub fn save(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    let path = dir.join(name);
-    let (mut file, tmp) = crate::ops::create_temp_beside(&path, None)?;
-    (file.write_all(bytes))
-        .and_then(|()| file.sync_all())
-        .and_then(|()| crate::ops::rename_numbered(&tmp, &path))
-        .inspect_err(|_| {
-            let _ = std::fs::remove_file(&tmp);
-        })
+    crate::ops::write_numbered(&dir.join(name), |f| f.write_all(bytes))
 }
 
 /// The `name` parameter of [`NAMED`], whose quotes and backslashes are escaped by a backslash.

@@ -76,16 +76,9 @@ pub fn land(from: &Path, dir: &Path, offered: &str) -> io::Result<PathBuf> {
         }
         log::warn!("{}: the mode was not changed: {e}", from.display());
     }
+    let put = |to: &Path| reprisefs::trash::move_to_free(from, to);
     let name = safe_name(offered);
-    for candidate in names::numbered(OsStr::new(&name), names::paren).take(1000) {
-        let to = dir.join(candidate);
-        match reprisefs::trash::move_to_free(from, &to) {
-            Ok(()) => return Ok(to),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    Err(io::ErrorKind::AlreadyExists.into())
+    reprisefs::ops::try_numbered(dir, OsStr::new(&name), false, put).map(|(_, path)| path)
 }
 
 /// obexd makes its files 0600. Never follows a link.
