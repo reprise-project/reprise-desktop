@@ -443,6 +443,8 @@ impl Sheet {
             return PASS;
         };
         let r = self.list_rect();
+        let px = ctx.forms().fonts.size_px;
+        let on_list = |x, y| r.contains(x, y) && self.sheet.reaches_page(x, y, &ctx.text, px);
         match ev {
             Event::Pointer(PointerInput::Press {
                 x,
@@ -451,7 +453,7 @@ impl Sheet {
                 time,
                 ..
             }) => {
-                if !r.contains(*x, *y) {
+                if !on_list(*x, *y) {
                     if self.lists.focused {
                         self.focus_list(false);
                     }
@@ -473,11 +475,11 @@ impl Sheet {
                 }
                 Took::Pass { redraw: released.redraw || released.column.is_some() }
             }
-            Event::Pointer(PointerInput::Scroll { x, y, rows }) if r.contains(*x, *y) => {
+            Event::Pointer(PointerInput::Scroll { x, y, rows }) if on_list(*x, *y) => {
                 let moved = self.lists.list_mut(tab).wheel(*rows, r, ctx);
                 Took::Taken { redraw: moved }
             }
-            Event::Pointer(PointerInput::ScrollAcross { x, y, cols }) if r.contains(*x, *y) => {
+            Event::Pointer(PointerInput::ScrollAcross { x, y, cols }) if on_list(*x, *y) => {
                 let moved = self.lists.list_mut(tab).wheel_across(*cols, r, ctx);
                 Took::Taken { redraw: moved }
             }
@@ -531,7 +533,8 @@ impl Sheet {
         let lay = list.layout(r, ctx);
         let p = self.sheet.open().on_content(p);
         let lit = list.view.bars.lit();
-        listview::draw(c, &ctx.text, &p, &list.view, &lay, lit, px);
+        let clip = self.sheet.page_clip(&ctx.text, px).unwrap_or(c.bounds());
+        c.with_clip(clip, |c| listview::draw(c, &ctx.text, &p, &list.view, &lay, lit, px));
     }
 
     /// Under `panel`, named after its tab; has the reader's focus while it holds the keyboard.

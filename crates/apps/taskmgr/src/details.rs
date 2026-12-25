@@ -65,8 +65,8 @@ impl Tab {
         match self {
             Tab::General => general_page(),
             Tab::Performance => performance_page(),
-            // The page's list is drawn over it ([`lists`]).
-            Tab::Threads => Form::new(Vec::new()),
+            // The page's list is drawn over it ([`lists`]); a label gives the page its height.
+            Tab::Threads => Form::new(vec![Item::label("room", lists::LIST, "")]),
             Tab::Files => Form::new(vec![Item::label("cut", lists::CUT, "")]),
         }
     }
