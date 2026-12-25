@@ -19,7 +19,6 @@ use smithay::{
             gles::{GlesRenderer, GlesTexture, ffi},
         },
     },
-    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
@@ -157,16 +156,10 @@ impl State {
         if draws == 0 {
             return;
         }
-        let timer = Timer::from_duration(FREE_AFTER);
-        let timer = self.handle.insert_source(timer, move |_, _, state| {
+        self.freeing = Some(crate::timers::once(&self.handle, FREE_AFTER, move |state| {
             state.freeing = None;
             state.free_draw(draws);
-            TimeoutAction::Drop
-        });
-        match timer {
-            Ok(t) => self.freeing = Some(t),
-            Err(e) => log::warn!("no timer to free dropped textures: {}", e.error),
-        }
+        }));
     }
 
     /// Arms the next of `draws`.

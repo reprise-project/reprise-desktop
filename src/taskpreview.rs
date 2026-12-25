@@ -27,14 +27,7 @@ use reprisekit::{
     taskbar::{AlongTasks, Edge},
 };
 use reprisescene::{BufferId, Input, RectId, TreeId};
-use smithay::{
-    output::Output,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
-    },
-    utils::Rectangle,
-};
+use smithay::{output::Output, reexports::calloop::RegistrationToken, utils::Rectangle};
 
 use crate::{
     barplace::BarPlacement,
@@ -277,18 +270,11 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
     state.task_preview.pending = Some(target);
     disarm(state);
     resuspend(state, was);
-    let token = state.handle.insert_source(
-        Timer::from_duration(Duration::from_millis(SHOW_MS)),
-        |_, _, state| {
+    state.task_preview.timer =
+        Some(crate::timers::once(&state.handle, Duration::from_millis(SHOW_MS), |state| {
             state.task_preview.timer = None;
             rested(state);
-            TimeoutAction::Drop
-        },
-    );
-    match token {
-        Ok(t) => state.task_preview.timer = Some(t),
-        Err(e) => log::warn!("task preview timer: {}", e.error),
-    }
+        }));
 }
 
 /// The rest timer ran out.
@@ -362,18 +348,11 @@ fn arm_title_tip(state: &mut State) {
     if !one || !interfaces::onyx_previews(&state.config.theme, &state.config.glass) {
         return;
     }
-    let token = state.handle.insert_source(
-        Timer::from_duration(Duration::from_millis(TITLE_TIP_MS)),
-        |_, _, state| {
+    state.task_preview.tip_timer =
+        Some(crate::timers::once(&state.handle, Duration::from_millis(TITLE_TIP_MS), |state| {
             state.task_preview.tip_timer = None;
             draw_title_tip(state);
-            TimeoutAction::Drop
-        },
-    );
-    match token {
-        Ok(t) => state.task_preview.tip_timer = Some(t),
-        Err(e) => log::warn!("task preview title timer: {}", e.error),
-    }
+        }));
 }
 
 /// Centred over the panel, or under it below a top bar.

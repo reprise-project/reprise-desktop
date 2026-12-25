@@ -3,10 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::RegistrationToken;
 
 use crate::compositor::State;
 use crate::window::WindowId;
@@ -206,15 +203,10 @@ impl State {
             self.handle.remove(t);
         }
         if let Some(d) = next {
-            let token = self.handle.insert_source(Timer::from_duration(d), |_, _, state| {
+            self.titles.timer = Some(crate::timers::once(&self.handle, d, |state| {
                 state.titles.timer = None;
                 state.flush_titles();
-                TimeoutAction::Drop
-            });
-            match token {
-                Ok(t) => self.titles.timer = Some(t),
-                Err(e) => log::warn!("title timer: {}", e.error),
-            }
+            }));
         }
     }
 

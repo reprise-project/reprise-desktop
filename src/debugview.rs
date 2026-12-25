@@ -11,7 +11,7 @@ use reprisekit::tr;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{Backdrop, Pane, PaneShape};
@@ -205,14 +205,10 @@ pub fn config_changed(state: &mut State) {
         return;
     }
     if state.debug.timer.is_none() {
-        let token = state.handle.insert_source(Timer::from_duration(PERIOD), |_, _, state| {
+        state.debug.timer = Some(crate::timers::every(&state.handle, PERIOD, |state| {
             tick(state);
             TimeoutAction::ToDuration(PERIOD)
-        });
-        match token {
-            Ok(t) => state.debug.timer = Some(t),
-            Err(e) => log::warn!("debug overlay: no timer: {}", e.error),
-        }
+        }));
     }
     tick(state);
 }

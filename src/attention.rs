@@ -4,10 +4,7 @@
 use std::time::{Duration, Instant};
 
 use reprisekit::taskbar::Attention;
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::RegistrationToken;
 
 use crate::compositor::State;
 use crate::window::WindowId;
@@ -127,16 +124,13 @@ fn arm(state: &mut State, now: Instant) {
     let Some(at) = due else {
         return;
     };
-    let token = state.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
-        state.attention_flash.timer = None;
-        state.redraw_taskbars();
-        arm(state, Instant::now());
-        TimeoutAction::Drop
-    });
-    match token {
-        Ok(t) => state.attention_flash.timer = Some((t, at)),
-        Err(e) => log::warn!("attention flash timer: {}", e.error),
-    }
+    let token =
+        crate::timers::once(&state.handle, at.saturating_duration_since(Instant::now()), |state| {
+            state.attention_flash.timer = None;
+            state.redraw_taskbars();
+            arm(state, Instant::now());
+        });
+    state.attention_flash.timer = Some((token, at));
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use repriseconf::recording::CLOSING;
 use reprisekit::tr;
 use smithay::output::Output;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
 use crate::notifyview::{Own, OwnAction};
@@ -314,15 +314,12 @@ impl State {
         r.work = work(pid);
         let written = r.work.map_or(0, |w| w.written);
         r.finish_by = Some(Instant::now() + finish_cap(written));
-        let timer = Timer::from_duration(STOP_GRACE);
-        let armed =
-            self.handle.insert_source(timer, move |_, _, state| match state.stop_overdue(pid) {
+        crate::timers::every(&self.handle, STOP_GRACE, move |state| {
+            match state.stop_overdue(pid) {
                 true => TimeoutAction::ToDuration(STOP_GRACE),
                 false => TimeoutAction::Drop,
-            });
-        if let Err(e) = armed {
-            log::warn!("stopping {PROGRAM}: no timer: {}", e.error);
-        }
+            }
+        });
         self.recording_changed();
     }
 

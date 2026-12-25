@@ -7,7 +7,6 @@ use crate::compositor::State;
 use crate::dirwatch::{DirWatch, JobWatch, Want, coming};
 use inotify::WatchMask;
 use smithay::reexports::calloop::ping::make_ping;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, generic::Generic,
 };
@@ -230,15 +229,10 @@ pub(crate) fn arm(state: &mut State) {
     }
     let since = state.apps_watch.scanned.map(|t| t.elapsed());
     let wait = reprisefs::folderwatch::settle_with(since, SETTLE, GAP);
-    let token = state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+    state.apps_watch.settle = Some(crate::timers::once(&state.handle, wait, |state| {
         state.apps_watch.settle = None;
         rescan(state);
-        TimeoutAction::Drop
-    });
-    match token {
-        Ok(t) => state.apps_watch.settle = Some(t),
-        Err(_) => rescan(state),
-    }
+    }));
 }
 
 fn rescan(state: &mut State) {

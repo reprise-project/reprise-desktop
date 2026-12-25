@@ -19,7 +19,6 @@ use reprisekit::tr;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::Rectangle;
 
 use crate::compositor::{SceneOwner, State};
@@ -492,17 +491,13 @@ impl State {
             return;
         };
         let wait = deskwidget::next_tick(each_second, since_epoch());
-        let token = self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        let token = crate::timers::once(&self.handle, wait, |state| {
             state.widgets.timer = None;
             state.sample_meter();
             state.refresh_widgets();
             state.arm_widget_timer();
-            TimeoutAction::Drop
         });
-        match token {
-            Ok(t) => self.widgets.timer = Some((t, each_second)),
-            Err(e) => log::warn!("desktop widgets: no timer: {}", e.error),
-        }
+        self.widgets.timer = Some((token, each_second));
     }
 
     /// The cells the widgets on `output` cover, which its icons flow round.

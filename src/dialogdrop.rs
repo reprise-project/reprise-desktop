@@ -11,7 +11,7 @@ use reprisefs::dropdata::{self, Dropped};
 use reprisekit::textedit::DropLine;
 use smithay::{
     input::dnd::{DndAction, Source},
-    reexports::calloop::timer::{TimeoutAction, Timer},
+    reexports::calloop::timer::TimeoutAction,
     reexports::wayland_server::protocol::wl_data_device_manager::DndAction as WlDndAction,
     utils::{IsAlive, Logical, Point},
 };
@@ -284,8 +284,7 @@ impl State {
         let claimed = Arc::new(AtomicBool::new(false));
         let wait = self.fsjobs.drop_wait();
         let (late, refused) = (Arc::clone(&claimed), source.clone());
-        let timer = Timer::from_duration(wait);
-        let armed = self.handle.insert_source(timer, move |_, _, state| {
+        crate::timers::every(&self.handle, wait, move |state| {
             if !late.swap(true, Ordering::AcqRel) {
                 log::warn!("field drop: waited {wait:?} for a thread; refused");
                 refused.refuse();
@@ -294,9 +293,6 @@ impl State {
             }
             TimeoutAction::Drop
         });
-        if let Err(e) = armed {
-            log::warn!("field drop: no wait limit: {}", e.error);
-        }
         let unclaimed = Arc::clone(&claimed);
         let wanted = Box::new(move || !unclaimed.load(Ordering::Acquire));
         let work = move || -> crate::fsjobs::OnLoop {

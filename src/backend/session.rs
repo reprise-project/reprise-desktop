@@ -7,7 +7,7 @@ use smithay::{
         libinput::LibinputInputBackend,
         session::Session,
     },
-    reexports::calloop::timer::{TimeoutAction, Timer},
+    reexports::calloop::timer::TimeoutAction,
 };
 
 use crate::compositor::State;
@@ -124,7 +124,7 @@ pub(super) fn input_back(state: &mut State) {
     if let Some(t) = b.input_back.take() {
         state.handle.remove(t);
     }
-    let token = state.handle.insert_source(Timer::immediate(), |_, _, state| {
+    b.input_back = Some(crate::timers::every(&state.handle, Duration::ZERO, |state| {
         let Some(b) = state.backend.as_mut() else {
             return TimeoutAction::Drop;
         };
@@ -148,11 +148,7 @@ pub(super) fn input_back(state: &mut State) {
             b.input_back = None;
         }
         TimeoutAction::Drop
-    });
-    match token {
-        Ok(t) => b.input_back = Some(t),
-        Err(e) => log::error!("input resume timer: {e}"),
-    }
+    }));
 }
 
 /// Starts `node`'s outputs over, as a session return does.

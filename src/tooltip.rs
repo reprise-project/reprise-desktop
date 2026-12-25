@@ -14,10 +14,7 @@ use reprisekit::startpanel::Spot;
 use reprisekit::tr;
 use reprisescene::{Input, TreeId};
 use smithay::output::Output;
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::RegistrationToken;
 
 use crate::compositor::State;
 use crate::input::Hit;
@@ -125,15 +122,11 @@ fn arm(state: &mut State, ms: u64) {
     if ms == 0 {
         return;
     }
-    let timer = Timer::from_duration(Duration::from_millis(ms));
-    match state.handle.insert_source(timer, |_, _, state| {
-        state.tooltip.timer = None;
-        fired(state);
-        TimeoutAction::Drop
-    }) {
-        Ok(t) => state.tooltip.timer = Some(t),
-        Err(e) => log::warn!("tooltip timer: {}", e.error),
-    }
+    state.tooltip.timer =
+        Some(crate::timers::once(&state.handle, Duration::from_millis(ms), |state| {
+            state.tooltip.timer = None;
+            fired(state);
+        }));
 }
 
 /// The same target as before changes nothing, so the tip stays up while the pointer wanders within

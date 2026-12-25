@@ -2,8 +2,6 @@
 
 use std::time::Instant;
 
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-
 use crate::compositor::State;
 use crate::dialog::{self, DialogLayout, Style};
 use crate::output::upload_scaled;
@@ -277,18 +275,13 @@ impl State {
         let Some(after) = after else {
             return;
         };
-        let timer = Timer::from_duration(after);
-        let added = self.handle.insert_source(timer, move |_, _, state| {
+        let added = crate::timers::once(&self.handle, after, move |state| {
             state.dialogs.motion = None;
             if let Some(i) = state.dialog_index(id) {
                 state.draw_dialog(i, true);
             }
-            TimeoutAction::Drop
         });
-        match added {
-            Ok(token) => self.dialogs.motion = Some((token, id)),
-            Err(e) => log::warn!("dialog motion timer: {}", e.error),
-        }
+        self.dialogs.motion = Some((added, id));
     }
 
     /// Decodes dialog `id`'s icon files on a file job, since one can sit on a mount that never
@@ -347,16 +340,12 @@ impl State {
     /// Looks dialog `id`'s icons up again in `wait`, when a decode job still running will have
     /// turned stuck and a newer one may take the files it holds back.
     fn relook_dialog_icons(&mut self, id: u64, wait: std::time::Duration) {
-        let added = self.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+        crate::timers::once(&self.handle, wait, move |state| {
             if let Some(i) = state.dialog_index(id) {
                 state.dialogs.views[i].icons = None;
                 state.redraw_dialog(i);
             }
-            TimeoutAction::Drop
         });
-        if let Err(e) = added {
-            log::warn!("dialog icon retry timer: {e}");
-        }
     }
 
     pub fn dialog_access(&self, id: u64) -> Option<reprisekit::access::Tree> {

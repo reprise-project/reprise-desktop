@@ -15,7 +15,6 @@ use crate::keptframes::KeptFrames;
 use crate::quicklaunch::Scan;
 use crate::state::Persisted;
 use reprisexdg::worker::{Answer, WAIT, Worker};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -476,14 +475,10 @@ fn took<T: Late>(state: &mut State, read: Option<io::Result<T>>, after: Duration
 }
 
 fn retry<T: Late>(state: &mut State, after: Duration) {
-    let armed = state.handle.insert_source(Timer::from_duration(after), move |_, _, state| {
+    crate::timers::once(&state.handle, after, move |state| {
         let answer = T::worker().send(T::read(&state.config));
         wait_on(state, answer, (after * 2).min(RETRY_MOST));
-        TimeoutAction::Drop
     });
-    if let Err(e) = armed {
-        log::warn!("{}: no timer to read it again: {e}; its saves stay off", T::WHAT);
-    }
 }
 
 fn landed(state: &mut State, saved: Saved) {

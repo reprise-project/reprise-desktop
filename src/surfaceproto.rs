@@ -16,10 +16,7 @@ use smithay::{
     backend::drm::DrmDeviceFd,
     output::Output,
     reexports::{
-        calloop::{
-            EventSource, Interest, RegistrationToken,
-            timer::{TimeoutAction, Timer},
-        },
+        calloop::{EventSource, Interest, RegistrationToken, timer::TimeoutAction},
         rustix::time::Timespec,
         wayland_server::{
             Client, DisplayHandle, Resource, Weak, backend::ClientId,
@@ -325,7 +322,7 @@ fn wait(state: &mut State, surface: &WlSurface, barrier: Option<Barrier>) {
 
 fn start_tick(state: &mut State) {
     let every = tick_interval(state);
-    let token = (state.handle).insert_source(Timer::from_duration(every), |_, _, state| {
+    let token = crate::timers::every(&state.handle, every, |state| {
         if !tick(state) {
             state.surface_protos.tick = None;
             return TimeoutAction::Drop;
@@ -336,10 +333,7 @@ fn start_tick(state: &mut State) {
         }
         TimeoutAction::ToDuration(next)
     });
-    match token {
-        Ok(t) => state.surface_protos.tick = Some((t, every)),
-        Err(e) => log::warn!("fifo timer: {}", e.error),
-    }
+    state.surface_protos.tick = Some((token, every));
 }
 
 pub fn hidden_rate_changed(state: &mut State) {

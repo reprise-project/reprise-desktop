@@ -1572,11 +1572,10 @@ impl State {
         program: Option<std::ffi::OsString>,
         silent: impl FnOnce(&mut State) + 'static,
     ) {
-        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        use smithay::reexports::calloop::timer::TimeoutAction;
         let (gate, wait) = (gate.clone(), self.fsjobs.start_wait());
         let mut silent = Some(silent);
-        let timer = Timer::from_duration(wait);
-        let armed = self.handle.insert_source(timer, move |_, _, state| {
+        crate::timers::every(&self.handle, wait, move |state| {
             if gate.give_up().is_some()
                 && let Some(silent) = silent.take()
             {
@@ -1586,9 +1585,6 @@ impl State {
             }
             TimeoutAction::Drop
         });
-        if let Err(e) = armed {
-            log::warn!("no wait limit for a start: {}", e.error);
-        }
     }
 
     /// Start the desktop entry `app` with no file ([`State::spawn_launcher_activated`]).

@@ -12,10 +12,7 @@ use reprisekit::{
     style::TaskGlow,
 };
 use reprisescene::{BufferId, NodeId, TreeId};
-use smithay::{
-    output::Output,
-    reexports::calloop::timer::{TimeoutAction, Timer},
-};
+use smithay::{output::Output, reexports::calloop::timer::TimeoutAction};
 
 use crate::{
     barplace::BarPlacement,
@@ -698,18 +695,13 @@ impl State {
         if self.clock_timer.is_some() {
             return;
         }
-        let token =
-            self.handle.insert_source(Timer::from_duration(to_next_minute()), |_, _, state| {
-                reprisefs::locale::refresh_zone();
-                state.redraw_taskbars();
-                crate::lockview::clock_ticked(state);
-                crate::calendarview::clock_ticked(state);
-                TimeoutAction::ToDuration(to_next_minute())
-            });
-        match token {
-            Ok(t) => self.clock_timer = Some(t),
-            Err(e) => log::warn!("clock timer: {}", e.error),
-        }
+        self.clock_timer = Some(crate::timers::every(&self.handle, to_next_minute(), |state| {
+            reprisefs::locale::refresh_zone();
+            state.redraw_taskbars();
+            crate::lockview::clock_ticked(state);
+            crate::calendarview::clock_ticked(state);
+            TimeoutAction::ToDuration(to_next_minute())
+        }));
     }
 
     /// `redraw_taskbars` calls inside `f` only mark the bars owed; they redraw once as the

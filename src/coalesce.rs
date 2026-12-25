@@ -8,10 +8,7 @@ use smithay::{
         dnd::{DndFocus, Source},
         pointer::{MotionEvent, PointerTarget, RelativeMotionEvent},
     },
-    reexports::{
-        calloop::timer::{TimeoutAction, Timer},
-        wayland_server::protocol::wl_surface::WlSurface,
-    },
+    reexports::{calloop::timer::TimeoutAction, wayland_server::protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Point, Rectangle},
 };
 
@@ -181,7 +178,7 @@ impl State {
         // The pointer's own location is behind the lock a motion is held under: the timer starts at
         // the fastest output's interval and stretches to the one under the pointer when it fires.
         let wait = self.pointers.motions.wait(Instant::now(), self.motion_interval(None));
-        match self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        self.pointers.motion_timer = Some(crate::timers::every(&self.handle, wait, |state| {
             let interval = state.motion_interval(Some(state.pointer_location()));
             let rest = state.pointers.motions.wait(Instant::now(), interval);
             if !rest.is_zero() {
@@ -190,13 +187,7 @@ impl State {
             state.pointers.motion_timer = None;
             state.flush_motion();
             TimeoutAction::Drop
-        }) {
-            Ok(t) => self.pointers.motion_timer = Some(t),
-            Err(e) => {
-                log::warn!("motion timer: {}", e.error);
-                self.flush_motion();
-            }
-        }
+        }));
     }
 
     fn motion_interval(&self, at: Option<Point<f64, Logical>>) -> Duration {

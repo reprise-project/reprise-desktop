@@ -14,7 +14,6 @@ use reprisekit::tr;
 use reprisescene::{Input, TreeId};
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::{SceneOwner, State};
 use crate::config::{Action, GlobalShortcut, Keybind};
@@ -190,17 +189,12 @@ impl State {
         if !self.key_sheet.hold.pressed(wanted) {
             return;
         }
-        let token = self.handle.insert_source(Timer::from_duration(delay), |_, _, st| {
+        self.key_sheet.timer = Some(crate::timers::once(&self.handle, delay, |st| {
             st.key_sheet.timer = None;
             if st.key_input.super_tap_armed && !st.desktop_locked() && st.key_sheet.hold.elapsed() {
                 st.show_key_sheet();
             }
-            TimeoutAction::Drop
-        });
-        match token {
-            Ok(t) => self.key_sheet.timer = Some(t),
-            Err(e) => log::warn!("key sheet: no timer: {}", e.error),
-        }
+        }));
     }
 
     pub fn super_hold_cancelled(&mut self) {

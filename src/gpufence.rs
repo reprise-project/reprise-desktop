@@ -13,9 +13,8 @@ use smithay::{
         renderer::{gles::GlesRenderer, sync::SyncPoint},
     },
     reexports::calloop::{
-        Interest, LoopHandle, Mode, PostAction, RegistrationToken,
-        generic::Generic,
-        timer::{TimeoutAction, Timer},
+        Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic,
+        timer::TimeoutAction,
     },
 };
 
@@ -72,7 +71,7 @@ pub fn when_reached<D: 'static>(
     let first = if watched { deadline } else { Duration::ZERO };
     let w = Rc::clone(&wait);
     let h = handle.clone();
-    let token = handle.insert_source(Timer::from_duration(first), move |_, _, d| {
+    let token = crate::timers::every(handle, first, move |d| {
         let reached = sync.is_reached();
         if reached || Instant::now() >= end {
             finish(&w, &h, d, Fired::Timer, reached);
@@ -84,15 +83,7 @@ pub fn when_reached<D: 'static>(
             POLL
         })
     });
-    match token {
-        Ok(t) => wait.borrow_mut().timer = Some(t),
-        Err(e) => {
-            log::warn!("gpu fence: no timer: {e}");
-            if let Some(then) = wait.borrow_mut().then.take() {
-                handle.insert_idle(move |d| then(d, false));
-            }
-        }
-    }
+    wait.borrow_mut().timer = Some(token);
 }
 
 enum Fired {

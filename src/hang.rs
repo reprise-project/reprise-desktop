@@ -8,9 +8,7 @@ use std::os::fd::{FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::{
-    Interest, Mode, PostAction, RegistrationToken,
-    generic::Generic,
-    timer::{TimeoutAction, Timer},
+    Interest, Mode, PostAction, RegistrationToken, generic::Generic, timer::TimeoutAction,
 };
 use smithay::reexports::wayland_server::Resource;
 use smithay::utils::SERIAL_COUNTER;
@@ -400,20 +398,15 @@ impl State {
         if self.hang.focused.is_some() || self.focused.is_none() {
             return;
         }
-        let timer =
-            self.handle.insert_source(Timer::from_duration(FOCUSED_EVERY), |_, _, state| {
-                let watched = !state.idle.quiet_for(FOCUSED_FOR);
-                let Some(w) = state.focused.filter(|&w| watched && !state.unseen(w)) else {
-                    state.hang.focused = None;
-                    return TimeoutAction::Drop;
-                };
-                state.ping_when_due(w, FOCUSED_EVERY);
-                TimeoutAction::ToDuration(FOCUSED_EVERY)
-            });
-        match timer {
-            Ok(t) => self.hang.focused = Some(t),
-            Err(e) => log::warn!("focused ping timer: {}", e.error),
-        }
+        self.hang.focused = Some(crate::timers::every(&self.handle, FOCUSED_EVERY, |state| {
+            let watched = !state.idle.quiet_for(FOCUSED_FOR);
+            let Some(w) = state.focused.filter(|&w| watched && !state.unseen(w)) else {
+                state.hang.focused = None;
+                return TimeoutAction::Drop;
+            };
+            state.ping_when_due(w, FOCUSED_EVERY);
+            TimeoutAction::ToDuration(FOCUSED_EVERY)
+        }));
     }
 
     pub fn is_hung(&self, w: WindowId) -> bool {
@@ -449,14 +442,10 @@ impl State {
         if !on {
             return;
         }
-        let timer = self.handle.insert_source(Timer::immediate(), |_, _, state| {
+        self.hang.watch = Some(crate::timers::every(&self.handle, Duration::ZERO, |state| {
             state.ping_round();
             TimeoutAction::ToDuration(WATCH_EVERY)
-        });
-        match timer {
-            Ok(t) => self.hang.watch = Some(t),
-            Err(e) => log::warn!("ping round timer: {}", e.error),
-        }
+        }));
     }
 
     fn ping_round(&mut self) {
@@ -546,18 +535,11 @@ impl State {
         if !sent {
             return;
         }
-        let timer =
-            self.handle.insert_source(Timer::from_duration(PING_TIMEOUT), move |_, _, state| {
-                state.ping_timed_out(target);
-                TimeoutAction::Drop
-            });
-        match timer {
-            Ok(t) => {
-                if let Some(old) = self.hang.pings.insert(target, t) {
-                    self.handle.remove(old);
-                }
-            }
-            Err(e) => log::warn!("ping timer: {}", e.error),
+        let timer = crate::timers::once(&self.handle, PING_TIMEOUT, move |state| {
+            state.ping_timed_out(target)
+        });
+        if let Some(old) = self.hang.pings.insert(target, timer) {
+            self.handle.remove(old);
         }
         self.window_hang(w).liveness.pinged(Instant::now());
     }
@@ -681,13 +663,8 @@ impl State {
         if dying_scan(&self.hang.threads).is_empty() {
             return;
         }
-        let timer = self
-            .handle
-            .insert_source(Timer::from_duration(DYING_EVERY), |_, _, state| state.dying_check());
-        match timer {
-            Ok(t) => self.hang.dying_check = Some((t, until)),
-            Err(e) => log::warn!("dying check timer: {}", e.error),
-        }
+        let timer = crate::timers::every(&self.handle, DYING_EVERY, |state| state.dying_check());
+        self.hang.dying_check = Some((timer, until));
     }
 
     /// The timer ends once none is left to read or [`DYING_FOR`] passed.
@@ -724,18 +701,13 @@ impl State {
     /// After [`KILL_SETTLE`], drops `proc` if it still has connections and `still(pid)`.
     fn settle_then_drop(&mut self, proc: Proc, why: &str, still: fn(i32) -> bool) {
         let why = why.to_string();
-        let timer =
-            self.handle.insert_source(Timer::from_duration(KILL_SETTLE), move |_, _, state| {
-                let live = state.hang.threads.get(&proc).is_some_and(|t| !t.dropped);
-                if live && still(proc.pid) {
-                    log::info!("pid {}: {why}", proc.pid);
-                    state.drop_program(proc);
-                }
-                TimeoutAction::Drop
-            });
-        if let Err(e) = timer {
-            log::warn!("kill settle timer: {}", e.error);
-        }
+        crate::timers::once(&self.handle, KILL_SETTLE, move |state| {
+            let live = state.hang.threads.get(&proc).is_some_and(|t| !t.dropped);
+            if live && still(proc.pid) {
+                log::info!("pid {}: {why}", proc.pid);
+                state.drop_program(proc);
+            }
+        });
     }
 
     /// Once.

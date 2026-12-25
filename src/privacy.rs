@@ -8,7 +8,7 @@ use reprisekit::tr;
 use smithay::reexports::calloop::{
     LoopHandle, RegistrationToken,
     channel::{Event, Sender, channel},
-    timer::{TimeoutAction, Timer},
+    timer::TimeoutAction,
 };
 
 use smithay::reexports::wayland_server::Client;
@@ -239,11 +239,8 @@ pub fn frame_taken(state: &mut State, client: Option<&Client>, window: bool) {
     p.still = Some((screen || !window, win || window));
     p.still_until = Some(Instant::now() + STILL_HOLD);
     if p.still_timer.is_none() {
-        let timer = Timer::from_duration(STILL_HOLD);
-        match state.handle.insert_source(timer, |_, _, state| still_fired(state)) {
-            Ok(t) => state.privacy.still_timer = Some(t),
-            Err(e) => log::warn!("privacy: still timer: {e}"),
-        }
+        state.privacy.still_timer =
+            Some(crate::timers::every(&state.handle, STILL_HOLD, |state| still_fired(state)));
     }
     if state.privacy.still != was {
         state.redraw_taskbars();
@@ -487,8 +484,7 @@ fn note_ended(state: &mut State, at: Instant) {
     if state.privacy.ended.is_empty() || state.privacy.ended_timer {
         return;
     }
-    let timer = Timer::from_duration(HOLD);
-    let armed = state.handle.insert_source(timer, |_, _, state| {
+    crate::timers::every(&state.handle, HOLD, |state| {
         let now = Instant::now();
         let controllers = state.privacy.controllers().count();
         let ended = &mut state.privacy.ended;
@@ -501,13 +497,7 @@ fn note_ended(state: &mut State, at: Instant) {
         }
         next.map_or(TimeoutAction::Drop, TimeoutAction::ToInstant)
     });
-    match armed {
-        Ok(_) => state.privacy.ended_timer = true,
-        Err(e) => {
-            log::warn!("privacy: ended shares' timer: {e}");
-            state.privacy.ended.clear();
-        }
-    }
+    state.privacy.ended_timer = true;
 }
 
 /// Live, or ended less than `HOLD` ago, each sharer once with all it shows or showed, sorted.
@@ -549,13 +539,11 @@ fn arm_hold(state: &mut State, from: Instant) {
     if let Some(t) = state.privacy.hold.take() {
         state.handle.remove(t);
     }
-    match state
-        .handle
-        .insert_source(Timer::from_deadline(from + HOLD), |_, _, state| hold_fired(state))
-    {
-        Ok(t) => state.privacy.hold = Some(t),
-        Err(e) => log::warn!("privacy: hold timer: {e}"),
-    }
+    state.privacy.hold = Some(crate::timers::every(
+        &state.handle,
+        (from + HOLD).saturating_duration_since(Instant::now()),
+        |state| hold_fired(state),
+    ));
 }
 
 /// The hold ran out: the dot goes unless a session is still live, which

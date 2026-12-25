@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
@@ -732,16 +731,10 @@ impl State {
         if self.wm.save.is_some() {
             return;
         }
-        let timer = Timer::from_duration(SAVE_DELAY);
-        let armed = self.handle.insert_source(timer, move |_, _, state| {
+        self.wm.save = Some(crate::timers::once(&self.handle, SAVE_DELAY, move |state| {
             state.wm.save = None;
             state.wm.kept.save(read);
-            TimeoutAction::Drop
-        });
-        match armed {
-            Ok(t) => self.wm.save = Some(t),
-            Err(_) => self.wm.kept.save(read),
-        }
+        }));
     }
 
     /// Queues a waiting write now, before the compositor exits.

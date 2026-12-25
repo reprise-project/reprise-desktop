@@ -5,10 +5,7 @@ use std::time::{Duration, Instant};
 
 use reprisescene::TreeId;
 use smithay::output::Output;
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::{RegistrationToken, timer::TimeoutAction};
 
 use crate::compositor::State;
 
@@ -191,7 +188,7 @@ fn arm_fallback(state: &mut State) {
     if state.anim_clock.fallback.is_some() {
         return;
     }
-    let token = state.handle.insert_source(Timer::from_duration(FALLBACK), |_, _, state| {
+    state.anim_clock.fallback = Some(crate::timers::every(&state.handle, FALLBACK, |state| {
         let now = now();
         let quiet =
             (state.anim_clock.stepped).map_or(FALLBACK, |t| now.saturating_duration_since(t));
@@ -205,11 +202,7 @@ fn arm_fallback(state: &mut State) {
         } else {
             TimeoutAction::ToDuration(FALLBACK)
         }
-    });
-    match token {
-        Ok(t) => state.anim_clock.fallback = Some(t),
-        Err(e) => log::warn!("animation fallback timer: {}", e.error),
-    }
+    }));
 }
 
 /// Asserts that `a` runs, asks the next frame on exactly the outputs `on` at `from`, and settles at

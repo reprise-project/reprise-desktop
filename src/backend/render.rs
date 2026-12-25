@@ -14,7 +14,6 @@ use smithay::{
         session::Session,
     },
     output::Output,
-    reexports::calloop::timer::{TimeoutAction, Timer},
     reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
     utils::{Monotonic, Rectangle},
     wayland::presentation::Refresh,
@@ -853,23 +852,14 @@ fn held_back(state: &mut State, head: Head) -> bool {
     if s.render_timer.is_some() {
         return true;
     }
-    let token = state.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+    let token = crate::timers::once(&state.handle, wait, move |state| {
         if let Some(s) = surface_mut(state, head) {
             s.render_timer = None;
         }
         render(state, head);
-        TimeoutAction::Drop
     });
-    match token {
-        Ok(t) => {
-            s.render_timer = Some(t);
-            true
-        }
-        Err(e) => {
-            log::warn!("render timer: {}", e.error);
-            false
-        }
-    }
+    s.render_timer = Some(token);
+    true
 }
 
 /// How often a head away from its session answers its clients' frame callbacks.
@@ -1007,29 +997,29 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
         return;
     }
     let fires = std::time::Instant::now() + wait;
-    let token = state.handle.insert_source(Timer::from_deadline(fires), move |_, _, state| {
-        let Some(b) = state.backend.as_mut() else {
-            return TimeoutAction::Drop;
-        };
-        let active = b.session.is_active();
-        let held = b.held(head, std::time::Instant::now());
-        let Some(s) = b.surfaces.get_mut(&head) else {
-            return TimeoutAction::Drop;
-        };
-        if s.callback_timer != Some(fires) {
-            return TimeoutAction::Drop;
-        }
-        s.callback_timer = None;
-        if waits_for_frame(s.needs_redraw || s.idle_scheduled, s.hw.off, held, active) {
-            return TimeoutAction::Drop;
-        }
-        callbacks_done(state, head);
-        TimeoutAction::Drop
-    });
-    match token {
-        Ok(_) => s.callback_timer = Some(fires),
-        Err(e) => log::warn!("frame callback timer: {}", e.error),
-    }
+    crate::timers::once(
+        &state.handle,
+        fires.saturating_duration_since(std::time::Instant::now()),
+        move |state| {
+            let Some(b) = state.backend.as_mut() else {
+                return;
+            };
+            let active = b.session.is_active();
+            let held = b.held(head, std::time::Instant::now());
+            let Some(s) = b.surfaces.get_mut(&head) else {
+                return;
+            };
+            if s.callback_timer != Some(fires) {
+                return;
+            }
+            s.callback_timer = None;
+            if waits_for_frame(s.needs_redraw || s.idle_scheduled, s.hw.off, held, active) {
+                return;
+            }
+            callbacks_done(state, head);
+        },
+    );
+    s.callback_timer = Some(fires);
 }
 
 /// When a commit since `asked` for a frame, its callback waits for that frame, or the client would

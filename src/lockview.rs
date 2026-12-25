@@ -216,15 +216,12 @@ impl Drop for Helper {
 
 /// Turn `lockfinger::reap_ended` until every ended conversation is reaped or killed.
 fn reap_later(handle: &LoopHandle<'static, State>) {
-    let armed = handle.insert_source(Timer::from_duration(lockfinger::RELEASE_GRACE), |_, _, _| {
+    crate::timers::every(handle, lockfinger::RELEASE_GRACE, |_| {
         match lockfinger::reap_ended(Instant::now()) {
             Some(due) => TimeoutAction::ToInstant(due),
             None => TimeoutAction::Drop,
         }
     });
-    if let Err(e) = armed {
-        log::warn!("lock: cannot time the end of a PAM conversation: {}", e.error);
-    }
 }
 
 /// One password check in flight: its conversation, the notices it sent so far, and the timer that ends
@@ -768,13 +765,7 @@ fn let_go(state: &mut State, output: Output, tree: TreeId) {
     for n in leaves {
         state.scene.set_input(n, reprisescene::Input::Passthrough);
     }
-    let timer = state.handle.insert_source(Timer::from_duration(STALLED), |_, _, state| {
-        let_go_stalled(state);
-        TimeoutAction::Drop
-    });
-    if let Err(e) = timer {
-        log::warn!("lock: cannot time the unlock fade: {}", e.error);
-    }
+    crate::timers::once(&state.handle, STALLED, |state| let_go_stalled(state));
     state.lock.leaving.push(Leaving { output, tree, at: logonview::now(), since: None });
 }
 

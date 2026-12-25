@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use smithay::output::Output;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use reprisekit::look::widgets::item::{self, Mark};
 use reprisekit::tr;
@@ -537,20 +536,14 @@ impl State {
         if view.area_timer.is_some() {
             return;
         }
-        let token = self.handle.insert_source(Timer::from_duration(left), |_, _, state| {
+        let token = crate::timers::once(&self.handle, left, |state| {
             if let Some(view) = state.desktop.as_mut() {
                 view.area_timer = None;
             }
             state.relayout_desktop();
-            TimeoutAction::Drop
         });
-        match token {
-            Ok(t) => {
-                if let Some(view) = self.desktop.as_mut() {
-                    view.area_timer = Some(t);
-                }
-            }
-            Err(e) => log::warn!("desktop: no timer to pin new icons: {}", e.error),
+        if let Some(view) = self.desktop.as_mut() {
+            view.area_timer = Some(token);
         }
     }
 

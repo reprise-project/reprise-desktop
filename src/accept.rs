@@ -13,9 +13,7 @@ use std::time::Duration;
 
 use smithay::reexports::calloop::{
     EventSource, Interest, LoopHandle, Mode, Poll, PostAction, Readiness, RegistrationToken, Token,
-    TokenFactory,
-    generic::Generic,
-    timer::{TimeoutAction, Timer},
+    TokenFactory, generic::Generic,
 };
 use smithay::reexports::wayland_server::ListeningSocket;
 
@@ -212,16 +210,12 @@ where
                 return false;
             };
             let weak = handle.downgrade();
-            let timer = handle.insert_source(Timer::from_duration(PAUSE), move |_, _, _| {
+            crate::timers::once(&handle, PAUSE, move |_| {
                 if let Some(Err(e)) = weak.upgrade().map(|h| h.enable(&me)) {
                     log::warn!("listening socket not enabled again: {e}");
                 }
-                TimeoutAction::Drop
             });
-            if let Err(e) = &timer {
-                log::warn!("no timer to pause a listening socket: {}", e.error);
-            }
-            timer.is_ok()
+            true
         }),
     };
     let token = handle.insert_source(lenient, callback).map_err(|e| e.error)?;

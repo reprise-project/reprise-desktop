@@ -32,10 +32,7 @@ use smithay::{
         utils::{CommitCounter, DamageSet, OpaqueRegions, with_renderer_surface_state},
     },
     output::Output,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
-    },
+    reexports::calloop::RegistrationToken,
     utils::{Buffer, Physical, Point, Rectangle, Scale, Transform, user_data::UserDataMap},
 };
 
@@ -448,15 +445,10 @@ impl State {
             return;
         }
         let wait = preview_wait(p.drawn, Instant::now(), self.preview_period());
-        let token = self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        self.live_previews.timer = Some(crate::timers::once(&self.handle, wait, |state| {
             state.live_previews.timer = None;
             state.draw_thumbs(None);
-            TimeoutAction::Drop
-        });
-        match token {
-            Ok(t) => self.live_previews.timer = Some(t),
-            Err(e) => log::warn!("live preview timer: {}", e.error),
-        }
+        }));
     }
 
     /// None draws every marked thumb. Every other cell of a drawn thumb's sheet draws too.

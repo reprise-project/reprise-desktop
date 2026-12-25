@@ -12,7 +12,6 @@ use repriselogin::frame::{self, FrameReader, write_msg};
 use repriselogin::machine::{LoginMode, MAX_OUTPUTS, ShownOutput};
 use repriselogin::session::{SessionReply, SessionRequest};
 use smithay::reexports::calloop::generic::Generic;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{Interest, Mode, PostAction, RegistrationToken};
 use smithay::reexports::rustix::net::sockopt;
 
@@ -237,17 +236,12 @@ fn retry(state: &mut State) {
     if link.retry.is_some() {
         return;
     }
-    let token = state.handle.insert_source(Timer::from_duration(RETRY), |_, _, state| {
+    link.retry = Some(crate::timers::once(&state.handle, RETRY, |state| {
         if let Some(link) = state.login_link.as_mut() {
             link.retry = None;
         }
         call(state);
-        TimeoutAction::Drop
-    });
-    match token {
-        Ok(t) => link.retry = Some(t),
-        Err(e) => log::warn!("reprise-login: cannot time the next call: {}", e.error),
-    }
+    }));
 }
 
 fn on_linked(state: &mut State) {

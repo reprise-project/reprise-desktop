@@ -26,7 +26,6 @@ use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry, TabHit};
 use reprisekit::frame::FrameHit;
 use reprisekit::raster::Rect;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::{SceneOwner, State};
 use crate::input::Interaction;
@@ -938,22 +937,15 @@ impl State {
                     since: Instant::now(),
                     armed: false,
                 });
-                let token = self
-                    .handle
-                    .insert_source(Timer::from_duration(DROP_DELAY), |_, _, state| {
-                        state.tabs.timer = None;
-                        let still = state.tabs.drop.filter(|d| !d.armed).is_some_and(|d| {
+                self.tabs.timer = Some(crate::timers::once(&self.handle, DROP_DELAY, |state| {
+                    state.tabs.timer = None;
+                    let still = state.tabs.drop.filter(|d| !d.armed).is_some_and(|d| {
                             matches!(state.interaction, Interaction::Move { window, .. } if window == d.dragged)
                         });
-                        if still {
-                            state.track_tab_drop_rest();
-                        }
-                        TimeoutAction::Drop
-                    });
-                match token {
-                    Ok(t) => self.tabs.timer = Some(t),
-                    Err(e) => log::warn!("tab drop timer: {}", e.error),
-                }
+                    if still {
+                        state.track_tab_drop_rest();
+                    }
+                }));
             }
             (Some(_), None) => self.end_tab_drop(),
             (None, None) => {}

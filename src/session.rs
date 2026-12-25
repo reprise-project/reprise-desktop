@@ -40,7 +40,7 @@ use reprisefs::autostart::Entry;
 use reprisekit::tr;
 use serde::{Deserialize, Serialize};
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 use std::time::{Duration, Instant};
 
 /// How long after login a restored app's first window still goes to its old
@@ -1529,7 +1529,7 @@ pub fn settle(state: &mut State) {
     }
     s.save_soon = s.owed;
     let wait = if s.owed { SAVE_EVERY } else { TITLES_EVERY };
-    let armed = state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+    state.session.save_timer = Some(crate::timers::every(&state.handle, wait, |state| {
         if state.session.restoring.waiting(Instant::now()) {
             return TimeoutAction::ToDuration(SAVE_EVERY);
         }
@@ -1541,15 +1541,7 @@ pub fn settle(state: &mut State) {
             save(state);
         }
         TimeoutAction::Drop
-    });
-    match armed {
-        Ok(token) => state.session.save_timer = Some(token),
-        Err(e) => {
-            state.session.owed = false;
-            state.session.titles_owed = false;
-            log::warn!("session: no save timer: {e}; the list is taken at the session's end only")
-        }
-    }
+    }));
 }
 
 /// `[session] restore` turned on or off by a reload: take the list soon, or stop the armed save
@@ -1579,14 +1571,7 @@ pub fn restore(state: &mut State, autostarted: &[Entry]) {
     if !ready(state) {
         log::info!("session: the restore waits for the app index and the state file");
         state.session.held = Some(autostarted.to_vec());
-        let timer = Timer::from_duration(RESTORE_HOLD);
-        let armed = state.handle.insert_source(timer, |_, _, state| {
-            hold_ran_out(state);
-            TimeoutAction::Drop
-        });
-        if let Err(e) = armed {
-            log::warn!("session: no restore hold timer: {e}; the restore waits for the app index");
-        }
+        crate::timers::once(&state.handle, RESTORE_HOLD, |state| hold_ran_out(state));
         return;
     }
     restore_now(state, autostarted);
@@ -2068,8 +2053,7 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
         return;
     }
     let app = app_id.to_string();
-    let timer = Timer::from_duration(RESTART_SETTLE);
-    let armed = state.handle.insert_source(timer, move |_, _, state| {
+    crate::timers::every(&state.handle, RESTART_SETTLE, move |state| {
         let n = state.session.regrouping.restart(&app, Instant::now());
         let entry = state.session.apps.iter().find(|s| s.app_id == app);
         let entry = entry.and_then(|s| state.app_index.iter().find(|e| e.id == s.entry));
@@ -2093,9 +2077,6 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
         state.session.restoring.restarted(&app, n);
         TimeoutAction::Drop
     });
-    if let Err(e) = armed {
-        log::warn!("session: no restart timer for {app_id}: {e}");
-    }
 }
 
 #[cfg(test)]

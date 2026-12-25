@@ -7,7 +7,6 @@ use std::time::Duration;
 use smithay::reexports::calloop::{
     RegistrationToken,
     channel::{self, Sender},
-    timer::{TimeoutAction, Timer},
 };
 use zbus::Connection;
 
@@ -188,22 +187,15 @@ fn arm(state: &mut State) {
         "away lock: {} disconnected; locking in {grace} s unless it comes back",
         state.config.lock.away_device
     );
-    let timer = state.handle.insert_source(
-        Timer::from_duration(Duration::from_secs(grace.into())),
-        |_, _, state| {
+    state.awaylock.timer =
+        Some(crate::timers::once(&state.handle, Duration::from_secs(grace.into()), |state| {
             state.awaylock.timer = None;
             if state.awaylock.watch.grace_over() == Step::Lock {
                 // Unlike the idle lock, an idle inhibitor does not hold this off.
                 log::info!("away lock: the device stayed away; locking");
                 crate::lockview::lock(state);
             }
-            TimeoutAction::Drop
-        },
-    );
-    match timer {
-        Ok(t) => state.awaylock.timer = Some(t),
-        Err(e) => log::warn!("away lock: grace timer: {}", e.error),
-    }
+        }));
 }
 
 #[cfg(test)]

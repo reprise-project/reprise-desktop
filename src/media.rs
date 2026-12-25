@@ -10,9 +10,7 @@ use std::time::Duration;
 
 use reprisekit::tr;
 use smithay::reexports::calloop::{
-    Interest, Mode, PostAction, RegistrationToken, channel,
-    generic::Generic,
-    timer::{TimeoutAction, Timer},
+    Interest, Mode, PostAction, RegistrationToken, channel, generic::Generic, timer::TimeoutAction,
 };
 use zbus::{Connection, Proxy};
 
@@ -952,9 +950,8 @@ impl State {
     }
 
     fn arm_media_repeat(&mut self, ms: u64) {
-        let token = self.handle.insert_source(
-            Timer::from_duration(Duration::from_millis(ms)),
-            |_, _, state| {
+        self.key_input.media.repeat =
+            Some(crate::timers::every(&self.handle, Duration::from_millis(ms), |state| {
                 let Some((_, a)) = state.key_input.media.repeating.clone() else {
                     state.key_input.media.repeat = None;
                     return TimeoutAction::Drop;
@@ -962,12 +959,7 @@ impl State {
                 state.run_media(&a);
                 let rate = state.config.keyboard.repeat_rate.max(1) as u64;
                 TimeoutAction::ToDuration(Duration::from_millis((1000 / rate).max(1)))
-            },
-        );
-        match token {
-            Ok(t) => self.key_input.media.repeat = Some(t),
-            Err(e) => log::warn!("media: repeat timer: {}", e.error),
-        }
+            }));
     }
 
     /// Of the default sink.

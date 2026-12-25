@@ -14,7 +14,7 @@ use reprisekit::{
 };
 use reprisescene::TreeId;
 use smithay::output::Output;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::{animclock::Anim, compositor::State, input::Interaction, taskbarview::Bar};
 
@@ -261,36 +261,30 @@ fn idle_fire(open: bool, on: bool, was_held: bool, held: bool) -> Fire {
 fn arm_idle(state: &mut State, tree: TreeId) {
     disarm_idle(state, tree);
     let mut held = false;
-    let token = state.handle.insert_source(
-        Timer::from_duration(Duration::from_millis(IDLE_MS)),
-        move |_, _, state| {
-            let bar = state.bar(tree);
-            let open = bar.is_some_and(|b| b.tray_open);
-            let on = state.bar_shared.tray_pointer == Some(tree);
-            let now_held = bar.is_some_and(|b| crate::autohideview::popup_on(state, &b.output));
-            match idle_fire(open, on, held, now_held) {
-                Fire::Wait => {
-                    held = true;
-                    TimeoutAction::ToDuration(Duration::from_millis(HELD_POLL_MS))
-                }
-                Fire::Rearm => {
-                    held = false;
-                    TimeoutAction::ToDuration(Duration::from_millis(IDLE_MS))
-                }
-                fire @ (Fire::Done | Fire::Shut) => {
-                    (state.bar_shared.reveal_idle).retain(|&(b, _)| b != tree);
-                    if fire == Fire::Shut {
-                        set(state, tree, false);
-                    }
-                    TimeoutAction::Drop
-                }
+    let token = crate::timers::every(&state.handle, Duration::from_millis(IDLE_MS), move |state| {
+        let bar = state.bar(tree);
+        let open = bar.is_some_and(|b| b.tray_open);
+        let on = state.bar_shared.tray_pointer == Some(tree);
+        let now_held = bar.is_some_and(|b| crate::autohideview::popup_on(state, &b.output));
+        match idle_fire(open, on, held, now_held) {
+            Fire::Wait => {
+                held = true;
+                TimeoutAction::ToDuration(Duration::from_millis(HELD_POLL_MS))
             }
-        },
-    );
-    match token {
-        Ok(t) => state.bar_shared.reveal_idle.push((tree, t)),
-        Err(e) => log::warn!("tray reveal idle timer: {}", e.error),
-    }
+            Fire::Rearm => {
+                held = false;
+                TimeoutAction::ToDuration(Duration::from_millis(IDLE_MS))
+            }
+            fire @ (Fire::Done | Fire::Shut) => {
+                (state.bar_shared.reveal_idle).retain(|&(b, _)| b != tree);
+                if fire == Fire::Shut {
+                    set(state, tree, false);
+                }
+                TimeoutAction::Drop
+            }
+        }
+    });
+    state.bar_shared.reveal_idle.push((tree, token));
 }
 
 /// Under auto-hide a run opened from the keyboard would hold the bar shown until the pointer passed

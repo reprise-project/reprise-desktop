@@ -3,10 +3,7 @@
 //! through `configwatch::reload`, so toolkit themes and the portal's color-scheme follow as on an
 //! edit.
 
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::{RegistrationToken, timer::TimeoutAction};
 
 use crate::compositor::State;
 use crate::config::{AppearanceMode, Config, ModeConfig, NightLightConfig};
@@ -90,17 +87,15 @@ pub fn config_changed(state: &mut State) {
     if scheduled(&state.config, &mut state.dark_mode, now, &Local).is_none() {
         return;
     }
-    let timer = state.handle.insert_source(Timer::immediate(), |_, _, state| match tick(state) {
-        Some(wait) => TimeoutAction::ToDuration(wait),
-        None => {
-            state.dark_mode.timer = None;
-            TimeoutAction::Drop
-        }
-    });
-    match timer {
-        Ok(t) => state.dark_mode.timer = Some((t, keys)),
-        Err(e) => log::warn!("dark mode: no timer: {}", e.error),
-    }
+    let timer =
+        crate::timers::every(&state.handle, std::time::Duration::ZERO, |state| match tick(state) {
+            Some(wait) => TimeoutAction::ToDuration(wait),
+            None => {
+                state.dark_mode.timer = None;
+                TimeoutAction::Drop
+            }
+        });
+    state.dark_mode.timer = Some((timer, keys));
 }
 
 /// The wall clock moved under the tick (a resume, a new time zone): read the schedule now rather

@@ -20,7 +20,7 @@ use reprisescene::{NodeId, View};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 use smithay::utils::Rectangle;
 
 use crate::compositor::{DeskScene, State};
@@ -89,7 +89,7 @@ impl State {
         };
         let due = Instant::now() + wait;
         let first = countdown(due, Instant::now()).1;
-        let armed = (self.handle).insert_source(Timer::from_duration(first), move |_, _, state| {
+        let armed = crate::timers::every(&self.handle, first, move |state| {
             let (left, next) = countdown(due, Instant::now());
             if left > 0 {
                 state.redraw_taskbars();
@@ -104,16 +104,8 @@ impl State {
             }
             TimeoutAction::Drop
         });
-        match armed {
-            Ok(token) => {
-                self.shots.waiting = Some(Waiting { token, due });
-                self.redraw_taskbars();
-            }
-            Err(e) => {
-                log::warn!("screenshot: no timer for the delay: {}", e.error);
-                self.take(take);
-            }
-        }
+        self.shots.waiting = Some(Waiting { token: armed, due });
+        self.redraw_taskbars();
     }
 
     pub fn shot_countdown(&self) -> Option<u64> {
@@ -511,25 +503,18 @@ pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut S
     let deadline = Instant::now() + wait;
     let then = Rc::new(Cell::new(Some(then)));
     let fire = Rc::clone(&then);
-    let armed =
-        (state.handle).insert_source(Timer::from_duration(SAVED_POLL), move |_, _, state| {
-            if saves.count() > 0 && Instant::now() < deadline {
-                return TimeoutAction::ToDuration(SAVED_POLL);
-            }
-            if saves.count() > 0 {
-                log::warn!("screenshot: {} file(s) not saved in {wait:?}", saves.count());
-            }
-            if let Some(then) = fire.take() {
-                then(state);
-            }
-            TimeoutAction::Drop
-        });
-    if let Err(e) = armed {
-        log::warn!("screenshot: no timer to wait for the files: {}", e.error);
-        if let Some(then) = then.take() {
+    crate::timers::every(&state.handle, SAVED_POLL, move |state| {
+        if saves.count() > 0 && Instant::now() < deadline {
+            return TimeoutAction::ToDuration(SAVED_POLL);
+        }
+        if saves.count() > 0 {
+            log::warn!("screenshot: {} file(s) not saved in {wait:?}", saves.count());
+        }
+        if let Some(then) = fire.take() {
             then(state);
         }
-    }
+        TimeoutAction::Drop
+    });
 }
 
 /// `note` says why the file is a PNG; `still` becomes the notice's picture.

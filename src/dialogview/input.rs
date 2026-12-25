@@ -69,11 +69,10 @@ impl State {
         if !waiting || self.dialogs.tip_timer.is_some() {
             return;
         }
-        let timer = Timer::from_duration(crate::caret::BLINK);
-        match self.handle.insert_source(timer, |_, _, state| state.dialog_tip_tick()) {
-            Ok(t) => self.dialogs.tip_timer = Some(t),
-            Err(e) => log::warn!("dialog tip timer: {}", e.error),
-        }
+        self.dialogs.tip_timer =
+            Some(crate::timers::every(&self.handle, crate::caret::BLINK, |state| {
+                state.dialog_tip_tick()
+            }));
     }
 
     fn dialog_tip_tick(&mut self) -> TimeoutAction {

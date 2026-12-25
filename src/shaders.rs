@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use smithay::backend::renderer::gles::{GlesError, GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{ContextId, Renderer};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 
 use crate::compositor::State;
 use crate::config::Config;
@@ -161,13 +161,9 @@ fn schedule(state: &mut State) {
     b.warm = Some(Warm { wanted: wanted.clone(), generation });
     let mut left = wanted;
     let mut since = None;
-    let timer = Timer::from_duration(WARM_AFTER);
-    let inserted = state
-        .handle
-        .insert_source(timer, move |_, _, state| step(state, generation, &mut left, &mut since));
-    if let Err(e) = inserted {
-        log::warn!("shaders: no warm-up: {}", e.error);
-    }
+    crate::timers::every(&state.handle, WARM_AFTER, move |state| {
+        step(state, generation, &mut left, &mut since)
+    });
 }
 
 /// Compiles the next of `left`, or after the last lets go of the compiler; `since` is when the step

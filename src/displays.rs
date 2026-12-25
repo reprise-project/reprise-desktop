@@ -8,7 +8,6 @@ use reprisekit::art::icons;
 use reprisekit::controls::osd::{self, Level};
 use reprisekit::tr;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
 use crate::media::{
@@ -372,17 +371,16 @@ fn schedule_retry(state: &mut State) {
     let Some(at) = state.displays.next_retry() else {
         return;
     };
-    let added = state.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
-        state.displays.timer = None;
-        let jobs = state.displays.retry(Instant::now(), false);
-        send(state, jobs);
-        schedule_retry(state);
-        TimeoutAction::Drop
-    });
-    match added {
-        Ok(t) => state.displays.timer = Some(t),
-        Err(e) => log::warn!("displays: no retry timer: {}", e.error),
-    }
+    state.displays.timer = Some(crate::timers::once(
+        &state.handle,
+        at.saturating_duration_since(Instant::now()),
+        |state| {
+            state.displays.timer = None;
+            let jobs = state.displays.retry(Instant::now(), false);
+            send(state, jobs);
+            schedule_retry(state);
+        },
+    ));
 }
 
 fn send(state: &mut State, jobs: Vec<DisplayJob>) {

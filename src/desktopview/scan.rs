@@ -14,7 +14,6 @@ use std::time::Instant;
 use inotify::WatchMask;
 use reprisefs::{apps, places, sendto};
 use reprisekit::selection::Selection;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::{
     compositor::State,
@@ -322,22 +321,15 @@ impl State {
             return;
         };
         let since = view.rescanned.map(|t| t.elapsed());
-        let timer = Timer::from_duration(reprisefs::folderwatch::settle(since));
-        let token = self.handle.insert_source(timer, |_, _, state| {
-            if let Some(view) = state.desktop.as_mut() {
-                view.settle = None;
-            }
-            state.rescan_desktop();
-            TimeoutAction::Drop
-        });
-        match token {
-            Ok(t) => {
-                if let Some(view) = self.desktop.as_mut() {
-                    view.settle = Some(t);
+        let token =
+            crate::timers::once(&self.handle, reprisefs::folderwatch::settle(since), |state| {
+                if let Some(view) = state.desktop.as_mut() {
+                    view.settle = None;
                 }
-            }
-            // Without the timer every wakeup rescans at once.
-            Err(_) => self.rescan_desktop(),
+                state.rescan_desktop();
+            });
+        if let Some(view) = self.desktop.as_mut() {
+            view.settle = Some(token);
         }
     }
 

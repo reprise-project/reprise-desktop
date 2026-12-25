@@ -2,7 +2,6 @@ use std::{borrow::Cow, collections::HashSet, sync::Arc, time::Instant};
 
 use reprisekit::taskbar::{Attention, BarSpan, ClockText, StateDamage};
 use reprisescene::{Input, NodeId, TreeId};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use super::{
     Bar, DrawnBar, SPOT_TICK, StartMix, TaskWindows, app_icon, empty_layout, glow_colour,
@@ -40,14 +39,8 @@ impl State {
         if crate::taskbar::spot_due(drawn, x, fading, armed) != crate::taskbar::SpotStep::Arm {
             return;
         }
-        let token = self.handle.insert_source(Timer::from_duration(SPOT_TICK), |_, _, state| {
-            state.spot_tick();
-            TimeoutAction::Drop
-        });
-        match token {
-            Ok(t) => self.bar_shared.spot_timer = Some(t),
-            Err(e) => log::warn!("spot timer: {}", e.error),
-        }
+        self.bar_shared.spot_timer =
+            Some(crate::timers::once(&self.handle, SPOT_TICK, |state| state.spot_tick()));
     }
 
     fn spot_tick(&mut self) {

@@ -396,7 +396,7 @@ pub(super) fn watch(state: &mut State) {
     if b.watch.is_some() {
         return;
     }
-    let token = state.handle.insert_source(Timer::from_duration(WATCH_EVERY), |_, _, state| {
+    let token = crate::timers::every(&state.handle, WATCH_EVERY, |state| {
         if watch_tick(state) {
             return TimeoutAction::ToDuration(WATCH_EVERY);
         }
@@ -405,13 +405,8 @@ pub(super) fn watch(state: &mut State) {
         }
         TimeoutAction::Drop
     });
-    match token {
-        Ok(t) => {
-            if let Some(b) = state.backend.as_mut() {
-                b.watch = Some(t);
-            }
-        }
-        Err(e) => log::warn!("stall watch: {}", e.error),
+    if let Some(b) = state.backend.as_mut() {
+        b.watch = Some(token);
     }
 }
 

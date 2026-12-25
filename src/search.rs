@@ -18,7 +18,6 @@ use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
 use reprisefs::places::UserDirs;
 use reprisekit::controls::launcher::FoundRow;
 use reprisekit::powerpanel::Choice;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use std::collections::HashMap;
 
@@ -992,21 +991,14 @@ impl State {
             return;
         }
         let query = query.to_string();
-        let token =
-            self.handle.insert_source(Timer::from_duration(DEBOUNCE), move |_, _, state| {
-                if let Some(f) = state.file_search_mut(o) {
-                    f.timer = None;
-                }
-                state.file_search_fire(o, &query, max);
-                TimeoutAction::Drop
-            });
-        match token {
-            Ok(t) => {
-                if let Some(f) = self.file_search_mut(o) {
-                    f.timer = Some(t);
-                }
+        let token = crate::timers::once(&self.handle, DEBOUNCE, move |state| {
+            if let Some(f) = state.file_search_mut(o) {
+                f.timer = None;
             }
-            Err(e) => log::warn!("file search: no timer: {}", e.error),
+            state.file_search_fire(o, &query, max);
+        });
+        if let Some(f) = self.file_search_mut(o) {
+            f.timer = Some(token);
         }
     }
 

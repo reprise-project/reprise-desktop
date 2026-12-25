@@ -2,7 +2,7 @@
 //! buttons whose sender leaves its time to the server counts down only within `INPUT_RUNS` of user
 //! input, so a user away from the computer finds it still there.
 
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::timer::TimeoutAction;
 use std::time::{Duration, Instant};
 
 use crate::compositor::State;
@@ -97,8 +97,7 @@ pub fn input(state: &mut State) {
 }
 
 fn arm_input_timer(state: &mut State) {
-    let timer = Timer::from_duration(INPUT_RUNS);
-    let token = state.handle.insert_source(timer, |_, _, state| {
+    state.notify.input_timer = Some(crate::timers::every(&state.handle, INPUT_RUNS, |state| {
         let now = Instant::now();
         let ends = state.notify.last_input.map(|t| t + INPUT_RUNS);
         if let Some(left) = ends.filter(|&e| e > now).map(|e| e - now) {
@@ -109,11 +108,7 @@ fn arm_input_timer(state: &mut State) {
             rearm(state);
         }
         TimeoutAction::Drop
-    });
-    match token {
-        Ok(t) => state.notify.input_timer = Some(t),
-        Err(e) => log::warn!("notification input timer: {}", e.error),
-    }
+    }));
 }
 
 pub(super) fn reply_idle_ms() -> Option<i32> {
@@ -147,14 +142,10 @@ pub(super) fn rearm(state: &mut State) {
         return;
     };
     let wait = next.saturating_duration_since(Instant::now());
-    match state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+    state.notify.timer = Some(crate::timers::once(&state.handle, wait, |state| {
         state.notify.timer = None;
         due(state);
-        TimeoutAction::Drop
-    }) {
-        Ok(t) => state.notify.timer = Some(t),
-        Err(e) => log::warn!("notification timer: {}", e.error),
-    }
+    }));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

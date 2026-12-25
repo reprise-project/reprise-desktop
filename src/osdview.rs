@@ -16,7 +16,6 @@ use reprisescene::{BufferId, Input, TreeId};
 use smithay::input::keyboard::ModifiersState;
 use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::Rectangle;
 
 use crate::compositor::{SceneOwner, State};
@@ -360,15 +359,10 @@ impl State {
         if let Some(t) = self.osd.timer.take() {
             self.handle.remove(t);
         }
-        let token = self.handle.insert_source(Timer::from_duration(HOLD), |_, _, state| {
+        self.osd.timer = Some(crate::timers::once(&self.handle, HOLD, |state| {
             state.osd.timer = None;
             state.hide_osd();
-            TimeoutAction::Drop
-        });
-        match token {
-            Ok(t) => self.osd.timer = Some(t),
-            Err(e) => log::warn!("osd: no hide timer: {}", e.error),
-        }
+        }));
     }
 
     pub fn hide_osd(&mut self) {
