@@ -1131,10 +1131,6 @@ impl Screens for LiveScreens {
         let at = |t: Target| entries.iter().position(|e| e.target == t);
         let kept = offer.kept.and_then(at);
         let preselect = kept.or_else(|| lastpick::load(app_id).and_then(at));
-        let extra = match offer.remember {
-            true => picker::Extra::Remember(kept.is_some()),
-            false => picker::Extra::Nothing,
-        };
         let asks = match offer.kind {
             stops::Kind::Screen => inputlink::Asks::Permission(app_id.into()),
             stops::Kind::Control => inputlink::Asks::Control(app_id.into()),
@@ -1146,7 +1142,8 @@ impl Screens for LiveScreens {
             asks,
             entries,
             preselect,
-            extra,
+            offer.remember.then_some(kept.is_some()),
+            None,
             None,
             parent,
             cancel,

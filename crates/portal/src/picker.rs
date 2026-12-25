@@ -96,16 +96,6 @@ impl Purpose {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Extra {
-    Nothing,
-    /// Remember, ticked from the start when true.
-    Remember(bool),
-    /// The seconds a screenshot waits after Take, starting at this many, 0 to
-    /// [`repriseconf::config::SHOT_DELAY_MAX`].
-    Delay(u8),
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct Picked {
     pub target: Target,
@@ -195,7 +185,8 @@ pub fn pick(
     asks: crate::inputlink::Asks,
     entries: Vec<Entry>,
     preselect: Option<usize>,
-    extra: Extra,
+    remember: Option<bool>,
+    delay: Option<u8>,
     frame: Option<bool>,
     parent: Option<String>,
     cancel: Arc<AtomicBool>,
@@ -205,14 +196,8 @@ pub fn pick(
         parent,
         app: app.replace('\n', " "),
         preselect,
-        remember: match extra {
-            Extra::Remember(ticked) => Some(ticked),
-            _ => None,
-        },
-        delay: match extra {
-            Extra::Delay(s) => Some(s),
-            _ => None,
-        },
+        remember,
+        delay,
         frame,
         rows: entries
             .iter()
