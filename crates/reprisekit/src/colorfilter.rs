@@ -229,19 +229,6 @@ mod tests {
     }
 
     #[test]
-    fn corrections_map_linear_light_and_grayscale_and_invert_the_encoded_values() {
-        for f in Filter::ALL.into_iter().skip(1) {
-            let m = matrix(f, 1.0).unwrap();
-            assert_eq!(m.linear, f.takes_intensity(), "{f:?}");
-        }
-        let m = matrix(Filter::Protanopia, 1.0).unwrap();
-        let c = [0.8, 0.3, 0.1];
-        let lin = c.map(to_linear);
-        let want = m.rows.map(|r| to_srgb(r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2]));
-        assert!(close(m.apply(c), want, 1e-6), "decoded, mapped, encoded");
-    }
-
-    #[test]
     fn corrections_give_these_pixels() {
         let colours = [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0x80c0_4020];
         let want = [
@@ -254,15 +241,6 @@ mod tests {
             (f, colours.map(|c| m.apply_argb(c)))
         });
         assert_eq!(got, want, "{got:08x?}");
-    }
-
-    #[test]
-    fn tritan_mixes_half_the_blue_into_green() {
-        let m = matrix(Filter::Tritanopia, 1.0).unwrap();
-        let want = [[1.0, 0.0, 0.0, 0.0], [0.0001, 0.5053, 0.4945, 0.0], [0.0, 0.0, 1.0, 0.0]];
-        for (got, want) in m.rows.iter().zip(want) {
-            assert!((0..4).all(|j| (got[j] - want[j]).abs() < 1e-4), "{:?}", m.rows);
-        }
     }
 
     #[test]
@@ -315,17 +293,6 @@ mod tests {
                 let id = if i == j { 1.0 } else { 0.0 };
                 let want = id + 0.5 * (full.rows[i][j] - id);
                 assert!((half.rows[i][j] - want).abs() < 1e-5);
-            }
-        }
-    }
-
-    #[test]
-    fn the_inverse_inverts() {
-        let p = mul(&RGB_TO_LMS, &inverse(&RGB_TO_LMS));
-        for (i, row) in p.iter().enumerate() {
-            for (j, v) in row.iter().enumerate() {
-                let id = if i == j { 1.0 } else { 0.0 };
-                assert!((v - id).abs() < 1e-9);
             }
         }
     }

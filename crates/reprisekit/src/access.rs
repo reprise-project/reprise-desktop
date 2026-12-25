@@ -1206,33 +1206,22 @@ mod tests {
     }
 
     #[test]
-    fn a_focused_row_scrolled_out_of_its_list_shows_as_the_list() {
+    fn a_focused_row_shows_as_its_part_in_the_list_and_as_the_list_when_scrolled_out() {
         let mut root = node(Role::Window, Rect::new(0, 0, 400, 300));
         root.set_transform(accesskit::Affine::translate((100.0, 50.0)));
         let mut t = Tree::new(root);
         let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(10, 10, 100, 40)));
-        let shown = t.push(list, 0, node(Role::ListBoxOption, Rect::new(10, 10, 100, 10)));
-        let gone = t.push(list, 1, node(Role::ListBoxOption, Rect::new(10, 50, 100, 10)));
-        t.set_focus(shown);
-        let b = t.focus_bounds().unwrap();
-        assert_eq!((b.x0, b.y0, b.x1, b.y1), (110.0, 60.0, 210.0, 70.0));
-        t.set_focus(gone);
-        let b = t.focus_bounds().unwrap();
-        assert_eq!((b.x0, b.y0, b.x1, b.y1), (110.0, 60.0, 210.0, 100.0), "the list");
-    }
-
-    #[test]
-    fn a_focused_row_cut_by_its_list_edge_shows_as_its_part_in_the_list() {
-        let mut t = Tree::new(node(Role::Window, Rect::new(0, 0, 400, 300)));
-        let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(10, 10, 100, 40)));
-        let cut = t.push(list, 0, node(Role::ListBoxOption, Rect::new(10, 44, 100, 10)));
-        let above = t.push(list, 1, node(Role::ListBoxOption, Rect::new(10, 4, 100, 10)));
-        t.set_focus(cut);
-        let b = t.focus_bounds().unwrap();
-        assert_eq!((b.x0, b.y0, b.x1, b.y1), (10.0, 44.0, 110.0, 50.0));
-        t.set_focus(above);
-        let b = t.focus_bounds().unwrap();
-        assert_eq!((b.x0, b.y0, b.x1, b.y1), (10.0, 10.0, 110.0, 14.0));
+        for (row, top, shown) in [
+            ("whole", 10, (60.0, 70.0)),
+            ("cut below", 44, (94.0, 100.0)),
+            ("cut above", 4, (60.0, 64.0)),
+            ("scrolled out", 50, (60.0, 100.0)),
+        ] {
+            let id = t.push(list, row, node(Role::ListBoxOption, Rect::new(10, top, 100, 10)));
+            t.set_focus(id);
+            let b = t.focus_bounds().unwrap();
+            assert_eq!((b.x0, b.y0, b.x1, b.y1), (110.0, shown.0, 210.0, shown.1), "{row}");
+        }
     }
 
     #[test]
@@ -1585,13 +1574,6 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_reads_its_ampersand_as_drawn() {
-        let mut t = Tree::window("T", (300, 300));
-        let h = t.push(ROOT, "h", heading(Rect::new(10, 10, 200, 13), "Sales & Marketing"));
-        assert_eq!(t.get(h).and_then(|n| t.name_of(n)).as_deref(), Some("Sales & Marketing"));
-    }
-
-    #[test]
     fn a_label_is_named_by_its_value_alone() {
         let mut t = Tree::window("T", (300, 300));
         let mut titled_label = node(Role::Label, Rect::new(10, 10, 100, 13));
@@ -1599,9 +1581,11 @@ mod tests {
         let titled_label = t.push(ROOT, "titled", titled_label);
         let valued =
             t.push(ROOT, "valued", static_text(Rect::new(10, 30, 100, 13), "Balance:", true));
+        let head = t.push(ROOT, "head", heading(Rect::new(10, 50, 200, 13), "Sales & Marketing"));
         let name = |id| t.get(id).and_then(|n| t.name_of(n));
         assert_eq!(name(titled_label), None);
         assert_eq!(name(valued).as_deref(), Some("Balance:"));
+        assert_eq!(name(head).as_deref(), Some("Sales & Marketing"), "its ampersand is no key");
     }
 
     #[test]

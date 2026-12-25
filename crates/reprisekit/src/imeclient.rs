@@ -182,25 +182,20 @@ mod tests {
     }
 
     #[test]
-    fn a_digits_field_turns_no_input_method_on() {
+    fn a_digits_or_a_read_only_field_turns_no_input_method_on() {
         let digits = TextSpot { digits: true, ..spot(0, 5, "10", 2) };
-        let mut c = ImeClient::default();
-        assert_eq!(c.sync(Some(digits.clone())), []);
-        assert_eq!(c.sent(), None);
-        c.sync(Some(spot(0, 5, "ab", 1)));
-        assert_eq!(
-            c.sync(Some(digits)),
-            [Request::Disable, Request::Commit],
-            "focus moving from a text field to a spin box turns it off"
-        );
-    }
-
-    #[test]
-    fn a_read_only_field_turns_no_input_method_on() {
-        let shown = TextSpot { read_only: true, ..spot(0, 5, "3F:9A", 2) };
-        let mut c = ImeClient::default();
-        assert_eq!(c.sync(Some(shown)), []);
-        assert_eq!(c.sent(), None);
+        let read_only = TextSpot { read_only: true, ..spot(0, 5, "3F:9A", 2) };
+        for (field, shown) in [("digits", digits), ("read only", read_only)] {
+            let mut c = ImeClient::default();
+            assert_eq!(c.sync(Some(shown.clone())), [], "{field}");
+            assert_eq!(c.sent(), None, "{field}");
+            c.sync(Some(spot(0, 5, "ab", 1)));
+            assert_eq!(
+                c.sync(Some(shown)),
+                [Request::Disable, Request::Commit],
+                "{field}: the focus coming from a text field turns it off"
+            );
+        }
     }
 
     #[test]

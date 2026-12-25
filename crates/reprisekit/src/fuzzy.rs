@@ -183,12 +183,8 @@ mod tests {
     }
 
     #[test]
-    fn matching_ignores_case() {
+    fn matching_ignores_case_and_accents_on_either_side() {
         assert_eq!(score("NOTE", "notepad"), score("note", "Notepad"));
-    }
-
-    #[test]
-    fn matching_ignores_accents_on_either_side() {
         assert_eq!(score("edit", "Éditeur"), score("edit", "editeur"));
         assert_eq!(score("ÉDIT", "editeur"), score("edit", "editeur"));
     }

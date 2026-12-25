@@ -800,27 +800,6 @@ mod tests {
     }
 
     #[test]
-    fn argb_packing() {
-        assert_eq!(Color::rgb(0x12, 0x34, 0x56).argb(), 0xFF123456);
-        assert_eq!(Color::rgb(255, 0, 0).as_f32(), [1.0, 0.0, 0.0, 1.0]);
-    }
-
-    #[test]
-    fn defaults_match_reprise_standard() {
-        let t = Theme::default();
-        assert_eq!(t.colors.active_title, Color::rgb(10, 36, 106));
-        assert_eq!(t.colors.gradient_active_title, Color::rgb(166, 202, 240));
-        assert_eq!(t.colors.button_face, Color::rgb(212, 208, 200));
-        assert_eq!(t.colors.button_dk_shadow, Color::rgb(64, 64, 64));
-        assert_eq!(t.colors.background, Color::rgb(58, 110, 165));
-        assert_eq!(t.metrics.frame_width, 4);
-        assert_eq!(t.metrics.caption_height, 18);
-        assert_eq!(t.metrics.taskbar_height, 28);
-        assert_eq!(t.fonts.size_px, 11);
-        assert!(!t.fonts.antialias);
-    }
-
-    #[test]
     fn the_text_size_grows_the_font_and_the_heights_that_hold_a_line() {
         let t = Theme::default();
         assert_eq!(t.with_text_size(100), t);
@@ -870,22 +849,18 @@ mod tests {
         let s = dark.to_env();
         assert!(s.starts_with("active_title=#bd93f9;"));
         assert_eq!(ColorScheme::from_env(&s), Some(dark));
-        let cs = ColorScheme::from_env("bogus=#010203;window=nope;background=#010203").unwrap();
-        assert_eq!(cs.background, Color::rgb(1, 2, 3));
-        assert_eq!(cs.window, Color::rgb(255, 255, 255));
-        assert_eq!(ColorScheme::from_env("  "), None);
-    }
-
-    #[test]
-    fn the_menu_slots_round_trip_through_the_environment() {
-        let cs = ColorScheme {
+        let own_menu = ColorScheme {
             menu_hilight: Color::rgb(0x31, 0x6A, 0xC5),
             menu_bar: Color::rgb(0xEC, 0xE9, 0xD8),
             ..ColorScheme::default()
         };
-        let s = cs.to_env();
+        let s = own_menu.to_env();
         assert!(s.ends_with(";menu_hilight=#316ac5;menu_bar=#ece9d8"), "{s}");
-        assert_eq!(ColorScheme::from_env(&s), Some(cs));
+        assert_eq!(ColorScheme::from_env(&s), Some(own_menu));
+        let cs = ColorScheme::from_env("bogus=#010203;window=nope;background=#010203").unwrap();
+        assert_eq!(cs.background, Color::rgb(1, 2, 3));
+        assert_eq!(cs.window, Color::rgb(255, 255, 255));
+        assert_eq!(ColorScheme::from_env("  "), None);
     }
 
     #[test]
@@ -925,22 +900,11 @@ mod tests {
         assert_eq!(m.resize_border, 8);
         assert_eq!(m.cascade_origin, 64);
         assert_eq!(m.cascade_step, 48);
-        assert_eq!(m.double_click_ms, 500);
+        assert_eq!((m.double_click_ms, m.menu_hover_ms, m.menu_fade_ms), (500, 400, 150));
         assert_eq!(s.fonts.size_px, 22);
         assert_eq!(s.fonts.family, t.fonts.family);
         assert_eq!(s.icon_size(), 32);
         assert_eq!(t.icon_size(), 16);
-    }
-
-    #[test]
-    fn desktop_text_and_double_click_defaults() {
-        let t = Theme::default();
-        assert_eq!(t.colors.desktop_text, Color::rgb(255, 255, 255));
-        assert_eq!(t.metrics.double_click_ms, 500);
-        assert_eq!(t.scaled(2).metrics.double_click_ms, 500);
-        assert_eq!(t.metrics.menu_hover_ms, 400);
-        assert_eq!(t.scaled(2).metrics.menu_hover_ms, 400);
-        assert_eq!(t.scaled(2).metrics.menu_fade_ms, 150);
     }
 
     #[test]

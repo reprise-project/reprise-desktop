@@ -598,16 +598,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_size_frame_has_no_resize_band() {
-        let m = Metrics::default();
-        let win = FrameGeometry::layout(&m, 300, 200, false, Chrome::WINDOW);
-        let dlg = FrameGeometry::layout(&m, 300, 200, false, Chrome::DIALOG);
-        let y = dlg.total.1 / 2;
-        assert!(matches!(win.hit(0, y, &m), FrameHit::Resize(_)));
-        assert_eq!(dlg.hit(0, y, &m), FrameHit::Title);
-    }
-
-    #[test]
     fn border_width_follows_resizability_not_ownership() {
         let m = Metrics::default();
         let win = FrameGeometry::layout(&m, 300, 200, false, Chrome::WINDOW);
@@ -622,6 +612,9 @@ mod tests {
             Chrome { resizable: true, ..Chrome::DIALOG },
         );
         assert_eq!(resizable_dialog.frame, 4);
+        let y = dlg.total.1 / 2;
+        assert!(matches!(win.hit(0, y, &m), FrameHit::Resize(_)));
+        assert_eq!(dlg.hit(0, y, &m), FrameHit::Title, "no band to resize by");
     }
 
     #[test]
@@ -707,16 +700,6 @@ mod tests {
         let g = FrameGeometry::layout(&m, 200, 100, false, Chrome::WINDOW);
         assert_eq!(g.hit(6, 60, &m), FrameHit::Resize(Edges::LEFT));
         assert_eq!(g.hit(100, 12, &m), FrameHit::Title);
-    }
-
-    #[test]
-    fn edges_or_together_and_intersect() {
-        let mut e = Edges::TOP | Edges::LEFT;
-        assert_eq!(e, Edges(5));
-        e |= Edges::RIGHT;
-        assert!(e.contains(Edges::TOP | Edges::RIGHT));
-        assert!(e.intersects(Edges::BOTTOM | Edges::LEFT));
-        assert!(!e.intersects(Edges::BOTTOM));
     }
 
     #[test]

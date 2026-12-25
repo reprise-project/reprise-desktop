@@ -146,7 +146,7 @@ mod tests {
     use crate::access::accesskit::Action;
     use crate::startpanel::layout::layout;
     use crate::startpanel::tests::{place, prow, row, section};
-    use crate::startpanel::{Key, PowerButton, ResultGroup, shut_down};
+    use crate::startpanel::{Button, Key, PowerButton, ResultGroup, shut_down};
     use crate::textedit::EditKey;
 
     fn build(p: &StartPanel) -> (Tree, NodeId) {
@@ -180,11 +180,24 @@ mod tests {
 
     #[test]
     fn every_control_has_a_name() {
-        let mut p = StartPanel::new();
-        p.frequent = vec![prow("Notepad", true)];
-        p.places = vec![place("Documents")];
-        let (t, _) = build(&p);
-        assert_eq!(t.unnamed(), Vec::<String>::new());
+        for shape in [Shape::Glass, Shape::Blue, Shape::Onyx] {
+            let mut home = StartPanel::new();
+            home.shape = shape;
+            home.frequent = vec![prow("Notepad", true)];
+            home.places = vec![place("Documents")];
+            let mut tree = home.clone();
+            tree.tree = vec![TreeRow::Folder { name: "Games".into(), open: false, icon: None }];
+            tree.press(Spot::AllPrograms, Button::Left);
+            let mut search = home.clone();
+            search.key(Key::Char(EditKey::Insert("n".into())));
+            search.set_results(vec![ResultGroup {
+                title: "Programs".into(),
+                rows: vec![row("Notepad")],
+            }]);
+            for (state, p) in [("home", home), ("programs", tree), ("search", search)] {
+                assert_eq!(build(&p).0.unnamed(), Vec::<String>::new(), "{shape:?} {state}");
+            }
+        }
     }
 
     #[test]

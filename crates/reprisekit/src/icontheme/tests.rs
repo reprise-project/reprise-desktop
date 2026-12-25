@@ -130,15 +130,31 @@ fn parses_directories_and_inherits() {
 }
 
 #[test]
-fn exact_size_beats_closest_size() {
-    let root = fixture("test", INDEX, &["16x16/apps/firefox.png", "32x32/apps/firefox.png"]);
+fn a_lookup_takes_the_exact_size_then_the_closest_and_a_png_before_an_svg() {
+    let files = [
+        "16x16/apps/firefox.png",
+        "32x32/apps/firefox.png",
+        "scalable/apps/gimp.svg",
+        "16x16/apps/a.svg",
+        "16x16/apps/a.png",
+    ];
+    let root = fixture("test", INDEX, &files);
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(t.lookup("firefox", 16, 1), Some(root.join("test/16x16/apps/firefox.png")));
-    assert_eq!(t.lookup("firefox", 32, 1), Some(root.join("test/32x32/apps/firefox.png")));
-    // Both directories are at distance 8; 32x32 wins because it scales down.
-    assert_eq!(t.lookup("firefox", 24, 1), Some(root.join("test/32x32/apps/firefox.png")));
-    // Each size keeps its own search order.
-    assert_eq!(t.lookup("firefox", 16, 1), Some(root.join("test/16x16/apps/firefox.png")));
+    for (name, size, path) in [
+        ("firefox", 16, Some("16x16/apps/firefox.png")),
+        ("firefox", 32, Some("32x32/apps/firefox.png")),
+        // Both directories are at distance 8; 32x32 wins because it scales down.
+        ("firefox", 24, Some("32x32/apps/firefox.png")),
+        // Each size keeps its own search order.
+        ("firefox", 16, Some("16x16/apps/firefox.png")),
+        ("gimp", 16, Some("scalable/apps/gimp.svg")),
+        ("gimp", 512, Some("scalable/apps/gimp.svg")),
+        ("a", 16, Some("16x16/apps/a.png")),
+        ("nope", 16, None),
+    ] {
+        let want = path.map(|p| root.join("test").join(p));
+        assert_eq!(t.lookup(name, size, 1), want, "{name} at {size}");
+    }
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -153,24 +169,6 @@ fn a_far_bigger_icon_beats_a_near_smaller_one() {
     assert_eq!(t.lookup("net", 32, 1), Some(root.join("test/128x128/apps/net.png")));
     // Nothing bigger: the nearest smaller one serves.
     assert_eq!(t.lookup("net", 200, 1), Some(root.join("test/128x128/apps/net.png")));
-    fs::remove_dir_all(&root).unwrap();
-}
-
-#[test]
-fn scalable_dir_matches_any_size_in_range() {
-    let root = fixture("test", INDEX, &["scalable/apps/gimp.svg"]);
-    let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(t.lookup("gimp", 16, 1), Some(root.join("test/scalable/apps/gimp.svg")));
-    assert_eq!(t.lookup("gimp", 512, 1), Some(root.join("test/scalable/apps/gimp.svg")));
-    assert_eq!(t.lookup("nope", 16, 1), None);
-    fs::remove_dir_all(&root).unwrap();
-}
-
-#[test]
-fn png_beats_svg_in_the_same_directory() {
-    let root = fixture("test", INDEX, &["16x16/apps/a.svg", "16x16/apps/a.png"]);
-    let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(t.lookup("a", 16, 1), Some(root.join("test/16x16/apps/a.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -563,9 +561,13 @@ fn a_file_put_in_answers_without_reading_the_file() {
     let decoded = decode_file(&pic, 16, cache.scale());
     assert!(decoded.is_some());
     cache.put_file(name, 16, decoded.clone());
+    assert_eq!(cache.file_put(name, 32), None, "a size not put in, the file still there");
     fs::remove_file(&pic).unwrap();
+    assert_eq!(cache.file_put(name, 16).flatten().as_deref(), decoded.as_ref());
     assert_eq!(cache.get(name, 16), decoded);
     assert_eq!(cache.get(name, 32), None, "a size not put in reads the file");
+    cache.put_file(name, 48, None);
+    assert_eq!(cache.file_put(name, 48), Some(None), "a failed decode is kept");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -709,23 +711,6 @@ fn a_new_theme_wants_its_pending_names_again() {
     cache.put_icons(&old, vec![("drawn".into(), 32, Some(Canvas::new(32, 32)))]);
     assert_eq!(cache.get_unread("drawn", 32), None);
     assert_eq!(cache.take_wanted(), [("drawn".to_string(), 32)]);
-    fs::remove_dir_all(&root).unwrap();
-}
-
-/// A size not put in is None though the file is there to decode.
-#[test]
-fn file_put_never_reads_the_file() {
-    let root = fixture("test", INDEX, &[]);
-    let pic = root.join("cover.png");
-    write_png(&pic, 1, 1, &[255, 0, 0, 255]);
-    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    let name = pic.to_str().unwrap();
-    let decoded = decode_file(&pic, 16, cache.scale());
-    cache.put_file(name, 16, decoded.clone());
-    assert_eq!(cache.file_put(name, 16).flatten().as_deref(), decoded.as_ref());
-    assert_eq!(cache.file_put(name, 32), None);
-    cache.put_file(name, 48, None);
-    assert_eq!(cache.file_put(name, 48), Some(None), "a failed decode is kept");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1831,12 +1816,8 @@ fn draws_own_sizes(name: &str, set: &[&'static crate::art::icons::Icon]) {
 }
 
 #[test]
-fn show_desktop_is_reprises_monitor_in_any_theme() {
+fn reprises_own_icons_are_drawn_in_any_theme() {
     draws_own_sizes(SHOW_DESKTOP_ICON, crate::art::icons::SHOW_DESKTOP);
-}
-
-#[test]
-fn magnifier_is_reprises_magnifying_glass_in_any_theme() {
     draws_own_sizes(MAGNIFIER_ICON, crate::art::icons::MAGNIFIER);
 }
 

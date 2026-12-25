@@ -299,18 +299,15 @@ mod tests {
         let fault = |s: &str| ZoneLayout::parse(s).unwrap_err().fault;
         assert_eq!(fault("1|1-1"), SpecFault::Mixed);
         assert_eq!(fault("1|x:2"), SpecFault::Weight("x".into()));
+        assert_eq!(fault("1||1"), SpecFault::Weight("".into()));
+        assert_eq!(fault("0|1"), SpecFault::Weight("0".into()));
         assert_eq!(fault("1|1:9"), SpecFault::Parts("9".into()));
+        assert_eq!(fault("1:0"), SpecFault::Parts("0".into()));
         assert_eq!(fault("1|1|1|1|1|1|1"), SpecFault::Bands);
         assert_eq!(
             ZoneLayout::parse(" 1|x ").unwrap_err().to_string(),
             r#""1|x": "x" is not a weight > 0"#
         );
-        assert!(ZoneLayout::parse("1||1").is_err(), "an empty band");
-        assert!(ZoneLayout::parse("0|1").is_err());
-        assert!(ZoneLayout::parse("1:0").is_err());
-        assert!(ZoneLayout::parse("1:7").is_err());
-        assert!(ZoneLayout::parse("1:x").is_err());
-        assert!(ZoneLayout::parse("1|1|1|1|1|1|1").is_err(), "seven bands");
     }
 
     const WORK: (i32, i32) = (1920, 1050);

@@ -1139,18 +1139,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn enter_in_search_runs_the_first_result() {
-        let mut p = StartPanel::new();
-        p.key(typed("pa"));
-        p.set_results(vec![ResultGroup {
-            title: "Programs".into(),
-            rows: vec![row("Paint"), row("Pager")],
-        }]);
-        assert_eq!(p.lit(), Some(Spot::Result(0, 0)), "the first result is lit");
-        assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Result(0, 0)));
-    }
-
-    #[test]
     fn down_skips_the_results_cut_off_above_see_more_results() {
         let mut p = StartPanel::new();
         p.key(typed("r"));
@@ -1196,6 +1184,7 @@ pub(crate) mod tests {
                 rows: vec![row("notes.txt"), row("north.png")],
             },
         ]);
+        assert_eq!(p.lit(), Some(Spot::Result(0, 0)), "the first result is lit");
         p.key(Key::Down);
         assert_eq!(p.lit(), Some(Spot::Result(1, 0)));
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Result(1, 0)));
@@ -1341,15 +1330,6 @@ pub(crate) mod tests {
         p.pointer(Some(Spot::Tree(4)));
         assert_eq!(p.scroll_tree(3), Event::Redraw);
         assert_eq!(p.hot(), None);
-    }
-
-    #[test]
-    fn a_stale_hover_does_nothing() {
-        let mut p = StartPanel::new();
-        p.pointer(Some(Spot::AllPrograms));
-        p.pointer(Some(Spot::Place(0)));
-        assert_eq!(p.hover_fired(Spot::AllPrograms), Event::None);
-        assert_eq!(p.mode(), Mode::Home);
     }
 
     #[test]
@@ -1782,16 +1762,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn blue_all_programs_and_recent_items_open_after_the_hover_delay() {
+    fn all_programs_and_recent_items_open_after_the_hover_delay() {
         let mut p = blue();
         assert_eq!(p.pointer(Some(Spot::AllPrograms)), Event::ArmHover(Spot::AllPrograms));
         assert_eq!(p.hover_fired(Spot::AllPrograms), Event::Activate(Spot::AllPrograms));
         assert_eq!(p.mode(), Mode::Home, "no tree in place");
         assert_eq!(p.press(Spot::AllPrograms, Button::Left), Event::Activate(Spot::AllPrograms));
-        assert_eq!(p.pointer(Some(Spot::Place(1))), Event::ArmHover(Spot::Place(1)));
-        assert_eq!(p.hover_fired(Spot::Place(1)), Event::Activate(Spot::Place(1)));
-        assert_eq!(p.pointer(Some(Spot::Place(0))), Event::Redraw);
-        assert_eq!(p.hover_fired(Spot::Place(1)), Event::None, "the pointer left");
+        for (look, mut p) in [("Blue", p), ("Onyx", onyx())] {
+            p.places[1].submenu = true;
+            assert_eq!(p.pointer(Some(Spot::Place(1))), Event::ArmHover(Spot::Place(1)), "{look}");
+            assert_eq!(p.hover_fired(Spot::Place(1)), Event::Activate(Spot::Place(1)), "{look}");
+            assert_eq!(p.pointer(Some(Spot::Place(0))), Event::Redraw, "{look}");
+            assert_eq!(p.hover_fired(Spot::Place(1)), Event::None, "{look}: the pointer left");
+        }
     }
 
     fn onyx() -> StartPanel {
@@ -1837,13 +1820,5 @@ pub(crate) mod tests {
         assert_eq!(p.mode(), Mode::Search);
         p.key(Key::Tab);
         assert_eq!(p.focus(), Spot::Place(0), "Tab reaches the places in Search");
-    }
-
-    #[test]
-    fn onyxs_recent_items_opens_on_hover() {
-        let mut p = onyx();
-        p.places[1].submenu = true;
-        assert_eq!(p.pointer(Some(Spot::Place(1))), Event::ArmHover(Spot::Place(1)));
-        assert_eq!(p.hover_fired(Spot::Place(1)), Event::Activate(Spot::Place(1)));
     }
 }

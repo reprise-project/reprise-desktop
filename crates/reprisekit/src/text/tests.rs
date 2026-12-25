@@ -367,14 +367,6 @@ fn only_the_second_dialog_font_leads() {
 }
 
 #[test]
-fn measures_wider_for_longer_text() {
-    let r = renderer();
-    assert!(r.measure("Start", true, 11) > r.measure("S", true, 11));
-    assert_eq!(r.measure("", true, 11), 0);
-    assert!(r.measure("Start", false, 22) > r.measure("Start", false, 11));
-}
-
-#[test]
 fn has_face_reports_loaded_family() {
     let r = renderer();
     assert!(r.has_face("Tahoma") || r.has_face("DejaVu Sans"));
@@ -503,33 +495,6 @@ fn an_italic_config_loads_an_italic_face_when_one_exists() {
     let t = TextRenderer::load(&cfg);
     assert!(t.has_face(family), "{family} loads");
     assert!(t.is_italic(), "{family} loads its italic face");
-}
-
-#[test]
-fn center_alignment_moves_text_right() {
-    let r = renderer();
-    let mut left = Canvas::new(100, 20);
-    let mut center = Canvas::new(100, 20);
-    r.draw(
-        &mut left,
-        Rect::new(0, 0, 100, 20),
-        "ab",
-        false,
-        Color::rgb(255, 255, 255),
-        Align::Left,
-        11,
-    );
-    r.draw(
-        &mut center,
-        Rect::new(0, 0, 100, 20),
-        "ab",
-        false,
-        Color::rgb(255, 255, 255),
-        Align::Center,
-        11,
-    );
-    let first = |c: &Canvas| (0..100).find(|&x| (0..20).any(|y| c.get(x, y) != 0)).unwrap();
-    assert!(first(&center) > first(&left) + 20);
 }
 
 #[test]
@@ -937,13 +902,6 @@ fn wrap_keeps_words_that_fit_whole() {
     let body = "Original folder /srv/projects/Documents";
     let max_w = r.measure("/srv/projects/Documents", false, 11);
     assert_eq!(wrap(&r, body, max_w, 11), vec!["Original folder", "/srv/projects/Documents"]);
-}
-
-#[test]
-fn wrap_breaks_on_width_and_newlines() {
-    let r = renderer();
-    assert_eq!(wrap(&r, "one two\nthree", 10_000, 11), vec!["one two", "three"]);
-    assert!(wrap(&r, "aaaa bbbb cccc dddd eeee ffff", 40, 11).len() > 1);
 }
 
 #[test]

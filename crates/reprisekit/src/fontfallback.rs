@@ -656,17 +656,13 @@ mod tests {
     }
 
     #[test]
-    fn fontconfig_names_a_cjk_face_for_han_when_one_is_installed() {
-        // Machines without a CJK font have nothing to name.
-        let Ok(Some((path, _))) = fontconfig_face_for('中', false, false, None) else {
-            return;
+    fn fontconfig_names_a_face_that_has_the_character() {
+        let face = |ch| sorted_face(&fallback_query(ch, false, None), false);
+        let Some((path, _)) = face('ع') else {
+            crate::pins::skip!("no font has Arabic, not even DejaVu Sans");
         };
         assert!(path.exists(), "{path:?}");
-        assert_eq!(
-            fontconfig_face_for('\u{10FFFD}', false, false, None),
-            Ok(None),
-            "no face has it"
-        );
+        assert_eq!(face('\u{10FFFD}'), None, "no face has it");
     }
 
     /// Under the packaged `20-reprise-tahoma.conf` alone; `antialias` None leaves it unset.

@@ -441,30 +441,6 @@ mod tests {
     }
 
     #[test]
-    fn order_puts_the_desktop_last() {
-        let w = ["foot", "notepad"];
-        let d = ["Run"];
-        assert_eq!(order(&w, &d, false, Some("Desktop")), ["foot", "Run", "notepad", "Desktop"]);
-        assert_eq!(order(&w, &d, true, None), ["Run", "foot", "notepad"]);
-    }
-
-    #[test]
-    fn start_ignores_a_lone_desktop_entry() {
-        assert_eq!(start(1, false, true), None);
-        // The desktop holds the keyboard, so the one window is entry 0.
-        assert_eq!(start(2, false, true), Some(0));
-        assert_eq!(start(2, true, true), Some(1));
-        assert_eq!(start(3, true, false), Some(1));
-        assert_eq!(start(1, true, false), None);
-    }
-
-    #[test]
-    fn a_desktop_and_one_window_still_switch() {
-        assert!(start(2, true, true).is_some());
-        assert!(start(1, false, true).is_none());
-    }
-
-    #[test]
     fn three_rows_of_seven_on_a_wide_screen() {
         let l = SwitcherLayout::thumbnails(16, 1, Rect::new(0, 0, 1920, 1040), G);
         assert_eq!(l.rect, Rect::new(448, 358, 1024, 324));
@@ -602,6 +578,10 @@ mod tests {
             ["foot", "Reprise Settings", "Run", "notepad", "explorer"]
         );
         assert_eq!(order(&[], &d, false, None), ["Reprise Settings", "Run"]);
+        assert_eq!(
+            order(&w[..2], &d[1..], false, Some("Desktop")),
+            ["foot", "Run", "notepad", "Desktop"]
+        );
     }
 
     #[test]
@@ -611,6 +591,10 @@ mod tests {
         assert_eq!(start(3, false, false), Some(0));
         assert_eq!(start(1, false, false), Some(0));
         assert_eq!(start(0, false, false), None);
+        assert_eq!(start(1, false, true), None);
+        // The desktop holds the keyboard, so the one window is entry 0.
+        assert_eq!(start(2, false, true), Some(0));
+        assert_eq!(start(2, true, true), Some(1));
     }
 
     #[test]
@@ -618,12 +602,7 @@ mod tests {
         assert_eq!(step(1, 3, false), 2);
         assert_eq!(step(2, 3, false), 0);
         assert_eq!(step(0, 3, true), 2);
-    }
-
-    #[test]
-    fn step_with_empty_list_stays_zero() {
-        assert_eq!(step(0, 0, false), 0);
-        assert_eq!(step(0, 0, true), 0);
+        assert_eq!((step(0, 0, false), step(0, 0, true)), (0, 0));
     }
 
     const A: Rect = Rect::new(0, 0, 43, 43);

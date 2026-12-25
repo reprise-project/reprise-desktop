@@ -137,12 +137,7 @@ fn looks() -> Vec<(&'static str, Interface, Settings)> {
 }
 
 fn drawn(m: &Security, g: &Settings, s: i32) -> (Canvas, SecurityLayout) {
-    let theme = theme_with(m.interface, Default::default(), false, g).scaled(s);
-    let text = TextRenderer::load(&theme.fonts);
-    let l = security_layout(m, &theme, &text, OUTPUT);
-    let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
-    draw_security(&mut c, m, &l, &theme, text.for_output(s), s);
-    (c, l)
+    drawn_in(m, g, false, s)
 }
 
 /// Each hover, focus and greyed state, the access keys underlined, and Disconnect in Switch User's

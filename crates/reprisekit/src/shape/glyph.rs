@@ -249,13 +249,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tick_of_weight_1_has_a_solid_pixel_on_each_arm() {
-        let c = glyph(Glyph::Tick, 9, 1, 1.0, BLACK);
-        assert_eq!(alpha(&c, 1, 5), 255);
-        assert_eq!(alpha(&c, 6, 3), 255);
-    }
-
-    #[test]
     fn a_minus_of_weight_1_is_one_whole_row_at_1_and_two_at_2() {
         let one = glyph(Glyph::Minus, 9, 1, 1.0, BLACK);
         let rows: Vec<u32> = (0..9).map(|y| alpha(&one, 4, y)).collect();

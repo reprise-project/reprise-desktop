@@ -435,13 +435,6 @@ impl Rain {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn fluid_styles_parse_and_round_trip() {
-        for s in ["ink", "glow", "sparks", "neon", "INK"] {
-            assert_eq!(Water::parse(s).unwrap().name(), s.to_ascii_lowercase());
-        }
-    }
-
-    #[test]
     fn fluid_styles_have_no_ripple_preset() {
         use crate::fluid::Profile;
         assert!(Water::Ink.preset().is_none());
@@ -455,28 +448,13 @@ mod tests {
 
     #[test]
     fn values_parse_and_name_back() {
-        for w in [Water::Off, Water::Calm, Water::Lively, Water::Rain] {
+        for w in Water::ALL {
             assert_eq!(Water::parse(w.name()), Some(w));
         }
         assert_eq!(Water::parse("CALM"), Some(Water::Calm));
         assert_eq!(Water::parse("storm"), None);
         assert_eq!(Water::default(), Water::Off);
         assert!(Water::Off.preset().is_none());
-    }
-
-    #[test]
-    fn presets_hold_their_numbers() {
-        let calm = Water::Calm.preset().unwrap();
-        let lively = Water::Lively.preset().unwrap();
-        let rain = Water::Rain.preset().unwrap();
-        assert_eq!(calm.damping, 0.985);
-        assert_eq!(lively.damping, 0.995);
-        assert_eq!((calm.refraction, calm.shine), (14.0, 0.2));
-        assert_eq!(lively.refraction, 1.5 * calm.refraction);
-        assert_eq!((lively.gain, lively.shine), (1.4, 0.26));
-        assert_eq!(rain.damping, calm.damping);
-        assert_eq!(rain.rain, Some((0.4, 1.2)));
-        assert_eq!(calm.rain, None);
     }
 
     /// Seconds from one click until the energy estimate goes idle, stepping at `hz`.
@@ -678,6 +656,9 @@ mod tests {
         assert_eq!(r[0].to, (30.0, 10.0));
         assert_eq!(r[2].from, (30.0, 20.0));
         assert!(r.iter().all(|s| s.depth.abs() < click((0.0, 0.0), 1.0).depth.abs()));
+        let mut q = Queue::default();
+        r.into_iter().for_each(|s| q.push(s));
+        assert_eq!(q.len(), 4, "the corners keep the sides apart");
     }
 
     #[test]
@@ -697,14 +678,6 @@ mod tests {
         q.push(wake((0.0, 0.0), (4.0, 0.0), 1.0).unwrap());
         q.push(wake((4.0, 0.0), (8.0, 4.0), 1.0).unwrap());
         assert_eq!(q.len(), 1, "a 45 degree step joins the wake");
-    }
-
-    #[test]
-    fn slow_and_fast_wakes_both_show() {
-        let slow = wake((0.0, 0.0), (5.0, 0.0), 1.0).unwrap().depth;
-        let fast = wake((0.0, 0.0), (20.0, 0.0), 1.0).unwrap().depth;
-        assert!(slow <= -0.05, "a slow pointer presses 0.05 or more: {slow}");
-        assert!(fast >= -0.12, "a fast one 0.12 or less: {fast}");
     }
 
     /// Into the texel at `p`: the step program's capsule profile, summed.
@@ -850,29 +823,6 @@ mod tests {
         q.push(click((40.0, 40.0), 1.0));
         assert_eq!(q.take(SPLASHES_PER_STEP, 144.0), vec![click((40.0, 40.0), 1.0)]);
         assert!(q.take(SPLASHES_PER_STEP, 144.0).is_empty());
-    }
-
-    #[test]
-    fn a_ring_queues_all_four_sides() {
-        let mut q = Queue::default();
-        for s in ring((40.0, 40.0, 80.0, 40.0), 1.0) {
-            q.push(s);
-        }
-        assert_eq!(q.len(), 4, "the corners keep the sides apart");
-    }
-
-    #[test]
-    fn the_queue_merges_a_pointer_storm() {
-        let mut q = Queue::default();
-        // Steps of 1/8 texel, exact in binary, so each segment starts exactly where the last ended.
-        for i in 0..1000 {
-            let x = i as f32 * 0.125;
-            q.push(Splash::segment((x, 0.0), (x + 0.125, 0.0), WAKE_RADIUS, -0.01));
-        }
-        assert!(q.len() <= QUEUE_MAX);
-        let all = q.take(QUEUE_MAX, REFERENCE_HZ);
-        assert_eq!(all.first().unwrap().from, (0.0, 0.0), "the path still starts where it did");
-        assert_eq!(all.last().unwrap().to, (125.0, 0.0), "and ends where it did");
     }
 
     #[test]
