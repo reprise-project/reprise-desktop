@@ -1,24 +1,15 @@
-# Draws Blue's notification-area pictures and writes one strip per picture:
-#   crates/reprisekit/src/art/icons/blue/<name>.png
+# Draws Blue's notification-area pictures into crates/reprisekit/src/art/icons/blue/<name>.png, one
+# `art::icons::Strip` each.
 #
-# Each strip holds the picture at every size in SIZES, side by side from the
-# left, each cell top-aligned in a strip as tall as the largest; `art::icons::Strip` slices
-# them. Badges are pictures too, drawn in the full cell over the corner they
-# sit in, so the painter lays them over a base at any size.
+# The look: friendly objects in a slight three-quarter view, lit from the top left. Each part is a
+# material (`MATERIALS`) inside a thin outline in a darker shade of its own hue. Boxes show a
+# lighter top face and a darker right side.
+# Base pictures keep the cell's bottom and right unit clear for the soft shadow they cast.
 #
-# The look: friendly objects in a slight three-quarter view, lit from the top
-# left. Each part is a material (`MATERIALS`): a soft diagonal gradient, light
-# at the top left, inside a thin outline in a darker shade of its own hue.
-# Boxes show a lighter top face and a darker right side. Every picture casts a
-# soft shadow down and to the right, so base pictures keep the cell's bottom
-# and right unit clear for it. Pictures are drawn on a 16-unit grid; at each
-# size a straight edge snaps to a whole device pixel and the outline is a
-# whole number of device pixels wide (`outline_px`).
-#
-# Run from the repository root (needs rsvg-convert):
+# Run from the repository root:
 #   python3 -I scripts/blue-tray/build.py [--svg DIR] [--out DIR]
-# The PNGs in the tree came from rsvg-convert 2.63.4; another librsvg may
-# anti-alias differently, which the `blue/trayart` pins show.
+# The PNGs in the tree came from rsvg-convert 2.63.4; another librsvg may anti-alias differently,
+# which the `blue/trayart` pins show.
 import math
 import sys
 from pathlib import Path

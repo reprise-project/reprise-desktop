@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Usage: scripts/affected-tests [--dry-run] [--archive DIR] [BASE] [nextest args...]
-# Builds and runs the tests that the changes since merge-base(BASE, HEAD) can break
-# (default BASE: origin/main; the working tree and untracked files count): those of each
-# member that scripts/affected-crates lists, and of the other members only the test
-# targets that read a changed file, such as the checks of the whole tree.
-# Only libraries, binaries and test targets are built, plus the one example
-# that holds tests (reprisekit's gallery); the other examples are not linked.
-# --dry-run prints the crate set and the commands instead of running them.
-# --archive builds the same tests into DIR/tests.tar.zst (and DIR/scanners.tar.zst) for
-# `cargo nextest run --archive-file` instead of running them; no file when nothing is affected.
+# Builds and runs the tests that the changes since merge-base(BASE, HEAD) can break (default BASE:
+# origin/main; the working tree and untracked files count): those of each member that
+# scripts/affected-crates lists, and of the other members only the test targets that read a changed
+# file. Of the examples only reprisekit's gallery, which holds tests, is linked.
+# --dry-run prints the crate set and the commands. --archive builds the same tests into
+# DIR/tests.tar.zst (and DIR/scanners.tar.zst) for `cargo nextest run --archive-file` instead of
+# running them; no file when nothing is affected.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dry='' archive=''

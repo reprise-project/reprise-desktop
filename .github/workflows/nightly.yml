@@ -4,9 +4,7 @@ on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
-# Only publish gets a write token; build runs every dependency's build script. The containers
-# are image.yml's copies of .github/base-images on ghcr.io, so a Docker Hub outage leaves the
-# nightly runnable.
+# Only publish gets a write token; build runs every dependency's build script.
 permissions:
   contents: read
   packages: read

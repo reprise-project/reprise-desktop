@@ -1,22 +1,13 @@
-# Draws Glass's notification-area pictures and writes one strip per picture:
-#   crates/reprisekit/src/art/icons/glass/<name>.png
+# Draws Glass's notification-area pictures into crates/reprisekit/src/art/icons/glass/<name>.png, one
+# `art::icons::Strip` each.
 #
-# Each strip holds the picture at every size in SIZES, side by side from the
-# left, each cell top-aligned in a strip as tall as the largest; `art::icons::Strip` slices
-# them. Badges are pictures too, drawn in the full cell over the corner they
-# sit in, so the painter lays them over a base at any size.
+# The look: a near-white body with a crisp dark outline filling the cell, lit from the top with a
+# glossy break at mid-height.
 #
-# The look: a near-white body with a crisp dark outline filling the cell, lit
-# from the top with a glossy break at mid-height. Every picture is drawn on a
-# 16-unit grid; at each size a straight edge snaps to a whole device pixel
-# and the outline is a whole number of device pixels wide (`outline_px`), so a
-# 16 px picture stays crisp and 32 px is the same drawing at twice the
-# resolution.
-#
-# Run from the repository root (needs rsvg-convert):
-#   python3 -I scripts/glass-tray/build.py [--svg DIR]
-# The PNGs in the tree came from rsvg-convert 2.63.4; another librsvg may
-# anti-alias differently, which the `glass/trayart` pins show.
+# Run from the repository root:
+#   python3 -I scripts/glass-tray/build.py [--svg DIR] [--out DIR]
+# The PNGs in the tree came from rsvg-convert 2.63.4; another librsvg may anti-alias differently,
+# which the `glass/trayart` pins show.
 import math
 import sys
 from pathlib import Path

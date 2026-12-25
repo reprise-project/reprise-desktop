@@ -1,8 +1,4 @@
-# The desktop's own defaults (mime-apps spec: $XDG_CURRENT_DESKTOP-mimeapps.list).
-# xdg-open, gio and the desktop's Open verb read this after the user's
-# ~/.config/mimeapps.list and before mimeinfo.cache, so a double-click on
-# a text file lands in Notepad and a picture in Image Viewer unless the user
-# picked something else in Open With.
+# Read after ~/.config/mimeapps.list and before mimeinfo.cache.
 [Default Applications]
 text/plain=reprise-notepad.desktop
 # Editors that run in a terminal declare these types, so each line names the

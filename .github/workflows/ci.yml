@@ -5,8 +5,7 @@ on:
   pull_request:
   merge_group:
 # A PR's newer push cancels its older run. Each main commit gets a group of its own: a shared group
-# would still drop a queued run when a newer one arrives, leaving that commit untested. A queue
-# entry's ref (gh-readonly-queue/main/pr-N-SHA) is its own, and the queue drops entries itself.
+# would still drop a queued run when a newer one arrives, leaving that commit untested.
 concurrency:
   group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,8 +41,7 @@ jobs:
         with:
           checks: lint
   # A pull request or a merge queue group tests the crates its changes can reach; main tests
-  # everything. compile builds the tests once into nextest archives, four test jobs run a quarter
-  # each.
+  # everything.
   compile:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || endsWith(github.event.pull_request.user.login, '[bot]')
     runs-on: ubuntu-latest
