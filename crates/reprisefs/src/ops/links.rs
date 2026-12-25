@@ -260,11 +260,9 @@ impl Turn {
 }
 
 /// The order `items` are put in: theirs, but a relative link to another of them after that one, so
-/// that it says the name that item landed under. Photos with files that go with them, which are no
-/// links, keep their order.
+/// that it says the name that item landed under.
 pub(crate) fn turns(items: &[PutItem]) -> Vec<Turn> {
-    let photos = items.iter().any(|it| it.with.is_some());
-    let plain = |it: &PutItem| !photos && it.op != DropOp::Shortcut && !it.is_app;
+    let plain = |it: &PutItem| it.op != DropOp::Shortcut && !it.is_app;
     let says: Vec<Option<PathBuf>> = (items.iter())
         .map(|it| plain(it).then(|| std::fs::read_link(&it.src).ok()).flatten())
         .map(|says| says.filter(|s| s.is_relative()))
@@ -356,7 +354,6 @@ mod tests {
                 shortcut: Box::new(|_| None),
                 replace: None,
                 sub: None,
-                with: None,
             })
             .collect()
     }

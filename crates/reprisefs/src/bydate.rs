@@ -101,7 +101,7 @@ fn pixel(stem: &str, from: &str, to: &str) -> Option<String> {
 }
 
 /// The raw file's stem, where a Pixel gave it one of its own ([`PIXEL`]).
-pub(crate) fn raw_stem(stem: &str) -> Option<String> {
+fn raw_stem(stem: &str) -> Option<String> {
     pixel(stem, PIXEL[0], PIXEL[1])
 }
 
@@ -258,9 +258,8 @@ impl Beside {
 pub struct Move {
     pub path: PathBuf,
     pub folder: String,
-    /// The file it goes along with, which moves before it with nothing but files of the same one
-    /// between; None for a file that leads.
-    pub with: Option<PathBuf>,
+    /// It goes along with the last file before it that does not.
+    pub along: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -337,16 +336,15 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     let mut belong = belonging(leading.into_iter(), &own, &picked, beside);
     for (i, (photo, folder)) in moves.into_iter().enumerate() {
         let files = belong.remove(&i).unwrap_or_default();
-        let of = |path: PathBuf, with| Move { path, folder: folder.clone(), with };
-        out.moves.push(of(photo.clone(), None));
-        for (name, raw) in files {
+        let of = |path: PathBuf, along| Move { path, folder: folder.clone(), along };
+        out.moves.push(of(photo.clone(), false));
+        for name in files {
             if !along || !beside.goes_along(name) {
                 continue;
             }
             out.along += 1;
             *out.folders.entry(folder.clone()).or_default() += 1;
-            let with = raw.map_or_else(|| photo.clone(), |raw| photo.with_file_name(raw));
-            (out.moves).push(of(photo.with_file_name(name), Some(with)));
+            out.moves.push(of(photo.with_file_name(name), true));
         }
     }
     out.companions -= out.along;
@@ -370,10 +368,7 @@ pub(crate) fn along<'a>(
     let leading = || (photos.iter().copied().enumerate()).filter(|(_, p)| leads(p));
     let own: HashSet<&OsStr> = leading().filter_map(|(_, p)| p.file_name()).collect();
     (belonging(leading(), &own, picked, beside).into_iter())
-        .map(|(i, files)| {
-            let files = files.into_iter().map(|(name, _)| name);
-            (i, files.filter(|name| beside.goes_along(name)).collect())
-        })
+        .map(|(i, files)| (i, files.into_iter().filter(|name| beside.goes_along(name)).collect()))
         .collect()
 }
 
@@ -422,23 +417,17 @@ pub(crate) fn left<'a>(
     beside: &'a Beside,
 ) -> Vec<&'a OsStr> {
     let renamed = renamed.iter().copied().enumerate();
-    (belonging(renamed, items, &|_| true, beside).into_values())
-        .flatten()
-        .map(|(name, _)| name)
-        .collect()
+    (belonging(renamed, items, &|_| true, beside).into_values()).flatten().collect()
 }
 
-/// The files of `beside` that belong to each of `photos`, by the number given with it, with the raw
-/// file one is the edits of, which comes before it. `own` are the photos of the sort, which belong
-/// to none. Of several with one name the first has the files. While a picture stays that is not
-/// `picked`, a picked one of its name that does not go before it by [`rank`] takes of the files they
-/// share only the picked ones.
+/// The files of `beside` that belong to each of `photos`, by the number given with it. `own`, the
+/// photos of the sort, belong to none. Of several with one name the first has the files.
 fn belonging<'a>(
     photos: impl Iterator<Item = (usize, &'a Path)>,
     own: &HashSet<&'a OsStr>,
     picked: &dyn Fn(&OsStr) -> bool,
     beside: &'a Beside,
-) -> BTreeMap<usize, Vec<(&'a OsStr, Option<&'a OsStr>)>> {
+) -> BTreeMap<usize, Vec<&'a OsStr>> {
     let pictured: HashSet<&OsStr> = (beside.files.iter().map(Path::new))
         .filter(|f| is_raw(f) || has_ext(f, &PICTURE))
         .filter_map(Path::file_stem)
@@ -455,6 +444,8 @@ fn belonging<'a>(
     // By a film's name with its extension and without.
     let mut films: HashMap<&OsStr, usize> = HashMap::new();
     let mut whole: HashMap<&OsStr, usize> = HashMap::new();
+    // The picked ones that leave the files not picked to a picture of their name, which stays and
+    // is no later by its rank.
     let mut shares: HashSet<usize> = HashSet::new();
     for (i, photo) in photos {
         let film = leaves(photo);
@@ -502,7 +493,7 @@ fn belonging<'a>(
         };
         let its_own = || Path::new(file).file_stem().and_then(|s| whole.get(s)) == Some(&i);
         if !shares.contains(&i) || picked(raw.unwrap_or(file)) || its_own() {
-            out.entry(i).or_default().push((file, raw));
+            out.entry(i).or_default().push(file);
         }
     }
     out
@@ -676,8 +667,8 @@ mod tests {
                 ("/p/a.AAE", "2024", with),
                 ("/p/a.MOV", "2024", with),
                 ("/p/a.NEF", "2024", with),
-                ("/p/a.NEF.pp3", "2024", Some("/p/a.NEF")),
-                ("/p/a.NEF.xmp", "2024", Some("/p/a.NEF")),
+                ("/p/a.NEF.pp3", "2024", with),
+                ("/p/a.NEF.xmp", "2024", with),
                 ("/p/a.XMP", "2024", with),
                 ("/p/a.jpg.xmp", "2024", with),
             ]
@@ -933,11 +924,16 @@ mod tests {
         assert_eq!(raw(None, None), []);
     }
 
+    /// Each file with its folder and, for one that goes along, the one it does with.
     fn moved(plan: &Plan) -> Vec<(&str, &str, Option<&str>)> {
+        let mut leads = None;
         (plan.moves.iter())
             .map(|m| {
-                let with = m.with.as_deref().and_then(Path::to_str);
-                (m.path.to_str().unwrap(), m.folder.as_str(), with)
+                let path = m.path.to_str().unwrap();
+                if !m.along {
+                    leads = Some(path);
+                }
+                (path, m.folder.as_str(), leads.filter(|_| m.along))
             })
             .collect()
     }
@@ -1019,7 +1015,7 @@ mod tests {
                 ("/p/a.jpg.xmp", "2024", Some("/p/a.jpg")),
                 ("/p/a.mov", "2024", Some("/p/a.jpg")),
                 ("/p/a.nef", "2024", Some("/p/a.jpg")),
-                ("/p/a.nef.xmp", "2024", Some("/p/a.nef")),
+                ("/p/a.nef.xmp", "2024", Some("/p/a.jpg")),
                 ("/p/b.nef", "2024", None),
                 ("/p/b.xmp", "2024", Some("/p/b.nef")),
                 ("/p/a.pdf", "2024", None),
@@ -1063,8 +1059,8 @@ mod tests {
         let edits = format!("{raw}.xmp");
         let sort = |cover: &str, raw: &str| {
             let sorted = by_change(&[raw, cover], &[cover, raw], &[]);
-            let with: Vec<_> = sorted.moves.into_iter().filter_map(|m| m.with).collect();
-            with == [Path::new("/p").join(cover)]
+            let with: Vec<_> = moved(&sorted).iter().filter_map(|m| m.2).collect();
+            with == [format!("/p/{cover}")]
         };
         assert!(sort(cover, raw));
         for (from, to) in [
@@ -1089,7 +1085,7 @@ mod tests {
             [
                 (&at(cover)[..], "2025", None),
                 (&at(raw), "2025", Some(&at(cover)[..])),
-                (&at(&edits), "2025", Some(&at(raw))),
+                (&at(&edits), "2025", Some(&at(cover))),
             ]
         );
         let alone = by_change(&[raw], &[cover, raw], &[]);

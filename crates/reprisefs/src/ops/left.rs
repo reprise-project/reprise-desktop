@@ -3,7 +3,6 @@
 //! ([`super::DropOp::left_out`]).
 
 use super::DropOp;
-use crate::jobs::Apart;
 use crate::undo::FileId;
 use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::tr;
@@ -219,16 +218,10 @@ pub enum Reason {
     Differs,
     /// Items answered Yes that changed since, with the ones coming in put beside them.
     Beside,
-    /// Items answered Yes that stay as the name of one that goes with them is held anew.
-    BesideWith,
     /// Files that were to be replaced and lost their names to others.
     OldBeside,
-    /// Files that stay where they were, for this reason, though their photo moved.
-    Apart(String),
-    /// Files that landed under another name than their photo.
-    Renamed,
-    /// Files of a photo that stay, as the ones there are the same, while others of it moved.
-    StaysSame,
+    /// Photos and films a sort left where they were, as names of theirs are taken.
+    PhotoStays,
     Left(Why),
 }
 
@@ -253,11 +246,8 @@ impl Reason {
             Reason::Undated => tr!("undated"),
             Reason::Differs => tr!("same-changed-many", count = count),
             Reason::Beside => tr!("not-replaced-many", count = count),
-            Reason::BesideWith => tr!("not-replaced-with-many", count = count),
             Reason::OldBeside => tr!("old-beside-many", count = count),
-            Reason::Apart(why) => tr!("photo-file-stays-many", count = count, why = why.as_str()),
-            Reason::Renamed => tr!("photo-file-renamed-many", count = count),
-            Reason::StaysSame => tr!("photo-file-same-many", count = count),
+            Reason::PhotoStays => tr!("photo-stays-many", count = count),
             Reason::Left(why) => why.heading(count),
         }
     }
@@ -486,18 +476,13 @@ impl Told {
         self.failed((tr!("same-changed-title"), line), &path, Reason::Differs);
     }
 
-    /// Takes in the item at `path` that was not replaced after its Yes at the replace prompt, the
-    /// one coming in being beside it as `name`: it `changed`, or one that goes with it did
-    /// ([`crate::jobs::PutEvent::Beside`]).
-    pub fn beside(&mut self, path: &Path, name: &OsStr, changed: bool) {
+    /// Takes in the item at `path` that was not replaced after its Yes at the replace prompt, as it
+    /// changed, the one coming in being beside it as `name` ([`crate::jobs::PutEvent::Beside`]).
+    pub fn beside(&mut self, path: &Path, name: &OsStr) {
         let path = crate::netshare::shown_path(path);
         let name = name.to_string_lossy();
-        let (path_, name) = (path.as_str(), name.as_ref());
-        let (line, reason) = match changed {
-            true => (tr!("not-replaced", path = path_, name = name), Reason::Beside),
-            false => (tr!("not-replaced-with", path = path_, name = name), Reason::BesideWith),
-        };
-        self.failed((tr!("not-replaced-title"), line), &path, reason);
+        let line = tr!("not-replaced", path = path.as_str(), name = name.as_ref());
+        self.failed((tr!("not-replaced-title"), line), &path, Reason::Beside);
     }
 
     /// Takes in the item that was to be replaced at `path` and is beside its own name as `name`
@@ -509,32 +494,12 @@ impl Told {
         self.failed((tr!("old-beside-title"), line), &path, Reason::OldBeside);
     }
 
-    /// Takes in the file `src`, put into `dir`, that is not with its photo there
-    /// ([`crate::jobs::PutEvent::Apart`]).
-    pub fn apart(&mut self, src: &Path, dir: &Path, how: &Apart) {
-        let path = crate::netshare::shown_path(src);
-        let (line, name, reason) = match how {
-            Apart::Stays(why) => {
-                let line = tr!("photo-file-stays", path = path.as_str(), why = why.as_str());
-                (line, path, Reason::Apart(why.clone()))
-            }
-            Apart::Renamed(landed) => {
-                let landed = crate::netshare::shown_path(&dir.join(landed));
-                let line =
-                    tr!("photo-file-renamed", path = path.as_str(), landed = landed.as_str());
-                (line, landed, Reason::Renamed)
-            }
-        };
-        self.failed((tr!("photo-file-title"), line), &name, reason);
-    }
-
-    /// Takes in `src`, a file of a photo that stays while others of it moved
-    /// ([`crate::jobs::PutEvent::StaysSame`]).
-    pub fn stays_same(&mut self, src: &Path) {
-        let path = crate::netshare::shown_path(src);
-        let line = tr!("photo-file-same", path = path.as_str());
-        let failure = (tr!("left-out-move-title"), line);
-        self.failed(failure, &path, Reason::StaysSame);
+    /// Takes in the photo or film at `path`, which a sort leaves where it is with the files that go
+    /// along, as `folder` has a file of one of their names.
+    pub fn photo_stays(&mut self, path: &Path, folder: &str) {
+        let path = crate::netshare::shown_path(path);
+        let line = tr!("photo-stays", path = path.as_str(), folder = folder);
+        self.failed((tr!("left-out-move-title"), line), &path, Reason::PhotoStays);
     }
 
     /// The box's title, the first it was given, and text; None with nothing to tell.
