@@ -114,7 +114,7 @@ pub(crate) struct Shown {
 
 impl Shown {
     pub(crate) fn faced_size(&self) -> (u32, u32) {
-        faced_size(&self.frame, self.by)
+        self.by.size((self.frame.width, self.frame.height))
     }
 
     pub(crate) fn resized(self, r: Resize) -> Shown {
@@ -178,10 +178,6 @@ pub(crate) enum Saved {
     Changed,
 }
 
-fn faced_size(c: &Canvas, by: Orient) -> (u32, u32) {
-    by.size((c.width, c.height))
-}
-
 fn faced(c: &Canvas, by: Orient) -> Canvas {
     let (w, h) = by.size((c.width, c.height));
     Canvas::from_pixels(w, h, by.apply(&c.pixels, (c.width, c.height)))
@@ -220,17 +216,12 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
     reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
 }
 
-/// A file that changed after it opened goes as it is now. Its color profile, Exif (set to upright),
-/// words ([`PhotoText`]) and what Properties says go along where `how` can hold them.
+/// A file that changed after it opened goes as it is now, unless it was turned or edited here. The
+/// profile, upright Exif, [`PhotoText`] and what Properties says go along where `how` holds them.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
     let over = reprisefs::ops::same_file(to, &from.path);
     let file = match read(&from.path) {
         Ok(bytes) => Some(bytes),
-        // Its Exif would be gone.
-        Err(why) if from.crop.is_some() => {
-            log::warn!("imageviewer: {} for a crop: {why}", from.path.display());
-            return Err(tr!("crop-unreadable", name = reprisefs::bincap::label(&from.path)));
-        }
         Err(e) if over && e.kind() != std::io::ErrorKind::NotFound => {
             log::warn!("imageviewer: {} to save over it: {e}", from.path.display());
             return Err(tr!("over-unreadable", name = reprisefs::bincap::label(&from.path)));
@@ -238,16 +229,12 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         Err(_) => None,
     };
     let changed = (file.as_ref()).is_some_and(|bytes| fingerprint(bytes) != from.fingerprint);
-    if changed && over && from.crop.is_none() {
+    if changed && over {
         return Err(tr!("over-changed", name = reprisefs::bincap::label(&from.path)));
     }
-    // Only the screen still holds a picture turned there.
-    let file = file.filter(|_| !changed || from.by == Orient::UPRIGHT || from.crop.is_some());
+    // Only the screen still holds a picture turned, cropped or resized there.
+    let file = file.filter(|_| !changed || (from.by == Orient::UPRIGHT && !from.edited()));
     let fresh = match &file {
-        // The frame was put on another picture.
-        Some(_) if changed && from.crop.is_some() => {
-            return Err(tr!("crop-changed", name = reprisefs::bincap::label(&from.path)));
-        }
         Some(bytes) if changed => {
             Some(Decoders::viewer_set().decode_to_save(bytes, Budget::viewer()).map_err(|_| {
                 tr!("changed-unreadable", name = reprisefs::bincap::label(&from.path))
@@ -259,12 +246,8 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         Some(d) => (&d.canvas, &d.profile),
         None => (&*from.frame, &from.profile),
     };
-    let resize = match from.resize {
-        Some(r) => Some(r.rescaled(from.faced_size(), faced_size(picture, from.by))?),
-        None => None,
-    };
     let mut img = rgba(&faced(picture, from.by));
-    if let Some(r) = resize {
+    if let Some(r) = from.resize {
         img = repriseapp::picture::resize(&img, r.size.0, r.size.1, r.filter);
     }
     if let Some(r) = from.crop {

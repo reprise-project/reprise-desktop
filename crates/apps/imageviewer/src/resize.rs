@@ -65,23 +65,6 @@ fn within(from: (u32, u32), r: Resize, cap: u64) -> Result<Resize, String> {
     }
 }
 
-impl Resize {
-    /// For the `new` picture the file now holds: each side is scaled as that side changed.
-    pub(crate) fn rescaled(self, old: (u32, u32), new: (u32, u32)) -> Result<Resize, String> {
-        if old == new {
-            return Ok(self);
-        }
-        let side = |s: u32, n: u32, o: u32| {
-            let o = u64::from(o.max(1));
-            ((u64::from(s) * u64::from(n) + o / 2) / o).clamp(1, u32::MAX.into()) as u32
-        };
-        let size = (side(self.size.0, new.0, old.0), side(self.size.1, new.1, old.1));
-        // The save also holds the old picture, which the shown frame keeps.
-        let cap = work_cap(mem_total()).saturating_sub(4 * px(old));
-        within(new, Resize { size, ..self }, cap)
-    }
-}
-
 impl Viewer {
     pub(crate) fn resize_dialog(&mut self) {
         if let Some(from) = self.shown() {
@@ -174,16 +157,6 @@ mod tests {
         assert_eq!(
             resize_of(&f, (100, 50), nearest - 1),
             Err("The picture is too large to resize to this size.".into())
-        );
-    }
-
-    #[test]
-    fn a_file_that_changed_shape_is_resized_by_the_same_factors() {
-        let r = Resize { size: (3, 4), filter: Filter::Bilinear };
-        assert_eq!(r.rescaled((6, 2), (6, 2)), Ok(r));
-        assert_eq!(
-            r.rescaled((6, 2), (12, 1)),
-            Ok(Resize { size: (6, 2), filter: Filter::Bilinear })
         );
     }
 }
