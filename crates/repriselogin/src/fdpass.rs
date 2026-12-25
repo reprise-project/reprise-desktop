@@ -2,55 +2,34 @@
 //! reader that gives each fd to the frame it came with.
 
 use std::collections::VecDeque;
-use std::io;
-use std::mem;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::io::{self, IoSlice, IoSliceMut};
+use std::mem::MaybeUninit;
+use std::os::fd::{BorrowedFd, OwnedFd};
 
-use libc::c_int;
+use rustix::io::retry_on_intr;
+use rustix::net::{
+    RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, SendAncillaryBuffer,
+    SendAncillaryMessage, SendFlags,
+};
 use zeroize::Zeroizing;
 
 use crate::frame::{FrameError, FrameReader};
 
-// SAFETY: CMSG_SPACE is arithmetic on its argument.
-const SPACE: usize = unsafe { libc::CMSG_SPACE(mem::size_of::<c_int>() as u32) } as usize;
-/// `u64`s keep the control buffer aligned for `cmsghdr`.
-const SPACE_WORDS: usize = SPACE.div_ceil(mem::size_of::<u64>());
+const SPACE: usize = rustix::cmsg_space!(ScmRights(1));
 const READ_BUF: usize = 16384;
 
 /// In one `sendmsg`, returning the bytes sent; the caller sends any rest without an fd. A
 /// non-blocking socket gives `WouldBlock` when it is full.
 pub fn send(sock: BorrowedFd<'_>, frame: &[u8], pass: Option<BorrowedFd<'_>>) -> io::Result<usize> {
-    let mut iov =
-        libc::iovec { iov_base: frame.as_ptr() as *mut libc::c_void, iov_len: frame.len() };
-    let mut control = [0u64; SPACE_WORDS];
-    // SAFETY: an all-zero msghdr is an empty message.
-    let mut msg: libc::msghdr = unsafe { mem::zeroed() };
-    msg.msg_iov = &mut iov;
-    msg.msg_iovlen = 1;
-    if let Some(fd) = pass {
-        msg.msg_control = control.as_mut_ptr().cast();
-        msg.msg_controllen = SPACE as _;
-        // SAFETY: the control buffer holds SPACE bytes, room for one header and one c_int, so
-        // the first header is not null and its data is in bounds.
-        unsafe {
-            let c = libc::CMSG_FIRSTHDR(&msg);
-            (*c).cmsg_level = libc::SOL_SOCKET;
-            (*c).cmsg_type = libc::SCM_RIGHTS;
-            (*c).cmsg_len = libc::CMSG_LEN(mem::size_of::<c_int>() as u32) as _;
-            libc::CMSG_DATA(c).cast::<c_int>().write_unaligned(fd.as_raw_fd());
-        }
+    let mut space = [MaybeUninit::uninit(); SPACE];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    if pass.is_some() {
+        control.push(SendAncillaryMessage::ScmRights(pass.as_slice()));
     }
-    loop {
-        // SAFETY: `msg` points at `iov`, `frame` and `control`, all alive for the call.
-        let n = unsafe { libc::sendmsg(sock.as_raw_fd(), &msg, libc::MSG_NOSIGNAL) };
-        if n >= 0 {
-            return Ok(n as usize);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
-        }
-    }
+    let data = [IoSlice::new(frame)];
+    let sent =
+        retry_on_intr(|| rustix::net::sendmsg(sock, &data, &mut control, SendFlags::NOSIGNAL));
+    Ok(sent?)
 }
 
 pub type Received = (Zeroizing<Vec<u8>>, Option<OwnedFd>);
@@ -84,40 +63,17 @@ impl FdFrameReader {
 
     /// One `recvmsg`; 0 is the end of the stream. A frame or fd error waits for `next`.
     pub fn read_from(&mut self, sock: BorrowedFd<'_>) -> io::Result<usize> {
-        let mut iov =
-            libc::iovec { iov_base: self.buf.as_mut_ptr().cast(), iov_len: self.buf.len() };
-        let mut control = [0u64; SPACE_WORDS];
-        // SAFETY: an all-zero msghdr is an empty message.
-        let mut msg: libc::msghdr = unsafe { mem::zeroed() };
-        msg.msg_iov = &mut iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = control.as_mut_ptr().cast();
-        msg.msg_controllen = SPACE as _;
-        let n = loop {
-            // SAFETY: `msg` points at `iov`, `self.buf` and `control`, all alive for the call.
-            let n = unsafe { libc::recvmsg(sock.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
-            if n >= 0 {
-                break n as usize;
-            }
-            let e = io::Error::last_os_error();
-            if e.kind() != io::ErrorKind::Interrupted {
-                return Err(e);
-            }
-        };
+        let mut space = [MaybeUninit::uninit(); SPACE];
+        let mut control = RecvAncillaryBuffer::new(&mut space);
+        let mut into = [IoSliceMut::new(&mut self.buf)];
+        let got = retry_on_intr(|| {
+            rustix::net::recvmsg(sock, &mut into, &mut control, RecvFlags::CMSG_CLOEXEC)
+        })?;
+        let n = got.bytes;
         let mut fds = Vec::new();
-        // SAFETY: the kernel wrote `msg_controllen` bytes of headers into `control`, and each
-        // SCM_RIGHTS payload holds fds it just installed here, owned by nothing else.
-        unsafe {
-            let mut c = libc::CMSG_FIRSTHDR(&msg);
-            while !c.is_null() {
-                if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_RIGHTS {
-                    let data = libc::CMSG_DATA(c).cast::<c_int>();
-                    let len = ((*c).cmsg_len as usize).saturating_sub(libc::CMSG_LEN(0) as usize);
-                    for i in 0..len / mem::size_of::<c_int>() {
-                        fds.push(OwnedFd::from_raw_fd(data.add(i).read_unaligned()));
-                    }
-                }
-                c = libc::CMSG_NXTHDR(&msg, c);
+        for m in control.drain() {
+            if let RecvAncillaryMessage::ScmRights(came) = m {
+                fds.extend(came);
             }
         }
         if self.failed.is_some() {
@@ -130,7 +86,7 @@ impl FdFrameReader {
         }
         let begun = self.frames.begun();
         // A read ends after the segment that carried an fd, so its frame is the last begun.
-        if msg.msg_flags & libc::MSG_CTRUNC != 0
+        if got.flags.contains(ReturnFlags::CTRUNC)
             || fds.len() > 1
             || (begun == before && !fds.is_empty())
         {
@@ -162,8 +118,10 @@ impl FdFrameReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use libc::c_int;
     use std::io::{Read, Write};
-    use std::os::fd::{AsFd, RawFd};
+    use std::mem;
+    use std::os::fd::{AsFd, AsRawFd, RawFd};
     use std::os::unix::net::UnixStream;
 
     fn frame(body: &[u8]) -> Vec<u8> {
@@ -280,9 +238,9 @@ mod tests {
     }
 
     #[test]
-    fn three_fds_overflowing_the_control_buffer_are_all_closed() {
+    fn six_fds_overflowing_the_control_buffer_are_all_closed() {
         let (a, b) = UnixStream::pair().unwrap();
-        let (reads, mut writers): (Vec<OwnedFd>, Vec<_>) = (0..3).map(|_| watched_pipe()).unzip();
+        let (reads, mut writers): (Vec<OwnedFd>, Vec<_>) = (0..6).map(|_| watched_pipe()).unzip();
         let raw: Vec<RawFd> = reads.iter().map(|r| r.as_raw_fd()).collect();
         send_raw(&a, &frame(b"A"), &raw);
         drop(reads);
