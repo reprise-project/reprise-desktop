@@ -24,7 +24,6 @@ pub struct Generated {
     gtk: Option<usize>,
     gtk_css: String,
     qt: Option<&'static str>,
-    gtk4: gtk4::Gtk4,
 }
 
 impl Generated {
@@ -119,7 +118,7 @@ pub fn update(generated: &mut Generated, cfg: &Config, icon_theme: &str, dirs: &
     let classic_theme = cfg.interface == reprisekit::interface::Interface::Classic
         && cfg.toolkits.gtk_theme == TOOLKIT_REPRISE
         && generated.gtk.is_some();
-    gtk4::update(&mut generated.gtk4, cfg, &dirs.config_home, classic_theme);
+    gtk4::update(cfg, &dirs.config_home, classic_theme);
     generated.qt = None;
     if writes_qt_palette(&cfg.toolkits.qt_platform_theme, colors) {
         if cfg.toolkits.qt_platform_theme == TOOLKIT_REPRISE && dirs.qt_tools.is_empty() {
