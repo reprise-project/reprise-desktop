@@ -713,52 +713,28 @@ fn rows_of(rects: &[Rectangle<i32, Buffer>], size: Size<i32, Physical>) -> Range
     top..bottom.max(top)
 }
 
+/// The whole picture, all of it reported as damage.
 fn draw<E: RenderElement<GlesRenderer>>(
     renderer: &mut GlesRenderer,
     readbacks: &mut Readbacks,
-    (size, scale, transform): View,
+    view: View,
     elements: &[E],
     clear: Color32F,
     target: Target<'_>,
 ) -> Result<Drawn, String> {
-    let mut tracker = OutputDamageTracker::new(size, scale, transform);
-    match target {
-        Target::Dmabuf(mut dmabuf) => {
-            let mut fb = renderer.bind(&mut dmabuf).map_err(|e| e.to_string())?;
-            let result = tracker
-                .render_output(renderer, &mut fb, 0, elements, clear)
-                .map_err(|e| format!("{e:?}"))?;
-            crate::gpufence::issued(renderer, &result.sync);
-            Ok(Drawn { sync: result.sync, shm: None, damage: vec![whole(size)] })
-        }
-        Target::Shm(buffer) => {
-            let fourcc = shm_fourcc(buffer, size)?;
-            let mut slot = readbacks.slot(renderer, Key { size, fourcc })?;
-            let mut fb = renderer.bind(slot.texture()).map_err(|e| e.to_string())?;
-            tracker
-                .render_output(renderer, &mut fb, 0, elements, clear)
-                .map_err(|e| format!("{e:?}"))?;
-            drop(fb);
-            let copy = ShmCopy {
-                buffer: buffer.clone(),
-                slot,
-                size,
-                copied: vec![whole(size)],
-                queued: false,
-            };
-            shm_drawn(renderer, copy, vec![whole(size)])
-        }
-    }
+    let region = (&[output_rect(view)][..], &mut crate::glass::Effects::default());
+    let drawn = draw_region(renderer, readbacks, view, elements, clear, target, region)?;
+    Ok(Drawn { damage: vec![whole(view.0)], ..drawn })
 }
 
 /// Draws `elements` where `region` (output pixels) lies. An shm buffer's frame is drawn into a
 /// pooled texture and only `region` copied out, so the texture's other pixels are never read. A
 /// framebuffer effect does read past its own place, so then the texture is drawn whole.
-fn draw_region(
+fn draw_region<E: RenderElement<GlesRenderer>>(
     renderer: &mut GlesRenderer,
     readbacks: &mut Readbacks,
     view: View,
-    elements: &[OutputElement],
+    elements: &[E],
     clear: Color32F,
     target: Target<'_>,
     (region, effects): (&[Rectangle<i32, Physical>], &mut crate::glass::Effects),
@@ -790,24 +766,20 @@ fn draw_region(
                 copied: region.iter().map(|r| to_buffer(view, *r)).collect(),
                 queued: false,
             };
-            shm_drawn(renderer, copy, Vec::new())
+            shm_drawn(renderer, copy)
         }
     }
 }
 
 /// Queues the read behind the render, or leaves it for `when_done` on a renderer that reads only
 /// once the render is done.
-fn shm_drawn(
-    renderer: &mut GlesRenderer,
-    mut copy: ShmCopy,
-    damage: Vec<Rectangle<i32, Buffer>>,
-) -> Result<Drawn, String> {
+fn shm_drawn(renderer: &mut GlesRenderer, mut copy: ShmCopy) -> Result<Drawn, String> {
     if !crate::readback::after_render(renderer) {
         copy.read(renderer)?;
     }
     let sync = crate::gpufence::sync_now(renderer)?;
     crate::gpufence::issued(renderer, &sync);
-    Ok(Drawn { sync, shm: Some(copy), damage })
+    Ok(Drawn { sync, shm: Some(copy), damage: Vec::new() })
 }
 
 /// Draws each pixel of `region` (output pixels) once, however many of its rectangles cover it.
@@ -1735,9 +1707,8 @@ impl<B: Kept> SessionDamage<B> {
         changed
     }
 
-    /// Where a frame into `buffer` draws, in output pixels: its damage (all of it for a buffer not
-    /// seen) and `asked`, what the client says changed in it, in buffer pixels. The buffer then
-    /// counts as holding the latest frame.
+    /// Where a frame into `buffer` draws: its damage (all of it for a buffer not seen) and `asked`,
+    /// what the client says changed in it. The buffer then counts as holding the latest frame.
     fn take(
         &mut self,
         view: View,
@@ -1750,7 +1721,11 @@ impl<B: Kept> SessionDamage<B> {
         };
         let mut cut = Vec::new();
         add(&mut cut, &within(asked, view.0));
-        region.extend(cut.into_iter().map(|r| from_buffer(view, r)));
+        // Only a session's client says so, and the view of a session is upright.
+        let upright = |r: Rectangle<i32, Buffer>| {
+            Rectangle::new((r.loc.x, r.loc.y).into(), (r.size.w, r.size.h).into())
+        };
+        region.extend(cut.into_iter().map(upright));
         if self.buffers.len() >= STREAM_BUFFERS {
             self.buffers.remove(0);
         }
@@ -1858,18 +1833,6 @@ fn to_buffer(view: View, r: Rectangle<i32, Physical>) -> Rectangle<i32, Buffer> 
     let to_buffer = transform.invert();
     let r = to_buffer.transform_rect_in(r, &to_buffer.transform_size(size));
     Rectangle::new((r.loc.x, r.loc.y).into(), (r.size.w, r.size.h).into())
-}
-
-fn from_buffer(view: View, r: Rectangle<i32, Buffer>) -> Rectangle<i32, Physical> {
-    let (size, _, transform) = view;
-    let to_buffer = transform.invert();
-    // `transform_rect_in` undoes a flipped transform with itself, a rotation with its inverse.
-    let back = match to_buffer.flipped() {
-        true => to_buffer,
-        false => to_buffer.invert(),
-    };
-    let r = Rectangle::<i32, Physical>::new((r.loc.x, r.loc.y).into(), (r.size.w, r.size.h).into());
-    back.transform_rect_in(r, &size)
 }
 
 fn whole(size: Size<i32, Physical>) -> Rectangle<i32, Buffer> {
@@ -2295,29 +2258,6 @@ mod tests {
         let (_, drawn) = frame(&mut d, hd(), 1, &[solid(&id, (200, 200, 2, 2))]);
         assert!(drawn.len() <= 16, "{} rectangles", drawn.len());
         assert!(covers(&drawn, rect(0, 0, 2, 2)) && covers(&drawn, rect(200, 200, 2, 2)));
-    }
-
-    #[test]
-    fn buffer_and_output_pixels_map_back_and_forth_under_every_transform() {
-        let r = Rectangle::<i32, Buffer>::new((10, 20).into(), (30, 40).into());
-        for transform in [
-            Transform::Normal,
-            Transform::_90,
-            Transform::_180,
-            Transform::_270,
-            Transform::Flipped,
-            Transform::Flipped90,
-            Transform::Flipped180,
-            Transform::Flipped270,
-        ] {
-            let view = (Size::new(1920, 1080), 1.0, transform);
-            let out = super::from_buffer(view, r);
-            assert!(
-                super::output_rect(view).contains_rect(out),
-                "{transform:?}: {out:?} lies on the output"
-            );
-            assert_eq!(super::to_buffer(view, out), r, "{transform:?} maps back");
-        }
     }
 
     fn capture_elements(
@@ -3665,6 +3605,7 @@ mod tests {
         assert_eq!(at(cx - f.x + 10, cy - f.y + 10), 0x0020_4060, "the client inside");
         assert_ne!(at(f.width / 2, (cy - f.y) / 2), 0x0020_4060, "the title bar above it");
         assert!(!picture.contains(&UNWRITTEN), "every pixel drawn");
+        assert_eq!(client.ext_ready(&s), Some(&[(0, 0, size.w, size.h)][..]), "reported whole");
         client.ext_end(&mut h, s);
     }
 
@@ -3925,7 +3866,6 @@ mod tests {
             let px = pixels(&mut renderer, &mut texture, (64, 48));
             let found = red_bounds(&px, (64, 48));
             assert_eq!(super::to_buffer(view, r), found, "{transform:?}, drawn whole");
-            assert_eq!(super::from_buffer(view, found), r, "{transform:?} back");
 
             let mut texture = filled(&mut renderer, (64, 48), CLEAR);
             let mut fb = renderer.bind(&mut texture).expect("bound");
