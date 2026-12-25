@@ -888,7 +888,7 @@ impl NetApp {
             };
             raised = true;
             match msg {
-                tray::TrayMsg::Exit => return self.quit(),
+                tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::Folder => {
                     self.hidden = false;
                     shown = Some(repriseapp::MAIN);
@@ -947,12 +947,6 @@ impl NetApp {
         }
     }
 
-    fn quit(&mut self) -> Reply {
-        if let Some(h) = &self.nm {
-            h.quit();
-        }
-        Reply::quit()
-    }
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         if self.folder.follow_look(&self.snapshot, ctx) {
             self.refit = true;
@@ -986,7 +980,7 @@ impl NetApp {
             Event::CloseRequest => {
                 // Without the tray icon nothing brings the window up again, so close means quit.
                 if self.tray.is_none() {
-                    return self.quit();
+                    return Reply::quit();
                 }
                 self.hidden = true;
                 return Reply::redraw();

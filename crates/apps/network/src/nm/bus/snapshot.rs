@@ -1,6 +1,6 @@
 use super::*;
 use futures_util::future::join_all;
-use zbus::{ObjectPath, Proxy};
+use zbus::ObjectPath;
 
 /// None when gone or refused, which leaves that part out of the snapshot and is logged.
 pub(super) async fn get_all(conn: &Connection, path: &str, iface: &str) -> Option<Props> {
@@ -13,53 +13,36 @@ pub(super) fn object(props: &Props, key: &str) -> Option<String> {
     (path != "/").then_some(path)
 }
 
-async fn paths(conn: &Connection, path: &str, iface: &str, method: &str) -> Vec<String> {
-    let p = match Proxy::new(conn, NAME, path.to_string(), iface).await {
-        Ok(p) => p,
-        Err(e) => {
-            log::debug!("no {iface} proxy for {path}: {e}");
-            return vec![];
-        }
+pub(super) fn object_paths(props: &Props, key: &str) -> Vec<String> {
+    strings(reprisebus::prop(props, key).unwrap_or_default())
+}
+
+fn strings(paths: Vec<zbus::OwnedObjectPath>) -> Vec<String> {
+    paths.iter().map(|p| p.as_str().to_string()).collect()
+}
+
+/// None as for [`get_all`].
+async fn read<T>(conn: &Connection, path: &str, iface: &str, method: &str) -> Option<T>
+where
+    T: for<'d> zbus::wire::DynamicDeserialize<'d>,
+{
+    let read = async {
+        let reply = conn.call_method(Some(NAME), path, Some(iface), method, &()).await?;
+        reply.body().deserialize()
     };
-    match p.call_method(method, &()).await {
-        Ok(reply) => match reply.body().deserialize::<Vec<zbus::OwnedObjectPath>>() {
-            Ok(v) => v.iter().map(|p| p.as_str().to_string()).collect(),
-            Err(e) => {
-                log::debug!("{method} on {path} did not deserialize: {e}");
-                vec![]
-            }
-        },
-        Err(e) => {
-            log::debug!("{method} on {path} failed: {e}");
-            vec![]
-        }
-    }
+    read.await.inspect_err(|e: &zbus::Error| log::debug!("{method} on {path} failed: {e}")).ok()
+}
+
+async fn paths(conn: &Connection, path: &str, iface: &str, method: &str) -> Vec<String> {
+    strings(read(conn, path, iface, method).await.unwrap_or_default())
 }
 
 /// The `GetSettings` reads go out together, so a rebuild waits one round trip.
 pub(super) async fn saved(conn: &Connection) -> Vec<(String, HashMap<String, Props>)> {
     let list = paths(conn, SETTINGS_PATH, SETTINGS_IFACE, "ListConnections").await;
     join_all(list.into_iter().map(|path| async move {
-        let p = match Proxy::new(conn, NAME, path.clone(), CONNECTION_IFACE).await {
-            Ok(p) => p,
-            Err(e) => {
-                log::debug!("no connection proxy for {path}: {e}");
-                return None;
-            }
-        };
-        match p.call_method("GetSettings", &()).await {
-            Ok(reply) => match reply.body().deserialize::<HashMap<String, Props>>() {
-                Ok(s) => Some((path, s)),
-                Err(e) => {
-                    log::debug!("the settings of {path} did not deserialize: {e}");
-                    None
-                }
-            },
-            Err(e) => {
-                log::debug!("GetSettings on {path} failed: {e}");
-                None
-            }
-        }
+        let settings = read(conn, &path, CONNECTION_IFACE, "GetSettings").await?;
+        Some((path, settings))
     }))
     .await
     .into_iter()
@@ -88,13 +71,7 @@ pub(super) async fn build(
         log::info!("NetworkManager is not answering");
         return Snapshot::default();
     };
-    let active_paths = manager_props
-        .get("ActiveConnections")
-        .and_then(|v| Vec::<zbus::OwnedObjectPath>::try_from(v.clone()).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| p.as_str().to_string())
-        .collect();
+    let active_paths = object_paths(&manager_props, "ActiveConnections");
     let (devices, actives) = futures_util::join!(
         paths(conn, MANAGER_PATH, NAME, "GetDevices"),
         get_all_of(conn, active_paths, ACTIVE_IFACE),
@@ -118,10 +95,7 @@ pub(super) async fn build(
             *seen = (*seen).max(state);
         }
         if primary_active.as_deref() == Some(path.as_str()) {
-            primary = props
-                .get("Devices")
-                .and_then(|v| Vec::<zbus::OwnedObjectPath>::try_from(v.clone()).ok())
-                .and_then(|d| d.first().map(|p| p.as_str().to_string()));
+            primary = object_paths(&props, "Devices").into_iter().next();
         }
     }
     for vpn in &mut vpns {
@@ -161,25 +135,19 @@ pub(super) async fn build(
             },
         );
         let aps = get_all_of(conn, ap_paths, AP_IFACE).await;
-        let active_ap =
-            wifi.then(|| link.as_ref().and_then(|p| object(p, "ActiveAccessPoint"))).flatten();
+        let link = link.unwrap_or_default();
+        let active_ap = wifi.then(|| object(&link, "ActiveAccessPoint")).flatten();
         let dhcp = dhcp4_path.is_some();
         let dhcp4 =
             dhcp4.and_then(|d| d.get("Options").and_then(|v| Props::try_from(v.clone()).ok()));
-        let radio = Radio::of(&props, link.as_ref().unwrap_or(&Props::new()));
+        let radio = Radio::of(&props, &link);
         let known_ssids = known_on(saved, &radio, me);
         let hotspot = object(&props, "ActiveConnection")
             .and_then(|a| profile_of.get(&a))
             .and_then(|c| hotspots.get(c))
             .cloned();
         let running = object(&props, "ActiveConnection").and_then(|a| profile_of.get(&a).cloned());
-        let available: Vec<String> = props
-            .get("AvailableConnections")
-            .and_then(|v| Vec::<zbus::OwnedObjectPath>::try_from(v.clone()).ok())
-            .unwrap_or_default()
-            .iter()
-            .map(|p| p.as_str().to_string())
-            .collect();
+        let available = object_paths(&props, "AvailableConnections");
         let (mut profile, mut active_wifi) =
             device_profiles(wifi, running.as_deref(), &available, saved);
         for p in profile.iter_mut().chain(active_wifi.iter_mut()) {
@@ -190,8 +158,7 @@ pub(super) async fn build(
         let mut device = fold_device(&DeviceProps {
             path: path.clone(),
             device: props,
-            wired: (!wifi).then(|| link.clone().unwrap_or_default()),
-            wireless: wifi.then(|| link.clone().unwrap_or_default()),
+            link,
             ip4,
             ip6,
             dhcp4,

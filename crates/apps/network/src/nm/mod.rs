@@ -63,19 +63,6 @@ pub struct Lease {
     pub server: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Ip6 {
-    pub addr: String,
-    pub prefix: u8,
-}
-
-impl Ip6 {
-    /// An address in fe80::/10.
-    pub fn link_local(&self) -> bool {
-        self.addr.parse::<std::net::Ipv6Addr>().is_ok_and(|a| a.segments()[0] & 0xffc0 == 0xfe80)
-    }
-}
-
 pub fn subnet_mask(prefix: u8) -> String {
     let bits: u32 = match prefix {
         0 => 0,
@@ -237,7 +224,8 @@ pub struct Device {
     /// The address in use now.
     pub mac: String,
     pub ip4: Option<Ip4>,
-    pub ip6: Vec<Ip6>,
+    /// Addresses without their prefix length.
+    pub ip6: Vec<String>,
     pub wifi: Option<Wifi>,
     pub hotspot: Option<String>,
     /// Devices joined to the hotspot; None when that is not known.
@@ -522,8 +510,8 @@ pub fn shell_names(kinds: &[Kind]) -> Vec<String> {
 pub struct DeviceProps {
     pub path: String,
     pub device: Props,
-    pub wired: Option<Props>,
-    pub wireless: Option<Props>,
+    /// Those of the device's `Wired` or `Wireless` interface.
+    pub link: Props,
     pub ip4: Option<Props>,
     pub ip6: Option<Props>,
     /// The `Options` of the device's `Dhcp4Config`.
@@ -563,11 +551,9 @@ pub fn fold_device(props: &DeviceProps) -> Device {
     let kind = if uint(&props.device, "DeviceType") == 2 { Kind::Wifi } else { Kind::Wired };
     let driver = text(&props.device, "Driver");
     let product = if driver.is_empty() { iface.clone() } else { format!("{driver} ({iface})") };
-    let wired = props.wired.clone().unwrap_or_default();
-    let wireless = props.wireless.clone().unwrap_or_default();
     let speed_mbit = match kind {
-        Kind::Wired => uint(&wired, "Speed"),
-        Kind::Wifi => uint(&wireless, "Bitrate") / 1000,
+        Kind::Wired => uint(&props.link, "Speed"),
+        Kind::Wifi => uint(&props.link, "Bitrate") / 1000,
     };
     Device {
         path: props.path.clone(),
@@ -577,20 +563,13 @@ pub fn fold_device(props: &DeviceProps) -> Device {
         product,
         state: State::from_code(uint(&props.device, "State")),
         managed: flag(&props.device, "Managed"),
-        carrier: kind == Kind::Wifi || flag(&wired, "Carrier"),
+        carrier: kind == Kind::Wifi || flag(&props.link, "Carrier"),
         speed_mbit,
         connected_since: None,
         mac: text(&props.device, "HwAddress"),
         ip4: (props.ip4.as_ref()).and_then(|m| fold_ip4(m, props.dhcp, props.dhcp4.as_ref())),
         ip6: (props.ip6.as_ref())
-            .map(|m| {
-                (dicts(m, "AddressData").iter())
-                    .map(|a| Ip6 {
-                        addr: text(a, "address"),
-                        prefix: uint(a, "prefix").min(128) as u8,
-                    })
-                    .collect()
-            })
+            .map(|m| dicts(m, "AddressData").iter().map(|a| text(a, "address")).collect())
             .unwrap_or_default(),
         wifi: (kind == Kind::Wifi).then(|| fold_wifi(props)),
         hotspot: props.hotspot.clone(),
@@ -659,10 +638,7 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
         active_ssid: active.map(|a| a.ssid.to_string()),
         strength: active.map(|a| a.strength).unwrap_or(0),
         aps,
-        last_scan: (props.wireless.as_ref())
-            .and_then(|w| w.get("LastScan"))
-            .and_then(|v| i64::try_from(v.clone()).ok())
-            .unwrap_or(-1),
+        last_scan: reprisebus::prop(&props.link, "LastScan").unwrap_or(-1),
         saved: props.known_ssids.clone(),
     }
 }
@@ -928,39 +904,13 @@ pub enum Cmd {
     LoadKeys,
     /// Delete the keys kept for profile `uuid`, which then asks at each connect, and list again.
     RemoveKeys(String),
-    Quit,
 }
 
 impl Cmd {
     /// For the log, where a command's fields may name a login or hold typed settings.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Cmd::Connect { .. } => "Connect",
-            Cmd::Disconnect(_) => "Disconnect",
-            Cmd::SaveWifi { .. } => "SaveWifi",
-            Cmd::SaveIp4 { .. } => "SaveIp4",
-            Cmd::Disable(_) => "Disable",
-            Cmd::Enable(_) => "Enable",
-            Cmd::Repair(_) => "Repair",
-            Cmd::VpnUp(_) => "VpnUp",
-            Cmd::VpnDown(_) => "VpnDown",
-            Cmd::LoadVpn(_) => "LoadVpn",
-            Cmd::SaveWireGuard { .. } => "SaveWireGuard",
-            Cmd::SavePluginVpn { .. } => "SavePluginVpn",
-            Cmd::DeleteVpn(_) => "DeleteVpn",
-            Cmd::Forget { .. } => "Forget",
-            Cmd::RenameProfile { .. } => "RenameProfile",
-            Cmd::Import { .. } => "Import",
-            Cmd::Hotspot { .. } => "Hotspot",
-            Cmd::StopHotspot(_) => "StopHotspot",
-            Cmd::Rescan(_) => "Rescan",
-            Cmd::Scan(_) => "Scan",
-            Cmd::Airplane(_) => "Airplane",
-            Cmd::Refresh => "Refresh",
-            Cmd::LoadKeys => "LoadKeys",
-            Cmd::RemoveKeys(_) => "RemoveKeys",
-            Cmd::Quit => "Quit",
-        }
+    pub fn name(&self) -> String {
+        let all = format!("{self:?}");
+        all.split([' ', '(']).next().unwrap_or_default().to_owned()
     }
 }
 
@@ -1670,11 +1620,7 @@ mod tests {
                 ("Driver", Variant::from("e1000e")),
                 ("HwAddress", Variant::from("52:54:00:12:34:56")),
             ]),
-            wired: Some(props(vec![
-                ("Speed", Variant::from(1000u32)),
-                ("Carrier", Variant::from(true)),
-            ])),
-            wireless: None,
+            link: props(vec![("Speed", Variant::from(1000u32)), ("Carrier", Variant::from(true))]),
             ip4: Some(props(vec![
                 ("AddressData", Variant::from(vec![address])),
                 ("Gateway", Variant::from("10.0.0.1")),
@@ -1721,8 +1667,7 @@ mod tests {
             })
         );
         assert_eq!(d.mac, "52:54:00:12:34:56");
-        assert_eq!(d.ip6, vec![Ip6 { addr: "fe80::5054:ff:fe12:3456".into(), prefix: 64 }]);
-        assert!(d.ip6[0].link_local());
+        assert_eq!(d.ip6, ["fe80::5054:ff:fe12:3456"]);
         assert_eq!(d.wifi, None);
     }
 
@@ -1746,8 +1691,7 @@ mod tests {
                 ("Managed", Variant::from(true)),
                 ("Driver", Variant::from("iwlwifi")),
             ]),
-            wired: None,
-            wireless: Some(props(vec![("Bitrate", Variant::from(130000u32))])),
+            link: props(vec![("Bitrate", Variant::from(130000u32))]),
             ip4: None,
             ip6: None,
             dhcp4: None,

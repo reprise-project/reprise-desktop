@@ -38,7 +38,7 @@ pub fn translate(msg: Msg, shape: &MenuShape) -> Option<TrayMsg> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuShape {
     /// The primary device's; the first row disables a managed one, else enables it.
     pub managed: bool,
@@ -49,19 +49,6 @@ pub struct MenuShape {
     pub vpns: Vec<(u64, String, bool)>,
     /// None hides the row: the machine has no radio switch.
     pub airplane: Option<Mode>,
-}
-
-impl Default for MenuShape {
-    fn default() -> Self {
-        MenuShape {
-            managed: true,
-            has_wifi: false,
-            has_device: false,
-            hotspot_on: false,
-            vpns: vec![],
-            airplane: None,
-        }
-    }
 }
 
 /// Rows and their separators go together, so two separators never meet.
@@ -597,6 +584,7 @@ mod tests {
 
     fn full() -> MenuShape {
         MenuShape {
+            managed: true,
             has_wifi: true,
             has_device: true,
             vpns: vec![(1, "Away".into(), true), (2, "Work".into(), false)],
