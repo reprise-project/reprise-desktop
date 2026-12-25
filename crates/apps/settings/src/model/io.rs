@@ -23,25 +23,6 @@ const WALLPAPER: Key = k("wallpaper", "image");
 const HIGH_CONTRAST_RESTORE: Key = k("accessibility", "high_contrast_restore");
 const HIGH_CONTRAST_RESTORE_SCHEME: Key = k("accessibility", "high_contrast_restore_scheme");
 
-/// Read for the Appearance sample and never written: no page sets them.
-fn read_glass_optics(doc: &DocumentMut, s: &mut Settings) {
-    let int = |v: &Value| v.as_integer().and_then(|i| u8::try_from(i).ok());
-    if let Some(t) = get(doc, &k("glass", "transmission"))
-        .and_then(Item::as_array)
-        .map(|a| a.iter().filter_map(int).filter(|&c| c <= 100).collect::<Vec<u8>>())
-        .and_then(|t| <[u8; 3]>::try_from(t).ok())
-    {
-        s.glass_transmission = t;
-    }
-    if let Some(l) = get(doc, &k("glass", "inactive_lift"))
-        .and_then(Item::as_value)
-        .and_then(int)
-        .filter(|&l| l <= reprisekit::glass::INACTIVE_LIFT_MAX)
-    {
-        s.glass_inactive_lift = l;
-    }
-}
-
 fn defaults_in(doc: &DocumentMut) -> Settings {
     let text = |key| get(doc, key).and_then(Item::as_str).unwrap_or("");
     Settings::for_look(text(&INTERFACE), text(&GLASS_STYLE))
@@ -66,7 +47,6 @@ pub fn load(text: &str) -> Settings {
     if lies_on_scheme(&s.interface, &s.color_scheme) && get(&doc, &WALLPAPER).is_none() {
         s.wallpaper.clear();
     }
-    read_glass_optics(&doc, &mut s);
     if let Some(list) = get(&doc, &KEYBINDS).and_then(read_shortcuts) {
         use repriseconf::keybind::{NONE, layered, same};
         // A default's "none" stays a row, shown and re-enabled from the list:
