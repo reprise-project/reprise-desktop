@@ -1,52 +1,20 @@
 //! The session's one undo history: every Explorer window, the desktop and Explorer's file jobs push
-//! to it and undo from it. The runtime directory can outlive a session, so the compositor removes the
-//! history when a new session starts ([`SharedUndo::forget`]).
+//! to it and undo from it, in `$XDG_RUNTIME_DIR/reprise-undo`. It is rewritten whole through a
+//! rename under `reprise-undo.lock`; readers take no lock.
 //!
-//! `$XDG_RUNTIME_DIR/reprise-undo` holds the newest [`super::CAP`] entries that fit in [`MAX_SIZE`],
-//! then the Redo list's. It is rewritten whole through a rename under an exclusive lock on
-//! `reprise-undo.lock`; readers take no lock and reparse only when it changed. The labels and entry
-//! ids of the Undo and Redo rows sit at its head ([`SharedUndo::heads`]), so a host's loop reads no
-//! more. Without a runtime directory the history is the process's own.
-//!
-//! The locks beside it are taken in the order a bin's own, `.run`, `.putting`, `.lock`. A bin's is
-//! never waited for, and nobody waits for a job:
-//! - `.run`: held by an undo or redo until what it leaves is back ([`Running`]), so that no other Undo
-//!   reverses the entry below a half-reversed one;
-//! - `.turning`: shared by a Rotate, whose entry lands at its end ([`SharedUndo::hold_for_rotate`]);
-//! - `.clearing`: shared by a clear that waits to land ([`Hold::Clear`]);
-//! - `.putting`: shared by every job that moves items into or out of the bins until its steps are in
-//!   the history ([`SharedUndo::hold_bins`]), which till then does not name what the job needs.
-//!
-//! One clearing at a time, over all processes, cuts a bin back to its limit
-//! ([`crate::bincap::Clearing`]): it takes items out while no job shares `.putting` and erases them
-//! after that ([`SharedUndo::make_room`]). `.putting` lists the bins that wait for it
-//! ([`waiting_line`]) from their first item on, so a killed job's is there too. A bin listed again
-//! while it is cleared got newer items, so the clearing starts over. Who finds a bin being cleared
-//! leaves it listed, and that clearing reads the list again once it let go.
-//!
-//! An edit acts on the history as reread under the lock and counts only once written back. One the
-//! lock keeps out past [`PATIENCE`], or that cannot read or write the file, changes nothing:
-//! - a take returns nothing, so that Undo does nothing;
-//! - a push or a `forget_gone` is dropped: every step checks its item before it acts, so Undo past a
-//!   lost entry still never reverses the wrong item. A Delete's push, which owns its copy, is first
-//!   retried for up to [`RETRY_FOR`];
-//! - a put-back, a clear or a `forget_erased` is retried on a thread of its own for up to
-//!   [`RETRY_FOR`], holding `.run` so that no Undo reaches past it. A clear shares `.clearing` at once,
-//!   which turns every take away, and takes `.run` once the running undo ends. A process about to quit
-//!   waits for it ([`SharedUndo::settle`]).
-//!
-//! The copies Deletes in zips keep live in [`SharedUndo::kept_dir`]; the history stores each by name.
-//! An entry owns its copy: an edit that drops the entry removes it under the lock, a take hands it to
-//! the undo, and [`SharedUndo::forget`] removes every copy no undo holds.
-//!
-//! An entry of an unknown kind makes the whole history unreadable, so an older process beside a newer
-//! one starts over rather than reaching past it.
+//! The other locks beside it are taken in the order `.run`, `.putting`, `.lock`, and nobody waits
+//! for a job:
+//! - `.run`: an undo or redo, until what it leaves is back ([`Running`]);
+//! - `.turning`: a Rotate ([`SharedUndo::hold_for_rotate`]);
+//! - `.clearing`: a clear that waits to land ([`Hold::Clear`]);
+//! - `.putting`: a job that moves items into or out of the bins, until the history names what it
+//!   needs ([`SharedUndo::hold_bins`]).
 
 use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -58,7 +26,8 @@ use super::{
     Dates, EntryId, FileId, Label, Landed, MergeStep, MergedFrom, Redo, Replaced, Reversed,
     Rewrote, Undo, UndoStack, Undoable, ZipFile,
 };
-use crate::bincap::{Clearing, Room};
+use crate::bincap::Room;
+use crate::bindir::BinDir;
 use crate::flock::Locked;
 use crate::rights::Stand;
 use crate::trash::{Bins, Trashed};
@@ -217,8 +186,7 @@ pub struct Filled {
     items: HashSet<PathBuf>,
     /// Each with the name of the last item that a Delete sent there.
     bins: BTreeMap<PathBuf, Option<OsString>>,
-    /// `.putting`, and the share of it.
-    hold: Option<(PathBuf, Locked)>,
+    hold: Option<Locked>,
 }
 
 impl Filled {
@@ -236,14 +204,8 @@ impl Filled {
         }
     }
 
-    /// Lists the bin of `files` as waiting when it is new.
     fn fill(&mut self, files: &Path) -> Option<&mut Option<OsString>> {
         let root = crate::trash::bin_root(files).ok()?;
-        if !self.bins.contains_key(root)
-            && let Some((putting, _shared)) = &self.hold
-        {
-            list_waiting(putting, [(root, None)]);
-        }
         Some(self.bins.entry(root.into()).or_default())
     }
 }
@@ -359,7 +321,8 @@ impl SharedUndo {
         Ok(r)
     }
 
-    /// `edit`, dropped with a warning when it fails.
+    /// `edit`, dropped with a warning when it fails. Undo past a lost entry reverses no wrong item,
+    /// as every step checks its own.
     fn edit_or_drop(&self, what: &str, f: impl FnOnce(&mut UndoStack)) {
         if let Err(e) = self.edit(f) {
             self.warn(what, &e);
@@ -500,164 +463,73 @@ impl SharedUndo {
     /// until it hands what this collects to its own.
     pub(crate) fn hold_bins(&self) -> Filled {
         let hold = self.file.as_ref().and_then(|file| {
-            let putting = beside(file, ".putting");
-            let shared = hold_shared(&putting, Some(PUT_PATIENCE))
+            hold_shared(&beside(file, ".putting"), Some(PUT_PATIENCE))
                 .inspect_err(|e| self.warn("a job does not hold the bins", e))
-                .ok()?;
-            Some((putting, shared))
+                .ok()
         });
         Filled { hold, ..Filled::default() }
     }
 
-    /// Cuts the bins of `filled` back to their limits, oldest first, up to the first item that
-    /// `filled` or the history needs; after a Delete that ends alone up to its last item, and what
-    /// went leaves the history. While another job runs they wait for the last to end. While another
-    /// clearing has a bin, that one goes on with it. A process's own history knows no other job, so
-    /// there only a Delete makes room. Returns what a Delete's room took.
+    /// Cuts the bins of `filled` back to their limits, oldest first; returns what went. While
+    /// another job runs nothing goes, and the bin waits for the next Delete.
     pub fn make_room(&self, bins: &Bins, filled: Filled) -> Vec<PathBuf> {
-        let Some(file) = &self.file else {
-            return self.make_own_room(bins, &filled);
-        };
-        let Some((items, roots)) = self.let_go(file, filled) else {
-            return Vec::new();
-        };
-        (roots.iter()).flat_map(|root| self.cut_back(file, bins, root, &items)).collect()
-    }
-
-    /// [`SharedUndo::make_room`], also for every bin another job left waiting, as a killed one did.
-    /// For Explorer alone: a bin on a drive that stopped answering hangs only the thread it has
-    /// here.
-    pub fn make_all_room(&self, bins: &Bins, filled: Filled) {
-        let Some(file) = &self.file else {
-            self.make_own_room(bins, &filled);
-            return;
-        };
-        let Some((items, mut roots)) = self.let_go(file, filled) else {
-            return;
-        };
-        let left = (self.alone(file, |putting| self.waiting(putting)))
-            .and_then(Result::ok)
-            .unwrap_or_default();
-        roots.extend(left.into_keys().filter(|root| bins.is_root(root)));
-        roots.sort();
-        roots.dedup();
-        let items = &items;
-        std::thread::scope(|threads| {
-            for root in &roots {
-                let spawned = std::thread::Builder::new()
-                    .name("reprise-bin-room".into())
-                    .spawn_scoped(threads, move || self.cut_back(file, bins, root, items));
-                if let Err(e) = spawned {
-                    self.warn("left a bin over its limit", &e);
-                }
-            }
-        });
-    }
-
-    fn make_own_room(&self, bins: &Bins, filled: &Filled) -> Vec<PathBuf> {
+        let Filled { items, bins: filled, hold } = filled;
+        // What a later job sends to one bin while another is erased is not this job's to take.
+        let mut filled: Vec<_> =
+            filled.iter().map(|(root, last)| (root, last, crate::bincap::stamp(root))).collect();
+        drop(hold);
+        // A drive may have stopped answering.
+        filled.sort_by_key(|(root, ..)| **root != bins.home);
         let mut purged = Vec::new();
-        for (root, last) in &filled.bins {
-            let Some(last) = last else { continue };
-            if let Ok(clearing) = Clearing::start(bins, root) {
-                purged.extend(bins.make_room(root, &clearing, last, |room| {
-                    let (gone, more) = take_some(room, |_| true);
-                    self.forget_gone(&gone);
-                    more
-                }));
+        for (root, last, seen) in filled {
+            // The process's own history does not know what other jobs need.
+            if self.file.is_none() && last.is_none() {
+                continue;
+            }
+            match self.cut_back(bins, (root, seen), last.as_deref(), &items) {
+                Ok(went) => purged.extend(went),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => self.warn("left a bin over its limit", &e),
             }
         }
         purged
     }
 
-    /// Ends a job's hold and returns its items and its bins, which stay listed. None for a Delete
-    /// while another job runs.
-    fn let_go(&self, file: &Path, filled: Filled) -> Option<(HashSet<PathBuf>, Vec<PathBuf>)> {
-        let Filled { items, bins, hold } = filled;
-        if hold.is_none() {
-            self.wait_for_room(file, bins.keys().map(PathBuf::as_path));
-        }
-        drop(hold);
-        let mut lasts = (bins.iter())
-            .filter_map(|(root, last)| Some((root.as_path(), Some(last.as_deref()?))))
-            .peekable();
-        if lasts.peek().is_some() {
-            self.alone(file, |_| list_waiting(&beside(file, ".putting"), lasts))?;
-        }
-        Some((items, bins.into_keys().collect()))
-    }
-
-    /// Goes on for as long as `root` is listed. `items` are what the job sent. Returns what a
-    /// Delete's room took.
+    /// After a Delete all but its `last` item may go; after any other job what it sent there, the
+    /// `items`, stays with what the history needs. `seen` is the bin's stamp at the job's end.
     fn cut_back(
         &self,
-        file: &Path,
         bins: &Bins,
-        root: &Path,
+        (root, seen): (&Path, Option<crate::bincap::Stamp>),
+        last: Option<&OsStr>,
         items: &HashSet<PathBuf>,
-    ) -> Vec<PathBuf> {
-        let mut purged = Vec::new();
+    ) -> io::Result<Vec<PathBuf>> {
+        let bin = BinDir::open(root)?;
+        let Some(left) = self.alone(|| bin.left_aside()) else {
+            return Ok(Vec::new());
+        };
+        for aside in left {
+            if let Err(e) = bin.erase_aside(&aside) {
+                log::warn!("trash: a killed clearing's rest stays in {}: {e}", root.display());
+            }
+        }
         // A long history is read here, and found unchanged under the hold.
         let mut needed = Needed::default();
         self.needs(&mut needed, Path::new(""));
-        let listed =
-            |putting: &File| -> io::Result<bool> { Ok(self.waiting(putting)?.contains_key(root)) };
-        while let Some(Ok(true)) = self.alone(file, listed) {
-            let clearing = Clearing::start(bins, root);
-            // That one reads the list again once it let go.
-            if matches!(&clearing, Err(e) if e.kind() == io::ErrorKind::WouldBlock) {
-                break;
-            }
-            let keep = match self.alone(file, |putting| take_waiting(putting, root)) {
-                Some(Ok(keep)) => keep,
-                Some(Err(e)) => {
-                    self.warn("left the bins over their limits", &e);
-                    break;
-                }
-                None => break,
-            };
-            let clearing = match clearing {
-                Ok(clearing) => clearing,
-                Err(e) => {
-                    // One that is not there needs no room.
-                    if e.kind() != io::ErrorKind::NotFound {
-                        self.warn("left a bin over its limit", &e);
-                    }
-                    continue;
-                }
-            };
-            #[cfg(test)]
-            crate::bindir::clearing_at(crate::bindir::ClearingStep::Taken);
-            let mut stopped = false;
-            let last = keep.as_deref().unwrap_or_default();
-            let went = bins.make_room(root, &clearing, last, |room| {
-                let looked = self.alone(file, |putting| {
-                    // A job that ended meanwhile sent newer items than the one to keep.
-                    if !matches!(listed(putting), Ok(false)) {
-                        return false;
-                    }
-                    let (mut gone, more) = take_some(room, |files| {
-                        keep.is_some() || !(items.contains(files) || self.needs(&mut needed, files))
-                    });
-                    gone.retain(|files| self.needs(&mut needed, files));
-                    // While no Delete can send another item there under these names.
-                    self.forget_gone(&gone);
-                    more
+        let cap = bins.limit(root).unwrap_or(u64::MAX);
+        let keep = last.unwrap_or_default();
+        Ok(crate::bincap::make_room((root, &bin), seen, cap, keep, |room| {
+            let looked = self.alone(|| {
+                let (mut gone, more) = take_some(room, |files| {
+                    last.is_some() || !(items.contains(files) || self.needs(&mut needed, files))
                 });
-                stopped |= looked.is_none();
-                looked.unwrap_or(false)
+                gone.retain(|files| self.needs(&mut needed, files));
+                // While no Delete can send another item there under these names.
+                self.forget_gone(&gone);
+                more
             });
-            if keep.is_some() {
-                purged.extend(went);
-            }
-            if stopped {
-                self.wait_for_room(file, [root]);
-            }
-        }
-        purged
-    }
-
-    fn waiting(&self, putting: &File) -> io::Result<BTreeMap<PathBuf, Option<OsString>>> {
-        waiting(putting).inspect_err(|e| self.warn("cannot read which bins wait for room", e))
+            looked.unwrap_or(false)
+        }))
     }
 
     /// Whether an entry puts the bin item `files` back; yes when the history cannot be read. `known`
@@ -676,25 +548,14 @@ impl SharedUndo {
         known.as_ref().is_some_and(|(_, all)| all.contains(files))
     }
 
-    /// Lists the bins `roots` in `.putting`, sharing it as [`SharedUndo::alone`] shortens it.
-    fn wait_for_room<'a>(&self, file: &Path, roots: impl IntoIterator<Item = &'a Path>) {
-        let mut roots = roots.into_iter().peekable();
-        if roots.peek().is_none() {
-            return;
-        }
-        let putting = beside(file, ".putting");
-        match hold_shared(&putting, Some(PUT_PATIENCE)) {
-            Ok(_shared) => list_waiting(&putting, roots.map(|root| (root, None))),
-            Err(e) => self.warn("left a bin over its limit", &e),
-        }
-    }
-
-    /// Runs `f` on `.putting` while no job shares it, else None. An older Reprise's undo holds
-    /// `.run` alone. The patience outlasts another clearing's look, so of two jobs that end
-    /// together one clears.
-    fn alone<R>(&self, file: &Path, f: impl FnOnce(&File) -> R) -> Option<R> {
-        let putting = hold(&beside(file, ".putting"), Some(PATIENCE)).ok()?;
-        (!busy(&beside(file, ".run"), Some(TAKE_PATIENCE))).then(|| f(&putting))
+    /// Runs `f` while no job shares `.putting`, else None. It waits for nobody, so of two jobs the
+    /// last to end clears and keeps its own item. An older Reprise's undo holds `.run` alone.
+    fn alone<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+        let Some(file) = &self.file else {
+            return Some(f());
+        };
+        let _putting = hold(&beside(file, ".putting"), None).ok()?;
+        (!busy(&beside(file, ".run"), Some(TAKE_PATIENCE))).then(f)
     }
 
     pub fn forget_gone(&self, files: &[PathBuf]) {
@@ -1063,52 +924,6 @@ fn hold_for_clear(file: &Path) -> Running {
     }
 }
 
-/// A bin's line in `.putting`: the name of the item its room is to keep, if a Delete that ended
-/// alone sent it, then the bin's path. A name holds no `/` and the path starts with one, so the two
-/// are told apart.
-fn waiting_line(root: &Path, keep: Option<&OsStr>) -> Vec<u8> {
-    let keep = keep.unwrap_or_default().as_bytes();
-    [keep, root.as_os_str().as_bytes(), b"\0"].concat()
-}
-
-/// Reads a [`waiting_line`] without its end.
-fn read_waiting_line(line: &[u8]) -> Option<(PathBuf, Option<OsString>)> {
-    let (keep, root) = line.split_at(line.iter().position(|&b| b == b'/')?);
-    let keep = (!keep.is_empty()).then(|| OsStr::from_bytes(keep).into());
-    Some((OsStr::from_bytes(root).into(), keep))
-}
-
-/// The caller holds `putting`.
-fn list_waiting<'a>(putting: &Path, bins: impl IntoIterator<Item = (&'a Path, Option<&'a OsStr>)>) {
-    let text: Vec<u8> =
-        (bins.into_iter()).flat_map(|(root, keep)| waiting_line(root, keep)).collect();
-    let listed =
-        (OpenOptions::new().append(true).open(putting)).and_then(|mut f| f.write_all(&text));
-    if let Err(e) = listed {
-        log::warn!("reprisefs: cannot list a bin that waits for its room: {e}");
-    }
-}
-
-/// Each bin with its last line's item.
-fn waiting(mut putting: &File) -> io::Result<BTreeMap<PathBuf, Option<OsString>>> {
-    let mut text = Vec::new();
-    putting.rewind()?;
-    putting.read_to_end(&mut text)?;
-    Ok((text.split(|&b| b == 0)).filter_map(read_waiting_line).collect())
-}
-
-/// Takes `root` off the list; returns its item there ([`waiting`]).
-fn take_waiting(mut putting: &File, root: &Path) -> io::Result<Option<OsString>> {
-    let mut left = waiting(putting)?;
-    let last = left.remove(root).flatten();
-    let text: Vec<u8> =
-        (left.iter()).flat_map(|(root, last)| waiting_line(root, last.as_deref())).collect();
-    putting.set_len(0)?;
-    putting.rewind()?;
-    putting.write_all(&text)?;
-    Ok(last)
-}
-
 /// Takes the oldest items that `may_go`, for one [`LOOK`]. Returns their `files/` paths and whether
 /// there may be more.
 fn take_some(room: &mut Room, mut may_go: impl FnMut(&Path) -> bool) -> (Vec<PathBuf>, bool) {
@@ -1268,7 +1083,8 @@ fn entry_bytes((id, u): &(EntryId, Undoable)) -> Vec<u8> {
     out.0
 }
 
-/// The history [`encode`] wrote, its copies in `kept`.
+/// The history [`encode`] wrote, its copies in `kept`. An entry of an unknown kind makes it all
+/// unreadable, so that an older process starts over and reaches past none.
 fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
     if data.len() as u64 > MAX_SIZE {
         return None;
@@ -2461,6 +2277,13 @@ mod tests {
             self.bins.trash_only(&self.file(name), None).unwrap()
         }
 
+        /// Ends a put that sent `files` there.
+        fn end_put(&self, undos: &SharedUndo, files: &Path) {
+            let mut put = undos.hold_bins();
+            put.add([files.to_path_buf()]);
+            undos.make_room(&self.bins, put);
+        }
+
         fn names(&self) -> Vec<String> {
             let files = std::fs::read_dir(self.dir.join("Trash/files")).unwrap();
             let mut all: Vec<_> =
@@ -2545,17 +2368,15 @@ mod tests {
         let mut delete = b.hold_bins();
         let deleted = bin.trash("deleted");
         delete.deleted(&deleted.files);
-        let mut put = a.hold_bins();
         let replaced = bin.trash("replaced");
-        put.add([replaced.files.clone()]);
-        a.push(Undoable::Trash(replaced));
-        a.make_room(&bin.bins, put);
+        a.push(Undoable::Trash(replaced.clone()));
+        bin.end_put(&a, &replaced.files);
         assert_eq!(bin.names(), ["deleted", "older", "replaced"]);
         b.push(Undoable::Trash(deleted));
         // As if killed: its hold goes and nothing else happens.
         drop(delete);
-        a.make_all_room(&bin.bins, Filled::default());
-        assert_eq!(bin.names(), ["deleted", "replaced"], "the bin was on the list");
+        bin.end_put(&a, &replaced.files);
+        assert_eq!(bin.names(), ["deleted", "replaced"]);
     }
 
     #[test]
@@ -2570,12 +2391,12 @@ mod tests {
         let child = Paused::fork();
         // The child's copy of the open file keeps the lock.
         drop(other);
-        bin.bins.trash(&bin.file("deleted")).unwrap();
+        let (deleted, _) = bin.bins.trash(&bin.file("deleted")).unwrap();
         assert_eq!(bin.names(), ["deleted", "older"], "the child still runs");
         drop(child);
         // A child that another test forked meanwhile may hold the lock a little longer.
-        until("the next job makes the room that waited", || {
-            a.make_all_room(&bin.bins, Filled::default());
+        until("the next job makes the room", || {
+            bin.end_put(&a, &deleted.files);
             bin.names() == ["deleted"]
         });
     }
@@ -2592,15 +2413,13 @@ mod tests {
         // The child's copy of the open file keeps the lock.
         drop(other);
         let replaced = bin.trash("replaced");
-        let mut put = a.hold_bins();
-        put.add([replaced.files.clone()]);
-        a.push(Undoable::Trash(replaced));
-        a.make_room(&bin.bins, put);
+        a.push(Undoable::Trash(replaced.clone()));
+        bin.end_put(&a, &replaced.files);
         assert_eq!(bin.names(), ["older", "replaced"], "the child still runs");
         drop(child);
         // A child that another test forked meanwhile may hold the lock a little longer.
-        until("the next job makes the room that waited", || {
-            a.make_all_room(&bin.bins, Filled::default());
+        until("the next job makes the room", || {
+            bin.end_put(&a, &replaced.files);
             bin.names() == ["replaced"]
         });
     }
@@ -2609,10 +2428,9 @@ mod tests {
     fn a_bin_whose_drive_tells_no_size_keeps_everything() {
         let (t, a, _) = two_windows();
         let bin = FullBin::new(t.path());
-        let mut put = a.hold_bins();
-        put.add([bin.trash("replaced").files]);
+        let replaced = bin.trash("replaced");
         crate::bincap::SIZE_UNREAD.set(true);
-        a.make_room(&bin.bins, put);
+        bin.end_put(&a, &replaced.files);
         crate::bincap::SIZE_UNREAD.set(false);
         assert_eq!(bin.names(), ["older", "replaced"]);
     }

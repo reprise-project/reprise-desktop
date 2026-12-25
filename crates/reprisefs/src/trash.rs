@@ -426,7 +426,7 @@ impl Bins {
     }
 
     /// What the trash at `root` may hold; None when the size of its drive cannot be read.
-    fn limit(&self, root: &Path) -> Option<u64> {
+    pub(crate) fn limit(&self, root: &Path) -> Option<u64> {
         // The person may have allowed more than the defaults do.
         if self.unread.is_some() {
             return Some(u64::MAX);
@@ -537,28 +537,6 @@ impl Bins {
         self.trash_capped(path, known).map(|(_, t)| t)
     }
 
-    /// [`bincap::Clearing::make_room`] of the trash at `root` within its limit. None goes when its
-    /// drive's size cannot be read.
-    pub(crate) fn make_room(
-        &self,
-        root: &Path,
-        clearing: &bincap::Clearing,
-        keep: &std::ffi::OsStr,
-        look: impl FnMut(&mut bincap::Room) -> bool,
-    ) -> Vec<PathBuf> {
-        (self.limit(root)).map_or_else(Vec::new, |cap| clearing.make_room(cap, keep, look))
-    }
-
-    /// Whether `root` names a trash of this session: the home trash, or this user's at the top of a
-    /// mounted drive. No other folder is ever cleared.
-    pub(crate) fn is_root(&self, root: &Path) -> bool {
-        let of_drive = |top: &Path| {
-            let shared = top.join(".Trash").join(self.uid.to_string());
-            root == shared || root == top.join(format!(".Trash-{}", self.uid))
-        };
-        root == self.home || self.mounts.iter().any(|top| of_drive(top))
-    }
-
     /// Move `name` in the open folder `dir`, known as `path`, into the trash at `root`, never
     /// through a link, while it is the item `id` (device and inode, [`BinDir::take`]), erasing
     /// nothing there: a drive Restore sends the file holding its name there. Another item that took
@@ -613,7 +591,7 @@ impl Bins {
         id: (u64, u64),
         then: impl FnOnce(&Trashed) -> R,
     ) -> io::Result<(Trashed, R)> {
-        let before = bincap::before(root);
+        let before = bincap::used(root);
         let t = take_into(root, item, path, id)?;
         let done = then(&t);
         if std::fs::symlink_metadata(&t.files).is_ok() {
@@ -736,7 +714,7 @@ impl Bins {
         }
         // Moved before any purge, so a refused move leaves every item in the trash. A move
         // within the drive takes no space: the trash is over its cap only until the purge.
-        let before = bincap::before(&root);
+        let before = bincap::used(&root);
         let t = match drive_id {
             Some(id) => trash_on_drive(&root, &path, id)?,
             None => trash_in(&root, &path)?,
@@ -1814,10 +1792,9 @@ pub(crate) fn empty(counted: &CountedBin, meter: Option<&Meter>) -> Emptied {
             }
         }
     }
-    // While a clearing runs, this is its work.
-    if let Ok(_alone) = bin.clear_alone() {
-        for (name, e) in bin.erase_left_aside() {
-            fail(crate::ops::in_tree(Path::new(&name), e));
+    for aside in bin.left_aside() {
+        if let Err(e) = bin.erase_aside(&aside) {
+            fail(crate::ops::in_tree(Path::new(&aside), e));
         }
     }
     if let Err(e) = bin.clear_strays() {
@@ -5871,40 +5848,6 @@ mod tests {
             assert_eq!(erased, went, "{now}");
             assert!(put.files.exists());
         }
-    }
-
-    #[test]
-    fn a_full_bin_reads_each_record_once() {
-        let (t, bins, _drive, cap) = capped();
-        let (held, more) = (200, 50);
-        let size = cap / held;
-        let file = |i: u64| t.path().join(format!("home/f{i}"));
-        for i in 0..held + more {
-            sparse(&file(i), size);
-        }
-        let mut oldest = Vec::new();
-        for i in 0..held {
-            let (put, purged) = bins.trash(&file(i)).unwrap();
-            assert!(purged.is_empty(), "under the cap");
-            oldest.push((put.deleted.unwrap(), put.files));
-        }
-        oldest.sort();
-        let oldest: Vec<PathBuf> = oldest.into_iter().map(|(_, f)| f).collect();
-        let reads = || bindir::INFO_READS.get();
-        let start = reads();
-        let mut purged = Vec::new();
-        let _batch = bincap::batch();
-        for i in held..held + more {
-            purged.extend(bins.trash(&file(i)).unwrap().1);
-        }
-        assert_eq!(purged, oldest[..more as usize], "each item past the cap erases the oldest one");
-        assert!(
-            reads() - start <= (held + more) as usize,
-            "at most {} records read, not {}",
-            held + more,
-            reads() - start
-        );
-        assert!(bincap::used(&bins.home) <= cap);
     }
 
     #[test]
