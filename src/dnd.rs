@@ -313,6 +313,14 @@ impl DragSource {
         drag
     }
 
+    fn inner(&self) -> &dyn Source {
+        match &self.origin {
+            Origin::Client(s) => s,
+            Origin::Local(s) => s,
+            Origin::Own(s) | Origin::X11 { source: s, .. } => &**s,
+        }
+    }
+
     /// A census proved an X11 drag's program and every X client host processes.
     pub(crate) fn x11_clear(&self) {
         let mut l = lock(&self.learnt);
@@ -440,21 +448,13 @@ impl DragSource {
 
 impl IsAlive for DragSource {
     fn alive(&self) -> bool {
-        match &self.origin {
-            Origin::Client(s) => s.alive(),
-            Origin::Local(s) => s.alive(),
-            Origin::Own(s) | Origin::X11 { source: s, .. } => s.alive(),
-        }
+        self.inner().alive()
     }
 }
 
 impl Source for DragSource {
     fn is_client_local(&self, target: &dyn Any) -> bool {
-        match &self.origin {
-            Origin::Client(s) => s.is_client_local(target),
-            Origin::Local(s) => s.is_client_local(target),
-            Origin::Own(s) | Origin::X11 { source: s, .. } => s.is_client_local(target),
-        }
+        self.inner().is_client_local(target)
     }
 
     fn metadata(&self) -> Option<SourceMetadata> {
@@ -483,18 +483,13 @@ impl Source for DragSource {
         lock(&self.learnt).accepted.clone_from(&mime_type);
         match &self.origin {
             Origin::Client(s) => s.target(mime_type),
-            Origin::Local(s) => s.accepted(mime_type),
-            Origin::Own(s) | Origin::X11 { source: s, .. } => s.accepted(mime_type),
+            _ => self.inner().accepted(mime_type),
         }
     }
 
     fn choose_action(&self, action: DndAction) {
         lock(&self.learnt).action = action;
-        match &self.origin {
-            Origin::Client(s) => s.choose_action(action),
-            Origin::Local(s) => s.choose_action(action),
-            Origin::Own(s) | Origin::X11 { source: s, .. } => s.choose_action(action),
-        }
+        self.inner().choose_action(action);
     }
 
     /// An unmarked X11 drag's files wait for a census, which may refuse them (`xwayland`); a
@@ -521,11 +516,7 @@ impl Source for DragSource {
     }
 
     fn drop_performed(&self) {
-        match &self.origin {
-            Origin::Client(s) => s.drop_performed(),
-            Origin::Local(s) => s.drop_performed(),
-            Origin::Own(s) | Origin::X11 { source: s, .. } => s.drop_performed(),
-        }
+        self.inner().drop_performed();
     }
 
     /// Kept from the source while Reprise is the target or the drag carries a window: Smithay
@@ -534,19 +525,11 @@ impl Source for DragSource {
         if lock(&self.learnt).reprise || lock(&self.learnt).carries {
             return;
         }
-        match &self.origin {
-            Origin::Client(s) => s.cancel(),
-            Origin::Local(s) => s.cancel(),
-            Origin::Own(s) | Origin::X11 { source: s, .. } => s.cancel(),
-        }
+        self.inner().cancel();
     }
 
     fn finished(&self) {
-        match &self.origin {
-            Origin::Client(s) => s.finished(),
-            Origin::Local(s) => s.finished(),
-            Origin::Own(s) | Origin::X11 { source: s, .. } => s.finished(),
-        }
+        self.inner().finished();
     }
 }
 
