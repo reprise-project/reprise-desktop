@@ -163,9 +163,12 @@ mod tests {
     }
 
     #[test]
-    fn a_lock_held_by_a_gone_process_is_stale() {
-        assert!(alive(std::process::id() as i32));
-        assert!(!alive(i32::MAX), "no process has the largest pid");
+    fn a_lock_of_a_live_process_is_left_alone() {
+        let name = crate::harness::scratch().join("live-lock");
+        let ours = lock_contents(std::process::id());
+        fs::write(&name, &ours).unwrap();
+        assert_eq!(lock_at(&name).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&name).unwrap(), ours);
     }
 
     #[test]

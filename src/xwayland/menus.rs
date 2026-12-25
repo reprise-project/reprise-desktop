@@ -179,12 +179,7 @@ mod tests {
         let maximized = rect(0, 0, 1920, 1050);
         let menu = rect(0, 1000, 200, 80);
         assert_eq!(free_point(area, &[maximized, menu]), Some((1919, 1079).into()));
-    }
-
-    #[test]
-    fn a_screen_an_x_window_fills_has_no_free_point() {
-        let area = rect(1920, 0, 1280, 1024);
-        assert_eq!(free_point(area, &[rect(1920, 0, 1280, 1024)]), None);
+        assert_eq!(free_point(area, &[area]), None, "an X window fills the screen");
     }
 
     #[test]
@@ -199,16 +194,11 @@ mod tests {
     }
 
     #[test]
-    fn a_free_corner_takes_a_left_press() {
-        let area = rect(0, 0, 1920, 1080);
-        let window = rect(100, 100, 800, 600);
-        let menu = rect(150, 130, 200, 300);
-        assert_eq!(press_at(area, &[window, menu], &[menu]), Some(((0, 1079).into(), BTN_LEFT)));
-    }
-
-    #[test]
     fn a_fullscreen_window_takes_a_forward_press_off_the_menus() {
         let area = rect(0, 0, 1920, 1080);
+        let (window, menu) = (rect(100, 100, 800, 600), rect(150, 130, 200, 300));
+        let free = press_at(area, &[window, menu], &[menu]);
+        assert_eq!(free, Some(((0, 1079).into(), BTN_LEFT)), "a free corner takes a left press");
         let fullscreen = rect(0, 0, 1920, 1080);
         let menu = rect(0, 900, 300, 180);
         assert_eq!(

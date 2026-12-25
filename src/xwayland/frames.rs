@@ -217,24 +217,18 @@ mod tests {
         let client = Rect::new(4, 23, 200, 100);
         assert_eq!(extents(client, (208, 127), 1.0), [4, 4, 23, 4]);
         assert_eq!(extents(client, (208, 127), 2.0), [8, 8, 46, 8]);
+        assert_eq!(extents(Rect::new(0, 0, 200, 100), (200, 100), 1.0), [0; 4], "frameless");
     }
 
     #[test]
-    fn a_frameless_window_has_no_extents() {
-        let client = Rect::new(0, 0, 200, 100);
-        assert_eq!(extents(client, (200, 100), 1.0), [0; 4]);
-    }
-
-    #[test]
-    fn the_work_area_is_in_x_pixels() {
-        let area = Rect::new(0, 0, 1024, 738);
-        assert_eq!(work_area(area, 1.0), [0, 0, 1024, 738]);
-        assert_eq!(work_area(area, 2.0), [0, 0, 2048, 1476]);
-    }
-
-    #[test]
-    fn a_work_area_left_of_or_above_the_root_keeps_only_its_part_on_it() {
-        assert_eq!(work_area(Rect::new(-100, -30, 1024, 738), 1.0), [0, 0, 924, 708]);
-        assert_eq!(work_area(Rect::new(-1920, 0, 1920, 1050), 1.0), [0, 0, 0, 1050]);
+    fn the_work_area_is_its_part_on_the_root_in_x_pixels() {
+        for (area, scale, entry) in [
+            (Rect::new(0, 0, 1024, 738), 1.0, [0, 0, 1024, 738]),
+            (Rect::new(0, 0, 1024, 738), 2.0, [0, 0, 2048, 1476]),
+            (Rect::new(-100, -30, 1024, 738), 1.0, [0, 0, 924, 708]),
+            (Rect::new(-1920, 0, 1920, 1050), 1.0, [0, 0, 0, 1050]),
+        ] {
+            assert_eq!(work_area(area, scale), entry, "{area:?} at {scale}");
+        }
     }
 }

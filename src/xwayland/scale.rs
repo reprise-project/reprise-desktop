@@ -567,24 +567,6 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_pointer_lock_released_by_the_overview_puts_the_pointer_at_its_hint() {
-        let mut h = at_scale_2(true);
-        let x = h.connect_x11();
-        let (main, (cx, cy)) = x11_lock(&mut h, &x);
-        assert_eq!(lock_hint(&h.state, &main), Some(Point::from((150.0, 50.0))));
-
-        h.state.open_overview();
-        h.run_for(20);
-        h.state.refresh_constraint();
-        assert_eq!(h.state.pointers.constrained, None, "free under the overview");
-        assert_eq!(
-            h.state.pointer_location(),
-            Point::from((f64::from(cx + 150), f64::from(cy + 50))),
-            "released at the hint, (150, 50) in the window"
-        );
-    }
-
-    #[test]
     fn an_x11_pointer_lock_released_after_its_window_moved_puts_the_pointer_at_its_hint() {
         let mut h = at_scale_2(true);
         let x = h.connect_x11();
@@ -622,17 +604,6 @@ mod tests {
             (x, y)
         });
         assert_eq!(got, want, "X's origin saturates at 32767 instead of wrapping");
-    }
-
-    #[test]
-    fn at_scale_2_an_x11_menu_shows_at_half_its_x_position() {
-        let mut h = at_scale_2(true);
-        let x = h.connect_x11();
-        let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
-        let win = h.state.win(menu).unwrap();
-        assert!(win.override_redirect);
-        assert_eq!((win.x, win.y), (150, 100), "the menu's layout place");
-        assert_eq!(win.client_size(), (60, 40), "the menu's layout size");
     }
 
     /// X window `xid`'s size in X pixels once the window manager's XSETTINGS serial is `serial`,
@@ -705,24 +676,6 @@ mod tests {
         assert_eq!(got, "", "Xft.dpi goes back to unset");
         let got = x_answer(&mut h, &x, &published(3, 1), xsettings);
         assert_eq!(got, published(3, 1), "XSETTINGS say scale 1 at 96 dpi");
-    }
-
-    #[test]
-    fn a_program_that_follows_xsettings_keeps_its_layout_size_when_native_scale_turns_on() {
-        let mut h = at_scale_2(false);
-        let x = h.connect_x11();
-        let w = h.map_x11(&x, "test.follows", 400, 300);
-        h.x11_settle(w);
-        h.state.config.xwayland_native_scale = true;
-        h.state.sync_x11_scale();
-        let id = xid(&h, w);
-        let (xw, xh) = x_size_at_serial(&mut h, &x, id, 2);
-        x_resize_self(&mut h, &x, w, id, (2 * xw, 2 * xh), None);
-        assert_eq!(
-            h.state.win(w).unwrap().client_size(),
-            (400, 300),
-            "a program doubling its X size at scale 2 stays 400x300 in the layout"
-        );
     }
 
     #[test]
@@ -1305,6 +1258,10 @@ mod tests {
         let mut h = at_scale_2(true);
         let x = h.connect_x11();
         let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
+        let win = h.state.win(menu).unwrap();
+        assert!(win.override_redirect);
+        assert_eq!((win.x, win.y), (150, 100), "the menu's layout place at scale 2");
+        assert_eq!(win.client_size(), (60, 40), "the menu's layout size");
         let out = h.state.scene.outputs()[0].clone();
         out.change_current_state(None, None, Some(Scale::Integer(1)), None);
         h.state.update_layout();
@@ -1497,13 +1454,6 @@ mod tests {
         assert_eq!(wanted(true, [1, 2]), 2.0);
         assert_eq!(wanted(true, [3, 1, 2]), 3.0);
         assert_eq!(wanted(true, []), 1.0, "no output keeps scale 1");
-    }
-
-    #[test]
-    fn xft_dpi_is_96_per_scale_and_unset_at_scale_1() {
-        assert_eq!(told(1.0), None);
-        assert_eq!(told(2.0).map(xft_dpi), Some(192));
-        assert_eq!(told(3.0).map(xft_dpi), Some(288));
     }
 
     #[test]

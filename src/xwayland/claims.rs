@@ -219,6 +219,8 @@ mod tests {
         assert_eq!(claims.read(0, host, KDE_CUT), Plan::Census(host.claim), "the cut marker too");
         assert_eq!(claims.read_answered(0, host.claim, true), Read::Send);
         let (flatpak, _, _) = claims.take(0, mimes(&[URI_LIST]), false);
+        let late = claims.read_answered(0, host.claim, true);
+        assert_eq!(late, Read::Refuse(None), "the copy it read is gone");
         assert_eq!(claims.read(0, host, URI_LIST), Plan::Refuse, "the host copy's paste");
         assert_eq!(claims.read(0, flatpak, URI_LIST), Plan::Send, "only as marked");
         assert!(flatpak.marked);
@@ -232,18 +234,5 @@ mod tests {
         assert_eq!(claims.read(0, before, TEXT[1]), Plan::Refuse, "the X server went");
         claims.take(0, mimes(&TEXT), false);
         assert_eq!(claims.read(0, before, TEXT[1]), Plan::Refuse, "a new server's copy");
-    }
-
-    #[test]
-    fn a_read_still_proved_host_goes_on() {
-        let mut claims = Claims::default();
-        let from = cleared(&mut claims, 0, &[URI_LIST]);
-        assert_eq!(claims.read_answered(0, from.claim, true), Read::Send);
-        claims.take(0, mimes(&[URI_LIST]), false);
-        assert_eq!(
-            claims.read_answered(0, from.claim, true),
-            Read::Refuse(None),
-            "the copy it read is gone"
-        );
     }
 }

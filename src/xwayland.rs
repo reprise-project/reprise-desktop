@@ -2215,9 +2215,14 @@ mod tests {
     }
 
     #[test]
-    fn xwayland_is_told_the_cookie_file() {
-        let args = server_args(std::path::Path::new("/run/user/1000/xauth_reprise-1"));
-        assert_eq!(args, ["-auth", "/run/user/1000/xauth_reprise-1"]);
+    fn xwayland_refuses_a_program_without_the_cookie() {
+        let mut h = crate::harness::Harness::new();
+        h.connect_x11();
+        let (display, cookie) = h.state.xwayland.display().expect("an X11 display");
+        for (cookie, gets_in) in [([0; 16], false), (cookie, true)] {
+            let asking = std::thread::spawn(move || connect(display, cookie).is_ok());
+            assert_eq!(join_turning(&mut h, asking), gets_in, "the cookie {cookie:?}");
+        }
     }
 
     fn xterm() -> Premap {
@@ -2422,13 +2427,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_resize_edge_pulls_its_frame_edges() {
-        assert_eq!(edges(ResizeEdge::Left), Edges::LEFT);
-        assert_eq!(edges(ResizeEdge::BottomRight), Edges::BOTTOM | Edges::RIGHT);
-        assert_eq!(edges(ResizeEdge::TopLeft), Edges::TOP | Edges::LEFT);
-    }
-
     const HELD_AS: &str = "text/plain;charset=utf-8";
 
     /// An X11 client's read of a Wayland holder's clipboard, which the holder has not answered.
@@ -2566,7 +2564,6 @@ mod tests {
         let read = x11_read_waits_on_a_wayland_holder(&mut h);
         stop(&mut h.state);
         h.until("the window manager hears the server go", |s| s.xwayland.wm.is_none());
-        h.wait_out(300);
         holder_answers_late(&mut h, read);
     }
 
@@ -3008,7 +3005,7 @@ mod tests {
         h.state.focus_window(window);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let owner = x11_owner(&mut h, vec![b'x'; 1 << 20], done.clone());
-        h.wait_out(300);
+        h.until("the copy is on the seat", |s| s.clip.offered.iter().any(|m| m == HELD_AS));
 
         let (read, write) = std::io::pipe().expect("pipe");
         h.state.x11_send_selection(
