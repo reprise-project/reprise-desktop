@@ -3,6 +3,7 @@
 //! one balloon on a thread of its own).
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
@@ -41,26 +42,25 @@ pub fn tray_hints(
 
 /// A balloon: `summary` and `body` (plain text, escaped when sent) as `app` with `icon`, a themed
 /// icon's name, and its actions as `(key, label)` pairs.
+#[derive(Default)]
 pub struct Balloon<'a> {
     pub app: &'a str,
     pub icon: &'a str,
+    /// The server's id of the balloon it takes the place of, 0 for none.
+    pub replaces: u32,
     pub summary: &'a str,
     pub body: &'a str,
     pub actions: &'a [(&'a str, &'a str)],
+    pub hints: HashMap<&'a str, Variant<'a>>,
+    /// `None` leaves it to the server.
+    pub expire: Option<Duration>,
 }
 
 /// Shows `b` on `conn`, a session bus; the server's id for it.
 pub async fn send(conn: &zbus::Connection, b: &Balloon<'_>) -> zbus::Result<u32> {
-    send_with(conn, b, HashMap::new()).await
-}
-
-async fn send_with(
-    conn: &zbus::Connection,
-    b: &Balloon<'_>,
-    hints: HashMap<&'static str, Variant<'static>>,
-) -> zbus::Result<u32> {
     let actions: Vec<&str> = b.actions.iter().flat_map(|(k, l)| [*k, *l]).collect();
-    let body = (b.app, 0u32, b.icon, b.summary, escape(b.body), actions, hints, -1i32);
+    let ms = b.expire.map_or(-1, |d| i32::try_from(d.as_millis()).unwrap_or(i32::MAX));
+    let body = (b.app, b.replaces, b.icon, b.summary, escape(b.body), actions, &b.hints, ms);
     let reply = conn.call_method(Some(NAME), PATH, Some(NAME), "Notify", &body).await?;
     reply.body().deserialize::<u32>()
 }
@@ -68,7 +68,7 @@ async fn send_with(
 /// [`send`] for a one-off without actions; blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn notify(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<()> {
     let conn = crate::session()?;
-    let b = Balloon { app, icon, summary, body, actions: &[] };
+    let b = Balloon { app, icon, summary, body, ..Balloon::default() };
     crate::wait(send(&conn, &b))?;
     Ok(())
 }
@@ -77,27 +77,22 @@ pub fn notify(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<
 /// it down. Its id for [`close`].
 pub fn notify_urgent(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<u32> {
     let conn = crate::session()?;
-    crate::wait(send_urgent(&conn, app, icon, summary, body))
-}
-
-async fn send_urgent(
-    conn: &zbus::Connection,
-    app: &str,
-    icon: &str,
-    summary: &str,
-    body: &str,
-) -> zbus::Result<u32> {
-    let b = Balloon { app, icon, summary, body, actions: &[] };
-    send_with(conn, &b, HashMap::from([("urgency", Variant::U8(2))])).await
+    let hints = HashMap::from([("urgency", Variant::U8(2))]);
+    let b = Balloon { app, icon, summary, body, hints, ..Balloon::default() };
+    crate::wait(send(&conn, &b))
 }
 
 /// Takes balloon `id` of this program down and out of the server's list. Blocks for at most
 /// [`crate::METHOD_TIMEOUT`].
 pub fn close(id: u32) -> zbus::Result<()> {
     let conn = crate::session()?;
-    let body = (id,);
-    let call = conn.call_method(Some(NAME), PATH, Some(NAME), "CloseNotification", &body);
-    crate::wait(call).map(|_| ())
+    crate::wait(close_on(&conn, id))
+}
+
+/// [`close`] on `conn`, a session bus.
+pub async fn close_on(conn: &zbus::Connection, id: u32) -> zbus::Result<()> {
+    let close = "CloseNotification";
+    conn.call_method(Some(NAME), PATH, Some(NAME), close, &(id,)).await.map(drop)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,7 +185,8 @@ mod tests {
 
     const PEER: &str = "org.freedesktop.DBus.Peer";
 
-    type Sent = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+    /// Each balloon's body, actions, hints and time.
+    type Sent = Arc<Mutex<Vec<(String, Vec<String>, HashMap<String, zbus::OwnedVariant>, i32)>>>;
 
     struct Server(Sent);
 
@@ -202,13 +198,13 @@ mod tests {
             _app: String,
             _replaces: u32,
             _icon: String,
-            summary: String,
-            _body: String,
+            _summary: String,
+            body: String,
             actions: Vec<String>,
-            _hints: HashMap<String, zbus::OwnedVariant>,
-            _timeout: i32,
+            hints: HashMap<String, zbus::OwnedVariant>,
+            timeout: i32,
         ) -> u32 {
-            self.0.lock().unwrap().push((summary, actions));
+            self.0.lock().unwrap().push((body, actions, hints, timeout));
             41
         }
     }
@@ -237,10 +233,14 @@ mod tests {
                 app: "Network Passwords",
                 icon: "network-wireless",
                 summary: "Home needs a password to connect.",
-                body: "",
+                body: "<b>cafe</b> & bar",
                 actions: &[(DEFAULT_ACTION, ""), ("connect", "Connect...")],
+                hints: HashMap::from([("resident", Variant::from(true))]),
+                expire: Some(Duration::from_secs(30)),
+                ..Balloon::default()
             };
             assert_eq!(send(&client, &b).await.unwrap(), 41);
+            send(&client, &Balloon::default()).await.unwrap();
             let to = client.unique_name().unwrap().to_string();
             let emitter = zbus::object_server::SignalEmitter::new(&server, PATH)
                 .unwrap()
@@ -270,7 +270,10 @@ mod tests {
             assert_eq!(events.next().await, Some(Event::Closed(41)));
         });
         let sent = sent.lock().unwrap();
-        assert_eq!(sent[0].0, "Home needs a password to connect.");
-        assert_eq!(sent[0].1, ["default", "", "connect", "Connect..."]);
+        let (body, actions, hints, ms) = &sent[0];
+        assert_eq!(body, "&lt;b&gt;cafe&lt;/b&gt; &amp; bar", "a server reads markup in a body");
+        assert_eq!(actions, &["default", "", "connect", "Connect..."]);
+        assert_eq!(*hints["resident"], Variant::from(true));
+        assert_eq!((*ms, sent[1].3), (30_000, -1));
     }
 }

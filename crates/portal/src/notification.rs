@@ -295,15 +295,7 @@ impl Notification {
         let Some(server_id) = server_id else {
             return Ok(());
         };
-        let _ = conn
-            .call_method(
-                Some(SERVER),
-                SERVER_PATH,
-                Some(SERVER),
-                "CloseNotification",
-                &(server_id,),
-            )
-            .await;
+        let _ = reprisebus::notify::close_on(conn, server_id).await;
         Ok(())
     }
 
