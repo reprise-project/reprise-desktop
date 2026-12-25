@@ -333,215 +333,49 @@ mod tests {
     #[test]
     fn every_stage_answers_every_event() {
         let now = Instant::now();
-        let since = now - Duration::from_secs(2);
-        let asking = |prompted, clear, unchecked| Stage::Asking { prompted, clear, unchecked };
-        let closing = |mode| Stage::Closing { since, mode };
-        let to_parting = "Pw part arm5";
-        let end_now = "Pw overrule part arm5";
-        let to_closing = "Cw close arm5";
-        // Columns: Start, Start critical, Report held, Report clear, Report unchecked, NoReports,
+        // The stage, then: Start, Start critical, Report held, clear and unchecked, NoReports,
         // Deadline, Tick done, Tick left, End Now, Cancel.
-        let table: [(Stage, [&str; 11]); 14] = [
-            (Stage::Idle, ["A arm5", "Cc close arm5", "I", "I", "I", "I", "I", "I", "I", "I", "I"]),
-            (
-                asking(false, false, false),
-                [
-                    "A",
-                    "Cc close arm5",
-                    "Ap prompt",
-                    "Ac",
-                    "Au",
-                    to_parting,
-                    to_parting,
-                    "A",
-                    "A",
-                    end_now,
-                    "I stop",
-                ],
-            ),
-            (
-                asking(false, true, false),
-                [
-                    "Ac",
-                    "Cc close arm5",
-                    "Ap prompt",
-                    to_parting,
-                    "Au",
-                    to_parting,
-                    to_parting,
-                    "Ac",
-                    "Ac",
-                    end_now,
-                    "I stop",
-                ],
-            ),
-            (
-                asking(true, false, false),
-                [
-                    "Ap prompt",
-                    "Ccp close arm5 prompt",
-                    "Ap prompt",
-                    "Apc",
-                    "Apu prompt",
-                    to_parting,
-                    "Ap",
-                    "Ap prompt",
-                    "Ap prompt",
-                    end_now,
-                    "I stop",
-                ],
-            ),
-            (
-                asking(true, true, false),
-                [
-                    "Apc prompt",
-                    "Ccp close arm5 prompt",
-                    "Ap prompt",
-                    to_parting,
-                    "Apu prompt",
-                    to_parting,
-                    "Apc",
-                    "Apc",
-                    "Apc",
-                    end_now,
-                    "I stop",
-                ],
-            ),
-            (
-                asking(false, false, true),
-                [
-                    "Au",
-                    "Cc close arm5",
-                    "Ap prompt",
-                    "Ac",
-                    "Au",
-                    to_parting,
-                    "Apu prompt",
-                    "Au",
-                    "Au",
-                    to_parting,
-                    "I stop",
-                ],
-            ),
-            (
-                asking(true, false, true),
-                [
-                    "Apu prompt",
-                    "Ccp close arm5 prompt",
-                    "Ap prompt",
-                    "Apc",
-                    "Apu prompt",
-                    to_parting,
-                    "Apu",
-                    "Apu prompt",
-                    "Apu prompt",
-                    to_parting,
-                    "I stop",
-                ],
-            ),
-            (
-                Stage::Parting { prompted: false },
-                [
-                    "Pp again prompt",
-                    "Cc close arm5",
-                    "Pp ask prompt",
-                    "Pw ask",
-                    "Pw ask",
-                    "Pw ask",
-                    "Pp prompt",
-                    to_closing,
-                    "Pw",
-                    "Cw overrule endlisted close arm5",
-                    "I stop",
-                ],
-            ),
-            (
-                Stage::Parting { prompted: true },
-                [
-                    "Pp again prompt",
-                    "Ccp close arm5 prompt",
-                    "Pp ask prompt",
-                    "Pp ask",
-                    "Pp ask",
-                    "Pp ask",
-                    "Pp prompt",
-                    to_closing,
-                    "Pp prompt",
-                    "Cw overrule endlisted close arm5",
-                    "I stop",
-                ],
-            ),
-            (
-                closing(Mode::Waiting),
-                [
-                    "Cp again prompt",
-                    "Cc arm3",
-                    "Cw ask",
-                    "Cw ask",
-                    "Cw ask",
-                    "Cw ask",
-                    "Cp prompt",
-                    "E finish",
-                    "Cw",
-                    "E endlisted finish",
-                    "I stop",
-                ],
-            ),
-            (
-                closing(Mode::Prompted),
-                [
-                    "Cp again prompt",
-                    "Ccp arm3 prompt",
-                    "Cp ask",
-                    "Cp ask",
-                    "Cp ask",
-                    "Cp ask",
-                    "Cp",
-                    "E finish",
-                    "Cp prompt",
-                    "E endlisted finish",
-                    "I stop",
-                ],
-            ),
-            (
-                closing(Mode::Critical { shown: false }),
-                [
-                    "Cc",
-                    "Cc",
-                    "Cc ask",
-                    "Cc ask",
-                    "Cc ask",
-                    "Cc ask",
-                    "E endall finish!",
-                    "E finish!",
-                    "Cc",
-                    "E endall finish!",
-                    "Cc",
-                ],
-            ),
-            (
-                closing(Mode::Critical { shown: true }),
-                [
-                    "Ccp",
-                    "Ccp",
-                    "Ccp ask",
-                    "Ccp ask",
-                    "Ccp ask",
-                    "Ccp ask",
-                    "E endall finish!",
-                    "E finish!",
-                    "Ccp prompt",
-                    "E endall finish!",
-                    "Ccp",
-                ],
-            ),
-            (Stage::Ending, ["E"; 11]),
-        ];
-        for (stage, row) in table {
-            for (event, want) in EVENTS.into_iter().zip(row) {
+        let table = "
+            I | A arm5 | Cc close arm5 | I | I | I | I
+              | I | I | I | I | I;
+            A | A | Cc close arm5 | Ap prompt | Ac | Au | Pw part arm5
+              | Pw part arm5 | A | A | Pw overrule part arm5 | I stop;
+            Ac | Ac | Cc close arm5 | Ap prompt | Pw part arm5 | Au | Pw part arm5
+               | Pw part arm5 | Ac | Ac | Pw overrule part arm5 | I stop;
+            Ap | Ap prompt | Ccp close arm5 prompt | Ap prompt | Apc | Apu prompt | Pw part arm5
+               | Ap | Ap prompt | Ap prompt | Pw overrule part arm5 | I stop;
+            Apc | Apc prompt | Ccp close arm5 prompt | Ap prompt | Pw part arm5 | Apu prompt
+                | Pw part arm5 | Apc | Apc | Apc | Pw overrule part arm5 | I stop;
+            Au | Au | Cc close arm5 | Ap prompt | Ac | Au | Pw part arm5
+               | Apu prompt | Au | Au | Pw part arm5 | I stop;
+            Apu | Apu prompt | Ccp close arm5 prompt | Ap prompt | Apc | Apu prompt | Pw part arm5
+                | Apu | Apu prompt | Apu prompt | Pw part arm5 | I stop;
+            Acu | Acu | Cc close arm5 | Ap prompt | Pw part arm5 | Au | Pw part arm5
+                | Apcu prompt | Acu | Acu | Pw part arm5 | I stop;
+            Apcu | Apcu prompt | Ccp close arm5 prompt | Ap prompt | Pw part arm5 | Apu prompt
+                 | Pw part arm5 | Apcu | Apcu | Apcu | Pw part arm5 | I stop;
+            Pw | Pp again prompt | Cc close arm5 | Pp ask prompt | Pw ask | Pw ask | Pw ask
+               | Pp prompt | Cw close arm5 | Pw | Cw overrule endlisted close arm5 | I stop;
+            Pp | Pp again prompt | Ccp close arm5 prompt | Pp ask prompt | Pp ask | Pp ask | Pp ask
+               | Pp prompt | Cw close arm5 | Pp prompt | Cw overrule endlisted close arm5 | I stop;
+            Cw | Cp again prompt | Cc arm3 | Cw ask | Cw ask | Cw ask | Cw ask
+               | Cp prompt | E finish | Cw | E endlisted finish | I stop;
+            Cp | Cp again prompt | Ccp arm3 prompt | Cp ask | Cp ask | Cp ask | Cp ask
+               | Cp | E finish | Cp prompt | E endlisted finish | I stop;
+            Cc | Cc | Cc | Cc ask | Cc ask | Cc ask | Cc ask
+               | E endall finish! | E finish! | Cc | E endall finish! | Cc;
+            Ccp | Ccp | Ccp | Ccp ask | Ccp ask | Ccp ask | Ccp ask
+                | E endall finish! | E finish! | Ccp prompt | E endall finish! | Ccp;
+            E | E | E | E | E | E | E | E | E | E | E | E";
+        let rows = table.split(';').map(|row| row.split('|').map(str::trim).collect::<Vec<_>>());
+        let rows: Vec<_> = rows.collect();
+        for stage in every_stage(now - Duration::from_secs(2)) {
+            let row = rows.iter().find(|row| row[0] == short(stage));
+            let got = EVENTS.map(|event| {
                 let (s, fx) = step(stage, event, now);
-                assert_eq!(shown(s, &fx), want, "{stage:?} on {event:?}");
-            }
+                shown(s, &fx)
+            });
+            assert_eq!(got[..], row.expect("the stage has a row")[1..], "{stage:?}");
         }
     }
 

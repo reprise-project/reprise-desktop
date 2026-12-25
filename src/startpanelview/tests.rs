@@ -5,7 +5,8 @@ use std::rc::Rc;
 use reprisefs::apps::{AppEntry, one_per_name};
 use reprisefs::places::UserDirs;
 use reprisekit::startpanel::{Key, Mode, ProgramRow, TreeRow, layout};
-use reprisekit::taskbar::{Edge, StartMenuDock};
+use reprisekit::taskbar::Edge;
+use reprisekit::taskbar::StartMenuDock::{self, Into, OnTop};
 use reprisekit::textedit::EditKey;
 use smithay::utils::{Point, Rectangle};
 
@@ -400,15 +401,22 @@ fn bar_on(screen: Rect, edge: Edge) -> (BarPlacement, Rect) {
     (p, crate::barplace::usable(screen, &p))
 }
 
+/// Where a panel `height` tall stands whose Start button is at `start`.
+fn origin_on(
+    (bar, area): &(BarPlacement, Rect),
+    start: (i32, i32),
+    dock: StartMenuDock,
+    height: i32,
+) -> (i32, i32) {
+    panel_origin(dock, bar, start, *area, (layout::W, height), layout::OVERHANG)
+}
+
 #[test]
 fn panel_origin_follows_the_dock() {
     let screen = Rect::new(0, 0, 1920, 1080);
-    let (bottom, area) = bar_on(screen, Edge::Bottom);
+    let bottom = bar_on(screen, Edge::Bottom);
     let h = layout::layout(&StartPanel::new()).panel.height;
-    assert_eq!(
-        panel_origin(StartMenuDock::OnTop, &bottom, (0, 0), area, (layout::W, h), layout::OVERHANG),
-        (0, 1040 - h)
-    );
+    assert_eq!(origin_on(&bottom, (0, 0), OnTop, h), (0, 1040 - h));
     let mut p = StartPanel::new();
     let row = ProgramRow {
         detail: None,
@@ -421,61 +429,19 @@ fn panel_origin_follows_the_dock() {
     p.frequent = vec![row];
     let tall = layout::layout(&p).panel.height;
     assert_eq!(tall, h + 4);
-    assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &bottom,
-            (0, 0),
-            area,
-            (layout::W, tall),
-            layout::OVERHANG
-        )
-        .1,
-        1040 - h - 4
-    );
-    assert_eq!(
-        panel_origin(
-            StartMenuDock::Into(4),
-            &bottom,
-            (0, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .1,
-        1044 - h
-    );
-    let (top, area) = bar_on(screen, Edge::Top);
+    assert_eq!(origin_on(&bottom, (0, 0), OnTop, tall).1, 1040 - h - 4);
+    assert_eq!(origin_on(&bottom, (0, 0), Into(4), h).1, 1044 - h);
+    let top = bar_on(screen, Edge::Top);
     for height in [h, tall] {
-        let y = panel_origin(
-            StartMenuDock::OnTop,
-            &top,
-            (0, 0),
-            area,
-            (layout::W, height),
-            layout::OVERHANG,
-        )
-        .1;
+        let (_, y) = origin_on(&top, (0, 0), OnTop, height);
         assert_eq!(y, 40, "a {height} px panel hangs from the bar");
         assert_eq!(y - layout::OVERHANG, 14, "the picture is on the screen");
     }
-    assert_eq!(
-        panel_origin(StartMenuDock::Into(4), &top, (0, 0), area, (layout::W, h), layout::OVERHANG)
-            .1,
-        36,
-        "a dock into the bar reaches up into it"
-    );
+    let (_, y) = origin_on(&top, (0, 0), Into(4), h);
+    assert_eq!(y, 36, "a dock into the bar reaches up into it");
     let thin = crate::barplace::place(screen, Edge::Top, 20);
-    let thin_area = crate::barplace::usable(screen, &thin);
-    let y = panel_origin(
-        StartMenuDock::OnTop,
-        &thin,
-        (0, 0),
-        thin_area,
-        (layout::W, h),
-        layout::OVERHANG,
-    )
-    .1;
+    let thin = (thin, crate::barplace::usable(screen, &thin));
+    let (_, y) = origin_on(&thin, (0, 0), OnTop, h);
     assert_eq!((y, y - layout::OVERHANG), (26, 0));
 }
 
@@ -487,20 +453,17 @@ fn a_panel_of_its_room_stands_whole_with_its_picture_on_the_screen() {
     for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
         let (p, area) = bar_on(screen, edge);
         let start = (p.shown.x, p.shown.y);
-        for dock in [StartMenuDock::OnTop, StartMenuDock::Into(4)] {
+        for dock in [OnTop, Into(4)] {
             let h = panel_room(dock, &p, area, layout::OVERHANG);
-            let (_, y) = panel_origin(dock, &p, start, area, (layout::W, h), layout::OVERHANG);
+            let (_, y) = origin_on(&(p, area), start, dock, h);
             assert!(y - layout::OVERHANG >= 0, "{edge:?} {dock:?}: picture at {y}");
             assert!(y + h <= screen.bottom(), "{edge:?} {dock:?}");
         }
     }
     let (bottom, area) = bar_on(screen, Edge::Bottom);
-    assert_eq!(
-        panel_room(StartMenuDock::OnTop, &bottom, area, layout::OVERHANG),
-        728 - layout::OVERHANG
-    );
+    assert_eq!(panel_room(OnTop, &bottom, area, layout::OVERHANG), 728 - layout::OVERHANG);
     let (top, area) = bar_on(screen, Edge::Top);
-    assert_eq!(panel_room(StartMenuDock::OnTop, &top, area, layout::OVERHANG), 768 - 40);
+    assert_eq!(panel_room(OnTop, &top, area, layout::OVERHANG), 768 - 40);
 }
 
 #[test]
@@ -509,10 +472,9 @@ fn a_hidden_bars_panel_stands_on_its_reveal_line() {
     let h = layout::layout(&StartPanel::new()).panel.height;
     let at = |edge, dock| {
         let p = crate::barplace::place_hiding(screen, edge, 40, Some(1.0));
-        let area = crate::barplace::usable(screen, &p);
-        panel_origin(dock, &p, (0, 0), area, (layout::W, h), layout::OVERHANG).1
+        origin_on(&(p, crate::barplace::usable(screen, &p)), (0, 0), dock, h).1
     };
-    for dock in [StartMenuDock::Into(4), StartMenuDock::OnTop] {
+    for dock in [Into(4), OnTop] {
         assert_eq!(
             at(Edge::Bottom, dock) + h,
             1078,
@@ -526,19 +488,8 @@ fn a_hidden_bars_panel_stands_on_its_reveal_line() {
         );
     }
     let shown = crate::barplace::place_hiding(screen, Edge::Bottom, 40, Some(0.0));
-    let area = crate::barplace::usable(screen, &shown);
-    assert_eq!(
-        panel_origin(
-            StartMenuDock::Into(4),
-            &shown,
-            (0, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .1,
-        1044 - h
-    );
+    let shown = (shown, crate::barplace::usable(screen, &shown));
+    assert_eq!(origin_on(&shown, (0, 0), Into(4), h).1, 1044 - h);
 }
 
 #[test]
@@ -548,26 +499,11 @@ fn the_panel_stays_inside_the_usable_area() {
     for edge in [Edge::Bottom, Edge::Top] {
         let (p, area) = bar_on(screen, edge);
         assert_eq!(
-            panel_origin(
-                StartMenuDock::OnTop,
-                &p,
-                (3150, 0),
-                area,
-                (layout::JUMP_W, h),
-                layout::OVERHANG
-            )
-            .0,
+            panel_origin(OnTop, &p, (3150, 0), area, (layout::JUMP_W, h), layout::OVERHANG).0,
             1920 + 1280 - layout::JUMP_W,
             "{edge:?}"
         );
-        let (x, y) = panel_origin(
-            StartMenuDock::OnTop,
-            &p,
-            (1900, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG,
-        );
+        let (x, y) = origin_on(&(p, area), (1900, 0), OnTop, h);
         assert_eq!(x, 1920, "{edge:?}");
         assert!(y >= area.y && y + h <= area.bottom(), "{edge:?}: {y} in {area:?}");
     }
@@ -595,10 +531,8 @@ fn a_jump_rows_tip_is_its_files_path_and_the_rows_past_the_files_are_tasks() {
 #[test]
 fn a_short_area_keeps_the_panels_bottom_inside() {
     let h = layout::layout(&StartPanel::new()).panel.height;
-    let at = |screen: Rect, edge| {
-        let (p, area) = bar_on(screen, edge);
-        panel_origin(StartMenuDock::OnTop, &p, (0, 0), area, (layout::W, h), layout::OVERHANG).1
-    };
+    let origin = |bar| origin_on(&bar, (0, 0), OnTop, h).1;
+    let at = |screen: Rect, edge| origin(bar_on(screen, edge));
     // 493 tall over a 40 px bottom bar: the panel ends on the area's bottom
     // and the picture rises 9 px past its top.
     let y = at(Rect::new(0, 0, 1920, 533), Edge::Bottom);
@@ -611,25 +545,9 @@ fn a_short_area_keeps_the_panels_bottom_inside() {
     assert_eq!(at(Rect::new(0, 0, 1920, 340), Edge::Top), 0);
     let screen = Rect::new(0, 0, 1920, 1080);
     let (bottom, _) = bar_on(screen, Edge::Bottom);
-    let above = Rect::new(0, 0, 1920, 1000);
-    assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &bottom,
-            (0, 0),
-            above,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .1,
-        1000 - h
-    );
+    assert_eq!(origin((bottom, Rect::new(0, 0, 1920, 1000))), 1000 - h);
     let (top, _) = bar_on(screen, Edge::Top);
-    let below = Rect::new(0, 80, 1920, 1000);
-    assert_eq!(
-        panel_origin(StartMenuDock::OnTop, &top, (0, 0), below, (layout::W, h), layout::OVERHANG).1,
-        80
-    );
+    assert_eq!(origin((top, Rect::new(0, 80, 1920, 1000))), 80);
 }
 
 #[test]
@@ -973,92 +891,35 @@ fn the_panels_glass_rounds_its_top_corners_above_scale_1_as_its_chrome_does() {
 fn beside_a_side_bar_the_panel_hangs_level_with_start_its_picture_on_the_screen() {
     let screen = Rect::new(0, 0, 1920, 1080);
     let h = layout::layout(&StartPanel::new()).panel.height;
-    let (left, area) = bar_on(screen, Edge::Left);
+    let left = bar_on(screen, Edge::Left);
     assert_eq!(
-        panel_origin(StartMenuDock::OnTop, &left, (3, 0), area, (layout::W, h), layout::OVERHANG),
+        origin_on(&left, (3, 0), OnTop, h),
         (40, layout::OVERHANG),
         "on the bar's right edge, the picture's top the output's"
     );
+    assert_eq!(origin_on(&left, (3, 0), Into(4), h).0, 36);
+    assert_eq!(origin_on(&left, (3, 1000), OnTop, h).1, 1080 - h, "kept above the output's foot");
+    let right = bar_on(screen, Edge::Right);
     assert_eq!(
-        panel_origin(StartMenuDock::Into(4), &left, (3, 0), area, (layout::W, h), layout::OVERHANG)
-            .0,
-        36
-    );
-    assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &left,
-            (3, 1000),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .1,
-        1080 - h,
-        "kept above the output's foot"
-    );
-    let (right, area) = bar_on(screen, Edge::Right);
-    assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &right,
-            (1883, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .0,
+        origin_on(&right, (1883, 0), OnTop, h).0,
         1880 - layout::W,
         "its right edge on the bar's left edge"
     );
     let narrow = Rect::new(1920, 0, 400, 1080);
-    let (right, area) = bar_on(narrow, Edge::Right);
+    for (edge, x) in [(Edge::Right, 2283), (Edge::Left, 1923)] {
+        let (x, _) = origin_on(&bar_on(narrow, edge), (x, 0), OnTop, h);
+        assert_eq!(x, 1920, "the panel of a bar on {edge:?} stops at the output's left edge");
+    }
+    let left = bar_on(Rect::new(0, 0, 440, 1080), Edge::Left);
     assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &right,
-            (2283, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .0,
-        1920,
-        "a right bar's panel stops at the output's left edge"
-    );
-    let (left, area) = bar_on(narrow, Edge::Left);
-    assert_eq!(
-        panel_origin(
-            StartMenuDock::OnTop,
-            &left,
-            (1923, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .0,
-        1920,
-        "a left bar's panel stops at the output's left edge"
-    );
-    let wide = Rect::new(0, 0, 440, 1080);
-    let (left, area) = bar_on(wide, Edge::Left);
-    assert_eq!(
-        panel_origin(StartMenuDock::OnTop, &left, (3, 0), area, (layout::W, h), layout::OVERHANG).0,
+        origin_on(&left, (3, 0), OnTop, h).0,
         440 - layout::W,
         "a left bar's panel stops at the output's right edge"
     );
     let hidden = crate::barplace::place_hiding(screen, Edge::Left, 40, Some(1.0));
-    let area = crate::barplace::usable(screen, &hidden);
+    let hidden = (hidden, crate::barplace::usable(screen, &hidden));
     assert_eq!(
-        panel_origin(
-            StartMenuDock::Into(4),
-            &hidden,
-            (3, 0),
-            area,
-            (layout::W, h),
-            layout::OVERHANG
-        )
-        .0,
+        origin_on(&hidden, (3, 0), Into(4), h).0,
         2,
         "a hidden bar's panel stands on its reveal line"
     );
