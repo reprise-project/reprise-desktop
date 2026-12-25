@@ -314,20 +314,6 @@ impl TaskMgr {
         Some(rows)
     }
 
-    pub(crate) fn open_service_menu(
-        &mut self,
-        x: i32,
-        y: i32,
-        ctx: &Ctx,
-        by_keyboard: bool,
-    ) -> Reply {
-        let Some(rows) = self.service_menu() else {
-            return Reply::none();
-        };
-        self.popup = repriseapp::ctxmenu::Popup::open(rows, x, y, ctx, by_keyboard);
-        Reply::redraw()
-    }
-
     pub(crate) fn service_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
         let Some(s) = self.selected_service().filter(|s| self.service_may(s, verb)) else {
             return Reply::none();

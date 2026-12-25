@@ -793,7 +793,7 @@ fn a_program_menu_opens_details_on_its_process_and_greys_without_one() {
         t.process_of(r).expect("a listed process")
     };
     assert_eq!(details_live(&t), ("Details...".into(), Some(Act::Details)));
-    t.act(Act::Details);
+    t.act(Act::Details, &mut ctx);
     assert_eq!(t.details.len(), 1);
     assert_eq!(t.details[0].key.0, pid);
 
@@ -807,6 +807,6 @@ fn a_program_menu_opens_details_on_its_process_and_greys_without_one() {
         }
     }
     assert_eq!(details_live(&t), ("Details...".into(), None), "its process is not listed");
-    t.act(Act::Details);
+    t.act(Act::Details, &mut ctx);
     assert!(t.details.is_empty());
 }
