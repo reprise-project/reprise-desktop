@@ -1,11 +1,13 @@
-//! The Color dialog's custom colours, kept in `$XDG_STATE_HOME/reprise/paint.toml` as
-//! `custom_colors = ["#rrggbb", ...]`.
+//! What Paint keeps between runs, in `$XDG_STATE_HOME/reprise/paint.toml`: the View menu's choices
+//! ([`Kept`]) and the Color dialog's custom colours, as `custom_colors = ["#rrggbb", ...]`.
 
 use crate::Paint;
 use repriseapp::Reply;
+use repriseconf::statefile;
 use reprisekit::controls::colordlg::{self, CUSTOM};
 use reprisekit::theme::Color;
 use reprisexdg::worker::{WAIT, Worker};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use toml_edit::{Array, DocumentMut, value};
 
@@ -17,6 +19,19 @@ pub(crate) const HOME_WAIT: std::time::Duration =
 pub(crate) type Custom = [Color; CUSTOM];
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Kept {
+    pub(crate) grid: bool,
+    pub(crate) status_bar: bool,
+}
+
+impl Default for Kept {
+    fn default() -> Kept {
+        Kept { grid: true, status_bar: true }
+    }
+}
 
 pub fn path() -> PathBuf {
     reprisexdg::state_home().unwrap_or_default().join("reprise").join("paint.toml")
@@ -64,19 +79,39 @@ impl Paint {
         })
     }
 
-    /// Read as the Color dialog first asks. A file that does not answer keeps what it holds: the
-    /// colours are white, and those added last for this run.
+    /// A file that does not answer keeps what it holds, and this run's choices last for the run.
+    fn read_state<T: Send + 'static>(&mut self, read: fn(&Path) -> T) -> Option<T> {
+        let read = (self.state_path.clone())
+            .and_then(|path| self.home().ask(HOME_WAIT, move || read(&path)));
+        if read.is_none()
+            && let Some(path) = self.state_path.take()
+        {
+            log::warn!("{} does not answer; what it holds is left out", path.display());
+        }
+        read
+    }
+
+    /// Before the window opens.
+    pub(crate) fn restore(&mut self) {
+        self.kept = self.read_state(statefile::load).unwrap_or_default();
+    }
+
+    /// Makes `change`, for this run and later ones.
+    pub(crate) fn keep(&mut self, change: impl FnOnce(&mut Kept)) {
+        let was = self.kept;
+        change(&mut self.kept);
+        let now = self.kept;
+        if let Some(path) = self.state_path.clone() {
+            self.home().run(WAIT, move || statefile::save_changes(&path, &was, &now));
+        }
+    }
+
+    /// Read as the Color dialog first asks; white without a file.
     pub(crate) fn custom(&mut self) -> Custom {
         if let Some(c) = self.custom {
             return c;
         }
-        let read = (self.state_path.clone())
-            .and_then(|path| self.home().ask(HOME_WAIT, move || custom_colors(&path)));
-        if read.is_none()
-            && let Some(path) = self.state_path.take()
-        {
-            log::warn!("{} does not answer; its colours are left out", path.display());
-        }
+        let read = self.read_state(custom_colors);
         *self.custom.insert(read.unwrap_or([WHITE; CUSTOM]))
     }
 
@@ -127,6 +162,29 @@ pub(crate) mod tests {
         save_custom_colors(&path, &colors);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("other = 1"), "other keys are kept: {text}");
+    }
+
+    #[test]
+    fn the_grid_and_the_status_bar_stay_as_left_beside_the_colours() {
+        use crate::menu::{row, title};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("paint.toml");
+        let black = [Color::rgb(0, 0, 0); CUSTOM];
+        save_custom_colors(&path, &black);
+        let started = || {
+            let mut p = Paint::new(None);
+            p.state_path = Some(path.clone());
+            p.restore();
+            p
+        };
+        let ctx = crate::tests::test_ctx();
+        let mut p = started();
+        assert_eq!(p.kept, Kept::default());
+        p.command(title::VIEW, row::GRID, &ctx);
+        assert_eq!(started().kept, Kept { grid: false, status_bar: true });
+        p.command(title::VIEW, row::STATUS_BAR, &ctx);
+        assert_eq!(started().kept, Kept { grid: false, status_bar: false });
+        assert_eq!(started().custom(), black);
     }
 
     /// Holds `p`'s home worker on a job it gave up on; the returned sender lets it go.

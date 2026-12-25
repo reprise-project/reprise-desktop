@@ -207,7 +207,7 @@ impl Paint {
         let ribbon = crate::ribbon::shown(&ctx.theme)
             .then(|| self.ribbon_layout(Rect::new(0, 0, w, 0), ctx).bounds);
         let top = ribbon.map_or_else(|| menubar::bar_h(&cm), |r| r.bottom());
-        let status_h = if self.status_bar { statusbar::height(&cm) } else { 0 };
+        let status_h = if self.kept.status_bar { statusbar::height(&cm) } else { 0 };
         let (boxes_w, palette_h) = match ribbon {
             Some(_) => (0, 0),
             None => {
@@ -339,7 +339,7 @@ impl Paint {
     /// narrow for every swatch at it.
     pub(crate) fn box_unit(&self, ctx: &Ctx) -> i32 {
         let cm = ctx.theme.controls();
-        let status_h = if self.status_bar { statusbar::height(&cm) } else { 0 };
+        let status_h = if self.kept.status_bar { statusbar::height(&cm) } else { 0 };
         let room = ctx.size.1 - menubar::bar_h(&cm) - status_h;
         (1..=ctx.theme.text.small())
             .rev()
@@ -657,7 +657,7 @@ impl Paint {
         let l = self.lay(ctx);
         let (v, m) = (l.view, l.map);
         let mut h = std::hash::DefaultHasher::new();
-        (self.touched, self.zoom, self.grid, self.sizing.map(|d| d.size)).hash(&mut h);
+        (self.touched, self.zoom, self.kept.grid, self.sizing.map(|d| d.size)).hash(&mut h);
         (v.x, v.y, v.width, v.height, m.origin, m.d.to_bits()).hash(&mut h);
         (self.doc.text_box.is_some() && ctx.caret_on).hash(&mut h);
         h.finish()
@@ -725,7 +725,7 @@ impl Paint {
         let (x1, y1) = m.picture_of((vis.right() - 1, vis.bottom() - 1));
         let r = Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
         let shown = self.shown(r, ctx.caret_on);
-        let grid = self.grid && m.zoom.p >= GRID_FROM;
+        let grid = self.kept.grid && m.zoom.p >= GRID_FROM;
         let (p, (ox, oy)) = (m.zoom.p, m.origin);
         let dw = c.width as i32;
         for dy in vis.y..vis.bottom() {

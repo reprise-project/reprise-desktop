@@ -233,7 +233,7 @@ impl Paint {
             (title::VIEW, row::ZOOM_OUT) => self.zoom_out(ctx),
             (title::VIEW, row::ACTUAL_SIZE) => self.zoom_to(view::ACTUAL, None, ctx),
             (title::VIEW, row::FIT) => self.zoom_to_fit(ctx),
-            (title::VIEW, row::GRID) => self.grid = !self.grid,
+            (title::VIEW, row::GRID) => self.keep(|k| k.grid = !k.grid),
             (title::VIEW, row::TEXT_TOOLBAR) => {
                 self.fonts_closed = self.fonts.is_some();
                 if self.fonts_closed {
@@ -243,7 +243,7 @@ impl Paint {
                 }
             }
             (title::VIEW, row::STATUS_BAR) => {
-                self.status_bar = !self.status_bar;
+                self.keep(|k| k.status_bar = !k.status_bar);
                 self.hold_scroll(ctx);
             }
             (title::IMAGE, row::FLIP) => self.open_dialog(dialogs::Kind::Flip),
@@ -301,9 +301,9 @@ impl Paint {
             }
         }
         let ticks = [
-            (title::VIEW, row::GRID, self.grid),
+            (title::VIEW, row::GRID, self.kept.grid),
             (title::VIEW, row::TEXT_TOOLBAR, self.fonts.is_some()),
-            (title::VIEW, row::STATUS_BAR, self.status_bar),
+            (title::VIEW, row::STATUS_BAR, self.kept.status_bar),
         ];
         for (t, r, on) in ticks {
             self.bar.menus[t][r].set_checked(on);

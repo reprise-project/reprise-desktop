@@ -5590,6 +5590,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "reprisexdg",
+ "serde",
  "tempfile",
  "toml_edit",
 ]

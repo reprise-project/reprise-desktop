@@ -162,8 +162,7 @@ struct Paint {
     /// Finer than the pointer events' position.
     fine: repriseapp::FinePoint,
     magnify: i32,
-    grid: bool,
-    status_bar: bool,
+    kept: state::Kept,
     scroll: ScrollView,
     bar: Bar,
     /// The button held down on the picture and the picture pixel it last reached. With the text box
@@ -188,7 +187,7 @@ struct Paint {
     main_size: (i32, i32),
     /// The Color dialog's custom colours; None before it first opens.
     custom: Option<state::Custom>,
-    /// None keeps the custom colours for this run only.
+    /// None keeps the custom colours and `kept` for this run only.
     state_path: Option<PathBuf>,
     /// Reads and writes the files Paint keeps under home, in order, off the loop.
     home: Option<reprisexdg::worker::Worker>,
@@ -296,8 +295,7 @@ impl Paint {
             touched: 0,
             fine: repriseapp::FinePoint::default(),
             magnify: 4,
-            grid: true,
-            status_bar: true,
+            kept: state::Kept::default(),
             scroll: ScrollView::default(),
             bar: Bar::new(menu::menus()),
             ribbon: reprisekit::controls::ribbon::Ribbon::new(
@@ -764,6 +762,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     let mut paint = Paint::new(path);
     paint.forms = repriseapp::start_forms();
     paint.state_path = Some(state::path());
+    paint.restore();
     paint.rescue_dir = reprisefs::recovery::dir("paint");
     paint.recent = Recent::new(DESKTOP);
     if let Some(p) = paint.path.clone() {

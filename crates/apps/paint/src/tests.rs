@@ -3027,7 +3027,7 @@ fn the_programs_shortcuts_act_with_a_text_box_open() {
         ("Ctrl+E", 0x65, false, false, |p| matches!(p.dialog, Some((Kind::Attributes, _)))),
         ("Ctrl+I", 0x69, false, false, |p| p.fx.applying),
         ("Ctrl+Shift+N", 0x4e, true, false, |p| p.doc.hist.can_undo() && inked(&p.doc.img) == 0),
-        ("Ctrl+G", 0x67, false, true, |p| !p.grid),
+        ("Ctrl+G", 0x67, false, true, |p| !p.kept.grid),
         ("Ctrl++", 0x2b, true, true, |p| p.zoom > view::ACTUAL),
         ("Ctrl+-", 0x2d, false, true, |p| p.zoom < view::ACTUAL),
         ("Ctrl+0", 0x30, false, true, |p| p.zoom == view::ACTUAL),
@@ -4563,7 +4563,7 @@ fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom(
                 let mut ctx = test_ctx();
                 let mut p = Paint::new(None);
                 p.doc.img = Bitmap::new(2000, 1600, WHITE);
-                p.grid = false;
+                p.kept.grid = false;
                 at_output(&mut p, d, &mut ctx);
                 p.zoom = Zoom::times(zoom);
                 (p.scroll.across.top, p.scroll.down.top) = scroll;
