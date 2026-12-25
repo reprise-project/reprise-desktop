@@ -30,6 +30,8 @@ impl TaskMgr {
     /// A column still shown keeps its width.
     pub(crate) fn set_cols(&mut self, page: Page, cols: Vec<usize>, ctx: &mut Ctx) {
         self.note_widths();
+        let shown = self.shown_cols(page).unwrap_or_default();
+        let added = cols.iter().any(|c| !shown.contains(c));
         match page {
             Page::Applications => {
                 self.app_cols.set(cols.iter().map(|&i| TreeCol::SPECS[i].col));
@@ -52,6 +54,9 @@ impl TaskMgr {
                 self.refit = true;
             }
             Page::Performance | Page::Users => return,
+        }
+        if added && matches!(page, Page::Applications | Page::Processes) {
+            self.fill_while_slow();
         }
         if page == Page::Applications {
             let keep = self.selected_line().map(|l| l.key.clone());

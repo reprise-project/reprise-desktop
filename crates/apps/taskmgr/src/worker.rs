@@ -20,7 +20,7 @@ pub enum Cmd {
     Programs(bool),
     /// Read these processes for their details sheets.
     Watch(Vec<crate::sample::Watch>),
-    /// Turning it on samples at once, also while paused.
+    /// Read the sockets, for the Networking page and the socket columns.
     Net(bool),
     /// Read through this details helper, or (None) let the running one go.
     Helper(Option<crate::elevated::Helper>),
@@ -63,11 +63,8 @@ pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
                     continue;
                 }
                 Ok(Cmd::Net(on)) => {
-                    let started = on && !sampler.net;
                     sampler.net = on;
-                    if !started {
-                        continue;
-                    }
+                    continue;
                 }
                 Ok(Cmd::Helper(h)) => {
                     sampler.elevated.set_helper(h);
@@ -343,22 +340,6 @@ mod tests {
     }
 
     #[test]
-    fn turning_the_socket_reading_on_samples_at_once_while_paused() {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join("stat"), "cpu 1 0 0 1 0 0 0 0\n").unwrap();
-        let h = spawn(Sampler::new(root.path(), None, HashMap::new()), || {});
-        h.tx.send(Cmd::Net(true)).unwrap();
-        let got = h.rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(got.net.is_some());
-        h.tx.send(Cmd::Net(true)).unwrap();
-        h.tx.send(Cmd::Net(false)).unwrap();
-        assert!(
-            h.rx.recv_timeout(Duration::from_millis(100)).is_err(),
-            "only a reading turning on samples"
-        );
-    }
-
-    #[test]
     fn the_sampler_waits_for_an_interval_and_samples_on_ask() {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("stat"), "cpu 1 0 0 1 0 0 0 0\n").unwrap();
@@ -370,7 +351,9 @@ mod tests {
         assert!(h.rx.recv_timeout(Duration::from_secs(2)).is_ok(), "and again each interval");
         h.tx.send(Cmd::Every(None)).unwrap();
         while h.rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
+        h.tx.send(Cmd::Net(true)).unwrap();
         h.tx.send(Cmd::Now).unwrap();
-        assert!(h.rx.recv_timeout(Duration::from_secs(2)).is_ok(), "Refresh Now while paused");
+        let asked = h.rx.recv_timeout(Duration::from_secs(60)).unwrap();
+        assert!(asked.net.is_some(), "Refresh Now while paused, with what was turned on before it");
     }
 }

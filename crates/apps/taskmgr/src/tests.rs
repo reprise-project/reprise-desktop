@@ -679,6 +679,43 @@ fn sampling_stops_while_the_window_is_suspended_and_follows_the_update_speed() {
 }
 
 #[test]
+fn a_page_or_column_not_read_yet_is_sampled_at_once_where_the_next_sample_is_far_off() {
+    let mut ctx = ctx();
+    let nows = |rx: &std::sync::mpsc::Receiver<worker::Cmd>| {
+        sent(rx).into_iter().filter(|s| *s == Sent::Now).count()
+    };
+    for (speed, far) in [(Speed::Paused, 1), (Speed::Low, 1), (Speed::Normal, 0)] {
+        let mut t = loaded(&mut ctx);
+        let (tx, cmds) = std::sync::mpsc::channel();
+        t.worker = Some(worker::Handle { tx, rx: std::sync::mpsc::channel().1 });
+        t.speed = speed;
+        open(&mut t, &mut ctx, Page::Processes);
+        assert_eq!(nows(&cmds), 0, "{speed:?}: Processes shows what was read already");
+        pick_columns(&mut t, &mut ctx, &["disk"]);
+        assert_eq!(nows(&cmds), far, "{speed:?}: a Disk column");
+        t.move_list_column(Page::Processes, 1, 2, &mut ctx);
+        assert_eq!(nows(&cmds), 0, "{speed:?}: a moved column");
+        open(&mut t, &mut ctx, Page::Applications);
+        assert_eq!(nows(&cmds), far, "{speed:?}: Applications");
+        open(&mut t, &mut ctx, Page::Networking);
+        assert_eq!(nows(&cmds), 1, "{speed:?}: Networking");
+    }
+}
+
+#[test]
+fn a_start_on_paused_samples_twice_for_the_cpu_shares() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("stat"), "cpu 1 0 0 1 0 0 0 0\n").unwrap();
+    let mut t = mgr();
+    t.speed = Speed::Paused;
+    t.sampler = Some(sample::Sampler::new(root.path(), None, HashMap::new()));
+    t.start(repriseapp::Waker::noop());
+    let rx = &t.worker.as_ref().unwrap().rx;
+    let shares = [(); 2].map(|()| rx.recv_timeout(Duration::from_secs(60)).unwrap().cpu.is_some());
+    assert_eq!(shares, [false, true]);
+}
+
+#[test]
 fn the_view_menu_marks_the_speed_and_graph_picked() {
     let mut t = mgr();
     let marked = |t: &TaskMgr, path: &[usize]| -> Vec<bool> {
