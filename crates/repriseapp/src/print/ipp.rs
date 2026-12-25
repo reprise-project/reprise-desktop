@@ -12,13 +12,8 @@ const INTEGER: u8 = 0x21;
 const BOOLEAN: u8 = 0x22;
 const ENUM: u8 = 0x23;
 const OCTETS: u8 = 0x30;
-const DATE: u8 = 0x31;
-const RESOLUTION: u8 = 0x32;
-const RANGE: u8 = 0x33;
-const BEG_COLLECTION: u8 = 0x34;
 const TEXT_LANG: u8 = 0x35;
 const NAME_LANG: u8 = 0x36;
-const END_COLLECTION: u8 = 0x37;
 pub const TEXT: u8 = 0x41;
 pub const NAME: u8 = 0x42;
 pub const KEYWORD: u8 = 0x44;
@@ -26,7 +21,6 @@ pub const URI: u8 = 0x45;
 const CHARSET: u8 = 0x47;
 const LANGUAGE: u8 = 0x48;
 pub const MIME: u8 = 0x49;
-const MEMBER: u8 = 0x4A;
 
 /// The string types keep their tag, so a keyword and a name encode back as what they were.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,11 +29,7 @@ pub enum Value {
     Bool(bool),
     Enum(i32),
     Str(u8, String),
-    Range(i32, i32),
-    Resolution(i32, i32, i8),
-    /// RFC 2579 DateAndTime, 11 bytes.
-    Date(Vec<u8>),
-    Collection(Vec<Attr>),
+    /// Also each value of a type that has no variant here.
     Octets(Vec<u8>),
     /// no-value, unknown or unsupported: the attribute is there, empty.
     Empty(u8),
@@ -224,39 +214,8 @@ fn encode_value(out: &mut Vec<u8>, name: &[u8], v: &Value) {
         Value::Enum(i) => (ENUM, i.to_be_bytes().to_vec()),
         Value::Bool(b) => (BOOLEAN, vec![u8::from(*b)]),
         Value::Str(t, s) => (*t, s.as_bytes().to_vec()),
-        Value::Range(a, b) => {
-            let mut v = a.to_be_bytes().to_vec();
-            v.extend_from_slice(&b.to_be_bytes());
-            (RANGE, v)
-        }
-        Value::Resolution(x, y, u) => {
-            let mut v = x.to_be_bytes().to_vec();
-            v.extend_from_slice(&y.to_be_bytes());
-            v.push(*u as u8);
-            (RESOLUTION, v)
-        }
-        Value::Date(d) => (DATE, d.clone()),
         Value::Octets(d) => (OCTETS, d.clone()),
         Value::Empty(t) => (*t, Vec::new()),
-        Value::Collection(members) => {
-            out.push(BEG_COLLECTION);
-            put_str(out, name);
-            put_str(out, b"");
-            for m in members {
-                for (i, v) in m.values.iter().enumerate() {
-                    if i == 0 {
-                        out.push(MEMBER);
-                        put_str(out, b"");
-                        put_str(out, m.name.as_bytes());
-                    }
-                    encode_value(out, b"", v);
-                }
-            }
-            out.push(END_COLLECTION);
-            put_str(out, b"");
-            put_str(out, b"");
-            return;
-        }
     };
     out.push(tag);
     put_str(out, name);
@@ -295,12 +254,7 @@ pub struct ParseError(pub &'static str);
 struct Reader<'a> {
     b: &'a [u8],
     at: usize,
-    /// Of nested collections.
-    depth: u8,
 }
-
-/// IPP's own collections nest two or three deep.
-const MAX_DEPTH: u8 = 8;
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], ParseError> {
@@ -335,30 +289,17 @@ fn utf8(s: &[u8]) -> String {
     String::from_utf8_lossy(s).into_owned()
 }
 
-/// A collection reads its members from `r`, up to its end tag.
-fn decode_value(tag: u8, body: &[u8], r: &mut Reader) -> Result<Value, ParseError> {
+fn decode_value(tag: u8, body: &[u8]) -> Result<Value, ParseError> {
     Ok(match tag {
         INTEGER => Value::Int(i32_of(body)?),
         ENUM => Value::Enum(i32_of(body)?),
         BOOLEAN => Value::Bool(body.first().is_some_and(|b| *b != 0)),
-        RANGE if body.len() >= 8 => Value::Range(i32_of(body)?, i32_of(&body[4..])?),
-        RESOLUTION if body.len() >= 9 => {
-            Value::Resolution(i32_of(body)?, i32_of(&body[4..])?, body[8] as i8)
-        }
-        DATE => Value::Date(body.to_vec()),
         TEXT_LANG | NAME_LANG => {
             // language length, language, text length, text
-            let mut inner = Reader { b: body, at: 0, depth: 0 };
+            let mut inner = Reader { b: body, at: 0 };
             inner.chunk()?;
             let t = if tag == TEXT_LANG { TEXT } else { NAME };
             Value::Str(t, utf8(inner.chunk()?))
-        }
-        BEG_COLLECTION if r.depth >= MAX_DEPTH => return Err(ParseError("collections too deep")),
-        BEG_COLLECTION => {
-            r.depth += 1;
-            let members = decode_members(r)?;
-            r.depth -= 1;
-            Value::Collection(members)
         }
         0x10..=0x1f => Value::Empty(tag),
         0x40..=0x5f => Value::Str(tag, utf8(body)),
@@ -366,28 +307,8 @@ fn decode_value(tag: u8, body: &[u8], r: &mut Reader) -> Result<Value, ParseErro
     })
 }
 
-fn decode_members(r: &mut Reader) -> Result<Vec<Attr>, ParseError> {
-    let mut members: Vec<Attr> = Vec::new();
-    loop {
-        let tag = r.u8()?;
-        let _name = r.chunk()?;
-        let body = r.chunk()?;
-        match tag {
-            END_COLLECTION => return Ok(members),
-            MEMBER => members.push(Attr { name: utf8(body), values: Vec::new() }),
-            _ => {
-                let v = decode_value(tag, body, r)?;
-                match members.last_mut() {
-                    Some(m) => m.values.push(v),
-                    None => return Err(ParseError("collection value before its member name")),
-                }
-            }
-        }
-    }
-}
-
 pub fn parse(b: &[u8]) -> Result<Response, ParseError> {
-    let mut r = Reader { b, at: 0, depth: 0 };
+    let mut r = Reader { b, at: 0 };
     r.take(2)?; // version
     let status = r.u16()?;
     r.take(4)?; // request id
@@ -400,10 +321,10 @@ pub fn parse(b: &[u8]) -> Result<Response, ParseError> {
             _ => {
                 let name = utf8(r.chunk()?);
                 let body = r.chunk()?;
-                let v = decode_value(tag, body, &mut r)?;
+                let v = decode_value(tag, body)?;
                 let g = groups.last_mut().ok_or(ParseError("attribute before any group"))?;
                 if name.is_empty() {
-                    // An additional value of the attribute before it.
+                    // An additional value of the attribute before it, or a part of its collection.
                     match g.attrs.last_mut() {
                         Some(a) => a.values.push(v),
                         None => return Err(ParseError("additional value with no attribute")),
@@ -449,7 +370,6 @@ mod tests {
             .requested(&["printer-name", "printer-state"])
             .printer_attr("printer-is-shared", Value::Bool(true))
             .printer_attr("printer-state", Value::Enum(3))
-            .printer_attr("copies-supported", Value::Range(1, 99))
             .printer_attr("job-k-octets", Value::Int(-7))
             .printer_attr("printer-info", Value::text("Front desk"));
         let r = round_trip(&req);
@@ -459,7 +379,6 @@ mod tests {
         let p = r.first(PRINTER).unwrap();
         assert_eq!(p.bool("printer-is-shared"), Some(true));
         assert_eq!(p.int("printer-state"), Some(3));
-        assert_eq!(p.get("copies-supported"), Some(&[Value::Range(1, 99)][..]));
         assert_eq!(p.int("job-k-octets"), Some(-7));
         assert_eq!(p.str("printer-info"), Some("Front desk"));
         assert_eq!(p.str("missing"), None);
@@ -480,30 +399,14 @@ mod tests {
     }
 
     #[test]
-    fn collections_nest_and_the_attribute_after_them_still_reads() {
-        let col = Value::Collection(vec![
-            Attr {
-                name: "media-size".into(),
-                values: vec![Value::Collection(vec![
-                    Attr { name: "x-dimension".into(), values: vec![Value::Int(21000)] },
-                    Attr { name: "y-dimension".into(), values: vec![Value::Int(29700)] },
-                ])],
-            },
-            Attr { name: "media-source".into(), values: vec![Value::keyword("main")] },
-        ]);
-        let req = Request::new(0)
-            .printer_attr("media-col-default", col.clone())
-            .printer_attr("media-default", Value::keyword("iso_a4_210x297mm"));
-        let p = round_trip(&req).first(PRINTER).cloned().unwrap();
-        assert_eq!(p.get("media-col-default"), Some(&[col][..]));
-        assert_eq!(p.str("media-default"), Some("iso_a4_210x297mm"));
-    }
-
-    #[test]
-    fn text_with_a_language_reads_as_its_text() {
+    fn text_with_a_language_reads_as_its_text_behind_a_collection() {
+        let mut b = vec![2, 0, 0, 0, 0, 0, 0, 1, PRINTER];
+        // media-col { media-size { x-dimension 1 } }
+        b.extend_from_slice(b"\x34\0\x09media-col\0\0\x4a\0\0\0\x0amedia-size\x34\0\0\0\0");
+        b.extend_from_slice(b"\x4a\0\0\0\x0bx-dimension\x21\0\0\0\x04\0\0\0\x01");
+        b.extend_from_slice(b"\x37\0\0\0\0\x37\0\0\0\0");
         // printer-info as textWithLanguage "en" / "Lab".
-        let mut b = vec![2, 0, 0, 0, 0, 0, 0, 1, PRINTER, TEXT_LANG];
-        b.extend_from_slice(&[0, 12]);
+        b.extend_from_slice(&[TEXT_LANG, 0, 12]);
         b.extend_from_slice(b"printer-info");
         b.extend_from_slice(&[0, 9, 0, 2, b'e', b'n', 0, 3, b'L', b'a', b'b']);
         b.push(END);
@@ -518,19 +421,5 @@ mod tests {
         let mut b = Request::new(0).encode();
         b.truncate(20);
         assert!(parse(&b).is_err());
-    }
-
-    #[test]
-    fn collections_nested_past_the_limit_are_refused() {
-        let mut b = vec![2, 0, 0, 0, 0, 0, 0, 1, PRINTER];
-        for i in 0..=MAX_DEPTH {
-            b.push(BEG_COLLECTION);
-            let name: &[u8] = if i == 0 { b"c" } else { b"" };
-            b.extend_from_slice(&(name.len() as u16).to_be_bytes());
-            b.extend_from_slice(name);
-            b.extend_from_slice(&[0, 0]);
-            b.extend_from_slice(&[MEMBER, 0, 0, 0, 1, b'm']);
-        }
-        assert_eq!(parse(&b), Err(ParseError("collections too deep")));
     }
 }
