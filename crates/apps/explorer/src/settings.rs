@@ -6,7 +6,7 @@ use crate::pane::Plays;
 use reprisebus::mutex::lock;
 use repriseconf::statefile::{keys_as_table, table_keys};
 use reprisekit::controls::shellview::{self, Field, Mode};
-use reprisekit::controls::{explorerbar, listview, navrow, searchfield};
+use reprisekit::controls::{explorerbar, folderopts, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -487,31 +487,16 @@ pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
         .collect()
 }
 
-/// `[folders]` and `[thumbnail_cache] enabled` from `config.toml`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Folders {
-    pub new_window: bool,
-    pub single_click: bool,
-    pub show_hidden: bool,
-    pub hide_extensions: bool,
-    pub tips: bool,
-    pub cache_thumbnails: bool,
-}
-
-impl Folders {
-    pub fn of(c: &repriseconf::config::Config) -> Folders {
-        Folders {
-            new_window: c.folders.new_window,
-            single_click: c.folders.single_click,
-            show_hidden: c.folders.show_hidden,
-            hide_extensions: c.folders.hide_extensions,
-            tips: c.folders.tips,
-            cache_thumbnails: c.thumbnail_cache.enabled,
-        }
-    }
-
-    pub fn current() -> Folders {
-        Folders::of(&repriseconf::current())
+/// `[folders]` and `[thumbnail_cache] enabled` as Folder Options shows them.
+pub fn folders(c: &repriseconf::config::Config) -> folderopts::Settings {
+    let f = &c.folders;
+    folderopts::Settings {
+        new_window: f.new_window,
+        single_click: f.single_click,
+        show_hidden: f.show_hidden,
+        hide_extensions: f.hide_extensions,
+        tips: f.tips,
+        cache_thumbnails: c.thumbnail_cache.enabled,
     }
 }
 
