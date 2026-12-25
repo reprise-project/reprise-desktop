@@ -276,14 +276,20 @@ fn shift_turns_stand_by_into_hibernate() {
 }
 
 #[test]
-fn welcome_buttons_tip_their_description_but_not_when_greyed() {
+fn welcome_buttons_tip_and_read_out_their_description_but_not_when_greyed() {
     let l = log_off();
+    let what = Some("Closes your programs and ends your Reprise session.");
     assert!(l.buttons[0].tip.is_none(), "greyed Switch User has none");
-    assert_eq!(
-        l.buttons[2].tip.as_deref(),
-        Some("Closes your programs and ends your Reprise session.")
-    );
+    assert_eq!(l.buttons[2].tip.as_deref(), what);
     assert!(l.buttons[3].tip.is_none(), "Cancel has none");
+    let theme = theme_for(Interface::Blue);
+    let text = TextRenderer::load(&theme.fonts);
+    let layout = DialogLayout::compute(&theme, &l);
+    let mut tree = reprisekit::access::Tree::window(&l.title, layout.size);
+    access(&l, &layout, &text, theme.fonts.size_px, &mut tree);
+    let read: Vec<_> = tree.nodes().filter_map(|(_, n)| n.description()).collect();
+    assert_eq!(read.len(), 2, "Lock and Log Off");
+    assert_eq!(read.last().copied(), what);
 }
 
 fn turn_off_with_updates() -> Dialog {

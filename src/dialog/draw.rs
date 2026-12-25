@@ -142,13 +142,16 @@ pub fn access(
     }
     let mut default = None;
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
-        let n = if b.action == DialogAction::ToggleUpdates {
+        let mut n = if b.action == DialogAction::ToggleUpdates {
             let label = crate::text::split_mnemonic(&b.label).0;
             let role = reprisekit::access::accesskit::Role::CheckBox;
             ax::toggle(role, *r, &label, welcome_installs(d).into(), true)
         } else {
             ax::button(*r, &b.label, b.enabled, b.default)
         };
+        if let Some(tip) = &b.tip {
+            n.set_description(tip.as_str());
+        }
         let id = tree.push(ROOT, ("button", i), n);
         if b.default {
             default = Some(id);
