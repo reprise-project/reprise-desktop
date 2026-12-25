@@ -125,7 +125,7 @@ pub(crate) struct Themes {
 impl Themes {
     pub(crate) fn read() -> Themes {
         Themes {
-            icons: crate::icon_themes(),
+            icons: crate::icon_themes_in(&reprisekit::icontheme::IconTheme::default_roots()),
             gtk: crate::gtk_themes(),
             qt_tools: crate::qt_tools(),
             squeekboard: reprisefs::autostart::find_program(crate::autostart::OSK).is_some(),

@@ -103,7 +103,6 @@ use reprisekit::controls::listview::{IconRows, ListView};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::openwith::{self, OpenWith};
 use reprisekit::controls::propsheet::PropSheet;
-use reprisekit::icontheme::IconTheme;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -149,10 +148,6 @@ struct Chooser {
     icon: Option<Canvas>,
     row_icons: Vec<Option<Canvas>>,
     icons_due: bool,
-}
-
-fn icon_themes() -> Vec<registry::ThemeRow> {
-    icon_themes_in(&IconTheme::default_roots())
 }
 
 /// Each folder under `roots` holding icons, by its name in the session's language, sorted; two of

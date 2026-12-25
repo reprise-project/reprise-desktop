@@ -81,15 +81,10 @@ impl SettingsApp {
     }
 
     /// `shown`: what the list showed, when `thunderbolt.found` just replaced it.
-    fn show_thunderbolt(&mut self, shown: Option<&Found>) {
+    pub(crate) fn show_thunderbolt(&mut self, shown: Option<&Found>) {
         let page = &mut self.sheet.pages[Page::Thunderbolt.index()];
         let busy = self.thunderbolt.acting;
         pages::show_thunderbolt(page, self.thunderbolt.found.as_ref(), shown, busy);
-    }
-
-    pub(crate) fn thunderbolt_picked(&mut self) -> Reply {
-        self.show_thunderbolt(None);
-        Reply::redraw()
     }
 
     pub(crate) fn thunderbolt_pressed(&mut self, id: &str) -> Reply {

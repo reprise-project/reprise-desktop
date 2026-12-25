@@ -86,7 +86,8 @@ impl SettingsApp {
                     return Reply::redraw();
                 }
                 if id == pages::TB_LIST {
-                    return self.thunderbolt_picked();
+                    self.show_thunderbolt(None);
+                    return Reply::redraw();
                 }
                 if p == Page::Background.index() && id == backgroundpage::POSITION {
                     self.pick_position();

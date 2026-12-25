@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use reprisefs::apps::{AppEntry, MimeDb};
+use reprisefs::apps::{AppEntry, MimeDb, exec_program_and_rest};
 use reprisefs::mimetree::MimeTree;
 use reprisefs::props;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
@@ -576,7 +576,7 @@ impl Defaults {
         match self.terminal_at(current) {
             Some(i) => (rows, i),
             None => {
-                rows.push(split_command(current).0);
+                rows.push(exec_program_and_rest(current).0);
                 let n = rows.len() - 1;
                 (rows, n)
             }
@@ -607,7 +607,7 @@ impl Defaults {
         }
         let command: Vec<String> = words.iter().map(|w| command_word(w)).collect();
         let command = command.join(" ");
-        let (program, args) = split_command(current);
+        let (program, args) = exec_program_and_rest(current);
         if args.is_empty() || is_launcher(&words[0]) || is_launcher(&program) {
             return Some(command);
         }
@@ -763,7 +763,7 @@ pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
         let (rows, at) = d.kind_rows(k);
         form.set_combo_rows(k.id, &rows, at, DROP_ROWS);
     }
-    let args = split_command(terminal).1;
+    let args = exec_program_and_rest(terminal).1;
     let (rows, at) = d.terminal_rows(terminal);
     form.set_combo_rows(TERMINAL, &rows, at, DROP_ROWS);
     if let Some(Control::Edit { edit, first, .. }) =
@@ -776,16 +776,11 @@ pub fn fill(form: &mut Form, d: &Defaults, terminal: &str, row: Option<usize>) {
     sync_buttons(form, d, row);
 }
 
-/// The program, unquoted, and the arguments after it.
-pub fn split_command(command: &str) -> (String, &str) {
-    reprisefs::apps::exec_program_and_rest(command)
-}
-
 /// `command` run with `args` in place of its own, its program as it is written there: a quoted one
 /// stays quoted for the shell.
 pub fn with_args(command: &str, args: &str) -> String {
     let command = command.trim();
-    let program = command.strip_suffix(split_command(command).1);
+    let program = command.strip_suffix(exec_program_and_rest(command).1);
     format!("{} {}", program.unwrap_or(command).trim_end(), args.trim()).trim().to_string()
 }
 
@@ -1231,20 +1226,26 @@ pub(crate) mod tests {
 
     #[test]
     fn a_terminal_command_splits_into_its_program_and_arguments_and_joins_back() {
-        assert_eq!(split_command("foot"), ("foot".to_string(), ""));
-        assert_eq!(split_command(" foot  -e tmux new "), ("foot".to_string(), "-e tmux new"));
+        assert_eq!(exec_program_and_rest("foot"), ("foot".to_string(), ""));
+        assert_eq!(
+            exec_program_and_rest(" foot  -e tmux new "),
+            ("foot".to_string(), "-e tmux new")
+        );
         assert_eq!(with_args("foot", "-e tmux"), "foot -e tmux");
         assert_eq!(with_args("/usr/bin/kitty -1", "  "), "/usr/bin/kitty");
         assert_eq!(with_args(" ~/bin/term  a b ", "c"), "~/bin/term c");
         assert_eq!(with_args("\"/opt/a;b/term\" a", "c"), "\"/opt/a;b/term\" c");
         assert_eq!(
-            split_command("\"/opt/My Term/term\" --hold"),
+            exec_program_and_rest("\"/opt/My Term/term\" --hold"),
             ("/opt/My Term/term".to_string(), "--hold"),
             "a quoted program is one program"
         );
         let key = with_args("\"/home/u/My Apps/x.AppImage\"", "--hold");
         assert_eq!(key, "\"/home/u/My Apps/x.AppImage\" --hold");
-        assert_eq!(split_command(&key), ("/home/u/My Apps/x.AppImage".to_string(), "--hold"));
+        assert_eq!(
+            exec_program_and_rest(&key),
+            ("/home/u/My Apps/x.AppImage".to_string(), "--hold")
+        );
     }
 
     #[test]

@@ -569,10 +569,6 @@ fn dumped(dump: &mut Command, wait: Duration) -> Result<String, Unread> {
     }
 }
 
-fn dconf_package() -> &'static str {
-    reprisefs::sysinfo::family().pick("dconf", "dconf-cli")
-}
-
 fn modified(path: &Path) -> SystemTime {
     std::fs::metadata(path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
 }
@@ -591,7 +587,12 @@ pub fn find() -> Found {
         return Found::default();
     };
     let config = reprisexdg::config_home().unwrap_or_else(|| home.join(".config"));
-    read(&config, &home.to_string_lossy(), dconf_dump(), dconf_package())
+    read(
+        &config,
+        &home.to_string_lossy(),
+        dconf_dump(),
+        reprisefs::sysinfo::family().pick("dconf", "dconf-cli"),
+    )
 }
 
 fn read(config: &Path, home: &str, dump: Result<String, Unread>, package: &'static str) -> Found {

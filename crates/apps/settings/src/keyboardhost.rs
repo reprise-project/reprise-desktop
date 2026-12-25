@@ -198,7 +198,7 @@ impl SettingsApp {
                 let row = self.accept_shortcut(sc);
                 let lay = listview::layout(
                     &self.shortcuts,
-                    self.on_page(pages::shortcuts(self.area())),
+                    self.sheet.on_page(pages::shortcuts(self.area())),
                     &ctx.forms().controls(),
                 );
                 self.shortcuts.select(Some(row), &lay);
