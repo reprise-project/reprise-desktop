@@ -9,4 +9,3 @@ Icon=utilities-system-monitor
 Categories=System;Monitor;
 Keywords=processes;cpu;memory;performance;
 StartupWMClass=reprise.taskmgr
-Terminal=false

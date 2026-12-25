@@ -13,4 +13,3 @@ Categories=Utility;TextEditor;
 Keywords=text;editor;txt;write;letter;
 MimeType=text/plain;
 StartupWMClass=reprise.notepad
-Terminal=false

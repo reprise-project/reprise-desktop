@@ -9,4 +9,3 @@ Icon=printer
 Categories=Settings;HardwareSettings;Printing;
 Keywords=printer;print;queue;
 StartupWMClass=reprise.printers
-Terminal=false

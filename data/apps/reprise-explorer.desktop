@@ -10,4 +10,3 @@ Categories=Utility;FileManager;
 Keywords=files;folders;browse;directory;
 MimeType=inode/directory;
 StartupWMClass=reprise.explorer
-Terminal=false

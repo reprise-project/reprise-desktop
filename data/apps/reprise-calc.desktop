@@ -8,4 +8,3 @@ Icon=accessories-calculator
 Categories=Utility;Calculator;
 Keywords=math;arithmetic;
 StartupWMClass=reprise.calc
-Terminal=false

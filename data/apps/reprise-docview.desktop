@@ -10,4 +10,3 @@ Categories=Office;Viewer;
 Keywords=pdf;document;reader;
 MimeType=application/pdf;
 StartupWMClass=reprise.docview
-Terminal=false

@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Reprise's picture decoder: a confined process that turns a JPEG XL, AVIF, HEIC, TIFF, WebP or GIF file, or an SVG icon, into its pixels for a program that opens one"
 
 [lints]

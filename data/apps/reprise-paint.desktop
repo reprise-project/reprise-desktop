@@ -12,4 +12,3 @@ Categories=Graphics;2DGraphics;RasterGraphics;Utility;
 Keywords=draw;drawing;painting;picture;
 MimeType=image/png;image/jpeg;image/bmp;image/jxl;image/tiff;image/heic;image/heif;
 StartupWMClass=reprise.paint
-Terminal=false

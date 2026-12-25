@@ -9,4 +9,3 @@ Icon=preferences-system-time
 Categories=Settings;
 Keywords=clock;time zone;calendar;
 StartupWMClass=reprise.datetime
-Terminal=false

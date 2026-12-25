@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Reprise's screenshot encoder: a confined process that turns a screenshot's pixels into a JPEG XL file, and the protocol the compositor speaks to it"
 
 [lints]

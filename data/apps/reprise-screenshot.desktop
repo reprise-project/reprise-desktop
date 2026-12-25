@@ -9,4 +9,3 @@ Icon=applets-screenshooter
 Categories=Utility;
 Keywords=screen;capture;snip;print screen;
 OnlyShowIn=reprise;
-Terminal=false

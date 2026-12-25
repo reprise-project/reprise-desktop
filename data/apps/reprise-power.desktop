@@ -9,4 +9,3 @@ Icon=preferences-system-power-management
 Categories=Settings;
 Keywords=battery;sleep;suspend;energy;
 StartupWMClass=reprise.power
-Terminal=false

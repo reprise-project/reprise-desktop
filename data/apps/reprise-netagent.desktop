@@ -7,4 +7,3 @@ Icon=network-wireless
 Categories=System;
 StartupWMClass=reprise.netagent
 NoDisplay=true
-Terminal=false

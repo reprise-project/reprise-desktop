@@ -9,4 +9,3 @@ Icon=multimedia-volume-control
 Categories=Settings;
 Keywords=audio;speakers;microphone;volume;
 StartupWMClass=reprise.sound
-Terminal=false

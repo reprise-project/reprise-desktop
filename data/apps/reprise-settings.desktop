@@ -9,4 +9,3 @@ Icon=preferences-system
 Categories=Settings;
 Keywords=preferences;control panel;configuration;options;
 StartupWMClass=reprise.settings
-Terminal=false

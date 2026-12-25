@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Reprise's config.toml: the schema, defaults and validation every program reads, toml_edit helpers that keep comments and key order, and the atomic write the compositor's config watch expects"
 
 [lints]

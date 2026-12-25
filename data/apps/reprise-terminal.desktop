@@ -9,4 +9,3 @@ Icon=utilities-terminal
 Categories=System;TerminalEmulator;
 Keywords=shell;console;command line;prompt;
 StartupWMClass=reprise.terminal
-Terminal=false

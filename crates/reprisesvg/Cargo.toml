@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 description = "Reprise's SVG icon decoder: resvg within a work estimate and size limits, reading no files and drawing no text"
 
 [lints]
