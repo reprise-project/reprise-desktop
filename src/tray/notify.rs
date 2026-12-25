@@ -945,7 +945,11 @@ mod tests {
         image::RgbaImage::from_pixel(3840, 2160, image::Rgba([0x20, 0x40, 0x80, 0xFF]))
             .save(&path)
             .unwrap();
+        reprisebus::testbus::logged();
         let sources = picture_file_sources(&path).sources;
+        let logged = reprisebus::testbus::logged();
+        let refused = logged.iter().filter(|l| l.contains("notify-picture-4k.png")).count();
+        assert_eq!(refused, 1, "read once as an icon, not once for each size");
         assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
         let large = sources.last().unwrap();
         assert_eq!((large.width, large.height), (96, 96));

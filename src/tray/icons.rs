@@ -80,7 +80,7 @@ pub const NOTIFY_SIZES: [i32; 4] = [16, 32, 48, 96];
 pub const ACTION_ICON_SIZES: [i32; 2] = [16, 32];
 
 /// `extra` directories are searched first. Only for the D-Bus thread: the file is the peer's
-/// choice, and even an SVG inside the decoder's budget can take a second to draw.
+/// choice, and its read or draw can take seconds.
 pub fn decode_named_at(
     icons: &mut IconCache,
     name: &str,
@@ -106,7 +106,7 @@ pub enum IconFiles {
 }
 
 impl IconFiles {
-    /// An SVG from a sandbox may not embed a raster image; a host's draws, the image left blank.
+    /// An SVG from a sandbox may not embed a raster image.
     fn decode(&self, path: &Path, bytes: &[u8], px: u32) -> Option<Canvas> {
         decode_bytes(path, bytes, px, matches!(self, IconFiles::Host))
     }
