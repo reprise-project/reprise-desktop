@@ -290,13 +290,6 @@ fn the_second_dialog_font_loads_by_family_or_file_on_the_ui_baseline() {
     }
 }
 
-/// Its second dialog font is an 11 px strike that holds only E and N.
-pub(crate) fn with_strike() -> TextRenderer {
-    let path = crate::crate_dir!().join("tests/fixtures/fonts/strike-11.bdf");
-    let shell_dlg = Some(path.to_string_lossy().into_owned());
-    TextRenderer::load(&FontConfig { shell_dlg, ..FontConfig::default() })
-}
-
 #[test]
 fn a_bitmap_font_file_loads_as_the_second_dialog_font() {
     let r = with_strike();

@@ -379,6 +379,14 @@ pub(crate) fn test_fonts() -> Result<PathBuf, Option<PathBuf>> {
         .clone()
 }
 
+#[cfg(test)]
+/// Its second dialog font is an 11 px strike that holds only E and N.
+pub(crate) fn with_strike() -> TextRenderer {
+    let path = crate::crate_dir!().join("tests/fixtures/fonts/strike-11.bdf");
+    let shell_dlg = Some(path.to_string_lossy().into_owned());
+    TextRenderer::load(&FontConfig { shell_dlg, ..FontConfig::default() })
+}
+
 /// `dir` as given or resolved, as fontdb resolves only symlinked files. `path` is never resolved,
 /// so a font under a home that stopped answering does not hold the caller.
 fn in_dir(path: &Path, dir: &Path) -> bool {

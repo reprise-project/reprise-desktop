@@ -378,7 +378,7 @@ fn labels_at_their_ink_start_on_the_same_column_in_either_dialog_font() {
     let theme = Theme::default();
     let cs = &theme.colors;
     let tahoma = TextRenderer::load(&FontConfig::default());
-    let second = crate::text::tests::with_strike();
+    let second = crate::text::with_strike();
     let frame = Rect::new(20, 30, 200, 60);
     let items = || vec![Item::group("g", frame, "NENE"), Item::label_at("l", 7, 100, 60, "EN")];
     let draw_with = |text: &TextRenderer, form: Form| {
