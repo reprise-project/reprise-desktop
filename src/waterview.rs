@@ -198,18 +198,10 @@ impl PaneState {
         Ok(())
     }
 
-    /// The steps at `hz` that `now` is due; none while stopped.
-    fn due_steps(&mut self, hz: f32, now: Instant) -> u32 {
-        let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
-        self.last = Some(now);
-        if self.running { self.clock.steps(dt, hz) } else { 0 }
-    }
-
-    /// As `due_steps`, without catching up on late frames (`Clock::steps_no_catch_up`).
-    fn due_steps_no_catch_up(&mut self, hz: f32, refresh: f32, now: Instant) -> u32 {
-        let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
-        self.last = Some(now);
-        if self.running { self.clock.steps_no_catch_up(dt, hz, refresh) } else { 0 }
+    /// Seconds since the last step, which `now` becomes.
+    fn elapsed(&mut self, now: Instant) -> f32 {
+        let last = self.last.replace(now);
+        last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32())
     }
 
     fn ms(&self, now: Instant) -> u32 {
@@ -234,7 +226,8 @@ impl PaneState {
         if self.covered {
             return Ok(());
         }
-        let n = self.due_steps(hz, now);
+        let dt = self.elapsed(now);
+        let n = if self.running { self.clock.steps(dt, hz) } else { 0 };
         let Sim::Ripples(pool) = &mut self.sim else {
             return Ok(());
         };
@@ -287,8 +280,8 @@ impl PaneState {
         if self.running {
             pool.fit(r, fx, self.size)?;
         }
-        let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
-        let n = self.due_steps_no_catch_up(hz, refresh, now);
+        let dt = self.elapsed(now);
+        let n = if self.running { self.clock.steps_no_catch_up(dt, hz, refresh) } else { 0 };
         let ms = self.ms(now);
         let time_s = now.saturating_duration_since(self.epoch).as_secs_f32();
         let Sim::Fluid { pool, hands, flavour, last_input } = &mut self.sim else {
@@ -396,12 +389,12 @@ impl WaterCtx {
         })
     }
 
-    /// Store `style` and keep a desktop pane per desktop key, dropping the rest (all of them on a
-    /// fluid or profile change, lock panes too when off). Returns the dropped nodes.
+    /// Store `style` and keep a desktop pane per name in `outputs`, dropping the rest (all of them
+    /// on a fluid or profile change, lock panes too when off). Returns the dropped nodes.
     pub fn configure(
         &self,
         style: Water,
-        desktops: impl Iterator<Item = (String, Pane)>,
+        outputs: impl IntoIterator<Item = String>,
     ) -> Vec<CustomId> {
         let rebuild = self.style.replace(style).fluid() != style.fluid();
         if rebuild {
@@ -411,7 +404,7 @@ impl WaterCtx {
         if style == Water::Off {
             return panes.drain().filter_map(|(_, p)| p.node).collect();
         }
-        let keep: Vec<Key> = desktops.filter(|(_, p)| *p == Pane::Desktop).collect();
+        let keep: Vec<Key> = outputs.into_iter().map(|name| (name, Pane::Desktop)).collect();
         let mut dropped = Vec::new();
         panes.retain(|k, p| {
             let stays = k.1 != Pane::Desktop || (keep.contains(k) && !rebuild);
@@ -422,7 +415,7 @@ impl WaterCtx {
         });
         for k in keep {
             let n = panes.len();
-            let sim = Sim::for_pane(style, k.1);
+            let sim = Sim::for_pane(style, Pane::Desktop);
             panes.entry(k).or_insert_with(|| PaneState::new(seed(n), sim));
         }
         dropped
@@ -808,7 +801,7 @@ impl State {
             if self.water.pane_keys().is_empty() {
                 return;
             }
-            for node in self.water.configure(Water::Off, std::iter::empty()) {
+            for node in self.water.configure(Water::Off, []) {
                 self.scene.destroy(node);
             }
             self.water_buffers();
@@ -816,13 +809,9 @@ impl State {
             return;
         }
         let outputs: Vec<Output> = self.own_outputs();
-        let keys: Vec<Key> = outputs
-            .iter()
-            .filter(|o| self.layout_box(Some(o)).width > 0)
-            .map(|o| (o.name(), Pane::Desktop))
-            .collect();
+        let placed = outputs.iter().filter(|o| self.layout_box(Some(o)).width > 0);
         let mut changed = false;
-        for node in self.water.configure(style, keys.into_iter()) {
+        for node in self.water.configure(style, placed.map(Output::name)) {
             self.scene.destroy(node);
             changed = true;
         }
@@ -1426,7 +1415,7 @@ mod tests {
 
     fn ctx_with(outputs: &[&str]) -> Rc<WaterCtx> {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Calm, outputs.iter().map(|o| (o.to_string(), Pane::Desktop)));
+        ctx.configure(Water::Calm, outputs.iter().map(|o| o.to_string()));
         ctx
     }
 
@@ -1453,7 +1442,7 @@ mod tests {
     fn panes_follow_outputs() {
         let ctx = ctx_with(&["DP-1", "HDMI-A-1"]);
         assert_eq!(ctx.pane_keys().len(), 2);
-        ctx.configure(Water::Calm, [("DP-1".to_string(), Pane::Desktop)].into_iter());
+        ctx.configure(Water::Calm, ["DP-1".into()]);
         assert_eq!(ctx.pane_keys(), vec![("DP-1".to_string(), Pane::Desktop)]);
     }
 
@@ -1461,7 +1450,7 @@ mod tests {
     fn turning_water_off_drops_every_pane() {
         let ctx = ctx_with(&["DP-1"]);
         ctx.splash("DP-1", Pane::Desktop, Splash::disc((1.0, 1.0), 2.0, -0.5));
-        ctx.configure(Water::Off, std::iter::empty());
+        ctx.configure(Water::Off, []);
         assert!(ctx.pane_keys().is_empty());
         assert_eq!(wants(&ctx, false), None, "nothing left to step");
     }
@@ -1523,7 +1512,7 @@ mod tests {
     #[test]
     fn rain_alone_asks_for_frames_at_rain_fps_and_a_splash_for_every_step() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Rain, [("DP-1".to_string(), Pane::Desktop)].into_iter());
+        ctx.configure(Water::Rain, ["DP-1".into()]);
         let key = ("DP-1".to_string(), Pane::Desktop);
         let t0 = Instant::now();
         let wait = |ctx: &WaterCtx| {
@@ -1584,7 +1573,7 @@ mod tests {
     #[test]
     fn the_lock_pane_settles_like_calm_under_any_preset() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Lively, [("DP-1".to_string(), Pane::Desktop)].into_iter());
+        ctx.configure(Water::Lively, ["DP-1".into()]);
         ctx.add_pane("DP-1", Pane::Lock);
         assert_eq!(
             ctx.preset_for(Pane::Lock).unwrap().damping,
@@ -1600,7 +1589,7 @@ mod tests {
     fn a_lock_pane_outlives_a_refit_and_goes_with_its_cover() {
         let ctx = ctx_with(&["DP-1"]);
         ctx.add_pane("DP-1", Pane::Lock);
-        ctx.configure(Water::Calm, [("DP-1".to_string(), Pane::Desktop)].into_iter());
+        ctx.configure(Water::Calm, ["DP-1".into()]);
         assert!(
             ctx.pane_keys().contains(&("DP-1".to_string(), Pane::Lock)),
             "a slideshow tick or an output change while locked keeps it"
@@ -1620,7 +1609,7 @@ mod tests {
     #[test]
     fn a_fluid_style_ripples_the_lock_pane_as_calm() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Ink, [dp1()].into_iter());
+        ctx.configure(Water::Ink, ["DP-1".into()]);
         ctx.add_pane("DP-1", Pane::Lock);
         assert!(is_fluid(&ctx, &dp1()));
         assert!(!is_fluid(&ctx, &("DP-1".to_string(), Pane::Lock)));
@@ -1632,20 +1621,20 @@ mod tests {
     fn switching_between_ripples_and_fluid_remakes_the_desktop_panes() {
         let ctx = ctx_with(&["DP-1"]);
         ctx.add_pane("DP-1", Pane::Lock);
-        ctx.configure(Water::Glow, [dp1()].into_iter());
+        ctx.configure(Water::Glow, ["DP-1".into()]);
         assert!(is_fluid(&ctx, &dp1()), "ripples to fluid");
         assert_eq!(ctx.pane_keys().len(), 2, "the lock pane stays");
         ctx.stir("DP-1", true, |h, ms| h.down(Source::Pointer, (5.0, 5.0), ms));
-        ctx.configure(Water::Neon, [dp1()].into_iter());
+        ctx.configure(Water::Neon, ["DP-1".into()]);
         assert!(!ctx.panes.borrow()[&dp1()].running, "another profile starts from empty");
-        ctx.configure(Water::Lively, [dp1()].into_iter());
+        ctx.configure(Water::Lively, ["DP-1".into()]);
         assert!(!is_fluid(&ctx, &dp1()), "fluid to ripples");
     }
 
     #[test]
     fn a_stir_starts_a_stopped_fluid_pane() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Sparks, [dp1()].into_iter());
+        ctx.configure(Water::Sparks, ["DP-1".into()]);
         assert_eq!(wants(&ctx, false), None, "an empty fluid asks for nothing");
         assert!(ctx.stir("DP-1", true, |h, ms| h.hover((5.0, 5.0), ms)));
         assert!(wants(&ctx, false).is_some());
@@ -1654,7 +1643,7 @@ mod tests {
     #[test]
     fn a_cancel_is_no_input() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Sparks, [dp1()].into_iter());
+        ctx.configure(Water::Sparks, ["DP-1".into()]);
         assert!(ctx.stir("DP-1", false, |h, _| h.cancel(Source::Pointer)));
         assert_eq!(wants(&ctx, false), None);
     }
@@ -1662,7 +1651,7 @@ mod tests {
     #[test]
     fn a_covered_fluid_pane_lets_go_and_drops_stirs() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Ink, [dp1()].into_iter());
+        ctx.configure(Water::Ink, ["DP-1".into()]);
         ctx.stir("DP-1", true, |h, ms| h.down(Source::Finger(0), (5.0, 5.0), ms));
         wants(&ctx, true);
         let active = |ctx: &WaterCtx| match &ctx.panes.borrow()[&dp1()].sim {
@@ -1677,7 +1666,7 @@ mod tests {
     #[test]
     fn a_powered_off_screens_fluid_stops_at_once() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Ink, [dp1()].into_iter());
+        ctx.configure(Water::Ink, ["DP-1".into()]);
         ctx.stir("DP-1", true, |h, ms| h.down(Source::Finger(0), (5.0, 5.0), ms));
         let running = |ctx: &WaterCtx| ctx.panes.borrow()[&dp1()].running;
         ctx.powered_off("DP-2", Instant::now());
@@ -1690,7 +1679,7 @@ mod tests {
     #[test]
     fn a_fluid_pane_without_the_programs_or_failed_takes_no_stir() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Ink, [dp1()].into_iter());
+        ctx.configure(Water::Ink, ["DP-1".into()]);
         assert!(!ctx.takes_stir("DP-1"), "no FluidFx: the marquee stays");
         ctx.panes.borrow_mut().get_mut(&dp1()).unwrap().failed = true;
         assert!(!ctx.takes_stir("DP-1"), "a failed pane");
@@ -1746,7 +1735,7 @@ mod tests {
     #[test]
     fn splashes_pass_fluid_panes_by() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Glow, [dp1()].into_iter());
+        ctx.configure(Water::Glow, ["DP-1".into()]);
         ctx.splash("DP-1", Pane::Desktop, Splash::disc((1.0, 1.0), 2.0, -0.5));
         ctx.splash_edge("DP-1", Splash::disc((1.0, 1.0), 2.0, -0.5));
         assert_eq!(wants(&ctx, false), None);
@@ -1764,7 +1753,7 @@ mod tests {
     #[test]
     fn rain_waits_for_the_pane_size() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Rain, [("DP-1".to_string(), Pane::Desktop)].into_iter());
+        ctx.configure(Water::Rain, ["DP-1".into()]);
         let key = ("DP-1".to_string(), Pane::Desktop);
         assert!(wants(&ctx, false).is_some(), "rain asks the first step");
         assert!(
@@ -1783,7 +1772,7 @@ mod tests {
     #[test]
     fn rain_pauses_when_covered() {
         let ctx = WaterCtx::new();
-        ctx.configure(Water::Rain, [("DP-1".to_string(), Pane::Desktop)].into_iter());
+        ctx.configure(Water::Rain, ["DP-1".into()]);
         assert!(wants(&ctx, false).is_some(), "rain keeps the desktop moving");
         assert_eq!(
             wants(&ctx, true),
