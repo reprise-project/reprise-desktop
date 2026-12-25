@@ -4,6 +4,7 @@ use super::glass_controls::{
 };
 use super::sheets::render_glass_sheet;
 use crate::interfaces;
+use crate::taskbar::{paint_bar, task};
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::glass::contrast::Contrast;
 use reprisekit::glass::{Settings, Style};
@@ -140,7 +141,6 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
     let theme = theme(style, c).scaled(n);
     let st = theme.look.style().expect("Glass is styled");
     let caption_text = TextRenderer::load(&st.caption_text.font());
-    let start_text = TextRenderer::load(&st.start_text.font());
     let mut row = Canvas::with_scale(W as u32, 200, n);
     row.fill_rect(row.bounds(), theme.colors.background);
     let frame = |active: bool, lit: Option<CaptionButton>| {
@@ -161,19 +161,11 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
     };
     row.blit_over(10, 10, &frame(true, None));
     row.blit_over(330, 10, &frame(false, Some(CaptionButton::Close)));
-    let task = |title: &str, active: bool, attention| TaskEntry {
-        title: title.into(),
-        active,
-        attention,
-        icon: None,
-        glow: None,
-        keep: 0,
-    };
     let state = TaskbarState {
         tasks: vec![
-            task("Notepad", false, Attention::None),
-            task("Explorer", true, Attention::None),
-            task("Paint", false, Attention::Steady),
+            task("Notepad", false),
+            task("Explorer", true),
+            TaskEntry { attention: Attention::Steady, ..task("Paint", false) },
         ],
         task_hot: Some(0),
         clock: "3:45 PM".into(),
@@ -189,8 +181,7 @@ fn contrast_row(style: Style, c: Contrast, n: i32) -> Canvas {
         counts,
         text.measure("3:45 PM", false, unscaled.fonts.size_px),
     );
-    let mut bar = Canvas::new((W * n) as u32, (layout.height * n) as u32);
-    look::draw_taskbar(&mut bar, &theme, &text, &start_text, &layout.scaled(n), &state);
+    let bar = paint_bar(&theme, &text, &layout.scaled(n), &state);
     let y = (200 - layout.height) * n;
     row.in_device_px(|d| d.blit_canvas(0, y, &bar));
     row

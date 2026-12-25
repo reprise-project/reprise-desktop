@@ -1,6 +1,7 @@
 use super::glass::stretched;
 use super::{blurred_stripes, cued};
 use crate::interfaces;
+use crate::taskbar::{paint_bar, put_bar, task};
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::{switcher, taskpreview};
 use reprisekit::glass::shadow;
@@ -63,7 +64,6 @@ pub fn render_glass_frames() -> Canvas {
 
     {
         use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
-        let start_text = TextRenderer::load(&style.start_text.font());
         let clock = "3:45 PM\n9/27/2026";
         let clock_w = clock
             .lines()
@@ -75,60 +75,21 @@ pub fn render_glass_frames() -> Canvas {
             &style.taskbar,
             930,
             true,
-            TaskbarCounts {
-                quick: 0,
-                pager: 0,
-                tasks: 3,
-                tray: 2,
-                chevron: false,
-                show_desktop: false,
-                ..TaskbarCounts::default()
-            },
+            TaskbarCounts { tasks: 3, tray: 2, ..TaskbarCounts::default() },
             clock_w,
         );
         for (i, y) in [690, 745].into_iter().enumerate() {
             let hot = i == 1;
-            let entry = |title: &str, active: bool| TaskEntry {
-                title: title.into(),
-                active,
-                attention: reprisekit::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            };
             let state = TaskbarState {
-                start_pressed: false,
-                start_focus: false,
-                focus: None,
                 start_hot: hot,
-                start_icon: None,
                 orb_glow: 100,
-                quick_icons: vec![],
-                quick_hot: None,
-                quick_pressed: None,
-                quick_drop: None,
-                tray_drag: None,
-                quick_more: Default::default(),
-                pager: vec![],
-                pager_hot: None,
-                pager_drop: None,
-                pager_mark: Default::default(),
                 task_hot: hot.then_some(2),
-                task_pressed: None,
-                task_hot_x: None,
-                task_spot_fade: None,
-                task_shift: Vec::new(),
-                task_fade: Vec::new(),
-                task_ghosts: Vec::new(),
-                task_float: None,
-                task_progress: Vec::new(),
-                task_badge: Vec::new(),
                 tasks: vec![
-                    entry("Notes", false),
-                    entry("Explorer", true),
+                    task("Notes", false),
+                    task("Explorer", true),
                     TaskEntry {
                         glow: Some(Color::rgb(0xF0, 0xC8, 0x40)),
-                        ..entry("Terminal", false)
+                        ..task("Terminal", false)
                     },
                 ],
                 tray_icons: vec![
@@ -138,14 +99,10 @@ pub fn render_glass_frames() -> Canvas {
                         crate::interfaces::tray_cell(&glass_theme, TrayArt::Microphone, 16).into(),
                     ),
                 ],
-                meter: None,
                 clock: clock.into(),
-                show_desktop_hot: false,
-                more: Default::default(),
-                chevron: Default::default(),
+                ..TaskbarState::default()
             };
-            let mut bar = Canvas::new(930, 40);
-            look::draw_taskbar(&mut bar, &glass_theme, &text, &start_text, &layout, &state);
+            let bar = paint_bar(&glass_theme, &text, &layout, &state);
             c.blit_canvas(10, y, &bar);
         }
     }
@@ -153,63 +110,24 @@ pub fn render_glass_frames() -> Canvas {
     {
         use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
         use reprisekit::trayflyout::{self, FlyoutLayout};
-        let start_text = TextRenderer::load(&style.start_text.font());
         let layout = TaskbarLayout::compute(
             &glass_theme.metrics,
             &style.taskbar,
             800,
             true,
-            TaskbarCounts {
-                quick: 0,
-                pager: 0,
-                tasks: 0,
-                tray: 2,
-                chevron: true,
-                show_desktop: false,
-                ..TaskbarCounts::default()
-            },
+            TaskbarCounts { tray: 2, chevron: true, ..TaskbarCounts::default() },
             text.measure("00:00", false, glass_theme.fonts.size_px),
         );
         let state = TaskbarState {
-            start_pressed: false,
-            start_focus: false,
-            focus: None,
-            start_hot: false,
-            start_icon: None,
             orb_glow: 100,
-            quick_icons: vec![],
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
-            pager: vec![],
-            pager_hot: None,
-            pager_drop: None,
-            pager_mark: Default::default(),
-            task_hot: None,
-            task_pressed: None,
-            task_hot_x: None,
-            task_spot_fade: None,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
-            tasks: vec![],
             tray_icons: vec![
                 Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Sharing, 16).into()),
                 Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Microphone, 16).into()),
             ],
-            meter: None,
             clock: "3:45 PM".into(),
-            show_desktop_hot: false,
-            more: Default::default(),
-            chevron: Default::default(),
+            ..TaskbarState::default()
         };
-        let mut bar = Canvas::new(800, 40);
-        look::draw_taskbar(&mut bar, &glass_theme, &text, &start_text, &layout, &state);
+        let bar = paint_bar(&glass_theme, &text, &layout, &state);
         c.blit_over(15, 890, &bar);
         let icons: Vec<_> = (0..6)
             .map(|i| {
@@ -429,7 +347,6 @@ pub fn render_glass_task_rows() -> Canvas {
             theme.look = look::Look::Styled(small.clone());
         }
         let style = theme.look.style().unwrap();
-        let start_text = TextRenderer::load(&style.start_text.font());
         let counts = TaskbarCounts {
             tasks: stacks.len(),
             pager: if mark.is_some() { 4 } else { 0 },
@@ -445,31 +362,18 @@ pub fn render_glass_task_rows() -> Canvas {
             .iter()
             .enumerate()
             .map(|(i, t)| TaskEntry {
-                title: (*t).into(),
-                active: i == active,
-                attention: reprisekit::taskbar::Attention::None,
                 icon: Some(if i % 2 == 0 {
                     crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16).into()
                 } else {
                     crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16).into()
                 }),
-                glow: None,
-                keep: 0,
+                ..task(t, i == active)
             })
             .collect();
         let state = TaskbarState {
             start_pressed: held,
-            start_focus: false,
-            focus: None,
             start_hot: lit,
-            start_icon: None,
             orb_glow: 100,
-            quick_icons: vec![],
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
             pager: match mark {
                 Some(_) => (0..4)
                     .map(|i| PagerButton { current: i == 1, attention: i == 3, occupied: i < 3 })
@@ -481,31 +385,13 @@ pub fn render_glass_task_rows() -> Canvas {
             pager_mark: mark.unwrap_or_default(),
             task_hot: hot,
             task_pressed: pressed,
-            task_hot_x: None,
-            task_spot_fade: None,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
             tasks,
-            tray_icons: vec![],
-            meter: None,
             clock: clock.into(),
             show_desktop_hot: lit,
-            more: Default::default(),
-            chevron: Default::default(),
+            ..TaskbarState::default()
         };
-        let mut bar = Canvas::new(930, layout.height as u32);
-        look::draw_taskbar(&mut bar, &theme, &text, &start_text, &layout, &state);
         y -= layout.start_above.map_or(0, |r| r.y);
-        c.blit_over(10, y + 5, &bar);
-        if let Some(r) = layout.start_orb(held) {
-            let mut orb = Canvas::new(r.width as u32, r.height as u32);
-            look::draw_start_above(&mut orb, &theme, &layout, &state);
-            c.blit_over(10 + r.x, y + 5 + r.y, &orb);
-        }
+        put_bar(&mut c, (10, y + 5), &theme, &text, &layout, &state);
         y += layout.height + 10;
     }
     c
@@ -564,7 +450,6 @@ pub fn render_glass_spots() -> Canvas {
         }
         let style = theme.look.style().unwrap();
         let glow = style.task_glow.expect("Glass buttons glow").colour;
-        let start_text = TextRenderer::load(&style.start_text.font());
         let counts = TaskbarCounts { tasks: stacks.len(), ..TaskbarCounts::default() };
         let clock = "3:45 PM";
         let clock_w = text.measure(clock, false, theme.fonts.size_px);
@@ -586,49 +471,17 @@ pub fn render_glass_spots() -> Canvas {
             })
             .collect();
         let state = TaskbarState {
-            start_pressed: false,
-            start_focus: false,
-            focus: None,
-            start_hot: false,
-            start_icon: None,
             orb_glow: 100,
-            quick_icons: vec![],
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
-            pager: vec![],
-            pager_hot: None,
-            pager_drop: None,
-            pager_mark: Default::default(),
             task_hot: hot,
             task_pressed: held,
             task_hot_x: Some(x),
             task_spot_fade: fade,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
             tasks,
-            tray_icons: vec![],
-            meter: None,
             clock: clock.into(),
-            show_desktop_hot: false,
-            more: Default::default(),
-            chevron: Default::default(),
+            ..TaskbarState::default()
         };
-        let mut bar = Canvas::new(930, layout.height as u32);
-        look::draw_taskbar(&mut bar, &theme, &text, &start_text, &layout, &state);
         y -= layout.start_above.map_or(0, |r| r.y);
-        c.blit_over(10, y + 5, &bar);
-        if let Some(r) = layout.start_orb(false) {
-            let mut orb = Canvas::new(r.width as u32, r.height as u32);
-            look::draw_start_above(&mut orb, &theme, &layout, &state);
-            c.blit_over(10 + r.x, y + 5 + r.y, &orb);
-        }
+        put_bar(&mut c, (10, y + 5), &theme, &text, &layout, &state);
         y += layout.height + 10;
     }
     c

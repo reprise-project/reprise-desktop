@@ -10,6 +10,7 @@ use super::popups::{
 use super::sheets::render_glass_sheet;
 use super::{blurred_stripes, cued};
 use crate::interfaces;
+use crate::taskbar::{paint_bar, task};
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::{switcher, taskpreview};
 use reprisekit::glass::shadow;
@@ -361,9 +362,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
     };
     let text = TextRenderer::load(&FontConfig::default());
     let bar = |c: &mut Canvas, theme: &Theme, edge: Edge, t: i32, length: i32, at: (i32, i32)| {
-        let style = theme.look.style().unwrap();
         let shape = theme.taskbar_shape();
-        let start_text = TextRenderer::load(&style.start_text.font());
         let clock = ClockText {
             time: text.measure("3:45 PM", false, theme.fonts.size_px),
             date: text.measure("10/04/2026", false, theme.fonts.size_px),
@@ -388,46 +387,20 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
         l.lay_tasks(&theme.metrics, &shape, &[0, 2, 1, 3], TaskRow::Shared);
         let px = shape.task_icon * 2;
         let task = |title: &str, active: bool, icon: Canvas| TaskEntry {
-            title: title.into(),
-            active,
-            attention: reprisekit::taskbar::Attention::None,
             glow: Some(Color::rgb(0xD0, 0x40, 0x30)),
             icon: Some(icon.into()),
-            keep: 0,
+            ..task(title, active)
         };
         let state = TaskbarState {
-            start_pressed: false,
-            start_focus: false,
-            focus: None,
-            start_hot: false,
-            start_icon: None,
             orb_glow: 100,
-            quick_icons: Vec::new(),
-            quick_hot: None,
-            quick_pressed: None,
-            quick_drop: None,
-            tray_drag: None,
-            quick_more: Default::default(),
             pager: vec![
                 PagerButton::default(),
                 PagerButton { current: true, attention: false, occupied: true },
             ],
-            pager_hot: None,
-            pager_drop: None,
-            pager_mark: Default::default(),
             task_hot: Some(3),
             task_pressed: Some(1),
             task_hot_x: Some(12),
-            task_spot_fade: None,
-            task_shift: Vec::new(),
-            task_fade: Vec::new(),
-            task_ghosts: Vec::new(),
-            task_float: None,
-            task_progress: Vec::new(),
-            task_badge: Vec::new(),
             show_desktop_hot: true,
-            more: Default::default(),
-            chevron: Default::default(),
             tasks: vec![
                 task("", false, crate::interfaces::tray_cell(theme, TrayArt::Sharing, px)),
                 task(
@@ -449,13 +422,12 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
             tray_icons: vec![Some(
                 crate::interfaces::tray_cell(theme, TrayArt::Sharing, 32).into(),
             )],
-            meter: None,
             clock: "3:45 PM".into(),
+            ..TaskbarState::default()
         };
         let two = theme.scaled(2);
         let l = l.scaled(2);
-        let mut canvas = Canvas::new(l.width as u32, l.height as u32);
-        look::draw_taskbar(&mut canvas, &two, &text, &start_text, &l, &state);
+        let canvas = paint_bar(&two, &text, &l, &state);
         c.blit_over(at.0, at.1, &canvas);
     };
     let themes: Vec<Theme> = rows.iter().map(|s| cued(interfaces::glass(s))).collect();
@@ -476,10 +448,9 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
 
 /// Two windows lacking icons: each shows the light window glyph.
 fn render_glass_dark_bar(theme: &Theme) -> Canvas {
-    use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
+    use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
     let style = theme.look.style().unwrap();
-    let start_text = TextRenderer::load(&style.start_text.font());
     let layout = TaskbarLayout::compute(
         &theme.metrics,
         &style.taskbar,
@@ -488,52 +459,14 @@ fn render_glass_dark_bar(theme: &Theme) -> Canvas {
         TaskbarCounts { tasks: 2, ..TaskbarCounts::default() },
         text.measure("3:45 PM", false, theme.fonts.size_px),
     );
-    let entry = |title: &str, active: bool| TaskEntry {
-        title: title.into(),
-        active,
-        attention: reprisekit::taskbar::Attention::None,
-        icon: None,
-        glow: None,
-        keep: 0,
-    };
     let state = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
         orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        tasks: vec![entry("xclock", false), entry("xeyes", true)],
-        tray_icons: vec![],
-        meter: None,
+        tasks: vec![task("xclock", false), task("xeyes", true)],
         clock: "3:45 PM".into(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
+        ..TaskbarState::default()
     };
     let mut c = blurred_stripes(950, 60);
-    let mut bar = Canvas::new(930, layout.height as u32);
-    look::draw_taskbar(&mut bar, theme, &text, &start_text, &layout, &state);
+    let bar = paint_bar(theme, &text, &layout, &state);
     c.blit_over(10, 10, &bar);
     c
 }
