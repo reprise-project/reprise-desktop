@@ -158,21 +158,11 @@ const SOCKETS_AGAIN: Duration = Duration::from_secs(30);
 /// is out on lists at most 1/20 of the time.
 const SOCKETS_SPACING: u32 = 20;
 
-/// How old a program file the helper gave may grow before it is asked again: `arg_start` reads 0
-/// for another user's process, so an exec that keeps the comm shows only in the file's device
-/// and inode.
-const EXE_AGAIN: Duration = Duration::from_secs(30);
-/// A recheck of a program file holds off the next for this many times as long as it took.
-const EXE_SPACING: u32 = 20;
-
 /// A hidden process's program file, as the helper read it under this comm and argument address.
 struct Exe {
     comm: String,
     arg_start: u64,
-    /// None where the helper gave no file or the user reads the link.
-    id: Option<(u64, u64)>,
     path: Option<PathBuf>,
-    at: Instant,
 }
 
 #[derive(Default)]
@@ -309,10 +299,6 @@ pub struct Reader {
     root: PathBuf,
     link: Option<Arc<Link>>,
     exes: HashMap<Key, Exe>,
-    /// The earliest sample a program file may be rechecked in ([`EXE_SPACING`]).
-    exe_next: Option<Instant>,
-    /// The sample the recheck was last picked for, and the process it picked ([`Reader::exe_due`]).
-    exe_pick: Option<(Instant, Option<Key>)>,
     sockets: SocketAsk,
 }
 
@@ -322,8 +308,6 @@ impl Reader {
             root: root.to_path_buf(),
             link: None,
             exes: HashMap::new(),
-            exe_next: None,
-            exe_pick: None,
             sockets: SocketAsk::default(),
         }
     }
@@ -365,60 +349,30 @@ impl Reader {
         })
     }
 
-    /// The program file as the helper reads it. None without a helper, where the user may read the
-    /// link, and for a process with no file or a deleted one.
+    /// The program file as the helper read it once. None without a helper, where the user may read
+    /// the link, and for a process with no file or a deleted one.
     pub fn exe(
         &mut self,
         slot: &mut Option<Helper>,
         key: Key,
         comm: &str,
         arg_start: u64,
-        now: Instant,
     ) -> Option<PathBuf> {
-        self.link.as_ref()?;
-        let due = self.exe_due(now) == Some(key) && slot.is_some();
-        let same = (self.exes.get(&key)).filter(|e| e.comm == comm && e.arg_start == arg_start);
-        if let Some(e) = same
-            && !due
-        {
+        let ours = self.link.as_ref()?;
+        let kept = (self.exes.get(&key)).filter(|e| e.comm == comm && e.arg_start == arg_start);
+        if let Some(e) = kept {
             return e.path.clone();
         }
-        let kept = same.and_then(|e| Some((e.id?, e.path.clone())));
-        let rechecking = same.is_some();
         slot.as_ref()?;
-        let asked = Instant::now();
         let link = self.root.join(key.0.to_string()).join("exe");
-        let got = (std::fs::read_link(link).is_err())
-            .then(|| {
-                let facts = |h: &mut Helper| facts_of(h, &self.root, key, Fields::EXE);
-                self.link.as_ref()?.ask(slot, facts)??.exe
-            })
-            .flatten();
-        if rechecking {
-            self.exe_next = Some(now + asked.elapsed() * EXE_SPACING);
-        }
-        let id = got.as_ref().map(|e| (e.dev, e.ino));
-        let path = match kept {
-            Some((was, path)) if Some(was) == id => path,
-            _ => got.and_then(|e| procfs::program_file(PathBuf::from(OsString::from_vec(e.path)))),
+        let facts = |h: &mut Helper| facts_of(h, &self.root, key, Fields::EXE);
+        let got = match std::fs::read_link(link) {
+            Ok(_) => None,
+            Err(_) => ours.ask(slot, facts).flatten().and_then(|f| f.exe),
         };
-        let exe = Exe { comm: comm.to_string(), arg_start, id, path: path.clone(), at: now };
-        self.exes.insert(key, exe);
+        let path = got.and_then(|p| procfs::program_file(PathBuf::from(OsString::from_vec(p))));
+        self.exes.insert(key, Exe { comm: comm.to_string(), arg_start, path: path.clone() });
         path
-    }
-
-    /// The one process whose program file the sample at `now` rechecks: the longest unchecked, so
-    /// each takes its turn without a round trip per process.
-    fn exe_due(&mut self, now: Instant) -> Option<Key> {
-        if self.exe_pick.is_none_or(|(at, _)| at != now) {
-            let spaced = self.exe_next.is_none_or(|t| now > t);
-            let oldest = (self.exes.iter())
-                .filter(|(_, e)| e.id.is_some() && now.saturating_duration_since(e.at) >= EXE_AGAIN)
-                .min_by_key(|(_, e)| e.at)
-                .map(|(k, _)| *k);
-            self.exe_pick = Some((now, oldest.filter(|_| spaced)));
-        }
-        self.exe_pick?.1
     }
 
     pub fn keep_exes(&mut self, live: impl Fn(&Key) -> bool) {
@@ -513,7 +467,7 @@ fn facts_of(
 pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     let path = |b: Vec<u8>| PathBuf::from(OsString::from_vec(b));
     if let (Got::Denied, Some(exe)) = (&r.exe, f.exe) {
-        r.exe = Got::Value(path(exe.path));
+        r.exe = Got::Value(path(exe));
     }
     if let (Got::Denied, Some(cwd)) = (&r.cwd, f.cwd) {
         r.cwd = Got::Value(path(cwd));
@@ -764,82 +718,26 @@ pub(crate) mod tests {
         let real = std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
         symlink(&real, roots.path().join("9/exe")).unwrap();
         let mut r = Reader::new(ours.path());
-        let now = Instant::now();
-        assert_eq!(r.exe(&mut None, (9, 77), "sshd", 1, now), None, "no helper");
+        assert_eq!(r.exe(&mut None, (9, 77), "sshd", 1), None, "no helper");
         r.set_helper(Some(served(roots.path())));
         let link = r.link().unwrap();
         let slot = &mut *link.hold(false).unwrap();
-        assert_eq!(r.exe(slot, (9, 77), "sshd", 1, now), Some(real.clone()));
-        assert_eq!(r.exe(slot, (10, 80), "foot", 1, now), None, "the user reads its own");
+        assert_eq!(r.exe(slot, (9, 77), "sshd", 1), Some(real.clone()));
+        assert_eq!(r.exe(slot, (10, 80), "foot", 1), None, "the user reads its own");
         let other = roots.path().join("other");
         std::fs::write(&other, "").unwrap();
         let other = std::fs::canonicalize(other).unwrap();
         std::fs::remove_file(roots.path().join("9/exe")).unwrap();
         symlink(&other, roots.path().join("9/exe")).unwrap();
         assert_eq!(
-            r.exe(slot, (9, 77), "sshd", 1, now),
+            r.exe(slot, (9, 77), "sshd", 1),
             Some(real),
             "read once while it runs the same program"
         );
-        assert_eq!(r.exe(slot, (9, 77), "sshd", 2, now), Some(other), "an exec reads it again");
+        assert_eq!(r.exe(slot, (9, 77), "sshd", 2), Some(other), "an exec reads it again");
         std::fs::remove_file(roots.path().join("9/exe")).unwrap();
-        symlink("/nonexistent/sshd", roots.path().join("9/exe")).unwrap();
-        assert_eq!(r.exe(slot, (9, 77), "sshd", 3, now), None, "no file gives none");
-    }
-
-    #[test]
-    fn a_program_file_is_rechecked_by_its_device_and_inode_one_process_a_sample() {
-        let ours = proc_dirs(&[(9, 77), (10, 80)]);
-        let roots = proc_dirs(&[(9, 77), (10, 80)]);
-        let file = |name: &str| {
-            let p = roots.path().join(name);
-            std::fs::write(&p, name).unwrap();
-            std::fs::canonicalize(p).unwrap()
-        };
-        let (a, c) = (file("a"), file("c"));
-        let b = roots.path().join("b");
-        std::fs::hard_link(&a, &b).unwrap();
-        let b = std::fs::canonicalize(b).unwrap();
-        let point = |pid: i32, to: &Path| {
-            let link = roots.path().join(format!("{pid}/exe"));
-            let _ = std::fs::remove_file(&link);
-            symlink(to, link).unwrap();
-        };
-        point(9, &a);
-        point(10, &a);
-        let mut r = Reader::new(ours.path());
-        r.set_helper(Some(served(roots.path())));
-        let link = r.link().unwrap();
-        let t0 = Instant::now();
-        let exe = |r: &mut Reader, pid, at| {
-            let start = if pid == 9 { 77 } else { 80 };
-            r.exe(&mut link.hold(false).unwrap(), (pid, start), "sh", 0, at)
-        };
-        let t1 = t0 + Duration::from_secs(1);
-        assert_eq!(exe(&mut r, 9, t0), Some(a.clone()));
-        assert_eq!(exe(&mut r, 10, t1), Some(a.clone()));
-        point(9, &b);
-        point(10, &c);
-        let half = t1 + EXE_AGAIN / 2;
-        assert_eq!(exe(&mut r, 9, half), Some(a.clone()), "not due yet");
-        let later = t1 + EXE_AGAIN;
-        assert_eq!(
-            exe(&mut r, 10, later),
-            Some(a.clone()),
-            "the longest unchecked goes first, whatever order the sample asks in"
-        );
-        assert_eq!(
-            exe(&mut r, 9, later),
-            Some(a.clone()),
-            "another name for the same file keeps the entry"
-        );
-        let next = later + Duration::from_secs(1);
-        assert_eq!(exe(&mut r, 9, next), Some(a.clone()), "rechecked last sample");
-        assert_eq!(
-            exe(&mut r, 10, next),
-            Some(c),
-            "an exec into another file, same comm and argument address, drops it"
-        );
+        symlink("/usr/bin/sshd (deleted)", roots.path().join("9/exe")).unwrap();
+        assert_eq!(r.exe(slot, (9, 77), "sshd", 3), None, "its file was deleted");
     }
 
     #[test]
