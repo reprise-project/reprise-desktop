@@ -359,7 +359,7 @@ mod tests {
             Popup::StartPanel => s.toggle_start_panel(bar),
             Popup::ClipView => s.toggle_clipview(),
             Popup::EmojiView => s.toggle_emoji(),
-            Popup::Switcher => s.open_switcher(crate::keys::MOD_ALT),
+            Popup::Switcher => s.open_switcher(crate::keys::MOD_ALT, false),
             Popup::Overview => s.open_overview(),
             Popup::Security => crate::securityview::open(s),
         }

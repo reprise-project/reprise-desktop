@@ -967,7 +967,7 @@ fn bound(k: &KeyPress, binds: &[Keybind]) -> Vec<Action> {
 }
 
 pub fn reverses_with_shift(a: &Action) -> bool {
-    matches!(a, Action::CycleApp | Action::FocusTaskbar)
+    opens_switcher(a) || *a == Action::FocusTaskbar
 }
 
 /// Like `bound`, `place` counts only when no `lower` keysym has one.
@@ -1188,16 +1188,22 @@ pub fn media_action_for(sym: u32) -> Option<Action> {
     })
 }
 
-/// True goes backwards, as Tab or a switcher's bind does with Shift; None for any other key.
+/// Whether Shift among `mods` turns a switcher round: not when a switcher is bound with it.
+pub fn shift_reverses(mods: u32, binds: &[Keybind]) -> bool {
+    let own = |b: &Keybind| b.mods == mods && opens_switcher(&b.action);
+    mods & MOD_SHIFT != 0 && !binds.iter().any(own)
+}
+
+/// True goes backwards ([`shift_reverses`]), for Tab or a switcher's bind; None for any other key.
 pub fn switcher_step_for(sym_lower: u32, mods: u32, binds: &[Keybind]) -> Option<bool> {
-    let backwards = mods & MOD_SHIFT != 0;
+    let backwards = shift_reverses(mods, binds);
     if sym_lower == KEY_Tab || sym_lower == KEY_ISO_Left_Tab {
         return Some(backwards);
     }
-    let unshifted = mods & !MOD_SHIFT;
+    let held = if backwards { mods & !MOD_SHIFT } else { mods };
     binds
         .iter()
-        .any(|b| b.on_key(unshifted, sym_lower) && opens_switcher(&b.action))
+        .any(|b| b.on_key(held, sym_lower) && opens_switcher(&b.action))
         .then_some(backwards)
 }
 

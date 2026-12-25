@@ -1164,7 +1164,7 @@ mod tests {
             h.map_toplevel(&mut c, "top", 300, 200);
             h.state.set_minimized(low, true);
             h.state.finish_window_anims();
-            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.state.open_switcher(crate::keys::MOD_ALT, false);
             h.run_for(600);
             assert_eq!(h.state.peek.active(), peek);
             h.state.switcher_commit();

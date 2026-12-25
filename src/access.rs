@@ -1120,7 +1120,7 @@ mod tests {
             h.map_toplevel(&mut c, app, 300, 200);
         }
         let front = h.state.focused;
-        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.open_switcher(crate::keys::MOD_ALT, false);
         assert!(select(&mut h.state, &Hit::Switcher { cell: Some(2) }));
         let panel = h.state.switcher.panel.as_ref().expect("the panel stays up");
         assert_eq!(panel.selected, 2);
