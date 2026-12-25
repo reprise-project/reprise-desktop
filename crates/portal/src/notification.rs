@@ -29,7 +29,8 @@ const MAX_ICON_ALLOC: u64 = 64 << 20;
 #[derive(Debug, Default, PartialEq)]
 pub struct Parsed {
     pub title: String,
-    pub body: Body,
+    /// Markup for the server.
+    pub body: String,
     pub icon: Icon,
     pub urgency: u8,
     pub transient: bool,
@@ -38,32 +39,11 @@ pub struct Parsed {
     pub reply: Option<(String, Action)>,
 }
 
-#[derive(Debug, PartialEq)]
-pub enum Body {
-    Plain(String),
-    Markup(String),
-}
-
-impl Default for Body {
-    fn default() -> Body {
-        Body::Plain(String::new())
-    }
-}
-
-impl Body {
-    pub fn for_server(&self) -> String {
-        match self {
-            Body::Plain(t) => escape(t),
-            Body::Markup(m) => m.clone(),
-        }
-    }
-}
-
 #[derive(Debug, Default, PartialEq)]
 pub enum Icon {
     #[default]
     None,
-    Themed(Vec<String>),
+    Themed(String),
     Bytes(Vec<u8>),
 }
 
@@ -73,17 +53,9 @@ pub struct Action {
     pub target: Option<OwnedVariant>,
 }
 
-#[derive(Debug, PartialEq)]
-pub enum Invoke {
-    Activate,
-    ActivateAction(Action),
-    Signal(Action),
-}
-
 #[derive(Debug)]
 struct Shown {
-    app_id: String,
-    id: String,
+    server_id: u32,
     default_action: Option<Action>,
     buttons: Vec<Action>,
     reply: Option<Action>,
@@ -91,23 +63,13 @@ struct Shown {
 
 impl Shown {
     /// What the server's action `key` runs: `default` for the body,
-    /// `button<n>` for the n-th button.
-    fn route(&self, key: &str) -> Option<Invoke> {
-        let action = if key == DEFAULT_KEY {
-            match &self.default_action {
-                Some(a) => a.clone(),
-                None => return Some(Invoke::Activate),
-            }
-        } else {
-            let n: usize = key.strip_prefix("button")?.parse().ok()?;
-            self.buttons.get(n)?.clone()
-        };
-        Some(match action.name.strip_prefix("app.") {
-            Some(name) => {
-                Invoke::ActivateAction(Action { name: name.to_string(), target: action.target })
-            }
-            None => Invoke::Signal(action),
-        })
+    /// `button<n>` for the n-th button. Some(None) activates the app.
+    fn route(&self, key: &str) -> Option<Option<Action>> {
+        if key == DEFAULT_KEY {
+            return Some(self.default_action.clone());
+        }
+        let n: usize = key.strip_prefix("button")?.parse().ok()?;
+        Some(Some(self.buttons.get(n)?.clone()))
     }
 }
 
@@ -115,8 +77,7 @@ type Key = (String, String);
 
 #[derive(Default)]
 pub struct Book {
-    by_key: HashMap<Key, u32>,
-    shown: HashMap<u32, Shown>,
+    shown: HashMap<Key, Shown>,
     turns: Turns<Key>,
 }
 
@@ -125,26 +86,12 @@ impl Book {
         self.turns.take((app_id.to_string(), id.to_string()))
     }
 
-    fn insert(&mut self, server_id: u32, shown: Shown) {
-        let key = (shown.app_id.clone(), shown.id.clone());
-        if let Some(old) = self.by_key.insert(key, server_id)
-            && old != server_id
-        {
-            self.shown.remove(&old);
-        }
-        self.shown.insert(server_id, shown);
-    }
-
-    fn take_key(&mut self, app_id: &str, id: &str) -> Option<u32> {
-        let server_id = self.by_key.remove(&(app_id.to_string(), id.to_string()))?;
-        self.shown.remove(&server_id);
-        Some(server_id)
+    fn of(&self, server_id: u32) -> Option<(&Key, &Shown)> {
+        self.shown.iter().find(|(_, s)| s.server_id == server_id)
     }
 
     fn closed(&mut self, server_id: u32) {
-        if let Some(s) = self.shown.remove(&server_id) {
-            self.by_key.remove(&(s.app_id, s.id));
-        }
+        self.shown.retain(|_, s| s.server_id != server_id);
     }
 }
 
@@ -201,19 +148,17 @@ impl Notification {
             .book
             .lock()
             .unwrap()
-            .by_key
+            .shown
             .get(&(app_id.clone(), id.clone()))
-            .copied()
-            .unwrap_or(0);
+            .map_or(0, |s| s.server_id);
         let server_id = notify(conn, &app_id, replaces, &p, image).await.map_err(|e| {
             log::warn!("Notification {app_id:?}/{id:?}: {e}");
             zbus::fdo::Error::Failed(format!("{SERVER}: {e}"))
         })?;
-        self.book.lock().unwrap().insert(
-            server_id,
+        self.book.lock().unwrap().shown.insert(
+            (app_id, id),
             Shown {
-                app_id,
-                id,
+                server_id,
                 default_action: p.default_action,
                 buttons: p.buttons.into_iter().map(|(_, a)| a).collect(),
                 reply: p.reply.map(|(_, a)| a),
@@ -231,11 +176,11 @@ impl Notification {
     ) -> zbus::fdo::Result<()> {
         let turn = self.book.lock().unwrap().turn(&app_id, &id);
         self.frontend.check(&hdr).await?;
-        let server_id = match turn.begin().await {
-            Some(_showing) => self.book.lock().unwrap().take_key(&app_id, &id),
+        let shown = match turn.begin().await {
+            Some(_showing) => self.book.lock().unwrap().shown.remove(&(app_id, id)),
             None => None,
         };
-        let Some(server_id) = server_id else {
+        let Some(Shown { server_id, .. }) = shown else {
             return Ok(());
         };
         let _ = reprisebus::notify::close_on(conn, server_id).await;
@@ -281,10 +226,7 @@ pub fn parse(n: &HashMap<String, OwnedVariant>) -> Parsed {
         .take(MAX_BUTTONS)
         .collect();
     // A markup body stands in for the plain one when both come.
-    let body = match string("markup-body") {
-        Some(m) => Body::Markup(m),
-        None => Body::Plain(string("body").unwrap_or_default()),
-    };
+    let body = string("markup-body").unwrap_or_else(|| escape(&string("body").unwrap_or_default()));
     let transient = n
         .get("display-hint")
         .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
@@ -331,8 +273,9 @@ fn parse_icon(v: &OwnedVariant) -> Icon {
     match kind.as_str() {
         // The compositor reads a name with a `/` as a file, which the app may not have shared.
         "themed" => Vec::<String>::try_from(inner)
-            .map(|names| Icon::Themed(names.into_iter().filter(|n| !n.contains('/')).collect()))
-            .unwrap_or_default(),
+            .ok()
+            .and_then(|names| names.into_iter().find(|n| !n.contains('/')))
+            .map_or(Icon::None, Icon::Themed),
         "bytes" => Vec::<u8>::try_from(inner).map(Icon::Bytes).unwrap_or_default(),
         _ => Icon::None,
     }
@@ -430,10 +373,10 @@ async fn notify(
     if !app_id.is_empty() {
         hints.insert("desktop-entry", Variant::from(app_id));
     }
-    let mut app_icon = String::new();
-    if let Icon::Themed(names) = &p.icon {
-        app_icon = names.first().cloned().unwrap_or_default();
-    }
+    let app_icon = match &p.icon {
+        Icon::Themed(name) => name.as_str(),
+        _ => "",
+    };
     if let Some(data) = image {
         hints.insert("image-data", Variant::from(data));
     }
@@ -446,9 +389,9 @@ async fn notify(
             &(
                 app_id,
                 replaces,
-                app_icon.as_str(),
+                app_icon,
                 p.title.as_str(),
-                p.body.for_server(),
+                p.body.as_str(),
                 action_list(p),
                 hints,
                 -1i32,
@@ -472,63 +415,43 @@ fn platform_data(token: Option<&str>) -> HashMap<&'static str, Variant<'_>> {
 /// app's notification id; None for a notification that is not ours.
 /// Read as the click comes in, since the server's `NotificationClosed`
 /// for it follows at once.
-fn clicked(book: &Book, server_id: u32, key: &str) -> Option<(String, String, Invoke)> {
-    let s = book.shown.get(&server_id)?;
-    Some((s.app_id.clone(), s.id.clone(), s.route(key)?))
+fn clicked(book: &Book, server_id: u32, key: &str) -> Option<(Key, Option<Action>)> {
+    let (of, s) = book.of(server_id)?;
+    Some((of.clone(), s.route(key)?))
 }
 
-fn replied(book: &Book, server_id: u32) -> Option<(String, String, Action)> {
-    let s = book.shown.get(&server_id)?;
-    Some((s.app_id.clone(), s.id.clone(), s.reply.clone()?))
+fn replied(book: &Book, server_id: u32) -> Option<(Key, Action)> {
+    let (of, s) = book.of(server_id)?;
+    Some((of.clone(), s.reply.clone()?))
 }
 
-/// Run reply action `a` of `app_id`'s notification `id` with `text` as
-/// its response: an `app.` action's parameter is its target then the
-/// text; any other (or one the app does not answer on the bus) goes back
-/// as `ActionInvoked` with the text after the platform data.
-async fn reply(conn: &zbus::Connection, app_id: &str, id: &str, a: Action, text: &str) {
+/// Run `action` of `app_id`'s notification `id`, None activating the app. An `app.` action's
+/// parameter is its target then `text`, a reply's. Any other, or one the app does not answer on
+/// the bus (not running, not D-Bus activatable, no app id), goes back as `ActionInvoked`, `text`
+/// after the platform data.
+async fn invoke(
+    conn: &zbus::Connection,
+    (app_id, id): &Key,
+    action: Option<Action>,
+    token: Option<&str>,
+    text: Option<&str>,
+) {
+    let platform = platform_data(token);
+    let Some(a) = action else {
+        if let Err(e) = app_call(conn, app_id, "Activate", &(platform,)).await {
+            log::info!("Notification {app_id:?}/{id:?}: Activate: {e}");
+        }
+        return;
+    };
     if let Some(name) = a.name.strip_prefix("app.") {
-        let mut param: Vec<Variant<'_>> =
-            a.target.iter().map(|t| Variant::from(t.clone())).collect();
-        param.push(Variant::from(text));
-        let body = (name, param, platform_data(None));
-        match app_call(conn, app_id, "ActivateAction", &body).await {
+        let target = a.target.iter().map(|t| Variant::from(t.clone()));
+        let param: Vec<Variant<'_>> = target.chain(text.map(Variant::from)).collect();
+        match app_call(conn, app_id, "ActivateAction", &(name, param, platform)).await {
             Ok(()) => return,
             Err(e) => log::info!("Notification {app_id:?}/{id:?}: {e}; telling the app instead"),
         }
     }
-    signal(conn, app_id, id, &a, None, Some(text)).await;
-}
-
-/// Run `what` for the click on `app_id`'s notification `id`. An `app.`
-/// action the app does not answer on the bus (not running, not D-Bus
-/// activatable, no app id) goes back to it as `ActionInvoked` instead.
-async fn invoke(
-    conn: &zbus::Connection,
-    app_id: &str,
-    id: &str,
-    what: Invoke,
-    token: Option<&str>,
-) {
-    let platform = platform_data(token);
-    match what {
-        Invoke::Activate => {
-            if let Err(e) = app_call(conn, app_id, "Activate", &(platform,)).await {
-                log::info!("Notification {app_id:?}/{id:?}: Activate: {e}");
-            }
-        }
-        Invoke::ActivateAction(a) => {
-            let param: Vec<Variant<'_>> =
-                a.target.iter().map(|t| Variant::from(t.clone())).collect();
-            let body = (a.name.as_str(), param, platform);
-            if let Err(e) = app_call(conn, app_id, "ActivateAction", &body).await {
-                log::info!("Notification {app_id:?}/{id:?}: {e}; telling the app instead");
-                let a = Action { name: format!("app.{}", a.name), target: a.target };
-                signal(conn, app_id, id, &a, token, None).await;
-            }
-        }
-        Invoke::Signal(a) => signal(conn, app_id, id, &a, token, None).await,
-    }
+    signal(conn, app_id, id, &a, token, text).await;
 }
 
 async fn app_call<B>(
@@ -598,18 +521,14 @@ pub async fn watch(conn: zbus::Connection, book: Shared) {
                     continue;
                 };
                 let token = token.take().filter(|(id, _)| *id == server_id).map(|(_, t)| t);
-                let Some((app_id, id, what)) = clicked(&book.lock().unwrap(), server_id, &key)
-                else {
+                let Some((of, action)) = clicked(&book.lock().unwrap(), server_id, &key) else {
                     continue;
                 };
-                let runs = match &what {
-                    Invoke::Activate => "Activate",
-                    Invoke::ActivateAction(a) | Invoke::Signal(a) => a.name.as_str(),
-                };
-                log::info!("Notification {app_id:?}/{id:?}: {key} runs {runs:?}");
+                let runs = action.as_ref().map_or("Activate", |a| &a.name);
+                log::info!("Notification {of:?}: {key} runs {runs:?}");
                 let conn2 = conn.clone();
                 zruntime::spawn(async move {
-                    invoke(&conn2, &app_id, &id, what, token.as_deref()).await
+                    invoke(&conn2, &of, action, token.as_deref(), None).await
                 })
                 .detach();
             }
@@ -617,13 +536,15 @@ pub async fn watch(conn: zbus::Connection, book: Shared) {
                 let Ok((server_id, text)) = m.body().deserialize::<(u32, String)>() else {
                     continue;
                 };
-                let Some((app_id, id, a)) = replied(&book.lock().unwrap(), server_id) else {
+                let Some((of, a)) = replied(&book.lock().unwrap(), server_id) else {
                     continue;
                 };
-                log::info!("Notification {app_id:?}/{id:?}: a reply runs {:?}", a.name);
+                log::info!("Notification {of:?}: a reply runs {:?}", a.name);
                 let conn2 = conn.clone();
-                zruntime::spawn(async move { reply(&conn2, &app_id, &id, a, &text).await })
-                    .detach();
+                zruntime::spawn(
+                    async move { invoke(&conn2, &of, Some(a), None, Some(&text)).await },
+                )
+                .detach();
             }
             Some("NotificationClosed") => {
                 if let Ok((server_id, _)) = m.body().deserialize::<(u32, u32)>() {
@@ -663,7 +584,7 @@ mod tests {
         let p = parse(&n);
         assert_eq!(p.title, "Hi");
         assert_eq!(p.urgency, 2);
-        assert_eq!(p.icon, Icon::Themed(vec!["mail-unread".into(), "mail".into()]));
+        assert_eq!(p.icon, Icon::Themed("mail-unread".into()));
         assert_eq!(p.default_action.as_ref().unwrap().name, "app.open");
         assert_eq!(p.buttons.len(), 1, "a button without a label is dropped");
         assert_eq!(action_list(&p), ["default", "", "button0", "Reply"].map(String::from));
@@ -687,17 +608,11 @@ mod tests {
             ["default", "", "button0", "Mute", "inline-reply", "Reply"].map(String::from)
         );
         let mut book = Book::default();
-        book.insert(
-            3,
-            Shown {
-                app_id: "org.example.Chat".into(),
-                id: "m1".into(),
-                default_action: None,
-                buttons: vec![],
-                reply: Some(a.clone()),
-            },
-        );
-        assert_eq!(replied(&book, 3), Some(("org.example.Chat".into(), "m1".into(), a)));
+        let key = ("org.example.Chat".to_string(), "m1".to_string());
+        let shown =
+            Shown { server_id: 3, default_action: None, buttons: vec![], reply: Some(a.clone()) };
+        book.shown.insert(key.clone(), shown);
+        assert_eq!(replied(&book, 3), Some((key, a)));
         assert_eq!(replied(&book, 4), None);
     }
 
@@ -714,7 +629,7 @@ mod tests {
     fn a_themed_icon_names_no_file() {
         let themed = |names: Vec<&str>| owned(("themed", Variant::from(names)));
         let icon = parse_icon(&themed(vec!["/home/u/Pictures/x.png", "a/b", "mail"]));
-        assert_eq!(icon, Icon::Themed(vec!["mail".into()]));
+        assert_eq!(icon, Icon::Themed("mail".into()));
     }
 
     #[test]
@@ -734,13 +649,12 @@ mod tests {
         let mut n = HashMap::new();
         n.insert("body".to_string(), owned("1 < 2"));
         let p = parse(&n);
-        assert_eq!(p.body.for_server(), "1 &lt; 2");
+        assert_eq!(p.body, "1 &lt; 2");
         assert!(!p.transient);
         n.insert("markup-body".to_string(), owned("<b>Hi</b>"));
         n.insert("display-hint".to_string(), owned(vec!["show-as-new", "transient"]));
         let p = parse(&n);
-        assert_eq!(p.body, Body::Markup("<b>Hi</b>".into()));
-        assert_eq!(p.body.for_server(), "<b>Hi</b>");
+        assert_eq!(p.body, "<b>Hi</b>");
         assert!(p.transient, "the transient display hint is kept");
     }
 
@@ -768,48 +682,36 @@ mod tests {
     }
 
     #[test]
-    fn clicks_route_by_prefix() {
+    fn clicks_route_by_key() {
+        let first = Action { name: "app.reply".into(), target: None };
+        let second = Action { name: "dismiss".into(), target: None };
         let s = Shown {
-            app_id: "org.example.App".into(),
-            id: "n".into(),
+            server_id: 1,
             reply: None,
             default_action: None,
-            buttons: vec![
-                Action { name: "app.reply".into(), target: None },
-                Action { name: "dismiss".into(), target: None },
-            ],
+            buttons: vec![first.clone(), second.clone()],
         };
-        assert_eq!(s.route("default"), Some(Invoke::Activate));
-        assert_eq!(
-            s.route("button0"),
-            Some(Invoke::ActivateAction(Action { name: "reply".into(), target: None }))
-        );
-        assert_eq!(
-            s.route("button1"),
-            Some(Invoke::Signal(Action { name: "dismiss".into(), target: None }))
-        );
+        assert_eq!(s.route("default"), Some(None), "activates the app");
+        assert_eq!(s.route("button0"), Some(Some(first)));
+        assert_eq!(s.route("button1"), Some(Some(second)));
         assert_eq!(s.route("button2"), None);
         assert_eq!(s.route("other"), None);
     }
 
     #[test]
     fn the_book_follows_replacements_and_closes() {
-        let shown = |id: &str| Shown {
-            app_id: "a".into(),
-            id: id.into(),
-            default_action: None,
-            buttons: vec![],
-            reply: None,
-        };
         let mut b = Book::default();
-        b.insert(5, shown("x"));
-        b.insert(6, shown("x"));
-        assert!(!b.shown.contains_key(&5), "a new server id drops the old");
-        b.insert(7, shown("y"));
+        let show = |b: &mut Book, server_id, id: &str| {
+            let shown = Shown { server_id, default_action: None, buttons: vec![], reply: None };
+            b.shown.insert(("a".into(), id.into()), shown);
+        };
+        show(&mut b, 5, "x");
+        show(&mut b, 6, "x");
+        show(&mut b, 7, "y");
+        b.closed(5);
+        assert_eq!(b.of(6).unwrap().0.1, "x", "the balloon before closed, not this one");
         b.closed(7);
-        assert_eq!(b.take_key("a", "y"), None);
-        assert_eq!(b.take_key("a", "x"), Some(6));
-        assert!(b.shown.is_empty());
+        assert_eq!(b.shown.len(), 1);
     }
 
     #[test]
@@ -918,6 +820,20 @@ mod tests {
         }
     }
 
+    struct FakeApp(async_channel::Sender<(String, Vec<OwnedVariant>)>);
+
+    #[zbus::interface(name = "org.freedesktop.Application")]
+    impl FakeApp {
+        async fn activate_action(
+            &self,
+            name: String,
+            parameter: Vec<OwnedVariant>,
+            _platform: HashMap<String, OwnedVariant>,
+        ) {
+            self.0.send((name, parameter)).await.unwrap();
+        }
+    }
+
     struct Rig {
         got: Arc<Mutex<Vec<Got>>>,
         open: Arc<Mutex<HashMap<u32, String>>>,
@@ -992,7 +908,7 @@ mod tests {
             .await;
             assert_eq!(*rig.open.lock().unwrap(), HashMap::new());
             let book = rig.book.lock().unwrap();
-            assert!(book.by_key.is_empty());
+            assert!(book.shown.is_empty());
         });
     }
 
@@ -1016,8 +932,7 @@ mod tests {
             let ids: Vec<u32> = open.keys().copied().collect();
             assert_eq!(open.into_values().collect::<Vec<_>>(), ["second"]);
             let book = rig.book.lock().unwrap();
-            assert_eq!(book.by_key.values().copied().collect::<Vec<_>>(), ids);
-            assert_eq!(book.shown.keys().copied().collect::<Vec<_>>(), ids);
+            assert_eq!(book.shown.values().map(|s| s.server_id).collect::<Vec<_>>(), ids);
         });
     }
 
@@ -1078,6 +993,26 @@ mod tests {
             assert_eq!(param.len(), 2, "the target, then the platform data");
             let platform = HashMap::<String, OwnedVariant>::try_from(param[1].clone()).unwrap();
             assert_eq!(String::try_from(platform["activation-token"].clone()).unwrap(), "tok");
+
+            let mut reply = button("", "app.reply");
+            reply.insert("purpose".to_string(), owned(REPLY_PURPOSE));
+            reply.insert("target".to_string(), owned("chat-7"));
+            let n = HashMap::from([("buttons", Variant::from(vec![reply]))]);
+            rig.call("AddNotification", &("org.example.App", "n2", &n)).await;
+            let replied = (43u32, "Thanks");
+            emitter.emit(SERVER, "NotificationReplied", &replied).await.unwrap();
+            let m = invoked.next().await.unwrap().unwrap();
+            let (_, _, action, param): (String, String, String, Vec<OwnedVariant>) =
+                m.body().deserialize().unwrap();
+            assert_eq!(action, "app.reply", "nobody answers as org.example.App");
+            assert_eq!((&param[0], &param[2]), (&owned("chat-7"), &owned("Thanks")));
+
+            let (tx, rx) = async_channel::unbounded();
+            server.object_server().at("/org/example/App", FakeApp(tx)).await.unwrap();
+            server.request_name("org.example.App").await.unwrap();
+            emitter.emit(SERVER, "NotificationReplied", &replied).await.unwrap();
+            let ran = rx.recv().await.unwrap();
+            assert_eq!(ran, ("reply".to_string(), vec![owned("chat-7"), owned("Thanks")]));
         });
     }
 }
