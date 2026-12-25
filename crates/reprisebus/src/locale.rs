@@ -60,17 +60,7 @@ fn options(s: &str) -> String {
 /// The system's keyboard, None when localed names no layout. A layout or variant that is no XKB
 /// name list is an error; such an option is left out.
 pub async fn keyboard(conn: &Connection) -> zbus::Result<Option<Keyboard>> {
-    let props: crate::Props = conn
-        .call_method(
-            Some(LOCALED),
-            LOCALED_PATH,
-            Some("org.freedesktop.DBus.Properties"),
-            "GetAll",
-            &(LOCALED,),
-        )
-        .await?
-        .body()
-        .deserialize()?;
+    let props = crate::props(conn, LOCALED, LOCALED_PATH, LOCALED).await?;
     let read = |key: &str| match crate::prop::<String>(&props, key).unwrap_or_default() {
         v if xkb_names(&v) => Ok(v),
         v => {

@@ -89,6 +89,8 @@ pub struct Item {
     pub path: OwnedObjectPath,
     /// Empty for a locked item whose attributes the service would not give.
     pub attributes: HashMap<String, String>,
+    /// In seconds since 1970, 0 when the service gives none.
+    pub modified: u64,
     /// Its collection is locked: its secret can't be read, nor the item deleted.
     pub locked: bool,
 }
@@ -204,11 +206,7 @@ impl Secrets {
                     if item.locked || !fits(&item.attributes) {
                         continue;
                     }
-                    let at = self.modified(&item.path).await.unwrap_or_else(|e| {
-                        log::info!("no Modified of {} ({e})", item.path.as_str());
-                        0
-                    });
-                    let rank = (at, Reverse(item.attributes.len()));
+                    let rank = (item.modified, Reverse(item.attributes.len()));
                     if newest.as_ref().is_none_or(|(best, _)| rank > *best) {
                         newest = Some((rank, item));
                     }
@@ -292,19 +290,24 @@ impl Secrets {
         let mut items = Vec::with_capacity(unlocked.len() + locked.len());
         let tagged = unlocked.into_iter().map(|p| (p, false));
         for (path, locked) in tagged.chain(locked.into_iter().map(|p| (p, true))) {
-            let attributes = match self.attributes(&path).await {
-                Ok(a) => a,
+            let read = crate::within(CALL, crate::props(&self.conn, NAME, path.as_str(), ITEM));
+            let read = read.await.and_then(|p| {
+                let attributes = crate::prop(&p, "Attributes").ok_or(zbus::Error::MissingField)?;
+                Ok((attributes, crate::prop(&p, "Modified").unwrap_or(0)))
+            });
+            let (attributes, modified) = match read {
+                Ok(item) => item,
                 // Kept, so a delete still finds it locked.
                 Err(e) if locked => {
                     log::debug!("no attributes for the locked {}: {e}", path.as_str());
-                    HashMap::new()
+                    (HashMap::new(), 0)
                 }
                 Err(e) => {
                     log::info!("skipping {}: cannot read its attributes ({e})", path.as_str());
                     continue;
                 }
             };
-            items.push(Item { path, attributes, locked });
+            items.push(Item { path, attributes, modified, locked });
         }
         Ok(items)
     }
@@ -502,14 +505,6 @@ impl Secrets {
             self.call(item.as_str(), "org.freedesktop.DBus.Properties", "Get", &body).await?;
         let at: OwnedVariant = reply.body().deserialize()?;
         Ok(u64::try_from(at)?)
-    }
-
-    async fn attributes(&self, item: &OwnedObjectPath) -> Result<HashMap<String, String>, Error> {
-        let body = (ITEM, "Attributes");
-        let reply =
-            self.call(item.as_str(), "org.freedesktop.DBus.Properties", "Get", &body).await?;
-        let attrs: OwnedVariant = reply.body().deserialize()?;
-        Ok(HashMap::<String, String>::try_from(attrs)?)
     }
 
     /// The collection the default alias names. An item made in it gets a path of the form a

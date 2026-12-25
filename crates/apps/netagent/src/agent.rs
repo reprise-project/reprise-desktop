@@ -775,9 +775,7 @@ pub(crate) async fn active_uuids(
     }
     let reads = all.iter().map(|path| async move {
         let path = path.as_str();
-        let reply =
-            conn.call_method(Some(NM), path, Some(PROPERTIES), "GetAll", &(ACTIVE_IFACE,)).await;
-        match reply.and_then(|m| m.body().deserialize::<reprisebus::Props>()) {
+        match reprisebus::props(conn, NM, path, ACTIVE_IFACE).await {
             Ok(props) => {
                 let state = reprisebus::prop::<u32>(&props, "State");
                 let uuid = reprisebus::prop::<String>(&props, "Uuid");
@@ -1988,9 +1986,7 @@ async fn active_props(
     system: &zbus::Connection,
     active: &str,
 ) -> Result<Option<reprisebus::Props>, ()> {
-    let reply =
-        system.call_method(Some(NM), active, Some(PROPERTIES), "GetAll", &(ACTIVE_IFACE,)).await;
-    match reply.and_then(|m| m.body().deserialize::<reprisebus::Props>()) {
+    match reprisebus::props(system, NM, active, ACTIVE_IFACE).await {
         Ok(props) => Ok(Some(props)),
         Err(e) if gone(&e) => Ok(None),
         Err(e) => {

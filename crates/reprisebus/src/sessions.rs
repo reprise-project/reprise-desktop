@@ -97,17 +97,7 @@ pub async fn list(conn: &Connection) -> zbus::Result<Vec<Session>> {
     let listed: Listed = call(conn, "ListSessions", &()).await?.body().deserialize()?;
     let mut out = Vec::new();
     for (id, .., path) in listed {
-        let read = conn
-            .call_method(
-                Some(DEST),
-                path.as_str(),
-                Some("org.freedesktop.DBus.Properties"),
-                "GetAll",
-                &(SESSION,),
-            )
-            .await
-            .and_then(|r| r.body().deserialize::<Props>());
-        match read {
+        match crate::props(conn, DEST, path.as_str(), SESSION).await {
             Ok(p) => out.extend(session_of(&p)),
             Err(e) => log::info!("session {id}: {e}"),
         }

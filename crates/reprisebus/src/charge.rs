@@ -3,13 +3,12 @@
 
 use crate::{Props, prop};
 use std::time::Duration;
-use zbus::proxy::{CacheProperties, MethodFlags};
+use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedObjectPath, Proxy};
 
 pub const NAME: &str = "org.freedesktop.UPower";
 const PATH: &str = "/org/freedesktop/UPower";
 pub const DEVICE: &str = "org.freedesktop.UPower.Device";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -55,18 +54,6 @@ pub fn touches_limit<'a>(mut keys: impl Iterator<Item = &'a str>) -> bool {
     keys.any(|k| k.starts_with("ChargeThreshold") || k.ends_with("Threshold"))
 }
 
-async fn device_props(conn: &Connection, path: &str) -> Option<Props> {
-    let props = zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(NAME)
-        .path(path)
-        .interface(PROPERTIES)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
-        .ok()?;
-    props.call("GetAll", &(DEVICE,)).await.ok()
-}
-
 /// The first battery with a charge limit.
 pub async fn find(conn: &Connection) -> Option<ChargeLimit> {
     let upower = Proxy::new(conn, NAME, PATH, NAME).await.ok()?;
@@ -78,7 +65,7 @@ pub async fn find(conn: &Connection) -> Option<ChargeLimit> {
         }
     };
     for path in devices {
-        if let Some(props) = device_props(conn, path.as_str()).await
+        if let Ok(props) = crate::props(conn, NAME, path.as_str(), DEVICE).await
             && let Some(limit) = ChargeLimit::from_props(path.as_str(), &props)
         {
             return Some(limit);

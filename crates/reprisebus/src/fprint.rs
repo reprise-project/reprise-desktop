@@ -123,15 +123,16 @@ pub async fn read_on(conn: &Connection) -> Found {
         Err(e) if error_name(&e).as_deref() == Some(NO_PRINTS) => Vec::new(),
         Err(e) => return missing(e),
     };
-    let name = match device.get_property::<String>("name").await {
-        Ok(n) => n,
+    let props = match crate::props(conn, NAME, device.path().as_str(), DEVICE).await {
+        Ok(p) => p,
         Err(e) => return missing(e),
     };
-    let stages = device
-        .get_property::<i32>("num-enroll-stages")
-        .await
-        .map_or(0, |n| u32::try_from(n).unwrap_or(0));
-    let swipe = device.get_property::<String>("scan-type").await.is_ok_and(|t| t == "swipe");
+    let Some(name) = crate::prop::<String>(&props, "name") else {
+        return missing(zbus::Error::MissingField);
+    };
+    let stages = crate::prop::<i32>(&props, "num-enroll-stages");
+    let stages = stages.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+    let swipe = crate::prop::<String>(&props, "scan-type").is_some_and(|t| t == "swipe");
     Found::Reader(Reader { name, swipe, stages, fingers })
 }
 

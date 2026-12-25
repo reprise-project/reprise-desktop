@@ -109,18 +109,15 @@ impl Now {
     /// Without NetworkManager on the bus, Wi-Fi and mobile broadband are left alone.
     async fn read(conn: &Connection) -> Now {
         let switches = rfkill::switches();
-        let nm = match crate::name_owner(conn, NM).await {
-            Some(_) => nm(conn).await.ok(),
-            None => None,
-        };
-        match nm {
-            Some(p) => Now {
-                wifi: p.get_property(WIFI_KEY).await.unwrap_or(false),
-                wwan: p.get_property(WWAN_KEY).await.unwrap_or(false),
-                radio_flags: p.get_property(RADIO_FLAGS_KEY).await.ok(),
-                switches,
-            },
-            None => Now { wifi: false, wwan: false, radio_flags: Some(0), switches },
+        if crate::name_owner(conn, NM).await.is_none() {
+            return Now { wifi: false, wwan: false, radio_flags: Some(0), switches };
+        }
+        let nm = crate::props(conn, NM, NM_PATH, NM).await.unwrap_or_default();
+        Now {
+            wifi: crate::prop(&nm, WIFI_KEY).unwrap_or(false),
+            wwan: crate::prop(&nm, WWAN_KEY).unwrap_or(false),
+            radio_flags: crate::prop(&nm, RADIO_FLAGS_KEY),
+            switches,
         }
     }
 

@@ -79,6 +79,14 @@ pub fn prop<T: TryFrom<zbus::OwnedVariant>>(props: &Props, key: &str) -> Option<
     props.get(key)?.clone().try_into().ok()
 }
 
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+
+/// Every property of `iface` at `path`, in one call that fails when any getter of it does.
+pub async fn props(conn: &Connection, dest: &str, path: &str, iface: &str) -> zbus::Result<Props> {
+    let reply = conn.call_method(Some(dest), path, Some(PROPERTIES), "GetAll", &(iface,)).await?;
+    reply.body().deserialize()
+}
+
 /// The reply timeout of method calls on [`session`]'s and [`system`]'s connections.
 pub const METHOD_TIMEOUT: Duration = Duration::from_secs(5);
 

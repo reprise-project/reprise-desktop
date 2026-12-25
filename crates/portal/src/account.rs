@@ -142,7 +142,7 @@ pub fn whoami() -> Option<Me> {
     })
 }
 
-fn accounts_service(uid: u32) -> zbus::Result<HashMap<String, OwnedVariant>> {
+fn accounts_service(uid: u32) -> zbus::Result<reprisebus::Props> {
     let conn = reprisebus::system()?;
     let path: zbus::OwnedObjectPath = reprisebus::wait(conn.call_method(
         Some(ACCOUNTS),
@@ -153,23 +153,13 @@ fn accounts_service(uid: u32) -> zbus::Result<HashMap<String, OwnedVariant>> {
     ))?
     .body()
     .deserialize()?;
-    reprisebus::wait(conn.call_method(
-        Some(ACCOUNTS),
-        path.as_str(),
-        Some("org.freedesktop.DBus.Properties"),
-        "GetAll",
-        &(USER_IFACE,),
-    ))?
-    .body()
-    .deserialize()
+    reprisebus::wait(reprisebus::props(&conn, ACCOUNTS, path.as_str(), USER_IFACE))
 }
 
 /// The account in AccountsService's properties: the login when there is no real name, and the
 /// picture only when its file is there.
-fn me_of(props: &HashMap<String, OwnedVariant>) -> Me {
-    let text = |k: &str| {
-        (props.get(k)).and_then(|v| String::try_from(v.try_clone().ok()?).ok()).unwrap_or_default()
-    };
+fn me_of(props: &reprisebus::Props) -> Me {
+    let text = |k: &str| reprisebus::prop::<String>(props, k).unwrap_or_default();
     let login = text("UserName");
     let name = Some(text("RealName"))
         .map(|n| n.trim().to_string())

@@ -3,10 +3,11 @@
 use futures_util::stream::StreamExt;
 use reprisebus::charge::{self, ChargeLimit};
 use reprisebus::follow::{self, Feed, Run, follow};
+use reprisebus::{Props, prop, props};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
+use zbus::Connection;
 use zbus::OwnedVariant;
-use zbus::{Connection, Proxy};
 
 const NAME: &str = "org.freedesktop.UPower";
 const PATH: &str = "/org/freedesktop/UPower";
@@ -68,22 +69,17 @@ impl Power {
 /// UPower's `State` while a charger is connected and not charging.
 const PENDING_CHARGE: u32 = 5;
 
-fn fold(
-    on_battery: bool,
-    props: &HashMap<String, OwnedVariant>,
-    limit: Option<&ChargeLimit>,
-) -> Power {
-    let present =
-        props.get("IsPresent").and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false);
-    let kind = props.get("Type").and_then(|v| u32::try_from(v.clone()).ok()).unwrap_or(0);
+fn fold(on_battery: bool, props: &Props, limit: Option<&ChargeLimit>) -> Power {
+    let present = prop(props, "IsPresent").unwrap_or(false);
+    let kind = prop::<u32>(props, "Type").unwrap_or(0);
     // 2 is UPower's battery type; the display device reports 2 when it
     // stands for one.
     if !present || kind != 2 {
         return Power { on_battery, ..Power::default() };
     }
-    let num = |k: &str| props.get(k).and_then(|v| f64::try_from(v.clone()).ok());
-    let int = |k: &str| props.get(k).and_then(|v| i64::try_from(v.clone()).ok());
-    let code = props.get("State").and_then(|v| u32::try_from(v.clone()).ok());
+    let num = |k: &str| prop::<f64>(props, k);
+    let int = |k: &str| prop::<i64>(props, k);
+    let code = prop::<u32>(props, "State");
     let on = limit.filter(|l| l.enabled);
     Power {
         on_battery,
@@ -98,24 +94,6 @@ fn fold(
         limit: limit.cloned(),
         ..Power::default()
     }
-}
-
-async fn proxy(
-    conn: &Connection,
-    path: String,
-    iface: &'static str,
-) -> zbus::Result<Proxy<'static>> {
-    zbus::proxy::Builder::new(conn)
-        .destination(NAME)
-        .path(path)
-        .interface(iface)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-}
-
-async fn all_props(props: &Proxy<'_>) -> Option<HashMap<String, OwnedVariant>> {
-    props.call_method("GetAll", &(DEVICE_IFACE,)).await.ok()?.body().deserialize().ok()
 }
 
 type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
@@ -164,12 +142,12 @@ impl Store {
         invalidated.iter().any(|k| k == "OnBattery" || k == "LidIsPresent")
     }
 
-    async fn read_daemon(&mut self, upower: &Proxy<'_>) {
-        let flag = |k| async move { upower.get_property::<bool>(k).await.ok() };
-        if let Some(b) = flag("OnBattery").await {
+    async fn read_daemon(&mut self, conn: &Connection) {
+        let read = props(conn, NAME, PATH, NAME).await.unwrap_or_default();
+        if let Some(b) = prop(&read, "OnBattery") {
             self.on_battery = b;
         }
-        self.read_lid(flag("LidIsPresent").await);
+        self.read_lid(prop(&read, "LidIsPresent"));
     }
 
     /// A failed read (`None`) counts as a lid.
@@ -189,24 +167,22 @@ async fn run(feed: &mut Feed<Power>) -> Run {
                 .unavailable_because(format_args!("no system bus ({e}); no battery to show"));
         }
     };
-    let Ok(upower) = proxy(&conn, PATH.into(), NAME).await else {
-        return feed.unavailable();
-    };
-    let device: String = match upower.call_method("GetDisplayDevice", &()).await {
-        Ok(reply) => match reply.body().deserialize::<zbus::OwnedObjectPath>() {
-            Ok(p) => p.as_str().to_string(),
-            Err(_) => return feed.unavailable(),
-        },
-        Err(e) => {
-            if feed
-                .unavailable_because(format_args!("UPower unavailable ({e}); no battery to show"))
-                == Run::Closed
-            {
-                return Run::Closed;
+    let device: String =
+        match conn.call_method(Some(NAME), PATH, Some(NAME), "GetDisplayDevice", &()).await {
+            Ok(reply) => match reply.body().deserialize::<zbus::OwnedObjectPath>() {
+                Ok(p) => p.as_str().to_string(),
+                Err(_) => return feed.unavailable(),
+            },
+            Err(e) => {
+                if feed.unavailable_because(format_args!(
+                    "UPower unavailable ({e}); no battery to show"
+                )) == Run::Closed
+                {
+                    return Run::Closed;
+                }
+                return follow::until_owned(&conn, &[NAME]).await;
             }
-            return follow::until_owned(&conn, &[NAME]).await;
-        }
-    };
+        };
     let limit = charge::find(&conn).await;
     let battery = limit.as_ref().map(|l| l.device.clone());
     // Only UPower's own broadcasts get through (see `reprisebus::signals`).
@@ -244,15 +220,12 @@ async fn run(feed: &mut Feed<Power>) -> Run {
             }
         })
         .boxed();
-    let Ok(device_props) = proxy(&conn, device, PROPERTIES).await else {
-        return feed.unavailable();
-    };
     let mut store = Store {
-        device: all_props(&device_props).await.unwrap_or_default(),
+        device: props(&conn, NAME, &device, DEVICE_IFACE).await.unwrap_or_default(),
         limit,
         ..Store::default()
     };
-    store.read_daemon(&upower).await;
+    store.read_daemon(&conn).await;
     if !feed.send(store.power()) {
         return Run::Closed;
     }
@@ -264,8 +237,8 @@ async fn run(feed: &mut Feed<Power>) -> Run {
                 store.device_changed(changed);
             }
             Wake::Device(_) => {
-                if let Some(props) = all_props(&device_props).await {
-                    store.device = props;
+                if let Ok(all) = props(&conn, NAME, &device, DEVICE_IFACE).await {
+                    store.device = all;
                 }
             }
             Wake::Battery(Some((_, changed, invalidated)))
@@ -277,7 +250,7 @@ async fn run(feed: &mut Feed<Power>) -> Run {
             Wake::Battery(_) => store.limit = charge::find(&conn).await,
             Wake::Daemon(body) => {
                 if store.daemon_changed(body.as_ref()) {
-                    store.read_daemon(&upower).await;
+                    store.read_daemon(&conn).await;
                 }
             }
             // A restarted daemon is read afresh by the next run.

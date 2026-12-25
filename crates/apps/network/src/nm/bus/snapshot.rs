@@ -4,26 +4,8 @@ use zbus::{ObjectPath, Proxy};
 
 /// None when gone or refused, which leaves that part out of the snapshot and is logged.
 pub(super) async fn get_all(conn: &Connection, path: &str, iface: &str) -> Option<Props> {
-    let p = match Proxy::new(conn, NAME, path.to_string(), PROPERTIES).await {
-        Ok(p) => p,
-        Err(e) => {
-            log::debug!("no properties proxy for {path}: {e}");
-            return None;
-        }
-    };
-    match p.call_method("GetAll", &(iface,)).await {
-        Ok(reply) => match reply.body().deserialize() {
-            Ok(props) => Some(props),
-            Err(e) => {
-                log::debug!("GetAll({iface}) on {path} did not deserialize: {e}");
-                None
-            }
-        },
-        Err(e) => {
-            log::debug!("GetAll({iface}) on {path} failed: {e}");
-            None
-        }
-    }
+    let read = reprisebus::props(conn, NAME, path, iface).await;
+    read.inspect_err(|e| log::debug!("GetAll({iface}) on {path} failed: {e}")).ok()
 }
 
 pub(super) fn object(props: &Props, key: &str) -> Option<String> {

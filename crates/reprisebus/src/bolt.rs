@@ -99,22 +99,11 @@ fn device(path: &str, props: &Props, iommu: bool) -> Option<Device> {
     })
 }
 
-async fn props(conn: &Connection, path: &str, iface: &str) -> zbus::Result<Props> {
-    let p = zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(NAME)
-        .path(path)
-        .interface(PROPERTIES)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await?;
-    p.call("GetAll", &(iface,)).await
-}
-
 /// False when a domain can't be read.
 async fn iommu_on(conn: &Connection, domains: &[OwnedObjectPath]) -> bool {
     for d in domains {
-        let on =
-            (props(conn, d.as_str(), DOMAIN).await.ok()).and_then(|p| prop::<bool>(&p, "IOMMU"));
+        let on = (crate::props(conn, NAME, d.as_str(), DOMAIN).await.ok())
+            .and_then(|p| prop::<bool>(&p, "IOMMU"));
         if on != Some(true) {
             return false;
         }
@@ -147,7 +136,7 @@ pub async fn found(conn: &Connection) -> zbus::Result<Found> {
     let iommu = iommu_on(conn, &domains).await;
     let mut devices = Vec::new();
     for path in paths {
-        match props(conn, path.as_str(), DEVICE).await {
+        match crate::props(conn, NAME, path.as_str(), DEVICE).await {
             Ok(p) => devices.extend(device(path.as_str(), &p, iommu)),
             Err(e) => log::info!("bolt: {}: {e}", path.as_str()),
         }

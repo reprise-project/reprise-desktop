@@ -75,11 +75,17 @@ async fn ended(conn: &Connection) -> zbus::Result<Ended> {
     // PID 0 is the caller's own.
     let path: OwnedObjectPath =
         systemd::call(conn, "GetUnitByPID", &(0u32,)).await?.body().deserialize()?;
-    let unit = systemd::get_all(conn, &path, UNIT).await?;
+    let unit = reprisebus::props(conn, systemd::DEST, path.as_str(), UNIT).await?;
     let job = prop::<(u32, OwnedObjectPath)>(&unit, "Job").filter(|(id, _)| *id != 0);
     let kind = match job {
         Some((_, job)) => {
-            let job = systemd::get_all(conn, &job, "org.freedesktop.systemd1.Job").await?;
+            let job = reprisebus::props(
+                conn,
+                systemd::DEST,
+                job.as_str(),
+                "org.freedesktop.systemd1.Job",
+            )
+            .await?;
             prop::<String>(&job, "JobType").unwrap_or_default()
         }
         None => String::new(),

@@ -251,16 +251,7 @@ pub fn own() -> zbus::Result<User> {
             .call_method(Some(DEST), PATH, Some(IFACE), "FindUserById", &(i64::from(me),))
             .await?;
         let path: OwnedObjectPath = found.body().deserialize()?;
-        let props = conn
-            .call_method(
-                Some(DEST),
-                path.as_str(),
-                Some("org.freedesktop.DBus.Properties"),
-                "GetAll",
-                &(USER_IFACE,),
-            )
-            .await?;
-        let m: HashMap<String, OwnedVariant> = props.body().deserialize()?;
+        let m = reprisebus::props(&conn, DEST, path.as_str(), USER_IFACE).await?;
         let mut you = user_of(path.as_str(), &m, me)
             .ok_or_else(|| zbus::Error::Failure("a system account has no picture".into()))?;
         you.stock = Stock::stored().of(&you.login);
@@ -301,17 +292,7 @@ pub fn read() -> zbus::Result<Vec<User>> {
         let mut users = Vec::new();
         for p in paths {
             // A user deleted since the listing is left out, not the whole list.
-            let read = conn
-                .call_method(
-                    Some(DEST),
-                    p.as_str(),
-                    Some("org.freedesktop.DBus.Properties"),
-                    "GetAll",
-                    &(USER_IFACE,),
-                )
-                .await
-                .and_then(|r| r.body().deserialize::<HashMap<String, OwnedVariant>>());
-            match read {
+            match reprisebus::props(&conn, DEST, p.as_str(), USER_IFACE).await {
                 Ok(m) => users.extend(user_of(p.as_str(), &m, me)),
                 Err(e) => log::warn!("GetAll {}: {e}", p.as_str()),
             }

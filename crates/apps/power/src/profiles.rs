@@ -8,6 +8,7 @@ use zbus::OwnedVariant;
 use zbus::{Connection, Proxy};
 
 use reprisebus::follow::{self, Feed, Run, follow};
+use reprisebus::{Props, prop, props};
 
 /// Current first; older daemons own only the second. Each name is also the interface at its path.
 const DAEMONS: [(&str, &str); 2] = [
@@ -37,50 +38,22 @@ pub fn label(profile: &str) -> String {
 
 /// The daemon's properties folded into `Profiles`: `Profiles` is an
 /// `aa{sv}`, one dictionary per profile with its name under `Profile`.
-fn fold(props: &HashMap<String, OwnedVariant>, owner: &str) -> Profiles {
-    let available = props
-        .get("Profiles")
-        .and_then(|v| Vec::<HashMap<String, OwnedVariant>>::try_from(v.clone()).ok())
+fn fold(props: &Props, owner: &str) -> Profiles {
+    let available = prop::<Vec<Props>>(props, "Profiles")
         .unwrap_or_default()
-        .into_iter()
-        .filter_map(|p| String::try_from(p.get("Profile")?.clone()).ok())
+        .iter()
+        .filter_map(|p| prop(p, "Profile"))
         .collect();
-    let active = props
-        .get("ActiveProfile")
-        .and_then(|v| String::try_from(v.clone()).ok())
-        .unwrap_or_default();
+    let active = prop(props, "ActiveProfile").unwrap_or_default();
     Profiles { available, active, owner: owner.into() }
 }
 
 type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
 
-async fn properties(
-    conn: &Connection,
-    name: &'static str,
-    path: &'static str,
-) -> Option<Proxy<'static>> {
-    zbus::proxy::Builder::new(conn)
-        .destination(name)
-        .path(path)
-        .interface(PROPERTIES)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-        .ok()
-}
-
-async fn all_props(props: &Proxy<'_>, name: &str) -> Option<HashMap<String, OwnedVariant>> {
-    props.call_method("GetAll", &(name,)).await.ok()?.body().deserialize().ok()
-}
-
-async fn find(
-    conn: &Connection,
-) -> Option<(&'static str, &'static str, Proxy<'static>, HashMap<String, OwnedVariant>)> {
+async fn find(conn: &Connection) -> Option<(&'static str, &'static str, Props)> {
     for (name, path) in DAEMONS {
-        if let Some(props) = properties(conn, name, path).await
-            && let Some(all) = all_props(&props, name).await
-        {
-            return Some((name, path, props, all));
+        if let Ok(all) = props(conn, name, path, name).await {
+            return Some((name, path, all));
         }
     }
     None
@@ -90,7 +63,7 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
     let Ok(conn) = Connection::system().await else {
         return feed.unavailable();
     };
-    let Some((name, path, props, mut store)) = find(&conn).await else {
+    let Some((name, path, mut store)) = find(&conn).await else {
         if feed.unavailable_because(format_args!(
             "power-profiles-daemon is not answering; no profiles to show"
         )) == Run::Closed
@@ -115,7 +88,7 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
     };
     let mut signals = reprisebus::signals(&conn, name, rules).await;
     // Read again after subscribing, so a change in between is not lost.
-    if let Some(all) = all_props(&props, name).await {
+    if let Ok(all) = props(&conn, name, path, name).await {
         store = all;
     }
     let owner = reprisebus::name_owner(&conn, name).await.unwrap_or_default();
@@ -127,7 +100,7 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
             reprisebus::Signal::Message(m) => match m.body().deserialize::<Changed>() {
                 Ok((_, changed, invalidated)) if invalidated.is_empty() => store.extend(changed),
                 _ => {
-                    if let Some(all) = all_props(&props, name).await {
+                    if let Ok(all) = props(&conn, name, path, name).await {
                         store = all;
                     }
                 }
@@ -197,21 +170,21 @@ async fn switch(conn: zbus::Result<Connection>, pick: Pick) -> Result<(), (Strin
             return Err((tr!("profile-no-answer"), pick.before));
         }
     };
-    let Some((name, _, props, _)) = find(&conn).await else {
+    let Some((name, path, _)) = find(&conn).await else {
         return Err((tr!("profile-no-answer"), pick.before));
     };
     let value = zbus::Variant::from(pick.profile.as_str());
-    let set = (props.call_method("Set", &(name, "ActiveProfile", value))).await;
-    let Err(e) = set else {
+    let body = (name, "ActiveProfile", value);
+    let Err(e) = conn.call_method(Some(name), path, Some(PROPERTIES), "Set", &body).await else {
         return Ok(());
     };
     log::warn!("power-profiles-daemon refused {}: {e}", pick.profile);
-    let state = match all_props(&props, name).await {
-        Some(all) => {
+    let state = match props(&conn, name, path, name).await {
+        Ok(all) => {
             let owner = reprisebus::name_owner(&conn, name).await;
             fold(&all, &owner.unwrap_or_default())
         }
-        None => pick.before,
+        Err(_) => pick.before,
     };
     let answered = reprisebus::error::name(&e).is_some();
     let why = match reprisebus::error::to_tell(e, || false) {
@@ -270,7 +243,7 @@ impl Hold {
 
 async fn take_hold() -> Option<(Proxy<'static>, u32)> {
     let conn = Connection::system().await.ok()?;
-    let (name, path, _, _) = find(&conn).await?;
+    let (name, path, _) = find(&conn).await?;
     let daemon: Proxy<'static> = zbus::proxy::Builder::new(&conn)
         .destination(name)
         .path(path)

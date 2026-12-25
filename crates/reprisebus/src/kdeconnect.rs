@@ -13,7 +13,6 @@ const DEVICE: &str = "org.kde.kdeconnect.device";
 const BATTERY: &str = "org.kde.kdeconnect.device.battery";
 const FIND: &str = "org.kde.kdeconnect.device.findmyphone";
 const SHARE: &str = "org.kde.kdeconnect.device.share";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 const RING_PLUGIN: &str = "kdeconnect_findmyphone";
 const SHARE_PLUGIN: &str = "kdeconnect_share";
@@ -44,12 +43,6 @@ fn device_path(id: &str) -> String {
     format!("{DAEMON_PATH}/devices/{id}")
 }
 
-async fn get_all(conn: &Connection, path: &str, iface: &str) -> Option<Props> {
-    let reply =
-        conn.call_method(Some(NAME), path, Some(PROPERTIES), "GetAll", &(iface,)).await.ok()?;
-    reply.body().deserialize().ok()
-}
-
 /// A negative charge is none reported yet.
 fn battery(props: &Props) -> Option<Battery> {
     let charge: i32 = prop(props, "charge")?;
@@ -61,7 +54,7 @@ fn battery(props: &Props) -> Option<Battery> {
 
 async fn device(conn: &Connection, id: String) -> Option<Device> {
     let path = device_path(&id);
-    let props = get_all(conn, &path, DEVICE).await?;
+    let props = crate::props(conn, NAME, &path, DEVICE).await.ok()?;
     let reachable: bool = prop(&props, "isReachable").unwrap_or(false);
     let paired: bool = prop(&props, "isPaired").unwrap_or(false);
     if !reachable || !paired {
@@ -73,7 +66,8 @@ async fn device(conn: &Connection, id: String) -> Option<Device> {
         .and_then(|m| m.body().deserialize())
         .unwrap_or_default();
     let battery = match plugins.iter().any(|p| p == "kdeconnect_battery") {
-        true => get_all(conn, &format!("{path}/battery"), BATTERY).await.and_then(|p| battery(&p)),
+        true => (crate::props(conn, NAME, &format!("{path}/battery"), BATTERY).await.ok())
+            .and_then(|p| battery(&p)),
         false => None,
     };
     Some(Device {
