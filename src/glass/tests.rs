@@ -1287,6 +1287,30 @@ fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass()
 }
 
 #[test]
+fn a_maximized_windows_commit_reaches_the_taskbars_glass_only_beside_it() {
+    let text = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(Config::parse(text).unwrap());
+    let o = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "notes", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    h.settle_animations();
+    let client = h.state.win(t.id).unwrap().geom.client;
+    for (y, readers) in [(100, Readers::Nobody), (client.height - 20, Readers::Other)] {
+        crate::backend::take_asks();
+        h.draw_part(&mut c, t, 0xff00_0000 | y as u32, (400, y, 8, 16));
+        let asks = crate::backend::take_asks();
+        let [(_, crate::backend::Ask::Commit(drawn))] = asks[..] else {
+            panic!("{asks:?}");
+        };
+        let s = &h.state;
+        s.glass.begin(&o, s.config.glass, Quality::Full, Hold::No);
+        assert_eq!(s.glass.readers(&s.scene, &o, drawn), readers, "at {y}");
+    }
+}
+
+#[test]
 fn a_frame_held_for_a_commit_in_its_own_glass_owes_that_glass_a_catch_up() {
     let mut renderer = reprisefx::headless::renderer();
     let ctx = GlassCtx::new();

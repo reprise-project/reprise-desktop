@@ -15,7 +15,7 @@ use smithay::{
     },
     output::{Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Rectangle},
+    utils::{Logical, Point, Rectangle, Size},
     wayland::{
         compositor::send_surface_state, dmabuf::DmabufFeedback,
         fractional_scale::with_fractional_scale,
@@ -169,10 +169,27 @@ impl<R: Renderer, D> Scene<R, D> {
         })
     }
 
-    pub fn surface_extents(&self, surface: &WlSurface) -> Option<Rectangle<i32, Logical>> {
+    /// The box its nodes show `surface`'s tree in, cut to `damage` (from the surface's origin)
+    /// unless that is empty.
+    pub fn surface_extents(
+        &self,
+        surface: &WlSurface,
+        damage: &[Rectangle<i32, Logical>],
+    ) -> Option<Rectangle<i32, Logical>> {
+        let drew = damage.iter().copied().reduce(|a, b| a.merge(b));
         (self.live())
             .filter(|(_, n)| matches!(&n.content, Content::Surface(s) if s.surface == *surface))
-            .filter_map(|(id, _)| self.extents(id))
+            .filter_map(|(id, _)| {
+                let whole = self.extents(id)?;
+                // A synchronized subsurface commits with none; its parent's next commit may shrink it.
+                let Some(d) = drew else {
+                    return Some(whole);
+                };
+                let (at, _) = self.coords(id)?;
+                // A fractional scale filters a pixel past what drew.
+                Rectangle::new(at + d.loc - Point::from((1, 1)), d.size + Size::from((2, 2)))
+                    .intersection(whole)
+            })
             .reduce(|a, b| a.merge(b))
     }
 
