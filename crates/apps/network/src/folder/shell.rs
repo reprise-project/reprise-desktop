@@ -245,7 +245,7 @@ impl Folder {
             None => self.folder_icon.as_ref(),
         };
         let f = facts(row.as_ref(), s, self.rows.len(), icon);
-        self.shell.details.set(f);
+        self.shell.details.facts = f;
         let mut acts = vec![None];
         let mut items =
             vec![(tr!("folder-cmd-organize"), Item::new("", ORGANIZE).drop(Drop::Menu))];

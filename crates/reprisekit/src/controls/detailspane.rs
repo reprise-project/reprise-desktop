@@ -41,15 +41,6 @@ pub struct DetailsPane {
     pub facts: Facts,
 }
 
-impl DetailsPane {
-    /// True when that changed what draws.
-    pub fn set(&mut self, facts: Facts) -> bool {
-        let changed = self.facts != facts;
-        self.facts = facts;
-        changed
-    }
-}
-
 /// A thumbnail for [`Facts::icon`]: fitted inside the icon box at text size `u`, never grown past
 /// its own size.
 pub fn fit_picture(pic: &Canvas, u: TextUnits) -> Canvas {

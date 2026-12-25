@@ -207,7 +207,7 @@ impl Folder {
                 facts(p, s, shown, self.folder_icon.as_ref().or(small))
             }
         };
-        self.shell.details.set(f);
+        self.shell.details.facts = f;
         let mut acts = vec![None];
         let mut items = Vec::new();
         if s.running {

@@ -20,7 +20,7 @@ impl Explorer {
             if let Some(text) = self.mounting_text() {
                 facts.subtitle = text;
             }
-            self.details.set(facts);
+            self.details.facts = facts;
         }
     }
 
@@ -417,7 +417,7 @@ mod tests {
         ex.items =
             vec![item("a.txt", false, 1000, Some(early)), item("b.txt", false, 2000, Some(late))];
         ex.sv.selection.set = [0, 1].into();
-        ex.details.set(ex.facts_for(&mut ctx.icons, ctx.theme.text));
+        ex.details.facts = ex.facts_for(&mut ctx.icons, ctx.theme.text);
         let r = ex.shell_layout(&ctx).and_then(|sl| sl.details).expect("pane");
         let px = ctx.theme.fonts.size_px;
         // The pane fits its columns in logical pixels at every output scale; draw gives text
