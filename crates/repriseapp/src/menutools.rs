@@ -3,7 +3,6 @@
 
 use std::time::{Duration, Instant};
 
-use reprisekit::controls::rebar::{Band, Rebar};
 use reprisekit::controls::toolbar::{self, ToolBar};
 use reprisekit::controls::tooltip;
 use reprisekit::metrics::ControlMetrics;
@@ -128,8 +127,8 @@ impl Tools {
 }
 
 /// One band of big buttons.
-pub fn rebar_of(cm: &ControlMetrics) -> Rebar {
-    Rebar { bands: vec![Band { height: toolbar::height(true, cm) }] }
+pub fn rebar_of(cm: &ControlMetrics) -> [i32; 1] {
+    [toolbar::height(true, cm)]
 }
 
 /// The row's name, and its key when it has one.

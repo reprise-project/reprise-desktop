@@ -237,7 +237,7 @@ fn gripper() -> PartImage {
 #[cfg(test)]
 mod tests {
     use super::H;
-    use crate::controls::rebar::{self, Band, Rebar};
+    use crate::controls::rebar;
     use crate::glass::{Material, Mode, Settings};
     use crate::interface::Interface;
     use crate::interfaces::{theme_for, theme_with};
@@ -286,7 +286,7 @@ mod tests {
     fn the_rebar_is_flat_and_closes_with_its_own_line() {
         let theme = glass();
         let cm = theme.look.controls_at_100();
-        let rb = Rebar { bands: [22, 30, 22].map(|height| Band { height }).into() };
+        let rb = [22, 30, 22];
         let h = rebar::height(&rb, &cm.rebar);
         assert_eq!(h, 78, "three bands and two 2 px gaps");
         assert_eq!((cm.rebar.top, cm.rebar.closing), (0, 2));

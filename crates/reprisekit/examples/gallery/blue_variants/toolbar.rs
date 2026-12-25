@@ -78,7 +78,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let px = theme.fonts.size_px;
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
-    let one_band = rebar::Rebar { bands: vec![rebar::Band { height: toolbar::height(true, &cm) }] };
+    let one_band = [toolbar::height(true, &cm)];
     let band_h = rebar::height(&one_band, &cm.rebar);
     for (i, tb) in [big(5, None), big(4, Some(2))].iter().enumerate() {
         let rr = Rect::new(r.x, r.y + 4 + i as i32 * (band_h + 4), 420, band_h);
