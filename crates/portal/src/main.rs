@@ -834,7 +834,6 @@ type Sessions = Arc<Mutex<HashMap<String, SessionData>>>;
 
 struct ScreenCast {
     sessions: Sessions,
-    source_types: u32,
     frontend: Frontend,
     link: Option<inputlink::Link>,
     screens: Arc<dyn Screens>,
@@ -877,7 +876,7 @@ impl ScreenCast {
 
     #[zbus(property)]
     fn available_source_types(&self) -> u32 {
-        self.source_types
+        SOURCE_MONITOR | SOURCE_WINDOW
     }
 
     #[zbus(property)]
@@ -935,7 +934,7 @@ impl ScreenCast {
         else {
             return Ok((RESPONSE_OTHER, Results::new()));
         };
-        s.types = options.types.unwrap_or(SOURCE_MONITOR) & self.source_types;
+        s.types = options.types.unwrap_or(SOURCE_MONITOR) & (SOURCE_MONITOR | SOURCE_WINDOW);
         s.cursor_mode = options.cursor_mode.unwrap_or(CURSOR_HIDDEN);
         s.persist_mode = options.persist_mode.unwrap_or(0);
         if let Some(r) = restore {
@@ -2024,7 +2023,6 @@ impl Session {
 /// Serve every interface on a new session-bus connection; `BUS_NAME` is
 /// requested once `frontend` is known.
 async fn serve(
-    source_types: u32,
     link: Option<inputlink::Link>,
     notes: notification::Shared,
     notices: remotenotice::Notices,
@@ -2039,7 +2037,6 @@ async fn serve(
             PATH,
             ScreenCast {
                 sessions: sessions.clone(),
-                source_types,
                 frontend: frontend(),
                 link: link.clone(),
                 screens: Arc::new(LiveScreens),
@@ -2187,27 +2184,7 @@ fn main() {
             return;
         }
     };
-    let source_types = match Wayland::connect() {
-        Ok(wl) => {
-            let mut t = 0;
-            if wl.can_capture_outputs() {
-                t |= SOURCE_MONITOR;
-            }
-            if wl.can_capture_toplevels() {
-                t |= SOURCE_WINDOW;
-            }
-            t
-        }
-        Err(e) => {
-            log::error!("{e}");
-            std::process::exit(1);
-        }
-    };
-    if source_types == 0 {
-        log::error!("the compositor offers no ext-image-copy-capture sources");
-        std::process::exit(1);
-    }
-    log::info!("serving {BUS_NAME}: source types {source_types}");
+    log::info!("serving {BUS_NAME}");
     // The compositor's input link backs RemoteDesktop, InputCapture,
     // GlobalShortcuts, Background, PickColor and X11 dialog parents; without it those answer
     // but grant nothing.
@@ -2243,7 +2220,6 @@ fn main() {
             std::process::exit(1);
         };
         let conn = serve(
-            source_types,
             link,
             notes.clone(),
             notices.clone(),
