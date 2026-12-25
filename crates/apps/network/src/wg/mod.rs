@@ -6,6 +6,8 @@ mod x25519;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD as STANDARD;
 use reprisekit::tr;
 use zbus::Variant;
 use zeroize::Zeroizing;
@@ -139,48 +141,16 @@ pub fn split(s: &str) -> Vec<String> {
     s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// The buffer never grows, which would leave a copy of a private key behind.
-fn b64_encode(bytes: &[u8; 32]) -> String {
-    let mut out = String::with_capacity(44);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
 pub fn decode_key(s: &str) -> Option<Zeroizing<[u8; 32]>> {
-    let s = s.trim().as_bytes();
-    if s.len() != 44 || s[43] != b'=' || s[42] == b'=' {
+    // The decoder wants room for the padding too.
+    let mut bytes = Zeroizing::new([0u8; 33]);
+    let n = STANDARD.decode_slice(s.trim(), &mut *bytes).ok()?;
+    let mut key = Zeroizing::new([0u8; 32]);
+    if n != key.len() {
         return None;
     }
-    let mut bits = 0u32;
-    let mut n = 0;
-    let mut out = Zeroizing::new([0u8; 32]);
-    let mut i = 0;
-    for &c in &s[..43] {
-        let v = B64.iter().position(|&b| b == c)? as u32;
-        bits = bits << 6 | v;
-        n += 6;
-        if n >= 8 {
-            n -= 8;
-            if i < 32 {
-                out[i] = (bits >> n) as u8;
-            }
-            i += 1;
-            bits &= (1 << n) - 1;
-        }
-    }
-    // 43 characters carry 258 bits: the last two must be zero.
-    (i == 32 && bits == 0).then_some(out)
+    key.copy_from_slice(&bytes[..n]);
+    Some(key)
 }
 
 /// Clamped as `wg genkey` does.
@@ -192,11 +162,11 @@ pub fn generate_key() -> Option<Psk> {
     }
     k[0] &= 248;
     k[31] = (k[31] & 127) | 64;
-    Some(b64_encode(&k).into())
+    Some(STANDARD.encode(k.as_slice()).into())
 }
 
 pub fn public_key(private: &str) -> Option<String> {
-    decode_key(private).map(|k| b64_encode(&x25519::public_key(&k)))
+    decode_key(private).map(|k| STANDARD.encode(x25519::public_key(&k)))
 }
 
 const HOOKS: [&str; 4] = ["PreUp", "PostUp", "PreDown", "PostDown"];
@@ -784,7 +754,7 @@ mod tests {
     #[test]
     fn a_key_round_trips_through_base64() {
         let k = decode_key(KEY_A).expect("a valid key");
-        assert_eq!(b64_encode(&k), KEY_A);
+        assert_eq!(STANDARD.encode(k.as_slice()), KEY_A);
         assert_eq!(decode_key("short"), None);
         assert_eq!(decode_key(&KEY_A.replace('=', "A")), None, "no padding");
         assert_eq!(

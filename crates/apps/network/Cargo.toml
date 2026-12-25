@@ -24,6 +24,7 @@ futures-util.workspace = true
 libc.workspace = true
 log.workspace = true
 getrandom = "0.4"
+base64 = "0.22"
 
 [dev-dependencies]
 zbus = { workspace = true, features = ["p2p"] }
