@@ -125,7 +125,7 @@ impl Edit {
     /// The `-s` rules the stage reading the zip takes.
     pub fn rules(&self) -> Result<Vec<OsString>, String> {
         match &self.renaming {
-            Some((from, to, _)) => rename_rules(from, to, drops_escapes()),
+            Some((from, to, _)) => rename_rules(from, to),
             None => Ok(Vec::new()),
         }
     }
@@ -379,13 +379,12 @@ const DOTS: &[u8] = b"^\\(\\(\\./\\)*\\)";
 /// Rules renaming the entry `from` and everything below it to `to`, each name keeping its leading
 /// `./` run. bsdtar tries each rule once, in order, on what is left of a name after the match
 /// before, so a name the first rule matched whole is left empty for the second.
-fn rename_rules(from: &Path, to: &Path, drops: bool) -> Result<Vec<OsString>, String> {
+fn rename_rules(from: &Path, to: &Path) -> Result<Vec<OsString>, String> {
     let (from, to) = (from.as_os_str().as_bytes(), to.as_os_str().as_bytes());
     let whole = [DOTS, &regex(from)[..], b"$"].concat();
     let below = [DOTS, &regex(from)[..], b"/"].concat();
     let to = [b"\\1", &replacement(to)[..]].concat();
     let below_to = [&to[..], b"/"].concat();
-    let (to, below_to) = (spelled(&to, drops), spelled(&below_to, drops));
     rules([rule(&whole, &to), rule(&below, &below_to)].into_iter().collect())
 }
 
@@ -396,43 +395,8 @@ pub(super) fn put_under(from: &str, under: &Path) -> Result<Vec<OsString>, Strin
     if !to.is_empty() {
         to.push(b'/');
     }
-    let to = spelled(&to, to.contains(&b'\\') && drops_escapes());
     let from = format!("^{from}/[0-9]*/");
     rules(rule(from.as_bytes(), &to).map(|r| vec![r]))
-}
-
-/// The replacement `with` as a bsdtar that `drops` escapes reads it back: each `\` doubled.
-fn spelled(with: &[u8], drops: bool) -> Vec<u8> {
-    match drops {
-        true => with.iter().flat_map(|&b| [b].repeat(1 + usize::from(b == b'\\'))).collect(),
-        false => with.to_vec(),
-    }
-}
-
-/// Whether this bsdtar reads an `-s` replacement dropping the `\` of each escape, so `\1` or
-/// `\~` lose their meaning (libarchive 3.8.10 alone): asked once, of a name it writes nowhere.
-fn drops_escapes() -> bool {
-    static DROPS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *DROPS.get_or_init(|| {
-        let probe = || -> Option<bool> {
-            let dir = archive::Scratch::new(&archive::Store::Cache).ok()?;
-            std::fs::write(dir.path().join("x"), b"").ok()?;
-            let out = std::process::Command::new("bsdtar")
-                .args(["-c", "-n", "-v", "-f", "/dev/null", "-s", ",^x$,\\~,", "-C"])
-                .arg(dir.path())
-                .arg("x")
-                .stdin(std::process::Stdio::null())
-                .output()
-                .ok()?;
-            let err = String::from_utf8_lossy(&out.stderr);
-            match err.lines().find_map(|l| l.strip_prefix("a "))? {
-                "~" => Some(false),
-                "x" => Some(true),
-                _ => None,
-            }
-        };
-        probe().unwrap_or(false)
-    })
 }
 
 /// A Delete's copy until a history entry owns it: removed when dropped unless [`KeptFile::keep`]
@@ -540,44 +504,10 @@ pub(super) fn renamed_whole(
 mod tests {
     use super::*;
 
-    /// The replacement a bsdtar that drops escapes keeps of `with`: each `\` gone, the byte after
-    /// it kept.
-    fn read_dropping(with: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut bytes = with.iter();
-        while let Some(&b) = bytes.next() {
-            match b {
-                b'\\' => out.extend(bytes.next()),
-                b => out.push(b),
-            }
-        }
-        out
-    }
-
-    /// `rule`'s pattern and replacement.
-    fn parts(rule: &OsString) -> (Vec<u8>, Vec<u8>) {
-        let bytes = rule.as_bytes();
-        let d = bytes[0];
-        let mut parts = bytes[1..].split(|&b| b == d);
-        let pattern = parts.next().expect("a pattern").to_vec();
-        (pattern, parts.next().expect("a replacement").to_vec())
-    }
-
     #[test]
-    fn a_rename_rule_reads_back_the_same_on_a_bsdtar_that_drops_escapes() {
-        let (from, to) = (Path::new("d/x"), Path::new("d/a\\b~c"));
-        let kept = rename_rules(from, to, false).expect("rules");
-        let dropped = rename_rules(from, to, true).expect("rules");
-        assert_eq!(kept.len(), dropped.len());
-        for (k, d) in kept.iter().zip(&dropped) {
-            if k == "-s" {
-                assert_eq!(d, "-s");
-                continue;
-            }
-            let ((kp, kr), (dp, dr)) = (parts(k), parts(d));
-            assert_eq!(kp, dp, "the pattern is the same");
-            assert_eq!(read_dropping(&dr), kr, "{d:?} reads back as {k:?}");
-        }
-        assert!(parts(&kept[1]).1.starts_with(b"\\1d/a\\\\b\\~c"));
+    fn a_rename_rule_escapes_what_a_replacement_reads_as_its_own() {
+        let rules = rename_rules(Path::new("d/x"), Path::new("d/a\\b~c")).expect("rules");
+        let rule = rules[1].to_str().unwrap();
+        assert!(rule.contains(r"\1d/a\\b\~c"), "{rule}");
     }
 }
