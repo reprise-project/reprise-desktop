@@ -3,13 +3,12 @@ use crate::registry::{self, Page};
 use crate::{SettingsApp, appearancepage, backgroundpage, displaypage, pages, wallpapers};
 use repriseapp::Ctx;
 use repriseapp::decode::{Decoded, Decoders};
-use repriseapp::thumbs::{self, Thumbs};
+use repriseapp::thumbs::Thumbs;
 use reprisekit::raster::Rect;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 impl SettingsApp {
@@ -140,22 +139,11 @@ impl SettingsApp {
                 return;
             };
             let setting = self.want.thumbnail_setting();
-            self.picture_thumbs = Some(Thumbs::new(
-                Arc::new(Decoders::default_set()),
-                thumbs::cache_for(setting),
-                setting.external_thumbnailers,
-                wake,
-            ));
+            self.picture_thumbs = Some(Thumbs::with_setting(setting, wake));
         }
-        let Some(t) = self.picture_thumbs.as_mut() else {
-            return;
-        };
-        let keep: HashSet<&Path> = wanted.iter().map(PathBuf::as_path).collect();
-        t.retain(|p, s| s == scale && keep.contains(p));
-        for p in wanted {
-            t.request(p, 0, scale);
+        if let Some(t) = self.picture_thumbs.as_mut() {
+            t.ask_only(wanted, scale);
         }
-        t.follow_thumbnailers();
     }
 
     /// Whether any arrived.

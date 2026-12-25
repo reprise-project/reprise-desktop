@@ -73,7 +73,6 @@ use dialogs::{Dialog, PROGRAM_BROWSE, is_dialog};
 use menus::MenuState;
 use place::{Found, Listed, Place, archive_place, list, sort_order_grouped};
 use props_dialog::{PROPS, Props};
-use repriseapp::decode::Decoders;
 use repriseapp::keys::AltArm;
 use repriseapp::listicons::{ListIcons, ReadIcons};
 use repriseapp::listjob::Job;
@@ -1645,12 +1644,7 @@ impl Explorer {
             closing: false,
             alone: false,
             for_desktop: false,
-            thumbs: Thumbs::new(
-                Arc::new(Decoders::default_set()),
-                thumbs::cache_for(thumb_setting),
-                thumb_setting.external_thumbnailers,
-                ctx.wake.clone(),
-            ),
+            thumbs: Thumbs::with_setting(thumb_setting, ctx.wake.clone()),
             look_thumbs: None,
             look_generation: 0,
             generation: 0,

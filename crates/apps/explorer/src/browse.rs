@@ -172,6 +172,18 @@ pub fn make_new_folder(dir: &Path) -> std::io::Result<(PathBuf, Option<reprisefs
 }
 
 impl Explorer {
+    fn tree_inputs(&self) -> Inputs<'_> {
+        Inputs {
+            show_hidden: self.folders.show_hidden,
+            drives: &self.drives,
+            volumes: &self.volumes,
+            shares: &self.shares.shares,
+            drive_mounts: &self.drive_mounts,
+            portable: &self.portable,
+            archives: None,
+        }
+    }
+
     pub fn open_browse(&mut self, pick: Pick, ctx: &mut Ctx) -> Reply {
         let items = match (pick, &self.place) {
             // A compressed folder's entries, by their paths in its listing, copy out.
@@ -185,15 +197,7 @@ impl Explorer {
         if items.is_empty() {
             return Reply::none();
         }
-        let inp = Inputs {
-            show_hidden: self.folders.show_hidden,
-            drives: &self.drives,
-            volumes: &self.volumes,
-            shares: &self.shares.shares,
-            drive_mounts: &self.drive_mounts,
-            portable: &self.portable,
-            archives: None,
-        };
+        let inp = self.tree_inputs();
         let mut tree = TreeView::new(Vec::new(), Style::Picker);
         let mut places = foldertree::Places::default();
         places.px = treeview::icon_px(ctx.forms().controls().text);
@@ -478,15 +482,7 @@ impl Explorer {
                 return self.put_back_picker(b, Reply::redraw_all());
             }
         };
-        let inp = Inputs {
-            show_hidden: self.folders.show_hidden,
-            drives: &self.drives,
-            volumes: &self.volumes,
-            shares: &self.shares.shares,
-            drive_mounts: &self.drive_mounts,
-            portable: &self.portable,
-            archives: None,
-        };
+        let inp = self.tree_inputs();
         if let Some(p) = foldertree::landing(&b.bf.tree, &b.places, under, at) {
             foldertree::fill_with(
                 &mut b.bf.tree,
@@ -595,15 +591,7 @@ impl Explorer {
             }
             Renamed::Done(to, id, kids) => (to, id, kids),
         };
-        let inp = Inputs {
-            show_hidden: self.folders.show_hidden,
-            drives: &self.drives,
-            volumes: &self.volumes,
-            shares: &self.shares.shares,
-            drive_mounts: &self.drive_mounts,
-            portable: &self.portable,
-            archives: None,
-        };
+        let inp = self.tree_inputs();
         let holder = to.parent().map(Place::from_path);
         let up = path.split_last().map(|(_, up)| up);
         let parent = (holder.as_ref().zip(up))
@@ -704,15 +692,7 @@ impl Explorer {
         let read = self.kids_reader_in(&b.bf.tree, &b.places, &path, place.clone());
         match self.read_job(ctx, read) {
             Ok(kids) => {
-                let inp = Inputs {
-                    show_hidden: self.folders.show_hidden,
-                    drives: &self.drives,
-                    volumes: &self.volumes,
-                    shares: &self.shares.shares,
-                    drive_mounts: &self.drive_mounts,
-                    portable: &self.portable,
-                    archives: None,
-                };
+                let inp = self.tree_inputs();
                 foldertree::fill_with(
                     &mut b.bf.tree,
                     &mut b.places,
@@ -738,15 +718,7 @@ impl Explorer {
         else {
             return left;
         };
-        let inp = Inputs {
-            show_hidden: self.folders.show_hidden,
-            drives: &self.drives,
-            volumes: &self.volumes,
-            shares: &self.shares.shares,
-            drive_mounts: &self.drive_mounts,
-            portable: &self.portable,
-            archives: None,
-        };
+        let inp = self.tree_inputs();
         let mut landed = left.is_some();
         let mut reply = left.unwrap_or_default();
         if let Some(read) = b.walking.as_ref().and_then(|(_, job)| job.take())
