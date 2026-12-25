@@ -151,7 +151,7 @@ turned-on-screen =
     { $why ->
         [exif] This JPEG's Exif cannot be read.
         [exif-full] This JPEG's Exif has no room for its orientation.
-        [exif-conflict] This JPEG's Exif blocks cannot be made to agree.
+        [exif-conflict] This JPEG has more than one Exif block.
         [read-only] The file is read-only.
         [copy] This copy turns on screen only.
         [over] Leaving the picture asks to save the turn.
