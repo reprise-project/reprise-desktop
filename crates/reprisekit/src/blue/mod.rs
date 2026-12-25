@@ -133,10 +133,6 @@ impl Tone {
         Tone { variant, dark }
     }
 
-    pub fn scheme(self) -> &'static scheme::Scheme {
-        scheme::scheme_in(self.variant, self.dark)
-    }
-
     /// Navy light when `look` is not Blue.
     pub fn of(look: &crate::paint::Look) -> Tone {
         look.style()
