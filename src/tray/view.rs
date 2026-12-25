@@ -58,7 +58,6 @@ impl ViewObject {
         self.keyring_grant(conn, &hdr, KeyringCall::Disarm(serial)).await.map(drop)
     }
 
-    /// Closes grant `serial`'s prompt window, now or as it maps.
     async fn close_keyring_prompt(
         &self,
         #[zbus(connection)] conn: &Connection,
