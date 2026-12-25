@@ -252,7 +252,7 @@ impl Unlock {
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         if self.form.take_retype() {
             self.wipe();
-            self.fail(&reprisekit::tr!("unlock-retype"));
+            self.fail(&reprisekit::kit_tr!("keys-too-early"));
             return Outcome::Redraw;
         }
         match ev {
@@ -453,7 +453,7 @@ mod tests {
                     d.fail(&late);
                     forms_of.push((format!("late{tag}"), d.form.clone()));
                 }
-                d.fail(&reprisekit::tr!("unlock-retype"));
+                d.fail(&reprisekit::kit_tr!("keys-too-early"));
                 forms_of.push((format!("retype{tag}"), d.form.clone()));
                 d.set_caps_lock(true);
                 forms_of.push((format!("caps{tag}"), d.form.clone()));

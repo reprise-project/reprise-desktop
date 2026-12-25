@@ -186,7 +186,7 @@ impl KeyDialog {
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
-        if too_early(&mut self.form, &ev, || tr!("key-retype")) {
+        if too_early(&mut self.form, &ev) {
             self.wipe();
             self.sync_button();
             return Outcome::Redraw;
@@ -324,10 +324,10 @@ fn armed(items: Vec<Item>) -> Form {
 }
 
 /// The first submit after keys an armed form dropped ([`Form::take_retype`]): the status line says
-/// `why` until the next change.
-fn too_early(form: &mut Form, ev: &form::Event, why: impl FnOnce() -> String) -> bool {
+/// so until the next change.
+fn too_early(form: &mut Form, ev: &form::Event) -> bool {
     if form.take_retype() {
-        form.set_lines("status", &[why()]);
+        form.set_lines("status", &[kit_tr!("keys-too-early")]);
         return true;
     }
     if let form::Event::Changed(_) = ev {
@@ -374,7 +374,7 @@ mod tests {
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            [tr!("key-retype"), kit_tr!("wpa-key-rule")]
+            [kit_tr!("keys-too-early"), kit_tr!("wpa-key-rule")]
                 .map(|line| {
                     let mut form = dialog().form.clone();
                     form.set_lines("status", &[line]);

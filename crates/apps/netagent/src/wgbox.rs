@@ -11,7 +11,7 @@ use reprisekit::textedit::{Limit, TextEdit};
 use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
 
-use crate::remember::{self, Row};
+use crate::remember::Row;
 use crate::wifi::{
     BUTTONS_GAP, CANCEL_X, CHECK_GAP, CHECKS_GAP, CLIENT_W, CONNECT_X, FIELD_H, ICON, INTRO_W,
     INTRO_Y, MARGIN, NOTE_GAP, ROW_GAP, ROW_Y, STATUS_GAP, STATUS_LINES, TEXT_X,
@@ -29,15 +29,10 @@ const KEY_MAX: usize = 64;
 const FIELD_IDS: [&str; FIELDS_MAX] = ["key0", "key1", "key2", "key3", "key4", "key5"];
 const LABEL_IDS: [&str; FIELDS_MAX] = ["key0_l", "key1_l", "key2_l", "key3_l", "key4_l", "key5_l"];
 
-pub fn intro(network: &str, fields: &[Field], again: bool) -> String {
-    let what = match fields {
-        [Field::Private] => "private",
-        [Field::Preshared(_)] => "preshared",
-        _ => "keys",
-    };
+pub fn intro(network: &str, again: bool) -> String {
     match again {
-        true => tr!("netagent-wg-again", network = network, what = what),
-        false => tr!("netagent-wg-intro", network = network, what = what),
+        true => tr!("netagent-again", network = network),
+        false => tr!("netagent-wg-intro", network = network),
     }
 }
 
@@ -109,14 +104,9 @@ impl WgBox {
         let btn_y = status_y + STATUS_LINES * LINE_H + BUTTONS_GAP;
         items.extend([
             Item::check("show", TEXT_X, check_y, &tr!("netagent-show")),
-            Item::check(
-                "remember",
-                TEXT_X,
-                remember_y,
-                &tr!("netagent-remember", what = remember::keys(fields.len())),
-            )
-            .checked(remember.checked)
-            .enabled(remember.greyed.is_none()),
+            Item::check("remember", TEXT_X, remember_y, &tr!("netagent-remember"))
+                .checked(remember.checked)
+                .enabled(remember.greyed.is_none()),
             Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
             Item::lines("status", Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H), &[])
                 .live(),
@@ -206,7 +196,7 @@ impl WgBox {
         });
         let lines: Vec<String> = [
             self.caps_lock.then(|| kit_tr!("caps-lock-on")),
-            (self.retyped).then(|| tr!("netagent-retype", what = remember::keys(self.fields))),
+            (self.retyped).then(|| kit_tr!("keys-too-early")),
             wrong.then(|| tr!("netagent-wg-rule")),
         ]
         .into_iter()
@@ -235,7 +225,7 @@ impl Drop for WgBox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remember::{Greyed, keys, note};
+    use crate::remember::{Greyed, note};
     use reprisekit::interface::Interface;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
@@ -261,9 +251,9 @@ mod tests {
     }
 
     fn remembering(fields: &[Field], row: Row) -> WgBox {
-        let lines = reprisekit::text::wrap_chars(&intro("Office", fields, false), INTRO_COLS);
+        let lines = reprisekit::text::wrap_chars(&intro("Office", false), INTRO_COLS);
         let note = (row.greyed)
-            .map(|g| reprisekit::text::wrap_chars(&note(g, keys(fields.len())), INTRO_COLS))
+            .map(|g| reprisekit::text::wrap_chars(&note(g), INTRO_COLS))
             .unwrap_or_default();
         WgBox::new(crate::wifi::title("Office"), &lines, None, fields, row, &note)
     }
@@ -301,31 +291,6 @@ mod tests {
             b.form.item("connect").map(|i| &i.control),
             Some(Control::Button { enabled: true, .. })
         )
-    }
-
-    #[test]
-    fn the_intro_says_which_keys() {
-        assert_eq!(
-            intro("Office", &[Field::Private], false),
-            "The WireGuard connection 'Office' needs its private key."
-        );
-        assert_eq!(
-            intro("Office", &[psk(PEER_A)], false),
-            "The WireGuard connection 'Office' needs the preshared key below."
-        );
-        assert_eq!(
-            intro("Office", &all(), false),
-            "The WireGuard connection 'Office' needs the keys below."
-        );
-        assert_eq!(
-            intro("Office", &[Field::Private], true),
-            "The private key for the WireGuard connection 'Office' was not accepted. Type it \
-             again."
-        );
-        assert_eq!(
-            intro("Office", &all(), true),
-            "The keys for the WireGuard connection 'Office' were not accepted. Type them again."
-        );
     }
 
     #[test]
@@ -447,8 +412,8 @@ mod tests {
                     .map(String::from)
                     .collect::<Vec<_>>()
             };
-            let lines = wrap(&intro("Office", &all(), true));
-            let note = wrap(&note(Greyed::NoKeyring, "keys"));
+            let lines = wrap(&intro("Office", true));
+            let note = wrap(&note(Greyed::NoKeyring));
             let row = Row { checked: false, greyed: Some(Greyed::NoKeyring) };
             let title = crate::wifi::title("Office");
             let mut b = WgBox::new(title, &lines, None, &all(), row, &note);
@@ -485,9 +450,8 @@ mod tests {
                         .map(String::from)
                         .collect::<Vec<_>>()
                 };
-                let lines = wrap(&intro("Office", &fields, false));
-                let note =
-                    row.greyed.map(|g| wrap(&note(g, keys(fields.len())))).unwrap_or_default();
+                let lines = wrap(&intro("Office", false));
+                let note = row.greyed.map(|g| wrap(&note(g))).unwrap_or_default();
                 let title = crate::wifi::title("Office");
                 let mut b = WgBox::new(title, &lines, None, &fields, row, &note);
                 type_into(&mut b, "key0", typed);

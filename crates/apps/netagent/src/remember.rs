@@ -79,18 +79,11 @@ pub fn unproven(row: Row, remember: bool) -> Plan {
     Plan { store: keep, flags: Some(if keep { rules::AGENT_OWNED } else { rules::NOT_SAVED }) }
 }
 
-/// The `$what` of the row's messages in a box asking `fields` keys.
-pub fn keys(fields: usize) -> &'static str {
-    if fields == 1 { "key" } else { "keys" }
-}
-
-pub const PASSWORD: &str = "password";
-
-/// The note under a greyed row; `what` is [`crate::wifi::what`] or [`keys`].
-pub fn note(greyed: Greyed, what: &str) -> String {
+/// The note under a greyed row.
+pub fn note(greyed: Greyed) -> String {
     match greyed {
-        Greyed::Shared => tr!("netagent-shared", what = what),
-        Greyed::NoKeyring => tr!("netagent-no-keyring", what = what),
+        Greyed::Shared => tr!("netagent-shared"),
+        Greyed::NoKeyring => tr!("netagent-no-keyring"),
         Greyed::NoSim => tr!("netagent-no-sim"),
     }
 }

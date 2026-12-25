@@ -194,10 +194,7 @@ impl VpnBox {
         }
         // One line: the note that keys came too early stands in for Caps Lock's until it goes.
         let status = match (self.retyped, self.caps_lock) {
-            (true, _) => {
-                let what = if self.secrets().count() == 1 { "password" } else { "passwords" };
-                Some(tr!("netagent-retype", what = what))
-            }
+            (true, _) => Some(kit_tr!("keys-too-early")),
             (false, caps) => caps.then(|| kit_tr!("caps-lock-on")),
         };
         let lines: Vec<String> = status.into_iter().collect();
@@ -289,7 +286,7 @@ mod tests {
             Some(Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         };
-        let note = tr!("netagent-retype", what = "password");
+        let note = kit_tr!("keys-too-early");
         assert_eq!(status(&b), [note], "the note stands in for Caps Lock's");
         type_into(&mut b, "row1", "h");
         assert_eq!(status(&b), [kit_tr!("caps-lock-on")]);

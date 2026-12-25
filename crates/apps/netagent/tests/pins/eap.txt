@@ -1,33 +1,33 @@
-typed Classic 89cffbba799533a6 8b97ea210e59956e
-typed Blue f28d79f8f319aec8 0c080f6b1ca8069a
-typed Glass 50c7e3bfe8d06af9 741162aac764c17e
-refused Classic 84af5a5123dca72e 4244039d29d1acfe
-refused Blue a8bddf54aee00067 6b6ed69ffda19cab
-refused Glass 751b5026264f48f3 eb9204d702a28bcf
-key Classic 149c873477ede516 3458cd8c5a63305e
-key Blue 12ed96a17772792f 29e406361d889473
-key Glass b35d3cdc3331d499 baaee46034efb2ee
-phase2 key Classic f172479c1c3ba6f6 3740f7a8c3f5cafe
-phase2 key Blue 2bfd9a9ffaba1f48 2ebbedf386dec90a
-phase2 key Glass fdae9b87531a61c6 7175e312fa80b29d
-key shared Classic e70a2a5335934644 2b34d44ef1b7a69a
-key shared Blue bfbf672216c2a6f7 f73dcbd0705e776b
-key shared Glass eb61db2fe1a8b9b6 c17e58d037c94940
-card typed Classic e3a4af71d23009d6 1cdc3d8b3deb3c22
-card typed Blue bd1c67cf98320598 340109fb50de5e1c
-card typed Glass 4f6701d034ef29d1 868cfc3a939a671e
-card refused Classic 998d653299d19eda 9f9f1aa67005187a
-card refused Blue c88cc920b8ca5671 b3468700341dc269
-card refused Glass 4df2d3158960c08f 29d63707ab44959b
-key and card Classic f5f1f3cf92a256a5 eb8d2c048417c3b2
-key and card Blue 050680a2b81429cd 2ffddbbc3d85fdff
-key and card Glass b23b51668c549c98 ffb577e0277e0c78
-two cards refused Classic dc92547f515fad71 92652dc5299508da
-two cards refused Blue 88f4e627330d37e3 19601adf35ee70bf
-two cards refused Glass 9a3d210afb6f2584 51368c8d69d0ccba
-card Classic 2a7f08ff2114d21a 1adaa2b303673c02
-card Blue 7bdae7168eccc6b1 52ab8fc6240edda9
-card Glass 65b1073799d48f52 066d999a7c37fc3f
-password Classic b86d549b068b5186 353cd2ff55a8d0ce
-password Blue beb56294664be5af ad48756f75a98d03
-password Glass e37afacf6d4b8ede 36ee13da14007999
+typed Classic 5ceb962b0f269a4e 52f375b1355215e2
+typed Blue d1b0a270c5294460 bda9f11328c7026c
+typed Glass b772b78a6be905d2 eeb5423addd3a45b
+refused Classic 2bd57b59049db116 793e86c831b2560a
+refused Blue 77581b957fd4b7f7 acffe697a0a64011
+refused Glass c80ed1061334a1c5 5ebeb9ab4e7a6096
+key Classic 559b22bbfed0d1be 4fdb56ff431e74b2
+key Blue cdf32150e9833977 5a7b2d9d08e217a1
+key Glass 943d1fc979e22322 bf4c1f1451d72e27
+phase2 key Classic e256d8efc170785e 5490c97929497e72
+phase2 key Blue a0abe00842c5c4e0 8694fe18da8741fc
+phase2 key Glass d2424c18347b9c55 2474b151be23d464
+key shared Classic 7db8f562e35f3284 e7e2b5226186830a
+key shared Blue 428de094baa40ce7 5002c713abe4067b
+key shared Glass 0122aeb55524f190 d64c144c0db85f69
+card typed Classic b4b86dc2bad9eaa6 b56b08d7727ac2a6
+card typed Blue aaef725857cc790c 24e856c1942172b2
+card typed Glass 6f4bf47e3ab431bd 63c5d55e13b7dce9
+card refused Classic c0599fc5ddb91002 f54ad68cefb6e19e
+card refused Blue 1eb76c72bdc37395 0cc9d0c06a7b3b03
+card refused Glass 222aa2308dd006d9 d6a1a8e3096a0212
+key and card Classic 4f146fa1ed3a345d 9a4253b2298f34fe
+key and card Blue 6dbddd2d5533766d e16c2cbc2ef536c5
+key and card Glass 95dc83a2a26a0f5f f3c212f3a31f0525
+two cards refused Classic e87f92831c340289 878ffa195b85e87e
+two cards refused Blue 076703a37dd0415f 1ebce3ca7f5a9165
+two cards refused Glass b5cc3186fb8470fa ac325aaaea1afdab
+card Classic a01f772b6678aeaa 43904f3924680d46
+card Blue e38d82dfa6847de5 2c49c8dbdb80beb3
+card Glass 352abe11bd8fcc8e d4385b90c0e8de08
+password Classic ab1f2234c1201eee cc4974e99bc6f9e2
+password Blue 4974080f56eb8df7 8c94ef1ee407e551
+password Glass d8fe7b521e7338ad 00ba88656be2d0ec

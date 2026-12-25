@@ -226,7 +226,7 @@ impl EapDialog {
     }
 
     fn take(&mut self, ev: form::Event) -> Outcome {
-        if super::too_early(&mut self.form, &ev, || tr!("eap-retype")) {
+        if super::too_early(&mut self.form, &ev) {
             self.wipe();
             self.sync();
             self.said = true;

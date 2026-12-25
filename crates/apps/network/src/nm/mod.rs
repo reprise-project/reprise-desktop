@@ -973,18 +973,8 @@ pub struct KeptKey {
     pub kind: NetType,
     /// The profile isn't this user's alone, so Remove leaves its flags.
     pub shared: bool,
-    pub what: KeptWhat,
-}
-
-/// As Remove's question names them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeptWhat {
-    Key,
-    Password,
-    Pin,
-    /// It may exist nowhere else, so among other secrets it alone is named.
-    PrivateKey,
-    Mixed,
+    /// A WireGuard private key is among them, which may exist nowhere else.
+    pub private: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

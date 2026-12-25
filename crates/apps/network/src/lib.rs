@@ -570,17 +570,11 @@ impl NetApp {
             _ => ssid.to_string(),
         };
         let shared = if row.profiles.iter().any(|p| p.shared) { "yes" } else { "no" };
-        let secret = match row.security {
-            nm::Security::Enterprise => "password",
-            nm::Security::Open | nm::Security::Owe => "none",
-            nm::Security::Psk | nm::Security::Sae | nm::Security::Wep => "key",
-        };
         let text = tr!(
             "chooser-forget-ask",
             name = name.as_str(),
             profiles = row.profiles.len().max(1),
-            shared = shared,
-            secret = secret
+            shared = shared
         );
         let b = MsgBox::warn(tr!("chooser-forget-title"), text, self.warn_icon.clone()).yes_no(1);
         self.notices.ask_over(CHOOSER, b, Notice::Forget { device, ssid });
@@ -3279,7 +3273,7 @@ mod tests {
             name: name.map(Into::into),
             kind,
             shared: false,
-            what: nm::KeptWhat::Key,
+            private: false,
         };
         vec![
             key("u-home", Some("Home"), nm::NetType::Wireless),
@@ -3414,31 +3408,23 @@ mod tests {
         let forget = || chooser::Outcome::Forget("k6ap".into());
         app.chooser_outcome(forget());
         let (text, win) = shown(&app).expect("Forget asks first");
-        assert_eq!(text, "Forget k6ap (k6-ask)? Its saved key and settings are deleted.");
+        assert_eq!(
+            text,
+            "Forget k6ap (k6-ask)? Its saved settings, with any key or password, are deleted."
+        );
         let icon = app.notices.up().and_then(|(b, _)| b.fields.icon.as_ref());
         assert!(icon.is_some(), "the Forget box wears the warning icon");
         assert_eq!(app.parent(win), Some(CHOOSER));
         app.event(win, enter(), &mut ctx);
         assert!(next_cmd(&sent).is_err(), "Enter answers No");
         let row = &mut app.chooser.as_mut().unwrap().rows[0];
-        row.security = nm::Security::Enterprise;
-        app.chooser_outcome(forget());
-        assert_eq!(
-            shown(&app).unwrap().0,
-            "Forget k6ap (k6-ask)? Its saved password and settings are deleted.",
-            "an 802.1X network signs in with a password"
-        );
-        let win = shown(&app).unwrap().1;
-        app.event(win, enter(), &mut ctx);
-        let row = &mut app.chooser.as_mut().unwrap().rows[0];
-        row.security = nm::Security::Psk;
         row.profiles[0].shared = true;
         row.profiles.push(nm::SavedProfile::default());
         app.chooser_outcome(forget());
         let (text, win) = shown(&app).unwrap();
         assert_eq!(
             text,
-            "Forget k6ap? Its 2 saved profiles, with their keys and settings, are deleted for every \
+            "Forget k6ap? Its 2 saved profiles, with any keys or passwords, are deleted for every \
              user of this computer."
         );
         let yes = Event::Key(KeyInput {
@@ -3571,7 +3557,7 @@ mod tests {
             Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         };
-        assert_eq!(status, [tr!("eap-retype")]);
+        assert_eq!(status, [kit_tr!("keys-too-early")]);
 
         typed_in(&mut app, &mut ctx, EAP, "hunter22");
         to(&mut app, &mut ctx, EAP, enter());
@@ -3646,7 +3632,7 @@ mod tests {
             Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         };
-        assert_eq!(status, [tr!("key-retype")]);
+        assert_eq!(status, [kit_tr!("keys-too-early")]);
 
         type_key(&mut app, &mut ctx, "hunter22");
         to_key(&mut app, &mut ctx, enter());
@@ -4059,7 +4045,7 @@ mod tests {
                 let status = d.form.item("status").unwrap();
                 assert_eq!(
                     status.control,
-                    reprisekit::controls::form::Control::Lines(vec![tr!("eap-retype")]),
+                    reprisekit::controls::form::Control::Lines(vec![kit_tr!("keys-too-early")]),
                     "{case}: the status says why"
                 );
                 let r = d.form.units().rect(d.form.flowed(status));
@@ -4091,7 +4077,7 @@ mod tests {
             typed_in(&mut app, &mut ctx, EAP, "x");
             login_ready(&mut app);
             to(&mut app, &mut ctx, EAP, enter());
-            assert_eq!(status(&app), [tr!("eap-retype")], "{look:?}");
+            assert_eq!(status(&app), [kit_tr!("keys-too-early")], "{look:?}");
             let at = app.eap.as_ref().unwrap().fit.offset();
             assert!(at.1 > 0, "{look:?}: the status scrolled the view down");
             typed_in(&mut app, &mut ctx, EAP, "y");

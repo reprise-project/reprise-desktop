@@ -210,7 +210,7 @@ impl RunAs {
         }
         if self.form.take_retype() {
             self.take_password();
-            self.set_status(&tr!("run-as-retype"));
+            self.set_status(&kit_tr!("keys-too-early"));
             self.sync_ok();
             return Outcome::Redraw;
         }
@@ -662,7 +662,7 @@ mod tests {
         );
         let statuses = [
             &failed(),
-            &tr!("run-as-retype"),
+            &kit_tr!("keys-too-early"),
             "The account is locked due to 3 failed logins.",
             "(9 minutes left to unlock)",
             "Place your finger on the fingerprint reader",
