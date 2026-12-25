@@ -191,10 +191,6 @@ impl Choose {
         let forms = ctx.forms();
         self.ow.layout(&ctx.text, forms.fonts.size_px, (0, 0), &forms.controls())
     }
-
-    fn quit() -> Reply {
-        Reply { quit: true, ..Default::default() }
-    }
 }
 
 impl App for Choose {
@@ -226,10 +222,10 @@ impl App for Choose {
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let out = match ev {
-            Event::CloseRequest => return Self::quit(),
+            Event::CloseRequest => return Reply::quit(),
             Event::Handoff(handoff) => {
                 self.out.lock().unwrap().token = handoff.token;
-                return Self::quit();
+                return Reply::quit();
             }
             _ if self.picked => return Reply::none(),
             Event::Wake => {
@@ -252,7 +248,7 @@ impl App for Choose {
         match out {
             openwith::Event::None | openwith::Event::Browse => Reply::none(),
             openwith::Event::Redraw => Reply::redraw(),
-            openwith::Event::Cancel => Self::quit(),
+            openwith::Event::Cancel => Reply::quit(),
             openwith::Event::Choose { id, always } => self.choose(id, always),
         }
     }

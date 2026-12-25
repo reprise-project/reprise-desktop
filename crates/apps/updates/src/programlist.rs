@@ -264,7 +264,7 @@ impl ProgramList {
                 self.read();
                 return Reply::redraw();
             }
-            Event::CloseRequest => return quit(),
+            Event::CloseRequest => return Reply::quit(),
             _ => {}
         }
         if let Some(took) = self.list_input(&ev, ctx) {
@@ -281,7 +281,7 @@ impl ProgramList {
         }
         match ev {
             form::Event::Pressed(ACT) | form::Event::Default => self.uninstall(),
-            form::Event::Pressed(CLOSE) | form::Event::Cancel => quit(),
+            form::Event::Pressed(CLOSE) | form::Event::Cancel => Reply::quit(),
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
         }
@@ -314,10 +314,6 @@ impl ProgramList {
         let more = unread_note(&self.unread).unwrap_or_else(|| tr!("programs-more"));
         self.form.set_text("more", &more);
     }
-}
-
-fn quit() -> Reply {
-    Reply { quit: true, ..Reply::none() }
 }
 
 impl App for ProgramList {

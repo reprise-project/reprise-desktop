@@ -39,7 +39,7 @@ impl App for Hello {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        let quit = Reply { quit: true, ..Reply::none() };
+        let quit = Reply::quit();
         if ev == Event::CloseRequest {
             return quit;
         }

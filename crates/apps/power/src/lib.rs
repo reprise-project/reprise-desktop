@@ -724,9 +724,7 @@ impl PowerApp {
         let mut shown = None;
         for msg in msgs {
             match msg {
-                tray::TrayMsg::Exit => {
-                    return Reply { quit: true, ..Reply::none() };
-                }
+                tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::KeepAwake => self.set_awake(self.awake.is_none()),
                 tray::TrayMsg::Profile(name) => self.set_profile(name),
                 tray::TrayMsg::OpenMeter | tray::TrayMsg::OpenProperties => {

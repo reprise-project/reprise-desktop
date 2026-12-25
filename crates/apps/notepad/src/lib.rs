@@ -577,7 +577,7 @@ impl App for Notepad {
             if self.writing() {
                 log::error!("notepad: quit with writes still out; home does not answer");
             }
-            return Reply { quit: true, ..Default::default() };
+            return Reply::quit();
         }
         let recovered = woke.then(|| self.take_recovering()).flatten();
         let opened = woke.then(|| self.take_opening()).flatten();

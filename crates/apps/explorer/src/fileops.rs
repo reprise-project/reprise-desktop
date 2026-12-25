@@ -2192,7 +2192,7 @@ impl Explorer {
             self.stop_view();
             return Reply::none();
         }
-        Reply { quit: true, ..Default::default() }
+        Reply::quit()
     }
 
     /// The closed window's turn after an event ([`Explorer::owe_boxes`]), quitting its process

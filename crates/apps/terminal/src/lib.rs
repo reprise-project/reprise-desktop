@@ -405,7 +405,7 @@ impl Terminal {
         if self.home.idle() {
             self.take_failed();
             if self.tells.is_empty() {
-                return Reply { quit: true, ..Default::default() };
+                return Reply::quit();
             }
             // The window stays, or comes back, under the box that tells.
             self.closing = false;

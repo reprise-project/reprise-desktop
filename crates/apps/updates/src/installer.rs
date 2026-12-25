@@ -2016,9 +2016,9 @@ impl Installer {
                     self.set_stage(Stage::Failed(why));
                     Reply::redraw()
                 }
-                _ => quit(),
+                _ => Reply::quit(),
             },
-            Choice::Close => quit(),
+            Choice::Close => Reply::quit(),
             Choice::Run => self.run_installed(),
             Choice::CleanUp => Reply {
                 spawn: vec![CLEAN_UP.map(Into::into).to_vec()],
@@ -2110,10 +2110,6 @@ impl Installer {
             None => Reply::redraw(),
         }
     }
-}
-
-fn quit() -> Reply {
-    Reply { quit: true, ..Reply::none() }
 }
 
 impl App for Installer {

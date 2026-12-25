@@ -491,7 +491,7 @@ impl BtApp {
 
     fn quit(&mut self) -> Reply {
         self.leave();
-        Reply { quit: true, ..Reply::none() }
+        Reply::quit()
     }
 
     /// Hides the sheet if the tray icon can bring it back, else quits.

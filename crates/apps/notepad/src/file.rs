@@ -802,7 +802,7 @@ impl Notepad {
                 }
                 Reply::redraw_all()
             }
-            PendingAction::Quit => Reply { quit: true, ..Default::default() },
+            PendingAction::Quit => Reply::quit(),
             PendingAction::New => {
                 self.edit = MultiEdit::new("");
                 self.paged = None;

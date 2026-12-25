@@ -874,7 +874,7 @@ impl TaskMgr {
                 (self.new_task)();
                 return Reply::none();
             }
-            Act::Quit => return quit(),
+            Act::Quit => return Reply::quit(),
             Act::Refresh => {
                 self.send(worker::Cmd::Now);
                 self.services_shown();
@@ -2350,7 +2350,7 @@ impl TaskMgr {
 
     fn key_up(&mut self, k: &KeyInput, ctx: &Ctx) -> Reply {
         if k.sym == keysym::ESCAPE && self.esc_down.take() == Some(true) {
-            return quit();
+            return Reply::quit();
         }
         if keysym::is_shift(k.sym) {
             repriseapp::keys::note_pick(self.form.settle_pick());
@@ -2431,7 +2431,7 @@ impl TaskMgr {
                 self.follow_visibility();
                 Reply::none()
             }
-            Event::CloseRequest => quit(),
+            Event::CloseRequest => Reply::quit(),
             Event::Resized => {
                 self.fit_lists(ctx);
                 let inner = pages::layout(self, ctx).inner;
@@ -2673,10 +2673,6 @@ fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
 pub(crate) fn own_session() -> Option<String> {
     let s = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
     (!s.is_empty()).then_some(s)
-}
-
-fn quit() -> Reply {
-    Reply { quit: true, ..Reply::none() }
 }
 
 fn redraw(changed: bool) -> Reply {

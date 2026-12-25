@@ -548,7 +548,7 @@ impl Volume {
                 o.advanced = !o.advanced;
                 Reply { size: self.set_options(o, ctx), ..Reply::redraw() }
             }
-            (title::OPTIONS, row::EXIT) => Reply { quit: true, ..Reply::none() },
+            (title::OPTIONS, row::EXIT) => Reply::quit(),
             (title::HELP, row::ABOUT) => {
                 (self.about).open(tr!("about-title"), &tr!("title"), self.app_icon.clone());
                 Reply::redraw_all()
@@ -848,7 +848,7 @@ impl Volume {
                     self.bar.close();
                     Reply::redraw()
                 }
-                Event::CloseRequest => Reply { quit: true, ..Reply::none() },
+                Event::CloseRequest => Reply::quit(),
                 _ => Reply::none(),
             },
         }
