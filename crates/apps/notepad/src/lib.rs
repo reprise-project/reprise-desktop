@@ -24,8 +24,8 @@ reprisekit::strings!("notepad");
 
 use dialogs::{Ask, goto_form};
 use document::{
-    ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Undecodable, encode, encoding_name,
-    open_failed_text, read_recovered, recovery_dir, shown_encoding,
+    ENCODINGS, Encoding, Format, READ_AS, Undecodable, encode, encoding_name, open_failed_text,
+    read_recovered, recovery_dir, shown_encoding,
 };
 use drop::Hover;
 use menu::menus;
@@ -229,13 +229,8 @@ struct Notepad {
 }
 
 impl Notepad {
-    /// A file shown a page at a time never differs, unless it is recovered text not saved anywhere
-    /// yet.
     pub(crate) fn dirty(&self) -> bool {
-        match self.paged {
-            Some(_) => self.rescued.is_some(),
-            None => self.edit.modified(),
-        }
+        self.edit.modified()
     }
 
     fn tell_unsaved(&self) {

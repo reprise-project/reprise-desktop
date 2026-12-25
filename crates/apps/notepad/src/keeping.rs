@@ -57,8 +57,7 @@ impl Notepad {
     /// Runs after every event: writes the recovery file off the loop once that is due, else has the
     /// loop wake then.
     pub(crate) fn keep_text(&mut self, now: Instant) {
-        // A file shown a page at a time is all on disk already.
-        if self.rescue_dir.is_none() || self.paged.is_some() {
+        if self.rescue_dir.is_none() {
             return;
         }
         self.take_kept(now);
@@ -107,7 +106,7 @@ impl Notepad {
     pub(crate) fn kept(&self) -> bool {
         self.rescued.is_some()
             && self.keeping.writing.is_none()
-            && (self.paged.is_some() || self.keeping.holds == self.edit.edits())
+            && self.keeping.holds == self.edit.edits()
     }
 
     fn wake_at(&mut self, due: Instant, now: Instant) {
@@ -218,9 +217,7 @@ impl Notepad {
 
     /// On a thread of its own, so no job held on `home` stands before it.
     pub(crate) fn rescue_within(&mut self, wait: Duration) {
-        // A file shown a page at a time is all on disk already.
-        let held = self.dirty() && self.paged.is_none();
-        let Some(dir) = self.rescue_dir.clone().filter(|_| held) else {
+        let Some(dir) = self.rescue_dir.clone().filter(|_| self.dirty()) else {
             return;
         };
         if self.blank() {

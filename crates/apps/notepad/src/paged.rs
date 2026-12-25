@@ -8,7 +8,7 @@
 mod view;
 pub(crate) mod walk;
 
-pub(crate) use view::{At, Opened, Walking, page_recovered};
+pub(crate) use view::{At, Walking};
 
 use crate::document::{Encoding, Format, LineEnd, bom_of, decode_lossy, sniff};
 use std::fs::File;
@@ -85,16 +85,7 @@ impl Paged {
         read_as: Option<Encoding>,
         page_bytes: u64,
     ) -> io::Result<Paged> {
-        Paged::from_file(reprisefs::ops::open_regular(path)?, path, read_as, page_bytes)
-    }
-
-    /// [`Paged::open`] of `file`, opened by the name `path`.
-    pub(crate) fn from_file(
-        file: File,
-        path: &Path,
-        read_as: Option<Encoding>,
-        page_bytes: u64,
-    ) -> io::Result<Paged> {
+        let file = reprisefs::ops::open_regular(path)?;
         let opened = Seen::of(&file.metadata()?);
         let mut head = vec![0; page_bytes.min(opened.len) as usize];
         let got = read_full_at(&file, &mut head, 0)?;
