@@ -209,8 +209,7 @@ fn list_reading(
         None => read(path),
     };
     let mut out: Vec<(Key, reprisekit::names::NaturalKey, PathBuf)> = (items.into_iter())
-        .map(|mut it| {
-            it.describe(&globs);
+        .map(|it| {
             let by = match field {
                 Field::Taken => Key::Taken(fact(&it.path).and_then(|m| m.taken)),
                 Field::Dimensions => Key::Pixels(fact(&it.path).and_then(|m| m.pixels())),

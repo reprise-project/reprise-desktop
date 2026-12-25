@@ -1228,12 +1228,6 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
     assert!(ex.status.panels[0].text.contains("Type: File; "), "{}", ex.status.panels[0].text);
 
     ex.run(Command::Properties, &mut ctx);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while ex.type_read.is_some() {
-        assert!(std::time::Instant::now() < until, "the type read never landed");
-        ex.wake(&mut ctx);
-        std::thread::yield_now();
-    }
     let p = ex.props.as_ref().expect("the sheet");
     assert_eq!(p.info.type_name, "File");
     assert!(matches!(

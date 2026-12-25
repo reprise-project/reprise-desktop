@@ -66,9 +66,6 @@ pub struct FileInfo {
     pub launcher: Option<crate::launcher::Launcher>,
     /// A shortcut's name, or what a symlink points at: for a file, the program that opens it.
     pub description: Option<String>,
-    /// The type only home's mime database could describe: the Type line, or a shortcut's Target
-    /// type, is blank until the host reads it ([`MimeDb::description`]).
-    pub describing: Option<String>,
     /// Its owner and permissions, None where they cannot be told.
     pub rights: Option<Rights>,
     /// When a photo was taken and its camera, for a host that asks [`crate::media::picture`].
@@ -233,14 +230,11 @@ pub fn inspect(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<Fi
 /// [`FileInfo::add_totals`].
 pub fn glance(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<FileInfo> {
     let db = apps::mime_globs();
-    if let Some(mime) = apps::mime_of_in(&db, path) {
-        db.description(&mime);
-    }
     glance_in(path, name, apps, &db, Some(&Defaults::read()))
 }
 
 /// [`glance`] with the types in `db` and the default programs in `defaults`, which when None (not
-/// read yet) leave a typed file's Opens with blank. Reads no description under home: see `describing`.
+/// read yet) leave a typed file's Opens with blank.
 pub fn glance_in(
     path: &Path,
     name: &str,
@@ -274,22 +268,17 @@ pub fn glance_among(
     let is_dir = meta.is_dir() && !symlink;
     // An untrusted `.desktop` file is a plain file here as in a listing and on the desktop, but for
     // the user's own Start menu entries ([`apps::own_entry_text`]).
-    let mut describing = None;
-    let mut outside_home = |to: &Path, is_dir: bool, mime: Option<&str>| {
-        let text = crate::listing::kind_text_outside_home(db, to, is_dir, mime);
-        if text.is_none() {
-            describing = mime.map(str::to_string);
-        }
-        text.unwrap_or_default()
+    let kind_of = |to: &Path, is_dir: bool, mime: Option<&str>| {
+        crate::listing::kind_text_in(db, to, is_dir, mime)
     };
-    let launcher = Launcher::at_typed(path, db, &mut outside_home);
+    let launcher = Launcher::at_typed(path, db, kind_of);
     let is_shortcut = symlink || launcher.is_some();
     let mime = if is_shortcut { None } else { apps::mime_of_in(db, path) };
     let type_name = match &launcher {
         Some(l) if l.kind == Kind::Web => crate::listing::web_shortcut_text(),
         _ if broken => crate::listing::broken_shortcut_text(),
         _ if is_shortcut => crate::listing::shortcut_text(),
-        _ => outside_home(path, is_dir, mime.as_deref()),
+        _ => kind_of(path, is_dir, mime.as_deref()),
     };
     let target_mime = match &launcher {
         Some(l) if l.kind == Kind::Symlink && meta.is_file() => {
@@ -379,7 +368,6 @@ pub fn glance_among(
         camera: None,
         launcher,
         description,
-        describing,
         rights: Rights::read(path),
     })
 }
@@ -1097,13 +1085,8 @@ pub fn set_totals_unless(paths: &[PathBuf], stop: &AtomicBool) -> Option<FolderT
     })
 }
 
-/// shared-mime-info's untranslated `<comment>`, from the first database folder
-/// ([`crate::apps::mime_dirs_home_last`]) that has it. A zip is a compressed folder.
-pub(crate) fn mime_description(mime: &str) -> std::io::Result<Option<String>> {
-    mime_description_in(mime, &crate::apps::mime_dirs_home_last())
-}
-
-/// [`mime_description`] in `dirs`; a broken mount is the error when no folder has it.
+/// shared-mime-info's untranslated `<comment>`, from the first of `dirs` that has it; a broken
+/// mount is the error when none has. A zip is a compressed folder.
 pub(crate) fn mime_description_in(mime: &str, dirs: &[PathBuf]) -> std::io::Result<Option<String>> {
     if mime == "application/zip" {
         return Ok(Some(tr!("compressed-folder")));

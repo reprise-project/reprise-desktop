@@ -366,7 +366,6 @@ impl Explorer {
         let connected = self.poll_connection(ctx);
         let acted = self.take_acting(ctx);
         self.land_sheet_defaults(ctx);
-        let typed = self.land_type_reads(ctx);
         let sent = self.take_send_reads(ctx);
         let node_menu = self.take_node_menu_reads(ctx);
         let opened = self.take_opened(ctx);
@@ -500,7 +499,6 @@ impl Explorer {
             self.take_favorites_failed(ctx),
             browse_reply,
             icon_made.then(|| self.refresh(ctx)),
-            typed.then(Reply::redraw_all),
         ]
         .into_iter()
         .flatten()

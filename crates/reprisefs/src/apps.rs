@@ -5,11 +5,13 @@ use crate::program::{Held, held};
 use reprisebus::mutex::lock;
 use reprisekit::controls::openwith::Origin;
 use reprisekit::tr;
+use reprisexdg::worker::{WAIT, Worker};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppEntry {
@@ -1260,13 +1262,6 @@ pub fn system_mime_globs() -> MimeDb {
     read_globs(&paths)
 }
 
-/// [`mime_dirs`] with those under home moved last, each part in its order: a lookup that finds
-/// its answer in the system's database then never waits on a home that stopped answering.
-pub(crate) fn mime_dirs_home_last() -> Vec<PathBuf> {
-    let (outside, under) = mime_dirs_split();
-    outside.into_iter().chain(under).collect()
-}
-
 fn mime_dirs_split() -> (Vec<PathBuf>, Vec<PathBuf>) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     split_home(reprisexdg::data_home(), reprisexdg::data_dirs(), home.as_deref())
@@ -1483,8 +1478,6 @@ pub struct MimeDb {
     /// One per `globs2` file; the first with a hit answers, per the spec's directory precedence.
     tables: Vec<GlobTable>,
     descriptions: std::sync::Mutex<HashMap<String, Option<String>>>,
-    /// Types the system's folders do not describe, while home's folders still could.
-    home_only: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl MimeDb {
@@ -1497,7 +1490,6 @@ impl MimeDb {
         MimeDb {
             tables: texts.into_iter().map(GlobTable::parse).collect(),
             descriptions: Default::default(),
-            home_only: Default::default(),
         }
     }
 
@@ -1528,44 +1520,30 @@ impl MimeDb {
         })
     }
 
+    /// The folders under home are asked last and on a worker, as home may not answer: None past
+    /// [`WAIT`], and the next call asks again.
     pub fn description(&self, mime: &str) -> Option<String> {
+        static HOME: LazyLock<Worker> = LazyLock::new(|| Worker::new("mime types"));
         let memo = || lock(&self.descriptions);
         if let Some(d) = memo().get(mime) {
             return d.clone();
         }
+        let (outside, under) = mime_dirs_split();
         // Read unlocked: two threads missing the same type both read it. A failed read (a mount
         // that dropped) is not memoised.
-        let d = crate::props::mime_description(mime).ok()?;
+        let d = match crate::props::mime_description_in(mime, &outside) {
+            Ok(Some(d)) => Some(d),
+            system => {
+                let of = mime.to_string();
+                let read = move || crate::props::mime_description_in(&of, &under);
+                match HOME.ask(WAIT, read)?.ok()? {
+                    Some(d) => Some(d),
+                    None => system.ok()?,
+                }
+            }
+        };
         memo().insert(mime.to_string(), d.clone());
         d
-    }
-
-    /// The memoised description of `mime`; None while no read has settled it.
-    pub fn memoised(&self, mime: &str) -> Option<Option<String>> {
-        lock(&self.descriptions).get(mime).cloned()
-    }
-
-    /// None while only home's folders could describe `mime`.
-    pub fn description_outside_home(&self, mime: &str) -> Option<Option<String>> {
-        if let Some(d) = self.memoised(mime) {
-            return Some(d);
-        }
-        if lock(&self.home_only).contains(mime) {
-            return None;
-        }
-        let (outside, under) = mime_dirs_split();
-        let settled = match crate::props::mime_description_in(mime, &outside) {
-            Ok(Some(d)) => Some(d),
-            Ok(None) if !under.is_empty() => {
-                lock(&self.home_only).insert(mime.to_string());
-                return None;
-            }
-            _ if !under.is_empty() => return None,
-            Ok(None) => None,
-            Err(_) => return Some(None),
-        };
-        lock(&self.descriptions).insert(mime.to_string(), settled.clone());
-        Some(settled)
     }
 
     /// Each type's extension with its dot: its heaviest `*.ext` glob, the earlier file and line
