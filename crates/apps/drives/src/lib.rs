@@ -25,6 +25,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::unlock;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
+use reprisebus::instance::Handoff;
 use reprisefs::udisks::{ErrorKind, Mounting, Snapshot, Volume};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::menu::{
@@ -115,7 +116,7 @@ fn end_offers<T>(
 #[derive(Default)]
 struct DrivesApp {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<Receiver<reprisetray::Msg>>,
+    msgs: Option<Receiver<reprisetray::Raised>>,
     bus: Option<Receiver<watch::Msg>>,
     calls: Option<watch::Calls>,
     snapshot: Option<Snapshot>,
@@ -141,8 +142,9 @@ struct DrivesApp {
     devices_listed: bool,
     /// New device balloons by tag, kept for the history while their device stays plugged in.
     device_asks: HashMap<u32, reprisefs::portable::Device>,
-    /// The URIs of devices being mounted to open, so a second click starts no second mount.
-    device_opening: HashSet<String>,
+    /// The devices being mounted to open, by URI, with the handoff of the click, so a second click
+    /// starts no second mount.
+    device_opening: HashMap<String, Handoff>,
     removing: HashMap<Target, Removing>,
     /// The balloons not to unplug a drive whose removal ended without an answer, by their tags. The
     /// drive keeps its row, unmounted or not, to be removed again.
@@ -155,9 +157,9 @@ struct DrivesApp {
     asks: HashMap<u32, (Arrival, Volume)>,
     /// Balloons offering to remove a phone or camera anyway, by tag, with its FUSE folder.
     force_asks: HashMap<u32, PathBuf>,
-    /// Volumes that get a window once mounted; a container's moves to its
-    /// cleartext volume when it unlocks.
-    open_after: HashSet<String>,
+    /// Volumes that get a window once mounted, with the handoff of the press that asked for it; a
+    /// container's moves to its cleartext volume when it unlocks.
+    open_after: HashMap<String, Handoff>,
     next_tag: u32,
     space: Option<Receiver<space::Round>>,
     /// Low disk space balloons by tag, kept for the history's buttons.
@@ -213,7 +215,7 @@ impl DrivesApp {
         let gone = |v: &str| still(v).is_none_or(|v| v.cleartext.is_some());
         let box_gone = self.unlock.as_ref().is_some_and(|u| gone(&u.volume));
         self.unlock_queue.retain(|v| !gone(v));
-        self.open_after.retain(|v| still(v).is_some());
+        self.open_after.retain(|v, _| still(v).is_some());
         let pulled = |t: &Target| matches!(t, Target::Disk(d) if snap.disk(d).is_none());
         let done: Vec<u32> =
             (self.unsure.extract_if(|t, _| pulled(t))).map(|(_, tag)| tag).collect();
@@ -263,8 +265,8 @@ impl DrivesApp {
         let mode = OnInsert::named(&repriseconf::current().drives_on_insert).unwrap_or_default();
         match mode {
             OnInsert::Ask => self.ask(a),
-            OnInsert::Mount => self.go(a, false),
-            OnInsert::Open => self.go(a, true),
+            OnInsert::Mount => self.go(a, None),
+            OnInsert::Open => self.go(a, Some(Handoff::default())),
             OnInsert::Nothing => log::info!("{} arrived; left alone", a.volume()),
         }
     }
@@ -289,9 +291,9 @@ impl DrivesApp {
 
     /// Mounts it, a locked container after its passphrase box, then opens a window on it. Without
     /// `open` a balloon says where it is.
-    fn go(&mut self, a: Arrival, open: bool) {
-        if open {
-            self.open_after.insert(a.volume().to_string());
+    fn go(&mut self, a: Arrival, open: Option<Handoff>) {
+        if let Some(handoff) = open {
+            self.open_after.insert(a.volume().to_string(), handoff);
         }
         match a {
             Arrival::Mount(v) => self.mount(v),
@@ -301,13 +303,13 @@ impl DrivesApp {
 
     /// Button `i` of ask balloon `tag`: 0 mounts and opens, 1 mounts. One pressed from the
     /// history does nothing once the drive it named went or is in use.
-    fn ask_answered(&mut self, tag: u32, i: usize) {
+    fn ask_answered(&mut self, tag: u32, i: usize, handoff: Handoff) {
         let Some((a, v)) = self.asks.remove(&tag) else {
             return;
         };
         self.withdraw(Some(tag));
         if model::stands(self.snap(), &a, &v) {
-            self.go(a, i == 0);
+            self.go(a, (i == 0).then_some(handoff));
         }
     }
 
@@ -327,16 +329,16 @@ impl DrivesApp {
 
     /// Button `i` of low disk space balloon `tag`: Open opens the disk, Clean Up... opens Disk
     /// Usage on it with Clean Up over it, Empty Recycle Bin asks to empty the bin.
-    fn space_answered(&mut self, tag: u32, i: usize) {
+    fn space_answered(&mut self, tag: u32, i: usize, handoff: &Handoff) {
         let Some(r) = self.space_asks.get(&tag) else {
             return;
         };
         let mount = r.mount.clone();
         match i {
-            space::OPEN => self.open_path(&mount),
+            space::OPEN => open_path(&mount, handoff),
             space::CLEAN_UP => {
                 let args = [OsStr::new("--cleanup"), mount.as_os_str()];
-                self.spawn_with_token("reprise-diskusage", args)
+                spawn_with("reprise-diskusage", args, handoff)
             }
             space::EMPTY_BIN if r.bin => {
                 std::thread::spawn(|| {
@@ -456,8 +458,10 @@ impl DrivesApp {
             .volume(volume)
             .map_or_else(|| tr!("removable-disk"), |v| model::volume_name(self.snap(), v));
         match result {
-            Ok(at) if self.open_after.remove(volume) => self.open_path(&at),
             Ok(at) => {
+                if let Some(handoff) = self.open_after.remove(volume) {
+                    return open_path(&at, &handoff);
+                }
                 let (summary, body) = model::mounted_balloon(&name, &at);
                 let tag = self.tag();
                 let seen = self.snap().volumes.iter().any(|v| v.mounts.contains(&at));
@@ -493,8 +497,8 @@ impl DrivesApp {
                 if open {
                     self.close_unlock();
                 }
-                if self.open_after.remove(volume) {
-                    self.open_after.insert(clear.clone());
+                if let Some(handoff) = self.open_after.remove(volume) {
+                    self.open_after.insert(clear.clone(), handoff);
                 }
                 Some(Unlocked::Mount(clear))
             }
@@ -691,11 +695,11 @@ impl DrivesApp {
         self.begin_removal(target.clone(), r, |c| c.remove(target));
     }
 
-    fn open_folder(&mut self, tag: u32) {
+    fn open_folder(&mut self, tag: u32, handoff: Handoff) {
         if let Some((at, _)) = self.balloons.get(&tag) {
-            self.open_path(at);
+            open_path(at, &handoff);
         } else if let Some(d) = self.device_asks.get(&tag) {
-            self.open_device(d.uri.clone());
+            self.open_device(d.uri.clone(), handoff);
         }
     }
 
@@ -727,16 +731,16 @@ impl DrivesApp {
     }
 
     /// A window on the phone or camera at `uri`, mounted first unless gvfs has it mounted.
-    fn open_device(&mut self, uri: String) {
+    fn open_device(&mut self, uri: String, handoff: Handoff) {
         let joined = reprisefs::portable::with_mounts(&self.devices, &self.shares);
         let Some(d) = joined.iter().find(|d| d.uri == uri) else {
             return;
         };
         match &d.mount {
-            Some(at) => self.open_path(at),
+            Some(at) => open_path(at, &handoff),
             None => {
                 if let Some(c) = &self.calls
-                    && self.device_opening.insert(uri.clone())
+                    && self.device_opening.insert(uri.clone(), handoff).is_none()
                 {
                     c.mount_device(uri);
                 }
@@ -745,39 +749,15 @@ impl DrivesApp {
     }
 
     fn device_mounted(&mut self, uri: &str, result: Result<PathBuf, reprisefs::netshare::Problem>) {
-        self.device_opening.remove(uri);
+        let handoff = self.device_opening.remove(uri).unwrap_or_default();
         match result {
-            Ok(at) => self.open_path(&at),
+            Ok(at) => open_path(&at, &handoff),
             Err(e) => {
                 log::warn!("mounting {uri}: {e:?}");
                 let name =
                     (self.devices.iter()).find(|d| d.uri == uri).map_or(uri, |d| d.name.as_str());
                 self.notify(model::open_problem_balloon(name, &e));
             }
-        }
-    }
-
-    /// A window on `at`, presented with the token a balloon click or button press left.
-    fn open_path(&self, at: &Path) {
-        let argv = reprisefs::apps::open_argv_for(at);
-        self.spawn_with_token(&argv[0], &argv[1..]);
-    }
-
-    /// Starts `program` with `args` and the tray's activation token, so its window comes up.
-    fn spawn_with_token(
-        &self,
-        program: impl AsRef<OsStr>,
-        args: impl IntoIterator<Item = impl AsRef<OsStr>>,
-    ) {
-        let token = self.tray.as_ref().and_then(|t| t.take_activation_token());
-        let mut cmd = std::process::Command::new(program.as_ref());
-        cmd.args(args);
-        reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
-        match cmd.spawn() {
-            Ok(mut child) => {
-                std::thread::spawn(move || child.wait());
-            }
-            Err(e) => log::warn!("could not start {:?}: {e}", program.as_ref()),
         }
     }
 
@@ -819,19 +799,19 @@ impl DrivesApp {
                 }
             }
         }
-        while let Some(msg) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        while let Some((msg, handoff)) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            let handoff = handoff.unwrap_or_default();
             match msg {
                 Msg::Activate(x, y) => {
                     let entries = self.entries.clone();
                     let tree = menu_tree(&entries);
-                    let handoff = self.tray.as_ref().and_then(|t| t.take_handoff());
                     self.flyout = Some(Flyout {
                         at: (x, y),
                         edge: repriseconf::current().taskbar.position,
                         entries,
                         tree,
                         menu: None,
-                        by_key: handoff.is_some_and(|h| h.by_key),
+                        by_key: handoff.by_key,
                     });
                 }
                 Msg::Clicked(_) => {
@@ -842,9 +822,9 @@ impl DrivesApp {
                         self.remove(&e);
                     }
                 }
-                Msg::BalloonClicked(tag) => self.open_folder(tag),
+                Msg::BalloonClicked(tag) => self.open_folder(tag, handoff),
                 Msg::BalloonButton(tag, i) if self.space_asks.contains_key(&tag) => {
-                    self.space_answered(tag, i)
+                    self.space_answered(tag, i, &handoff)
                 }
                 Msg::BalloonButton(tag, i) if self.bolt_asks.contains_key(&tag) => {
                     self.bolt_answered(tag, i);
@@ -852,7 +832,7 @@ impl DrivesApp {
                 Msg::BalloonButton(tag, _) if self.force_asks.contains_key(&tag) => {
                     self.remove_anyway(tag)
                 }
-                Msg::BalloonButton(tag, i) => self.ask_answered(tag, i),
+                Msg::BalloonButton(tag, i) => self.ask_answered(tag, i, handoff),
                 Msg::SecondaryActivate | Msg::Scroll(_) => {}
             }
         }
@@ -953,6 +933,28 @@ impl DrivesApp {
                 Reply::redraw()
             }
         }
+    }
+}
+
+/// A window on `at`, presented with the `handoff` of the click or button press behind it.
+fn open_path(at: &Path, handoff: &Handoff) {
+    let argv = reprisefs::apps::open_argv_for(at);
+    spawn_with(&argv[0], &argv[1..], handoff);
+}
+
+fn spawn_with(
+    program: impl AsRef<OsStr>,
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+    handoff: &Handoff,
+) {
+    let mut cmd = std::process::Command::new(program.as_ref());
+    cmd.args(args);
+    handoff.apply(&mut cmd);
+    match cmd.spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(e) => log::warn!("could not start {:?}: {e}", program.as_ref()),
     }
 }
 
@@ -1174,15 +1176,16 @@ mod tests {
             assert!(!up.iter().any(|s| matches!(s, Seen::Withdrawn(_))), "{what}");
             app.snapshot_in(next);
             assert!(sent.stream().contains(&Seen::Withdrawn(0)), "{what}");
-            app.ask_answered(0, 0);
+            app.ask_answered(0, 0, Handoff::default());
             assert!(app.open_after.is_empty() && app.unlock_queue.is_empty(), "{what}");
 
             app.ask(a);
             let asks_again = what == "another";
             assert_eq!(!sent.stream().is_empty(), asks_again, "{what}");
             if asks_again {
-                app.ask_answered(1, 0);
-                assert!(app.open_after.contains("sdb1"), "its own balloon does act");
+                let press = Handoff { token: Some("t".into()), by_key: false };
+                app.ask_answered(1, 0, press.clone());
+                assert_eq!(app.open_after.get("sdb1"), Some(&press), "its own balloon does act");
             }
         }
     }
@@ -1198,7 +1201,7 @@ mod tests {
                     app.snapshot_in(plain("A", None));
                     app.ask(Arrival::Mount("sdb1".into()));
                 },
-                |app| app.ask_answered(0, 1),
+                |app| app.ask_answered(0, 1, Handoff::default()),
             ),
             (
                 "Thunderbolt",
@@ -1321,7 +1324,7 @@ mod tests {
 
         let (clicks, rx) = std::sync::mpsc::channel();
         app.msgs = Some(rx);
-        clicks.send(reprisetray::Msg::Activate(5, 6)).unwrap();
+        clicks.send((reprisetray::Msg::Activate(5, 6), None)).unwrap();
         app.wake(&mut test_ctx(100));
         let entry = app.entries[0].clone();
         app.remove(&entry);
@@ -1535,7 +1538,7 @@ mod tests {
         let sdc = "/org/freedesktop/UDisks2/block_devices/sdc";
         let mut app = DrivesApp::default();
         let mut ctx = test_ctx(100);
-        app.go(Arrival::Unlock(sdc.into()), true);
+        app.go(Arrival::Unlock(sdc.into()), Some(Handoff::default()));
         app.open_unlock(&mut ctx);
         let win = app.unlock_win();
         let _ = app.event(win, Event::Focus(true), &mut ctx);
@@ -1551,10 +1554,10 @@ mod tests {
     fn a_passphrase_box_goes_when_another_drive_takes_the_path() {
         let mut app = DrivesApp::default();
         app.snapshot_in(locked("A", None));
-        app.go(Arrival::Unlock("sdb1".into()), true);
+        app.go(Arrival::Unlock("sdb1".into()), Some(Handoff::default()));
         app.open_unlock(&mut test_ctx(100));
         app.snapshot_in(locked("A", None));
-        assert!(app.unlock.is_some() && app.open_after.contains("sdb1"));
+        assert!(app.unlock.is_some() && app.open_after.contains_key("sdb1"));
         app.snapshot_in(locked("B", None));
         assert!(app.unlock.is_none() && app.open_after.is_empty());
     }
@@ -1565,7 +1568,7 @@ mod tests {
         let clear = "/org/freedesktop/UDisks2/block_devices/dm_2d0";
         let mut app = DrivesApp::default();
         let mut ctx = test_ctx(100);
-        app.go(Arrival::Unlock(sdc.into()), true);
+        app.go(Arrival::Unlock(sdc.into()), Some(Handoff::default()));
         app.open_unlock(&mut ctx);
         let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
         app.unlock.as_mut().unwrap().form.consent_focused(armed);
@@ -1589,7 +1592,7 @@ mod tests {
         let clear = "/org/freedesktop/UDisks2/block_devices/dm_2d0";
         let mut app = DrivesApp::default();
         let mut ctx = test_ctx(100);
-        app.go(Arrival::Unlock(sdc.into()), true);
+        app.go(Arrival::Unlock(sdc.into()), Some(Handoff::default()));
         app.open_unlock(&mut ctx);
         let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
         app.unlock.as_mut().unwrap().form.consent_focused(armed);
@@ -1598,7 +1601,7 @@ mod tests {
         let _ = app.event(win, Event::Pasted("secret".into()), &mut ctx);
         let _ = app.event(win, enter(), &mut ctx);
         assert_eq!(app.unlocked(sdc, Ok(clear.into())), Some(Unlocked::Mount(clear.into())));
-        assert!(app.open_after.contains(clear));
+        assert!(app.open_after.contains_key(clear));
     }
 
     #[test]
@@ -1670,7 +1673,7 @@ mod tests {
         let mut app = DrivesApp::default();
         let (tx, rx) = std::sync::mpsc::channel();
         app.msgs = Some(rx);
-        tx.send(reprisetray::Msg::Activate(5, 6)).unwrap();
+        tx.send((reprisetray::Msg::Activate(5, 6), None)).unwrap();
         app.wake(&mut test_ctx(100));
         let f = app.flyout.as_ref().expect("the click opens the menu");
         assert_eq!(f.tree.items().len(), 1);
@@ -1732,14 +1735,10 @@ mod tests {
     fn a_tray_click_by_key_marks_the_flyout_by_key() {
         let by_key = |by_key: bool| {
             let mut ctx = test_ctx(100);
-            let handoff = reprisebus::instance::Handoff { token: None, by_key };
+            let handoff = Handoff { token: None, by_key };
             let (tx, rx) = std::sync::mpsc::channel();
-            let mut app = DrivesApp {
-                tray: Some(reprisetray::TrayHandle::holding(handoff)),
-                msgs: Some(rx),
-                ..DrivesApp::default()
-            };
-            tx.send(reprisetray::Msg::Activate(5, 6)).unwrap();
+            let mut app = DrivesApp { msgs: Some(rx), ..DrivesApp::default() };
+            tx.send((reprisetray::Msg::Activate(5, 6), Some(handoff))).unwrap();
             app.wake(&mut ctx);
             repriseapp::Extended::flyout(&app).map(|f| (f.at, f.by_key))
         };

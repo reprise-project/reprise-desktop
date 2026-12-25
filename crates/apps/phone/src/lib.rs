@@ -12,6 +12,7 @@ mod tray;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::{App, Ctx, Event, Poster, Reply, WinId};
+use reprisebus::instance::Handoff;
 use reprisebus::kdeconnect::{self, Device};
 use reprisebus::portal;
 use reprisekit::raster::Canvas;
@@ -29,7 +30,7 @@ type Balloon = (String, String);
 #[derive(Default)]
 struct PhoneApp {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<Receiver<reprisetray::Msg>>,
+    msgs: Option<Receiver<reprisetray::Raised>>,
     lists: Option<Receiver<Option<Vec<Device>>>>,
     /// Posted by the sends' threads as they end.
     sends: Option<(Poster<Balloon>, Receiver<Balloon>)>,
@@ -48,9 +49,9 @@ impl PhoneApp {
         }
     }
 
-    fn act(&mut self, m: TrayMsg) {
+    fn act(&mut self, m: TrayMsg, handoff: Option<Handoff>) {
         match m {
-            TrayMsg::Settings => self.open_settings(),
+            TrayMsg::Settings => open_settings(handoff.and_then(|h| h.token)),
             TrayMsg::Ring(id) => {
                 on_bus("ring", move |conn| reprisebus::wait(kdeconnect::ring(conn, &id)))
             }
@@ -70,23 +71,6 @@ impl PhoneApp {
         }
     }
 
-    /// Uses the token the click left. Joining the app scope waits on the session bus, so the start
-    /// runs on a thread.
-    fn open_settings(&self) {
-        let token = self.tray.as_ref().and_then(|t| t.take_activation_token());
-        reprisebus::thread::start("reprise-phone-settings", move || {
-            let mut cmd = std::process::Command::new(SETTINGS_ARGV);
-            reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
-            if let Err(e) = reprisefs::scope::hold(&mut cmd, &SETTINGS_APP) {
-                log::warn!("{SETTINGS_ARGV} runs unscoped: {e}");
-            }
-            match cmd.spawn() {
-                Ok(mut child) => drop(child.wait()),
-                Err(e) => log::warn!("could not start {SETTINGS_ARGV}: {e}"),
-            }
-        });
-    }
-
     fn wake(&mut self) -> Reply {
         let mut changed = false;
         while let Some(list) = self.lists.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -101,13 +85,29 @@ impl PhoneApp {
                 t.notify(&title, &body);
             }
         }
-        while let Some(raw) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        while let Some((raw, handoff)) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             if let Some(m) = tray::translate(raw, self.devices()) {
-                self.act(m);
+                self.act(m, handoff);
             }
         }
         Reply::none()
     }
+}
+
+/// `token` is the click's. Joining the app scope waits on the session bus, so the start
+/// runs on a thread.
+fn open_settings(token: Option<String>) {
+    reprisebus::thread::start("reprise-phone-settings", move || {
+        let mut cmd = std::process::Command::new(SETTINGS_ARGV);
+        Handoff { token, by_key: false }.apply(&mut cmd);
+        if let Err(e) = reprisefs::scope::hold(&mut cmd, &SETTINGS_APP) {
+            log::warn!("{SETTINGS_ARGV} runs unscoped: {e}");
+        }
+        match cmd.spawn() {
+            Ok(mut child) => drop(child.wait()),
+            Err(e) => log::warn!("could not start {SETTINGS_ARGV}: {e}"),
+        }
+    });
 }
 
 /// Shows an Open dialog and sends its files to device `id`. Returns the balloon that says how it

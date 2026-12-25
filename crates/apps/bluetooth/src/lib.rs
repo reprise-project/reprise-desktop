@@ -62,7 +62,7 @@ struct Received {
 
 struct BtApp {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<Receiver<reprisetray::Msg>>,
+    msgs: Option<Receiver<reprisetray::Raised>>,
     bz_rx: Option<Receiver<bz::BzMsg>>,
     bz: Option<bz::BzHandle>,
     snapshot: bz::Snapshot,
@@ -405,14 +405,13 @@ impl BtApp {
         if let Some(s) = latest {
             self.snapshot_in(s);
         }
-        let mut shown = None;
-        let mut raised = false;
-        while let Some(raw) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        let mut activate = None;
+        while let Some((raw, handoff)) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let Some(msg) = tray::translate(raw, &self.snapshot) else {
                 continue;
             };
             any = true;
-            raised = true;
+            let mut shown = None;
             match msg {
                 tray::TrayMsg::Exit => return self.quit(),
                 tray::TrayMsg::Receiving(_) => {}
@@ -443,9 +442,7 @@ impl BtApp {
                         };
                         match open {
                             receive::Open::Now(open) => {
-                                let handoff = (self.tray.as_ref())
-                                    .and_then(|t| t.take_handoff())
-                                    .unwrap_or_default();
+                                let handoff = handoff.clone().unwrap_or_default();
                                 repriseapp::spawn_opening(&open, &handoff);
                             }
                             receive::Open::Ask(open) => {
@@ -467,14 +464,12 @@ impl BtApp {
                     }
                 }
             }
+            activate = shown.zip(handoff).or(activate);
         }
         if !any {
             return Reply::none();
         }
-        Reply {
-            activate: reprisetray::handoff_for(self.tray.as_ref(), raised, shown),
-            ..Reply::redraw_all()
-        }
+        Reply { activate, ..Reply::redraw_all() }
     }
 
     /// An offer still open is declined, and the sender of a file on its way hears that it stopped.
@@ -2267,16 +2262,6 @@ mod tests {
         .with_size(devices::CLIENT)
     }
 
-    fn holding_tray(
-        a: &mut BtApp,
-    ) -> (reprisebus::instance::Handoff, std::sync::mpsc::Sender<reprisetray::Msg>) {
-        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
-        let (tx, rx) = std::sync::mpsc::channel();
-        a.tray = Some(reprisetray::TrayHandle::holding(handoff.clone()));
-        a.msgs = Some(rx);
-        (handoff, tx)
-    }
-
     fn offer(transfer: &str) -> (bz::Offer, async_channel::Receiver<bool>) {
         let (done, wait) = async_channel::bounded(1);
         let o = bz::Offer {
@@ -2465,7 +2450,7 @@ mod tests {
     #[test]
     fn a_received_file_keeps_its_path_for_the_balloon_buttons() {
         let mut a = app();
-        holding_tray(&mut a);
+        a.tray = Some(reprisetray::TrayHandle::recording().0);
         a.file_received(PathBuf::from("/nowhere/a.jpg"), "Pixel".into());
         assert_eq!(a.received.get(&0), Some(&PathBuf::from("/nowhere/a.jpg")));
         assert_eq!(
@@ -2477,7 +2462,8 @@ mod tests {
     #[test]
     fn a_file_on_its_way_shows_in_the_tray_and_its_row_stops_it() {
         let (mut a, rx) = wired();
-        let (_, clicks) = holding_tray(&mut a);
+        let (clicks, msgs) = std::sync::mpsc::channel();
+        a.msgs = Some(msgs);
         let (tray, sent) = reprisetray::TrayHandle::recording();
         a.tray = Some(tray);
         let (tx, bz) = std::sync::mpsc::channel();
@@ -2507,7 +2493,7 @@ mod tests {
         let tip = "\nReceiving holiday.mp4, 40%\nReceiving notes";
         assert!(shown.tip.ends_with(tip), "{}", shown.tip);
         let stop = tray::TrayMsg::StopReceiving("/notes".into());
-        clicks.send(reprisetray::Rows::clicked(&stop)).unwrap();
+        clicks.send((reprisetray::Rows::clicked(&stop), None)).unwrap();
         a.wake(&mut test_ctx());
         let sent = std::iter::from_fn(|| rx.try_recv().ok()).last();
         assert_eq!(sent, Some(bz::Cmd::StopReceiving("/notes".into())));
@@ -2545,21 +2531,17 @@ mod tests {
     }
 
     #[test]
-    fn add_from_the_tray_hands_its_token_to_the_wizard() {
+    fn a_tray_row_hands_its_token_to_the_window_it_opens_and_drops_it_with_none() {
         let mut a = app();
         a.snapshot_in(snap(true));
-        let (handoff, tx) = holding_tray(&mut a);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Add)).unwrap();
-        assert_eq!(a.wake(&mut test_ctx()).activate, Some((WIZARD, handoff)));
-    }
-
-    #[test]
-    fn a_tray_row_that_shows_nothing_drops_its_handoff() {
-        let mut a = app();
-        a.snapshot_in(snap(true));
-        let (_, tx) = holding_tray(&mut a);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::TogglePower)).unwrap();
-        assert_eq!(a.wake(&mut test_ctx()).activate, None);
-        assert_eq!(a.tray.as_ref().unwrap().take_handoff(), None);
+        let handoff = Handoff { token: Some("t".into()), by_key: false };
+        let (tx, rx) = std::sync::mpsc::channel();
+        a.msgs = Some(rx);
+        let mut wake = |row| {
+            tx.send((reprisetray::Rows::clicked(&row), Some(handoff.clone()))).unwrap();
+            a.wake(&mut test_ctx()).activate
+        };
+        assert_eq!(wake(tray::TrayMsg::Add), Some((WIZARD, handoff.clone())));
+        assert_eq!(wake(tray::TrayMsg::TogglePower), None);
     }
 }

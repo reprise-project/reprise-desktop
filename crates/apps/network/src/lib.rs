@@ -260,7 +260,7 @@ enum Notice {
 #[derive(Default)]
 struct NetApp {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<Receiver<reprisetray::Msg>>,
+    msgs: Option<Receiver<reprisetray::Raised>>,
     nm_rx: Option<Receiver<nm::NmMsg>>,
     nm: Option<nm::NmHandle>,
     snapshot: nm::Snapshot,
@@ -874,13 +874,12 @@ impl NetApp {
             }
             None => {}
         }
-        let mut shown = None;
-        let mut raised = false;
-        while let Some(raw) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        let mut activate = None;
+        while let Some((raw, handoff)) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let Some(msg) = tray::translate(raw, &tray::menu_shape(&self.snapshot)) else {
                 continue;
             };
-            raised = true;
+            let mut shown = None;
             match msg {
                 tray::TrayMsg::Exit => return Reply::quit(),
                 tray::TrayMsg::Folder => {
@@ -929,16 +928,12 @@ impl NetApp {
                     }
                 }
                 tray::TrayMsg::SignIn => {
-                    let token = self.tray.as_ref().and_then(|t| t.take_activation_token());
-                    self.sign_in(token);
+                    self.sign_in(handoff.as_ref().and_then(|h| h.token.clone()));
                 }
             }
+            activate = shown.zip(handoff).or(activate);
         }
-        Reply {
-            activate: reprisetray::handoff_for(self.tray.as_ref(), raised, shown),
-            raise,
-            ..Reply::redraw_all()
-        }
+        Reply { activate, raise, ..Reply::redraw_all() }
     }
 
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
@@ -4096,12 +4091,8 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
-            msgs: Some(rx),
-            snapshot: radios(&["/dev/1", "/dev/2"]),
-            ..NetApp::default()
-        };
+        let mut app =
+            NetApp { msgs: Some(rx), snapshot: radios(&["/dev/1", "/dev/2"]), ..NetApp::default() };
         let create = |app: &mut NetApp, ctx: &Ctx, radio: &str| {
             let out = folder::Outcome::CreateHotspot(radio.into());
             app.folder_outcome(out, ctx).raise
@@ -4121,7 +4112,8 @@ mod tests {
         assert_ne!(typed.1, hotspot::default_ssid(), "the name took the paste");
         assert_eq!(create(&mut app, &ctx, "/dev/1"), Some(HOTSPOT));
         assert_eq!(dialog(&app), typed, "the typed dialog stays with its name");
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Hotspot)).unwrap();
+        tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::Hotspot), Some(handoff.clone())))
+            .unwrap();
         assert_eq!(app.wake().activate, Some((HOTSPOT, handoff)));
         assert_eq!(dialog(&app), typed, "and so from the tray");
     }
@@ -4175,26 +4167,10 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_waits_for_the_wake_that_shows_the_window() {
-        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
-            msgs: Some(rx),
-            hidden: true,
-            ..NetApp::default()
-        };
-        assert_eq!(app.wake().activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Folder)).unwrap();
-        assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
-    }
-
-    #[test]
-    fn a_raise_that_opens_status_hands_its_token_to_the_status_window() {
+    fn a_raise_hands_its_token_to_the_window_it_opens_and_drops_it_with_none() {
         let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = NetApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
             msgs: Some(rx),
             hidden: true,
             snapshot: nm::Snapshot {
@@ -4209,36 +4185,12 @@ mod tests {
             },
             ..NetApp::default()
         };
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Status)).unwrap();
-        assert_eq!(app.wake().activate, Some((STATUS, handoff)));
-    }
-
-    #[test]
-    fn a_raise_that_shows_nothing_drops_its_handoff() {
-        let tray = reprisetray::TrayHandle::holding(reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: false,
-        });
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            tray: Some(tray),
-            msgs: Some(rx),
-            hidden: true,
-            snapshot: nm::Snapshot {
-                devices: vec![nm::Device {
-                    path: "/dev/1".into(),
-                    kind: nm::Kind::Wired,
-                    state: nm::State::Connected,
-                    managed: true,
-                    ..Default::default()
-                }],
-                ..Default::default()
-            },
-            ..NetApp::default()
+        let mut wake = |row| {
+            tx.send((reprisetray::Rows::clicked(&row), Some(handoff.clone()))).unwrap();
+            app.wake().activate
         };
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Repair)).unwrap();
-        assert_eq!(app.wake().activate, None);
-        assert_eq!(app.tray.as_ref().unwrap().take_handoff(), None);
+        assert_eq!(wake(tray::TrayMsg::Status), Some((STATUS, handoff.clone())));
+        assert_eq!(wake(tray::TrayMsg::Repair), None);
     }
 
     #[test]

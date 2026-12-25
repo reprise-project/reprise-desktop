@@ -233,11 +233,15 @@ pub enum Msg {
     SecondaryActivate,
     Scroll(i32),
     Clicked(i32),
-    /// By the tag of `notify_clickable`; the window's token waits in `take_activation_token`.
+    /// By the tag of `notify_clickable`.
     BalloonClicked(u32),
-    /// By the tag of `notify_buttons` and the button's place; the token waits as for a click.
+    /// By the tag of `notify_buttons` and the button's place.
     BalloonButton(u32, usize),
 }
+
+/// With what the click, balloon or second start behind the message handed over, for the
+/// `Reply::activate` or the start of the window it opens.
+pub type Raised = (Msg, Option<Handoff>);
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -314,12 +318,11 @@ impl Balloon {
     }
 }
 
-/// What a second instance or a balloon click handed over, until the applet takes it.
+/// What a second instance or a click handed over, until its message takes it along.
 type Token = Arc<Mutex<Option<Handoff>>>;
 
 pub struct TrayHandle {
     commands: async_channel::Sender<Cmd>,
-    token: Token,
 }
 
 impl TrayHandle {
@@ -395,32 +398,11 @@ impl TrayHandle {
         let _ = self.commands.send_blocking(Cmd::Withdraw(tag));
     }
 
-    /// What a second instance or a balloon click handed over, once, for the `Reply::activate` of
-    /// the window the raise shows.
-    pub fn take_handoff(&self) -> Option<Handoff> {
-        lock(&self.token).take()
-    }
-
-    /// [`TrayHandle::take_handoff`]'s token, for a window another process opens.
-    pub fn take_activation_token(&self) -> Option<String> {
-        self.take_handoff().and_then(|h| h.token)
-    }
-
-    /// For the applets' tests: no tray, and `handoff` as if a second instance had sent it.
-    #[doc(hidden)]
-    pub fn holding(handoff: Handoff) -> TrayHandle {
-        TrayHandle {
-            commands: async_channel::unbounded().0,
-            token: Arc::new(Mutex::new(Some(handoff))),
-        }
-    }
-
     /// For the applets' tests: no tray, and what it is told lands in [`Sent`].
     #[doc(hidden)]
     pub fn recording() -> (TrayHandle, Sent) {
         let (commands, rx) = async_channel::unbounded();
-        let handle = TrayHandle { commands, token: Token::default() };
-        (handle, Sent(rx))
+        (TrayHandle { commands }, Sent(rx))
     }
 }
 
@@ -482,29 +464,23 @@ impl Sent {
     }
 }
 
-/// The handoff goes with the messages one wake handled (`raised`): one that shows no window drops
-/// it, and a wake with no message leaves it for the one on its way.
-pub fn handoff_for<W>(
-    tray: Option<&TrayHandle>,
-    raised: bool,
-    shown: Option<W>,
-) -> Option<(W, Handoff)> {
-    let handoff = tray.filter(|_| raised)?.take_handoff();
-    shown.zip(handoff)
-}
-
 #[derive(Clone)]
 struct Shared {
     state: Arc<Mutex<State>>,
     token: Token,
-    msgs: Sender<Msg>,
+    msgs: Sender<Raised>,
     wake: Wake,
     config: Config,
 }
 
 impl Shared {
+    /// A wheel step opens nothing and leaves the handoff for the click on its way.
     fn send(&self, msg: Msg) {
-        if self.msgs.send(msg).is_ok() {
+        let handoff = match msg {
+            Msg::Scroll(_) => None,
+            _ => lock(&self.token).take(),
+        };
+        if self.msgs.send((msg, handoff)).is_ok() {
             (self.wake)();
         }
     }
@@ -968,14 +944,14 @@ const READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub enum Started {
     /// Drain the receiver on every wake.
-    Running(TrayHandle, Receiver<Msg>),
+    Running(TrayHandle, Receiver<Raised>),
     /// It was asked to raise itself, unless this start has `--tray`; this one should exit.
     AlreadyRunning,
     /// No bus, thread or answer within `READY_TIMEOUT`: the program runs with its window only.
     Unavailable,
 }
 
-pub type Tray = (TrayHandle, Receiver<Msg>);
+pub type Tray = (TrayHandle, Receiver<Raised>);
 
 impl Started {
     /// Runs without the item when it is unavailable, unless the program has no window to fall back
@@ -1010,11 +986,10 @@ pub fn start(config: Config, initial: Shown, wake: Wake) -> Started {
                     }
                 };
                 let state = Arc::new(Mutex::new(State { shown: initial, revision: 1 }));
-                let (msg_tx, msg_rx) = channel::<Msg>();
-                let token = Token::default();
+                let (msg_tx, msg_rx) = channel::<Raised>();
                 let shared = Shared {
                     state,
-                    token: token.clone(),
+                    token: Token::default(),
                     msgs: msg_tx,
                     wake,
                     config: config.clone(),
@@ -1035,7 +1010,7 @@ pub fn start(config: Config, initial: Shown, wake: Wake) -> Started {
                     }
                 }
                 let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
-                let handle = TrayHandle { commands: cmd_tx, token };
+                let handle = TrayHandle { commands: cmd_tx };
                 ready_tx
                     .send(Started::Running(handle, msg_rx))
                     .ok()
@@ -1112,7 +1087,7 @@ mod tests {
 
     #[test]
     fn a_tray_only_program_exits_without_its_item() {
-        let running = || Started::Running(TrayHandle::holding(Handoff::default()), channel().1);
+        let running = || Started::Running(TrayHandle::recording().0, channel().1);
         for tray_only in [false, true] {
             assert!(matches!(running().or_exit(tray_only), Ok(Some(_))));
             assert_eq!(Started::AlreadyRunning.or_exit(tray_only).err(), Some(0));
@@ -1124,7 +1099,7 @@ mod tests {
     #[test]
     fn a_balloon_can_carry_its_own_icon_or_art() {
         let (tx, rx) = async_channel::unbounded::<Cmd>();
-        let tray = TrayHandle { commands: tx, token: Token::default() };
+        let tray = TrayHandle { commands: tx };
         tray.notify_with_icon("Low", "Cans", "audio-headphones");
         tray.notify("Plain", "");
         tray.notify_art("Connected", "", Some(3), "net-wired".into());
@@ -1184,7 +1159,7 @@ mod tests {
     }
 
     /// With the messages it sends.
-    fn test_shared(raise: Raise) -> (Shared, Receiver<Msg>) {
+    fn test_shared(raise: Raise) -> (Shared, Receiver<Raised>) {
         let shown =
             Shown { art: TrayArt::Eject, tip: String::new(), active: false, nodes: Vec::new() };
         let state = Arc::new(Mutex::new(State { shown, revision: 1 }));
@@ -1271,8 +1246,10 @@ mod tests {
             running.request_name(shared.config.bus_name).await.unwrap();
             activate_existing(&connect(&bus.1).await, &test_config(Raise::MenuRow(9))).await;
         });
-        assert_eq!(msgs.try_iter().collect::<Vec<_>>(), [Msg::Clicked(7)]);
-        assert_eq!(*lock(&shared.token), Some(Handoff::from_env()));
+        assert_eq!(
+            msgs.try_iter().collect::<Vec<_>>(),
+            [(Msg::Clicked(7), Some(Handoff::from_env()))]
+        );
     }
 
     fn sent(h: &Handoff) -> HashMap<String, OwnedVariant> {
@@ -1283,21 +1260,20 @@ mod tests {
     }
 
     #[test]
-    fn a_second_instances_key_mark_waits_for_the_raise_and_a_pointer_token_drops_it() {
-        let shared = test_shared(Raise::Activate).0;
-        let token = shared.token.clone();
-        let handle = TrayHandle { commands: async_channel::unbounded().0, token: token.clone() };
-        let handoffs = Handoffs(shared);
+    fn a_click_takes_the_newest_handoff_along_and_a_wheel_step_leaves_it() {
+        let (shared, msgs) = test_shared(Raise::Activate);
+        let (item, handoffs) = (Item(shared.clone()), Handoffs(shared));
         let by_key = Handoff { token: Some("t-key".into()), by_key: true };
+        let by_pointer = Handoff { token: Some("t-click".into()), by_key: false };
         handoffs.provide_platform_data(sent(&by_key));
-        assert_eq!(handle.take_handoff(), Some(by_key.clone()));
-        assert_eq!(handle.take_handoff(), None, "taken once");
+        item.scroll(1, "vertical");
+        item.activate(0, 0);
+        item.activate(0, 0);
         handoffs.provide_platform_data(sent(&by_key));
-        hand_token(&token, "t-click".into());
-        assert_eq!(
-            handle.take_handoff(),
-            Some(Handoff { token: Some("t-click".into()), by_key: false })
-        );
+        item.provide_xdg_activation_token("t-click".into());
+        item.activate(0, 0);
+        let taken: Vec<_> = msgs.try_iter().map(|(_, handoff)| handoff).collect();
+        assert_eq!(taken, [None, Some(by_key), None, Some(by_pointer)]);
     }
 
     fn up(balloons: &mut Balloons, id: u32, tag: u32, resident: bool) {

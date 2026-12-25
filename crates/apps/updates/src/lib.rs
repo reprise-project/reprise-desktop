@@ -49,7 +49,7 @@ const ICON: &str = "system-software-update";
 
 struct UpdatesApp {
     tray: Option<reprisetray::TrayHandle>,
-    msgs: Option<Receiver<reprisetray::Msg>>,
+    msgs: Option<Receiver<reprisetray::Raised>>,
     worker: Option<Receiver<worker::Msg>>,
     jobs: Option<worker::Jobs>,
     phase: Phase,
@@ -389,33 +389,32 @@ impl UpdatesApp {
         while let Some(m) = self.worker.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.worker_msg(m);
         }
-        let msgs: Vec<tray::TrayMsg> = self
+        let msgs: Vec<(tray::TrayMsg, _)> = self
             .msgs
             .as_ref()
-            .map(|rx| rx.try_iter().filter_map(tray::translate).collect())
+            .map(|rx| {
+                rx.try_iter()
+                    .filter_map(|(m, handoff)| Some((tray::translate(m)?, handoff)))
+                    .collect()
+            })
             .unwrap_or_default();
         if self.config.as_mut().is_some_and(|w| w.take_changed()) {
             self.notice_on = repriseconf::current().restart_notice;
             self.settle_restart();
         }
-        let raised = !msgs.is_empty();
-        let mut shown = None;
-        for msg in msgs {
+        let mut activate = None;
+        for (msg, handoff) in msgs {
             match msg {
                 tray::TrayMsg::Open => {
                     self.hidden = false;
-                    shown = Some(repriseapp::MAIN);
+                    activate = handoff.map(|h| (repriseapp::MAIN, h)).or(activate);
                 }
                 tray::TrayMsg::Check => self.check(),
                 tray::TrayMsg::Restart => self.restart(),
             }
         }
         self.push_state();
-        Reply {
-            redraw: true,
-            activate: reprisetray::handoff_for(self.tray.as_ref(), raised, shown),
-            ..Reply::none()
-        }
+        Reply { redraw: true, activate, ..Reply::none() }
     }
 
     fn load_icons(&mut self, ctx: &mut Ctx) {
@@ -1131,7 +1130,7 @@ mod tests {
         app.worker_msg(found(Ok(vec![update("a")])));
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(!ctx.text.has_read_fonts() && !read.load(Ordering::Relaxed));
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Open)).unwrap();
+        tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::Open), None)).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(ctx.text.has_read_fonts() && read.load(Ordering::Relaxed));
     }
@@ -1196,10 +1195,10 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app =
             UpdatesApp { msgs: Some(rx), restarter: counted_restart, ..UpdatesApp::new(true) };
-        tx.send(reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 1)).unwrap();
+        tx.send((reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 1), None)).unwrap();
         app.wake();
         assert_eq!(RESTARTS.load(std::sync::atomic::Ordering::SeqCst), 0);
-        tx.send(reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 0)).unwrap();
+        tx.send((reprisetray::Msg::BalloonButton(tray::RESTART_BALLOON, 0), None)).unwrap();
         app.wake();
         assert_eq!(RESTARTS.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
@@ -1295,16 +1294,11 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_waits_for_the_wake_that_shows_the_window() {
+    fn a_raise_hands_its_token_to_the_window() {
         let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = UpdatesApp {
-            tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
-            msgs: Some(rx),
-            ..UpdatesApp::new(true)
-        };
-        assert_eq!(app.wake().activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Open)).unwrap();
+        let mut app = UpdatesApp { msgs: Some(rx), ..UpdatesApp::new(true) };
+        tx.send((reprisetray::Rows::clicked(&tray::TrayMsg::Open), Some(handoff.clone()))).unwrap();
         assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
     }
 }
