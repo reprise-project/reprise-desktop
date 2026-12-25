@@ -127,15 +127,16 @@ fn file_types_button_asks_for_default_programs() {
 }
 
 #[test]
-fn a_save_elsewhere_shows_unless_the_boxes_were_changed_here() {
+fn a_save_elsewhere_shows_in_each_box_that_was_not_changed_here() {
     let mut s = FolderSheet::new(Settings::default());
     let hidden = Settings { show_hidden: true, ..Settings::default() };
     s.saved_elsewhere(hidden);
     assert_eq!(s.pending, hidden);
     assert!(!apply_on(&s));
     press(&mut s, "single", Key::Space);
-    s.saved_elsewhere(Settings::default());
-    assert!(s.pending.single_click && s.pending.show_hidden, "the boxes stay");
+    let extensions = Settings { hide_extensions: true, ..Settings::default() };
+    s.saved_elsewhere(extensions);
+    assert_eq!(s.pending, Settings { single_click: true, ..extensions });
     assert!(apply_on(&s));
 }
 
