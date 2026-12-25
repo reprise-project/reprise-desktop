@@ -405,17 +405,9 @@ fn names(m: &zbus::Message, property: &str) -> bool {
 pub struct Sources {
     pub read: fn() -> zbus::Result<Vec<User>>,
     pub password_mode: fn(&str, bool) -> zbus::Result<PasswordMode>,
-    pub apply: fn(&[Op], Said<'_>) -> Result<(), Failure>,
+    pub apply: fn(&[Op]) -> Result<(), Failure>,
     /// What in the folders is not the account's with that user ID.
     pub others: fn(&[PathBuf], u32) -> Others,
-}
-
-pub type Said<'a> = &'a dyn Fn(Step);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// A deleted account's files are being handed over.
-    Handing,
 }
 
 impl Default for Sources {
@@ -424,7 +416,7 @@ impl Default for Sources {
             Sources {
                 read: || Err(zbus::Error::Failure("no accounts under test".into())),
                 password_mode: |_, _| Err(zbus::Error::Failure("no accounts under test".into())),
-                apply: |_, _| Err(Failure::Text("no accounts under test".into())),
+                apply: |_| Err(Failure::Text("no accounts under test".into())),
                 others: |_, _| Others::default(),
             }
         } else {
@@ -511,13 +503,13 @@ pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
     None
 }
 
-pub fn apply(ops: &[Op], said: Said<'_>) -> Result<(), Failure> {
+pub fn apply(ops: &[Op]) -> Result<(), Failure> {
     removing_pictures(ops, |ops| {
         check_fresh(ops)?;
         zbus::block_on(async {
             let conn = connect(APPLY_TIMEOUT).await.map_err(|e| e.to_string())?;
             for (i, op) in ops.iter().enumerate() {
-                run(&conn, op, said).await.map_err(|why| told(ops, i, why))?;
+                run(&conn, op).await.map_err(|why| told(ops, i, why))?;
             }
             Ok(())
         })
@@ -654,7 +646,7 @@ pub fn remove_pictures(ops: &[Op]) {
     }
 }
 
-async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Failure> {
+async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
     match op {
         Op::RealName { path, name } => {
             user_call(conn, path, "SetRealName", &(name.as_str(),)).await
@@ -718,7 +710,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                 }
             })
         }
-        Op::HandOver(gone) => hand_over(gone.clone(), said),
+        Op::HandOver(gone) => hand_over(gone.clone()),
         Op::Delete { uid, files } => {
             let remove_files = *files == Files::Remove;
             let (login, gid, home) = match repriselogin::users::by_uid(*uid) {
@@ -750,7 +742,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                     home: kept.map(Path::to_path_buf),
                     to,
                 };
-                hand_over(gone, said)
+                hand_over(gone)
             };
             let Err(why) = answer.map_err(|e| describe("DeleteUser", e)) else {
                 return hand();
@@ -851,10 +843,8 @@ fn helper_command(args: &[OsString]) -> Command {
     c
 }
 
-/// One pkexec prompt runs the accounts helper, which hands the deleted account `uid`'s files in
-/// [`SHARED`] to root (removing its crontabs, at jobs, links, FIFOs and sockets), those of its
-/// primary group `gid` to group root, and its kept `home`, if any, to root:root with mode 0700.
-/// It removes the crontabs named `login`, the fingerprints stored under it and its lingering too.
+/// One pkexec prompt for all that the accounts helper does after a delete. `gid`: the account's
+/// primary group, when no group has it any more. `home`: the kept one, if any.
 fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, login: &str) -> Command {
     let order = helper::Order {
         uid,
@@ -1016,8 +1006,7 @@ pub struct Gone {
 }
 
 /// Each try looks at passwd, group and the folder anew: much can have changed since the last one.
-fn hand_over(mut gone: Gone, said: Said<'_>) -> Result<(), Failure> {
-    said(Step::Handing);
+fn hand_over(mut gone: Gone) -> Result<(), Failure> {
     let free = |g| helper::free(helper::Db::Group, g).is_ok_and(|free| free);
     gone.gid = gone.gid.and_then(|g| own_group(g, free));
     let missing = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;

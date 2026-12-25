@@ -38,5 +38,5 @@ pub fn set(src: &Source) -> Result<(), Option<String>> {
     })?;
     let file = picture::save(src).map_err(Some)?;
     let op = Op::Picture { path: you.path, file, you: true };
-    acct::apply(&[op], &|_| {}).map_err(Failure::text)
+    acct::apply(&[op]).map_err(Failure::text)
 }
