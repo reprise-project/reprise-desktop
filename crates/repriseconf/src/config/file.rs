@@ -41,15 +41,6 @@ pub struct FileGlobalShortcut {
     pub keys: String,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FileQuickLaunch {
-    pub label: String,
-    pub icon: Option<String>,
-    pub command: Option<String>,
-    pub action: Option<String>,
-}
-
 #[derive(Deserialize, Default, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FileMenuEntry {
@@ -461,7 +452,6 @@ pub struct FileConfig {
     pub thumbnail_cache: Section<crate::ThumbnailCache>,
     pub startmenu: Option<Vec<FileMenuEntry>>,
     pub startmenu_changes: Option<Vec<FileMenuChange>>,
-    pub quicklaunch: Option<Vec<FileQuickLaunch>>,
     pub startmenu_banner: Option<String>,
     pub startmenu_style: Option<String>,
     pub startmenu_places: Option<Vec<String>>,

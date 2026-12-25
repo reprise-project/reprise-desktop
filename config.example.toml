@@ -1351,28 +1351,6 @@ action = "tab-prev"
 #keys = "Super+F10"
 #action = "mute"
 
-# What the Quick Launch folder (~/.config/reprise/quicklaunch/, one .desktop
-# file per button) is seeded with the first time it is missing; afterwards
-# the folder is what counts. Each runs a `command` or `action`; `label` is
-# the tooltip. A `command` becomes the file's Exec line, so it runs split
-# into arguments the way a .desktop file's is, with no shell.
-# `quicklaunch = []` seeds nothing. Leaving the block out gives exactly
-# these three.
-[[quicklaunch]]
-label = "Launch Web Browser"
-icon = "web-browser"
-command = "xdg-open https://duckduckgo.com/"
-
-[[quicklaunch]]
-label = "Show Desktop"
-icon = "user-desktop"
-action = "showdesktop"       # minimize every window, or bring them back
-
-[[quicklaunch]]
-label = "Terminal"
-icon = "utilities-terminal"
-action = "terminal"
-
 # The Classic Start menu (`startmenu_style = "classic"`), top to bottom; the
 # Blue and Glass menus don't show it. An entry runs a `command` or `action`, or
 # opens a submenu: `submenu = "programs"` (installed applications),

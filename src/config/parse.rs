@@ -2,12 +2,11 @@
 //! compositor's types.
 
 use super::{
-    Action, Config, Keybind, MenuEntry, MenuTarget, QuickLaunchEntry, WORKSPACES_MAX,
-    global_shortcuts, parse_chord,
+    Action, Config, Keybind, MenuEntry, MenuTarget, WORKSPACES_MAX, global_shortcuts, parse_chord,
 };
 use crate::windowrules::{WindowRule, WindowState};
 use repriseconf::config::file::{
-    FileConfig, FileKeybind, FileMenuChange, FileMenuEntry, FileQuickLaunch, FileWindowRule,
+    FileConfig, FileKeybind, FileMenuChange, FileMenuEntry, FileWindowRule,
 };
 use reprisekit::interface::Interface;
 use reprisekit::tr;
@@ -64,7 +63,6 @@ impl Config {
         let globals = file.global_shortcuts.take();
         let startmenu = file.startmenu.take();
         let startmenu_changes = file.startmenu_changes.take();
-        let quicklaunch = file.quicklaunch.take();
         let rules = file.window_rules.take();
         let pads = file.tablet_pads.take();
         let mut cfg =
@@ -110,10 +108,6 @@ impl Config {
         };
         if let Some(entries) = rows {
             cfg.startmenu = entries.iter().map(menu_entry).collect::<Result<Vec<_>, String>>()?;
-        }
-        if let Some(entries) = quicklaunch {
-            cfg.quicklaunch =
-                entries.iter().map(quicklaunch_entry).collect::<Result<Vec<_>, String>>()?;
         }
         if let Some(rules) = rules {
             cfg.window_rules = rules
@@ -212,21 +206,6 @@ pub(crate) fn warn_stray_rows(table: &toml::Table) {
             c.folder.as_deref().unwrap_or_default()
         );
     }
-}
-
-fn quicklaunch_entry(f: &FileQuickLaunch) -> Result<QuickLaunchEntry, String> {
-    let action = match (&f.action, &f.command) {
-        (Some(a), cmd) => Action::from_parts(a, cmd.as_deref())?,
-        (None, Some(cmd)) => Action::Spawn(cmd.clone()),
-        (None, None) => {
-            return Err(format!("quicklaunch entry {:?} needs a command or action", f.label));
-        }
-    };
-    Ok(QuickLaunchEntry {
-        label: f.label.clone(),
-        icon: f.icon.clone().filter(|s| !s.is_empty()),
-        action,
-    })
 }
 
 pub(super) fn menu_entry(f: &FileMenuEntry) -> Result<MenuEntry, String> {

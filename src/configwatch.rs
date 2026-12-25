@@ -50,8 +50,7 @@ pub enum WallpaperChange {
     Position,
 }
 
-/// Left out is what the compositor reads from `State::config` at use, which needs only the swap,
-/// and `quicklaunch`, which is folder-backed and never re-read.
+/// Left out is what the compositor reads from `State::config` at use, which needs only the swap.
 pub fn diff(old: &Config, new: &Config) -> Changes {
     Changes {
         // A new interface brings its own caption and Start fonts.

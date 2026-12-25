@@ -10,7 +10,7 @@ pub struct QuickLaunchEntry {
 
 pub use reprisefs::quicklaunch::SEEDED_SHOW_DESKTOP;
 
-pub(super) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
+pub(crate) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
     let entry = |label: String, icon: &str, action: Action| QuickLaunchEntry {
         label,
         icon: Some(icon.into()),
