@@ -1274,7 +1274,6 @@ impl Undo {
 }
 
 /// What an undo left, on its way back to the stack ([`UndoStack::restore`]).
-#[derive(Clone)]
 struct Leftover {
     id: EntryId,
     item: Undoable,
@@ -1291,7 +1290,6 @@ struct Leftover {
 }
 
 /// What an undo's reversed steps leave for the other way ([`UndoStack::turn`]).
-#[derive(Clone)]
 struct Turn {
     history: u64,
     epoch: u64,
@@ -2276,12 +2274,8 @@ impl UndoStack {
         }
     }
 
-    /// `left` back where it was taken from: above the highest entry that was below it then, under
-    /// the entries pushed since. Nothing after a [`UndoStack::clear`] or once the history started
-    /// over, or when the cap drops it. What its Recycle Bin refused ([`NoBin`]) goes on top
-    /// instead, since the question about it is up now. An entry already back, from a write that
-    /// landed though it reported a failure, stays as it is. A Redo's goes back on top of the Redo
-    /// list, unless a new action came since or its Recycle Bin refused it, which drops it.
+    /// `left` back under the entries pushed since. None when a clear, a new history or the cap, or
+    /// for a Redo a new action, dropped it.
     fn restore(&mut self, left: Leftover) -> Option<EntryId> {
         let id = left.id;
         if (id.history, left.epoch) != (self.nonce, self.epoch) {
@@ -2296,15 +2290,8 @@ impl UndoStack {
                 return None;
             }
             // A Redo holds every other undo off, so only a new action changed the list meanwhile.
-            let label = left.label?;
-            if !self.redo.iter().any(|r| r.id == id) {
-                (left.actions == self.actions).then_some(())?;
-                let item = left.item;
-                self.redo.push(Redo { id, item, label });
-            }
-            return Some(id);
-        }
-        if self.entries.iter().any(|(e, _)| *e == id) {
+            (left.actions == self.actions).then_some(())?;
+            self.redo.push(Redo { id, item: left.item, label: left.label? });
             return Some(id);
         }
         let at = match left.asked {
@@ -3601,20 +3588,6 @@ mod tests {
         }
         assert_eq!(u.put_back(oldest, 0, None), None, "older than every entry the cap kept");
         assert_eq!(u.entries.len(), CAP);
-    }
-
-    #[test]
-    fn a_put_back_restored_twice_is_back_once() {
-        let mut u = UndoStack::default();
-        u.push(Undoable::Copied("/x".into(), None));
-        let left = u.take().unwrap().leftover(0, None, Vec::new(), false).unwrap();
-        let id = left.id;
-        assert_eq!(u.restore(left.clone()), Some(id));
-        u.push(Undoable::New("/newer".into(), None));
-        assert_eq!(u.restore(left), Some(id));
-        let ids: Vec<EntryId> = u.entries.iter().map(|(e, _)| *e).collect();
-        assert_eq!(ids.len(), 2);
-        assert_eq!(ids[0], id, "it stays where the first put-back left it");
     }
 
     #[test]

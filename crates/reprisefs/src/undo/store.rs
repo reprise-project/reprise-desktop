@@ -6,7 +6,6 @@
 //! for a job:
 //! - `.run`: an undo or redo, until what it leaves is back ([`Running`]);
 //! - `.turning`: a Rotate ([`SharedUndo::hold_for_rotate`]);
-//! - `.clearing`: a clear that waits to land ([`Hold::Clear`]);
 //! - `.putting`: a job that moves items into or out of the bins, until the history names what it
 //!   needs ([`SharedUndo::hold_bins`]).
 
@@ -19,7 +18,6 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{
@@ -34,10 +32,14 @@ use crate::trash::{Bins, Trashed};
 use crate::zipwrite::{Entries, ZipUndo};
 use reprisekit::tr;
 
-/// For an edit: another process's only rewrites a small file.
+/// For `.lock` at a host's start, and for `.putting`.
 const PATIENCE: Duration = Duration::from_millis(200);
 
-/// For a put-back or a clear the lock kept out.
+/// For the `.lock` of an edit, which no host makes on its loop. Under [`PUT_PATIENCE`]: a clearing
+/// edits with `.putting` held alone.
+const EDIT_PATIENCE: Duration = Duration::from_secs(2);
+
+/// For the `.lock` of a put-back or a push that would else lose what a person deleted.
 const RETRY_FOR: Duration = Duration::from_secs(30);
 
 /// For `.run`: outlasts another process's `held` probe.
@@ -101,8 +103,6 @@ pub struct SharedUndo {
     /// See [`SharedUndo::kept_dir`].
     kept: Option<PathBuf>,
     seen: Arc<Mutex<Seen>>,
-    /// The threads retrying a put-back or a clear, shared by every clone.
-    retries: Arc<Mutex<Vec<JoinHandle<()>>>>,
     /// [`RETRY_FOR`], shorter in tests.
     retry_for: Duration,
     /// [`TAKE_PATIENCE`], longer in tests.
@@ -115,7 +115,6 @@ impl Default for SharedUndo {
             file: None,
             kept: None,
             seen: Arc::default(),
-            retries: Arc::default(),
             retry_for: RETRY_FOR,
             take_patience: TAKE_PATIENCE,
         }
@@ -130,25 +129,11 @@ impl std::fmt::Debug for SharedUndo {
 
 impl Clone for SharedUndo {
     fn clone(&self) -> Self {
-        let (retries, retry_for) = (self.retries.clone(), self.retry_for);
-        let (kept, take_patience) = (self.kept.clone(), self.take_patience);
-        match &self.file {
-            Some(file) => SharedUndo {
-                kept,
-                retries,
-                retry_for,
-                take_patience,
-                ..SharedUndo::at(file.clone())
-            },
-            None => SharedUndo {
-                file: None,
-                kept,
-                seen: self.seen.clone(),
-                retries,
-                retry_for,
-                take_patience,
-            },
-        }
+        let seen = match self.file {
+            Some(_) => Arc::default(),
+            None => self.seen.clone(),
+        };
+        SharedUndo { file: self.file.clone(), kept: self.kept.clone(), seen, ..*self }
     }
 }
 
@@ -166,9 +151,7 @@ type Needed = Option<(Option<Stamp>, HashSet<PathBuf>)>;
 
 /// Held while an undo runs; [`SharedUndo::put_back`] lets the next one in.
 pub struct Running {
-    /// A retried clear's share of `.clearing`, let go before `.run`.
-    _clearing: Option<Locked>,
-    run: Option<Locked>,
+    _run: Option<Locked>,
     /// An undo's share of `.putting`.
     _putting: Option<Locked>,
 }
@@ -213,23 +196,19 @@ impl Filled {
 /// What holds every Undo off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
-    /// An undo runs, or its put-back is retried.
     Undo,
-    /// A clear the lock kept out waits to land.
-    Clear,
     Rotate,
     /// A clearing hangs while it takes an item out of a bin.
     Room,
 }
 
 impl Hold {
-    /// The text of the box for an Undo it turns away; None for a clear, which ends by itself.
-    pub fn why(self) -> Option<String> {
+    /// The text of the box for an Undo it turns away.
+    pub fn why(self) -> String {
         match self {
-            Hold::Undo => Some(tr!("undo-held-undo")),
-            Hold::Rotate => Some(tr!("undo-held-rotate")),
-            Hold::Room => Some(tr!("undo-held-room")),
-            Hold::Clear => None,
+            Hold::Undo => tr!("undo-held-undo"),
+            Hold::Rotate => tr!("undo-held-rotate"),
+            Hold::Room => tr!("undo-held-room"),
         }
     }
 }
@@ -284,15 +263,16 @@ impl SharedUndo {
     }
 
     /// Runs `f` on the history as reread under the lock and writes it back. An error changes
-    /// nothing: the lock stayed held past [`PATIENCE`], or the file cannot be read or written.
+    /// nothing: the lock stayed held past [`EDIT_PATIENCE`], or the file cannot be read or written.
     fn edit<R>(&self, f: impl FnOnce(&mut UndoStack) -> R) -> io::Result<R> {
-        self.edit_owning(Vec::new(), f, |_| Vec::new())
+        self.edit_owning(EDIT_PATIENCE, Vec::new(), f, |_| Vec::new())
     }
 
     /// [`SharedUndo::edit`], which then removes each copy the history named before or `brought`
     /// names, unless the history still names it or `f`'s result `carried` takes it.
     fn edit_owning<R>(
         &self,
+        patience: Duration,
         brought: Vec<PathBuf>,
         f: impl FnOnce(&mut UndoStack) -> R,
         carried: impl FnOnce(&R) -> Vec<PathBuf>,
@@ -300,7 +280,7 @@ impl SharedUndo {
         let mut seen = lock(&self.seen);
         let _lock = match &self.file {
             Some(file) => {
-                let lock = hold(&beside(file, ".lock"), Some(PATIENCE))?;
+                let lock = hold(&beside(file, ".lock"), Some(patience))?;
                 seen.refresh(file, self.kept.as_deref())?;
                 Some(lock)
             }
@@ -333,37 +313,25 @@ impl SharedUndo {
         self.edit_or_drop("dropped a push", |s| s.push(u))
     }
 
-    /// [`SharedUndo::push`] tried again on this thread for up to [`RETRY_FOR`]. True when it
-    /// landed: only then does a Delete in a zip hand its copy to the entry. `waiting` runs once,
-    /// when the first try fails. A write that landed though it failed left the entry there, so it
-    /// is not pushed again.
+    /// True when it landed: only then does a Delete in a zip hand its copy to the entry. `waiting`
+    /// runs once, before a wait of up to [`RETRY_FOR`].
     pub(crate) fn push_owned(&self, u: Undoable, waiting: impl FnOnce()) -> bool {
-        let since = Instant::now();
-        let mut waiting = Some(waiting);
         let mut copies = Vec::new();
         u.copies(&mut copies);
         let push = |s: &mut UndoStack| {
+            // The first try may have landed and still have failed.
             let held = s.copies();
             if !copies.iter().any(|c| held.contains(c)) {
                 s.push(u.clone());
             }
         };
-        loop {
-            match self.edit(push) {
-                Ok(()) => return true,
-                Err(e) if since.elapsed() >= self.retry_for => {
-                    self.warn("dropped a push", &e);
-                    return false;
-                }
-                Err(e) => {
-                    if let Some(waiting) = waiting.take() {
-                        self.warn("retrying a push", &e);
-                        waiting();
-                    }
-                    std::thread::sleep(PATIENCE)
-                }
-            }
-        }
+        let Err(e) = self.edit(push) else {
+            return true;
+        };
+        self.warn("retrying a push", &e);
+        waiting();
+        let pushed = self.edit_owning(self.retry_for, Vec::new(), push, |()| Vec::new());
+        pushed.inspect_err(|e| self.warn("dropped a push", e)).is_ok()
     }
 
     /// For rewrites the history holds no entry for, as a save into a zip.
@@ -393,29 +361,15 @@ impl SharedUndo {
 
     /// [`UndoStack::clear`].
     pub fn clear(&self) {
-        if let Err(e) = self.edit(UndoStack::clear) {
-            self.warn("retrying a clear", &e);
-            if let Some(file) = &self.file {
-                let clear = |store: &SharedUndo| store.edit(UndoStack::clear);
-                self.retry((clear, || {}), hold_for_clear(file));
-            }
-        }
+        self.edit_or_drop("dropped a clear", UndoStack::clear)
     }
 
-    /// One edit, retried as a clear is, so no other lands between the two.
+    /// One edit, so no other lands between the two.
     pub fn clear_then_push(&self, batch: Vec<Undoable>) {
-        let edit = move |store: &SharedUndo| {
-            store.edit(|s| {
-                s.clear();
-                s.push_all(batch.clone());
-            })
-        };
-        if let Err(e) = edit(self) {
-            self.warn("retrying a clear", &e);
-            if let Some(file) = &self.file {
-                self.retry((edit, || {}), hold_for_clear(file));
-            }
-        }
+        self.edit_or_drop("dropped a clear", |s| {
+            s.clear();
+            s.push_all(batch);
+        })
     }
 
     /// Removes the history file, for a new session while no other of the user runs (the
@@ -444,18 +398,10 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::forget_erased`], retried as a clear is.
+    /// [`UndoStack::forget_erased`].
     pub fn forget_erased(&self, erased: &[PathBuf]) {
-        if erased.is_empty() {
-            return;
-        }
-        let erased = erased.to_vec();
-        let forget = move |store: &SharedUndo| store.edit(|s| s.forget_erased(&erased));
-        if let Err(e) = forget(self) {
-            self.warn("retrying dropping entries an erase reached", &e);
-            if let Some(file) = &self.file {
-                self.retry((forget, || {}), hold_for_clear(file));
-            }
+        if !erased.is_empty() {
+            self.edit_or_drop("kept entries an erase reached", |s| s.forget_erased(erased))
         }
     }
 
@@ -610,9 +556,6 @@ impl SharedUndo {
     /// [`SharedUndo::held`] but for a clearing, as a host's loop can afford it.
     pub fn held_by_job(&self) -> Option<Hold> {
         let file = self.file.as_ref()?;
-        if busy(&beside(file, ".clearing"), None) {
-            return Some(Hold::Clear);
-        }
         // Long enough to outlast a clearing's look.
         if busy(&beside(file, ".run"), Some(Duration::from_millis(2))) {
             return Some(Hold::Undo);
@@ -662,12 +605,7 @@ impl SharedUndo {
         let lock = match &self.file {
             None => None,
             Some(file) => match hold(&beside(file, ".run"), Some(self.take_patience)) {
-                // A waiting clear may hold `.clearing` alone while another lets `.run` go.
-                Ok(_)
-                    if [".clearing", ".turning"]
-                        .iter()
-                        .any(|held| busy(&beside(file, held), Some(Duration::from_millis(20)))) =>
-                {
+                Ok(_) if busy(&beside(file, ".turning"), Some(Duration::from_millis(20))) => {
                     return None;
                 }
                 Ok(f) => Some(f),
@@ -690,8 +628,8 @@ impl SharedUndo {
             }
         };
         let taken = |u: &Option<Undo>| u.as_ref().map(|u| u.copies(0)).unwrap_or_default();
-        match self.edit_owning(Vec::new(), take, taken) {
-            Ok(undo) => Some((undo?, Running { _clearing: None, run: lock, _putting: putting })),
+        match self.edit_owning(EDIT_PATIENCE, Vec::new(), take, taken) {
+            Ok(undo) => Some((undo?, Running { _run: lock, _putting: putting })),
             Err(e) => {
                 self.warn("Undo did nothing", &e);
                 None
@@ -699,14 +637,12 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::put_back`] with what `reversed` tells: the zips rewritten, the reversals for
-    /// the other way and the pictures turned. Then `running` lets the next Undo in. None while what
-    /// the lock kept out is retried. The copies of steps not put back go, as do those of an undo
-    /// given up on.
+    /// [`UndoStack::put_back`], waiting up to [`RETRY_FOR`] for the lock. The copies of steps not
+    /// put back go once that is written.
     pub fn put_back(
         &self,
         undo: Undo,
-        running: Running,
+        _running: Running,
         done: usize,
         error: Option<&io::Error>,
         mut reversed: Reversed,
@@ -724,95 +660,18 @@ impl SharedUndo {
                 return None;
             }
         }
-        let brought = copies.clone();
-        // With nothing to put back the explain is still retried: a Delete below waits on it.
-        let restore = move |store: &SharedUndo| {
-            let (left, turn) = (left.clone(), turn.clone());
-            let restored = |s: &mut UndoStack| {
-                let id = left.and_then(|left| s.restore(left));
-                s.turn(turn);
-                s.explain(&rewrote);
-                s.follow_turns(&replaced);
-                id
-            };
-            store.edit_owning(brought.clone(), restored, |_| Vec::new())
+        let restored = |s: &mut UndoStack| {
+            let id = left.and_then(|left| s.restore(left));
+            s.turn(turn);
+            s.explain(&rewrote);
+            s.follow_turns(&replaced);
+            id
         };
-        match restore(self) {
-            Ok(id) => id,
-            Err(e) => {
-                self.warn("retrying a put-back", &e);
-                let gone = move || copies.iter().for_each(|c| remove_copy(c));
-                self.retry((move |store: &SharedUndo| restore(store).map(|_| ()), gone), running);
-                None
-            }
-        }
-    }
-
-    /// Whether an edit the lock kept out is still retried: a process that quits now loses it.
-    pub fn retrying(&self) -> bool {
-        (lock(&self.retries).iter()).any(|h| !h.is_finished())
-    }
-
-    /// Waits for every retry to land or give up.
-    pub fn settle(&self) {
-        let retries = std::mem::take(&mut *lock(&self.retries));
-        for h in retries {
-            let _ = h.join();
-        }
-    }
-
-    /// Tries `op` again on a thread of its own until it lands or [`RETRY_FOR`] runs out, then runs
-    /// `gone`. Holds `running` throughout. For a clear ([`hold_for_clear`]) it takes `.run` first,
-    /// once the undo holding it ends, and counts [`RETRY_FOR`] from then.
-    fn retry(
-        &self,
-        (op, gone): (
-            impl Fn(&SharedUndo) -> io::Result<()> + Send + 'static,
-            impl FnOnce() + Send + 'static,
-        ),
-        running: Running,
-    ) {
-        let Some(file) = self.file.clone() else {
-            return;
-        };
-        let retry_for = self.retry_for;
-        let store = self.clone();
-        let spawned = std::thread::Builder::new().name("undo history".into()).spawn(move || {
-            let mut since = Instant::now();
-            let mut running = running;
-            let given_up = |since: Instant, e: &io::Error| {
-                let late = since.elapsed() >= retry_for;
-                if late {
-                    store.warn("gave up", e);
-                }
-                late
-            };
-            let landed = loop {
-                std::thread::sleep(PATIENCE);
-                if running.run.is_none() {
-                    match hold(&beside(&file, ".run"), None) {
-                        Ok(r) => (running.run, since) = (Some(r), Instant::now()),
-                        // An undo holds `.run` till it ends, however long it runs.
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-                        Err(e) if given_up(since, &e) => break false,
-                        Err(_) => continue,
-                    }
-                }
-                match op(&store) {
-                    Ok(()) => break true,
-                    Err(e) if given_up(since, &e) => break false,
-                    Err(_) => {}
-                }
-            };
-            if !landed {
-                gone();
-            }
-            drop(running);
-        });
-        match spawned {
-            Ok(h) => lock(&self.retries).push(h),
-            Err(e) => self.warn("no thread to retry on", &e),
-        }
+        // Copies that no entry names once this fails wait for [`SharedUndo::forget`].
+        self.edit_owning(self.retry_for, copies, restored, |_| Vec::new()).unwrap_or_else(|e| {
+            self.warn("dropped a put-back", &e);
+            None
+        })
     }
 }
 
@@ -872,17 +731,6 @@ fn beside(file: &Path, suffix: &str) -> PathBuf {
     let mut name = file.as_os_str().to_owned();
     name.push(suffix);
     name.into()
-}
-
-/// Shares `.clearing`, and holds `.run` unless an undo or another clear has it.
-fn hold_for_clear(file: &Path) -> Running {
-    // Outlasts a `held` probe or a take's check, which hold it exclusively.
-    let clearing = hold_shared(&beside(file, ".clearing"), Some(Duration::from_millis(20)));
-    Running {
-        _clearing: clearing.ok(),
-        run: hold(&beside(file, ".run"), None).ok(),
-        _putting: None,
-    }
 }
 
 /// Takes the oldest items that `may_go`, for one [`LOOK`]. Returns their `files/` paths and whether
@@ -1994,65 +1842,41 @@ mod tests {
         hold(&t.path().join("reprise-undo.lock"), None).unwrap()
     }
 
-    #[test]
-    fn a_take_the_lock_keeps_out_does_nothing_and_leaves_the_entry() {
-        let (t, a, b) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
-        let lock = locked(&t);
-        assert!(a.take().is_none());
-        b.push(Undoable::Copied("/dropped".into(), None));
-        drop(lock);
-        assert_eq!(path_of(&a.take().unwrap().0), Path::new("/x"));
-        assert!(b.take().is_none(), "nothing left: the push was dropped");
+    fn let_go_after(lock: Locked, after: Duration) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            drop(lock);
+        })
     }
 
     #[test]
-    fn a_clear_the_lock_keeps_out_lands_once_it_is_free_and_no_undo_reaches_past_it_meanwhile() {
+    fn a_take_the_lock_keeps_out_does_nothing_and_an_edit_waits_for_it() {
         let (t, a, b) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
+        a.push(copied("/x"));
         let lock = locked(&t);
-        b.clear();
-        drop(lock);
-        assert!(a.take().is_none(), "the retry holds every Undo off");
-        reprisebus::testbus::until("the clear lands", || a.label().is_none());
         assert!(a.take().is_none());
-    }
-
-    #[test]
-    fn a_clear_and_push_the_lock_keeps_out_lands_whole_once_it_is_free() {
-        let (t, a, b) = two_windows();
-        a.push(Undoable::Copied("/old".into(), None));
-        let lock = locked(&t);
-        b.clear_then_push(vec![Undoable::Copied("/new".into(), None)]);
-        drop(lock);
-        b.settle();
+        let free = let_go_after(lock, Duration::from_millis(500));
+        b.clear_then_push(vec![copied("/new")]);
+        free.join().unwrap();
         assert_eq!(path_of(&a.take().unwrap().0), Path::new("/new"));
         assert!(a.take().is_none(), "nothing from before the clear");
     }
 
     #[test]
-    fn an_erase_the_lock_keeps_out_drops_its_entries_once_it_is_free() {
+    fn a_put_back_waits_longer_for_the_lock_than_an_edit() {
         let (t, a, b) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
-        let lock = locked(&t);
-        b.forget_erased(&["/x".into()]);
-        drop(lock);
-        assert!(a.take().is_none(), "the retry holds every Undo off");
-        reprisebus::testbus::until("the forget lands", || a.label().is_none());
-    }
-
-    #[test]
-    fn a_put_back_the_lock_keeps_out_lands_before_the_next_undo_starts() {
-        let (t, a, b) = two_windows();
-        a.push(Undoable::Copied("/x".into(), None));
+        a.push(copied("/x"));
         let (undo, running) = a.take().unwrap();
         let lock = locked(&t);
-        assert_eq!(a.put_back(undo, running, 0, None, Reversed::default()), None);
-        assert!(a.retrying());
-        drop(lock);
-        assert!(b.take().is_none(), "the retry holds the undo's hold");
-        a.clone().settle();
-        assert!(!a.retrying());
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(EDIT_PATIENCE + Duration::from_millis(500));
+            let held = b.held_by_job();
+            drop(lock);
+            (b, held)
+        });
+        assert!(a.put_back(undo, running, 0, None, Reversed::default()).is_some());
+        let (b, held) = free.join().unwrap();
+        assert_eq!(held, Some(Hold::Undo), "no other Undo or clearing gets in meanwhile");
         assert_eq!(path_of(&b.take().unwrap().0), Path::new("/x"));
     }
 
@@ -2454,76 +2278,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_clear_the_lock_keeps_out_holds_undo_off_from_the_moment_a_running_undo_ends() {
-        let (t, a, b) = two_windows();
-        a.push(copied("/x"));
-        a.push(copied("/y"));
-        let (_undo, running) = a.take().unwrap();
-        let lock = locked(&t);
-        b.clear();
-        assert_eq!(a.held(), Some(Hold::Clear), "the clear waits behind the undo");
-        drop(running);
-        drop(lock);
-        assert_eq!(a.held(), Some(Hold::Clear));
-        assert!(a.take().is_none(), "no Undo reaches past the clear");
-        reprisebus::testbus::until("the clear lands", || a.label().is_none());
-        b.clone().settle();
-        assert_eq!(a.held(), None, "every hold is let go");
-    }
-
-    #[test]
-    fn two_clears_the_lock_keeps_out_hold_undo_off_till_the_last_one_ends() {
-        let (t, a, mut b) = two_windows();
-        b.retry_for = Duration::from_millis(300);
-        let c = SharedUndo::at(t.path().join("reprise-undo"));
-        a.push(copied("/x"));
-        let lock = locked(&t);
-        b.clear();
-        c.clear();
-        assert_eq!(a.held(), Some(Hold::Clear));
-        b.clone().settle();
-        assert_eq!(
-            a.held(),
-            Some(Hold::Clear),
-            "the second clear still waits after the first gives up"
-        );
-        drop(lock);
-        c.clone().settle();
-        assert_eq!(a.held(), None, "every hold is let go");
-        assert_eq!(a.label(), None);
-    }
-
-    #[test]
-    fn a_clear_the_lock_keeps_out_holds_undo_off_as_a_clear() {
-        let (t, a, b) = two_windows();
-        a.push(copied("/x"));
-        let lock = locked(&t);
-        b.clear();
-        assert_eq!(a.held(), Some(Hold::Clear));
-        drop(lock);
-        b.clone().settle();
-        assert_eq!(a.held(), None, "every hold is let go");
-        assert_eq!(a.label(), None);
-    }
-
-    #[test]
-    fn a_clear_the_lock_keeps_out_waits_for_an_undo_running_past_its_retry_time_and_lands() {
-        let (t, a, mut b) = two_windows();
-        b.retry_for = Duration::from_millis(300);
-        a.push(copied("/x"));
-        a.push(copied("/y"));
-        let (_undo, running) = a.take().unwrap();
-        let lock = locked(&t);
-        b.clear();
-        drop(lock);
-        std::thread::sleep(3 * b.retry_for);
-        assert!(b.retrying(), "the clear waits for the undo");
-        drop(running);
-        b.clone().settle();
-        assert_eq!(a.label(), None, "the clear landed");
-    }
-
     /// The `n`th file of a chain of rewrites of a zip.
     fn file(n: u64) -> ZipFile {
         ZipFile { dev: 1, ino: n, len: 7, mtime: (1_700_000_000, 5) }
@@ -2622,6 +2376,16 @@ mod tests {
         b.clear();
         assert_eq!(a.put_back(undo, running, 0, Some(&error), Reversed::default()), None);
         assert!(!copy.exists(), "an entry a clear left no room for takes its copy with it");
+
+        let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 2);
+        a.push(u);
+        let (undo, running) = a.take().unwrap();
+        // The history cannot be written, as in a full runtime folder.
+        std::fs::create_dir(t.path().join("reprise-undo.new")).unwrap();
+        assert_eq!(a.put_back(undo, running, 0, Some(&error), Reversed::default()), None);
+        assert!(copy.exists());
+        a.forget();
+        assert!(!copy.exists(), "the next session removes it");
     }
 
     #[test]

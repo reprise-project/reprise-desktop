@@ -656,16 +656,6 @@ impl Explorer {
                 undos.forget_gone(&gone);
             }
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                if ex.undos.retrying() {
-                    let undos = ex.undos.clone();
-                    ex.spawn_job(ctx, move || {
-                        undos.settle();
-                        Box::new(|ex: &mut Explorer, _: &mut Ctx| {
-                            ex.sync_undo();
-                            Reply::redraw()
-                        })
-                    });
-                }
                 ex.sync_undo();
                 // What a step put back only in part is told first; a failure after it queues.
                 let warned = unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
