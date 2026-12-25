@@ -699,7 +699,8 @@ unsafe fn dmabuf_view(gl: &Gl, size: (u32, u32)) -> Result<View, EncodeError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::encode::avc444::{Planes444, tests::Rng};
+    use crate::encode::avc444::Rgb;
+    use crate::encode::avc444::tests::{self, Rng};
     use crate::encode::probe::RENDER_NODE;
     use crate::stream::XRGB8888;
     use crate::testgpu::{Need, lacks};
@@ -842,11 +843,11 @@ pub(crate) mod tests {
             FrameBuffer::Shm { data: data.clone().into(), fourcc: XRGB8888, stride: stride as u32 };
         let frame = Frame::unleased(buffer, size);
         let read = Rect { x: 16, y: 16, width: 48, height: 32 };
-        let planes = Planes444::from_rgb(&data, stride, size, XRGB8888);
+        let src = Rgb { data: &data, stride, size, fourcc: XRGB8888 };
         for layout in [AuxLayout::V1, AuxLayout::V2] {
             let mut views = Views::new(None, XRGB8888, size, size, layout).unwrap();
             let split = views.split(&frame, read, None).unwrap();
-            let (main, aux) = reference(&planes, read, layout);
+            let (main, aux, flat) = tests::split(src, read, layout);
             let view = avc444::view_size(size);
             let back = |f: &frame::Video| {
                 let padded = f.stride(0) > view.0 as usize;
@@ -866,24 +867,7 @@ pub(crate) mod tests {
             };
             assert_eq!(back(&split.main), main, "the {layout:?} main view");
             assert_eq!(back(&split.aux), aux, "the {layout:?} auxiliary view");
-            assert_eq!(split.flat, Flat::of(&planes));
-        }
-    }
-
-    /// The views of `planes` the split draws for `layout`: a V1 aux shows the main view outside
-    /// `read`, a V2 aux is whole.
-    fn reference(
-        planes: &Planes444,
-        read: Rect,
-        layout: AuxLayout,
-    ) -> (avc444::Nv12, avc444::Nv12) {
-        match layout {
-            AuxLayout::V1 => {
-                let (main, mut aux) = avc444::split_v1(planes);
-                avc444::keep_main_outside(&main, &mut aux, read);
-                (main, aux)
-            }
-            AuxLayout::V2 => avc444::split_v2(planes),
+            assert_eq!(split.flat, flat);
         }
     }
 
@@ -909,25 +893,21 @@ pub(crate) mod tests {
         let (frame, data, _bo) = dmabuf_frame(&gbm, size, pixel);
         let read = Rect { x: 16, y: 16, width: 48, height: 32 };
         let stride = data.len() / 50;
-        let planes = Planes444::from_rgb(&data, stride, size, XRGB8888);
+        let src = Rgb { data: &data, stride, size, fourcc: XRGB8888 };
         for layout in [AuxLayout::V1, AuxLayout::V2] {
             let node = Path::new(RENDER_NODE);
             let mut split =
                 GpuSplit::new(node, (0, 0), size, size, Target::Dmabufs, layout).unwrap();
-            let flat = split.draw(&frame, read).unwrap();
-            let (main, aux) = reference(&planes, read, layout);
+            let drawn = split.draw(&frame, read).unwrap();
+            let (main, aux, flat) = tests::split(src, read, layout);
             let view = avc444::view_size(size);
             let at = format!("the {layout:?} views at {view:?}");
             assert_eq!(read_back(&split.views[0], view), main, "main of {at}");
             assert_eq!(read_back(&split.views[1], view), aux, "aux of {at}");
-            assert_eq!(flat, Flat::of(&planes));
+            assert_eq!(drawn, flat);
+            let grey: Vec<bool> = (0..28).map(|i| (3..7).contains(&i)).collect();
+            assert_eq!(flat.blocks, grey, "only the grey macroblocks clear of the lines are flat");
         }
-        let grey: Vec<bool> = (0..28).map(|i| (3..7).contains(&i)).collect();
-        assert_eq!(
-            Flat::of(&planes).blocks,
-            grey,
-            "only the grey macroblocks clear of the lines are flat"
-        );
     }
 
     #[test]
@@ -944,12 +924,12 @@ pub(crate) mod tests {
         let (frame, data, _bo) = dmabuf_frame(&gbm.unwrap(), frame_size, pixel);
         let stride = data.len() / 50;
         let from = origin.1 as usize * stride + origin.0 as usize * 4;
-        let planes = Planes444::from_rgb(&data[from..], stride, size, XRGB8888);
+        let src = Rgb { data: &data[from..], stride, size, fourcc: XRGB8888 };
         for layout in [AuxLayout::V1, AuxLayout::V2] {
             let mut split =
                 GpuSplit::new(node, origin, size, size, Target::Textures, layout).unwrap();
             split.draw(&frame, Rect::full(size)).unwrap();
-            let (main, aux) = reference(&planes, Rect::full(size), layout);
+            let (main, aux, _) = tests::split(src, Rect::full(size), layout);
             let view = avc444::view_size(size);
             assert_eq!(read_texture(&split, 0, view), main, "{layout:?} main");
             assert_eq!(read_texture(&split, 1, view), aux, "{layout:?} aux");
@@ -978,7 +958,7 @@ pub(crate) mod tests {
             let view = avc444::view_size(half);
             assert_eq!(view, (960, 544));
             let (main, aux) = (read_back(&split.views[0], view), read_back(&split.views[1], view));
-            let back = avc444::tests::crop(&avc444::combine(layout, &main, &aux), half);
+            let back = tests::crop(&avc444::combine(layout, &main, &aux), half);
             let error = patch_error(shown_444(&back), 2);
             assert!(error <= 3, "{layout:?}: a patch is off by {error}");
         }
