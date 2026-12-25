@@ -107,7 +107,7 @@ pub(crate) fn read_opened(file: &std::fs::File, max: u64) -> io::Result<Vec<u8>>
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // One byte past `max` tells a file that grew since the stat.
-    file.take(max + 1).read_to_end(&mut bytes)?;
+    file.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max {
         return Err(too_large());
     }

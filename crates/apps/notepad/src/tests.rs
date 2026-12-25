@@ -2087,6 +2087,26 @@ fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_copy_asks_no
 }
 
 #[test]
+fn save_as_of_recovered_text_refuses_its_recovery_file_and_lets_it_go_once_saved_elsewhere() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, kept) = recovered_old(tmp.path());
+    let (hard, soft) = (tmp.path().join("hard.txt"), tmp.path().join("soft.txt"));
+    std::fs::hard_link(&kept, &hard).expect("link");
+    std::os::unix::fs::symlink(&kept, &soft).expect("symlink");
+    np.saveas_dialog();
+    for onto in [&kept, &hard, &soft] {
+        np.saveas_write(onto.clone());
+        assert!(box_text(&np).is_some_and(|t| t.contains("Choose another name")), "{onto:?}");
+        np.asks.withdraw(|_| true);
+        kept_unsaved(&np, &kept);
+    }
+    let copy = tmp.path().join("copy.txt");
+    np.saveas_write(copy.clone());
+    assert_eq!(std::fs::read(&copy).expect("read"), b"old");
+    assert!(!kept.exists() && np.rescued.is_none() && !np.dirty());
+}
+
+#[test]
 fn picking_the_recovery_file_after_no_keeps_it_on_disk() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, kept) = no_then_open(tmp.path());
@@ -3504,54 +3524,6 @@ fn a_recovery_file_past_the_open_limit_opens() {
 }
 
 #[test]
-fn a_recovery_file_too_large_to_open_opens_a_page_at_a_time_and_closing_asks_first() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let mut np = recovering(tmp.path());
-    let dir = np.rescue_dir.clone().expect("dir");
-    let kept =
-        write_recovery(&dir, 1, "huge", &["first", "second"], Format::default()).expect("write");
-    let sparse = std::fs::OpenOptions::new().write(true).open(&kept).expect("open");
-    sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
-    np.open_recovered(kept.clone(), None);
-    assert_eq!(box_text(&np), None);
-    assert_eq!(np.title(), "*Untitled (Read-only) - Notepad");
-    assert!(np.edit.is_read_only());
-    assert_eq!(np.edit.lines()[0], "first");
-    assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
-    assert!(np.dirty(), "closing asks before the text is lost");
-    let mut ctx = test_ctx();
-    np.event(MAIN, Event::CloseRequest, &mut ctx);
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
-    np.answer_box(Some(2));
-    np.rescue();
-    assert_eq!(
-        recovered_in(&dir),
-        std::slice::from_ref(&kept),
-        "an emergency writes no page over it"
-    );
-    np.event(MAIN, Event::CloseRequest, &mut ctx);
-    np.answer_box(Some(1));
-    assert_eq!(np.rescued, None);
-    assert!(recovered_in(&dir).is_empty(), "No discards the recovered text");
-    assert!(!np.dirty());
-}
-
-#[test]
-fn a_recovery_file_is_paged_only_by_its_own_name_never_through_a_link() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let mut np = recovering(tmp.path());
-    let dir = np.rescue_dir.clone().expect("dir");
-    let kept = write_recovery(&dir, 1, "huge", &["a"], Format::default()).expect("write");
-    let target = tmp.path().join("elsewhere.txt");
-    std::fs::rename(&kept, &target).expect("move");
-    std::os::unix::fs::symlink(&target, &kept).expect("link");
-    np.open_paged_recovered(Claim::unlocked(&kept), "huge", crate::paged::page_recovered(&kept));
-    assert!(np.paged.is_none());
-    assert_eq!(np.rescued, None);
-    assert!(box_text(&np).is_some_and(|t| t.contains("Notepad offers it again")));
-}
-
-#[test]
 fn a_damaged_recovery_file_opens_as_a_lossy_copy_it_owns() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = recovering(tmp.path());
@@ -4795,37 +4767,6 @@ fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
         std::thread::yield_now();
     }
     assert_eq!(np.edit.text(), "kept");
-    assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
-}
-
-/// The file is gone once the job ended, and still opens.
-#[test]
-fn yes_on_a_recovery_file_too_large_to_read_whole_pages_it_off_the_loop() {
-    use std::time::{Duration, Instant};
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path().join("recovery");
-    let kept =
-        write_recovery(&dir, 1, "huge", &["first", "second"], Format::default()).expect("write");
-    let sparse = std::fs::OpenOptions::new().write(true).open(&kept).expect("open");
-    sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
-    let mut np = Notepad::new(None);
-    np.rescue_dir = Some(dir);
-    let go = stop_home(&mut np);
-    np.open_recovered(kept.clone(), None);
-    assert!(np.take_recovering().is_none());
-
-    go.send(()).expect("release");
-    let behind = np.home().send(|| ());
-    assert_eq!(behind.recv(), Some(()), "the read job ended");
-    std::fs::remove_file(&kept).expect("remove");
-    let until = Instant::now() + Duration::from_secs(30);
-    while np.take_recovering().is_none() {
-        assert!(Instant::now() < until, "the read never landed");
-        std::thread::yield_now();
-    }
-    assert_eq!(box_text(&np), None);
-    assert!(np.edit.is_read_only());
-    assert_eq!(np.edit.lines()[0], "first");
     assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));
 }
 

@@ -594,7 +594,9 @@ impl Notepad {
             }
             let claim = claim.or_else(|| reprisefs::recovery::claim(&at));
             let claim = claim.unwrap_or_else(|| Claim::unlocked(&at));
-            (claim, Some(read_or_page_recovered(&at)))
+            // Whole, however large: Notepad held the text when it kept it.
+            let read = read_recovered(&at, u64::MAX);
+            (claim, Some(read.map(|(text, format)| (text, format, document::Origin::of(&at)))))
         });
         match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
             Some((claim, read)) => self.recovered_read(claim, read, true),
@@ -635,20 +637,13 @@ impl Notepad {
             return;
         };
         match read {
-            Ok(Recovered::Whole(text, format, None)) => {
-                self.show_document(&text, format, None, None);
-                self.recovered_shown(claim);
-            }
-            Ok(Recovered::Whole(text, _, Some(of))) => {
+            Ok((text, format, None)) => self.show_document(&text, format, None, None),
+            Ok((text, _, Some(of))) => {
                 self.show_document(&text, of.format, Some(of.path), of.stamp);
-                self.recovered_shown(claim);
             }
-            Ok(Recovered::Paged(opened)) => {
-                let name = unread_name(&file);
-                self.open_paged_recovered(claim, &name, *opened);
-            }
-            Err(e) => self.recovery_failed(claim, &e, at_once),
+            Err(e) => return self.recovery_failed(claim, &e, at_once),
         }
+        self.recovered_shown(claim);
     }
 
     /// A damaged file offers its lossy copy; any other failure leaves it for the next start.
@@ -868,25 +863,10 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
 }
 
 /// None for a file that is no recovery file.
-pub(crate) type RecoveredRead = Option<std::io::Result<Recovered>>;
+pub(crate) type RecoveredRead = Option<std::io::Result<(String, Format, Option<document::Origin>)>>;
 
 /// The claim is unlocked when another Notepad holds the file.
 pub(crate) type Rescue = (Claim, RecoveredRead);
-
-pub(crate) enum Recovered {
-    Whole(String, Format, Option<document::Origin>),
-    Paged(Box<crate::paged::Opened>),
-}
-
-fn read_or_page_recovered(file: &Path) -> std::io::Result<Recovered> {
-    match read_recovered(file, MAX_RECOVERED_BYTES) {
-        Ok((text, format)) => Ok(Recovered::Whole(text, format, document::Origin::of(file))),
-        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
-            Ok(Recovered::Paged(Box::new(crate::paged::page_recovered(file))))
-        }
-        Err(e) => Err(e),
-    }
-}
 
 /// Before the start goes on without the settings file and the recovery offers. Tests wait as long
 /// as it takes.

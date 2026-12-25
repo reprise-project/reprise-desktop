@@ -170,7 +170,7 @@ impl Notepad {
                 self.show_document(&text, format, Some(path.clone()), stamp);
                 true
             }
-            Ok(Read::Paged(p, first)) => self.show_paged_from(*p, first, Some(&path), stamp),
+            Ok(Read::Paged(p, first)) => self.show_paged_from(*p, first, &path, stamp),
             Err(e) => return self.open_failed(&path, &e, discarding),
         };
         if !shown {

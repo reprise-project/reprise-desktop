@@ -318,9 +318,6 @@ pub(crate) fn unheld(format: Format) -> std::io::Error {
 /// ([`crate::paged`]).
 pub(crate) const MAX_OPEN_BYTES: u64 = 32 << 20;
 
-/// Editing can grow a document past [`MAX_OPEN_BYTES`].
-pub(crate) const MAX_RECOVERED_BYTES: u64 = 256 << 20;
-
 /// Only a regular file up to `MAX_OPEN_BYTES` that `decode` reads, which an [`Undecodable`] inside
 /// the error says otherwise; a FIFO or device fails without blocking. With the file's stamp.
 pub(crate) fn read_text_as(

@@ -1,10 +1,9 @@
 //! The window over a [`Paged`] file, and the box a long walk shows with its Cancel.
 
 use super::walk::{Found, Outcome, Task, Walk};
-use super::{Change, PAGE_BYTES, Page, Paged};
+use super::{Change, Page, Paged};
 use crate::{Ask, Notepad, Stamp};
 use repriseapp::Reply;
-use reprisefs::recovery::Claim;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
 use reprisekit::tr;
 use reprisexdg::worker::WAIT;
@@ -49,35 +48,7 @@ enum Then {
     Copy(PathBuf),
 }
 
-/// A recovery file opened a page at a time, with its first page read.
-pub(crate) type Opened = io::Result<(Paged, io::Result<Page>)>;
-
-/// Never through a link. Off the loop: the file lies under home.
-pub(crate) fn page_recovered(file: &Path) -> Opened {
-    let mut p =
-        Paged::from_file(reprisefs::ops::open_regular_nofollow(file)?, file, None, PAGE_BYTES)?;
-    let first = p.read(0);
-    Ok((p, first))
-}
-
 impl Notepad {
-    /// Shown as an Untitled document that owns the file: Save As copies the text out and then lets
-    /// the file go. A failure leaves the file for the next start.
-    pub(crate) fn open_paged_recovered(&mut self, claim: Claim, name: &str, opened: Opened) {
-        match opened {
-            Ok((p, first)) => {
-                if self.show_paged_from(p, first, None, None) {
-                    self.rescued = Some(claim);
-                }
-            }
-            Err(e) => {
-                log::warn!("recover {}: {e}", claim.path().display());
-                let text = tr!("recovered-unread", name = name, error = e.to_string());
-                self.fail(&text);
-            }
-        }
-    }
-
     /// On the loop and without a size check; `page_bytes` is a multiple of 4.
     #[cfg(test)]
     pub(crate) fn open_paged_with(
@@ -89,18 +60,18 @@ impl Notepad {
         match Paged::open(path, read_as, page_bytes) {
             Ok(mut p) => {
                 let first = p.read(0);
-                self.show_paged_from(p, first, Some(path), Stamp::of(path));
+                self.show_paged_from(p, first, path, Stamp::of(path));
             }
             Err(e) => self.open_failed(path, &e, None),
         }
     }
 
-    /// `path` is None for Untitled, `first` the first page. False, saying why, for a failed read.
+    /// `first` is the first page. False, saying why, for a failed read.
     pub(crate) fn show_paged_from(
         &mut self,
         paged: Paged,
         first: io::Result<Page>,
-        path: Option<&Path>,
+        path: &Path,
         stamp: Option<Stamp>,
     ) -> bool {
         let page = match first {
@@ -110,13 +81,11 @@ impl Notepad {
                 return false;
             }
         };
-        if let Some(p) = path {
-            self.recent.record(p);
-        }
+        self.recent.record(path);
         self.format = paged.format();
         self.stamped_anew(stamp);
         self.adopt_origin(None);
-        self.path = path.map(Path::to_path_buf);
+        self.path = Some(path.to_path_buf());
         self.open = None;
         self.paged = Some(paged);
         self.show_page(page, At::Top, None);
@@ -320,19 +289,11 @@ impl Notepad {
         Some(Reply::redraw_all())
     }
 
-    /// The view goes on from the copy, on the same page. A recovery file goes only once its text is
-    /// in another file.
-    fn copied(&mut self, path: PathBuf, opened: io::Result<(Paged, Option<Stamp>)>) -> Reply {
+    /// The view goes on from the copy, on the same page.
+    fn copied(&mut self, path: PathBuf, opened: io::Result<(Paged, Option<Stamp>)>) {
         self.recent.record(&path);
-        if !self.rescued_is(&path) {
-            self.forget_rescued();
-        }
         self.adopt_copy(&path, opened);
         self.close_saveas();
-        match self.pending.saved(true) {
-            Some(action) => self.run_pending(action),
-            None => Reply::redraw_all(),
-        }
     }
 
     pub(super) fn adopt_copy(&mut self, path: &Path, opened: io::Result<(Paged, Option<Stamp>)>) {
