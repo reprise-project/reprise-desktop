@@ -89,12 +89,6 @@ impl Daemon {
         if changes.values().any(|c| c.uid == uid) {
             return refuse(link, AccountRefusal::Busy, out);
         }
-        if changes.contains_key(&link) {
-            return out.push(Effect::Log(
-                Level::Warn,
-                format!("a second request on account link {link}; ignoring it"),
-            ));
-        }
         // Anyone but root may clear their own entry, so a user taken out of the group, or one
         // whose group can't be read, can drop it.
         let clearing = nt_hash.is_none();

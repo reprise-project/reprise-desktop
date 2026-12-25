@@ -128,7 +128,7 @@ tokio-rustls = "0.26.6"
 toml = "1"
 toml_edit = "0.25"
 wayland-client = "0.31"
-zbus = "6.1"
+zbus = "6.8"
 # The runtime zbus runs its connections on, for tasks spawned beside them.
 zruntime = { version = "0.2", default-features = false, features = ["helper"] }
 zeroize = "1.9.1"

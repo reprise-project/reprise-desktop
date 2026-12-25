@@ -2,15 +2,9 @@
 //! connection's socket, the RDP exchange so far and the TLS state to install in the kernel.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
-
-/// The user manager listens on it.
-pub fn intake_path(uid: u32) -> PathBuf {
-    PathBuf::from(format!("/run/user/{uid}/reprise-rdp/handover.sock"))
-}
 
 /// Replayed by the server that takes over. A `Pdu` can be the Client Info PDU, which carries the
 /// password.
@@ -189,10 +183,5 @@ mod tests {
         assert!(!shown.contains("171"), "{shown}");
         assert!(!shown.contains("205"), "{shown}");
         assert!(shown.contains(r#"user: "anna""#), "{shown}");
-    }
-
-    #[test]
-    fn intake_path_is_in_the_users_runtime_dir() {
-        assert_eq!(intake_path(1000), PathBuf::from("/run/user/1000/reprise-rdp/handover.sock"));
     }
 }

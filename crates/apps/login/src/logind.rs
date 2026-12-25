@@ -539,7 +539,7 @@ impl Logind {
     /// Held until the fd is dropped.
     pub async fn inhibit(&self, what: &str, why: &str) -> zbus::Result<OwnedFd> {
         let fd = self.manager.inhibit(what, LOGIN_MANAGER_WHO, why, "block").await?;
-        Ok(cloexec(fd.into())?)
+        Ok(fd.into())
     }
 
     pub async fn leader(&self, id: &str) -> Option<u32> {
@@ -858,17 +858,6 @@ fn seat0_rule() -> zbus::Result<zbus::OwnedMatchRule> {
         .path(SEAT0)
         .build()?;
     Ok(rule.into())
-}
-
-/// zbus receives fds without `FD_CLOEXEC`: a worker spawned while one is open would keep it, and
-/// with it the inhibitor.
-fn cloexec(fd: OwnedFd) -> std::io::Result<OwnedFd> {
-    use std::os::fd::AsRawFd;
-    // SAFETY: F_SETFD on an fd this function owns has no other preconditions.
-    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(fd)
 }
 
 fn inhibit_args(inhibit: Inhibit) -> Option<(&'static str, &'static str)> {
@@ -1572,23 +1561,6 @@ mod tests {
                 options: "grp:alt_shift_toggle".into(),
             }
         );
-    }
-
-    #[test]
-    fn a_received_fd_is_closed_on_exec() {
-        use std::os::fd::{AsRawFd, FromRawFd};
-        let mut ends = [0; 2];
-        // SAFETY: `ends` has room for the two fds pipe writes.
-        assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0);
-        // SAFETY: pipe just returned both fds, and nothing else owns them.
-        let (r, _w) = unsafe { (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])) };
-        let flags = |fd: &OwnedFd| {
-            // SAFETY: F_GETFD on an open fd has no other preconditions.
-            unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) }
-        };
-        assert_eq!(flags(&r) & libc::FD_CLOEXEC, 0, "a bare pipe is inherited");
-        let r = cloexec(r).unwrap();
-        assert_eq!(flags(&r) & libc::FD_CLOEXEC, libc::FD_CLOEXEC);
     }
 
     #[test]
