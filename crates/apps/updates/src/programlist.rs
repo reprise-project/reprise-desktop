@@ -12,7 +12,7 @@ use reprisefs::apps::AppId;
 use reprisefs::software::Installation;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::form::{self, CLOSE, Form, Item};
 use reprisekit::controls::listview::{self, Column, Hit, Input, ListView, Row, Took};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::look::Paint;
@@ -37,7 +37,6 @@ const KIND: usize = 1;
 const SIZE: usize = 2;
 
 const ACT: &str = "act";
-const CLOSE: &str = "close";
 
 fn kind_name(k: Kind) -> String {
     match k {

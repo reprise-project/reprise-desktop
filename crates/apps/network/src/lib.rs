@@ -50,7 +50,7 @@ use repriseapp::{
 use reprisebus::airplane::Mode;
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{self, DlgMode, Fields, FileDlg};
-use reprisekit::controls::form;
+use reprisekit::controls::form::{self, CANCEL};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview;
 use reprisekit::controls::msgbox;
@@ -121,13 +121,13 @@ impl VpnWin {
     /// OK greys while NetworkManager answers.
     fn set_saving(&mut self, saving: bool) {
         for page in &mut self.sheet_mut().pages {
-            page.set_enabled(propsheet::OK, !saving);
+            page.set_enabled(form::OK, !saving);
         }
     }
 
     fn saving(&self) -> bool {
         matches!(
-            self.sheet().open().item(propsheet::OK).map(|i| &i.control),
+            self.sheet().open().item(form::OK).map(|i| &i.control),
             Some(form::Control::Button { enabled: false, .. })
         )
     }
@@ -167,7 +167,7 @@ fn passes_saving(ev: &Event, cancels: impl FnOnce(i32, i32) -> bool) -> bool {
 
 fn on_sheet_cancel(sheet: &PropSheet, x: i32, y: i32, ctx: &Ctx) -> bool {
     let px = sheet.open().units().px(ctx.base_px());
-    let cancel = sheet.open().index_of(propsheet::CANCEL);
+    let cancel = sheet.open().index_of(form::CANCEL);
     matches!(
         sheet.hit(x, y, &ctx.text, px),
         Some(propsheet::Hit::Control(h)) if Some(h.item) == cancel
@@ -176,7 +176,7 @@ fn on_sheet_cancel(sheet: &PropSheet, x: i32, y: i32, ctx: &Ctx) -> bool {
 
 fn on_form_cancel(form: &form::Form, x: i32, y: i32, ctx: &Ctx) -> bool {
     let hit = form.hit(x, y, &ctx.text, form.units().px(ctx.base_px()));
-    hit.is_some_and(|h| Some(h.item) == form.index_of("cancel"))
+    hit.is_some_and(|h| Some(h.item) == form.index_of(CANCEL))
 }
 
 #[derive(PartialEq)]

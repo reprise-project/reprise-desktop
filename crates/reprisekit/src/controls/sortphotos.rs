@@ -2,7 +2,7 @@
 //! back through [`set_plan`]; until then the dates are being read ([`set_reading`]).
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{CANCEL, Control, Form, Item, OK};
 use crate::controls::listbox::ListBox;
 use crate::raster::Rect;
 
@@ -17,8 +17,6 @@ const FOLDERS_LABEL: &str = "folderslabel";
 /// The lines under the list, filled from the top.
 pub const NOTES: [&str; 5] = ["note1", "note2", "note3", "note4", "note5"];
 const TIP_NAMES: usize = 10;
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 
 pub const CLIENT: (i32, i32) = (340, 384);
 

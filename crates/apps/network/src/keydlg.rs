@@ -3,7 +3,7 @@ pub mod eap;
 use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -104,7 +104,7 @@ impl KeyDialog {
             remember(KEY_Y),
             status(KEY_Y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect_button(false),
-            Item::push_button("cancel", CANCEL_X, BTN_Y, &kit_tr!("cancel")),
+            Item::push_button(CANCEL, CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
         KeyDialog {
             device: device.into(),
@@ -165,7 +165,7 @@ impl KeyDialog {
             remember(key_y),
             status(key_y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect,
-            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
+            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
         ];
         let mut d = KeyDialog {
             device: device.into(),
@@ -244,7 +244,7 @@ impl KeyDialog {
                     }
                 }
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
         }

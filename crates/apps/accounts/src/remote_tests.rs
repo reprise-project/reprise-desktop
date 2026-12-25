@@ -99,7 +99,7 @@ fn ok(a: &mut AccountsApp, typed: &[(&'static str, &str)]) {
     for (id, text) in typed {
         rdpassword::type_into(d, id, text);
     }
-    let out = d.event(form::Event::Pressed(rdpassword::OK));
+    let out = d.event(form::Event::Pressed(form::OK));
     a.rd_password_outcome(out);
 }
 

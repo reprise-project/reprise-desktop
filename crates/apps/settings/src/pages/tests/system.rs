@@ -3,6 +3,7 @@ use crate::pages::system::{NOTIFICATION_SOUND, SOUND_THEME_NOTE};
 use crate::permissions::{Kind, PermissionAnswer};
 use repriseaudio::sounds::Event;
 use reprisebus::airplane;
+use reprisekit::controls::form;
 
 /// The button sits at the column's left so a page scrolled sideways still shows it. The theme group
 /// holds two rows for the note a page without a sound theme shows.
@@ -1290,7 +1291,7 @@ fn no_remote_desktop_control_shares_an_access_key_with_the_sheet_buttons() {
         | Control::Button { label, .. } => reprisekit::text::access_key(label),
         _ => None,
     };
-    let sheet = [propsheet::OK, propsheet::CANCEL, propsheet::APPLY];
+    let sheet = [form::OK, form::CANCEL, propsheet::APPLY];
     let buttons: Vec<char> = items
         .iter()
         .filter(|it| sheet.contains(&it.id))

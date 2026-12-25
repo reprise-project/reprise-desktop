@@ -541,7 +541,7 @@ impl AddWizard {
             true,
             false,
         );
-        w.form.focus_id(wizard::CANCEL);
+        w.form.focus_id(form::CANCEL);
         w
     }
 
@@ -1397,8 +1397,8 @@ mod tests {
             )
         };
         assert!(!enabled(&w, wizard::NEXT) && !enabled(&w, wizard::BACK));
-        assert!(enabled(&w, wizard::CANCEL));
-        assert_eq!(w.page.form.focus(), w.page.form.index_of(wizard::CANCEL));
+        assert!(enabled(&w, form::CANCEL));
+        assert_eq!(w.page.form.focus(), w.page.form.index_of(form::CANCEL));
         let enter = w.page.form.key(form::Key::Enter);
         assert_eq!(w.event(enter, &s), Outcome::Close, "Enter presses Cancel");
     }

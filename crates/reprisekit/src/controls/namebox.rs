@@ -1,6 +1,6 @@
 //! A box asking for one name. OK is live while the name is not blank.
 
-use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use crate::controls::rowsdlg::{EDIT_H, MARGIN, Rows};
 use crate::textedit::TextEdit;
 
@@ -8,8 +8,6 @@ pub const CLIENT: (i32, i32) = (320, 79);
 
 const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 const NAME: &str = "name";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +34,7 @@ impl NameBox {
                 Control::Edit { edit, first: Default::default(), enabled: true },
             ),
         ];
-        items.extend(ROWS.ok_cancel(OK, CANCEL));
+        items.extend(ROWS.ok_cancel());
         let mut form = Form::new(items);
         form.focus_id(NAME);
         NameBox { form }

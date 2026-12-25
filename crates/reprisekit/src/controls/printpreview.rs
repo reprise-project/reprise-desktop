@@ -3,7 +3,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{self, Form, Item};
+use crate::controls::form::{self, CLOSE, Form, Item};
 use crate::controls::imageview::{self, ImageView, Source, Zoom as ViewZoom};
 use crate::controls::pagesetup;
 use crate::look::Paint;
@@ -19,7 +19,6 @@ pub const NEXT: &str = "next";
 pub const PREVIOUS: &str = "previous";
 pub const ZOOM_IN: &str = "zoomin";
 pub const ZOOM_OUT: &str = "zoomout";
-pub const CLOSE: &str = "close";
 const PAGE: &str = "page";
 const BUTTONS: [&str; 6] = [PRINT, NEXT, PREVIOUS, ZOOM_IN, ZOOM_OUT, CLOSE];
 

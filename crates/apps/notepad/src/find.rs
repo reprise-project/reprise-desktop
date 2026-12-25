@@ -1,6 +1,7 @@
 //! Find, Replace and the not-found box.
 
 use super::*;
+use reprisekit::controls::form;
 
 fn sync_actions(f: &mut Form) {
     let live = !Notepad::field(f, finddlg::QUERY).is_empty();
@@ -145,7 +146,7 @@ impl Notepad {
 
     pub(crate) fn find_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {
         match out {
-            form::Event::Cancel | form::Event::Pressed(finddlg::CANCEL) => {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.find = None;
                 Reply::redraw_all()
             }
@@ -199,7 +200,7 @@ impl Notepad {
 
     pub(crate) fn replace_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {
         match out {
-            form::Event::Cancel | form::Event::Pressed(finddlg::CANCEL) => {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.replace = None;
                 Reply::redraw_all()
             }

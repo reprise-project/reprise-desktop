@@ -6,7 +6,7 @@ use crate::dialog::{self, Prompt};
 use crate::wayland::Target;
 use reprisebus::mutex::lock;
 use reprisekit::classic::widgets::LINE_H;
-use reprisekit::controls::form::{Control, Form, Item};
+use reprisekit::controls::form::{CANCEL, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::treeview::{self, Node, TreeView};
@@ -544,7 +544,7 @@ fn prompt(
             form.set_enabled("frame", on_window);
         })),
         job: None,
-        fit: Some(FormScroll::new(&["share", "cancel"], lay).head(&["prompt"])),
+        fit: Some(FormScroll::new(&["share", CANCEL], lay).head(&["prompt"])),
         on_token: None,
         asked_by: None,
         answered: false,

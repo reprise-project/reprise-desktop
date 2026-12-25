@@ -6,7 +6,7 @@ use std::cell::Cell;
 use reprisefs::udisks::{Error, ErrorKind};
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -221,10 +221,10 @@ impl Unlock {
         items.extend([
             Item::label_at("caps_lock", LABEL_X, caps_y, status_w, "").live(),
             Item::label_at("status", LABEL_X, status_y, status_w, "").live(),
-            Item::push_button("ok", OK_X, BTN_Y + dy, &reprisekit::kit_tr!("ok"))
+            Item::push_button(OK, OK_X, BTN_Y + dy, &reprisekit::kit_tr!("ok"))
                 .enabled(false)
                 .default(),
-            Item::push_button("cancel", CANCEL_X, BTN_Y + dy, &reprisekit::kit_tr!("cancel")),
+            Item::push_button(CANCEL, CANCEL_X, BTN_Y + dy, &reprisekit::kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         form.focus_id("passphrase");
@@ -260,7 +260,7 @@ impl Unlock {
                 self.sync_ok();
                 Outcome::Redraw
             }
-            form::Event::Pressed("ok") | form::Event::Default => {
+            form::Event::Pressed(OK) | form::Event::Default => {
                 if !self.can_submit() {
                     return Outcome::None;
                 }
@@ -278,7 +278,7 @@ impl Unlock {
                 self.sync_ok();
                 Outcome::Submit(pass)
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => {
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => {
                 self.wipe();
                 Outcome::Cancel
             }
@@ -408,8 +408,8 @@ impl Unlock {
 
     fn sync_ok(&mut self) {
         let on = self.can_submit();
-        let focused = self.form.focus() == self.form.index_of("ok");
-        self.form.set_enabled("ok", on);
+        let focused = self.form.focus() == self.form.index_of(OK);
+        self.form.set_enabled(OK, on);
         if focused && !on {
             self.form.focus_id("passphrase");
         }

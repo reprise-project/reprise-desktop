@@ -4,7 +4,7 @@ use reprisebus::services::Manager;
 
 use crate::services::LogError;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
 use reprisekit::controls::multiedit::{MultiEdit, Pos};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -14,7 +14,6 @@ pub const CLIENT: (i32, i32) = (600, 400);
 const MARGIN: i32 = 8;
 pub const TEXT: &str = "text";
 pub const REFRESH: &str = "refresh";
-pub const CLOSE: &str = "close";
 
 pub struct Log {
     pub manager: Manager,

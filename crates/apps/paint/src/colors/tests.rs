@@ -2,6 +2,7 @@ use super::*;
 use crate::tests::{key, press, release, test_ctx};
 use repriseapp::{BTN_LEFT, BTN_RIGHT};
 use reprisekit::controls::colordlg::{self, BASIC, Grid};
+use reprisekit::controls::form;
 use reprisekit::controls::palette;
 use reprisekit::textedit::keysym;
 
@@ -52,7 +53,7 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
     assert_eq!(p.custom[0], picked);
     assert_eq!(state::custom_colors(&path)[0], picked, "kept as it is added");
-    let at = button(&p, colordlg::OK);
+    let at = button(&p, form::OK);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
     assert!(p.edit_colors.is_none());
     assert_eq!(p.doc.primary, picked.argb());

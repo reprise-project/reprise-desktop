@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::combo::ListItem;
-use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -129,7 +129,7 @@ impl EapDialog {
             Item::push_button("connect", CONNECT_X, BTN_Y, &tr!("folder-connect"))
                 .enabled(false)
                 .default(),
-            Item::push_button("cancel", CANCEL_X, BTN_Y, &kit_tr!("cancel")),
+            Item::push_button(CANCEL, CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
         let mut d = EapDialog {
             device: device.into(),
@@ -137,7 +137,7 @@ impl EapDialog {
             ap: ap.into(),
             hidden: false,
             form: super::armed(items),
-            fit: FormScroll::new(&["connect", "cancel"], lay)
+            fit: FormScroll::new(&["connect", CANCEL], lay)
                 .head(&["intro"])
                 .inset(0, BTN_Y - (STATUS_Y + LINE_H)),
             refit: false,
@@ -262,7 +262,7 @@ impl EapDialog {
                 Some(e) => Outcome::Connect(Box::new(e)),
                 None => Outcome::None,
             },
-            form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Pressed(id) => PATHS
                 .into_iter()
                 .find(|p| id.strip_suffix("_browse") == Some(p))

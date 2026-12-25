@@ -2,7 +2,7 @@
 //! rows and hands them back through [`set_rows`] whenever the bookmarks change.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{CLOSE, Control, Form, Item};
 use crate::controls::listbox::ListBox;
 use crate::raster::Rect;
 
@@ -23,7 +23,6 @@ pub const RENAME: &str = "rename";
 pub const DELETE: &str = "delete";
 pub const UP: &str = "up";
 pub const DOWN: &str = "down";
-pub const CLOSE: &str = "close";
 
 pub const CLIENT: (i32, i32) = (360, 290);
 

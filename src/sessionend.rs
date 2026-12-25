@@ -2881,6 +2881,7 @@ fn holder_heard(who: &str, why: &str, shutdown_only: bool, pid: Option<i32>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::form;
 
     #[test]
     fn a_failing_poll_read_warns_once_per_outage() {
@@ -5187,7 +5188,7 @@ mod tests {
 
     #[test]
     fn one_click_on_the_box_answers_it_while_a_question_has_the_keyboard() {
-        for button in [endsession::CANCEL, endsession::END_NOW] {
+        for button in [form::CANCEL, endsession::END_NOW] {
             let (mut h, mut c, [_, letter]) = two_programs();
             for _ in 0..2 {
                 hear(&mut h.state, Vec::new());

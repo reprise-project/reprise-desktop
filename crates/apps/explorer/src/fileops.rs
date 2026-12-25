@@ -24,6 +24,7 @@ use reprisefs::stillfile;
 use reprisefs::trash::{Arrival, Bins};
 use reprisefs::undo::{Hold, Label, Undoable};
 use reprisekit::controls::copyprogress::Kind;
+use reprisekit::controls::form;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::openwith::{Check, OpenWith, Program, Target};
@@ -1622,7 +1623,7 @@ impl Explorer {
         if ask.asker.others().0 > 0 {
             // The box comes up by itself once a photo's files are compared: an Enter typed before it
             // is seen must not be its Yes.
-            ask.focus = Some(replacebox::CANCEL);
+            ask.focus = Some(form::CANCEL);
         }
         Some(self.open_replace(ask, read, ctx))
     }

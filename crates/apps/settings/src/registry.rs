@@ -431,8 +431,8 @@ mod tests {
     /// key there.
     #[test]
     fn no_page_gives_an_access_key_twice() {
-        use reprisekit::controls::form::Control;
-        use reprisekit::controls::propsheet::{APPLY, CANCEL, OK, RESTORE};
+        use reprisekit::controls::form::{CANCEL, Control, OK};
+        use reprisekit::controls::propsheet::{APPLY, RESTORE};
         use reprisekit::text::{access_key, split_mnemonic};
         let row = [
             (RESTORE, reprisekit::kit_tr!("restore-defaults")),

@@ -458,20 +458,18 @@ impl Printing {
             return Step::reply(Reply::none());
         };
         match (win, out) {
-            (PREFS, form::Event::Cancel | form::Event::Pressed(printprefs::CANCEL)) => {
+            (PREFS, form::Event::Cancel | form::Event::Pressed(form::CANCEL)) => {
                 self.prefs_closed(None)
             }
-            (PREFS, form::Event::Default | form::Event::Pressed(printprefs::OK)) => {
+            (PREFS, form::Event::Default | form::Event::Pressed(form::OK)) => {
                 let sheet = self.dialog(PREFS).cloned();
                 self.prefs_closed(sheet.as_ref())
             }
-            (_, form::Event::Cancel | form::Event::Pressed(pagesetup::CANCEL)) => {
+            (_, form::Event::Cancel | form::Event::Pressed(form::CANCEL)) => {
                 self.close();
                 Step::reply(Reply::redraw_all())
             }
-            (PAGE_SETUP, form::Event::Default | form::Event::Pressed(pagesetup::OK)) => {
-                self.setup_ok()
-            }
+            (PAGE_SETUP, form::Event::Default | form::Event::Pressed(form::OK)) => self.setup_ok(),
             (PRINT, form::Event::Default | form::Event::Pressed(printdlg::PRINT)) => {
                 let poster = self.poster(ctx);
                 self.print_ok(poster)
@@ -1529,7 +1527,7 @@ mod tests {
         assert_eq!(p.children()[1].id, PREFS);
         assert_eq!(p.parent(PREFS), Some(PRINT));
         p.dialog_mut(PREFS).expect("the sheet").set_combo(SIDES, 1);
-        click_in(&mut p, PREFS, printprefs::OK, &mut ctx);
+        click_in(&mut p, PREFS, form::OK, &mut ctx);
         assert_eq!(p.children().len(), 1, "OK closes the sheet alone");
         assert_eq!(prefs(&p).changes(), two_sided);
 
@@ -1537,7 +1535,7 @@ mod tests {
         let sheet = p.dialog_mut(PREFS).expect("the sheet");
         assert_eq!(sheet.combo_selected(SIDES), Some(1), "it reopens on the pick");
         sheet.set_combo(SIDES, 0);
-        click_in(&mut p, PREFS, printprefs::CANCEL, &mut ctx);
+        click_in(&mut p, PREFS, form::CANCEL, &mut ctx);
         assert_eq!(prefs(&p).changes(), two_sided, "Cancel keeps the last OK");
 
         let key = |sym| {
@@ -1588,7 +1586,7 @@ mod tests {
         }
         click(&mut p, printpreview::ZOOM_IN, &mut ctx);
         assert_eq!(preview(&p).zoom, Zoom::Actual, "Zoom In zooms in");
-        click(&mut p, printpreview::CLOSE, &mut ctx);
+        click(&mut p, form::CLOSE, &mut ctx);
         assert!(p.children().is_empty(), "Close closes the preview");
     }
 }

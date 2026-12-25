@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::form;
 
 #[test]
 fn a_config_written_elsewhere_shows_on_the_open_sheet_and_apply_keeps_it() {
@@ -115,7 +116,7 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
     };
     assert!(lit(&a, Page::Sound) && lit(&a, Page::Taskbar));
     let at = a.sheet.pages[Page::Sound.index()].item(propsheet::RESTORE).unwrap().rect;
-    let ok = a.sheet.pages[Page::Sound.index()].item(propsheet::OK).unwrap().rect;
+    let ok = a.sheet.pages[Page::Sound.index()].item(form::OK).unwrap().rect;
     assert_eq!(at, reprisekit::raster::Rect::new(164, 498, 96, 23), "under the page's left edge");
     assert_eq!(at.y, ok.y, "on the button row");
     assert!(!lit(&a, Page::Cursor), "nothing there is off its default");

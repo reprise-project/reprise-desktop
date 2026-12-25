@@ -1,6 +1,6 @@
 use reprisekit::classic::widgets::BUTTON_W;
 use reprisekit::controls::combo::{Combo, ListItem};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::hotkey::{Chord, HotKey};
 use reprisekit::controls::rowsdlg::{COMBO_H, EDIT_H, MARGIN, Rows};
 use reprisekit::raster::Rect;
@@ -20,8 +20,6 @@ const KEYS_W: i32 = CLEAR_X - 6 - ROWS.field_x();
 
 pub const KEYS: &str = "keys";
 pub const CLEAR: &str = "clear";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 
 fn hint() -> [String; 2] {
     [
@@ -89,7 +87,7 @@ impl ShortcutDialog {
                 Control::Lines(hint().to_vec()),
             ),
         ];
-        items.extend(ROWS.ok_cancel(OK, CANCEL));
+        items.extend(ROWS.ok_cancel());
         let mut d = ShortcutDialog { form: Form::new(items), title, others, program: false };
         d.sync();
         d

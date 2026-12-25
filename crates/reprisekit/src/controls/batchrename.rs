@@ -2,7 +2,7 @@
 //! back through [`set_preview`], or says why there are none yet through [`set_status`].
 
 use crate::classic::widgets::BUTTON_W;
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{CANCEL, Control, Form, Item, OK};
 use crate::controls::formscroll::FormScroll;
 use crate::controls::listbox::ListBox;
 use crate::raster::Rect;
@@ -26,8 +26,6 @@ pub const PREVIEW: &str = "preview";
 pub const STATUS: &str = "status";
 /// The notes under the status.
 const MORE: [&str; 3] = ["along", "left", "loading"];
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 
 /// As wide as a preview row of two names by date, `2024-07-15 20.05.00 (12).jpg`, beside its
 /// scroll bar and notes.

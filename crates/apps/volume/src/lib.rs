@@ -711,12 +711,12 @@ impl Volume {
                 p.changed(id, &self.snapshot);
                 Reply::redraw()
             }
-            form::Event::Default | form::Event::Pressed(dialogs::OK) => {
+            form::Event::Default | form::Event::Pressed(form::OK) => {
                 let o = p.options(&self.opts);
                 self.props = None;
                 Reply { size: self.set_options(o, ctx), ..Reply::redraw_all() }
             }
-            form::Event::Cancel | form::Event::Pressed(dialogs::CANCEL) => {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.props = None;
                 Reply::redraw_all()
             }
@@ -735,7 +735,7 @@ impl Volume {
         };
         match form_input(f, &ev, ctx) {
             Some(
-                form::Event::Default | form::Event::Cancel | form::Event::Pressed(dialogs::CLOSE),
+                form::Event::Default | form::Event::Cancel | form::Event::Pressed(form::CLOSE),
             ) => {
                 self.advanced = None;
                 Reply::redraw_all()

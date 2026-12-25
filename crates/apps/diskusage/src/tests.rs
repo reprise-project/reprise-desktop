@@ -1,5 +1,6 @@
 use super::*;
 use reprisebus::mutex::lock;
+use reprisekit::controls::form;
 use reprisekit::pointer::Interaction;
 use std::fs;
 use std::time::Duration;
@@ -643,10 +644,10 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     c.set_checked(Part::Thumbnails, true);
     c.sync();
     assert!(!c.checked(Part::Thumbnails), "a greyed row stays unchecked");
-    assert!(on(&c.form, cleanup::OK));
+    assert!(on(&c.form, form::OK));
     c.set_checked(Part::RecycleBin, false);
     c.sync();
-    assert!(!on(&c.form, cleanup::OK));
+    assert!(!on(&c.form, form::OK));
     assert!(c.picked().is_empty());
     let u = reprisekit::theme::TextUnits::new(26, 13);
     let crash_row = u.len(68 + 2 + 2 * 17 + 8);
@@ -715,7 +716,7 @@ fn parts_that_need_an_administrator_shield_ok_and_say_what_goes() {
         let found = Found { size: 2048, removable: true, ..Found::default() };
         c.found(part, found);
     }
-    let shield = |c: &Cleanup| c.form.item(cleanup::OK).unwrap().shield;
+    let shield = |c: &Cleanup| c.form.item(form::OK).unwrap().shield;
     assert!(!c.checked(Part::Packages) && !c.checked(Part::Journals));
     assert!(!shield(&c), "nothing picked needs one");
     for part in [Part::RecycleBin, Part::Thumbnails] {

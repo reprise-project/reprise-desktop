@@ -3,7 +3,7 @@
 
 use crate::access::{ROOT, Tree, accesskit::NodeId};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
-use crate::controls::form::{self, Form, Item};
+use crate::controls::form::{self, CANCEL, CLOSE, Form, Item};
 use crate::controls::listview::{self, Column, Group, ListView, Rows};
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
@@ -15,8 +15,6 @@ use std::borrow::Cow;
 
 pub const CLIENT: (i32, i32) = (520, 392);
 pub const IMPORT: &str = "import";
-pub const CANCEL: &str = "cancel";
-pub const CLOSE: &str = "close";
 const SOURCE: &str = "source";
 const SOURCE_LABEL: &str = "source_label";
 const HEAD: &str = "head";

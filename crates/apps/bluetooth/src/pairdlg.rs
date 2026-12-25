@@ -3,7 +3,7 @@
 //! device only through its "trust" box, and shows a code to type only after Allow.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Form, Item, OK};
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -14,8 +14,6 @@ use crate::passkey;
 
 pub const CLIENT: (i32, i32) = (380, 200);
 const BODY: Rect = Rect::new(12, 12, CLIENT.0 - 24, CLIENT.1 - 24 - BUTTON_H - 12);
-const OK: &str = "ok";
-const CANCEL: &str = "cancel";
 const TRUST: &str = "trust";
 
 pub struct PairDialog {

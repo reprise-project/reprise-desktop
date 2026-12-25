@@ -3,7 +3,7 @@
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::combo::COMBO_H;
-use crate::controls::form::{self, Event, Form, Item};
+use crate::controls::form::{self, CANCEL, Event, Form, Item, OK};
 use crate::look::Paint;
 use crate::powerpanel::{Choice, Panel, Part, restart_into_label, updates_label};
 use crate::raster::{Canvas, Rect};
@@ -16,8 +16,6 @@ pub const CHOICE: &str = "choice";
 pub const TIP: &str = "tip";
 pub const UPDATES: &str = "updates";
 pub const RESTART_INTO: &str = "restart-into";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub const HELP: &str = "help";
 
 #[derive(Clone, Debug, PartialEq)]

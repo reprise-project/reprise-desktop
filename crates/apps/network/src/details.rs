@@ -2,7 +2,7 @@
 //! not follow later changes.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::form::{self, CLOSE, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
@@ -57,12 +57,12 @@ impl Details {
         let shown = rows.len().min(LABELS.len()) as i32;
         let btn_y = TOP + shown * ROW_H + BUTTON_GAP_Y;
         items.push(
-            Item::push_button("close", W - MARGIN - BUTTON_W, btn_y, &kit_tr!("close")).default(),
+            Item::push_button(CLOSE, W - MARGIN - BUTTON_W, btn_y, &kit_tr!("close")).default(),
         );
         let mut form = Form::new(items);
         let top = btn_y - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, top, W, btn_y + BUTTON_H + MARGIN - top));
-        form.focus_id("close");
+        form.focus_id(CLOSE);
         Details { form, client: (W, btn_y + BUTTON_H + MARGIN) }
     }
 
@@ -72,7 +72,7 @@ impl Details {
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
-            form::Event::Pressed("close") | form::Event::Default | form::Event::Cancel => {
+            form::Event::Pressed(CLOSE) | form::Event::Default | form::Event::Cancel => {
                 Outcome::Close
             }
             form::Event::Redraw => Outcome::Redraw,

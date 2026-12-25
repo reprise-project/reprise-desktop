@@ -8,15 +8,13 @@ use repriseapp::resizeform::{self, number};
 use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{self, Combo};
-use reprisekit::controls::form::{CHECK, Control, Item, Part};
+use reprisekit::controls::form::{CANCEL, CHECK, Control, Item, OK, Part};
 use reprisekit::controls::msgbox;
 use reprisekit::textedit::{TextEdit, keysym};
 use std::time::Instant;
 
 pub const MAX_SIDE: i32 = resizeform::MAX_SIDE;
 
-const OK: &str = "ok";
-const CANCEL: &str = "cancel";
 const WIDTH: &str = "width";
 const HEIGHT: &str = "height";
 const SKEW_H: &str = "skew-h";

@@ -5,8 +5,8 @@ use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::settings;
 use repriseapp::{Ctx, Reply};
-use reprisekit::controls::columnpick::{CANCEL, ColumnPick, DOWN, OK, Row, UP};
-use reprisekit::controls::form;
+use reprisekit::controls::columnpick::{ColumnPick, DOWN, Row, UP};
+use reprisekit::controls::form::{self, CANCEL, OK};
 use reprisekit::controls::shellview::Field;
 use reprisekit::tr;
 

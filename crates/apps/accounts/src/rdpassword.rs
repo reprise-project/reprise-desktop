@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::fmt;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::remotepassword::Action;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -22,8 +22,6 @@ const LABEL_DY: i32 = 4;
 const CANCEL_X: i32 = W - MARGIN - BUTTON_W;
 const OK_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub const LOGIN: &str = "login_password";
 pub const NEW: &str = "remote_password";
 pub const CONFIRM: &str = "confirm";

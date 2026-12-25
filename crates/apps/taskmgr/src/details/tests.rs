@@ -6,6 +6,7 @@ use crate::sockets::{Proto, Socket, State};
 use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, pins, proc, sent, themed_ctx};
 use crate::{Act, Page, TaskMgr, worker};
 use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput};
+use reprisekit::controls::form;
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 use reprisekit::textedit::keysym;
@@ -655,7 +656,7 @@ fn the_list_is_the_tab_stop_between_the_strip_and_close_and_takes_the_arrows() {
     assert_eq!(s.lists.threads.list.selected(), Some(1), "Down from the first row");
     assert_eq!(s.list_input(&key(keysym::TAB, false), &ctx), taken);
     assert!(!s.lists.focused);
-    assert_eq!(s.sheet.open().focus(), s.sheet.open().index_of(propsheet::OK), "Close");
+    assert_eq!(s.sheet.open().focus(), s.sheet.open().index_of(form::OK), "Close");
     assert_eq!(s.list_input(&key(keysym::TAB, true), &ctx), taken, "Shift+Tab back");
     assert!(s.lists.focused);
     s.list_input(&key(keysym::TAB, true), &ctx);

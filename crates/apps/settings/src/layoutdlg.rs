@@ -2,7 +2,7 @@
 
 use reprisefs::xkb::Layout;
 use reprisekit::controls::combo::{Combo, ListItem};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::rowsdlg::{COMBO_H, MARGIN, Rows};
 use reprisekit::tr;
 
@@ -12,8 +12,6 @@ const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 const ROW_Y: [i32; 2] = [MARGIN, MARGIN + 28];
 const DROP_ROWS: usize = 12;
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub(crate) const LAYOUT: &str = "layout";
 const VARIANT: &str = "variant";
 
@@ -62,7 +60,7 @@ impl LayoutDialog {
             ROWS.label("variant_l", ROW_Y[1], &tr!("layoutdlg-variant")),
             combo(VARIANT, ROW_Y[1], variant_items(layouts.get(first)), 0),
         ];
-        items.extend(ROWS.ok_cancel(OK, CANCEL));
+        items.extend(ROWS.ok_cancel());
         let mut form = Form::new(items);
         form.set_enabled(OK, !layouts.is_empty());
         LayoutDialog { form, layouts }

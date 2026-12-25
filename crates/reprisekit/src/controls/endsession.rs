@@ -1,5 +1,5 @@
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{self, Control, Event, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Event, Form, Item};
 use crate::controls::listbox::{self, ListBox};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -7,7 +7,6 @@ use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 
 pub const END_NOW: &str = "end_now";
-pub const CANCEL: &str = "cancel";
 pub const LIST: &str = "list";
 const INTRO: &str = "intro";
 const OUTRO: &str = "outro";

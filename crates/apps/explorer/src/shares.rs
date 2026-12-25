@@ -406,11 +406,11 @@ impl Explorer {
                 nc::follow(&mut b.form);
                 Reply::redraw()
             }
-            (Some(_), form::Event::Pressed(nc::CANCEL) | form::Event::Cancel) => {
+            (Some(_), form::Event::Pressed(form::CANCEL) | form::Event::Cancel) => {
                 self.dismiss_up(ctx)
             }
-            (Some(Dialog::Connect(b)), form::Event::Pressed(nc::OK) | form::Event::Default) => {
-                if !nc::enabled(&b.form, nc::OK) {
+            (Some(Dialog::Connect(b)), form::Event::Pressed(form::OK) | form::Event::Default) => {
+                if !nc::enabled(&b.form, form::OK) {
                     return Reply::none();
                 }
                 let typed = b.form.edit_text(nc::ADDRESS).trim().to_string();
@@ -434,8 +434,8 @@ impl Explorer {
                     None => Reply::redraw_all(),
                 }
             }
-            (Some(Dialog::Login(b)), form::Event::Pressed(nc::OK) | form::Event::Default) => {
-                if !nc::enabled(&b.form, nc::OK) {
+            (Some(Dialog::Login(b)), form::Event::Pressed(form::OK) | form::Event::Default) => {
+                if !nc::enabled(&b.form, form::OK) {
                     return Reply::none();
                 }
                 let creds = b.credentials();
@@ -739,7 +739,7 @@ pub(crate) mod tests {
         let Some(Dialog::Connect(b)) = ex.dialog() else {
             panic!("Connect to Server is back while the server checks the password");
         };
-        assert!(!nc::enabled(&b.form, nc::OK), "still busy");
+        assert!(!nc::enabled(&b.form, form::OK), "still busy");
 
         tx.send(Step::Login(login(true))).unwrap();
         ex.poll_connection(&mut ctx);
@@ -782,7 +782,7 @@ pub(crate) mod tests {
             panic!("Connect to Server stays up");
         };
         assert_eq!(status(&b.form), "'nas' refused the connection.");
-        assert!(nc::enabled(&b.form, nc::ADDRESS) && nc::enabled(&b.form, nc::OK));
+        assert!(nc::enabled(&b.form, nc::ADDRESS) && nc::enabled(&b.form, form::OK));
         assert_eq!(b.form.edit_text(nc::ADDRESS), "smb://nas/public");
     }
 

@@ -117,7 +117,7 @@ impl Sheet {
             lists: lists::Lists::new(),
         };
         for page in &mut s.sheet.pages {
-            page.focus_id(propsheet::OK);
+            page.focus_id(form::OK);
         }
         s.show_row(row, None);
         s

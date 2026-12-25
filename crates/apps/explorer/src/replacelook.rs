@@ -10,6 +10,7 @@ use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs};
 use repriseapp::{Ctx, Reply};
 use reprisebus::mutex::lock;
 use reprisefs::replace::{FileAt, PartRead, Same};
+use reprisekit::controls::form;
 use reprisekit::controls::{replacebox, shellview};
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -283,7 +284,7 @@ impl Explorer {
         let choice = c.choice;
         let reply = self.replace_decided(choice, Some(same), ctx);
         // The next question comes up by itself: an Enter typed before it is seen must not be its Yes.
-        let focus = Some(replacebox::CANCEL);
+        let focus = Some(form::CANCEL);
         match self.dialogs.up_mut() {
             Some(Dialog::Replace(r)) => r.focus = focus,
             Some(Dialog::Reading(r)) => r.0.focus = focus,

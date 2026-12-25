@@ -13,7 +13,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Form, Item};
 use crate::controls::formscroll::{FormScroll, Lay};
 use crate::controls::navbuttons;
 use crate::look::Paint;
@@ -24,7 +24,6 @@ use accesskit::NodeId;
 
 pub const BACK: &str = "back";
 pub const NEXT: &str = "next";
-pub const CANCEL: &str = "cancel";
 
 // Client coordinates.
 pub const CLIENT: (i32, i32) = (497, 360);

@@ -547,8 +547,8 @@ impl Explorer {
                 self.read_sort_dates(ctx);
                 Reply::redraw()
             }
-            form::Event::Cancel | form::Event::Pressed(sortbox::CANCEL) => self.dismiss_up(ctx),
-            form::Event::Default | form::Event::Pressed(sortbox::OK) => {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.dismiss_up(ctx),
+            form::Event::Default | form::Event::Pressed(form::OK) => {
                 let moves = s.plan().map(|plan| plan.moves).unwrap_or_default();
                 if moves.is_empty() {
                     return Reply::none();
@@ -1309,7 +1309,7 @@ pub(crate) mod tests {
     #[test]
     fn a_question_about_a_photo_that_took_a_while_has_the_focus_on_cancel() {
         let files = ["a.jpg", "b.jpg", "b.nef", "c.jpg"];
-        for (late, focus) in [(true, Some(replacebox::CANCEL)), (false, None)] {
+        for (late, focus) in [(true, Some(form::CANCEL)), (false, None)] {
             let mut ctx = test_ctx();
             let (t, mut ex) = sorted((&files, &files, &[]), &mut ctx);
             let before = held(t.path());
@@ -1329,7 +1329,7 @@ pub(crate) mod tests {
             }
             assert_eq!(focused, [focus, None]);
             ex.held = None;
-            ex.dialog_outcome(form::Event::Pressed(replacebox::CANCEL), &mut ctx);
+            ex.dialog_outcome(form::Event::Pressed(form::CANCEL), &mut ctx);
             ends(&mut ex, &mut ctx);
             assert_eq!(held(t.path()), before);
         }

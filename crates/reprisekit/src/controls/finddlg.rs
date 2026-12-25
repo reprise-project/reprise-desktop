@@ -1,7 +1,7 @@
 //! The Find and Replace dialogs, in client coordinates.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{Form, Item};
+use crate::controls::form::{CANCEL, Form, Item};
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
@@ -13,7 +13,6 @@ pub const DOWN: &str = "down";
 pub const FIND_NEXT: &str = "findnext";
 pub const REPLACE: &str = "replace";
 pub const REPLACE_ALL: &str = "replaceall";
-pub const CANCEL: &str = "cancel";
 
 pub const FIND_CLIENT: (i32, i32) = (354, 102);
 pub const REPLACE_CLIENT: (i32, i32) = (345, 154);

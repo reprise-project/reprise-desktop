@@ -1,5 +1,5 @@
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::updown::{self, UpDown};
 use reprisekit::raster::Rect;
 use reprisekit::saver::{Kind, Options};
@@ -13,8 +13,6 @@ const W: i32 = 300;
 const MARGIN: i32 = 12;
 const FIELD_X: i32 = MARGIN + 104;
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 const SPEED: &str = "speed";
 const COUNT: &str = "count";
 const CYCLE: &str = "cycle";

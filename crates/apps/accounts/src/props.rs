@@ -358,7 +358,7 @@ impl Props {
             self.pending_admin() != self.user.admin || self.pending_remote() != self.user.remote;
         let shield = self.standard && (!self.user.you || administers);
         for page in &mut self.sheet.pages {
-            page.set_enabled(propsheet::OK, !self.busy);
+            page.set_enabled(form::OK, !self.busy);
             page.set_shield(propsheet::APPLY, shield);
         }
     }
@@ -1157,7 +1157,7 @@ mod tests {
             let page = &p.sheet.pages[TAB_PASSWORD];
             let bottom = page.items.iter().filter(|i| i.id.starts_with("remote_"));
             let bottom = bottom.map(|i| i.rect.bottom()).max().unwrap();
-            let ok = page.item(propsheet::OK).unwrap().rect;
+            let ok = page.item(form::OK).unwrap().rect;
             assert!(bottom + 10 <= ok.y, "{you}: {bottom} against {ok:?}");
         }
     }
@@ -1181,7 +1181,7 @@ mod tests {
         assert!(p.show_fingers(fingers.clone()));
         assert!(!p.show_fingers(fingers), "the same page again changes nothing");
         let page = &p.sheet.pages[TAB_FINGERS];
-        let ok = page.item(propsheet::OK).unwrap().rect;
+        let ok = page.item(form::OK).unwrap().rect;
         let bottom = page.items.iter().filter(|i| i.rect.y < ok.y);
         let bottom = bottom.map(|i| i.rect.bottom()).max().unwrap();
         assert!(bottom + 10 <= ok.y, "{bottom} against {ok:?}");
@@ -1343,7 +1343,7 @@ mod tests {
         p.set_busy(true);
         let ok_lit = |p: &Props| {
             matches!(
-                p.sheet.pages[TAB_GENERAL].item(propsheet::OK).map(|i| &i.control),
+                p.sheet.pages[TAB_GENERAL].item(form::OK).map(|i| &i.control),
                 Some(Control::Button { enabled: true, .. })
             )
         };

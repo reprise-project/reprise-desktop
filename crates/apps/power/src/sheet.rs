@@ -1307,7 +1307,7 @@ mod tests {
         let page_bottom = CLIENT.1 - 36;
         for (t, page) in s.sheet.pages.iter().enumerate() {
             for item in &page.items {
-                if [propsheet::OK, propsheet::CANCEL, propsheet::APPLY].contains(&item.id) {
+                if [form::OK, form::CANCEL, propsheet::APPLY].contains(&item.id) {
                     continue;
                 }
                 let r = item.rect;
@@ -1421,7 +1421,7 @@ mod tests {
         let mut s = fresh();
         let first = s.sheet.open().focus();
         assert_eq!(first.map(|i| s.sheet.open().items[i].id), Some("profile"));
-        assert!(s.sheet.focus_control(propsheet::CANCEL));
+        assert!(s.sheet.focus_control(form::CANCEL));
         s.show_again(TAB_SCHEMES);
         assert_eq!(s.sheet.open().focus(), first);
         assert!(!s.sheet.tabs.focused);
@@ -1448,9 +1448,9 @@ mod tests {
         let dx = s.sheet.list_advance();
         assert!(dx > 0, "the pane pushes the pages over");
         let page = &s.sheet.pages[TAB_SCHEMES];
-        let buttons = [propsheet::OK, propsheet::CANCEL, propsheet::APPLY];
+        let buttons = [form::OK, form::CANCEL, propsheet::APPLY];
         // The page's frame ends 6 px above the OK button.
-        let bottom = page.item(propsheet::OK).expect("the OK button").rect.y - 6;
+        let bottom = page.item(form::OK).expect("the OK button").rect.y - 6;
         for item in page.items.iter().filter(|it| !buttons.contains(&it.id)) {
             let r = item.rect;
             assert!(r.x >= 6 + dx && r.right() <= CLIENT.0 - 6 + dx, "{}: {r:?}", item.id);

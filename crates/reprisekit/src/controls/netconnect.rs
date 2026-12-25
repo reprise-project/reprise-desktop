@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{CANCEL, Control, Form, Item, OK};
 use crate::raster::{Canvas, Rect};
 use crate::textedit::TextEdit;
 
@@ -14,8 +14,6 @@ pub const DOMAIN: &str = "domain";
 pub const PASSWORD: &str = "password";
 pub const REMEMBER: &str = "remember";
 pub const STATUS: &str = "status";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 
 pub fn connect_title() -> String {
     tr!("netconnect-connect-title")

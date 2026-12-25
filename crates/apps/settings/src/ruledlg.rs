@@ -4,7 +4,7 @@
 use repriseapp::heads::Head;
 use repriseconf::displays::{Monitor, monitor_ids};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::updown::{self, UpDown};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -26,8 +26,6 @@ const SETS_H: i32 = 230;
 const BUTTON_Y: i32 = SETS_Y + SETS_H + 10;
 pub const CLIENT: (i32, i32) = (W, BUTTON_Y + BUTTON_H + MARGIN);
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub const WINDOWS: &str = "wr_windows";
 pub const APP_ID: &str = "wr_app_id";
 pub const TITLE: &str = "wr_title";

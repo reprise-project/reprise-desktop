@@ -1757,7 +1757,7 @@ mod tests {
         a.event(PROPS, key(keysym::RETURN, false), &mut ctx);
         assert_eq!(rx.try_recv().ok(), Some(alias.clone()));
         assert!(a.props.is_some(), "the sheet waits for BlueZ");
-        assert!(!sheet_button_enabled(&a, propsheet::OK));
+        assert!(!sheet_button_enabled(&a, form::OK));
         assert!(!sheet_button_enabled(&a, propsheet::APPLY));
 
         bus_says(&mut a, [ran(alias, 1)]);
@@ -1779,7 +1779,7 @@ mod tests {
         assert_eq!(p.window_title(), "Cans Properties");
         assert_eq!(a.error.win().and_then(|w| a.parent(w)), Some(PROPS));
         assert!(sheet_button_enabled(&a, propsheet::APPLY), "the rename can be sent again");
-        assert!(sheet_button_enabled(&a, propsheet::OK));
+        assert!(sheet_button_enabled(&a, form::OK));
     }
 
     #[test]
@@ -1810,13 +1810,13 @@ mod tests {
         let alias = rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
         assert_eq!(rx.try_recv().ok(), Some(alias.clone()));
-        assert!(!sheet_button_enabled(&a, propsheet::OK), "OK greys while the rename waits");
+        assert!(!sheet_button_enabled(&a, form::OK), "OK greys while the rename waits");
         assert!(!sheet_button_enabled(&a, propsheet::APPLY));
         let p = a.props.as_mut().unwrap();
         assert_eq!(p.event(propsheet::Event::Ok), props::Outcome::None);
 
         bus_says(&mut a, [ran(alias, 1)]);
-        assert!(sheet_button_enabled(&a, propsheet::OK), "OK is back once BlueZ answers");
+        assert!(sheet_button_enabled(&a, form::OK), "OK is back once BlueZ answers");
         assert!(!sheet_button_enabled(&a, propsheet::APPLY), "nothing left to apply");
     }
 

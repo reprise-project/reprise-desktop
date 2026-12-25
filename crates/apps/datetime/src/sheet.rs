@@ -266,7 +266,7 @@ impl Sheet {
         let shield = self.standard && !only_own;
         for page in &mut self.sheet.pages {
             page.set_shield(propsheet::APPLY, shield);
-            page.set_shield(propsheet::OK, shield && dirty);
+            page.set_shield(form::OK, shield && dirty);
         }
     }
 
@@ -957,7 +957,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let shielded = |s: &Sheet| on(s, propsheet::APPLY);
-        let ok_shielded = |s: &Sheet| on(s, propsheet::OK);
+        let ok_shielded = |s: &Sheet| on(s, form::OK);
         let mut s = sheet();
         assert!(shielded(&s).iter().all(|on| !on), "no shield until asked");
         s.shield_apply(false);

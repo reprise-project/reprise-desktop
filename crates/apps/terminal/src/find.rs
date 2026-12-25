@@ -254,7 +254,7 @@ impl Terminal {
             },
         };
         let reply = match out {
-            form::Event::Cancel | form::Event::Pressed(finddlg::CANCEL) => self.close_find(),
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.close_find(),
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(ctx),
             form::Event::Changed(finddlg::QUERY) => {
                 set_live(form, !form.edit_text(finddlg::QUERY).is_empty());

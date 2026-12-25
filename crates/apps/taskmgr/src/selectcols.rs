@@ -11,7 +11,7 @@ use crate::columns::{Column, SPECS};
 use crate::netpage::Col as NetCol;
 use crate::svcpage::SvcCol;
 
-pub use reprisekit::controls::columnpick::{CANCEL, DOWN, LIST, OK, UP};
+pub use reprisekit::controls::columnpick::{DOWN, LIST, UP};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickCol {

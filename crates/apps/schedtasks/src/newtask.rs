@@ -6,7 +6,7 @@ use crate::model;
 use crate::units::{self, NewTask, Problem, Schedule, WEEKDAYS};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::COMBO_H;
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
 use reprisekit::controls::timefield::TimeField;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -35,7 +35,6 @@ pub const MISSED: &str = "missed";
 pub const SETTING: &str = "setting";
 pub const HINT: &str = "hint";
 pub const CREATE: &str = "create";
-pub const CANCEL: &str = "cancel";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {

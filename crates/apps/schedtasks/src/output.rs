@@ -2,7 +2,7 @@
 
 use reprisefs::subprocess;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
 use reprisekit::controls::multiedit::{MultiEdit, Pos};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -16,7 +16,6 @@ const LIMIT: Duration = Duration::from_secs(10);
 const MARGIN: i32 = 8;
 pub const TEXT: &str = "text";
 pub const REFRESH: &str = "refresh";
-pub const CLOSE: &str = "close";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {

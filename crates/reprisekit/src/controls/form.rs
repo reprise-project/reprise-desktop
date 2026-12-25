@@ -56,6 +56,9 @@ mod shown;
 mod state;
 mod tip;
 
+pub const OK: &str = "ok";
+pub const CANCEL: &str = "cancel";
+pub const CLOSE: &str = "close";
 /// The side of [`Item::check`]'s rect.
 pub const CHECK: i32 = 13;
 /// The side of [`Item::radio`]'s rect.

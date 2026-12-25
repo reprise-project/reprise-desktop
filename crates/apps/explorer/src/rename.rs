@@ -1131,8 +1131,8 @@ impl Explorer {
                 }
                 Reply::redraw()
             }
-            form::Event::Cancel | form::Event::Pressed(renamebox::CANCEL) => self.dismiss_up(ctx),
-            form::Event::Default | form::Event::Pressed(renamebox::OK) => {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.dismiss_up(ctx),
+            form::Event::Default | form::Event::Pressed(form::OK) => {
                 if b.waits().is_some() {
                     return Reply::none();
                 }
@@ -1669,7 +1669,7 @@ pub(crate) mod tests {
             ex.event(win, repriseapp::Event::Blink, &mut ctx);
             let Some(Dialog::BatchRename(b)) = ex.dialogs.up() else { panic!("the dialog is up") };
             assert_eq!(b.fit.scrolls(&b.form), scrolls, "{height}");
-            for id in [renamebox::OK, renamebox::CANCEL] {
+            for id in [form::OK, form::CANCEL] {
                 let r = b.form.item(id).expect("a button").rect;
                 assert!(r.bottom() < height, "{id} {r:?} in {height}");
             }
@@ -1756,7 +1756,7 @@ pub(crate) mod tests {
         folders_read(&mut ex, &mut ctx);
         type_into(&mut ex, renamebox::FIND, "clip", &mut ctx);
         type_into(&mut ex, renamebox::WITH, "Holiday", &mut ctx);
-        assert!(enabled(&mut ex, renamebox::OK), "{:?}", preview(&mut ex));
+        assert!(enabled(&mut ex, form::OK), "{:?}", preview(&mut ex));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         let films = ["Holiday.mkv", "Holiday.srt"];
@@ -1778,12 +1778,12 @@ pub(crate) mod tests {
         form_of(&mut ex).set_check(renamebox::REPLACE, false);
         form_of(&mut ex).set_check(renamebox::NUMBER, true);
         type_into(&mut ex, renamebox::BASE, "P", &mut ctx);
-        assert!(!enabled(&mut ex, renamebox::OK), "a file may bring others");
+        assert!(!enabled(&mut ex, form::OK), "a file may bring others");
         form_of(&mut ex).set_check(renamebox::KEEP_EXT, false);
         ex.dialog_outcome(form::Event::Changed(renamebox::KEEP_EXT), &mut ctx);
         assert_eq!(preview(&mut ex), ["a.txt  \u{2192}  P (1)"]);
         assert!(says(&mut ex, "1 download is not finished and keeps its name."));
-        assert!(enabled(&mut ex, renamebox::OK));
+        assert!(enabled(&mut ex, form::OK));
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         assert_eq!(listed(dir.path()), ["P (1)", "b.iso", "b.iso.part", "c.txt"]);
@@ -1815,7 +1815,7 @@ pub(crate) mod tests {
         form_of(&mut ex).set_check(renamebox::KEEP_EXT, false);
         type_into(&mut ex, renamebox::FIND, "txt", &mut ctx);
         assert_eq!(preview(&mut ex).len(), 2);
-        assert!(enabled(&mut ex, renamebox::OK));
+        assert!(enabled(&mut ex, form::OK));
     }
 
     #[test]
@@ -1958,7 +1958,7 @@ pub(crate) mod tests {
         folders_read(&mut ex, &mut ctx);
         type_into(&mut ex, renamebox::FIND, "x", &mut ctx);
         type_into(&mut ex, renamebox::WITH, "y", &mut ctx);
-        let enabled = |ex: &mut Explorer| match &form_of(ex).item(renamebox::OK).unwrap().control {
+        let enabled = |ex: &mut Explorer| match &form_of(ex).item(form::OK).unwrap().control {
             Control::Button { enabled, .. } => *enabled,
             _ => unreachable!(),
         };
@@ -1968,7 +1968,7 @@ pub(crate) mod tests {
         assert_eq!(names(dir.path()), ["x1.txt", "x2.txt", "y1.txt"]);
         type_into(&mut ex, renamebox::WITH, "z", &mut ctx);
         assert!(enabled(&mut ex));
-        ex.dialog_outcome(form::Event::Pressed(renamebox::OK), &mut ctx);
+        ex.dialog_outcome(form::Event::Pressed(form::OK), &mut ctx);
         assert_eq!(names(dir.path()), ["y1.txt", "z1.txt", "z2.txt"]);
     }
 

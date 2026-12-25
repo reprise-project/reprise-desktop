@@ -2,7 +2,7 @@
 //! the items' attributes; no secret is read.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
@@ -24,7 +24,6 @@ pub const CLIENT: (i32, i32) = (W, CLOSE_Y + BUTTON_H + MARGIN);
 const LIST: &str = "keys";
 const REMOVE: &str = "remove";
 const NOTE: &str = "note";
-const CLOSE: &str = "close";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {

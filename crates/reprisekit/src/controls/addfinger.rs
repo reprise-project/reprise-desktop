@@ -3,13 +3,11 @@
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::fingerprints::{Finger, Hand};
-use crate::controls::form::{self, Form, Item};
+use crate::controls::form::{self, CANCEL, CLOSE, Form, Item};
 use crate::raster::Rect;
 
 pub const START: &str = "start";
 pub const RETRY: &str = "retry";
-pub const CANCEL: &str = "cancel";
-pub const CLOSE: &str = "close";
 pub const TEXT: &str = "text";
 pub const BAR: &str = "bar";
 pub const COUNT: &str = "count";

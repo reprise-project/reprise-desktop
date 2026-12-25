@@ -4,7 +4,7 @@ use super::{BASIC_ROWS, COLS, CUSTOM_ROWS, ColorDlg, Grid, HLS_MAX, Outcome, Wel
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use crate::controls::updown::{self, UpDown};
 use crate::look::Paint;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring};
@@ -18,8 +18,6 @@ pub const BASIC_WELLS: &str = "basic";
 pub const CUSTOM_LABEL: &str = "customlabel";
 pub const CUSTOM_WELLS: &str = "custom";
 pub const DEFINE: &str = "define";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub const FIELD: &str = "field";
 pub const LUM_BAR: &str = "lumbar";
 pub const PREVIEW: &str = "preview";

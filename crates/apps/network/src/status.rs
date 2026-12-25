@@ -85,7 +85,7 @@ impl Status {
             interface,
         };
         for page in &mut s.sheet.pages {
-            page.focus_id(propsheet::OK);
+            page.focus_id(form::OK);
         }
         s.refresh(d);
         s
@@ -811,7 +811,7 @@ mod tests {
         let s = Status::new(&wired(), Interface::Classic);
         for page in &s.sheet.pages {
             let focus = page.focus().map(|i| page.items[i].id);
-            assert_eq!(focus, Some(propsheet::OK), "Enter closes the sheet");
+            assert_eq!(focus, Some(form::OK), "Enter closes the sheet");
         }
     }
 

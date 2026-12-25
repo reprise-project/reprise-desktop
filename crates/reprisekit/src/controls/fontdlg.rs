@@ -4,7 +4,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::BUTTON_H;
-use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use crate::controls::listbox::ListBox;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -18,8 +18,6 @@ pub const STYLE_LIST: &str = "stylelist";
 pub const SIZE: &str = "size";
 pub const SIZE_LIST: &str = "sizelist";
 pub const SAMPLE: &str = "sample";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 
 pub const CLIENT: (i32, i32) = (503, 252);
 

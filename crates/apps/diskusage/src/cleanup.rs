@@ -4,7 +4,7 @@
 use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places, Uncleaned};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{BAND_ABOVE, Control, Form, Item};
+use reprisekit::controls::form::{BAND_ABOVE, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::icontheme::IconCache;
@@ -25,8 +25,6 @@ const LIST_Y: i32 = LABEL_Y + 16;
 const LIST_EXTRA: i32 = 8;
 const ABOUT_H: i32 = 70;
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 const DRIVE: &str = "drive";
 const LIST: &str = "parts";
 const TOTAL: &str = "total";

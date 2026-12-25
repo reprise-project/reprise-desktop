@@ -612,8 +612,8 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     ex.run(Command::SelectAll, &mut ctx);
     ex.run(Command::Rename, &mut ctx);
     crate::rename::tests::folders_read(&mut ex, &mut ctx);
-    use reprisekit::controls::batchrename::{FIND, OK, WITH};
-    use reprisekit::controls::form::Control;
+    use reprisekit::controls::batchrename::{FIND, WITH};
+    use reprisekit::controls::form::{Control, OK};
     for (id, text) in [(FIND, "x"), (WITH, "y")] {
         let Some(crate::dialogs::Dialog::BatchRename(b)) = ex.dialogs.up_mut() else {
             panic!("the Rename dialog is up");
