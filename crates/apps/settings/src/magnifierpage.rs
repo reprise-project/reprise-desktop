@@ -156,8 +156,7 @@ const MAG_NOTE: &str = "mag_note";
 const NOTE_LINES: usize = 3;
 
 pub fn show_keys(page: &mut Form, binds: &[Shortcut]) {
-    let (note, short) = zoom_note(binds);
-    page.set_note(MAG_NOTE, note, short);
+    page.set_lines(MAG_NOTE, &[zoom_note(binds)]);
     page.set_lines(READER_KEYS, &[reader_note(binds)]);
 }
 
@@ -168,8 +167,7 @@ fn reader_note(binds: &[Shortcut]) -> String {
     )
 }
 
-/// The shorter wording drops where to change the keys.
-fn zoom_note(binds: &[Shortcut]) -> (String, Option<String>) {
+fn zoom_note(binds: &[Shortcut]) -> String {
     type Note = fn(String) -> String;
     let keyed: [(&str, Note); 3] = [
         ("zoom-in", |k| tr!("magnifierpage-keys-zoom-in", keys = k)),
@@ -179,11 +177,9 @@ fn zoom_note(binds: &[Shortcut]) -> (String, Option<String>) {
     let parts: Vec<String> =
         keyed.into_iter().filter_map(|(action, does)| keys_for(binds, action).map(does)).collect();
     let Some(sentence) = and_list(&parts) else {
-        return (tr!("magnifierpage-no-keys-zoom"), None);
+        return tr!("magnifierpage-no-keys-zoom");
     };
-    let note = tr!("magnifierpage-zoom-note", sentence = sentence.as_str());
-    let short = tr!("magnifierpage-zoom-note-short", sentence = sentence);
-    (note, Some(short))
+    tr!("magnifierpage-zoom-note", sentence = sentence)
 }
 
 /// The sample colours over themselves through `filter` at `intensity` (0 to 1).
@@ -263,17 +259,19 @@ mod tests {
         ];
         let defaults: Vec<Shortcut> =
             (repriseconf::keybind::DEFAULTS.iter()).map(|(k, a)| Shortcut::new(k, a, "")).collect();
-        let short = "Super+= zooms in, up to 8x, Super+- zooms out and Super+0 goes back to 1x.";
-        let long = format!("{short} The Shortcuts page changes these keys.");
-        assert_eq!(zoom_note(&defaults), (long, Some(short.to_string())));
         assert_eq!(
-            zoom_note(&binds).0,
+            zoom_note(&defaults),
+            "Super+= zooms in, up to 8x, Super+- zooms out and Super+0 goes back to 1x. The \
+             Shortcuts page changes these keys."
+        );
+        assert_eq!(
+            zoom_note(&binds),
             "Ctrl+Alt++ or Super+KP Add zooms in, up to 8x and Ctrl+Alt+Home goes back to 1x. \
              The Shortcuts page changes these keys."
         );
         assert_eq!(
             zoom_note(&[Shortcut::new("Super+Return", "terminal", "")]),
-            ("No keys zoom. The Shortcuts page binds them.".to_string(), None)
+            "No keys zoom. The Shortcuts page binds them."
         );
     }
 }
