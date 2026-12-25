@@ -1308,7 +1308,9 @@ mod tests {
         // SAFETY: getuid has no failure mode.
         let uid = unsafe { libc::getuid() };
         let (bin, desk) = (t.join(format!(".Trash-{uid}")), t.join("Desktop"));
-        std::fs::create_dir_all(&desk).unwrap();
+        for dir in [&bin, &desk] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
         let mut put = Vec::new();
         for _ in 0..2 {
             std::fs::write(desk.join("a.txt"), "a").unwrap();
