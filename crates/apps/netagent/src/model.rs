@@ -23,9 +23,6 @@ use zeroize::Zeroizing;
 use crate::need::Asked;
 use crate::remember::Row;
 
-/// The most requests waiting behind the open box.
-pub const QUEUE_MAX: usize = 8;
-
 pub type Id = u64;
 
 /// What NetworkManager names a request by: the connection's path and the setting asked.
@@ -97,7 +94,6 @@ pub enum Refusal {
     Unseen,
     NotInFront,
     ExpectedElsewhere,
-    QueueFull,
     TooManyKeys,
 }
 
@@ -113,7 +109,6 @@ impl fmt::Display for Refusal {
             Refusal::Unseen => "nobody sees the session",
             Refusal::NotInFront => "the session is not its seat's active session",
             Refusal::ExpectedElsewhere => "another session started the connection",
-            Refusal::QueueFull => "too many requests waiting",
             Refusal::TooManyKeys => "more keys than one box asks for",
         })
     }
@@ -177,8 +172,6 @@ impl Requests {
         let mut out = self.withdraw(&ask.key);
         if let Err(r) = self.allow(&ask) {
             out.push((ask.id, Answer::NoSecrets(r)));
-        } else if self.open.is_some() && self.queue.len() >= QUEUE_MAX {
-            out.push((ask.id, Answer::NoSecrets(Refusal::QueueFull)));
         } else {
             self.queue.push_back(ask);
             out.extend(self.advance());
@@ -268,13 +261,11 @@ pub const EXPECT_FOR: Duration = Duration::from_secs(120);
 /// How soon after its request an expected box must open to take the focus. One that waited behind
 /// another box waited for a person, and its focus would land mid-typing.
 pub const TAG_WITHIN: Duration = Duration::from_secs(5);
-/// The most connections expected at once; past it the stalest is forgotten.
-pub const EXPECTED_MAX: usize = 32;
 /// The longest uuid an `Expect` takes: NetworkManager's are 36 bytes.
 pub const UUID_MAX: usize = 64;
 /// The update of the values typed may first wait on the admin password box.
 pub const TYPED_FOR: Duration = Duration::from_secs(150);
-/// The most values a profile's `Typed` calls name at once; past it the oldest are forgotten.
+/// The most values one `Typed` call names.
 pub const TYPED_KEYS_MAX: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
@@ -321,10 +312,6 @@ impl Expected {
 
     pub fn expect(&mut self, uuid: &str, now: Instant) {
         self.prune(now);
-        if !self.set.contains_key(uuid) && self.set.len() >= EXPECTED_MAX {
-            let stalest = self.set.iter().min_by_key(|(_, e)| e.until).map(|(u, _)| u.clone());
-            stalest.map(|u| self.set.remove(&u));
-        }
         let e = Expectation { until: now + EXPECT_FOR, activating: false };
         self.set.insert(uuid.to_owned(), e);
     }
@@ -380,20 +367,12 @@ impl Expected {
         self.typed.retain(|_, (until, _)| now <= *until);
     }
 
-    /// Past [`EXPECTED_MAX`] profiles the stalest is forgotten.
     pub fn typed(&mut self, uuid: &str, digests: Vec<String>, now: Instant) {
         self.prune(now);
-        if !self.typed.contains_key(uuid) && self.typed.len() >= EXPECTED_MAX {
-            let stalest =
-                (self.typed.iter()).min_by_key(|(_, (until, _))| *until).map(|(u, _)| u.clone());
-            stalest.map(|u| self.typed.remove(&u));
-        }
         let (until, all) = (self.typed).entry(uuid.to_owned()).or_insert_with(|| (now, Vec::new()));
         *until = now + TYPED_FOR;
         all.retain(|d| !digests.contains(d));
         all.extend(digests);
-        let over = all.len().saturating_sub(TYPED_KEYS_MAX);
-        all.drain(..over);
     }
 
     /// Those of `carried` that were typed for the profile; each is taken, so it covers one save.
@@ -509,21 +488,6 @@ mod tests {
         e.typed("u-1", x.clone(), t0);
         let late = t0 + TYPED_FOR + Duration::from_secs(1);
         assert_eq!(e.take_typed("u-1", &x, late), none);
-    }
-
-    #[test]
-    fn a_profiles_typed_values_are_kept_once_each_up_to_the_cap() {
-        let mut e = Expected::default();
-        let t0 = Instant::now();
-        let d = |i: usize| format!("{i:064x}");
-        for _ in 0..3 {
-            e.typed("u-1", vec![d(0)], t0);
-        }
-        e.typed("u-1", (1..=TYPED_KEYS_MAX).map(d).collect(), t0);
-        let all: Vec<String> = (0..=TYPED_KEYS_MAX).map(d).collect();
-        let taken = e.take_typed("u-1", &all, t0);
-        assert_eq!(taken.len(), TYPED_KEYS_MAX);
-        assert!(!taken.contains(&d(0)), "the oldest went past the cap");
     }
 
     #[test]
@@ -680,18 +644,6 @@ mod tests {
         assert_eq!(ids(&r), (Some(3), vec![]));
         r.expired(9);
         assert_eq!(ids(&r), (Some(3), vec![]));
-    }
-
-    #[test]
-    fn past_the_cap_a_request_is_handed_on() {
-        let mut r = requests();
-        r.get(ask(0, "/open"));
-        for i in 1..=QUEUE_MAX as Id {
-            assert!(r.get(ask(i, &format!("/{i}"))).is_empty());
-        }
-        assert_eq!(r.queue.len(), QUEUE_MAX);
-        assert_eq!(r.get(ask(99, "/late")), [(99, Answer::NoSecrets(Refusal::QueueFull))]);
-        assert_eq!(r.queue.len(), QUEUE_MAX);
     }
 
     #[test]
@@ -914,18 +866,5 @@ mod tests {
         e.expect("u", at(t, 5));
         e.read(&HashSet::new(), at(t, 6));
         assert!(e.expects("u", at(t, 6)), "the old activation's end is not the new one's");
-    }
-
-    #[test]
-    fn past_the_cap_the_stalest_expectation_is_forgotten() {
-        let t = Instant::now();
-        let mut e = Expected::default();
-        for i in 0..EXPECTED_MAX as u64 {
-            e.expect(&format!("u{i}"), at(t, i));
-        }
-        e.expect("late", at(t, 50));
-        assert_eq!(e.uuids().len(), EXPECTED_MAX);
-        assert!(!e.expects("u0", at(t, 50)));
-        assert!(e.expects("u1", at(t, 50)) && e.expects("late", at(t, 50)));
     }
 }

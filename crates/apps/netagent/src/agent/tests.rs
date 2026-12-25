@@ -1176,22 +1176,15 @@ fn a_connection_another_session_expects_is_handed_on_to_its_agent() {
     assert!(!ask.expected, "nobody expects a reauth after it connected");
 }
 
-/// Set in the squatter child of [`names_of_another_form_dont_crowd_out_another_sessions_agent`].
-const SQUAT_BUS: &str = "REPRISE_TEST_SQUAT_BUS";
+/// Set in the sandboxed child of [`a_sandboxed_programs_yes_hands_no_request_on`].
+const SANDBOX_BUS: &str = "REPRISE_TEST_SANDBOX_BUS";
 
 #[test]
-fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
-    let squats = 4 * OTHERS_MAX;
-    // As the child: names a sandboxed program could hold, until stdin closes.
-    if let Ok(address) = std::env::var(SQUAT_BUS) {
-        let _held = zbus::block_on(async {
-            let c = connect(&address).await;
-            for i in 0..squats {
-                let name = reprisebus::netagent::name(&format!("a{i}")).unwrap();
-                c.request_name(name.as_str()).await.unwrap();
-            }
-            c
-        });
+fn a_sandboxed_programs_yes_hands_no_request_on() {
+    // As the child: another session's agent that expects u-1, until stdin closes.
+    if let Ok(address) = std::env::var(SANDBOX_BUS) {
+        let (_agent, theirs) = zbus::block_on(expectations(&address, "8"));
+        lock(&theirs).expect("u-1", Instant::now());
         println!("READY");
         std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new()).unwrap();
         return;
@@ -1203,62 +1196,20 @@ fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
     let plugins = reprise_network::vpnplugin::Plugins { dirs: Vec::new(), ..Default::default() };
     let w = world_judged(None, plugins, HostOnly::under(proc.path()), None);
     let mut sandboxed = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "agent::tests::names_of_another_form_dont_crowd_out_another_sessions_agent",
-            "--nocapture",
-        ])
-        .env(SQUAT_BUS, &w._bus.1)
+        .args(["--exact", "agent::tests::a_sandboxed_programs_yes_hands_no_request_on"])
+        .arg("--nocapture")
+        .env(SANDBOX_BUS, &w._bus.1)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let mut out = std::io::BufReader::new(sandboxed.stdout.take().unwrap());
     let ready = std::io::BufRead::lines(&mut out).any(|l| l.is_ok_and(|l| l == "READY"));
-    assert!(ready, "the sandboxed squatter holds its names");
-    let dotted = zbus::block_on(async {
-        let c = connect(&w._bus.1).await;
-        for i in 0..squats {
-            let name = format!("{}x.y{i}", reprisebus::netagent::PREFIX);
-            c.request_name(name.as_str()).await.unwrap();
-        }
-        c
-    });
-    let agents: Vec<_> =
-        (8..16).map(|s| zbus::block_on(expectations(&w._bus.1, &s.to_string()))).collect();
-    let listed = zbus::block_on(async {
-        let dbus = zbus::fdo::DBusProxy::new(&w.nm).await.unwrap();
-        dbus.list_names().await.unwrap()
-    });
-    let listed: Vec<&str> = listed.iter().map(|n| n.as_str()).collect();
-    // A cap before the form filter asks the first real and dotted names listed, one before the
-    // sandbox filter the first real and sandboxed ones; OTHERS_MAX of either come before the
-    // agent that expects u-1.
-    let ahead = |session: usize| {
-        let at = (listed.iter())
-            .position(|n| *n == format!("{}{session}", reprisebus::netagent::PREFIX))
-            .unwrap();
-        let count = |kind: &str| {
-            let kind = format!("{}{kind}", reprisebus::netagent::PREFIX);
-            listed[..at].iter().filter(|n| n.starts_with(&kind)).count()
-        };
-        let real = (8..16)
-            .filter(|s| listed[..at].contains(&&*format!("{}{s}", reprisebus::netagent::PREFIX)))
-            .count();
-        (count("x.") + real).min(count("a") + real)
-    };
-    let expecting = (8..16).max_by_key(|s| ahead(*s)).unwrap();
-    assert!(
-        ahead(expecting) >= OTHERS_MAX,
-        "session {expecting} is listed after {} squats of either kind, not {OTHERS_MAX}",
-        ahead(expecting)
-    );
-    lock(&agents[expecting - 8].1).expect("u-1", Instant::now());
-    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-    assert_eq!(reply(&rx), error("NoSecrets"), "handed on to session {expecting}");
-    drop((dotted, sandboxed.stdin.take()));
-    assert!(sandboxed.wait().unwrap().success(), "the squatter ends");
-    drop(out);
+    assert!(ready, "the sandboxed agent serves");
+    let _rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    assert_eq!(next_get(&w).uuid, "u-1", "the box opens here");
+    drop(sandboxed.stdin.take());
+    assert!(sandboxed.wait().unwrap().success());
 }
 
 #[test]
@@ -1635,26 +1586,6 @@ fn a_kept_card_pin_whose_activation_fails_is_deleted() {
     reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
 }
 
-fn crowd(nm: &Saved, n: usize) {
-    let mut list = nm.actives.lock().unwrap();
-    for i in 0..n {
-        let path = format!("/org/freedesktop/NetworkManager/ActiveConnection/{}", 100 + i);
-        list.push(OwnedObjectPath::try_from(path).unwrap());
-    }
-}
-
-/// Past 64 the activation a kept PIN answered can't be followed.
-#[test]
-fn a_kept_card_pin_answered_past_64_active_connections_is_deleted() {
-    let w = kept_card_pins("1111");
-    let nm = saved(&w, card_kept(), Fake::default());
-    crowd(&nm, 64);
-    nm.set(ACTIVATED);
-    let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], rules::ALLOW_INTERACTION);
-    assert_eq!(eap_texts(reply(&rx))["client-cert-password"], "1111");
-    reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
-}
-
 /// The profile keeps its PINs itself (flags 0).
 fn card_in_profile() -> Dict {
     let mut d = anns(card_kept());
@@ -1778,26 +1709,6 @@ fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
     assert_eq!(noted.len(), 1);
     assert_eq!(noted[0].proof, None);
     nm.set(ACTIVATED);
-    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
-    assert_eq!(items(&w), 0);
-}
-
-/// The second activation is past the 64th, so the list is unread.
-#[test]
-fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
-    let at = notes("crowded");
-    let w = world_noting(Some(State::default()), at.clone());
-    let nm = saved(&w, card_in_profile(), refused_now());
-    crowd(&nm, 63);
-    let other = nm.activate(ACTIVE_2, ACTIVATING);
-    assert_eq!(nm.actives.lock().unwrap().len(), 65);
-    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
-    type_card_pin(&w, &rx, "1111", true);
-    let noted = unproven::load(&at).unwrap();
-    assert_eq!(noted.len(), 1);
-    assert_eq!(noted[0].proof, None);
-    nm.set(ACTIVATED);
-    other.store(ACTIVATED, Ordering::Relaxed);
     assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
     assert_eq!(items(&w), 0);
 }

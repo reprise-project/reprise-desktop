@@ -16,8 +16,6 @@ use crate::agent::Shared;
 use crate::model::{Facts, Refusal};
 
 pub const QUIET: Duration = Duration::from_secs(10 * 60);
-/// The most balloons followed at once; past it the oldest is forgotten.
-const UP_MAX: usize = 32;
 const CONNECT: &str = "connect";
 const OFFERS_MAX: usize = 8;
 
@@ -49,7 +47,7 @@ pub struct Balloons {
     /// When each connection's balloon was last shown, by uuid.
     shown: HashMap<String, Instant>,
     /// The balloons up, by the server's id.
-    up: HashMap<u32, (Offer, Instant)>,
+    up: HashMap<u32, Offer>,
 }
 
 impl Balloons {
@@ -63,20 +61,15 @@ impl Balloons {
         true
     }
 
-    pub fn sent(&mut self, id: u32, offer: Offer, now: Instant) {
-        if self.up.len() >= UP_MAX
-            && let Some(oldest) = self.up.iter().min_by_key(|(_, (_, at))| *at).map(|(i, _)| *i)
-        {
-            self.up.remove(&oldest);
-        }
-        self.up.insert(id, (offer, now));
+    pub fn sent(&mut self, id: u32, offer: Offer) {
+        self.up.insert(id, offer);
     }
 
     /// The connection a click on a balloon is for.
     pub fn event(&mut self, event: Event) -> Option<Offer> {
         match event {
             Event::Invoked { id, key } if key == DEFAULT_ACTION || key == CONNECT => {
-                self.up.remove(&id).map(|(o, _)| o)
+                self.up.remove(&id)
             }
             Event::Invoked { .. } | Event::Token { .. } => None,
             Event::Closed(id) => {
@@ -134,7 +127,7 @@ pub async fn run(
                 match show(session, &o).await {
                     Ok(id) => {
                         log::info!("{}: balloon {id}", o.uuid);
-                        balloons.sent(id, o, Instant::now());
+                        balloons.sent(id, o);
                     }
                     Err(e) => log::warn!("{}: no balloon: {e}", o.uuid),
                 }
@@ -242,33 +235,20 @@ mod tests {
     #[test]
     fn a_click_on_a_balloon_or_its_button_names_its_connection_once() {
         let mut b = Balloons::default();
-        let now = Instant::now();
-        b.sent(7, offer("u-1"), now);
-        b.sent(8, offer("u-2"), now);
+        b.sent(7, offer("u-1"));
+        b.sent(8, offer("u-2"));
         let click = |id, key: &str| Event::Invoked { id, key: key.into() };
         assert_eq!(b.event(click(9, DEFAULT_ACTION)), None, "not ours");
         assert_eq!(b.event(click(7, "other")), None);
         assert_eq!(b.event(click(7, DEFAULT_ACTION)), Some(offer("u-1")));
         assert_eq!(b.event(click(7, CONNECT)), None, "once");
         assert_eq!(b.event(click(8, CONNECT)), Some(offer("u-2")));
-        b.sent(9, offer("u-3"), now);
+        b.sent(9, offer("u-3"));
         assert_eq!(b.event(Event::Closed(9)), None);
         assert_eq!(b.event(click(9, DEFAULT_ACTION)), None, "closed");
-        b.sent(10, offer("u-4"), now);
+        b.sent(10, offer("u-4"));
         assert_eq!(b.event(Event::ServerChanged), None);
         assert_eq!(b.event(click(10, DEFAULT_ACTION)), None, "a new server's ids");
-    }
-
-    #[test]
-    fn the_balloons_followed_are_capped_oldest_first() {
-        let mut b = Balloons::default();
-        let t0 = Instant::now();
-        for i in 0..=UP_MAX as u32 {
-            b.sent(i, offer(&format!("u-{i}")), t0 + Duration::from_secs(i.into()));
-        }
-        let click = |id| Event::Invoked { id, key: DEFAULT_ACTION.into() };
-        assert_eq!(b.event(click(0)), None, "the oldest is forgotten");
-        assert!(b.event(click(1)).is_some());
     }
 
     type Shown = Arc<Mutex<Vec<String>>>;
