@@ -19,14 +19,16 @@ use repriselogin::greeter::{AuthKind, ErrorKind};
 use repriselogin::{
     BACKGROUND_ENV, GREETER_USER, INTERFACE_ENV, Interface, SESSION_SOCKET, SOCKET_ENV,
 };
-use reprisepam::ffi;
+use reprisepam::{Converse, PamError, ffi};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::pam::{Converse, Pam, PamError};
 use crate::users::{self, PasswdEntry};
 use crate::vt;
+
+/// A transaction whose conversation lives as long as it does.
+type Pam = reprisepam::Pam<'static>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -689,17 +691,9 @@ fn run_program(
     Ok(status.is_some_and(|s| libc::WIFEXITED(s) && libc::WEXITSTATUS(s) == 0))
 }
 
-/// The calls that give the session its credentials, apart so their order is testable.
-trait Creds {
-    fn set_groups(&mut self, groups: &[libc::gid_t]) -> io::Result<()>;
-    fn establish_cred(&mut self) -> Result<(), PamError>;
-    fn groups(&self) -> io::Result<Vec<libc::gid_t>>;
-    fn delete_cred(&mut self) -> Result<(), PamError>;
-}
-
 /// The groups are read back after `pam_setcred`, as a module such as pam_group may add some.
 fn establish_creds(
-    c: &mut impl Creds,
+    c: &mut impl LoginPam,
     account: &[libc::gid_t],
 ) -> Result<Vec<libc::gid_t>, String> {
     c.set_groups(account).map_err(|e| format!("setgroups: {e}"))?;
@@ -712,7 +706,56 @@ fn establish_creds(
     })
 }
 
-impl Creds for Pam {
+/// The PAM calls of a login, apart so their order is testable without libpam.
+trait LoginPam {
+    fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError>;
+    fn authenticate(&mut self) -> Result<(), PamError>;
+    fn acct_mgmt(&mut self) -> Result<(), PamError>;
+    fn chauthtok(&mut self, flags: c_int) -> Result<(), PamError>;
+    fn user(&self) -> Option<String>;
+    fn set_groups(&mut self, groups: &[libc::gid_t]) -> io::Result<()>;
+    fn establish_cred(&mut self) -> Result<(), PamError>;
+    fn groups(&self) -> io::Result<Vec<libc::gid_t>>;
+    fn delete_cred(&mut self) -> Result<(), PamError>;
+    fn set_tty(&mut self, tty: &str) -> Result<(), PamError>;
+    fn putenv(&mut self, key: &str, value: &str) -> Result<(), PamError>;
+    fn open_session(&mut self) -> Result<(), PamError>;
+    fn close_session(&mut self) -> Result<(), PamError>;
+
+    /// `change` runs before an expired password is changed through the conversation; without it
+    /// an expired password is the error.
+    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError> {
+        match (self.acct_mgmt(), change) {
+            (Err(e), Some(change)) if e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
+                change();
+                self.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK)
+            }
+            (r, _) => r,
+        }
+    }
+}
+
+impl LoginPam for Pam {
+    fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError> {
+        Pam::set_item_rhost(self, rhost)
+    }
+
+    fn authenticate(&mut self) -> Result<(), PamError> {
+        Pam::authenticate(self)
+    }
+
+    fn acct_mgmt(&mut self) -> Result<(), PamError> {
+        Pam::acct_mgmt(self)
+    }
+
+    fn chauthtok(&mut self, flags: c_int) -> Result<(), PamError> {
+        Pam::chauthtok(self, flags)
+    }
+
+    fn user(&self) -> Option<String> {
+        Pam::user(self)
+    }
+
     fn set_groups(&mut self, groups: &[libc::gid_t]) -> io::Result<()> {
         // SAFETY: `groups` holds `groups.len()` entries.
         match unsafe { libc::setgroups(groups.len(), groups.as_ptr()) } {
@@ -744,37 +787,6 @@ impl Creds for Pam {
             groups.truncate(n as usize);
             Ok(groups)
         }
-    }
-}
-
-/// The PAM calls of a login, apart so their order is testable without libpam.
-trait LoginPam: Creds {
-    fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError>;
-    fn authenticate(&mut self) -> Result<(), PamError>;
-    /// `change` runs before an expired password is changed through the conversation.
-    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError>;
-    fn user(&self) -> Option<String>;
-    fn set_tty(&mut self, tty: &str) -> Result<(), PamError>;
-    fn putenv(&mut self, key: &str, value: &str) -> Result<(), PamError>;
-    fn open_session(&mut self) -> Result<(), PamError>;
-    fn close_session(&mut self) -> Result<(), PamError>;
-}
-
-impl LoginPam for Pam {
-    fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError> {
-        Pam::set_item_rhost(self, rhost)
-    }
-
-    fn authenticate(&mut self) -> Result<(), PamError> {
-        Pam::authenticate(self)
-    }
-
-    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError> {
-        crate::pam::account_steps(self, change)
-    }
-
-    fn user(&self) -> Option<String> {
-        Pam::user(self)
     }
 
     fn set_tty(&mut self, tty: &str) -> Result<(), PamError> {
