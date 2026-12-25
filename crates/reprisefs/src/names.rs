@@ -180,6 +180,11 @@ pub fn shown_line(text: &str, max: usize) -> String {
     text.chars().filter(|&c| !c.is_control() && !invisible(c)).take(max).collect()
 }
 
+/// Outside `text` as a name in a sentence or row of ours: at most 60 characters.
+pub fn said_name(text: &str) -> String {
+    reprisekit::elide::shorten(shown_line(text, usize::MAX), 60)
+}
+
 pub use reprisekit::text::invisible;
 
 /// The vendor and name that `d` gives itself, else "Thunderbolt device".

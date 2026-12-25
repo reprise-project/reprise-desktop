@@ -132,7 +132,7 @@ fn programs(text: &str, root: &str) -> Vec<Program> {
         let number = || u64::from_str_radix(value.strip_prefix("dword:")?, 16).ok();
         match name {
             "DisplayName" => {
-                p.name = text().map_or(String::new(), |t| reprisefs::names::shown_line(&t, 60));
+                p.name = text().map_or(String::new(), |t| reprisefs::names::said_name(&t));
             }
             "DisplayVersion" => p.version = text().unwrap_or_default(),
             "EstimatedSize" => p.size = number().filter(|&n| n > 0).map(|kb| kb * 1024),

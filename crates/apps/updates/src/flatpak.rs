@@ -204,7 +204,7 @@ fn parse_apps(out: &str) -> Vec<AppOf> {
         let id = reference.split('/').next()?;
         reprisefs::flatpak::valid_app_id(id).then(|| AppOf {
             id: id.into(),
-            name: reprisefs::names::shown_line(if name.is_empty() { id } else { name }, 60),
+            name: reprisefs::names::said_name(if name.is_empty() { id } else { name }),
             reference: reference.into(),
             size: cells.next().and_then(crate::pkgfile::size_bytes),
             version: cells.next().unwrap_or_default().into(),

@@ -162,8 +162,6 @@ pub struct FlatpakRef {
     pub runtime_repo: String,
 }
 
-const TITLE_CHARS: usize = 60;
-
 /// Why a `.flatpakref` is not installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BadRef {
@@ -195,7 +193,7 @@ pub fn flatpak_ref(text: &str) -> Result<FlatpakRef, BadRef> {
     let kv = reprisexdg::keyfile::sole_group(text, "[Flatpak Ref]").ok_or(BadRef::Unreadable)?;
     let get = |k: &str| kv.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
     let r = FlatpakRef {
-        title: Some(crate::names::shown_line(&get("Title"), TITLE_CHARS))
+        title: Some(crate::names::said_name(&get("Title")))
             .filter(|t| !t.trim().is_empty())
             .unwrap_or_else(|| get("Name")),
         id: get("Name"),
@@ -455,7 +453,7 @@ mod tests {
         let id = flatpak_ref(REF).unwrap().id;
         assert_eq!(title("Fire\u{202e}fox\u{200b}"), "Firefox");
         assert_eq!(title("\u{202e}\u{2066}"), id);
-        assert_eq!(title(&"a".repeat(500)).chars().count(), TITLE_CHARS);
+        assert_eq!(title(&"a".repeat(500)).chars().count(), 60);
     }
 
     #[test]

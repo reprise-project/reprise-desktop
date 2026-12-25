@@ -818,7 +818,7 @@ fn a_cache_named_as_the_others_is_quoted_and_a_long_name_ends_in_an_ellipsis() {
         [
             "- 'Other caches': 2.00 KB".to_string(),
             format!("- '{}': 2.00 KB", "x".repeat(60)),
-            format!("- '{}\u{2026}': 2.00 KB", "y".repeat(59)),
+            format!("- '{}...': 2.00 KB", "y".repeat(57)),
             "- Other caches: 2.00 KB".to_string(),
         ]
     );

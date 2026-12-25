@@ -424,7 +424,7 @@ fn packages(shown: &HashMap<PathBuf, AppEntry>) -> (Vec<Program>, bool) {
             let (app, file) = (files.into_iter().filter_map(named))
                 .min_by_key(|(a, f)| (a.name.chars().count(), f.clone()))?;
             Some(Program {
-                name: startplace::said_name(app),
+                name: reprisefs::names::said_name(&app.name),
                 kind: Kind::Program,
                 size: p.size,
                 icon: app.icon.clone(),
@@ -492,7 +492,7 @@ fn appimages(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
         .filter_map(|(entry, app)| {
             let file = reprisefs::appimage::of_entry(app)?;
             Some(Program {
-                name: startplace::said_name(app),
+                name: reprisefs::names::said_name(&app.name),
                 kind: Kind::AppImage,
                 size: file.metadata().ok().map(|m| m.len()),
                 icon: app.icon.clone(),

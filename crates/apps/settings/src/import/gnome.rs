@@ -151,9 +151,6 @@ fn chord(accel: &str) -> String {
     reprisekit::keycap::shown_chord(&out)
 }
 
-/// The longest name of a custom shortcut a row shows, in characters.
-const NAME_MAX: usize = 60;
-
 /// `action: chords` each, sorted, without those Reprise has already. Two of GNOME's keys for one
 /// action are one row.
 fn shortcuts(keys: &HashMap<(String, String), Variant>) -> Vec<String> {
@@ -201,7 +198,7 @@ fn shortcuts(keys: &HashMap<(String, String), Variant>) -> Vec<String> {
     let added = custom.into_iter().filter_map(|path| {
         let dir = path.trim_matches('/');
         let text = |key| {
-            let text = reprisefs::names::shown_line(get(dir, key)?.str()?, NAME_MAX);
+            let text = reprisefs::names::said_name(get(dir, key)?.str()?);
             Some(text).filter(|t| !t.trim().is_empty())
         };
         let keys = chords(&accels(get(dir, "binding")?)?);

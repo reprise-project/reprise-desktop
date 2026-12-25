@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use reprisebus::appslice;
 use reprisefs::apps;
-use reprisefs::names::shown_line;
+use reprisefs::names::said_name;
 
-use crate::startplace::{Entries, NAME_MAX, said_name};
+use crate::startplace::Entries;
 
 /// The programs an uninstall takes away: the one it was asked for first, then the others of its
 /// Flatpak app, snap or package.
@@ -20,14 +20,14 @@ pub struct Programs {
 
 impl Programs {
     pub fn new(id: &str, name: &str) -> Programs {
-        Programs { named: vec![(id.into(), shown_line(name, NAME_MAX))], snap: None }
+        Programs { named: vec![(id.into(), said_name(name))], snap: None }
     }
 
     pub fn add(&mut self, entries: &Entries) {
         let read = |(id, file): (&apps::DesktopId, &PathBuf)| {
             let text = apps::read_desktop_file(file).ok()?;
             let entry = apps::parse_desktop_any(&text, id)?;
-            Some((id.stem().to_string(), said_name(&entry)))
+            Some((id.stem().to_string(), said_name(&entry.name)))
         };
         let mut more: Vec<_> = entries.iter().filter_map(read).collect();
         more.sort();
