@@ -101,7 +101,7 @@ fn the_recovery_file_goes_once_the_text_is_saved_undone_emptied_or_discarded() {
         let Ask::SaveChanges(asked) = ask else {
             panic!("another box");
         };
-        let asked = asked.clone();
+        let asked = *asked;
         np.savechanges_answered(asked, Some(1));
     };
     type End<'a> = (&'a str, &'a dyn Fn(&mut Notepad));

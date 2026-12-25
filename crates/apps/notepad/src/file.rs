@@ -323,7 +323,7 @@ impl Notepad {
 
     /// `no` is the No answered before the open; the undecodable file's question and the Open dialog
     /// carry it on.
-    pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error, no: Option<Discard>) {
+    pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error, no: Option<u64>) {
         log::warn!("open {}: {e}", path.display());
         if let Some(bad) = e.get_ref().and_then(|inner| inner.downcast_ref::<Undecodable>()) {
             let text = tr!(
@@ -705,7 +705,7 @@ impl Notepad {
     fn ask_savechanges(&mut self) {
         self.origin_known();
         let b = self.savechanges_box();
-        self.ask(b, Ask::SaveChanges(Discard::of(self.edit.lines())));
+        self.ask(b, Ask::SaveChanges(self.edit.edits()));
     }
 
     pub(crate) fn run_pending(&mut self, action: PendingAction) -> Reply {
@@ -765,10 +765,10 @@ impl Notepad {
 
     /// A No after the text changed under the box (`asked`), such as by a late paste, asks again
     /// rather than discard what was never asked about.
-    pub(crate) fn savechanges_answered(&mut self, asked: Discard, button: Option<usize>) -> Reply {
+    pub(crate) fn savechanges_answered(&mut self, asked: u64, button: Option<usize>) -> Reply {
         match button {
             Some(0) => self.savechanges_yes(),
-            Some(1) if !asked.covers(self.edit.lines()) => {
+            Some(1) if asked != self.edit.edits() => {
                 self.ask_savechanges();
                 Reply::redraw_all()
             }
