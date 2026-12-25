@@ -215,15 +215,6 @@ pub fn take_clipboard_for_tests() -> Reply {
 /// short grows by the page's scrollbar ([`PropSheet::fit_bar_room`]). While an arrow is held the
 /// host keeps ticking (`Ctx::want_tick`).
 pub fn sheet_input(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet::Event> {
-    let out = sheet_event(sheet, ev, ctx);
-    if sheet.ticking() {
-        ctx.want_tick.set(true);
-    }
-    note_tip(sheet.open().tip_waiting());
-    out
-}
-
-fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet::Event> {
     let u = ctx.form_units();
     let (ox, oy) = sheet.origin();
     let h = u.within(ctx.size.1 - oy);
@@ -232,8 +223,18 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
         SHEET_SIZE.set(Some((ox + w, oy + full)));
     }
     sheet.fit((u.within(ctx.size.0 - ox), h));
+    sheet.fit_tabs(&ctx.text, sheet.open().units().px(ctx.base_px()));
+    let out = sheet_fed(sheet, ev, ctx);
+    if sheet.ticking() {
+        ctx.want_tick.set(true);
+    }
+    note_tip(sheet.open().tip_waiting());
+    out
+}
+
+/// [`sheet_input`] for a program that fits its sheet, its ticks and its tips itself.
+pub fn sheet_fed(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet::Event> {
     let px = sheet.open().units().px(ctx.base_px());
-    sheet.fit_tabs(&ctx.text, px);
     Some(match ev {
         Event::Tick if sheet.ticking() => sheet.tick(std::time::Instant::now()),
         Event::Blink => sheet.open_mut().tip_tick().then_some(propsheet::Event::Redraw)?,
