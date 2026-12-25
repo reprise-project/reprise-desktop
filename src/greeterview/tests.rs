@@ -1246,13 +1246,9 @@ fn typing_cost() {
     }
 }
 
-/// Writes each greeter at rest and after a wrong password, at scales 1 and 2, to
-/// `target/greeter-preview/`. Run with `--ignored --nocapture`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_greeter_preview() {
-    let dir = reprisekit::crate_dir!().join("target/greeter-preview");
-    std::fs::create_dir_all(&dir).unwrap();
     for (interface, name) in [
         (repriselogin::Interface::Classic, "classic"),
         (repriselogin::Interface::Blue, "blue"),
@@ -1268,9 +1264,8 @@ fn render_greeter_preview() {
             }
             tap(&mut h, &[KEY_P, KEY_W]);
             let write = |h: &Harness, state: &str| {
-                let path = dir.join(format!("{name}-{state}@{scale}.png"));
-                std::fs::write(&path, reprisekit::raster::to_png(&capture(h))).unwrap();
-                eprintln!("wrote {}", path.display());
+                let name = format!("greeter-{name}-{state}@{scale}.png");
+                reprisekit::raster::write_preview(&capture(h), &name);
             };
             write(&h, "typed");
             tap(&mut h, &[ENTER]);
