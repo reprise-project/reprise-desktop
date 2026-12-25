@@ -381,6 +381,19 @@ impl Default for NoticeBox {
     }
 }
 
+impl std::ops::Deref for NoticeBox {
+    type Target = Asks<Option<WinId>>;
+    fn deref(&self) -> &Asks<Option<WinId>> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for NoticeBox {
+    fn deref_mut(&mut self) -> &mut Asks<Option<WinId>> {
+        &mut self.0
+    }
+}
+
 impl NoticeBox {
     pub fn new(win: WinId) -> NoticeBox {
         NoticeBox(Asks::new(win))
@@ -442,34 +455,9 @@ impl NoticeBox {
         self.0.up().map(|(b, _)| b)
     }
 
-    /// The box up, to give it an icon that loaded after it opened.
-    pub fn shown_mut(&mut self) -> Option<&mut MsgBox> {
-        self.0.up_mut()
-    }
-
     /// Every box, the one up first.
     pub fn boxes(&self) -> impl Iterator<Item = &MsgBox> {
         self.0.iter().map(|(b, _)| b)
-    }
-
-    pub fn close(&mut self) {
-        self.0.close();
-    }
-
-    pub fn owns(&self, win: WinId) -> bool {
-        self.0.owns(win)
-    }
-
-    pub fn win(&self) -> Option<WinId> {
-        self.0.win()
-    }
-
-    pub fn parent(&self, win: WinId) -> Option<WinId> {
-        self.0.parent(win)
-    }
-
-    pub fn child(&self, text: &TextRenderer, theme: &Theme) -> Option<Child> {
-        self.0.child(text, theme)
     }
 
     pub fn event(&mut self, win: WinId, ev: &Event, text: &TextRenderer, theme: &Theme) -> Reply {
@@ -478,14 +466,6 @@ impl NoticeBox {
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),
         }
-    }
-
-    pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer) {
-        self.0.draw(c, theme, text);
-    }
-
-    pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
-        self.0.access(tree, text, theme);
     }
 }
 
