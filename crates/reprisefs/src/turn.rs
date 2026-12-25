@@ -144,6 +144,10 @@ fn turn(
     if back.is_some_and(|(left, _)| left != fingerprint(&bytes)) {
         return Err(Changed::error(path, Since::Turned, false).into());
     }
+    // Before a large PNG is decoded and packed again.
+    if crate::ops::is_read_only(path) {
+        return Err(NotTurned::ReadOnly);
+    }
     let by = if cw { Orient::CW } else { Orient::CCW };
     let turned = if orient::is_jpeg(&bytes) {
         orient::turned_jpeg(&bytes, by).map_err(NotTurned::Exif)?
@@ -152,9 +156,6 @@ fn turn(
     } else {
         return Err(NotTurned::Type);
     };
-    if crate::ops::is_read_only(path) {
-        return Err(NotTurned::ReadOnly);
-    }
     // By the second: a network drive may keep less of a date than it first tells.
     let date = back.filter(|(_, dates)| dates.left.0 == read.mtime());
     let replaced = write_over(path, &read, &turned, date.map(|(_, dates)| dates.was))?;
@@ -869,10 +870,13 @@ mod tests {
         std::fs::write(at("a.jpg"), jpeg()).unwrap();
         std::fs::write(at("b.png"), &png).unwrap();
         std::fs::write(at("c.jpg"), jpeg()).unwrap();
-        std::fs::set_permissions(at("c.jpg"), std::fs::Permissions::from_mode(0o444)).unwrap();
+        std::fs::write(at("c.png"), &png).unwrap();
+        for n in ["c.jpg", "c.png"] {
+            std::fs::set_permissions(at(n), std::fs::Permissions::from_mode(0o444)).unwrap();
+        }
         std::os::unix::fs::symlink(at("a.jpg"), at("e.jpg")).unwrap();
         std::fs::write(at("empty.jpg"), "").unwrap();
-        let paths = ["a.jpg", "b.png", "c.jpg", "d.jpg", "e.jpg", "empty.jpg"].map(at);
+        let paths = ["a.jpg", "b.png", "c.jpg", "c.png", "d.jpg", "e.jpg", "empty.jpg"].map(at);
         let turned = turn_all(&paths, true);
         assert_eq!(turned.undos.len(), 1);
         assert_eq!(facing(&at("a.jpg")), Some(Orient::CW), "turned once");
@@ -882,9 +886,9 @@ mod tests {
         let (_, text) = left_box(&turned.left).unwrap();
         assert_eq!(
             text,
-            "4 pictures were not rotated:\n\n\
+            "5 pictures were not rotated:\n\n\
+             2 pictures: The file is read-only\nc.jpg\nc.png\n\n\
              b.png: This PNG cannot be read\n\
-             c.jpg: The file is read-only\n\
              d.jpg: The file or folder no longer exists\n\
              empty.jpg: The file holds no JPEG or PNG picture"
         );
