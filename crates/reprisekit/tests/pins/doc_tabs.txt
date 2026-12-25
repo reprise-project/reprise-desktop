@@ -82,20 +82,6 @@ Blue Sapphire scrolled cb182e38dd8b5172 13e4ff53e7c6a2b0
 Blue Sapphire open scrolled off cfd96df56d2acbd1 3bbeee1843c11bf7
 Blue Sapphire back arrow hot 113a7a29fd22d68a 036d8942515606e5
 Blue Sapphire forward arrow held dd381eb933b5f346 773eda320304c0e5
-Blue Obsidian open and closed b60965d7677345a0 8b945aedddc87f6b
-Blue Obsidian hot 4135aa2c236b6701 c5e09bdcca213597
-Blue Obsidian hot close 133d4556f409e508 37e5d794660f1587
-Blue Obsidian held close baed1d52363f5430 9533f1cb1910d0b3
-Blue Obsidian adder hot 482648601b159084 92e40b2044b3170d
-Blue Obsidian adder held 66f3ad39726aff1f 07be9fec6e067c79
-Blue Obsidian dragged 9513ea65eb9e4eb8 69ccf2c28aea6c68
-Blue Obsidian plain adder a3da45132c5ba00f 2fecbc6a9a4462c8
-Blue Obsidian icons f0604227d18987d0 ab8afdf1c4deb76b
-Blue Obsidian plain adder hot cd8382fcc45ec343 2ec59642930b9a54
-Blue Obsidian scrolled cb182e38dd8b5172 13e4ff53e7c6a2b0
-Blue Obsidian open scrolled off cfd96df56d2acbd1 3bbeee1843c11bf7
-Blue Obsidian back arrow hot 113a7a29fd22d68a 036d8942515606e5
-Blue Obsidian forward arrow held dd381eb933b5f346 773eda320304c0e5
 Blue Ember open and closed 7ab0077c46498f5e 92f96c8bf5eabd4f
 Blue Ember hot a3675dd730a12fd6 3d51e6cdba2cddd0
 Blue Ember hot close 1cd6e6c796fb88f9 f5e25bdd17d5b31f
@@ -110,34 +96,6 @@ Blue Ember scrolled d1e9fef727c597a9 db29c0e2fc0905bf
 Blue Ember open scrolled off afb3b6922ef681f5 e77d865a081e8ef0
 Blue Ember back arrow hot e541de06575b2257 1f79cf6dc5ef1738
 Blue Ember forward arrow held 7ea53fb9b2206eb5 bd01e709795fbe42
-Blue Cobalt open and closed b60965d7677345a0 8b945aedddc87f6b
-Blue Cobalt hot 4135aa2c236b6701 c5e09bdcca213597
-Blue Cobalt hot close 133d4556f409e508 37e5d794660f1587
-Blue Cobalt held close baed1d52363f5430 9533f1cb1910d0b3
-Blue Cobalt adder hot 482648601b159084 92e40b2044b3170d
-Blue Cobalt adder held 66f3ad39726aff1f 07be9fec6e067c79
-Blue Cobalt dragged 9513ea65eb9e4eb8 69ccf2c28aea6c68
-Blue Cobalt plain adder a3da45132c5ba00f 2fecbc6a9a4462c8
-Blue Cobalt icons f0604227d18987d0 ab8afdf1c4deb76b
-Blue Cobalt plain adder hot cd8382fcc45ec343 2ec59642930b9a54
-Blue Cobalt scrolled cb182e38dd8b5172 13e4ff53e7c6a2b0
-Blue Cobalt open scrolled off cfd96df56d2acbd1 3bbeee1843c11bf7
-Blue Cobalt back arrow hot 113a7a29fd22d68a 036d8942515606e5
-Blue Cobalt forward arrow held dd381eb933b5f346 773eda320304c0e5
-Blue Carbon open and closed b60965d7677345a0 8b945aedddc87f6b
-Blue Carbon hot 4135aa2c236b6701 c5e09bdcca213597
-Blue Carbon hot close 133d4556f409e508 37e5d794660f1587
-Blue Carbon held close baed1d52363f5430 9533f1cb1910d0b3
-Blue Carbon adder hot 482648601b159084 92e40b2044b3170d
-Blue Carbon adder held 66f3ad39726aff1f 07be9fec6e067c79
-Blue Carbon dragged 9513ea65eb9e4eb8 69ccf2c28aea6c68
-Blue Carbon plain adder a3da45132c5ba00f 2fecbc6a9a4462c8
-Blue Carbon icons f0604227d18987d0 ab8afdf1c4deb76b
-Blue Carbon plain adder hot cd8382fcc45ec343 2ec59642930b9a54
-Blue Carbon scrolled cb182e38dd8b5172 13e4ff53e7c6a2b0
-Blue Carbon open scrolled off cfd96df56d2acbd1 3bbeee1843c11bf7
-Blue Carbon back arrow hot 113a7a29fd22d68a 036d8942515606e5
-Blue Carbon forward arrow held dd381eb933b5f346 773eda320304c0e5
 Blue Steel open and closed 3e8c2dd7520993fb c5ab7d121a1e2300
 Blue Steel hot a8d7a0310f436bec 418a96b7bd7a0a6f
 Blue Steel hot close 2e31015cedbc378d 6c901d1745e29a58

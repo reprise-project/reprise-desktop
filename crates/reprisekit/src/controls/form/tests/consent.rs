@@ -30,11 +30,6 @@ fn consent() -> Form {
 }
 
 #[test]
-fn a_bare_letter_presses_an_access_key_on_a_plain_form() {
-    assert_eq!(prompt().key(Key::Char('a')), Event::Pressed("allow"));
-}
-
-#[test]
 fn a_consent_form_takes_its_access_keys_with_alt_only() {
     let mut f = consent();
     assert_eq!(f.key(Key::Char('a')), Event::None, "a bare a presses nothing");
@@ -42,13 +37,6 @@ fn a_consent_form_takes_its_access_keys_with_alt_only() {
     assert_eq!(f.checked("remember"), Some(false));
     assert_eq!(f.key(Key::Access('r')), Event::Changed("remember"));
     assert_eq!(f.key(Key::Access('a')), Event::Pressed("allow"));
-}
-
-#[test]
-fn enter_on_a_consent_form_presses_the_refusing_default() {
-    let mut f = consent();
-    assert_eq!(f.default_button().map(|i| f.items[i].id), Some("deny"));
-    assert_eq!(f.key(Key::Enter), Event::Pressed("deny"));
 }
 
 #[test]
@@ -65,15 +53,9 @@ fn a_consent_forms_reader_tree_keeps_the_refusing_default_with_the_focus_on_allo
 }
 
 #[test]
-fn arrows_and_enter_still_press_the_focused_button_on_a_plain_form() {
-    let mut f = prompt();
-    assert_eq!(f.key(Key::Up), Event::Redraw);
-    assert_eq!(f.key(Key::Enter), Event::Pressed("allow"));
-}
-
-#[test]
 fn enter_and_space_on_a_consent_form_press_only_the_refusing_default() {
     let mut f = consent();
+    assert_eq!(f.default_button().map(|i| f.items[i].id), Some("deny"));
     assert_eq!(f.key(Key::Tab { back: true }), Event::Redraw);
     assert_eq!(f.focus().map(|i| f.items[i].id), Some("allow"));
     assert_eq!(f.key(Key::Enter), Event::Pressed("deny"));

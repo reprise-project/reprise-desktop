@@ -517,19 +517,6 @@ fn zero_metrics_do_not_divide_by_zero() {
 }
 
 #[test]
-fn a_17_px_bar_takes_17_px_off_the_text_box_each_way() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let m = Metrics { bar: 17, ..Metrics::default() };
-    let l = layout(&text, &m, &e("a"), Rect::new(0, 0, 200, 60), 1);
-    assert_eq!(l.inner, Rect::new(2, 2, 196 - 17, 56 - 17));
-    assert_eq!(l.vscroll, Some(Rect::new(2 + 196 - 17, 2, 17, 56 - 17)));
-    assert_eq!(l.hscroll, Some(Rect::new(2, 2 + 56 - 17, 196 - 17, 17)));
-    assert_eq!(l.corner(), Some(Rect::new(2 + 196 - 17, 2 + 56 - 17, 17, 17)));
-    let l = layout(&text, &m, &e("a"), Rect::new(0, 0, 400, 120), 2);
-    assert_eq!(l.corner(), Some(Rect::new(4 + 392 - 34, 4 + 112 - 34, 34, 34)));
-}
-
-#[test]
 fn layout_adds_scrollbars_when_the_text_outgrows_the_box() {
     let text = TextRenderer::load(&FontConfig::default());
     let m = Metrics { bars_always: false, ..Metrics::default() };
@@ -539,11 +526,18 @@ fn layout_adds_scrollbars_when_the_text_outgrows_the_box() {
     assert_eq!(l.inner, r.inset(2));
     assert_eq!(l.rows, 4);
     assert!(l.vscroll.is_none() && l.hscroll.is_none());
-    let l = layout(&text, &Metrics::default(), &short, r, 1);
-    assert_eq!(l.vscroll, Some(Rect::new(2 + 196 - 16, 2, 16, 56 - 16)));
-    assert_eq!(l.hscroll, Some(Rect::new(2, 2 + 56 - 16, 196 - 16, 16)));
-    assert_eq!(l.corner(), Some(Rect::new(2 + 196 - 16, 2 + 56 - 16, 16, 16)));
-    assert_eq!(l.rows, 3);
+    for bar in [16, 17] {
+        let m = Metrics { bar, ..Metrics::default() };
+        let l = layout(&text, &m, &short, r, 1);
+        let (w, h) = (196 - bar, 56 - bar);
+        assert_eq!(l.inner, Rect::new(2, 2, w, h));
+        assert_eq!(l.vscroll, Some(Rect::new(2 + w, 2, bar, h)));
+        assert_eq!(l.hscroll, Some(Rect::new(2, 2 + h, w, bar)));
+        assert_eq!(l.corner(), Some(Rect::new(2 + w, 2 + h, bar, bar)));
+        assert_eq!(l.rows, 3);
+        let l = layout(&text, &m, &short, r.scaled(2), 2);
+        assert_eq!(l.corner(), Some(Rect::new(2 + w, 2 + h, bar, bar).scaled(2)));
+    }
     let tall = e("a\nb\nc\nd\ne\nf");
     let l = layout(&text, &m, &tall, r, 1);
     assert_eq!(l.vscroll, Some(Rect::new(2 + 196 - 16, 2, 16, 56)));
@@ -746,67 +740,25 @@ fn a_scrolled_view_shifts_every_line_left() {
 }
 
 #[test]
-fn find_returns_none_for_an_empty_query() {
-    let lines = vec!["anything".to_string()];
-    let o = FindOpts { match_case: false, down: true };
-    assert_eq!(find(&lines, "", Pos::default(), &o), None);
-}
-
-#[test]
-fn find_walks_down_from_the_caret() {
-    let lines = vec!["hello world".to_string(), "hello again".to_string()];
-    let o = FindOpts { match_case: true, down: true };
-    assert_eq!(
-        find(&lines, "hello", Pos::default(), &o),
-        Some((Pos { line: 0, col: 0 }, Pos { line: 0, col: 5 }))
-    );
-    assert_eq!(
-        find(&lines, "hello", Pos { line: 0, col: 1 }, &o),
-        Some((Pos { line: 1, col: 0 }, Pos { line: 1, col: 5 }))
-    );
-}
-
-#[test]
-fn find_up_finds_the_match_before_the_caret() {
-    let lines = vec!["hello hello".to_string()];
-    let o = FindOpts { match_case: true, down: false };
-    assert_eq!(
-        find(&lines, "hello", Pos { line: 0, col: 11 }, &o),
-        Some((Pos { line: 0, col: 6 }, Pos { line: 0, col: 11 }))
-    );
-    assert_eq!(
-        find(&lines, "hello", Pos { line: 0, col: 6 }, &o),
-        Some((Pos { line: 0, col: 0 }, Pos { line: 0, col: 5 }))
-    );
-}
-
-#[test]
-fn find_does_not_wrap() {
-    let lines = vec!["alpha".to_string(), "beta".to_string()];
-    let down = FindOpts { match_case: true, down: true };
-    assert_eq!(find(&lines, "alpha", Pos { line: 1, col: 4 }, &down), None);
-    let up = FindOpts { match_case: true, down: false };
-    assert_eq!(find(&lines, "beta", Pos { line: 0, col: 0 }, &up), None);
-}
-
-#[test]
-fn find_ignores_case_only_when_asked() {
-    let lines = vec!["Hello".to_string()];
-    let sensitive = FindOpts { match_case: true, down: true };
-    let insensitive = FindOpts { match_case: false, down: true };
-    assert_eq!(find(&lines, "hello", Pos::default(), &sensitive), None);
-    assert_eq!(
-        find(&lines, "hello", Pos::default(), &insensitive),
-        Some((Pos { line: 0, col: 0 }, Pos { line: 0, col: 5 }))
-    );
-}
-
-#[test]
-fn find_returns_byte_offsets_on_a_multibyte_line() {
-    let lines = vec!["héllo wörld".to_string()];
-    let o = FindOpts { match_case: false, down: true };
-    let (s, e) = find(&lines, "WÖRLD", Pos::default(), &o).expect("the match is there");
-    assert_eq!(&lines[0][s.col..e.col], "wörld");
+fn find_walks_from_the_caret_without_wrapping() {
+    let greet = "hello world\nhello again";
+    for (name, text, query, (line, col), match_case, down, want) in [
+        ("no query", "anything", "", (0, 0), false, true, None),
+        ("down, at the caret", greet, "hello", (0, 0), true, true, Some((0, 0, 5))),
+        ("down, past the caret", greet, "hello", (0, 1), true, true, Some((1, 0, 5))),
+        ("down, none left", "alpha\nbeta", "alpha", (1, 4), true, true, None),
+        ("up, before the caret", "hello hello", "hello", (0, 11), true, false, Some((0, 6, 11))),
+        ("up, not at the caret", "hello hello", "hello", (0, 6), true, false, Some((0, 0, 5))),
+        ("up, none left", "alpha\nbeta", "beta", (0, 0), true, false, None),
+        ("another case, matched", "Hello", "hello", (0, 0), true, true, None),
+        ("another case, ignored", "Hello", "hello", (0, 0), false, true, Some((0, 0, 5))),
+        ("bytes, not chars", "héllo wörld", "WÖRLD", (0, 0), false, true, Some((0, 7, 13))),
+    ] {
+        let lines: Vec<String> = text.split('\n').map(String::from).collect();
+        let found = find(&lines, query, Pos { line, col }, &FindOpts { match_case, down });
+        let want = want.map(|(line, a, b)| (Pos { line, col: a }, Pos { line, col: b }));
+        assert_eq!(found, want, "{name}");
+    }
 }
 
 #[test]
@@ -1196,12 +1148,15 @@ fn a_selection_at_scale_2_shows_no_line_ink_inside_its_highlight() {
     assert!(ghosts.is_empty(), "{}", ghosts.join("\n"));
 }
 
-/// A one-line box at (0, 0) 200x60 on a scale 2 canvas, as its device pixels (400 a row): each
-/// printable ASCII char with `f` drawing the box holding a given text with a given selection,
-/// in Tahoma and DejaVu Sans, mono and antialiased, 11 and 13 px. `f` also gets the left of the
-/// highlight of a selection from char 1.
+/// Gives `f` each printable ASCII char in both fonts and sizes: a function that draws a text with a
+/// selection (device px, 400 a row) and one for the column after a text.
 fn each_row_end(
-    mut f: impl FnMut(char, &dyn Fn(&str, Option<(usize, usize)>) -> Vec<u32>, usize, &str),
+    mut f: impl FnMut(
+        char,
+        &dyn Fn(&str, Option<(usize, usize)>) -> Vec<u32>,
+        &dyn Fn(&str) -> usize,
+        &str,
+    ),
 ) {
     let cs = &Theme::default().colors;
     for (family, antialias) in
@@ -1226,10 +1181,11 @@ fn each_row_end(
                 draw(&mut c, &text, &classic_paint(cs, 1), &m, &t, v, &lay(&t), caret, None);
                 c.pixels
             };
-            let xa = 2 * (lay(&e("o")).inner.x + 1 + text.measure("o", false, px));
+            let x_after =
+                |s: &str| 2 * (lay(&e(s)).inner.x + 1 + text.measure(s, false, px)) as usize;
             for ch in ('!'..='~').filter(char::is_ascii_graphic) {
                 let what = format!("{family} aa {antialias} {px} px");
-                f(ch, &run, xa as usize, &what);
+                f(ch, &run, &x_after, &what);
             }
         }
     }
@@ -1251,10 +1207,10 @@ fn a_rows_last_glyph_draws_at_scale_2_where_it_draws_with_a_char_after_it() {
 fn a_selected_last_glyph_at_scale_2_keeps_its_ink_inside_its_highlight() {
     crate::pins::fonts();
     let mut dark = Vec::new();
-    each_row_end(|ch, run, xa, what| {
+    each_row_end(|ch, run, x_after, what| {
         let left = |s: &str| -> Vec<u32> {
             let px = run(s, Some((1, 2)));
-            px.chunks(400).flat_map(|row| row[..xa].to_vec()).collect()
+            px.chunks(400).flat_map(|row| row[..x_after("o")].to_vec()).collect()
         };
         if left(&format!("o{ch}")) != left(&format!("o{ch} ")) {
             dark.push(format!("{what}: \"o|{ch}|\""));

@@ -322,7 +322,6 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interface::Interface;
     use crate::interfaces;
     use crate::theme::Theme;
 
@@ -445,22 +444,6 @@ mod tests {
     }
 
     #[test]
-    fn the_size_form_fits_its_text_under_every_interface() {
-        let over = interfaces::form_overflows(|_, _, _| {
-            vec![("Font".into(), size_form(&families(), "Lucida Console", 10))]
-        });
-        assert!(over.is_empty(), "{}", over.join("\n"));
-    }
-
-    #[test]
-    fn the_family_form_fits_its_text_under_every_interface() {
-        let over = interfaces::form_overflows(|_, _, _| {
-            vec![("Font".into(), family_form(&families(), "Tahoma"))]
-        });
-        assert!(over.is_empty(), "{}", over.join("\n"));
-    }
-
-    #[test]
     fn ten_points_is_thirteen_pixels() {
         assert_eq!(px(10), 13);
         assert_eq!(px(12), 16);
@@ -468,25 +451,18 @@ mod tests {
     }
 
     #[test]
-    fn the_dialog_fits_its_text_under_every_interface() {
+    fn the_dialogs_fit_their_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, _, _| {
-            vec![("Font".into(), form(&families(), &tahoma(Style::BoldItalic, 10)))]
+            vec![
+                ("Font".into(), form(&families(), &tahoma(Style::BoldItalic, 10))),
+                ("Font without style".into(), size_form(&families(), "Lucida Console", 10)),
+                ("Font family".into(), family_form(&families(), "Tahoma")),
+            ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
     use crate::pins::fnv;
-
-    fn looks() -> Vec<(String, Theme)> {
-        let mut out = vec![("Classic".to_string(), Theme::default())];
-        out.push(("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])));
-        for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings { mode, ..Default::default() };
-            let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            out.push((format!("Glass {mode:?}"), t));
-        }
-        out
-    }
 
     fn drawn(theme: &Theme, pick: &Pick, s: i32) -> Canvas {
         let theme = theme.scaled(s);
@@ -541,7 +517,7 @@ mod tests {
     fn font_dialog_pins_at_scale_1_and_2() {
         crate::pins::fonts();
         let mut got = Vec::new();
-        for (name, theme) in looks() {
+        for (name, theme) in crate::interfaces::four_looks() {
             for pick in [tahoma(Style::Regular, 10), tahoma(Style::Bold, 24)] {
                 for s in [1, 2] {
                     let state = format!("{:?} {}", pick.style, pick.size);
@@ -553,43 +529,27 @@ mod tests {
     }
 
     #[test]
-    fn family_form_pins_at_scale_1_and_2() {
+    fn the_family_and_size_forms_pin_at_scale_1_and_2() {
         crate::pins::fonts();
-        let mut got = Vec::new();
-        for (name, theme) in looks() {
-            for s in [1, 2] {
-                let theme = theme.scaled(s);
-                let text = TextRenderer::load(&theme.fonts);
-                let p = theme.paint();
-                let f = family_form(&families(), "Tahoma");
-                let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                c.fill_rect(c.bounds(), p.cs.button_face);
-                let sample = Sample { text: &text, bold: false, px: px(10) * s as u32 };
-                draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
-                got.push((format!("{name} {s}"), fnv(&c)));
+        for (pin, f, pt) in [
+            ("font_dialog_family", family_form(&families(), "Tahoma"), 10),
+            ("font_dialog_size", size_form(&families(), "Tahoma", 12), 12),
+        ] {
+            let mut got = Vec::new();
+            for (name, theme) in crate::interfaces::four_looks() {
+                for s in [1, 2] {
+                    let theme = theme.scaled(s);
+                    let text = TextRenderer::load(&theme.fonts);
+                    let p = theme.paint();
+                    let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
+                    c.fill_rect(c.bounds(), p.cs.button_face);
+                    let sample = Sample { text: &text, bold: false, px: px(pt) * s as u32 };
+                    draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
+                    got.push((format!("{name} {s}"), fnv(&c)));
+                }
             }
+            crate::pins::check(pin, &got);
         }
-        crate::pins::check("font_dialog_family", &got);
-    }
-
-    #[test]
-    fn size_form_pins_at_scale_1_and_2() {
-        crate::pins::fonts();
-        let mut got = Vec::new();
-        for (name, theme) in looks() {
-            for s in [1, 2] {
-                let theme = theme.scaled(s);
-                let text = TextRenderer::load(&theme.fonts);
-                let p = theme.paint();
-                let f = size_form(&families(), "Tahoma", 12);
-                let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
-                c.fill_rect(c.bounds(), p.cs.button_face);
-                let sample = Sample { text: &text, bold: false, px: px(12) * s as u32 };
-                draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
-                got.push((format!("{name} {s}"), fnv(&c)));
-            }
-        }
-        crate::pins::check("font_dialog_size", &got);
     }
 
     #[test]

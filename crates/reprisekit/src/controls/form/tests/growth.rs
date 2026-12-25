@@ -434,12 +434,6 @@ fn the_appearance_sample_grows_with_the_text_in_every_look() {
             let mut c = Canvas::new(700 * s as u32, 376 * s as u32);
             draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
             assert_eq!(f.rect("sample"), Some(Rect::new(0, 0, 700, 376)), "{i:?}");
-            let corner = (696 * s, 372 * s);
-            assert_eq!(
-                c.get(corner.0, corner.1),
-                theme.colors.background.argb(),
-                "{i:?} @{s}: the desktop reaches the box's bottom right"
-            );
             got.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
         }
     }

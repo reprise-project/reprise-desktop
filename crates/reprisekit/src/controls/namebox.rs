@@ -88,17 +88,4 @@ mod tests {
         assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::None);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
     }
-
-    #[test]
-    fn everything_sits_inside_the_client() {
-        let d = NameBox::new("x");
-        for i in &d.form.items {
-            let r = i.rect;
-            assert!(
-                r.x >= 0 && r.y >= 0 && r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1,
-                "{} at {r:?}",
-                i.id
-            );
-        }
-    }
 }

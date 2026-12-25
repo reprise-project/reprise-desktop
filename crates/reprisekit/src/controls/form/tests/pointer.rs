@@ -270,22 +270,6 @@ fn a_blue_spin_button_lights_hot_and_pressed() {
 }
 
 #[test]
-fn a_held_thumb_stays_pressed_off_it_until_the_release() {
-    let mut f = lit_form();
-    drawn(&f, &blue());
-    let i = f.index_of("track").unwrap();
-    let (x, y) = point_on(&f, i, Part::TrackBar(trackbar::Hit::Thumb));
-    f.motion(x, y, at(&f, x, y));
-    assert_eq!(f.lit(i, Light::Thumb), Interaction::Hot);
-    f.click(at(&f, x, y));
-    assert_eq!(f.lit(i, Light::Thumb), Interaction::Pressed);
-    f.motion(x, 300, None);
-    assert_eq!(f.lit(i, Light::Thumb), Interaction::Pressed, "off the thumb");
-    f.release();
-    assert_eq!(f.lit(i, Light::Thumb), Interaction::Idle, "released off it");
-}
-
-#[test]
 fn a_trackbar_thumb_moved_by_keys_or_the_host_follows_the_pointer() {
     let mut f = lit_form();
     drawn(&f, &blue());

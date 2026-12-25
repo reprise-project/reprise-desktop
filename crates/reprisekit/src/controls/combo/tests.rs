@@ -1,4 +1,5 @@
 use super::*;
+use crate::interface::Interface;
 use crate::look::classic_paint;
 use crate::theme::{Color, FontConfig, Theme};
 
@@ -212,181 +213,29 @@ fn layout_puts_the_button_inside_the_edge_and_the_list_under_the_field() {
 }
 
 #[test]
-fn a_blue_combo_drop_is_15_px_and_3_px_clear_of_the_highlight() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-    let cm = theme.look.controls_at_100();
-    let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let c = combo();
-    let field = Rect::new(3, 3, 192, COMBO_H);
-    let l = layout(&c, field, &cm);
-    assert_eq!(l.drop, Rect::new(178, 5, 15, 17));
-    assert_eq!(l.highlight, Rect::new(6, 6, 169, 15));
-    assert_eq!(hit(&c, &l, 178, 12), Some(Hit::Drop));
-    assert_eq!(hit(&c, &l, 177, 12), Some(Hit::Field));
-    let mut canvas = Canvas::new(198, 27);
-    canvas.fill_rect(canvas.bounds(), cs.button_face);
-    let p = theme.paint();
-    draw(&mut canvas, &text, &p, &c, &l, true, true, Caret::Unfocused, ComboLit::IDLE, 11);
-    let line = crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb();
-    let white = cs.window.argb();
-    let dots = [cs.hilight.inverted().argb(), cs.button_text.argb()];
-    for y in 6..21 {
-        assert!(
-            dots.contains(&canvas.get(174, y)),
-            "(174, {y}) is a focus dot on the highlight's last column"
-        );
-        if (7..20).contains(&y) {
-            assert_eq!(canvas.get(173, y), cs.hilight.argb(), "(173, {y})");
-        }
-        for x in 175..178 {
-            assert_eq!(canvas.get(x, y), white, "({x}, {y}) is white");
-        }
-        assert_eq!(canvas.get(193, y), white, "(193, {y}) is white");
-        assert_eq!(canvas.get(194, y), line, "(194, {y}) is the field line");
-    }
-    let mut drop = Canvas::new(198, 27);
-    // The button's round corners let the white well through.
-    drop.fill_rect(drop.bounds(), cs.window);
-    crate::look::widgets::draw_combo_drop(&mut drop, &p, l.drop, true, Interaction::Idle, false);
-    for y in 5..22 {
-        for x in 178..193 {
-            assert_eq!(canvas.get(x, y), drop.get(x, y), "drop art at ({x}, {y})");
-        }
-    }
-}
-
-#[test]
-fn a_greyed_blue_combo_has_a_c9c7ba_line_and_its_button_a_white_well() {
+fn a_greyed_blue_combos_ink_stays_off_the_page_ring() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let mut c = combo();
-    c.enabled = false;
-    let l = layout(&c, Rect::new(3, 3, 120, COMBO_H), &theme.look.controls_at_100());
-    assert_eq!(l.drop, Rect::new(106, 5, 15, 17));
-    let mut canvas = Canvas::new(126, 27);
-    canvas.fill_rect(canvas.bounds(), cs.button_face);
-    let p = theme.paint();
-    draw(&mut canvas, &text, &p, &c, &l, false, false, Caret::Unfocused, ComboLit::IDLE, 11);
-    let greyed = crate::blue::Variant::Blue.scheme().edit_border.disabled;
-    let (line, ring) = (greyed.rim.argb(), greyed.inner.argb());
-    let (face, white) = (cs.button_face.argb(), cs.window.argb());
-    for x in 3..123 {
-        assert_eq!(canvas.get(x, 3), line, "top line at x {x}");
-        assert_eq!(canvas.get(x, 23), line, "bottom line at x {x}");
-        let inside = if x == 3 || x == 122 {
-            line
-        } else if x < 105 {
-            ring
-        } else {
-            white
-        };
-        assert_eq!(canvas.get(x, 4), inside, "row 4 at x {x}");
-        assert_eq!(canvas.get(x, 22), inside, "row 22 at x {x}");
-    }
-    for y in 4..23 {
-        assert_eq!(canvas.get(3, y), line, "left line at y {y}");
-        assert_eq!(canvas.get(122, y), line, "right line at y {y}");
-        assert_eq!(canvas.get(4, y), ring, "left ring at y {y}");
-        assert_eq!(canvas.get(104, y), ring, "the ring's right side at y {y}");
-        assert_eq!(canvas.get(105, y), white, "the well's left side at y {y}");
-        assert_eq!(canvas.get(121, y), white, "the well's right side at y {y}");
-    }
-    assert_eq!(canvas.get(5, 5), face, "face inside the ring");
-    assert_eq!(canvas.get(103, 21), face, "face inside the ring");
-    let mut drop = Canvas::new(126, 27);
-    crate::look::widgets::draw_combo_drop(&mut drop, &p, l.drop, false, Interaction::Idle, false);
-    for y in 5..22 {
-        for x in 106..121 {
-            // The button's round corners let what lies under it through.
-            if (x - 106).min(120 - x) < 2 && (y - 5).min(21 - y) < 2 {
-                continue;
-            }
-            assert_eq!(canvas.get(x, y), drop.get(x, y), "greyed drop at ({x}, {y})");
-        }
-    }
-}
-
-#[test]
-fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-    let text = TextRenderer::load(&FontConfig::default());
-    let face = theme.colors.button_face;
-    let p = theme.paint();
     let page = Rect::new(9, 49, 386, 495);
-    let mut c = Combo::new(&["Center", "Tile", "Stretch"], 2, 8);
-    c.enabled = false;
-    let l = layout(&c, Rect::new(306, 308, 75, COMBO_H), &theme.look.controls_at_100());
     let mut bare = Canvas::new(400, 560);
-    bare.fill_rect(bare.bounds(), face);
-    crate::look::widgets::draw_page(&mut bare, &p, page);
-    let mut on_page = bare.clone();
-    let mut on_dialog = Canvas::new(400, 560);
-    on_dialog.fill_rect(on_dialog.bounds(), face);
-    for (canvas, paint) in [(&mut on_page, p.on_page(page)), (&mut on_dialog, p)] {
-        draw(canvas, &text, &paint, &c, &l, false, false, Caret::Unfocused, ComboLit::IDLE, 11);
-    }
-    let greyed = crate::blue::Variant::Blue.scheme().edit_border.disabled;
-    let (line, ring, white, facev) =
-        (greyed.rim.argb(), greyed.inner.argb(), 0xFFFF_FFFF, face.argb());
-    let well = l.drop.x - 1;
-    assert_eq!(l.field.bottom(), 329);
-    for y in 311..326 {
-        let row: Vec<u32> = (306..310).map(|x| on_page.get(x, y)).collect();
-        assert_eq!(row, [line, ring, bare.get(308, y), facev], "left edge at y {y}");
-        let row: Vec<u32> = (well - 3..=well).map(|x| on_page.get(x, y)).collect();
-        assert_eq!(row, [facev, bare.get(well - 2, y), ring, white], "right of the text at y {y}");
-        assert_eq!(on_dialog.get(308, y), facev, "on the dialog the ring is face at y {y}");
-    }
-    for x in 308..well - 1 {
-        let col: Vec<u32> = (308..311).map(|y| on_page.get(x, y)).collect();
-        assert_eq!(col, [line, ring, bare.get(x, 310)], "top edge at x {x}");
-        let col: Vec<u32> = (326..329).map(|y| on_page.get(x, y)).collect();
-        assert_eq!(col, [bare.get(x, 326), ring, line], "bottom edge at x {x}");
-    }
-    // At these widths some glyph's ink reaches the text rect's last column, which belongs to the
-    // page ring.
-    let mut long = Combo::new(&["Reprise Classic"], 0, 8);
-    long.enabled = false;
-    for w in 50..80 {
-        let l = layout(&long, Rect::new(306, 308, w, COMBO_H), &theme.look.controls_at_100());
+    bare.fill_rect(bare.bounds(), theme.colors.button_face);
+    crate::look::widgets::draw_page(&mut bare, &theme.paint(), page);
+    let p = theme.paint().on_page(page);
+    // At these widths the last glyph's ink reaches the text's last column.
+    for (w, label) in [(66, "fffffffffff"), (75, "111111111")] {
+        let mut combo = Combo::new(&[label], 0, 8);
+        combo.enabled = false;
+        let l = layout(&combo, Rect::new(306, 308, w, COMBO_H), &theme.controls());
         let mut c = bare.clone();
-        draw(
-            &mut c,
-            &text,
-            &p.on_page(page),
-            &long,
-            &l,
-            false,
-            false,
-            Caret::Unfocused,
-            ComboLit::IDLE,
-            11,
-        );
-        let ring_x = l.drop.x - 3;
+        draw(&mut c, &text, &p, &combo, &l, false, false, Caret::Unfocused, ComboLit::IDLE, 11);
+        let x = l.drop.x - 3;
         for y in 311..326 {
             assert_eq!(
-                c.get(ring_x, y),
-                bare.get(ring_x, y),
-                "{w} px: the ring at y {y} is the page"
+                c.get(x, y),
+                bare.get(x, y),
+                "{label} in {w} px: the ring at y {y} is the page"
             );
         }
-    }
-    assert_eq!(on_page.get(308, 320), 0xFFF6_F4EE, "the page's own pixel at row 320");
-}
-
-#[test]
-fn a_classic_combo_frame_is_the_field_frame_in_both_states() {
-    let theme = Theme::default();
-    let p = classic_paint(&theme.colors, 1);
-    let r = Rect::new(2, 2, 60, 21);
-    for (enabled, fill) in [(true, p.cs.window), (false, p.cs.button_face)] {
-        let (mut a, mut b) = (Canvas::new(64, 25), Canvas::new(64, 25));
-        let look = ComboLook { enabled, focused: false, ptr: Interaction::Idle, editable: false };
-        draw_combo_frame(&mut a, &p, r, Rect::new(44, 4, 16, 17), fill, look);
-        crate::classic::widgets::draw_field_frame(&mut b, &p, r, fill);
-        assert!(a == b, "Classic's combo frame (enabled {enabled}) is its sunken edge");
     }
 }
 
@@ -420,25 +269,6 @@ fn an_editable_combo_steps_its_field_through_the_items() {
     assert_eq!(hit(&c, &lay, 5, lay.list.bottom() - 1), None);
     assert!(c.pick(0));
     assert_eq!((c.open, text(&c)), (None, "notepad".to_string()));
-}
-
-#[test]
-fn keys_pick_directly_when_closed_and_move_the_highlight_when_open() {
-    let mut c = combo();
-    assert!(c.step(true));
-    assert_eq!(c.selected, 1);
-    assert!(!c.step(false) || c.selected == 0);
-    assert!(c.jump(true));
-    assert_eq!(c.selected, 2);
-    assert!(c.toggle());
-    assert_eq!(c.open, Some(2));
-    assert!(!c.step(false));
-    assert_eq!((c.open, c.selected), (Some(1), 2));
-    assert!(c.take());
-    assert_eq!((c.open, c.selected), (None, 1));
-    c.enabled = false;
-    assert!(!c.toggle());
-    assert!(!c.step(true));
 }
 
 #[test]
@@ -495,97 +325,37 @@ fn a_greyed_row_is_skipped_refused_and_drawn_grey() {
 }
 
 #[test]
-fn draws_the_field_highlight_and_button_pixels() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let c = combo();
-    let field = Rect::new(24, 119, 192, COMBO_H);
-    let l = layout(&c, field, &ControlMetrics::CLASSIC);
-    let mut canvas = Canvas::new(240, 160);
-    canvas.fill_rect(canvas.bounds(), cs.button_face);
-    draw(
-        &mut canvas,
-        &text,
-        &classic_paint(cs, 1),
-        &c,
-        &l,
-        true,
-        true,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        11,
-    );
-    assert_eq!(canvas.get(24, 119), cs.button_shadow.argb());
-    assert_eq!(canvas.get(25, 120), cs.button_dk_shadow.argb());
-    assert_eq!(canvas.get(26, 121), cs.window.argb());
-    assert_eq!(canvas.get(27, 122), Color::rgb(245, 219, 149).argb());
-    assert_eq!(canvas.get(28, 122), cs.button_text.argb());
-    assert_eq!(canvas.get(100, 130), cs.hilight.argb());
-    assert_eq!(canvas.get(198, 121), cs.button_face.argb());
-    assert_eq!(canvas.get(199, 122), cs.button_hilight.argb());
-    assert_eq!(canvas.get(213, 121), cs.button_dk_shadow.argb());
-    assert_eq!(canvas.get(212, 136), cs.button_shadow.argb());
-    assert_eq!(canvas.get(205, 127), cs.button_text.argb(), "arrow tip row");
-    assert_eq!(canvas.get(215, 130), cs.button_hilight.argb());
-    // Without the focus the item is plain; disabled it is face and etched.
-    let mut plain = Canvas::new(240, 160);
-    draw(
-        &mut plain,
-        &text,
-        &classic_paint(cs, 1),
-        &c,
-        &l,
-        false,
-        false,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        11,
-    );
-    assert_eq!(plain.get(100, 130), cs.window.argb());
-    let mut off = c.clone();
-    off.enabled = false;
-    let mut dis = Canvas::new(240, 160);
-    draw(
-        &mut dis,
-        &text,
-        &classic_paint(cs, 1),
-        &off,
-        &l,
-        false,
-        false,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        11,
-    );
-    assert_eq!(dis.get(180, 130), cs.button_face.argb());
-    assert_eq!(dis.get(205, 127), cs.button_shadow.argb());
-    assert_eq!(dis.get(209, 128), cs.button_hilight.argb(), "greyed arrow copy");
-    // Focused by a click the dots wait until the keyboard is used.
-    let mut nocue = Canvas::new(240, 160);
-    nocue.fill_rect(nocue.bounds(), cs.button_face);
-    draw(
-        &mut nocue,
-        &text,
-        &classic_paint(cs, 1),
-        &c,
-        &l,
-        true,
-        false,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        11,
-    );
-    assert_eq!(nocue.get(100, 130), cs.hilight.argb(), "still highlighted");
-    let edge = l.highlight;
-    for x in edge.x..edge.right() {
-        assert_eq!(
-            nocue.get(x, edge.y),
-            cs.hilight.argb(),
-            "no dot at {x} on the highlight's top edge"
-        );
+fn closed_combos_are_pinned_in_each_look_at_scale_1_and_2() {
+    let live = combo();
+    let greyed = Combo { enabled: false, ..combo() };
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let lay = layout(&live, Rect::new(3, 3, 120, COMBO_H), &theme.controls());
+        for s in [1, 2] {
+            let p = Paint { s, ..theme.paint() };
+            let px = theme.fonts.size_px * s as u32;
+            for (state, combo, cue, on_page) in [
+                ("focused, cue", &live, true, false),
+                ("focused, no cue", &live, false, false),
+                ("greyed", &greyed, false, false),
+                ("greyed on a page", &greyed, false, true),
+            ] {
+                let mut c = Canvas::new((126 * s) as u32, (27 * s) as u32);
+                let all = c.bounds();
+                c.fill_rect(all, p.cs.button_face);
+                let p = if on_page { p.on_page(all) } else { p };
+                if on_page {
+                    crate::look::widgets::draw_page(&mut c, &p, all);
+                }
+                let (focus, lit) = (combo.enabled, ComboLit::IDLE);
+                draw(&mut c, &text, &p, combo, &lay, focus, cue, Caret::Unfocused, lit, px);
+                got.push((format!("{look:?} {s} {state}"), crate::pins::fnv(&c)));
+            }
+        }
     }
-    assert!((edge.x..edge.right()).any(|x| canvas.get(x, edge.y) == cs.button_text.argb()));
+    crate::pins::check("combo/closed", &got);
 }
 
 #[test]
@@ -614,116 +384,30 @@ fn a_click_at_scale_2_lands_on_the_character_drawn_there() {
 }
 
 #[test]
-fn a_shell_row_highlight_ends_one_px_past_its_label_at_scale_2() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let (s, px) = (2, 22);
-    let items = [ListItem::shell("Harbor", Some(Canvas::new(32, 32)), 0)];
-    let mut c = Canvas::new(400, 40);
-    let list = Rect::new(0, 0, 200, SHELL_ROW_H + 2);
-    draw_list(&mut c, &text, &classic_paint(cs, s), &items, Some(0), 0, 1, list, None, None, px);
-    // (1 + 3 + 16 + 4) px, scaled: frame, icon inset, icon, gap.
-    let tx = (1 + LIST_ICON_X + 16 + ICON_GAP) * s;
-    let right = tx + text.measure("Harbor", false, px) + s;
-    let mid = SHELL_ROW_H * s / 2;
-    assert_ne!(c.get(right - 1, mid), cs.window.argb(), "the ring on the highlight's last column");
-    assert_eq!(c.get(right, mid), cs.window.argb(), "white past the highlight");
-}
-
-#[test]
-fn a_greyed_shell_row_draws_its_icon_at_half() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let red = Color::rgb(0xFF, 0, 0);
-    let mut icon = Canvas::new(16, 16);
-    icon.fill_rect(Rect::new(0, 0, 16, 16), red);
-    let items = [
-        ListItem::shell("Desktop", Some(icon.clone()), 0),
-        ListItem { greyed: true, ..ListItem::shell("Gone", Some(icon), 0) },
-    ];
-    let list = Rect::new(0, 0, 200, 2 * SHELL_ROW_H + 2);
-    let mut c = Canvas::new(200, list.height as u32);
-    let p = classic_paint(&theme.colors, 1);
-    let px = theme.fonts.size_px;
-    draw_list(&mut c, &text, &p, &items, None, 0, 2, list, None, None, px);
-    let x = 1 + LIST_ICON_X + 8;
-    let (live, greyed) = (c.get(x, 1 + 8), c.get(x, 1 + SHELL_ROW_H + 8));
-    assert_eq!(live, red.argb(), "a live row's icon as it is");
-    let mut dot = Canvas::new(1, 1);
-    dot.fill_rect(dot.bounds(), red);
-    let mut half = Canvas::new(1, 1);
-    half.fill_rect(half.bounds(), theme.colors.window);
-    half.blit_over_faded(0, 0, &dot, 1, 2);
-    assert_eq!(greyed, half.get(0, 0), "a greyed row's icon at half over the window");
-}
-
-#[test]
-fn grown_shell_rows_grow_and_centre_their_icons() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let red = Color::rgb(0xFF, 0, 0);
-    let mut icon = Canvas::new(16, 16);
-    icon.fill_rect(Rect::new(0, 0, 16, 16), red);
-    let items = [
-        ListItem::shell("Desktop", Some(icon.clone()), 0),
-        ListItem::shell("Documents", Some(icon), 1),
-    ];
-    for (pct, row_h) in [(100, 16), (150, 25), (200, 32)] {
-        let theme = Theme::default().with_text_size(pct);
-        let combo = Combo::with_items(items.to_vec(), 0, 4);
-        assert_eq!(combo.row_h(&theme.controls()), row_h, "{pct}%");
-        let list = Rect::new(0, 0, 200, 2 * row_h + 2);
-        let mut c = Canvas::new(200, list.height as u32);
-        let p = Paint { text: theme.text, ..classic_paint(&theme.colors, 1) };
-        let px = theme.fonts.size_px;
-        draw_list(&mut c, &text, &p, &items, Some(1), 0, 2, list, None, None, px);
-        let x = 1 + LIST_ICON_X + INDENT_STEP;
-        let dy = (row_h - 16) / 2;
-        let top = 1 + row_h + dy;
-        assert_eq!(c.get(x, top), red.argb(), "{pct}%: icon top");
-        assert_eq!(c.get(x, top + 15), red.argb(), "{pct}%: icon bottom");
-        if dy > 0 {
-            assert_ne!(c.get(x, top - 1), red.argb(), "{pct}%: above the icon");
-            assert_ne!(c.get(x, top + 16), red.argb(), "{pct}%: under the icon");
+fn shell_rows_are_pinned_in_each_look_at_scale_1_and_2() {
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for (pct, side) in [(100, 16), (200, 16), (200, 32)] {
+            let theme = crate::interfaces::theme_for(look).with_text_size(pct);
+            let text = TextRenderer::load(&theme.fonts);
+            for s in [1, 2] {
+                let mut icon = Canvas::new((side * s) as u32, (side * s) as u32);
+                icon.fill_rect(icon.bounds(), Color::rgb(0xFF, 0, 0));
+                let row = |label: &str, indent| ListItem::shell(label, Some(icon.clone()), indent);
+                let gone = ListItem { greyed: true, ..row("Gone", 0) };
+                let items = vec![row("Desktop", 0), row("Harbor", 1), gone];
+                let combo = Combo::with_items(items, 0, 3);
+                let list = Rect::new(0, 0, 200, 3 * combo.row_h(&theme.controls()) + 2);
+                let mut c = Canvas::new((list.width * s) as u32, (list.height * s) as u32);
+                let p = Paint { s, ..theme.paint() };
+                let px = theme.fonts.size_px * s as u32;
+                draw_list(&mut c, &text, &p, &combo.items, Some(1), 0, 3, list, None, None, px);
+                let key = format!("{look:?} {s} text {pct} icon {side}");
+                got.push((key, crate::pins::fnv(&c)));
+            }
         }
-        let tx = x + 16 + ICON_GAP;
-        let tw = text.measure("Documents", false, px);
-        let lit: Vec<i32> = (0..list.height)
-            .filter(|&y| (tx..tx + tw).any(|x| c.get(x, y) == theme.colors.hilight.argb()))
-            .collect();
-        assert_eq!(lit.first(), Some(&(2 + row_h)), "{pct}%: highlight top");
-        assert_eq!(lit.last(), Some(&(2 * row_h)), "{pct}%: highlight bottom");
     }
-}
-
-#[test]
-fn a_shell_list_widens_its_icon_column_for_larger_icons() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let red = Color::rgb(0xFF, 0, 0);
-    let theme = Theme::default().with_text_size(200);
-    let p = Paint { text: theme.text, ..classic_paint(&theme.colors, 1) };
-    let px = theme.fonts.size_px;
-    for side in [16, 32] {
-        let mut icon = Canvas::new(side as u32, side as u32);
-        icon.fill_rect(Rect::new(0, 0, side, side), red);
-        let items = [ListItem::shell("W", Some(icon), 0)];
-        let list = Rect::new(0, 0, 200, 32 + 2);
-        let mut c = Canvas::new(200, list.height as u32);
-        draw_list(&mut c, &text, &p, &items, None, 0, 1, list, None, None, px);
-        let reds: Vec<i32> =
-            (0..200).filter(|&x| (0..list.height).any(|y| c.get(x, y) == red.argb())).collect();
-        let x = 1 + LIST_ICON_X;
-        let left = x;
-        assert_eq!(reds.first(), Some(&left), "{side} px: icon left");
-        assert_eq!(reds.last(), Some(&(left + side - 1)), "{side} px: icon right");
-        let ink = (left + side..199).find(|&x| {
-            (1..list.height - 1).any(|y| c.get(x, y) == theme.colors.button_text.argb())
-        });
-        assert!(
-            ink.is_some_and(|i| i >= x + side + ICON_GAP),
-            "{side} px: the label starts past the icon, got {ink:?}"
-        );
-    }
+    crate::pins::check("combo/shell_rows", &got);
 }
 
 fn run_box(value: &str) -> (Combo, Layout) {
@@ -873,6 +557,10 @@ fn a_key_picks_on_a_closed_combo_and_moves_the_highlight_on_an_open_one() {
         assert_eq!(c.key(close.clone()), Act::Redraw);
         assert_eq!((c.open, c.selected), (None, 2), "{close:?} closes the list");
     }
+    c.enabled = false;
+    for k in [Key::Up, Key::Drop] {
+        assert_eq!(c.key(k.clone()), Act::None, "{k:?} on a greyed combo");
+    }
 }
 
 #[test]
@@ -977,7 +665,6 @@ fn a_list_dropped_within_room_goes_under_its_field_else_over_it_else_where_more_
 
 #[test]
 fn a_grown_open_lists_text_starts_under_the_fields() {
-    use crate::interface::Interface;
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(look).with_text_size(150);
@@ -1054,7 +741,6 @@ fn a_refill_keeps_the_pick_the_open_lists_highlight_and_its_first_row_on_their_v
 
 #[test]
 fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
-    use crate::interface::Interface;
     let red = Color::rgb(0xC0, 0x20, 0x20);
     let green = Color::rgb(0x20, 0xA0, 0x40);
     let mut got = Vec::new();
@@ -1090,30 +776,10 @@ fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
                 px,
             );
             draw_list(&mut c, &text, &p, &combo.items, Some(0), 0, 4, lay.list, None, None, px);
-            let mid = |r: Rect| c.get(r.x * s + r.width * s / 2, r.y * s + r.height * s / 2);
-            let ink = theme.colors.window_text.argb();
-            assert_eq!(mid(icon), green.argb(), "{look:?} x{s}: the field's swatch");
-            assert_eq!(
-                c.get(icon.x * s, icon.y * s + icon.height * s / 2),
-                ink,
-                "{look:?} x{s}: the swatch's frame"
-            );
             let row = |i: i32| {
                 let y = lay.list.y + 1 + i * lay.row_h;
                 Rect::new(lay.list.x + FIELD_PAD, y + 1, lay.row_h, lay.row_h - 2)
             };
-            assert_eq!(mid(row(0)), red.argb(), "{look:?} x{s}: a highlighted row's swatch");
-            assert_eq!(
-                c.get(row(0).x * s - 1, row(0).y * s),
-                theme.colors.hilight.argb(),
-                "{look:?} x{s}: the highlight takes the whole row"
-            );
-            assert_eq!(mid(row(1)), green.argb(), "{look:?} x{s}");
-            assert_eq!(
-                mid(row(2)),
-                theme.colors.window.argb(),
-                "{look:?} x{s}: a row without a swatch leaves its box empty"
-            );
             assert_eq!(icon.x, row(1).x, "{look:?}: the swatches line up");
             let text = theme.colors.button_text.argb();
             let left = |r: Rect| {
@@ -1242,7 +908,6 @@ fn an_editable_combos_completion_reads_out_its_rows_and_draws_unless_hosted() {
 #[test]
 fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
     use crate::access::{ROOT, Tree};
-    use crate::interface::Interface;
     let plain = vec![ListItem::new("Fill"), ListItem { greyed: true, ..ListItem::new("Span") }];
     let mut shell_items = plain.clone();
     for it in &mut shell_items {

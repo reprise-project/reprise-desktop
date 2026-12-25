@@ -1,4 +1,5 @@
 use super::*;
+use crate::interface::Interface;
 
 #[test]
 fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
@@ -88,146 +89,61 @@ fn a_greyed_blue_edit_inks_its_text_gray_text_in_every_scheme() {
     }
 }
 
-/// Classic's circle stands a pixel right of a check box's, so the radio item is at x 11.
 #[test]
-fn a_blue_check_box_and_radio_share_a_column() {
+fn a_check_box_and_radio_share_a_column_in_blue_and_glass() {
     let text = TextRenderer::load(&FontConfig::default());
     crate::pins::fonts();
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-    let cs = &theme.colors;
-    let px = theme.fonts.size_px;
+    // Classic's circle stands a pixel right of a check box's, so the radio item is at x 11.
     let form = Form::new(vec![
         Item::check("ro", 10, 10, "&Read-only"),
         Item::radio("up", 11, 40, "&Up", "dir"),
     ]);
-    let mut c = Canvas::new(100, 60);
-    c.fill_rect(c.bounds(), cs.button_face);
-    draw(&mut c, &text, &theme.paint(), &form, false, px);
-    let ink = |rows: std::ops::Range<i32>| {
-        (24..60).find(|&x| rows.clone().any(|y| c.get(x, y) == cs.button_text.argb()))
-    };
-    let left =
-        |y0: i32| (0..24).find(|&x| (y0..y0 + 13).any(|y| c.get(x, y) != cs.button_face.argb()));
-    assert_eq!(left(10), Some(10), "the box starts at x 10");
-    assert_eq!(left(40), Some(10), "the circle starts at x 10");
-    assert_eq!(ink(8..26), Some(26), "the check box label inks from x 26");
-    assert_eq!(ink(38..56), Some(26), "the radio label inks from x 26");
-}
-
-#[test]
-fn a_glass_check_box_and_radio_share_a_column() {
-    let text = TextRenderer::load(&FontConfig::default());
-    crate::pins::fonts();
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let cs = &theme.colors;
-    let px = theme.fonts.size_px;
-    let form = Form::new(vec![
-        Item::check("ro", 10, 10, "&Read-only"),
-        Item::radio("up", 11, 40, "&Up", "dir"),
-    ]);
-    let mut c = Canvas::new(100, 60);
-    c.fill_rect(c.bounds(), cs.button_face);
-    draw(&mut c, &text, &theme.paint(), &form, false, px);
-    let ink = |rows: std::ops::Range<i32>| {
-        (24..60).find(|&x| rows.clone().any(|y| c.get(x, y) == cs.button_text.argb()))
-    };
-    let left =
-        |y0: i32| (0..24).find(|&x| (y0..y0 + 13).any(|y| c.get(x, y) != cs.button_face.argb()));
-    assert_eq!(left(10), Some(10), "the box starts at x 10");
-    assert_eq!(left(40), Some(10), "the circle starts at x 10");
-    assert_eq!(ink(8..26), Some(26), "the check box label inks from x 26");
-    assert_eq!(ink(38..56), Some(26), "the radio label inks from x 26");
-}
-
-#[test]
-fn a_greyed_blue_static_label_is_etched() {
-    let text = TextRenderer::load(&FontConfig::default());
-    crate::pins::fonts();
-    let form = Form::new(vec![Item::label_at("wait", 10, 10, 70, "Wait:").enabled(false)]);
-    let label = Rect::new(10, 10, 70, LINE_H);
-    let count = |c: &Canvas, ink: u32| {
-        (label.y..label.bottom())
-            .flat_map(|y| (label.x..label.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == ink)
-            .count()
-    };
-    let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-    let mut c = Canvas::new(100, 40);
-    c.fill_rect(c.bounds(), blue.colors.button_face);
-    draw(&mut c, &text, &blue.paint(), &form, false, PX);
-    assert!(count(&c, 0xFFFF_FFFF) > 0, "white pixels sit at +1,+1");
-}
-
-#[test]
-fn a_greyed_blue_check_box_label_is_flat() {
-    let text = TextRenderer::load(&FontConfig::default());
-    crate::pins::fonts();
-    let form = Form::new(vec![Item::check("ro", 10, 10, "&Read-only").enabled(false)]);
-    let label = Rect::new(24, 8, 70, 18);
-    let count = |c: &Canvas, ink: u32| {
-        (label.y..label.bottom())
-            .flat_map(|y| (label.x..label.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == ink)
-            .count()
-    };
-    let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-    let mut c = Canvas::new(100, 40);
-    c.fill_rect(c.bounds(), blue.colors.button_face);
-    draw(&mut c, &text, &blue.paint(), &form, false, PX);
-    let grey = crate::blue::Variant::Blue.scheme().inks.greyed_label.argb();
-    assert!(count(&c, grey) > 0, "the label inks the greyed label ink");
-    assert_eq!(count(&c, 0xFFFF_FFFF), 0, "no white pixel under the label");
-    let classic = Theme::default();
-    let mut c = Canvas::new(100, 40);
-    c.fill_rect(c.bounds(), classic.colors.button_face);
-    draw(&mut c, &text, &classic.paint(), &form, false, PX);
-    assert!(count(&c, classic.colors.button_hilight.argb()) > 0, "Classic keeps the white copy");
-}
-
-#[test]
-fn a_greyed_blue_radio_label_is_flat() {
-    let text = TextRenderer::load(&FontConfig::default());
-    crate::pins::fonts();
-    let form = Form::new(vec![Item::radio("up", 10, 10, "&Up", "dir").enabled(false)]);
-    let label = Rect::new(26, 8, 70, 18);
-    let count = |c: &Canvas, ink: u32| {
-        (label.y..label.bottom())
-            .flat_map(|y| (label.x..label.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == ink)
-            .count()
-    };
-    let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-    let mut c = Canvas::new(100, 40);
-    c.fill_rect(c.bounds(), blue.colors.button_face);
-    draw(&mut c, &text, &blue.paint(), &form, false, PX);
-    let grey = crate::blue::Variant::Blue.scheme().inks.greyed_label.argb();
-    assert!(count(&c, grey) > 0, "the label inks the greyed label ink");
-    assert_eq!(count(&c, 0xFFFF_FFFF), 0, "no white pixel under the label");
-}
-
-#[test]
-fn greyed_glass_check_box_and_radio_labels_are_flat_6b6b6b() {
-    let text = TextRenderer::load(&FontConfig::default());
-    crate::pins::fonts();
-    let form = Form::new(vec![
-        Item::check("ro", 10, 10, "&Read-only").enabled(false),
-        Item::radio("up", 10, 40, "&Up", "dir").enabled(false),
-    ]);
-    let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let mut c = Canvas::new(100, 70);
-    c.fill_rect(c.bounds(), glass.colors.button_face);
-    draw(&mut c, &text, &glass.paint(), &form, false, PX);
-    for (what, label) in
-        [("check box", Rect::new(24, 8, 70, 18)), ("radio", Rect::new(26, 38, 70, 18))]
-    {
-        let count = |ink: u32| {
-            (label.y..label.bottom())
-                .flat_map(|y| (label.x..label.right()).map(move |x| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == ink)
-                .count()
+    for i in [Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(i);
+        let cs = &theme.colors;
+        let mut c = Canvas::new(100, 60);
+        c.fill_rect(c.bounds(), cs.button_face);
+        draw(&mut c, &text, &theme.paint(), &form, false, theme.fonts.size_px);
+        let ink = |rows: std::ops::Range<i32>| {
+            (24..60).find(|&x| rows.clone().any(|y| c.get(x, y) == cs.button_text.argb()))
         };
-        assert!(count(0xFF6B_6B6B) > 0, "the {what} label inks 6B6B6B");
-        assert_eq!(count(0xFFFF_FFFF), 0, "no white pixel under the {what} label");
+        let left = |y0: i32| {
+            (0..24).find(|&x| (y0..y0 + 13).any(|y| c.get(x, y) != cs.button_face.argb()))
+        };
+        assert_eq!(left(10), Some(10), "{i:?}: the box starts at x 10");
+        assert_eq!(left(40), Some(10), "{i:?}: the circle starts at x 10");
+        assert_eq!(ink(8..26), Some(26), "{i:?}: the check box label inks from x 26");
+        assert_eq!(ink(38..56), Some(26), "{i:?}: the radio label inks from x 26");
+    }
+}
+
+#[test]
+fn greyed_labels_are_etched_and_those_of_blue_and_glass_choices_flat() {
+    use crate::interface::Interface::{Blue, Classic, Glass};
+    let text = TextRenderer::load(&FontConfig::default());
+    crate::pins::fonts();
+    let check = Item::check("check", 10, 10, "&Read-only").enabled(false);
+    let radio = Item::radio("radio", 10, 10, "&Up", "dir").enabled(false);
+    let label = Item::label_at("label", 10, 10, 70, "Wait:").enabled(false);
+    let blue = Some(crate::blue::Variant::Blue.scheme().inks.greyed_label);
+    let glass = Some(crate::glass::GREYED_CHOICE_TEXT);
+    for (look, item, x, flat) in [
+        (Classic, &check, 24, None),
+        (Blue, &label, 10, None),
+        (Blue, &check, 24, blue),
+        (Blue, &radio, 26, blue),
+        (Glass, &check, 24, glass),
+        (Glass, &radio, 26, glass),
+    ] {
+        let theme = crate::interfaces::theme_for(look);
+        let mut c = Canvas::new(100, 40);
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        draw(&mut c, &text, &theme.paint(), &Form::new(vec![item.clone()]), false, PX);
+        let inked = |ink: Color| (8..26).any(|y| (x..x + 70).any(|x| c.get(x, y) == ink.argb()));
+        let grey = flat.unwrap_or(theme.colors.button_shadow);
+        assert!(inked(grey), "{look:?} {}: the grey ink", item.id);
+        let white = inked(theme.colors.button_hilight);
+        assert_eq!(white, flat.is_none(), "{look:?} {}: the white copy", item.id);
     }
 }
 
@@ -277,7 +193,6 @@ fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
 #[test]
 fn a_sample_in_other_glass_art_renders_afresh() {
     use crate::glass;
-    use crate::interface::Interface;
     let t = tr();
     let sky = crate::interfaces::theme_for(Interface::Glass);
     let ruby = Theme {
@@ -346,7 +261,6 @@ fn monitor_and_sample_render_once_per_input() {
 
 #[test]
 fn a_greyed_focused_button_shows_no_ring_until_it_lights_again() {
-    use crate::interface::Interface;
     for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(interface);
         let text = TextRenderer::load(&theme.fonts);

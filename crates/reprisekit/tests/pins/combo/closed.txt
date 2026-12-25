@@ -1,0 +1,12 @@
+Classic focused, cue be5cc6ef06303739 745fe85bf0125a9f
+Classic focused, no cue ce9afb53b99326b1 3daa8db567ccb18f
+Classic greyed 1a3f6091323ed108 b0089fd17ee456ba
+Classic greyed on a page b589faa0f831e1b8 c124043ac6f6471a
+Blue focused, cue 4b47aab4785a2ccb 79c03c3830b46951
+Blue focused, no cue 7ce27575668040c3 d1f6094188b16421
+Blue greyed fd693fe7d61b8159 56fc54e6f3ee0ea5
+Blue greyed on a page 44eb8ab55a08c33f f962509ca5e820cd
+Glass focused, cue a24f0aa4082f7478 9ff5888034c329d6
+Glass focused, no cue 70495e3b189f5cf8 1cb577e2c7f14896
+Glass greyed d8816a57beec2738 8dfdfe45dc8a8c97
+Glass greyed on a page 02eda08a148475b8 98229a526bb92017

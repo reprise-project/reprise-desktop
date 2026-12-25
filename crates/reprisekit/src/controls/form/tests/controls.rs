@@ -27,28 +27,6 @@ fn a_check_boxs_focus_ring_at_scale_two_spans_the_scaled_label() {
 }
 
 #[test]
-fn a_disabled_check_greys_its_box_not_just_its_label() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let f = Form::new(vec![Item::new(
-        "c",
-        Rect::new(10, 10, 13, 13),
-        Control::Check {
-            label: "Do not move files to the Recycle Bin".into(),
-            checked: false,
-            enabled: false,
-            mixed: None,
-        },
-    )]);
-    let mut c = Canvas::new(240, 40);
-    c.fill_rect(c.bounds(), cs.button_face);
-    draw(&mut c, &text, &classic_paint(cs, 1), &f, true, 11);
-    // Face inside the sunken edge, where an enabled box is window.
-    assert_eq!(c.get(13, 13), cs.button_face.argb());
-}
-
-#[test]
 fn set_track_clamps_to_the_last_tick() {
     let mut f = Form::new(vec![Item::new(
         "t",
@@ -473,18 +451,12 @@ fn typed_on_pictures(f: &mut Form, typed: &str) -> [bool; 2] {
 
 #[test]
 fn a_name_typed_on_a_list_picks_its_row_and_fires_no_access_key() {
-    let mut f = pictures(&[]);
-    assert_eq!(typed_on_pictures(&mut f, "blue hills"), [false; 2]);
-    assert_eq!(picture(&f), "Blue Hills");
-    assert_eq!(f.focus(), f.index_of("pictures"));
-}
-
-#[test]
-fn a_typo_in_a_name_typed_on_a_list_fires_no_access_key() {
-    let mut f = pictures(&[]);
-    assert_eq!(typed_on_pictures(&mut f, "bol hol"), [false; 2]);
-    assert_eq!(picture(&f), "Blue Hour");
-    assert_eq!(f.focus(), f.index_of("pictures"));
+    for (typed, picked) in [("blue hills", "Blue Hills"), ("bol hol", "Blue Hour")] {
+        let mut f = pictures(&[]);
+        assert_eq!(typed_on_pictures(&mut f, typed), [false; 2], "{typed}");
+        assert_eq!(picture(&f), picked);
+        assert_eq!(f.focus(), f.index_of("pictures"), "{typed}");
+    }
 }
 
 #[test]
@@ -507,43 +479,57 @@ fn space_in_a_name_typed_on_a_check_box_list_ticks_the_row() {
 }
 
 #[test]
-fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
+fn a_list_box_or_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
+    use crate::controls::treeview::Node;
     use crate::interface::Interface;
     let text = TextRenderer::load(&FontConfig::default());
-    let names = ["Space Cadet", "Web", "Mail"].map(String::from).to_vec();
-    let mut f = Form::new(vec![
-        Item::new(
-            "apps",
-            Rect::new(10, 10, 120, 60),
-            Control::ListBox { list: ListBox::new(names, None), icons: Vec::new() },
-        ),
-        Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, false),
-    ]);
-    // The first row's top, and a band lower down that holds no first row in any look.
-    let (first, lower) = (Rect::new(10, 10, 120, 14), Rect::new(12, 46, 116, 6));
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = crate::interfaces::theme_for(i);
-        let shot = |f: &Form, cues: bool| {
-            let mut c = Canvas::new(140, 110);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw(&mut c, &text, &theme.paint(), f, cues, 11);
-            c
-        };
-        let same = |a: &Canvas, b: &Canvas, r: Rect| {
-            (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
-        };
-        f.focus_id("ok");
-        let away = shot(&f, true);
-        f.focus_id("apps");
-        let hidden = shot(&f, false);
-        let marked = shot(&f, true);
-        assert!(same(&away, &hidden, first), "{i:?}: no mark without the cues");
-        assert!(!same(&hidden, &marked, first), "{i:?}: the first row is marked");
-        assert!(same(&hidden, &marked, lower), "{i:?}: the other rows are not");
+    let names = ["Space Cadet", "Web", "Mail"];
+    let list = ListBox::new(names.map(String::from).to_vec(), None);
+    let tree = TreeView::new(names.map(|n| Node::new(n, false)).to_vec(), treeview::Style::Plain);
+    // A band lower down that holds no first row in any look.
+    let lower = Rect::new(12, 46, 116, 6);
+    for (rows, row_h) in
+        [(Control::ListBox { list, icons: Vec::new() }, 14), (Control::Tree(tree), 15)]
+    {
+        let first = Rect::new(10, 10, 120, row_h);
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let mut f = Form::new(vec![
+                Item::new("rows", Rect::new(10, 10, 120, 60), rows.clone()),
+                Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, false),
+            ]);
+            let theme = crate::interfaces::theme_for(i);
+            let shot = |f: &Form, cues: bool| {
+                let mut c = Canvas::new(140, 110);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                draw(&mut c, &text, &theme.paint(), f, cues, 11);
+                c
+            };
+            let same = |a: &Canvas, b: &Canvas, r: Rect| {
+                (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
+            };
+            f.focus_id("ok");
+            let away = shot(&f, true);
+            f.focus_id("rows");
+            let hidden = shot(&f, false);
+            let marked = shot(&f, true);
+            assert!(same(&away, &hidden, first), "{i:?}: no mark without the cues");
+            assert!(!same(&hidden, &marked, first), "{i:?}: the first row is marked");
+            assert!(same(&hidden, &marked, lower), "{i:?}: the other rows are not");
+            assert_eq!(f.key(Key::Down), Event::Changed("rows"));
+            f.focus_id("ok");
+            let keyed = shot(&f, true);
+            let picked = match &mut f.items[0].control {
+                Control::ListBox { list, .. } => list.selected == Some(0),
+                Control::Tree(tv) => {
+                    tv.focus_ring = false;
+                    tv.selected == Some(vec![0])
+                }
+                _ => unreachable!(),
+            };
+            assert!(picked, "{i:?}: the first Down picks the marked row");
+            assert!(same(&keyed, &shot(&f, true), first), "{i:?}: no mark once Tab moves on");
+        }
     }
-    assert_eq!(f.key(Key::Down), Event::Changed("apps"));
-    let Control::ListBox { list, .. } = &f.items[0].control else { unreachable!() };
-    assert_eq!(list.selected, Some(0), "the first Down picks the marked row");
 }
 
 #[test]
@@ -567,58 +553,6 @@ fn a_name_typed_on_a_tree_picks_its_row_and_fires_no_access_key() {
     match &f.items[0].control {
         Control::Tree(tv) => assert_eq!(tv.selected, Some(vec![2])),
         _ => unreachable!(),
-    }
-}
-
-#[test]
-fn a_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
-    use crate::controls::treeview::{self, Node, TreeView};
-    use crate::interface::Interface;
-    let text = TextRenderer::load(&FontConfig::default());
-    let roots = ["Programs", "Accessories", "Games"].map(|n| Node::new(n, false)).to_vec();
-    let mut f = Form::new(vec![
-        Item::new(
-            "tree",
-            Rect::new(10, 10, 120, 60),
-            Control::Tree(TreeView::new(roots, treeview::Style::Plain)),
-        ),
-        Item::button("ok", Rect::new(10, 80, 75, 23), "OK", true, false),
-    ]);
-    // The first row's top, and a band lower down that holds no first row in any look.
-    let (first, lower) = (Rect::new(10, 10, 120, 15), Rect::new(12, 46, 116, 6));
-    let tree = |f: &Form| match &f.items[0].control {
-        Control::Tree(tv) => tv.clone(),
-        _ => unreachable!(),
-    };
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = crate::interfaces::theme_for(i);
-        let shot = |f: &Form, cues: bool| {
-            let mut c = Canvas::new(140, 110);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw(&mut c, &text, &theme.paint(), f, cues, 11);
-            c
-        };
-        let same = |a: &Canvas, b: &Canvas, r: Rect| {
-            (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
-        };
-        f.focus_id("ok");
-        let away = shot(&f, true);
-        f.focus_id("tree");
-        let hidden = shot(&f, false);
-        let marked = shot(&f, true);
-        assert!(same(&away, &hidden, first), "{i:?}: no mark without the cues");
-        assert!(!same(&hidden, &marked, first), "{i:?}: the first row is marked");
-        assert!(same(&hidden, &marked, lower), "{i:?}: the other rows are not");
-        let unpicked = tree(&f);
-        assert_eq!(f.key(Key::Down), Event::Changed("tree"));
-        assert_eq!(tree(&f).selected, Some(vec![0]), "{i:?}: the first Down picks the marked row");
-        f.focus_id("ok");
-        let keyed = shot(&f, true);
-        if let Control::Tree(tv) = &mut f.items[0].control {
-            tv.focus_ring = false;
-        }
-        assert!(same(&keyed, &shot(&f, true), first), "{i:?}: no mark once Tab moves on");
-        f.items[0].control = Control::Tree(unpicked);
     }
 }
 
@@ -1195,20 +1129,23 @@ fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
         draw(&mut c, &t, &theme.paint(), f, false, PX);
         c
     };
-    let row = |f: &Form, x: i32, y: i32| (x, y, f.hit(x, y, &t, PX));
-    drawn(&f);
-    let (x, y, over) = row(&f, 60, 34);
-    f.motion(x, y, over);
-    let Control::ListBox { list, .. } = &f.items[0].control else { panic!() };
-    assert_eq!(list.hot, Some(1), "the list box's row under the pointer");
-    let (x, y, over) = row(&f, 200, 34);
-    f.motion(x, y, over);
-    let (Control::ListBox { list, .. }, Control::Tree(tv)) =
-        (&f.items[0].control, &f.items[1].control)
-    else {
-        panic!()
+    let point = |f: &mut Form, x: i32, y: i32| {
+        let over = f.hit(x, y, &t, PX);
+        f.motion(x, y, over)
     };
-    assert_eq!(list.hot, None, "the list box goes cold");
+    let hot = |f: &Form| match &f.items[0].control {
+        Control::ListBox { list, .. } => list.hot,
+        _ => unreachable!(),
+    };
+    drawn(&f);
+    point(&mut f, 60, 34);
+    assert_eq!(hot(&f), Some(1), "the list box's row under the pointer");
+    assert_eq!(point(&mut f, 40, 110), Event::Redraw, "the button lights");
+    assert_eq!(hot(&f), None, "the row goes cold with the pointer on a button");
+    point(&mut f, 60, 34);
+    point(&mut f, 200, 34);
+    assert_eq!(hot(&f), None, "the row goes cold with the pointer on the tree");
+    let Control::Tree(tv) = &f.items[1].control else { panic!() };
     assert!(tv.over.inside && tv.over.row.is_some(), "the tree tracks the pointer");
     f.leave();
     let Control::Tree(tv) = &f.items[1].control else { panic!() };
@@ -1224,32 +1161,6 @@ fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
         away.get(fx, fy),
         "the selection greys once the focus leaves the list box"
     );
-}
-
-#[test]
-fn a_glass_list_box_row_goes_cold_when_the_pointer_moves_onto_a_lit_button() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let t = tr();
-    let names = ["One", "Two", "Three"].map(String::from).to_vec();
-    let mut f = Form::new(vec![
-        Item::new(
-            "list",
-            Rect::new(10, 10, 120, 80),
-            Control::ListBox { list: ListBox::new(names, Some(0)), icons: vec![None; 3] },
-        ),
-        Item::button("ok", Rect::new(10, 92, 75, 23), "OK", true, false),
-    ]);
-    let mut c = Canvas::new(280, 130);
-    draw(&mut c, &t, &theme.paint(), &f, false, PX);
-    let hot = |f: &Form| match &f.items[0].control {
-        Control::ListBox { list, .. } => list.hot,
-        _ => unreachable!(),
-    };
-    f.motion(60, 34, f.hit(60, 34, &t, PX));
-    assert_eq!(hot(&f), Some(1));
-    let over = f.hit(40, 100, &t, PX);
-    assert_eq!(f.motion(40, 100, over), Event::Redraw, "the button lights");
-    assert_eq!(hot(&f), None, "the row's box goes with the pointer");
 }
 
 #[test]

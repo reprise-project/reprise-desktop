@@ -1,0 +1,6 @@
+Classic find 356c309b048c4623 db4fde65811e8fa6
+Classic replace e13cb119375b919d 57fcbe204d97e8f6
+Blue find 512011b84ab44cdc 04b7589d89c57038
+Blue replace c691585d5ca8ce48 abeeb3508ff61df8
+Glass find 54b0c0888ffe6e1f 7eb7387c673b4abc
+Glass replace 5b490aa3f8843448 33d7b08f80131755

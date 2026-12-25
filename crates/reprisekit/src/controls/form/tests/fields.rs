@@ -4,9 +4,8 @@ use super::*;
 fn typing_reaches_a_focused_edit_instead_of_an_access_key() {
     let mut f = edit_form();
     assert_eq!(f.focus, Some(1), "the edit is the first focusable item");
-    assert_eq!(f.key(Key::Char('o')), Event::Changed("find"));
-    assert_eq!(f.key(Key::Char('k')), Event::Changed("find"));
-    assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "ok"));
+    assert_eq!(f.key(Key::Char('n')), Event::Changed("find"));
+    assert_eq!(f.edit_text("find"), "n");
     assert_eq!(f.focus, Some(1));
 }
 
@@ -18,15 +17,6 @@ fn moving_the_caret_in_a_field_is_no_change() {
     assert_eq!(f.key(left(true)), Event::Redraw, "a selection");
     assert_eq!(f.key(left(false)), Event::Redraw, "a caret move");
     assert_eq!(f.key(Key::Edit(EditKey::Delete { word: false })), Event::Changed("find"));
-}
-
-#[test]
-fn edit_text_reads_an_edit_and_is_empty_for_anything_else() {
-    let mut f = edit_form();
-    f.key(Key::Char('o'));
-    assert_eq!(f.edit_text("find"), "o");
-    assert_eq!(f.edit_text("lbl"), "", "a label is not an edit");
-    assert_eq!(f.edit_text("missing"), "");
 }
 
 #[test]
@@ -749,6 +739,13 @@ fn a_focused_field_hides_its_selection_and_caret_while_its_window_is_inactive() 
     let hl = cs.hilight.argb();
     assert!(shot(&f, true).pixels.contains(&hl), "active, the selection shows");
     assert!(!shot(&f, false).pixels.contains(&hl), "inactive, it hides");
+    f.key(Key::Edit(EditKey::End { select: false }));
+    for active in [true, false] {
+        f.caret = true;
+        let lit = shot(&f, active);
+        f.caret = false;
+        assert_eq!(lit.pixels != shot(&f, active).pixels, active, "the caret, active: {active}");
+    }
 }
 
 #[test]

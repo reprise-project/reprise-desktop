@@ -2,7 +2,7 @@
 //! (first rows take the spare ones) that share out the width; the open tab's row sits next to the
 //! page.
 //!
-//! A [`Mode::Document`] strip is one row of equal tabs with close boxes and a + with a menu part,
+//! A [`TabStrip::document`] strip is one row of equal tabs with close boxes and a + with a menu part,
 //! reordered by dragging ([`doc_layout`]).
 
 use crate::access::{self, Tree, accesskit};
@@ -35,13 +35,6 @@ pub const DOC_ICON: i32 = 16;
 const ADD_W: i32 = 22;
 const MENU_W: i32 = 14;
 const ARROW: i32 = 16;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
-    #[default]
-    Sheet,
-    Document,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdderPart {
@@ -83,7 +76,6 @@ pub struct TabStrip {
     pub open: usize,
     pub hot: Option<usize>,
     pub focused: bool,
-    pub mode: Mode,
     pub hot_close: Option<usize>,
     pub hot_adder: Option<AdderPart>,
     pub hot_arrow: Option<ArrowPart>,
@@ -102,21 +94,16 @@ pub struct TabStrip {
 
 impl TabStrip {
     pub fn new(labels: &[&str], open: usize) -> TabStrip {
-        TabStrip::with_mode(labels.iter().map(|s| s.to_string()).collect(), open, Mode::Sheet)
+        TabStrip::document(labels.iter().map(|s| s.to_string()).collect(), open)
     }
 
     pub fn document(labels: Vec<String>, open: usize) -> TabStrip {
-        TabStrip::with_mode(labels, open, Mode::Document)
-    }
-
-    fn with_mode(labels: Vec<String>, open: usize, mode: Mode) -> TabStrip {
         TabStrip {
             open: open.min(labels.len().saturating_sub(1)),
             labels,
             icons: Vec::new(),
             hot: None,
             focused: false,
-            mode,
             hot_close: None,
             hot_adder: None,
             hot_arrow: None,
@@ -919,18 +906,6 @@ mod tests {
         }
     }
 
-    /// Glass's dots are the white tab body XORed with its F0F0F0 face.
-    #[test]
-    fn the_ring_is_black_in_classic_and_dark_grey_on_a_glass_tab() {
-        let (lit, open) = strip_in(Interface::Classic, 1, true, true);
-        assert_eq!(lit.get(open.x + 4, open.y + 3), 0xFF00_0000);
-        assert_eq!(lit.get(open.x + 3, open.y + 4), 0xFF00_0000);
-        let (plain, _) = strip_in(Interface::Classic, 1, false, true);
-        assert_eq!(lit.get(open.x + 3, open.y + 3), plain.get(open.x + 3, open.y + 3));
-        let (lit, open) = strip_in(Interface::Glass, 1, true, true);
-        assert_eq!(lit.get(open.x + 4, open.y + 3), 0xFF10_1110);
-    }
-
     #[test]
     fn the_ring_at_paint_scale_2_is_its_scale_1_ring_doubled() {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -1313,13 +1288,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_strip_is_a_sheet() {
-        let s = TabStrip::new(&["a", "b"], 0);
-        assert_eq!(s.mode, Mode::Sheet);
-        assert_eq!(TabStrip::document(labels(2), 1).mode, Mode::Document);
-    }
-
-    #[test]
     fn a_tab_is_read_with_the_ampersand_it_shows() {
         let strip = TabStrip::new(&["Date & Time", "Time Zone"], 0);
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 400, 40)));
@@ -1571,11 +1539,26 @@ mod tests {
     fn doc_tab_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
         for (name, theme, on_glass) in doc_looks() {
-            for (state, strip) in doc_scenes() {
-                for s in [1, 2] {
-                    let h = fnv(&doc_strip_in(&theme, &strip, s, on_glass));
-                    got.push((format!("{name} {state} {s}"), h));
+            // Their tabs are Sapphire's.
+            if ["Blue Obsidian", "Blue Cobalt", "Blue Carbon"].contains(&name.as_str()) {
+                continue;
+            }
+            for s in [1, 2] {
+                let drawn: Vec<(&str, u64)> = doc_scenes()
+                    .into_iter()
+                    .map(|(state, strip)| (state, fnv(&doc_strip_in(&theme, &strip, s, on_glass))))
+                    .collect();
+                for (i, (a, ha)) in drawn.iter().enumerate() {
+                    for (b, hb) in &drawn[i + 1..] {
+                        // Classic lights neither a tab nor a scroll arrow.
+                        let arrows = ["scrolled", "back arrow hot", "forward arrow held"];
+                        let classic_hot = name == "Classic"
+                            && ((*a, *b) == ("open and closed", "hot")
+                                || (arrows.contains(a) && arrows.contains(b)));
+                        assert!(classic_hot || ha != hb, "{name} at {s}: {a} and {b} draw alike");
+                    }
                 }
+                got.extend(drawn.into_iter().map(|(state, h)| (format!("{name} {state} {s}"), h)));
             }
         }
         crate::pins::check("doc_tabs", &got);
@@ -1738,30 +1721,6 @@ mod tests {
     }
 
     #[test]
-    fn every_doc_state_draws_differently() {
-        for (name, theme, on_glass) in doc_looks() {
-            for s in [1, 2] {
-                let drawn: Vec<(&str, Canvas)> = doc_scenes()
-                    .into_iter()
-                    .map(|(state, strip)| (state, doc_strip_in(&theme, &strip, s, on_glass)))
-                    .collect();
-                for (i, (a, ca)) in drawn.iter().enumerate() {
-                    for (b, cb) in &drawn[i + 1..] {
-                        // Classic lights neither a tab nor a scroll arrow.
-                        let arrows = ["scrolled", "back arrow hot", "forward arrow held"];
-                        let classic_hot = name == "Classic"
-                            && ((*a, *b) == ("open and closed", "hot")
-                                || (arrows.contains(a) && arrows.contains(b)));
-                        if !classic_hot {
-                            assert!(ca != cb, "{name} at {s}: {a} and {b} draw alike");
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
     fn a_glass_or_onyx_strips_open_tab_breaks_its_line_and_leaves_the_page_row_whole() {
         let off_glass = doc_looks().into_iter().filter(|(name, _, on_glass)| {
             !on_glass && name != "Classic" && !name.starts_with("Blue")
@@ -1787,28 +1746,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn sheet_and_document_strips_lay_the_same_tab_body() {
-        let theme = Theme::default();
-        let strip = TabStrip::document(vec![String::new(); 2], 0);
-        let c = doc_strip_in(&theme, &strip, 1, false);
-        let cs = &theme.colors;
-        let (text, px) = doc_text();
-        let l = doc_layout(&text, px, &strip, Rect::new(2, 2, 300, 22), TextUnits::ONE);
-        let open = l.tabs[0];
-        assert_eq!(c.get(open.x, open.y + 5), cs.button_hilight.argb(), "the open tab's left edge");
-        assert_eq!(
-            c.get(open.x + 5, open.bottom()),
-            cs.button_face.argb(),
-            "the open tab runs into the lip"
-        );
-        assert_eq!(
-            c.get(l.tabs[1].x + 5, open.bottom()),
-            cs.button_hilight.argb(),
-            "the lip's top line under a closed tab"
-        );
     }
 
     #[test]

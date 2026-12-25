@@ -486,6 +486,7 @@ pub fn access(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::Interface;
     use crate::look::classic_paint;
     use crate::theme::{FontConfig, Theme};
 
@@ -656,7 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn setting_the_same_value_keeps_the_caret() {
+    fn a_new_value_is_selected_and_the_same_one_keeps_the_caret() {
         let mut ud = UpDown::new(30, 1, 99);
         ud.enter();
         ud.place(0, false);
@@ -666,16 +667,9 @@ mod tests {
         assert!(ud.set(5));
         assert!(ud.digit('7'));
         assert_eq!(ud.value(), 7, "a new value is selected");
-    }
-
-    #[test]
-    fn a_step_selects_the_new_value() {
-        let mut ud = UpDown::new(30, 1, 99);
-        ud.enter();
-        ud.place(2, false);
         assert!(ud.step(1));
-        assert!(ud.digit('7'));
-        assert_eq!(ud.value(), 7, "the stepped value was replaced");
+        assert!(ud.digit('9'));
+        assert_eq!(ud.value(), 9, "so is a stepped one");
     }
 
     #[test]
@@ -862,119 +856,43 @@ mod tests {
     }
 
     #[test]
-    fn draws_its_pixels() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let l = layout(61, 282);
-        let ud = UpDown::new(10, 1, 9999);
-        let mut c = Canvas::new(130, 320);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &ud, &l, false, None, 11);
-        assert_eq!(c.get(61, 282), cs.button_shadow.argb());
-        assert_eq!(c.get(110, 282), cs.button_hilight.argb());
-        assert_eq!(c.get(70, 290), cs.window.argb());
-        // The up button's face, dark shadow and hilight, then its arrow.
-        assert_eq!(c.get(94, 284), cs.button_face.argb());
-        assert_eq!(c.get(108, 284), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(95, 285), cs.button_hilight.argb());
-        assert_eq!(c.get(107, 285), cs.button_shadow.argb());
-        assert_eq!(c.get(101, 287), cs.button_text.argb());
-        assert_eq!(c.get(100, 288), cs.button_text.argb());
-        assert_eq!(c.get(102, 288), cs.button_text.argb());
-        assert_eq!(c.get(101, 286), cs.button_face.argb());
-        // The down button's arrow, then its dark shadow.
-        assert_eq!(c.get(100, 295), cs.button_text.argb());
-        assert_eq!(c.get(101, 296), cs.button_text.argb());
-        assert_eq!(c.get(100, 299), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(109, 290), cs.button_face.argb(), "light column");
+    fn it_pins_at_rest_greyed_and_as_a_buddy_in_each_look() {
+        let rest = UpDown::new(10, 1, 9999);
+        let mut greyed = rest.clone();
+        greyed.enabled = false;
+        let buddy = UpDown::new(2026, 1970, 2099).with_buddy();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                for (state, ud) in [("rest", &rest), ("greyed", &greyed), ("buddy", &buddy)] {
+                    let cm = theme.look.controls_at_100();
+                    let l = layout_for(ud, Rect::new(2, 2, 79, HEIGHT), &cm, TextUnits::ONE);
+                    let mut c = Canvas::new((83 * s) as u32, ((HEIGHT + 4) * s) as u32);
+                    c.fill_rect(c.bounds(), theme.colors.button_face);
+                    draw(&mut c, &text, &theme.paint(), ud, &l, false, None, theme.fonts.size_px);
+                    got.push((format!("{i:?} {state} {s}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("controls/updown", &got);
     }
 
     #[test]
     fn a_buddy_spinner_puts_its_buttons_outside_the_field() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
         let ud = UpDown::new(2026, 1970, 2099).with_buddy();
         let l =
             layout_for(&ud, Rect::new(112, 55, 79, 21), &ControlMetrics::CLASSIC, TextUnits::ONE);
         assert_eq!(l.field, Rect::new(112, 55, 63, 21));
         assert_eq!(l.up, Rect::new(175, 55, 16, 10));
         assert_eq!(l.down, Rect::new(175, 65, 16, 10));
-        let mut c = Canvas::new(200, 80);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &ud, &l, false, None, 11);
-        // The field's edge, then the buttons' inner hilight and dark right edge.
-        assert_eq!(c.get(174, 60), cs.button_hilight.argb());
-        assert_eq!(c.get(176, 60), cs.button_hilight.argb());
-        assert_eq!(c.get(190, 60), cs.button_dk_shadow.argb());
-        // The up arrow, then the down arrow.
-        assert_eq!(c.get(182, 59), cs.button_text.argb());
-        assert_eq!(c.get(181, 60), cs.button_text.argb());
-        assert_eq!(c.get(183, 60), cs.button_text.argb());
-        assert_eq!(c.get(181, 69), cs.button_text.argb());
-        assert_eq!(c.get(182, 70), cs.button_text.argb());
-        assert_eq!(c.get(181, 70), cs.button_face.argb());
-        // The year is left-aligned: its ink starts inside the first 8 px.
-        let ink = (114..130).find(|&x| (57..73).any(|y| c.get(x, y) == cs.button_text.argb()));
-        assert!(ink.is_some_and(|x| x <= 119), "the year starts at the left, got {ink:?}");
-    }
-
-    #[test]
-    fn a_greyed_blue_spinner_shows_the_page_and_wells_its_buttons() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let pane = crate::theme::Color::rgb(0xF5, 0xF4, 0xF0);
-        let l = layout(3, 4);
-        assert_eq!(l.up, Rect::new(36, 6, 15, 8));
-        assert_eq!(l.down, Rect::new(36, 14, 15, 8));
-        let mut ud = UpDown::new(10, 1, 9999);
-        ud.enabled = false;
-        let mut c = Canvas::new(56, 28);
-        c.fill_rect(c.bounds(), pane);
-        let p = theme.paint();
-        draw(&mut c, &text, &p, &ud, &l, false, None, 11);
-        let (line, white) =
-            (crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb(), cs.window.argb());
-        for x in 3..53 {
-            assert_eq!(c.get(x, 4), line, "top line at x {x}");
-            assert_eq!(c.get(x, 23), line, "bottom line at x {x}");
-        }
-        for y in 4..24 {
-            assert_eq!(c.get(3, y), line, "left line at y {y}");
-            assert_eq!(c.get(52, y), line, "right line at y {y}");
-        }
-        for (x, y) in [(4, 5), (4, 22), (6, 8), (34, 5), (34, 22)] {
-            assert_eq!(c.get(x, y), pane.argb(), "the page shows at ({x}, {y})");
-        }
-        let digits: Vec<u32> =
-            (6..22).flat_map(|y| (4..35).map(move |x| (x, y))).map(|(x, y)| c.get(x, y)).collect();
-        assert!(digits.contains(&cs.gray_text.argb()), "the number inks #ACA899");
-        assert!(!digits.contains(&white), "with no white copy under it");
-        for y in 5..23 {
-            assert_eq!(c.get(35, y), white, "the well's left side at y {y}");
-            assert_eq!(c.get(51, y), white, "the well's right side at y {y}");
-        }
-        for x in 35..52 {
-            assert_eq!(c.get(x, 5), white, "the well's top at x {x}");
-            assert_eq!(c.get(x, 22), white, "the well's bottom at x {x}");
-        }
-        let mut b = Canvas::new(56, 28);
-        b.fill_rect(b.bounds(), pane);
-        crate::look::widgets::draw_spin_buttons(&mut b, &p, l.up, l.down, false, None);
-        for y in 6..22 {
-            for x in 36..51 {
-                assert_eq!(c.get(x, y), b.get(x, y), "greyed button at ({x}, {y})");
-            }
-        }
     }
 
     #[test]
     fn a_blue_buddy_spinner_puts_its_buttons_inside_the_field() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
         let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
         let ud = UpDown::new(2026, 1970, 2099).with_buddy();
         let r = Rect::new(112, 58, 79, 21);
         let l = layout_for(&ud, r, &theme.look.controls_at_100(), TextUnits::ONE);
@@ -984,58 +902,6 @@ mod tests {
         assert_eq!(l.down, Rect::new(174, 69, 15, 8));
         assert_eq!(hit(&ud, &l, 180, 64, &text, 11), Some(Hit::Up));
         assert_eq!(hit(&ud, &l, 180, 72, &text, 11), Some(Hit::Down));
-        let mut c = Canvas::new(200, 85);
-        c.fill_rect(c.bounds(), cs.button_face);
-        let p = theme.paint();
-        draw(&mut c, &text, &p, &ud, &l, false, None, 11);
-        let line = crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb();
-        let (white, face) = (cs.window.argb(), cs.button_face.argb());
-        for y in 58..79 {
-            assert_eq!(c.get(190, y), line, "the field's right line at y {y}");
-            assert_eq!(c.get(191, y), face, "nothing right of the line at y {y}");
-        }
-        for x in 173..190 {
-            assert_eq!(c.get(x, 59), white, "the well's top at x {x}");
-            assert_eq!(c.get(x, 68), face, "the gap row at x {x}");
-            assert_eq!(c.get(x, 77), white, "the well's bottom at x {x}");
-        }
-        for y in (60..68).chain(69..77) {
-            assert_eq!(c.get(173, y), white, "the well's left side at y {y}");
-            assert_eq!(c.get(189, y), white, "the well's right side at y {y}");
-        }
-        let mut b = Canvas::new(200, 85);
-        b.fill_rect(b.bounds(), cs.window);
-        crate::look::widgets::draw_spin_buttons(&mut b, &p, l.up, l.down, true, None);
-        for y in (60..68).chain(69..77) {
-            for x in 174..189 {
-                assert_eq!(c.get(x, y), b.get(x, y), "button art at ({x}, {y})");
-            }
-        }
-    }
-
-    #[test]
-    fn a_disabled_updown_etches_its_arrows() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let l = layout(61, 282);
-        let mut ud = UpDown::new(10, 1, 9999);
-        ud.enabled = false;
-        let mut c = Canvas::new(130, 320);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &ud, &l, false, None, 11);
-        // The up arrow, over a hilight copy one pixel down and right.
-        assert_eq!(c.get(101, 287), cs.button_shadow.argb());
-        assert_eq!(c.get(100, 288), cs.button_shadow.argb());
-        assert_eq!(c.get(102, 288), cs.button_shadow.argb());
-        assert_eq!(c.get(102, 287), cs.button_face.argb());
-        assert_eq!(c.get(101, 289), cs.button_hilight.argb());
-        assert_eq!(c.get(103, 289), cs.button_hilight.argb());
-        // The down arrow, likewise.
-        assert_eq!(c.get(100, 295), cs.button_shadow.argb());
-        assert_eq!(c.get(101, 296), cs.button_shadow.argb());
-        assert_eq!(c.get(103, 296), cs.button_hilight.argb());
-        assert_eq!(c.get(102, 297), cs.button_hilight.argb());
     }
 
     /// Digits ink inside their advance, so the sweep runs over every pair of printable ASCII chars.
@@ -1195,7 +1061,6 @@ mod tests {
 
     #[test]
     fn a_blank_field_draws_no_number_and_reads_no_value() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         let l = layout(2, 2);
         let mut got = Vec::new();
