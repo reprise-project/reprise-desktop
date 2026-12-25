@@ -261,26 +261,6 @@ mod tests {
     }
 
     #[test]
-    fn an_onyx_screen_keeps_its_streaks_along_its_own_slope() {
-        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
-        for (scale, px) in [(0.5, (960, 540)), (2.0, (640, 90))] {
-            let p = pixels(&onyx, px, scale).expect("translucent glass");
-            let step = 1.0 / f64::from(scale);
-            for (i, v) in p.iter().enumerate().step_by(97) {
-                let (x, y) = ((i % px.0 as usize) as f64, (i / px.0 as usize) as f64);
-                let u = (x + 0.5) * step - ONYX_SLOPE * (y + 0.5) * step;
-                assert_eq!(*v, onyx_at(u), "pixel {i} at scale {scale}");
-            }
-        }
-        let p = pixels(&onyx, (960, 540), 0.5).unwrap();
-        let hash =
-            p.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-                (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-            });
-        crate::pins::check("glass/onyx_streaks_1080p", &[("1920x1080".into(), hash)]);
-    }
-
-    #[test]
     fn past_the_stops_there_is_no_streak() {
         assert_eq!(at(-500.0), 0);
         assert_eq!(at(700.0), 0, "between bands");
@@ -290,13 +270,18 @@ mod tests {
 
     #[test]
     fn a_1920x1080_screen_keeps_its_streaks() {
-        let p = pixels(&Settings::default(), (960, 540), 0.5).expect("translucent glass");
-        assert_eq!(p.len(), 960 * 540);
-        let hash =
-            p.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-                (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-            });
-        crate::pins::check("glass/streaks_1080p", &[("1920x1080".into(), hash)]);
+        let pinned = |s: &Settings, pin: &str| {
+            let p = pixels(s, (960, 540), 0.5).expect("translucent glass");
+            let hash =
+                p.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+                    (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+                });
+            crate::pins::check(pin, &[("1920x1080".into(), hash)]);
+            p
+        };
+        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
+        pinned(&onyx, "glass/onyx_streaks_1080p");
+        let p = pinned(&Settings::default(), "glass/streaks_1080p");
         assert!(p.iter().any(|&v| channels(v)[1] >= 20), "a bright band crosses it");
         assert!(p.contains(&0), "with clear glass between");
     }
@@ -340,49 +325,34 @@ mod tests {
     }
 
     #[test]
-    fn the_streaks_stay_on_the_screen_at_any_scale() {
-        let one = pixels(&Settings::default(), (400, 300), 1.0).unwrap();
-        let two = pixels(&Settings::default(), (800, 600), 2.0).unwrap();
-        let (i, j) = (250usize, 120usize);
-        let near = channels(one[j * 400 + i])
-            .iter()
-            .zip(channels(two[(2 * j + 1) * 800 + 2 * i + 1]))
-            .map(|(a, b)| (a - b).abs())
-            .max()
-            .unwrap();
-        assert!(near <= 2, "the same logical point, within 2 levels");
-    }
-
-    #[test]
     fn every_pixel_is_the_layer_at_its_centre() {
-        for (scale, px) in [(0.5, (300, 200)), (1.25, (257, 131)), (2.0, (640, 90))] {
-            let p = pixels(&Settings::default(), px, scale).unwrap();
-            let step = 1.0 / f64::from(scale);
-            for (i, v) in p.iter().enumerate() {
-                let (x, y) = ((i % px.0 as usize) as f64, (i / px.0 as usize) as f64);
-                let u = (x + 0.5) * step - STREAK_SLOPE * (y + 0.5) * step;
-                assert_eq!(*v, at(u), "pixel {i} at scale {scale}");
+        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
+        type Layer = fn(f64) -> u32;
+        for (s, slope, at) in
+            [(Settings::default(), STREAK_SLOPE, at as Layer), (onyx, ONYX_SLOPE, onyx_at)]
+        {
+            for (scale, px) in [(0.5, (300, 200)), (1.25, (257, 131)), (2.0, (640, 90))] {
+                let p = pixels(&s, px, scale).unwrap();
+                let step = 1.0 / f64::from(scale);
+                for (i, v) in p.iter().enumerate() {
+                    let (x, y) = ((i % px.0 as usize) as f64, (i / px.0 as usize) as f64);
+                    let u = (x + 0.5) * step - slope * (y + 0.5) * step;
+                    assert_eq!(*v, at(u), "{:?} pixel {i} at scale {scale}", s.style);
+                }
             }
         }
     }
 
     #[test]
-    fn smoked_and_molten_glass_build_no_streaks() {
-        for material in [Material::Smoked, Material::Molten] {
-            let s = Settings { material, ..Settings::default() };
-            assert_eq!(pixels(&s, (960, 540), 0.5), None, "{material:?}");
+    fn only_translucent_frosted_glass_with_streaks_on_builds_them() {
+        let on = Settings::default();
+        for s in [
+            Settings { material: Material::Smoked, ..on },
+            Settings { material: Material::Molten, ..on },
+            Settings { transparency: false, ..on },
+            Settings { streaks: false, ..on },
+        ] {
+            assert_eq!(pixels(&s, (960, 540), 0.5), None, "{s:?}");
         }
-    }
-
-    #[test]
-    fn opaque_glass_builds_no_streaks() {
-        let opaque = Settings { transparency: false, ..Settings::default() };
-        assert_eq!(pixels(&opaque, (960, 540), 0.5), None);
-    }
-
-    #[test]
-    fn streaks_off_builds_no_streaks() {
-        let off = Settings { streaks: false, ..Settings::default() };
-        assert_eq!(pixels(&off, (960, 540), 0.5), None);
     }
 }

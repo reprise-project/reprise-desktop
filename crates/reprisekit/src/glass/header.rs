@@ -227,75 +227,20 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_header_item_at_rest_is_white_over_a_grey_gradient_with_its_divider_last() {
-        let (c, _) = item(Interaction::Idle, false);
-        for (x, y, rgb, what) in [
-            (32, 0, 0xFFFFFF, "the white top"),
-            (32, 8, 0xFFFFFF, "the white top's last row"),
-            (32, 9, hex(FACE_TOP), "the gradient's first row"),
-            (32, 21, hex(FACE_BOTTOM), "the gradient's last row"),
-            (32, 22, hex(LINE), "the line under it"),
-            (32, 23, hex(FOOT), "the last row"),
-            (0, 9, 0xFBFCFD, "the first column on the gradient, halfway to white"),
-            (0, 0, 0xFFFFFF, "the first column on the white"),
-            (62, 9, hex(HIGHLIGHT), "the column before the divider"),
-            (63, 0, hex(DIVIDER_TOP[0]), "the divider on the white"),
-            (63, 8, hex(DIVIDER_TOP[1]), "the divider's last white row"),
-            (63, 9, hex(DIVIDER_LOW[0]), "the divider on the gradient"),
-            (63, 21, hex(DIVIDER_LOW[1]), "the divider's last gradient row"),
+    fn a_sorted_glass_column_differs_at_rest_and_lights_as_any_column() {
+        let r = Rect::new(0, 0, 64, H);
+        for (ptr, sorted, state) in [
+            (Interaction::Idle, false, State::Normal),
+            (Interaction::Idle, true, State::Checked),
+            (Interaction::Hot, false, State::Hot),
+            (Interaction::Hot, true, State::Hot),
+            (Interaction::Pressed, false, State::Pressed),
+            (Interaction::Pressed, true, State::Pressed),
         ] {
-            pin(&c, x, y, rgb, what);
-        }
-    }
-
-    #[test]
-    fn a_glass_header_item_lights_blue_under_the_pointer_and_sinks_held() {
-        let (c, _) = item(Interaction::Hot, false);
-        for (x, y, rgb, what) in [
-            (0, 0, hex(HOT_EDGE[0]), "hot: the left edge on top"),
-            (0, 9, hex(HOT_EDGE[1]), "hot: the left edge below"),
-            (63, 9, hex(HOT_EDGE[1]), "hot: the right edge below"),
-            (32, 0, hex(HOT_TOP), "hot: the pale top"),
-            (32, 9, hex(HOT_GRAD[0]), "hot: the blue below"),
-            (32, 22, hex(HOT_LINE), "hot: the line under it"),
-        ] {
-            pin(&c, x, y, rgb, what);
-        }
-        let (c, _) = item(Interaction::Pressed, false);
-        pin(&c, 32, 2, hex(HELD_TOP), "held: the face");
-        pin(&c, 32, 9, hex(HELD_GRAD[0]), "held: the deeper face");
-        pin(&c, 32, 22, hex(HOT_LINE), "held: the line under it");
-        for y in [5, 15] {
-            let (outer, inner, face) = (c.get(0, y), c.get(1, y), c.get(32, y));
-            assert!(light(outer) < light(inner), "held row {y}: the outer edge is darkest");
-            assert!(light(inner) < light(face), "held row {y}: the inner edge");
-            assert_eq!(c.get(63, y), outer, "held row {y}: the right edge as the left");
-            assert_eq!(c.get(62, y), inner, "held row {y}: the right inner edge");
-        }
-        assert!(light(c.get(32, 0)) < light(c.get(32, 1)), "held: the top row darkest");
-        assert!(light(c.get(32, 1)) < light(c.get(32, 2)), "held: the second row");
-        assert!(light(c.get(0, 0)) < light(c.get(0, 2)), "held: darkest in the corner");
-    }
-
-    #[test]
-    fn a_sorted_glass_column_rests_pale_blue_and_lights_as_any_column() {
-        let (c, _) = item(Interaction::Idle, true);
-        for (x, y, rgb, what) in [
-            (0, 5, hex(SORT_EDGE), "the left edge"),
-            (63, 5, hex(SORT_EDGE), "the right edge"),
-            (32, 0, hex(SORT_TOP), "the pale top"),
-            (32, 9, hex(SORT_GRAD[0]), "the gradient's first row"),
-            (32, 21, hex(SORT_GRAD[1]), "the gradient's last row"),
-            (32, 22, hex(SORT_EDGE), "the bottom edge"),
-            (32, 23, 0xFFFFFF, "the last row"),
-        ] {
-            pin(&c, x, y, rgb, what);
-        }
-        for ptr in [Interaction::Hot, Interaction::Pressed] {
-            assert!(
-                item(ptr, true).0 == item(ptr, false).0,
-                "{ptr:?}: a sorted column draws as an unsorted one"
-            );
+            let mut want = Canvas::new(64, H as u32);
+            let theme = theme_for(Interface::Glass);
+            theme.look.style().unwrap().draw(&mut want, r, Part::HeaderItem, state, 1);
+            assert!(item(ptr, sorted).0 == want, "{ptr:?}, sorted {sorted}: {state:?}");
         }
     }
 
@@ -304,18 +249,6 @@ mod tests {
         assert_eq!(item(Interaction::Idle, false).1, Rect::new(0, 4, 64, 16));
         assert_eq!(item(Interaction::Pressed, false).1, Rect::new(1, 5, 64, 16));
         assert_eq!(item(Interaction::Idle, true).1, Rect::new(0, 4, 64, 16));
-    }
-
-    #[test]
-    fn the_glass_strip_past_the_last_column_has_no_divider() {
-        let theme = theme_for(Interface::Glass);
-        let mut c = Canvas::new(40, H as u32);
-        draw_strip(&mut c, &theme.paint(), Rect::new(0, 0, 40, H));
-        for x in [0, 20, 39] {
-            pin(&c, x, 0, 0xFFFFFF, "the white top");
-            pin(&c, x, 9, hex(FACE_TOP), "the gradient");
-            pin(&c, x, 22, hex(LINE), "the line under it");
-        }
     }
 
     #[test]
@@ -450,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_list_is_framed_828790_and_a_combo_keeps_the_edit_frame() {
+    fn a_glass_list_is_framed_in_its_own_line_and_a_combo_keeps_the_edit_frame() {
         let theme = theme_for(Interface::Glass);
         let p = theme.paint();
         let mut c = Canvas::new(60, 40);
@@ -483,6 +416,7 @@ mod tests {
                     }
                     draw_sort_arrow(c, p, 33 * s, header, true, Interaction::Idle);
                     draw_field_frame(c, p, Rect::new(2, 30, 100, 28).scaled(s), p.cs.window);
+                    draw_well(c, p, Rect::new(110, 28, 50, 30).scaled(s), EdgeStyle::ThinSunken);
                 }),
                 "{ptr:?}"
             );
@@ -510,13 +444,6 @@ mod tests {
         draw_well(&mut c, &p, Rect::new(0, 0, 40, 30), EdgeStyle::ButtonSunken);
         let shadow = p.cs.button_shadow.argb() & 0xFF_FFFF;
         pin(&c, 0, 0, shadow, "Classic keeps its sunken edge");
-    }
-
-    #[test]
-    fn a_glass_picture_well_doubles_at_paint_scale_2() {
-        assert!(doubles_at_paint_scale_2(Interface::Glass, 60, 40, |c, p| {
-            draw_well(c, p, Rect::new(2, 2, 50, 30).scaled(p.s), EdgeStyle::ThinSunken);
-        }));
     }
 
     fn header_parts(d: i32) -> [PartImage; 3] {

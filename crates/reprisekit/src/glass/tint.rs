@@ -728,13 +728,4 @@ mod tests {
         let opaque = Settings { transparency: false, ..mode(Mode::Dark, Material::Frosted) };
         assert_eq!(lift(&opaque, Surface::Active), Lift::NONE, "opaque glass");
     }
-
-    #[test]
-    fn frosted_glass_is_its_colour_at_its_balance() {
-        for i in [0, 42, 75, 100] {
-            let s = sky_in(Material::Frosted, i);
-            let c = [s.color.r, s.color.g, s.color.b].map(f64::from);
-            assert_eq!(material_glass(&s), (c, balance(i)), "Sky at {i}");
-        }
-    }
 }

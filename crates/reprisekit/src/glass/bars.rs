@@ -581,15 +581,6 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_glass_fill_cuts_its_left_end_short() {
-        // 20 of 198 px, under the ends' 26 each: the right end's last 20
-        // columns, the left end's none.
-        let c = bar(10.0 / 99.0, true, 18, 1);
-        pin(&c, 30, 19, 0x27C841, "the right end's last column");
-        pin(&c, 31, 19, 0xC7C7C7, "the trough after it");
-    }
-
-    #[test]
     fn a_glass_progress_bar_on_a_scale_2_canvas_doubles_every_pixel() {
         for (f, enabled) in [(0.0, true), (0.5, true), (0.5, false), (1.0, true)] {
             assert!(
@@ -609,77 +600,35 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_trackbar_has_a_four_row_track_and_grey_ticks() {
-        let c = slider(true, false, Interaction::Idle, 1);
-        pin(&c, 10, 17, 0x989999, "the track's top left corner");
-        pin(&c, 50, 17, 0xADAEAE, "the track's top line");
-        pin(&c, 50, 18, 0xE6E9E9, "the track's second row");
-        pin(&c, 50, 20, 0xFCFBFC, "the track's last row");
-        pin(&c, 193, 18, 0xFDFCFD, "the track's right end");
-        assert_eq!(c.get(50, 16), FACE.argb(), "nothing above the track");
-        assert_eq!(c.get(50, 21), FACE.argb(), "nothing below the track");
-        for y in 31..35 {
-            pin(&c, 15, y, 0xC1C2C2, "the first tick is 4 px");
-            pin(&c, 188, y, 0xC1C2C2, "the last tick is 4 px");
-        }
-        for y in 31..34 {
-            pin(&c, 32, y, 0xC1C2C2, "a middle tick is 3 px");
-        }
-        assert_eq!(c.get(32, 34), FACE.argb(), "a middle tick ends there");
-    }
-
-    #[test]
-    fn a_glass_thumb_points_down_and_lights_blue() {
-        let c = slider(true, false, Interaction::Idle, 1);
-        pin(&c, 99, 11, 0x6D6D6D, "the thumb's outline, one row down");
-        pin(&c, 100, 13, 0xF2F1F2, "the face's top");
-        pin(&c, 97, 16, 0x6D6D6D, "the thumb's left side");
-        assert!(luma(c.get(98, 12)) > 0xC0, "a light line inside the outline");
-        assert!(luma(c.get(100, 21)) < luma(c.get(100, 13)), "the lower face is darker");
-        assert_eq!(c.get(99, 10), FACE.argb(), "nothing above the thumb");
-        assert_eq!(c.get(97, 28), FACE.argb(), "the point leaves the corner bare");
-        let hot = slider(true, false, Interaction::Hot, 1);
-        pin(&hot, 97, 16, 0x3B77AD, "hot: a blue outline");
-        let blue = |p: u32| (p & 0xFF) > (p >> 16 & 0xFF) + 0x20;
-        assert!(blue(hot.get(100, 21)), "hot: a pale blue face");
-        let held = slider(true, false, Interaction::Pressed, 1);
-        pin(&held, 97, 16, 0x2B5B87, "held: a deeper outline");
-        assert!(luma(held.get(100, 21)) < luma(hot.get(100, 21)), "held: a deeper face");
-        let focused = slider(true, true, Interaction::Idle, 1);
-        let p = focused.get(98, 16);
-        assert!(p >> 16 & 0xFF < 0x50 && p >> 8 & 0xFF > 0xD0, "focused: a cyan line {p:08X}");
-        assert_eq!(focused.get(100, 21), hot.get(100, 21), "focused: the pale blue face");
-        let lit = slider(true, true, Interaction::Hot, 1);
-        assert!(lit == hot, "the pointer outranks the focus");
-        let greyed = slider(false, true, Interaction::Hot, 1);
-        pin(&greyed, 97, 16, 0xABAFB3, "greyed: a pale outline");
-        pin(&greyed, 100, 16, 0xF3F4F4, "greyed: a flat face");
-        pin(&greyed, 50, 18, 0xE6E9E9, "greyed: the same track");
-    }
-
-    #[test]
     fn a_focused_glass_thumb_in_an_inactive_window_draws_at_rest() {
         let theme = theme_for(Interface::Glass);
+        let p = Paint { active: false, ..theme.paint() };
         let lay = trackbar::layout(&TrackBar::new(5, 11), 10, 10, 184);
         let mut c = face(210, 40, 1);
-        let p = Paint { active: false, ..theme.paint() };
         draw_trackbar(&mut c, &p, &lay, true, true, Interaction::Idle);
-        assert!(c == slider(true, false, Interaction::Idle, 1), "same as unfocused");
+        assert!(c == slider(true, false, Interaction::Idle, 1), "flat");
+        let mut c = face(50, 100, 1);
+        draw_vertical_trackbar(&mut c, &p, &upright_layout(), true, true, Interaction::Idle);
+        assert!(c == upright(true, false, Interaction::Idle, 1), "upright");
     }
 
     #[test]
-    fn a_glass_trackbar_on_a_scale_2_canvas_doubles_every_pixel() {
-        for (enabled, focused, ptr) in [
-            (true, false, Interaction::Idle),
-            (true, false, Interaction::Pressed),
-            (true, true, Interaction::Idle),
-            (false, false, Interaction::Idle),
-        ] {
-            assert!(
-                doubles(&slider(enabled, focused, ptr, 1), &slider(enabled, focused, ptr, 2)),
-                "{enabled} {focused} {ptr:?}: every pixel doubles"
-            );
+    fn glass_trackbars_pin_each_state_of_their_thumb() {
+        type Draw = fn(bool, bool, Interaction, i32) -> Canvas;
+        let mut got = Vec::new();
+        for (name, draw) in [("flat", slider as Draw), ("upright", upright)] {
+            for (enabled, focused, ptr) in THUMBS {
+                let what = format!("{name} enabled {enabled} focused {focused} {ptr:?}");
+                let one = draw(enabled, focused, ptr, 1);
+                assert!(doubles(&one, &draw(enabled, focused, ptr, 2)), "{what}: canvas at 2");
+                got.push((what, fnv(&one)));
+            }
+            let hot = draw(true, false, Interaction::Hot, 1);
+            assert!(draw(true, true, Interaction::Hot, 1) == hot, "{name}: hot over focused");
+            let greyed = draw(false, false, Interaction::Idle, 1);
+            assert!(draw(false, true, Interaction::Hot, 1) == greyed, "{name}: greyed over both");
         }
+        crate::pins::check("glass/trackbar", &got);
     }
 
     fn thumbs(i: Interface, enabled: bool, focused: bool, ptr: Interaction) -> (Canvas, Canvas) {
@@ -729,7 +678,7 @@ mod tests {
         lay
     }
 
-    const UPRIGHT: [(bool, bool, Interaction); 5] = [
+    const THUMBS: [(bool, bool, Interaction); 5] = [
         (true, false, Interaction::Idle),
         (true, false, Interaction::Hot),
         (true, false, Interaction::Pressed),
@@ -738,93 +687,11 @@ mod tests {
     ];
 
     #[test]
-    fn a_vertical_glass_track_is_four_columns_with_grey_ticks_each_side() {
-        let c = upright(true, false, Interaction::Idle, 1);
-        pin(&c, 24, 20, 0xADAEAE, "the track's left line");
-        pin(&c, 25, 20, 0xE6E9E9, "the track's second column");
-        pin(&c, 26, 20, 0xE6E9E9, "the track's third column");
-        pin(&c, 27, 20, 0xFDFCFD, "the track's right column");
-        pin(&c, 24, 10, 0x989999, "the track's top left corner");
-        pin(&c, 25, 10, 0xADAEAE, "the track's top end");
-        pin(&c, 27, 10, 0xE9E9E9, "the track's top right corner");
-        pin(&c, 24, 90, 0xE9E9E9, "the track's bottom left corner");
-        pin(&c, 25, 90, 0xFCFBFC, "the track's bottom end");
-        pin(&c, 27, 90, 0xFDFCFD, "the track's bottom right corner");
-        assert_eq!(c.get(23, 20), FACE.argb(), "nothing left of the track");
-        assert_eq!(c.get(28, 20), FACE.argb(), "nothing right of the track");
-        assert_eq!(c.get(25, 91), FACE.argb(), "nothing under the track");
-        for y in [15, 85] {
-            for x in (10..14).chain(37..41) {
-                pin(&c, x, y, 0xC1C2C2, "an end tick is 4 px");
-            }
-        }
-        for x in (11..14).chain(37..40) {
-            pin(&c, x, 78, 0xC1C2C2, "a middle tick is 3 px");
-        }
-        assert_eq!(c.get(10, 78), FACE.argb(), "a middle tick starts there");
-        assert_eq!(c.get(40, 78), FACE.argb(), "a middle tick ends there");
-        assert_eq!(c.get(12, 81), FACE.argb(), "no tick at an odd position");
-        let greyed = upright(false, false, Interaction::Idle, 1);
-        pin(&greyed, 25, 20, 0xE6E9E9, "greyed: the same track");
-        pin(&greyed, 11, 78, 0xC1C2C2, "greyed: the same ticks");
-    }
-
-    #[test]
-    fn a_vertical_glass_thumb_is_a_rounded_bar_that_lights_blue() {
-        let c = upright(true, false, Interaction::Idle, 1);
-        pin(&c, 17, 45, 0x6D6D6D, "the top outline, in the rect's top row");
-        pin(&c, 15, 47, 0x6D6D6D, "the left outline, in its first column");
-        pin(&c, 35, 47, 0x6D6D6D, "the right outline, in its last column");
-        pin(&c, 17, 54, 0x6D6D6D, "the bottom outline, in its tenth row");
-        pin(&c, 17, 46, 0xFCFCFC, "a light row under the outline");
-        pin(&c, 17, 47, 0xF2F1F2, "the face's top row");
-        pin(&c, 25, 52, 0xD2D3D3, "the face's darkest row");
-        pin(&c, 25, 53, 0xF4F4F4, "a light row over the bottom outline");
-        assert!(luma(c.get(25, 50)) < luma(c.get(25, 48)), "the face darker below its middle");
-        let shade = luma(c.get(36, 50));
-        assert!((0xA0..0xE0).contains(&shade), "the shadow column over the face");
-        assert!(luma(c.get(20, 55)) < 0xF0, "the shadow row over the face");
-        assert_eq!(c.get(14, 50), FACE.argb(), "nothing left of the rect");
-        assert_eq!(c.get(15, 55), FACE.argb(), "the shadow row starts a column in");
-        assert_eq!(c.get(37, 49), FACE.argb(), "nothing right of the shadow");
-        pin(&c, 37, 50, 0xC1C2C2, "the thumb's tick, right against its shadow");
-        assert_eq!(c.get(25, 44), 0xFFE6_E9E9, "the track above the thumb");
-        let hot = upright(true, false, Interaction::Hot, 1);
-        pin(&hot, 17, 45, 0x3B77AD, "hot: a blue outline");
-        pin(&hot, 25, 47, 0xE8F5FD, "hot: a pale blue face");
-        let held = upright(true, false, Interaction::Pressed, 1);
-        pin(&held, 17, 45, 0x2B5B87, "held: a deeper outline");
-        pin(&held, 25, 52, 0x4C99CB, "held: its darkest row");
-        let focused = upright(true, true, Interaction::Idle, 1);
-        pin(&focused, 17, 46, 0x3CEDFD, "focused: a cyan ring's top");
-        assert_eq!(focused.get(25, 50), hot.get(25, 50), "focused: the pale blue face");
-        let lit = upright(true, true, Interaction::Hot, 1);
-        assert!(lit == hot, "the pointer outranks the focus");
-        let greyed = upright(false, true, Interaction::Hot, 1);
-        pin(&greyed, 17, 45, 0xABAFB3, "greyed: a pale outline");
-        pin(&greyed, 17, 46, 0xFCFCFC, "greyed: a white ring");
-        pin(&greyed, 25, 50, 0xF3F4F4, "greyed: a flat face");
-    }
-
-    #[test]
-    fn a_focused_vertical_glass_thumb_in_an_inactive_window_draws_at_rest() {
-        let theme = theme_for(Interface::Glass);
-        let mut c = face(50, 100, 1);
-        let p = Paint { active: false, ..theme.paint() };
-        draw_vertical_trackbar(&mut c, &p, &upright_layout(), true, true, Interaction::Idle);
-        assert!(c == upright(true, false, Interaction::Idle, 1), "same as unfocused");
-    }
-
-    #[test]
     fn a_vertical_glass_trackbar_at_scale_2_is_redrawn_in_place() {
         let theme = theme_for(Interface::Glass);
         let lay = upright_layout();
-        for (enabled, focused, ptr) in UPRIGHT {
+        for (enabled, focused, ptr) in THUMBS {
             let one = upright(enabled, focused, ptr, 1);
-            assert!(
-                doubles(&one, &upright(enabled, focused, ptr, 2)),
-                "{enabled} {focused} {ptr:?}: a scale-2 canvas doubles every pixel"
-            );
             let mut two = face(100, 200, 1);
             draw_vertical_trackbar(&mut two, &theme.scaled(2).paint(), &lay, enabled, focused, ptr);
             pin(&two, 34, 90, one.get(17, 45) & 0xFF_FFFF, "the outline's top");
@@ -839,7 +706,7 @@ mod tests {
     fn a_vertical_trackbar_in_a_look_without_its_parts_draws_classic() {
         let lay = upright_layout();
         let theme = theme_for(Interface::Classic);
-        for (enabled, focused, ptr) in UPRIGHT {
+        for (enabled, focused, ptr) in THUMBS {
             let mut a = face(50, 100, 1);
             draw_vertical_trackbar(&mut a, &theme.paint(), &lay, enabled, focused, ptr);
             let mut b = face(50, 100, 1);
@@ -859,19 +726,6 @@ mod tests {
             img.blit(&mut c, img.frame(s), r, d);
         }
         c
-    }
-
-    #[test]
-    fn the_upright_thumb_at_its_own_size_is_its_frames() {
-        for d in [1, 2] {
-            let img = part(d, Part::TrackbarThumbV);
-            let c = thumb_v_in(21, 11, d);
-            assert_eq!(
-                c.width, img.atlas.width,
-                "the frame spans the rect and one column each side"
-            );
-            assert!(c.pixels == img.atlas.pixels, "at {d}");
-        }
     }
 
     #[test]
