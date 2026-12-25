@@ -284,15 +284,9 @@ fn file_name(path: &Path) -> String {
 /// side past [`reprisekit::wallpaper::MAX_SIDE`], and the path the opened file resolved to.
 pub fn read_picture(path: &Path) -> Option<(File, PathBuf)> {
     use std::os::fd::AsRawFd;
-    use std::os::unix::fs::OpenOptionsExt;
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
-        .ok()?;
-    let meta = f.metadata().ok()?;
+    let f = reprisefs::ops::open_regular(path).ok()?;
     let cap = reprisekit::wallpaper::MAX_BYTES;
-    if !meta.file_type().is_file() || meta.len() > cap {
+    if f.metadata().ok()?.len() > cap {
         return None;
     }
     let real = std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd())).ok()?;
