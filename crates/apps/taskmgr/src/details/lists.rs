@@ -36,6 +36,10 @@ pub trait Line: Clone {
     fn cells(&self, words: &Words) -> Vec<String>;
     /// The caller breaks ties by [`Self::id`].
     fn order(&self, other: &Self, col: usize) -> Ordering;
+    /// Whether the first click on `col` sorts the largest first.
+    fn figure(_col: usize) -> bool {
+        false
+    }
 }
 
 /// Looked up once per sheet rather than once per row and reading.
@@ -93,6 +97,10 @@ pub struct ThreadLine {
 }
 
 impl Line for ThreadLine {
+    fn figure(col: usize) -> bool {
+        col == 2
+    }
+
     fn id(&self) -> i32 {
         self.tid
     }
@@ -236,7 +244,7 @@ impl<T: Line> Table<T> {
     }
 
     pub(super) fn sort_by(&mut self, col: usize, words: &Words) {
-        self.sort = turned(self.sort, col, true);
+        self.sort = turned(self.sort, col, !T::figure(col));
         self.list.view.sort = Some(self.sort);
         let keep = self.kept();
         self.refill(keep, words);
@@ -316,16 +324,18 @@ impl Lists {
             Some(Got::Value(lines)) => lines.as_slice(),
             _ => self.files.rows.as_slice(),
         };
+        let sockets: HashMap<i32, &OpenFile> = (before.iter().map(|l| &l.file))
+            .filter(|f| f.socket.is_some())
+            .map(|f| (f.fd, f))
+            .collect();
         let lines = match files {
             Got::Value(fs) => Got::Value(
                 (fs.iter())
                     .map(|f| {
                         let mut file = f.clone();
                         if file.socket.is_none() {
-                            let kept = before
-                                .iter()
-                                .find(|l| l.file.fd == f.fd && l.file.target == f.target);
-                            file.socket = kept.and_then(|l| l.file.socket.clone());
+                            let kept = sockets.get(&f.fd).filter(|k| k.target == f.target);
+                            file.socket = kept.and_then(|k| k.socket.clone());
                         }
                         FileLine { text: file_text(&file), file }
                     })
@@ -382,10 +392,13 @@ pub enum Took {
 const PASS: Took = Took::Pass { redraw: false };
 
 impl Sheet {
+    pub(super) fn tab(&self) -> Option<Tab> {
+        Tab::ALL.get(self.sheet.tabs.open).copied()
+    }
+
     /// None on a tab without a list.
     pub(super) fn list_tab(&self) -> Option<Tab> {
-        let tab = Tab::ALL.get(self.sheet.tabs.open).copied()?;
-        matches!(tab, Tab::Threads | Tab::Files).then_some(tab)
+        self.tab().filter(|t| matches!(t, Tab::Threads | Tab::Files))
     }
 
     /// Called after each event, which may have opened another tab.

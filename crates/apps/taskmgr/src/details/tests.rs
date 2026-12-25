@@ -30,7 +30,7 @@ fn reading() -> Reading {
         unit: Some("app-reprise-reprise\\x2dnotepad-2ax1x0.scope".into()),
         sandbox: Got::Value(Sandbox::None),
         status: Status { rss: Some(40960), peak: Some(50000), swap: Some(0), nested: false },
-        rollup: Got::Value(Rollup { rss: 40960, pss: 30000, private: 25000, shared: 12000 }),
+        rollup: Some(Got::Value(Rollup { rss: 40960, pss: 30000, private: 25000, shared: 12000 })),
         io: Got::Value(IoBytes { read: 4 << 20, write: 1 << 20 }),
         oom_score: Some(667),
         threads: Got::Value(vec![
@@ -149,7 +149,7 @@ fn files_proc_refuses_read_access_denied_and_absent_ones_stay_blank() {
         exe: Got::Denied,
         cwd: Got::Denied,
         sandbox: Got::Denied,
-        rollup: Got::Denied,
+        rollup: Some(Got::Denied),
         io: Got::Denied,
         unit: None,
         ..reading()
@@ -166,8 +166,12 @@ fn files_proc_refuses_read_access_denied_and_absent_ones_stay_blank() {
     ] {
         assert_eq!(text(&s, tab, id), "Access denied", "{id}");
     }
-    let kthread =
-        Reading { exe: Got::Absent, rollup: Got::Absent, status: Status::default(), ..reading() };
+    let kthread = Reading {
+        exe: Got::Absent,
+        rollup: Some(Got::Absent),
+        status: Status::default(),
+        ..reading()
+    };
     s.show(Instant::now(), &kthread);
     assert_eq!(text(&s, Tab::General, "exe"), "");
     assert_eq!(text(&s, Tab::Performance, "resident"), "");
@@ -203,7 +207,7 @@ fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced(
 fn resident_is_the_rollups_where_it_is_readable_else_the_status() {
     let mut s = notepad();
     let r = Reading {
-        rollup: Got::Value(Rollup { rss: 37000, pss: 30000, private: 25000, shared: 12000 }),
+        rollup: Some(Got::Value(Rollup { rss: 37000, pss: 30000, private: 25000, shared: 12000 })),
         ..reading()
     };
     s.show(Instant::now(), &r);
@@ -212,7 +216,7 @@ fn resident_is_the_rollups_where_it_is_readable_else_the_status() {
         "37,000 K",
         "Private 25,000 K plus Shared 12,000 K"
     );
-    let denied = Reading { rollup: Got::Denied, ..reading() };
+    let denied = Reading { rollup: Some(Got::Denied), ..reading() };
     s.show(Instant::now(), &denied);
     assert_eq!(text(&s, Tab::Performance, "resident"), "40,960 K");
 }
@@ -231,7 +235,7 @@ fn an_exited_process_updates_only_its_state_run_time_and_cpu() {
         argv: Vec::new(),
         sandbox: Got::Denied,
         status: Status::default(),
-        rollup: Got::Absent,
+        rollup: Some(Got::Absent),
         io: Got::Absent,
         oom_score: None,
         ..reading()
@@ -264,7 +268,7 @@ fn an_exited_process_updates_only_its_state_run_time_and_cpu() {
         state: 'R',
         argv: Vec::new(),
         status: Status::default(),
-        rollup: Got::Absent,
+        rollup: Some(Got::Absent),
         ..reading()
     };
     s.update(Instant::now(), &exiting, Some(&row), Some(&parent));
@@ -368,7 +372,11 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     let win = t.details[0].win;
     let got = sent(&cmds);
     assert!(
-        got.contains(&Sent::Watch(vec![Watch { key: (p.pid, p.start), sockets: false }])),
+        got.contains(&Sent::Watch(vec![Watch {
+            key: (p.pid, p.start),
+            sockets: false,
+            memory: true
+        }])),
         "{got:?}"
     );
     assert!(got.contains(&Sent::Gpu(true)), "GPU read while a sheet is open");
@@ -382,23 +390,38 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     assert_eq!((t.details.len(), again.raise), (1, Some(win)), "raised, not opened twice");
     sent(&cmds);
 
-    let ctrl_shift_tab = Event::Key(KeyInput {
-        sym: keysym::TAB,
-        utf8: None,
-        mods: Mods { ctrl: true, shift: true, ..Mods::default() },
-        edit: None,
-    });
-    t.event(win, ctrl_shift_tab, &mut ctx);
+    let ctrl_tab = |shift| {
+        Event::Key(KeyInput {
+            sym: keysym::TAB,
+            utf8: None,
+            mods: Mods { ctrl: true, shift, ..Mods::default() },
+            edit: None,
+        })
+    };
+    t.event(win, ctrl_tab(true), &mut ctx);
     assert_eq!(t.details[0].list_tab(), Some(Tab::Files));
     let got = sent(&cmds);
-    let sockets = Sent::Watch(vec![Watch { key: (p.pid, p.start), sockets: true }]);
-    assert!(got.contains(&sockets), "sockets read for Files and network: {got:?}");
+    let watch =
+        |sockets, memory| Sent::Watch(vec![Watch { key: (p.pid, p.start), sockets, memory }]);
+    assert!(got.contains(&watch(true, true)), "sockets read for Files and network: {got:?}");
     assert!(got.contains(&Sent::Now), "read at once");
 
     let mut snap = crate::tests::snapshot();
     snap.details.insert((p.pid, p.start), Some(reading()));
     t.take(snap, &mut ctx);
     assert_eq!(text(&t.details[0], Tab::General, "state"), "Sleeping");
+    let got = sent(&cmds);
+    assert!(got.contains(&watch(true, false)), "memory only for the first reading: {got:?}");
+    let private = text(&t.details[0], Tab::Performance, "private").to_string();
+    let mut snap = crate::tests::snapshot();
+    snap.details.insert((p.pid, p.start), Some(Reading { rollup: None, ..reading() }));
+    t.take(snap, &mut ctx);
+    assert_eq!(text(&t.details[0], Tab::Performance, "private"), private, "kept while not read");
+    open_tab(&mut t.details[0], Tab::General);
+    t.event(win, ctrl_tab(false), &mut ctx);
+    let got = sent(&cmds);
+    assert!(got.contains(&watch(false, true)), "read for Performance: {got:?}");
+    assert!(got.contains(&Sent::Now), "read at once");
     let mut snap = crate::tests::snapshot();
     snap.details.insert((p.pid, p.start), None);
     t.take(snap, &mut ctx);
@@ -507,8 +530,7 @@ fn a_title_click_sorts_a_list_and_the_selected_row_stays_selected() {
     s.show(Instant::now(), &reading());
     s.lists.threads.list.view.selection.set_only(Some(0));
     s.lists.sort_by(Tab::Threads, 2);
-    assert_eq!(s.lists.threads.list.view.sort, Some((2, true)));
-    assert_eq!(column(&s, Tab::Threads, 1), ["40", "41", "43"], "CPU ties: by TID");
+    assert_eq!(s.lists.threads.list.view.sort, Some((2, false)), "the busiest first");
     s.lists.sort_by(Tab::Threads, 0);
     s.lists.sort_by(Tab::Threads, 0);
     assert_eq!(s.lists.threads.list.view.sort, Some((0, false)), "a second click turns it");

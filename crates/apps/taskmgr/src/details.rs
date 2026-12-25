@@ -221,16 +221,18 @@ impl Sheet {
         p.set_text("user_time", &crate::perf::uptime_text(r.user_secs));
         p.set_text("system_time", &crate::perf::uptime_text(r.system_secs));
         let kb = |v: Option<u64>| v.map(crate::kb_text).unwrap_or_default();
-        // Resident comes from smaps_rollup with Private and Shared, so they add up to it; from
-        // status where the rollup is refused.
-        let resident = match &r.rollup {
-            Got::Value(m) => Some(m.rss),
-            _ => r.status.rss,
-        };
-        p.set_text("resident", &kb(resident));
-        p.set_text("private", &got(&r.rollup, |m| crate::kb_text(m.private)));
-        p.set_text("proportional", &got(&r.rollup, |m| crate::kb_text(m.pss)));
-        p.set_text("shared", &got(&r.rollup, |m| crate::kb_text(m.shared)));
+        if let Some(rollup) = &r.rollup {
+            // Resident comes from smaps_rollup with Private and Shared, so they add up to it; from
+            // status where the rollup is refused.
+            let resident = match rollup {
+                Got::Value(m) => Some(m.rss),
+                _ => r.status.rss,
+            };
+            p.set_text("resident", &kb(resident));
+            p.set_text("private", &got(rollup, |m| crate::kb_text(m.private)));
+            p.set_text("proportional", &got(rollup, |m| crate::kb_text(m.pss)));
+            p.set_text("shared", &got(rollup, |m| crate::kb_text(m.shared)));
+        }
         p.set_text("swap", &kb(r.status.swap));
         p.set_text("peak", &kb(r.status.peak));
         p.set_text("faults", &tr!("details-faults-value", minor = r.minflt, major = r.majflt));
