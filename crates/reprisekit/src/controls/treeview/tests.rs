@@ -193,7 +193,6 @@ fn grown_text_grows_the_rows_and_the_box() {
 
 #[test]
 fn a_dropped_on_an_inactive_and_a_hot_row_pin() {
-    crate::pins::fonts();
     let mut dropped = tree();
     dropped.focus_ring = true;
     dropped.drop_hilight = Some(2);

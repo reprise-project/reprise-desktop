@@ -335,7 +335,6 @@ mod tests {
 
     #[test]
     fn classic_cells_pin_picked_and_lit() {
-        crate::pins::fonts();
         let red = crate::theme::Color::rgb(255, 0, 0);
         let mut got = Vec::new();
         for s in [1, 2] {

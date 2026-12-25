@@ -2456,7 +2456,6 @@ mod tests {
 
     #[test]
     fn a_desktop_cell_pins_its_picture_and_its_rename_box_at_scale_1_and_2() {
-        crate::pins::fonts();
         let t = text();
         let name = "New Text Document";
         let mut part = TextEdit::new(name, false);
