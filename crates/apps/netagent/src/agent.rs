@@ -96,12 +96,9 @@ const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 pub(crate) const ACTIVATING: u32 = 1;
 /// `NMActiveConnectionState` ACTIVATED.
 pub(crate) const ACTIVATED: u32 = 2;
-/// The most active connections a read follows; past it the read fails and keeps what was known.
-const ACTIVES_MAX: usize = 64;
 /// How long another session's agent may take to say whether it expects a connection, and the
 /// bus to list them.
 const ASK_OTHERS: Duration = Duration::from_secs(1);
-const OTHERS_MAX: usize = 16;
 
 pub enum Msg {
     Get {
@@ -750,10 +747,6 @@ pub(crate) async fn active_uuids(
     let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
     let all: OwnedVariant = call(conn, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
     let all = Vec::<OwnedObjectPath>::try_from(all).ok()?;
-    if all.len() > ACTIVES_MAX {
-        log::warn!("{} active connections; not following them", all.len());
-        return None;
-    }
     let reads = all.iter().map(|path| async move {
         let path = path.as_str();
         match reprisebus::props(conn, NM, path, ACTIVE_IFACE).await {
@@ -1791,8 +1784,7 @@ impl Flips {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Settled {
     Activated,
-    /// It deactivated, no active connection is the profile's, or more than [`ACTIVES_MAX`] are
-    /// active, so the profile's can't be told.
+    /// It deactivated, or no active connection is the profile's.
     Failed,
     /// Still activating at [`SETTLE_MAX`], never read, NetworkManager left or restarted, or the
     /// activation a box answered unread or not told from the profile's others.
@@ -1804,22 +1796,17 @@ const SETTLE_MAX: Duration = Duration::from_secs(240);
 const SETTLE_CHECK: Duration = Duration::from_millis(250);
 
 /// The first read pins the profile's active connections, so a later activation isn't taken for this
-/// one. One gone counts as deactivated, a list too long to read as failed, so nothing is kept on
-/// it.
+/// one. One gone counts as deactivated.
 async fn settled(system: &zbus::Connection, path: &str) -> Settled {
     let read = async {
         let mut pinned: Option<Vec<OwnedObjectPath>> = None;
         loop {
             let states = match &pinned {
-                None => match activations(system, path).await {
-                    Ok(found) => {
-                        let (paths, states) = found.into_iter().unzip();
-                        pinned = Some(paths);
-                        Some(states)
-                    }
-                    Err(Unread::Crowded) => return Settled::Failed,
-                    Err(Unread::Failed) => None,
-                },
+                None => activations(system, path).await.map(|found| {
+                    let (paths, states) = found.into_iter().unzip();
+                    pinned = Some(paths);
+                    states
+                }),
                 Some(paths) => active_states(system, path, paths).await,
             };
             if let Some(states) = states {
@@ -1839,7 +1826,7 @@ async fn settled(system: &zbus::Connection, path: &str) -> Settled {
 
 /// Read as a box is answered, they are the activation it answers. None when they can't be read.
 async fn activating(system: &zbus::Connection, path: &str) -> Option<Vec<OwnedObjectPath>> {
-    let found = activations(system, path).await.ok()?;
+    let found = activations(system, path).await?;
     let pending = found.into_iter().filter(|(_, s)| *s != Some(ACTIVATED));
     Some(pending.map(|(p, _)| p).collect())
 }
@@ -1951,31 +1938,17 @@ async fn active_props(
     }
 }
 
-#[derive(Debug)]
-enum Unread {
-    /// More than [`ACTIVES_MAX`] active connections, any of which may be the profile's.
-    Crowded,
-    Failed,
-}
-
-/// The active connections whose `Connection` is `path`, with their `State`.
+/// The active connections whose `Connection` is `path`, with their `State`. None when they can't all
+/// be read, as a pending one would go unseen.
 async fn activations(
     system: &zbus::Connection,
     path: &str,
-) -> Result<Vec<(OwnedObjectPath, Option<u32>)>, Unread> {
+) -> Option<Vec<(OwnedObjectPath, Option<u32>)>> {
     let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
-    let all: Option<OwnedVariant> = call(system, NM, NM_PATH, PROPERTIES, "Get", &body).await;
-    let all = all.and_then(|all| Vec::<OwnedObjectPath>::try_from(all).ok());
-    let all = all.ok_or(Unread::Failed)?;
-    // Read whole or not at all: a pending activation past a cut would go unseen.
-    if all.len() > ACTIVES_MAX {
-        log::info!("{} active connections; the activations of {path} are unread", all.len());
-        return Err(Unread::Crowded);
-    }
+    let all: OwnedVariant = call(system, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
     let mut found = Vec::new();
-    for active in all {
-        let read = active_props(system, active.as_str()).await;
-        let Some(props) = read.map_err(|()| Unread::Failed)? else {
+    for active in Vec::<OwnedObjectPath>::try_from(all).ok()? {
+        let Some(props) = active_props(system, active.as_str()).await.ok()? else {
             continue;
         };
         let of = reprisebus::prop::<OwnedObjectPath>(&props, "Connection");
@@ -1983,7 +1956,7 @@ async fn activations(
             found.push((active, reprisebus::prop::<u32>(&props, "State")));
         }
     }
-    Ok(found)
+    Some(found)
 }
 
 /// An entry is None once gone or another profile's; all of it None when they can't be read.
@@ -2464,16 +2437,14 @@ impl Agent {
             let session = n.strip_prefix(reprisebus::netagent::PREFIX);
             *n != own && session.and_then(reprisebus::netagent::name).as_deref() == Some(*n)
         };
-        // A sandboxed program may hold names of the form; their owners are dropped before the
-        // cap, so they can't crowd out another session's agent.
+        // A sandboxed program may hold names of the form.
         let owners = (names.iter().map(|n| n.as_str()).filter(agent_name)).map(|name| async move {
             let owner = reprisebus::netagent::host_owner_judged(bus, name, &self.host_only);
             let owner = reprisebus::within(ASK_OTHERS, owner);
             owner.await.ok().flatten().map(|o| (name, o))
         });
         let owners = futures_util::future::join_all(owners).await;
-        let others = owners.into_iter().flatten().take(OTHERS_MAX);
-        let asks = others.map(|(name, owner)| async move {
+        let asks = owners.into_iter().flatten().map(|(name, owner)| async move {
             let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
             let body = (uuid,);
             let call = bus.call_method(Some(owner.as_str()), path, Some(iface), "Expects", &body);
