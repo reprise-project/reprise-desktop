@@ -244,7 +244,7 @@ impl State {
             self.config.desktop_icons,
             (self.desktop.as_ref()).and_then(|v| {
                 let (id, label) = v.undos.head()?;
-                Some((id, label, !self.desktop_undoing() && v.undos.held().is_none()))
+                Some((id, label, !self.undo_job_running() && v.undos.held().is_none()))
             }),
             self.slideshow_running(),
         );

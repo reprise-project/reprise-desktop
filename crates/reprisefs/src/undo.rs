@@ -240,18 +240,6 @@ impl Undoable {
         })
     }
 
-    /// Whether it renamed an item of `dir` within `dir` or made one there, so reversing it renames,
-    /// removes or trashes that item alone.
-    pub fn only_in(&self, dir: &Path) -> bool {
-        match self {
-            Undoable::Rename { from, to, .. } => {
-                from.parent() == Some(dir) && to.parent() == Some(dir)
-            }
-            Undoable::New(p, _) => p.parent() == Some(dir),
-            _ => false,
-        }
-    }
-
     /// The paths reversing it puts an item back at: a move's or rename's source, a deleted item's
     /// place.
     pub fn restores(&self) -> Vec<&Path> {
@@ -1953,6 +1941,13 @@ pub fn item_id(path: &Path) -> Option<ItemId> {
 pub struct EntryId {
     history: u64,
     n: u64,
+}
+
+impl EntryId {
+    /// Of one history, with this entry pushed first.
+    pub fn before(self, other: EntryId) -> bool {
+        self.history == other.history && self.n < other.n
+    }
 }
 
 /// `history:n`, as a host passes it to the process it hands an undo to.

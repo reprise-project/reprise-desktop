@@ -576,18 +576,6 @@ fn enter_on_the_new_ending_question_presses_no() {
 }
 
 #[test]
-fn the_undo_erase_questions_yes_undoes_again_deleting_the_item() {
-    let mut undos = reprisefs::undo::UndoStack::default();
-    undos.push(reprisefs::undo::Undoable::New("/d/New".into(), None));
-    let taken = undos.take().unwrap();
-    let entry = undos.put_back(taken, 0, None).unwrap();
-    let mut d = Dialog::ask_undo_erase("Delete it?".into(), entry);
-    assert_eq!(d.answers()[1], Outcome::Close, "No keeps the entry");
-    d.fit(&Theme::default(), &tahoma(), 1);
-    assert_eq!(d.key(Key::Enter), Outcome::UndoErase(entry));
-}
-
-#[test]
 fn a_press_on_runs_button_takes_the_focus_from_the_field() {
     let (theme, text) = (Theme::default(), tahoma());
     let mut d = Dialog::run(&history());

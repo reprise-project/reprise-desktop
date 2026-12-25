@@ -142,10 +142,6 @@ pub struct DesktopView {
     /// A rescan is reading the folder off the loop; `rescan_again` asks for one more after it.
     scanning: bool,
     rescan_again: bool,
-    /// The desktop's own renames running; `stale` drops the read that ran when one began
-    /// ([`State::desktop_rename_started`]). An Undo asked meanwhile waits in `queued_undo`.
-    pub(crate) renaming: usize,
-    stale: bool,
     /// A read of the folder has landed.
     icons_read: bool,
     /// Cells answers pinned since the last read finished, which `cells` does not show yet.
@@ -158,11 +154,6 @@ pub struct DesktopView {
     /// reads it: every edit runs on a file action's thread, since it may wait on another process's
     /// lock.
     pub(crate) undos: reprisefs::undo::SharedUndo,
-    /// A desktop Undo runs on a file action; Ctrl+Z waits for it.
-    pub(crate) undoing: bool,
-    /// The entry an Undo asked for while a rename had not landed, and whether it erases: its thread
-    /// pushes the entry before the icon's cell follows the name ([`State::run_queued_undo`]).
-    pub(crate) queued_undo: Option<(reprisefs::undo::EntryId, bool)>,
     /// The item New just made: once a scan lists it, it is selected and its rename begins.
     made: Option<String>,
     pub(crate) templates: Vec<reprisefs::templates::Template>,
@@ -466,8 +457,6 @@ fn create_with(
         mime: std::sync::Arc::new(mime),
         scanning: false,
         rescan_again: false,
-        renaming: 0,
-        stale: false,
         icons_read: false,
         landed: Vec::new(),
         send_to: Vec::new(),
@@ -478,8 +467,6 @@ fn create_with(
             true => Default::default(),
             false => reprisefs::undo::SharedUndo::session(),
         },
-        undoing: false,
-        queued_undo: None,
         made: None,
         templates: Vec::new(),
         templates_read: Default::default(),

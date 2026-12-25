@@ -319,8 +319,7 @@ impl State {
     }
 
     /// Off the loop, since a file on the desktop may sit on a mount that never answers; the icons
-    /// on screen stay until the read lands. One read at a time, none while one of the desktop's own
-    /// renames runs.
+    /// on screen stay until the read lands. One read at a time.
     pub fn rescan_desktop(&mut self) {
         if self.config.system_icons.iter().any(|n| n == "recycle-bin") {
             self.read_drive_bins();
@@ -328,7 +327,7 @@ impl State {
         let State { desktop: Some(view), config, .. } = self else {
             return;
         };
-        if view.scanning || view.renaming > 0 {
+        if view.scanning {
             view.rescan_again = true;
             return;
         }
@@ -500,31 +499,6 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// One of the desktop's own renames begins: a read overlapping it may list either name and lose
-    /// the selection, so the one running is dropped and none starts until it ends.
-    pub(crate) fn desktop_rename_started(&mut self) {
-        if let Some(view) = self.desktop.as_mut() {
-            view.renaming += 1;
-            view.stale |= view.scanning;
-        }
-    }
-
-    /// A rename [`State::desktop_rename_started`] began landed or gave up: once no rename runs, a
-    /// read it held back starts and a queued Undo runs ([`State::run_queued_undo`]).
-    pub(crate) fn desktop_rename_ended(&mut self) {
-        let Some(view) = self.desktop.as_mut() else {
-            return;
-        };
-        view.renaming = view.renaming.saturating_sub(1);
-        if view.renaming > 0 {
-            return;
-        }
-        if !view.scanning && std::mem::take(&mut view.rescan_again) {
-            self.rescan_desktop();
-        }
-        self.run_queued_undo();
-    }
-
     /// The cells that show an older picture of one of the icon files `keys` draw again.
     pub(crate) fn desktop_files_landed(&mut self, keys: &[&str]) {
         let Some(view) = self.desktop.as_mut() else {
@@ -553,11 +527,6 @@ impl State {
             return;
         };
         view.scanning = false;
-        if std::mem::take(&mut view.stale) {
-            view.rescan_again = false;
-            self.rescan_desktop();
-            return;
-        }
         view.landed.clear();
         know_places(&mut entries, &view.place_dirs);
         view.icons_read = true;
@@ -627,7 +596,7 @@ impl State {
         let typing = view.rename.is_some();
         let rename = made.flatten().filter(|_| !typing);
         let again = std::mem::take(&mut view.rescan_again);
-        self.land_job_icons(&fresh);
+        self.land_job_icons(&fresh, present.as_ref());
         self.relayout_desktop();
         self.ask_desktop_pictures();
         if let Some(i) = rename {

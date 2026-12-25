@@ -390,7 +390,6 @@ dlg-rename-desktop-name = &Name:
 
 ## Confirm Delete on desktop icons
 dlg-confirm-delete-title = Confirm Delete
-dlg-confirm-file-delete-title = Confirm File Delete
 dlg-hide-restore-folder = The contents of the folder will not be deleted. You can restore this icon to the desktop on the Background page of Reprise Settings.
 dlg-hide-restore = To restore it later, use the Background page of Reprise Settings.
 # The restore variable is one of the two sentences above.
@@ -473,7 +472,6 @@ dlg-keys-global = { $program }: { $what }
 ## Desktop file actions
 dlg-edit-rename = Rename
 dlg-edit-rename-failed = Cannot rename { $name }: { $error }
-dlg-edit-undo-failed = Cannot undo: { $error }
 dlg-edit-error = Error
 
 ## Clipboard history, emoji and colour pickers

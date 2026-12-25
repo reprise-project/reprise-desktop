@@ -17,7 +17,6 @@ use crate::outputset::MonitorId;
 use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
 use reprisefs::program::ScriptOpen;
-use reprisefs::undo::{Undoable, item_id};
 
 #[test]
 fn the_home_trash_watch_follows_its_folder() {
@@ -2595,9 +2594,7 @@ fn a_new_folder_takes_the_next_name_when_a_stale_listing_missed_one() {
 }
 
 #[test]
-fn a_new_folder_is_selected_in_rename_and_ctrl_z_undoes_the_rename_then_the_folder() {
-    const CTRL: u32 = 29;
-    const Z: u32 = 44;
+fn a_new_folder_is_selected_in_rename_and_the_menu_then_offers_undo_rename() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let desk = crate::harness::scratch().join("desktop-new-rename");
@@ -2620,20 +2617,6 @@ fn a_new_folder_is_selected_in_rename_and_ctrl_z_undoes_the_rename_then_the_fold
         &menu.0[7],
         MenuItem::Entry { label, shortcut: Some(keys), .. } if label == "Undo Rename" && keys == "Ctrl+Z"
     ));
-
-    let undo = |h: &mut crate::harness::Harness| {
-        h.key(CTRL, true);
-        h.key(Z, true);
-        h.key(Z, false);
-        h.key(CTRL, false);
-    };
-    undo(&mut h);
-    assert!(desk.join("New Folder").is_dir(), "the rename undone first");
-    assert!(!desk.join("Plans").exists());
-    undo(&mut h);
-    assert!(!desk.join("New Folder").exists(), "then the new folder");
-    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), None);
-    assert!(h.state.dialogs.views.is_empty());
 }
 
 fn ctrl_z(h: &mut crate::harness::Harness) {
@@ -3197,9 +3180,8 @@ fn a_delete_leaves_its_undo_entry_to_the_explorer_job_that_runs_it() {
 #[test]
 fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     let (mut h, desk) = desktop_in("desktop-undo-barrier", &[]);
-    let link = desk.join("site.desktop");
-    std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.com/\n")
-        .unwrap();
+    let text = "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.com/\n";
+    apps::write_launcher(&desk.join("site.desktop"), text).unwrap();
     h.state.rescan_desktop();
     h.state.desktop_command(DesktopCommand::NewFolder, None);
     h.state.cancel_rename();
@@ -3207,154 +3189,9 @@ fn ctrl_z_does_not_reach_past_a_launcher_rename() {
     let view = h.state.desktop.as_mut().unwrap();
     view.rename.as_mut().unwrap().1.set_text("Tool");
     h.state.commit_rename();
+    crate::spawn::record();
     ctrl_z(&mut h);
-    assert!(desk.join("New Folder").is_dir(), "nor past a launcher's rename");
-}
-
-#[test]
-fn ctrl_z_refuses_a_different_file_that_took_the_new_ones_name() {
-    let (mut h, desk) = desktop_in("desktop-undo-identity", &[]);
-    let new = desk.join("New Text Document.txt");
-    h.state.desktop_command(DesktopCommand::NewTextDocument, None);
-    h.state.cancel_rename();
-    std::fs::rename(&new, desk.join("notes.txt")).unwrap();
-    std::fs::write(&new, "saved by another program").unwrap();
-    ctrl_z(&mut h);
-    assert_eq!(std::fs::read_to_string(&new).unwrap(), "saved by another program");
-    assert_eq!(h.state.dialogs.views.len(), 1, "an error box says why");
-    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), None);
-}
-
-#[test]
-fn ctrl_z_leaves_a_different_file_that_took_the_renamed_ones_name() {
-    let (mut h, desk) = desktop_in("desktop-undo-rename-identity", &["a.txt"]);
-    h.state.begin_rename(icon(&h, "a.txt"));
-    let view = h.state.desktop.as_mut().unwrap();
-    view.rename.as_mut().unwrap().1.set_text("b.txt");
-    h.state.commit_rename();
-    let b = desk.join("b.txt");
-    assert!(b.exists(), "renamed");
-    std::fs::rename(&b, desk.join("c.txt")).unwrap();
-    std::fs::write(&b, "saved by another program").unwrap();
-    ctrl_z(&mut h);
-    assert!(!desk.join("a.txt").exists(), "nothing took the old name");
-    assert_eq!(std::fs::read_to_string(&b).unwrap(), "saved by another program");
-    assert_eq!(h.state.dialogs.views.len(), 1, "an error box says why");
-    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), None);
-}
-
-/// New Folder at (300, 200) renamed to Plans: the rename's thread has pushed its entry, and no loop
-/// turn has landed it.
-fn plans_renamed_unlanded(name: &str) -> (crate::harness::Harness, std::path::PathBuf) {
-    let (mut h, desk) = desktop_in(name, &[]);
-    crate::fsjobs::setup(&mut h.state);
-    let view = h.state.desktop.as_mut().unwrap();
-    view.auto_arrange = false;
-    h.state.desktop_command(DesktopCommand::NewFolder, None);
-    h.until("the new folder's rename", |s| s.desktop.as_ref().is_some_and(|v| v.rename.is_some()));
-    let view = h.state.desktop.as_mut().unwrap();
-    view.positions.insert("New Folder".into(), (300, 200));
-    view.rename.as_mut().unwrap().1.set_text("Plans");
-    h.state.commit_rename();
-    let pushed = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while h.state.desktop.as_ref().unwrap().undos.label() != Some(reprisefs::undo::Label::Rename) {
-        assert!(std::time::Instant::now() < pushed, "the rename's entry");
-        std::thread::yield_now();
-    }
-    assert_eq!(h.state.desktop.as_ref().unwrap().renaming, 1);
-    (h, desk)
-}
-
-#[test]
-fn a_second_ctrl_z_waits_for_the_first_and_undo_rename_keeps_the_cell() {
-    let (mut h, desk) = plans_renamed_unlanded("desktop-undo-serial");
-    h.until("the rename", |s| s.desktop.as_ref().unwrap().renaming == 0);
-    let undone = |s: &crate::compositor::State| !s.desktop.as_ref().unwrap().undoing;
-
-    // Two presses with no loop turn between them: the second finds the first still running.
-    h.state.undo_icons_head();
-    assert!(!undone(&h.state));
-    h.state.undo_icons_head();
-    h.until("the undo", undone);
-    assert!(desk.join("New Folder").is_dir(), "only the rename undone");
-    let view = h.state.desktop.as_ref().unwrap();
-    assert_eq!(view.undos.label(), Some(reprisefs::undo::Label::New));
-    assert_eq!(view.positions.get("New Folder"), Some(&(300, 200)));
-    ctrl_z(&mut h);
-    h.until("the second undo", undone);
-    assert!(!desk.join("New Folder").exists());
-}
-
-#[test]
-fn ctrl_z_while_a_rename_lands_runs_once_it_landed_and_keeps_the_cell() {
-    let (mut h, desk) = plans_renamed_unlanded("desktop-undo-queued");
-    h.state.undo_icons_head();
-    let view = h.state.desktop.as_ref().unwrap();
-    assert!(!view.undoing, "the undo waits for the rename");
-    assert!(view.queued_undo.is_some());
-    h.until("the undo", |s| {
-        let v = s.desktop.as_ref().unwrap();
-        v.renaming == 0 && !v.undoing && v.undos.label() == Some(reprisefs::undo::Label::New)
-    });
-    assert!(desk.join("New Folder").is_dir());
-    assert!(!desk.join("Plans").exists());
-    let view = h.state.desktop.as_ref().unwrap();
-    assert_eq!(view.positions.get("New Folder"), Some(&(300, 200)));
-    assert_eq!(view.queued_undo, None);
-}
-
-#[test]
-fn the_desktop_menu_opened_while_a_rename_lands_offers_undo() {
-    let (mut h, _) = plans_renamed_unlanded("desktop-undo-menu");
-    h.state.open_desktop_menu((600, 400));
-    let undo = h.state.menus[0].items.iter().find_map(|item| match item {
-        MenuItem::Entry { label, enabled, .. } if label == "Undo Rename" => Some(*enabled),
-        _ => None,
-    });
-    assert_eq!(undo, Some(true));
-    h.state.close_menu();
-    h.until("the rename", |s| s.desktop.as_ref().unwrap().renaming == 0);
-}
-
-#[test]
-fn the_undo_rows_click_takes_only_the_entry_it_named() {
-    let (mut h, desk) = desktop_in("desktop-undo-named", &[]);
-    crate::fsjobs::setup(&mut h.state);
-    h.state.desktop_command(DesktopCommand::NewFolder, None);
-    h.until("the new folder's rename", |s| s.desktop.as_ref().is_some_and(|v| v.rename.is_some()));
-    h.state.cancel_rename();
-    let later = desk.join("later.txt");
-    std::fs::write(&later, "1").unwrap();
-    let undos = &h.state.desktop.as_ref().unwrap().undos;
-    let (named, _) = undos.head().expect("Undo New");
-    undos.push(Undoable::New(later.clone(), item_id(&later)));
-    let undone = |s: &crate::compositor::State| !s.desktop.as_ref().unwrap().undoing;
-
-    h.state.desktop_command(DesktopCommand::Undo(named), None);
-    h.until("the undo", undone);
-    assert!(desk.join("New Folder").is_dir() && later.exists(), "no longer on top");
-    let (top, _) = h.state.desktop.as_ref().unwrap().undos.head().unwrap();
-    h.state.desktop_command(DesktopCommand::Undo(top), None);
-    h.until("the undo", undone);
-    assert!(desk.join("New Folder").is_dir() && !later.exists());
-}
-
-#[test]
-fn a_desktop_undo_that_fails_twice_says_that_it_left_the_list() {
-    let (mut h, desk) = desktop_in("desktop-undo-twice", &[]);
-    crate::fsjobs::setup(&mut h.state);
-    let [taken, renamed] = ["a.txt", "b.txt"].map(|n| desk.join(n));
-    std::fs::write(&taken, "taken since").unwrap();
-    std::fs::write(&renamed, "renamed").unwrap();
-    let id = item_id(&renamed);
-    h.state.desktop.as_ref().unwrap().undos.push(Undoable::Rename { from: taken, to: renamed, id });
-    for (said, left) in [(false, Some(reprisefs::undo::Label::Rename)), (true, None)] {
-        h.state.undo_icons_head();
-        h.until("the undo", |s| !s.desktop.as_ref().unwrap().undoing);
-        let text = h.state.dialogs.views.last().expect("an error box").dialog.text.clone();
-        assert_eq!(text.contains("no longer on the Undo list"), said, "{text}");
-        assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), left);
-    }
+    assert!(job_args(&h).is_empty(), "nor past a launcher's rename");
 }
 
 #[test]
@@ -3386,125 +3223,88 @@ fn undo_is_greyed_and_ctrl_z_inert_while_the_files_are_off_or_an_undo_runs() {
         assert!(matches!(items[7], MenuItem::Entry { enabled: false, .. }));
         assert_eq!(commands[7], None);
     }
-    let (mut h, desk) = desktop_in("desktop-undo-hidden", &[]);
-    h.state.desktop_command(DesktopCommand::NewFolder, None);
-    h.state.cancel_rename();
-    h.state.config.desktop_icons = false;
-    ctrl_z(&mut h);
-    assert!(desk.join("New Folder").is_dir());
-    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
-}
-
-/// A New Text Document grown past the whole drive's size, so its Recycle Bin refuses it.
-fn new_document_too_big_for_its_bin(h: &mut crate::harness::Harness, desk: &Path) -> PathBuf {
-    h.state.desktop_command(DesktopCommand::NewTextDocument, None);
-    h.state.cancel_rename();
-    let doc = desk.join("New Text Document.txt");
-    let size = reprisefs::bincap::drive_size(desk);
-    let file = std::fs::OpenOptions::new().write(true).open(&doc).unwrap();
-    file.set_len(size + 1).unwrap();
-    doc
-}
-
-/// The entry the open erase question's Yes undoes.
-fn erase_question(h: &crate::harness::Harness) -> reprisefs::undo::EntryId {
-    let d = &h.state.dialogs.views.last().expect("the question").dialog;
-    assert_eq!(d.title, "Confirm File Delete");
-    match d.answers()[0] {
-        crate::dialog::Outcome::UndoErase(entry) => entry,
-        ref other => panic!("Yes is {other:?}"),
-    }
-}
-
-#[test]
-fn ctrl_z_asks_before_erasing_what_the_bin_refuses_and_yes_erases_only_that_item() {
-    let (mut h, desk) = desktop_in("desktop-undo-refused", &[]);
-    h.state.desktop_command(DesktopCommand::NewFolder, None);
-    h.state.cancel_rename();
-    let doc = new_document_too_big_for_its_bin(&mut h, &desk);
-    ctrl_z(&mut h);
-    assert!(doc.exists(), "nothing erased unasked");
-    let entry = erase_question(&h);
-    h.state.apply_dialog(crate::dialog::Outcome::UndoErase(entry));
-    assert!(!doc.exists());
-    assert!(desk.join("New Folder").is_dir());
-    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
-}
-
-#[test]
-fn the_erase_answer_leaves_a_new_item_made_at_the_same_name_while_it_was_open() {
-    let (mut h, desk) = desktop_in("desktop-undo-erase", &[]);
-    let doc = new_document_too_big_for_its_bin(&mut h, &desk);
-    ctrl_z(&mut h);
-    let entry = erase_question(&h);
-    std::fs::remove_file(&doc).unwrap();
-    h.state.desktop_command(DesktopCommand::NewTextDocument, None);
-    h.state.cancel_rename();
-    std::fs::write(&doc, "typed since").unwrap();
-    h.state.apply_dialog(crate::dialog::Outcome::UndoErase(entry));
-    assert_eq!(std::fs::read_to_string(&doc).unwrap(), "typed since");
-    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
-}
-
-#[test]
-fn ctrl_z_works_again_after_an_undo_fails_to_start_or_gives_up() {
-    let (mut h, _desk) = desktop_in("desktop-undo-ended", &[]);
-    crate::fsjobs::setup(&mut h.state);
-    for cmd in [DesktopCommand::NewFolder, DesktopCommand::NewTextDocument] {
-        h.state.desktop_command(cmd, None);
-        h.until("the new item's rename", |s| {
-            s.desktop.as_ref().is_some_and(|v| v.rename.is_some())
-        });
+    let inert: [fn(&mut State); 2] =
+        [|state| state.config.desktop_icons = false, |state| crate::lockview::lock(state)];
+    for (i, make_inert) in inert.into_iter().enumerate() {
+        let (mut h, _) = desktop_in("desktop-undo-inert", &[]);
+        h.state.desktop_command(DesktopCommand::NewFolder, None);
         h.state.cancel_rename();
+        make_inert(&mut h.state);
+        crate::spawn::record();
+        h.state.undo_icons_head();
+        assert!(job_args(&h).is_empty(), "row {i}");
     }
-    h.state.fsjobs.deadline = Some(std::time::Duration::from_millis(50));
-    let undoing = |s: &crate::compositor::State| s.desktop.as_ref().unwrap().undoing;
-
-    h.state.fsjobs.refuse_threads = true;
-    h.state.undo_icons_head();
-    assert!(!undoing(&h.state), "no thread started");
-    h.state.fsjobs.refuse_threads = false;
-
-    h.state.fsjobs.hold(Queue::Actions, true);
-    h.state.undo_icons_head();
-    assert!(undoing(&h.state));
-    h.until("the give-up", |s| !undoing(s));
-    let d = &h.state.dialogs.views.last().expect("an error box").dialog;
-    assert_eq!(d.title, "Undo");
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::New),
-        "an undo that gave up before it began took nothing"
-    );
 }
 
 #[test]
-fn undo_stays_greyed_until_an_undo_that_gave_up_while_changing_lands() {
-    let (mut h, desk) = desktop_in("desktop-undo-late", &[]);
-    let runtime = crate::harness::scratch().join("desktop-undo-late-runtime");
-    let _ = std::fs::remove_dir_all(&runtime);
-    std::fs::create_dir_all(&runtime).unwrap();
-    let history = runtime.join("reprise-undo");
-    h.state.desktop.as_mut().unwrap().undos = reprisefs::undo::SharedUndo::at(history.clone());
-    h.state.desktop_command(DesktopCommand::NewFolder, None);
-    h.state.cancel_rename();
-    let undoing = |s: &crate::compositor::State| s.desktop.as_ref().unwrap().undoing;
-    crate::fsjobs::setup(&mut h.state);
-    h.state.fsjobs.deadline = Some(std::time::Duration::from_millis(50));
-    let lock = std::fs::File::create(runtime.join("reprise-undo.lock")).unwrap();
-    lock.lock().unwrap();
+fn undo_hands_the_top_entry_to_explorer_and_no_other() {
+    use reprisefs::undo::{Label, Undoable};
+    let (mut h, desk) = desktop_in("desktop-undo-explorer", &["x.txt"]);
+    let undos = h.state.desktop.as_ref().unwrap().undos.clone();
+    let (x, from) = (desk.join("x.txt"), desk.join("w.txt"));
+    let elsewhere = desk.parent().unwrap().join("elsewhere-x.txt");
+    let moved = Undoable::Move {
+        from: elsewhere,
+        to: x.clone(),
+        listed: false,
+        id: None,
+        left: None,
+        link: None,
+    };
+    crate::spawn::record();
+    for (entry, label) in [
+        (moved, Label::Move),
+        (Undoable::Rename { from, to: x.clone(), id: None }, Label::Rename),
+        (Undoable::New(x.clone(), None), Label::New),
+    ] {
+        let below = undos.head();
+        undos.push(entry);
+        let (top, _) = undos.head().expect("an entry");
+        h.state.filejobs.jobs.clear();
+        if let Some((below, _)) = below {
+            h.state.desktop_command(DesktopCommand::Undo(below), None);
+            assert!(job_args(&h).is_empty(), "no longer on top");
+        }
+        ctrl_z(&mut h);
+        assert_eq!(job_args(&h), [["--undo", &top.to_string()]]);
+        assert!(x.exists(), "the desktop changed nothing");
+        assert_eq!(undos.label(), Some(label), "Explorer takes the entry");
+    }
+}
 
-    h.state.undo_icons_head();
-    h.until("the give-up", |s| !s.dialogs.views.is_empty());
-    let text = &h.state.dialogs.views.last().unwrap().dialog.text;
-    // A loaded machine may start the work past the deadline, which then changes nothing.
-    let changing = text.contains("may still be made");
-    assert_eq!(undoing(&h.state), changing, "{text}");
-    h.until("the work lands", |s| !undoing(s));
-    drop(lock);
-
-    assert!(desk.join("New Folder").is_dir(), "the lock kept the undo out");
-    assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), Some(reprisefs::undo::Label::New));
+#[test]
+fn ctrl_z_during_an_undo_starts_the_next_older_at_its_end_but_not_one_answered_no() {
+    for end in ["done", "answered no", "a newer entry"] {
+        let (mut h, desk) = desktop_in("desktop-undo-twice", &[]);
+        let undos = h.state.desktop.as_ref().unwrap().undos.clone();
+        let ids = ["a.txt", "b.txt"].map(|name| {
+            undos.push(reprisefs::undo::Undoable::New(desk.join(name), None));
+            undos.head().unwrap().0
+        });
+        crate::spawn::record();
+        ctrl_z(&mut h);
+        let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+        crate::spawn::adopt(sleeper.id() as libc::pid_t, "sleep");
+        h.state.filejobs.jobs[0].pid = sleeper.id();
+        ctrl_z(&mut h);
+        h.state.children_ended();
+        assert_eq!(job_args(&h).len(), 1, "one undo at a time");
+        if end != "answered no" {
+            drop(undos.take_entry(ids[1]));
+        }
+        if end == "a newer entry" {
+            undos.push(reprisefs::undo::Undoable::New(desk.join("c.txt"), None));
+        }
+        let _ = sleeper.kill();
+        let _ = sleeper.wait();
+        h.state.children_ended();
+        let first = ["--undo".to_string(), ids[1].to_string()];
+        let next = ["--undo".to_string(), ids[0].to_string()];
+        match end {
+            "done" => assert_eq!(job_args(&h), [first, next]),
+            _ => assert_eq!(job_args(&h), [first], "{end}"),
+        }
+    }
 }
 
 #[test]
@@ -3534,33 +3334,6 @@ fn while_pictures_rotate_ctrl_z_says_so_and_the_undo_row_greys() {
     assert!(desk.join("New Folder").is_dir());
     drop(turning);
     assert!(offers_undo(&mut h));
-}
-
-#[test]
-fn ctrl_z_hands_an_entry_that_is_more_than_a_desktop_new_or_rename_to_explorer() {
-    let (mut h, desk) = desktop_in("desktop-undo-explorer", &["x.txt"]);
-    let from = desk.parent().unwrap().join("elsewhere-x.txt");
-    let view = h.state.desktop.as_mut().unwrap();
-    view.undos.push(reprisefs::undo::Undoable::Move {
-        from,
-        to: desk.join("x.txt"),
-        listed: false,
-        id: None,
-        left: None,
-        link: None,
-    });
-    let entry = view.undos.top(|id, _| id).expect("the move's entry");
-    crate::spawn::record();
-    ctrl_z(&mut h);
-    let job = h.state.filejobs.jobs.last().expect("an Explorer job");
-    let entry = entry.to_string();
-    assert_eq!(job.args, ["--undo", entry.as_str()]);
-    assert!(desk.join("x.txt").exists(), "the desktop moved nothing");
-    assert_eq!(
-        h.state.desktop.as_ref().unwrap().undos.label(),
-        Some(reprisefs::undo::Label::Move),
-        "Explorer takes the entry"
-    );
 }
 
 #[test]
@@ -3678,12 +3451,12 @@ fn a_drop_of_files_runs_in_explorer_and_an_icon_put_on_a_cell_lands_there() {
         ]
     );
     assert!(h.state.dialogs.views.is_empty(), "Explorer asks, not the desktop");
-    h.state.land_job_icons(&["other.txt".into()]);
+    h.state.land_job_icons(&["other.txt".into()], None);
     let pinned = |h: &crate::harness::Harness, name: &str| {
         (h.state.desktop.as_ref()).and_then(|v| v.positions.get(name).copied())
     };
     assert_eq!(pinned(&h, "other.txt"), None, "only the job's own icon");
-    h.state.land_job_icons(&["report.txt".into()]);
+    h.state.land_job_icons(&["report.txt".into()], None);
     assert_eq!(pinned(&h, "report.txt"), Some((3, 2)), "the copy takes the drop cell");
 }
 
@@ -4347,22 +4120,6 @@ fn a_boxing_look_marks_the_icon_under_the_pointer_and_the_keyboard_on_the_deskto
 }
 
 #[test]
-fn a_read_running_when_a_rename_begins_is_dropped_so_the_renamed_icon_stays_selected() {
-    let (mut h, _desk) = desktop_in("desktop-rename-stale-read", &["a.txt"]);
-    let before = h.state.desktop.as_ref().unwrap().entries.clone();
-    h.state.begin_rename(icon(&h, "a.txt"));
-    h.state.rename_paste("b");
-    h.state.desktop.as_mut().unwrap().scanning = true;
-    h.state.commit_rename();
-    h.state.desktop_scanned(before, None);
-    let i = icon(&h, "b.txt");
-    let view = h.state.desktop.as_ref().unwrap();
-    assert!(!view.entries.iter().any(|e| e.name == "a.txt"), "a.txt is gone");
-    assert_eq!(view.selection.set, [i].into(), "b.txt is the selection");
-    assert_eq!(view.selection.focus, Some(i), "b.txt has the focus");
-}
-
-#[test]
 fn an_icons_new_name_of_another_type_waits_for_the_yes_to_the_question() {
     let (mut h, desk) = desktop_in("desktop-rename-ending", &["a.txt"]);
     crate::fsjobs::setup(&mut h.state);
@@ -4392,24 +4149,6 @@ fn an_icons_new_name_of_another_type_waits_for_the_yes_to_the_question() {
     assert!(!desk.join("a.txt").exists());
 }
 
-#[test]
-fn a_read_asked_for_during_a_rename_runs_once_the_rename_gives_up() {
-    let (mut h, desk) = desktop_in("desktop-rename-holds-reads", &["a.txt"]);
-    crate::fsjobs::setup(&mut h.state);
-    h.state.fsjobs.deadline = Some(std::time::Duration::from_millis(50));
-    h.state.fsjobs.hold(Queue::Actions, true);
-    h.state.begin_rename(icon(&h, "a.txt"));
-    h.state.rename_paste("b");
-    h.state.commit_rename();
-    std::fs::write(desk.join("c.txt"), "").unwrap();
-    h.state.rescan_desktop();
-    assert!(!h.state.desktop.as_ref().unwrap().scanning, "no read starts while the rename runs");
-    h.until("the give-up", |s| !s.dialogs.views.is_empty());
-    h.until("c.txt listed", |s| {
-        (s.desktop.as_ref().unwrap().entries.iter()).any(|e| e.name == "c.txt")
-    });
-}
-
 /// F2 on the desktop: the icon whose rename it began.
 fn f2(h: &mut crate::harness::Harness) -> Option<usize> {
     const F2: u32 = 60;
@@ -4419,59 +4158,47 @@ fn f2(h: &mut crate::harness::Harness) -> Option<usize> {
 }
 
 #[test]
-fn an_undone_rename_keeps_the_icon_selected_past_an_overlapping_read_and_f2_renames_it() {
-    let (mut h, desk) = desktop_in("desktop-undo-rename-select", &["a.txt"]);
-    h.state.focus_desktop();
-    h.state.begin_rename(icon(&h, "a.txt"));
-    h.state.rename_paste("b");
-    h.state.commit_rename();
-    assert!(desk.join("b.txt").exists(), "renamed");
-    let before = h.state.desktop.as_ref().unwrap().entries.clone();
-    h.state.desktop.as_mut().unwrap().scanning = true;
-    ctrl_z(&mut h);
-    assert!(desk.join("a.txt").exists(), "the rename undone");
-    h.state.desktop_scanned(before, None);
-    let i = icon(&h, "a.txt");
-    let view = h.state.desktop.as_ref().unwrap();
-    assert!(!view.entries.iter().any(|e| e.name == "b.txt"), "b.txt is gone");
-    assert_eq!(view.selection.set, [i].into(), "a.txt is the selection");
-    assert_eq!(view.selection.focus, Some(i), "a.txt has the focus");
-    assert_eq!(f2(&mut h), Some(i), "F2 renames a.txt");
-}
-
-#[test]
-fn an_undone_move_or_delete_selects_the_icon_explorer_puts_back_and_f2_renames_it() {
-    for (name, deleted) in
-        [("desktop-undo-move-select", false), ("desktop-undo-delete-select", true)]
-    {
-        let (mut h, desk) = desktop_in(name, &["y.txt"]);
-        h.state.focus_desktop();
-        let away = desk.parent().unwrap().join(format!("{name}-x.txt"));
-        std::fs::write(&away, "").unwrap();
-        let back = desk.join("x.txt");
-        let undo = if deleted {
+fn an_undone_move_delete_or_rename_selects_the_icon_explorer_puts_back_and_f2_renames_it() {
+    use reprisefs::undo::Undoable;
+    type Entry = fn(PathBuf, PathBuf) -> Undoable;
+    let undos: [(&str, bool, Entry); 3] = [
+        ("desktop-undo-move-select", false, |back, away| Undoable::Move {
+            from: back,
+            to: away,
+            listed: false,
+            id: None,
+            left: None,
+            link: None,
+        }),
+        ("desktop-undo-delete-select", false, |back, away| {
             Undoable::Trash(reprisefs::trash::Trashed {
-                original: back.clone(),
+                original: back,
                 name: "x.txt".into(),
-                files: away.clone(),
                 info: away.with_extension("trashinfo"),
+                files: away,
                 deleted: None,
             })
-        } else {
-            Undoable::Move {
-                from: back.clone(),
-                to: away.clone(),
-                listed: false,
-                id: None,
-                left: None,
-                link: None,
-            }
+        }),
+        ("desktop-undo-rename-select", true, |back, away| Undoable::Rename {
+            from: back,
+            to: away,
+            id: None,
+        }),
+    ];
+    for (name, renamed, undo) in undos {
+        let (mut h, desk) = desktop_in(name, &["y.txt", "z.txt"]);
+        h.state.focus_desktop();
+        let z = icon(&h, "z.txt");
+        h.state.desktop.as_mut().unwrap().selection.set_only(Some(z));
+        let (back, away) = match renamed {
+            true => (desk.join("x.txt"), desk.join("z.txt")),
+            false => (desk.join("x.txt"), desk.parent().unwrap().join(format!("{name}-x.txt"))),
         };
-        h.state.desktop.as_ref().unwrap().undos.push(undo);
+        std::fs::write(&away, "").unwrap();
+        h.state.desktop.as_ref().unwrap().undos.push(undo(back.clone(), away.clone()));
         crate::spawn::record();
         ctrl_z(&mut h);
-        let job = h.state.filejobs.jobs.last().expect("an Explorer job");
-        assert_eq!(job.args[0], "--undo", "{name}: Explorer undoes it");
+        assert_eq!(job_args(&h)[0][0], "--undo", "{name}: Explorer undoes it");
         std::fs::rename(&away, &back).unwrap();
         h.state.rescan_desktop();
         let i = icon(&h, "x.txt");
@@ -4479,6 +4206,41 @@ fn an_undone_move_or_delete_selects_the_icon_explorer_puts_back_and_f2_renames_i
         assert_eq!(view.selection.set, [i].into(), "{name}: x.txt is the selection");
         assert_eq!(view.selection.focus, Some(i), "{name}: x.txt has the focus");
         assert_eq!(f2(&mut h), Some(i), "{name}: F2 renames x.txt");
+    }
+}
+
+/// The names one file had, undone one by one with no read of the folder between them.
+#[test]
+fn an_undone_rename_gives_the_icon_its_cell_back() {
+    let rows: [&[&str]; 4] = [
+        &["x.txt", "y.txt", "z.txt"],
+        &["x.txt", ".x.txt"],
+        &["Documents", "Papers"],
+        &["Papers", "Documents"],
+    ];
+    for names in rows {
+        let (mut h, desk) = desktop_in(&format!("desktop-undo-{}", names.concat()), &names[..1]);
+        h.state.focus_desktop();
+        h.state.place_icon(names[0], (3, 3).into());
+        for pair in names.windows(2) {
+            let view = h.state.desktop.as_ref().unwrap();
+            let from = desk.join(pair[0]);
+            let i = view.entries.iter().position(|e| e.path == from).unwrap();
+            h.state.begin_rename(i);
+            h.state.desktop.as_mut().unwrap().rename.as_mut().unwrap().1.set_text(pair[1]);
+            h.state.commit_rename();
+        }
+        crate::spawn::record();
+        for _ in 1..names.len() {
+            ctrl_z(&mut h);
+            let undos = &h.state.desktop.as_ref().unwrap().undos;
+            drop(undos.take_entry(undos.head().unwrap().0));
+        }
+        assert_eq!(job_args(&h).len(), names.len() - 1, "{names:?}");
+        std::fs::rename(desk.join(names[names.len() - 1]), desk.join(names[0])).unwrap();
+        h.state.rescan_desktop();
+        let view = h.state.desktop.as_ref().unwrap();
+        assert_eq!(view.positions.get(names[0]), Some(&(3, 3)), "{names:?}");
     }
 }
 
