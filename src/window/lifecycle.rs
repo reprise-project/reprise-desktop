@@ -554,9 +554,9 @@ impl State {
             }
         };
         // An X11 client that placed itself away from the origin keeps that place unless a rule
-        // places it, or lock mode finds it off the Remote outputs. Asked to fit the work area,
-        // it is held inside it; a title bar above every output, on a frame whose bottom is on one,
-        // comes down to the area's top.
+        // places it, or it has a size not its own and is off every output, or lock mode finds it
+        // off the Remote ones. Asked to fit the work area, it is held inside it; a title bar above
+        // every output, on a frame whose bottom is on one, comes down to the area's top.
         if position.is_none()
             && remap.is_none()
             && let Some(at) = x11_at
@@ -565,7 +565,8 @@ impl State {
             let frame =
                 Rect::new(at.x - win.geom.client.x, at.y - win.geom.client.y, total.0, total.1);
             let frame = self.caption_clear(frame);
-            if !crate::console::remote_side(self) || self.centre_on_an_output(frame) {
+            let free = !sized && !crate::console::remote_side(self);
+            if free || self.centre_on_an_output(frame) {
                 let cx = frame.x + frame.width / 2;
                 let top_off =
                     !self.on_an_output(cx, frame.y) && self.on_an_output(cx, frame.y + total.1 - 1);

@@ -4723,6 +4723,31 @@ fn an_x11_window_placing_itself_taller_than_the_work_area_fits_it_where_it_place
     assert_fits_x11(&h, w, &out);
 }
 
+#[test]
+fn an_x11_window_with_a_rule_for_its_size_alone_opens_where_it_placed_itself_on_an_output() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    h.state.config.window_rules = vec![crate::windowrules::WindowRule {
+        app_id: "test.ruled".into(),
+        size: Some((600, 400)),
+        ..Default::default()
+    }];
+    let x = h.connect_x11();
+    let hints = x11rb::properties::WmSizeHints::new();
+    let area = h.state.usable_area(Some(&out));
+    for (at, seen) in [((300, 200), true), ((2400, 200), false)] {
+        let w = h.map_x11_hinted(&x, "test.ruled", (868, 500), at, &hints);
+        let win = h.state.win(w).expect("window");
+        assert_eq!(win.geom.total, (600, 400));
+        if seen {
+            assert_eq!((win.x + win.geom.client.x, win.y + win.geom.client.y), (300, 200));
+        } else {
+            let whole = area.contains(win.x, win.y) && area.contains(win.x + 599, win.y + 399);
+            assert!(whole, "placed on a screen that is gone: {}, {}", win.x, win.y);
+        }
+    }
+}
+
 /// The program of X11 window `w` sets WM_NORMAL_HINTS with minimum `min`, which Reprise takes.
 fn x11_sets_minimum(
     h: &mut crate::harness::Harness,

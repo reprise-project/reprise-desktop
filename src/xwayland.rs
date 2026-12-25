@@ -1291,25 +1291,18 @@ impl XwmHandler for State {
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.xwayland.called.remove(&window.window_id());
         (self.xwayland.asked).entry(window.window_id()).or_insert_with(|| user_size(&window));
-        let geo = window.geometry();
-        let area = self.output_area();
-        let scale = self.x11_scale();
-        let (w, h) = cap_x11_size((geo.size.w, geo.size.h), (area.size.w, area.size.h), scale);
-        if (w, h) != (geo.size.w, geo.size.h) {
-            log::info!(
-                "x11 window {}: {}x{} capped to {w}x{h}",
-                window.window_id(),
-                geo.size.w,
-                geo.size.h
-            );
-            tell("configure", window.configure(Rectangle::new(geo.loc, (w, h).into())));
+        let last = window.last_configure();
+        let (area, scale) = (self.output_area().size, self.x11_scale());
+        let cap = |size| cap_x11_size(size, (area.w, area.h), scale);
+        let asked = (last.size.w, last.size.h);
+        let (w, h) = cap(asked);
+        if (w, h) != asked {
+            let (id, (aw, ah)) = (window.window_id(), asked);
+            log::info!("x11 window {id}: {aw}x{ah} capped to {w}x{h}");
         }
-        if let Some((cw, ch)) = self
-            .x11_planned_size(&window)
-            .map(|s| cap_x11_size(s, (area.size.w, area.size.h), scale))
-            && (cw, ch) != (w, h)
-        {
-            tell("configure", window.configure(Rectangle::new(geo.loc, (cw, ch).into())));
+        let size = self.x11_planned_size(&window).map_or((w, h), cap);
+        if size != asked {
+            tell("configure", window.configure(Rectangle::new(last.loc, size.into())));
         }
         if let Err(e) = window.set_mapped(true) {
             log::warn!("x11 map: {e}");
