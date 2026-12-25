@@ -11,50 +11,51 @@ use super::motion::leave;
 use super::reply::collapse_idle;
 use super::stack::{display_next, step_aside, untimed};
 use super::{
-    Balloon, CRITICAL_YIELD_MS, NotifyView, REASON_EXPIRED, REPLY_IDLE, hovered, index_of,
+    Balloon, CRITICAL_YIELD_MS, NotifyView, REASON_EXPIRED, REPLY_IDLE_MS, hovered, index_of,
 };
 
 pub(super) const INPUT_RUNS: Duration = Duration::from_secs(5);
 
-/// A balloon's time on screen: running toward `due`, or paused with `left` to go.
+/// A balloon's time on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Clock {
-    due: Option<Instant>,
-    left: Option<Duration>,
+pub(super) enum Clock {
+    Due(Instant),
+    /// Paused, with this to go.
+    Left(Duration),
 }
 
 impl Clock {
-    /// `None` never runs out.
-    pub(super) fn start(ms: Option<i32>, now: Instant) -> Clock {
-        Clock {
-            due: ms.filter(|&ms| ms > 0).map(|ms| now + Duration::from_millis(ms as u64)),
-            left: None,
-        }
+    pub(super) fn start(ms: i32, now: Instant) -> Clock {
+        Clock::Due(now + Duration::from_millis(ms as u64))
     }
 
     pub(super) fn pause(&mut self, now: Instant) {
-        if let Some(due) = self.due.take() {
-            self.left = Some(due.saturating_duration_since(now));
-        }
+        *self = Clock::Left(self.left(now));
     }
 
     pub(super) fn resume(&mut self, now: Instant) {
-        if let Some(left) = self.left.take() {
-            self.due = Some(now + left);
+        if let Clock::Left(left) = *self {
+            *self = Clock::Due(now + left);
         }
     }
 
+    /// `None` while paused.
     pub(super) fn due(&self) -> Option<Instant> {
-        self.due
+        match *self {
+            Clock::Due(due) => Some(due),
+            Clock::Left(_) => None,
+        }
     }
 
-    /// The time to go at `now`; `None` never runs out.
-    pub(super) fn left(&self, now: Instant) -> Option<Duration> {
-        self.due.map(|due| due.saturating_duration_since(now)).or(self.left)
+    pub(super) fn left(&self, now: Instant) -> Duration {
+        match *self {
+            Clock::Due(due) => due.saturating_duration_since(now),
+            Clock::Left(left) => left,
+        }
     }
 }
 
-pub(super) fn restart(v: &mut NotifyView, i: usize, ms: Option<i32>) {
+pub(super) fn restart(v: &mut NotifyView, i: usize, ms: i32) {
     let now = Instant::now();
     let Some(b) = v.stack.get(i) else {
         return;
@@ -111,10 +112,6 @@ fn arm_input_timer(state: &mut State) {
     }));
 }
 
-pub(super) fn reply_idle_ms() -> Option<i32> {
-    Some(REPLY_IDLE.as_millis() as i32)
-}
-
 /// Each clock keeps the time it had left. True on a change.
 pub(super) fn hold_clocks(state: &mut State) -> bool {
     let now = Instant::now();
@@ -151,9 +148,9 @@ pub(super) fn rearm(state: &mut State) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Due {
     Expire,
-    /// The reply row has sat untouched for `REPLY_IDLE`.
+    /// The reply row has sat untouched for `REPLY_IDLE_MS`.
     Collapse,
-    /// The reply row is open with the pointer in the balloon: another `REPLY_IDLE`.
+    /// The reply row is open with the pointer in the balloon: another `REPLY_IDLE_MS`.
     Wait,
 }
 
@@ -182,7 +179,7 @@ pub(super) fn due(state: &mut State) {
         match due_step(b.reply.is_some(), b.pointer_in) {
             Due::Expire => expired(state, i),
             Due::Collapse => collapse_idle(state),
-            Due::Wait => restart(&mut state.notify, i, reply_idle_ms()),
+            Due::Wait => restart(&mut state.notify, i, REPLY_IDLE_MS),
         }
     }
     rearm(state);
@@ -195,7 +192,7 @@ fn expired(state: &mut State, i: usize) {
         return;
     }
     if untimed(&state.notify.stack[i].item) {
-        restart(&mut state.notify, i, Some(CRITICAL_YIELD_MS));
+        restart(&mut state.notify, i, CRITICAL_YIELD_MS);
         if step_aside(state) {
             display_next(state);
         }

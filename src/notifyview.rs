@@ -44,7 +44,7 @@ use crate::tray::notify::{DEFAULT_ACTION, INLINE_REPLY, Picture, Urgency};
 use crate::tray::{Notification, TrayCommand};
 
 pub use clock::input;
-use clock::{Clock, reply_idle_ms, restart};
+use clock::{Clock, restart};
 use layout::{Drawn, Painted, sheet_tint};
 use motion::{Motion, destroy, drop_leaving, leave};
 pub(crate) use paint::icons_landed;
@@ -66,7 +66,7 @@ const ASKED_MAX_MS: i32 = 30000;
 const CRITICAL_YIELD_MS: i32 = MAX_MS;
 
 /// An open reply row untouched this long collapses, so the queue behind it moves.
-const REPLY_IDLE: Duration = Duration::from_secs(120);
+const REPLY_IDLE_MS: i32 = 120_000;
 
 /// How often a sheet's app line ("2 min ago") is redrawn.
 const AGE_TICK: Duration = Duration::from_secs(60);
@@ -469,7 +469,7 @@ fn replace(state: &mut State, i: usize, n: Notification) {
     let serial = v.shown;
     let focused = renew(&mut v.stack[i], n, serial, tint);
     match focused {
-        Some(_) => restart(v, i, reply_idle_ms()),
+        Some(_) => restart(v, i, REPLY_IDLE_MS),
         None if keeps_clock => {}
         None => restart(v, i, ms),
     }
@@ -935,8 +935,8 @@ fn balloon_sound<'a>(
 }
 
 /// An untimed critical one checks at this interval whether it steps aside.
-fn clock_ms(n: &Notification) -> Option<i32> {
-    Some(timeout_ms(n).unwrap_or(CRITICAL_YIELD_MS))
+fn clock_ms(n: &Notification) -> i32 {
+    timeout_ms(n).unwrap_or(CRITICAL_YIELD_MS)
 }
 
 /// `None` for a critical notification asking for no time, which stays until dealt with.

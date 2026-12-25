@@ -138,7 +138,7 @@ fn lay_scale(state: &State) -> i32 {
     replying(v).or((!v.stack.is_empty()).then_some(0)).map_or(1, |i| v.stack[i].target.scale())
 }
 
-/// Crossing the replying balloon restarts `REPLY_IDLE`.
+/// Crossing the replying balloon restarts `REPLY_IDLE_MS`.
 pub fn hover(state: &mut State, x: f64, y: f64, over: bool) {
     let (dirty, touched) = point_at(&mut state.notify, x, y, over, Instant::now());
     crate::tooltip::hover_notify(state, icon_tip(&state.notify));
@@ -149,7 +149,7 @@ pub fn hover(state: &mut State, x: f64, y: f64, over: bool) {
 }
 
 /// The stack came to rest under the still pointer: the sheet now under it lights as on a move,
-/// and one slid away from it goes dark. A crossing it did not make leaves `REPLY_IDLE` alone.
+/// and one slid away from it goes dark. A crossing it did not make leaves `REPLY_IDLE_MS` alone.
 pub(super) fn rehover(state: &mut State) {
     if !sheets(state) || !matches!(state.interaction, Interaction::Idle) {
         return;
