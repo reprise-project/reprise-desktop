@@ -123,10 +123,6 @@ crop-sixteen-nine = &16:9
 crop-hint = Drag on the picture to frame what to keep. { $enter } crops, { $escape } leaves.
 # Over the replace question when the cropped picture goes over the file it came from.
 crop-over = The file keeps only what the frame holds. The rest of the picture is lost.
-# Save As's error when the picture's file changed after the frame was put on it.
-crop-changed = { $name } changed after it was opened. Cancel and crop it again.
-# Save As's error when the picture's file cannot be read any more.
-crop-unreadable = { $name } can no longer be read, so nothing was saved. Its date and camera would be lost.
 
 ## Help > About
 title-about = About Image Viewer

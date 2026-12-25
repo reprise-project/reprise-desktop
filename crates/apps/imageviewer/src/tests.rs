@@ -3450,6 +3450,38 @@ mod saving {
     }
 
     #[test]
+    fn a_crop_or_resize_of_a_file_that_changed_or_is_gone_saves_what_the_screen_shows() {
+        let resize = Resize { size: (20, 10), filter: repriseapp::picture::Filter::Nearest };
+        let mut ctx = test_ctx();
+        for (cropped, gone) in [(true, true), (true, false), (false, true), (false, false)] {
+            let dir = folder(&[("a.bmp", 40, 20)]);
+            let path = dir.path().join("a.bmp");
+            let mut v = opened(path.clone());
+            let shown = v.shown().unwrap();
+            let (from, size) = match cropped {
+                true => (shown.cropped(Rect::new(25, 5, 15, 10)), (15, 10)),
+                false => (shown.resized(resize), (20, 10)),
+            };
+            v.saveas_of(from);
+            if gone {
+                std::fs::remove_file(&path).unwrap();
+            } else {
+                std::fs::write(&path, bmp(30, 30)).unwrap();
+                v.saveas_picked(path.clone());
+                answer(&mut v, &mut ctx, true);
+                land(&mut v, &mut ctx);
+                let said = error(&v).unwrap();
+                assert!(said.contains("so it was not replaced"), "{said}");
+                assert_eq!(std::fs::read(&path).unwrap(), bmp(30, 30));
+            }
+            let to = dir.path().join("copy.bmp");
+            v.saveas_picked(to.clone());
+            land(&mut v, &mut ctx);
+            assert_eq!(rgba(&to).dimensions(), size, "cropped {cropped}, gone {gone}");
+        }
+    }
+
+    #[test]
     fn save_as_never_replaces_the_own_file_once_it_changed_and_saves_a_turned_picture_beside_it() {
         let changed = "changed after it was opened";
         let unread = "can no longer be read";
@@ -4688,42 +4720,6 @@ mod cropping {
         v.saveas_picked(path);
         let asked = question(&v).unwrap();
         assert!(asked.contains("quality. Its comment is dropped.\n"), "{asked}");
-    }
-
-    #[test]
-    fn a_picture_that_changed_under_the_frame_is_not_cropped() {
-        let dir = folder(&[("a.bmp", 40, 20), ("b.bmp", 40, 20)]);
-        let path = dir.path().join("a.bmp");
-        let mut ctx = test_ctx();
-        let mut v = opened(path.clone());
-        v.command(title::IMAGE, row::CROP, &ctx);
-        drag(&mut v, (5, 5), (14, 14), &mut ctx);
-        press(&mut v, keysym::RETURN, &mut ctx);
-        std::fs::write(&path, bmp(30, 30)).unwrap();
-        let to = dir.path().join("cut.bmp");
-        v.saveas_picked(to.clone());
-        land(&mut v, &mut ctx);
-        assert!(!to.exists());
-        let said = &v.error.shown().expect("an error").fields.text;
-        assert!(said.contains("Cancel and crop it again"), "{said}");
-    }
-
-    #[test]
-    fn a_crop_of_a_file_that_is_gone_writes_nothing() {
-        let dir = folder(&[("a.bmp", 40, 20)]);
-        let path = dir.path().join("a.bmp");
-        let mut ctx = test_ctx();
-        let mut v = opened(path.clone());
-        v.command(title::IMAGE, row::CROP, &ctx);
-        drag(&mut v, (5, 5), (14, 14), &mut ctx);
-        press(&mut v, keysym::RETURN, &mut ctx);
-        std::fs::remove_file(&path).unwrap();
-        let to = dir.path().join("cut.bmp");
-        v.saveas_picked(to.clone());
-        land(&mut v, &mut ctx);
-        assert!(!to.exists());
-        let said = &v.error.shown().expect("an error").fields.text;
-        assert!(said.contains("nothing was saved"), "{said}");
     }
 
     #[test]
