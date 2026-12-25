@@ -77,19 +77,7 @@ impl Binding {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Mapping {
-    /// By button number, the first button 1.
-    pub buttons: BTreeMap<u32, Binding>,
-    /// By evdev key code.
-    pub keys: BTreeMap<u32, Binding>,
-    pub ring_up: Option<Binding>,
-    pub ring_down: Option<Binding>,
-    pub strip_up: Option<Binding>,
-    pub strip_down: Option<Binding>,
-    pub dial_up: Option<Binding>,
-    pub dial_down: Option<Binding>,
-}
+pub type Mapping = BTreeMap<Control, Binding>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadConfig {
@@ -104,9 +92,9 @@ pub struct PadConfig {
     pub strip_step: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Control {
-    /// libinput's button number, the first 0.
+    /// libinput's button number, the first 0; the file's first is 1.
     Button(u32),
     /// A pad key's evdev code.
     Key(u32),
@@ -118,24 +106,9 @@ pub enum Control {
     DialDown,
 }
 
-impl Mapping {
-    fn get(&self, c: Control) -> Option<&Binding> {
-        match c {
-            Control::Button(n) => self.buttons.get(&(n + 1)),
-            Control::Key(code) => self.keys.get(&code),
-            Control::RingUp => self.ring_up.as_ref(),
-            Control::RingDown => self.ring_down.as_ref(),
-            Control::StripUp => self.strip_up.as_ref(),
-            Control::StripDown => self.strip_down.as_ref(),
-            Control::DialUp => self.dial_up.as_ref(),
-            Control::DialDown => self.dial_down.as_ref(),
-        }
-    }
-}
-
 impl PadConfig {
     pub fn binding(&self, mode: usize, c: Control) -> Option<&Binding> {
-        (self.modes.get(mode).and_then(|m| m.get(c))).or_else(|| self.base.get(c))
+        (self.modes.get(mode).and_then(|m| m.get(&c))).or_else(|| self.base.get(&c))
     }
 
     pub fn mode_count(&self) -> usize {
@@ -179,20 +152,20 @@ pub struct FileMapping {
 
 impl FileMapping {
     fn parse(self, at: &str) -> Result<Mapping, String> {
-        let one = |key: &str, v: Option<String>| match v {
-            None => Ok(None),
-            Some(v) => Binding::parse(&v).map_err(|e| format!("{at}: {key}: {e}")),
+        let mut map = Mapping::new();
+        let mut bind = |key: &str, c: Control, v: &str| match Binding::parse(v) {
+            Ok(b) => {
+                map.extend(b.map(|b| (c, b)));
+                Ok(())
+            }
+            Err(e) => Err(format!("{at}: {key}: {e}")),
         };
-        let mut buttons = BTreeMap::new();
         for (k, v) in self.buttons.unwrap_or_default() {
             let n = k.parse::<u32>().ok().filter(|&n| n >= 1).ok_or_else(|| {
                 format!("{at}: buttons: {k:?} is no button number (1 is the first)")
             })?;
-            if let Some(b) = one(&format!("buttons.{k}"), Some(v))? {
-                buttons.insert(n, b);
-            }
+            bind(&format!("buttons.{k}"), Control::Button(n - 1), &v)?;
         }
-        let mut keys = BTreeMap::new();
         for (k, v) in self.keys.unwrap_or_default() {
             let code = (PAD_KEYS.iter().find(|(name, _)| *name == k))
                 .map(|&(_, code)| code)
@@ -201,20 +174,21 @@ impl FileMapping {
                         "{at}: keys: {k:?} is no pad key (buttonconfig, controlpanel or onscreen_keyboard)"
                     )
                 })?;
-            if let Some(b) = one(&format!("keys.{k}"), Some(v))? {
-                keys.insert(code, b);
+            bind(&format!("keys.{k}"), Control::Key(code), &v)?;
+        }
+        for (key, c, v) in [
+            ("ring_up", Control::RingUp, self.ring_up),
+            ("ring_down", Control::RingDown, self.ring_down),
+            ("strip_up", Control::StripUp, self.strip_up),
+            ("strip_down", Control::StripDown, self.strip_down),
+            ("dial_up", Control::DialUp, self.dial_up),
+            ("dial_down", Control::DialDown, self.dial_down),
+        ] {
+            if let Some(v) = v {
+                bind(key, c, &v)?;
             }
         }
-        Ok(Mapping {
-            buttons,
-            keys,
-            ring_up: one("ring_up", self.ring_up)?,
-            ring_down: one("ring_down", self.ring_down)?,
-            strip_up: one("strip_up", self.strip_up)?,
-            strip_down: one("strip_down", self.strip_down)?,
-            dial_up: one("dial_up", self.dial_up)?,
-            dial_down: one("dial_down", self.dial_down)?,
-        })
+        Ok(map)
     }
 }
 
@@ -625,12 +599,15 @@ mod tests {
             "#,
         );
         assert_eq!(pads.len(), 2);
-        assert_eq!(pads[0].base.buttons.keys().copied().collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(
+            pads[0].base.keys().copied().collect::<Vec<_>>(),
+            [Control::Button(0), Control::Button(2), Control::RingUp, Control::RingDown]
+        );
         assert_eq!(pads[0].modes.len(), 2);
         assert_eq!(pads[1].name, "*", "no name matches every pad");
         assert_eq!(
-            pads[1].base.strip_up,
-            Some(Binding::Action(Action::Desktop(crate::desktops::Step::Prev)))
+            pads[1].binding(0, Control::StripUp),
+            Some(&Binding::Action(Action::Desktop(crate::desktops::Step::Prev)))
         );
     }
 
