@@ -1,4 +1,5 @@
 use reprisebus::mutex::lock;
+use reprisebus::or_late;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
@@ -103,7 +104,8 @@ impl Decoders {
             .spawn(move || {
                 let next = || {
                     let sent = async { queue.recv().await.ok() };
-                    futures_lite::future::block_on(within(idle, sent))
+                    futures_lite::future::block_on(or_late(idle, sent))
+                        .flatten()
                         .or_else(|| last_look(&threads, &queue))
                 };
                 while let Some(job) = next() {
@@ -145,14 +147,14 @@ impl Decoders {
                 _ => None,
             }
         };
-        within(self.limits.wait, started).await?;
+        or_late(self.limits.wait, started).await??;
         let done = async {
             match rx.recv().await {
                 Ok(Progress::Done(t)) => Some(t),
                 _ => None,
             }
         };
-        let done = within(self.limits.within, done).await;
+        let done = or_late(self.limits.within, done).await.flatten();
         if done.is_none() {
             self.stand_in(&state);
         }
@@ -214,12 +216,4 @@ fn last_look(threads: &Mutex<usize>, queue: &async_channel::Receiver<Job>) -> Op
         *threads -= 1;
     }
     job
-}
-
-async fn within<T>(limit: Duration, f: impl Future<Output = Option<T>>) -> Option<T> {
-    let late = async {
-        async_io::Timer::after(limit).await;
-        None
-    };
-    futures_lite::future::or(f, late).await
 }

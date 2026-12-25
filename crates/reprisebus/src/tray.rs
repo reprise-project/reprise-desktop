@@ -799,11 +799,8 @@ mod tests {
                 std::future::pending().await
             };
             let ended = futures_lite::future::or(follow, leave);
-            let timeout = async {
-                async_io::Timer::after(std::time::Duration::from_secs(10)).await;
-                Err(zbus::Error::Failure("still following".into()))
-            };
-            futures_lite::future::or(ended, timeout).await.unwrap();
+            let limit = std::time::Duration::from_secs(10);
+            crate::or_late(limit, ended).await.expect("still following").unwrap();
         });
     }
 

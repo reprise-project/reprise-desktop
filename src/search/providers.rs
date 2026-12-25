@@ -228,11 +228,8 @@ async fn answer(
     let software = p.offers_software();
     let ask = rows * if software { SOFTWARE_SPARE } else { 1 };
     let asked = async { bus::search(conn, &p.addr, terms, ask).await.map_err(|e| e.to_string()) };
-    let late = async {
-        async_io::Timer::after(ANSWER_WITHIN).await;
-        Err("no answer in time".to_string())
-    };
-    match futures_lite::future::or(asked, late).await {
+    let late = || Err("no answer in time".to_string());
+    match reprisebus::or_late(ANSWER_WITHIN, asked).await.unwrap_or_else(late) {
         Ok(metas) if software => {
             (installed.offer(metas, rows).into_iter()).map(Found::Result).collect()
         }

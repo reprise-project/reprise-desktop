@@ -716,19 +716,9 @@ mod tests {
     /// An `until` that ends once the test's service or view tells `what`; fails the test after
     /// [`crate::testbus::CEILING`].
     async fn told(tell: &async_channel::Receiver<&'static str>, what: &str) {
-        let heard = async {
-            while tell.recv().await.is_ok_and(|t| t != what) {}
-            true
-        };
-        let late = async {
-            async_io::Timer::after(crate::testbus::CEILING).await;
-            false
-        };
-        assert!(
-            futures_lite::future::or(heard, late).await,
-            "{what} within {:?}",
-            crate::testbus::CEILING
-        );
+        let heard = async { while tell.recv().await.is_ok_and(|t| t != what) {} };
+        let limit = crate::testbus::CEILING;
+        assert!(crate::or_late(limit, heard).await.is_some(), "{what} within {limit:?}");
     }
 
     /// The next `n` things `seen` reports, each waited for up to [`WAIT`], then any already

@@ -295,11 +295,7 @@ async fn located(conn: &zbus::Connection, client: &OwnedObjectPath) -> zbus::Res
         }
         None
     };
-    let late = async {
-        async_io::Timer::after(FIX_WITHIN).await;
-        None
-    };
-    let found = futures_lite::future::or(fix, late).await;
+    let found = reprisebus::or_late(FIX_WITHIN, fix).await.flatten();
     let _ = conn.call_method(Some(GEOCLUE), client, Some(CLIENT), "Stop", &()).await;
     let Some(location) = found else {
         return Err(zbus::Error::Failure(format!("no fix within {} s", FIX_WITHIN.as_secs())));

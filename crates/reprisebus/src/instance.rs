@@ -559,14 +559,10 @@ impl Application {
         }
         let mut handoff = Handoff::from_platform_data(data);
         if let Some(caller) = header.sender() {
-            let minted = crate::tray::activation_for(conn, caller);
-            let late = async {
-                async_io::Timer::after(MINT_WAIT).await;
-                log::info!("no activation for {caller} within {MINT_WAIT:?}");
-                None
-            };
-            if let Some(t) = futures_lite::future::or(minted, late).await {
-                handoff.token = Some(t);
+            match crate::or_late(MINT_WAIT, crate::tray::activation_for(conn, caller)).await {
+                Some(None) => {}
+                Some(minted) => handoff.token = minted,
+                None => log::info!("no activation for {caller} within {MINT_WAIT:?}"),
             }
         }
         let settled = {

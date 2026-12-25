@@ -343,17 +343,6 @@ pub(crate) fn expired(state: &mut State, desktop_id: &str) {
     }
 }
 
-/// The prompt's answer, a refusal when the prompt went away unanswered, or
-/// `None` when nothing came within `limit`.
-async fn answer_within(answer: &async_channel::Receiver<bool>, limit: Duration) -> Option<bool> {
-    let got = async { Some(answer.recv().await.unwrap_or(false)) };
-    let late = async {
-        async_io::Timer::after(limit).await;
-        None
-    };
-    futures_lite::future::or(got, late).await
-}
-
 struct Agent {
     tx: Sender<FromAgent>,
     max: Arc<AtomicU32>,
@@ -381,8 +370,10 @@ impl Agent {
         if self.tx.send(FromAgent::Ask(ask)).is_err() {
             return (false, 0);
         }
-        let allow = match answer_within(&answer, ANSWER_WITHIN).await {
-            Some(allow) => allow,
+        let allow = match reprisebus::or_late(ANSWER_WITHIN, answer.recv()).await {
+            // The prompt went away unanswered.
+            Some(Err(_)) => false,
+            Some(Ok(allow)) => allow,
             None => {
                 drop(answer);
                 let _ = self.tx.send(FromAgent::Expired(desktop_id));
@@ -751,14 +742,35 @@ mod tests {
     }
 
     #[test]
-    fn an_unanswered_prompt_gives_up_and_a_closed_one_refuses() {
-        let short = Duration::from_millis(20);
-        let (tx, rx) = async_channel::bounded(1);
-        assert_eq!(zbus::block_on(answer_within(&rx, short)), None);
-        tx.try_send(true).unwrap();
-        assert_eq!(zbus::block_on(answer_within(&rx, short)), Some(true));
-        drop(tx);
-        assert_eq!(zbus::block_on(answer_within(&rx, short)), Some(false));
+    fn only_an_allow_gives_the_location_and_a_prompt_gone_unanswered_refuses() {
+        use reprisebus::testbus::{bus, connect, serve_to};
+        let answers = [(Some(true), (true, 4)), (Some(false), (false, 0)), (None, (false, 0))];
+        let (tx, asks) = smithay::reexports::calloop::channel::channel();
+        // An `Ask` dropped without an answer is a prompt that closed.
+        let prompts = std::thread::spawn(move || {
+            for (answer, _) in answers {
+                let Ok(FromAgent::Ask(ask)) = asks.recv() else { panic!("no ask") };
+                if let Some(a) = answer {
+                    ask.reply.try_send(a).unwrap();
+                }
+            }
+        });
+        let bus = bus();
+        zbus::block_on(async {
+            let (ours, geoclue) = (connect(&bus.1).await, connect(&bus.1).await);
+            let owner = geoclue.unique_name().map(|n| n.to_string());
+            let agent = Agent { tx, max: Arc::default(), geoclue: Arc::new(Mutex::new(owner)) };
+            serve_to(&ours, &geoclue, AGENT_PATH, agent).await;
+            let iface = Some("org.freedesktop.GeoClue2.Agent");
+            for (answer, told) in answers {
+                let body = &("org.example.Maps", 4u32);
+                let to = ours.unique_name();
+                let m = geoclue.call_method(to, AGENT_PATH, iface, "AuthorizeApp", body).await;
+                let told_now: (bool, u32) = m.unwrap().body().deserialize().unwrap();
+                assert_eq!(told_now, told, "{answer:?}");
+            }
+        });
+        prompts.join().unwrap();
     }
 
     #[test]

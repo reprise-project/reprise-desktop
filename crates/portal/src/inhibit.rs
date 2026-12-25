@@ -254,13 +254,8 @@ impl Inhibits {
             if owing == 0 {
                 return;
             }
-            let woke =
-                futures_lite::future::or(async { self.answers.1.recv().await.ok() }, async {
-                    async_io::Timer::at(deadline).await;
-                    None
-                })
-                .await;
-            if woke.is_none() {
+            let woke = reprisebus::by(deadline, self.answers.1.recv()).await;
+            if !woke.is_some_and(|w| w.is_ok()) {
                 log::info!("Inhibit monitor: {owing} left query-end unanswered");
                 return;
             }

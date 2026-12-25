@@ -68,7 +68,7 @@ use futures_util::future::ready;
 use futures_util::stream::{BoxStream, SelectAll, Stream, StreamExt};
 pub use reprisexdg::mutex;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, Message, MessageStream, OwnedMatchRule, Proxy};
 
@@ -114,12 +114,24 @@ pub async fn within<T>(
     limit: Duration,
     call: impl Future<Output = zbus::Result<T>>,
 ) -> zbus::Result<T> {
-    let late = async {
-        async_io::Timer::after(limit).await;
+    or_late(limit, call).await.unwrap_or_else(|| {
         let e = std::io::Error::from(std::io::ErrorKind::TimedOut);
         Err(zbus::Error::InputOutput(std::sync::Arc::new(e)))
+    })
+}
+
+/// `fut`'s output, None once `deadline` has passed.
+pub async fn by<T>(deadline: Instant, fut: impl Future<Output = T>) -> Option<T> {
+    let late = async {
+        async_io::Timer::at(deadline).await;
+        None
     };
-    futures_lite::future::or(call, late).await
+    futures_lite::future::or(async { Some(fut.await) }, late).await
+}
+
+/// [`by`], None once `limit` has passed.
+pub async fn or_late<T>(limit: Duration, fut: impl Future<Output = T>) -> Option<T> {
+    by(Instant::now() + limit, fut).await
 }
 
 /// The program's one session bus connection, made on first use and again once it closes.
@@ -560,6 +572,12 @@ mod tests {
     }
 
     /// A p2p client connection, made as [`session`] makes its own, and its server end.
+    #[test]
+    fn a_wait_past_its_limit_has_no_output() {
+        assert_eq!(wait(or_late(Duration::from_millis(20), std::future::pending::<()>())), None);
+        assert_eq!(wait(or_late(Duration::ZERO, async { 7 })), Some(7), "the output comes first");
+    }
+
     pub(crate) fn pair() -> (Connection, Connection) {
         let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
         let server = std::thread::spawn(move || {

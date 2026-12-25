@@ -194,11 +194,8 @@ async fn register(conn: &zbus::Connection) {
     let body = (EVENT, Vec::<&str>::new());
     let call =
         conn.call_method(Some(REGISTRY), REGISTRY_PATH, Some(REGISTRY), "RegisterEvent", &body);
-    let late = async {
-        async_io::Timer::after(REGISTER_WAIT).await;
-        Err(zbus::Error::Failure("no answer".into()))
-    };
-    if let Err(e) = future::or(async { call.await.map(drop) }, late).await {
+    let late = || Err(zbus::Error::Failure("no answer".into()));
+    if let Err(e) = reprisebus::or_late(REGISTER_WAIT, call).await.unwrap_or_else(late) {
         log::info!("magnifier: AT-SPI registry took no {EVENT}: {e}");
     }
 }
@@ -266,11 +263,7 @@ async fn extents(conn: &zbus::Connection, dbus: &zbus::fdo::DBusProxy<'_>, r: Re
         let (x, y, w, h) = body.deserialize::<(i32, i32, i32, i32)>().ok()?;
         Some(Rect::new(x, y, w, h))
     };
-    let late = async {
-        async_io::Timer::after(DEADLINE).await;
-        None
-    };
-    let rect = future::or(work, late).await;
+    let rect = reprisebus::or_late(DEADLINE, work).await.flatten();
     Done { sender: r.sender, who, rect, heard: r.heard }
 }
 

@@ -996,11 +996,7 @@ mod tests {
             let dbus = zbus::fdo::DBusProxy::new(&watching).await.unwrap();
             let mut owners = owners(&watching, &dbus).await.unwrap();
             let next = async |owners: &mut futures_util::stream::BoxStream<'static, String>| {
-                let late = async {
-                    async_io::Timer::after(reprisebus::testbus::CEILING).await;
-                    None
-                };
-                futures_lite::future::or(owners.next(), late).await
+                reprisebus::or_late(reprisebus::testbus::CEILING, owners.next()).await.flatten()
             };
             let unique = |c: &zbus::Connection| c.unique_name().map(|n| n.to_string());
             assert_eq!(next(&mut owners).await, unique(&keeping), "{tray}'s owner");

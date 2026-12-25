@@ -601,12 +601,8 @@ fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
         (ours.emit_signal(None::<()>, "/end", "org.reprise.Test", "End", &())).await.unwrap();
         let mut out = Vec::new();
         loop {
-            let next = async { signals.next().await };
-            let late = async {
-                async_io::Timer::after(CEILING).await;
-                None
-            };
-            let Some(Ok(m)) = futures_lite::future::or(next, late).await else {
+            let next = reprisebus::or_late(CEILING, signals.next()).await;
+            let Some(Some(Ok(m))) = next else {
                 panic!("the end marker arrives within {CEILING:?}");
             };
             let hdr = m.header();
@@ -1451,11 +1447,8 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
         lp.handle_command(TrayCommand::Locked(true)).await;
         let mut heard = Vec::new();
         for _ in SCREENSAVER_PATHS {
-            let next = futures_lite::future::or(async { changes.next().await }, async {
-                async_io::Timer::after(Duration::from_secs(5)).await;
-                None
-            });
-            let Some(Ok(m)) = next.await else {
+            let next = reprisebus::or_late(Duration::from_secs(5), changes.next()).await;
+            let Some(Some(Ok(m))) = next else {
                 break;
             };
             let path = m.header().path().map(|p| p.to_string());
@@ -1524,11 +1517,8 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
         lp.handle_command(TrayCommand::View(seen)).await;
         let mut changed = Vec::new();
         for _ in 0..2 {
-            let next = futures_lite::future::or(async { changes.next().await }, async {
-                async_io::Timer::after(Duration::from_secs(5)).await;
-                None
-            });
-            let Some(Ok(m)) = next.await else {
+            let next = reprisebus::or_late(Duration::from_secs(5), changes.next()).await;
+            let Some(Some(Ok(m))) = next else {
                 break;
             };
             let (_, props, _): (String, HashMap<String, zbus::OwnedVariant>, Vec<String>) =
@@ -2656,11 +2646,11 @@ impl Relayed {
             let mut hosts =
                 zbus::MessageStream::for_match_rule(rule, &observer, None).await.unwrap();
             let tray = std::thread::spawn(move || zbus::block_on(serve(&kept, Some(&address))));
-            let set_up = futures_lite::future::or(async { hosts.next().await.is_some() }, async {
-                async_io::Timer::after(Duration::from_secs(30)).await;
-                false
-            });
-            assert!(set_up.await, "the tray registers its own host as setup's last step");
+            let set_up = reprisebus::or_late(Duration::from_secs(30), hosts.next()).await;
+            assert!(
+                set_up.flatten().is_some(),
+                "the tray registers its own host as setup's last step"
+            );
             tray
         });
         Relayed { relay, commands, events: heard, tray }
@@ -2785,14 +2775,8 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
             }
             false
         };
-        let timeout = async {
-            async_io::Timer::after(Duration::from_secs(10)).await;
-            false
-        };
-        assert!(
-            futures_lite::future::or(failed, timeout).await,
-            "a try back fails on the host name"
-        );
+        let failed = reprisebus::or_late(Duration::from_secs(10), failed).await;
+        assert_eq!(failed, Some(true), "a try back fails on the host name");
         observer.release_name(host.as_str()).await.unwrap();
         let mut back = None;
         for _ in 0..3 {

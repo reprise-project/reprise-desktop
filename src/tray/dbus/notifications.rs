@@ -373,12 +373,7 @@ pub(super) async fn picture_file(
     until: Instant,
 ) -> notify::Picture {
     let decode = move || notify::picture_file_sources(&path);
-    let decoded = async { decoders.run(sender, decode).await.unwrap_or_default() };
-    let late = async {
-        async_io::Timer::at(until).await;
-        notify::Picture::default()
-    };
-    futures_lite::future::or(decoded, late).await
+    reprisebus::by(until, decoders.run(sender, decode)).await.flatten().unwrap_or_default()
 }
 
 /// `(app_icon, image)`, each the first that resolves: the app icon, else the desktop entry's; the

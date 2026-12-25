@@ -659,13 +659,7 @@ fn guarded<T>(
     timeout: Duration,
     fut: impl Future<Output = T>,
 ) -> Option<T> {
-    let done = caught(
-        job,
-        futures_lite::future::or(async { Some(fut.await) }, async {
-            async_io::Timer::after(timeout).await;
-            None
-        }),
-    )?;
+    let done = caught(job, reprisebus::or_late(timeout, fut))?;
     if done.is_none() {
         log::warn!("media: {job:?} timed out after {timeout:?}");
     }
