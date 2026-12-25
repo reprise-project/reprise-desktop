@@ -9,6 +9,7 @@ mod edges;
 mod narrow;
 mod row;
 mod rows;
+mod states;
 mod tray;
 
 fn classic_full(edge: Edge) -> TaskbarLayout {
@@ -94,6 +95,18 @@ fn look_column(
     let theme = crate::interfaces::theme_for(interface);
     let span = BarSpan { edge, length, thickness: t };
     TaskbarLayout::compute_on(&theme.metrics, &theme.taskbar_shape(), span, true, c, clock, bands)
+}
+
+/// `l` and `st` at the scale of `theme`.
+fn painted(
+    theme: &crate::theme::Theme,
+    l: &TaskbarLayout,
+    st: &TaskbarState,
+) -> crate::raster::Canvas {
+    let text = crate::text::TextRenderer::load(&theme.fonts);
+    let mut canvas = crate::raster::Canvas::new(l.width as u32, l.height as u32);
+    crate::look::draw_taskbar(&mut canvas, theme, &text, &text, l, st);
+    canvas
 }
 
 fn arrow_counts(tray: usize, hidden: usize, reveal: i32) -> TaskbarCounts {

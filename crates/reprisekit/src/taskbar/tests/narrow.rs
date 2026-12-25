@@ -1,4 +1,5 @@
 use super::rows::every_bar;
+use super::states::icon;
 use super::*;
 use crate::theme::Theme;
 
@@ -253,25 +254,16 @@ fn drawn(theme: &Theme, edge: Edge, s: i32) -> crate::raster::Canvas {
     };
     let l = bar(theme, (edge, 1), 200, true, c, false).scaled(s);
     let theme = theme.scaled(s);
-    let text = crate::text::TextRenderer::load(&theme.fonts);
-    let icon = |n: usize| {
-        let px = theme.icon_size();
-        let shade = 0xFF20_4060 + 0x0030_3030 * n as u32;
-        let pixels = vec![shade; (px * px) as usize];
-        Some(crate::raster::Canvas::from_pixels(px as u32, px as u32, pixels).into())
-    };
     let st = TaskbarState {
         pager: vec![PagerButton::default(); 2],
-        tray_icons: (l.tray_folded..4).map(icon).collect(),
+        tray_icons: (l.tray_folded..4).map(|n| Some(icon(theme.icon_size(), n).into())).collect(),
         clock: match l.clock_lines {
             Some(_) => "10:58 PM\n12/28/2026".into(),
             None => "10:58 PM".into(),
         },
         ..TaskbarState::default()
     };
-    let mut canvas = crate::raster::Canvas::new(l.width as u32, l.height as u32);
-    crate::look::draw_taskbar(&mut canvas, &theme, &text, &text, &l, &st);
-    canvas
+    painted(&theme, &l, &st)
 }
 
 #[test]

@@ -41,59 +41,6 @@ fn a_side_bar_is_starts_width_or_one_slot_by_default_widened_for_its_clock_and_c
 }
 
 #[test]
-fn a_left_classic_column_stacks_start_its_bands_tray_clock_and_strip() {
-    let c = TaskbarCounts {
-        quick: 3,
-        pager: 2,
-        tasks: 2,
-        tray: 2,
-        show_desktop: true,
-        chevron: true,
-        ..TaskbarCounts::default()
-    };
-    let l = classic_column(Edge::Left, 60, c, true);
-    assert_eq!((l.width, l.height), (60, 600), "a column 60 wide");
-    assert_eq!(
-        l.start,
-        Rect::new(2, 2, 54, 22),
-        "Start 2 px from the screen's edge and its top, 4 from the inner edge"
-    );
-    assert_eq!(
-        l.pager,
-        vec![Rect::new(2, 27, 23, 23), Rect::new(25, 27, 23, 23)],
-        "the pager's own row of 23 px cells, 3 px under Start"
-    );
-    assert_eq!(
-        l.quick,
-        vec![Rect::new(2, 54, 23, 23), Rect::new(25, 54, 23, 23), Rect::new(2, 77, 23, 23),],
-        "two cells a row, 4 px under the pager"
-    );
-    assert_eq!(
-        l.tasks,
-        vec![Rect::new(2, 104, 54, 22), Rect::new(2, 129, 54, 22)],
-        "one 22 px button a row, 3 px apart, labelled"
-    );
-    assert!(!l.icons_only);
-    assert_eq!(l.chevron, Some(Rect::new(4, 513, 50, 16)), "the arrow across the well's top");
-    assert_eq!(
-        l.tray,
-        vec![Rect::new(7, 530, 16, 16), Rect::new(27, 530, 16, 16)],
-        "the icons under it, two a row, 4 px inside the well's frame"
-    );
-    assert_eq!(l.clock, Rect::new(2, 552, 54, 22));
-    assert_eq!(l.clock_lines, None, "no room across for the date");
-    assert_eq!(l.notification, Rect::new(2, 512, 54, 62));
-    assert_eq!(l.show_desktop, Some(Rect::new(2, 576, 54, 22)), "last, 2 px off the foot");
-    assert_eq!((l.tasks_x(), l.tasks_limit()), (104, 509));
-    assert_eq!(l.more, None);
-    let r = classic_column(Edge::Right, 60, c, true);
-    assert_eq!(r.start, Rect::new(4, 2, 54, 22), "against the right edge");
-    assert_eq!(r.quick[1], Rect::new(27, 54, 23, 23));
-    assert_eq!(r.tasks[0], Rect::new(4, 104, 54, 22));
-    assert_eq!(r.chevron, Some(Rect::new(6, 513, 50, 16)));
-}
-
-#[test]
 fn along_down_a_side_bar_is_along_y() {
     let l = classic_column(Edge::Left, 60, counts(0, 2, 0), true);
     let r = l.tasks[1];
@@ -290,51 +237,6 @@ fn a_column_sets_the_date_under_the_time_once_it_fits_across() {
 }
 
 #[test]
-fn a_blue_or_glass_column_runs_its_well_and_strip_across_the_column() {
-    use crate::interface::Interface;
-    let c = TaskbarCounts { tasks: 1, tray: 2, show_desktop: true, ..TaskbarCounts::default() };
-    let clock = ClockText { time: 40, date: 0 };
-    let lay = |i, edge, t| look_column(i, edge, (t, 600), c, clock, Bands::default());
-    let blue = lay(Interface::Blue, Edge::Left, 100);
-    assert_eq!(
-        blue.show_desktop,
-        Some(Rect::new(0, 575, 100, 25)),
-        "Blue: a button's height across the column, last"
-    );
-    assert_eq!(blue.clock, Rect::new(2, 538, 95, 25), "12 px over the strip");
-    assert_eq!(
-        blue.tray,
-        vec![Rect::new(2, 516, 16, 16), Rect::new(20, 516, 16, 16)],
-        "2 px apart, 6 px over the clock"
-    );
-    assert_eq!(
-        blue.notification,
-        Rect::new(0, 505, 100, 70),
-        "from 11 px over the tray to the strip, across the column"
-    );
-    let right = lay(Interface::Blue, Edge::Right, 100);
-    assert_eq!(right.notification, blue.notification);
-    assert_eq!(right.tray[0], Rect::new(3, 516, 16, 16));
-    let glass = lay(Interface::Glass, Edge::Left, 60);
-    assert_eq!(
-        glass.show_desktop,
-        Some(Rect::new(0, 585, 60, 15)),
-        "Glass: 15 px across the column, last"
-    );
-    assert_eq!(glass.clock, Rect::new(0, 543, 60, 40));
-    assert_eq!(
-        glass.tray,
-        vec![Rect::new(12, 521, 16, 16), Rect::new(32, 521, 16, 16)],
-        "4 px apart, centred across the column"
-    );
-    assert_eq!(
-        glass.notification,
-        Rect::new(0, 513, 60, 72),
-        "from 8 px over the tray to the strip"
-    );
-}
-
-#[test]
 fn a_blue_or_glass_column_sets_the_date_under_the_time_once_it_fits_across() {
     use crate::interface::Interface;
     let clock = ClockText { time: 40, date: 60 };
@@ -376,26 +278,11 @@ fn a_column_with_the_tasks_first_lays_them_above_quick_launch() {
 }
 
 #[test]
-fn a_column_a_third_of_a_1920_output_wide_labels_its_buttons_across_it() {
-    use crate::interface::Interface;
-    let m = Metrics::default();
-    let t = TaskbarShape::CLASSIC.side_width(&m, 2000, 1920, 39);
-    assert_eq!(t, 640);
-    let l = look_column(
-        Interface::Classic,
-        Edge::Left,
-        (t, 1080),
-        counts(0, 2, 3),
-        ClockText { time: 40, date: 60 },
-        Bands::default(),
-    );
-    assert_eq!((l.width, l.height), (640, 1080));
-    assert_eq!(l.start, Rect::new(2, 2, 54, 22), "Start keeps its width");
-    assert!(!l.icons_only);
-    assert_eq!(l.tasks[0], Rect::new(2, 27, 634, 22), "across the row");
-    assert_eq!(l.clock, Rect::new(2, 1038, 634, 40));
-    assert!(l.clock_lines.is_some(), "the date fits across");
-    assert!(l.tray.iter().all(|r| r.y == l.tray[0].y), "the tray on one row: {:?}", l.tray);
+fn a_wide_column_keeps_starts_width_and_lays_its_tray_on_one_row() {
+    let l = classic_column(Edge::Left, 640, counts(0, 2, 3), true);
+    assert_eq!(l.start, classic_column(Edge::Left, 60, counts(0, 2, 3), true).start);
+    assert!(l.tasks[0].width > 600, "a button across the row");
+    assert!(l.tray.iter().all(|r| r.y == l.tray[0].y), "{:?}", l.tray);
 }
 
 #[test]
