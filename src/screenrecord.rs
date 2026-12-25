@@ -746,11 +746,19 @@ fn make_file(secs: i64) -> Result<(std::fs::File, Made), String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let dir = folder(videos, home).ok_or_else(|| tr!("screenshot-no-home"))?;
     std::fs::create_dir_all(&dir).map_err(|e| {
-        tr!("screenshot-cannot-make", path = dir.display().to_string(), error = e.to_string())
+        tr!(
+            "screenshot-cannot-make",
+            path = dir.display().to_string(),
+            error = reprisekit::ioerr::why(&e)
+        )
     })?;
     let name = file_name(&reprisefs::locale::localtime(secs));
     let cannot = |e: std::io::Error| {
-        tr!("recording-cannot-write", path = dir.display().to_string(), error = e.to_string())
+        tr!(
+            "capture-cannot-write",
+            path = dir.display().to_string(),
+            error = reprisekit::ioerr::why(&e)
+        )
     };
     let (file, path) = reprisefs::ops::create_new_numbered(&dir, &name).map_err(cannot)?;
     let made = Made::of(&file, path).map_err(cannot)?;

@@ -28,6 +28,7 @@ use crate::shotfile::{Failed, Plan};
 use crate::window::WindowId;
 use reprisefs::dropdata::Mark;
 use reprisefs::stillfile::write_into;
+use reprisekit::ioerr::why;
 
 pub struct Shot {
     pub layout: Rect,
@@ -592,11 +593,12 @@ fn saved_notice(
 fn write_file(bytes: &[u8], secs: i64, ext: &str) -> Result<PathBuf, String> {
     use std::io::Write;
     let dir = reprisefs::places::screenshots_dir().ok_or_else(|| tr!("screenshot-no-home"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        tr!("screenshot-cannot-make", path = dir.display().to_string(), error = e.to_string())
-    })?;
+    let path = dir.display().to_string();
+    (std::fs::create_dir_all(&dir))
+        .map_err(|e| tr!("screenshot-cannot-make", path = path.as_str(), error = why(&e)))?;
     let name = file_name(&reprisefs::locale::localtime(secs), ext);
     write_into(&dir.join(name), |f| f.write_all(bytes))
+        .map_err(|e| tr!("capture-cannot-write", path = path, error = why(&e)))
 }
 
 fn file_name(tm: &libc::tm, ext: &str) -> String {
@@ -758,7 +760,7 @@ mod tests {
             f.write_all(b"half")?;
             Err(std::io::Error::other("disk gone"))
         });
-        assert!(failed.unwrap_err().ends_with("disk gone"));
+        assert_eq!(failed.unwrap_err().to_string(), "disk gone");
         assert!(names_in(&dir).is_empty(), "no file under any name");
         for _ in 0..2 {
             write_into(&path, |f| f.write_all(b"whole")).unwrap();

@@ -8,9 +8,13 @@ use std::time::Duration;
 
 use image::ImageEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::metadata::Orientation;
 pub use reprise_encode_protocol::Jxl;
 use reprise_encode_protocol::{BadReply, Channels, Reply, Request};
 use repriseconfine::helper::{self, signal_name};
+use reprisekit::tr;
+
+use crate::icc::Embedded;
 
 reprisexdg::names! {
     /// `[screenshot] png_compression`. Every level is lossless.
@@ -328,16 +332,21 @@ fn paste_format(mime: &str) -> Option<image::ImageFormat> {
     }
 }
 
-/// Opaque RGB, 3 bytes a pixel, clear pixels on white, and the size. Without `mime` the bytes tell
-/// the type. None for a type outside [`PASTE_MIMES`] and past [`MAX_PASTE_BYTES`].
-pub fn decode_rgb(bytes: &[u8], mime: Option<&str>) -> Option<(Vec<u8>, u32, u32)> {
+/// Opaque RGB, 3 bytes a pixel, clear pixels on white, and the size, turned as its Exif says, with
+/// its color profile. Without `mime` the bytes tell the type. An error is worded for a person.
+fn decode_rgb(bytes: &[u8], mime: Option<&str>) -> Result<(Vec<u8>, u32, u32, Embedded), String> {
     use image::ImageDecoder as _;
+    let unread = |e| match e {
+        image::ImageError::Limits(_) => tr!("paste-picture-too-large"),
+        _ => tr!("paste-picture-unreadable"),
+    };
     let format = match mime {
-        Some(mime) => paste_format(mime)?,
+        Some(mime) => paste_format(mime),
         None => image::guess_format(bytes)
             .ok()
-            .filter(|f| PASTE_MIMES.iter().any(|m| paste_format(m) == Some(*f)))?,
+            .filter(|f| PASTE_MIMES.iter().any(|m| paste_format(m) == Some(*f))),
     };
+    let format = format.ok_or_else(|| tr!("paste-picture-unreadable"))?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_PASTE_SIDE);
     limits.max_image_height = Some(MAX_PASTE_SIDE);
@@ -345,21 +354,25 @@ pub fn decode_rgb(bytes: &[u8], mime: Option<&str>) -> Option<(Vec<u8>, u32, u32
     limits.max_alloc = Some(2 * MAX_PASTE_BYTES);
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
     reader.limits(limits.clone());
-    let mut decoder = reader.into_decoder().ok()?;
+    let mut decoder = reader.into_decoder().map_err(unread)?;
     let (w, h) = decoder.dimensions();
     let rgba = u64::from(w) * u64::from(h) * 4;
     if rgba.max(decoder.total_bytes()) > MAX_PASTE_BYTES {
-        return None;
+        return Err(tr!("paste-picture-too-large"));
     }
-    limits.reserve(decoder.total_bytes()).ok()?;
-    decoder.set_limits(limits).ok()?;
-    let pic = image::DynamicImage::from_decoder(decoder).ok()?;
+    limits.reserve(decoder.total_bytes()).map_err(unread)?;
+    decoder.set_limits(limits).map_err(unread)?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let profile = Embedded::of(decoder.icc_profile().ok().flatten());
+    let mut pic = image::DynamicImage::from_decoder(decoder).map_err(unread)?;
+    pic.apply_orientation(orientation);
+    let (w, h) = (pic.width(), pic.height());
     let rgb = if pic.color().has_alpha() {
         on_white(pic.into_rgba8().as_raw())
     } else {
         pic.into_rgb8().into_raw()
     };
-    Some((rgb, w, h))
+    Ok((rgb, w, h, profile))
 }
 
 pub fn pasted_name(tm: &libc::tm, ext: &str) -> String {
@@ -372,10 +385,12 @@ pub fn pasted_file(
     mime: Option<&str>,
     how: &Still,
 ) -> std::io::Result<(Vec<u8>, &'static str)> {
-    let (rgb, w, h) = decode_rgb(bytes, mime)
-        .ok_or_else(|| std::io::Error::other("the picture on the clipboard cannot be read"))?;
-    encode_or_png(how, |how| encode(Pixels::Rgb(&rgb), w, h, how))
-        .map_err(|e| std::io::Error::other(e.to_string()))
+    let (rgb, w, h, profile) = decode_rgb(bytes, mime).map_err(std::io::Error::other)?;
+    let coded = |how: &Still| encode_in(Pixels::Rgb(&rgb), w, h, how, profile.rgb());
+    encode_or_png(how, |how| coded(how).map(|c| c.bytes)).map_err(|e| {
+        log::warn!("still: a pasted picture: {e}");
+        std::io::Error::other(tr!("paste-picture-unreadable"))
+    })
 }
 
 fn encode_or_png(
@@ -397,7 +412,8 @@ fn encode_or_png(
 pub fn write_pasted(dir: &Path, file: &[u8], ext: &str, secs: i64) -> std::io::Result<PathBuf> {
     use std::io::Write;
     let name = pasted_name(&crate::locale::localtime(secs), ext);
-    write_into(&dir.join(name), |f| f.write_all(file)).map_err(std::io::Error::other)
+    write_into(&dir.join(name), |f| f.write_all(file))
+        .map_err(|e| std::io::Error::new(e.kind(), reprisekit::ioerr::why(&e)))
 }
 
 /// Written to a hidden temp file beside `path`, synced, then renamed to the first free number, so
@@ -405,16 +421,13 @@ pub fn write_pasted(dir: &Path, file: &[u8], ext: &str, secs: i64) -> std::io::R
 pub fn write_into(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-) -> Result<PathBuf, String> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let (mut file, tmp) = crate::ops::create_temp_beside(path, None)
-        .map_err(|e| format!("Cannot write in {}: {e}", dir.display()))?;
+) -> std::io::Result<PathBuf> {
+    let (mut file, tmp) = crate::ops::create_temp_beside(path, None)?;
     let landed = write(&mut file)
         .and_then(|()| file.sync_all())
         .and_then(|()| crate::ops::rename_numbered(&tmp, path));
-    landed.map_err(|e| {
+    landed.inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
-        format!("Cannot write {}: {e}", path.display())
     })
 }
 
@@ -460,8 +473,8 @@ mod tests {
                 image::ExtendedColorType::L8,
             )
             .unwrap();
-        assert!(decode_rgb(&png, Some("image/png")).is_none());
-        assert!(decode_rgb(&png, None).is_none());
+        assert_eq!(decode_rgb(&png, Some("image/png")), Err(tr!("paste-picture-too-large")));
+        assert_eq!(decode_rgb(&png, None), Err(tr!("paste-picture-too-large")));
     }
 
     #[test]
@@ -470,9 +483,10 @@ mod tests {
         image::codecs::bmp::BmpEncoder::new(&mut bmp)
             .write_image(&[10, 20, 30], 1, 1, image::ExtendedColorType::Rgb8)
             .unwrap();
-        let rgb = Some((vec![10, 20, 30], 1, 1));
-        assert_eq!(decode_rgb(&bmp, Some("image/png")), None);
-        assert_eq!(decode_rgb(&bmp, Some("image/x-qoi")), None, "not a paste type");
+        let rgb = Ok((vec![10, 20, 30], 1, 1, Embedded::None));
+        let unread = Err(tr!("paste-picture-unreadable"));
+        assert_eq!(decode_rgb(&bmp, Some("image/png")), unread);
+        assert_eq!(decode_rgb(&bmp, Some("image/x-qoi")), unread, "not a paste type");
         assert_eq!(decode_rgb(&bmp, Some("image/x-bmp")), rgb);
         assert_eq!(decode_rgb(&bmp, None), rgb);
     }
@@ -486,10 +500,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             decode_rgb(&png, Some("image/png")),
-            Some((vec![255, 0, 0, 255, 255, 255], 2, 1)),
+            Ok((vec![255, 0, 0, 255, 255, 255], 2, 1, Embedded::None)),
             "the clear pixel is white"
         );
-        assert_eq!(decode_rgb(b"not a picture", None), None);
         let (file, ext) = pasted_file(&png, Some("image/png"), &Still::Jpg(90)).unwrap();
         assert!(file.starts_with(&[0xff, 0xd8]) && ext == "jpg");
         let tmp = tempfile::tempdir().unwrap();
@@ -498,6 +511,24 @@ mod tests {
         assert!(a.file_name().unwrap().to_string_lossy().starts_with("Pasted image "));
         assert_ne!(a, b, "the second takes a free number");
         assert_eq!(std::fs::read(&b).unwrap(), file);
+    }
+
+    #[test]
+    fn a_pasted_photo_is_turned_and_keeps_its_color_profile() {
+        let icc = crate::icc::test_profile(b"RGB ", 400);
+        let rgb = [[255, 0, 0].repeat(8 * 8), [0, 0, 255].repeat(8 * 8)].concat();
+        let jpg = Still::Jpg(100);
+        let photo = encode_in(Pixels::Rgb(&rgb), 8, 16, &jpg, Some(&icc)).unwrap().bytes;
+        // One tag: orientation 6, a quarter clockwise.
+        let tiff = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let photo = crate::exif::with_exif(&photo, &jpg, tiff).unwrap();
+
+        let (file, _) = pasted_file(&photo, None, &Still::Png(PngLevel::Fast)).unwrap();
+
+        let (rgb, w, h, profile) = decode_rgb(&file, None).unwrap();
+        assert_eq!((w, h), (16, 8));
+        assert!(rgb[0] < 9 && rgb[2] > 246, "the blue foot is on the left: {:?}", &rgb[..3]);
+        assert!(profile.rgb() == Some(&icc));
     }
 
     #[test]
