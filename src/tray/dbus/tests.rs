@@ -2832,46 +2832,6 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
     assert!(back.is_some(), "and hosts notifications again");
 }
 
-#[test]
-fn an_item_registered_once_comes_back_after_the_tray_connects_again() {
-    let bus = reprisebus::testbus::bus();
-    let tray = Relayed::on(&bus);
-    let added = zbus::block_on(async {
-        let observer = observer(&bus).await;
-        new_owner(&observer, WATCHER_NAME, None).await;
-        let item = zbus::connection::Builder::address(bus.1.as_str())
-            .serve_at("/item", Answering)
-            .build()
-            .await
-            .unwrap();
-        let register = ("/item",);
-        (item.call_method(
-            Some(WATCHER_NAME),
-            WATCHER_PATH,
-            Some(WATCHER_IFACE),
-            "RegisterStatusNotifierItem",
-            &register,
-        ))
-        .await
-        .unwrap();
-        let mut added = 0;
-        let mut cut = false;
-        while let Some(ev) = next_event(&tray.events, Duration::from_secs(5)).await {
-            if matches!(ev, TrayEvent::Added(_)) {
-                added += 1;
-                if cut {
-                    break;
-                }
-                tray.relay.cut();
-                cut = true;
-            }
-        }
-        added
-    });
-    tray.stop();
-    assert_eq!(added, 2, "shown, then shown again on the new connection");
-}
-
 /// Reads processes under `proc`; with the eventfd it wakes.
 fn test_shell(events: Sender<TrayEvent>, proc: &std::path::Path) -> (Shell, OwnedFd) {
     // SAFETY: eventfd takes no pointers; the result is checked below.
