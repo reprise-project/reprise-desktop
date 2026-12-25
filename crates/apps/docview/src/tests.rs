@@ -335,7 +335,7 @@ fn a_missing_file_fails_as_not_found_and_leaves_the_document_before_it_to_draw()
 }
 
 #[test]
-fn a_fifo_or_a_link_to_a_device_is_refused_without_waiting() {
+fn a_file_that_cannot_be_read_says_why_without_a_renderer() {
     let dir = tempfile::tempdir().unwrap();
     let fifo = dir.path().join("fifo.pdf");
     let path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
@@ -343,14 +343,26 @@ fn a_fifo_or_a_link_to_a_device_is_refused_without_waiting() {
     assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
     let zero = dir.path().join("zero.pdf");
     std::os::unix::fs::symlink("/dev/zero", &zero).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    let locked = dir.path().join("locked.pdf");
+    let huge = dir.path().join("huge.pdf");
+    std::fs::File::create(&huge).unwrap().set_len(crate::worker::MAX_FILE + 1).unwrap();
+    std::fs::write(&locked, "%PDF").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     let w: Worker<u32> = Worker::spawn(replying(&opened_reply(), &dir), QUICK, post);
-    for (g, path) in [(1, &fifo), (2, &zero)] {
-        w.open(g, path.to_path_buf());
+    for (g, path, why) in [
+        (1, fifo, OpenError::NotAFile),
+        (2, zero, OpenError::NotAFile),
+        (3, dir.path().to_path_buf(), OpenError::NotAFile),
+        (4, huge, OpenError::TooLarge),
+        (5, locked, OpenError::Unread("Access is denied".into())),
+    ] {
+        w.open(g, path.clone());
         let Ok(Msg::Opened { doc, bytes, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
             panic!("{}: no answer", path.display())
         };
-        assert!(matches!(doc, Err(OpenError::Unreadable(_))), "{doc:?}");
+        assert_eq!(doc, Err(why), "{}", path.display());
         assert!(bytes.is_none());
     }
     assert_eq!(starts(&dir), 0, "no renderer started");

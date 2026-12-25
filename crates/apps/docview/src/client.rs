@@ -53,6 +53,12 @@ const STOP_POLL: Duration = Duration::from_millis(50);
 pub enum OpenError {
     /// No file at the path; why is for the log.
     NotFound(String),
+    /// A folder or a device.
+    NotAFile,
+    /// Past [`crate::worker::MAX_FILE`].
+    TooLarge,
+    /// Its bytes could not be read; why is in words.
+    Unread(String),
     /// It needs a password, or another one than was given.
     Encrypted,
     /// It is encrypted in a way the renderer does not read.
