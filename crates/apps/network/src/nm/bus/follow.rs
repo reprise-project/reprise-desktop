@@ -1,6 +1,6 @@
 //! A join, VPN or hotspot that fails after NetworkManager accepted it still says why.
 
-use super::snapshot::get_all;
+use super::snapshot::{get_all, object_paths};
 use super::*;
 use futures_util::FutureExt;
 use reprisebus::On;
@@ -189,16 +189,11 @@ async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option
     let mut signals = reprisebus::signals(conn, NAME, &rules).await;
     let props = get_all(conn, active, ACTIVE_IFACE).await?;
     let id = text(&props, "Id");
-    let own_device = || {
-        let devices = props.get("Devices")?;
-        let devices = Vec::<zbus::OwnedObjectPath>::try_from(devices.clone()).ok()?;
-        devices.first().map(|p| p.as_str().to_string())
-    };
     // A plugin VPN's device is the one it runs over, whose state is not the VPN's.
     let device = match device {
         Some(d) => Some(d.to_string()),
         None if flag(&props, "Vpn") => None,
-        None => own_device(),
+        None => object_paths(&props, "Devices").into_iter().next(),
     };
     let mut settle = Settle { vpn: flag(&props, "Vpn"), ..Settle::default() };
     if let Some(done) = settle.feed(Seen::Active(uint(&props, "State"), 0)) {

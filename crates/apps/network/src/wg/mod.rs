@@ -325,29 +325,17 @@ fn endpoint_ok(s: &str) -> bool {
     host_ok && port.parse::<u16>().is_ok_and(|p| p != 0)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field {
-    Name,
-    Iface,
-    PrivateKey,
-    Addresses,
-    Dns,
-    PublicKey(usize),
-    PresharedKey(usize),
-    Endpoint(usize),
-    AllowedIps(usize),
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-    pub field: Field,
+    /// Its id in the sheet, and its peer.
+    pub field: (&'static str, Option<usize>),
     pub text: String,
 }
 
 pub fn check(cfg: &Config) -> Option<Problem> {
     let bad = |field, text: &str| Some(Problem { field, text: text.to_string() });
     if cfg.name.trim().is_empty() {
-        return bad(Field::Name, &tr!("ovpn-need-name"));
+        return bad(("name", None), &tr!("ovpn-need-name"));
     }
     let iface = cfg.iface.as_str();
     if iface.is_empty()
@@ -357,23 +345,23 @@ pub fn check(cfg: &Config) -> Option<Problem> {
         || iface.contains(['/', ':'])
         || iface.contains(char::is_whitespace)
     {
-        return bad(Field::Iface, &tr!("wg-check-iface"));
+        return bad(("iface", None), &tr!("wg-check-iface"));
     }
     if !matches!(cfg.private_secret(), Secret::Kept | Secret::Agent(_))
         && decode_key(&cfg.private_key).is_none()
     {
-        return bad(Field::PrivateKey, &tr!("wg-check-private-key"));
+        return bad(("key", None), &tr!("wg-check-private-key"));
     }
     if let Some(a) = cfg.addresses.iter().find(|a| parse_cidr(a).is_none()) {
-        return bad(Field::Addresses, &tr!("wg-check-address", address = a.as_str()));
+        return bad(("addr", None), &tr!("wg-check-address", address = a.as_str()));
     }
     if let Some(d) = cfg.dns.iter().find(|d| d.contains(char::is_whitespace)) {
-        return bad(Field::Dns, &tr!("wg-check-dns", dns = d.as_str()));
+        return bad(("dns", None), &tr!("wg-check-dns", dns = d.as_str()));
     }
     // NetworkManager carries the stored secrets over only into an update
     // that holds none, so keeping one key while changing another loses it.
-    let secrets: Vec<(Field, Secret)> = std::iter::once((Field::PrivateKey, cfg.private_secret()))
-        .chain(cfg.peers.iter().enumerate().map(|(i, p)| (Field::PresharedKey(i), p.psk_secret())))
+    let secrets: Vec<_> = std::iter::once((("key", None), cfg.private_secret()))
+        .chain(cfg.peers.iter().enumerate().map(|(i, p)| (("psk", Some(i)), p.psk_secret())))
         .collect();
     if let Some(&(field, _)) = secrets.iter().find(|(_, s)| *s == Secret::Kept)
         && secrets.iter().any(|(_, s)| matches!(s, Secret::New(..)))
@@ -383,22 +371,19 @@ pub fn check(cfg: &Config) -> Option<Problem> {
     for (i, p) in cfg.peers.iter().enumerate() {
         let n = i + 1;
         if decode_key(&p.public_key).is_none() {
-            return bad(
-                Field::PublicKey(i),
-                &tr!("wg-check-peer-public-key", number = n.to_string()),
-            );
+            return bad(("pk", Some(i)), &tr!("wg-check-peer-public-key", number = n.to_string()));
         }
         if matches!(p.psk_secret(), Secret::New(..)) && decode_key(&p.preshared_key).is_none() {
-            return bad(
-                Field::PresharedKey(i),
-                &tr!("wg-check-peer-preshared", number = n.to_string()),
-            );
+            return bad(("psk", Some(i)), &tr!("wg-check-peer-preshared", number = n.to_string()));
         }
         if !p.endpoint.is_empty() && !endpoint_ok(&p.endpoint) {
-            return bad(Field::Endpoint(i), &tr!("wg-check-peer-endpoint", number = n.to_string()));
+            return bad(
+                ("endpoint", Some(i)),
+                &tr!("wg-check-peer-endpoint", number = n.to_string()),
+            );
         }
         if let Some(a) = p.allowed_ips.iter().find(|a| parse_cidr(a).is_none()) {
-            return bad(Field::AllowedIps(i), &tr!("wg-check-allowed", network = a.as_str()));
+            return bad(("allowed", Some(i)), &tr!("wg-check-allowed", network = a.as_str()));
         }
     }
     None
@@ -919,21 +904,21 @@ AllowedIPs = 0.0.0.0/0
             f(&mut c);
             check(&c).map(|p| p.field)
         };
-        assert_eq!(field(|c| c.name.clear()), Some(Field::Name));
-        assert_eq!(field(|c| c.iface = "a/b".into()), Some(Field::Iface));
-        assert_eq!(field(|c| c.iface = "sixteen-chars-xx".into()), Some(Field::Iface));
-        assert_eq!(field(|c| c.private_key = Psk::new("")), Some(Field::PrivateKey));
-        assert_eq!(field(|c| c.addresses = vec!["10.0.0.300/24".into()]), Some(Field::Addresses));
-        assert_eq!(field(|c| c.addresses = vec!["10.0.0.1/33".into()]), Some(Field::Addresses));
-        assert_eq!(field(|c| c.peers[0].public_key = "nope".into()), Some(Field::PublicKey(0)));
+        assert_eq!(field(|c| c.name.clear()), Some(("name", None)));
+        assert_eq!(field(|c| c.iface = "a/b".into()), Some(("iface", None)));
+        assert_eq!(field(|c| c.iface = "sixteen-chars-xx".into()), Some(("iface", None)));
+        assert_eq!(field(|c| c.private_key = Psk::new("")), Some(("key", None)));
+        assert_eq!(field(|c| c.addresses = vec!["10.0.0.300/24".into()]), Some(("addr", None)));
+        assert_eq!(field(|c| c.addresses = vec!["10.0.0.1/33".into()]), Some(("addr", None)));
+        assert_eq!(field(|c| c.peers[0].public_key = "nope".into()), Some(("pk", Some(0))));
         assert_eq!(
             field(|c| c.peers[0].endpoint = "vpn.example.org".into()),
-            Some(Field::Endpoint(0))
+            Some(("endpoint", Some(0)))
         );
         assert_eq!(field(|c| c.peers[0].endpoint = "[fd00::1]:51820".into()), None);
         assert_eq!(
             field(|c| c.peers[0].allowed_ips = vec!["everything".into()]),
-            Some(Field::AllowedIps(0))
+            Some(("allowed", Some(0)))
         );
     }
 
@@ -1067,14 +1052,14 @@ AllowedIPs = 0.0.0.0/0
         assert_eq!(peers[0]["preshared-key"], Variant::from(KEY_B));
         assert_eq!(peers[0]["preshared-key-flags"], Variant::from(1u32));
         c.private_key = Psk::new("not a key");
-        assert_eq!(check(&c).map(|p| p.field), Some(Field::PrivateKey));
+        assert_eq!(check(&c).map(|p| p.field), Some(("key", None)));
         let mut c = kept();
         c.key_flags = 1;
         c.stored_key = false;
         c.private_key = Psk::new(KEY_A);
         assert_eq!(
             check(&c).map(|p| p.field),
-            Some(Field::PresharedKey(0)),
+            Some(("psk", Some(0))),
             "a typed agent key is a secret in the update, so a kept one beside it is lost"
         );
     }
@@ -1130,7 +1115,7 @@ AllowedIPs = 0.0.0.0/0
         gone.private_key = Psk::new("");
         assert_eq!(
             check(&gone).map(|p| p.field),
-            Some(Field::PrivateKey),
+            Some(("key", None)),
             "a cleared private key is refused"
         );
         let mut gone = c;
@@ -1211,10 +1196,10 @@ AllowedIPs = 0.0.0.0/0
     fn a_kept_key_beside_a_changed_one_is_a_problem() {
         let mut c = kept();
         c.peers[0].preshared_key = Psk::new(KEY_A);
-        assert_eq!(check(&c).map(|p| p.field), Some(Field::PrivateKey));
+        assert_eq!(check(&c).map(|p| p.field), Some(("key", None)));
         let mut c = kept();
         c.private_key = Psk::new(KEY_A);
-        assert_eq!(check(&c).map(|p| p.field), Some(Field::PresharedKey(0)));
+        assert_eq!(check(&c).map(|p| p.field), Some(("psk", Some(0))));
         c.peers[0].preshared_key = Psk::new(KEY_B);
         assert_eq!(check(&c), None, "every key typed again");
         let mut c = kept();
