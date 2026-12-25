@@ -187,10 +187,6 @@ struct Surface {
     /// The frame on the commit thread.
     flight: Option<InFlight>,
     presenting: Option<OutputPresentationFeedback>,
-    /// Since the last frame-rate log line.
-    commit_times: Vec<commit::Times>,
-    /// Main's cursor flips (`flip_here`) since the last frame-rate log line.
-    main_commit_times: Vec<commit::Times>,
     needs_redraw: bool,
     pointer_only: bool,
     catch_up: bool,
@@ -215,9 +211,8 @@ struct Surface {
     frame_timer: Option<(RegistrationToken, std::time::Instant, Ask)>,
     last_flip: Option<std::time::Instant>,
     pace: crate::framepace::Pace,
-    frames: u32,
-    held: u32,
     /// Since the last frame-rate log line.
+    frames: u32,
     cursor_frames: u32,
     counted_from: Option<std::time::Instant>,
     stats: crate::debugview::FrameStats,

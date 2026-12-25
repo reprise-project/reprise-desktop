@@ -342,9 +342,6 @@ pub(super) fn render(state: &mut State, head: Head) {
     drop(compositor);
     drop(elements);
     let held = hold.filter(|_| glass.any_stale());
-    if held.is_some() {
-        s.held += 1;
-    }
     let owed = cap.filter(|_| hold.is_some() && held.is_none() && glass.owes(&output));
     let water_moves = water.next_step(&output).is_some();
     let held = crate::reblur::catch_up(held, water_moves);
@@ -660,21 +657,9 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
         let kind = done.kind;
         log::warn!("{}: {kind:?} returned after {:.1} s", s.output.name(), w.as_secs_f64());
     }
-    if let commit::Phase::Busy { since, .. } = s.track.phase() {
-        let t = commit::Times {
-            to_thread: done.started.saturating_duration_since(since),
-            ioctl: done.ended.saturating_duration_since(done.started),
-            to_main: done.ended.elapsed(),
-        };
-        if overlay {
-            s.stats.committed(t.to_thread + t.to_main, t.ioctl);
-        }
-        if log::log_enabled!(log::Level::Debug) {
-            match done.on_main {
-                true => s.main_commit_times.push(t),
-                false => s.commit_times.push(t),
-            }
-        }
+    if overlay && let commit::Phase::Busy { since, .. } = s.track.phase() {
+        let handoff = done.started.saturating_duration_since(since) + done.ended.elapsed();
+        s.stats.committed(handoff, done.ended.saturating_duration_since(done.started));
     }
     let ok = done.result.is_ok();
     let name = s.output.name();
@@ -912,26 +897,13 @@ fn count_frame(s: &mut Surface, overlay: bool, started: std::time::Instant, curs
     s.frames += 1;
     s.cursor_frames += u32::from(cursor_only);
     if s.frames == 120 {
-        let secs = now.duration_since(from).as_secs_f64().max(1e-3);
-        let t = commit::tail(&s.commit_times);
-        let m = commit::tail(&s.main_commit_times);
         log::debug!(
-            "{}: 120 frames in {secs:.2} s ({:.1}/s), {} held the glass's blur, {} cursor-only; {} commits on the thread, p99 {} us to the thread, {} us in the kernel, {} us back; {} cursor flips on main, p99 {} us in the kernel",
+            "{}: 120 frames in {:.2} s, {} cursor-only",
             s.output.name(),
-            119.0 / secs,
-            s.held,
-            s.cursor_frames,
-            s.commit_times.len(),
-            t.to_thread.as_micros(),
-            t.ioctl.as_micros(),
-            t.to_main.as_micros(),
-            s.main_commit_times.len(),
-            m.ioctl.as_micros()
+            now.duration_since(from).as_secs_f64(),
+            s.cursor_frames
         );
-        s.commit_times.clear();
-        s.main_commit_times.clear();
         s.frames = 0;
-        s.held = 0;
         s.cursor_frames = 0;
         s.counted_from = None;
     }
