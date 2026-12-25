@@ -554,6 +554,8 @@ fn go_to_opens_and_closes_as_a_child() {
     assert_eq!(kids.len(), 1);
     assert_eq!(kids[0].id, GOTO);
     assert!(kids[0].modal, "Go To is modal");
+    let mut ctx = test_ctx().with_size(kids[0].size);
+    repriseapp::check_blink_for_tests(&mut np, GOTO, &mut ctx);
     assert!(kids[0].fixed, "and cannot be resized");
     np.goto = None;
     assert!(np.children().is_empty());
