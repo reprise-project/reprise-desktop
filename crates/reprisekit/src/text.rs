@@ -2567,12 +2567,24 @@ impl TextRenderer {
         self.caret_x(text, at, 0, bold, size_px, 1)
     }
 
-    /// [`TextRenderer::pen_at`] for each byte of `at` in bidi text, laid out once.
-    pub(crate) fn pens_at(&self, text: &str, at: &[usize], bold: bool, size_px: u32) -> Vec<i32> {
-        debug_assert!(self.bidi(text), "a prefix measure serves text in its own order");
+    /// The byte a click `x` px into bidi `text` means, by the half of the cluster under it. At a
+    /// change of direction its caret stands elsewhere, beside the cluster before it.
+    pub(crate) fn byte_at(&self, text: &str, x: i32, bold: bool, size_px: u32) -> usize {
         let placed = self.pens(text, bold, size_px, 1, 0);
-        let carets = Carets::new(text, &placed, self.measure(text, bold, size_px), |g| g.pen);
-        at.iter().map(|&i| carets.at(i)).collect()
+        let width = self.measure(text, bold, size_px);
+        if !(0..width).contains(&x) {
+            let rtl = self.para.unwrap_or_else(|| rtl_paragraph(text));
+            return if (x < 0) == rtl { text.len() } else { 0 };
+        }
+        let spans = Carets::new(text, &placed, width, |g| g.pen).0;
+        let under = spans.iter().position(|&(_, l, r, _)| (l..r).contains(&x));
+        under.map_or(0, |k| {
+            let (at, l, r, rtl) = spans[k];
+            match (2 * x > l + r) == rtl {
+                true => at,
+                false => spans.get(k + 1).map_or(text.len(), |s| s.0),
+            }
+        })
     }
 
     /// Each cluster of bidi `text` in byte order: its first byte and its left and right logical x

@@ -382,7 +382,7 @@ pub mod words {
         }
     }
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     enum Class {
         Space,
         Punct,
@@ -457,6 +457,16 @@ pub mod words {
         match k {
             Class::Space => a..b,
             _ => a..on_over(text, b, Class::Space),
+        }
+    }
+
+    /// [`word_span_at`] the boundary nearest a double click. The pointer may be on the cluster at
+    /// either side of it: a word goes before a sign, and a sign before white space.
+    pub fn word_span_by(text: &str, index: usize) -> std::ops::Range<usize> {
+        let index = cluster_floor(text, index.min(text.len()));
+        match (before(text, index), after(text, index)) {
+            (Some((i, b)), Some((_, a))) if b > a => word_span_at(text, i),
+            _ => word_span_at(text, index),
         }
     }
 }
@@ -1102,7 +1112,7 @@ impl TextEdit {
     pub fn select_word_at(&mut self, index: usize) {
         let span = match self.is_masked() {
             true => 0..self.text.len(),
-            false => words::word_span_at(&self.text, index),
+            false => words::word_span_by(&self.text, index),
         };
         self.anchor = span.start;
         self.caret = span.end;
@@ -1558,7 +1568,8 @@ pub fn paths_line<P: AsRef<std::path::Path>>(paths: &[P]) -> String {
         .join(" ")
 }
 
-/// Byte index in `s` nearest to `x` px: the grapheme cluster boundary whose caret stands closest, so a click on a cluster's right half lands after it in left-to-right text; ties go earlier. Without right-to-left text the walk stops at the first prefix reaching `x`.
+/// Byte index in `s` nearest to `x` px: the side of the grapheme cluster under it, so a click on a
+/// cluster's right half lands after it in left-to-right text; ties go earlier.
 pub fn index_at(text: &crate::text::TextRenderer, s: &str, x: i32, px: u32) -> usize {
     index_at_weight(text, s, x, false, px)
 }
@@ -1573,11 +1584,7 @@ pub fn index_at_weight(
 ) -> usize {
     use unicode_segmentation::UnicodeSegmentation;
     if text.bidi(s) {
-        let ends = s.grapheme_indices(true).map(|(i, c)| i + c.len());
-        let at: Vec<usize> = std::iter::once(0).chain(ends).collect();
-        let pens = text.pens_at(s, &at, bold, px);
-        let nearest = (0..at.len()).min_by_key(|&k| (pens[k] - x).abs());
-        return nearest.map_or(0, |k| at[k]);
+        return text.byte_at(s, x, bold, px);
     }
     let mut best = (0usize, x.abs());
     let mut pen = 0;

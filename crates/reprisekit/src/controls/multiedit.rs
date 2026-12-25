@@ -951,7 +951,7 @@ impl MultiEdit {
             return;
         }
         let p = self.clamp(p);
-        let span = words::word_span_at(&self.lines[p.line], p.col);
+        let span = words::word_span_by(&self.lines[p.line], p.col);
         self.anchor = Pos { line: p.line, col: span.start };
         self.caret = Pos { line: p.line, col: span.end };
         self.undo.last = Edit::None;
