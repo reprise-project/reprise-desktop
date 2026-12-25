@@ -125,8 +125,7 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
     let procs = procs();
     let windows = [window(1, "reprise.notepad", 30), window(2, "foot", 40)];
     let f = forest_of(&procs, Some(&windows));
-    let (lines, at) =
-        lines(&f, &procs, &HashSet::new(), (Col::Name, true), false, &mut HashSet::new());
+    let (lines, at) = lines(&f, &procs, &HashSet::new(), (Col::Name, true), false);
     assert_eq!(shown(&lines[..at.others]), ["foot", "reprise.notepad"], "programs by name, closed");
     assert_eq!(lines[0].open, Some(false));
     let open = HashSet::from([
@@ -134,8 +133,7 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
         NodeKey::Process(30, 130),
         NodeKey::Process(12, 112),
     ]);
-    let (lines, at) =
-        super::lines(&f, &procs, &open, (Col::Cpu, false), false, &mut HashSet::new());
+    let (lines, at) = super::lines(&f, &procs, &open, (Col::Cpu, false), false);
     assert_eq!(
         shown(&lines),
         [
@@ -187,7 +185,7 @@ fn same_named_programs_show_their_window_titles_and_a_process_its_windows_over_i
     });
     let open =
         HashSet::from([NodeKey::Program(ProgramKey::Scope("app-reprise-notepad-2.scope".into()))]);
-    let (lines, at) = lines(&f, &procs, &open, (Col::Name, true), false, &mut HashSet::new());
+    let (lines, at) = lines(&f, &procs, &open, (Col::Name, true), false);
     assert_eq!(
         shown(&lines[..at.background]),
         [
@@ -209,7 +207,7 @@ fn a_closed_process_branch_shows_its_subtrees_cpu_and_an_open_one_its_own() {
     let f = forest_of(&procs, Some(&windows));
     let cpu = |open: &[NodeKey]| {
         let open = open.iter().cloned().collect();
-        let (lines, _) = lines(&f, &procs, &open, (Col::Name, true), false, &mut HashSet::new());
+        let (lines, _) = lines(&f, &procs, &open, (Col::Name, true), false);
         (lines.iter())
             .take_while(|l| l.program == lines[0].program)
             .map(|l| format!("{}{} {}", "  ".repeat(l.depth), l.name, l.sums.cpu))
@@ -231,8 +229,7 @@ fn a_program_row_sums_what_its_processes_report_and_blanks_what_none_does() {
     procs[7].io = Some(Io { read_rate: 3 * 1024, ..Io::default() });
     let windows = [window(1, "reprise.notepad", 30)];
     let f = forest_of(&procs, Some(&windows));
-    let (lines, _) =
-        lines(&f, &procs, &HashSet::new(), (Col::Name, true), false, &mut HashSet::new());
+    let (lines, _) = lines(&f, &procs, &HashSet::new(), (Col::Name, true), false);
     let notepad = &lines[0];
     assert_eq!(notepad.cell(Col::Memory), "2,000 K");
     assert_eq!(notepad.cell(Col::Swap), "3,072 K");
@@ -273,8 +270,7 @@ fn a_process_seen_in_two_scopes_counts_once_and_an_empty_program_blanks_its_figu
     });
     assert_eq!(names(&f.programs[0].procs, &procs), ["notepad[spell]"]);
     assert!(f.programs[1].procs.is_empty(), "spell is notepad's already");
-    let (lines, _) =
-        lines(&f, &procs, &HashSet::new(), (Col::Name, true), false, &mut HashSet::new());
+    let (lines, _) = lines(&f, &procs, &HashSet::new(), (Col::Name, true), false);
     let gone = lines.iter().find(|l| l.name == "reprise.gone").unwrap();
     for col in [Col::Swap, Col::Disk, Col::Gpu, Col::GpuMemory] {
         assert_eq!(gone.cell(col), "", "{col:?} of a program without processes");
@@ -302,8 +298,7 @@ fn a_scope_showing_no_window_is_listed_under_background_and_not_counted_as_a_pro
         entries: &[],
     };
     let f = build(&session(Some(&windows)));
-    let (lines, at) =
-        lines(&f, &procs, &HashSet::new(), (Col::Name, true), false, &mut HashSet::new());
+    let (lines, at) = lines(&f, &procs, &HashSet::new(), (Col::Name, true), false);
     assert_eq!(
         shown(&lines[..at.others]),
         ["foot", "reprise.notepad", "limine-snapper-notify", "reprise-sound"],
@@ -359,7 +354,7 @@ fn run(pid: i32, ppid: i32, line: &str) -> ProcRow {
 }
 
 #[test]
-fn a_child_shows_its_role_and_same_named_siblings_their_first_argument() {
+fn a_child_shows_its_role_and_any_other_process_its_first_argument() {
     let b = "/opt/brave-bin/brave";
     let procs = vec![
         p(10, 1, "systemd", UID, 0.0),
@@ -392,8 +387,7 @@ fn a_child_shows_its_role_and_same_named_siblings_their_first_argument() {
         NodeKey::Process(60, 160),
         NodeKey::Process(61, 161),
     ]);
-    let mut hinted = HashSet::new();
-    let (lines, _) = super::lines(&f, &procs, &open, (Col::Name, true), true, &mut hinted);
+    let (lines, _) = lines(&f, &procs, &open, (Col::Name, true), true);
     assert_eq!(
         shown(&lines),
         [
@@ -410,10 +404,10 @@ fn a_child_shows_its_role_and_same_named_siblings_their_first_argument() {
             "foot",
             "python3: serve.py",
             "python3: watch.py",
-            "sleep",
+            "sleep: 5",
             "systemd",
         ],
-        "sorted by the name shown; a lone sleep and identical shells show their names alone"
+        "sorted by the name shown"
     );
     let renderer = lines.iter().find(|l| l.pid == Some(64)).unwrap();
     assert_eq!(
@@ -421,41 +415,6 @@ fn a_child_shows_its_role_and_same_named_siblings_their_first_argument() {
         "/opt/brave-bin/brave --type=renderer --renderer-client-id=7"
     );
     assert_eq!(lines[0].cell(Col::CommandLine), "", "a program has no command line");
-}
-
-#[test]
-fn a_shown_hint_stays_after_its_twin_ends_and_the_command_line_fills_only_when_asked() {
-    let mut procs = vec![
-        p(10, 1, "systemd", UID, 0.0),
-        run(70, 10, "/usr/bin/python3 /srv/b/serve.py"),
-        run(71, 10, "/usr/bin/python3 /srv/a/watch.py"),
-    ];
-    let f = |procs: &[ProcRow]| {
-        build(&Session {
-            procs,
-            uid: UID,
-            scopes: &[],
-            windows: None,
-            sandboxed: &HashSet::new(),
-            entries: &[],
-        })
-    };
-    let names = |procs: &[ProcRow], hinted: &mut HashSet<NodeKey>| {
-        let (lines, _) = lines(&f(procs), procs, &HashSet::new(), (Col::Name, true), false, hinted);
-        assert!(lines.iter().all(|l| l.command.is_empty()), "no Command Line column");
-        shown(&lines)
-    };
-    let mut hinted = HashSet::new();
-    assert_eq!(names(&procs, &mut hinted), ["python3: serve.py", "python3: watch.py", "systemd"]);
-    procs.remove(1);
-    assert_eq!(
-        names(&procs, &mut hinted),
-        ["python3: watch.py", "systemd"],
-        "watch.py keeps its hint once serve.py ends"
-    );
-    assert_eq!(hinted, HashSet::from([NodeKey::Process(71, 171)]), "the ended one is forgotten");
-    procs.push(run(72, 10, "/usr/bin/python3 /srv/c/lone.py"));
-    let mut fresh = HashSet::new();
-    procs.remove(1);
-    assert_eq!(names(&procs, &mut fresh), ["python3", "systemd"], "a process alone gains no hint");
+    let (unasked, _) = super::lines(&f, &procs, &open, (Col::Name, true), false);
+    assert!(unasked.iter().all(|l| l.command.is_empty()), "no Command Line column");
 }
