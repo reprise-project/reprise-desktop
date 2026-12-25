@@ -3167,6 +3167,29 @@ fn a_parked_cell_another_icon_took_on_its_output_is_not_given_back() {
 }
 
 #[test]
+fn a_file_back_on_a_desktop_that_was_emptied_takes_its_parked_cell() {
+    let mut positions = BTreeMap::from([("new.txt".to_string(), (1, 1))]);
+    let mut parked = HashMap::from([("a.txt".to_string(), (2, 2))]);
+    let mut keep = |present: &[&str]| {
+        let present = present.iter().map(|n| n.to_string()).collect();
+        let (mut screens, mut parked_screens) = (BTreeMap::new(), HashMap::new());
+        let same = |a: &MonitorId, b: &MonitorId| a == b;
+        keep_cells(
+            &present,
+            None,
+            same,
+            &mut positions,
+            &mut screens,
+            &mut parked,
+            &mut parked_screens,
+        )
+    };
+    assert!(!keep(&[]), "a drive that is not mounted yet");
+    assert!(keep(&["a.txt"]));
+    assert_eq!(positions, BTreeMap::from([("a.txt".to_string(), (2, 2))]));
+}
+
+#[test]
 fn a_delete_leaves_its_undo_entry_to_the_explorer_job_that_runs_it() {
     crate::spawn::record();
     let (mut h, _) = desktop_in("desktop-undo-delete", &["report.pdf"]);

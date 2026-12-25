@@ -3,7 +3,7 @@
 //! A file's saved cell and output live while the file exists, shown or not. A listing that misses
 //! a file parks them in memory for the session, never saved; a file of that name coming back takes
 //! the parked cell if no other icon on its output holds it, else the next free one. A listing that
-//! fails at any step, or holds none of the saved files (a drive not mounted yet), changes nothing.
+//! fails at any step, or holds no file saved or parked (a drive not mounted yet), changes nothing.
 //! A system icon's cell is never dropped.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -153,7 +153,8 @@ pub(super) fn keep_cells(
 ) -> bool {
     let mut files =
         (positions.keys().chain(screens.keys())).filter(|k| !k.starts_with('/')).peekable();
-    if files.peek().is_some() && !files.any(|k| present.contains(k)) {
+    let listed = |k: &String| present.contains(k);
+    if files.peek().is_some() && !files.any(listed) && !parked.keys().any(listed) {
         return false;
     }
     let gone = |name: &String| !name.starts_with('/') && !present.contains(name);
