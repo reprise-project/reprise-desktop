@@ -193,6 +193,9 @@ pub enum TrayEvent {
     ReloadRemembered,
     /// An `org.freedesktop.ScreenSaver` cookie is held, which pauses the idle timer.
     ScreenSaverInhibited(bool),
+    /// The Remote Desktop server took its name on the session bus or let it go.
+    RemoteServer(bool),
+    Launcher(crate::launcherentry::Msg),
     /// Whether any caller of `org.reprise.Tray.WatchResponding` is still on the bus.
     WatchResponding(bool),
     /// `org.reprise.Tray.CloseWindows` from the bus name `caller`, answered on `reply`.
@@ -1144,6 +1147,19 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
         TrayEvent::ReloadRemembered => {
             state.reload_remembered();
             false
+        }
+        TrayEvent::RemoteServer(on) => {
+            if state.backend.is_some() {
+                crate::standby::rdp_changed(state, on);
+            }
+            false
+        }
+        TrayEvent::Launcher(msg) => {
+            let applied = state.launcher_entries.apply(msg);
+            if let Some(app) = applied.urgent {
+                state.launcher_urgent(&app);
+            }
+            applied.redraw
         }
         TrayEvent::WatchResponding(on) => {
             state.watch_responding(on);

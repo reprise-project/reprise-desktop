@@ -9,10 +9,12 @@ use super::watcher::{
     resolve_registration,
 };
 use super::*;
+use crate::launcherentry::Msg;
 use crate::tray::{
     DEFAULT_PROP, IconFiles, MenuNode, NOTIFY_SIZES, Notification, item_pixmaps, notify,
 };
 use repriseaudio::sounds::Sound;
+use reprisebus::launcher;
 use reprisebus::peer::AppIdentity;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
@@ -702,6 +704,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         sizes: Arc::new(Mutex::new(vec![16])),
         senders: Arc::default(),
         programs: Arc::default(),
+        launchers: Arc::default(),
         responding: Arc::default(),
         identities: Arc::default(),
         apps: Arc::new(Mutex::new(Arc::from([]))),
@@ -2622,6 +2625,7 @@ impl Relayed {
             pads: Arc::default(),
             senders: Arc::default(),
             programs: Arc::default(),
+            launchers: Arc::default(),
             responding: Arc::default(),
             identities: Arc::default(),
             apps: Arc::new(Mutex::new(Arc::from([]))),
@@ -2723,8 +2727,24 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
         let tray_iface = Some("org.reprise.Tray");
         let (name, at) = (reprisebus::tray::NAME, reprisebus::tray::PATH);
         (peer.call_method(Some(name), at, tray_iface, "WatchResponding", &())).await.unwrap();
+        // Known to the tray by its progress alone.
+        let copier = self::observer(&bus).await;
+        let keys = HashMap::from([("progress", Variant::from(0.5))]);
+        let body = ("application://mail.desktop", keys);
+        let sent = copier.emit_signal(None::<&str>, "/", launcher::IFACE, "Update", &body);
+        sent.await.unwrap();
+        let copier_name = copier.unique_name().unwrap().to_string();
+        let pid = loop {
+            let ev = next_event(&tray.events, CEILING).await.expect("the progress");
+            if let TrayEvent::Launcher(Msg::Update { sender, pid, .. }) = ev {
+                assert_eq!(sender, copier_name);
+                break pid;
+            }
+        };
+        assert_eq!(pid, std::process::id());
         tray.relay.cut();
         peer.close().await.unwrap();
+        copier.close().await.unwrap();
         new_owner(&observer, NOTIFY_NAME, first.as_deref()).await;
         let mut events = Vec::new();
         let all_gone = |events: &[TrayEvent]| {
@@ -2733,6 +2753,7 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
                 saw(&|e| matches!(e, TrayEvent::ScreenSaverInhibited(false))),
                 saw(&|e| matches!(e, TrayEvent::NotifySenderGone(n) if *n == holder)),
                 saw(&|e| matches!(e, TrayEvent::WatchResponding(false))),
+                saw(&|e| matches!(e, TrayEvent::Launcher(Msg::Gone(n)) if *n == copier_name)),
             ]
         };
         while all_gone(&events).contains(&false)
@@ -2743,10 +2764,32 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
         all_gone(&events)
     });
     tray.stop();
-    let [inhibit, notifications, ping] = gone;
+    let [inhibit, notifications, ping, progress] = gone;
     assert!(inhibit, "its inhibit is dropped");
     assert!(notifications, "its notifications are told it left");
     assert!(ping, "the ping round stops with its last watcher");
+    assert!(progress, "its progress goes from the task buttons");
+}
+
+#[test]
+fn the_remote_desktop_server_is_told_as_it_takes_its_name_and_lets_it_go() {
+    let bus = reprisebus::testbus::bus();
+    let tray = Relayed::on(&bus);
+    zbus::block_on(async {
+        let told = async || loop {
+            let ev = next_event(&tray.events, CEILING).await.expect("word of the server");
+            if let TrayEvent::RemoteServer(on) = ev {
+                return on;
+            }
+        };
+        assert!(!told().await, "none runs at the start");
+        let server = observer(&bus).await;
+        server.request_name(reprisebus::remote::NAME).await.unwrap();
+        assert!(told().await);
+        server.release_name(reprisebus::remote::NAME).await.unwrap();
+        assert!(!told().await);
+    });
+    tray.stop();
 }
 
 #[test]

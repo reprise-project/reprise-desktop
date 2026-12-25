@@ -4,34 +4,25 @@
 //! on flashes its windows' buttons. `progress-paused` is Reprise's own key. A sender leaving the
 //! bus takes its entries.
 
-use std::collections::{HashMap, VecDeque};
-use std::time::Duration;
+use std::collections::HashMap;
 
-use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisebus::bounded::{self, Dict, Value};
 use reprisefs::apps::{AppEntry, AppId, DesktopId};
 use reprisekit::taskbar::TaskProgress;
-use smithay::reexports::calloop::LoopHandle;
-use smithay::reexports::calloop::channel::Sender;
 
-use crate::compositor::State;
-use crate::fsjobs::on_loop;
-
-const IFACE: &str = "com.canonical.Unity.LauncherEntry";
-const RETRY: Duration = Duration::from_secs(5);
 /// Apps one sender may light, and entries in all.
 const MAX_APPS_PER_SENDER: usize = 8;
 const MAX_ENTRIES: usize = 256;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Msg {
+pub enum Msg {
     Update { sender: String, pid: u32, app: String, props: Props },
     Gone(String),
 }
 
 /// A key left out of an `Update` keeps its last value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Props {
+pub struct Props {
     progress: Option<f64>,
     visible: Option<bool>,
     paused: Option<bool>,
@@ -87,21 +78,7 @@ fn app_key(uri: &str) -> Option<String> {
 }
 
 impl Entries {
-    pub fn start(handle: &LoopHandle<'static, State>) -> Entries {
-        let tx = on_loop(handle, "launcher entries", |state, msg| {
-            let applied = state.launcher_entries.apply(msg);
-            if let Some(app) = applied.urgent {
-                state.launcher_urgent(&app);
-            }
-            if applied.redraw {
-                state.redraw_taskbars();
-            }
-        });
-        reprisebus::thread::start("launcher-entry", move || zbus::block_on(watch(tx)));
-        Entries::default()
-    }
-
-    fn apply(&mut self, msg: Msg) -> Applied {
+    pub fn apply(&mut self, msg: Msg) -> Applied {
         match msg {
             Msg::Update { sender, pid, app, props } => {
                 let key = (sender, app.clone());
@@ -205,7 +182,7 @@ fn latest<'a, K>(entries: impl Iterator<Item = (K, &'a Entry)>) -> Option<&'a En
 }
 
 /// None for a body over [`bounded::MAX_BODY`].
-fn update_of(msg: &zbus::Message) -> Option<(String, String, Props)> {
+pub fn update_of(msg: &zbus::Message) -> Option<(String, String, Props)> {
     let sender = msg.header().sender()?.to_string();
     let (uri, props) = bounded::decode::<(String, Dict)>(msg).ok()?;
     Some((sender, app_key(&uri)?, props_of(&props)))
@@ -226,106 +203,10 @@ fn props_of(props: &Dict) -> Props {
     }
 }
 
-enum Seen {
-    Update(zbus::Message),
-    Gone(String),
-}
-
-/// A bus not there yet is tried again every [`RETRY`].
-async fn watch(tx: Sender<Msg>) {
-    loop {
-        let send = |msg| tx.send(msg).is_ok();
-        let followed = async { follow(&zbus::Connection::session().await?, send).await };
-        if let Err(e) = followed.await {
-            log::info!("launcher entries: stopped ({e}); trying again");
-        }
-        async_io::Timer::after(RETRY).await;
-    }
-}
-
-/// Until `send` answers false or the bus closes.
-async fn follow(conn: &zbus::Connection, send: impl Fn(Msg) -> bool) -> zbus::Result<()> {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(IFACE)
-        .member("Update")
-        .build()?;
-    let updates = zbus::MessageStream::for_match_rule(rule, conn, None)
-        .await?
-        .filter_map(|m| std::future::ready(m.ok().map(Seen::Update)));
-    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
-    let mut all: SelectAll<BoxStream<'static, Seen>> = SelectAll::new();
-    all.push(updates.boxed());
-    let mut waiting = VecDeque::new();
-    // Each sender's pid, asked once. A sender whose pid cannot be had has left the bus, so its
-    // updates are dropped rather than kept with no Gone to come.
-    let mut pids: HashMap<String, u32> = HashMap::new();
-    loop {
-        let seen = match waiting.pop_front() {
-            Some(seen) => seen,
-            None => match all.next().await {
-                Some(seen) => seen,
-                None => return Ok(()),
-            },
-        };
-        let msg = match seen {
-            Seen::Gone(name) => match pids.remove(&name) {
-                Some(_) => Msg::Gone(name),
-                None => continue,
-            },
-            Seen::Update(m) => {
-                let Some((sender, app, props)) = update_of(&m) else {
-                    continue;
-                };
-                let pid = match pids.get(&sender) {
-                    Some(&pid) => pid,
-                    None => match reprisebus::draining(&mut all, met(&dbus, &sender), |seen| {
-                        waiting.push_back(seen)
-                    })
-                    .await
-                    {
-                        Ok((pid, gone)) => {
-                            all.push(gone);
-                            pids.insert(sender.clone(), pid);
-                            pid
-                        }
-                        Err(e) => {
-                            log::debug!("launcher entries: no pid for {sender}: {e}");
-                            continue;
-                        }
-                    },
-                };
-                Msg::Update { sender, pid, app, props }
-            }
-        };
-        if !send(msg) {
-            return Ok(());
-        }
-    }
-}
-
-/// [`Seen::Gone`] is followed before the pid is asked: a sender that left before either has no pid.
-async fn met(
-    dbus: &zbus::fdo::DBusProxy<'_>,
-    sender: &str,
-) -> zbus::Result<(u32, BoxStream<'static, Seen>)> {
-    let name = zbus::names::BusName::try_from(sender)?;
-    let gone =
-        dbus.receive_name_owner_changed_with_args(&[(0, sender)])
-            .await?
-            .filter_map(|s| {
-                std::future::ready(s.args().ok().and_then(|a| {
-                    (a.new_owner().is_none()).then(|| Seen::Gone(a.name().to_string()))
-                }))
-            })
-            .take(1);
-    let pid = dbus.get_connection_unix_process_id(name).await?;
-    Ok((pid, gone.boxed()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::launcher::IFACE;
 
     fn update(
         sender: &str,
@@ -550,66 +431,5 @@ mod tests {
         assert_eq!(app_keys("Mail", None, &[]), ["mail"]);
         assert_eq!(app_keys("mail", Some("org.Mail.desktop"), &[]), ["mail", "org.mail"]);
         assert_eq!(app_keys("", Some("mail.desktop"), &[]), ["mail"]);
-    }
-
-    #[test]
-    fn only_a_sender_of_updates_is_followed_off_the_bus() {
-        use reprisebus::testbus::{self, CEILING, until};
-        let bus = testbus::bus_with_no_services();
-        let join = || zbus::block_on(testbus::connect(&bus.1));
-        let ours = join();
-        // Every name the bus tells our connection of, read as it comes: an unread stream stalls it.
-        let (named, names) = std::sync::mpsc::channel();
-        let heard = zbus::MessageStream::from(&ours);
-        std::thread::spawn(move || {
-            for m in reprisebus::blocking_iter(heard).flatten() {
-                if m.header().member().is_some_and(|m| m == "NameOwnerChanged") {
-                    let (name, ..): (String, String, String) = m.body().deserialize().unwrap();
-                    let _ = named.send(name);
-                }
-            }
-        });
-        let (tx, rx) = std::sync::mpsc::channel();
-        let watched = ours.clone();
-        let send = move |msg| tx.send(msg).is_ok();
-        std::thread::spawn(move || zbus::block_on(follow(&watched, send)));
-        let update = |program: &zbus::Connection, progress: f64| {
-            let keys = HashMap::from([("progress", zbus::Variant::from(progress))]);
-            let body = ("application://mail.desktop", keys);
-            zbus::block_on(program.emit_signal(None::<&str>, "/", IFACE, "Update", &body)).unwrap();
-        };
-        let first = join();
-        // Sent again until the watcher's rule is there to hear one.
-        until("the first update", || {
-            update(&first, 0.0);
-            rx.try_recv().is_ok()
-        });
-        // More at once than a stream holds, from a sender whose pid is still to be asked.
-        let program = join();
-        let sender = program.unique_name().unwrap().to_string();
-        for n in 1..=200 {
-            update(&program, f64::from(n) / 200.0);
-        }
-        let theirs = || loop {
-            let msg = rx.recv_timeout(CEILING).expect("a message");
-            match &msg {
-                Msg::Update { sender: s, .. } | Msg::Gone(s) if *s == sender => return msg,
-                _ => {}
-            }
-        };
-        for n in 1..=200 {
-            let Msg::Update { props, .. } = theirs() else {
-                panic!("the program is still there");
-            };
-            assert_eq!(props.progress, Some(f64::from(n) / 200.0));
-        }
-        zbus::block_on(join().close()).unwrap();
-        zbus::block_on(program.close()).unwrap();
-        assert_eq!(theirs(), Msg::Gone(sender.clone()));
-        let mut left = Vec::new();
-        while left.last() != Some(&sender) {
-            left.push(names.recv_timeout(CEILING).expect("the program's name"));
-        }
-        assert_eq!(left, [sender], "the bus tells of no other program");
     }
 }

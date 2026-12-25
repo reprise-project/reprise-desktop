@@ -534,9 +534,6 @@ fn run(
     )?;
     power::setup(&mut state);
     awaylock::setup(&mut state);
-    if !cli.headless {
-        standby::setup(&mut state);
-    }
     nightlight::setup(&mut state);
     notifyview::config_changed(&mut state);
     idle::notify_activity(&mut state);

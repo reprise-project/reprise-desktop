@@ -1,8 +1,7 @@
 //! The standby screen, which holds the desktop while Remote Desktop is on and no monitor is in the
 //! layout (docs/remote-desktop.md).
 
-use futures_util::{Stream, StreamExt};
-use smithay::{output::Output, reexports::calloop::channel, utils::Transform};
+use smithay::{output::Output, utils::Transform};
 
 use crate::{
     compositor::State,
@@ -173,58 +172,6 @@ pub fn monitor_removed(state: &mut State, output: &Output) {
         crate::output::inherit_box(&standby, output);
         state.inherit_homes(&standby, output);
     }
-}
-
-/// Remote Desktop is on while its server owns its name on the session bus.
-pub fn setup(state: &mut State) {
-    let tx = crate::fsjobs::on_loop(&state.handle, "standby", rdp_changed);
-    let spawned = std::thread::Builder::new()
-        .name("standby-dbus".into())
-        .spawn(move || zbus::block_on(follow(tx)));
-    if let Err(e) = spawned {
-        log::warn!("standby: no bus thread ({e}); no standby screen for Remote Desktop");
-    }
-}
-
-async fn follow(tx: channel::Sender<bool>) {
-    let name = reprisebus::remote::NAME;
-    let conn = match zbus::Connection::session().await {
-        Ok(c) => c,
-        Err(e) => {
-            log::info!("standby: no session bus ({e}); no standby screen for Remote Desktop");
-            return;
-        }
-    };
-    let changes = reprisebus::signals(&conn, name, &[]).await;
-    let conn = &conn;
-    let owned = move || async move { reprisebus::remote::server(conn).await.is_ok() };
-    if report_owner(changes, owned, |on| tx.send(on).is_ok()).await {
-        log::warn!(
-            "standby: the session bus stopped reporting {name}'s owner; Remote Desktop counts as off"
-        );
-    }
-}
-
-/// Reports at the start and after each of `changes`, until `report` fails. When `changes` ends, an
-/// on is followed by a last off; true then.
-async fn report_owner<F: Future<Output = bool>>(
-    mut changes: impl Stream + Unpin,
-    mut owned: impl FnMut() -> F,
-    mut report: impl FnMut(bool) -> bool,
-) -> bool {
-    let on = loop {
-        let on = owned().await;
-        if !report(on) {
-            return false;
-        }
-        if changes.next().await.is_none() {
-            break on;
-        }
-    };
-    if on {
-        report(false);
-    }
-    true
 }
 
 #[cfg(test)]

@@ -32,8 +32,8 @@ pub fn refused_here() -> Option<&'static str> {
     )
 }
 
-/// In place of `backend::init`'s connector scan. The standby logic stays off (`main` skips
-/// `standby::setup`), so no second virtual screen joins it.
+/// In place of `backend::init`'s connector scan. The standby logic stays off
+/// (`TrayEvent::RemoteServer` needs a backend), so no second virtual screen joins it.
 pub fn init(state: &mut State) -> Output {
     let spec = crate::standby::spec(None, &state.config.outputs);
     let name = crate::virtualout::next_name(state, Kind::Standby);
