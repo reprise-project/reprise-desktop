@@ -1062,16 +1062,9 @@ async fn resolve(
     wait: Duration,
     job: impl FnOnce() -> io::Result<Option<u32>> + Send + 'static,
 ) -> Input {
-    let why = match tokio::time::timeout(wait, tokio::task::spawn_blocking(job)).await {
-        Ok(Ok(Ok(uid))) => {
-            return Input::Resolved { id, uid, failed: false };
-        }
-        Ok(Ok(Err(e))) => e.to_string(),
-        Ok(Err(e)) => e.to_string(),
-        Err(_) => format!("it took over {wait:?}"),
-    };
-    log::warn!("looking up a login name: {why}");
-    Input::Resolved { id, uid: None, failed: true }
+    let found = users::timed(wait, job).await;
+    let found = found.map_err(|why| log::warn!("looking up a login name: {why}"));
+    Input::Resolved { id, uid: found.unwrap_or(None), failed: found.is_err() }
 }
 
 async fn look_up(
@@ -1079,21 +1072,14 @@ async fn look_up(
     wait: Duration,
     job: impl FnOnce() -> io::Result<Option<(u32, bool)>> + Send + 'static,
 ) -> Input {
-    let found = tokio::time::timeout(wait, tokio::task::spawn_blocking(job)).await;
-    let failed = |why: &dyn std::fmt::Display| {
-        log::warn!("looking up an account: {why}");
-        Input::Member { key, uid: None, member: false, failed: true }
-    };
-    match found {
-        Ok(Ok(Ok(found))) => Input::Member {
-            key,
-            uid: found.map(|(uid, _)| uid),
-            member: found.is_some_and(|(_, member)| member),
-            failed: false,
-        },
-        Ok(Ok(Err(e))) => failed(&e),
-        Ok(Err(e)) => failed(&e),
-        Err(_) => failed(&format_args!("it took over {wait:?}")),
+    let found = users::timed(wait, job).await;
+    let found = found.map_err(|why| log::warn!("looking up an account: {why}"));
+    let account = found.unwrap_or(None);
+    Input::Member {
+        key,
+        uid: account.map(|(uid, _)| uid),
+        member: account.is_some_and(|(_, member)| member),
+        failed: found.is_err(),
     }
 }
 

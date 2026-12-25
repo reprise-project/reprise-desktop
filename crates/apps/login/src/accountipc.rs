@@ -150,19 +150,14 @@ async fn name_of(
         log::debug!("account socket: {MAX_LOOKUPS} look-ups still run; refusing uid {uid}");
         return None;
     };
-    let found = tokio::time::timeout(
-        wait,
-        tokio::task::spawn_blocking(move || {
-            let _place = place;
-            lookup(uid)
-        }),
-    );
-    let why = match found.await {
-        Ok(Ok(Ok(Some(name)))) => return Some(name),
-        Ok(Ok(Ok(None))) => "no account".to_string(),
-        Ok(Ok(Err(e))) => e.to_string(),
-        Ok(Err(e)) => e.to_string(),
-        Err(_) => format!("no answer within {WAIT:?}"),
+    let job = move || {
+        let _place = place;
+        lookup(uid)
+    };
+    let why = match users::timed(wait, job).await {
+        Ok(Some(name)) => return Some(name),
+        Ok(None) => "no account".to_string(),
+        Err(why) => why,
     };
     log::warn!("account socket: looking up uid {uid}: {why}");
     None
