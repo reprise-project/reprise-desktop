@@ -155,23 +155,10 @@ impl Config {
             }
         };
         match Config::parse_over(&text, &toml::Table::new()) {
-            Ok((c, dropped, table)) if dropped.is_empty() => {
+            Ok((c, dropped, table)) => {
                 log::info!("loaded config {}", path.display());
                 warn_stray_rows(&table);
-                let notice = read_notice(&c, &dropped);
-                (c, notice, table)
-            }
-            Ok((c, dropped, table)) => {
-                warn_stray_rows(&table);
-                for d in &dropped {
-                    log::warn!(
-                        "config {}: {}: {}; using its defaults",
-                        path.display(),
-                        d.key,
-                        d.error
-                    );
-                }
-                let notice = read_notice(&c, &dropped);
+                let notice = read_notice(&path, &c, &dropped);
                 (c, notice, table)
             }
             Err(e) => {
@@ -295,11 +282,17 @@ fn window_rule(f: FileWindowRule, at: &str) -> Result<WindowRule, String> {
     })
 }
 
-/// The colour scheme `cfg`'s interface lacks, then the other keys the read dropped.
+/// The colour scheme `cfg`'s interface lacks, then the other keys the read of `path` dropped, each
+/// of which is logged.
 pub(crate) fn read_notice(
+    path: &Path,
     cfg: &Config,
     dropped: &[repriseconf::config::DroppedKey],
 ) -> Option<Notice> {
+    for d in dropped {
+        let kept = if d.kept { "keeping its previous value" } else { "using its default" };
+        log::warn!("config {}: {}: {}; {kept}", path.display(), d.key, d.error);
+    }
     let mut body = Vec::new();
     let scheme = (dropped.iter())
         .find(|d| d.key == "appearance.color_scheme")

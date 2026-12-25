@@ -268,11 +268,7 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
         Ok((cfg, dropped, table)) => {
             log::info!("config {} changed; reloading", path.display());
             crate::config::warn_stray_rows(&table);
-            for d in &dropped {
-                let kept = if d.kept { "keeping its previous value" } else { "using its default" };
-                log::warn!("config {}: {}: {}; {kept}", path.display(), d.key, d.error);
-            }
-            let notice = crate::config::read_notice(&cfg, &dropped);
+            let notice = crate::config::read_notice(path, &cfg, &dropped);
             Read::Parsed(Box::new(cfg), notice, table)
         }
         Err(e) => {

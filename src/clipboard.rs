@@ -265,12 +265,7 @@ impl State {
         if text.is_empty() {
             return;
         }
-        self.clip_offer(&TEXT_MIMES, Arc::from(text.as_bytes()));
-    }
-
-    pub fn clip_offer(&mut self, mimes: &[&str], bytes: Arc<[u8]>) {
-        let offers = mimes.iter().map(|m| (m.to_string(), bytes.clone())).collect();
-        self.clip_offer_each(offers, Mark::Host);
+        self.clip_offer_each(text_offers(&Arc::from(text.as_bytes())), Mark::Host);
     }
 
     /// Offers `offers` as a copy of the program `mark` tells of, `Host` for Reprise's own.
@@ -293,12 +288,11 @@ impl State {
         if text.is_empty() {
             return;
         }
-        let bytes: Arc<[u8]> = Arc::from(text.as_bytes());
-        let offers: Offers = (TEXT_MIMES.iter()).map(|m| (m.to_string(), bytes.clone())).collect();
-        let mimes: Vec<String> = TEXT_MIMES.iter().map(|m| m.to_string()).collect();
+        let offers = text_offers(&Arc::from(text.as_bytes()));
+        let mimes: Vec<String> = offers.iter().map(|(m, _)| m.clone()).collect();
         self.clip.primary_offered.clear();
         self.wayland_selection_to_x11(SelectionTarget::Primary, Some(mimes.clone()));
-        set_primary_selection(&self.dh, &self.seat, mimes, Owner::Reprise(offers));
+        set_primary_selection(&self.dh, &self.seat, mimes, Owner::Reprise(offers.into()));
     }
 
     pub fn clip_clear(&mut self) {

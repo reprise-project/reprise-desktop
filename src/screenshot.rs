@@ -26,6 +26,7 @@ use crate::notifyview::OwnAction;
 use crate::raster::{Canvas, Rect};
 use crate::shotfile::{Failed, Plan};
 use crate::window::WindowId;
+use reprisefs::dropdata::Mark;
 use reprisefs::stillfile::write_into;
 
 pub struct Shot {
@@ -336,7 +337,7 @@ impl State {
             let still = picture();
             let png: Arc<[u8]> = Arc::from(crate::raster::to_png_with_alpha(&still));
             Box::new(move |state| {
-                state.clip_offer(&["image/png"], Arc::clone(&png));
+                state.clip_offer_each(vec![("image/png".into(), Arc::clone(&png))], Mark::Host);
                 let Some(saving) = saving else {
                     return;
                 };
