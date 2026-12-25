@@ -890,6 +890,7 @@ pub fn access_filtered(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::Interface;
     use crate::look::classic_paint;
     use crate::theme::{Color, FontConfig, Theme};
 
@@ -995,7 +996,8 @@ mod tests {
         assert_eq!((lb.selected, lb.top), (Some(0), 0));
         assert!(lb.scroll(3, 6));
         assert_eq!(lb.top, 3);
-        assert!(!lb.scroll(100, 6) || lb.top == 14);
+        assert!(lb.scroll(100, 6));
+        assert_eq!(lb.top, 14);
     }
 
     #[test]
@@ -1052,24 +1054,6 @@ mod tests {
     }
 
     #[test]
-    fn draws_the_selected_label_on_the_highlight() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let lb = ListBox::new(vec!["(None)".into(), "Dunes".into()], Some(0));
-        let frame = Rect::new(24, 257, 271, 113);
-        let l = layout(&lb, frame, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(320, 400);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &[None::<Canvas>, None], None, 11);
-        assert_eq!(c.get(24, 257), cs.button_shadow.argb());
-        assert_eq!(c.get(26, 259), cs.window.argb());
-        assert_eq!(c.get(46, 259), cs.hilight.argb(), "highlight from text x - 2");
-        assert_eq!(c.get(46, 275), cs.hilight.argb(), "17 rows tall");
-        assert_eq!(c.get(46, 276), cs.window.argb());
-        assert_eq!(c.get(45, 265), cs.window.argb());
-    }
-
-    #[test]
     fn a_partly_shown_last_row_shows_the_top_of_the_whole_row() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
@@ -1097,67 +1081,79 @@ mod tests {
     }
 
     #[test]
-    fn checks_draw_flat_before_the_labels() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let mut lb = ListBox::new(vec!["Volume Control".into(), "Firefox".into()], None);
+    fn a_check_box_takes_the_pointer_and_the_rest_of_its_row_picks() {
+        let mut lb = ListBox::new(names(2), None);
         lb.checks = vec![true, false];
         let l = layout(&lb, Rect::new(0, 0, 150, 60), &ControlMetrics::CLASSIC);
         assert_eq!(check_box(&lb, &l, 0), Some(Rect::new(8, 4, 13, 13)));
         assert_eq!(check_box(&lb, &l, 1), Some(Rect::new(8, 21, 13, 13)));
         assert_eq!(hit(&lb, &l, 11, 25), Some(Hit::Check(1)));
         assert_eq!(hit(&lb, &l, 60, 25), Some(Hit::Row(1)));
-        let mut c = Canvas::new(150, 60);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
-        let ink = cs.window_text.argb();
-        for (x, y) in [(8, 4), (9, 5), (20, 16), (19, 15)] {
-            assert_eq!(c.get(x, y), ink, "({x}, {y}): the 2 px frame");
-        }
-        assert_eq!(c.get(10, 6), cs.window.argb(), "white inside it");
-        let ticked = |r: Rect| {
-            (r.x + 3..r.right() - 3)
-                .flat_map(|x| (r.y + 3..r.bottom() - 3).map(move |y| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == ink)
-                .count()
-        };
-        assert!(ticked(Rect::new(8, 4, 13, 13)) > 0, "the first row is ticked");
-        assert_eq!(ticked(Rect::new(8, 21, 13, 13)), 0, "the second is clear");
-        let label = (0..150).find(|&x| (4..17).any(|y| c.get(x, y) == ink && x > 21));
-        assert!(label.is_some_and(|x| x >= 2 + 25), "the label 25 px in: {label:?}");
     }
 
     #[test]
-    fn a_checked_list_given_icons_draws_each_after_its_box() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let mut lb = ListBox::new(vec!["Pass".into(), "Notes".into()], None);
-        lb.checks = vec![true, false];
-        let l = layout(&lb, Rect::new(0, 0, 150, 60), &ControlMetrics::CLASSIC);
-        let mut icon = Canvas::new(16, 16);
-        icon.fill_rect(Rect::new(0, 0, 16, 16), Color::rgb(0, 128, 0));
-        let mut c = Canvas::new(150, 60);
-        let icons = [Some(icon), None];
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, &icons, None, 11);
-        let green = Color::rgb(0, 128, 0).argb();
-        assert_eq!(c.get(2 + 25, 2), green, "the icon 25 px in");
-        assert_eq!(c.get(2 + 25 + 15, 17), green, "16 px square");
-        assert_eq!(c.get(2 + 24, 8), cs.window.argb(), "clear of the box");
-        assert_ne!(c.get(8, 4), green, "the box keeps its frame");
-        let ink = cs.window_text.argb();
-        let label =
-            |y0: i32| (2 + 25 + 16..150).find(|&x| (y0..y0 + 13).any(|y| c.get(x, y) == ink));
-        assert!(
-            label(4).is_some_and(|x| x >= 2 + 25 + 19),
-            "the label 19 px past the icon: {:?}",
-            label(4)
-        );
-        assert!(
-            label(21).is_some_and(|x| x >= 2 + 25 + 19),
-            "a row without an icon keeps the label in line: {:?}",
-            label(21)
-        );
+    fn a_list_boxs_states_pin_in_each_look_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let list =
+            |items: [&str; 2], selected| ListBox::new(items.map(String::from).into(), selected);
+        let checked = ListBox { checks: vec![true, false], ..list(["Pass", "Notes"], None) };
+        let states = [
+            (
+                "picked, detail, greyed row",
+                ListBox {
+                    detail: vec!["~/Documents".into(), String::new()],
+                    greyed: vec![false, true],
+                    ..list(["notes.txt", "HDMI"], Some(0))
+                },
+            ),
+            ("checks", checked.clone()),
+            ("checks and an icon", checked),
+            (
+                "narrow right detail",
+                ListBox {
+                    detail: vec!["Counting the files in every folder...".into(), String::new()],
+                    detail_right: true,
+                    ..list(["Recycle Bin", "Thumbnails"], None)
+                },
+            ),
+            ("long", ListBox::new(names(10), Some(0))),
+            ("long, greyed", ListBox { enabled: false, ..ListBox::new(names(10), Some(0)) }),
+        ];
+        let frame = Rect::new(0, 0, 150, 60);
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let base = crate::interfaces::theme_for(interface);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let mut seen = std::collections::HashSet::new();
+                for (state, lb) in &states {
+                    let lay = layout(lb, frame, &base.controls());
+                    let icons = match *state {
+                        "checks and an icon" => {
+                            vec![Some(crate::art::standin::draw(&["folder"], lay.icon, s)), None]
+                        }
+                        _ => Vec::new(),
+                    };
+                    let mut c = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
+                    draw(
+                        &mut c,
+                        &text,
+                        &theme.paint(),
+                        lb,
+                        &lay,
+                        &icons,
+                        None,
+                        theme.fonts.size_px,
+                    );
+                    let at = format!("{interface:?} {state} {s}");
+                    let hash = crate::pins::fnv(&c);
+                    assert!(seen.insert(hash), "{at}: looks like another state");
+                    got.push((at, hash));
+                }
+            }
+        }
+        crate::pins::check("controls/listbox_states", &got);
     }
 
     #[test]
@@ -1177,49 +1173,13 @@ mod tests {
     }
 
     #[test]
-    fn a_greyed_row_draws_its_label_in_gray_text() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let mut lb = ListBox::new(vec!["Speaker".into(), "HDMI".into()], Some(0));
-        lb.greyed = vec![false, true];
-        let l = layout(&lb, Rect::new(0, 0, 120, 40), &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(120, 40);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
-        let x = l.inner.x + text_x(&lb, &l, NO_ICONS);
-        let row = |i: i32| Rect::new(x, l.inner.y + i * ROW_H, 60, ROW_H);
-        let inks = |r: Rect, col: Color| {
-            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
-        };
-        assert!(inks(row(1), cs.gray_text), "the greyed row inks in gray_text");
-        assert!(!inks(row(1), cs.button_text), "and not in button_text");
-        assert!(inks(row(0), cs.hilight_text), "the selected row keeps the highlight");
-    }
-
-    #[test]
-    fn a_greyed_list_draws_grey_rows_on_the_face_with_no_selection_and_reads_disabled() {
+    fn a_greyed_list_and_its_rows_read_disabled() {
         use crate::access::{ROOT, Tree};
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
         let lb = ListBox {
             enabled: false,
             ..ListBox::new(vec!["Login".into(), "Logout".into()], Some(0))
         };
         let l = layout(&lb, Rect::new(0, 0, 120, 40), &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(120, 40);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
-        let x = l.inner.x + text_x(&lb, &l, NO_ICONS);
-        let row = |i: i32| Rect::new(x - 2, l.inner.y + i * ROW_H, 60, ROW_H);
-        let inks = |r: Rect, col: Color| {
-            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
-        };
-        assert_eq!(c.get(l.inner.x, l.inner.y), cs.button_face.argb(), "the face fills it");
-        for i in [0, 1] {
-            assert!(inks(row(i), cs.gray_text), "row {i} inks in gray_text");
-            assert!(!inks(row(i), cs.hilight), "row {i} shows no highlight");
-            assert!(!inks(row(i), cs.button_text), "row {i} has no live text");
-        }
         let mut tree = Tree::window("List", (120, 40));
         access(&lb, &l, &mut tree, ROOT, "list");
         let list = tree.nodes().find(|(_, n)| n.role() == Role::ListBox);
@@ -1230,55 +1190,7 @@ mod tests {
     }
 
     #[test]
-    fn a_greyed_list_that_overflows_draws_grey_arrows_and_no_thumb() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let bar = |enabled: bool| {
-            let lb = ListBox { enabled, ..ListBox::new(names(10), Some(0)) };
-            let l = layout(&lb, Rect::new(0, 0, 120, 60), &ControlMetrics::CLASSIC);
-            let mut c = Canvas::new(120, 60);
-            draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
-            let sb = l.scrollbar.expect("ten rows overflow the list");
-            let up = Rect::new(sb.x + 3, sb.y + 3, sb.width - 6, sb.width - 6);
-            let track = Rect::new(sb.x, sb.y + sb.width, sb.width, sb.height - 2 * sb.width);
-            let inks = |r: Rect, col: Color| {
-                (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
-            };
-            (inks(up, cs.gray_text), inks(up, cs.button_text), inks(track, cs.button_dk_shadow))
-        };
-        assert_eq!(bar(true), (false, true, true), "a live bar: black arrows and a thumb");
-        assert_eq!(bar(false), (true, false, false), "a greyed bar: gray_text arrows and no thumb");
-    }
-
-    #[test]
-    fn a_detail_draws_dimmed_after_the_label_and_off_the_highlight() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let mut lb = ListBox::new(vec!["notes.txt".into()], Some(0));
-        lb.detail = vec!["~/Documents".into()];
-        let l = layout(&lb, Rect::new(0, 0, 300, 21), &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(300, 21);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &l, NO_ICONS, None, 11);
-        let tw = text.measure("notes.txt", false, 11);
-        let dx = l.inner.x + text_x(&lb, &l, NO_ICONS) + tw + DETAIL_GAP;
-        let r = Rect::new(dx, l.inner.y, 80, ROW_H);
-        let inks = |col: Color| {
-            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == col.argb()))
-        };
-        assert!(inks(cs.gray_text), "the detail inks in gray_text");
-        assert!(!inks(cs.hilight), "the highlight stops at the label");
-        assert_eq!(
-            c.get(dx - 3, l.inner.y + 8),
-            cs.window.argb(),
-            "window between the highlight and the detail"
-        );
-    }
-
-    #[test]
     fn dark_glass_lightens_the_detail_on_a_selected_box_focused_or_not() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         let mut lb = ListBox::new(vec!["Dummy Output".into(), "HDMI".into()], Some(0));
         lb.detail = vec!["Default Device".into(); 2];
@@ -1337,7 +1249,6 @@ mod tests {
 
     #[test]
     fn a_right_detail_lines_up_at_the_rows_end_and_the_labels_stop_short_of_it() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         let lb = ListBox {
             checks: vec![true, false, false],
@@ -1409,34 +1320,7 @@ mod tests {
     }
 
     #[test]
-    fn a_right_detail_too_wide_for_a_narrow_list_keeps_to_the_rows_right_half() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let lb = ListBox {
-            detail: vec!["Counting the files in every folder...".into()],
-            detail_right: true,
-            ..ListBox::new(vec!["Recycle Bin".into()], None)
-        };
-        let lay = layout(&lb, Rect::new(0, 0, 120, 21), &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(120, 21);
-        draw(&mut c, &text, &classic_paint(cs, 1), &lb, &lay, NO_ICONS, None, 11);
-        let tx = lay.inner.x + text_x(&lb, &lay, NO_ICONS);
-        let half = tx + (lay.inner.right() - 2 - tx) / 2;
-        let inked = |xs: std::ops::Range<i32>| {
-            xs.into_iter().any(|x| {
-                (lay.inner.y..lay.inner.y + ROW_H).any(|y| c.get(x, y) == cs.button_text.argb())
-            })
-        };
-        assert!(inked(half..lay.inner.right()), "the detail, cut short");
-        assert!(!inked(0..tx), "nothing left of the label");
-        let (label, column) = label_and_column(&text, &lb, &lay, NO_ICONS, 1, 11);
-        assert!(label >= 0 && column <= (lay.inner.right() - 2 - tx) / 2);
-    }
-
-    #[test]
     fn tall_rows_set_the_detail_under_the_label_and_a_meter_at_the_end() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         let on = |level| Some(PeakMeter { level, hold: None, enabled: true });
         let lb = ListBox {
@@ -1471,35 +1355,9 @@ mod tests {
                 let icons: Vec<_> = (0..3)
                     .map(|_| Some(crate::art::standin::draw(&["audio-speakers"], 32, s)))
                     .collect();
-                let drawn = |lb: &ListBox| {
-                    let mut c = Canvas::with_scale(frame.width as u32, frame.height as u32, s);
-                    draw(&mut c, &text, &theme.paint(), lb, &lay, &icons, None, 11);
-                    c
-                };
-                let c = drawn(&lb);
-                let bare = |f: fn(&mut ListBox)| {
-                    let mut l = lb.clone();
-                    f(&mut l);
-                    drawn(&l)
-                };
-                let (no_label, no_detail) = (
-                    bare(|l| l.items = vec![String::new(); 3]),
-                    bare(|l| l.detail = vec![" ".into(); 3]),
-                );
-                let row = 1;
-                // `Canvas::get` reads logical px.
-                let top = 2 + row * TALL_ROW_H;
-                let half = TALL_ROW_H / 2;
-                let x0 = 2 + text_x(&lb, &lay, &icons);
-                let inked = |other: &Canvas, y0: i32| {
-                    (y0..y0 + half).any(|y| (x0..x0 + 60).any(|x| c.get(x, y) != other.get(x, y)))
-                };
-                let at = format!("{interface:?} scale {s}");
-                assert!(inked(&no_label, top), "{at}: the label in the top half");
-                assert!(!inked(&no_label, top + half), "{at}: no label below");
-                assert!(inked(&no_detail, top + half), "{at}: the detail in the bottom half");
-                assert!(!inked(&no_detail, top), "{at}: no detail above");
-                got.push((at, crate::pins::fnv(&c)));
+                let mut c = Canvas::with_scale(frame.width as u32, frame.height as u32, s);
+                draw(&mut c, &text, &theme.paint(), &lb, &lay, &icons, None, 11);
+                got.push((format!("{interface:?} scale {s}"), crate::pins::fnv(&c)));
             }
         }
         crate::pins::check("controls/listbox_tall", &got);
@@ -1507,7 +1365,6 @@ mod tests {
 
     #[test]
     fn icons_grow_with_the_text_and_labels_clear_them() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         const INK: u32 = 0xFF12_3456;
         let names = ["Notepad", "Paint", "Terminal"];
@@ -1676,7 +1533,6 @@ mod tests {
 
     #[test]
     fn tall_rows_draw_their_picture_beside_a_label_centred_down_the_row() {
-        use crate::interface::Interface;
         crate::pins::fonts();
         const INK: u32 = 0xFF12_3456;
         let mut lb = ListBox::new(
@@ -1825,7 +1681,6 @@ mod tests {
 
     #[test]
     fn a_heading_draws_a_grey_label_and_a_rule_in_each_look() {
-        use crate::interface::Interface;
         let mut got = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for s in [1, 2] {

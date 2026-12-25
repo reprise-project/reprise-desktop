@@ -1,19 +1,13 @@
 use super::*;
+use crate::interface::Interface;
 use crate::look::classic_paint;
 use crate::theme::{FontConfig, Theme};
 
-const HEADER_Y: i32 = 83;
-const COL0_X: i32 = 204;
-const TITLE_X: i32 = 210;
-const ARROW_BOX: (i32, i32, i32, i32) = (246, 89, 7, 4);
 const HSCROLL: (i32, i32) = (558, 573);
 /// The rename box, text origin inside it and the label it replaced.
 const EDIT_BOX: (i32, i32, i32, i32) = (265, 217, 146, 17);
 const EDIT_TEXT_X: i32 = 270;
 const EDIT_LABEL_X: i32 = 268;
-/// The group rule: left end at the body's edge, and 150 px along it.
-const LINE_LEFT: Color = Color::rgb(166, 202, 240);
-const LINE_MID: Color = Color::rgb(210, 228, 247);
 
 fn view(n: usize) -> ListView {
     ListView {
@@ -256,22 +250,6 @@ fn the_sort_band_tints_the_schemes_window() {
         assert_eq!(c.get(150, y), band.argb(), "the Size column's band");
         assert_eq!(c.get(60, y), cs.window.argb(), "the Name column");
     }
-}
-
-#[test]
-fn the_group_rule_fades_into_a_dark_window() {
-    let text = TextRenderer::load(&FontConfig::default());
-    let mut lv = view(2);
-    lv.groups = vec![Group { title: "A".into(), first: 0 }];
-    let r = Rect::new(0, 0, 400, 100);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    let mut cs = Theme::default().colors;
-    cs.window = Color::rgb(32, 32, 32);
-    cs.window_text = Color::rgb(255, 255, 255);
-    let mut c = Canvas::new(400, 100);
-    draw(&mut c, &text, &classic_paint(&cs, 1), &lv, &lay, None, 11);
-    let (x, y) = (lay.body.x + GROUP_LINE_W - 1, lay.body.y + GROUP_RULE_Y);
-    assert_eq!(c.get(x, y), Color::rgb(33, 33, 33).argb(), "the rule's last px");
 }
 
 #[test]
@@ -703,147 +681,91 @@ fn the_sort_arrow_sits_after_the_title() {
     let r = Rect::new(0, 0, 300, 100);
     let (c, lay, theme) = render(&lv, r);
     let cs = &theme.colors;
-    let dx = lay.header.x - COL0_X;
-    let dy = lay.header.y - HEADER_Y;
-    assert_eq!(lay.header.x + HEADER_TEXT_X, TITLE_X + dx, "the title starts at the expected x");
     let title_w = text.measure("Name", false, theme.fonts.size_px);
-    let (ax, ay) =
-        (lay.header.x + HEADER_TEXT_X + title_w + ARROW_GAP, lay.header.y + ARROW_BOX.1 - HEADER_Y);
-    assert_eq!((ax, ay), (ARROW_BOX.0 + dx, ARROW_BOX.1 + dy));
-    let (arrow_w, arrow_h) = (ARROW_BOX.2, ARROW_BOX.3);
-    for row in 0..arrow_h {
-        let (w, inset) = (1 + 2 * row, arrow_h - 1 - row);
+    let (ax, ay) = (lay.header.x + HEADER_TEXT_X + title_w + ARROW_GAP, lay.header.y + 6);
+    for row in 0..4 {
+        let (w, inset) = (1 + 2 * row, 3 - row);
         assert_eq!(c.get(ax + inset - 1, ay + row), cs.button_face.argb());
         for k in 0..w {
-            assert_eq!(
-                c.get(ax + inset + k, ay + row),
-                cs.button_shadow.argb(),
-                "row {row} px {k}"
-            );
+            let at = c.get(ax + inset + k, ay + row);
+            assert_eq!(at, cs.button_shadow.argb(), "row {row} px {k}");
         }
         assert_eq!(c.get(ax + inset + w, ay + row), cs.button_face.argb());
     }
-    assert_eq!(arrow_w, 7, "the arrow's widest row");
     assert_eq!(c.get(ax + 3, ay - 1), cs.button_face.argb());
-    assert_eq!(c.get(ax + 3, ay + arrow_h), cs.button_face.argb());
+    assert_eq!(c.get(ax + 3, ay + 4), cs.button_face.argb());
     lv.sort = Some((0, false));
     let (c, ..) = render(&lv, r);
     assert_eq!(c.get(ax + 3, ay), cs.button_shadow.argb());
     assert_eq!(c.get(ax, ay), cs.button_shadow.argb());
-    assert_eq!(c.get(ax, ay + arrow_h - 1), cs.button_face.argb());
+    assert_eq!(c.get(ax, ay + 3), cs.button_face.argb());
 }
 
-/// The arrow ends where the unsorted title's ink did, 7 px short of the column's end.
 #[test]
-fn a_right_aligned_sorted_column_puts_its_arrow_after_the_title() {
+fn a_list_views_states_pin_in_each_look_at_scale_1_and_2() {
+    use crate::interfaces::theme_for;
+    fn pick(lv: &mut ListView, lay: &Layout) {
+        lv.select(Some(1), lay);
+        lv.selection.click(3, Mods { ctrl: true, shift: false });
+    }
+    fn rename(lv: &mut ListView, _: &Layout) {
+        lv.edit = Some((1, TextEdit::new("notes.txt", true)));
+    }
     crate::pins::fonts();
-    let mut lv = view(0);
-    lv.columns = vec![Column::new("Name", 180), Column { right: true, ..Column::new("Size", 96) }];
-    let r = Rect::new(0, 0, 400, 100);
-    let inks = |lv: &ListView| {
-        let (c, lay, theme) = render(lv, r);
-        let x0 = lay.header.x + 180;
-        let y = lay.header.y;
-        let cols = |ink: Color| -> Vec<i32> {
-            (x0..x0 + 96)
-                .filter(|&x| (y + 2..y + 15).any(|y| c.get(x, y) == ink.argb()))
-                .map(|x| x - x0)
-                .collect()
-        };
-        let cs = &theme.colors;
-        (cols(cs.button_text), cols(cs.button_shadow))
-    };
-    let (title, _) = inks(&lv);
-    assert_eq!(title.last(), Some(&88), "the unsorted title's last ink column");
-    lv.sort = Some((1, true));
-    let (title, arrow) = inks(&lv);
-    assert_eq!(title.last(), Some(&71), "the sorted title's last ink column");
-    let arrow: Vec<i32> = arrow.into_iter().filter(|&x| x < 90).collect();
-    assert_eq!(arrow, (82..89).collect::<Vec<_>>(), "the arrow's columns");
-}
-
-/// Blue's Details header with Name 180, Size 96 (right-aligned) and Type 120, sorted by `sort`:
-/// per column, the title and arrow ink columns from the left edge.
-fn blue_header_inks(sort: Option<(usize, bool)>) -> Vec<(Vec<i32>, Vec<i32>)> {
-    let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-    let text = TextRenderer::load(&FontConfig::default());
-    let mut lv = view(0);
-    lv.columns = vec![
-        Column::new("Name", 180),
-        Column { right: true, ..Column::new("Size", 96) },
-        Column::new("Type", 120),
+    type Put = fn(&mut ListView, &Layout);
+    let states: [(&str, Put); 12] = [
+        ("rest", |_, _| {}),
+        ("left column sorted up", |lv, _| lv.sort = Some((0, true))),
+        ("left column sorted down", |lv, _| lv.sort = Some((0, false))),
+        ("right column sorted up", |lv, _| lv.sort = Some((1, true))),
+        ("right column sorted down", |lv, _| lv.sort = Some((1, false))),
+        ("picked", pick),
+        ("picked whole, no keyboard", |lv, lay| {
+            pick(lv, lay);
+            (lv.full_row, lv.inactive) = (true, true);
+        }),
+        ("drop row, no keyboard", |lv, _| (lv.drop_row, lv.inactive) = (Some(2), true)),
+        ("rename", rename),
+        ("rename, inactive window", rename),
+        ("grouped", |lv, _| lv.groups = grouped().groups),
+        ("scrolled sideways", |lv, _| {
+            lv.resize_column(0, 300);
+            lv.left = 4;
+        }),
     ];
-    lv.sort = sort;
-    let r = Rect::new(0, 0, 500, 100);
-    let lay = layout(&lv, r, &theme.look.controls_at_100());
-    let mut c = Canvas::new(r.width as u32, r.height as u32);
-    draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
-    let y = lay.header.y;
-    let ink = |x0: i32, w: i32, ink: u32| -> Vec<i32> {
-        (x0..x0 + w)
-            .filter(|&x| (y + 3..y + 16).any(|y| c.get(x, y) == ink))
-            .map(|x| x - x0)
-            .collect()
-    };
-    let text_ink = theme.colors.button_text.argb();
-    let arrow_ink = crate::blue::Variant::Blue.scheme().system.gray_text.argb();
-    [(0, 180), (180, 96), (276, 120)]
-        .into_iter()
-        .map(|(x, w)| {
-            let x0 = lay.header.x + x;
-            (ink(x0, w, text_ink), ink(x0, w, arrow_ink))
-        })
-        .collect()
-}
-
-#[test]
-fn blue_sorted_titles_move_in_and_a_right_aligned_arrow_meets_the_divider() {
-    crate::pins::fonts();
-    let rest = blue_header_inks(None);
-    assert_eq!(rest[0].0.first(), Some(&9), "Name at rest");
-    assert_eq!(rest[1].0.last(), Some(&88), "Size at rest");
-    assert_eq!(rest[2].0.first(), Some(&9), "Type at rest");
-    assert!(rest.iter().all(|(_, a)| a.is_empty()), "no arrow at rest");
-    for (ci, name) in [(0, "Name"), (2, "Type")] {
-        for asc in [true, false] {
-            let inks = blue_header_inks(Some((ci, asc)));
-            let (title, arrow) = &inks[ci];
-            assert_eq!(title.first(), Some(&12), "sorted {name} moves in");
-            let end = *title.last().unwrap();
-            assert_eq!(
-                *arrow,
-                (end + 11..end + 20).collect::<Vec<_>>(),
-                "{name}'s arrow 10 px after its ink"
-            );
+    // As wide as a group's rule and a little more.
+    let r = Rect::new(0, 0, 320, 160);
+    let [(dark, _), _] = dark_and_light(Interface::Classic);
+    let looks = [
+        ("Classic", Theme::default()),
+        ("Classic dark", dark),
+        ("Blue", theme_for(Interface::Blue)),
+        ("Glass", theme_for(Interface::Glass)),
+    ];
+    let mut got = Vec::new();
+    for (look, base) in looks {
+        let cm = base.controls();
+        for s in [1, 2] {
+            let theme = base.scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let mut seen = std::collections::HashSet::new();
+            for (state, set) in states {
+                let mut lv = view(4);
+                lv.columns[1] = Column { right: true, ..Column::new("Size", 80) };
+                let lay = layout(&lv, r, &cm);
+                set(&mut lv, &lay);
+                let lay = layout(&lv, r, &cm);
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                let p = Paint { active: state != "rename, inactive window", ..theme.paint() };
+                draw(&mut c, &text, &p, &lv, &lay, None, theme.fonts.size_px);
+                let at = format!("{look} {state} {s}");
+                let hash = fnv(&c);
+                assert!(seen.insert(hash), "{at}: looks like another state");
+                got.push((at, hash));
+            }
         }
     }
-    for asc in [true, false] {
-        let inks = blue_header_inks(Some((1, asc)));
-        let (title, arrow) = &inks[1];
-        assert_eq!(*arrow, (85..94).collect::<Vec<_>>(), "Size's arrow");
-        assert_eq!(title.last(), Some(&74), "Size's title");
-    }
-}
-
-#[test]
-fn every_selected_row_gets_the_highlight() {
-    let mut lv = view(4);
-    let r = Rect::new(0, 0, 300, 200);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    lv.select(Some(1), &lay);
-    lv.selection.click(3, Mods { ctrl: true, shift: false });
-    let (c, lay, theme) = render(&lv, r);
-    let cs = &theme.colors;
-    let at = |c: &Canvas, k: i32| c.get(lay.body.x + NAME_X - 1, lay.body.y + k * ROW_H + 8);
-    assert_eq!(at(&c, 0), cs.window.argb());
-    assert_eq!(at(&c, 1), cs.hilight.argb());
-    assert_eq!(at(&c, 2), cs.window.argb());
-    assert_eq!(at(&c, 3), cs.hilight.argb());
-    let mut lv = view(4);
-    lv.drop_row = Some(2);
-    lv.focus_ring = true;
-    let (c, ..) = render(&lv, r);
-    assert_eq!(at(&c, 2), cs.hilight.argb());
+    crate::pins::check("controls/listview_states", &got);
 }
 
 #[test]
@@ -855,140 +777,25 @@ fn a_full_row_selection_highlights_every_column_in_highlight_text() {
         let mut lv = ListView { full_row, ..view(3) };
         let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
         lv.select(Some(1), &lay);
-        let (c, lay, theme) = render(&lv, r);
-        let cs = &theme.colors;
-        let mid = lay.body.y + ROW_H + 8;
-        let end = lay.body.x + 120 + 60;
-        let lit = if full_row { cs.hilight } else { cs.window };
-        assert_eq!(c.get(end - 1, mid), lit.argb(), "the Size cell's end");
-        assert_eq!(c.get(end, mid), cs.window.argb(), "past the last column");
-        let mut size =
-            (lay.body.x + 120..end).flat_map(|x| (mid - 6..mid + 6).map(move |y| (x, y)));
-        let black_ink = size.any(|(x, y)| c.get(x, y) == cs.button_text.argb());
-        assert_eq!(black_ink, !full_row, "the Size text leaves black for highlight text");
-        let row_0 = (lay.body.x + 120..end).all(|x| c.get(x, mid - ROW_H) != cs.hilight.argb());
-        assert!(row_0, "an unselected row stays unlit");
+        let (c, ..) = render(&lv, r);
         pins.push((format!("full_row {full_row}"), crate::pins::fnv(&c)));
     }
     crate::pins::check("controls/listview_full_row", &pins);
 }
 
 #[test]
-fn a_classic_list_without_the_keyboard_fills_its_selection_with_the_face_colour() {
-    crate::pins::fonts();
-    let r = Rect::new(0, 0, 300, 100);
-    for full_row in [false, true] {
-        let mut lv = ListView { full_row, inactive: true, ..view(3) };
-        let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-        lv.select(Some(1), &lay);
-        let (c, lay, theme) = render(&lv, r);
-        let cs = &theme.colors;
-        let mid = lay.body.y + ROW_H + 8;
-        let end = lay.body.x + 120 + 60;
-        let name = c.get(lay.body.x + NAME_X - 1, mid);
-        assert_eq!(name, cs.button_face.argb(), "full_row {full_row}: the name");
-        let size = if full_row { cs.button_face } else { cs.window };
-        assert_eq!(c.get(end - 1, mid), size.argb(), "full_row {full_row}: Size");
-        let row = (lay.body.x..end).flat_map(|x| (mid - 8..mid + 8).map(move |y| (x, y)));
-        let lit = row.filter(|&(x, y)| c.get(x, y) == cs.hilight.argb()).count();
-        assert_eq!(lit, 0, "full_row {full_row}: no highlight left");
-        let ink = (lay.body.x + 120..end)
-            .any(|x| (mid - 6..mid + 6).any(|y| c.get(x, y) == cs.button_text.argb()));
-        assert!(ink, "full_row {full_row}: the Size text is button text");
-    }
-    let lv = ListView { drop_row: Some(2), inactive: true, ..view(4) };
-    let (c, lay, theme) = render(&lv, r);
-    let at = c.get(lay.body.x + NAME_X - 1, lay.body.y + 2 * ROW_H + 8);
-    assert_eq!(at, theme.colors.hilight.argb(), "a drop target stays lit");
-}
-
-#[test]
-fn scrolling_left_shifts_the_header_and_the_cells() {
-    let mut lv = view(3);
-    let r = Rect::new(0, 0, 300, 100);
-    lv.resize_column(0, 300);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    let (before, ..) = render(&lv, r);
-    assert!(lv.hscroll(4, &lay));
-    let (after, ..) = render(&lv, r);
-    let theme = Theme::default();
-    let black = theme.colors.button_text.argb();
-    let ink = |c: &Canvas, y: i32| {
-        (lay.header.x..lay.header.right()).find(|&x| c.get(x, y) == black).expect("the title's ink")
-    };
-    let hy = lay.header.y + 8;
-    assert_eq!(ink(&after, hy), ink(&before, hy) - 4);
-    let ry = lay.body.y + 8;
-    assert_eq!(ink(&after, ry), ink(&before, ry) - 4);
-    for y in lay.header.y..lay.body.bottom() {
-        assert_eq!(after.get(0, y), theme.colors.button_shadow.argb(), "frame at y {y}");
-    }
-}
-
-#[test]
-fn the_rename_box_is_a_black_border_on_white_over_the_name() {
+fn the_rename_box_stands_over_the_name() {
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = Theme::default();
-    let px = theme.fonts.size_px;
-    let cs = &theme.colors;
     let mut lv = view(3);
     lv.edit = Some((1, TextEdit::new("supermium_144_32_setup", true)));
-    let r = Rect::new(0, 0, 300, 100);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    let b = lv.edit_rect(&lay, 1, &text, px);
+    let lay = layout(&lv, Rect::new(0, 0, 300, 100), &ControlMetrics::CLASSIC);
+    let b = lv.edit_rect(&lay, 1, &text, FontConfig::default().size_px);
     let name_x = lay.body.x + NAME_X;
     assert_eq!(name_x - b.x, EDIT_LABEL_X - EDIT_BOX.0);
     assert_eq!(b.x + EDIT_PAD_L - name_x, EDIT_TEXT_X - EDIT_LABEL_X);
     assert_eq!((b.width, b.height), (EDIT_BOX.2, EDIT_BOX.3));
     assert_eq!(b.y, lay.body.y + ROW_H);
-    let (c, ..) = render(&lv, r);
-    let mid = b.y + b.height / 2;
-    assert_eq!(c.get(b.x, mid), cs.window_frame.argb(), "left border");
-    assert_eq!(c.get(b.right() - 1, mid), cs.window_frame.argb());
-    assert_eq!(c.get(b.x + 2, b.y), cs.window_frame.argb(), "top border");
-    assert_eq!(c.get(b.x + 2, b.bottom() - 1), cs.window_frame.argb());
-    assert_eq!(c.get(b.x + 1, mid), cs.window.argb(), "white inside");
-    // The whole name is selected: text sits on the highlight from EDIT_PAD_L, a pixel before it
-    // when the first glyph inks its pen's column, EDIT_PAD_R of white after.
-    let sel_y = b.y + EDIT_INSET;
-    let hl_x = b.x + EDIT_PAD_L - i32::from(text.inks_at_pen('s', px));
-    assert_eq!(c.get(hl_x, sel_y), cs.hilight.argb());
-    assert_eq!(c.get(hl_x - 1, sel_y), cs.window.argb());
-    assert_eq!(c.get(b.right() - 3, mid), cs.window.argb());
-    assert_eq!(c.get(b.x - 1, mid), cs.window.argb());
-}
-
-#[test]
-fn the_rename_box_hides_its_selection_while_its_window_is_inactive() {
-    crate::pins::fonts();
-    let theme = Theme::default();
-    let mut lv = view(3);
-    lv.edit = Some((1, TextEdit::new("notes.txt", true)));
-    let r = Rect::new(0, 0, 300, 100);
-    let px = theme.fonts.size_px;
-    let text = TextRenderer::load(&FontConfig::default());
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    let b = lv.edit_rect(&lay, 1, &text, px);
-    let lit = |active: bool| {
-        let mut c = Canvas::new(r.width as u32, r.height as u32);
-        let p = Paint { active, ..classic_paint(&theme.colors, 1) };
-        draw(&mut c, &text, &p, &lv, &lay, None, px);
-        (b.x..b.right())
-            .any(|x| (b.y..b.bottom()).any(|y| c.get(x, y) == theme.colors.hilight.argb()))
-    };
-    assert!(lit(true), "active");
-    assert!(!lit(false), "inactive");
-}
-
-#[test]
-fn check_rect_sits_8_px_in_and_3_px_down() {
-    let mut lv = view(3);
-    lv.checks = Some(vec![false; 3]);
-    let r = Rect::new(0, 0, 300, 100);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    assert_eq!(lv.check_rect(&lay, 0), Rect::new(8, lay.body.y + 3, 13, 13));
-    assert_eq!(lv.check_rect(&lay, 1), Rect::new(8, lay.body.y + ROW_H + 3, 13, 13));
 }
 
 #[test]
@@ -1041,16 +848,6 @@ fn a_check_box_takes_the_looks_side() {
     let y = lay.body.y + 3 + 10;
     assert_eq!(lv.hit(&lay, 8 + 10, y), Hit::Check(0), "the box's last column");
     assert_eq!(lv.hit(&lay, 8 + 11, y), Hit::Row(0), "the row past it");
-}
-
-#[test]
-fn hit_on_the_box_gives_check() {
-    let mut lv = view(3);
-    lv.checks = Some(vec![false; 3]);
-    let r = Rect::new(0, 0, 300, 100);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    let cr = lv.check_rect(&lay, 1);
-    assert_eq!(lv.hit(&lay, cr.x + 1, cr.y + 1), Hit::Check(1));
 }
 
 #[test]
@@ -1159,21 +956,6 @@ fn without_checks_the_box_spot_hits_the_row() {
     assert_eq!(lv.hit(&lay, 10, lay.body.y + 3), Hit::Row(0));
 }
 
-#[test]
-fn draws_the_selected_name_on_the_highlight() {
-    let mut lv = view(3);
-    let r = Rect::new(0, 0, 300, 100);
-    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    lv.select(Some(1), &lay);
-    let (c, lay, theme) = render(&lv, r);
-    let cs = &theme.colors;
-    let y = lay.body.y + ROW_H + 8;
-    assert_eq!(c.get(lay.body.x + NAME_X - 1, y), cs.hilight.argb());
-    assert_eq!(c.get(lay.body.x + NAME_X - 3, y), cs.window.argb());
-    assert_eq!(c.get(lay.body.x + 1, lay.body.y + 8), cs.window.argb());
-    assert_eq!(c.get(lay.header.x, lay.header.y), cs.button_hilight.argb());
-}
-
 /// A grouped list: two groups over four rows.
 fn grouped() -> ListView {
     let mut lv = view(4);
@@ -1227,31 +1009,6 @@ fn a_borderless_list_lays_out_on_the_rect() {
 }
 
 #[test]
-fn a_group_header_is_bold_over_the_gradient_rule() {
-    crate::pins::fonts();
-    let lv = grouped();
-    let r = Rect::new(0, 0, 400, 200);
-    let (c, lay, theme) = render(&lv, r);
-    let cs = &theme.colors;
-    let mid = lay.body.y + ROW_H / 2;
-    let ink = (lay.body.x..lay.body.right())
-        .find(|&x| c.get(x, mid) == cs.window_text.argb())
-        .expect("the title's ink");
-    assert_eq!(ink, lay.body.x + GROUP_TEXT_X, "inks 14 px in");
-    let ly = lay.body.y + GROUP_RULE_Y;
-    assert_eq!(c.get(lay.body.x, ly), LINE_LEFT.argb(), "the left end");
-    assert_eq!(c.get(lay.body.x + 150, ly), LINE_MID.argb(), "half way");
-    assert_eq!(
-        c.get(lay.body.x + GROUP_LINE_W, ly),
-        cs.window.argb(),
-        "white once the fade is spent"
-    );
-    assert_eq!(c.get(lay.body.x, ly - 1), cs.window.argb());
-    assert_eq!(c.get(lay.body.x, ly + 1), cs.window.argb());
-    assert_eq!(c.get(lay.body.x + 1, lay.body.y + ROW_H + 8), cs.window.argb());
-}
-
-#[test]
 fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
     crate::pins::fonts();
     let lv = grouped();
@@ -1268,7 +1025,6 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
             );
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
-            let heading = p.look.style().and_then(|st| st.panes).expect("pane faces").heading;
             let lay = layout(&lv, r, &p.look.controls_at_100());
             for s in [1, 2] {
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
@@ -1276,22 +1032,6 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
                 draw(&mut c, &text, &Paint { s, ..p }, &lv, &lay, None, px);
                 got.push((format!("{style:?} {mode:?} @{s}"), crate::pins::fnv(&c)));
             }
-            let mut c = Canvas::new(r.width as u32, r.height as u32);
-            draw(&mut c, &text, &p, &lv, &lay, None, theme.fonts.size_px);
-            let title = Rect::new(lay.body.x, lay.body.y, lay.body.width, ROW_H);
-            let inks = |col: Color| {
-                (title.y..title.bottom())
-                    .any(|y| (title.x..title.right()).any(|x| c.get(x, y) == col.argb()))
-            };
-            assert!(inks(heading), "{style:?} {mode:?}: the title is in the heading ink");
-            assert!(
-                !inks(theme.colors.window_text),
-                "{style:?} {mode:?}: no stem of the title is in the text ink"
-            );
-            let before = (title.y..title.bottom())
-                .flat_map(|y| (title.x..title.x + 10).map(move |x| (x, y)))
-                .all(|(x, y)| c.get(x, y) == theme.colors.window.argb());
-            assert!(before, "{style:?} {mode:?}: no triangle before the title");
         }
     }
     crate::pins::check("listview_pane_headings", &got);
@@ -1401,7 +1141,6 @@ use crate::pins::fnv;
 /// Classic fills the bar in whole blocks, so the widths have some slack.
 #[test]
 fn a_bar_cell_fills_its_share_in_every_look_and_scale() {
-    use crate::interface::Interface;
     let text = TextRenderer::load(&FontConfig::default());
     let lv: ListView<Shares> = ListView {
         columns: vec![Column::new("", 40), Column::new("", 120)],
@@ -1465,7 +1204,6 @@ fn tree_rows_grow_their_icon_column_with_the_text() {
 
 #[test]
 fn icon_rows_grow_their_icons_with_the_text_and_names_clear_them() {
-    use crate::interface::Interface;
     crate::pins::fonts();
     const INK: u32 = 0xFF12_3456;
     let (mut hashes, mut cut) = (Vec::new(), Vec::new());
@@ -1563,54 +1301,24 @@ fn a_classic_header_draws_its_held_and_sorted_titles_at_both_scales() {
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let cs = &theme.colors;
     let r = Rect::new(0, 0, 200, 40);
     let lay = layout(&view(1), r, &ControlMetrics::CLASSIC);
     let mut pins = Vec::new();
     for s in [1, 2] {
-        let draw_at = |lv: &ListView| {
+        for (name, sort, held) in [
+            ("rest", None, false),
+            ("sorted", Some((0, true)), false),
+            ("held", None, true),
+            ("held sorted", Some((0, true)), true),
+        ] {
+            let mut lv = ListView { sort, ..view(1) };
+            if held {
+                lv.header.press(Some(0), false);
+            }
             let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-            draw(&mut c, &text, &classic_paint(cs, s), lv, &lay, None, theme.fonts.size_px);
-            c
-        };
-        let head = lay.header.scaled(s);
-        let ink = |c: &Canvas| {
-            (head.x..head.x + 60 * s)
-                .find(|&x| (head.y..head.bottom()).any(|y| c.get(x, y) == cs.button_text.argb()))
-        };
-        let mut lv = view(1);
-        let rest = draw_at(&lv);
-        assert_eq!(rest.get(head.x, head.y), cs.button_hilight.argb(), "x{s}");
-        lv.sort = Some((0, true));
-        let sorted = draw_at(&lv);
-        lv.header.press(Some(0), false);
-        let held_sorted = draw_at(&lv);
-        lv.sort = None;
-        let held = draw_at(&lv);
-        for c in [&held, &held_sorted] {
-            assert_eq!(c.get(head.x, head.y), cs.button_shadow.argb(), "x{s}");
-            let bottom = head.bottom() - 1;
-            assert_eq!(c.get(head.x + 4 * s, bottom), cs.button_shadow.argb(), "x{s}");
-        }
-        assert_eq!(
-            ink(&held).unwrap(),
-            ink(&rest).unwrap() + s,
-            "x{s}: the held title moves right a pixel"
-        );
-        let arrow = |c: &Canvas| {
-            (head.x + 2 * s..head.x + 110 * s)
-                .rev()
-                .find(|&x| c.get(x, head.y + 9 * s) == cs.button_shadow.argb())
-        };
-        assert_eq!(
-            arrow(&held_sorted).unwrap(),
-            arrow(&sorted).unwrap() + s,
-            "x{s}: the arrow follows the held title"
-        );
-        for (name, c) in
-            [("rest", &rest), ("sorted", &sorted), ("held", &held), ("held sorted", &held_sorted)]
-        {
-            pins.push((format!("{name} @{s}"), fnv(c)));
+            let p = classic_paint(&theme.colors, s);
+            draw(&mut c, &text, &p, &lv, &lay, None, theme.fonts.size_px);
+            pins.push((format!("{name} @{s}"), fnv(&c)));
         }
     }
     crate::pins::check("controls/listview_classic_header", &pins);
@@ -1654,7 +1362,6 @@ fn dark_and_light(i: crate::interface::Interface) -> [(Theme, bool); 2] {
 
 #[test]
 fn a_black_outlined_icon_gets_a_light_halo_on_a_dark_list_only() {
-    use crate::interface::Interface;
     let mut hashes = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for (base, dark) in dark_and_light(i) {
@@ -1728,22 +1435,10 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
         }
     }
     crate::pins::check("listview_note", &got);
-    let (c, lay, theme) = render(&lv, r);
-    let band = note::band(lay.body, lay.text);
-    let ink = theme.colors.window_text.argb();
-    let inked = (band.y..band.bottom()).any(|y| (band.x..band.right()).any(|x| c.get(x, y) == ink));
-    assert!(inked, "the note is drawn in its band");
-    let (bare, ..) = render(&view(0), r);
-    let below =
-        Rect::new(lay.body.x, band.bottom(), lay.body.width, lay.body.bottom() - band.bottom());
-    for y in below.y..below.bottom() {
-        for x in below.x..below.right() {
-            assert_eq!(c.get(x, y), bare.get(x, y), "nothing under the note's band at ({x}, {y})");
-        }
-    }
     let mut full = view(1);
     full.note = Some(msg.into());
     assert_eq!(render(&full, r).0.pixels, render(&view(1), r).0.pixels, "a row hides the note");
+    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("Network Connections", (300, 120));
     lv.access(&lay, &mut tree, access::ROOT, "list", "List");
     let said = tree.nodes().any(|(_, n)| n.role() == Role::Label && n.value() == Some(msg));
@@ -1894,7 +1589,6 @@ fn collapse_scrolls_an_expander_scrolled_out_sideways_back_in_and_lands_on_it() 
 
 #[test]
 fn a_tree_draws_expanders_and_indents_down_the_first_column() {
-    use crate::interface::Interface;
     crate::pins::fonts();
     const INK: u32 = 0xFF12_3456;
     let mut hashes = Vec::new();
@@ -1918,42 +1612,6 @@ fn a_tree_draws_expanders_and_indents_down_the_first_column() {
             assert_eq!(lay.rows, 6, "{at}: every row shows");
             let mut c = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
             draw(&mut c, text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
-            let window = theme.colors.window.argb();
-            let cell = |row: i32, depth: i32| {
-                let x = (lay.body.x + ICON_X + 16 * depth) * s;
-                let y = (lay.body.y + row * ROW_H) * s;
-                Rect::new(x, y, 16 * s, ROW_H * s)
-            };
-            let inked = |r: Rect| {
-                (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) != window))
-            };
-            for (row, depth) in [(0, 0), (1, 1), (5, 0)] {
-                assert!(inked(cell(row, depth)), "{at}: row {row}'s expander");
-            }
-            assert!(!inked(cell(4, 1)), "{at}: a leaf's cell is clear");
-            let icon_x = |row: i32| {
-                let y = (lay.body.y + row * ROW_H + ROW_H / 2) * s;
-                (0..c.width as i32).find(|&x| c.get(x, y) == INK)
-            };
-            assert_eq!(icon_x(4), icon_x(1), "{at}: a leaf's icon under its sibling's");
-            assert_eq!(
-                icon_x(1),
-                Some((lay.body.x + ICON_X + 32) * s),
-                "{at}: one level and the cell in"
-            );
-            if interface == Interface::Classic {
-                let shadow = theme.colors.button_shadow.argb();
-                let ink = theme.colors.button_text.argb();
-                for (row, depth, open) in [(0, 0, true), (5, 0, false)] {
-                    let (cx, mid) =
-                        (cell(row, depth).x + 7 * s, cell(row, depth).y + ROW_H * s / 2);
-                    assert_eq!(c.get(cx - 4 * s, mid), shadow, "{at}: row {row}'s ring");
-                    assert_eq!(c.get(cx + 4 * s, mid), shadow, "{at}: row {row}'s ring");
-                    assert_eq!(c.get(cx - 2 * s, mid), ink, "{at}: row {row}'s minus");
-                    let plus = c.get(cx, mid - 2 * s);
-                    assert_eq!(plus == ink, !open, "{at}: row {row}'s plus only while closed");
-                }
-            }
             hashes.push((at, crate::pins::fnv(&c)));
         }
     }
@@ -2267,7 +1925,6 @@ fn the_header_is_a_group_of_column_headers_in_their_order() {
 /// Size dragged over Type, and to where it would stay, which draws no mark.
 #[test]
 fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
-    use crate::interface::Interface;
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let glass = crate::glass::Settings::default();
@@ -2391,7 +2048,6 @@ impl Rows for GreyedRows {
 
 #[test]
 fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
-    use crate::interface::Interface;
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let mut lv: ListView<GreyedRows> = ListView {

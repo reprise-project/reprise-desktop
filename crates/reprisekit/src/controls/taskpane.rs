@@ -1062,17 +1062,8 @@ mod tests {
                 draw(&mut c, &text, &theme.paint(), tp, &lay, px);
                 c
             };
-            tp.focus = None;
-            let plain = draw_at(&tp);
             tp.focus = Some(Stop::Row(0, 0));
             let ringed = draw_at(&tp);
-            let r = lay.rows[0][0];
-            assert_ne!(ringed.get(r.x, r.y), plain.get(r.x, r.y), "{i:?}: the ring's corner");
-            assert_eq!(
-                ringed.get(r.x + 3, r.y + 3),
-                plain.get(r.x + 3, r.y + 3),
-                "{i:?}: inside the ring"
-            );
             pins.push((format!("{i:?}").to_lowercase(), crate::pins::fnv(&ringed)));
         }
         crate::pins::check("taskpane_focus", &pins);

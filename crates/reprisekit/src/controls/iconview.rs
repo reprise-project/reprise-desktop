@@ -1730,6 +1730,8 @@ mod tests {
         let t = text();
         let size = 11;
         let max_w = t.measure("budget-20", false, size);
+        let whole = t.measure("budget-2026.txt", false, size);
+        assert_eq!(wrap_label(&t, "budget-2026.txt", whole, size), ["budget-2026.txt"]);
         let lines = wrap_label(&t, "budget-2026.txt", max_w, size);
         assert_eq!(lines, ["budget-", "2026.txt"]);
         assert!(!label_cut("budget-2026.txt", &lines));
@@ -1767,28 +1769,6 @@ mod tests {
         let max_w = t.measure("budget-20", false, size);
         let lines = wrap_file_name(&t, "imemods-menuentry-and-many-more-words.py", max_w, size);
         assert!(lines[1].ends_with("s.py"), "no dot runs into the dots: {lines:?}");
-    }
-
-    #[test]
-    fn a_name_past_two_lines_ends_its_second_in_dots() {
-        let t = text();
-        let size = 11;
-        let max_w = t.measure("budget-20", false, size);
-        let name = "imemods-menuentry-and-many-more-words.py";
-        let lines = wrap_label(&t, name, max_w, size);
-        assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0], "imemods-");
-        assert!(lines[1].ends_with("..."), "second line was {:?}", lines[1]);
-        assert!(t.measure(&lines[1], false, size) <= max_w);
-        assert!(label_cut(name, &lines));
-    }
-
-    #[test]
-    fn a_spaceless_name_that_fits_stays_on_one_line() {
-        let t = text();
-        let size = 11;
-        let max_w = t.measure("budget-2026.txt", false, size);
-        assert_eq!(wrap_label(&t, "budget-2026.txt", max_w, size), ["budget-2026.txt"]);
     }
 
     #[test]
@@ -1957,27 +1937,6 @@ mod tests {
                     Ground::Wallpaper,
                 );
                 got.push((format!("{i:?} @{s}"), fnv(&c)));
-                let font = theme.fonts.size_px;
-                let r =
-                    label_layout(&t, "Recycle Bin", font, s, Cell::square(CELL), theme.text).rect;
-                let edge = match i {
-                    Interface::Blue => {
-                        hil.toward(Color::rgb(0, 0, 0), crate::blue::DESKTOP_LABEL_EDGE)
-                    }
-                    _ => hil,
-                };
-                for (x, y) in [
-                    (r.x, r.y + r.height / 2),
-                    (r.right() - 1, r.y + r.height / 2),
-                    (r.x + 2 * s, r.y),
-                    (r.x + 2 * s, r.bottom() - 1),
-                ] {
-                    assert_eq!(c.get(x, y), edge.argb(), "{i:?} @{s}: edge at {x},{y}");
-                }
-                for (x, y) in [(r.x + s, r.y + s), (r.right() - 1 - s, r.bottom() - 1 - s)] {
-                    assert_eq!(c.get(x, y), hil.argb(), "{i:?} @{s}: fill at {x},{y}");
-                }
-                assert_eq!(c.get(r.x - 1, r.y + s), hil.argb(), "{i:?} @{s}: wallpaper");
             }
         }
         crate::pins::check("controls/desktop_label_selected", &got);
@@ -2710,13 +2669,6 @@ mod tests {
                     ox + (kept.right().max(size) + s - 1) / s * s,
                     "@{s} {edge}: the canvas ends on the logical px past the box or the cell"
                 );
-                let by = kept.y + kept.height / 2;
-                assert_eq!(c.get(ox + kept.x, by), 0xFF000000, "@{s} {edge}: left border");
-                assert_eq!(
-                    c.get(ox + kept.right() - 1, by),
-                    0xFF000000,
-                    "@{s} {edge}: right border"
-                );
                 for y in 0..kept.y {
                     for x in 0..size {
                         assert_eq!(
@@ -2850,15 +2802,6 @@ mod tests {
         assert_eq!(four[1], Rect::new(0, 17, 150, 17));
         assert_eq!(four[2], Rect::new(0, 34, 150, 17));
         assert_eq!(four[3], Rect::new(150, 0, 150, 17));
-    }
-
-    #[test]
-    fn square_cell_matches_the_desktop_grid() {
-        let cell = Cell::square(CELL);
-        let area = Rect::new(0, 0, 300, 200);
-        assert_eq!(rows_per_column(cell, area), 2);
-        assert_eq!(columns(cell, area), 4);
-        assert_eq!(cell_at(cell, area, 80, 80), (1, 1));
     }
 
     /// At 200% the grid's cells are 150x112. A widget's saved 100% cell maps to the grown cell

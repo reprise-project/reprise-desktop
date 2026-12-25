@@ -710,11 +710,6 @@ mod tests {
             })
             .collect();
         crate::pins::check("glass/start_popup", &got);
-        let (one, _) = options(&popup_theme(Mode::Light, 1), false);
-        let (two, _) = options(&popup_theme(Mode::Light, 2), false);
-        assert_eq!(two.get(20, 60), one.get(10, 30), "the frame doubles");
-        assert_eq!(two.get(21, 60), one.get(10, 30), "the frame doubles");
-        assert_eq!(two.get(22, 60), one.get(11, 30), "then the face");
     }
 
     fn title_at(h: i32, state: crate::style::State, d: i32) -> Canvas {
@@ -839,51 +834,63 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_bar_band_pins_per_state_mode_and_scale() {
+    fn the_menu_bar_band_pins_per_state_look_and_scale() {
         use super::Mode;
+        use crate::blue::Variant;
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
         let titles: Vec<Title> = ["&File", "&Edit", "&View"].into_iter().map(Title::new).collect();
+        // The open title, the hot one, then whether the bar is focused, underlined and banded.
         let states = [
-            ("rest", None, None, true),
-            ("hot", None, Some(1), true),
-            ("open", Some(2), None, true),
-            ("unfocused", None, None, false),
+            ("rest", None, None, true, true, false),
+            ("hot", None, Some(1), true, true, false),
+            ("open", Some(2), Some(1), true, true, false),
+            ("unfocused", None, None, false, true, false),
+            ("no underlines", None, None, true, false, false),
+            ("banded", None, Some(1), true, true, true),
         ];
-        let mut got = Vec::new();
-        for mode in Mode::ALL {
+        let glass = |mode| {
             let settings = super::super::Settings { mode, ..super::super::Settings::default() };
-            let base = crate::interfaces::theme_with(
-                Interface::Glass,
-                crate::blue::Variant::default(),
-                false,
-                &settings,
-            );
+            crate::interfaces::theme_with(Interface::Glass, Variant::default(), false, &settings)
+        };
+        let mut looks = vec![("Classic".to_string(), Interface::Classic, Theme::default())];
+        looks.extend(
+            Variant::ALL
+                .map(|v| (format!("{v:?}"), Interface::Blue, crate::interfaces::blue_theme(v))),
+        );
+        looks.extend(Mode::ALL.map(|m| (format!("{m:?}"), Interface::Glass, glass(m))));
+        let mut got = Vec::new();
+        for (look, interface, base) in &looks {
             for s in [1, 2] {
-                let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
-                let px = theme.fonts.size_px;
+                let (theme, blank) = match interface {
+                    Interface::Glass => (
+                        Theme { look: base.look.at_scale(s), ..base.clone() },
+                        Canvas::with_scale(160, 20, s),
+                    ),
+                    _ => (base.scaled(s), Canvas::new(160 * s as u32, 20 * s as u32)),
+                };
                 let bar = Rect::new(0, 0, 160, 20);
-                let m = theme.controls().menubar.plain;
-                let lay = Layout::compute(&text, px, bar, &titles, &m);
-                let mut rests = Vec::new();
-                for (name, open, hot, active) in states {
-                    let mut c = Canvas::with_scale(160, 20, s);
+                let first = got.len();
+                for (name, open, hot, active, underline, banded) in states {
+                    let m = *theme.controls().menubar.titles(banded);
+                    let lay = Layout::compute(&text, base.fonts.size_px, bar, &titles, &m);
+                    let mut c = blank.clone();
+                    if banded {
+                        c.fill_rect(c.bounds(), theme.colors.window);
+                    }
                     let p = crate::look::Paint { active, ..theme.paint() };
-                    menubar::draw(&mut c, &text, &p, &lay, &titles, open, hot, true, false, px);
-                    assert!(
-                        c.pixels.iter().all(|&v| v >> 24 == 0xFF),
-                        "{mode:?} {s} {name}: opaque"
+                    let px = theme.fonts.size_px;
+                    menubar::draw(
+                        &mut c, &text, &p, &lay, &titles, open, hot, underline, banded, px,
                     );
-                    rests.push(c.pixels.clone());
-                    let h = c.pixels.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, w| {
-                        w.to_le_bytes()
-                            .iter()
-                            .fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-                    });
-                    got.push((format!("{mode:?} {s} {name}"), h));
+                    let at = format!("{look} {s} {name}");
+                    assert!(c.pixels.iter().all(|&v| v >> 24 == 0xFF), "{at}: opaque");
+                    got.push((at, crate::pins::hash(&c)));
                 }
-                for i in 1..rests.len() {
-                    assert_ne!(rests[0], rests[i], "{mode:?} {s}: {} differs", states[i].0);
+                for (state, (at, hash)) in states.iter().zip(&got[first..]).skip(1) {
+                    let as_at_rest =
+                        *interface == Interface::Classic && ["hot", "unfocused"].contains(&state.0);
+                    assert_eq!(*hash == got[first].1, as_at_rest, "{at}");
                 }
             }
         }

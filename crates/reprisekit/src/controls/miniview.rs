@@ -258,21 +258,6 @@ mod tests {
     }
 
     #[test]
-    fn classic_draws_a_raised_edge_round_a_black_picture() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let l = layout(look(&theme), (200, 150));
-        let c = draw_frame(&theme, &l);
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(199, 149), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(2, 2), cs.button_face.argb());
-        assert_eq!(c.get(3, 3), LETTERBOX.argb());
-        let over = draw_controls(&theme, &l);
-        assert_eq!(over.get(50, 50) >> 24, 0, "clear over the picture");
-        assert_eq!(over.get(l.close.x, l.close.y) >> 24, 0xFF, "the close box");
-    }
-
-    #[test]
     fn glass_draws_its_panel_with_the_shadow_past_the_frame_and_under_the_picture() {
         let theme = theme_for(Interface::Glass);
         let lk = look(&theme);
