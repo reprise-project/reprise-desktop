@@ -1187,30 +1187,42 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
             (drawn, Some(damage))
         }
     };
-    let drawn = match drawn {
-        Ok(Some(d)) => Ok(d),
-        Ok(None) => {
-            fresh(session).clear();
-            let session = session.clone();
-            state.captures.waiting.push(Waiting::Ext { session, frame });
-            return state.wake_window_soon(w);
-        }
-        Err(e) => Err(e),
-    };
-    state.captures.held(&buffer, holder);
-    let frame_ref = FrameRef::clone(&frame);
+    let what = format!("capture of window {w:?}");
+    if !deliver(state, session, frame, holder, drawn, what) {
+        state.wake_window_soon(w);
+    }
+}
+
+/// Ends a frame of an ext session: its copy goes out once done, or it waits for a change of the
+/// source (false). `holder` is the damage its buffer is kept in.
+fn deliver(
+    state: &mut State,
+    session: &SessionRef,
+    frame: Frame,
+    holder: Option<&RefCell<SessionDamage>>,
+    drawn: Result<Option<Drawn>, String>,
+    what: String,
+) -> bool {
     if drawn.is_ok() {
         fresh(session).clear();
+    }
+    let session = session.clone();
+    let Some(drawn) = drawn.transpose() else {
+        state.captures.waiting.push(Waiting::Ext { session, frame });
+        return false;
+    };
+    state.captures.held(&frame.buffer(), holder);
+    let frame_ref = FrameRef::clone(&frame);
+    if drawn.is_ok() {
         state.captures.drawing.push((frame_ref.clone(), session.clone()));
     }
-    let what = format!("capture of window {w:?}");
-    let session = session.clone();
     complete(state, drawn, frame, Transform::Normal, what, move |state, ready| {
         state.captures.drawing.retain(|(f, _)| *f != frame_ref);
         if !ready {
             unseen(&session);
         }
     });
+    true
 }
 
 /// Sends `frame` ready once `drawn` is done, or fails it. `then` runs first, told whether it went
@@ -1326,7 +1338,7 @@ fn fill_ext(state: &mut State, output: &Output, session: &SessionRef, frame: Fra
         buffer: &buffer,
         ask: Ask::Ext { asked: frame.damage(), effects },
     };
-    let drawn = match render_into(
+    let drawn = render_into(
         state,
         output,
         (0, 0).into(),
@@ -1334,29 +1346,9 @@ fn fill_ext(state: &mut State, output: &Output, session: &SessionRef, frame: Fra
         session.draw_cursor(),
         Target::of(&buffer),
         stream,
-    ) {
-        Ok(Some(d)) => Ok(d),
-        Ok(None) => {
-            fresh(session).clear();
-            let session = session.clone();
-            return state.captures.waiting.push(Waiting::Ext { session, frame });
-        }
-        Err(e) => Err(e),
-    };
-    state.captures.held(&buffer, Some(session_damage(session)));
-    let frame_ref = FrameRef::clone(&frame);
-    if drawn.is_ok() {
-        fresh(session).clear();
-        state.captures.drawing.push((frame_ref.clone(), session.clone()));
-    }
+    );
     let what = format!("capture of {}", output.name());
-    let session = session.clone();
-    complete(state, drawn, frame, Transform::Normal, what, move |state, ready| {
-        state.captures.drawing.retain(|(f, _)| *f != frame_ref);
-        if !ready {
-            unseen(&session);
-        }
-    });
+    deliver(state, session, frame, Some(session_damage(session)), drawn, what);
 }
 
 /// Hands `screencopy` back when it waits for a change.
@@ -1436,16 +1428,10 @@ fn recent<K: PartialEq, V: Clone + Default>(kept: &mut Vec<(K, V)>, key: K, cap:
 }
 
 impl State {
-    /// Where `w`'s frame callbacks for a waiting capture go out: the output under its centre.
-    fn wake_output(&self, w: WindowId) -> Option<Output> {
-        let r = self.win(w)?.frame_rect();
-        self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64)
-    }
-
     /// Asks `w`'s client for the commit a capture waits on; minimized, covered or off screen it
     /// gets no frame callbacks otherwise.
     fn wake_window(&mut self, w: WindowId) {
-        let Some(output) = self.wake_output(w) else {
+        let Some(output) = window_output(self, w) else {
             return;
         };
         let Some(win) = self.win(w) else {
@@ -1463,7 +1449,7 @@ impl State {
     /// [`State::wake_window`] one refresh from now: a client that committed nothing new would,
     /// asked again at once, commit again at once.
     fn wake_window_soon(&mut self, w: WindowId) {
-        let Some(output) = self.wake_output(w) else {
+        let Some(output) = window_output(self, w) else {
             return;
         };
         if self.captures.waking.contains(&w) {
