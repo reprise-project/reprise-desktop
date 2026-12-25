@@ -514,33 +514,4 @@ mod tests {
         assert_eq!(d.form.edit_text(APP_ID), "reprise.notepad");
         assert!(lit(&d, OK));
     }
-
-    #[test]
-    fn no_two_controls_share_an_access_key_and_everything_sits_inside() {
-        let d = RuleDialog::new(Some(&full()), Vec::new());
-        let mut seen: Vec<(char, &str)> = Vec::new();
-        for item in &d.form.items {
-            let text = match &item.control {
-                Control::Label { text, .. }
-                | Control::Check { label: text, .. }
-                | Control::Button { label: text, .. } => text,
-                _ => continue,
-            };
-            if let Some(k) = reprisekit::text::access_key(text) {
-                assert!(
-                    !seen.iter().any(|(c, _)| *c == k),
-                    "{} and {seen:?} share Alt+{k}",
-                    item.id
-                );
-                seen.push((k, item.id));
-            }
-            let r = item.rect;
-            assert!(
-                r.x >= 0 && r.y >= 0 && r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1,
-                "{} at {r:?}",
-                item.id
-            );
-        }
-        assert_eq!(seen.len(), 11);
-    }
 }

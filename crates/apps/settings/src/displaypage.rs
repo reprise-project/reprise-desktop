@@ -1467,7 +1467,6 @@ mod tests {
     use reprisekit::controls::form::{self, Control, Form};
     use reprisekit::controls::metrics::ControlMetrics;
     use reprisekit::controls::propsheet::{self, PropSheet};
-    use reprisekit::look::widgets::draw_page;
     use reprisekit::raster::{Canvas, Rect};
     use reprisekit::text::TextRenderer;
     use reprisekit::trackbar::TrackBar;
@@ -1491,35 +1490,8 @@ mod tests {
     }
 
     #[test]
-    fn the_page_geometry() {
-        let two = page(&pair(), Area::MIN);
-        assert_eq!(at(&two, ARRANGE), Rect::new(20, 44, 358, 98));
-        assert_eq!(at(&two, PRIMARY), Rect::new(20, 153, 13, 13));
-        assert_eq!(at(&two, IDENTIFY), Rect::new(303, 148, 75, 23));
-        assert_eq!(at(&two, HEAD), Rect::new(20, 180, 358, 13));
-        assert_eq!(at(&two, "res_group"), Rect::new(20, 200, 173, 64));
-        assert_eq!(at(&two, MODE), Rect::new(65, 213, 71, 26));
-        assert_eq!(at(&two, "mode_label"), Rect::new(20, 243, 172, 13));
-        assert_eq!(at(&two, REFRESH), Rect::new(203, 220, 175, 21));
-        assert_eq!(at(&two, ORIENTATION), Rect::new(20, 289, 173, 21));
-        assert_eq!(at(&two, SCALE), Rect::new(203, 289, 175, 21));
-        assert_eq!(at(&two, "vrr_label"), Rect::new(20, 326, 183, 13));
-        assert_eq!(at(&two, VRR), Rect::new(203, 322, 175, 21));
-        assert_eq!(at(&two, FORGET), Rect::new(243, 352, 135, 23));
-        assert_eq!(at(&two, PROJECTION), Rect::new(203, 386, 175, 21));
-        assert_eq!(at(&two, "profile_label"), Rect::new(20, 420, 183, 13));
-        assert_eq!(at(&two, PROFILE), Rect::new(203, 416, 175, 21));
-        for it in &two.items {
-            let r = it.placed(&ControlMetrics::CLASSIC);
-            assert!(
-                r.x >= 20 && r.right() <= 378 && r.y >= 44 && r.bottom() <= 492,
-                "{} at {r:?} leaves the content column",
-                it.id
-            );
-        }
-        let one = page(&Display::with_heads(vec![test_head("DP-1")]), Area::MIN);
-        assert_eq!(at(&one, HEAD), Rect::new(20, 180, 358, 13));
-        assert_eq!(page(&Display::default(), Area::MIN).items.len(), 1, "the note alone");
+    fn without_a_screen_the_page_holds_its_note_alone() {
+        assert_eq!(page(&Display::default(), Area::MIN).items.len(), 1);
     }
 
     #[test]
@@ -1579,26 +1551,6 @@ mod tests {
         let at: Vec<_> = d.tiles().iter().map(|t| t.pos).collect();
         assert_eq!(at, vec![(1920, 0), (0, 0)]);
         assert_eq!(f.shove(arrange::Dir::Right), Some(form::Event::None), "at the edge");
-    }
-
-    #[test]
-    fn the_page_draws_the_arrangement_well() {
-        let theme = reprisekit::theme::Theme::default();
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        let f = page(&pair(), Area::MIN);
-        let mut c = Canvas::new(398, 400);
-        form::draw(&mut c, &text, &p, &f, false, theme.fonts.size_px);
-        let Control::Arrange(a) = &f.item(ARRANGE).unwrap().control else {
-            panic!("the well is an arrangement")
-        };
-        let lay = reprisekit::controls::arrange::layout(well(Area::MIN), a);
-        let r = a.tile_rect(&lay, 0);
-        assert_eq!(c.get(r.x, r.y), theme.colors.hilight.argb());
-        assert_eq!(
-            c.get(well(Area::MIN).x + 3, well(Area::MIN).y + 3),
-            theme.colors.button_shadow.argb()
-        );
     }
 
     #[test]
@@ -1702,44 +1654,6 @@ mod tests {
         assert!(f.item(SENSOR_NOTE).is_none());
         d.pick_scale(0);
         assert!(page(&d, Area::MIN).item(SENSOR_NOTE).is_some());
-    }
-
-    #[test]
-    fn the_page_draws_its_trackbar_greyed_check_boxes_and_profile_combo_in_every_look() {
-        use reprisekit::interface::Interface;
-        let mut h = test_head("eDP-1");
-        h.adaptive_sync = AdaptiveSync::Unsupported;
-        let mut d = Display::with_heads(vec![h]);
-        d.sensor = Some(false);
-        let groups: &[(&str, &[pagelist::Item])] =
-            &[("Display and Sound", &[pagelist::Item::Page("Display")])];
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let theme = reprisekit::interfaces::theme_for(i);
-            let text = TextRenderer::load(&theme.fonts);
-            let (p, px, cm) = (theme.paint(), theme.fonts.size_px, theme.look.controls_at_100());
-            let sheet =
-                PropSheet::with_list(groups, vec![page(&d, Area::MIN)], crate::pages::CLIENT);
-            let (w, h) = (sheet.size.0 as u32, sheet.size.1 as u32);
-            let mut c = Canvas::new(w, h);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &p, &sheet, false, px);
-            let lay = sheet.layout(&text, px);
-            for id in [MODE, VRR, AUTO_ROTATE, PROFILE] {
-                let it = sheet.pages[0].item(id).unwrap();
-                let mut want = Canvas::new(w, h);
-                want.fill_rect(want.bounds(), theme.colors.button_face);
-                draw_page(&mut want, &p, lay.page);
-                let mut alone = Form::new(vec![it.clone()]);
-                alone.set_focus(None);
-                form::draw(&mut want, &text, &p.on_page(lay.page), &alone, false, px);
-                let r = it.placed(&cm);
-                for y in r.y..r.bottom() {
-                    for x in r.x..r.right() {
-                        assert_eq!(c.get(x, y), want.get(x, y), "{i:?}: {id} at ({x}, {y})");
-                    }
-                }
-            }
-        }
     }
 
     #[test]

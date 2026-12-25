@@ -384,13 +384,15 @@ mod tests {
 
     #[test]
     fn yes_to_a_trial_the_compositor_already_ended_writes_nothing() {
-        for end in [TrialEnd::Reverted, TrialEnd::Failed] {
+        for (yes, end) in
+            [(true, TrialEnd::Reverted), (true, TrialEnd::Failed), (false, TrialEnd::Failed)]
+        {
             let (mut d, mut req) = smaller();
             let mut flow = Flow::default();
             flow.apply(&mut d, &mut req, true, Instant::now());
             let serial = take(&mut req)[0].0;
             flow.applied(serial, true, &mut d, &mut req, Instant::now());
-            assert_eq!(flow.answer(true, &mut req), vec![]);
+            assert_eq!(flow.answer(yes, &mut req), vec![]);
             let fail = match end {
                 TrialEnd::Failed => vec![Effect::Fail(not_put_back())],
                 _ => vec![Effect::Quit],
@@ -703,22 +705,6 @@ mod tests {
         let mut req = HeadRequests::default();
         assert_eq!(Flow::default().cancel(&mut req), vec![Effect::Quit]);
         assert!(take(&mut req).is_empty());
-    }
-
-    #[test]
-    fn a_trial_that_could_not_be_put_back_says_so() {
-        let (mut d, mut req) = smaller();
-        let mut flow = Flow::default();
-        flow.apply(&mut d, &mut req, true, Instant::now());
-        let serial = take(&mut req)[0].0;
-        flow.applied(serial, true, &mut d, &mut req, Instant::now());
-        flow.answer(false, &mut req);
-        assert_eq!(
-            flow.trial_ended(TrialEnd::Failed),
-            vec![Effect::Fail("The old display settings could not be put back.".into())],
-            "no Quit over the box"
-        );
-        assert!(!flow.busy());
     }
 
     #[test]

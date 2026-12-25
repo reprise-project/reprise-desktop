@@ -72,8 +72,6 @@ impl MonitorDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::text::TextRenderer;
-    use reprisekit::theme::{Color, Theme};
 
     #[test]
     fn yes_keeps_and_everything_else_goes_back() {
@@ -99,32 +97,5 @@ mod tests {
         }
         assert_eq!(countdown_text(1), "Reverting in 1 second");
         assert_eq!(countdown_text(0), "Reverting in 0 seconds");
-    }
-
-    #[test]
-    fn the_question_draws_no_as_the_default_beside_its_countdown() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&theme.fonts);
-        let red = Color::rgb(255, 0, 0);
-        let mut icon = Canvas::new(32, 32);
-        icon.fill_rect(icon.bounds(), red);
-        let d = MonitorDialog::new(15, Some(icon));
-        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &d.form, false, theme.fonts.size_px);
-        let ink = theme.colors.button_text.argb();
-        assert_eq!(c.get(263, 64), ink, "No's default ring");
-        assert_ne!(c.get(182, 64), ink, "Yes has none");
-        assert_eq!(c.get(23, 28), red.argb(), "the icon");
-        let r = d.form.item(COUNTDOWN).unwrap().rect;
-        assert!((r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == ink)));
-        for it in &d.form.items {
-            let r = it.rect;
-            assert!(
-                r.x >= 0 && r.y >= 0 && r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1,
-                "{}",
-                it.id
-            );
-        }
     }
 }

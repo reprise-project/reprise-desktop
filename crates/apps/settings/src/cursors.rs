@@ -220,6 +220,10 @@ mod tests {
         assert_eq!(ground(&pointers, dark), dark.1);
         assert_eq!(ground(&pointers, light), light.0);
         assert_eq!(ground(&[], dark), dark.0, "no pointers keep the window");
+        let mut white = Canvas::new(14, 14);
+        white.fill_rect(Rect::new(0, 0, 14, 14), Color::rgb(0, 0, 0));
+        white.fill_rect(Rect::new(1, 1, 12, 12), Color::rgb(0xFF, 0xFF, 0xFF));
+        assert_eq!(ground(&[white], dark), dark.0);
     }
 
     fn image(size: u32) -> xcursor::parser::Image {
@@ -304,14 +308,5 @@ mod tests {
         let got = [("Black on white 96 at 150%".to_string(), reprisekit::pins::fnv(&c))];
         let file = reprisekit::crate_dir!().join("tests/pins/cursor_preview_large.txt");
         reprisekit::pins::check_file(&file, &got);
-    }
-
-    #[test]
-    fn a_white_pointer_theme_shows_on_the_window_in_a_dark_scheme() {
-        let mut white = Canvas::new(14, 14);
-        white.fill_rect(Rect::new(0, 0, 14, 14), Color::rgb(0, 0, 0));
-        white.fill_rect(Rect::new(1, 1, 12, 12), Color::rgb(0xFF, 0xFF, 0xFF));
-        let dark = (Color::rgb(14, 22, 37), Color::rgb(0xE8, 0xEC, 0xF2));
-        assert_eq!(ground(&[white], dark), dark.0);
     }
 }

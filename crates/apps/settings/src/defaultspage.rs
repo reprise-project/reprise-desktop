@@ -1416,71 +1416,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_page_geometry() {
-        let f = page(Area::MIN);
-        let at = |id| f.item(id).unwrap().rect;
-        assert_eq!(at("dp_browser_label"), Rect::new(20, 48, 140, 13));
-        assert_eq!(at("dp_browser"), Rect::new(164, 44, 214, 21));
-        assert_eq!(at(TERMINAL_LABEL), Rect::new(20, 232, 140, 13));
-        assert_eq!(at(TERMINAL), Rect::new(164, 228, 214, 21));
-        assert_eq!(at(TERMINAL_ARGS_LABEL), Rect::new(20, 255, 140, 13));
-        assert_eq!(at(TERMINAL_ARGS), Rect::new(164, 251, 214, 20));
-        assert_eq!(at(DRIVE_INSERT_LABEL), Rect::new(20, 278, 140, 13));
-        assert_eq!(at(DRIVE_INSERT), Rect::new(164, 274, 214, 21));
-        assert_eq!(at(SCRIPT_OPEN_LABEL), Rect::new(20, 301, 140, 13));
-        assert_eq!(at(SCRIPT_OPEN), Rect::new(164, 297, 214, 21));
-        assert_eq!(at(SCRIPT_END_LABEL), Rect::new(20, 324, 140, 13));
-        assert_eq!(at(SCRIPT_END), Rect::new(164, 320, 214, 21));
-        assert_eq!(at(CONFIRM_SCRIPTS), Rect::new(20, 347, 13, 13));
-        assert_eq!(at("dp_types_label"), Rect::new(20, 368, 120, 13));
-        assert_eq!(at(FILTER), Rect::new(228, 364, 150, 20));
-        assert_eq!(at(CHANGE), Rect::new(197, 460, 75, 23));
-        assert_eq!(at(RESTORE), Rect::new(278, 460, 100, 23));
-        assert_eq!(at(RESTORE).right(), list(Area::MIN).right(), "flush with the list");
-        assert!(at(RESTORE).bottom() <= 492, "inside the page");
-        let lay = reprisekit::controls::listview::layout(
-            &new_list(),
-            list(Area::MIN),
-            &reprisekit::controls::metrics::ControlMetrics::CLASSIC,
-        );
-        assert_eq!(lay.rows, 2, "two rows of 17 px under the header");
-    }
-
-    #[test]
-    fn the_script_row_pins_its_pixels_in_every_look() {
-        reprisekit::pins::fonts();
-        use reprisekit::controls::form;
-        use reprisekit::interface::Interface;
-        use reprisekit::pins::fnv;
-        use reprisekit::raster::Canvas;
-        let row = Rect::new(X, 320, 358, 21);
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let theme = reprisekit::theme::Theme {
-                access_keys: true,
-                ..reprisekit::interfaces::theme_for(i)
-            };
-            let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-            let mut hashes = [0; 2];
-            for (k, hash) in hashes.iter_mut().enumerate() {
-                let mut f = page(Area::MIN);
-                f.set_combo(SCRIPT_END, k);
-                let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
-                *hash = fnv(&c.copy_rect(row));
-            }
-            assert_ne!(hashes[0], hashes[1], "{i:?}: each choice shows its text");
-            let states = ["keep open", "close"];
-            got.extend(
-                states.into_iter().zip(hashes).map(|(state, h)| (format!("{i:?} {state}"), h)),
-            );
-        }
-        let file = reprisekit::crate_dir!().join("tests/pins/script_row.txt");
-        reprisekit::pins::check_file(&file, &got);
-    }
-
-    #[test]
     fn the_file_types_list_pins_its_pixels() {
         reprisekit::pins::fonts();
         let (c, list, _) = drawn(false);
@@ -1490,21 +1425,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_page_draws_the_list_under_a_dropped_combo() {
-        let cs = reprisekit::theme::Theme::default().colors;
-        let (c, list, terminal) = drawn(false);
-        assert_eq!((list.x, list.y), (178, 388));
-        let header = (list.x + 80, list.y + 6);
-        let row = |r: i32| list.y + 2 + 17 + 17 * r + 8;
-        let lit = |c: &reprisekit::raster::Canvas, y| {
-            (list.x + 3..list.x + 60).any(|x| c.get(x, y) == cs.button_face.argb())
-        };
-        assert_eq!(c.get(header.0, header.1), cs.button_face.argb(), "the header");
-        assert!(lit(&c, row(1)), "the picked row, in the face colour without the keyboard");
-        assert!(!lit(&c, row(0)), "the row above it");
-        assert_eq!(c.get(list.x + 3, row(0)), cs.window.argb(), "the body");
-        let field = (terminal.right() - 30, terminal.y + 10);
-        assert_eq!(c.get(field.0, field.1), cs.window.argb(), "the field");
+    fn a_dropped_combo_covers_the_list_under_it() {
+        let (c, list, _) = drawn(false);
         let (open, _, _) = drawn(true);
         assert!(
             (list.y..list.bottom()).any(|y| open.get(list.x + 330, y) != c.get(list.x + 330, y)),

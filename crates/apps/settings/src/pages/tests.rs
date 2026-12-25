@@ -234,7 +234,7 @@ fn display_notes() -> Vec<(String, Form)> {
 }
 
 #[test]
-fn every_dialog_fits_its_text_under_every_interface() {
+fn every_dialog_fits_its_text_and_its_window_under_every_interface() {
     let reg = reprisefs::xkb::parse(
         "<layoutList>\
          <layout><configItem><name>us</name><description>English (US)</description>\
@@ -252,33 +252,16 @@ fn every_dialog_fits_its_text_under_every_interface() {
         reprisefs::apps::parse_desktop(&entry, &"a.desktop".parse().unwrap()).unwrap()
     };
     let long = Shortcut::new("Super+Shift+Alt+Page_Down", "spawn", "flatpak run org.example.App");
-    let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-        let mut forms = vec![
-            (
-                "Add Item".into(),
-                crate::additem::AddItemDialog::new(
-                    vec![app("LibreOffice Impress"), app("Text Editor")],
-                    "foot",
-                )
-                .form,
-            ),
-            ("Add Layout".into(), crate::layoutdlg::LayoutDialog::new(&reg).form),
-            ("Keep display".into(), crate::monitordlg::MonitorDialog::new(15, None).form),
-            ("Rename".into(), crate::renamedlg::NameBox::new("Documents").form),
-            ("Shortcut".into(), crate::shortcutdlg::ShortcutDialog::new(Some(&long), vec![]).form),
-            (
-                "Shortcut taken".into(),
-                crate::shortcutdlg::ShortcutDialog::new(
-                    Some(&Shortcut::new("Super+Ctrl+Shift+Left", "close", "")),
-                    vec![Shortcut::new("Super+Ctrl+Shift+Left", "desktop-carry-prev", "")],
-                )
-                .form,
-            ),
-            (
-                "Program shortcut".into(),
-                crate::shortcutdlg::ShortcutDialog::for_program("Ctrl+Alt+T", vec![]).form,
-            ),
-        ];
+    let over = reprisekit::interfaces::form_overflows(|_, theme, _| {
+        let cm = theme.look.controls_at_100();
+        let add = crate::additem::AddItemDialog::new(
+            vec![app("LibreOffice Impress"), app("Text Editor")],
+            "foot",
+        );
+        let shortcut = |s, taken| crate::shortcutdlg::ShortcutDialog::new(s, taken).form;
+        let left = Shortcut::new("Super+Ctrl+Shift+Left", "close", "");
+        let taken = Shortcut::new("Super+Ctrl+Shift+Left", "desktop-carry-prev", "");
+        let program = crate::shortcutdlg::ShortcutDialog::for_program("Ctrl+Alt+T", vec![]).form;
         let rule = crate::windowrules::Rule {
             app_id: "org.example.ALongProgramName".into(),
             title: Some("*a long window title*".into()),
@@ -286,23 +269,54 @@ fn every_dialog_fits_its_text_under_every_interface() {
             tab_group: Some("shells".into()),
             ..Default::default()
         };
-        forms.push((
-            "Window rule".into(),
-            crate::ruledlg::RuleDialog::new(Some(&rule), vec!["DP-1".into()]).form,
-        ));
-        forms.push((
-            "Password Prompts".into(),
-            crate::promptsdlg::PromptsDialog::new(
-                &["ksecretd".into(), "/usr/lib/kf6/kiod6".into()],
-                vec![app("KDE Wallet Service with a long name")],
-            )
-            .form,
-        ));
-        for kind in reprisekit::saver::Kind::ALL {
+        let prompts = crate::promptsdlg::PromptsDialog::new(
+            &["ksecretd".into(), "/usr/lib/kf6/kiod6".into()],
+            vec![app("KDE Wallet Service with a long name")],
+        );
+        let savers = reprisekit::saver::Kind::ALL.map(|kind| {
             let d = crate::saverdlg::SaverDialog::new(kind, &Settings::default());
-            forms.push((format!("{kind:?} settings"), d.form));
-        }
-        forms
+            (format!("{kind:?} settings"), d.form, d.client)
+        });
+        let keys = crate::shortcutdlg::CLIENT;
+        [
+            ("Add Item", add.form, crate::additem::CLIENT),
+            (
+                "Add Layout",
+                crate::layoutdlg::LayoutDialog::new(&reg).form,
+                crate::layoutdlg::CLIENT,
+            ),
+            (
+                "Keep display",
+                crate::monitordlg::MonitorDialog::new(15, None).form,
+                crate::monitordlg::CLIENT,
+            ),
+            (
+                "Rename",
+                crate::renamedlg::NameBox::new("Documents").form,
+                reprisekit::controls::namebox::CLIENT,
+            ),
+            ("Shortcut", shortcut(Some(&long), vec![]), keys),
+            ("Shortcut taken", shortcut(Some(&left), vec![taken]), keys),
+            ("Program shortcut", program, keys),
+            (
+                "Window rule",
+                crate::ruledlg::RuleDialog::new(Some(&rule), vec!["DP-1".into()]).form,
+                crate::ruledlg::CLIENT,
+            ),
+            ("Password Prompts", prompts.form, crate::promptsdlg::CLIENT),
+        ]
+        .map(|(name, form, client)| (name.to_string(), form, client))
+        .into_iter()
+        .chain(savers)
+        .map(|(name, form, (w, h))| {
+            for it in &form.items {
+                let r = it.placed(&cm);
+                let inside = r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h;
+                assert!(inside, "{name}: {} at {r:?} leaves the window", it.id);
+            }
+            (name, form)
+        })
+        .collect()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }

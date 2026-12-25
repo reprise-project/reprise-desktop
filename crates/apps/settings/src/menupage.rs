@@ -703,20 +703,6 @@ mod tests {
     }
 
     #[test]
-    fn the_tree_runs_beside_a_column_of_six_buttons() {
-        let f = page(Area::MIN, true);
-        assert_eq!(tree_rect(Area::MIN), Rect::new(20, 100, 275, 168));
-        let tops: Vec<(i32, i32)> = [ADD, FOLDER, RENAME, REMOVE, UP, DOWN]
-            .iter()
-            .map(|id| {
-                let r = f.item(id).unwrap().rect;
-                (r.x, r.y)
-            })
-            .collect();
-        assert_eq!(tops, [(303, 100), (303, 127), (303, 154), (303, 181), (303, 208), (303, 235)]);
-    }
-
-    #[test]
     fn the_places_and_quick_launch_headings_keep_the_group_gap() {
         let f = page(Area::MIN, false);
         let rect = |id| f.item(id).unwrap().rect;

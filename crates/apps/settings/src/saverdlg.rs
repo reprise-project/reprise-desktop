@@ -249,20 +249,4 @@ mod tests {
         assert_eq!(d.event(form::Event::Default), Outcome::Accept);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
     }
-
-    #[test]
-    fn everything_sits_inside_the_client() {
-        let s = Settings::default();
-        for k in [Kind::Starfield, Kind::Mystify, Kind::Logo, Kind::Photos] {
-            let d = SaverDialog::new(k, &s);
-            for i in &d.form.items {
-                let r = i.rect;
-                assert!(
-                    r.x >= 0 && r.y >= 0 && r.right() <= d.client.0 && r.bottom() <= d.client.1,
-                    "{k:?} {} at {r:?}",
-                    i.id
-                );
-            }
-        }
-    }
 }
