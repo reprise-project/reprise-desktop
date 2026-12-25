@@ -365,8 +365,6 @@ pub struct TaskMgr {
     lines: Vec<apptree::Line>,
     open: std::collections::HashSet<NodeKey>,
     app_cols: Shown<TreeCol>,
-    /// The processes that showed a hint after their name ([`apptree::lines`]).
-    hinted: HashSet<NodeKey>,
     requests: Option<instance::Requests>,
     procs: List<Vec<listview::Row>>,
     proc_rows: Vec<ProcRow>,
@@ -475,7 +473,6 @@ impl TaskMgr {
             lines: Vec::new(),
             open: Default::default(),
             app_cols: Shown::new(),
-            hinted: HashSet::new(),
             requests: None,
             end_task: worker::end_task,
             unheard: channel(),
@@ -1175,7 +1172,6 @@ impl TaskMgr {
             &self.open,
             self.app_cols.sort,
             commands,
-            &mut self.hinted,
         );
         self.lines = lines;
         let rows: Vec<(listview::Row, Branch)> = (0..self.lines.len())
