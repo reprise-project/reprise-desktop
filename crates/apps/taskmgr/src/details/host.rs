@@ -98,9 +98,9 @@ impl TaskMgr {
         self.details.iter().any(|s| s.win == win)
     }
 
-    pub(crate) fn details_children(&self, theme: &reprisekit::theme::Theme) -> Vec<Child> {
+    pub(crate) fn details_children(&self, ctx: &Ctx) -> Vec<Child> {
         (self.details.iter())
-            .map(|s| Child::sheet(s.win, s.title(), theme.text.size(super::CLIENT)))
+            .map(|s| Child::sheet(s.win, s.title(), ctx.form_units().size(super::CLIENT)))
             .collect()
     }
 

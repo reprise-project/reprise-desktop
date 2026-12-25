@@ -79,15 +79,14 @@ impl TaskMgr {
         self.set_cols(page, cols, ctx);
     }
 
-    pub(crate) fn open_pick(&mut self) -> Reply {
+    pub(crate) fn open_pick(&mut self, ctx: &Ctx) -> Reply {
         let page = self.page();
         let Some(shown) = self.shown_cols(page) else {
             return Reply::none();
         };
         let mut pick = selectcols::pick(page, &shown);
-        if let (Some(forms), Some(text)) = (&self.forms, &self.text) {
-            pick.fit_text(text, forms.fonts.size_px, forms.text);
-        }
+        let u = ctx.form_units();
+        pick.fit_text(&ctx.text, u.px(ctx.base_px()), u);
         self.pick = Some((page, pick));
         Reply::redraw_all()
     }
@@ -126,7 +125,7 @@ impl TaskMgr {
                 let n = self.shown_cols(page).map_or(0, |c| c.len());
                 self.fit_columns(0..n, ctx)
             }
-            HeaderAct::More => self.open_pick(),
+            HeaderAct::More => self.open_pick(ctx),
         }
     }
 

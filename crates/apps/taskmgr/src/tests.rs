@@ -3975,7 +3975,7 @@ fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_fie
     let press = PointerInput::Press {
         x: r.right() - 3,
         y: r.y + r.height / 2,
-        button: BTN_MIDDLE,
+        button: repriseapp::BTN_MIDDLE,
         time: 0,
         mods: Mods::default(),
     };
