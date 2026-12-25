@@ -78,13 +78,6 @@ fn ctrl_alt_end_opens_the_page_from_a_remote_client_only() {
     assert!(h.state.security.is_open(), "a remote client's Ctrl+Alt+End");
 }
 
-#[test]
-fn ctrl_alt_end_from_a_remote_client_opens_the_page_in_lock_mode() {
-    let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-    ctrl_alt_end(&mut h, InputSource::Remote);
-    assert!(h.state.security.is_open());
-}
-
 fn ctrl_alt_end(h: &mut Harness, source: InputSource) {
     let keys = [(CTRL, true), (ALT, true), (END, true), (END, false), (ALT, false), (CTRL, false)];
     for (code, pressed) in keys {

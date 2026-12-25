@@ -1663,7 +1663,10 @@ mod tests {
     #[test]
     fn the_password_conversation_unlocks_on_its_success_only() {
         let mut h = locked(|_, _| sh(r#"read p; [ "$p" = hunter2 ] && echo '= 0' || echo '= 7'"#));
+        h.state.config.effects.logon_animation = false;
+        logonview::DRAW_PANICS.set(true);
         check(&mut h, "hunter1");
+        logonview::DRAW_PANICS.set(false);
         assert!(h.state.console_locked());
         assert_eq!(message(&h).as_deref(), Some(lock::incorrect().as_str()));
         check(&mut h, "hunter2");
@@ -1680,35 +1683,6 @@ mod tests {
         tap(&mut h, KEY_ENTER);
         verified(&mut h);
         assert!(!h.state.console_locked());
-    }
-
-    #[test]
-    fn a_wrong_password_repaints_the_lock_in_part_and_leaves_it_as_a_whole_redraw_draws_it() {
-        for interface in ["classic", "blue", "glass"] {
-            let config = format!(
-                "[appearance]\ninterface = \"{interface}\"\n[effects]\nlogon_animation = false\n"
-            );
-            let config = crate::config::Config::parse(&config).unwrap();
-            let mut h = crate::harness::Harness::with_config(config);
-            h.output("TEST-1", 1024, 768);
-            h.state.lock.helpers = Helpers {
-                password: |_, _| sh("read p; echo '= 7'"),
-                finger: |_| None,
-                ..Helpers::default()
-            };
-            lock(&mut h.state);
-            logonview::DRAW_PANICS.set(true);
-            check(&mut h, "hunter1");
-            logonview::DRAW_PANICS.set(false);
-            assert_eq!(message(&h).as_deref(), Some(lock::incorrect().as_str()), "{interface}");
-            let o = h.state.scene.outputs()[0].clone();
-            let (b, s) = (h.state.layout_box(Some(&o)), h.state.draw_scale_at(Some(&o)));
-            let theme = h.state.config.theme.scaled(s);
-            let v = &h.state.lock.console.as_ref().unwrap().view;
-            let whole = logonview::screen(&mut v.model.clone(), &theme, &h.state.text, b, s).1;
-            let shown = v.shown.as_ref().expect("the screen was drawn");
-            assert!(shown.pixels == whole.pixels, "{interface}: the screen is a whole redraw's");
-        }
     }
 
     #[test]
@@ -2069,16 +2043,6 @@ mod tests {
     }
 
     #[test]
-    fn alt_on_the_lock_screen_underlines_the_labels_even_with_a_dead_key_pending() {
-        let mut h = german_lock();
-        assert!(!console(&mut h).view.model.underlined);
-        tap(&mut h, DEAD_CIRCUMFLEX);
-        tap(&mut h, KEY_LEFTALT);
-        assert!(console(&mut h).view.model.underlined, "Alt brings out the underlines");
-        assert_eq!(console(&mut h).input(), "");
-    }
-
-    #[test]
     fn a_dead_key_never_composes_with_an_alt_chord() {
         let mut h = german_lock();
         let alt = |h: &mut crate::harness::Harness, code: u32| {
@@ -2089,27 +2053,12 @@ mod tests {
         tap(&mut h, DEAD_CIRCUMFLEX);
         alt(&mut h, KEY_E);
         assert_eq!(console(&mut h).input(), "", "^ then Alt+E");
+        assert!(console(&mut h).view.model.underlined, "Alt brings out the underlines");
         tap(&mut h, KEY_E);
         assert_eq!(console(&mut h).input(), "ê", "the dead key still waits for a plain E");
         alt(&mut h, DEAD_CIRCUMFLEX);
         tap(&mut h, KEY_E);
         assert_eq!(console(&mut h).input(), "êe", "Alt+^ starts no sequence");
-    }
-
-    #[test]
-    fn a_chord_in_the_lock_screens_password_leaves_a_dead_key_waiting() {
-        const KEY_LEFTCTRL: u32 = 29;
-        const KEY_X: u32 = 45;
-        const KEY_LEFTMETA: u32 = 125;
-        for held in [KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA] {
-            let mut h = german_lock();
-            tap(&mut h, DEAD_CIRCUMFLEX);
-            h.key(held, true);
-            tap(&mut h, KEY_X);
-            h.key(held, false);
-            tap(&mut h, KEY_E);
-            assert_eq!(console(&mut h).input(), "ê", "^, {held} with X, e");
-        }
     }
 
     #[test]

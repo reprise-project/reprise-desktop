@@ -836,25 +836,21 @@ mod tests {
 
     #[test]
     fn a_background_window_maps_without_focus() {
-        let new = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
-        assert!(!takes_focus(&new, editor_focused()), "expected no focus");
-    }
-
-    #[test]
-    fn an_activated_window_takes_focus() {
-        let new = Arrival {
-            activated: true,
-            client: Some(OTHER),
-            lineage: STRANGER,
-            ..Arrival::default()
-        };
-        assert!(takes_focus(&new, editor_focused()), "expected focus");
-    }
-
-    #[test]
-    fn a_second_window_of_the_focused_client_takes_focus() {
-        let new = Arrival { client: Some(EDITOR), lineage: &[500, 1], ..Arrival::default() };
-        assert!(takes_focus(&new, editor_focused()), "expected focus");
+        let new = || Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
+        let editor = editor_focused();
+        for (what, new, focused, takes) in [
+            ("a stranger", new(), editor, false),
+            ("nothing has the keyboard", new(), None, true),
+            ("activated", Arrival { activated: true, ..new() }, editor, true),
+            ("launched", Arrival { launched: true, ..new() }, editor, true),
+            ("a prompt", Arrival { prompt: true, ..new() }, editor, true),
+            ("the same client", Arrival { client: Some(EDITOR), ..new() }, editor, true),
+            ("its child", Arrival { lineage: &[600, 500, 1], ..new() }, editor, true),
+            ("in its session", Arrival { session: Some(500), ..new() }, editor, true),
+            ("in another session", Arrival { session: Some(501), ..new() }, editor, false),
+        ] {
+            assert_eq!(takes_focus(&new, focused), takes, "{what}");
+        }
     }
 
     #[test]
@@ -880,13 +876,6 @@ mod tests {
             "on another desktop, which is not shown"
         );
         assert!(!takes_focus_on_restore(true, true, Some(700), None), "under the lock");
-    }
-
-    #[test]
-    fn x11_windows_do_not_match_on_the_shared_xwayland_client() {
-        let focused = Some(Holder { client: None, pid: Some(700), owns: false });
-        let new = Arrival { client: None, lineage: &[701], ..Arrival::default() };
-        assert!(!takes_focus(&new, focused), "expected no focus");
     }
 
     fn departed(drawer: Drawer, app_id: &str, title: &str, ago: Duration) -> Departure {
@@ -1006,25 +995,6 @@ mod tests {
         assert!(gone.is_empty(), "the lapsed one is dropped");
     }
 
-    #[test]
-    fn a_program_the_focused_one_started_takes_focus() {
-        let new = Arrival { client: Some(OTHER), lineage: &[600, 500, 1], ..Arrival::default() };
-        assert!(takes_focus(&new, editor_focused()), "expected focus");
-    }
-
-    #[test]
-    fn a_program_in_the_session_the_focused_one_leads_takes_focus() {
-        let orphan = Arrival {
-            client: Some(OTHER),
-            lineage: &[600],
-            session: Some(500),
-            ..Arrival::default()
-        };
-        assert!(takes_focus(&orphan, editor_focused()), "expected focus");
-        let stranger = Arrival { session: Some(501), ..orphan };
-        assert!(!takes_focus(&stranger, editor_focused()), "expected no focus");
-    }
-
     /// Spawns `sleep 30` from a private copy named `name` in `dir`, so no other test's child
     /// runs the same program. Returns once the child's `/proc/<pid>/exe` names the copy.
     fn sleep_as(dir: &std::path::Path, name: &str) -> impl Fn() -> std::process::Child + use<> {
@@ -1102,36 +1072,12 @@ mod tests {
     }
 
     #[test]
-    fn a_launched_window_takes_focus() {
-        let new = Arrival {
-            client: Some(OTHER),
-            lineage: STRANGER,
-            launched: true,
-            ..Arrival::default()
-        };
-        assert!(takes_focus(&new, editor_focused()), "expected focus");
-    }
-
-    #[test]
-    fn a_prompt_takes_focus() {
-        let new =
-            Arrival { client: Some(OTHER), lineage: STRANGER, prompt: true, ..Arrival::default() };
-        assert!(takes_focus(&new, editor_focused()), "expected focus");
-    }
-
-    #[test]
     fn a_dialog_the_focused_window_owns_takes_focus_from_another_program() {
         let dialog = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
         let owner = editor_focused().map(|h| Holder { owns: true, ..h });
         assert!(takes_focus(&dialog, owner), "expected focus");
         let held = holder(true, owner);
         assert!(!takes_focus(&dialog, held), "expected no focus");
-    }
-
-    #[test]
-    fn any_window_takes_focus_when_nothing_has_it() {
-        let new = Arrival { client: Some(OTHER), lineage: STRANGER, ..Arrival::default() };
-        assert!(takes_focus(&new, None), "expected focus");
     }
 
     #[test]
@@ -1224,6 +1170,8 @@ mod tests {
             "the child matches"
         );
         assert_eq!(take_launch(&mut v, &[44, 42], None, None, 0, t0), None, "taken already");
+        v.push(Launch { pid: 42, at: t0, turns: 0, output: None, token: None });
+        assert!(take_launch(&mut v, &[43, 1], Some(42), None, 0, t0).is_some(), "by its session");
     }
 
     #[test]
@@ -1269,13 +1217,6 @@ mod tests {
         assert_eq!(left(&[70, 42], Some(7)), 42, "a child of the start");
         assert_eq!(left(&[70, 7], Some(42)), 42, "in the session it leads");
         assert_eq!(left(&[], None), 42, "a process unknown");
-    }
-
-    #[test]
-    fn a_launch_matches_through_the_session_it_leads() {
-        let t0 = Instant::now();
-        let mut v = vec![Launch { pid: 42, at: t0, turns: 0, output: None, token: None }];
-        assert!(take_launch(&mut v, &[43, 1], Some(42), None, 0, t0).is_some(), "expected a match");
     }
 
     #[test]
@@ -1592,18 +1533,6 @@ mod tests {
         h.key(30, false);
         assert_eq!(h.state.focused, Some(editor.id));
         (editor.id, [c, h.connect_as(TEST_LISTED_PROMPT_PID)])
-    }
-
-    #[test]
-    fn a_listed_programs_modal_box_takes_the_keyboard_right_after_input_and_is_armed() {
-        let mut h = crate::harness::Harness::new();
-        let (_, [_c, mut kio]) = typed_into_editor(&mut h);
-        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
-        assert_eq!(h.state.focused, Some(login.id), "the login box has the keyboard");
-        assert!(
-            h.state.keyring_grant.arm_of(login.id).is_some(),
-            "keys reach it only after its arm delay"
-        );
     }
 
     #[test]

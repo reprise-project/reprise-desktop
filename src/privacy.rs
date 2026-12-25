@@ -1295,17 +1295,8 @@ mod tests {
         g.nodes.insert(10, node("Stream/Input/Audio", "Chromium", true));
         g.nodes.insert(11, node("Stream/Input/Audio", "OBS", true));
         g.links.insert(100, (1, 10));
+        g.links.insert(102, (1, 10));
         g.links.insert(101, (2, 11));
-        assert_eq!(g.recording(), vec!["Chromium".to_string()]);
-    }
-
-    #[test]
-    fn a_stream_fed_by_one_link_per_channel_is_named_once() {
-        let mut g = Graph::default();
-        g.nodes.insert(1, node("Audio/Source", "", false));
-        g.nodes.insert(10, node("Stream/Input/Audio", "Chromium", true));
-        g.links.insert(100, (1, 10));
-        g.links.insert(101, (1, 10));
         assert_eq!(g.recording(), vec!["Chromium".to_string()]);
     }
 
@@ -1336,6 +1327,10 @@ mod tests {
         g.links.insert(101, (2, 11));
         assert_eq!(names(g.sharing()), ["obs"]);
         assert!(g.recording().is_empty());
+        g.nodes.get_mut(&10).unwrap().running = true;
+        assert_eq!(g.filming(), ["Cheese"]);
+        g.nodes.get_mut(&11).unwrap().running = false;
+        assert!(g.filming().is_empty(), "a paused camera stream does not film");
     }
 
     #[test]
@@ -1448,22 +1443,6 @@ mod tests {
         );
         assert_eq!(shown_by("wine-preloader", ""), "Wine loader");
         assert_eq!(shown("", "", ""), "An application");
-    }
-
-    #[test]
-    fn a_running_camera_consumer_is_named_and_a_screencast_one_is_not() {
-        let mut g = Graph::default();
-        let mut cast = node("Video/Source", "", true);
-        cast.name = SCREENCAST_NODE.into();
-        g.nodes.insert(1, cast);
-        g.nodes.insert(2, node("Video/Source", "", true));
-        g.nodes.insert(10, node("Stream/Input/Video", "OBS", true));
-        g.nodes.insert(11, node("Stream/Input/Video", "Cheese", false));
-        g.links.insert(100, (1, 10));
-        g.links.insert(101, (2, 11));
-        assert!(g.filming().is_empty(), "a paused camera stream does not film");
-        g.nodes.get_mut(&11).unwrap().running = true;
-        assert_eq!(g.filming(), vec!["Cheese".to_string()]);
     }
 
     #[test]

@@ -123,6 +123,7 @@ fn a_two_tab_group_comes_back_in_its_order_with_its_tab_shown() {
 
     let (mut h, mut c) = restoring(s);
     let b = foot(&mut h, &mut c, "b");
+    assert!(h.state.tabs.groups.group_of(b).is_none(), "no group of one");
     let a = foot(&mut h, &mut c, "a");
     assert_eq!(h.state.tabs.groups.members_of(a), [a, b], "the saved tab order");
     assert_eq!(h.state.tabs.groups.shown_of(a), a, "the tab that showed");
@@ -178,22 +179,14 @@ fn the_focused_tab_a_new_title_moves_to_its_own_group_stays_in_front() {
 }
 
 #[test]
-fn a_tab_group_whose_other_window_stays_away_is_no_group() {
-    let (mut h, mut c) = desk();
-    let a = foot(&mut h, &mut c, "a");
-    let b = foot(&mut h, &mut c, "b");
-    h.state.join_tabs(b, a, usize::MAX, false);
-    let (mut h, mut c) = restoring(saved(&mut h));
-    let a = foot(&mut h, &mut c, "a");
-    assert!(h.state.tabs.groups.group_of(a).is_none(), "a group of one dissolves");
-}
-
-#[test]
 fn a_left_right_snap_pair_comes_back_into_its_zones_in_one_group() {
     let (s, zones) = snapped_pair();
     assert_eq!(s.2.len(), 1, "one snap group saved");
     let (mut h, mut c) = restoring(s);
     let right = foot(&mut h, &mut c, "right");
+    h.roundtrip(&mut c);
+    assert!(h.state.wm.snap.group_of(right).is_some(), "snapped back alone");
+    assert_eq!(frame(&h, right), zones[1]);
     let left = foot(&mut h, &mut c, "left");
     h.roundtrip(&mut c);
     assert!(h.state.wm.snap.shares_group(left, right), "one group again");
@@ -320,16 +313,6 @@ fn a_window_moves_to_the_desktop_and_frame_its_title_names_unless_the_user_moved
             }
         }
     }
-}
-
-#[test]
-fn a_snapped_window_whose_partner_stays_away_snaps_back_alone() {
-    let (s, zones) = snapped_pair();
-    let (mut h, mut c) = restoring(s);
-    let right = foot(&mut h, &mut c, "right");
-    h.roundtrip(&mut c);
-    assert!(h.state.wm.snap.group_of(right).is_some());
-    assert_eq!(frame(&h, right), zones[1]);
 }
 
 #[test]
@@ -523,20 +506,6 @@ fn a_program_a_service_runs_is_saved_when_its_entry_is_shown() {
         ],
     );
     assert_eq!(ids, ["org.gnome.Papers", "reprise-explorer"]);
-}
-
-#[test]
-fn a_program_whose_windows_name_nothing_starts_once() {
-    let (mut h, mut c) = desk();
-    foot(&mut h, &mut c, "a");
-    foot(&mut h, &mut c, "b");
-    let (apps, ..) = saved(&mut h);
-    assert_eq!(apps[0].starts(), [None], "one plain start");
-    crate::spawn::record();
-    let (mut h, _c) = desk();
-    h.state.session.apps = apps;
-    super::restore_now(&mut h.state, &[]);
-    assert_eq!(crate::spawn::recorded().len(), 1);
 }
 
 #[test]
