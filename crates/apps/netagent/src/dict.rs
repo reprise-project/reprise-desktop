@@ -132,6 +132,7 @@ fn is_method(group: &str) -> bool {
     )
 }
 
+#[derive(Debug)]
 pub enum Value {
     Str(String),
     Secret(Zeroizing<String>),
@@ -140,20 +141,6 @@ pub enum Value {
     Bytes(Zeroizing<Vec<u8>>),
     Map(HashMap<String, Zeroizing<String>>),
     Peers(Vec<Group>),
-}
-
-impl fmt::Debug for Value {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Value::Str(s) => write!(f, "{s:?}"),
-            Value::Secret(_) => write!(f, "<secret>"),
-            Value::U32(n) => write!(f, "{n}"),
-            Value::List(l) => write!(f, "{l:?}"),
-            Value::Bytes(b) => write!(f, "<{} bytes>", b.len()),
-            Value::Map(m) => f.debug_set().entries(m.keys()).finish(),
-            Value::Peers(p) => write!(f, "{p:?}"),
-        }
-    }
 }
 
 pub type Group = HashMap<String, Value>;

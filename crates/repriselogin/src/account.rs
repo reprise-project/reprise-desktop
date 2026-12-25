@@ -1,6 +1,5 @@
 //! A user's requests about their own Remote Desktop password over `ACCOUNT_SOCKET`.
 
-use std::fmt;
 use std::hint::black_box;
 
 use md4::{Digest, Md4};
@@ -17,7 +16,7 @@ pub const MIN_REMOTE_PASSWORD: usize = 12;
 /// packaging/third-party-notices.
 const COMMON: &str = include_str!("common-passwords.txt");
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountRequest {
     Status,
@@ -31,23 +30,6 @@ pub enum AccountRequest {
         #[serde(with = "crate::frame::hex::text")]
         login_password: Zeroizing<String>,
     },
-}
-
-impl fmt::Debug for AccountRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let redacted = format_args!("<redacted>");
-        match self {
-            AccountRequest::Status => f.write_str("Status"),
-            AccountRequest::SetRemotePassword { .. } => f
-                .debug_struct("SetRemotePassword")
-                .field("login_password", &redacted)
-                .field("remote_password", &redacted)
-                .finish(),
-            AccountRequest::ClearRemotePassword { .. } => {
-                f.debug_struct("ClearRemotePassword").field("login_password", &redacted).finish()
-            }
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +238,9 @@ mod tests {
             assert!(!shown.contains("hunter2"), "{shown}");
             assert!(!shown.contains("swordfish"), "{shown}");
         }
-        assert_eq!(format!("{clear:?}"), "ClearRemotePassword { login_password: <redacted> }");
+        assert_eq!(
+            format!("{clear:?}"),
+            "ClearRemotePassword { login_password: Zeroizing { .. } }"
+        );
     }
 }

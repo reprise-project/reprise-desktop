@@ -7,7 +7,6 @@
 //! on; and no other console session, so no hand-over server starts where no client is.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fmt;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
@@ -56,24 +55,13 @@ pub(super) const NEVER_ASKED: &str = "PAM passed the login without asking for it
 const EXPIRED_NEW: &str = "the password has expired and the user has no session to reconnect to";
 
 /// A user's Remote Desktop password as the store keeps it: 32 uppercase hex characters.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredPassword {
     pub user: String,
     pub uid: u32,
     pub nt_hash: Zeroizing<String>,
     /// The minimum length in force when it was set.
     pub min_len: usize,
-}
-
-impl fmt::Debug for StoredPassword {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StoredPassword")
-            .field("user", &self.user)
-            .field("uid", &self.uid)
-            .field("nt_hash", &format_args!("<redacted>"))
-            .field("min_len", &self.min_len)
-            .finish()
-    }
 }
 
 /// Who asked for a look-up: the login of a front conn in its `generation`, an account link, the

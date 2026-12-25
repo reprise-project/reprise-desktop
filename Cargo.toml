@@ -131,7 +131,7 @@ wayland-client = "0.31"
 zbus = "6.1"
 # The runtime zbus runs its connections on, for tasks spawned beside them.
 zruntime = { version = "0.2", default-features = false, features = ["helper"] }
-zeroize = "1"
+zeroize = "1.9.1"
 
 # libdisplay-info 0.3.0 on crates.io takes only the C library below 0.4.
 # Our fork's `patches` branch adds 0.4 bindings and still builds against 0.3.

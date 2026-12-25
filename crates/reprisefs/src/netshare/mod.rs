@@ -258,14 +258,8 @@ pub fn without_password(line: &str) -> String {
 }
 
 /// A password, wiped when dropped and never printed by `Debug`.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Password(pub Zeroizing<String>);
-
-impl std::fmt::Debug for Password {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Password(..)")
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
