@@ -72,12 +72,7 @@ mod tests {
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         crate::backend::take_asks();
         h.state.glow_to_hot(t.id);
-        let asked = crate::backend::take_asks();
-        assert!(!asked.is_empty(), "the caption asks for a frame");
-        assert!(
-            asked.iter().all(|(o, _)| o == "TEST-1"),
-            "only TEST-1, which shows the window: {asked:?}"
-        );
+        assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
     }
 
     #[test]

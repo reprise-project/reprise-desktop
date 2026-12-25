@@ -283,21 +283,13 @@ fn held_close() -> (crate::harness::Harness, crate::harness::TestClient, WindowI
     (h, c, t.id)
 }
 
-fn scene_asks(asked: &[(String, crate::backend::Ask)]) -> Vec<&str> {
-    (asked.iter())
-        .filter(|(_, a)| *a == crate::backend::Ask::Scene)
-        .map(|(o, _)| o.as_str())
-        .collect()
-}
-
 #[test]
 fn a_held_caption_button_left_by_the_pointer_asks_its_output_for_a_frame() {
     let (mut h, _c, w) = held_close();
     let r = h.state.win(w).expect("the window").frame_rect();
     h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
     assert_eq!(h.state.win(w).and_then(|w| w.pressed), None);
-    let asked = crate::backend::take_asks();
-    assert_eq!(scene_asks(&asked), ["TEST-1"], "{asked:?}");
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"]);
 }
 
 #[test]
@@ -305,8 +297,7 @@ fn a_cancelled_caption_press_asks_its_output_for_a_frame() {
     let (mut h, _c, w) = held_close();
     h.state.cancel_interaction();
     assert_eq!(h.state.win(w).and_then(|w| w.pressed), None);
-    let asked = crate::backend::take_asks();
-    assert_eq!(scene_asks(&asked), ["TEST-1"], "{asked:?}");
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"]);
 }
 
 #[test]
@@ -383,16 +374,6 @@ fn letting_go_of_every_button_ends_the_held_move_and_tells_the_client() {
     }
 }
 
-fn asked_outputs() -> Vec<String> {
-    let mut on: Vec<String> = (crate::backend::take_asks().into_iter())
-        .filter(|(_, a)| *a == crate::backend::Ask::Scene)
-        .map(|(o, _)| o)
-        .collect();
-    on.sort();
-    on.dedup();
-    on
-}
-
 fn two_outputs(config: crate::config::Config) -> crate::harness::Harness {
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
@@ -429,10 +410,10 @@ fn a_click_on_a_window_asks_only_the_outputs_it_changes() {
     crate::backend::take_asks();
     h.click(x, y);
     assert_eq!(h.state.focused, Some(a.id), "the click focuses a");
-    assert_eq!(asked_outputs(), ["TEST-1"], "both windows lie on TEST-1");
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"], "both windows lie on TEST-1");
     h.click(x, y);
     assert!(
-        asked_outputs().iter().all(|o| o == "TEST-1"),
+        crate::backend::take_scene_outputs().iter().all(|o| o == "TEST-1"),
         "a click on the focused window asks no other output"
     );
     h.state.move_to(b.id, 1200, 50);
@@ -444,7 +425,7 @@ fn a_click_on_a_window_asks_only_the_outputs_it_changes() {
     h.click(x, y);
     assert_eq!(h.state.focused, Some(b.id));
     assert_eq!(
-        asked_outputs(),
+        crate::backend::take_scene_outputs(),
         ["TEST-1", "TEST-2"],
         "a goes inactive on TEST-1, b comes up on TEST-2"
     );
@@ -470,9 +451,9 @@ fn a_focus_change_asks_the_outputs_of_the_shades_it_moves() {
         let win = h.state.win(d.id).expect("the dialog");
         assert_eq!(h.state.scene.enabled(win.dim), dim > 0, "b's dialog shades at once");
         let want: &[&str] = if dim > 0 { &["TEST-1", "TEST-2"] } else { &["TEST-1"] };
-        assert_eq!(asked_outputs(), want, "the dialog lies on TEST-2");
+        assert_eq!(crate::backend::take_scene_outputs(), want, "the dialog lies on TEST-2");
         h.state.focus_window(a.id);
-        assert_eq!(asked_outputs(), Vec::<String>::new(), "a stays focused");
+        assert_eq!(crate::backend::take_scene_outputs(), Vec::<String>::new(), "a stays focused");
     }
 }
 
@@ -498,9 +479,9 @@ fn caption_drag_asks(two_scale: f64) -> (Vec<String>, Vec<String>) {
         matches!(h.state.interaction, Interaction::Move { .. }),
         "the caption press holds a move"
     );
-    let press = asked_outputs();
+    let press = crate::backend::take_scene_outputs();
     h.button(crate::harness::LEFT, false);
-    (press, asked_outputs())
+    (press, crate::backend::take_scene_outputs())
 }
 
 #[test]
@@ -533,7 +514,7 @@ fn an_arrow_in_a_keyboard_move_asks_only_the_output_the_window_moves_on() {
     h.dispatch();
     h.state.settle_moves();
     assert_ne!(h.state.win(a.id).expect("a").frame_rect(), before, "a moves");
-    assert_eq!(asked_outputs(), ["TEST-1"], "a lies on TEST-1");
+    assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"], "a lies on TEST-1");
 }
 
 #[test]
