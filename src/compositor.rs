@@ -899,11 +899,7 @@ impl State {
             } else {
                 Default::default()
             },
-            launcher_entries: if session {
-                crate::launcherentry::Entries::start(&handle)
-            } else {
-                Default::default()
-            },
+            launcher_entries: Default::default(),
             preview_players: if session {
                 crate::previewmedia::PreviewPlayers::start(&handle)
             } else {

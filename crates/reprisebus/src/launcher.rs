@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{self, Sender};
 use zbus::Variant;
 
-const IFACE: &str = "com.canonical.Unity.LauncherEntry";
+pub const IFACE: &str = "com.canonical.Unity.LauncherEntry";
 const PATH: &str = "/com/canonical/unity/launcherentry/reprise";
 
 type Job = (String, Option<(f64, bool)>);

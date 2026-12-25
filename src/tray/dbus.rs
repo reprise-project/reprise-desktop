@@ -5,6 +5,7 @@ use super::settings::{self, Appearance, Settings};
 use super::view;
 use super::{ClickKind, ScreenAct, TrayCommand, TrayEvent, TrayItem};
 use crate::icontheme::{IconCache, IconTheme};
+use crate::launcherentry;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisebus::appearance::{SETTINGS_NAME, SETTINGS_PATH};
 use reprisebus::mutex::lock;
@@ -575,6 +576,9 @@ type Icons = Arc<Mutex<IconCache>>;
 /// As [`TrayCommand::Apps`] last sent it: desktop entries are never read on this thread.
 type Apps = Arc<Mutex<Arc<[reprisefs::apps::AppEntry]>>>;
 
+/// The pid of each connection that sent a task button entry.
+type Launchers = Arc<Mutex<HashMap<String, u32>>>;
+
 /// Px, set by [`TrayCommand::IconSizes`].
 type Sizes = Arc<Mutex<Vec<i32>>>;
 
@@ -610,6 +614,7 @@ enum Wake {
     ForeignRegistered(String),
     ForeignUnregistered(String),
     ItemChanged(String),
+    Launcher(zbus::Message),
     Owner {
         name: String,
         old_owner: String,
@@ -701,6 +706,7 @@ struct Loop {
     sizes: Sizes,
     senders: Arc<Mutex<Senders>>,
     programs: Arc<Mutex<Programs>>,
+    launchers: Launchers,
     responding: Arc<Mutex<Responding>>,
     identities: Arc<Identities>,
     apps: Apps,
@@ -1118,12 +1124,37 @@ impl Loop {
         }
     }
 
-    /// Drops what `name` registered, inhibited or watched.
+    /// An update of a sender that is gone has no pid to be had, and is dropped.
+    async fn launcher_update(&self, m: &zbus::Message) {
+        let Some((sender, app, props)) = launcherentry::update_of(m) else {
+            return;
+        };
+        let known = lock(&self.launchers).get(&sender).copied();
+        let pid = match known {
+            Some(pid) => pid,
+            None => match reprisebus::process_id(&self.conn, &sender).await {
+                Ok(pid) => pid,
+                Err(e) => return log::debug!("launcher entries: no pid for {sender}: {e}"),
+            },
+        };
+        lock(&self.launchers).insert(sender.clone(), pid);
+        self.emit(TrayEvent::Launcher(launcherentry::Msg::Update { sender, pid, app, props }));
+    }
+
+    async fn tell_remote_server(&self) {
+        let on = reprisebus::remote::server(&self.conn).await.is_ok();
+        self.emit(TrayEvent::RemoteServer(on));
+    }
+
+    /// Drops what `name` registered, inhibited, sent or watched.
     async fn left(&mut self, name: &str) {
         self.remove_items_on(name).await;
         self.identities.forget(name);
         if lock(&self.senders).sent_by(name) {
             self.emit(TrayEvent::NotifySenderGone(name.to_string()));
+        }
+        if lock(&self.launchers).remove(name).is_some() {
+            self.emit(TrayEvent::Launcher(launcherentry::Msg::Gone(name.to_string())));
         }
         if lock(&self.responding).left(name) {
             self.emit(TrayEvent::WatchResponding(false));
@@ -1143,6 +1174,7 @@ impl Loop {
         self.identities.clear();
         let mut names: HashSet<String> = self.screensaver.holders().into_iter().collect();
         names.extend(lock(&self.senders).0.values().map(|s| s.0.clone()));
+        names.extend(lock(&self.launchers).keys().cloned());
         {
             let r = lock(&self.responding);
             names.extend(r.watchers.iter().chain(&r.ending).cloned());
@@ -1194,6 +1226,7 @@ impl Loop {
                     self.remove_item(&format!("{bus}{path}")).await;
                 }
                 Wake::ItemChanged(key) => self.item_changed(key, Instant::now()),
+                Wake::Launcher(m) => self.launcher_update(&m).await,
                 Wake::Fetched { key, fetch, item, decoded } => {
                     self.fetched(key, fetch, item, decoded).await
                 }
@@ -1203,6 +1236,9 @@ impl Loop {
                     }
                     if HOSTED.contains(&name.as_str()) {
                         self.hosted_moved(&name, &old_owner, &new_owner).await;
+                    }
+                    if name == reprisebus::remote::NAME {
+                        self.tell_remote_server().await;
                     }
                 }
             }
@@ -1328,6 +1364,7 @@ struct Kept {
     pads: crate::tabletpad::Shared,
     senders: Arc<Mutex<Senders>>,
     programs: Arc<Mutex<Programs>>,
+    launchers: Launchers,
     responding: Arc<Mutex<Responding>>,
     identities: Arc<Identities>,
     apps: Apps,
@@ -1375,6 +1412,17 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     .await
     {
         streams.push(s);
+    }
+
+    let updates = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(reprisebus::launcher::IFACE)
+        .member("Update")
+        .build()
+        .expect("constant names");
+    if let Ok(updates) = zbus::MessageStream::for_match_rule(updates, &conn, None).await {
+        let wakes = updates.filter_map(|m| std::future::ready(m.ok().map(Wake::Launcher)));
+        streams.push(pumped(wakes));
     }
 
     let host_name = format!("org.kde.StatusNotifierHost-{}", std::process::id());
@@ -1489,7 +1537,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         .map_err(|e| format!("watcher proxy: {e}"))?;
     let _ = watcher_proxy.call_method("RegisterStatusNotifierHost", &(host_name.as_str(),)).await;
 
-    Ok(Loop {
+    let serving = Loop {
         conn,
         events,
         eventfd,
@@ -1510,12 +1558,15 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         sizes: kept.sizes.clone(),
         senders,
         programs: kept.programs.clone(),
+        launchers: kept.launchers.clone(),
         responding,
         identities,
         apps: kept.apps.clone(),
         taken: HashMap::new(),
         keeps_tray: kept.keeps_tray,
-    })
+    };
+    serving.tell_remote_server().await;
+    Ok(serving)
 }
 
 fn push_known_item(streams: &mut SelectAll<BoxStream<'static, Wake>>, bus: String, path: String) {
@@ -1594,6 +1645,7 @@ pub fn start(
                 pads,
                 senders: Arc::default(),
                 programs: Arc::default(),
+                launchers: Arc::default(),
                 responding: Arc::default(),
                 identities: Arc::default(),
                 apps: Arc::new(Mutex::new(Arc::from([]))),
