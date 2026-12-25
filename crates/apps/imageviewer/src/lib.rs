@@ -867,9 +867,6 @@ impl App for Viewer {
             }
             return Reply::none();
         }
-        if win != MAIN {
-            self.alt_arm.interrupt();
-        }
         let start_slides = win == MAIN
             && matches!(ev, Event::Output(_))
             && std::mem::take(&mut self.slideshow_at_start);

@@ -49,7 +49,6 @@ impl Explorer {
         let mut sheet = FolderSheet::new(self.folders);
         sheet.sheet.fit_tabs(&ctx.text, ctx.forms().fonts.size_px);
         let id = self.next_sheet(FOLDER_OPTS);
-        self.cancel_pointer();
         self.folder_opts = Some(FolderOpts { sheet, id });
         Reply::redraw_all()
     }

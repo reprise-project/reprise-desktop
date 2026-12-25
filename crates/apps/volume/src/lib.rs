@@ -777,8 +777,6 @@ impl Volume {
             self.main_size = ctx.size;
             let placed = self.placed(ctx);
             self.down.scroll_to(&placed.frame, self.down.offset().1);
-        } else {
-            self.alt_arm.interrupt();
         }
         let mut reply = self.dispatch(win, ev, ctx);
         if restyled {
