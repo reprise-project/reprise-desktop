@@ -46,6 +46,18 @@ pub fn die_with_thread(cmd: &mut Command) {
     die_by(cmd, libc::SIGKILL);
 }
 
+/// Leaves the descriptor `fd` open across `cmd`'s exec, under its number. The caller holds it open
+/// until the spawn returns.
+pub fn keep_open(cmd: &mut Command, fd: std::os::fd::RawFd) {
+    // SAFETY: fcntl is async-signal-safe and changes only the child's copy of `fd`.
+    unsafe {
+        cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
 fn die_by(cmd: &mut Command, signal: libc::c_int) {
     let parent = std::process::id() as libc::pid_t;
     // SAFETY: prctl and getppid are async-signal-safe, and nothing allocates between fork and

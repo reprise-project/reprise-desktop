@@ -263,20 +263,8 @@ fn spawn_on(
     extract::spawn_keyed(argv, true, keys, |cmd| {
         cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
         limit(cmd, cpu_secs, None);
-        keep_open(cmd, fd);
+        crate::subprocess::keep_open(cmd, fd);
     })
-}
-
-/// Leaves the descriptor `fd` open across `cmd`'s exec.
-pub(crate) fn keep_open(cmd: &mut std::process::Command, fd: std::os::fd::RawFd) {
-    use std::os::unix::process::CommandExt;
-    // SAFETY: fcntl is async-signal-safe, and the caller holds `fd` open until the spawn returns.
-    unsafe {
-        cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
-            -1 => Err(std::io::Error::last_os_error()),
-            _ => Ok(()),
-        });
-    }
 }
 
 /// Every file and folder `archive` holds, read from its headers in one `bsdtar -tv` pass. An
@@ -1875,8 +1863,9 @@ fn make_scratch(base: &Path, template: &str, store: &Store) -> std::io::Result<P
     Ok(dir)
 }
 
-/// A fresh folder named after `template` (ending in `XXXXXX`) in the private folder `base`.
-fn make_temp(base: &Path, template: &str) -> std::io::Result<PathBuf> {
+/// A fresh folder in `base`, named after `template` (ending in `XXXXXX`), that only this user can
+/// open.
+pub fn make_temp(base: &Path, template: &str) -> std::io::Result<PathBuf> {
     let mut template = base.join(template).into_os_string().into_vec();
     template.push(0);
     // SAFETY: `template` is a writable NUL-terminated buffer that mkdtemp fills in place.

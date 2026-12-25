@@ -1626,7 +1626,6 @@ pub(crate) fn spawn_keyed_io(
     env: impl FnOnce(&mut Command),
 ) -> Result<Child, Failure> {
     use std::io::Write;
-    use std::os::unix::process::CommandExt;
     let tool = |e: std::io::Error| Failure::of(&e);
     let (read, mut write) = std::io::pipe().map_err(tool)?;
     // [`MOST_KEYS`] lines take up to 8 KiB. A pipe gets 64 KiB, or one page once the user's pipes
@@ -1658,13 +1657,7 @@ pub(crate) fn spawn_keyed_io(
     let fd = held.as_raw_fd();
     spawn_io(argv, (Stdio::from(read), stdout), |cmd| {
         env(cmd);
-        // SAFETY: fcntl is async-signal-safe, and `held` stays open until the spawn returns.
-        unsafe {
-            cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
-                -1 => Err(std::io::Error::last_os_error()),
-                _ => Ok(()),
-            });
-        }
+        crate::subprocess::keep_open(cmd, fd);
     })
 }
 
