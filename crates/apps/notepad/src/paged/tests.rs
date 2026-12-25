@@ -3,7 +3,7 @@ use super::*;
 use crate::menu::{row, title};
 use crate::tests::test_ctx;
 use crate::{Ask, Notepad};
-use repriseapp::{App, Event, KeyInput, MAIN};
+use repriseapp::{App, Event, Extended, KeyInput, MAIN};
 use reprisekit::controls::finddlg;
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
@@ -475,9 +475,17 @@ fn find_next_reads_on_through_the_pages_and_wraps_to_the_first() {
     np.finish_walk();
     assert_eq!(np.edit.selected_text(), "line 050");
     np.last_query = Some(("missing".into(), opts(true)));
-    np.find_next();
+    np.open_finder(crate::FIND);
+    let (release, gate) = std::sync::mpsc::channel();
+    np.walk_gate = Some(gate);
+    np.event(crate::FIND, key(keysym::RETURN), &mut test_ctx());
+    let over = |np: &Notepad| np.parent(np.asks.win().expect("a box"));
+    np.walk_woke_at(std::time::Instant::now() + reprisekit::controls::copyprogress::SHOW_AFTER);
+    assert_eq!(over(&np), Some(crate::FIND), "the box of the search");
+    release.send(()).expect("the walk waits");
     np.finish_walk();
     assert!(matches!(np.asks.up(), Some((_, crate::Ask::NotFound))));
+    assert_eq!(over(&np), Some(crate::FIND), "the keyboard goes back to Find");
 }
 
 #[test]

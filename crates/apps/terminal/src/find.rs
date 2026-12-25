@@ -200,7 +200,7 @@ impl Terminal {
         if !found && !self.w.asks.iter().any(|(_, k)| *k == Asking::NotFound) {
             let text = reprisekit::kit_tr!("find-not-found", text = q.text.as_str());
             let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
-            self.w.asks.ask(MsgBox::ask(tr!("title"), text, icon), Asking::NotFound);
+            self.w.asks.ask_over(FIND, MsgBox::ask(tr!("title"), text, icon), Asking::NotFound);
         }
         self.w.snap.dirty.fill(true);
         Reply::redraw_all()
