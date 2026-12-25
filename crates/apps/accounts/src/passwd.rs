@@ -27,9 +27,15 @@ unsafe extern "C" {
     ) -> *mut libc::c_char;
 }
 
+/// The person can do the same about each of these causes, so only the log names it.
+fn not_set(cause: impl std::fmt::Display) -> String {
+    log::warn!("the password is not set: {cause}");
+    tr!("passwd-not-set")
+}
+
 pub fn crypt(password: &str) -> Result<String, String> {
     if password.contains('\0') {
-        return Err(tr!("passwd-has-nul"));
+        return Err(not_set("it holds a NUL"));
     }
     let mut phrase = Zeroizing::new(Vec::with_capacity(password.len() + 1));
     phrase.extend_from_slice(password.as_bytes());
@@ -39,7 +45,7 @@ pub fn crypt(password: &str) -> Result<String, String> {
     // and freed below.
     let setting = unsafe { crypt_gensalt_ra(std::ptr::null(), 0, std::ptr::null(), 0) };
     if setting.is_null() {
-        return Err(tr!("passwd-no-hash-method"));
+        return Err(not_set("libcrypt has no method"));
     }
     let mut data: *mut libc::c_void = std::ptr::null_mut();
     let mut size: libc::c_int = 0;
@@ -64,7 +70,7 @@ pub fn crypt(password: &str) -> Result<String, String> {
     }
     match hash {
         Some(h) if !h.starts_with('*') => Ok(h),
-        _ => Err(tr!("passwd-hash-failed")),
+        _ => Err(not_set("libcrypt made no hash")),
     }
 }
 
@@ -211,8 +217,7 @@ pub fn change_own(current: &str, new: &str) -> Result<(), String> {
 }
 
 fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
-    let (master, slave) = reprisefs::pty::open_pty(None)
-        .map_err(|e| tr!("passwd-no-terminal", why = ioerr::why(&e)))?;
+    let (master, slave) = reprisefs::pty::open_pty(None).map_err(not_set)?;
     let tty = |fd: &OwnedFd| fd.try_clone().map(Stdio::from);
     cmd.env("LC_ALL", "C")
         .stdin(tty(&slave).map_err(|e| ioerr::why(&e))?)
@@ -228,7 +233,7 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
             Ok(())
         });
     }
-    let mut child = cmd.spawn().map_err(|e| tr!("passwd-start-failed", why = ioerr::why(&e)))?;
+    let mut child = cmd.spawn().map_err(not_set)?;
     // The command keeps its copies of the slave until dropped; any left open here
     // stop the master hanging up when passwd exits.
     drop(cmd);

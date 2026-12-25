@@ -891,9 +891,7 @@ replace-bin-refused = { $now ->
     [beside] the existing file could not go to the Recycle Bin: { $why }
    *[there] the existing file could not go to the Recycle Bin and is still there: { $why }
 }
-drive-bin-not-sticky = the drive's shared Recycle Bin is not sticky
-drive-bin-not-yours = the drive's Recycle Bin is not yours
-drive-bin-not-a-folder = the drive's Recycle Bin is a link or a file
+drive-bin-unsafe = the drive's Recycle Bin is not safe to use
 # Before the question of Empty Recycle Bin and under Clean Up's Recycle Bin, or alone in a box when there is nothing else to delete. $drives is the drives' names with commas between them, $count how many they are.
 bin-left-out = { $count ->
     [one] The Recycle Bin of { $drives } could not be read, so its items stay.

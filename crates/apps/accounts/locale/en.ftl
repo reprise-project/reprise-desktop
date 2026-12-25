@@ -116,14 +116,10 @@ rdpassword-title-change = Change Remote Desktop Password
 rdpassword-title-remove = Remove Remote Desktop Password
 
 ## Password change through passwd
-passwd-has-nul = The password holds a NUL.
-passwd-no-hash-method = No password hashing method is available.
-passwd-hash-failed = The password could not be hashed.
+passwd-not-set = The password could not be set.
 passwd-cannot-change = The password cannot be changed here.
 passwd-current-incorrect = The current password is not correct.
 passwd-not-changed = The password was not changed.
-passwd-no-terminal = No terminal for passwd: { $why }
-passwd-start-failed = passwd could not start: { $why }
 passwd-stopped = passwd stopped answering.
 
 ## Window and dialogs

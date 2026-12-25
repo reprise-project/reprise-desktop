@@ -1460,8 +1460,8 @@ fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
     assert_eq!(
         results[0],
         Err(Failure::Text(
-            "The network was not saved: the login service names no user for this session, and \
-             a network joined here belongs to the user who joins it."
+            "The connection was not saved: the login service names no user for this session, and \
+             a connection made here belongs to the user who makes it."
                 .into()
         ))
     );
@@ -1682,14 +1682,13 @@ fn an_import_limits_only_a_new_vpn_profile_nmcli_names() {
     };
     let none = std::collections::HashSet::new();
     let listed = std::collections::HashSet::from([HOME.to_string()]);
-    let unknown = || Err(Failure::Text(reprisekit::tr!("nm-import-unknown")));
-    let no_uuid = Err(Failure::Text(reprisekit::tr!("nm-import-no-uuid")));
+    let shared = || Err(Failure::Text(reprisekit::tr!("nm-import-shared")));
     let other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     for (before, uuid, want, updated) in [
         (&none, Some(HOME_UUID), Ok(()), true),
-        (&listed, Some(HOME_UUID), unknown(), false),
-        (&none, Some(other), unknown(), false),
-        (&none, None, no_uuid, false),
+        (&listed, Some(HOME_UUID), shared(), false),
+        (&none, Some(other), shared(), false),
+        (&none, None, shared(), false),
     ] {
         let (got, calls) =
             on_bus(vpn, async |c, _| claim_import(c, before, uuid, "openvpn", "alice").await);

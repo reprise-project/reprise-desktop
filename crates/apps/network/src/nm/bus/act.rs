@@ -683,7 +683,7 @@ pub(super) async fn claim_import(
 ) -> Result<(), Failure> {
     let Some(uuid) = uuid else {
         log::warn!("nmcli names no imported profile; it stays system-wide");
-        return Err(tr!("nm-import-no-uuid").into());
+        return Err(tr!("nm-import-shared").into());
     };
     let path = (by_uuid(conn, uuid).await.ok()).filter(|p| !before.contains(p));
     let picked = match path {
@@ -695,19 +695,15 @@ pub(super) async fn claim_import(
     };
     let Some((path, current)) = picked else {
         log::warn!("{uuid} is no VPN the import added; it stays system-wide");
-        return Err(tr!("nm-import-unknown").into());
+        return Err(tr!("nm-import-shared").into());
     };
-    let name = (current.get("connection"))
-        .and_then(|c| c.get("id"))
-        .and_then(|v| String::try_from(v.clone()).ok())
-        .unwrap_or_default();
     let Err(e) = own(conn, &path, current, owner).await else {
         return Ok(());
     };
     log::warn!("the imported {path} isn't limited to {owner} ({e:?}); deleting it");
     if let Err(e) = delete(conn, &path).await {
         log::warn!("the imported {path} stays: {e:?}");
-        return Err(tr!("nm-import-shared", name = name).into());
+        return Err(tr!("nm-import-shared").into());
     }
     Err(tr!("nm-import-not-own").into())
 }

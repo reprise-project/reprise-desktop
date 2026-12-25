@@ -252,7 +252,8 @@ pub enum Msg {
     Log {
         manager: Manager,
         name: String,
-        read: Result<String, LogError>,
+        /// An error is journalctl's own words, or empty.
+        read: Result<String, String>,
     },
     /// The user manager signalled a change to its services ([`follow`]).
     Reread(Reread),
@@ -364,23 +365,11 @@ pub fn journal_args(m: Manager, name: &str) -> Vec<String> {
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LogError {
-    NotAService,
-    NotStarted,
-    /// journalctl ended with this code and wrote this on stderr.
-    Exited(i32, String),
-    /// A signal ended journalctl; it wrote this on stderr.
-    Killed(String),
-    TookTooLong,
-    /// Its end could not be waited for; it was killed.
-    Unwatched,
-}
-
 /// As JSON lines, from the journals this user may read.
-fn journal(m: Manager, name: &str) -> Result<String, LogError> {
+fn journal(m: Manager, name: &str) -> Result<String, String> {
     if !is_service_name(name) {
-        return Err(LogError::NotAService);
+        log::warn!("no journal for a name that is no service's");
+        return Err(String::new());
     }
     let mut cmd = Command::new("journalctl");
     cmd.args(journal_args(m, name));
@@ -389,12 +378,16 @@ fn journal(m: Manager, name: &str) -> Result<String, LogError> {
 }
 
 /// The last `cap` bytes of `cmd`'s stdout, from the start of a line.
-fn capped(mut cmd: Command, cap: u64, deadline: Duration) -> Result<Vec<u8>, LogError> {
+fn capped(mut cmd: Command, cap: u64, deadline: Duration) -> Result<Vec<u8>, String> {
+    let failed = |e: std::io::Error| {
+        log::warn!("journalctl: {e}");
+        reprisekit::ioerr::why(&e)
+    };
     let mut child = (cmd.stdin(Stdio::null()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| LogError::NotStarted)?;
+        .map_err(failed)?;
     let out = child.stdout.take();
     let out = std::thread::spawn(move || out.map_or_else(Vec::new, |p| tail(p, cap as usize)));
     let err = child.stderr.take();
@@ -413,21 +406,21 @@ fn capped(mut cmd: Command, cap: u64, deadline: Duration) -> Result<Vec<u8>, Log
                 std::thread::sleep(Duration::from_millis(20));
                 continue;
             }
-            Ok(None) => LogError::TookTooLong,
-            Err(_) => LogError::Unwatched,
+            Ok(None) => std::io::ErrorKind::TimedOut.into(),
+            Err(e) => e,
         };
         let _ = child.kill();
         let _ = child.wait();
         break Err(late);
     };
     let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
-    let status = status?;
-    let err = String::from_utf8_lossy(&err).trim().to_string();
-    match status.code() {
-        _ if status.success() => Ok(out),
-        Some(code) => Err(LogError::Exited(code, err)),
-        None => Err(LogError::Killed(err)),
+    let status = status.map_err(failed)?;
+    if status.success() {
+        return Ok(out);
     }
+    let err = String::from_utf8_lossy(&err).trim().to_string();
+    log::warn!("journalctl: {status}: {err}");
+    Err(err)
 }
 
 /// Reads all of `pipe` and keeps its last `cap` bytes, from the first line that starts in them.

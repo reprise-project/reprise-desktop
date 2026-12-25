@@ -2,7 +2,6 @@
 
 use reprisebus::services::Manager;
 
-use crate::services::LogError;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, CLOSE, Control, Form, Item};
 use reprisekit::controls::multiedit::{MultiEdit, Pos};
@@ -63,19 +62,13 @@ impl Log {
         self.put(&tr!("log-reading"));
     }
 
-    pub fn show(&mut self, read: Result<String, LogError>) {
+    pub fn show(&mut self, read: Result<String, String>) {
         self.reading = false;
         let text = match read.map(|json| reprisefs::journal::lines(&json, self.is_12h)) {
             Ok(t) if t.trim().is_empty() => tr!("log-none"),
             Ok(t) => t.trim_end().to_string(),
-            Err(LogError::NotAService) => tr!("log-not-a-service"),
-            Err(LogError::NotStarted) => tr!("log-not-started"),
-            Err(LogError::TookTooLong) => tr!("log-too-long"),
-            Err(LogError::Unwatched) => tr!("log-unwatched"),
-            Err(LogError::Exited(code, why)) => {
-                with_why(tr!("log-exited", code = code.to_string()), &why)
-            }
-            Err(LogError::Killed(why)) => with_why(tr!("log-killed"), &why),
+            Err(why) if why.is_empty() => tr!("log-unread"),
+            Err(why) => format!("{}\n\n{why}", tr!("log-unread")),
         };
         self.put(&text);
     }
@@ -109,13 +102,5 @@ impl Log {
             form::Event::None => Outcome::None,
             _ => Outcome::Redraw,
         }
-    }
-}
-
-/// `text`, then journalctl's own words on stderr as a paragraph when it wrote any.
-fn with_why(text: String, why: &str) -> String {
-    match why.is_empty() {
-        true => text,
-        false => format!("{text}\n\n{why}"),
     }
 }
