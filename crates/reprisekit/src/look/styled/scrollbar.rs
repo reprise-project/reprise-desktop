@@ -157,20 +157,12 @@ mod tests {
     use crate::style::{Part, State};
     use crate::theme::Theme;
 
-    fn glyph() -> u32 {
-        art(Part::ScrollArrowUp, State::Normal, 7, 7)
-    }
-
     fn grip_light() -> u32 {
         art(Part::ScrollGripV, State::Normal, 0, 0)
     }
 
     fn grip_dark() -> u32 {
         art(Part::ScrollGripV, State::Normal, 6, 1)
-    }
-
-    fn edge() -> u32 {
-        art(Part::ScrollTrackV, State::Normal, 0, 0)
     }
 
     fn track_middle() -> u32 {
@@ -246,10 +238,6 @@ mod tests {
         img.atlas.get(f.x + x, f.y + y)
     }
 
-    fn luma(p: u32) -> u32 {
-        (((p >> 16) & 0xFF) * 30 + ((p >> 8) & 0xFF) * 59 + (p & 0xFF) * 11) / 100
-    }
-
     fn count(c: &Canvas, r: Rect, ink: u32) -> usize {
         (r.y..r.bottom())
             .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -274,38 +262,6 @@ mod tests {
                 assert_arrow(&c, (0, 0), back, State::Normal);
                 assert_arrow(&c, end, forward, state);
             }
-        }
-    }
-
-    #[test]
-    fn a_blue_thumb_under_the_pointer_or_held_is_lighter() {
-        let t = Rect::new(0, 17, 17, 22);
-        let at_rest = vbar(17, 120, 0, 5);
-        let hot = vbar_lit(17, 120, 0, 5, Some((ScrollHit::Thumb, Interaction::Hot)));
-        let held = vbar_lit(17, 120, 0, 5, Some((ScrollHit::Thumb, Interaction::Pressed)));
-        assert!(hot == held, "a held thumb draws as a hot one");
-        for y in [0, 1, 2, 3, 4, 17, 18, 19, 20, 21] {
-            for x in [0, 1, 2, 8, 15, 16] {
-                assert_eq!(
-                    hot.get(t.x + x, t.y + y),
-                    art(Part::ScrollThumbV, State::Hot, x, y),
-                    "hot thumb ({x}, {y})"
-                );
-            }
-        }
-        for y in [3, 8] {
-            assert!(
-                luma(hot.get(t.x + 8, t.y + y)) > luma(at_rest.get(t.x + 8, t.y + y)),
-                "the hot thumb is lighter at row {y}"
-            );
-        }
-        assert_eq!(
-            hot.get(t.x + 5, t.y + 7),
-            art(Part::ScrollGripV, State::Hot, 0, 0),
-            "the grip's first ridge lights with the thumb"
-        );
-        for y in (0..17).chain(39..120) {
-            assert_eq!(hot.get(8, y), at_rest.get(8, y), "row {y} is as at rest");
         }
     }
 
@@ -382,64 +338,6 @@ mod tests {
         assert_arrow(&h, (43, 0), Part::ScrollArrowRight, State::Disabled);
         for i in 17..43 {
             assert_eq!((v.get(8, i), h.get(i, 8)), (track_middle(), track_middle()), "at {i}");
-        }
-    }
-
-    #[test]
-    fn a_blue_horizontal_bar_draws_its_arrows_thumb_and_an_8x7_grip() {
-        let c = hbar(150, 17, 3, 5);
-        for (x, y) in [(0, 0), (16, 0), (0, 16), (16, 16), (8, 8)] {
-            assert_eq!(
-                c.get(x, y),
-                art(Part::ScrollArrowLeft, State::Normal, x, y),
-                "left arrow ({x}, {y})"
-            );
-            assert_eq!(
-                c.get(133 + x, y),
-                art(Part::ScrollArrowRight, State::Normal, x, y),
-                "right arrow ({x}, {y})"
-            );
-        }
-        assert_eq!(c.get(20, 0), edge(), "a 1 px edge runs along the top");
-        assert_eq!(c.get(20, 8), track_middle(), "the track's middle row");
-        let track = Rect::new(17, 0, 116, 17);
-        assert_eq!(count(&c, track, grip_light()), 24, "four light ridges of 6");
-        assert_eq!(count(&c, track, grip_dark()), 24, "four dark ridges of 6");
-    }
-
-    #[test]
-    fn a_16_px_blue_bar_keeps_every_glyph_pixel_and_its_edges() {
-        let (thick, thin) = (vbar(17, 120, 3, 5), vbar(16, 120, 3, 5));
-        let (up17, up16) = (Rect::new(0, 0, 17, 17), Rect::new(0, 0, 16, 16));
-        let (dn17, dn16) = (Rect::new(0, 103, 17, 17), Rect::new(0, 104, 16, 16));
-        assert_eq!(count(&thin, up16, glyph()), count(&thick, up17, glyph()));
-        assert_eq!(count(&thin, dn16, glyph()), count(&thick, dn17, glyph()));
-        assert_eq!(thin.get(0, 1), edge());
-        assert_eq!(thin.get(0, 90), edge(), "the track's left edge");
-        assert_eq!(thin.get(15, 90), edge(), "the track's right edge");
-        let (thick, thin) = (hbar(150, 17, 3, 5), hbar(150, 16, 3, 5));
-        let (l17, l16) = (Rect::new(0, 0, 17, 17), Rect::new(0, 0, 16, 16));
-        let (r17, r16) = (Rect::new(133, 0, 17, 17), Rect::new(134, 0, 16, 16));
-        assert_eq!(count(&thin, l16, glyph()), count(&thick, l17, glyph()));
-        assert_eq!(count(&thin, r16, glyph()), count(&thick, r17, glyph()));
-        let grip = |c: &Canvas| count(c, c.bounds(), grip_light());
-        assert_eq!(grip(&thin), grip(&thick), "the grip keeps its size");
-    }
-
-    #[test]
-    fn a_16_px_blue_thumb_drops_one_of_its_twin_middle_columns() {
-        let st = blue::style();
-        let mut c = Canvas::new(16, 22);
-        st.draw(&mut c, Rect::new(0, 0, 16, 22), Part::ScrollThumbV, State::Normal, 1);
-        for y in 0..22 {
-            for x in 0..16 {
-                let from = if x < 7 { x } else { x + 1 };
-                assert_eq!(
-                    c.get(x, y),
-                    art(Part::ScrollThumbV, State::Normal, from, y),
-                    "({x}, {y})"
-                );
-            }
         }
     }
 

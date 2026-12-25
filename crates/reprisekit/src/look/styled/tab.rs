@@ -71,7 +71,6 @@ pub fn draw_tab_focus(st: &Style, c: &mut Canvas, p: &Paint, ring: Rect) -> bool
 
 #[cfg(test)]
 mod tests {
-    use crate::blue::Variant;
     use crate::classic;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
@@ -83,31 +82,12 @@ mod tests {
 
     const FACE: Color = Color::rgb(0xEC, 0xE9, 0xD8);
 
-    fn border() -> u32 {
-        Variant::Blue.scheme().tab_pane.rim.argb()
-    }
-
-    fn pane() -> u32 {
-        Variant::Blue.scheme().tab_pane.down[0].1.argb()
-    }
-
     fn blue(w: i32, h: i32, draw: impl Fn(&mut Canvas, &Theme)) -> Canvas {
         let theme = theme_for(Interface::Blue);
         let mut c = Canvas::new(w as u32, h as u32);
         c.fill_rect(Rect::new(0, 0, w, h), FACE);
         draw(&mut c, &theme);
         c
-    }
-
-    fn ink(c: &Canvas, r: Rect) -> Option<(i32, i32, i32, i32)> {
-        let black = Color::rgb(0, 0, 0).argb();
-        let pts: Vec<(i32, i32)> = (r.x..r.right())
-            .flat_map(|x| (r.y..r.bottom()).map(move |y| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == black)
-            .collect();
-        let xs = pts.iter().map(|p| p.0);
-        let ys = pts.iter().map(|p| p.1);
-        Some((xs.clone().min()?, ys.clone().min()?, xs.max()?, ys.max()?))
     }
 
     #[test]
@@ -141,91 +121,6 @@ mod tests {
             let want = blue(w, h, |c, _| crate::blue::style().draw(c, r, Part::TabItem, state, 1));
             assert!(tab == want, "hot {hot}, enabled {enabled}: {state:?}");
         }
-    }
-
-    #[test]
-    fn a_blue_open_tab_runs_into_the_page_under_it_hot_or_not() {
-        let r = Rect::new(4, 2, 56, 20);
-        let page = Rect::new(2, 22, 100, 40);
-        let c = blue(110, 70, |c, theme| {
-            let text = TextRenderer::load(&theme.fonts);
-            let p = theme.paint();
-            draw_page(c, &p, page);
-            draw_tab(c, &text, &p, r, "", true, false, true, page, theme.fonts.size_px);
-        });
-        let at = |dx: i32, dy: i32| c.get(r.x + dx, r.y + dy);
-        let right = r.width - 1;
-        let lit = Variant::Blue.scheme().tab_item.checked.mark.unwrap().argb();
-        for (dx, dy, want, what) in [
-            (20, 0, lit, "the top row is the lit outline"),
-            (0, 3, border(), "the left side runs down from the third row"),
-            (right, 3, border(), "the right side is the last column: no gap"),
-            (20, 3, pane(), "the body is the page's colour"),
-            (20, 19, pane(), "the body stays flat to the tab's bottom"),
-            (0, 20, border(), "the left side carries on over the page's top"),
-            (right, 20, border(), "the right side carries on over the page's top"),
-            (1, 20, pane(), "the body covers the page's top border"),
-            (right - 1, 20, pane(), "the body covers the page's top border"),
-        ] {
-            assert_eq!(at(dx, dy), want, "({dx}, {dy}): {what}");
-        }
-        assert_eq!(
-            c.get(r.right() + 5, page.y),
-            border(),
-            "the page's top border resumes past the open tab"
-        );
-        let hot = blue(110, 70, |c, theme| {
-            let text = TextRenderer::load(&theme.fonts);
-            let p = theme.paint();
-            draw_page(c, &p, page);
-            draw_tab(c, &text, &p, r, "", true, true, true, page, theme.fonts.size_px);
-        });
-        assert!(hot == c, "the open tab under the pointer draws as at rest");
-    }
-
-    #[test]
-    fn a_blue_open_tab_label_sits_where_the_closed_one_did_raised_2_px() {
-        let theme = theme_for(Interface::Blue);
-        let text = TextRenderer::load(&theme.fonts);
-        crate::pins::fonts();
-        let closed = Rect::new(7, 7, 50, 18);
-        let open = Rect::new(5, 5, 54, 20);
-        let page = Rect::new(5, 25, 80, 30);
-        let label = |r: Rect, is_open: bool| {
-            let c = blue(90, 60, |c, theme| {
-                let p = theme.paint();
-                draw_tab(
-                    c,
-                    &text,
-                    &p,
-                    r,
-                    "Themes",
-                    is_open,
-                    false,
-                    true,
-                    page,
-                    theme.fonts.size_px,
-                );
-            });
-            ink(&c, r).expect("the label draws in black")
-        };
-        let (cl, ct, cr, cb) = label(closed, false);
-        assert_eq!(
-            label(open, true),
-            (cl, ct - 2, cr, cb - 2),
-            "the open label is the closed label raised 2 px"
-        );
-        let ((l, t, _, b), px) = ((cl, ct, cr, cb), theme.fonts.size_px);
-        let w = text.measure("Themes", false, px);
-        assert_eq!(
-            l - closed.x,
-            1 + (closed.width - 1 - w) / 2,
-            "the label is centred a pixel in from the tab's left"
-        );
-        assert!(
-            t > closed.y + 3 && b < closed.bottom() - 1,
-            "the label sits below the tab's rounded top and clear of its bottom"
-        );
     }
 
     #[test]

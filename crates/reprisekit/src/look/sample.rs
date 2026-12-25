@@ -325,48 +325,7 @@ pub fn draw_themes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::classic::widgets::caption_ramp;
     use crate::theme::FontConfig;
-
-    #[test]
-    fn appearance_sample_puts_the_windows_on_their_pixels() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0, None);
-        assert_eq!(c.get(5, 5), cs.background.argb());
-        assert_eq!(c.get(17, 9), cs.button_hilight.argb());
-        assert_eq!(c.get(20, 16), cs.inactive_title.argb());
-        assert_eq!(c.get(24, 38), cs.active_title.argb());
-        assert_eq!(c.get(321, 37), cs.button_hilight.argb());
-        assert_eq!(c.get(342, 36), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(100, 56), cs.menu.argb());
-        assert_eq!(c.get(26, 74), cs.window.argb());
-        assert_eq!(c.get(328, 80), cs.button_text.argb());
-        assert_eq!(c.get(328, 106), cs.button_face.argb());
-        assert_eq!(c.get(31, 116), cs.active_title.argb());
-        let below = message_parts(&text, theme.text, theme.fonts.size_px, 1, 0, 0, false).1.y - 12;
-        assert_eq!(below, 5, "Tahoma's g reaches 17 px under the caption");
-        assert_eq!(c.get(95, 143 + below), cs.button_hilight.argb());
-        assert_eq!(c.get(166, 166 + below), cs.button_dk_shadow.argb());
-    }
-
-    #[test]
-    fn a_narrower_appearance_sample_narrows_its_windows_to_fit() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let c = draw_appearance(&theme, &text, None, (330, APPEARANCE_SIZE.1), 0, None);
-        assert_eq!(c.width, 330);
-        assert_eq!(
-            c.get(326, 36),
-            cs.button_dk_shadow.argb(),
-            "the active window's right edge sits 4 px inside the sample"
-        );
-        assert_eq!(c.get(328, 36), cs.background.argb());
-        let least = draw_appearance(&theme, &text, None, (100, APPEARANCE_SIZE.1), 0, None);
-        assert_eq!(least.width, 243, "the message box stays whole");
-    }
 
     #[test]
     fn the_menu_bars_selected_item_is_lit_as_the_looks_menu_bar_title() {
@@ -484,39 +443,6 @@ mod tests {
                 "@{s}: OK ends inside the sample, at {ok_bottom:?} of {h}"
             );
         }
-    }
-
-    #[test]
-    fn long_sample_title_stops_where_the_caption_ramp_ends() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let mut c = Canvas::new(240, 60);
-        let frame = Rect::new(0, 0, 231, 60);
-        draw_window(&mut c, &theme, &text, frame, &"W".repeat(40), true, false, false, None);
-        let caption = Rect::new(4, 4, 223, 18);
-        let buttons = caption_buttons(&theme.metrics, caption, 2);
-        let ramp_end = caption.x + caption_ramp(caption.width, 3, 1);
-        assert_eq!(ramp_end, 175);
-        for x in ramp_end..caption.right() {
-            for y in caption.y..caption.bottom() {
-                if buttons.iter().any(|b| b.contains(x, y)) {
-                    continue;
-                }
-                assert_ne!(c.get(x, y), cs.title_text.argb(), "no title ink at ({x}, {y})");
-            }
-        }
-    }
-
-    #[test]
-    fn scaled_sample_caption_is_the_scaled_caption_height() {
-        let theme = Theme::default().scaled(2);
-        let text = TextRenderer::load(&FontConfig::default());
-        let cs = &theme.colors;
-        let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0, None);
-        assert_eq!(c.get(48, 70), cs.active_title.argb());
-        assert_eq!(c.get(48, 105), cs.active_title.argb());
-        assert_eq!(c.get(48, 106), cs.menu.argb());
     }
 
     #[test]

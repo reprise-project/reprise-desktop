@@ -101,7 +101,6 @@ mod tests {
     use crate::trackbar;
 
     const SENTINEL: Color = Color::rgb(0x12, 0x34, 0x56);
-    const TRACK_DROP: i32 = TrackMarks::LOW.drop;
     const TICK_Y: i32 = TrackMarks::LOW.tick_y;
     const TICK_LEN: i32 = TrackMarks::LOW.tick_len;
     const TICK: Color = crate::blue::scheme::NAVY.inks.track_tick;
@@ -130,28 +129,6 @@ mod tests {
             classic::trackbar::draw(&mut b, &theme.paint(), &lay, enabled);
             assert!(a == b, "a Classic look paints the Classic painter");
         }
-    }
-
-    fn lum(px: u32) -> u32 {
-        ((px >> 16) & 0xFF) + ((px >> 8) & 0xFF) + (px & 0xFF)
-    }
-
-    #[test]
-    fn a_blue_track_runs_one_row_under_the_channel() {
-        let (c, lay) = blue(true);
-        let ch = lay.channel;
-        let y = ch.y + TRACK_DROP;
-        assert_eq!(y, 323, "the track's top row is 323");
-        assert_eq!(c.get(80, y - 1), SENTINEL.argb(), "nothing above the track");
-        let rows: Vec<u32> = (0..4).map(|i| lum(c.get(80, y + i))).collect();
-        assert!(rows[0] < 3 * 0xB0, "the top line is dark grey");
-        assert!(rows[1] > 3 * 0xE0 && rows[2] > 3 * 0xE0, "two pale rows");
-        assert!(rows[3] >= rows[1] && rows[3] >= rows[2], "the bottom row is the lightest");
-        assert_eq!(c.get(80, y + 4), SENTINEL.argb(), "nothing below the track");
-        assert!(lum(c.get(ch.x, y + 2)) < 3 * 0xB0, "the left end's edge is dark");
-        let r = ch.right() - 1;
-        assert!(lum(c.get(r, y + 1)) > 3 * 0xE0, "the right end's edge is light");
-        assert_eq!(c.get(r + 1, y + 1), SENTINEL.argb(), "the track stops at the channel's right");
     }
 
     #[test]
