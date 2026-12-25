@@ -16,8 +16,8 @@ pub mod settings;
 mod tests;
 pub mod view;
 
+pub(crate) use customize::customize_refresh;
 pub use customize::{Remembered, apply_choices, customize, system_icons};
-pub(crate) use customize::{customize_icon_landed, customize_interface_changed};
 pub use icons::{
     ACTION_ICON_SIZES, IconFiles, NOTIFY_SIZES, bar_icons, closest, decode_item_icons,
     decode_named_at, drawn_from, invalidate_icons, item_icon, item_pixmaps, sync_icon_sizes,

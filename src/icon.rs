@@ -393,7 +393,7 @@ impl State {
         self.start_panel_icons_landed(&keys, !refused.is_empty());
         self.launcher_icons_landed();
         self.desktop_files_landed(&keys);
-        crate::tray::customize_icon_landed(self, &keys);
+        crate::tray::customize_refresh(self);
         for who in std::mem::take(&mut self.icon_jobs.waiters) {
             match who {
                 IconWaiter::Bar(tree) => self.redraw_taskbar(tree),

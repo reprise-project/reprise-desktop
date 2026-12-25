@@ -573,7 +573,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     }
     if old.interface != state.config.interface {
         // `retheme` redrew the balloons; these keep pictures drawn for the old interface.
-        crate::tray::customize_interface_changed(state);
+        crate::tray::customize_refresh(state);
         crate::notifycenter::refresh(state);
         reprisekit::interfaces::forget(old.interface);
     }
