@@ -429,7 +429,7 @@ pub fn close(state: &mut State) {
         state.handle.remove(t);
     }
     state.destroy_redrawn(v.tree);
-    reprisekit::interfaces::forget_clock_faces();
+    reprisekit::glass::clock::forget();
     crate::access::touch(state);
     crate::autohideview::poke(state);
 }

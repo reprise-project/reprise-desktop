@@ -117,11 +117,6 @@ pub(crate) fn draw_media(
     }
 }
 
-/// Drops the backdrops kept between repaints; a host calls it once its last logon screen is gone.
-pub fn forget_logon_art() {
-    blue::logon::forget_art();
-}
-
 /// What [`redraw_logon_within`] repaints, design px within the output, to bring a canvas painted
 /// for `was` ([`Logon::drawn`]) on `was_l` up to `m` on `l`; None when `m.motion` is to play.
 pub fn logon_changed(
@@ -381,7 +376,7 @@ mod tests {
         let l = b.laid(&mut m);
         b.whole(&m, &l);
         assert!(blue::logon::kept_art() > 0, "a drawn screen keeps its backdrop");
-        forget_logon_art();
+        crate::blue::logon::forget_art();
         assert_eq!(blue::logon::kept_art(), 0);
     }
 

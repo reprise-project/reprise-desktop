@@ -320,7 +320,7 @@ pub(super) fn inks(v: Tone) -> Vec<(Part, State, Color)> {
     ]
 }
 
-pub(super) fn metrics(v: Tone) -> TaskMetrics {
+pub(in crate::blue) fn metrics(v: Tone) -> TaskMetrics {
     TaskMetrics {
         lead: 1,
         top: 12,

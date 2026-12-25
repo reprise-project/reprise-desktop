@@ -9,24 +9,6 @@ use reprisexdg::mutex::lock;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-pub fn start_button(s: &Settings, scale: i32) -> PartImage {
-    orb::orb(s, orb::Bar::Full, scale)
-}
-
-/// Clear in every state; only the icon's glow reaches there.
-pub fn start_above(s: &Settings, scale: i32) -> PartImage {
-    orb::above(s, orb::Bar::Full, scale)
-}
-
-pub fn start_disc(s: &Settings, scale: i32) -> PartImage {
-    orb::disc(s, scale)
-}
-
-/// The part of the disc over the small bar. It lies over whatever is there, not glass.
-pub fn small_orb_above(s: &Settings, scale: i32) -> PartImage {
-    orb::above(s, orb::Bar::Small, scale)
-}
-
 /// Task buttons glow in their icon's colour.
 pub fn task_glow(_s: &Settings) -> Option<TaskGlow> {
     Some(TaskGlow {
@@ -72,7 +54,7 @@ pub fn small_bar(s: &Settings, scale: i32) -> [(Part, PartImage); 12] {
     [
         (Part::Taskbar, bar::taskbar(s, h, scale)),
         (Part::StartButton, orb::orb(s, orb::Bar::Small, scale)),
-        (Part::StartAbove, small_orb_above(s, scale)),
+        (Part::StartAbove, orb::above(s, orb::Bar::Small, scale)),
         (Part::TaskButton, taskbutton::buttons_with_attention(s, button, scale)),
         (Part::TaskStack, taskbutton::stacks(s, button, false, scale)),
         (Part::TrayArea, bar::tray_area(s, h, scale)),

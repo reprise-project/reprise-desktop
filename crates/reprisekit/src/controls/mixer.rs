@@ -1556,7 +1556,8 @@ impl Mixer {
                 ),
             );
             if let (Some(c), Some(ol)) = (&col.output, &cl.output) {
-                let f = combo::access(c, ol, text, px, tree, g, "output", &tr!("mixer-output"));
+                let f =
+                    combo::access(c, ol, text, px, tree, g, "output", Some(&tr!("mixer-output")));
                 if self.focus == Focus::Output(i) {
                     focus = f;
                 }

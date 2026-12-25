@@ -3,7 +3,7 @@ use crate::classic::widgets::access_edit;
 use crate::controls::form::greyed_field_scheme;
 use crate::keycap;
 use crate::look::Paint;
-use crate::look::widgets::{draw_disabled_field, draw_edit_field, draw_edit_text};
+use crate::look::widgets::{draw_disabled_field, draw_edit, draw_edit_field};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -388,7 +388,7 @@ pub fn draw(
         Some(cs) => Paint { cs, ..*p },
         None => *p,
     };
-    draw_edit_text(c, text, &as_edit(hk, focused), inner, px, &ep, Caret::new(focused, caret), 0);
+    draw_edit(c, text, &as_edit(hk, focused), inner, px, &ep, Caret::new(focused, caret), 0);
 }
 
 #[expect(clippy::too_many_arguments)]

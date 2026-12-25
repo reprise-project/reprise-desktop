@@ -26,11 +26,6 @@ mod powerpanel;
 pub mod security;
 pub use powerpanel::{draw_power_panel, draw_updates_box, power_panel_variant};
 
-/// For a host whose clock popup closed: drops the dials kept between repaints.
-pub fn forget_clock_faces() {
-    glass::clock::forget();
-}
-
 /// Drops the art and fonts kept from drawing in `old`; a host calls it once the new look has drawn.
 pub fn forget(old: Interface) {
     match old {
@@ -43,16 +38,11 @@ pub fn forget(old: Interface) {
     startpanel::search::forget_text();
 }
 
-/// Drops the Glass styles `glass` does not use; a host calls it once the old theme is gone.
-pub fn forget_unused_styles(glass: &glass::Settings) {
-    glass::forget_unused(glass);
-}
-
 pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Canvas {
     match i {
-        Interface::Classic => classic::trayart::draw(art, px),
-        Interface::Blue => blue::trayart::draw(art, px),
-        Interface::Glass => glass::trayart::draw(art, px),
+        Interface::Classic => classic::trayart::SET.draw(art, px),
+        Interface::Blue => blue::trayart::SET.draw(art, px),
+        Interface::Glass => glass::trayart::SET.draw(art, px),
     }
 }
 
@@ -143,7 +133,7 @@ pub fn blue_theme(v: blue::Variant) -> Theme {
 }
 
 pub fn blue_theme_in(v: blue::Variant, dark: bool) -> Theme {
-    styled(blue::style_in(v, dark))
+    styled(blue::style_for(blue::Tone::new(v, dark)))
 }
 
 /// `scheme` is a Classic scheme's or a Blue variant's name; any other gives the interface's
@@ -687,7 +677,7 @@ pub fn blue_start_menus(theme: &Theme, variant: blue::Tone) -> Theme {
     }
 }
 
-pub fn start_panel_text(_theme: &Theme) -> TextRenderer {
+pub fn start_panel_text() -> TextRenderer {
     TextRenderer::load(&glass::startpanel::font())
 }
 

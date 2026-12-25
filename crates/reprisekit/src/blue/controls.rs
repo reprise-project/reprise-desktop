@@ -4,15 +4,15 @@ mod button;
 pub(super) mod calendar;
 mod checkbox;
 mod combodrop;
-mod explorerbar;
+pub(super) mod explorerbar;
 mod field;
 mod groupbox;
 mod header;
-mod help;
-mod placesbar;
+pub(super) mod help;
+pub(super) mod placesbar;
 mod progress;
 mod radio;
-mod rebar;
+pub(super) mod rebar;
 mod scrollbar;
 mod sizebox;
 mod spin;
@@ -20,14 +20,10 @@ mod statusbar;
 mod tab;
 pub(super) mod taskpane;
 pub(super) mod toolbar;
-mod tooltip;
 mod trackbar;
 
 use crate::blue::Tone;
-use crate::metrics::{
-    AddressMetrics, BarMetrics, MenuBarMetrics, MenuTitles, PlacesMetrics, RebarMetrics,
-    TaskMetrics, ToolbarMetrics,
-};
+use crate::metrics::{AddressMetrics, MenuBarMetrics, MenuTitles};
 use crate::style::{Part, PartImage, State};
 use crate::theme::Color;
 
@@ -89,19 +85,10 @@ pub(super) const GROUPS: [Group; 19] = [
     (&[Part::PlacesBar, Part::PlacesTile], placesbar::parts),
 ];
 
-pub(super) fn help_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
-    help::parts_sized(v, scale, side)
-}
-
-pub(super) fn bar_close_sized(v: Tone, scale: i32, w: i32, h: i32) -> PartImage {
-    explorerbar::close_sized(v, scale, w, h)
-}
-
 /// The parts cheap enough to paint with the style; which ones depends on the variant.
 pub(super) fn eager(v: Tone) -> Vec<(Part, PartImage)> {
     let mut parts = field::parts(v);
     parts.extend(calendar::parts(v));
-    parts.extend(tooltip::parts(v));
     parts
 }
 
@@ -109,26 +96,6 @@ pub(super) fn inks(v: Tone) -> Vec<(Part, State, Color)> {
     let mut inks = taskpane::inks(v);
     inks.extend(rebar::inks(v));
     inks
-}
-
-pub(super) fn task_metrics(v: Tone) -> TaskMetrics {
-    taskpane::metrics(v)
-}
-
-pub(super) fn bar_metrics() -> BarMetrics {
-    explorerbar::metrics()
-}
-
-pub(super) fn rebar_metrics(v: Tone) -> RebarMetrics {
-    rebar::metrics(v)
-}
-
-pub(super) fn toolbar_metrics() -> ToolbarMetrics {
-    toolbar::metrics()
-}
-
-pub(super) fn places_metrics() -> PlacesMetrics {
-    placesbar::metrics()
 }
 
 pub(super) fn address_metrics() -> AddressMetrics {

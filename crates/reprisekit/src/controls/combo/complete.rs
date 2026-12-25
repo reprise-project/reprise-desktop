@@ -1,11 +1,12 @@
 //! An editable combo's path completion ([`Combo::complete`]). The glue lives on [`PathComplete`]
-//! and its free fns, which the file dialog's File name field shares.
+//! and [`droplist`], which the file dialog's File name field shares.
 
 use super::Combo;
 use crate::access::{Tree, accesskit::NodeId};
+use crate::controls::droplist;
 use crate::controls::form::Key;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::pathcomplete::{self, PathComplete};
+use crate::controls::pathcomplete::PathComplete;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
@@ -18,7 +19,7 @@ impl Combo {
     }
 
     pub fn completing(&self) -> bool {
-        self.complete.as_ref().is_some_and(|pc| pc.is_open())
+        self.complete.as_ref().is_some_and(|pc| pc.list.is_open())
     }
 
     /// Editing key `k` into the field, through the completion when there is one: whether the
@@ -54,7 +55,7 @@ impl Combo {
     /// `key` for the completion while the combo's own list is closed: true when it took it.
     pub fn completion_key(&mut self, key: &Key) -> bool {
         match (self.open, self.complete.as_mut(), self.edit.as_mut()) {
-            (None, Some(pc), Some(e)) => pc.nav_key(e, key),
+            (None, Some(pc), Some(e)) => pc.nav(e, key),
             _ => false,
         }
     }
@@ -68,15 +69,14 @@ impl Combo {
         }
     }
 
-    /// `None` off the rows. Whether the highlight moved ([`PathComplete::hover`]).
+    /// `None` off the rows. Whether the highlight moved.
     pub fn hover_completion(&mut self, row: Option<usize>) -> bool {
-        self.complete.as_mut().is_some_and(|pc| pc.hover(row))
+        self.complete.as_mut().is_some_and(|pc| pc.list.hover(row))
     }
 
-    /// `rows` is how many of the list's rows show. True when the list scrolled
-    /// ([`PathComplete::wheel`]).
+    /// `rows` is how many of the list's rows show. True when the list scrolled.
     pub fn wheel_completion(&mut self, rows: usize, lines: i32) -> bool {
-        self.complete.as_mut().is_some_and(|pc| pc.wheel(rows, lines))
+        self.complete.as_mut().is_some_and(|pc| pc.list.wheel(rows, lines))
     }
 
     /// Closed until the next edit, so a listing that lands later opens nothing. True when a list
@@ -85,30 +85,25 @@ impl Combo {
         let Some(pc) = self.complete.as_mut() else {
             return false;
         };
-        let showed = pc.is_open();
+        let showed = pc.list.is_open();
         pc.close();
         showed
     }
 }
 
-/// None while it does not show ([`pathcomplete::layout`]).
+/// None while it does not show ([`droplist::layout`]).
 pub fn completion_layout(
     c: &Combo,
     field: Rect,
     room: Option<Rect>,
     cm: &ControlMetrics,
-) -> Option<pathcomplete::Layout> {
-    pathcomplete::open_layout(c.complete.as_deref()?, field, room, cm)
+) -> Option<droplist::Layout> {
+    droplist::open_layout(&c.complete.as_ref()?.list, field, room, cm)
 }
 
 /// `Some` on the list: its row, or `None` on its frame or scrollbar.
-pub fn completion_hit(
-    c: &Combo,
-    lay: &pathcomplete::Layout,
-    x: i32,
-    y: i32,
-) -> Option<Option<usize>> {
-    pathcomplete::list_hit(c.complete.as_deref()?, lay, x, y)
+pub fn completion_hit(c: &Combo, lay: &droplist::Layout, x: i32, y: i32) -> Option<Option<usize>> {
+    droplist::list_hit(&c.complete.as_ref()?.list, lay, x, y)
 }
 
 /// Leaves the list out when a host shows it on a popup.
@@ -117,17 +112,17 @@ pub fn draw_completion(
     canvas: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
-    lay: &pathcomplete::Layout,
+    lay: &droplist::Layout,
     px: u32,
 ) {
     if let Some(pc) = c.complete.as_deref() {
-        pathcomplete::draw_owned(pc, canvas, text, p, lay, px);
+        droplist::draw_owned(&pc.list, canvas, text, p, lay, px);
     }
 }
 
 /// Under the combo's node `combo`.
-pub fn access_completion(c: &Combo, lay: &pathcomplete::Layout, tree: &mut Tree, combo: NodeId) {
+pub fn access_completion(c: &Combo, lay: &droplist::Layout, tree: &mut Tree, combo: NodeId) {
     if let Some(pc) = c.complete.as_deref() {
-        pathcomplete::access(pc, lay, tree, combo);
+        droplist::access(&pc.list, lay, tree, combo);
     }
 }

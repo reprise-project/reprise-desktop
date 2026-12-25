@@ -29,7 +29,7 @@ use crate::look::Paint;
 use crate::look::widgets::header as header_widgets;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{
-    draw_checkbox, draw_checkbox_disabled, draw_edit_text, draw_field_frame, draw_hscrollbar,
+    draw_checkbox, draw_checkbox_disabled, draw_edit, draw_field_frame, draw_hscrollbar,
     draw_scrollbar, draw_share_bar,
 };
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
@@ -2014,7 +2014,7 @@ pub(crate) fn draw_rename_box(
     c.fill_rect(b, cs.window);
     c.ring_t(b, cs.window_frame, cs.window_frame, s);
     let first = edit_first_visible(text, ed, inner.width, px, 0);
-    draw_edit_text(c, text, ed, inner, px, p, caret, first);
+    draw_edit(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
     if let Some(spot) = c.take_spot() {
         c.report_spot(TextSpot { field: b, home, ..spot });

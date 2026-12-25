@@ -1067,7 +1067,7 @@ impl TextRenderer {
         if scale <= 1 || self.prescaled {
             return self;
         }
-        self.for_output.get_or_init(|| Box::new(self.prescaled_copy()))
+        self.for_output.get_or_init(|| Box::new(self.copy_with(&|t| t.prescaled = true)))
     }
 
     /// [`TextRenderer::for_output`], and on a target with a subpixel order, smoothed text on an
@@ -1090,10 +1090,6 @@ impl TextRenderer {
 
     pub(crate) fn contrast(&self) -> Contrast {
         self.contrast.unwrap_or_else(current_contrast)
-    }
-
-    fn prescaled_copy(&self) -> TextRenderer {
-        self.copy_with(&|t| t.prescaled = true)
     }
 
     /// With empty caches, the second dialog font copied alike, then `set`.

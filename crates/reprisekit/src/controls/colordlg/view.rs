@@ -61,7 +61,7 @@ const CROSS_ARM: i32 = 5;
 const CROSS_INK: Color = Color::rgb(0, 0, 0);
 
 pub fn client(dlg: &ColorDlg) -> (i32, i32) {
-    if dlg.expanded() { CLIENT_WIDE } else { CLIENT_NARROW }
+    if dlg.expanded { CLIENT_WIDE } else { CLIENT_NARROW }
 }
 
 fn blank(id: &'static str, r: Rect) -> Item {
@@ -78,7 +78,7 @@ fn spin(id: &'static str, x: i32, y: i32, value: i32, max: i32) -> Item {
 
 /// The focus starts on OK.
 pub fn form(dlg: &ColorDlg) -> Form {
-    let wide = dlg.expanded();
+    let wide = dlg.expanded;
     let mut items = vec![
         Item::label_at(BASIC_LABEL, M, M, WELLS_W, &tr!("colordlg-basic")),
         blank(BASIC_WELLS, Rect::new(M, BASIC_Y, WELLS_W, CELL_H * BASIC_ROWS as i32)),
@@ -144,7 +144,7 @@ pub fn form(dlg: &ColorDlg) -> Form {
     }
     let mut f = Form::new(items);
     f.focus_id(OK);
-    if dlg.grid().is_some() {
+    if dlg.grid.is_some() {
         f.set_focus(None);
     }
     f
@@ -326,9 +326,7 @@ impl ColorDlg {
 
     /// While a press on the field or bar drags, the colour follows the pointer.
     pub fn motion(&mut self, f: &mut Form, x: i32, y: i32) -> Option<Outcome> {
-        if !self.dragging() {
-            return None;
-        }
+        self.drag?;
         let lay = layout(f);
         let (h, s) = lay.hue_sat_at(x, y)?;
         let l = lay.lum_at(y)?;
@@ -403,7 +401,7 @@ fn draw_wells(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg, grid: Gri
             let ring = lay.well(grid, i).inset(-2).scaled(s);
             c.ring_t(ring, p.cs.button_text, p.cs.button_text, s);
         }
-        if dlg.grid() == Some(grid) && dlg.cursor(grid) == i {
+        if dlg.grid == Some(grid) && dlg.cursor[grid.index()] == i {
             draw_focus_ring(c, p, lay.cell(grid, i).scaled(s), p.cs.button_text);
         }
     }
@@ -493,7 +491,7 @@ pub fn access_window(
             let mut n = access::button(lay.well(grid, i), &name, true, false);
             n.set_selected(dlg.picked() == Some(w));
             let id = tree.push(g, i, n);
-            if dlg.grid() == Some(grid) && dlg.cursor(grid) == i {
+            if dlg.grid == Some(grid) && dlg.cursor[grid.index()] == i {
                 focus = Some(id);
             }
         }

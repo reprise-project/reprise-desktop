@@ -45,14 +45,7 @@ pub fn draw(
             canvas.blit_over(pic.x, pic.y, &face);
             draw_stand_in(canvas, theme, c, pic, s, &mut fallback);
         }
-        let (ix, tx, title) = title_run(
-            row,
-            c.title,
-            s,
-            c.icon.is_some(),
-            |t| text.pinned(t.lang).measure(&t.text, true, size),
-            |t, w| text.ellipsize(t, w, true, size),
-        );
+        let (ix, tx, title) = title_run(row, c.title, s, c.icon.is_some(), text, true, size);
         if let Some(icon) = c.icon {
             canvas.blit_over(ix, row.y + (row.height - icon.height as i32) / 2, icon);
         }

@@ -681,7 +681,7 @@ pub fn access(
             tree,
             bar,
             "combo",
-            &addressbar::address(),
+            Some(&addressbar::address()),
         );
         let combo = Tree::id_of(bar, "combo");
         if let Some(l) = &lay.edit.complete {

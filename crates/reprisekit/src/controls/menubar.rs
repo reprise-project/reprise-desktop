@@ -136,7 +136,7 @@ pub fn draw(
         };
         let mut o = 0;
         if flat && lit == Some(i) {
-            crate::look::widgets::draw_menu_title_lit(c, p, r);
+            c.fill_rect(r, cs.hilight);
             ink = cs.hilight_text;
         } else if !flat && open == Some(i) {
             c.edge_t(r, EdgeStyle::ButtonSunken, cs, s);

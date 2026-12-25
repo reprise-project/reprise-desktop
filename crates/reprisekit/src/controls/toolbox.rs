@@ -69,10 +69,6 @@ pub enum Hit {
     Option(usize),
 }
 
-fn tool_rows(tb: &ToolBox) -> i32 {
-    rows_of(tb.tools.len())
-}
-
 fn rows_of(tools: usize) -> i32 {
     (tools as i32 + COLS - 1) / COLS
 }
@@ -93,7 +89,8 @@ pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
     let tools = (0..tb.tools.len() as i32)
         .map(|i| Rect::new(x0 + i % COLS * cell, y0 + i / COLS * cell, cell, cell))
         .collect();
-    let well = Rect::new(x0, y0 + tool_rows(tb) * cell + WELL_GAP * k, COLS * cell, WELL_H * k);
+    let well =
+        Rect::new(x0, y0 + rows_of(tb.tools.len()) * cell + WELL_GAP * k, COLS * cell, WELL_H * k);
     let inner = well.inset(WELL_EDGE);
     let cols = tb.option_cols.max(1) as i32;
     let rows = (tb.options.len() as i32 + cols - 1) / cols;

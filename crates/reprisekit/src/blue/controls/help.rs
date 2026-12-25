@@ -42,7 +42,7 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     parts_sized(v, scale, S)
 }
 
-pub(super) fn parts_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
+pub(in crate::blue) fn parts_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
     let frames = frames(v);
     let px = side * scale;
     let mut a = Canvas::new(px as u32, (px * frames.len() as i32) as u32);

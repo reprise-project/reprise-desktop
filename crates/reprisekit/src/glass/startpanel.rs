@@ -65,10 +65,6 @@ pub(crate) const PANEL: Panel = Panel {
     shadow: None,
 };
 
-pub fn contrast(a: Color, b: Color) -> f64 {
-    a.contrast(b)
-}
-
 /// The right column's: the least that large text and interface parts take.
 pub const INK_CONTRAST: f64 = 3.0;
 
@@ -101,7 +97,7 @@ pub fn right_ink(s: &Settings) -> Color {
     if s.style == super::Style::Onyx {
         return white;
     }
-    let reads = |c: Color| contrast(c, white) >= INK_CONTRAST;
+    let reads = |c: Color| c.contrast(white) >= INK_CONTRAST;
     if reads(glass_colour(s)) && lit_colours(s).into_iter().all(reads) {
         white
     } else {
@@ -898,9 +894,8 @@ mod tests {
                             .map(super::shown)
                             .collect();
                         let least = |ink: Color| {
-                            let rest = contrast(super::shown(px), ink);
-                            let lit =
-                                lit.iter().map(|&c| contrast(c, ink)).fold(f64::MAX, f64::min);
+                            let rest = super::shown(px).contrast(ink);
+                            let lit = lit.iter().map(|&c| c.contrast(ink)).fold(f64::MAX, f64::min);
                             (rest, lit)
                         };
                         let (rest, lit_k) = least(ink);
@@ -1489,7 +1484,7 @@ mod tests {
     fn without_glass_the_panel_is_opaque() {
         let p = sample(Mode::Home, Some(Spot::Place(2)));
         let l = layout(&p);
-        let text = interfaces::start_panel_text(&interfaces::theme_for(Interface::Classic));
+        let text = interfaces::start_panel_text();
         let opaque_glass = Settings { transparency: false, ..Settings::default() };
         let looks = [
             (interfaces::theme_for(Interface::Classic), Settings::default()),

@@ -213,7 +213,7 @@ fn start_panels(
         reprisekit::glass::Settings { mode, style, ..reprisekit::glass::Settings::default() };
     let glass_theme = cued(interfaces::glass(&glass)).scaled(n);
     let classic = cued(interfaces::theme_for(Interface::Classic));
-    let text = interfaces::start_panel_text(&glass_theme);
+    let text = interfaces::start_panel_text();
     let tall = if onyx { 560 } else { 540 };
     let (cell_w, cell_h) = (u.len(520) * n, u.len(tall) * n);
     let mut c = Canvas::new(3 * cell_w as u32, 2 * cell_h as u32);

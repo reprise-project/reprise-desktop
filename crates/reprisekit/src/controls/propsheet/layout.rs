@@ -196,7 +196,7 @@ impl PropSheet {
     /// At 100%. A bar measures the page with its bevel, hence `edge`.
     pub(super) fn view_frame(&self) -> Frame {
         let (right, bottom) = self.inside_end();
-        let top = self.page_top() + PAGE_EDGE;
+        let top = PAGE_TOP + self.page_dy + PAGE_EDGE;
         let x = MARGIN + self.list_advance() + PAGE_EDGE;
         Frame {
             inside: Rect::new(x, top, right - x, bottom - top),
@@ -259,10 +259,6 @@ impl PropSheet {
     /// The one down the page's right edge, then the one along its bottom.
     fn bars(&self) -> (bool, bool) {
         self.view_frame().bars()
-    }
-
-    fn page_top(&self) -> i32 {
-        PAGE_TOP + self.page_dy
     }
 
     /// How much of the page shows and how tall its controls reach, at 100%.

@@ -939,7 +939,7 @@ mod tests {
                 .collect();
         p.set_mode(Mode::Programs);
         let base = reprisekit::interfaces::theme_for(Interface::Glass);
-        let text = reprisekit::interfaces::start_panel_text(&base);
+        let text = reprisekit::interfaces::start_panel_text();
         let glass = reprisekit::glass::Settings::default();
         let layout = reprisekit::startpanel::layout::layout(&p);
         for s in [1, 2] {

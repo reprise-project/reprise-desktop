@@ -195,7 +195,7 @@ impl Home {
         for part in rel.iter() {
             let names = entries
                 .entry(parent.clone())
-                .or_insert_with(|| list_entries(&self.path.join(&parent)));
+                .or_insert_with(|| list_at_most(&self.path.join(&parent), usize::MAX));
             if !names.contains(part) {
                 return Listing::Names(HashSet::new());
             }
@@ -722,11 +722,6 @@ fn list_files(dir: &Path) -> HashSet<OsString> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-/// Empty if unreadable.
-fn list_entries(dir: &Path) -> HashSet<OsString> {
-    list_at_most(dir, usize::MAX)
 }
 
 /// Empty if unreadable.

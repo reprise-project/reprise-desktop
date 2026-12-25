@@ -226,7 +226,7 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     let theme = cued(interfaces::theme_for(Interface::Glass));
     let two = theme.scaled(2);
     let glass = reprisekit::glass::Settings::default();
-    let face = interfaces::start_panel_text(&theme);
+    let face = interfaces::start_panel_text();
     let prog = |name: &str| ProgramRow {
         detail: None,
         name: name.into(),
@@ -529,7 +529,7 @@ fn render_glass_client_glass(theme: &Theme) -> Canvas {
         let lay = bar.layout(&text, theme.fonts.size_px, client.bounds(), &theme.controls());
         client.clear_rect(lay.bar);
         bar.draw_titles_on_glass(&mut client, &text, &themed, &lay);
-        look::glow_on_glass(&mut client, &themed, lay.bar);
+        look::glow_under(&mut client, &themed.paint(), lay.bar);
         client.report_glass_top(lay.bar.bottom());
         let g = g.with_glass_top(client.take_glass_top());
         let st = FrameState {
@@ -651,7 +651,7 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
         let rects = toolbar::layout(&tb, &text, theme.fonts.size_px, r, &theme.controls());
         let mut strip = Canvas::new(r.width as u32, r.height as u32);
         toolbar::draw_over_glass(&mut strip, &text, &p, &tb, r, &rects, ink, theme.fonts.size_px);
-        look::glow_on_glass(&mut strip, theme, r);
+        look::glow_under(&mut strip, &theme.paint(), r);
         toolbar::draw_glass_separators(&mut strip, &p, &tb, &rects);
         c.blit_over(x, 5, &strip);
     }

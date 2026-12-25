@@ -1,16 +1,14 @@
 use super::{CLIENT, FileDlg, Focus, MARGIN, cancel_label, lookin_icon};
 use crate::classic::widgets::edit_first_visible;
 use crate::controls::combo;
+use crate::controls::droplist;
 use crate::controls::form;
-use crate::controls::pathcomplete;
 use crate::controls::placesbar;
 use crate::controls::shellview;
 use crate::controls::toolbar;
 use crate::look::Paint;
 use crate::look::widgets::item;
-use crate::look::widgets::{
-    draw_button, draw_edit_field, draw_edit_text, draw_edit_text_dropping, draw_label,
-};
+use crate::look::widgets::{draw_button, draw_edit_dropping, draw_edit_field, draw_label};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
@@ -129,14 +127,8 @@ impl FileDlg {
         };
         self.drawn.8.set(first);
         let caret = Caret::new(self.focus == Focus::FileName, c.caret_on());
-        match self.name_drop {
-            Some((x, _)) => {
-                let at = self.name_index_at(text, px, first, x * s - inner.x);
-                let name = &self.filename;
-                draw_edit_text_dropping(c, text, name, inner, px, p, caret, first, at);
-            }
-            None => draw_edit_text(c, text, &self.filename, inner, px, p, caret, first),
-        }
+        let at = self.name_drop.map(|(x, _)| self.name_index_at(text, px, first, x * s - inner.x));
+        draw_edit_dropping(c, text, &self.filename, inner, px, p, caret, first, at);
         draw_button(
             c,
             text,
@@ -233,7 +225,7 @@ impl FileDlg {
             self.draw_chrome_lists(c, text, p, ch, px);
         }
         let complete = self.completion_layout(lay, Some(r));
-        pathcomplete::draw_owned(&self.complete, c, text, p, &complete, px);
+        droplist::draw_owned(&self.complete.list, c, text, p, &complete, px);
 
         let underline = p.access_keys || self.context.as_ref().is_some_and(|m| m.keys);
         for l in self.context_levels(text, px, r, self.drawn.0.get().text) {

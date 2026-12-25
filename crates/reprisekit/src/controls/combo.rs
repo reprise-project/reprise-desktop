@@ -20,7 +20,7 @@ use crate::controls::scrollbar::ThumbDrag;
 use crate::look::Paint;
 use crate::look::widgets::{
     ComboLook, combo_list_ink, draw_combo_drop, draw_combo_frame, draw_disabled_label,
-    draw_drop_list, draw_edit_text, draw_edit_text_dropping, draw_scrollbar,
+    draw_drop_list, draw_edit_dropping, draw_scrollbar,
 };
 use crate::pointer::Axis;
 use crate::pointer::Interaction;
@@ -908,14 +908,10 @@ pub fn draw(
             None => 0,
         };
         combo.first.set(first);
-        match combo.drop_x {
-            Some(x) => {
-                let dx = x * s - tr.x;
-                let at = crate::textedit::field_index_at(text, edit.text(), first, dx, px);
-                draw_edit_text_dropping(c, text, edit, tr, px, p, caret, first, at);
-            }
-            None => draw_edit_text(c, text, edit, tr, px, p, caret, first),
-        }
+        let at = combo
+            .drop_x
+            .map(|x| crate::textedit::field_index_at(text, edit.text(), first, x * s - tr.x, px));
+        draw_edit_dropping(c, text, edit, tr, px, p, caret, first, at);
     } else if list_button {
         let ink = combo_list_ink(p, ptr);
         text.pinned(value.lang).draw(c, tr, &value.text, false, ink, Align::Left, px);
@@ -977,24 +973,6 @@ fn fitted<'t>(
     } else {
         text.ellipsize_keeping(s, keep, width, false, px)
     }
-}
-
-/// The caret's byte index for a click at logical `x`, counted from the scroll `draw` left; `px` and
-/// `s` are what `draw` got.
-pub fn index_at(
-    combo: &Combo,
-    lay: &Layout,
-    text: &TextRenderer,
-    px: u32,
-    s: i32,
-    x: i32,
-) -> usize {
-    let Some(edit) = &combo.edit else {
-        return 0;
-    };
-    let tr = lay.text.scaled(s);
-    let first = crate::controls::form::visible_from(edit, &combo.first);
-    crate::textedit::field_index_at(text, edit.text(), first, x * s - tr.x, px)
 }
 
 /// A plain list highlights the whole row; a shell list (any item with an icon) indents the icon and
@@ -1108,41 +1086,10 @@ pub fn draw_list_rows(
     }
 }
 
-/// A combo box valued by its picked row's text (an editable one by its text input) over its rows. A
-/// row with a swatch, and the combo while it is picked, are described by the colour's hex. While
-/// open, a row scrolled out lies outside the list's bounds ([`Combo::reveal`]). Returns the focused
+/// `name` is `None` when a caption labels the combo through `push_labelled_by`. Returns the focused
 /// node: the highlighted row while open, else the field of an editable combo, else the combo.
-/// `name` names the combo and its text input.
 #[expect(clippy::too_many_arguments)]
 pub fn access(
-    combo: &Combo,
-    lay: &Layout,
-    text: &TextRenderer,
-    px: u32,
-    tree: &mut Tree,
-    parent: NodeId,
-    key: impl std::hash::Hash,
-    name: &str,
-) -> NodeId {
-    push_access(combo, lay, text, px, tree, parent, key, Some(name))
-}
-
-/// [`access`] for a combo a caption labels through `push_labelled_by`, which sets no name of its
-/// own.
-pub fn access_unlabelled(
-    combo: &Combo,
-    lay: &Layout,
-    text: &TextRenderer,
-    px: u32,
-    tree: &mut Tree,
-    parent: NodeId,
-    key: impl std::hash::Hash,
-) -> NodeId {
-    push_access(combo, lay, text, px, tree, parent, key, None)
-}
-
-#[expect(clippy::too_many_arguments)]
-fn push_access(
     combo: &Combo,
     lay: &Layout,
     text: &TextRenderer,
@@ -1200,6 +1147,7 @@ fn push_access(
         if combo.open.is_some() {
             let y = rows.y + (i as i32 - combo.top as i32) * rh;
             let row = Rect::new(rows.x, y, rows.width, rh);
+            // A row scrolled out lies outside the list's bounds ([`Combo::reveal`]).
             o.set_bounds(access::row_bounds(rows, row));
         }
         // A closed editable combo's field holds its value: a selected row there would pull a

@@ -39,7 +39,7 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
 }
 
 /// Blue's big strip.
-pub(super) fn metrics() -> ToolbarMetrics {
+pub(in crate::blue) fn metrics() -> ToolbarMetrics {
     ToolbarMetrics {
         height: H,
         lead: 2,

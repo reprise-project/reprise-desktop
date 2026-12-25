@@ -33,35 +33,13 @@ pub fn draw_button(
     px: u32,
 ) -> bool {
     let part = Part::PushButton;
-    draw_part_button_with_shield(
-        st, part, c, text, p, r, label, shield, default, ptr, enabled, focus, px,
-    )
+    draw_part_button(st, part, c, text, p, r, label, shield, default, ptr, enabled, focus, px)
 }
 
 /// [`draw_button`] through `part`, which may lack some states (they draw its first frame) and may
 /// name its own label ink.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_part_button(
-    st: &Style,
-    part: Part,
-    c: &mut Canvas,
-    text: &TextRenderer,
-    p: &Paint,
-    r: Rect,
-    label: &str,
-    default: bool,
-    ptr: Interaction,
-    enabled: bool,
-    focus: bool,
-    px: u32,
-) -> bool {
-    draw_part_button_with_shield(
-        st, part, c, text, p, r, label, false, default, ptr, enabled, focus, px,
-    )
-}
-
-#[expect(clippy::too_many_arguments)]
-fn draw_part_button_with_shield(
     st: &Style,
     part: Part,
     c: &mut Canvas,

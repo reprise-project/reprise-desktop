@@ -28,7 +28,16 @@ impl VolumePopup {
             (Dir::Output, &tr!("mixer-output")),
             (Dir::Input, &tr!("volumepopup-access_tree-input")),
         ] {
-            let f = combo::access(self.combo(dir), lay.combo(dir), text, px, tree, win, name, name);
+            let f = combo::access(
+                self.combo(dir),
+                lay.combo(dir),
+                text,
+                px,
+                tree,
+                win,
+                name,
+                Some(name),
+            );
             if self.focus == Focus::Combo(Pick::Device(dir)) {
                 focus = f;
             }
@@ -67,7 +76,8 @@ impl VolumePopup {
                 access::toggle(Role::Button, cl.mute, &mute(), col.mute.into(), live),
             );
             if let (Some(c), Some(ol)) = (&col.output, &cl.output) {
-                let f = combo::access(c, ol, text, px, tree, g, "output", &tr!("mixer-output"));
+                let f =
+                    combo::access(c, ol, text, px, tree, g, "output", Some(&tr!("mixer-output")));
                 if self.focus == Focus::Combo(Pick::App(i)) {
                     focus = f;
                 }

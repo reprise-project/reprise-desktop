@@ -201,16 +201,6 @@ impl Menu {
         self.chain.rect()
     }
 
-    /// For a host that shows each level on a surface of its own.
-    pub fn chain(&self) -> &PopupMenu {
-        &self.chain
-    }
-
-    /// Moves level `i` to where the host's compositor put it ([`PopupMenu::place`]).
-    pub fn place(&mut self, i: usize, origin: (i32, i32)) {
-        self.chain.place(i, origin);
-    }
-
     /// Takes every key while the menu is open; those that are no [`MenuKey`] do nothing.
     pub fn key(&mut self, sym: u32, utf8: Option<&str>, cx: &MenuCtx) -> Step {
         let Some(key) = MenuKey::from_keysym(sym, utf8) else {

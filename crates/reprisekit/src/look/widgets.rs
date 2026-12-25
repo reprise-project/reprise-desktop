@@ -10,6 +10,7 @@ pub use crate::flyout::draw_link;
 use crate::look::Paint;
 use crate::look::styled;
 pub use crate::media::MediaGlyph;
+pub use crate::paint::{draw_edit, draw_edit_dropping};
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::shape;
 use crate::style::{Part, State};
@@ -134,6 +135,7 @@ pub fn draw_calc_key(
             p,
             r,
             &p.label(label),
+            false,
             default && p.active,
             ptr,
             enabled,
@@ -245,12 +247,6 @@ pub fn draw_menu_row_lit(c: &mut Canvas, p: &Paint, r: Rect) {
     if p.look.style().is_some_and(|st| st.flat_menus) {
         c.ring_t(r, p.cs.hilight, p.cs.hilight, p.s);
     }
-}
-
-/// For flat menus, and the Appearance sample's Selected title under Classic; the title is inked in
-/// `hilight_text`.
-pub fn draw_menu_title_lit(c: &mut Canvas, p: &Paint, r: Rect) {
-    c.fill_rect(r, p.cs.hilight);
 }
 
 pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Interaction) {
@@ -814,37 +810,6 @@ pub fn draw_edit_field(
         return inner;
     }
     classic::widgets::draw_sunken_field(c, p, r, fill)
-}
-
-/// `inner` comes from whichever field frame was drawn; `first` is the first byte in view.
-#[expect(clippy::too_many_arguments)]
-pub fn draw_edit_text(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    edit: &crate::textedit::TextEdit,
-    inner: Rect,
-    px: u32,
-    p: &Paint,
-    caret: crate::textedit::Caret,
-    first: usize,
-) {
-    classic::widgets::draw_edit(c, text, edit, inner, px, p, caret, first)
-}
-
-/// While a drag would drop its text at byte `at`, shown by a bar in the caret's place.
-#[expect(clippy::too_many_arguments)]
-pub fn draw_edit_text_dropping(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    edit: &crate::textedit::TextEdit,
-    inner: Rect,
-    px: u32,
-    p: &Paint,
-    caret: crate::textedit::Caret,
-    first: usize,
-    at: usize,
-) {
-    classic::widgets::draw_edit_dropping(c, text, edit, inner, px, p, caret, first, at)
 }
 
 /// Returns the inner rect for text. A style fills with what sits behind the field

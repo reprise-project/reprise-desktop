@@ -134,7 +134,7 @@ fn a_focused_field_keeps_its_spot_when_the_pane_draws_after_it() {
     let mut c = Canvas::new(200, 160);
     let field = crate::textedit::TextEdit::new("C:\\", false);
     let inner = Rect::new(2, 2, 196, 18);
-    crate::look::widgets::draw_edit_text(
+    crate::look::widgets::draw_edit(
         &mut c,
         &text,
         &field,

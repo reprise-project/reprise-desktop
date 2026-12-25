@@ -6,11 +6,12 @@ use reprisekit::art::signalbars;
 use reprisekit::classic::frame::{
     CaptionButton, Chrome, FrameGeometry, FrameState, Glow, draw_frame,
 };
+use reprisekit::paint::draw_edit;
 use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
 use crate::interfaces;
 use crate::taskbar::paint_bar;
-use reprisekit::classic::widgets::{ROW_H, draw_edit};
+use reprisekit::classic::widgets::ROW_H;
 use reprisekit::classic::{indicator, snapframe};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::menu::MenuItem;

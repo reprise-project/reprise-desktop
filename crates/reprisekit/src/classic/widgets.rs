@@ -296,8 +296,6 @@ pub fn draw_sunken_field(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) -> Rec
 
 pub use crate::textedit::edit_first_visible;
 
-pub use crate::paint::{draw_edit, draw_edit_dropping};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arrow {
     Up,

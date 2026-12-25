@@ -202,6 +202,8 @@ pub fn orb(s: &Settings, bar: Bar, d: i32) -> PartImage {
     Inks::new(s).frames(bar.cy(), 0, bar.height(), d)
 }
 
+/// What stands over the bar. The full bar's is clear in every state, as only the icon's glow
+/// reaches there; the small bar's lies over whatever is there, not glass.
 pub fn above(s: &Settings, bar: Bar, d: i32) -> PartImage {
     let reach = bar.reach();
     Inks::new(s).frames(bar.cy(), -reach, reach, d)

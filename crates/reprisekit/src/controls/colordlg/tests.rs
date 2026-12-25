@@ -100,14 +100,14 @@ fn drawn_form(dlg: &ColorDlg) -> Form {
 fn a_basic_colour_opens_picked_and_its_grid_has_the_keyboard() {
     let dlg = ColorDlg::new(BASIC[9], custom());
     assert_eq!(dlg.picked(), Some(Well { grid: Grid::Basic, i: 9 }));
-    assert_eq!(dlg.grid(), Some(Grid::Basic));
+    assert_eq!(dlg.grid, Some(Grid::Basic));
     let mut c = custom();
     c[3] = Color::rgb(1, 2, 3);
     let dlg = ColorDlg::new(Color::rgb(1, 2, 3), c);
     assert_eq!(dlg.picked(), Some(Well { grid: Grid::Custom, i: 3 }));
     let dlg = ColorDlg::new(Color::rgb(9, 9, 9), custom());
     assert_eq!(dlg.picked(), None);
-    assert_eq!(dlg.cursor(Grid::Basic), 0);
+    assert_eq!(dlg.cursor[Grid::Basic.index()], 0);
 }
 
 #[test]
@@ -117,18 +117,18 @@ fn arrows_walk_the_grid_and_stop_at_its_ends() {
     assert_eq!(f.focus(), None, "the grid has the keyboard");
     let mut key = |dlg: &mut ColorDlg, k| dlg.key(&mut f, k);
     assert_eq!(key(&mut dlg, Key::Left), Some(Outcome::Redraw));
-    assert_eq!(dlg.cursor(Grid::Basic), 0, "stops at the first");
+    assert_eq!(dlg.cursor[Grid::Basic.index()], 0, "stops at the first");
     key(&mut dlg, Key::Edit(EditKey::Right { select: false, word: false }));
     key(&mut dlg, Key::Down);
-    assert_eq!(dlg.cursor(Grid::Basic), 9);
+    assert_eq!(dlg.cursor[Grid::Basic.index()], 9);
     assert_eq!(dlg.color(), BASIC[9], "the well under the keyboard is picked");
     key(&mut dlg, Key::End);
-    assert_eq!(dlg.cursor(Grid::Basic), 47);
+    assert_eq!(dlg.cursor[Grid::Basic.index()], 47);
     key(&mut dlg, Key::Down);
     key(&mut dlg, Key::Right);
-    assert_eq!(dlg.cursor(Grid::Basic), 47, "stops at the last");
+    assert_eq!(dlg.cursor[Grid::Basic.index()], 47, "stops at the last");
     key(&mut dlg, Key::Up);
-    assert_eq!(dlg.cursor(Grid::Basic), 39);
+    assert_eq!(dlg.cursor[Grid::Basic.index()], 39);
     key(&mut dlg, Key::Edit(EditKey::Home { select: false }));
     assert_eq!(dlg.color(), BASIC[0]);
 }
@@ -138,16 +138,16 @@ fn tab_goes_basic_custom_then_the_buttons_and_round_again() {
     let mut dlg = ColorDlg::new(BASIC[0], custom());
     let mut f = drawn_form(&dlg);
     dlg.key(&mut f, Key::Tab { back: false });
-    assert_eq!(dlg.grid(), Some(Grid::Custom));
+    assert_eq!(dlg.grid, Some(Grid::Custom));
     dlg.key(&mut f, Key::Tab { back: false });
-    assert_eq!(dlg.grid(), None);
+    assert_eq!(dlg.grid, None);
     assert_eq!(f.focus(), f.index_of(DEFINE));
     dlg.key(&mut f, Key::Tab { back: true });
-    assert_eq!(dlg.grid(), Some(Grid::Custom), "Shift+Tab goes back");
+    assert_eq!(dlg.grid, Some(Grid::Custom), "Shift+Tab goes back");
     f.focus_id(CANCEL);
     dlg.grid = None;
     dlg.key(&mut f, Key::Tab { back: false });
-    assert_eq!(dlg.grid(), Some(Grid::Basic), "past the last button");
+    assert_eq!(dlg.grid, Some(Grid::Basic), "past the last button");
     assert_eq!(f.focus(), None);
     dlg.key(&mut f, Key::Tab { back: true });
     assert_eq!(f.focus(), f.index_of(CANCEL));
@@ -160,9 +160,9 @@ fn the_labels_access_keys_reach_their_grids() {
     f.focus_id(OK);
     dlg.grid = None;
     assert_eq!(dlg.key(&mut f, Key::Access('c')), Some(Outcome::Redraw));
-    assert_eq!((dlg.grid(), f.focus()), (Some(Grid::Custom), None));
+    assert_eq!((dlg.grid, f.focus()), (Some(Grid::Custom), None));
     assert_eq!(dlg.key(&mut f, Key::Access('B')), Some(Outcome::Redraw));
-    assert_eq!(dlg.grid(), Some(Grid::Basic));
+    assert_eq!(dlg.grid, Some(Grid::Basic));
     assert_eq!(dlg.key(&mut f, Key::Access('d')), None, "Define is the form's");
 }
 
@@ -173,7 +173,7 @@ fn define_widens_the_window_and_the_spinners_show_the_colour() {
     assert_eq!(client(&dlg), CLIENT_NARROW);
     assert!(f.item(HUE).is_none());
     assert_eq!(dlg.form_event(&mut f, form::Event::Pressed(DEFINE)), Outcome::Redraw);
-    assert!(dlg.expanded());
+    assert!(dlg.expanded);
     assert_eq!(client(&dlg), CLIENT_WIDE);
     let spins: Vec<_> =
         [HUE, SAT, LUM, RED, GREEN, BLUE].iter().map(|id| spin_value(&f, id).unwrap()).collect();
@@ -293,7 +293,7 @@ fn a_press_on_a_well_takes_the_keyboard_from_the_form() {
     assert!(f.focus().is_some());
     let r = layout(&f).cell(Grid::Custom, 4);
     dlg.press(&mut f, r.x + 1, r.y + 1);
-    assert_eq!((dlg.grid(), f.focus()), (Some(Grid::Custom), None));
+    assert_eq!((dlg.grid, f.focus()), (Some(Grid::Custom), None));
     assert_eq!(dlg.color(), WHITE);
     assert_eq!(spin_value(&f, LUM), Some(240));
     assert_eq!(dlg.press(&mut f, 120, 275), None, "Cancel is the form's");
@@ -304,7 +304,7 @@ fn drawn(theme: &Theme, dlg: &ColorDlg, s: i32) -> Canvas {
     let text = TextRenderer::load(&theme.fonts);
     let p = theme.paint();
     let mut f = form(dlg);
-    if dlg.grid().is_none() {
+    if dlg.grid.is_none() {
         f.focus_id(HUE);
     }
     let (w, h) = client(dlg);

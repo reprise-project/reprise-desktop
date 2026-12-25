@@ -76,14 +76,7 @@ pub fn draw(
             Some(r) => style.draw(canvas, r, Part::SwitcherShadow, State::Normal, s),
             None => draw_stand_in(canvas, pic, c),
         }
-        let (ix, tx, title) = title_run(
-            row,
-            c.title,
-            s,
-            c.icon.is_some(),
-            |t| text.pinned(t.lang).measure(&t.text, bold, size_px),
-            |t, w| text.ellipsize(t, w, bold, size_px),
-        );
+        let (ix, tx, title) = title_run(row, c.title, s, c.icon.is_some(), text, bold, size_px);
         let w = text.pinned(title.lang).measure(&title.text, bold, size_px);
         if w > 0 {
             let start = if c.icon.is_some() { ix } else { tx };

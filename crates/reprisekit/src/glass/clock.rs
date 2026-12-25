@@ -333,6 +333,7 @@ fn dial(mode: Mode, side: i32, d: i32, r: &Round) -> Rc<Dial> {
     })
 }
 
+/// Drops the dials kept between repaints; a host calls it once its clock popup closed.
 pub fn forget() {
     DIALS.take();
 }

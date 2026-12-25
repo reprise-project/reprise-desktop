@@ -561,13 +561,13 @@ fn a_file_put_in_answers_without_reading_the_file() {
     let decoded = decode_file(&pic, 16, cache.scale());
     assert!(decoded.is_some());
     cache.put_file(name, 16, decoded.clone());
-    assert_eq!(cache.file_put(name, 32), None, "a size not put in, the file still there");
+    assert_eq!(cache.held(name, 32), None, "a size not put in, the file still there");
     fs::remove_file(&pic).unwrap();
-    assert_eq!(cache.file_put(name, 16).flatten().as_deref(), decoded.as_ref());
+    assert_eq!(cache.held(name, 16).flatten().as_deref(), decoded.as_ref());
     assert_eq!(cache.get(name, 16), decoded);
     assert_eq!(cache.get(name, 32), None, "a size not put in reads the file");
     cache.put_file(name, 48, None);
-    assert_eq!(cache.file_put(name, 48), Some(None), "a failed decode is kept");
+    assert_eq!(cache.held(name, 48), Some(None), "a failed decode is kept");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -722,7 +722,7 @@ fn a_new_theme_keeps_the_icon_files_and_the_ones_still_wanted() {
     cache.get_shared("missing-name", 16);
     cache.set_theme(IconTheme::load("other", &[]));
     assert_eq!(cache.theme_name(), "other");
-    assert!(cache.file_put("/srv/icons/kept.png", 16).is_some());
+    assert!(cache.held("/srv/icons/kept.png", 16).is_some());
     assert_eq!(cache.cache.len(), 1, "the theme lookups go");
     assert_eq!(cache.take_wanted(), [("/srv/icons/late.png".to_string(), 16)]);
 }
@@ -741,10 +741,10 @@ fn the_file_cap_drops_every_file_and_no_miss() {
     for px in 17..20 {
         cache.put_file(name, px, decode_file(&pic, px, cache.scale()));
     }
-    assert!(cache.file_put(name, 16).flatten().is_some());
+    assert!(cache.held(name, 16).flatten().is_some());
     cache.put_file(name, 20, decode_file(&pic, 20, cache.scale()));
-    assert_eq!(cache.file_put(name, 16), None);
-    assert_eq!(cache.file_put("/nowhere/broken.png", 16), Some(None));
+    assert_eq!(cache.held(name, 16), None);
+    assert_eq!(cache.held("/nowhere/broken.png", 16), Some(None));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -760,15 +760,12 @@ fn a_read_past_the_file_cap_keeps_every_file() {
     let read: Vec<_> =
         (16..22).map(|px| (name.to_string(), px, decode_file(&pic, px, cache.scale()))).collect();
     cache.put_files(read);
-    assert!(
-        (16..22).all(|px| cache.file_put(name, px).flatten().is_some()),
-        "every file of the read is in"
-    );
+    assert!((16..22).all(|px| cache.held(name, px).flatten().is_some()));
     let icon = Arc::new(decode_file(&pic, 16, 1).unwrap());
     for i in 0..=HIT_CAP {
         cache.insert((format!("app{i}"), 16, 1), Some(icon.clone()));
     }
-    assert!((16..22).all(|px| cache.file_put(name, px).flatten().is_some()));
+    assert!((16..22).all(|px| cache.held(name, px).flatten().is_some()));
     fs::remove_dir_all(&root).unwrap();
 }
 

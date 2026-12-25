@@ -123,7 +123,7 @@ impl ListingIcons {
         let names: Vec<String> = self.by_name.keys().cloned().collect();
         for name in names {
             let new = if name.starts_with('/') {
-                let put = sizes.map(|px| cache.file_put(&name, px));
+                let put = sizes.map(|px| cache.held(&name, px));
                 if put.iter().any(Option::is_none) {
                     files.push(name);
                     continue;

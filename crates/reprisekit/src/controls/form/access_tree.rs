@@ -246,7 +246,7 @@ impl Form {
                 }
                 Control::Combo(c) => {
                     let lay = self.combo_layout(i, c, r);
-                    let target = combo::access_unlabelled(c, &lay, text, px, tree, up, key);
+                    let target = combo::access(c, &lay, text, px, tree, up, key, None);
                     self.access_completion(i, tree, Tree::id_of(up, key));
                     (target, Some(Tree::id_of(up, key)))
                 }

@@ -724,7 +724,7 @@ fn teardown(state: &mut State, side: Side, fade: bool) -> Option<Refocus> {
         }
     }
     if state.lock.console.is_none() && state.lock.remote.is_none() {
-        reprisekit::interfaces::logon::forget_logon_art();
+        reprisekit::blue::logon::forget_art();
     }
     Some((l.prev_focus, l.prev_focused_layer, l.prev_desktop))
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::look::classic_paint;
+use crate::paint::{draw_edit, draw_edit_dropping};
 use crate::textedit::Caret;
 use crate::theme::{FontConfig, Theme};
 
@@ -883,7 +884,7 @@ fn the_drop_point_stands_off_a_stem_on_its_pen() {
     draw_edit(&mut off, &text, &e, inner, px, &p, Caret::Hidden, 0);
     let mut on = Canvas::new(80, 35);
     on.fill_rect(on.bounds(), cs.window);
-    draw_edit_dropping(&mut on, &text, &e, inner, px, &p, Caret::Shown, 0, 0);
+    draw_edit_dropping(&mut on, &text, &e, inner, px, &p, Caret::Shown, 0, Some(0));
     let (top, h) = text.line(inner, false, px).unwrap();
     assert_eq!(
         crate::paint::inverted_bar(&off, &on, cs.window.argb()),

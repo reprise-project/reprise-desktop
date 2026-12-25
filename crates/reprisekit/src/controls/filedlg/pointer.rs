@@ -4,11 +4,11 @@ use super::{
 };
 use crate::classic::widgets::{BarHit, bar_hit};
 use crate::controls::combo::{self, Combo};
+use crate::controls::droplist;
 use crate::controls::form;
 use crate::controls::hosted::Hosted;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navrow;
-use crate::controls::pathcomplete;
 use crate::controls::placesbar;
 use crate::controls::scrollbar::{Press, ThumbDrag};
 use crate::controls::shellview;
@@ -40,7 +40,7 @@ impl FileDlg {
         }
         let lay = self.layout(text, px, r, &lay_cm);
         let complete = self.completion_layout(&lay, (!self.hosted).then_some(r));
-        if let Some(row) = pathcomplete::list_hit(&self.complete, &complete, x, y) {
+        if let Some(row) = droplist::list_hit(&self.complete.list, &complete, x, y) {
             return row.map(Hit::Completion);
         }
         if let Some((i, _)) = &self.shell.edit

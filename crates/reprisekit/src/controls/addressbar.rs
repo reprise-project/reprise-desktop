@@ -4,9 +4,10 @@
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::BarHit;
 use crate::controls::combo::{self, Combo, ListItem};
+use crate::controls::droplist;
 use crate::controls::form::Key;
 use crate::controls::metrics::ControlMetrics;
-use crate::controls::pathcomplete::{self, PathComplete, Scope};
+use crate::controls::pathcomplete::{PathComplete, Scope};
 use crate::look::Paint;
 use crate::look::widgets::toolbar;
 use crate::pointer::Shape;
@@ -133,7 +134,7 @@ impl AddressBar {
     ) -> Event {
         match hit {
             Hit::Combo(combo::Hit::Field) => {
-                let i = combo::index_at(&self.combo, &lay.combo, text, px, s, x);
+                let i = self.combo.edit_index(text, px, x * s - lay.combo.text.scaled(s).x);
                 if let Some(edit) = self.combo.edit.as_mut() {
                     edit.place(i, extend);
                 }
@@ -176,7 +177,7 @@ impl AddressBar {
         if hit != Hit::Combo(combo::Hit::Field) {
             return false;
         }
-        let i = combo::index_at(&self.combo, &lay.combo, text, px, s, x);
+        let i = self.combo.edit_index(text, px, x * s - lay.combo.text.scaled(s).x);
         self.combo.edit.as_mut().is_some_and(|e| e.press_middle(i))
     }
 
@@ -237,7 +238,7 @@ impl AddressBar {
         if hit != Hit::Combo(combo::Hit::Field) {
             return Event::None;
         }
-        let i = combo::index_at(&self.combo, &lay.combo, text, px, s, x);
+        let i = self.combo.edit_index(text, px, x * s - lay.combo.text.scaled(s).x);
         match self.combo.edit.as_mut() {
             Some(edit) => {
                 edit.press_for_menu(i);
@@ -263,7 +264,7 @@ pub struct Layout {
     pub label: Rect,
     pub field: Rect,
     pub combo: combo::Layout,
-    pub complete: Option<pathcomplete::Layout>,
+    pub complete: Option<droplist::Layout>,
     pub go: Rect,
 }
 
@@ -467,7 +468,8 @@ pub fn access(
     let all = lay.label.union(&lay.field).union(&lay.go);
     let bar = tree.push(parent, "address", access::named(Role::Toolbar, all, &address()));
     let label = tree.push(bar, "label", access::label(lay.label, &address(), true));
-    let focus = combo::access(&ab.combo, &lay.combo, text, px, tree, bar, "combo", &address());
+    let focus =
+        combo::access(&ab.combo, &lay.combo, text, px, tree, bar, "combo", Some(&address()));
     let combo = Tree::id_of(bar, "combo");
     if let Some(n) = tree.get_mut(combo) {
         n.push_labelled_by(label);
@@ -702,10 +704,10 @@ mod tests {
         let (pc, edit) = ab.combo.completion_mut().expect("a completed field");
         while let Some(want) = pc.take_want() {
             let names = ["Desktop", "Documents", "Downloads"]
-                .map(|name| pathcomplete::Entry { name: name.into(), dir: true });
+                .map(|name| crate::controls::pathcomplete::Entry { name: name.into(), dir: true });
             pc.set_listing(edit, &want, names.into());
         }
-        assert_eq!(pc.rows(), ["Desktop/", "Documents/", "Downloads/"]);
+        assert_eq!(pc.list.rows(), ["Desktop/", "Documents/", "Downloads/"]);
         ab
     }
 
@@ -734,7 +736,7 @@ mod tests {
 
     #[test]
     fn the_pointer_leaving_the_completion_rows_puts_out_only_its_own_highlight() {
-        let hot = |ab: &AddressBar| ab.combo.complete.as_ref().and_then(|pc| pc.hot());
+        let hot = |ab: &AddressBar| ab.combo.complete.as_ref().and_then(|pc| pc.list.hot());
         let mut ab = completing();
         assert!(ab.hover(Hit::Completion(1)));
         assert!(ab.hover(Hit::Nothing), "the pointer's highlight goes out");

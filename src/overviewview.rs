@@ -1007,7 +1007,7 @@ impl State {
     pub fn overview_select_desk(&mut self, n: usize) {
         if let Some(v) = self.overview.view.as_mut() {
             let r = access_row(&v.model, &v.rows);
-            let e = v.model.select_desk(r, n);
+            let e = v.model.focus_desk(r, n);
             self.apply_overview(e);
         }
     }

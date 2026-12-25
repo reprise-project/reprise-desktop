@@ -12,7 +12,6 @@ pub enum Glyph {
     ArrowRight,
     ChevronUp,
     ChevronDown,
-    Tick,
     Cross,
     Bullet,
     Plus,
@@ -69,12 +68,6 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
                 vec![(0.0, s - ends), (cx, s - tip), (s, s - ends)]
             };
             lines(vec![arm])
-        }
-        Glyph::Tick => {
-            let vx = (s / 3.0).round();
-            let vy = s - vx;
-            let dy = ((s - vy) / 2.0).floor();
-            lines(vec![vec![(0.0, vy - vx + dy), (vx, vy + dy), (s, dy)]])
         }
         Glyph::Speaker | Glyph::SpeakerMuted => {
             // On a 16 px grid: a 3x6 box and a cone flaring to 14 rows.
@@ -197,14 +190,13 @@ mod tests {
 
     const BLACK: Px = (255.0, [0.0; 3]);
 
-    const ALL: [Glyph; 13] = [
+    const ALL: [Glyph; 12] = [
         Glyph::ArrowUp,
         Glyph::ArrowDown,
         Glyph::ArrowLeft,
         Glyph::ArrowRight,
         Glyph::ChevronUp,
         Glyph::ChevronDown,
-        Glyph::Tick,
         Glyph::Cross,
         Glyph::Bullet,
         Glyph::Plus,
@@ -261,7 +253,7 @@ mod tests {
 
     #[test]
     fn diagonals_are_smooth_at_2() {
-        for g in [Glyph::Tick, Glyph::Cross, Glyph::ChevronDown, Glyph::ArrowUp, Glyph::Bullet] {
+        for g in [Glyph::Cross, Glyph::ChevronDown, Glyph::ArrowUp, Glyph::Bullet] {
             let c = glyph(g, 13, 2, 1.0, BLACK);
             assert_eq!((c.width, c.height), (26, 26));
             assert!(

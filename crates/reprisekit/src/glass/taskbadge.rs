@@ -1,10 +1,9 @@
 //! A task button's unread badge in Glass.
 
-use crate::raster::Canvas;
 use crate::taskbar::BadgeArt;
-use crate::theme::{Color, ColorScheme};
+use crate::theme::Color;
 
-const ART: BadgeArt = BadgeArt {
+pub(crate) static ART: BadgeArt = BadgeArt {
     height: 11,
     pad_x: 3,
     radius: 5.5,
@@ -13,7 +12,3 @@ const ART: BadgeArt = BadgeArt {
     sheen: (Color::rgb(0xFF, 0xFF, 0xFF), 0x48),
     ink: Color::rgb(0xFF, 0xFF, 0xFF),
 };
-
-pub(super) fn paint(text: &str, _: &ColorScheme, d: i32) -> Canvas {
-    ART.paint(text, d)
-}

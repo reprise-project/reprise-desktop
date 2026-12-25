@@ -102,10 +102,6 @@ pub fn panel_h(cm: &ControlMetrics) -> i32 {
     cm.text.len(PANEL_H)
 }
 
-fn menu_arrow(c: &Command) -> bool {
-    matches!(c.kind, Kind::Menu(_))
-}
-
 /// A small command's (button, arrow) widths in a column.
 fn small_width(c: &Command, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let label = text.measure(&c.label, false, px);
@@ -319,7 +315,7 @@ pub fn layout(rb: &Ribbon, r: Rect, text: &TextRenderer, px: u32, cm: &ControlMe
                 Icon::None => text.measure(&c.label, false, px) + 2 * u.len(PAD),
                 _ => u.len(QUICK_W),
             };
-            let w = face + if menu_arrow(c) { u.len(QUICK_MENU_W) } else { 0 };
+            let w = face + if matches!(c.kind, Kind::Menu(_)) { u.len(QUICK_MENU_W) } else { 0 };
             let b = Rect::new(x, quick_row.y + 1, w, quick_row.height - 2);
             x += w;
             b

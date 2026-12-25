@@ -16,7 +16,7 @@ use crate::completion::Inline;
 use crate::controls::listbox::{self, ListBox, RULE_GAP};
 use crate::controls::scrollbar::{RowBar, RowScroll};
 use crate::look::panel;
-use crate::look::widgets::{Interaction, draw_edit_field, draw_edit_text, draw_scrollbar};
+use crate::look::widgets::{Interaction, draw_edit, draw_edit_field, draw_scrollbar};
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::startpanel::layout::{GROUP_GAP, HEADER_H, RESULT_H};
 use crate::startpanel::no_results;
@@ -985,7 +985,7 @@ fn body(
     // The field always holds the focus.
     let inner = draw_edit_field(c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
     let first = edit_first_visible(text, &l.edit, inner.width, px, 0);
-    draw_edit_text(c, text, &l.edit, inner, px, p, Caret::new(true, caret), first);
+    draw_edit(c, text, &l.edit, inner, px, p, Caret::new(true, caret), first);
     if let Some(frame) = lay.list {
         let ll = listbox::layout(&l.list, frame, &controls(theme));
         listbox::draw(c, text, p, &l.list, &ll, &l.icons, None, px);

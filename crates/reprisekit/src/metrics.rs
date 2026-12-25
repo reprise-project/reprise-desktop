@@ -58,7 +58,8 @@ pub struct ControlMetrics {
     pub menubar: MenuBarMetrics,
     pub address: AddressMetrics,
     pub places: PlacesMetrics,
-    pub file_dlg: FileDlgMetrics,
+    /// How far below Classic's place every row of the file dialog sits.
+    pub file_dlg_dy: i32,
     pub start_menu: StartMenuMetrics,
     /// How rows that hold text grow with its size ([`ControlMetrics::grown`]).
     pub text: crate::theme::TextUnits,
@@ -128,17 +129,6 @@ impl PlacesMetrics {
     fn least_icon(self) -> i32 {
         self.icon.min(PlacesMetrics::CLASSIC.icon)
     }
-}
-
-/// Logical px.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileDlgMetrics {
-    /// How far below Classic's place every row sits.
-    pub dy: i32,
-}
-
-impl FileDlgMetrics {
-    pub const CLASSIC: FileDlgMetrics = FileDlgMetrics { dy: 0 };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -363,7 +353,7 @@ impl ControlMetrics {
         menubar: MenuBarMetrics::CLASSIC,
         address: AddressMetrics::CLASSIC,
         places: PlacesMetrics::CLASSIC,
-        file_dlg: FileDlgMetrics::CLASSIC,
+        file_dlg_dy: 0,
         start_menu: StartMenuMetrics::CLASSIC,
         text: crate::theme::TextUnits::ONE,
     };
