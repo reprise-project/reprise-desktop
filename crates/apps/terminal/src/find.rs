@@ -6,7 +6,7 @@ use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
-use repriseapp::keys::{form_clipboard, form_input};
+use repriseapp::keys::form_input;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::access::Tree;
@@ -237,15 +237,11 @@ impl Terminal {
         let Some(form) = &mut self.find else {
             return Reply::none();
         };
-        let clip = form_clipboard(form.focused_edit(), &ev);
         let out = match &ev {
             Event::CloseRequest => form::Event::Cancel,
-            _ => match form_input(form, &ev, ctx) {
-                Some(out) => out,
-                None => return Reply::none(),
-            },
+            ev => form_input(form, ev, ctx).unwrap_or(form::Event::None),
         };
-        let reply = match out {
+        match out {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.close_find(),
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(ctx),
             form::Event::Changed(finddlg::QUERY) => {
@@ -254,8 +250,7 @@ impl Terminal {
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
-        };
-        Reply { copy: clip.copy, paste: clip.paste, ..reply }
+        }
     }
 
     pub(crate) fn draw_find(&self, c: &mut Canvas, ctx: &Ctx) {

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use super::*;
-use repriseapp::keys::{form_clipboard, form_input};
+use repriseapp::keys::form_input;
 use repriseapp::oneshot;
 use reprisekit::access::{self, accesskit::NodeId};
 use reprisekit::controls::finddlg::{self, FindFields};
@@ -667,15 +667,11 @@ impl Viewer {
         let Some(form) = &mut self.find else {
             return Reply::none();
         };
-        let clip = form_clipboard(form.focused_edit(), &ev);
         let out = match &ev {
             Event::CloseRequest => form::Event::Cancel,
-            _ => match form_input(form, &ev, ctx) {
-                Some(out) => out,
-                None => return Reply::none(),
-            },
+            ev => form_input(form, ev, ctx).unwrap_or(form::Event::None),
         };
-        let reply = match out {
+        match out {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.find = None;
                 self.seek = None;
@@ -703,8 +699,7 @@ impl Viewer {
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
-        };
-        Reply { copy: clip.copy, paste: clip.paste, ..reply }
+        }
     }
 
     pub(crate) fn draw_find(&self, c: &mut Canvas) {

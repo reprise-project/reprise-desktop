@@ -1003,12 +1003,7 @@ impl App for DrivesApp {
                 if ev == Event::Resized {
                     self.unlock_size = unlock::Unlock::client(ctx);
                 }
-                // A paste key the box's wait refuses asks for no clipboard.
-                let field = (self.unlock.as_ref())
-                    .filter(|u| u.form.arm_open(std::time::Instant::now()))
-                    .and_then(|u| u.form.focused_edit());
-                let clip = repriseapp::keys::form_clipboard(field, &ev);
-                self.unlock_event(ev, ctx).with_clipboard(clip)
+                self.unlock_event(ev, ctx)
             }
             _ => Reply::none(),
         }
