@@ -2,10 +2,9 @@
 //! and whether that view is locked, for what must not act on a locked desktop, and the network
 //! agent's arm for the keyring's prompt.
 
+use super::KeyringCall;
 use super::dbus::{Kept, installed_caller, own};
-use super::{KeyringCall, TrayEvent};
 use reprisebus::mutex::lock;
-use reprisebus::peer::HostOnly;
 use reprisebus::view::View;
 use std::sync::{Arc, Mutex};
 use zbus::Connection;
@@ -19,21 +18,18 @@ pub fn unseen() -> Shared {
     Arc::new(Mutex::new(View { viewed: false, locked: true }))
 }
 
-pub(super) struct ViewObject {
-    pub(super) kept: Arc<Kept>,
-    pub(super) host_only: HostOnly,
-}
+pub(super) struct ViewObject(pub(super) Arc<Kept>);
 
 #[zbus::interface(name = "reprise.View")]
 impl ViewObject {
     #[zbus(property)]
     fn viewed(&self) -> bool {
-        lock(&self.kept.view).viewed
+        lock(&self.0.view).viewed
     }
 
     #[zbus(property)]
     fn locked(&self) -> bool {
-        lock(&self.kept.view).locked
+        lock(&self.0.view).locked
     }
 
     /// Lets the keyring's next prompt window take the keyboard ([`crate::mapfocus::KEYRING_GRANT`]);
@@ -72,18 +68,16 @@ impl ViewObject {
         hdr: &Header<'_>,
         call: KeyringCall,
     ) -> zbus::fdo::Result<u64> {
-        self.host_only.check(conn, hdr).await?;
         installed_caller(conn, hdr, &["reprise-netagent"], "not the network agent").await?;
-        let (reply, answer) = async_channel::bounded(1);
-        self.kept.events.emit(TrayEvent::KeyringGrant { call, reply });
-        answer.recv().await.map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
+        let serial = self.0.ask(conn, hdr, move |s| Some(s.keyring_call(call))).await?;
+        serial.ok_or_else(|| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
 }
 
 /// Serves the view and asks for `name`, without queueing: a holder of it keeps it.
 pub(super) async fn host(conn: &Connection, kept: Arc<Kept>, name: &str) -> Result<(), String> {
     conn.object_server()
-        .at(reprisebus::view::PATH, ViewObject { kept, host_only: HostOnly::default() })
+        .at(reprisebus::view::PATH, ViewObject(kept))
         .await
         .map_err(|e| format!("object server (view): {e}"))?;
     let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;

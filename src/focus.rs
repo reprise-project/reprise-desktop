@@ -1224,30 +1224,23 @@ mod tests {
 
     #[test]
     fn a_token_for_the_focus_holder_raises_another_programs_window_until_the_user_moves_on() {
-        use crate::tray::TrayEvent;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let (events, _heard) = crate::tray::headless(&mut h.state);
         let mut c = h.connect();
         let explorer = h.map_toplevel(&mut c, "explorer", 300, 200);
         let browser = h.map_toplevel(&mut c, "browser", 300, 200);
         assert_eq!(h.state.focused, Some(browser.id));
-        let ask = |h: &mut crate::harness::Harness, lineage: Vec<i32>| {
-            let (reply, answer) = async_channel::bounded(1);
-            let ev = TrayEvent::ActivationFor { lineage, session: None, reply };
-            events.emit(ev);
-            h.dispatch();
-            answer.try_recv().expect("answered")
+        let ask = |h: &mut crate::harness::Harness, pid: i32| {
+            h.state.token_for_focus_holder(&[pid], None)
         };
-        assert_eq!(ask(&mut h, vec![i32::MAX - 637]), "", "a stranger gets none");
+        assert_eq!(ask(&mut h, i32::MAX - 637), None, "a stranger gets none");
         let own = i32::try_from(std::process::id()).unwrap();
-        let token = ask(&mut h, vec![own]);
-        assert!(!token.is_empty(), "the focused program's process gets one");
+        let token = ask(&mut h, own).expect("the focused program's process gets one");
         c.activate(&token, explorer);
         h.roundtrip(&mut c);
         assert_eq!(h.state.focused, Some(explorer.id), "the token raises");
 
-        let token = ask(&mut h, vec![own]);
+        let token = ask(&mut h, own).unwrap();
         let mut d = h.connect_as(i32::MAX - 640);
         let notes = h.map_toplevel(&mut d, "notes", 300, 200);
         assert_eq!(h.state.focused, Some(explorer.id), "notes maps behind");

@@ -136,7 +136,7 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface_and_a_landed_f
     let glass = past_art(Interface::Glass, &phone, list).expect("Glass draws the phone");
     assert_eq!(*t.entries[1].icon, glass[..], "Glass's picture");
     assert_eq!(t.entries[0].icon, live_icon, "a live row takes what it draws");
-    assert!(t.entries[2].icon.is_empty(), "its file is not read yet");
+    assert!(t.entries[2].icon.is_empty());
     icons.put_file(kept, 16, Some(Canvas::new(16, 16)));
     repicture(&mut t, live, &choices, &mut icons, Interface::Classic);
     let classic = past_art(Interface::Classic, &phone, list).expect("Classic draws the phone");
@@ -1251,30 +1251,21 @@ fn task_manager_s_log_off_ends_the_session_as_start_does_and_says_when_it_did_no
     h.output("TEST-1", 1024, 768);
     h.state.env.session_id = Some("7".into());
     let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), "7");
-    let (reply, answer) = async_channel::bounded(1);
-    let disconnect =
-        |session: &str| TrayEvent::Disconnect { session: session.into(), reply: reply.clone() };
-    let log_off =
-        |session: &str| TrayEvent::LogOff { session: session.into(), reply: reply.clone() };
-    super::handle_event(&mut h.state, disconnect(&own));
+    assert!(!super::disconnect(&mut h.state, &own), "Task Manager is told");
     assert!(!h.state.console_locked(), "no login screen to go to");
-    assert_eq!(answer.try_recv(), Ok(false), "Task Manager is told");
-    super::handle_event(&mut h.state, log_off("another"));
+    assert!(!super::log_off(&mut h.state, "another"));
     assert!(h.state.ending.is_none(), "another Reprise desktop of the user owns the name");
-    assert_eq!(answer.try_recv(), Ok(false));
-    super::handle_event(&mut h.state, log_off(&own));
+    assert!(super::log_off(&mut h.state, &own));
     let e = h.state.ending.as_ref().expect("the log off under way");
     assert_eq!(e.goal, reprisekit::controls::endsession::Goal::LogOff);
-    assert_eq!(answer.try_recv(), Ok(true));
 
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.env.session_id = Some("7".into());
     h.state.lock.helpers.finger = |_| None;
     crate::lockview::lock(&mut h.state);
-    super::handle_event(&mut h.state, log_off(&own));
+    assert!(!super::log_off(&mut h.state, &own));
     assert!(h.state.ending.is_none(), "not from behind the lock");
-    assert_eq!(answer.try_recv(), Ok(false));
 }
 
 #[test]
@@ -1303,34 +1294,23 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
     h.pointer_to(500.0, 400.0);
     h.state.env.session_id = Some("7".into());
     let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), "7");
-    let (reply, answer) = async_channel::bounded(1);
-    let on_screen = |act, session: &str| TrayEvent::OnScreen {
-        act,
-        session: session.into(),
-        reply: reply.clone(),
-    };
-    let (events, _heard) = super::headless(&mut h.state);
-    let ask = |h: &mut crate::harness::Harness, act, session: &str| {
-        hand(h, &events, on_screen(act, session));
-        answer.try_recv()
-    };
     let another = "another";
-    assert_eq!(ask(&mut h, ScreenAct::Magnify, another), Ok(false));
+    assert!(!super::toggle_magnifier(&mut h.state, another));
     assert!(
         !h.state.magnifier.any_zoomed(),
         "a pick in another Reprise desktop of the user zooms nothing here"
     );
-    assert_eq!(ask(&mut h, ScreenAct::Screenshot, another), Ok(false));
+    assert!(!super::show_picker(&mut h.state, another));
     assert!(h.state.panels.region.is_none(), "nor opens the picker here");
-    assert_eq!(ask(&mut h, ScreenAct::Record, another), Ok(false));
+    assert!(!super::toggle_recording(&mut h.state, another));
     assert!(h.state.recording.is_none(), "nor records here");
-    assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(true));
+    assert!(super::toggle_magnifier(&mut h.state, &own));
     assert!(h.state.magnifier.zooms(&a), "the first pick zooms in");
     h.pointer_to(1500.0, 400.0);
-    assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(true));
+    assert!(super::toggle_magnifier(&mut h.state, &own));
     assert!(!h.state.magnifier.zooms(&b), "a pick on the other screen zooms nothing");
     assert!(!h.state.magnifier.any_zoomed(), "and turns the first screen's zoom off");
-    assert_eq!(ask(&mut h, ScreenAct::Screenshot, &own), Ok(true));
+    assert!(super::show_picker(&mut h.state, &own));
     let region = h.state.panels.region.as_ref().expect("the picker opens");
     assert!(!region.model.records(), "for a screenshot, not a recording");
     assert!(
@@ -1339,13 +1319,12 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
     );
     h.state.close_region();
     crate::lockview::lock(&mut h.state);
-    assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(false));
+    assert!(!super::toggle_magnifier(&mut h.state, &own));
     assert!(!h.state.magnifier.any_zoomed(), "the lock screen stays at 1x");
-    assert_eq!(ask(&mut h, ScreenAct::Screenshot, &own), Ok(false));
+    assert!(!super::show_picker(&mut h.state, &own));
     assert!(h.state.panels.region.is_none(), "no picker over the lock screen");
-    assert_eq!(
-        ask(&mut h, ScreenAct::Record, &own),
-        Ok(false),
+    assert!(
+        !super::toggle_recording(&mut h.state, &own),
         "a recording does not start behind the lock, and the caller is told"
     );
     assert!(h.state.recording.is_none());
