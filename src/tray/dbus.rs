@@ -486,10 +486,9 @@ impl Shell {
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> zbus::fdo::Result<Vec<reprisebus::tray::PadWire>> {
+    ) -> zbus::fdo::Result<Vec<reprisebus::tray::Pad>> {
         self.0.host_only.check(conn, &hdr).await?;
-        let pads = lock(&self.0.pads);
-        Ok(pads.iter().map(reprisebus::tray::Pad::wire).collect())
+        Ok(lock(&self.0.pads).clone())
     }
 
     /// The programs that sent notifications this session, as (key, name).
