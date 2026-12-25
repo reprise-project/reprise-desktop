@@ -4,6 +4,7 @@
 use smithay::reexports::calloop::{
     LoopHandle,
     channel::{self, Event, Sender},
+    ping::{Ping, make_ping},
     timer::TimeoutAction,
 };
 use std::collections::VecDeque;
@@ -126,6 +127,22 @@ pub fn on_loop<T: 'static>(
         log::warn!("{what}: no channel: {}", e.error);
     }
     tx
+}
+
+/// `make` takes the ping and gives what runs on the loop at each.
+pub fn on_ping<F: FnMut(&mut State) + 'static>(
+    handle: &LoopHandle<'static, State>,
+    what: &str,
+    make: impl FnOnce(Ping) -> F,
+) {
+    let (ping, source) = match make_ping() {
+        Ok(made) => made,
+        Err(e) => return log::warn!("{what}: no wake: {e}"),
+    };
+    let mut woken = make(ping);
+    if let Err(e) = handle.insert_source(source, move |_, _, state| woken(state)) {
+        log::warn!("{what}: no wake: {}", e.error);
+    }
 }
 
 /// With the turns as they were when the job was `queued`.

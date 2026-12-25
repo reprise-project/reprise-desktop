@@ -7,7 +7,6 @@ use crate::compositor::State;
 use crate::dirwatch::{DirWatch, JobWatch, Want, coming};
 use inotify::WatchMask;
 use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::calloop::ping::make_ping;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -125,18 +124,13 @@ pub fn setup(state: &mut State) {
 
 /// A folder linked into an applications directory may answer only after the walk.
 fn rescan_when_links_answer(state: &mut State) {
-    let (ping, source) = match make_ping() {
-        Ok(made) => made,
-        Err(e) => return log::warn!("app index: no wake for linked folders: {e}"),
-    };
-    let added = state.handle.insert_source(source, |_, _, state| {
-        sync(state);
-        arm(state);
+    crate::fsjobs::on_ping(&state.handle, "app index", |ping| {
+        reprisefs::apps::when_linked_folder_answers(move |_| ping.ping());
+        |state| {
+            sync(state);
+            arm(state);
+        }
     });
-    if let Err(e) = added {
-        return log::warn!("app index: no wake for linked folders: {}", e.error);
-    }
-    reprisefs::apps::when_linked_folder_answers(move |_| ping.ping());
 }
 
 impl State {

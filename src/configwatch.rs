@@ -7,11 +7,11 @@ use std::time::SystemTime;
 
 use inotify::WatchMask;
 use reprisekit::tr;
-use smithay::reexports::calloop::ping::{Ping, make_ping};
 
 use crate::compositor::State;
 use crate::config::{Config, Notice, StartMenuStyle, keeps_settings};
 use crate::dirwatch::{DirWatch, Want, coming};
+use crate::fsjobs::on_ping;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
@@ -352,21 +352,10 @@ fn load_fonts(state: &mut State) {
 
 /// Runs [`fonts_landed`] as soon as a font read under home lands.
 pub fn wake_on_landing(state: &mut State) {
-    if let Some(ping) = landing_ping(state) {
+    on_ping(&state.handle, "fonts", |ping| {
         reprisekit::text::wake_on_font_landing(move || ping.ping());
-    }
-}
-
-fn landing_ping(state: &mut State) -> Option<Ping> {
-    let (ping, source) =
-        make_ping().map_err(|e| log::warn!("fonts: no wake for late reads: {e}")).ok()?;
-    match (state.handle).insert_source(source, |_, _, state| fonts_landed(state)) {
-        Ok(_) => Some(ping),
-        Err(e) => {
-            log::warn!("fonts: no wake for late reads: {}", e.error);
-            None
-        }
-    }
+        fonts_landed
+    });
 }
 
 /// A font read under home ended past its wait: loads the fonts again, so a face that opens now
@@ -735,7 +724,12 @@ mod tests {
     #[test]
     fn a_font_landing_s_ping_loads_the_fonts_again_on_the_loop() {
         let mut h = crate::harness::Harness::new();
-        let ping = landing_ping(&mut h.state).expect("a ping");
+        let mut ping = None;
+        on_ping(&h.state.handle, "fonts", |p| {
+            ping = Some(p);
+            fonts_landed
+        });
+        let ping = ping.expect("a ping");
         h.state.fonts_landed = h.state.fonts_landed.wrapping_sub(1);
         let turn = |h: &mut crate::harness::Harness| {
             (h.event_loop).dispatch(Some(Duration::ZERO), &mut h.state).expect("dispatch")
