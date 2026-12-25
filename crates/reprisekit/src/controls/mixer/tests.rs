@@ -37,7 +37,7 @@ fn lay(m: &Mixer) -> Layout {
 }
 
 fn col(l: &Layout, i: usize) -> &ColumnLayout {
-    l.columns[i].as_ref().expect("column shown")
+    l.column(i).expect("column shown")
 }
 
 fn mid(r: Rect) -> (i32, i32) {
@@ -104,8 +104,8 @@ fn the_volume_channel_takes_the_height_the_body_leaves() {
 fn a_narrow_body_scrolls_the_columns() {
     let mut m = Mixer::new(&lines(), false);
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, 250, 260));
-    assert_eq!(l.shown, 2);
-    assert!(l.columns[2].is_none());
+    assert_eq!(l.in_view.len(), 2);
+    assert!(l.column(2).is_none());
     let bar = l.bar.expect("a scrollbar");
     assert_eq!(bar.bottom(), 260);
     assert_eq!(bar.width, 250);
@@ -120,11 +120,10 @@ fn a_narrow_body_scrolls_the_columns() {
 fn a_column_scrolled_out_publishes_beyond_the_view_and_a_reveal_scrolls_it_in() {
     let mut m = Mixer::new(&lines(), false);
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, 250, 260));
-    assert_eq!(l.shown, 2);
-    let out = l.beyond[2].as_ref().expect("column 2 placed");
+    assert_eq!(l.in_view.len(), 2);
+    let out = &l.columns[2];
     assert_eq!(out.rect.x, col(&l, 1).rect.right() + SLOT);
     assert!(out.rect.x >= l.view.right(), "right of the view");
-    assert!(l.beyond[0].is_none() && l.beyond[1].is_none());
     let mut tree = Tree::window("Volume Control", (250, 260));
     let text = TextRenderer::load(&Theme::default().fonts);
     m.access(&l, &text, 11, &mut tree, access::ROOT);
@@ -142,7 +141,7 @@ fn a_column_scrolled_out_publishes_beyond_the_view_and_a_reveal_scrolls_it_in() 
     assert_eq!(m.first, 1);
     assert_eq!(m.focus, Focus::Volume(0), "the focus stays");
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, 250, 260));
-    let left = l.beyond[0].as_ref().expect("column 0 placed");
+    let left = &l.columns[0];
     assert_eq!(left.rect.right(), l.view.x, "left of the view");
     assert_eq!(m.reveal(&l, 2), Event::None, "already shown");
     assert_eq!(m.reveal(&l, 0), Event::Redraw);
@@ -156,7 +155,7 @@ fn a_body_that_grew_scrolls_back_on_the_first_press() {
     let mut m = Mixer::new(&five, false);
     m.first = 3;
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, 4 * COL_W, 300));
-    assert_eq!(l.shown, 4);
+    assert_eq!(l.in_view.len(), 4);
     let bar = l.bar.expect("a scrollbar");
     assert_eq!(m.press(&l, bar.x + 4, bar.y + 4), Event::Redraw);
     assert_eq!(m.first, 0, "one press moves what shows");
@@ -849,9 +848,7 @@ fn glass_groups_the_device_apart_from_the_programs() {
         assert!(holds(&l.groups[0], 0), "{name}: the device's group");
         assert!(holds(&l.groups[1], 1) && holds(&l.groups[1], 2), "{name}: the programs'");
         assert!(l.groups[0].frame.right() < l.groups[1].frame.x, "{name}: apart");
-        assert!(
-            l.title_line.is_none() && l.columns.iter().flatten().all(|c| c.separator.is_none())
-        );
+        assert!(l.title_line.is_none() && l.columns.iter().all(|c| c.separator.is_none()));
         for i in 0..3 {
             let c = col(&l, i);
             let (meter, track) = (c.meter.expect("a meter"), c.volume.bounds);
@@ -979,10 +976,10 @@ fn a_title_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
         };
         m.first = 1;
         let (both, l) = title(&m);
-        assert!(l.columns[2].is_some(), "{look:?}: espeak-ng shown");
+        assert!(l.column(2).is_some(), "{look:?}: espeak-ng shown");
         m.first = 0;
         let (alone, l) = title(&m);
-        assert!(l.columns[2].is_none(), "{look:?}: espeak-ng scrolled out");
+        assert!(l.column(2).is_none(), "{look:?}: espeak-ng scrolled out");
         assert_eq!(alone, both, "{look:?}: dummy is cut as it is beside espeak-ng");
     }
 }
