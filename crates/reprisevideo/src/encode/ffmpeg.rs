@@ -591,7 +591,7 @@ fn scaled(damage: &[Rect], size: (u32, u32), target: (u32, u32)) -> Vec<Rect> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::encode::avc444;
+    use crate::encode::avc444::{self, tests::Rng};
     use crate::encode::colour;
     use crate::encode::gl::Gl;
     use crate::encode::probe::RENDER_NODE;
@@ -1326,18 +1326,12 @@ pub(crate) mod tests {
 
     impl Desktop {
         fn new() -> Desktop {
-            let mut seed = 0x2545_f491_4f6c_dd1du64;
-            let mut next = move || {
-                seed ^= seed << 13;
-                seed ^= seed >> 7;
-                seed ^= seed << 17;
-                seed
-            };
+            let mut rng = Rng(0x2545_f491_4f6c_dd1d);
             let colours = [[220, 220, 220], [86, 156, 214], [206, 145, 120], [106, 153, 85]];
             let text = (0..TEXT.0 * TEXT.1)
                 .map(|i| {
                     let (x, y) = (i % TEXT.0, i / TEXT.0);
-                    let r = next();
+                    let r = rng.next();
                     match (x % 6 < 4 && y % 12 < 8, r % 5) {
                         (true, 0 | 1) => colours[(r / 5 % 4) as usize],
                         _ => [30, 30, 30],

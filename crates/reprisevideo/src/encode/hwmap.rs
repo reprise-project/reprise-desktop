@@ -890,6 +890,7 @@ pub fn download(hw: &frame::Video) -> Result<frame::Video, EncodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encode::avc444::tests::Rng;
 
     /// Through sws_scale on one thread.
     fn one_thread(
@@ -942,7 +943,7 @@ mod tests {
 
     #[test]
     fn sliced_scaling_equals_one_thread() {
-        let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+        let mut rng = Rng(0x2545_F491_4F6C_DD1D);
         let (bgra, yuv) = (ffi::AVPixelFormat::BGRA, ffi::AVPixelFormat::YUV420P);
         for (size, to, target) in [
             ((322, 182), yuv, (322, 182)),
@@ -951,14 +952,7 @@ mod tests {
             ((321, 181), bgra, (200, 117)),
         ] {
             let stride = size.0 as usize * 4 + 16;
-            let data: Vec<u8> = (0..stride * size.1 as usize)
-                .map(|_| {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 7;
-                    seed ^= seed << 17;
-                    (seed >> 24) as u8
-                })
-                .collect();
+            let data = rng.plane(stride * size.1 as usize);
             let want = one_thread((bgra, size), (to, target), &data, stride);
             for threads in [1, 3, 8] {
                 let mut sws = Scaler::new(bgra, size, to, target, threads).unwrap();

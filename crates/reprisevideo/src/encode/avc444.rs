@@ -356,17 +356,25 @@ pub(crate) mod tests {
     use crate::stream::XRGB8888;
 
     /// xorshift64, so the pictures are the same on every run.
-    struct Rng(u64);
+    pub(crate) struct Rng(pub(crate) u64);
 
     impl Rng {
-        fn byte(&mut self) -> u8 {
+        pub(crate) fn next(&mut self) -> u64 {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
             self.0 ^= self.0 << 17;
-            self.0.to_le_bytes()[3]
+            self.0
         }
 
-        fn plane(&mut self, len: usize) -> Vec<u8> {
+        fn byte(&mut self) -> u8 {
+            self.next().to_le_bytes()[3]
+        }
+
+        pub(crate) fn rgb(&mut self, pixels: usize) -> Vec<[u8; 3]> {
+            (0..pixels).map(|_| self.next().to_le_bytes()).map(|[r, g, b, ..]| [r, g, b]).collect()
+        }
+
+        pub(crate) fn plane(&mut self, len: usize) -> Vec<u8> {
             (0..len).map(|_| self.byte()).collect()
         }
     }

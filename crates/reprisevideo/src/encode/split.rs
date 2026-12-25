@@ -699,7 +699,7 @@ unsafe fn dmabuf_view(gl: &Gl, size: (u32, u32)) -> Result<View, EncodeError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::encode::avc444::Planes444;
+    use crate::encode::avc444::{Planes444, tests::Rng};
     use crate::encode::probe::RENDER_NODE;
     use crate::stream::XRGB8888;
     use crate::testgpu::{Need, lacks};
@@ -837,15 +837,7 @@ pub(crate) mod tests {
     fn cpu_views_of_a_shared_memory_frame_equal_the_split() {
         let size = (100, 50);
         let stride = 100 * 4 + 24;
-        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
-        let data: Vec<u8> = (0..stride * 50)
-            .map(|_| {
-                seed ^= seed << 13;
-                seed ^= seed >> 7;
-                seed ^= seed << 17;
-                (seed >> 24) as u8
-            })
-            .collect();
+        let data = Rng(0x9E37_79B9_7F4A_7C15).plane(stride * 50);
         let buffer =
             FrameBuffer::Shm { data: data.clone().into(), fourcc: XRGB8888, stride: stride as u32 };
         let frame = Frame::unleased(buffer, size);
@@ -907,19 +899,7 @@ pub(crate) mod tests {
                 .unwrap();
         // Random colours, greys in the top right, a coloured 1-px column and row, and the
         // picture's edge cutting macroblocks.
-        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
-        let mut noise = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed.to_le_bytes()
-        };
-        let random: Vec<[u8; 3]> = (0..100 * 50)
-            .map(|_| {
-                let n = noise();
-                [n[0], n[1], n[2]]
-            })
-            .collect();
+        let random = Rng(0x9E37_79B9_7F4A_7C15).rgb(100 * 50);
         let pixel = |x: u32, y: u32| match (x, y) {
             (37, _) => [255, 0, 255],
             (_, 21) => [0, 200, 0],
@@ -959,16 +939,7 @@ pub(crate) mod tests {
         let (frame_size, origin, size) = ((100, 50), (13, 7), (64, 32));
         let node = Path::new(RENDER_NODE);
         let gbm = gbm::Device::new(File::options().read(true).write(true).open(node).unwrap());
-        let mut seed = 0x2545_F491_4F6C_DD1D_u64;
-        let random: Vec<[u8; 3]> = (0..100 * 50)
-            .map(|_| {
-                seed ^= seed << 13;
-                seed ^= seed >> 7;
-                seed ^= seed << 17;
-                let n = seed.to_le_bytes();
-                [n[0], n[1], n[2]]
-            })
-            .collect();
+        let random = Rng(0x2545_F491_4F6C_DD1D).rgb(100 * 50);
         let pixel = |x: u32, y: u32| random[(y * 100 + x) as usize];
         let (frame, data, _bo) = dmabuf_frame(&gbm.unwrap(), frame_size, pixel);
         let stride = data.len() / 50;
