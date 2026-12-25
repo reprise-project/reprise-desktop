@@ -236,22 +236,9 @@ impl State {
     /// moving to the press unless the press is inside its selection) and its edit menu opens.
     pub fn dialog_right_press(&mut self, index: usize, hit: Option<DialogHit>, at: (i32, i32)) {
         self.stir_dialog_pulse(index);
-        let Some(id) = self.dialogs.views.get(index).map(|v| v.id) else {
-            return;
-        };
-        self.raise_dialog(index);
-        if self.dialogs.views.last().is_none_or(|v| v.id != id) || self.under_browse(id) {
-            return;
+        if self.press_field(index, |d| d.right_press(hit)).is_some() {
+            self.open_edit_menu(Some(at));
         }
-        let Some(v) = self.dialogs.views.last_mut() else {
-            return;
-        };
-        if !v.dialog.right_press(hit) {
-            return;
-        }
-        self.restart_caret();
-        self.apply_dialog(Outcome::Redraw);
-        self.open_edit_menu(Some(at));
     }
 
     /// A middle press on dialog `index`: a field under it takes the keyboard and the caret there,
@@ -261,22 +248,28 @@ impl State {
         if !matches!(hit, Some(DialogHit::Control(_))) {
             return;
         }
-        let Some(id) = self.dialogs.views.get(index).map(|v| v.id) else {
-            return;
-        };
-        self.raise_dialog(index);
-        if self.dialogs.views.last().is_none_or(|v| v.id != id) || self.under_browse(id) {
-            return;
+        if let Some(id) = self.press_field(index, |d| d.middle_press(hit)) {
+            self.clip_paste_primary(crate::clipboard::PasteTarget::Dialog(id));
         }
-        let Some(v) = self.dialogs.views.last_mut() else {
-            return;
-        };
-        if !v.dialog.middle_press(hit) {
-            return;
+    }
+
+    /// Raises dialog `index` and hands it `press`; its id when a field took the press.
+    fn press_field(
+        &mut self,
+        index: usize,
+        press: impl FnOnce(&mut Dialog) -> bool,
+    ) -> Option<u64> {
+        let id = self.dialogs.views.get(index)?.id;
+        self.raise_dialog(index);
+        if self.dialogs.views.last()?.id != id || self.under_browse(id) {
+            return None;
+        }
+        if !press(&mut self.dialogs.views.last_mut()?.dialog) {
+            return None;
         }
         self.restart_caret();
         self.apply_dialog(Outcome::Redraw);
-        self.clip_paste_primary(crate::clipboard::PasteTarget::Dialog(id));
+        Some(id)
     }
 
     fn dialog_click(&self, time_msec: u32) -> reprisekit::pointer::Click {
