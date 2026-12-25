@@ -894,21 +894,28 @@ impl Undoable {
     }
 }
 
-/// An entry taken off the [`UndoStack`] to reverse step by step.
-pub struct Undo {
+/// Where an [`Undo`] was taken from.
+#[derive(Clone, Copy)]
+struct Taken {
     id: EntryId,
-    steps: Vec<Undoable>,
-    /// An earlier try brought nothing back ([`Undo::gives_up`]).
-    stuck: bool,
-    /// The entries below it when it was taken, and the stack's [`UndoStack::clear`] count then.
-    below: Vec<EntryId>,
+    /// The stack's [`UndoStack::clear`] count then.
     epoch: u64,
-    /// Taken off the Redo list.
+    /// Off the Redo list.
     redoing: bool,
     /// The label of the entry an Undo took, or of the one a Redo redoes ([`Redo::label`]).
     label: Option<Label>,
-    /// [`UndoStack::actions`] when it was taken.
+    /// [`UndoStack::actions`] then.
     actions: u64,
+}
+
+/// An entry taken off the [`UndoStack`] to reverse step by step.
+pub struct Undo {
+    from: Taken,
+    steps: Vec<Undoable>,
+    /// An earlier try brought nothing back ([`Undo::gives_up`]).
+    stuck: bool,
+    /// The entries below it when it was taken.
+    below: Vec<EntryId>,
 }
 
 /// One step of an [`Undo`], to reverse after those before it.
@@ -1030,13 +1037,13 @@ impl Undo {
 
     /// Whether it came off the Redo list ([`UndoStack::take_redo`]).
     pub fn redoing(&self) -> bool {
-        self.redoing
+        self.from.redoing
     }
 
     /// How a copied item its steps take away got there: one off the Redo list is one Undo put
     /// back from the bin.
     pub fn since(&self) -> Since {
-        match (self.redoing, self.label) {
+        match (self.from.redoing, self.from.label) {
             (true, _) => Since::Restored,
             (false, Some(Label::Restore)) => Since::BinRestored,
             (false, _) => Since::Copied,
@@ -1046,11 +1053,7 @@ impl Undo {
     /// What its first `done` steps, reversed, leave for the other way ([`UndoStack::turn`]).
     fn turn(&self, reversed: Reversed, done: usize) -> Turn {
         Turn {
-            history: self.id.history,
-            epoch: self.epoch,
-            actions: self.actions,
-            redoing: self.redoing,
-            label: self.label,
+            from: self.from,
             inverses: reversed.inverses,
             // A folder made again brings nothing back by itself ([`Undo::failed`]).
             lost: reversed.lost
@@ -1193,7 +1196,7 @@ impl Undo {
         error: Option<&io::Error>,
         reversed: &Reversed,
     ) -> Option<String> {
-        let what = if self.redoing { "redo" } else { "undo" };
+        let what = if self.from.redoing { "redo" } else { "undo" };
         (self.stuck && self.failed(done, error, reversed))
             .then(|| tr!("undo-gives-up", what = what))
     }
@@ -1215,11 +1218,10 @@ impl Undo {
         if self.stuck && failed {
             return None;
         }
-        let (id, epoch, below) = (self.id, self.epoch, std::mem::take(&mut self.below));
-        let (redoing, label, actions) = (self.redoing, self.label, self.actions);
+        let (from, below) = (self.from, std::mem::take(&mut self.below));
         let asked = error.and_then(NoBin::of).is_some();
         let item = self.left(done, error, passed)?;
-        Some(Leftover { id, item, below, epoch, asked, redoing, label, actions, stuck: failed })
+        Some(Leftover { from, item, below, asked, stuck: failed })
     }
 
     /// What goes back once the first `done` steps ran, but for the `passed` that may still go back,
@@ -1266,7 +1268,7 @@ impl Undo {
         rest.extend(steps.skip(usize::from(dropped)));
         rest.extend(made);
         rest.reverse();
-        match self.label.filter(|l| l.is_named()) {
+        match self.from.label.filter(|l| l.is_named()) {
             Some(label) if !rest.is_empty() => Some(Undoable::Named(label, rest)),
             _ => one_entry(rest),
         }
@@ -1275,27 +1277,18 @@ impl Undo {
 
 /// What an undo left, on its way back to the stack ([`UndoStack::restore`]).
 struct Leftover {
-    id: EntryId,
+    from: Taken,
     item: Undoable,
     below: Vec<EntryId>,
-    epoch: u64,
     /// Its Recycle Bin refused it ([`NoBin`]): it goes on top, where the question about it is.
     asked: bool,
-    /// Back on the Redo list, under this label, unless a new action came since `actions`.
-    redoing: bool,
-    label: Option<Label>,
-    actions: u64,
     /// Its undo brought nothing back.
     stuck: bool,
 }
 
 /// What an undo's reversed steps leave for the other way ([`UndoStack::turn`]).
 struct Turn {
-    history: u64,
-    epoch: u64,
-    actions: u64,
-    redoing: bool,
-    label: Option<Label>,
+    from: Taken,
     inverses: Vec<Undoable>,
     lost: bool,
 }
@@ -2209,8 +2202,8 @@ impl UndoStack {
     ) -> Undo {
         let mut steps = Vec::new();
         entry.into_steps(&mut steps);
-        let (epoch, actions, stuck) = (self.epoch, self.actions, self.stuck == Some(id));
-        Undo { id, steps, stuck, below, epoch, redoing, label, actions }
+        let from = Taken { id, epoch: self.epoch, redoing, label, actions: self.actions };
+        Undo { from, steps, stuck: self.stuck == Some(id), below }
     }
 
     /// The bin items that the entries of both lists put back.
@@ -2245,13 +2238,14 @@ impl UndoStack {
     /// came since it was taken. An Undo that leaves nothing to redo ([`Reversed::lost`]) drops the
     /// Redo list. Nothing after a [`UndoStack::clear`] or once the history started over.
     fn turn(&mut self, t: Turn) {
-        if (t.history, t.epoch) != (self.nonce, self.epoch) {
+        let Taken { id, epoch, redoing, label, actions } = t.from;
+        if (id.history, epoch) != (self.nonce, self.epoch) {
             return;
         }
-        if t.redoing {
-            let redone = t.inverses.into_iter().map(|u| u.redone_as(t.label));
+        if redoing {
+            let redone = t.inverses.into_iter().map(|u| u.redone_as(label));
             let redone: Vec<_> = redone.collect();
-            let redone = match t.label.filter(|l| l.is_named()) {
+            let redone = match label.filter(|l| l.is_named()) {
                 Some(label) if !redone.is_empty() => Some(Undoable::Named(label, redone)),
                 _ => one_entry(redone),
             };
@@ -2263,10 +2257,10 @@ impl UndoStack {
         if t.lost {
             self.redo.clear();
         }
-        if t.lost || t.actions != self.actions {
+        if t.lost || actions != self.actions {
             return;
         }
-        if let (Some(label), Some(item)) = (t.label, one_entry(t.inverses)) {
+        if let (Some(label), Some(item)) = (label, one_entry(t.inverses)) {
             self.pushed += 1;
             let id = EntryId { history: self.nonce, n: self.pushed };
             self.redo.push(Redo { id, item, label });
@@ -2277,21 +2271,21 @@ impl UndoStack {
     /// `left` back under the entries pushed since. None when a clear, a new history or the cap, or
     /// for a Redo a new action, dropped it.
     fn restore(&mut self, left: Leftover) -> Option<EntryId> {
-        let id = left.id;
-        if (id.history, left.epoch) != (self.nonce, self.epoch) {
+        let Taken { id, epoch, redoing, label, actions } = left.from;
+        if (id.history, epoch) != (self.nonce, self.epoch) {
             return None;
         }
         if left.stuck || self.stuck == Some(id) {
             self.stuck = left.stuck.then_some(id);
         }
-        if left.redoing {
+        if redoing {
             // A bin that refuses the item now refuses it at every Redo, and Redo never erases.
             if left.asked {
                 return None;
             }
             // A Redo holds every other undo off, so only a new action changed the list meanwhile.
-            (left.actions == self.actions).then_some(())?;
-            self.redo.push(Redo { id, item: left.item, label: left.label? });
+            (actions == self.actions).then_some(())?;
+            self.redo.push(Redo { id, item: left.item, label: label? });
             return Some(id);
         }
         let at = match left.asked {
@@ -3570,7 +3564,7 @@ mod tests {
         for n in 1..=3 {
             u.push(copied(1000 + n));
         }
-        let next_id = next.id;
+        let next_id = next.from.id;
         assert_eq!(u.put_back(next, 0, None), Some(next_id));
         assert_eq!(next_id.n, 104);
         let kept = ids(&u);
