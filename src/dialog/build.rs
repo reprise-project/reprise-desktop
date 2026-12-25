@@ -39,13 +39,14 @@ pub fn shown_program(name: &str) -> String {
     reprisefs::names::shown_line(name, PROGRAM_NAME_MAX)
 }
 
-/// What the `dlg-pin-*` messages call `pin`.
-fn pinned(pin: &Pin) -> &'static str {
-    match pin {
+/// `cause`, then the question whether to take `pin` away.
+fn remove_question(cause: String, pin: &Pin) -> String {
+    let pin = match pin {
         Pin::Button(_) => "button",
         Pin::Icon(_) => "icon",
         Pin::Entry(_) | Pin::Leftovers(_) => "entry",
-    }
+    };
+    format!("{cause}\n\n{}", tr!("dlg-pin-remove-question", pin = pin))
 }
 
 /// A message box titled `title` with the theme icon `icon`: `t` with its buttons answering
@@ -309,13 +310,10 @@ impl Dialog {
             Aid::SlowKeys => tr!("dlg-key-aid-slow-title"),
             Aid::MouseKeys => tr!("dlg-key-aid-mouse-title"),
         };
-        let text = match (aid, settings) {
-            (Aid::StickyKeys, true) => tr!("dlg-key-aid-sticky-text"),
-            (Aid::SlowKeys, true) => tr!("dlg-key-aid-slow-text"),
-            (Aid::MouseKeys, true) => tr!("dlg-key-aid-mouse-text"),
-            (Aid::StickyKeys, false) => tr!("dlg-key-aid-sticky-login-text"),
-            (Aid::SlowKeys, false) => tr!("dlg-key-aid-slow-login-text"),
-            (Aid::MouseKeys, false) => tr!("dlg-key-aid-mouse-login-text"),
+        let text = match aid {
+            Aid::StickyKeys => tr!("dlg-key-aid-sticky-text"),
+            Aid::SlowKeys => tr!("dlg-key-aid-slow-text"),
+            Aid::MouseKeys => tr!("dlg-key-aid-mouse-text"),
         };
         let argv = aid.settings_argv().join(" ");
         shortcut_prompt(title, text, Outcome::TurnOn(aid), argv, settings)
@@ -323,11 +321,9 @@ impl Dialog {
 
     /// As [`Dialog::key_aid_prompt`]: Yes switches High Contrast on (`on`) or off.
     pub fn high_contrast_prompt(on: bool, settings: bool) -> Dialog {
-        let text = match (on, settings) {
-            (true, true) => tr!("dlg-high-contrast-on-text"),
-            (false, true) => tr!("dlg-high-contrast-off-text"),
-            (true, false) => tr!("dlg-high-contrast-login-on-text"),
-            (false, false) => tr!("dlg-high-contrast-login-off-text"),
+        let text = match on {
+            true => tr!("dlg-high-contrast-on-text"),
+            false => tr!("dlg-high-contrast-off-text"),
         };
         let argv = crate::highcontrast::SETTINGS_ARGV.join(" ");
         shortcut_prompt(
@@ -549,22 +545,21 @@ impl Dialog {
     /// `pin`, shown as `name`, has nothing left to start: Remove takes it away.
     pub fn ask_remove_pin(name: &str, gone: &reprisefs::apps::Gone, pin: Pin) -> Dialog {
         let name = shown_program(name);
-        let pinned = pinned(&pin);
-        let text = match gone {
+        let cause = match gone {
             reprisefs::apps::Gone::Program => {
-                tr!("dlg-pin-program-gone", name = name.as_str(), pin = pinned)
+                tr!("dlg-pin-program-gone", name = name.as_str())
             }
             reprisefs::apps::Gone::File(file) => {
                 let file = file.file_name().unwrap_or_default().to_string_lossy();
                 let file = reprisefs::names::shown_line(&file, usize::MAX);
-                tr!("dlg-pin-file-gone", name = name.as_str(), file = file, pin = pinned)
+                tr!("dlg-pin-file-gone", name = name.as_str(), file = file)
             }
             reprisefs::apps::Gone::Folder(dir) => {
                 let dir = reprisefs::names::shown_line(&dir.to_string_lossy(), usize::MAX);
-                tr!("dlg-pin-folder-gone", name = name.as_str(), folder = dir, pin = pinned)
+                tr!("dlg-pin-folder-gone", name = name.as_str(), folder = dir)
             }
         };
-        Dialog::remove_pin_box(name, text, pin)
+        Dialog::remove_pin_box(name, remove_question(cause, &pin), pin)
     }
 
     /// [`Dialog::ask_remove_pin`] where the program was uninstalled under Wine
@@ -581,7 +576,7 @@ impl Dialog {
                 tr!("dlg-pin-wine-left", name = name.as_str(), count = left.len(), names = names)
             }
             Pin::Button(_) | Pin::Icon(_) | Pin::Entry(_) => {
-                tr!("dlg-pin-wine-gone", name = name.as_str(), pin = pinned(&pin))
+                remove_question(tr!("dlg-pin-wine-gone", name = name.as_str()), &pin)
             }
         };
         Dialog::remove_pin_box(name, text, pin)
@@ -765,6 +760,10 @@ fn shortcut_prompt(
     argv: String,
     settings: bool,
 ) -> Dialog {
+    let text = match settings {
+        true => format!("{text}\n{}", tr!("dlg-shortcut-settings-hint")),
+        false => text,
+    };
     let buttons = vec![kit_tr!("yes"), kit_tr!("no"), tr!("layout-menu-settings")];
     let t = TemplateBox {
         greyed: if settings { Vec::new() } else { vec![2] },

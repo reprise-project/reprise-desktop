@@ -367,43 +367,21 @@ dlg-new-task-title = Create New Task
 dlg-run-text = Type the name of a program, folder, document, or Internet resource, and Reprise will open it for you.
 dlg-run-open = &Open:
 dlg-run-browse = &Browse...
-# A click on a Quick Launch button, a pinned task button ($pin is button), a desktop icon (icon) or
-# a Start menu entry (entry) whose program was uninstalled or moved; $name is its own.
-dlg-pin-program-gone =
-    Cannot start "{ $name }": the program is not there. It was uninstalled, moved or renamed.
-
-    { $pin ->
-        [button] Do you want to remove this button?
-        [entry] Do you want to remove this entry from the Start menu?
-       *[icon] Do you want to remove this icon?
-    }
+# Under each of the four causes below: $pin is button for a Quick Launch button or a pinned task
+# button, icon for a desktop icon and entry for a Start menu entry.
+dlg-pin-remove-question = { $pin ->
+    [button] Do you want to remove this button?
+    [entry] Do you want to remove this entry from the Start menu?
+   *[icon] Do you want to remove this icon?
+}
+# A click on a button, icon or entry whose program was uninstalled or moved; $name is its own.
+dlg-pin-program-gone = Cannot start "{ $name }": the program is not there. It was uninstalled, moved or renamed.
 # The same for one that opens a file, $file, such as an AppImage.
-dlg-pin-file-gone =
-    Cannot open "{ $name }": the file { $file } is not there. It was moved, renamed or deleted, or its drive is not connected.
-
-    { $pin ->
-        [button] Do you want to remove this button?
-        [entry] Do you want to remove this entry from the Start menu?
-       *[icon] Do you want to remove this icon?
-    }
+dlg-pin-file-gone = Cannot open "{ $name }": the file { $file } is not there. It was moved, renamed or deleted, or its drive is not connected.
 # The same where the folder the program starts in, $folder, is what is missing.
-dlg-pin-folder-gone =
-    Cannot start "{ $name }": the folder it starts in, { $folder }, is not there. The program was uninstalled or moved, or its drive is not connected.
-
-    { $pin ->
-        [button] Do you want to remove this button?
-        [entry] Do you want to remove this entry from the Start menu?
-       *[icon] Do you want to remove this icon?
-    }
+dlg-pin-folder-gone = Cannot start "{ $name }": the folder it starts in, { $folder }, is not there. The program was uninstalled or moved, or its drive is not connected.
 # The same for a program Wine ran.
-dlg-pin-wine-gone =
-    Cannot start "{ $name }": Wine no longer has this program. It was uninstalled, or its shortcut in Wine was deleted.
-
-    { $pin ->
-        [button] Do you want to remove this button?
-        [entry] Do you want to remove this entry from the Start menu?
-       *[icon] Do you want to remove this icon?
-    }
+dlg-pin-wine-gone = Cannot start "{ $name }": Wine no longer has this program. It was uninstalled, or its shortcut in Wine was deleted.
 # The same with more of its Start menu entries left: $count in all, $names one a line.
 dlg-pin-wine-left =
     Cannot start "{ $name }": Wine no longer has this program. It was uninstalled, or its shortcut in Wine was deleted.
@@ -457,14 +435,10 @@ dlg-icons-text =
     { $restore }
 
 ## Accessibility key shortcut prompts
+# Under the question of each shortcut, but not on the login screen.
+dlg-shortcut-settings-hint = To turn off this shortcut, click Settings...
 dlg-key-aid-sticky-title = StickyKeys
 dlg-key-aid-sticky-text =
-    Pressing the Shift key five times is the shortcut for StickyKeys. With StickyKeys, Shift, Ctrl, Alt and the Super key work one key at a time.
-
-    Turn on StickyKeys?
-    To leave it off, click No.
-    To turn off this shortcut, click Settings...
-dlg-key-aid-sticky-login-text =
     Pressing the Shift key five times is the shortcut for StickyKeys. With StickyKeys, Shift, Ctrl, Alt and the Super key work one key at a time.
 
     Turn on StickyKeys?
@@ -475,44 +449,20 @@ dlg-key-aid-slow-text =
 
     Turn on SlowKeys?
     To leave it off, click No.
-    To turn off this shortcut, click Settings...
-dlg-key-aid-slow-login-text =
-    Holding down the right Shift key for eight seconds is the shortcut for SlowKeys. With SlowKeys, a key counts only once it has been held down for a moment, so brief keystrokes are ignored.
-
-    Turn on SlowKeys?
-    To leave it off, click No.
 dlg-key-aid-mouse-title = MouseKeys
 dlg-key-aid-mouse-text =
     Pressing left Alt, left Shift and Num Lock together is the shortcut for MouseKeys. With MouseKeys, the keypad moves the pointer and clicks.
 
     Turn on MouseKeys?
     To leave it off, click No.
-    To turn off this shortcut, click Settings...
-dlg-key-aid-mouse-login-text =
-    Pressing left Alt, left Shift and Num Lock together is the shortcut for MouseKeys. With MouseKeys, the keypad moves the pointer and clicks.
-
-    Turn on MouseKeys?
-    To leave it off, click No.
 dlg-high-contrast-title = High Contrast
 dlg-high-contrast-on-text =
-    Pressing Super, Alt and H together is the shortcut for High Contrast. With High Contrast, the desktop and programs use strongly contrasting colors that are easier to read.
+    Pressing Super, Alt and H together is the shortcut for High Contrast. With High Contrast, the screen uses strongly contrasting colors that are easier to read.
 
     Turn on High Contrast?
     To leave it off, click No.
-    To turn off this shortcut, click Settings...
 dlg-high-contrast-off-text =
-    Pressing Super, Alt and H together is the shortcut for High Contrast. Turning it off brings back the look in use before.
-
-    Turn off High Contrast?
-    To leave it on, click No.
-    To turn off this shortcut, click Settings...
-dlg-high-contrast-login-on-text =
-    Pressing Super, Alt and H together is the shortcut for High Contrast. With High Contrast, the login screen uses strongly contrasting colors that are easier to read.
-
-    Turn on High Contrast?
-    To leave it off, click No.
-dlg-high-contrast-login-off-text =
-    Pressing Super, Alt and H together is the shortcut for High Contrast. Turning it off brings back the login screen's usual look.
+    Pressing Super, Alt and H together is the shortcut for High Contrast. Turning it off brings back the usual look.
 
     Turn off High Contrast?
     To leave it on, click No.
