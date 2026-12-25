@@ -25,11 +25,11 @@ pub const KEEP_EXT: &str = "keepext";
 pub const PREVIEW: &str = "preview";
 pub const STATUS: &str = "status";
 /// The notes under the status.
-const MORE: [&str; 3] = ["along", "left", "loading"];
+const MORE: [&str; 2] = ["along", "left"];
 
 /// As wide as a preview row of two names by date, `2024-07-15 20.05.00 (12).jpg`, beside its
 /// scroll bar and notes.
-pub const CLIENT: (i32, i32) = (450, 496);
+pub const CLIENT: (i32, i32) = (450, 480);
 
 const MARGIN: i32 = 11;
 const INDENT: i32 = 29;
@@ -157,9 +157,7 @@ pub fn form(f: &Fields) -> Form {
 /// Fits the dialog to a client cut short: the preview gives up rows, and past [`LIST_LEAST`] the
 /// rest scrolls over the buttons.
 pub fn fit() -> FormScroll {
-    FormScroll::new(&[OK, CANCEL], lay)
-        .inset(0, 0)
-        .notes(PREVIEW, &[STATUS, MORE[0], MORE[1], MORE[2]])
+    FormScroll::new(&[OK, CANCEL], lay).inset(0, 0).notes(PREVIEW, &[STATUS, MORE[0], MORE[1]])
 }
 
 /// The right edge follows `room`'s as far as a scroll bar takes. Returns the size the form has
@@ -270,17 +268,14 @@ fn says(form: &Form, id: &str) -> bool {
     matches!(line, Some(Control::Label { text, .. }) if !text.is_empty())
 }
 
-/// One line each for the files that go `along` with another, those named after another that keep
-/// their names (`left`) and unfinished downloads (`loading`).
-pub fn set_files(form: &mut Form, along: usize, left: usize, loading: usize) {
+/// One line each for the files that go `along` with another and those named after another that keep
+/// their names (`left`).
+pub fn set_files(form: &mut Form, along: usize, left: usize) {
     if along > 0 {
         add_note(form, &tr!("sortphotos-go-along", count = along as i64));
     }
     if left > 0 {
         add_note(form, &tr!("batchrename-left", count = left as i64));
-    }
-    if loading > 0 {
-        add_note(form, &tr!("batchrename-loading", count = loading as i64));
     }
 }
 
@@ -369,14 +364,13 @@ mod tests {
             _ => unreachable!(),
         };
         assert_eq!(text(&f, STATUS), "1 item has no date and keeps its name.");
-        set_files(&mut f, 2, 1, 1);
+        set_files(&mut f, 2, 1);
         let along = "2 files go along with the ones they belong to.";
         let left = "1 file named after another one keeps its name.";
-        let loading = "1 download is not finished and keeps its name.";
-        assert_eq!(MORE.map(|id| text(&f, id)), [along, left, loading]);
+        assert_eq!(MORE.map(|id| text(&f, id)), [along, left]);
         set_preview(&mut f, &dated_rows()[..1], true);
         assert_eq!(notes().map(|id| text(&f, id)).collect::<String>(), "");
-        set_files(&mut f, 0, 1, 0);
+        set_files(&mut f, 0, 1);
         assert_eq!(text(&f, STATUS), left, "the first free line");
         set_status(&mut f, "Reading");
         assert_eq!(text(&f, STATUS), "Reading");
@@ -557,7 +551,7 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let (mut f, mut fit) = (form(&sample()), fit());
         set_preview(&mut f, &dated_rows(), true);
-        set_files(&mut f, 1, 0, 1);
+        set_files(&mut f, 1, 1);
         fit.fit(&mut f, (CLIENT.0, 270), &text, 11);
         f.focus_id(PREVIEW);
         assert!(fit.reveal_focus(&mut f));
@@ -577,7 +571,7 @@ mod tests {
             let mut dated = form(&sample());
             let undated = dated_rows().remove(1);
             set_preview(&mut dated, &vec![undated; 12], true);
-            set_files(&mut dated, 12, 12, 12);
+            set_files(&mut dated, 12, 12);
             vec![("Rename".into(), f), ("Rename by date".into(), dated)]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -605,7 +599,7 @@ mod tests {
         set_preview(&mut front, &rows()[..1], true);
         let mut date = form(&Fields { scheme: Scheme::Date, ..sample() });
         set_preview(&mut date, &dated_rows(), true);
-        set_files(&mut date, 2, 1, 1);
+        set_files(&mut date, 2, 1);
         let ok = vec![Row { problem: None, ..rows()[1].clone() }];
         set_preview(&mut number, &ok, true);
         let mut long = form(&sample());

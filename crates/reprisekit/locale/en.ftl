@@ -820,7 +820,7 @@ sortphotos-date-taken = Use the date ta&ken
 sortphotos-date-modified = Use the &date modified
 sortphotos-by-year = By &year (2024)
 sortphotos-by-month = By year and &month (2024-07)
-# The files are a photo's raw file, its edits and the short film of a Live Photo, a film's subtitles, and a file named after another, like report.pdf.sig.
+# The files are a photo's raw file, its edits and the short film of a Live Photo, and a film's subtitles.
 sortphotos-along = &Take the files that belong to another one along
 # Over the list of folders; $count below is the photos that go into one.
 sortphotos-folders = The files move into these &folders:
@@ -862,11 +862,6 @@ sortphotos-placed = { $count ->
 sortphotos-companions = { $count ->
         [one] { $count } file named after another one stays.
        *[other] { $count } files named after another one stay.
-    }
-# Files a browser is still writing, like film.mkv.part.
-sortphotos-loading = { $count ->
-        [one] { $count } download is not finished. It stays.
-       *[other] { $count } downloads are not finished. They stay.
     }
 # In half the list's width, beside the name of a photo or film that stays.
 sortphotos-no-date = no date, stays
@@ -1278,12 +1273,6 @@ batchrename-left =
     { $count ->
         [one] { $count } file named after another one keeps its name.
        *[other] { $count } files named after another one keep their names.
-    }
-# Files a browser is still writing, like film.mkv.part.
-batchrename-loading =
-    { $count ->
-        [one] { $count } download is not finished and keeps its name.
-       *[other] { $count } downloads are not finished and keep their names.
     }
 batchrename-bad-names =
     { $count ->

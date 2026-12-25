@@ -48,7 +48,7 @@ command-bar 0f3f74ed2ae38400 07b6bf2b5abe4bff
 command-menus 47a637dbae2ef7b0 010349d4fe8151b6
 ribbon 45d38ed826acb69e 3642dcf5ac740736
 picture-strip e43cd59a51dd358e 7e4db2529c61a280
-rename 840e8b8007eb2287 7c1d280acb631a78
+rename 281ef71e63378a8f 2b9417a735488dc3
 netconnect e4747f0c064f7d69 62cb00e957fae570
 welcome cdc7679b8259bd6c d3e154c2724f42ad
 remote-password a67ade4154477256 edb174df9c1a9f23
