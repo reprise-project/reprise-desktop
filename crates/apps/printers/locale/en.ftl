@@ -71,6 +71,7 @@ folder-items =
 
 ## Printers folder: rename and columns
 folder-name-too-long = A printer name can be at most 127 characters long.
+folder-name-hyphen = A printer name cannot start with a hyphen.
 folder-name-characters = A printer name cannot contain any of these characters: / \ # ? ' " @
 folder-column-name = Name
 folder-column-documents = Documents
@@ -300,8 +301,5 @@ pkhelper-no-bus = The system bus is not there ({ $why }).
 ## pkexec and CUPS's tools
 pkexec-failed = { $tool } could not make the change.
 pkexec-no-tool = { $tool } is not installed.
-pkexec-uri-password = A printer whose address holds a password can be added only from an administrator's account.
-pkexec-name-hyphen = A printer whose name starts with a hyphen can be added only from an administrator's account.
-pkexec-control-character = A printer whose address, description or location holds a control character can be added only from an administrator's account.
 pkexec-uri-password-change = A printer address that holds a password can be set only from an administrator's account.
 pkexec-refused = This change can be made only from an administrator's account.

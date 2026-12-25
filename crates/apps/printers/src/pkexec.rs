@@ -106,13 +106,10 @@ pub(crate) fn checked(verbs: Vec<Verb>) -> Result<Vec<Verb>> {
     for v in &verbs {
         v.check().map_err(|r| Error::Refused(worded(r)))?;
     }
-    if verbs.len() > helper::MAX_VERBS {
-        return Err(Error::Refused(worded(Refused::Usage)));
-    }
     Ok(verbs)
 }
 
-/// Why a change other than an add is refused.
+/// Why a change is refused.
 fn worded(r: Refused) -> String {
     match r {
         Refused::Userinfo => tr!("pkexec-uri-password-change"),
@@ -121,37 +118,19 @@ fn worded(r: Refused) -> String {
 }
 
 /// Unshared, enabled and accepting; [`add`] puts a driver file's bytes on stdin.
-pub(crate) fn add_verb(p: &NewPrinter) -> Result<Verb> {
+pub(crate) fn add_verb(p: &NewPrinter) -> Result<Vec<Verb>> {
     let driver = match &p.driver {
         Driver::Everywhere => helper::Driver::Everywhere,
-        Driver::Ppd(ppd) if !ppd.is_empty() => helper::Driver::Ppd(ppd.clone()),
-        Driver::Ppd(_) => return Err(Error::NeedsHelper),
+        Driver::Ppd(ppd) => helper::Driver::Ppd(ppd.clone()),
         Driver::File(_) => helper::Driver::Stdin,
     };
-    if p.device_uri.is_empty() {
-        return Err(Error::NeedsHelper);
-    }
-    let v = Verb::Add {
+    checked(vec![Verb::Add {
         name: p.name.clone(),
         uri: p.device_uri.clone(),
         driver,
         info: p.info.clone(),
         location: p.location.clone(),
-    };
-    v.check().map_err(|r| {
-        Error::Refused(match r {
-            Refused::Userinfo => tr!("pkexec-uri-password"),
-            Refused::Name if p.name.starts_with('-') => tr!("pkexec-name-hyphen"),
-            Refused::Name if p.name.len() > helper::MAX_NAME => tr!("folder-name-too-long"),
-            Refused::Name => tr!("folder-name-characters"),
-            Refused::Text => tr!("pkexec-control-character"),
-            Refused::Uri if p.device_uri.contains(char::is_control) => {
-                tr!("pkexec-control-character")
-            }
-            _ => tr!("pkexec-refused"),
-        })
-    })?;
-    Ok(v)
+    }])
 }
 
 /// Calls this way cannot make are [`Error::NeedsHelper`]; no calls is nothing to do.
@@ -193,11 +172,7 @@ impl From<Failed> for Error {
 
 /// `ppd` is the driver file's bytes as the account read them, for a [`Driver::File`].
 pub fn add(p: &NewPrinter, ppd: Option<&[u8]>) -> std::result::Result<(), Failed> {
-    let v = add_verb(p).map_err(Failed::Before)?;
-    if v.reads_stdin() && ppd.is_none() {
-        return Err(Failed::Before(Error::NeedsHelper));
-    }
-    run_verbs(&[v], ppd)
+    run_verbs(&add_verb(p).map_err(Failed::Before)?, ppd)
 }
 
 /// What cupsd's backends find within `secs` seconds, the `exclude` schemes left out, read as root
@@ -429,7 +404,7 @@ mod tests {
 
     #[test]
     fn an_add_is_one_verb_and_a_driver_file_goes_in_on_stdin_never_by_its_name() {
-        let args = |d| add_verb(&lab(d)).ok().map(|v| v.args().join("|"));
+        let args = |d| line(add_verb(&lab(d)));
         assert_eq!(
             args(Driver::Everywhere).as_deref(),
             Some("add|Lab|ipp://lab.local/ipp/print|everywhere|Lab printer|-x Room 2")
@@ -442,11 +417,6 @@ mod tests {
         );
         let file = args(Driver::File("/home/ann/lab.ppd".into())).unwrap();
         assert!(file.contains("|stdin|") && !file.contains("lab.ppd"), "{file}");
-        assert_eq!(
-            add(&lab(Driver::File("/home/ann/lab.ppd".into())), None),
-            Err(Failed::Before(Error::NeedsHelper)),
-            "no bytes, no add"
-        );
     }
 
     #[test]
@@ -456,33 +426,19 @@ mod tests {
             p.device_uri = uri.into();
             match add(&p, None) {
                 Err(Failed::Before(Error::Refused(why))) => {
-                    assert_eq!(why, tr!("pkexec-uri-password"), "{uri}")
+                    assert_eq!(why, tr!("pkexec-uri-password-change"), "{uri}")
                 }
                 other => panic!("{uri} refused, got {other:?}"),
             }
         }
-        let mut p = lab(Driver::Everywhere);
-        p.name = "-x".into();
-        assert_eq!(add(&p, None), Err(Failed::Before(Error::Refused(tr!("pkexec-name-hyphen")))));
-        p.name = "a b".into();
-        assert_eq!(
-            add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!("folder-name-characters"))))
-        );
-        p = lab(Driver::Everywhere);
-        p.info = "Lab\nprinter".into();
-        assert_eq!(
-            add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!("pkexec-control-character"))))
-        );
-        p = lab(Driver::Everywhere);
-        p.device_uri = "ipp://h/\tq".into();
-        assert_eq!(
-            add(&p, None),
-            Err(Failed::Before(Error::Refused(tr!("pkexec-control-character"))))
-        );
-        p.device_uri = "file:///etc/cron.d/x".into();
-        assert_eq!(add(&p, None), Err(Failed::Before(Error::Refused(tr!("pkexec-refused")))));
+        let refused = |change: fn(&mut NewPrinter)| {
+            let mut p = lab(Driver::Everywhere);
+            change(&mut p);
+            assert_eq!(add(&p, None), Err(Failed::Before(Error::Refused(tr!("pkexec-refused")))));
+        };
+        refused(|p| p.info = "Lab\nprinter".into());
+        refused(|p| p.device_uri = "ipp://h/\tq".into());
+        refused(|p| p.device_uri = "file:///etc/cron.d/x".into());
     }
 
     #[test]

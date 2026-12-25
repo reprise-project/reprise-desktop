@@ -14,12 +14,12 @@ pub const SOCKET: &str = "/run/cups/cups.sock";
 /// sealed copy on stdin.
 const STDIN: &str = "/dev/stdin";
 /// CUPS's longest printer name, in bytes.
-pub const MAX_NAME: usize = 127;
+const MAX_NAME: usize = 127;
 /// The longest address, text, driver name or option value taken, in bytes.
 const MAX_VALUE: usize = 1023;
 /// The longest device search, in seconds.
 const MAX_SECS: u32 = 600;
-pub const MAX_VERBS: usize = 4096;
+const MAX_VERBS: usize = 4096;
 /// What `queue-setting` sets: the settings a renamed queue carries over.
 pub const SETTINGS: &[&str] = &[
     "printer-error-policy",
