@@ -526,18 +526,22 @@ impl Paint {
     }
 
     /// Typing while no field of the bar is picked, and a Ctrl shortcut no edit field takes, are for
-    /// the picture. Escape only leaves the bar: the picture would drop the text.
-    fn passes_fonts(&self, ev: &Event) -> bool {
+    /// the picture.
+    fn passes_fonts(&self, ev: &Event, ctx: &Ctx) -> bool {
         let Some(f) = self.fonts.as_ref().filter(|f| !f.popup_open()) else {
             return false;
         };
         let idle = f.focus().is_none();
         match ev {
+            // It only leaves the bar: the picture would drop the text.
             Event::Key(k) if k.sym == keysym::ESCAPE => false,
             Event::Key(k) if k.mods.ctrl => f.focused_edit().is_none(),
-            Event::Key(k) => {
-                idle && !k.mods.alt && !matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB)
+            Event::Key(k) if matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) => {
+                // On from the tool picked to its options and the swatches, then into the bar.
+                let boxes = !crate::ribbon::shown(&ctx.theme) && self.doc.text_box.is_none();
+                idle && boxes && (k.mods.shift || self.keys_in != KeysIn::Colors)
             }
+            Event::Key(k) => idle && !k.mods.alt,
             Event::KeyUp(_) | Event::Pasted(_) | Event::PastedImage(_) | Event::PastedFiles(..) => {
                 idle
             }
@@ -553,7 +557,7 @@ impl Paint {
             self.fonts_closed = true;
             return Reply::redraw_all();
         }
-        if self.passes_fonts(&ev) {
+        if self.passes_fonts(&ev, ctx) {
             let bar = std::mem::replace(&mut ctx.size, self.main_size);
             let mut reply = self.main_event(ev, ctx);
             ctx.size = bar;
