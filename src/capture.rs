@@ -1260,13 +1260,15 @@ fn constraints(state: &State, size: Size<i32, smithay::utils::Buffer>) -> Buffer
 /// Copy the pointer's image, its top-left at the buffer's, into the
 /// cursor session's frame, and send its hotspot.
 fn fill_cursor(state: &mut State, session: &CursorSessionRef, frame: Frame) {
-    let Some(Shown::Output(output)) = shown(&session.source()) else {
+    // At the size the session was told: the client keeps its buffer when the scale changes.
+    let (Some(Shown::Output(output)), Some(told)) =
+        (shown(&session.source()), session.current_constraints())
+    else {
         return frame.fail(CaptureFailureReason::Stopped);
     };
     let buffer = frame.buffer();
     state.captures.held(&buffer, None);
     let scale = output.current_scale().fractional_scale();
-    let side = cursor_side(&output);
     let pointer = state.pointer_location();
     let State { backend, scene, cursor, saver, cursors, captures, .. } = state;
     let cursor = crate::saverview::cursor(saver, cursor);
@@ -1279,7 +1281,7 @@ fn fill_cursor(state: &mut State, session: &CursorSessionRef, frame: Frame) {
     }
     let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let (elements, hotspot) = cursor_image(renderer, parts, Scale::from(scale));
-    let at = ((side, side).into(), scale, Transform::Normal);
+    let at = ((told.size.w, told.size.h).into(), scale, Transform::Normal);
     let drawn =
         draw(renderer, readbacks, at, &elements, Color32F::TRANSPARENT, Target::of(&buffer));
     let what = format!("cursor capture on {}", output.name());
@@ -3387,6 +3389,30 @@ mod tests {
             "a session stopped and not yet destroyed keeps no buffer"
         );
         assert!(h.state.captures.effects.is_empty(), "nor glass caches");
+    }
+
+    #[test]
+    fn a_pointer_session_keeps_its_picture_through_a_change_of_scale() {
+        for (side, from, to) in [(64, 1.0, 2.0), (128, 2.0, 1.0)] {
+            let mut h = drawing();
+            let out = h.output("TEST-1", 640, 480);
+            let scaled = |h: &mut Harness, scale| {
+                let scale = smithay::output::Scale::Fractional(scale);
+                out.change_current_state(None, None, Some(scale), None);
+                h.state.update_layout();
+            };
+            scaled(&mut h, from);
+            let mut client = h.connect_capture((side, side));
+            let mut s = client.cursor_session(&mut h);
+            for scale in [from, to, from] {
+                scaled(&mut h, scale);
+                let buffer = client.argb_buffer();
+                client.ext_frame_into(&mut h, &mut s, &buffer);
+                land(&mut h);
+                client.roundtrip(&mut h);
+                assert!(client.ext_ready(&s).is_some(), "told at {from}, drawn at {scale}");
+            }
+        }
     }
 
     #[test]
