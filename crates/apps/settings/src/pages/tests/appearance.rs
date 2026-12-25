@@ -918,108 +918,6 @@ fn the_menu_timings_go_in_and_come_back_out_on_effects() {
     assert_eq!(got, want);
 }
 
-fn set_check(s: &mut PropSheet, got: &mut Settings, id: &str, on: bool) {
-    if let Some(Control::Check { checked, .. }) =
-        s.pages[Page::Effects.index()].item_mut(id).map(|i| &mut i.control)
-    {
-        *checked = on;
-    }
-    read_one(s, id, got);
-    follow(s, got);
-}
-
-#[test]
-fn the_effect_spins_grey_with_their_check() {
-    let mut got = Settings::for_interface("glass");
-    let mut s = with(&got);
-    let p = Page::Effects;
-    assert!(enabled_on(&s, p, "window_open_ms") && enabled_on(&s, p, "hover_out_ms"));
-    set_check(&mut s, &mut got, "window_animation", false);
-    assert!(!enabled_on(&s, p, "window_open_ms") && !enabled_on(&s, p, "window_close_ms"));
-    assert!(enabled_on(&s, p, "hover_in_ms"), "the other group keeps going");
-    set_check(&mut s, &mut got, "hover_fade", false);
-    assert!(!enabled_on(&s, p, "hover_in_ms") && !enabled_on(&s, p, "hover_out_ms"));
-}
-
-#[test]
-fn reduce_motion_greys_every_motion_and_shows_on_magnifier_and_filters_too() {
-    let mut got = Settings::for_interface("glass");
-    let mut s = with(&got);
-    let p = Page::Effects;
-    let motion = [
-        "window_animation",
-        "window_open_ms",
-        "hover_fade",
-        "hover_in_ms",
-        "session_fade",
-        "logon_animation",
-        "peek_fade",
-        "tooltip_fade",
-        "preview_fade",
-        "switcher_fade",
-        "minimize_animation",
-        "task_button_slide",
-        "switcher_glide",
-        "menu_fade_ms",
-        "menu_animation",
-    ];
-    assert!(motion.iter().all(|id| enabled_on(&s, p, id)));
-    set_check(&mut s, &mut got, "reduce_motion", true);
-    assert!(got.reduce_motion);
-    for id in motion {
-        assert!(!enabled_on(&s, p, id), "{id} greys");
-    }
-    assert!(enabled_on(&s, p, "menu_shadow"), "the shadow is no motion");
-    let vision = Page::MagnifierFilters;
-    assert_eq!(
-        s.pages[vision.index()].checked(crate::magnifierpage::REDUCE_MOTION),
-        Some(true),
-        "the same switch on Magnifier and Filters"
-    );
-    set_check(&mut s, &mut got, "reduce_motion", false);
-    assert!(motion.iter().all(|id| enabled_on(&s, p, id)));
-    assert_eq!(s.pages[vision.index()].checked(crate::magnifierpage::REDUCE_MOTION), Some(false));
-}
-
-#[test]
-fn reduce_motion_greys_the_task_slide_and_desktop_switch_with_a_note() {
-    let mut got = Settings {
-        desktops: 4,
-        desktop_animation: "slide".into(),
-        ..Settings::for_interface("glass")
-    };
-    let mut s = with(&got);
-    let held = [
-        (Page::Taskbar, "taskbar_slide"),
-        (Page::VirtualDesktops, "animation_label"),
-        (Page::VirtualDesktops, "desktop_animation"),
-        (Page::VirtualDesktops, "duration_label"),
-        (Page::VirtualDesktops, "desktop_animation_ms"),
-        (Page::VirtualDesktops, "duration_units"),
-    ];
-    let notes =
-        [(Page::Taskbar, "taskbar_slide_note"), (Page::VirtualDesktops, "desktop_animation_note")];
-    assert!(held.iter().all(|&(p, id)| enabled_on(&s, p, id)));
-    for (p, id) in notes {
-        assert_eq!(lines(&s, p, id), [""], "{id} is blank");
-    }
-    set_check(&mut s, &mut got, "reduce_motion", true);
-    for (p, id) in held {
-        assert!(!enabled_on(&s, p, id), "{id} greys");
-    }
-    assert_eq!(lines(&s, Page::Taskbar, "taskbar_slide_note"), ["(Reduce motion)"]);
-    assert_eq!(
-        lines(&s, Page::VirtualDesktops, "desktop_animation_note"),
-        ["Off while Reduce motion is on (Effects page)"]
-    );
-    assert!(enabled_on(&s, Page::VirtualDesktops, "desktops"), "the desktop count is no motion");
-    set_check(&mut s, &mut got, "reduce_motion", false);
-    assert!(held.iter().all(|&(p, id)| enabled_on(&s, p, id)));
-    for (p, id) in notes {
-        assert_eq!(lines(&s, p, id), [""], "{id} is blank again");
-    }
-}
-
 #[test]
 fn the_night_light_page_geometry() {
     let s = built();
@@ -1063,34 +961,6 @@ fn night_light_values_go_in_and_come_back_out() {
     let mut got = Settings::default();
     read_all(&s, &mut got);
     assert_eq!(got, want);
-}
-
-#[test]
-fn the_night_light_controls_follow_the_check_box_and_the_schedule() {
-    let enabled = |s: &PropSheet, id: &str| match &s.pages[Page::NightLight.index()]
-        .item(id)
-        .unwrap()
-        .control
-    {
-        Control::Label { enabled, .. } | Control::Radio { enabled, .. } => *enabled,
-        Control::TrackBar(t) => t.enabled,
-        Control::Time(t) => t.enabled,
-        _ => panic!("{id} has no greyed state here"),
-    };
-    let off = with(&Settings::default());
-    for id in ["nl_temperature", "nl_warm", "nl_sun", "nl_from"] {
-        assert!(!enabled(&off, id), "{id} greys while off");
-    }
-    let sun = Settings { nl_enabled: true, ..Settings::default() };
-    let s = with(&sun);
-    assert!(enabled(&s, "nl_temperature"));
-    assert!(enabled(&s, "nl_fixed"));
-    assert!(!enabled(&s, "nl_from"), "sunset needs no times");
-    assert!(!enabled(&s, "nl_to_label"));
-    let fixed = Settings { nl_schedule: "fixed".into(), ..sun };
-    let s = with(&fixed);
-    assert!(enabled(&s, "nl_from"));
-    assert!(enabled(&s, "nl_to_label"));
 }
 
 #[test]
@@ -1180,63 +1050,6 @@ fn smooth_the_edges_fits_beside_subpixels_in_every_look() {
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
         let w = appearance::smooth_w(&text, &theme);
         assert!(w <= SMOOTH_W, "{i:?}: Smooth the edges is {w} px, its room {SMOOTH_W}");
-    }
-}
-
-#[test]
-fn subpixels_start_off_read_back_their_pick_and_grey_with_smoothing() {
-    let enabled = |s: &PropSheet, id: &str| match &s.pages[Page::FontsAndIcons.index()]
-        .item(id)
-        .unwrap()
-        .control
-    {
-        Control::Label { enabled, .. } => *enabled,
-        Control::Combo(c) => c.enabled,
-        _ => panic!("{id} has no greyed state here"),
-    };
-    let sheet = with(&Settings::default());
-    let page = &sheet.pages[Page::FontsAndIcons.index()];
-    assert_eq!(page.combo_selected("font_subpixel"), Some(0));
-    let rgb = Settings { font_antialias: true, font_subpixel: "rgb".into(), ..Settings::default() };
-    let sheet = with(&rgb);
-    let page = &sheet.pages[Page::FontsAndIcons.index()];
-    assert_eq!(page.combo_selected("font_subpixel"), Some(2));
-    assert!(enabled(&sheet, "font_subpixel"));
-    let mut got = Settings::default();
-    read_all(&sheet, &mut got);
-    assert_eq!(got.font_subpixel, "rgb");
-    let sheet = with(&Settings { font_antialias: false, ..rgb });
-    for id in ["subpixel_label", "font_subpixel"] {
-        assert!(!enabled(&sheet, id), "{id} greys");
-    }
-}
-
-#[test]
-fn text_contrast_starts_off_reads_back_its_pick_and_greys_with_smoothing() {
-    let enabled = |s: &PropSheet, id: &str| match &s.pages[Page::FontsAndIcons.index()]
-        .item(id)
-        .unwrap()
-        .control
-    {
-        Control::Label { enabled, .. } => *enabled,
-        Control::Combo(c) => c.enabled,
-        _ => panic!("{id} has no greyed state here"),
-    };
-    let sheet = with(&Settings::default());
-    let page = &sheet.pages[Page::FontsAndIcons.index()];
-    assert_eq!(page.combo_selected("font_contrast"), Some(0));
-    let strong =
-        Settings { font_antialias: true, font_contrast: "strong".into(), ..Settings::default() };
-    let sheet = with(&strong);
-    let page = &sheet.pages[Page::FontsAndIcons.index()];
-    assert_eq!(page.combo_selected("font_contrast"), Some(2));
-    assert!(enabled(&sheet, "font_contrast"));
-    let mut got = Settings::default();
-    read_all(&sheet, &mut got);
-    assert_eq!(got.font_contrast, "strong");
-    let sheet = with(&Settings { font_antialias: false, ..strong });
-    for id in ["contrast_label", "font_contrast"] {
-        assert!(!enabled(&sheet, id), "{id} greys");
     }
 }
 

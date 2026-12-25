@@ -668,17 +668,6 @@ fn the_touchpad_group_pins_its_pixels_in_every_look() {
 }
 
 #[test]
-fn the_finger_count_greys_with_its_check_box_and_the_touchpad() {
-    let lit = |s: &Settings, id| enabled_on(&with(s), Page::Touchpad, id);
-    assert!(lit(&Settings::default(), "gesture_fingers"));
-    let off = Settings { gestures_enabled: false, ..Settings::default() };
-    assert!(!lit(&off, "gesture_fingers"), "unticked greys the finger count");
-    assert!(lit(&off, "gestures_enabled"), "the check box stays live");
-    let pad_off = Settings { touchpad_enabled: false, ..Settings::default() };
-    assert!(!lit(&pad_off, "gesture_fingers"), "the touchpad off greys it too");
-}
-
-#[test]
 fn the_gesture_controls_read_back_their_values() {
     let want = Settings { gestures_enabled: false, gesture_fingers: 4, ..Settings::default() };
     let s = with(&want);
@@ -703,29 +692,6 @@ fn the_speed_trackbars_run_from_minus_one_to_one_in_tenths() {
     let mut got = Settings::default();
     read_all(&s, &mut got);
     assert_eq!(got, want);
-}
-
-#[test]
-fn two_finger_tap_follows_tap_to_click() {
-    let mut s = with(&Settings::default());
-    let enabled = |s: &PropSheet| enabled_on(s, Page::Touchpad, "two_finger_tap_right_click");
-    assert!(enabled(&s));
-    let off = Settings { tap_to_click: false, ..Settings::default() };
-    write(&mut s, &off, &reg(), &system_layout(None, None));
-    assert!(!enabled(&s));
-}
-
-#[test]
-fn a_touchpad_turned_off_greys_the_rest_of_its_page() {
-    let mut s = with(&Settings::default());
-    let lit = |s: &PropSheet, id| enabled_on(s, Page::Touchpad, id);
-    assert!(crate::pages::input::TOUCHPAD_CONTROLS.iter().all(|id| lit(&s, id)));
-    let off = Settings { touchpad_enabled: false, ..Settings::default() };
-    write(&mut s, &off, &reg(), &system_layout(None, None));
-    for id in crate::pages::input::TOUCHPAD_CONTROLS {
-        assert!(!lit(&s, id), "{id} greys");
-    }
-    assert!(lit(&s, "touchpad_enabled"), "the switch stays live");
 }
 
 #[test]

@@ -1,10 +1,8 @@
-use super::appearance::{ANIM_CONTROLS, HOVER_CONTROLS, MOTION_CONTROLS, NL_CONTROLS, NL_TIMES};
 use super::desktop::{
-    DESKTOP_CONTROLS, DESKTOP_MOTION_NOTE, DRAG_SNAP_CONTROLS, FLIP_NOTE, OVERVIEW_NOTE,
-    REVEAL_CONTROLS, SEARCH_NOTE, SLIDE_MOTION_NOTE, TASKBAR_HEIGHT_NOTE, flip_note,
-    follow_bar_size, follow_contents, motion_note, overview_note, search_note, slide_motion_text,
+    DESKTOP_MOTION_NOTE, DESKTOP_NAMES, FLIP_NOTE, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE,
+    SLIDE_MOTION_NOTE, TASKBAR_HEIGHT_NOTE, flip_note, follow_bar_size, follow_contents,
+    motion_note, overview_note, search_note, slide_motion_text,
 };
-use super::input::{MOUSE_KEYS_CONTROLS, STICKY_CONTROLS, TOUCHPAD_CONTROLS};
 use super::system::{
     CLIPBOARD_HISTORY, QUALITY_VALUE, REMOTE_BORDER, REMOTE_ENCODER, REMOTE_FRAME_RATE,
     REMOTE_LOCK_GRACE, REMOTE_LOCK_ON_LEAVE, REMOTE_PORT, REMOTE_QUALITY, REMOTE_SCREEN_LOCK,
@@ -142,7 +140,7 @@ pub(super) fn binds() -> Vec<(&'static str, Bind)> {
         (crate::menupage::PROGRAMS, Bind::As("startmenu_programs")),
         ("use_desktops", Bind::UseDesktops(lens!(desktops))),
         ("desktops", Bind::Desktops(lens!(desktops))),
-        (super::desktop::DESKTOP_NAMES, Bind::Names(lens!(desktop_names))),
+        (DESKTOP_NAMES, Bind::Names(lens!(desktop_names))),
         (SESSION_EXCLUDE[1], Bind::Ids(lens!(session_exclude))),
         (QUIET, Bind::Quiet(lens!(quiet_hours))),
         (QUIET_TIMES[1], Bind::QuietTime(lens!(quiet_hours), 0)),
@@ -466,44 +464,122 @@ fn write_bound(b: &Bind, c: &mut Control, s: &Settings) {
     }
 }
 
+fn glass(s: &Settings) -> bool {
+    s.interface == "glass"
+}
+
+fn moving(s: &Settings) -> bool {
+    !s.reduce_motion
+}
+
+fn many(s: &Settings) -> bool {
+    s.desktops > 1
+}
+
+fn thumbnails(s: &Settings) -> bool {
+    s.switcher_style == "thumbnails"
+}
+
+type Lit = fn(&Settings) -> bool;
+
+/// Controls lit only while their row says so; an id stands in one row.
+const GREYED: &[(Page, &[&str], Lit)] = &[
+    (Page::Switcher, &["switcher_preview"], |s| !thumbnails(s)),
+    (Page::Switcher, &["switcher_size"], thumbnails),
+    (Page::Switcher, &["switcher_flip"], glass),
+    (Page::WindowBehavior, &["snap_bar", "snap_distance"], |s| s.snap_enabled),
+    (
+        Page::VirtualDesktops,
+        &[DESKTOP_NAMES, "desktop_names_note", "desktops", "wheel_on_desktop"],
+        many,
+    ),
+    (Page::VirtualDesktops, &["pager_mark"], |s| many(s) && glass(s)),
+    (Page::VirtualDesktops, &["desktop_animation"], |s| many(s) && moving(s)),
+    (Page::VirtualDesktops, &["desktop_animation_ms"], |s| {
+        many(s) && moving(s) && s.desktop_animation != "none"
+    }),
+    (Page::FontsAndIcons, &["font_subpixel", "font_contrast"], |s| s.font_antialias),
+    (Page::NightLight, &["nl_temperature", "nl_sun", "nl_fixed"], |s| s.nl_enabled),
+    (Page::NightLight, &["nl_from", "nl_to"], |s| s.nl_enabled && s.nl_schedule == "fixed"),
+    (
+        Page::Touchpad,
+        &[
+            "gestures_enabled",
+            "disable_with_mouse",
+            "touchpad_speed",
+            "touchpad_accel",
+            "disable_while_typing",
+            "tap_to_click",
+            "touchpad_left_handed",
+            "click_method",
+            "two_finger_scroll",
+            "touchpad_scroll_speed",
+            "touchpad_natural",
+        ],
+        |s| s.touchpad_enabled,
+    ),
+    (Page::Touchpad, &["two_finger_tap_right_click"], |s| s.touchpad_enabled && s.tap_to_click),
+    (Page::Touchpad, &["gesture_fingers"], |s| s.touchpad_enabled && s.gestures_enabled),
+    (Page::TextKeys, &["sticky_lock", "sticky_two_keys_off"], |s| s.sticky_keys),
+    (Page::TextKeys, &["slow_keys_delay"], |s| s.slow_keys),
+    (Page::TextKeys, &["bounce_keys_delay"], |s| s.bounce_keys),
+    (
+        Page::PointerAlerts,
+        &["mouse_keys_num_lock", "mouse_keys_speed", "mouse_keys_acceleration"],
+        |s| s.mouse_keys,
+    ),
+    (
+        Page::Effects,
+        &[
+            "window_animation",
+            "hover_fade",
+            "session_fade",
+            "logon_animation",
+            "peek_fade",
+            "tooltip_fade",
+            "preview_fade",
+            "switcher_fade",
+            "minimize_animation",
+            "task_button_slide",
+            "switcher_glide",
+            "menu_fade_ms",
+            "menu_animation",
+        ],
+        moving,
+    ),
+    (Page::Effects, &["window_open_ms", "window_close_ms"], |s| moving(s) && s.window_animation),
+    (Page::Effects, &["hover_in_ms", "hover_out_ms"], |s| moving(s) && s.hover_fade),
+    (Page::Notifications, &QUIET_TIMES, |s| s.quiet_hours.len() == 2),
+    (Page::Notifications, &["glass_notification_style"], glass),
+    (Page::Taskbar, &REVEAL_CONTROLS, |s| s.taskbar_auto_hide),
+    (Page::Taskbar, &[TRAY_CUSTOMIZE], |s| s.taskbar_tray_overflow),
+    (Page::Taskbar, &["taskbar_per_monitor"], |s| s.taskbar_all_displays),
+    (Page::Taskbar, &["taskbar_slide"], moving),
+    (Page::Taskbar, &["previews_fps"], |s| {
+        s.preview_taskbar || s.switcher_preview || thumbnails(s)
+    }),
+    (Page::Taskbar, &["glass_orb_glow", "taskbar_small_icons"], glass),
+    (Page::Privacy, &TERMINAL_APPS, |s| s.clipboard_history),
+    (Page::Startup, &SESSION_EXCLUDE, |s| s.session_restore),
+    (Page::Advanced, &[DEBUG_IN_CAPTURES], |s| s.debug_overlay),
+    (Page::Advanced, &[THUMBS_MB], |s| s.thumbnail_cache),
+];
+
 /// Greys and refills the controls that follow another's value.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     crate::appearancepage::follow(sheet, s);
     crate::backgroundpage::follow(&mut sheet.pages[Page::Background.index()], s);
     crate::saverpage::follow(&mut sheet.pages[Page::ScreenSaverLock.index()], s);
     cap::follow(sheet, s);
-    let thumbnails = s.switcher_style == "thumbnails";
-    let live = s.preview_taskbar || thumbnails || s.switcher_preview;
-    let many = s.desktops > 1;
-    let sp = &mut sheet.pages[Page::Switcher.index()];
-    sp.set_enabled("switcher_preview", !thumbnails);
-    sp.set_enabled("switcher_size", thumbnails);
-    sp.set_enabled("switcher_flip", s.interface == "glass");
-    let wp = &mut sheet.pages[Page::WindowBehavior.index()];
-    for id in DRAG_SNAP_CONTROLS {
-        wp.set_enabled(id, s.snap_enabled);
-    }
     follow_bar_size(&mut sheet.pages[Page::Taskbar.index()], s);
+    for (page, ids, lit) in GREYED {
+        for id in *ids {
+            sheet.pages[page.index()].set_enabled(id, lit(s));
+        }
+    }
     let dp = &mut sheet.pages[Page::VirtualDesktops.index()];
-    for id in DESKTOP_CONTROLS {
-        dp.set_enabled(id, many);
-    }
-    dp.set_enabled("pager_mark", many && s.interface == "glass");
-    let moving = !s.reduce_motion;
-    dp.set_enabled("desktop_animation", many && moving);
-    dp.set_enabled("desktop_animation_ms", many && moving && s.desktop_animation != "none");
-    dp.set_text(DESKTOP_MOTION_NOTE, &if moving { String::new() } else { motion_note() });
-    let fonts = &mut sheet.pages[Page::FontsAndIcons.index()];
-    for id in ["font_subpixel", "font_contrast"] {
-        fonts.set_enabled(id, s.font_antialias);
-    }
+    dp.set_text(DESKTOP_MOTION_NOTE, &if moving(s) { String::new() } else { motion_note() });
     let nl = &mut sheet.pages[Page::NightLight.index()];
-    for id in NL_CONTROLS {
-        nl.set_enabled(id, s.nl_enabled);
-    }
-    for id in NL_TIMES {
-        nl.set_enabled(id, s.nl_enabled && s.nl_schedule == "fixed");
-    }
     nl.set_text("nl_temp_value", &tr!("pages-bind-kelvin", n = s.nl_temperature.to_string()));
     let kb = &mut sheet.pages[Page::Keyboard.index()];
     for (id, pick) in [(KB_COMPOSE, &COMPOSE_KEY), (KB_CAPS, &CAPS_LOCK)] {
@@ -526,75 +602,31 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     mouse.set_text("mouse_scroll_value", &percent(s.mouse_scroll_speed));
     mouse.set_text("mouse_speed_value", &speed_text(s.mouse_speed));
     let pad = &mut sheet.pages[Page::Touchpad.index()];
-    for id in TOUCHPAD_CONTROLS {
-        pad.set_enabled(id, s.touchpad_enabled);
-    }
-    pad.set_enabled("two_finger_tap_right_click", s.touchpad_enabled && s.tap_to_click);
-    pad.set_enabled("gesture_fingers", s.touchpad_enabled && s.gestures_enabled);
     pad.set_text("touchpad_scroll_value", &percent(s.touchpad_scroll_speed));
     pad.set_text("touchpad_speed_value", &speed_text(s.touchpad_speed));
     let ax = &mut sheet.pages[Page::TextKeys.index()];
-    for id in STICKY_CONTROLS {
-        ax.set_enabled(id, s.sticky_keys);
-    }
-    ax.set_enabled("slow_keys_delay", s.slow_keys);
-    ax.set_enabled("bounce_keys_delay", s.bounce_keys);
     let seconds = |tenths: i64| tr!("pages-bind-seconds", n = tenths as f64 / 10.0);
     ax.set_text("slow_delay_value", &seconds(s.slow_keys_delay));
     ax.set_text("bounce_delay_value", &seconds(s.bounce_keys_delay));
-    let pointer = &mut sheet.pages[Page::PointerAlerts.index()];
-    for id in MOUSE_KEYS_CONTROLS {
-        pointer.set_enabled(id, s.mouse_keys);
-    }
     let vision = &mut sheet.pages[Page::MagnifierFilters.index()];
     crate::magnifierpage::follow(vision, s);
     vision.set_check(crate::magnifierpage::REDUCE_MOTION, s.reduce_motion);
-    let fx = &mut sheet.pages[Page::Effects.index()];
-    fx.set_check("reduce_motion", s.reduce_motion);
-    for id in MOTION_CONTROLS {
-        fx.set_enabled(id, moving);
-    }
-    for id in ANIM_CONTROLS {
-        fx.set_enabled(id, moving && s.window_animation);
-    }
-    for id in HOVER_CONTROLS {
-        fx.set_enabled(id, moving && s.hover_fade);
-    }
+    sheet.pages[Page::Effects.index()].set_check("reduce_motion", s.reduce_motion);
     let np = &mut sheet.pages[Page::Notifications.index()];
-    for id in QUIET_TIMES {
-        np.set_enabled(id, s.quiet_hours.len() == 2);
-    }
-    np.set_enabled("glass_notification_style", s.interface == "glass");
-    let note = match s.interface == "glass" {
+    let note = match glass(s) {
         true => String::new(),
         false => tr!("pages-system-only-glass-draws-balloons-in-a"),
     };
     np.set_text(crate::notifypage::STYLE_NOTE, &note);
     follow_contents(&mut sheet.pages[Page::Search.index()], s.launcher_files);
     let tb = &mut sheet.pages[Page::Taskbar.index()];
-    for id in REVEAL_CONTROLS {
-        tb.set_enabled(id, s.taskbar_auto_hide);
-    }
-    tb.set_enabled(TRAY_CUSTOMIZE, s.taskbar_tray_overflow);
-    tb.set_enabled("taskbar_per_monitor", s.taskbar_all_displays);
-    tb.set_enabled("taskbar_slide", moving);
-    tb.set_text(SLIDE_MOTION_NOTE, &if moving { String::new() } else { slide_motion_text() });
-    tb.set_enabled("previews_fps", live);
-    let glass = s.interface == "glass";
-    tb.set_enabled("glass_orb_glow", glass);
-    tb.set_enabled("taskbar_small_icons", glass);
+    tb.set_text(SLIDE_MOTION_NOTE, &if moving(s) { String::new() } else { slide_motion_text() });
     let sized = tb.item("taskbar_height").is_some();
     let small_bar = crate::appearancepage::small_bar_height(s).filter(|_| sized);
     if let Some(Control::UpDown(u)) = tb.item_mut("taskbar_height").map(|i| &mut i.control) {
         u.set(small_bar.unwrap_or(s.taskbar_height as i32));
     }
     tb.set_enabled("taskbar_height", small_bar.is_none());
-    for id in TERMINAL_APPS {
-        sheet.pages[Page::Privacy.index()].set_enabled(id, s.clipboard_history);
-    }
-    for id in SESSION_EXCLUDE {
-        sheet.pages[Page::Startup.index()].set_enabled(id, s.session_restore);
-    }
     crate::menupage::follow(sheet, s);
     let quality = (REMOTE_QUALITIES[remote_quality_row(&s.remote_quality)].1)();
     let rd = &mut sheet.pages[Page::RemoteDesktop.index()];
@@ -604,10 +636,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     follow_screen(rd);
     follow_lock(rd);
     let adv = &mut sheet.pages[Page::Advanced.index()];
-    adv.set_enabled(DEBUG_IN_CAPTURES, s.debug_overlay);
     let here = reprisefs::gpucopy::here(s.display_gpu.as_deref());
     show_gpu_copy(adv, s.shm_gpu_copy, here);
-    adv.set_enabled(THUMBS_MB, s.thumbnail_cache);
     show_keys(sheet, &s.shortcuts);
     let count = s.layouts().len();
     let picked = layout_selection(sheet);

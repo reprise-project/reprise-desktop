@@ -365,22 +365,6 @@ pub fn mouse(a: Area) -> Form {
     Form::new(items)
 }
 
-pub(super) const TOUCHPAD_CONTROLS: [&str; 13] = [
-    "gestures_enabled",
-    "gesture_fingers",
-    "disable_with_mouse",
-    "touchpad_speed",
-    "touchpad_accel",
-    "disable_while_typing",
-    "tap_to_click",
-    "two_finger_tap_right_click",
-    "touchpad_left_handed",
-    "click_method",
-    "two_finger_scroll",
-    "touchpad_scroll_speed",
-    "touchpad_natural",
-];
-
 pub fn touchpad(a: Area) -> Form {
     let x2 = GX + a.gw() / 2;
     let mut items = vec![
@@ -548,11 +532,6 @@ fn model_rows(models: &[Model]) -> Vec<ListItem> {
 }
 
 pub const POINTER_SIZE_NOTE: &str = "pointer_size_note";
-
-pub(super) const STICKY_CONTROLS: [&str; 2] = ["sticky_lock", "sticky_two_keys_off"];
-
-pub(super) const MOUSE_KEYS_CONTROLS: [&str; 3] =
-    ["mouse_keys_num_lock", "mouse_keys_speed", "mouse_keys_acceleration"];
 
 pub fn text_and_keys(a: Area) -> Form {
     let gw = a.gw();

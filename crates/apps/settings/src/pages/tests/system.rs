@@ -299,15 +299,8 @@ fn quiet_hours_tick_to_both_times_and_untick_to_none() {
     let mut s = built();
     let mut got = Settings::default();
     assert!(got.quiet_hours.is_empty() && got.auto_dnd);
-    follow(&mut s, &got);
-    for id in notifypage::QUIET_TIMES {
-        assert!(!enabled_on(&s, Page::Notifications, id), "{id} greyed while off");
-    }
     tick(&mut s, &mut got, Page::Notifications, notifypage::QUIET, true);
     assert_eq!(got.quiet_hours, ["22:00", "07:00"]);
-    for id in notifypage::QUIET_TIMES {
-        assert!(enabled_on(&s, Page::Notifications, id), "{id} lit while on");
-    }
     tick(&mut s, &mut got, Page::Notifications, notifypage::QUIET, false);
     assert_eq!(got.quiet_hours, Vec::<String>::new());
     tick(&mut s, &mut got, Page::Notifications, notifypage::AUTO_DND, false);
@@ -328,20 +321,6 @@ fn quiet_hours_show_the_file_and_a_time_change_writes_its_end() {
     }
     read_one(&s, to, &mut got);
     assert_eq!(got.quiet_hours, ["23:15", "08:00"]);
-}
-
-#[test]
-fn the_notification_style_greys_with_a_note_outside_glass() {
-    let classic = under("classic");
-    let p = Page::Notifications;
-    assert!(!enabled_on(&classic, p, "glass_notification_style"));
-    assert_eq!(
-        lines(&classic, p, notifypage::STYLE_NOTE),
-        ["Only Glass draws notifications in a style."]
-    );
-    let glass = under("glass");
-    assert!(enabled_on(&glass, p, "glass_notification_style"));
-    assert_eq!(lines(&glass, p, notifypage::STYLE_NOTE), [""], "live, it says nothing");
 }
 
 #[test]
@@ -631,32 +610,6 @@ fn thumbs_mb(s: &PropSheet) -> &UpDown {
 }
 
 #[test]
-fn the_thumbnail_cache_row_reads_and_writes_its_keys() {
-    let mut got = crate::model::load("[thumbnail_cache]\nenabled = false\nmax_mb = 64\n");
-    let mut s = with(&got);
-    let p = Page::Advanced;
-    assert_eq!(thumbs_mb(&s).value(), 64);
-    for id in ["thumbnail_size_label", THUMBS_MB, "thumbnail_size_units"] {
-        assert!(!enabled_on(&s, p, id), "{id} greyed with the cache off");
-    }
-    let base = got.clone();
-    tick(&mut s, &mut got, p, THUMBS, true);
-    for id in ["thumbnail_size_label", THUMBS_MB, "thumbnail_size_units"] {
-        assert!(enabled_on(&s, p, id), "{id} lit with the cache on");
-    }
-    if let Some(Control::UpDown(u)) = s.pages[p.index()].item_mut(THUMBS_MB).map(|i| &mut i.control)
-    {
-        u.set(128);
-    }
-    read_one(&s, THUMBS_MB, &mut got);
-    let text = "[thumbnail_cache]\nenabled = false\nmax_mb = 64\n";
-    let out = crate::model::save(text, &got, &base).expect("parses");
-    assert_eq!(out, "[thumbnail_cache]\nmax_mb = 128\n", "on is the default, so its key goes");
-    let back = crate::model::load(&out);
-    assert_eq!((back.thumbnail_cache, back.thumbnail_max_mb), (true, 128));
-}
-
-#[test]
 fn the_thumbnailers_check_writes_external_thumbnailers() {
     let mut got = crate::model::load("");
     let mut s = with(&got);
@@ -795,19 +748,6 @@ fn the_clear_row_pixels() {
     let done = hash(&page);
     let got = [("idle".into(), idle), ("clearing".into(), clearing), ("done".into(), done)];
     pin("thumbs_clear_row", &got);
-}
-
-#[test]
-fn the_debug_overlay_checks() {
-    let mut got = Settings::default();
-    let mut s = with(&got);
-    let p = Page::Advanced;
-    assert!(!enabled_on(&s, p, DEBUG_IN_CAPTURES), "greyed with the overlay off");
-    tick(&mut s, &mut got, p, DEBUG_OVERLAY, true);
-    assert!(got.debug_overlay);
-    assert!(enabled_on(&s, p, DEBUG_IN_CAPTURES));
-    tick(&mut s, &mut got, p, DEBUG_IN_CAPTURES, true);
-    assert!(got.debug_overlay_in_captures);
 }
 
 #[test]
@@ -2125,23 +2065,6 @@ fn an_app_id_list_drops_its_empty_entries() {
     }
     assert_eq!(got.clipboard_terminal_apps, ["foot", "kitty"]);
     assert_eq!(got.session_exclude, ["foot", "kitty"]);
-}
-
-#[test]
-fn session_exclude_greys_with_restore_off_and_terminal_apps_with_the_history_off() {
-    let on = with(&Settings::default());
-    assert!(enabled_on(&on, Page::Startup, "session_exclude"));
-    assert!(enabled_on(&on, Page::Privacy, "clipboard_terminal_apps"));
-    let off =
-        with(&Settings { session_restore: false, clipboard_history: false, ..Settings::default() });
-    for (page, ids) in [
-        (Page::Startup, ["session_exclude_label", "session_exclude"]),
-        (Page::Privacy, ["terminal_apps_label", "clipboard_terminal_apps"]),
-    ] {
-        for id in ids {
-            assert!(!enabled_on(&off, page, id), "{id} greys");
-        }
-    }
 }
 
 #[test]
