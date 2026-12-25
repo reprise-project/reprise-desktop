@@ -54,10 +54,6 @@ impl Host {
         self.modal(win).filter(|&m| m != win && !flyout)
     }
 
-    pub(crate) fn boxes(&self) -> Vec<WinId> {
-        (self.slots.iter()).filter(|s| s.modal).map(|s| s.id).collect()
-    }
-
     /// A modal child mapped over `win`: the host's menu on it and the program's popup close, and
     /// it lets go of the pointer, since the gate drops the release.
     pub(crate) fn cover(&mut self, win: WinId) {
