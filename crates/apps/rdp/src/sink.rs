@@ -325,6 +325,12 @@ struct Record {
 }
 
 impl Record {
+    /// What is left to give back once our sink is gone.
+    fn owing(owed: &Owed) -> Record {
+        let apps = owed.iter().map(|(key, sink)| (key.clone(), Some(sink.clone()))).collect();
+        Record { apps, ..Record::default() }
+    }
+
     /// `before` and `sink` on a line each, then a tab-separated line per stream and program; an
     /// absent value is an empty field.
     fn to_text(&self) -> String {
@@ -423,12 +429,13 @@ fn record_path() -> Option<PathBuf> {
 
 /// Give back what a server killed while a client listened left on its sink.
 pub fn recover() {
-    if let Some(record) = record_path() {
-        start_mending(recover_at(&record, repriseaudio::snapshot_now, put_wait));
+    if let Some(path) = record_path() {
+        let owed = recover_at(&path, repriseaudio::snapshot_now, put_wait);
+        start_mending(path, owed);
     }
 }
 
-/// [`recover`] from the record at `path`; the programs it leaves [`owed`].
+/// [`recover`] from the record at `path`; the programs it leaves [`owed`], still recorded there.
 fn recover_at(path: &Path, now: fn() -> Snapshot, put: fn(&[Write]) -> bool) -> Owed {
     let Ok(text) = fs::read_to_string(path) else {
         return Owed::new();
@@ -450,8 +457,9 @@ fn recover_at(path: &Path, now: fn() -> Snapshot, put: fn(&[Write]) -> bool) -> 
             record.before.as_deref().unwrap_or_default()
         );
     }
-    let _ = fs::remove_file(path);
-    owed(&now, &record)
+    let owed = owed(&now, &record);
+    keep_owed(path, &owed);
+    owed
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -530,14 +538,14 @@ impl<T: Send + 'static> Watcher<T> {
 
 /// Moves each playback stream sent to another sink into ours, node `id`, while it lives,
 /// keeping the [`Record`] of where each played before at `path`.
-fn follow(id: u32, record: Record, path: Option<PathBuf>) -> io::Result<Watcher<Record>> {
+fn follow(id: u32, record: Record, path: PathBuf) -> io::Result<Watcher<Record>> {
     Watcher::start("reprise-rdp-streams", record, move |now, record| {
         let noted = record.clone();
         let Some((ours, moves)) = note(now, id, record) else {
             return true;
         };
-        if let Some(p) = path.as_deref().filter(|_| *record != noted) {
-            keep_record(p, record);
+        if *record != noted {
+            keep_record(&path, record);
         }
         for stream in moves {
             repriseaudio::set_target(stream, Some(ours));
@@ -564,10 +572,10 @@ fn owed(now: &Snapshot, record: &Record) -> Owed {
         .collect()
 }
 
-/// The moves that send each owed program's new streams back to its sink: those that follow
-/// the default, while that sink is there. A program seen playing is no longer owed; one already
-/// sent somewhere was given an output meanwhile.
-fn mend(now: &Snapshot, owed: &mut Owed) -> Vec<(u32, u64)> {
+/// The moves of each owed program's new streams that follow the default back to its sink, while
+/// that is there. A program seen playing is no longer owed, here and at `path`.
+fn mend(now: &Snapshot, owed: &mut Owed, path: &Path) -> Vec<(u32, u64)> {
+    let before = owed.len();
     let mut moves = Vec::new();
     for app in &now.apps {
         let Some(sink) = owed.remove(&app.key) else {
@@ -579,23 +587,23 @@ fn mend(now: &Snapshot, owed: &mut Owed) -> Vec<(u32, u64)> {
         let following = |s: &&Stream| s.target_serial.is_none() && !s.named_target;
         moves.extend(app.streams.iter().filter(following).map(|s| (s.id, serial)));
     }
+    if owed.len() != before {
+        keep_owed(path, owed);
+    }
     moves
 }
 
 /// The [`mend`]ing after the last sink, until each owed program played again or a new sink takes
-/// over what is left.
+/// over what is left in the record.
 static MENDING: Mutex<Option<Watcher<Owed>>> = Mutex::new(None);
 
-/// Mend `owed` on a thread of its own, along with whatever is owed already.
-fn start_mending(owed: Owed) {
-    let mut all = stop_mending();
-    all.extend(owed);
-    let owed = all;
+/// Mend `owed`, recorded at `path`, on a thread of its own.
+fn start_mending(path: PathBuf, owed: Owed) {
     if owed.is_empty() {
         return;
     }
-    let mending = Watcher::start("reprise-rdp-mend", owed, |now, owed| {
-        for (stream, sink) in mend(now, owed) {
+    let mending = Watcher::start("reprise-rdp-mend", owed, move |now, owed| {
+        for (stream, sink) in mend(now, owed, &path) {
             repriseaudio::set_target(stream, Some(sink));
         }
         !owed.is_empty()
@@ -606,24 +614,23 @@ fn start_mending(owed: Owed) {
     }
 }
 
-/// Returns what was still owed.
-fn stop_mending() -> Owed {
+fn stop_mending() {
     let mending = lock(&MENDING).take();
-    mending.and_then(Watcher::end).unwrap_or_default()
+    mending.map(Watcher::end);
 }
 
-/// Gives the default and the moved streams back when dropped, by every way out of [`run`]. The
-/// record stays while PipeWire cannot be asked or a write fails, for [`recover`].
+/// Gives back when dropped, by every way out of [`run`]. The record stays for [`recover`] while
+/// PipeWire refuses, and keeps what is [`owed`], as a server after a remote login ends here.
 struct GiveBack {
     /// Our sink's node id.
     id: u32,
     /// What there is to give back, while no [`follow`] keeps it.
     record: Record,
-    path: Option<PathBuf>,
+    path: PathBuf,
     follow: Option<Watcher<Record>>,
     now: fn() -> Snapshot,
     put: fn(&[Write]) -> bool,
-    mend: fn(Owed),
+    mend: fn(PathBuf, Owed),
 }
 
 impl Drop for GiveBack {
@@ -651,7 +658,9 @@ impl Drop for GiveBack {
             };
             writes.extend(default.clone().map(Write::Default));
             if (self.put)(&writes) {
-                (self.mend)(owed(&now, &record));
+                let owed = owed(&now, &record);
+                keep_owed(&self.path, &owed);
+                (self.mend)(self.path.clone(), owed);
                 break default;
             }
             // WirePlumber takes writes again a moment after PipeWire is back; until then a write
@@ -667,9 +676,15 @@ impl Drop for GiveBack {
                 record.before.as_deref().unwrap_or_default()
             );
         }
-        if let Some(p) = &self.path {
-            let _ = fs::remove_file(p);
-        }
+    }
+}
+
+/// Makes the record at `path` name only what is `owed`, or removes it.
+fn keep_owed(path: &Path, owed: &Owed) {
+    if owed.is_empty() {
+        let _ = fs::remove_file(path);
+    } else {
+        keep_record(path, &Record::owing(owed));
     }
 }
 
@@ -687,11 +702,9 @@ fn keep_record(path: &Path, record: &Record) {
 /// report it `ready`, and give both back once stopped.
 fn run(stopped: pipewire::channel::Receiver<()>, ready: &Mutex<Ready>) -> Result<(), String> {
     pipewire::init();
-    let path = record_path();
-    let mut owed = stop_mending();
-    if let Some(p) = &path {
-        owed.extend(recover_at(p, repriseaudio::snapshot_now, put_wait));
-    }
+    let path = record_path().ok_or("no XDG_RUNTIME_DIR")?;
+    stop_mending();
+    let owed = recover_at(&path, repriseaudio::snapshot_now, put_wait);
     let before = taken_over(&repriseaudio::snapshot_now());
     monitor::on_pipewire(stopped, log::Level::Warn, |main_loop, core, stopping| {
         let node: pipewire::node::Node = core
@@ -724,14 +737,8 @@ fn run(stopped: pipewire::channel::Receiver<()>, ready: &Mutex<Ready>) -> Result
         synced?;
         let id = id.get().ok_or("PipeWire did not make the sink")?;
         // An owed program's next stream comes back into ours, WirePlumber's pick for it.
-        let record = Record {
-            before,
-            apps: owed.into_iter().map(|(key, sink)| (key, Some(sink))).collect(),
-            ..Record::default()
-        };
-        if let Some(p) = &path {
-            keep_record(p, &record);
-        }
+        let record = Record { before, ..Record::owing(&owed) };
+        keep_record(&path, &record);
         let mut guard = GiveBack {
             id,
             record: record.clone(),
@@ -1013,11 +1020,11 @@ mod tests {
         GiveBack {
             id: 77,
             record: Record::parse(&fs::read_to_string(record).unwrap()),
-            path: Some(record.into()),
+            path: record.into(),
             follow: None,
             now,
             put,
-            mend: |_| {},
+            mend: |_, _| {},
         }
     }
 
@@ -1228,6 +1235,8 @@ mod tests {
 
     #[test]
     fn an_owed_programs_next_stream_goes_back_to_its_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sound-before");
         let hdmi = sink(41, "hdmi");
         let mut owed = Owed::from([
             ("player".into(), "speakers".into()),
@@ -1244,11 +1253,12 @@ mod tests {
             ..now("speakers")
         };
         assert_eq!(
-            mend(&now, &mut owed),
+            mend(&now, &mut owed, &path),
             [(90, 40)],
             "91 and the game were sent somewhere meanwhile; the headphones are gone"
         );
         assert_eq!(owed, Owed::from([("idle".into(), "speakers".into())]));
+        assert_eq!(recover_at(&path, ours, put), owed, "the next server mends only the idle one");
     }
 
     thread_local! {
@@ -1265,10 +1275,12 @@ mod tests {
         };
         keep_record(&path, &record);
         let mut guard = give_back_guard(&path, ours);
-        guard.mend = |owed| MENDED.with_borrow_mut(|m| m.push(owed));
+        guard.mend = |_, owed| MENDED.with_borrow_mut(|m| m.push(owed));
         drop(guard);
         assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
-        assert_eq!(MENDED.take(), [Owed::from([("player".into(), "hdmi".into())])]);
+        let owed = Owed::from([("player".into(), "hdmi".into())]);
+        assert_eq!(MENDED.take(), std::slice::from_ref(&owed));
+        assert_eq!(recover_at(&path, ours, put), owed, "a server that ends here leaves it owed");
     }
 
     #[test]
