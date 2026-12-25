@@ -180,16 +180,19 @@ impl Ended {
 pub fn failed() -> Option<Ended> {
     let read = || -> zbus::Result<Option<Ended>> {
         let conn = crate::session()?;
-        let unit = crate::units::unit_interface(&conn, UNIT, "Unit")?;
-        if crate::wait(unit.get_property::<String>("ActiveState"))? != "failed" {
+        let unit = crate::units::unit_props(&conn, UNIT, "Unit")?;
+        if prop::<String>(&unit, "ActiveState").as_deref() != Some("failed") {
             return Ok(None);
         }
-        let service = crate::units::unit_interface(&conn, UNIT, "Service")?;
-        Ok(Some(Ended::from_main(
-            crate::wait(service.get_property("Result"))?,
-            crate::wait(service.get_property("ExecMainCode"))?,
-            crate::wait(service.get_property("ExecMainStatus"))?,
-        )))
+        let service = crate::units::unit_props(&conn, UNIT, "Service")?;
+        let ended = || {
+            Some(Ended::from_main(
+                prop(&service, "Result")?,
+                prop(&service, "ExecMainCode")?,
+                prop(&service, "ExecMainStatus")?,
+            ))
+        };
+        Ok(ended())
     };
     read().unwrap_or_else(|e| {
         log::debug!("{UNIT}: {e}");
@@ -245,16 +248,7 @@ async fn server_under(conn: &Connection, proc: &std::path::Path) -> Result<Strin
 /// The server's status on `conn`; None while no [`server`] runs.
 pub async fn read(conn: &Connection) -> Option<Status> {
     let server = server(conn).await.ok()?;
-    let reply = conn
-        .call_method(
-            Some(server.as_str()),
-            PATH,
-            Some("org.freedesktop.DBus.Properties"),
-            "GetAll",
-            &(INTERFACE,),
-        )
-        .await;
-    match reply.and_then(|m| m.body().deserialize::<Props>()) {
+    match crate::props(conn, &server, PATH, INTERFACE).await {
         Ok(props) => Some(from_props(&props)),
         Err(e) => {
             log::info!("{NAME} does not report its status: {e}");

@@ -8,7 +8,7 @@ use crate::units::{self, NewTask};
 use futures_util::StreamExt;
 use repriseapp::Poster;
 use reprisebus::mutex::lock;
-use reprisebus::{Props, Signal, prop};
+use reprisebus::{Props, Signal, prop, props};
 use reprisekit::{ioerr, tr};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -253,17 +253,6 @@ where
     conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body).await
 }
 
-pub async fn get_all(
-    conn: &Connection,
-    path: &OwnedObjectPath,
-    iface: &str,
-) -> zbus::Result<Props> {
-    conn.call_method(Some(DEST), path, Some(PROPERTIES), "GetAll", &(iface,))
-        .await?
-        .body()
-        .deserialize()
-}
-
 async fn load(conn: &Connection, name: &str) -> zbus::Result<OwnedObjectPath> {
     call(conn, "LoadUnit", &(name,)).await?.body().deserialize()
 }
@@ -334,17 +323,17 @@ async fn task(
 ) -> zbus::Result<Option<(Task, OwnedObjectPath, OwnedObjectPath)>> {
     let text = |p: &Props, k: &str| prop::<String>(p, k).unwrap_or_default();
     let path = load(conn, name).await?;
-    let unit = get_all(conn, &path, UNIT).await?;
+    let unit = props(conn, DEST, path.as_str(), UNIT).await?;
     if text(&unit, "LoadState") != "loaded" {
         return Ok(None);
     }
-    let timer = get_all(conn, &path, TIMER).await?;
+    let timer = props(conn, DEST, path.as_str(), TIMER).await?;
     let service = text(&timer, "Unit");
     let service_path = load(conn, &service).await?;
-    let started = get_all(conn, &service_path, UNIT).await?;
+    let started = props(conn, DEST, service_path.as_str(), UNIT).await?;
     let loaded = text(&started, "LoadState") == "loaded";
     let exec = match loaded {
-        true => get_all(conn, &service_path, SERVICE).await.unwrap_or_default(),
+        true => props(conn, DEST, service_path.as_str(), SERVICE).await.unwrap_or_default(),
         false => Props::default(),
     };
     let time = |k: &str| prop::<u64>(&timer, k).unwrap_or(0);
@@ -718,7 +707,7 @@ async fn free_held(conn: &Connection, folders: &units::Folders) {
 }
 
 async fn unit(conn: &Connection, name: &str) -> zbus::Result<Props> {
-    get_all(conn, &load(conn, name).await?, UNIT).await
+    props(conn, DEST, load(conn, name).await?.as_str(), UNIT).await
 }
 
 async fn started(conn: &Connection, timer: &str) -> zbus::Result<bool> {
@@ -758,7 +747,7 @@ async fn forget_runs(conn: &Connection, service: &str, idle: bool) {
         return;
     };
     let props = match load(conn, service).await {
-        Ok(path) => get_all(conn, &path, UNIT).await.unwrap_or_default(),
+        Ok(path) => props(conn, DEST, path.as_str(), UNIT).await.unwrap_or_default(),
         Err(_) => return,
     };
     let state = prop::<String>(&props, "ActiveState").unwrap_or_default();

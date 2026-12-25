@@ -27,7 +27,6 @@ const AP_IFACE: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const IP4_IFACE: &str = "org.freedesktop.NetworkManager.IP4Config";
 const IP6_IFACE: &str = "org.freedesktop.NetworkManager.IP6Config";
 const DHCP4_IFACE: &str = "org.freedesktop.NetworkManager.DHCP4Config";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const LOGIND: &str = "org.freedesktop.login1";
 
 /// So a wedged daemon cannot hold up exit.

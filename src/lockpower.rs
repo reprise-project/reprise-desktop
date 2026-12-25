@@ -170,10 +170,10 @@ async fn only_session() -> zbus::Result<bool> {
         if path == own {
             continue;
         }
-        let session = crate::power::session_proxy(&conn, path).await?;
-        let class: String = session.get_property("Class").await?;
-        let closing = session.get_property::<String>("State").await? == "closing";
-        if repriselogin::holds_work(&class, closing) {
+        let session = reprisebus::props(&conn, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION).await?;
+        let text = |k| reprisebus::prop::<String>(&session, k).ok_or(zbus::Error::MissingField);
+        let class = text("Class")?;
+        if repriselogin::holds_work(&class, text("State")? == "closing") {
             log::info!("lock: session {id} of {user} ({class}) keeps Restart and Turn Off off");
             return Ok(false);
         }

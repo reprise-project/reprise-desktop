@@ -11,7 +11,6 @@ use zbus::proxy::{CacheProperties, MethodFlags, Proxy};
 pub const NAME: &str = "org.freedesktop.PackageKit";
 pub const PATH: &str = "/org/freedesktop/PackageKit";
 pub const OFFLINE: &str = "org.freedesktop.PackageKit.Offline";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// The polkit action PackageKit checks before it triggers or cancels.
 pub const TRIGGER_ACTION: &str = "org.freedesktop.packagekit.trigger-offline-update";
 
@@ -50,17 +49,7 @@ impl Status {
 /// The offline update's state, None when PackageKit is absent or does not answer. Reading starts
 /// PackageKit when it is not running.
 pub async fn status(conn: &Connection) -> Option<Status> {
-    let props = async {
-        let proxy: Proxy<'_> = zbus::proxy::Builder::new(conn)
-            .destination(NAME)
-            .path(PATH)
-            .interface(PROPERTIES)
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await?;
-        proxy.call::<_, _, Props>("GetAll", &(OFFLINE,)).await
-    };
-    match props.await {
+    match crate::props(conn, NAME, PATH, OFFLINE).await {
         Ok(p) => Some(Status::from_props(&p)),
         Err(e) => {
             log::info!("offline update: PackageKit unavailable ({e})");

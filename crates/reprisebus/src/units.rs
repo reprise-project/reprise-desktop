@@ -2,11 +2,11 @@
 //! pulls in (the programs an autostart entry marked `X-systemd-skip` may be left to), and its
 //! environment.
 
+use crate::{Props, prop};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use zbus::Proxy;
 
 /// Reprise's session target (data/systemd). It wants `graphical-session.target`, so units wanted
 /// by that target run with the session; Reprise's own units are part of this one.
@@ -111,22 +111,22 @@ pub fn session_programs() -> HashSet<PathBuf> {
 }
 
 const DEST: &str = "org.freedesktop.systemd1";
+const JOB: &str = "org.freedesktop.systemd1.Job";
 
 /// Whether [`SESSION_TARGET`] is active with no stop job queued: false from the moment a session
 /// starts ending. Blocking; false when the manager does not answer.
 pub fn session_running() -> bool {
     let running = || -> zbus::Result<bool> {
         let conn = crate::session()?;
-        let target = unit_interface(&conn, SESSION_TARGET, "Unit")?;
-        if crate::wait(target.get_property::<String>("ActiveState"))? != "active" {
+        let target = unit_props(&conn, SESSION_TARGET, "Unit")?;
+        if prop::<String>(&target, "ActiveState").as_deref() != Some("active") {
             return Ok(false);
         }
-        let (job, path) = crate::wait(target.get_property::<(u32, zbus::OwnedObjectPath)>("Job"))?;
-        if job == 0 {
+        let Some(path) = job(&target) else {
             return Ok(true);
-        }
-        let job = crate::wait(Proxy::new(&conn, DEST, path, "org.freedesktop.systemd1.Job"))?;
-        Ok(crate::wait(job.get_property::<String>("JobType"))? != "stop")
+        };
+        let job = crate::wait(crate::props(&conn, DEST, path.as_str(), JOB))?;
+        Ok(prop::<String>(&job, "JobType").is_some_and(|kind| kind != "stop"))
     };
     running().unwrap_or_else(|e| {
         log::info!("{SESSION_TARGET}: {e}");
@@ -252,7 +252,7 @@ pub fn keep_graphical_session(mut publish: impl FnMut() -> bool + Send + 'static
 /// connection closes.
 fn follow_jobs(back: &mut Restore, publish: &mut dyn FnMut() -> bool) -> zbus::Result<()> {
     let manager_of = |conn| {
-        crate::wait(Proxy::new(
+        crate::wait(zbus::Proxy::new(
             conn,
             DEST,
             "/org/freedesktop/systemd1",
@@ -310,29 +310,29 @@ const ALREADY_SUBSCRIBED: &str = "org.freedesktop.systemd1.AlreadySubscribed";
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 
 fn graphical(conn: &zbus::Connection) -> zbus::Result<Graphical> {
-    let unit = match unit_interface(conn, GRAPHICAL_SESSION, "Unit") {
+    let unit = match unit_props(conn, GRAPHICAL_SESSION, "Unit") {
         Err(e) if crate::error::name(&e).is_some_and(|n| n == NO_SUCH_UNIT) => {
             return Ok(Graphical::Down);
         }
         r => r?,
     };
-    let state = crate::wait(unit.get_property::<String>("ActiveState"))?;
-    let (job, _) = crate::wait(unit.get_property::<(u32, zbus::OwnedObjectPath)>("Job"))?;
-    Ok(match state.as_str() {
-        _ if job != 0 => Graphical::Moving,
+    Ok(match prop::<String>(&unit, "ActiveState").unwrap_or_default().as_str() {
+        _ if job(&unit).is_some() => Graphical::Moving,
         "active" | "reloading" => Graphical::Up,
         "inactive" | "failed" => Graphical::Down,
         _ => Graphical::Moving,
     })
 }
 
-/// The `org.freedesktop.systemd1.<iface>` interface of `name`, uncached; an error when the
-/// manager has not loaded it. Blocking.
-pub(crate) fn unit_interface(
-    conn: &zbus::Connection,
-    name: &str,
-    iface: &str,
-) -> zbus::Result<Proxy<'static>> {
+/// The job queued on a unit.
+fn job(unit: &Props) -> Option<zbus::OwnedObjectPath> {
+    let (id, path) = prop::<(u32, _)>(unit, "Job")?;
+    (id != 0).then_some(path)
+}
+
+/// The properties of `name`'s `org.freedesktop.systemd1.<iface>`; an error when the manager has
+/// not loaded it. Blocking.
+pub(crate) fn unit_props(conn: &zbus::Connection, name: &str, iface: &str) -> zbus::Result<Props> {
     let path: zbus::OwnedObjectPath = crate::wait(conn.call_method(
         Some(DEST),
         "/org/freedesktop/systemd1",
@@ -342,14 +342,7 @@ pub(crate) fn unit_interface(
     ))?
     .body()
     .deserialize()?;
-    crate::wait(
-        zbus::proxy::Builder::new(conn)
-            .destination(DEST)
-            .path(path)
-            .interface(format!("org.freedesktop.systemd1.{iface}"))
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build(),
-    )
+    crate::wait(crate::props(conn, DEST, path.as_str(), &format!("{DEST}.{iface}")))
 }
 
 /// How long one walk waits in all for start jobs queued at login.
@@ -368,42 +361,30 @@ fn load(conn: &zbus::Connection, name: &str, deadline: Instant) -> zbus::Result<
     ))?
     .body()
     .deserialize()?;
-    // Uncached: `Job` and the condition result are polled while the start job runs.
-    let unit: Proxy = crate::wait(
-        zbus::proxy::Builder::new(conn)
-            .destination(DEST)
-            .path(&path)
-            .interface("org.freedesktop.systemd1.Unit")
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build(),
-    )?;
-    if crate::wait(unit.get_property::<String>("LoadState"))? != "loaded" {
+    let read =
+        |iface| crate::wait(crate::props(conn, DEST, path.as_str(), &format!("{DEST}.{iface}")));
+    let mut unit = read("Unit")?;
+    if prop::<String>(&unit, "LoadState").as_deref() != Some("loaded") {
         return Ok(None);
     }
-    let mut pulls = Vec::new();
-    for p in PULLS {
-        pulls.extend(crate::wait(unit.get_property::<Vec<String>>(p))?);
-    }
+    let pulls = PULLS.iter().filter_map(|p| prop::<Vec<String>>(&unit, p)).flatten().collect();
     if !name.ends_with(".service") {
         return Ok(Some(Unit { pulls, ..Unit::default() }));
     }
-    let service = crate::wait(Proxy::new(conn, DEST, &path, "org.freedesktop.systemd1.Service"))?;
-    let programs = crate::wait(service.get_property::<Vec<ExecCommand>>("ExecStart"))?
+    let programs = prop::<Vec<ExecCommand>>(&read("Service")?, "ExecStart")
+        .ok_or(zbus::Error::MissingField)?
         .into_iter()
         .map(|c| PathBuf::from(c.0))
         .collect();
-    while Instant::now() < deadline
-        && crate::wait(unit.get_property::<(u32, zbus::OwnedObjectPath)>("Job"))?.0 != 0
-    {
+    while Instant::now() < deadline && job(&unit).is_some() {
         std::thread::sleep(Duration::from_millis(50));
+        unit = read("Unit")?;
     }
-    let checked = |kind: &str| -> zbus::Result<(u64, bool)> {
-        Ok((
-            crate::wait(unit.get_property::<u64>(&format!("{kind}TimestampMonotonic")))?,
-            crate::wait(unit.get_property::<bool>(&format!("{kind}Result")))?,
-        ))
+    let checked = |kind: &str| {
+        let at = prop(&unit, &format!("{kind}TimestampMonotonic"));
+        (at.unwrap_or(0), prop(&unit, &format!("{kind}Result")).unwrap_or(false))
     };
-    Ok(Some(Unit { pulls, programs, skipped: skipped(checked("Condition")?, checked("Assert")?) }))
+    Ok(Some(Unit { pulls, programs, skipped: skipped(checked("Condition"), checked("Assert")) }))
 }
 
 /// Whether a failed check kept the unit's programs from running, from each check's

@@ -279,16 +279,10 @@ async fn target_entered(bus: &zbus::Connection) -> zbus::Result<Option<u64>> {
     .await?
     .body()
     .deserialize()?;
-    let unit: zbus::Proxy = zbus::proxy::Builder::new(bus)
-        .destination("org.freedesktop.systemd1")
-        .path(path)
-        .interface("org.freedesktop.systemd1.Unit")
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await?;
-    let state: String = unit.get_property("ActiveState").await?;
-    let entered: u64 = unit.get_property("ActiveEnterTimestampMonotonic").await?;
-    Ok((state == "active").then_some(entered))
+    let (dest, iface) = ("org.freedesktop.systemd1", "org.freedesktop.systemd1.Unit");
+    let unit = reprisebus::props(bus, dest, path.as_str(), iface).await?;
+    let active = reprisebus::prop::<String>(&unit, "ActiveState").is_some_and(|s| s == "active");
+    Ok(reprisebus::prop(&unit, "ActiveEnterTimestampMonotonic").filter(|_| active))
 }
 
 async fn start_backend(bus: &zbus::Connection) {

@@ -13,7 +13,7 @@ use zbus::message::Header;
 use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant};
 
 use super::bus::{Poster, SET_TIMEOUT, error_of, present};
-use super::{BzMsg, Cmd, Objects, Offer, Props, Transfer, device_at, label};
+use super::{BzMsg, Cmd, Objects, Offer, Transfer, device_at, label};
 use reprisebus::prop;
 use reprisekit::tr;
 
@@ -124,13 +124,6 @@ struct Agent {
     shared: Arc<Shared>,
 }
 
-async fn props(conn: &Connection, path: &str, iface: &str) -> zbus::Result<Props> {
-    conn.call_method(Some(NAME), path, Some(PROPERTIES), "GetAll", &(iface,))
-        .await?
-        .body()
-        .deserialize::<Props>()
-}
-
 async fn check_caller(conn: &Connection, hdr: &Header<'_>) -> Result<(), Error> {
     let owner = reprisebus::name_owner(conn, NAME).await;
     let sender = hdr.sender().map(|s| s.as_str());
@@ -148,7 +141,7 @@ impl Agent {
         conn: &Connection,
         session: &str,
     ) -> zbus::Result<Option<(String, PathBuf)>> {
-        let s = props(conn, session, SESSION_IFACE).await?;
+        let s = reprisebus::props(conn, NAME, session, SESSION_IFACE).await?;
         let (Some(source), Some(dest), Some(root)) = (
             prop::<String>(&s, "Source"),
             prop::<String>(&s, "Destination"),
@@ -226,7 +219,7 @@ impl Agent {
         let Some(open) = lock(&self.shared.open).clone() else {
             return Err(Error::Rejected("Reprise is closing".into()));
         };
-        let t = props(conn, transfer.as_str(), TRANSFER_IFACE).await?;
+        let t = reprisebus::props(conn, NAME, transfer.as_str(), TRANSFER_IFACE).await?;
         let name = prop::<String>(&t, "Name").unwrap_or_default();
         let size = t.get("Size").and_then(|v| u64::try_from(v.clone()).ok());
         let session = t
