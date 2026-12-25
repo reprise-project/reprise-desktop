@@ -670,7 +670,7 @@ fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     let state = dir.join("settings.toml");
     let mut kept = [Color::rgb(0x10, 0x20, 0x30); reprisekit::controls::colordlg::CUSTOM];
     kept[3] = Color::rgb(0x40, 0x50, 0x60);
-    crate::winstate::save_custom_colors(&state, &kept);
+    crate::winstate::put(&state, |e| e.custom_colors(&kept)).unwrap();
     let mut a = app("dead-home-colours");
     a.state_path = Some(state.clone());
     let go = stop_home(&mut a);
@@ -859,7 +859,7 @@ fn the_page_kept_at_a_focus_out_while_home_is_stuck_lands_once_it_answers() {
 
     go.send(()).expect("release");
     writes_landed(&mut a);
-    assert_eq!(crate::winstate::page(&state), Some(Page::Mouse));
+    assert_eq!(crate::winstate::read_all(&state).page, Some(Page::Mouse));
 }
 
 #[test]
@@ -875,7 +875,7 @@ fn a_close_waits_for_the_state_write_out_and_quits_once_it_lands() {
     go.send(()).expect("release");
     wake_until(&mut a, "the close never ended", |a| a.closed());
     assert!(a.quit_now(true));
-    assert_eq!(crate::winstate::page(&state), Some(Page::Mouse));
+    assert_eq!(crate::winstate::read_all(&state).page, Some(Page::Mouse));
 }
 
 #[test]

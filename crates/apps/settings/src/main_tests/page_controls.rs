@@ -192,7 +192,7 @@ fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop()
     assert_eq!(BASIC[28], reprisekit::theme::Color::rgb(0, 0, 0xFF));
     assert_eq!(a.want.background, "#0000FF");
     writes_landed(&mut a);
-    assert_eq!(winstate::custom_colors(&state)[0], BASIC[28]);
+    assert_eq!(winstate::read_all(&state).custom_colors[0], BASIC[28]);
     let _ = std::fs::remove_dir_all(state.parent().unwrap());
 }
 

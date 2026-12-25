@@ -87,7 +87,7 @@ fn an_end_from_outside_keeps_the_size_and_page_like_a_close() {
     assert!(!state.exists());
     app.emergency();
     assert_eq!(winstate::load(&state, min, 100), (900, 700));
-    assert_eq!(winstate::page(&state), Some(Page::Startup));
+    assert_eq!(winstate::read_all(&state).page, Some(Page::Startup));
 }
 
 /// At 200% on a 1080-line screen the window opens at its pick held to the work area.
@@ -97,7 +97,7 @@ fn a_held_opening_size_is_not_kept() {
     let min = app.min_size(MAIN).unwrap();
     let state = tmp("held-state").join("settings.toml");
     app.state_path = Some(state.clone());
-    winstate::save(&state, (900, 700), 100);
+    winstate::put(&state, |e| e.window((900, 700), 100)).unwrap();
     let mut ctx = test_ctx();
     ctx.text_size = 200;
     ctx.size = (1112, 1026);
@@ -112,7 +112,10 @@ fn a_held_opening_size_is_not_kept() {
     app.event(MAIN, Event::Resized, &mut ctx);
     app.event(MAIN, Event::Focus(false), &mut ctx);
     writes_landed(&mut app);
-    assert_eq!(winstate::kept(&state), winstate::Kept { size: (1200, 1000), text_size: Some(200) });
+    assert_eq!(
+        winstate::read_all(&state).kept,
+        winstate::Kept { size: (1200, 1000), text_size: Some(200) }
+    );
 }
 
 #[test]
@@ -682,11 +685,11 @@ fn the_page_left_open_is_kept_for_the_next_run() {
     app.open_page(Page::TextKeys, None);
     app.event(MAIN, Event::Focus(false), &mut ctx);
     writes_landed(&mut app);
-    assert_eq!(winstate::page(&state), Some(Page::TextKeys));
+    assert_eq!(winstate::read_all(&state).page, Some(Page::TextKeys));
     app.open_page(Page::Mouse, None);
     app.event(MAIN, Event::Focus(false), &mut ctx);
     writes_landed(&mut app);
-    assert_eq!(winstate::page(&state), Some(Page::Mouse));
+    assert_eq!(winstate::read_all(&state).page, Some(Page::Mouse));
 }
 
 #[test]
