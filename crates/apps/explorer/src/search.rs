@@ -65,7 +65,7 @@ impl Narrow {
             .map(|it| {
                 let folder = it.is_folder();
                 let kind = Kind::of(folder, it.program.is_some(), it.mime.as_deref(), &tree);
-                (reprisefs::search::name_matches(&terms.name, &it.name, false)
+                (reprisefs::search::name_matches(&terms.name, &it.name)
                     && terms.admits(kind, folder, it.size, it.modified))
                     || self.made.as_ref() == Some(&it.path)
                     || editing == Some(it.path.as_path())

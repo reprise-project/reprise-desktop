@@ -3,7 +3,7 @@
 //! and values are the same in every language, so a typed query works under any locale;
 //! docs/programs.md lists them.
 
-use super::{Filter, Stamp};
+use super::Filter;
 use crate::apps::MimeDb;
 use crate::icons::{generic_icon, media_icon};
 use crate::mimetree::{MimeTree, PACKAGE_ICON};
@@ -351,7 +351,7 @@ impl Terms {
 
     pub fn narrow(&self, filter: &mut Filter, globs: &Arc<MimeDb>) {
         filter.size = self.size;
-        filter.time = self.modified.map(|(a, b)| (Stamp::Modified, a, b));
+        filter.modified = self.modified;
         filter.kind = (!self.kinds.is_empty())
             .then(|| KindIs { kinds: self.kinds.clone(), globs: globs.clone() });
     }

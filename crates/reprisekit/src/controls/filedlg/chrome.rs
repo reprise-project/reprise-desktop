@@ -830,7 +830,7 @@ impl FileDlg {
             return false;
         }
         let all = std::mem::take(&mut self.shell.entries);
-        let hits = all.iter().filter(|e| glob::name_matches(&text, &e.name, false));
+        let hits = all.iter().filter(|e| glob::name_matches(&text, &e.name));
         self.shell.set_entries(hits.cloned().collect());
         self.chrome.unsearched = Some(all);
         true
