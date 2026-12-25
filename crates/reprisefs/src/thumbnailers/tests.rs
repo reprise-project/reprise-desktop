@@ -704,7 +704,7 @@ fn a_file_the_jail_cannot_bind_answers_for_itself_alone() {
 }
 
 #[test]
-fn the_jails_scope_is_described_by_its_program_alone() {
+fn the_jails_scope_caps_its_memory_and_is_described_by_its_program_alone() {
     let jail =
         Jail::Bwrap { bwrap: "/usr/bin/bwrap".into(), systemd_run: "/usr/bin/systemd-run".into() };
     let argv = jail
@@ -718,7 +718,9 @@ fn the_jails_scope_is_described_by_its_program_alone() {
     let args: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
     let at = args.iter().position(|a| *a == "--description").unwrap();
     assert_eq!(args[at + 1], "Reprise thumbnailer true");
-    assert!(at < args.iter().position(|a| *a == "--").unwrap(), "{args:?}");
+    let own = args.iter().position(|a| *a == "--").unwrap();
+    assert!(at < own, "{args:?}");
+    assert!(args[..own].contains(&"MemoryMax=536870912"), "{args:?}");
 }
 
 #[test]
