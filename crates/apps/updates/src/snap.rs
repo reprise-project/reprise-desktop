@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use reprisekit::tr;
 use serde::Deserialize;
 
-use crate::model::{Kind, Origin, Update};
+use crate::model::{Failure, Kind, Origin, Update};
 
 const SOCKET: &str = "/run/snapd.socket";
 /// The refresh list asks the store, which may be slow to answer.
@@ -36,13 +36,6 @@ const MAX_REPLY: usize = 16 << 20;
 
 pub fn present() -> bool {
     Path::new(SOCKET).exists()
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Error {
-    /// The polkit prompt was dismissed: nothing to tell.
-    Dismissed,
-    Failed(String),
 }
 
 /// One request to snapd: its reply's body, or why there is none.
@@ -140,19 +133,19 @@ struct Problem {
     kind: String,
 }
 
-fn envelope(body: &[u8]) -> Result<Envelope, Error> {
+fn envelope(body: &[u8]) -> Result<Envelope, Failure> {
     let e: Envelope = serde_json::from_slice(body).map_err(|e| {
         log::info!("unreadable snapd reply: {e}");
-        Error::Failed(tr!("snap-unreadable"))
+        Failure::Text(tr!("snap-unreadable"))
     })?;
     if e.kind != "error" {
         return Ok(e);
     }
     let p = Problem::deserialize(&e.result).unwrap_or_default();
     Err(match p.kind.as_str() {
-        "auth-cancelled" => Error::Dismissed,
-        _ if p.message.is_empty() => Error::Failed(tr!("snap-failed")),
-        _ => Error::Failed(sentence(&p.message)),
+        "auth-cancelled" => Failure::Dismissed,
+        _ if p.message.is_empty() => Failure::Text(tr!("snap-failed")),
+        _ => Failure::Text(sentence(&p.message)),
     })
 }
 
@@ -173,10 +166,10 @@ fn sentence(text: &str) -> String {
     s
 }
 
-fn result<T: for<'de> Deserialize<'de>>(e: Envelope) -> Result<T, Error> {
+fn result<T: for<'de> Deserialize<'de>>(e: Envelope) -> Result<T, Failure> {
     T::deserialize(e.result).map_err(|e| {
         log::info!("unreadable snapd result: {e}");
-        Error::Failed(tr!("snap-unreadable"))
+        Failure::Text(tr!("snap-unreadable"))
     })
 }
 
@@ -208,13 +201,16 @@ struct Publisher {
     username: String,
 }
 
-fn parse_installed(body: &[u8]) -> Result<HashMap<String, String>, Error> {
+fn parse_installed(body: &[u8]) -> Result<HashMap<String, String>, Failure> {
     let snaps: Vec<Installed> = result(envelope(body)?)?;
     Ok(snaps.into_iter().map(|s| (s.name, s.version)).collect())
 }
 
 /// snapd answers a search that found nothing with `snap-not-found`.
-fn parse_refreshes(body: &[u8], installed: &HashMap<String, String>) -> Result<Vec<Update>, Error> {
+fn parse_refreshes(
+    body: &[u8],
+    installed: &HashMap<String, String>,
+) -> Result<Vec<Update>, Failure> {
     if is_error(body, "snap-not-found") {
         return Ok(Vec::new());
     }
@@ -248,24 +244,24 @@ fn parse_refreshes(body: &[u8], installed: &HashMap<String, String>) -> Result<V
 
 /// snapd asks the store for them.
 pub fn updates() -> Result<Vec<Update>, String> {
-    let read = || -> Result<Vec<Update>, Error> {
+    let read = || -> Result<Vec<Update>, Failure> {
         let socket = Path::new(SOCKET);
         let installed =
-            request(socket, "GET", "/v2/snaps", None, TIMEOUT).map_err(Error::Failed)?;
+            request(socket, "GET", "/v2/snaps", None, TIMEOUT).map_err(Failure::Text)?;
         let installed = parse_installed(&installed)?;
         let found = request(socket, "GET", "/v2/find?select=refresh", None, FIND_TIMEOUT)
-            .map_err(Error::Failed)?;
+            .map_err(Failure::Text)?;
         parse_refreshes(&found, &installed)
     };
     read().map_err(|e| match e {
-        Error::Failed(why) => why,
-        Error::Dismissed => tr!("snap-failed"),
+        Failure::Text(why) => why,
+        Failure::Dismissed => tr!("snap-failed"),
     })
 }
 
 /// None for a `sync` reply, which did all there was to do, and for a snap snapd refreshed on its
 /// own since the list was read (`snap-no-update-available`).
-fn parse_started(body: &[u8]) -> Result<Option<String>, Error> {
+fn parse_started(body: &[u8]) -> Result<Option<String>, Failure> {
     if is_error(body, "snap-no-update-available") {
         return Ok(None);
     }
@@ -275,7 +271,7 @@ fn parse_started(body: &[u8]) -> Result<Option<String>, Error> {
     }
     match e.change {
         Some(id) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(id)),
-        _ => Err(Error::Failed(tr!("snap-unreadable"))),
+        _ => Err(Failure::Text(tr!("snap-unreadable"))),
     }
 }
 
@@ -333,14 +329,14 @@ impl Change {
     }
 
     /// snapd's error is several lines, the last naming what failed.
-    fn outcome(&self) -> Result<(), Error> {
+    fn outcome(&self) -> Result<(), Failure> {
         if self.status == "Done" {
             return Ok(());
         }
         let last = (self.err.lines().map(str::trim))
             .rfind(|l| !l.is_empty())
             .map(|l| l.trim_start_matches("- "));
-        Err(Error::Failed(last.map_or_else(|| tr!("snap-failed"), sentence)))
+        Err(Failure::Text(last.map_or_else(|| tr!("snap-failed"), sentence)))
     }
 }
 
@@ -353,7 +349,7 @@ pub fn install(
     snaps: &[Update],
     progress: crate::packagekit::Progress<'_>,
     ended: impl FnOnce() + Send + 'static,
-) -> Result<(), Error> {
+) -> Result<(), Failure> {
     install_on(Path::new(SOCKET), ASK_TIMEOUT, snaps, progress, ended)
 }
 
@@ -363,30 +359,30 @@ fn install_on(
     snaps: &[Update],
     progress: crate::packagekit::Progress<'_>,
     ended: impl FnOnce() + Send + 'static,
-) -> Result<(), Error> {
+) -> Result<(), Failure> {
     let snaps: Vec<&Update> = {
         let waiting = lock(&WAITING);
         let open = |u: &&Update| !waiting.contains(&(socket.to_path_buf(), u.id.clone()));
         snaps.iter().filter(open).collect()
     };
     if snaps.is_empty() {
-        return Err(Error::Failed(tr!("snap-prompt-unanswered")));
+        return Err(Failure::Text(tr!("snap-prompt-unanswered")));
     }
     let names: Vec<&str> = snaps.iter().map(|u| u.id.as_str()).collect();
     let body = serde_json::json!({ "action": "refresh", "snaps": names }).to_string();
     progress(Some(0.0), Some(tr!("snap-asking")));
     let mut s = connect(socket, ask_timeout)
         .and_then(|mut s| ask(&mut s, "POST", "/v2/snaps", Some(body.as_bytes())).map(|()| s))
-        .map_err(|e| Error::Failed(unreachable(e)))?;
+        .map_err(|e| Failure::Text(unreachable(e)))?;
     let mut raw = Vec::new();
     let body = match reply(&mut s, &mut raw) {
         Ok(body) => body,
         Err(e) if timed_out(&e) => {
             let open = names.iter().map(|id| (socket.to_path_buf(), id.to_string()));
             wait_late(socket.to_path_buf(), Waiting::new(open.collect()), s, raw, ended);
-            return Err(Error::Failed(tr!("snap-prompt-unanswered")));
+            return Err(Failure::Text(tr!("snap-prompt-unanswered")));
         }
-        Err(e) => return Err(Error::Failed(unreachable(e))),
+        Err(e) => return Err(Failure::Text(unreachable(e))),
     };
     drop(s);
     let Some(id) = parse_started(&body)? else {
@@ -422,7 +418,7 @@ struct Details {
     apps: Vec<HeldApp>,
 }
 
-fn parse_info(body: &[u8]) -> Result<Info, Error> {
+fn parse_info(body: &[u8]) -> Result<Info, Failure> {
     let d: Details = result(envelope(body)?)?;
     Ok(Info {
         runs_by_itself: d.apps.iter().any(|a| a.daemon.is_some()),
@@ -435,9 +431,9 @@ fn parse_info(body: &[u8]) -> Result<Info, Error> {
     })
 }
 
-pub fn info(name: &str) -> Result<Info, Error> {
+pub fn info(name: &str) -> Result<Info, Failure> {
     let path = format!("/v2/snaps/{name}");
-    let body = request(Path::new(SOCKET), "GET", &path, None, TIMEOUT).map_err(Error::Failed)?;
+    let body = request(Path::new(SOCKET), "GET", &path, None, TIMEOUT).map_err(Failure::Text)?;
     parse_info(&body)
 }
 
@@ -473,7 +469,7 @@ struct HeldApp {
 }
 
 /// Leaves out snapd, its bases and what only serves other snaps.
-fn parse_programs(body: &[u8]) -> Result<Vec<Program>, Error> {
+fn parse_programs(body: &[u8]) -> Result<Vec<Program>, Failure> {
     let snaps: Vec<Held> = result(envelope(body)?)?;
     Ok((snaps.into_iter())
         .filter(|s| s.kind == "app" && s.apps.iter().any(|a| a.daemon.is_none()))
@@ -489,13 +485,13 @@ fn parse_programs(body: &[u8]) -> Result<Vec<Program>, Error> {
         .collect())
 }
 
-pub fn programs() -> Result<Vec<Program>, Error> {
+pub fn programs() -> Result<Vec<Program>, Failure> {
     let body = request(Path::new(SOCKET), "GET", "/v2/snaps", None, TIMEOUT);
-    parse_programs(&body.map_err(Error::Failed)?)
+    parse_programs(&body.map_err(Failure::Text)?)
 }
 
 /// snapd removes it even after this gave up, so this waits as long as a prompt may stand.
-pub fn remove(name: &str, progress: crate::packagekit::Progress<'_>) -> Result<(), Error> {
+pub fn remove(name: &str, progress: crate::packagekit::Progress<'_>) -> Result<(), Failure> {
     remove_on(Path::new(SOCKET), LATE_ASK, name, progress)
 }
 
@@ -504,12 +500,12 @@ fn remove_on(
     ask_timeout: Duration,
     name: &str,
     progress: crate::packagekit::Progress<'_>,
-) -> Result<(), Error> {
+) -> Result<(), Failure> {
     let path = format!("/v2/snaps/{name}");
     progress(None, Some(tr!("snap-remove-asking")));
     let ask = Some(br#"{"action":"remove"}"#.as_slice());
     let body = send(socket, "POST", &path, ask, ask_timeout).map_err(|e| {
-        Error::Failed(match timed_out(&e) {
+        Failure::Text(match timed_out(&e) {
             true => tr!("snap-remove-unanswered"),
             false => unreachable(e),
         })
@@ -555,7 +551,7 @@ fn wait_late(
     let late = move || {
         let started = (s.set_read_timeout(Some(LATE_ASK)))
             .and_then(|()| reply(&mut s, &mut raw))
-            .map_err(|e| Error::Failed(unreachable(e)))
+            .map_err(|e| Failure::Text(unreachable(e)))
             .and_then(|body| parse_started(&body));
         drop(s);
         let done = match started {
@@ -564,8 +560,8 @@ fn wait_late(
         };
         match done {
             Ok(()) => log::info!("the snap refresh answered late is over"),
-            Err(Error::Dismissed) => log::info!("the late snap password prompt was dismissed"),
-            Err(Error::Failed(why)) => log::warn!("the snap refresh answered late: {why}"),
+            Err(Failure::Dismissed) => log::info!("the late snap password prompt was dismissed"),
+            Err(Failure::Text(why)) => log::warn!("the snap refresh answered late: {why}"),
         }
         drop(held);
         ended();
@@ -573,7 +569,7 @@ fn wait_late(
     reprisebus::thread::start("reprise-updates-snap", late);
 }
 
-fn follow(socket: &Path, id: &str, running: &mut dyn FnMut(&Change)) -> Result<(), Error> {
+fn follow(socket: &Path, id: &str, running: &mut dyn FnMut(&Change)) -> Result<(), Failure> {
     let path = format!("/v2/changes/{id}");
     let mut follow = Follow::new(Instant::now());
     loop {
@@ -605,13 +601,13 @@ impl Follow {
         &mut self,
         reply: Result<Vec<u8>, String>,
         now: Instant,
-    ) -> ControlFlow<Result<(), Error>, Option<Change>> {
+    ) -> ControlFlow<Result<(), Failure>, Option<Change>> {
         let body = match reply {
             Ok(body) => body,
             Err(why) => {
                 let down = *self.down.get_or_insert(now);
                 if now.duration_since(down) > UNREACHABLE {
-                    return ControlFlow::Break(Err(Error::Failed(why)));
+                    return ControlFlow::Break(Err(Failure::Text(why)));
                 }
                 return ControlFlow::Continue(None);
             }
@@ -627,7 +623,7 @@ impl Follow {
         if body != self.last {
             (self.last, self.moved) = (body, now);
         } else if now.duration_since(self.moved) > STALL {
-            return ControlFlow::Break(Err(Error::Failed(tr!("snap-stalled"))));
+            return ControlFlow::Break(Err(Failure::Text(tr!("snap-stalled"))));
         }
         ControlFlow::Continue(Some(change))
     }

@@ -292,6 +292,15 @@ pub enum Failure {
     Text(String),
 }
 
+impl From<crate::model::Failure> for Failure {
+    fn from(e: crate::model::Failure) -> Failure {
+        match e {
+            crate::model::Failure::Dismissed => Failure::Dismissed,
+            crate::model::Failure::Text(why) => Failure::Text(why),
+        }
+    }
+}
+
 /// What stops a running job: a PackageKit transaction's path or a `flatpak` process's pidfd.
 #[derive(Debug, Default)]
 struct Stopper {
@@ -395,10 +404,10 @@ fn pk_text(e: packagekit::Error, verb: Verb) -> String {
     }
 }
 
-fn snap_text(e: snap::Error) -> String {
+fn snap_text(e: crate::model::Failure) -> String {
     match e {
-        snap::Error::Failed(why) => why,
-        snap::Error::Dismissed => tr!("installer-password-dismissed"),
+        crate::model::Failure::Text(why) => why,
+        crate::model::Failure::Dismissed => tr!("installer-password-dismissed"),
     }
 }
 
@@ -1135,10 +1144,7 @@ fn run(
     let done = match (plan, conn) {
         (Plan::Nothing, _) => Err(Failure::Text(tr!("installer-nothing-to-do"))),
         (Plan::Pacman { file, .. }, _) => {
-            pkgfile::pacman_install(file, &mut |f, s| report(Some(f), s)).map_err(|e| match e {
-                pkgfile::PacmanError::Dismissed => Failure::Dismissed,
-                pkgfile::PacmanError::Failed(t) => Failure::Text(t),
-            })
+            pkgfile::pacman_install(file, &mut |f, s| report(Some(f), s)).map_err(Failure::from)
         }
         (Plan::Launcher(file), _) => reprisefs::software::remove_launcher(file)
             .map_err(|e| Failure::Text(tr!("installer-launcher-failed", why = e.to_string()))),
@@ -1150,10 +1156,7 @@ fn run(
             let stays = || report(None, Some(tr!("installer-doing-wine-stays")));
             wineprograms::uninstall(prefix, key, handoff, stays).map_err(Failure::Text)
         }
-        (Plan::Snap(name), _) => snap::remove(name, &mut report).map_err(|e| match e {
-            snap::Error::Dismissed => Failure::Dismissed,
-            snap::Error::Failed(why) => Failure::Text(why),
-        }),
+        (Plan::Snap(name), _) => snap::remove(name, &mut report).map_err(Failure::from),
         (Plan::Flatpak { at, args }, _) => {
             let run = FlatpakRun { args, source: None, app: None, known };
             run_flatpak(*at, run, verb, &mut report, poster, stop)

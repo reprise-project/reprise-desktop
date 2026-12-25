@@ -475,7 +475,7 @@ fn first_icon(entries: &startplace::Entries, shown: &HashMap<PathBuf, AppEntry>)
     files.values().find_map(|&f| shown.get(f)?.icon.clone())
 }
 
-fn snaps(shown: &HashMap<PathBuf, AppEntry>) -> Result<Vec<Program>, snap::Error> {
+fn snaps(shown: &HashMap<PathBuf, AppEntry>) -> Result<Vec<Program>, crate::model::Failure> {
     Ok((snap::programs()?.into_iter())
         .map(|s| Program {
             icon: s.files.iter().find_map(|f| shown.get(f)?.icon.clone()),

@@ -14,8 +14,6 @@ pub struct Paths {
     pub modules: PathBuf,
     pub release: String,
     pub flag: PathBuf,
-    /// The packages that asked for the restart, one per line, beside `flag`.
-    pub pkgs: PathBuf,
     /// The installed `reprise`, whose `--version` is compared with `session`: the file the
     /// session's compositor started from ([`reprisefs::sysinfo::EXE_ENV`]), else the one on PATH.
     pub installed: PathBuf,
@@ -37,7 +35,6 @@ impl Paths {
             modules: "/usr/lib/modules".into(),
             release: release.trim().to_string(),
             flag: "/run/reboot-required".into(),
-            pkgs: "/run/reboot-required.pkgs".into(),
             installed: std::env::var_os(reprisefs::sysinfo::EXE_ENV)
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
@@ -51,7 +48,7 @@ impl Paths {
         if modules_gone(&self.modules, &self.release) {
             return Some(Due::System);
         }
-        if self.flag.exists() && !only_reprise_asked(&self.pkgs) {
+        if self.flag.exists() {
             return Some(Due::System);
         }
         let session = self.session.as_deref()?;
@@ -60,15 +57,6 @@ impl Paths {
             _ => None,
         }
     }
-}
-
-/// What older Reprise packages wrote into `reboot-required.pkgs`; the version check covers it.
-const PACKAGE: &str = "reprise";
-
-fn only_reprise_asked(pkgs: &Path) -> bool {
-    let pkgs = std::fs::read_to_string(pkgs).unwrap_or_default();
-    let mut named = pkgs.lines().map(str::trim).filter(|l| !l.is_empty());
-    named.next() == Some(PACKAGE) && named.all(|p| p == PACKAGE)
 }
 
 const VERSION_WAIT: Duration = Duration::from_secs(5);
@@ -120,7 +108,6 @@ fn modules_gone(modules: &Path, release: &str) -> bool {
 /// Calls `changed` at once and then on each change; returns only when inotify fails.
 pub fn watch(paths: &Paths, mut changed: impl FnMut(Option<Due>)) -> io::Result<()> {
     let mut inotify = Inotify::init()?;
-    // CLOSE_WRITE for a package list appended to in place.
     let mask = WatchMask::CREATE
         | WatchMask::DELETE
         | WatchMask::MOVED_FROM
@@ -132,7 +119,7 @@ pub fn watch(paths: &Paths, mut changed: impl FnMut(Option<Due>)) -> io::Result<
     }
     // A package replaces the binary by a rename or by writing it in place.
     let mut names = Vec::new();
-    for path in [&paths.flag, &paths.pkgs, &paths.installed] {
+    for path in [&paths.flag, &paths.installed] {
         let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
             continue;
         };
@@ -212,7 +199,6 @@ mod tests {
             modules: dir.join("modules"),
             release: "6.17.1-1".into(),
             flag: dir.join("run/reboot-required"),
-            pkgs: dir.join("run/reboot-required.pkgs"),
             installed: dir.join("bin/reprise"),
             session: Some("0.2.0 (abc)".into()),
         };
@@ -261,28 +247,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn another_packages_flag_is_due_a_restart_in_a_current_session() {
-        let dir = scratch("pkgs");
-        let p = paths(&dir);
-        std::fs::create_dir(p.modules.join("6.17.1-1")).unwrap();
-        std::fs::write(&p.flag, "").unwrap();
-        std::fs::write(&p.pkgs, "linux-firmware\n").unwrap();
-        assert_eq!(p.due(), Some(Due::System));
-        std::fs::write(&p.pkgs, "").unwrap();
-        assert_eq!(p.due(), Some(Due::System), "no package named");
-        std::fs::write(&p.pkgs, "reprise\nlinux-firmware\n").unwrap();
-        assert_eq!(p.due(), Some(Due::System), "another package asked too");
-        std::fs::write(&p.pkgs, "reprise\n").unwrap();
-        assert_eq!(p.due(), None, "only reprise is named: the versions decide");
-        install(&p, "0.2.0 (def)");
-        assert_eq!(p.due(), Some(Due::Reprise));
-        std::fs::remove_dir(p.modules.join("6.17.1-1")).unwrap();
-        std::fs::create_dir(p.modules.join("6.17.2-1")).unwrap();
-        assert_eq!(p.due(), Some(Due::System), "the kernel went too");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
     /// A kernel update empties the running release's folder, removes it, then makes the new one.
     #[test]
     fn the_watch_tells_of_a_kernel_update_a_flag_file_and_a_reprise_upgrade() {
@@ -308,9 +272,8 @@ mod tests {
         assert_eq!(next(), Ok(None), "the release is back and the flag gone");
         install(&p, "0.2.0 (def)");
         assert_eq!(next(), Ok(Some(Due::Reprise)), "a new build installed");
-        std::fs::write(&p.pkgs, "systemd\n").unwrap();
         std::fs::write(&p.flag, "").unwrap();
-        assert_eq!(next(), Ok(Some(Due::System)), "another package's flag");
+        assert_eq!(next(), Ok(Some(Due::System)), "a package's flag");
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }

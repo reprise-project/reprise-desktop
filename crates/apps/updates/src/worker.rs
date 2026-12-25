@@ -14,7 +14,9 @@ use zbus::Connection;
 
 use crate::access::Access;
 use crate::flatpakrun::Stop;
-use crate::model::{self, Fetch, Found, Group, Install, Op, Origin, Request, Restart, Update};
+use crate::model::{
+    self, Failure, Fetch, Found, Group, Install, Op, Origin, Request, Restart, Update,
+};
 use crate::{flatpak, fwupd, packagekit, snap};
 
 const FIRST_CHECK: Duration = Duration::from_secs(90);
@@ -81,12 +83,6 @@ pub struct Outcome {
     pub dismissed: bool,
     /// The name of each program that got access its line did not tell, and that access.
     pub late: Vec<(String, BTreeSet<Access>)>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Failure {
-    Dismissed,
-    Text(String),
 }
 
 /// How a stage ended. One Flatpak run can go through in part.
@@ -234,10 +230,7 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                     skipping = step.skipped;
                     let Some(fetch) = step.run else { continue };
                     checked = true;
-                    poster.post(Msg::Checking);
-                    let found =
-                        zbus::block_on(check(conn.as_ref(), fetch, &mut read, &mut snaps, &poster));
-                    poster.post(Msg::Checked(found));
+                    zbus::block_on(check(conn.as_ref(), fetch, &mut read, &mut snaps, &poster));
                 }
                 Job::Changed(group, at) => {
                     if !takes_change(&read, group, at, &mut snaps) {
@@ -245,15 +238,13 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                     }
                     log::info!("{group:?} changed; checking");
                     checked = true;
-                    poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(
+                    zbus::block_on(check(
                         conn.as_ref(),
                         reread(metered()),
                         &mut read,
                         &mut snaps,
                         &poster,
                     ));
-                    poster.post(Msg::Checked(found));
                 }
                 Job::Install(updates, allowed) => {
                     let done = match unpicked(&updates, &allowed) {
@@ -271,15 +262,13 @@ fn run_jobs(rx: Receiver<Job>, jobs: Jobs, poster: Poster, first: Duration) {
                         }
                     };
                     poster.post(Msg::Installed(done));
-                    poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(
+                    zbus::block_on(check(
                         conn.as_ref(),
                         reread(metered()),
                         &mut read,
                         &mut snaps,
                         &poster,
                     ));
-                    poster.post(Msg::Checked(found));
                 }
             }
         }
@@ -383,7 +372,8 @@ async fn check(
     read: &mut Read,
     snaps: &mut Option<Vec<Update>>,
     poster: &Poster,
-) -> Found {
+) {
+    poster.post(Msg::Checking);
     let refresh = fetch >= Fetch::Due;
     let mut found = Found::new();
     if let Some(c) = conn {
@@ -453,7 +443,7 @@ async fn check(
             Err(fwupd::Error::Dismissed) => {}
         }
     }
-    found
+    poster.post(Msg::Checked(found));
 }
 
 /// A snap install changes snapd's refresh list, so the next check asks for it again.
@@ -593,12 +583,7 @@ async fn install(
             (Stage::Snap(snaps), _) => {
                 let jobs = jobs.clone();
                 let ended = move || jobs.send(Job::Changed(Group::Snap, Instant::now()));
-                (snap::install(&snaps, &mut report, ended).map(|()| Restart::None))
-                    .map_err(|e| match e {
-                        snap::Error::Dismissed => Failure::Dismissed,
-                        snap::Error::Failed(e) => Failure::Text(e),
-                    })
-                    .into()
+                snap::install(&snaps, &mut report, ended).map(|()| Restart::None).into()
             }
             (_, None) => Err(Failure::Text(tr!("install-no-bus"))).into(),
             (Stage::Packages(ids), Some(c)) => (packagekit::install(c, ids, &mut report).await)
