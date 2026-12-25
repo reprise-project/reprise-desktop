@@ -349,7 +349,7 @@ dlg-pin-remove-question = { $pin ->
    *[icon] Do you want to remove this icon?
 }
 # A click on a button, icon or entry whose program was uninstalled or moved; $name is its own.
-dlg-pin-program-gone = Cannot start "{ $name }": the program is not there. It was uninstalled, moved or renamed.
+dlg-pin-program-gone = Cannot start "{ $name }": the program is not there. It was uninstalled, moved or renamed, or its drive is not connected.
 # The same for one that opens a file, $file, such as an AppImage.
 dlg-pin-file-gone = Cannot open "{ $name }": the file { $file } is not there. It was moved, renamed or deleted, or its drive is not connected.
 # The same where the folder the program starts in, $folder, is what is missing.

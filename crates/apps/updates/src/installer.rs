@@ -180,6 +180,9 @@ enum Plan {
     Launcher(PathBuf),
     /// Move this AppImage to the Recycle Bin and take its entry out of Start.
     AppImage(PathBuf),
+    /// Take only the entry: the file was not there when the box said so, and is left alone when its
+    /// drive comes back before the answer.
+    AppImageEntry(PathBuf),
     Wine {
         prefix: PathBuf,
         key: String,
@@ -195,7 +198,11 @@ impl Plan {
                 true
             }
             Plan::Flatpak { at, .. } | Plan::FlatpakRef { at, .. } => *at == Installation::System,
-            Plan::Nothing | Plan::Launcher(_) | Plan::AppImage(_) | Plan::Wine { .. } => false,
+            Plan::Nothing
+            | Plan::Launcher(_)
+            | Plan::AppImage(_)
+            | Plan::AppImageEntry(_)
+            | Plan::Wine { .. } => false,
         }
     }
 
@@ -647,7 +654,7 @@ fn command_note(commands: &[String], unread: &[String], kept: &str) -> String {
     format!("{unchecked} {stops} {kept}")
 }
 
-/// Only the entry goes where the file is gone. One whose drive is away keeps both.
+/// Only the entry goes where the file is not there.
 fn appimage_plan(image: PathBuf, found: &mut Found) -> Plan {
     let size = image.metadata().ok().map(|m| m.len());
     let path = reprisefs::names::shown_line(&image.to_string_lossy(), usize::MAX);
@@ -655,19 +662,20 @@ fn appimage_plan(image: PathBuf, found: &mut Found) -> Plan {
         fact(&tr!("installer-fact-size"), size_text(size)),
         fact(&tr!("installer-fact-source"), tr!("installer-source-appimage")),
     ];
-    found.note = match size {
-        Some(_) => tr!("installer-note-appimage", file = path),
-        None if file_gone(&image) => tr!("installer-note-appimage-gone", file = path),
-        None => {
-            found.note = tr!("installer-note-appimage-away", file = path);
-            return Plan::Nothing;
-        }
-    };
     found.ready = true;
-    Plan::AppImage(image)
+    match size {
+        Some(_) => {
+            found.note = tr!("installer-note-appimage", file = path);
+            Plan::AppImage(image)
+        }
+        None => {
+            found.note = tr!("installer-note-appimage-gone", file = path);
+            Plan::AppImageEntry(image)
+        }
+    }
 }
 
-/// A file that can't go, or may only be away, keeps its entry.
+/// A file that can't go keeps its entry.
 fn remove_appimage(
     image: &Path,
     trash: impl FnOnce(&Path) -> std::io::Result<()>,
@@ -1135,6 +1143,9 @@ fn run(
         (Plan::AppImage(image), _) => {
             remove_appimage(image, to_recycle_bin, reprisefs::appimage::remove)
         }
+        (Plan::AppImageEntry(image), _) => {
+            reprisefs::appimage::remove(image).map_err(|e| Failure::Text(e.to_string()))
+        }
         (Plan::Wine { prefix, key }, _) => {
             report(None, Some(tr!("installer-doing-wine")));
             let stays = || report(None, Some(tr!("installer-doing-wine-stays")));
@@ -1529,7 +1540,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
 /// None keeps the note it asked with; `gone` is [`Found::gone`].
 fn last_note(plan: &Plan, gone: &str) -> Option<String> {
     match plan {
-        Plan::AppImage(_) => Some(tr!("installer-note-kept-files")),
+        Plan::AppImage(_) | Plan::AppImageEntry(_) => Some(tr!("installer-note-kept-files")),
         Plan::Wine { .. } => Some(String::new()),
         Plan::Remove(_) => Some(gone.into()),
         _ => None,
@@ -3004,23 +3015,12 @@ mod tests {
     }
 
     #[test]
-    fn an_appimage_whose_drive_is_away_keeps_its_entry() {
+    fn of_an_appimage_that_is_not_there_only_the_entry_goes() {
         let image = Path::new("/run/media/nobody/no-such-drive/App.AppImage");
-        let mut left = false;
-        let not_found = |_: &Path| Err(std::io::ErrorKind::NotFound.into());
-        let ended = remove_appimage(image, not_found, |_| {
-            left = true;
-            Ok(())
-        });
-        assert!(!left && ended.is_err(), "{ended:?}");
         let mut found = Found::default();
         let plan = appimage_plan(image.into(), &mut found);
-        assert_eq!((found.ready, plan), (false, Plan::Nothing));
-        assert!(found.note.contains("cannot be reached"), "{}", found.note);
-
-        let gone = Path::new("/no/such/folder/App.AppImage");
-        let plan = appimage_plan(gone.into(), &mut found);
-        assert_eq!((found.ready, plan), (true, Plan::AppImage(gone.into())));
+        assert_eq!((found.ready, plan), (true, Plan::AppImageEntry(image.into())));
+        assert!(found.note.contains("or its drive is not connected"), "{}", found.note);
     }
 
     #[test]

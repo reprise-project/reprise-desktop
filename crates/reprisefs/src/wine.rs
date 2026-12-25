@@ -84,9 +84,7 @@ impl Shortcut {
     /// or the drive may be away. An empty drive counts as away.
     fn is_gone(&self) -> bool {
         let drive = self.prefix.join("dosdevices").join(&self.drive);
-        absent(&drive, &self.steps)
-            && !absent(&drive, &self.steps[..1])
-            && apps::file_gone(&drive.join(self.steps.join("/")))
+        absent(&drive, &self.steps) && !absent(&drive, &self.steps[..1])
     }
 }
 

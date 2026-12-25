@@ -2675,7 +2675,7 @@ pub use busstart::{BusStart, bus_entry, bus_start};
 pub use desktopid::DesktopId;
 pub(crate) use gone::own_entry_text;
 pub use gone::{Copies, Gone, file_gone, gone, is_users_entry};
-pub(crate) use gone::{Installed, command_gone, is_below};
+pub(crate) use gone::{command_gone, is_below};
 pub use linked::when_linked_folder_answers;
 pub use plan::{LaunchPlan, PlannedAction, PlannedCommand, Refusal, launch_plan, shown_value};
 pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};
