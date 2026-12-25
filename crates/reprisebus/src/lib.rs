@@ -64,10 +64,12 @@ pub mod view;
 pub mod wifi;
 
 use crate::mutex::lock;
-use futures_util::future::ready;
 use futures_util::stream::{BoxStream, SelectAll, Stream, StreamExt};
 pub use reprisexdg::mutex;
 use std::borrow::Cow;
+use std::future;
+use std::io;
+use std::os::fd::{AsFd, AsRawFd};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use zbus::proxy::CacheProperties;
@@ -137,7 +139,7 @@ pub async fn within<T>(
     call: impl Future<Output = zbus::Result<T>>,
 ) -> zbus::Result<T> {
     or_late(limit, call).await.unwrap_or_else(|| {
-        let e = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        let e = io::Error::from(io::ErrorKind::TimedOut);
         Err(zbus::Error::InputOutput(std::sync::Arc::new(e)))
     })
 }
@@ -154,6 +156,31 @@ pub async fn by<T>(deadline: Instant, fut: impl Future<Output = T>) -> Option<T>
 /// [`by`], None once `limit` has passed.
 pub async fn or_late<T>(limit: Duration, fut: impl Future<Output = T>) -> Option<T> {
     by(Instant::now() + limit, fut).await
+}
+
+/// Which of `events`, or of the poll's own errors, `fd` has within `wait`; 0 when the time is up.
+/// None waits without end. A signal does not end the wait.
+pub fn ready(
+    fd: impl AsFd,
+    events: libc::c_short,
+    wait: Option<Duration>,
+) -> io::Result<libc::c_short> {
+    let end = wait.map(|w| Instant::now() + w);
+    let mut p = libc::pollfd { fd: fd.as_fd().as_raw_fd(), events, revents: 0 };
+    loop {
+        let ms = end.map_or(-1, |end| {
+            let left = end.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000);
+            i32::try_from(left).unwrap_or(i32::MAX)
+        });
+        // SAFETY: `p` is one live pollfd, and `fd` stays open for the call.
+        if unsafe { libc::poll(&mut p, 1, ms) } >= 0 {
+            return Ok(p.revents);
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
 }
 
 /// The program's one session bus connection, made on first use and again once it closes.
@@ -530,7 +557,8 @@ async fn owner_stream(
     match follow(&owners, DBUS).await {
         Ok(s) => {
             let name = name.to_owned();
-            let owners = s.filter_map(move |m| ready(m.ok().and_then(|m| owner_item(m, &name))));
+            let owners =
+                s.filter_map(move |m| future::ready(m.ok().and_then(|m| owner_item(m, &name))));
             items.push(owners.boxed());
         }
         Err(e) => {
@@ -548,7 +576,7 @@ async fn owner_stream(
             early.extend(accept(&mut owner, item, name, addressed));
         });
         match added.await {
-            Ok(s) => items.push(s.filter_map(|m| ready(m.ok().map(Item::Message))).boxed()),
+            Ok(s) => items.push(s.filter_map(|m| future::ready(m.ok().map(Item::Message))).boxed()),
             Err(e) => {
                 log::warn!("cannot watch {on:?} of {name}: {e}");
                 failed.get_or_insert(e);
@@ -557,8 +585,8 @@ async fn owner_stream(
     }
     let name = name.to_owned();
     let later = items
-        .scan(owner, move |owner, item| ready(Some(accept(owner, item, &name, addressed))))
-        .filter_map(ready);
+        .scan(owner, move |owner, item| future::ready(Some(accept(owner, item, &name, addressed))))
+        .filter_map(future::ready);
     let signals = futures_util::stream::iter(early).chain(later).boxed();
     (signals, failed)
 }
@@ -566,6 +594,30 @@ async fn owner_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_on_a_descriptor_goes_on_after_a_signal() {
+        use std::os::unix::thread::JoinHandleExt;
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static HITS: AtomicU32 = AtomicU32::new(0);
+        extern "C" fn hit(_: libc::c_int) {
+            HITS.fetch_add(1, Ordering::Relaxed);
+        }
+        // SAFETY: the handler only counts, and no other test here uses the signal.
+        unsafe { libc::signal(libc::SIGUSR2, hit as *const () as libc::sighandler_t) };
+        let (read, write) = io::pipe().unwrap();
+        assert_eq!(ready(&read, libc::POLLIN, Some(Duration::from_micros(1))).unwrap(), 0);
+        let waits = std::thread::spawn(move || ready(&read, libc::POLLIN, None));
+        for n in 1..=50 {
+            // SAFETY: the thread is joined below, so its handle still names it.
+            unsafe { libc::pthread_kill(waits.as_pthread_t(), libc::SIGUSR2) };
+            while HITS.load(Ordering::Relaxed) < n && !waits.is_finished() {
+                std::thread::yield_now();
+            }
+        }
+        drop(write);
+        assert_eq!(waits.join().unwrap().unwrap(), libc::POLLHUP);
+    }
 
     #[test]
     fn only_the_current_owner_is_the_sender() {

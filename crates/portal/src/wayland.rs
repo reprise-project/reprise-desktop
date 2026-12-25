@@ -682,21 +682,11 @@ fn pump(
         // Events were queued between the dispatch and here.
         return Ok(());
     };
-    let mut pfd = libc::pollfd {
-        fd: guard.connection_fd().as_raw_fd(),
-        events: if unflushed { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN },
-        revents: 0,
-    };
-    let ms = left.as_millis().min(i32::MAX as u128) as i32;
-    // SAFETY: `pfd` is one valid pollfd for the call, and the guard
-    // keeps its fd open.
-    let n = unsafe { libc::poll(&mut pfd, 1, ms) };
-    if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-        return Err(CaptureError::Gone);
-    }
-    if n <= 0 || pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) == 0 {
-        // Timed out, interrupted or only writable: the next round checks the caller's deadline.
-        drop(guard);
+    let events = if unflushed { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN };
+    let got = reprisebus::ready(guard.connection_fd(), events, Some(left))
+        .map_err(|_| CaptureError::Gone)?;
+    if got & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) == 0 {
+        // Timed out or only writable: the next round checks the caller's deadline.
         return Ok(());
     }
     match guard.read() {

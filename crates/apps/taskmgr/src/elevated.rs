@@ -143,26 +143,9 @@ impl Drop for Helper {
 }
 
 fn exits_within(child: &Child, wait: Duration) -> bool {
-    // SAFETY: pidfd_open takes a pid and flags, no pointers. The child is not reaped yet, so its
-    // pid names it.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id() as libc::pid_t, 0) };
-    let Ok(fd) = i32::try_from(fd) else {
-        return false;
-    };
-    if fd < 0 {
-        return false;
-    }
-    // SAFETY: the kernel just returned this descriptor, owned by nothing else.
-    let pidfd = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) };
-    let mut p = libc::pollfd { fd: pidfd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    let ms = libc::c_int::try_from(wait.as_millis()).unwrap_or(libc::c_int::MAX);
-    loop {
-        // SAFETY: `p` is one live pollfd.
-        match unsafe { libc::poll(&mut p, 1, ms) } {
-            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {}
-            n => return n == 1,
-        }
-    }
+    // The child is not reaped yet, so its pid names it.
+    let pidfd = reprisebus::pidfd::open(child.id());
+    pidfd.is_ok_and(|fd| matches!(reprisebus::ready(fd, libc::POLLIN, Some(wait)), Ok(1..)))
 }
 
 /// The least wait between asks while a socket is new.
