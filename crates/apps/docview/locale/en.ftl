@@ -59,13 +59,8 @@ side-thumbnails = Thumbnails
 side-bookmarks = Bookmarks
 
 ## Edit > Copy
-# size is in megabytes; lost is how many pages before the cut could not be read and were left out.
-copy-cut =
-    { $lost ->
-        [0] The selection holds too much text to copy. Only its first { $size } MB was copied.
-        [one] The selection holds too much text to copy. Only its first { $size } MB was copied, and the text of one page in it could not be read and was left out.
-       *[other] The selection holds too much text to copy. Only its first { $size } MB was copied, and the text of { $lost } pages in it could not be read and was left out.
-    }
+# size is in megabytes. copy-lost may stand under it.
+copy-cut = The selection holds too much text to copy. Only its first { $size } MB was copied.
 copy-lost =
     { $count ->
         [one] The text of one page could not be read and was left out of the copy.

@@ -275,16 +275,17 @@ impl Viewer {
         }
         c.text.truncate(c.text.floor_char_boundary(most));
         c.text.truncate(c.text.trim_end_matches(['\n', ' ']).len());
-        let said = match (cut, c.lost) {
-            _ if !c.clipboard => None,
-            (true, n) => Some(tr!("copy-cut", size = most >> 20, lost = n)),
-            (false, 0) => None,
-            (false, n) => Some(tr!("copy-lost", count = n)),
-        };
-        let boxed = said.is_some();
-        if let Some(text) = said {
+        let said: Vec<String> = [
+            cut.then(|| tr!("copy-cut", size = most >> 20)),
+            (c.lost > 0).then(|| tr!("copy-lost", count = c.lost)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let boxed = c.clipboard && !said.is_empty();
+        if boxed {
             let icon = self.warn_icon.clone();
-            self.error.inform_over(MAIN, &tr!("name"), text, icon);
+            self.error.inform_over(MAIN, &tr!("name"), said.join("\n"), icon);
         }
         let text = (!c.text.is_empty()).then_some(c.text);
         let (copy, copy_primary) = match (c.clipboard, c.primary) {
