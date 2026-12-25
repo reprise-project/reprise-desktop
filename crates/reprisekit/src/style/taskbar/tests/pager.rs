@@ -52,45 +52,65 @@ fn a_glass_pager_lights_the_current_desktop_with_a_line_over_its_foot() {
     }
 }
 
+/// A bar of four desktops at scale `sc`, the second one current, and its pager cells.
+fn pager_row(theme: &Theme, sc: i32, set: impl FnOnce(&mut TaskbarState)) -> (Canvas, Vec<Rect>) {
+    let s = theme.look.style().unwrap();
+    let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
+    let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
+    layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
+    let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
+    let text = TextRenderer::load(&theme.fonts);
+    let start = TextRenderer::load(&s.start_text.font());
+    let mut st = state_with_tasks(&[]);
+    st.pager = vec![crate::taskbar::PagerButton::default(); 4];
+    st.pager[1].current = true;
+    st.pager_mark = crate::taskbar::PagerMark::Light;
+    set(&mut st);
+    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
+    (c, layout.pager.clone())
+}
+
 #[test]
 fn glass_pager_pins() {
-    use crate::taskbar::PagerMark;
     crate::pins::fonts();
-    let mut got = Vec::new();
-    for small in [false, true] {
-        for pct in [100, 200] {
+    let pager = |theme: &Theme, sc, set: &dyn Fn(&mut TaskbarState)| {
+        let (c, cells) = pager_row(theme, sc, set);
+        let r = Rect::new(cells[0].x, 0, cells[3].right() - cells[0].x, c.height as i32);
+        crate::pins::fnv(&c.copy_rect(r))
+    };
+    let (mut hot, mut drop, mut asking) = (Vec::new(), Vec::new(), Vec::new());
+    for (small, bar) in [(false, 40), (true, 30)] {
+        let mut theme = theme_for(Interface::Glass);
+        if small {
+            crate::interfaces::small_bar(&mut theme, &Default::default());
+        }
+        for (pct, sc) in [(100, 1), (100, 2), (200, 1), (200, 2)] {
+            let theme = theme.clone().with_text_size(pct);
+            let got = pager(&theme, sc, &|st| st.pager_hot = Some(2));
+            hot.push((format!("{bar} px bar {pct}% s{sc}"), got));
+        }
+        for sc in [1, 2] {
+            let (c, cells) = pager_row(&theme, sc, |st| st.pager_drop = Some(2));
+            drop.push((format!("{bar} px bar s{sc}"), crate::pins::fnv(&c.copy_rect(cells[2]))));
+        }
+    }
+    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
+        for mark in crate::taskbar::PagerMark::ALL {
             for sc in [1, 2] {
-                let mut theme = theme_for(Interface::Glass);
-                if small {
-                    crate::interfaces::small_bar(&mut theme, &Default::default());
-                }
-                let theme = theme.with_text_size(pct);
-                let s = theme.look.style().unwrap();
-                let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
-                let mut layout =
-                    TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-                layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
-                let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
-                let text = TextRenderer::load(&theme.fonts);
-                let start = TextRenderer::load(&s.start_text.font());
-                let mut st = state_with_tasks(&[]);
-                st.pager = vec![crate::taskbar::PagerButton::default(); 4];
-                st.pager[1].current = true;
-                st.pager_hot = Some(2);
-                st.pager_mark = PagerMark::Light;
-                let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-                draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-                let (first, last) = (layout.pager[0], layout.pager[3]);
-                let cells = Rect::new(first.x, 0, last.right() - first.x, layout.height);
-                let bar = if small { 30 } else { 40 };
-                got.push((
-                    format!("{bar} px bar {pct}% s{sc}"),
-                    crate::pins::fnv(&c.copy_rect(cells)),
-                ));
+                let got = pager(&glass_theme(mode, false), sc, &|st| {
+                    st.pager[2].attention = true;
+                    st.pager[2].occupied = true;
+                    st.pager_hot = Some(2);
+                    st.pager_mark = mark;
+                });
+                asking.push((format!("{mode:?} {} s{sc}", mark.name()), got));
             }
         }
     }
-    crate::pins::check("glass/pager", &got);
+    crate::pins::check("glass/pager", &hot);
+    crate::pins::check("glass/pager-drop", &drop);
+    crate::pins::check("glass/pager_attention", &asking);
 }
 
 #[test]
@@ -127,42 +147,6 @@ fn a_glass_pager_drop_target_takes_the_hot_tile_under_the_light_mark() {
             );
         }
     }
-}
-
-#[test]
-fn glass_pager_drop_pins() {
-    use crate::taskbar::PagerMark;
-    crate::pins::fonts();
-    let mut got = Vec::new();
-    for small in [false, true] {
-        for sc in [1, 2] {
-            let mut theme = theme_for(Interface::Glass);
-            if small {
-                crate::interfaces::small_bar(&mut theme, &Default::default());
-            }
-            let s = theme.look.style().unwrap();
-            let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
-            let mut layout =
-                TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-            layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
-            let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
-            let text = TextRenderer::load(&theme.fonts);
-            let start = TextRenderer::load(&s.start_text.font());
-            let mut st = state_with_tasks(&[]);
-            st.pager = vec![crate::taskbar::PagerButton::default(); 4];
-            st.pager[1].current = true;
-            st.pager_drop = Some(2);
-            st.pager_mark = PagerMark::Light;
-            let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-            draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-            let bar = if small { 30 } else { 40 };
-            got.push((
-                format!("{bar} px bar s{sc}"),
-                crate::pins::fnv(&c.copy_rect(layout.pager[2])),
-            ));
-        }
-    }
-    crate::pins::check("glass/pager-drop", &got);
 }
 
 #[test]
@@ -309,44 +293,6 @@ fn an_asking_blue_pager_cell_is_an_attention_button() {
     for (x, y) in [(r.x + 1, r.y + 2), (r.right() - 1, r.bottom() - 1)] {
         assert_eq!(c.get(x, y), want.get(x, y), "({x}, {y})");
     }
-}
-
-#[test]
-fn glass_pager_attention_pins() {
-    use crate::taskbar::PagerMark;
-    crate::pins::fonts();
-    let mut got = Vec::new();
-    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        for mark in PagerMark::ALL {
-            for sc in [1, 2] {
-                let theme = glass_theme(mode, false);
-                let s = theme.look.style().unwrap();
-                let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
-                let mut layout =
-                    TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
-                layout.lay_tasks(&theme.metrics, &s.taskbar, &[], crate::taskbar::TaskRow::Icons);
-                let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
-                let text = TextRenderer::load(&theme.fonts);
-                let start = TextRenderer::load(&s.start_text.font());
-                let mut st = state_with_tasks(&[]);
-                st.pager = vec![crate::taskbar::PagerButton::default(); 4];
-                st.pager[1].current = true;
-                st.pager[2].attention = true;
-                st.pager[2].occupied = true;
-                st.pager_hot = Some(2);
-                st.pager_mark = mark;
-                let mut c = Canvas::new(layout.width as u32, layout.height as u32);
-                draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-                let (first, last) = (layout.pager[0], layout.pager[3]);
-                let cells = Rect::new(first.x, 0, last.right() - first.x, layout.height);
-                got.push((
-                    format!("{mode:?} {} s{sc}", mark.name()),
-                    crate::pins::fnv(&c.copy_rect(cells)),
-                ));
-            }
-        }
-    }
-    crate::pins::check("glass/pager_attention", &got);
 }
 
 #[test]

@@ -334,38 +334,16 @@ fn hidden_line(interface: Interface, edge: Edge) -> (Canvas, Canvas, std::ops::R
 }
 
 #[test]
-fn a_hidden_blue_bar_leaves_its_two_inner_bar_rows_on_screen() {
-    for edge in [Edge::Bottom, Edge::Top] {
-        let (got, want, xs) = hidden_line(Interface::Blue, edge);
-        assert_eq!((got.width, got.height), (800, 2), "{edge:?}");
-        assert_eq!(
-            same_columns(&got, &want, xs.clone()),
-            Ok(()),
-            "{edge:?}: the line is the bar's own gradient rows"
-        );
-        assert_ne!(
-            got.get(xs.start, 0),
-            got.get(xs.start, 1),
-            "{edge:?}: two rows of the gradient"
-        );
-    }
-}
-
-#[test]
-fn a_hidden_glass_bar_leaves_its_dark_and_light_lines_on_screen() {
-    for edge in [Edge::Bottom, Edge::Top] {
-        let (got, want, xs) = hidden_line(Interface::Glass, edge);
-        assert_eq!((got.width, got.height), (800, 2), "{edge:?}");
-        assert_eq!(
-            same_columns(&got, &want, xs.clone()),
-            Ok(()),
-            "{edge:?}: the line is the bar's own two edge lines"
-        );
-        assert_ne!(got.get(xs.start, 0) >> 24, 0, "{edge:?}: the line shows");
-        assert_ne!(
-            got.get(xs.start, 0),
-            got.get(xs.start, 1),
-            "{edge:?}: a dark line and a light one"
-        );
+fn a_hidden_bar_leaves_its_two_inner_rows_on_screen() {
+    for interface in [Interface::Blue, Interface::Glass] {
+        for edge in [Edge::Bottom, Edge::Top] {
+            let what = format!("{interface:?} {edge:?}");
+            let (got, want, xs) = hidden_line(interface, edge);
+            assert_eq!((got.width, got.height), (800, 2), "{what}");
+            assert_eq!(same_columns(&got, &want, xs.clone()), Ok(()), "{what}: the bar's own rows");
+            let (first, second) = (got.get(xs.start, 0), got.get(xs.start, 1));
+            assert_ne!(first >> 24, 0, "{what}: the line shows");
+            assert_ne!(first, second, "{what}: two rows");
+        }
     }
 }

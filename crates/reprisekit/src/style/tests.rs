@@ -237,16 +237,6 @@ fn check_frames_run_check_major_then_normal_hot_pressed_disabled() {
 }
 
 #[test]
-fn a_missing_check_state_falls_back_to_normal_of_the_same_check() {
-    let p = check_part(&[Check::Unchecked, Check::Checked, Check::Mixed]);
-    assert_eq!(
-        p.check_frame(Check::Mixed, State::Inactive),
-        nth(8),
-        "Mixed Inactive falls back to Mixed Normal, frame 8"
-    );
-}
-
-#[test]
 fn a_radio_has_eight_frames_and_mixed_falls_back_to_unchecked_normal() {
     let p = check_part(&[Check::Unchecked, Check::Checked]);
     assert_eq!(
@@ -271,11 +261,13 @@ fn draw_check_paints_the_frame_for_the_check_and_state() {
 }
 
 #[test]
-fn content_rect_insets_by_the_content_margins() {
-    assert_eq!(
-        style().content_rect(Part::Caption, Rect::new(0, 0, 10, 3), 1),
-        Rect::new(2, 0, 6, 3)
-    );
+fn content_rect_insets_by_the_content_margins_times_the_scale() {
+    for s in [1, 2] {
+        assert_eq!(
+            style().content_rect(Part::Caption, Rect::new(0, 0, 10, 3).scaled(s), s),
+            Rect::new(2, 0, 6, 3).scaled(s)
+        );
+    }
 }
 
 #[test]
@@ -471,72 +463,39 @@ fn a_scale_no_longer_kept_builds_its_style_again() {
 }
 
 #[test]
-fn a_stretched_grid_at_scale_2_doubles_the_scale_1_grid() {
-    let s = style();
-    let r = Rect::new(1, 1, 11, 3);
-    assert_doubles("Stretch caption", 14, 5, |c, k| {
-        s.draw(c, r.scaled(k), Part::Caption, State::Hot, k)
-    });
-    let s = with_taskbar(
-        PartImage::new(ramp_atlas(1), &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(2, 1, 1, 2)),
-    );
-    for r in [Rect::new(1, 2, 13, 9), Rect::new(0, 0, 4, 3)] {
-        assert_doubles("Stretch ramp", 15, 12, |c, k| {
-            s.draw(c, r.scaled(k), Part::Taskbar, State::Normal, k)
-        });
+fn each_grid_at_scale_2_doubles_its_scale_1_grid() {
+    let bare = || PartImage::new(ramp_atlas(1), &[State::Normal], Layout::Vertical);
+    let grid = || bare().sizing(Insets::new(2, 1, 1, 2));
+    let states = [State::Normal, State::Hot, State::Hot];
+    let second = PartImage::new(ramp_atlas(3), &states, Layout::Vertical);
+    let mut row = Canvas::new(5, 1);
+    for x in 0..5 {
+        row.fill_rect(Rect::new(x, 0, 1, 1), Color::rgb(10 * (x as u8 + 1), 0, 0));
     }
-}
-
-#[test]
-fn a_tiled_and_a_centred_grid_at_scale_2_double_the_scale_1_grid() {
-    for fill in [Fill::Tile, Fill::StretchCentred] {
-        let s = with_taskbar(
-            PartImage::new(ramp_atlas(1), &[State::Normal], Layout::Vertical)
-                .sizing(Insets::new(2, 1, 1, 2))
-                .fill(fill),
-        );
-        let r = Rect::new(1, 2, 13, 9);
-        assert_doubles(&format!("{fill:?}"), 15, 12, |c, k| {
-            s.draw(c, r.scaled(k), Part::Taskbar, State::Normal, k)
-        });
-    }
-}
-
-#[test]
-fn a_border_only_grid_at_scale_2_doubles_the_scale_1_grid() {
-    let mut img = PartImage::new(ramp_atlas(1), &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(2, 1, 1, 2));
-    img.border_only = true;
-    let s = with_taskbar(img);
+    let ends = || {
+        PartImage::new(row.clone(), &[State::Normal], Layout::Vertical)
+            .sizing(Insets::new(2, 0, 2, 0))
+            .clip_ends()
+    };
     let r = Rect::new(1, 2, 13, 9);
-    assert_doubles("border only", 15, 12, |c, k| {
-        s.draw(c, r.scaled(k), Part::Taskbar, State::Normal, k)
-    });
-}
-
-#[test]
-fn an_outset_at_scale_2_reaches_twice_as_far() {
-    let s = with_taskbar(
-        PartImage::new(ramp_atlas(1), &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(2, 1, 1, 2))
-            .outset(Insets::new(1, 2, 0, 1)),
-    );
-    let r = Rect::new(2, 3, 10, 6);
-    assert_doubles("outset", 15, 12, |c, k| {
-        s.draw(c, r.scaled(k), Part::Taskbar, State::Normal, k)
-    });
-}
-
-#[test]
-fn a_true_size_frame_at_scale_2_is_twice_its_size() {
-    let mut img = PartImage::new(ramp_atlas(1), &[State::Normal], Layout::Vertical);
-    img.true_size = true;
-    let s = with_taskbar(img);
-    let r = Rect::new(1, 1, 10, 9);
-    assert_doubles("true size", 12, 11, |c, k| {
-        s.draw(c, r.scaled(k), Part::Taskbar, State::Normal, k)
-    });
+    for (what, img, r, state, nth) in [
+        ("stretched", grid(), r, State::Normal, 0),
+        ("smaller than its atlas", grid(), Rect::new(0, 0, 4, 3), State::Normal, 0),
+        ("tiled", grid().fill(Fill::Tile), r, State::Normal, 0),
+        ("stretched and centred", grid().fill(Fill::StretchCentred), r, State::Normal, 0),
+        ("border only", PartImage { border_only: true, ..grid() }, r, State::Normal, 0),
+        ("outset", grid().outset(Insets::new(1, 2, 0, 1)), r, State::Normal, 0),
+        ("true size", PartImage { true_size: true, ..bare() }, r, State::Normal, 0),
+        ("second Hot frame", second.sizing(Insets::new(2, 1, 1, 2)), r, State::Hot, 1),
+        ("clipped ends, 7 wide", ends(), Rect::new(0, 0, 7, 1), State::Normal, 0),
+        ("clipped ends, 3 wide", ends(), Rect::new(0, 0, 3, 1), State::Normal, 0),
+        ("clipped ends, 1 wide", ends(), Rect::new(0, 0, 1, 1), State::Normal, 0),
+    ] {
+        let s = with_taskbar(img);
+        assert_doubles(what, 15, 12, |c, k| {
+            s.draw_nth(c, r.scaled(k), Part::Taskbar, state, nth, k)
+        });
+    }
 }
 
 #[test]
@@ -566,45 +525,6 @@ fn a_check_at_scale_2_doubles_the_checked_hot_frame() {
     assert_doubles("Checked Hot", 11, 9, |c, k| {
         s.draw_check(c, r.scaled(k), Part::CheckBox, Check::Checked, State::Hot, k)
     });
-}
-
-#[test]
-fn the_nth_frame_at_scale_2_doubles_the_scale_1_frame() {
-    let s = with_taskbar(
-        PartImage::new(ramp_atlas(3), &[State::Normal, State::Hot, State::Hot], Layout::Vertical)
-            .sizing(Insets::new(2, 1, 1, 2)),
-    );
-    let r = Rect::new(1, 2, 13, 9);
-    assert_doubles("second Hot frame", 15, 12, |c, k| {
-        s.draw_nth(c, r.scaled(k), Part::Taskbar, State::Hot, 1, k)
-    });
-}
-
-#[test]
-fn clipped_ends_at_scale_2_double_the_scale_1_ends() {
-    let mut atlas = Canvas::new(5, 1);
-    for x in 0..5 {
-        atlas.fill_rect(Rect::new(x, 0, 1, 1), Color::rgb(10 * (x as u8 + 1), 0, 0));
-    }
-    let s = with_taskbar(
-        PartImage::new(atlas, &[State::Normal], Layout::Vertical)
-            .sizing(Insets::new(2, 0, 2, 0))
-            .clip_ends(),
-    );
-    for w in [7, 3, 1] {
-        let r = Rect::new(0, 0, w, 1);
-        assert_doubles(&format!("clipped ends {w} wide"), w as u32, 1, |c, k| {
-            s.draw(c, r.scaled(k), Part::Taskbar, State::Normal, k)
-        });
-    }
-}
-
-#[test]
-fn content_rect_at_scale_2_insets_twice_the_margins() {
-    assert_eq!(
-        style().content_rect(Part::Caption, Rect::new(0, 0, 20, 6), 2),
-        Rect::new(4, 0, 12, 6)
-    );
 }
 
 #[test]

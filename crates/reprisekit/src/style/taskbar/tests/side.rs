@@ -485,19 +485,18 @@ fn bar_with_popup_cells(
     (draw(&l, &st), under, l)
 }
 
+/// (hot, open) and the state its cell draws in.
+const POPUP_CELLS: [(bool, bool, State); 3] =
+    [(true, false, State::Hot), (false, true, State::Checked), (true, true, State::Checked)];
+
 #[test]
 fn the_more_cell_lights_under_the_pointer_and_is_checked_while_its_menu_is_open() {
-    use crate::taskbar::PopupCell;
-    let cases = [
-        (PopupCell { hot: true, open: false, held: false, ..PopupCell::default() }, State::Hot),
-        (PopupCell { hot: false, open: true, held: false, ..PopupCell::default() }, State::Checked),
-        (PopupCell { hot: true, open: true, held: false, ..PopupCell::default() }, State::Checked),
-    ];
     for interface in [Interface::Blue, Interface::Glass] {
         let theme = theme_for(interface);
         let s = theme.look.style().unwrap();
         for edge in [Edge::Left, Edge::Right] {
-            for (cell, look) in cases {
+            for (hot, open, look) in POPUP_CELLS {
+                let cell = PopupCell { hot, open, ..PopupCell::default() };
                 let (c, mut want, l) =
                     bar_with_popup_cells(interface, edge, 30, |st| st.more = cell);
                 let r = l.more.expect("thirty buttons overrun a 600 px column");
@@ -516,16 +515,11 @@ fn the_more_cell_lights_under_the_pointer_and_is_checked_while_its_menu_is_open(
 
 #[test]
 fn the_chevron_cell_lights_under_the_pointer_and_is_checked_while_its_flyout_is_open() {
-    use crate::taskbar::PopupCell;
-    let cases = [
-        (PopupCell { hot: true, open: false, held: false, ..PopupCell::default() }, State::Hot),
-        (PopupCell { hot: false, open: true, held: false, ..PopupCell::default() }, State::Checked),
-        (PopupCell { hot: true, open: true, held: false, ..PopupCell::default() }, State::Checked),
-    ];
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
     for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
-        for (cell, look) in cases {
+        for (hot, open, look) in POPUP_CELLS {
+            let cell = PopupCell { hot, open, ..PopupCell::default() };
             let (c, mut want, l) =
                 bar_with_popup_cells(Interface::Glass, edge, 1, |st| st.chevron = cell);
             let r = l.chevron.unwrap();
