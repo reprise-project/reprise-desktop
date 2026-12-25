@@ -168,8 +168,18 @@ impl FolderSheet {
 
     /// Takes `settings` saved elsewhere where the user has not changed them here.
     pub fn saved_elsewhere(&mut self, settings: Settings) {
-        if self.pending == self.applied {
-            self.pending = settings;
+        let (p, was) = (&mut self.pending, self.applied);
+        for (here, was, now) in [
+            (&mut p.new_window, was.new_window, settings.new_window),
+            (&mut p.single_click, was.single_click, settings.single_click),
+            (&mut p.show_hidden, was.show_hidden, settings.show_hidden),
+            (&mut p.hide_extensions, was.hide_extensions, settings.hide_extensions),
+            (&mut p.tips, was.tips, settings.tips),
+            (&mut p.cache_thumbnails, was.cache_thumbnails, settings.cache_thumbnails),
+        ] {
+            if *here == was {
+                *here = now;
+            }
         }
         self.applied = settings;
         self.rebuild();
