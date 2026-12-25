@@ -35,6 +35,8 @@ flate2 = "1"
 # Subsets the fonts a printed text embeds in its PDF.
 subsetter = { version = "0.2", default-features = false }
 reprisebus = { path = "../reprisebus" }
+# For the print objects that Document Viewer's renderer sends.
+serde = { workspace = true, features = ["derive"] }
 repriseaudio = { path = "../repriseaudio" }
 
 [dev-dependencies]

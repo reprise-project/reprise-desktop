@@ -109,7 +109,7 @@ impl Copied {
 }
 
 /// A form object drawing over `size` points from its origin.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Form {
     pub id: usize,
     pub size: (f64, f64),

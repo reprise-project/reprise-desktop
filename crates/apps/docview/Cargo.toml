@@ -35,6 +35,7 @@ libc.workspace = true
 log.workspace = true
 memmap2.workspace = true
 serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 toml.workspace = true
 # The version hayro reads fonts with, for a font program's ascent and descent: moves with hayro.
 skrifa = "0.50"

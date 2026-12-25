@@ -1,8 +1,10 @@
 //! The quarter turns clockwise a document's pages show at. A page's text stays in the upright
 //! page's points; [`Turn::point`] and [`Turn::back`] convert.
 
+use serde::{Deserialize, Serialize};
+
 /// Quarter turns clockwise, 0 to 3.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Turn(u8);
 
 impl Turn {

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::client::{Deadlines, OpenError, PageError, Program, Session};
-use crate::proto::{self, Ask, Entry, Opened, Password};
+use crate::proto::{self, Ask, Entry, Opened, Password, Reply, Request};
 use crate::render::{Args, Limits};
 use crate::turn::Turn;
 use crate::worker::{Got, Job, Msg, Worker};
@@ -45,7 +45,7 @@ fn scripted(replies: &[&[u8]], then: &str, dir: &tempfile::TempDir) -> Program {
 /// sooner breaks the pipe the ask goes to.
 fn on_ask(then: &str) -> String {
     let hello = proto::hello(&Password::default()).len();
-    let read = hello + 4 + ASK.to_bytes().len();
+    let read = hello + 4 + proto::frame(&Request::Draw(ASK)).len();
     format!("head -c {read} >/dev/null; {then}")
 }
 
@@ -63,9 +63,7 @@ fn opened_of(n: usize) -> Vec<u8> {
         pages: vec![(612.0, 792.0); n],
         outline: vec![Entry { depth: 0, title: "One".into(), page: Some(0) }],
     };
-    let mut b = Vec::new();
-    proto::write_opened(&mut b, &doc).unwrap();
-    b
+    proto::frame(&Reply::Opened(doc))
 }
 
 const ASK: Ask = Ask { page: 0, scale: 1.0, rect: [0, 0, 2, 1], turn: Turn::UP };
@@ -85,8 +83,7 @@ fn a_renderer_that_never_answers_or_never_reads_is_killed_at_the_deadline() {
 #[test]
 fn a_hostile_opened_reply_ends_the_renderer() {
     let dir = tempfile::tempdir().unwrap();
-    let mut reply = opened_reply();
-    reply[1..5].copy_from_slice(&(proto::MAX_PAGES + 1).to_le_bytes());
+    let reply = opened_of(proto::MAX_PAGES as usize + 1);
     let got = Session::open(&replying(&reply, &dir), &args(), b"%PDF", QUICK);
     let Err(OpenError::Lost(why)) = got else { panic!("lost") };
     assert!(why.contains("page count past its cap"), "{why}");
@@ -136,15 +133,17 @@ fn picture() -> Vec<u8> {
 fn print_preview_then_print_on_another_thread_draws_every_page() {
     use repriseapp::print::Doc;
     let dir = tempfile::tempdir().unwrap();
-    let doc = Opened { pages: vec![(2.0, 1.0); 2], outline: Vec::new() };
-    let mut reply = Vec::new();
-    proto::write_opened(&mut reply, &doc).unwrap();
+    let mut reply = opened_of(2);
     reply.extend(picture());
     reply.extend(picture());
     let program = replying(&reply, &dir);
-    let Doc::Pages { draw, .. } =
-        crate::print::doc(program, QUICK, Arc::new(vec![0; 4]), Password::default(), doc.pages)
-    else {
+    let Doc::Pages { draw, .. } = crate::print::doc(
+        program,
+        QUICK,
+        Arc::new(vec![0; 4]),
+        Password::default(),
+        vec![(2.0, 1.0); 2],
+    ) else {
         panic!("pages")
     };
     let preview = draw.clone();
