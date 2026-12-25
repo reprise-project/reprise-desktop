@@ -17,6 +17,17 @@ pub struct List<R: Rows = Vec<Row>> {
     box_paste: BoxPaste,
 }
 
+/// None for what no list takes: another button, a finger, the pointer leaving.
+pub fn list_input(p: &PointerInput) -> Option<listview::Input> {
+    Some(match *p {
+        PointerInput::Press { x, y, button: BTN_LEFT, .. } => listview::Input::Press(x, y),
+        PointerInput::Motion { x, y } => listview::Input::Motion(x, y),
+        PointerInput::Release { x, y, button: BTN_LEFT, .. } => listview::Input::Release(x, y),
+        PointerInput::Scroll { x, y, rows } => listview::Input::Scroll(x, y, rows),
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     Row(usize),

@@ -29,7 +29,7 @@ use crate::iconjobs::IconWaits;
 use crate::listicons::{ListIcons, ReadIcons};
 use crate::listjob::Job;
 use crate::oneshot::{MsgBox, Outcome};
-use crate::thumbs::{self, Thumbs};
+use crate::thumbs::Thumbs;
 use reprisefs::bincap::{self, ConfirmKind, Plan, TooBig, TooBigStep};
 use reprisefs::dialogops;
 use reprisefs::folders::FolderTable;
@@ -1330,12 +1330,7 @@ impl Host {
             return;
         }
         let cache = *self.cache.get_or_insert_with(|| repriseconf::current().thumbnail_cache);
-        self.thumbs = Some(Thumbs::new(
-            std::sync::Arc::new(crate::decode::Decoders::default_set()),
-            thumbs::cache_for(cache),
-            cache.external_thumbnailers,
-            wake.clone(),
-        ));
+        self.thumbs = Some(Thumbs::with_setting(cache, wake.clone()));
     }
 
     /// Stops a worker started under another `[thumbnail_cache]` than `want`; the next event

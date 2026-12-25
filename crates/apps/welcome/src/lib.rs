@@ -16,12 +16,11 @@ reprisekit::strings!("welcome");
 
 use reprise_accounts::welcome as accounts;
 use reprise_settings::welcome as settings;
-use repriseapp::decode::Decoders;
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
-use repriseapp::thumbs::{self, Thumbs};
+use repriseapp::thumbs::Thumbs;
 use repriseapp::{App, Caption, Child, Ctx, Event, FileDrop, MAIN, Reply, Start, Waker, WinId};
 use reprisebus::mutex::lock;
 use reprisefs::apps::AppEntry;
@@ -39,7 +38,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::wallpapers::Builtin;
 use reprisexdg::worker::Worker;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -737,22 +736,11 @@ impl WelcomeApp {
                 return;
             };
             let setting = settings::thumbnail_cache(&self.text);
-            self.picture_thumbs = Some(Thumbs::new(
-                Arc::new(Decoders::default_set()),
-                thumbs::cache_for(setting),
-                setting.external_thumbnailers,
-                wake,
-            ));
+            self.picture_thumbs = Some(Thumbs::with_setting(setting, wake));
         }
-        let Some(t) = self.picture_thumbs.as_mut() else {
-            return;
-        };
-        let keep: HashSet<&Path> = wanted.iter().map(PathBuf::as_path).collect();
-        t.retain(|p, s| s == scale && keep.contains(p));
-        for p in wanted {
-            t.request(p, 0, scale);
+        if let Some(t) = self.picture_thumbs.as_mut() {
+            t.ask_only(wanted, scale);
         }
-        t.follow_thumbnailers();
     }
 
     /// Takes the thumbnails that arrived for the list's next fill. Whether any did.
@@ -1294,14 +1282,19 @@ mod tests {
         }
         let (list, _, at) = row(&mut app, &ctx);
         list.top = at;
-        let worker = Thumbs::new(Arc::new(Decoders::default_set()), None, false, Waker::noop());
+        let worker = Thumbs::new(
+            Arc::new(repriseapp::decode::Decoders::default_set()),
+            None,
+            false,
+            Waker::noop(),
+        );
         app.picture_thumbs = Some(worker);
         app.ask_picture_thumbs(&ctx);
         let t = app.picture_thumbs.as_ref().unwrap();
         assert!(t.asked(&night, 1), "the row in view is asked for");
         let mut thumb = Canvas::new(24, 16);
         thumb.pixels.fill(0xff33_6699);
-        t.deliver(thumbs::Done {
+        t.deliver(repriseapp::thumbs::Done {
             path: night.clone(),
             thumb: thumb.clone(),
             dims: (24, 16),

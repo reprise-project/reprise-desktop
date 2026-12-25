@@ -65,12 +65,7 @@ impl Explorer {
         if !wanted.is_empty() {
             let thumbs = self.look_thumbs.get_or_insert_with(|| {
                 let setting = repriseconf::current().thumbnail_cache;
-                Thumbs::new(
-                    Arc::new(repriseapp::decode::Decoders::default_set()),
-                    thumbs::cache_for(setting),
-                    setting.external_thumbnailers,
-                    ctx.wake.clone(),
-                )
+                Thumbs::with_setting(setting, ctx.wake.clone())
             });
             for side in &wanted {
                 let (path, scale) = (side.path.clone(), ctx.icons.scale());

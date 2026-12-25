@@ -99,6 +99,11 @@ impl Drop for WakeOnDrop {
 }
 
 impl Thumbs {
+    pub fn with_setting(setting: repriseconf::ThumbnailCache, wake: Waker) -> Thumbs {
+        let decoders = Arc::new(Decoders::default_set());
+        Thumbs::new(decoders, cache_for(setting), setting.external_thumbnailers, wake)
+    }
+
     /// With `external`, types the decoders do not take go to the installed thumbnailers.
     pub fn new(
         decoders: Arc<Decoders>,
@@ -206,6 +211,15 @@ impl Thumbs {
     /// The worker skips forgotten requests still queued; one asked for again is queued afresh.
     pub fn retain(&mut self, keep: impl Fn(&std::path::Path, i32) -> bool) {
         lock(&self.pending).retain(|(path, scale, _)| keep(path, *scale));
+    }
+
+    /// Asks for `wanted` at `scale` and forgets every other request.
+    pub fn ask_only(&mut self, wanted: Vec<PathBuf>, scale: i32) {
+        self.retain(|p, s| s == scale && wanted.iter().any(|w| w == p));
+        for p in wanted {
+            self.request(p, 0, scale);
+        }
+        self.follow_thumbnailers();
     }
 
     /// Only answers asked for at `generation` or later pass [`Thumbs::drain`].

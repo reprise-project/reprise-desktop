@@ -7,11 +7,11 @@ reprisebus::test_session!();
 reprisekit::strings!("import");
 
 use reprise_settings::import::{self, Plan};
+use repriseapp::detailslist;
 use repriseapp::keys::{dialog_key, form_input};
-use repriseapp::{App, BTN_LEFT, Caption, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::{App, Caption, Ctx, Event, PointerInput, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::importsheet::{self, Outcome, Sheet};
-use reprisekit::controls::listview::Input as ListInput;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
@@ -62,14 +62,7 @@ impl ImportApp {
         let s = self.sheet(ctx);
         let input = match *ev {
             Event::Key(ref k) => return s.list_key(&dialog_key(k)?, &ctx.text, &forms),
-            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
-                ListInput::Press(x, y)
-            }
-            Event::Pointer(PointerInput::Motion { x, y }) => ListInput::Motion(x, y),
-            Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
-                ListInput::Release(x, y)
-            }
-            Event::Pointer(PointerInput::Scroll { x, y, rows }) => ListInput::Scroll(x, y, rows),
+            Event::Pointer(ref p) => detailslist::list_input(p)?,
             _ => return None,
         };
         s.list_pointer(input, &ctx.text, &forms)
