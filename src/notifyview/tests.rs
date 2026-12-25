@@ -10,7 +10,7 @@ use super::stack::{
     Arrivals, Burst, chip_count, fill, fill_over_modal, fold_from, fold_in, forget_openings,
     join_burst, overflow, retint, shed, take_queued, yielder,
 };
-use super::warm::{WarmSend, land_warm, paint_warm_jobs};
+use super::warm::land_warm;
 use super::*;
 use crate::config::EffectsConfig;
 use crate::text::TextRenderer;
@@ -18,7 +18,7 @@ use crate::theme::Theme;
 use crate::tray::NoticeIcon;
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::notifysheet::{
-    SheetIcons, SheetLayout, WarmJob, WarmLayers, build_warm, place_stack,
+    SheetIcons, SheetLayout, WarmLayers, build_warm, place_stack,
 };
 use reprisekit::glass::notify::HALO_CORNER;
 use reprisekit::glass::notify::WELL_CORNER;
@@ -1260,13 +1260,7 @@ fn balloon(scene: &mut crate::compositor::DeskScene, id: u32) -> Balloon {
 
 /// Layers a worker painted for `b`'s Droplet, the job asking for them, and whether `b` would
 /// still send that job.
-fn warm_layers(b: &Balloon) -> (Option<WarmLayers>, impl Fn(&mut Balloon) -> bool + use<>) {
-    let (job, wants) = warm_job(b);
-    (Some(build_warm(job, &text())), wants)
-}
-
-/// A warm job for `b`'s Droplet, and whether `b` would still send it.
-fn warm_job(b: &Balloon) -> (WarmJob, impl Fn(&mut Balloon) -> bool + use<>) {
+fn warm_layers(b: &Balloon) -> (WarmLayers, impl Fn(&mut Balloon) -> bool + use<>) {
     let (theme, text) = (theme_for(Interface::Glass), text());
     let ends =
         droplet_ends(&theme, &text, &b.item, false, Edge::Bottom, SheetShape::Droplet, "now");
@@ -1280,19 +1274,25 @@ fn warm_job(b: &Balloon) -> (WarmJob, impl Fn(&mut Balloon) -> bool + use<>) {
             .warm_job(&b.glass, &theme, &shut, &open, SheetIcons::default(), None, true)
             .is_some()
     };
-    (job, wants)
+    (build_warm(job, &text), wants)
 }
 
 #[test]
-fn a_warm_result_for_an_earlier_job_is_dropped() {
+fn a_warm_result_for_an_earlier_job_or_a_balloon_gone_is_dropped() {
     let mut scene = crate::compositor::DeskScene::new();
     let mut stack = vec![balloon(&mut scene, 1)];
     stack[0].warm_gen = 2;
+    for (serial, generation) in [(1, 1), (9, 2)] {
+        let (built, wants) = warm_layers(&stack[0]);
+        assert!(wants(&mut stack[0]));
+        land_warm(&mut stack, serial, generation, built);
+        stack[0].opening.forget_job();
+        assert!(wants(&mut stack[0]), "nothing installed");
+        stack[0].opening.forget_job();
+    }
     let (built, wants) = warm_layers(&stack[0]);
-    assert!(!land_warm(&mut stack, 1, 1, built));
-    assert!(wants(&mut stack[0]), "nothing installed");
-    let (built, wants) = warm_layers(&stack[0]);
-    assert!(land_warm(&mut stack, 1, 2, built));
+    assert!(wants(&mut stack[0]));
+    land_warm(&mut stack, 1, 2, built);
     assert!(!wants(&mut stack[0]), "the current job's layers are in");
 }
 
@@ -1302,11 +1302,15 @@ fn a_fonts_redraw_drops_the_opening_layers_and_the_job_out_for_them() {
     let mut stack = vec![balloon(&mut scene, 1)];
     stack[0].warm_gen = 1;
     let (built, wants) = warm_layers(&stack[0]);
-    assert!(land_warm(&mut stack, 1, 1, built));
+    assert!(wants(&mut stack[0]));
+    land_warm(&mut stack, 1, 1, built);
+    assert!(!wants(&mut stack[0]));
     let (out, _) = warm_layers(&stack[0]);
     forget_openings(&mut stack);
     assert!(wants(&mut stack[0]), "the layers went");
-    assert!(!land_warm(&mut stack, 1, 1, out), "a job sent before is dropped");
+    land_warm(&mut stack, 1, 1, out);
+    stack[0].opening.forget_job();
+    assert!(wants(&mut stack[0]), "a job sent before is dropped");
 }
 
 #[test]
@@ -1347,54 +1351,6 @@ fn a_switch_away_from_droplets_frees_the_layers_and_glass_the_new_look_leaves_un
     assert_eq!(warm(&mut stack[0], true), (true, 1, 4), "the layers went; sheets keep their glass");
     shed(&mut stack, false, false);
     assert_eq!(warm(&mut stack[0], true), (true, 1, 2), "both went");
-}
-
-#[test]
-fn a_warm_job_that_panics_is_landed_as_none_and_not_sent_again() {
-    let mut scene = crate::compositor::DeskScene::new();
-    let mut stack = vec![balloon(&mut scene, 1)];
-    let (tx, jobs) = std::sync::mpsc::channel();
-    for serial in [1, 2] {
-        let job = warm_job(&stack[0]).0;
-        tx.send(WarmSend { serial, generation: 1, fonts_landed: 0, target: Target::plain(1), job })
-            .unwrap();
-    }
-    drop(tx);
-    let calls = std::cell::Cell::new(0);
-    let landed = std::cell::RefCell::new(Vec::new());
-    paint_warm_jobs(
-        jobs,
-        |job, text| {
-            calls.set(calls.get() + 1);
-            if calls.get() == 1 {
-                panic!("a job that panics");
-            }
-            build_warm(job, text)
-        },
-        |serial, generation, built| {
-            landed.borrow_mut().push((serial, generation, built));
-            true
-        },
-    );
-    let mut landed = landed.into_inner();
-    let ok: Vec<_> = landed.iter().map(|(s, _, b)| (*s, b.is_some())).collect();
-    assert_eq!(ok, [(1, false), (2, true)], "the painter outlives the panic");
-    let (_, wants) = warm_job(&stack[0]);
-    stack[0].warm_gen = 1;
-    assert!(wants(&mut stack[0]), "the job is out");
-    let (serial, generation, built) = landed.remove(0);
-    assert!(!land_warm(&mut stack, serial, generation, built));
-    assert!(!wants(&mut stack[0]), "its content paints in frame from now on");
-    forget_openings(&mut stack);
-    assert!(!wants(&mut stack[0]), "a fonts redraw does not send it again");
-}
-
-#[test]
-fn a_warm_result_for_a_balloon_gone_is_dropped() {
-    let mut scene = crate::compositor::DeskScene::new();
-    let mut stack = vec![balloon(&mut scene, 1)];
-    let (built, _) = warm_layers(&stack[0]);
-    assert!(!land_warm(&mut stack, 9, 0, built));
 }
 
 #[test]
@@ -2861,37 +2817,31 @@ fn a_balloon_draws_grey_while_its_output_is_magnified() {
 }
 
 #[test]
-fn a_warm_job_paints_for_its_balloons_target() {
-    use crate::raster::{Order, Subpixel, Turn};
-    use crate::text::Align;
-    let mut scene = crate::compositor::DeskScene::new();
-    let stack = [balloon(&mut scene, 1)];
-    let rgb = Target::screen(Subpixel::Rgb, Order::Rgb, Turn::Normal, 1.0, false);
-    let (tx, jobs) = std::sync::mpsc::channel();
-    for (serial, target) in [(1, Target::plain(1)), (2, rgb)] {
-        let job = warm_job(&stack[0]).0;
-        let generation = 1;
-        let fonts_landed = 0;
-        let send = WarmSend { serial, generation, fonts_landed, target, job };
-        tx.send(send).unwrap();
-    }
-    drop(tx);
-    let lines = std::cell::RefCell::new(Vec::new());
-    paint_warm_jobs(
-        jobs,
-        |job, text| {
-            let mut c = Canvas::new(60, 16);
-            c.pixels.fill(0xFFFF_FFFF);
-            let black = Color::rgb(0, 0, 0);
-            text.draw(&mut c, Rect::new(0, 0, 60, 16), "Mail", false, black, Align::Left, 12);
-            lines.borrow_mut().push(c.pixels);
-            build_warm(job, text)
-        },
-        |_, _, built| built.is_some(),
-    );
-    let lines = lines.into_inner();
-    assert_eq!(lines.len(), 2);
-    assert_ne!(lines[0], lines[1], "the second job's text draws per subpixel");
+fn a_droplet_at_rest_opens_from_the_layers_its_job_painted() {
+    let config = format!("{GLASS_STILL}[glass]\nnotification_style = \"droplet\"\n");
+    let mut h =
+        crate::harness::Harness::with_config(crate::config::Config::parse(&config).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let Item::Note(n) = droplet_note() else { unreachable!() };
+    show(&mut h.state, n);
+    h.dispatch();
+    let State { notify, config, text, icons, .. } = &mut h.state;
+    let b = &mut notify.stack[0];
+    let theme = config.theme.scaled(b.target.scale());
+    let text = text.for_target(b.target);
+    let when = relative(b.shown_at.elapsed());
+    let [shut, open] =
+        droplet_ends(&theme, text, &b.item, false, Edge::Bottom, SheetShape::Droplet, &when)
+            .unwrap();
+    let (app, picture) = sheet_icons(icons, b, &open, Interface::Glass);
+    let icons = SheetIcons { app: app.as_ref(), picture: picture.as_ref(), actions: &[] };
+    let (tint, hot) = (b.tint.flatten(), Some(NotifyHit::Body));
+    let mut half = |opening: &mut SheetOpening| {
+        opening.draw(&mut b.glass, &theme, text, &shut, &open, 0.5, icons, tint, None, hot, None)
+    };
+    let warmed = half(&mut b.opening);
+    assert!(warmed == half(&mut SheetOpening::default()));
+    assert_eq!(b.opening.builds(), 0, "the frame painted none of the layers");
 }
 
 #[test]
