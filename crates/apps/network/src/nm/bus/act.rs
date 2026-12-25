@@ -322,7 +322,7 @@ async fn expect(uuid: &str, asked: Asked) -> Result<bool, Failure> {
 }
 
 /// Tells the secret agents the values typed (`typed`: setting, key and value), so a profile others
-/// may change keeps them, and takes them back when the update fails.
+/// may change keeps them.
 pub(super) async fn typed_update<T, E>(
     uuid: &str,
     typed: &[Sent<'_>],
@@ -337,13 +337,7 @@ pub(super) async fn typed_update<T, E>(
     if let Err(e) = reprisebus::netagent::typed(uuid, &digests).await {
         log::info!("no secret agent told of the values typed for {uuid}: {e}");
     }
-    let out = update.await;
-    if out.is_err()
-        && let Err(e) = reprisebus::netagent::untyped(uuid, &digests).await
-    {
-        log::info!("the values typed for {uuid} not taken back: {e}");
-    }
-    out
+    update.await
 }
 
 /// Refused when a secret is the agent's to ask and it can open no box in this session, as

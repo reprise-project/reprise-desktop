@@ -76,15 +76,6 @@ pub fn is_typed_digest(s: &str) -> bool {
 /// the values of `digests` the user typed, so a profile others may change keeps them in the
 /// keyring; NetworkManager may hand the save to any agent. An agent that can't be told is skipped.
 pub async fn typed(uuid: &str, digests: &[String]) -> Result<(), String> {
-    tell_agents("Typed", uuid, digests).await
-}
-
-/// Takes back what [`typed`] told of `digests` for `uuid`, once the update failed.
-pub async fn untyped(uuid: &str, digests: &[String]) -> Result<(), String> {
-    tell_agents("Untyped", uuid, digests).await
-}
-
-async fn tell_agents(method: &str, uuid: &str, digests: &[String]) -> Result<(), String> {
     let conn = crate::session().map_err(|e| e.to_string())?;
     let call = async {
         let names = zbus::fdo::DBusProxy::new(&conn).await?.list_names().await?;
@@ -97,9 +88,9 @@ async fn tell_agents(method: &str, uuid: &str, digests: &[String]) -> Result<(),
             };
             let body = (uuid, digests);
             let to = Some(owner.as_str());
-            let told = conn.call_method(to, PATH, Some(INTERFACE), method, &body);
+            let told = conn.call_method(to, PATH, Some(INTERFACE), "Typed", &body);
             if let Err(e) = told.await {
-                log::info!("{agent} not told {method} for {uuid}: {e}");
+                log::info!("{agent} not told of the values typed for {uuid}: {e}");
             }
         }
         Ok(())

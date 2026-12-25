@@ -393,21 +393,6 @@ impl Expectations {
         Ok(())
     }
 
-    /// The update [`Self::typed`] told of failed.
-    async fn untyped(
-        &self,
-        uuid: String,
-        digests: Vec<String>,
-        #[zbus(header)] hdr: Header<'_>,
-        #[zbus(connection)] conn: &zbus::Connection,
-    ) -> zbus::fdo::Result<()> {
-        self.host_only.check(conn, &hdr).await?;
-        typed_args(&uuid, &digests)?;
-        log::info!("{uuid}: {} typed values withdrawn", digests.len());
-        lock(&self.expected).untyped(&uuid, &digests);
-        Ok(())
-    }
-
     async fn expects(
         &self,
         uuid: String,

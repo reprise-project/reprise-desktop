@@ -2551,15 +2551,6 @@ fn a_typed_value_covers_no_save_of_another_value() {
 }
 
 #[test]
-fn a_value_withdrawn_after_a_failed_update_keeps_nothing() {
-    let w = world_with(Some(State::default()));
-    tell(&w, "Typed", &[typed_psk("bs-key")]).unwrap();
-    tell(&w, "Untyped", &[typed_psk("bs-key")]).unwrap();
-    save_on(&w, owned(Some("bs-key")));
-    assert_eq!(keys(&w), []);
-}
-
-#[test]
 fn typed_refuses_what_isnt_a_profiles_digests() {
     let w = world_with(Some(State::default()));
     let invalid = |r: zbus::Result<zbus::Message>| {
@@ -2569,7 +2560,6 @@ fn typed_refuses_what_isnt_a_profiles_digests() {
     assert!(invalid(tell(&w, "Typed", &["psk".into()])), "a key name");
     let many: Vec<String> = (0..=model::TYPED_KEYS_MAX).map(|i| format!("{i:064x}")).collect();
     assert!(invalid(tell(&w, "Typed", &many)), "past the cap");
-    assert!(invalid(tell(&w, "Untyped", &["".into()])));
 }
 
 /// The save carries the key of the user who connected last, though the profile now reads as this
