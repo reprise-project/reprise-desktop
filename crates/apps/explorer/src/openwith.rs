@@ -6,7 +6,6 @@ use repriseapp::openwith::{PROGRAMS_DIR, browse_fields, program_pick, programs_k
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::openwith::{self, OpenWith};
 use reprisekit::icontheme::IconCache;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use std::path::Path;
 
@@ -134,31 +133,6 @@ impl Explorer {
                 log::warn!("explorer: {} is not a file", path.display());
                 Reply::none()
             }
-        }
-    }
-
-    pub fn draw_program_browse(&self, c: &mut Canvas) {
-        if let Some(b) = self.dialogs.up().and_then(crate::newshortcut::picker_of) {
-            let (w, h) = b.dlg.client();
-            b.dlg.draw(
-                c,
-                &self.dialog_text,
-                &Paint { s: 1, ..self.forms.paint() },
-                reprisekit::raster::Rect::new(0, 0, w, h),
-                self.forms.fonts.size_px,
-            );
-        }
-    }
-
-    pub fn access_program_browse(&self, tree: &mut reprisekit::access::Tree) {
-        if let Some(b) = self.dialogs.up().and_then(crate::newshortcut::picker_of) {
-            let (w, h) = b.dlg.client();
-            b.dlg.access(
-                tree,
-                reprisekit::raster::Rect::new(0, 0, w, h),
-                &self.dialog_text,
-                self.forms.fonts.size_px,
-            );
         }
     }
 }

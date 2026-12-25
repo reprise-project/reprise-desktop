@@ -20,7 +20,6 @@ use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{filesheet, iconview};
 use reprisekit::icontheme::IconCache;
-use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -902,6 +901,15 @@ impl Explorer {
             .collect()
     }
 
+    pub(crate) fn sheet_of(&self, win: WinId) -> Option<&PropSheet> {
+        match win {
+            PROPS => self.props.as_ref().map(|p| &p.sheet),
+            crate::bin_props::BIN_PROPS => self.bin_props.as_ref().map(|b| &b.sheet.sheet),
+            crate::folder_opts::FOLDER_OPTS => self.folder_opts.as_ref().map(|f| &f.sheet.sheet),
+            _ => None,
+        }
+    }
+
     /// The sheet's child window, while it is up.
     pub fn props_child(&self) -> Option<Child> {
         let p = self.props.as_ref()?;
@@ -921,21 +929,6 @@ impl Explorer {
         }
     }
 
-    pub fn draw_props(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        if let Some(p) = &self.props {
-            propsheet::draw(
-                c,
-                &ctx.text,
-                &Paint { s: 1, ..forms.paint() },
-                &p.sheet,
-                true,
-                forms.fonts.size_px,
-            );
-        }
-    }
-
     /// Closes the sheet, the one way it goes. Its boxes, up or waiting, leave first with their
     /// cancel answer ([`Explorer::dismiss`]), so none is answered for a sheet that is gone. Its
     /// read after an Apply, still waiting on icons, goes with it.
@@ -951,29 +944,15 @@ impl Explorer {
 
     /// The sheet's event loop.
     pub fn props_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if matches!(ev, Event::CloseRequest) {
-            return self.close_props(ctx);
-        }
         let Some(p) = self.props.as_mut() else {
             return Reply::none();
         };
-        let clip = repriseapp::keys::form_clipboard(p.sheet.open().focused_edit(), &ev);
-        let out = match ev {
-            Event::Blink => {
-                let on = !p.sheet.open().caret;
-                p.sheet.open_mut().blink(on);
-                return Reply::redraw();
-            }
-            ev => match repriseapp::keys::sheet_input(&mut p.sheet, &ev, ctx) {
-                Some(ev) => ev,
-                None => propsheet::Event::None,
-            },
-        };
+        let out = repriseapp::keys::sheet_dialog_input(&mut p.sheet, &ev, ctx);
         if p.follow_rights() {
             let on = p.dirty();
             p.sheet.set_apply_enabled(on);
         }
-        let reply = self.props_outcome(out, ctx).with_clipboard(clip);
+        let reply = self.props_outcome(out, ctx);
         reply.and(self.checksums_opened(ctx))
     }
 

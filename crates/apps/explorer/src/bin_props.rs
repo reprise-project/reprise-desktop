@@ -10,9 +10,6 @@ use reprisefs::bincap::{self, Policy};
 use reprisefs::deadline::Gate;
 use reprisefs::trash::Bins;
 use reprisekit::controls::binsheet::{self, BinSheet, Drive, Outcome, Rule, Settings};
-use reprisekit::controls::propsheet;
-use reprisekit::look::Paint;
-use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -166,39 +163,17 @@ impl Explorer {
         Some(Child::sheet(BIN_PROPS, title(), self.forms.text.size(b.sheet.sheet.size)))
     }
 
-    pub fn draw_bin_props(&self, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        if let Some(b) = &self.bin_props {
-            let p = Paint { s: 1, ..forms.paint() };
-            propsheet::draw(c, &ctx.text, &p, &b.sheet.sheet, true, forms.fonts.size_px);
-        }
-    }
-
     pub fn bin_props_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if matches!(ev, Event::CloseRequest) {
-            return self.close_bin_props(ctx);
-        }
         let Some(b) = self.bin_props.as_mut() else {
             return Reply::none();
         };
-        let sheet = &mut b.sheet.sheet;
-        let clip = repriseapp::keys::form_clipboard(sheet.open().focused_edit(), &ev);
-        let out = match ev {
-            Event::Blink => {
-                let on = !sheet.open().caret;
-                sheet.open_mut().blink(on);
-                return Reply::redraw();
-            }
-            ev => repriseapp::keys::sheet_input(sheet, &ev, ctx).unwrap_or(propsheet::Event::None),
-        };
-        let reply = match b.sheet.event(out) {
+        let out = repriseapp::keys::sheet_dialog_input(&mut b.sheet.sheet, &ev, ctx);
+        match b.sheet.event(out) {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Close => self.close_bin_props(ctx),
             Outcome::Save { settings, close } => self.save_bin_settings(&settings, close, ctx),
-        };
-        reply.with_clipboard(clip)
+        }
     }
 
     /// Closes the sheet, the one way it goes, with the boxes it raised ([`Explorer::dismiss`]).

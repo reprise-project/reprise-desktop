@@ -12,8 +12,7 @@ use reprisefs::shortcuticon::{Picture, SIDE};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::filesheet::{self, ICON_PX};
 use reprisekit::icon::IconSource;
-use reprisekit::look::Paint;
-use reprisekit::raster::{Canvas, Rect, to_png_with_alpha};
+use reprisekit::raster::{Canvas, to_png_with_alpha};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -149,23 +148,6 @@ impl Explorer {
             p.picks.picture.browse = None;
         }
         Reply::redraw_all()
-    }
-
-    pub(crate) fn draw_picture_browse(&self, c: &mut Canvas) {
-        if let Some(b) = self.picture_browse() {
-            let (w, h) = b.dlg.client();
-            let paint = Paint { s: 1, ..self.forms.paint() };
-            let px = self.forms.fonts.size_px;
-            b.dlg.draw(c, &self.dialog_text, &paint, Rect::new(0, 0, w, h), px);
-        }
-    }
-
-    pub(crate) fn access_picture_browse(&self, tree: &mut reprisekit::access::Tree) {
-        if let Some(b) = self.picture_browse() {
-            let (w, h) = b.dlg.client();
-            let at = Rect::new(0, 0, w, h);
-            b.dlg.access(tree, at, &self.dialog_text, self.forms.fonts.size_px);
-        }
     }
 
     pub(crate) fn picture_chosen(&mut self, picture: Option<PathBuf>, ctx: &mut Ctx) -> Reply {

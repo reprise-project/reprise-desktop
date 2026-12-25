@@ -92,7 +92,7 @@ fn raise(i: usize) -> Option<Raised> {
                 Some(true),
                 subject,
                 &ex.dialog_text,
-                ex.dialog_px,
+                ctx.base_px(),
                 reprisekit::theme::TextUnits::ONE,
             );
             ex.raise(Dialog::AttrConfirm(crate::props_dialog::AttrConfirm {

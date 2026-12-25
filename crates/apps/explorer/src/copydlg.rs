@@ -230,9 +230,8 @@ impl Explorer {
         shown.cp.follow(&self.forms.paint());
         let outcome = match &ev {
             Event::Tick | Event::Resized => {
-                let redraw = self.progress_tick(win);
                 return Reply {
-                    redraw: redraw || ev == Event::Resized,
+                    redraw: self.progress_tick(win),
                     tick: self.progress(win).is_some_and(Progress::ticks),
                     ..Reply::none()
                 };

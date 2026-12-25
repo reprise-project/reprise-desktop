@@ -76,6 +76,7 @@ use props_dialog::{PROPS, Props};
 use repriseapp::keys::AltArm;
 use repriseapp::listicons::{ListIcons, ReadIcons};
 use repriseapp::listjob::Job;
+use repriseapp::oneshot;
 use repriseapp::print::Printing;
 use repriseapp::thumbs::{self, Thumbs};
 use repriseapp::{
@@ -599,8 +600,6 @@ pub struct Explorer {
     warning_icon: Option<icons::IconSlot>,
     /// `children(&self)` has no `Ctx` to borrow a renderer from.
     dialog_text: Rc<TextRenderer>,
-    /// The dialog font's px at 100%; the folder picker and the Open With chooser stay at it.
-    dialog_px: u32,
     /// The forms theme with the dialog font at the text size, which the boxes draw with and
     /// size their windows by ([`Explorer::follow_forms`]).
     forms: Theme,
@@ -1489,7 +1488,6 @@ impl Explorer {
             error_icon: None,
             warning_icon: None,
             dialog_text: ctx.text.clone(),
-            dialog_px: ctx.base_px(),
             forms: Theme::default(),
             clicks: DoubleClick::default(),
             rename_clicks: DoubleClick::default(),
@@ -4702,28 +4700,12 @@ impl App for Lazy {
             ex.draw_dialog(c, ctx);
             return;
         }
-        if win == PROGRAM_BROWSE {
-            ex.draw_program_browse(c);
-            return;
-        }
-        if win == props_picture::PICTURE_BROWSE {
-            ex.draw_picture_browse(c);
-            return;
-        }
         if ex.browse_errors.owns(win) {
             ex.browse_errors.draw(c, &ex.forms, &ex.dialog_text);
             return;
         }
-        if win == PROPS {
-            ex.draw_props(c, ctx);
-            return;
-        }
-        if win == bin_props::BIN_PROPS {
-            ex.draw_bin_props(c, ctx);
-            return;
-        }
-        if win == folder_opts::FOLDER_OPTS {
-            ex.draw_folder_opts(c, ctx);
+        if let Some(sheet) = ex.sheet_of(win) {
+            oneshot::draw_sheet(c, sheet, ctx);
             return;
         }
         if win == preview::PREVIEW {
@@ -4926,27 +4908,16 @@ impl repriseapp::Extended for Lazy {
                 ex.access_dialog(tree, ctx)
             }
             copydlg::COPY | copydlg::REMOVE | copydlg::EXTRACT => ex.access_progress(win, tree),
-            PROGRAM_BROWSE => ex.access_program_browse(tree),
-            props_picture::PICTURE_BROWSE => ex.access_picture_browse(tree),
             w if ex.browse_errors.owns(w) => {
                 ex.browse_errors.access(tree, &ex.dialog_text, &ex.forms)
             }
             preview::PREVIEW => ex.access_preview(tree, ctx),
-            PROPS | bin_props::BIN_PROPS | folder_opts::FOLDER_OPTS => {
-                let sheet = match win {
-                    PROPS => ex.props.as_ref().map(|p| &p.sheet),
-                    bin_props::BIN_PROPS => ex.bin_props.as_ref().map(|b| &b.sheet.sheet),
-                    _ => ex.folder_opts.as_ref().map(|f| &f.sheet.sheet),
-                };
-                if let Some(sheet) = sheet {
-                    let px = ctx.forms().fonts.size_px;
-                    let (_, focus) = sheet.access(tree, reprisekit::access::ROOT, &ctx.text, px);
-                    if let Some(f) = focus {
-                        tree.set_focus(f);
-                    }
+            _ => match ex.sheet_of(win) {
+                Some(sheet) => {
+                    oneshot::access_sheet(sheet, tree, &ctx.text, ex.forms.fonts.size_px);
                 }
-            }
-            _ => window::access(ex, tree, ctx),
+                None => window::access(ex, tree, ctx),
+            },
         }
     }
 }

@@ -1201,19 +1201,19 @@ fn the_error_box_and_the_delete_prompt_are_alert_dialogs() {
     let a = dir.path().join("a.txt");
     std::fs::write(&a, "x").expect("write");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let role = |ex: &Explorer, ctx: &Ctx| {
+    let role = |ex: &mut Explorer, ctx: &Ctx| {
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
         ex.access_dialog(&mut tree, ctx);
         tree.get(reprisekit::access::ROOT).unwrap().role()
     };
     ex.message_box("Error", "Cannot read a.txt.", &mut ctx);
-    assert_eq!(role(&ex, &ctx), Role::AlertDialog, "the error box");
+    assert_eq!(role(&mut ex, &ctx), Role::AlertDialog, "the error box");
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.select_paths(&[a]);
     ex.run(Command::Delete { erase: true }, &mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))));
-    assert_eq!(role(&ex, &ctx), Role::AlertDialog, "the delete prompt");
+    assert_eq!(role(&mut ex, &ctx), Role::AlertDialog, "the delete prompt");
 }
 
 #[test]

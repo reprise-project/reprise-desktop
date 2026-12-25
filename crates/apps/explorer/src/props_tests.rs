@@ -343,7 +343,7 @@ fn the_tree_attribute_write_reaches_the_subfolders_and_closes_the_sheet() {
     ex.open_properties(&full, "Reports", "Reports", &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ex.dialog_px, TextUnits::ONE);
+    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ctx.base_px(), TextUnits::ONE);
     assert!(attr_tree_picked(&form));
     let a =
         AttrConfirm { set: None, new_name: None, attrs: RO_TRUE, hidden: None, close: true, form };
@@ -906,7 +906,7 @@ fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ex.dialog_px, TextUnits::ONE);
+    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ctx.base_px(), TextUnits::ONE);
     let only = form.item(ATTR_ONLY).expect("the this-folder radio").rect;
     ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
         set: None,
@@ -955,7 +955,7 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ex.dialog_px, TextUnits::ONE);
+    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ctx.base_px(), TextUnits::ONE);
     let only = form.index_of(ATTR_ONLY).expect("the this-folder radio");
     let cancel = form.index_of(ATTR_CANCEL).expect("Cancel");
     let (r, cr) = (form.items[only].rect, form.items[cancel].rect);
@@ -1253,7 +1253,11 @@ fn the_sheets_fields_take_the_clipboard() {
     let comments = |ex: &crate::Explorer| {
         ex.props.as_ref().and_then(|p| p.sheet.open().focused_edit()).and_then(|e| e.copy_text())
     };
-    assert!(ex.props_event(ctrl(u32::from(b'v')), &mut ctx).paste);
+    let clip = |ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx, sym: u32| {
+        ex.props_event(ctrl(sym), ctx);
+        repriseapp::keys::take_clipboard_for_tests()
+    };
+    assert!(clip(&mut ex, &mut ctx, u32::from(b'v')).paste);
     ex.props_event(repriseapp::Event::Pasted("one\ntwo".into()), &mut ctx);
     assert!(ex.props.as_ref().is_some_and(|p| p.dirty()), "Apply lights");
     assert_eq!(comments(&ex).as_deref(), Some(""), "nothing selected");
@@ -1263,12 +1267,12 @@ fn the_sheets_fields_take_the_clipboard() {
         .sheet
         .open_mut()
         .key(reprisekit::controls::form::Key::Edit(EditKey::SelectAll));
-    let copy = ex.props_event(ctrl(u32::from(b'c')), &mut ctx).copy;
+    let copy = clip(&mut ex, &mut ctx, u32::from(b'c')).copy;
     assert_eq!(copy.as_deref(), Some("one\ntwo"));
-    let cut = ex.props_event(ctrl(u32::from(b'x')), &mut ctx).copy;
+    let cut = clip(&mut ex, &mut ctx, u32::from(b'x')).copy;
     assert_eq!(cut.as_deref(), Some("one\ntwo"));
     assert_eq!(comments(&ex).as_deref(), Some(""));
-    let left = ex.props_event(ctrl(keysym::HOME), &mut ctx).copy;
+    let left = clip(&mut ex, &mut ctx, keysym::HOME).copy;
     assert_eq!(left, None, "no clipboard for another key");
 }
 
@@ -1296,7 +1300,8 @@ fn a_late_paste_lands_in_the_name_field_its_ctrl_v_was_pressed_in_after_a_tab() 
             edit: reprisekit::textedit::key_for(sym, ctrl, false, None),
         })
     };
-    assert!(ex.props_event(key(u32::from(b'v'), true), &mut ctx).paste);
+    ex.props_event(key(u32::from(b'v'), true), &mut ctx);
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste);
     ex.props_event(key(keysym::TAB, false), &mut ctx);
     let tabbed = sheet(&ex).open().focus();
     assert_ne!(tabbed, sheet(&ex).open().index_of(NAME), "Tab left the name field");
@@ -1846,7 +1851,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
         Some(true),
         filesheet::Subject::Set { has_dir: false },
         &ex.dialog_text,
-        ex.dialog_px,
+        ctx.base_px(),
         TextUnits::ONE,
     );
     ex.raise(Dialog::AttrConfirm(AttrConfirm {
