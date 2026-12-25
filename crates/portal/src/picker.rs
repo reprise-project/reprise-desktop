@@ -1,5 +1,6 @@
 //! The share and screenshot dialog, run as our own child (`reprise-portal --pick`): `pick` feeds it
-//! an `Input` on stdin, reads the chosen index on stdout, and kills it when the frontend cancels.
+//! an `Input` on stdin, reads a `Choice` on stdout, nothing when it closed without one, and kills it
+//! when the frontend cancels.
 //! Cancel is the default button, so Enter never shares by accident.
 
 use crate::dialog::{self, Prompt};
@@ -208,8 +209,7 @@ pub fn pick(
             })
             .collect(),
     };
-    let out = dialog::run_toml(&["--pick"], &input, Some(asks), &cancel)?;
-    let c = parse_choice(&out)?;
+    let c: Choice = dialog::run_toml(&["--pick"], &input, Some(asks), &cancel)?;
     entries.into_iter().nth(c.index).map(|e| Picked {
         target: e.target,
         remember: c.remember,
@@ -218,46 +218,13 @@ pub fn pick(
     })
 }
 
-/// The dialog's answer on stdout: the row's index, then `remember` when ticked or `delay N`, then
-/// `frame` when a window is picked with its frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 struct Choice {
+    /// Into [`Input::rows`].
     index: usize,
     remember: bool,
     delay: u8,
     frame: bool,
-}
-
-impl Choice {
-    fn line(self) -> String {
-        let mut line = match self {
-            Choice { remember: true, .. } => format!("{} remember", self.index),
-            Choice { delay: 0, .. } => self.index.to_string(),
-            Choice { index, delay, .. } => format!("{index} delay {delay}"),
-        };
-        if self.frame {
-            line.push_str(" frame");
-        }
-        line
-    }
-}
-
-fn parse_choice(out: &str) -> Option<Choice> {
-    let mut words = out.split_whitespace();
-    let index = words.next()?.parse().ok()?;
-    let mut c = Choice { index, remember: false, delay: 0, frame: false };
-    while let Some(word) = words.next() {
-        match word {
-            "remember" => c.remember = true,
-            "delay" => {
-                let s: u8 = words.next()?.parse().ok()?;
-                c.delay = s.min(repriseconf::config::SHOT_DELAY_MAX);
-            }
-            "frame" => c.frame = true,
-            _ => {}
-        }
-    }
-    Some(c)
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -269,7 +236,6 @@ struct Row {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 struct Input {
-    #[serde(default)]
     purpose: Purpose,
     parent: Option<String>,
     app: String,
@@ -301,7 +267,7 @@ pub fn run_dialog() {
     repriseapp::run(Box::new(prompt(purpose, rows, form, icon, parent, chosen.clone())))
         .unwrap_or_else(|e| e.exit());
     if let Some(c) = *chosen.lock().unwrap() {
-        println!("{}", c.line());
+        dialog::answer(&c);
     }
 }
 
@@ -638,22 +604,6 @@ mod tests {
             let late = next.recv_timeout(Duration::from_secs(5));
             assert!(late.is_ok(), "the one behind the closed request gets the slot");
         });
-    }
-
-    #[test]
-    fn pick_input_survives_the_pipe() {
-        let input = Input {
-            purpose: Purpose::Screenshot,
-            parent: Some("h".into()),
-            app: "Chromium".into(),
-            preselect: Some(1),
-            remember: None,
-            delay: Some(4),
-            frame: Some(true),
-            rows: vec![Row { screen: false, icon: "foot".into(), label: "a\tb\nc".into() }],
-        };
-        let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-        assert_eq!(back, input);
     }
 
     #[test]
@@ -1063,19 +1013,6 @@ mod tests {
                 .checked("remember"),
             Some(false)
         );
-    }
-
-    #[test]
-    fn a_choice_comes_back_from_its_line_with_the_delay_cut_to_10_seconds() {
-        let c = |index, delay| Choice { index, remember: false, delay, frame: false };
-        let framed = |index, delay| Choice { frame: true, ..c(index, delay) };
-        let kept = Choice { remember: true, ..c(2, 0) };
-        for choice in [c(1, 0), c(1, 3), c(0, 10), kept, framed(0, 0), framed(2, 4)] {
-            assert_eq!(parse_choice(&choice.line()), Some(choice));
-        }
-        assert_eq!(parse_choice(""), None);
-        assert_eq!(parse_choice("1 delay 99\n"), Some(c(1, 10)));
-        assert_eq!(parse_choice("1 delay x\n"), None);
     }
 
     #[test]

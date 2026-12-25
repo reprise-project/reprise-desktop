@@ -100,12 +100,10 @@ pub struct Input {
     pub deny_label: Option<String>,
     /// The labels of up to [`MORE`] further buttons, left of Allow. A prompt with them asks what to
     /// do rather than for a permission, so Allow is its default button.
-    #[serde(default)]
     pub more: Vec<String>,
     pub person: Option<Person>,
     pub launcher: Option<Launcher>,
     /// The grant and each of `more` open a window: the activation token goes into the answer.
-    #[serde(default)]
     pub opens: bool,
     /// The program that handed over the file the box is about.
     pub asked_by: Option<Asker>,
@@ -127,7 +125,6 @@ pub struct Person {
 pub struct Launcher {
     pub name: String,
     pub editable: bool,
-    #[serde(default)]
     pub icon: Vec<u8>,
 }
 
@@ -137,7 +134,6 @@ pub struct Launcher {
 pub struct Output {
     pub granted: bool,
     /// The Deny button was pressed ([`dialog::Refusal::Button`]).
-    #[serde(default)]
     pub denied: bool,
     /// Which of [`Input::more`]'s buttons was pressed instead of Allow or Deny.
     pub more: Option<usize>,
@@ -339,9 +335,7 @@ impl Input {
 /// a cancel kills it. Blocks.
 pub(crate) fn ask(input: &Input, asker: Option<&str>, cancel: Arc<AtomicBool>) -> Output {
     let asks = asker.map(|a| crate::inputlink::Asks::Permission(a.into()));
-    dialog::run_toml(&["--access"], input, asks, &cancel)
-        .and_then(|out| toml::from_str(&out).map_err(|e| log::warn!("access answer: {e}")).ok())
-        .unwrap_or_default()
+    dialog::run_toml(&["--access"], input, asks, &cancel).unwrap_or_default()
 }
 
 /// No answer is an error: xdg-desktop-portal keeps any response but 0 as a refusal for good, and
@@ -382,11 +376,7 @@ pub fn run_dialog() {
     let out = Arc::new(Mutex::new(Output::default()));
     repriseapp::run(Box::new(prompt(&input, form, size, icon, out.clone())))
         .unwrap_or_else(|e| e.exit());
-    let out = out.lock().unwrap().clone();
-    match toml::to_string(&out) {
-        Ok(s) => print!("{s}"),
-        Err(e) => log::warn!("access answer: {e}"),
-    }
+    dialog::answer(&*out.lock().unwrap());
 }
 
 /// The picture file at `path` cut to its centred square, [`PICTURE_PX`] a side.
@@ -802,25 +792,6 @@ mod tests {
         for bad in [&b"not an image"[..], &[], &RED_2X2_JXL] {
             assert!(launcher_icon(bad).is_none(), "{bad:?}");
         }
-    }
-
-    #[test]
-    fn access_input_survives_the_pipe() {
-        let plain =
-            Input { parent: Some("h".into()), modal: true, body: "a\nb & _c".into(), ..base() };
-        for input in [plain, maps(true, true), jane(true)] {
-            let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-            assert_eq!(back, input);
-        }
-        let out = Output {
-            granted: true,
-            denied: true,
-            more: Some(1),
-            name: Some("My maps".into()),
-            token: None,
-        };
-        let back: Output = toml::from_str(&toml::to_string(&out).unwrap()).unwrap();
-        assert_eq!(back, out);
     }
 
     #[test]

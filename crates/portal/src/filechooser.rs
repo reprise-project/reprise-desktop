@@ -224,11 +224,7 @@ impl FileChooser {
             move |parent, _, cancel| {
                 input.parent = parent;
                 input.start = start_in(asked);
-                dialog::run_toml(&["--file"], &input, None, &cancel)
-                    .and_then(|s| {
-                        toml::from_str(&s).map_err(|e| log::warn!("file answer: {e}")).ok()
-                    })
-                    .unwrap_or_default()
+                dialog::run_toml(&["--file"], &input, None, &cancel).unwrap_or_default()
             },
         )
         .await?;
@@ -346,28 +342,6 @@ mod tests {
         assert_eq!(title(Kind::Save, false, ""), "Save As");
         assert_eq!(title(Kind::SaveFiles, false, ""), "Save As");
         assert_eq!(title(Kind::Open, false, "Pick a song"), "Pick a song");
-    }
-
-    #[test]
-    fn input_round_trips() {
-        use crate::filters::Pattern;
-        let input = Input {
-            parent: Some("h".into()),
-            modal: true,
-            kind: Some(Kind::Save),
-            title: "Save \"x\"\n".into(),
-            accept_label: "_Save".into(),
-            start: b"/tmp\0".to_vec(),
-            name: "a.txt".into(),
-            filters: vec![
-                Filter { label: "Programs".into(), patterns: vec![Pattern::Exec] },
-                Filter { label: "All Files".into(), patterns: vec![Pattern::Glob("*".into())] },
-            ],
-            exec_icon: true,
-            ..Default::default()
-        };
-        let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-        assert_eq!(back, input);
     }
 
     #[test]

@@ -24,6 +24,8 @@ use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{access_key, escape_mnemonic, split_mnemonic};
 use reprisekit::theme::Theme;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use std::io::{BufRead, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -39,16 +41,15 @@ pub fn tell(link: crate::inputlink::Link) {
     let _ = LINK.set(link);
 }
 
-/// [`run_toml`] for a text `input` and a box only the person answers, keeping stdin open: `input`
-/// and each document arriving on `updates` are written with a trailing NUL until the child exits
-/// or the sender drops.
-pub fn run_live(
+/// [`run_toml`] for a box only the person answers, keeping stdin open: `input` and each document
+/// arriving on `updates` are written with a trailing NUL until the child exits or the sender drops.
+pub fn run_live<I: Serialize, O: DeserializeOwned>(
     args: &[&str],
-    input: &str,
+    input: &I,
     updates: Receiver<String>,
     cancel: &AtomicBool,
-) -> Option<String> {
-    run_cmd(own_exe(), args, input, Some(updates), None, cancel)
+) -> Option<O> {
+    run_typed(own_exe(), args, input, Some(updates), None, cancel)
 }
 
 /// Our running image through /proc/self/exe, which still execs after an
@@ -59,9 +60,22 @@ fn own_exe() -> Command {
     cmd
 }
 
-/// [`run_toml`] for any command. Stdout is read on a thread so a large answer never
-/// stalls the child; with `updates`, stdin stays open as in `run_live`. The compositor is told
-/// what the child `asks` while it runs.
+/// [`run_toml`] and [`run_live`] for any command.
+fn run_typed<I: Serialize, O: DeserializeOwned>(
+    cmd: Command,
+    args: &[&str],
+    input: &I,
+    updates: Option<Receiver<String>>,
+    asks: Option<Asks>,
+    cancel: &AtomicBool,
+) -> Option<O> {
+    let text = toml::to_string(input).map_err(|e| log::warn!("dialog {args:?} input: {e}")).ok()?;
+    let out = run_cmd(cmd, args, &text, updates, asks, cancel).filter(|out| !out.is_empty())?;
+    toml::from_str(&out).map_err(|e| log::warn!("dialog {args:?} answer: {e}")).ok()
+}
+
+/// The child's whole stdout, read on a thread so a large answer never stalls it; with `updates`,
+/// stdin stays open as in `run_live`. The compositor is told what the child `asks` while it runs.
 fn run_cmd(
     mut cmd: Command,
     args: &[&str],
@@ -248,21 +262,26 @@ impl Parent {
     }
 }
 
-/// Run our own binary with `args`, write `input` to its stdin as TOML and return its stdout once
-/// it exits 0. None when it fails to start or exits non-zero, or when `cancel` is set (a frontend
-/// Close), which kills it. `asks` is what the prompt asks, None for one only the person answers.
-/// Blocks until the child is gone.
-pub fn run_toml<T: serde::Serialize>(
+/// What our own binary, run with `args` and `input`, gives [`answer`]; None when it fails, says
+/// nothing that parses or `cancel` kills it. `asks` is None for a box only the person answers.
+pub fn run_toml<I: Serialize, O: DeserializeOwned>(
     args: &[&str],
-    input: &T,
+    input: &I,
     asks: Option<Asks>,
     cancel: &AtomicBool,
-) -> Option<String> {
-    let text = toml::to_string(input).map_err(|e| log::warn!("dialog {args:?} input: {e}")).ok()?;
-    run_cmd(own_exe(), args, &text, None, asks, cancel)
+) -> Option<O> {
+    run_typed(own_exe(), args, input, None, asks, cancel)
 }
 
-pub fn read_input<T: serde::de::DeserializeOwned>() -> Option<T> {
+/// The child's answer to the portal, on stdout.
+pub fn answer(out: &impl Serialize) {
+    match toml::to_string(out) {
+        Ok(s) => print!("{s}"),
+        Err(e) => log::warn!("dialog answer: {e}"),
+    }
+}
+
+pub fn read_input<T: DeserializeOwned>() -> Option<T> {
     let mut text = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).ok()?;
     toml::from_str(&text).map_err(|e| log::warn!("dialog input: {e}")).ok()
@@ -825,6 +844,27 @@ pub(crate) mod tests {
         });
         let got = rx.recv_timeout(std::time::Duration::from_secs(10));
         assert_eq!(got, Ok(Some(300000)), "the whole answer, in time");
+    }
+
+    #[test]
+    fn no_output_and_output_that_does_not_parse_are_a_dismissal() {
+        use crate::permit::{Answer, Input, RemoteAnswer};
+        let answered = |says: &str| {
+            let mut cmd = Command::new("printf");
+            cmd.args(["%s", says]);
+            let cancel = AtomicBool::new(false);
+            let out = run_typed(cmd, &[], &Input::default(), None, None, &cancel);
+            let given: RemoteAnswer = out.unwrap_or_default();
+            given
+        };
+        let allow = Answer::Allow { remember: true };
+        let given = RemoteAnswer { answer: allow, clipboard: true, prompts: false };
+        let said = toml::to_string(&given).unwrap();
+        assert_eq!(answered(&said), given);
+        let cut_short = &said[..said.len() - 3];
+        for says in ["", "yes", "answer = \"Deny\"", "answer = \"Allow\"", cut_short] {
+            assert_eq!(answered(says).answer, Answer::Dismissed, "{says:?}");
+        }
     }
 
     #[test]
