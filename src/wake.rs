@@ -207,7 +207,7 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
         on.into_iter().for_each(|o| p.wait.add(o));
         return;
     }
-    let timer = crate::timers::once(&state.handle, picture_cap(), |state| {
+    let timer = crate::timers::once(&state.handle, PICTURE_CAP, |state| {
         if let Some(p) = state.wake.picture.as_mut() {
             p.timer = None;
             log::warn!("wake: no picture in time; prompts arm without it");
@@ -217,31 +217,11 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
     state.wake.picture = Some(Picture {
         wait: CoverWait::new(on),
         #[cfg(test)]
-        deadline: Instant::now() + picture_cap(),
+        deadline: Instant::now() + PICTURE_CAP,
         timer: Some(timer),
         ending: false,
     });
     settle(state, false);
-}
-
-#[cfg(test)]
-thread_local! {
-    static TEST_CAP: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
-}
-
-/// [`PICTURE_CAP`], or in a test the cap [`set_test_cap`] set.
-fn picture_cap() -> Duration {
-    #[cfg(test)]
-    if let Some(cap) = TEST_CAP.get() {
-        return cap;
-    }
-    PICTURE_CAP
-}
-
-/// Episodes this test thread starts end `cap` after they start, without a picture.
-#[cfg(test)]
-pub fn set_test_cap(cap: Duration) {
-    TEST_CAP.set(Some(cap));
 }
 
 /// A client is about to switch `output` off.
@@ -1565,7 +1545,6 @@ mod tests {
 
     #[test]
     fn the_wait_ends_when_its_cap_timer_fires() {
-        crate::wake::set_test_cap(std::time::Duration::from_millis(30));
         let mut h = Harness::new();
         monitor(&mut h);
         let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
@@ -1573,7 +1552,9 @@ mod tests {
         crate::idle::screen_off(&mut h.state);
         tap(&mut h, KEY_A);
         assert!(crate::wake::awaits_picture(&h.state), "no picture yet");
-        h.until("the cap timer ends the wait", |s| !crate::wake::awaits_picture(s));
+        crate::harness::clock::advance(crate::wake::PICTURE_CAP);
+        h.dispatch();
+        assert!(!crate::wake::awaits_picture(&h.state), "the cap timer ends the wait");
         h.roundtrip(&mut c);
         assert_eq!(c.side.enters, enters + 1, "the prompt re-arms");
     }

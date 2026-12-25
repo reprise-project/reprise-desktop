@@ -748,7 +748,7 @@ fn let_go(state: &mut State, output: Output, tree: TreeId) {
         state.scene.set_input(n, reprisescene::Input::Passthrough);
     }
     crate::timers::once(&state.handle, STALLED, let_go_stalled);
-    state.lock.leaving.push(Leaving { output, tree, at: logonview::now(), since: None });
+    state.lock.leaving.push(Leaving { output, tree, at: crate::animclock::now(), since: None });
 }
 
 /// How long a cover let go may wait for its first frame of fading.
@@ -757,7 +757,7 @@ const STALLED: Duration = Duration::from_millis(UNLOCK_MS * 2);
 /// Take down the covers whose fade stalled: no frame since `STALLED` after they were let go, or
 /// none since their fade's end.
 fn let_go_stalled(state: &mut State) {
-    let now = logonview::now();
+    let now = crate::animclock::now();
     for l in std::mem::take(&mut state.lock.leaving) {
         let stalled = match l.since {
             Some(since) => now.saturating_duration_since(since) >= Duration::from_millis(UNLOCK_MS),
@@ -779,7 +779,7 @@ fn let_go_now(state: &mut State) {
 
 /// Fade the covers leaving `output` to their opacity for this frame; one that faded out goes.
 fn fade_out(state: &mut State, output: &Output) {
-    let now = logonview::now();
+    let now = crate::animclock::now();
     let mut more = false;
     for mut l in std::mem::take(&mut state.lock.leaving) {
         if l.output != *output {
@@ -2413,7 +2413,7 @@ mod tests {
     #[test]
     fn the_unlock_fade_takes_no_input_and_the_lock_is_off_at_once() {
         let mut h = locked_glass();
-        logonview::hold_clock();
+        crate::animclock::hold_clock();
         check(&mut h, "hunter2");
         assert!(!h.state.console_locked(), "unlocked at once");
         assert_eq!(h.state.lock.leaving.len(), 1, "the cover fades out");
@@ -2423,12 +2423,12 @@ mod tests {
         );
         let tree = h.state.lock.leaving[0].tree;
         assert_eq!(next_frame(&mut h), ["TEST-1"]);
-        h.state.lock.leaving[0].since = Some(logonview::now() - Duration::from_millis(100));
+        h.state.lock.leaving[0].since = Some(crate::animclock::now() - Duration::from_millis(100));
         next_frame(&mut h);
         let half = h.state.scene.opacity(tree).unwrap();
         assert!(half > 0.3 && half < 0.7, "half way it is half faded: {half}");
         h.state.lock.leaving[0].since =
-            Some(logonview::now() - Duration::from_millis(UNLOCK_MS + 1));
+            Some(crate::animclock::now() - Duration::from_millis(UNLOCK_MS + 1));
         assert_eq!(next_frame(&mut h), Vec::<String>::new());
         assert!(h.state.lock.leaving.is_empty());
         assert_eq!(h.state.scene.opacity(tree), None, "the cover is gone");
@@ -2446,11 +2446,11 @@ mod tests {
     #[test]
     fn a_second_unlock_soon_after_the_first_fades_out_whole() {
         let mut h = locked_glass();
-        logonview::hold_clock();
+        crate::animclock::hold_clock();
         check(&mut h, "hunter2");
         next_frame(&mut h);
         let first = Instant::now();
-        logonview::pass(250);
+        crate::animclock::pass(250);
         lock(&mut h.state);
         check(&mut h, "hunter2");
         next_frame(&mut h);

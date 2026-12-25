@@ -57,18 +57,15 @@ const GUESS_SETTLE: Duration = Duration::from_secs(10);
 
 /// How long a restore waits for the app index's first scan: about a login's length, after which
 /// the user is working and the last session's apps would start unasked.
-pub const RESTORE_HOLD: Duration =
-    if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(60) };
+pub const RESTORE_HOLD: Duration = Duration::from_secs(60);
 
 /// How long after a change (`Session::owe`) the running session's list is taken again, written
 /// only when it differs.
-pub const SAVE_EVERY: Duration =
-    if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(5) };
+pub const SAVE_EVERY: Duration = Duration::from_secs(5);
 
 /// How long after a new title the list is taken again when nothing else changed: a spinner or an
 /// elapsed time in a title would else have the state file written every `SAVE_EVERY`.
-const TITLES_EVERY: Duration =
-    if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(60) };
+const TITLES_EVERY: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedApp {
@@ -3051,6 +3048,13 @@ mod tests {
         );
     }
 
+    /// The turn that arms a timer, then the one that finds `wait` passed.
+    fn after(h: &mut crate::harness::Harness, wait: Duration) {
+        h.dispatch();
+        crate::harness::clock::advance(wait);
+        h.dispatch();
+    }
+
     #[test]
     fn the_running_sessions_list_is_saved_on_the_timer_once_restored_windows_are_back() {
         let mut h = crate::harness::Harness::new();
@@ -3063,12 +3067,13 @@ mod tests {
         h.state.session.restoring = Pending::new(&[&foot], &[], Instant::now());
         h.state.session.started = true;
         h.state.session.owe();
-        h.run_for(100);
+        after(&mut h, SAVE_EVERY);
         assert!(h.state.session.apps.is_empty(), "nothing is saved while foot is awaited");
 
         h.state.session.restoring.mapped("foot", &shown(None, ""), Instant::now());
         let queued = crate::state::QUEUED.with(|n| n.get());
-        h.run_for(100);
+        after(&mut h, SAVE_EVERY);
+        after(&mut h, SAVE_EVERY);
         let ids: Vec<&str> = (h.state.session.apps.iter()).map(|a| a.app_id.as_str()).collect();
         assert_eq!(ids, [foot.app_id.as_str()]);
         assert_eq!(
@@ -3102,19 +3107,19 @@ mod tests {
         h.state.app_index = vec![app("foot", "foot", None)];
         h.output("TEST-1", 1024, 768);
         restore(&mut h.state, &[]);
-        h.run_for(100);
+        after(&mut h, SAVE_EVERY);
         let passes = h.state.session.passes;
-        h.run_for(200);
+        after(&mut h, TITLES_EVERY);
         assert_eq!(h.state.session.passes, passes, "idle turns take no pass");
         assert!(h.state.session.save_timer.is_none(), "nothing is armed");
 
         let mut c = h.connect();
         h.map_toplevel(&mut c, "foot", 300, 200);
-        h.run_for(100);
+        after(&mut h, SAVE_EVERY);
         let ids: Vec<&str> = (h.state.session.apps.iter()).map(|a| a.app_id.as_str()).collect();
         assert_eq!(ids, ["foot"]);
         let passes = h.state.session.passes;
-        h.run_for(200);
+        after(&mut h, TITLES_EVERY);
         assert_eq!(h.state.session.passes, passes, "idle again after the save");
     }
 
@@ -3127,7 +3132,7 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_titled(&mut c, "foot", "one", (300, 200));
         h.map_titled(&mut c, "foot", "other", (300, 200));
-        h.run_for(100);
+        after(&mut h, SAVE_EVERY);
         let passes = h.state.session.passes;
         let title_to = |c: &crate::harness::TestClient, title: &str| {
             c.side.shells[t.shell].toplevel.set_title(title.into());
@@ -3145,11 +3150,11 @@ mod tests {
         for n in 0..5 {
             title_to(&c, &format!("spin {n}"));
             h.roundtrip(&mut c);
-            h.run_for(25);
+            after(&mut h, TITLES_EVERY / 10);
         }
         assert_eq!(h.state.session.passes, passes, "titles wait");
         assert!(saved(&h, "one"));
-        h.run_for(200);
+        after(&mut h, TITLES_EVERY);
         assert_eq!(h.state.session.passes, passes + 1, "then one pass");
         assert!(saved(&h, "spin 4"));
 
@@ -3157,9 +3162,9 @@ mod tests {
         h.roundtrip(&mut c);
         h.dispatch();
         h.state.session.owe();
-        h.run_for(60);
+        after(&mut h, SAVE_EVERY);
         assert!(saved(&h, "last"), "another change saves soon, titles too");
-        h.run_for(300);
+        after(&mut h, TITLES_EVERY);
         assert_eq!(h.state.session.passes, passes + 2, "and once");
     }
 
@@ -3187,7 +3192,7 @@ mod tests {
         h.state.session.apps = vec![saved("foot", "foot.desktop", 0)];
         crate::spawn::record();
         restore(&mut h.state, &[]);
-        h.run_for(RESTORE_HOLD.as_millis() as u64 + 200);
+        after(&mut h, RESTORE_HOLD);
         assert!(h.state.session.held.is_none(), "the hold ran out");
         assert!(h.state.session.started, "the save timer takes the session");
         end(&mut h.state);
@@ -3214,10 +3219,10 @@ mod tests {
         h.state.session.apps = vec![saved("foot", "foot.desktop", 0)];
         crate::spawn::record();
         restore(&mut h.state, &[]);
-        h.run_for(RESTORE_HOLD.as_millis() as u64 + 200);
+        after(&mut h, RESTORE_HOLD);
         let apps = vec![app("foot", "foot", None), app("calc", "calc", None)];
         crate::appindex::indexed(&mut h.state, apps);
-        h.run_for(200);
+        after(&mut h, SAVE_EVERY);
         end(&mut h.state);
         let ids = |h: &crate::harness::Harness| -> Vec<String> {
             (h.state.session.apps.iter()).map(|a| a.app_id.clone()).collect()
@@ -3374,10 +3379,10 @@ mod tests {
         h.state.session.restore_marked = true;
         h.state.session.started = true;
         h.state.session.owe();
-        h.run_for(60);
+        after(&mut h, SAVE_EVERY);
         assert!(h.state.session.restore_marked, "kept while foot is awaited");
         h.state.session.restoring.mapped("foot", &shown(None, ""), Instant::now());
-        h.run_for(60);
+        after(&mut h, SAVE_EVERY);
         assert!(!h.state.session.restore_marked);
     }
 
@@ -3413,7 +3418,7 @@ mod tests {
         let mut c = h.connect();
         let foot = h.map_toplevel(&mut c, "foot", 300, 200);
         let calc = h.map_toplevel(&mut c, "calc", 300, 200);
-        h.run_for(100);
+        after(&mut h, SAVE_EVERY);
         assert_eq!(saved_ids(), ["foot", "calc"]);
         (h, c, foot, calc)
     }
@@ -3435,7 +3440,7 @@ mod tests {
         c.destroy(foot);
         h.roundtrip(&mut c);
         h.until("the fade", |s| s.session_fade.darkens());
-        h.run_for(100);
+        after(&mut h, SAVE_EVERY);
         assert_eq!(saved_ids(), ["foot"], "foot closed for the signal and stays");
     }
 

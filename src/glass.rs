@@ -71,9 +71,6 @@ pub struct GlassCtx {
     unseen: RefCell<Vec<NodeId>>,
     /// Set while drawing a private backdrop: its output pixels per texel.
     drawing_beneath: Cell<Option<i32>>,
-    /// Fixed, so [`KEEP_IDLE`] never passes between a test's frames.
-    #[cfg(test)]
-    clock: Cell<Option<Instant>>,
 }
 
 struct Placed {
@@ -440,7 +437,7 @@ impl GlassCtx {
 
     /// For a frame that updates no backdrop.
     fn drop_idle(&self, name: &str) {
-        let now = self.now();
+        let now = crate::animclock::now();
         self.beneath.borrow_mut().retain(|(o, glass), b| {
             o != name || (b.reuse.in_use() && !self.unseen_glass(*glass)) || b.kept(now)
         });
@@ -567,7 +564,7 @@ impl GlassCtx {
             true => Some(cell),
             false => room.and_then(|r| strip(&r, seen, d)),
         };
-        let now = self.now();
+        let now = crate::animclock::now();
         let settled = held.is_none_or(|b| b.settled(now));
         let before = held.map(|b| b.area);
         let holds = match before {
@@ -793,7 +790,7 @@ impl GlassCtx {
         let pass = self.pass.get();
         let mut beneath = self.beneath.borrow_mut();
         let mut used = Vec::new();
-        let now = self.now();
+        let now = crate::animclock::now();
         let d = reprisefx::blur::backdrop_downscale(scale);
         let s = &pass.settings;
         let f = held_texel(s, scale);
@@ -872,14 +869,6 @@ impl GlassCtx {
             }
         }
         beneath.retain(|k, b| k.0 != name || used.contains(k) || b.kept(now));
-    }
-
-    fn now(&self) -> Instant {
-        #[cfg(test)]
-        if let Some(now) = self.clock.get() {
-            return now;
-        }
-        Instant::now()
     }
 
     /// An output that stopped rendering resumes no drag soon.
@@ -1012,7 +1001,8 @@ impl GlassCtx {
         // An output that shows no glass gives its backdrop back in an update.
         let d = reprisefx::blur::backdrop_downscale(output.current_scale().fractional_scale());
         let cell = cell(pass.output, d);
-        let outlived = |b: &OutputBackdrop| b.hidden && b.area != cell && b.settled(self.now());
+        let outlived =
+            |b: &OutputBackdrop| b.hidden && b.area != cell && b.settled(crate::animclock::now());
         if wanted
             && let Some(b) = self.backdrops.borrow_mut().get_mut(&name)
             && !outlived(b)

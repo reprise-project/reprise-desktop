@@ -526,30 +526,6 @@ thread_local! {
     pub static DRAW_PANICS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The rects compared so far for canvases shown in part.
     pub static UPLOADS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// What [`now`] gives on this thread while a test holds the clock.
-    static CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
-}
-
-/// What a login or lock screen's frame is drawn for; a test may hold it ([`hold_clock`]).
-pub fn now() -> Instant {
-    #[cfg(test)]
-    if let Some(t) = CLOCK.get() {
-        return t;
-    }
-    Instant::now()
-}
-
-/// On this thread, so a test's frames land at the times it sets however slow it runs; [`pass`]
-/// moves it on.
-#[cfg(test)]
-pub fn hold_clock() {
-    CLOCK.set(Some(Instant::now()));
-}
-
-#[cfg(test)]
-pub fn pass(ms: u64) {
-    let t = CLOCK.get().expect("the clock is held");
-    CLOCK.set(Some(t + std::time::Duration::from_millis(ms)));
 }
 
 pub fn redraw(state: &mut State, host: &Host) {
@@ -602,7 +578,7 @@ fn draw(state: &mut State, host: &Host) -> bool {
     }
     v.model.column = logon_column(&v.model, &theme, b);
     let l = logon_fit_media(&mut v.model, &theme, text, b);
-    let canvas = play(v, &l, (&theme, text, scale), now());
+    let canvas = play(v, &l, (&theme, text, scale), crate::animclock::now());
     v.layout = Some(l);
     v.painted = Some((v.model.drawn(), theme.clone(), target, v.hidden));
     let shown = !v.hidden;
@@ -636,7 +612,7 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
         v.model.take_motion();
     }
     let size = ((b.width * scale) as u32, (b.height * scale) as u32);
-    let now = now();
+    let now = crate::animclock::now();
     // What plays carries on here unless a refit or a resize rebuilds it, or a frame that flew
     // has yet to settle.
     let playing = v.play.as_ref().map(|p| {
@@ -766,7 +742,7 @@ fn play(
 /// Before `output` renders. The change playing waits for the session fade to show the output;
 /// Glass's busy ring turns paced to its steps.
 pub fn frame(state: &mut State, host: &Host, output: &Output) {
-    let now = now();
+    let now = crate::animclock::now();
     let dark = crate::sessionfade::hides(state, output);
     let Some((v, _)) = (host.view)(state) else {
         return;
