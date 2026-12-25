@@ -24,10 +24,12 @@ type Away = watch::Sender<Option<bool>>;
 pub struct Seat(watch::Receiver<Option<bool>>);
 
 impl Seat {
-    /// Follows the session from a thread of its own, on a hand-over server once its display is
+    /// Follows the session on the current `LocalSet`, on a hand-over server once its display is
     /// found.
     pub fn follow() -> Seat {
-        on_thread(follow_served)
+        let (away, seat) = watch::channel(None);
+        tokio::task::spawn_local(async move { follow_served(&away).await });
+        Seat(seat)
     }
 
     /// True while the session is not on its seat, or while that is not read or cannot be.
@@ -52,45 +54,36 @@ impl Seat {
     }
 }
 
-fn follow_served(away: &Away) {
+async fn follow_served(away: &Away) {
     let until = Instant::now() + wayland::SESSION_READY_WAIT;
     while wayland::display_pending() && Instant::now() < until {
-        std::thread::sleep(wayland::FOUND_POLL);
+        tokio::time::sleep(wayland::FOUND_POLL).await;
     }
-    retrying(away, RETRY, |away| {
+    let follow = async || {
         let compositors = wayland::compositor_session().map_err(zbus::Error::Failure)?;
-        zbus::block_on(async {
-            let conn = Connection::system().await?;
-            follow(&conn, compositors.as_deref(), away).await
-        })
-    });
+        follow(&Connection::system().await?, compositors.as_deref(), away).await
+    };
+    retrying(away, follow).await;
 }
 
-/// Runs `follow` again `retry` after each end, counting the session as away until it reads.
-fn retrying(away: &Away, retry: Duration, mut follow: impl FnMut(&Away) -> zbus::Result<()>) {
+/// Runs `follow` again [`RETRY`] after each end, counting the session as away until it reads.
+async fn retrying(away: &Away, mut follow: impl AsyncFnMut() -> zbus::Result<()>) {
     let mut last = String::new();
     loop {
-        let why = match follow(away) {
+        let why = match follow().await {
             Ok(()) => "logind's signals ended".to_string(),
             Err(e) => e.to_string(),
         };
         if why != last {
             log::warn!(
                 "cannot tell whether the session is on its seat: {why}; trying again every {} s",
-                retry.as_secs()
+                RETRY.as_secs()
             );
         }
         last = why;
         set(away, true);
-        std::thread::sleep(retry);
+        tokio::time::sleep(RETRY).await;
     }
-}
-
-/// The seat `follow` reads on a thread of its own.
-fn on_thread(follow: impl FnOnce(&Away) + Send + 'static) -> Seat {
-    let (away, seat) = watch::channel(None);
-    reprisebus::thread::start("reprise-rdp-seat", move || follow(&away));
-    Seat(seat)
 }
 
 async fn follow(conn: &Connection, compositors: Option<&str>, away: &Away) -> zbus::Result<()> {
@@ -177,40 +170,29 @@ mod tests {
         let bus = reprisebus::testbus::bus();
         let _logind = fakelogind::serve(bus.1.as_str());
         for (compositors, off_seat) in [(Some(fakelogind::SERVED), false), (None, true)] {
-            let address = bus.1.clone();
-            let seat = on_thread(move |away| {
-                zbus::block_on(async {
-                    let conn = reprisebus::testbus::connect(&address).await;
-                    let _ = follow(&conn, compositors, away).await;
-                });
-            });
-            seat.read().await;
+            let conn = reprisebus::testbus::connect(&bus.1).await;
+            let (away, seat) = Seat::reading(None);
+            tokio::select! {
+                ended = follow(&conn, compositors, &away) => panic!("{ended:?}"),
+                () = seat.read() => {}
+            }
             assert_eq!(seat.away(), off_seat, "the compositor's session: {compositors:?}");
         }
     }
 
-    #[test]
-    fn a_seat_follower_that_ends_starts_again() {
+    #[tokio::test(start_paused = true)]
+    async fn a_seat_follower_that_ends_starts_again() {
+        let (away, seat) = Seat::reading(None);
         let mut runs = 0;
-        let seat = on_thread(move |away| {
-            retrying(away, Duration::ZERO, |away| {
-                runs += 1;
-                if runs == 1 {
-                    return Err(zbus::Error::Failure("no system bus".into()));
-                }
-                tell(away, Ok(true));
-                loop {
-                    std::thread::park();
-                }
-            })
-        });
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while seat.away() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the second run reads the session as on its seat"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let follow = async || {
+            runs += 1;
+            if runs == 1 {
+                return Err(zbus::Error::Failure("no system bus".into()));
+            }
+            tell(&away, Ok(true));
+            std::future::pending().await
+        };
+        let _ = tokio::time::timeout(RETRY * 2, retrying(&away, follow)).await;
+        assert!(!seat.away(), "the second run reads the session as on its seat");
     }
 }

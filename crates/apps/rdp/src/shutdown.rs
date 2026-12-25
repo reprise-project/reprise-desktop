@@ -17,19 +17,15 @@ const MANAGER: &str = "org.freedesktop.login1.Manager";
 /// How long a follower that lost logind waits before it starts again.
 const RETRY: Duration = Duration::from_secs(2);
 
-/// Follow logind's shutdowns on a thread of its own for the process's life.
+/// Follow logind's shutdowns on the current `LocalSet` for the process's life.
 pub fn follow(requests: UnboundedSender<Request>) {
-    reprisebus::thread::start("reprise-rdp-shutdown", move || {
-        loop {
-            let why = match zbus::block_on(follow_on_system(&requests)) {
-                Ok(()) => return,
-                Err(e) => e.to_string(),
-            };
+    tokio::task::spawn_local(async move {
+        while let Err(why) = follow_on_system(&requests).await {
             log::warn!(
                 "a shutdown may drop the clients unwarned: {why}; trying again in {} s",
                 RETRY.as_secs()
             );
-            std::thread::sleep(RETRY);
+            tokio::time::sleep(RETRY).await;
         }
     });
 }

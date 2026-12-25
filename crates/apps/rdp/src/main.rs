@@ -108,7 +108,6 @@ fn main() -> ExitCode {
             }
         },
     };
-    let seat = seat::Seat::follow();
     sink::recover();
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
@@ -157,7 +156,6 @@ fn main() -> ExitCode {
         }
         return ExitCode::from(reprisebus::remote::NAME_HELD);
     }
-    shutdown::follow(shutdowns);
     let identity = identity.map(watch::channel);
     let (config, config_rx) = watch::channel(cfg);
     let (connected, display) = oneshot::channel();
@@ -168,6 +166,8 @@ fn main() -> ExitCode {
     let marker = lock::marker_path();
     let local = tokio::task::LocalSet::new();
     run_to_end(&rt, local, async {
+        let seat = seat::Seat::follow();
+        shutdown::follow(shutdowns);
         // Up and taking hand-overs during the lock wait: reprise-login's login waits on the
         // intake's first report and on its Took. Serving starts after the lock's first try.
         let mut intake = match hand_over.map(tokio::net::UnixListener::from_std) {
