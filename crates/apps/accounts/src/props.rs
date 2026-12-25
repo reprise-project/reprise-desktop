@@ -681,15 +681,14 @@ impl Props {
         self.sync();
     }
 
-    /// Keeps what is typed on the page. True when it changed.
-    pub fn show_remote(&mut self, remote: Option<Section>) -> bool {
+    /// Keeps what is typed on the page.
+    pub fn show_remote(&mut self, remote: Option<Section>) {
         if self.remote == remote {
-            return false;
+            return;
         }
         self.remote = remote;
         self.rebuild_password();
         self.sync();
-        true
     }
 
     pub fn show_log_on(&mut self, log_on: &LogOn) {
@@ -703,10 +702,10 @@ impl Props {
         self.sync();
     }
 
-    /// Keeps the row picked and the focus. True when it changed.
-    pub fn show_fingers(&mut self, s: fingerprints::Section) -> bool {
+    /// Keeps the row picked and the focus.
+    pub fn show_fingers(&mut self, s: fingerprints::Section) {
         if self.fingers == s {
-            return false;
+            return;
         }
         let old = &self.sheet.pages[TAB_FINGERS];
         let picked = match old.item(fingerprints::LIST).map(|i| &i.control) {
@@ -730,7 +729,6 @@ impl Props {
         page.carry_pointer(old);
         self.sheet.set_page(TAB_FINGERS, page);
         self.fingers = s;
-        true
     }
 
     pub fn fingers(&self) -> &[Finger] {
@@ -1152,8 +1150,7 @@ mod tests {
             let u = user(you, false);
             let remote = tallest_remote(&u);
             let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
-            assert!(p.show_remote(remote.clone()));
-            assert!(!p.show_remote(remote), "the same section again changes nothing");
+            p.show_remote(remote);
             let page = &p.sheet.pages[TAB_PASSWORD];
             let bottom = page.items.iter().filter(|i| i.id.starts_with("remote_"));
             let bottom = bottom.map(|i| i.rect.bottom()).max().unwrap();
@@ -1178,8 +1175,7 @@ mod tests {
         let u = user(true, false);
         let fingers = tallest_fingers(&u);
         let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
-        assert!(p.show_fingers(fingers.clone()));
-        assert!(!p.show_fingers(fingers), "the same page again changes nothing");
+        p.show_fingers(fingers);
         let page = &p.sheet.pages[TAB_FINGERS];
         let ok = page.item(form::OK).unwrap().rect;
         let bottom = page.items.iter().filter(|i| i.rect.y < ok.y);
@@ -1240,7 +1236,7 @@ mod tests {
             yours: true,
             busy: false,
         });
-        assert!(p.show_fingers(three));
+        p.show_fingers(three);
         let page = &p.sheet.pages[TAB_FINGERS];
         assert!(matches!(
             page.item(fingerprints::LIST).map(|i| &i.control),

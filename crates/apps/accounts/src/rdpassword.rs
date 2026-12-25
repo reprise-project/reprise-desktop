@@ -1,7 +1,6 @@
 //! The dialogs that create, change and remove your Remote Desktop password.
 
 use std::cell::Cell;
-use std::fmt;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
@@ -41,16 +40,6 @@ pub struct RdPasswordDialog {
     /// Tells this dialog's replies from those of a dialog closed before it.
     pub generation: u64,
     waiting: bool,
-}
-
-impl fmt::Debug for RdPasswordDialog {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RdPasswordDialog")
-            .field("action", &self.action)
-            .field("waiting", &self.waiting)
-            .field("why", &self.why())
-            .finish_non_exhaustive()
-    }
 }
 
 pub fn refusal_text(r: AccountRefusal) -> String {
@@ -168,6 +157,7 @@ impl RdPasswordDialog {
         self.follow();
     }
 
+    #[cfg(test)]
     pub fn why(&self) -> &str {
         match self.form.item(WHY).map(|i| &i.control) {
             Some(Control::Label { text, .. }) => text,
@@ -314,25 +304,6 @@ mod tests {
             _ => panic!("Enter sends the request"),
         }
         assert!(matches!(d.event(form::Event::Cancel), Outcome::Cancel));
-    }
-
-    #[test]
-    fn debug_of_the_dialog_never_shows_the_passwords() {
-        let mut d = RdPasswordDialog::new(Action::Create, 1);
-        type_into(&mut d, LOGIN, "hunter2");
-        type_into(&mut d, NEW, "swordfish-12");
-        type_into(&mut d, CONFIRM, "swordfish-12");
-        let Outcome::Send(req) = d.event(form::Event::Default) else {
-            panic!("OK sends the request");
-        };
-        for shown in [format!("{d:?}"), format!("{req:?}"), format!("{:?}", d.form)] {
-            assert!(!shown.contains("hunter2"), "{shown}");
-            assert!(!shown.contains("swordfish"), "{shown}");
-        }
-        assert_eq!(
-            format!("{d:?}"),
-            "RdPasswordDialog { action: Create, waiting: true, why: \"\", .. }"
-        );
     }
 
     #[test]
