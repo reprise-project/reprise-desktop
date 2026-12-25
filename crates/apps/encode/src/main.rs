@@ -1,8 +1,8 @@
 use std::process::ExitCode;
 
-use reprise_encode::codec::JxlCodec;
 use reprise_encode::confine::{self, Plan};
-use reprise_encode::{Request, serve};
+use reprise_encode::serve;
+use reprise_encode_protocol::Request;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -16,7 +16,6 @@ fn main() -> ExitCode {
     // one's own score needs no privilege.
     let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
     let plan = Plan::new(request);
-    let jxl = JxlCodec::load();
     match confine::confine(&plan) {
         Ok(c) => {
             if !c.seccomp {
@@ -31,13 +30,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let served = serve(
-        &mut std::io::stdin().lock(),
-        &mut std::io::stdout().lock(),
-        &jxl,
-        request,
-        plan.threads,
-    );
+    let served =
+        serve(&mut std::io::stdin().lock(), &mut std::io::stdout().lock(), request, plan.threads);
     match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

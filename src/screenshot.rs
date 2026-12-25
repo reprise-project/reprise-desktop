@@ -367,8 +367,7 @@ impl State {
                                     "screenshot-note-late",
                                     minutes = (limit.as_secs() / 60).to_string()
                                 ),
-                                Failed::Outdated => tr!("screenshot-note-outdated"),
-                                Failed::Unavailable(_) => tr!("screenshot-note-no-library"),
+                                Failed::NoLibrary => tr!("screenshot-note-no-library"),
                                 Failed::Killed(_) => tr!("screenshot-note-killed"),
                                 Failed::Codec(e) => {
                                     tr!("screenshot-note-codec", error = e.to_string())

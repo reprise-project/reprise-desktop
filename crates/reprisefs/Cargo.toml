@@ -33,8 +33,7 @@ reprisebus = { path = "../reprisebus" }
 reprisekit = { path = "../reprisekit" }
 # Features only: the zbus and reprisebus units every program that links reprisekit builds.
 repriseapp-pins = { path = "../repriseapp-pins" }
-# The JPEG XL encoder process and its protocol.
-reprise-encode = { path = "../apps/encode" }
+reprise-encode-protocol = { path = "../repriseencodeproto" }
 repriseconfine = { path = "../repriseconfine" }
 # A picture's XMP, and the list of keyboard layouts, whose DTD line alone it is asked to pass over.
 roxmltree = "0.21"

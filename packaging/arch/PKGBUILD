@@ -143,7 +143,7 @@ build() {
   export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug/$pkgbase --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
   # Named explicitly: the workspace has a root package, so a bare build
   # would build only that.
-  cargo build --profile "$_profile" --locked -p reprise -p reprise-portal -p reprise-apps -p reprise-rdp -p reprise-record -p reprise-login -p reprise-login-rdp -p reprise-encode -p reprise-encode-jxl -p reprise-decode -p reprise-taskmgr-helper -p reprise-printers-helper -p reprise-accounts-helper
+  cargo build --profile "$_profile" --locked -p reprise -p reprise-portal -p reprise-apps -p reprise-rdp -p reprise-record -p reprise-login -p reprise-login-rdp -p reprise-encode -p reprise-decode -p reprise-taskmgr-helper -p reprise-printers-helper -p reprise-accounts-helper
   # The notices read cargo metadata offline, which needs every package, dev ones included.
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
   packaging/third-party-notices >"$srcdir/THIRD-PARTY-NOTICES"
@@ -153,8 +153,7 @@ package() {
   cd "$(_repo)"
   local out="$srcdir/target/$_profile" usr="$pkgdir/usr" etc="$pkgdir/etc"
   install -Dm755 -t "$usr/bin" "$out"/reprise{,-apps,-portal,-rdp,-record,-login,-login-rdp,-encode,-decode}
-  # reprise-encode loads the codec; it is the one object linking libjxl, so its NEEDED pins the soname.
-  install -Dm755 -t "$usr/lib/reprise" "$out"/reprise-{login-settings,taskmgr-helper,printers-helper,accounts-helper} "$out/libreprise_encode_jxl.so"
+  install -Dm755 -t "$usr/lib/reprise" "$out"/reprise-{login-settings,taskmgr-helper,printers-helper,accounts-helper}
   # One binary holds every program; each name links to it.
   scripts/link-apps "$usr/bin"
   install -Dm644 -t "$usr/lib/systemd/system" data/systemd/system/*

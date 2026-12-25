@@ -5128,7 +5128,6 @@ dependencies = [
  "pipewire",
  "reis",
  "reprise-decode-protocol",
- "reprise-encode",
  "repriseapp-pins",
  "repriseaudio",
  "reprisebus",
@@ -5375,18 +5374,17 @@ name = "reprise-encode"
 version = "0.1.0"
 dependencies = [
  "jpegxl-rs",
+ "jpegxl-sys",
  "libc",
- "reprise-encode-jxl",
+ "reprise-encode-protocol",
  "repriseconfine",
 ]
 
 [[package]]
-name = "reprise-encode-jxl"
+name = "reprise-encode-protocol"
 version = "0.1.0"
 dependencies = [
- "jpegxl-rs",
- "jpegxl-sys",
- "libc",
+ "repriseconfine",
 ]
 
 [[package]]
@@ -6096,7 +6094,7 @@ dependencies = [
  "md5",
  "png",
  "regex",
- "reprise-encode",
+ "reprise-encode-protocol",
  "repriseapp-pins",
  "reprisebus",
  "repriseconfine",

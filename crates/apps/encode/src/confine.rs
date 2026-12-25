@@ -6,11 +6,10 @@
 
 use std::io;
 
+use reprise_encode_protocol::Request;
 use repriseconfine::child::{self, Confined};
 
-use crate::Request;
-
-/// Room for the executable, the codec's libraries, their data and the main heap's slack.
+/// Room for the executable, its libraries, their data and the main heap's slack.
 const PROGRAM: u64 = 512 << 20;
 /// A glibc malloc arena: it holds 64 MiB of address space, and making one maps 128 MiB for a
 /// moment to align it.
@@ -93,7 +92,7 @@ fn filter(pid: u32) -> Vec<libc::sock_filter> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Channels, Jxl};
+    use reprise_encode_protocol::{Channels, Jxl};
     use std::time::Duration;
 
     #[test]

@@ -1,6 +1,5 @@
 //! Tests that run reprise-encode or its confinement for real. Their names start with `spawned_`
 //! so a host run can skip them (`cargo test -- --skip spawned_`); they run on test machines.
-//! The helper finds its codec beside itself once `-p reprise-encode-jxl` is built too;
 //! `REPRISE_ENCODE_BIN` points the tests at a helper away from the build tree.
 
 use std::io::{Read, Write};
@@ -9,7 +8,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use reprise_encode::confine::{self, Plan};
-use reprise_encode::{Channels, Jxl, Reply, Request};
+use reprise_encode_protocol::{Channels, Jxl, Reply, Request};
 
 const REQUEST: Request = Request {
     w: 1,

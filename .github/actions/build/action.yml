@@ -54,11 +54,6 @@ runs:
       run: |
         dir=$(runuser -u builder -- env HOME=/home/builder scripts/test-fonts.sh)
         echo "REPRISE_TEST_FONTS=$dir" >> "$GITHUB_ENV"
-    # reprise-encode's spawned tests load the JPEG XL codec from beside the helper; test builds
-    # make no cdylib. An archive carries it (.config/nextest.toml).
-    - if: inputs.checks != 'lint' && inputs.partition == ''
-      shell: bash
-      run: runuser -u builder -- env HOME=/home/builder cargo build --locked -p reprise-encode-jxl
     # Target selection as in scripts/affected-tests: the gallery is the one example with tests.
     - if: inputs.checks != 'lint' && inputs.base == '' && inputs.partition == ''
       shell: bash
