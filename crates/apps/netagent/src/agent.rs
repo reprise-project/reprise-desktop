@@ -2033,7 +2033,6 @@ const SETTINGS_MANAGER: &str = "org.freedesktop.NetworkManager.Settings";
 
 /// A part that can't be read is None.
 struct State {
-    /// The uuids are those marked in it and in the unkeyed one ([`seen_shared::unkeyed`]).
     marks: Option<(StateFile, Vec<String>)>,
     notes: Option<Resumable>,
 }
@@ -2065,16 +2064,7 @@ fn open_state(state_home: Option<std::path::PathBuf>, machine: Option<String>) -
         }
     };
     let marks = seen_shared::file(&dir, &machine);
-    let marked = (|| {
-        let mut marked = seen_shared::load(&marks)?;
-        for uuid in seen_shared::load(&seen_shared::unkeyed(&dir))? {
-            if !marked.contains(&uuid) {
-                marked.push(uuid);
-            }
-        }
-        std::io::Result::Ok(marked)
-    })();
-    let marks = marked
+    let marks = seen_shared::load(&marks)
         .inspect_err(|e| {
             log::warn!("{marks}: the marks are unknown ({e}); every profile counts as shared")
         })

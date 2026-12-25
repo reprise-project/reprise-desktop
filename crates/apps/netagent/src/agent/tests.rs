@@ -2386,18 +2386,17 @@ fn a_save_while_the_marks_are_unknown_keeps_no_merged_key() {
 }
 
 #[test]
-fn the_state_read_at_start_is_this_computers_and_the_marks_from_before() {
+fn the_state_read_at_start_is_this_computers() {
     let home = marks_dir("start-home");
     let _ = std::fs::remove_dir_all(&home);
     let dir = statefile::dir(&home).unwrap();
     let (here, there) = ("a".repeat(32), "b".repeat(32));
-    std::fs::write(dir.join("netagent-shared"), "u-old\nu-1\n").unwrap();
     std::fs::write(dir.join(format!("netagent-shared-{here}")), "u-1\n").unwrap();
     std::fs::write(dir.join(format!("netagent-shared-{there}")), "u-there\n").unwrap();
     std::fs::write(dir.join(format!("netagent-pins-{here}")), "u-1 802-1x pin\n").unwrap();
     std::fs::write(dir.join(format!("netagent-pins-{there}")), "u-2 802-1x pin\n").unwrap();
     let state = open_state(Some(home.clone()), Some(here));
-    assert_eq!(state.marks.unwrap().1, ["u-1", "u-old"]);
+    assert_eq!(state.marks.unwrap().1, ["u-1"]);
     let noted = state.notes.unwrap().1;
     let noted: Vec<_> = noted.iter().map(|p| p.uuid.as_str()).collect();
     assert_eq!(noted, ["u-1"]);
