@@ -733,7 +733,7 @@ impl State {
         // The warm paints the orb with start-here in it, not a stand-in: a start icon the cache
         // lacks is loaded on the job, whose orb is warmed there.
         let start = crate::taskbarview::START_ICON;
-        let sides = reprisekit::frame::caption_button_sides(&self.config.theme.metrics);
+        let side = reprisekit::frame::button_side(&self.config.theme.metrics);
         let mut warm = Vec::new();
         let mut orbs = Vec::new();
         for &n in &scales {
@@ -744,7 +744,7 @@ impl State {
                 },
                 None => warm.extend(style.warm(n, None)),
             }
-            warm.extend(style.warm_button_sides(n, &sides));
+            warm.extend(style.warm_button_side(n, side));
         }
         if warm.is_empty() && orbs.is_empty() {
             return;
@@ -1029,9 +1029,9 @@ impl State {
         let reprisekit::look::Look::Styled(style) = &self.config.theme.look else {
             return;
         };
-        let sides = reprisekit::frame::caption_button_sides(&self.config.theme.metrics);
+        let side = reprisekit::frame::button_side(&self.config.theme.metrics);
         let warm: Vec<_> = (scales.iter())
-            .flat_map(|&n| [style.warm_parts(n, &POPUP_PARTS), style.warm_button_sides(n, &sides)])
+            .flat_map(|&n| [style.warm_parts(n, &POPUP_PARTS), style.warm_button_side(n, side)])
             .flatten()
             .collect();
         if warm.is_empty() {

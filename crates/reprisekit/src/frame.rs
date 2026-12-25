@@ -444,11 +444,6 @@ impl FrameGeometry {
     }
 }
 
-/// What [`crate::style::Style::warm_button_sides`] builds ahead, each once.
-pub fn caption_button_sides(m: &Metrics) -> Vec<i32> {
-    vec![button_side(m)]
-}
-
 /// The caption buttons' height, or a joined strip's restored height: maximized, it draws a row
 /// shorter from the same build.
 pub fn button_side(m: &Metrics) -> i32 {

@@ -139,7 +139,7 @@ pub struct Warm {
     start_icon: Option<Arc<Canvas>>,
     /// By state and strength.
     blooms: Vec<(State, u8)>,
-    sides: Vec<i32>,
+    side: Option<i32>,
 }
 
 impl Warm {
@@ -154,7 +154,7 @@ impl Warm {
         for &(state, strength) in &self.blooms {
             taskbar::orb_bloom(&self.style, self.scale, icon, state, strength);
         }
-        for &side in &self.sides {
+        if let Some(side) = self.side {
             self.style.at_button_side(side);
         }
     }
@@ -452,7 +452,7 @@ impl Style {
             spot,
             start_icon,
             blooms,
-            sides: Vec::new(),
+            side: None,
         })
     }
 
@@ -469,24 +469,22 @@ impl Style {
             spot: false,
             start_icon: None,
             blooms: Vec::new(),
-            sides: Vec::new(),
+            side: None,
         })
     }
 
-    /// The caption buttons a first frame at scale `n` would build at `sides`
-    /// ([`crate::frame::caption_button_sides`]); None when there is nothing to build.
-    pub fn warm_button_sides(self: &Arc<Style>, n: i32, sides: &[i32]) -> Option<Warm> {
+    /// The caption buttons a first frame at scale `n` would build at `side`
+    /// ([`crate::frame::button_side`]); None when there is nothing to build.
+    pub fn warm_button_side(self: &Arc<Style>, n: i32, side: i32) -> Option<Warm> {
         let at_n = self.at_scale(n);
-        let sides: Vec<i32> =
-            (sides.iter().copied()).filter(|&side| at_n.builds_side(side)).collect();
-        (!sides.is_empty()).then_some(Warm {
+        at_n.builds_side(side).then(|| Warm {
             style: at_n,
             scale: n,
             parts: Vec::new(),
             spot: false,
             start_icon: None,
             blooms: Vec::new(),
-            sides,
+            side: Some(side),
         })
     }
 
