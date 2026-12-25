@@ -13,7 +13,7 @@ use futures_util::StreamExt;
 use zbus::{OwnedObjectPath, OwnedVariant};
 use zeroize::Zeroizing;
 
-use reprisebus::{On, logind};
+use reprisebus::{On, logind, polkit};
 use reprisefs::owners::Others;
 use repriselogin::stock::Stock;
 
@@ -429,6 +429,8 @@ impl Default for Sources {
 pub enum Failure {
     /// The password prompt was dismissed: nothing to tell.
     Dismissed,
+    /// The password prompt was withdrawn, and the call it was for changed nothing.
+    TimedOut,
     Text(String),
     /// The changes before the one that failed were made. `picture`: a new picture is one of them.
     Partly {
@@ -447,6 +449,7 @@ impl Failure {
     pub fn text(self) -> Option<String> {
         match self {
             Failure::Dismissed => None,
+            Failure::TimedOut => Some(reprisekit::kit_tr!("polkit-timed-out")),
             Failure::Text(text) | Failure::Partly { text, .. } | Failure::Open { text, .. } => {
                 Some(text)
             }
@@ -529,6 +532,11 @@ fn told(ops: &[Op], i: usize, why: Failure) -> Failure {
             (_, why) => why,
         };
     }
+    // Its text says that nothing was changed.
+    let why = match why {
+        Failure::TimedOut => Failure::Text(reprisekit::kit_tr!("polkit-gave-up")),
+        why => why,
+    };
     let password = |op: &Op| {
         matches!(
             op,
@@ -622,7 +630,7 @@ fn expired(u: &User) -> Result<bool, Failure> {
         {
             return Ok(false);
         }
-        let (at, ..) = answer.map_err(|e| describe(METHOD, e))?;
+        let (at, ..) = answer.map_err(|e| describe(METHOD, e, polkit::dismissed))?;
         let day = (at >= 0).then_some(at / 86400);
         Ok(helper::switch::expired(day, helper::switch::today()))
     })
@@ -744,7 +752,7 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
                 };
                 hand_over(gone)
             };
-            let Err(why) = answer.map_err(|e| describe("DeleteUser", e)) else {
+            let Err(why) = answer.map_err(|e| describe("DeleteUser", e, polkit::dismissed)) else {
                 return hand();
             };
             // A timeout or a lost connection after userdel ran still leaves its files to hand over.
@@ -1254,7 +1262,7 @@ async fn user_name(conn: &zbus::Connection, path: &str) -> Result<String, Failur
             &(USER_IFACE, "UserName"),
         )
         .await
-        .map_err(|e| describe("UserName", e))?;
+        .map_err(|e| describe("UserName", e, polkit::dismissed))?;
     let v: OwnedVariant = reply.body().deserialize().map_err(|e| e.to_string())?;
     match v.downcast_ref::<&str>() {
         Ok(name) if !name.is_empty() => Ok(name.to_string()),
@@ -1288,7 +1296,9 @@ where
     B: serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
-    ask(conn, path, iface, method, body, limit).await.map_err(|e| describe(method, e))
+    ask(conn, path, iface, method, body, limit)
+        .await
+        .map_err(|e| describe(method, e, polkit::dismissed))
 }
 
 async fn ask<B, R>(
@@ -1307,27 +1317,14 @@ where
     reprisebus::polkit::call(&proxy, method, body, limit).await
 }
 
-fn describe(method: &str, e: zbus::Error) -> Failure {
+/// A dismissed prompt and a refused password both come as `PermissionDenied`.
+fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Failure {
     log::error!("{method}: {e}");
-    if reprisebus::polkit::gave_up(&e) {
-        return Failure::Text(reprisekit::kit_tr!("polkit-gave-up"));
+    match polkit::told(&e, |n| n.ends_with("PermissionDenied"), dismissed) {
+        None => Failure::Dismissed,
+        Some(polkit::Told::TimedOut) => Failure::TimedOut,
+        Some(told) => Failure::Text(reprisebus::told_text!(told)),
     }
-    match reprisebus::error::name(&e) {
-        Some(name) => failure(&name, reprisebus::error::message(&e), reprisebus::polkit::dismissed),
-        None => Failure::Text(e.to_string()),
-    }
-}
-
-/// AccountsService answers PermissionDenied for a dismissed prompt and a
-/// refused password alike; `dismissed` tells them apart.
-fn failure(name: &str, msg: Option<&str>, dismissed: impl FnOnce() -> bool) -> Failure {
-    if !name.ends_with("PermissionDenied") {
-        return Failure::Text(msg.unwrap_or(name).to_string());
-    }
-    if dismissed() {
-        return Failure::Dismissed;
-    }
-    Failure::Text(reprisekit::kit_tr!("polkit-not-allowed"))
 }
 
 /// The Start panel reads `~/.face` first, SDDM's greeter `~/.face.icon`: the ones you keep take the
@@ -2008,6 +2005,9 @@ mod tests {
             assert_eq!(said, partly(dismissed.into()), "{what}");
             let said = told(&ops, failed, Failure::Text("denied".into()));
             assert_eq!(said, partly(format!("{refused}\n\ndenied")), "{what}");
+            let late = told(&ops, failed, Failure::TimedOut);
+            let unsure = reprisekit::kit_tr!("polkit-gave-up");
+            assert_eq!(late, partly(format!("{refused}\n\n{unsure}")), "{what}");
             let first = told(&ops, 0, Failure::Dismissed);
             assert_eq!(first, Failure::Dismissed, "nothing changed");
         }
@@ -2021,31 +2021,16 @@ mod tests {
 
     #[test]
     fn a_dismissed_prompt_is_silent_and_a_refusal_is_told() {
-        const DENIED: &str = "org.freedesktop.Accounts.Error.PermissionDenied";
-        assert_eq!(failure(DENIED, Some("Not authorized"), || true), Failure::Dismissed);
-        assert_eq!(
-            failure(DENIED, Some("Not authorized"), || false),
-            Failure::Text(reprisekit::kit_tr!("polkit-not-allowed"))
-        );
-        let other = failure(
-            "org.freedesktop.Accounts.Error.Failed",
-            Some("running 'useradd' failed"),
-            || panic!("only a PermissionDenied asks whether the prompt was dismissed"),
-        );
+        let reply = |name, text| reprisebus::error::reply(name, text);
+        let denied = || reply("org.freedesktop.Accounts.Error.PermissionDenied", "Not authorized");
+        assert_eq!(describe("SetRealName", denied(), || true), Failure::Dismissed);
+        let not_allowed = Failure::Text(reprisekit::kit_tr!("polkit-not-allowed"));
+        assert_eq!(describe("SetRealName", denied(), || false), not_allowed);
+        let failed = reply("org.freedesktop.Accounts.Error.Failed", "running 'useradd' failed");
+        let other = describe("CreateUser", failed, || {
+            panic!("only a PermissionDenied asks whether the prompt was dismissed")
+        });
         assert_eq!(other, Failure::Text("running 'useradd' failed".into()));
-        let unreached = reprisebus::error::reply(
-            "org.freedesktop.DBus.Error.ServiceUnknown",
-            "The name is not activatable",
-        );
-        assert_eq!(
-            describe("CreateUser", unreached),
-            Failure::Text("The name is not activatable".into())
-        );
-        let late = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
-        assert_eq!(
-            describe("CreateUser", late),
-            Failure::Text(reprisekit::kit_tr!("polkit-gave-up"))
-        );
     }
 
     #[test]

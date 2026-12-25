@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use reprisebus::polkit::{self, Refusal};
+use reprisebus::polkit::{self, Told};
 use reprisekit::textedit::Limit;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -619,16 +619,15 @@ pub fn classify(name: &str, message: &str) -> Error {
 impl From<zbus::Error> for Error {
     fn from(e: zbus::Error) -> Error {
         let late = |kind, message| Error { message, ..bare(kind) };
-        match polkit::refusal(&e, |_| false, || false) {
-            Some(Refusal::TimedOut) => {
-                return late(ErrorKind::TimedOut, reprisekit::kit_tr!("polkit-timed-out"));
-            }
-            // UDisks2 quitting under the call says as little of the change as a timeout.
-            _ if reprisebus::error::timed_out(&e) => {
-                return late(ErrorKind::GaveUp, tr!("no-answer"));
-            }
-            _ if reprisebus::error::no_service(&e) => return Error::no_service(),
-            _ => {}
+        if polkit::unanswered(&e) {
+            return late(ErrorKind::TimedOut, reprisekit::kit_tr!("polkit-timed-out"));
+        }
+        // UDisks2 quitting under the call says as little of the change as a timeout.
+        if reprisebus::error::timed_out(&e) {
+            return late(ErrorKind::GaveUp, tr!("no-answer"));
+        }
+        if reprisebus::error::no_service(&e) {
+            return Error::no_service();
         }
         match reprisebus::error::name(&e) {
             Some(name) => classify(&name, reprisebus::error::message(&e).unwrap_or("")),
@@ -878,15 +877,15 @@ impl Udisks {
             return Ok(write(true)?);
         }
         match reprisebus::wait(polkit::authorize(&self.conn, action)) {
-            Ok(None) => {}
-            Ok(Some(Refusal::Dismissed)) => return Err(bare(ErrorKind::Cancelled)),
-            Ok(Some(Refusal::TimedOut | Refusal::GaveUp)) => {
+            Ok(Ok(())) => {}
+            Ok(Err(None)) => return Err(bare(ErrorKind::Cancelled)),
+            Ok(Err(Some(Told::TimedOut))) => {
                 return Err(Error {
                     message: reprisekit::kit_tr!("polkit-timed-out"),
                     ..bare(ErrorKind::TimedOut)
                 });
             }
-            Ok(Some(Refusal::Denied)) => return Err(refused.into()),
+            Ok(Err(Some(_))) => return Err(refused.into()),
             Err(e) => {
                 log::info!("polkit did not answer for relabelling {}: {e}", picked.path);
                 return Err(refused.into());

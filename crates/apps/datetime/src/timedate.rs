@@ -9,7 +9,7 @@ use std::time::Duration;
 use reprisekit::tr;
 
 use futures_util::StreamExt;
-use reprisebus::polkit::Refusal;
+use reprisebus::polkit::{self, Told};
 use reprisebus::{On, PROPERTIES};
 
 use crate::sheet::{Blocked, Change, System};
@@ -145,16 +145,19 @@ async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {
 /// Network time goes off before a time is set (timedated refuses one while it is on) and on after
 /// everything else. A time is local to the zone just set, so the process rereads the zone before
 /// converting it. Blocks until polkit is answered.
-pub fn apply(change: &Change) -> Result<System, Failure> {
+pub fn apply(change: &Change) -> Result<System, Option<Told>> {
     if let Some(on) = change.auto_zone {
-        repriseconf::save_auto_time_zone(on).map_err(Failure::Text)?;
+        repriseconf::save_auto_time_zone(on).map_err(|e| Some(Told::Text(e)))?;
     }
     let mut made = change.auto_zone.is_some();
     zbus::block_on(async {
         let conn = connect(None).await.map_err(text)?;
         apply_on(&conn, change, &mut made).await
     })
-    .map_err(|e| e.after(made))
+    .map_err(|told| match told {
+        Some(Told::TimedOut) if made => Some(Told::GaveUp),
+        told => told,
+    })
 }
 
 /// `made` is set once a part of `change` is made.
@@ -162,7 +165,7 @@ async fn apply_on(
     conn: &zbus::Connection,
     change: &Change,
     made: &mut bool,
-) -> Result<System, Failure> {
+) -> Result<System, Option<Told>> {
     if asks_for_time_first(change) {
         authorize_time(conn).await?;
     }
@@ -201,95 +204,44 @@ fn asks_for_time_first(change: &Change) -> bool {
 
 /// Asks polkit for `set-time` first when it would keep the password. A dismissed or refused
 /// prompt ends the change before anything moved; with no answer timedated asks on each call.
-async fn authorize_time(conn: &zbus::Connection) -> Result<(), Failure> {
-    use reprisebus::polkit::{self, Refusal};
+async fn authorize_time(conn: &zbus::Connection) -> Result<(), Option<Told>> {
     if !polkit::keeps_password(conn, SET_TIME).await {
         return Ok(());
     }
-    match polkit::authorize(conn, SET_TIME).await {
-        Ok(None) => Ok(()),
-        Ok(Some(Refusal::Dismissed)) => Err(Failure::Dismissed),
-        Ok(Some(Refusal::TimedOut | Refusal::GaveUp)) => Err(Failure::TimedOut),
-        Ok(Some(Refusal::Denied)) => {
-            Err(Failure::Denied(reprisekit::kit_tr!("polkit-not-allowed")))
-        }
-        Err(e) => {
-            log::info!("polkit did not answer for {SET_TIME}: {e}");
-            Ok(())
-        }
-    }
+    polkit::authorize(conn, SET_TIME).await.unwrap_or_else(|e| {
+        log::info!("polkit did not answer for {SET_TIME}: {e}");
+        Ok(())
+    })
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Failure {
-    /// The password prompt was dismissed: nothing to tell.
-    Dismissed,
-    /// The password prompt was open too long, and nothing was changed.
-    TimedOut,
-    /// The password prompt was open too long, and the change, or a part of it, may have been made.
-    GaveUp,
-    /// polkit refused the call; timedated's message.
-    Denied(String),
-    Text(String),
+/// The message box text; None for a dismissed prompt.
+pub fn message(told: Option<Told>) -> Option<String> {
+    Some(match told? {
+        Told::Text(error) => tr!("change-failed", error = error),
+        told => reprisebus::told_text!(told),
+    })
 }
 
-impl Failure {
-    /// This failure of a change of which a part was `made` before.
-    fn after(self, made: bool) -> Failure {
-        match self {
-            Failure::TimedOut if made => Failure::GaveUp,
-            e => e,
-        }
-    }
-
-    /// The message box text; None for a dismissal.
-    pub fn message(&self) -> Option<String> {
-        match self {
-            Failure::Dismissed => None,
-            Failure::TimedOut => Some(reprisekit::kit_tr!("polkit-timed-out")),
-            Failure::GaveUp => Some(reprisekit::kit_tr!("polkit-gave-up")),
-            Failure::Denied(msg) | Failure::Text(msg) => {
-                Some(tr!("change-failed", error = msg.as_str()))
-            }
-        }
-    }
+fn text(e: zbus::Error) -> Option<Told> {
+    Some(Told::Text(e.to_string()))
 }
 
-fn text(e: zbus::Error) -> Failure {
-    Failure::Text(e.to_string())
-}
-
-async fn call<B>(conn: &zbus::Connection, method: &str, body: &B) -> Result<(), Failure>
+async fn call<B>(conn: &zbus::Connection, method: &str, body: &B) -> Result<(), Option<Told>>
 where
     B: serde::Serialize + zbus::DynamicType,
 {
-    use reprisebus::polkit::{PROMPT_TIMEOUT, asking};
     let call = conn.call_method(Some(DEST), PATH, Some(IFACE), method, body);
-    asking(PROMPT_TIMEOUT, true, call)
+    polkit::asking(polkit::PROMPT_TIMEOUT, true, call)
         .await
         .map(|_| ())
-        .map_err(|e| describe(method, e, reprisebus::polkit::dismissed))
+        .map_err(|e| describe(method, e, polkit::dismissed))
 }
 
 /// timedated answers `AccessDenied` for a dismissed prompt and a refused
 /// password alike; `dismissed` tells them apart.
-fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Failure {
-    let refused = |n: &str| n == "org.freedesktop.DBus.Error.AccessDenied";
+fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Told> {
     log::warn!("{method}: {e}");
-    match reprisebus::polkit::refusal(&e, refused, dismissed) {
-        Some(Refusal::Dismissed) => Failure::Dismissed,
-        Some(Refusal::TimedOut) => Failure::TimedOut,
-        Some(Refusal::GaveUp) => Failure::GaveUp,
-        Some(Refusal::Denied) => Failure::Denied(message(e)),
-        None => Failure::Text(message(e)),
-    }
-}
-
-fn message(e: zbus::Error) -> String {
-    match reprisebus::error::message(&e) {
-        Some(msg) => msg.into(),
-        None => e.to_string(),
-    }
+    polkit::told(&e, |n| n == "org.freedesktop.DBus.Error.AccessDenied", dismissed)
 }
 
 #[cfg(test)]
@@ -323,43 +275,18 @@ mod tests {
     }
 
     #[test]
-    fn access_denied_is_a_dismissal_or_a_refusal() {
+    fn only_access_denied_is_a_dismissal_or_a_refusal() {
         let denied = || error("org.freedesktop.DBus.Error.AccessDenied", "Permission denied");
-        assert_eq!(describe("SetNTP", denied(), || true), Failure::Dismissed);
-        let refused = describe("SetNTP", denied(), || false);
-        assert_eq!(refused, Failure::Denied("Permission denied".into()));
+        assert_eq!(describe("SetNTP", denied(), || true), None);
+        assert_eq!(describe("SetNTP", denied(), || false), Some(Told::NotAllowed));
         let other = describe(
             "SetTime",
             error("org.freedesktop.timedate1.AutomaticTimeSyncEnabled", "NTP is on"),
             || panic!("only a refusal asks whether the prompt was dismissed"),
         );
-        assert_eq!(other, Failure::Text("NTP is on".into()));
-    }
-
-    #[test]
-    fn a_prompt_open_too_long_says_to_try_again() {
-        let late = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
-        let failure = describe("SetNTP", late, || {
-            panic!("a timeout does not ask whether the prompt was dismissed")
-        });
-        assert_eq!(failure, Failure::GaveUp);
-        assert_eq!(
-            failure.message().as_deref(),
-            Some(
-                "The password prompt was open too long, so the change may not have been made. \
-                 Check it and try again."
-            )
-        );
-        assert_eq!(
-            Failure::TimedOut.after(false).message().as_deref(),
-            Some("The password prompt was open too long, so nothing was changed. Try again.")
-        );
-        assert_eq!(Failure::TimedOut.after(true), Failure::GaveUp);
-        assert_eq!(Failure::Dismissed.message(), None);
-        assert_eq!(
-            Failure::Text("NTP is on".into()).message().as_deref(),
-            Some("The clock could not be changed: NTP is on")
-        );
+        assert_eq!(message(other).as_deref(), Some("The clock could not be changed: NTP is on"));
+        let refused = message(Some(Told::NotAllowed));
+        assert_eq!(refused.as_deref(), Some("You are not allowed to make this change."));
     }
 
     /// A fake timedated and polkit on a private bus: the calls [`apply_on`] makes, in order.
@@ -454,7 +381,7 @@ mod tests {
             }
         }
 
-        type Applied = (Result<(), Failure>, Vec<String>);
+        type Applied = (Result<(), Option<Told>>, Vec<String>);
 
         fn applied(prompt: Prompt, change: &Change) -> Applied {
             applied_with(Some(prompt), change)
@@ -471,7 +398,7 @@ mod tests {
             prompt: Option<Prompt>,
             ntp_fails_after: usize,
             change: &Change,
-        ) -> (Result<(), Failure>, Vec<String>, bool) {
+        ) -> (Result<(), Option<Told>>, Vec<String>, bool) {
             let bus = reprisebus::testbus::bus_with_no_services();
             let mut made = false;
             let state = Arc::new(Mutex::new(State {
@@ -508,7 +435,7 @@ mod tests {
                 let zone = (fails_after == 1).then(|| "Europe/Budapest".to_string());
                 let change = Change { zone, ..on_in_budapest.clone() };
                 let (answer, _, was) = applied_to(Some(Prompt::Kept), fails_after, &change);
-                assert!(matches!(answer, Err(Failure::Text(_))), "{answer:?}");
+                assert!(matches!(answer, Err(Some(Told::Text(_)))), "{answer:?}");
                 assert_eq!(was, made, "after {fails_after}");
             }
         }
@@ -551,17 +478,14 @@ mod tests {
         #[test]
         fn a_dismissed_first_prompt_changes_nothing() {
             let (answer, calls) = applied(Prompt::Dismissed, &off_and_set());
-            assert_eq!(answer, Err(Failure::Dismissed));
+            assert_eq!(answer, Err(None));
             assert_eq!(calls, ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]);
         }
 
         #[test]
         fn a_refused_first_prompt_changes_nothing() {
             let (answer, calls) = applied(Prompt::Refused, &off_and_set());
-            assert_eq!(
-                answer,
-                Err(Failure::Denied("You are not allowed to make this change.".into()))
-            );
+            assert_eq!(answer, Err(Some(Told::NotAllowed)));
             assert_eq!(calls, ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]);
         }
 

@@ -104,40 +104,27 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// [`trigger`] on a system bus connection of its own, waiting [`CALL_TIMEOUT`] at most. The error
 /// is what to tell the user; None when the prompt was dismissed.
-pub fn trigger_now(after: After, interactive: bool) -> Result<(), Option<crate::polkit::Told>> {
+pub fn trigger_now(after: After, interactive: bool) -> Result<(), Option<Told>> {
     let call = async { trigger(&timed().await?, after, interactive).await };
     let answer = zbus::block_on(crate::polkit::asking(CALL_TIMEOUT, interactive, call));
     answer.map_err(|e| {
         log::warn!("offline update: Trigger({}): {e}", after.action());
-        to_tell(&e)
+        crate::polkit::told(&e, refused, crate::polkit::dismissed)
     })
 }
 
 /// [`cancel`], as [`trigger_now`] calls.
-pub fn cancel_now(interactive: bool) -> Result<(), Option<crate::polkit::Told>> {
+pub fn cancel_now(interactive: bool) -> Result<(), Option<Told>> {
     let call = async { cancel(&timed().await?, interactive).await };
     let answer = zbus::block_on(crate::polkit::asking(CALL_TIMEOUT, interactive, call));
     answer.map_err(|e| {
         log::warn!("offline update: Cancel: {e}");
-        to_tell(&e)
+        crate::polkit::told(&e, refused, crate::polkit::dismissed)
     })
 }
 
 async fn timed() -> zbus::Result<Connection> {
     zbus::connection::Builder::system().method_timeout(CALL_TIMEOUT).build().await
-}
-
-fn to_tell(e: &zbus::Error) -> Option<Told> {
-    use crate::polkit::{Refusal, dismissed, refusal};
-    match refusal(e, refused, dismissed) {
-        Some(Refusal::Dismissed) => None,
-        Some(Refusal::Denied) => Some(Told::NotAllowed),
-        Some(Refusal::TimedOut) => Some(Told::TimedOut),
-        Some(Refusal::GaveUp) => Some(Told::GaveUp),
-        None => {
-            Some(Told::Text(crate::error::message(e).map_or_else(|| e.to_string(), String::from)))
-        }
-    }
 }
 
 pub fn read() -> Option<Status> {

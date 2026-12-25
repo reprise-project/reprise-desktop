@@ -81,11 +81,11 @@ fn failed(e: zbus::Error) -> Error {
 
 /// fwupd answers `AuthFailed` for a withdrawn prompt, a dismissed one and a refused password.
 fn install_failed(e: zbus::Error, withdrawn: bool, dismissed: impl FnOnce() -> bool) -> Error {
-    use reprisebus::polkit::Refusal;
+    use reprisebus::polkit::Told;
     let refused = |n: &str| n == "org.freedesktop.fwupd.AuthFailed";
-    match reprisebus::polkit::refusal(&e, refused, || !withdrawn && dismissed()) {
-        Some(Refusal::Dismissed) => Error::Dismissed,
-        Some(Refusal::Denied) if withdrawn => {
+    match reprisebus::polkit::told(&e, refused, || !withdrawn && dismissed()) {
+        None => Error::Dismissed,
+        Some(Told::NotAllowed) if withdrawn => {
             Error::Failed(reprisekit::kit_tr!("polkit-timed-out"))
         }
         _ if reprisebus::error::timed_out(&e) => Error::Failed(unfinished()),
