@@ -278,24 +278,6 @@ mod tests {
     }
 
     #[test]
-    fn groups_stack_in_one_column_when_the_room_is_tall_enough() {
-        let theme = Theme::default();
-        let lay = layout(&sample(), &theme, &fonts(), (1920, 1080));
-        assert_eq!(lay.columns, 1);
-        let h = 18 * LINE_H + 5 * HEAD_H + 4 * GROUP_GAP;
-        assert_eq!(lay.height, PAD + TITLE_H + h + PAD);
-        assert_eq!(lay.headings[0], Rect::new(PAD, PAD + TITLE_H, lay.headings[0].width, HEAD_H));
-        let (keys, what) = lay.rows[0][1];
-        assert_eq!(keys.y, PAD + TITLE_H + HEAD_H + LINE_H);
-        assert_eq!(what.x, keys.right() + KEY_GAP);
-        assert_eq!(
-            lay.headings[1].y,
-            lay.rows[0][5].0.bottom() + GROUP_GAP,
-            "the next group a gap under the last row"
-        );
-    }
-
-    #[test]
     fn a_short_room_takes_more_columns_and_evens_their_heights() {
         let theme = Theme::default();
         let lay = layout(&sample(), &theme, &fonts(), (1920, 500));

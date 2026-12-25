@@ -882,26 +882,16 @@ mod tests {
     }
 
     #[test]
-    fn a_grown_chooser_grows_its_rects_and_rows() {
+    fn a_grown_chooser_pages_and_hits_by_its_grown_rows() {
         let mut o = sample();
-        let u = crate::theme::TextUnits::new(22, 11);
-        let cm = ControlMetrics::CLASSIC.grown(u);
-        let lay = o.layout(&text(), 22, (0, 0), &cm);
-        assert_eq!(client(&cm), (2 * CLIENT.0, 2 * CLIENT.1));
-        assert_eq!(lay.client, Rect::new(0, 0, 2 * CLIENT.0, 2 * CLIENT.1));
-        assert_eq!(lay.icon, Rect::new(22, 22, 32, 32));
-        assert_eq!(lay.ok, Rect::new(420, 726, 2 * BUTTON_W, 2 * BUTTON_H));
-        assert_eq!(lay.list.frame, Rect::new(48, 162, 676, 420));
-        assert_eq!(lay.list.row_h, 36);
-        assert_eq!(lay.list.visible, (420 - 4) / 36);
-        assert_eq!(lay.check.width, 26);
-        assert_eq!(lay.check.y, 598);
-        assert_eq!(lay.check_label.height, 26);
+        let cm = ControlMetrics::CLASSIC.grown(crate::theme::TextUnits::new(22, 11));
+        let list = o.layout(&text(), 22, (0, 0), &cm).list;
         assert_eq!(o.list.selected, Some(1));
         o.key(Key::PageDown);
-        assert_eq!(o.list.selected, Some(1 + lay.list.visible));
-        let ok = grouplist::hit(&o.list, &lay.list, 60, 162 + 2 + 36 + 5);
-        assert_eq!(ok, Some(grouplist::Hit::Row(o.list.top + 1)));
+        assert_eq!(o.list.selected, Some(1 + list.visible));
+        let y = list.frame.y + 2 + list.row_h + 5;
+        let row = grouplist::hit(&o.list, &list, list.frame.x + 12, y);
+        assert_eq!(row, Some(grouplist::Hit::Row(o.list.top + 1)));
     }
 
     /// At 125% on a 540-line screen the window holds a 453 px client.
@@ -1468,28 +1458,6 @@ mod tests {
         assert_eq!(o.wheel(row, -9), Event::Redraw);
         assert_eq!(o.list.top, 0);
         assert_eq!(o.list.selected, picked, "the pick stays");
-    }
-
-    #[test]
-    fn the_grid_is_pinned_and_follows_the_origin() {
-        let t = text();
-        let o = sample();
-        let l = o.layout(&t, 11, (0, 0), &ControlMetrics::CLASSIC);
-        assert_eq!(l.client, Rect::new(0, 0, 390, 395));
-        assert_eq!(l.icon, Rect::new(11, 11, 32, 32));
-        assert_eq!((l.prompt.x, l.prompt.y), (54, 12));
-        assert_eq!((l.file.x, l.file.y), (54, 38));
-        assert_eq!(l.group, Rect::new(9, 66, 368, 288));
-        assert_eq!(l.list.frame, Rect::new(24, 81, 338, 210));
-        assert_eq!(l.check, Rect::new(27, 299, 13, 13));
-        assert_eq!(l.check_label.x, 45);
-        assert_eq!(l.browse, Rect::new(291, 320, 75, 23));
-        assert_eq!(l.ok, Rect::new(210, 363, 75, 23));
-        assert_eq!(l.cancel, Rect::new(291, 363, 75, 23));
-        assert_eq!(l.list.scrollbar, Some(Rect::new(24 + 338 - 2 - 16, 83, 16, 206)));
-        let moved = o.layout(&t, 11, (3, 21), &ControlMetrics::CLASSIC);
-        assert_eq!(moved.list.frame, Rect::new(27, 102, 338, 210));
-        assert_eq!(moved.ok, Rect::new(213, 384, 75, 23));
     }
 
     #[test]

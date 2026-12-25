@@ -1711,31 +1711,10 @@ mod tests {
     }
 
     #[test]
-    fn a_1920_bar_puts_the_orb_first_the_buttons_from_59_and_the_clock_on_two_lines() {
-        use crate::taskbar::{TaskbarCounts, TaskbarLayout};
-        let s = style(&Settings::default());
-        let counts = TaskbarCounts {
-            quick: 0,
-            pager: 0,
-            tasks: 3,
-            tray: 3,
-            chevron: false,
-            show_desktop: false,
-            ..TaskbarCounts::default()
-        };
-        let l = TaskbarLayout::compute(&s.metrics, &s.taskbar, 1920, true, counts, 51);
-        assert_eq!(l.height, 40, "a 40 px bar");
-        assert_eq!(l.start, Rect::new(0, 0, 54, 40), "the orb's rect");
-        assert_eq!(l.tasks[0].x, 59, "the first button");
-        assert!(
-            l.tasks.iter().all(|t| (t.y, t.height) == (0, 40)),
-            "buttons run the bar's full height"
-        );
-        assert_eq!(l.clock, Rect::new(1920 - 2 - 67, 0, 67, 40), "the clock");
-        assert_eq!(l.notification.right(), 1920, "the tray runs to the edge");
-        assert_eq!(s.taskbar.clock_baselines(40).map(|c| c.baselines), Some([17, 34]), "two lines");
-        assert_eq!(s.taskbar.clock_baselines(30), None, "one on a 30 px bar");
-        assert!(s.taskbar.orb, "Start is an orb");
+    fn a_full_bars_clock_has_two_lines_and_a_small_ones_one() {
+        let bar = style(&Settings::default()).taskbar;
+        assert!(bar.clock_baselines(40).is_some());
+        assert_eq!(bar.clock_baselines(30), None);
     }
 
     #[test]

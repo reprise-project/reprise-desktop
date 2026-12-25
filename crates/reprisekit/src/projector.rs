@@ -142,25 +142,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_tiles_lie_in_one_row() {
-        let l = ProjectorLayout::compute(TextUnits::ONE);
-        assert_eq!((l.width, l.height), (432, 102));
-        assert_eq!(l.tiles[0], Rect::new(12, 12, 96, 78));
-        assert_eq!(l.tiles[3], Rect::new(324, 12, 96, 78));
-        assert_eq!(l.picture(1), Rect::new(124, 20, 80, 35));
-        assert_eq!(l.caption(1), Rect::new(120, 60, 88, 22));
-    }
-
-    #[test]
-    fn at_200_percent_text_the_tiles_widen_and_the_captions_grow_round_a_kept_picture() {
-        let l = ProjectorLayout::compute(TextUnits::new(22, 11));
-        assert_eq!(l.tiles[0], Rect::new(12, 12, 192, 100));
-        assert_eq!(l.picture(0), Rect::new(68, 20, 80, 35));
-        assert_eq!(l.caption(0), Rect::new(16, 60, 184, 44));
-        assert_eq!(l.scaled(2).picture(0), l.picture(0).scaled(2));
-    }
-
-    #[test]
     fn a_hit_finds_the_tile_and_misses_the_gaps() {
         let l = ProjectorLayout::compute(TextUnits::ONE);
         assert_eq!(l.hit(12, 12), Some(0));

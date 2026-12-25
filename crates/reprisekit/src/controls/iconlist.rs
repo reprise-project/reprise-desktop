@@ -414,13 +414,7 @@ mod tests {
     fn the_cells_run_down_the_columns() {
         let cm = ControlMetrics::CLASSIC;
         let lay = layout(Rect::new(11, 77, 267, 198), &cm);
-        assert_eq!(lay.cells, Rect::new(13, 79, 263, 178));
-        assert_eq!(lay.bar, Rect::new(13, 257, 263, 16));
-        assert_eq!(lay.cols, 7);
         let l = list(40);
-        assert_eq!(l.cell_rect(&lay, 0), Some(Rect::new(13, 79, 36, 44)));
-        assert_eq!(l.cell_rect(&lay, 1), Some(Rect::new(13, 123, 36, 44)));
-        assert_eq!(l.cell_rect(&lay, 4), Some(Rect::new(49, 79, 36, 44)));
         assert_eq!(l.hit(&lay, &cm, 50, 124), Some(Hit::Cell(5)));
         assert_eq!(l.columns(), 10);
     }

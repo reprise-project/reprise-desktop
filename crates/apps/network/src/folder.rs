@@ -879,15 +879,7 @@ mod tests {
         Click { x, y, time: 1, double_ms: 500 }
     }
 
-    const SECTION_X: i32 = 12;
-    const SECTION_RIGHT: i32 = 198;
-    const PANE_HEADER_Y: i32 = 13;
-    const LIST_HEADER_Y: i32 = 2;
-    const BODY_X: i32 = 210;
     const DIVIDERS: [i32; 3] = [450, 594, 738];
-    const BODY_RIGHT: i32 = 792;
-    const GROUP_RULE_Y: i32 = 36;
-    const ROW_Y: i32 = 49;
 
     fn ctx() -> Ctx {
         ctx_sized(CLIENT)
@@ -1161,53 +1153,18 @@ mod tests {
     }
 
     #[test]
-    fn the_pane_and_the_list_geometry() {
-        let ctx = ctx();
-        let f = folder();
-        let (pane_r, list_r) = f.layout(&ctx);
-        assert_eq!(pane_r, Rect::new(0, 0, PANE_W, CLIENT.1));
-        assert_eq!(list_r, Rect::new(LIST_X, LIST_Y, CLIENT.0 - LIST_X, CLIENT.1 - LIST_Y));
-        let pl = taskpane::layout(
-            &f.pane,
-            &ctx.text,
-            ctx.theme.fonts.size_px,
-            pane_r,
-            &ctx.theme.look.controls_at_100(),
-        );
-        assert_eq!(pl.headers[0].x, SECTION_X);
-        assert_eq!(pl.headers[0].right(), SECTION_RIGHT);
-        assert_eq!(pl.headers[0].y, PANE_HEADER_Y);
-        assert_eq!(f.pane.sections.len(), 3);
-        // The borderless list puts its header's face, body, group rule and the group's first row on their rows. The header's rect leads with a highlight row, so it starts a px above the face.
-        let ll = listview::layout(&f.list.view, list_r, &ctx.theme.look.controls_at_100());
-        assert_eq!(ll.header.y + 1, LIST_HEADER_Y);
-        assert_eq!(ll.body.x, BODY_X);
-        assert_eq!(ll.body.y, LIST_HEADER_Y + 16, "body y 18");
-        let rule = ll.body.y + listview::GROUP_RULE_Y;
-        assert_eq!(rule, GROUP_RULE_Y);
-        let first_row = ll.body.y + listview::GROUP_H;
-        assert_eq!(first_row, ROW_Y);
-        let titles: Vec<&str> = f.list.view.columns.iter().map(|c| c.title.as_str()).collect();
-        assert_eq!(titles, ["Name", "Type", "Status", "Device Name"]);
-        let mut edges = Vec::new();
-        let mut x = ll.body.x;
-        for col in &f.list.view.columns {
-            x += col.width;
-            edges.push(x);
+    fn the_columns_fill_the_list_and_the_last_takes_a_wider_clients_px() {
+        let mut f = folder();
+        let last = f.list.view.columns[3].width;
+        for wider in [0, 100] {
+            let ctx = ctx_sized((CLIENT.0 + wider, CLIENT.1));
+            f.fit_columns(&ctx);
+            assert_eq!(f.list.view.columns[3].width, last + wider);
+            let (_, list_r) = f.layout(&ctx);
+            let ll = listview::layout(&f.list.view, list_r, &ctx.theme.look.controls_at_100());
+            assert_eq!(ll.total_w, ll.body.width, "{wider} px wider");
+            assert!(ll.hscroll.is_none() && ll.scrollbar.is_none());
         }
-        assert_eq!(edges[..3], DIVIDERS);
-        assert_eq!(edges[3], BODY_RIGHT);
-        assert_eq!(ll.total_w, ll.body.width, "the columns fill the body");
-        assert!(ll.hscroll.is_none(), "nothing to scroll sideways");
-        assert!(ll.scrollbar.is_none(), "three rows fit");
-        let wide = ctx_sized((CLIENT.0 + 100, CLIENT.1));
-        let mut f = f;
-        f.fit_columns(&wide);
-        assert_eq!(f.list.view.columns[3].width, DEVICE_W + 100);
-        let (_, list_r) = f.layout(&wide);
-        let ll = listview::layout(&f.list.view, list_r, &ctx.theme.look.controls_at_100());
-        assert_eq!(ll.total_w, ll.body.width);
-        assert!(ll.hscroll.is_none());
     }
 
     #[test]

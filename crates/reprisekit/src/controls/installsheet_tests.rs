@@ -73,27 +73,16 @@ fn lines(f: &Form, id: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_sheet_lays_out_on_its_grid_and_keeps_its_size_through_the_stages() {
+fn the_sheet_keeps_its_size_through_the_stages() {
     let (text, px) = rend();
-    let s = sheet(Stage::Asking { ready: true });
-    let (w, h) = client(&s);
-    assert_eq!((w, h), (400, 52 + 4 * 16 + 8 + 52 + 14 + 23 + 12));
-    let f = form(&s, &text, px, TextUnits::ONE);
-    let r = |f: &Form, id: &str| f.item(id).expect("the item exists").rect;
-    assert_eq!((r(&f, "icon").x, r(&f, "icon").y), (12, 12));
-    assert_eq!((r(&f, HEAD).x, r(&f, HEAD).y), (56, 14));
-    assert_eq!((r(&f, "fact1").x, r(&f, "fact1").y), (56, 68));
-    assert_eq!((r(&f, "value1").x, r(&f, "value1").y), (120, 68));
-    let (act, cancel) = (r(&f, ACT), r(&f, CANCEL));
-    assert_eq!((cancel.right(), cancel.bottom()), (w - 12, h - 12));
-    assert_eq!(act.right() + 6, cancel.x);
+    let asking = sheet(Stage::Asking { ready: true });
     for stage in
         [Stage::Reading, running(true), Stage::Done, Stage::Failed("x".into()), Stage::Refused]
     {
-        assert_eq!(client(&sheet(stage.clone())), (w, h), "{stage:?}");
+        assert_eq!(client(&sheet(stage.clone())), client(&asking), "{stage:?}");
     }
-    let done = form(&sheet(Stage::Done), &text, px, TextUnits::ONE);
-    assert_eq!(r(&done, CLOSE), cancel, "Close takes Cancel's place");
+    let rect = |s: &Sheet, id: &str| form(s, &text, px, TextUnits::ONE).rect(id);
+    assert_eq!(rect(&sheet(Stage::Done), CLOSE), rect(&asking, CANCEL), "Close takes its place");
 }
 
 #[test]

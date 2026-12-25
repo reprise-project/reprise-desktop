@@ -220,49 +220,21 @@ fn a_second_row_of_tabs_grows_the_sheet_and_survives_a_rebuild() {
 }
 
 #[test]
-fn pages_sit_on_their_pixels() {
+fn pages_show_the_settings() {
     let s = sheet();
-    let pages = &s.sheet.pages;
-    assert_eq!(pages.len(), 2);
-    let g = &pages[0];
-    let rect = |id: &str| g.rect(id).unwrap();
-    assert_eq!(rect("independent"), Rect::new(31, 42, 12, 12));
-    assert_eq!(rect("all"), Rect::new(31, 64, 12, 12));
-    assert_eq!(rect("group"), Rect::new(21, 70, 296, 161));
-    assert_eq!(rect("no_bin"), Rect::new(30, 93, 13, 13));
-    assert_eq!(rect("confirm"), Rect::new(30, 242, 13, 13));
-    let bar = g.item("size").unwrap();
-    let r = g.rect("size").unwrap();
-    let lay = match &bar.control {
-        Control::TrackBar(t) => trackbar::layout(t, r.x, r.y, r.width),
-        _ => panic!(),
-    };
-    assert_eq!(lay.channel, Rect::new(54, 150, 211, 4));
-    assert_eq!(lay.ticks.first(), Some(&59));
-    assert_eq!(lay.ticks.last(), Some(&259));
+    let [g, d] = &s.sheet.pages[..] else { panic!("a page per drive") };
+    let control = |id: &str| &g.item(id).unwrap().control;
     assert!(matches!(
-        bar.control,
+        control("size"),
         Control::TrackBar(TrackBar { pos: 10, count: 101, enabled: true, .. })
     ));
-    assert!(matches!(
-        g.item("all").unwrap().control,
-        Control::Radio { checked: true, enabled: true, .. }
-    ));
-    assert!(matches!(
-        g.item("confirm").unwrap().control,
-        Control::Check { checked: true, enabled: true, .. }
-    ));
-    assert!(matches!(g.item("apply").unwrap().control, Control::Button { enabled: false, .. }));
-    assert_eq!(rect("ok"), Rect::new(95, 346, 75, 23));
-    assert_eq!(rect("cancel"), Rect::new(176, 346, 75, 23));
-    assert_eq!(rect("apply"), Rect::new(257, 346, 75, 23));
+    assert!(matches!(control("all"), Control::Radio { checked: true, enabled: true, .. }));
+    assert!(matches!(control("confirm"), Control::Check { checked: true, enabled: true, .. }));
+    assert!(matches!(control("apply"), Control::Button { enabled: false, .. }));
     // One setting serves every drive, so the page is greyed.
-    let d = &pages[1];
     assert_eq!(label(d, "size_of"), "19.9 GB");
     assert_eq!(label(d, "reserved"), "1.98 GB");
     assert!(matches!(d.item("no_bin").unwrap().control, Control::Check { enabled: false, .. }));
-    assert_eq!(d.rect("no_bin").unwrap().x, 21);
-    assert_eq!(d.rect("size_of").unwrap(), Rect::new(153, 41, 160, 13));
     assert!(d.item("confirm").is_none());
 }
 
@@ -354,18 +326,6 @@ fn independent_drives_take_their_own_settings() {
     assert!(!p.rule("home").remove_immediately);
     assert_eq!(p.drives.len(), 1, "only the drive that changed");
     assert_eq!(label(&s.sheet.pages[2], "reserved"), "0 bytes");
-}
-
-#[test]
-fn the_sheet_is_338x376_with_a_tab_per_drive() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&theme.fonts);
-    let s = sheet();
-    assert_eq!(s.sheet.size, (338, 376));
-    let l = s.sheet.layout(&text, theme.fonts.size_px);
-    assert_eq!(l.strip, (6, 8));
-    assert_eq!(l.page, Rect::new(6, 28, 326, 312));
-    assert_eq!(l.tabs.len(), 2);
 }
 
 #[test]

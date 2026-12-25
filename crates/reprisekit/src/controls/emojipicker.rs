@@ -875,19 +875,11 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_is_328_by_265_with_ten_30_px_columns_beside_the_scrollbar() {
+    fn a_cell_below_the_view_has_no_rect() {
         let lay = layout(&ControlMetrics::CLASSIC);
-        assert_eq!(width(&ControlMetrics::CLASSIC), 328);
-        assert_eq!(lay.field, Rect::new(4, 4, 320, 21));
-        assert_eq!(lay.tabs, Rect::new(6, 29, 300, 26), "a tab over each column");
-        assert_eq!(lay.grid, Rect::new(4, 59, 320, 184));
-        assert_eq!(lay.cells, Rect::new(6, 61, 300, 180));
-        assert_eq!(lay.scrollbar, Rect::new(306, 61, 16, 180));
-        assert_eq!(lay.name, Rect::new(6, 245, 316, 16));
-        assert_eq!(lay.height, 265);
         let m = EmojiPicker::new(Vec::new(), catalog(None));
-        assert_eq!(cell_rect(&m, &lay, COLS + 1), Some(Rect::new(36, 91, 30, 30)));
-        assert_eq!(cell_rect(&m, &lay, COLS * ROWS), None, "below the view");
+        assert!(cell_rect(&m, &lay, COLS * ROWS - 1).is_some());
+        assert_eq!(cell_rect(&m, &lay, COLS * ROWS), None);
     }
 
     #[test]

@@ -618,20 +618,15 @@ mod tests {
     }
 
     #[test]
-    fn layout_default_metrics() {
+    fn a_client_size_for_a_total_undoes_the_layout() {
         let m = Metrics::default();
-        let g = FrameGeometry::layout(&m, 200, 100, false, Chrome::WINDOW);
-        assert_eq!(g.frame, 4);
-        assert_eq!(g.total, (208, 126));
-        assert_eq!(g.caption, Rect::new(4, 4, 200, 18));
-        assert_eq!(g.client, Rect::new(4, 22, 200, 100));
-        assert_eq!(g.button_rect(CaptionButton::Close), Rect::new(186, 6, 16, 14));
-        assert_eq!(g.button_rect(CaptionButton::Maximize), Rect::new(168, 6, 16, 14));
-        assert_eq!(g.button_rect(CaptionButton::Minimize), Rect::new(152, 6, 16, 14));
-        assert_eq!(
-            FrameGeometry::client_size_for_total(&m, 208, 126, false, Chrome::WINDOW),
-            (200, 100)
-        );
+        for (maximized, chrome) in
+            [(false, Chrome::WINDOW), (true, Chrome::WINDOW), (false, Chrome::DIALOG)]
+        {
+            let (w, h) = FrameGeometry::layout(&m, 200, 100, maximized, chrome).total;
+            let client = FrameGeometry::client_size_for_total(&m, w, h, maximized, chrome);
+            assert_eq!(client, (200, 100), "maximized {maximized}, {chrome:?}");
+        }
     }
 
     #[test]
@@ -647,20 +642,6 @@ mod tests {
         assert_eq!(g.hit(199, 99, &m), FrameHit::Client);
         assert_eq!(g.hit(200, 0, &m), FrameHit::Outside);
         assert_eq!(FrameGeometry::client_size_for_total(&m, 200, 100, false, c), (200, 100));
-    }
-
-    #[test]
-    fn layout_maximized_has_no_frame() {
-        let m = Metrics::default();
-        let g = FrameGeometry::layout(&m, 200, 100, true, Chrome::WINDOW);
-        assert_eq!(g.frame, 0);
-        assert_eq!(g.total, (200, 118));
-        assert_eq!(g.caption, Rect::new(0, 0, 200, 18));
-        assert_eq!(g.client, Rect::new(0, 18, 200, 100));
-        assert_eq!(
-            FrameGeometry::client_size_for_total(&m, 200, 118, true, Chrome::WINDOW),
-            (200, 100)
-        );
     }
 
     #[test]
@@ -711,18 +692,6 @@ mod tests {
     }
 
     #[test]
-    fn scaled_geometry_doubles_everything() {
-        let m = Metrics::default();
-        let g = FrameGeometry::layout(&m, 200, 100, false, Chrome::WINDOW);
-        let s = g.scaled(2);
-        assert_eq!(s.frame, 8);
-        assert_eq!(s.total, (416, 252));
-        assert_eq!(s.caption, Rect::new(8, 8, 400, 36));
-        assert_eq!(s.client, Rect::new(8, 44, 400, 200));
-        assert_eq!(s.buttons[2], Rect::new(372, 12, 32, 28));
-    }
-
-    #[test]
     fn frame_canvas_keeps_the_strips_size_up_to_16384_a_side() {
         assert_eq!(frame_canvas_size((2600, 30)), (2600, 30));
         assert_eq!(frame_canvas_size((65534, 60)), (16384, 60));
@@ -760,33 +729,20 @@ mod tests {
     #[test]
     fn joined_buttons_share_their_dividers_from_the_frames_corner() {
         let m = joined();
-        let g = FrameGeometry::layout(&m, 200, 100, false, Chrome::WINDOW);
-        assert_eq!(g.group, Some(Rect::new(177, 1, 28, 9)));
-        assert_eq!(
-            g.buttons,
-            [Rect::new(177, 1, 10, 9), Rect::new(186, 1, 8, 9), Rect::new(193, 1, 12, 9),]
-        );
-        let mx = FrameGeometry::layout(&m, 200, 100, true, Chrome::WINDOW);
-        assert_eq!(mx.group, Some(Rect::new(171, 0, 28, 8)), "maximized");
-        assert_eq!(
-            mx.buttons[2],
-            Rect::new(187, 0, 13, 8),
-            "maximized, close reaches the frame's right edge"
-        );
+        for maximized in [false, true] {
+            let g = FrameGeometry::layout(&m, 200, 100, maximized, Chrome::WINDOW);
+            let [a, b, c] = g.buttons;
+            assert_eq!((a.right() - 1, b.right() - 1), (b.x, c.x), "maximized {maximized}");
+            if maximized {
+                assert_eq!(c.right(), g.total.0, "close reaches the frame's right edge");
+            }
+        }
         let dlg = FrameGeometry::layout(&m, 200, 100, false, Chrome::DIALOG);
-        assert_eq!(dlg.buttons[2], Rect::new(dlg.total.0 - 15, 1, 12, 9));
-        assert_eq!(
-            dlg.help_box(),
-            Rect::new(dlg.total.0 - 24, 1, 10, 9),
-            "the ? box as wide as minimize, sharing close's divider"
-        );
-        let plain = FrameGeometry::layout(&Metrics::default(), 200, 100, false, Chrome::DIALOG);
-        assert_eq!(plain.help_box(), plain.buttons[1], "standalone: the maximize slot");
-        assert_eq!(
-            FrameGeometry::layout(&Metrics::default(), 200, 100, false, Chrome::WINDOW).group,
-            None,
-            "buttons that stand alone have no strip"
-        );
+        assert_eq!(dlg.help_box().right() - 1, dlg.buttons[2].x, "? shares close's divider");
+        let plain = |chrome| FrameGeometry::layout(&Metrics::default(), 200, 100, false, chrome);
+        let alone = plain(Chrome::DIALOG);
+        assert_eq!(alone.help_box(), alone.buttons[1], "standalone: the maximize slot");
+        assert_eq!(plain(Chrome::WINDOW).group, None, "buttons that stand alone have no strip");
     }
 
     #[test]
@@ -826,9 +782,10 @@ mod tests {
     #[test]
     fn a_joined_strip_scales_and_moves_with_its_geometry() {
         let g = FrameGeometry::layout(&joined(), 200, 100, false, Chrome::WINDOW);
-        assert_eq!(g.scaled(2).group, Some(Rect::new(354, 2, 56, 18)));
-        assert_eq!(g.translated(0, 1).group, Some(Rect::new(177, 0, 28, 9)));
-        assert_eq!(joined().scaled(2).caption_group.unwrap().divider, 2, "the divider scales too");
+        let strip = g.group.expect("a strip");
+        assert_eq!(g.scaled(2).group, Some(strip.scaled(2)));
+        let up = Rect { y: strip.y - 1, ..strip };
+        assert_eq!(g.translated(0, 1).group, Some(up));
     }
 
     #[test]

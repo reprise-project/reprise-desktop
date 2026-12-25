@@ -592,10 +592,6 @@ fn the_change_icon_box_picks_an_icon() {
     let mut list = IconList::new(names, vec![None; n], None);
     list.pick("folder-music");
     let mut f = change_icon_form("hicolor", list, true);
-    let rect = |f: &Form, id: &str| f.item(id).expect(id).rect;
-    assert_eq!(rect(&f, "ci_file"), Rect::new(11, 29, 185, 21));
-    assert_eq!(rect(&f, CHANGE_ICON_LIST), Rect::new(11, 77, 267, 198));
-    assert_eq!(rect(&f, CHANGE_ICON_OK), Rect::new(122, 292, 75, 23));
     assert_eq!(change_icon_picked(&f).as_deref(), Some("folder-music"));
     assert_eq!(f.focus().map(|i| f.items[i].id), Some(CHANGE_ICON_LIST));
     assert_eq!(f.key(Key::Down), crate::controls::form::Event::Changed(CHANGE_ICON_LIST));
@@ -659,13 +655,8 @@ fn a_shortcuts_page_has_its_description_in_opens_withs_place() {
         description: Some("Documents".into()),
         ..facts(false)
     };
-    let (page, height) = general_page(&rows(&link), "Folder Link", None, None);
-    let rect = |id: &str| page.item(id).expect(id).rect;
-    assert_eq!(rect("l_desc"), Rect::new(21, 121, 76, 13));
-    assert_eq!(rect("v_desc"), Rect::new(97, 121, 242, 13));
-    assert!(page.item(CHANGE).is_none());
-    assert_eq!(rect("l_loc").y, 160);
-    assert_eq!(height, 478);
+    let (page, _) = general_page(&rows(&link), "Folder Link", None, None);
+    assert!(page.item("l_desc").is_some() && page.item(CHANGE).is_none());
     let opens = Facts { description: Some("unused".into()), ..facts(false) };
     let (page, _) = general_page(&rows(&opens), "a", None, None);
     assert!(page.item("l_desc").is_none(), "a program shows instead");

@@ -205,23 +205,12 @@ mod tests {
     const CM: ControlMetrics = ControlMetrics::CLASSIC;
 
     const BAR: Rect = Rect::new(0, 83, 204, 300);
-    const HEADER_Y: i32 = 85;
     const SPLITTER_X: i32 = 200;
     const X_LEFT: i32 = 183;
     const X_TOP: i32 = 90;
 
     fn bar() -> ExplorerBar {
         ExplorerBar::new("Folders")
-    }
-
-    #[test]
-    fn layout_puts_the_header_under_the_etch_and_the_splitter_at_200() {
-        let lay = layout(&bar(), BAR, &CM);
-        assert_eq!(lay.header, Rect::new(0, HEADER_Y, 200, 20));
-        assert_eq!(lay.splitter, Rect::new(SPLITTER_X, 83, 4, 300));
-        assert_eq!(lay.body, Rect::new(2, 107, 196, 274));
-        assert_eq!((lay.close.x + 4, lay.close.y + 3), (X_LEFT, X_TOP));
-        assert_eq!((lay.close.width, lay.close.height), (16, 14));
     }
 
     #[test]

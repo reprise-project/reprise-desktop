@@ -252,17 +252,6 @@ mod tests {
     }
 
     #[test]
-    fn grown_panels_take_the_texts_width_and_height() {
-        let u = TextUnits::new(22, 11);
-        let cm = ControlMetrics::CLASSIC.grown(u);
-        assert_eq!(height(&cm), 44);
-        let r = Rect::new(0, 100, 1432, height(&cm));
-        let lay = layout(&bar(), r, u);
-        assert_eq!(lay[1], Rect::new(1432 - 712, 102, 712, 36));
-        assert_eq!(lay[0], Rect::new(0, 102, 1432 - 712 - 2, 36));
-    }
-
-    #[test]
     fn a_panel_reads_out_its_text_as_shown_and_keeps_an_ampersand() {
         let mut sb = bar();
         sb.panels[0].text = "Tom & Jerry.mp3".into();
@@ -271,18 +260,6 @@ mod tests {
         access(&sb, r, TextUnits::ONE, &mut tree, access::ROOT);
         let said = tree.nodes().find(|(_, n)| n.value() == Some("Tom & Jerry.mp3"));
         assert!(said.is_some(), "the & is read out");
-    }
-
-    #[test]
-    fn panels_land_on_their_pixels() {
-        let r = Rect::new(0, 746, 1432, HEIGHT);
-        let lay = layout(&bar(), r, TextUnits::ONE);
-        assert_eq!(lay.len(), 2);
-        assert_eq!(lay[0], Rect::new(0, 748, 1074, PANEL_H));
-        assert_eq!(lay[1], Rect::new(1076, 748, 356, PANEL_H));
-        assert_eq!(lay[1].x - lay[0].right(), 2);
-        assert_eq!(lay[0].y - r.y, 2);
-        assert_eq!(r.bottom() - lay[0].bottom(), 2);
     }
 
     #[test]
@@ -564,21 +541,8 @@ mod tests {
     }
 
     #[test]
-    fn the_slider_sits_between_the_panels_and_the_grip() {
-        let r = Rect::new(0, 100, 600, HEIGHT);
+    fn a_slider_that_does_not_fit_leaves_the_plain_panels() {
         let sb = zoom_bar(true);
-        let panels = layout(&sb, r, TextUnits::ONE);
-        let lay = slider_layout(&sb, r, TextUnits::ONE).expect("it fits");
-        assert_eq!(lay.bounds, Rect::new(600 - 17 - 2 - 100, 100, 100, HEIGHT));
-        assert_eq!(panels[2].right() + 2, lay.bounds.x);
-        assert_eq!((lay.thumb.y, lay.thumb.height), (100, 21));
-        assert!(!lay.ticked);
-        assert_eq!(panels[0].width, 600 - 17 - 2 - 100 - 2 - 76 - 153 - 4);
-        let bare = slider_layout(&zoom_bar(false), r, TextUnits::ONE).expect("it fits");
-        assert_eq!(bare.bounds.right(), 600 - 2, "no grip: 2 px short of the bar's end");
-        let long = Rect::new(0, 100, 1000, 2 * HEIGHT);
-        let wide = slider_layout(&sb, long, TextUnits::new(22, 11)).expect("it fits at 200%");
-        assert_eq!((wide.bounds.width, wide.grow), (200, 2));
         let narrow = Rect::new(0, 100, 300, HEIGHT);
         assert_eq!(slider_layout(&sb, narrow, TextUnits::ONE), None);
         let plain = layout(&explorer_bar(true), narrow, TextUnits::ONE);

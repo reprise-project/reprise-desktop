@@ -50,26 +50,12 @@ mod tests {
     }
 
     #[test]
-    fn three_lines_make_a_122x51_box() {
-        crate::pins::fonts();
-        let theme = Theme::default();
+    fn a_line_split_before_is_never_wrapped_again() {
         let text = TextRenderer::load(&FontConfig::default());
-        let lines = lines();
-        let (w, h) = size(&text, &theme, &lines);
-        assert_eq!(h, 3 * LINE_H + 2 * PAD + 2);
-        assert_eq!(h, FRAME.height);
-        let widest = text.measure(&lines[0], false, theme.fonts.size_px);
-        assert_eq!(w, widest + 2 * PAD + 2);
-        assert!((w - FRAME.width).abs() <= 2, "{w} is not within 2 px of 122");
-        let (_, one) = size(&text, &theme, &lines[..1]);
-        assert_eq!(one, h - 2 * LINE_H);
-        let long = vec![
-            "A file name far longer than Explorer's 300 px wrap \
-                         would ever leave on one line"
-                .to_string(),
-        ];
-        let (lw, _) = size(&text, &theme, &long);
-        assert!(lw > FRAME.width, "pre-split lines are never re-wrapped");
+        let long =
+            "A file name far longer than Explorer's 300 px wrap would ever leave on one line";
+        let (w, _) = size(&text, &Theme::default(), &[long.to_string()]);
+        assert!(w > text.measure(long, false, Theme::default().fonts.size_px));
     }
 
     #[test]

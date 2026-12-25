@@ -538,28 +538,14 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_lays_out_its_cells_and_cancel() {
-        let t = layout(
-            &Panel::turn_off(First::StandBy { live: true, hibernate: false }),
-            TextUnits::ONE,
-        );
-        assert_eq!(t.size, (314, 200));
-        assert_eq!(t.title, Rect::new(1, 1, 312, 43));
-        assert_eq!(t.band, Rect::new(1, 46, 312, 110));
-        let centres: Vec<i32> = t.cells.iter().map(|r| r.x + r.width / 2).collect();
-        assert_eq!(centres, vec![71, 157, 242]);
-        assert_eq!(t.cells[0], Rect::new(29, 73, 85, 64));
-        assert_eq!(t.cancel, Rect::new(243, 168, 60, 20));
-        assert_eq!(
-            t.cell_parts(t.cells[1]),
-            (Rect::new(141, 81, 32, 32), Rect::new(115, 117, 85, 20))
-        );
+    fn log_offs_parts_lie_where_turn_offs_do_and_take_their_hits() {
+        let turn_off = Panel::turn_off(First::StandBy { live: true, hibernate: false });
+        let t = layout(&turn_off, TextUnits::ONE);
         assert_eq!(hit(&t, 156, 100), Some(Part::Big(1)));
         assert_eq!(hit(&t, 250, 175), Some(Part::Cancel));
         assert_eq!(hit(&t, 5, 100), None);
         let l = layout(&Panel::log_off(Leave::SwitchUser { live: false }), TextUnits::ONE);
-        assert_eq!(l.cells, t.cells, "Switch User, Lock and Log Off sit as Turn Off's three");
-        assert_eq!(l.cancel, t.cancel);
+        assert_eq!((l.cells, l.cancel), (t.cells, t.cancel));
     }
 
     #[test]

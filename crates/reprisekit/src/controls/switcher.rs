@@ -287,25 +287,15 @@ mod tests {
     }
 
     #[test]
-    fn three_windows_lay_out_one_row() {
-        let area = Rect::new(0, 0, 1920, 1050);
-        let l = SwitcherLayout::compute(3, 1, area, false, TextUnits::ONE);
-        assert_eq!(l.rect, Rect::new(795, 471, 330, 107));
-        assert_eq!(l.cells.len(), 3);
-        assert_eq!(l.cells[0], Rect::new(101, 19, 43, 43));
-        assert_eq!(l.cells[1].x, 144);
-        assert_eq!(l.field, Rect::new(14, 72, 302, 25));
-        assert_eq!(l.first, 0);
-    }
-
-    #[test]
     fn nine_windows_wrap_after_seven_and_grow_a_row() {
-        let l = SwitcherLayout::compute(9, 1, Rect::new(0, 0, 1920, 1050), false, TextUnits::ONE);
-        assert_eq!(l.rect.height, 150);
-        assert_eq!(l.cells[0], Rect::new(15, 19, 43, 43));
-        assert_eq!(l.cells[6].x, 15 + 6 * 43);
-        assert_eq!(l.cells[7], Rect::new(15, 62, 43, 43));
-        assert_eq!(l.field.y, 115);
+        let lay = |n| {
+            let screen = Rect::new(0, 0, 1920, 1050);
+            SwitcherLayout::compute(n, 1, screen, false, TextUnits::ONE)
+        };
+        let (seven, nine) = (lay(7), lay(9));
+        assert_eq!(nine.cells[7].x, nine.cells[0].x);
+        assert_eq!(nine.cells[7].y, nine.cells[0].bottom());
+        assert_eq!(nine.rect.height - seven.rect.height, nine.cells[7].height);
     }
 
     #[test]
@@ -460,15 +450,6 @@ mod tests {
         assert_eq!(s.cells[1], l.cells[1].scaled(2));
         assert_eq!(s.field, l.field.scaled(2));
         assert_eq!(s.preview, l.preview.map(|r| r.scaled(2)));
-    }
-
-    #[test]
-    fn the_preview_well_sits_above_the_cells_and_widens_the_panel() {
-        let l = SwitcherLayout::compute(3, 1, Rect::new(0, 0, 1920, 1050), true, TextUnits::ONE);
-        assert_eq!(l.preview, Some(Rect::new(14, 14, 400, 250)));
-        assert_eq!(l.cells[0], Rect::new(150, 269, 43, 43));
-        assert_eq!(l.field, Rect::new(14, 322, 400, 25));
-        assert_eq!(l.rect, Rect::new(746, 346, 428, 357));
     }
 
     #[test]

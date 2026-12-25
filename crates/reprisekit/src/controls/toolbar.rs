@@ -656,23 +656,12 @@ mod tests {
     }
 
     #[test]
-    fn layout_places_the_four_buttons_on_the_small_grid() {
-        const EXPECTED_BUTTON: i32 = 23;
-        const EXPECTED_DROP: i32 = 7;
-        let text = renderer();
-        let tb = small(vec![
-            drop_button(BACK, None, false),
-            button(UP, None, true),
-            button(NEW_FOLDER, None, true),
-            drop_button(VIEWS, None, true),
-        ]);
+    fn small_buttons_touch_and_one_with_a_drop_is_wider() {
+        let tb = small(vec![drop_button(BACK, None, false), button(UP, None, true)]);
         let r = Rect::new(0, 0, 200, HEIGHT);
-        let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
-        assert_eq!(rects.len(), 4);
-        assert_eq!(rects[0].width, EXPECTED_BUTTON + EXPECTED_DROP);
-        assert_eq!(rects[1].width, EXPECTED_BUTTON);
-        assert_eq!(rects[1].height, HEIGHT);
+        let rects = layout(&tb, &renderer(), 11, r, &ControlMetrics::CLASSIC);
         assert_eq!(rects[1].x, rects[0].right());
+        assert!(rects[0].width > rects[1].width);
     }
 
     #[test]

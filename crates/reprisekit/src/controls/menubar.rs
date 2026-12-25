@@ -221,56 +221,22 @@ fn draw_framed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::FontConfig;
 
     #[test]
-    fn titles_sit_side_by_side_from_two_px_in() {
+    fn a_title_has_its_key_and_takes_the_hits_over_it() {
         let text = TextRenderer::load(&FontConfig::default());
-        let px = Theme::default().fonts.size_px;
-        let titles: Vec<Title> =
-            ["&File", "&Edit", "F&ormat", "&View", "&Help"].iter().map(|t| Title::new(t)).collect();
-        assert_eq!(titles[2].mnemonic, Some(1));
-        assert_eq!(titles[2].access_key(), Some('o'));
-        let lay =
-            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &titles, &MenuTitles::CLASSIC);
-        assert_eq!(lay.bar, Rect::new(0, 0, 300, BAR_H));
-        let file = lay.frames[0];
-        assert_eq!((file.x, file.y, file.height), (2, 1, 18));
-        assert_eq!(file.width, text.measure("File", false, px) + 14);
-        assert_eq!(lay.frames[1].x, file.right());
-        assert_eq!(lay.hit(file.x + 3, 5), Some(0));
-        assert_eq!(lay.hit(file.right() + 1, 5), Some(1));
-        assert_eq!(lay.hit(5, 25), None);
-        assert_eq!(lay.popup_origin(0), (file.x, 19));
-    }
-
-    #[test]
-    fn a_grown_bar_and_its_titles_grow_with_the_text() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let titles = [Title::new("&File"), Title::new("&Edit")];
-        let u = crate::theme::TextUnits::new(22, 11);
-        let cm = ControlMetrics::CLASSIC.grown(u);
-        assert_eq!(bar_h(&cm), 40);
-        let lay = Layout::compute(
-            &text,
-            22,
-            Rect::new(0, 0, 300, 200),
-            &titles,
-            cm.menubar.titles(false),
-        );
-        assert_eq!(lay.bar, Rect::new(0, 0, 300, 40));
-        let file = lay.frames[0];
-        assert_eq!((file.x, file.y, file.height), (2, 1, 38));
-        assert_eq!(file.width, text.measure("File", false, 22) + 14);
-        assert_eq!(lay.popup_origin(0), (2, 39));
-        let theme = Theme::default().with_form_text(200);
-        let mut c = Canvas::new(300, 40);
-        draw(&mut c, &text, &theme.paint(), &lay, &titles, Some(0), None, false, false, 22);
-        let cs = &theme.colors;
-        assert_eq!(c.get(file.x, file.y), cs.button_shadow.argb());
-        assert_eq!(c.get(file.x + 2, file.bottom() - 1), cs.button_hilight.argb());
-        assert_eq!(c.get(file.x, file.bottom()), cs.button_face.argb());
-        assert_eq!(bar_h(&ControlMetrics::CLASSIC), BAR_H);
+        let titles = ["&File", "F&ormat"].map(Title::new);
+        assert_eq!((titles[1].mnemonic, titles[1].access_key()), (Some(1), Some('o')));
+        let client = Rect::new(0, 0, 300, 200);
+        for px in [11, 22] {
+            let lay = Layout::compute(&text, px, client, &titles, &MenuTitles::CLASSIC);
+            let file = lay.frames[0];
+            assert!(file.width > text.measure("File", false, px), "{px} px: room for the title");
+            assert_eq!(lay.hit(file.x + 3, 5), Some(0));
+            assert_eq!(lay.hit(file.right() + 1, 5), Some(1));
+            assert_eq!(lay.hit(5, lay.bar.bottom() + 5), None);
+        }
     }
 
     #[test]

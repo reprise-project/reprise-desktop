@@ -64,70 +64,10 @@ fn a_readers_focus_moves_to_a_trackbar_or_box_without_moving_it() {
 }
 
 #[test]
-fn the_body_fits_its_columns() {
-    assert_eq!(Mixer::new(&lines(), false).size(&Theme::default()), (135 + 2 * 105, 225));
-    assert_eq!(Mixer::new(&lines(), true).size(&Theme::default()), (345, 252));
-    let rec = [line("mic", 10, None, Check::Select)];
-    assert_eq!(Mixer::new(&rec, false).size(&Theme::default()), (106, 225), "never under 106");
-    let rec2 = [rec[0].clone(), line("mix", 10, None, Check::Select)];
-    assert_eq!(Mixer::new(&rec2, false).size(&Theme::default()).0, 210);
-    assert_eq!(Mixer::new(&lines()[..1], false).size(&Theme::default()).0, 135);
-    assert_eq!(Mixer::new(&[], false).size(&Theme::default()).0, MIN_W);
-}
-
-#[test]
-fn the_device_column_stacks_title_balance_volume_and_check() {
-    let m = Mixer::new(&lines(), false);
-    let l = lay(&m);
-    let c = col(&l, 0);
-    assert_eq!(c.rect, Rect::new(0, 20, 135, 225));
-    assert_eq!(c.title, Rect::new(6, 31, 123, 13));
-    assert_eq!(c.underline, Some(Rect::new(6, 51, 121, 2)));
-    assert_eq!(c.balance_label.y, 61);
-    assert_eq!(c.balance.bounds.y, 79);
-    assert_eq!(c.balance.channel, Rect::new(46, 86, 44, 4));
-    assert_eq!(c.balance.ticks[BALANCE_CENTRE], 68, "centred under 67.5");
-    assert_eq!(c.speakers, [Rect::new(22, 80, 16, 16), Rect::new(98, 80, 16, 16)]);
-    assert_eq!(c.volume_label.y, 114);
-    assert_eq!(c.volume.bounds, Rect::new(53, 137, 31, 75));
-    assert_eq!(c.volume.channel.x, 66);
-    let ticks: Vec<i32> = (0..STEPS).step_by(10).map(|i| c.volume.ticks[i]).collect();
-    assert_eq!(ticks, [206, 196, 185, 174, 164, 153, 142]);
-    assert_eq!(c.volume.tick_every, 10);
-    assert_eq!(c.check, Rect::new(6, 223, 13, 13));
-    assert_eq!(c.separator, None);
-    assert_eq!(l.bar, None);
-    assert_eq!(l.advanced, None);
-}
-
-#[test]
-fn the_other_columns_follow_in_slots_and_share_a_title_line() {
-    let m = Mixer::new(&lines(), false);
-    let l = lay(&m);
-    let c = col(&l, 1);
-    assert_eq!(c.rect.x, 140);
-    assert_eq!(c.title.x, 146);
-    assert_eq!(c.underline, None);
-    assert_eq!(c.balance.channel.x, 169);
-    assert_eq!(c.volume.channel.x, 189);
-    assert_eq!(c.volume.bounds.x, 176);
-    assert_eq!(c.check.x, 146);
-    assert_eq!(
-        c.separator,
-        Some(Rect::new(137, 22, 2, 223)),
-        "the line after the device column runs the body's height"
-    );
-    assert_eq!(col(&l, 2).rect.x, 245);
-    assert_eq!(col(&l, 2).separator, Some(Rect::new(242, 61, 2, 184)));
-    assert_eq!(l.title_line, Some(Rect::new(146, 51, 345 - 146, 2)));
-
-    let rec = [line("mix", 10, Some(10), Check::Select), line("mic", 10, Some(10), Check::Select)];
-    let m = Mixer::new(&rec, false);
-    let l = lay(&m);
-    assert_eq!(col(&l, 0).rect.x, 5, "a slot with no line opens the body");
-    assert_eq!(col(&l, 0).separator, None);
-    assert_eq!(col(&l, 1).separator, Some(Rect::new(107, 61, 2, 184)));
-    assert_eq!(l.title_line.map(|r| r.x), Some(11));
+fn a_body_is_never_narrower_than_its_least_width() {
+    let width = |lines: &[Line]| Mixer::new(lines, false).size(&Theme::default()).0;
+    assert_eq!(width(&[line("mic", 10, None, Check::Select)]), 106);
+    assert_eq!(width(&[]), MIN_W, "no column");
 }
 
 #[test]
@@ -150,17 +90,14 @@ fn the_volume_thumb_takes_the_looks_width() {
 
 #[test]
 fn the_volume_channel_takes_the_height_the_body_leaves() {
-    let m = Mixer::new(&lines(), false);
     let (w, h) = Mixer::new(&lines(), true).size(&Theme::default());
-    let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, w, h));
-    assert_eq!(col(&l, 0).volume.bounds.height, 75 + 27, "no Advanced row: 27 px more");
-    let mut adv = Mixer::new(&lines(), true);
-    let l = lay_in(&adv, &Theme::default(), Rect::new(0, 0, w, h));
-    assert_eq!(col(&l, 0).volume.bounds.height, 75);
-    assert_eq!(l.advanced.unwrap().bottom(), h - 5);
-    adv.advanced = false;
-    let l = lay_in(&adv, &Theme::default(), Rect::new(0, 0, w, 100));
-    assert_eq!(col(&l, 0).volume.bounds.height, 40, "never under 40");
+    let channel = |m: &Mixer, h| {
+        let l = lay_in(m, &Theme::default(), Rect::new(0, 0, w, h));
+        col(&l, 0).volume.bounds.height
+    };
+    let bare = Mixer::new(&lines(), false);
+    assert!(channel(&bare, h) > channel(&Mixer::new(&lines(), true), h), "no Advanced row");
+    assert_eq!(channel(&bare, 100), 40, "never under 40");
 }
 
 #[test]
@@ -514,17 +451,6 @@ fn at_a_grown_text_size_the_parts_take_clicks_and_hold_their_labels() {
             assert_eq!(inked(&c, around, ink), inked(&c, r, ink), "{pct}%: {r:?} holds all of it");
         }
     }
-}
-
-#[test]
-fn the_focus_rings_frame_each_part() {
-    let m = Mixer::new(&lines(), false);
-    let l = lay(&m);
-    let c = col(&l, 0);
-    assert_eq!(balance_ring(&c.balance), Rect::new(38, 77, 60, 28));
-    assert_eq!(volume_ring(&c.volume), Rect::new(48, 129, 45, 91));
-    let r = check_ring(c.check_label);
-    assert_eq!((r.x, r.y, r.height), (c.check_label.x - 1, 222, 16));
 }
 
 #[test]

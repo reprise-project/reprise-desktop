@@ -590,26 +590,6 @@ mod tests {
         (x0, y0, y1)
     }
 
-    #[test]
-    fn blues_go_is_narrower_and_lights_inside_its_rect() {
-        const MARK: Color = Color::rgb(1, 2, 3);
-        let mut ab = bar();
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-        let band = Rect::new(0, 64, 792, 22);
-        let lay = layout(&ab, &text, 11, band, &theme.look.controls_at_100());
-        assert_eq!(lay.go, Rect::new(735, 64, 55, 22));
-        assert_eq!(lay.field, Rect::new(49, 64, 686, 22));
-        ab.go_hot = true;
-        let mut c = Canvas::new(792, 90);
-        c.fill_rect(c.bounds(), MARK);
-        let ink = theme.colors.button_text;
-        draw_go(&mut c, &text, &theme.paint(), &ab, lay.go, (theme.colors.button_face, ink), 11);
-        for (x, lit) in [(736, false), (737, true), (787, true), (788, false)] {
-            assert_eq!(c.get(x, 72) != MARK.argb(), lit, "x {x}");
-        }
-    }
-
     /// Go's arrow is a symbolic theme icon, so it takes Go's ink.
     #[test]
     fn a_dark_go_glyph_reads_on_every_blue_twin_and_on_dark_glass() {

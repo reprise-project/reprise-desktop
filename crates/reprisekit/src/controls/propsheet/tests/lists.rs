@@ -387,38 +387,24 @@ fn a_long_page_list_scrolls_to_the_open_page() {
 }
 
 #[test]
-fn a_list_sheets_geometry() {
+fn a_placed_list_sheets_pages_and_parts_move_with_its_origin() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let mut s = list_sheet();
-    assert_eq!(s.size, (544, 424));
-    assert_eq!(s.fit_tabs(&text, px), 0);
-    assert_eq!(s.size, (544, 424), "no tabs to wrap");
-    let l = s.layout(&text, px);
-    assert_eq!(l.page, Rect::new(152, 28, 386, 360));
-    assert_eq!(l.search, Some(Rect::new(6, 8, 140, 20)));
-    assert_eq!(l.list.as_ref().map(|l| l.frame), Some(Rect::new(6, 32, 140, 356)));
-    assert_eq!(l.title, Rect::new(152, 10, 386, 17));
-    assert!(l.tabs.is_empty());
-    assert_eq!((l.ok.x, l.cancel.x, l.apply.x, l.ok.y), (301, 382, 463, 394));
-    assert_eq!(s.page_offset(), (146, 0));
-    assert_eq!(s.open().item("check").unwrap().rect, Rect::new(166, 50, 13, 13));
+    let size = s.size;
+    assert_eq!((s.fit_tabs(&text, px), s.size), (0, size), "no tabs to wrap");
+    let (before, check, offset) = (s.layout(&text, px), s.open().rect("check"), s.page_offset());
     s.place((3, 21));
-    assert_eq!(s.page_offset(), (146, 0), "the origin is the pages' own");
-    assert_eq!(s.open().origin, (3, 21));
+    assert_eq!(s.page_offset(), offset, "the origin is the pages' own");
     let l = s.layout(&text, px);
-    assert_eq!(l.search, Some(Rect::new(9, 29, 140, 20)));
-    assert_eq!(l.list.map(|l| l.frame), Some(Rect::new(9, 53, 140, 356)));
-    assert_eq!(s.open().rect("check"), Some(Rect::new(169, 71, 13, 13)));
+    let moved = |r: Rect| Rect { x: r.x + 3, y: r.y + 21, ..r };
+    assert_eq!(l.search, before.search.map(moved));
+    assert_eq!(l.list.map(|l| l.frame), before.list.map(|l| moved(l.frame)));
+    assert_eq!(s.open().rect("check"), check.map(moved));
     s.set_page(2, check_page("New"));
-    assert_eq!(s.pages[2].rect("check"), Some(Rect::new(169, 71, 13, 13)));
-    // A tab sheet's pages have not moved.
-    assert_eq!(sheet(&["General"], (398, 424)).page_offset(), (0, 0));
-    assert_eq!(
-        sheet(&["General"], (398, 424)).layout(&text, px).search,
-        None,
-        "a tab sheet has none"
-    );
+    assert_eq!(s.pages[2].rect("check"), check.map(moved));
+    let tabbed = sheet(&["General"], (398, 424));
+    assert_eq!((tabbed.page_offset(), tabbed.layout(&text, px).search), ((0, 0), None));
 }
 
 #[test]

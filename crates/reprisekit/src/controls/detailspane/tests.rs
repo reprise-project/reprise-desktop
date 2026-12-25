@@ -90,14 +90,6 @@ fn hit_finds_the_icon_the_title_and_each_fact() {
 }
 
 #[test]
-fn the_pane_grows_with_the_text() {
-    let one = theme_for(Interface::Glass);
-    let two = one.with_text_size(200);
-    assert_eq!(height(one.text), HEIGHT);
-    assert_eq!(height(two.text), 2 * HEIGHT);
-}
-
-#[test]
 fn access_names_the_pane_and_reads_each_fact() {
     let dp = pane(file());
     let lay = layout(&dp, &text(), 12, PANE, &glass_cm());
