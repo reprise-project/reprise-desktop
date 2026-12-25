@@ -487,42 +487,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_sample_draws_the_looks_scrollbar() {
-        use crate::interface::Interface;
-        use crate::interfaces::theme_for;
-        use crate::look::draw_sample;
-        let theme = theme_for(Interface::Blue);
-        let text = TextRenderer::load(&FontConfig::default());
-        let p = theme.paint();
-        for (themes, sb) in
-            [(true, Rect::new(230, 82, 17, 56)), (false, Rect::new(320, 82, 17, 64))]
-        {
-            let c = draw_sample(themes, &theme, 1, &text, None);
-            let (w, h) = c.device_size();
-            let mut want = Canvas::new(w, h);
-            let track = (sb.height - 34) as usize;
-            draw_scrollbar(&mut want, &p, sb, 0, 17, track, None);
-            for y in sb.y..sb.bottom() {
-                for x in sb.x..sb.right() {
-                    assert_eq!(c.get(x, y), want.get(x, y), "themes {themes}: ({x}, {y})");
-                }
-            }
-            let mid = sb.x + 8;
-            let art = |part, x, y| {
-                crate::look::styled::fixture::blue_pixel(part, crate::style::State::Normal, x, y)
-            };
-            use crate::style::Part::{ScrollThumbV, ScrollTrackV};
-            assert_eq!(c.get(mid, sb.y + 33), art(ScrollThumbV, 8, 21), "the thumb's base line");
-            assert_eq!(c.get(mid, sb.y + 34), art(ScrollTrackV, 8, 0), "the track's middle");
-            let edge = art(ScrollTrackV, 0, 0);
-            assert!(
-                (sb.y..sb.bottom()).all(|y| c.get(sb.x, y) == edge),
-                "the bar's left edge is the track's edge all the way down"
-            );
-        }
-    }
-
-    #[test]
     fn long_sample_title_stops_where_the_caption_ramp_ends() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());

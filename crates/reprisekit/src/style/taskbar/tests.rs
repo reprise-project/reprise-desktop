@@ -140,18 +140,6 @@ fn label_frame(r: Rect, sc: i32) -> Rect {
     Rect::new(r.x + 3 * sc, r.y, r.width - 6 * sc, r.height)
 }
 
-fn label_in(c: &mut Canvas, s: &Style, frame: Rect, state: State, sc: i32) {
-    let lit = s.task_spot().filter(|_| is_lit(state));
-    match lit.and_then(|t| Some(&t.fit).zip(t.labelled.as_ref())) {
-        Some((fit, f)) => {
-            let span = Span { x: frame.x, right: frame.right(), pointer: None, strength: 1.0 };
-            let spot = Spot { fit, span, glow: None };
-            draw_spot(c, &spot, f, frame, state, 0, sc);
-        }
-        None => s.draw(c, frame, Part::TaskLabel, state, sc),
-    }
-}
-
 fn pixels(c: &Canvas, r: Rect) -> Vec<u32> {
     (r.y..r.bottom())
         .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -193,12 +181,6 @@ fn glass_pager(
         theme.look = crate::paint::Look::Styled(crate::glass::small_bar_style(&Default::default()));
     }
     pager_bar(&theme, mark, hot)
-}
-
-fn turned(c: &Canvas, r: Rect, edge: Edge, f: impl FnOnce(&mut Canvas, Rect)) -> Canvas {
-    let mut c = c.clone();
-    c.with_transposed(r, edge == Edge::Left, |p| f(p, Rect::new(0, 0, r.height, r.width)));
-    c
 }
 
 fn over_veil_at(s: &Style, l: &TaskbarLayout, sc: i32) -> Canvas {

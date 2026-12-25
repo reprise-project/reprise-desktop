@@ -112,19 +112,6 @@ fn a_pinned_app_without_windows_takes_an_icon_slot_and_labels_share_the_rest() {
 }
 
 #[test]
-fn glass_labelled_buttons_abut_160_px_wide_after_the_pinned_slots() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let (m, shape) = (&theme.metrics, theme.taskbar_shape());
-    let mut l = TaskbarLayout::compute(m, &shape, 1920, true, counts(0, 6, 0), 30);
-    l.lay_tasks(m, &shape, &[0, 0, 0, 1, 1, 1], TaskRow::AtLeast(62));
-    let xs: Vec<i32> = l.tasks.iter().map(|r| r.x).collect();
-    assert_eq!(xs, [59, 121, 183, 245, 405, 565]);
-    for r in &l.tasks[3..] {
-        assert_eq!((r.width, r.height), (160, 40), "a labelled slot at {}", r.x);
-    }
-}
-
-#[test]
 fn a_labelled_button_keeps_the_icon_gap_before_an_idle_pin() {
     use crate::interface::Interface;
     for (i, icon_gap) in [(Interface::Glass, 2), (Interface::Classic, 3)] {

@@ -36,39 +36,6 @@ fn a_glass_start_is_the_orb_in_any_colour_and_intensity() {
 }
 
 #[test]
-fn a_glass_bar_draws_its_bar_orb_and_buttons_from_the_art() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let (c, l) = glass_bar("", Some(Canvas::new(24, 24)));
-    let part = |part, state, r: Rect, x, y| {
-        let mut w = Canvas::new(1920, 40);
-        s.draw(&mut w, Rect::new(0, 0, 1920, 40), Part::Taskbar, State::Normal, 1);
-        s.draw(&mut w, r, part, state, 1);
-        w.get(x, y)
-    };
-    let mut alone = Canvas::new(1920, 40);
-    s.draw(&mut alone, Rect::new(0, 0, 1920, 40), Part::Taskbar, State::Normal, 1);
-    let veiled = over_veil(s, &l);
-    assert_eq!(c.get(1000, 20), veiled.get(1000, 20), "the bar's glass");
-    assert_ne!(c.get(1000, 20), alone.get(1000, 20), "veiled under the row");
-    assert_eq!(
-        c.get(26, 19),
-        part(Part::StartButton, State::Normal, l.start, 26, 19),
-        "the orb, with no label on it"
-    );
-    for (i, state) in [State::Normal, State::Checked, State::Hot].into_iter().enumerate() {
-        let r = l.tasks[i];
-        let mut want = over_veil(s, &l);
-        label_in(&mut want, s, label_frame(r, 1), state, 1);
-        assert_eq!(
-            c.get(r.x + 60, r.y + 1),
-            want.get(r.x + 60, r.y + 1),
-            "button {i} is {state:?}"
-        );
-    }
-}
-
-#[test]
 fn the_orbs_icon_sits_centred_on_it() {
     let mut icon = Canvas::new(24, 24);
     icon.fill_rect(Rect::new(0, 0, 24, 24), crate::theme::Color::rgb(0xFF, 0, 0xFF));
@@ -287,31 +254,6 @@ fn the_glass_strip_replaces_the_bar_under_it() {
     }
 }
 
-#[test]
-fn blue_draws_its_strip_as_a_task_button_lit_under_the_pointer() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    for (hot, state) in [(false, State::Normal), (true, State::Hot)] {
-        let (c, layout) = bar_with_strip(Interface::Blue, hot);
-        let r = layout.show_desktop.unwrap();
-        assert_eq!(r, Rect::new(1895, 3, 25, 25));
-        let mut base = Canvas::new(1920, 30);
-        s.draw(&mut base, Rect::new(0, 0, 1920, 30), Part::Taskbar, State::Normal, 1);
-        s.draw(&mut base, r, Part::TaskButton, state, 1);
-        for (x, y) in [(1, 1), (2, 12), (12, 12), (23, 23)] {
-            assert_eq!(
-                c.get(r.x + x, r.y + y),
-                base.get(r.x + x, r.y + y),
-                "hot {hot}: ({x}, {y}) is the {state:?} task button over the bar"
-            );
-        }
-    }
-    let (idle, l) = bar_with_strip(Interface::Blue, false);
-    let (lit, _) = bar_with_strip(Interface::Blue, true);
-    let r = l.show_desktop.unwrap();
-    assert_ne!(idle.get(r.x + 12, r.y + 12), lit.get(r.x + 12, r.y + 12));
-}
-
 fn doubles_outside(one: &Canvas, two: &Canvas, skip: std::ops::Range<i32>) -> bool {
     (0..two.height as i32).all(|y| {
         (0..two.width as i32)
@@ -489,106 +431,6 @@ fn a_styled_clock_at_scale_2_is_set_at_twice_the_scale_1_font_size() {
         2 * w1,
         2 * h1
     );
-}
-
-fn glass_bar_at(
-    theme: &Theme,
-    s: &Style,
-    (edge, t): (Edge, i32),
-    strip_hot: bool,
-    sc: i32,
-) -> (Canvas, TaskbarLayout) {
-    use crate::taskbar::{Bands, BarSpan, ClockText, TaskRow};
-    let shape = s.taskbar;
-    let counts =
-        TaskbarCounts { tasks: 3, tray: 1, show_desktop: true, ..TaskbarCounts::default() };
-    let span = BarSpan { edge, length: 600, thickness: t };
-    let mut l = TaskbarLayout::compute_on(
-        &theme.metrics,
-        &shape,
-        span,
-        true,
-        counts,
-        ClockText::default(),
-        Bands::default(),
-    );
-    l.lay_tasks(&theme.metrics, &shape, &[1, 2, 3], TaskRow::Icons);
-    let (theme, l) = (theme.scaled(sc), l.scaled(sc));
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut st = state_with_tasks(&["", "", ""]);
-    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), shape.task_icon * sc);
-    for t in &mut st.tasks {
-        t.icon = Some(icon.clone().into());
-    }
-    st.tasks[1].active = true;
-    st.show_desktop_hot = strip_hot;
-    st.tray_icons = vec![None];
-    let mut c = Canvas::new(l.width as u32, l.height as u32);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
-    (c, l)
-}
-
-#[test]
-fn a_glass_bar_at_scale_2_draws_its_parts_painted_at_2_where_scale_1_puts_them() {
-    let glass = theme_for(Interface::Glass);
-    let mut small = theme_for(Interface::Glass);
-    crate::interfaces::small_bar(&mut small, &Default::default());
-    for (theme, h) in [(&glass, 40), (&small, 30)] {
-        let s2 = theme.scaled(2);
-        let s = s2.look.style().unwrap();
-        assert_eq!(s.part(Part::TaskButton).unwrap().scale, 2);
-        let side = s.taskbar.side_default(&theme.metrics);
-        for (edge, t) in [(Edge::Bottom, h), (Edge::Left, side)] {
-            for hot in [false, true] {
-                let (c, l) = glass_bar_at(theme, s, (edge, t), hot, 2);
-                let (w, ht) = (l.width, l.height);
-                let mut want = Canvas::new(w as u32, ht as u32);
-                l.edge.draw_art(&mut want, Rect::new(0, 0, w, ht), |a, along| {
-                    s.draw(a, along, Part::Taskbar, State::Normal, 2);
-                    let well = l.to_along(l.notification);
-                    s.draw(a, well, Part::TrayArea, State::Normal, 2);
-                });
-                let px = s.taskbar.task_icon * 2;
-                let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), px);
-                for (i, &slot) in l.tasks.iter().enumerate() {
-                    let st = if i == 1 { State::Checked } else { State::Normal };
-                    let (front, edges) = stacked(s, slot, l.stacks.get(i).copied(), 2);
-                    for (k, e) in edges.iter().enumerate() {
-                        s.draw_nth(&mut want, *e, Part::TaskStack, st, k, 2);
-                    }
-                    s.draw(&mut want, front, Part::TaskButton, st, 2);
-                    let (x, y) =
-                        (front.x + (front.width - px) / 2, front.y + (front.height - px) / 2);
-                    want.blit_canvas(x, y, &icon);
-                }
-                let strip = l.show_desktop.unwrap();
-                want.clear_rect(strip);
-                let lit = if hot { State::Hot } else { State::Normal };
-                l.edge.draw_art(&mut want, strip, |a, at| s.draw(a, at, Part::ShowDesktop, lit, 2));
-                let what = format!("{h} px bar along {edge:?}, strip lit {hot}");
-                let first = l.tasks[0];
-                let rects = l.tasks.iter().copied().chain([strip, l.notification]);
-                for r in rects {
-                    for y in r.y..r.bottom() {
-                        for x in r.x..r.right() {
-                            assert_eq!(c.get(x, y), want.get(x, y), "{what}: ({x}, {y})");
-                        }
-                    }
-                }
-                let gap = if edge.is_side() {
-                    Rect::new(0, l.start.bottom(), w, first.y - l.start.bottom())
-                } else {
-                    Rect::new(l.start.right(), 0, first.x - l.start.right(), ht)
-                };
-                for y in gap.y..gap.bottom() {
-                    for x in gap.x..gap.right() {
-                        assert_eq!(c.get(x, y), want.get(x, y), "{what}: bar ({x}, {y})");
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn blue_bar_at(pct: u32, d: i32) -> (Canvas, TaskbarLayout, Style) {

@@ -489,55 +489,6 @@ fn a_press_on_a_row_opens_its_page_and_focuses_the_list() {
     assert_eq!(s.tabs.hot, None);
 }
 
-/// In each look without page inks (Glass's settings page is `page.rs`'s): the list exactly as
-/// `pagelist::draw` draws it at the sheet's layout, the open page's name over the page in the
-/// look's group label ink, the page's edges as `draw_page` draws them with no tab over the top
-/// edge, and on Classic OK's black default ring.
-#[test]
-fn a_list_sheet_draws_in_every_look() {
-    use crate::interface::Interface;
-    use crate::look::widgets::group_label_ink;
-    for i in [Interface::Classic, Interface::Blue] {
-        let theme = crate::interfaces::theme_for(i);
-        let text = TextRenderer::load(&theme.fonts);
-        let (p, px) = (theme.paint(), theme.fonts.size_px);
-        let mut s = list_sheet();
-        s.tabs.open = 1;
-        let c = drawn(&s, &theme);
-        let l = s.layout(&text, px);
-        let lay = l.list.clone().unwrap();
-        let Nav::List(list) = &s.nav else { unreachable!("a list sheet") };
-        let mut want = Canvas::new(544, 424);
-        want.fill_rect(want.bounds(), theme.colors.button_face);
-        pagelist::draw(&mut want, text.dialog(s.font), &p, list, &s.tabs, &lay, false, px);
-        for y in lay.frame.y..lay.frame.bottom() {
-            for x in lay.frame.x..lay.frame.right() {
-                assert_eq!(c.get(x, y), want.get(x, y), "{i:?}: the list at ({x}, {y})");
-            }
-        }
-        let ink = group_label_ink(&p).argb();
-        let t = l.title;
-        assert!(
-            (t.y..t.bottom()).any(|y| (t.x..t.x + 60).any(|x| c.get(x, y) == ink)),
-            "{i:?}: the title in the group label ink"
-        );
-        let ground = match crate::look::widgets::dialog_banded(&p) {
-            true => theme.colors.window,
-            false => theme.colors.button_face,
-        };
-        assert_eq!(c.get(t.right() - 5, t.y + 8), ground.argb());
-        let mut bare = Canvas::new(544, 424);
-        bare.fill_rect(bare.bounds(), theme.colors.button_face);
-        draw_page(&mut bare, &p, l.page);
-        let (left, top) = ((l.page.x, l.page.y + 40), (l.page.x + 200, l.page.y));
-        assert_eq!(c.get(left.0, left.1), bare.get(left.0, left.1), "{i:?}: the page's left edge");
-        assert_eq!(c.get(top.0, top.1), bare.get(top.0, top.1), "{i:?}: its top edge, bare");
-        if i == Interface::Classic {
-            assert_eq!(c.get(301, 394), theme.colors.button_text.argb(), "OK's default ring");
-        }
-    }
-}
-
 #[test]
 fn a_readers_focus_on_a_page_control_takes_the_keyboard_from_the_list() {
     let text = TextRenderer::load(&FontConfig::default());

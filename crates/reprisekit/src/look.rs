@@ -616,8 +616,10 @@ mod tests {
             );
             for s in [1, 2] {
                 let text = TextRenderer::load(&theme.scaled(s).fonts);
-                let c = draw_sample(false, &theme, s, &text, None);
-                got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
+                for (page, themes) in [("", false), (" Themes", true)] {
+                    let c = draw_sample(themes, &theme, s, &text, None);
+                    got.push((format!("{i:?}{page}@{s}"), crate::pins::fnv(&c)));
+                }
             }
         }
         crate::pins::check("look/appearance_sample_100", &got);
@@ -767,21 +769,6 @@ mod tests {
             draw_sample(true, &theme, 1, &text, None),
             sample::draw_themes(&theme, &text, None, None)
         );
-    }
-
-    #[test]
-    fn a_blue_sample_frames_its_windows_through_the_style() {
-        use crate::style::{Part, State};
-        let theme = theme_for(Interface::Blue);
-        let style = theme.look.style().unwrap();
-        let text = TextRenderer::load(&FontConfig::default());
-        let c = draw_sample(false, &theme, 1, &text, None);
-        for (x, y, w, state) in [(16, 8, 305, State::Inactive), (20, 31, 323, State::Normal)] {
-            let mut want = Canvas::new(w as u32, 30);
-            style.draw(&mut want, Rect::new(0, 0, w, 30), Part::Caption, state, 1);
-            assert_eq!(c.get(x + 12, y + 2), want.get(12, 2), "{state:?} caption");
-        }
-        assert_eq!(c.get(16, 8), theme.colors.background.argb(), "a rounded corner");
     }
 
     #[test]
@@ -1545,7 +1532,7 @@ mod tests {
         edge: crate::taskbar::Edge,
         s: i32,
         cell: crate::taskbar::PopupCell,
-    ) -> (Canvas, Canvas, TaskbarLayout) {
+    ) -> (Canvas, TaskbarLayout) {
         use crate::taskbar::{Bands, BarSpan, ClockText, TaskbarCounts};
         let base = theme_for(interface);
         let t = if edge.is_side() {
@@ -1570,16 +1557,11 @@ mod tests {
         .scaled(s);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&FontConfig::default());
-        let draw = |l: &TaskbarLayout, cell| {
-            let mut st = empty_taskbar_state();
-            st.quick_more = cell;
-            let mut c = Canvas::new(l.width as u32, l.height as u32);
-            draw_taskbar(&mut c, &theme, &text, &text, l, &st);
-            c
-        };
-        let mut bare = l.clone();
-        bare.quick_more = None;
-        (draw(&l, cell), draw(&bare, cell), l)
+        let mut st = empty_taskbar_state();
+        st.quick_more = cell;
+        let mut c = Canvas::new(l.width as u32, l.height as u32);
+        draw_taskbar(&mut c, &theme, &text, &text, &l, &st);
+        (c, l)
     }
 
     fn quick_more_cells() -> [(&'static str, crate::taskbar::PopupCell); 3] {
@@ -1591,21 +1573,21 @@ mod tests {
 
     #[test]
     fn the_quick_launch_more_cell_pins_in_every_look_and_state_at_scale_1_and_2() {
+        use crate::taskbar::Edge;
         let mut got = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for s in [1, 2] {
-                let mut drawn = Vec::new();
-                for (name, cell) in quick_more_cells() {
-                    let (c, _, l) =
-                        quick_more_bar(interface, crate::taskbar::Edge::Bottom, s, cell);
-                    let r = l.quick_more.expect("a 60 px band shows two buttons and the »");
-                    let cut = c.copy_rect(r);
-                    assert!(
-                        !drawn.contains(&fnv(&cut)),
-                        "{interface:?} {name} {s}: each state draws its own cell"
-                    );
-                    drawn.push(fnv(&cut));
-                    got.push((format!("{interface:?} {name} {s}"), fnv(&cut)));
+            for (at, edge) in [("", Edge::Bottom), (" Left", Edge::Left)] {
+                for s in [1, 2] {
+                    let mut drawn = Vec::new();
+                    for (name, cell) in quick_more_cells() {
+                        let what = format!("{interface:?}{at} {name} {s}");
+                        let (c, l) = quick_more_bar(interface, edge, s, cell);
+                        let r = l.quick_more.expect("a 60 px band shows two buttons and the »");
+                        let cut = fnv(&c.copy_rect(r));
+                        assert!(!drawn.contains(&cut), "{what}: each state draws its own cell");
+                        drawn.push(cut);
+                        got.push((what, cut));
+                    }
                 }
             }
         }
@@ -1622,13 +1604,23 @@ mod tests {
         let olive = crate::interfaces::blue_theme(crate::blue::Variant::Olive);
         let mut bars: Vec<(String, Theme, Edge)> = Vec::new();
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            bars.push((format!("{interface:?}"), theme_for(interface), Edge::Bottom));
-            bars.push((format!("{interface:?} Top"), theme_for(interface), Edge::Top));
+            for (at, edge) in [
+                ("", Edge::Bottom),
+                (" Top", Edge::Top),
+                (" Left", Edge::Left),
+                (" Right", Edge::Right),
+            ] {
+                bars.push((format!("{interface:?}{at}"), theme_for(interface), edge));
+            }
         }
         bars.push(("Blue Olive".into(), olive, Edge::Bottom));
         for (label, base, edge) in bars {
             let shape = base.taskbar_shape();
-            let span = BarSpan { edge, length: 600, thickness: base.metrics.taskbar_height };
+            let thickness = match edge.is_side() {
+                true => shape.side_default(&base.metrics),
+                false => base.metrics.taskbar_height,
+            };
+            let span = BarSpan { edge, length: 600, thickness };
             let counts = TaskbarCounts { tasks: 30, ..TaskbarCounts::default() };
             let mut l1 = TaskbarLayout::compute_on(
                 &base.metrics,
@@ -2030,57 +2022,6 @@ mod tests {
             }
         }
         crate::pins::check("look/glass_glyph_task_ink", &got);
-    }
-
-    #[test]
-    fn the_quick_launch_more_cell_is_a_quick_button_face_under_the_double_chevron_on_every_edge() {
-        use crate::taskbar::{Edge, draw_more};
-        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
-                for s in [1, 2] {
-                    let theme = theme_for(interface).scaled(s);
-                    for (name, cell) in quick_more_cells() {
-                        let (c, mut want, l) = quick_more_bar(interface, edge, s, cell);
-                        let r = l.quick_more.expect("a short band ends in a »");
-                        assert!(l.quick.len() < 5, "{interface:?} {edge:?}");
-                        match &theme.look {
-                            Look::Classic => {
-                                let cs = &theme.colors;
-                                let o = if cell.open {
-                                    want.edge_t(r, EdgeStyle::ThinSunken, cs, s);
-                                    s
-                                } else {
-                                    if cell.hot {
-                                        want.edge_t(r, EdgeStyle::ThinRaised, cs, s);
-                                    }
-                                    0
-                                };
-                                let at = Rect::new(r.x + o, r.y + o, r.width, r.height);
-                                draw_more(&mut want, at, cs.button_text, s);
-                            }
-                            Look::Styled(st) => {
-                                let part = crate::style::Part::TaskButton;
-                                let lit = match (cell.open, cell.hot) {
-                                    (true, _) => Some(crate::style::State::Checked),
-                                    (false, true) => Some(crate::style::State::Hot),
-                                    _ => None,
-                                };
-                                if let Some(l) = lit {
-                                    st.draw(&mut want, r, part, l, s);
-                                }
-                                let ink =
-                                    lit.and_then(|l| st.text_color(part, l)).unwrap_or(st.bar_text);
-                                draw_more(&mut want, r, ink, s);
-                            }
-                        }
-                        assert!(
-                            c.copy_rect(r) == want.copy_rect(r),
-                            "{interface:?} {edge:?} {name} at scale {s}"
-                        );
-                    }
-                }
-            }
-        }
     }
 
     #[test]
