@@ -425,7 +425,7 @@ fn relists_past_a_node_that_does_not_answer_hold_one_read_of_it() {
     let closed = gate.write().expect("lock");
     ex.held_trees = Some(gate.clone());
     ex.run(Command::GoTo(place.clone()), &mut ctx);
-    for _ in 0..=repriseapp::listjob::MAX_ALL_THREADS {
+    for _ in 0..=repriseapp::listjob::MOST {
         ex.run(Command::Refresh, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
     }

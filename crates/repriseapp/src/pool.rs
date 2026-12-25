@@ -3,60 +3,30 @@
 use reprisebus::mutex::lock;
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 pub(crate) type Task = Box<dyn FnOnce() + Send>;
 
-/// At most `fresh` threads whose task began under `stuck` ago, and `most` in all.
 pub(crate) struct Pool {
     name: &'static str,
-    fresh: usize,
+    /// Threads at once.
     most: usize,
-    stuck: Duration,
     state: Mutex<PoolState>,
 }
 
 struct PoolState {
-    /// When the task on each thread began; `None` is a free slot.
-    started: Vec<Option<Instant>>,
+    running: usize,
     waiting: VecDeque<Task>,
     /// Cleared once nothing waits.
     warned: bool,
-    /// A timer thread runs ([`Pool::tick`]).
-    ticking: bool,
-}
-
-impl PoolState {
-    fn threads(&self) -> usize {
-        self.started.iter().flatten().count()
-    }
 }
 
 impl Pool {
-    pub(crate) const fn new(
-        name: &'static str,
-        fresh: usize,
-        most: usize,
-        stuck: Duration,
-    ) -> Pool {
+    pub(crate) const fn new(name: &'static str, most: usize) -> Pool {
         Pool {
             name,
-            fresh,
             most,
-            stuck,
-            state: Mutex::new(PoolState {
-                started: Vec::new(),
-                waiting: VecDeque::new(),
-                warned: false,
-                ticking: false,
-            }),
+            state: Mutex::new(PoolState { running: 0, waiting: VecDeque::new(), warned: false }),
         }
-    }
-
-    fn room(&self, st: &PoolState, now: Instant) -> bool {
-        let fresh =
-            st.started.iter().flatten().filter(|t| now.duration_since(**t) < self.stuck).count();
-        fresh < self.fresh && st.threads() < self.most
     }
 
     pub(crate) fn run(&'static self, task: Task) {
@@ -67,115 +37,46 @@ impl Pool {
     /// Retries a task that a failed spawn left queued.
     pub(crate) fn kick(&'static self) {
         let mut st = lock(&self.state);
-        self.start_waiting(&mut st);
-        self.hold(&mut st);
-    }
-
-    fn hold(&'static self, st: &mut PoolState) {
-        if st.waiting.is_empty() {
-            return;
+        for _ in 0..st.waiting.len() {
+            if st.running == self.most {
+                break;
+            }
+            st.running += 1;
+            if let Err(e) = spawn(self.name.into(), move || self.work()) {
+                st.running -= 1;
+                log::warn!("cannot spawn a {} thread ({e})", self.name);
+                return;
+            }
         }
-        if !st.warned {
+        if st.running == self.most && !st.waiting.is_empty() && !st.warned {
             log::warn!(
                 "{} threads have not finished (a mount not answering?); later ones wait for one",
                 self.name
             );
             st.warned = true;
         }
-        if st.threads() < self.most && !st.ticking {
-            st.ticking = true;
-            let spawned = spawn(format!("{} timer", self.name), move || self.tick());
-            if let Err(e) = spawned {
-                st.ticking = false;
-                log::warn!("cannot spawn the {} timer ({e})", self.name);
-            }
-        }
     }
 
-    /// A task whose thread fails to spawn goes back to the head of the queue.
-    fn start_waiting(&'static self, st: &mut PoolState) {
-        let now = Instant::now();
-        while !st.waiting.is_empty() && self.room(st, now) {
-            let Some(task) = st.waiting.pop_front() else {
-                break;
-            };
-            let slot = match st.started.iter().position(Option::is_none) {
-                Some(i) => i,
-                None => {
-                    st.started.push(None);
-                    st.started.len() - 1
-                }
-            };
-            st.started[slot] = Some(now);
-            let task = std::sync::Arc::new(Mutex::new(Some(task)));
-            let mine = task.clone();
-            let spawned = spawn(self.name.into(), move || {
-                if let Some(task) = lock(&mine).take() {
-                    self.work(slot, task);
-                }
-            });
-            if let Err(e) = spawned {
-                st.started[slot] = None;
-                log::warn!("cannot spawn a {} thread ({e})", self.name);
-                if let Some(task) = lock(&task).take() {
-                    st.waiting.push_front(task);
-                }
-                break;
-            }
-        }
-        if st.waiting.is_empty() {
-            st.warned = false;
-        }
-    }
-
-    /// Wakes as each fresh task turns stuck, until none waits or no thread may be added.
-    fn tick(&'static self) {
-        loop {
-            let mut st = lock(&self.state);
-            self.start_waiting(&mut st);
-            let now = Instant::now();
-            let next =
-                st.started.iter().flatten().map(|t| *t + self.stuck).filter(|at| *at > now).min();
-            let Some(next) = next.filter(|_| !st.waiting.is_empty() && st.threads() < self.most)
-            else {
-                st.ticking = false;
-                return;
-            };
-            drop(st);
-            std::thread::sleep(next - now);
-        }
-    }
-
-    fn work(&'static self, slot: usize, mut task: Task) {
-        /// Gives the slot back if a task panics.
-        struct Leave<'a>(&'a Pool, usize);
+    fn work(&'static self) {
+        /// Gives the place back if a task panics.
+        struct Leave<'a>(&'a Pool);
         impl Drop for Leave<'_> {
             fn drop(&mut self) {
                 if std::thread::panicking() {
-                    lock(&self.0.state).started[self.1] = None;
+                    lock(&self.0.state).running -= 1;
                 }
             }
         }
-        let _leave = Leave(self, slot);
+        let _leave = Leave(self);
         loop {
-            task();
             let mut st = lock(&self.state);
-            st.started[slot] = None;
-            let now = Instant::now();
-            if !self.room(&st, now) {
-                self.hold(&mut st);
+            let Some(task) = st.waiting.pop_front() else {
+                st.running -= 1;
+                st.warned = false;
                 return;
-            }
-            match st.waiting.pop_front() {
-                Some(next) => {
-                    st.started[slot] = Some(now);
-                    task = next;
-                }
-                None => {
-                    st.warned = false;
-                    return;
-                }
-            }
+            };
+            drop(st);
+            task();
         }
     }
 }
@@ -200,14 +101,11 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::channel;
-
-    fn leak(fresh: usize, most: usize, stuck: Duration) -> &'static Pool {
-        Box::leak(Box::new(Pool::new("test", fresh, most, stuck)))
-    }
+    use std::time::Duration;
 
     #[test]
-    fn fresh_tasks_hold_at_most_max_threads_and_later_ones_wait() {
-        let pool = leak(3, 10, Duration::from_secs(600));
+    fn at_most_the_pools_threads_run_and_later_tasks_wait() {
+        let pool: &Pool = Box::leak(Box::new(Pool::new("test", 3)));
         let gate = Arc::new(std::sync::RwLock::new(()));
         let closed = gate.write().unwrap();
         let (running, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
@@ -223,12 +121,8 @@ mod tests {
                 done.send(i).ok();
             }));
         }
-        {
-            let st = lock(&pool.state);
-            assert_eq!(st.threads(), 3);
-            assert_eq!(st.waiting.len(), 2, "tasks past the cap wait");
-            assert!(st.warned);
-        }
+        until("the first three never started", || lock(&pool.state).waiting.len() == 2);
+        assert!(lock(&pool.state).warned);
         assert!(finished.recv_timeout(Duration::from_millis(50)).is_err());
         drop(closed);
         let mut got: Vec<i32> =
@@ -236,58 +130,9 @@ mod tests {
         got.sort();
         assert_eq!(got, [0, 1, 2, 3, 4]);
         assert_eq!(peak.load(Ordering::SeqCst), 3, "never more than 3 at once");
-        until("threads never came back", || lock(&pool.state).threads() == 0);
+        until("threads never came back", || lock(&pool.state).running == 0);
         let st = lock(&pool.state);
         assert!(st.waiting.is_empty());
         assert!(!st.warned);
-    }
-
-    #[test]
-    fn a_task_left_waiting_starts_once_the_busy_ones_turn_stuck() {
-        let pool = leak(2, 4, Duration::from_millis(50));
-        let (_hold, gate) = channel::<()>();
-        let gate = Arc::new(Mutex::new(gate));
-        for _ in 0..2 {
-            let gate = gate.clone();
-            pool.run(Box::new(move || drop(gate.lock().map(|g| g.recv()))));
-        }
-        let (done, finished) = channel();
-        pool.run(Box::new(move || done.send(()).unwrap()));
-        assert_eq!(lock(&pool.state).waiting.len(), 1, "two fresh tasks fill the cap");
-        finished
-            .recv_timeout(Duration::from_secs(60))
-            .expect("the local task runs beside the stuck ones");
-        until("the third thread never came back", || lock(&pool.state).threads() == 2);
-        until("the timer never stopped", || !lock(&pool.state).ticking);
-    }
-
-    #[test]
-    fn stuck_tasks_hold_at_most_max_all_threads() {
-        let pool = leak(2, 4, Duration::from_millis(10));
-        let gate = Arc::new(std::sync::RwLock::new(()));
-        let closed = gate.write().unwrap();
-        let (done, finished) = channel();
-        for i in 0..6 {
-            let (gate, done) = (gate.clone(), done.clone());
-            pool.run(Box::new(move || {
-                drop(gate.read());
-                done.send(i).ok();
-            }));
-        }
-        until("stuck tasks never filled the bound", || lock(&pool.state).threads() == 4);
-        until("the timer never stopped", || !lock(&pool.state).ticking);
-        std::thread::sleep(Duration::from_millis(50));
-        {
-            let st = lock(&pool.state);
-            assert_eq!(st.threads(), 4, "no thread past the bound");
-            assert_eq!(st.waiting.len(), 2);
-        }
-        drop(closed);
-        let mut got: Vec<i32> =
-            (0..6).map(|_| finished.recv_timeout(Duration::from_secs(60)).unwrap()).collect();
-        got.sort();
-        assert_eq!(got, [0, 1, 2, 3, 4, 5]);
-        until("threads never came back", || lock(&pool.state).threads() == 0);
-        assert!(lock(&pool.state).waiting.is_empty());
     }
 }
