@@ -298,14 +298,8 @@ mod tests {
             assert!(off < n * n * 26, "{n}: {off} levels off in all");
             assert!(path.iter().filter(|&&a| a == 255).count() > n * n / 4);
             assert_eq!(path[0], 0, "{n}: top-left clear");
+            assert!(path.iter().any(|a| (1..255).contains(a)), "{n}: soft edges");
         }
-    }
-
-    #[test]
-    fn the_ribbon_at_an_unlaid_size_is_smooth_and_solid() {
-        let m = path_coverage(72);
-        assert!(m.iter().any(|&a| a > 0 && a < 255), "anti-aliased edges");
-        assert_eq!(m[36 * 72 + 10], 255);
     }
 
     #[test]

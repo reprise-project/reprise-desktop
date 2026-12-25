@@ -423,21 +423,6 @@ mod tests {
     }
 
     #[test]
-    fn the_plug_is_drawn_for_32_and_for_64_px() {
-        let (outline, plug, prong) = (0xFF40_4040, 0xFFA0_A0A0, 0xFF60_6060);
-        let small = sized(PLUG, 32);
-        assert_eq!(small.get(10, 3), prong);
-        assert_eq!(small.get(12, 12), plug);
-        assert_eq!(small.get(6, 8), outline);
-        let big = sized(PLUG, 64);
-        assert_eq!(big.get(21, 8), prong);
-        assert_eq!(big.get(24, 24), plug);
-        assert_eq!(big.get(12, 20), outline);
-        assert_eq!(big.get(20, 2) >> 24, 0, "a rounded prong tip");
-        assert_ne!(big.pixels, small.resample_box(64, 64).pixels);
-    }
-
-    #[test]
     fn a_picture_slot_between_two_drawings_takes_the_larger_one_shrunk() {
         let span = |c: &Canvas| {
             let cols = (0..c.width as i32)

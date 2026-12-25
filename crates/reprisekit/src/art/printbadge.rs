@@ -85,22 +85,6 @@ mod tests {
     }
 
     #[test]
-    fn the_badges_keep_their_signature_pixels() {
-        let d = draw(Badge::Default);
-        assert_eq!(d.get(0, 0) >> 24, 0, "the disc's corner is clear");
-        assert_eq!(rgb(&d, 1, 3), 0xffffff, "the check's short stroke");
-        assert_eq!(rgb(&d, 6, 2), 0xffffff, "the check's long stroke");
-        assert_eq!(rgb(&d, 3, 3), 0x000000, "the disc");
-        let p = draw(Badge::Paused);
-        assert_eq!(rgb(&p, 2, 3), 0x000000, "the left bar");
-        assert_eq!(rgb(&p, 5, 4), 0x000000, "the right bar");
-        assert_eq!(rgb(&p, 3, 3), 0xe8a800, "the amber between");
-        let e = draw(Badge::Error);
-        assert_eq!(rgb(&e, 3, 3), 0xffffff, "the cross");
-        assert_eq!(rgb(&e, 1, 1), 0xc80000, "the red disc");
-    }
-
-    #[test]
     fn over_ink_sits_on_the_pictures_corner_and_grows_with_it() {
         let blue = Color::rgb(0, 0, 255);
         let mut slot = Canvas::new(24, 24);

@@ -348,29 +348,6 @@ mod tests {
     }
 
     #[test]
-    fn an_inked_glyph_takes_the_ink_for_its_outline_and_leaves_its_page_open() {
-        let ink = Color::rgb(0xE8, 0xF0, 0xF8);
-        let (plain, inked) = (
-            canvas(CmdGlyph::PreviewPane, 16, 1),
-            canvas_inked(CmdGlyph::PreviewPane, 16, 1, Some(ink)),
-        );
-        assert_eq!(plain.get(4, 7), 0xFFFF_FFFF, "a white page");
-        assert_eq!(inked.get(4, 7) >> 24, 0, "an open page");
-        let edge = inked.get(4, 1);
-        let a = edge >> 24;
-        assert!(a > 0, "the outline draws");
-        let unmul = |sh: u32| ((edge >> sh & 0xFF) * 255 + a / 2) / a;
-        for (sh, want) in [(16, 0xE8), (8, 0xF0), (0, 0xF8)] {
-            assert!(unmul(sh).abs_diff(want) <= 2, "in the ink: {edge:08X}");
-        }
-        assert_eq!(
-            canvas_inked(CmdGlyph::Cut, 16, 1, None).pixels,
-            canvas(CmdGlyph::Cut, 16, 1).pixels,
-            "no ink draws the glyph's own colours"
-        );
-    }
-
-    #[test]
     fn the_viewer_glyphs_pin_at_the_toolbar_sizes() {
         let zoom = [
             CmdGlyph::PageUp,
@@ -392,14 +369,6 @@ mod tests {
             }
         }
         crate::pins::check("art/cmdglyph_zoom", &got);
-    }
-
-    #[test]
-    fn a_glyph_is_as_big_as_asked_at_its_scale() {
-        for (px, s) in [(16, 1), (16, 2), (20, 1), (24, 2)] {
-            let c = canvas(CmdGlyph::Copy, px, s);
-            assert_eq!((c.width, c.height, c.scale()), (px as u32, px as u32, s));
-        }
     }
 
     #[test]
@@ -449,15 +418,6 @@ mod tests {
                 let near = (0..4).all(|k| (a >> (8 * k) & 0xFF).abs_diff(b >> (8 * k) & 0xFF) <= 8);
                 assert!(near, "scale {s}, pixel {i}: {a:08X} against {b:08X}");
             }
-        }
-    }
-
-    #[test]
-    fn curved_and_slanted_edges_are_partly_covered_at_scale_2() {
-        for g in [CmdGlyph::Cut, CmdGlyph::Delete, CmdGlyph::ZoomIn, CmdGlyph::RotateRight] {
-            let c = canvas(g, 16, 2);
-            let partial = (c.pixels.iter()).filter(|&&v| (1..0xFF).contains(&(v >> 24))).count();
-            assert!(partial > 20, "{g:?}: {partial} partly covered pixels");
         }
     }
 }

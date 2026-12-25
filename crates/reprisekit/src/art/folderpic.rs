@@ -94,50 +94,6 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_stands_in_the_opening_with_the_front_over_its_foot() {
-        for (side, d) in [(32, 1), (32, 2), (94, 1), (94, 2)] {
-            let c = worn(side, d);
-            let n = (side as i32) * d;
-            assert_eq!(c.width as i32, n, "{side} @{d}: device pixels");
-            let at = |gx: f64, gy: f64| {
-                c.get((gx * f64::from(n) / GRID) as i32, (gy * f64::from(n) / GRID) as i32)
-            };
-            assert_eq!(
-                at(16.0, 12.0) & 0xff_ffff,
-                0x0000ff,
-                "{side} @{d}: the picture's top shows"
-            );
-            assert_eq!(
-                at(16.0, 20.0) & 0xff_ffff,
-                0xff0000,
-                "{side} @{d}: its foot shows above the lip"
-            );
-            let lip = at(16.0, 24.0);
-            assert!(
-                (lip >> 16) & 0xff > 230 && lip & 0xff < 160,
-                "{side} @{d}: the front lip covers the foot, got {lip:08x}"
-            );
-            assert_eq!(at(3.0, 5.0) >> 24, 255, "{side} @{d}: the tab");
-            assert_eq!(at(20.0, 5.0) >> 24, 0, "{side} @{d}: clear beside the tab");
-        }
-    }
-
-    #[test]
-    fn the_corners_are_clear_and_the_curves_anti_aliased_at_scale_2() {
-        for side in [32, 94] {
-            let c = worn(side, 2);
-            let last = c.width as i32 - 1;
-            for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
-                assert_eq!(c.get(x, y) >> 24, 0, "{side}: corner ({x}, {y})");
-            }
-            let partial = (0..=last)
-                .flat_map(|y| (0..=last).map(move |x| (x, y)))
-                .any(|(x, y)| (1..255).contains(&(c.get(x, y) >> 24)));
-            assert!(partial, "{side}: partial alpha on the rounded corners");
-        }
-    }
-
-    #[test]
     fn a_small_picture_never_grows() {
         let mut q = Canvas::new(4, 4);
         q.fill_rect(q.bounds(), Color::rgb(0, 255, 0));

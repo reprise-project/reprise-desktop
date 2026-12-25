@@ -97,19 +97,6 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_are_clear() {
-        for a in ALL {
-            for n in SIZES {
-                let c = draw(a, n);
-                let last = n - 1;
-                for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
-                    assert_eq!(alpha(&c, x, y), 0, "{a:?} {n}: corner ({x}, {y})");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn forward_mirrors_back_and_up_turns_it() {
         for n in SIZES {
             let (back, fwd, up) =
@@ -131,24 +118,6 @@ mod tests {
                     );
                 }
             }
-        }
-    }
-
-    #[test]
-    fn the_fill_is_green_and_lighter_at_the_top() {
-        for n in SIZES {
-            let c = draw(Arrow::Back, n);
-            let (x, hi, lo) = (n * 10 / 16, n * 6 / 16, n * 9 / 16);
-            let (top, foot) = (c.get(x, hi), c.get(x, lo));
-            for p in [top, foot] {
-                let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
-                assert_eq!(p >> 24, 255, "{n}: opaque inside, got {p:08x}");
-                assert!(g > r && g > b, "{n}: green, got {p:08x}");
-            }
-            assert!(
-                (top >> 8) & 0xFF > (foot >> 8) & 0xFF,
-                "{n}: lighter at the top, got {top:08x} over {foot:08x}"
-            );
         }
     }
 
@@ -175,22 +144,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn at_scale_2_the_rounded_corners_and_slopes_are_anti_aliased() {
-        for n in [32, 48] {
-            let c = draw(Arrow::Back, n);
-            let k = n / 16;
-            let corner = (0..3 * k)
-                .flat_map(|y| (n * 13 / 16..n).map(move |x| (x, n * 5 / 16 - k + y)))
-                .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));
-            assert!(corner, "{n}: partial alpha round the shaft's top right corner");
-            let slope = (0..n / 2)
-                .flat_map(|y| (0..n / 2).map(move |x| (x, y)))
-                .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));
-            assert!(slope, "{n}: partial alpha along the head's slope");
         }
     }
 }

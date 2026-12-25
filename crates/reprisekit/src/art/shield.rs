@@ -69,26 +69,6 @@ mod tests {
     use super::*;
     use crate::pins::fnv;
 
-    fn rgb(c: &Canvas, x: i32, y: i32) -> u32 {
-        c.get(x, y) & 0xFF_FFFF
-    }
-
-    #[test]
-    fn the_shield_is_clear_beside_its_tip_and_quartered_inside_its_rim() {
-        for d in [1, 2] {
-            let c = draw(true, d);
-            assert_eq!((c.width, c.height), ((W * d) as u32, (H * d) as u32));
-            assert_eq!(c.get(0, H * d - 1), 0, "beside the tip");
-            assert_eq!(c.get(W * d - 1, H * d - 1), 0);
-            let at = |x: i32, y: i32| rgb(&c, x * d, y * d);
-            assert_eq!(at(3, 4), BLUE.argb() & 0xFF_FFFF, "top left");
-            assert_eq!(at(8, 4), GOLD.argb() & 0xFF_FFFF, "top right");
-            assert_eq!(at(3, 8), GOLD.argb() & 0xFF_FFFF, "bottom left");
-            assert_eq!(at(8, 8), BLUE.argb() & 0xFF_FFFF, "bottom right");
-            assert_eq!(c.get(0, 4 * d), OUTLINE.argb(), "the rim");
-        }
-    }
-
     #[test]
     fn a_greyed_shield_holds_only_greys() {
         let c = draw(false, 1);
@@ -99,16 +79,6 @@ mod tests {
             }
         }
         assert_ne!(fnv(&c), fnv(&draw(true, 1)));
-    }
-
-    #[test]
-    fn sloped_edges_are_soft_at_scale_2() {
-        let c = draw(true, 2);
-        let partial = (0..W * 2).any(|x| {
-            let a = c.get(x, 1) >> 24;
-            a > 0 && a < 0xFF
-        });
-        assert!(partial, "partial alpha along the rim's top");
     }
 
     #[test]

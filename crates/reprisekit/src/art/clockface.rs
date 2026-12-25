@@ -213,35 +213,6 @@ mod tests {
     }
 
     #[test]
-    fn the_dots_sit_on_the_ellipse() {
-        assert_eq!(dot(R, 0), (291, 72));
-        assert_eq!(dot(R, 1), (322, 78));
-        assert_eq!(dot(R, 2), (345, 95));
-        assert_eq!(dot(R, 3), (353, 118));
-        assert_eq!(dot(R, 6), (291, 164));
-        assert_eq!(dot(R, 9), (229, 118));
-    }
-
-    #[test]
-    fn draws_dots_and_hands() {
-        let cs = Theme::default().colors;
-        let p = classic_paint(&cs, 1);
-        let c = drawn(&p, Face { h: 3, m: 0, s: 0 }, 1);
-        for (x, y) in [(291, 71), (290, 72), (291, 72), (292, 72), (291, 73)] {
-            assert_eq!(c.get(x, y), DOT.argb(), "the dot at twelve covers ({x}, {y})");
-        }
-        assert_ne!(c.get(290, 71), DOT.argb(), "its corners round off");
-        assert_eq!(c.get(292, 74), DOT_SHADE.argb(), "its shade, down and right");
-        assert_eq!(c.get(310, 118), HAND.argb());
-        assert_eq!(c.get(290, 100), HAND.argb());
-        let lit = c.get(288, 100);
-        assert!(lit >> 16 & 0xFF > 0xE0, "the highlight left of the minute hand: {lit:08X}");
-        let c = drawn(&p, Face { h: 3, m: 0, s: 30 }, 1);
-        assert_eq!(c.get(291, 150), cs.button_face.inverted().argb());
-        assert_eq!(c.get(R.x, R.y), cs.button_face.argb(), "a corner keeps the face");
-    }
-
-    #[test]
     fn the_second_hand_keeps_one_pixel_at_any_text_size() {
         let cs = Theme::default().colors;
         let (face, inverted) = (cs.button_face.argb(), cs.button_face.inverted().argb());

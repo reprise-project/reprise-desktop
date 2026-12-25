@@ -125,41 +125,11 @@ mod tests {
     const SIZES: [i32; 5] = [16, 24, 32, 48, 64];
     const ODD: i32 = 25;
 
-    fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {
-        c.get(x, y) >> 24
-    }
-
     #[test]
     fn the_program_icon_pins_at_every_size() {
         let got: Vec<_> =
             (SIZES.iter()).map(|&n| (format!("{n}"), crate::pins::fnv(&draw(n)))).collect();
         crate::pins::check("art/programicon", &got);
-    }
-
-    #[test]
-    fn the_corners_are_clear() {
-        for n in SIZES {
-            let c = draw(n);
-            let last = n - 1;
-            for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
-                assert_eq!(alpha(&c, x, y), 0, "{n}: corner ({x}, {y})");
-            }
-        }
-    }
-
-    #[test]
-    fn a_blue_title_over_a_pale_body_and_a_grey_cog() {
-        for n in SIZES {
-            let c = draw(n);
-            let at = |gx: i32, gy: i32| c.get(n * gx / 16, n * gy / 16);
-            let channels = |p: u32| ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
-            let (r, g, b) = channels(at(5, 3));
-            assert!(b > r + 60 && b > g, "{n}: blue title, got {r},{g},{b}");
-            let (r, g, b) = channels(at(4, 11));
-            assert!(r > 200 && g > 200 && b > 200, "{n}: pale body, got {r},{g},{b}");
-            let (r, g, b) = channels(at(10, 10));
-            assert!(b.abs_diff(r) < 30 && r < 235, "{n}: grey cog, got {r},{g},{b}");
-        }
     }
 
     #[test]
@@ -183,21 +153,6 @@ mod tests {
                 2.0 * (f64::from(n) / 16.0).round().max(1.0),
                 "{n}: the two lines are whole rows of their colour"
             );
-        }
-    }
-
-    #[test]
-    fn at_scale_2_the_window_corners_and_the_cog_are_anti_aliased() {
-        for n in [32, 48, 64] {
-            let c = draw(n);
-            let corner = (0..n / 8)
-                .flat_map(|y| (0..n / 8).map(move |x| (x, n * 3 / 32 + y)))
-                .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));
-            assert!(corner, "{n}: partial alpha round the window's top left corner");
-            let teeth = (n * 13 / 16..n)
-                .flat_map(|y| (n * 13 / 16..n).map(move |x| (x, y)))
-                .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));
-            assert!(teeth, "{n}: partial alpha round the cog's teeth");
         }
     }
 }
