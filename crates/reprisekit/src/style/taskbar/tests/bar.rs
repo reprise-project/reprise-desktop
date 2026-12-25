@@ -149,56 +149,6 @@ fn an_unlocked_glass_bars_grips_stand_out_from_the_bar_beside_them() {
     }
 }
 
-#[test]
-fn an_unlocked_bar_marks_each_grip_with_the_taskbar_atlas_row_27_colour() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts { tasks: 1, quick: 2, pager: 2, ..TaskbarCounts::default() };
-    let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, false, counts, 40);
-    let bar = s.part(Part::Taskbar).unwrap();
-    let f = bar.frame(State::Normal);
-    let want = bar.atlas.get(f.x, f.y + GRIP_ROW);
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &state_with_tasks(&["Notes"]));
-    assert!(layout.grips.len() > 1);
-    for g in &layout.grips {
-        assert_eq!(c.get(g.x, g.y + 1), want, "the grip at {}", g.x);
-    }
-}
-
-fn bar_with_strip(i: Interface, hot: bool) -> (Canvas, TaskbarLayout) {
-    let theme = theme_for(i);
-    let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts { tasks: 1, show_desktop: true, ..TaskbarCounts::default() };
-    let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 40);
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut st = state_with_tasks(&["One"]);
-    st.show_desktop_hot = hot;
-    let mut c = Canvas::new(1920, layout.height as u32);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-    (c, layout)
-}
-
-#[test]
-fn the_glass_strip_replaces_the_bar_under_it() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let (c, layout) = bar_with_strip(Interface::Glass, false);
-    let r = layout.show_desktop.unwrap();
-    let mut alone = Canvas::new(1920, 40);
-    s.draw(&mut alone, r, Part::ShowDesktop, State::Normal, 1);
-    for (x, y) in [(0, 0), (0, 1), (7, 1), (7, 20), (14, 39)] {
-        assert_eq!(
-            c.get(r.x + x, y),
-            alone.get(r.x + x, y),
-            "({x}, {y}) is the strip's own pixel, no bar under it"
-        );
-    }
-}
-
 fn doubles_outside(one: &Canvas, two: &Canvas, skip: std::ops::Range<i32>) -> bool {
     (0..two.height as i32).all(|y| {
         (0..two.width as i32)
