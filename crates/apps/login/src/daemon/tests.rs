@@ -1667,29 +1667,6 @@ fn start_session_with_no_free_vt_fails_and_kills_the_worker() {
 }
 
 #[test]
-fn a_session_removed_before_its_started_is_handled_as_ended() {
-    let mut run = Run::booted();
-    run.greeter(create("anna"));
-    run.worker(2, authed("anna", 1000));
-    assert_eq!(run.greeter(GreeterRequest::StartSession), start_on(2, 7));
-    assert_eq!(run.removed("c2", None), vec![]);
-    assert_eq!(
-        regreeted(run.worker(2, started("c2", 1000))),
-        vec![Effect::Reply(error(ErrorKind::Failed, SESSION_ENDED)), Effect::SwitchTo(1),]
-    );
-    let notes: Vec<_> = run.greeting().users.iter().map(|u| u.note).collect();
-    assert_eq!(notes, [None, None], "c2 never entered the table");
-    assert_eq!(run.greeter(create("anna")), spawn(3, Mode::Login, "anna"));
-    assert_eq!(run.exited(2), vec![Effect::Disallocate(7)]);
-
-    let mut run = Run::new(autologin("anna"), Remembered::default());
-    run.start();
-    assert_eq!(run.removed("c1", None), vec![]);
-    assert_eq!(run.worker(1, started("c1", 1000)), greeter_spawn(2));
-    assert_eq!(run.greeting().notice, Some(Notice::SessionEndedEarly));
-}
-
-#[test]
 fn a_session_removed_after_its_worker_exited_frees_its_vt_once() {
     let mut run = Run::booted();
     run.log_in(2, "anna", 1000, "c2", 7);

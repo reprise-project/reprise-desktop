@@ -578,9 +578,6 @@ pub struct Daemon {
     seat_empty: bool,
     /// The session seat0 last showed and its VT.
     shown: Option<(String, u16)>,
-    /// Removals of unknown sessions while a start, console or remote, is in flight, with
-    /// seat0's active session.
-    removed_early: Vec<(String, Option<String>)>,
     notice: Option<Notice>,
     /// The sessions logind reports `LockedHint` set for, by id, in the table yet or not.
     locked: BTreeSet<String>,
@@ -631,7 +628,6 @@ impl Daemon {
             viewed_before: BTreeSet::new(),
             seat_empty: false,
             shown: None,
-            removed_early: Vec::new(),
             notice: None,
             locked: BTreeSet::new(),
             regreet: false,
@@ -684,8 +680,6 @@ impl Daemon {
             || self.sessions.by_id(id).is_some()
             || self.remote.unread.contains_key(id)
             || self.remote.left_out.contains(id)
-            || self.start_in_flight()
-            || self.remote_start_in_flight()
             || self.stalled.iter().any(|s| s.vt != GREETER_VT)
             || (self.seat_idle() && self.shown.as_ref().is_some_and(|(s, _)| s == id))
     }
@@ -931,9 +925,6 @@ impl Daemon {
             Input::Stored { ok } => self.stored(ok, &mut out),
         }
         self.update_inhibit(&mut out);
-        if !self.start_in_flight() && !self.remote_start_in_flight() {
-            self.removed_early.clear();
-        }
         let stale = |g: &Greeter| {
             (g.notes.as_ref()).is_some_and(|n| *n != self.notes() || g.users != self.listed(world))
         };
@@ -1588,7 +1579,7 @@ impl Daemon {
     }
 
     /// Enters a new session in the table. A uid with one already ends it and resumes that, or for
-    /// autologin (`greeter` None) shows the login screen; one logind removed already is over.
+    /// autologin (`greeter` None) shows the login screen.
     fn session_started(
         &mut self,
         now: Instant,
@@ -1599,18 +1590,6 @@ impl Daemon {
     ) {
         self.session_workers.push(SessionWorker { worker, vt: entry.vt });
         let told = self.greeter_runs(greeter);
-        if let Some(at) = self.removed_early.iter().position(|(id, _)| *id == entry.id) {
-            let (_, seat_active) = self.removed_early.remove(at);
-            if told {
-                out.push(Effect::Reply(error(ErrorKind::Failed, SESSION_ENDED.into())));
-            } else {
-                self.notice = Some(Notice::SessionEndedEarly);
-            }
-            if seat_active.is_none() {
-                self.bring_greeter(out);
-            }
-            return;
-        }
         if let Some(existing) = self.sessions.by_uid(entry.uid) {
             let route = Route::Resume { id: existing.id.clone(), vt: existing.vt };
             let id = existing.id.clone();
@@ -1860,9 +1839,6 @@ impl Daemon {
             // It may have been on screen, as recovery could not tell.
             if unread && seat_active.is_none() {
                 return self.bring_greeter(out);
-            }
-            if self.start_in_flight() || self.remote_start_in_flight() {
-                self.removed_early.push((id.into(), seat_active.clone()));
             }
             // Likely a timed-out worker's session, leaving its VT on screen; or a text login
             // seat0 showed while this daemon had only background sessions or none.
