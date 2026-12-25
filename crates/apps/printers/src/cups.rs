@@ -148,11 +148,7 @@ impl Client {
 
     /// An IPP error status is an [`Error`].
     pub(crate) fn call(&self, resource: &str, req: Request) -> Result<Response> {
-        self.call_within(resource, req, http::TIMEOUT)
-    }
-
-    fn call_within(&self, resource: &str, req: Request, timeout: Duration) -> Result<Response> {
-        accepted(self.send(resource, req, timeout)?)
+        accepted(self.send(resource, req, http::TIMEOUT)?)
     }
 
     /// `None` when cupsd answers that it has none of what `req` asks for.

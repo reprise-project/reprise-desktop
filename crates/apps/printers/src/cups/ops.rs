@@ -79,12 +79,6 @@ pub(super) fn set_server_default(c: &Client, name: &str) -> Result<()> {
     c.admin(printer_op(c, CUPS_SET_DEFAULT, name), || vec![Call::PrinterSetDefault(name.into())])
 }
 
-/// [`Error::NeedsHelper`] when this account can never change printers, answered within
-/// [`print::LIST_TIMEOUT`].
-pub fn may_change(c: &Client) -> Result<()> {
-    c.admin(peer_admin(c), Vec::new)
-}
-
 /// Which changes go through a password prompt for this account.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Prompts {
@@ -117,7 +111,12 @@ impl Prompts {
 /// None when cupsd gave no answer. It checks the account before it runs the request, so any other
 /// IPP error is one it let through.
 pub fn refuses_admin(c: &Client) -> Option<bool> {
-    match c.send("/admin/", rights_request(), print::LIST_TIMEOUT) {
+    // With no backend included this searches nothing. It stands for changing printers, as the
+    // stock cupsd.conf limits both in one `<Limit>`.
+    let req = Request::new(CUPS_GET_DEVICES)
+        .op_attr("timeout", Value::Int(1))
+        .op_attr("include-schemes", Value::name("none"));
+    match c.send("/admin/", req, print::LIST_TIMEOUT) {
         Ok(r) => Some(matches!(r.status, FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED)),
         Err(Error::Denied) => Some(true),
         Err(_) => None,
@@ -132,22 +131,6 @@ pub fn prompts(c: &Client, refused: bool) -> Prompts {
         set_default: helper,
         cancel_all: refused && !helper && c.pkexec,
     }
-}
-
-/// cupsd's answer to an admin request over the peer credentials. It takes the limit on
-/// CUPS-Get-Devices for the one on changing printers, as the stock cupsd.conf sets both in one
-/// `<Limit>`; a cupsd.conf that keeps only CUPS-Get-Devices to the admins is refused here too.
-/// The request includes no backend, so it searches nothing.
-fn peer_admin(c: &Client) -> Result<()> {
-    c.call_within("/admin/", rights_request(), print::LIST_TIMEOUT).map(drop)
-}
-
-fn rights_request() -> Request {
-    Request::new(CUPS_GET_DEVICES).op_attr("timeout", Value::Int(1)).add(
-        OPERATION,
-        "include-schemes",
-        vec![Value::name("none")],
-    )
 }
 
 pub fn delete(c: &Client, name: &str) -> Result<()> {

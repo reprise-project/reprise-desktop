@@ -381,7 +381,6 @@ impl PrintersApp {
                         }
                     }
                 }
-                Msg::AskDelete(p) => self.ask_delete(p),
                 Msg::AdminPrompts(on) => self.shield(on),
                 Msg::Devices(r) => {
                     let out = self.wizard.as_mut().map(|w| w.devices_in(r));
@@ -611,9 +610,6 @@ impl PrintersApp {
     }
 
     fn ask_delete(&mut self, printer: String) {
-        if (self.confirm.iter()).any(|(_, k)| matches!(k, Ask::Delete(p) if *p == printer)) {
-            return;
-        }
         let b = MsgBox::new(
             tr!("delete-title"),
             Fields {
@@ -719,8 +715,8 @@ impl PrintersApp {
                 Reply::redraw_all()
             }
             O::Delete(p) => {
-                self.send(Cmd::AskDelete(p));
-                Reply::none()
+                self.ask_delete(p);
+                Reply::redraw_all()
             }
             O::Rename { old, new } => {
                 self.start_rename(old, new, None, MAIN, ctx);
@@ -1903,13 +1899,7 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let sheet = app.open_props("Inkjet", props::GENERAL).unwrap().id();
         app.folder_outcome(folder::Outcome::Delete("Laser".into()), &mut ctx);
-        assert!(question(&app).is_none(), "the worker checks first");
         let sent = move || sent.try_iter().collect::<Vec<Cmd>>();
-        assert!(
-            sent().iter().any(|c| matches!(c, Cmd::AskDelete(p) if p == "Laser")),
-            "Delete asks the worker whether the account may change printers"
-        );
-        worker_says(&mut app, [Msg::AskDelete("Laser".into())]);
         app.start_rename("Inkjet".into(), "Office".into(), None, sheet, &mut ctx);
         let enter = || {
             Event::Key(repriseapp::KeyInput {
@@ -1941,22 +1931,14 @@ mod tests {
     #[test]
     fn a_question_about_a_printer_that_is_gone_is_withdrawn() {
         let mut app = two_printers();
-        worker_says(&mut app, [Msg::AskDelete("Laser".into()), Msg::AskDelete("Inkjet".into())]);
+        app.ask_delete("Laser".into());
+        app.ask_delete("Inkjet".into());
         let mut s = app.snapshot.clone();
         s.printers.retain(|p| p.name != "Laser");
         app.snapshot_in(s);
         let (ask, _) = question(&app).expect("Inkjet's question");
         assert!(matches!(ask, Ask::Delete(p) if p == "Inkjet"));
         assert_eq!(app.confirm.len(), 1);
-    }
-
-    #[test]
-    fn a_second_delete_question_about_a_printer_already_asked_is_dropped() {
-        let mut app = two_printers();
-        let laser = || Msg::AskDelete("Laser".into());
-        worker_says(&mut app, [laser(), laser(), Msg::AskDelete("Inkjet".into())]);
-        let asked: Vec<&str> = (app.confirm.iter()).map(|(_, k)| k.printer()).collect();
-        assert_eq!(asked, ["Laser", "Inkjet"]);
     }
 
     fn worker_says(app: &mut PrintersApp, msgs: impl IntoIterator<Item = Msg>) {
