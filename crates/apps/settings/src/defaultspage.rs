@@ -1347,15 +1347,10 @@ pub(crate) mod tests {
         let mut sheet = registry::sheet(
             &crate::model::Settings::default(),
             &Sources {
-                icon_themes: &[],
-                gtk_themes: &[],
-                qt_tools: false,
-                cursor_themes: &[],
-                sound_themes: &[],
+                themes: &crate::homeread::Themes::default(),
                 layouts: &[],
                 models: &[],
                 system_layout: &crate::pages::system_layout(None, None),
-                heads: &[],
                 smooth_w: crate::pages::SMOOTH_W,
             },
         );

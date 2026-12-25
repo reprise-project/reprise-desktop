@@ -6,6 +6,7 @@ use reprisekit::controls::form::Form;
 use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet::PropSheet;
 
+use crate::homeread::Themes;
 use crate::model::Settings;
 use crate::pages::{self, Area};
 
@@ -13,16 +14,11 @@ pub use repriseconf::pages::{Entry, GROUPS, Heading, Page};
 
 /// What the pages offer besides the settings.
 pub struct Sources<'a> {
-    pub icon_themes: &'a [ThemeRow],
-    pub gtk_themes: &'a [String],
-    pub qt_tools: bool,
-    pub cursor_themes: &'a [String],
-    pub sound_themes: &'a [String],
+    pub themes: &'a Themes,
     pub layouts: &'a [Layout],
     pub models: &'a [reprisefs::xkb::Model],
     /// The layouts an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
     pub system_layout: &'a [(String, String)],
-    pub heads: &'a [repriseapp::heads::Head],
     /// What [`pages::smooth_w`] measured, or [`pages::SMOOTH_W`] before the text is known.
     pub smooth_w: i32,
 }
@@ -40,13 +36,11 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
         Page::Appearance => crate::appearancepage::page(&Settings::default(), a),
         Page::Background => crate::backgroundpage::page(a),
         Page::ScreenSaverLock => crate::saverpage::page(a),
-        Page::Display => crate::displaypage::page(
-            &crate::displaypage::Display::with_heads(src.heads.to_vec()),
-            a,
-        ),
+        Page::Display => crate::displaypage::page(&crate::displaypage::Display::default(), a),
         Page::NightLight => pages::night_light(a),
         Page::FontsAndIcons => {
-            pages::fonts_and_icons(a, src.icon_themes, src.gtk_themes, src.qt_tools, src.smooth_w)
+            let t = src.themes;
+            pages::fonts_and_icons(a, &t.icons, &t.gtk, t.qt_tools, src.smooth_w)
         }
         Page::Effects => pages::effects(a),
         Page::Taskbar => pages::taskbar(a),
@@ -61,11 +55,11 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
         Page::Mouse => pages::mouse(a),
         Page::Touchpad => pages::touchpad(a),
         Page::Tablet => crate::tabletpage::page(a, &[], 0, &[]),
-        Page::Cursor => pages::cursor(a, src.cursor_themes),
+        Page::Cursor => pages::cursor(a, &src.themes.cursors),
         Page::TextKeys => pages::text_and_keys(a),
         Page::PointerAlerts => pages::pointer_and_alerts(a),
         Page::MagnifierFilters => crate::magnifierpage::page(a),
-        Page::Sound => pages::sound(a, src.sound_themes),
+        Page::Sound => pages::sound(a, &src.themes.sounds),
         Page::ScreenCapture => crate::capturepage::page(&Settings::default(), a),
         Page::Notifications => pages::notifications(a),
         Page::Startup => pages::startup(a),
@@ -156,15 +150,10 @@ mod tests {
         sheet(
             &Settings::default(),
             &Sources {
-                icon_themes: &hicolor(),
-                gtk_themes: &[],
-                qt_tools: false,
-                cursor_themes: &[],
-                sound_themes: &[],
+                themes: &Themes { icons: hicolor(), ..Themes::default() },
                 layouts: &[],
                 models: &[],
                 system_layout: &crate::pages::system_layout(None, None),
-                heads: &[],
                 smooth_w: pages::SMOOTH_W,
             },
         )
@@ -277,18 +266,20 @@ mod tests {
     /// Each page at its fullest, then the forms it swaps in ([`variants`]). A host-drawn list
     /// carries its rect as an item, so nothing may cover it.
     fn every_page(a: Area) -> Vec<(Page, Form)> {
-        let themes = vec!["hicolor".to_string()];
-        let icon_themes = hicolor();
-        let src = Sources {
-            icon_themes: &icon_themes,
-            gtk_themes: &themes,
+        let names = || vec!["hicolor".to_string()];
+        let themes = Themes {
+            icons: hicolor(),
+            gtk: names(),
             qt_tools: true,
-            cursor_themes: &themes,
-            sound_themes: &themes,
+            cursors: names(),
+            sounds: names(),
+            ..Themes::default()
+        };
+        let src = Sources {
+            themes: &themes,
             layouts: &[],
             models: &[],
             system_layout: &crate::pages::system_layout(None, None),
-            heads: &[],
             smooth_w: pages::SMOOTH_W,
         };
         let glass = Settings { interface: "glass".into(), ..Settings::default() };

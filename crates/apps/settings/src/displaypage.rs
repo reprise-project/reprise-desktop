@@ -123,6 +123,7 @@ pub fn logical_size(mode: Option<HeadMode>, transform: Transform, scale: f64) ->
 }
 
 impl Display {
+    #[cfg(test)]
     pub fn with_heads(heads: Vec<Head>) -> Display {
         let mut d = Display::default();
         d.set_heads(heads);
