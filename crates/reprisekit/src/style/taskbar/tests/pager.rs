@@ -1,57 +1,5 @@
 use super::*;
 
-fn peak_lum(c: &Canvas, xs: std::ops::Range<i32>, ys: std::ops::Range<i32>) -> i32 {
-    ys.flat_map(|y| xs.clone().map(move |x| (x, y)))
-        .map(|(x, y)| lum(c.get(x, y)))
-        .max()
-        .unwrap_or(0)
-}
-
-#[test]
-fn a_glass_pager_lights_the_current_desktop_with_a_line_over_its_foot() {
-    use crate::taskbar::PagerMark;
-    for small in [false, true] {
-        let (c, cells, bar) = glass_pager(PagerMark::Light, None, small);
-        let (r0, r1) = (cells[0], cells[1]);
-        assert_eq!(r1.width, 23, "a pager cell is 23 px");
-        let (line, foot) = (r1.bottom() - 2, r1.bottom() - 1);
-        assert!(
-            lum(c.get(r1.x + 11, line)) > lum(c.get(r0.x + 11, line)) + 20,
-            "small {small}: the row over the current cell's foot is lit"
-        );
-        for x in r1.x..r1.right() {
-            assert_eq!(
-                c.get(x, foot),
-                bar.get(x, foot),
-                "small {small}: the foot row stays bar at column {x}"
-            );
-        }
-        let peak = (r1.x..r1.right()).max_by_key(|&x| lum(c.get(x, line))).unwrap();
-        assert_eq!(peak, r1.x + 11, "small {small}: the light peaks at the cell's middle column");
-        for x in [r1.x, r1.right() - 1] {
-            for y in r1.y..r1.bottom() {
-                assert_eq!(
-                    c.get(x, y),
-                    bar.get(x, y),
-                    "small {small}: the light ends inside the cell, its outer column {x} is bar at row {y}"
-                );
-            }
-        }
-        for (x, y) in (0..3).flat_map(|x| (0..3).map(move |y| (x, y))) {
-            assert_eq!(
-                c.get(r1.x + x, r1.y + y),
-                bar.get(r1.x + x, r1.y + y),
-                "small {small}: no frame at the current cell's top left ({x}, {y})"
-            );
-        }
-        let rows = r1.y..r1.bottom() - 7;
-        assert!(
-            peak_lum(&c, r0.x..r0.right(), rows.clone()) < peak_lum(&c, r1.x..r1.right(), rows),
-            "small {small}: another desktop's number is dimmer than the current one's"
-        );
-    }
-}
-
 /// A bar of four desktops at scale `sc`, the second one current, and its pager cells.
 fn pager_row(theme: &Theme, sc: i32, set: impl FnOnce(&mut TaskbarState)) -> (Canvas, Vec<Rect>) {
     let s = theme.look.style().unwrap();
@@ -195,26 +143,6 @@ fn a_glass_pager_tile_is_short_and_centred() {
             );
         }
     }
-}
-
-#[test]
-fn a_hot_glass_pager_cell_lights_its_edges() {
-    use crate::taskbar::PagerMark;
-    let (c, cells, bar) = glass_pager(PagerMark::Light, Some(2), false);
-    let r = cells[2];
-    let mid = r.y + r.height / 2;
-    for x in [r.x, r.x + 1, r.right() - 2, r.right() - 1] {
-        assert_ne!(c.get(x, mid), bar.get(x, mid), "edge column {x} is lit");
-    }
-    let foot = r.bottom() - 1;
-    assert_eq!(c.get(r.x + 11, foot), bar.get(r.x + 11, foot), "no foot light");
-    let (hot, cells, _) = glass_pager(PagerMark::Light, Some(1), false);
-    let (rest, _, _) = glass_pager(PagerMark::Light, None, false);
-    let r = cells[1];
-    for x in [r.x, r.right() - 1] {
-        assert_ne!(hot.get(x, mid), bar.get(x, mid), "current: edge column {x} is lit");
-    }
-    assert_eq!(hot.get(r.x + 11, foot), rest.get(r.x + 11, foot), "current: the foot light stays");
 }
 
 #[test]

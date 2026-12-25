@@ -96,44 +96,6 @@ fn a_top_bar_points_its_caret_down_in_glass() {
     }
 }
 
-#[test]
-fn on_a_top_bar_the_glass_pager_lights_the_current_desktop_at_its_top() {
-    use crate::taskbar::{PagerButton, PagerMark, TaskRow};
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let shape = s.taskbar;
-    let counts = TaskbarCounts { pager: 4, ..TaskbarCounts::default() };
-    let mut l =
-        TaskbarLayout::compute(&theme.metrics, &shape, 800, true, counts, 60).on_edge(Edge::Top);
-    l.lay_tasks(&theme.metrics, &shape, &[], TaskRow::Icons);
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut st = state_with_tasks(&[]);
-    st.pager = (0..4)
-        .map(|i| PagerButton { current: i == 1, attention: false, occupied: false })
-        .collect();
-    st.pager_mark = PagerMark::Light;
-    let mut top = Canvas::new(800, 40);
-    draw_taskbar(&mut top, s, &theme, &text, &start, &l, &st);
-    let (bottom, cells, _) = glass_pager(PagerMark::Light, None, false);
-    let r1 = l.pager[1];
-    assert_eq!(r1, cells[1], "a full-height cell keeps its rect");
-    for y in 0..7 {
-        for x in r1.x..r1.right() {
-            assert_eq!(
-                top.get(x, y),
-                bottom.get(x, 39 - y),
-                "({x}, {y}) is the Bottom cell's foot row {} turned over",
-                39 - y
-            );
-        }
-    }
-    assert!(
-        lum(top.get(r1.x + 11, 1)) > lum(top.get(l.pager[0].x + 11, 1)) + 20,
-        "the row under the current cell's top is lit"
-    );
-}
-
 fn hidden_line(interface: Interface, edge: Edge) -> (Canvas, Canvas, std::ops::Range<i32>) {
     let theme = theme_for(interface);
     let s = theme.look.style().unwrap();

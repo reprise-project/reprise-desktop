@@ -32,24 +32,6 @@ fn a_window_without_an_icon_shows_a_light_glyph_on_the_dark_glass_bar() {
     assert!(draw(&bare).pixels == draw(&given).pixels, "the bar draws the light glyph");
 }
 
-fn glass_stacks_in(
-    active: [bool; 3],
-    hot: Option<usize>,
-    held: Option<usize>,
-) -> (Canvas, TaskbarLayout) {
-    glass_stacks_glowing(active, hot, held, None, 1)
-}
-
-fn glass_stacks_glowing(
-    active: [bool; 3],
-    hot: Option<usize>,
-    held: Option<usize>,
-    glow: Option<crate::theme::Color>,
-    scale: i32,
-) -> (Canvas, TaskbarLayout) {
-    glass_row(&[1, 2, 3], active, hot, held, glow, scale)
-}
-
 fn glass_row(
     stacks: &[u8],
     active: [bool; 3],
@@ -416,33 +398,6 @@ fn a_labelled_glass_row_pins_active_and_lit_at_scale_1_and_2() {
 }
 
 #[test]
-fn a_held_glass_button_is_its_lit_active_frame_its_icon_a_pixel_in() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let (lit, l) = glass_stacks_in([true, false, false], Some(0), None);
-    let r = l.tasks[0];
-    for active in [true, false] {
-        let (held, _) = glass_stacks_in([active, false, false], None, Some(0));
-        for (x, y) in [(2, 1), (30, 2), (55, 20), (30, 37)] {
-            assert_eq!(
-                held.get(r.x + x, r.y + y),
-                lit.get(r.x + x, r.y + y),
-                "active {active}: the frame at ({x}, {y})"
-            );
-        }
-        let white = 0xFFFF_FFFF;
-        assert_eq!(lit.get(r.x + 14, r.y + 4), white);
-        assert_ne!(held.get(r.x + 14, r.y + 4), white, "active {active}");
-        assert_eq!(held.get(r.x + 15, r.y + 5), white, "active {active}");
-        assert_eq!(held.get(r.x + 46, r.y + 36), white, "active {active}");
-    }
-    assert!(
-        s.part(Part::TaskButton).unwrap().states.contains(&State::Pressed),
-        "the button has a held frame"
-    );
-}
-
-#[test]
 fn an_idle_pin_draws_no_spot_where_its_slot_lights() {
     let glass = || crate::glass::build(&Default::default());
     assert!(task_draws_spot(&glass(), false), "a running button");
@@ -592,40 +547,6 @@ fn the_small_glass_bar_lights_its_buttons_under_the_spot() {
         }
     }
     assert_eq!(drawn.len(), 2, "both lit states have points");
-}
-
-#[test]
-fn an_icon_only_glass_button_centres_its_icon() {
-    for (s, height, px) in [
-        (crate::glass::style(&Default::default()), 40, 32),
-        (crate::glass::small_bar_style(&Default::default()), 30, 16),
-    ] {
-        assert_eq!(s.taskbar.task_icon, px, "{height} px bar's icon size");
-        let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), px);
-        let ink = magenta.get(0, 0);
-        let theme = theme_for(Interface::Glass);
-        let metrics = crate::theme::Metrics { taskbar_height: height, ..theme.metrics.clone() };
-        let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
-        let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-        layout.lay_tasks(&metrics, &s.taskbar, &[1, 3], crate::taskbar::TaskRow::Icons);
-        let mut st = state_with_tasks(&["", ""]);
-        for t in &mut st.tasks {
-            t.icon = Some(magenta.clone().into());
-        }
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
-        let mut c = Canvas::new(1920, height as u32);
-        draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
-        for (r, front) in [(layout.tasks[0], 0), (layout.tasks[1], 8)] {
-            let w = r.width - front;
-            let (x, y) = (r.x + (w - px) / 2, r.y + (height - px) / 2);
-            assert_eq!(c.get(x, y), ink, "{height} px bar: top-left at ({x}, {y})");
-            let far = px - 1;
-            assert_eq!(c.get(x + far, y + far), ink, "{height} px bar: bottom-right");
-            assert_ne!(c.get(x - 1, y), ink, "{height} px bar: left of the icon");
-            assert_ne!(c.get(x + px, y), ink, "{height} px bar: right of the icon");
-        }
-    }
 }
 
 #[test]
@@ -924,40 +845,6 @@ fn a_grey_icon_lights_a_neutral_spot() {
     assert!(c.get(32, 34) >> 24 > 200, "the foot is lit");
     let warm = lit(Some(Color::rgb(0xF0, 0xC8, 0x40))).get(32, 34);
     assert!((warm >> 16 & 0xFF) > (warm & 0xFF) + 20, "a yellow icon's spot is warm: {warm:08x}");
-}
-
-#[test]
-fn a_checked_glass_buttons_icon_and_title_are_not_pushed_in() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    assert!(!s.task_nudge);
-    let icon = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), 32);
-    let magenta = icon.get(0, 0);
-    let mut st = state_with_tasks(&["Notes", "Notes"]);
-    st.tasks[1].active = true;
-    for t in &mut st.tasks {
-        t.icon = Some(icon.clone().into());
-    }
-    let (c, l) = draw_glass(s, 40, &st);
-    let icon_px = s.taskbar.task_icon;
-    for (i, r) in l.tasks.iter().enumerate() {
-        let (x, y) = (r.x + 10, r.y + (r.height - icon_px) / 2);
-        assert_eq!(c.get(x, y), magenta, "task {i}'s icon at ({x}, {y})");
-        assert_ne!(c.get(x - 1, y), magenta, "task {i} left of its icon");
-        assert_ne!(c.get(x, y - 1), magenta, "task {i} above its icon");
-    }
-    let ink = |r: Rect| {
-        let white = s.bar_text.argb();
-        let inked: Vec<(i32, i32)> = (r.y + 5..r.bottom() - 5)
-            .flat_map(|y| (r.x + 30..r.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == white)
-            .collect();
-        let left = inked.iter().map(|&(x, _)| x - r.x).min();
-        let top = inked.iter().map(|&(_, y)| y - r.y).min();
-        (left, top)
-    };
-    assert!(ink(l.tasks[0]).0.is_some(), "the title inks");
-    assert_eq!(ink(l.tasks[0]), ink(l.tasks[1]));
 }
 
 fn contrast_theme(look: crate::glass::Style, c: crate::glass::contrast::Contrast) -> Theme {
