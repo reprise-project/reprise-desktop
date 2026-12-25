@@ -762,11 +762,11 @@ impl GlassCtx {
                             .iter()
                             .any(|r| n.reads.needed.iter().any(|m| m.overlaps(*r)))
                 });
-                drawn_above
-                    || n.reads
-                        .reach
-                        .iter()
-                        .any(|r| scene.left_out_below(n.anchor, layout(*r, area.loc, scale)))
+                drawn_above || {
+                    let reach: Vec<_> =
+                        n.reads.reach.iter().map(|r| layout(*r, area.loc, scale)).collect();
+                    scene.left_out_below(n.anchor, &reach)
+                }
             })
             .collect();
         stacked.into_iter().zip(own).filter_map(|(n, own)| own.then_some(n)).collect()
@@ -843,7 +843,11 @@ impl GlassCtx {
             let cut = reprisefx::shrink(held, d);
             let view = View::new(area, scale / f64::from(d));
             self.drawing_beneath.set(Some(d));
-            let below = scene.elements_below(renderer, anchor, &view);
+            // An element's place and size round to texels apart, so it can draw one past its box.
+            let edge = Point::from((d, d));
+            let feed = Rectangle::from_extremities(held.loc - edge, held.loc + held.size + edge);
+            let within = (!whole_sized).then(|| layout(feed, area.loc, scale));
+            let below = scene.elements_below(renderer, anchor, &view, within);
             let elements: Vec<Private> = match whole_sized {
                 true => below.iter().map(Private::Whole).collect(),
                 false => (below.iter())

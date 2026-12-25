@@ -243,7 +243,13 @@ impl<R: Renderer, D> Scene<R, D> {
         // The opaque rects meeting the leaf: the others subtract nothing.
         let mut near: Vec<Rectangle<i32, Logical>> = Vec::new();
         let mut order = 0;
-        let pass = Pass { view: &view, mode: Mode::Screen, hoist: true, stop: Some(&stopped) };
+        let pass = Pass {
+            view: &view,
+            within: None,
+            mode: Mode::Screen,
+            hoist: true,
+            stop: Some(&stopped),
+        };
         self.walk(
             self.root().node(),
             Point::default(),

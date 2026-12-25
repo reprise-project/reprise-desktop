@@ -70,6 +70,8 @@ impl View {
 #[derive(Clone, Copy)]
 pub(crate) struct Pass<'a> {
     pub(crate) view: &'a View,
+    /// Skips leaves outside it (layout).
+    pub(crate) within: Option<Rectangle<i32, Logical>>,
     pub(crate) mode: Mode<'a>,
     pub(crate) hoist: bool,
     /// Set by the visitor to end the walk early.
@@ -343,7 +345,7 @@ where
     /// leaves and leaves outside the view make none. Each leaf's element keeps its Id from frame to
     /// frame, so a moved, hidden, restacked or changed node is damaged in its old and new places.
     pub fn render_elements(&self, renderer: &mut R, view: &View) -> Vec<SceneElement<R>> {
-        self.elements(renderer, view, Mode::Screen)
+        self.elements(renderer, view, None, Mode::Screen)
     }
 
     /// What glass shows through: [`Scene::render_elements`] without the subtrees
@@ -351,35 +353,41 @@ where
     /// [`CustomNode::in_backdrop`] keeps. The Ids are the full render's, so a damage tracker of its
     /// own sees only what changed in the backdrop.
     pub fn backdrop_elements(&self, renderer: &mut R, view: &View) -> Vec<SceneElement<R>> {
-        self.elements(renderer, view, Mode::Backdrop)
+        self.elements(renderer, view, None, Mode::Backdrop)
     }
 
-    /// What the screen draws under `node`'s subtree, including the subtrees
-    /// [`Scene::set_in_backdrop`] left out (another window's frame beneath glass) and the custom
-    /// nodes [`crate::CustomNode::in_backdrop_below`] keeps. The Ids are the full render's.
+    /// What [`Mode::Below`] keeps under `node`'s subtree, less the leaves outside `within`
+    /// (layout). The Ids are the full render's.
     pub fn elements_below(
         &self,
         renderer: &mut R,
         node: impl Into<NodeId>,
         view: &View,
+        within: Option<Rectangle<i32, Logical>>,
     ) -> Vec<SceneElement<R>> {
         let passed = Cell::new(false);
         let mode = Mode::Below { anchor: node.into(), passed: &passed };
-        self.elements(renderer, view, mode)
+        self.elements(renderer, view, within, mode)
     }
 
-    /// Whether [`Scene::elements_below`] in `area` (layout) differs from the backdrop: a leaf the
-    /// backdrop leaves out meets it, a custom node only where it
-    /// [`draws_in`](crate::CustomNode::draws_in) it.
-    pub fn left_out_below(&self, node: impl Into<NodeId>, area: Rectangle<i32, Logical>) -> bool {
-        let passed = Cell::new(false);
+    /// Whether a leaf that the backdrop leaves out meets one of `areas` (layout) below `node`; a
+    /// custom node only where it [`draws_in`](crate::CustomNode::draws_in) it.
+    pub fn left_out_below(
+        &self,
+        node: impl Into<NodeId>,
+        areas: &[Rectangle<i32, Logical>],
+    ) -> bool {
+        let Some(bounds) = areas.iter().copied().reduce(|a, b| a.merge(b)) else {
+            return false;
+        };
+        let (passed, hit) = (Cell::new(false), Cell::new(false));
         let pass = Pass {
-            view: &View::new(area, 1.0),
+            view: &View::new(bounds, 1.0),
+            within: None,
             mode: Mode::Below { anchor: node.into(), passed: &passed },
             hoist: true,
-            stop: None,
+            stop: Some(&hit),
         };
-        let mut hit = false;
         self.walk(
             self.root().node(),
             Point::default(),
@@ -387,21 +395,30 @@ where
             false,
             pass,
             None,
-            &mut |_, n, pos, _, left_out, _| {
-                hit |= left_out
-                    && match &n.content {
-                        Content::Custom(c) => c.draws_in(Rectangle::new(area.loc - pos, area.size)),
-                        _ => true,
-                    }
+            &mut |_, n, pos, _, left_out, clip| {
+                let shown = (left_out.then(|| Self::leaf_rect(n, pos)).flatten())
+                    .and_then(|r| clip.map_or(Some(r), |c| r.intersection(c)));
+                let draws = |a: &Rectangle<i32, Logical>| match &n.content {
+                    Content::Custom(c) => c.draws_in(Rectangle::new(a.loc - pos, a.size)),
+                    _ => true,
+                };
+                if shown.is_some_and(|r| areas.iter().any(|a| r.overlaps(*a) && draws(a))) {
+                    hit.set(true);
+                }
             },
         );
-        hit
+        hit.get()
     }
 
     /// The leaves the screen shows in `area` (layout), front to back.
     pub fn leaves_in(&self, area: Rectangle<i32, Logical>) -> Vec<NodeId> {
-        let pass =
-            Pass { view: &View::new(area, 1.0), mode: Mode::Screen, hoist: true, stop: None };
+        let pass = Pass {
+            view: &View::new(area, 1.0),
+            within: None,
+            mode: Mode::Screen,
+            hoist: true,
+            stop: None,
+        };
         let mut out = Vec::new();
         self.walk(
             self.root().node(),
@@ -442,7 +459,7 @@ where
         let mut out = Vec::new();
         if let Some(n) = self.node(id) {
             let origin = self.origin_of(id);
-            let pass = Pass { view, mode: Mode::Picture, hoist: false, stop: None };
+            let pass = Pass { view, within: None, mode: Mode::Picture, hoist: false, stop: None };
             self.walk_node(
                 id,
                 n,
@@ -461,10 +478,16 @@ where
         out
     }
 
-    fn elements(&self, renderer: &mut R, view: &View, mode: Mode) -> Vec<SceneElement<R>> {
+    fn elements(
+        &self,
+        renderer: &mut R,
+        view: &View,
+        within: Option<Rectangle<i32, Logical>>,
+        mode: Mode,
+    ) -> Vec<SceneElement<R>> {
         let mut out = Vec::new();
         let scanout = mode.offers_planes(view);
-        let pass = Pass { view, mode, hoist: true, stop: None };
+        let pass = Pass { view, within, mode, hoist: true, stop: None };
         self.walk(
             self.root().node(),
             Point::default(),
@@ -603,7 +626,9 @@ impl<R: Renderer, D> Scene<R, D> {
         }
         if !Self::leaf_rect(n, pos)
             .and_then(|r| clip.map_or(Some(r), |c| r.intersection(c)))
-            .is_some_and(|r| r.overlaps(pass.view.area))
+            .is_some_and(|r| {
+                r.overlaps(pass.view.area) && pass.within.is_none_or(|w| r.overlaps(w))
+            })
         {
             return;
         }
