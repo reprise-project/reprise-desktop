@@ -538,8 +538,10 @@ fn wallpaper_refuses_a_builtin_it_does_not_have() {
         ("reprise:tarn/hue-20", "tarn has no variant"),
         ("reprise:flow/hue-400", "flow has no variant"),
     ] {
-        let e = Config::parse(&format!("[wallpaper]\nimage = \"{bad}\"\n")).unwrap_err();
-        assert!(e.contains("wallpaper.image") && e.contains(says), "{bad}: {e}");
+        for (key, value) in [("image", format!("{bad:?}")), ("desktops", format!("[{bad:?}]"))] {
+            let e = Config::parse(&format!("[wallpaper]\n{key} = {value}\n")).unwrap_err();
+            assert!(e.contains(&format!("wallpaper.{key} ")) && e.contains(says), "{bad}: {e}");
+        }
     }
 }
 
