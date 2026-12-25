@@ -1285,7 +1285,6 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         cut: None,
         zip: None,
         taken: Default::default(),
-        same: Vec::new(),
         op: DropOp::Copy,
     };
     pending.apply(&[Verdict::Skip, Verdict::Put]);
@@ -1323,7 +1322,6 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
         cut: None,
         zip: None,
         taken: Default::default(),
-        same: Vec::new(),
         op: DropOp::Copy,
     };
     let items = pending.items();
@@ -1499,7 +1497,6 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
         cut: None,
         zip: None,
         taken: Default::default(),
-        same: Vec::new(),
         op: DropOp::Copy,
     };
     let items = pending.items();

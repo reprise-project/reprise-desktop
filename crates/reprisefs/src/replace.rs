@@ -307,36 +307,6 @@ fn losses_in<'a>(
 /// A file of a batch: its item's number and, inside a folder merge, its path under the folder.
 pub type FileAt = (usize, Option<PathBuf>);
 
-/// A file left out unasked, as the file holding its name has the same contents
-/// ([`Asker::skip_same`]), and both as they were when they were compared.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Same {
-    pub src: PathBuf,
-    pub dest: PathBuf,
-    seen: [Seen; 2],
-}
-
-impl Same {
-    /// None also when it was not found out whether the bytes are the same: past [`SAME_MAX`] or
-    /// [`SAME_WITHIN`], stopped, no regular file, or one that changed. `run` makes each read.
-    pub fn of(
-        src: &Path,
-        dest: &Path,
-        stop: &std::sync::atomic::AtomicBool,
-        run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
-    ) -> Option<Same> {
-        match same_within(src, dest, stop, (SAME_MAX, SAME_WITHIN), run) {
-            Ok(Some(seen)) => Some(Same { src: src.to_path_buf(), dest: dest.to_path_buf(), seen }),
-            _ => None,
-        }
-    }
-
-    /// Whether neither file changed since.
-    pub fn still(&self) -> bool {
-        self.seen[0].still(&self.src) && self.seen[1].still(&self.dest)
-    }
-}
-
 /// Which questions of a batch take [`Answer::KeepBoth`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KeepBoth {
@@ -621,9 +591,8 @@ pub struct Asker {
     /// The answers that stand for every later question about a file and about a folder.
     files: Option<Answer>,
     folders: Option<Answer>,
-    /// The files [`Asker::skip_same`] leaves out, None before it, and those left out so far.
-    same: Option<BTreeMap<FileAt, Same>>,
-    skipped: Vec<Same>,
+    /// The files [`Asker::skip_same`] leaves out, None before it.
+    same: Option<BTreeSet<FileAt>>,
     /// What [`Asker::losing`] was told.
     gone: BTreeSet<FileAt>,
     /// The Yes in `files` was given to a question that said the file there is deleted for good.
@@ -643,7 +612,6 @@ impl Asker {
             gone: BTreeSet::new(),
             told: false,
             same: None,
-            skipped: Vec::new(),
         };
         asker.settle();
         asker
@@ -747,7 +715,7 @@ impl Asker {
 
     /// Leaves out each later file in `same` unasked, before any answer for all. The question asked
     /// still waits for its own answer.
-    pub fn skip_same(&mut self, same: BTreeMap<FileAt, Same>) {
+    pub fn skip_same(&mut self, same: BTreeSet<FileAt>) {
         self.same = Some(same);
     }
 
@@ -756,15 +724,10 @@ impl Asker {
         self.same.is_some()
     }
 
-    /// The files [`Asker::skip_same`] left out.
-    pub fn into_skipped(self) -> Vec<Same> {
-        self.skipped
-    }
-
-    /// The file asked about, if [`Asker::skip_same`] leaves it out.
-    fn take_same(&mut self) -> Option<Same> {
-        let at = self.asked()?;
-        self.same.as_mut()?.remove(&at)
+    /// Whether [`Asker::skip_same`] leaves the file asked about out.
+    fn leaves_out(&self) -> bool {
+        let same = self.same.as_ref().zip(self.asked());
+        same.is_some_and(|(same, at)| same.contains(&at))
     }
 
     /// Records the verdicts that need no asking, up to the next question no answer stands for.
@@ -774,8 +737,7 @@ impl Asker {
                 self.verdicts.push(Verdict::Put);
                 continue;
             }
-            if let Some(same) = self.take_same() {
-                self.skipped.push(same);
+            if self.leaves_out() {
                 self.apply(Answer::No);
                 continue;
             }
@@ -918,11 +880,11 @@ pub fn facts(path: &Path, is_12h: bool) -> (String, String) {
     }
 }
 
-/// The largest files [`Same::of`] reads, and for how long.
+/// The largest files [`same_bytes`] reads, and for how long.
 const SAME_MAX: u64 = 256 << 20;
 const SAME_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// One of the two files [`Same::of`] compares, handed from one read of it to the next.
+/// One of the two files [`same_bytes`] compares, handed from one read of it to the next.
 pub struct Part {
     file: std::fs::File,
     seen: Seen,
@@ -930,18 +892,27 @@ pub struct Part {
     bytes: Vec<u8>,
 }
 
-/// One read of one file, for [`Same::of`]'s `run` to make.
+/// One read of one file, for [`same_bytes`]'s `run` to make.
 pub type PartRead = Box<dyn FnOnce() -> std::io::Result<Part> + Send>;
 
-/// The two files as they were, if they hold the same bytes; None too when they were not read to the
-/// end.
+/// Whether two files hold the same bytes. False also when that was not found out: past [`SAME_MAX`]
+/// or [`SAME_WITHIN`], stopped, no regular file, or one that changed. `run` makes each read.
+pub fn same_bytes(
+    a: &Path,
+    b: &Path,
+    stop: &std::sync::atomic::AtomicBool,
+    run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
+) -> bool {
+    same_within(a, b, stop, (SAME_MAX, SAME_WITHIN), run).unwrap_or(false)
+}
+
 fn same_within(
     a: &Path,
     b: &Path,
     stop: &std::sync::atomic::AtomicBool,
     (most, within): (u64, std::time::Duration),
     run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
-) -> std::io::Result<Option<[Seen; 2]>> {
+) -> std::io::Result<bool> {
     let end = std::time::Instant::now() + within;
     let open = |p: &Path| {
         let at = p.to_path_buf();
@@ -953,19 +924,19 @@ fn same_within(
     };
     let (mut x, mut y) = (open(a)?, open(b)?);
     if x.seen.len != y.seen.len || x.seen.len > most {
-        return Ok(None);
+        return Ok(false);
     }
     let mut read = 0;
     loop {
         if stop.load(std::sync::atomic::Ordering::Relaxed) || std::time::Instant::now() >= end {
-            return Ok(None);
+            return Ok(false);
         }
         (x, y) = (next(a, x)?, next(b, y)?);
         if x.bytes != y.bytes {
-            return Ok(None);
+            return Ok(false);
         }
         if x.bytes.is_empty() {
-            return Ok((read == x.seen.len).then_some([x.seen, y.seen]));
+            return Ok(read == x.seen.len);
         }
         read += x.bytes.len() as u64;
     }
@@ -1702,28 +1673,30 @@ mod tests {
         *last.last_mut().unwrap() = 8;
         let (a, b) = (file("a", &long), file("b", &long));
         let (other, short) = (file("other", &last), file("short", &long[1..]));
+        let date = std::fs::metadata(&a).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&other).unwrap().set_modified(date).unwrap();
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&a, &link).unwrap();
         let go = AtomicBool::new(false);
         let run = |_: &Path, read: PartRead| read();
-        assert!(Same::of(&a, &b, &go, run).is_some());
-        assert!(Same::of(&file("e", b""), &file("f", b""), &go, run).is_some());
+        assert!(same_bytes(&a, &b, &go, run));
+        assert!(same_bytes(&file("e", b""), &file("f", b""), &go, run));
         for (p, why) in [
-            (&other, "the last byte differs"),
+            (&other, "the last byte differs, not the date"),
             (&short, "a shorter file"),
             (&link, "a link"),
             (&t.path().join("gone"), "no file"),
             (&t.path().to_path_buf(), "a folder"),
         ] {
-            assert!(Same::of(&a, p, &go, run).is_none(), "{why}");
-            assert!(Same::of(p, &a, &go, run).is_none(), "{why}");
+            assert!(!same_bytes(&a, p, &go, run), "{why}");
+            assert!(!same_bytes(p, &a, &go, run), "{why}");
         }
-        let within = |most, time| same_within(&a, &b, &go, (most, time), run).unwrap().is_some();
+        let within = |most, time| same_within(&a, &b, &go, (most, time), run).unwrap();
         let (len, time) = (long.len() as u64, Duration::from_secs(60));
         assert!(within(len, time));
         assert!(!within(len - 1, time), "over the size read");
         assert!(!within(len, Duration::ZERO), "out of time");
-        assert!(Same::of(&a, &b, &AtomicBool::new(true), run).is_none(), "stopped");
+        assert!(!same_bytes(&a, &b, &AtomicBool::new(true), run), "stopped");
 
         let ends_early = |_: &Path, read: PartRead| {
             use std::io::Seek;
@@ -1734,7 +1707,7 @@ mod tests {
             Ok(part)
         };
         assert!(
-            Same::of(&a, &other, &go, ends_early).is_none(),
+            !same_bytes(&a, &other, &go, ends_early),
             "reads that end before the byte that differs"
         );
 
@@ -1743,14 +1716,8 @@ mod tests {
             true => Err(std::io::ErrorKind::TimedOut.into()),
             false => read().inspect(|part| assert_eq!(Some(part.seen), Seen::of(&a))),
         };
-        assert!(Same::of(&a, &b, &go, hung).is_none());
-        assert!(Same::of(&b, &a, &go, hung).is_none());
-    }
-
-    /// `src` and `dest` as they are, taken for the same.
-    fn same(src: &Path, dest: &Path) -> Same {
-        let seen = [src, dest].map(|p| Seen::of(p).unwrap_or_default());
-        Same { src: src.to_path_buf(), dest: dest.to_path_buf(), seen }
+        assert!(!same_bytes(&a, &b, &go, hung));
+        assert!(!same_bytes(&b, &a, &go, hung));
     }
 
     /// The later files found the same are answered No without being asked about, whatever answer
@@ -1762,10 +1729,7 @@ mod tests {
         let batch = || {
             Asker::new(vec![c(Clash::File), c(Clash::File), merging(&["x", "y"]), c(Clash::File)])
         };
-        let found = || {
-            let of = |n: &str| same(Path::new(n), Path::new("there"));
-            BTreeMap::from([(file(1), of("b")), (inside("x"), of("x"))])
-        };
+        let found = || BTreeSet::from([file(1), inside("x")]);
         let mut a = batch();
         assert_eq!(a.later_files(), [file(1), inside("x"), inside("y"), file(3)]);
         assert!(!a.skips_same());
@@ -1779,8 +1743,6 @@ mod tests {
             a.answer(Answer::No),
             Step::Done(vec![Verdict::Skip, Verdict::Skip, merged(&["y"], &["x"]), Verdict::Skip])
         );
-        let skipped: Vec<_> = a.into_skipped().into_iter().map(|s| s.src).collect();
-        assert_eq!(skipped, [PathBuf::from("b"), PathBuf::from("x")]);
 
         let mut a = batch();
         a.skip_same(found());
@@ -1793,45 +1755,6 @@ mod tests {
         let mut a = batch();
         a.folders = Some(Answer::No);
         assert_eq!(a.later_files(), [file(1), file(3)], "no merge asks nothing");
-        a.skip_same(found());
-        a.answer_all(Answer::No);
-        assert_eq!(a.into_skipped().len(), 1, "only what a question was about");
-    }
-
-    /// Two files are the same by their bytes alone, never by an equal size and date or when one
-    /// could not be read, and no longer once either changed, even back to its old date.
-    #[test]
-    fn the_same_is_told_by_the_bytes_and_ends_with_a_change() {
-        let t = tempfile::tempdir().unwrap();
-        let date = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1 << 30);
-        let write = |name: &str, body: &str| {
-            let p = t.path().join(name);
-            std::fs::write(&p, body).unwrap();
-            let f = std::fs::File::options().write(true).open(&p).unwrap();
-            f.set_modified(date).unwrap();
-            p
-        };
-        let (a, b, other) = (write("a", "one"), write("b", "one"), write("c", "two"));
-        let go = std::sync::atomic::AtomicBool::new(false);
-        let run = |_: &Path, read: PartRead| read();
-        let unreadable = |p: &Path, read: PartRead| match p == b {
-            true => Err(std::io::ErrorKind::PermissionDenied.into()),
-            false => read(),
-        };
-        assert_eq!(Same::of(&a, &other, &go, run), None, "equal size and date");
-        assert_eq!(Same::of(&a, &b, &go, unreadable), None);
-        for changed in ["a", "b"] {
-            let found = Same::of(&a, &b, &go, run).expect("equal bytes");
-            assert!(found.still());
-            // Past the change time's granularity.
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            write(changed, "two");
-            assert!(!found.still(), "{changed} changed, its size and date kept");
-            write(changed, "one");
-        }
-        let found = Same::of(&a, &b, &go, run).expect("equal bytes again");
-        std::fs::remove_file(&b).unwrap();
-        assert!(!found.still(), "the one there is gone");
     }
 
     #[test]

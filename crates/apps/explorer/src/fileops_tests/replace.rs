@@ -557,7 +557,6 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
             cut: None,
             zip: None,
             taken: Default::default(),
-            same: Vec::new(),
             op: DropOp::Copy,
         };
         let items = pending.items();
@@ -683,7 +682,7 @@ fn files_answered(ex: &Explorer) -> bool {
 /// is how many of its two files are asked about.
 #[test]
 fn a_folders_box_says_which_of_its_files_are_asked_about() {
-    use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Same, Step};
+    use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Step};
     use reprisekit::controls::replacebox::Answer;
     use reprisekit::controls::replacebox::Inside;
     let found = |clash, inside: &[&str]| {
@@ -700,15 +699,8 @@ fn a_folders_box_says_which_of_its_files_are_asked_about() {
     };
     let b = (1, Some("b.txt"));
     let mut same = batch();
-    let t = tempfile::tempdir().expect("a temp dir");
-    let sides = ["in.txt", "there.txt"].map(|n| t.path().join(n));
-    for side in &sides {
-        std::fs::write(side, "one text").expect("write");
-    }
-    let alike = Same::of(&sides[0], &sides[1], &Default::default(), |_, read| read());
-    let alike = alike.expect("the same bytes");
     let skip_a = |asker: &mut Asker| {
-        asker.skip_same([((1, Some(PathBuf::from("a.txt"))), alike.clone())].into());
+        asker.skip_same([(1, Some(PathBuf::from("a.txt")))].into());
     };
     skip_a(&mut same);
     let (mut same_yes, mut same_no, mut same_gone) = (batch(), batch(), gone(&[b]));
@@ -1086,34 +1078,20 @@ fn keep_both_for_all_makes_no_double_of_the_same_files() {
 #[test]
 fn the_same_files_are_skipped_and_the_others_asked_about() {
     let mut ctx = test_ctx();
-    for changes in [false, true] {
-        let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
-        let (_t, [src, dest], mut ex) = merging_albums(&names, true, &mut ctx);
-        std::fs::write(src.join("c.txt"), "two").expect("write");
-        assert_eq!(skip_same(&ex), Some((false, true)), "it moves");
-        ex.dialog_event(key_event_alt('l'), &mut ctx);
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
-        let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
-        assert_eq!(skip_same(&ex), None, "they are skipped already");
-        if changes {
-            std::fs::write(src.join("d.txt"), "new").expect("write");
-        }
-        ex.dialog_event(key_event_alt('y'), &mut ctx);
-        ex.finish_puts(&mut ctx);
-        let d = if changes { "d.txt: new" } else { "d.txt: one" };
-        assert_eq!(there(&src), ["b.txt: one", d], "they stay");
-        assert_eq!(there(&dest), ["a.txt: new", "b.txt: one", "c.txt: two", "d.txt: one"]);
-        match ex.dialog() {
-            Some(Dialog::Message { title, text, .. }) if changes => {
-                assert_eq!(title, "Some Files May Differ");
-                assert!(text.contains("Album/d.txt was skipped"), "{text}");
-                assert!(!text.contains("b.txt"), "{text}");
-            }
-            None if !changes => {}
-            _ => panic!("another box, or none"),
-        }
-    }
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    let (_t, [src, dest], mut ex) = merging_albums(&names, true, &mut ctx);
+    std::fs::write(src.join("c.txt"), "two").expect("write");
+    assert_eq!(skip_same(&ex), Some((false, true)), "it moves");
+    ex.dialog_event(key_event_alt('l'), &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
+    assert_eq!(skip_same(&ex), None, "they are skipped already");
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(there(&src), ["b.txt: one", "d.txt: one"], "they stay");
+    assert_eq!(there(&dest), ["a.txt: new", "b.txt: one", "c.txt: two", "d.txt: one"]);
+    assert!(ex.dialog().is_none(), "they are not named");
 }
 
 #[test]

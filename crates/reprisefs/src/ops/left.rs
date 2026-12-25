@@ -214,8 +214,6 @@ pub enum Reason {
     Unfinished,
     /// Copies the drive or server refused their dates, which are not named.
     Undated,
-    /// Files skipped as the same as the ones there, which are no longer so.
-    Differs,
     /// Items answered Yes that changed since, with the ones coming in put beside them.
     Beside,
     /// Files that were to be replaced and lost their names to others.
@@ -244,7 +242,6 @@ impl Reason {
             Reason::Allow(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
             Reason::Unfinished => tr!("unfinished-copy-many", count = count),
             Reason::Undated => tr!("undated"),
-            Reason::Differs => tr!("same-changed-many", count = count),
             Reason::Beside => tr!("not-replaced-many", count = count),
             Reason::OldBeside => tr!("old-beside-many", count = count),
             Reason::PhotoStays => tr!("photo-stays-many", count = count),
@@ -466,14 +463,6 @@ impl Told {
     /// The line of the last item the job failed at, for a balloon, which has no room for the box's.
     pub fn last_failed(&self) -> Option<&str> {
         self.last_failed.as_deref()
-    }
-
-    /// Takes in `src`, a file skipped as the same as the one there, which is no longer so
-    /// ([`crate::jobs::PutEvent::Differs`]).
-    pub fn differs(&mut self, src: &Path) {
-        let path = crate::netshare::shown_path(src);
-        let line = tr!("same-changed", path = path.as_str());
-        self.failed((tr!("same-changed-title"), line), &path, Reason::Differs);
     }
 
     /// Takes in the item at `path` that was not replaced after its Yes at the replace prompt, as it
