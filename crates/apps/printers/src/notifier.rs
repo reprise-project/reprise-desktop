@@ -38,9 +38,6 @@ const EVENTS: [&str; 5] = [
     "job-progress",
     "server-started",
 ];
-/// The event that tells a subscription of this version from one an older run made with
-/// fewer: cupsd reports `notify-events` expanded, so the list is not compared whole.
-const NEWEST: &str = "server-started";
 /// Seconds. Long, since renewing wakes cupsd; a crash leaves the subscription this long at most.
 const LEASE: i32 = 24 * 60 * 60;
 /// Notifier bus names whose origin the listener keeps.
@@ -109,9 +106,8 @@ fn cancel_request(id: i32) -> Request {
         .op_attr("notify-subscription-id", Value::Int(id))
 }
 
-/// The subscriptions of ours a previous run left behind: one with every event, which a
-/// restart renews instead of adding another, and the ones an older run made with fewer.
-/// Those go: cupsd's D-Bus notifier sends from one subscription only, maybe the poorer.
+/// The subscriptions of ours a previous run left behind: one that a restart renews instead of
+/// adding another, and any more, which go.
 pub fn ours(groups: &[crate::ipp::Group]) -> (Option<i32>, Vec<i32>) {
     let mut current = None;
     let mut stale = Vec::new();
@@ -125,7 +121,7 @@ pub fn ours(groups: &[crate::ipp::Group]) -> (Option<i32>, Vec<i32>) {
         let Some(id) = g.int("notify-subscription-id") else {
             continue;
         };
-        if current.is_none() && g.strs("notify-events").iter().any(|e| e == NEWEST) {
+        if current.is_none() {
             current = Some(id);
         } else {
             stale.push(id);
@@ -416,11 +412,10 @@ mod tests {
 
     #[test]
     fn a_restart_renews_its_own_server_subscription_and_cancels_older_ones() {
-        let sub_with = |id: i32, recipient: &str, data: &[u8], printer: bool, events: &[&str]| {
+        let sub = |id: i32, recipient: &str, data: &[u8], printer: bool| {
             let mut attrs = vec![
                 attr("notify-subscription-id", vec![Value::Int(id)]),
                 attr("notify-recipient-uri", vec![Value::uri(recipient)]),
-                attr("notify-events", events.iter().map(|e| Value::keyword(e)).collect()),
                 attr("notify-user-data", vec![Value::Octets(data.to_vec())]),
             ];
             if printer {
@@ -431,15 +426,6 @@ mod tests {
             }
             Group { tag: SUBSCRIPTION, attrs }
         };
-        let sub = |id: i32, recipient: &str, data: &[u8], printer: bool| {
-            sub_with(
-                id,
-                recipient,
-                data,
-                printer,
-                &["job-created", "job-progress", "server-started"],
-            )
-        };
         let groups = vec![
             sub(1, "rss://", USER_DATA, false),
             sub(2, "dbus://", b"", false),
@@ -449,17 +435,10 @@ mod tests {
         assert_eq!(ours(&groups), (Some(4), vec![]));
         assert_eq!(ours(&groups[..3]), (None, vec![]));
 
-        let older = sub_with(5, "dbus://", USER_DATA, false, &["job-created", "job-progress"]);
-        assert_eq!(
-            ours(&[older.clone(), groups[3].clone()]),
-            (Some(4), vec![5]),
-            "one without server-started is an older run's"
-        );
-        assert_eq!(ours(&[older]), (None, vec![5]));
         assert_eq!(
             ours(&[groups[3].clone(), sub(6, "dbus://", USER_DATA, false)]),
             (Some(4), vec![6]),
-            "a second current one goes too"
+            "a second one goes"
         );
 
         let req = ipp::parse(&cancel_request(5).encode()).expect("parses");
