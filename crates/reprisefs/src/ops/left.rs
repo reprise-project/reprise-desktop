@@ -148,6 +148,11 @@ impl LeftOut {
         self.named.is_empty() && self.more.is_empty()
     }
 
+    /// Whether a move ended as a copy: the whole source stays, not as a second link.
+    pub fn copied_only(&self) -> bool {
+        self.stayed == Stayed::Whole && self.named.iter().all(|l| l.why != Why::LinkedBack)
+    }
+
     /// The box naming what was left out of putting `name` ([`Why`] for each line).
     pub(crate) fn text(&self, name: &str, moving: bool) -> Message {
         let shown = on_a_line(name);
@@ -164,9 +169,9 @@ impl LeftOut {
                 Why::LinkedBack => {
                     return tr!("left-out-kept-linked", name = shown.as_str()).into();
                 }
+                Why::Stopped => return tr!("left-out-kept-stopped", name = shown.as_str()).into(),
                 Why::Skipped
                 | Why::Special
-                | Why::Stopped
                 | Why::Taken
                 | Why::Kept
                 | Why::Failed(_)
@@ -744,9 +749,18 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_item_kept_is_told_in_one_sentence() {
-        let text = LeftOut::whole(Why::Changed).text("report.odt", true);
-        assert!(text.starts_with("report.odt changed while it was moved"), "{text}");
+    fn a_whole_item_kept_is_told_in_one_sentence_and_the_late_box_agrees() {
+        for (why, starts, late) in [
+            (Why::Changed, "report.odt changed while it was moved", "copied after all."),
+            (Why::Stopped, "The move was stopped after report.odt was copied", "copied after all."),
+            (Why::LinkedBack, "report.odt was moved, but it also stays", "moved after all."),
+        ] {
+            let left = LeftOut::whole(why);
+            let text = left.text("report.odt", true);
+            assert!(text.starts_with(starts), "{text}");
+            let (_, text) = DropOp::Move.landed_late("report.odt", &left);
+            assert!(text.ends_with(late), "{text}");
+        }
     }
 
     #[test]

@@ -510,6 +510,7 @@ undated = Some items have today's date, because the drive or server did not let 
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
+left-out-kept-stopped = The move was stopped after { $name } was copied, so it is in both places.
 left-out-kept-linked = { $name } was moved, but it also stays where it was. Both are the same file, so a change to one shows in the other.
 
 ## Delete prompts
