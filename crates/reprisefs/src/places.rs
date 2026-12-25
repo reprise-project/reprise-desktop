@@ -447,7 +447,7 @@ pub fn is_share_root(mounts: impl AsRef<[u8]>, path: &Path) -> bool {
     mount_lines(mounts.as_ref()).any(|(device, mount, fs)| {
         let mount = mount_path(mount);
         (is_network(device, &fs) && mount == path)
-            || (fs == "fuse.gvfsd-fuse" && path.parent() == Some(&mount))
+            || (fs == GVFS_FS && path.parent() == Some(&mount))
     })
 }
 
@@ -531,69 +531,59 @@ pub(crate) fn mount_path(field: &[u8]) -> PathBuf {
     PathBuf::from(OsString::from_vec(unescape_mount(field)))
 }
 
-/// Each mount point of device `dev` in `mountinfo` (`/proc/self/mountinfo`).
-pub(crate) fn mount_points(mountinfo: &[u8], dev: u64) -> impl Iterator<Item = PathBuf> + '_ {
-    let want = format!("{}:{}", libc::major(dev), libc::minor(dev));
-    mountinfo.split(|&b| b == b'\n').filter_map(move |line| {
-        let mut fields = line.split(|&b| b == b' ');
-        let numbers = fields.nth(2)?;
-        let mount = fields.nth(1)?;
-        (numbers == want.as_bytes()).then(|| mount_path(mount))
-    })
+/// A line of `/proc/self/mountinfo`.
+pub(crate) struct Mount<'a> {
+    /// `statx`'s `stx_mnt_id`. A later mount may get it again.
+    pub id: u64,
+    /// The mount it is mounted on.
+    pub parent: u64,
+    /// Every btrfs subvolume has a device number of its own that no line has.
+    pub dev: u64,
+    /// The folder of the file system that is mounted, escaped.
+    pub root: &'a [u8],
+    point: &'a [u8],
+    pub fs: &'a [u8],
+    source: &'a [u8],
 }
 
-/// The mount point of the mount with id `id` (a line's first field, `statx`'s `stx_mnt_id`) in
-/// `mountinfo`. Exact where a device number is not: every btrfs subvolume has a dev of its own.
-pub(crate) fn mount_point_by_id(mountinfo: &[u8], id: u64) -> Option<PathBuf> {
-    Some(mount_by_id(mountinfo, id)?.1)
+impl Mount<'_> {
+    pub fn point(&self) -> PathBuf {
+        mount_path(self.point)
+    }
+
+    /// Whether it is the one that holds every share gvfs mounted.
+    pub fn is_gvfs(&self) -> bool {
+        self.fs == GVFS_FS.as_bytes()
+    }
+
+    /// A device, or a share by its address.
+    pub fn source(&self) -> OsString {
+        mount_path(self.source).into_os_string()
+    }
 }
 
-/// [`mount_point_by_id`] with the device number of the mount's file system before it.
-pub(crate) fn mount_by_id(mountinfo: &[u8], id: u64) -> Option<(u64, PathBuf)> {
-    let want = id.to_string();
-    mountinfo.split(|&b| b == b'\n').find_map(|line| {
+/// The mounts of the table `info`, `/proc/self/mountinfo`.
+pub(crate) fn mountinfo(info: &[u8]) -> impl Iterator<Item = Mount<'_>> {
+    info.split(|&b| b == b'\n').filter_map(|line| {
+        let number = |f: &[u8]| std::str::from_utf8(f).ok()?.parse().ok();
         let mut fields = line.split(|&b| b == b' ');
-        let mount_id = fields.next()?;
-        let numbers = fields.nth(1)?;
-        let mount = fields.nth(1)?;
-        if mount_id != want.as_bytes() {
-            return None;
-        }
-        let (major, minor) = std::str::from_utf8(numbers).ok()?.split_once(':')?;
+        let (id, parent) = (number(fields.next()?)?, number(fields.next()?)?);
+        let (major, minor) = std::str::from_utf8(fields.next()?).ok()?.split_once(':')?;
         let dev = libc::makedev(major.parse().ok()?, minor.parse().ok()?);
-        Some((dev, mount_path(mount)))
-    })
-}
-
-/// The id of the mount that the mount with id `id` is mounted on, per `mountinfo`.
-pub(crate) fn mount_parent_by_id(mountinfo: &[u8], id: u64) -> Option<u64> {
-    let want = id.to_string();
-    mountinfo.split(|&b| b == b'\n').find_map(|line| {
-        let mut fields = line.split(|&b| b == b' ');
-        let parent = (fields.next()? == want.as_bytes()).then(|| fields.next())??;
-        std::str::from_utf8(parent).ok()?.parse().ok()
-    })
-}
-
-/// What the mount with id `id` has mounted, per `mountinfo`: a device, or a share by its address.
-pub(crate) fn mount_source_by_id(mountinfo: &[u8], id: u64) -> Option<String> {
-    Some(mount_type_by_id(mountinfo, id)?.1)
-}
-
-/// [`mount_source_by_id`] with the file system's type before it.
-pub(crate) fn mount_type_by_id(mountinfo: &[u8], id: u64) -> Option<(String, String)> {
-    let want = id.to_string();
-    mountinfo.split(|&b| b == b'\n').find_map(|line| {
-        let mut fields = line.split(|&b| b == b' ');
-        if fields.next()? != want.as_bytes() {
-            return None;
-        }
+        let (root, point) = (fields.next()?, fields.next()?);
         // The optional fields before the dash vary in number.
         fields.find(|f| *f == b"-")?;
-        let fs = String::from_utf8_lossy(fields.next()?).into_owned();
-        let source = mount_path(fields.next()?);
-        Some((fs, source.to_string_lossy().into_owned()))
+        let (fs, source) = (fields.next()?, fields.next()?);
+        Some(Mount { id, parent, dev, root, point, fs, source })
     })
+}
+
+pub(crate) fn mount_points(info: &[u8], dev: u64) -> impl Iterator<Item = PathBuf> + '_ {
+    mountinfo(info).filter(move |m| m.dev == dev).map(|m| m.point())
+}
+
+pub(crate) fn mount_by_id(info: &[u8], id: u64) -> Option<Mount<'_>> {
+    mountinfo(info).find(|m| m.id == id)
 }
 
 /// Whether the drive or share that folder `shown` was on is gone: nothing below the folder it was
@@ -633,26 +623,12 @@ pub(crate) fn drive_mount_id(mountinfo: Option<&[u8]>, id: Option<u64>) -> bool 
     let (Some(info), Some(id)) = (mountinfo, id) else {
         return true;
     };
-    mount_point_by_id(info, id).is_none_or(|point| drive_mount(&point))
+    mount_by_id(info, id).is_none_or(|m| drive_mount(&m.point()))
 }
 
 /// Where the mount with id `id` is mounted when it is gvfs's FUSE mount, per `mountinfo`.
 pub(crate) fn gvfs_root(mountinfo: &[u8], id: u64) -> Option<PathBuf> {
-    let want = id.to_string();
-    gvfs_mounts(mountinfo).find_map(|(id, root)| (id == want.as_bytes()).then_some(root))
-}
-
-/// The id and mount point of each gvfs FUSE mount `mountinfo` lists.
-pub(crate) fn gvfs_mounts(mountinfo: &[u8]) -> impl Iterator<Item = (&[u8], PathBuf)> {
-    mountinfo.split(|&b| b == b'\n').filter_map(|line| {
-        let mut fields = line.split(|&b| b == b' ');
-        let mount_id = fields.next()?;
-        let mount = fields.nth(3)?;
-        // The file system type follows the ` - ` that ends the optional fields.
-        let at = line.windows(3).position(|w| w == b" - ")?;
-        let fs = line[at + 3..].split(|&b| b == b' ').next()?;
-        (fs == b"fuse.gvfsd-fuse").then(|| (mount_id, mount_path(mount)))
-    })
+    mount_by_id(mountinfo, id).filter(Mount::is_gvfs).map(|m| m.point())
 }
 
 /// The kernel names block devices in ASCII, so nothing is lost.
@@ -840,13 +816,8 @@ impl Drive {
     }
 
     fn plugged(&self) -> bool {
-        in_media(&self.mount)
+        drive_mount(&self.mount)
     }
-}
-
-/// Whether `mount` is where udisks mounts the drives a user plugs in or opens.
-fn in_media(mount: &Path) -> bool {
-    mount.starts_with("/run/media") || mount.starts_with("/media")
 }
 
 /// Sets [`Drive::twin`] on each plugged-in drive of `drives` whose label or kind another one
@@ -886,7 +857,7 @@ fn drive_at_in(
         .filter(|(device, m, _)| device.starts_with(b"/dev/") && mount_path(m) == mount)
         .map(|(device, _, fs)| (mount_device(device), fs))
         .last()
-        .filter(|_| in_media(mount))?;
+        .filter(|_| drive_mount(mount))?;
     Some(Drive {
         mount: mount.to_path_buf(),
         label: labels(&device),
@@ -908,7 +879,7 @@ fn drives_and_images(
     let mut drives = drives_from(mounts, sys_removable, labels, &|_| Space::default());
     let mut seen = HashSet::new();
     for (device, mount, _) in mount_lines(mounts) {
-        if !device.starts_with(b"/dev/loop") || !in_media(&mount_path(mount)) {
+        if !device.starts_with(b"/dev/loop") || !drive_mount(&mount_path(mount)) {
             continue;
         }
         if seen.insert(device) {
@@ -1283,21 +1254,21 @@ mod tests {
         let info = b"36 1 0:35 /@ / rw - btrfs /dev/vda3 rw\n\
             40 36 0:35 /@home /home rw - btrfs /dev/vda3 rw\n\
             95 36 0:61 / /run/media/u/My\\040SSD rw - btrfs /dev/sdb1 rw\n";
-        let point = |id| mount_point_by_id(info, id);
+        let point = |id| mount_by_id(info, id).map(|m| m.point());
         assert_eq!(point(36), Some(PathBuf::from("/")));
         assert_eq!(point(40), Some(PathBuf::from("/home")));
         assert_eq!(point(95), Some(PathBuf::from("/run/media/u/My SSD")));
         assert_eq!(point(3), None, "an id is matched whole, not as a prefix of 36");
         assert_eq!(point(1), None, "the parent id is not the mount's");
-        let dev = |id| mount_by_id(info, id).map(|(dev, _)| dev);
+        let dev = |id| mount_by_id(info, id).map(|m| m.dev);
         assert_eq!(dev(36), Some(libc::makedev(0, 35)));
         assert_eq!(dev(40), dev(36));
         assert_ne!(dev(95), dev(36));
-        let shared = b"95 36 0:61 / /mnt rw shared:4 - fuse.sshfs ann@nas:/my\\040files rw\n";
-        let source = |info, id| mount_source_by_id(info, id);
-        assert_eq!(source(info, 95).as_deref(), Some("/dev/sdb1"));
-        assert_eq!(source(shared, 95).as_deref(), Some("ann@nas:/my files"));
-        assert_eq!(source(info, 1), None);
+        let shared =
+            b"95 36 0:61 / /mnt rw shared:4 master:2 - fuse.sshfs ann@nas:/my\\040files rw\n";
+        let source = |info| mount_by_id(info, 95).map(|m| m.source());
+        assert_eq!(source(info), Some("/dev/sdb1".into()));
+        assert_eq!(source(shared), Some("ann@nas:/my files".into()));
         assert!(drive_mount(&point(95).unwrap()));
         assert!(!drive_mount(&point(40).unwrap()));
     }

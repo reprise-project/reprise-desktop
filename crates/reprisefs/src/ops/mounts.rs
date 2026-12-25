@@ -157,7 +157,7 @@ fn mount_of(path: &Path) -> io::Result<(u64, Option<u64>)> {
 pub fn file_system_of(path: &Path) -> Option<(u64, PathBuf)> {
     let (_, id) = mount_of(&std::fs::canonicalize(path).ok()?).ok()?;
     let mountinfo = std::fs::read("/proc/self/mountinfo").ok()?;
-    crate::places::mount_by_id(&mountinfo, id?)
+    crate::places::mount_by_id(&mountinfo, id?).map(|m| (m.dev, m.point()))
 }
 
 /// The drive or share a folder is on, told from another one that is mounted at the same place later.
@@ -181,15 +181,15 @@ impl Drive {
         let dot = format!("/proc/self/fd/{}/.", dir.as_raw_fd());
         let id = mount_of(Path::new(&dot))?.1.ok_or_else(unknown)?;
         let table = std::fs::read("/proc/self/mountinfo")?;
-        let (_, at) = crate::places::mount_by_id(&table, id).ok_or_else(unknown)?;
-        let source = crate::places::mount_source_by_id(&table, id).ok_or_else(unknown)?;
+        let mount = crate::places::mount_by_id(&table, id).ok_or_else(unknown)?;
+        let source = mount.source().to_string_lossy().into_owned();
         // A btrfs may be of several devices, and any of them the source.
         let id = match crate::usage::fs_info(dir) {
             Some(uuid) => uuid.iter().map(|b| format!("{b:02x}")).collect(),
             None if source.starts_with("/dev/") => crate::bincap::drive_key(&source, Path::new("")),
             None => source,
         };
-        Ok(Drive { at, id })
+        Ok(Drive { at: mount.point(), id })
     }
 
     /// No part of `path` may be a link; None when it is on another drive than this one.

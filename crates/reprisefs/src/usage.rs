@@ -12,6 +12,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io::ErrorKind;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -261,21 +262,13 @@ impl Mounts {
     /// Reads `/proc/self/mountinfo`: points of the block device `root` lies on are `own`. A source
     /// that is no device path (`tmpfs`, `proc`) is never shared.
     fn grouped(mountinfo: &[u8], root: &Path) -> Mounts {
-        let mounts: HashMap<PathBuf, (Vec<u8>, bool)> = (mountinfo.split(|&b| b == b'\n'))
-            .filter_map(|line| {
-                let mut fields = line.split(|&b| b == b' ');
-                let fs_root = fields.nth(3)?;
-                let point = crate::places::mount_path(fields.next()?);
-                // The file system type and source follow the ` - ` that ends the optional fields.
-                let at = line.windows(3).position(|w| w == b" - ")?;
-                let source = line[at + 3..].split(|&b| b == b' ').nth(1)?;
-                let source = crate::places::unescape_mount(source);
-                Some((point, (source, fs_root == b"/")))
-            })
+        let mounts: HashMap<PathBuf, (OsString, bool)> = (crate::places::mountinfo(mountinfo))
+            .map(|m| (m.point(), (m.source(), m.root == b"/")))
             .collect();
         let points: Vec<PathBuf> = mounts.keys().cloned().collect();
         let home = crate::places::mount_point_of(&points, root);
-        let device = (mounts.get(&home).map(|(d, _)| d.clone())).filter(|d| d.starts_with(b"/"));
+        let device =
+            (mounts.get(&home).map(|(d, _)| d.clone())).filter(|d| d.as_bytes().starts_with(b"/"));
         let mut m = Mounts::default();
         for (point, (d, whole)) in mounts {
             if Some(&d) == device.as_ref() {

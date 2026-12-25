@@ -340,10 +340,8 @@ fn size_text(bytes: Option<u64>) -> String {
 }
 
 fn os_name() -> String {
-    let text = std::fs::read_to_string("/etc/os-release")
-        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
-        .unwrap_or_default();
-    reprisefs::sysinfo::os_release(&text).name
+    use reprisefs::sysinfo::{os_release, os_release_text};
+    os_release(&os_release_text()).name
 }
 
 /// With apt's `:arch` on a foreign architecture.

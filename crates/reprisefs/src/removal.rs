@@ -211,7 +211,7 @@ impl Removal {
     ) -> io::Result<Removed> {
         match self {
             Removal::Trash { path, known } => {
-                let bins = bins.ok_or_else(trash::NoTrash::error)?;
+                let bins = bins.ok_or_else(trash::no_trash)?;
                 let trashed = match filled {
                     Some(filled) => {
                         let trashed = bins.trash_only(path, *known)?;
@@ -251,7 +251,7 @@ impl Removal {
                 };
                 let mut back = match over {
                     Some(over) => {
-                        let bins = bins.ok_or_else(trash::NoTrash::error)?;
+                        let bins = bins.ok_or_else(trash::no_trash)?;
                         trash::restore_over(&t, over, bins, &m.cancel).map_err(worded)?
                     }
                     None => (trash::restore_free(&t).map_err(worded))

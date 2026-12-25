@@ -613,7 +613,7 @@ pub fn classify(name: &str, message: &str) -> Error {
         Some(n) if n.starts_with("NotAuthorized") => ErrorKind::NotAuthorized,
         _ => ErrorKind::Other,
     };
-    Error { kind, message: message.trim().to_string(), came_off: Vec::new(), stuck: None }
+    Error { message: message.trim().to_string(), ..bare(kind) }
 }
 
 impl From<zbus::Error> for Error {
@@ -631,12 +631,7 @@ impl From<zbus::Error> for Error {
         }
         match reprisebus::error::name(&e) {
             Some(name) => classify(&name, reprisebus::error::message(&e).unwrap_or("")),
-            None => Error {
-                kind: ErrorKind::Other,
-                message: e.to_string(),
-                came_off: Vec::new(),
-                stuck: None,
-            },
+            None => Error { message: e.to_string(), ..bare(ErrorKind::Other) },
         }
     }
 }
@@ -1020,12 +1015,7 @@ impl Udisks {
     /// refused before any call. A refused eject or power-off is an error too: UDisks2 refuses
     /// when something this snapshot does not show still holds the drive.
     pub fn safely_remove(&self, snap: &Snapshot, disk: &str) -> Result<(), Error> {
-        let refused = |message: &str| Error {
-            kind: ErrorKind::Other,
-            message: message.into(),
-            came_off: Vec::new(),
-            stuck: None,
-        };
+        let refused = |message: &str| Error { message: message.into(), ..bare(ErrorKind::Other) };
         let Some(d) = snap.disk(disk).filter(|d| d.removable) else {
             return Err(refused(&tr!("eject-not-removable")));
         };
@@ -1080,12 +1070,10 @@ impl Udisks {
             log::info!("{} stayed in after its volumes came off: {e}", d.path);
             match e.kind {
                 ErrorKind::Other => Error {
-                    kind: ErrorKind::Other,
                     message: format!("{} {}", tr!("eject-not-stopped"), e.message)
                         .trim_end()
                         .into(),
-                    came_off: Vec::new(),
-                    stuck: None,
+                    ..bare(ErrorKind::Other)
                 },
                 ErrorKind::TimedOut => {
                     Error { message: tr!("eject-not-stopped-late"), ..bare(ErrorKind::Other) }

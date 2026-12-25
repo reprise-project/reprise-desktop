@@ -485,7 +485,7 @@ impl Undoable {
             if crate::progress::current().is_some_and(|m| m.cancelled()) {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            let bins = bins.ok_or_else(trash::NoTrash::error)?;
+            let bins = bins.ok_or_else(trash::no_trash)?;
             match bins.trash_only(path, None) {
                 Ok(t) => {
                     out.inverses.push(Undoable::Trash(t));

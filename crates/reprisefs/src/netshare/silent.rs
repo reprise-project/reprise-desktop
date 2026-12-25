@@ -74,7 +74,9 @@ fn share_at(path: &Path) -> Option<(PathBuf, String)> {
         return share_in(path, &root);
     }
     let mounts = std::fs::read("/proc/self/mountinfo").ok()?;
-    crate::places::gvfs_mounts(&mounts).find_map(|(_, root)| share_in(path, &root))
+    (crate::places::mountinfo(&mounts))
+        .filter(|m| m.is_gvfs())
+        .find_map(|m| share_in(path, &m.point()))
 }
 
 /// [`share_at`] in the gvfs folder `root`: `sftp:host=nas,user=ann` is on server `nas`.

@@ -132,9 +132,9 @@ pub(super) fn mounts() -> Option<Vec<u8>> {
 /// The mount with id `id` in the mount table `info`: its id, which a later mount may get again,
 /// its device's number and its folder.
 fn mount_key(info: &[u8], id: u64) -> Option<Vec<u8>> {
-    let (device, at) = mount_by_id(info, id)?;
-    let mut key = format!("{id} {device} ").into_bytes();
-    key.extend_from_slice(at.as_os_str().as_bytes());
+    let mount = mount_by_id(info, id)?;
+    let mut key = format!("{id} {} ", mount.dev).into_bytes();
+    key.extend_from_slice(mount.point().as_os_str().as_bytes());
     Some(key)
 }
 

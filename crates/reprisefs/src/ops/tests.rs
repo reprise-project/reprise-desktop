@@ -3299,7 +3299,8 @@ fn a_files_mount_id_names_the_mount_it_is_on() {
     let path = t.path().canonicalize().unwrap();
     let id = super::fileio::mount_id(&fs::File::open(&path).unwrap()).expect("a mount id");
     let info = fs::read("/proc/self/mountinfo").unwrap();
-    let point = crate::places::mount_point_by_id(&info, id).expect("the table lists the mount");
+    let mount = crate::places::mount_by_id(&info, id).expect("the table lists the mount");
+    let point = mount.point();
     assert!(path.starts_with(&point), "{} on {}", path.display(), point.display());
 }
 
