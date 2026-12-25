@@ -2,6 +2,7 @@
 //! Authorize and Forget act at once.
 
 use crate::registry::{self, Page};
+use crate::wake::landed;
 use crate::{SettingsApp, pages, take};
 use repriseapp::Reply;
 use reprisebus::bolt::{self, Change, Found};
@@ -103,7 +104,7 @@ impl SettingsApp {
         }
         self.thunderbolt.acting = true;
         self.show_thunderbolt(None);
-        self.start_thunderbolt(move || carry_out(d, change));
+        self.thunderbolt.job = self.spawn_outside(move || carry_out(d, change));
         Reply::redraw()
     }
 
@@ -118,15 +119,10 @@ impl SettingsApp {
             }
         }
         let mut changed = latest.is_some_and(|f| self.thunderbolt_found(f, false));
-        let Some(rx) = &self.thunderbolt.job else {
+        let lost = || Reading { found: self.thunderbolt.found.clone(), failed: None };
+        let Some(done) = landed(&mut self.thunderbolt.job, lost) else {
             return changed;
         };
-        let done = match take(rx) {
-            Ok(None) => return changed,
-            Ok(Some(r)) => r,
-            Err(()) => Reading { found: self.thunderbolt.found.clone(), failed: None },
-        };
-        self.thunderbolt.job = None;
         let acted = std::mem::take(&mut self.thunderbolt.acting);
         if let Some(why) = &done.failed {
             self.fail(why);
@@ -147,11 +143,6 @@ impl SettingsApp {
     }
 
     #[cfg(not(test))]
-    fn start_thunderbolt(&mut self, job: impl FnOnce() -> Reading + Send + 'static) {
-        self.thunderbolt.job = Some(self.spawn(job));
-    }
-
-    #[cfg(not(test))]
     fn start_follow(&mut self) {
         let (tx, rx) = std::sync::mpsc::channel();
         let waker = self.waker.clone();
@@ -169,10 +160,7 @@ impl SettingsApp {
         }
     }
 
-    /// Tests feed `thunderbolt.job` and `thunderbolt.follow` themselves, off the system bus.
-    #[cfg(test)]
-    fn start_thunderbolt(&mut self, _: impl FnOnce() -> Reading + Send + 'static) {}
-
+    /// Tests feed `thunderbolt.follow` themselves, off the system bus.
     #[cfg(test)]
     fn start_follow(&mut self) {
         self.thunderbolt.follows += 1;

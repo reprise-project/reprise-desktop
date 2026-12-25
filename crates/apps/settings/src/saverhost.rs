@@ -144,10 +144,7 @@ impl SettingsApp {
             return false;
         }
         self.away_fresh = true;
-        // Tests leave the system bus alone.
-        if !cfg!(test) {
-            self.away_reading = Some(self.spawn(reprisebus::bluez::paired));
-        }
+        self.away_reading = self.spawn_outside(reprisebus::bluez::paired);
         false
     }
 
