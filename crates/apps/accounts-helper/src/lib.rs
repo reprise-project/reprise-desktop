@@ -274,6 +274,18 @@ pub fn remove_prints(prints: &Path, login: &str) -> Result<(), String> {
     empty(&own, dev, 0).and_then(|()| unlink_at(&top, &name, libc::AT_REMOVEDIR)).map_err(told)
 }
 
+/// logind's flags of lingering accounts, a file per user name.
+pub const LINGER: &str = "/var/lib/systemd/linger";
+
+/// The next account given the name would linger too.
+pub fn remove_linger(dir: &Path, login: &str) -> Result<(), String> {
+    let flag = dir.join(login);
+    match std::fs::remove_file(&flag) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{flag:?}: {}", why(&e))),
+        _ => Ok(()),
+    }
+}
+
 const FOLDER: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
 
 /// Removes what the open folder `dir` holds, up to the first entry that stays.

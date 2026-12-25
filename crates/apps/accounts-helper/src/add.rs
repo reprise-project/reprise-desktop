@@ -101,6 +101,8 @@ pub struct System<'a> {
     pub there: &'a dyn Fn(&Path) -> io::Result<Option<There>>,
     /// [`PRINTS`](crate::PRINTS).
     pub prints: &'a Path,
+    /// [`LINGER`](crate::LINGER).
+    pub linger: &'a Path,
     pub number: &'a dyn Fn() -> Result<u32, String>,
     pub run: &'a Run<'a>,
     pub debian: bool,
@@ -193,6 +195,7 @@ impl Add {
             Err(e) => return Err(nothing(format!("{home:?}: {}", crate::why(&e)))),
         }
         crate::remove_prints(sys.prints, login).map_err(nothing)?;
+        crate::remove_linger(sys.linger, login).map_err(nothing)?;
         let uid = (sys.number)().map_err(nothing)?;
         let number = uid.to_string();
         // adduser takes a name in a word of its own that starts with a dash as an option.
@@ -352,6 +355,7 @@ mod tests {
                     false => super::there(path),
                 },
                 prints: Path::new(NO_BASE),
+                linger: Path::new(NO_BASE),
                 number: &|| Ok(1007),
                 run: &|program, args, stdin| {
                     if program.ends_with(fails) && !fails.is_empty() {
@@ -566,9 +570,11 @@ mod tests {
     }
 
     #[test]
-    fn fingerprints_left_under_the_name_go_before_the_account_is_made() {
+    fn fingerprints_and_lingering_left_under_the_name_go_before_the_account_is_made() {
         let d = tempfile::tempdir().unwrap();
         let (mia_s, leo_s) = (d.path().join("mia"), d.path().join("leo"));
+        let flags = tempfile::tempdir().unwrap();
+        let (mia_lingers, leo_lingers) = (flags.path().join("mia"), flags.path().join("leo"));
         let add = |debian| {
             let made = std::cell::Cell::new(false);
             let system = System {
@@ -577,9 +583,10 @@ mod tests {
                 },
                 there: &|_| Ok(made.get().then_some(There { folder: true, uid: 1007 })),
                 prints: d.path(),
+                linger: flags.path(),
                 number: &|| Ok(1007),
                 run: &|program, _, _| {
-                    assert!(!mia_s.exists(), "gone before {program}");
+                    assert!(!mia_s.exists() && !mia_lingers.exists(), "gone before {program}");
                     made.set(true);
                     Ok(())
                 },
@@ -594,9 +601,18 @@ mod tests {
                 std::fs::create_dir_all(of.join("driver/0")).unwrap();
                 std::fs::write(of.join("driver/0/7"), "print").unwrap();
             }
+            for of in [&mia_lingers, &leo_lingers] {
+                std::fs::write(of, "").unwrap();
+            }
             assert_eq!(add(debian), (Ok(()), true));
-            assert!(leo_s.join("driver/0/7").exists());
+            assert!(leo_s.join("driver/0/7").exists() && leo_lingers.exists());
         }
+        // Nothing removes a folder there.
+        std::fs::create_dir(&mia_lingers).unwrap();
+        let (done, made) = add(false);
+        assert_eq!(done.unwrap_err().0, Reached::Nothing);
+        assert!(!made, "no account while it may linger");
+        std::fs::remove_dir(&mia_lingers).unwrap();
         std::os::unix::fs::symlink(&leo_s, &mia_s).unwrap();
         let (done, made) = add(false);
         assert_eq!(done.unwrap_err().0, Reached::Nothing);
