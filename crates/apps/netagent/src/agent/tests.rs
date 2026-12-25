@@ -2638,8 +2638,7 @@ fn a_mark_write_that_stalls_does_not_hold_the_reply() {
 fn a_state_folder_read_late_counts_every_profile_shared_until_it_lands() {
     let home = marks_dir("late-home");
     let _ = std::fs::remove_dir_all(&home);
-    let dir = statefile::dir(&home);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = statefile::dir(&home).unwrap();
     let machine = "c".repeat(32);
     std::fs::write(dir.join(format!("netagent-shared-{machine}")), "u-old\n").unwrap();
     let kept = Kept::new(Shared::default());
@@ -2678,33 +2677,11 @@ fn a_save_while_the_marks_are_unknown_keeps_no_merged_key() {
     assert_eq!(keys(&w).len(), 1, "kept once the marks are known");
 }
 
-/// Another user may plant the state folder as a link to theirs.
-#[test]
-fn a_linked_state_folder_keeps_no_marks_or_notes() {
-    let home = marks_dir("linked-home");
-    let _ = std::fs::remove_dir_all(&home);
-    let theirs = home.join("theirs");
-    std::fs::create_dir_all(&theirs).unwrap();
-    let machine = "0123456789abcdef0123456789abcdef";
-    std::fs::write(theirs.join(format!("netagent-pins-{machine}")), "u-1 802-1x pin\n").unwrap();
-    std::os::unix::fs::symlink(&theirs, statefile::dir(&home)).unwrap();
-    let state = open_state(Some(home.clone()), Some(machine.into()));
-    assert!(state.marks.is_none() && state.notes.is_none(), "unknown");
-    let kept = Kept::new(Shared::default());
-    assert!(kept.apply(state).is_none());
-    assert!(lock(&kept.expected).counts_shared("u-any"), "fails closed");
-    let left: Vec<_> =
-        (std::fs::read_dir(&theirs).unwrap()).map(|e| e.unwrap().file_name()).collect();
-    assert_eq!(left.len(), 1, "nothing is written through the link: {left:?}");
-    let _ = std::fs::remove_dir_all(&home);
-}
-
 #[test]
 fn the_state_read_at_start_is_this_computers_and_the_marks_from_before() {
     let home = marks_dir("start-home");
     let _ = std::fs::remove_dir_all(&home);
-    let dir = statefile::dir(&home);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = statefile::dir(&home).unwrap();
     let (here, there) = ("a".repeat(32), "b".repeat(32));
     std::fs::write(dir.join("netagent-shared"), "u-old\nu-1\n").unwrap();
     std::fs::write(dir.join(format!("netagent-shared-{here}")), "u-1\n").unwrap();
@@ -2721,14 +2698,13 @@ fn the_state_read_at_start_is_this_computers_and_the_marks_from_before() {
 
 #[test]
 fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
-    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::os::unix::fs::PermissionsExt;
     let machine = "d".repeat(32);
     let unknown = |home: &std::path::Path| {
         let kept = Kept::new(Shared::default());
         kept.apply(open_state(Some(home.to_owned()), Some(machine.clone())));
         let marked = lock(&kept.expected).counts_shared("u-any");
-        // The write takes the lock on a thread of its own, creating the lock file; it must end
-        // before the test replaces that file.
+        // Waited for, so the write can't replace the file the test puts there next.
         let _ = kept.marks.queue(["u-1".to_owned()]).recv_blocking();
         marked && !kept.marks.has_file()
     };
@@ -2738,18 +2714,7 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     assert!(unknown(&home), "the state home is a file: the folder can't be opened");
     std::fs::remove_file(&home).unwrap();
     assert!(!unknown(&home), "a fresh folder is empty");
-    let dir = statefile::dir(&home);
-    let lock_at = dir.join(format!(".netagent-shared-{machine}.lock"));
-    std::fs::remove_file(&lock_at).unwrap();
-    let c = std::ffi::CString::new(lock_at.as_os_str().as_encoded_bytes()).unwrap();
-    // SAFETY: a NUL-terminated path.
-    let made = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
-    let err = std::io::Error::last_os_error();
-    assert_eq!(made, 0, "a fifo at the lock path: {err}");
-    assert!(unknown(&home), "a lock that isn't this user's regular file");
-    assert!(std::fs::symlink_metadata(&lock_at).unwrap().file_type().is_fifo(), "left alone");
-    std::fs::remove_file(&lock_at).unwrap();
-    let marks_at = dir.join(format!("netagent-shared-{machine}"));
+    let marks_at = statefile::dir(&home).unwrap().join(format!("netagent-shared-{machine}"));
     std::fs::write(&marks_at, "u-old\n").unwrap();
     std::fs::set_permissions(&marks_at, std::fs::Permissions::from_mode(0o000)).unwrap();
     assert!(unknown(&home), "a marks file that can't be read");

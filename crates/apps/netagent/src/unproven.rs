@@ -6,9 +6,9 @@
 //! The user's sessions share the file: a try holds its lock and acts only while the note's line,
 //! tag included, is still there, and a newer note for the setting replaces it.
 
-use std::sync::Arc;
+use std::path::Path;
 
-use crate::statefile::{Folder, Held, StateFile};
+use crate::statefile::StateFile;
 
 /// Waiting to be made never saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,8 +77,8 @@ impl Pending {
     }
 }
 
-pub fn file(folder: &Arc<Folder>, machine: &str) -> StateFile {
-    folder.file(&format!("netagent-pins-{machine}"))
+pub fn file(dir: &Path, machine: &str) -> StateFile {
+    StateFile(dir.join(format!("netagent-pins-{machine}")))
 }
 
 /// A uuid, setting or key name as NetworkManager writes them.
@@ -183,8 +183,8 @@ pub enum Unheld {
     Busy,
 }
 
-pub fn hold(file: &StateFile, p: &Pending) -> Result<Held, Unheld> {
-    let held = file.lock().and_then(|held| Ok((file.read().known()?, held)));
+pub fn hold(file: &StateFile, p: &Pending) -> Result<reprisefs::flock::Locked, Unheld> {
+    let held = file.lock().and_then(|held| Ok((file.read()?, held)));
     match held {
         Ok((text, held)) => match parse(&text).iter().any(|q| q.same(p)) {
             true => Ok(held),
@@ -199,7 +199,7 @@ pub fn hold(file: &StateFile, p: &Pending) -> Result<Held, Unheld> {
 
 /// Lines that don't read as a note are skipped.
 pub fn load(file: &StateFile) -> std::io::Result<Vec<Pending>> {
-    file.read().known().map(|text| parse(&text))
+    file.read().map(|text| parse(&text))
 }
 
 #[cfg(test)]
