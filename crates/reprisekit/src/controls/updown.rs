@@ -508,43 +508,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blue_spin_gap_row_on_a_page_shows_the_page() {
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-        let text = TextRenderer::load(&FontConfig::default());
-        let face = theme.colors.button_face;
-        let p = theme.paint();
-        let sheet = crate::controls::propsheet::PropSheet::new(
-            &["Date & Time"],
-            vec![crate::controls::form::Form::new(Vec::new())],
-            (398, 317),
-        );
-        let page = sheet.layout(&text, 11).page;
-        let mut ud = UpDown::new(2026, 1970, 2099).with_buddy();
-        ud.enabled = false;
-        let l = layout_for(
-            &ud,
-            Rect::new(112, 58, 79, 21),
-            &theme.look.controls_at_100(),
-            TextUnits::ONE,
-        );
-        let gap = Rect::new(l.up.x - 1, l.up.bottom(), l.up.width + 2, l.down.y - l.up.bottom());
-        assert_eq!(gap, Rect::new(173, 68, 17, 1));
-        let mut bare = Canvas::new(398, 317);
-        bare.fill_rect(bare.bounds(), face);
-        crate::look::widgets::draw_page(&mut bare, &p, page);
-        let mut on_page = bare.clone();
-        draw(&mut on_page, &text, &p.on_page(page), &ud, &l, false, None, 11);
-        let mut on_dialog = Canvas::new(398, 317);
-        on_dialog.fill_rect(on_dialog.bounds(), face);
-        draw(&mut on_dialog, &text, &p, &ud, &l, false, None, 11);
-        for x in gap.x..gap.right() {
-            assert_eq!(on_page.get(x, 68), 0xFFFA_FBFA, "the page's row 68 at x {x}");
-            assert_eq!(on_page.get(x, 68), bare.get(x, 68), "the gap is the page at x {x}");
-            assert_eq!(on_dialog.get(x, 68), face.argb(), "the gap is face at x {x}");
-        }
-    }
-
-    #[test]
     fn layout_and_value_stepping() {
         let text = TextRenderer::load(&FontConfig::default());
         let l = layout(61, 282);

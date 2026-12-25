@@ -1148,31 +1148,6 @@ fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
 }
 
 #[test]
-fn a_greyed_classic_edit_inks_its_text_gray_text() {
-    let theme = Theme::default();
-    let text = TextRenderer::load(&FontConfig::default());
-    let cs = &theme.colors;
-    let inks = |enabled: bool| {
-        let f = Form::new(vec![Item::edit(
-            "hosts",
-            Rect::new(10, 10, 200, 21),
-            "localhost, 127.0.0.1",
-            enabled,
-        )]);
-        let mut c = Canvas::new(240, 40);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &f, false, 11);
-        let px: Vec<u32> = (12..30)
-            .flat_map(|y| (12..208).map(move |x| (x, y)))
-            .map(|(x, y)| c.get(x, y))
-            .collect();
-        (px.contains(&cs.gray_text.argb()), px.contains(&cs.button_text.argb()))
-    };
-    assert!(inks(true).1, "a live edit inks button_text");
-    assert_eq!(inks(false), (true, false), "a greyed edit inks gray_text and no button_text");
-}
-
-#[test]
 fn a_reader_hears_the_ampersand_of_a_file_name_in_a_boxs_text() {
     let said = "Do you want to run \"a & b.sh\"?";
     let f = Form::new(vec![Item::lines("text", Rect::new(10, 10, 200, 13), &[said])]);

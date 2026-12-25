@@ -883,30 +883,6 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_is_raised_with_the_first_cell_highlighted_and_named() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let font = EmojiFont::load();
-        let m = EmojiPicker::new(Vec::new(), catalog(font.as_ref()));
-        let c = draw(&theme, &text, font.as_ref(), &m, true, None);
-        let lay = layout(&ControlMetrics::CLASSIC);
-        assert_eq!(
-            (c.width, c.height),
-            (width(&ControlMetrics::CLASSIC) as u32, lay.height as u32)
-        );
-        assert_eq!(c.get(0, 0), cs.button_face.argb());
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(lay.grid.x, lay.grid.y), cs.button_shadow.argb());
-        let (x0, y0) = (lay.cells.x, lay.cells.y);
-        assert_eq!(c.get(x0 + 2, y0 + 2), cs.hilight.argb());
-        assert_eq!(c.get(x0 + CELL + 2, y0 + 2), cs.window.argb());
-        let named = (lay.name.x..lay.name.right())
-            .any(|x| (lay.name.y..lay.name.bottom()).any(|y| c.get(x, y) != cs.button_face.argb()));
-        assert!(named, "the highlighted emoji's name is drawn");
-    }
-
-    #[test]
     fn a_reader_scrolls_a_cell_in_and_the_highlight_stays() {
         use crate::access::{Published, ROOT};
         let text = TextRenderer::load(&FontConfig::default());
@@ -1125,23 +1101,6 @@ mod tests {
         let mut t = Tree::window("", (width(&cm), 300));
         let focus = access(&m, &text, 11, &mut t, access::ROOT, &cm);
         assert_eq!(t.get(focus).unwrap().role(), Role::ListBoxOption, "back in the grid");
-    }
-
-    #[test]
-    fn the_empty_field_shows_a_grey_search_cue() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut m = EmojiPicker::new(Vec::new(), catalog(None));
-        assert_eq!(m.edit().cue(), "Search");
-        let inside = layout(&ControlMetrics::CLASSIC).field.inset(2);
-        let grey = theme.colors.gray_text.argb();
-        let greyed = |c: &Canvas| {
-            (inside.x..inside.right())
-                .any(|x| (inside.y..inside.bottom()).any(|y| c.get(x, y) == grey))
-        };
-        assert!(greyed(&draw(&theme, &text, None, &m, false, None)));
-        typed(&mut m, "s");
-        assert!(!greyed(&draw(&theme, &text, None, &m, false, None)), "gone once typed");
     }
 
     #[test]

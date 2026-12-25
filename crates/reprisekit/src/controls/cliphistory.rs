@@ -402,8 +402,10 @@ mod tests {
             for scale in [1, 2] {
                 let theme = crate::interfaces::theme_for(look).with_text_size(200).scaled(scale);
                 let text = TextRenderer::load(&theme.fonts);
-                let c = draw(&theme, &text, &m, true, None);
-                got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
+                for (state, m) in [("", &m), (" empty", &ClipHistory::new(Vec::new()))] {
+                    let c = draw(&theme, &text, m, true, None);
+                    got.push((format!("{look:?}{state}@{scale}"), crate::pins::fnv(&c)));
+                }
             }
         }
         crate::pins::check("clip_history_text_200", &got);
@@ -666,42 +668,6 @@ mod tests {
         typed(&mut m, "24");
         assert_eq!(m.list.items.len(), 1);
         assert_eq!(layout(&m, &ControlMetrics::CLASSIC).list.height, 10 * 17 + 4);
-    }
-
-    #[test]
-    fn the_panel_is_raised_with_a_sunken_field_and_a_highlighted_first_row() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut thumb = Canvas::new(16, 16);
-        thumb.fill_rect(thumb.bounds(), crate::theme::Color::rgb(0, 128, 0));
-        let mut r = rows(&["hello", "Image, 640x480"]);
-        r[1].icon = Some(thumb);
-        let m = ClipHistory::new(r);
-        let c = draw(&theme, &text, &m, true, None);
-        let lay = layout(&m, &ControlMetrics::CLASSIC);
-        assert_eq!((c.width, c.height), (W as u32, lay.height as u32));
-        assert_eq!(c.get(0, 0), cs.button_face.argb());
-        assert_eq!(c.get(1, 1), cs.button_hilight.argb());
-        assert_eq!(c.get(W - 1, lay.height - 1), cs.button_dk_shadow.argb());
-        assert_eq!(c.get(4, 4), cs.button_shadow.argb());
-        assert_eq!(c.get(4 + 100, 4 + 10), cs.window.argb());
-        // The list box: sunken at (4, 29), rows from (6, 31).
-        assert_eq!(c.get(4, 29), cs.button_shadow.argb());
-        assert_eq!(c.get(26, 31 + 2), cs.hilight.argb());
-        assert_eq!(c.get(26, 31 + 17 + 2), cs.window.argb());
-        assert_eq!(c.get(9 + 8, 31 + 17 + 8), crate::theme::Color::rgb(0, 128, 0).argb());
-    }
-
-    #[test]
-    fn an_empty_history_says_so_in_grey() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let m = ClipHistory::new(Vec::new());
-        let c = draw(&theme, &text, &m, false, None);
-        let grey = theme.colors.gray_text.argb();
-        let found = (9..200).any(|x| (31..48).any(|y| c.get(x, y) == grey));
-        assert!(found, "the empty label draws in gray_text");
     }
 
     #[test]

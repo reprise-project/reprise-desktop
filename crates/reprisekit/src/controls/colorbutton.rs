@@ -328,64 +328,12 @@ mod tests {
                 let (a, z) = (*tip.iter().min().unwrap(), *tip.iter().max().unwrap());
                 assert!((a - (h - 1 - z)).abs() <= s, "{look:?} x{s}: arrow rows {a}..={z} of {h}");
                 got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
+                let greyed = ColorButton { enabled: false, ..b.clone() };
+                draw(&mut c, &p, button, &greyed);
+                got.push((format!("{look:?} greyed {s}"), crate::pins::fnv(&c)));
             }
         }
         crate::pins::check("colorbutton/grown", &got);
-    }
-
-    #[test]
-    fn a_blue_colour_button_is_a_push_button_with_its_box_line_and_arrow() {
-        use crate::interface::Interface;
-        use crate::interfaces::theme_for;
-        let theme = theme_for(Interface::Blue);
-        let fill = Color::rgb(0x00, 0x4E, 0x98);
-        let b = ColorButton::new(fill, vec![fill]);
-        let (x0, y0) = (3, 3);
-        let mut c = Canvas::new(81, 27);
-        c.fill_rect(c.bounds(), Color::rgb(0xF4, 0xF3, 0xEE));
-        draw(&mut c, &theme.paint(), Rect::new(x0, y0, 75, 21), &b);
-        let at = |x: i32, y: i32| c.get(x0 + x, y0 + y);
-        let border = crate::blue::Variant::Blue.scheme().push_button.normal.across[0].1.argb();
-        let black = 0xFF00_0000;
-        for (x, y) in [(5, 1), (40, 1), (40, 19), (1, 10), (73, 10)] {
-            assert_eq!(at(x, y), border, "the push button's border at ({x}, {y})");
-        }
-        for (x, y) in [(6, 5), (58, 5), (6, 15), (58, 15), (30, 5), (30, 15)] {
-            assert_eq!(at(x, y), black, "the box's ring at ({x}, {y})");
-        }
-        assert_ne!(at(5, 10), black, "the box starts at x 6");
-        assert_ne!(at(59, 10), black, "the box ends at x 58");
-        assert_ne!(at(30, 4), black, "the box starts at row 5");
-        assert_ne!(at(30, 16), black, "the box ends at row 15");
-        assert_eq!(at(7, 6), fill.argb(), "the colour inside the ring");
-        assert_eq!(at(57, 14), fill.argb(), "the colour inside the ring");
-        let shadow = theme.colors.button_shadow.argb();
-        for y in 5..16 {
-            assert_eq!(at(62, y), shadow, "the line's shadow at row {y}");
-            assert_eq!(at(63, y), 0xFFFF_FFFF, "the line's hilight at row {y}");
-        }
-        assert_ne!(at(62, 4), shadow, "the line starts at row 5");
-        assert_ne!(at(62, 16), shadow, "the line ends at row 15");
-        for (row, x0a, w) in [(9, 65, 5), (10, 66, 3), (11, 67, 1)] {
-            for x in x0a - 1..x0a + w + 1 {
-                let inside = (x0a..x0a + w).contains(&x);
-                assert_eq!(at(x, row) == black, inside, "arrow at ({x}, {row})");
-            }
-        }
-    }
-
-    #[test]
-    fn a_greyed_blue_colour_button_draws_the_greyed_push_button() {
-        use crate::interface::Interface;
-        use crate::interfaces::theme_for;
-        let theme = theme_for(Interface::Blue);
-        let mut b = ColorButton::new(Color::rgb(0, 0, 0), vec![]);
-        b.enabled = false;
-        let mut c = Canvas::new(81, 27);
-        draw(&mut c, &theme.paint(), Rect::new(3, 3, 75, 21), &b);
-        let greyed = crate::blue::Variant::Blue.scheme().push_button.disabled.rim;
-        assert_eq!(c.get(3 + 40, 3 + 1), greyed.argb(), "the greyed border");
-        assert_eq!(c.get(3 + 67, 3 + 9), theme.colors.button_shadow.argb(), "the arrow greys");
     }
 
     #[test]

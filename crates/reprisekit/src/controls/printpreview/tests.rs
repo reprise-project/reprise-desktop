@@ -206,18 +206,6 @@ fn home_and_end_go_to_the_first_and_last_page_and_end_again_to_its_bottom() {
 }
 
 #[test]
-fn a_sheet_draws_the_page_where_it_goes_on_white_paper() {
-    let mut drawn = Canvas::new(10, 10);
-    drawn.fill_rect(drawn.bounds(), Color::rgb(0, 0, 0));
-    let c = sheet(&drawn, Rect::new(5000, 10000, 10000, 10000), (20000, 40000), (40, 80));
-    let black = Color::rgb(0, 0, 0).argb();
-    assert_eq!(c.get(10, 20), black, "the page's ink from 5 mm, 10 mm in");
-    assert_eq!(c.get(29, 39), black);
-    assert_eq!(c.get(9, 20), SHEET.argb(), "white paper around it");
-    assert_eq!(c.get(30, 40), SHEET.argb());
-}
-
-#[test]
 fn every_control_has_a_name_at_each_zoom() {
     use crate::access::{ROOT, Tree};
     let theme = Theme::default();

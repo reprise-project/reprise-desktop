@@ -1,3 +1,6 @@
 Classic 0cc2c68f7b857c09 ec7ccfcada7b6f2c
+Classic greyed 5e0c4b4fefb4a289 7e3809c93831312c
 Blue a95615ef07d3140f 78adbed1571a5340
+Blue greyed 1c190ea5b3d51531 59791955ce998b7c
 Glass 4d3c3265f5f5e429 dbceda1ac1f3bac6
+Glass greyed 86de914f81f7946b 6287d0d9cfa47ffe

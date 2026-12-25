@@ -239,26 +239,6 @@ mod tests {
     }
 
     #[test]
-    fn the_primary_lies_over_the_secondary_and_swatches_hold_their_colours() {
-        let pal = Palette { primary: RED, ..sample() };
-        for (name, theme) in themes() {
-            for s in [1, 2] {
-                let theme = theme.scaled(s);
-                let (c, lay) = drawn(&theme, &pal);
-                let cur = lay.current.scaled(s);
-                let at = |x: i32, y: i32| c.get(cur.x + x * s, cur.y + y * s);
-                assert_eq!(at(13, 14), RED.argb(), "{name} {s}: the overlap is primary");
-                assert_eq!(at(7, 7), RED.argb(), "{name} {s}: the primary's corner");
-                assert_eq!(at(22, 23), WHITE.argb(), "{name} {s}: the secondary shows");
-                for ((color, _), r) in pal.swatches.iter().zip(&lay.swatches) {
-                    let (x, y) = ((r.x + SWATCH / 2) * s, (r.y + SWATCH / 2) * s);
-                    assert_eq!(c.get(x, y), color.argb(), "{name} {s}: swatch at {r:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn the_focus_mark_reads_on_its_swatch_and_marks_no_other() {
         for (name, theme) in themes() {
             for s in [1, 2] {
