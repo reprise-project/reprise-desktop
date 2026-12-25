@@ -25,7 +25,7 @@ const CURSOR_METADATA: u32 = 4;
 /// portal is stuck. One that has yet to start takes longer than [`reprisebus::METHOD_TIMEOUT`].
 const ANSWER: Duration = Duration::from_secs(30);
 
-/// A started session: the shared screens, the EIS socket and the allowed input devices.
+/// A started session: the shared screens and the EIS socket.
 /// Dropping it closes the session.
 pub struct Grant {
     /// One PipeWire connection per screen, in `screens` order.
@@ -34,8 +34,6 @@ pub struct Grant {
     pub screens: Vec<Screen>,
     pub eis_fd: OwnedFd,
     pub session: OwnedObjectPath,
-    pub keyboard: bool,
-    pub pointer: bool,
 }
 
 /// A shared output: its PipeWire node and logical place in the layout.
@@ -162,15 +160,7 @@ async fn start(conn: &Connection, session: &OwnedObjectPath) -> Result<Grant, St
         pw_fds.push(fd(conn, SCREENCAST, "OpenPipeWireRemote", session).await?);
     }
     let eis_fd = fd(conn, REMOTE, "ConnectToEIS", session).await?;
-    let devices = started.devices.unwrap_or(KEYBOARD | POINTER);
-    Ok(Grant {
-        pw_fds,
-        screens,
-        eis_fd,
-        session: session.clone(),
-        keyboard: devices & KEYBOARD != 0,
-        pointer: devices & POINTER != 0,
-    })
+    Ok(Grant { pw_fds, screens, eis_fd, session: session.clone() })
 }
 
 fn screens(streams: Option<Vec<(u32, StreamProps)>>) -> Result<Vec<Screen>, String> {
@@ -234,7 +224,6 @@ fn already_closed(e: &zbus::Error) -> bool {
 #[derive(DeserializeDict, Type)]
 #[zvariant(signature = "a{sv}")]
 struct StartResults {
-    devices: Option<u32>,
     streams: Option<Vec<(u32, StreamProps)>>,
 }
 
@@ -282,8 +271,6 @@ pub(crate) mod tests {
             }],
             eis_fd: null(),
             session: OwnedObjectPath::try_from("/org/reprise/test/session").unwrap(),
-            keyboard: true,
-            pointer: true,
         }
     }
 
@@ -358,10 +345,7 @@ pub(crate) mod tests {
         };
         let streams =
             vec![(52u32, stream(1920, 1280, "DP-2")), (47u32, stream(0, 1920, "HDMI-A-1"))];
-        let results = HashMap::from([
-            ("devices", Variant::from(KEYBOARD)),
-            ("streams", Variant::from(streams)),
-        ]);
+        let results = HashMap::from([("streams", Variant::from(streams))]);
         let bytes = to_bytes(Context::new(LE, 0), &results).unwrap();
         let (started, _): (StartResults, _) = bytes.deserialize().unwrap();
         let screen = |node, x, width, name: &str| Screen {
@@ -459,10 +443,10 @@ pub(crate) mod tests {
                     ("size", Variant::from((1920, 1080))),
                 ])
             };
-            let results = HashMap::from([
-                ("devices", Variant::from(KEYBOARD | POINTER)),
-                ("streams", Variant::from(vec![(63u32, stream(0)), (74u32, stream(1920))])),
-            ]);
+            let results = HashMap::from([(
+                "streams",
+                Variant::from(vec![(63u32, stream(0)), (74u32, stream(1920))]),
+            )]);
             answer(conn, &hdr, &options, results).await
         }
 

@@ -134,23 +134,17 @@ fn keysym(point: u32) -> Option<u32> {
 pub struct Locks {
     pub caps: bool,
     pub num: bool,
-    pub scroll: bool,
 }
 
 const CAPS_LOCK: u32 = 58;
 const NUM_LOCK: u32 = 69;
-const SCROLL_LOCK: u32 = 70;
 
 /// The evdev keys to tap so that `current` becomes `wanted`.
 pub fn sync_toggles(current: Locks, wanted: Locks) -> Vec<u32> {
-    [
-        (current.caps != wanted.caps, CAPS_LOCK),
-        (current.num != wanted.num, NUM_LOCK),
-        (current.scroll != wanted.scroll, SCROLL_LOCK),
-    ]
-    .into_iter()
-    .filter_map(|(differs, key)| differs.then_some(key))
-    .collect()
+    [(current.caps != wanted.caps, CAPS_LOCK), (current.num != wanted.num, NUM_LOCK)]
+        .into_iter()
+        .filter_map(|(differs, key)| differs.then_some(key))
+        .collect()
 }
 
 #[cfg(test)]
@@ -208,7 +202,7 @@ mod tests {
 
     #[test]
     fn sync_taps_only_what_differs() {
-        let current = Locks { caps: true, num: true, scroll: false };
+        let current = Locks { caps: true, num: true };
         let wanted = Locks { caps: false, ..current };
         assert_eq!(sync_toggles(current, wanted), vec![58]);
     }
