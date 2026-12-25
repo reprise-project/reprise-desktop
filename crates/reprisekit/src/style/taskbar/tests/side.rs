@@ -81,75 +81,6 @@ fn side_bar(
 }
 
 #[test]
-fn a_side_blue_bar_lays_its_bar_and_well_on_their_side_under_upright_buttons() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let start = TextRenderer::load(&s.start_text.font());
-    let px = s.taskbar.task_icon;
-    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), px);
-    for edge in [Edge::Left, Edge::Right] {
-        let (c, l) = side_bar(Interface::Blue, edge, &[1, 1], None);
-        let (w, h) = (l.width, l.height);
-        assert_eq!(l.notification.width, w, "{edge:?}: the well a block across the column");
-        assert!(!l.icons_only, "{edge:?}: labelled at Start's width");
-        let mut want = Canvas::new(w as u32, h as u32);
-        want.with_transposed(Rect::new(0, 0, w, h), edge == Edge::Left, |a| {
-            s.draw(a, Rect::new(0, 0, h, w), Part::Taskbar, State::Normal, 1);
-            s.draw(a, l.to_along(l.notification), Part::TrayArea, State::Normal, 1);
-        });
-        s.draw(&mut want, l.start, Part::StartButton, State::Normal, 1);
-        let mut st = state_with_tasks(&["", ""]);
-        st.start_icon = Some(clear_start_logo());
-        draw_start_pill(&mut want, s, &start, l.start, &st, 0, 1);
-        for r in &l.tasks {
-            s.draw(&mut want, *r, Part::TaskButton, State::Normal, 1);
-            want.blit_canvas(r.x + 10 + (16 - px) / 2, r.y + (r.height - px) / 2, &icon);
-        }
-        s.draw(&mut want, l.show_desktop.unwrap(), Part::TaskButton, State::Normal, 1);
-        assert_eq!(
-            same_columns(&c, &want, 0..w),
-            Ok(()),
-            "{edge:?}: the bar and the well on their side; Start, the buttons and the strip upright"
-        );
-    }
-}
-
-#[test]
-fn a_side_glass_bar_lays_its_bar_well_and_strip_on_their_side_under_upright_buttons() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), 32);
-    for edge in [Edge::Left, Edge::Right] {
-        let (c, l) = side_bar(Interface::Glass, edge, &[1, 1, 1], None);
-        let (w, h) = (l.width, l.height);
-        let left = edge == Edge::Left;
-        assert!(l.icons_only, "{edge:?}: one slot, icons only");
-        let strip = l.show_desktop.unwrap();
-        assert_eq!(strip, Rect::new(0, 585, w, 15), "{edge:?}: 15 px across the column, last");
-        let mut want = Canvas::new(w as u32, h as u32);
-        want.with_transposed(Rect::new(0, 0, w, h), left, |a| {
-            s.draw(a, Rect::new(0, 0, h, w), Part::Taskbar, State::Normal, 1);
-            s.draw(a, l.to_along(l.notification), Part::TrayArea, State::Normal, 1);
-        });
-        s.draw(&mut want, l.start, Part::StartButton, State::Normal, 1);
-        for r in &l.tasks {
-            s.draw(&mut want, *r, Part::TaskButton, State::Normal, 1);
-            want.blit_canvas(r.x + 14, r.y + 4, &icon);
-        }
-        want.clear_rect(strip);
-        want.with_transposed(strip, left, |a| {
-            let at = Rect::new(0, 0, strip.height, strip.width);
-            s.draw(a, at, Part::ShowDesktop, State::Normal, 1)
-        });
-        assert_eq!(
-            same_columns(&c, &want, 0..w),
-            Ok(()),
-            "{edge:?}: the bar, the well and the strip on their side; the orb and the buttons upright"
-        );
-    }
-}
-
-#[test]
 fn a_glass_column_draws_its_buttons_icon_only_below_70_px() {
     let glass = theme_for(Interface::Glass);
     let mut small = theme_for(Interface::Glass);
@@ -205,87 +136,6 @@ fn on_a_side_bar_a_lit_idle_glass_pin_has_its_light_down_its_outer_side() {
             "{edge:?}: lit down its outer side"
         );
         assert_eq!(lit.get(inner, y), rest.get(inner, y), "{edge:?}: not on its inner side");
-    }
-}
-
-fn slot_ends(s: &Style, c: &mut Canvas, slot: Rect, state: State) {
-    for x in [slot.x, slot.right() - 2] {
-        let at = Rect::new(x, slot.y, 2, slot.height);
-        s.draw(c, at, Part::SlotEdge, state, 1);
-    }
-}
-
-#[test]
-fn on_a_side_bar_a_lit_idle_glass_pin_turns_its_edges_and_band_across_its_ends() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let t = s.taskbar.side_default(&theme.metrics);
-    let bar = |edge: Edge, hover: Hover| {
-        let (hot, held) = hover.hot_held();
-        side_bar_with(&theme, s, edge, t, 0, &[0, 1], "", |st| {
-            st.task_hot = hot;
-            st.task_pressed = held;
-        })
-    };
-    for edge in [Edge::Left, Edge::Right] {
-        let (rest, l) = bar(edge, Hover::None);
-        let r = l.tasks[0];
-        let px = s.taskbar.task_icon;
-        let icon =
-            Rect::new(r.x + (r.width - px) / 2 - 1, r.y + (r.height - px) / 2 - 1, px + 3, px + 3);
-        for (hover, state) in [(Hover::Hot, State::Hot), (Hover::Held, State::Pressed)] {
-            let got = bar(edge, hover).0;
-            let mut want = rest.clone();
-            if state == State::Pressed {
-                want = turned(&want, r, edge, |c, p| {
-                    let band = Rect::new(2, 0, p.width - 4, p.height);
-                    s.draw(c, band, Part::SlotBand, State::Pressed, 1)
-                });
-            }
-            want = turned(&want, r, edge, |c, p| slot_ends(s, c, p, state));
-            want = turned(&want, r, edge, |c, p| {
-                let foot = Rect::new(p.width / 2 - 30, p.height - 7, 60, 7);
-                s.draw(c, foot, Part::SlotLight, state, 1)
-            });
-            for y in r.y..r.bottom() {
-                for x in r.x..r.right() {
-                    if icon.contains(x, y) {
-                        continue;
-                    }
-                    assert_eq!(
-                        got.get(x, y),
-                        want.get(x, y),
-                        "{edge:?} {state:?} ({x}, {y}): the band, the edges and the light turned"
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn on_a_side_bar_the_hot_glass_pager_cell_turns_its_edges_across_its_ends() {
-    use crate::taskbar::PagerMark;
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let t = s.taskbar.side_default(&theme.metrics);
-    for edge in [Edge::Left, Edge::Right] {
-        let bar = |hot: Option<usize>| {
-            side_bar_with(&theme, s, edge, t, 4, &[], "", |st| {
-                st.pager_mark = PagerMark::Light;
-                st.pager[0].current = true;
-                st.pager_hot = hot;
-            })
-        };
-        let (rest, l) = bar(None);
-        let (got, _) = bar(Some(1));
-        let r = l.pager[1];
-        let want = turned(&rest, r, edge, |c, p| slot_ends(s, c, p, State::Hot));
-        assert_eq!(
-            pixels(&got, r),
-            pixels(&want, r),
-            "{edge:?}: the cell's edges across its top and foot"
-        );
     }
 }
 
@@ -413,42 +263,12 @@ fn a_side_bar_draws_its_more_cell_with_the_double_chevron() {
     assert_ne!(c.get(x0 + 5, mid), ink, "the gap between them");
 }
 
-#[test]
-fn a_side_blue_bars_more_cell_is_a_task_button_at_rest_with_the_double_chevron() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let (c, l) = side_bar(Interface::Blue, Edge::Left, &[1; 30], None);
-    let r = l.more.expect("thirty 25 px buttons overrun a 600 px column");
-    let mut bare = l.clone();
-    bare.more = None;
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut want = Canvas::new(l.width as u32, l.height as u32);
-    let st = state_with_tasks(&[""; 30]);
-    draw_taskbar(&mut want, s, &theme, &text, &start, &bare, &st);
-    s.draw(&mut want, r, Part::TaskButton, State::Normal, 1);
-    crate::taskbar::draw_more(&mut want, r, s.bar_text, 1);
-    let cell = |c: &Canvas| {
-        (r.y..r.bottom())
-            .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(cell(&c), cell(&want));
-    assert_eq!(
-        c.get(r.x + (r.width - 10) / 2, r.y + r.height / 2),
-        s.bar_text.argb(),
-        "the first >'s back in the bar's ink"
-    );
-}
-
 fn bar_with_popup_cells(
-    interface: Interface,
     edge: Edge,
-    tasks: usize,
     cells: impl Fn(&mut TaskbarState),
 ) -> (Canvas, Canvas, TaskbarLayout) {
     use crate::taskbar::{Bands, BarSpan, ClockText};
-    let theme = theme_for(interface);
+    let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
     let span = BarSpan {
         edge,
@@ -459,7 +279,7 @@ fn bar_with_popup_cells(
             theme.metrics.taskbar_height
         },
     };
-    let counts = TaskbarCounts { tasks, tray: 1, chevron: true, ..TaskbarCounts::default() };
+    let counts = TaskbarCounts { tray: 1, chevron: true, ..TaskbarCounts::default() };
     let l = TaskbarLayout::compute_on(
         &theme.metrics,
         &s.taskbar,
@@ -476,9 +296,8 @@ fn bar_with_popup_cells(
         draw_taskbar(&mut c, s, &theme, &text, &start, l, st);
         c
     };
-    let mut st = state_with_tasks(&vec![""; tasks]);
+    let mut st = state_with_tasks(&[]);
     let mut bare = l.clone();
-    bare.more = None;
     bare.chevron = None;
     let under = draw(&bare, &st);
     cells(&mut st);
@@ -490,38 +309,13 @@ const POPUP_CELLS: [(bool, bool, State); 3] =
     [(true, false, State::Hot), (false, true, State::Checked), (true, true, State::Checked)];
 
 #[test]
-fn the_more_cell_lights_under_the_pointer_and_is_checked_while_its_menu_is_open() {
-    for interface in [Interface::Blue, Interface::Glass] {
-        let theme = theme_for(interface);
-        let s = theme.look.style().unwrap();
-        for edge in [Edge::Left, Edge::Right] {
-            for (hot, open, look) in POPUP_CELLS {
-                let cell = PopupCell { hot, open, ..PopupCell::default() };
-                let (c, mut want, l) =
-                    bar_with_popup_cells(interface, edge, 30, |st| st.more = cell);
-                let r = l.more.expect("thirty buttons overrun a 600 px column");
-                s.draw(&mut want, r, Part::TaskButton, look, 1);
-                let ink = s.text_color(Part::TaskButton, look).unwrap_or(s.bar_text);
-                crate::taskbar::draw_more(&mut want, r, ink, 1);
-                assert_eq!(
-                    pixels(&c, r),
-                    pixels(&want, r),
-                    "{interface:?} {edge:?} {cell:?}: a {look:?} task button under the »"
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn the_chevron_cell_lights_under_the_pointer_and_is_checked_while_its_flyout_is_open() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
     for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
         for (hot, open, look) in POPUP_CELLS {
             let cell = PopupCell { hot, open, ..PopupCell::default() };
-            let (c, mut want, l) =
-                bar_with_popup_cells(Interface::Glass, edge, 1, |st| st.chevron = cell);
+            let (c, mut want, l) = bar_with_popup_cells(edge, |st| st.chevron = cell);
             let r = l.chevron.unwrap();
             s.draw(&mut want, r, Part::TaskButton, look, 1);
             let ink = s.text_color(Part::TaskButton, look).unwrap_or(s.bar_text);
@@ -556,40 +350,6 @@ fn a_side_glass_bars_end_cap_tops_the_column_and_its_lines_run_down_the_inner_ed
                 );
             }
         }
-    }
-}
-
-#[test]
-fn a_small_glass_side_bar_draws_its_whole_disc_inside_the_column() {
-    let mut small = theme_for(Interface::Glass);
-    crate::interfaces::small_bar(&mut small, &Default::default());
-    let s = small.look.style().unwrap();
-    for edge in [Edge::Left, Edge::Right] {
-        let (c, l) = side_bar_in(&small, s, edge, &[1], None);
-        let st = l.start;
-        assert_eq!(st, Rect::new(0, 0, 44, 40), "{edge:?}");
-        let bar = || {
-            let mut b = Canvas::new(l.width as u32, l.height as u32);
-            b.with_transposed(Rect::new(0, 0, l.width, l.height), edge == Edge::Left, |a| {
-                s.draw(a, Rect::new(0, 0, l.height, l.width), Part::Taskbar, State::Normal, 1)
-            });
-            b
-        };
-        let mut want = bar();
-        want.with_clip(st, |w| {
-            let disc = Rect::new(-5, 2, 54, 36);
-            s.draw(w, disc, Part::StartDisc, State::Normal, 1);
-        });
-        assert_eq!(
-            pixels(&c, st),
-            pixels(&want, st),
-            "{edge:?}: the orb at its own size, not stretched over Start"
-        );
-        let bare = bar();
-        let inked = |y: &i32| c.get(22, *y) != bare.get(22, *y);
-        let disc: Vec<i32> = (0..st.height).filter(inked).collect();
-        assert_eq!(disc, (2..38).collect::<Vec<_>>(), "{edge:?}: all 36 rows of the disc, 2 px in");
-        assert_eq!(c.get(1, 1), bare.get(1, 1), "{edge:?}: beside the disc, the bar alone");
     }
 }
 

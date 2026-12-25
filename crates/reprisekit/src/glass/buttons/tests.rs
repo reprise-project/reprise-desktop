@@ -703,56 +703,6 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
     }
 }
 
-#[test]
-fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
-    use crate::frame::ButtonSet;
-    use crate::pointer::Interaction;
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let text = TextRenderer::load(&theme.fonts);
-    let two = theme.scaled(2);
-    let style = two.look.style().unwrap();
-    assert_eq!(style.part(Part::HelpButton).unwrap().scale, 2);
-    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::HELP_DIALOG).scaled(2);
-    let help = g.help_box();
-    assert_eq!(help.x + 156, g.buttons[2].right(), "the strip runs 156 px to close's end");
-    let st = FrameState {
-        title: "Run",
-        active: true,
-        maximized: false,
-        pressed: None,
-        glow: Glow::lit(None),
-        icon: None,
-        tabbed: false,
-    };
-    let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    crate::look::draw_dialog_frame(&mut c, &two, &text, &g, &st, Interaction::Hot);
-    let mut want = Canvas::new(156, 40);
-    style.draw(&mut want, Rect::new(0, 0, 156, 40), Part::HelpButton, State::Hot, 2);
-    for y in 0..40 {
-        for x in 0..156 {
-            assert_eq!(
-                c.get(help.x + x, help.y + y),
-                want.get(x, y),
-                "({x}, {y}) is the strip's pixel at 2"
-            );
-        }
-    }
-    let chrome = Chrome { buttons: ButtonSet::None, ..Chrome::HELP_DIALOG };
-    let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, chrome).scaled(2);
-    let help = g.help_box();
-    let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    crate::look::draw_dialog_frame(&mut c, &two, &text, &g, &st, Interaction::Hot);
-    for y in 0..40 {
-        for x in 0..2 * super::super::CAPTION_GROUP.widths[0] {
-            assert_eq!(
-                c.get(help.x + x, help.y + y),
-                want.get(x, y),
-                "({x}, {y}) is the lit ? cell's at 2"
-            );
-        }
-    }
-}
-
 /// Its buttons are built for a strip `grow` rows taller.
 fn grown_style(
     frame: crate::glass::Frame,

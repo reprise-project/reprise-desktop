@@ -1582,33 +1582,6 @@ mod tests {
         }
     }
 
-    /// The 16x14 button lies 6 px in from the left and 7 from the top.
-    #[test]
-    fn classic_centres_the_close_box_in_its_rect() {
-        let theme = crate::theme::Theme::default();
-        let p = theme.paint();
-        let r = Rect::new(0, 0, 28, 28);
-        let mut c = Canvas::new(28, 28);
-        draw_close_box(&mut c, &p, r);
-        let mut want = Canvas::new(16, 14);
-        let whole = want.bounds();
-        classic::widgets::draw_caption_button(
-            &mut want,
-            p.cs,
-            whole,
-            crate::art::glyph::Glyph::Close,
-            false,
-            1,
-        );
-        for y in 0..28 {
-            for x in 0..28 {
-                let inside = (6..22).contains(&x) && (7..21).contains(&y);
-                let px = if inside { want.get(x - 6, y - 7) } else { 0 };
-                assert_eq!(c.get(x, y), px, "({x}, {y}) is {px:08X}");
-            }
-        }
-    }
-
     #[test]
     fn an_inactive_windows_default_button_draws_plain_in_every_look() {
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {

@@ -50,7 +50,7 @@ fn drawn(
                 active: false,
                 attention: Attention::None,
                 icon: Some(icon(shape.task_icon * s, k).into()),
-                glow: None,
+                glow: Some(crate::theme::Color::rgb(113, 164, 168)),
                 keep: 0,
             })
             .collect(),
@@ -74,7 +74,6 @@ fn drawn(
 
 #[test]
 fn a_bar_on_each_edge_pins_with_its_tray_arrow_shut_and_slid_open() {
-    crate::pins::fonts();
     let mut got = Vec::new();
     for (name, theme) in every_bar() {
         for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
@@ -92,4 +91,93 @@ fn a_bar_on_each_edge_pins_with_its_tray_arrow_shut_and_slid_open() {
         }
     }
     crate::pins::check("taskbar/edges", &got);
+}
+
+#[test]
+fn a_styled_bar_pins_each_state() {
+    let icons: [(&str, Set); 6] = [
+        ("lit", |st| {
+            st.start_hot = true;
+            st.orb_glow = 100;
+            st.quick_hot = Some(0);
+            st.pager_hot = Some(0);
+            st.task_hot = Some(0);
+            st.chevron.hot = true;
+            st.show_desktop_hot = true;
+        }),
+        ("held", |st| {
+            st.start_pressed = true;
+            st.orb_glow = 100;
+            st.quick_pressed = Some(0);
+            st.pager[2].attention = true;
+            st.task_pressed = Some(0);
+            st.chevron = PopupCell { hot: true, held: true, ..PopupCell::default() };
+        }),
+        ("group lit", |st| {
+            st.tasks[1].active = true;
+            st.task_hot = Some(3);
+            st.chevron.open = true;
+        }),
+        ("group active", |st| st.tasks[3].active = true),
+        ("group active and lit", |st| {
+            st.tasks[3].active = true;
+            st.tasks[3].glow = None;
+            st.task_hot = Some(3);
+        }),
+        ("group held", |st| {
+            st.task_pressed = Some(3);
+            st.chevron = PopupCell { hot: true, open: true, held: true, ..PopupCell::default() };
+        }),
+    ];
+    let labels: [(&str, Set); 7] = [
+        ("label lit", |st| st.task_hot = Some(1)),
+        ("label held", |st| st.task_pressed = Some(1)),
+        ("label active", |st| st.tasks[1].active = true),
+        ("label active and lit", |st| {
+            st.tasks[1].active = true;
+            st.task_hot = Some(1);
+        }),
+        ("label lit after active", |st| {
+            st.tasks[0].active = true;
+            st.task_hot = Some(1);
+        }),
+        ("label lit before active", |st| {
+            st.tasks[2].active = true;
+            st.tasks[1].glow = None;
+            st.task_hot = Some(1);
+        }),
+        ("label held after active", |st| {
+            st.tasks[0].active = true;
+            st.task_pressed = Some(1);
+        }),
+    ];
+    let icon_row = (&[0, 1, 2, 3][..], TaskRow::Icons);
+    let label_row = (&[1, 1, 1][..], TaskRow::AtLeast(62));
+    let mixed_row = (&[1, 0, 2, 1][..], TaskRow::AtLeast(62));
+    let scenes = [
+        (Edge::Bottom, icon_row, &icons[..]),
+        (Edge::Left, icon_row, &icons[..]),
+        (Edge::Top, icon_row, &icons[..1]),
+        (Edge::Right, icon_row, &icons[..1]),
+        (Edge::Bottom, label_row, &labels[..]),
+        (Edge::Bottom, mixed_row, &[("label lit beside a pin and a group", labels[0].1)][..]),
+    ];
+    let mut got = Vec::new();
+    for (name, theme) in every_bar() {
+        if ["classic", "onyx-small"].contains(&name) {
+            continue;
+        }
+        for (edge, row, states) in scenes {
+            for s in [1, 2] {
+                let draw = |set| crate::pins::fnv(&drawn(&theme, edge, row, s, false, set));
+                let rest = draw(|_| ());
+                for (state, set) in states {
+                    let (what, h) = (format!("{name} {} {state} {s}", edge.name()), draw(*set));
+                    assert_ne!(h, rest, "{what} draws as at rest");
+                    got.push((what, h));
+                }
+            }
+        }
+    }
+    crate::pins::check("taskbar/states", &got);
 }

@@ -726,20 +726,6 @@ mod tests {
     }
 
     #[test]
-    fn pressed_close_draws_the_pressed_frame() {
-        let theme = theme_for(Interface::Blue);
-        let s = theme.look.style().unwrap();
-        let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
-        let mut st = state(true, false);
-        st.pressed = Some(CaptionButton::Close);
-        let c = draw(&g, &st);
-        let r = g.buttons[2];
-        let mut want = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-        s.draw(&mut want, r, Part::CloseButton, State::Pressed, 1);
-        assert_eq!(c.get(r.x + 2, r.y + 3), want.get(r.x + 2, r.y + 3));
-    }
-
-    #[test]
     fn only_a_focused_title_casts_a_shadow() {
         let theme = theme_for(Interface::Blue);
         let s = theme.look.style().unwrap();

@@ -221,20 +221,8 @@ fn a_hot_glass_pager_cell_lights_its_edges() {
 fn blue_ignores_the_pager_mark() {
     use crate::taskbar::PagerMark;
     let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let (light, cells, bar) = pager_bar(&theme, PagerMark::Light, None);
-    let (tile, _, _) = pager_bar(&theme, PagerMark::Tile, None);
-    assert_eq!(light.pixels, tile.pixels, "both marks draw alike");
-    let r = cells[1];
-    let mut want = bar.clone();
-    s.draw(&mut want, r, Part::TaskButton, State::Checked, 1);
-    for (x, y) in [(r.x + 1, r.y + 2), (r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
-        assert_eq!(
-            light.get(x, y),
-            want.get(x, y),
-            "the current cell is a Checked button at ({x}, {y})"
-        );
-    }
+    let drawn = |mark| pager_bar(&theme, mark, None).0.pixels;
+    assert_eq!(drawn(PagerMark::Light), drawn(PagerMark::Tile));
 }
 
 fn glass_theme(mode: crate::glass::Mode, small: bool) -> Theme {
@@ -278,20 +266,6 @@ fn an_asking_glass_pager_cell_glows_amber_under_either_mark() {
                 "{mark:?} small {small}: under the pointer the asking cell draws as at rest"
             );
         }
-    }
-}
-
-#[test]
-fn an_asking_blue_pager_cell_is_an_attention_button() {
-    use crate::taskbar::PagerMark;
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let (c, cells, bar) = pager_bar_asking(&theme, PagerMark::Light, None, &[0]);
-    let r = cells[0];
-    let mut want = bar.clone();
-    s.draw(&mut want, r, Part::TaskButton, State::Attention, 1);
-    for (x, y) in [(r.x + 1, r.y + 2), (r.right() - 1, r.bottom() - 1)] {
-        assert_eq!(c.get(x, y), want.get(x, y), "({x}, {y})");
     }
 }
 

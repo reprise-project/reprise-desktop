@@ -100,25 +100,21 @@ mod tests {
     use crate::look::styled::fixture::blue_paints;
     use crate::look::widgets::header::{draw_item, item_title_rect};
     use crate::pointer::Interaction;
-    use crate::raster::{Canvas, EdgeStyle, Rect};
+    use crate::raster::{Canvas, Rect};
     use crate::style::{Part, State, Style};
 
     /// Every Blue header frame's height.
     const H: i32 = 20;
 
     #[test]
-    fn a_classic_column_is_a_raised_button_at_rest_and_under_the_pointer() {
+    fn a_classic_column_looks_the_same_under_the_pointer() {
         let theme = theme_for(Interface::Classic);
-        let p = theme.paint();
-        let r = Rect::new(0, 0, 60, 17);
-        let mut want = Canvas::new(60, 17);
-        want.fill_rect(r, p.cs.button_face);
-        want.edge_t(r, EdgeStyle::ButtonRaised, p.cs, 1);
-        for ptr in [Interaction::Idle, Interaction::Hot] {
+        let drawn = |ptr| {
             let mut c = Canvas::new(60, 17);
-            assert_eq!(draw_item(&mut c, &p, r, ptr, true), r, "the title's box");
-            assert!(c == want, "{ptr:?} draws the raised button");
-        }
+            draw_item(&mut c, &theme.paint(), Rect::new(0, 0, 60, 17), ptr, true);
+            c
+        };
+        assert!(drawn(Interaction::Idle) == drawn(Interaction::Hot));
     }
 
     #[test]

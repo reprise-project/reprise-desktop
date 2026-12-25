@@ -1,56 +1,5 @@
 use super::*;
 
-fn glass_top_row(stacks: &[u8], hot: Option<usize>) -> (Canvas, TaskbarLayout) {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let shape = s.taskbar;
-    let counts =
-        TaskbarCounts { tasks: stacks.len(), show_desktop: true, ..TaskbarCounts::default() };
-    let mut l =
-        TaskbarLayout::compute(&theme.metrics, &shape, 1920, true, counts, 60).on_edge(Edge::Top);
-    l.lay_tasks(&theme.metrics, &shape, stacks, crate::taskbar::TaskRow::Icons);
-    let text = TextRenderer::load(&theme.fonts);
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut st = state_with_tasks(&vec![""; stacks.len()]);
-    st.start_icon = Some(clear_start_logo());
-    let white = solid_icon(crate::theme::Color::rgb(0xFF, 0xFF, 0xFF), 32);
-    for t in &mut st.tasks {
-        t.icon = Some(white.clone().into());
-    }
-    st.task_hot = hot;
-    let mut c = Canvas::new(1920, 40);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
-    (c, l)
-}
-
-#[test]
-fn a_top_glass_bar_turns_its_bar_well_and_strip_over_under_upright_buttons() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let (c, l) = glass_top_row(&[1, 1, 1], None);
-    assert_eq!(l.start, Rect::new(0, 0, 54, 40), "the orb fills the bar");
-    let full = Rect::new(0, 0, 1920, 40);
-    let strip = l.show_desktop.unwrap();
-    let mut want = Canvas::new(1920, 40);
-    want.with_rows_flipped(full, |w| {
-        s.draw(w, full, Part::Taskbar, State::Normal, 1);
-        s.draw(w, l.notification, Part::TrayArea, State::Normal, 1);
-    });
-    s.draw(&mut want, l.start, Part::StartButton, State::Normal, 1);
-    let white = solid_icon(crate::theme::Color::rgb(0xFF, 0xFF, 0xFF), 32);
-    for r in &l.tasks {
-        s.draw(&mut want, *r, Part::TaskButton, State::Normal, 1);
-        want.blit_canvas(r.x + 14, r.y + 4, &white);
-    }
-    want.clear_rect(strip);
-    want.with_rows_flipped(strip, |w| s.draw(w, strip, Part::ShowDesktop, State::Normal, 1));
-    assert_eq!(
-        same_columns(&c, &want, 0..1920),
-        Ok(()),
-        "the bar, the well and the strip turned over; the orb and the buttons upright"
-    );
-}
-
 #[test]
 fn a_top_glass_bar_turns_the_labelled_rows_veil_over_with_the_bar() {
     let theme = theme_for(Interface::Glass);
@@ -72,102 +21,6 @@ fn a_top_glass_bar_turns_the_labelled_rows_veil_over_with_the_bar() {
             "row {y} is the Bottom bar's row {}",
             39 - y
         );
-    }
-}
-
-#[test]
-fn a_top_blue_bar_turns_its_bar_and_tray_over_under_upright_buttons() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let counts =
-        TaskbarCounts { tasks: 2, tray: 1, show_desktop: true, ..TaskbarCounts::default() };
-    let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40)
-        .on_edge(Edge::Top);
-    assert_eq!(
-        (l.tasks[0].y, l.tasks[0].height),
-        (2, 25),
-        "the buttons 2 px from the top, 3 from the foot"
-    );
-    let px = s.taskbar.task_icon;
-    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), px);
-    let mut st = state_with_tasks(&["", ""]);
-    for t in &mut st.tasks {
-        t.icon = Some(icon.clone().into());
-    }
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
-    let full = Rect::new(0, 0, 800, 30);
-    let mut want = Canvas::new(800, 30);
-    want.with_rows_flipped(full, |w| {
-        s.draw(w, full, Part::Taskbar, State::Normal, 1);
-        s.draw(w, l.notification, Part::TrayArea, State::Normal, 1);
-    });
-    s.draw(&mut want, l.start, Part::StartButton, State::Normal, 1);
-    draw_start_pill(&mut want, s, &start, l.start, &st, 0, 1);
-    for r in &l.tasks {
-        s.draw(&mut want, *r, Part::TaskButton, State::Normal, 1);
-        want.blit_canvas(r.x + 10 + (16 - px) / 2, r.y + (r.height - px) / 2, &icon);
-    }
-    s.draw(&mut want, l.show_desktop.unwrap(), Part::TaskButton, State::Normal, 1);
-    assert_eq!(
-        same_columns(&c, &want, 0..800),
-        Ok(()),
-        "the bar and the tray turned over; Start, the buttons and the strip upright"
-    );
-}
-
-#[test]
-fn a_blue_bar_draws_the_round_arrow_and_a_glass_bar_keeps_its_caret() {
-    for (interface, round) in [(Interface::Blue, true), (Interface::Glass, false)] {
-        let theme = theme_for(interface);
-        let s = theme.look.style().unwrap();
-        let counts = TaskbarCounts { tray: 1, chevron: true, ..TaskbarCounts::default() };
-        let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
-        assert_eq!(l.tray_arrow, round, "{interface:?}");
-        let text = TextRenderer::load(&FontConfig::default());
-        let start = TextRenderer::load(&s.start_text.font());
-        let mut c = Canvas::new(800, l.height as u32);
-        draw_taskbar(&mut c, s, &theme, &text, &start, &l, &state_with_tasks(&[]));
-        let r = l.chevron.unwrap();
-        let mut bare = l.clone();
-        bare.chevron = None;
-        let mut want = Canvas::new(800, l.height as u32);
-        draw_taskbar(&mut want, s, &theme, &text, &start, &bare, &state_with_tasks(&[]));
-        if round {
-            let art = s.tray_arrow.as_deref().unwrap();
-            draw_blue_tray_arrow(&mut want, r, art, PopupCell::default(), 1);
-            assert_eq!(pixels(&c, r), pixels(&want, r), "the cell holds the round button");
-        } else {
-            crate::taskbar::draw_chevron(&mut want, r, s.bar_text, 1);
-            assert_eq!(pixels(&c, r), pixels(&want, r), "the cell holds the ^");
-        }
-    }
-}
-
-#[test]
-fn a_held_blue_arrow_draws_its_pressed_disc() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts { tray: 1, chevron: true, ..TaskbarCounts::default() };
-    let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let r = l.chevron.unwrap();
-    for open in [false, true] {
-        let cell = PopupCell { hot: true, open, held: true, ..PopupCell::default() };
-        let mut st = state_with_tasks(&[]);
-        st.chevron = cell;
-        let mut c = Canvas::new(800, l.height as u32);
-        draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
-        let mut bare = l.clone();
-        bare.chevron = None;
-        let mut want = Canvas::new(800, l.height as u32);
-        draw_taskbar(&mut want, s, &theme, &text, &start, &bare, &state_with_tasks(&[]));
-        let art = s.tray_arrow.as_deref().unwrap();
-        draw_blue_tray_arrow(&mut want, r, art, cell, 1);
-        assert_eq!(pixels(&c, r), pixels(&want, r), "open {open}: the pressed disc");
     }
 }
 
@@ -241,34 +94,6 @@ fn a_top_bar_points_its_caret_down_in_glass() {
             15 - y
         );
     }
-}
-
-#[test]
-fn on_a_top_bar_a_lit_idle_glass_pin_has_its_light_turned_over_at_its_top() {
-    let theme = theme_for(Interface::Glass);
-    let s = theme.look.style().unwrap();
-    let (c, l) = glass_top_row(&[0, 1, 1], Some(0));
-    let r = l.tasks[0];
-    let full = Rect::new(0, 0, 1920, 40);
-    let mut want = Canvas::new(1920, 40);
-    want.with_rows_flipped(full, |w| s.draw(w, full, Part::Taskbar, State::Normal, 1));
-    for x in [r.x, r.right() - 2] {
-        s.draw(&mut want, Rect::new(x, r.y, 2, r.height), Part::SlotEdge, State::Hot, 1);
-    }
-    let light = Rect::new(r.x, r.y, 60, 7);
-    want.with_rows_flipped(light, |w| s.draw(w, light, Part::SlotLight, State::Hot, 1));
-    want.fill_rect(
-        Rect::new(r.x + 14, r.y + 4, 32, 32),
-        crate::theme::Color::rgb(0xFF, 0xFF, 0xFF),
-    );
-    assert_eq!(
-        same_columns(&c, &want, r.x..r.right()),
-        Ok(()),
-        "the bar turned over, the edges upright, the 60x7 light turned over on the top rows, the icon"
-    );
-    let rest = glass_top_row(&[0, 1, 1], None).0;
-    let at = (r.x + r.width / 2, r.y);
-    assert!(lum(c.get(at.0, at.1)) > lum(rest.get(at.0, at.1)) + 20, "the slot's top row is lit");
 }
 
 #[test]

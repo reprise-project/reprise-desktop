@@ -1236,7 +1236,7 @@ fn a_classic_tray_arrow_draws_each_state() {
         (true, true, false, true),
     ] {
         let cell = PopupCell { hot, open: expanded, held, ..PopupCell::default() };
-        let (c, _, l) = classic_popup_cells(Edge::Bottom, 1, true, |st| {
+        let (c, _, l) = classic_popup_cells(Edge::Bottom, true, |st| {
             st.chevron = cell;
             st.focus = focus.then_some(TaskbarHit::Chevron);
         });
@@ -1259,7 +1259,7 @@ fn a_left_classic_bar_turns_its_tray_arrow() {
     let down = ["#...#", "##.##", ".###.", "..#.."];
     for (hot, expanded) in [(false, false), (true, false), (false, true)] {
         let cell = PopupCell { hot, open: expanded, held: false, ..PopupCell::default() };
-        let (c, _, l) = classic_popup_cells(Edge::Left, 1, true, |st| st.chevron = cell);
+        let (c, _, l) = classic_popup_cells(Edge::Left, true, |st| st.chevron = cell);
         let r = l.chevron.unwrap();
         assert_eq!((r.x, r.width, r.height), (4, 50, 16), "across the well's top");
         let (rows, y) = if expanded { (down, 6) } else { (up, 2) };
@@ -1468,24 +1468,8 @@ fn on_a_side_bar_a_drop_past_the_last_cell_marks_under_it() {
     );
 }
 
-#[test]
-fn a_side_classic_bars_more_cell_is_a_raised_button_with_the_double_chevron() {
-    let cs = Theme::default().colors;
-    let (c, l) = classic_side_with(Edge::Left, 60, None, "00:00", 20);
-    let r = l.more.expect("twenty 22 px buttons overrun a 600 px column");
-    assert_eq!(r, Rect::new(2, 504, 54, 22));
-    let mut want = Canvas::new(r.width as u32, r.height as u32);
-    let at = Rect::new(0, 0, r.width, r.height);
-    want.fill_rect(at, cs.button_face);
-    want.edge_t(at, EdgeStyle::ButtonRaised, &cs, 1);
-    crate::taskbar::draw_more(&mut want, at, cs.button_text, 1);
-    assert_eq!(pixels(&c, r), pixels(&want, at));
-    assert_eq!(c.get(r.x + 22, r.y + 10), cs.button_text.argb(), "the first >'s back, centred");
-}
-
 fn classic_popup_cells(
     edge: Edge,
-    tasks: usize,
     arrow: bool,
     cells: impl Fn(&mut TaskbarState),
 ) -> (Canvas, Canvas, TaskbarLayout) {
@@ -1497,7 +1481,7 @@ fn classic_popup_cells(
         length: if edge.is_side() { 600 } else { 800 },
         thickness: if edge.is_side() { 60 } else { 28 },
     };
-    let counts = TaskbarCounts { chevron: true, ..counts(0, tasks, 1) };
+    let counts = TaskbarCounts { chevron: true, ..counts(0, 0, 1) };
     let mut shape = TaskbarShape::CLASSIC;
     if !arrow {
         shape.tray_arrow = None;
@@ -1511,84 +1495,17 @@ fn classic_popup_cells(
         ClockText::default(),
         Bands::default(),
     );
-    let mut st = TaskbarState {
-        start_pressed: false,
-        start_focus: false,
-        focus: None,
-        start_hot: false,
-        start_icon: None,
-        orb_glow: 100,
-        quick_icons: vec![],
-        quick_hot: None,
-        quick_pressed: None,
-        quick_drop: None,
-        tray_drag: None,
-        quick_more: Default::default(),
-        pager: vec![],
-        pager_hot: None,
-        pager_drop: None,
-        pager_mark: Default::default(),
-        task_hot: None,
-        task_pressed: None,
-        task_hot_x: None,
-        task_spot_fade: None,
-        task_shift: Vec::new(),
-        task_fade: Vec::new(),
-        task_ghosts: Vec::new(),
-        task_float: None,
-        task_progress: Vec::new(),
-        task_badge: Vec::new(),
-        show_desktop_hot: false,
-        more: Default::default(),
-        chevron: Default::default(),
-        tasks: (0..tasks)
-            .map(|_| TaskEntry {
-                title: String::new(),
-                active: false,
-                attention: crate::taskbar::Attention::None,
-                icon: None,
-                glow: None,
-                keep: 0,
-            })
-            .collect(),
-        tray_icons: vec![None],
-        meter: None,
-        clock: String::new(),
-    };
+    let mut st = TaskbarState { tray_icons: vec![None], ..TaskbarState::default() };
     let draw = |l: &TaskbarLayout, st: &TaskbarState| {
         let mut c = Canvas::new(l.width as u32, l.height as u32);
         draw_taskbar(&mut c, &theme, &text, l, st);
         c
     };
     let mut bare = l.clone();
-    bare.more = None;
     bare.chevron = None;
     let under = draw(&bare, &st);
     cells(&mut st);
     (draw(&l, &st), under, l)
-}
-
-#[test]
-fn a_classic_more_cell_stays_raised_under_the_pointer_and_pushes_in_while_its_menu_is_open() {
-    use crate::taskbar::PopupCell;
-    let cs = Theme::default().colors;
-    for edge in [Edge::Left, Edge::Right] {
-        for cell in [
-            PopupCell { hot: true, open: false, held: false, ..PopupCell::default() },
-            PopupCell { hot: false, open: true, held: false, ..PopupCell::default() },
-            PopupCell { hot: true, open: true, held: false, ..PopupCell::default() },
-        ] {
-            let (c, mut want, l) = classic_popup_cells(edge, 30, true, |st| st.more = cell);
-            let r = l.more.expect("thirty buttons overrun a 600 px column");
-            let (frame, o) =
-                if cell.open { (EdgeStyle::ButtonPushed, 1) } else { (EdgeStyle::ButtonRaised, 0) };
-            want.fill_rect(r, cs.button_face);
-            want.edge_t(r, frame, &cs, 1);
-            let at = Rect::new(r.x + o, r.y + o, r.width, r.height);
-            crate::taskbar::draw_more(&mut want, at, cs.button_text, 1);
-            assert_eq!(pixels(&c, r), pixels(&want, r), "{edge:?} {cell:?}");
-        }
-    }
 }
 
 #[test]
@@ -1602,7 +1519,7 @@ fn a_classic_chevron_cell_without_an_arrow_rises_under_the_pointer_and_sinks_whi
             PopupCell { hot: false, open: true, held: false, ..PopupCell::default() },
             PopupCell { hot: true, open: true, held: false, ..PopupCell::default() },
         ] {
-            let (c, mut want, l) = classic_popup_cells(edge, 1, false, |st| st.chevron = cell);
+            let (c, mut want, l) = classic_popup_cells(edge, false, |st| st.chevron = cell);
             let r = l.chevron.unwrap();
             let (frame, o) =
                 if cell.open { (EdgeStyle::ThinSunken, 1) } else { (EdgeStyle::ThinRaised, 0) };

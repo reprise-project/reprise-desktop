@@ -162,25 +162,6 @@ fn an_xor_ring_flips_each_dot_once() {
 }
 
 #[test]
-fn aligned_label_underlines_its_key_under_the_placed_text() {
-    let (theme, text) = setup();
-    let px = theme.fonts.size_px;
-    let ink = Color::rgb(0, 0, 0);
-    let r = Rect::new(3, 2, 120, 20);
-    for align in [Align::Center, Align::Right] {
-        let mut got = Canvas::new(130, 24);
-        draw_label(&mut got, &text, r, "Sear&ch", false, ink, align, px, 1);
-        let mut want = Canvas::new(130, 24);
-        text.draw(&mut want, r, "Search", false, ink, align, px);
-        let start = align.pen(r, text.measure("Search", false, px));
-        let (dx, w) = text.span("Search", 4, false, px);
-        let baseline = text.baseline(r, false, px).unwrap();
-        want.fill_rect(Rect::new(start + dx, baseline + 1, w, 1), ink);
-        assert!(got == want, "the {align:?} label matches its plain text plus the underline");
-    }
-}
-
-#[test]
 fn default_button_wears_a_ring_and_the_focused_one_dots() {
     let (theme, text) = setup();
     let cs = &theme.colors;

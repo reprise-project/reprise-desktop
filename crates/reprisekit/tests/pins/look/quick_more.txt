@@ -1,9 +1,18 @@
 Classic rest 78509921d78455fc ba7bf59a25f46034
 Classic hot 1e26e334dd1faab5 236ee496f6aec904
 Classic open 5c3ff79788969aa5 789f334924af8ee4
+Classic Left rest 35d5918773b35f15 55e8d455ebb1e804
+Classic Left hot ac5d0a14101107ec fbcd4225c6340f14
+Classic Left open d8fc9c134fc5213c f5a72aa2bb90f934
 Blue rest e365c61e68ecc6ab 9eacb390c15e24ee
 Blue hot a45ca8a038e46186 c273c0e38e535294
 Blue open ef804982be07d793 5069481a7f82e752
+Blue Left rest 49e61c135967ad1c 142453e08e8b8d0c
+Blue Left hot 24da7df6038fbde5 29d06eda1004b575
+Blue Left open 29225f433f84851b 338c2f152b1114a5
 Glass rest f2e69c246329fe62 984f7c3f369c8d80
 Glass hot ffd512a70758306f 2c64ba4a71ba766c
 Glass open 68384693abf5191e 1147aaadf408d64d
+Glass Left rest 464f8c6774a2d160 e71c0d6bf9b31b98
+Glass Left hot 3cc8bcca555fc731 8f167260ea34e248
+Glass Left open 9cc80a7ee466cb63 092130a2f01a5eec

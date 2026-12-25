@@ -152,52 +152,6 @@ fn a_pinned_app_without_windows_draws_no_button_until_hot() {
 }
 
 #[test]
-fn blue_bar_paints_start_tasks_and_the_tray_area() {
-    let theme = theme_for(Interface::Blue);
-    let s = theme.look.style().unwrap();
-    let layout = TaskbarLayout::compute(
-        &theme.metrics,
-        &s.taskbar,
-        800,
-        true,
-        TaskbarCounts {
-            quick: 0,
-            pager: 0,
-            tasks: 2,
-            tray: 1,
-            show_desktop: false,
-            chevron: false,
-            ..TaskbarCounts::default()
-        },
-        40,
-    );
-    let mut st = state_with_tasks(&["One", "Two"]);
-    st.tasks[0].active = true;
-    let text = TextRenderer::load(&FontConfig::default());
-    let start = TextRenderer::load(&s.start_text.font());
-    let mut c = Canvas::new(800, 30);
-    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
-    let part_px = |part, state, r: Rect, x, y| {
-        let mut w = Canvas::new(800, 30);
-        s.draw(&mut w, r, part, state, 1);
-        w.get(x, y)
-    };
-    let t0 = layout.tasks[0];
-    let t1 = layout.tasks[1];
-    assert_eq!(
-        c.get(t0.x + 2, t0.y + 2),
-        part_px(Part::TaskButton, State::Checked, t0, t0.x + 2, t0.y + 2)
-    );
-    assert_eq!(
-        c.get(t1.x + 2, t1.y + 2),
-        part_px(Part::TaskButton, State::Normal, t1, t1.x + 2, t1.y + 2)
-    );
-    let n = layout.notification;
-    assert_eq!(c.get(n.x + 1, 1), part_px(Part::TrayArea, State::Normal, n, n.x + 1, 1));
-    assert_eq!(c.get(3, 15), part_px(Part::StartButton, State::Normal, layout.start, 3, 15));
-}
-
-#[test]
 fn the_start_label_draws_at_its_own_font_size() {
     let theme = theme_for(Interface::Blue);
     let s = theme.look.style().unwrap();

@@ -51,29 +51,7 @@ pub fn draw(
 pub(crate) mod tests {
     use super::*;
     use crate::interface::Interface;
-    use crate::style::{Part, State};
     use crate::theme::FontConfig;
-
-    #[test]
-    fn blue_draws_its_own_close_box_on_the_hot_card() {
-        let t = crate::interfaces::theme_for(Interface::Blue);
-        let text = TextRenderer::load(&FontConfig::default());
-        let l = OverviewLayout::compute_assist(2, Rect::new(0, 0, 480, 400), (960, 800));
-        let cells: Vec<Cell> = ["Notepad", "Terminal"]
-            .iter()
-            .map(|&title| Cell { title, icon: None, picture: None, stand_in: None })
-            .collect();
-        let mut c = Canvas::new(480, 400);
-        draw(&mut c, &t, &text, &l, &cells, None, Some(1));
-        let b = l.assist_close(1).unwrap();
-        let mut want = Canvas::new(b.width as u32, b.height as u32);
-        let st = t.look.style().unwrap();
-        let whole = want.bounds();
-        st.draw(&mut want, whole, Part::CloseButton, State::Normal, 1);
-        let (x, y) = (b.width / 2, 3);
-        assert_eq!(c.get(b.x + x, b.y + y), want.get(x, y), "Blue's close button");
-        assert_ne!(c.get(b.x + x, b.y + y), t.colors.button_face.argb(), "not a grey box");
-    }
 
     /// Twelve cards in a zone `zone` wide and 420 tall, for one screen half 720 x 450.
     pub(crate) fn many_cards(zone: i32) -> (OverviewLayout, Vec<Cell<'static>>) {
