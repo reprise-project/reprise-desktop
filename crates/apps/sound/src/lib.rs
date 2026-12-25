@@ -800,7 +800,7 @@ impl Sound {
                     if let Some(w) = &self.snapshots {
                         w.stop();
                     }
-                    return Reply { quit: true, ..Reply::none() };
+                    return Reply::quit();
                 }
                 tray::TrayMsg::ToggleMute => {
                     if let Some(d) = self.default_sink() {
