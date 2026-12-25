@@ -4,7 +4,7 @@ use super::{BAND_H, BAND_Y, Chrome, PAD, ROW_GAP, RULE, chrome, draw_chrome};
 use crate::classic::widgets::{self, BUTTON_GAP, BUTTON_H};
 use crate::paint::Paint;
 use crate::raster::{Canvas, Rect};
-use crate::security::{Part, Security, SecurityLayout, text};
+use crate::security::{Part, Security, SecurityLayout};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
@@ -58,7 +58,7 @@ pub fn draw(
 ) {
     let o = l.output;
     let ch = page_chrome(theme, o);
-    draw_chrome(c, &ch, &text::title(), false, theme, text, o, s);
+    draw_chrome(c, &ch, &tr!("security-title"), false, theme, text, o, s);
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
     let p = Paint { s, access_keys: theme.access_keys || m.underlined, ..theme.paint() };

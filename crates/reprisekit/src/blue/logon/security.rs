@@ -9,7 +9,6 @@ use super::{
 use crate::blue::Tone;
 use crate::blue::powerpanel::{self, Hue, Mark, TileState};
 use crate::blue::scheme::{LIT_INK, Scheme};
-use crate::logon::text as logon;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::security::{Item, Part, Security, SecurityLayout};
@@ -51,11 +50,11 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
     let power = Rect::new(
         output.x + POWER_X,
         f.bottom.y + (f.bottom.height - POWER) / 2,
-        POWER + POWER_GAP + words_w(text, theme, &logon::turn_off()),
+        POWER + POWER_GAP + words_w(text, theme, &tr!("logon-turn-off")),
         POWER,
     );
     let px = theme.fonts.size_px / theme.scale.max(1) as u32;
-    let ink = text.measure(&split_mnemonic(&crate::security::text::cancel()).0, false, px);
+    let ink = text.measure(&split_mnemonic(&tr!("cancel")).0, false, px);
     let cw = u.len(CANCEL.0).max(ink + u.len(2 * CANCEL_PAD));
     let ch = u.len(CANCEL.1);
     let cancel =
@@ -105,7 +104,7 @@ pub fn draw(
                 let (hue, mark) = tile_of(i);
                 (hue, mark, i.label())
             }
-            Part::Power => (Hue::Red, Mark::Off, logon::turn_off()),
+            Part::Power => (Hue::Red, Mark::Off, tr!("logon-turn-off")),
             Part::Cancel | Part::PowerMenu => continue,
         };
         let state = state_of(m, part);

@@ -1,5 +1,6 @@
 //! The login screen's side of reprise-login's conversation. Pure, so it is tested without a socket.
 
+use reprisekit::kit_tr;
 use reprisekit::logon::{self, Logon, Prompt, Purpose};
 use repriselogin::greeter::{AuthKind, ErrorKind, GreeterReply, GreeterRequest, PowerAction};
 use zeroize::Zeroizing;
@@ -302,13 +303,13 @@ pub fn show(m: &mut Logon, step: Step) {
         Step::Ask(prompt) => m.ask(prompt),
         Step::Note(text) => m.info(text),
         Step::Fail(f) => m.fail(match f {
-            Failure::Incorrect => logon::text::incorrect(),
+            Failure::Incorrect => kit_tr!("logon-incorrect"),
             Failure::Pam(text) => text,
-            Failure::Failed => logon::text::failed(),
-            Failure::PowerRefused => logon::text::power_refused(),
-            Failure::PowerFailed => logon::text::power_failed(),
-            Failure::Backoff => logon::text::backoff(),
-            Failure::Checking => logon::text::checking(),
+            Failure::Failed => kit_tr!("logon-failed"),
+            Failure::PowerRefused => kit_tr!("logon-power-refused"),
+            Failure::PowerFailed => kit_tr!("logon-power-failed"),
+            Failure::Backoff => kit_tr!("logon-backoff"),
+            Failure::Checking => kit_tr!("logon-checking"),
         }),
         Step::Reset => m.reset(),
         Step::Starting => m.starting(),
@@ -728,7 +729,7 @@ mod tests {
         s.reply(prompt(AuthKind::Secret, "Password:"));
         assert_eq!(s.reply(GreeterReply::Success), vec![], "no StartSession");
         assert!(s.m.busy, "the form stays busy");
-        assert_eq!(s.m.busy_text(), logon::text::shutting_down());
+        assert_eq!(s.m.busy_text(), kit_tr!("logon-shutting-down"));
         assert!(!s.c.idle(), "no login starts while the computer goes down");
         assert_eq!(s.c.power(PowerAction::Reboot), vec![]);
         assert_eq!(s.c.cancel(), None);
@@ -753,8 +754,8 @@ mod tests {
         assert_eq!(s.reply(error(ErrorKind::Failed, "org.freedesktop.login1 failed")), vec![]);
         assert!(s.c.idle(), "the conversation is over");
         assert!(!s.m.busy, "the form takes input again");
-        assert_eq!(s.m.message, Some(logon::text::power_failed()));
-        assert_eq!(s.m.busy_text(), logon::text::verifying());
+        assert_eq!(s.m.message, Some(kit_tr!("logon-power-failed")));
+        assert_eq!(s.m.busy_text(), kit_tr!("logon-verifying"));
         assert_eq!(s.m.purpose, Purpose::Admin(logon::PowerAction::PowerOff));
         s.typed("hunter2");
         assert_eq!(
@@ -762,7 +763,7 @@ mod tests {
             Some(GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: "anna".into() }),
             "the administrator may try again"
         );
-        assert_eq!(s.m.busy_text(), logon::text::verifying());
+        assert_eq!(s.m.busy_text(), kit_tr!("logon-verifying"));
     }
 
     #[test]
@@ -775,11 +776,11 @@ mod tests {
             "the held cancel and power request are dropped"
         );
         assert!(s.m.busy);
-        assert_eq!(s.m.busy_text(), logon::text::shutting_down());
+        assert_eq!(s.m.busy_text(), kit_tr!("logon-shutting-down"));
         assert!(!s.c.idle());
         assert_eq!(s.reply(error(ErrorKind::Failed, "logind")), vec![]);
         assert!(s.c.idle(), "the dropped power request waits for nothing");
-        assert_eq!(s.m.message, Some(logon::text::power_failed()));
+        assert_eq!(s.m.message, Some(kit_tr!("logon-power-failed")));
         s.typed("hunter2");
         assert_eq!(
             s.key(LogonKey::Enter),
@@ -798,7 +799,7 @@ mod tests {
         s.reply(prompt(AuthKind::Secret, "Password:"));
         assert_eq!(s.reply(error(ErrorKind::Auth, "Authentication failure")), vec![]);
         assert_eq!(s.m.purpose, Purpose::Admin(logon::PowerAction::PowerOff));
-        assert_eq!(s.m.message, Some(logon::text::incorrect()));
+        assert_eq!(s.m.message, Some(kit_tr!("logon-incorrect")));
         s.typed("hunter2");
         assert_eq!(
             s.key(LogonKey::Enter),
@@ -808,7 +809,7 @@ mod tests {
         let mut s = admin_form();
         s.c.submit(s.m.purpose, "anna".into(), Zeroizing::new("hunter2".into()));
         assert_eq!(s.reply(error(ErrorKind::Failed, "logind")), vec![]);
-        assert_eq!(s.m.message, Some(logon::text::power_failed()));
+        assert_eq!(s.m.message, Some(kit_tr!("logon-power-failed")));
     }
 
     #[test]
@@ -872,7 +873,7 @@ mod tests {
         s.key(LogonKey::Enter);
         s.reply(prompt(AuthKind::Secret, "Password:"));
         s.reply(error(ErrorKind::Auth, "Authentication failure"));
-        assert_eq!(s.m.message, Some(logon::text::incorrect()));
+        assert_eq!(s.m.message, Some(kit_tr!("logon-incorrect")));
         s.typed("hunter2");
         s.key(LogonKey::Enter);
         s.reply(prompt(AuthKind::Secret, "Password:"));
@@ -915,12 +916,12 @@ mod tests {
         s.reply(error(ErrorKind::Failed, "timed out"));
         assert_eq!(
             s.m.message,
-            Some(logon::text::failed()),
+            Some(kit_tr!("logon-failed")),
             "a login past its password says that it ended"
         );
 
         s.key(LogonKey::Enter);
         s.reply(error(ErrorKind::Failed, "no worker"));
-        assert_eq!(s.m.message, Some(logon::text::failed()), "so does one that could not start");
+        assert_eq!(s.m.message, Some(kit_tr!("logon-failed")), "so does one that could not start");
     }
 }

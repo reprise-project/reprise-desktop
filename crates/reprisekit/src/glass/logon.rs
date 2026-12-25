@@ -7,7 +7,7 @@ use super::tint::{self, Surface};
 use crate::art::logo;
 use crate::logon::{
     Change, Logon, LogonLayout, LogonUser, Notes, Part, Plan, Screen, Show, Slice, UserNote,
-    Window, media, message_lines, text as strings, wrapped_rows,
+    Window, media, message_lines, wrapped_rows,
 };
 use crate::paint::{self, Paint};
 use crate::pointer::Interaction;
@@ -348,10 +348,10 @@ fn password_row(g: &mut Geometry, field: Rect) {
 fn button_caption(m: &Logon) -> Option<String> {
     match m.screen {
         _ if m.busy => None,
-        Screen::Message => Some(plain(&strings::ok())),
+        Screen::Message => Some(plain(&tr!("ok"))),
         Screen::Tiles => None,
         Screen::Typed | Screen::Tile(_) if m.offers_switch_user() => {
-            Some(plain(&strings::switch_user()))
+            Some(plain(&tr!("powerpanel-switch-user")))
         }
         Screen::Typed | Screen::Tile(_) => None,
     }
@@ -395,7 +395,7 @@ fn notice_lines(
     px: u32,
     rows: usize,
 ) -> Vec<Cut<'static>> {
-    let caps = m.caps_lock.then(strings::caps_lock);
+    let caps = m.caps_lock.then(|| tr!("caps-lock-on"));
     match (caps, m.standing()) {
         (Some(caps), Some(notice)) if m.shows_whole_text() => {
             let mut lines = message_lines(text, &caps, width, px, 1);
@@ -871,7 +871,8 @@ fn draw_block(
     let (ink, note_ink) = (pen(cs, INK), pen(cs, NOTE_INK));
 
     if let Some((part, _)) = g.frame {
-        let shown = user_of(m, part).map_or_else(strings::other_user, |u| u.shown().to_owned());
+        let shown =
+            user_of(m, part).map_or_else(|| tr!("logon-other-user"), |u| u.shown().to_owned());
         if let Some(r) = g.name {
             label(c, text, at(r), &shown, u.px(NAME_PX) * s as u32, ink, s);
         }
@@ -904,16 +905,18 @@ fn draw_block(
                 None => lit_cell(c, at(cell), lit, s),
             }
         }
-        let shown = user_of(m, part).map_or_else(strings::other_user, |u| u.shown().to_owned());
+        let shown =
+            user_of(m, part).map_or_else(|| tr!("logon-other-user"), |u| u.shown().to_owned());
         label(c, text, at(name), &shown, ui, ink, s);
         if let Some(words) = note(part) {
             label(c, text, at(note_at), &words, ui, note_ink, s);
         }
     }
 
-    let password_cue = m.prompt.as_ref().map_or_else(strings::password_cue, |p| p.text.clone());
+    let password_cue =
+        m.prompt.as_ref().map_or_else(|| tr!("logon-password-cue"), |p| p.text.clone());
     let p = Paint { s, ..theme.paint() };
-    for (part, cue) in [(Part::Name, strings::user_name_cue()), (Part::Password, password_cue)] {
+    for (part, cue) in [(Part::Name, tr!("logon-user-name-cue")), (Part::Password, password_cue)] {
         let Some(r) = l.rect(part) else { continue };
         let state = match face(part) {
             Face::Focused => State::Focused,
@@ -931,8 +934,8 @@ fn draw_block(
     }
     // `interfaces::logon` draws these under a High Contrast scheme.
     for (part, caption) in [
-        (Part::SwitchUser, plain(&strings::switch_user())),
-        (Part::MessageOk, plain(&strings::ok())),
+        (Part::SwitchUser, plain(&tr!("powerpanel-switch-user"))),
+        (Part::MessageOk, plain(&tr!("ok"))),
     ] {
         if let (Some(r), None) = (l.rect(part), cs) {
             glass_box(c, at(r), BUTTON_R, face(part), s);

@@ -1,7 +1,7 @@
 use super::*;
 use crate::art::userpic;
 use crate::interface::Interface;
-use crate::logon::{LogonKey, LogonUser, Part, PowerAction, UserNote, hit, text as strings};
+use crate::logon::{LogonKey, LogonUser, Part, PowerAction, UserNote, hit};
 use crate::pointer::Interaction;
 use crate::textedit::Preedit;
 
@@ -50,7 +50,7 @@ fn states() -> Vec<(&'static str, Logon)> {
     tiles.click(Part::SwitchUser);
     let mut message = tile();
     message.key(LogonKey::Text("abc"));
-    message.fail(strings::incorrect());
+    message.fail(tr!("logon-incorrect"));
     let mut busy = tile();
     busy.key(LogonKey::Text("abc"));
     busy.set_busy(true);
@@ -101,7 +101,7 @@ fn remote() -> Logon {
 fn tile_after_ok() -> Logon {
     let mut m = tile();
     m.key(LogonKey::Text("abc"));
-    m.fail(strings::incorrect());
+    m.fail(tr!("logon-incorrect"));
     m.click(Part::MessageOk);
     m
 }
@@ -256,7 +256,7 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     typed.layout = Some("EN".into());
     let mut failed = rest.clone();
     failed.key(LogonKey::Text("x"));
-    failed.fail(strings::incorrect());
+    failed.fail(tr!("logon-incorrect"));
     let mut busy = rest.clone();
     busy.key(LogonKey::Text("hunter2"));
     busy.set_busy(true);
@@ -645,7 +645,7 @@ fn the_chrome_is_the_same_on_every_screen_and_holds_no_block() {
     let mut tiles = tile();
     tiles.click(Part::SwitchUser);
     let mut message = tile();
-    message.fail(strings::incorrect());
+    message.fail(tr!("logon-incorrect"));
     let (chrome, l) = shown(&tile(), 1, Show::Chrome);
     for (name, m) in [("tiles", tiles), ("message", message), ("busy", busy())] {
         assert!(
@@ -902,7 +902,7 @@ fn under_high_contrast_switch_user_and_ok_are_push_buttons_on_the_desktop_colour
         let cs = k.colors();
         let mut error = tile();
         error.key(LogonKey::Text("abc"));
-        error.fail(strings::incorrect());
+        error.fail(tr!("logon-incorrect"));
         for (m, part) in [(tile(), Part::SwitchUser), (error, Part::MessageOk)] {
             let (c, l, _) = drawn_contrast(&m, k, 1);
             let r = l.rect(part).expect("the button");

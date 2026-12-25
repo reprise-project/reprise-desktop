@@ -3,7 +3,7 @@ use crate::art::userpic;
 use crate::blue::Variant;
 use crate::interfaces::logon::draw_logon;
 use crate::interfaces::{blue_theme, theme_for};
-use crate::logon::{LogonKey, LogonUser, Moves, PowerAction, Screen, UserNote, text as strings};
+use crate::logon::{LogonKey, LogonUser, Moves, PowerAction, Screen, UserNote};
 
 const OUTPUT: Rect = Rect::new(0, 0, 1024, 768);
 
@@ -136,7 +136,7 @@ fn glass_changes() -> Vec<Case> {
             Logon::sent,
         ),
         ("status", busy.clone(), Logon::starting),
-        ("fail", busy.clone(), |m| m.fail(strings::incorrect())),
+        ("fail", busy.clone(), |m| m.fail(tr!("logon-incorrect"))),
         ("admin", tile(), |m| m.admin(PowerAction::PowerOff)),
     ]
 }
@@ -155,7 +155,7 @@ fn blue_changes() -> Vec<Case> {
             m.key(LogonKey::Escape);
         }),
         ("enter", tiles(), Logon::enter),
-        ("fail", busy, |m| m.fail(strings::incorrect())),
+        ("fail", busy, |m| m.fail(tr!("logon-incorrect"))),
     ]
 }
 

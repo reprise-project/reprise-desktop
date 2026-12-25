@@ -32,7 +32,7 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
     let widest =
         (items.iter()).map(|i| text.measure(&plain(&i.label()), false, item_px)).max().unwrap_or(0);
     let item_w = (widest + 2 * u.len(ITEM_PAD)).max(u.len(ITEM_W));
-    let cancel = plain(&crate::security::text::cancel());
+    let cancel = plain(&tr!("cancel"));
     let button_w =
         (text.measure(&cancel, false, ui_px(theme)) + 2 * BUTTON_PAD).max(u.len(BUTTON_MIN_W));
     let (item_h, gap, button_h) = (u.len(ITEM_H), u.len(ITEM_GAP), u.len(BUTTON_H));

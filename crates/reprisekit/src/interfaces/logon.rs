@@ -1,5 +1,5 @@
 use crate::interface::Interface;
-use crate::logon::{COLUMN, Logon, LogonLayout, Part, Touched, media, text as strings};
+use crate::logon::{COLUMN, Logon, LogonLayout, Part, Touched, media};
 use crate::look::Paint;
 use crate::look::widgets::{draw_button, draw_media_button};
 use crate::pointer::lit_of;
@@ -74,7 +74,7 @@ pub(crate) fn draw_contrast_buttons(
     let p = Paint { s, ..theme.paint() };
     let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
     for (part, label) in
-        [(Part::SwitchUser, strings::switch_user()), (Part::MessageOk, strings::ok())]
+        [(Part::SwitchUser, tr!("powerpanel-switch-user")), (Part::MessageOk, tr!("ok"))]
     {
         let Some(r) = l.rect(part) else {
             continue;
@@ -436,7 +436,7 @@ mod tests {
                             Try again in a moment, or ask whoever looks after this computer.";
         let steps: [Step; 16] = [
             ("caps on", |m| m.caps_lock = true),
-            ("message", |m| m.info(crate::logon::text::incorrect())),
+            ("message", |m| m.info(tr!("logon-incorrect"))),
             ("caps off", |m| m.caps_lock = false),
             ("hint", |m| m.hint = Some("Place a finger on the reader".into())),
             ("message cleared", |m| m.message = None),
@@ -460,7 +460,7 @@ mod tests {
             screens.push((format!("{i:?} admin"), admin));
         }
         let mut error = Logon::new(Interface::Glass, users(), true, Some("user0"));
-        error.fail(crate::logon::text::failed());
+        error.fail(tr!("logon-failed"));
         screens.push(("Glass error".into(), error));
         let mut relaid = Vec::new();
         for s in [1, 2] {
@@ -511,7 +511,7 @@ mod tests {
     const LIVED: [Step; 20] = [
         ("busy", |m| m.set_busy(true)),
         ("ring turned", |m| m.spin = 7),
-        ("failed", |m| m.fail(crate::logon::text::incorrect())),
+        ("failed", |m| m.fail(tr!("logon-incorrect"))),
         ("enter", |m| {
             m.key(LogonKey::Enter);
         }),
@@ -540,7 +540,7 @@ mod tests {
         ("admin", |m| m.admin(crate::logon::PowerAction::PowerOff)),
         ("admin busy", |m| m.set_busy(true)),
         ("going down", |m| m.going_down()),
-        ("admin failed", |m| m.fail(crate::logon::text::power_failed())),
+        ("admin failed", |m| m.fail(tr!("logon-power-failed"))),
     ];
 
     /// The screens to start [`LIVED`] from, each with its badge.
@@ -594,7 +594,7 @@ mod tests {
                 let screen = Bench::at(m.interface, s);
                 let was_l = screen.laid(&mut m);
                 let was = m.drawn();
-                m.fail(crate::logon::text::incorrect());
+                m.fail(tr!("logon-incorrect"));
                 let l = screen.laid(&mut m);
                 let rects = logon_changed(&m, &l, &was, &was_l, &screen.theme).unwrap();
                 let dialog = l.dialog.unwrap();
@@ -610,7 +610,7 @@ mod tests {
 
     const MOVING: [Step; 5] = [
         ("busy", |m| m.set_busy(true)),
-        ("failed", |m| m.fail(crate::logon::text::incorrect())),
+        ("failed", |m| m.fail(tr!("logon-incorrect"))),
         ("enter", |m| {
             m.key(LogonKey::Enter);
         }),

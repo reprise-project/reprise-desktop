@@ -41,7 +41,7 @@ pub(crate) fn asked_for_a_new_password(m: &Logon) -> Vec<(String, Logon)> {
 
 /// The Caps Lock notice, if shown, then `m`'s whole text, on one line.
 pub(crate) fn whole(m: &Logon) -> String {
-    let caps = m.caps_lock.then(text::caps_lock);
+    let caps = m.caps_lock.then(|| tr!("caps-lock-on"));
     let said: Vec<String> = caps.into_iter().chain(m.whole_texts()).collect();
     said.join(" ").replace('\n', " ")
 }
@@ -303,17 +303,17 @@ fn fail_clears_the_password_and_keeps_the_name() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut m, "wrong");
     m.set_busy(true);
-    m.fail(text::incorrect());
+    m.fail(tr!("logon-incorrect"));
     assert!(m.password.text().is_empty());
     assert!(m.password.is_secret());
     assert_eq!(m.name.text(), "alice");
-    assert_eq!(m.message.as_deref(), Some(text::incorrect().as_str()));
+    assert_eq!(m.message.as_deref(), Some(tr!("logon-incorrect").as_str()));
     assert_eq!((m.screen, m.focus, m.busy), (Screen::Typed, Part::Password, false));
 
     let mut g = Logon::new(Interface::Glass, users(2), true, Some("user1"));
     g.ask(Prompt { text: "Code:".into(), echo: true });
     typed(&mut g, "123");
-    g.fail(text::incorrect());
+    g.fail(tr!("logon-incorrect"));
     assert!(g.password.is_secret(), "an echoed answer goes back to a secret field");
     assert_eq!((g.screen, g.focus), (Screen::Message, Part::MessageOk));
     assert_eq!(g.key(LogonKey::Enter), None);
@@ -325,7 +325,7 @@ fn fail_clears_the_password_and_keeps_the_name() {
 fn glass_ok_puts_the_failure_text_away() {
     let mut g = Logon::new(Interface::Glass, users(2), true, Some("user0"));
     typed(&mut g, "wrong");
-    g.fail(text::incorrect());
+    g.fail(tr!("logon-incorrect"));
     g.click(Part::MessageOk);
     assert_eq!(g.screen, Screen::Tile(0));
     assert_eq!(g.message, None, "the tile shows no failure text after OK");
@@ -334,12 +334,12 @@ fn glass_ok_puts_the_failure_text_away() {
 #[test]
 fn fail_and_its_ok_focus_the_screens_home_when_it_has_no_password_field() {
     let mut blue = Logon::new(Interface::Blue, users(3), true, Some("user1"));
-    blue.fail(text::power_refused());
+    blue.fail(tr!("logon-power-refused"));
     assert_eq!((blue.screen, blue.focus), (Screen::Tiles, Part::Tile(1)));
 
     let mut glass = Logon::new(Interface::Glass, users(3), true, None);
     glass.key(LogonKey::Escape);
-    glass.fail(text::power_refused());
+    glass.fail(tr!("logon-power-refused"));
     assert_eq!((glass.screen, glass.focus), (Screen::Message, Part::MessageOk));
     glass.key(LogonKey::Enter);
     assert_eq!((glass.screen, glass.focus), (Screen::Tiles, Part::Tile(0)));
@@ -519,7 +519,7 @@ fn hit_finds_each_part_of_the_classic_dialog() {
 fn access_names_every_field_and_button() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     typed(&mut m, "pw");
-    m.fail(text::incorrect());
+    m.fail(tr!("logon-incorrect"));
     let l = classic_layout(&m);
     let mut tree = Tree::new(ax::node(Role::Window, l.output));
     access(&m, &l, &mut tree);
@@ -566,7 +566,7 @@ fn the_message_label_spans_the_rows_it_draws_in() {
         let text = TextRenderer::load(&theme.fonts);
         let mut lock = Logon::locked(i, users(1).remove(0), true, true);
         typed(&mut lock, "pw");
-        lock.fail(text::incorrect());
+        lock.fail(tr!("logon-incorrect"));
         let mut caps = Logon::new(i, Vec::new(), false, Some("alice"));
         caps.caps_lock = true;
         for (what, m) in [("wrong password", lock), ("caps lock", caps)] {
@@ -604,12 +604,12 @@ fn a_failure_repeating_the_last_message_is_a_new_live_node() {
         (id, n.value().map(str::to_owned))
     };
     typed(&mut m, "pw");
-    m.fail(text::incorrect());
+    m.fail(tr!("logon-incorrect"));
     let first = message(&m);
     typed(&mut m, "pw2");
     assert_eq!(message(&m), first, "typing leaves the message node as it was");
     m.set_busy(true);
-    m.fail(text::incorrect());
+    m.fail(tr!("logon-incorrect"));
     let second = message(&m);
     assert_eq!(second.1, first.1);
     assert_ne!(second.0, first.0, "the repeated failure is announced as a new node");
@@ -664,7 +664,7 @@ fn the_admin_heading_differs_from_the_login_heading() {
 fn the_admin_form_starts_empty_and_escape_leaves_it() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut m = Logon::new(i, users(2), true, Some("user1"));
-        m.fail(text::incorrect());
+        m.fail(tr!("logon-incorrect"));
         m.admin(PowerAction::PowerOff);
         assert_eq!(m.purpose, Purpose::Admin(PowerAction::PowerOff), "{i:?}");
         assert_eq!(
@@ -672,7 +672,7 @@ fn the_admin_form_starts_empty_and_escape_leaves_it() {
             (Screen::Typed, "", Part::Name, None),
             "{i:?}: the typed form, empty, with no old message"
         );
-        assert_eq!(m.heading(), Some(text::admin_shut_down()), "{i:?}");
+        assert_eq!(m.heading(), Some(tr!("logon-admin-shut-down")), "{i:?}");
         typed(&mut m, "anna");
         assert_eq!(m.key(LogonKey::Escape), Some(LogonAction::Cancel), "{i:?}");
         assert_eq!((m.purpose, m.heading()), (Purpose::Login, None), "{i:?}");
@@ -723,15 +723,15 @@ fn leaving_the_admin_form_gives_the_focus_back_to_what_had_it() {
 #[test]
 fn going_down_keeps_the_form_busy_and_says_so() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
-    assert_eq!(m.busy_text(), text::verifying());
+    assert_eq!(m.busy_text(), tr!("logon-verifying"));
     m.admin(PowerAction::Reboot);
     m.going_down();
     assert!(m.busy);
-    assert_eq!(m.busy_text(), text::restarting());
+    assert_eq!(m.busy_text(), tr!("logon-restarting"));
     assert_eq!(m.key(LogonKey::Escape), None, "nothing leaves it");
     m.admin(PowerAction::PowerOff);
     m.going_down();
-    assert_eq!(m.busy_text(), text::shutting_down());
+    assert_eq!(m.busy_text(), tr!("logon-shutting-down"));
 }
 
 #[test]
@@ -741,11 +741,11 @@ fn a_failure_after_going_down_gives_the_form_back() {
         m.admin(PowerAction::PowerOff);
         typed(&mut m, "anna");
         m.going_down();
-        m.fail(text::power_failed());
+        m.fail(tr!("logon-power-failed"));
         assert!(!m.busy, "{i:?}");
-        assert_eq!(m.message, Some(text::power_failed()), "{i:?}");
+        assert_eq!(m.message, Some(tr!("logon-power-failed")), "{i:?}");
         m.set_busy(true);
-        assert_eq!(m.busy_text(), text::verifying(), "{i:?}: the next try verifies");
+        assert_eq!(m.busy_text(), tr!("logon-verifying"), "{i:?}: the next try verifies");
     }
 }
 
@@ -788,7 +788,7 @@ fn the_admin_heading_is_read_out_with_the_form() {
         .nodes()
         .find(|(_, n)| n.role() == Role::Label)
         .and_then(|(_, n)| n.value().map(str::to_owned));
-    assert_eq!(said, Some(text::admin_shut_down()));
+    assert_eq!(said, Some(tr!("logon-admin-shut-down")));
 }
 
 const ALL: [Interface; 3] = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -887,7 +887,7 @@ fn a_failed_unlock_keeps_the_user_fixed() {
         let sent = m.key(LogonKey::Enter);
         assert_eq!(sent, Some(LogonAction::Submit { user: "user0".into() }), "{i:?}");
         m.set_busy(true);
-        m.fail(text::incorrect());
+        m.fail(tr!("logon-incorrect"));
         assert!(m.password.text().is_empty(), "{i:?}");
         assert!(m.name.is_read_only(), "{i:?}");
         if i == Interface::Glass {
@@ -902,13 +902,16 @@ fn a_failed_unlock_keeps_the_user_fixed() {
 #[test]
 fn the_classic_lock_says_it_is_locked_and_names_its_dialog() {
     let m = locked(Interface::Classic, false);
-    assert_eq!(m.said(), Some(text::locked_heading()));
-    assert_ne!(m.title(), text::title());
+    assert_eq!(m.said(), Some(tr!("logon-locked-heading")));
+    assert_ne!(m.title(), tr!("logon-title"));
     let l = classic_layout(&m);
     let mut tree = Tree::new(ax::node(Role::Window, l.output));
     access(&m, &l, &mut tree);
     let dialog = tree.nodes().find(|(_, n)| n.role() == Role::Dialog);
-    assert_eq!(dialog.and_then(|(_, n)| n.label().map(str::to_owned)), Some(text::unlock_title()));
+    assert_eq!(
+        dialog.and_then(|(_, n)| n.label().map(str::to_owned)),
+        Some(tr!("logon-unlock-title"))
+    );
     for i in [Interface::Blue, Interface::Glass] {
         assert_eq!(locked(i, false).said(), None, "{i:?}: the tile says Locked");
     }
@@ -1072,7 +1075,7 @@ fn a_locks_field_holds_512_bytes_under_a_prompt_and_after_a_failure_too() {
         typed(&mut m, &long);
         assert_eq!(m.password.text().len(), UNLOCK_MAX, "{i:?}");
         m.set_busy(true);
-        m.fail(text::incorrect());
+        m.fail(tr!("logon-incorrect"));
         m.click(Part::MessageOk);
         typed(&mut m, &long);
         assert_eq!(m.password.text().len(), UNLOCK_MAX, "{i:?}: after a failure");
@@ -1131,7 +1134,8 @@ fn the_blue_and_glass_locks_read_out_the_locked_tile_and_their_buttons() {
                 .filter_map(|(_, n)| n.label().map(str::to_owned))
                 .collect();
             assert!(buttons.iter().any(|b| b == "Switch User"), "{i:?}: {buttons:?}");
-            let powers = [text::turn_off(), text::power_off(), text::power_options()];
+            let powers =
+                [tr!("logon-turn-off"), tr!("logon-power-off"), tr!("logon-power-options")];
             let named = buttons.iter().any(|b| powers.contains(b));
             assert_eq!(named, power, "{i:?} power {power}: {buttons:?}");
         }
@@ -1150,7 +1154,7 @@ fn the_caps_lock_notice_is_read_out_only_on_screens_with_a_password_field() {
         access(m, &l, &mut tree);
         (tree.nodes())
             .filter(|(_, n)| n.role() == Role::Label)
-            .any(|(_, n)| n.value().is_some_and(|s| s.contains(&text::caps_lock())))
+            .any(|(_, n)| n.value().is_some_and(|s| s.contains(&tr!("caps-lock-on"))))
     };
     for i in [Interface::Blue, Interface::Glass] {
         let mut tiles = Logon::new(i, users(2), true, None);

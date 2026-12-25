@@ -303,7 +303,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
         dialog: s.layout.dialog.map(local),
         parts: (s.layout.parts.iter()).map(|&(p, at)| (p, local(at))).collect(),
     };
-    let mut tree = crate::access::root(Role::Window, &security::text::title(), r);
+    let mut tree = crate::access::root(Role::Window, &reprisekit::kit_tr!("security-title"), r);
     if let Some(focus) = security::access(&s.model, &layout, &mut tree, ROOT) {
         tree.set_focus(focus);
     }

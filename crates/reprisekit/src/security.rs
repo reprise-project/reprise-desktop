@@ -9,33 +9,6 @@ use crate::pointer::Interaction;
 use crate::raster::Rect;
 use crate::text::access_key;
 
-pub mod text {
-    pub fn title() -> String {
-        tr!("security-title")
-    }
-    pub fn lock() -> String {
-        tr!("security-lock")
-    }
-    pub fn switch_user() -> String {
-        tr!("powerpanel-switch-user")
-    }
-    pub fn disconnect() -> String {
-        tr!("powerpanel-disconnect")
-    }
-    pub fn log_off() -> String {
-        tr!("security-log-off")
-    }
-    pub fn password() -> String {
-        tr!("security-password")
-    }
-    pub fn task_manager() -> String {
-        tr!("security-task-manager")
-    }
-    pub fn cancel() -> String {
-        tr!("cancel")
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Item {
     Lock,
@@ -51,12 +24,12 @@ impl Item {
     /// With its access key marked.
     pub fn label(self) -> String {
         match self {
-            Item::Lock => text::lock(),
-            Item::SwitchUser => text::switch_user(),
-            Item::Disconnect => text::disconnect(),
-            Item::LogOff => text::log_off(),
-            Item::Password => text::password(),
-            Item::TaskManager => text::task_manager(),
+            Item::Lock => tr!("security-lock"),
+            Item::SwitchUser => tr!("powerpanel-switch-user"),
+            Item::Disconnect => tr!("powerpanel-disconnect"),
+            Item::LogOff => tr!("security-log-off"),
+            Item::Password => tr!("security-password"),
+            Item::TaskManager => tr!("security-task-manager"),
         }
     }
 }
@@ -157,9 +130,9 @@ impl Security {
     pub fn name_of(&self, part: Part) -> String {
         match part {
             Part::Item(i) => i.label(),
-            Part::Cancel => text::cancel(),
-            Part::Power => power_name(self.interface),
-            Part::PowerMenu => crate::logon::text::power_options(),
+            Part::Cancel => tr!("cancel"),
+            Part::Power => crate::logon::power_name(self.interface),
+            Part::PowerMenu => tr!("logon-power-options"),
         }
     }
 
@@ -228,16 +201,6 @@ impl Security {
     }
 }
 
-/// The words the lock's power button says.
-fn power_name(interface: Interface) -> String {
-    use crate::logon::text as logon;
-    match interface {
-        Interface::Classic => logon::shut_down(),
-        Interface::Blue => logon::turn_off(),
-        Interface::Glass => logon::power_off(),
-    }
-}
-
 /// Design px in the output's space; `dialog` is Classic's box.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SecurityLayout {
@@ -259,7 +222,7 @@ pub fn hit(l: &SecurityLayout, x: i32, y: i32) -> Option<Part> {
 /// Greyed buttons are disabled. Returns the focused one's id.
 pub fn access(m: &Security, l: &SecurityLayout, tree: &mut Tree, parent: NodeId) -> Option<NodeId> {
     let parent = match l.dialog {
-        Some(r) => tree.push(parent, "dialog", ax::titled(Role::Dialog, r, &text::title())),
+        Some(r) => tree.push(parent, "dialog", ax::titled(Role::Dialog, r, &tr!("security-title"))),
         None => parent,
     };
     let mut focus = None;

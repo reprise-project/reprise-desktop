@@ -2,7 +2,8 @@
 //! here, ahead of the binds (`keyroute`).
 
 use reprisekit::interface::Interface;
-use reprisekit::logon::{self, Logon, LogonAction, LogonUser, UserNote};
+use reprisekit::kit_tr;
+use reprisekit::logon::{Logon, LogonAction, LogonUser, UserNote};
 use repriselogin::greeter::{GreeterReply, Greeting, Note, Notice, PowerAction, UserEntry};
 use smithay::backend::input::InputTime;
 use smithay::input::keyboard::KeysymHandle;
@@ -135,7 +136,7 @@ fn screen(g: &Greeting, interface: Interface) -> Logon {
         model.pick_user(g.last_user.as_deref());
     }
     if g.notice == Some(Notice::SessionEndedEarly) {
-        model.info(logon::text::session_ended_early());
+        model.info(kit_tr!("logon-session-ended-early"));
     }
     if g.notice == Some(Notice::SwitchUser) {
         model.pick_user(g.recent_user.as_deref());
@@ -231,7 +232,7 @@ fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
         u.note = note.map(user_note);
     }
     match fresh.notice {
-        Some(Notice::SessionEndedEarly) => g.view.model.info(logon::text::session_ended_early()),
+        Some(Notice::SessionEndedEarly) => g.view.model.info(kit_tr!("logon-session-ended-early")),
         Some(Notice::SwitchUser) => {
             return (g.view.model).pick_user(fresh.recent_user.as_deref()).or(cancel);
         }
@@ -353,8 +354,10 @@ fn act(state: &mut State, action: LogonAction) {
 
 /// Over the screen's power arrow.
 fn open_power_menu(state: &mut State) {
-    let items =
-        vec![MenuItem::item(&logon::text::restart()), MenuItem::item(&logon::text::power_off())];
+    let items = vec![
+        MenuItem::item(&kit_tr!("powerpanel-restart")),
+        MenuItem::item(&kit_tr!("logon-power-off")),
+    ];
     let kind = MenuKind::GreeterPower(vec![PowerAction::Reboot, PowerAction::PowerOff]);
     logonview::open_power_menu(state, &HOST, items, kind);
 }

@@ -90,10 +90,9 @@ fn enter_letters_and_presses_pick_and_escape_and_cancel_close() {
 
 #[test]
 fn glass_names_the_power_halves_as_the_lock_does_and_each_opens_the_power_choices() {
-    use crate::logon::text as logon;
     let mut m = Security::new(Interface::Glass, Vec::new());
-    assert_eq!(m.name_of(Part::Power), logon::power_off());
-    assert_eq!(m.name_of(Part::PowerMenu), logon::power_options());
+    assert_eq!(m.name_of(Part::Power), tr!("logon-power-off"));
+    assert_eq!(m.name_of(Part::PowerMenu), tr!("logon-power-options"));
     m.focus = Part::Cancel;
     m.key(Key::Tab { back: false });
     assert_eq!(m.focus, Part::Power);

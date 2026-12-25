@@ -3,7 +3,7 @@ use crate::compositor::Host;
 use crate::config::{Action, Keybind};
 use crate::harness::Harness;
 use crate::keys::{KEY_Delete, KEY_r, MOD_ALT, MOD_CTRL};
-use reprisekit::logon::Part;
+use reprisekit::logon::{self, Part};
 use reprisekit::raster::Canvas;
 use repriselogin::greeter::{ErrorKind, GreeterRequest};
 use zeroize::Zeroizing;
@@ -256,7 +256,7 @@ fn an_incorrect_password_says_so_and_empties_the_field() {
         GreeterReply::Error { kind: ErrorKind::Auth, text: "Authentication failure".into() },
     );
     let m = model(&h);
-    assert_eq!(m.message.as_deref(), Some(logon::text::incorrect().as_str()));
+    assert_eq!(m.message.as_deref(), Some(kit_tr!("logon-incorrect").as_str()));
     assert!(m.password.text().is_empty());
     assert!(!m.busy);
     assert_eq!(m.name.text(), "anna");
@@ -304,7 +304,11 @@ fn a_login_that_cannot_run_shows_a_fixed_text_and_not_the_daemons() {
     ] {
         let (mut h, mut d) = logged_in();
         d.says(&mut h, GreeterReply::Error { kind, text: text.into() });
-        assert_eq!(model(&h).message.as_deref(), Some(logon::text::failed().as_str()), "{kind:?}");
+        assert_eq!(
+            model(&h).message.as_deref(),
+            Some(kit_tr!("logon-failed").as_str()),
+            "{kind:?}"
+        );
     }
 }
 
@@ -475,7 +479,7 @@ fn a_session_that_ended_early_keeps_glass_on_its_tile_with_the_notice() {
     let users = vec![user("bob"), noted("anna", Note::Locked)];
     let m = glass_screen(users, "bob", Some(Notice::SessionEndedEarly));
     assert_eq!(m.screen, logon::Screen::Tile(0));
-    assert_eq!(m.message, Some(logon::text::session_ended_early()));
+    assert_eq!(m.message, Some(kit_tr!("logon-session-ended-early")));
 }
 
 #[test]
@@ -525,7 +529,7 @@ fn a_refused_power_shows_why() {
         &mut h,
         GreeterReply::Error { kind: ErrorKind::Refused, text: "other users are logged on".into() },
     );
-    assert_eq!(model(&h).message.as_deref(), Some(logon::text::power_refused().as_str()));
+    assert_eq!(model(&h).message.as_deref(), Some(kit_tr!("logon-power-refused").as_str()));
 }
 
 #[test]
@@ -538,7 +542,7 @@ fn a_failed_power_shows_a_fixed_message_and_not_loginds_text() {
             text: "org.freedesktop.DBus.Error.AccessDenied: Permission denied".into(),
         },
     );
-    assert_eq!(model(&h).message.as_deref(), Some(logon::text::power_failed().as_str()));
+    assert_eq!(model(&h).message.as_deref(), Some(kit_tr!("logon-power-failed").as_str()));
 }
 
 #[test]
@@ -810,7 +814,7 @@ fn caps_lock_and_a_message_repaint_their_notes_alone_and_leave_the_screen_a_whol
     let steps: [Step; 6] = [
         ("caps on", |h| tap(h, &[CAPSLOCK])),
         ("message", |h| {
-            view(h).model.info(logon::text::incorrect());
+            view(h).model.info(kit_tr!("logon-incorrect"));
             update(&mut h.state);
         }),
         ("caps off", |h| tap(h, &[CAPSLOCK])),
@@ -914,7 +918,7 @@ fn a_failure_the_badge_and_classics_wrapped_heading_repaint_in_part() {
                 view(&mut h).model.set_busy(true);
                 view(&mut h).model.take_motion();
                 redraw(&mut h.state);
-                view(&mut h).model.fail(logon::text::incorrect());
+                view(&mut h).model.fail(kit_tr!("logon-incorrect"));
                 logonview::update(&mut h.state, &HOST);
                 next_frame(&mut h, Some(16));
                 let what = format!("{at}: typed into and failed again while the failure plays");
@@ -923,7 +927,7 @@ fn a_failure_the_badge_and_classics_wrapped_heading_repaint_in_part() {
                     tap(h, &[CAPSLOCK]);
                     assert!(view(h).play.is_some(), "the failure plays on");
                     next_frame(h, Some(48));
-                    view(h).model.fail(logon::text::incorrect());
+                    view(h).model.fail(kit_tr!("logon-incorrect"));
                     logonview::update(&mut h.state, &HOST);
                     assert!(view(h).play.is_some(), "the second failure plays");
                 });
@@ -934,7 +938,7 @@ fn a_failure_the_badge_and_classics_wrapped_heading_repaint_in_part() {
             redraw(&mut h.state);
             in_part(&mut h, &format!("{at}: failed, nothing playing"), |h| {
                 logonview::UPLOADS.set(0);
-                view(h).model.fail(logon::text::incorrect());
+                view(h).model.fail(kit_tr!("logon-incorrect"));
                 logonview::update(&mut h.state, &HOST);
                 assert!(view(h).play.is_none(), "nothing plays");
                 let rects = logonview::UPLOADS.get();
@@ -1363,10 +1367,10 @@ fn with_logon_animation_off_nothing_plays() {
 #[test]
 fn a_right_password_says_welcome_while_the_session_starts() {
     let (mut h, mut d) = logged_in();
-    assert_eq!(model(&h).said(), Some(logon::text::verifying()));
+    assert_eq!(model(&h).said(), Some(kit_tr!("logon-verifying")));
     d.says(&mut h, GreeterReply::Success);
     assert_eq!(d.heard(), repriselogin::greeter::GreeterRequest::StartSession);
-    assert_eq!(model(&h).said(), Some(logon::text::welcome()));
+    assert_eq!(model(&h).said(), Some(kit_tr!("logon-welcome")));
 }
 
 /// For anna and bob; `anna` is the note on her tile.

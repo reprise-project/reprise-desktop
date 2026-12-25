@@ -12,7 +12,7 @@ use crate::blue::scheme::{LIT_INK, Scheme};
 use crate::cues::Cues;
 use crate::logon::{
     Change, Logon, LogonLayout, Notes, Part, Plan, Screen, Show, Slice, UserNote, Window,
-    fitted_label, media, message_lines, text as strings, wrapped_rows,
+    fitted_label, media, message_lines, wrapped_rows,
 };
 use crate::paint::{self, Paint, draw_edit};
 use crate::pointer::Interaction;
@@ -246,7 +246,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     let power = Rect::new(
         output.x + POWER_X,
         f.bottom.y + (f.bottom.height - POWER) / 2,
-        POWER + POWER_GAP + words_w(text, theme, &strings::turn_off()),
+        POWER + POWER_GAP + words_w(text, theme, &tr!("logon-turn-off")),
         POWER,
     );
     if m.offers_power() {
@@ -261,7 +261,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
         parts.push(at_right(Part::SwitchUser, &switch_label()));
     }
     if m.offers_ease_of_access() {
-        parts.push(at_right(Part::EaseOfAccess, &strings::ease_of_access()));
+        parts.push(at_right(Part::EaseOfAccess, &tr!("logon-ease-of-access")));
     }
     let media = m.media.as_ref().map(|_| {
         let u = theme.text;
@@ -288,7 +288,7 @@ fn words_w(text: &TextRenderer, theme: &Theme, words: &str) -> i32 {
 
 /// Without its access-key marker: the screen draws no underlines.
 fn switch_label() -> String {
-    split_mnemonic(&strings::switch_user()).0
+    split_mnemonic(&tr!("powerpanel-switch-user")).0
 }
 
 fn solid(c: Color) -> Px {
@@ -697,7 +697,7 @@ fn draw_column(
         && let Some(name) = l.rect(Part::Name)
     {
         let label = Rect::new(name.x, name.y - k.line, name.width, k.line);
-        pen.label(c, label, &strings::user_name(), m.underlined);
+        pen.label(c, label, &tr!("logon-user-name"), m.underlined);
         draw_field(c, m, theme, sc, Part::Name, name, pen);
     }
     if let Some(field) = l.rect(Part::Password) {
@@ -710,8 +710,8 @@ fn draw_column(
 
 fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
     let (hue, mark, words) = match part {
-        Part::Power => (Hue::Red, Mark::Off, strings::turn_off()),
-        Part::EaseOfAccess => (Hue::Amber, Mark::Contrast, strings::ease_of_access()),
+        Part::Power => (Hue::Red, Mark::Off, tr!("logon-turn-off")),
+        Part::EaseOfAccess => (Hue::Amber, Mark::Contrast, tr!("logon-ease-of-access")),
         _ => (Hue::Green, Mark::Arrows, switch_label()),
     };
     let state = state_of(m, part, !m.busy || part == Part::Power);
@@ -759,7 +759,7 @@ fn draw_mark(c: &mut Canvas, m: &Logon, f: &Frame, k: Lines, pen: &Pen, whole: b
     if !whole || m.screen == Screen::Typed {
         return;
     }
-    let words = if m.unlocking() { strings::unlock_begin() } else { strings::begin() };
+    let words = if m.unlocking() { tr!("logon-unlock-begin") } else { tr!("logon-begin") };
     pen.line(c, begin, &words, false, pen.px, Align::Right);
     if m.screen == Screen::Tiles
         && let Some(msg) = &m.message
@@ -890,7 +890,7 @@ fn draw_tile(c: &mut Canvas, m: &Logon, sc: &Scheme, i: usize, r: Rect, k: Lines
         y += k.line;
     }
     if open {
-        let cue = m.prompt.as_ref().map_or_else(strings::password_cue, |q| q.text.clone());
+        let cue = m.prompt.as_ref().map_or_else(|| tr!("logon-password-cue"), |q| q.text.clone());
         pen.line(c, Rect::new(tx, y, tw, k.line), &cue, false, pen.px, Align::Left);
     }
 }
@@ -915,7 +915,7 @@ fn draw_password_row(
         match &m.prompt {
             // The conversation's text has no access keys: an `&` in it is drawn as is.
             Some(q) => pen.line(c, r, &q.text, false, px, Align::Left),
-            None => pen.label(c, r, &strings::password(), m.underlined),
+            None => pen.label(c, r, &tr!("logon-password"), m.underlined),
         }
     }
     draw_field(c, m, theme, sc, Part::Password, field, pen);
@@ -956,7 +956,7 @@ fn said_lines(
     let (r, room) = said_under(m, l, field, k);
     let mut lines = Vec::new();
     if m.caps_lock {
-        lines.extend(message_lines(text, &strings::caps_lock(), r.width * s, px, 1));
+        lines.extend(message_lines(text, &tr!("caps-lock-on"), r.width * s, px, 1));
     }
     if let Some(msg) = m.said() {
         let left = room.saturating_sub(lines.len());
