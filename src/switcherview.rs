@@ -351,8 +351,7 @@ impl State {
         // The keys stay with the switcher, so an open X11 menu closes here.
         crate::xwayland::menus::dismiss(self);
         // The panel may have come up under a resting pointer, or taken a window's pointer focus.
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
     }
 
     pub fn switcher_step(&mut self, backwards: bool) {
@@ -543,8 +542,7 @@ impl State {
             return;
         }
         // The window under a resting pointer takes the pointer focus back.
-        let p = self.pointer_location();
-        self.repoint(p, InputTime::now());
+        self.repoint_here();
         self.follow_field_keyboard();
     }
 
@@ -720,10 +718,7 @@ impl State {
             let left = self.switcher.stack.as_ref().map_or(0, |s| s.entries.len());
             if left < 2 {
                 self.switcher_cancel();
-                self.handle.insert_idle(|state| {
-                    let p = state.pointer_location();
-                    state.repoint(p, InputTime::now());
-                });
+                self.handle.insert_idle(State::repoint_here);
             } else {
                 self.flip_moved();
             }
@@ -744,10 +739,7 @@ impl State {
         sw.glide = None;
         if sw.entries.len() < 2 {
             self.switcher_cancel();
-            self.handle.insert_idle(|state| {
-                let p = state.pointer_location();
-                state.repoint(p, InputTime::now());
-            });
+            self.handle.insert_idle(State::repoint_here);
         } else {
             sw.selected = sw.selected.min(sw.entries.len() - 1);
             self.redraw_switcher();

@@ -148,9 +148,8 @@ impl State {
     }
 
     fn screen_area(&self) -> Rect {
-        let p = self.pointer_location();
         let pointed = (self.config.screenshot.screen == ShotScreen::Pointer)
-            .then(|| self.output_at(p.x, p.y))
+            .then(|| self.pointer_output())
             .flatten();
         match pointed {
             Some(o) => self.layout_box(Some(&o)),

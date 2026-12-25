@@ -372,8 +372,7 @@ pub fn window_unseen(state: &State, w: WindowId) -> bool {
 /// A desk output that is on for a prompt to move to: one that presented a frame since it came on
 /// before one that didn't, and the pointer's before the rest.
 pub fn lit_output(state: &State) -> Option<Output> {
-    let p = state.pointer_location();
-    let pointed = state.output_at(p.x, p.y);
+    let pointed = state.pointer_output();
     let lit = (state.carry_outputs().into_iter())
         .filter(|o| crate::backend::output_power(state, o) == Some(true));
     // Reversed, so a tie goes to the first.

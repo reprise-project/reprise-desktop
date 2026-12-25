@@ -443,6 +443,11 @@ impl State {
         }
     }
 
+    /// For what changed under a resting pointer.
+    pub fn repoint_here(&mut self) {
+        self.repoint(self.pointer_location(), InputTime::now());
+    }
+
     pub fn repoint(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         self.repoint_hit(pos, time);
     }

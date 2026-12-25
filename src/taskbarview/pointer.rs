@@ -102,8 +102,7 @@ impl State {
     /// the next motion.
     pub(crate) fn rehover_bars(&mut self) {
         if self.pointer_free() {
-            let p = self.pointer_location();
-            self.repoint(p, smithay::backend::input::InputTime::now());
+            self.repoint_here();
         } else {
             self.taskbar_hover(None, TaskbarHit::Nothing);
         }
@@ -848,8 +847,7 @@ impl State {
     /// `taskbar-item-N`: as a left click, except that a group cycles its windows rather than
     /// listing them.
     pub fn task_item_key(&mut self, i: usize) {
-        let p = self.pointer_location();
-        let Some(output) = self.output_at(p.x, p.y) else {
+        let Some(output) = self.pointer_output() else {
             return;
         };
         let Some(bar) = self.bar_for(&output) else {

@@ -112,8 +112,7 @@ fn open_at_bell(state: &mut State) {
     if is_open(state) {
         return;
     }
-    let pos = state.pointer_location();
-    let Some(output) = state.output_at(pos.x, pos.y) else {
+    let Some(output) = state.pointer_output() else {
         return;
     };
     let output = (state.bar_for(&output)).map_or(output, |b| b.output.clone());

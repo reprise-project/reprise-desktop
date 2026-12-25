@@ -2,8 +2,6 @@
 //! goes with its owner. Windows of other desktops keep their state; only their scene trees are
 //! disabled.
 
-use smithay::backend::input::InputTime;
-
 use crate::compositor::State;
 use crate::window::WindowId;
 
@@ -238,7 +236,7 @@ impl State {
         if !shown {
             return;
         }
-        self.repoint(self.pointer_location(), InputTime::now());
+        self.repoint_here();
     }
 
     /// `carry` takes the focused window's family along; one on all desktops stays put.
@@ -318,7 +316,7 @@ impl State {
                 s.focus_top();
             }
         });
-        self.repoint(self.pointer_location(), InputTime::now());
+        self.repoint_here();
     }
 
     pub fn set_all_desktops(&mut self, w: WindowId, on: bool) {
@@ -352,7 +350,7 @@ impl State {
         if self.focused.is_none() {
             self.focus_top();
         }
-        self.repoint(self.pointer_location(), InputTime::now());
+        self.repoint_here();
     }
 
     /// Desktop `n`'s name, "Desktop n+1" without one.
@@ -561,7 +559,7 @@ mod tests {
                 h.state.scene_hit(h.state.pointer_location()),
                 crate::input::Hit::Desktop { index: None }
             );
-            let notch_down = AxisFrame::new(InputTime::now())
+            let notch_down = AxisFrame::new(smithay::backend::input::InputTime::now())
                 .source(AxisSource::Wheel)
                 .value(Axis::Vertical, 15.0)
                 .v120(Axis::Vertical, 120);

@@ -253,10 +253,7 @@ impl WlrLayerShellHandler for State {
         // Console output shows only its lock: a surface naming one goes where it would with none.
         let named = output.as_ref().and_then(Output::from_resource);
         let output = (named.clone().filter(|o| crate::console::on_desk(self, o)))
-            .or_else(|| {
-                let p = self.pointer_location();
-                (self.output_at(p.x, p.y)).filter(|o| crate::console::on_desk(self, o))
-            })
+            .or_else(|| self.pointer_output().filter(|o| crate::console::on_desk(self, o)))
             .or_else(|| self.first_output());
         if let (Some(asked), Some(got)) = (&named, &output)
             && asked != got
@@ -434,8 +431,7 @@ fn commit_layer(state: &mut State, surface: &WlSurface) {
     if mapped && !was_mapped {
         // A surface mapping under a resting pointer takes it at once, or its first click would land
         // on the window beneath.
-        let p = state.pointer_location();
-        state.repoint(p, smithay::backend::input::InputTime::now());
+        state.repoint_here();
     }
 }
 

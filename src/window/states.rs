@@ -61,8 +61,7 @@ impl State {
         if self.focused == Some(w) {
             self.claim_keyboard(w);
         }
-        let at = self.pointer_location();
-        self.repoint(at, smithay::backend::input::InputTime::now());
+        self.repoint_here();
     }
 
     /// Switch between our frame and the client's; the client area keeps its layout position.

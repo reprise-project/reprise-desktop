@@ -1586,8 +1586,7 @@ impl State {
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
         }
-        let pos = self.pointer_location();
-        self.repoint(pos, InputTime::now());
+        self.repoint_here();
     }
 }
 
