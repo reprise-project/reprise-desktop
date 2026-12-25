@@ -1172,12 +1172,11 @@ mod tests {
     fn a_readers_click_on_a_flyouts_own_tray_icon_only_closes_the_flyout() {
         use crate::tray::{TrayEvent, TrayItem};
         use reprisekit::taskbar::TaskbarHit;
-        use std::os::fd::AsRawFd;
         const VOLUME: i32 = i32::MAX - 719;
         const OTHER: i32 = i32::MAX - 720;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+        let (events, _heard) = crate::tray::headless(&mut h.state);
         let item = TrayItem {
             id: "volume".into(),
             key: "volume".into(),
@@ -1194,10 +1193,7 @@ mod tests {
             pid: Some(VOLUME),
             ..Default::default()
         };
-        tx.send(TrayEvent::Added(item)).expect("send");
-        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-        let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-        assert_eq!(wrote, 8);
+        events.emit(TrayEvent::Added(item));
         h.dispatch();
         let tree = h.state.bars[0].tree;
         let y = 754.0;

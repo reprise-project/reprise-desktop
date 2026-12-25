@@ -21,7 +21,6 @@ use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
-use std::sync::mpsc::Receiver;
 use zbus::Variant;
 use zbus::as_variant;
 
@@ -574,10 +573,9 @@ fn a_menu_reply_over_the_body_cap_is_refused() {
     assert_eq!(layout_served(vec![small(1), big]), None);
 }
 
-/// A sender that wakes nothing.
 fn test_events() -> (Events, Receiver<TrayEvent>) {
-    let (tx, events) = std::sync::mpsc::channel();
-    (Events { tx, eventfd: -1 }, events)
+    let (tx, _, events) = Events::new().expect("ping");
+    (tx, events)
 }
 
 fn test_notes(events: Events, senders: Arc<Mutex<Senders>>) -> Notifications {
@@ -2504,7 +2502,7 @@ fn forward(
             Ok(r) if r.bytes > 0 => r.bytes,
             _ => return,
         };
-        let fds: Vec<OwnedFd> = came
+        let fds: Vec<std::os::fd::OwnedFd> = came
             .drain()
             .flat_map(|m| match m {
                 RecvAncillaryMessage::ScmRights(fds) => fds.collect(),

@@ -530,7 +530,7 @@ fn a_burst_that_pushes_a_transient_note_out_of_the_queue_closes_it() {
     use crate::tray::TrayCommand;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    let (_, heard) = crate::tray::headless(&mut h.state);
     for id in 1..=cap(&h.state) as u32 {
         show(&mut h.state, note(id, &format!("Shown{id}")));
     }
@@ -908,7 +908,7 @@ fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
     const ENTER: u32 = 28;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    let (_, heard) = crate::tray::headless(&mut h.state);
     show(&mut h.state, note(1, "Shot"));
     show(&mut h.state, reply_note(2, "Chat"));
     assert!(h.state.notify.queue.front().is_some_and(|q| q.is(2)));
@@ -932,7 +932,7 @@ fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
 fn a_reply_note_its_sender_closes_while_queued_never_shows() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    let (_, heard) = crate::tray::headless(&mut h.state);
     show(&mut h.state, note(1, "Shot"));
     show(&mut h.state, reply_note(2, "Chat"));
     close(&mut h.state, 2, REASON_CLOSED);
@@ -2118,10 +2118,9 @@ fn an_arriving_sheet_sits_under_resting_ones_and_over_leaving_ones() {
 /// took the keyboard. One that did not flashes.
 fn raised_by_the_clicks_token(pid: i32, turned: bool) -> bool {
     use crate::tray::{TrayCommand, TrayEvent};
-    use std::os::fd::AsRawFd;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+    let (events, heard) = crate::tray::headless(&mut h.state);
     let mut c = h.connect();
     let mail = h.map_toplevel(&mut c, "mail", 300, 200);
     let other = h.map_toplevel(&mut c, "other", 300, 200);
@@ -2130,10 +2129,7 @@ fn raised_by_the_clicks_token(pid: i32, turned: bool) -> bool {
     let mut n = note(7, "Mail");
     n.actions = vec![("default".into(), "Open".into())];
     n.pid = Some(pid);
-    tx.send(TrayEvent::Notify(n)).expect("send");
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
+    events.emit(TrayEvent::Notify(n));
     h.dispatch();
     invoke(&mut h.state, 7, "default");
 
@@ -2168,7 +2164,6 @@ fn a_notification_clicks_token_raises_nothing_after_a_click_into_another_window(
 /// `desktop_id` twice with its own tokens: whether each activation focused it.
 fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, bool) {
     use crate::tray::TrayEvent;
-    use std::os::fd::AsRawFd;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![reprisefs::apps::AppEntry {
@@ -2188,16 +2183,13 @@ fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, boo
         origin: None,
         added_from: None,
     }];
-    let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+    let (events, _heard) = crate::tray::headless(&mut h.state);
     let mut c = h.connect();
     let mail = h.map_toplevel(&mut c, app_id, 300, 200);
     let other = h.map_toplevel(&mut c, "other", 300, 200);
     let mut n = note(7, &crate::tray::notify::program_key(Some(hint), "Mail"));
     n.actions = vec![("default".into(), "Open".into())];
-    tx.send(TrayEvent::Notify(n)).expect("send");
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
+    events.emit(TrayEvent::Notify(n));
     h.dispatch();
     invoke(&mut h.state, 7, "default");
 
@@ -2216,7 +2208,6 @@ fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, boo
 /// another program's, then activates `chat` with a token it minted itself: whether it focused.
 fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
     use crate::tray::TrayEvent;
-    use std::os::fd::AsRawFd;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.app_index = (entry.into_iter())
@@ -2238,7 +2229,7 @@ fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
             added_from: None,
         })
         .collect();
-    let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+    let (events, _heard) = crate::tray::headless(&mut h.state);
     let mut c = h.connect_as(pid);
     let chat = h.map_toplevel(&mut c, "org.example.Mail", 300, 200);
     let mut other = h.connect();
@@ -2246,10 +2237,7 @@ fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
     h.state.focus_window(busy.id);
     h.roundtrip(&mut other);
     let id = n.id;
-    tx.send(TrayEvent::Notify(n)).expect("send");
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
+    events.emit(TrayEvent::Notify(n));
     h.dispatch();
     invoke(&mut h.state, id, "default");
     let (own_token, _) = h.state.activation.create_external_token(None);
@@ -2305,12 +2293,11 @@ fn a_notification_click_grants_the_raise_to_a_file_named_in_another_case() {
 #[test]
 fn a_notification_click_lets_its_senders_next_window_take_focus() {
     use crate::tray::TrayEvent;
-    use std::os::fd::AsRawFd;
     const SENDER: i32 = i32::MAX - 638;
     const STRANGER: i32 = i32::MAX - 639;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+    let (events, _heard) = crate::tray::headless(&mut h.state);
     let mut editor = h.connect();
     let typing = h.map_toplevel(&mut editor, "editor", 300, 200);
     let mut stranger = h.connect_as(STRANGER);
@@ -2324,10 +2311,7 @@ fn a_notification_click_lets_its_senders_next_window_take_focus() {
     let mut n = note(8, "Mail");
     n.actions = vec![("default".into(), "Open".into())];
     n.pid = Some(SENDER);
-    tx.send(TrayEvent::Notify(n)).expect("send");
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
+    events.emit(TrayEvent::Notify(n));
     h.dispatch();
     invoke(&mut h.state, 8, "default");
 
@@ -2343,20 +2327,16 @@ fn a_notification_click_lets_its_senders_next_window_take_focus() {
 #[test]
 fn a_notification_clicks_sender_maps_its_next_window_behind_after_a_click_elsewhere() {
     use crate::tray::TrayEvent;
-    use std::os::fd::AsRawFd;
     const SENDER: i32 = i32::MAX - 509;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+    let (events, _heard) = crate::tray::headless(&mut h.state);
     let mut editor = h.connect();
     let typing = h.map_toplevel(&mut editor, "editor", 300, 200);
     let mut n = note(8, "Mail");
     n.actions = vec![("default".into(), "Open".into())];
     n.pid = Some(SENDER);
-    tx.send(TrayEvent::Notify(n)).expect("send");
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
+    events.emit(TrayEvent::Notify(n));
     h.dispatch();
     h.state.turns.input_to(None);
     invoke(&mut h.state, 8, "default");
@@ -2708,19 +2688,15 @@ fn an_own_notice_runs_the_action_its_button_names() {
 #[test]
 fn a_flood_from_the_bus_paints_the_stack_and_the_bar_once_per_wake() {
     use crate::tray::TrayEvent;
-    use std::os::fd::AsRawFd;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+    let (events, _heard) = crate::tray::headless(&mut h.state);
     h.dispatch();
     let draws = |h: &crate::harness::Harness| h.state.bars[0].draws;
     let (bar_before, paints_before) = (draws(&h), h.state.notify.paints);
     for id in 1..=1000 {
-        tx.send(TrayEvent::Notify(note(id, "Mail"))).expect("send");
+        events.emit(TrayEvent::Notify(note(id, "Mail")));
     }
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
     let newest = |h: &crate::harness::Harness| match &h.state.notify.stack.first()?.item {
         Item::Burst(b) => b.ids.last().copied(),
         Item::Note(n) => Some(n.id),
@@ -2941,7 +2917,7 @@ fn a_warm_job_paints_for_its_balloons_target() {
 fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs_an_action() {
     let mut h = crate::harness::Harness::new();
     let out = h.output("TEST-1", 1024, 768);
-    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    let (_, heard) = crate::tray::headless(&mut h.state);
     let mut n = note(1, "Backup");
     n.sender = ":1.40".into();
     n.actions = vec![("ok".into(), "Open".into()), ("later".into(), "Remind me later".into())];

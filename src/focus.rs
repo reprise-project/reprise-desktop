@@ -1225,10 +1225,9 @@ mod tests {
     #[test]
     fn a_token_for_the_focus_holder_raises_another_programs_window_until_the_user_moves_on() {
         use crate::tray::TrayEvent;
-        use std::os::fd::AsRawFd;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+        let (events, _heard) = crate::tray::headless(&mut h.state);
         let mut c = h.connect();
         let explorer = h.map_toplevel(&mut c, "explorer", 300, 200);
         let browser = h.map_toplevel(&mut c, "browser", 300, 200);
@@ -1236,10 +1235,7 @@ mod tests {
         let ask = |h: &mut crate::harness::Harness, lineage: Vec<i32>| {
             let (reply, answer) = async_channel::bounded(1);
             let ev = TrayEvent::ActivationFor { lineage, session: None, reply };
-            tx.send(ev).expect("send");
-            // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-            let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-            assert_eq!(wrote, 8);
+            events.emit(ev);
             h.dispatch();
             answer.try_recv().expect("answered")
         };

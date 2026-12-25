@@ -505,12 +505,11 @@ mod tests {
 
     #[test]
     fn a_tray_item_gone_with_its_menu_in_flight_lets_its_bar_hide() {
-        use std::os::fd::AsRawFd;
         let mut config = crate::config::Config::default();
         config.taskbar.auto_hide = true;
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
-        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+        let (events, _heard) = crate::tray::headless(&mut h.state);
         let out = h.state.bars[0].output.clone();
         let tray = h.state.tray.as_mut().expect("the tray");
         tray.pending_menu = Some(crate::tray::Clicked {
@@ -528,10 +527,7 @@ mod tests {
         h.run_for(wait);
         assert!(!hiding(&h), "the menu in flight holds the bar");
 
-        tx.send(crate::tray::TrayEvent::Removed("a".into())).expect("send");
-        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-        let n = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-        assert_eq!(n, 8);
+        events.emit(crate::tray::TrayEvent::Removed("a".into()));
         h.run_for(wait);
         assert!(hiding(&h), "the bar hides once the item is gone");
     }

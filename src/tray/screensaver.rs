@@ -241,8 +241,8 @@ mod tests {
 
     #[test]
     fn the_main_loop_hears_only_when_the_set_fills_or_empties() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let s = Shared::new(Events { tx, eventfd: -1 }, crate::tray::view::unseen());
+        let (tx, _, rx) = Events::new().expect("ping");
+        let s = Shared::new(tx, crate::tray::view::unseen());
         let a = s.update(|h| h.add(":1.5", ":1.5", "deskflow")).unwrap();
         s.update(|h| h.add(":1.5", ":1.5", "deskflow")).unwrap();
         s.update(|h| h.remove(":1.5", a));

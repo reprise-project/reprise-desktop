@@ -2,11 +2,10 @@ use super::super::{ClickKind, TrayCommand, TrayEvent, TrayItem, bar_cell, headle
 use super::item_cells;
 use crate::harness::Harness;
 use crate::input::BTN_LEFT;
+use crate::tray::dbus::Events;
 use reprisekit::controls::traycustomize::Behaviour;
 use reprisekit::raster::Rect;
 use reprisekit::taskbar::{TaskbarHit, TrayDrag};
-use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::mpsc::Sender;
 
 const KEY_ESC: u32 = 1;
 
@@ -14,8 +13,7 @@ const KEY_ESC: u32 = 1;
 struct Row {
     h: Harness,
     heard: async_channel::Receiver<TrayCommand>,
-    tx: Sender<TrayEvent>,
-    wake: OwnedFd,
+    events: Events,
 }
 
 fn row(keys: &[&str]) -> Row {
@@ -52,8 +50,8 @@ fn tray_of(h: Harness, items: &[(&str, &str, bool)]) -> Row {
 fn tray_on(mut h: Harness, width: i32, items: &[(&str, &str, bool)]) -> Row {
     h.output("TEST-1", width, 768);
     h.state.persisted = Some(Default::default());
-    let (tx, wake, heard) = headless(&mut h.state);
-    let mut r = Row { h, heard, tx, wake };
+    let (events, heard) = headless(&mut h.state);
+    let mut r = Row { h, heard, events };
     let added = items.iter().map(|(id, key, passive)| {
         TrayEvent::Added(TrayItem {
             id: (*id).into(),
@@ -69,11 +67,8 @@ fn tray_on(mut h: Harness, width: i32, items: &[(&str, &str, bool)]) -> Row {
 impl Row {
     fn send(&mut self, events: Vec<TrayEvent>) {
         for ev in events {
-            self.tx.send(ev).expect("send");
+            self.events.emit(ev);
         }
-        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-        let wrote = unsafe { libc::write(self.wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-        assert_eq!(wrote, 8);
         self.h.dispatch();
     }
 

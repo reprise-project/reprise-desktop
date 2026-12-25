@@ -11,10 +11,10 @@ use reprisebus::appearance::{SETTINGS_NAME, SETTINGS_PATH};
 use reprisebus::mutex::lock;
 use reprisebus::peer::{HostOnly, Identities};
 use reprisebus::tray::WindowAct;
+use smithay::reexports::calloop::ping::{Ping, PingSource, make_ping};
 use std::collections::{HashMap, HashSet};
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -62,27 +62,23 @@ const NOTIFY_PATH: &str = "/org/freedesktop/Notifications";
 /// Calls run beside the loop, so a hung tray app holds up only its own.
 const METHOD_TIMEOUT: Duration = Duration::from_secs(5);
 
-fn wake(eventfd: RawFd) {
-    let one: u64 = 1;
-    // SAFETY: the pointer covers `one`'s 8 bytes, live for the whole call;
-    // write reads nothing else. The result is ignored: a full counter
-    // (EAGAIN) still leaves the fd readable.
-    unsafe {
-        libc::write(eventfd, &one as *const u64 as *const libc::c_void, 8);
-    }
-}
-
 /// The way to the compositor's loop.
 #[derive(Clone)]
-pub(super) struct Events {
-    pub(super) tx: Sender<TrayEvent>,
-    pub(super) eventfd: RawFd,
+pub(crate) struct Events {
+    tx: Sender<TrayEvent>,
+    pub(super) ping: Ping,
 }
 
 impl Events {
-    pub(super) fn emit(&self, ev: TrayEvent) {
+    pub(super) fn new() -> std::io::Result<(Events, PingSource, Receiver<TrayEvent>)> {
+        let (ping, source) = make_ping()?;
+        let (tx, events) = std::sync::mpsc::channel();
+        Ok((Events { tx, ping }, source, events))
+    }
+
+    pub(crate) fn emit(&self, ev: TrayEvent) {
         if self.tx.send(ev).is_ok() {
-            wake(self.eventfd);
+            self.ping.ping();
         }
     }
 }
@@ -1511,8 +1507,7 @@ pub struct Names {
 /// None when the thread could not be spawned; a later bus failure arrives as
 /// `TrayEvent::Unavailable`.
 pub fn start(
-    events: Sender<TrayEvent>,
-    eventfd: OwnedFd,
+    events: Events,
     appearance: Appearance,
     icon_theme: Arc<IconTheme>,
     pads: crate::tabletpad::Shared,
@@ -1523,9 +1518,6 @@ pub fn start(
     let handle = std::thread::Builder::new()
         .name("tray-dbus".into())
         .spawn(move || {
-            // The thread's own copy, so the loop side can close its own without waiting for a stalled
-            // peer.
-            let events = Events { tx: events, eventfd: eventfd.as_raw_fd() };
             let view = view::unseen();
             let kept = Kept {
                 events: events.clone(),
@@ -1548,7 +1540,6 @@ pub fn start(
                 keeps_tray: names.keeps_tray,
             };
             zbus::block_on(serve(&kept, None));
-            drop(eventfd);
         })
         .ok()?;
     Some((tx, handle))
