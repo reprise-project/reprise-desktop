@@ -13,14 +13,13 @@ use ffmpeg::ffi;
 use ffmpeg::format::Pixel;
 use ffmpeg::frame;
 use ffmpeg::software::scaling::Flags;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
 
 /// An owned reference to an FFmpeg buffer: a device or frames context.
 pub struct Ref(NonNull<ffi::AVBufferRef>);
@@ -140,31 +139,15 @@ fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<
     if !may_swap(devices.gpu, sw) {
         return Ok(false);
     }
-    ANSWERS
-        .get((devices.node.clone(), fourcc), Instant::now, || reads_right_with(devices, fourcc, sw))
+    checked((devices.node.clone(), fourcc), || reads_right_with(devices, fourcc, sw))
 }
 
-static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(|| Answers::new(CHECK_WAIT));
-
-/// When the soonest pending red and blue check on `node` is tried again, or is past its wait.
-pub(super) fn retry_due(node: &Path) -> Option<Instant> {
-    ANSWERS.due(|(n, _)| n == node)
-}
-
-/// The waits before each retry of a check that could not run; after the last its error is kept.
-pub const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
-
-/// How long a check's other callers wait for it, from its start: then they fail, so a hung check
-/// sends their streams to another encoder.
-const CHECK_WAIT: Duration = Duration::from_secs(5);
-
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Failure {
     /// The pattern arrived in place but read wrong with and without the swap, or arrived in
-    /// LINEAR at other levels; kept.
+    /// LINEAR at other levels.
     Wrong(EncodeError),
-    /// The check could not run (a busy device, an import refused, a picture that did not arrive, a
-    /// panic); tried again after [`RETRY_AFTER`].
+    /// The check could not run: a busy device, an import refused, a picture that did not arrive.
     Unchecked(EncodeError),
 }
 
@@ -174,142 +157,46 @@ impl From<EncodeError> for Failure {
     }
 }
 
-/// One check of a key runs at a time, with no lock held across it; its other callers wait up to
-/// `wait` after it started.
-struct Answers<K> {
-    keys: Mutex<HashMap<K, Arc<Key>>>,
-    wait: Duration,
-}
+/// By render node and format, what the check said, or None while it runs.
+type Checks = BTreeMap<(PathBuf, u32), Option<Result<bool, Failure>>>;
 
-#[derive(Default)]
-struct Key {
-    answer: Mutex<Answer>,
-    checked: Condvar,
-}
+/// Not locked while a check runs, as a driver may hang in it.
+static CHECKS: Mutex<Checks> = Mutex::new(BTreeMap::new());
 
-impl Key {
-    fn lock(&self) -> MutexGuard<'_, Answer> {
-        self.answer.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-#[derive(Default)]
-struct Answer {
-    kept: Option<Result<bool, EncodeError>>,
-    /// The last check that could not run, and when the next may.
-    unchecked: Option<(EncodeError, Instant)>,
-    retries: usize,
-    /// When the running check started.
-    checking: Option<Instant>,
-    #[cfg(test)]
-    waits: usize,
-}
-
-impl Answer {
-    fn settle(&mut self, got: Result<bool, Failure>, now: Instant) -> Result<bool, EncodeError> {
-        self.checking = None;
-        let got = match (got, RETRY_AFTER.get(self.retries)) {
-            (Ok(swap), _) => Ok(swap),
-            (Err(Failure::Wrong(e)), _) => Err(e),
-            (Err(Failure::Unchecked(e)), Some(wait)) => {
-                self.retries += 1;
-                self.unchecked = Some((e.clone(), now + *wait));
-                return Err(e);
-            }
-            (Err(Failure::Unchecked(e)), None) => Err(e),
-        };
-        self.kept = Some(got.clone());
-        got
-    }
-}
-
-/// Dropped without [`Running::settle`], as by a panic, the check counts as one that could not run
-/// and wakes the key's waiters.
-struct Running<'a> {
-    key: &'a Key,
-    now: &'a dyn Fn() -> Instant,
-}
-
-impl Running<'_> {
-    fn settle(self, got: Result<bool, Failure>) -> Result<bool, EncodeError> {
-        let answer = self.key.lock().settle(got, (self.now)());
-        self.key.checked.notify_all();
-        std::mem::forget(self);
+fn checked(
+    key: (PathBuf, u32),
+    check: impl FnOnce() -> Result<bool, Failure>,
+) -> Result<bool, EncodeError> {
+    let kept = CHECKS.lock().unwrap().entry(key.clone()).or_default().clone();
+    let answer = kept.unwrap_or_else(|| {
+        let answer = check();
+        CHECKS.lock().unwrap().insert(key, Some(answer.clone()));
         answer
-    }
+    });
+    answer.map_err(|(Failure::Wrong(e) | Failure::Unchecked(e))| e)
 }
 
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        let panicked = Failure::Unchecked(EncodeError("the check panicked".into()));
-        let _ = self.key.lock().settle(Err(panicked), (self.now)());
-        self.key.checked.notify_all();
-    }
+/// The formats whose check on `node` ended with an answer, and whether they need the swap.
+pub(super) fn swaps(node: &Path) -> Vec<(u32, bool)> {
+    (CHECKS.lock().unwrap().iter())
+        .filter(|((n, _), _)| n == node)
+        .filter_map(|((_, format), answer)| match answer {
+            Some(Ok(swap)) => Some((*format, *swap)),
+            _ => None,
+        })
+        .collect()
 }
 
-impl<K: Eq + std::hash::Hash> Answers<K> {
-    fn new(wait: Duration) -> Self {
-        Answers { keys: Mutex::default(), wait }
-    }
+/// Takes over what another process found on `node`, so that this one does not check it again.
+pub fn keep_swaps(node: &Path, swaps: &[(u32, bool)]) {
+    let kept = swaps.iter().map(|&(format, swap)| ((node.to_path_buf(), format), Some(Ok(swap))));
+    CHECKS.lock().unwrap().extend(kept);
+}
 
-    /// The soonest instant a key `of` picks may answer; `None` when all their answers are kept.
-    fn due(&self, of: impl Fn(&K) -> bool) -> Option<Instant> {
-        let keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
-        (keys.iter())
-            .filter(|(k, _)| of(k))
-            .filter_map(|(_, key)| match &*key.lock() {
-                Answer { kept: Some(_), .. } => None,
-                Answer { checking: Some(started), .. } => Some(*started + self.wait),
-                Answer { unchecked, .. } => unchecked.as_ref().map(|(_, due)| *due),
-            })
-            .min()
-    }
-
-    /// The kept answer, else `check`'s. A check that could not run is not kept until its last try;
-    /// before its retry is due, its error is answered without checking.
-    fn get(
-        &self,
-        key: K,
-        now: impl Fn() -> Instant,
-        check: impl FnOnce() -> Result<bool, Failure>,
-    ) -> Result<bool, EncodeError> {
-        let key = {
-            let mut keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
-            keys.entry(key).or_default().clone()
-        };
-        let mut answer = key.lock();
-        if let Some(started) = answer.checking {
-            let deadline = started + self.wait;
-            while answer.checking.is_some() {
-                let left = deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return Err(EncodeError(format!(
-                        "the colour check of this format has run past {} s",
-                        self.wait.as_secs_f32()
-                    )));
-                }
-                #[cfg(test)]
-                {
-                    answer.waits += 1;
-                }
-                answer = (key.checked.wait_timeout(answer, left))
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0;
-            }
-        }
-        if let Some(kept) = &answer.kept {
-            return kept.clone();
-        }
-        if let Some((e, due)) = &answer.unchecked
-            && now() < *due
-        {
-            return Err(e.clone());
-        }
-        answer.checking = Some(Instant::now());
-        drop(answer);
-        let running = Running { key: &key, now: &now };
-        running.settle(check())
-    }
+/// Whether a check on `node` could not run or still runs, so that another process may find more.
+pub(super) fn unsettled(node: &Path) -> bool {
+    (CHECKS.lock().unwrap().iter())
+        .any(|((n, _), a)| n == node && matches!(a, None | Some(Err(Failure::Unchecked(_)))))
 }
 
 /// Whether the test frame needs the red and blue swap to read right: in LINEAR, else in one of the
@@ -1118,159 +1005,28 @@ mod tests {
         }
     }
 
-    fn unchecked(why: &str) -> Result<bool, Failure> {
-        Err(Failure::Unchecked(EncodeError(why.into())))
-    }
-
     #[test]
-    fn an_answer_and_a_picture_read_wrong_both_ways_are_kept() {
-        let answers = Answers::new(CHECK_WAIT);
-        assert!(answers.get(1, Instant::now, || Ok(true)).unwrap());
-        let again = answers.get(1, Instant::now, || panic!("checked again"));
-        assert!(again.unwrap());
+    fn a_node_and_format_are_checked_once_and_another_process_takes_the_answer_over() {
+        let key = |node: &str, format| (PathBuf::from(node), format);
+        let again = || -> Result<bool, Failure> { panic!("checked again") };
         let wrong = || Err(Failure::Wrong(EncodeError("wrong".into())));
-        assert_eq!(answers.get(2, Instant::now, wrong).unwrap_err().0, "wrong");
-        let again = answers.get(2, Instant::now, || panic!("checked again"));
-        assert_eq!(again.unwrap_err().0, "wrong");
-    }
-
-    #[test]
-    fn a_check_that_cannot_run_waits_before_each_retry_and_keeps_its_last_error() {
-        let start = Instant::now();
-        let clock = std::cell::Cell::new(start);
-        let at = |secs| clock.set(start + Duration::from_secs(secs));
-        let answers = Answers::new(CHECK_WAIT);
-        let ask = |check: &dyn Fn() -> Result<bool, Failure>| {
-            answers.get((), || clock.get(), check).unwrap_err().0
+        let busy = || Err(Failure::Unchecked(EncodeError("busy".into())));
+        // Another check answers while this one runs.
+        let running = || {
+            assert!(unsettled(Path::new("first")));
+            checked(key("other", 1), || Ok(true)).map_err(Failure::from)
         };
-        let waits = || -> Result<bool, Failure> { panic!("checked before the retry is due") };
-        assert_eq!(ask(&|| unchecked("first")), "first");
-        at(0);
-        assert_eq!(ask(&waits), "first");
-        at(1);
-        assert_eq!(ask(&|| unchecked("second")), "second");
-        at(10);
-        assert_eq!(ask(&waits), "second");
-        at(11);
-        assert_eq!(ask(&|| unchecked("third")), "third");
-        at(1000);
-        assert_eq!(ask(&waits), "third", "the last try's error is kept");
+        assert_eq!(checked(key("first", 1), running).ok(), Some(true));
+        assert_eq!(checked(key("first", 2), wrong).unwrap_err().0, "wrong");
+        assert!(!unsettled(Path::new("first")));
+        assert_eq!(checked(key("first", 3), busy).unwrap_err().0, "busy");
+        assert!(unsettled(Path::new("first")));
+        assert_eq!(checked(key("first", 1), again).ok(), Some(true));
+        assert_eq!(checked(key("first", 3), again).unwrap_err().0, "busy");
 
-        let answers = Answers::new(CHECK_WAIT);
-        clock.set(start);
-        let _ = answers.get((), || clock.get(), || unchecked("busy"));
-        at(1);
-        let later = answers.get((), || clock.get(), || Ok(false));
-        assert_eq!(later.ok(), Some(false), "a retry answers");
-    }
-
-    #[test]
-    fn a_key_is_answered_while_another_key_is_checked() {
-        let answers = &Answers::new(CHECK_WAIT);
-        let (started, on_start) = std::sync::mpsc::channel();
-        let (answered, on_answer) = std::sync::mpsc::channel();
-        std::thread::scope(|s| {
-            let first = s.spawn(move || {
-                answers.get(1, Instant::now, || {
-                    started.send(()).unwrap();
-                    match on_answer.recv_timeout(Duration::from_secs(5)) {
-                        Ok(()) => Ok(true),
-                        Err(_) => unchecked("key 2 was not answered"),
-                    }
-                })
-            });
-            on_start.recv().unwrap();
-            assert_eq!(answers.get(2, Instant::now, || Ok(false)).ok(), Some(false));
-            let _ = answered.send(());
-            let first = first.join().unwrap();
-            assert!(first.is_ok(), "key 2 is answered while key 1 is checked");
-        });
-    }
-
-    #[test]
-    fn a_retry_is_due_only_for_a_check_that_could_not_run_and_has_tries_left() {
-        let start = Instant::now();
-        let clock = std::cell::Cell::new(start);
-        let answers = Answers::new(CHECK_WAIT);
-        let ask = |key, check: &dyn Fn() -> Result<bool, Failure>| {
-            let _ = answers.get(key, || clock.get(), check);
-        };
-        ask(1, &|| Ok(true));
-        ask(2, &|| Err(Failure::Wrong(EncodeError("wrong".into()))));
-        assert_eq!(answers.due(|_| true), None, "every answer is kept");
-        ask(3, &|| unchecked("busy"));
-        let first = start + RETRY_AFTER[0];
-        assert_eq!(answers.due(|_| true), Some(first));
-        assert_eq!(answers.due(|&k| k != 3), None, "another key's retry");
-        clock.set(first);
-        ask(3, &|| unchecked("busy"));
-        assert_eq!(answers.due(|_| true), Some(first + RETRY_AFTER[1]));
-        clock.set(first + RETRY_AFTER[1]);
-        ask(3, &|| unchecked("busy"));
-        assert_eq!(answers.due(|_| true), None, "the last try's error is kept");
-    }
-
-    #[test]
-    fn a_hung_check_fails_the_other_callers_of_its_key_at_its_deadline() {
-        let answers = &Answers::new(Duration::from_secs(1));
-        let (started, on_start) = std::sync::mpsc::channel();
-        let (release, on_release) = std::sync::mpsc::channel::<()>();
-        std::thread::scope(|s| {
-            let hung = s.spawn(move || {
-                answers.get(1, Instant::now, || {
-                    started.send(()).unwrap();
-                    let _ = on_release.recv();
-                    Ok(true)
-                })
-            });
-            on_start.recv().unwrap();
-            let twice = || -> Result<bool, Failure> { panic!("two checks of one key at once") };
-            let waited = answers.get(1, Instant::now, twice).unwrap_err().0;
-            assert!(waited.contains("run past"), "{waited}");
-            let asked = Instant::now();
-            assert!(answers.get(1, Instant::now, twice).is_err());
-            let took = asked.elapsed();
-            assert!(took < Duration::from_millis(500), "a caller after the deadline: {took:?}");
-            assert_eq!(answers.get(2, Instant::now, || Ok(false)).ok(), Some(false));
-            let due = answers.due(|&k| k == 1).expect("a running check is pending");
-            assert!(due <= asked, "due at the check's deadline");
-            release.send(()).unwrap();
-            assert_eq!(hung.join().unwrap().ok(), Some(true));
-        });
-        assert_eq!(answers.due(|_| true), None, "an answer is kept");
-        let kept = answers.get(1, Instant::now, || panic!("checked again"));
-        assert_eq!(kept.ok(), Some(true), "the answer of the check that ended late is kept");
-    }
-
-    #[test]
-    fn a_check_that_panics_wakes_its_waiters_and_counts_as_a_try() {
-        let answers = &Answers::new(Duration::from_secs(30));
-        let (started, on_start) = std::sync::mpsc::channel();
-        let (go, on_go) = std::sync::mpsc::channel::<()>();
-        std::thread::scope(|s| {
-            let panicking = s.spawn(move || {
-                answers.get(1, Instant::now, || {
-                    started.send(()).unwrap();
-                    let _ = on_go.recv();
-                    panic!("a check that panics")
-                })
-            });
-            on_start.recv().unwrap();
-            let waiter = s.spawn(move || {
-                answers.get(1, Instant::now, || panic!("checked before the retry is due"))
-            });
-            let key = answers.keys.lock().unwrap()[&1].clone();
-            let parked = Instant::now() + Duration::from_secs(10);
-            while key.lock().waits == 0 {
-                assert!(Instant::now() < parked, "the waiter never waited");
-                std::thread::yield_now();
-            }
-            go.send(()).unwrap();
-            assert!(panicking.join().is_err());
-            assert_eq!(waiter.join().unwrap().unwrap_err().0, "the check panicked");
-        });
-        let due = Instant::now() + RETRY_AFTER[0];
-        assert_eq!(answers.get(1, || due, || Ok(true)).ok(), Some(true), "a retry answers");
+        keep_swaps(Path::new("second"), &swaps(Path::new("first")));
+        assert_eq!(checked(key("second", 1), again).ok(), Some(true));
+        assert_eq!(swaps(Path::new("second")), [(1, true)], "failures stay behind");
     }
 
     /// The test pattern converted to NV12, with red and blue traded when `traded`, and its
