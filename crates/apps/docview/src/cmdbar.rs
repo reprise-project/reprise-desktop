@@ -11,36 +11,12 @@ use reprisekit::textedit::keysym;
 /// A command: its label, the row its press runs (none for a menu) and the rows of its menu.
 type Command = (fn() -> String, Option<(usize, usize)>, &'static [Option<(usize, usize)>]);
 
-fn file() -> String {
-    tr!("command-file")
-}
-
-fn print() -> String {
-    tr!("command-print")
-}
-
-fn previous() -> String {
-    tr!("command-previous")
-}
-
-fn next() -> String {
-    tr!("command-next")
-}
-
-fn zoom() -> String {
-    tr!("command-zoom")
-}
-
-fn view() -> String {
-    tr!("command-view")
-}
-
 /// File's Exit, which the » menu keeps last.
 const FILE_EXIT: Option<(usize, usize)> = Some((title::FILE, row::EXIT));
 
 const COMMANDS: [Command; 6] = [
     (
-        file,
+        || tr!("command-file"),
         None,
         &[
             Some((title::FILE, row::OPEN)),
@@ -57,14 +33,14 @@ const COMMANDS: [Command; 6] = [
         ],
     ),
     (
-        print,
+        || tr!("command-print"),
         Some((title::FILE, row::PRINT)),
         &[Some((title::FILE, row::PREVIEW)), Some((title::FILE, row::PAGE_SETUP))],
     ),
-    (previous, Some((title::VIEW, row::PREVIOUS)), &[]),
-    (next, Some((title::VIEW, row::NEXT)), &[]),
+    (|| tr!("command-previous"), Some((title::VIEW, row::PREVIOUS)), &[]),
+    (|| tr!("command-next"), Some((title::VIEW, row::NEXT)), &[]),
     (
-        zoom,
+        || tr!("command-zoom"),
         None,
         &[
             Some((title::VIEW, row::ZOOM_IN)),
@@ -76,7 +52,7 @@ const COMMANDS: [Command; 6] = [
         ],
     ),
     (
-        view,
+        || tr!("command-view"),
         None,
         &[
             Some((title::VIEW, row::THUMBNAILS)),
