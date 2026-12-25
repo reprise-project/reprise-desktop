@@ -558,8 +558,9 @@ mod tests {
     /// test's reaper took a `Zombie` first.
     fn from_child(how: Child) -> Option<(UnixStream, i32)> {
         use std::os::unix::ffi::OsStrExt;
-        let path = crate::harness::scratch().join(format!("child-peer-{how:?}"));
-        let _ = std::fs::remove_file(&path);
+        static CHILDREN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = CHILDREN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = crate::harness::scratch().join(format!("child-peer-{n}"));
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         // SAFETY: an all-zero sockaddr_un is valid; the path fits, being a short scratch path.
         let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };

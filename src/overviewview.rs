@@ -3072,7 +3072,7 @@ mod tests {
 
     #[test]
     fn a_still_composed_from_the_kept_decode_leaves_a_new_decodes_cut_alone() {
-        let (mut h, o, dir) = shared_wall("kept", (1600, 1200), Position::Fill);
+        let (mut h, o, dir) = shared_wall("kept-decode", (1600, 1200), Position::Fill);
         crate::fsjobs::setup(&mut h.state);
         let v = h.state.overview.view.as_ref().unwrap();
         let (w, ht) = v.walls[0].key.size();
