@@ -115,49 +115,22 @@ pub fn may(action: &str) -> bool {
     crate::system().map_or(true, |conn| crate::wait(crate::polkit::may_ask(&conn, action)))
 }
 
-/// Calls `changed` once subscribed and then each time a session starts, ends or changes state,
-/// until it returns false, connecting again after the bus or logind goes. The first call covers
-/// what changed before the subscription. Blocks.
-pub fn follow(mut changed: impl FnMut() -> bool) {
-    let mut pause = Duration::ZERO;
-    loop {
-        let start = std::time::Instant::now();
-        let gone = match crate::system() {
-            Ok(conn) => crate::wait(changes(&conn, &mut changed)),
-            Err(e) => {
-                log::info!("no system bus: {e}");
-                false
-            }
-        };
-        if gone {
-            return;
-        }
-        pause = crate::reconnect_pause(pause, start.elapsed());
-        std::thread::sleep(pause);
-    }
-}
-
-/// [`follow`] on `conn` until logind leaves; true once `changed` returned false.
-async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool {
+/// Calls `changed` once subscribed and then each time a session starts, ends or changes. The first
+/// call covers what changed before the subscription. Blocks.
+pub fn follow(mut changed: impl FnMut()) {
     use futures_util::StreamExt as _;
-    let rules = [
-        On::signal(PATH, MANAGER, "SessionNew"),
-        On::signal(PATH, MANAGER, "SessionRemoved"),
-        On::changed_under(SESSIONS, SESSION),
-    ];
-    let mut signals = crate::signals(conn, DEST, &rules).await;
-    if !changed() {
-        return true;
-    }
-    while let Some(signal) = signals.next().await {
-        if matches!(signal, crate::Signal::OwnerChanged) {
-            return false;
+    crate::keep_following(crate::system, async |conn, _| {
+        let rules = [
+            On::signal(PATH, MANAGER, "SessionNew"),
+            On::signal(PATH, MANAGER, "SessionRemoved"),
+            On::changed_under(SESSIONS, SESSION),
+        ];
+        let mut signals = crate::signals(conn, DEST, &rules).await;
+        changed();
+        while let Some(crate::Signal::Message(_)) = signals.next().await {
+            changed();
         }
-        if !changed() {
-            return true;
-        }
-    }
-    false
+    });
 }
 
 const USER_GONE: Duration = Duration::from_secs(5);

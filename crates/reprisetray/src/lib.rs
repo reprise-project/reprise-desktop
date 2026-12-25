@@ -1085,32 +1085,19 @@ enum Wakeup {
     Cmd(Cmd),
     WatcherUp,
     Balloon(BalloonSignal),
-    /// Every `TrayHandle` is gone: the applet dropped it, or `start` gave up waiting.
-    HandleDropped,
     /// The bus closed the connection.
     Closed,
 }
 
-#[derive(Debug, PartialEq)]
-enum Ended {
-    HandleDropped,
-    Closed,
-}
-
-/// Serves the item on `conn` until every handle is gone or the connection closes.
-async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd>) -> Ended {
+/// Serves the item on `conn` until the connection closes.
+async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd>) {
     let (config, state) = (shared.config.clone(), shared.state.clone());
     let mut clickable = Clickable::default();
     let mut open = Open::default();
     let mut streams: futures_util::stream::SelectAll<
         futures_util::stream::BoxStream<'static, Wakeup>,
     > = futures_util::stream::SelectAll::new();
-    streams.push(
-        commands
-            .map(Wakeup::Cmd)
-            .chain(futures_util::stream::once(std::future::ready(Wakeup::HandleDropped)))
-            .boxed(),
-    );
+    streams.push(commands.map(Wakeup::Cmd).boxed());
     if let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await
         && let Ok(s) = dbus.receive_name_owner_changed_with_args(&[(0, WATCHER_NAME)]).await
     {
@@ -1179,11 +1166,9 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 }
             }
             Wakeup::WatcherUp => register(&conn).await,
-            Wakeup::HandleDropped => return Ended::HandleDropped,
-            Wakeup::Closed => return Ended::Closed,
+            Wakeup::Closed => return,
         }
     }
-    Ended::HandleDropped
 }
 
 /// Serves the item, its handoffs and its menu; returns whether it got the program's bus name.
@@ -1205,7 +1190,8 @@ async fn reconnect(shared: &Shared) -> zbus::Result<Connection> {
     }
 }
 
-/// Until every handle is gone, connecting again with [`reprisebus::reconnect_pause`] between tries.
+/// For as long as the process lives, connecting again with [`reprisebus::reconnect_pause`] between
+/// tries.
 fn serve(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd>) {
     let mut conn = Some(conn);
     let mut pause = Duration::ZERO;
@@ -1214,22 +1200,16 @@ fn serve(conn: Connection, shared: Shared, commands: async_channel::Receiver<Cmd
         let id = shared.config.id;
         match conn.take().map_or_else(|| zbus::block_on(reconnect(&shared)), Ok) {
             Ok(c) => {
-                let ended = zbus::block_on(async {
+                zbus::block_on(async {
                     register(&c).await;
-                    run(c, shared.clone(), commands.clone()).await
+                    run(c, shared.clone(), commands.clone()).await;
                 });
-                if ended == Ended::HandleDropped {
-                    return;
-                }
                 log::warn!("{id}: lost the session bus connection");
             }
             Err(e) => log::warn!("{id}: could not serve the tray item again: {e}"),
         }
         pause = reprisebus::reconnect_pause(pause, began.elapsed());
         std::thread::sleep(pause);
-        if commands.is_closed() {
-            return;
-        }
     }
 }
 
@@ -1514,11 +1494,11 @@ mod tests {
         Shared { state, token: Token::default(), msgs: channel().0, wake: Arc::new(|| {}), config }
     }
 
-    /// How [`run`] ends on a p2p connection: with every handle dropped first, or once the
-    /// client end closes.
-    fn run_ends(drop_handle: bool) -> Option<Ended> {
+    #[test]
+    fn the_bus_loop_ends_once_its_connection_closes_so_it_can_connect_again() {
         let (a, b) = std::os::unix::net::UnixStream::pair().expect("socket pair");
         let (done_tx, done_rx) = channel();
+        let (_handle, cmd_rx) = async_channel::unbounded::<Cmd>();
         std::thread::spawn(move || {
             zbus::block_on(async move {
                 let (server, client) = futures_util::future::join(
@@ -1529,29 +1509,12 @@ mod tests {
                     zbus::connection::Builder::unix_stream(b).p2p().build(),
                 )
                 .await;
-                let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
-                let client = client.expect("p2p connection");
-                if drop_handle {
-                    drop(cmd_tx);
-                } else {
-                    client.close().await.expect("closed");
-                    std::mem::forget(cmd_tx);
-                }
-                let ended = run(server.expect("p2p connection"), test_shared(), cmd_rx).await;
-                let _ = done_tx.send(ended);
+                client.expect("p2p connection").close().await.expect("closed");
+                run(server.expect("p2p connection"), test_shared(), cmd_rx).await;
+                let _ = done_tx.send(());
             })
         });
-        done_rx.recv_timeout(Duration::from_secs(5)).ok()
-    }
-
-    #[test]
-    fn the_bus_loop_ends_once_the_handle_is_dropped() {
-        assert_eq!(run_ends(true), Some(Ended::HandleDropped));
-    }
-
-    #[test]
-    fn the_bus_loop_ends_once_its_connection_closes_so_it_can_connect_again() {
-        assert_eq!(run_ends(false), Some(Ended::Closed));
+        assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(()));
     }
 
     fn sent(h: &Handoff) -> HashMap<String, OwnedVariant> {

@@ -191,6 +191,24 @@ pub fn reconnect_pause(last: Duration, up_for: Duration) -> Duration {
     if last.is_zero() || up_for >= STEADY { FIRST } else { (last * 2).min(MOST) }
 }
 
+/// Runs `follow` on the bus `connect` gives for as long as the process lives, connecting again
+/// after a [`reconnect_pause`] each time it ends; it is told whether it runs again.
+pub fn keep_following(
+    connect: fn() -> zbus::Result<Connection>,
+    mut follow: impl AsyncFnMut(&Connection, bool),
+) {
+    let mut pause = Duration::ZERO;
+    loop {
+        let start = Instant::now();
+        match connect() {
+            Ok(conn) => wait(follow(&conn, !pause.is_zero())),
+            Err(e) => log::info!("no bus: {e}"),
+        }
+        pause = reconnect_pause(pause, start.elapsed());
+        std::thread::sleep(pause);
+    }
+}
+
 /// Builds a connection whose I/O runs on a helper thread of its own, so any
 /// thread can [`wait`] on it, an async task included.
 pub fn connect(builder: zbus::connection::Builder<'_>) -> zbus::Result<Connection> {

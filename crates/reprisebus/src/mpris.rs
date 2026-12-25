@@ -327,9 +327,7 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
             players.add(&name, &props, about);
         }
     }
-    if !feed.send(players.clone()) {
-        return Run::Closed;
-    }
+    feed.send(players.clone());
     while let Some(wake) = wakes.next().await {
         match wake {
             Wake::Owner(name, _, _) if !name.starts_with(PREFIX) => continue,
@@ -362,9 +360,7 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
                 }
             }
         }
-        if !feed.send(players.clone()) {
-            return Run::Closed;
-        }
+        feed.send(players.clone());
     }
     if let Ok(mut c) = shared.lock() {
         *c = None;

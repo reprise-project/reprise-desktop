@@ -263,40 +263,17 @@ pub fn status() -> Option<Status> {
 }
 
 /// Calls `changed` once subscribed and then each time the server starts, stops or changes what
-/// it reports, until `changed` returns false, connecting again after the session bus goes. The
-/// first call covers what changed before the subscription. Blocks.
-pub fn follow(mut changed: impl FnMut() -> bool) {
-    let mut pause = std::time::Duration::ZERO;
-    loop {
-        let start = std::time::Instant::now();
-        let gone = match crate::session() {
-            Ok(conn) => crate::wait(changes(&conn, &mut changed)),
-            Err(e) => {
-                log::info!("no session bus: {e}");
-                false
-            }
-        };
-        if gone {
-            return;
-        }
-        pause = crate::reconnect_pause(pause, start.elapsed());
-        std::thread::sleep(pause);
-    }
-}
-
-/// [`follow`] on `conn` until the stream ends; true once `changed` returned false.
-async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool {
+/// it reports. The first call covers what changed before the subscription. Blocks.
+pub fn follow(mut changed: impl FnMut()) {
     use futures_util::StreamExt as _;
-    let mut signals = crate::signals(conn, NAME, &[crate::On::changed(PATH, INTERFACE)]).await;
-    if !changed() {
-        return true;
-    }
-    while signals.next().await.is_some() {
-        if !changed() {
-            return true;
+    crate::keep_following(crate::session, async |conn, _| {
+        let on = crate::On::changed(PATH, INTERFACE);
+        let mut signals = crate::signals(conn, NAME, &[on]).await;
+        changed();
+        while signals.next().await.is_some() {
+            changed();
         }
-    }
-    false
+    });
 }
 
 pub fn disconnect_all() -> Result<(), String> {
