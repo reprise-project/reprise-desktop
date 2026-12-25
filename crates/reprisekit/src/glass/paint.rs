@@ -252,7 +252,7 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     for y in rows {
         for x in 0..w {
             let g = peak * (shape.gain * img[y * w + x]).min(1.0);
-            out[y * w + x] = round_byte(g * 255.0);
+            out[y * w + x] = (g * 255.0 + 0.5) as u8;
         }
     }
     out
@@ -373,12 +373,6 @@ fn box_rows<const N: usize>(src: &[f32], out: &mut [f32], w: usize, r: usize) {
             }
         }
     }
-}
-
-/// As `f32::round` for 0..=255, without its libm call.
-fn round_byte(v: f32) -> u8 {
-    let whole = v as u8;
-    whole + u8::from(v - f32::from(whole) >= 0.5)
 }
 
 const LANES: usize = 8;
@@ -545,22 +539,6 @@ mod tests {
             got.push((format!("{name} active={active} {scale}"), fnv));
         }
         crate::pins::check("glass/glow_far_apart", &got);
-    }
-
-    #[test]
-    fn a_byte_rounds_half_away_from_zero_as_f32_round_does() {
-        for k in 0..=255u8 {
-            let k = f32::from(k);
-            for v in [k, k + 0.5, (k + 0.5).next_down(), (k + 0.5).next_up(), k.next_up()] {
-                if v <= 255.0 {
-                    assert_eq!(round_byte(v), v.round() as u8, "{v}");
-                }
-            }
-        }
-        for i in 0..=1_000_000u32 {
-            let v = i as f32 * 255.0 / 1_000_000.0;
-            assert_eq!(round_byte(v), v.round() as u8, "{v}");
-        }
     }
 
     #[test]
