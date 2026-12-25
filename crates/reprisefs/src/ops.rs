@@ -427,12 +427,6 @@ impl DropOp {
         (self.failure_title(), tr!("put-unflushed", why = why.as_str()))
     }
 
-    /// The box telling that the files skipped as the same were not all looked at again
-    /// ([`crate::jobs::PutEvent::Unchecked`]), as its title and text.
-    pub fn unchecked() -> (String, String) {
-        (tr!("same-changed-title"), tr!("same-unchecked"))
-    }
-
     /// The box naming what this op left out of `name` when it landed ([`LeftOut`]), as its title
     /// and text.
     pub fn left_out(
