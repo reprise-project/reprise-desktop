@@ -77,7 +77,7 @@ pub fn banner_wide(text: &TextRenderer, px: u32, w: i32, u: TextUnits) -> Canvas
     let foot = text.baseline(mark, true, mark_px).map_or(mark.bottom(), |b| b - 1);
     let n = u.len(BANNER_LOGO);
     let (right, bottom) = solid_extent(n);
-    crate::art::logo::draw_any(
+    crate::art::logo::draw(
         &mut c,
         left - u.len(BANNER_LOGO_GAP) - 1 - right,
         foot - bottom,
@@ -106,7 +106,7 @@ fn grown_text(
 
 /// The last column and row at least half covered.
 fn solid_extent(n: i32) -> (i32, i32) {
-    let m = crate::art::logo::coverage_any(n as usize);
+    let m = crate::art::logo::coverage(n as usize);
     let solid = |i: usize| m[i] >= 128;
     let n = n as usize;
     let right = (0..n).rev().find(|&x| (0..n).any(|y| solid(y * n + x))).unwrap_or(0);
@@ -610,7 +610,7 @@ mod tests {
             let foot = text.baseline(mark, true, mark_px).unwrap() - 1;
             let (right, bottom) = solid_extent(logo);
             let (x, y) = (left - u.len(BANNER_LOGO_GAP) - 1 - right, foot - bottom);
-            crate::art::logo::assert_any_drawn(&c, x, y, logo, white);
+            crate::art::logo::assert_drawn(&c, x, y, logo, white);
             let white = white.argb();
             let inked = |x: i32| (0..c.height as i32).any(|y| c.get(x, y) == white);
             let last = (0..w).rev().find(|&x| inked(x)).expect("the wordmark inks");

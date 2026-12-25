@@ -1459,7 +1459,7 @@ fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, flat: Option<
     let y = r.y + (r.height - mark) / 2;
     let area = Rect::new(x - m, y - m, mark + 2 * m, mark + 2 * m);
     if c.reaches(area) {
-        let drawn = logo::coverage_any(mark as usize);
+        let drawn = logo::coverage(mark as usize);
         let side = area.width as usize;
         let mut cov = vec![0u8; side * side];
         for (row, line) in drawn.chunks(mark as usize).enumerate() {

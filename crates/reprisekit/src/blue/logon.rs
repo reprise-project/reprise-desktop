@@ -743,7 +743,7 @@ fn draw_logo(c: &mut Canvas, f: &Frame, k: Lines, pen: &Pen) {
     t.draw(c, word, MARK, spec.bold, pen.ink, Align::Left, mark_px);
     let logo_x = word.x - (LOGO_GAP + LOGO) * s;
     let logo_y = word.y + (word.height - LOGO * s) / 2;
-    logo::draw_any(c, logo_x, logo_y, LOGO * s, pen.ink);
+    logo::draw(c, logo_x, logo_y, LOGO * s, pen.ink);
 }
 
 fn begin_line(f: &Frame, k: Lines) -> Rect {

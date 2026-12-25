@@ -450,7 +450,7 @@ pub fn draw(
         Align::Left,
         u.px(spec.size_in(&t)) * s as u32,
     );
-    logo::draw_any(
+    logo::draw(
         c,
         (title.right() - LOGO_RIGHT) * s,
         (title.y + (title.height - LOGO) / 2) * s,

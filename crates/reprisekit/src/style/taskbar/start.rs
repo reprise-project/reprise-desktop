@@ -129,7 +129,7 @@ pub(super) fn draw_orb(
     let i = start_icon_box(style, layout, state, s);
     match &state.start_icon {
         Some(ic) => canvas.blit_canvas(i.x + dx, i.y + dy, ic),
-        None => logo::draw_path(canvas, i.x + dx, i.y + dy, i.width, mark_ink(style, look)),
+        None => logo::draw(canvas, i.x + dx, i.y + dy, i.width, mark_ink(style, look)),
     }
 }
 
@@ -188,7 +188,7 @@ fn mark_px(style: &Style, s: i32) -> i32 {
 
 fn mark_icon(px: i32) -> Canvas {
     let mut c = Canvas::new(px as u32, px as u32);
-    logo::draw_path(&mut c, 0, 0, px, START_MARK);
+    logo::draw(&mut c, 0, 0, px, START_MARK);
     c
 }
 
