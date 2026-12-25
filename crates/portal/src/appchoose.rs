@@ -16,7 +16,6 @@ use reprisekit::controls::openwith::{self, Check, OpenWith, Program};
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
-use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -127,7 +126,7 @@ struct Choose {
     icons: IconCache,
     /// Updates from the parent: the reader thread's end until `start`,
     /// then drained into `pending` by a forwarding thread.
-    updates: Option<Receiver<String>>,
+    updates: Option<Box<dyn Iterator<Item = String> + Send>>,
     pending: Arc<Mutex<Vec<String>>>,
     input_state: ChooserInput,
     out: Arc<Mutex<Output>>,
@@ -207,12 +206,12 @@ impl App for Choose {
     }
 
     fn start(&mut self, waker: Waker) -> repriseapp::Start {
-        let Some(rx) = self.updates.take() else {
+        let Some(updates) = self.updates.take() else {
             return repriseapp::Start::Continue;
         };
         let pending = self.pending.clone();
         std::thread::spawn(move || {
-            for doc in rx {
+            for doc in updates {
                 pending.lock().unwrap().push(doc);
                 waker.wake();
             }
@@ -304,15 +303,8 @@ impl repriseapp::Extended for Choose {
 }
 
 pub fn run_dialog() {
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    std::thread::spawn(move || {
-        for doc in dialog::docs(std::io::stdin().lock()) {
-            if tx.send(doc).is_err() {
-                break;
-            }
-        }
-    });
-    let Some(input) = rx.recv().ok().and_then(|d| {
+    let mut docs = dialog::docs(std::io::BufReader::new(std::io::stdin()));
+    let Some(input) = docs.next().and_then(|d| {
         toml::from_str::<Input>(&d).map_err(|e| log::warn!("appchoose input: {e}")).ok()
     }) else {
         return;
@@ -336,7 +328,7 @@ pub fn run_dialog() {
         row_icons: Vec::new(),
         row_px: 0,
         icons,
-        updates: Some(rx),
+        updates: Some(Box::new(docs)),
         pending: Arc::new(Mutex::new(Vec::new())),
         input_state: ChooserInput::default(),
         out: out.clone(),
