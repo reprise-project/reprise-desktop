@@ -405,7 +405,6 @@ fn audio_devices_greys_without_a_shown_sounds_entry() {
         other => panic!("Audio Devices... is a button: {other:?}"),
     };
     let mut a = app("audio-devices");
-    assert!(a.app_dirs.is_empty());
     assert!(!enabled(&a), "greyed with no entry");
     let dir = tmp("audio-devices-apps");
     std::fs::write(

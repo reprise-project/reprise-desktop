@@ -95,7 +95,7 @@ pub fn importable(config: &Path) -> Option<&'static str> {
 
 /// `None` when it is not installed or not shown.
 pub fn entry(id: &str) -> Option<AppEntry> {
-    crate::linkhost::find(id, &crate::linkhost::dirs())
+    crate::linkhost::find(id, &reprisefs::apps::default_dirs())
 }
 
 pub fn sample(text: &str, picks: &Picks) -> Theme {

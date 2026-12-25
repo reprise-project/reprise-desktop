@@ -32,10 +32,8 @@ pub trait Bus: Send + Sync {
     fn withdraw(&self, _ending: bool) {}
 }
 
-#[cfg(not(test))]
 struct PackageKit;
 
-#[cfg(not(test))]
 impl Bus for PackageKit {
     fn status(&self) -> Option<Status> {
         reprisebus::offline::read()
@@ -61,26 +59,6 @@ impl Bus for PackageKit {
     }
 }
 
-/// Tests see no PackageKit unless they put a fake in.
-#[cfg(test)]
-struct Absent;
-
-#[cfg(test)]
-impl Bus for Absent {
-    fn status(&self) -> Option<Status> {
-        None
-    }
-    fn trigger(&self, _: After, _: bool) -> Answer {
-        Err(Some("no PackageKit".into()))
-    }
-    fn cancel(&self, _: bool) -> Answer {
-        Err(Some("no PackageKit".into()))
-    }
-    fn shutting_down(&self) -> bool {
-        false
-    }
-}
-
 pub struct Offline {
     pub known: Status,
     read: Option<Instant>,
@@ -90,11 +68,7 @@ pub struct Offline {
 
 impl Default for Offline {
     fn default() -> Offline {
-        #[cfg(not(test))]
-        let bus: Arc<dyn Bus> = Arc::new(PackageKit);
-        #[cfg(test)]
-        let bus: Arc<dyn Bus> = Arc::new(Absent);
-        Offline::on(bus)
+        Offline::on(Arc::new(PackageKit))
     }
 }
 
