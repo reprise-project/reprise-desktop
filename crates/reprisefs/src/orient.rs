@@ -588,6 +588,21 @@ pub fn exif_facing(tiff: &[u8]) -> Option<Orient> {
     facing(&Tiff::of(tiff)?).ok()
 }
 
+/// IFD0's XResolution; None also when its ResolutionUnit is no length.
+pub fn exif_dpi(tiff: &[u8]) -> Option<u32> {
+    let t = Tiff::of(tiff)?;
+    let at = t.find(t.ifd, t.count, 0x11a).filter(|&at| t.u16_at(at + 2) == Some(5))?;
+    let at = t.u32_at(at + 8)? as usize;
+    let (num, den) = (u64::from(t.u32_at(at)?), u64::from(t.u32_at(at + 4)?));
+    let res = (num + den / 2).checked_div(den)?;
+    let dpi = match t.numbers(t.ifd, t.count, 0x128).next().unwrap_or(2) {
+        2 => res,
+        3 => (res * 254 + 50) / 100,
+        _ => return None,
+    };
+    u32::try_from(dpi).ok()
+}
+
 /// When a picture was taken, as its camera's clock told it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Taken {
@@ -694,7 +709,7 @@ pub fn jpeg_exif(jpeg: &[u8]) -> Option<&[u8]> {
 }
 
 /// The marker and body of each segment of `jpeg` ahead of its first scan.
-pub(crate) fn segment_bodies(jpeg: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
+pub fn segment_bodies(jpeg: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
     let mut out = Vec::new();
     walk_segments(jpeg, |s| {
         out.push((s.marker, &jpeg[s.body]));
