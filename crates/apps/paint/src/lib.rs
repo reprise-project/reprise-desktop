@@ -205,7 +205,7 @@ struct Paint {
     unsaved: Arc<Mutex<Option<String>>>,
     edit_colors: Option<(ColorDialog, colors::Target)>,
     alt_arm: AltArm,
-    /// As the last key events had it.
+    /// As the press of the drag on the picture or a key event since had it.
     shift: bool,
     tool_hot: Option<usize>,
     tool_pressed: Option<usize>,

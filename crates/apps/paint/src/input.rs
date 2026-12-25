@@ -365,7 +365,12 @@ impl Paint {
     }
 
     fn mods(&self, m: repriseapp::Mods) -> Mods {
-        Mods { shift: m.shift || self.shift, ctrl: m.ctrl, cell: self.zoom.q }
+        Mods { shift: m.shift, ctrl: m.ctrl, cell: self.zoom.q }
+    }
+
+    /// A motion brings no keys of its own.
+    fn motion_mods(&self) -> Mods {
+        self.mods(repriseapp::Mods { shift: self.shift, ..Default::default() })
     }
 
     /// True when a scrollbar part or the zoom slider let go.
@@ -403,8 +408,7 @@ impl Paint {
         self.release_bars();
         self.sizing = None;
         if let Some((_, at)) = self.held {
-            let m = self.mods(repriseapp::Mods::default());
-            self.release_held(at, m);
+            self.release_held(at, self.motion_mods());
         }
     }
 
@@ -612,6 +616,7 @@ impl Paint {
                 let double = self.clicks.press((), ctx.theme.metrics.click(x, y, time));
                 let ink = if button == BTN_LEFT { Ink::Primary } else { Ink::Secondary };
                 self.held = Some((button, at));
+                self.shift = mods.shift;
                 let fx = self.doc.press(self.tool, at, ink, self.mods(mods), double);
                 let reply = self.effect(fx, ctx);
                 Reply { tick: self.doc.spraying(), ..reply }
@@ -681,7 +686,7 @@ impl Paint {
                 let moved = std::mem::replace(&mut self.hover, on) != on;
                 let drew = if let Some((_, last)) = &mut self.held {
                     *last = at;
-                    let m = self.mods(repriseapp::Mods::default());
+                    let m = self.motion_mods();
                     self.doc.motion(self.tool, at, m) != Effect::None
                 } else {
                     false

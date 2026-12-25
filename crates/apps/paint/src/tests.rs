@@ -759,22 +759,33 @@ fn a_zoom_key_in_the_fonts_bar_zooms_by_the_main_windows_size() {
 }
 
 #[test]
-fn shift_let_go_in_the_fonts_bar_no_longer_constrains_a_shape() {
+fn shift_let_go_in_another_window_no_longer_squares_a_shape() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    pick(&mut p, &mut ctx, Tool::Text);
-    let shift = |sym| KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods { shift: sym != keysym::SHIFT_L, ..Mods::default() },
-        edit: None,
+    pick(&mut p, &mut ctx, Tool::Rect);
+    let bottom = |p: &Paint| {
+        let shown = p.doc.composite(p.doc.img.bounds());
+        (1..40).find(|&y| shown.get(10, y) == Some(BLACK))
     };
-    p.event(FONTS, Event::Key(shift(keysym::SHIFT_L)), &mut ctx);
-    assert!(p.shift);
-    p.event(FONTS, Event::Key(shift(keysym::ISO_LEFT_TAB)), &mut ctx);
-    assert!(p.fonts.as_ref().unwrap().focus().is_some());
-    p.event(FONTS, Event::KeyUp(shift(keysym::SHIFT_L)), &mut ctx);
-    assert!(!p.shift);
+    let l = p.lay(&ctx);
+    let (from, to) = (at(&p, &l, 0, 0), at(&p, &l, 20, 5));
+    p.event(MAIN, key(keysym::SHIFT_L, false), &mut ctx);
+    p.event(MAIN, ctrl_shift(0x53), &mut ctx);
+    let up = KeyInput { sym: keysym::SHIFT_L, utf8: None, mods: Mods::default(), edit: None };
+    p.event(SAVEAS, Event::KeyUp(up), &mut ctx);
+    p.event(SAVEAS, Event::CloseRequest, &mut ctx);
+    p.event(MAIN, press(from.0, from.1, BTN_LEFT), &mut ctx);
+    p.event(MAIN, motion(to.0, to.1), &mut ctx);
+    assert_eq!(bottom(&p), Some(5), "on the way");
+    p.event(MAIN, release(to.0, to.1, BTN_LEFT), &mut ctx);
+    assert_eq!(bottom(&p), Some(5));
+
+    p.event(MAIN, key(0x7a, true), &mut ctx);
+    p.event(MAIN, press(from.0, from.1, BTN_LEFT), &mut ctx);
+    p.event(MAIN, key(keysym::SHIFT_L, false), &mut ctx);
+    p.event(MAIN, motion(to.0, to.1), &mut ctx);
+    repriseapp::cover(&mut p, MAIN, &ctx);
+    assert_eq!(bottom(&p), Some(20), "a square stays one under a box that opens");
 }
 
 #[test]

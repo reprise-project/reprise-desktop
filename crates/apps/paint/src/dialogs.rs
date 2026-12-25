@@ -554,10 +554,6 @@ impl Paint {
             self.fonts_closed = true;
             return Reply::redraw_all();
         }
-        // The picture may have had its press, as Shift+Tab's when no field was picked.
-        if matches!(&ev, Event::KeyUp(k) if keysym::is_shift(k.sym)) {
-            self.shift = false;
-        }
         if self.passes_fonts(&ev) {
             let bar = std::mem::replace(&mut ctx.size, self.main_size);
             let mut reply = self.main_event(ev, ctx);
