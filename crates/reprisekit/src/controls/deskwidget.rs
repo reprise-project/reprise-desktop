@@ -311,12 +311,6 @@ pub fn place(
         .unwrap_or(inside)
 }
 
-/// A widget takes every press on its panel, none on its shadow. `size` and the point are at scale
-/// 1.
-pub fn hit(size: (i32, i32), x: i32, y: i32) -> bool {
-    Rect::new(0, 0, size.0, size.1).contains(x, y)
-}
-
 /// The widget at `theme`'s scale: [`size`] plus [`panel::margin`] on each side.
 pub fn draw(theme: &Theme, text: &TextRenderer, content: &Content) -> Canvas {
     let p = &theme.paint();

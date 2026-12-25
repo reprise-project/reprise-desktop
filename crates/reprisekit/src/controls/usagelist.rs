@@ -41,17 +41,6 @@ pub struct RowAt {
     pub total: Rect,
 }
 
-impl RowAt {
-    pub fn bounds(&self) -> Rect {
-        (self.lines.iter())
-            .fold(self.name.union(&self.aside), |r, (l, _)| r.union(l))
-            .union(&self.share)
-            .union(&self.bar)
-            .union(&self.used)
-            .union(&self.total)
-    }
-}
-
 pub fn layout(
     rows: &[Row],
     text: &TextRenderer,
@@ -120,10 +109,6 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rows: &[Row], lay: &
         put(c, at.used, &r.used, Align::Left);
         put(c, at.total, &r.total, Align::Right);
     }
-}
-
-pub fn hit(lay: &[RowAt], x: i32, y: i32) -> Option<usize> {
-    lay.iter().position(|at| at.bounds().contains(x, y))
 }
 
 /// What a reader hears for a row's three parts.
@@ -202,12 +187,10 @@ mod tests {
     }
 
     #[test]
-    fn a_point_hits_its_row_and_each_row_gives_three_named_nodes() {
+    fn each_row_gives_three_named_nodes() {
         let text = TextRenderer::load(&FontConfig::default());
         let rows = rows();
         let lay = layout(&rows, &text, 11, (10, 10), 200, SPACING);
-        assert_eq!(hit(&lay, lay[1].bar.x + 1, lay[1].bar.y), Some(1));
-        assert_eq!(hit(&lay, 5, 5), None);
         let mut t = Tree::window("", (220, 400));
         let names = (0..rows.len()).map(|i| Names {
             title: format!("title {i}"),

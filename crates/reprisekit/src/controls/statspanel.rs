@@ -1,5 +1,5 @@
 //! The debug overlay's panel: a bold title and label/value rows in a box of fixed width, so it
-//! keeps still while numbers change. It takes no clicks: [`hit`] only names the row at a point.
+//! keeps still while numbers change. It takes no clicks.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, panel};
@@ -106,10 +106,6 @@ fn body(
     }
 }
 
-pub fn hit(p: &StatsPanel, at: (i32, i32), u: TextUnits, x: i32, y: i32) -> Option<usize> {
-    layout(p, at, u).rows.iter().position(|(l, v)| l.contains(x, y) || v.contains(x, y))
-}
-
 pub fn access(
     p: &StatsPanel,
     at: (i32, i32),
@@ -136,12 +132,6 @@ mod tests {
             title: "Virtual-1".into(),
             rows: vec![Row::new("Renders/s", "60"), Row::new("Render CPU", "1.2 ms avg, 3.4 max")],
         }
-    }
-
-    #[test]
-    fn a_hit_names_its_row_and_not_the_title() {
-        let at = |y| hit(&sample(), (0, 0), TextUnits::ONE, 150, y);
-        assert_eq!((at(40), at(10)), (Some(1), None));
     }
 
     #[test]

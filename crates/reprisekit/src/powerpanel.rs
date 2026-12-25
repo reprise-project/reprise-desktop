@@ -1,8 +1,6 @@
-//! The Log Off and Turn Off Computer panels: model, layout, hit and access. `blue::powerpanel`
+//! The Log Off and Turn Off Computer panels: model and layout. `blue::powerpanel`
 //! paints them and `interfaces::draw_power_panel` adds Cancel, Restart Into... and the check box.
 
-use crate::access::accesskit::{NodeId, Role};
-use crate::access::{self as ax, Tree};
 use crate::raster::Rect;
 use crate::text::split_mnemonic;
 use crate::theme::TextUnits;
@@ -403,15 +401,6 @@ impl Layout {
         (icon, label)
     }
 
-    pub fn rect(&self, part: Part) -> Option<Rect> {
-        match part {
-            Part::Big(i) => self.cells.get(i).copied(),
-            Part::Updates => self.updates,
-            Part::Cancel => Some(self.cancel),
-            Part::RestartInto => self.restart_into,
-        }
-    }
-
     /// (box, label line) of the check box row `row`, grown with the text `u`.
     pub fn check_parts(row: Rect, u: TextUnits) -> (Rect, Rect) {
         let side = u.len(CHECK);
@@ -419,65 +408,6 @@ impl Layout {
         let x = b.right() + u.len(CHECK_GAP);
         (b, Rect::new(x, row.y, row.right() - x, row.height))
     }
-}
-
-pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Part> {
-    if lay.cancel.contains(x, y) {
-        return Some(Part::Cancel);
-    }
-    if lay.restart_into.is_some_and(|r| r.contains(x, y)) {
-        return Some(Part::RestartInto);
-    }
-    if lay.updates.is_some_and(|r| r.contains(x, y)) {
-        return Some(Part::Updates);
-    }
-    lay.cells.iter().position(|r| r.contains(x, y)).map(Part::Big)
-}
-
-/// Each button is described by its tip. Returns the focused one.
-pub fn access(
-    p: &Panel,
-    lay: &Layout,
-    origin: (i32, i32),
-    tree: &mut Tree,
-    parent: NodeId,
-) -> NodeId {
-    let at = |r: Rect| Rect::new(r.x + origin.0, r.y + origin.1, r.width, r.height);
-    let mut focus = parent;
-    for (i, cell) in lay.cells.iter().enumerate() {
-        let Some((choice, on)) = p.shown(i) else {
-            continue;
-        };
-        let mut n = ax::button(at(*cell), &choice.label(), on, p.focus == Part::Big(i));
-        n.set_description(choice.tip());
-        let id = tree.push(parent, ("button", i), n);
-        if p.focus == Part::Big(i) {
-            focus = id;
-        }
-    }
-    if let (Some(b), Some(r)) = (p.updates, lay.updates) {
-        let label = split_mnemonic(&updates_label()).0;
-        let n = ax::toggle(Role::CheckBox, at(r), &label, b.checked.into(), true);
-        let id = tree.push(parent, "updates", n);
-        if p.focus == Part::Updates {
-            focus = id;
-        }
-    }
-    let mut plain = vec![(Part::Cancel, lay.cancel, tr!("cancel"))];
-    if let Some(r) = lay.restart_into {
-        plain.push((Part::RestartInto, r, restart_into_label()));
-    }
-    for (n, (part, r, label)) in plain.into_iter().enumerate() {
-        let id = tree.push(
-            parent,
-            ("button", lay.cells.len() + n),
-            ax::button(at(r), &label, p.live(part), p.focus == part),
-        );
-        if p.focus == part {
-            focus = id;
-        }
-    }
-    focus
 }
 
 #[cfg(test)]
@@ -538,12 +468,9 @@ mod tests {
     }
 
     #[test]
-    fn log_offs_parts_lie_where_turn_offs_do_and_take_their_hits() {
+    fn log_offs_parts_lie_where_turn_offs_do() {
         let turn_off = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let t = layout(&turn_off, TextUnits::ONE);
-        assert_eq!(hit(&t, 156, 100), Some(Part::Big(1)));
-        assert_eq!(hit(&t, 250, 175), Some(Part::Cancel));
-        assert_eq!(hit(&t, 5, 100), None);
         let l = layout(&Panel::log_off(Leave::SwitchUser { live: false }), TextUnits::ONE);
         assert_eq!((l.cells, l.cancel), (t.cells, t.cancel));
     }
@@ -561,31 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn access_names_the_buttons_greys_the_dead_and_focuses_the_default() {
-        use crate::access::{ROOT, accesskit::Role};
-        let p = Panel::log_off(Leave::SwitchUser { live: false });
-        let lay = layout(&p, TextUnits::ONE);
-        let mut tree = Tree::new(ax::node(Role::Dialog, Rect::new(0, 0, 314, 200)));
-        let focus = access(&p, &lay, (100, 50), &mut tree, ROOT);
-        let buttons: Vec<_> = tree
-            .nodes()
-            .filter(|(id, _)| *id != ROOT)
-            .map(|(id, n)| (id, n.label().map(str::to_owned), n.is_disabled()))
-            .collect();
-        assert_eq!(buttons.len(), 4);
-        assert_eq!(buttons[0].1.as_deref(), Some("Switch User"));
-        assert!(buttons[0].2, "Switch User is greyed");
-        assert_eq!(buttons[1].1.as_deref(), Some("Lock"));
-        assert!(!buttons[1].2, "Lock is live");
-        assert_eq!(buttons[3].1.as_deref(), Some("Cancel"));
-        assert_eq!(focus, buttons[2].0, "Log Off has the focus");
-        let b = tree.get(buttons[2].0).and_then(|n| n.bounds()).unwrap();
-        assert_eq!((b.x0, b.y0), (300.0, 123.0), "placed at the origin");
-    }
-
-    #[test]
     fn the_log_off_panel_offers_disconnect_in_switch_users_place() {
-        use crate::access::{ROOT, accesskit::Role};
         let mut p = Panel::log_off(Leave::Disconnect);
         assert_eq!(p.bigs.len(), 3);
         assert_eq!(p.shown(0), Some((Choice::Disconnect, true)));
@@ -593,16 +496,10 @@ mod tests {
         assert_eq!(p.shown(2), Some((Choice::LogOff, true)));
         assert_eq!(p.focus, Part::Big(2), "Log Off has the focus");
         assert_eq!(p.key(Key::Char('d')), Event::Press(Part::Big(0)));
-        let lay = layout(&p, TextUnits::ONE);
-        let mut tree = Tree::new(ax::node(Role::Dialog, Rect::new(0, 0, 314, 200)));
-        access(&p, &lay, (0, 0), &mut tree, ROOT);
-        let first = tree.nodes().find(|(id, _)| *id != ROOT).map(|(_, n)| n);
-        assert_eq!(first.and_then(|n| n.label()), Some("Disconnect"));
     }
 
     #[test]
     fn restart_into_sits_left_of_cancel_and_takes_tab_and_its_key() {
-        use crate::access::{ROOT, accesskit::Role};
         let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         assert_eq!(p.key(Key::Char('i')), Event::None, "not offered");
         assert_eq!(layout(&p, TextUnits::ONE).restart_into, None);
@@ -611,7 +508,6 @@ mod tests {
         let r = lay.restart_into.expect("its button");
         assert_eq!(r, Rect::new(11, 168, 90, 20));
         assert_eq!((r.y, r.height), (lay.cancel.y, lay.cancel.height));
-        assert_eq!(hit(&lay, 20, 175), Some(Part::RestartInto));
         assert_eq!(p.key(Key::Char('I')), Event::Press(Part::RestartInto));
         p.focus = Part::Big(2);
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
@@ -620,10 +516,6 @@ mod tests {
         assert_eq!(p.key(Key::Enter), Event::Press(Part::RestartInto));
         assert_eq!(p.key(Key::Tab { back: false }), Event::Redraw);
         assert_eq!(p.focus, Part::Cancel);
-        let mut tree = Tree::new(ax::node(Role::Dialog, Rect::new(0, 0, 314, 200)));
-        access(&p, &lay, (0, 0), &mut tree, ROOT);
-        let last = tree.nodes().last().map(|(_, n)| n.label().map(str::to_owned));
-        assert_eq!(last, Some(Some("Restart Into...".into())));
     }
 
     fn standby() -> Panel {
@@ -688,12 +580,6 @@ mod tests {
             })
             .collect();
         assert!(!stops.contains(&Part::RestartInto), "{stops:?}");
-        let lay = layout(&p, TextUnits::ONE);
-        let mut tree = Tree::new(ax::node(Role::Dialog, Rect::new(0, 0, 314, 200)));
-        access(&p, &lay, (0, 0), &mut tree, crate::access::ROOT);
-        let (_, last) = tree.nodes().last().unwrap();
-        assert_eq!(last.label(), Some("Restart Into..."));
-        assert!(last.is_disabled());
         p.toggle_updates();
         assert!(p.live(Part::RestartInto), "unticked, it is live again");
         assert_eq!(p.key(Key::Char('i')), Event::Press(Part::RestartInto));
@@ -712,32 +598,13 @@ mod tests {
             Layout::check_parts(row, TextUnits::ONE),
             (Rect::new(11, 171, 13, 13), Rect::new(28, 168, 207, 20))
         );
-        assert_eq!(hit(&l, 15, 175), Some(Part::Updates));
-        assert_eq!(hit(&l, 250, 175), Some(Part::Cancel));
         let big = layout(&p, TextUnits::new(16, 11));
         assert_eq!(big.updates.unwrap().bottom(), big.cancel.bottom(), "grows with Cancel");
         p.restart_into = true;
         let l = layout(&p, TextUnits::ONE);
         let (into, row) = (l.restart_into.unwrap(), l.updates.unwrap());
         assert_eq!(row, Rect::new(109, 168, 126, 20), "past Restart Into...");
-        assert_eq!(hit(&l, 20, 175), Some(Part::RestartInto));
-        assert_eq!(hit(&l, 112, 175), Some(Part::Updates));
         assert!(into.right() < row.x && row.right() < l.cancel.x);
-    }
-
-    #[test]
-    fn access_names_the_box_and_its_state() {
-        use crate::access::ROOT;
-        let mut p = standby();
-        p.offer_updates(true, true);
-        p.toggle_updates();
-        let lay = layout(&p, TextUnits::ONE);
-        let mut tree = Tree::new(ax::node(Role::Dialog, Rect::new(0, 0, 314, 200)));
-        let focus = access(&p, &lay, (0, 0), &mut tree, ROOT);
-        let n = tree.get(focus).unwrap();
-        assert_eq!(n.role(), Role::CheckBox);
-        assert_eq!(n.label(), Some("Install updates"));
-        assert_eq!(n.toggled(), Some(crate::access::accesskit::Toggled::False));
     }
 
     #[test]
