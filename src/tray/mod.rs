@@ -141,8 +141,6 @@ pub enum TrayEvent {
     NoActivate(String),
     Unavailable(String),
     Notify(Notification),
-    /// Programs whose notifications came before the first app index named them: (key, name).
-    NotifyNames(Vec<(String, String)>),
     CloseRequest(u32),
     /// The connection `sender` closes notification `id`, which is not open or not its own.
     TakeBack {
@@ -932,7 +930,6 @@ fn handle_event(state: &mut State, ev: TrayEvent) {
                 crate::notifyview::show(state, n);
             }
         }
-        TrayEvent::NotifyNames(names) => crate::notifyview::rename(state, &names),
         TrayEvent::Customize => customize(state),
         TrayEvent::CriticalTurnOff => {
             let cmd = state.config.power.poweroff.clone();
