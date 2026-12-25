@@ -2,8 +2,8 @@
 //! gallery`.
 //!
 //! - `REPRISE_SCHEME=<name>`: the colour scheme, a name from `schemes::names()` or `all`.
-//! - `REPRISE_GALLERY_SCALE=<n>`: only the pages of `write_scale`, at scale `n`.
-//! - `REPRISE_GALLERY_TEXT_SIZE=<percent>`: only the pages of `write_text_size`, at that text size.
+//! - `REPRISE_GALLERY_SCALE=<n>`: only `PAGES` and the parts pages, at scale `n`.
+//! - `REPRISE_GALLERY_TEXT_SIZE=<percent>`: only the pages of `GROWN`, at that text size.
 //! - `REPRISE_GALLERY_THREADS=<n>`: threads to draw on (default one per CPU).
 
 #[path = "gallery_checksums/mod.rs"]
@@ -63,11 +63,12 @@ mod gallery_welcome;
 #[path = "gallery_widgets/mod.rs"]
 mod gallery_widgets;
 
+use reprisekit::glass::{Mode, Style};
+use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
 use reprisekit::theme::{Color, Theme};
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(test)]
 #[path = "gallery/clip_test.rs"]
@@ -115,55 +116,6 @@ mod tray_pages;
 mod views;
 #[path = "gallery/windowing.rs"]
 mod windowing;
-use dialogs::{
-    render_about_system, render_bin_sheet, render_column_pick, render_copy_progress,
-    render_end_session, render_favorites, render_file_dialog, render_file_dialog_blue_dark,
-    render_file_dialog_glass, render_folder_sheet, render_font_dialog, render_form_scroll,
-    render_import_sheet, render_install_sheet, render_label_ellipsis, render_location_prompt,
-    render_monitors, render_power_box, render_print_dialogs, render_print_preview,
-    render_stats_panel, render_windowed_dialog, render_wizard_cut_short,
-};
-use glass::{
-    render_glass, render_glass_dark, render_glass_dialogs, render_glass_navrow, render_glass_scale2,
-};
-use glass_shell::{
-    render_glass_preview, render_glass_switcher, render_onyx_preview, render_onyx_streaks,
-};
-use page::render;
-use popups::{
-    render_balloon_pictures, render_calendar_events, render_clip_pictures, render_desktop_labels,
-    render_device_rows, render_glass_clock_popup, render_glass_launcher,
-    render_glass_launcher_dark, render_glass_notify_sheets, render_glass_popups,
-    render_glass_sheet_clock, render_launchers, render_now_playing, render_popups_text_size,
-    render_preview_media, write_volume_popups,
-};
-use sheets::{
-    render_customize_page, render_glass_settings_page, render_list_sheet_links,
-    render_list_sheet_no_match, render_list_sheet_search, render_list_sheets,
-    render_long_list_sheets, render_system_icons, render_tray_customize,
-};
-use start::{
-    render_blue_start_menus, render_blue_start_panel, render_onyx_start_panel,
-    render_start_menu_edits, render_start_panel, render_start_panel_dark,
-};
-use taskbar::{
-    render_onyx_orb, render_onyx_taskbar, render_orb_glow, render_quick_more,
-    render_task_attention, render_task_fade, render_task_progress, render_taskbar_cells,
-    render_taskbar_clock_off, render_taskbar_drag, render_taskbar_edges, render_taskbar_hidden,
-    render_taskbar_keys, render_taskbar_rows, render_taskbar_top, render_tray_arrow,
-    render_tray_arrow_schemes, render_tray_drag,
-};
-use text_size::{
-    render_list_icons, render_list_tree, render_menu_columns, render_menu_icons,
-    render_menu_scroll, render_taskpane_icons, render_text_size, render_trackbars,
-    render_tree_icons, render_views_chevrons,
-};
-use views::{
-    render_backgrounds, render_drives, render_file_preview, render_grid_drag, render_grouped_views,
-    render_image_view, render_locate_rings, render_savers, render_show_desktop, render_termgrid,
-    render_view_note,
-};
-use windowing::{render_caption_tabs, render_overview, render_snap_layouts};
 
 fn cued(t: Theme) -> Theme {
     Theme { access_keys: true, ..t }
@@ -190,710 +142,258 @@ fn render_onyx_panes(n: i32) -> Canvas {
 }
 
 fn main() {
-    if let Ok(n) = std::env::var("REPRISE_GALLERY_SCALE") {
-        let n: i32 = n.parse().expect("REPRISE_GALLERY_SCALE is a whole number");
-        draw_shared(|| write_scale(n));
-        return;
-    }
-    if let Ok(pct) = std::env::var("REPRISE_GALLERY_TEXT_SIZE") {
-        let pct: u32 = pct.parse().expect("REPRISE_GALLERY_TEXT_SIZE is a percentage");
-        draw_shared(|| write_text_size(pct));
-        return;
-    }
-    let wanted = std::env::var("REPRISE_SCHEME").ok();
-    let names: Vec<Option<&str>> = match wanted.as_deref() {
-        None => vec![None],
-        Some("all") => std::iter::once(None).chain(schemes::names().map(Some)).collect(),
-        Some(name) => vec![Some(name)],
+    let number = |var| std::env::var(var).ok().map(|v| v.parse::<u32>().expect("a whole number"));
+    let pages = if let Some(n) = number("REPRISE_GALLERY_SCALE") {
+        pages_at_scale(n.max(1) as i32)
+    } else if let Some(pct) = number("REPRISE_GALLERY_TEXT_SIZE") {
+        pages_at_text_size(pct)
+    } else {
+        let wanted = std::env::var("REPRISE_SCHEME").unwrap_or_default();
+        let known = wanted.is_empty() || wanted == "all" || schemes::scheme(&wanted).is_some();
+        assert!(known, "no scheme {wanted:?}; see schemes::names()");
+        all_pages(schemes::names().filter(|name| wanted == "all" || wanted == *name))
     };
-    draw_shared(|| write_pages(&names));
-}
-
-fn write_scale(n: i32) {
-    gallery_parts::write_all(n.max(1));
-    write_preview(
-        || render_file_dialog_glass(reprisekit::glass::Style::Glass, n.max(1)),
-        &format!("reprisekit-gallery-file-dialog-glass@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_file_dialog_glass(reprisekit::glass::Style::Onyx, n.max(1)),
-        &format!("reprisekit-gallery-file-dialog-onyx@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_tray_arrow_schemes(n.max(1)),
-        "reprisekit-gallery-tray-arrow-blue-schemes.png",
-    );
-    write_preview(|| render_tray_drag(n.max(1)), "reprisekit-gallery-tray-drag.png");
-    write_preview(|| render_taskbar_rows(n.max(1)), "reprisekit-gallery-taskbar-rows.png");
-    write_preview(|| render_orb_glow(n.max(1)), "reprisekit-gallery-orb-glow-glass.png");
-    write_preview(
-        || tray_pages::render_glass_tray(n.max(1)),
-        &format!("reprisekit-gallery-glass-tray@{}.png", n.max(1)),
-    );
-    write_preview(
-        || tray_pages::render_blue_tray(n.max(1)),
-        &format!("reprisekit-gallery-blue-tray@{}.png", n.max(1)),
-    );
-    write_preview(
-        || tray_pages::render_classic_tray(n.max(1)),
-        &format!("reprisekit-gallery-classic-tray@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_onyx_orb(n.max(1)),
-        &format!("reprisekit-gallery-onyx-orb@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_onyx_preview(n.max(1)),
-        &format!("reprisekit-gallery-onyx-preview@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_onyx_streaks(n.max(1)),
-        &format!("reprisekit-gallery-onyx-streaks@{}.png", n.max(1)),
-    );
-    write_volume_popups(n.max(1));
-    write_preview(
-        || render_glass_navrow(n.max(1)),
-        &format!("reprisekit-gallery-glass-navrow@{}.png", n.max(1)),
-    );
-    write_preview(
-        || glass::render_navrow(reprisekit::glass::Style::Onyx, n.max(1)),
-        &format!("reprisekit-gallery-onyx-navrow@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_onyx_panes(n.max(1)),
-        &format!("reprisekit-gallery-onyx-panes@{}.png", n.max(1)),
-    );
-    write_preview(
-        || glass::render_onyx_menu_bands(n.max(1)),
-        &format!("reprisekit-gallery-onyx-menu-bands@{}.png", n.max(1)),
-    );
-    write_preview(
-        || glass_caption::render_glass_bare_captions(n.max(1)),
-        &format!("reprisekit-gallery-glass-bare-captions@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_calendar_events(n.max(1)),
-        &format!("reprisekit-gallery-calendar-events@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_device_rows(n.max(1)),
-        &format!("reprisekit-gallery-device-rows@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_clip_pictures(n.max(1)),
-        &format!("reprisekit-gallery-clip-pictures@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_keys::launcher_windows(n.max(1)),
-        &format!("reprisekit-gallery-launcher-windows@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_keys::key_sheet(n.max(1)),
-        &format!("reprisekit-gallery-key-sheet@{}.png", n.max(1)),
-    );
-    write_preview(
-        || glass_panes::render_glass_panes(n.max(1)),
-        &format!("reprisekit-gallery-glass-panes@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_power::render(n.max(1)),
-        &format!("reprisekit-gallery-power@{}.png", n.max(1)),
-    );
-    write_preview(
-        || stand_ins::render(n.max(1)),
-        &format!("reprisekit-gallery-stand-ins@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_logon::render(n.max(1)),
-        &format!("reprisekit-gallery-logon@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_logon::motion::render(n.max(1)),
-        &format!("reprisekit-gallery-logon-motion@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_logon::security::render(n.max(1)),
-        &format!("reprisekit-gallery-security@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_paint::render(n.max(1)),
-        &format!("reprisekit-gallery-paint@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_mixer::render(n.max(1)),
-        &format!("reprisekit-gallery-mixer@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_glass_sheet_clock(n.max(1)),
-        &format!("reprisekit-gallery-glass-sheet-clock@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_crumbs::render(n.max(1)),
-        &format!("reprisekit-gallery-breadcrumb@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_cpwindow::render(reprisekit::glass::Style::Glass, n.max(1)),
-        &format!("reprisekit-gallery-glass-cpwindow@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_cpwindow::render(reprisekit::glass::Style::Onyx, n.max(1)),
-        &format!("reprisekit-gallery-onyx-cpwindow@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_doctabs::render(n.max(1)),
-        &format!("reprisekit-gallery-doc-tabs@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_commandbar::render(n.max(1)),
-        &format!("reprisekit-gallery-command-bar@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_commandbar::render_menus(n.max(1)),
-        &format!("reprisekit-gallery-command-menus@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_ribbon::render(n.max(1)),
-        &format!("reprisekit-gallery-ribbon@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_picturebar::render(n.max(1)),
-        &format!("reprisekit-gallery-picture-strip@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_rename::render(n.max(1)),
-        &format!("reprisekit-gallery-rename@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_netconnect::render(n.max(1)),
-        &format!("reprisekit-gallery-netconnect@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_welcome::render(n.max(1)),
-        &format!("reprisekit-gallery-welcome@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_remote_password::render(n.max(1)),
-        &format!("reprisekit-gallery-remote-password@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_fingerprints::render(n.max(1)),
-        &format!("reprisekit-gallery-fingerprints@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_checksums::render(n.max(1)),
-        &format!("reprisekit-gallery-checksums@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_miniview::render(n.max(1)),
-        &format!("reprisekit-gallery-mini-view@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_pagecolumn::render(n.max(1)),
-        &format!("reprisekit-gallery-page-column@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_widgets::render(n.max(1)),
-        &format!("reprisekit-gallery-desk-widgets@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_notes::render(n.max(1)),
-        &format!("reprisekit-gallery-notes@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_shield::render(n.max(1)),
-        &format!("reprisekit-gallery-shield@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_fonts::render(n.max(1)),
-        &format!("reprisekit-gallery-fonts@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_programs::calculator(n.max(1)),
-        &format!("reprisekit-gallery-calculator@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_programs::charmap(n.max(1)),
-        &format!("reprisekit-gallery-charmap@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_programs::colordlg(n.max(1)),
-        &format!("reprisekit-gallery-colordlg@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_perf::render(n.max(1)),
-        &format!("reprisekit-gallery-perf@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_perf::usage_list(n.max(1)),
-        &format!("reprisekit-gallery-usage-list@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_copy_progress(n.max(1)),
-        &format!("reprisekit-gallery-copy-progress@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_task_progress(n.max(1)),
-        &format!("reprisekit-gallery-task-progress@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_task_attention(n.max(1)),
-        &format!("reprisekit-gallery-task-attention@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_task_fade(n.max(1)),
-        &format!("reprisekit-gallery-task-fade@{}.png", n.max(1)),
-    );
-    write_preview(
-        || glass_contrast::render_glass_contrast(n.max(1)),
-        &format!("reprisekit-gallery-glass-contrast@{}.png", n.max(1)),
-    );
-    write_preview(
-        || glass_contrast::render_glass_contrast_lit(n.max(1)),
-        &format!("reprisekit-gallery-glass-contrast-lit@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_onyx_taskbar(n.max(1)),
-        &format!("reprisekit-gallery-onyx-taskbar@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_termgrid(n.max(1)),
-        &format!("reprisekit-gallery-termgrid@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_file_preview(n.max(1)),
-        &format!("reprisekit-gallery-filepreview@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_image_view(n.max(1)),
-        &format!("reprisekit-gallery-imageview@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_grid_drag(n.max(1)),
-        &format!("reprisekit-gallery-grid-drag@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_drives(n.max(1)),
-        &format!("reprisekit-gallery-drives@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_grouped_views(n.max(1)),
-        &format!("reprisekit-gallery-grouped-views@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_view_note(n.max(1)),
-        &format!("reprisekit-gallery-view-note@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_locate_rings(n.max(1)),
-        &format!("reprisekit-gallery-locate-pointer@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_windowed_dialog(n.max(1)),
-        &format!("reprisekit-gallery-windowed-dialog@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_label_ellipsis(n.max(1)),
-        &format!("reprisekit-gallery-label-ellipsis@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_desktop_labels(n.max(1)),
-        &format!("reprisekit-gallery-desktop-labels@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_blue_start_panel(n.max(1), 100),
-        &format!("reprisekit-gallery-blue-start-menu@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_blue_start_menus(n.max(1)),
-        &format!("reprisekit-gallery-blue-start-menus@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_start_menu_edits(n.max(1)),
-        &format!("reprisekit-gallery-start-menu-edits@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_pathcomplete::render(n.max(1)),
-        &format!("reprisekit-gallery-path-complete@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_pathcomplete::render_run(n.max(1)),
-        &format!("reprisekit-gallery-run-box@{}.png", n.max(1)),
-    );
-    write_preview(
-        || gallery_pathcomplete::render_terms(n.max(1)),
-        &format!("reprisekit-gallery-search-terms@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_list_sheet_search(n.max(1)),
-        &format!("reprisekit-gallery-list-sheet-search@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_list_sheet_no_match(n.max(1)),
-        &format!("reprisekit-gallery-list-sheet-no-match@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_glass_settings_page(reprisekit::glass::Style::Glass, n.max(1)),
-        &format!("reprisekit-gallery-glass-settings-page@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_glass_settings_page(reprisekit::glass::Style::Onyx, n.max(1)),
-        &format!("reprisekit-gallery-onyx-settings-page@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_start_panel_dark(n.max(1)),
-        &format!("reprisekit-gallery-start-panel-dark@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_onyx_start_panel(n.max(1), reprisekit::glass::Mode::Light),
-        &format!("reprisekit-gallery-onyx-start-panel@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_glass_launcher_dark(n.max(1)),
-        &format!("reprisekit-gallery-glass-launcher-dark@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_glass_dialogs(n.max(1)),
-        &format!("reprisekit-gallery-glass-dialogs@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_balloon_pictures(n.max(1)),
-        &format!("reprisekit-gallery-balloon-pictures@{}.png", n.max(1)),
-    );
-    write_preview(
-        || render_customize_page(n.max(1)),
-        &format!("reprisekit-gallery-customize-page@{}.png", n.max(1)),
-    );
-    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
-        let g = reprisekit::glass::Settings { mode, ..reprisekit::glass::Settings::default() };
-        let theme = cued(interfaces::glass(&g)).scaled(n.max(1));
-        let name = if mode == reprisekit::glass::Mode::Dark { "dark" } else { "light" };
-        write_preview(
-            || render_glass_notify_sheets(&theme),
-            &format!("reprisekit-gallery-glass-notify-{name}@{}.png", n.max(1)),
-        );
-    }
-}
-
-fn write_text_size(pct: u32) {
-    {
-        write_preview(|| render_text_size(pct), &format!("reprisekit-gallery-text-size-{pct}.png"));
-        write_preview(
-            || render_about_system(pct),
-            &format!("reprisekit-gallery-about-system-{pct}.png"),
-        );
-        write_preview(
-            || render_glass_launcher(pct),
-            &format!("reprisekit-gallery-glass-launcher-{pct}.png"),
-        );
-        write_preview(
-            || render_glass_clock_popup(pct),
-            &format!("reprisekit-gallery-glass-clock-popup-{pct}.png"),
-        );
-        write_preview(|| render_launchers(pct), &format!("reprisekit-gallery-launcher-{pct}.png"));
-        write_preview(
-            || render_caption_tabs(pct),
-            &format!("reprisekit-gallery-caption-tabs-{pct}.png"),
-        );
-        write_preview(
-            || render_popups_text_size(pct),
-            &format!("reprisekit-gallery-popups-text-size-{pct}.png"),
-        );
-        write_preview(
-            || render_start_panel(pct),
-            &format!("reprisekit-gallery-start-panel-{pct}.png"),
-        );
-        write_preview(
-            || render_blue_start_panel(1, pct),
-            &format!("reprisekit-gallery-blue-start-menu-{pct}.png"),
-        );
-        write_preview(
-            || render_menu_icons(pct),
-            &format!("reprisekit-gallery-menu-icons-{pct}.png"),
-        );
-        write_preview(
-            || render_menu_columns(pct),
-            &format!("reprisekit-gallery-menu-columns-{pct}.png"),
-        );
-        write_preview(
-            || render_menu_scroll(pct),
-            &format!("reprisekit-gallery-menu-scroll-{pct}.png"),
-        );
-        write_preview(
-            || render_list_icons(pct),
-            &format!("reprisekit-gallery-list-icons-{pct}.png"),
-        );
-        write_preview(|| render_list_tree(pct), &format!("reprisekit-gallery-list-tree-{pct}.png"));
-        write_preview(
-            || render_taskpane_icons(pct),
-            &format!("reprisekit-gallery-taskpane-icons-{pct}.png"),
-        );
-        write_preview(
-            || render_tree_icons(pct),
-            &format!("reprisekit-gallery-tree-icons-{pct}.png"),
-        );
-        write_preview(|| render_trackbars(pct), &format!("reprisekit-gallery-trackbars-{pct}.png"));
-        write_preview(
-            || render_views_chevrons(pct),
-            &format!("reprisekit-gallery-views-chevrons-{pct}.png"),
-        );
-    }
-}
-
-/// The main page in each of `names`' schemes (`None` for the look's own), then every other page.
-fn write_pages(names: &[Option<&str>]) {
-    for &name in names {
-        let mut theme = cued(interfaces::classic());
-        let mut out = "reprisekit-gallery.png".to_string();
-        if let Some(name) = name {
-            theme.colors = schemes::scheme(name)
-                .unwrap_or_else(|| panic!("no scheme {name:?}; see schemes::names()"));
-            out = format!("reprisekit-gallery-{}.png", slug(name));
-        }
-        write_preview(|| render(&theme), &out);
-    }
-    write_preview(render_file_dialog, "reprisekit-gallery-file-dialog.png");
-    write_preview(|| render_termgrid(1), "reprisekit-gallery-termgrid.png");
-    write_preview(|| render_file_preview(1), "reprisekit-gallery-filepreview.png");
-    write_preview(|| render_image_view(1), "reprisekit-gallery-imageview.png");
-    write_preview(|| render_grid_drag(1), "reprisekit-gallery-grid-drag.png");
-    write_preview(|| render_drives(1), "reprisekit-gallery-drives.png");
-    write_preview(|| render_grouped_views(1), "reprisekit-gallery-grouped-views.png");
-    write_preview(|| render_list_tree(100), "reprisekit-gallery-list-tree.png");
-    write_preview(|| render_view_note(1), "reprisekit-gallery-view-note.png");
-    write_preview(|| glass_panes::render_glass_panes(1), "reprisekit-gallery-glass-panes.png");
-    write_preview(|| render_label_ellipsis(1), "reprisekit-gallery-label-ellipsis.png");
-    write_preview(|| render_desktop_labels(1), "reprisekit-gallery-desktop-labels.png");
-    write_preview(|| gallery_pathcomplete::render(1), "reprisekit-gallery-path-complete.png");
-    write_preview(|| gallery_pathcomplete::render_run(1), "reprisekit-gallery-run-box.png");
-    write_preview(|| gallery_pathcomplete::render_terms(1), "reprisekit-gallery-search-terms.png");
-    write_preview(|| render_about_system(100), "reprisekit-gallery-about-system.png");
-    write_preview(render_end_session, "reprisekit-gallery-end-session.png");
-    write_preview(render_monitors, "reprisekit-gallery-monitors.png");
-    write_preview(render_location_prompt, "reprisekit-gallery-location-prompt.png");
-    write_preview(render_power_box, "reprisekit-gallery-power-box.png");
-    write_preview(|| render_font_dialog(1), "reprisekit-gallery-font-dialog.png");
-    write_preview(|| render_font_dialog(2), "reprisekit-gallery-font-dialog-2x.png");
-    write_preview(|| render_print_dialogs(1), "reprisekit-gallery-print-dialogs.png");
-    write_preview(|| render_print_dialogs(2), "reprisekit-gallery-print-dialogs-2x.png");
-    write_preview(|| render_print_preview(1), "reprisekit-gallery-print-preview.png");
-    write_preview(|| render_print_preview(2), "reprisekit-gallery-print-preview-2x.png");
-    write_preview(render_favorites, "reprisekit-gallery-favorites.png");
-    write_preview(render_column_pick, "reprisekit-gallery-column-pick.png");
-    write_preview(render_form_scroll, "reprisekit-gallery-form-scroll.png");
-    write_preview(render_wizard_cut_short, "reprisekit-gallery-wizard-cut-short.png");
-    write_preview(render_install_sheet, "reprisekit-gallery-install-sheet.png");
-    write_preview(render_bin_sheet, "reprisekit-gallery-bin-sheet.png");
-    write_preview(render_folder_sheet, "reprisekit-gallery-folder-sheet.png");
-    write_preview(render_import_sheet, "reprisekit-gallery-import-sheet.png");
-    write_preview(|| render_copy_progress(1), "reprisekit-gallery-copy-progress.png");
-    write_preview(|| render_task_progress(1), "reprisekit-gallery-task-progress.png");
-    write_preview(|| render_task_attention(1), "reprisekit-gallery-task-attention.png");
-    write_preview(|| render_task_fade(1), "reprisekit-gallery-task-fade.png");
-    write_preview(|| render_onyx_taskbar(1), "reprisekit-gallery-onyx-taskbar.png");
-    write_preview(|| render_locate_rings(1), "reprisekit-gallery-locate-pointer.png");
-    write_preview(render_stats_panel, "reprisekit-gallery-stats-panel.png");
-    write_volume_popups(1);
-    write_preview(|| tray_pages::render_classic_tray(1), "reprisekit-gallery-classic-tray@1.png");
-    write_preview(|| gallery_crumbs::render(1), "reprisekit-gallery-breadcrumb@1.png");
-    write_preview(
-        || gallery_cpwindow::render(reprisekit::glass::Style::Glass, 1),
-        "reprisekit-gallery-glass-cpwindow@1.png",
-    );
-    write_preview(
-        || gallery_cpwindow::render(reprisekit::glass::Style::Onyx, 1),
-        "reprisekit-gallery-onyx-cpwindow@1.png",
-    );
-    write_preview(|| gallery_doctabs::render(1), "reprisekit-gallery-doc-tabs@1.png");
-    write_preview(|| gallery_commandbar::render(1), "reprisekit-gallery-command-bar@1.png");
-    write_preview(
-        || glass::render_navrow(reprisekit::glass::Style::Onyx, 1),
-        "reprisekit-gallery-onyx-navrow@1.png",
-    );
-    write_preview(|| render_onyx_panes(1), "reprisekit-gallery-onyx-panes@1.png");
-    write_preview(|| glass::render_onyx_menu_bands(1), "reprisekit-gallery-onyx-menu-bands@1.png");
-    write_preview(|| gallery_commandbar::render_menus(1), "reprisekit-gallery-command-menus@1.png");
-    write_preview(|| gallery_ribbon::render(1), "reprisekit-gallery-ribbon@1.png");
-    write_preview(|| gallery_picturebar::render(1), "reprisekit-gallery-picture-strip@1.png");
-    write_preview(|| gallery_rename::render(1), "reprisekit-gallery-rename@1.png");
-    write_preview(|| gallery_netconnect::render(1), "reprisekit-gallery-netconnect@1.png");
-    write_preview(|| gallery_welcome::render(1), "reprisekit-gallery-welcome@1.png");
-    write_preview(
-        || gallery_remote_password::render(1),
-        "reprisekit-gallery-remote-password@1.png",
-    );
-    write_preview(|| gallery_fingerprints::render(1), "reprisekit-gallery-fingerprints@1.png");
-    write_preview(|| gallery_checksums::render(1), "reprisekit-gallery-checksums@1.png");
-    write_preview(|| gallery_widgets::render(1), "reprisekit-gallery-desk-widgets@1.png");
-    write_preview(|| gallery_notes::render(1), "reprisekit-gallery-notes@1.png");
-    write_preview(|| gallery_shield::render(1), "reprisekit-gallery-shield@1.png");
-    write_preview(|| gallery_fonts::render(1), "reprisekit-gallery-fonts@1.png");
-    write_preview(|| gallery_programs::calculator(1), "reprisekit-gallery-calculator@1.png");
-    write_preview(|| gallery_programs::charmap(1), "reprisekit-gallery-charmap@1.png");
-    write_preview(|| gallery_programs::colordlg(1), "reprisekit-gallery-colordlg@1.png");
-    write_preview(|| gallery_power::render(1), "reprisekit-gallery-power@1.png");
-    write_preview(|| stand_ins::render(1), "reprisekit-gallery-stand-ins@1.png");
-    write_preview(|| gallery_logon::render(1), "reprisekit-gallery-logon@1.png");
-    write_preview(|| gallery_logon::motion::render(1), "reprisekit-gallery-logon-motion@1.png");
-    write_preview(|| gallery_logon::security::render(1), "reprisekit-gallery-security@1.png");
-    write_preview(|| gallery_miniview::render(1), "reprisekit-gallery-mini-view@1.png");
-    write_preview(|| gallery_paint::render(1), "reprisekit-gallery-paint@1.png");
-    write_preview(|| gallery_mixer::render(1), "reprisekit-gallery-mixer@1.png");
-    write_preview(|| render_glass_sheet_clock(1), "reprisekit-gallery-glass-sheet-clock@1.png");
-    write_preview(|| gallery_perf::render(1), "reprisekit-gallery-perf@1.png");
-    write_preview(|| gallery_perf::usage_list(1), "reprisekit-gallery-usage-list@1.png");
-    write_preview(
-        || gallery_keys::launcher_windows(1),
-        "reprisekit-gallery-launcher-windows@1.png",
-    );
-    write_preview(|| gallery_keys::key_sheet(1), "reprisekit-gallery-key-sheet@1.png");
-    write_preview(
-        || render_tray_arrow_schemes(1),
-        "reprisekit-gallery-tray-arrow-blue-schemes.png",
-    );
-    write_preview(|| render_orb_glow(1), "reprisekit-gallery-orb-glow-glass.png");
-    write_preview(|| tray_pages::render_glass_tray(1), "reprisekit-gallery-glass-tray@1.png");
-    write_preview(|| tray_pages::render_blue_tray(1), "reprisekit-gallery-blue-tray@1.png");
-    write_preview(|| render_onyx_orb(1), "reprisekit-gallery-onyx-orb@1.png");
-    write_preview(|| render_windowed_dialog(1), "reprisekit-gallery-windowed-dialog.png");
-    write_preview(render_glass, "reprisekit-gallery-glass.png");
-    write_preview(render_glass_dark, "reprisekit-gallery-glass-dark.png");
-    write_preview(render_glass_scale2, "reprisekit-gallery-glass-scale2.png");
-    write_preview(|| render_glass_navrow(1), "reprisekit-gallery-glass-navrow.png");
-    write_preview(
-        || glass_caption::render_glass_bare_captions(1),
-        "reprisekit-gallery-glass-bare-captions.png",
-    );
-    write_preview(|| render_glass_dialogs(1), "reprisekit-gallery-glass-dialogs.png");
-    write_preview(
-        glass_contrast::render_glass_contrast_controls,
-        "reprisekit-gallery-glass-contrast-controls.png",
-    );
-    write_preview(
-        || glass_contrast::render_glass_contrast_lit(1),
-        "reprisekit-gallery-glass-contrast-lit.png",
-    );
-    write_preview(render_show_desktop, "reprisekit-gallery-show-desktop.png");
-    write_preview(render_taskbar_top, "reprisekit-gallery-taskbar-top.png");
-    write_preview(render_taskbar_hidden, "reprisekit-gallery-taskbar-hidden.png");
-    write_preview(render_taskbar_edges, "reprisekit-gallery-taskbar-edges.png");
-    write_preview(render_taskbar_clock_off, "reprisekit-gallery-taskbar-clock-off.png");
-    write_preview(render_taskbar_drag, "reprisekit-gallery-taskbar-drag.png");
-    write_preview(render_taskbar_cells, "reprisekit-gallery-taskbar-cells.png");
-    write_preview(render_taskbar_keys, "reprisekit-gallery-taskbar-keys.png");
-    write_preview(render_quick_more, "reprisekit-gallery-quick-more.png");
-    write_preview(render_tray_arrow, "reprisekit-gallery-tray-arrow.png");
-    write_preview(|| render_tray_drag(1), "reprisekit-gallery-tray-drag.png");
-    write_preview(|| render_taskbar_rows(1), "reprisekit-gallery-taskbar-rows.png");
-    write_preview(render_glass_preview, "reprisekit-gallery-glass-preview.png");
-    write_preview(|| render_onyx_preview(1), "reprisekit-gallery-onyx-preview@1.png");
-    write_preview(|| render_onyx_streaks(1), "reprisekit-gallery-onyx-streaks@1.png");
-    write_preview(render_glass_switcher, "reprisekit-gallery-glass-switcher.png");
-    write_preview(render_overview, "reprisekit-gallery-overview.png");
-    write_preview(render_snap_layouts, "reprisekit-gallery-snap-layouts.png");
-    write_preview(render_glass_popups, "reprisekit-gallery-glass-popups.png");
-    write_preview(|| render_start_panel(100), "reprisekit-gallery-start-panel.png");
-    write_preview(|| render_start_panel_dark(1), "reprisekit-gallery-start-panel-dark.png");
-    write_preview(
-        || render_onyx_start_panel(1, reprisekit::glass::Mode::Light),
-        "reprisekit-gallery-onyx-start-panel.png",
-    );
-    write_preview(
-        || render_onyx_start_panel(1, reprisekit::glass::Mode::Dark),
-        "reprisekit-gallery-onyx-start-panel-dark.png",
-    );
-    write_preview(|| render_glass_launcher_dark(1), "reprisekit-gallery-glass-launcher-dark.png");
-    write_preview(|| render_blue_start_panel(1, 100), "reprisekit-gallery-blue-start-menu.png");
-    write_preview(|| render_blue_start_menus(1), "reprisekit-gallery-blue-start-menus.png");
-    write_preview(|| render_start_menu_edits(1), "reprisekit-gallery-start-menu-edits.png");
-    write_preview(render_list_sheets, "reprisekit-gallery-list-sheet.png");
-    write_preview(render_list_sheet_links, "reprisekit-gallery-list-sheet-links.png");
-    write_preview(|| render_list_sheet_search(1), "reprisekit-gallery-list-sheet-search.png");
-    write_preview(|| render_list_sheet_no_match(1), "reprisekit-gallery-list-sheet-no-match.png");
-    write_preview(
-        || render_glass_settings_page(reprisekit::glass::Style::Glass, 1),
-        "reprisekit-gallery-glass-settings-page.png",
-    );
-    write_preview(
-        || render_glass_settings_page(reprisekit::glass::Style::Onyx, 1),
-        "reprisekit-gallery-onyx-settings-page.png",
-    );
-    write_preview(render_long_list_sheets, "reprisekit-gallery-list-sheet-scrolled.png");
-    write_preview(render_now_playing, "reprisekit-gallery-now-playing.png");
-    write_preview(render_preview_media, "reprisekit-gallery-preview-media.png");
-    write_preview(|| render_calendar_events(1), "reprisekit-gallery-calendar-events.png");
-    write_preview(|| render_device_rows(1), "reprisekit-gallery-device-rows.png");
-    write_preview(|| render_clip_pictures(1), "reprisekit-gallery-clip-pictures.png");
-    write_preview(|| render_balloon_pictures(1), "reprisekit-gallery-balloon-pictures.png");
-    write_preview(|| render_customize_page(1), "reprisekit-gallery-customize-page.png");
-    write_preview(render_tray_customize, "reprisekit-gallery-tray-customize.png");
-    write_preview(render_system_icons, "reprisekit-gallery-system-icons.png");
-    write_preview(render_backgrounds, "reprisekit-gallery-backgrounds.png");
-    write_preview(render_savers, "reprisekit-gallery-screensavers.png");
-    write_preview(|| render_caption_tabs(100), "reprisekit-gallery-caption-tabs.png");
-    write_preview(gallery_p3::render, "reprisekit-gallery-blue-variants.png");
-    write_preview(gallery_p3::render_dark, "reprisekit-gallery-blue-variants-dark.png");
-    write_preview(glass::render_blue_dark_surfaces, "reprisekit-gallery-blue-dark-surfaces.png");
-    write_preview(render_file_dialog_blue_dark, "reprisekit-gallery-file-dialog-blue-dark.png");
-    write_preview(
-        || render_file_dialog_glass(reprisekit::glass::Style::Glass, 1),
-        "reprisekit-gallery-file-dialog-glass.png",
-    );
-    write_preview(
-        || render_file_dialog_glass(reprisekit::glass::Style::Onyx, 1),
-        "reprisekit-gallery-file-dialog-onyx.png",
-    );
-}
-
-/// What a test hands each page and its file name to instead of writing it.
-type Sink = Box<dyn FnMut(&Canvas, &str)>;
-
-/// The names of the pages some thread of [`draw_shared`] has taken.
-type Taken = Arc<Mutex<HashSet<String>>>;
-
-thread_local! {
-    static SINK: std::cell::RefCell<Option<Sink>> = const { std::cell::RefCell::new(None) };
-    static SHARED: std::cell::RefCell<Option<Taken>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Draws page `name` and writes it, or hands it to [`collect_pages`]'s sink. Under [`draw_shared`]
-/// only the first thread to reach `name` draws it.
-fn write_preview(draw: impl FnOnce() -> Canvas, name: &str) {
-    let mine = SHARED.with_borrow(|s| {
-        s.as_ref().is_none_or(|taken| taken.lock().unwrap().insert(name.to_owned()))
-    });
-    if !mine {
-        return;
-    }
-    let c = draw();
-    let taken = SINK.with_borrow_mut(|s| s.as_mut().map(|f| f(&c, name)).is_some());
-    if !taken {
-        reprisekit::raster::write_preview(&c, name);
-    }
-}
-
-/// The threads share the pages out: each draws those no other thread took first.
-fn draw_shared(pages: impl Fn() + Sync) {
-    let threads = match std::env::var("REPRISE_GALLERY_THREADS") {
-        Ok(n) => n.parse().expect("REPRISE_GALLERY_THREADS is a whole number"),
-        Err(_) => std::thread::available_parallelism().map_or(1, |n| n.get()),
-    };
-    let taken = Taken::default();
-    let pages = &pages;
+    let threads = number("REPRISE_GALLERY_THREADS").map_or_else(
+        || std::thread::available_parallelism().map_or(1, |n| n.get()),
+        |n| n.max(1) as usize,
+    );
+    let next = AtomicUsize::new(0);
     std::thread::scope(|s| {
-        for _ in 0..threads.max(1) {
-            let taken = taken.clone();
-            s.spawn(move || {
-                SHARED.set(Some(taken));
-                pages();
+        for _ in 0..threads {
+            s.spawn(|| {
+                while let Some((name, draw)) = pages.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    reprisekit::raster::write_preview(&draw(), &format!("{name}.png"));
+                }
             });
         }
     });
 }
 
-/// Hands every page this thread writes to `sink` instead of a file, until `None`.
-#[cfg(test)]
-fn collect_pages(sink: Option<Sink>) {
-    SINK.set(sink);
+type Once = fn() -> Canvas;
+type At<N> = fn(N) -> Canvas;
+
+/// Drawn at any scale. Each file is `reprisekit-gallery-NAME.png`, or `NAME@2.png` at scale 2.
+const PAGES: &[(&str, At<i32>)] = &[
+    ("file-dialog-glass", |n| dialogs::render_file_dialog_glass(Style::Glass, n)),
+    ("file-dialog-onyx", |n| dialogs::render_file_dialog_glass(Style::Onyx, n)),
+    ("tray-arrow-blue-schemes", taskbar::render_tray_arrow_schemes),
+    ("tray-drag", taskbar::render_tray_drag),
+    ("taskbar-rows", taskbar::render_taskbar_rows),
+    ("orb-glow-glass", taskbar::render_orb_glow),
+    ("glass-tray", tray_pages::render_glass_tray),
+    ("blue-tray", tray_pages::render_blue_tray),
+    ("classic-tray", tray_pages::render_classic_tray),
+    ("onyx-orb", taskbar::render_onyx_orb),
+    ("onyx-preview", glass_shell::render_onyx_preview),
+    ("onyx-streaks", glass_shell::render_onyx_streaks),
+    ("volume-popup", |n| popups::render_volume_popup(Interface::Classic, n)),
+    ("volume-popup-stream-tip", |n| popups::render_volume_popup_stream_tip(Interface::Classic, n)),
+    ("volume-popup-meters", |n| popups::render_volume_popup_meters(Interface::Classic, n)),
+    ("volume-popup-blue", |n| popups::render_volume_popup(Interface::Blue, n)),
+    ("volume-popup-stream-tip-blue", |n| {
+        popups::render_volume_popup_stream_tip(Interface::Blue, n)
+    }),
+    ("volume-popup-meters-blue", |n| popups::render_volume_popup_meters(Interface::Blue, n)),
+    ("volume-popup-glass", |n| popups::render_volume_popup(Interface::Glass, n)),
+    ("volume-popup-stream-tip-glass", |n| {
+        popups::render_volume_popup_stream_tip(Interface::Glass, n)
+    }),
+    ("volume-popup-meters-glass", |n| popups::render_volume_popup_meters(Interface::Glass, n)),
+    ("volume-popup-blurred-glass", popups::render_volume_popup_blurred),
+    ("glass-navrow", glass::render_glass_navrow),
+    ("onyx-navrow", |n| glass::render_navrow(Style::Onyx, n)),
+    ("onyx-panes", render_onyx_panes),
+    ("onyx-menu-bands", glass::render_onyx_menu_bands),
+    ("glass-bare-captions", glass_caption::render_glass_bare_captions),
+    ("calendar-events", popups::render_calendar_events),
+    ("device-rows", popups::render_device_rows),
+    ("clip-pictures", popups::render_clip_pictures),
+    ("launcher-windows", gallery_keys::launcher_windows),
+    ("key-sheet", gallery_keys::key_sheet),
+    ("glass-panes", glass_panes::render_glass_panes),
+    ("power", gallery_power::render),
+    ("stand-ins", stand_ins::render),
+    ("logon", gallery_logon::render),
+    ("logon-motion", gallery_logon::motion::render),
+    ("security", gallery_logon::security::render),
+    ("paint", gallery_paint::render),
+    ("mixer", gallery_mixer::render),
+    ("glass-sheet-clock", popups::render_glass_sheet_clock),
+    ("breadcrumb", gallery_crumbs::render),
+    ("glass-cpwindow", |n| gallery_cpwindow::render(Style::Glass, n)),
+    ("onyx-cpwindow", |n| gallery_cpwindow::render(Style::Onyx, n)),
+    ("doc-tabs", gallery_doctabs::render),
+    ("command-bar", gallery_commandbar::render),
+    ("command-menus", gallery_commandbar::render_menus),
+    ("ribbon", gallery_ribbon::render),
+    ("picture-strip", gallery_picturebar::render),
+    ("rename", gallery_rename::render),
+    ("netconnect", gallery_netconnect::render),
+    ("welcome", gallery_welcome::render),
+    ("remote-password", gallery_remote_password::render),
+    ("fingerprints", gallery_fingerprints::render),
+    ("checksums", gallery_checksums::render),
+    ("mini-view", gallery_miniview::render),
+    ("page-column", gallery_pagecolumn::render),
+    ("desk-widgets", gallery_widgets::render),
+    ("notes", gallery_notes::render),
+    ("shield", gallery_shield::render),
+    ("fonts", gallery_fonts::render),
+    ("calculator", gallery_programs::calculator),
+    ("charmap", gallery_programs::charmap),
+    ("colordlg", gallery_programs::colordlg),
+    ("perf", gallery_perf::render),
+    ("usage-list", gallery_perf::usage_list),
+    ("copy-progress", dialogs::render_copy_progress),
+    ("task-progress", taskbar::render_task_progress),
+    ("task-attention", taskbar::render_task_attention),
+    ("task-fade", taskbar::render_task_fade),
+    ("glass-contrast", glass_contrast::render_glass_contrast),
+    ("glass-contrast-lit", glass_contrast::render_glass_contrast_lit),
+    ("onyx-taskbar", taskbar::render_onyx_taskbar),
+    ("termgrid", views::render_termgrid),
+    ("filepreview", views::render_file_preview),
+    ("imageview", views::render_image_view),
+    ("grid-drag", views::render_grid_drag),
+    ("drives", views::render_drives),
+    ("grouped-views", views::render_grouped_views),
+    ("view-note", views::render_view_note),
+    ("locate-pointer", views::render_locate_rings),
+    ("windowed-dialog", dialogs::render_windowed_dialog),
+    ("label-ellipsis", dialogs::render_label_ellipsis),
+    ("desktop-labels", popups::render_desktop_labels),
+    ("blue-start-menu", |n| start::render_blue_start_panel(n, 100)),
+    ("blue-start-menus", start::render_blue_start_menus),
+    ("start-menu-edits", start::render_start_menu_edits),
+    ("path-complete", gallery_pathcomplete::render),
+    ("run-box", gallery_pathcomplete::render_run),
+    ("search-terms", gallery_pathcomplete::render_terms),
+    ("list-sheet-search", sheets::render_list_sheet_search),
+    ("list-sheet-no-match", sheets::render_list_sheet_no_match),
+    ("glass-settings-page", |n| sheets::render_glass_settings_page(Style::Glass, n)),
+    ("onyx-settings-page", |n| sheets::render_glass_settings_page(Style::Onyx, n)),
+    ("start-panel-dark", start::render_start_panel_dark),
+    ("onyx-start-panel", |n| start::render_onyx_start_panel(n, Mode::Light)),
+    ("glass-launcher-dark", popups::render_glass_launcher_dark),
+    ("glass-dialogs", glass::render_glass_dialogs),
+    ("balloon-pictures", popups::render_balloon_pictures),
+    ("customize-page", sheets::render_customize_page),
+    ("glass-notify-light", |n| popups::render_glass_notify(Mode::Light, n)),
+    ("glass-notify-dark", |n| popups::render_glass_notify(Mode::Dark, n)),
+];
+
+/// Drawn at scale 1 only.
+const ONCE: &[(&str, Once)] = &[
+    ("file-dialog", dialogs::render_file_dialog),
+    ("list-tree", || text_size::render_list_tree(100)),
+    ("about-system", || dialogs::render_about_system(100)),
+    ("end-session", dialogs::render_end_session),
+    ("monitors", dialogs::render_monitors),
+    ("location-prompt", dialogs::render_location_prompt),
+    ("power-box", dialogs::render_power_box),
+    ("font-dialog", || dialogs::render_font_dialog(1)),
+    ("font-dialog-2x", || dialogs::render_font_dialog(2)),
+    ("print-dialogs", || dialogs::render_print_dialogs(1)),
+    ("print-dialogs-2x", || dialogs::render_print_dialogs(2)),
+    ("print-preview", || dialogs::render_print_preview(1)),
+    ("print-preview-2x", || dialogs::render_print_preview(2)),
+    ("favorites", dialogs::render_favorites),
+    ("column-pick", dialogs::render_column_pick),
+    ("form-scroll", dialogs::render_form_scroll),
+    ("wizard-cut-short", dialogs::render_wizard_cut_short),
+    ("install-sheet", dialogs::render_install_sheet),
+    ("bin-sheet", dialogs::render_bin_sheet),
+    ("folder-sheet", dialogs::render_folder_sheet),
+    ("import-sheet", dialogs::render_import_sheet),
+    ("stats-panel", dialogs::render_stats_panel),
+    ("glass", glass::render_glass),
+    ("glass-dark", glass::render_glass_dark),
+    ("glass-scale2", glass::render_glass_scale2),
+    ("glass-contrast-controls", glass_contrast::render_glass_contrast_controls),
+    ("show-desktop", views::render_show_desktop),
+    ("taskbar-top", taskbar::render_taskbar_top),
+    ("taskbar-hidden", taskbar::render_taskbar_hidden),
+    ("taskbar-edges", taskbar::render_taskbar_edges),
+    ("taskbar-clock-off", taskbar::render_taskbar_clock_off),
+    ("taskbar-drag", taskbar::render_taskbar_drag),
+    ("taskbar-cells", taskbar::render_taskbar_cells),
+    ("taskbar-keys", taskbar::render_taskbar_keys),
+    ("quick-more", taskbar::render_quick_more),
+    ("tray-arrow", taskbar::render_tray_arrow),
+    ("glass-preview", glass_shell::render_glass_preview),
+    ("glass-switcher", glass_shell::render_glass_switcher),
+    ("overview", windowing::render_overview),
+    ("snap-layouts", windowing::render_snap_layouts),
+    ("glass-popups", popups::render_glass_popups),
+    ("start-panel", || start::render_start_panel(100)),
+    ("onyx-start-panel-dark", || start::render_onyx_start_panel(1, Mode::Dark)),
+    ("list-sheet", sheets::render_list_sheets),
+    ("list-sheet-links", sheets::render_list_sheet_links),
+    ("list-sheet-scrolled", sheets::render_long_list_sheets),
+    ("now-playing", popups::render_now_playing),
+    ("preview-media", popups::render_preview_media),
+    ("tray-customize", sheets::render_tray_customize),
+    ("system-icons", sheets::render_system_icons),
+    ("backgrounds", views::render_backgrounds),
+    ("screensavers", views::render_savers),
+    ("caption-tabs", || windowing::render_caption_tabs(100)),
+    ("blue-variants", gallery_p3::render),
+    ("blue-variants-dark", gallery_p3::render_dark),
+    ("blue-dark-surfaces", glass::render_blue_dark_surfaces),
+    ("file-dialog-blue-dark", dialogs::render_file_dialog_blue_dark),
+];
+
+/// Drawn at a text size in percent, which ends the file name.
+const GROWN: &[(&str, At<u32>)] = &[
+    ("text-size", text_size::render_text_size),
+    ("about-system", dialogs::render_about_system),
+    ("glass-launcher", popups::render_glass_launcher),
+    ("glass-clock-popup", popups::render_glass_clock_popup),
+    ("launcher", popups::render_launchers),
+    ("caption-tabs", windowing::render_caption_tabs),
+    ("popups-text-size", popups::render_popups_text_size),
+    ("start-panel", start::render_start_panel),
+    ("blue-start-menu", |pct| start::render_blue_start_panel(1, pct)),
+    ("menu-icons", text_size::render_menu_icons),
+    ("menu-columns", text_size::render_menu_columns),
+    ("menu-scroll", text_size::render_menu_scroll),
+    ("list-icons", text_size::render_list_icons),
+    ("list-tree", text_size::render_list_tree),
+    ("taskpane-icons", text_size::render_taskpane_icons),
+    ("tree-icons", text_size::render_tree_icons),
+    ("trackbars", text_size::render_trackbars),
+    ("views-chevrons", text_size::render_views_chevrons),
+];
+
+/// A page's file name without `.png`, and what draws it.
+type Page = (String, Box<dyn Fn() -> Canvas + Sync>);
+
+fn named(name: &str, draw: impl Fn() -> Canvas + Sync + 'static) -> Page {
+    (format!("reprisekit-gallery-{name}"), Box::new(draw))
+}
+
+fn pages_at_scale(n: i32) -> Vec<Page> {
+    let at = if n == 1 { String::new() } else { format!("@{n}") };
+    let pages = PAGES.iter().map(|&(name, draw)| named(&format!("{name}{at}"), move || draw(n)));
+    pages.chain(gallery_parts::pages(n, &at)).collect()
+}
+
+fn pages_at_text_size(pct: u32) -> Vec<Page> {
+    GROWN.iter().map(|&(name, draw)| named(&format!("{name}-{pct}"), move || draw(pct))).collect()
+}
+
+/// The main page in the look's own colours and in each of `schemes`, then every other page.
+fn all_pages(schemes: impl Iterator<Item = &'static str>) -> Vec<Page> {
+    let own: Page =
+        ("reprisekit-gallery".into(), Box::new(|| page::render(&cued(interfaces::classic()))));
+    let main = schemes.map(|name| {
+        named(&slug(name), move || {
+            let colors = schemes::scheme(name).unwrap();
+            page::render(&Theme { colors, ..cued(interfaces::classic()) })
+        })
+    });
+    let once = ONCE.iter().map(|&(name, draw)| named(name, draw));
+    std::iter::once(own).chain(main).chain(pages_at_scale(1)).chain(once).collect()
 }
 
 /// `name` as a file-name part: ASCII alphanumerics lowercased, the rest '-'.

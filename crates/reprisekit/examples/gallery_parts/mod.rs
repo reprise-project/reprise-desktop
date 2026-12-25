@@ -5,7 +5,7 @@
 //! design px.
 
 use crate::interfaces;
-use crate::write_preview;
+use crate::named;
 use reprisekit::blue::Tone;
 use reprisekit::glass::{Material, Mode, Settings};
 use reprisekit::raster::{Canvas, Rect};
@@ -22,15 +22,16 @@ const GAP: i32 = 8;
 const TEXT_PX: u32 = 11;
 const LABEL_MIN: i32 = 100;
 
-pub fn write_all(n: i32) {
+/// `at` ends each page's name.
+pub fn pages(n: i32, at: &str) -> Vec<crate::Page> {
+    let mut out: Vec<crate::Page> = Vec::new();
     for t in Tone::ALL {
-        let st = reprisekit::blue::style_for(t).at_scale(n);
-        let colors = interfaces::blue_theme_in(t.variant, t.dark).colors;
         let dark = if t.dark { "-dark" } else { "" };
-        write_preview(
-            || page(&st, colors.button_face, colors.button_text, n),
-            &format!("reprisekit-gallery-parts-blue-{}{dark}.png", t.variant.as_str()),
-        );
+        out.push(named(&format!("parts-blue-{}{dark}{at}", t.variant.as_str()), move || {
+            let st = reprisekit::blue::style_for(t).at_scale(n);
+            let colors = interfaces::blue_theme_in(t.variant, t.dark).colors;
+            page(&st, colors.button_face, colors.button_text, n)
+        }));
     }
     let onyx_opaque = Settings {
         style: reprisekit::glass::Style::Onyx,
@@ -45,13 +46,13 @@ pub fn write_all(n: i32) {
         ("onyx-opaque-bar", reprisekit::glass::opaque_bar(&onyx_opaque)),
     ];
     for (name, s) in glass {
-        let theme = interfaces::glass(&s).scaled(n);
-        let st = theme.look.style().expect("Glass is styled");
-        write_preview(
-            || page(st, Color::rgb(0x3A, 0x6E, 0xA5), Color::rgb(0, 0, 0), n),
-            &format!("reprisekit-gallery-parts-glass-{name}.png"),
-        );
+        out.push(named(&format!("parts-glass-{name}{at}"), move || {
+            let theme = interfaces::glass(&s).scaled(n);
+            let st = theme.look.style().expect("Glass is styled");
+            page(st, Color::rgb(0x3A, 0x6E, 0xA5), Color::rgb(0, 0, 0), n)
+        }));
     }
+    out
 }
 
 struct Frame {

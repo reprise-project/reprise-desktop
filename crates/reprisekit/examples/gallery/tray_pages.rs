@@ -1,8 +1,8 @@
 use super::{blurred_stripes, cued};
+use crate::interfaces;
 use reprisekit::blue::Variant;
 use reprisekit::glass::{Mode, Settings};
 use reprisekit::interface::Interface;
-use reprisekit::interfaces;
 use reprisekit::look;
 use reprisekit::raster::Canvas;
 use reprisekit::schemes;

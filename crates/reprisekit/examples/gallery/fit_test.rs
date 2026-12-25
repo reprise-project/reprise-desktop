@@ -1,4 +1,4 @@
-use super::{collect_pages, write_pages, write_scale};
+use super::{all_pages, pages_at_scale};
 use reprisekit::pins;
 
 /// Lists each line that DejaVu Sans cuts or ellipsizes more often than Tahoma, against
@@ -6,13 +6,10 @@ use reprisekit::pins;
 #[test]
 fn every_page_without_tahoma_fits_the_text_it_fits_with_tahoma() {
     let found = pins::unfit_without_tahoma(|| {
-        collect_pages(Some(Box::new(|_, page| {
-            let page = page.trim_start_matches("reprisekit-gallery-");
-            pins::surface_drawn(page.trim_end_matches(".png"));
-        })));
-        write_pages(&[None]);
-        write_scale(2);
-        collect_pages(None);
+        for (name, draw) in all_pages(std::iter::empty()).into_iter().chain(pages_at_scale(2)) {
+            draw();
+            pins::surface_drawn(name.trim_start_matches("reprisekit-gallery-"));
+        }
     });
     let path = reprisekit::crate_dir!().join("tests/pins/text_fit_without_tahoma.txt");
     pins::check_list(&path, &found, "lines DejaVu Sans cuts and Tahoma does not");

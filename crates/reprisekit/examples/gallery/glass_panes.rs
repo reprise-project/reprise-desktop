@@ -1,13 +1,12 @@
 //! Glass's shell window panes in light and dark: the navigation pane, the details pane and a Tiles
 //! view's group heading.
 
+use crate::interfaces;
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::explorerbar::{self, ExplorerBar};
 use reprisekit::controls::shellview::{self, Group, Mode};
 use reprisekit::controls::treeview::{self, Node, Over, Style, TreeView};
 use reprisekit::glass;
-use reprisekit::interface::Interface;
-use reprisekit::interfaces;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, Theme};
@@ -20,7 +19,7 @@ const GAP: i32 = 12;
 
 fn theme(mode: glass::Mode, style: glass::Style) -> Theme {
     let g = glass::Settings { mode, style, ..Default::default() };
-    interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
+    interfaces::glass(&g)
 }
 
 fn nav() -> TreeView {

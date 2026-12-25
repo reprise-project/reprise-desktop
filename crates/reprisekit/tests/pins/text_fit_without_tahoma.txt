@@ -2,19 +2,19 @@ backgrounds cut "Message Text" x1
 calendar-events ellipsized "Team offsite planning" x2  # an event title in the calendar's column
 calendar-events@2 ellipsized "Team offsite planning" x2  # an event title in the calendar's column
 caption-tabs ellipsized "user@host: ~" x1  # a window title on a caption tab
-doc-tabs@1 ellipsized "shell 0" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 1" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 10" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 11" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 2" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 3" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 4" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 5" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 6" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 7" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 8" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "shell 9" x33  # twelve tabs share the strip
-doc-tabs@1 ellipsized "~/projects" x11  # an icon shares each narrow tab in the icons column
+doc-tabs ellipsized "shell 0" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 1" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 10" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 11" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 2" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 3" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 4" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 5" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 6" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 7" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 8" x33  # twelve tabs share the strip
+doc-tabs ellipsized "shell 9" x33  # twelve tabs share the strip
+doc-tabs ellipsized "~/projects" x11  # an icon shares each narrow tab in the icons column
 file-dialog ellipsized "9/12/2026 10:13 AM" x5  # a date in a Details column the user can widen
 file-dialog-blue-dark ellipsized "9/12/2026 10:13 AM" x5
 glass cut "Group box" x1
@@ -47,64 +47,128 @@ parts-blue-blue cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-blue-dark cut "Unchecked Disabled" x2
 parts-blue-blue-dark cut "Unchecked Normal" x2
 parts-blue-blue-dark cut "Unchecked Pressed" x2
+parts-blue-blue-dark@2 cut "Unchecked Disabled" x2
+parts-blue-blue-dark@2 cut "Unchecked Normal" x2
+parts-blue-blue-dark@2 cut "Unchecked Pressed" x2
+parts-blue-blue@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-blue@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-blue@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-carbon cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-carbon cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-carbon cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-carbon-dark cut "Unchecked Disabled" x2
 parts-blue-carbon-dark cut "Unchecked Normal" x2
 parts-blue-carbon-dark cut "Unchecked Pressed" x2
+parts-blue-carbon-dark@2 cut "Unchecked Disabled" x2
+parts-blue-carbon-dark@2 cut "Unchecked Normal" x2
+parts-blue-carbon-dark@2 cut "Unchecked Pressed" x2
+parts-blue-carbon@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-carbon@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-carbon@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-cobalt cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-cobalt cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-cobalt cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-cobalt-dark cut "Unchecked Disabled" x2
 parts-blue-cobalt-dark cut "Unchecked Normal" x2
 parts-blue-cobalt-dark cut "Unchecked Pressed" x2
+parts-blue-cobalt-dark@2 cut "Unchecked Disabled" x2
+parts-blue-cobalt-dark@2 cut "Unchecked Normal" x2
+parts-blue-cobalt-dark@2 cut "Unchecked Pressed" x2
+parts-blue-cobalt@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-cobalt@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-cobalt@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-ember cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-ember cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-ember cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-ember-dark cut "Unchecked Disabled" x2
 parts-blue-ember-dark cut "Unchecked Normal" x2
 parts-blue-ember-dark cut "Unchecked Pressed" x2
+parts-blue-ember-dark@2 cut "Unchecked Disabled" x2
+parts-blue-ember-dark@2 cut "Unchecked Normal" x2
+parts-blue-ember-dark@2 cut "Unchecked Pressed" x2
+parts-blue-ember@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-ember@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-ember@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-obsidian cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-obsidian cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-obsidian cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-obsidian-dark cut "Unchecked Disabled" x2
 parts-blue-obsidian-dark cut "Unchecked Normal" x2
 parts-blue-obsidian-dark cut "Unchecked Pressed" x2
+parts-blue-obsidian-dark@2 cut "Unchecked Disabled" x2
+parts-blue-obsidian-dark@2 cut "Unchecked Normal" x2
+parts-blue-obsidian-dark@2 cut "Unchecked Pressed" x2
+parts-blue-obsidian@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-obsidian@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-obsidian@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-olive cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-olive cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-olive cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-olive-dark cut "Unchecked Disabled" x2
 parts-blue-olive-dark cut "Unchecked Normal" x2
 parts-blue-olive-dark cut "Unchecked Pressed" x2
+parts-blue-olive-dark@2 cut "Unchecked Disabled" x2
+parts-blue-olive-dark@2 cut "Unchecked Normal" x2
+parts-blue-olive-dark@2 cut "Unchecked Pressed" x2
+parts-blue-olive@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-olive@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-olive@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-sapphire cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-sapphire cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-sapphire cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-sapphire-dark cut "Unchecked Disabled" x2
 parts-blue-sapphire-dark cut "Unchecked Normal" x2
 parts-blue-sapphire-dark cut "Unchecked Pressed" x2
+parts-blue-sapphire-dark@2 cut "Unchecked Disabled" x2
+parts-blue-sapphire-dark@2 cut "Unchecked Normal" x2
+parts-blue-sapphire-dark@2 cut "Unchecked Pressed" x2
+parts-blue-sapphire@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-sapphire@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-sapphire@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-silver cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-silver cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-silver cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-silver-dark cut "Unchecked Disabled" x2
 parts-blue-silver-dark cut "Unchecked Normal" x2
 parts-blue-silver-dark cut "Unchecked Pressed" x2
+parts-blue-silver-dark@2 cut "Unchecked Disabled" x2
+parts-blue-silver-dark@2 cut "Unchecked Normal" x2
+parts-blue-silver-dark@2 cut "Unchecked Pressed" x2
+parts-blue-silver@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-silver@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-silver@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-slate cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-slate cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-slate cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-slate-dark cut "Unchecked Disabled" x2
 parts-blue-slate-dark cut "Unchecked Normal" x2
 parts-blue-slate-dark cut "Unchecked Pressed" x2
+parts-blue-slate-dark@2 cut "Unchecked Disabled" x2
+parts-blue-slate-dark@2 cut "Unchecked Normal" x2
+parts-blue-slate-dark@2 cut "Unchecked Pressed" x2
+parts-blue-slate@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-slate@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-slate@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-steel cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-blue-steel cut "Unchecked Normal" x2  # the gallery's own caption
 parts-blue-steel cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-blue-steel-dark cut "Unchecked Disabled" x2
 parts-blue-steel-dark cut "Unchecked Normal" x2
 parts-blue-steel-dark cut "Unchecked Pressed" x2
+parts-blue-steel-dark@2 cut "Unchecked Disabled" x2
+parts-blue-steel-dark@2 cut "Unchecked Normal" x2
+parts-blue-steel-dark@2 cut "Unchecked Pressed" x2
+parts-blue-steel@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-blue-steel@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-blue-steel@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-glass-dark cut "StartShutdownArrowLight" x1  # the gallery's own caption
 parts-glass-dark cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-glass-dark cut "Unchecked Normal" x2  # the gallery's own caption
 parts-glass-dark cut "Unchecked Pressed" x2  # the gallery's own caption
+parts-glass-dark@2 cut "StartShutdownArrowLight" x1  # the gallery's own caption
+parts-glass-dark@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-glass-dark@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-glass-dark@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-glass-onyx-opaque cut "StartShutdownArrowLight" x1  # the gallery's own caption
 parts-glass-onyx-opaque cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-glass-onyx-opaque cut "Unchecked Normal" x2  # the gallery's own caption
@@ -113,14 +177,30 @@ parts-glass-onyx-opaque-bar cut "StartShutdownArrowLight" x1  # the gallery's ow
 parts-glass-onyx-opaque-bar cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-glass-onyx-opaque-bar cut "Unchecked Normal" x2  # the gallery's own caption
 parts-glass-onyx-opaque-bar cut "Unchecked Pressed" x2  # the gallery's own caption
+parts-glass-onyx-opaque-bar@2 cut "StartShutdownArrowLight" x1  # the gallery's own caption
+parts-glass-onyx-opaque-bar@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-glass-onyx-opaque-bar@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-glass-onyx-opaque-bar@2 cut "Unchecked Pressed" x2  # the gallery's own caption
+parts-glass-onyx-opaque@2 cut "StartShutdownArrowLight" x1  # the gallery's own caption
+parts-glass-onyx-opaque@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-glass-onyx-opaque@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-glass-onyx-opaque@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-glass-sky cut "StartShutdownArrowLight" x1  # the gallery's own caption
 parts-glass-sky cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-glass-sky cut "Unchecked Normal" x2  # the gallery's own caption
 parts-glass-sky cut "Unchecked Pressed" x2  # the gallery's own caption
+parts-glass-sky@2 cut "StartShutdownArrowLight" x1  # the gallery's own caption
+parts-glass-sky@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-glass-sky@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-glass-sky@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 parts-glass-smoked cut "StartShutdownArrowLight" x1  # the gallery's own caption
 parts-glass-smoked cut "Unchecked Disabled" x2  # the gallery's own caption
 parts-glass-smoked cut "Unchecked Normal" x2  # the gallery's own caption
 parts-glass-smoked cut "Unchecked Pressed" x2  # the gallery's own caption
+parts-glass-smoked@2 cut "StartShutdownArrowLight" x1  # the gallery's own caption
+parts-glass-smoked@2 cut "Unchecked Disabled" x2  # the gallery's own caption
+parts-glass-smoked@2 cut "Unchecked Normal" x2  # the gallery's own caption
+parts-glass-smoked@2 cut "Unchecked Pressed" x2  # the gallery's own caption
 reprisekit-gallery cut "Checked Pressed" x2  # the gallery's own caption
 reprisekit-gallery cut "Thumb Pressed" x1  # the gallery's own caption
 reprisekit-gallery cut "correcthorse" x1  # an unfocused field shows its start, its end cut at the right edge
@@ -136,9 +216,9 @@ taskbar-top ellipsized "Command Prompt" x1
 taskbar-top ellipsized "Untitled - Notepad" x1
 volume-popup ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
 volume-popup-blue ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
-volume-popup-blue-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup-blue@2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
 volume-popup-meters ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
 volume-popup-meters-blue ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
-volume-popup-meters-blue-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
-volume-popup-meters-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
-volume-popup-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup-meters-blue@2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup-meters@2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup@2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
