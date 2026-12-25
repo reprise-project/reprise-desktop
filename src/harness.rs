@@ -1518,7 +1518,7 @@ impl Harness {
             }
             let _ = context.flush();
             let bound = self.state.inputproto.eis.get(id);
-            if bound.is_some_and(|c| c.devices().is_some())
+            if bound.is_some_and(|c| c.devices.is_some())
                 && let Some(events) = events
             {
                 return EiPeer { id, context, events, heard };

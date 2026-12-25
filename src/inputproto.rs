@@ -15,7 +15,6 @@ use smithay::wayland::{Dispatch2, GlobalDispatch2};
 use crate::capture::Sharer;
 use crate::compositor::{ClientState, State};
 use crate::eis::EisId;
-use crate::globalshortcuts::ShortcutsId;
 use crate::inputcapture::{Added, Barrier, CaptureId};
 use crate::remotekeys::KeysId;
 
@@ -106,7 +105,7 @@ impl InputProto {
     /// "" for an unnamed app, and for input of no app's session.
     pub fn controlling_app(&self) -> &str {
         match self.session {
-            Some(AppSession::Eis(id)) => self.eis.get(id).map(|c| c.app()),
+            Some(AppSession::Eis(id)) => self.eis.get(id).map(|c| c.app.as_str()),
             Some(AppSession::Keys(id)) => self.keys.app_of(id),
             None => None,
         }
@@ -116,7 +115,7 @@ impl InputProto {
     /// None unless the session has a named app and may answer permission prompts.
     pub fn answering_app(&self) -> Option<&str> {
         let may = match self.session? {
-            AppSession::Eis(id) => self.eis.get(id)?.answers_prompts(),
+            AppSession::Eis(id) => self.eis.get(id)?.answers_prompts,
             AppSession::Keys(id) => self.keys.answers_prompts(id),
         };
         Some(self.controlling_app()).filter(|app| may && !app.is_empty())
@@ -281,9 +280,8 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                     resource.post_error(Error::TooMany, "too many shortcut objects");
                     return;
                 }
-                let sid = state.inputproto.shortcuts.next_id();
-                let r = data_init.init(id, ShortcutsData(sid));
-                state.inputproto.shortcuts.create(sid, r, app_id);
+                let r = data_init.init(id, ShortcutsData);
+                state.inputproto.shortcuts.create(r, app_id);
             }
             Request::CreateKeys { id } => {
                 let kid = state.keys_create(None);
@@ -469,7 +467,7 @@ impl Dispatch2<RepriseEisClientV1, State> for EisClientData {
         if let reprise_eis_client_v1::Request::AnswerPrompts { allow } = request
             && let Some(c) = self.0.and_then(|id| state.inputproto.eis.get_mut(id))
         {
-            c.answer_prompts(allow == 1);
+            c.answers_prompts = allow == 1;
         }
     }
 
@@ -534,10 +532,10 @@ impl Dispatch2<RepriseInputCaptureV1, State> for CaptureData {
     }
 }
 
-pub struct ShortcutsData(ShortcutsId);
+pub struct ShortcutsData;
 
-crate::protocol::no_requests!(ShortcutsData, RepriseShortcutsV1, |data, state, _| {
-    state.inputproto.shortcuts.destroy(data.0);
+crate::protocol::no_requests!(ShortcutsData, RepriseShortcutsV1, |_, state, resource| {
+    state.inputproto.shortcuts.destroy(resource);
 });
 
 pub struct KeysData(KeysId);
