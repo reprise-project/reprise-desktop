@@ -285,8 +285,12 @@ impl Sampler {
         if let Some(s) = sockets.as_ref().filter(|_| self.net) {
             s.all();
         }
-        self.elevated.begin();
         let helper = self.elevated.link();
+        // Held for the whole sample, so that no cell of the Disk column goes blank while a sheet
+        // asks.
+        let mut held = helper.as_ref().and_then(|l| l.hold(false));
+        let mut none = None;
+        let slot = held.as_deref_mut().unwrap_or(&mut none);
         let asks = (self.watch.iter())
             .map(|w| {
                 let sockets = sockets.as_ref().filter(|_| w.sockets).cloned();
@@ -360,7 +364,7 @@ impl Sampler {
                     got
                 }
             };
-            let read = if self.disk { self.elevated.io(pid) } else { None };
+            let read = if self.disk { self.elevated.io(slot, pid) } else { None };
             let rates = read.map(|bytes| {
                 io.insert(key, bytes);
                 let rate =
@@ -410,7 +414,7 @@ impl Sampler {
                 gpu_mem: None,
                 net: None,
                 exe: (!p.stat.kernel)
-                    .then(|| self.elevated.exe(key, &p.stat.comm, p.stat.arg_start, now))
+                    .then(|| self.elevated.exe(slot, key, &p.stat.comm, p.stat.arg_start, now))
                     .flatten(),
                 reprise: reprise.unwrap_or(false),
             });
@@ -455,7 +459,7 @@ impl Sampler {
             })
             .filter(|&pid| (self.sandboxed)(pid))
             .collect();
-        self.elevated.end();
+        drop(held);
         let details = self.watcher.collect(&asked, until);
         Snapshot {
             procs,
