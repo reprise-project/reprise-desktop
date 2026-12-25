@@ -637,7 +637,7 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     let r = ex.drag_over(at.0, at.1, &ctx);
     let accept = r.drag_accept.flatten().expect("the crumb takes it");
     assert_eq!(accept.preferred, Some(DragAction::Move), "a move inside a drive");
-    assert_eq!(ex.navrow.crumbs.hot, Some(breadcrumb::Part::Segment(i)));
+    assert_eq!(ex.navrow.crumbs.hot, Some(breadcrumb::Hit::Segment(i)));
     assert_eq!(ex.address.combo.drop_x, None, "the Address shows no drop caret");
 
     ex.drag_landed(at.0, at.1, repriseapp::DropId(0), &ctx);

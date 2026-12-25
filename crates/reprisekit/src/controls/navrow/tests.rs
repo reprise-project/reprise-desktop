@@ -134,7 +134,7 @@ fn hover_lights_a_crumb_only_while_the_address_is_not_edited() {
     let bl = nr.crumbs_layout(&l, &text, PX, &cm);
     let (x, y) = mid(bl.segments[2].button);
     assert!(nr.hover(&l, false, &text, PX, &cm, x, y));
-    assert_eq!(nr.crumbs.hot, Some(breadcrumb::Part::Segment(2)));
+    assert_eq!(nr.crumbs.hot, Some(breadcrumb::Hit::Segment(2)));
     assert!(nr.hover(&l, true, &text, PX, &cm, x, y), "editing puts it out");
     assert_eq!(nr.crumbs.hot, None);
     nr.hover(&l, false, &text, PX, &cm, x, y);
@@ -296,7 +296,7 @@ fn the_row_clears_its_whole_rect_at_scale_2() {
 fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut hot = trail();
-    hot.crumbs.hot = Some(breadcrumb::Part::Segment(1));
+    hot.crumbs.hot = Some(breadcrumb::Hit::Segment(1));
     let mut typed = trail();
     typed.search.edit = crate::textedit::TextEdit::new("wire", false);
     let states =

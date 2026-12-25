@@ -15,7 +15,7 @@ use super::{
 };
 use crate::art::cmdglyph::{self, CmdGlyph};
 use crate::classic::widgets::{BUTTON_H, FIELD_PAD};
-use crate::controls::breadcrumb::{self, Part};
+use crate::controls::breadcrumb;
 use crate::controls::combo;
 use crate::controls::commandbar::{self, Commandbar, RightItem};
 use crate::controls::explorerbar::{self, ExplorerBar, NAV_DIVIDER_W};
@@ -1618,8 +1618,8 @@ impl FileDlg {
         commandbar::draw(c, text, &band, &bar, &ch.bar, px);
         let mut nav = self.chrome.nav.clone();
         nav.crumbs.open_menu = match menu {
-            Some(Menu::Chevron(i)) => Some(Part::Chevron(i)),
-            Some(Menu::Folded) => Some(Part::Overflow),
+            Some(Menu::Chevron(i)) => Some(breadcrumb::Hit::Chevron(i)),
+            Some(Menu::Folded) => Some(breadcrumb::Hit::Overflow),
             _ => None,
         };
         nav.buttons.open = menu == Some(Menu::Recent);

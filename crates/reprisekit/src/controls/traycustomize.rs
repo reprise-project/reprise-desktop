@@ -250,11 +250,7 @@ pub enum Hit {
     Combo(combo::Hit),
     Bar(BarHit),
     PageBar(BarHit),
-    AllIcons,
-    System,
-    Restore,
-    Ok,
-    Cancel,
+    Button(Focus),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -506,11 +502,7 @@ impl TrayCustomize {
         let f = match hit {
             Some(Hit::Row(_) | Hit::List) => Focus::List,
             Some(Hit::Combo(_)) => Focus::Combo,
-            Some(Hit::AllIcons) => Focus::AllIcons,
-            Some(Hit::System) => Focus::System,
-            Some(Hit::Restore) => Focus::Restore,
-            Some(Hit::Ok) => Focus::Ok,
-            Some(Hit::Cancel) => Focus::Cancel,
+            Some(Hit::Button(f)) => f,
             _ => return Event::None,
         };
         if !self.focusable(f) || self.focus == f {

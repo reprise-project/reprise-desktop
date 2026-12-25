@@ -2,7 +2,7 @@
 
 use crate::interfaces;
 use crate::layout::label;
-use reprisekit::controls::breadcrumb::{self, Breadcrumb, Crumb, Hit, Part};
+use reprisekit::controls::breadcrumb::{self, Breadcrumb, Crumb, Hit};
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
@@ -45,7 +45,7 @@ fn states() -> Vec<(&'static str, Breadcrumb, i32)> {
             }),
             FIELD_W,
         ),
-        ("segment pressed", with(&|b| b.pressed = Some(Part::Segment(2))), FIELD_W),
+        ("segment pressed", with(&|b| b.pressed = Some(Hit::Segment(2))), FIELD_W),
         (
             "chevron hot",
             with(&|b| {
@@ -53,7 +53,7 @@ fn states() -> Vec<(&'static str, Breadcrumb, i32)> {
             }),
             FIELD_W,
         ),
-        ("chevron open", with(&|b| b.open_menu = Some(Part::Chevron(2))), FIELD_W),
+        ("chevron open", with(&|b| b.open_menu = Some(Hit::Chevron(2))), FIELD_W),
         ("overflow", place(), 190),
         (
             "overflow hot",
@@ -76,7 +76,7 @@ fn states() -> Vec<(&'static str, Breadcrumb, i32)> {
             }),
             FIELD_W,
         ),
-        ("refresh pressed", with(&|b| b.pressed = Some(Part::Refresh)), FIELD_W),
+        ("refresh pressed", with(&|b| b.pressed = Some(Hit::Refresh)), FIELD_W),
         ("editing", with(&Breadcrumb::start_edit), FIELD_W),
     ]
 }

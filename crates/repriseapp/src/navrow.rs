@@ -13,6 +13,7 @@ use reprisekit::controls::breadcrumb::{self, Crumb};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
+use reprisekit::controls::propsheet::RowMenu;
 use reprisekit::controls::searchfield;
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
@@ -24,17 +25,6 @@ use reprisekit::theme::TextUnits;
 /// The theme icon of the box an [`panel::unknown`] address gets, and its size (logical px).
 pub const ERROR_ICON: &str = "dialog-error";
 pub const ERROR_ICON_PX: i32 = 32;
-
-/// A menu the row asks the program to open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Menu {
-    /// The places behind and ahead.
-    Recent,
-    /// The places under crumb `i`.
-    Chevron(usize),
-    /// «: [`Nav::folded`].
-    Folded,
-}
 
 /// What an input on the row asks of the program.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,7 +39,7 @@ pub enum Out {
     /// The search field's text changed.
     Search,
     /// The menu opens under this box; [`Nav::menu_closed`] once it is gone.
-    Menu(Menu, Rect),
+    Menu(RowMenu, Rect),
     /// The program's next part takes the keyboard.
     Leave,
 }
@@ -279,7 +269,7 @@ impl Nav {
             | navrow::Event::SplitterReset => Out::Redraw,
             navrow::Event::Back => Out::Back,
             navrow::Event::Forward => Out::Forward,
-            navrow::Event::Recent(r) => Out::Menu(Menu::Recent, r),
+            navrow::Event::Recent(r) => Out::Menu(RowMenu::Recent, r),
             navrow::Event::SearchCleared => Out::Search,
             navrow::Event::Crumb(ev) => self.crumb(ev, l, ctx),
         }
@@ -295,10 +285,10 @@ impl Nav {
             breadcrumb::Event::OpenChevron(i) => {
                 let bl = self.crumbs_layout(l, ctx);
                 let seg = bl.segments.iter().find(|s| s.crumb == i);
-                Out::Menu(Menu::Chevron(i), seg.map_or(bl.overflow, |s| s.chevron))
+                Out::Menu(RowMenu::Chevron(i), seg.map_or(bl.overflow, |s| s.chevron))
             }
             breadcrumb::Event::OpenOverflow => {
-                Out::Menu(Menu::Folded, self.crumbs_layout(l, ctx).overflow)
+                Out::Menu(RowMenu::Folded, self.crumbs_layout(l, ctx).overflow)
             }
             breadcrumb::Event::None => Out::None,
             _ => Out::Redraw,

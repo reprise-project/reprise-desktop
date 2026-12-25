@@ -144,7 +144,7 @@ fn a_crumb_click_goes_and_a_chevron_asks_for_its_menu() {
         time: 0,
         mods: Mods::default(),
     };
-    assert_eq!(n.pointer(&press, &l, &ctx).0, Some(Out::Menu(Menu::Chevron(1), chev)));
+    assert_eq!(n.pointer(&press, &l, &ctx).0, Some(Out::Menu(RowMenu::Chevron(1), chev)));
     n.menu_closed();
     assert_eq!(n.row.crumbs.open_menu, None);
 }

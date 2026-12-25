@@ -208,7 +208,7 @@ impl TrayCustomize {
             let parts = self.page_scroll.parts(bar, g.view_h(), g.content_h(), lay.thumb_min);
             return Some(Hit::PageBar(bar_hit(&parts, x, y, false)));
         }
-        for (r, h) in [(lay.ok, Hit::Ok), (lay.cancel, Hit::Cancel)] {
+        for (r, h) in [(lay.ok, Hit::Button(Focus::Ok)), (lay.cancel, Hit::Button(Focus::Cancel))] {
             if r.contains(x, y) {
                 return Some(h);
             }
@@ -217,15 +217,15 @@ impl TrayCustomize {
             return None;
         }
         if lay.restore.contains(x, y) {
-            return Some(Hit::Restore);
+            return Some(Hit::Button(Focus::Restore));
         }
         if lay.system.is_some_and(|r| r.contains(x, y)) {
-            return Some(Hit::System);
+            return Some(Hit::Button(Focus::System));
         }
         if let (Some(b), Some(l)) = (lay.check, lay.check_label)
             && (b.contains(x, y) || l.contains(x, y))
         {
-            return Some(Hit::AllIcons);
+            return Some(Hit::Button(Focus::AllIcons));
         }
         if let Some(sb) = lay.vbar.filter(|sb| sb.contains(x, y)) {
             let total = self.slots().len();

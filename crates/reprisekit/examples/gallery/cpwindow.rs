@@ -3,7 +3,7 @@
 
 use crate::interfaces;
 use crate::layout::label;
-use reprisekit::controls::breadcrumb::{Crumb, Part};
+use reprisekit::controls::breadcrumb::{Crumb, Hit};
 use reprisekit::controls::commandbar::{self, Commandbar, Drop, Item};
 use reprisekit::controls::navrow::{self, Focus, NavRow};
 use reprisekit::look;
@@ -40,7 +40,7 @@ fn bar() -> Commandbar {
 /// Each state's name, row, the part with the keyboard and whether it is at the least width.
 fn states() -> Vec<(&'static str, NavRow, Option<Focus>, bool)> {
     let mut hot = trail();
-    hot.crumbs.hot = Some(Part::Segment(1));
+    hot.crumbs.hot = Some(Hit::Segment(1));
     let mut typed = trail();
     typed.search.edit = TextEdit::new("wire", false);
     vec![

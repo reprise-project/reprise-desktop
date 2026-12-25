@@ -270,12 +270,9 @@ fn columns(mix: &Mix) -> Vec<Column> {
 /// Column parts carry the column's index into [`VolumePopup::columns`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
-    Output,
-    Input,
+    Combo(Pick),
     Thumb(usize),
     Mute(usize),
-    /// A program's output combo.
-    Device(usize),
     Media(Transport),
     Settings,
 }
@@ -324,14 +321,6 @@ fn sync_device(c: &mut Combo, names: &[String], picked: Option<usize>) -> bool {
     changed
 }
 
-fn combo_focus(p: Pick) -> Focus {
-    match p {
-        Pick::Device(Dir::Output) => Focus::Output,
-        Pick::Device(Dir::Input) => Focus::Input,
-        Pick::App(i) => Focus::Device(i),
-    }
-}
-
 impl VolumePopup {
     pub fn new(mix: &Mix) -> VolumePopup {
         VolumePopup {
@@ -377,8 +366,8 @@ impl VolumePopup {
         self.focus = match self.focus {
             Focus::Thumb(i) => remap.get(i).map_or(Focus::Thumb(0), Focus::Thumb),
             Focus::Mute(i) => remap.get(i).map_or(Focus::Thumb(0), Focus::Mute),
-            Focus::Device(i) => match remap.get(i) {
-                Some(j) if remap.has_combo(j) => Focus::Device(j),
+            Focus::Combo(Pick::App(i)) => match remap.get(i) {
+                Some(j) if remap.has_combo(j) => Focus::Combo(Pick::App(j)),
                 Some(j) => Focus::Thumb(j),
                 None => Focus::Thumb(0),
             },

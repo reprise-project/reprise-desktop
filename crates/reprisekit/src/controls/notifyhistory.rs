@@ -112,7 +112,7 @@ pub struct History {
     icons: Vec<Option<Rc<Canvas>>>,
     entries: Vec<Entry>,
     folded: BTreeSet<String>,
-    pointer: Pointer<Held>,
+    pointer: Pointer<Hit>,
     bar: RowBar,
     /// The work area's width the panel narrows to; `None` keeps it whole.
     max_width: Option<i32>,
@@ -148,24 +148,9 @@ pub enum Stop {
     Clear,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Held {
-    Dnd,
-    Clear,
-    GroupClear(usize),
-    Action(usize, usize),
-}
-
-impl Held {
-    fn of(hit: Hit) -> Option<Held> {
-        match hit {
-            Hit::Dnd => Some(Held::Dnd),
-            Hit::Clear => Some(Held::Clear),
-            Hit::GroupClear(i) => Some(Held::GroupClear(i)),
-            Hit::Action(i, k) => Some(Held::Action(i, k)),
-            _ => None,
-        }
-    }
+/// `hit` when a press holds it.
+fn held(hit: Hit) -> Option<Hit> {
+    matches!(hit, Hit::Dnd | Hit::Clear | Hit::GroupClear(_) | Hit::Action(..)).then_some(hit)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -428,7 +413,7 @@ impl History {
             }
         }
         // A rebuilt list may have moved a held group's Clear or action button.
-        if matches!(self.pointer.held(), Some(Held::GroupClear(_) | Held::Action(..))) {
+        if matches!(self.pointer.held(), Some(Hit::GroupClear(_) | Hit::Action(..))) {
             self.pointer.clear();
         }
     }
@@ -688,12 +673,12 @@ impl History {
             _ => {}
         }
         match hit {
-            Hit::Dnd => self.hold(Held::Dnd),
-            Hit::Clear if !self.list.rows.is_empty() => self.hold(Held::Clear),
-            Hit::GroupClear(i) => self.hold(Held::GroupClear(i)),
-            Hit::Action(i, k) => {
+            Hit::Dnd => self.hold(hit),
+            Hit::Clear if !self.list.rows.is_empty() => self.hold(hit),
+            Hit::GroupClear(_) => self.hold(hit),
+            Hit::Action(i, _) => {
                 self.list.select(i, self.page);
-                self.hold(Held::Action(i, k))
+                self.hold(hit)
             }
             Hit::List(grouplist::Hit::Row(i)) => match self.meta.get(i).cloned() {
                 Some(Meta::Header { key, open }) => self.set_open(&key, !open),
@@ -711,7 +696,7 @@ impl History {
         }
     }
 
-    fn hold(&mut self, part: Held) -> Event {
+    fn hold(&mut self, part: Hit) -> Event {
         self.pointer.press(Some(part), false);
         Event::Redraw
     }
@@ -744,7 +729,7 @@ impl History {
 
     /// A held part draws pressed only while the pointer is on it. True when that changed.
     pub fn motion(&mut self, hit: Hit) -> bool {
-        self.pointer.holding() && self.pointer.motion(Held::of(hit))
+        self.pointer.holding() && self.pointer.motion(held(hit))
     }
 
     /// The held part acts when the release lands on it.
@@ -752,24 +737,24 @@ impl History {
         if self.bar.release() || !self.pointer.holding() {
             return Event::None;
         }
-        self.pointer.motion(Held::of(hit));
+        self.pointer.motion(held(hit));
         let acted = self.pointer.release();
         self.pointer.leave();
         match acted {
-            Some(Held::Dnd) => {
+            Some(Hit::Dnd) => {
                 self.dnd = !self.dnd;
                 Event::Dnd
             }
-            Some(Held::Clear) => {
+            Some(Hit::Clear) => {
                 self.focus = Stop::List;
                 Event::Clear
             }
-            Some(Held::GroupClear(i)) => match self.meta.get(i) {
+            Some(Hit::GroupClear(i)) => match self.meta.get(i) {
                 Some(Meta::Header { key, .. }) => Event::ClearGroup(key.clone()),
                 _ => Event::Redraw,
             },
-            Some(Held::Action(i, k)) => self.run_action(i, k),
-            None => Event::Redraw,
+            Some(Hit::Action(i, k)) => self.run_action(i, k),
+            _ => Event::Redraw,
         }
     }
 
@@ -925,7 +910,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     let mut c = Canvas::new((lay.width * s) as u32, (lay.height * s) as u32);
     let all = c.bounds();
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
-    let dnd = h.pointer.of(Held::Dnd);
+    let dnd = h.pointer.of(Hit::Dnd);
     draw_checkbox(&mut c, p, lay.check.scaled(s), h.dnd, dnd);
     let label = lay.label.scaled(s);
     draw_label(&mut c, text, label, &dnd_label(h), false, cs.button_text, Align::Left, px, s);
@@ -968,7 +953,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
                     clear.scaled(s),
                     &group_clear_label(),
                     false,
-                    h.pointer.of(Held::GroupClear(i)),
+                    h.pointer.of(Hit::GroupClear(i)),
                     true,
                     false,
                     px,
@@ -1010,7 +995,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
                 r,
                 &label.text,
                 false,
-                h.pointer.of(Held::Action(i, k)),
+                h.pointer.of(Hit::Action(i, k)),
                 true,
                 h.focus() == Stop::Action(k) && h.list.selected == Some(i),
                 px,
@@ -1041,7 +1026,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
         lay.clear.scaled(s),
         &clear_label(),
         false,
-        Interaction::pressed_if(h.pointer.of(Held::Clear) == Interaction::Pressed && enabled),
+        Interaction::pressed_if(h.pointer.of(Hit::Clear) == Interaction::Pressed && enabled),
         enabled,
         h.focus() == Stop::Clear,
         px,
@@ -2117,11 +2102,11 @@ mod tests {
     fn do_not_disturb_flips_on_the_release_over_it() {
         let mut h = History::new();
         assert_eq!(h.press(Hit::Dnd), Event::Redraw, "the press holds it");
-        assert_eq!(h.pointer.of(Held::Dnd), Interaction::Pressed);
+        assert_eq!(h.pointer.of(Hit::Dnd), Interaction::Pressed);
         assert!(!h.dnd, "the press waits for the release");
         assert_eq!(h.release(Hit::Dnd), Event::Dnd);
         assert!(h.dnd);
-        assert_eq!(h.pointer.of(Held::Dnd), Interaction::Idle, "nothing lit");
+        assert_eq!(h.pointer.of(Hit::Dnd), Interaction::Idle, "nothing lit");
         h.press(Hit::Dnd);
         assert!(h.motion(Hit::Panel), "dragged off");
         assert_eq!(h.release(Hit::Panel), Event::Redraw);
