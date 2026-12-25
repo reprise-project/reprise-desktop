@@ -186,23 +186,7 @@ fn follow_once(report_start: bool, changed: impl FnMut(u16) -> bool) -> io::Resu
         let text = std::str::from_utf8(&buf[..n]).unwrap_or_default();
         parse_active(text).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, ACTIVE))
     };
-    let wait = || {
-        let mut fd = libc::pollfd {
-            fd: file.as_raw_fd(),
-            events: libc::POLLPRI | libc::POLLERR,
-            revents: 0,
-        };
-        loop {
-            // SAFETY: `fd` is one live pollfd for an open file.
-            if unsafe { libc::poll(&mut fd, 1, -1) } >= 0 {
-                return Ok(());
-            }
-            let e = io::Error::last_os_error();
-            if e.kind() != io::ErrorKind::Interrupted {
-                return Err(e);
-            }
-        }
-    };
+    let wait = || reprisebus::ready(&file, libc::POLLPRI | libc::POLLERR, None).map(drop);
     follow(read, wait, report_start, changed)
 }
 

@@ -300,10 +300,7 @@ pub(super) fn mountinfo() -> Option<Arc<[u8]>> {
 /// Whether the mount table changed since the last poll of `file` (or its open). Each poll clears
 /// the flag, so the read after it never misses a change: a later one flags the next poll.
 fn table_changed(file: &std::fs::File) -> bool {
-    use std::os::fd::AsRawFd;
-    let mut fd = libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
-    // SAFETY: `fd` is one valid pollfd and `file` stays open for the call.
-    unsafe { libc::poll(&mut fd, 1, 0) != 0 }
+    !matches!(reprisebus::ready(file, libc::POLLPRI, Some(std::time::Duration::ZERO)), Ok(0))
 }
 
 fn read_from_start(mut file: &std::fs::File) -> io::Result<Vec<u8>> {

@@ -238,10 +238,8 @@ fn talk(mut cmd: Command, current: &str, new: &str) -> Result<(), String> {
     let mut buf = Zeroizing::new([0u8; 512]);
     let mut last = Instant::now();
     let refused = loop {
-        let mut pfd = libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: one pollfd on a descriptor this function owns.
-        let n = unsafe { libc::poll(&mut pfd, 1, 500) };
-        if n == 0 {
+        let look = Duration::from_millis(500);
+        if matches!(reprisebus::ready(&file, libc::POLLIN, Some(look)), Ok(0)) {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 break None;
             }

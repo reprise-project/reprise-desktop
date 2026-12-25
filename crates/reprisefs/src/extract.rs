@@ -60,7 +60,7 @@ const SUFFIXES: [(&str, Option<&str>); 14] = [
     (".bz2", Some("bzip2")),
 ];
 
-const SLICE_MS: i32 = 50;
+const SLICE: Duration = Duration::from_millis(50);
 
 /// How often an extraction's writes are counted.
 const WRITES_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
@@ -1703,18 +1703,18 @@ const MAX_LINE: usize = 1 << 20;
 /// (`Ok(false)`). The child is stopped while `m` is paused.
 pub(crate) fn lines(
     child: &mut Child,
-    out: impl Read + AsRawFd,
+    out: impl Read + AsFd,
     m: &Meter,
     each: impl FnMut(&[u8]) -> bool,
 ) -> std::io::Result<bool> {
     lines_ticking(child, out, m, each, |_| {})
 }
 
-/// [`lines`], calling `tick` with the start of the next line at least every [`SLICE_MS`] while the
+/// [`lines`], calling `tick` with the start of the next line at least every [`SLICE`] while the
 /// child is unreaped. A line past [`MAX_LINE`] is an error.
 pub(crate) fn lines_ticking(
     child: &mut Child,
-    out: impl Read + AsRawFd,
+    out: impl Read + AsFd,
     m: &Meter,
     mut each: impl FnMut(&[u8]) -> bool,
     mut tick: impl FnMut(&[u8]),
@@ -1862,17 +1862,15 @@ pub(crate) fn cut_off(status: &std::process::ExitStatus, stderr: &[u8]) -> bool 
     status.signal() == Some(libc::SIGPIPE) || said(stderr, "").contains(WRITE_ERROR)
 }
 
-/// Ends with `out` (`Ok(true)`), or when `each` says stop or `m` is cancelled (`Ok(false)`). Calls
-/// `tick` at least every [`SLICE_MS`] while the child is unreaped; the child is stopped while `m`
-/// is paused.
+/// `Ok(true)` at the end of `out`, `Ok(false)` once `each` says stop or `m` is cancelled. `tick`
+/// runs at least every [`SLICE`]; the child is stopped while `m` is paused.
 pub(crate) fn chunks(
     child: &mut Child,
-    mut out: impl Read + AsRawFd,
+    mut out: impl Read + AsFd,
     m: &Meter,
     mut each: impl FnMut(&[u8]) -> bool,
     mut tick: impl FnMut(),
 ) -> std::io::Result<bool> {
-    let fd = out.as_raw_fd();
     let pid = child.id() as libc::pid_t;
     let mut stopped = false;
     let mut buf = vec![0u8; 64 * 1024];
@@ -1886,19 +1884,12 @@ pub(crate) fn chunks(
             // SAFETY: `pid` is our own unreaped child, so the id names no other process.
             unsafe { libc::kill(pid, sig) };
         }
-        let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-        // SAFETY: `pfd` is one valid pollfd for the duration of the call.
-        let ready = unsafe { libc::poll(&mut pfd, 1, SLICE_MS) };
+        let ready = reprisebus::ready(&out, libc::POLLIN, Some(SLICE));
         tick();
-        if ready == 0 {
-            continue;
-        }
-        if ready < 0 {
-            let e = std::io::Error::last_os_error();
-            if e.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            break Err(e);
+        match ready {
+            Ok(0) => continue,
+            Ok(_) => {}
+            Err(e) => break Err(e),
         }
         match out.read(&mut buf) {
             Ok(0) => break Ok(true),

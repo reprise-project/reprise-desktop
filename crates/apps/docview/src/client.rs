@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::io::{self, BufReader, Read, Write};
 use std::ops::Range;
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
@@ -310,7 +310,7 @@ fn write_until(
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
             Ok(n) => bytes = &bytes[n..],
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                ready(input.as_raw_fd(), libc::POLLOUT, end, Some(stop))?;
+                ready(&*input, libc::POLLOUT, end, Some(stop))?;
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
@@ -320,7 +320,7 @@ fn write_until(
 }
 
 /// Waits until `fd` has `events`: `TimedOut` past `end`, an error once `stop` is set.
-fn ready(fd: RawFd, events: i16, end: Instant, stop: Option<&AtomicBool>) -> io::Result<()> {
+fn ready(fd: impl AsFd, events: i16, end: Instant, stop: Option<&AtomicBool>) -> io::Result<()> {
     loop {
         if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
             return Err(io::Error::other("stopped"));
@@ -332,18 +332,8 @@ fn ready(fd: RawFd, events: i16, end: Instant, stop: Option<&AtomicBool>) -> io:
         if stop.is_some() {
             left = left.min(STOP_POLL);
         }
-        let mut p = libc::pollfd { fd, events, revents: 0 };
-        let ms = left.as_millis().clamp(1, i32::MAX as u128) as i32;
-        // SAFETY: one live pollfd.
-        match unsafe { libc::poll(&mut p, 1, ms) } {
-            0 => continue,
-            n if n < 0 => {
-                let e = io::Error::last_os_error();
-                if e.kind() != io::ErrorKind::Interrupted {
-                    return Err(e);
-                }
-            }
-            _ => return Ok(()),
+        if reprisebus::ready(&fd, events, Some(left))? != 0 {
+            return Ok(());
         }
     }
 }
@@ -358,7 +348,7 @@ struct Timed<'a> {
 impl Read for Timed<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.out.buffer().is_empty() {
-            ready(self.out.get_ref().as_raw_fd(), libc::POLLIN, self.end, self.stop)?;
+            ready(self.out.get_ref(), libc::POLLIN, self.end, self.stop)?;
         }
         self.out.read(buf)
     }

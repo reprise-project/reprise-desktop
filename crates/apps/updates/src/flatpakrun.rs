@@ -282,9 +282,7 @@ fn converse(
 
 /// Whether `tty` can be read, or has ended, within `wait`.
 fn readable(tty: &File, wait: Duration) -> bool {
-    let mut p = libc::pollfd { fd: tty.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    // SAFETY: `p` is one pollfd that outlives the call.
-    unsafe { libc::poll(&mut p, 1, wait.as_millis() as libc::c_int) != 0 }
+    !matches!(reprisebus::ready(tty, libc::POLLIN, Some(wait)), Ok(0))
 }
 
 #[derive(Debug, PartialEq, Eq)]

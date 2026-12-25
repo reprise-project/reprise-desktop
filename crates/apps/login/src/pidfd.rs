@@ -1,13 +1,12 @@
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
+use std::time::Duration;
 
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
 pub fn alive(fd: &OwnedFd) -> bool {
-    let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    // SAFETY: poll reads and writes one pollfd and does not wait.
-    unsafe { libc::poll(&mut p, 1, 0) == 0 }
+    matches!(reprisebus::ready(fd, libc::POLLIN, Some(Duration::ZERO)), Ok(0))
 }
 
 pub async fn exited(fd: OwnedFd) -> io::Result<()> {
@@ -21,7 +20,6 @@ pub async fn exited(fd: OwnedFd) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::process::Command;
-    use std::time::Duration;
 
     use super::*;
 

@@ -971,10 +971,7 @@ const GRACE_POLL: Duration = Duration::from_millis(20);
 
 /// The pidfd reads ready then, or the poll fails.
 pub(crate) fn exited(fd: impl std::os::fd::AsFd) -> bool {
-    use std::os::fd::AsRawFd;
-    let mut p = libc::pollfd { fd: fd.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    // SAFETY: one valid pollfd, no wait.
-    unsafe { libc::poll(&mut p, 1, 0) != 0 }
+    !matches!(reprisebus::ready(fd, libc::POLLIN, Some(Duration::ZERO)), Ok(0))
 }
 
 /// [`signalled`] with the innermost pid read from `/proc`: off the loop.
@@ -1157,11 +1154,8 @@ mod tests {
         assert!(!sigkill_pending("Name:\tx\n"));
     }
 
-    fn readable(fd: &OwnedFd, ms: i32) -> bool {
-        use std::os::fd::AsRawFd;
-        let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: one valid pollfd.
-        unsafe { libc::poll(&mut p, 1, ms) == 1 }
+    fn readable(fd: &OwnedFd, ms: u64) -> bool {
+        reprisebus::ready(fd, libc::POLLIN, Some(Duration::from_millis(ms))).unwrap() != 0
     }
 
     #[test]

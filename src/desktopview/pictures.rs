@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, Read};
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
@@ -335,13 +334,8 @@ struct Deadline {
 impl Read for Deadline {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let left = self.until.saturating_duration_since(Instant::now());
-        let mut fd = libc::pollfd { fd: self.out.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        let ms = i32::try_from(left.as_millis()).unwrap_or(i32::MAX);
-        // SAFETY: `fd` is one valid pollfd that outlives the call.
-        match unsafe { libc::poll(&mut fd, 1, ms) } {
+        match reprisebus::ready(&self.out, libc::POLLIN, Some(left))? {
             0 => Err(io::ErrorKind::TimedOut.into()),
-            // EINTR comes back as `Interrupted`, which `read_exact` retries.
-            n if n < 0 => Err(io::Error::last_os_error()),
             _ => self.out.read(buf),
         }
     }
