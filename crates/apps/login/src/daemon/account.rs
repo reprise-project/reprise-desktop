@@ -10,11 +10,61 @@ use repriselogin::account::{
 use repriselogin::greeter::{AuthKind, ErrorKind};
 use zeroize::Zeroizing;
 
-use super::remote::{ASKED_MORE, NEVER_ASKED};
 use super::{
-    ACCOUNT_WAIT, Daemon, Effect, LookUpKey, StoredPassword, Timer, WORKER_ENDED, WorkerId,
+    ACCOUNT_WAIT, Daemon, Effect, LookUpKey, STARTED_EARLY, StoredPassword, Timer, WORKER_ENDED,
+    WorkerId,
 };
 use crate::worker::{FromWorker, Mode, ToWorker};
+
+/// What the worker that checks one password said.
+pub(super) enum Heard {
+    Waiting,
+    /// It broke the rules of the check and is killed.
+    Refused(String),
+    Passed {
+        user: String,
+        expired: bool,
+    },
+    Failed(ErrorKind, String),
+}
+
+/// Answers PAM's first secret question with `secret` and refuses any further one. PAM must have
+/// asked for `secret` before it passes the login, and pass it for `uid`.
+pub(super) fn hear(
+    worker: WorkerId,
+    msg: FromWorker,
+    secret: &mut Option<Zeroizing<String>>,
+    uid: u32,
+    out: &mut Vec<Effect>,
+) -> Heard {
+    let why = match msg {
+        FromWorker::Prompt { kind: AuthKind::Info | AuthKind::Error, .. } => {
+            out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) });
+            return Heard::Waiting;
+        }
+        FromWorker::Prompt { kind: AuthKind::Secret, .. } if secret.is_some() => {
+            out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(secret.take()) });
+            return Heard::Waiting;
+        }
+        FromWorker::Prompt { .. } => "PAM asked for more than the password".into(),
+        // Its first question ends the check.
+        FromWorker::Changing => return Heard::Waiting,
+        FromWorker::Authenticated { .. } if secret.is_some() => {
+            "PAM passed the login without asking for its password".into()
+        }
+        FromWorker::Authenticated { uid: got, .. } if got != uid => {
+            format!("PAM's account {got} is not the looked-up {uid}")
+        }
+        FromWorker::Authenticated { user, expired, .. } => return Heard::Passed { user, expired },
+        FromWorker::Failed { kind, text } => return Heard::Failed(kind, text),
+        FromWorker::Started { session_id, .. } => {
+            out.push(Effect::TerminateSession(session_id));
+            STARTED_EARLY.into()
+        }
+    };
+    out.push(Effect::Kill(worker));
+    Heard::Refused(why)
+}
 
 #[derive(Default)]
 pub(super) struct Accounts {
@@ -211,32 +261,13 @@ impl Daemon {
             return;
         };
         let c = self.remote.accounts.changes.get_mut(&link).expect("change");
-        match msg {
-            FromWorker::Prompt { kind: AuthKind::Info | AuthKind::Error, .. } => {
-                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) })
-            }
-            FromWorker::Prompt { kind: AuthKind::Secret, .. } if c.login_password.is_some() => out
-                .push(Effect::ToWorker { worker, msg: ToWorker::Answer(c.login_password.take()) }),
-            FromWorker::Prompt { .. } => {
-                out.push(Effect::Kill(worker));
-                self.account_failed(link, ASKED_MORE, out);
-            }
-            // Its first question ends the check.
-            FromWorker::Changing => {}
-            FromWorker::Authenticated { .. } if c.login_password.is_some() => {
-                out.push(Effect::Kill(worker));
-                self.account_failed(link, NEVER_ASKED, out);
-            }
-            FromWorker::Authenticated { uid, .. } if uid != c.uid => {
-                out.push(Effect::Kill(worker));
-                let why = format!("PAM's account {uid} is not the peer's {}", c.uid);
-                self.account_failed(link, &why, out);
-            }
-            FromWorker::Authenticated { .. } => {
+        match hear(worker, msg, &mut c.login_password, c.uid, out) {
+            Heard::Waiting => {}
+            Heard::Passed { .. } => {
                 c.step = Step::Store;
                 self.store_next(out);
             }
-            FromWorker::Failed { kind: ErrorKind::Auth, .. } => {
+            Heard::Failed(ErrorKind::Auth, _) => {
                 log::info!(
                     "{}'s login password was wrong for a Remote Desktop password change",
                     c.user
@@ -244,12 +275,7 @@ impl Daemon {
                 self.remote.accounts.changes.remove(&link);
                 refuse(link, AccountRefusal::WrongPassword, out);
             }
-            FromWorker::Failed { text, .. } => self.account_failed(link, &text, out),
-            FromWorker::Started { session_id, .. } => {
-                out.push(Effect::TerminateSession(session_id));
-                out.push(Effect::Kill(worker));
-                self.account_failed(link, "the check opened a session", out);
-            }
+            Heard::Refused(why) | Heard::Failed(_, why) => self.account_failed(link, &why, out),
         }
     }
 

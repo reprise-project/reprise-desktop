@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 use log::Level;
 use repriselogin::account::{nt_hash, same_hash};
 use repriselogin::front::{FrontEvent, FrontRequest, NlaUser, Secret};
-use repriselogin::greeter::{AuthKind, Note};
+use repriselogin::greeter::Note;
 use repriselogin::machine::MachineConfig;
 use repriselogin::throttle::{Attempt, Pause, Throttle, place};
 use zeroize::Zeroizing;
 
-use super::account::Accounts;
+use super::account::{Accounts, Heard, hear};
 use super::{
     Conversation, Daemon, Effect, GREETER_VT, Job, NO_VT, Phase, START_WAIT, SessionWorker, Timer,
     WORKER_ENDED, WorkerId, World,
@@ -47,8 +47,6 @@ const RELIST_RETRY_MOST: Duration = Duration::from_secs(300);
 pub const GONE_CHECK: Duration = Duration::from_secs(600);
 
 const MOST_SESSIONS: &str = "the computer runs its most sessions";
-pub(super) const ASKED_MORE: &str = "PAM asked for more than the password";
-pub(super) const NEVER_ASKED: &str = "PAM passed the login without asking for its password";
 /// A password that must be changed reaches only a running session; a new one asks for the change.
 const EXPIRED_NEW: &str = "the password has expired and the user has no session to reconnect to";
 
@@ -174,8 +172,8 @@ struct Login {
     peer: IpAddr,
     /// The name the client gave; the hand-over must carry the same.
     user: String,
-    /// Held until the hash compare (delegated) or PAM's prompt (password) takes it.
-    secret: Option<Secret>,
+    /// The password, until the hash compare (`nla`) or PAM's prompt takes it.
+    secret: Option<Zeroizing<String>>,
     at: Instant,
     /// The failure counted from the start of the check, taken back once verified.
     attempt: Option<Attempt>,
@@ -581,7 +579,10 @@ impl Daemon {
             .filter(|l| l.looking_up || matches!(l.step, Step::Checking { .. }))
             .count();
         let peer = peer.ip().to_canonical();
-        let nla = matches!(secret, Secret::Delegated(_));
+        let (nla, secret) = match secret {
+            Secret::Delegated(password) => (true, password),
+            Secret::Password(password) => (false, password),
+        };
         self.remote.logins.insert(
             conn,
             Login {
@@ -688,8 +689,8 @@ impl Daemon {
             Some(uid) => uid,
         };
         let l = self.remote.logins.get_mut(&conn).expect("login");
-        let mode = match l.secret.take() {
-            Some(Secret::Delegated(password)) => {
+        let mode = match l.nla.then(|| l.secret.take()).flatten() {
+            Some(password) => {
                 let stored =
                     (self.remote.passwords.iter()).find(|p| p.uid == uid && p.user == l.user);
                 match stored {
@@ -704,10 +705,7 @@ impl Daemon {
                     Some(_) => Mode::RemoteNla,
                 }
             }
-            secret => {
-                l.secret = secret;
-                Mode::Remote
-            }
+            None => Mode::Remote,
         };
         let worker = self.next_worker();
         let l = self.remote.logins.get_mut(&conn).expect("login");
@@ -759,45 +757,14 @@ impl Daemon {
         let Step::Checking { uid, .. } = l.step else {
             return;
         };
-        match msg {
-            FromWorker::Prompt { kind: AuthKind::Info | AuthKind::Error, .. } => {
-                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(None) })
-            }
-            FromWorker::Prompt { kind: AuthKind::Secret, .. }
-                if matches!(l.secret, Some(Secret::Password(_))) =>
-            {
-                let Some(Secret::Password(password)) = l.secret.take() else { unreachable!() };
-                out.push(Effect::ToWorker { worker, msg: ToWorker::Answer(Some(password)) });
-            }
-            FromWorker::Prompt { .. } => {
-                out.push(Effect::Kill(worker));
-                self.refuse(now, conn, ASKED_MORE, out);
-            }
-            FromWorker::Authenticated { .. } if matches!(l.secret, Some(Secret::Password(_))) => {
-                out.push(Effect::Kill(worker));
-                self.refuse(now, conn, NEVER_ASKED, out);
-            }
-            FromWorker::Authenticated { uid: got, .. } if got != uid => {
-                out.push(Effect::Kill(worker));
-                let why = format!("PAM's account {got} is not the looked-up {uid}");
-                self.refuse(now, conn, &why, out);
-            }
-            FromWorker::Authenticated { expired: true, .. }
-                if self.sessions.by_uid(uid).is_none() =>
-            {
+        match hear(worker, msg, &mut l.secret, uid, out) {
+            Heard::Waiting => {}
+            Heard::Passed { expired: true, .. } if self.sessions.by_uid(uid).is_none() => {
                 out.push(Effect::Kill(worker));
                 self.refuse(now, conn, EXPIRED_NEW, out);
             }
-            FromWorker::Authenticated { user, .. } => self.verified(now, world, conn, user, out),
-            // Only a check that changes an expired password tells it, which this one does not.
-            FromWorker::Changing => {}
-            FromWorker::Failed { text, .. } => self.refuse(now, conn, &text, out),
-            FromWorker::Started { session_id, .. } => {
-                out.push(Effect::TerminateSession(session_id));
-                out.push(Effect::Kill(worker));
-                let why = "the session started before it was asked to";
-                self.refuse(now, conn, why, out);
-            }
+            Heard::Passed { user, .. } => self.verified(now, world, conn, user, out),
+            Heard::Refused(why) | Heard::Failed(_, why) => self.refuse(now, conn, &why, out),
         }
     }
 
