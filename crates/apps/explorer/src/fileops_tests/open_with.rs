@@ -917,17 +917,19 @@ fn args(argv: &[std::ffi::OsString]) -> Vec<String> {
 }
 
 #[test]
-fn a_player_that_takes_many_files_gets_the_songs_themselves_though_it_takes_playlists() {
-    let mut player = app("Player", "player", &["audio/mpeg", "audio/x-mpegurl"]);
-    player.exec_line = "/bin/sh --enqueue %U".into();
-    let plan = apps::launch_plan(&player, &repriseconf::current().terminal).expect("a plan");
+fn a_player_that_takes_many_files_gets_all_songs_and_one_that_takes_one_the_first() {
     let songs = [PathBuf::from("/m/01 a.mp3"), PathBuf::from("/m/02 b.mp3")];
-    let argvs = crate::fileops::play_argvs(&player, &plan, &songs, || panic!("no playlist"))
-        .expect("not refused");
-    let [argv] = &argvs[..] else {
-        panic!("one start: {argvs:?}");
-    };
-    assert_eq!(args(argv), ["--enqueue", "file:///m/01%20a.mp3", "file:///m/02%20b.mp3"]);
+    let all = ["--enqueue", "file:///m/01%20a.mp3", "file:///m/02%20b.mp3"];
+    for (exec, want) in [("/bin/sh --enqueue %U", &all[..]), ("/bin/sh %f", &["/m/01 a.mp3"])] {
+        let mut player = app("Player", "player", &["audio/mpeg", "audio/x-mpegurl"]);
+        player.exec_line = exec.into();
+        let plan = apps::launch_plan(&player, &repriseconf::current().terminal).expect("a plan");
+        let argvs = crate::fileops::play_argvs(&player, &plan, &songs).expect("not refused");
+        let [argv] = &argvs[..] else {
+            panic!("one start: {argvs:?}");
+        };
+        assert_eq!(args(argv), want);
+    }
 }
 
 #[test]
@@ -944,8 +946,7 @@ fn rhythmbox_by_its_id_or_its_program_gets_the_songs_last_first() {
     let mut by_snap = player.clone();
     by_snap.exec_line = "env BAMF_DESKTOP_FILE_HINT=/var/lib/snapd/desktop/applications/rhythmbox_rhythmbox.desktop /snap/bin/rhythmbox %U".into();
     for rhythmbox in [by_id, by_program, by_snap] {
-        let argvs = crate::fileops::play_argvs(&rhythmbox, &plan, &songs, || panic!("no list"))
-            .expect("not refused");
+        let argvs = crate::fileops::play_argvs(&rhythmbox, &plan, &songs).expect("not refused");
         assert_eq!(
             args(&argvs[0]),
             ["file:///m/02%20b.mp3", "file:///m/01%20a.mp3"],
@@ -1737,74 +1738,6 @@ fn a_player_adds_files_by_its_enqueue_action_or_its_own_switch() {
     ] {
         assert_eq!(line(id, exec, origin, action).as_deref(), expected, "{id}: {exec}");
     }
-}
-
-#[test]
-fn a_playlist_lists_each_song_on_a_line_of_its_own() {
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let not_utf8 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/m/\xff.ogg"));
-    let paths = [
-        PathBuf::from("/m/a.ogg"),
-        PathBuf::from("/m/odd\nname.ogg"),
-        not_utf8.clone(),
-        PathBuf::from("/m/b c.mp3"),
-    ];
-    let list = crate::fileops::write_playlist(dir.path(), &paths).expect("written");
-    assert_eq!(list.parent(), Some(dir.path()));
-    assert_eq!(std::fs::read_to_string(&list).expect("read"), "#EXTM3U\n/m/a.ogg\n/m/b c.mp3\n");
-    let mode = std::fs::metadata(&list).expect("stat").permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
-    let unlisted = [PathBuf::from("/m/odd\nname.ogg"), not_utf8];
-    assert!(crate::fileops::write_playlist(dir.path(), &unlisted).is_err());
-    let left = std::fs::read_dir(dir.path()).expect("list").count();
-    assert_eq!(left, 1, "no list for songs no line can hold");
-}
-
-#[test]
-fn each_playlist_has_a_name_of_its_own_and_only_the_newest_four_stay() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let other = dir.path().join("other.m3u8");
-    std::fs::write(&other, "#EXTM3U\n").expect("write");
-    let lists: Vec<PathBuf> = (0..6)
-        .map(|i| {
-            let song = PathBuf::from(format!("/m/{i}.ogg"));
-            crate::fileops::write_playlist(dir.path(), &[song]).expect("written")
-        })
-        .collect();
-    assert_eq!(
-        std::fs::read_to_string(&lists[4]).expect("read"),
-        "#EXTM3U\n/m/4.ogg\n",
-        "a later list leaves an earlier one alone"
-    );
-    let mut left: Vec<PathBuf> =
-        (std::fs::read_dir(dir.path()).expect("list")).map(|e| e.expect("entry").path()).collect();
-    left.sort();
-    let mut kept = lists[2..].to_vec();
-    kept.push(other);
-    kept.sort();
-    assert_eq!(left, kept, "the two oldest lists are gone");
-}
-
-#[test]
-fn a_list_written_after_the_clock_stepped_back_stays_and_the_old_single_list_goes() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let later: Vec<PathBuf> =
-        (0..4).map(|i| dir.path().join(format!("reprise-play-all-9{i:018}-1-{i}.m3u8"))).collect();
-    let single = dir.path().join("reprise-play-all.m3u8");
-    for list in later.iter().chain([&single]) {
-        std::fs::write(list, "#EXTM3U\n").expect("write");
-    }
-    let song = PathBuf::from("/m/a.ogg");
-    let new = crate::fileops::write_playlist(dir.path(), &[song]).expect("written");
-    let mut left: Vec<PathBuf> =
-        (std::fs::read_dir(dir.path()).expect("list")).map(|e| e.expect("entry").path()).collect();
-    left.sort();
-    let mut kept = later[1..].to_vec();
-    kept.push(new);
-    kept.sort();
-    assert_eq!(left, kept, "the new list and the three newest stay");
 }
 
 #[test]
