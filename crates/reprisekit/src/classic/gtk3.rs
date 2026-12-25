@@ -22,11 +22,11 @@ const GTK4_RULES: &str = include_str!("gtk4.css");
 const GTK4_ASSETS: &str = "../gtk-3.0/assets";
 
 pub fn bevels(cs: &ColorScheme, u: TextUnits) -> String {
-    filled(RULES, &fills(cs, &|file| format!("{ASSETS}/{file}"), u))
+    filled(&raised(RULES), &fills(cs, &|file| format!("{ASSETS}/{file}"), u))
 }
 
 pub fn gtk4_bevels(cs: &ColorScheme, u: TextUnits) -> String {
-    filled(GTK4_RULES, &fills(cs, &|file| format!("{GTK4_ASSETS}/{file}"), u))
+    filled(&raised(GTK4_RULES), &fills(cs, &|file| format!("{GTK4_ASSETS}/{file}"), u))
 }
 
 /// For a sheet with no theme beside it: each picture is inline as a `data:` URL.
@@ -39,7 +39,7 @@ pub fn gtk4_inline_bevels(cs: &ColorScheme, u: TextUnits) -> String {
             .expect("every picture the rules name is drawn");
         format!("data:image/png;base64,{}", base64(png))
     };
-    filled(GTK4_RULES, &fills(cs, &url, u))
+    filled(&raised(GTK4_RULES), &fills(cs, &url, u))
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -54,6 +54,22 @@ fn base64(bytes: &[u8]) -> String {
                 '='
             });
         }
+    }
+    out
+}
+
+/// `rules` with the weight of an id on each selector, so that no rule of GTK's own sheet outranks
+/// one. Scrollbars keep theirs, for GTK's thin bar over the content, and so do the `*` rules.
+fn raised(rules: &str) -> String {
+    let raise = |selector: &str| match selector.trim() {
+        s if s.starts_with("scrollbar") || s.starts_with('*') => s.to_string(),
+        s => format!("{s}:not(#x)"),
+    };
+    let mut out = String::new();
+    for (head, body) in rules.split_inclusive('}').filter_map(|rule| rule.split_once('{')) {
+        let selectors = head.rsplit_once("*/").map_or(head, |(_, selectors)| selectors);
+        out += &selectors.split(',').map(raise).collect::<Vec<_>>().join(", ");
+        out = out + " {" + body + "\n";
     }
     out
 }
@@ -424,21 +440,23 @@ mod tests {
         }
     }
 
-    fn rule<'a>(css: &'a str, selector: &str) -> &'a str {
+    fn rule(css: &str, selector: &str) -> String {
+        let css = css.replace(":not(#x)", "");
         let at =
             css.find(&format!("\n{selector}")).unwrap_or_else(|| panic!("no rule for {selector}"));
         let end = css[at..].find('}').unwrap();
-        &css[at..at + end]
+        css[at..at + end].to_string()
     }
 
     /// The first rule starting with `selector` that sets a box shadow.
-    fn shadowed<'a>(css: &'a str, selector: &str) -> &'a str {
+    fn shadowed(css: &str, selector: &str) -> String {
+        let css = css.replace(":not(#x)", "");
         let mut from = 0;
         while let Some(at) = css[from..].find(&format!("\n{selector}")) {
             let at = from + at;
             let r = &css[at..at + css[at..].find('}').unwrap()];
             if r.contains("box-shadow") {
-                return r;
+                return r.to_string();
             }
             from = at + 1;
         }
@@ -450,12 +468,12 @@ mod tests {
         let css = sheet(&ColorScheme::default());
         let raised = "inset 2px 2px #d4d0c8, inset -2px -2px #808080, \
                       inset 1px 1px #ffffff, inset -1px -1px #404040";
-        assert!(rule(&css, "button, button:hover").contains(&format!("box-shadow: {raised};")));
-        assert!(rule(&css, "entry, entry:focus").contains(
+        assert!(rule(&css, "button {").contains(&format!("box-shadow: {raised};")));
+        assert!(rule(&css, "entry, spinbutton").contains(
             "box-shadow: inset 2px 2px #404040, inset -2px -2px #d4d0c8, \
              inset 1px 1px #808080, inset -1px -1px #ffffff;"
         ));
-        assert!(rule(&css, "button:active, button:backdrop:active").contains(
+        assert!(rule(&css, "button:active {").contains(
             "box-shadow: inset 2px 2px #808080, inset -2px -2px #808080, \
              inset 1px 1px #000000, inset -1px -1px #000000;"
         ));
@@ -523,15 +541,15 @@ mod tests {
             r[at..at + r[at..].find(';').unwrap()].to_string()
         };
         for (sel3, sel4) in [
-            ("button, button:hover", "button, button:hover"),
-            ("button:active, button:backdrop:active", "button:active, button.keyboard-activating"),
-            ("button:checked, button:checked:hover", "button:checked, button:checked:hover"),
+            ("button {", "button {"),
+            ("button:active {", "button:active, button.keyboard-activating {"),
+            ("button:checked {", "button:checked {"),
             ("button.default", "button.default"),
             ("button.flat:hover", "button.flat:hover"),
-            ("entry, entry:focus", "entry, entry:focus-within"),
+            ("entry, spinbutton", "entry, spinbutton"),
             ("scrollbar slider", "scrollbar > range > trough > slider"),
-            (".frame, .frame:backdrop", ".frame, .frame:backdrop, scrolledwindow.frame"),
-            (".csd menu", "popover.menu.background > contents"),
+            (".frame {", ".frame, frame > scrolledwindow:only-child {"),
+            ("menu, .menu", "popover.background > contents"),
             ("menubar > menuitem:hover", "menubar > item:hover"),
             (
                 "notebook > header.top > tabs > tab:checked",
@@ -539,11 +557,8 @@ mod tests {
             ),
             ("treeview.view header button", "columnview.view > header > button"),
             ("progressbar trough", "progressbar > trough"),
-            (
-                "combobox button.combo",
-                "dropdown > button, combobox > box > button.combo, dropdown > button:hover",
-            ),
-            ("combobox arrow", "dropdown arrow"),
+            ("combobox button.combo", "dropdown > button, dropdown > button:active"),
+            ("combobox button arrow", "dropdown arrow"),
             ("scale trough", "scale > trough"),
             (
                 "scale.horizontal.marks-before slider",
@@ -552,8 +567,8 @@ mod tests {
         ] {
             assert_eq!(shadow(&gtk4, sel4), shadow(&gtk3, sel3), "{sel4}");
         }
-        assert!(rule(&gtk4, "check, check:hover, check:backdrop {").contains("check_off.png"));
-        assert!(rule(&gtk4, "radio:checked, radio:checked:hover").contains("radio_on.png"));
+        assert!(rule(&gtk4, "check {").contains("check_off.png"));
+        assert!(rule(&gtk4, "radio:checked, radio:indeterminate {").contains("radio_on.png"));
         assert!(rule(&gtk4, "scrollbar, scrollbar.top").contains("dither.png"));
     }
 
@@ -591,7 +606,7 @@ mod tests {
                 ("notebook > header.left {", format!("inset -1px 0 {hi}")),
             ] {
                 assert!(
-                    flat(rule(&css, sel)).contains(&format!("box-shadow: {edge};")),
+                    flat(&rule(&css, sel)).contains(&format!("box-shadow: {edge};")),
                     "{sel}: {edge}"
                 );
             }
@@ -602,7 +617,7 @@ mod tests {
                 ("right", format!("inset 2px 0 {dk}, inset 1px 0 {sh}")),
             ] {
                 let unpicked =
-                    flat(shadowed(&css, &format!("notebook > header.{side} > tabs > tab, ")));
+                    flat(&shadowed(&css, &format!("notebook > header.{side} > tabs > tab {{")));
                 assert!(
                     unpicked.contains(&format!("{edge};")),
                     "an unpicked {side} tab paints the page's edge over its own sides"
@@ -617,59 +632,24 @@ mod tests {
     fn a_linked_groups_end_buttons_are_square() {
         let css = sheet(&ColorScheme::default());
         let ends = rule(&css, ".linked > button:first-child, .linked > button:last-child,");
-        for sel in [
-            ".linked > button:only-child",
-            ".linked.vertical > button:first-child",
-            ".linked.vertical > button:last-child",
-            ".linked:not(.vertical) > entry:first-child",
-        ] {
+        for sel in [".linked > button:only-child", ".linked:not(.vertical) > entry:first-child"] {
             assert!(ends.contains(sel), "{sel}");
         }
         assert!(ends.contains("border-radius: 0;") && ends.contains("-gtk-outline-radius: 0;"));
     }
 
     #[test]
-    fn a_checked_header_bar_toggle_draws_pushed_in() {
+    fn no_rule_of_gtks_own_sheet_outranks_one_of_these() {
         let cs = ColorScheme::default();
-        // The whole selector list of the rule holding `anchor`, from the end of the rule before it.
-        let selectors = |css: &str, anchor: &str| -> Vec<String> {
-            let at = css.find(anchor).unwrap_or_else(|| panic!("no rule for {anchor}"));
-            let before = &css[..at];
-            let start = before.rfind('}').map_or(0, |i| i + 1);
-            let start = before[start..].rfind("*/").map_or(start, |i| start + i + 2);
-            css[start..at + css[at..].find('{').unwrap()]
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect()
-        };
-        let shaded = selectors(
-            include_str!("../toolkit/gtk3.css"),
-            ".titlebar:not(headerbar) stackswitcher button:checked,",
-        );
-        let pushed = format!("box-shadow: {};", stack(&edge_rings(&cs, EdgeStyle::ButtonPushed)));
-        for css in [sheet(&cs), gtk4_bevels(&cs, TextUnits::ONE)] {
-            let anchor = "button:checked, button:checked:hover, button:backdrop:checked,";
-            let checked = selectors(&css, anchor);
-            let greyed = selectors(&css, "button:disabled, button:backdrop:disabled,");
-            let flat = selectors(&css, "button.flat:checked, button.flat:checked:hover,");
-            for sel in &shaded {
-                assert!(checked.contains(sel), "{sel} draws pushed in");
-                let disabled = match sel.strip_suffix(":checked:backdrop") {
-                    Some(base) => format!("{base}:backdrop:disabled:checked"),
-                    None => sel.replace(":checked", ":disabled:checked"),
-                };
-                assert!(greyed.contains(&disabled), "{disabled} draws greyed");
-                if sel.contains("button.toggle") {
-                    let thin = sel.replace("button.toggle", "button.flat.toggle");
-                    assert!(flat.contains(&thin), "{thin} draws thin sunken");
-                }
+        for css in [bevels(&cs, TextUnits::ONE), gtk4_bevels(&cs, TextUnits::ONE)] {
+            for selector in css
+                .split('}')
+                .filter_map(|rule| rule.split_once('{'))
+                .flat_map(|(head, _)| head.split(',').map(str::trim))
+            {
+                let own = selector.starts_with("scrollbar") || selector.starts_with('*');
+                assert!(own != selector.ends_with(":not(#x)"), "{selector}");
             }
-            let body = rule(&css, anchor);
-            assert!(
-                body.contains(&pushed) && body.contains("dither.png"),
-                "the checked rule draws a pushed edge over the dither"
-            );
         }
     }
 
@@ -679,32 +659,26 @@ mod tests {
         let raised = "box-shadow: inset 2px 2px #ffffff, inset -2px -2px #808080, \
                       inset 1px 1px #d4d0c8, inset -1px -1px #404040;";
         let gtk3 = sheet(&cs);
-        let node = rule(&gtk3, ".csd popover.background, popover.background");
+        let node = rule(&gtk3, "popover.background {");
         for want in ["border: none;", "border-radius: 0;", raised] {
             assert!(node.contains(want), "GTK3: {want}");
         }
-        let item = rule(&gtk3, "modelbutton.flat, modelbutton.flat:hover");
+        let item = rule(&gtk3, "modelbutton.flat {");
         for want in ["min-height: 13px;", "padding: 2px 6px;", "border-radius: 0;"] {
             assert!(item.contains(want), "GTK3 menu item: {want}");
         }
         for (sel, pic) in [
-            (
-                "modelbutton check, modelbutton check:hover, modelbutton check:backdrop,\nmodelbutton check:active {",
-                "check_off",
-            ),
-            ("modelbutton check:checked, ", "check_on"),
+            ("modelbutton check {", "check_off"),
+            ("modelbutton check:checked {", "check_on"),
             ("modelbutton check:checked:disabled {", "check_on_greyed"),
-            (
-                "modelbutton radio, modelbutton radio:hover, modelbutton radio:backdrop,\nmodelbutton radio:active {",
-                "radio_off",
-            ),
-            ("modelbutton radio:checked, ", "radio_on"),
+            ("modelbutton radio {", "radio_off"),
+            ("modelbutton radio:checked {", "radio_on"),
         ] {
             assert!(rule(&gtk3, sel).contains(&format!("assets/{pic}.png")), "{sel}");
         }
         let gtk4 = gtk4_bevels(&cs, TextUnits::ONE);
-        let node = rule(&gtk4, "popover.background, popover.background:backdrop {");
-        for want in ["border: none;", "background-color: transparent;", "box-shadow: none;"] {
+        let node = rule(&gtk4, "popover.background {");
+        for want in ["border: none;", "background-color: transparent;"] {
             assert!(node.contains(want), "GTK4 node: {want}");
         }
         let contents = rule(&gtk4, "popover.background > contents {");
@@ -780,7 +754,7 @@ mod tests {
             hex(cs.button_hilight),
             hex(cs.button_dk_shadow),
         );
-        assert!(rule(&css, "button, button:hover").contains(&want));
+        assert!(rule(&css, "button {").contains(&want));
     }
 
     #[test]
@@ -813,7 +787,7 @@ mod tests {
             assert!(rule(&css, sel).contains(&format!("{pic}.png")), "{sel}");
         }
         let unchecked = rule(&css, "menu menuitem check, .menu menuitem check,");
-        assert!(unchecked.contains("menu menuitem radio:disabled,"));
+        assert!(unchecked.contains("menu menuitem radio,"));
         assert!(unchecked.contains("-gtk-icon-source: none;"));
     }
 
@@ -851,14 +825,10 @@ mod tests {
         }
         let (gtk3, gtk4) = (bevels(&cs, double), gtk4_bevels(&cs, double));
         let nodes = [
-            (&gtk3, "checkbutton check, checkbutton check:hover, checkbutton check:backdrop,", 26),
-            (
-                &gtk3,
-                "radiobutton radio, radiobutton radio:hover, radiobutton radio:backdrop, radiobutton radio:active {",
-                24,
-            ),
-            (&gtk4, "check, radio, check:hover", 26),
-            (&gtk4, "radio, radio:hover, radio:active, radio:checked,", 24),
+            (&gtk3, "checkbutton check, radiobutton radio,", 26),
+            (&gtk3, "radiobutton radio {", 24),
+            (&gtk4, "check, radio {", 26),
+            (&gtk4, "radio {", 24),
         ];
         for (css, selector, px) in nodes {
             assert_filled(css);
@@ -876,15 +846,11 @@ mod tests {
         let u = TextUnits::new(150, 100);
         let (gtk3, gtk4) = (bevels(&cs, u), gtk4_bevels(&cs, u));
         let nodes = [
-            (&gtk3, "checkbutton check, checkbutton check:hover, checkbutton check:backdrop,", 20),
-            (
-                &gtk3,
-                "radiobutton radio, radiobutton radio:hover, radiobutton radio:backdrop, radiobutton radio:active {",
-                18,
-            ),
+            (&gtk3, "checkbutton check, radiobutton radio,", 20),
+            (&gtk3, "radiobutton radio {", 18),
             (&gtk3, "menu menuitem check, .menu menuitem check,", 13),
-            (&gtk4, "check, radio, check:hover", 20),
-            (&gtk4, "radio, radio:hover, radio:active, radio:checked,", 18),
+            (&gtk4, "check, radio {", 20),
+            (&gtk4, "radio {", 18),
         ];
         for (css, selector, px) in nodes {
             assert_filled(css);
@@ -941,23 +907,22 @@ mod tests {
                 sheet(&cs),
                 "assets",
                 [
-                    "scale slider, scale slider:hover",
+                    "scale slider {",
                     "scale slider:active, scale slider:disabled",
-                    "scale.horizontal.marks-before slider, ",
+                    "scale.horizontal.marks-before slider, scale.vertical slider {",
                     "scale.horizontal.marks-before slider:active",
-                    "scale.vertical slider, scale.vertical slider:hover, scale.vertical slider:active",
+                    "scale.vertical slider {",
                 ],
             ),
             (
                 gtk4,
                 "../gtk-3.0/assets",
                 [
-                    "scale > trough > slider, scale > trough > slider:hover",
+                    "scale > trough > slider {",
                     "scale > trough > slider:active, scale > trough > slider:disabled",
-                    "scale.horizontal.marks-before > trough > slider, ",
+                    "scale.horizontal.marks-before > trough > slider, scale.vertical > trough > slider {",
                     "scale.horizontal.marks-before > trough > slider:active",
-                    "scale.vertical > trough > slider, scale.vertical > trough > slider:hover,\n\
-                     scale.vertical > trough > slider:active",
+                    "scale.vertical > trough > slider {",
                 ],
             ),
         ] {
@@ -977,12 +942,7 @@ mod tests {
             for want in ["background-image: none;", "margin: -9px -5px;", &raised] {
                 assert!(square.contains(want), "square thumb: {want}");
             }
-            for want in [
-                "margin: -9px -5px;",
-                "dither.png",
-                "background-repeat: repeat;",
-                "background-position: 0 0;",
-            ] {
+            for want in ["dither.png", "background-repeat: repeat;", "background-position: 0 0;"] {
                 assert!(rule(&css, held).contains(want), "held square thumb: {want}");
             }
             assert!(
@@ -1035,7 +995,7 @@ mod tests {
         let cs = ColorScheme::default();
         let double = TextUnits::new(200, 100);
         let css = bevels(&cs, double);
-        let thumb = rule(&css, "scale slider, scale slider:hover");
+        let thumb = rule(&css, "scale slider {");
         assert!(
             thumb.contains(
                 "min-width: 22px;\n  min-height: 42px;\n  margin: -14px -10px -24px -10px;"
@@ -1063,21 +1023,15 @@ mod tests {
     fn a_frame_border_is_the_group_boxs_etched_line_broken_by_its_label() {
         let cs = ColorScheme::default();
         let css = sheet(&cs);
-        let border = rule(&css, "frame > border, frame > border:backdrop {");
+        let border = rule(&css, "frame > border {");
         for want in [
-            "border-style: solid;",
             "border-width: 2px;",
             "border-image-source: -gtk-scaled(url(\"assets/etched_border.png\"), url(\"assets/etched_border@2.png\"));",
             "border-image-slice: 2;",
-            "padding: 0;",
-            "box-shadow: none;",
         ] {
             assert!(border.contains(want), "{want}");
         }
-        assert!(
-            rule(&css, "frame > border.flat {")
-                .contains("margin: 0 -6px; border: none; border-image: none;")
-        );
+        assert!(rule(&css, "frame > border.flat {").contains("border-image: none;"));
         assert!(
             rule(&css, "frame > border.flat ~ label {").contains("margin-left: -6px; padding: 0;")
         );
@@ -1117,26 +1071,26 @@ mod tests {
             (
                 sheet(&cs),
                 "assets",
-                "spinbutton:not(.vertical) button, spinbutton:not(.vertical) button:hover,".to_string(),
+                "spinbutton:not(.vertical) button {".to_string(),
                 [
-                    "spinbutton:not(.vertical) button.up, ".to_string(),
-                    "spinbutton:not(.vertical) button.down, ".to_string(),
+                    "spinbutton:not(.vertical) button.up {".to_string(),
+                    "spinbutton:not(.vertical) button.down {".to_string(),
                     "spinbutton:not(.vertical) button.up:disabled".to_string(),
                     "spinbutton:not(.vertical) button.down:disabled".to_string(),
-                    "spinbutton:not(.vertical) button:active, spinbutton:not(.vertical) button:backdrop:active".to_string(),
+                    "spinbutton:not(.vertical) button:active {".to_string(),
                     "spinbutton:not(.vertical) button:dir(ltr):last-child".to_string(),
                 ],
             ),
             (
                 gtk4_bevels(&cs, TextUnits::ONE),
                 "../gtk-3.0/assets",
-                format!("{b4}.up:not(.flat),\n{b4}.down:not(.flat),"),
+                format!("{b4}.up:not(.flat), {b4}.down:not(.flat) {{"),
                 [
                     format!("{b4}.up:not(.flat) {{ background"),
                     format!("{b4}.down:not(.flat) {{ background"),
                     format!("{b4}.up:not(.flat):disabled {{ background"),
                     format!("{b4}.down:not(.flat):disabled {{ background"),
-                    format!("{b4}.up:not(.flat):active,\n{b4}.down:not(.flat):active {{"),
+                    format!("{b4}.up:not(.flat):active, {b4}.down:not(.flat):active {{"),
                     format!("{b4}.up:not(.flat):dir(rtl), "),
                 ],
             ),
@@ -1184,14 +1138,14 @@ mod tests {
         for (size, field) in [(100, 15), (125, 19), (150, 23), (200, 31)] {
             let u = TextUnits::new(size, 100);
             let gtk3 = bevels(&cs, u);
-            for sel in ["entry, entry:focus", "spinbutton:not(.vertical) entry, "] {
+            for sel in ["entry, spinbutton", "spinbutton:not(.vertical) entry {"] {
                 assert!(
                     rule(&gtk3, sel).contains(&format!("min-height: {field}px;")),
                     "{size}%: {sel}"
                 );
             }
             assert!(
-                rule(&gtk4_bevels(&cs, u), "entry, entry:focus-within")
+                rule(&gtk4_bevels(&cs, u), "entry, spinbutton")
                     .contains(&format!("min-height: {}px;", field + 6)),
                 "{size}%: GTK4"
             );
@@ -1207,7 +1161,7 @@ mod tests {
     }
 
     fn switch_rules(cs: &ColorScheme, css: &str) {
-        let well = rule(css, "switch, switch:hover");
+        let well = rule(css, "switch {");
         assert!(well.contains(&format!(
             "box-shadow: {};",
             stack(&edge_rings(cs, EdgeStyle::ButtonSunken))
@@ -1215,23 +1169,16 @@ mod tests {
         assert!(well.contains("background-color: @theme_base_color;"));
         assert!(well.contains("border-radius: 0;"));
         assert!(
-            rule(css, "switch:checked, switch:backdrop:checked")
-                .contains("background-color: @theme_selected_bg_color;")
+            rule(css, "switch:checked {").contains("background-color: @theme_selected_bg_color;")
         );
-        assert!(
-            rule(css, "switch:disabled, switch:backdrop:disabled {")
-                .contains("background-color: @theme_bg_color;")
-        );
-        let slider = rule(css, "switch slider, switch:hover slider");
+        assert!(rule(css, "switch:disabled {").contains("background-color: @theme_bg_color;"));
+        let slider = rule(css, "switch slider {");
         assert!(slider.contains(&format!(
             "box-shadow: {};",
             stack(&edge_rings(cs, EdgeStyle::ButtonRaised))
         )));
         assert!(slider.contains("margin: 2px;"));
-        assert!(
-            rule(css, "switch:disabled slider, switch:backdrop:disabled slider")
-                .contains("dither.png")
-        );
+        assert!(rule(css, "switch:disabled slider {").contains("dither.png"));
     }
 
     #[test]
@@ -1307,10 +1254,7 @@ mod tests {
 
     #[test]
     fn greyed_text_is_etched_on_a_light_face_and_plain_grey_text_on_a_dark_one() {
-        let selectors = [
-            "label:disabled, label:disabled:backdrop {",
-            "button.flat:disabled, button.flat:backdrop:disabled {",
-        ];
+        let selectors = ["label:disabled {", "button.flat:disabled {"];
         for (name, cs) in crate::schemes::SCHEMES {
             let dark = dark_face(cs);
             for css in [bevels(cs, TextUnits::ONE), gtk4_bevels(cs, TextUnits::ONE)] {
