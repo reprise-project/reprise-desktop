@@ -312,13 +312,7 @@ fn not_set(why: &str) -> String {
 /// `boot` as logind on `conn` offers it now: refused when logind no longer sets a target of its
 /// kind or no longer lists its entry. A call that fails lets it through; setting it reports.
 async fn target_now(conn: &zbus::Connection, mut boot: BootTarget) -> Result<BootTarget, Refused> {
-    let proxy = match crate::restartinto::manager(conn).await {
-        Ok(p) => p,
-        Err(e) => {
-            log::warn!("session end: restart target: {e}");
-            return Ok(boot);
-        }
-    };
+    let proxy = crate::restartinto::manager(conn).await;
     let method = match boot.entry {
         Some(_) => "CanRebootToBootLoaderEntry",
         None => "CanRebootToFirmwareSetup",

@@ -2707,13 +2707,9 @@ async fn keep_registered(
     poster: &repriseapp::Poster<Msg>,
     known: impl Future<Output = ()>,
 ) {
-    let proxy: zbus::Result<zbus::Proxy<'_>> =
-        zbus::Proxy::new(conn, NM, MANAGER_PATH, MANAGER).await;
-    let owners = match &proxy {
-        Ok(p) => p.receive_owner_changed().await.map(|o| (p, o)),
-        Err(e) => Err(e.clone()),
-    };
-    let (manager, mut owners) = match owners {
+    let manager = zbus::Proxy::new(conn, NM, MANAGER_PATH, MANAGER).await;
+    let manager = manager.expect("constant names");
+    let mut owners = match manager.receive_owner_changed().await {
         Ok(o) => o,
         Err(e) => {
             log::warn!("cannot follow NetworkManager ({e}); no secret agent");
@@ -2731,7 +2727,7 @@ async fn keep_registered(
     let mut pause = None;
     loop {
         if owned {
-            match register(manager, id).await {
+            match register(&manager, id).await {
                 Ok(()) => {
                     log::info!("registered with NetworkManager as {id}");
                     pause = None;

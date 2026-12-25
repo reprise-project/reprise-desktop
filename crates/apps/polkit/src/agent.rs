@@ -658,14 +658,8 @@ async fn run(poster: repriseapp::Poster<Msg>, ready: Sender<bool>) {
         let _ = ready.send(false);
         return;
     }
-    let authority = match zbus_polkit::policykit1::AuthorityProxy::new(&conn).await {
-        Ok(a) => a,
-        Err(e) => {
-            log::info!("no polkitd ({e}); no polkit agent");
-            let _ = ready.send(false);
-            return;
-        }
-    };
+    let authority = zbus_polkit::policykit1::AuthorityProxy::new(&conn).await;
+    let authority = authority.expect("constant names");
     let locale = std::env::var("LANG").unwrap_or_else(|_| "C".into());
     keep_registered(authority.inner(), &session, &locale, ready, &poster).await;
 }

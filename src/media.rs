@@ -12,7 +12,7 @@ use reprisekit::tr;
 use smithay::reexports::calloop::{
     Interest, Mode, PostAction, RegistrationToken, channel, generic::Generic, timer::TimeoutAction,
 };
-use zbus::{Connection, Proxy};
+use zbus::Connection;
 
 use crate::compositor::State;
 use crate::config::Action;
@@ -402,27 +402,20 @@ async fn set_brightness(buses: &mut Buses, subsystem: &str, name: &str, v: u32) 
     let Some(conn) = buses.system().await else {
         return false;
     };
-    let ok = match Proxy::new(
-        conn,
-        "org.freedesktop.login1",
-        "/org/freedesktop/login1/session/auto",
-        "org.freedesktop.login1.Session",
-    )
-    .await
-    {
-        Ok(session) => match session.call_method("SetBrightness", &(subsystem, name, v)).await {
-            Ok(_) => true,
-            Err(e) => {
-                log::warn!("media: SetBrightness({subsystem}, {name}) failed: {e}");
-                false
-            }
-        },
-        Err(_) => false,
-    };
-    if !ok {
+    let set = conn
+        .call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1/session/auto",
+            Some("org.freedesktop.login1.Session"),
+            "SetBrightness",
+            &(subsystem, name, v),
+        )
+        .await;
+    if let Err(e) = &set {
+        log::warn!("SetBrightness({subsystem}, {name}) failed: {e}");
         buses.system = None;
     }
-    ok
+    set.is_ok()
 }
 
 /// `ddc_max` is from the last read (writes need it), `ddcutil` a program with its leading

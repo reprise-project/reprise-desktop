@@ -862,19 +862,15 @@ async fn activate_existing(conn: &Connection, config: &Config) {
     {
         log::debug!("tray: ProvidePlatformData failed: {e}");
     }
+    let bus = Some(config.bus_name);
     let result = match config.raise {
-        Raise::Activate => match Proxy::new(conn, config.bus_name, ITEM_PATH, ITEM_IFACE).await {
-            Ok(proxy) => proxy.call_method("Activate", &(0i32, 0i32)).await,
-            Err(e) => Err(e),
-        },
+        Raise::Activate => {
+            let body = (0i32, 0i32);
+            conn.call_method(bus, ITEM_PATH, Some(ITEM_IFACE), "Activate", &body).await
+        }
         Raise::MenuRow(id) => {
-            match Proxy::new(conn, config.bus_name, MENU_PATH, MENU_IFACE).await {
-                Ok(proxy) => {
-                    let data = Variant::from(0u32);
-                    proxy.call_method("Event", &(id, "clicked", data, 0u32)).await
-                }
-                Err(e) => Err(e),
-            }
+            let body = (id, "clicked", Variant::from(0u32), 0u32);
+            conn.call_method(bus, MENU_PATH, Some(MENU_IFACE), "Event", &body).await
         }
     };
     if let Err(e) = result {
