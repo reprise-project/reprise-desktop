@@ -339,7 +339,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let icon = monitor_icon(1);
         for (i, ptr) in [Interaction::Idle, Interaction::Pressed].into_iter().enumerate() {
             let r = Rect::new(X0 + 7 * 84 + i as i32 * 30, y, ICON_BUTTON_W, 23);
-            draw_icon_button(&mut c, text, &bp, r, &icon, true, ptr, false, px);
+            draw_icon_button(&mut c, text, &bp, r, &icon, ptr, px);
         }
         state_label(&mut c, X0 + 7 * 84, y + 25, 76, "Icon");
         y += 23 + 16;
@@ -517,7 +517,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         row_label(&mut c, y, "Tab");
         let page = Rect::new(X0, y + 20, 386, 150);
         draw_page(&mut c, &bp, page);
-        draw_tab(&mut c, text, &bp, Rect::new(X0, y, 60, 20), "Open", true, false, true, page, px);
+        draw_tab(&mut c, text, &bp, Rect::new(X0, y, 60, 20), "Open", true, false, page, px);
         draw_tab(
             &mut c,
             text,
@@ -526,7 +526,6 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             "Closed",
             false,
             false,
-            true,
             page,
             px,
         );
@@ -537,7 +536,6 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             Rect::new(X0 + 124, y + 2, 60, 18),
             "Hot",
             false,
-            true,
             true,
             page,
             px,

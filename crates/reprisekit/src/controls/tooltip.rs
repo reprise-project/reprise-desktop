@@ -931,9 +931,7 @@ pub fn draw_notify_balloon(
         let hit = NotifyHit::Button(i);
         match (label, actions.get(i).and_then(Option::as_ref)) {
             (Some(label), _) => button(&mut c, *r, label, hit, true),
-            (None, Some(icon)) => {
-                draw_icon_button(&mut c, text, p, *r, icon, true, ptr(hit, true), false, size)
-            }
+            (None, Some(icon)) => draw_icon_button(&mut c, text, p, *r, icon, ptr(hit, true), size),
             (None, None) => button(&mut c, *r, &Cut::default(), hit, true),
         }
     }

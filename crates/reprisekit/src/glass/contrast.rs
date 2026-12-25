@@ -2080,7 +2080,6 @@ mod tests {
                         "",
                         true,
                         false,
-                        true,
                         page.scaled(d),
                         11,
                     );

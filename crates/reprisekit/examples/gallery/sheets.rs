@@ -10,7 +10,7 @@ use reprisekit::controls::{pagelist, tabstrip};
 use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::{
-    ICON_BUTTON_W, draw_button, draw_group_box, draw_icon_button, draw_page, draw_tab,
+    ICON_BUTTON_W, draw_button, draw_group_box, draw_icon_button, draw_page,
 };
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
@@ -44,11 +44,9 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     let r = Rect::new(10 + 85 * 7, 10, 75, 23);
     draw_button(&mut c, &text, &inactive, r, "Inactive", true, idle, true, false, px);
     let icon = monitor_icon(1);
-    for (i, (ptr, enabled)) in
-        [(idle, true), (hot, true), (held, true), (idle, false)].into_iter().enumerate()
-    {
+    for (i, ptr) in [idle, hot, held].into_iter().enumerate() {
         let r = Rect::new(10 + 85 * 8 + 30 * i as i32, 10, ICON_BUTTON_W, 23);
-        draw_icon_button(&mut c, &text, &p, r, &icon, enabled, ptr, false, px);
+        draw_icon_button(&mut c, &text, &p, r, &icon, ptr, px);
     }
     let wide = Rect::new(10, 45, 160, 23);
     draw_button(&mut c, &text, &p, wide, "Wide", false, idle, true, false, px);
@@ -72,11 +70,8 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     );
     draw_page(&mut c, &p, page);
     tabstrip::draw(&mut c, &text, &p, &strip, &tabs, page, true, px);
-    // The greyed demos grow with the text, so their captions fit at 200%.
-    let (w, h) = (p.text.len(52), p.text.len(18));
-    let off = Rect::new(page.right() - 4 - w, page.y - h, w, h);
-    draw_tab(&mut c, &text, &p, off, "Off", false, false, false, page, px);
     let greyed = Rect::new(g.x + 10, g.y + 25, 160, 55);
+    // The caption grows with the text and fits at 200%.
     let lh = p.text.len(13);
     let lr = Rect::new(greyed.x + 10, greyed.y + 1 - lh / 2, 60, lh);
     draw_group_box(&mut c, &text, &p, greyed, lr, "&Off", false, px);

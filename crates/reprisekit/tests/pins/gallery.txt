@@ -123,10 +123,10 @@ bin-sheet@1 178eddbe3a19acc9
 folder-sheet@1 8592a5069d44b48b
 import-sheet@1 59950a2e504b371a
 stats-panel@1 ea449f000d4dc793
-glass@1 235472c00f636cfe
-glass-dark@1 08d8481fd6e91e19
+glass@1 114288d2ec7659f1
+glass-dark@1 291300d6c3f2cb9c
 glass-scale2@1 8f71bc469e822a28
-glass-contrast-controls@1 887df76854cbdff1
+glass-contrast-controls@1 3b04ad8836951aa1
 show-desktop@1 220bb86b64aaafa4
 taskbar-top@1 9ff4ae702aa555cf
 taskbar-edges@1 07f04f2eae6e8cbb
@@ -153,7 +153,7 @@ system-icons@1 1cf8cd0383bff535
 backgrounds@1 9665a250ddc420f7
 screensavers@1 8d88a2963b942665
 caption-tabs@1 044b635bb9d562ca
-blue-variants@1 02d3921a18a6b8c5
-blue-variants-dark@1 f8452d2bc5ac0aaa
-blue-dark-surfaces@1 33f449f524de9d84
+blue-variants@1 472b4e622808b8d2
+blue-variants-dark@1 9f04d197cca2299a
+blue-dark-surfaces@1 3536b2972b08e8b5
 file-dialog-blue-dark@1 77d1afcfa216557c

@@ -99,19 +99,14 @@ fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     // The tabs grow with the text, so their captions fit at 200%.
     let page = Rect::new(x, y + p.text.len(20), 300, 70);
     draw_page(c, &p, page);
-    for (i, (label, open, hot)) in [
-        ("Open", true, false),
-        ("Closed", false, false),
-        ("Hot", false, true),
-        ("Off", false, false),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (label, open, hot)) in
+        [("Open", true, false), ("Closed", false, false), ("Hot", false, true)]
+            .into_iter()
+            .enumerate()
     {
         let h = p.text.len(if open { 20 } else { 18 });
         let tab = Rect::new(x + i as i32 * 62, page.y - h, 60, h);
-        let enabled = i < 3;
-        draw_tab(c, text, &p, tab, label, open, hot, enabled, page, px);
+        draw_tab(c, text, &p, tab, label, open, hot, page, px);
     }
 
     let bx = x + 320;
