@@ -113,21 +113,21 @@ fn fire(run: &mut Run) -> Vec<Effect> {
 }
 
 /// The refusal the effects of a correct password hold back: the worker ends, no reply goes
-/// out, and the error waits for `ADMIN_REFUSE_DELAY` after the answer, 0.1 s ago.
+/// out, and the error waits for `REFUSE_DELAY` after the answer, 0.1 s ago.
 fn assert_held(effects: &[Effect]) {
     let rest: Vec<_> = (effects.iter()).filter(|e| !matches!(e, Effect::Log(..))).collect();
     assert_eq!(
         rest,
-        [&Effect::Kill(CHECK), &refuse_timer(ADMIN_REFUSE_DELAY - Duration::from_millis(100))]
+        [&Effect::Kill(CHECK), &refuse_timer(REFUSE_DELAY - Duration::from_millis(100))]
     );
 }
 
-/// Fires the refusal timer a second before `ADMIN_REFUSE_DELAY` past the answer, then at it.
+/// Fires the refusal timer a second before `REFUSE_DELAY` past the answer, then at it.
 fn assert_refused_at_the_delay(run: &mut Run) {
     assert_eq!(
         fire(after(run, Duration::from_millis(1900))),
         [refuse_timer(Duration::from_secs(1))],
-        "no reply a second before ADMIN_REFUSE_DELAY"
+        "no reply a second before REFUSE_DELAY"
     );
     assert_eq!(fire(after(run, Duration::from_secs(1))), [auth_failed()]);
     assert!(run.d.conversation.is_none());
@@ -196,7 +196,7 @@ fn a_refusal_cancelled_in_its_delay_is_never_sent() {
         "the held refusal still holds the conversation"
     );
     assert_eq!(run.greeter(GreeterRequest::CancelSession), [Effect::Reply(GreeterReply::Success)]);
-    assert_eq!(fire(after(&mut run, ADMIN_REFUSE_DELAY)), []);
+    assert_eq!(fire(after(&mut run, REFUSE_DELAY)), []);
 }
 
 #[test]

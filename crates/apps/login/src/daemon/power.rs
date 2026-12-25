@@ -1,7 +1,7 @@
 //! Turning the computer off or restarting it from the login screen while others are logged on,
 //! which an administrator's password allows.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use log::Level;
 use repriselogin::greeter::{ErrorKind, GreeterReply, PowerAction};
@@ -14,8 +14,6 @@ use crate::worker::AUTH_FAILED;
 /// The groups whose members are administrators: `wheel` on Arch, `sudo` and the legacy
 /// `admin` on Ubuntu (its polkit rules name both).
 pub const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
-/// A refused check hears its error this long after its last answer, whatever refused it.
-pub const ADMIN_REFUSE_DELAY: Duration = REFUSE_DELAY;
 
 impl Daemon {
     pub(super) fn admin_authenticated(
@@ -88,7 +86,7 @@ impl Daemon {
         out.push(Effect::Power(action));
     }
 
-    /// After `ADMIN_REFUSE_DELAY`, so a refused right password takes as long as a wrong one. The
+    /// After `REFUSE_DELAY`, so a refused right password takes as long as a wrong one. The
     /// worker is killed now.
     pub(super) fn refuse_admin(&mut self, now: Instant, worker: WorkerId, out: &mut Vec<Effect>) {
         let c = self.conversation.as_mut().expect("conversation");
@@ -97,17 +95,17 @@ impl Daemon {
         }
         c.phase = Phase::Refusing { worker };
         let waited = now.saturating_duration_since(c.heard);
-        if waited < ADMIN_REFUSE_DELAY {
+        if waited < REFUSE_DELAY {
             return out.push(Effect::Arm {
                 timer: Timer::AdminRefuse(worker),
-                after: ADMIN_REFUSE_DELAY - waited,
+                after: REFUSE_DELAY - waited,
             });
         }
         out.push(Effect::Log(
             Level::Debug,
             format!(
                 "an administrator check was slow: {waited:?}, past the \
-                 {ADMIN_REFUSE_DELAY:?} a refusal waits"
+                 {REFUSE_DELAY:?} a refusal waits"
             ),
         ));
         self.fail_conversation(ErrorKind::Auth, AUTH_FAILED.into(), out);
@@ -128,7 +126,7 @@ impl Daemon {
         if w != worker {
             return;
         }
-        let left = ADMIN_REFUSE_DELAY.saturating_sub(now.saturating_duration_since(heard));
+        let left = REFUSE_DELAY.saturating_sub(now.saturating_duration_since(heard));
         if !left.is_zero() {
             return out.push(Effect::Arm { timer: Timer::AdminRefuse(worker), after: left });
         }
