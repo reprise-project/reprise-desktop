@@ -354,34 +354,12 @@ pub fn draw_dialog_frame(
 ) {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
-    let help_box = geom.chrome.help.then(|| (geom.help_box(), Glyph::Help));
     match &theme.look {
         Look::Classic => {
             let all = Rect::new(geom.origin.0, geom.origin.1, geom.total.0, geom.total.1);
             c.fill_rect(all, cs.button_face);
             c.edge_t(all, EdgeStyle::WindowRaised, cs, s);
-            let shown =
-                [(CaptionButton::Minimize, Glyph::Minimize), (CaptionButton::Close, Glyph::Close)]
-                    .into_iter()
-                    .filter(|&(b, _)| geom.chrome.buttons.has(b));
-            let buttons: Vec<(Rect, Glyph, CaptionButton)> =
-                shown.map(|(b, g)| (geom.button_rect(b), g, b)).collect();
-            let drawn: Vec<(Rect, Glyph)> =
-                (buttons.iter().map(|&(r, g, _)| (r, g))).chain(help_box).collect();
-            classic::widgets::draw_caption(
-                c,
-                text,
-                cs,
-                geom.caption,
-                state.title,
-                state.active,
-                &drawn,
-                theme.fonts.size_px,
-                s,
-            );
-            for (r, g, _) in buttons.iter().filter(|b| state.pressed == Some(b.2)) {
-                classic::widgets::draw_caption_button(c, cs, *r, *g, true, s);
-            }
+            classic::frame::draw_dialog_caption(c, theme, text, geom, state);
         }
         Look::Styled(style) => {
             style_frame::draw_frame(c, style, theme, &caption_text(style), geom, state);
@@ -1938,6 +1916,7 @@ mod tests {
                     ("minimize hot", true, MIN, None),
                     ("minimize pressed", true, None, MIN),
                     ("close hot", true, CLOSE, None),
+                    ("close pressed", true, None, CLOSE),
                 ] {
                     let (c, _) = windowed_frame(&theme, s, active, hot, pressed);
                     got.push((format!("{name} {state} {s}"), fnv(&c)));

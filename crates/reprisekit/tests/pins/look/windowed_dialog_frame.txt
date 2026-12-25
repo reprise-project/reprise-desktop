@@ -3,68 +3,82 @@ classic inactive f3325d3a4bea3d8f 4d6562e95da2cc6b
 classic minimize hot 512a72076d29c99f 1e4999e48b909c2b
 classic minimize pressed 9e163664603c242f 7c159b51fd5df3eb
 classic close hot 512a72076d29c99f 1e4999e48b909c2b
+classic close pressed 431fdb07da81344f 552e43032a16936b
 blue Blue rest 3974dff24550438b cf2cba1d07b000e1
 blue Blue inactive ff19c3eb29de0d70 b3dd15914f2a4f14
 blue Blue minimize hot fe7a5fb2cd330e92 530de1eccbda49f6
 blue Blue minimize pressed 073ae01c0f70e7b5 57c855314cb8de02
 blue Blue close hot 4d4fcf2f1ed6841c 8e06f5c090c61012
+blue Blue close pressed 14f141f2f3b1c4cd 34e87d2b5371eee1
 blue Olive rest 9b9edf43f62d9ab8 af1665f939f4710a
 blue Olive inactive e08a2d9fcebd5b92 c087658839b9d487
 blue Olive minimize hot 976067f78b3c9480 39fc518ab2f7045b
 blue Olive minimize pressed b347c7082b7cd7b5 6cb1d30e68caa346
 blue Olive close hot 8174fb85e5104255 77496749ae197ccd
+blue Olive close pressed e4af9c899410c384 5a62d190d96a8aca
 blue Silver rest 970b0816da1889c5 b30c6900c7ebfc37
 blue Silver inactive 78642e9c5a4d3f73 22f78e4158f21b9d
 blue Silver minimize hot f2b01b8a06a69d9f 63565d8bccc064de
 blue Silver minimize pressed 73c6420665bcab3d 44fcb80a19dc530c
 blue Silver close hot fc05e1150eacbad0 c53f335cb9c01812
+blue Silver close pressed e2d50a7f4d202a0a bf6a88621afce1bb
 blue Slate rest c7435a9d492823ea 56b5fa537af6eb0d
 blue Slate inactive 832da6badca30567 1cabb3915c701920
 blue Slate minimize hot 9a5ceeefe4c35610 e49b5e0dce8e6da8
 blue Slate minimize pressed c06215e7ba0bc2a2 0c882558441c2ed0
 blue Slate close hot b70e8275515cf8a6 7fb31fb0865148c3
+blue Slate close pressed 1b3a9b110971564a 0c83cbfc291aacd9
 blue Sapphire rest 936b05a08bd05533 889454d0937327a7
 blue Sapphire inactive 0c3e99076fdd764c f627537e87383c2d
 blue Sapphire minimize hot 4978770880781cdb 390aef3e8a65dbf4
 blue Sapphire minimize pressed c2c1ed28a7af203b dbbdac2c6d96ba36
 blue Sapphire close hot 7f180f266cf3af82 e1c011e9c0df9575
+blue Sapphire close pressed 5b479004a6f23169 2d7d9ebdedd1ad4c
 blue Obsidian rest 5a97e67443d5a127 65ef5ce4492e7957
 blue Obsidian inactive 22794b6ac57b702a 3bdbf7584a5a6bc2
 blue Obsidian minimize hot c797404f631a41b8 a7ad37953df761af
 blue Obsidian minimize pressed 4d355910af18d289 8bc07dbef60e1a1f
 blue Obsidian close hot e3e2c5e9841bdb53 358731a5ddac6560
+blue Obsidian close pressed a31da88de8e500ed 24f098418b82edfc
 blue Ember rest 66fb825624268a52 e2020a780ca02059
 blue Ember inactive 5f9f6f2c9251aeaf 1b7dcf8d721f246a
 blue Ember minimize hot 00f7638258118e67 6858b4fa856b4474
 blue Ember minimize pressed ccffb5503d61ab0a a655ac6a504d5c71
 blue Ember close hot 86f51335c8b7f8bc d1dbcfb13821d811
+blue Ember close pressed c02c23a8e5b07d3b 2ce5528af5f5be97
 blue Cobalt rest 0e129f918091fe10 8197b873163eb791
 blue Cobalt inactive a18ae2aee043d689 d9671b3fef46cc23
 blue Cobalt minimize hot 880b475a4cc505e8 52ed921b94f9edbe
 blue Cobalt minimize pressed cdf43b8bd7c7e3db 920b666efdafaff5
 blue Cobalt close hot a1389a1ff4d52bf9 5eedc7e8cc53ecc0
+blue Cobalt close pressed aeb739d09073634a 1763fe154aa95d2a
 blue Carbon rest f6a4aba2309b43d8 a52090136185bda4
 blue Carbon inactive 7ef5c1f0a206964e 0679bb81031b2523
 blue Carbon minimize hot 6e13c9b883da32d6 5a73309a39150d9d
 blue Carbon minimize pressed cff9118867398ac6 dd1d371ab4f813f7
 blue Carbon close hot 11b0e8abf02837ee af2997c0effd7bc9
+blue Carbon close pressed e116b269e9a39526 35d5aaf3800e21b1
 blue Steel rest 02b235103bc7b976 ac2a7eefabbdf462
 blue Steel inactive 6b5f31cb876d6073 47af04bcaa1f82a3
 blue Steel minimize hot 052f80463c7ef559 585e96bf49a3e95b
 blue Steel minimize pressed a240b2a3e1147c04 a720133ca0198028
 blue Steel close hot 2ba329f0e45401fc 954b09a751b75992
+blue Steel close pressed 225bf953f4e922d9 90cccaf2586f7c6a
 glass light rest 003a50038b34a638 3d0866619e3f9323
 glass light inactive 5ab787d540437e7c a24704698f84f4fe
 glass light minimize hot 1a926c99544927f0 94a26443e1b4e36e
 glass light minimize pressed a6f3739554ea474f 96dfdc52b68bdfe1
 glass light close hot 5205ea26337aed52 173b5192c0d9eaac
+glass light close pressed 780b45026e92d669 2ea49a8af409a77e
 glass dark rest 2647995fb7187538 68b278383b677f23
 glass dark inactive 2006495488a3ff7c ca9dfbb6a19566fe
 glass dark minimize hot 45e0dd06627950f0 85d4d579f894636e
 glass dark minimize pressed aa208445a802464f b1813beed68071e1
 glass dark close hot 50f9cf519281c252 9aed9069799334ac
+glass dark close pressed 3bcd6f0c46872869 b31ddd12d9aa957e
 glass square rest 0586a7b008228851 46f6c30d91e97466
 glass square inactive 2d9983eca6957e43 57083f37068c2979
 glass square minimize hot 6b7c3d9b2658d7d8 ff110c70f23eefef
 glass square minimize pressed 17c33208478bee60 693817c52b3f611e
 glass square close hot 6dfa47d6d520800d 8c55d8e1a17e35e6
+glass square close pressed 8f00a4c4e67e42d9 708325f012e093d6

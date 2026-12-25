@@ -117,8 +117,8 @@ fn draw_buttons(
     }
 }
 
-/// A caption without an icon, for the compositor's own dialogs.
-fn draw_dialog_caption(
+/// A caption without an icon, for the compositor's own dialogs. Its ? box ignores the pointer.
+pub(crate) fn draw_dialog_caption(
     canvas: &mut Canvas,
     theme: &Theme,
     text: &TextRenderer,
@@ -127,12 +127,13 @@ fn draw_dialog_caption(
 ) {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
-    let close = geom.chrome.buttons.has(CaptionButton::Close);
-    let buttons: Vec<(Rect, MenuGlyph)> = close
-        .then_some((geom.buttons[2], MenuGlyph::Close))
-        .into_iter()
-        .chain(geom.chrome.help.then_some((geom.help_box(), MenuGlyph::Help)))
-        .collect();
+    let mut buttons = vec![
+        (CaptionButton::Minimize, MenuGlyph::Minimize),
+        (CaptionButton::Close, MenuGlyph::Close),
+    ];
+    buttons.retain(|b| geom.chrome.buttons.has(b.0));
+    let mut drawn: Vec<_> = buttons.iter().map(|&(b, g)| (geom.button_rect(b), g)).collect();
+    drawn.extend(geom.chrome.help.then(|| (geom.help_box(), MenuGlyph::Help)));
     draw_caption(
         canvas,
         text,
@@ -140,12 +141,12 @@ fn draw_dialog_caption(
         geom.caption,
         state.title,
         state.active,
-        &buttons,
+        &drawn,
         theme.fonts.size_px,
         s,
     );
-    if close && state.pressed == Some(CaptionButton::Close) {
-        draw_caption_button(canvas, cs, geom.buttons[2], MenuGlyph::Close, true, s);
+    if let Some(&(b, g)) = buttons.iter().find(|b| state.pressed == Some(b.0)) {
+        draw_caption_button(canvas, cs, geom.button_rect(b), g, true, s);
     }
 }
 
@@ -266,32 +267,6 @@ mod tests {
                 (1..long.len()).any(|n| draw(&format!("{}...", long[..n].trim_end())) == whole),
                 "{chrome:?}: the long title draws as its start and three dots"
             );
-        }
-    }
-
-    #[test]
-    fn a_help_dialog_or_prompt_frame_is_the_dialog_frame() {
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        for (chrome, w, h, title) in [
-            (Chrome::HELP_DIALOG, 390, 440, "Open With"),
-            (Chrome::PROMPT, 413, 117, "Confirm File Delete"),
-        ] {
-            let g = FrameGeometry::layout(&theme.metrics, w, h, false, chrome);
-            for active in [true, false] {
-                let st = state(title, active);
-                let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-                draw_frame(&mut c, &theme, &text, &g, &st);
-                let mut dlg = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-                let idle = crate::pointer::Interaction::Idle;
-                crate::look::draw_dialog_frame(&mut dlg, &theme, &text, &g, &st, idle);
-                for y in 0..g.total.1 {
-                    for x in 0..g.total.0 {
-                        let want = if g.client.contains(x, y) { 0 } else { dlg.get(x, y) };
-                        assert_eq!(c.get(x, y), want, "{title} ({x}, {y}), active {active}");
-                    }
-                }
-            }
         }
     }
 
