@@ -2,7 +2,7 @@
 
 use reprisekit::tr;
 use std::io;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,15 +46,13 @@ pub fn list(dir: &Path) -> Vec<Template> {
 }
 
 /// Copies `template` into `dir`, numbered past a taken name ("Report (2).odt"). The copy gets a new
-/// file's mode, writable by its owner, plus the template's execute bits where it is readable. The
-/// open does not block on a FIFO.
+/// file's mode, writable by its owner, plus the template's execute bits where it is readable.
 pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
-    let mut from =
-        std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(template)?;
+    let mut from = crate::ops::open_regular(template).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidInput => io::Error::new(e.kind(), tr!("template-not-a-file")),
+        _ => e,
+    })?;
     let meta = from.metadata()?;
-    if !meta.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("template-not-a-file")));
-    }
     let name = template.file_name().unwrap_or_default().to_string_lossy();
     let (mut to, path) = crate::ops::create_new_numbered(dir, &name)?;
     let copied = io::copy(&mut from, &mut to).and_then(|_| {

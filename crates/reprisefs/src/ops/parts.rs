@@ -94,11 +94,7 @@ enum Recorded {
 
 /// The record at `record`, None when there is none or it cannot be read.
 fn read_record(record: &Path) -> Option<Recorded> {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(record)
-        .ok()?;
+    let file = super::open_regular_nofollow(record).ok()?;
     let mut text = String::new();
     file.take(64).read_to_string(&mut text).ok()?;
     if text.is_empty() {

@@ -245,7 +245,6 @@ pub(super) fn putting_back(
     left_out: &HashSet<PathBuf>,
     m: &crate::progress::Meter,
 ) -> Result<Edit, String> {
-    use std::os::unix::fs::OpenOptionsExt;
     let roots = &kept.entries.roots;
     let first = roots.first().map(|r| name_of(r)).unwrap_or_default();
     if kept.zip != zip {
@@ -255,13 +254,7 @@ pub(super) fn putting_back(
     if !kept.copy.is_absolute() || !kept.copy.file_name().is_some_and(is_copy_name) {
         return Err(changed());
     }
-    let lock = (std::fs::OpenOptions::new().read(true))
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(&kept.copy)
-        .map_err(|_| changed())?;
-    if !lock.metadata().is_ok_and(|m| m.is_file()) {
-        return Err(changed());
-    }
+    let lock = crate::ops::open_regular_nofollow(&kept.copy).map_err(|_| changed())?;
     let Ok(lock) = Locked::try_or_unheld(lock, libc::LOCK_SH) else {
         return Err(changed());
     };

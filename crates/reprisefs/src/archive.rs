@@ -361,17 +361,8 @@ fn set_each<T: Copy>(entries: &mut [Entry], values: Vec<(PathBuf, T)>, set: fn(&
 fn compressed(file: &Path) -> bool {
     const MAGIC: [&[u8]; 5] = [b"\x1f\x8b", b"\xfd7zXZ\x00", b"\x28\xb5\x2f\xfd", b"BZh", b"LZIP"];
     let mut head = [0u8; 6];
-    let n = regular(file).and_then(|mut f| f.read(&mut head).ok());
-    n.is_some_and(|n| MAGIC.iter().any(|m| head[..n].starts_with(m)))
-}
-
-/// `file` opened to read when it is a regular file; nonblocking, so a FIFO under an archive's
-/// name cannot hold the thread at the open.
-fn regular(file: &Path) -> Option<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let f =
-        (std::fs::OpenOptions::new().read(true)).custom_flags(libc::O_NONBLOCK).open(file).ok()?;
-    f.metadata().ok()?.is_file().then_some(f)
+    let n = crate::ops::open_regular(file).and_then(|mut f| f.read(&mut head));
+    n.is_ok_and(|n| MAGIC.iter().any(|m| head[..n].starts_with(m)))
 }
 
 /// Whether `archive` is a compressed tar: a [`compressed`] stream whose first 512 bytes, as
@@ -725,7 +716,7 @@ pub(crate) fn zip_whole(file: &std::fs::File) -> std::io::Result<bool> {
 
 /// [`zip_directory`], or with `most` its first `most` bytes whatever its size.
 fn zip_directory_upto(file: &Path, most: Option<u64>) -> Option<Vec<u8>> {
-    directory_in(&regular(file)?, most).ok()?
+    directory_in(&crate::ops::open_regular(file).ok()?, most).ok()?
 }
 
 /// [`zip_directory_upto`] of an open file, a failed read told apart from a file that is no whole zip.

@@ -83,14 +83,8 @@ pub fn land(from: &Path, dir: &Path, offered: &str) -> io::Result<PathBuf> {
 
 /// obexd makes its files 0600. Never follows a link.
 fn as_new_file(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    if !f.metadata()?.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let f = reprisefs::ops::open_regular_nofollow(path)?;
     f.set_permissions(std::fs::Permissions::from_mode(0o666 & !reprisefs::ops::umask()))
 }
 

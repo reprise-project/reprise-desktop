@@ -11,8 +11,8 @@
 
 use std::ffi::OsString;
 use std::io::BufRead;
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -145,11 +145,7 @@ impl Made {
     /// What the file made holds; [`Held::Pictures`] when the name is another file now or the file
     /// cannot be read. Blocking.
     fn held(&self) -> Held {
-        let file = std::fs::File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.path);
-        let read = file.and_then(|f| {
+        let read = reprisefs::ops::open_regular_nofollow(&self.path).and_then(|f| {
             let m = f.metadata()?;
             let bare = (m.dev(), m.ino()) == self.id && only_header(&f)?;
             Ok(match bare {
@@ -396,8 +392,9 @@ impl State {
         };
         log::info!("screen recording into {} (pid {})", made.path.display(), child.id());
         self.grant_recorder(child.id());
-        let pidfd =
-            pidfd_open(child.id()).inspect_err(|e| log::warn!("no pidfd for {PROGRAM}: {e}")).ok();
+        let pidfd = reprisebus::pidfd::open(child.id())
+            .inspect_err(|e| log::warn!("no pidfd for {PROGRAM}: {e}"))
+            .ok();
         let (killed, closing) = (Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
         if let Some(r) = self.recording.as_mut() {
             r.pid = Some(child.id());
@@ -584,18 +581,6 @@ pub fn recorder_argv(
         Heard::PlayedAndMicrophone => argv.extend(["--sound".into(), "--microphone".into()]),
     }
     argv
-}
-
-/// `pidfd_open(pid)`, for our unreaped child `pid`.
-fn pidfd_open(pid: u32) -> std::io::Result<OwnedFd> {
-    let pid = libc::pid_t::try_from(pid).map_err(|_| std::io::ErrorKind::InvalidInput)?;
-    // SAFETY: pidfd_open takes a pid and flags, no pointers.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: the kernel returned a new descriptor that nothing else owns.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
 }
 
 /// What `/proc` shows of a recorder at a look.
@@ -866,10 +851,10 @@ mod tests {
     fn a_stop_interrupts_the_recorder_and_after_it_was_reaped_signals_nothing() {
         use std::os::unix::process::ExitStatusExt;
         let mut live = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-        signal(&pidfd_open(live.id()).unwrap(), libc::SIGINT).unwrap();
+        signal(&reprisebus::pidfd::open(live.id()).unwrap(), libc::SIGINT).unwrap();
         assert_eq!(live.wait().unwrap().signal(), Some(libc::SIGINT));
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-        let fd = pidfd_open(child.id()).unwrap();
+        let fd = reprisebus::pidfd::open(child.id()).unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
         let e = signal(&fd, libc::SIGINT).unwrap_err();
@@ -916,7 +901,7 @@ mod tests {
         let pid = deaf.id();
         let mut r = Recording::running(Target { output, area: None });
         r.pid = Some(pid);
-        r.pidfd = Some(pidfd_open(pid).unwrap());
+        r.pidfd = Some(reprisebus::pidfd::open(pid).unwrap());
         let killed = r.killed.clone();
         h.state.recording = Some(r);
         ignoring_int(pid);
@@ -940,7 +925,7 @@ mod tests {
         ignoring_int(pid);
         let mut r = Recording::running(Target { output, area: None });
         r.pid = Some(pid);
-        r.pidfd = Some(pidfd_open(pid).unwrap());
+        r.pidfd = Some(reprisebus::pidfd::open(pid).unwrap());
         h.state.recording = Some(r);
         busy
     }
