@@ -6,7 +6,7 @@ use std::time::Instant;
 use repriselogin::Interface;
 use repriselogin::machine::ShownOutput;
 
-use super::{Daemon, Effect, EndReason, World};
+use super::{Daemon, Effect, World};
 
 impl Daemon {
     /// Only seat0's active session's interface is remembered.
@@ -66,7 +66,7 @@ impl Daemon {
     /// Session `id` is the console's: not background, and no disconnect time can end it.
     pub(super) fn bring_to_console(&mut self, id: &str) {
         self.sessions.set_background(id, false);
-        self.cancel_unviewed_end(id);
+        self.remote.disconnects.remove(id);
     }
 
     /// A hand-over to `uid`'s session while the console shows another VT marks it a background
@@ -99,7 +99,6 @@ impl Daemon {
             return;
         };
         log::warn!("{}'s session {id} lost its login worker; ending it", e.user);
-        self.ending(id, EndReason::Orphaned);
         out.push(Effect::TerminateSession(id.into()));
     }
 

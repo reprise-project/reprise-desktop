@@ -523,22 +523,6 @@ struct Orphan {
     failed: u32,
 }
 
-/// Why this daemon asked logind to end a session in the table.
-#[derive(Clone, Copy, PartialEq)]
-enum EndReason {
-    /// It lost its login worker.
-    Orphaned,
-    /// It is a background session with no client past `end_disconnected_after`.
-    Unviewed,
-}
-
-/// A session in the table this daemon asked logind to end.
-struct Ending {
-    reason: EndReason,
-    /// The `TerminateSession` calls that failed.
-    failed: u32,
-}
-
 /// What follows the removal of the last orphaned greeter.
 #[derive(Clone, Copy, PartialEq)]
 enum AfterOrphans {
@@ -564,7 +548,6 @@ pub struct Daemon {
     /// No greeter starts while one is left.
     orphans: Vec<Orphan>,
     after_orphans: AfterOrphans,
-    endings: HashMap<String, Ending>,
     /// The background sessions' ids as the last run of the daemon left them, if it did.
     background_before: Option<BTreeSet<String>>,
     /// The ids of the sessions the last run of the daemon counted a client in, each kept only
@@ -619,7 +602,6 @@ impl Daemon {
             stalled: Vec::new(),
             orphans: Vec::new(),
             after_orphans: AfterOrphans::Nothing,
-            endings: HashMap::new(),
             background_before: None,
             viewed_before: BTreeSet::new(),
             seat_empty: false,
@@ -852,15 +834,13 @@ impl Daemon {
             Input::Timer(Timer::Start(worker)) => self.start_timed_out(worker, &mut out),
             Input::Timer(Timer::Auth(worker)) => self.auth_wait(now, worker, &mut out),
             Input::TerminateFailed { id, seat_active } => {
-                self.terminate_failed(now, world, id, seat_active, &mut out)
+                self.terminate_failed(world, id, seat_active, &mut out)
             }
             Input::Timer(Timer::GreeterKill(worker)) => {
                 self.greeter_outlived_kill(worker, &mut out)
             }
             Input::Timer(Timer::Terminate(id)) => {
-                let orphaned =
-                    (self.endings.get(&id)).is_some_and(|e| e.reason == EndReason::Orphaned);
-                if self.orphans.iter().any(|o| o.id == id) || orphaned {
+                if self.orphans.iter().any(|o| o.id == id) {
                     out.push(Effect::TerminateSession(id));
                 }
             }
@@ -1768,7 +1748,6 @@ impl Daemon {
         if self.orphans.iter().any(|o| o.id == id) {
             return self.orphan_gone(world, id, seat_active, out);
         }
-        self.endings.remove(id);
         self.viewed_before.remove(id);
         let Some(entry) = self.sessions.remove(id) else {
             // It may have been on screen, as recovery could not tell.
@@ -1856,17 +1835,16 @@ impl Daemon {
     }
 
     /// After `TERMINATE_TRIES` failures an orphan counts as gone, so no greeter waits on it for
-    /// good. A session of the table is ended again the same way it was.
+    /// good. A session whose end failed stays in the table for its user's next login.
     fn terminate_failed(
         &mut self,
-        now: Instant,
         world: &World,
         id: String,
         seat_active: Option<String>,
         out: &mut Vec<Effect>,
     ) {
         let Some(o) = self.orphans.iter_mut().find(|o| o.id == id) else {
-            return self.ending_failed(now, id, out);
+            return;
         };
         o.failed += 1;
         if o.failed < TERMINATE_TRIES {
@@ -1877,39 +1855,6 @@ impl Daemon {
             "greeter session {id} of an earlier start did not end; showing the login screen anyway"
         );
         self.orphan_gone(world, &id, seat_active, out);
-    }
-
-    /// The session's end is tried again after a growing wait, through the check that ended it, up
-    /// to `TERMINATE_TRIES`.
-    fn ending_failed(&mut self, now: Instant, id: String, out: &mut Vec<Effect>) {
-        if self.sessions.by_id(&id).is_none() {
-            self.endings.remove(&id);
-            return;
-        }
-        let Some(e) = self.endings.get_mut(&id) else {
-            return;
-        };
-        e.failed += 1;
-        if e.failed >= TERMINATE_TRIES {
-            self.endings.remove(&id);
-            return log::warn!(
-                "session {id} did not end after {TERMINATE_TRIES} tries; leaving it"
-            );
-        }
-        let after = TERMINATE_RETRY * 2u32.pow(e.failed - 1);
-        match e.reason {
-            EndReason::Orphaned => out.push(Effect::Arm { timer: Timer::Terminate(id), after }),
-            EndReason::Unviewed => self.end_unviewed_again(now, &id, after, out),
-        }
-    }
-
-    /// The failures of an earlier end for the same reason still count.
-    fn ending(&mut self, id: &str, reason: EndReason) {
-        let fresh = Ending { reason, failed: 0 };
-        let e = self.endings.entry(id.into()).or_insert(fresh);
-        if e.reason != reason {
-            *e = Ending { reason, failed: 0 };
-        }
     }
 
     fn unlock(&mut self, id: String, out: &mut Vec<Effect>) -> Phase {
